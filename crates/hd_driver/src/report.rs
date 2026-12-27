@@ -95,12 +95,8 @@ pub struct Counters {
     /// Generic instance bodies built (`pkg.mono.instance.instantiate`): one per
     /// distinct item and type arguments the run owns.
     pub instances_built: usize,
-    /// How many unit interface item records were decoded from blobs:
-    /// only the ones the run reads (#213).
-    pub iface_records: usize,
-    /// Of those, the records of items other than impls and traits, which
-    /// the solver's tables and the method index read whole: the ones the
-    /// run named.
+    /// How many item records this run decoded from interfaces because it
+    /// named them: those of items other than impls and traits (#213).
     pub iface_other_records: usize,
     pub emitted: usize,
     pub stage_ns: BTreeMap<&'static str, u64>,

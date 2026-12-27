@@ -1316,7 +1316,7 @@ struct Run<'a> {
     reusing: Option<Mutex<HashMap<Hash128, ReusedIface>>>,
     /// The item records the reused interfaces had decoded before this run
     /// took them, which its counters leave out.
-    reused_records: Mutex<(usize, usize)>,
+    reused_records: Mutex<usize>,
     /// The REPL input modules of the root package.
     repl_inputs: ReplInputs,
     /// The files a check is narrowed to ([`Packages::check_roots`]).
@@ -2275,7 +2275,7 @@ fn run_setup<'r>(
                     && seed.member.as_ref().is_some_and(|m| m.get().is_none())
             }))
         .then(|| Mutex::new(HashMap::default())),
-        reused_records: Mutex::new((0, 0)),
+        reused_records: Mutex::new(0),
         repl_inputs,
         check_roots: packages.check_roots.clone(),
         check_output: packages.check_output,
@@ -2376,14 +2376,11 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
     // The interface item records this run decoded from blobs (#213).
     for held in run.iface.iter().filter_map(|i| i.get()?.as_ref()) {
         if let Some(Some(iface)) = held.made.get() {
-            counters.iface_records += iface.items.decoded();
             counters.iface_other_records += iface.items.decoded_other();
         }
     }
     // A reused interface's records an earlier build decoded are its.
-    let (records, other) = *lock(&run.reused_records);
-    counters.iface_records -= records;
-    counters.iface_other_records -= other;
+    counters.iface_other_records -= *lock(&run.reused_records);
     counters.sort();
     let editor = run.editor();
     let diags = std::mem::take(&mut *lock(&run.diags));
