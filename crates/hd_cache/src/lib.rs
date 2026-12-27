@@ -14,13 +14,13 @@ pub mod store;
 pub use disk::{DiskStore, IndexedEntry, LockFile};
 pub use flight::{FlightRun, SingleFlight};
 pub use store::{
-    CacheStore, DeferredStore, EntryKind, MemoryStore, OverlayStore, Recent, RecentRun,
+    CacheStore, DeferredStore, EntryKind, MAX_ENTRY, MemoryStore, OverlayStore, Recent, RecentRun,
     decode_entry, encode_entry,
 };
 
 /// The entry layout version (`docs/compiler/data-structures.md` §3.20): part of every
 /// toolchain key, so a layout change misses instead of misreading.
-pub const LAYOUT_VERSION: u16 = 55;
+pub const LAYOUT_VERSION: u16 = 56;
 
 /// `toolchain_key`: the compiler, the target, the entry layout, the hash
 /// function and any option that changes what a stage writes.

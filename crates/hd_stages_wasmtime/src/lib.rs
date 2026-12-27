@@ -36,7 +36,8 @@ use hd_run_wasmtime::SendBindings;
 use hd_run_wasmtime::native::Dispatch;
 
 use front::{FrontStage, Running};
-use hd_stages::{Front, Program, StageRunner};
+pub use hd_stages::Program;
+use hd_stages::{Front, StageRunner};
 
 mod front;
 
@@ -161,6 +162,45 @@ pub fn holds(program: Program) -> bool {
         let _ = program;
         false
     }
+}
+
+/// Writes the image of each of `programs` to the folder `dir`, where an `hd`
+/// finds it (`crates/hd_command/src/selfhost.rs`), and gives the files. One
+/// that is there whole stays. `jobs` threads compile.
+///
+/// # Errors
+/// Why an image cannot be made or written.
+///
+/// cost: a native compile of each module, about 5 CPU seconds for those that
+/// no `hd` has as its own code.
+pub fn write_images(
+    dir: &Path,
+    programs: impl IntoIterator<Item = Program>,
+    jobs: usize,
+) -> Result<Vec<PathBuf>, String> {
+    let failed = |e: std::io::Error| format!("{}: {e}", dir.display());
+    std::fs::create_dir_all(dir).map_err(failed)?;
+    let engine = hd_run_wasmtime::stage_key(false)?;
+    let mut files = Vec::new();
+    for program in programs {
+        let name = program.name();
+        let module = (program.embedded()).ok_or_else(|| format!("this hd has no `{name}`"))?;
+        let (key, file) = program.image(engine, module);
+        let path = dir.join(&file);
+        if !hd_run::artifact::Native::open(&path).is_ok_and(|image| image.key == key) {
+            let native = hd_run_wasmtime::precompile_stage(module, jobs, false)?;
+            let image = hd_run::artifact::encode(native, module, key)?;
+            // Under its name only when it is whole.
+            let new = dir.join(format!(".{file}.{}", std::process::id()));
+            let written = std::fs::write(&new, image).and_then(|()| std::fs::rename(&new, &path));
+            if let Err(why) = written {
+                let _ = std::fs::remove_file(&new);
+                return Err(failed(why));
+            }
+        }
+        files.push(path);
+    }
+    Ok(files)
 }
 
 /// The stages' programs, each loaded and linked once for the process, by its

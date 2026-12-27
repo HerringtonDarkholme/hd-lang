@@ -1,13 +1,51 @@
 mod tests {
     use hd_run_wasmtime::internals::abi::{
-        ConsoleError, ConsoleStream, Entry, EntryKind, FsError, HostError, NetError, Path,
+        ConsoleError, ConsoleStream, Entry, EntryKind, FileId, FsError, HostError, NetError, Path,
+        Timestamp,
     };
     use hd_run_wasmtime::internals::codec::{Dec, Enc, Handle, Wire, encode};
 
     fn round_trip<T: Wire + PartialEq + std::fmt::Debug>(value: &T, bytes: &[u8]) {
-        assert_eq!(encode(value).done(), bytes, "{value:?}");
+        let encoded = encode(value).into_bytes();
+        assert_eq!(encoded, bytes, "{value:?}");
+        assert!(bytes.len() <= value.room(), "{value:?}");
+        assert_eq!(encoded.capacity(), value.room(), "{value:?}: it grew");
         let mut d = Dec::new(bytes);
         assert_eq!(&T::dec(&mut d).expect("decodes"), value);
+    }
+
+    /// A reply that grew with a file's times allocated once more in one `hd
+    /// check` than in the next, and the tests that compare `HD_WORK` reports
+    /// failed when a file was saved in the first two milliseconds of a
+    /// second (#3384).
+    #[test]
+    fn a_files_times_and_numbers_change_no_allocation_of_its_reply() {
+        let entry = |seconds: i64, number: u64, nanos: u32| {
+            let time = Some(Timestamp { seconds, nanos });
+            Entry {
+                path: Path("src/main.hd".into()),
+                kind: EntryKind::File,
+                size: number,
+                modified: time.clone(),
+                mode: Some(nanos),
+                name: "main.hd".into(),
+                changed: time.clone(),
+                file_id: Some(FileId {
+                    volume: number,
+                    index: number,
+                }),
+                accessed: time.clone(),
+                created: time,
+                readonly: false,
+            }
+        };
+        let (small, large) = (entry(0, 0, 0), entry(i64::MIN, u64::MAX, u32::MAX));
+        let reply = |entry: &Entry| encode(&Ok::<_, FsError>(vec![entry.clone()])).into_bytes();
+        let (few, many) = (reply(&small), reply(&large));
+        assert!(few.len() + 60 < many.len(), "{} {}", few.len(), many.len());
+        assert_eq!(few.capacity(), many.capacity());
+        // The widest numbers fill it: it is no larger than it has to be.
+        assert_eq!(many.capacity(), many.len());
     }
 
     #[test]
