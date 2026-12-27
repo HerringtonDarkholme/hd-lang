@@ -555,6 +555,10 @@ fn checksum(bytes: &[u8]) -> u64 {
     u64::try_from(h & u128::from(u64::MAX)).expect("low half")
 }
 
+/// The most bytes of one entry, which bounds what a corrupt index can make
+/// a reader allocate. The disk store leaves a larger entry out.
+pub const MAX_ENTRY: usize = 64 * 1024 * 1024;
+
 /// Frames sections into one entry: header, section table, payloads.
 #[must_use]
 pub fn encode_entry(

@@ -1028,4 +1028,5 @@ mod limit_tests {
 }
 
 mod stdlib;
+pub use selfhost::use_installed_images;
 pub use stdlib::use_installed_std;

@@ -29,6 +29,7 @@ use super::opt_stage::{COLLECT, Made, Message};
 use super::own::Node;
 use super::own::entries::Place;
 use super::own::reads::Kind;
+use super::own::recorded::Fact;
 use super::starts::Starts;
 use super::{Env, lock};
 
@@ -367,15 +368,16 @@ impl Env<'_> {
                 }
                 Some(())
             }
-            "c_relies" => {
+            "c_copies" => {
                 let node = self.node(t.def(r.u32())?, t.list(r.u32())?);
-                w.blob(&self.fact(node, Kind::Exclusive));
+                w.blob(&self.fact(node, Fact::Read(Kind::Exclusive)));
+                w.blob(&self.fact(node, Fact::Takes));
                 Some(())
             }
             "c_lent" => {
                 while !r.at_end() {
                     let node = self.node(t.def(r.u32())?, t.list(r.u32())?);
-                    w.blob(&self.fact(node, Kind::Lent));
+                    w.blob(&self.fact(node, Fact::Read(Kind::Lent)));
                 }
                 Some(())
             }
