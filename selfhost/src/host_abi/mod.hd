@@ -1,1 +1,1 @@
-pub use self.{bytes, c, javascript, jobs, model, module, native_rust, schema, table}
+pub use self.{bytes, c, javascript, jobs, model, module, native_rust, schema, sections, table}

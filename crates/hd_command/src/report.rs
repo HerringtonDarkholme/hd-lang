@@ -35,6 +35,7 @@ pub(crate) fn relocate(diags: &mut [Diag], display: impl Fn(&str) -> String) {
 const LINES: u8 = 0;
 const SUMMARY: u8 = 1;
 const FRAMES: u8 = 2;
+const NAMES: u8 = 3;
 
 /// The program that words this command's report, `selfhost/src/diag`,
 /// started by the first thing to report.
@@ -45,15 +46,36 @@ static WORDS: Mutex<Jobs> = Mutex::new(Jobs::new("reporter", crate::selfhost::st
 ///
 /// cost: the text, and [`Jobs::run`]'s: the first job loads an image.
 fn told(job: Writer, plain: impl FnOnce() -> String) -> String {
-    let mut jobs = WORDS.lock().unwrap_or_else(PoisonError::into_inner);
-    let text = jobs.run(job.bytes).and_then(|[text, ..]| {
-        let text = text.ok_or_else(|| jobs.failed("it gave no text"))?;
-        String::from_utf8(text).map_err(|e| jobs.failed(&e.to_string()))
-    });
+    let text = answer(job).and_then(|text| String::from_utf8(text).map_err(|e| e.to_string()));
     text.unwrap_or_else(|why| {
         eprintln!("{}error: {why}", plain());
         String::new()
     })
+}
+
+/// What the program gives for `job`.
+fn answer(job: Writer) -> Result<Vec<u8>, String> {
+    let mut jobs = WORDS.lock().unwrap_or_else(PoisonError::into_inner);
+    let [answer, ..] = jobs.run(job.bytes)?;
+    answer.ok_or_else(|| jobs.failed("it gave no answer"))
+}
+
+/// Names each function of `wasm` in its `name` section
+/// (`selfhost/src/diag/function_names.hd`), one of `names` by that.
+///
+/// cost: the names, and those sections, once each way.
+pub(crate) fn name_functions(wasm: &mut Vec<u8>, names: &[(u32, &str)]) -> Result<(), String> {
+    let mut job = job(NAMES);
+    // Its imports and its functions' types.
+    let sections = hd_run::sections_of(wasm, &[2, 3], &["name"])?;
+    crate::asked::build::put_sections(&mut job, &sections);
+    job.len_of(names);
+    for (index, name) in names {
+        job.u32(*index);
+        job.str(name);
+    }
+    hd_run::frames::set_names(wasm, &answer(job)?);
+    Ok(())
 }
 
 fn job(kind: u8) -> Writer {

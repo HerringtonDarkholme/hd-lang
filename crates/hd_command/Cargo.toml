@@ -58,7 +58,6 @@ mimalloc = { version = "=0.1.52", default-features = false, features = ["v2"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # `HD_WAT`: the built module's text beside it, for `scripts/ir-audit.py`.
-wasmparser = { version = "0.261.0", default-features = false, features = ["std"] }
 wasmprinter = { version = "0.261.0", default-features = false }
 sha2 = { version = "0.10", default-features = false }
 # The REPL prompt uses the shared process signal broker.

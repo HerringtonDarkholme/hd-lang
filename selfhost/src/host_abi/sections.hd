@@ -1,0 +1,78 @@
+## How the sections of a Wasm module are read, as far as `hd` reads its own
+## ([WebAssembly core, 5.5](https://webassembly.github.io/spec/core/binary/modules.html)).
+##
+## Cost: one pass, which ends where the bytes do.
+use pkg.types.wire.{Reader, reader}
+
+## A section: its number and its bytes, as `hd_run::sections_of` gives it.
+pub type Section = (u8, List[u8])
+
+## The number of a custom section, whose bytes start with its name.
+pub let CUSTOM: u8 = 0
+pub let IMPORTS: u8 = 2
+pub let FUNCTIONS: u8 = 3
+pub let EXPORTS: u8 = 7
+
+## That a section is not as long as it says.
+pub let CUT: string = "a section ends early"
+
+## What a module imports.
+@derive(Eq, Debug)
+pub struct Import:
+    pub module: string
+    pub name: string
+    pub function: bool
+
+## The next name.
+pub fn name(r: &mut Reader) -> string:
+    n := usize(r.small())
+    string::from_utf8_lossy(r.raw(n))
+
+## The imports that the import section `bytes` has.
+pub fn imports(bytes: &List[u8]) -> Result[List[Import], string]:
+    let mut r = reader(bytes.clone())
+    let mut out: List[Import] = []
+    for _ in 0..r.small():
+        out.push(import(&mut r)?)
+    if r.ok(): .Ok(out) else: .Err(CUT)
+
+# The next import, past what it imports.
+fn import(r: &mut Reader) -> Result[Import, string]:
+    let (module, name) = (name(r), name(r))
+    kind := r.u8()
+    if !r.ok():
+        return .Err(CUT)
+    match kind:
+        # A function, by its type.
+        0 => _ := r.small()
+        # A table.
+        1 =>
+            value_type(r)
+            limits(r)
+        # A memory.
+        2 => limits(r)
+        # A global, and whether it changes.
+        3 =>
+            value_type(r)
+            _ := r.u8()
+        # A tag, by its type.
+        4 => _ := (r.u8(), r.small())
+        _ => return .Err("an import of unknown kind $kind")
+    .Ok(Import { module, name, function: kind == 0 })
+
+# One byte, or a reference type: `(ref null? ht)`.
+fn value_type(r: &mut Reader) -> void:
+    kind := r.u8()
+    if kind == 0x63 || kind == 0x64:
+        _ := r.small()
+
+fn limits(r: &mut Reader) -> void:
+    flags := r.u8()
+    _ := r.small()
+    if flags & 1 != 0:
+        _ := r.small()
+
+## The next section of a job: its number and its bytes.
+pub fn read_section(r: &mut Reader) -> Section:
+    id := r.u8()
+    (id, r.blob())

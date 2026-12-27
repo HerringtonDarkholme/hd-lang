@@ -36,7 +36,7 @@ pub(super) fn compiler() -> Result<Vec<u8>, String> {
     out.hash(std.hash);
     out.hash(*HD.get_or_init(|| hd_base::hash128(hd_stages::HD)));
     let asked = std::env::var_os("HD_VERIFY").is_some()
-        || crate::wat::requested()
+        || crate::built::writes_text()
         || hd_run::NativeProfiler::from_env().is_some();
     out.u8(u8::from(!asked));
     Ok(out.bytes)
