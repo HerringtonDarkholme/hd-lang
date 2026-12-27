@@ -104,12 +104,15 @@ async function check(
 
 try {
   const checks = FILES.flatMap((file) => GROUPS.map((group) => ({ file, ...group })));
-  // cost: the same runs as one after another, and the time of the longest.
-  const found = await Promise.all(
-    checks.map(({ file, passes, flags }, at) =>
-      check(join(temporary, `out${at}`), file, passes, flags),
-    ),
-  );
+  const start = (at: number): Promise<string[]> => {
+    const { file, passes, flags } = checks[at]!;
+    return check(join(temporary, `out${at}`), file, passes, flags);
+  };
+  // The first one also compiles wasm-opt, which the others then find built.
+  // cost: one compile, the time of the first run, and of the longest after it.
+  const first = await start(0);
+  const others = await Promise.all(checks.slice(1).map((_, at) => start(at + 1)));
+  const found = [first, ...others];
   const failed = found.flat();
   for (const why of failed) {
     console.error(`FAILED ${why}`);
