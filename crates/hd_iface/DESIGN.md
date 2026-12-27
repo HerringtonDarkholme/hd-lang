@@ -65,10 +65,12 @@ deleted file is never served from the cache (Gleam #4320).
 
 ### 4.8 Module Graph And Units
 
-`selfhost/src/modules/graph.hd` runs in the `lex` stage before the task
-graph, on every module's skim (`hd_driver`'s `module_graph`). Its answer is
-kept under the modules and their uses, so an edit that changes no use starts
-no stage. Each `use`
+A run opens in the instance of the front stage that then has its loop
+(`selfhost/src/graph/open.hd`): the driver gives it the packages' files, once,
+and gets the modules, their graph and what the settings decide
+(`hd_driver`'s `modules.rs`). In between the stage names the files that no
+record has a skim of, which the driver parses on the run's threads. The graph
+is that of `selfhost/src/modules/graph.hd`. Each `use`
 line names a module: the module of a grouped path, the module a single
 path names, or the module holding the declaration it names. The graph has
 module dependencies, interface prerequisites, and cycle-policy edges:

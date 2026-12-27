@@ -48,7 +48,8 @@ Front half:
   and the parser give, which are written in hd (`selfhost/src/syntax/`).
   [DESIGN.md](../../crates/hd_syntax/DESIGN.md)
 - `hd_project`: a manifest's data, and the modules, units and package
-  graph as data, which `selfhost/src/modules` finds in the `lex` stage.
+  graph as data, which `selfhost/src/modules` finds in the front stage as a run opens
+  (`selfhost/src/graph/open.hd`).
   `selfhost/src/project` reads and edits the `hd.toml`
   text, in the program `hd`.
 - `selfhost/src/resolve`: name resolution, header lowering, ownership of

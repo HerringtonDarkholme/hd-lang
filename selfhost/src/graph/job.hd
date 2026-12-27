@@ -1,29 +1,44 @@
-## The two jobs of the front stage that are the loop of a run, as bytes, whose
-## other side is `crates/hd_driver/src/front/graph.rs`:
+## The jobs of the front stage that are the loop of a run, as bytes, whose
+## other side is `crates/hd_driver/src/front/{open,graph}.rs`:
 ##
-## - `graph start` and what the compiler has of the run (`pkg.graph.about`)
-##   starts the loop, which stays for the jobs after it. It gives the
-##   [`Project`] first, as one blob, which the compiler hands to the other
-##   instances of the run.
+## - `graph open` and the packages' files with the settings opens the run
+##   (`pkg.graph.open`). It gives where the file of each module is in the
+##   compiler's lists.
+## - `graph parsed` and the skims of the files that the last such job asked for,
+##   none at first, goes on. It gives 1 and the modules whose files are to be
+##   parsed, or 0 and what the compiler reads of the modules and their graph.
+## - `graph start` and what else the compiler has of the run
+##   (`pkg.graph.about`) starts the loop. It gives the [`Project`] first, as one
+##   blob, which the compiler hands to the other instances of the run.
 ## - `graph told` and what ended goes on with it.
 ##
-## Each gives the list of what the compiler does next ([`Do`]): per entry its
-## number, and its parts. While it runs it asks
+## The last two give the list of what the compiler does next ([`Do`]): per entry
+## its number, and its parts. While the loop runs it asks
 ## `claim PACKAGE KEY`, which answers `1` when the run has the claim, `record
 ## SET`, for the index of a set's record, `text MODULE` and `flow MODULE`.
 use pkg.graph.about.begun
+use pkg.graph.open.{Opened, Opening, opening}
 use pkg.graph.project.{Project, write_project}
 use pkg.graph.rows.Bytes
 use pkg.graph.run.{Do, Ended, From, Run, Store, new_run}
 use pkg.hash.xxh3.Hash128
 use pkg.types.wire.{Reader, Writer, reader, writer}
 
+let OPEN: string = "graph open\n"
+let PARSED: string = "graph parsed\n"
 let START: string = "graph start\n"
 let TOLD: string = "graph told\n"
 
 ## Whether `job` is one of the loop's.
 pub fn of_graph(job: &List[u8]) -> bool:
     job.starts_with(&"graph ".to_utf8())
+
+## Where the run is.
+pub enum Loop:
+    Closed
+    Opening(run: Opening)
+    Opened(run: *Opened)
+    Started(run: *mut Run)
 
 # The compiler, asked for bytes.
 struct Asking:
@@ -43,32 +58,62 @@ impl Store for Asking:
         (self.ask)("flow $m")
 
 ## Does `job` with the loop `held`, and gives the loop, for the next job, and
-## what the compiler does next. `keep` takes what the run is about, once, and
-## `ask` gives the compiler's answers.
+## its answer. `keep` takes what the run is about, once, and `ask` gives the
+## compiler's answers.
 pub fn run_graph(
-    held: (*mut Run)?,
+    held: Loop,
     job: List[u8],
     keep: fn(*mut Project) -> void,
     ask: fn(string) -> List[u8],
-) -> (*mut Run, List[u8]):
+) -> (Loop, List[u8]):
     let mut w = writer()
-    if job.starts_with(&START.to_utf8()):
-        let (project, given) = begun(job, START.len()).expect("the start of a run reads")
-        w.take_blob(write_project(&project))
-        keep(box(project))
-        run := box(new_run(box(given), box(Asking { ask })))
-        steps(&run.start(), &mut w)
-        return (run, w.bytes)
-    run := held.expect("a run has started")
-    let mut r = reader(job)
-    r.seek(TOLD.len())
-    ended := [for _ in 0..r.count() => read_ended(&mut r)]
-    # A list that one side writes and the other reads differently goes wrong
-    # only when several jobs end at once, so it stops here each time.
+    if job.starts_with(&OPEN.to_utf8()):
+        run := opening(job, OPEN.len(), ask).expect("the packages of a run read")
+        run.places(&mut w)
+        return (.Opening(run), w.bytes)
+    match held:
+        .Opening(run) =>
+            let mut run = run
+            if !run.go_on(read_skims(&job)):
+                w.u8(0)
+                run := run.opened()
+                run.write(&mut w)
+                return (.Opened(box(run)), w.bytes)
+            w.u8(1)
+            w.len(run.wanted.len())
+            for m in &run.wanted:
+                w.len(*m)
+            (.Opening(run), w.bytes)
+        .Opened(run) =>
+            let (project, given) = begun(job, START.len(), run).expect("the start of a run reads")
+            w.take_blob(write_project(&project))
+            keep(box(project))
+            run := box(new_run(box(given), box(Asking { ask })))
+            steps(&run.start(), &mut w)
+            (.Started(run), w.bytes)
+        .Started(run) =>
+            let mut r = reader(job)
+            r.seek(TOLD.len())
+            ended := [for _ in 0..r.count() => read_ended(&mut r)]
+            # A list that one side writes and the other reads differently goes
+            # wrong only when several jobs end at once, so it stops here each
+            # time.
+            if !r.ok() || !r.at_end():
+                panic("the list of what ended does not read")
+            steps(&run.told(ended), &mut w)
+            (.Started(run), w.bytes)
+        .Closed => panic("a run has opened")
+
+fn read_skims(job: &List[u8]) -> List[List[u8]?]:
+    let mut r = reader(job.clone())
+    r.seek(PARSED.len())
+    let skims: List[List[u8]?] = [for _ in 0..r.count() => if r.u8() == 0:
+        .None
+    else:
+        .Some(r.blob())]
     if !r.ok() || !r.at_end():
-        panic("the list of what ended does not read")
-    steps(&run.told(ended), &mut w)
-    (run, w.bytes)
+        panic("the skims of a run's files do not read")
+    skims
 
 fn read_ended(r: &mut Reader) -> Ended:
     what := r.u8()

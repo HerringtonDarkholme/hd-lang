@@ -1,11 +1,11 @@
 ## What a run is about, which its loop makes when it starts
 ## (`pkg.graph.job`): the [`Project`] that every job reads and the [`Given`] of
-## the loop, from what the compiler has of the run. That is its goal and
-## settings, what the jobs about its modules answered (`pkg.modules.job`), what
-## the skim of each file says of it, and what an earlier build of the process
-## left. The other side is `crates/hd_driver/src/front/graph.rs`.
+## the loop, from the modules and their graph (`pkg.graph.open`) and what the
+## compiler has of the run. That is its goal and settings, which of the modules
+## are asked about, and what an earlier build of the process left. The other
+## side is `crates/hd_driver/src/front/about.rs`.
 ##
-## Cost: one read of the bytes, linear in the modules and the edges.
+## Cost: linear in the modules and the edges.
 use std.collections.Set
 use pkg.graph.given.{
     Given,
@@ -53,12 +53,12 @@ use pkg.graph.project.{
     places,
     split,
 }
-use pkg.graph.spelled.{Spelled, read_spelled}
+use pkg.graph.open.Opened
 use pkg.hash.xxh3.Hash128
 use pkg.host_abi.table.{BRIDGES, TABLE}
 use pkg.modules.paths.{Role, root_of}
 use pkg.modules.settings.package_key
-use pkg.modules.table.Module as Placed
+use pkg.modules.table.{Module as Placed, Package as Placing}
 use pkg.resolve.use_roots.DevDep
 use pkg.types.wire.{Reader, reader}
 
@@ -78,6 +78,12 @@ enum Goal:
     Check
     ## An input of a REPL session.
     Input
+
+# What the compiler keeps of a package's units.
+struct Record:
+    fetched: bool
+    partial: bool
+    key: Hash128
 
 let ENGINE_MODULE: string = "std.testing.engine"
 
@@ -101,161 +107,6 @@ fn maybe_texts(r: &mut Reader) -> List[string]?:
 
 fn perhaps(r: &mut Reader) -> Hash128?:
     if r.u8() == 0: .None else: .Some(r.hash())
-
-# A package as the jobs about modules were given it.
-struct Built:
-    identity: string
-    requires: List[usize]
-    files: List[string]
-
-fn requirements(r: &mut Reader) -> List[usize]:
-    let mut out: List[usize] = []
-    for _ in 0..r.count():
-        _ := r.str()
-        out.push(usize(r.u32()))
-    out
-
-# The packages of the job, with the name of each.
-fn read_built(r: &mut Reader) -> (string, Built):
-    name := r.str()
-    identity := r.str()
-    _ := r.u8()
-    let mut requires = requirements(r)
-    _ := texts(r)
-    requires.extend(requirements(r))
-    (name, Built { identity, requires, files: texts(r) })
-
-fn read_placed(r: &mut Reader, built: &List[Built]) -> Placed:
-    package := usize(r.u32())
-    listed := usize(r.u32())
-    let (shown, path, base, floor) = (r.str(), r.str(), r.str(), r.str())
-    role := match r.u8():
-        0 => Role.Lib
-        1 => .Exe
-        2 => .Test
-        _ => .Task
-    Placed {
-        package,
-        listed,
-        file: built[package].files[listed],
-        shown,
-        path,
-        base,
-        floor,
-        role,
-        entry: r.u8() != 0,
-        access: r.u8(),
-    }
-
-# What the graph says of a module.
-struct Linked:
-    reached: bool
-    published: bool
-    broken: bool
-    unit: usize
-    library: List[usize]
-    test_uses: List[usize]
-    deps: List[usize]
-    publication: Hash128
-    spelled: List[Spelled]
-    test_spelled: List[Spelled]
-
-fn read_linked(r: &mut Reader) -> Linked:
-    reached := r.u8() != 0
-    published := r.u8() != 0
-    # Whether its documentation has a page, and the module above it.
-    _ := r.u8()
-    broken := r.u8() != 0
-    unit := usize(r.u32())
-    _ := r.u32()
-    let (library, test_uses, deps) = (places(r), places(r), places(r))
-    publication := r.hash()
-    # The length of the two lists after it.
-    _ := r.u32()
-    Linked {
-        reached,
-        published,
-        broken,
-        unit,
-        library,
-        test_uses,
-        deps,
-        publication,
-        spelled: read_spelled(r),
-        test_spelled: read_spelled(r),
-    }
-
-fn read_unit(r: &mut Reader) -> Unit:
-    path := r.str()
-    package := usize(r.u32())
-    uses := places(r)
-    _ := r.u32()
-    Unit { path, package, uses, modules: [], namespace: r.u8() != 0 }
-
-# What the settings decided (`pkg.modules.settings`).
-struct Decided:
-    package: Hash128
-    settings: Hash128
-    root: Hash128
-    entry: Hash128?
-    # Per module: the hash of the host table's rows for it, and how it prints.
-    modules: List[(Hash128?, string)]
-    inputs: List[Input]
-    language: List[usize]
-    runtime: List[usize]
-    # The module of `src/lib.hd`, and of the REPL input of the run.
-    library: usize
-    input: usize
-
-fn read_decided(r: &mut Reader, modules: usize) -> Decided:
-    package := r.hash()
-    settings := r.hash()
-    _ := perhaps(r)
-    for _ in 0..modules:
-        _ := r.str()
-    inputs := [for _ in 0..r.count() => Input {
-        number: r.u32(),
-        module: usize(r.u32()),
-        visible: r.u8() != 0,
-        library: r.u8() != 0,
-    }]
-    _ := r.u32()
-    Decided {
-        inputs,
-        package,
-        settings,
-        root: r.hash(),
-        entry: perhaps(r),
-        modules: [for _ in 0..modules => (perhaps(r), r.str())],
-        language: places(r),
-        runtime: places(r),
-        library: usize(r.u32()),
-        input: usize(r.u32()),
-    }
-
-# What the skim of a module's file says of it.
-struct Skim:
-    len: usize
-    source: Hash128
-    tokens: Hash128
-    api: Hash128
-    docs: Hash128
-    templates: Hash128
-    # As flags of a module.
-    flags: u32
-    main: (u32, u32, bool)?
-
-fn read_skim(r: &mut Reader) -> Skim:
-    Skim {
-        len: usize(r.u32()),
-        source: r.hash(),
-        tokens: r.hash(),
-        api: r.hash(),
-        docs: r.hash(),
-        templates: r.hash(),
-        flags: r.u32(),
-        main: main_at(r),
-    }
 
 fn flag(flag: u32, on: bool) -> u32:
     if on: flag else: 0
@@ -303,9 +154,9 @@ fn default_profile() -> List[string]:
     [for t in &TABLE.traits => BRIDGES.find(fn(b): b.wire_path == t.std_path)
         .map_or(t.std_path, fn(b): b.public_path)]
 
-## What the run that starts with `bytes`, from `at` on, is about; `.None` when
-## they are something else.
-pub fn begun(bytes: List[u8], at: usize) -> (Project, Given)?:
+## What the run that starts with `bytes`, from `at` on, is about, which opened
+## with `opened`; `.None` when they are something else.
+pub fn begun(bytes: List[u8], at: usize, opened: &Opened) -> (Project, Given)?:
     let mut r = reader(bytes)
     r.seek(at)
     let mut flags = r.u32()
@@ -314,52 +165,14 @@ pub fn begun(bytes: List[u8], at: usize) -> (Project, Given)?:
     roots := maybe_texts(&mut r)
     asks := r.u8()
     offset := usize(r.u32())
-    profile := maybe_texts(&mut r)
     toolchain := r.hash()
-    let mut listing = reader(r.blob())
-    let mut table = reader(r.blob())
-    let mut graph = reader(r.blob())
-
-    let mut names: List[string] = []
-    let mut built: List[Built] = []
-    for _ in 0..listing.count():
-        let (name, package) = read_built(&mut listing)
-        names.push(name)
-        built.push(package)
-    let mut packages: List[Package] = []
-    for p in 0..table.count():
-        packages.push(
-            Package {
-                root: table.str(),
-                name: names[p],
-                deps: [for _ in 0..table.count() => (table.str(), table.str())],
-                dev: [for _ in 0..table.count() => DevDep {
-                    name: table.str(),
-                    root: table.str(),
-                    cyclic: table.u8() != 0,
-                }],
-            },
-        )
-    placed := [for _ in 0..table.count() => read_placed(&mut table, &built)]
-    linked := [for _ in &placed => read_linked(&mut graph)]
-    let mut units = [for _ in 0..graph.count() => read_unit(&mut graph)]
-    for (m, module) in linked.iter().enumerate():
-        units[module.unit].modules.push(m)
-    order := places(&mut graph)
-    # The loops, which the compiler reports.
-    for _ in 0..graph.count():
-        for _ in 0..3:
-            _ := graph.u32()
-        _ := graph.str()
-    known := read_decided(&mut graph, placed.len())
-    if !table.ok() || !graph.ok() || !graph.at_end() || !listing.at_end():
-        return .None
-
-    let mut records: List[(bool, bool, Hash128)] = []
-    for p in &mut packages:
-        records.push((r.u8() != 0, r.u8() != 0, r.hash()))
-        p.host = owner(&mut r)
-    skims := [for _ in &placed => read_skim(&mut r)]
+    records := [for _ in &opened.table.packages => Record {
+        fetched: r.u8() != 0,
+        partial: r.u8() != 0,
+        key: r.hash(),
+    }]
+    # What the run does with each module beside checking it.
+    let mut asked = [for _ in &opened.linked => r.u32()]
     kept := [for _ in 0..r.count() => Kept {
         unit: usize(r.u32()),
         deep: r.hash(),
@@ -376,12 +189,41 @@ pub fn begun(bytes: List[u8], at: usize) -> (Project, Given)?:
     if !r.ok() || !r.at_end():
         return .None
 
+    table := &opened.table
+    known := &opened.known
+    let mut owners = opened.owners.clone()
+    let mut packages: List[Package] = []
+    for (p, package) in table.packages.iter().enumerate():
+        uses := table.package_uses(p)
+        packages.push(
+            Package {
+                root: uses.pkg,
+                name: package.name,
+                deps: uses.deps,
+                dev: uses.dev,
+                host: owners[p].take(),
+            },
+        )
+    let mut units = [for unit in &opened.graph.units => Unit {
+        path: unit.path,
+        package: unit.package,
+        uses: unit.uses.clone(),
+        modules: [],
+        namespace: unit.namespace,
+    }]
+    for (m, linked) in opened.linked.iter().enumerate():
+        units[linked.unit].modules.push(m)
+    inputs := [for i in &opened.session.inputs => Input {
+        number: i.number,
+        module: i.module,
+        visible: i.visible,
+        library: i.library,
+    }]
+    library := opened.session.library.unwrap_or(NONE)
+
     entry := match &goal:
-        .Program(entry) =>
-            path := "${packages[0].root}.$entry"
-            placed.position(fn(m): m.path == path)
-        .Engine =>
-            placed.position(fn(m): m.path == ENGINE_MODULE)
+        .Program(entry) => table.module("${packages[0].root}.$entry")
+        .Engine => table.module(ENGINE_MODULE)
         _ => .None
     analyze := goal == .Check || goal == .CheckTests
     let mut narrowed: Set[string] = Set::new()
@@ -398,21 +240,18 @@ pub fn begun(bytes: List[u8], at: usize) -> (Project, Given)?:
         | flag(TESTS, goal == .Tests || goal == .CheckTests)
         | flag(PROGRAM, entry.is_some())
         | flag(NARROWED, analyze && roots.is_some())
-        | flag(SUPPLIED_STD, names[0] != "std")
+        | flag(SUPPLIED_STD, packages[0].name != "std")
     )
     let mut sessions: Set[usize] = Set::new()
-    for i in &known.inputs:
+    for i in &inputs:
         sessions.insert(i.module)
     let mut modules: List[Module] = []
-    for (m, module) in placed.iter().enumerate():
-        skim := &skims[m]
-        links := &linked[m]
+    for (m, module) in table.modules.iter().enumerate():
+        skim := opened.skims.skim(m)
+        links := &opened.linked[m]
         below := module.path.strip_prefix("${packages[0].root}.").unwrap_or("")
-        entered := (
-            sessions.contains(&m)
-            || is_entered(module, &goal, skim.flags & HAS_TESTS != 0, below)
-        )
-        prints := known.modules[m]._1
+        entered := sessions.contains(&m) || is_entered(module, &goal, skim.facts.tests_block, below)
+        prints := known.printed[m]
         modules.push(
             Module {
                 path: module.path,
@@ -421,7 +260,10 @@ pub fn begun(bytes: List[u8], at: usize) -> (Project, Given)?:
                 package: module.package,
                 unit: links.unit,
                 flags: (
-                    skim.flags
+                    asked[m]
+                    | flag(HAS_TESTS, skim.facts.tests_block)
+                    | flag(DERIVES, skim.derives)
+                    | flag(MARKED, skim.host)
                     | flag(ENTRY, is_entry(module, &goal))
                     | flag(ENTERED, entered)
                     | flag(BROKEN_USE, links.broken)
@@ -449,11 +291,11 @@ pub fn begun(bytes: List[u8], at: usize) -> (Project, Given)?:
     project.flags = flags
     project.fuel = fuel
     project.language = known.language.clone()
-    project.library = known.library
-    project.inputs = known.inputs
+    project.library = library
+    project.inputs = inputs
     project.asks = asks
     project.offset = offset
-    let mut host = profile.unwrap_or_else(default_profile)
+    let mut host = opened.profile.clone().unwrap_or_else(default_profile)
     project.runtime = host.len()
     for p in &project.packages:
         for owner in p.host.as_ref():
@@ -470,50 +312,62 @@ pub fn begun(bytes: List[u8], at: usize) -> (Project, Given)?:
     given := Given {
         flags,
         toolchain,
-        root: known.root,
-        settings: known.settings,
+        root: known.keys.root,
+        settings: known.keys.dependencies,
         fuel,
-        hosts: known.entry,
-        packages: [for (p, package) in built.iter().enumerate() => KeyedPackage {
+        hosts: known.keys.entry,
+        packages: [for (p, package) in table.packages.iter().enumerate() => KeyedPackage {
             # Two packages of one name never share a row
             # (`module.dep.identity`).
-            key: if p == 0: known.package else: package_key(package.identity),
-            fetched: records[p]._0,
-            partial: records[p]._1,
-            record: records[p]._2,
-            requires: package.requires.clone(),
+            key: if p == 0: known.keys.package else: package_key(package.identity),
+            fetched: records[p].fetched,
+            partial: records[p].partial,
+            record: records[p].key,
+            requires: required(package),
             roots: package_roots(&project, p),
         }],
-        modules: [for (m, module) in project.modules.iter().enumerate() => Keyed {
-            path: module.path,
-            file: module.file,
-            package: module.package,
-            unit: module.unit,
-            flags: module.flags,
-            len: skims[m].len,
-            source: module.source,
-            tokens: skims[m].tokens,
-            api: skims[m].api,
-            docs: skims[m].docs,
-            templates: skims[m].templates,
-            publication: linked[m].publication,
-            roots: module_roots(&project, m),
-            boundary: known.modules[m]._0,
-            uses: module.uses.clone(),
-            test_uses: module.test_uses.clone(),
-            spelled: linked[m].spelled.clone(),
-            test_spelled: linked[m].test_spelled.clone(),
-            near: [for d in &linked[m].deps if linked[*d].unit == module.unit => *d],
-        }],
+        modules: [for m in 0..project.modules.len() => keyed(&project, opened, m)],
         units: project.units.clone(),
-        order,
-        language: known.language,
-        runtime: known.runtime,
+        order: opened.graph.order.clone(),
+        language: known.language.clone(),
+        runtime: known.runtime.clone(),
         entry: entry.unwrap_or(NONE),
-        input: known.input,
-        library: known.library,
+        input: opened.session.module.unwrap_or(NONE),
+        library,
         inputs: project.inputs.clone(),
         kept,
         reused,
     }
     .Some((project, given))
+
+# The packages that `package` requires, those of its test code last.
+fn required(package: &Placing) -> List[usize]:
+    let mut out = [for (_, p) in &package.requires => p]
+    out.extend([for (_, p) in &package.dev_requires => p])
+    out
+
+fn keyed(project: &Project, opened: &Opened, m: usize) -> Keyed:
+    module := &project.modules[m]
+    skim := opened.skims.skim(m)
+    links := &opened.linked[m]
+    Keyed {
+        path: module.path,
+        file: module.file,
+        package: module.package,
+        unit: module.unit,
+        flags: module.flags,
+        len: skim.len,
+        source: skim.source,
+        tokens: skim.tokens,
+        api: skim.api,
+        docs: skim.docs,
+        templates: skim.templates,
+        publication: links.publication,
+        roots: module_roots(project, m),
+        boundary: opened.known.keys.boundaries.get(&m).copied(),
+        uses: module.uses.clone(),
+        test_uses: module.test_uses.clone(),
+        spelled: links.spelled.clone(),
+        test_spelled: links.test_spelled.clone(),
+        near: [for d in &links.deps if opened.linked[*d].unit == module.unit => *d],
+    }

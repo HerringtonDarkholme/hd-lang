@@ -4,8 +4,8 @@
 ## tables, and each hash is of the text it names.
 ## `pkg.graph.about` makes it.
 use pkg.graph.project.Project
-use pkg.graph.spelled.Spelled
 use pkg.hash.xxh3.Hash128
+use pkg.modules.spelled.Spelled
 use pkg.resolve.iface.{finish, tagged}
 
 pub use pkg.graph.project.{

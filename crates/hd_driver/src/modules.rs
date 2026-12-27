@@ -1,108 +1,42 @@
-//! The modules of a build and their graph, which hd finds
-//! (`selfhost/src/modules/job.hd`): this gives it the packages' files and
-//! what each file's skim says of its uses, and reads its answers.
+//! The first part of a run: from the files of its packages to their modules,
+//! the graph of these, and what the settings decide, which hd finds
+//! (`selfhost/src/graph/open.hd`). This gives it the packages' files, parses
+//! those that it asks for on the run's threads, and reads what it found.
 //!
-//! An answer is kept under its job, with the answer to each request that
-//! the job made. A warm run asks those again and starts no stage, and
-//! neither does an edit that changes no use.
+//! What a file's text says of it is kept with those of its source set in one
+//! record, under the toolchain and the set's identity
+//! (`crates/hd_cache/DESIGN.md` §5.5), whose rows hd reads, trusts and writes
+//! (`selfhost/src/modules/skims.hd`). A run whose files are as the last one's
+//! reads no text.
 
 use std::sync::Arc;
 
 use hd_base::wire::{Reader, Writer};
-use hd_base::{FileId, Hash128, ModuleId, Span, UnitId, hash128};
-use hd_cache::CacheStore;
+use hd_base::{FileId, Hash128, ModuleId, NotImplemented, Span, Stage, UnitId};
+use hd_cache::{CacheStore, EntryKind};
 use hd_diag::Code;
 use hd_project::{
-    Module, ModuleTable, PackageIn, Role, Scope, ShownRoot, SourceEntry, Unit, role_of,
+    Module, ModuleTable, PackageIn, Role, Scope, ShownRoot, SourceEntry, SourceSet, Unit, role_of,
 };
 
-use crate::skims::FileSkim;
-use crate::{HostPackage, ResultKey, Session, TestProgram, WasmTarget, toolchain};
+use crate::skims::{FileSkim, FileSkims};
+use crate::{Executor, HostPackage, Session, SourceFlags, TestProgram, Texts, par_files, selfhost};
 
-/// The answers' client hash under their job's key ([`ResultKey`]).
-const ANSWER: Hash128 = Hash128(0x4d4f_4455_4c45_5353);
-
-/// The answer to `job`, kept in `store`, whose requests `ask` answers.
-fn answered(
-    store: &dyn CacheStore,
-    job: &[u8],
-    ask: &mut dyn FnMut(&[u8]) -> Vec<u8>,
-) -> Result<Vec<u8>, String> {
-    let at = ResultKey {
-        toolchain: toolchain(WasmTarget::Wasm32, "modules"),
-        key: hash128(job),
-    };
-    if let Some(kept) = at.read(store, ANSWER) {
-        let mut r = Reader::new(&kept);
-        let same = (0..r.count()).all(|_| hash128(&ask(r.blob())) == r.hash());
-        let answer = r.blob();
-        if same && r.ok() && r.at_end() {
-            return Ok(answer.to_vec());
-        }
-    }
-    let mut asked = 0;
-    let mut requests = Writer::default();
-    let answer = hd_syntax::modules(job, &mut |request| {
-        let given = ask(request);
-        asked += 1;
-        requests.blob(request);
-        requests.hash(hash128(&given));
-        given
-    })?;
-    let mut kept = Writer::default();
-    kept.u32(asked);
-    kept.bytes.extend(requests.bytes);
-    kept.blob(&answer);
-    at.write(store, ANSWER, &kept.bytes);
-    Ok(answer)
-}
-
-/// Rust std's case conversion of each text that `request` holds
-/// (`module.path.unicode-version`).
-fn cased(request: &mut Reader<'_>) -> Vec<u8> {
+/// Rust std's case conversion of each part of a path that `parts` holds, with
+/// a `/` between them (`module.path.unicode-version`).
+fn cased(parts: &str) -> Vec<u8> {
+    let parts: Vec<_> = parts.split('/').collect();
     let mut w = Writer::default();
-    let n = request.count();
-    w.u32(crate::u32_of(n));
-    for _ in 0..n {
-        let part = request.str();
+    w.len_of(&parts);
+    for part in parts {
         w.str(&part.to_lowercase().to_uppercase().to_lowercase());
     }
     w.bytes
 }
 
-/// The answer to a job about modules, as `read` takes it and as it came. The
-/// job's own requests `serve` answers by what each asks and the modules or
-/// the REPL inputs it names.
-fn answer<T>(
-    store: &dyn CacheStore,
-    job: &[u8],
-    serve: &mut dyn FnMut(&str, &[usize]) -> Vec<u8>,
-    read: impl FnOnce(&mut Reader<'_>) -> Option<T>,
-) -> Result<(T, Vec<u8>), String> {
-    let bytes = answered(store, job, &mut |request| {
-        if let Some(parts) = request.strip_prefix(b"cased") {
-            cased(&mut Reader::new(parts))
-        } else if let Some(modules) = request.strip_prefix(b"facts") {
-            serve("facts", &ids(&mut Reader::new(modules)))
-        } else if let Some(numbers) = request.strip_prefix(b"held") {
-            serve("held", &ids(&mut Reader::new(numbers)))
-        } else {
-            let one = ["text", "source", "before"].iter().find_map(|&what| {
-                let number = request.strip_prefix(what.as_bytes())?;
-                Some((what, Reader::new(number).u32() as usize))
-            });
-            one.map_or_else(Vec::new, |(what, number)| serve(what, &[number]))
-        }
-    })?;
-    let mut r = Reader::new(&bytes);
-    let found = read(&mut r)
-        .filter(|_| r.ok() && r.at_end())
-        .ok_or_else(|| "the `lex` stage's answer about modules does not read".to_owned())?;
-    Ok((found, bytes))
-}
-
-fn ids(r: &mut Reader<'_>) -> Vec<usize> {
-    (0..r.count()).map(|_| r.u32() as usize).collect()
+fn numbers(w: &mut Writer, of: impl ExactSizeIterator<Item = u32>) {
+    w.u32(crate::u32_of(of.len()));
+    of.for_each(|number| w.u32(number));
 }
 
 fn module_ids(r: &mut Reader<'_>) -> Vec<ModuleId> {
@@ -111,180 +45,93 @@ fn module_ids(r: &mut Reader<'_>) -> Vec<ModuleId> {
         .collect()
 }
 
-/// The files of a run's packages, by package and then in the order their
-/// sets list them.
-#[derive(Default)]
-pub struct Listing {
-    /// Each file's package and its path there.
-    pub files: Vec<(u16, String)>,
-    /// Per file, its stamp ([`SourceEntry::stamp`]).
-    pub stamps: Vec<Hash128>,
-    /// Per package, where its files end.
-    ends: Vec<usize>,
+/// The records of source sets' skims, under one toolchain.
+#[derive(Clone, Copy)]
+pub(crate) struct Records<'a> {
+    pub store: &'a dyn CacheStore,
+    pub toolchain: Hash128,
 }
 
-/// The files of `packages`. A dependency is its library alone, whose test
-/// code, executables and tasks are never built (`module.test.code`), so an
-/// edit of those changes no key.
-#[must_use]
-pub fn listing(packages: &[PackageIn<'_>]) -> Listing {
-    let mut out = Listing::default();
-    for (p, package) in (0u16..).zip(packages) {
-        for SourceEntry { path, stamp } in package.sources.list() {
-            if package.scope == Scope::All || role_of(&path) == Role::Lib {
-                out.files.push((p, path));
-                out.stamps.push(stamp);
-            }
-        }
-        out.ends.push(out.files.len());
+impl Records<'_> {
+    /// The key of the record of `sources`, unless it has no identity.
+    fn key(self, sources: &dyn SourceSet) -> Option<Hash128> {
+        let name = format!("src:{:032x}", sources.identity()?.0);
+        Some(hd_cache::depfiles_key(self.toolchain, &name))
     }
-    out
+
+    /// The rows of the record at `key`; none on a miss.
+    fn read(self, key: Option<Hash128>) -> Vec<u8> {
+        let rows = || {
+            let key = key?;
+            let bytes = self.store.get(EntryKind::Depfiles, &key)?;
+            let (h, sections) = hd_cache::decode_entry(&bytes).ok()?;
+            let own = h.key == key && h.toolchain == self.toolchain;
+            (own && h.layout == crate::LAYOUT).then(|| Some(sections.first()?.1.to_vec()))?
+        };
+        rows().unwrap_or_default()
+    }
+
+    fn write(self, key: Hash128, rows: &[u8]) {
+        let bytes = hd_cache::encode_entry(
+            EntryKind::Depfiles,
+            crate::LAYOUT,
+            key,
+            self.toolchain,
+            0,
+            &[(0, 0, rows)],
+        );
+        self.store.put(EntryKind::Depfiles, &key, &bytes);
+    }
 }
 
-/// The modules of `packages`, whose files are `listing`: the root package
-/// first, and std last in a build.
-///
-/// # Errors
-/// The stage failed.
-pub fn discover(
-    packages: &[PackageIn<'_>],
-    listing: &Listing,
-    store: &dyn CacheStore,
-) -> Result<ModuleTable, String> {
-    let starts = std::iter::once(&0).chain(&listing.ends);
-    let ranges: Vec<_> = starts.zip(&listing.ends).map(|(a, b)| *a..*b).collect();
-    let mut w = Writer::default();
+/// The files of each of `packages`, in the order that its set lists them. A
+/// dependency is its library alone, whose test code, executables and tasks are
+/// never built (`module.test.code`), so an edit of those changes no key.
+fn listing(packages: &[PackageIn<'_>]) -> Vec<Vec<SourceEntry>> {
+    let files = |package: &PackageIn<'_>| {
+        let mut files = package.sources.list();
+        files.retain(|e| package.scope == Scope::All || role_of(&e.path) == Role::Lib);
+        files
+    };
+    packages.iter().map(files).collect()
+}
+
+/// The packages, whose files are `files`, as `selfhost/src/modules/listing.hd`
+/// reads them.
+fn write_packages(w: &mut Writer, packages: &[PackageIn<'_>], files: &[Vec<SourceEntry>]) {
+    let requires = |w: &mut Writer, list: &[(String, u16)]| {
+        w.len_of(list);
+        for (key, package) in list {
+            w.str(key);
+            w.u32(u32::from(*package));
+        }
+    };
     w.len_of(packages);
-    for (p, files) in packages.iter().zip(&ranges) {
+    for (p, files) in packages.iter().zip(files) {
         w.str(p.name);
         w.str(p.identity);
         w.u8(u8::from(p.scope == Scope::Library));
-        requires(&mut w, &p.requires);
+        requires(w, &p.requires);
         w.len_of(&p.entries);
         for entry in &p.entries {
             w.str(entry);
         }
-        requires(&mut w, &p.dev_requires);
-        let files = &listing.files[files.clone()];
+        requires(w, &p.dev_requires);
         w.len_of(files);
-        for (_, path) in files {
-            w.str(path);
+        for file in files {
+            w.str(&file.path);
         }
-    }
-    let mut table = ModuleTable {
-        packages: packages.iter().map(|p| p.name.to_owned()).collect(),
-        identities: packages.iter().map(|p| p.identity.to_owned()).collect(),
-        ..ModuleTable::default()
-    };
-    let place = |package: u16, at: u32| {
-        let files = ranges.get(usize::from(package))?.clone();
-        Some(files.start + at as usize).filter(|k| files.contains(k))
-    };
-    let ((), bytes) = answer(
-        store,
-        &[b"t", &w.bytes[..]].concat(),
-        &mut |_, _| Vec::new(),
-        |r| read_table(r, &mut table, listing, &place),
-    )?;
-    table.listing = w.bytes;
-    table.answer = bytes;
-    let found = u64::try_from(table.modules.len()).unwrap_or(u64::MAX);
-    hd_base::work::add(hd_base::work::Counter::DiscoveredFiles, found);
-    Ok(table)
-}
-
-fn requires(w: &mut Writer, list: &[(String, u16)]) {
-    w.len_of(list);
-    for (key, package) in list {
-        w.str(key);
-        w.u32(u32::from(*package));
-    }
-}
-
-/// Fills `table` in. `place` is that of a package's file by its place in the package.
-fn read_table(
-    r: &mut Reader<'_>,
-    table: &mut ModuleTable,
-    listing: &Listing,
-    place: &dyn Fn(u16, u32) -> Option<usize>,
-) -> Option<()> {
-    for _ in 0..r.count() {
-        table.roots.push(r.str().to_owned());
-        // What its use roots name of other packages.
-        for _ in 0..r.count() {
-            r.str();
-            r.str();
+        for file in files {
+            w.hash(file.stamp);
         }
-        for _ in 0..r.count() {
-            r.str();
-            r.str();
-            r.u8();
-        }
+        w.u8(u8::from(p.sources.identity().is_some()));
+        w.u8(u8::from(p.sources.partial()));
     }
-    for m in 0..r.count() {
-        let id = ModuleId::from_raw(crate::u32_of(m));
-        let package = u16::try_from(r.u32()).ok()?;
-        let at = place(package, r.u32())?;
-        table.sources.push(listing.files[at].clone());
-        table.stamps.push(listing.stamps[at]);
-        table.files.push(r.str().to_owned());
-        let path = r.str().to_owned();
-        // What `self` names, and what `super` does not move above.
-        r.str();
-        r.str();
-        let module = Module {
-            id,
-            file: FileId::from_raw(id.raw()),
-            package,
-            path,
-            role: match r.u8() {
-                0 => Role::Lib,
-                1 => Role::Exe,
-                2 => Role::Test,
-                _ => Role::Task,
-            },
-            unit: UnitId::NONE,
-        };
-        // Whether it is a program of its own, and what its uses may name of
-        // the dev dependencies.
-        r.u8();
-        r.u8();
-        table.by_path.entry(module.path.clone()).or_insert(id);
-        table.modules.push(module);
-    }
-    for _ in 0..r.count() {
-        let file = FileId::from_raw(r.u32());
-        let code = Code::from_name(r.str())?;
-        table.problems.push((file, code, r.str().to_owned()));
-    }
-    for _ in 0..r.count() {
-        let package = u16::try_from(r.u32()).ok()?;
-        let at = place(package, r.u32())?;
-        table.outside.push(listing.files[at].clone());
-    }
-    for _ in 0..r.count() {
-        table.shown_roots.push(ShownRoot {
-            root: r.str().to_owned(),
-            ident: r.str().to_owned(),
-            key: {
-                let named = r.u8() != 0;
-                let key = r.str();
-                named.then(|| key.to_owned())
-            },
-        });
-    }
-    for _ in 0..r.count() {
-        table.package_cycles.push(r.str().to_owned());
-    }
-    Some(())
 }
 
 /// What the graph says of a module.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Named {
-    /// Whether the run reads the module: a REPL input's reads those that
-    /// the input reaches.
-    pub reached: bool,
     /// The modules its library code uses: its unit edges.
     pub library: Vec<ModuleId>,
     /// The modules only its `tests:` block uses, which make no unit edge
@@ -305,34 +152,9 @@ pub(crate) const NOWHERE: Span = Span {
     hi: 0,
 };
 
-/// What the graph gives a table: its units, and per module, its unit.
-pub(crate) struct Units {
-    pub units: Vec<Unit>,
-    pub modules: Vec<UnitId>,
-}
-
-impl Units {
-    pub fn apply(self, table: &mut ModuleTable) {
-        table.units = self.units;
-        for (module, unit) in table.modules.iter_mut().zip(self.modules) {
-            module.unit = unit;
-        }
-    }
-}
-
-/// What the graph job gives.
-pub(crate) struct Graphed {
-    /// Per module: the modules it depends on, sorted, itself left out.
-    pub deps: Vec<Vec<ModuleId>>,
-    pub units: Units,
-    pub named: Vec<Named>,
-    /// Each forbidden loop's diagnostic (`module.cycle.siblings`).
-    pub loops: Vec<(Span, String)>,
-    pub decided: Decided,
-}
-
 /// What the run's settings and its packages decide before any file is checked
 /// (`selfhost/src/modules/settings.hd`).
+#[derive(Default)]
 pub(crate) struct Decided {
     /// The hashes that keys hold: of the root package, of what it decides of
     /// its dependencies' checks, and of the host traits that its packages'
@@ -345,8 +167,52 @@ pub(crate) struct Decided {
     /// The REPL inputs among the modules, by number: the module of each, and
     /// whether its session holds `src/lib.hd`.
     pub inputs: Vec<(u32, usize, bool)>,
-    /// The whole answer, for the front stage, which reads more of it.
-    pub answer: Vec<u8>,
+}
+
+/// What hd found of a run's modules when it opened.
+#[derive(Default)]
+pub(crate) struct Opened {
+    pub table: ModuleTable,
+    /// Per module: the modules it depends on, sorted, itself left out.
+    pub deps: Vec<Vec<ModuleId>>,
+    /// Per module, what its text says, and what the graph does. A module that
+    /// the run reads nothing of has the skim of an empty file.
+    pub skims: Vec<Arc<FileSkim>>,
+    pub named: Vec<Named>,
+    /// Each forbidden loop's diagnostic (`module.cycle.siblings`).
+    pub loops: Vec<(Span, String)>,
+    pub decided: Decided,
+    pub skimmed: Skimmed,
+}
+
+/// What a run keeps that it had to open.
+pub(crate) struct Kept<'a> {
+    pub texts: Texts<'a>,
+    /// The parses that the run has, and its stages.
+    pub files: FileSkims,
+    /// The instance of the front stage that has the run's loop, when the run
+    /// has several threads.
+    pub looping: Option<selfhost::Session>,
+}
+
+/// What a run does with the records of its skims.
+#[derive(Default)]
+pub(crate) struct Skimmed {
+    /// Per package, whether its record was there, if the run asked for it.
+    recorded: Vec<Option<bool>>,
+    /// The records to write, each under its key.
+    rows: Vec<(Hash128, Vec<u8>)>,
+}
+
+impl Skimmed {
+    /// Writes the records that changed. Whether that of `package` was there,
+    /// or `None` when the run asked for none.
+    pub(crate) fn finish(&self, records: Records<'_>, package: Option<usize>) -> Option<bool> {
+        for (key, rows) in &self.rows {
+            records.write(*key, rows);
+        }
+        self.recorded[package?]
+    }
 }
 
 /// The REPL input that a build is about ([`crate::Goal::ReplInput`]).
@@ -358,6 +224,9 @@ pub(crate) struct ReplInput<'a> {
     /// [`crate::Packages::failed_inputs`].
     pub failed: &'a [u32],
     pub session: Option<&'a Session>,
+    /// The input's text, when the build lists only the earlier inputs that it
+    /// reaches, so that it does not grow with the session (#2841).
+    pub text: Option<Arc<str>>,
 }
 
 impl ReplInput<'_> {
@@ -369,17 +238,16 @@ impl ReplInput<'_> {
         for number in self.failed {
             w.u32(*number);
         }
+        optional(w, self.text.as_deref());
     }
 
-    /// What the session keeps of each of `numbers`: whether its session holds
-    /// the library, and its providers.
+    /// What the session keeps of each of the inputs `of`: whether its session
+    /// holds the library, and its providers.
     /// Cost: one lookup per number, one text per provider.
-    fn held(&self, numbers: &[usize]) -> Vec<u8> {
+    fn held(&self, of: &[u32]) -> Vec<u8> {
         let mut w = Writer::default();
-        for &number in numbers {
-            let kept =
-                |session: &Session| Some(session.inputs.get(&crate::u32_of(number))?.clone());
-            let kept = self.session.and_then(kept);
+        for number in of {
+            let kept = self.session.and_then(|s| s.inputs.get(number));
             w.u8(u8::from(kept.is_some()));
             let Some(kept) = kept else { continue };
             w.u8(u8::from(kept.lib));
@@ -393,17 +261,41 @@ impl ReplInput<'_> {
 
     /// The last input below `number` that the session keeps, and whether its
     /// session holds the library.
-    fn before(&self, number: usize) -> Vec<u8> {
+    fn before(&self, number: u32) -> Vec<u8> {
         let mut w = Writer::default();
-        let last = |s: &'_ Session| {
-            let (number, entries) = s.inputs.range(..crate::u32_of(number)).next_back()?;
-            Some((*number, entries.lib))
-        };
-        let last = self.session.and_then(last);
+        let last = self
+            .session
+            .and_then(|s| s.inputs.range(..number).next_back());
         w.u8(u8::from(last.is_some()));
-        if let Some((number, library)) = last {
-            w.u32(number);
-            w.u8(u8::from(library));
+        if let Some((number, kept)) = last {
+            w.u32(*number);
+            w.u8(u8::from(kept.lib));
+        }
+        w.bytes
+    }
+
+    /// The answer to `what` about the inputs `of`, for which the session keeps
+    /// what each needs.
+    fn answer(&self, what: &str, of: &[u32]) -> Vec<u8> {
+        let mut w = Writer::default();
+        match (what, of) {
+            ("held", _) => return self.held(of),
+            ("before", [number]) => return self.before(*number),
+            ("implements", _) => {
+                let impls = self.session.map(|s| &s.impls);
+                numbers(
+                    &mut w,
+                    impls.map_or(&Default::default(), |i| i).iter().copied(),
+                );
+            }
+            ("needs", _) => {
+                for number in of {
+                    let kept = self.session.and_then(|s| s.inputs.get(number));
+                    let needs = kept.map_or(&[][..], |kept| &kept.deps);
+                    numbers(&mut w, needs.iter().copied());
+                }
+            }
+            _ => {}
         }
         w.bytes
     }
@@ -420,23 +312,34 @@ pub(crate) struct Settings<'a> {
 }
 
 impl Settings<'_> {
-    fn write(&self, w: &mut Writer) {
+    /// Of each of the `packages`, what its manifest says of its own host
+    /// traits, by lines (1 without a table), then the others.
+    /// Cost: linear in the packages and the traits.
+    fn write(&self, w: &mut Writer, packages: usize) {
+        let hosts = self.hosts.iter().map(|h| (usize::from(h.package), h));
+        let hosts = hd_base::btree_map(hosts);
+        for p in 0..packages {
+            let host = hosts.get(&p);
+            w.u8(u8::from(host.is_some()));
+            let Some(host) = host else { continue };
+            w.str(&host.identity);
+            optional(w, host.versioned_source.as_deref());
+            w.str(&host.manifest);
+            w.u32(host.declarations.as_ref().map_or(1, |table| table.line));
+            w.len_of(host.listed());
+            for entry in host.listed() {
+                w.str(&entry.trait_path);
+                w.u32(entry.line);
+                optional(w, entry.c.as_deref());
+            }
+        }
         for on in [self.single_file, self.checked, self.report] {
             w.u8(u8::from(on));
         }
         texts(w, self.profile);
-        // A package without a trait changes no key.
-        let listing: Vec<_> = self.hosts.iter().filter(|host| host.lists()).collect();
-        w.len_of(&listing);
-        for host in listing {
-            w.u32(host.package.into());
-            w.str(&host.identity);
-            optional(w, host.versioned_source.as_deref());
-            w.len_of(host.listed());
-            for entry in host.listed() {
-                w.str(&entry.trait_path);
-                optional(w, entry.c.as_deref());
-            }
+        w.u8(u8::from(self.repl.is_some()));
+        if let Some(repl) = &self.repl {
+            repl.write(w);
         }
     }
 }
@@ -458,201 +361,366 @@ pub(crate) fn texts(w: &mut Writer, of: Option<&[String]>) {
     }
 }
 
-/// The module graph of `table`, whose units it groups: of what the REPL input
-/// of `settings` reaches, or of every module. `skims` gives the skims of the
-/// modules asked for, and `text` a module's text, asked only for a loop and
-/// for what a REPL input's session holds.
-pub(crate) fn graph(
-    table: &ModuleTable,
-    store: &dyn CacheStore,
-    settings: &Settings<'_>,
-    skims: &dyn Fn(&[usize]) -> Vec<Arc<FileSkim>>,
-    text: &dyn Fn(usize) -> Arc<str>,
-) -> Result<Graphed, String> {
-    let mut job = Writer::default();
-    job.u8(if settings.repl.is_some() { b'r' } else { b'g' });
-    job.bytes.extend(&table.listing);
-    settings.write(&mut job);
-    let facts = |w: &mut Writer, modules: &[usize]| {
-        for skim in skims(modules) {
-            write_facts(w, &skim);
-        }
-    };
-    match &settings.repl {
-        None => facts(&mut job, &(0..table.modules.len()).collect::<Vec<_>>()),
-        Some(repl) => repl.write(&mut job),
+/// A run that opens.
+pub(crate) struct Opening<'a, 'p> {
+    pub packages: &'a [PackageIn<'p>],
+    /// The packages' source sets, which the run's texts come from.
+    pub sets: &'a [&'p dyn SourceSet],
+    pub settings: &'a Settings<'a>,
+    pub records: Records<'a>,
+    pub executor: Executor,
+}
+
+impl<'p> Opening<'_, 'p> {
+    /// The modules of the packages, the root package's first and std's last in
+    /// a build, and their graph: of what the REPL input of the settings
+    /// reaches, or of every module.
+    ///
+    /// Cost: a job linear in the files, the modules and the uses, one read of
+    /// each record, and one parse of each file that no record has.
+    ///
+    /// # Errors
+    /// The stage failed.
+    pub(crate) fn open(&self) -> Result<(Opened, Kept<'p>), String> {
+        let threads = self.executor.threads();
+        let stages = selfhost::Session::holding(threads);
+        let looping = (threads > 1).then(|| selfhost::Session::holding(1));
+        let listed = listing(self.packages);
+        let mut job = Writer::default();
+        job.bytes.extend_from_slice(b"graph open\n");
+        write_packages(&mut job, self.packages, &listed);
+        self.settings.write(&mut job, self.packages.len());
+        let nothing = Texts::lazy(&[], self.sets);
+        let front = looping.as_ref().unwrap_or(&stages);
+        let places = job_in(front, job.bytes, &mut |asked| self.answer(asked, &nothing))?;
+        let sources = sources(&places, &listed).ok_or_else(|| unread("files"))?;
+        let texts = Texts::lazy(&sources, self.sets);
+        let files = FileSkims::new(stages, sources.len());
+        let front = looping.as_ref().unwrap_or(&files.stages);
+        let mut skims = Writer::default();
+        skims.len_of::<u8>(&[]);
+        let given = loop {
+            let job = [b"graph parsed\n", &skims.bytes[..]].concat();
+            let step = job_in(front, job, &mut |asked| self.answer(asked, &texts))?;
+            let mut r = Reader::new(&step);
+            if r.u8() == 0 {
+                break step;
+            }
+            let wanted: Vec<usize> = (0..r.count()).map(|_| r.u32() as usize).collect();
+            if wanted.is_empty() || wanted.iter().any(|&m| m >= sources.len()) {
+                return Err(unread("files to parse"));
+            }
+            let parsed = par_files(self.executor, &wanted, |m| {
+                let (package, path) = &sources[m];
+                let known = self.sets[usize::from(*package)].precomputed_skim(path);
+                known.or_else(|| Some(Arc::clone(&files.file(m, &texts[m], path).ok()?.skim)))
+            });
+            skims = Writer::default();
+            skims.len_of(&parsed);
+            for skim in &parsed {
+                // The file's own parse reports a stop.
+                skims.u8(u8::from(skim.is_some()));
+                let Some(skim) = skim else { continue };
+                let mut bytes = Writer::default();
+                skim.write(&mut bytes);
+                skims.blob(&bytes.bytes);
+            }
+        };
+        let mut r = Reader::new(&given);
+        r.u8();
+        let read = self.read(&mut r, sources).filter(|_| r.ok() && r.at_end());
+        let read = read.ok_or_else(|| unread("modules"))?;
+        let modules = u64::try_from(read.table.modules.len()).unwrap_or(u64::MAX);
+        hd_base::work::add(hd_base::work::Counter::DiscoveredFiles, modules);
+        Ok((
+            read,
+            Kept {
+                texts,
+                files,
+                looping,
+            },
+        ))
     }
-    let mut serve = |what: &str, modules: &[usize]| {
-        let mut w = Writer::default();
-        if what == "facts" {
-            facts(&mut w, modules);
-        } else if what == "source" {
-            w.str(&text(modules[0]));
-        } else if let ("held" | "before", Some(repl)) = (what, &settings.repl) {
-            return match what {
-                "held" => repl.held(modules),
-                _ => repl.before(modules[0]),
+
+    /// The answer to what the run asks while it opens
+    /// (`selfhost/src/graph/open.hd`).
+    fn answer(&self, asked: &[u8], texts: &Texts<'_>) -> Vec<u8> {
+        let asked = String::from_utf8_lossy(asked);
+        let (what, of) = asked.split_once(' ').unwrap_or((&asked, ""));
+        match what {
+            "cased" => cased(of),
+            "skims" => {
+                let set = of.parse().ok().and_then(|p: usize| self.sets.get(p));
+                self.records
+                    .read(set.and_then(|set| self.records.key(*set)))
+            }
+            "text" => (of.parse().ok())
+                .and_then(|m: usize| (m < texts.len()).then(|| texts[m].as_bytes()))
+                .map_or_default(<[u8]>::to_vec),
+            "binds" => {
+                let mut w = Writer::default();
+                let session = self.settings.repl.as_ref().and_then(|repl| repl.session);
+                let inputs = session.and_then(|s| s.names.get(of));
+                numbers(
+                    &mut w,
+                    inputs.map_or(&[][..], Vec::as_slice).iter().copied(),
+                );
+                w.bytes
+            }
+            _ => {
+                let of: Vec<u32> = of.split(' ').filter_map(|n| n.parse().ok()).collect();
+                match &self.settings.repl {
+                    Some(repl) => repl.answer(what, &of),
+                    // No session: nothing is kept of any input.
+                    None => vec![0; of.len()],
+                }
+            }
+        }
+    }
+
+    /// What `Opened.write` of `selfhost/src/graph/open.hd` gave of the modules
+    /// whose files are `sources`.
+    fn read(&self, r: &mut Reader<'_>, sources: Vec<(u16, String)>) -> Option<Opened> {
+        let mut found = Opened::default();
+        let table = &mut found.table;
+        table.packages = self.packages.iter().map(|p| p.name.to_owned()).collect();
+        table.identities = self
+            .packages
+            .iter()
+            .map(|p| p.identity.to_owned())
+            .collect();
+        for _ in 0..r.count() {
+            table.roots.push(r.str().to_owned());
+            found.skimmed.recorded.push(match r.u8() {
+                0 => None,
+                had => Some(had == 2),
+            });
+        }
+        let empty = Arc::new(FileSkim::empty());
+        for (m, (package, _)) in sources.iter().enumerate() {
+            let id = ModuleId::from_raw(crate::u32_of(m));
+            table.files.push(r.str().to_owned());
+            let path = r.str().to_owned();
+            let role = match r.u8() {
+                0 => Role::Lib,
+                1 => Role::Exe,
+                2 => Role::Test,
+                _ => Role::Task,
             };
-        } else if what == "held" {
-            // No session: nothing is kept of any input.
-            w.bytes.resize(modules.len(), 0);
-        } else {
-            w.str(&text(modules[0]));
-            let skim = &skims(modules)[0];
-            w.len_of(&skim.use_lines);
-            for (lo, hi) in &skim.use_lines {
-                w.u32(*lo);
-                w.u32(*hi);
-            }
+            let open = r.u8() != 0;
+            let unit = UnitId::from_raw(r.u32());
+            let above = Some(r.u32()).filter(|&m| m != u32::MAX);
+            found.named.push(Named {
+                library: module_ids(r),
+                tests: module_ids(r),
+                open,
+                above: above.map(ModuleId::from_raw),
+            });
+            found.deps.push(module_ids(r));
+            found.decided.framed.push(r.str().to_owned());
+            let skim = r.blob();
+            found.skims.push(if skim.is_empty() {
+                Arc::clone(&empty)
+            } else {
+                let mut skim = Reader::new(skim);
+                Arc::new(FileSkim::read(&mut skim))
+            });
+            table.by_path.entry(path.clone()).or_insert(id);
+            table.modules.push(Module {
+                id,
+                file: FileId::from_raw(id.raw()),
+                package: *package,
+                path,
+                role,
+                unit,
+            });
         }
-        w.bytes
-    };
-    let (mut found, bytes) = answer(store, &job.bytes, &mut serve, |r| read_graph(r, table))?;
-    found.decided.answer = bytes;
-    Ok(found)
-}
-
-/// What the graph reads of a file: its uses as written, and what decides
-/// which it makes without a line.
-fn write_facts(w: &mut Writer, skim: &FileSkim) {
-    for (paths, shapes) in [
-        (&skim.use_paths, &skim.use_shapes),
-        (&skim.test_uses, &skim.test_shapes),
-    ] {
-        w.len_of(paths);
-        for (path, shape) in paths.iter().zip(shapes) {
-            w.str(path);
-            w.u8(u8::from(shape.public) | u8::from(shape.grouped) << 1);
-            w.len_of(&shape.names);
-            for (name, _) in &shape.names {
-                w.str(name);
-            }
+        table.sources = sources;
+        for u in 0..r.count() {
+            table.units.push(Unit {
+                id: UnitId::from_raw(crate::u32_of(u)),
+                path: r.str().to_owned(),
+                package: u16::try_from(r.u32()).ok()?,
+                modules: Vec::new(),
+            });
         }
-    }
-    w.u8(u8::from(skim.has_tests_block));
-    w.u8(u8::from(skim.only_uses));
-}
-
-fn read_graph(r: &mut Reader<'_>, table: &ModuleTable) -> Option<Graphed> {
-    let mut deps = Vec::with_capacity(table.modules.len());
-    let mut named = Vec::with_capacity(table.modules.len());
-    let mut units = Units {
-        units: Vec::new(),
-        modules: Vec::with_capacity(table.modules.len()),
-    };
-    for _ in &table.modules {
-        let reached = r.u8() != 0;
-        // Whether its parent re-exports it.
-        r.u8();
-        let open = r.u8() != 0;
-        // Whether a use line names no module.
-        r.u8();
-        units.modules.push(UnitId::from_raw(r.u32()));
-        let above = Some(r.u32()).filter(|&m| m != u32::MAX);
-        let library = module_ids(r);
-        let tests = module_ids(r);
-        deps.push(module_ids(r));
-        named.push(Named {
-            reached,
-            library,
-            tests,
-            open,
-            above: above.map(ModuleId::from_raw),
-        });
-        // The hash of the publication facts its uses read, and the names that
-        // they spell.
-        r.hash();
-        r.blob();
-    }
-    for u in 0..r.count() {
-        units.units.push(Unit {
-            id: UnitId::from_raw(crate::u32_of(u)),
-            path: r.str().to_owned(),
-            package: u16::try_from(r.u32()).ok()?,
-            modules: Vec::new(),
-        });
-        // The units that it uses, its height, and whether a package root in it
-        // is named as a namespace.
-        module_ids(r);
-        r.u32();
-        r.u8();
-    }
-    for (module, unit) in table.modules.iter().zip(&units.modules) {
-        units.units.get_mut(unit.idx())?.modules.push(module.id);
-    }
-    // The units in dependency order.
-    module_ids(r);
-    let loops = (0..r.count())
-        .map(|_| {
+        for module in &table.modules {
+            table
+                .units
+                .get_mut(module.unit.idx())?
+                .modules
+                .push(module.id);
+        }
+        for _ in 0..r.count() {
+            let file = FileId::from_raw(r.u32());
+            let code = Code::from_name(r.str())?;
+            table.problems.push((file, code, r.str().to_owned()));
+        }
+        for _ in 0..r.count() {
+            let package = u16::try_from(r.u32()).ok()?;
+            table.outside.push((package, r.str().to_owned()));
+        }
+        for _ in 0..r.count() {
+            table.shown_roots.push(ShownRoot {
+                root: r.str().to_owned(),
+                ident: r.str().to_owned(),
+                key: (r.u8() != 0).then(|| r.str().to_owned()),
+            });
+        }
+        for _ in 0..r.count() {
+            table.package_cycles.push(r.str().to_owned());
+        }
+        for _ in 0..r.count() {
             let file = FileId::from_raw(r.u32());
             let (lo, hi) = (r.u32(), r.u32());
-            (Span { file, lo, hi }, r.str().to_owned())
-        })
-        .collect();
-    let decided = Decided {
-        package: r.hash(),
-        settings: r.hash(),
-        contract: (r.u8() != 0).then(|| r.hash()),
-        framed: (0..named.len()).map(|_| r.str().to_owned()).collect(),
-        inputs: (0..r.count())
-            .map(|_| {
-                let (number, module) = (r.u32(), r.u32() as usize);
-                // Whether a later input sees it.
-                r.u8();
-                (number, module, r.u8() != 0)
-            })
-            .collect(),
-        answer: Vec::new(),
-    };
-    // The front stage's part.
-    r.blob();
-    Some(Graphed {
-        deps,
-        units,
-        named,
-        loops,
-        decided,
-    })
+            found
+                .loops
+                .push((Span { file, lo, hi }, r.str().to_owned()));
+        }
+        let decided = &mut found.decided;
+        decided.package = r.hash();
+        decided.settings = r.hash();
+        decided.contract = (r.u8() != 0).then(|| r.hash());
+        decided.inputs = (0..r.count())
+            .map(|_| (r.u32(), r.u32() as usize, r.u8() != 0))
+            .collect();
+        for _ in 0..r.count() {
+            let set = self.sets.get(r.u32() as usize)?;
+            let rows = r.blob().to_vec();
+            found.skimmed.rows.push((self.records.key(*set)?, rows));
+        }
+        Some(found)
+    }
 }
 
-fn test_program(r: &mut Reader<'_>, files: &[String]) -> Option<TestProgram> {
+/// The answer to `job` of the front stage, whose requests `ask` answers.
+fn job_in(
+    front: &selfhost::Session,
+    job: Vec<u8>,
+    ask: &mut dyn FnMut(&[u8]) -> Vec<u8>,
+) -> Result<Vec<u8>, String> {
+    let done = front.hold(None, None).and_then(|mut i| i.graph(job, ask));
+    done.map_err(|stop| stop.what)
+}
+
+fn unread(what: &str) -> String {
+    let what = format!("the {what} of a run do not read");
+    NotImplemented::bug(Stage::UnitGraph, what).what
+}
+
+/// Of each module, its package and its file there, from its place in the
+/// packages' lists.
+fn sources(places: &[u8], listed: &[Vec<SourceEntry>]) -> Option<Vec<(u16, String)>> {
+    let mut r = Reader::new(places);
+    let sources = (0..r.count())
+        .map(|_| {
+            let (package, at) = (r.u32(), r.u32() as usize);
+            let files = listed.get(package as usize)?;
+            Some((u16::try_from(package).ok()?, files.get(at)?.path.clone()))
+        })
+        .collect::<Option<_>>()?;
+    (r.ok() && r.at_end()).then_some(sources)
+}
+
+/// The jobs of the `lex` stage about one package, which a tool asks before it
+/// builds any (`selfhost/src/modules/job.hd`), over its last run's record.
+pub(crate) struct Tool<'a> {
+    pub package: &'a str,
+    pub sources: &'a dyn SourceSet,
+    pub records: Records<'a>,
+}
+
+impl Tool<'_> {
+    /// The answer to the job `what`, whose own part is `rest`, as `read` takes
+    /// it, with the paths of the package's files. Writes the record again when
+    /// the files changed.
+    ///
+    /// # Errors
+    /// The stage failed.
+    fn answer<T>(
+        &self,
+        what: u8,
+        rest: &[u8],
+        read: impl FnOnce(&mut Reader<'_>, &[SourceEntry]) -> Option<T>,
+    ) -> Result<T, String> {
+        let alone = [PackageIn {
+            name: self.package,
+            identity: self.package,
+            sources: self.sources,
+            scope: Scope::All,
+            requires: Vec::new(),
+            entries: Vec::new(),
+            dev_requires: Vec::new(),
+        }];
+        let files = listing(&alone);
+        let key = self.records.key(self.sources);
+        let mut job = Writer::default();
+        job.u8(what);
+        write_packages(&mut job, &alone, &files);
+        job.bytes.extend_from_slice(rest);
+        let answer = hd_syntax::modules(&job.bytes, &mut |asked| {
+            let asked = String::from_utf8_lossy(asked);
+            let (what, of) = asked.split_once(' ').unwrap_or((&asked, ""));
+            match what {
+                "cased" => cased(of),
+                "skims" => self.records.read(key),
+                // Empty when it cannot be read.
+                _ => (of.parse().ok())
+                    .and_then(|k: usize| self.sources.read(&files[0].get(k)?.path))
+                    .map_or_default(|text| {
+                        String::from_utf8_lossy(&text).into_owned().into_bytes()
+                    }),
+            }
+        })?;
+        let mut r = Reader::new(&answer);
+        let found = read(&mut r, &files[0]);
+        let rows: Vec<&[u8]> = (0..r.count()).map(|_| r.blob()).collect();
+        let found = found.filter(|_| r.ok() && r.at_end());
+        let found = found.ok_or_else(|| unread("package"))?;
+        if let Some(key) = key {
+            rows.iter().for_each(|rows| self.records.write(key, rows));
+        }
+        Ok(found)
+    }
+
+    /// What each file says that a tool asks.
+    pub(crate) fn flags(&self) -> Result<Vec<SourceFlags>, String> {
+        self.answer(b'f', &[], |r, files| {
+            let flags = |r: &mut Reader<'_>| {
+                Some(SourceFlags {
+                    path: files.get(r.u32() as usize)?.path.clone(),
+                    tests_block: r.u8() != 0,
+                    fences: r.u8() != 0,
+                    doc_includes: r.u8() != 0,
+                })
+            };
+            (0..r.count()).map(|_| flags(r)).collect()
+        })
+    }
+
+    /// The programs that a test run builds, as `wanted` asks
+    /// (`selfhost/src/modules/test_programs.hd`).
+    pub(crate) fn test_programs(&self, wanted: &Writer) -> Result<Vec<TestProgram>, String> {
+        self.answer(b'e', &wanted.bytes, |r, files| {
+            (0..r.count()).map(|_| test_program(r, files)).collect()
+        })
+    }
+}
+
+fn test_program(r: &mut Reader<'_>, files: &[SourceEntry]) -> Option<TestProgram> {
     let own = r.u32();
-    let keep = ids(r);
+    let keep: Vec<u32> = (0..r.count()).map(|_| r.u32()).collect();
     let named = r.u8() == 1;
     let module = r.str().to_owned();
-    let name = |at: usize| files.get(at).cloned();
+    let name = |at: u32| Some(files.get(at as usize)?.path.clone());
     Some(TestProgram {
         file: if own == u32::MAX {
             None
         } else {
-            Some(name(own as usize)?)
+            Some(name(own)?)
         },
         keep: keep.into_iter().map(name).collect::<Option<_>>()?,
         module: named.then_some(module),
         here: r.u8() == 1,
     })
-}
-
-/// The programs that a test run of the one package of `table` builds, as `w`,
-/// the end of the job, asks (`selfhost/src/modules/test_programs.hd`). `files`
-/// is the package's list.
-pub(crate) fn test_programs(
-    table: &ModuleTable,
-    files: &[String],
-    store: &dyn CacheStore,
-    wanted: &Writer,
-    skims: &dyn Fn(&[usize]) -> Vec<Arc<FileSkim>>,
-) -> Result<Vec<TestProgram>, String> {
-    let job = [b"e", &table.listing[..], &wanted.bytes].concat();
-    let mut serve = |_: &str, modules: &[usize]| {
-        let mut w = Writer::default();
-        for skim in skims(modules) {
-            write_facts(&mut w, &skim);
-        }
-        w.bytes
-    };
-    answer(store, &job, &mut serve, |r| {
-        (0..r.count()).map(|_| test_program(r, files)).collect()
-    })
-    .map(|(programs, _)| programs)
 }

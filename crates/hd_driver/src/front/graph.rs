@@ -1,6 +1,6 @@
 //! The driver's side of the loop of a run's front half, which the front stage
 //! is (`selfhost/src/graph/run.hd`, over the bytes of
-//! `selfhost/src/graph/job.hd`): the driver gives it the module graph, says
+//! `selfhost/src/graph/job.hd`): the driver opens the run in it, says
 //! which jobs ended, and does what it answers. The loop decides what the run
 //! reads and builds, in which order, under which keys, and which stored rows
 //! still hold.
@@ -84,9 +84,15 @@ struct Steps {
 }
 
 impl Loop {
-    pub(crate) fn new(threads: usize, modules: usize, units: usize, keeps: bool) -> Self {
+    /// `own` is the instance that the run opened in (`crate::modules`).
+    pub(crate) fn new(
+        own: Option<selfhost::Session>,
+        modules: usize,
+        units: usize,
+        keeps: bool,
+    ) -> Self {
         Self {
-            own: (threads > 1).then(|| selfhost::Session::holding(1)),
+            own,
             steps: Mutex::new(Steps {
                 parses: vec![None; modules],
                 builds: vec![None; units],
@@ -109,7 +115,7 @@ impl Run<'_> {
     #[inline(never)]
     pub(crate) fn unit_graph(&self, sp: &dyn Spawn) {
         {
-            // module_graph already skimmed all modules in parallel. Count
+            // The run skimmed all modules when it opened. Count
             // those successes once, without a task per file.
             let mut report = self.report_lock();
             report.stages.entry(Stage::Skim).or_default().ok += self.skim.len();

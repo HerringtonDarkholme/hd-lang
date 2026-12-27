@@ -19,8 +19,10 @@
 ## - `plan` and `needs` and what the checks say of the entry points of the
 ##   root package: the test cases that run, and the capabilities that a manifest
 ##   must grant (`pkg.check.entries`).
-## - `graph start` and `graph told`: the loop of the run's front half, which
-##   names the other jobs (`pkg.graph.job`).
+## - `graph open` and `graph parsed`: from the files of the packages to their
+##   modules and the graph of these; then `graph start` and `graph told`: the
+##   loop of the run's front half, which names the other jobs
+##   (`pkg.graph.job`).
 ## - `report` and all that the run's jobs found: the rows of each, placed in
 ##   the run's files (`pkg.check.reported`).
 ## - `editor` and a question about the names of a module (`pkg.ide.answer`).
@@ -53,6 +55,7 @@
 ## Memory: the trees, texts and builds of the units with a job left, and the
 ## items of every unit it opened.
 use std.collections.Set
+use std.mem.replace
 use pkg.check.entries.{needed, planned}
 use pkg.check.give.checked_bodies
 use pkg.check.hosts
@@ -64,10 +67,9 @@ use pkg.check.told.{Told, nothing_told}
 use pkg.check.plans.encode_plans
 use pkg.driver.{Driver, new_driver}
 use pkg.graph.hosts.owners
-use pkg.graph.job.{of_graph, run_graph}
+use pkg.graph.job.{Loop, of_graph, run_graph}
 use pkg.check.leaves.left
 use pkg.graph.project.Project
-use pkg.graph.run.Run
 use pkg.host.Compiler
 use pkg.ide.answer.{answer as editor_answer, asked}
 use pkg.ide.context.context_at
@@ -161,7 +163,7 @@ pub struct Front:
     # What the declarations that a body names say, of every job.
     told: *mut Told
     # The loop of the run, in the instance that has it.
-    graph: (*mut Run)? = .None
+    graph: Loop = .Closed
     # The linter, when the program has one.
     lint: Linter?
 
@@ -182,8 +184,8 @@ impl Front:
             driver := self.driver
             ask := fn(what: string) -> List[u8]: driver.raw(what)
             keep := fn(project: *mut Project): driver.hold(project)
-            let (run, todo) = run_graph(self.graph, job, keep, ask)
-            self.graph = .Some(run)
+            let (run, todo) = run_graph(replace(&mut self.graph, .Closed), job, keep, ask)
+            self.graph = run
             self.compiler.bytes(1, &todo)
             return
         for lines in asked(&job):

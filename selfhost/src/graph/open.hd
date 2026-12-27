@@ -1,0 +1,497 @@
+## The first part of a run: from the files of its packages to their modules,
+## the graph of these, and what the settings decide ([`Opened`]), before any
+## file is checked. The loop starts with it (`pkg.graph.about`).
+##
+## The compiler begins with the packages' files ([`opening`]). Then it parses
+## the files that no record of an earlier run has ([`Opening.wanted`]), side by
+## side, and gives their skims ([`Opening.go_on`]), until none is left. Most
+## runs parse all in one step, or nothing. The input of a REPL session parses
+## only what it reaches, a step for each distance.
+##
+## Cost: linear in the files, the modules, their uses and the segments of the
+## paths that these write, and one read of each record.
+use std.collections.Set
+use std.mem.replace
+use pkg.graph.project.{Owner, optional, owner}
+use pkg.hash.xxh3.{Hash128, xxh3_128}
+use pkg.modules.graph.{Graph, build}
+use pkg.modules.listing.{numbers, read_packages, texts}
+use pkg.modules.loops.{Loop, Source, loops}
+use pkg.modules.packages.{package_cycles, shown_roots}
+use pkg.modules.paths.repl_input
+use pkg.modules.reach.{Walk, new_walk}
+use pkg.modules.refs.{Facts, Ref, Refs, Resolving}
+use pkg.modules.session.{Asked, Held, Known, Names, Session, reached, session}
+use pkg.modules.settings.{
+    Host,
+    Keys,
+    Settings,
+    framed,
+    keys,
+    language_modules,
+    printed,
+    runtime_modules,
+}
+use pkg.modules.skims.{Skims, new_skims, read_skim}
+use pkg.modules.spelled.{Spelled, spelled}
+use pkg.modules.table.{Table, discover}
+use pkg.resolve.visible.hidden_prefix
+use pkg.types.wire.{Reader, Writer, reader, writer}
+
+## What the compiler is asked while a run opens. Each request is words, and none
+## makes a job: `cased` and parts of paths, with a `/` between them, for each
+## with its case converted (`pkg.modules.table.discover`); `skims PACKAGE`, for
+## the record of its files' skims; `text MODULE`; and of the REPL session `held`
+## and numbers, `before NUMBER`, `binds NAME`, `needs` and numbers, and
+## `implements` (`pkg.modules.session`).
+struct Asking:
+    ask: fn(string) -> List[u8]
+
+fn inputs(r: &mut Reader) -> List[u32]:
+    [for _ in 0..r.count() => r.u32()]
+
+impl Asking:
+    fn read(&self, request: string) -> Reader:
+        reader((self.ask)(request))
+
+    fn cased(&self, parts: &List[string]) -> List[string]:
+        texts(&mut self.read("cased ${parts.join("/")}"))
+
+impl Known for Asking:
+    fn held(&self, numbers: &List[u32]) -> List[Held?]:
+        let mut r = self.read("held ${numbers.join(" ")}")
+        let mut out: List[Held?] = []
+        for _ in numbers:
+            out.push(
+                if r.u8() == 0:
+                    .None
+                else:
+                    .Some(Held { library: r.u8() != 0, providers: texts(&mut r) })
+            )
+        out
+
+    fn before(&self, number: u32) -> (u32, bool)?:
+        let mut r = self.read("before $number")
+        if r.u8() == 0:
+            return .None
+        .Some((r.u32(), r.u8() != 0))
+
+    fn text(&self, module: usize) -> string:
+        string::from_utf8_lossy((self.ask)("text $module"))
+
+impl Names for Asking:
+    fn binds(&self, names: &List[string]) -> List[List[u32]]:
+        [for name in names => inputs(&mut self.read("binds $name"))]
+
+    fn implements(&self) -> List[u32]:
+        inputs(&mut self.read("implements"))
+
+    fn needs(&self, of: &List[u32]) -> List[List[u32]]:
+        let mut r = self.read("needs ${of.join(" ")}")
+        [for _ in of => inputs(&mut r)]
+
+## What the settings decide.
+pub struct Decided:
+    pub keys: Keys
+    pub language: List[usize]
+    pub runtime: List[usize]
+    ## How each module prints.
+    pub printed: List[string]
+
+## A module's place in the graph.
+pub struct Linked:
+    ## Whether the run reads the module: a REPL input's reads those that the
+    ## input reaches.
+    pub reached: bool
+    ## Whether its parent re-exports it, and whether code outside its package may
+    ## name it, so that its documentation has a page.
+    pub published: bool
+    pub paged: bool
+    ## Whether a use line names no module.
+    pub broken: bool
+    pub unit: usize
+    pub above: usize?
+    ## The modules that its library code uses, and those that only its `tests:`
+    ## block does.
+    pub library: List[usize]
+    pub test_uses: List[usize]
+    pub deps: List[usize]
+    ## The hash of the publication facts that its uses read.
+    pub publication: Hash128
+    ## The names that its uses spell, and that those of its `tests:` block do.
+    pub spelled: List[Spelled]
+    pub test_spelled: List[Spelled]
+
+## What a run has once it opened.
+pub struct Opened:
+    pub table: Table
+    ## What each package's manifest says as the owner of host traits.
+    pub owners: List[Owner?]
+    pub profile: List[string]?
+    pub skims: Skims
+    pub known: Decided
+    pub session: Session
+    pub graph: Graph
+    pub linked: List[Linked]
+    loops: List[Loop]
+
+pub struct Opening:
+    ask: Asking
+    table: Table
+    # Of each file of the root package, its place in the compiler's list, when
+    # that has more.
+    listed: List[usize]?
+    owners: List[Owner?]
+    profile: List[string]?
+    skims: Skims
+    known: Decided
+    repl: Asked?
+    # Once the session is known: that, and the walk of a REPL input's build.
+    session: Session? = .None
+    walk: Walk? = .None
+    ## The modules whose files the compiler parses next.
+    pub wanted: List[usize] = []
+
+struct Repl:
+    asked: Asked
+    # The text of the input, when the build reads only what it reaches.
+    text: string?
+
+fn read_repl(r: &mut Reader) -> Repl?:
+    if r.u8() == 0:
+        return .None
+    number := r.u32()
+    from := r.u32()
+    completing := r.u8() != 0
+    let mut failed: Set[u32] = Set::new()
+    failed.extend(inputs(r))
+    .Some(Repl { asked: Asked { number, from, completing, failed }, text: optional(r) })
+
+## The run that `bytes` begin, from `at` on; `.None` when they are something
+## else. `ask` gives the compiler's answers.
+pub fn opening(bytes: List[u8], at: usize, ask: fn(string) -> List[u8]) -> Opening?:
+    let mut r = reader(bytes)
+    r.seek(at)
+    let (mut packages, mut sets) = read_packages(&mut r)
+    owners := [for _ in &packages => owner(&mut r)]
+    single_file := r.u8() != 0
+    checked := r.u8() != 0
+    report := r.u8() != 0
+    let profile: List[string]? = if r.u8() == 0: .None else: .Some(texts(&mut r))
+    repl := read_repl(&mut r)
+    if !r.ok() || !r.at_end():
+        return .None
+    ask := Asking { ask }
+    # A session's next input lists only the earlier inputs that it reaches, so
+    # that a build does not grow with the session (#2841).
+    let listed: List[usize]? = .None
+    for repl in repl.as_ref():
+        for text in repl.text:
+            number := repl.asked.number
+            read := reached(number, text, &repl.asked.failed, &ask)
+            files := replace(&mut packages[0].files, [])
+            kept := [for i in 0..files.len() if repl_input(files[i])
+                .is_none_or(fn(n): n == number || read.contains(&n)) =>
+            i]
+            packages[0].files = [for i in &kept => files[*i]]
+            sets[0].stamps = [for i in &kept => sets[0].stamps[*i]]
+            sets[0].partial = true
+            listed = .Some(kept)
+    hosts := [for (package, owner) in owners.iter().enumerate() for owner in owner.as_ref(
+    ) if !owner.listed.is_empty() => Host {
+        package,
+        identity: owner.identity,
+        source: owner.source,
+        traits: [for (path, _, library) in &owner.listed => (path, library)],
+    }]
+    table := discover(packages, fn(parts): ask.cased(parts))
+    settings := Settings { single_file, profile: profile.clone(), hosts }
+    known := Decided {
+        keys: keys(&table, &settings),
+        language: language_modules(&table),
+        runtime: runtime_modules(&table, checked, report),
+        printed: [for m in 0..table.modules.len() => printed(&table, single_file, m)],
+    }
+    .Some(
+        Opening {
+            ask,
+            listed,
+            owners,
+            profile,
+            skims: new_skims(sets, table.modules.len()),
+            known,
+            repl: repl.map(fn(repl): repl.asked),
+            table,
+        }
+    )
+
+impl Opening:
+    ## Where the file of each module is in the compiler's lists: its package, and
+    ## its place there.
+    pub fn places(&self, w: &mut Writer) -> void:
+        w.len(self.table.modules.len())
+        for m in &self.table.modules:
+            w.len(m.package)
+            w.len(
+                match &self.listed:
+                    .Some(listed) if m.package == 0 => listed[m.listed]
+                    _ => m.listed
+            )
+
+    ## Goes on with the bytes of the skims of [`Opening.wanted`], `.None` for a
+    ## parse that stopped. Whether more files are to be parsed.
+    pub fn go_on(&mut self, given: List[List[u8]?]) -> bool:
+        for (m, skim) in self.wanted.iter().zip(given):
+            self.skims.take(*m, skim.and_then(read_skim))
+        self.wanted = []
+        if self.session.is_none():
+            found := session(&self.table, &self.repl, &self.ask)
+            if self.repl.is_some():
+                # The language's own providers are reached through their real
+                # uses.
+                starts := match found.module:
+                    .Some(input) =>
+                        let mut starts = [input]
+                        starts.extend(runtime_modules(&self.table, false, false))
+                        starts.extend(self.known.language.clone())
+                        starts
+                    .None => self.every()
+                self.walk = .Some(new_walk(&self.table, &starts, .Build))
+            else:
+                self.want(&self.every())
+            self.session = .Some(found)
+        while self.wanted.is_empty():
+            fresh := match &self.walk:
+                .Some(walk) => walk.fresh.clone()
+                .None => []
+            if fresh.is_empty():
+                return false
+            self.want(&fresh)
+            if self.wanted.is_empty():
+                facts := [for m in &fresh => self.facts(*m)]
+                match &mut self.walk:
+                    .Some(walk) => walk.go_on(&self.table, facts)
+                    .None => pass
+        true
+
+    # Asks for the skims of `modules`, those that the records do not have.
+    fn want(&mut self, modules: &List[usize]) -> void:
+        ask := self.ask.ask
+        self.wanted = self.skims.missing(&self.table, modules, fn(p): ask("skims $p"))
+
+    # What the text of module `m` says of its uses, with those that the REPL
+    # session makes.
+    fn facts(&self, m: usize) -> Facts:
+        let mut facts = self.skims.skim(m).facts.clone()
+        for session in self.session.as_ref():
+            facts.session = session.uses(&self.table, m)
+        facts
+
+    fn every(&self) -> List[usize]:
+        [for m in 0..self.table.modules.len() => m]
+
+    fn forbidden(&self, g: &Graph) -> List[Loop]:
+        loops(&self.table, g, fn(m): self.source(m))
+
+    fn source(&self, m: usize) -> Source:
+        Source { text: self.ask.text(m), lines: self.skims.skim(m).lines.clone() }
+
+    ## What the run has, once no file is left to parse.
+    pub fn opened(self) -> Opened:
+        t := &self.table
+        n := t.modules.len()
+        let mut resolving = Resolving::new(t)
+        let (refs, reached) = match &self.walk:
+            .Some(walk) => (walk.done.refs.clone(), walk.done.reached.clone())
+            .None =>
+                refs := [for m in 0..n => resolving.refs(t, m, &self.facts(m), true)]
+                (refs, List.filled(n, true))
+        # A module that the run does not read declares nothing.
+        declares := [for m in 0..n => !self.skims.skim(m).facts.only_uses]
+        g := build(t, &refs, &declares)
+        tops := t.top_level()
+        let mut seen: List[usize] = List.filled(n, 0)
+        let mut linked: List[Linked] = []
+        for m in 0..n:
+            own := &refs[m]
+            library := named(t, &own.refs, 2 * m + 1, &mut seen)
+            test_uses := named(t, &own.test_refs, 2 * m + 2, &mut seen)
+            linked.push(
+                Linked {
+                    reached: reached[m],
+                    published: g.published[m],
+                    paged: paged(t, &g, t.modules[m].path),
+                    broken: own.root_error || own.refs.any(fn(r): t.names_nothing(r)),
+                    unit: g.unit_of[m],
+                    above: t.above(m),
+                    deps: g.deps[m].clone(),
+                    publication: xxh3_128(&publication(t, &g, &tops, m, own)),
+                    spelled: spelled(t, &own.refs, &g.deps[m]),
+                    test_spelled: spelled(t, &own.test_refs, &test_uses),
+                    library,
+                    test_uses,
+                }
+            )
+        loops := self.forbidden(&g)
+        Opened {
+            table: self.table,
+            owners: self.owners,
+            profile: self.profile,
+            skims: self.skims,
+            known: self.known,
+            session: self.session.expect("a run that opened has its session"),
+            graph: g,
+            linked,
+            loops,
+        }
+
+fn flag(w: &mut Writer, on: bool) -> void:
+    w.u8(if on: 1 else: 0)
+
+fn places(w: &mut Writer, of: &List[usize]) -> void:
+    w.len(of.len())
+    for k in of:
+        w.len(*k)
+
+# A module that may be missing.
+fn maybe(w: &mut Writer, m: usize?) -> void:
+    w.u32(m.map_or(0xFFFF_FFFF, fn(m): u32(m)))
+
+impl Opened:
+    ## What the compiler reads of it, whose other side is
+    ## `crates/hd_driver/src/modules.rs`: the packages and the modules, what is
+    ## wrong with them, the graph, the hashes that keys hold, and the skims, with
+    ## the records of these to write.
+    pub fn write(&self, w: &mut Writer) -> void:
+        t := &self.table
+        w.len(t.packages.len())
+        for (p, root) in t.roots.iter().enumerate():
+            w.str(*root)
+            w.u8(
+                match self.skims.found(t, p):
+                    .None => 0
+                    .Some(false) => 1
+                    .Some(true) => 2
+            )
+        for (m, linked) in self.linked.iter().enumerate():
+            module := &t.modules[m]
+            w.str(module.shown)
+            w.str(module.path)
+            w.u8(module.role.number())
+            flag(w, linked.paged)
+            w.len(linked.unit)
+            maybe(w, linked.above)
+            for modules in [&linked.library, &linked.test_uses, &linked.deps]:
+                places(w, modules)
+            w.str(framed(self.known.printed[m]))
+            w.blob(&self.skims.skim(m).bytes)
+        w.len(self.graph.units.len())
+        for unit in &self.graph.units:
+            w.str(unit.path)
+            w.len(unit.package)
+        w.len(t.problems.len())
+        for p in &t.problems:
+            w.len(p.module)
+            w.str(p.code)
+            w.str(p.message)
+        w.len(t.outside.len())
+        for (package, listed) in &t.outside:
+            w.len(package)
+            w.str(t.packages[package].files[listed])
+        shown := shown_roots(t)
+        w.len(shown.len())
+        for s in &shown:
+            w.str(s.root)
+            w.str(s.ident)
+            flag(w, s.key.is_some())
+            for key in s.key:
+                w.str(key)
+        cycles := package_cycles(t)
+        w.len(cycles.len())
+        for cycle in &cycles:
+            let mut names: List[string] = [for p in cycle => t.packages[*p].name]
+            names.push(names[0])
+            w.str("packages depend on each other: ${names.join(" -> ")}")
+        w.len(self.loops.len())
+        for l in &self.loops:
+            w.len(l.module)
+            w.len(l.lo)
+            w.len(l.hi)
+            w.str(l.message)
+        keys := &self.known.keys
+        w.hash(keys.package)
+        w.hash(keys.dependencies)
+        flag(w, keys.contract.is_some())
+        for contract in keys.contract:
+            w.hash(contract)
+        w.len(self.session.inputs.len())
+        for i in &self.session.inputs:
+            w.u32(i.number)
+            w.len(i.module)
+            flag(w, i.library)
+        records := self.skims.written(t)
+        w.len(records.len())
+        for (package, bytes) in &records:
+            w.len(package)
+            w.blob(bytes)
+
+# The modules that `refs` name, each once, in order. `seen` holds, per module,
+# the last list that it was put in, and `list` is this one.
+fn named(t: &Table, refs: &List[Ref], list: usize, seen: &mut List[usize]) -> List[usize]:
+    let mut out: List[usize] = []
+    for r in refs:
+        for m in t.module_of_use(r.path):
+            if seen[m] != list:
+                seen[m] = list
+                out.push(m)
+    out
+
+# Whether code outside every package may name the module at `path`.
+fn paged(t: &Table, g: &Graph, path: string) -> bool:
+    segments := [for s in path.split(".") => s]
+    hidden_prefix("", &segments, fn(p):
+        t.module(p).map(fn(m): g.published[m])
+    )
+        .is_none()
+
+# The publication facts that the written uses of module `m` read
+# (`module.vis.parent`): for each module that a use path passes through, or a
+# grouped use names, whether its parent re-exports it. They decide
+# `private-module`, and no interface's hash holds them: the parent's own text
+# does. Cost: a lookup per segment and grouped name.
+fn publication(t: &Table, g: &Graph, tops: &List[List[usize]], m: usize, refs: &Refs) -> List[u8]:
+    let mut out = writer()
+    let mut paths = [for r in &refs.test_refs => r.path]
+    for r in &refs.refs:
+        if r.line.is_none():
+            continue
+        paths.push(r.path)
+        for name in &r.names:
+            published(t, g, "${r.path}.$name", &mut out)
+        # A use of another package's root binds a name through which a body
+        # path reaches that package's top-level modules.
+        match t.module(r.path):
+            .Some(root) =>
+                if (
+                    !r.grouped
+                    && !r.path.contains(".")
+                    && t.modules[root].package != t.modules[m].package
+                ):
+                    for child in &tops[t.modules[root].package]:
+                        published(t, g, t.modules[*child].path, &mut out)
+            .None => pass
+    for path in &paths:
+        let path = *path
+        while true:
+            let .Some(end) = path.rfind(".") else:
+                break
+            published(t, g, path, &mut out)
+            path = path.slice(0, end)
+    out.bytes
+
+fn published(t: &Table, g: &Graph, path: string, out: &mut Writer) -> void:
+    match t.module(path):
+        .Some(m) =>
+            out.str(path)
+            flag(out, g.published[m])
+        .None => pass
