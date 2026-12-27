@@ -2,8 +2,7 @@
 //! `hd_base`: the ID newtype macro, `Hash128` and `StableHasher`, `Span`,
 //! `Fuel`, `AppendVec`, the little-endian entry codec and the structured
 //! "not implemented" error that every skeleton stage returns,
-//! `SliceSort`, the workspace's compact slice sort, and `LineIndex`, a
-//! text's line and column lookup
+//! and `SliceSort`, the workspace's compact slice sort
 //! (`docs/compiler/design-overview.md` §2.1, `docs/compiler/data-structures.md` §3.1, §3.2, §3.9.4).
 //! `append` is the workspace's one audited `unsafe` module.
 
@@ -14,7 +13,6 @@ pub mod hash;
 pub mod json;
 pub mod leb;
 pub mod limits;
-pub mod lines;
 pub mod path;
 pub mod process;
 pub mod scc;

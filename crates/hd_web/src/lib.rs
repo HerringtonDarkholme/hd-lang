@@ -18,10 +18,9 @@
 //! replays repeat its changes (`cli.repl.panic.mutations`); one that did
 //! not run or was stopped is dropped.
 
-use hd_base::lines::LineIndex;
 use hd_base::{FileId, SliceSort as _, Span};
 use hd_cache::MemoryStore;
-use hd_diag::Diagnostic;
+use hd_diag::DiagBuf;
 use hd_driver::diagnostics::{Diag, from_output};
 use hd_driver::{
     BuildProfile, Counters, EngineTarget, Host, OptLevel, Packages, TestCase, build_packages,
@@ -81,37 +80,33 @@ pub enum Goal {
     Test,
 }
 
-/// What the parser reports in `text`, the file `path`, in source order. It
+/// What the parser reports in `text`, the file `path`, in content order. It
 /// needs no session: no std is read and nothing is checked or stored.
 #[must_use]
 pub fn parse(path: &str, text: &str) -> Vec<Diag> {
-    let start = Span {
-        file: FileId::from_raw(0),
-        lo: 0,
-        hi: 0,
-    };
-    let found = hd_driver::selfhost::file(text).map_or_else(
-        |why| vec![Diagnostic::internal_error(start, &why)],
-        |file| file.diagnostics,
-    );
-    // cost: one parse, then one line index for all its diagnostics.
-    let lines = LineIndex::new(text.as_bytes());
-    let at = |offset: u32| lines.line_column((offset as usize).min(text.len()));
-    found
-        .iter()
-        .map(|d| {
-            let (line, column) = at(d.primary.lo);
-            let (end_line, end_column) = at(d.primary.hi);
-            Diag {
-                file: Some(path.to_owned()),
-                line: Some(line),
-                column: Some(column),
-                end_line: Some(end_line),
-                end_column: Some(end_column),
-                ..Diag::new(Some(d.code), d.severity, &d.message)
+    let mut found = DiagBuf::default();
+    match hd_driver::selfhost::file(text) {
+        Ok(file) => {
+            for d in &file.diagnostics {
+                found.push(d.code, d.severity, d.primary, &d.message);
             }
-        })
-        .collect()
+        }
+        Err(why) => {
+            let start = Span {
+                file: FileId::from_raw(0),
+                lo: 0,
+                hi: 0,
+            };
+            found.internal_error(start, &why);
+        }
+    }
+    let files = hd_driver::diagnostics::Files {
+        names: &[path.to_owned()],
+        modules: &[],
+        roots: &[],
+        text: &|_| text.into(),
+    };
+    files.settle(&mut found)
 }
 
 /// What one compile produced.

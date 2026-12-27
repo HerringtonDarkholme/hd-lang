@@ -1,6 +1,6 @@
 ## A diagnostic as `hd` reports it (`hd_driver::diagnostics::Diag`): whatever
 ## found it, a manifest rule, the command line or the compiler, it names its
-## place by file, line and column. [`pkg.diag.buf.reports`] makes one of a
+## place by file, line and column. [`pkg.diag.settled`] makes one of a
 ## diagnostic whose place is bytes of a module.
 ##
 ## The compiler sends them in the bytes of `hd_driver::diagnostics::encode`,

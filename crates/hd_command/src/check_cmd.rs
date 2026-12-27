@@ -361,7 +361,7 @@ fn check_role(
         // Every lint may be allowed, and the comments are still checked.
         match linter.select(policy, &out, &selected) {
             Ok(findings) => {
-                out.diags.append(&findings);
+                out.add(&findings);
                 if matches!(goal, Goal::Analyze) && !policy.allows_links {
                     command_findings = crate::doc_job::lint_broken_links(
                         &t.program,

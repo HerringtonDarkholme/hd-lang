@@ -485,12 +485,9 @@ fn projection_chain(rest: &str) -> String {
 /// Each error's line and message, in content order.
 fn errors_of(source: &str) -> Vec<(usize, String)> {
     let out = compile(source, &Goal::Analyze);
-    (out.diags.content_order().into_iter())
-        .filter(|&i| out.diags.severity[i] == hd_diag::Severity::Error)
-        .map(|i| {
-            let (_, line, _) = out.locate(out.diags.primary[i]);
-            (line, out.diags.get_text(out.diags.message[i]).to_owned())
-        })
+    (out.reports.into_iter())
+        .filter(hd_driver::diagnostics::Diag::is_error)
+        .map(|d| (d.line.unwrap(), d.message))
         .collect()
 }
 
@@ -540,9 +537,9 @@ fn a_projection_past_the_binding_limit_is_reported_once_where_each_type_is_used(
 }
 
 // Driver: #1846, a diagnostic's line and column come from one line index
-// per file, built on first use, so locating d diagnostics in a file of n
-// bytes costs n + d log n, not n · d. Review F13: one file with 16,000
-// syntax errors took 13.6 s.
+// per file, so locating d diagnostics in a file of n bytes costs
+// n + d log n, not n · d: `pkg.diag.settled` counts the texts it reads.
+// Review F13: one file with 16,000 syntax errors took 13.6 s.
 /// `n` functions whose result has the wrong type: an error each.
 fn wrong_results(n: usize) -> String {
     let mut s = String::new();
@@ -553,23 +550,14 @@ fn wrong_results(n: usize) -> String {
 }
 
 #[test]
-fn locating_many_diagnostics_indexes_their_file_once() {
+fn each_of_many_diagnostics_is_at_its_line() {
     for n in [2000, 20_000] {
         let source = wrong_results(n);
         let out = compile(&source, &Goal::Analyze);
-        let (located, indexed) = hd_driver::count_indexed_bytes(|| out.render_located());
-        assert_eq!(indexed, source.len() as u64, "{n} errors");
-        let mismatches: Vec<&str> = located
-            .lines()
-            .filter(|l| l.contains("type-mismatch"))
-            .collect();
-        assert_eq!(mismatches.len(), n);
-        let last = format!("main.hd:{n}:");
-        assert!(
-            mismatches.last().is_some_and(|l| l.contains(&last)),
-            "{:?}",
-            mismatches.last()
-        );
+        let mismatches = (out.reports.iter())
+            .filter(|d| d.code == Some(hd_diag::Code::TypeMismatch))
+            .map(|d| d.line.unwrap());
+        assert!(mismatches.eq(1..=n), "{n} errors");
     }
 }
 

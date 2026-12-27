@@ -12,43 +12,51 @@
 use super::{Build, Program};
 use hd_base::SliceSort as _;
 use hd_base::Span;
-use hd_diag::FixSafety;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 /// A span as `file:line:column lo..hi`: where it starts, for the eye, and
 /// its exact byte range, as an edit holds it.
 fn span(out: &hd_driver::Output, s: Span) -> String {
-    let (file, line, column) = out.locate(s);
+    let before = &out.texts[s.file.idx()][..s.lo as usize];
+    let line = before.matches('\n').count() + 1;
+    let column = before
+        .rsplit('\n')
+        .next()
+        .map_or(0, |line| line.chars().count())
+        + 1;
+    let file = &out.files[s.file.idx()];
     format!("{file}:{line}:{column} {}..{}", s.lo, s.hi)
+}
+
+/// Where a report is, as `file:line:column`; a report of no file is at `:1:1`.
+fn place(file: Option<&String>, line: Option<usize>, column: Option<usize>) -> String {
+    let file = file.map_or("", String::as_str);
+    format!("{file}:{}:{}", line.unwrap_or(1), column.unwrap_or(1))
 }
 
 /// Every diagnostic of `out` as `severity: file:line:column: code:
 /// message`, in content order, each followed by its fix-its (`fix
 /// (exact|suggestion): title`, then each edit as `edit SPAN:
-/// "replacement"`). Secondary source labels follow their diagnostic. Each message and fix
-/// title is the user's text (`Output::user_text`), as `hd check` prints
-/// it: a package by its name, never its internal `money$2` root, and test
-/// code by its file. Edits stay as written.
+/// "replacement"`). Secondary source labels follow their diagnostic. Each
+/// message and fix title is the user's text, as `hd check` prints it.
 pub(super) fn render(out: &hd_driver::Output) -> String {
     let d = &out.diags;
-    let at = |s: Span| {
-        let (file, line, column) = out.locate(s);
-        format!("{file}:{line}:{column}")
-    };
     let mut text = String::new();
-    let mut row = String::new();
-    for i in d.content_order() {
-        row.clear();
-        d.render_row(i, &at, &mut row);
-        text.push_str(&out.user_text(&row));
-        for f in d.fixes[i].range() {
-            let safety = match d.fix_safety[f] {
-                FixSafety::Exact => "exact",
-                FixSafety::Suggestion => "suggestion",
-            };
-            let title = out.user_text(d.get_text(d.fix_title[f]));
-            let _ = writeln!(text, "  fix ({safety}): {title}");
+    for (i, report) in out.reports.iter().enumerate() {
+        let at = place(report.file.as_ref(), report.line, report.column);
+        let _ = write!(text, "{}: {at}: ", report.severity_word());
+        if let Some(code) = report.code {
+            let _ = write!(text, "{}: ", code.as_str());
+        }
+        let _ = writeln!(text, "{}", report.message);
+        for label in &report.labels {
+            let at = place(label.file.as_ref(), label.line, label.column);
+            let _ = writeln!(text, "  note: {at}: {}", label.message);
+        }
+        for (f, fix) in d.fixes[i].range().zip(&report.fixes) {
+            let safety = if fix.exact { "exact" } else { "suggestion" };
+            let _ = writeln!(text, "  fix ({safety}): {}", fix.message);
             for e in &d.edits[d.fix_edits[f].range()] {
                 let _ = writeln!(
                     text,
@@ -70,7 +78,7 @@ pub(super) fn spans(p: &Program, build: Build) -> String {
     let out = super::check(p, build, &p.sources());
     let d = &out.diags;
     let mut text = String::new();
-    for i in d.content_order() {
+    for i in 0..d.len() {
         let s = d.primary[i];
         let covered = &out.texts[s.file.idx()][s.lo as usize..s.hi as usize];
         let code = d.code[i].as_str();
@@ -109,15 +117,13 @@ pub(super) fn fixed(p: &Program, build: Build) -> String {
     if most == 0 {
         return "no fix-it\n".to_owned();
     }
-    let order = d.content_order();
     let mut out = String::new();
     for k in 0..most {
         let _ = writeln!(out, "-- fix {}", k + 1);
         // The taken edits' ranges, by file and start.
         let mut taken = BTreeMap::<(usize, usize), usize>::new();
         let mut edits: Vec<Edit<'_>> = Vec::new();
-        for &i in &order {
-            let fixes = d.fixes[i];
+        for (i, fixes) in d.fixes.iter().enumerate() {
             if fixes.len <= k {
                 continue;
             }

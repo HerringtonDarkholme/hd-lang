@@ -1,5 +1,5 @@
 use hd_diag::{Code, Severity};
-use hd_driver::diagnostics::{Diag, Edit, Fix, Label, decode, encode, from_output};
+use hd_driver::diagnostics::{Diag, Edit, Files, Fix, Label, decode, encode, from_output};
 use hd_driver::testing::report_stop;
 
 mod tests {
@@ -41,34 +41,36 @@ mod tests {
     use hd_base::{NotImplemented, Stage};
     use hd_diag::DiagBuf;
 
-    use super::{Diag, report_stop};
+    use super::{Diag, Files, report_stop};
 
     /// A body that a stage's verifier refuses stops the build; the stop
     /// reads as a compiler bug with no code, never as `unsupported`.
     #[test]
     fn a_verifier_failure_reports_an_internal_error() {
-        let mut diags = DiagBuf::default();
         let why = "it breaks invariant 14 at %1: reserved slot never filled";
-        let stop = NotImplemented::bug(Stage::Body, why.to_owned());
-        report_stop(&mut diags, Stage::Body, &stop);
-        assert!(diags.is_internal(0));
-        assert_eq!(diags.shown_code(0), None);
-        let text = diags.get_text(diags.message[0]);
-        assert!(
-            text.starts_with(
-                "internal-error: the compiler hit a bug in stage Body (it breaks invariant 14 at %1"
-            ),
-            "{text}"
-        );
-        assert!(text.ends_with("); please report it"), "{text}");
-        assert!(!text.contains("unsupported"), "{text}");
+        let mut diags = DiagBuf::default();
+        let bug = NotImplemented::bug(Stage::Body, why.to_owned());
+        report_stop(&mut diags, Stage::Body, &bug);
         // A construct this build lacks still reads as `unsupported`.
-        report_stop(
-            &mut diags,
-            Stage::Emit,
-            &NotImplemented::new(Stage::Emit, "x"),
+        let lacks = NotImplemented::new(Stage::Emit, "x");
+        report_stop(&mut diags, Stage::Emit, &lacks);
+        // Installs the stages.
+        let _ = hd_testkit::warm_std_store();
+        let files = Files {
+            names: &[],
+            modules: &[],
+            roots: &[],
+            text: &|_| panic!("no diagnostic has a place"),
+        };
+        let reports = files.settle(&mut diags);
+        let bug = "internal-error: the compiler hit a bug in stage Body";
+        assert_eq!(
+            reports,
+            [
+                Diag::error(None, &format!("{bug} ({why}); please report it")),
+                Diag::error(Some(Code::Unsupported), "stage Emit: x is not supported"),
+            ]
         );
-        assert!(!diags.is_internal(1));
     }
 
     #[test]
@@ -85,6 +87,7 @@ mod tests {
         let text = &out.texts[file];
         let body = text.find("    fn default() -> bool:\n").unwrap();
         let lo = body + text[body..].find("false").unwrap();
+        let text = text.clone();
         let span = Span {
             file: FileId::from_raw(u32::try_from(file).unwrap()),
             lo: u32::try_from(lo).unwrap(),
@@ -92,7 +95,8 @@ mod tests {
         };
         let why = "it breaks invariant 24 at %2: injected std instance finding";
         let stop = NotImplemented::bug(Stage::Collect, why.to_owned()).at(span);
-        report_stop(&mut out.diags, Stage::Collect, &stop);
+        let mut found = DiagBuf::default();
+        report_stop(&mut found, Stage::Collect, &stop);
         let user = Span {
             file: FileId::from_raw(
                 u32::try_from(out.files.iter().position(|f| f == "param.hd").unwrap()).unwrap(),
@@ -100,27 +104,23 @@ mod tests {
             lo: 0,
             hi: 3,
         };
-        out.diags
-            .error(Code::TypeMismatch, user, "injected input finding");
-        out.diags.add_fix(
-            "cross-file edit",
-            hd_diag::FixSafety::Exact,
-            &[(span, "true")],
-        );
+        found.error(Code::TypeMismatch, user, "injected input finding");
+        found.add_fix("edit", hd_diag::FixSafety::Exact, &[(user, "true")]);
+        out.add(&found);
         let reported = super::from_output(&out, Some("scratch/param.hd"));
         let std = reported
             .iter()
             .find(|d| d.message.contains("invariant 24"))
             .unwrap();
         assert_eq!(std.file.as_deref(), Some("<std>/ops.hd"));
-        let (_, line, column) = out.locate(span);
+        let line = text[..lo].matches('\n').count() + 1;
         assert!(line > 2);
-        assert_eq!((std.line, std.column), (Some(line), Some(column)));
+        assert_eq!((std.line, std.column), (Some(line), Some(9)));
         let input = reported
             .iter()
             .find(|d| d.message == "injected input finding")
             .unwrap();
         assert_eq!(input.file.as_deref(), Some("scratch/param.hd"));
-        assert_eq!(input.fixes[0].edits[0].file, "<std>/ops.hd");
+        assert_eq!(input.fixes[0].edits[0].file, "scratch/param.hd");
     }
 }

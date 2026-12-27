@@ -1,10 +1,10 @@
 //! The `lex` stage (`selfhost/src/bin/lex_stage.hd`): what finds a build's
-//! modules and a text's names, and what reads documentation
-//! ([`crate::examples`]).
+//! modules and a text's names, what reads documentation
+//! ([`crate::examples`]), and what orders and words a run's diagnostics.
 
 use std::sync::{Mutex, PoisonError};
 
-use crate::{Front, UnitColumns};
+use crate::Front;
 
 /// One instance of the stage, started by the first text and kept for the
 /// texts after it. One that fails is dropped, and the next text starts
@@ -34,10 +34,7 @@ impl Texts {
         job: &[u8],
         ask: &mut dyn FnMut(&[u8]) -> Vec<u8>,
     ) -> Result<Vec<u8>, String> {
-        let [Some(answer), ..] = self.columns(job, b'd', ask)? else {
-            return Err("the `lex` stage gave no answer".to_owned());
-        };
-        Ok(answer)
+        self.one(job, b'd', ask)
     }
 
     /// The answer to `job`, about a build's modules
@@ -46,10 +43,16 @@ impl Texts {
     /// # Errors
     /// The stage failed.
     pub fn modules(&self, job: &[u8], ask: hd_syntax::Ask<'_>) -> Result<Vec<u8>, String> {
-        let [Some(answer), ..] = self.columns(job, b'm', ask)? else {
-            return Err("the `lex` stage gave no modules".to_owned());
-        };
-        Ok(answer)
+        self.one(job, b'm', ask)
+    }
+
+    /// The order and the reports of the diagnostics of `job`
+    /// (`selfhost/src/diag/settled.hd`), whose requests `ask` answers.
+    ///
+    /// # Errors
+    /// The stage failed.
+    pub fn reports(&self, job: &[u8], ask: hd_syntax::Ask<'_>) -> Result<Vec<u8>, String> {
+        self.one(job, b'r', ask)
     }
 
     /// The names of `text`, which a REPL session asks.
@@ -57,9 +60,7 @@ impl Texts {
     /// # Errors
     /// The stage failed.
     pub fn names(&self, text: &str) -> Result<hd_syntax::Names, String> {
-        let [Some(answer), ..] = self.columns(text.as_bytes(), b'n', &mut |_| Vec::new())? else {
-            return Err("the `lex` stage gave no names".to_owned());
-        };
+        let answer = self.one(text.as_bytes(), b'n', &mut |_| Vec::new())?;
         let mut answer = crate::fields::Answer::new(&answer);
         Ok(hd_syntax::Names {
             read: answer.texts()?,
@@ -68,12 +69,13 @@ impl Texts {
         })
     }
 
-    fn columns(
+    /// The answer to the job `text` of the kind `what`.
+    fn one(
         &self,
         text: &[u8],
         what: u8,
         ask: &mut dyn FnMut(&[u8]) -> Vec<u8>,
-    ) -> Result<UnitColumns, String> {
+    ) -> Result<Vec<u8>, String> {
         let mut job = Vec::with_capacity(text.len() + 1);
         job.extend_from_slice(text);
         job.push(what);
@@ -84,7 +86,10 @@ impl Texts {
         };
         let given = running.run(job, ask)?;
         *slot = Some(running);
-        Ok(given)
+        let [Some(answer), ..] = given else {
+            return Err("the `lex` stage gave no answer".to_owned());
+        };
+        Ok(answer)
     }
 }
 

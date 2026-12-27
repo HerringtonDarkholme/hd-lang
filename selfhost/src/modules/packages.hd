@@ -4,6 +4,7 @@ use pkg.modules.paths.package_ident
 use pkg.modules.table.Table
 
 ## How user text shows one module root.
+@derive(Clone)
 pub struct ShownRoot:
     ## The module root, as `money$2`.
     pub root: string

@@ -34,6 +34,7 @@ pub(crate) fn install() -> Result<(), String> {
     hd_syntax::install_lexer(hd_syntax::Lexer {
         modules: |job, ask| TEXTS.modules(job, ask),
         names: |text| TEXTS.names(text),
+        reports: |job, ask| TEXTS.reports(job, ask),
     });
     let front = embedded_image(Program::Front, hd_stages::FRONT)?;
     let opt = embedded_image(Program::Opt, hd_stages::OPT)?;

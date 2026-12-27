@@ -22,9 +22,7 @@ fn analyze(store: &dyn hd_cache::CacheStore, files: &[(&str, &str)]) -> Output {
 }
 
 fn found(out: &Output) -> Vec<(Code, u32)> {
-    out.diags
-        .content_order()
-        .into_iter()
+    (0..out.diags.len())
         .map(|i| (out.diags.code[i], out.diags.primary[i].lo))
         .collect()
 }

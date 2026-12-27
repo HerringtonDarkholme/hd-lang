@@ -288,8 +288,8 @@ fn warned(name: &str, modules: usize) -> Counted {
 
 /// Cost Model (#1510): a warm check whose run reported a diagnostic
 /// replays the cold run's diagnostics, byte for byte, from the rows
-/// of its modules: as many lookups at 1,000 modules as at 100, and no
-/// source read. A caller that asks where the diagnostic is reads its file.
+/// of its modules: as many lookups at 1,000 modules as at 100. Only
+/// the report, which gives the diagnostic's line, reads a source: its own.
 #[test]
 fn a_warm_check_with_a_diagnostic_replays_it_with_the_same_lookups_at_ten_times_the_modules() {
     let mut warm = Vec::new();
@@ -300,12 +300,9 @@ fn a_warm_check_with_a_diagnostic_replays_it_with_the_same_lookups_at_ten_times_
         assert!(cold.render().contains("src/m1.hd"), "{}", cold.render());
         let (gets, bytes, out) = lookups(&sources, &store);
         assert_eq!(out.render(), cold.render());
+        // The set that outlives the run reads the text of the diagnostic.
         assert_eq!(sources.reads.load(Ordering::Relaxed), 0);
-        assert_eq!(out.render_located(), cold.render_located());
-        assert_eq!(
-            hd_driver::diagnostics::from_output(&out, None),
-            hd_driver::diagnostics::from_output(&cold, None)
-        );
+        assert_eq!(out.reports, cold.reports);
         warm.push((gets, bytes));
     }
     proportional(&warm, "a check");

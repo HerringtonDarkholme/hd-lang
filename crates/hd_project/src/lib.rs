@@ -233,45 +233,6 @@ pub fn package_ident(name: &str) -> String {
     name.replace('-', "_")
 }
 
-/// User text with each internal module path of test or task code named
-/// by its file instead (`module.test.integration.no-path`,
-/// `cli.task.no-path`). Such a path has a `$tests` or `$tasks` segment,
-/// which no source spells, after a `.` (or a `/` in an item path such as
-/// `shop/$tests/flow/main`); `file_of` gives the file of a module that
-/// exists, and any other path is named by its directory under the root, as
-/// `tests/common`.
-#[must_use]
-pub fn user_text(text: &str, file_of: &dyn Fn(&str) -> Option<String>) -> String {
-    let word = |c: char| matches!(c, '.' | '/' | '$' | '_') || c.is_alphanumeric();
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(at) = [".$tests", ".$tasks", "/$tests", "/$tasks"]
-        .iter()
-        .filter_map(|seg| rest.find(seg))
-        .min()
-    {
-        let start = rest[..at]
-            .char_indices()
-            .rev()
-            .find(|&(_, c)| !word(c))
-            .map_or(0, |(i, c)| i + c.len_utf8());
-        let end = rest[at + 1..]
-            .char_indices()
-            .find(|&(_, c)| !word(c))
-            .map_or(rest.len(), |(i, _)| at + 1 + i);
-        let path = rest[start..end].trim_end_matches(['.', '/']);
-        let end = start + path.len();
-        out.push_str(&rest[..start]);
-        out.push_str(&file_of(path).unwrap_or_else(|| {
-            let below = path.split_once('$').map_or(path, |(_, b)| b);
-            below.replace('.', "/")
-        }));
-        rest = &rest[end..];
-    }
-    out.push_str(rest);
-    out
-}
-
 /// How user text shows one module root (`ModuleTable::shown_roots`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ShownRoot {
@@ -283,68 +244,6 @@ pub struct ShownRoot {
     /// each type the package declares when another package shares its name
     /// (`module.dep.key-name`): `money.Coin (wallet)`.
     pub key: Option<String>,
-}
-
-/// `text` with each module root of `shown` (sorted by root) written as its
-/// package's identifier, and each type path from a package whose name
-/// another shares followed by its dependency key: `expected money.Coin
-/// (wallet), found money.Coin (bank)`. A root is a whole word, `$` and
-/// digits included, with no identifier character or `$` before it; a key
-/// follows only a root that starts a path (no `.` before it) whose last
-/// segment names a type (an uppercase first letter), so a local or a field
-/// spelled like the package is left alone. Cost: one pass over `text`, a
-/// binary search of `shown` per word.
-#[must_use]
-pub fn show_roots(text: &str, shown: &[ShownRoot]) -> String {
-    let ident = |c: char| c.is_alphanumeric() || c == '_';
-    let word_end = |from: usize, dollar: bool| {
-        text[from..]
-            .find(|c: char| !(ident(c) || (dollar && c == '$')))
-            .map_or(text.len(), |n| from + n)
-    };
-    let mut out = String::with_capacity(text.len());
-    let (mut copied, mut at, mut before) = (0, 0, None::<char>);
-    while let Some(c) = text[at..].chars().next() {
-        if !ident(c) || before.is_some_and(|b| ident(b) || b == '$') {
-            before = Some(c);
-            at += c.len_utf8();
-            continue;
-        }
-        let end = word_end(at, true);
-        let found = shown
-            .binary_search_by(|s| s.root.as_str().cmp(&text[at..end]))
-            .ok()
-            .map(|i| &shown[i]);
-        let Some(root) = found else {
-            before = text[..end].chars().next_back();
-            at = end;
-            continue;
-        };
-        out.push_str(&text[copied..at]);
-        out.push_str(&root.ident);
-        let mut path_end = end;
-        let mut type_named = false;
-        if root.key.is_some() && before != Some('.') {
-            while text[path_end..].starts_with('.')
-                && text[path_end + 1..].starts_with(|c: char| ident(c))
-            {
-                let segment = &text[path_end + 1..word_end(path_end + 1, false)];
-                type_named = segment.starts_with(|c: char| c.is_uppercase());
-                path_end += 1 + segment.len();
-            }
-        }
-        out.push_str(&text[end..path_end]);
-        if let (true, Some(key)) = (type_named, &root.key) {
-            out.push_str(" (");
-            out.push_str(key);
-            out.push(')');
-        }
-        copied = path_end;
-        before = text[..path_end].chars().next_back();
-        at = path_end;
-    }
-    out.push_str(&text[copied..]);
-    out
 }
 
 /// A package-relative file's module path below its package root module
@@ -544,7 +443,7 @@ pub struct ModuleTable {
     pub outside: Vec<(u16, String)>,
     /// How user text shows each module root that differs from its package's
     /// identifier, or whose package shares its name with another, sorted by
-    /// root ([`show_roots`]).
+    /// root.
     pub shown_roots: Vec<ShownRoot>,
     /// The message of each cycle of the package graph
     /// (`module.cycle.package`).
@@ -649,59 +548,6 @@ mod tests {
             content_stamp(b"contents"),
             Hash128(0x7871_e9eb_9c8a_0df7_24a3_4f6b_82b4_fa53)
         );
-    }
-
-    #[test]
-    fn user_text_names_test_and_task_code_by_file() {
-        let file_of = |p: &str| (p == "shop.$tests.flow").then(|| "tests/flow.hd".to_owned());
-        assert_eq!(
-            user_text(
-                "no module named `shop.$tests` or shop.$tasks.seed.x; see shop.$tests.flow.",
-                &file_of
-            ),
-            "no module named `tests` or tasks/seed/x; see tests/flow.hd."
-        );
-        assert_eq!(
-            user_text("`shop.util` is fine", &file_of),
-            "`shop.util` is fine"
-        );
-        assert_eq!(
-            user_text("(in `shop/$tests/flow/main`)", &file_of),
-            "(in `tests/flow/main`)"
-        );
-    }
-
-    /// A type path of a shared name shows the key that a manifest names it
-    /// by; a path's later segment, a path to no type and a lone root show
-    /// none.
-    #[test]
-    fn a_root_shows_as_its_package_and_a_shared_type_with_its_key() {
-        let root = |root: &str, ident: &str, key: Option<&str>| ShownRoot {
-            root: root.to_owned(),
-            ident: ident.to_owned(),
-            key: key.map(str::to_owned),
-        };
-        let shown = [
-            root("cash$2", "cash", None),
-            root("money$2", "money", Some("wallet")),
-            root("money$3", "money", Some("bank")),
-        ];
-        for (text, expected) in [
-            (
-                "`money$2.f` and `money$23` x$2",
-                "`money.f` and `money$23` x$2",
-            ),
-            (
-                "expected money$2.Coin, found money$3.rates.Rate",
-                "expected money.Coin (wallet), found money.rates.Rate (bank)",
-            ),
-            (
-                "money.Coin, x.money$2.Coin, money$2.make, money$3, cash$2.Note",
-                "money.Coin, x.money.Coin, money.make, money, cash.Note",
-            ),
-        ] {
-            assert_eq!(show_roots(text, &shown), expected);
-        }
     }
 
     /// A flat file is found as the module it would be under the source

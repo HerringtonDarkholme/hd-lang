@@ -7,7 +7,6 @@
 
 use std::sync::{Arc, OnceLock};
 
-use hd_base::lines::LineIndex;
 use hd_project::SourceSet;
 
 /// Where one package's texts come from.
@@ -26,8 +25,6 @@ enum Origin<'a> {
 #[derive(Clone)]
 pub struct Texts<'a> {
     cells: Arc<[OnceLock<Arc<str>>]>,
-    /// Per module, its text's line index, built on first use.
-    lines: Arc<[OnceLock<LineIndex>]>,
     /// Per module, its package and its path in that package's set.
     sources: Arc<[(u16, String)]>,
     /// Per package, where its texts come from.
@@ -48,7 +45,6 @@ impl<'a> Texts<'a> {
         let from = sets.iter().map(|s| Origin::Set(*s)).collect();
         Texts {
             cells: sources.iter().map(|_| OnceLock::new()).collect(),
-            lines: sources.iter().map(|_| OnceLock::new()).collect(),
             sources: sources.into(),
             from,
             changed: Arc::default(),
@@ -60,7 +56,6 @@ impl<'a> Texts<'a> {
     pub(crate) fn ready(texts: Vec<Arc<str>>) -> Self {
         let sources: Arc<[(u16, String)]> = texts.iter().map(|_| (0, String::new())).collect();
         Texts {
-            lines: texts.iter().map(|_| OnceLock::new()).collect(),
             cells: texts.into_iter().map(OnceLock::from).collect(),
             sources,
             from: Arc::new([Origin::Gone]),
@@ -82,7 +77,6 @@ impl<'a> Texts<'a> {
             .collect();
         Texts {
             cells: Arc::clone(&self.cells),
-            lines: Arc::clone(&self.lines),
             sources: Arc::clone(&self.sources),
             from,
             changed: Arc::clone(&self.changed),
@@ -129,20 +123,6 @@ impl<'a> Texts<'a> {
             Origin::Gone => return None,
         };
         Some(cell.get_or_init(|| text))
-    }
-}
-
-impl Texts<'_> {
-    /// The 1-based line and column of byte `offset` in module `m`'s text
-    /// (`None` as for [`Self::get`]). The column counts characters after
-    /// the line's last newline. The text's line index is built on the
-    /// first call, so locating d positions in a text of n bytes costs
-    /// n + d log n.
-    #[must_use]
-    pub fn line_column(&self, m: usize, offset: usize) -> Option<(usize, usize)> {
-        let text = self.get(m)?;
-        let lines = self.lines[m].get_or_init(|| LineIndex::new(text.as_bytes()));
-        Some(lines.line_column(offset.min(text.len())))
     }
 }
 

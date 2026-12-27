@@ -3,7 +3,7 @@
 use hd_base::Span;
 
 pub mod buf;
-pub use buf::{DiagBuf, FixEdit, FixSafety, INTERNAL_ERROR};
+pub use buf::{DiagBuf, FixEdit, FixSafety};
 
 mod codes;
 pub use codes::Code;
@@ -43,13 +43,5 @@ impl Diagnostic {
             message: message.into(),
             fixes: Vec::new(),
         }
-    }
-
-    /// A compiler bug, as the row [`DiagBuf::internal_error`] makes of it.
-    #[must_use]
-    pub fn internal_error(primary: Span, message: &str) -> Self {
-        let mut row = DiagBuf::default();
-        row.internal_error(primary, message);
-        Self::error(row.code[0], primary, format!("{INTERNAL_ERROR}{message}"))
     }
 }

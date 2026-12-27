@@ -1390,9 +1390,10 @@ source text; a sentinel file or zero-width synthetic placeholder is not a
 publishable diagnostic; `module-cycle` is reported at the `use` line of
 the edge it names.
 
-**Order.** Every diagnostic is sorted by package order, file stable path,
-start offset, end offset, code and rendered message. The key is total, so
-no tie falls back to an ID (tsgo #64589). Exact duplicates are dropped.
+**Order.** Diagnostics are sorted by file, start offset and code
+(`selfhost/src/diag/settled.hd`). Ties stay as reported: each unit's and
+module's rows are placed in one fixed order, so no tie falls back to who
+finished first. Exact duplicates are dropped.
 
 **Fix-its.**
 

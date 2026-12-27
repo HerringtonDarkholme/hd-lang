@@ -1,11 +1,12 @@
-//! What [`modules`] and [`names`] call: the hd program that
+//! What [`modules`], [`names`] and [`reports`] call: the hd program that
 //! [`install_lexer`] gave.
 
-/// Does the jobs of [`modules`] and [`names`], or says why it could not.
+/// Does the jobs of [`modules`], [`names`] and [`reports`], or says why it could not.
 #[derive(Clone, Copy)]
 pub struct Lexer {
     pub modules: fn(&[u8], Ask<'_>) -> Result<Vec<u8>, String>,
     pub names: fn(&str) -> Result<Names, String>,
+    pub reports: fn(&[u8], Ask<'_>) -> Result<Vec<u8>, String>,
 }
 
 /// Answers a request that a job makes.
@@ -13,7 +14,7 @@ pub type Ask<'a> = &'a mut dyn FnMut(&[u8]) -> Vec<u8>;
 
 static LEXER: std::sync::OnceLock<Lexer> = std::sync::OnceLock::new();
 
-/// Gives [`modules`] and [`names`] what they call, for the rest of the process. The first one
+/// Gives them what they call, for the rest of the process. The first one
 /// stays.
 pub fn install_lexer(lexer: Lexer) {
     let _ = LEXER.set(lexer);
@@ -45,6 +46,15 @@ pub struct Names {
 /// The program failed, or none is installed.
 pub fn names(text: &str) -> Result<Names, String> {
     (installed()?.names)(text)
+}
+
+/// The order and the reports of a run's diagnostics
+/// (`selfhost/src/diag/settled.hd`), as `ask` gives the texts of its files.
+///
+/// # Errors
+/// The program failed, or none is installed.
+pub fn reports(job: &[u8], ask: Ask<'_>) -> Result<Vec<u8>, String> {
+    (installed()?.reports)(job, ask)
 }
 
 fn installed() -> Result<&'static Lexer, String> {

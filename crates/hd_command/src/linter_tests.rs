@@ -51,7 +51,7 @@ fn a_body_is_linted_once_inferred_parallel_or_warm() {
             assert_eq!(count(Code::RedundantLetMut), 64, "{executor:?}");
             assert_eq!(count(Code::UnsignedComparisonAlways), 65, "{executor:?}");
             assert_eq!(count(Code::VariantBindingNameMismatch), 128, "{executor:?}");
-            found.push(out.analysis_diags.render_json());
+            found.push(format!("{:?}", out.analysis_diags));
         }
         assert_eq!(found[0], found[1]);
         let plain = build_packages(&host, "app", &Packages::default(), &Goal::Analyze);

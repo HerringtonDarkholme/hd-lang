@@ -246,8 +246,10 @@ their positions as anchors and code lines (§3.7). At the end of a run one
 job, `report` (`selfhost/src/check/reported.hd`), takes the rows of every
 unit and module, built and stored alike, and places all of them in the
 files. The Rust passes report through a `DiagBuf`, which also holds the
-placed rows. `selfhost/src/diag/buf.hd` orders them all, keeps one of each,
-and gives each its file, line and column. The renderer reads them at output;
+placed rows. One more job of the run (`selfhost/src/diag/settled.hd`) orders
+them all, keeps one of each, gives each its file, line and column, and words
+its texts for the user: a package by its name, test code by its file. The
+renderer reads its reports at output;
 `hd check --fix` and `hd lint --fix` read fix-its.
 
 **Layout.** A `DiagBuf` is columns, one row per diagnostic: `code`,

@@ -18,6 +18,7 @@
 ## what a row names.
 use pkg.check.code_lines.{KeptLines, kept_lines}
 use pkg.check.placed.{Places, unit_places}
+use pkg.diag.rows.write_row
 use pkg.graph.project.Project
 use pkg.lint.run.fetched_debug
 use pkg.resolve.anchor.{Anchor, Places as Anchors, places}
@@ -81,32 +82,6 @@ pub fn reported(asked: List[u8], live: *mut dyn Questions, store: *mut Store) ->
         for d in &rows:
             write_row(d, &mut w)
     w.bytes
-
-# Its code, whether it is a warning, where it is, its message; what is said of
-# other places; and its fix-its, each a title, whether it is a suggestion, and
-# its edits.
-fn write_row(d: &Diag, w: &mut Writer) -> void:
-    w.str(d.code)
-    w.u8(if d.severity == .Warning: 1 else: 0)
-    write_place(d.span, w)
-    w.str(d.message)
-    w.len(d.labels.len())
-    for l in &d.labels:
-        write_place(l.span, w)
-        w.str(l.message)
-    w.len(d.fixes.len())
-    for f in &d.fixes:
-        w.str(f.message)
-        w.u8(if f.exact: 0 else: 1)
-        w.len(f.edits.len())
-        for e in &f.edits:
-            write_place(Span { file: d.span.file, lo: e.lo, hi: e.hi }, w)
-            w.str(e.text)
-
-fn write_place(at: Span, w: &mut Writer) -> void:
-    w.u32(u32(at.file))
-    w.u32(at.lo)
-    w.u32(at.hi)
 
 impl Report:
     fn entry(&mut self, kind: u8, at: usize, bytes: List[u8]) -> List[Diag]:

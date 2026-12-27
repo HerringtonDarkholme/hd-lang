@@ -9,7 +9,9 @@
 # cannot be read. `m` is the modules of a build (`pkg.modules.job`): the text
 # is a job of its own, during which the stage asks more, and column 1 the
 # answer. `n` is the names that a REPL session asks of the text
-# (`pkg.modules.texts`), column 1. An empty job ends it.
+# (`pkg.modules.texts`), column 1. `r` is the diagnostics of a run
+# (`pkg.diag.settled`), whose order and reports are column 1. An empty job ends
+# it.
 #
 # Cost: one lex of each text, one parse of each doc test, one pass over the
 # modules and uses of a build, and one call per answer. Nothing stays between

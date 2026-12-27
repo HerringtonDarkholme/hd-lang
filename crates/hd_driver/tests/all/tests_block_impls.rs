@@ -38,12 +38,7 @@ fn the_library_build_does_not_see_the_block_impls() {
             entry: "main".into(),
         },
     );
-    let codes: Vec<Code> = out
-        .diags
-        .content_order()
-        .into_iter()
-        .map(|i| out.diags.code[i])
-        .collect();
+    let codes: Vec<Code> = (0..out.diags.len()).map(|i| out.diags.code[i]).collect();
     assert_eq!(codes, [Code::UnsatisfiedTraitBound], "{}", out.render());
     assert!(out.wasm.is_none());
 }

@@ -1,0 +1,279 @@
+## What becomes of the diagnostics of a run once its jobs have placed them:
+## their order, one of each, and the report of each, which names its place by
+## file, line and column and words its texts for the user.
+##
+## Order is by content, never by who finished first: file, first byte, code,
+## and then as reported. rustc's borrow checker sorts its buffered errors by
+## span for the same end.
+##
+## No stage gives a diagnostic a root, so there is none here: a type error
+## poisons its value instead ([`pkg.check.report`] on the checker's side), and
+## what two jobs both report is equal, which [`order`] sees.
+use pkg.diag.lines.{LineIndex, line_index}
+use pkg.diag.record.{Edit, Fix as ReportFix, Label, Place, Report, write_reports}
+use pkg.diag.rows.read_row
+use pkg.diag.shown.{Shown, shown}
+use pkg.modules.packages.ShownRoot
+use pkg.resolve.diag.Diag
+use pkg.resolve.src.Span
+use pkg.syntax.lexer.Fix
+use pkg.types.wire.{Reader, Writer, reader, writer}
+use std.collections.Set
+use std.text.StringBuilder
+
+# What the message of an error in the compiler itself starts with, whose code
+# is `unsupported` (`hd_diag::INTERNAL_ERROR`). The specification has no code
+# for a compiler's bug, so none is shown.
+let INTERNAL_ERROR: string = "internal-error: "
+
+## The answer to `job`: the names of the run's files, the paths of its modules
+## and how it shows its module roots, then its diagnostics as
+## [`pkg.diag.rows`] writes them. The answer is a count and the places in
+## the job of the diagnostics that stay, in their order, then the report of
+## each ([`pkg.diag.record`]). `ask` answers `text` and a file's place with its
+## text, once for each file that a diagnostic names.
+##
+## Cost: the names, one sort of the diagnostics, one pass over each text asked
+## for and two binary searches for each place in it, and one pass over each
+## text that the user reads.
+pub fn settled(job: List[u8], ask: fn(&List[u8]) -> List[u8]) -> List[u8]:
+    let mut r = reader(job)
+    names := [for _ in 0..r.count() => r.str()]
+    modules := [for _ in 0..r.count() => r.str()]
+    roots := [for _ in 0..r.count() => read_root(&mut r)]
+    rows := [for _ in 0..r.count() => read_row(&mut r)]
+    if !r.ok() || !r.at_end():
+        panic("the diagnostics to settle do not read")
+    let mut files = Files { shown: shown(&modules, &names, roots), names, ask }
+    let mut w = writer()
+    kept := order(&rows)
+    w.len(kept.len())
+    for k in &kept:
+        w.u32(u32(*k))
+    write_reports(&mut w, &[for k in &kept => files.report(&rows[*k])])
+    w.bytes
+
+fn read_root(r: &mut Reader) -> ShownRoot:
+    let (root, ident) = (r.str(), r.str())
+    ShownRoot { root, ident, key: if r.u8() == 0: .None else: .Some(r.str()) }
+
+# The places of the diagnostics that stay: each equal to an earlier one goes,
+# as two jobs that each report one fact of an item, such as the check of its
+# header and of its body, report it once. They are by file, first byte, then
+# code, and equal ones stay as reported. Cost: one sort, and one probe each.
+fn order(rows: &List[Diag]) -> List[usize]:
+    let mut seen: Set[string] = Set::new()
+    let mut kept: List[usize] = []
+    for (k, d) in rows.iter().enumerate():
+        if rows.len() < 2 || seen.insert(key(d)):
+            kept.push(k)
+    kept.sort_by_key(fn(k: &usize): (rows[*k].span.file, rows[*k].span.lo, rows[*k].code))
+    kept
+
+# Every part of `d`, each text after its length, so two diagnostics have one
+# key only when they are equal.
+fn key(d: &Diag) -> string:
+    out := StringBuilder::new()
+    push_part(out, d.code)
+    push_span(out, &d.span)
+    push_part(out, if d.severity == .Error: "error" else: "warning")
+    push_part(out, d.message)
+    for f in &d.fixes:
+        out.push(if f.exact: "exact" else: "guess")
+        push_part(out, f.message)
+        for e in &f.edits:
+            out.push("${e.lo} ${e.hi} ")
+            push_part(out, e.text)
+    for label in &d.labels:
+        out.push("label")
+        push_span(out, &label.span)
+        push_part(out, label.message)
+    out.build()
+
+fn push_part(out: *mut StringBuilder, text: string) -> void:
+    out.push("${text.len()} ")
+    out.push(text)
+
+fn push_span(out: *mut StringBuilder, span: &Span) -> void:
+    out.push("${span.file} ${span.lo} ${span.hi} ")
+
+# The code `d` shows: its own, or none for an internal error.
+fn shown_code(d: &Diag) -> string?:
+    if d.code == "unsupported" && d.message.starts_with(INTERNAL_ERROR): .None else: .Some(d.code)
+
+# The message `d` shows: without its code, when it starts with that.
+fn shown_message(d: &Diag) -> string:
+    match shown_code(d):
+        .Some(code) =>
+            rest := d.message.strip_prefix(code).and_then(fn(rest): rest.strip_prefix(": "))
+            rest.unwrap_or(d.message)
+        .None => d.message
+
+# The files that spans point into, by place: the name a report gives each, and
+# its text and lines once the first place in it is asked for.
+struct Files:
+    names: List[string]
+    shown: Shown
+    ask: fn(&List[u8]) -> List[u8]
+    read: Map[usize, *(string, LineIndex)] = {}
+
+impl Files:
+    fn report(&mut self, d: &Diag) -> Report:
+        Report {
+            code: shown_code(d),
+            severity: d.severity,
+            message: self.shown.text(shown_message(d)),
+            place: self.place(&d.span),
+            fixes: [for f in &d.fixes => self.fix(f, d.span.file)],
+            labels: [for label in &d.labels => Label {
+                message: self.shown.text(label.message),
+                place: self.place(&label.span),
+            }],
+        }
+
+    fn fix(&self, f: &Fix, at: usize) -> ReportFix:
+        file := self.names.get(at).unwrap_or("")
+        ReportFix {
+            message: self.shown.text(f.message),
+            exact: f.exact,
+            edits: [for e in &f.edits => Edit { file, start: e.lo, end: e.hi, text: e.text }],
+        }
+
+    # The place of `span`, or none for a span of no file. An offset past the
+    # text counts as its end.
+    fn place(&mut self, span: &Span) -> Place:
+        if span.file >= self.names.len():
+            return Place {}
+        file := self.lines(span.file)
+        let (line, column) = located(file, span.lo)
+        let (end_line, end_column) = located(file, span.hi)
+        Place {
+            file: .Some(self.names[span.file]),
+            line: .Some(line),
+            column: .Some(column),
+            end_line: .Some(end_line),
+            end_column: .Some(end_column),
+        }
+
+    fn lines(&mut self, file: usize) -> *(string, LineIndex):
+        match self.read.get(&file):
+            .Some(known) => return *known
+            .None => pass
+        ask := self.ask
+        text := string::from_utf8_lossy(ask(&"text $file".to_utf8()))
+        found := box((text, line_index(text)))
+        self.read[file] = found
+        found
+
+fn located(file: *(string, LineIndex), offset: u32) -> (u64, u64):
+    let at = usize(offset)
+    if at > file._0.len():
+        at = file._0.len()
+    let (line, column) = file._1.line_column(at)
+    (u64(line), u64(column))
+
+tests:
+    use pkg.diag.record.read_reports
+    use pkg.diag.rows.write_row
+    use pkg.resolve.diag.Diags
+    use pkg.types.intern.NONE
+    use std.testing.assert_equal
+
+    # The job of `rows` over the files `a.hd` and `b.hd`.
+    fn job(rows: &List[Diag]) -> List[u8]:
+        let mut w = writer()
+        for names in [["a.hd", "b.hd"], ["app", "app.b"]]:
+            w.len(names.len())
+            for name in names:
+                w.str(name)
+        w.len(1)
+        w.str("money\$2")
+        w.str("money")
+        w.u8(1)
+        w.str("wallet")
+        w.len(rows.len())
+        for d in rows:
+            write_row(d, &mut w)
+        w.bytes
+
+    # The places of the rows that stay, the report of each, and how often a
+    # text was asked for.
+    fn of(rows: List[Diag]) -> (List[u32], List[Report], usize):
+        let asked: *mut usize = box(0)
+        ask := fn(request: &List[u8]) -> List[u8]:
+            *asked += 1
+            (if *request == "text 0".to_utf8(): "é = 1\nxy\n" else: "z\n").to_utf8()
+        let mut r = reader(settled(job(&rows), ask))
+        kept := [for _ in 0..r.count() => r.u32()]
+        found := read_reports(&mut r)
+        assert(r.ok() && r.at_end())
+        (kept, found, *asked)
+
+    fn at(lo: u32) -> Span:
+        Span { file: 0, lo, hi: lo + 1 }
+
+    it("orders by file, byte and code, and keeps equal ones as reported"):
+        other := Diag {
+            code: "alias-cycle",
+            span: Span { file: 1, lo: 0, hi: 0 },
+            message: "other file",
+        }
+        let mut diags = Diags { rows: [other] }
+        diags.error("syntax-error", at(8), "late")
+        diags.error("unknown-type", at(2), "second code")
+        diags.error("syntax-error", at(2), "one")
+        diags.error("syntax-error", at(2), "two")
+        let (kept, found, _) = of(diags.rows)
+        assert_equal(kept, [3, 4, 2, 1, 0])
+        messages := [for d in &found => d.message]
+        assert_equal(messages, ["one", "two", "second code", "late", "other file"])
+
+    it("drops only an equal diagnostic, labels and fixes included"):
+        let mut diags = Diags::new()
+        for note in ["other implementation", "other implementation", "different implementation"]:
+            diags.error("overlapping-impl", at(5), "overlap")
+            diags.add_label(at(5), note)
+        for text in ["a", "a", "b"]:
+            diags.error("overlapping-impl", at(5), "overlap")
+            diags.add_fix("write", true, at(5), text)
+        diags.rows.push(
+            Diag { code: "overlapping-impl", span: at(5), message: "overlap", severity: .Warning },
+        )
+        assert_equal(of(diags.rows)._0, [0, 2, 3, 5, 6])
+
+    it("gives a report its file, line and column, and its texts for the user"):
+        let mut diags = Diags::new()
+        diags.error("syntax-error", Span { file: 0, lo: 7, hi: 9 }, "syntax-error: expected `)`")
+        diags.add_label(Span { file: 1, lo: 0, hi: 1 }, "a money\$2.Coin")
+        diags.add_fix("write `)`", true, Span { file: 0, lo: 7, hi: 7 }, ")")
+        diags.error(
+            "unsupported",
+            Span { file: usize(NONE), lo: 0, hi: 0 },
+            "internal-error: a bug",
+        )
+        let (_, found, _) = of(diags.rows)
+        assert_equal(found[0].message, "expected `)`")
+        assert_equal(
+            found[0].place,
+            Place {
+                file: .Some("a.hd"),
+                line: .Some(2),
+                column: .Some(1),
+                end_line: .Some(2),
+                end_column: .Some(3),
+            },
+        )
+        assert_equal(found[0].labels[0].place.file, .Some("b.hd"))
+        assert_equal(found[0].labels[0].message, "a money.Coin (wallet)")
+        assert_equal(found[0].fixes[0].edits[0].file, "a.hd")
+        assert_equal(found[1].code, .None)
+        assert_equal(found[1].place, Place {})
+        assert_equal(found[1].message, "internal-error: a bug")
+
+    it("asks for a text once, however many diagnostics name it"):
+        for n in [10, 40]:
+            let mut diags = Diags::new()
+            for k in 0..n:
+                diags.error("syntax-error", at(3), "error $k")
+            let (kept, _, asked) = of(diags.rows)
+            assert_equal((kept.len(), asked), (n, 1))
