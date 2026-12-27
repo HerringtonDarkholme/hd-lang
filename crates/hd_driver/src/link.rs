@@ -9,10 +9,11 @@
 //! emission read, the types it names, the unit, and what the emission read of
 //! other bodies (`own::reads`). The stage reads the first three.
 
+use std::borrow::Cow;
 use std::cell::RefCell;
 
 use hd_base::wire::{Reader, Writer};
-use hd_base::{DefId, Hash128, HashMap, InstId, Limit, NotImplemented, Stage, StageResult};
+use hd_base::{Hash128, HashMap, InstId, Limit, NotImplemented, Stage, StageResult};
 use hd_cache::EntryKind;
 use hd_mono::Sub;
 use hd_tir::{Body, BodyKind, NONE, SourceAt, u32_of};
@@ -21,6 +22,7 @@ use hd_types::wire::{TableWriter, Told};
 use super::collect_stage::Rows;
 use super::opt_answers::Question;
 use super::opt_stage::Message;
+use super::own::kept::{KeptBody, Named};
 use super::selfhost::{self, Asked, Crew, StageRunner, recording::Recording};
 use super::table_stage::{CalleeBody, OfLink};
 use super::unit_decls::Decls;
@@ -120,7 +122,7 @@ impl Run<'_> {
             {
                 let t = &c.collected.table;
                 let names = self.names();
-                let body = |id| self.collected_body(p, &c.collected, id);
+                let body = |id| self.kept_body(p, self.collected_body(p, &c.collected, id)?);
                 let bodies = || {
                     c.order
                         .iter()
@@ -220,7 +222,7 @@ struct Link<'r, 'a> {
     flags: u32,
     /// The distinct bodies that the instances run, each with the first of
     /// those, and which one each instance runs, by its row, or `NONE`.
-    bodies: Vec<(&'r Body, InstId)>,
+    bodies: Vec<(&'r KeptBody, InstId)>,
     body_of: Vec<u32>,
 }
 
@@ -393,25 +395,24 @@ impl<'r, 'a> Link<'r, 'a> {
         } else {
             self.bodies.iter().map(|_| None).collect()
         };
-        let names = self.run.names();
         let mut paths: Vec<Hash128> = Vec::new();
         let mut at = HashMap::default();
         w.len_of(&self.bodies);
         for ((body, _), hash) in self.bodies.iter().zip(hashes) {
-            w.u32(u32_of(body.len()));
+            w.u32(u32_of(body.len));
             w.u8(u8::from(body.kind == BodyKind::Fn));
             if !stores {
                 continue;
             }
             w.u8(u8::from(hash.is_some()));
-            let Some((hash, defs)) = hash else {
+            let Some(named) = hash else {
                 continue;
             };
-            w.hash(hash);
-            w.len_of(&defs);
-            for def in defs {
-                w.u32(*at.entry(def).or_insert_with(|| {
-                    paths.push(names.path_hash(def));
+            w.hash(named.hash);
+            w.len_of(&named.paths);
+            for &path in &named.paths {
+                w.u32(*at.entry(path).or_insert_with(|| {
+                    paths.push(path);
                     u32_of(paths.len() - 1)
                 }));
             }
@@ -431,27 +432,23 @@ impl<'r, 'a> Link<'r, 'a> {
     /// The hash of everything `body` holds but its node indices
     /// (`hd_tir::body::tir_hash`), and every declaration it names, with its
     /// ancestors; `id` is an instance that runs it. An owned form's comes with
-    /// the bytes the store holds or was given (`own::Named`); a body the link
-    /// changed or generated is encoded.
-    fn body_hash(&self, body: &Body, id: InstId) -> Option<(Hash128, Vec<DefId>)> {
+    /// the bytes the store holds or was given (`own::kept::Named`); a body the
+    /// link changed or generated is encoded.
+    fn body_hash<'b>(&self, body: &'b KeptBody, id: InstId) -> Option<Cow<'b, Named>> {
         let r = self.run;
-        let encoded = |args| {
-            let (bytes, paths) = body.stored(r.tables(), r.pool.list_items(args)).ok()?;
-            let defs = paths.iter().map(|p| DefId::from_raw(p.raw())).collect();
-            Some((hd_tir::body::tir_hash(&bytes), defs))
+        let encoded = |body: &Body, known| {
+            let (bytes, _) = body.stored(r.tables(), r.pool.list_items(known)).ok()?;
+            Named::of(&bytes, known)
         };
-        let at = std::ptr::from_ref(body).addr();
-        let wired = (self.p.wires.read(at as u64))
-            .get(&at)
-            .map(|w| ((w.named.0, w.named.1.to_vec()), w.named.2));
-        let Some((wired, args)) = wired else {
-            return encoded(r.fingerprint_args(self.c.collected.table.args[id.idx()]));
+        let Some(named) = &body.named else {
+            let known = r.fingerprint_args(self.c.collected.table.args[id.idx()]);
+            return encoded(body.ready()?, known).map(Cow::Owned);
         };
         debug_assert!(
-            encoded(args).as_ref() == Some(&wired),
+            (body.ready()).is_none_or(|b| encoded(b, named.known).as_ref() == Some(named)),
             "an owned form's stored hash is not its encoding's"
         );
-        Some(wired)
+        Some(Cow::Borrowed(named))
     }
 
     /// What the body of instance `row` says to its callers; `None` for one
@@ -461,6 +458,7 @@ impl<'r, 'a> Link<'r, 'a> {
         let c = &self.c.collected;
         c.table.item.get(id.idx())?;
         let body = self.run.collected_body(self.p, c, id)?;
+        let body = self.run.kept_body(self.p, body)?;
         Some(CalleeBody {
             function: body.kind == BodyKind::Fn,
             params: body.params().map(|(_, ty)| ty).collect(),
@@ -483,7 +481,8 @@ impl<'r, 'a> Link<'r, 'a> {
         held.len_of(bodies);
         for number in bodies {
             let at = u32::from_le_bytes(*number) as usize;
-            let (body, _) = self.bodies.get(at).ok_or_else(another_form)?;
+            let &(body, _) = self.bodies.get(at).ok_or_else(another_form)?;
+            let body = (self.run.kept_body(self.p, body)).ok_or_else(another_form)?;
             let from = held.bytes.len();
             held.u32(0);
             body.put(&mut tables, &mut held)?;

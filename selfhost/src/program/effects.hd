@@ -105,6 +105,12 @@ struct Keeping:
     found: Kept
     reads: List[u32]
 
+# What an entry holds of an instance: its summary, and the item and arguments
+# of each instance that it calls, with the digest of what that did.
+struct KeptRows:
+    summary: *Summary
+    calls: List[(u32, u32, Hash128)]
+
 ## What a body writes, for the walk of the inlined bodies to solve.
 pub struct Told:
     direct: Writes
@@ -320,9 +326,13 @@ impl Effects:
                 return false
         capacity == .Some(pushes)
 
-    ## The digest of all that the calls below `def` at `args` do.
-    pub fn digest(&self, def: u32, args: u32) -> Hash128:
-        self.summary(self.node(def, args)).digest
+    ## The digest of all that the calls below each of `instances` do, in their
+    ## order. Cost: the questions of one search, whatever their number.
+    pub fn digests(&self, instances: &List[(u32, u32)]) -> List[Hash128]:
+        self.build.declare(&instances.map(fn(n): n._0))
+        nodes := instances.map(fn(n): self.node(n._0, n._1))
+        self.find(&nodes)
+        nodes.map(fn(k): self.summary(*k).digest)
 
     ## What `b`, the inlined body of an instance, writes itself, and each call
     ## whose callee's writes the walk of the inlined bodies finds. A generated
@@ -446,15 +456,23 @@ impl Effects:
         match known.get(&k):
             .Some(found) => return *found
             .None => pass
+        self.find(&[k])
+        known[&k]
+
+    # Finds the summaries of the instances `wanted` that have none yet.
+    fn find(&self, wanted: &List[usize]) -> void:
+        known := self.found.known
+        roots := [for k in wanted if !known.contains_key(k) => *k]
+        if roots.is_empty():
+            return
         # What the search reads, the digest covers.
         let mut reads = self.build.reads
         reads.begin()
         all := self.clone()
-        made := summaries(known).resolve(k, self, fn(round): all.share(round))
+        made := summaries(known).resolve(&roots, self, fn(round): all.share(round))
         self.tell(&made)
         self.keep_all()
         reads.forget()
-        known[&k]
 
     # Takes from the driver what is found already of the instances `round`.
     fn share(&self, round: &List[usize]) -> void:
@@ -498,31 +516,38 @@ impl Effects:
         let mut words = [u32(keyed.len())]
         words.extend(keys)
         let (mut r, _) = self.build.ask("kept_effects", &self.build.tables(), &words)
+        let mut read: List[(usize, KeptRows)] = []
         for k in keyed:
             if r.u8() == 0:
                 continue
             match self.read_kept(&mut r):
-                .Some(kept) => found.kept[k] = box(kept)
+                .Some(kept) => read.push((k, kept))
                 .None =>
                     self.build.decline("a kept summary that does not read")
                     return
         if !r.ok():
             self.build.decline("kept summaries that do not read")
+            return
+        # One question for the declarations of all that they call.
+        self.build.declare(&[for (_, kept) in &read for call in &kept.calls => call._0])
+        for (k, kept) in read:
+            calls := [for (def, args, digest) in kept.calls => (self.node(def, args), digest)]
+            found.kept[k] = box(Kept { summary: kept.summary, calls })
 
     # One entry: tables, each callee's rows and the digest of what it did, and
     # the instance's own summary.
-    fn read_kept(&self, r: &mut Reader) -> Kept?:
+    fn read_kept(&self, r: &mut Reader) -> KeptRows?:
         let mut pool = self.build.pool
         let mut paths = self.build.paths
         let .Some(t) = read_tables(r, &mut *pool, &mut *paths, &[]) else:
             return .None
-        let mut calls: List[(usize, Hash128)] = []
+        let mut calls: List[(u32, u32, Hash128)] = []
         for _ in 0..r.count():
             let (.Some(def), .Some(args)) = (t.def(r.u32()), t.list(r.u32())) else:
                 return .None
-            calls.push((self.node(def, args), r.hash()))
+            calls.push((def, args, r.hash()))
         summary := box(read_summary(r))
-        if r.ok(): .Some(Kept { summary, calls }) else: .None
+        if r.ok(): .Some(KeptRows { summary, calls }) else: .None
 
     # Gives the driver what this build found, for the next one.
     fn keep_all(&self) -> void:

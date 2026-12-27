@@ -53,13 +53,14 @@ pub(super) fn verify_wire(run: &Run<'_>, body: &Body, args: hd_types::TyList, wi
 }
 
 /// Whether a build verifies each body it takes from the store
-/// (`Run::take_stored`) though it verifies no other, as
-/// [`verify_stored_bodies`] armed it; then, that the body is in the form
-/// the store keeps, and its metadata checks.
-pub(crate) fn verify_stored(run: &Run<'_>, p: &ProgramTables, body: &Body) -> bool {
-    if !run.armed.verify_stored.load(Ordering::Relaxed) {
-        return false;
-    }
+/// (`Run::verify_taken`) though it verifies no other, as
+/// [`verify_stored_bodies`] armed it.
+pub(crate) fn verifies_stored(run: &Run<'_>) -> bool {
+    run.armed.verify_stored.load(Ordering::Relaxed)
+}
+
+/// Checks that `body` is in the form the store keeps, and its metadata.
+pub(crate) fn check_stored(run: &Run<'_>, p: &ProgramTables, body: &Body) {
     // Both concrete instances and generic templates have an elaborated
     // cache form. Only a generic owner may keep an unmarked template;
     // verify_owned still checks invariant 24 for each marked instance.
@@ -75,7 +76,6 @@ pub(crate) fn verify_stored(run: &Run<'_>, p: &ProgramTables, body: &Body) -> bo
         body.elaborated(),
         body.instance()
     );
-    true
 }
 
 pub use super::reads::Kind as ReadKind;

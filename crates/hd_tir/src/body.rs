@@ -22,7 +22,7 @@ use hd_intern::{PathTable, ShardedInterner};
 use hd_types::wire::{TableWriter, Tables, Told};
 use hd_types::{InternPool, Ty, TyList};
 
-use crate::pack::{pack, unpack};
+use crate::pack::{pack, start, unpack};
 use crate::{NONE, u32_of};
 
 /// A stored body starts with two words: how many bytes after them its hash
@@ -654,6 +654,22 @@ pub fn path_hashes(bytes: &[u8]) -> Option<Vec<Hash128>> {
     Tables::read_path_hashes(&mut Reader::new(bytes.get(HEADER..)?))
 }
 
+/// The kind of the body that `bytes` hold, as [`Body::stored`] wrote them, and
+/// how many instructions it has; `None` when they are malformed. Cost: its
+/// first words.
+#[must_use]
+pub fn outline(bytes: &[u8]) -> Option<(BodyKind, usize)> {
+    let block = bytes.get(HEADER.checked_add(word(bytes, 4)? as usize)?..)?;
+    let of = |block: &[u8]| {
+        let kind = *KINDS.get(usize::from(*block.get(at::KIND)?))?;
+        Some((kind, word(block, at::OUTLINE + 4 + 4 * seen::LEN)? as usize))
+    };
+    if block.first() != Some(&PACKED) {
+        return of(block);
+    }
+    of(&start::<3>(&mut Reader::new(&block[1..]))?.concat())
+}
+
 /// What is read of a stored body without its tables: its kind, whether one
 /// of its instructions stands for an error, and its locations.
 #[derive(Clone, Copy, Debug)]
@@ -700,7 +716,7 @@ impl<'b> Stored<'b> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Body, BodyKind, HEADER, Ids, PLAIN, at, seen, tir_hash, word};
+    use super::{Body, BodyKind, HEADER, Ids, PLAIN, at, outline, seen, tir_hash, word};
     use hd_base::wire::Writer;
     use hd_base::{DefId, PathId, hash128};
     use hd_intern::{PathKind, PathTable, ShardedInterner};
@@ -716,8 +732,8 @@ mod tests {
         w.u32(0);
         w.u32(0);
         w.len_of(&[0; seen::HEAD]);
-        for _ in 0..seen::HEAD {
-            w.u32(0);
+        for k in 0..seen::HEAD {
+            w.u32(if k == seen::LEN { columns } else { 0 });
         }
         for c in 0..columns {
             w.u32(c % 200);
@@ -753,6 +769,10 @@ mod tests {
         let whole = body.write(tables).expect("a wire form");
         let (wire, named) = body.stored(tables, &[]).expect("a wire form");
         assert!(wire.len() * 2 < whole.len());
+        for bytes in [&wire, &whole] {
+            assert_eq!(outline(bytes), Some((BodyKind::Fn, 1000)));
+            assert_eq!(outline(&bytes[..HEADER + 2]), None);
+        }
         assert_eq!(named, body.paths(tables).expect("a wire form"));
         let (back, read) = Body::read(&wire, tables, &[]).expect("it reads back");
         assert_eq!(read, named);
