@@ -104,7 +104,7 @@ fn a_check_and_a_lint_leave_the_references_index_cold() {
 #[test]
 fn an_alias_of_a_registered_binding_owns_nothing_unbound() {
     for n in [20, 200] {
-        let source = hd_testkit::programs::disposable_aliases(n);
+        let source = hd_testkit::program(hd_testkit::Shape::DisposableAliases, n);
         let out = lint(&MemoryStore::default(), &[("main.hd", &source)]);
         assert!(!out.diags.has_errors(), "{}", out.render());
         let codes = out.analysis_diags.code.iter();
@@ -241,7 +241,7 @@ fn files(out: &Output) -> Vec<&str> {
 /// one did.
 #[test]
 fn a_body_is_linted_once_inferred_parallel_or_warm() {
-    let source = hd_testkit::programs::linted_bodies(64);
+    let source = hd_testkit::program(hd_testkit::Shape::LintedBodies, 64);
     let mut sources = MemorySources::default();
     sources.insert("main.hd", &source);
     for executor in [Executor::Serial(SerialOrder::Priority), Executor::Pool(4)] {

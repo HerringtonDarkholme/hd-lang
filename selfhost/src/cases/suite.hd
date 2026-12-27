@@ -35,3 +35,23 @@ pub trait Suite:
         program: Program,
         chosen: string?,
     ) -> Result[Ran, string]
+
+## The files below `folder`, by their paths: the names of a folder in byte
+## order, and what is in a folder where its name is.
+##
+## Cost: one question per folder, and a sort of its names.
+pub fn below!(folder: string) -> Result[List[string], string] $ Suite:
+    let mut files: List[string] = []
+    let mut rest = [(folder, true)]
+    while (next := rest.pop()).is_some():
+        let .Some((path, is_folder)) = next else:
+            break
+        if !is_folder:
+            files.push(path)
+            continue
+        let mut names = $.use(Suite).list!(path)?.unwrap_or([])
+        names.sort_by_key(fn(n): n._0)
+        names.reverse()
+        for (name, inner) in names:
+            rest.push((if path.is_empty(): name else: "$path/$name", inner))
+    .Ok(files)

@@ -7,7 +7,7 @@ use std::fmt::Write as _;
 
 use hd_driver::{Goal, Output, Packages, build, build_packages};
 use hd_project::MemorySources;
-use hd_testkit::programs::{bound_dispatch_impls, generic_nest, trait_value_dispatch_impls};
+use hd_testkit::{Shape, program};
 
 fn compile(source: &str, goal: &Goal) -> Output {
     compile_with(source, goal, &Packages::default())
@@ -142,7 +142,7 @@ fn bound_dispatch_writes_its_impls_once_per_module() {
     on_test_stack(|| {
         let bytes = |n: usize| {
             let mut src = MemorySources::default();
-            src.insert("main.hd", &bound_dispatch_impls(n));
+            src.insert("main.hd", &program(Shape::BoundDispatch, n));
             let store = hd_testkit::warm_std_store();
             let host = hd_testkit::serial_host(&src, &store);
             let cold = build(&host, "app", &Goal::Analyze);
@@ -180,7 +180,7 @@ fn trait_value_dispatch_writes_its_impls_once_per_module() {
     on_test_stack(|| {
         let bytes = |n: usize| {
             let mut src = MemorySources::default();
-            src.insert("main.hd", &trait_value_dispatch_impls(n));
+            src.insert("main.hd", &program(Shape::ValueDispatch, n));
             let store = hd_testkit::warm_std_store();
             let host = hd_testkit::serial_host(&src, &store);
             let out = build(&host, "app", &Goal::Analyze);
@@ -208,8 +208,9 @@ fn generic_nest_fingerprints_visit_each_type_once() {
             entry: "main".into(),
         };
         let work = |n: usize| {
-            let (out, decls) =
-                hd_driver::work::count_type_def_visits(|| compile(&generic_nest(n), &goal));
+            let (out, decls) = hd_driver::work::count_type_def_visits(|| {
+                compile(&program(Shape::GenericNest, n), &goal)
+            });
             assert!(!out.diags.has_errors(), "{n}: {}", out.render());
             decls
         };
