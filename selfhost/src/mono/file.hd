@@ -151,7 +151,7 @@ pub fn program_file(bytes: List[u8], pool: *mut Pool, paths: *mut Paths) -> Prog
     targets := rows(&mut s.r)
     instances := rows(&mut s.r)
     let mut parts: List[usize] = []
-    for _ in 0..8:
+    for _ in 0..9:
         parts.push(s.r.pos() + 4)
         s.r.skip_blob()
     if s.r.ok() && s.r.at_end(): .Some(ProgramFile { s, targets, instances, parts }) else: .None
@@ -323,7 +323,7 @@ impl ProgramFile:
     ## bodies that the driver keeps each one runs, by its row, or `NONE` for an
     ## adapter that forwards its call (`pkg.mono.order`).
     pub fn order(&mut self) -> (List[u32], List[u32]):
-        self.s.r.seek(self.parts[7])
+        self.s.r.seek(self.parts[8])
         n := self.s.r.count()
         rows := self.s.r.words(n)
         bodies := self.s.r.count()
