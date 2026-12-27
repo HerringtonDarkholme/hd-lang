@@ -449,6 +449,7 @@ mod tests {
         let keys: Vec<Hash128> = (0..64).map(|n| key(n, u128::from(n) + 1)).collect();
         let body: Vec<u8> = (0..=255).cycle().take(16 * 1024).collect();
         std::thread::scope(|s| {
+            // cost: a fixed number of threads, for this test.
             s.spawn(|| {
                 for _ in 0..10 {
                     for k in &keys {
@@ -459,6 +460,7 @@ mod tests {
                     }
                 }
             });
+            // cost: a fixed number of threads, for this test.
             s.spawn(|| {
                 for _ in 0..200 {
                     for k in &keys {
@@ -483,6 +485,7 @@ mod tests {
             .collect();
         std::thread::scope(|s| {
             for _ in 0..4 {
+                // cost: a fixed number of threads, for this test.
                 s.spawn(|| {
                     for _ in 0..50 {
                         store.put_loose(&k, &body);
@@ -492,6 +495,7 @@ mod tests {
         });
         assert_eq!(store.get_loose(&k).as_deref(), Some(&body[..]));
         let dir = store.path(&k);
+        // cost: the entries of one shard.
         let left = std::fs::read_dir(dir.parent().expect("shard"))
             .expect("shard")
             .count();
