@@ -7,7 +7,9 @@
 ## is a read of its place: a parameter of its callee's promoted copy, one
 ## that a builtin only reads, or the list that an intrinsic changes in place.
 ## A local that only such references reach needs no memory, as rustc's
-## `non_ssa_locals` picks each local's backing before codegen. And an await
+## `non_ssa_locals` picks each local's backing before codegen. One whose parts
+## come and go keeps its slot: the ownership passes wrote its releases for
+## what a slot does (`needs_slot`). And an await
 ## of no known body counts its arguments, so a local it takes is a cell.
 ##
 ## Cost: one pass over the function's rows and calls. The first function of a
@@ -144,6 +146,19 @@ fn static_cells(b: &Body) -> Map[u32, bool]:
                     .None => pass
     out
 
+# Whether a release of local `l` rests on what its slot does. The flags after
+# the value say which parts are there: some part may be gone while the rest is
+# not, or a part is asked for where the local may hold nothing. A type with no
+# flags has zeros where a part moved out, which a value kept by address has
+# only in a slot.
+fn needs_slot(em: &mut Em, l: u32) -> bool:
+    f := em.facts
+    (
+        f.split.contains_key(&l)
+        || f.asked.contains_key(&l) && f.unfilled.contains_key(&l)
+        || f.opened.contains_key(&l) && em.link.cx.is_block(em.b.local_ty[usize(l)])
+    )
+
 ## Finds the arguments that go by value, `em.by_value`, each with the type
 ## it is read as, and gives the storage rows of the function, sub-body
 ## `em.sub`. `plain`: it keeps no frame over a wait.
@@ -198,7 +213,8 @@ pub fn settle(em: &mut Em, plain: bool) -> List[(u32, u8)]:
         gone := promoted.get(&l).copied().unwrap_or(0)
         if gone != 0:
             found := rooted_of(em)
-            if !found.shared[usize(l)] && found.refs[usize(l)] <= gone:
+            only := !found.shared[usize(l)] && found.refs[usize(l)] <= gone
+            if only && !needs_slot(em, l):
                 continue
         let kept = kind
         if counted.contains_key(&l):
@@ -214,7 +230,8 @@ tests:
     use pkg.emit.facts.facts
     use pkg.emit.request.{CallKind, Target}
     use pkg.own.draft.{Draft, draft}
-    use pkg.tir.body.{BARE_LOCAL, REF_MUT}
+    use pkg.tir.body.{BARE_LOCAL, Place, REF_MUT}
+    use pkg.types.intern.NONE
     use pkg.types.pool.{I32, VOID}
 
     # A function with one `i32` local in a slot and what `make` adds, given
@@ -277,6 +294,16 @@ tests:
 
     it("a second reference keeps the local's memory"):
         let mut em = case(reads_and_lends, false)
+        assert_equal(settled(&mut em, true), ([u8(SLOT)], 1))
+
+    fn reads_and_flags(d: &mut Draft, l: u32, ty: u32) -> Map[u32, CallKind]:
+        kinds := reads(d, l, ty)
+        part := d.b.place(&Place { root: .Local(l), proj: [.Field(0)] })
+        _ := d.b.emit(tag.FLAG_CLEAR, part, 0, VOID, NONE)
+        kinds
+
+    it("a local whose parts have flags keeps its memory"):
+        let mut em = case(reads_and_flags, false)
         assert_equal(settled(&mut em, true), ([u8(SLOT)], 1))
 
     it("a list that an intrinsic changes in place needs no memory"):

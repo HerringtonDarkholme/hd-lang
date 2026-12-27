@@ -1,0 +1,160 @@
+# @dump: stdout
+# @build: dev | release
+# `w.body.take()` reads one part of `w` through a call that takes it by value
+# in release, so nothing else needs `w`'s address. Its other parts move out
+# around that call, which may leave the function: `w` keeps the slot whose
+# flags, or zeros for the string-only `Plain`, say which parts are left, and
+# each part is released once.
+use std.console.{Console, println}
+
+struct State:
+    n: i64
+    log: string
+
+struct Body:
+    state: *mut State
+
+impl Body:
+    fn take(&self) -> Result[string, string]:
+        self.state.n += 1
+        if self.state.n > 3: .Err("used") else: .Ok(self.state.log + "!")
+
+# Lists and nested options: the value's parts have drop flags.
+struct Url:
+    a: string?
+    b: string?
+    c: string
+    d: List[string]
+    e: string?
+    f: string
+
+struct Wide:
+    url: Url
+    headers: List[string]
+    body: Body
+
+# Strings alone: no part has a hook.
+struct Plain:
+    a: string
+    b: string
+    c: string
+    d: string
+    e: string
+    f: i64
+    g: i64
+    h: i64
+    i: i64
+    j: i64
+    k: i64
+    l: i64
+    body: Body
+
+struct Small:
+    names: List[string]
+    body: Body
+
+fn body(n: i64) -> Body:
+    Body { state: box(State { n: n, log: "log${n}" }) }
+
+fn wide(n: i64) -> Wide:
+    url := Url {
+        a: .Some("a${n}"),
+        b: .None,
+        c: "c${n}",
+        d: ["d${n}"],
+        e: .Some("e${n}"),
+        f: "f${n}",
+    }
+    Wide { url: url, headers: ["h${n}"], body: body(n) }
+
+fn plain(n: i64) -> Plain:
+    Plain {
+        a: "a${n}",
+        b: "b${n}",
+        c: "c${n}",
+        d: "d${n}",
+        e: "e${n}",
+        f: n,
+        g: n,
+        h: n,
+        i: n,
+        j: n,
+        k: n,
+        l: n,
+        body: body(n),
+    }
+
+fn new_wide(n: i64, more: bool) -> Result[Wide, string]:
+    let mut w = wide(n)
+    if more:
+        w = Wide { ...w, body: Body { state: box(State { n: 0, log: w.body.take()? }) } }
+    .Ok(w)
+
+fn new_plain(n: i64, more: bool) -> Result[Plain, string]:
+    let mut w = plain(n)
+    if more:
+        w = Plain { ...w, body: Body { state: box(State { n: 0, log: w.body.take()? }) } }
+    .Ok(w)
+
+fn new_small(n: i64, more: bool) -> Result[Small, string]:
+    let mut w = Small { names: ["s${n}"], body: body(n) }
+    if more:
+        w = Small { ...w, body: Body { state: box(State { n: 0, log: w.body.take()? }) } }
+    .Ok(w)
+
+# No overwrite: the parts move out before the call that may leave.
+fn moved(n: i64) -> Result[string, string]:
+    w := wide(n)
+    url := w.url
+    text := w.body.take()?
+    .Ok("${url.c} ${url.d.join(",")} $text ${w.headers.join(",")}")
+
+fn moved_plain(n: i64) -> Result[string, string]:
+    w := plain(n)
+    a := w.a
+    b := w.b
+    text := w.body.take()?
+    .Ok("$a $b $text ${w.c}")
+
+# A whole move on one way, after a call that only reads a part.
+fn given(n: i64) -> Result[string, string]:
+    let mut w = plain(n)
+    text := w.body.take()?
+    let mut out: List[Plain] = []
+    for k in 0..3:
+        if k == n:
+            out.push(w)
+            w = plain(n + 10)
+    .Ok("$text ${w.a} ${out.len()} ${out.first().map(fn(x): x.b).unwrap_or("none")}")
+
+# Parts rebuilt in a loop, each round's old value released.
+fn late(n: i64) -> string:
+    let mut w = wide(n)
+    for k in 0..n:
+        w = Wide { ...w, headers: ["r${k}"] }
+    text := w.body.take().unwrap_or("used")
+    hs := w.headers
+    "$text ${hs.join(",")} ${w.url.f}"
+
+pub fn main() -> void $ Console:
+    let mut kept: List[string] = []
+    for n in 0..5:
+        k := i64(n)
+        for more in [false, true]:
+            match new_wide(k, more):
+                .Ok(r) =>
+                    kept.push(
+                        "${r.url.a.unwrap_or("-")} ${r.url.c} ${r.url.d.join(",")} ${r.url.e.unwrap_or("-")} ${r.url.f} ${r.headers.join(",")} ${r.body.state.log}",
+                    )
+                .Err(e) => kept.push(e)
+            match new_plain(k, more):
+                .Ok(r) => kept.push("${r.a} ${r.b} ${r.c} ${r.d} ${r.e} ${r.l} ${r.body.state.log}")
+                .Err(e) => kept.push(e)
+            match new_small(k, more):
+                .Ok(r) => kept.push("${r.names.join(",")} ${r.body.state.log}")
+                .Err(e) => kept.push(e)
+        kept.push(moved(k).unwrap_or("left"))
+        kept.push(moved_plain(k).unwrap_or("left"))
+        kept.push(given(k).unwrap_or("left"))
+        kept.push(late(k))
+    println(kept.join("\n"))

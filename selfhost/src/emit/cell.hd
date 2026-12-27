@@ -169,7 +169,9 @@ pub fn slots_of(em: &mut Em, t: u32) -> Result[(*Slots)?, string]:
     .Ok(made)
 
 # Which flags follow a local's value in its cell: none, whether there is one
-# at all, or one for each path that owns something.
+# at all, or one for each path that owns something. A local that needs no cell
+# after all (`settle`) has none: its value is whole or gone, as its flag local
+# says.
 @derive(Eq)
 enum Kept:
     Nothing
@@ -177,7 +179,7 @@ enum Kept:
     Paths
 
 fn kept(em: &Em, l: u32) -> Kept:
-    if em.unread_slot(l):
+    if em.unread_slot(l) || !em.is_cell(l):
         .Nothing
     else if (
         !em.slots.contains_key(&l)
