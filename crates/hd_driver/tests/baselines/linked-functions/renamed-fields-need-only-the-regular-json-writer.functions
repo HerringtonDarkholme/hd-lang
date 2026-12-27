@@ -15,6 +15,7 @@ std/collections.list/impl[T] Drop for List[T].drop#0 [*std.meta.Inspectable]
 std/rt.cycle/suspect#0
 std/rt.memory/free_room#0
 std/rt.alloc/grown#0
+std/rt.alloc/block_bytes#0
 app/main/Row.structure handle 0#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].pop_frame#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/rt.memory/impl[T] Buffer[T].grow#0 [*std.meta.Inspectable]
@@ -87,6 +88,7 @@ std/text/search_from#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].name_next#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].end_data#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/rt.cycle/mark#0
+std/rt.tail/text_after#0
 app/main/derive Serialize for Row.serialize#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout]]
 std/meta/impl Facts.find#0 [std.encoding.serde.RenameAll]
 std/encoding.serde/impl[S, W < Serializer, 'a] SerializeWalker[S, W, 'a].annotated_member#0 [app.main.Row, std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout], i32]

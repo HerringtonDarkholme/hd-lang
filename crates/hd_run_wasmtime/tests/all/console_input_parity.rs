@@ -245,7 +245,7 @@ fn compile_fixture(source: &str) -> Vec<u8> {
 
     let mut sources = MemorySources::default();
     sources.insert("main.hd", source);
-    let store = hd_cache::MemoryStore::default();
+    let store = hd_testkit::warm_std_store();
     let host = hd_testkit::serial_host(&sources, &store);
     let built = hd_driver::build(
         &host,

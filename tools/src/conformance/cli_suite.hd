@@ -31,7 +31,7 @@ use pkg.metrics_temp.Directories
 use std.cmp.min
 use std.collections.Set
 use std.console.{Console, eprint, print, println}
-use std.fs.{FsRead, FsWrite, read_text}
+use std.fs.{FsRead, FsWrite, create_dir_all, read_text, symlink}
 use std.host.{Env, Sys, env}
 use std.net.Net
 use std.path.Path
@@ -64,6 +64,14 @@ fn jobs() -> usize $ Env + Sys:
         .Some(count) if count > 0 => count
         _ => min(8, usize($.use(Sys).cpu_count().unwrap_or(8)))
 
+# Links the images that the `hd` which runs this made for itself into `shared`,
+# where the tested `hd`, often the same one, finds or adds its own: each is
+# named by its key. Without the link the tested one makes them all.
+fn share_images!(cache: Path, shared: Path) -> void $ FsWrite:
+    images := cache.join("native/stages")
+    if create_dir_all!(shared.join("native")).is_ok():
+        _ := symlink!(images, shared.join("native/stages"))
+
 ## Runs the chosen cases of the repository at `root` with the program `hd`,
 ## and returns whether they keep the rule of the known failures.
 pub fn run!(
@@ -80,6 +88,8 @@ pub fn run!(
     work := directories.create!("cli-conformance")?
     shared := work.join("shared")
     jobs_of_hd := env("HD_TOOLS_JOBS").filter(fn(count): !count.is_empty())
+    if env("HD_CACHE").is_some():
+        share_images!(Path(env("HD_CACHE").expect("a cache")), shared)
     tested := probe!(hd, shared, jobs_of_hd).map_err(fn(why): ToolError.Host(why))?
     mode := Mode::named(env("HD_CONFORMANCE_ENGINE").unwrap_or(""), tested.wasmtime)?
     fallback := env("HD_ENGINE").filter(fn(name): !name.is_empty()).unwrap_or(tested.engine)

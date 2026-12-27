@@ -21,6 +21,7 @@ use hd_features as _;
 use hd_sched::SerialOrder;
 
 pub mod cdylib;
+mod kept;
 #[cfg(target_os = "macos")]
 pub mod pipe_race;
 pub mod programs;

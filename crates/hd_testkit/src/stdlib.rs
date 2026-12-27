@@ -108,7 +108,9 @@ impl CacheStore for StdEntries<'_> {
 /// A test takes a `MemoryStore` of its own when it counts or compares std's
 /// own checks, or the order std is built in.
 ///
-/// Cost: two builds of `warm_std.hd`, about 3 s of one core, once a process.
+/// Cost: two builds of `warm_std.hd`, about 3 s of one core, once a test
+/// binary, and one read of what they wrote in each of its processes
+/// ([`kept`](crate::kept::kept)).
 /// What is shared does not depend on which test asks first: every later build
 /// writes to its own memory.
 #[must_use]
@@ -117,11 +119,41 @@ pub fn warm_std_store() -> OverlayStore<'static> {
     // On a thread of its own, so the build adds nothing to what the asking
     // test counts and is not keyed as the compiler that test plays.
     OverlayStore::new(STD.get_or_init(|| {
-        // cost: one thread and two builds of a small program, once a process.
-        std::thread::spawn(build_std)
-            .join()
-            .expect("std builds for the shared store")
+        // cost: one thread and two builds of a small program, once a binary.
+        let make = || {
+            let built = std::thread::spawn(build_std).join();
+            written(&built.expect("std builds for the shared store"))
+        };
+        stored(&crate::kept::kept("std", make))
     }))
+}
+
+/// The entries of `store`, which only [`StdEntries`] wrote to, in one run of
+/// bytes. cost: one copy of each.
+fn written(store: &MemoryStore) -> Vec<u8> {
+    let mut w = hd_base::wire::Writer::default();
+    let entries = store.drain_new();
+    w.len_of(&entries);
+    for (kind, key) in entries {
+        let of_std = STD_KINDS.iter().position(|k| *k == kind).expect("std's");
+        w.u8(u8::try_from(of_std).expect("a few kinds"));
+        w.hash(key);
+        w.blob(&store.get(kind, &key).expect("a written entry"));
+    }
+    w.bytes
+}
+
+/// A store of what [`written`] gave.
+fn stored(bytes: &[u8]) -> MemoryStore {
+    let store = MemoryStore::default();
+    let mut r = hd_base::wire::Reader::new(bytes);
+    for _ in 0..r.count() {
+        let kind = STD_KINDS[usize::from(r.u8())];
+        let key = r.hash();
+        store.put(kind, &key, r.blob());
+    }
+    assert!(r.at_end(), "the shared std reads as it was written");
+    store
 }
 
 fn build_std() -> MemoryStore {
@@ -160,16 +192,20 @@ pub fn std_sources() -> MemorySources {
 }
 
 /// The property engine's module (`std.testing.engine`), which a test
-/// harness runs property cases with: built once per process.
+/// harness runs property cases with: built once per test binary, and read by
+/// each of its processes ([`kept`](crate::kept::kept)).
 #[must_use]
 pub fn engine_wasm() -> &'static [u8] {
-    static ENGINE: OnceLock<Arc<[u8]>> = OnceLock::new();
+    static ENGINE: OnceLock<Vec<u8>> = OnceLock::new();
     ENGINE.get_or_init(|| {
-        let store = hd_cache::MemoryStore::default();
-        let none = MemorySources::default();
-        let host = crate::serial_host(&none, &store);
-        hd_driver::engine_wasm(&host, hd_driver::OptLevel::Optimized)
-            .expect("the property engine builds")
+        crate::kept::kept("engine", || {
+            let store = hd_cache::MemoryStore::default();
+            let none = MemorySources::default();
+            let host = crate::serial_host(&none, &store);
+            hd_driver::engine_wasm(&host, hd_driver::OptLevel::Optimized)
+                .expect("the property engine builds")
+                .to_vec()
+        })
     })
 }
 

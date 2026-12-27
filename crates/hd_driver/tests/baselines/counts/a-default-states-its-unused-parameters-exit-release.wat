@@ -16,8 +16,9 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl StringBuilder.text_width" (func $"impl StringBuilder.text_width" (param i32 i32) (result i32)))
   (import "fixture" "impl StringBuilder.unsigned_width" (func $"impl StringBuilder.unsigned_width" (param i64) (result i32)))
-  (import "fixture" "impl StringBuilder.value_new" (func $"impl StringBuilder.value_new" (param i32) (result i32 i32)))
+  (import "fixture" "impl StringBuilder.value_after" (func $"impl StringBuilder.value_after" (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "impl StringBuilder.value_at" (func $"impl StringBuilder.value_at" (param i32 i32) (result i32)))
+  (import "fixture" "impl StringBuilder.room_first" (func $"impl StringBuilder.room_first" (param i32 i32 i32 i32)))
   (import "fixture" "impl StringBuilder.room_text" (func $"impl StringBuilder.room_text" (param i32 i32 i32 i32)))
   (import "fixture" "impl StringBuilder.room_unsigned" (func $"impl StringBuilder.room_unsigned" (param i32 i32 i64 i32)))
   (import "fixture" "forbid" (global $forbid (mut i32)))
@@ -227,7 +228,7 @@
     local.get $t0
     local.get $size
   )
-  (func $join (param $log i32) (param $first.0 i32) (param $first.1 i32) (param $second.0 i32) (param $second.1 i32) (param $t1 i32) (result i32 i32) (local $t9 i32) (local $limit i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i64) (local $t5 i64) (local $t6 i64) (local $t7 i32) (local $t8 i32) (local $t10 i32)
+  (func $join (param $log i32) (param $first.0 i32) (param $first.1 i32) (param $second.0 i32) (param $second.1 i32) (param $t1 i32) (result i32 i32) (local $limit i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i64) (local $t5 i32) (local $t6 i64) (local $t7 i64) (local $t8 i32) (local $t9 i32) (local $t10 i32)
     ;; 15 |     "$first $second $limit"
     global.get $stack
     global.get $stack_limit
@@ -298,36 +299,36 @@
       i32.const 0
       local.get $first.0
       i32.add
-      local.set $first.0
-      local.get $first.0
+      local.set $limit
+      local.get $limit
       i32.const -2
       i32.gt_u
       if
         call $rt:panic'1
         unreachable
       end
-      local.get $first.0
+      local.get $limit
       i32.const 1
       i32.add
-      local.set $limit
-      local.get $limit
-      i64.extend_i32_u
       local.set $t5
-      local.get $second.0
+      local.get $t5
       i64.extend_i32_u
       local.set $t6
-      local.get $t5
+      local.get $second.0
+      i64.extend_i32_u
+      local.set $t7
       local.get $t6
+      local.get $t7
       i64.add
-      local.set $t5
-      local.get $t5
+      local.set $t6
+      local.get $t6
       i64.const 4294967295
       i64.gt_u
       if
         call $rt:panic'1
         unreachable
       end
-      local.get $t5
+      local.get $t6
       i32.wrap_i64
       local.set $second.0
       local.get $second.0
@@ -340,49 +341,54 @@
       local.get $second.0
       i32.const 1
       i32.add
-      local.set $t7
-      local.get $t7
-      i64.extend_i32_u
-      local.set $t5
-      local.get $second.1
+      local.set $t8
+      local.get $t8
       i64.extend_i32_u
       local.set $t6
-      local.get $t5
+      local.get $second.1
+      i64.extend_i32_u
+      local.set $t7
       local.get $t6
+      local.get $t7
       i64.add
-      local.set $t5
-      local.get $t5
+      local.set $t6
+      local.get $t6
       i64.const 4294967295
       i64.gt_u
       if
         call $rt:panic'1
         unreachable
       end
-      local.get $t5
+      local.get $t6
       i32.wrap_i64
-      local.set $t8
-      local.get $t8
-      call $"impl StringBuilder.value_new"
-      local.set $t8
+      local.set $t9
+      local.get $t2
+      call $retain
+      local.get $t9
+      local.get $t2
+      local.get $t1
+      local.get $first.0
+      call $"impl StringBuilder.value_after"
+      local.set $first.0
       local.set $t9
       local.get $t9
       call $retain
       local.get $t9
-      local.get $t8
+      local.get $first.0
       call $"impl StringBuilder.value_at"
       local.set $t10
       local.get $t10
       i32.const 0
       local.get $t2
       local.get $t1
-      call $"impl StringBuilder.room_text"
+      call $"impl StringBuilder.room_first"
       local.get $t10
-      local.get $first.0
+      local.get $limit
       i32.const 512 ;; &" "
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $t10
-      local.get $limit
+      local.get $t5
       local.get $t3
       local.get $first.1
       call $"impl StringBuilder.room_text"
@@ -392,7 +398,7 @@
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $t10
-      local.get $t7
+      local.get $t8
       local.get $t4
       local.get $second.1
       call $"impl StringBuilder.room_unsigned"
@@ -400,7 +406,7 @@
       call $rt:release_known
     end
     local.get $t9
-    local.get $t8
+    local.get $first.0
     local.get $t0
     i32.const 16
     i32.add

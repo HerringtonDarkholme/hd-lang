@@ -40,7 +40,8 @@ use pkg.types.pool.STRING
 ## unknown call never relates its operands to its result.
 @derive(Eq)
 pub enum Memory:
-    ## Allocates exactly the requested number of bytes.
+    ## Allocates exactly the requested number of bytes. With two arguments
+    ## more, a string and its length, the bytes start with that string's.
     Fresh
     ## An offset within the same allocation.
     Offset
@@ -233,6 +234,11 @@ impl Literals:
 fn projected_copy(b: &Body, i: usize) -> bool:
     b.tags[i] == READ && b.ty[i] == u32(STRING) && b.b[i] == READ_COPY && !view(b, b.a[i]).whole()
 
+# Whether the `Fresh` call `i` has the arguments of one.
+fn allocates(b: &Body, i: usize) -> bool:
+    n := b.call_args(i).len()
+    n == 1 || n == 3
+
 ## The scan of `b`, or nothing when it allocates nothing. `classify` gives a
 ## callee's memory operation, and `room_pointer` whether a place holds the
 ## pointer of a writable buffer's room; each place is asked once.
@@ -257,7 +263,7 @@ pub fn analyze(
         match b.callee(i):
             .Some(callee) =>
                 memories[i] = classify(&callee)
-                if memories[i] == .Fresh && b.call_args(i).len() == 1:
+                if memories[i] == .Fresh && allocates(b, i):
                     allocations.push(i)
             .None => pass
     if allocations.is_empty():
@@ -361,7 +367,7 @@ pub fn analyze(
         else if tag == CALL:
             args := b.call_args(i)
             op := memories[i]
-            if op == .Fresh && args.len() == 1:
+            if op == .Fresh && allocates(b, i):
                 result = .Owner(fresh)
                 fresh += 1
             else if (op == .Base || op == .Length) && args.len() == 1:

@@ -10,15 +10,14 @@ type Job = { name: string; conclusion: string | null };
 
 const script = fileURLToPath(new URL("./ci-todo.sh", import.meta.url));
 const everything = "run=true\npackages=true\nconformance=true\ndriver-tests=true\n";
-const main = "refs/heads/main";
 const all = ["build", "checks", "website", "tests", "conformance", "package", "windows", "macos"];
 
-function todo(event: string, ref: string, scope: string, jobs: Job[]): string[] {
+function todo(event: string, scope: string, jobs: Job[]): string[] {
   const dir = mkdtempSync(join(tmpdir(), "hd-ci-todo-"));
   try {
     writeFileSync(join(dir, "scope"), scope);
     writeFileSync(join(dir, "jobs"), jobs.map((job) => JSON.stringify(job)).join("\n"));
-    const args = [script, event, ref, join(dir, "scope"), join(dir, "jobs")];
+    const args = [script, event, join(dir, "scope"), join(dir, "jobs")];
     const result = spawnSync("bash", args, { encoding: "utf8", timeout: 10_000 });
     assert.ifError(result.error);
     assert.equal(result.status, 0, result.stderr);
@@ -54,32 +53,27 @@ function run(changed: Record<string, string | null> = {}): Job[] {
 const posix = { skip: process.platform === "win32" };
 
 test("a tree that no run has seen runs its whole scope", posix, () => {
-  assert.deepEqual(todo("push", main, everything, []), all);
+  assert.deepEqual(todo("push", everything, []), all);
   const small = "run=false\npackages=false\nconformance=false\ndriver-tests=false\n";
-  assert.deepEqual(todo("push", "refs/heads/claude/a", small, []), [
-    "build",
-    "checks",
-    "website",
-    "tests",
-  ]);
-  assert.deepEqual(todo("schedule", main, everything, []), ["package", "windows", "macos"]);
+  assert.deepEqual(todo("push", small, []), ["build", "checks", "website", "tests"]);
+  assert.deepEqual(todo("schedule", everything, []), ["package", "windows", "macos"]);
 });
 
-test("main runs again only what was not green, and Build for its caches", posix, () => {
-  assert.deepEqual(todo("push", main, everything, run()), ["build"]);
+test("a run repeats only what was not green", posix, () => {
+  assert.deepEqual(todo("push", everything, run()), []);
   const noMachine = run({ "Host tests on macos-latest (both)": "cancelled" });
-  assert.deepEqual(todo("push", main, everything, noMachine), ["build", "macos"]);
+  assert.deepEqual(todo("push", everything, noMachine), ["macos"]);
   // One red or unfinished job of a family runs all of it again.
   const red = run({
     "Driver conformance (checked, 1/2)": "failure",
     "Rust tests (cli)": null,
   });
-  assert.deepEqual(todo("push", main, everything, red), ["build", "tests", "conformance"]);
+  assert.deepEqual(todo("push", everything, red), ["build", "tests", "conformance"]);
 });
 
 test("a job that passed in another run of the tree counts", posix, () => {
   const jobs = [...run({ Checks: "failure" }), { name: "Checks", conclusion: "success" }];
-  assert.deepEqual(todo("push", main, everything, jobs), ["build"]);
+  assert.deepEqual(todo("push", everything, jobs), []);
 });
 
 test("a family that was skipped or out of scope then is not green now", posix, () => {
@@ -93,12 +87,7 @@ test("a family that was skipped or out of scope then is not green now", posix, (
     },
     { name: "Host tests on ${{ matrix.os }} (${{ matrix.shard }})", conclusion: "skipped" },
   );
-  assert.deepEqual(todo("push", main, everything, jobs), [
-    "build",
-    "tests",
-    "conformance",
-    "windows",
-  ]);
+  assert.deepEqual(todo("push", everything, jobs), ["build", "tests", "conformance", "windows"]);
   const noDriver = everything.replace("driver-tests=true", "driver-tests=false");
-  assert.ok(!todo("push", main, noDriver, jobs).includes("tests"));
+  assert.ok(!todo("push", noDriver, jobs).includes("tests"));
 });

@@ -1,6 +1,7 @@
 ## `hd run`, `hd build` and the commands of a package's manifest, on the
 ## samples in `examples` and on small packages, with the cache in a directory of
 ## the test: a second run is warm.
+use pkg.cached.own_images
 use pkg.world.needing
 use pkg.{Place, checkout, exits, place, prints, program, version, wasmtime}
 use std.fs.{FsRead, FsWrite, create_dir_all, read_text, set_permissions, stat}
@@ -229,6 +230,8 @@ it("cleans only a cache of hd"):
     clean := fn!(cache: string) -> ProcessOutput:
         path := at.root.join(cache).to_string()
         at.command!(["clean", "--cache"]).env("HD_CACHE", path).run!().unwrap()
+    # The first takes the image that it runs from.
+    own_images!(&Place { root: at.root, cache: at.root.join("cache") }, ["hd"])
     cleaned := clean!("cache")
     exits(&cleaned, 0)
     said := "removed github.com/acme/json@2.1.0\nremoved 1 version from "
