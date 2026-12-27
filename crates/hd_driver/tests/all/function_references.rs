@@ -1,6 +1,6 @@
 //! Function references (spec/lang/07-functions.md, Generic Function
 //! Values and Method References), called through their adapters
-//! (`crates/hd_mono/DESIGN.md` §13.11), built by the driver and run on V8
+//! (`docs/compiler/back-half.md` §13.11), built by the driver and run on V8
 //! (`host/run.ts`), and rebuilt warm with nothing re-emitted. Each kind's
 //! `ItemRef` type and the errors are stage cases
 //! (`hd_driver/tests/cases/function-references/`).

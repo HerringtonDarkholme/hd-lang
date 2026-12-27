@@ -1,7 +1,7 @@
 # @dump: functions
 # A trait method that no call through a trait value names keeps no slot in
 # the trait's tables, so no implementation of it is linked for one
-# (`crates/hd_mono/DESIGN.md` §13.5). `area` is called through `dyn Shape`;
+# (`docs/compiler/back-half.md` §13.5). `area` is called through `dyn Shape`;
 # `Square`'s `perimeter` and the default `name` are linked nowhere.
 trait Shape:
     fn area(&self) -> i32

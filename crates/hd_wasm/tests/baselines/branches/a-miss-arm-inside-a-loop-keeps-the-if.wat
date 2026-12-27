@@ -2,7 +2,7 @@
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $until_missing (param $values i32) (result i32) (local $total i32) (local $i i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i64) (local $gmask i32) (local $entry i32) (local $base i32) (local $x i64) (local $lx i64) (local $ll i64) (local $hash i32) (local $g i32) (local $at i32) (local $t4 i32) (local $found_hash i32) (local $found i32) (local $t5 i32)
+  (func $until_missing (param $values i32) (result i32) (local $total i32) (local $i i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i64) (local $gmask i32) (local $base i32) (local $x i64) (local $lx i64) (local $ll i64) (local $hash i32) (local $g i32) (local $at i32) (local $found_hash i32) (local $found i32) (local $t5 i32)
     ;; 19 |     while true:
     local.get $values
     i32.load $heap offset=20
@@ -12,10 +12,11 @@
     local.set $t1
     local.get $values
     i32.load $heap
-    local.set $t2
+    local.tee $t2
+    local.set $t3
     local.get $values
     i64.load $heap offset=8
-    local.set $t3
+    local.set $t4
     block
       loop
     ;; 20 |         let .Some(v) = values.get(&i).copied() else:
@@ -25,7 +26,7 @@
           if
             i32.const 0
             i32.const 0
-            local.set $entry
+            local.set $values
             local.set $gmask
             br 1
           end
@@ -35,7 +36,7 @@
           i32.const 1
           i32.sub
           local.set $gmask
-          local.get $t2
+          local.get $t3
           local.get $t1
           i32.const 16
           i32.mul
@@ -45,7 +46,7 @@
           local.get $i
           i64.extend_i32_u
           i64.or
-          local.get $t3
+          local.get $t4
           i64.xor
           local.tee $x
           i64.const 4294967295
@@ -121,9 +122,6 @@
             i64.const -9187201950435737472
             i64.and
             local.set $ll
-            local.get $values
-            i32.load $heap
-            local.set $t4
             block
               local.get $at
               i32.const 8
@@ -135,7 +133,7 @@
                 i64.ne
                 i32.eqz
                 br_if 1
-                local.get $t4
+                local.get $t2
                 local.get $t5
                 local.get $ll
                 i64.ctz
@@ -146,7 +144,7 @@
                 i32.mul
                 i32.add
                 i32.load $heap
-                local.tee $entry
+                local.tee $values
                 i32.const 16
                 i32.mul
                 i32.add
@@ -195,7 +193,7 @@
             if
               i32.const 0
               i32.const 0
-              local.set $entry
+              local.set $values
               local.set $gmask
               br 2
             end
@@ -213,22 +211,22 @@
             local.get $gmask
             i32.eqz
             br_if 0
-            local.get $t2
-            local.get $entry
+            local.get $t3
+            local.get $values
             i32.const 16
             i32.mul
             i32.add
-            local.set $entry
+            local.set $values
             block
               block
-                local.get $entry
+                local.get $values
                 i32.load $heap
                 i32.eqz
                 br_if 0
-                local.get $entry
+                local.get $values
                 i32.const 12
                 i32.add
-                local.set $entry
+                local.set $values
                 br 1
               end
               i32.const 205 ;; &"map found a deleted entry"
@@ -240,22 +238,22 @@
             br 1
           end
           i32.const 0
-          local.set $entry
+          local.set $values
         end
         block
           block
-            local.get $entry
+            local.get $values
             i32.eqz
             br_if 0
             i32.const 1
-            local.get $entry
+            local.get $values
             i32.load $heap
-            local.set $entry
+            local.set $values
             local.set $gmask
             br 1
           end
           i32.const 0
-          local.tee $entry
+          local.tee $values
           local.set $gmask
         end
         block
@@ -271,7 +269,7 @@
         end
     ;; 22 |         total += v
         local.get $total
-        local.get $entry
+        local.get $values
         i32.add
         local.set $total
     ;; 23 |         i += 1
@@ -286,7 +284,7 @@
     ;; 24 |     total
     local.get $total
   )
-  (func $sum_hits (param $values i32) (param $n i32) (result i32) (local $total i32) (local $t4 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i64) (local $value i32) (local $entry i32) (local $gmask i32) (local $base i32) (local $x i64) (local $lx i64) (local $ll i64) (local $hash i32) (local $g i32) (local $at i32) (local $t5 i32) (local $found_hash i32) (local $found i32) (local $t6 i32)
+  (func $sum_hits (param $values i32) (param $n i32) (result i32) (local $total i32) (local $t5 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i64) (local $entry i32) (local $gmask i32) (local $base i32) (local $x i64) (local $lx i64) (local $ll i64) (local $hash i32) (local $g i32) (local $at i32) (local $found_hash i32) (local $found i32) (local $t6 i32)
     ;; 12 |     for i in 0..n:
     local.get $values
     i32.load $heap offset=20
@@ -296,21 +294,22 @@
     local.set $t1
     local.get $values
     i32.load $heap
-    local.set $t2
+    local.tee $t2
+    local.set $t3
     local.get $values
     i64.load $heap offset=8
-    local.set $t3
+    local.set $t4
     block
       loop
-        local.get $t4
+        local.get $t5
         local.get $n
         i32.ge_s
         br_if 1
-        local.get $t4
-        local.tee $value
+        local.get $t5
+        local.tee $values
         i32.const 1
         i32.add
-        local.set $t4
+        local.set $t5
     ;; 13 |         total += values.get(&i).copied().unwrap_or(+0)
         block
           local.get $t0
@@ -319,7 +318,7 @@
             i32.const 0
             i32.const 0
             local.set $entry
-            local.set $value
+            local.set $values
             br 1
           end
           local.get $t1
@@ -328,17 +327,17 @@
           i32.const 1
           i32.sub
           local.set $gmask
-          local.get $t2
+          local.get $t3
           local.get $t1
           i32.const 16
           i32.mul
           i32.add
           local.set $base
           i64.const 0
-          local.get $value
+          local.get $values
           i64.extend_i32_u
           i64.or
-          local.get $t3
+          local.get $t4
           i64.xor
           local.tee $x
           i64.const 4294967295
@@ -414,9 +413,6 @@
             i64.const -9187201950435737472
             i64.and
             local.set $ll
-            local.get $values
-            i32.load $heap
-            local.set $t5
             block
               local.get $at
               i32.const 8
@@ -428,7 +424,7 @@
                 i64.ne
                 i32.eqz
                 br_if 1
-                local.get $t5
+                local.get $t2
                 local.get $t6
                 local.get $ll
                 i64.ctz
@@ -462,11 +458,11 @@
                   if
                     local.get $found
                     i32.load $heap
-                    local.get $value
+                    local.get $values
                     i32.eq
                     if
                       i32.const 1
-                      local.set $value
+                      local.set $values
                       br 6
                     end
                   end
@@ -489,7 +485,7 @@
               i32.const 0
               i32.const 0
               local.set $entry
-              local.set $value
+              local.set $values
               br 2
             end
             local.get $g
@@ -503,25 +499,25 @@
         end
         block
           block
-            local.get $value
+            local.get $values
             i32.eqz
             br_if 0
-            local.get $t2
+            local.get $t3
             local.get $entry
             i32.const 16
             i32.mul
             i32.add
-            local.set $value
+            local.set $values
             block
               block
-                local.get $value
+                local.get $values
                 i32.load $heap
                 i32.eqz
                 br_if 0
-                local.get $value
+                local.get $values
                 i32.const 12
                 i32.add
-                local.set $value
+                local.set $values
                 br 1
               end
               i32.const 205 ;; &"map found a deleted entry"
@@ -533,22 +529,22 @@
             br 1
           end
           i32.const 0
-          local.set $value
+          local.set $values
         end
         block
           block
-            local.get $value
+            local.get $values
             i32.eqz
             br_if 0
             i32.const 1
-            local.get $value
+            local.get $values
             i32.load $heap
-            local.set $value
+            local.set $values
             local.set $entry
             br 1
           end
           i32.const 0
-          local.tee $value
+          local.tee $values
           local.set $entry
         end
         block
@@ -559,10 +555,10 @@
             br 1
           end
           i32.const 0
-          local.set $value
+          local.set $values
         end
         local.get $total
-        local.get $value
+        local.get $values
         i32.add
         local.set $total
     ;; 12 |     for i in 0..n:

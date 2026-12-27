@@ -1,0 +1,74 @@
+## The order of a program's module, and the bodies its instances run: what the
+## link reads of the program (`pkg.link.program`) and the driver keeps.
+##
+## Cost: one sort of the instances, then one look at each.
+use pkg.mono.env.BodyRef
+use pkg.mono.program.{Collected, Runs}
+use pkg.mono.stable.hash_order
+use pkg.types.intern.NONE
+use pkg.types.pool.Pool
+
+pub struct Order:
+    ## The instances by their keys, each by its row, so that the order is of
+    ## what they are and not of how they were found.
+    pub rows: List[u32] = []
+    ## Which of `bodies` each instance runs, by its row, or `NONE` for an
+    ## adapter that forwards its call.
+    pub body_of: List[u32] = []
+    ## The distinct bodies, each with the row of the first that runs it. One
+    ## that is its item's own is `.None`.
+    pub bodies: List[(u32, BodyRef?)] = []
+
+pub fn order_of(out: &Collected, pool: &Pool) -> Order:
+    keys := &out.table.key
+    let mut rows = [for k in 0..keys.len() => u32(k)]
+    rows.sort_by(fn(a, b): hash_order(&keys[usize(*a)], &keys[usize(*b)]))
+    let mut order = Order { body_of: List::filled(rows.len(), NONE) }
+    let mut at: Map[Runs, u32] = {}
+    for row in &rows:
+        let .Some((runs, body)) = out.runs(pool, usize(*row)) else:
+            continue
+        next := u32(order.bodies.len())
+        number := *at.get_or_insert(runs, next)
+        if number == next:
+            order.bodies.push((*row, body))
+        order.body_of[usize(*row)] = number
+    order.rows = rows
+    order
+
+tests:
+    use std.testing.assert_equal
+    use pkg.hash.xxh3.Hash128
+    use pkg.mono.env.unsent
+    use pkg.mono.instances.FRESH
+    use pkg.mono.keys.Sub
+    use pkg.types.pool.{EMPTY_LIST, I32, new_pool}
+
+    it("numbers each body once, in the order of the keys"):
+        let mut out = Collected {}
+        # Two instances of item 4, one of item 5 with a body that the driver
+        # holds under a number that another one's has too, one with a body made
+        # here, and an adapter.
+        let mut pool = new_pool()
+        at := pool.list(&[u32(I32)])
+        own := Sub.Body(0)
+        forwards := Sub.Adapter
+        for (key, item, args, sub) in [
+            (9, 4, EMPTY_LIST, own),
+            (2, 5, EMPTY_LIST, own),
+            (7, 4, at, own),
+            (1, 6, EMPTY_LIST, forwards),
+            (5, 7, EMPTY_LIST, own),
+            (3, 8, EMPTY_LIST, own),
+        ]:
+            hash := Hash128 { lo: key, hi: 0 }
+            _ := out.table.push(item, sub, args, &[], &[], FRESH, NONE, hash)
+        out.bodies[1] = BodyRef { id: 0, body: box(unsent()), held: 3 }
+        out.bodies[4] = BodyRef { id: 1, body: box(unsent()) }
+        out.bodies[5] = BodyRef { id: 2, body: box(unsent()), held: 3 }
+        order := order_of(&out, &pool)
+        assert_equal(order.rows, [3, 1, 5, 4, 2, 0])
+        assert_equal(order.body_of, [2, 0, 2, NONE, 1, 0])
+        held := [for (first, body) in &order.bodies => (first, body.map(fn(b): b.held))]
+        let want: List[(u32, u32?)] = [(1, .Some(3)), (4, .Some(NONE)), (2, .None)]
+        assert_equal(held, want)

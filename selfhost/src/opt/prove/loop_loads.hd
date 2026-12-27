@@ -1,8 +1,10 @@
 ## Invariant loads read once before their loop, and bounds guards that a
-## dominating loop test decides, in release. As LLVM's `LICM` and `ConstraintElimination` with a scoped
-## alias model: a loop that writes no memory gives up every load of a
-## place nothing changes; one whose writers are scoped to other parameters,
-## or write only one header's room, gives up the loads those cannot reach.
+## dominating loop test decides, in release. As LLVM's `LICM` and
+## `ConstraintElimination` with a scoped alias model: a loop that writes no
+## memory gives up every load of a place nothing changes; any other gives up
+## the loads through its parameters that its writes cannot reach
+## (`pkg.opt.prove.writes`): all of those through a `&T` parameter, and of
+## those through a `&mut` one, the fields that no write may touch.
 ##
 ## A load through a reference, `[*$xs .buffer .ptr]`, gives the same value
 ## on every iteration of a loop that writes no memory: the loop's stores go
@@ -17,27 +19,8 @@
 ## call (a `dyn` or function value call included), any count or drop that
 ## may free, and any suspension point make the loop not read-only.
 ##
-## A loop with only typed pointer writes or plain stores through mutable
-## borrowed parameters may still give up loads through a shared formal. The
-## pairwise parameter guarantee (`ref.excl.params.disjoint`) separates
-## the parameter accesses. A typed `Ptr` write cannot change bytes of a
-## live shared referent (`module.rt.ptr.write.shared`). This says nothing
-## about offsets relative to a mutable header, or about global, counted or
-## captured writes: such writers, opaque calls and possible finalizers
-## invalidate the read. This is LLVM `ScopedNoAliasAA`'s scoped model,
-## rather than a whole-call no-write promise for every shared reference.
-##
-## A loop whose only writers write the room of one header object `*$p`
-## (a direct store, a store through `ptr_mut`, or a `ptr_write`, offset
-## from a room pointer read out of `*$p`) keeps the loads of `*$p`
-## itself, `&mut` included: std offsets a room pointer only within its
-## allocation (`module.rt.ptr.offset.in-room`), and a room never holds the
-## header that owns it (`module.rt.buffer.not-copyable`). These are
-## distinct identified objects, as in LLVM `BasicAA`. A pointer offset from
-## any other room, such as a row's room inside `*$p`'s room, may write
-## another header and keeps every load.
-## Bounds loaded before the loop also require no intervening unknown
-## writer. An induction must still be unreachable by a reference.
+## A bound loaded before the loop also needs no write of its place in
+## between. An induction must still be unreachable by a reference.
 ##
 ## A load's key names its place from a local that keeps its value: the
 ## root its definitions reach (`pkg.own.places`) is not stored, nor
@@ -64,10 +47,11 @@
 ## through a reference and the guards; a loop asks by a binary search per
 ## block it runs and walks only its marked members.
 use pkg.opt.prove.facts.{Facts, Induction, loop_test, new_local}
-use pkg.opt.prove.load_reuse.{range_end, store_key}
+use pkg.opt.prove.load_reuse.range_end
 use pkg.opt.prove.memory.{is_pure, writes_memory}
 use pkg.opt.prove.places.{Def, Defs, defs}
 use pkg.opt.prove.readback.available
+use pkg.opt.prove.writes.{Written, class_of, fields_from, written}
 use pkg.tir.body.{
     BARE_LOCAL,
     Body,
@@ -92,9 +76,7 @@ use pkg.tir.splice.{Edits, Insert, edits, push_record}
 use pkg.tir.tag.{AND, CALL, CALL_VALUE, DROP, IF, INTRINSIC, I_EMPTY, LOOP, MATCH, OR, READ, STORE}
 use pkg.tir.topo.{Topology, view}
 use pkg.types.intern.NONE
-use pkg.types.pool.{BOOL, PRIMS, STRING, USIZE, VOID}
-
-let ALL: u32 = 0xFFFF_FFFF
+use pkg.types.pool.{BOOL, VOID}
 
 # The private records whose direct field writes are known: a local with one
 # whole initializer, its address never taken, changed only by its own
@@ -173,54 +155,6 @@ impl FieldWrites:
                 )
             .None => false
 
-# A primitive type's bit; none for a string, which owns memory. Different
-# primitive leaves of counted objects cannot overlap.
-fn scalar_bit(ty: u32) -> u32:
-    if ty < u32(PRIMS) && ty != u32(STRING): 1u32 << ty else: 0
-
-# The bit of a direct field store through a counted pointer, or 0.
-fn counted_store(p: &Facts, x: u32) -> u32:
-    b := &p.b
-    i := usize(x)
-    if b.tags[i] != STORE:
-        return 0
-    v := view(b, b.a[i])
-    match v.local():
-        .Some(l) =>
-            if (
-                v.to - v.from == 2
-                && v.first_is_deref(b)
-                && b.extra[v.from + 1] & PROJ_KIND == PROJ_FIELD
-                && p.counted_pointer(b.local_ty[usize(l)])
-            ):
-                return scalar_bit(b.value_ty(b.b[i]).unwrap_or(NONE))
-            0
-        .None => 0
-
-# Whether writer `x` is a typed `Ptr` operation, which cannot change the
-# bytes of a live shared referent (`module.rt.ptr.write.shared`).
-fn pointer_access(p: &Facts, x: u32) -> bool:
-    b := &p.b
-    if b.tags[usize(x)] == CALL:
-        name := p.intrinsic(x)
-        return name == "ptr_write" || name == "ptr_read"
-    if b.tags[usize(x)] != STORE:
-        return false
-    v := view(b, b.a[usize(x)])
-    match v.value():
-        .Some(r) =>
-            if !v.first_is_deref(b) || !fields_from(b, v.from + 1, v.to):
-                return false
-            address := p.counters.source(r)
-            !is_const(address) && p.intrinsic(address) == "ptr_mut"
-        .None => false
-
-fn fields_from(b: &Body, from: usize, to: usize) -> bool:
-    for k in from..to:
-        if b.extra[k] & PROJ_KIND != PROJ_FIELD:
-            return false
-    true
-
 # A read group leaving its loop.
 struct Hoist:
     l: u32
@@ -237,29 +171,20 @@ struct Down:
 struct Census:
     defs: Defs
     fields: FieldWrites
-    # The instructions that may write memory before each one, and those not
-    # scoped to a distinct mutable borrowed parameter.
+    # The instructions that may write memory before each one, and what each
+    # of them may reach.
     kills: List[u32] = [0]
-    unscoped_kills: List[u32] = [0]
+    written: Written
     # Whether an instruction runs only on some trips of its loop.
     conditional: List[bool]
-    # Each room pointer walk's header parameter, or `NONE`.
-    origins: Map[u32, u32] = {}
     # Each inner loop's down counter.
     descending: Map[u32, Down?] = {}
     claimed: List[bool]
-    # The loop being asked, its first instruction, whether nothing in it
-    # writes memory, and whether every writer leaves a shared parameter's
-    # referent alone.
+    # The loop being asked, its first instruction, and whether nothing in it
+    # writes memory.
     l: u32 = NONE
     first: u32 = 0
     read_only: bool = false
-    parameter_stable: bool = false
-    # The primitive fields written through counted pointers, or `ALL` for
-    # an unknown writer.
-    written: u32 = 0
-    # The parameter whose header's room every writer writes, or `NONE`.
-    room_writes: u32 = NONE
     crosses_call: bool = false
 
 # Whether each instruction runs only on some trips of its loop: under a
@@ -311,29 +236,21 @@ pub fn run(p: &mut Facts) -> Result[bool, string]:
         fields: field_writes(p),
         conditional: conditionals(p),
         claimed: List::filled(n, false),
+        written: written(),
     }
     p.scan(n)
     let mut reads = available()
     # Each pairs an instruction with its preorder number.
     let mut writers: List[(u32, u32)] = []
-    let mut unscoped: List[(u32, u32)] = []
     let mut calls: List[(u32, u32)] = []
     let mut loads: List[(u32, u32)] = []
     let mut guards: List[(u32, u32)] = []
-    let mut pointers: Map[u32, bool] = {}
-    let mut rooms: Map[u32, u32] = {}
-    let mut scalars: Map[u32, u32] = {}
     for i in 0..n:
         x := word(i)
         tag := p.b.tags[i]
         kill := !c.fields.private_write(p, x) && writes_memory(p, x)
-        let scoped = false
-        if kill:
-            match store_key(p, &mut c.defs, x):
-                .Some((_, s)) => scoped = s
-                .None => pass
         c.kills.push(c.kills[i] + (if kill: 1u32 else: 0u32))
-        c.unscoped_kills.push(c.unscoped_kills[i] + (if kill && !scoped: 1u32 else: 0u32))
+        c.written.add(p, &mut c.defs, x, kill)
         e := p.nest.entry[i]
         if e == NONE:
             continue
@@ -350,40 +267,11 @@ pub fn run(p: &mut Facts) -> Result[bool, string]:
                 reads.visit(p, x, &c.kills)
         if kill:
             writers.push((e, x))
-            let pointer = false
-            if !scoped && in_loop:
-                if tag == STORE:
-                    place := p.b.a[i]
-                    match pointers.get(&place):
-                        .Some(known) => pointer = *known
-                        .None =>
-                            pointer = pointer_access(p, x)
-                            pointers[place] = pointer
-                else if tag == CALL:
-                    pointer = pointer_access(p, x)
-            if !scoped && !pointer:
-                unscoped.push((e, x))
-                if in_loop:
-                    bit := counted_store(p, x)
-                    if bit != 0:
-                        scalars[x] = bit
-            # A raw store is still an unscoped writer: its room proves only
-            # that the header owning the allocation stays.
-            let raw = false
-            if in_loop && tag == STORE:
-                raw = match view(&p.b, p.b.a[i]).root:
-                    .Ptr(_) => true
-                    _ => false
-            if pointer || raw:
-                header := c.room_object(p, x)
-                if header != NONE:
-                    rooms[x] = header
         else if in_loop && c.load_through_ref(p, x):
             loads.push((e, x))
         else if in_loop && p.guard_shape(x).is_some():
             guards.push((e, x))
     by_entry(&mut writers)
-    by_entry(&mut unscoped)
     by_entry(&mut calls)
     by_entry(&mut loads)
     by_entry(&mut guards)
@@ -402,27 +290,7 @@ pub fn run(p: &mut Facts) -> Result[bool, string]:
         c.l = l
         c.first = first
         c.read_only = !loop_holds(&p.nest, l, &writers)
-        c.parameter_stable = !loop_holds(&p.nest, l, &unscoped)
         c.crosses_call = loop_holds(&p.nest, l, &calls)
-        c.written = ALL
-        c.room_writes = NONE
-        if !c.read_only:
-            let bits: u32 = 0
-            let room = NONE
-            let one_room = true
-            let start = true
-            for x in p.members(l, &writers):
-                match scalars.get(&x):
-                    .Some(bit) if bits != ALL => bits |= *bit
-                    _ => bits = ALL
-                header := rooms.get(&x).copied().unwrap_or(NONE)
-                one_room = one_room && header != NONE && (start || header == room)
-                if start:
-                    room = header
-                start = false
-            c.written = bits
-            if one_room:
-                c.room_writes = room
         body := p.members(l, &loads)
         c.decide_guards(p, &guards, &mut decided)
         c.invariant_loads(p, &body, &mut hoists)
@@ -474,62 +342,6 @@ impl Census:
             p.b.tags[usize(*x)] = READ
             p.b.a[usize(*x)] = local
             p.b.b[usize(*x)] = mode
-
-    # The parameter whose header's room pointer writer `x` writes through,
-    # or `NONE`: the pointer is offset from a room pointer read out of
-    # `*$p`. Each step goes to an earlier instruction, and each offset is
-    # visited once across the writers that share a chain.
-    fn room_object(&mut self, p: &Facts, x: u32) -> u32:
-        b := &p.b
-        i := usize(x)
-        let v = NONE
-        if b.tags[i] == STORE:
-            dest := view(b, b.a[i])
-            match dest.root:
-                # A dereference of a pointer stored in the room could write
-                # the header itself.
-                .Ptr(value) =>
-                    if fields_from(b, dest.from, dest.to):
-                        v = value
-                .Value(value) =>
-                    address := p.counters.source(value)
-                    if !is_const(address):
-                        v = b.call_args(usize(address)).get(0).unwrap_or(NONE)
-                _ => pass
-        else if b.tags[i] == CALL:
-            v = b.call_args(i).get(0).unwrap_or(NONE)
-        let mut path: List[u32] = []
-        let result = NONE
-        let before = x
-        while v != NONE:
-            v = p.source(v)
-            if is_const(v) || v >= before:
-                break
-            match self.origins.get(&v):
-                .Some(known) =>
-                    result = *known
-                    break
-                .None => pass
-            path.push(v)
-            before = v
-            j := usize(v)
-            if b.tags[j] == READ && p.cx.room_pointer(b, b.a[j]):
-                match self.defs.place(p, &view(b, b.a[j]), v):
-                    .Some(d) =>
-                        if self.direct(d.key):
-                            result = self.defs.root_of(d.key)
-                    .None => pass
-                break
-            if p.intrinsic(v) != "ptr_offset":
-                break
-            v = b.call_args(j).get(0).unwrap_or(NONE)
-        for row in &path:
-            self.origins[*row] = result
-        result
-
-    # Whether key `k` goes through its root local's own reference only.
-    fn direct(&self, k: u32) -> bool:
-        self.defs.deref_count(k) == 1 && self.defs.first_step(k) == PROJ_DEREF
 
     # Whether `x` is a copy load or a borrow of a place whose definition
     # goes through a reference.
@@ -618,12 +430,7 @@ impl Census:
                 continue
             if !self.ready(p, self.defs.root_of(key)):
                 continue
-            if (
-                !self.read_only
-                && !self.frozen(p, key)
-                && !self.room_frozen(p, key)
-                && !self.disjoint(p, key, i)
-            ):
+            if !self.read_only && !self.frozen(p, key, self.first, self.l):
                 continue
             group := (key, b.ty[i], b.b[i])
             match groups.get(&group):
@@ -645,29 +452,14 @@ impl Census:
     fn before_loop(&self) -> u32:
         if self.first == 0: 0 else: self.first - 1
 
-    # A shared parameter stable under this loop's scoped writers.
-    fn frozen(&self, p: &Facts, key: u32) -> bool:
-        self.parameter_stable && self.shared_formal(p, key)
-
-    fn shared_formal(&self, p: &Facts, key: u32) -> bool:
-        k := usize(self.defs.root_of(key))
-        self.direct(key) && p.cx.shared_ref(p.b.local_ty[k]) && p.fixed(self.l, k)
-
-    # Whether load `i` reads a primitive that no writer of the loop writes.
-    fn disjoint(&self, p: &Facts, key: u32, i: usize) -> bool:
-        b := &p.b
-        if self.written == ALL || b.b[i] != READ_COPY || !self.shared_formal(p, key):
-            return false
-        bit := scalar_bit(b.ty[i])
-        if bit != 0:
-            return self.written & bit == 0
-        self.written & (1u32 << u32(USIZE)) == 0 && p.cx.room_pointer(b, b.a[i])
-
-    # A header parameter's place whose room is all this loop writes: the
-    # room never holds the header.
-    fn room_frozen(&self, p: &Facts, key: u32) -> bool:
-        k := self.defs.root_of(key)
-        self.room_writes == k && self.direct(key) && p.fixed(self.l, usize(k))
+    # Whether no instruction from `lo` to `hi` may write what `key` reads
+    # through a parameter.
+    fn frozen(&self, p: &Facts, key: u32, lo: u32, hi: u32) -> bool:
+        root := self.defs.root_of(key)
+        match class_of(p, &self.defs, key):
+            .Some(class) =>
+                p.fixed(self.l, usize(root)) && !self.written.kills(p, root, class, lo, hi)
+            .None => false
 
     # Whether local `k` holds a value where the loop starts.
     fn ready(&self, p: &Facts, l: u32) -> bool:
@@ -717,26 +509,13 @@ impl Census:
                 hi = self.first
         let .Some(key) = self.load_key(p, len, lo) else:
             return NONE
-        # A bound saved before entry must be from this enclosing trip, with
-        # no writer between.
-        room := (
-            self.room_frozen(p, key)
-            && (
-                p.nest.in_loop(len, self.l)
-                || (
-                    p.topo.loop_of[usize(len)] == p.topo.loop_of[usize(self.l)]
-                    && p.computed_before(len, self.l)
-                    && self.kills[usize(len)] == self.kills[usize(self.first)]
-                )
-            )
-        )
+        # The loop may run its writes before any trip but the first reads.
+        let end = hi
+        if end < self.l:
+            end = self.l
         if (
-            room
-            || (self.read_only && self.kills[usize(lo)] == self.kills[usize(hi) + 1])
-            || (
-                self.frozen(p, key)
-                && self.unscoped_kills[usize(lo)] == self.unscoped_kills[usize(hi) + 1]
-            )
+            (self.read_only && self.kills[usize(lo)] == self.kills[usize(hi) + 1])
+            || self.frozen(p, key, lo, end)
         ):
             return key
         NONE
@@ -744,12 +523,7 @@ impl Census:
     fn decides(&mut self, p: &Facts, ind: &Induction, bound: u32, x: u32) -> bool:
         let .Some((i, n)) = p.guard_shape(x) else:
             return false
-        if p.induction_index(ind, i):
-            # A nested traversal's outer index is invariant there: its room
-            # check is left to loop rotation.
-            if self.room_writes != NONE && p.topo.loop_of[usize(x)] != self.l:
-                return false
-        else if !self.descends(p, ind, i):
+        if !p.induction_index(ind, i) && !self.descends(p, ind, i):
             return false
         limit := p.source(n)
         if limit == ind.len:

@@ -23,6 +23,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::unit_stage::CheckedModule;
 use collect_stage::Stop;
+use collected::Collected;
 use hd_base::wire::{Reader, Writer};
 pub use hd_base::{BuildProfile, EngineTarget, OptLevel, WasmTarget};
 use hd_base::{
@@ -32,7 +33,6 @@ use hd_cache::{CacheStore, EntryKind, MemoryStore, parse_key, prog_key, toolchai
 use hd_diag::{Code, DiagBuf};
 use hd_iface::{Item, ItemData, Names, UnitIface};
 use hd_intern::{PathTable, ShardedInterner};
-use hd_mono::Collected;
 use hd_project::{MemorySources, ModuleTable, PackageIn, Scope, SourceSet};
 use hd_sched::{ExtTask, SerialOrder, SerialScheduler, Spawn, TaskGraph, TaskId, TaskKind};
 use hd_tir::{Body, Capture, SourceAt, u32_of};
@@ -53,6 +53,7 @@ mod checked_rooms;
 mod chunks;
 pub use chunks::ChunkPrice;
 mod collect_stage;
+mod collected;
 mod copies;
 pub mod diagnostics;
 mod entries;
@@ -1199,8 +1200,7 @@ struct InitRun {
 }
 
 struct CollectOut {
-    collected: Collected<KeptBody>,
-    order: Vec<hd_base::InstId>,
+    collected: Collected,
     prog_key: Hash128,
     starts: Starts,
 }
@@ -3721,7 +3721,7 @@ impl Run<'_> {
         Some((def, held.active))
     }
 
-    /// `Collect` (`crates/hd_mono/DESIGN.md` §11.3): `prog_key`, then instances, then code
+    /// `Collect` (`docs/compiler/back-half.md` §11.3): `prog_key`, then instances, then code
     /// keys; hits are looked up here, and only misses become `Emit` tasks.
     /// A program's roots are `main` (with its report), or for a test run
     /// each running case (`docs/compiler/engines-and-test-runner.md` §19.1).
@@ -3960,10 +3960,8 @@ impl Run<'_> {
                 return None;
             }
         };
-        let order = collected.table.content_order();
         Some(CollectOut {
             collected,
-            order,
             prog_key,
             starts,
         })
@@ -4079,9 +4077,9 @@ impl Run<'_> {
             // runtime's allocator, lies past the program's slots and is no
             // definition of the case.
             let mut present = vec![false; p.items.slots.len()];
-            for d in &out.collected.table.item {
+            for of in &out.collected.instances {
                 crate::work::root_lookup();
-                if let Some(x) = present.get_mut(d.raw() as usize) {
+                if let Some(x) = present.get_mut(of.item.raw() as usize) {
                     *x = true;
                 }
             }
@@ -4164,26 +4162,6 @@ impl Run<'_> {
                 (self.names()).member(init, hd_intern::PathKind::Hidden, &run)
             })
             .collect()
-    }
-
-    /// The TIR of instance `id`: its own body, the one supplied for it, or
-    /// its item's. An adapter forwards to its target and has none, but
-    /// where collection built its call: its item's would be a generic
-    /// function's body with the parameters open, which has no layout.
-    fn collected_body<'a>(
-        &'a self,
-        p: &'a ProgramTables,
-        c: &'a Collected<KeptBody>,
-        id: hd_base::InstId,
-    ) -> Option<&'a KeptBody> {
-        let (item, args) = (c.table.item[id.idx()], c.table.args[id.idx()]);
-        let of_item = || match c.table.sub[id.idx()] {
-            hd_mono::Sub::Body(_) => self.body_of(p, item),
-            hd_mono::Sub::Adapter => None,
-        };
-        (c.instance_bodies.get(&id).map(AsRef::as_ref))
-            .or_else(|| c.supplied_body(&self.pool, item, args))
-            .or_else(of_item)
     }
 }
 
@@ -4442,7 +4420,7 @@ impl Env<'_> {
         let o = self.p.items.get(*owner)?;
         match &o.data {
             // A struct or enum owns its declaration `Structure`'s
-            // hidden methods (`crates/hd_mono/DESIGN.md` §12.3).
+            // hidden methods (`docs/compiler/back-half.md` §12.3).
             ItemData::Impl { .. } | ItemData::Struct(_, _) | ItemData::Enum { .. } => {
                 Some((*owner, o.generics.len()))
             }

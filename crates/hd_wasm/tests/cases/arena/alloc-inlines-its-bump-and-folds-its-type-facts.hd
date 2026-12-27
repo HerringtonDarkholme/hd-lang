@@ -3,10 +3,10 @@
 # expected: `alloc` inlines its round-up, chunk-end comparison and bump;
 # `align_of`/`needs_drop` are constants, and only refill calls out.
 # A Node records no drop work; Label writes its string's drop entry.
-# Raw bump/drop-list writes and allocations remain possible aliases
-# of the shared Arena receiver without a scoped-formal proof.
-# Keep state-pointer reloads behind those effects instead of assuming
-# that `&Arena` makes every raw/global/captured write disjoint.
+# The state pointer is a field of what `&self` refers to, so it loads
+# once: no raw write, allocation or call changes it during the call
+# (`ref.excl.shared`, `module.rt.memory.store.shared`). What it points
+# to loads again after each of them.
 use std.arena.Arena
 
 struct Node:

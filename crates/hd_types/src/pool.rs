@@ -24,7 +24,7 @@ pub const ANON_SUM: AdtId = AdtId::Sum;
 /// The first canonical placeholder that is a marker type rather than a
 /// solver variable: monomorphization reserves `Canon(CANON_MARKERS)` and up,
 /// the top 16 numbers, for type arguments no source type spells
-/// (`hd_mono`'s `REF` class and open row), so a program's instance bodies
+/// (`pkg.mono.keys`' `REF` class and open row), so a program's instance bodies
 /// hold them as ordinary types and a cache entry stores them (`wire`). The
 /// solver's placeholders, which only its memo keys hold, number from 0, one
 /// per distinct variable of a goal, and stop below the markers (#2846).

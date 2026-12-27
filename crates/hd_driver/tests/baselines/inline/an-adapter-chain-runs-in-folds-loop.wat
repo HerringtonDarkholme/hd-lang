@@ -212,35 +212,37 @@
     i32.const 0
     call $"Iterator.fold[std.iter.Filter[std.iter.MapIter[std.collections.list.ListIter[i32, &()], &i32, i32, kept#closure1], i32, kept#closure2], i32, i32, kept#closure3, {open row}]"
   )
-  (func $"impl Iterator[i32] for Evens.next" (param $self i32) (result i32 i32) (local $t0 i32)
+  (func $"impl Iterator[i32] for Evens.next" (param $self i32) (result i32 i32) (local $t0 i32) (local $t1 i32)
     ;; 17 |         while self.at < self.end:
+    local.get $self
+    i32.load $heap offset=4
+    local.set $t0
     block
       loop
         local.get $self
         i32.load $heap
-        local.tee $t0
-        local.get $self
-        i32.load $heap offset=4
+        local.tee $t1
+        local.get $t0
         i32.lt_s
         i32.eqz
         br_if 1
     ;; 19 |             self.at = value + 1
         local.get $self
     ;; 18 |             value := self.at
-        local.get $t0
+        local.get $t1
     ;; 19 |             self.at = value + 1
         i32.const 1
         i32.add
         i32.store $heap
     ;; 20 |             if value % 2 == 0:
-        local.get $t0
+        local.get $t1
         i32.const 2
         i32.rem_s
         i32.eqz
         if
     ;; 21 |                 return .Some(value)
           i32.const 1
-          local.get $t0
+          local.get $t1
           return
     ;; 20 |             if value % 2 == 0:
         end

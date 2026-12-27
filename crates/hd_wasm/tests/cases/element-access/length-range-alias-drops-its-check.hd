@@ -1,7 +1,7 @@
 # @dump: wat
 # @build: v8 release
-# expected: disjoint borrowed formals do not erase an opaque call's unscoped effects; retain the header reload and element check.
-# `drain` stays a call, so its effects stay unknown here.
+# What `xs` refers to is frozen for the call (`ref.excl.shared`), so its length still bounds `i`: the loop needs no check of `xs[i]`.
+# `drain` stays a call, and pops from another list or panics (`ref.excl.alias.conflict`).
 use std.meta.inline
 
 @inline(.Never)

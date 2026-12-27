@@ -1,6 +1,6 @@
 # @dump: functions stdout
 # @build: dev | release
-# req.poly.one-body (`crates/hd_mono/DESIGN.md` §12.4, #176): a
+# req.poly.one-body (`docs/compiler/back-half.md` §12.4, #176): a
 # row-polymorphic body is compiled once. `run` is called with a
 # `$ Console` callback, a `$ Clock` callback and a plain one, and `twice`
 # forwards its row to `run`, yet each is one function, and the program

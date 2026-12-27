@@ -45,18 +45,22 @@
     ;; 19 |     i
     local.get $i
   )
-  (func $counts (param $xs i32) (param $seen i32) (result i32) (local $i i32) (local $value i32) (local $size i32)
+  (func $counts (param $xs i32) (param $seen i32) (result i32) (local $i i32) (local $t0 i32) (local $value i32) (local $size i32)
     ;; 8 |     while i < xs.len() && xs[i] != 10:
+    local.get $xs
+    i32.load $heap offset=8
+    local.set $t0
+    local.get $xs
+    i32.load $heap
+    local.set $xs
     block
       loop
         local.get $i
-        local.get $xs
-        i32.load $heap offset=8
+        local.get $t0
         i32.lt_u
         i32.eqz
         br_if 1
         local.get $xs
-        i32.load $heap
         local.get $i
         i32.add
         i32.load8_u $heap
@@ -66,7 +70,6 @@
         br_if 1
     ;; 9 |         seen.push(xs[i])
         local.get $xs
-        i32.load $heap
         local.get $i
         i32.add
         i32.load8_u $heap
