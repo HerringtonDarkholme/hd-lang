@@ -6,6 +6,7 @@ pub use self.{
     frames,
     function_names,
     jobs,
+    line_table,
     lines,
     record,
     render,

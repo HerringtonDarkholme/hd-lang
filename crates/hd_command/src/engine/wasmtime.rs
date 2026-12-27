@@ -55,8 +55,15 @@ pub(crate) fn run(
     });
     let io = hd_run_wasmtime::HostIo::process();
     let libraries = libraries(c);
+    let names = match (sampling, image) {
+        (None, _) => hd_base::HashMap::default(),
+        (_, hd_run::artifact::Image::Wasm(wasm)) => crate::report::defined_names(wasm)?,
+        (_, hd_run::artifact::Image::Native(native)) => {
+            crate::report::defined_names(&native.metadata)?
+        }
+    };
     let options = hd_run_wasmtime::RunOptions {
-        sample: sampling,
+        sample: sampling.map(|path| (path, &names)),
         c: &libraries,
         engine: durable,
         ..Default::default()

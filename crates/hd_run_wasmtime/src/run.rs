@@ -124,8 +124,9 @@ pub struct RunOptions<'a> {
     /// bound after that cancel, abandons it; while Wasm runs it stops it
     /// (`cancel.rs`).
     pub cancel: Option<(&'a HostInterrupt, Duration)>,
-    /// Where to write Firefox guest samples.
-    pub sample: Option<&'a Path>,
+    /// Where to write Firefox guest samples, and the names of the functions
+    /// with a body, each by its place among them.
+    pub sample: Option<(&'a Path, &'a hd_base::HashMap<u32, String>)>,
     /// The libraries of the module's C-bound root traits
     /// (`cli.host.c.file`): before the guest starts, each is opened, its
     /// entry symbol checked and its provider created, and the instance's
@@ -233,16 +234,13 @@ fn run_image(
                 };
                 let sampling = options
                     .sample
-                    .map(|path| {
+                    .map(|(path, names)| {
                         crate::sampling::Sampling::start(
                             &engine,
                             &module,
                             &setup.program,
                             path,
-                            match image {
-                                hd_run::artifact::Image::Wasm(wasm) => wasm,
-                                hd_run::artifact::Image::Native(native) => &native.metadata,
-                            },
+                            names,
                         )
                     })
                     .transpose()?;

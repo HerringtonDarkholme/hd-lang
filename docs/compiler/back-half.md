@@ -119,7 +119,7 @@ and `selfhost/src/link`'s.
 | --- | --- |
 | `hd_driver` | the pipelines (`opt`, [optimizer.md](optimizer.md)), what tools read of a module (`wasm`), and the threads and store of a run |
 | `hd_host_abi` | the host ABI description: traits, methods, codecs, wait flags, host primitive imports |
-| `hd_run` | engine-independent runtime pieces: panic frames, import checks |
+| `hd_run` | engine-independent runtime pieces: a module's sections, grants, import checks |
 | `hd_run_wasmtime` | the wasmtime engine, providers of the default profile, the in-process module cache and the `clpack` code cache |
 | `hd_web` | the compiler in the playground's worker |
 
