@@ -157,7 +157,7 @@ mod plant {
 /// program: packs are named by the clock and the process id, so a shape
 /// counted a few dozen allocations more in one run than the next (#1969).
 /// What a command does with the bytes, decoding and checking, stays
-/// counted. Cost: two relaxed atomic stores per store call.
+/// counted. Cost: two thread-local stores per store call.
 pub(crate) struct Store(Option<hd_cache::disk::DiskStore>);
 
 impl Store {

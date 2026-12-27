@@ -301,7 +301,7 @@ fn talk(
 
 /// What the job of `talk` says next.
 fn listen(talk: Talk) -> Result<Vec<u8>, String> {
-    let said = hd_base::work::waiting(|| talk.said.recv());
+    let said = hd_base::work::uncounted(|| talk.said.recv());
     let (asks, said) = said.map_err(|_| "the compiler failed".to_owned())?;
     if asks.is_some() {
         *lock(&TALK) = Some(talk);
@@ -324,7 +324,7 @@ pub(crate) fn ask(kind: Question, holds: Vec<u8>) -> Result<Vec<u8>, String> {
     let asking = lock(&ASKING);
     let (says, replied) = asking.as_ref().ok_or_else(gone)?;
     says.send((Some(kind), Ok(holds))).map_err(|_| gone())?;
-    hd_base::work::waiting(|| replied.recv()).map_err(|_| gone())
+    hd_base::work::uncounted(|| replied.recv()).map_err(|_| gone())
 }
 
 /// Runs `job` for a test, whose program gives `answer` to each question about

@@ -103,6 +103,9 @@ mod tests {
         let (call, completion) = native_call(&aborts);
         completion.complete(Ok(3));
         let h = r.native(call, (0, 0)).unwrap();
+        // Which thread is first does not show in what a run allocates.
+        let queued = !r.inbox.queue.lock().unwrap().is_empty();
+        assert!(queued, "queued as a later completion is");
         assert_eq!(r.due(), [h]);
         assert_eq!(
             r.finish_native(
