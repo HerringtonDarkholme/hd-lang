@@ -1,0 +1,56 @@
+# @dump: stdout
+# @build: dev | release
+# The statement of a reaches the binding of c through b, which has no
+# statement: the statements of c are ready first
+# (`module.init.cycle.dependency`).
+use pkg.ring.a.{a_value}
+use pkg.log.{recorded}
+
+pub fn main() -> void $ Console:
+    println(a_value())
+    for line in recorded():
+        println(line)
+
+# @file: log/mod.hd
+let mut lines: List[string] = []
+
+pub fn record(line: string) -> void:
+    lines.push(line)
+
+pub fn recorded() -> List[string]:
+    lines.clone()
+
+# @file: ring/mod.hd
+pub use pkg.ring.{a}
+
+# @file: ring/a.hd
+use pkg.ring.b.{from_b}
+use pkg.log.{record}
+
+let a_val = from_b() + 1
+record("a ${a_val}")
+
+pub fn hello() -> string:
+    "hello"
+
+pub fn a_value() -> i32:
+    a_val
+
+# @file: ring/b.hd
+use pkg.ring.c.{from_c}
+
+pub fn from_b() -> i32:
+    from_c() * 10
+
+# @file: ring/c.hd
+use pkg.ring.a.{hello}
+use pkg.log.{record}
+
+record("c ${hello()}")
+let c_val = four()
+
+fn four() -> i32:
+    4
+
+pub fn from_c() -> i32:
+    c_val

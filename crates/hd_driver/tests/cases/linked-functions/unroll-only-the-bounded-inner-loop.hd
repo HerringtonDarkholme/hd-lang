@@ -1,4 +1,4 @@
-# @dump: functions stdout
+# @dump: functions stdout own
 # @build: release
 use std.meta.cold
 

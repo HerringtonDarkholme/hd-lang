@@ -475,11 +475,12 @@ fn module_decorators(u: *mut Unit, m: &mut Mods) -> List[ModuleMark]:
 
 tests:
     use pkg.resolve.iface.{encode_dependency, unit_iface, write_iface}
-    use pkg.resolve.item.encode_items
+    use pkg.resolve.item.{Generic, encode_items}
     use pkg.resolve.names.Names
     use pkg.resolve.scope.item
     use pkg.resolve.texts.unit_of
     use pkg.resolve.world.{Iface, Session, decode_iface, new_store}
+    use pkg.types.pool.{BOOL, STRING, USIZE}
 
     fn keys(rows: &Map[(string, string), bool]) -> List[(string, string)]:
         let mut out = [for (k, _) in rows => *k]
@@ -642,6 +643,190 @@ tests:
         assert_equal(scope.lookup("Eq"), .Some(item(store.names.item("std.cmp", "Eq"))))
         for name in ["Ord", "PartialOrd", "Ordering", "Display", "i32"]:
             assert_equal(scope.lookup(name), .None, reason=name)
+
+    # The interface of the unit `app` of the one module `source`, as the
+    # driver gives it to a dependent.
+    fn interface_bytes(source: string) -> List[u8]:
+        store := new_store()
+        let mut unit = unit_of("app", "app", &[("app", source)])
+        built := build_unit(&mut unit, store)
+        assert_equal([for d in &built.diags.rows => d.message], [])
+        r := built.unit.r
+        out := write_iface(&unit, &built, &mut r.world, store)
+        encode_dependency(&out, &built.names.broken_names, &["app"])
+
+    fn signatures() -> string:
+        """pub trait Mark
+pub struct Name:
+    pub first: string
+    pub last: string
+pub struct User:
+    pub name: Name
+impl Mark for User
+pub fn parts(left: &User, right: &User) -> (&'right.name.first string, &'left.name.last string):
+    (&right.name.first, &left.name.last)
+pub fn tuple(entry: &(i32, User)) -> &'entry._1.name.first string:
+    &entry._1.name.first
+pub struct Buffer[T, N < const usize]:
+    pub value: T
+pub struct Flag[B < const bool, S < const string]:
+    pub value: i32
+pub fn configure[T, N < const usize, $ R](value: Buffer[T, N]) -> T $ R:
+    value.value
+"""
+
+    fn declared(names: *mut Names, read: &mut Iface, name: string) -> *Item:
+        read.item(names.item("app", name)).expect(name)
+
+    # The reader's tables number paths and symbols otherwise, so an id that
+    # is not mapped cannot pass for the right one.
+    it("a signature read in another run says what was written"):
+        bytes := interface_bytes(signatures())
+        names := new_store().names
+        _ := names.item("other", "Earlier")
+        _ := names.sym("an earlier symbol")
+        let mut read = decode_iface(names, bytes).unwrap()
+        parts := declared(names, &mut read, "parts")
+        tuple := declared(names, &mut read, "tuple")
+        buffer := declared(names, &mut read, "Buffer")
+        flag := declared(names, &mut read, "Flag")
+        configure := declared(names, &mut read, "configure")
+
+        # `ref.result.path.form`.
+        paths := fn(item: *Item) -> List[(u16, u16, string)]:
+            sig := item.sig().expect("a function")
+            [for p in &sig.paths => (
+                p.slot,
+                p.param,
+                [for f in &p.fields => names.text(*f)].join("."),
+            )]
+        assert_equal(paths(parts), [(0, 1, "name.first"), (1, 0, "name.last")])
+        assert_equal(paths(tuple), [(0, 0, "_1.name.first")])
+
+        # A type, a constant and a row parameter.
+        kinds := fn(generics: &List[Generic]) -> List[(string, u8?, bool)]:
+            [for g in generics => (names.text(g.name), g.const_type, g.row)]
+        assert_equal(kinds(&buffer.generics), [("T", .None, false), ("N", .Some(USIZE), false)])
+        assert_equal(
+            kinds(&flag.generics),
+            [("B", .Some(BOOL), false), ("S", .Some(STRING), false)],
+        )
+        sig := configure.sig().expect("a function")
+        assert_equal(
+            kinds(&sig.generics),
+            [("T", .None, false), ("N", .Some(USIZE), false), ("R", .None, true)],
+        )
+        # `N` in `Buffer[T, N]` is the function's own parameter.
+        let (_, args) = names.pool.adt_parts(sig.params[0]._1)
+        assert_equal(names.pool.get(names.pool.list_at(args, 1)), .Param(configure.def, 1))
+        assert_equal(read.implementers(names.item("app", "Mark"), &names.pool).len(), 1)
+
+    # An item's lifecycle marks, and those of its fields, variants and
+    # payload fields. The module's own line marks no item.
+    it("lifecycle marks are in the interface (annot.lifecycle.interface)"):
+        source := """@deprecated("module message")
+
+## Module doc.
+
+@deprecated("use start")
+pub fn begin() -> void:
+    pass
+
+pub struct Draft:
+    pub body: string
+    @experimental
+    pub legacy: string
+
+pub enum Mode:
+    Fast
+    @deprecated("slow")
+    Exact(@experimental limit: i32)
+
+@experimental
+pub let LIMIT: i32 = 10
+
+@deprecated("renamed to `Draft`")
+pub type Sketch = Draft
+
+impl Draft:
+    @experimental
+    pub fn words(self) -> i32:
+        0
+
+pub trait Shape:
+    @deprecated
+    fn area(self) -> i32
+
+pub fn main() -> void:
+    begin()
+"""
+        names := new_store().names
+        let mut read = decode_iface(names, interface_bytes(source)).unwrap()
+        let mut marks: List[string] = []
+        for def in read.records.as_ref().expect("the records").defs():
+            item := read.item(def).expect("an item")
+            for mark in &item.marks:
+                path := [names.text(item.name), [for m in &mark.member => names.text(*m)]...]
+                kind := if mark.experimental: "experimental" else: "deprecated"
+                message := match mark.message:
+                    .Some(text) => ": ${names.text(text)}"
+                    .None => ""
+                marks.push("${path.join(".")} $kind$message")
+        marks.sort()
+        assert_equal(
+            marks,
+            [
+                "Draft.legacy experimental",
+                "LIMIT experimental",
+                "Mode.Exact deprecated: slow",
+                "Mode.Exact.limit experimental",
+                "Sketch deprecated: renamed to `Draft`",
+                "area deprecated",
+                "begin deprecated: use start",
+                "words experimental",
+            ],
+        )
+
+    # One a reference slot of the parameters and then the result, those in a
+    # type's argument among them (`ref.lifetime.store.argument`).
+    it("a signature's written lifetimes are in the interface"):
+        source := """struct User:
+    name: string
+
+pub fn choose['a](a: &'a User, b: &User, c: (&'a User, &User)) -> &'a User:
+    a
+
+pub fn plain(a: &User) -> &User:
+    a
+
+struct Pair[T]:
+    left: T
+
+impl[T, 's] Pair[T]:
+    pub fn left_or['f](&'s self, x: &'f T, y: Pair[&'s T]) -> &'f T:
+        x
+
+pub fn main() -> void:
+    pass
+"""
+        names := new_store().names
+        let mut read = decode_iface(names, interface_bytes(source)).unwrap()
+        let mut got: List[(string, List[u16])] = []
+        for def in read.records.as_ref().expect("the records").defs():
+            item := read.item(def).expect("an item")
+            match item.sig():
+                .Some(sig) => got.push((names.text(item.name), sig.lifetimes.clone()))
+                .None => pass
+        got.sort()
+        assert_equal(
+            got,
+            [("choose", [1, 0, 1, 0, 1]), ("left_or", [1, 2, 1, 2]), ("main", []), ("plain", [])],
+        )
+
+    it("an interface cut short is none"):
+        bytes := interface_bytes(signatures())
+        for end in 0..bytes.len():
+            assert(decode_iface(new_store().names, bytes.slice(0, end)).is_none(), reason="$end")
 
     it("an interface this run built and the same one read from bytes have the same tables"):
         store := new_store()

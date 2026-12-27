@@ -8,7 +8,7 @@ use std.cmp.min
 use std.ops.Fn
 
 ## A frame: a function and the line in it, as the module's positions say.
-@derive(Eq, Clone, Debug)
+@derive(Eq, Debug)
 pub struct Frame:
     pub file: string
     pub name: string

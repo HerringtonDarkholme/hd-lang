@@ -1,9 +1,8 @@
-//! Impls declared in a `tests:` block (`names.tests.module-items`): the
-//! library build, which compiles no test code (`module.test.code`), never
-//! sees them, even from the store a test build just filled. The test build's
-//! own checks are stage cases (`tests/cases/tests-block-impls/`).
+//! Impls declared in a `tests:` block (`names.tests.module-items`): a test
+//! build sees them from the store that a library build, which does not,
+//! just filled. What each build sees is stage cases
+//! (`tests/cases/tests-block-impls/`).
 
-use hd_diag::Code;
 use hd_driver::{Goal, Output, build};
 use hd_project::MemorySources;
 
@@ -25,22 +24,6 @@ fn tests(store: &dyn hd_cache::CacheStore) -> Output {
             filter: None,
         },
     )
-}
-
-#[test]
-fn the_library_build_does_not_see_the_block_impls() {
-    let store = crate::warm_store();
-    let test_build = tests(&store);
-    assert!(test_build.diags.is_empty(), "{}", test_build.render());
-    let out = built(
-        &store,
-        &Goal::Program {
-            entry: "main".into(),
-        },
-    );
-    let codes: Vec<Code> = (0..out.diags.len()).map(|i| out.diags.code[i]).collect();
-    assert_eq!(codes, [Code::UnsatisfiedTraitBound], "{}", out.render());
-    assert!(out.wasm.is_none());
 }
 
 #[test]

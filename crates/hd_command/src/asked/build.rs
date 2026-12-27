@@ -255,17 +255,22 @@ fn describe(out: &mut Writer, module: Module, text: Option<&str>, c_tables: Opti
 pub(crate) fn put_said(out: &mut Writer, wasm: &[u8]) {
     use hd_host_abi::{c, schema};
     let named = [schema::SECTION, schema::BUILD_SECTION, c::SECTION];
-    let sections = hd_run::sections_of(wasm, &named);
+    // Its imports and its exports.
+    let sections = hd_run::sections_of(wasm, &[2, 7], &named);
     out.u8(sections.is_ok().into());
     match sections {
-        Ok(sections) => {
-            out.len_of(&sections);
-            for (id, body) in sections {
-                out.u8(id);
-                out.blob(body);
-            }
-        }
+        Ok(sections) => put_sections(out, &sections),
         Err(why) => out.str(&why),
+    }
+}
+
+/// Sections as `read_section` of `selfhost/src/host_abi/sections.hd` reads
+/// each.
+pub(crate) fn put_sections(out: &mut Writer, sections: &[(u8, &[u8])]) {
+    out.len_of(sections);
+    for (id, body) in sections {
+        out.u8(*id);
+        out.blob(body);
     }
 }
 

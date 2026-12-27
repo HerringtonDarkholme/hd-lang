@@ -1,0 +1,23 @@
+# Changes the case of an ASCII text of N bytes, for the test that counts what
+# `std.text` does for each byte.
+#
+#     case-steps SHAPE N LEVEL
+#
+# prints how many bytes it made. SHAPE is `whole`, the methods that ask the
+# host for a text that is not ASCII; `ascii`, those that change ASCII letters
+# alone; or `mixed`, those on a text with one other letter. LEVEL is `release`,
+# or `none`, which makes the text and changes nothing.
+# `tests/link/steps.test.ts` runs it.
+use std.cli.{Args, args}
+
+pub fn main() -> void $ Args + Console:
+    given := args()
+    size := given.get(1).and_then(fn(n): n.parse::[usize]().ok()).unwrap_or(1)
+    text := "A".repeat(size) + (if given.get(0) == .Some("mixed"): "Σ" else: "")
+    made := if given.get(2) == .Some("none"):
+        [text]
+    else if given.get(0) == .Some("whole"):
+        [text.lower(), text.upper()]
+    else:
+        [text.to_ascii_lowercase(), text.to_ascii_uppercase()]
+    println("${made.map(fn(one): one.len()).sum()}")

@@ -301,7 +301,7 @@ jobs:
       RUST_TEST_SHARDS: >-
         [
           {"shard": "cli", "invert": "", "pattern": "^crates/hd_command/all$", "filter": ""},
-          {"shard": "host", "invert": "", "pattern": "^crates/hd_run_wasmtime/|^crates/hd_command/(checker_work|hd|hd_command)$", "filter": ""},
+          {"shard": "host", "invert": "", "pattern": "^crates/hd_run_wasmtime/|^crates/hd_command/(hd|hd_command)$", "filter": ""},
           {"shard": "driver workloads and conformance", "invert": "", "pattern": "^crates/hd_driver/(all|conformance)$", "filter": "--skip pathological::"},
           {"shard": "driver pathological", "invert": "", "pattern": "^crates/hd_driver/all$", "filter": "pathological::"},
           {"shard": "driver stages", "invert": "", "pattern": "^crates/hd_driver/stages$", "filter": ""},

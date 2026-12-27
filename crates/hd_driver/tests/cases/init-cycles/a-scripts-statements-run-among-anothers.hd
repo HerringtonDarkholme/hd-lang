@@ -1,0 +1,26 @@
+# @dump: stdout
+# @build: dev | release
+# The second statement of the script waits on `h`, so the first statement of
+# zed runs between the script's; the last of zed is ready only after the
+# script's last, and its panic shows that it ran.
+use pkg.zed.{zed_value}
+
+println("main first")
+let m = zed_value() + 1
+println("main m ${m}")
+
+pub fn seed() -> i32:
+    +10
+
+pub fn main_value() -> i32:
+    m
+
+# @file: zed.hd
+use pkg.main.{seed, main_value}
+
+let h = seed() * 2
+let done = main_value()
+panic("zed after ${done}")
+
+pub fn zed_value() -> i32:
+    h

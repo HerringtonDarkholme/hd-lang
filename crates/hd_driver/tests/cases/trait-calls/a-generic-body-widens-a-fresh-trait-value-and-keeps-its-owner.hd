@@ -1,0 +1,63 @@
+# @dump: stdout
+# @build: dev | checked | release | release checked
+# A type argument of 5,000 leaves is past what is specialized, so `widened`
+# runs as its generic body, where the widened trait value takes the count of
+# the fresh payload: the exit audit of the checked builds finds no owner left.
+# No value of `Big` is made.
+use std.meta.cold
+
+type Ten = (i32, i32, i32, i32, i32, i32, i32, i32, i32, i32)
+type Hundred = (Ten, Ten, Ten, Ten, Ten, Ten, Ten, Ten, Ten, Ten)
+type Thousand = (
+    Hundred,
+    Hundred,
+    Hundred,
+    Hundred,
+    Hundred,
+    Hundred,
+    Hundred,
+    Hundred,
+    Hundred,
+    Hundred,
+)
+type Big = (Thousand, Thousand, Thousand, Thousand, Thousand)
+
+trait Base[T]:
+    fn read(&self) -> i32
+
+trait Child[T] < Base[T]:
+    fn extra(&self) -> i32
+
+struct Payload:
+    number: i32
+    label: string
+
+impl[T] Base[T] for Payload:
+    fn read(&self) -> i32:
+        self.number + i32(self.label.len())
+
+impl[T] Child[T] for Payload:
+    fn extra(&self) -> i32:
+        self.number
+
+@cold
+fn fresh() -> *mut Payload:
+    box(Payload { number: +14, label: "abc" })
+
+@cold
+fn read_base[T](value: &dyn Base[T]) -> i32:
+    value.read()
+
+@cold
+fn widened[T](value: &dyn Child[T]) -> i32:
+    let base: &dyn Base[T] = value
+    read_base(base)
+
+fn local!() -> i32:
+    let child: &dyn Child[Big] = fresh()
+    widened::[Big](child)
+
+pub fn main!() -> void $ Console:
+    if local!() != 17:
+        panic("wrong result")
+    println("ok")

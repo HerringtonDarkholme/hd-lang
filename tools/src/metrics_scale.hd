@@ -4,6 +4,11 @@ use pkg.metrics_process.{HdCommand, excerpt}
 use pkg.metrics_capture.run as capture
 use pkg.metrics_files.{Catalog, manifest}
 use pkg.metrics_shapes.scale_package
+use pkg.metrics_scale_program.{How, Program, Says}
+use pkg.metrics_scale_program.shape as checked
+use pkg.metrics_scale_checks.checks
+use pkg.metrics_scale_builds.builds
+use pkg.metrics_diagnostics.{Diagnostic, describe, diagnostics}
 use pkg.metrics_dependency.write_tree
 use pkg.metrics_temp.Directories
 use pkg.metrics_bench.failed
@@ -15,7 +20,7 @@ use dep.selfhost.parse_check.{KIND_NAMES, node_kinds}
 use std.collections.Set
 use std.encoding.{Deserialize, Serialize}
 use std.encoding.json.{decode, from_json, parse}
-use std.fs.{FsRead, FsWrite, read_text, symlink}
+use std.fs.{FsRead, FsWrite, read_text, stat, symlink}
 use std.host.{Sys, Env, env}
 use std.path.Path
 use std.process.Process
@@ -79,7 +84,8 @@ fn judge_runs(shape: &Shape, command: string, runs: &List[Run], from: usize) -> 
 # growth of the source and the formatted text together, for
 # `stage_copied_bytes` and `stage_fuel` alone: the formatter must read one
 # and write the other, and a nest's text is quadratic in its depth, since
-# each level is indented once more.
+# each level is indented once more. `known` is the issue of the counters that
+# are superlinear today; any other counter still fails.
 pub fn judge_shape(
     label: string,
     zero: &Map[string, f64],
@@ -87,7 +93,7 @@ pub fn judge_shape(
     large: &Map[string, f64],
     bytes: f64 = 4.0,
     copied: f64? = .None,
-    known: string? = .None,
+    known: Known? = .None,
     bounded: string? = .None,
 ) -> Target:
     let mut all: List[Growth] = []
@@ -143,12 +149,16 @@ pub fn judge_shape(
             "now linear: remove the BOUNDED row; $note"
         else:
             "accepted superlinear, ${accepted.expect("bound")}: $note"
-    else if (issue := known).is_some():
-        status = if bad.is_empty(): "fail" else: "pass"
+    else if (row := known).is_some():
+        let Known { issue, counters } = row.expect("row")
+        other := bad.filter(fn(value): !counters.contains(&value.counter))
+        status = if bad.is_empty() || !other.is_empty(): "fail" else: "pass"
         detail = if bad.is_empty():
-            "now linear: remove the KNOWN row (${issue.expect("issue")}); $note"
+            "now linear: remove the KNOWN row ($issue); $note"
+        else if !other.is_empty():
+            "superlinear, and not in the KNOWN row ($issue): ${other.map(fn(value): text(*value)).join("; ")}"
         else:
-            "known superlinear, ${issue.expect("issue")}: $note"
+            "known superlinear, $issue: $note"
     limit := shown.map(fn(value): value.limit).unwrap_or(5.0 * bytes / 4.0)
     rounded := fixed_two(limit).parse::[f64]().unwrap_or(limit)
     Target {
@@ -225,11 +235,21 @@ fn measure!(
                 .len()
     .Ok(Run { counters, bytes, formatted })
 
-# The issue of a shape's command that is superlinear today; it fails here
-# once it is linear, so the row goes with its cause. No shape has a row now.
-fn known_issue(label: string) -> string?:
-    match label:
-        _ => .None
+# The counters of a shape's command that are superlinear today, and their
+# issue. The shape fails once they are linear, so the row goes with its cause.
+pub struct Known:
+    pub issue: string
+    pub counters: List[string]
+
+fn known_issue(label: string) -> Known?:
+    counters := match label:
+        "aliases-that-do-not-copy check" => ["stage_copied_bytes"]
+        # A value of `2 ** n` parts takes a few allocations more for each
+        # doubling, 12,716 of them for 65,536 numbers.
+        "doubled-value build --release" => ["allocs"]
+        "list-of-a-doubled-byte build --release" => ["allocs"]
+        _ => return .None
+    .Some(Known { issue: "#3384", counters })
 
 # The language's limit that bounds a shape's superlinear work, which no
 # algorithm avoids.
@@ -289,6 +309,169 @@ fn measured!(
     for (at, result) in results.into_iter().enumerate():
         found[names[at]] = result
     found
+
+# A size whose program is little more than its first lines: what a program
+# costs over it is what its size costs.
+let LEAST: usize = 2
+
+# The most hashes that std's own entries cost a run whose tables grow: the
+# largest table that a warm std fills has 14,336 entries, and a table that
+# grows hashes each again, as each smaller one does. A program of any size
+# pays it at most once.
+let WARM_TABLES: f64 = 28672.0
+
+fn command_name(how: How) -> string:
+    match how:
+        .Check => "check"
+        .Lint => "lint"
+        .Build => "build"
+        .Release => "build --release"
+        .Test => "test"
+
+# Whether `found` is what a program says at size `n`.
+fn is_said(says: &Says, n: usize, found: &List[Diagnostic]) -> bool:
+    codes := [for item in found => item.code]
+    count := fn(code: string) -> usize:
+        codes.filter(fn(item): *item == code).len()
+    only := fn(code: string, times: usize) -> bool: codes.len() == times && count(code) == times
+    match says:
+        .Nothing => found.is_empty()
+        .NoError =>
+            !found.any(fn(item): item.severity == "error")
+        .Once(code) => only(code, 1)
+        .Times(code, times) => only(code, times)
+        .Each(code) => only(code, n)
+        .Any(code) => !found.is_empty() && count(code) == found.len()
+        .Many(code) => count(code) >= n
+
+# What the measured command of `program` counts at size `n`, with the bytes of
+# the module it writes as `module_bytes`. The size `runs` also prints what it
+# should.
+fn measure_program!(
+    hd: &HdCommand,
+    cache: Path,
+    program: &Program,
+    n: usize,
+    keep: bool,
+) -> Result[Run, ToolError] $ FsRead + FsWrite + Process + Clock:
+    using! dirs = Directories::new(keep)
+    dir := dirs.create!("scale")?
+    let mut files = (program.files)(n)
+    bytes := files.values().map(fn(text): text.len()).sum()
+    files["hd.toml"] = manifest("scale", &["Console", "Clock"])
+    write_tree!(dir, &files)?
+    run_cache := dirs.copy!(cache, "run-cache")?
+    work := dir.join("work.json")
+    let vars: List[(string, string?)] = [
+        ("HD_JOBS", .Some("1")),
+        ("HD_CACHE", .Some(string(run_cache))),
+    ]
+    args := match program.how:
+        .Check => ["check"]
+        .Lint => ["lint"]
+        .Build => ["build", "--engine", "node"]
+        .Release => ["build", "--release", "--engine", "node"]
+        .Test => ["test", "--engine", "node"]
+    result := capture!(
+        hd,
+        &[args..., "--format", "json"],
+        dir,
+        &[vars.clone()..., ("HD_WORK", .Some(string(work)))],
+        seconds=300,
+    )?
+    if result.timed_out:
+        return .Err(.Host("timed out"))
+    found := diagnostics(result.stdout)?
+    if n > LEAST && !is_said(&program.says, n, &found):
+        return .Err(
+            .Host("said ${excerpt(describe(&found), 300)} ${first_lines("", result.stderr)}"),
+        )
+    # `hd lint` fails for a finding.
+    linted := match program.how:
+        .Lint => !found.is_empty()
+        _ => false
+    if !linted && !found.any(fn(item): item.severity == "error") && result.status != .Some(0):
+        return .Err(.Host("failed: ${first_lines(result.stdout, result.stderr)}"))
+    let mut counters = decode::[Map[string, f64]](
+        read_text!(work).map_err(fn(error): ToolError.Host("$error"))?
+    )
+        .map_err(fn(error): ToolError.Host("$error"))?
+    profile := match program.how:
+        .Release => "release"
+        _ => "debug"
+    module := stat!(dir.join("build/$profile/scale.wasm"))
+        .map_err(fn(error): ToolError.Host("$error"))?
+    if (built := module).is_some():
+        counters["module_bytes"] = f64(built.expect("module").size)
+    if n == program.large && (expected := program.prints).is_some():
+        ran := capture!(hd, &["run", "--engine", program.engine], dir, &vars, seconds=300)?
+        wanted := (*expected.expect("output"))(n)
+        if ran.status != .Some(0) || ran.stdout != wanted:
+            shown := first_lines(ran.stdout, ran.stderr)
+            return .Err(.Host("printed $shown, not ${excerpt(wanted, 100)}"))
+    .Ok(Run { counters, bytes, formatted: 0 })
+
+# The verdict on `program` from the size `from` to the size `to`.
+fn judge_program(program: &Program, runs: &List[(usize, Run)], from: usize) -> Target:
+    label := "${program.name} ${command_name(program.how)}"
+    let (small, one) = &runs[from]
+    let (large, two) = &runs[from + 1]
+    let mut zero = if program.power == 0: {} else: runs[0]._1.counters.clone()
+    let mut after = two.counters.clone()
+    if (hashes := after.get(&"hashes").copied()).is_some():
+        after["hashes"] = hashes.expect("hashes") - WARM_TABLES
+    if program.power == 0:
+        # What the text costs follows its indentation.
+        for counter in ["lexed_bytes", "stage_key_bytes"]:
+            _ := after.remove(&counter)
+    # Lines inside each other are longer by their indentation.
+    units := f64(large - LEAST) / f64(small - LEAST)
+    text := f64(two.bytes - runs[0]._1.bytes) / f64(one.bytes - runs[0]._1.bytes)
+    size := if text > units: text else: units
+    judge_shape(
+        label,
+        &zero,
+        &one.counters,
+        &after,
+        size ** f64(program.power),
+        known=known_issue(label),
+        bounded=bounded_by(label),
+    )
+
+fn program!(
+    hd: &HdCommand,
+    cache: Path,
+    program: Program,
+    keep: bool,
+) -> Target $ FsRead + FsWrite + Process + Clock:
+    label := "${program.name} ${command_name(program.how)}"
+    at_limit := program.small == program.large
+    sizes := if at_limit: [program.large] else: [LEAST, program.small, program.large]
+    let mut runs: List[(usize, Run)] = []
+    for n in sizes:
+        match measure_program!(hd, cache, &program, n, keep):
+            .Ok(value) => runs.push((n, value))
+            .Err(error) => return failed("scale", label, "as expected", "n = $n: $error")
+    if at_limit:
+        return Target {
+            metric: "scale",
+            name: label,
+            value: "ok",
+            target: "as expected",
+            status: "pass",
+            note: .Some("n = ${program.large}"),
+        }
+    first := judge_program(&program, &runs, 1)
+    if first.status != "fail" || program.power == 0:
+        return first
+    # A table's one step does not come again (`shape!`).
+    # cost: one more run of a program that failed.
+    match measure_program!(hd, cache, &program, 4 * program.large, keep):
+        .Ok(value) =>
+            runs.push((4 * program.large, value))
+            next := judge_program(&program, &runs, 2)
+            if next.status == "pass": next else: first
+        .Err(_) => first
 
 # A row for each command of each shape. `found` holds every job of `jobs`.
 fn verdicts!(
@@ -394,11 +577,22 @@ pub fn run!(
     let mut catalog = Catalog::new(root)?
     let shapes = decode::[List[Shape]](catalog.fixture!("scale/shapes.json")?)
         .map_err(fn(error): ToolError.Host("$error"))?
+    let mut programs = checks()
+    programs.extend(builds())
     if (names := env("HD_SCALE_SHAPES").filter(fn(value): !value.is_empty())).is_some():
         let mut wanted: Map[string, bool] = {}
         for name in names.expect("selection").split(","):
             wanted[name] = true
-        shapes = shapes.filter(fn(shape): wanted.remove(&shape.name).is_some())
+        let mut left: Map[string, bool] = wanted.clone()
+        shapes = shapes.filter(fn(shape):
+            _ := left.remove(&shape.name)
+            wanted.contains_key(&shape.name)
+        )
+        programs = programs.filter(fn(program):
+            _ := left.remove(&program.name)
+            wanted.contains_key(&program.name)
+        )
+        wanted = left
         if !wanted.is_empty():
             let unknown: List[string] = [for key in wanted.keys() => *key]
             return .Err(.Host("HD_SCALE_SHAPES names no shape ${unknown.join(", ")}"))
@@ -432,6 +626,7 @@ pub fn run!(
     for (args, vars) in [
         (["check"], &counted),
         (["build"], &counted),
+        (["build", "--release"], &counted),
         (["fmt", "--check"], &counted),
         (["fmt"], &plain),
     ]:
@@ -449,7 +644,18 @@ pub fn run!(
             )
     found := measured!(root, hd, warm_cache, jobs(&shapes), width, keep)
     let mut rows = verdicts!(root, hd, warm_cache, &shapes, found, width, keep)
-    rows.extend(coverage!(root, shapes)?)
+    owned := box(hd.clone())
+    rows.extend(
+        map_join!(
+            programs,
+            width,
+            fn!(item: Program) -> Target $ FsRead + FsWrite + Process + Clock:
+                program!(&*owned, warm_cache, item, keep)
+        )
+    )
+    # A run of chosen programs alone has no shape to cover a kind.
+    if !shapes.is_empty():
+        rows.extend(coverage!(root, shapes)?)
     .Ok(rows)
 
 tests:
@@ -472,19 +678,75 @@ tests:
         zero := { "work": 100.0 }
         linear := judge_shape("linear", &zero, &{ "work": 200.0 }, &{ "work": 500.0 })
         assert_equal(linear.status, "pass")
+        filed := Known { issue: "#1", counters: ["work"] }
+        unfiled := Known { issue: "#1", counters: ["other"] }
         bad := judge_shape("quadratic", &zero, &{ "work": 200.0 }, &{ "work": 1700.0 })
         assert_equal(bad.status, "fail")
         assert_equal(bad.value, "16.00x")
         assert_equal(
-            judge_shape("known", &zero, &{ "work": 200.0 }, &{ "work": 1700.0 }, known=.Some("#1"))
+            judge_shape(
+                "known",
+                &zero,
+                &{ "work": 200.0 },
+                &{ "work": 1700.0 },
+                known=.Some(filed.clone()),
+            )
                 .status,
             "pass",
         )
+        # An issue of one counter excuses no other.
         assert_equal(
-            judge_shape("fixed", &zero, &{ "work": 200.0 }, &{ "work": 500.0 }, known=.Some("#1"))
+            judge_shape(
+                "known",
+                &zero,
+                &{ "work": 200.0 },
+                &{ "work": 1700.0 },
+                known=.Some(unfiled),
+            )
                 .status,
             "fail",
         )
+        assert_equal(
+            judge_shape("fixed", &zero, &{ "work": 200.0 }, &{ "work": 500.0 }, known=.Some(filed))
+                .status,
+            "fail",
+        )
+
+    it("a program is judged by its size, and says what it should"):
+        item := fn(code: string) -> Diagnostic: Diagnostic { code, line: "1", position: 1.0 }
+        two := [item("a"), item("a")]
+        mixed := [item("a"), item("b")]
+        let rows: List[(Says, bool, bool)] = [
+            (Says.Nothing, false, false),
+            (.Once("a"), false, false),
+            (.Each("a"), true, false),
+            (.Times("a", 2), true, false),
+            (.Any("a"), true, false),
+            (.Many("a"), true, false),
+            (.Many("b"), false, false),
+        ]
+        for (says, same, other) in rows:
+            assert_equal((is_said(&says, 2, &two), is_said(&says, 2, &mixed)), (same, other))
+        assert(is_said(&.Nothing, 2, &[]))
+        assert(!is_said(&.Any("a"), 2, &[]))
+        # Counts of `work` that grow with a power of the size above 2, where
+        # tables that grow hash `step` entries of std once.
+        run := fn(n: usize, power: f64, step: f64) -> (usize, Run):
+            units := f64(n - LEAST)
+            of := { "work": 5000.0 + 100.0 * units ** power, "hashes": 100.0 * units + step }
+            (n, Run { counters: of, bytes: 100 * n, formatted: 0 })
+        judged := fn(program: usize, power: f64, step: f64) -> string:
+            one := Program { ...checked("p", 10, 34, .Nothing, fn(_n): ""), power: program }
+            runs := [run(2, power, 0.0), run(10, power, 0.0), run(34, power, step)]
+            judge_program(&one, &runs, 1).status
+        assert_equal(judged(1, 1.0, 0.0), "pass")
+        assert_equal(judged(1, 2.0, 0.0), "fail")
+        assert_equal(judged(2, 2.0, 0.0), "pass")
+        assert_equal(judged(1, 1.0, WARM_TABLES), "pass")
+        assert_equal(judged(1, 1.0, 2.0 * WARM_TABLES), "fail")
+        # A cost that stays.
+        assert_equal(judged(0, 0.0, 0.0), "pass")
+        assert_equal(judged(0, 1.0, 0.0), "fail")
 
     it("a formatter's copies are judged against its source and its text"):
         # A nest of `depth` calls: its source, and its text, each level a

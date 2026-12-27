@@ -12,15 +12,7 @@ description = "The `hd` command as a library: commands, disk sources and cache, 
 name = "hd"
 path = "src/main.rs"
 
-# Counts the fuel of the stages, which only the wasmtime runner meters, on
-# one thread.
-[[test]]
-name = "checker_work"
-harness = false
-required-features = ["stage-conformance"]
-
 [features]
-stage-conformance = ["testing", "wasmtime"]
 # Local release-server hook; enabled by this crate's test-only self dependency.
 testing = []
 # The in-process wasmtime engine (`--engine wasmtime`). Off by default:
@@ -58,7 +50,6 @@ mimalloc = { version = "=0.1.52", default-features = false, features = ["v2"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # `HD_WAT`: the built module's text beside it, for `scripts/ir-audit.py`.
-wasmparser = { version = "0.261.0", default-features = false, features = ["std"] }
 wasmprinter = { version = "0.261.0", default-features = false }
 sha2 = { version = "0.10", default-features = false }
 # The REPL prompt uses the shared process signal broker.

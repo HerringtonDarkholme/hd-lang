@@ -1,0 +1,1951 @@
+## Programs whose check once cost more than their size (#1531). Each row is
+## checked at two sizes, and every counter of the compiler may grow by a
+## quarter more than the program does.
+
+use pkg.metrics_scale_program.{Files, Program, Says, back, each, joined, pad, shape, wrapped}
+
+# Bodies whose headers wait for other bodies.
+# #1529, lexical depth must not multiply the checks of bodies with omitted
+# rows.
+pub fn nested(depth: usize) -> string:
+    open := each(depth, fn(i):
+        at := pad(i + 1)
+        "${at}fn g$i(k: i32) -> void:\n$at    if k > 0:\n$at        g$i(k - 1)\n"
+    )
+    last := "${pad(depth + 1)}println(\"deep \$k\")\n"
+    calls := if depth < 2: "" else: back(depth - 1, fn(i): "${pad(i + 2)}g${i + 1}(1)\n")
+    "pub fn main() -> void \$ Console:\n$open$last$calls    g0(1)\n"
+
+# The functions of `nested`, each generic and calling the one around it.
+fn nested_generic(depth: usize) -> string:
+    open := each(depth, fn(i):
+        at := pad(i + 1)
+        around := if i == 0: "" else: "$at    g${i - 1}::[i32](0)\n"
+        "${at}fn g$i[T$i](k: i32) -> void:\n$around$at    if k > 0:\n$at        g$i::[i32](k - 1)\n"
+    )
+    last := "${pad(depth + 1)}println(\"deep \$k\")\n"
+    calls := if depth < 2: "" else: back(depth - 1, fn(i): "${pad(i + 2)}g${i + 1}::[i32](1)\n")
+    "pub fn main() -> void \$ Console:\n$open$last$calls    g0::[i32](1)\n"
+
+pub fn wide(width: usize) -> string:
+    rest := each(
+        width,
+        fn(i):
+            """    fn g$i(k: i32) -> void:
+        if k > 0:
+            g$i(k - 1)
+        println(k)
+    g$i(0)
+"""
+    )
+    "pub fn main() -> void \$ Console:\n" + rest
+
+# #1530, the rows of function values that call each other in a ring.
+pub fn ring(n: usize) -> string:
+    rest := each(n, fn(i):
+        print := if i == n - 1: "    println(\"h$i \$k\")\n" else: ""
+        """fn h$i(k: i32) -> void:
+$print    if k > 0:
+        next := h${(i + 1) % n}
+        next(k - 1)
+
+"""
+    )
+    rest + "pub fn main() -> void \$ Console:\n    h0(3)\n"
+
+fn omitted_links(n: usize) -> string:
+    each(n, fn(i): "fn g_$i(x: i32): g_${i + 1}(x)\n")
+
+# #1774, `g_0` calls `g_1` and so on, each without a result type; `g_n`
+# reads the top-level `z` when `reads_top`. The chain is entered from a
+# top-level statement, or from `main`.
+pub fn omitted_results(n: usize, from_main: bool, reads_top: bool) -> string:
+    tail := if reads_top: " + z" else: ""
+    entry := if from_main:
+        "pub fn main() -> void \$ Console:\n    println(g_0(1))\n"
+    else:
+        "y := g_0(+1)\nprintln(y)\n"
+    "let z: i32 = 1\n${omitted_links(n)}fn g_$n(x: i32): x$tail\n$entry"
+
+# #1824, a body that reads a pending callable waits for it on an explicit
+# stack. Here the last calls `g_0`.
+fn omitted_cycle(n: usize) -> string:
+    (
+        each(n, fn(i): "fn g_$i(x: i32): g_${(i + 1) % n}(x)\n")
+        + "pub fn main() -> void \$ Console:\n    println(g_0(1))\n"
+    )
+
+# The chain is called before `z`, which its tail reads, is declared.
+fn omitted_reading_later(n: usize) -> string:
+    "y := g_0(+1)\nprintln(y)\nlet z: i32 = 1\n${omitted_links(n)}fn g_$n(x: i32): x + z\n"
+
+# The tail's `z` is its own local, so each body waits once and the program
+# checks.
+fn omitted_naming_later(n: usize) -> string:
+    "y := g_0(+1)\nprintln(y)\nz := 1\n${omitted_links(n)}fn g_$n(x: i32):\n    z := x + 1\n    z\n"
+
+fn inferred_chain(n: usize) -> string:
+    each(n, fn(i): "fn step$i(): step${i + 1}()\n\n") + "fn step$n():\n    println(1)\n    1\n"
+
+# #1839, each member's row waits for the next one's.
+fn row_ring(n: usize) -> string:
+    rest := each(
+        n,
+        fn(i):
+            """fn h$i(k: i32) -> void:
+    if k > 0:
+        h${(i + 1) % n}(k - 1)
+
+"""
+    )
+    rest + "pub fn main() -> void \$ Console:\n    h0(3)\n    println(\"x\")\n"
+
+# `hub` calls each `w$i`, and each calls `hub`.
+fn row_hub(n: usize) -> string:
+    calls := each(n, fn(i): "        w$i(k - 1)\n")
+    spokes := each(
+        n,
+        fn(i):
+            """fn w$i(k: i32) -> void:
+    if k > 0:
+        hub(k - 1)
+
+"""
+    )
+    """fn hub(k: i32) -> void:
+    if k > 0:
+$calls${spokes}pub fn main() -> void \$ Console:
+    hub(3)
+    println("x")
+"""
+
+# #2623, `n` functions in a cycle, each calling the next `fan` ones, or the
+# `fan` before it when `callee_first`; the last prints, so its row crosses
+# the whole cycle.
+fn call_cycle(n: usize, fan: usize, callee_first: bool) -> string:
+    calls := if callee_first && fan > n: n else: fan
+    functions := each(n, fn(i):
+        print := if i == n - 1: "    println(\"x\")\n" else: ""
+        body := each(calls, fn(k):
+            to := if callee_first: (i + n - k - 1) % n else: (i + k + 1) % n
+            "    g$to(n - 1)\n"
+        )
+        "fn g$i(n: i32) -> i32:\n    if n == 0:\n        return 0\n$print$body\n"
+    )
+    "${functions}pub fn main() -> void \$ Console:\n    println(g0(3))\n"
+
+# `n` functions with omitted results, each calling the `get` of a struct of
+# its own.
+fn same_named_methods(n: usize) -> string:
+    rest := each(
+        n,
+        fn(i):
+            """fn g$i():
+    struct P:
+        x: i32
+    impl P:
+        fn get(self) -> i32:
+            self.x
+    p := P { x: $i }
+    p.get()
+
+"""
+    )
+    "pub fn main() -> void \$ Console:\n    println(g0())\n\n" + rest
+
+# Types.
+# #1984, `A$n[S]` doubles at each level, and the source does not.
+fn parameter_aliases(n: usize) -> string:
+    aliases := each(n, fn(i): "type A${i + 1}[S < Source] = (A$i[S], A$i[S])\n")
+    """trait Source:
+    type Item
+
+type A0[S < Source] = S::Item
+${aliases}fn id[S < Source](s: S, v: A$n[S]) -> A$n[S]: v
+"""
+
+fn unmet_parameter_aliases(n: usize) -> string:
+    parameter_aliases(n) + "fn bad(x: A$n[i32]) -> void: pass\n"
+
+fn concrete_aliases(n: usize) -> string:
+    (
+        parameter_aliases(n)
+        + """struct Src: pass
+
+impl Source for Src:
+    type Item = i32
+
+fn concrete(x: A$n[Src]) -> void: pass
+"""
+    )
+
+# #1776, `type A1 = List[A0]`, `type A2 = List[A1]` and so on. Past the depth
+# of a type, one is `type-too-large`.
+pub fn list_aliases(n: usize, public: bool) -> string:
+    visible := if public: "pub " else: ""
+    aliases := each(n, fn(i): "${visible}type A${i + 1} = List[A$i]\n")
+    "${visible}type A0 = i32\n$aliases${visible}fn f(x: A$n) -> A$n: x\n"
+
+# #1828, which declarations hold themselves by value is decided once for
+# each.
+fn struct_chain(n: usize) -> string:
+    "struct C0:\n    x: i32\n" + each(n - 1, fn(i): "\nstruct C${i + 1}:\n    next: C$i\n")
+
+# #2008, each instance is held by a body of its own.
+fn generic_struct_chain(n: usize) -> string:
+    structs := each(n - 1, fn(i): "\nstruct C${i + 1}[T]:\n    next: C$i[T]\n")
+    uses := each(n, fn(i): "\nfn use$i():\n    let v: C$i[i32]? = .None\n")
+    "struct C0[T]:\n    x: T\n$structs$uses"
+
+# #2008, the fields of `G[i32]` never end.
+fn users_of_growing(n: usize) -> string:
+    rest := each(
+        n,
+        fn(i):
+            """
+fn use$i():
+    let v: G[i32]? = .None
+    let w = v
+    let u = v
+"""
+    )
+    "struct G[T]:\n    x: G[(T, T)]\n" + rest
+
+fn calls_on_growing(n: usize) -> string:
+    uses := each(
+        n,
+        fn(i):
+            """
+fn use$i():
+    let g: G[i32]? = .None
+    let h: H? = .None
+    let u = keep(g)
+    let v = keep(h)
+"""
+    )
+    """struct G[T]:
+    x: G[(T, T)]
+    y: G[(T, bool)]
+
+struct H:
+    g: G[i32]
+
+fn keep[T](t: T) -> T:
+    t
+$uses"""
+
+fn ring_of_growing(n: usize) -> string:
+    each(n, fn(i):
+        next := (i + 1) % n
+        "struct G$i[T]:\n    x: G$next[(T, T)]\n    y: G$next[(T, bool)]\n\n"
+    )
+
+# #1830, structs that hold themselves: one ring of `n`, a chain of `n` into a
+# ring of two, and a chain of `n` that each hold a ring of their own.
+fn struct_ring(n: usize) -> string:
+    each(n, fn(i): "struct C$i:\n    next: C${(i + 1) % n}\n\n")
+
+fn chain_into_ring(n: usize) -> string:
+    rest := each(n, fn(i):
+        next := if i + 1 == n: "A" else: "C${i + 1}"
+        "struct C$i:\n    next: $next\n\n"
+    )
+    "struct A:\n    b: B\n\nstruct B:\n    a: A\n\n" + rest
+
+fn ring_comb(n: usize) -> string:
+    each(n, fn(i):
+        next := if i + 1 == n: "" else: "    next: C${i + 1}\n"
+        """struct A$i:
+    b: B$i
+
+struct B$i:
+    a: A$i
+
+struct C$i:
+$next    ring: A$i
+
+"""
+    )
+
+# `n` structs or newtypes, each holding the next, over a `!Copy` struct, and
+# a function for each that moves a value of it.
+fn moved_declarations(n: usize, newtype: bool) -> string:
+    levels := each(n, fn(i):
+        last := i + 1 == n
+        next := if last: "Bottom" else: "S${i + 1}"
+        inner := if last: "Bottom { id: 1 }" else: "make${i + 1}()"
+        declared := if newtype: "type S$i($next)" else: "struct S$i:\n    inner: $next"
+        value := if newtype: "S$i($inner)" else: "S$i { inner: $inner }"
+        """$declared
+
+@inline(.Never)
+fn keep$i(x: S$i) -> S$i:
+    y := x
+    y
+
+fn make$i() -> S$i:
+    keep$i($value)
+
+"""
+    )
+    """use std.meta.inline
+
+struct Bottom:
+    id: i32
+
+impl !Copy for Bottom
+
+${levels}pub fn main() -> void:
+    _ := make0()
+"""
+
+# #1887, a tuple of references doubled at each level.
+fn doubled_references(n: usize) -> string:
+    levels := each(n, fn(i): "    x${i + 1} := (x$i, x$i)\n")
+    """struct Point:
+    x: i32
+fn main():
+    p := Point { x: 1 }
+    x0 := &p
+$levels    _ := x$n
+"""
+
+fn list_levels(n: usize) -> string:
+    levels := each(n, fn(i): "    x${i + 1} := [x$i]\n")
+    "pub fn main() -> void:\n    x0 := [\"a\"]\n$levels    _ := x$n\n"
+
+# A type of `2 ** n` parts and `n` distinct ones, while its literals are open.
+fn open_tuples(n: usize) -> string:
+    levels := each(n, fn(i): "    p${i + 1} := (p$i, p$i)\n")
+    "pub fn main() -> void:\n    p0 := (+1, +2)\n$levels    _ := p$n\n"
+
+fn passed_tuple(n: usize, taker: string) -> string:
+    levels := each(n, fn(i): "    x${i + 1} := (x$i, x$i)\n")
+    "${taker}pub fn main() -> void:\n    x0 := \"a\"\n$levels    _ := id(x$n)\n"
+
+fn tuple_through_aliases(n: usize) -> string:
+    aliases := each(n, fn(i): "type A${i + 1} = (A$i, A$i)\n")
+    passed_tuple(n, "type A0 = string\n${aliases}fn id(v: A$n) -> A$n: v\n")
+
+# A pair of `Two[...Two[S::Item]]`, `n` deep, or of the same over a parameter
+# `T`, passed on.
+fn passed_pair(n: usize, projected: bool) -> string:
+    generic := wrapped(n, "Two[", (if projected: "S::Item" else: "T"), "]")
+    given := wrapped(n, "Two[", "string", "]")
+    functions := if projected:
+        """fn id[S < Source](s: S, v: ($generic, $generic)) -> ($generic, $generic): v
+fn pass_on(v: ($given, $given)) -> void:
+    _ := id(P {}, v)
+"""
+    else:
+        """fn id[T](v: ($generic, $generic)) -> ($generic, $generic): v
+fn pass_on(v: ($given, $given)) -> void:
+    _ := id(v)
+"""
+    """trait Source:
+    type Item
+
+struct P: pass
+
+impl Source for P:
+    type Item = string
+
+struct Two[T]:
+    a: T
+    b: T
+
+$functions"""
+
+# A value of `Two` doubled at each level, passed to a bound of `Wire` or of a
+# library's marker.
+fn doubled_at_marker(n: usize, taker: string) -> string:
+    levels := each(n, fn(i): "    x${i + 1} := Two { a: x$i, b: x$i }\n")
+    """use std.meta.{Marker, Wire}
+
+pub trait Gpu < Marker
+
+impl Gpu for string
+
+struct Two[T]:
+    a: T
+    b: T
+
+fn post[T < Wire](v: T) -> void: pass
+
+fn launch[T < Gpu](v: T) -> void: pass
+
+pub fn main() -> void:
+    x0 := "a"
+$levels    $taker(x$n)
+"""
+
+fn wrap_calls(n: usize) -> string:
+    wrapped(n, "wrap(", "t", ")")
+
+# A generic struct inside itself `n` deep, through a generic function.
+pub fn generic_nest(n: usize) -> string:
+    """struct W[T]:
+    v: T
+
+fn wrap[T](x: T) -> W[T]: W { v: x }
+
+pub fn main() -> void \$ Console:
+    let t = +0
+    w := ${wrap_calls(n)}
+    t = w${".v".repeat(n)}
+    println("\$t")
+"""
+
+fn generic_nest_of_parameter(n: usize) -> string:
+    """struct W[T]:
+    v: T
+
+fn wrap[T](x: T) -> W[T]: W { v: x }
+
+fn nest[T](t: T) -> T:
+    w := ${wrap_calls(n)}
+    w${".v".repeat(n)}
+
+pub fn main() -> void \$ Console:
+    t := nest(+0)
+    println("\$t")
+"""
+
+# Each level's type holds the level below and the same eight literals, which
+# stay open to the end of the body.
+fn generic_nest_of_nine(n: usize) -> string:
+    names := ["a", "b", "c", "d", "e", "f", "g", "h"]
+    fields := [for name in &names => "    $name: ${name.upper()}\n"].join("")
+    params := [for name in &names => ", $name: ${name.upper()}"].join("")
+    given := [for name in &names => ", $name: $name"].join("")
+    open := [for name in &names => "    let $name = +0\n"].join("")
+    shown := [for name in &names => " \$$name"].join("")
+    """struct W[T, A, B, C, D, E, F, G, H]:
+    v: T
+$fields
+fn wrap[T, A, B, C, D, E, F, G, H](v: T$params) -> W[T, A, B, C, D, E, F, G, H]:
+    W { v: v$given }
+
+pub fn main() -> void \$ Console:
+    let t = +0
+$open    w := ${wrapped(n, "wrap(", "t", ", a, b, c, d, e, f, g, h)")}
+    t = w${".v".repeat(n)}
+    println("\$t$shown")
+"""
+
+# Whether `D$i` copies is decided by a struct under every level.
+fn blocked_aliases(n: usize) -> string:
+    aliases := each(n, fn(i): "type D${i + 1} = (D$i, i32)\n")
+    passes := back(n + 1, fn(i): "\nfn pass$i(x: D$i) -> D$i: x\n")
+    """struct T:
+    n: i32
+
+impl !Copy for T
+
+type D0 = (T, i32)
+$aliases$passes
+pub fn main() -> void \$ Console:
+    println("0")
+"""
+
+# #2679, the variants of an enum with shared data.
+fn shared_data(n: usize) -> string:
+    """enum Code(code: i32):
+${each(n, fn(i): "    V$i -> Code($i)\n")}
+pub fn main() -> void \$ Console:
+    c := Code.V0
+    println(c.code)
+"""
+
+# Bounds and headers.
+# The bound of each parameter has an associated type with the same bound.
+fn recursive_bounds(n: usize) -> string:
+    """trait Walk:
+    type Next < Walk
+    fn step(self) -> Self::Next
+
+fn run[${joined(n, ", ", fn(i): "T$i < Walk")}](value: T0) -> T0::Next:
+    value.step()
+"""
+
+fn header_pair(i: usize) -> string:
+    "A$i < Copy, T$i < Marker[A$i]"
+
+fn wide_local_header(n: usize) -> string:
+    """trait Marker[A < Copy]:
+    pass
+
+fn inspect() -> void:
+    fn choose[${joined(n, ", ", header_pair)}](value: T0) -> void:
+        pass
+
+    pass
+"""
+
+fn nested_local_headers(n: usize) -> string:
+    open := each(n, fn(i): "${pad(i + 1)}fn g$i[${header_pair(i)}](value: T$i) -> void:\n")
+    close := back(n, fn(i): "${pad(i + 2)}pass\n\n")
+    "trait Marker[A < Copy]:\n    pass\n\nfn inspect() -> void:\n$open$close    pass\n"
+
+# An implementation of `width` associated types, each with a bound that is
+# proved `depth` wrappers deep.
+fn header_proofs(width: usize, depth: usize) -> string:
+    assigned := wrapped(depth, "Wrapped[", "Leaf[&'static i32]", "]")
+    """trait Saved:
+    pass
+
+struct Leaf[T]:
+    value: T
+
+struct Wrapped[T]:
+    value: T
+
+impl[T < 'static] Saved for Leaf[T]:
+    pass
+
+impl[T < Saved] Saved for Wrapped[T]:
+    pass
+
+trait Shelf:
+${each(width, fn(i): "    type I$i < Saved\n")}
+impl Shelf for i32:
+${each(width, fn(i): "    type I$i = $assigned\n")}"""
+
+# #2512, a ring of 20 enums, each with `width` variants that hold the next at
+# another wrapper of `T`, asked `Send`.
+fn growing_enums(width: usize, argument: string) -> string:
+    wrappers := each(width, fn(k): "struct W$k[T]:\n    v: T\n\n")
+    enums := each(20, fn(i):
+        variants := each(width, fn(k): "    V$k(List[G${(i + 1) % 20}[W$k[T]]])\n")
+        "enum G$i[T]:\n    Done\n    Leaf(T)\n$variants\n"
+    )
+    """use std.meta.Send
+
+struct Point:
+    x: i32
+
+$wrappers${enums}fn check_send[T < Send](value: T) -> void:
+    pass
+
+fn demo(g: G0[$argument]) -> void:
+    check_send(g)
+"""
+
+# Derivations beside traits, implementations and blocks that are not theirs.
+fn derived_types(n: usize) -> string:
+    rest := each(
+        n,
+        fn(i):
+            """trait T$i:
+    fn f(self) -> i32
+
+struct S$i:
+    a: i32
+
+impl T$i for S$i:
+    fn f(self) -> i32: self.a
+
+@derive(Eq)
+type M$i(i32)
+
+@derive(Eq)
+struct D$i:
+    a: i32
+
+@derive(Debug)
+struct B$i:
+    a: i32
+
+impl B$i by Structure:
+    a = []
+
+"""
+    )
+    "use std.meta.Structure\n\n" + rest
+
+fn local_types(n: usize) -> string:
+    rest := each(
+        n,
+        fn(i):
+            """fn g$i() -> i32:
+    struct P:
+        a: i32
+        b: i32
+    impl P:
+        fn get$i(self) -> i32: self.a
+    p := P { a: +1, b: +2 }
+    p.get$i()
+"""
+    )
+    "pub fn main() -> void: pass\n" + rest
+
+# Expressions and statements.
+fn nested_blocks(n: usize, word: string) -> string:
+    levels := each(n, fn(i):
+        at := pad(i + 1)
+        "$at$word total > $i:\n$at    total -= 1\n"
+    )
+    "fn run(value: i32) -> i32:\n    let total = value\n$levels    total\n"
+
+fn nested_matches(n: usize) -> string:
+    levels := each(n, fn(i):
+        at := pad(2 * i + 1)
+        "${at}match value:\n$at    0 => 0\n$at    _ =>\n"
+    )
+    "fn run(value: i32) -> i32:\n$levels${pad(2 * n + 1)}value\n"
+
+fn nested_closures(n: usize) -> string:
+    open := each(n, fn(i): "${pad(i + 1)}step$i := fn() -> i32:\n")
+    close := back(n, fn(i): "${pad(i + 1)}step$i()\n")
+    "fn run(value: i32) -> i32:\n$open${pad(n + 1)}value\n$close"
+
+fn nested_functions(n: usize) -> string:
+    open := each(n, fn(i): "${pad(i + 1)}fn step$i(value: i32) -> i32:\n")
+    close := back(n, fn(i): "${pad(i + 1)}step$i(value)\n")
+    "fn run(value: i32) -> i32:\n$open${pad(n + 1)}value\n$close"
+
+fn parentheses(n: usize) -> string:
+    "fn run(value: i32) -> i32:\n    ${wrapped(n, "(", "value", " + 1)")}\n"
+
+fn sum(n: usize) -> string:
+    "fn run(value: i32) -> i32:\n    value${" + value".repeat(n - 1)}\n"
+
+fn list(n: usize) -> string:
+    "fn run(value: i32) -> List[i32]:\n    [\n${"        value,\n".repeat(n)}    ]\n"
+
+fn statements(n: usize) -> string:
+    body := each(
+        n / 4,
+        fn(i):
+            """    item$i := value + $i
+    total += item$i
+    total += value
+    total -= value
+"""
+    )
+    "fn run(value: i32) -> i32:\n    let total = value\n$body    total\n"
+
+fn generic_calls(n: usize) -> string:
+    """fn keep[T](value: T) -> T: value
+
+fn run(value: i32) -> i32:
+    let total = value
+${"    total = keep(total)\n".repeat(n)}    total
+"""
+
+fn deferred_questions(n: usize) -> string:
+    """trait Build:
+    fn make(value: i32) -> Self
+
+impl Build for Result[i32, string]:
+    fn make(value: i32) -> Result[i32, string]: .Ok(value)
+
+fn make[T < Build](value: i32) -> T: T::make(value)
+
+fn run(value: i32):
+    let total = value
+${"    total = make(total)?\n".repeat(n)}    let final: Result[i32, string] = .Ok(total)
+    final
+"""
+
+fn literals_solved_later(n: usize) -> string:
+    uses := each(n, fn(i): "    v$i := $i\n    println(v$i)\n    consume(v$i)\n")
+    "fn consume(value: i32) -> void: pass\n\nfn run() -> void \$ Console:\n$uses"
+
+# #2622, `n` locals, each lent three times.
+fn many_mutable_locals(n: usize) -> string:
+    declared := each(n, fn(i): "    let mut v$i: i32 = 0\n")
+    """fn bump(x: &mut i32) -> void:
+    *x = *x + 1
+
+pub fn main() -> void \$ Console:
+$declared${each(n, fn(i): "    bump(&mut v$i)\n".repeat(3))}    println(v0)
+"""
+
+fn using_bindings(n: usize) -> string:
+    types := each(
+        n,
+        fn(i):
+            """struct Res$i:
+    n: i32
+
+impl Disposable for Res$i:
+    fn dispose(&mut self) -> void:
+        pass
+
+fn run$i(x: i32) -> i32:
+    using res = box(Res$i { n: x })
+    x
+
+"""
+    )
+    """use std.ops.Disposable
+
+${types}pub fn main() -> void \$ Console:
+    let t = +0
+${each(n, fn(i): "    t = run$i(t)\n")}    println("\$t")
+"""
+
+fn function_value(steps: string, last: usize) -> string:
+    """fn loose['a](value: &'a i32) -> void:
+    pass
+
+let shared: i32 = 5
+
+fn apply['a](f: fn(&'a i32) -> void, value: &'a i32) -> void:
+    f(value)
+
+fn run['a]() -> fn(&'a i32) -> void:
+    g0 := loose
+$steps    g$last
+"""
+
+# A function value copied through `depth` bindings, then passed `width` times
+# for a parameter whose type writes a lifetime.
+fn function_value_uses(width: usize, depth: usize) -> string:
+    copies := each(depth, fn(i): "    g${i + 1} := g$i\n")
+    function_value(copies + "    apply(g$depth, &shared)\n".repeat(width), depth)
+
+fn function_value_chain(n: usize) -> string:
+    copies := each(n, fn(i): "    g${i + 1} := g$i\n")
+    function_value(copies + each(n, fn(i): "    apply(g${i + 1}, &shared)\n"), n)
+
+# #2620, `depth` closures inside each other, each given to a method that has
+# an implementation for each of `width` results.
+fn closure_choices(width: usize, depth: usize) -> string:
+    types := ["string", "i32", "i64", "u8", "u16", "u32", "u64", "i8", "i16", "f32", "f64", "bool"]
+    impls := each(width, fn(i):
+        t := types[i]
+        "impl Tk[$t] for X:\n    fn tk(&self, f: fn(i32) -> $t) -> $t: f(self.v)\n\n"
+    )
+    open := each(depth, fn(i): "${pad(i + 1)}let r$i = x.tk(fn(a$i):\n")
+    close := back(depth, fn(i): "${pad(i + 2)}\"a\"\n${pad(i + 1)})\n")
+    """trait Tk[T]:
+    fn tk(&self, f: fn(i32) -> T) -> T
+
+struct X:
+    v: i32
+
+${impls}pub fn main() -> void \$ Console:
+    let x = X { v: 1 }
+$open$close    println("done")
+"""
+
+fn pushes_to_lists(n: usize) -> string:
+    """${each(n, fn(i): "let mut xs$i: List[i32] = []\n")}
+fn push_all() -> void:
+${each(n, fn(i): "    xs$i.push(+1)\n")}    ()
+"""
+
+fn constant_chain(n: usize) -> string:
+    """struct Wide[N < const u64]:
+    v: i32
+
+c0 := 1
+${each(n - 1, fn(i): "c${i + 1} := c$i + 0\n")}
+fn f(a: &Wide[c${n - 1}]) -> i32: a.v
+
+pub fn main() -> void: pass
+"""
+
+fn top_level_constants(n: usize) -> string:
+    rest := each(n, fn(i):
+        set := if i % 2 == 0: "\nfn set$i() -> void:\n    x$i = x$i + 1\n" else: ""
+        "$set\nfn get$i() -> i64:\n    x$i + x$i\n"
+    )
+    each(n, fn(i): "let x$i: i64 = $i\n") + rest
+
+# `calls` calls that infer a const parameter from `width` inputs, each with
+# the parameter in the leaves of pairs `depth` deep.
+fn const_inference(width: usize, depth: usize, calls: usize, across_bodies: bool) -> string:
+    layers := each(depth, fn(i): "type Layer${i + 1}[T] = (Layer$i[T], Layer$i[T])\n")
+    params := joined(width, ", ", fn(i): "p$i: Layer$depth[Fixed[N]]")
+    given := joined(width, ", ", fn(_i): "value")
+    given_type := "Layer$depth[Fixed[4]]"
+    functions := if across_bodies:
+        outer := each(calls, fn(i): "fn outer$i(value: $given_type) -> void:\n    inner($given)\n")
+        "fn inner[N < const usize]($params) -> void:\n    pass\n$outer"
+    else:
+        """fn outer(value: $given_type) -> void:
+    fn inner[N < const usize]($params) -> void:
+        pass
+${"    inner($given)\n".repeat(calls)}"""
+    "struct Fixed[N < const usize]:\n    value: i32\ntype Layer0[T] = T\n$layers$functions"
+
+fn prefix_operators(n: usize) -> string:
+    "fn f(x: i32) -> i32:\n    ${"* & ".repeat(n / 2)}x\n"
+
+fn joined_list(n: usize) -> string:
+    "fn f() -> usize:\n    xs := [${joined(n, ", ", fn(i): "+$i")}]\n    xs.len()\n"
+
+# One branch alone goes deeper, so the text grows as `width * depth`.
+fn newtype_constructors(width: usize, depth: usize) -> string:
+    value := wrapped(depth, "(if flag: ", "Outer(Key(\"x\"))", " else: Outer(Key(\"x\")))")
+    uses := each(width, fn(i): "fn soft_hint_$i(flag: bool) -> Key:\n    Key($value)\n\n")
+    "type Key(string)\ntype Outer(Key)\n$uses"
+
+# `width` bodies, each passing a function through `depth` calls that take
+# their row from it.
+fn function_arguments(width: usize, depth: usize) -> string:
+    value := wrapped(depth, "invoke(Fn::call, logged, ", "+0", ")")
+    """use std.ops.Fn
+
+fn invoke[F, T, R, \$ E](call: fn(&F, (T,)) -> R \$ E, f: F, value: T) -> R \$ E:
+    call(&f, (value,))
+
+fn logged(value: i32) -> i32 \$ Console:
+    println(value)
+    value + 1
+
+${each(width, fn(i): "fn worker$i() -> i32:\n    $value\n\n")}pub fn main() -> void \$ Console:
+    println(worker0())
+"""
+
+fn tracked_calls(n: usize) -> string:
+    """use std.meta.Location
+
+@track_caller
+fn at(x: i32) -> i32:
+    if Location::caller_args().is_empty(): 0 else: x
+
+pub fn run() -> i32:
+    let s = 0
+${"    s = at(s + 1)\n".repeat(n)}    s
+"""
+
+fn small_functions(n: usize) -> string:
+    each(n, fn(i): "pub fn add${i:04}(x: i32) -> i32: x + 1\n")
+
+# Fields, patterns and matches.
+fn many_fields(n: usize) -> string:
+    """struct Record:
+${each(n, fn(i): "    f$i: i32\n")}
+fn run(value: i32) -> Record:
+    Record {
+${each(n, fn(i): "        f$i: value,\n")}    }
+"""
+
+fn compared_wide_values(n: usize) -> string:
+    functions := each(
+        n,
+        fn(i):
+            """
+fn same$i(a: Wide, b: Wide) -> bool:
+    pair := (a, b)
+    pair._0 == pair._1
+"""
+    )
+    """@derive(Eq)
+struct Wide:
+${each(n, fn(i): "    f$i: i32\n")}$functions
+pub fn main() -> void \$ Console:
+    println("0")
+"""
+
+fn enum_match(n: usize) -> string:
+    """enum Code:
+${each(n, fn(i): "    V$i\n")}
+fn run(code: Code) -> i32:
+    match code:
+${each(n, fn(i): "        .V$i => ${i * 37 % 101}\n")}
+pub fn main() -> void \$ Console:
+    println(run(Code.V0))
+"""
+
+# `depth` matches inside each other, each on every variant of `width`.
+fn exhaustive_matches(width: usize, depth: usize) -> string:
+    levels := each(depth, fn(level):
+        at := pad(2 * level + 1)
+        arms := each(width - 1, fn(k): "$at    .V$k => $k\n")
+        "${at}match value:\n$arms$at    .V${width - 1} =>\n"
+    )
+    """enum Wide:
+${each(width, fn(k): "    V$k\n")}
+fn run${width}_$depth(value: Wide) -> usize:
+$levels${pad(2 * depth + 1)}0
+"""
+
+# #1832, a match is one pass over its rows and columns.
+fn arms(params: string, value: string, n: usize, arm: fn(usize) -> string) -> string:
+    "fn run($params) -> i32:\n    match $value:\n${each(n, fn(k): "        ${arm(k)}\n")}        _ => $n\n"
+
+fn struct_match(n: usize) -> string:
+    matched := arms("p: Point", "p", n, fn(k): "Point { x: 0, y: $k } => $k")
+    "struct Point:\n    x: i32\n    y: i32\n    z: i32\n\n$matched"
+
+# #1845, a column of literals is split by value once.
+pub fn literal_match(n: usize) -> string:
+    arms("a: i32", "a", n, fn(k): "$k => ${k % 7}")
+
+pub fn string_match(n: usize) -> string:
+    arms("a: string", "a", n, fn(k): "\"k$k\" => ${k % 7}")
+
+fn literal_and_range_match(n: usize) -> string:
+    body := each(
+        n / 2,
+        fn(k): "        ${3 * k} => $k\n        ${3 * k + 1}..=${3 * k + 2} => $k\n"
+    )
+    "fn run(a: i32) -> i32:\n    match a:\n$body        _ => $n\n"
+
+fn nested_pattern(n: usize) -> string:
+    each(n, fn(i): "(a$i, ") + "z" + ")".repeat(n)
+
+fn tuple_nest(n: usize) -> string:
+    """pub fn main() -> void \$ Console:
+    let t = +1
+    let x: ${wrapped(n, "(i32, ", "i32", ")")} = ${wrapped(n, "(t, ", "t", ")")}
+    let ${nested_pattern(n)} = x
+    t = z
+    println("\$t")
+"""
+
+fn option_nest(n: usize) -> string:
+    # At depth 0 the binding matches every value.
+    rest := if n == 0: "" else: "        _ => +0\n"
+    """pub fn main() -> void \$ Console:
+    let t = +0
+    let o: i32${"?".repeat(n)} = ${wrapped(n, ".Some(", "t", ")")}
+    t = match o:
+        ${wrapped(n, ".Some(", "v", ")")} => v
+$rest    println("\$t")
+"""
+
+# Each reference asks where its binding ends.
+fn referenced_pattern(n: usize) -> List[string]:
+    uses := each(n, fn(i): "    let r$i = &a$i\n    t = t + *r$i\n")
+    """    let t = +1
+    let x: ${wrapped(n, "(i32, ", "i32", ")")} = ${wrapped(n, "(t, ", "t", ")")}
+    let ${nested_pattern(n)} = x
+$uses    println("\$t \$z")""".split("\n")
+        .collect()
+
+fn referenced_pattern_nest(n: usize) -> string:
+    "pub fn main() -> void \$ Console:\n${referenced_pattern(n).join("\n")}\n"
+
+# A write through an exclusive loan inside `depth` loops, beside the pattern
+# of `referenced_pattern_nest`.
+fn exclusive_loan(depth: usize, n: usize) -> string:
+    lines := referenced_pattern(n)
+    at := pad(depth)
+    body := each(lines.len() - 1, fn(i): "$at${lines[i]}\n")
+    """pub fn main() -> void \$ Console:
+    let mut guard = +0
+    let exclusive = &mut guard
+${each(depth, fn(level): "${pad(level + 1)}for tick$level in 0..1:\n")}$body$at    *exclusive += 1
+$at${lines[lines.len() - 1]}
+"""
+
+# #2274, the first two arms cover every value.
+fn two_arms_per_column(n: usize) -> string:
+    rows := each(n, fn(i):
+        cells := fn(value: string) -> string:
+            joined(n, ", ", fn(k):
+                (if k == i: value else: "_")
+            )
+        "        (${cells("true")}) => ${2 * i}\n        (${cells("false")}) => ${2 * i + 1}\n"
+    )
+    "fn pick(t: (${joined(n, ", ", fn(_i): "bool")})) -> i32:\n    match t:\n$rows"
+
+# Methods and traits.
+fn local_traits_of_one_method(n: usize) -> string:
+    rest := each(
+        n,
+        fn(i):
+            """fn g$i() -> i32:
+    struct P:
+        a: i32
+    trait T$i:
+        fn get(self) -> i32
+    impl T$i for P:
+        fn get(self) -> i32: self.a
+    p := P { a: +1 }
+    p.get()
+"""
+    )
+    "pub fn main() -> void: pass\n" + rest
+
+fn bounded_traits_of_one_method(n: usize) -> string:
+    rest := each(
+        n,
+        fn(i):
+            """trait T$i:
+    fn get(&self) -> i32
+    fn make() -> Self
+trait S$i < T$i:
+    fn other(self) -> i32
+struct P$i:
+    a: i32
+impl T$i for P$i:
+    fn get(&self) -> i32: self.a
+    fn make() -> Self: P$i { a: +1 }
+impl S$i for P$i:
+    fn other(self) -> i32: self.a
+fn h$i[T < S$i](x: T) -> i32: x.get()
+fn k$i[T < T$i]() -> T: T::make()
+fn d$i(v: &dyn S$i) -> i32: v.get()
+"""
+    )
+    "pub fn main() -> void: pass\n" + rest
+
+fn inherent_members_of_one_name(n: usize) -> string:
+    rest := each(
+        n,
+        fn(i):
+            """fn g$i() -> i32:
+    struct P:
+        a: i32
+    impl P:
+        fn get(self) -> i32: self.a
+    p := P { a: +1 }
+    p.get()
+"""
+    )
+    "pub fn main() -> void: pass\n" + rest
+
+fn same_name_traits(n: usize) -> string:
+    types := each(
+        n,
+        fn(i):
+            """trait Mix$i[Rhs = Self]:
+    fn mix(&self, other: Rhs) -> i32
+
+struct P$i:
+    a: i32
+
+impl Mix$i for P$i:
+    fn mix(&self, other: P$i) -> i32: self.a + other.a
+
+"""
+    )
+    calls := each(n, fn(i): "    p$i := P$i { a: +1 }\n    t = p$i.mix(P$i { a: t })\n")
+    """${types}pub fn main() -> void \$ Console:
+    let t = +0
+$calls    println("\$t")
+"""
+
+fn calls_of_one_trait(n: usize, blanket: bool) -> string:
+    general := if blanket: "\nimpl[N < Integer] Get for N:\n    fn get(self) -> i32: 7\n" else: ""
+    types := each(
+        n,
+        fn(i):
+            """
+struct S$i:
+    v: i32
+
+impl Get for S$i:
+    fn get(self) -> i32: self.v
+
+fn call$i(s: S$i) -> i32: s.get()
+"""
+    )
+    """use std.num.Integer
+
+trait Get:
+    fn get(self) -> i32
+$general$types
+pub fn main() -> void:
+    pass
+"""
+
+# #2029, one struct with `n` traits.
+fn struct_of_many_traits(n: usize) -> string:
+    """${each(n, fn(i): "trait T$i:\n    fn m$i(&self) -> i32\n\n")}struct S:
+    v: i32
+
+${each(n, fn(i): "impl T$i for S:\n    fn m$i(&self) -> i32: self.v + $i\n\n")}fn run() -> i32:
+    s := S { v: +1 }
+    let total = +0
+${each(n, fn(i): "    total = total + s.m$i()\n")}    total
+
+pub fn main() -> void \$ Console:
+    println("\${run()}")
+"""
+
+prints_zero := "\npub fn main() -> void \$ Console:\n    println(\"0\")\n"
+
+# Each implementation calls the method through a bound.
+fn bound_dispatch(n: usize) -> string:
+    types := each(
+        n,
+        fn(i):
+            """
+struct W$i[A]:
+    v: A
+
+impl[A < Get] Get for W$i[A]:
+    fn get(&self) -> i32: self.v.get()
+"""
+    )
+    "trait Get:\n    fn get(&self) -> i32\n$types$prints_zero"
+
+# #1936, `n` calls through a trait value.
+fn trait_value_dispatch(n: usize) -> string:
+    types := each(
+        n,
+        fn(i):
+            """
+struct W$i:
+    v: i32
+
+impl Get for W$i:
+    fn get(&self) -> i32: self.v
+
+fn call$i(g: &dyn Get) -> i32: g.get()
+"""
+    )
+    "trait Get:\n    fn get(&self) -> i32\n$types$prints_zero"
+
+fn nested_method_choice(n: usize) -> string:
+    impls := ["i32", "i64", "f64"].map(
+        fn(t): "\nimpl Go[$t] for X:\n    fn go(&self, a: $t) -> $t: a\n"
+    )
+    """trait Go[A]:
+    fn go(&self, a: A) -> A
+
+struct X:
+    n: i32
+${impls.join("")}
+pub fn main() -> void \$ Console:
+    x := X { n: 1 }
+    let y: i32 = ${wrapped(n, "x.go(if true: ", "+0", " else: +0)")}
+    println("\$y")
+"""
+
+fn instance_per_argument(n: usize) -> string:
+    types := each(
+        n,
+        fn(i):
+            """
+struct A$i:
+    n: i32
+
+impl Tr[A$i] for X:
+    fn go(&self, a: A$i) -> i32: a.n
+"""
+    )
+    """trait Tr[A]:
+    fn go(&self, a: A) -> i32
+
+struct X:
+    n: i32
+$types
+pub fn main() -> void \$ Console:
+    x := X { n: 1 }
+    let t = +0
+${each(n, fn(i): "    t = t + x.go(A$i { n: 1 })\n")}    println("\$t")
+"""
+
+fn parameter_bounds(n: usize) -> string:
+    """${each(n, fn(i): "trait B$i:\n    fn b$i(&self) -> i32\n\n")}fn bounded[T < ${joined(n, " & ", fn(i): "B$i")}](x: T) -> i32:
+    let t = +0
+${each(n, fn(i): "    t = t + x.b$i()\n")}    t
+$prints_zero"""
+
+fn associated_calls(n: usize) -> string:
+    """${each(n, fn(i): "trait S$i:\n    fn s$i() -> i32\n\n")}fn bounded[T < ${joined(n, " & ", fn(i): "S$i")}]() -> i32:
+    let t = +0
+${each(n, fn(i): "    t = t + T::s$i()\n")}    t
+$prints_zero"""
+
+# A row of `n` traits, and a caller under the same row in the other order.
+fn row_traits(n: usize) -> string:
+    """${each(n, fn(i): "trait R$i:\n    fn r(&self) -> i32\n\n")}fn needs() -> i32 \$ Console + ${joined(n, " + ", fn(i): "R$i")}:
+    let t = +0
+${each(n, fn(i): "    t = t + \$.use(R$i).r()\n")}    t
+
+fn caller() -> i32 \$ Console + ${joined(n, " + ", fn(i): "R${n - i - 1}")}:
+    needs()
+$prints_zero"""
+
+# #1933, each call fails, among `n` traits that are not available to it and
+# declare its name when `shared`.
+fn failing_trait_calls(n: usize, shared: bool) -> string:
+    get := if shared: "        fn get(self) -> i32\n" else: ""
+    each(
+        n,
+        fn(i):
+            """fn call$i(q: i32) -> i32:
+    trait T$i:
+$get        fn get$i(self) -> i32
+    q.get()
+
+"""
+    )
+
+fn opaque_results(n: usize) -> string:
+    """fn wide() -> (${joined(n, ", ", fn(_i): "impl Display")}):
+    (${joined(n, ", ", fn(i): "$i")})
+pub fn main() -> void \$ Console:
+    _ := wide()
+"""
+
+# Requirements.
+# The declarations of `supplied_*`: a trait `Named` over `Base` and `graph`
+# others, and a function that needs `Base`.
+fn supplies(graph: usize) -> string:
+    """trait Base:
+    fn base(&self) -> i32
+${each(graph, fn(i): "trait Side$i:\n    pass\n")}trait Named < Base${each(graph, fn(i): " & Side$i")}:
+    fn name(&self) -> i32
+struct Source:
+    n: i32
+impl Base for Source:
+    fn base(&self) -> i32: self.n
+${each(graph, fn(i): "impl Side$i for Source:\n    pass\n")}impl Named for Source:
+    fn name(&self) -> i32: self.n
+fn needs() -> i32 \$ Base:
+    \$.use(Base).base()
+"""
+
+# `width` uses of a requirement that `Named` supplies, under `depth`
+# providers of it.
+fn supplied_requirements(width: usize, depth: usize) -> string:
+    providers := each(depth, fn(i): "${pad(i + 1)}\$.with(Named=box(Source { n: 1 })):\n")
+    """${supplies(2)}fn run() -> i32 \$ Named:
+    let total = +0
+$providers${"${pad(depth + 1)}total += needs()\n".repeat(width)}    total
+pub fn main() -> void \$ Console:
+    \$.with(Named=box(Source { n: 1 })):
+        println(run())
+"""
+
+fn supplied_across_bodies(n: usize) -> string:
+    """${supplies(n)}${each(n, fn(i): "fn worker_$i() -> i32 \$ Named:\n    needs()\n")}pub fn main() -> void \$ Console:
+    \$.with(Named=box(Source { n: 1 })):
+        let total = +0
+${each(n, fn(i): "        total += worker_$i()\n")}        println(total)
+"""
+
+# `n` uses of a requirement that each of `n` keys supplies, each use under a
+# provider that does not.
+fn competing_scopes(n: usize) -> string:
+    uses := "    \$.with(Unrelated=box(Noise {})):\n        total += needs()\n".repeat(n)
+    """trait Base:
+    fn base(&self) -> i32
+${each(n, fn(i): "trait Supplier_$i < Base:\n    pass\n")}trait Other:
+    fn other(&self) -> i32
+trait Unrelated < Other:
+    pass
+struct Noise: pass
+impl Other for Noise:
+    fn other(&self) -> i32: +0
+impl Unrelated for Noise:
+    pass
+fn needs() -> i32 \$ Base:
+    \$.use(Base).base()
+fn run() -> i32 \$ ${joined(n, " + ", fn(i): "Supplier_$i")}:
+    let total = +0
+$uses    total
+pub fn main() -> void:
+    pass
+"""
+
+# `n` uses under `n` providers with another binding.
+fn constrained_scopes(n: usize) -> string:
+    bad := each(
+        n,
+        fn(i):
+            """trait Bad_$i < Base[Item = i32]:
+    pass
+impl Bad_$i for Noise:
+    pass
+"""
+    )
+    uses := "        \$.with(Unrelated=box(Noise {})):\n            total += needs()\n".repeat(n)
+    """trait Base:
+    type Item
+    fn base(&self) -> i32
+trait Other:
+    fn other(&self) -> i32
+trait Unrelated < Other:
+    pass
+struct Noise: pass
+impl Base for Noise:
+    type Item = i32
+    fn base(&self) -> i32: +0
+impl Other for Noise:
+    fn other(&self) -> i32: +0
+impl Unrelated for Noise:
+    pass
+${bad}trait Good < Base[Item = string]:
+    pass
+fn needs() -> i32 \$ Base[Item = string]:
+    \$.use(Base[Item = string]).base()
+fn run() -> i32 \$ Good:
+    \$.with(${joined(n, ", ", fn(i): "Bad_$i=box(Noise {})")}):
+        let total = +0
+$uses        total
+pub fn main() -> void:
+    pass
+"""
+
+# Outlives proofs.
+# The traits `Seed0` to `Seed$depth`, where the proof of each rests on the one
+# before, and `first` is the implementation of `Seed0`.
+fn seeds(first: string, target: string, extra: string, depth: usize) -> string:
+    rest := each(
+        depth,
+        fn(d):
+            """trait Seed${d + 1}:
+    pass
+impl[T < Seed$d$extra] Seed${d + 1} for $target:
+    pass
+"""
+    )
+    "trait Seed0:\n    pass\n$first:\n    pass\n$rest"
+
+fn wrapped_seeds(depth: usize) -> string:
+    chain := seeds("impl[T < 'static] Seed0 for Wrapped[T]", "Wrapped[T]", "", depth)
+    "struct Wrapped[T]:\n    value: T\n$chain"
+
+# `width` traits whose implementations rest on `Seed$depth`.
+fn branches(width: usize, depth: usize, target: string, extra: string) -> string:
+    each(
+        width,
+        fn(i):
+            "trait Branch$i:\n    pass\nimpl[T < Seed$depth$extra] Branch$i for $target:\n    pass\n"
+    )
+
+fn branch_bounds(width: usize) -> string:
+    joined(width, " & ", fn(i): "Branch$i")
+
+# A call with `width` bounds, each proved by a chain of `depth` down to one
+# that asks `'static` of the value.
+fn outlives_proofs(width: usize, depth: usize, constants: bool) -> string:
+    extra := if constants: ", N < const usize" else: ""
+    target := if constants: "Wrapped[T, N]" else: "Wrapped[T]"
+    chain := seeds("impl[T < 'static$extra] Seed0 for $target", target, extra, depth)
+    leaves := "(${joined(width, ", ", fn(_i): "&'static i32")})"
+    value := wrapped(depth + 2, "Wrapped[", leaves, (if constants: ", 0]" else: "]"))
+    """struct Wrapped[T$extra]:
+    value: T
+$chain${branches(width, depth, target, extra)}fn require[T < ${branch_bounds(width)}](value: T) -> void: pass
+fn accepted(value: $value) -> void: require(value)
+pub fn main() -> void: pass
+"""
+
+# The same, where the head of an implementation asks for `'static`.
+fn outlives_proofs_by_head(width: usize, depth: usize) -> string:
+    chain := seeds("impl[T] Seed0 for Pair[T, &'static i32]", "Wrapped[T]", "", depth)
+    leaves := "(${joined(width, ", ", fn(_i): "&'a i32")})"
+    value := wrapped(depth + 1, "Wrapped[", "Pair[$leaves, &'static i32]", "]")
+    """struct Wrapped[T]:
+    value: T
+struct Pair[A, B]:
+    left: A
+    right: B
+$chain${branches(width, depth, "Wrapped[T]", "")}fn require[T < ${branch_bounds(width)}](value: T) -> void: pass
+fn accepted['a](value: $value) -> void:
+    require(value)
+    require(value)
+pub fn main() -> void: pass
+"""
+
+# A call whose `width` bounds take a type `depth` deep that holds a lifetime.
+fn outlives_proofs_by_argument(width: usize, depth: usize) -> string:
+    traits := each(
+        width,
+        fn(i):
+            """trait Branch$i[A]:
+    pass
+impl Branch$i[Deep[&'static i32]] for Holder:
+    pass
+"""
+    )
+    bounds := joined(width, " & ", fn(i): "Branch$i[Deep[&'a i32]]")
+    """struct Wrapped[T]:
+    value: T
+struct Holder:
+    value: i32
+type Deep[T] = ${wrapped(depth, "Wrapped[", "T", "]")}
+${traits}fn require['a, T < $bounds](value: T, marker: Deep[&'a i32]) -> void: pass
+fn accepted(value: Holder, marker: Deep[&'static i32]) -> void:
+    require(value, marker)
+    require(value, marker)
+pub fn main() -> void: pass
+"""
+
+# `width` conversions to a trait value.
+fn conversions(width: usize, depth: usize) -> string:
+    """${wrapped_seeds(depth)}trait Saved:
+    fn number(&self) -> i32
+impl[T < Seed$depth] Saved for Wrapped[T]:
+    fn number(&self) -> i32: +7
+fn accepted(value: &${wrapped(depth + 2, "Wrapped[", "&'static i32", "]")}) -> void:
+${each(width, fn(i): "    let view$i: &dyn Saved = value\n")}    pass
+pub fn main() -> void: pass
+"""
+
+# `n` copies of a value that closes by itself where `leaf` is `'static`.
+fn copies(n: usize, leaf: string) -> string:
+    """use std.ops.{AutoClosing, Disposable}
+${wrapped_seeds(20)}impl[T < Seed20] Disposable for Wrapped[T]:
+    fn dispose(&mut self) -> void: pass
+impl[T < Seed20] AutoClosing for Wrapped[T]:
+    pass
+fn accepted['a](value: ${wrapped(22, "Wrapped[", leaf, "]")}) -> void:
+${each(n, fn(i): "    let copy$i = value\n")}    pass
+pub fn main() -> void: pass
+"""
+
+# References.
+# #2134, a loan of an element beside another argument.
+fn element_loans(n: usize) -> string:
+    calls := each(n, fn(i): "    by$i := xs[${(i + 1) % 3}]\n    bump(&mut xs[${i % 3}], by$i)\n")
+    """fn bump(x: &mut i32, by: i32) -> void:
+    *x += by
+
+pub fn main() -> void \$ Console:
+    let mut xs: List[i32] = [+0, +0, +0]
+$calls    println(xs[0])
+"""
+
+# A push onto an element whose argument lends another list.
+fn element_pushes(n: usize) -> string:
+    """fn grow(v: &mut List[i32]) -> i32:
+    v.push(+1)
+    +0
+
+pub fn main() -> void \$ Console:
+    let mut xs: List[List[i32]] = [[+0], [+0], [+0]]
+    let mut ys: List[i32] = []
+${each(n, fn(i): "    xs[${i % 3}].push(grow(&mut ys))\n")}    println(xs[0][0])
+"""
+
+# #2154, a loan whose region is a component of its own.
+fn reference_calls(n: usize) -> string:
+    """fn look(x: &i32, by: i32) -> i32:
+    *x + by
+
+pub fn main() -> void \$ Console:
+    let a = +1
+    let mut t = +0
+${"    t += look(&a, t)\n".repeat(n)}    println(t)
+"""
+
+fn loans_of_one_local(n: usize) -> string:
+    """fn bump(x: &mut i32, y: &i32) -> void:
+    *x = *x + *y
+
+pub fn main() -> void \$ Console:
+    let mut v: i32 = 0
+    let w: i32 = 1
+${each(n, fn(i): "    let r$i = &mut v\n    bump(r$i, &w)\n")}    println(v)
+"""
+
+fn enum_views(n: usize) -> string:
+    rest := each(
+        n,
+        fn(i):
+            "\nenum E$i:\n    A(v: i32)\n\nimpl Serialize for E$i by Structure:\n    Self += []\n"
+    )
+    "use std.encoding.Serialize\nuse std.meta.Structure\n\npub fn main() -> void: pass\n" + rest
+
+# `n` closures that cross a boundary, each calling a chain of `n` functions
+# down to one that reads a top-level `let`.
+fn crossing_closures(n: usize) -> string:
+    """use std.meta.Wire
+
+fn run(code: fn() -> i32 + Wire) -> i32:
+    code()
+
+let counter = +0
+
+fn g$n() -> i32:
+    counter
+
+${back(n, fn(i): "fn g$i() -> i32:\n    g${i + 1}()\n\n")}pub fn main() -> void:
+${"    _ := run(fn() -> i32: g0())\n".repeat(n)}"""
+
+# Modules.
+fn many_traits_from_modules(n: usize) -> Files:
+    let mut files: Files = {
+        "src/main.hd": "pub fn main() -> void \$ Console:\n    println(\"0\")\n",
+        "src/traits.hd": each(n, fn(i): "pub trait T$i:\n    fn m$i(&self) -> i32\n\n"),
+        "src/impls.hd": """${each(n, fn(i): "use pkg.traits.T$i\n")}
+pub struct S:
+    pub v: i32
+
+${each(n, fn(i): "impl T$i for S:\n    fn m$i(&self) -> i32: self.v + $i\n\n")}"""
+    }
+    for i in 0..n:
+        files[
+            "src/c$i.hd"
+        ] = """use pkg.impls.S
+use pkg.traits.T$i
+
+pub fn call$i(s: S) -> i32: s.m$i()
+"""
+    files
+
+fn modules_of_one_type(n: usize) -> Files:
+    let mut files: Files = {
+        "src/main.hd": "pub fn main() -> void \$ Console:\n    println(\"0\")\n",
+        "src/shared.hd": """pub trait Get:
+    fn get(&self) -> i32
+
+pub struct S:
+    pub v: i32
+
+impl Get for S:
+    fn get(&self) -> i32: self.v
+""",
+    }
+    for i in 0..n:
+        files[
+            "src/d$i/m.hd"
+        ] = """use pkg.shared.{S, Get}
+
+pub fn call$i(s: S) -> i32: s.get()
+"""
+    files
+
+# What each module of a chain holds beside its function.
+enum Holds:
+    Nothing
+    # A trait whose method every module names alike.
+    ATrait
+    # An implementation of one shared trait at its own argument.
+    AnImplementation
+    # An implementation of a trait of its own, and a call of its method.
+    ItsOwnTrait
+
+# `n` modules, each calling the one before.
+fn module_chain(n: usize, holds: Holds) -> Files:
+    let mut files: Files = { "src/main.hd": "pub fn main() -> void:\n    pass\n" }
+    let (traits, own) = match holds:
+        .AnImplementation => (1, false)
+        .ItsOwnTrait => (n, true)
+        _ => (0, false)
+    named := fn(i: usize) -> string:
+        (if own: "$i" else: "")
+    if traits > 0:
+        declared := each(
+            traits,
+            fn(i): "pub trait Pick${named(i)}[T]:\n    fn pick${named(i)}(self) -> T\n\n"
+        )
+        files["src/definitions.hd"] = "${declared}pub struct Receiver:\n    pub n: i32\n"
+    for i in 0..n:
+        name := named(i)
+        step := if i == 0:
+            "pub fn step() -> i32:\n    +1\n"
+        else:
+            """use pkg.m${i - 1}.step as previous
+
+pub fn step() -> i32:
+    previous() + 1
+"""
+        product := """use pkg.definitions.{Pick$name, Receiver}
+$step
+pub struct Product:
+    pub id: i32
+
+impl Pick$name[Product] for Receiver:
+    fn pick$name(self) -> Product:
+        Product { id: self.n }
+"""
+        files["src/m$i.hd"] = match holds:
+            .Nothing => step
+            .ATrait => "$step\npub trait ContextLabel:\n    fn context_label(self) -> i32\n"
+            .AnImplementation => product
+            .ItsOwnTrait =>
+                """$product
+pub fn picked() -> Product:
+    Receiver { n: 1 }.pick$name()
+"""
+    files
+
+fn modules(name: string, says: Says, files: fn(usize) -> Files) -> Program:
+    Program { name, files, small: 50, large: 200, says }
+
+# Linted programs.
+# `n` modules in one unit, since each uses the next: each has a type with a
+# derive and a derivation block beside it, which the linter compares.
+fn derives_in_a_ring(n: usize) -> Files:
+    let mut files: Files = {
+        "src/probe.hd": """use std.meta.{Field, Structure, Variant, Walker}
+
+struct Names:
+    out: string
+
+impl[S] Walker[S] for Names:
+    type Error = never
+
+    fn variant(&mut self, v: Variant[S]) -> Result[void, never]:
+        .Ok(())
+
+    fn member[F](&mut self, h: Field[S, F], value: &F) -> Result[void, never]:
+        self.out = self.out + h.info.name
+        .Ok(())
+
+pub trait Probe:
+    fn probe(self) -> string
+
+impl[T] Probe for T by Structure:
+    fn probe(self) -> string:
+        let mut w = Names { out: "" }
+        _ := Structure::walk(&self, &mut w)
+        w.out
+
+pub trait Echo:
+    fn echo(self) -> string
+
+impl[T] Echo for T by Structure:
+    fn echo(self) -> string:
+        let mut w = Names { out: "" }
+        _ := Structure::walk(&self, &mut w)
+        w.out
+""",
+    }
+    for i in 0..n:
+        next := (i + 1) % n
+        files[
+            "src/m_$i.hd"
+        ] = """use std.meta.Structure
+use pkg.m_$next.Ring_$next
+use pkg.probe.{Echo, Probe}
+
+@derive(Echo)
+pub struct Ring_$i:
+    pub at: i64
+    pub cache: i64 = 0
+
+impl Probe for Ring_$i by Structure:
+    cache = pass
+
+pub fn at_$i(a: &Ring_$next) -> i64:
+    a.at
+"""
+    files
+
+# `n` functions, each with facts of every kind that a lint reads.
+fn linted_bodies(n: usize) -> string:
+    bodies := each(
+        n,
+        fn(i):
+            """fn f_$i(value: Pair, a: u32) -> i32:
+    let mut count = +1
+    count += +1
+    unused := a >= 0
+    match value:
+        .Values(right, left) => count + left - right
+"""
+    )
+    (
+        """enum Pair:
+    Values(left: i32, right: i32)
+
+fn inferred(a: u32):
+    extra := +1
+    a >= 0
+
+"""
+        + bodies
+    )
+
+## Every shape, by what its check asks.
+pub fn checks() -> List[Program]:
+    recursive := Says.Once("recursive-value-type")
+    unmet := Says.Once("unsatisfied-trait-bound")
+    before := Says.Once("top-level-read-before-initialization")
+    no_result := Says.Once("recursive-function-needs-result-type")
+    [
+        # Bodies whose headers wait for other bodies.
+        shape("nested-functions-with-a-row", 5, 20, .Nothing, nested),
+        shape("nested-generic-functions", 5, 20, .Nothing, nested_generic),
+        shape("wide-functions-with-a-row", 100, 400, .Nothing, wide),
+        shape("ring-of-function-values", 100, 400, .Nothing, ring),
+        shape("omitted-results", 250, 1000, .NoError, fn(n): omitted_results(n, false, false)),
+        shape(
+            "omitted-results-from-main",
+            250,
+            1000,
+            .NoError,
+            fn(n): omitted_results(n, true, false)
+        ),
+        shape(
+            "omitted-results-reading-a-binding",
+            250,
+            1000,
+            .NoError,
+            fn(n): omitted_results(n, false, true)
+        ),
+        shape("omitted-results-in-a-cycle", 250, 1000, no_result, omitted_cycle),
+        shape("omitted-results-reading-a-later-binding", 250, 1000, before, omitted_reading_later),
+        shape("omitted-results-naming-a-later-binding", 250, 1000, .Nothing, omitted_naming_later),
+        shape("inferred-results-and-rows", 100, 400, .NoError, inferred_chain),
+        shape("rows-in-a-ring", 250, 1000, .Nothing, row_ring),
+        shape("rows-through-a-hub", 250, 1000, .Nothing, row_hub),
+        shape("rows-in-a-call-cycle", 100, 400, .Nothing, fn(n): call_cycle(n, 1, false)),
+        shape("rows-in-a-wide-call-cycle", 100, 400, .Nothing, fn(n): call_cycle(n, 20, false)),
+        shape("rows-callee-first", 100, 400, .Nothing, fn(n): call_cycle(n, 1, true)),
+        shape("rows-callee-first-wide", 100, 400, .Nothing, fn(n): call_cycle(n, 20, true)),
+        shape("same-named-methods", 250, 1000, .Nothing, same_named_methods),
+        # Types.
+        shape("generic-aliases", 20, 80, .Nothing, parameter_aliases),
+        shape("generic-aliases-unmet", 20, 80, unmet, unmet_parameter_aliases),
+        shape("generic-aliases-of-a-type", 20, 80, .Nothing, concrete_aliases),
+        shape(
+            "aliases-past-the-depth",
+            2000,
+            8000,
+            .Any("type-too-large"),
+            fn(n): list_aliases(n, false)
+        ),
+        shape(
+            "public-aliases-past-the-depth",
+            2000,
+            8000,
+            .Any("type-too-large"),
+            fn(n): list_aliases(n, true)
+        ),
+        shape("chain-of-structs", 500, 2000, .Nothing, struct_chain),
+        shape("chain-of-generic-structs", 250, 1000, .NoError, generic_struct_chain),
+        shape("users-of-a-growing-struct", 25, 100, recursive, users_of_growing),
+        shape("calls-on-a-growing-struct", 100, 400, recursive, calls_on_growing),
+        shape("ring-of-growing-structs", 100, 400, recursive, ring_of_growing),
+        shape("ring-of-structs", 200, 800, recursive, struct_ring),
+        shape("chain-of-moved-structs", 50, 200, .NoError, fn(n): moved_declarations(n, false)),
+        shape("chain-of-moved-newtypes", 50, 200, .NoError, fn(n): moved_declarations(n, true)),
+        shape("chain-into-a-ring-of-structs", 200, 800, recursive, chain_into_ring),
+        shape("comb-of-struct-rings", 200, 800, .Each("recursive-value-type"), ring_comb),
+        shape("doubled-references", 20, 80, .Once("type-too-large"), doubled_references),
+        shape("chain-of-list-types", 20, 80, .Nothing, list_levels),
+        shape("doubled-open-literals", 20, 80, .Nothing, open_tuples),
+        shape(
+            "doubled-tuple-in-a-generic-call",
+            20,
+            80,
+            .Nothing,
+            fn(n): passed_tuple(n, "fn id[T](v: T) -> T: v\n")
+        ),
+        shape("doubled-tuple-through-aliases", 20, 80, .Nothing, tuple_through_aliases),
+        shape("doubled-projection", 20, 80, .Nothing, fn(n): passed_pair(n, true)),
+        shape("doubled-parameter", 20, 80, .Nothing, fn(n): passed_pair(n, false)),
+        shape("doubled-struct-at-wire", 20, 80, .Nothing, fn(n): doubled_at_marker(n, "post")),
+        shape(
+            "doubled-struct-at-a-marker",
+            20,
+            80,
+            .Nothing,
+            fn(n): doubled_at_marker(n, "launch")
+        ),
+        shape("nest-of-generic-calls", 7, 28, .NoError, generic_nest),
+        shape("nest-of-a-parameter", 7, 28, .NoError, generic_nest_of_parameter),
+        shape("nest-of-nine-parameters", 7, 28, .NoError, generic_nest_of_nine),
+        shape("aliases-that-do-not-copy", 20, 80, .NoError, blocked_aliases),
+        shape("variants-with-shared-data", 500, 2000, .NoError, shared_data),
+        # Bounds and headers.
+        shape("self-recursive-bounds", 50, 200, .NoError, recursive_bounds),
+        shape("wide-local-headers", 50, 200, .NoError, wide_local_header),
+        shape("nested-local-headers", 5, 20, .NoError, nested_local_headers),
+        shape("wide-header-outlives", 100, 400, .NoError, fn(n): header_proofs(n, 1)),
+        shape("deep-header-outlives", 5, 20, .NoError, fn(n): header_proofs(10, n)),
+        shape("marker-of-growing-enums", 100, 400, .Nothing, fn(n): growing_enums(n, "i32")),
+        shape("marker-that-enums-lack", 100, 400, unmet, fn(n): growing_enums(n, "*Point")),
+        shape("derived-types", 100, 400, .Nothing, derived_types),
+        shape("local-types", 200, 800, .Nothing, local_types),
+        # Expressions and statements.
+        shape("nested-ifs", 18, 72, .NoError, fn(n): nested_blocks(n, "if")),
+        shape("nested-matches", 10, 40, .NoError, nested_matches),
+        shape("nested-closures", 10, 40, .NoError, nested_closures),
+        shape("nested-functions", 10, 40, .NoError, nested_functions),
+        shape("nested-loops", 18, 72, .NoError, fn(n): nested_blocks(n, "while")),
+        shape("nested-parentheses", 36, 144, .NoError, parentheses),
+        shape("long-sum", 1000, 4000, .NoError, sum),
+        shape("long-list", 1000, 4000, .NoError, list),
+        shape("many-statements", 1000, 4000, .NoError, statements),
+        shape("generic-calls", 250, 1000, .NoError, generic_calls),
+        shape("deferred-questions", 250, 1000, .NoError, deferred_questions),
+        shape("literals-solved-later", 250, 1000, .NoError, literals_solved_later),
+        shape("many-mutable-locals", 500, 2000, .Nothing, many_mutable_locals),
+        shape("using-bindings", 200, 800, .Nothing, using_bindings),
+        shape("function-values-used-widely", 100, 400, .NoError, fn(n): function_value_uses(n, 20)),
+        shape("function-values-used-deeply", 5, 20, .NoError, fn(n): function_value_uses(500, n)),
+        shape("chain-of-function-values", 250, 1000, .NoError, function_value_chain),
+        shape("closure-choices-of-4", 5, 20, .Nothing, fn(n): closure_choices(4, n)),
+        shape("closure-choices-of-12", 5, 20, .Nothing, fn(n): closure_choices(12, n)),
+        shape("pushes-to-top-level-lists", 500, 2000, .NoError, pushes_to_lists),
+        shape("chain-of-constants", 500, 2000, .Nothing, constant_chain),
+        shape("top-level-constants", 500, 2000, .NoError, top_level_constants),
+        shape("wide-const-inference", 8, 32, .Nothing, fn(n): const_inference(n, 20, 1, false)),
+        shape("deep-const-inference", 5, 20, .Nothing, fn(n): const_inference(30, n, 1, false)),
+        shape(
+            "const-inference-of-a-local-function",
+            250,
+            1000,
+            .Nothing,
+            fn(n): const_inference(1, 20, n, false)
+        ),
+        shape(
+            "const-inference-across-bodies",
+            250,
+            1000,
+            .Nothing,
+            fn(n): const_inference(1, 20, n, true)
+        ),
+        shape("prefix-operators", 1000, 4000, .NoError, prefix_operators),
+        shape("joined-list", 500, 2000, .NoError, joined_list),
+        shape("newtype-constructors", 100, 400, .NoError, fn(n): newtype_constructors(n, 1)),
+        shape("nested-newtype-constructors", 5, 20, .NoError, fn(n): newtype_constructors(100, n)),
+        shape(
+            "function-arguments-across-bodies",
+            100,
+            400,
+            .Nothing,
+            fn(n): function_arguments(n, 1)
+        ),
+        shape("function-arguments-nested", 5, 20, .Nothing, fn(n): function_arguments(1, n)),
+        shape("calls-that-know-their-caller", 1000, 4000, .Nothing, tracked_calls),
+        shape("small-functions", 250, 1000, .NoError, small_functions),
+        # Fields, patterns and matches.
+        shape("many-fields", 500, 2000, .NoError, many_fields),
+        shape("wide-values-compared", 200, 800, .Nothing, compared_wide_values),
+        shape("match-of-an-enum", 500, 2000, .NoError, enum_match),
+        shape("wide-exhaustive-match", 500, 2000, .NoError, fn(n): exhaustive_matches(n, 1)),
+        shape("deep-exhaustive-match", 5, 20, .NoError, fn(n): exhaustive_matches(250, n)),
+        shape("match-of-tuples", 500, 2000, .NoError, fn(n):
+            arms("a: i32, b: i32, c: i32", "(a, b, c)", n, fn(k): "(0, $k, _) => $k")
+        ),
+        shape("match-of-structs", 500, 2000, .NoError, struct_match),
+        shape("match-of-literals", 1000, 4000, .NoError, literal_match),
+        shape("match-of-strings", 1000, 4000, .NoError, string_match),
+        shape("match-of-negative-floats", 500, 2000, .NoError, fn(n):
+            arms("a: f64", "a", n, fn(k): "-$k.5 => ${k % 7}")
+        ),
+        shape("match-with-guards", 500, 2000, .NoError, fn(n):
+            arms("a: i32, g: bool", "a", n, fn(k): "_ if g => $k")
+        ),
+        shape("match-of-literals-and-ranges", 500, 2000, .NoError, literal_and_range_match),
+        shape("nest-of-tuples", 15, 60, .NoError, tuple_nest),
+        shape("nest-of-options", 15, 60, .NoError, option_nest),
+        shape("nest-of-referenced-patterns", 14, 56, .NoError, referenced_pattern_nest),
+        # The text has `n * n` patterns, and each class reads its columns.
+        Program {
+            ...shape(
+                "match-of-two-arms-per-column",
+                10,
+                20,
+                .Any("unreachable-match-arm"),
+                two_arms_per_column,
+            ),
+            power: 3,
+        },
+        # Methods and traits.
+        shape("local-traits-of-one-method", 100, 400, .Nothing, local_traits_of_one_method),
+        shape("bounded-traits-of-one-method", 100, 400, .Nothing, bounded_traits_of_one_method),
+        shape("inherent-members-of-one-name", 200, 800, .Nothing, inherent_members_of_one_name),
+        shape("same-name-traits", 100, 400, .Nothing, same_name_traits),
+        shape("calls-of-one-trait", 100, 400, .Nothing, fn(n): calls_of_one_trait(n, false)),
+        shape("calls-beside-a-blanket", 100, 400, .Nothing, fn(n): calls_of_one_trait(n, true)),
+        shape("struct-of-many-traits", 100, 400, .Nothing, struct_of_many_traits),
+        shape("bound-dispatch", 200, 800, .Nothing, bound_dispatch),
+        shape("trait-value-dispatch", 200, 800, .Nothing, trait_value_dispatch),
+        shape("nested-method-choice", 10, 40, .Nothing, nested_method_choice),
+        shape("instance-per-argument", 100, 400, .Nothing, instance_per_argument),
+        shape("method-calls-through-bounds", 100, 400, .Nothing, parameter_bounds),
+        shape("associated-calls-through-bounds", 100, 400, .Nothing, associated_calls),
+        shape("row-of-traits-reversed", 100, 400, .Nothing, row_traits),
+        shape(
+            "failing-calls-of-shared-traits",
+            50,
+            200,
+            .Each("unknown-method"),
+            fn(n): failing_trait_calls(n, true)
+        ),
+        shape(
+            "failing-calls-of-own-traits",
+            50,
+            200,
+            .Each("unknown-method"),
+            fn(n): failing_trait_calls(n, false)
+        ),
+        shape("opaque-results", 16, 64, .NoError, opaque_results),
+        # Requirements.
+        shape("supplied-requirements", 100, 400, .NoError, fn(n): supplied_requirements(n, 2)),
+        shape(
+            "supplied-requirements-under-providers",
+            5,
+            20,
+            .NoError,
+            fn(n): supplied_requirements(250, n)
+        ),
+        shape("supplied-requirements-across-bodies", 100, 400, .NoError, supplied_across_bodies),
+        shape("competing-scopes", 100, 400, .NoError, competing_scopes),
+        shape("constrained-competing-scopes", 100, 400, .NoError, constrained_scopes),
+        # Outlives proofs.
+        shape("wide-outlives", 100, 400, .NoError, fn(n): outlives_proofs(n, 1, false)),
+        shape("deep-outlives", 5, 20, .NoError, fn(n): outlives_proofs(100, n, false)),
+        shape(
+            "wide-outlives-with-constants",
+            100,
+            400,
+            .NoError,
+            fn(n): outlives_proofs(n, 1, true)
+        ),
+        shape(
+            "deep-outlives-with-constants",
+            5,
+            20,
+            .NoError,
+            fn(n): outlives_proofs(100, n, true)
+        ),
+        shape("wide-outlives-by-head", 100, 400, .NoError, fn(n): outlives_proofs_by_head(n, 1)),
+        shape("deep-outlives-by-head", 5, 20, .NoError, fn(n): outlives_proofs_by_head(100, n)),
+        shape(
+            "wide-outlives-by-argument",
+            100,
+            400,
+            .NoError,
+            fn(n): outlives_proofs_by_argument(n, 1)
+        ),
+        shape(
+            "deep-outlives-by-argument",
+            5,
+            20,
+            .NoError,
+            fn(n): outlives_proofs_by_argument(100, n)
+        ),
+        shape("conversions-with-outlives", 100, 400, .NoError, fn(n): conversions(n, 1)),
+        shape("conversions-with-deep-outlives", 5, 20, .NoError, fn(n): conversions(100, n)),
+        shape(
+            "copies-that-close",
+            100,
+            400,
+            .Each("unregistered-auto-closing"),
+            fn(n): copies(n, "&'static i32")
+        ),
+        shape("copies-that-do-not-close", 100, 400, .Nothing, fn(n): copies(n, "&'a i32")),
+        # References.
+        shape("element-loans", 100, 400, .Nothing, element_loans),
+        shape("element-pushes", 100, 400, .Nothing, element_pushes),
+        shape("reference-calls", 100, 400, .Nothing, reference_calls),
+        shape("loans-of-one-local", 250, 1000, .NoError, loans_of_one_local),
+        shape("exclusive-loan-beside-patterns", 14, 56, .NoError, fn(n): exclusive_loan(0, n)),
+        shape("exclusive-loan-in-loops", 10, 40, .NoError, fn(n): exclusive_loan(20, n)),
+        shape("views-of-many-enums", 200, 800, .Nothing, enum_views),
+        shape(
+            "crossing-closures",
+            100,
+            400,
+            .Each("crossing-top-level-binding"),
+            crossing_closures,
+        ),
+        # Several modules.
+        modules("many-traits-from-modules", .Nothing, many_traits_from_modules),
+        modules("modules-of-one-type", .NoError, modules_of_one_type),
+        modules("chain-of-modules", .NoError, fn(n): module_chain(n, .Nothing)),
+        modules("chain-of-modules-with-a-trait", .NoError, fn(n): module_chain(n, .ATrait)),
+        modules(
+            "chain-of-modules-with-one-trait",
+            .NoError,
+            fn(n): module_chain(n, .AnImplementation)
+        ),
+        modules("chain-of-modules-with-own-traits", .NoError, fn(n): module_chain(n, .ItsOwnTrait)),
+        # The linter.
+        Program {
+            ...modules("linted-derives-of-a-ring-of-modules", .NoError, derives_in_a_ring),
+            how: .Lint,
+        },
+        Program { ...shape("linted-bodies", 50, 200, .NoError, linted_bodies), how: .Lint },
+    ]

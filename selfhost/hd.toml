@@ -24,6 +24,11 @@ module = "bin.link_steps"
 name = "emit-steps"
 module = "bin.emit_steps"
 
+# Changes the case of a text of a size, for the same test.
+[[executable]]
+name = "case-steps"
+module = "bin.case_steps"
+
 # The parser, the resolver and the checker in one program, which every `hd`
 # runs.
 [[executable]]

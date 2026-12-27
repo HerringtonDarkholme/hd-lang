@@ -1,0 +1,88 @@
+# @dump: wat stdout
+# @build: release
+# Tests of a string against keys of one length share one comparison of the
+# length and the two loads that cover the five bytes, as `if`s and as a match,
+# at 4 keys and at 16 (#3386).
+use std.meta.cold
+
+@cold
+fn early4(key: string) -> i64:
+    if key == "key00":
+        return 0
+    if key == "key01":
+        return 1
+    if key == "key02":
+        return 2
+    if key == "key03":
+        return 3
+    -1
+
+@cold
+fn decide4(key: string) -> i64:
+    match key:
+        "key00" => 0
+        "key01" => 1
+        "key02" => 2
+        "key03" => 3
+        _ => -1
+
+@cold
+fn early16(key: string) -> i64:
+    if key == "key00":
+        return 0
+    if key == "key01":
+        return 1
+    if key == "key02":
+        return 2
+    if key == "key03":
+        return 3
+    if key == "key04":
+        return 4
+    if key == "key05":
+        return 5
+    if key == "key06":
+        return 6
+    if key == "key07":
+        return 7
+    if key == "key08":
+        return 8
+    if key == "key09":
+        return 9
+    if key == "key10":
+        return 10
+    if key == "key11":
+        return 11
+    if key == "key12":
+        return 12
+    if key == "key13":
+        return 13
+    if key == "key14":
+        return 14
+    if key == "key15":
+        return 15
+    -1
+
+@cold
+fn decide16(key: string) -> i64:
+    match key:
+        "key00" => 0
+        "key01" => 1
+        "key02" => 2
+        "key03" => 3
+        "key04" => 4
+        "key05" => 5
+        "key06" => 6
+        "key07" => 7
+        "key08" => 8
+        "key09" => 9
+        "key10" => 10
+        "key11" => 11
+        "key12" => 12
+        "key13" => 13
+        "key14" => 14
+        "key15" => 15
+        _ => -1
+
+pub fn main() -> void $ Console:
+    for key in ["key00", "key03", "key15", "other", "x", ""]:
+        println("${early4(key)} ${decide4(key)} ${early16(key)} ${decide16(key)}")

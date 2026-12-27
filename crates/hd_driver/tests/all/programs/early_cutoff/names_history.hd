@@ -1,0 +1,57 @@
+# Edits of `names_a.hd`, each of what the one before left: what goes, then what
+# comes. The first four make a nearer name than the hint of `names_hint.hd`
+# had, then the name itself, and take it away again. In the others a name that
+# modules read goes private, then goes, then is another kind of declaration.
+# from
+pub fn other(x: i32) -> i32:
+# to
+pub fn otharr(x: i32) -> i32:
+    x
+
+pub fn other(x: i32) -> i32:
+# from
+pub fn otharr(x: i32) -> i32:
+# to
+pub fn othar(x: i32) -> i32:
+# from
+pub fn othar(x: i32) -> i32:
+# to
+fn othar(x: i32) -> i32:
+# from
+fn othar(x: i32) -> i32:
+# to
+fn gone(x: i32) -> i32:
+# from
+pub fn used(x: i32) -> i32:
+# to
+fn used(x: i32) -> i32:
+# from
+fn used(x: i32) -> i32:
+# to
+fn unused(x: i32) -> i32:
+# from
+fn unused(x: i32) -> i32:
+    x + 1
+# to
+pub struct used:
+    pub x: i32
+# from
+pub struct used:
+    pub x: i32
+# to
+pub fn used(x: i64) -> i32:
+    i32(x)
+# from
+pub fn used(x: i64) -> i32:
+    i32(x)
+# to
+pub fn used(x: i32) -> i32:
+    x
+# from
+pub let SIZE: i64 = 4
+# to
+pub let SIZE: i32 = 4
+# from
+pub let SIZE: i32 = 4
+# to
+pub let SIZE: i64 = 4

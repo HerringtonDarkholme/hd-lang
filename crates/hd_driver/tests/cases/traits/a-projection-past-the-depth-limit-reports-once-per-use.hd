@@ -1,0 +1,67 @@
+# @dump: diagnostics
+# `S[...]::Out` takes one binding for each `S`, and the proof that the type
+# implements `Walk` is past its depth too (trait.assoc.projection.depth,
+# trait.bound.depth.limit). Each use reports one trait-resolution-depth where
+# the type is written, and nothing after it: a header's type; a parameter and
+# the value of its type in the body; the result of another function; a
+# supertrait's binding; a bound whose argument projects from the first; and a
+# call's result that projects from the type.
+trait Walk:
+    type Out
+
+struct A:
+    x: i32
+
+impl Walk for A:
+    type Out = i32
+
+struct S[T]:
+    x: i32
+
+impl[T < Walk] Walk for S[T]:
+    type Out = T::Out
+
+struct W[T < Walk]:
+    v: T::Out
+
+type S8[T] = S[S[S[S[S[S[S[S[T]]]]]]]]
+
+type S64 = S8[S8[S8[S8[S8[S8[S8[S8[A]]]]]]]]
+
+type S70 = S[S[S[S[S[S[S64]]]]]]
+
+fn header(x: W[S70]) -> void:
+    pass
+
+fn value(x: *W[S70]) -> void:
+    y := x
+    pass
+
+fn made() -> *W[S70]:
+    panic("")
+
+fn result() -> void:
+    y := made()
+    pass
+
+trait Sub < Walk[Out = i32]:
+    fn m(&self) -> i32
+
+impl Sub for S70:
+    fn m(&self) -> i32:
+        0
+
+trait Layer[X]:
+    fn n(&self) -> i32
+
+fn both[I < Walk, O < Layer[I::Out]](i: I, o: O) -> i32:
+    0
+
+fn argument(i: S70, o: i32) -> i32:
+    both(i, o)
+
+fn out[U < Walk](u: U) -> U::Out:
+    panic("")
+
+fn projected(x: S64) -> i32:
+    out(x)

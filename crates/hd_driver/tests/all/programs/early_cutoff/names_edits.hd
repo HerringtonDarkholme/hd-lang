@@ -1,0 +1,31 @@
+# Edits of `names_a.hd`, each of the file as it is: what goes, then what comes.
+# from
+fn hidden(x: i32) -> i32:
+    x + 3
+# to
+fn hidden(x: i32) -> i32:
+    x + 3
+
+pub fn fresh(x: i32) -> i32:
+    x
+# from
+fn hidden(x: i32) -> i32:
+    x + 3
+# to
+fn hidden(x: i32) -> i32:
+    x + 3
+
+fn fresh(x: i32) -> i32:
+    x
+# from
+pub fn used(x: i32) -> i32:
+# to
+pub fn used(x: i32, y: i32 = 0) -> i32:
+# from
+pub fn other(x: i32) -> i32:
+# to
+pub fn other(x: i32, y: i32 = 0) -> i32:
+# from
+pub let SIZE: i64 = 4
+# to
+pub let SIZE: i64 = 5

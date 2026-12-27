@@ -1,0 +1,19 @@
+# @dump: functions
+# @profile: disposed-file
+# A trait value that a profile's host method returns is a handle
+# (`module.resource.closed`): it crosses as its number, and its methods are
+# imported from `hd:FileHandle` by name with the number first.
+pub enum IoError:
+    Failed(message: string)
+    Closed
+
+pub trait FileHandle:
+    fn read!(&mut self) -> Result[string, IoError]
+    fn close(&mut self) -> Result[void, IoError]
+pub trait Files:
+    fn open!(&self) -> *mut dyn FileHandle
+
+pub fn main!() -> void $ Files:
+    let handle: &mut dyn FileHandle = $.use(Files).open!()
+    let _ = handle.close()
+    let _ = handle.read!()
