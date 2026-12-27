@@ -1,0 +1,4 @@
+use pkg.a.Alone
+
+pub fn alone() -> i64:
+    Alone { n: 1 }.counted()

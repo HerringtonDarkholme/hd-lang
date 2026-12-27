@@ -1,0 +1,90 @@
+@@
+pub struct Alone
+==
+pub struct Fresh:
+    pub n: i64
+
+pub struct Alone
+@@
+pub trait Named
+==
+pub trait Fresh:
+    fn fresh(&self) -> i64
+
+pub trait Named
+@@
+pub trait Named
+==
+pub enum Fresh:
+    One
+    Two
+
+pub trait Named
+@@ # A method is read by the modules that write its name.
+    fn kept
+==
+    pub fn fresh(&self) -> i64:
+        1
+
+    fn kept
+@@
+fn kept(&self) -> i64:
+        self.x
+==
+fn kept(&self) -> i32:
+        1
+@@ calls
+moved(&self, by: i64)
+==
+moved(&self, by: i64, and: i64 = 0)
+@@ alone
+counted(&self)
+==
+counted(&self, by: i64 = 0)
+@@ # No module names this trait.
+pub trait Named:
+==
+pub trait Named:
+    fn other(&self) -> i64: 1
+@@ alone # A field is read by all that its type leads to.
+pub struct Alone:
+    pub n: i64
+==
+pub struct Alone:
+    pub n: i64
+    pub m: i64 = 0
+@@ between calls derived field solves
+pub struct Point:
+    pub x: i64
+==
+pub struct Point:
+    pub x: i64
+    pub y: i64 = 0
+@@ alone # An implementation is read with its type.
+pub trait Named
+==
+impl Shift for Alone:
+    fn shifted(&self) -> i64:
+        0
+
+pub trait Named
+@@ between calls derived field solves
+impl Shift for Point
+==
+impl Named for Point
+
+impl Shift for Point
+@@ # One of another unit's type is read with its trait, to which a type that has the trait leads.
+impl Shift for Point
+==
+impl Named for i64
+
+impl Shift for Point
+@@ between calls derived field solves
+impl Shift for Point
+==
+impl Shift for i64:
+    fn shifted(&self) -> i64:
+        0
+
+impl Shift for Point

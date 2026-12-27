@@ -336,10 +336,11 @@ Its fields are in `api_hash`, so a field change there rechecks dependents.
 The rule covers impls owned through a trait argument too.
 `impl Pick[Product] for Receiver` in `Product`'s module has a nameable
 trait and target, whatever `Product`'s visibility, so its head is in
-`api_hash`. A module's `check` key holds the `visible_hash` of every unit
-in its dependency closure, the same closure that filters the candidate
-directory (§4.12.1). So these hashes already cover every
-argument-owned impl a check can see.
+`api_hash`. It belongs to neither its trait nor its target, so it is in its
+unit's ambient part, and a module's `check` key holds the ambient parts of
+every unit in its dependency closure, the same closure that filters the
+candidate directory (§4.12.1). So the key covers every argument-owned impl
+that a check can see.
 
 **Complexity.** Linear in the unit's header tokens plus the use worklist.
 A unit task cannot be split, so one very large unit bounds the wall
@@ -493,10 +494,9 @@ unit's other rows into two lists that cover what owner lookup misses:
 An **impl universe** merges both lists over the units of a dependency
 closure that hold any (`UniverseImpls`): the synthetic unowned table and
 the per-trait **candidate directory**. A goal with an open argument reads
-the directory of its own closure. The `check` key's closure part, each
-unit's `visible_hash` (every item but a free function or a public
-binding, `crates/hd_cache/DESIGN.md` §5.3), already covers those heads
-(§4.10, "Two hashes, two readers"), so it needs no extra hash. The solver memo keys the view by its
+the directory of its own closure. The `check` key holds the ambient part of
+each unit of the closure (`crates/hd_cache/DESIGN.md` §5.3), which has
+those heads, so it needs no extra hash. The solver memo keys the view by its
 impl universe.
 
 Every unit consulted declares something the goal mentions, or is in

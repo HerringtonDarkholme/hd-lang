@@ -8,7 +8,7 @@
 ## rustc's `private_in_public` visits a type's skeleton once a def id.
 use std.collections.Set
 use pkg.check.header.{Fault, Heads}
-use pkg.resolve.iface.ty_parts
+use pkg.resolve.parts.ty_parts
 use pkg.resolve.item.{Generic, Item, ItemData, is_impl}
 use pkg.resolve.state.Unit
 use pkg.types.intern.NONE

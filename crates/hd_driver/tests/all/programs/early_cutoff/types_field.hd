@@ -1,0 +1,4 @@
+use pkg.between.line
+
+pub fn field() -> i64:
+    line().from.x

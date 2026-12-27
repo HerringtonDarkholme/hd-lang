@@ -1,0 +1,8 @@
+use pkg.a.Shift
+use pkg.between.line
+
+fn twice[T < Shift](x: &T) -> i64:
+    x.shifted() * 2
+
+pub fn solves() -> i64:
+    twice(&line().from)

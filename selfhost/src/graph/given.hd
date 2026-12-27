@@ -77,6 +77,8 @@ pub struct Module:
     ## The names that its uses spell, and that those of its `tests:` block do.
     pub spelled: List[Spelled] = []
     pub test_spelled: List[Spelled] = []
+    ## The words that it may call a method by (`pkg.syntax.skim`).
+    pub words: *List[u32] = box([])
 
 ## A unit that the session keeps built, with its interface.
 pub struct Kept:

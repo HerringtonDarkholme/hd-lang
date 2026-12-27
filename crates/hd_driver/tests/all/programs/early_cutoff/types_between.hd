@@ -1,0 +1,7 @@
+use pkg.a.Point
+
+pub struct Line:
+    pub from: Point
+
+pub fn line() -> Line:
+    Line { from: Point { x: 1 } }

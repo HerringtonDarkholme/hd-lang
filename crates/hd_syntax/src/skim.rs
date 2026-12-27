@@ -102,6 +102,9 @@ pub struct FileSkim {
     /// (it holds `it(` or `it_`): what places a case on its line without
     /// the text (test planning). `None` in any other text.
     pub newlines: Option<Vec<u32>>,
+    /// What stands for each word that the file may call a method by
+    /// (`words` in `selfhost/src/syntax/skim.hd`), in order.
+    pub words: Vec<u32>,
 }
 
 impl FileSkim {
@@ -182,6 +185,10 @@ impl FileSkim {
             }
             None => w.u8(0),
         }
+        w.len_of(&self.words);
+        for &word in &self.words {
+            w.u32(word);
+        }
     }
 
     pub fn read(r: &mut Reader<'_>) -> FileSkim {
@@ -208,6 +215,7 @@ impl FileSkim {
         let public_main = span(r);
         let private_main = span(r);
         let newlines = (r.u8() != 0).then(|| (0..r.count()).map(|_| r.u32()).collect());
+        let words = (0..r.count()).map(|_| r.u32()).collect();
         FileSkim {
             source_hash,
             api_text_hash,
@@ -231,6 +239,7 @@ impl FileSkim {
             public_main,
             private_main,
             newlines,
+            words,
         }
     }
 }

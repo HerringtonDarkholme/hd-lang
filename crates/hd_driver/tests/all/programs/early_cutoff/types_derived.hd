@@ -1,0 +1,11 @@
+use pkg.between.line
+
+@derive(Debug, Eq)
+struct Local:
+    n: i64
+
+pub fn derived() -> string:
+    p := line().from
+    same := Local { n: p.x } == Local { n: 1 }
+    pair := (p, same)
+    "${pair}"

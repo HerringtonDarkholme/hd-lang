@@ -1,0 +1,31 @@
+pub struct Point:
+    pub x: i64
+
+impl Point:
+    pub fn moved(&self, by: i64) -> i64:
+        self.x + by
+
+    fn kept(&self) -> i64:
+        self.x
+
+pub struct Alone:
+    pub n: i64
+
+impl Alone:
+    pub fn counted(&self) -> i64:
+        self.n
+
+pub trait Shift:
+    fn shifted(&self) -> i64
+
+impl Shift for Point:
+    fn shifted(&self) -> i64:
+        self.x + 1
+
+impl Display for Point:
+    fn to_string(&self) -> string:
+        "${self.x}"
+
+pub trait Named:
+    fn label(&self) -> string:
+        "none"
