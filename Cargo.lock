@@ -965,7 +965,6 @@ dependencies = [
  "serde",
  "serde_json",
  "toml",
- "wasmparser 0.261.0",
  "wasmprinter 0.261.0",
 ]
 

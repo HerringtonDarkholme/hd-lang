@@ -5,9 +5,11 @@
 ## - `case`: a case's header, and the program that it makes.
 ## - `dump`: a view's rows, each below the source line that it is about.
 ## - `views`: the views that need only hd.
+## - `wat`: the view of the instructions that a build makes of the subject.
+## - `selectors`: the functions that a case names for that view.
 ## - `diff`: the lines that differ.
 ## - `run`: which cases run, one case, and the baselines that no case has.
 ##
 ## `src/bin/cases_stage.hd` is the program, which `hd_testkit::stages` runs.
 ## Blessing writes baselines, never a case.
-pub use self.{case, run}
+pub use self.{case, run, wat}

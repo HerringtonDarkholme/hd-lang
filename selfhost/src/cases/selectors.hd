@@ -1,0 +1,221 @@
+## The functions that a case's `@helpers` and `@helper` name for its `wat` view.
+##
+## A selector is a runtime name without `rt:` and `#k`, or an item's exact path.
+## It never expands a call graph.
+use pkg.cases.wat.{Function, short_name}
+use std.cmp.min
+use std.text.StringBuilder
+
+## The selectors of a case by what they name ([`unbounded`]), each as the case
+## wrote it.
+pub struct Selected:
+    names: Map[string, string]
+
+pub fn selected(helpers: &List[string]) -> Selected:
+    let mut names: Map[string, string] = {}
+    for name in helpers:
+        names[unbounded(*name)] = *name
+    Selected { names }
+
+impl Selected:
+    ## Whether a selector names `f`.
+    pub fn has(&self, f: &Function) -> bool:
+        selector(f).is_some_and(fn(name): self.names.contains_key(&name))
+
+# What names a function: its item's path without its generic parameters' bounds,
+# or a runtime helper's short name without `rt:`.
+fn selector(f: &Function) -> string?:
+    match f.item:
+        .Some(item) => .Some(unbounded(item))
+        .None => short_name(f.name).strip_prefix("rt:")
+
+# `path` without the bounds of the generic parameters it declares:
+# `impl[K < Eq & Hash, V] Map[K, V].keys` is `impl[K, V] Map[K, V].keys`. A
+# selector names its function by the parameters and the type, so a relaxed or
+# added bound changes no case's header. A bound is the text from ` < ` to the
+# next `,` or `]` at its own bracket depth. Cost: O(the path).
+fn unbounded(path: string) -> string:
+    if !path.contains(" < "):
+        return path
+    bytes := path.to_utf8()
+    let mut kept: List[u8] = []
+    # The bracket depth a bound being skipped started at, if any.
+    let skip: usize? = .None
+    let (depth, at) = (0usize, 0usize)
+    while at < bytes.len():
+        b := bytes[at]
+        starts := (
+            b == 0x20
+            && at + 2 < bytes.len()
+            && bytes[at + 1] == 0x3C
+            && bytes[at + 2] == 0x20
+        )
+        if skip.is_none() && starts:
+            skip = .Some(depth)
+            at += 3
+            continue
+        # `[`, `]` and `,`.
+        if b == 0x5B:
+            depth += 1
+        else if (b == 0x5D || b == 0x2C) && skip == .Some(depth):
+            skip = .None
+        if b == 0x5D && depth > 0:
+            depth -= 1
+        if skip.is_none():
+            kept.push(b)
+        at += 1
+    string::from_utf8_lossy(kept)
+
+## The selectors that no function of `functions` answers to, as the case wrote
+## them, in the order of what they name. Cost: one pass over the functions.
+pub fn unemitted(selected: &Selected, functions: &List[Function]) -> List[string]:
+    let mut missed = selected.names.clone()
+    if missed.is_empty():
+        return []
+    for f in functions:
+        for name in selector(f):
+            _ := missed.remove(&name)
+    let mut left = missed.entries()
+    left.sort_by_key(fn(one): one._0)
+    left.map(fn(one): one._1)
+
+## The report of a selector that names no emitted function, even in a dev build
+## (#2478): up to five names of the same member (`.take` of another impl
+## header), or within a third of its length on the whole path or its last
+## segment, nearest first.
+##
+## Cost: on a failure only, a distance for each function, of the names' lengths
+## multiplied.
+pub fn unknown(missed: string, functions: &List[Function]) -> string:
+    let mut ranked: List[(usize, string)] = []
+    for f in functions:
+        for name in selector(f):
+            if (
+                member(name) == member(missed)
+                || near(missed, name)
+                || near(last(missed), last(name))
+            ):
+                for far in edit_distance(missed, name, missed.len() + name.len()):
+                    ranked.push((far, name))
+    ranked.sort()
+    ranked.dedup()
+    names := [for (_, name) in ranked.slice(0, min(5, ranked.len())) => name]
+    found := if names.is_empty():
+        "no emitted function's name is near"
+    else:
+        "near: ${names.join(", ")}"
+    "`@helper $missed` names no function this build or its dev build emits; $found"
+
+fn last(path: string) -> string:
+    path.rsplit_once("/").map(fn(parts): parts._1).unwrap_or(path)
+
+fn member(path: string) -> string:
+    last(path).rsplit_once(".").map(fn(parts): parts._1).unwrap_or(last(path))
+
+fn near(a: string, b: string) -> bool:
+    count := a.chars().count()
+    edit_distance(a, b, (if count > 3: count else: 3) / 3).is_some()
+
+# The optimal-string-alignment distance from `a` to `b` in characters, or none
+# past `limit`: rustc's `edit_distance`, with its early exit on the lengths and
+# its stripping of a common prefix and suffix. Three rows of the shorter name's
+# length are kept.
+fn edit_distance(a: string, b: string, limit: usize) -> usize?:
+    let mut a: List[char] = a.chars().collect()
+    let mut b: List[char] = b.chars().collect()
+    if a.len() < b.len():
+        (a, b) = (b, a)
+    if a.len() - b.len() > limit:
+        return .None
+    let from: usize = 0
+    while from < b.len() && a[from] == b[from]:
+        from += 1
+    let (a_end, b_end) = (a.len(), b.len())
+    while b_end > from && a[a_end - 1] == b[b_end - 1]:
+        a_end -= 1
+        b_end -= 1
+    let (a, b) = (a.slice(from, a_end), b.slice(from, b_end))
+    let mut before: List[usize] = List::filled(b.len() + 1, 0)
+    let mut prev: List[usize] = [for j in 0..=b.len() => j]
+    for i in 1..=a.len():
+        let mut row = [i]
+        for j in 1..=b.len():
+            swap := prev[j - 1] + (if a[i - 1] == b[j - 1]: 0 else: 1)
+            let far = min(min(prev[j] + 1, row[j - 1] + 1), swap)
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1]:
+                far = min(far, before[j - 2] + 1)
+            row.push(far)
+        before = prev
+        prev = row
+    far := prev[b.len()]
+    if far <= limit: .Some(far) else: .None
+
+tests:
+    use std.testing.it_each
+
+    fn runtime(name: string) -> Function:
+        Function { index: 0, name }
+
+    fn item(path: string) -> Function:
+        Function { index: 0, name: "$path#0", item: .Some(path) }
+
+    it("the distance counts a transposition as one edit"):
+        assert_equal(edit_distance("cuont", "count", 1), .Some(1))
+        assert_equal(edit_distance("kitten", "sitting", 3), .Some(3))
+        assert_equal(edit_distance("kitten", "sitting", 2), .None)
+        assert_equal(edit_distance("abc", "abcdef", 2), .None)
+        assert_equal(edit_distance("", "ab", 2), .Some(2))
+        assert_equal(edit_distance("τιμή", "τημή", 1), .Some(1))
+
+    it("a selector names a function by its exact path"):
+        names := selected(&["enc", "std/hash/hash_integer"])
+        assert(names.has(&runtime("rt:enc#7")))
+        assert(names.has(&item("std/hash/hash_integer")))
+        assert(!names.has(&runtime("rt:dec#7")))
+        assert(!names.has(&item("app/main/enc")))
+        assert(!names.has(&item("app/main/hash_integer")))
+        assert(!names.has(&item("std/hash/hash_integer_extra")))
+
+    it_each("a selector names a function whatever its bounds", [
+        (
+            "std/collections.map/impl[K < Eq & Hash, V] Map[K, V].keys",
+            "std/collections.map/impl[K, V] Map[K, V].keys",
+        ),
+        (
+            "std/collections.map/impl[K < Clone & Eq & Hash, V < Clone] Map[K, V].keys",
+            "std/collections.map/impl[K, V] Map[K, V].keys",
+        ),
+        (
+            "std/iter/impl[I < Iterable[T], T < Clone] Iterator[T] for Chain[I].next",
+            "std/iter/impl[I, T] Iterator[T] for Chain[I].next",
+        ),
+        ("std/hash/hash_integer", "std/hash/hash_integer"),
+        ("app/main/τ[T < Eq].f", "app/main/τ[T].f"),
+    ], body=fn!(row: (string, string)):
+        let (path, name) = row
+        assert_equal(unbounded(path), name)
+        assert(selected(&[path]).has(&item(name)))
+    )
+
+    it("the selectors left are those that no function answers to"):
+        functions := [runtime("rt:enc#7"), item("app/main/f")]
+        assert_equal(unemitted(&selected(&["z", "enc", "a", "app/main/f"]), &functions), ["a", "z"])
+
+    it("an unknown selector shows the nearest names"):
+        functions := [
+            item("app/main/value"),
+            item("app/main/values"),
+            item("app/main/something"),
+            item("std/list/impl[T] List[T].take"),
+        ]
+        assert_equal(
+            unknown("app/main/valeu", &functions),
+            "`@helper app/main/valeu` names no function this build or its dev build emits; near: app/main/value, app/main/values",
+        )
+        assert(
+            unknown("std/map/impl[T] Chain[T].take", &functions)
+                .ends_with("near: std/list/impl[T] List[T].take"),
+        )
+        assert(
+            unknown("no/such/helper", &functions).ends_with("no emitted function's name is near"),
+        )
