@@ -97,6 +97,12 @@ export function graft(bytes: Uint8Array, { same = false } = {}): Grafted {
     return module === "std" && at >= 0 ? at : undefined;
   };
   linking.bind(std);
+  // std's `metadata` only reads a global, and a link puts that read in the
+  // place of the calls.
+  const reads = names.indexOf("rt:free_class_loaded");
+  if (reads >= 0 && std("std", "small_metadata") === undefined) {
+    linking.read("small_metadata", reads);
+  }
   // The compiler names both releases of a reference alike, and may put the
   // one of std's that tells them apart in its caller.
   const known = new Set([std("std", "release_known")]);

@@ -399,6 +399,21 @@ export class Linking {
     });
   }
 
+  /**
+   * Gives import `name` of `from`, which `into` has no function for, one that
+   * gives the global that function `theirs` of `into` reads, its only one.
+   */
+  read(name: string, theirs: number): void {
+    const { functions, imports } = this.into;
+    const { code } = decode(functions[theirs - imports.length].body);
+    const [global, ...others] = code.filter(isGlobal);
+    assert(global && others.length === 0, `${name} is not the one global that is read`);
+    const at = this.from.imports.findIndex((item) => item.name === name);
+    const body = Uint8Array.from([0, 0x23, ...leb(global.index), 0x0b]);
+    const type = this.type(this.from.imports[at].type);
+    this.imported[at] = imports.length + functions.push({ type, body }) - 1;
+  }
+
   body(index: number): Uint8Array {
     return this.from.functions[index - this.from.imports.length].body;
   }
