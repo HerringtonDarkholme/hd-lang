@@ -15,7 +15,6 @@ pub mod case;
 pub mod durable;
 #[cfg(unix)]
 pub mod foreground;
-pub mod frames;
 mod grant;
 #[cfg(unix)]
 pub mod groups;
@@ -34,7 +33,12 @@ pub use grant::{
     env_notice, refused_path, resolve_path,
 };
 pub use hd_base::path::{canonicalize, plain_path};
-pub use imports::{metadata_projection, module_exports, module_imports, sections_of};
+pub use imports::{
+    cut_section, line_sections, metadata_projection, module_exports, module_imports, sections_of,
+};
+
+/// A frame of an engine's backtrace: function index, module byte offset.
+pub type RawFrame = (u32, u32);
 
 use std::task::Poll;
 

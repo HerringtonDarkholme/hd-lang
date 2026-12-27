@@ -19,7 +19,7 @@ pub struct TestCase {
     /// The panic category the case expects, which a property's failure
     /// passes with, unshrunk and unsaved (`std-testing.prop.expect-panic`).
     pub expect_panic: Option<String>,
-    /// The program's frame classes (`crate::frames::LineTable::classes`),
+    /// The program's frame classes (`hd_driver::Positions::classes`),
     /// which a property failure's origin reads (`std-testing.prop.origin`).
     pub frames: std::sync::Arc<str>,
     /// With none, the runner makes one under the system's.

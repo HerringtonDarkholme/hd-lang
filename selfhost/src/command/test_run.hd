@@ -41,10 +41,11 @@ use pkg.command.test_jobs.{
     pair,
     put_flag,
     put_texts,
+    table,
     text,
     texts,
-    trace,
 }
+use pkg.diag.line_table.LineTable
 use pkg.diag.trace.Frame
 use pkg.host.Launcher
 use pkg.types.wire.{Reader, Writer}
@@ -141,6 +142,9 @@ struct Known:
 pub struct Running:
     unit: u32
     known: List[Known]
+    ## The line table of each program that had a panic to report, or why it has
+    ## none, by the program's place.
+    tables: Map[usize, Result[LineTable, string]] = {}
     ## Holds a directory for each case, by its place, which the host makes at
     ## the case's first `temp_dir!` (`std-testing.runner.temp-dir`). No other
     ## case shares it, and it goes away once the case has ended
@@ -314,9 +318,9 @@ impl Running:
             .None => .Err("internal: no cases run on Node")
 
     # `ended` with the lines of its frames. A panic that the case expects shows
-    # none, and finding them may mean another build.
+    # none, and finding a program's line table may mean another build.
     fn with_frames!(
-        &self,
+        &mut self,
         ended: Ended,
         unit: &Unit,
         plan: &Plan,
@@ -327,11 +331,15 @@ impl Running:
         expected := known.expect_panic.is_some() && known.expect_panic == category
         if !ended.trapped || ended.failure.is_some() || expected || ended.trap.is_empty():
             return .Ok(ended)
-        doc := docs.of(plan, known.program)
-        frames := match trace!(self.unit, known.program, &ended.trap)?:
-            .Ok(trace) =>
-                trace.lines(fn(frame): place_of(frame, unit, &doc))
-            .Err(why) => ["note: its frames have no lines: $why"]
+        program := known.program
+        doc := docs.of(plan, program)
+        if !self.tables.contains_key(&program):
+            self.tables[program] = table!(self.unit, program)?
+        frames := match self.tables.get_mut(&program):
+            .Some(.Ok(table)) =>
+                table.trace(&ended.trap).lines(fn(frame): place_of(frame, unit, &doc))
+            .Some(.Err(why)) => ["note: its frames have no lines: $why"]
+            .None => []
         .Ok(Ended { ...ended, frames })
 
     # Removes the directories of the cases `ended`, if they made any.

@@ -9,7 +9,7 @@
 ## | `test build` | a package's number | the [`Flags`] of its files |
 ## | `test programs` | the same, and a [`Wanted`] | what each program is ([`Made`]) |
 ## | `test keep` | the same number, and where to keep the programs that were built | nothing: their cases run next |
-## | `test frames` | a package's and a test program's number, and a trap's frames | the panic's [`Trace`], or why it has none |
+## | `test frames` | a package's and a test program's number | the sections of the program's [`LineTable`], or why it has none |
 ## | `test source` | a listed path | the file as the run compiled it, and where it is |
 ##
 ## [`pkg.command.test_plan`] makes the plan of what the first four say, and
@@ -25,7 +25,8 @@ use pkg.command.loaded.Package
 use pkg.command.words.Cap
 use pkg.deps.sources.Sources
 use pkg.diag.record.{Report, read_reports, write_reports}
-use pkg.diag.trace.{Trace, read_trace}
+use pkg.diag.line_table.{LineTable, line_table}
+use pkg.host_abi.sections.{Section, read_section}
 use pkg.hash.xxh3.Hash128
 use pkg.host.Launcher
 use pkg.project.manifest.Grant
@@ -507,24 +508,18 @@ fn source_of(r: &mut Reader) -> Source:
         1 => .Environment
         _ => .Every
 
-## What `trap`, a trap's frames in the test program `program` of the package
-## `unit`, says of its panic; or why the program's module cannot say it.
-pub fn trace!(
-    unit: u32,
-    program: usize,
-    trap: &List[(u32, u32)],
-) -> Result[Result[Trace, string], string] $ Launcher:
+## The line table of the test program `program` of the package `unit`, which
+## names the frames of its panics; or why the program's module has none.
+pub fn table!(unit: u32, program: usize) -> Result[Result[LineTable, string], string] $ Launcher:
     let mut w = job("test frames")
     w.u32(unit)
     w.u32(u32(program))
-    w.len(trap.len())
-    for (function, offset) in trap:
-        w.u32(function)
-        w.u32(offset)
-    asked!(w, fn(r) -> Result[Trace, string]:
+    asked!(w, fn(r) -> Result[LineTable, string]:
         match text(r):
             .Some(why) => .Err(why)
-            .None => .Ok(read_trace(r))
+            .None =>
+                let sections: List[Section] = [for _ in 0..r.count() => read_section(r)]
+                line_table(&sections)
     )
 
 ## The source file listed as `path` as the run compiled it, if there is one,

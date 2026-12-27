@@ -74,7 +74,7 @@ impl Positions {
     }
 
     /// The section `hd.positions` of the module `wasm`, which a panic's report
-    /// reads (`hd_run::frames`).
+    /// reads (`selfhost/src/diag/line_table.hd`).
     ///
     /// # Errors
     /// The stage failed.

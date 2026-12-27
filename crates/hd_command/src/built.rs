@@ -34,7 +34,7 @@ pub(crate) fn writes_text() -> bool {
 ///
 /// cost: the text.
 fn text(mut wasm: Vec<u8>, names: &[(u32, &str)]) -> Result<String, String> {
-    report::name_functions(&mut wasm, names)?;
+    report::name_functions(&mut wasm, &["name"], names)?;
     wasmprinter::print_bytes(wasm).map_err(|e| e.to_string())
 }
 
@@ -79,15 +79,14 @@ pub(crate) fn artifact(
     let span = hd_base::trace::span("phase", || "positions section".to_owned());
     let section = positions.section(&wasm, &|file| program.sources.display(file))?;
     drop(span);
-    hd_run::frames::cut_inlined(&mut wasm);
+    // The positions hold the frames and the names of these.
+    hd_run::cut_section(&mut wasm, "hd.inlined");
     if native_profile {
         wasm.extend(section);
-        let table = hd_run::frames::LineTable::parse(&wasm)?;
-        let names: Vec<_> = table.function_names().collect();
-        report::name_functions(&mut wasm, &names)?;
-        hd_run::frames::cut_names(&mut wasm);
+        report::name_functions(&mut wasm, &report::FUNCTION_NAMES, &[])?;
+        hd_run::cut_section(&mut wasm, "hd.names");
     } else {
-        hd_run::frames::cut_names(&mut wasm);
+        hd_run::cut_section(&mut wasm, "hd.names");
         wasm.extend(section);
     }
     // Only a build that reported nothing: a hit reports nothing either.

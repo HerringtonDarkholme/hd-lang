@@ -36,13 +36,12 @@ fn spinning_start() -> Vec<u8> {
         .section(&exports)
         .section(&StartSection { function_index: 0 })
         .section(&code);
-    // Two texts, then one function: its index, the file, the name, no line.
-    let positions = b"\x02\x07main.hd\x0fhot_named_start\x01\0\0\x01\0";
-    module.section(&wasm_encoder::CustomSection {
-        name: "hd.positions".into(),
-        data: positions.into(),
-    });
     module.finish()
+}
+
+/// The name of its spinning function.
+fn symbols() -> hd_base::HashMap<u32, String> {
+    std::iter::once((0, "hot_named_start".to_owned())).collect()
 }
 
 fn setup() -> HostSetup {
@@ -71,6 +70,7 @@ fn sampling_covers_start_functions_and_keeps_deadlines_for_wasm_and_native()
 -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR"))?;
     let wasm = spinning_start();
+    let symbols = symbols();
     let mut host = setup();
     host.program = "<wasm function 0>".into();
     for native in [false, true] {
@@ -88,7 +88,7 @@ fn sampling_covers_start_functions_and_keeps_deadlines_for_wasm_and_native()
             // SAFETY: this test just produced the image. Output is published
             // by replacement, so profiling never changes the mapped bytes.
             let options = hd_run_wasmtime::RunOptions {
-                sample: Some(&output),
+                sample: Some((&output, &symbols)),
                 ..Default::default()
             };
             let result = unsafe { hd_run_wasmtime::run_native(&image, &host, io(), &options) }?;
@@ -100,7 +100,7 @@ fn sampling_covers_start_functions_and_keeps_deadlines_for_wasm_and_native()
             result
         } else {
             let options = hd_run_wasmtime::RunOptions {
-                sample: Some(&output),
+                sample: Some((&output, &symbols)),
                 ..Default::default()
             };
             hd_run_wasmtime::run_wasm(EngineConfig::default(), &wasm, &host, io(), &options)?
@@ -151,9 +151,10 @@ fn a_failed_profile_start_preserves_the_previous_output() -> Result<(), Box<dyn 
 {
     let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR"))?;
     let output = dir.path().join("profile.json");
+    let symbols = symbols();
     std::fs::write(&output, "previous profile")?;
     let options = hd_run_wasmtime::RunOptions {
-        sample: Some(&output),
+        sample: Some((&output, &symbols)),
         ..Default::default()
     };
     let result = hd_run_wasmtime::run_wasm(
@@ -184,9 +185,10 @@ fn sampling_never_truncates_a_mapped_input_when_it_is_the_output()
     let bytes = hd_run::artifact::encode(code, &wasm, hd_base::Hash128(0))?;
     std::fs::write(&output, &bytes)?;
     let image = hd_run::artifact::Native::open(&output)?;
+    let symbols = symbols();
     // SAFETY: this test produced the image; publication never truncates it.
     let options = hd_run_wasmtime::RunOptions {
-        sample: Some(&output),
+        sample: Some((&output, &symbols)),
         ..Default::default()
     };
     let result = unsafe { hd_run_wasmtime::run_native(&image, &setup(), io(), &options) };
@@ -233,8 +235,9 @@ fn a_plain_image_refuses_sampling_and_a_time_limit() -> Result<(), Box<dyn std::
     )?;
     let image = hd_run::artifact::Native::open(&artifact)?;
     let profile = dir.path().join("profile.json");
+    let symbols = symbols();
     let sampled = hd_run_wasmtime::RunOptions {
-        sample: Some(&profile),
+        sample: Some((&profile, &symbols)),
         ..Default::default()
     };
     // SAFETY: this test produced the image and never changes it.

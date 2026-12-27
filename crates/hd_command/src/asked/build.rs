@@ -266,11 +266,11 @@ pub(crate) fn put_said(out: &mut Writer, wasm: &[u8]) {
 
 /// Sections as `read_section` of `selfhost/src/host_abi/sections.hd` reads
 /// each.
-pub(crate) fn put_sections(out: &mut Writer, sections: &[(u8, &[u8])]) {
+pub(crate) fn put_sections<B: AsRef<[u8]>>(out: &mut Writer, sections: &[(u8, B)]) {
     out.len_of(sections);
     for (id, body) in sections {
         out.u8(*id);
-        out.blob(body);
+        out.blob(body.as_ref());
     }
 }
 

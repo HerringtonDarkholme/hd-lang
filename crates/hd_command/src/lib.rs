@@ -759,10 +759,8 @@ mod stored_artifact_tests {
 
     /// The lines that a panic of `wasm` prints, from the module alone.
     fn panic_lines(wasm: &[u8]) -> Vec<String> {
-        let table = hd_run::frames::LineTable::parse(wasm).expect("positions");
-        (table.resolved(&trap_of(wasm)).iter())
-            .map(|(file, name, line)| format!("{file}:{line} {name}"))
-            .map(|line| std_frame_lines::normalize_std_lines(&line))
+        (report::frame_lines(wasm, &trap_of(wasm)).lines())
+            .map(|line| std_frame_lines::normalize_std_lines(line.trim_start()))
             .collect()
     }
 

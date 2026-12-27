@@ -19,7 +19,7 @@ use std.mem.take
 use std.ops.Default
 
 ## What a job wants of a module: `hd.positions`, the resolved line table that
-## a panic's report reads (`crates/hd_run/src/frames.rs`).
+## a panic's report reads ([`pkg.diag.line_table`]).
 let POSITIONS: u8 = 1
 ## A letter for each function, by which a property's failure finds its origin
 ## (`std-testing.prop.origin`).

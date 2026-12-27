@@ -7,12 +7,14 @@
 ## | --- | --- | --- |
 ## | [`LINES`] | whether as JSON, reports | the lines of each report |
 ## | [`SUMMARY`] | the counts of a command | the summary's JSON line |
-## | [`FRAMES`] | the [`Trace`] of a program's panic | its lines, below the `panic:` line |
+## | [`FRAMES`] | the sections of a program's line table, and the frames of its trap | the lines below its `panic:` line |
 ## | [`NAMES`] | sections of a module, and names of functions | the module's `name` section ([`name_section`]) |
+## | [`DEFINED`] | sections of a module | not a text: the names of its functions with a body, each after its place among them |
 use pkg.diag.record.{Edit, Fix, Label, Place, Report, read_reports, write_reports}
 use pkg.diag.render.{Summary, Tests, lines, summary_line}
 use pkg.diag.function_names.name_section
-use pkg.diag.trace.{Trace, read_trace}
+use pkg.diag.line_table.{RawFrame, defined_names, line_table}
+use pkg.diag.trace.Trace
 use pkg.host_abi.sections.{Section, read_section}
 use pkg.types.wire.{Reader, Writer, reader, writer}
 
@@ -20,22 +22,42 @@ pub let LINES: u8 = 0
 pub let SUMMARY: u8 = 1
 pub let FRAMES: u8 = 2
 pub let NAMES: u8 = 3
+pub let DEFINED: u8 = 4
 
 ## What `job` gives, a text in UTF-8. One that the compiler never sends stops
 ## the stage.
 pub fn run(job: List[u8]) -> List[u8]:
     let mut r = reader(job)
     kind := r.u8()
-    if kind == NAMES: names(&mut r) else: text(kind, &mut r).to_utf8()
+    match kind:
+        _ if kind == NAMES => names(&mut r)
+        _ if kind == DEFINED => defined(&mut r)
+        _ => text(kind, &mut r).to_utf8()
+
+fn sections(r: &mut Reader) -> List[Section]:
+    [for _ in 0..r.count() => read_section(r)]
 
 fn names(r: &mut Reader) -> List[u8]:
-    let sections: List[Section] = [for _ in 0..r.count() => read_section(r)]
+    sections := sections(r)
     let named: List[(u32, string)] = [for _ in 0..r.count() => (r.u32(), r.str())]
     whole(r)
     match name_section(&sections, &named):
         .Ok(section) => section
         # `hd` made the module just now.
         .Err(why) => panic("a malformed module: $why")
+
+# A module of another compiler may have tables that do not read, and then it
+# names none.
+fn defined(r: &mut Reader) -> List[u8]:
+    sections := sections(r)
+    whole(r)
+    let mut w = writer()
+    names := defined_names(&sections).unwrap_or({})
+    w.len(names.len())
+    for (place, name) in names:
+        w.u32(place)
+        w.str(name)
+    w.bytes
 
 fn text(kind: u8, r: &mut Reader) -> string:
     if kind == LINES:
@@ -44,9 +66,15 @@ fn text(kind: u8, r: &mut Reader) -> string:
     else if kind == SUMMARY:
         summary_line(&read_summary(r))
     else if kind == FRAMES:
-        trace := read_trace(r)
+        sections := sections(r)
+        let trap: List[RawFrame] = [for _ in 0..r.count() => (r.u32(), r.u32())]
         whole(r)
-        frame_lines(&trace)
+        match line_table(&sections):
+            .Ok(table) =>
+                let mut table = table
+                frame_lines(&table.trace(&trap))
+            # A module of another compiler, whose panic shows no frames.
+            .Err(_) => ""
     else:
         panic("no diagnostics job $kind")
 
@@ -84,7 +112,13 @@ fn job(kind: u8) -> Writer:
     w
 
 tests:
-    use pkg.host_abi.sections.FUNCTIONS
+    use pkg.host_abi.sections.{CUSTOM, FUNCTIONS}
+
+    fn custom(name: string) -> Writer:
+        let mut w = writer()
+        w.small(u64(name.len()))
+        w.append(name.to_utf8())
+        w
 
     it("reads what it wrote"):
         let mut w = writer()
@@ -127,18 +161,45 @@ tests:
 
     it("words where a program panicked"):
         let mut w = job(FRAMES)
-        w.len(1)
-        w.str("a.hd")
-        w.str("a.f")
-        w.u32(3)
+        w.len(3)
+        for (name, rest) in [
+            ("hd.code.starts", [1u8, 9]),
+            ("hd.lines", [1, 0, 1, 0, 0]),
+            ("hd.positions", [2, 4, 97, 46, 104, 100, 3, 97, 46, 102, 1, 0, 0, 1, 1, 6]),
+        ]:
+            let mut body = custom(name)
+            body.append(rest)
+            w.u8(CUSTOM)
+            w.blob(&body.bytes)
         w.len(2)
-        w.u32(0)
-        w.u32(0)
-        w.u8(0)
+        for _ in 0..2:
+            w.u32(0)
+            w.u32(9)
         assert_equal(
             string::from_utf8_lossy(run(w.bytes)),
             "    a.hd:3 a.f\n    ... frame repeated 1 more time\n",
         )
+
+    it("shows no frames of a module whose tables do not read"):
+        let mut w = job(FRAMES)
+        w.len(1)
+        w.u8(CUSTOM)
+        let mut body = custom("hd.lines")
+        body.u8(5)
+        w.blob(&body.bytes)
+        w.len(0)
+        assert_equal(run(w.bytes), [])
+
+    it("names the functions with a body"):
+        let mut w = job(DEFINED)
+        w.len(1)
+        w.u8(CUSTOM)
+        let mut body = custom("hd.names")
+        body.append([1, 4, 1, 103])
+        w.blob(&body.bytes)
+        let mut r = reader(run(w.bytes))
+        assert_equal((r.count(), r.u32(), r.str()), (1, 4, "g"))
+        assert(r.ok() && r.at_end())
 
     it("names a module's functions"):
         let mut w = job(NAMES)

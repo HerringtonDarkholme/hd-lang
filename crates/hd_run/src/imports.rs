@@ -3,6 +3,8 @@
 //! source and for a prebuilt module (`cli.cap.total.any-module`,
 //! `cli.wasm.not-hd.detect`).
 
+use std::borrow::Cow;
+
 /// A reader over a module's bytes.
 pub(crate) struct Bytes<'a> {
     pub(crate) b: &'a [u8],
@@ -166,21 +168,54 @@ pub fn sections_of<'a>(
         .collect())
 }
 
-/// The original module offsets of the length-prefixed function bodies.
-/// Only body headers are read; instructions are skipped in constant time.
-pub(crate) fn code_starts(base: usize, body: &[u8]) -> Result<Vec<u64>, String> {
+/// The section with the offsets in the module of its function bodies, for a
+/// metadata projection, which has no code. Each offset is a delta from the one
+/// before.
+const CODE_STARTS: &str = "hd.code.starts";
+
+/// A section of [`line_sections`]: its id and its body, which is made there
+/// when the module has no such section.
+type LineSection<'a> = (u8, Cow<'a, [u8]>);
+
+/// What `selfhost/src/diag/line_table.hd` reads of a module: its imports, the
+/// custom sections `named`, and where its function bodies start.
+///
+/// cost: a step for each section and each function body.
+pub fn line_sections<'a>(wasm: &'a [u8], named: &[&str]) -> Result<Vec<LineSection<'a>>, String> {
+    let named = [named, &[CODE_STARTS]].concat();
+    let mut out: Vec<_> = (sections_of(wasm, &[2], &named)?.into_iter())
+        .map(|(id, body)| (id, Cow::Borrowed(body)))
+        .collect();
+    for (id, at, body) in all_sections(wasm)? {
+        if id == 10 {
+            out.push((0, Cow::Owned(code_starts(at, body)?)));
+        }
+    }
+    Ok(out)
+}
+
+/// The section [`CODE_STARTS`] of the code section `body`, which is at `base`
+/// of its module. Only body headers are read; instructions are skipped in
+/// constant time.
+fn code_starts(base: usize, body: &[u8]) -> Result<Vec<u8>, String> {
     let mut reader = Bytes { b: body, at: 0 };
-    let mut starts = Vec::new();
-    for _ in 0..reader.len()? {
+    let mut out = Vec::new();
+    hd_base::leb::put(&mut out, CODE_STARTS.len() as u64);
+    out.extend_from_slice(CODE_STARTS.as_bytes());
+    let count = reader.len()?;
+    hd_base::leb::put(&mut out, count as u64);
+    let mut previous = 0;
+    for _ in 0..count {
         let size = reader.len()?;
-        starts.push((base + reader.at) as u64);
-        reader.at = reader
-            .at
-            .checked_add(size)
+        let start = base + reader.at;
+        // Length-prefixed bodies have strictly increasing starts.
+        hd_base::leb::put(&mut out, (start - previous) as u64);
+        previous = start;
+        reader.at = (reader.at.checked_add(size))
             .filter(|end| *end <= body.len())
             .ok_or("a function body ends after the code section")?;
     }
-    Ok(starts)
+    Ok(out)
 }
 
 /// The import/export descriptions and custom metadata of `wasm`, without
@@ -191,35 +226,45 @@ pub fn metadata_projection(wasm: &[u8]) -> Result<Vec<u8>, String> {
     let sections = all_sections(wasm)?;
     let mut out = wasm[..8].to_vec();
     let mut start = 8;
-    let mut starts = Vec::new();
     for (id, at, body) in sections {
         let end = at + body.len();
         if matches!(id, 0 | 2 | 7) {
             out.extend_from_slice(&wasm[start..end]);
         } else if id == 10 {
-            starts = code_starts(at, body)?;
+            let starts = code_starts(at, body)?;
+            out.push(0);
+            hd_base::leb::put(&mut out, starts.len() as u64);
+            out.extend(starts);
         }
         start = end;
     }
-    let mut positions = Vec::new();
-    hd_base::leb::put(&mut positions, crate::frames::CODE_STARTS.len() as u64);
-    positions.extend_from_slice(crate::frames::CODE_STARTS.as_bytes());
-    hd_base::leb::put(&mut positions, starts.len() as u64);
-    let mut previous = 0;
-    for start in starts {
-        // Length-prefixed bodies have strictly increasing starts.
-        hd_base::leb::put(&mut positions, start - previous);
-        previous = start;
-    }
-    out.push(0);
-    hd_base::leb::put(&mut out, positions.len() as u64);
-    out.extend(positions);
     Ok(out)
+}
+
+/// Takes the custom section `name` out of `wasm`, if it has one.
+///
+/// cost: a step for each section, and a move of what comes after.
+pub fn cut_section(wasm: &mut Vec<u8>, name: &str) {
+    let Ok(sections) = all_sections(wasm) else {
+        return;
+    };
+    let mut start = 8;
+    for (id, at, body) in sections {
+        let end = at + body.len();
+        if id == 0 && (Bytes { b: body, at: 0 }).name().is_ok_and(|n| n == name) {
+            wasm.drain(start..end);
+            return;
+        }
+        start = end;
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{module_exports, module_imports, sections_of};
+    use super::{
+        cut_section, line_sections, metadata_projection, module_exports, module_imports,
+        sections_of,
+    };
 
     #[test]
     fn shared_integer_reader_keeps_heap_types_and_decode_errors() {
@@ -286,5 +331,36 @@ mod tests {
         assert_eq!(ids(&m, &["y", "x"]), [0, 2]);
         assert_eq!(ids(&e, &["x"]), [7]);
         assert!(sections_of(b"not wasm", &[], &[]).is_err());
+    }
+    /// A module without its code still says where each body was, and so does
+    /// a projection of it.
+    #[test]
+    fn a_projection_keeps_where_the_bodies_start() {
+        let mut m = b"\0asm\x01\0\0\0".to_vec();
+        m.extend([0, 3, 1, b'x', 9]);
+        // Two bodies of 200 bytes and one, at 18 and 219.
+        let mut code = vec![2, 0xc8, 1];
+        code.extend([0; 200]);
+        code.extend([1, 0]);
+        m.extend([10, 0xcd, 1]);
+        m.extend(&code);
+        let sections = line_sections(&m, &["x"]).expect("sections");
+        let starts = [&[14][..], b"hd.code.starts", &[2, 19, 0xc9, 1]].concat();
+        assert_eq!(sections, [(0, vec![1, b'x', 9].into()), (0, starts.into())]);
+        let projected = metadata_projection(&m).expect("metadata");
+        assert!(projected.len() < 40);
+        assert_eq!(line_sections(&projected, &["x"]), Ok(sections));
+        assert_eq!(metadata_projection(&projected), Ok(projected));
+        assert!(line_sections(b"nope", &[]).is_err());
+    }
+
+    #[test]
+    fn cuts_one_custom_section() {
+        let mut m = b"\0asm\x01\0\0\0".to_vec();
+        m.extend([0, 3, 1, b'x', 9, 0, 2, 1, b'y']);
+        cut_section(&mut m, "z");
+        assert_eq!(m.len(), 17);
+        cut_section(&mut m, "x");
+        assert_eq!(m, b"\0asm\x01\0\0\0\0\x02\x01y");
     }
 }

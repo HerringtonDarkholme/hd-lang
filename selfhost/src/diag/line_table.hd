@@ -1,0 +1,445 @@
+## A module's line table: where in the sources each instruction that can end the
+## program stands (`docs/compiler/back-half.md` "Positions"). An engine names a
+## frame of a panic by a function's index and a byte offset of the module.
+## `hd.lines` has the offsets of each function's rows, and `hd.positions`, which
+## [`pkg.diag.frames`] writes, the file, the function's name and the line of each
+## row. The table is only read once a panic asks for it.
+##
+## Cost: one pass over those sections, which keeps where the entry of each
+## function starts. An entry is read when the first frame lands in its function,
+## so nothing is made of the functions that a panic does not pass. A frame then
+## takes a binary search of its function's rows.
+use pkg.diag.trace.{Frame, Trace}
+use pkg.host_abi.sections.{CUSTOM, IMPORTS, Section, imports}
+use pkg.types.wire.{Reader, reader}
+
+## What an engine says of a frame: its function's index and its offset in the
+## module.
+pub type RawFrame = (u32, u32)
+
+let POSITIONS: string = "hd.positions"
+let BROKEN: string = "a line table does not read"
+
+pub struct LineTable:
+    # The number of imported functions: the index of the first with a body.
+    imports: u32 = 0
+    # Where each body starts in the module.
+    starts: List[u64] = []
+    # `hd.lines`, and where the rows of each function are in it.
+    lines: Reader = reader([])
+    rows: Map[u32, usize] = {}
+    positions: Positions = Positions {}
+    # The functions that a frame landed in.
+    seen: Map[u32, Function] = {}
+
+# `hd.positions`, and where in it each text, the lines of each function, the
+# inlined frames of each row and the local of each defaulted operation are.
+struct Positions:
+    r: Reader = reader([])
+    texts: List[usize] = []
+    functions: Map[u32, usize] = {}
+    inlined: Map[(u32, u32), usize] = {}
+    fallback: Map[(u32, u32), u32] = {}
+
+# A function with rows: where its body starts, the offset in it of each row, and
+# the frame of each row, which has the line 0 where nothing resolves it.
+struct Function:
+    start: u64
+    offsets: List[u64]
+    frames: List[Frame]
+
+# A count or a length, of things of a byte or more each. More than there are
+# bytes left spoils the reader.
+fn length(r: &mut Reader) -> usize:
+    n := r.small()
+    if n > u64(r.left()):
+        spoil(r)
+        return 0
+    usize(n)
+
+# A number of 32 bits.
+fn number(r: &mut Reader) -> u32:
+    n := r.small()
+    if n > 0xFFFFFFFF:
+        spoil(r)
+        return 0
+    u32(n)
+
+# The place of one of `count` things.
+fn place(r: &mut Reader, count: usize) -> u32:
+    n := number(r)
+    if usize(n) >= count:
+        spoil(r)
+    n
+
+fn spoil(r: &mut Reader) -> void:
+    r.skip(r.left() + 1)
+
+fn text(r: &mut Reader) -> string:
+    n := length(r)
+    string::from_utf8_lossy(r.raw(n))
+
+# A delta of lines: 0, -1, 1, -2, ... as 0, 1, 2, 3, ....
+fn zigzag(v: u32) -> i64:
+    if v & 1 == 0: i64(v / 2) else: -i64(v / 2) - 1
+
+## The table of the module that has `sections`: its imports and the custom ones
+## that `hd_run::line_sections` names. One without `hd.lines` has no rows.
+pub fn line_table(sections: &List[Section]) -> Result[LineTable, string]:
+    let mut table = LineTable {}
+    for (id, bytes) in sections:
+        if id == IMPORTS:
+            table.imports = imported(bytes)?
+        else if id == CUSTOM:
+            let mut r = reader(bytes.clone())
+            name := text(&mut r)
+            if name == "hd.code.starts":
+                let at: u64 = 0
+                for _ in 0..length(&mut r):
+                    at += u64(number(&mut r))
+                    table.starts.push(at)
+                if !r.ok():
+                    return .Err(BROKEN)
+            else if name == "hd.lines":
+                for _ in 0..length(&mut r):
+                    f := number(&mut r)
+                    table.rows[f] = r.pos()
+                    for _ in 0..length(&mut r):
+                        _ := (r.small(), r.small())
+                if !r.ok():
+                    return .Err(BROKEN)
+                table.lines = r
+            else if name == POSITIONS:
+                table.positions = positions(r)?
+    .Ok(table)
+
+fn imported(bytes: &List[u8]) -> Result[u32, string]:
+    .Ok(u32(imports(bytes)?.iter().filter(fn(one): one.function).count()))
+
+# The places in `hd.positions`, which `r` reads, past its name.
+fn positions(r: Reader) -> Result[Positions, string]:
+    let mut r = r
+    let mut out = Positions {}
+    for _ in 0..length(&mut r):
+        out.texts.push(r.pos())
+        n := length(&mut r)
+        r.skip(n)
+    for _ in 0..length(&mut r):
+        f := number(&mut r)
+        out.functions[f] = r.pos()
+        for _ in 0..2:
+            _ := place(&mut r, out.texts.len())
+        for _ in 0..length(&mut r):
+            _ := r.small()
+    # A list at the end that is empty is left out.
+    if !r.at_end():
+        for _ in 0..length(&mut r):
+            row := (number(&mut r), number(&mut r))
+            out.inlined[row] = r.pos()
+            for _ in 0..length(&mut r):
+                for _ in 0..2:
+                    _ := place(&mut r, out.texts.len())
+                _ := r.small()
+    if !r.at_end():
+        for _ in 0..length(&mut r):
+            row := (number(&mut r), number(&mut r))
+            # Its place plus one; 0 is an operation that reads no local.
+            out.fallback[row] = place(&mut r, out.texts.len() + 1)
+    if !r.ok():
+        return .Err(BROKEN)
+    out.r = r
+    .Ok(out)
+
+impl Positions:
+    # The text at `place`, which the pass over the section checked.
+    fn text(&mut self, place: u32) -> string:
+        self.r.seek(self.texts[usize(place)])
+        text(&mut self.r)
+
+    # The frame of each row of function `f`.
+    fn frames(&mut self, f: u32) -> List[Frame]:
+        let .Some(at) = self.functions.get(&f).copied() else:
+            return []
+        self.r.seek(at)
+        let (file, name) = (number(&mut self.r), number(&mut self.r))
+        let line: i64 = 0
+        let mut lines: List[u32] = []
+        for _ in 0..length(&mut self.r):
+            line += zigzag(number(&mut self.r))
+            lines.push(if line < 0 || line > 0xFFFFFFFF: 0 else: u32(line))
+        let (file, name) = (self.text(file), self.text(name))
+        lines.map(fn(line): Frame { file, name, line: *line })
+
+    # The frames inlined at a row, the innermost first.
+    fn inlined(&mut self, row: (u32, u32)) -> List[Frame]:
+        let .Some(at) = self.inlined.get(&row).copied() else:
+            return []
+        self.r.seek(at)
+        parts := [for _ in 0..length(&mut self.r) => (
+            number(&mut self.r),
+            number(&mut self.r),
+            number(&mut self.r),
+        )]
+        [for (file, name, line) in parts => Frame {
+            file: self.text(file),
+            name: self.text(name),
+            line,
+        }]
+
+    # What the operation at a row says of a type that is a default.
+    fn fallback(&mut self, row: (u32, u32)) -> (string?)?:
+        match self.fallback.get(&row).copied()?:
+            0 => .Some(.None)
+            local => .Some(.Some(self.text(local - 1)))
+
+impl LineTable:
+    ## What it says of the panic whose trap has the frames `trap`, its site
+    ## first. A frame lands on the row with the greatest offset at or below it. A
+    ## function without rows, such as a runtime helper or the stub of a panic,
+    ## has no frame, so an explicit panic's first frame is the call of its stub.
+    pub fn trace(&mut self, trap: &List[RawFrame]) -> Trace:
+        let mut trace = Trace {}
+        # The frames of each row, by their places in the trace.
+        let mut known: Map[(u32, u32), (usize, usize)] = {}
+        let first = true
+        for (f, address) in trap:
+            let .Some(k) = self.row(f, u64(address)) else:
+                continue
+            row := (f, k)
+            if first:
+                trace.fallback = self.positions.fallback(row)
+                first = false
+            let (from, end) = match known.get(&row):
+                .Some(places) => *places
+                .None =>
+                    from := trace.frames.len()
+                    trace.frames.extend(self.shown(row))
+                    known[row] = (from, trace.frames.len())
+                    (from, trace.frames.len())
+            trace.order.extend(from..end)
+        trace
+
+    # The row that a frame of function `f` lands on.
+    fn row(&mut self, f: u32, address: u64) -> u32?:
+        function := self.function(f)?
+        if address < function.start:
+            return .None
+        at := address - function.start
+        k := function.offsets.partition_point(fn(offset): *offset <= at)
+        if k == 0: .None else: .Some(u32(k - 1))
+
+    # A function with rows, read at its first frame.
+    fn function(&mut self, f: u32) -> (&Function)?:
+        if !self.seen.contains_key(&f):
+            if f < self.imports:
+                return .None
+            start := self.starts.get(usize(f - self.imports))?
+            self.lines.seek(self.rows.get(&f).copied()?)
+            let at: u64 = 0
+            let mut offsets: List[u64] = []
+            for _ in 0..length(&mut self.lines):
+                at += u64(number(&mut self.lines))
+                _ := self.lines.small()
+                offsets.push(at)
+            frames := self.positions.frames(f)
+            self.seen[f] = Function { start, offsets, frames }
+        self.seen.get(&f)
+
+    # The frames that a row stands for, the innermost first; one with no line is
+    # left out.
+    fn shown(&mut self, row: (u32, u32)) -> List[Frame]:
+        let mut frames = self.positions.inlined(row)
+        for function in self.seen.get(&row._0):
+            for own in function.frames.get(usize(row._1)):
+                frames.push(own.clone())
+        frames.into_iter().filter(fn(frame): frame.line != 0).collect()
+
+## The names that a module's sections give its functions, each with its index:
+## its `name` and `hd.names` sections, and then `hd.positions`, whose name wins.
+pub fn function_names(sections: &List[Section]) -> Result[List[(u32, string)], string]:
+    let mut names: List[(u32, string)] = []
+    let mut printed: List[(u32, string)] = []
+    for (id, bytes) in sections:
+        if id == CUSTOM:
+            let mut r = reader(bytes.clone())
+            name := text(&mut r)
+            if name == "name":
+                while r.ok() && !r.at_end():
+                    part := r.u8()
+                    size := length(&mut r)
+                    if part == 1:
+                        let mut map = reader(r.raw(size))
+                        named(&mut map, &mut names)?
+                    else:
+                        r.skip(size)
+            else if name == "hd.names":
+                named(&mut r, &mut names)?
+            else if name == POSITIONS:
+                let mut known = positions(r)?
+                let functions: List[(u32, usize)] = [for (f, at) in &known.functions => (*f, *at)]
+                for (f, at) in functions:
+                    known.r.seek(at)
+                    _ := number(&mut known.r)
+                    place := number(&mut known.r)
+                    printed.push((f, known.text(place)))
+                continue
+            if !r.ok():
+                return .Err(BROKEN)
+    names.extend(printed)
+    .Ok(names)
+
+# The entries of a map of functions' names.
+fn named(r: &mut Reader, names: &mut List[(u32, string)]) -> Result[void, string]:
+    for _ in 0..length(r):
+        names.push((number(r), text(r)))
+    if r.ok(): .Ok(()) else: .Err(BROKEN)
+
+## The names of the functions with a body, each by its place among them, as a
+## profiler of the engine knows them.
+pub fn defined_names(sections: &List[Section]) -> Result[Map[u32, string], string]:
+    let first: u32 = 0
+    for (id, bytes) in sections:
+        if id == IMPORTS:
+            first = imported(bytes)?
+    let mut out: Map[u32, string] = {}
+    for (f, name) in function_names(sections)?:
+        if f >= first:
+            out[f - first] = name
+    .Ok(out)
+
+tests:
+    use pkg.host_abi.bytes.Writer
+    use std.testing.it_each
+
+    fn custom(name: string, data: List[u8]) -> Section:
+        let mut w = Writer {}
+        w.text(name)
+        w.bytes.extend(data)
+        (CUSTOM, w.bytes)
+
+    # One imported function (0) and two bodies (1 and 2), of which 2 starts at
+    # 40 and has rows at its offsets 3 and 7.
+    fn module() -> List[Section]:
+        let mut imports = Writer {}
+        imports.len(1)
+        imports.text("m")
+        imports.text("f")
+        imports.bytes.extend([0, 0])
+        [
+            (IMPORTS, imports.bytes),
+            custom("hd.code.starts", [2, 29, 11]),
+            custom("hd.lines", [1, 2, 2, 3, 5, 4, 9]),
+        ]
+
+    # `hd.positions`: `texts`, then `rest`.
+    fn placed(texts: List[string], rest: List[u8]) -> Section:
+        let mut w = Writer {}
+        w.len(texts.len())
+        for text in texts:
+            w.text(text)
+        w.bytes.extend(rest)
+        custom(POSITIONS, w.bytes)
+
+    # Function 2 with the lines 4 and 7, then no inlined frames, then two
+    # operations at a default type, the first with a local.
+    fn whole() -> List[Section]:
+        rest := [1u8, 2, 0, 1, 2, 8, 6, 0, 2, 2, 0, 3, 2, 1, 0]
+        let mut sections = module()
+        sections.push(placed(["src/main.hd", "app.main.f", "i"], rest))
+        sections
+
+    fn shown(trace: &Trace) -> string:
+        lines := trace.lines(fn(frame): .Some((frame.file, frame.line)))
+        [for line in lines if !line.starts_with("note") => line].join(", ")
+
+    it_each("lands on the greatest row at or below a frame", [
+        # An imported function, and one without rows.
+        ([(0, 0), (1, 33)], ""),
+        ([(2, 39)], ""),
+        ([(2, 42)], ""),
+        ([(2, 43)], "src/main.hd:4 app.main.f"),
+        ([(2, 46), (9, 46)], "src/main.hd:4 app.main.f"),
+        ([(2, 49), (2, 43)], "src/main.hd:7 app.main.f, src/main.hd:4 app.main.f"),
+    ], body=fn!(row: (List[RawFrame], string)):
+        let mut table = line_table(&whole()).unwrap()
+        assert_equal(shown(&table.trace(&row._0)), row._1)
+    )
+
+    it("says which type at the panic's site is a default"):
+        let mut table = line_table(&whole()).unwrap()
+        assert_equal(table.trace(&[(1, 30), (2, 43)]).fallback, .Some(.Some("i")))
+        assert_equal(table.trace(&[(2, 48), (2, 43)]).fallback, .Some(.None))
+        assert_equal(table.trace(&[(1, 30)]).fallback, .None)
+
+    it("reports an inlined row as the callee, then the call"):
+        # Function 2 with the line 4 twice, and one frame before its row 1.
+        rest := [1u8, 2, 0, 1, 2, 8, 0, 1, 2, 1, 1, 2, 3, 12]
+        texts := ["src/main.hd", "app.main.f", "<std>/t.hd", "std.t.g"]
+        let mut sections = module()
+        sections.push(placed(texts, rest))
+        trace := line_table(&sections).unwrap().trace(&[(2, 48), (2, 43)])
+        found := shown(&trace)
+        assert_equal(
+            found,
+            "<std>/t.hd:12 std.t.g, src/main.hd:4 app.main.f, ... frame repeated 1 more time",
+        )
+        assert_equal(trace.fallback, .None)
+
+    it("leaves out a frame that nothing resolves"):
+        # Function 2 with the lines 0 and 7.
+        let mut sections = module()
+        sections.push(placed(["a.hd", "f"], [1, 2, 0, 1, 2, 0, 14]))
+        let mut table = line_table(&sections).unwrap()
+        assert_equal(shown(&table.trace(&[(2, 43), (2, 48)])), "a.hd:7 f")
+        # No positions at all.
+        let mut bare = line_table(&module()).unwrap()
+        assert_equal(bare.trace(&[(2, 43)]).frames, [])
+        let mut none = line_table(&[]).unwrap()
+        assert_equal(none.trace(&[(0, 9)]).frames, [])
+
+    # A stack that ran out has many frames of few functions.
+    it("reads a function once, and only those that a panic passes"):
+        let mut table = line_table(&whole()).unwrap()
+        trace := table.trace(&List::filled(20000, (2, 43)))
+        assert_equal((trace.frames.len(), trace.order.len()), (1, 20000))
+        assert_equal(table.seen.len(), 1)
+        let mut unread = line_table(&whole()).unwrap()
+        _ := unread.trace(&[(1, 30)])
+        assert_equal(unread.seen.len(), 0)
+
+    it("refuses a table that is cut short or names what it has not"):
+        for i in 1..4:
+            let (_, bytes) = whole()[i].clone()
+            let mut r = reader(bytes.clone())
+            _ := text(&mut r)
+            for n in r.pos() + 1..bytes.len():
+                let mut sections = whole()
+                sections[i] = (CUSTOM, bytes.slice(0, n))
+                # A list at the end may be left out.
+                if i < 3 || n < bytes.len() - 8:
+                    assert(line_table(&sections).is_err(), "$i $n")
+        for rest in [[1u8, 2, 0, 3, 0], [1, 2, 3, 0, 0], [0, 0, 1, 2, 0, 4]]:
+            let mut sections = module()
+            sections.push(placed(["a", "b", "c"], rest.clone()))
+            assert(line_table(&sections).is_err(), "${debug(rest)}")
+        # A count far past the end takes no time and no memory.
+        far := custom("hd.lines", [255, 255, 255, 255, 255, 255, 255, 255, 127])
+        assert(line_table(&[far]).is_err())
+
+    it("names functions, where the positions' name wins"):
+        let mut named = Writer {}
+        named.len(3)
+        for (f, name) in [(0u32, "m.f"), (1, "g"), (2, "app/main/f#0")]:
+            named.number(f)
+            named.text(name)
+        let mut standard = Writer {}
+        standard.bytes.extend([0, 2, 1, 65, 1])
+        standard.len(named.bytes.len())
+        standard.bytes.extend(named.bytes.clone())
+        for section in [custom("name", standard.bytes), custom("hd.names", named.bytes)]:
+            let mut sections = module()
+            sections.push(section)
+            plain := defined_names(&sections).unwrap()
+            assert_equal(plain, { 0: "g", 1: "app/main/f#0" })
+            sections.push(placed(["main.hd", "hot"], [1, 2, 0, 1, 2, 2, 2]))
+            assert_equal(defined_names(&sections).unwrap(), { 0: "g", 1: "hot" })

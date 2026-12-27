@@ -9,8 +9,9 @@ use std::sync::{Mutex, PoisonError};
 use hd_base::wire::Writer;
 use hd_driver::diagnostics::encode;
 pub(crate) use hd_driver::diagnostics::{Diag, Edit, Fix, from_output, quote};
-use hd_run::frames::{LineTable, RawFrame};
+use hd_run::RawFrame;
 
+use crate::asked::build::put_sections;
 use crate::stage_jobs::Jobs;
 
 /// Renames the files of diagnostics and their fix-its, as a package with
@@ -36,6 +37,13 @@ const LINES: u8 = 0;
 const SUMMARY: u8 = 1;
 const FRAMES: u8 = 2;
 const NAMES: u8 = 3;
+#[cfg(feature = "wasmtime")]
+const DEFINED: u8 = 4;
+
+/// The sections that name a panic's frames.
+const LINE_TABLE: [&str; 2] = ["hd.lines", "hd.positions"];
+/// The sections that name functions.
+pub(crate) const FUNCTION_NAMES: [&str; 3] = ["name", "hd.names", "hd.positions"];
 
 /// The program that words this command's report, `selfhost/src/diag`,
 /// started by the first thing to report.
@@ -61,21 +69,46 @@ fn answer(job: Writer) -> Result<Vec<u8>, String> {
 }
 
 /// Names each function of `wasm` in its `name` section
-/// (`selfhost/src/diag/function_names.hd`), one of `names` by that.
+/// (`selfhost/src/diag/function_names.hd`), one of `names` by that, and
+/// another by the module's sections `naming`.
 ///
 /// cost: the names, and those sections, once each way.
-pub(crate) fn name_functions(wasm: &mut Vec<u8>, names: &[(u32, &str)]) -> Result<(), String> {
+pub(crate) fn name_functions(
+    wasm: &mut Vec<u8>,
+    naming: &[&str],
+    names: &[(u32, &str)],
+) -> Result<(), String> {
     let mut job = job(NAMES);
     // Its imports and its functions' types.
-    let sections = hd_run::sections_of(wasm, &[2, 3], &["name"])?;
-    crate::asked::build::put_sections(&mut job, &sections);
+    let sections = hd_run::sections_of(wasm, &[2, 3], naming)?;
+    put_sections(&mut job, &sections);
     job.len_of(names);
     for (index, name) in names {
         job.u32(*index);
         job.str(name);
     }
-    hd_run::frames::set_names(wasm, &answer(job)?);
+    let section = answer(job)?;
+    hd_run::cut_section(wasm, "name");
+    wasm.extend(section);
     Ok(())
+}
+
+/// The names of the functions with a body in `wasm`, or in the metadata of a
+/// native image, each by its place among them, as an engine's profiler knows
+/// them.
+///
+/// cost: the sections that name functions, once each way.
+#[cfg(feature = "wasmtime")]
+pub(crate) fn defined_names(wasm: &[u8]) -> Result<hd_base::HashMap<u32, String>, String> {
+    let mut job = job(DEFINED);
+    put_sections(&mut job, &hd_run::sections_of(wasm, &[2], &FUNCTION_NAMES)?);
+    let answer = answer(job)?;
+    let mut r = hd_base::wire::Reader::new(&answer);
+    let names = (0..r.count())
+        .map(|_| (r.u32(), r.str().to_owned()))
+        .collect();
+    crate::asked::whole(&r)?;
+    Ok(names)
 }
 
 fn job(kind: u8) -> Writer {
@@ -84,51 +117,34 @@ fn job(kind: u8) -> Writer {
     job
 }
 
-/// Writes what `table` says of the panic whose trap has the frames `trap`
-/// (`read_trace` of `selfhost/src/diag/trace.hd`).
+/// What names the frames of a panic in `wasm`, whose line table is in it
+/// or, in part, in the section `beside` it (`line_table` of
+/// `selfhost/src/diag/line_table.hd`).
 ///
-/// cost: a step for each frame, and the text of each distinct one.
-pub(crate) fn put_trace(w: &mut Writer, table: &LineTable, trap: &[RawFrame]) {
-    let mut places = hd_base::HashMap::default();
-    let mut frames = Writer::default();
-    let resolved = table.resolved(trap);
-    let order: Vec<u32> = (resolved.iter())
-        .map(|frame| {
-            let next = u32::try_from(places.len()).unwrap_or(u32::MAX);
-            *places.entry(frame).or_insert_with(|| {
-                let (file, name, line) = frame;
-                frames.str(file);
-                frames.str(name);
-                frames.u32(*line);
-                next
-            })
-        })
-        .collect();
-    w.u32(u32::try_from(places.len()).unwrap_or(u32::MAX));
-    w.bytes.extend(frames.bytes);
-    w.len_of(&order);
-    for at in order {
-        w.u32(at);
-    }
-    match table.fallback(trap) {
-        None => w.u8(0),
-        Some(None) => w.u8(1),
-        Some(Some(local)) => {
-            w.u8(2);
-            w.str(local);
-        }
-    }
+/// cost: those sections, once.
+pub(crate) fn line_table(wasm: &[u8], beside: &[u8]) -> Result<Vec<u8>, String> {
+    let mut sections = hd_run::line_sections(wasm, &LINE_TABLE)?;
+    let beside = [b"\0asm\x01\0\0\0", beside].concat();
+    sections.extend(hd_run::line_sections(&beside, &LINE_TABLE)?);
+    let mut table = Writer::default();
+    put_sections(&mut table, &sections);
+    Ok(table.bytes)
 }
 
 /// The lines of a program's panic, from the positions in its module; none for
 /// a module without them.
 pub(crate) fn frame_lines(wasm: &[u8], trap: &[RawFrame]) -> String {
-    let table = match LineTable::parse(wasm) {
+    let table = match line_table(wasm, &[]) {
         Ok(table) if !trap.is_empty() => table,
         _ => return String::new(),
     };
     let mut frames = job(FRAMES);
-    put_trace(&mut frames, &table, trap);
+    frames.bytes.extend(table);
+    frames.len_of(trap);
+    for (function, offset) in trap {
+        frames.u32(*function);
+        frames.u32(*offset);
+    }
     told(frames, String::new)
 }
 

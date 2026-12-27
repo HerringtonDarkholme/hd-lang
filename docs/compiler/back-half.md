@@ -118,7 +118,7 @@ are `selfhost/src/mono`'s, and layouts `selfhost/src/emit/layout.hd`'s.
 | `hd_opt` | the pipelines and the body passes (crates/hd_opt/DESIGN.md) |
 | `hd_host_abi` | the host ABI description: traits, methods, codecs, wait flags, host primitive imports |
 | `hd_wasm` | linear-memory emission with `wasm-encoder`, runtime helpers, the linker |
-| `hd_run` | engine-independent runtime pieces: panic frames, import checks |
+| `hd_run` | engine-independent runtime pieces: a module's sections, grants, import checks |
 | `hd_run_wasmtime` | the wasmtime engine, providers of the default profile, the in-process module cache and the `clpack` code cache |
 | `hd_web` | the compiler in the playground's worker |
 
