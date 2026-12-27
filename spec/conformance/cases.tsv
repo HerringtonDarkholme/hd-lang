@@ -1560,6 +1560,7 @@ lang/references/moves/a-bang-body-with-no-point-frees-its-cell.hd	runtime	accept
 lang/references/moves/a-field-moved-on-one-path-only-is-released-on-the-others.hd	runtime	accept	lang/13-values-and-references.md#r-ref.move.field
 lang/references/moves/a-new-list-moved-on-one-path-only-is-released-on-the-others.hd	runtime	accept	lang/13-values-and-references.md#r-ref.move.sites
 lang/references/moves/an-element-copied-out-outlives-a-move-of-its-list.hd	runtime	accept	lang/13-values-and-references.md#r-ref.move.sites
+lang/references/moves/a-part-is-read-before-a-later-operand-moves-the-whole.hd	runtime	accept	lang/13-values-and-references.md#r-ref.move.sites
 std/time/clock/a-reference-to-a-captured-copy-outlives-the-closure-that-suspended.hd	runtime	accept	std/time.md#r-std-time.clock.sleep
 lang/data/construction-and-access/copy-update-evaluation-order.hd	runtime	accept	lang/08-data-and-enums.md#copy-update-literals
 lang/data/construction-and-access/copy-update-source-type-mismatch.hd	type	reject	lang/04-type-system.md#r-types.assign.mismatch
