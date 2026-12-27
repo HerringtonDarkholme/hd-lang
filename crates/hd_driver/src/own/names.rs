@@ -96,7 +96,7 @@ impl Env<'_> {
             vec![Name::default(); part.len()]
         });
         if let Some(all) = &self.run.summaries {
-            lock(&all.nodes).extend(made.iter().zip(part).map(|(name, &n)| (name.id, n)));
+            all.name(made.iter().zip(part).map(|(name, &n)| (name.id, n)));
         }
         lock(&self.run.instance_names).extend(part.iter().copied().zip(made));
     }

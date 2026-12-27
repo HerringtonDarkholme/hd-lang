@@ -42,7 +42,7 @@ use pkg.mono.remote.{interface, served, type_number}
 use pkg.mono.rows.open_row
 use pkg.mono.std_items.{Printed, StdItems, absolute, bridge, crosses_by, dotted, std_items}
 use pkg.mono.scanning.Scanning
-use pkg.mono.scans.read_scans
+use pkg.mono.scans.{Scanned, read_scans}
 use pkg.mono.trace.Trace
 use pkg.mono.type_depth.{Depths, depths}
 use pkg.mono.value.Defaults
@@ -65,7 +65,7 @@ use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.{ConstValue, EMPTY_LIST, F32, F64, POISON, Pool}
 use pkg.types.sealed.SealedTraits
 use pkg.types.show.const_literal
-use pkg.types.wire.{Reader, TableWriter, Tables, writer}
+use pkg.types.wire.{Reader, TableWriter, Tables, reader, writer}
 
 ## What the build says once, and std's items that its collection names.
 pub struct Start:
@@ -104,6 +104,10 @@ pub struct Asked:
     depths: *mut Depths
     # What the scans of an instance's sub-bodies ask for (`pkg.mono.scans`).
     traces: *mut Map[(u32, u32, u32), *Trace]
+    # The same of its exclusive copy, with the number of that body, which few
+    # instances' calls run: as it was sent until a scan asks, and then read.
+    sent_copies: *mut Map[Item, (u32, Reader)]
+    copy_traces: *mut Map[(u32, u32, u32), (u32, *Trace)]
     # The instances whose scan has what it starts with.
     begun: *mut Set[Item]
     # The body of an instance whose scans are here in place of it.
@@ -124,9 +128,9 @@ pub struct Asked:
 # can take by value, and that its exclusive copy can.
 @derive(Clone)
 struct Copies:
-    relies: u64
-    takes: u64
-    exclusive_takes: u64
+    relies: u64 = 0
+    takes: u64 = 0
+    exclusive_takes: u64 = 0
 
 # What the bodies of one answer name: declarations, and trait methods of
 # implementations chosen for them.
@@ -224,7 +228,7 @@ pub fn asked(
     folds: *dyn FactFolds,
     scanning: (*Scanning)?,
 ) -> Asked?:
-    let (mut r, _) = build.ask("c_start", &build.tables(), &[])
+    let (mut r, _) = build.ask("start", &build.tables(), &[])
     let .Some(tables) = build.read(&mut r) else:
         build.decline("what a collection starts from")
         return .None
@@ -265,6 +269,8 @@ pub fn over(
         nodes: box({}),
         depths: box(depths()),
         traces: box({}),
+        sent_copies: box({}),
+        copy_traces: box({}),
         begun: box(Set::new()),
         absent: box(unsent()),
         checked: box({}),
@@ -345,30 +351,56 @@ impl Asked:
                 self.failed("a body")
                 .None
 
-    # Keeps what the scans of `at`'s body ask for, and adds the declarations
-    # that they name to `called` and the defaults whose bodies playing them
-    # reads to `defaults`.
+    # The traces that `r` holds next, each by its sub-body, whose declarations
+    # are added to `called`.
+    fn read_traces(&self, r: &mut Reader, called: &mut Called) -> List[(u32, *Trace)]:
+        let mut pool = self.build.pool
+        let mut paths = self.build.paths
+        let .Some((scans, types)) = read_scans(r, &mut *pool, &mut *paths) else:
+            self.failed("what a scan asked for")
+            return []
+        for (_, trace) in &scans:
+            for def in &trace.defs:
+                if self.build.held(*def).is_none():
+                    called.defs.push(*def)
+        for t in types:
+            self.named_in(t, called)
+        [for (sub, trace) in scans => (sub, box(trace))]
+
+    # Keeps what the scans of `at`'s body ask for, and adds the instances whose
+    # copies their calls may run to `callees` and the defaults whose bodies
+    # playing them reads to `defaults`.
     fn keep_traces(
         &self,
         r: &mut Reader,
         at: Item,
         called: &mut Called,
+        callees: &mut List[Item],
         defaults: &mut List[Item],
     ) -> void:
-        let mut pool = self.build.pool
-        let mut paths = self.build.paths
-        let .Some((scans, types)) = read_scans(r, &mut *pool, &mut *paths) else:
-            self.failed("what a scan asked for")
-            return
         let mut traces = self.traces
-        for (sub, trace) in scans:
-            for def in &trace.defs:
-                if self.build.held(*def).is_none():
-                    called.defs.push(*def)
+        for (sub, trace) in self.read_traces(r, called):
+            self.offered(&*trace, callees)
             defaults.extend([for def in &trace.defaults => (*def, EMPTY_LIST)])
-            traces[(at._0, at._1, sub)] = box(trace)
-        for t in types:
-            self.named_in(t, called)
+            traces[(at._0, at._1, sub)] = trace
+
+    # What the scan of `sub` of the exclusive copy of `def` at `args` asks for,
+    # and that body's number.
+    fn copy_trace(&self, def: u32, args: u32, sub: u32) -> (u32, *Trace)?:
+        let mut traces = self.copy_traces
+        let mut sent = self.sent_copies
+        match sent.remove(&(def, args)):
+            .Some((held, r)) =>
+                let mut r = r
+                let mut called = Called {}
+                let mut callees: List[Item] = []
+                for (own, trace) in self.read_traces(&mut r, &mut called):
+                    self.offered(&*trace, &mut callees)
+                    traces[(def, args, own)] = (held, trace)
+                self.meet(called)
+                self.learn_copies(&callees)
+            .None => pass
+        traces.get(&(def, args, sub)).copied()
 
     # Adds the declaration of `t` that a layout or a selection reads.
     fn named_in(&self, t: u32, called: &mut Called) -> void:
@@ -430,6 +462,7 @@ impl Asked:
         # The defaults of omitted arguments, which are read where they are
         # omitted.
         let mut own: List[Item] = []
+        let mut callees: List[Item] = []
         if scanned:
             let .Some(tables) = self.build.read(&mut r) else:
                 self.failed("what a scan starts with")
@@ -442,6 +475,7 @@ impl Asked:
             let mut begun = self.begun
             for at in &wanted:
                 begun.insert(*at)
+            let mut sent_copies = self.sent_copies
             let mut came: Set[Item] = Set::new()
             for _ in 0..r.count():
                 at := wanted[usize(r.u32())]
@@ -450,7 +484,11 @@ impl Asked:
                     nodes[at] = .Traced(held)
                 came.insert(at)
                 called.defs.push(at._0)
-                self.keep_traces(&mut r, at, &mut called, &mut own)
+                copy := r.u32()
+                let mut scans = reader(r.blob())
+                self.keep_traces(&mut scans, at, &mut called, &mut callees, &mut own)
+                if copy != NONE && !scans.at_end():
+                    sent_copies[at] = (copy, scans)
             # Those have no body in the answer.
             wanted.retain(fn(at): !came.contains(at))
         let mut checked = self.checked
@@ -477,6 +515,7 @@ impl Asked:
         for k in before..self.build.told.len():
             self.named_in(self.build.told.types()[k], &mut called)
         self.meet(called)
+        self.learn_copies(&callees)
         if scanned:
             # An instance no pass changed is its item's own body. An
             # intrinsic's is a placeholder, which nothing reads.
@@ -521,21 +560,40 @@ impl Asked:
             _ => bug("`$kind` gave no body")
 
     fn copies_of(&self, def: u32, args: u32) -> Copies:
-        match self.copies.get(&(def, args)):
-            .Some(known) => return known.clone()
-            .None => pass
+        at := (def, args)
+        self.learn_copies(&[at])
+        self.copies.get(&at).unwrap_or(&Copies {}).clone()
+
+    # What the copies of each of `callees` rely on, by one question for those
+    # that no earlier one took.
+    fn learn_copies(&self, callees: &List[Item]) -> void:
+        let mut copies = self.copies
+        let mut wanted: List[Item] = []
+        for at in callees:
+            if !copies.contains_key(at):
+                copies[*at] = Copies {}
+                wanted.push(*at)
+        if wanted.is_empty():
+            return
         let mut q = self.question()
-        q.def(def)
-        q.list(args)
+        for (def, args) in &wanted:
+            q.def(def)
+            q.list(args)
         let mut r = q.ask("c_copies")
-        relies := read_mask(&mut r)
-        let (takes, exclusive_takes) = read_takes(&mut r)
+        for at in wanted:
+            relies := read_mask(&mut r)
+            let (takes, exclusive_takes) = read_takes(&mut r)
+            copies[at] = Copies { relies, takes, exclusive_takes }
         if !r.ok():
             self.failed("a call's loans")
-        found := Copies { relies, takes, exclusive_takes }
-        let mut copies = self.copies
-        copies[(def, args)] = found.clone()
-        found
+
+    # Those that the calls of `trace` offer something.
+    fn offered(&self, trace: &Trace, into: &mut List[Item]) -> void:
+        let mut k: usize = 0
+        while k < trace.offers.len():
+            let (def, args) = (usize(trace.offers[k]), usize(trace.offers[k + 1]))
+            into.push((trace.defs[def], trace.lists[args]))
+            k += 2
 
     # The prelude's name of `def`, which a program cannot give another
     # declaration.
@@ -896,7 +954,10 @@ impl ProgramEnv for Asked:
             .Some(.Failed(error)) => .Err(.Driver(error))
             _ => .Ok(.None)
 
-    fn trace(&self, def: u32, args: u32, sub: u32) -> (Held, *Trace)?:
+    fn trace(&self, def: u32, args: u32, sub: u32, copied: bool) -> (Held, *Trace)?:
+        if copied:
+            let (held, trace) = self.copy_trace(def, args, sub)?
+            return .Some((Held { body: self.absent, held }, trace))
         trace := *self.traces.get(&(def, args, sub))?
         held := match self.nodes.get(&(def, args)):
             .Some(.Traced(held)) => held
@@ -1082,7 +1143,7 @@ impl Asked:
         scanning := self.scanning
         self.folds.written(b, args, reader, fn(b: *Body) -> List[u8]:
             match scanning:
-                .Some(own) => own.of(b, args, [], true)
+                .Some(own) => own.of(Scanned { item: b.item, args, body: b, written: true }, .None)
                 .None => []
         )
 

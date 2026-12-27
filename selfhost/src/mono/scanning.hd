@@ -36,29 +36,26 @@ pub fn scanning(build: &Build, pipeline: *Pipeline) -> Scanning:
     }
 
 impl Scanning:
-    ## What the scans of `body`, its item's instance at `args`, ask for, as a
-    ## build stores them; empty where no scan of it can be kept. It is the code
-    ## of the generic local functions `subs`, or of its item with none.
-    ## `written`: the compiler wrote it.
-    pub fn of(&self, body: *Body, args: u32, subs: List[usize], written: bool) -> List[u8]:
+    ## What the scans of `code` ask for, as a build stores them, and after it the
+    ## same of its item's exclusive `copy`, given with what that relies on. Empty
+    ## where no scan of `code` can be kept.
+    pub fn of(&self, code: Scanned, copy: (u64, *Body)?) -> List[u8]:
+        let mut code = code
+        code.closed = self.closed(code.item, code.args)
+        let mut out = self.asked(&code)
+        match copy:
+            .Some((relies, body)) if !out.is_empty() =>
+                code.body = body
+                code.relies = relies
+                out.append(&mut self.asked(&code))
+            _ => pass
+        out
+
+    # The scans of `code` as they are stored; empty where none is kept.
+    fn asked(&self, code: &Scanned) -> List[u8]:
         build := &self.build
         env := box(over(build, self.pipeline, box(NoFolds {}), self.std(), .None))
-        found := scans(
-            build.pool,
-            build.paths,
-            env,
-            env,
-            build.wasm64,
-            self.known,
-            &Scanned {
-                item: body.item,
-                args,
-                body,
-                subs,
-                closed: self.closed(body.item, args),
-                written,
-            },
-        )
+        found := scans(build.pool, build.paths, env, env, build.wasm64, self.known, code)
         if found.is_empty():
             return []
         write_scans(&found, &*build.pool, &*build.paths).unwrap_or([])

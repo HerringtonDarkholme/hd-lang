@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 
 use hd_base::wire::{Reader, Writer};
 use hd_base::{Hash128, HashMap, StableHasher};
+use hd_tir::u32_of;
 
 use super::Node;
 use super::kept::KeptBody;
@@ -32,6 +33,20 @@ pub(crate) enum Fact {
     /// What a call of it does as the inliner reads it: never partial, unlike
     /// [`Kind::Memory`].
     Effects,
+}
+
+impl Fact {
+    /// The kinds up to `Lent` are the summary's; no job tells another.
+    const PLACES: usize = 4 + Kind::Lent as usize;
+
+    fn place(self) -> usize {
+        match self {
+            Self::View => 0,
+            Self::Takes => 1,
+            Self::Effects => 2,
+            Self::Read(kind) => 3 + kind as usize,
+        }
+    }
 }
 
 /// What the passes over an instance tell of it, in the job's order.
@@ -63,63 +78,129 @@ impl Summary {
     }
 }
 
-/// The facts of a run. Type checking never reads them.
+/// What is known of one instance.
 #[derive(Default)]
-pub(crate) struct Summaries {
-    facts: Mutex<HashMap<(Node, Fact), Section>>,
-    /// Each body after the passes in exclusive mode (`sub_flags::EXCLUSIVE`),
+struct Told {
+    /// By [`Fact::place`], each with the hash that a stored read of it is
+    /// compared with, once one asked.
+    facts: [Option<(Section, Option<Hash128>)>; Fact::PLACES],
+    /// The body after the passes in exclusive mode (`sub_flags::EXCLUSIVE`),
     /// where they would borrow through a `&T` or `&mut T` parameter across a
     /// call that may write (#1118). Collection gives it to the calls whose
     /// arguments stage 7 keeps exclusive (`pkg.mono.exclusive.exclusive_args`).
-    copies: Mutex<HashMap<Node, Arc<KeptBody>>>,
-    /// The named instances, by their names ([`Env::name`]): a
-    /// stored component's recorded read names its callee so (`reads`).
-    pub(super) nodes: Mutex<HashMap<Hash128, Node>>,
+    copy: Option<Arc<KeptBody>>,
 }
+
+impl Told {
+    fn set(&mut self, fact: Fact, told: Section) {
+        debug_assert!(fact.place() < Fact::PLACES, "a summary has no such fact");
+        if let Some(held) = self.facts.get_mut(fact.place()) {
+            *held = Some((told, None));
+        }
+    }
+
+    fn get(&self, fact: Fact) -> Option<Section> {
+        let (told, _) = self.facts.get(fact.place())?.as_ref()?;
+        Some(told.clone())
+    }
+}
+
+/// The instances of a run, each at one place in `told`.
+#[derive(Default)]
+struct Table {
+    told: Vec<Told>,
+    nodes: HashMap<Node, u32>,
+    /// By their names ([`Env::name`]): a stored component's recorded read
+    /// names its callee so (`reads`).
+    names: HashMap<Hash128, u32>,
+}
+
+impl Table {
+    fn place(&mut self, node: Node) -> u32 {
+        let next = u32_of(self.told.len());
+        let place = *self.nodes.entry(node).or_insert(next);
+        if place == next {
+            self.told.push(Told::default());
+        }
+        place
+    }
+
+    fn of(&mut self, node: Node) -> &mut Told {
+        let place = self.place(node);
+        &mut self.told[place as usize]
+    }
+
+    fn known(&self, node: Node) -> Option<&Told> {
+        self.told.get(*self.nodes.get(&node)? as usize)
+    }
+}
+
+/// The facts of a run. Type checking never reads them.
+#[derive(Default)]
+pub(crate) struct Summaries(Mutex<Table>);
 
 impl Summaries {
     pub(crate) fn get(&self, node: Node, fact: Fact) -> Option<Section> {
-        lock(&self.facts).get(&(node, fact)).cloned()
+        lock(&self.0).known(node)?.get(fact)
     }
 
     pub(crate) fn tell(&self, node: Node, fact: Fact, told: Section) {
-        lock(&self.facts).insert((node, fact), told);
+        lock(&self.0).of(node).set(fact, told);
+    }
+
+    /// Notes what `nodes` are called across builds.
+    pub(super) fn name(&self, nodes: impl Iterator<Item = (Hash128, Node)>) {
+        let mut table = lock(&self.0);
+        for (name, node) in nodes {
+            let place = table.place(node);
+            table.names.insert(name, place);
+        }
     }
 
     /// The effects of `nodes`, all as they are at one moment: those of a call
     /// cycle come and are read together, so that a job never has some of its
     /// members alone.
     pub(crate) fn effects_of(&self, nodes: &[Node]) -> Vec<Option<Section>> {
-        let facts = lock(&self.facts);
-        let told = nodes.iter().map(|&node| facts.get(&(node, Fact::Effects)));
-        told.map(Option::<&Section>::cloned).collect()
+        let table = lock(&self.0);
+        let told = nodes
+            .iter()
+            .map(|&node| table.known(node)?.get(Fact::Effects));
+        told.collect()
     }
 
     /// Keeps the effects that one search found, at one moment.
     pub(crate) fn effects_found(&self, found: Vec<(Node, Section)>) {
-        let found = found.into_iter();
-        lock(&self.facts).extend(found.map(|(node, told)| ((node, Fact::Effects), told)));
+        let mut table = lock(&self.0);
+        for (node, told) in found {
+            table.of(node).set(Fact::Effects, told);
+        }
     }
 
     /// Records what the passes made of `node`.
     pub(super) fn keep(&self, node: Node, summary: Summary, copy: Option<KeptBody>) {
-        let told = Summary::FACTS.into_iter().zip(summary.0);
-        lock(&self.facts).extend(told.map(|(fact, told)| ((node, fact), told)));
+        let mut table = lock(&self.0);
+        let of = table.of(node);
+        for (fact, told) in Summary::FACTS.into_iter().zip(summary.0) {
+            of.set(fact, told);
+        }
         if let Some(copy) = copy {
-            lock(&self.copies).insert(node, Arc::new(copy));
+            of.copy = Some(Arc::new(copy));
         }
     }
 
     pub(crate) fn copy(&self, node: Node) -> Option<Arc<KeptBody>> {
-        lock(&self.copies).get(&node).cloned()
+        lock(&self.0).known(node)?.copy.clone()
     }
 
     /// The answer of query `kind` of the instance named `id`, as the facts
-    /// are now: what a stored ask is compared with.
+    /// are now: what a stored ask is compared with. Cost: one lookup, and the
+    /// first ask of a fact hashes it.
     pub(super) fn answer(&self, kind: Kind, id: Hash128) -> Hash128 {
-        let node = lock(&self.nodes).get(&id).copied();
-        let told = node.and_then(|node| self.get(node, Fact::Read(kind)));
-        answer(told.as_ref())
+        let mut table = lock(&self.0);
+        let place = table.names.get(&id).copied();
+        let told = place.and_then(|place| table.told.get_mut(place as usize));
+        let fact = told.and_then(|told| told.facts.get_mut(Fact::Read(kind).place())?.as_mut());
+        fact.map_or_default(|(told, hash)| *hash.get_or_insert_with(|| answer(Some(told))))
     }
 }
 

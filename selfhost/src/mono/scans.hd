@@ -16,6 +16,7 @@ use pkg.mono.links.end_traces
 use pkg.mono.program.Collected
 use pkg.mono.scan.scan_instance
 use pkg.mono.trace.Trace
+use pkg.mono.value.{Defaults, exclusive}
 use pkg.tir.body.Body
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.{EMPTY_LIST, Pool}
@@ -27,11 +28,14 @@ pub struct Scanned:
     pub args: u32
     pub body: *Body
     ## Its own code: 0, or the generic local functions that it is the code of.
-    pub subs: List[usize]
+    pub subs: List[usize] = []
     ## The depth of the deepest type its item's source body writes closed.
-    pub closed: u32
+    pub closed: u32 = 0
     ## Whether the compiler wrote it, which then has no source.
     pub written: bool
+    ## What the item's exclusive copy relies on, where `body` is that copy's; 0
+    ## for the plain one.
+    pub relies: u64 = 0
 
 ## What the scans of a build's bodies share, which no edit of the program
 ## changes: whether each of std's functions tells a `&mut` from a `&`, and
@@ -54,6 +58,7 @@ pub fn scans(
     let mut cx = new_cx(pool, paths, env, planner, wasm64)
     cx.asks = true
     cx.closed[of.item] = of.closed
+    cx.relies = of.relies
     let mut known = known
     cx.observed = replace(&mut known.observed, {})
     cx.shared = replace(&mut known.shared, {})
@@ -63,9 +68,10 @@ pub fn scans(
     let mut subs = [for s in &of.subs => u16(*s)]
     if subs.is_empty():
         subs.push(0)
+    let marks: Defaults = if of.relies == 0: [] else: [exclusive()]
     for sub in subs:
         # ruled out: a limit, which such a scan leaves to its player.
-        _ := cx.push(of.item, .Body(sub), of.args, NONE)
+        _ := cx.push_specialized(of.item, .Body(sub), of.args, &[], &marks, NONE)
     let id: u32 = 0
     while usize(id) < cx.out.table.len():
         k := usize(id)
@@ -73,6 +79,8 @@ pub fn scans(
             cx.out.table.item[k] == of.item
             && cx.out.table.args[k] == of.args
             && cx.out.table.sub[k] != .Adapter
+            # A copy may call the plain body.
+            && cx.out.table.defaults[k].len() == marks.len()
         ):
             cx.out.bodies[id] = own
             _ := scan_instance(&mut cx, id)
@@ -115,8 +123,9 @@ pub fn write_scans(scans: &List[(u32, Trace)], pool: &Pool, paths: &Paths) -> Li
         w.len(trace.lists.len())
         for l in &trace.lists:
             w.u32(t.list(pool, paths, *l)?)
-        w.len(trace.words.len())
-        w.words(&trace.words)
+        for column in [&trace.offers, &trace.words]:
+            w.len(column.len())
+            w.words(column)
         nodes.len(trace.nodes.len())
         nodes.words(&trace.nodes)
     let mut asks = writer()
@@ -145,6 +154,7 @@ pub fn read_scans(
         trace.defaults = defs(&mut asks, &t)
         trace.types = [for row in column(&mut asks) => t.ty(row).unwrap_or(NONE)]
         trace.lists = [for row in column(&mut asks) => t.list(row).unwrap_or(EMPTY_LIST)]
+        trace.offers = column(&mut asks)
         trace.words = column(&mut asks)
         trace.nodes = column(&mut nodes)
         out.push((sub, trace))

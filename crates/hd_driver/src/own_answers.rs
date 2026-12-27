@@ -33,9 +33,9 @@ pub(super) struct Member {
 pub(super) struct Decided {
     pub(super) body: Body,
     pub(super) summary: Summary,
-    /// What the scans of `body` ask for (`pkg.mono.scans`), which only the
-    /// stage reads: first without the syntax nodes, and then those. Empty
-    /// where none is kept.
+    /// What the scans of `body`, and then those of `exclusive`, ask for
+    /// (`pkg.mono.scans`), which only the stage reads: of each first without
+    /// the syntax nodes, and then those. Empty where none is kept.
     pub(super) scans: Vec<u8>,
     /// Its exclusive copy, where the summary relies on parameters.
     pub(super) exclusive: Option<Body>,

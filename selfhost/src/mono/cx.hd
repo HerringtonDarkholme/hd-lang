@@ -210,6 +210,8 @@ pub struct Cx:
     ## permissions the body of a function outside std decides on
     ## ([`Cx.classify`]).
     pub observing: Set[Hash128] = Set::new()
+    ## The parameters that the exclusive copy which is scanned alone relies on.
+    pub relies: u64 = 0
     pub shape: Shape
     pub factory_shape: Shape
     pub no_facts: *List[Origin]
@@ -495,20 +497,50 @@ impl Cx:
         .Ok(key)
 
     ## [`Cx.push_specialized`] of the copy of `item`'s body at `args` that
-    ## `defaults` marks, which runs `copy`.
+    ## `defaults` marks, which runs `copy`. `.None`: the exclusive copy, whose
+    ## body is asked for where no trace stands for it ([`Cx.take_copy`]).
     pub fn push_copy(
         &mut self,
         item: u32,
         args: u32,
         defaults: &Defaults,
-        copy: Held,
+        copy: Held?,
         parent: u32,
     ) -> Outcome[Hash128]:
         key := self.push_specialized(item, .Body(0), args, &[], defaults, parent)?
         id := self.ids[&key]
-        if !self.out.bodies.contains_key(&id):
-            self.out.bodies[id] = self.adopt(copy)
+        match copy:
+            .Some(body) if !self.out.bodies.contains_key(&id) =>
+                self.out.bodies[id] = self.adopt(body)
+            _ => pass
         .Ok(key)
+
+    # Whether instance `id` runs code of its item's exclusive copy, and nothing
+    # more of its callers is known to it.
+    fn runs_copy(&self, id: u32) -> bool:
+        k := usize(id)
+        marks := &self.out.table.defaults[k]
+        (
+            self.out.table.known[k].is_empty()
+            && marks.len() == 1
+            && marks[0] == exclusive()
+            && !self.fact_contexts.contains_key(&id)
+        )
+
+    ## Takes the body of instance `id` where it runs its item's exclusive copy
+    ## and has none yet.
+    pub fn take_copy(&mut self, id: u32) -> Outcome[void]:
+        if self.out.bodies.contains_key(&id) || !self.runs_copy(id):
+            return .Ok(())
+        item := self.out.table.item[usize(id)]
+        let .Some(copy) = self.env.exclusive_body(
+            self.pool,
+            item,
+            self.out.table.args[usize(id)],
+        ) else:
+            return bug("an exclusive copy of `${self.env.describe(item)}` with no body")
+        self.out.bodies[id] = self.adopt(copy)
+        .Ok(())
 
     # The stop at a limit (§13.4): the request of `item` at `args` from
     # `parent`, at the instruction being scanned, with the first three
@@ -566,6 +598,9 @@ impl Cx:
     fn own_exclusive(&mut self, b: BodyRef, caller: u32) -> u64:
         if b.body.sub_flags.get(0).unwrap_or(0) & S_EXCLUSIVE == 0:
             return 0
+        # The job that makes a copy scans it before anyone can ask of it.
+        if self.asks:
+            return self.relies
         item := self.out.table.item[usize(caller)]
         args := self.out.table.args[usize(caller)]
         self.env.exclusive_relies(self.pool, item, args).unwrap_or(0)
@@ -593,7 +628,7 @@ impl Cx:
             return .Ok(t)
         exclusively := self.env.exclusive_relies(self.pool, t.item, t.args)
             .is_some_and(fn(relies): relies & ~offer.exclusive == 0)
-        let mut made: (Defaults, Held)? = .None
+        let mut made: (Defaults, Held?)? = .None
         if offer.by_value != 0:
             match self.env.promoted_body(
                 self.pool,
@@ -603,14 +638,12 @@ impl Cx:
                 offer.by_value,
                 offer.held,
             ):
-                .Some((by_value, copy)) => made = .Some(([promoted(by_value)], copy))
+                .Some((by_value, copy)) => made = .Some(([promoted(by_value)], .Some(copy)))
                 .None => pass
         if exclusively:
             match &mut made:
                 .Some((marks, _)) => marks.push(exclusive())
-                .None =>
-                    made = self.env.exclusive_body(self.pool, t.item, t.args)
-                        .map(fn(copy): ([exclusive()], copy))
+                .None => made = .Some(([exclusive()], .None))
         let .Some((marks, copy)) = made else:
             return .Ok(t)
         let mut out = t
@@ -660,7 +693,7 @@ impl Cx:
             return .Ok(.None)
         let .Some(folded) = specialize(own.body, &values, wasm64) else:
             return .Ok(.None)
-        key := self.push_copy(def, inst, &values, Held { body: box(folded) }, parent)?
+        key := self.push_copy(def, inst, &values, .Some(Held { body: box(folded) }), parent)?
         .Ok(.Some(self.instance_target(key, def, args)))
 
     ## What omitted argument default `def` at `args` gives: a constant, or its
@@ -819,9 +852,12 @@ impl Cx:
         item := self.out.table.item[usize(id)]
         args := self.out.table.args[usize(id)]
         runs := !self.lowered(item) || self.out.writes(self.pool, item, args)
-        if self.asks || !self.own_code(id) || !runs:
+        if self.asks || !runs:
             return .None
-        let (held, trace) = self.env.trace(item, args, u32(sub))?
+        copied := !self.out.bodies.contains_key(&id) && self.runs_copy(id)
+        if !copied && !self.own_code(id):
+            return .None
+        let (held, trace) = self.env.trace(item, args, u32(sub), copied)?
         if held.held != NONE && !self.out.bodies.contains_key(&id):
             self.out.bodies[id] = self.adopt(held)
         .Some(trace)

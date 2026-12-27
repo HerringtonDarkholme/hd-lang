@@ -859,7 +859,7 @@ struct ProgramTables {
     /// The nodes that the dev ownership walks reached, or probed the store
     /// for (`own::Run::owned_bottom_up`).
     probed: Mutex<HashSet<own::Node>>,
-    /// What the scans of each body owned in dev ask for
+    /// What the scans of each owned body and of its exclusive copy ask for
     /// (`pkg.mono.scans`), which only the stage reads.
     scans: Mutex<HashMap<own::Node, Arc<[u8]>>>,
     /// The copies that the optimizer's instances share.

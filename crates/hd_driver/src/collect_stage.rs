@@ -327,10 +327,6 @@ impl Env<'_> {
         w: &mut Message<'_>,
     ) -> Option<()> {
         match kind {
-            "c_start" => self.rows(w, |rows| {
-                self.start(rows);
-                Some(())
-            }),
             "c_hosts" => {
                 w.blob(self.run.host_owners());
                 Some(())
@@ -363,8 +359,7 @@ impl Env<'_> {
                 self.rows(w, |rows| rows.types(&types))
             }
             "c_exclusive" => {
-                let node = self.node(t.def(r.u32())?, t.list(r.u32())?);
-                let copy = (self.run.summaries.as_ref()).and_then(|all| all.copy(node));
+                let copy = self.exclusive_copy(t.def(r.u32())?, t.list(r.u32())?);
                 if let Some(copy) = opt(copy, w) {
                     w.u32(1);
                     self.give_held(&copy, given, w)?;
@@ -372,9 +367,11 @@ impl Env<'_> {
                 Some(())
             }
             "c_copies" => {
-                let node = self.node(t.def(r.u32())?, t.list(r.u32())?);
-                w.blob(&self.fact(node, Fact::Read(Kind::Exclusive)));
-                w.blob(&self.fact(node, Fact::Takes));
+                while !r.at_end() {
+                    let node = self.node(t.def(r.u32())?, t.list(r.u32())?);
+                    w.blob(&self.fact(node, Fact::Read(Kind::Exclusive)));
+                    w.blob(&self.fact(node, Fact::Takes));
+                }
                 Some(())
             }
             "c_lent" => {
@@ -527,10 +524,15 @@ impl Env<'_> {
         lock(&self.p.scans).get(&self.node(def, args)).cloned()
     }
 
+    /// The exclusive copy of an owned instance's body, where it has one.
+    fn exclusive_copy(&self, def: DefId, args: TyList) -> Option<Arc<KeptBody>> {
+        (self.run.summaries.as_ref())?.copy(self.node(def, args))
+    }
+
     /// What the scans of `nodes` start with: the types that the source body
     /// of each of `items` writes; then for those that have their `scans`,
-    /// their place in `nodes`, their body's number, and what the scans ask
-    /// for.
+    /// their place in `nodes`, the numbers of their body and of its exclusive
+    /// copy, or [`NONE`], and what the scans ask for.
     fn give_begun(
         &self,
         nodes: &[Node],
@@ -567,8 +569,11 @@ impl Env<'_> {
                     args => self.instance_body(def, args).ok()?,
                 };
                 rows.count(k);
-                rows.words.u32(body.map_or(NONE, |body| given.hold(body)));
-                rows.words.bytes.extend_from_slice(scans);
+                let copy = self.exclusive_copy(def, args);
+                for body in [body, copy] {
+                    rows.words.u32(body.map_or(NONE, |body| given.hold(body)));
+                }
+                rows.words.blob(scans);
             }
             Some(())
         })
@@ -602,7 +607,8 @@ impl Env<'_> {
     }
 
     /// What the build says once (`pkg.mono.asked.read_start`).
-    fn start(&self, rows: &mut Rows<'_>) {
+    /// Any job may ask: one that refuses a body names a type in its message.
+    pub(super) fn start(&self, rows: &mut Rows<'_>) {
         let run = self.run;
         let names = run.prelude_names();
         rows.count(names.len());
