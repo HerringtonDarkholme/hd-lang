@@ -45,7 +45,7 @@ use pkg.mono.std_items.{Printed, StdItems, absolute, bridge, crosses_by, dotted,
 use pkg.mono.scanning.Scanning
 use pkg.mono.scans.{Scanned, read_scans}
 use pkg.mono.trace.Trace
-use pkg.mono.type_depth.{Depths, depths}
+use pkg.mono.type_depth.{Depths, closed_types, depths}
 use pkg.mono.value.Defaults
 use pkg.opt.pipeline.{F_ARG_PROMOTE, F_FACT_PROOFS, F_PLAN, Pipeline, plan as plan_of}
 use pkg.program.promoted.promoted_copy
@@ -117,7 +117,6 @@ pub struct Asked:
     absent: *Body
     checked: *mut Map[u32, (*Body)?]
     shapes: *mut Map[u32, (*Body)?]
-    closed: *mut Map[u32, List[u32]]
     reprs: *mut Map[u32, u32]
     copies: *mut Map[Item, Copies]
     exclusives: *mut Map[Item, Held?]
@@ -176,9 +175,6 @@ impl Question:
 
 fn defs(r: &mut Reader, t: &Tables) -> List[u32]:
     [for _ in 0..r.count() => t.def(r.u32()).unwrap_or(NONE)]
-
-fn types(r: &mut Reader, t: &Tables) -> List[u32]:
-    [for _ in 0..r.count() => t.ty(r.u32()).unwrap_or(NONE)]
 
 # A column of rows or words.
 fn column(r: &mut Reader) -> List[u32]:
@@ -279,7 +275,6 @@ pub fn over(
         absent: box(unsent()),
         checked: box({}),
         shapes: box({}),
-        closed: box({}),
         reprs: box({}),
         copies: box({}),
         exclusives: box({}),
@@ -441,13 +436,7 @@ impl Asked:
                     far.push(*at)
         near := wanted.len()
         wanted.append(&mut far)
-        let mut items: List[u32] = []
-        if scanned:
-            for list in [next, made]:
-                items.extend([for (def, _) in list if !self.closed.contains_key(&def) => def])
-            items.sort()
-            items.dedup()
-        if wanted.is_empty() && items.is_empty():
+        if wanted.is_empty():
             return
         let mut q = self.question()
         q.flag(scanned)
@@ -456,8 +445,6 @@ impl Asked:
         for (def, args) in &wanted:
             q.def(def)
             q.list(args)
-        for def in &items:
-            q.def(*def)
         before := self.build.told.len()
         let mut r = q.ask("c_nodes")
         let mut nodes = self.nodes
@@ -467,14 +454,9 @@ impl Asked:
         let mut own: List[Item] = []
         let mut callees: List[Item] = []
         if scanned:
-            let .Some(tables) = self.build.read(&mut r) else:
+            if self.build.read(&mut r).is_none():
                 self.failed("what a scan starts with")
                 return
-            let mut closed = self.closed
-            # None for an item whose instances came with their scans.
-            for def in &items:
-                if r.u8() != 0:
-                    closed[*def] = types(&mut r, &tables)
             let mut begun = self.begun
             for at in &wanted:
                 begun.insert(*at)
@@ -729,7 +711,7 @@ impl ProgramEnv for Asked:
         let mut pool = self.build.pool
         let .Some(sig) = raw.sig() else:
             # A default's or a facts body's own; an init takes none.
-            return if raw.typed() && self.bare(def): .Some(raw.params.clone()) else: .None
+            return if raw.typed && self.bare(def): .Some(raw.params.clone()) else: .None
         known := &self.build.known
         wire := known.sealed.wire
         let mut out: List[u32] = []
@@ -939,21 +921,15 @@ impl ProgramEnv for Asked:
             return self.body(def)
         self.source(def)
 
-    fn closed_types(&self, _pool: *mut Pool, def: u32) -> List[u32]:
-        match self.closed.get(&def):
-            .Some(known) => return known.clone()
-            .None => pass
-        let mut q = self.question()
-        q.def(def)
-        let mut r = q.ask("c_closed")
-        found := match self.build.read(&mut r):
-            .Some(t) => types(&mut r, &t)
+    fn closed_types(&self, pool: *mut Pool, def: u32) -> List[u32]:
+        d := self.of(def)
+        if d.arguments == 0 || self.bare(def):
+            return match self.body(def):
+                .Some(b) => closed_types(&*pool, b)
+                .None => []
+        match self.build.body(def):
+            .Some(checked) => closed_types(&*pool, &checked.body)
             .None => []
-        if !r.ok():
-            self.failed("a body's types")
-        let mut closed = self.closed
-        closed[def] = found.clone()
-        found
 
     fn prepare(&self, _pool: *mut Pool, next: &List[Item], made: &List[Item]) -> void:
         self.fetch(next, made, true)

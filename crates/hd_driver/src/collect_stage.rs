@@ -138,14 +138,6 @@ impl Rows<'_> {
     }
 }
 
-fn defs(r: &mut Reader<'_>, t: &Tables) -> Option<Vec<DefId>> {
-    let mut out = Vec::new();
-    while !r.at_end() {
-        out.push(t.def(r.u32())?);
-    }
-    r.ok().then_some(out)
-}
-
 impl Env<'_> {
     /// Every instance that `starts` reaches, or why there is no program.
     ///
@@ -318,11 +310,10 @@ impl Env<'_> {
                 for _ in 0..r.count() {
                     left.push((t.def(r.u32())?, t.list(r.u32())?));
                 }
-                let items = defs(r, t)?;
                 self.own_together(left.get(..near)?);
                 if scanned {
                     let scans: Vec<_> = left.iter().map(|&n| self.scans(n)).collect();
-                    self.give_begun(&left, &items, &scans, given, w)?;
+                    self.give_begun(&left, &scans, given, w)?;
                     let mut scans = scans.iter();
                     left.retain(|_| scans.next().is_none_or(Option::is_none));
                 }
@@ -333,11 +324,6 @@ impl Env<'_> {
                 w.u8(1);
                 w.u32(1);
                 self.give_held(&body, given, w)
-            }
-            "c_closed" => {
-                let types = self.closed_types(t.def(r.u32())?);
-                self.rows(w, |rows| rows.types(&types));
-                Some(())
             }
             "c_exclusive" => {
                 let copy = self.exclusive_copy((t.def(r.u32())?, t.list(r.u32())?));
@@ -475,15 +461,6 @@ impl Env<'_> {
         self.tell_body(body, w);
     }
 
-    /// The distinct types of no parameter that `def`'s source body writes.
-    fn closed_types(&self, def: DefId) -> Vec<Ty> {
-        let Some(body) = self.shape_body(def) else {
-            return Vec::new();
-        };
-        let all = body.values().iter().copied();
-        all.filter(|&ty| !self.run.pool.has_param(ty)).collect()
-    }
-
     /// Owns `nodes` all at once, so that independent ones are owned on every
     /// thread.
     fn own_together(&self, nodes: &[(DefId, TyList)]) {
@@ -501,34 +478,17 @@ impl Env<'_> {
         (self.run.summaries.as_ref())?.copy(node)
     }
 
-    /// What the scans of `nodes` start with: the types that the source body
-    /// of each of `items` writes; then for those that have their `scans`,
+    /// What the scans of `nodes` start with: for those that have their `scans`,
     /// their place in `nodes`, the numbers of their body and of its exclusive
     /// copy, or [`NONE`], and what the scans ask for.
     fn give_begun(
         &self,
         nodes: &[Node],
-        items: &[DefId],
         scans: &[Option<Arc<[u8]>>],
         given: &mut Given,
         w: &mut Message<'_>,
     ) -> Option<()> {
-        // An item all of whose instances here came with their scans needs no
-        // types; the stage asks alone for one it wants after all.
-        let (mut scanned, mut spared) = (HashSet::default(), HashSet::default());
-        for (&(def, _), scans) in nodes.iter().zip(scans) {
-            match scans {
-                Some(_) => spared.insert(def),
-                None => scanned.insert(def),
-            };
-        }
         self.rows(w, |rows| {
-            for &def in items {
-                let wanted = scanned.contains(&def) || !spared.contains(&def);
-                if opt(wanted.then_some(()), &mut rows.words).is_some() {
-                    rows.types(&self.closed_types(def));
-                }
-            }
             rows.count(scans.iter().flatten().count());
             for (k, scans) in scans.iter().enumerate() {
                 let Some(scans) = scans else {

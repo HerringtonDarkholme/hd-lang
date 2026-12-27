@@ -620,16 +620,8 @@ impl Build:
         let (mut r, _) = self.ask("item", &tables, &words)
         let mut pool = self.pool
         let mut paths = self.paths
-        let mut told = self.told
         let mut reads = self.reads
-        let .Some(found) = read_raws(
-            &mut r,
-            &mut *pool,
-            &mut *paths,
-            &mut *told,
-            &mut *reads,
-            defs,
-        ) else:
+        let .Some(found) = read_raws(&mut r, &mut *pool, &mut *paths, &mut *reads, defs) else:
             return false
         let mut raws = self.raws
         let k = 0
@@ -1474,13 +1466,15 @@ impl Nominal for Build:
 
 tests:
     use std.testing.assert_equal
-    use pkg.program.items.TYPED
+    use pkg.program.items.CODE
+    use pkg.tir.body.KIND_FACT
+    use pkg.tir.wire.write_body
     use pkg.types.intern.HIDDEN
     use pkg.types.pool.I32
-    use pkg.types.wire.{read_told, table_telling}
+    use pkg.types.wire.read_told
 
     # Says of each item it is asked about that it has no declaration, and of
-    # each hidden one that its body has no result and no parameter.
+    # each hidden one that its body is a function's facts.
     struct Supplying:
         pool: *mut Pool
         paths: *mut Paths
@@ -1493,19 +1487,16 @@ tests:
             let (mut pool, mut paths, mut told) = (self.pool, self.paths, self.told)
             let mut r = reader(request.clone())
             t := read_told(&mut r, &mut *pool, &mut *paths, &mut *told).unwrap()
-            let mut tables = table_telling(told)
-            let mut words = writer()
-            for _ in 0..r.count():
-                words.len(0)
-                hidden := paths.kind(t.def(r.u32()).unwrap()) == HIDDEN
-                words.u8(if hidden: TYPED else: 0)
-                if hidden:
-                    words.u32(NONE)
-                    words.len(0)
             let mut w = writer()
             w.len(0)
-            tables.tell(&*paths, &mut *told, &mut w)
-            w.bytes.append(&mut words.bytes)
+            for _ in 0..r.count():
+                def := t.def(r.u32()).unwrap()
+                w.len(0)
+                if paths.kind(def) != HIDDEN:
+                    w.u8(0)
+                    continue
+                w.u8(CODE)
+                w.blob(&write_body(&Body { item: def, kind: KIND_FACT }, &*pool, &*paths).unwrap())
             w.bytes
 
     it("a family's factory has its result by its name alone"):

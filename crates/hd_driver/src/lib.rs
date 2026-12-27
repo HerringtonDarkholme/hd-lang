@@ -3776,19 +3776,6 @@ impl Env<'_> {
         Some(pool.tuple(&fields))
     }
 
-    /// The body whose types and calls collection's analyses read (exact
-    /// parameters, permission sharing): a generic item's body as checked,
-    /// not owned, since each of its instances is owned on its own
-    /// (`Env::instance_body`); else [`Env::body`]. The passes
-    /// add counts and read modes only.
-    pub(crate) fn shape_body(&self, def: DefId) -> Option<&Body> {
-        if !self.is_generic(def) {
-            return self.body(def);
-        }
-        let lazy = self.run.lazy_body(self.p, def)?;
-        self.run.decode(lazy)
-    }
-
     /// `def`'s body at `args`, with its types substituted, its impls
     /// rechosen, its facts folded, then, in release, inlined; and owned.
     /// Collection and emission both use it in place of the ordinary body,

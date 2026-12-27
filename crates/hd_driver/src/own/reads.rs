@@ -261,11 +261,6 @@ impl Env<'_> {
         }
     }
 
-    pub(crate) fn checked_body(&self, def: DefId, reads: &mut Reads) -> Option<&crate::tir::Body> {
-        self.read_body(def, reads);
-        self.run.decode(self.run.lazy_body(self.p, def)?)
-    }
-
     pub(crate) fn sole_caller(&self, def: DefId, reads: &mut Reads) -> Option<DefId> {
         let id = self.run.path_of(def);
         let (caller, answer) = self.caller_answer(id);
