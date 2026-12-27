@@ -1,5 +1,5 @@
 ## The memory of one REPL session over 1,000 inputs: `hd --repl` runs a script of
-## them, and `ps` says how large the process is once each fiftieth one has shown
+## them, and the system says how much the process holds once each fiftieth one has shown
 ## its value.
 use pkg.doc_files.ToolError
 use pkg.metrics_capture.run as capture
@@ -88,14 +88,33 @@ fn judged(page: f64, session: Session) -> Target:
         status: if amount.is_finite() && amount <= bound(100.0, 1000.0, page): "pass" else: "fail"
     }
 
-# The size of the process `pid`, in bytes.
+# What the process `pid` holds, in bytes. macOS counts the pages that an
+# allocator gave back as resident until something needs them, so it is asked for
+# the footprint, which leaves them out; elsewhere `ps` says it.
 fn resident!(pid: u32) -> f64? $ Process:
+    asked := Command::new("footprint").arg("$pid").run!().ok()
+    found := asked.and_then(fn(output): footprint(output.stdout))
+    if found.is_some():
+        return found
     said := Command::new("ps").args(["-o", "rss=", "-p", "$pid"]).run!().ok()?.stdout
     f64::parse(said.trim()).ok().map(fn(kib): kib * 1024.0)
 
+# The bytes in `sleep [7]: 64-bit    Footprint: 896 KB (16384 bytes per page)`.
+fn footprint(said: string) -> f64?:
+    let (_, after) = said.split_once("Footprint: ")?
+    let mut words = after.split_whitespace()
+    amount := f64::parse(words.next()?).ok()?
+    unit := match words.next()?:
+        "B" => 1.0
+        "KB" => 1024.0
+        "MB" => 1048576.0
+        "GB" => 1073741824.0
+        _ => return .None
+    .Some(amount * unit)
+
 # Reads what the session shows, and samples it at each fiftieth input.
 #
-# cost: one step per line of the session, and one `ps` per sample.
+# cost: one step per line of the session, and one or two processes per sample.
 fn watch!(output: *mut dyn ChildOutput, pid: u32) -> Result[List[Sample], string] $ Clock + Process:
     let mut samples: List[Sample] = []
     let mut lines = BufReader::new(output)
@@ -107,7 +126,7 @@ fn watch!(output: *mut dyn ChildOutput, pid: u32) -> Result[List[Sample], string
         if line.trim_end() == "${1000000 + inputs - 1} : i32":
             milliseconds := f64(elapsed(begun).as_milliseconds()) / f64(STEP)
             let .Some(rss_bytes) = resident!(pid) else:
-                return .Err("ps gives no size of the session at input $inputs")
+                return .Err("the system gives no size of the session at input $inputs")
             samples.push(Sample { inputs, rss_bytes, milliseconds })
             begun = monotonic()
     .Ok(samples)
@@ -203,3 +222,8 @@ tests:
         assert_equal(grown.status, "fail")
         for session in [Session { samples: [at(100, 1000.0)] }, Session { error: .Some("no") }]:
             assert_equal(judged(16384.0, session).value, "-")
+
+    it("reads the footprint that macOS gives"):
+        line := "hd [7]: 64-bit    Footprint: 74 MB (16384 bytes per page)\n"
+        assert_equal(footprint("====\n$line====\n"), .Some(77594624.0))
+        assert_equal(footprint("footprint: no such process"), .None)

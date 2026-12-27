@@ -255,7 +255,7 @@ tests:
             [key(4, "1", 0), key(3, "  :he", 5), key(0, "  :help", 0), [1], [2]],
         )
         let (status, jobs, out) = session_of!(
-            fn!(): terminal!([]),
+            fn!(): terminal!(),
             fn(job):
                 let mut r = reader(job)
                 match r.u8():
