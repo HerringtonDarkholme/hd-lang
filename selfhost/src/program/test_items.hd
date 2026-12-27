@@ -15,9 +15,9 @@ use pkg.resolve.item.{
     ImplData,
     Item,
     ItemData,
-    ItemWriter,
     TraitData,
     TypeAttrs,
+    encode_items,
 }
 use pkg.resolve.names.{Known, Names}
 use pkg.tir.body.Callee
@@ -53,15 +53,20 @@ pub struct Decl:
     pub hooked: bool = false
 
 ## Writes `items`, each after its note and its byte, as the driver answers
-## "item", over
-## the types and paths a test shares with the build.
+## "item", over the types and paths a test shares with the build. Each is a
+## section of its own, whose number is its definition's.
 pub struct Declaring:
     names: *mut Names
+    sections: *mut Map[u32, List[u8]]
 
-pub fn declaring(pool: *mut Pool, paths: *mut Paths) -> Declaring:
+pub fn declaring(
+    pool: *mut Pool,
+    paths: *mut Paths,
+    sections: *mut Map[u32, List[u8]],
+) -> Declaring:
     let mut paths = paths
     known := Known::new(&mut *paths)
-    Declaring { names: box(Names { paths: Paths::new(), pool: new_pool(), known }) }
+    Declaring { names: box(Names { paths: Paths::new(), pool: new_pool(), known }), sections }
 
 impl Declaring:
     pub fn write(
@@ -78,16 +83,22 @@ impl Declaring:
         let mut told = told
         swap(&mut names.paths, &mut *paths)
         swap(&mut names.pool, &mut *pool)
-        let mut w = ItemWriter::new(names)
-        w.tables = table_telling(told)
+        let mut sections = self.sections
+        table_telling(told).tell(&names.paths, &mut *told, out)
         for (read, flags, item) in items:
-            w.out.blob(read)
-            w.out.u8(flags)
-            w.item(item)
-        w.tables.tell(&names.paths, &mut *told, out)
-        out.bytes.append(&mut w.out.bytes)
+            out.blob(read)
+            out.u8(flags)
+            out.u32(item.def)
+            sections[item.def] = encode_items(names, &[box(item.clone())], &[], &[])
         swap(&mut names.paths, &mut *paths)
         swap(&mut names.pool, &mut *pool)
+
+## The answer to a "section" question that `r` holds.
+pub fn section(sections: *mut Map[u32, List[u8]], r: &mut Reader) -> List[u8]:
+    let mut w = writer()
+    w.len(0)
+    w.blob(sections.get(&r.u32()).unwrap())
+    w.bytes
 
 ## What the passes left of an item's one instance.
 pub struct Left:
@@ -128,7 +139,7 @@ pub struct Items:
 pub fn items() -> *mut Items:
     pool := box(new_pool())
     paths := box(Paths::new())
-    box(Items { pool, paths, told: box(Told::new()), declaring: declaring(pool, paths) })
+    box(Items { pool, paths, told: box(Told::new()), declaring: declaring(pool, paths, box({})) })
 
 ## A release build over `program`.
 pub fn build_over(program: *mut Items) -> Build:
@@ -140,7 +151,7 @@ pub fn built(program: *mut Items, given: &Settings) -> Build:
     let mut program = program
     program.pool = build.pool
     program.paths = build.paths
-    program.declaring = declaring(build.pool, build.paths)
+    program.declaring = declaring(build.pool, build.paths, box({}))
     build
 
 impl Items:
@@ -314,6 +325,11 @@ impl Items:
 
 impl Asker for Items:
     fn ask(&mut self, kind: string, request: &List[u8]) -> List[u8]:
+        if kind == "section":
+            let mut r = reader(request.clone())
+            let (mut pool, mut paths, mut told) = (self.pool, self.paths, self.told)
+            _ := read_told(&mut r, &mut *pool, &mut *paths, &mut *told).unwrap()
+            return section(self.declaring.sections, &mut r)
         self.asked += 1
         self.kinds[kind] = self.kinds.get(&kind).copied().unwrap_or(0) + 1
         let mut pool = self.pool

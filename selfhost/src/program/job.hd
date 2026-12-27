@@ -93,7 +93,7 @@ use pkg.tir.topo.topology
 use pkg.tir.tag.{LOAN_BEGIN, LOAN_CLOSE, CALL, READ, STORE}
 use pkg.tir.wire.{read_told_body, tell_body, unwritable, write_body}
 use pkg.program.items.HAS_ITEM
-use pkg.program.test_items.declaring
+use pkg.program.test_items.{declaring, section}
 use pkg.resolve.item.{CallAttrs, FnAttrs, FnSig, Generic, INLINE_ALWAYS, Item}
 use pkg.types.intern.{HIDDEN, NONE, Paths}
 use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, VOID, new_pool, I32, Pool}
@@ -1115,6 +1115,10 @@ struct Talk:
     told: *mut Told
     # The bodies its jobs are about, by their items.
     jobs: *mut Map[u32, Body]
+    # The items it told, as [`test_items.Declaring`] keeps them.
+    sections: *mut Map[u32, List[u8]]
+    # The item that the running question is about.
+    asking: *mut u32
 
 impl Talk:
     # Ends `tables` into `w`.
@@ -1140,7 +1144,14 @@ impl Talk:
         assert(tell_body(body, &*self.pool, &*self.paths, self.told, w))
 
 fn talk() -> Talk:
-    Talk { pool: box(new_pool()), paths: box(Paths::new()), told: box(Told::new()), jobs: box({}) }
+    Talk {
+        pool: box(new_pool()),
+        paths: box(Paths::new()),
+        told: box(Told::new()),
+        jobs: box({}),
+        sections: box({}),
+        asking: box(NONE),
+    }
 
 # A driver of tables: each kind's one answer, how often it was asked, and the
 # bytes of its questions.
@@ -1158,6 +1169,8 @@ impl Asker for Table:
         let mut told = self.talk.told
         let mut r = reader(request.clone())
         t := read_told(&mut r, &mut *pool, &mut *paths, &mut *told).unwrap()
+        if kind == "section":
+            return section(self.talk.sections, &mut r)
         # A job's own body is no answer that a test counts.
         if kind == "body":
             match self.talk.jobs.get(&t.def(r.u32()).unwrap()):
@@ -1171,6 +1184,10 @@ impl Asker for Table:
             match nothing_of_std(&self.talk, &t, &mut r):
                 .Some(absent) => return absent
                 .None => pass
+            let mut one = r.clone()
+            assert_equal(one.count(), 1)
+            let mut asking = self.talk.asking
+            *asking = t.def(one.u32()).unwrap()
         self.asked[kind] = self.asked.get(&kind).copied().unwrap_or(0) + 1
         self.sent += request.len()
         match self.answers.get(&kind):
@@ -1232,6 +1249,8 @@ impl Asker for Family:
         let mut told = self.talk.told
         let mut r = reader(request.clone())
         tables := read_told(&mut r, &mut *pool, &mut *paths, &mut *told).unwrap()
+        if kind == "section":
+            return section(self.talk.sections, &mut r)
         if kind == "item":
             match nothing_of_std(&self.talk, &tables, &mut r):
                 .Some(absent) => return absent
@@ -1249,7 +1268,7 @@ impl Asker for Family:
                     HAS_ITEM,
                     function(d, VOID, if paths.segment(d) == "read": reading else: CallAttrs {})
                 )]
-                declaring(self.talk.pool, self.talk.paths)
+                declaring(self.talk.pool, self.talk.paths, self.talk.sections)
                     .write(self.talk.pool, self.talk.paths, self.talk.told, &items, &mut w)
             "body" =>
                 self.asked += 1
@@ -1287,10 +1306,9 @@ fn function(def: u32, result: u32, call: CallAttrs) -> Item:
 # The answer that the one item asked about is a function; its name is none
 # that a job reads.
 fn one_function(talk: &Talk, result: u32, call: CallAttrs) -> List[u8]:
-    let mut paths = talk.paths
     let mut w = writer()
-    item := function(paths.item("app", "main", "g"), result, call)
-    declaring(talk.pool, talk.paths)
+    item := function(*talk.asking, result, call)
+    declaring(talk.pool, talk.paths, talk.sections)
         .write(talk.pool, talk.paths, talk.told, &[([], HAS_ITEM, item)], &mut w)
     w.bytes
 
@@ -1300,12 +1318,11 @@ fn plain_item(talk: &Talk) -> List[u8]:
 
 # An item that is a function with a type parameter.
 fn generic_item(talk: &Talk) -> List[u8]:
-    let mut paths = talk.paths
     let mut w = writer()
     sig := box(FnSig { ret: VOID, row: EMPTY_ROW, generics: [Generic { name: 0 }] })
-    def := paths.item("app", "main", "g")
+    def := *talk.asking
     item := Item { def, name: 0, public: true, data: .Fn(sig, FnAttrs {}) }
-    declaring(talk.pool, talk.paths)
+    declaring(talk.pool, talk.paths, talk.sections)
         .write(talk.pool, talk.paths, talk.told, &[([], HAS_ITEM, item)], &mut w)
     w.bytes
 
@@ -1579,8 +1596,8 @@ tests:
                 let (mut r, _) = result(made)
                 assert_equal((r.u8(), r.u8()), (MADE, DONE))
                 _ := talk.read_body(&mut r)
-            # The leaf, then a level each, and the type of no arguments.
-            assert_equal(talk.told.len(), depth + 2)
+            # The leaf, then a level each.
+            assert_equal(talk.told.len(), depth + 1)
             sent.push(bytes)
         assert(sent[1] < 5 * sent[0], "${debug(sent)}")
 

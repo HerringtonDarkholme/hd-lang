@@ -53,7 +53,6 @@ use pkg.resolve.item.{
     Generic,
     Item,
     TypeAttrs,
-    get_item,
     is_template,
 }
 use pkg.types.intern.{HIDDEN, NONE, Paths}
@@ -80,6 +79,9 @@ pub let STD_TEMPLATE: u8 = 128
 ## An item as the driver answers it.
 pub struct Raw:
     pub item: (*Item)? = .None
+    ## The section that holds its declaration, by the driver's number, where
+    ## it has one.
+    pub section: u32 = NONE
     pub flags: u8 = 0
     ## Whose parameters its types use: itself, or the item around a default.
     pub owner: u32 = NONE
@@ -109,8 +111,8 @@ impl Raw:
             _ => NONE
 
 ## Tables, then a record for each of `defs`: its byte, and for `HAS_ITEM`
-## the declaration's record, else the row of the item whose parameters its
-## types use. For `TYPED` follow the rows of its result and of its parameters.
+## the number of the section that holds its declaration, which the build reads
+## itself, else the row of the item whose parameters its types use. For `TYPED` follow the rows of its result and of its parameters.
 ## Before each is what its answer read: whoever uses one item depends on no
 ## other that was asked for with it.
 pub fn read_raws(
@@ -134,7 +136,7 @@ fn types(r: &mut Reader, t: &Tables) -> List[u32]:
 fn read_raw(r: &mut Reader, t: &Tables, def: u32) -> Raw?:
     let mut out = Raw { flags: r.u8(), owner: def }
     if out.flags & HAS_ITEM != 0:
-        out.item = .Some(box(get_item(r, t)?))
+        out.section = r.u32()
     else:
         out.owner = t.def(r.u32())?
     if out.typed():

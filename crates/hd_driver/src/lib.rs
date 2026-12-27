@@ -845,6 +845,16 @@ impl StdModules {
     /// does. A module whose entry does not decode reads as empty, and `Collect`
     /// fails when a body it needs is missing.
     fn entry_of(&self, def: DefId) -> Option<&StdEntry> {
+        let module = &self.modules[self.module_at(def)? as usize];
+        let cx = self.cx.as_ref()?;
+        module
+            .read
+            .get_or_init(|| StdEntry::read(cx, module.m, &module.entry))
+            .as_ref()
+    }
+
+    /// The position in `modules` of the std module that declares `def`.
+    fn module_at(&self, def: DefId) -> Option<u32> {
         use std::sync::atomic::Ordering::Relaxed;
         let cx = self.cx.as_ref()?;
         let known = self.known.get(def.raw() as usize);
@@ -863,11 +873,7 @@ impl StdModules {
             1 => return None,
             at => at - 2,
         };
-        let module = &self.modules[at as usize];
-        module
-            .read
-            .get_or_init(|| StdEntry::read(cx, module.m, &module.entry))
-            .as_ref()
+        Some(at)
     }
 }
 
@@ -957,6 +963,29 @@ impl ProgramItems {
         }
         let (source, at) = (*self.slots.get(def.raw() as usize)?)?;
         self.sources[source as usize].items().get(at as usize)
+    }
+
+    /// The number of the section that holds the declaration `def`: a source's
+    /// place, or past them its std module's.
+    fn section_of(&self, def: DefId) -> Option<u32> {
+        let entry = self.std.entry_of(def);
+        if entry.is_some_and(|entry| entry.positions.contains_key(&def)) {
+            return Some(u32_of(self.sources.len()) + self.std.module_at(def)?);
+        }
+        Some((*self.slots.get(def.raw() as usize)?)?.0)
+    }
+
+    /// The bytes of section `number`, which the stage decodes
+    /// (`pkg.program.build.Build.stored`).
+    fn section(&self, number: u32) -> Option<&[u8]> {
+        let at = number as usize;
+        match at.checked_sub(self.sources.len()) {
+            None => self.sources[at].items().stored(),
+            Some(at) => {
+                let entry = &self.std.modules.get(at)?.entry;
+                entry.get(item_section(entry)?)
+            }
+        }
     }
 
     /// The impls this program holds whose kind and inherence `want` accepts,

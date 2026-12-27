@@ -27,7 +27,7 @@ use pkg.program.intrinsics.memory_of
 use pkg.program.made.{Made, made}
 use pkg.program.reads.{Reads, reads}
 use pkg.program.written.{Family, factory_result, family, generator_names}
-use pkg.resolve.item.{Item, get_item}
+use pkg.resolve.item.{Item, Records, decode_into, get_item}
 use pkg.resolve.names.Names as Generated
 use pkg.program.facts.{
     CallFacts,
@@ -141,6 +141,9 @@ pub struct Build:
     items: *mut Map[u32, Kept[*ItemFacts]]
     # What the driver said of them, and of what they are members of.
     raws: *mut Map[u32, Kept[*Raw]]
+    # The stored declarations of each module or unit that one was read of, by
+    # the driver's number.
+    sections: *mut Map[u32, *mut Records]
     calls: *mut Map[((u32, u32, u32), (u32, u32, u32, u32)), Worked[CallFacts]]
     bodies: *mut Map[u32, Kept[(*Hashed)?]]
     loans: *mut Map[u32, Kept[u32]]
@@ -198,6 +201,7 @@ pub fn new_build(asker: *mut dyn Asker, given: &Settings, proves: bool) -> Build
         parts: box({}),
         items: box({}),
         raws: box({}),
+        sections: box({}),
         calls: box({}),
         bodies: box({}),
         loans: box({}),
@@ -640,12 +644,34 @@ impl Build:
         let k = 0
         for (note, raw) in found:
             let mut raw = raw
+            if raw.section != NONE:
+                let .Some(item) = self.stored(raw.section, defs[k]) else:
+                    return false
+                raw.item = .Some(box(item))
             if raw.item.is_none() && gives_handle(&*self.paths, defs[k]):
                 raw.result = factory_result(self, defs[k])
             let value: *Raw = box(raw)
             raws[defs[k]] = Kept { value, note }
             k += 1
         true
+
+    # The declaration `def`, read from the section `number`, which the driver
+    # sends once. It reads no body, so no use of it is noted.
+    # cost: the section's tables and index once, then the item's own record.
+    fn stored(&self, number: u32, def: u32) -> Item?:
+        let mut sections = self.sections
+        match sections.get(&number):
+            .Some(known) =>
+                let mut records = *known
+                return records.item(def)
+            .None => pass
+        let (mut r, _) = self.ask("section", &self.tables(), &[number])
+        let mut pool = self.pool
+        let mut paths = self.paths
+        read := decode_into(&mut *pool, &mut *paths, r.blob())?
+        let mut records = box(read.records)
+        sections[number] = records
+        records.item(def)
 
     ## What the driver said of `def`.
     pub fn raw(&self, def: u32) -> *Raw:

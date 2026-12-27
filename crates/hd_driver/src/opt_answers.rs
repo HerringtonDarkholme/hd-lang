@@ -134,6 +134,8 @@ impl Env<'_> {
                 self.start(rows);
                 Some(())
             })?,
+            // The stored declarations of a module or a unit, by number.
+            "section" => w.blob(self.p.items.section(r.u32())?),
             "docs" => self.item_docs(t.def(r.u32())?, w),
             "guards" => {
                 let guards = self.returns_guard(t.def(r.u32())?, &mut w.reads);
@@ -187,8 +189,8 @@ impl Env<'_> {
         Some(w.stated())
     }
 
-    /// One item: a byte of what no declaration says, then its declaration's
-    /// record, or for a body with none the item whose parameters its types
+    /// One item: a byte of what no declaration says, then the number of the
+    /// section that holds its declaration, or for a body with none the item whose parameters its types
     /// use and what it gives where the compiler supplied it; and for want of a
     /// signature, its body's result and parameters.
     fn raw_item(
@@ -222,8 +224,8 @@ impl Env<'_> {
             self.template_method(def).is_some_and(is_std),
         ]))
         .ok()?);
-        if let Some(item) = item {
-            hd_iface::put_item(w, tables, item).ok()?;
+        if item.is_some() {
+            w.u32(self.p.items.section_of(def)?);
         } else {
             w.u32(tables.def(self.generics_owner(def)));
         }

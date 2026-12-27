@@ -158,21 +158,12 @@ pub fn publish!(
     if dry && prior == .Some(false):
         return .Err(.Host("refusing to replace a published release with a dry run"))
     if prior.is_none():
-        _ := gh!(
-            root,
-            [
-                "release",
-                "create",
-                tag,
-                "--draft",
-                "--target",
-                git!(root, ["rev-parse", "HEAD"])?,
-                "--title",
-                tag,
-                "--notes-file",
-                string(notes),
-            ],
-        )?
+        # A release's tag is there. GitHub refuses a workflow's token a target
+        # whose workflow files are not the default branch's, so only a dry run,
+        # which may have no tag, names one.
+        at := if dry: ["--target", git!(root, ["rev-parse", "HEAD"])?] else: ["--verify-tag"]
+        named := ["--title", tag, "--notes-file", string(notes)]
+        _ := gh!(root, ["release", "create", tag, "--draft", at..., named...])?
     _ := gh!(root, ["release", "upload", tag, files..., "--clobber"])?
     let mut edit = ["release", "edit", tag, "--title", tag, "--notes-file", string(notes)]
     if !dry:
@@ -320,6 +311,7 @@ tests:
                         calls := process.received().filter(fn(call): call.program == "gh")
                         assert_equal(calls.len(), if prior == "null": 4 else: 3)
                         if prior == "null":
+                            at := if dry: ["--target", "abc"] else: ["--verify-tag"]
                             assert_equal(
                                 &calls[1].args,
                                 &[
@@ -327,8 +319,7 @@ tests:
                                     "create",
                                     tag,
                                     "--draft",
-                                    "--target",
-                                    "abc",
+                                    at...,
                                     "--title",
                                     tag,
                                     "--notes-file",
