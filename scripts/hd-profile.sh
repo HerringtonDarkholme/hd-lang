@@ -5,7 +5,9 @@
 # it, and a cold check takes a fifth less time. What `hd` writes stays the
 # same.
 #
-#   bash scripts/hd-profile.sh     writes target/profile/hd.profdata
+#   bash scripts/hd-profile.sh     writes target/profile/hd.profdata, and the
+#                                  part of the stages, stages.profdata, for
+#                                  `cargo install` (crates/hd_native/codegen)
 #   RUSTFLAGS="-Cprofile-use=$PWD/target/profile/hd.profdata" cargo build \
 #     --profile dist -p hd_command --features dist --target TARGET
 #
@@ -41,3 +43,9 @@ cd "$out/work"
 "$hd" build src/bin/front_stage.hd
 "$hd" build --release --format wasm src/bin/opt_stage.hd
 "$merge" merge -o "$out/hd.profdata" "$out"/raw/*.profraw
+# The names of the stages' functions hold the names of their crates. In the
+# format before this LLVM's, so that the oldest `rustc` that builds hd reads it:
+# 1.98, a major version of LLVM behind, silently took nothing of the newer one.
+"$merge" merge --write-prev-version \
+  --function='hd_(front|opt|code|host_abi)_|hd_native_rt' \
+  -o "$out/stages.profdata" "$out/hd.profdata"

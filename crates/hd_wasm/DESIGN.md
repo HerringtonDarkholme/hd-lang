@@ -2354,7 +2354,7 @@ is below.
   each relied-on argument is `&` or `&mut` of a part of a local no
   closure captures, or of what one of the caller's relied-on parameters
   refers to, with no other dereference, element or top-level binding,
-  in a body with no suspension point (`pkg.mono.exclusive.exclusive_call`):
+  in a body with no suspension point (`pkg.mono.exclusive.exclusive_args`):
   exclusivity then lets nothing else write it during the call. A trait
   table's slot of a `&mut self` method runs the copy when the copy relies
   on its receiver alone and every dynamic call of the method passes a
@@ -2720,13 +2720,15 @@ dev builds keep the address at a call; the inliner's by-value binding
   capture and a suspension point each keep the address.
 - **The copy.** Collection gives a direct or static trait call its
   callee's promoted copy at its type arguments
-  (`selfhost/src/program/promoted.hd` makes it; `promoted_target`, keyed
+  (`selfhost/src/program/promoted.hd` makes it; `pkg.mono.cx.copied`, keyed
   by the mark `defaults::promoted(mask)`), when the target is the plain
   instance and each promoted argument is a read-only `Ref` of a part of a
   local no closure captures, used only by the call and its `Drop`s
   (`promotable_args`). Collection computes that
   candidate mask once; the callee returns a nonzero subset, so no caller
-  recheck is needed. Thus one argument passed on
+  recheck is needed. The job that owns a body also says which parameters it
+  could take by value, so collection reads the bodies of the callees it copies
+  alone. Thus one argument passed on
   from a reference keeps the others promoted. A call that may also run
   the callee's exclusive copy (§23.31) runs the promoted copy of
   that one, which borrows across calls what the plain body counts. The

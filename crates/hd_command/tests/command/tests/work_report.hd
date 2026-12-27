@@ -46,17 +46,6 @@ fn save!(shop: &Place) -> void $ FsRead + FsWrite:
     for path in ["src/main.hd", "hd.toml"]:
         shop.write!([(path, shop.read!(path))])
 
-# Whether two reports count the same work. Equal runs are up to 4 allocations
-# and 1,056 bytes of 25,752 and 96 MB apart, for a reason not found yet, so
-# these may differ by a few. No other counter may.
-fn same_work(one: string, other: string, reason: string) -> void:
-    for (counted, few) in [("allocs", 16u64), ("alloc_bytes", 16384u64)]:
-        let (a, b) = (counter(one, counted), counter(other, counted))
-        assert(a <= b + few && b <= a + few, "$reason: $counted $a and $b")
-    rest := fn(report: &string) -> List[string]:
-        [for field in report.split(",") if !field.contains("\"alloc") => field.to_string()]
-    assert_equal(rest(&one), rest(&other), reason)
-
 it("reports every counter and repeats the counts of a serial run", timeout=5minutes):
     shop := shop!("report")
     # The first run fills the cache. Each compared run follows a save of the
@@ -73,13 +62,13 @@ it("reports every counter and repeats the counts of a serial run", timeout=5minu
         _ := counter(first, counted)
     assert(counter(first, "allocs") > 0, first)
     save!(&shop)
-    same_work(report!(&shop), first, "again")
+    assert_equal(report!(&shop), first)
 
 # #1969: the scale check runs each shape in a fresh directory with a copy of
 # one warm cache. Two such runs of one program count the same work, allocations
-# included ([`same_work`]): the cache store's own work, whose pack names follow
-# the clock and the process id, is not counted. A counted stage hashes with one
-# seed, so its instructions are compared too.
+# included: the cache store's own work, whose pack names follow the clock and
+# the process id, is not counted. A counted stage hashes with one seed, so its
+# instructions are compared too.
 it("counts the same work from copies of one warm cache", timeout=5minutes):
     warm := shop!("warm")
     _ := report!(&warm)
@@ -96,7 +85,7 @@ it("counts the same work from copies of one warm cache", timeout=5minutes):
         # way, and on a slow machine the copy takes longer than that.
         copy.write!([("hd.toml", prints("shop")), ("src/main.hd", main)])
         reports.push(report!(&copy))
-        same_work(reports[k], reports[0], "run $k")
+        assert_equal(&reports[k], &reports[0], "run $k")
         # cost: one copy of the cache, removed each time.
         for made in [&copy.root, &copy.cache]:
             remove_dir_all!(made.clone()).unwrap()
@@ -167,8 +156,7 @@ it("documents a std name for a warm check and the page", timeout=5minutes):
 # #1801 draft 76: every run listed a path dependency's `tests` and `tasks` too,
 # a `stat` and a row each, though a dependent reaches only its library. A warm
 # check of the dependent now allocates as much with 300 test files in the
-# dependency as with none, but for the few that equal runs differ by: a row a
-# file would be 300 more.
+# dependency as with none.
 it("does not list a dependency's tests", timeout=5minutes):
     files := [
         ("hd.toml", prints("shop") + "\n[dependencies]\ndep = { path = \"dep\" }\n"),
@@ -193,8 +181,7 @@ it("does not list a dependency's tests", timeout=5minutes):
     shop.write!(
         [for k in 0..300 => ("dep/tests/t$k.hd", "use dep.dep.{one}\n\nfn t$k() -> i32: one()\n")],
     )
-    many := allocs!()
-    assert(many < none + 100, "$none, and $many with 300 test files")
+    assert_equal(allocs!(), none)
 
 # #1801: a plain `hd check` discovered the package's modules three times on an
 # edit (for the left-out test files' layout errors, for the stored report's

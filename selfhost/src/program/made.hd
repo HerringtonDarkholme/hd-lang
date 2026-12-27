@@ -253,6 +253,23 @@ pub fn source(build: &Build, def: u32, args: u32) -> (Hashed, List[usize])?:
         .None => checked.body.clone()
     .Some((Hashed { body, hash: checked.hash }, subs))
 
+## What of its item's code an instance runs, for the scans of its body.
+pub struct Code:
+    ## The generic local functions it is the code of.
+    pub subs: List[usize] = []
+    ## Whether the compiler wrote it.
+    pub written: bool = false
+
+## The code of instance `(def, args)`.
+pub fn code_of(build: &Build, def: u32, args: u32) -> Code:
+    if build.generated(def, args).is_some():
+        return Code { written: true }
+    if args == EMPTY_LIST:
+        return Code {}
+    match build.body(def):
+        .Some(checked) => Code { subs: lifted_subs(build, def, args, &checked.body) }
+        .None => Code {}
+
 ## Per sub-body of `def`'s checked body, the type-parameter ranges of the
 ## generic local functions it stands in; empty with no body.
 pub fn local_scopes(build: &Build, def: u32) -> List[List[(u32, u32)]]:
