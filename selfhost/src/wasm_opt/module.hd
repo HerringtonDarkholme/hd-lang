@@ -18,6 +18,7 @@ use std.mem.replace
 
 use pkg.emit.sym.{Global, Sym}
 use pkg.emit.unit.{Func, Ins}
+use pkg.hash.xxh3.Hash128
 use pkg.opt.builds.verifies
 use pkg.wasm_opt.constant.VTable
 use pkg.wasm_opt.count_tests.Counts
@@ -27,10 +28,11 @@ use pkg.wasm_opt.facts.Env
 use pkg.wasm_opt.inits
 use pkg.wasm_opt.inits.Inits
 use pkg.wasm_opt.ins.{NONE, symbol}
+use pkg.wasm_opt.kept.Edges
 use pkg.wasm_opt.last
 use pkg.wasm_opt.last.Limits
 use pkg.wasm_opt.parts
-use pkg.wasm_opt.parts.{Crew, Edges, Given, Item, Parts, Shared}
+use pkg.wasm_opt.parts.{Crew, Given, Item, Parts, Shared}
 use pkg.wasm_opt.static_values
 use pkg.wasm_opt.static_values.Values
 use pkg.wasm_opt.stored.{Bodies, bodies}
@@ -60,6 +62,9 @@ pub struct Settings:
     ## Whether the caller reads no more of most functions, once they are final,
     ## than what they name, and takes their code from [`ends`].
     pub stays: bool = false
+    ## Whether the passes run where an earlier link's results hold too, and
+    ## must give the same.
+    pub compares: bool = false
 
 ## A linked module as the optimizer reads it. A function, a global and a
 ## signature go by number, as instructions name them.
@@ -99,6 +104,10 @@ pub struct Module:
     pub folded: List[(u32, Ins)] = []
     pub fixed: List[List[bool]] = []
     pub quiet: List[u32?] = []
+    ## What the store is to keep of the units that the passes ran on, by key
+    ## (`pkg.wasm_opt.kept`), and how many functions these have.
+    pub entries: List[(Hash128, List[u8])] = []
+    pub worked: usize = 0
     ## The instances of the compiler that may take part of the work, at most
     ## `workers` of them (`pkg.wasm_opt.parts`).
     pub crew: (*mut dyn Crew)? = .None
@@ -195,6 +204,8 @@ fn take(m: &mut Module, given: Given, parts: Parts, settings: &Settings) -> void
             m.funcs[k] = f
     m.final = given.final
     m.away = given.away
+    m.entries = given.entries
+    m.worked = given.worked
     if settings.stays:
         m.parts = .Some(parts)
 
@@ -212,6 +223,7 @@ fn parted(m: &mut Module, settings: &Settings, least: usize) -> Parts:
             skipped: settings.skipped,
         },
         stays: settings.stays,
+        compares: settings.compares,
     }
     is_init := if settings.open:
         List::filled(m.names.len(), false)

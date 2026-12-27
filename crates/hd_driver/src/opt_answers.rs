@@ -262,16 +262,14 @@ impl Env<'_> {
         let all = self.run.summaries.as_ref()?;
         let node = |r: &mut Reader<'_>| Some((t.def(r.u32())?, t.list(r.u32())?));
         if kind == "summarized" {
-            let found = (0..r.count()).map(|_| Some((node(r)?, std::array::from_fn(|_| r.u32()))));
+            let found = (0..r.count()).map(|_| Some((node(r)?, r.blob().into())));
             all.effects_found(found.collect::<Option<_>>()?);
             return Some(());
         }
         let nodes: Vec<_> = (0..r.count()).map(|_| node(r)).collect::<Option<_>>()?;
-        for (node, summary) in nodes.iter().zip(all.effects_of(&nodes)) {
-            if let Some(summary) = opt(summary, w) {
-                for word in summary {
-                    w.u32(word);
-                }
+        for (node, told) in nodes.iter().zip(all.effects_of(&nodes)) {
+            if let Some(told) = opt(told, w) {
+                w.blob(&told);
             } else {
                 self.write_source(node.0, w);
             }

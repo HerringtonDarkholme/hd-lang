@@ -6,8 +6,8 @@ use pkg.mono.stable.{Stable, stable}
 
 ## The version of the entries' layout (`docs/compiler/data-structures.md`
 ## §3.20). It is a part of every toolchain key, so a change of the layout
-## misses and never misreads.
-pub let LAYOUT_VERSION: u16 = 52
+## misses and never misreads. `crates/hd_cache` reads the number from this line.
+pub let LAYOUT_VERSION: u16 = 57
 
 # All but the top byte of a hash, in its high half.
 let REST: u64 = 0x00FF_FFFF_FFFF_FFFF
@@ -163,17 +163,17 @@ tests:
     fn small(n: u64) -> Hash128:
         Hash128 { lo: n, hi: 0 }
 
-    # The keys are those of v0.0.14, from `crates/hd_cache/src/lib.rs`: a
-    # cache stays warm over the change of the compiler's language.
+    # The keys are those of v0.0.14: a cache stays warm over the change of the
+    # compiler's language.
     it("names an entry as the files do"):
-        tc := toolchain_key("hd 0", "wasm32", "o")
+        # That of `toolchain_key("hd 0", "wasm32", "o")` at layout 52.
+        tc := Hash128 { lo: 0x09f275f4750c1126, hi: 0xfd09597380b204bf }
         two := [("pkg.a", small(1)), ("pkg.b", small(2))]
         files := [
             FileApi { module: "pkg.main", role: "lib", api: small(1) },
             FileApi { module: "pkg.x", role: "test", api: small(2) },
         ]
         keys := [
-            tc,
             package_key("a"),
             reads_key(tc, small(9), "pkg", &files, small(3)),
             iface_key(small(4), &two),
@@ -186,7 +186,6 @@ tests:
             prog_key(tc, small(10), "release", "pkg.main", &two),
         ]
         expect := [
-            "fd09597380b204bf09f275f4750c1126",
             "13b9b6ce5d33f873f43977969f0ca558",
             "3ba47f68e738e98770b4c29bc7ed3fa9",
             "c77789a2d947839d1a13322e353f798e",

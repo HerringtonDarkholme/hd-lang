@@ -19,13 +19,13 @@
 
 use hd_base::{DefId, Hash128, HashSet, PathId, SliceSort as _};
 
-use super::super::{LazyBody, ProgramTables, Run, lock};
+use super::super::{LazyBody, ProgramTables, Run};
 use super::{Env, Node};
 
 /// What a query asks.
 /// Public for the test that leaves each kind out of the records
 /// (`testing::forget_reads`); the crate does not export it otherwise.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {
     /// What a call of an instance writes, by its name
     /// ([`Env::name`]).
@@ -389,10 +389,7 @@ impl Env<'_> {
             }
             Kind::ReturnLoan => loan_answer(self.forwards(body()?, id)),
             Kind::Memory | Kind::Fields | Kind::Exclusive | Kind::Lent => {
-                let all = self.run.summaries.as_ref()?;
-                // A node no map holds an entry of answers as absent.
-                let node = lock(&all.nodes).get(&id).copied();
-                all.recorded.answer(kind, node)
+                self.run.summaries.as_ref()?.answer(kind, id)
             }
         };
         (now == hash_at(row, 17)).then_some(())

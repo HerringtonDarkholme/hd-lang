@@ -4,26 +4,14 @@
 ##
 ## Cost: one lookup per trait asked about. The first name of a package's trait
 ## reads the exports of the root package and of the packages it requires once.
-use pkg.graph.owners.{Bound, Known, Listed, Owning, imported_from, write_owners}
-use pkg.graph.project.{Owner, Project}
+use pkg.graph.owners.{Bound, Known, Listed, Owning, imported_from, known_by, write_owners}
+use pkg.graph.project.Project
 use pkg.host_abi.c.{Table, decode}
 use pkg.host_abi.schema.{Identity, VERSION}
 use pkg.host_abi.table.capability_key
-use pkg.resolve.iface.{finish, tagged}
 use pkg.resolve.world.{Answers, Questions, Store}
 use pkg.types.wire.reader
 use std.collections.Set
-
-## What a host knows the package `owner` by; `.None` for one of a source without
-## a version.
-pub fn known(owner: &Owner) -> Known?:
-    let (package, version) = match owner.source:
-        .Some(source) => source.rsplit_once("@")?
-        .None =>
-            let mut key = tagged("local-host-package-v1")
-            key.str(owner.identity)
-            ("local:${finish(&key).hex()}", "")
-    .Some(Known { package, version })
 
 ## The traits of a run, each by its module and its name.
 pub struct Named:
@@ -54,7 +42,7 @@ impl Named:
     # What a host knows a package by, the last of them std.
     fn known(&self, package: usize) -> Known?:
         match &self.project.packages[package].host:
-            .Some(owner) => known(owner)
+            .Some(owner) => known_by(owner.identity, owner.source)
             .None if package + 1 == self.project.packages.len() =>
                 .Some(Known { package: "std", version: "abi:$VERSION" })
             .None => .None
@@ -152,16 +140,3 @@ pub fn owners(asked: List[u8], live: *mut dyn Questions, store: *mut Store) -> L
                         }
                         bound.push(Bound { path, library: *library, table })
     write_owners(&packages, &bound)
-
-tests:
-    use std.testing.assert_equal
-
-    it("knows a trait by its package's version, or by the place of a local one"):
-        shown := fn(source: string?) -> string:
-            owner := Owner { identity: "../lamp", source, manifest: "", line: 1 }
-            match known(&owner):
-                .Some(id) => "${id.package} ${id.version}"
-                .None => "none"
-        assert_equal(shown(.Some("github.com/a/lamp@1.2.3")), "github.com/a/lamp 1.2.3")
-        assert_equal(shown(.Some("github.com/a/lamp")), "none")
-        assert_equal(shown(.None), "local:d1131229d41c0ed020496ec04f67e435 ")

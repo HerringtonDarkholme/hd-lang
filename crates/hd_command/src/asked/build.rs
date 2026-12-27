@@ -81,7 +81,7 @@ impl Kept {
         Ok(Arc::unwrap_or_clone(program))
     }
 
-    fn keep(&mut self, program: Program) -> u64 {
+    pub(super) fn keep(&mut self, program: Program) -> u64 {
         self.programs.push(Some(Arc::new(program)));
         self.programs.len() as u64 - 1
     }
@@ -188,6 +188,7 @@ pub(super) fn engine(r: &mut Reader<'_>) -> Result<EngineKind, String> {
 /// The build of a module: for which engine, and with which Wasm features.
 fn settings(r: &mut Reader<'_>) -> Result<(BuildProfile, Pipeline), String> {
     let release = r.u8() == 1;
+    let checked = r.u8() == 1;
     let engine = engine(r)?;
     let features = match r.u8() {
         // Those of the engine.
@@ -208,7 +209,12 @@ fn settings(r: &mut Reader<'_>) -> Result<(BuildProfile, Pipeline), String> {
         features,
         ..Pipeline::of(engine, release)
     };
-    Ok((crate::profile_of(release), pipeline))
+    let profile = if checked {
+        BuildProfile::Checked
+    } else {
+        crate::profile_of(release)
+    };
+    Ok((profile, pipeline))
 }
 
 /// The module of one program: what its build says, and what it is.
@@ -449,46 +455,16 @@ pub(super) fn prebuilt(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     Ok(out.bytes)
 }
 
-/// The C libraries that a module of a program needs, as `hd run` selects them,
-/// or the refusal of one that is missing; and the grants of the program's
-/// package, each path of which is the real one.
-///
-/// cost: one selection per package host trait. Nothing is loaded.
-pub(super) fn libraries(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
-    let (program, module) = (number(r), number(r));
+/// The grants of a package, each path of which is the real one
+/// (`cli.cap.scope.path.relative`).
+pub(super) fn real(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
+    let table = super::run::grants(r)?;
+    let directory = Path::new(r.str());
     whole(r)?;
-    let kept = kept();
-    let program = kept.program(program)?;
-    let module = kept.modules.get(module).and_then(Option::as_ref);
-    let module = module.ok_or("there is no such module")?;
-    let metadata = hd_host_abi::schema::module_metadata(&module.wasm)
-        .map_err(|e| format!("the built host contract: {e}"))?;
-    let table = &program.capabilities;
-    let directory = program.package_dir.as_deref().unwrap_or(Path::new(""));
-    let grants = crate::caps::grants(table, directory, &[]);
-    let contract = metadata.contract.filter(|c| !c.interfaces.is_empty());
-    let found = crate::node::manifest_c_libraries(
-        contract.as_ref(),
-        &metadata.c_tables,
-        Some(&program),
-        &grants,
-    );
+    let grants = crate::caps::grants(&table, directory, &[]);
     let mut out = Writer::default();
-    let (refusal, found) = match found {
-        Ok(found) => (None, found),
-        Err(refusal) => (Some(refusal.diag()), Vec::new()),
-    };
-    out.bytes.extend(encode(refusal.as_slice()));
-    out.len_of(&found);
-    for library in &found {
-        out.str(&library.module);
-        out.str(&library.name);
-        out.str(&library.package);
-        out.str(&library.triple);
-        out.str(&library.path.to_string_lossy());
-    }
-    out.len_of(table);
-    for (key, grant) in table {
+    out.len_of(&table);
+    for (key, grant) in &table {
         out.str(key);
         match grant {
             Grant::All => out.u8(0),
