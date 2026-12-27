@@ -996,6 +996,7 @@ dependencies = [
  "hd_node",
  "hd_run",
  "hd_stages",
+ "hd_stages_code",
  "hd_syntax",
  "libc",
  "nix",
@@ -1003,6 +1004,10 @@ dependencies = [
  "rustix",
  "windows-sys 0.61.2",
 ]
+
+[[package]]
+name = "hd_stages_code"
+version = "0.0.15"
 
 [[package]]
 name = "hd_stages_wasmtime"

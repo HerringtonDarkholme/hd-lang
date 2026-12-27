@@ -43,6 +43,49 @@ struct Metadata:
 fn publishable(crate: &Crate) -> bool:
     crate.publish.as_ref().map(fn(registries): !registries.is_empty()).unwrap_or(true)
 
+# The most bytes that crates.io takes for one package.
+let LARGEST: u64 = 10_485_760
+
+# What an installed hd holds of selfhost/STAGES, by the crate whose package
+# has it: together they are above `LARGEST`. The other stages are the page's
+# and those that only tests run.
+let STAGED: List[(string, List[string])] = [
+    ("hd_stages", ["front", "hd", "lex", "diag", "host_abi", "std"]),
+    ("hd_stages_code", ["opt", "code"]),
+]
+
+# The lines of `listed`, the text of selfhost/STAGES, whose stages `STAGED`
+# names, each with that crate and the file made for it.
+#
+# cost: one pass over the lines, each looked up once.
+fn staged(listed: string) -> Result[List[(string, string, string)], ToolError]:
+    let mut holds: Map[string, string] = {}
+    for (crate, names) in &STAGED:
+        for name in names:
+            holds[*name] = crate
+    let mut out: List[(string, string, string)] = []
+    for line in listed.split("\n"):
+        name := line.split(":").next().unwrap_or("")
+        let .Some(crate) = holds.remove(&name) else:
+            continue
+        # A line with `of` names no module (selfhost/STAGES).
+        made := if line.contains(" of "): "$name.files" else: "$name.wasm"
+        out.push((line, crate, made))
+    if !holds.is_empty():
+        return .Err(
+            .Host(
+                "selfhost/STAGES has no ${holds.keys().copied().collect::[List[string]]().join(", ")}",
+            ),
+        )
+    .Ok(out)
+
+# Why crates.io would refuse a package of `size` bytes of the crate `name`.
+fn too_large(name: string, size: u64) -> string?:
+    if size > LARGEST:
+        .Some("the package of $name has $size bytes, and crates.io takes $LARGEST")
+    else:
+        .None
+
 # `manifest` without its `[patch.crates-io]` table. crates.io ignores a
 # published manifest's `[patch]`, so the staged workspace drops it too:
 # the packages build against the dependencies their users get. One pass
@@ -319,19 +362,19 @@ pub fn run!(
     # crates/hd_stages/build.rs checks these against the checkout; a package
     # has no checkout, so it holds the modules themselves.
     _ := command!(root, ["bash", "scripts/build-stages.sh"], seconds=1800)?
-    stages := stage.join("crates/hd_stages/stages")
-    create_dir_all!(stages).map_err(fn(error): ToolError.Host("$error"))?
     listed := read_text!(root.join("selfhost/STAGES")).map_err(fn(error): ToolError.Host("$error"))?
-    write_text!(stages.join("STAGES"), listed).map_err(fn(error): ToolError.Host("$error"))?
-    # A line with `of` names no module (selfhost/STAGES).
-    # cost: one copy per line.
-    for line in listed.split("\n"):
-        if line.starts_with("#") || !line.contains(":"):
-            continue
-        name := line.split(":").next().unwrap_or("")
-        made := if line.contains(" of "): "$name.files" else: "$name.wasm"
-        copy!(root.join("target/stages/$made"), stages.join(made))
+    held := staged(listed)?
+    for (crate, _) in &STAGED:
+        create_dir_all!(stage.join("crates/$crate/stages"))
             .map_err(fn(error): ToolError.Host("$error"))?
+    for (_, crate, made) in &held:
+        copy!(root.join("target/stages/$made"), stage.join("crates/$crate/stages/$made"))
+            .map_err(fn(error): ToolError.Host("$error"))?
+    write_text!(
+        stage.join("crates/hd_stages/stages/STAGES"),
+        held.map(fn(item): item._0 + "\n").join("")
+    )
+        .map_err(fn(error): ToolError.Host("$error"))?
     host := stage.join("crates/hd_stages/host")
     listing := command!(
         root,
@@ -418,16 +461,14 @@ pub fn run!(
     unpacked := work.join("unpacked")
     create_dir_all!(unpacked).map_err(fn(error): ToolError.Host("$error"))?
     for crate in &crates:
-        _ := command!(
-            root,
-            [
-                "tar",
-                "-xzf",
-                string(target.join("package/${crate.name}-${crate.version}.crate")),
-                "-C",
-                string(unpacked),
-            ],
-        )?
+        package := target.join("package/${crate.name}-${crate.version}.crate")
+        entry := stat!(package)
+            .map_err(fn(error): ToolError.Host("$error"))?
+            .ok_or(ToolError.Host("cargo package left no $package"))?
+        match too_large(crate.name, entry.size):
+            .Some(why) => return .Err(.Host(why))
+            .None => pass
+        _ := command!(root, ["tar", "-xzf", string(package), "-C", string(unpacked)])?
     top := unpacked.join("${installed.name}-${installed.version}/Cargo.toml")
     write_text!(
         top,
@@ -540,6 +581,18 @@ tests:
         assert_equal(index_path("AB"), "2/ab")
         assert_equal(index_path("ABC"), "3/a/abc")
         assert_equal(index_path("HD-LANG"), "hd/-l/hd-lang")
+
+    it("each stage that hd holds goes to one crate, and one that is not listed is an error"):
+        lines := [for (_, names) in &STAGED for name in names => "$name: src"].join("\n")
+        got := staged("# front: no\npage: src\n$lines of lib\n").expect("staged")
+        assert_equal(got.len(), 8)
+        assert_equal(got[0], ("front: src", "hd_stages", "front.wasm"))
+        assert_equal(got[7], ("code: src of lib", "hd_stages_code", "code.files"))
+        assert(staged("front: src\n").is_err())
+
+    it("a package that crates.io refuses is an error before any upload"):
+        assert_equal(too_large("a", LARGEST), .None)
+        assert(too_large("a", LARGEST + 1).is_some())
 
     it("a command that was stopped says so"):
         let mut ran = Captured {

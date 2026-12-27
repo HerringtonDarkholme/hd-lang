@@ -22,6 +22,7 @@ page = []
 [dependencies]
 hd_base = { workspace = true }
 hd_run = { workspace = true, optional = true }
+hd_stages_code = { workspace = true }
 hd_syntax = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]

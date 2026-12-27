@@ -22,6 +22,9 @@ mod runner;
 pub mod testing;
 mod texts;
 
+// For its modules, which `build.rs` embeds.
+use hd_stages_code as _;
+
 pub use runner::{COLUMNS, Front, StageRunner, UnitColumns};
 pub use texts::Texts;
 

@@ -87,6 +87,8 @@ Services, driver and runtime:
   `selfhost/src/graph`; assembles every output.
 - `hd_stages`: the compiler stages written in hd, as Wasm modules, what the
   driver asks of a stage's runner, and the runner on Node.
+- `hd_stages_code`: no code; two of the stages' modules, in a published
+  package of their own.
 - `hd_run`: the engine-neutral embedding API, the poll and wake driver, the
   test runner core and the live-execution journal and durable runs.
 - `hd_run_wasmtime`: the wasmtime engine and its host providers; outside the

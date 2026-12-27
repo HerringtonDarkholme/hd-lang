@@ -1,5 +1,6 @@
 //! Embeds the modules `scripts/build-stages.sh` wrote to `target/stages/`,
-//! or those a published package holds in `stages/`. A module whose recorded
+//! or those that the published packages hold in `stages/`, this one and
+//! `hd_stages_code`. A module whose recorded
 //! inputs are not the checkout's is not used: a missing or old one fails the
 //! build, since `hd` has no other parser.
 //!
@@ -53,7 +54,7 @@ fn main() {
             format!("{name}.files")
         };
         let path = if published {
-            staged.join(&made)
+            packaged(&staged, &made)
         } else {
             built(&root, name, &made, [inputs, texts]).unwrap_or_else(|why| {
                 panic!(
@@ -89,6 +90,17 @@ fn main() {
         code.push_str(&pack(&root, &out));
     }
     std::fs::write(out.join("stages.rs"), code).expect("write stages.rs");
+}
+
+/// The file `made` of a published package: this one's, whose folder is
+/// `staged`, or that of `hd_stages_code`.
+fn packaged(staged: &Path, made: &str) -> PathBuf {
+    let own = staged.join(made);
+    if own.is_file() {
+        return own;
+    }
+    let other = std::env::var("DEP_HD_STAGES_CODE_DIR").expect("hd_stages_code holds modules");
+    Path::new(&other).join(made)
 }
 
 /// The stages that the page's compiler holds: one module, since a frame of

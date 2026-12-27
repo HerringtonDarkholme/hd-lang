@@ -37,6 +37,7 @@ in each crate's `Cargo.toml`.
 | `hd_testkit` | Determinism and incremental-test support, and the `KNOWN_FAILURES.tsv` reader | [Testing the compiler](../docs/compiler/testing-the-compiler.md) |
 | `hd_node` | Finds the pinned Node (`.node-version`) that tests run; dev only | [Testing the compiler](../docs/compiler/testing-the-compiler.md) |
 | `hd_stages` | The compiler stages written in hd, as the Wasm modules the last release built, and their runner on Node | [Stage0](#stage0) |
+| `hd_stages_code` | No code: the published package that holds two of the stages, as crates.io takes 10 MB at most | [Stage0](#stage0) |
 | `hd_native` | The stages of a build as machine code, which the shipped `hd` runs in place of their modules | [Stages As Machine Code](#stages-as-machine-code) |
 | `hd_stages_wasmtime` | The stages' runner on Wasmtime, in process | [What Runs In hd](#what-runs-in-hd) |
 | `hd_command` | The `hd` command as a library and the developer `hd` binary: commands, disk sources and cache, Node engine, REPL | [Command flows](hd_command/DESIGN.md) |
@@ -339,7 +340,8 @@ bash scripts/build-stages.sh --hd   # what `hd` holds; without --hd, the website
   `target/stage0/` and prints the path of its `hd`. With no network, set
   `HD_STAGE0_ARCHIVE` to the archive's path; the script's header has the rest.
 - `hd_stages` embeds the modules, so a test binary, `cargo install --path`
-  and a shipped `hd` need no other file; a published crate holds them. Its
+  and a shipped `hd` need no other file. The published crates `hd_stages` and
+  `hd_stages_code` hold those that `hd` runs (`tools/src/publish_crates.hd`). Its
   build script fails when one is missing or older than its sources: `hd` has
   no other parser.
 - The code in `selfhost/` and `tools/` must compile with that `hd`: it uses a
