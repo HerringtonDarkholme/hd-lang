@@ -779,8 +779,8 @@ write a `Store`. That covers a plain read of a local or a top-level
 binding (`[$l]`, `[@g]`, each naming its mark) and every read of a field: `[%v .k]` of a struct,
 newtype or tuple value (embedded fields included; the base's access
 carries to the field's type), `[*%o .k]` of a compiler-supplied data
-object, and `[%v as .V .k]` of a payload. `Body::read_step` names the
-step of such a read. A collection element is no step: `xs[i]` is a call
+object, and `[%v as .V .k]` of a payload. `Proj`
+(`selfhost/src/tir/body.hd`) is a step of such a read. A collection element is no step: `xs[i]` is a call
 of the collection's `Index`, `IndexMut` or `IndexSet` implementation,
 and a read or write of the element goes through the reference the call
 returns. A `Store` writes a whole local (`[$l]`), a top-level binding

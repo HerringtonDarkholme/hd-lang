@@ -1433,9 +1433,9 @@ When fuel runs out inside a body, the checker reports `item-too-complex`
 on the item, once, keeps the diagnostics reported before, poisons the
 body and its omitted result, and replaces its TIR with a single poison value.
 
-Implementation: running out, in `Ck::charge` or as the solver's
-`OutOfFuel`, stops the check with `out_of_fuel`, and each body's entry
-turns it into `item-too-complex` (`too_complex`) on its item:
+Implementation: running out, in the body or as the solver's `OutOfFuel`,
+ends the body's check, and `refusal` (`selfhost/src/check/report.hd`)
+turns that into `item-too-complex` on its item:
 
 | Body | Entry | Reported on |
 | --- | --- | --- |
@@ -1443,9 +1443,9 @@ turns it into `item-too-complex` (`too_complex`) on its item:
 | a default | `check_defaults` | the default expression |
 | a module's `Init` | `check_init` | the module; an unsettled or unreached top-level binding is poison |
 | a test case or registration | the case's body | its registration call; the error fails the test run |
-| a fact list | `check_fact_list`, `check_decl_facts` | the decorated item, once |
+| a fact list | `check_facts` | the decorated item, once |
 
-A header goal (stage B, `header::ItemCheck::fails`) that runs out of
+A header goal (stage B, `fails` of `selfhost/src/check/written.hd`) that runs out of
 its item's fuel is one `item-too-complex` on the item's header, and the
 item's later goals are not asked; never a proved goal. A function whose
 header and body both run out gets that diagnostic from both tasks, at
