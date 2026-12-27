@@ -13,7 +13,12 @@ use pkg.resolve.state.{STATIC_LIFETIME, Unit}
 use pkg.types.intern.NONE
 use pkg.types.pool.{Pool, VOID, is_local}
 
-## The most origin slots a type may have (`hd_base::limits::REFERENCES`).
+## The most origin slots a type may have (`types.limit.references`): each
+## local reference, function type and suspension in it, a part counted at each
+## of its uses. The dependent-result checks give each slot its own origin set
+## (`ref.dep.position`), so a type that doubles a tuple of references at each
+## level doubles its layout: 20 levels are a million slots. rustc's
+## `type_length_limit` bounds a type's expanded length in the same way.
 let REFERENCES: u32 = 1024
 
 ## Whether each type asked about has more origin slots than the limit

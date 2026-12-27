@@ -44,7 +44,10 @@ use pkg.types.pool.{POISON as POISONED, PRIM_NAMES, is_local}
 pub let STATIC_LIFETIME: u16 = 0xFFFF
 
 ## Generic parameters, and lifetimes, one declaration has in scope
-## (`types.limit.generic-params`).
+## (`types.limit.generic-params`), each kind counted apart. A parameter past
+## it is left out, so every parameter's number fits its `u16`, and a lookup by
+## name in scope stays bounded. C++ asks an implementation for at least 1,024
+## template parameters ([implimits]).
 pub let GENERIC_PARAMS: usize = 1024
 
 ## Value parameters a function declares (`fn.limit.parameters`).

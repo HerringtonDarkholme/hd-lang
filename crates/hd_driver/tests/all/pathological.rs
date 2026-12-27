@@ -415,8 +415,8 @@ fn far_past_generic_limit(n: usize) -> String {
 }
 
 // Resolver: #1854, a declaration's generic parameters past
-// `hd_base::limits::GENERIC_PARAMS` are one `too-many-generic-parameters`
-// each, never a silent shared number or an arithmetic overflow.
+// `GENERIC_PARAMS` (`selfhost/src/resolve/state.hd`) are one
+// `too-many-generic-parameters` each, never a silent shared number or an arithmetic overflow.
 #[test]
 fn generic_parameters_far_past_the_limit_report_once_per_declaration() {
     on_test_stack(|| {

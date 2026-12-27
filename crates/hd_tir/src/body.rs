@@ -688,14 +688,6 @@ impl<'b> Stored<'b> {
         })
     }
 
-    /// The bytes with `kind` for the body's kind.
-    #[must_use]
-    pub fn with_kind(self, kind: BodyKind) -> Vec<u8> {
-        let mut bytes = self.bytes.to_vec();
-        bytes[self.block + at::KIND] = kind as u8;
-        bytes
-    }
-
     /// Each instruction's syntax node.
     #[must_use]
     pub fn nodes(&self) -> Option<Vec<NodeIdx>> {

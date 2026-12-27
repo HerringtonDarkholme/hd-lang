@@ -178,15 +178,6 @@ impl WasmTarget {
         self.ptr_bytes() * 8
     }
 
-    /// The largest `usize` (`types.usize.behavior`).
-    #[must_use]
-    pub const fn usize_max(self) -> u64 {
-        match self {
-            Self::Wasm32 => u32::MAX as u64,
-            Self::Wasm64 => u64::MAX,
-        }
-    }
-
     /// Whether the heap is a 64-bit memory (Wasm memory64).
     #[must_use]
     pub const fn memory64(self) -> bool {

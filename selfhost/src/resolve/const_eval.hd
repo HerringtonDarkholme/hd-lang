@@ -86,7 +86,9 @@ use pkg.types.pool.{
     is_unsigned,
 }
 
-## Bytes a const string may have (`types.limit.const-string.error`).
+## Bytes a const string may have (`types.limit.const-string.error`), checked
+## before a concatenation is built: `A1 := A0 + A0`, `A2 := A1 + A1`, ...
+## doubles the value per line.
 let CONST_STRING: usize = 65536
 
 ## What a name in a const argument denotes, as the scope it is read in

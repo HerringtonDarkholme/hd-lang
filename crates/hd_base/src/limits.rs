@@ -18,21 +18,6 @@
 /// one as `x1 := [x0]`, `x2 := [x1]`, ... does. Owner decision 2026-11-13.
 pub const TYPE_DEPTH: u32 = 1_000;
 
-/// Origin slots one type holds (`types.limit.references`): each local
-/// reference, function type and suspension in it, outside function
-/// types, a part counted at each of its uses
-/// (`selfhost/src/check/deps/layout.hd`). The dependent-result checks
-/// give each slot its own origin set (`ref.dep.position`), so a type's
-/// layout is as long as its count, and a type that doubles a tuple of
-/// references at each level (`x1 := (x0, x0)`, ...) doubles it: 20
-/// levels laid out a million slots and did not check in a minute. A
-/// slot is a position the language keeps apart, so no shared encoding
-/// is cheaper (#1887). A body value or a written type past it is
-/// `type-too-large` (`types.limit.references.error`). rustc's
-/// `type_length_limit` bounds a type's expanded length the same way.
-/// Owner decision 2026-11-14.
-pub const REFERENCES: u32 = 1_024;
-
 /// Bytes one value of a type may take (`types.limit.value-size`):
 /// wasm32's `isize::MAX`, the bound rustc's `TargetDataLayout::
 /// obj_size_bound` sets on a 32-bit target. A type whose values would be
@@ -58,33 +43,6 @@ pub const MATCH_WORK: u32 = 1 << 22;
 /// room to spare for the browser build's memory. The largest file in std
 /// is far below it.
 pub const FILE_SIZE: u32 = 16 << 20;
-
-/// Bytes in one const string value (`types.limit.const-string`): a
-/// string literal or a string `+` in a const generic argument, or in a
-/// named constant it reads. A named constant is read wherever it is
-/// used, so `A1 := A0 + A0`, `A2 := A1 + A1`, ... doubles the value per
-/// line, and 26 lines made a 512 MiB string. Const evaluation
-/// (`selfhost/src/resolve/const_eval.hd`) checks the length before it builds a
-/// concatenation and reports a longer value as `const-evaluation-failed`
-/// (`types.limit.const-string.error`), so no const string it builds is
-/// longer than this. Owner decision 2026-12-04 (#2681).
-pub const CONST_STRING: usize = 64 << 10;
-
-/// Generic parameters one declaration has in scope
-/// (`types.limit.generic-params`): its own list's and those it takes
-/// from around it, a local item's enclosing lists and a trait's `Self`
-/// among them. Lifetime parameters are counted apart from type, const
-/// and row parameters, and each count has this limit. `hd_iface`
-/// reports the first parameter past it as `too-many-generic-parameters`.
-/// A parameter past the limit is left out of the declaration (a type,
-/// const or row parameter's name binds the poison type), so every
-/// parameter number, a `u16` from `hd_iface` on, stays far below
-/// `u16::MAX`: without the limit the 65,535th lifetime and every later
-/// one silently shared a number, and a trait's 65,535th type parameter
-/// overflowed its index. Each use of a parameter looks it up by name
-/// among those in scope, so the limit also bounds that work. C++ asks an
-/// implementation for at least 1,024 template parameters (\[implimits\]).
-pub const GENERIC_PARAMS: u32 = 1_024;
 
 /// Value parameters a function, method, local function or closure
 /// declares, and inputs a function type has (`fn.limit.parameters`), a

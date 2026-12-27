@@ -129,12 +129,6 @@ pub const fn verifies_tir(debug: bool, checked: bool, requested: bool) -> bool {
     crate::verifies_tir(debug, checked, requested)
 }
 
-/// Texts already read, one per module.
-#[must_use]
-pub fn texts_ready(texts: Vec<std::sync::Arc<str>>) -> crate::Texts<'static> {
-    crate::Texts::ready(texts)
-}
-
 /// The checked entry of module `m` in `out`, if it was checked.
 #[must_use]
 pub fn checked_entry(out: &crate::Output, m: usize) -> Option<&std::sync::Arc<[u8]>> {

@@ -51,18 +51,6 @@ impl<'a> Texts<'a> {
         }
     }
 
-    /// Texts given up front, one per module.
-    #[cfg(feature = "testing")]
-    pub(crate) fn ready(texts: Vec<Arc<str>>) -> Self {
-        let sources: Arc<[(u16, String)]> = texts.iter().map(|_| (0, String::new())).collect();
-        Texts {
-            cells: texts.into_iter().map(OnceLock::from).collect(),
-            sources,
-            from: Arc::new([Origin::Gone]),
-            changed: Arc::default(),
-        }
-    }
-
     /// The same cells, readable after the run: each package's set is
     /// detached, or its unread texts are gone.
     pub(crate) fn detach(&self) -> Texts<'static> {
