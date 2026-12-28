@@ -46,8 +46,10 @@ use hd_base::{Hash128, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
-use hd_run::journal::{End, Recorder, SESSION_CAP};
-use hd_run::replay::{Recorded, RecordedInput, Replay, recorded};
+use hd_run::journal::{
+    End, InputMeta, RecordSummary, Recorder, Replay, SESSION_CAP, SharedStage, join_chunks,
+    load_record,
+};
 use hd_run::{HostSetup, Instance, RunEnd, StartError};
 use wasmtime::Linker;
 
@@ -274,75 +276,6 @@ fn source_index<'a>(sources: &[(u32, &'a str)]) -> HashMap<u32, &'a str> {
     index
 }
 
-// Reindex archived chunks without changing their recorded request/reply
-// payloads. A chunk's method dictionary starts again from zero.
-fn join_journals(chunks: &[&[u8]]) -> Result<Vec<u8>, String> {
-    use hd_run::journal::{self, Event, RowKind};
-    let mut out = Vec::new();
-    let mut execution = None;
-    let mut methods = HashMap::default();
-    let mut next = 0;
-    let mut last = None;
-    for bytes in chunks {
-        let record = recorded(bytes)?;
-        if execution.is_some_and(|id| id != record.execution) {
-            return Err("archived journals belong to different executions".into());
-        }
-        if record.inputs.iter().any(|input| input.end.is_none()) {
-            return Err("an archived journal has an unfinished input".into());
-        }
-        let (rows, valid) = journal::read(bytes);
-        if valid != bytes.len() {
-            return Err("an archived journal is cut short".into());
-        }
-        let events = journal::decode(&rows)?;
-        let mut local_methods = 0;
-        for (mut row, event) in rows.into_iter().zip(events) {
-            if row.kind == RowKind::Header {
-                if execution.is_some() {
-                    continue;
-                }
-                execution = Some(record.execution);
-            }
-            if let Event::Input { number, .. } = event {
-                if last.is_some_and(|last| last >= number) {
-                    return Err("archived inputs are not in increasing order".into());
-                }
-                last = Some(number);
-            }
-            if let Event::Call { module, name, .. } = event {
-                let mut at = 0;
-                let method = leb(&row.payload, &mut at)?;
-                if method == local_methods {
-                    local_methods += 1;
-                    for _ in 0..2 {
-                        let length = leb(&row.payload, &mut at)?;
-                        at += length;
-                    }
-                }
-                let key = (module, name);
-                let mut payload = Vec::new();
-                let index = methods.len();
-                let known = methods.get(&key).copied();
-                hd_base::leb::put(&mut payload, known.unwrap_or(index) as u64);
-                if known.is_none() {
-                    for text in [&key.0, &key.1] {
-                        hd_base::leb::put(&mut payload, text.len() as u64);
-                        payload.extend_from_slice(text.as_bytes());
-                    }
-                    methods.insert(key, index);
-                }
-                payload.extend_from_slice(&row.payload[at..]);
-                row.payload = payload;
-            }
-            row.index = next;
-            next += 1;
-            journal::append(&mut out, &row);
-        }
-    }
-    Ok(out)
-}
-
 /// A REPL session: its host and its journal. Like the `Engine` methods,
 /// it runs on a thread with at least `thread_stack` of stack.
 pub struct WasmtimeSession {
@@ -357,6 +290,8 @@ pub struct WasmtimeSession {
     /// Set by a `Stopper`; the store's epoch callback, every host call and
     /// the host's wait read it.
     flag: Arc<AtomicBool>,
+    /// The hd stage backing this session's journal and replay.
+    journal_backend: SharedStage,
     linked: Option<Linked>,
 }
 
@@ -432,8 +367,14 @@ impl Stopper {
 }
 
 impl WasmtimeEngine {
-    /// A session with no input yet, its standard streams on `io`.
-    pub fn session(&self, setup: &HostSetup, io: HostIo) -> Result<WasmtimeSession, StartError> {
+    /// A session with no input yet, its standard streams on `io`, backed by
+    /// the session journal stage `journal`.
+    pub fn session(
+        &self,
+        setup: &HostSetup,
+        io: HostIo,
+        journal: SharedStage,
+    ) -> Result<WasmtimeSession, StartError> {
         // A stop of an input that computes is an epoch callback's.
         if !self.config.epochs {
             return Err(StartError::Refused(
@@ -454,7 +395,9 @@ impl WasmtimeEngine {
             .ok()
             .and_then(|b| <[u8; 16]>::try_from(b).ok())
             .map_or(0, u128::from_le_bytes);
-        host.journal = Some(Recorder::new(SESSION_CAP, execution));
+        let recorder = Recorder::new(Arc::clone(&journal), SESSION_CAP, execution)
+            .map_err(StartError::Engine)?;
+        host.journal = Some(recorder);
         let mut run = WasmtimeInstance::stopped(
             new_store(&self.engine, host, true)?,
             Arc::clone(&self.engine),
@@ -469,6 +412,7 @@ impl WasmtimeEngine {
             config: self.config,
             profile: self.profile,
             flag,
+            journal_backend: journal,
             linked: None,
         })
     }
@@ -564,11 +508,11 @@ impl WasmtimeSession {
             },
             |linked| linked.cap,
         );
-        let record = recorded(
-            journal
-                .or_else(|| self.journal())
-                .ok_or("the session has no historical journal")?,
-        )?;
+        let source_bytes = journal
+            .or_else(|| self.journal())
+            .ok_or("the session has no historical journal")?
+            .to_vec();
+        let record = self.load_record(&source_bytes)?;
         self.linked = None;
         let (ran, instance) = self.run_record(&record, &module, code, sources)?;
         // A divergent suffix must first be removed from the compiler's
@@ -615,9 +559,17 @@ impl WasmtimeSession {
         linked.sources = inputs;
         linked.archives.push(bytes);
         linked.checkpoint = Some(self.capture_linked(&linked)?);
-        self.run.store.data_mut().journal = Some(Recorder::new(usize::MAX, record.execution));
+        self.run.store.data_mut().journal = Some(self.new_recorder(usize::MAX, record.execution)?);
         self.linked = Some(linked);
         Ok(ran)
+    }
+
+    fn new_recorder(&self, cap: usize, execution: u128) -> Result<Recorder, String> {
+        Recorder::new(Arc::clone(&self.journal_backend), cap, execution)
+    }
+
+    fn load_record(&self, bytes: &[u8]) -> Result<RecordSummary, String> {
+        load_record(&self.journal_backend, bytes)
     }
 
     fn run_linked(
@@ -640,7 +592,8 @@ impl WasmtimeSession {
             }
             let recorder = self.run.store.data().journal.as_ref().ok_or("no journal")?;
             let cap = recorder.cap();
-            let execution = recorded(recorder.journal().ok_or("the journal is full")?)?.execution;
+            let current = recorder.journal().ok_or("the journal is full")?.to_vec();
+            let execution = self.load_record(&current)?.execution;
             self.run
                 .store
                 .data_mut()
@@ -752,7 +705,7 @@ impl WasmtimeSession {
                 linked.checkpoint = Some(self.capture_linked(&linked)?);
                 linked.archives.push(archive);
                 self.run.store.data_mut().journal =
-                    Some(Recorder::new(usize::MAX, linked.execution));
+                    Some(self.new_recorder(usize::MAX, linked.execution)?);
             }
             if compact {
                 linked.modules.retain(|part| part.keeps_code);
@@ -1007,14 +960,15 @@ impl WasmtimeSession {
             .and_then(Recorder::journal)
             .ok_or("missing active journal")?
             .to_vec();
-        let mut tail = recorded(&bytes)?;
+        let mut tail = self.load_record(&bytes)?;
         tail.inputs
             .retain(|input| Some(input.number) != linked.cancelled);
         linked.restore_failed = Some(bytes);
         linked.history.take();
         linked.instances.clear();
         linked.globals.clear();
-        self.restart(Recorder::new(usize::MAX, linked.execution))?;
+        let recorder = self.new_recorder(usize::MAX, linked.execution)?;
+        self.restart(recorder)?;
         let mut instances = HashMap::default();
         let mut globals = HashMap::default();
         let mut data_offsets = Vec::new();
@@ -1122,7 +1076,7 @@ impl WasmtimeSession {
     /// stopped ones; after a divergence, replays the kept ones again.
     fn run_record(
         &mut self,
-        record: &Recorded,
+        record: &RecordSummary,
         module: &wasmtime::Module,
         code: Hash128,
         sources: &[(u32, &str)],
@@ -1131,10 +1085,11 @@ impl WasmtimeSession {
         // A stop that came while no input ran is dropped.
         self.flag.store(false, Ordering::Relaxed);
         let mut ran = Ran::default();
-        self.restart(Recorder::new(usize::MAX, record.execution))?;
+        let recorder = self.new_recorder(usize::MAX, record.execution)?;
+        self.restart(recorder)?;
         let instance = self.instantiate(module)?;
         // The kept inputs, for a second start.
-        let mut kept: Vec<(&RecordedInput, &str)> = Vec::new();
+        let mut kept: Vec<(&InputMeta, &str)> = Vec::new();
         for (at, input) in record.inputs.iter().enumerate() {
             if matches!(input.end, Some(End::Stopped | End::Cancelled)) {
                 ran.skipped.push(input.number);
@@ -1164,7 +1119,8 @@ impl WasmtimeSession {
         }
         let mut instance = instance;
         if !ran.dropped.is_empty() {
-            self.restart(Recorder::new(usize::MAX, record.execution))?;
+            let recorder = self.new_recorder(usize::MAX, record.execution)?;
+            self.restart(recorder)?;
             instance = self.instantiate(module)?;
             for (input, text) in kept {
                 self.replay(instance, input, text, code)
@@ -1181,12 +1137,13 @@ impl WasmtimeSession {
     fn replay(
         &mut self,
         instance: wasmtime::Instance,
-        input: &RecordedInput,
+        input: &InputMeta,
         source: &str,
         code: Hash128,
     ) -> Result<(), String> {
+        let replay = Replay::new(Arc::clone(&self.journal_backend), input.index)?;
         let host = self.run.store.data_mut();
-        host.replay = Some(Replay::new(input));
+        host.replay = Some(replay);
         host.muted = true;
         // A stop is for the new input, the one the user sees run: it waits
         // until the replay is done.
@@ -1200,7 +1157,7 @@ impl WasmtimeSession {
             .take()
             .ok_or("the replay ended before its input")?;
         let (_, end) = result?;
-        replay.end(end, input.end)
+        replay.end(end)
     }
 
     /// Runs input `number` of the text `source` from `instance`'s exports
@@ -1228,7 +1185,7 @@ impl WasmtimeSession {
             &format!("hd.init.{number}"),
             &format!("hd.poll.{number}"),
         );
-        let end = self.ended(&result);
+        let end = self.ended(&result)?;
         let live = self.run.store.data().replay.is_none();
         // An input that failed to run is an outcome too.
         let outcome = result.unwrap_or_else(RunEnd::Internal);
@@ -1253,7 +1210,7 @@ impl WasmtimeSession {
 
     /// How the input that ran ended, as its `End` row says, which this
     /// writes.
-    fn ended(&mut self, result: &Result<RunEnd, String>) -> End {
+    fn ended(&mut self, result: &Result<RunEnd, String>) -> Result<End, String> {
         let end = match (result, self.run.halt) {
             (Ok(_), Some(halt)) => halt,
             (Ok(RunEnd::Exit(_)), None) if self.run.last_trapped => End::Trapped,
@@ -1262,9 +1219,9 @@ impl WasmtimeSession {
             (Ok(RunEnd::Internal(_) | RunEnd::Diverged) | Err(_), _) => End::Failed,
         };
         if let Some(journal) = self.run.store.data_mut().journal.as_mut() {
-            journal.end(end);
+            journal.end(end)?;
         }
-        end
+        Ok(end)
     }
 
     /// Instantiates the session program, whose host imports this defines.
@@ -1315,7 +1272,8 @@ impl WasmtimeSession {
         Some(linked.history.get_or_init(|| {
             let mut chunks: Vec<_> = linked.archives.iter().map(Vec::as_slice).collect();
             chunks.push(tail);
-            join_journals(&chunks).expect("the session recorded complete journal epochs")
+            join_chunks(&self.journal_backend, &chunks)
+                .expect("the session recorded complete journal epochs")
         }))
     }
 
@@ -1333,8 +1291,9 @@ impl WasmtimeSession {
             },
             |linked| linked.cap,
         );
-        let execution = recorded(self.journal().ok_or("the session has no journal")?)?.execution;
-        let mut recorder = Recorder::new(usize::MAX, execution);
+        let current = self.journal().ok_or("the session has no journal")?.to_vec();
+        let execution = self.load_record(&current)?.execution;
+        let mut recorder = self.new_recorder(usize::MAX, execution)?;
         recorder.set_cap(cap);
         self.restart(recorder)?;
         self.linked = None;

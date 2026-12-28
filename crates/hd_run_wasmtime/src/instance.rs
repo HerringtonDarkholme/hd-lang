@@ -679,7 +679,7 @@ impl WasmtimeInstance {
                 let waiting = host
                     .replay
                     .as_ref()
-                    .map_or_else(|| host.waiting(), hd_run::replay::Replay::wake_next)
+                    .map_or_else(|| host.waiting(), hd_run::journal::Replay::wake_next)
                     || self.cleanup_deadline().is_some()
                     // A durable resume's replay waits where its journal
                     // has the wake, or diverges there.
