@@ -162,6 +162,9 @@ impl Run<'_> {
                 self.run_loop(board, started);
                 board.close();
             });
+            if let Some(own) = &self.looping.own {
+                own.end();
+            }
             let panic = lock(&board.boxes).panic.take();
             if let Some(panic) = panic {
                 std::panic::resume_unwind(panic);
