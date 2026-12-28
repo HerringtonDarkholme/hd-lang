@@ -20,6 +20,7 @@ amd64_memargs(int op)
 	.rglob = BIT(RBP) | BIT(RSP) | BIT(R15), \
 	.nrglob = 3, \
 	.memargs = amd64_memargs, \
+	.legal = amd64_legal, \
 	.abi0 = elimsb, \
 	.isel = amd64_isel, \
 	.cansel = 1, \

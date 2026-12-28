@@ -130,39 +130,76 @@ typedef struct Asmbits Asmbits;
 
 struct Asmbits {
 	bits n;
+	bits hi; /* of 16 bytes */
 	int size;
-	Asmbits *link;
+	int next; /* 1 + another one of the same hash */
 };
 
 static THREAD Asmbits *stash;
+static THREAD int nstash, stashcap;
+static THREAD int *stashh; /* stashcap times 1 + the last one, or 0 */
+
+static int *
+stashhead(bits n)
+{
+	return &stashh[(n * 0x9e3779b97f4a7c15 >> 32) & (stashcap-1)];
+}
+
+static int
+stashsz(bits n, bits hi, int size)
+{
+	Asmbits *b;
+	int *h;
+	int i;
+
+	assert(size == 4 || size == 8 || size == 16);
+	for (i=nstash ? *stashhead(n) : 0; i; i=b->next) {
+		b = &stash[i-1];
+		if (size <= b->size && b->n == n
+		&& (size < 16 || b->hi == hi))
+			return i-1;
+	}
+	if (nstash == stashcap) {
+		stashcap = stashcap ? 2*stashcap : 64;
+		b = emalloc(stashcap * sizeof b[0]);
+		if (nstash)
+			memcpy(b, stash, nstash * sizeof b[0]);
+		free(stash);
+		stash = b;
+		free(stashh);
+		stashh = emalloc(stashcap * sizeof stashh[0]);
+		for (i=0; i<nstash; i++) {
+			h = stashhead(stash[i].n);
+			stash[i].next = *h;
+			*h = i+1;
+		}
+	}
+	h = stashhead(n);
+	stash[nstash++] = (Asmbits){n, hi, size, *h};
+	*h = nstash;
+	return nstash-1;
+}
 
 int
 stashbits(bits n, int size)
 {
-	Asmbits **pb, *b;
-	int i;
+	return stashsz(n, 0, size);
+}
 
-	assert(size == 4 || size == 8 || size == 16);
-	for (pb=&stash, i=0; (b=*pb); pb=&b->link, i++)
-		if (size <= b->size && b->n == n)
-			return i;
-	b = emalloc(sizeof *b);
-	b->n = n;
-	b->size = size;
-	b->link = 0;
-	*pb = b;
-	return i;
+int
+stashvec(bits lo, bits hi)
+{
+	return stashsz(lo, hi, 16);
 }
 
 static void
 freestash(void)
 {
-	Asmbits *b;
-
-	while ((b=stash)) {
-		stash = b->link;
-		free(b);
-	}
+	free(stash);
+	free(stashh);
+	stash = 0;
+	stashh = 0;
+	nstash = stashcap = 0;
 }
 
 /* the constants, when the output is an object */
@@ -170,12 +207,12 @@ void
 objemitfin()
 {
 	Asmbits *b;
-	int lg, i;
+	int lg;
 
 	for (lg=4; lg>=2; lg--)
-		for (b=stash, i=0; b; b=b->link, i++)
+		for (b=stash; b<&stash[nstash]; b++)
 			if (b->size == (1<<lg))
-				objpool(i, b->n, b->size);
+				objpool(b-stash, b->n, b->hi, b->size);
 	freestash();
 }
 
@@ -190,32 +227,33 @@ static void
 emitfin(FILE *f, char *sec[3])
 {
 	Asmbits *b;
-	int lg, i;
-	union { int32_t i; float f; } u;
+	int lg;
+	union { bits n; int32_t i; float f; double d; } u;
 
-	if (!stash)
+	if (!nstash)
 		return;
 	fprintf(f, "/* floating point constants */\n");
 	for (lg=4; lg>=2; lg--)
-		for (b=stash, i=0; b; b=b->link, i++) {
+		for (b=stash; b<&stash[nstash]; b++) {
 			if (b->size == (1<<lg)) {
 				fprintf(f,
 					".section %s\n"
 					".p2align %d\n"
 					"%sfp%d:",
-					sec[lg-2], lg, T.asloc, i
+					sec[lg-2], lg, T.asloc, (int)(b-stash)
 				);
 				if (lg == 4)
 					fprintf(f,
 						"\n\t.quad %"PRId64
-						"\n\t.quad 0\n\n",
-						(int64_t)b->n);
-				else if (lg == 3)
+						"\n\t.quad %"PRId64"\n\n",
+						(int64_t)b->n, (int64_t)b->hi);
+				else if (lg == 3) {
+					u.n = b->n;
 					fprintf(f,
 						"\n\t.quad %"PRId64
 						" /* %f */\n\n",
-						(int64_t)b->n,
-						*(double *)&b->n);
+						(int64_t)b->n, u.d);
+				}
 				else if (lg == 2) {
 					u.i = b->n;
 					fprintf(f,

@@ -21,7 +21,7 @@ enum Form {
 	FRm,   /* same, with the size of the suffix */
 	FImul,
 	FUn,   /* op r/m, group opc of f7 */
-	FShift,
+	FRot,
 	FXchg,
 	FPush,
 	FPop,
@@ -29,9 +29,7 @@ enum Form {
 	FLit,  /* no operand */
 	FSse,  /* op xmm/m, xmm; with imm8 if there is one */
 	FSseSt, /* same, and opc+1 when it stores */
-	FSseSh, /* shift by xmm/m, or by imm8 with opc2/ext */
 	FSseR,  /* op xmm, r */
-	FExtr,  /* op imm8, xmm, r/m */
 	FCvt,   /* op r/m, xmm; the size is that of the source */
 	FCall,
 };
@@ -42,7 +40,6 @@ struct Mn {
 	uchar pfx;  /* 66, f2 or f3 */
 	uchar map;  /* 0: one byte, 1: 0f, 2: 0f 38, 3: 0f 3a */
 	uchar opc;
-	uchar ext;  /* the reg field, or a second opcode */
 	uchar sz;   /* size of the r/m operand: 1, 2, 4, 8 */
 	uchar w;    /* rex.w */
 };
@@ -57,8 +54,8 @@ static const Mn mns[] = {
 	{"imul", FImul}, {"xchg", FXchg},
 	{"neg", FUn, .opc=3}, {"mul", FUn, .opc=4},
 	{"div", FUn, .opc=6}, {"idiv", FUn, .opc=7},
-	{"rol", FShift, .opc=0}, {"ror", FShift, .opc=1},
-	{"shl", FShift, .opc=4}, {"shr", FShift, .opc=5}, {"sar", FShift, .opc=7},
+	{"rol", FRot, .opc=0}, {"ror", FRot, .opc=1},
+	{"shl", FRot, .opc=4}, {"shr", FRot, .opc=5}, {"sar", FRot, .opc=7},
 	{"pushq", FPush}, {"popq", FPop},
 	{"callq", FCall},
 	{"cltd", FLit, .opc=0x99}, {"cqto", FLit, .opc=0x99, .w=1},
@@ -99,23 +96,6 @@ static const Mn mns[] = {
 	{"cvttsd2sil", FSseR, 0xf2, 1, 0x2c},
 	{"cvttsd2siq", FSseR, 0xf2, 1, 0x2c, .w=1},
 	{"cvtsi2ss", FCvt, 0xf3, 1, 0x2a}, {"cvtsi2sd", FCvt, 0xf2, 1, 0x2a},
-	{"pinsrq", FCvt, 0x66, 3, 0x22, .w=1},
-	{"pextrq", FExtr, 0x66, 3, 0x16, .w=1},
-	{"pmovmskb", FSseR, 0x66, 1, 0xd7},
-#define P(s, map, opc) {s, FSse, 0x66, map, opc},
-	P("pand", 1, 0xdb) P("por", 1, 0xeb) P("pxor", 1, 0xef)
-	P("pcmpeqb", 1, 0x74) P("pcmpeqd", 1, 0x76) P("pcmpeqq", 2, 0x29)
-	P("pcmpgtb", 1, 0x64)
-	P("pminub", 1, 0xda) P("pminud", 2, 0x3b)
-	P("paddb", 1, 0xfc) P("paddq", 1, 0xd4) P("paddusb", 1, 0xdc)
-	P("psubb", 1, 0xf8) P("psubusb", 1, 0xd8)
-	P("pmullw", 1, 0xd5) P("pmaddwd", 1, 0xf5)
-	P("pshufb", 2, 0x00) P("pshufd", 1, 0x70) P("punpcklqdq", 1, 0x6c)
-#undef P
-	{"psrlw", FSseSh, 0x66, 1, 0xd1, .ext=2, .sz=0x71},
-	{"psrld", FSseSh, 0x66, 1, 0xd2, .ext=2, .sz=0x72},
-	{"psrlq", FSseSh, 0x66, 1, 0xd3, .ext=2, .sz=0x73},
-	{"psllw", FSseSh, 0x66, 1, 0xf1, .ext=6, .sz=0x71},
 	{0}
 };
 
@@ -223,7 +203,7 @@ hole(char *s, TOpd *o, int k)
 void
 amd64_mktpl(Tpl *t0, char *s, int k)
 {
-	static char *clstoa[] = {"l", "q", "ss", "sd"};
+	static char *clstoa[NCls] = {"l", "q", "ss", "sd", "ups"};
 	static atomic_flag lock = ATOMIC_FLAG_INIT;
 	char name[32], *p;
 	TIns *ti;
@@ -732,7 +712,7 @@ encins(TIns *t, Ins *i, E *e)
 		c.opc = 0xf7;
 		encode(&c, m->opc, d);
 		break;
-	case FShift:
+	case FRot:
 		if (s->k == XImm && (s->v & 0xff) == 1)
 			c.opc = 0xd1;
 		else if (s->k == XImm) {
@@ -790,30 +770,11 @@ encins(TIns *t, Ins *i, E *e)
 		} else
 			encode(&c, d->r, s);
 		break;
-	case FSseSh:
-		if (s->k == XImm) {
-			c.opc = m->sz;
-			c.nimm = 1;
-			c.imm = s->v;
-			encode(&c, m->ext, d);
-		} else
-			encode(&c, d->r, s);
-		break;
 	case FSseR:
 		encode(&c, d->r, s);
 		break;
-	case FExtr:
-		c.nimm = 1;
-		c.imm = s->v;
-		encode(&c, x[1].r, d);
-		break;
 	case FCvt:
-		if (t->nopd == 3) {
-			c.nimm = 1;
-			c.imm = s->v;
-			s++;
-		} else
-			c.w = t->opd[0].sz == 8;
+		c.w = t->opd[0].sz == 8;
 		encode(&c, d->r, s);
 		break;
 	case FCall:
@@ -849,6 +810,12 @@ amd64_encsym(int opc, Con *c)
 		die("invalid call argument");
 }
 
+static uint
+hwreg(int r)
+{
+	return r >= XMM0 ? r - XMM0 : regno[r];
+}
+
 /* op sym(%rip), r with the given relocation */
 void
 amd64_encrip(int pfx, int w, int map, int opc, int r, int rel, uint32_t sym)
@@ -858,5 +825,71 @@ amd64_encrip(int pfx, int w, int map, int opc, int r, int rel, uint32_t sym)
 
 	c = (Enc){.pfx = pfx, .w = w, .map = map, .opc = opc};
 	x = (Opd){.k = XMem, .base = -2, .index = -1, .rel = rel, .sym = sym};
-	encode(&c, r >= XMM0 ? r - XMM0 : regno[r], &x);
+	encode(&c, hwreg(r), &x);
+}
+
+/* the operation of row v of vec.h: rm is a register or a vector
+ * constant, r the other register, and wide says that a general one
+ * has 64 bits */
+void
+amd64_encvec(const Amd64Vec *v, int cls, int imm, int r, Ref rm, int wide,
+	Fn *fn)
+{
+	static const uchar pfx[] = {
+		[P0] = 0, [P66] = 0x66, [PF3] = 0xf3, [PF2] = 0xf2,
+	};
+	Con *con;
+	Enc c;
+	Opd x;
+	uint reg;
+
+	c = (Enc){.map = v->map, .opc = v->opc, .w = wide};
+	if (v->pfx < PS)
+		c.pfx = pfx[v->pfx];
+	else if (v->map == 3) {
+		/* roundps, roundpd, roundss, roundsd */
+		c.pfx = 0x66;
+		c.opc += cls == Kv ? 0 : 2;
+	} else if (v->pfx == PS)
+		c.pfx = cls == Kv ? 0 : 0xf3;
+	else
+		c.pfx = cls == Kv ? 0x66 : 0xf2;
+	if (v->imm != NI) {
+		c.nimm = 1;
+		c.imm = v->imm == II ? imm : (int)v->imm;
+	}
+	reg = hwreg(r);
+	x = (Opd){.k = XReg, .index = -1};
+	if (rtype(rm) == RCon) {
+		con = &fn->con[rm.val];
+		if (con->type == CBits) {
+			/* a shift */
+			c.opc = v->opc2;
+			c.nimm = 1;
+			c.imm = con->bits.i;
+			x.r = reg;
+			reg = v->ext;
+		} else {
+			x.k = XMem;
+			x.base = -2;
+			x.rel = QBE_PC32;
+			x.sym = objconst(stashvec(con->bits.i, con->hi));
+		}
+	} else if (v->form == FBytes) {
+		c.opc = v->opc2;
+		x.r = reg;
+		reg = v->ext;
+	} else
+		x.r = hwreg(rm.val);
+	encode(&c, reg, &x);
+}
+
+/* op x, r without an immediate, on xmm registers */
+void
+amd64_encxmm(int pfx, int opc, int x, int r)
+{
+	Enc c;
+
+	c = (Enc){.pfx = pfx, .map = 1, .opc = opc};
+	encode(&c, hwreg(r), &(Opd){.k = XXmm, .r = hwreg(x), .index = -1});
 }

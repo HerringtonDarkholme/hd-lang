@@ -374,7 +374,7 @@ align(int s, uint n)
 	if (secalign[s] < n)
 		secalign[s] = n;
 	k = -sec[s].n & (n-1);
-	if (s != QBE_BSS)
+	if (k && s != QBE_BSS)
 		memset(need(&sec[s], k), 0, k);
 	sec[s].n += k;
 }
@@ -448,7 +448,8 @@ objdat(Dat *d)
 		if (zero != -1) {
 			align(QBE_DATA, d->lnk->align);
 			off = b->n;
-			memset(need(b, zero), 0, zero);
+			if (zero)
+				memset(need(b, zero), 0, zero);
 			b->n += zero;
 			zero = -1;
 		}
@@ -478,7 +479,7 @@ objdat(Dat *d)
 
 /* constant n of the pool; they come with the largest first */
 void
-objpool(int n, bits v, int size)
+objpool(int n, bits v, bits hi, int size)
 {
 	Buf *b;
 	uchar *p;
@@ -488,7 +489,7 @@ objpool(int n, bits v, int size)
 	align(QBE_RODATA, size);
 	p = need(b, size);
 	for (i=0; i<size; i++)
-		p[i] = i < 8 ? v >> 8*i : 0;
+		p[i] = (i < 8 ? v : hi) >> 8*(i%8);
 	define(objconst(n), QBE_RODATA, b->n, size, 0);
 	b->n += size;
 }

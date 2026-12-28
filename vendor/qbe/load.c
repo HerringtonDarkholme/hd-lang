@@ -1,6 +1,7 @@
 #include "all.h"
 
-#define MASK(w) (BIT(8*(w)-1)*2-1) /* must work when w==8 */
+/* must work when w==8; a vector has only the full mask */
+#define MASK(w) ((w) > 8 ? (bits)-1 : BIT(8*(w)-1)*2-1)
 
 typedef struct Loc Loc;
 typedef struct Slice Slice;
@@ -49,7 +50,7 @@ loadsz(Ins *l)
 	case Oloadsb: case Oloadub: return 1;
 	case Oloadsh: case Oloaduh: return 2;
 	case Oloadsw: case Oloaduw: return 4;
-	case Oload: return KWIDE(l->cls) ? 8 : 4;
+	case Oload: return KSIZE(l->cls);
 	}
 	die("unreachable");
 }
@@ -62,6 +63,7 @@ storesz(Ins *s)
 	case Ostoreh: return 2;
 	case Ostorew: case Ostores: return 4;
 	case Ostorel: case Ostored: return 8;
+	case Ostorev: return 16;
 	}
 	die("unreachable");
 }
@@ -77,7 +79,7 @@ iins(int cls, int op, Ref a0, Ref a1, Loc *l)
 	ist->num = inum++;
 	ist->bid = l->blk->id;
 	ist->off = l->off;
-	ist->new.ins = (Ins){op, cls, R, {a0, a1}};
+	ist->new.ins = (Ins){.op = op, .cls = cls, .arg = {a0, a1}};
 	return ist->new.ins.to = newtmp("ld", cls, curf);
 }
 
@@ -125,7 +127,8 @@ load(Slice sl, bits msk, Loc *l)
 		[1] = Oloadub,
 		[2] = Oloaduh,
 		[4] = Oloaduw,
-		[8] = Oload
+		[8] = Oload,
+		[16] = Oload
 	}[sl.sz];
 	all = msk == MASK(sl.sz);
 	if (all)
@@ -251,7 +254,7 @@ def(Slice sl, bits msk, Blk *b, Ins *i, Loc *il)
 	while (i > b->ins) {
 		--i;
 		if (killsl(i->to, sl)
-		|| ((i->op == Ocall || i->op == Ovstore) && escapes(sl.ref, curf)))
+		|| ((i->op == Ocall) && escapes(sl.ref, curf)))
 			goto Load;
 		ld = isload(i->op);
 		if (ld) {
@@ -273,6 +276,13 @@ def(Slice sl, bits msk, Blk *b, Ins *i, Loc *il)
 			continue;
 		switch (alias(sl.ref, sl.off, sl.sz, r1, sz, &off, curf)) {
 		case MustAlias:
+			if (sl.sz > 8 || (sz > 8 && i->op != Oblit0)) {
+				/* a vector is not built from
+				 * pieces, nor cut into them */
+				if (i->op == Oblit0 || off != 0 || sz != sl.sz)
+					goto Load;
+				return r;
+			}
 			if (i->op == Oblit0) {
 				sl1 = sl;
 				sl1.ref = i->arg[0];

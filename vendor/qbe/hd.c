@@ -180,8 +180,6 @@ grp(int op)
 static int
 direct(Ins *i, int n)
 {
-	if (i->op == Ovload || (i->op == Ovstore && n == 1))
-		return 1;
 	if (isload(i->op) || (isstore(i->op) && n == 1))
 		return 1;
 	return i->op == Oadd || i->op == Osub;
@@ -282,15 +280,8 @@ static int cmplast(Fn *);
 int
 hdopt(Fn *fn)
 {
-	Blk *b;
-	Ins *i;
-
 	if (T.gpr0 != 1)
 		return 0;
-	for (b=fn->start; b; b=b->link)
-		for (i=b->ins; i<&b->ins[b->nins]; i++)
-			if (INRANGE(i->op, Ovand, Ovsplat64))
-				fn->vec = 1;
 	zext(fn);
 	heap(fn);
 	filluse(fn);
@@ -356,7 +347,7 @@ hdlayout(Fn *fn)
 			b = fn->rpo[n];
 			if (done[n] == 2 || done[n] == 1)
 				continue;
-			if (m == 0 && b->jmp.type == Jhlt && n > 0)
+			if (m == 0 && (b->jmp.type == Jhlt || b->cold) && n > 0)
 				continue;
 			o[k++] = b;
 			done[n] = 1;

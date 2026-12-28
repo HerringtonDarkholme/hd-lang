@@ -132,7 +132,8 @@ elfwrite(QbeObj *o, FILE *f)
 #define PAD(h) for (; off<(h).off; off++) fputc(0, f)
 	for (n=QBE_TEXT; n<QBE_BSS; n++) {
 		PAD(sh[secno[n]]);
-		fwrite(o->sec[n], 1, o->size[n], f);
+		if (o->size[n])
+			fwrite(o->sec[n], 1, o->size[n], f);
 		off += o->size[n];
 	}
 	for (n=QBE_TEXT; n<=QBE_DATA; n++) {
