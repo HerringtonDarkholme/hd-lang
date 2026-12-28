@@ -55,3 +55,23 @@ pub let SIZE: i32 = 4
 pub let SIZE: i32 = 4
 # to
 pub let SIZE: i64 = 4
+# from
+pub let SIZE: i64 = 4
+# to
+pub let SIZE: i64 = 4
+
+let shown: i32 = 1
+# from
+pub fn used(x: i32) -> i32:
+# to
+use std.cmp.max
+
+pub fn used(x: i32) -> i32:
+# from
+let shown: i32 = 1
+# to
+let (max, shown) = (1, 2)
+# from
+let (max, shown) = (1, 2)
+# to
+let (most, shown) = (1, 2)

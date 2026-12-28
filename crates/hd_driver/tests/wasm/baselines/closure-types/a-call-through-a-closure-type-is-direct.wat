@@ -185,7 +185,7 @@
       i32.load $heap offset=8
       local.set $t1
       local.set $t2
-      i32.const 0
+      i32.const 2
       local.set $t3
       local.get $t2
       local.get $t1
@@ -193,7 +193,7 @@
       local.get $total
       call $"each[main#closure1]"
     ;; 26 |     println("${apply(fn(x): x * k, 4)} $total")
-      i32.const 1
+      i32.const 3
       local.get $k
       i32.const 4
       call $"apply[main#closure2]"
@@ -255,7 +255,7 @@
       call $"impl StringBuilder.room_signed"
       local.get $t8
       local.get $t1
-      i32.const 551 ;; &" "
+      i32.const 501 ;; &" "
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $t8

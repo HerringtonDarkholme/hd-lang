@@ -1,7 +1,6 @@
 # @dump: stdout
 # @build: std dev | std checked | std release
-# A borrowed result or raw address exposes a list after its call. The
-# effect observer also checks these shape-only facts, apart from writes.
+# A borrowed result or raw address exposes a list after its call.
 use std.meta.inline
 use std.rt.memory.address_of
 

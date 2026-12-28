@@ -31,7 +31,7 @@ use pkg.program.build.{Build, Worked, callee_key}
 use pkg.program.equation.{Meaning, Reach, equation_of}
 use pkg.program.facts.ItemFacts
 use pkg.program.freshness.Addresses
-use pkg.program.intrinsics.{action_of, lends_all, measures, memory_of, reads_only}
+use pkg.program.intrinsics.{action_of, lends_all, measures, reads_only}
 use pkg.program.memory.{write_transfer, write_writes}
 use pkg.program.removal.{Calls, Removal, early_return}
 use pkg.program.stored.{Naming, Settings, effects_key, read_source}
@@ -45,7 +45,6 @@ use pkg.tir.body.{
     CONST_BIT,
     Callee,
     KIND_FACT,
-    PROJ_DEREF,
     PROJ_FIELD,
     PROJ_INDEX,
     PROJ_KIND,
@@ -73,7 +72,7 @@ use pkg.tir.tag.{
 use pkg.tir.topo.{subs, view}
 use pkg.types.intern.NONE
 use pkg.types.pool.{EMPTY_LIST, U8}
-use pkg.types.wire.{Reader, TableWriter, Writer, read_tables, table_writer, writer}
+use pkg.types.wire.{Reader, Writer, read_tables, table_writer, writer}
 
 type Key = ((u32, u32, u32), (u32, u32, u32, u32))
 
@@ -172,13 +171,6 @@ impl Effects:
                 else if call.transfer.apply(&external(), &mut work).any():
                     return false
         true
-
-    ## For each call of `b` by its row: whether it may write by its
-    ## declaration, as the inliner asks, and whether it may go. A test holds
-    ## them to the ownership passes' answer.
-    pub fn observed(&self, b: &Body, i: usize, c: &Callee) -> (bool, bool, bool):
-        gone := self.discards(&self.reading(NONE, NONE), b, i)
-        (self.declared_write(c), self.may_write(c), gone)
 
     ## What a call of `c` writes, for a callee no pass has a record of yet: a
     ## generated handle's factory by its body, and any other by its

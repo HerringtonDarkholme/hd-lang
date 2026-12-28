@@ -73,7 +73,7 @@ impl Run<'_> {
             let module = self.table.modules.get(r.u32() as usize);
             let file = module.map_or(FileId::NONE, |module| module.file);
             let (lo, hi) = (r.u32(), r.u32());
-            diags.error(Code::INVALID_MANIFEST, Span { file, lo, hi }, r.str());
+            diags.error(&Code::INVALID_MANIFEST, Span { file, lo, hi }, r.str());
         }
         drop(diags);
         if !r.ok() {

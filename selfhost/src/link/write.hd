@@ -4,15 +4,17 @@
 ## Every number follows from the order the program was merged in, never from a
 ## map's, so the same input gives the same bytes. The functions of a
 ## large optimized module then move beside their callers (`pkg.link.place`).
-## Where the engine keeps machine code by function, the table slots and the
-## static data of a large program get places that an edit elsewhere leaves
-## (`pkg.link.spread`).
+## The table slots and the static data of a large program that is not optimized
+## get places that an edit elsewhere leaves (`pkg.link.spread`): an engine may
+## keep machine code by function, and the next link the module (`pkg.link.base`).
 ##
 ## Cost: linear in the module, plus the sort of its imports and its data.
 use std.cmp.max
 use std.collections.Set
 use std.mem.replace
+use std.ops.Fn
 
+use pkg.emit.codec.{Coded, new_out}
 use pkg.emit.code.{F32, F64, HEAP, I32, I64, V128}
 use pkg.emit.encode.{address_const, class, i32_const, leb}
 use pkg.emit.rt.probe.global_class
@@ -21,8 +23,17 @@ use pkg.emit.rt.write.BUF
 use pkg.emit.sym.{DataAddr, Global, Sym}
 use pkg.emit.unit.{Func, Ins}
 use pkg.hash.xxh3.{Hash128, xxh3_128}
+use pkg.link.base.{Base, SHELF, like}
 use pkg.link.data.{Layout, STATIC_BASE, is_pending}
 use pkg.link.fold.folds
+use pkg.link.graph.{
+    Graph,
+    Rows,
+    named as named_by_code,
+    slot as slot_node,
+    table as table_node,
+    type_node,
+}
 use pkg.link.linker.{Linker, is_instance, key_of}
 use pkg.wasm_opt.object.{Object, Reloc, encode, patched}
 use pkg.link.origins
@@ -30,6 +41,7 @@ use pkg.link.origins.{FunctionOrigins, Numbers}
 use pkg.link.place.{outgrows, placed}
 use pkg.link.session.{Epoch, Exported, Session}
 use pkg.link.spread.{Places, Thing, spread}
+use pkg.link.statics.{Shelf, Statics}
 use pkg.link.wide.STACK_PAGES
 use pkg.tir.body.INLINED
 use pkg.types.bytes_out.{BytesOut, bytes_out}
@@ -45,7 +57,8 @@ pub struct Linked:
     ## What this module adds to its session.
     pub session: Session? = .None
     ## What the store is to keep of the units that the optimizer's passes ran
-    ## on, by key, and how many functions these have.
+    ## on, by key, and how many functions these have; in a build that is not
+    ## optimized, how many functions the link wrote.
     pub entries: List[(Hash128, List[u8])] = []
     pub worked: usize = 0
 
@@ -65,9 +78,6 @@ pub struct Options:
     pub entries: List[u32] = []
     ## Custom sections to copy, by name.
     pub sections: List[(string, List[u8])] = []
-    ## Whether the numbers in the code should be those of a build before an
-    ## edit elsewhere: the engine keeps machine code by function.
-    pub spaced: bool = false
 
 type Type = (List[u8], List[u8])
 
@@ -81,9 +91,9 @@ let GLOBALS: u8 = 6
 let EXPORTS: u8 = 7
 let START: u8 = 8
 let ELEMENTS: u8 = 9
-let CODE: u8 = 10
-let DATA: u8 = 11
-let DATA_COUNT: u8 = 12
+pub let CODE: u8 = 10
+pub let DATA: u8 = 11
+pub let DATA_COUNT: u8 = 12
 
 # The word below the static data that the first instance on a shared heap sets.
 let HEAP_READY: u64 = 8
@@ -113,6 +123,10 @@ struct Writer:
     global: List[u32] = []
     # By vtable: its address, or 0 when nothing names it.
     vtable: List[u32] = []
+    # The vtables among spaced data, and by number the header of each and its
+    # place among them.
+    tables: List[Shelf] = []
+    shelves: List[(u32, u32)] = []
 
 fn text(out: &mut List[u8], s: &string) -> void:
     leb(out, u64(s.len()))
@@ -213,8 +227,13 @@ impl Writer:
             self.kinds[*key] = to(self.kinds[key])
         self.slots = slots
 
-## The module of `l`, whose functions are final and reached.
-pub fn write(l: &mut Linker, options: &Options) -> Result[Linked, string]:
+## The module of `l`, whose functions are final and reached; `base` gets what the
+## next link of the program reads of it, if its numbers are spaced.
+pub fn write(
+    l: &mut Linker,
+    options: &Options,
+    base: (&mut Base)? = .None,
+) -> Result[Linked, string]:
     n := l.m.names.len()
     let mut ended = replace(&mut l.ended, [])
     ended.resize_with(n, fn(): .None)
@@ -230,11 +249,24 @@ pub fn write(l: &mut Linker, options: &Options) -> Result[Linked, string]:
                 .None => Object {}
         )
     let l: &Linker = &*l
-    # The helpers follow the program's own functions.
     let mut order = l.order.clone()
-    for id in 0..n:
-        if l.m.funcs[id].is_some() && !is_instance(&l.m.names[id]):
-            order.push(u32(id))
+    let mut helpers = [for id in 0..n if l.m.funcs[id].is_some() && !is_instance(
+        &l.m.names[id],
+    ) => u32(id)]
+    spaced := (
+        !l.p.optimized
+        && options.epoch.is_none()
+        && !l.p.allocation_kinds
+        && order.len() + helpers.len() >= SPACED
+    )
+    if spaced:
+        # What code asks for in any order has an order of its own.
+        let (shims, own) = order.partition(fn(id): is_shim(&l.m.names[*id]))
+        order = own
+        helpers.extend(shims)
+        helpers = by_key(&helpers, fn(id): key_of(&l.m.names[id]))
+    # The helpers follow the program's own functions.
+    order.extend(helpers)
     let previous: (&Session)? = match &options.epoch:
         .Some(epoch) => epoch.previous.as_ref()
         .None => .None
@@ -270,6 +302,10 @@ pub fn write(l: &mut Linker, options: &Options) -> Result[Linked, string]:
                                 .Import(_) => imports.push(to)
                                 _ => pass
                         _ => pass
+    if spaced:
+        globals = by_key(&globals, fn(g): global_key(&l.m.globals[g]))
+        for k in 0..globals.len():
+            w.global[globals[k]] = u32(k)
     if options.epoch.is_some():
         for g in [Global.Stack, Global.StackLimit]:
             match l.m.globals.iter().position(fn(x): *x == g):
@@ -333,13 +369,9 @@ pub fn write(l: &mut Linker, options: &Options) -> Result[Linked, string]:
         return .Err(
             "$glue_top kinds of object to release are more than a descriptor can name, $GLUE",
         )
-    spaced := (
-        options.spaced
-        && options.epoch.is_none()
-        && !l.p.allocation_kinds
-        && defined.len() >= SPACED
-    )
     if spaced:
+        for t in types_named(l, &imports, &defined, &objects):
+            _ := w.type_of(&t._0, &t._1)
         glues := w.slots.len()
         for k in 0..l.m.vtables.len():
             if objects_named[k]:
@@ -405,7 +437,8 @@ pub fn write(l: &mut Linker, options: &Options) -> Result[Linked, string]:
             import_count += own + 3
             import_state(&mut import_bytes, l, previous, &globals, own)
         .None => pass
-    let mut code = code_of(l, &mut w, &defined, &objects, &layout)
+    keeps := spaced && base.is_some()
+    let mut code = code_of(l, &mut w, &defined, &objects, &layout, keeps)
     # A session's later modules may name any of its data.
     segments := if options.epoch.is_none():
         layout.segments()
@@ -498,7 +531,7 @@ pub fn write(l: &mut Linker, options: &Options) -> Result[Linked, string]:
         data := if previous.is_some():
             later_data(&w, &layout)
         else:
-            data_of(&layout, &segments, &l.p)
+            data_of(&layout.bytes, &segments, l.p.threads, l.p.memory64)
         w.counted(DATA, segments.len(), data)
     if !code.lines.is_empty():
         w.custom(&"hd.lines", counted_rows(&code.lines))
@@ -510,7 +543,116 @@ pub fn write(l: &mut Linker, options: &Options) -> Result[Linked, string]:
     # Last, so that a build that resolves the frames can cut it off.
     if !code.paths.is_empty():
         w.custom(&"hd.inlined", inlined_frames(&code))
-    .Ok(Linked { wasm: w.out, functions: code.functions, session: added })
+    # What only a base has.
+    match base.filter(fn(_base): keeps):
+        .Some(base) =>
+            base.module = w.out.clone()
+            base.memory64 = l.p.memory64
+            base.threads = l.p.threads
+            base.pages = memory.pages
+            base.first = u32(imports.len())
+            base.statics = statics_of(l, &mut w, &layout)
+            base.index = replace(&mut w.index, [])
+            base.slots = replace(&mut w.slot, [])
+            base.globals = replace(&mut w.global, [])
+            base.types = [for t in &l.m.signatures => w.type_at.get(t).copied().unwrap_or(NONE)]
+            base.folded = folded(&order, &same)
+            base.likes = replace(&mut code.likes, [])
+            base.sites = replace(&mut code.sites, Rows {})
+            base.refs = replace(&mut code.refs, Rows {})
+            base.roots = l.data_roots.clone()
+            base.keys = [for name in &l.m.names => key_of(name)]
+            base.storage = l.m.globals.clone()
+            base.signatures = l.m.signatures.clone()
+            base.graph = Graph {
+                functions: replace(&mut code.named, Rows {}),
+                tables: tables_of(l),
+                roots: roots_of(l, &imports, &defined, &base.index),
+            }
+        _ => pass
+    .Ok(Linked { wasm: w.out, functions: code.functions, session: added, worked: defined.len() })
+
+# What each table names, for the next link.
+fn tables_of(l: &Linker) -> Rows:
+    let mut out = Rows {}
+    for v in &l.m.vtables:
+        for ids in [&v.slots, &v.drives]:
+            for id in ids:
+                out.words.push(slot_node(*id))
+        out.close()
+    out
+
+# What the module has whatever its code names: what the host calls, the tables of
+# the program's traits, and the types of the functions.
+fn roots_of(l: &Linker, imports: &List[u32], defined: &List[u32], index: &List[u32]) -> List[u32]:
+    let mut out: List[u32] = [for (_, id) in &l.exports => index[id]]
+    out.extend([for id in &l.retained => index[*id]])
+    is_object := function_objects(l)
+    out.extend([for k in 0..is_object.len() if !is_object[k] => table_node(u32(k))])
+    # One that is kept may have become its copies.
+    out.retain(fn(index): *index != NONE)
+    has := function_types(l, imports, defined)
+    signatures := &l.m.signatures
+    out.extend([for k in 0..signatures.len() if has.contains(&signatures[k]) => type_node(u32(k))])
+    out
+
+# The functions of `order` that others, by `same`, stand for, and those that do.
+fn folded(order: &List[u32], same: &List[u32]) -> List[u32]:
+    let mut out: List[u32] = []
+    for k in 0..order.len():
+        if order[k] != same[k]:
+            out.extend([order[k], same[k]])
+    out
+
+# `ids` in the order of what `key` says of each.
+fn by_key(ids: &List[u32], key: impl Fn(u32) -> u64) -> List[u32]:
+    let mut rows = [for id in ids => (key(*id), *id)]
+    rows.sort()
+    [for (_, id) in &rows => id]
+
+# What tells `g` from the other globals, in any program.
+fn global_key(g: &Global) -> u64:
+    let mut form = new_out()
+    g.put(&mut form)
+    xxh3_128(&form.w.bytes).lo
+
+fn is_shim(s: &Sym) -> bool:
+    match s:
+        .Shim(_, _, _, _) => true
+        .CellDrop(_) => true
+        _ => false
+
+# The types of the functions.
+fn function_types(l: &Linker, imports: &List[u32], defined: &List[u32]) -> Set[Type]:
+    let mut has: Set[Type] = Set::new()
+    for id in imports:
+        match &l.m.names[*id]:
+            .Import(i) => _ := has.insert((i.params.clone(), i.results.clone()))
+            _ => pass
+    for id in defined:
+        match &l.m.funcs[*id]:
+            .Some(f) => _ := has.insert((f.params.clone(), f.results.clone()))
+            .None => pass
+    if l.p.threads:
+        _ := has.insert(([], []))
+    has
+
+# These and the types of the calls through the table, in an order of their own.
+fn types_named(
+    l: &Linker,
+    imports: &List[u32],
+    defined: &List[u32],
+    objects: &List[Object],
+) -> List[Type]:
+    let mut has = function_types(l, imports, defined)
+    for id in defined:
+        for r in &objects[*id].relocs:
+            match r.ins:
+                .CallIndirect(signature, _) => _ := has.insert(l.m.signatures[signature].clone())
+                _ => pass
+    let mut out = has.into_iter().collect::[List[Type]]()
+    out.sort()
+    out
 
 # Whether a checked build reports what it did not free.
 fn reports(p: &Program) -> bool:
@@ -577,15 +719,40 @@ fn spread_out(l: &Linker, w: &mut Writer, live: &List[bool]) -> Layout:
         if live[k]:
             size := table_size(v) + (if is_object[k]: 8 else: 0)
             things.push(Thing { key: keys[k], size, align: 4 })
+    w.tables = [for t in &things => Shelf { key: t.key, size: t.size, at: 0 }]
     layout := l.data.spread_out(things)
     let next: usize = 0
     for k in 0..l.m.vtables.len():
+        let header: u32 = if is_object[k]: 8 else: 0
         if live[k]:
-            w.vtable.push(layout.tables[next] + (if is_object[k]: 8 else: 0))
+            w.vtable.push(layout.tables[next] + header)
+            w.shelves.push((header, u32(next)))
+            w.tables[next].at = layout.tables[next] - STATIC_BASE
             next += 1
         else:
             w.vtable.push(0)
+            w.shelves.push((header, NONE))
     layout
+
+# The spaced data as the next link of the program finds it.
+fn statics_of(l: &Linker, w: &mut Writer, layout: &Layout) -> Statics:
+    let (blocks, pointers) = l.data.blocks(layout)
+    let mut parents: List[(u32, u32, u32)] = []
+    for k in 0..l.m.vtables.len():
+        let (header, table) = w.shelves[k]
+        if table != NONE:
+            v := &l.m.vtables[k]
+            for (n, p) in v.parents.iter().enumerate():
+                parents.push((table, header + 4 * u32(v.slots.len() + n), *p))
+    Statics {
+        blocks,
+        pointers,
+        tables: replace(&mut w.tables, []),
+        parents,
+        shelves: replace(&mut w.shelves, []),
+        literals: l.data.placed_literals(),
+        bytes: layout.bytes.clone(),
+    }
 
 # The static data in place, with the vtables among it.
 fn lay_out(l: &Linker, w: &mut Writer, live: &List[bool], keep: (&List[bool])?) -> Layout:
@@ -632,14 +799,18 @@ fn named_data(l: &Linker, defined: &List[u32], objects: &List[Object]) -> List[D
     let mut out: List[DataAddr] = []
     for id in defined:
         match &l.m.funcs[*id]:
-            .Some(f) =>
-                out.extend(f.data_refs.clone())
-                if f.raw.is_some():
-                    for i in &f.body:
-                        static_of(i, &mut out)
-                for r in &objects[*id].relocs:
-                    static_of(&r.ins, &mut out)
+            .Some(f) => out.extend(named_by(f, &objects[*id]))
             .None => pass
+    out
+
+# Those that `f` names, whose code is `o`.
+fn named_by(f: &Func, o: &Object) -> List[DataAddr]:
+    let mut out = f.data_refs.clone()
+    if f.raw.is_some():
+        for i in &f.body:
+            static_of(i, &mut out)
+    for r in &o.relocs:
+        static_of(&r.ins, &mut out)
     out
 
 fn static_of(i: &Ins, out: &mut List[DataAddr]) -> void:
@@ -812,19 +983,32 @@ fn later_data(w: &Writer, layout: &Layout) -> List[u8]:
     sized(&mut out, layout.bytes.clone())
     out
 
-# The code section's bodies, and what the tools' sections say of them, by the
-# functions' indexes.
-struct Code:
-    bytes: BytesOut
+## The code section's bodies, and what the tools' sections say of them, by the
+## functions' indexes.
+pub struct Code:
+    pub bytes: BytesOut
     names: List[(u32, string)] = []
-    lines: List[(u32, List[(u32, u32)])] = []
-    # The inlined frames that a function's lines reach: a path's number, the
-    # instruction, and the anchor of its call.
-    frames: List[(u32, List[(u32, u32, u32)])] = []
+    pub lines: List[(u32, List[(u32, u32)])] = []
+    ## The inlined frames that a function's lines reach: a path's number, the
+    ## instruction, and the anchor of its call.
+    pub frames: List[(u32, List[(u32, u32, u32)])] = []
     # For a tool that asks, what each function holds.
     functions: List[FunctionOrigins] = []
-    paths: List[string] = []
+    pub paths: List[string] = []
     path_at: Map[string, u32] = {}
+    # What the next link of the program reads of the code (`pkg.link.base`),
+    # where that is kept.
+    sites: Rows = Rows {}
+    refs: Rows = Rows {}
+    likes: List[u32] = []
+    named: Rows = Rows {}
+
+## No code yet, in a module that has the paths `paths`.
+pub fn code_from(paths: List[string]) -> Code:
+    let mut out = Code { bytes: bytes_out(0) }
+    for path in &paths:
+        _ := out.path(path)
+    out
 
 fn code_of(
     l: &Linker,
@@ -832,6 +1016,7 @@ fn code_of(
     defined: &List[u32],
     objects: &List[Object],
     layout: &Layout,
+    keeps: bool,
 ) -> Code:
     let room: usize = 0
     for id in defined:
@@ -856,39 +1041,75 @@ fn code_of(
             taken[f.name.clone()] = k + 1
             name = "$name#$k"
         out.names.push((at, name.clone()))
+        if keeps:
+            out.keep(f, &objects[*id], &w.index)
         match &f.raw:
             .Some(raw) =>
                 out.body(raw)
+                if keeps:
+                    out.sites.close()
                 continue
             .None => pass
         object := &objects[*id]
         left := out.bytes.open(object.bytes.len() + 4 * object.relocs.len())
-        placed := object.link(&mut out.bytes, fn(r, to): w.relocation(r, to, l, layout))
-        rows := &placed.lines
+        let mut by = Written { w, l, layout }
+        placed := object.link(&mut out.bytes, keeps, fn(r, to): relocated(r, to, &mut by))
         size := u32(out.bytes.close(left)) - 1
         if l.p.tools:
             numbers := Numbers { index: &w.index, global: &w.global, vtable: &w.vtable, layout }
             out.functions.push(origins.of(l, *id, f, name, &placed.places, size, &numbers))
-        if !rows.is_empty():
-            let mut numbers: List[u32] = List::filled(f.inlined.len(), NONE)
-            let mut paths: List[u32] = List::filled(f.frame_paths.len(), NONE)
-            let mut kept: List[(u32, u32, u32)] = []
-            let mut lines: List[(u32, u32)] = []
-            for (offset, anchor) in rows:
-                lines.push((offset, out.frame(anchor, f, &mut numbers, &mut paths, &mut kept)))
-            out.lines.push((at, lines))
-            if !kept.is_empty():
-                out.frames.push((at, kept))
+        out.rows(at, f, &placed.lines)
+        if keeps:
+            out.sites.words.extend(site_rows(object, &placed.sites))
+            out.sites.close()
+    out
+
+# The rows of `Base.sites` for the static addresses `sites` of `o`.
+fn site_rows(o: &Object, sites: &List[(u32, u32)]) -> List[u32]:
+    let mut out: List[u32] = List::with_capacity(5 * sites.len())
+    for (at, k) in sites:
+        match o.relocs[k].ins:
+            .Static(to) => out.extend([at, to.data, to.offset, NONE, 0])
+            .Static64((low, high)) => out.extend([at, low.data, low.offset, high.data, high.offset])
+            .VTable(k) => out.extend([at, u32(k), 0, SHELF, 0])
+            _ => pass
     out
 
 impl Code:
+    # Notes for the next link what keeps data in function `f`, whose code is `o`,
+    # and what another that is the same shares with it.
+    fn keep(&mut self, f: &Func, o: &Object, index: &List[u32]) -> void:
+        self.likes.push(like(f, o))
+        self.named.words.extend(named_by_code(f, o, index))
+        self.named.close()
+        let mut refs: List[(u32, u32)] = [for at in named_by(f, o) => (at.data, at.offset)]
+        refs.sort()
+        refs.dedup()
+        for (data, offset) in &refs:
+            self.refs.words.extend([data, offset])
+        self.refs.close()
+
+    ## Adds the rows `rows` of function `at`, which is `f`.
+    pub fn rows(&mut self, at: u32, f: &Func, rows: &List[(u32, u32)]) -> void:
+        if rows.is_empty():
+            return
+        let mut numbers: List[u32] = List::filled(f.inlined.len(), NONE)
+        let mut paths: List[u32] = List::filled(f.frame_paths.len(), NONE)
+        let mut kept: List[(u32, u32, u32)] = []
+        let mut lines: List[(u32, u32)] = []
+        for (offset, anchor) in rows:
+            lines.push((offset, self.frame(anchor, f, &mut numbers, &mut paths, &mut kept)))
+        self.lines.push((at, lines))
+        if !kept.is_empty():
+            self.frames.push((at, kept))
+
     # Adds a finished body.
     fn body(&mut self, bytes: &List[u8]) -> void:
         left := self.bytes.open(bytes.len())
         self.bytes.bytes(bytes, 0, bytes.len())
         _ := self.bytes.close(left)
 
-    fn path(&mut self, path: &string) -> u32:
+    pub fn path(&mut self, path: &string) -> u32:
         match self.path_at.get(path).copied():
             .Some(k) => k
             .None =>
@@ -931,37 +1152,75 @@ impl Writer:
     fn from(&self) -> u32:
         if self.moved: STATIC_BASE else: 0
 
-    # Writes what the link knows of `r`.
-    fn relocation(&mut self, r: &Reloc, out: &mut List[u8], l: &Linker, layout: &Layout) -> void:
-        memory64 := l.p.memory64
-        match r.ins:
-            .Call(to, site) =>
-                out.push(if site.tail: 0x12 else: 0x10)
-                leb(out, u64(self.index[to]))
-            .CallCount(count, _) =>
-                out.push(0x10)
-                leb(out, u64(self.index[count.to]))
-            .GlobalGet(g) =>
-                out.push(0x23)
-                leb(out, u64(self.global[g]))
-            .GlobalSet(g) =>
-                out.push(0x24)
-                leb(out, u64(self.global[g]))
-            .TableSlot(to) => i32_const(out, u64(self.slot_of(to).wrapping_add(r.plus)))
-            .Static(at) => address_const(out, memory64, u64(layout.resolve(&at) - self.from()))
-            .Static64(at) =>
-                bits := u64(layout.resolve(&at._1)) << 32 | u64(layout.resolve(&at._0))
-                address_const(out, true, bits)
-            .CallIndirect(sig, site) =>
-                of := &l.m.signatures[sig]
-                t := self.type_of(&of._0, &of._1)
-                out.push(if site.tail: 0x13 else: 0x11)
-                leb(out, u64(t))
-                out.push(0)
-            .VTable(k) => address_const(out, memory64, u64(self.vtable[k] - self.from()))
-            i =>
-                match self.glue_slot(&i, l.p.allocation_kinds):
-                    .Some(slot) => i32_const(out, u64(slot.wrapping_add(r.plus)))
+## The numbers that a module's code has for what a relocation names.
+pub trait Numbered:
+    fn memory64(&self) -> bool
+    fn function(&self, id: u32) -> u32
+    fn global(&self, id: u32) -> u32
+    fn ty(&mut self, signature: u32) -> u32
+    fn address(&self, at: &DataAddr) -> u32
+    fn vtable(&self, k: u64) -> u32
+    ## The table slot that `i` names, before what the code adds to it.
+    fn slot(&mut self, i: &Ins) -> u32
+
+## Writes relocation `r` with the numbers that `by` has.
+pub fn relocated[N < Numbered](r: &Reloc, out: &mut List[u8], by: &mut N) -> void:
+    match r.ins:
+        .Call(to, site) =>
+            out.push(if site.tail: 0x12 else: 0x10)
+            leb(out, u64(by.function(to)))
+        .CallCount(count, _) =>
+            out.push(0x10)
+            leb(out, u64(by.function(count.to)))
+        .GlobalGet(g) =>
+            out.push(0x23)
+            leb(out, u64(by.global(g)))
+        .GlobalSet(g) =>
+            out.push(0x24)
+            leb(out, u64(by.global(g)))
+        .Static(at) => address_const(out, by.memory64(), u64(by.address(&at)))
+        .Static64(at) =>
+            address_const(out, true, u64(by.address(&at._1)) << 32 | u64(by.address(&at._0)))
+        .CallIndirect(sig, site) =>
+            t := by.ty(sig)
+            out.push(if site.tail: 0x13 else: 0x11)
+            leb(out, u64(t))
+            out.push(0)
+        .VTable(k) => address_const(out, by.memory64(), u64(by.vtable(k)))
+        i => i32_const(out, u64(by.slot(&i).wrapping_add(r.plus)))
+
+# The numbers of a module that is being written.
+struct Written['a]:
+    w: &'a mut Writer
+    l: &'a Linker
+    layout: &'a Layout
+
+impl['a] Numbered for Written['a]:
+    fn memory64(&self) -> bool:
+        self.l.p.memory64
+
+    fn function(&self, id: u32) -> u32:
+        self.w.index[id]
+
+    fn global(&self, id: u32) -> u32:
+        self.w.global[id]
+
+    fn ty(&mut self, signature: u32) -> u32:
+        of := &self.l.m.signatures[signature]
+        self.w.type_of(&of._0, &of._1)
+
+    fn address(&self, at: &DataAddr) -> u32:
+        self.layout.resolve(at) - self.w.from()
+
+    fn vtable(&self, k: u64) -> u32:
+        self.w.vtable[k] - self.w.from()
+
+    fn slot(&mut self, i: &Ins) -> u32:
+        match i:
+            .TableSlot(to) => self.w.slot_of(to)
+            _ =>
+                match self.w.glue_slot(i, self.l.p.allocation_kinds):
+                    .Some(slot) => slot
                     # ruled out: an object holds no other relocation.
                     .None => panic("a relocation of no kind")
 
@@ -1142,9 +1401,9 @@ fn session_exports(
         added.kinds.push((sym, kind, w.kinds.get(&(id, kind)).copied().unwrap_or(0)))
     added
 
-# The start function of a program on a shared heap: the first instance to run
-# it grows the heap and copies the static data there; a thread's leaves it.
-fn heap_start(segments: &List[(usize, usize)], pages: u32, memory64: bool) -> List[u8]:
+## The start function of a program on a shared heap: the first instance to run
+## it grows the heap and copies the static data there; a thread's leaves it.
+pub fn heap_start(segments: &List[(usize, usize)], pages: u32, memory64: bool) -> List[u8]:
     let mut f: List[u8] = [0]
     address_const(&mut f, memory64, HEAP_READY)
     i32_const(&mut f, 0)
@@ -1167,36 +1426,47 @@ fn heap_start(segments: &List[(usize, usize)], pages: u32, memory64: bool) -> Li
     f.extend([0x0B, 0x0B])
     f
 
-# The segments of the static data: a program on a shared heap copies them
-# itself.
-fn data_of(layout: &Layout, segments: &List[(usize, usize)], p: &Program) -> List[u8]:
-    let mut out: List[u8] = []
+## The segments of the static data: a program on a shared heap copies them
+## itself.
+pub fn data_of(
+    bytes: &List[u8],
+    segments: &List[(usize, usize)],
+    threads: bool,
+    memory64: bool,
+) -> List[u8]:
+    let mut out = bytes_out(bytes.len())
+    let mut head: List[u8] = []
     for (from, to) in segments:
-        if p.threads:
-            out.push(1)
+        head.clear()
+        if threads:
+            head.push(1)
         else:
-            out.push(0)
-            address_const(&mut out, p.memory64, u64(from) + u64(STATIC_BASE))
-            out.push(0x0B)
-        leb(&mut out, u64(to - from))
-        for at in from..to:
-            out.push(layout.bytes[at])
-    out
+            head.push(0)
+            address_const(&mut head, memory64, u64(from) + u64(STATIC_BASE))
+            head.push(0x0B)
+        leb(&mut head, u64(to - from))
+        out.bytes(&head, 0, head.len())
+        out.bytes(bytes, from, to)
+    out.done()
 
-# The line table: each function's rows, as the bytes from the last row's, and
-# the anchor.
+# The line table: each function's rows.
 fn counted_rows(lines: &List[(u32, List[(u32, u32)])]) -> List[u8]:
     let mut out: List[u8] = []
     leb(&mut out, u64(lines.len()))
     for (f, rows) in lines:
-        leb(&mut out, u64(f))
-        leb(&mut out, u64(rows.len()))
-        let last: u32 = 0
-        for (offset, anchor) in rows:
-            leb(&mut out, u64(offset - last))
-            leb(&mut out, u64(anchor))
-            last = offset
+        line_rows(&mut out, f, rows)
     out
+
+## The rows of function `f`: for each the bytes from the last row's, and the
+## anchor.
+pub fn line_rows(out: &mut List[u8], f: u32, rows: &List[(u32, u32)]) -> void:
+    leb(out, u64(f))
+    leb(out, u64(rows.len()))
+    let last: u32 = 0
+    for (offset, anchor) in rows:
+        leb(out, u64(offset - last))
+        leb(out, u64(anchor))
+        last = offset
 
 fn inlined_frames(code: &Code) -> List[u8]:
     let mut out: List[u8] = []
@@ -1205,13 +1475,17 @@ fn inlined_frames(code: &Code) -> List[u8]:
         text(&mut out, path)
     leb(&mut out, u64(code.frames.len()))
     for (f, frames) in &code.frames:
-        leb(&mut out, u64(f))
-        leb(&mut out, u64(frames.len()))
-        for (path, inst, parent) in frames:
-            leb(&mut out, u64(path))
-            leb(&mut out, u64(inst))
-            leb(&mut out, u64(parent))
+        frame_rows(&mut out, f, frames)
     out
+
+## The inlined frames of function `f`.
+pub fn frame_rows(out: &mut List[u8], f: u32, frames: &List[(u32, u32, u32)]) -> void:
+    leb(out, u64(f))
+    leb(out, u64(frames.len()))
+    for (path, inst, parent) in frames:
+        leb(out, u64(path))
+        leb(out, u64(inst))
+        leb(out, u64(parent))
 
 # The functions' names: a release build's in a section of its own, and any
 # other's in the standard one, with the imports'.

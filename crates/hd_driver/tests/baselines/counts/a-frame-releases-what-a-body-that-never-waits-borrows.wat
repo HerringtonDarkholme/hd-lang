@@ -27,7 +27,7 @@
   (import "fixture" "wake_bit" (global $wake_bit (mut i32)))
   (import "fixture" "all_polls" (global $all_polls (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 19 funcref))
+  (import "fixture" "table0" (table $table0 20 funcref))
   (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t3 i32) (local $t6 i32) (local $t4 i32) (local $t5 i32) (local $t7 i64) (local $t8 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 20 |     n := box::[Note](Note { text: "n" })
     global.get $stack
@@ -92,7 +92,7 @@
           local.get $t3
           i32.eqz
           if
-            i32.const 612 ;; &"n"
+            i32.const 499 ;; &"n"
             i32.const 1
             local.set $provider0
             local.set $provider0.vtable
@@ -768,18 +768,18 @@
     ;; 13 |     n.text = "m"
     block
       local.get $n
-      i32.const 613 ;; &"m"
+      i32.const 579 ;; &"m"
       i32.const 1
       local.set $t0
       local.set $t0
-      i32.const 613 ;; &"m"
+      i32.const 579 ;; &"m"
       call $retain
       i32.load $heap
       local.get $n
       i32.load $heap offset=4
       local.set $t0
       local.get $n
-      i32.const 613 ;; &"m"
+      i32.const 579 ;; &"m"
       i32.store $heap
       local.get $n
       i32.const 1

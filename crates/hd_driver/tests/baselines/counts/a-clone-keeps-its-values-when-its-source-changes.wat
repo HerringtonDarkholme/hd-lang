@@ -2,16 +2,16 @@
 == @build: dev
 (module
   (import "fixture" "impl[T] List[T].len[string]" (func $"impl[T] List[T].len[string]" (param i32) (result i32)))
-  (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T] Buffer[T].at[string]" (func $"impl[T] Buffer[T].at[string]" (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $replace_list (param $values i32) (local $at i32) (local $value.0 i32) (local $value.1 i32) (local $previous.0 i32) (local $t0 i32)
     ;; 13 |     values[0] = "changed"
     block
       i32.const 0
       local.set $at
-      i32.const 929 ;; &"changed"
+      i32.const 813 ;; &"changed"
       i32.const 7
       local.set $value.1
       local.set $value.0
@@ -29,7 +29,12 @@
           call $"impl[T] List[T].len[string]"
           i32.ge_u
           if
-            call $rt:panic
+            i32.const 313 ;; &"index-out-of-bounds"
+            i32.const 19
+            i32.const 332 ;; &"list index out of bounds"
+            i32.const 24
+            i32.const 1
+            call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
           local.get $values

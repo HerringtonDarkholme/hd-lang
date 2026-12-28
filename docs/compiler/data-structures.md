@@ -221,10 +221,12 @@ its texts for the user: a package by its name, test code by its file. The
 renderer reads its reports at output;
 `hd check --fix` and `hd lint --fix` read fix-its.
 
-**Layout.** A `DiagBuf` is columns, one row per diagnostic: `code`,
-`severity`, `primary` span, `message` and `fixes`, plus pooled fix-it
-and edit columns and one `text` buffer.
-`FixSafety::Exact` marks a fix-it that a `--fix` mode may try.
+**Layout.** A row is bytes that hd writes and reads
+(`selfhost/src/diag/rows.hd`): the code's name, the severity, the primary
+span, the message, the labels and the fix-its, each with its edits. A
+`DiagBuf` is a list of rows and whether one is an error. Rust writes a row
+only for an error that it finds itself, and passes the others on. A fix-it
+is exact when a `--fix` mode may try it.
 
 - Messages are stored as text, rendered when reported through stable
   paths, so a message is the same on every run. Rendering into text

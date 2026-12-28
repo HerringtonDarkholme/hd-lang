@@ -10,7 +10,7 @@
     ;; 30 |     seen := read(p.get_ref().expect("slot"))
     local.get $p
     call $"impl Slots.get_ref"
-    i32.const 623 ;; &"slot"
+    i32.const 555 ;; &"slot"
     i32.const 4
     call $"impl[T] T?.expect[&string]"
     call $read
@@ -55,7 +55,7 @@
       end
       local.get $p
       call $"impl Slots.get_ref"
-      i32.const 1223 ;; &"slot"
+      i32.const 1155 ;; &"slot"
       i32.const 4
       call $"impl[T] T?.expect[&string]"
       call $read

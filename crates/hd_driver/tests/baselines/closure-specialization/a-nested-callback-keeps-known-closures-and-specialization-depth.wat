@@ -7,7 +7,7 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 10 funcref))
+  (import "fixture" "table0" (table $table0 11 funcref))
   (func $outer (param $callback i32) (result i32) (local $t0 i64)
     ;; 21 |     callback() + middle(callback)
     block
@@ -44,7 +44,7 @@
   )
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
     ;; 24 |     println(outer(fn() -> i32: +7))
-    i32.const 448 ;; &vtable[main#1]
+    i32.const 460 ;; &vtable[main#1]
     call $outer
     local.get $provider0
     local.get $provider0.vtable
@@ -53,7 +53,7 @@
   (func $middle (param $callback i32) (result i32) (local $work.0 i32) (local $t1 i32) (local $t0 i32)
     ;; 16 |     work := fn() -> i32: callback() + leaf(callback)
     block
-      i32.const 4
+      i32.const 5
       local.get $callback
       i32.const 0
       local.set $callback
@@ -155,7 +155,7 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 9 funcref))
+  (import "fixture" "table0" (table $table0 10 funcref))
   (func $outer (param $callback i32) (result i32) (local $t0 i64)
     ;; 21 |     callback() + middle(callback)
     block
@@ -192,7 +192,7 @@
   )
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
     ;; 24 |     println(outer(fn() -> i32: +7))
-    i32.const 928 ;; &vtable[main#1]
+    i32.const 896 ;; &vtable[main#1]
     call $outer
     local.get $provider0
     local.get $provider0.vtable
@@ -201,7 +201,7 @@
   (func $middle (param $callback i32) (result i32) (local $work.0 i32) (local $t1 i32) (local $t0 i32)
     ;; 16 |     work := fn() -> i32: callback() + leaf(callback)
     block
-      i32.const 4
+      i32.const 5
       local.get $callback
       i32.const 0
       local.set $callback

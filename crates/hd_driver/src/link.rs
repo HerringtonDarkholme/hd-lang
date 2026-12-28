@@ -170,8 +170,6 @@ mod flags {
     pub(super) const STORES: u32 = 1 << 5;
     /// Each stored unit is emitted again and compared.
     pub(super) const COMPARES: u32 = 1 << 6;
-    /// The engine keeps the machine code of each function by its code.
-    pub(super) const KEEPS_CODE: u32 = 1 << 7;
 }
 
 /// The version of a request to the emitter (`pkg.emit.request`).
@@ -249,9 +247,6 @@ impl<'r, 'a> Link<'r, 'a> {
             (features.wide_arithmetic, flags::WIDE),
             (stores, flags::STORES),
             (stores && run.verifies_cache_hits(), flags::COMPARES),
-            // Wasmtime's code cache does (`hd_run_wasmtime::code_cache`), and
-            // its features are those with wide arithmetic.
-            (features.wide_arithmetic && !session, flags::KEEPS_CODE),
         ];
         let bodies =
             (c.collected.bodies(run, p)).ok_or_else(|| failed("an instance's item has no body"))?;
@@ -338,7 +333,7 @@ impl<'r, 'a> Link<'r, 'a> {
     fn fingerprint(&self) -> Hash128 {
         let mut h = hd_base::StableHasher::new("emit-unit-run-v4");
         self.run.hash_run_settings(&mut h);
-        h.u32(self.flags & !(flags::COMPARES | flags::KEEPS_CODE));
+        h.u32(self.flags & !flags::COMPARES);
         h.u8(u8::from(self.run.checked()));
         h.u8(u8::from(self.run.report()));
         h.finish()

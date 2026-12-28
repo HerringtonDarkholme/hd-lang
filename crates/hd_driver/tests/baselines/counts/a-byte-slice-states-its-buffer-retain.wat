@@ -8,7 +8,7 @@
   (import "fixture" "table0" (table $table0 3 funcref))
   (func $through_function (param $text.0 i32) (param $text.1 i32) (result i32 i32) (local $t0 i32)
     ;; 14 |     slice_fn := bytes_slice
-    i32.const 480 ;; &vtable[std/rt.bytes/bytes_slice#adapter]
+    i32.const 320 ;; &vtable[std/rt.bytes/bytes_slice#adapter]
     ;; 15 |     slice_fn(text, 0, 1)
     local.tee $t0
     local.get $text.0

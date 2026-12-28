@@ -61,10 +61,7 @@ pub fn build_reports!(
                 ],
             )
             .current_dir(root)
-    _ := command.env_remove("HD_CORPUS_DEV")
-        .env("HD_CORPUS_EVERY", "1")
-        .env("HD_CORPUS_PARTS", "bench")
-        .env("HD_CORPUS_OUT", string(input))
+    _ := command.env("HD_CORPUS_OUT", string(input))
         .env("HD_CACHE", string(output.join("cache")))
         .env("CARGO_BUILD_JOBS", "2")
         .env("RUST_TEST_THREADS", "2")
@@ -137,9 +134,7 @@ tests:
     use std.process.{ScriptedProcess, ScriptedChild}
     use std.time.{ManualClock, Timestamp}
 
-    it(
-        "conservative runner preserves argv, cwd and inherited env while deleting sampling overrides",
-    ):
+    it("conservative runner preserves argv, cwd and inherited env"):
         let runners: List[string?] = [.Some("bin/count_reasons"), .None]
         for runner in runners:
             fs := MemoryFs::new()
@@ -206,9 +201,6 @@ tests:
             assert_equal(
                 &call.env,
                 &[
-                    ("HD_CORPUS_DEV", .None),
-                    ("HD_CORPUS_EVERY", .Some("1")),
-                    ("HD_CORPUS_PARTS", .Some("bench")),
                     ("HD_CORPUS_OUT", .Some("/input")),
                     ("HD_CACHE", .Some("/output/cache")),
                     ("CARGO_BUILD_JOBS", .Some("2")),

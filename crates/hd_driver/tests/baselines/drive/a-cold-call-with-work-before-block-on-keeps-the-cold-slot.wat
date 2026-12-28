@@ -29,7 +29,7 @@
       i32.load $heap
       call_indirect $table0 (param i32 i32 i32) (result i32)
     ;; 11 |     log.push("started")
-      i32.const 426 ;; &"started"
+      i32.const 376 ;; &"started"
       i32.const 7
       local.set $s.0
       local.set $s.1

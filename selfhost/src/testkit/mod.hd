@@ -1,8 +1,7 @@
 ## What `crates/hd_testkit` decides for the compiler's Rust tests beside the
 ## stage cases (`src/cases`), which `src/bin/cases_stage.hd` answers too:
 ##
-## - `programs`: programs of a chosen size.
 ## - `benchmarks`: the benchmark programs and what they run with.
 ## - `std_files`: a small std, and code in front of a module of std.
 ## - `toolchains`: the Rust compiler of a test's C library.
-pub use self.{benchmarks, programs, std_files, toolchains}
+pub use self.{benchmarks, std_files, toolchains}

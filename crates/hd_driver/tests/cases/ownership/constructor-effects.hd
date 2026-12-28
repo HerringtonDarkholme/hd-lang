@@ -3,7 +3,6 @@
 # An unread record can omit a builder whose only effect is fresh storage.
 # The empty Map factory stays. Its seed comes from the host, and its
 # capacity loop has no termination proof. An observable builder stays too.
-# The internal effect test checks the call summaries before deletion.
 use std.meta.inline
 use std.rt.Drop
 

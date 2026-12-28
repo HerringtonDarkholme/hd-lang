@@ -14,7 +14,7 @@
       i32.const 0
       if
     ;; 16 |         identity(local(+3), 0)
-        i32.const 264 ;; &vtable[f#2]
+        i32.const 276 ;; &vtable[f#2]
         local.tee $t0
         i32.const 3
         i32.const 0

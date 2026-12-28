@@ -5,42 +5,9 @@
 //! Messages name test and task code by file
 //! (`module.test.integration.no-path`, `cli.task.no-path`).
 
-use hd_base::diag::{Code, DiagBuf, FixSafety, Severity};
+use hd_base::diag::{Code, DiagBuf, Severity};
 use hd_base::wire::Writer;
 use hd_base::{FileId, NotImplemented, Span, Stage};
-
-use crate::Output;
-
-/// One edit of a fix-it: bytes `start..end` of `file` become `text`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Edit {
-    pub file: String,
-    pub start: u32,
-    pub end: u32,
-    pub text: String,
-}
-
-/// One fix-it. `exact` is [`hd_base::diag::FixSafety::Exact`]: the compiler
-/// offers it as the whole fix, so `hd check --fix` tries it
-/// (`cli.check.fix.safe`); a
-/// suggestion is only shown. JSON exposes uncertainty as `guess`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Fix {
-    pub message: String,
-    pub edits: Vec<Edit>,
-    pub exact: bool,
-}
-
-/// A secondary source span and its short label, separate from the message.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Label {
-    pub message: String,
-    pub file: Option<String>,
-    pub line: Option<usize>,
-    pub column: Option<usize>,
-    pub end_line: Option<usize>,
-    pub end_column: Option<usize>,
-}
 
 /// One diagnostic. A command-line error has no code; a diagnostic that no
 /// source text causes has no file (`cli.json.diagnostic.no-position`).
@@ -57,8 +24,9 @@ pub struct Diag {
     pub column: Option<usize>,
     pub end_line: Option<usize>,
     pub end_column: Option<usize>,
-    pub fixes: Vec<Fix>,
-    pub labels: Vec<Label>,
+    /// Its fixes and labels, as `selfhost/src/diag/record.hd` writes and
+    /// reads them. Empty for one that has none.
+    pub more: Vec<u8>,
 }
 
 impl Diag {
@@ -78,8 +46,7 @@ impl Diag {
             column: None,
             end_line: None,
             end_column: None,
-            fixes: Vec::new(),
-            labels: Vec::new(),
+            more: Vec::new(),
         }
     }
 
@@ -118,31 +85,6 @@ pub fn for_input(diags: Vec<Diag>, file: &str) -> Vec<Diag> {
         .collect()
 }
 
-/// The diagnostics of a compiler run, in content order. `as_written`
-/// replaces the file of a single-file program (`cli.diagnostic.file`).
-/// No migration edit is among their fix-its.
-#[must_use]
-pub fn from_output(out: &Output, as_written: Option<&str>) -> Vec<Diag> {
-    let mut found = out.reports.clone();
-    let Some(written) = as_written else {
-        return found;
-    };
-    let input = std::path::Path::new(written)
-        .file_name()
-        .and_then(|name| name.to_str());
-    let rename = |file: &mut String| {
-        if input == Some(file.as_str()) {
-            written.clone_into(file);
-        }
-    };
-    for d in &mut found {
-        d.file.iter_mut().for_each(rename);
-        (d.labels.iter_mut().filter_map(|l| l.file.as_mut())).for_each(rename);
-        (d.fixes.iter_mut().flat_map(|f| &mut f.edits)).for_each(|e| rename(&mut e.file));
-    }
-    found
-}
-
 /// The files that a run's diagnostics point into, and how the user reads the
 /// names in their texts.
 pub struct Files<'a> {
@@ -179,20 +121,13 @@ impl Files<'_> {
         });
         match settled {
             Ok((order, reports)) => {
-                let mut settled = DiagBuf::default();
-                for row in order {
-                    settled.append_row(diags, row);
-                }
-                *diags = settled;
+                *diags = diags.chosen(&order);
                 reports
             }
             Err(why) => {
                 diags.internal_error(crate::modules::NOWHERE, &why);
-                (0..diags.len())
-                    .map(|row| {
-                        let message = diags.get_text(diags.message[row]);
-                        Diag::new(Some(diags.code[row].clone()), diags.severity[row], message)
-                    })
+                (diags.rows())
+                    .map(|row| Diag::new(Some(Code::named(row.code)), row.severity, row.message))
                     .collect()
             }
         }
@@ -216,35 +151,7 @@ impl Files<'_> {
                 w.str(key);
             }
         }
-        w.u32(crate::u32_of(diags.len()));
-        let span = |w: &mut Writer, at: Span| {
-            w.u32(at.file.raw());
-            w.u32(at.lo);
-            w.u32(at.hi);
-        };
-        for row in 0..diags.len() {
-            w.str(diags.code[row].as_str());
-            w.u8(u8::from(diags.severity[row] == Severity::Warning));
-            span(&mut w, diags.primary[row]);
-            w.str(diags.get_text(diags.message[row]));
-            w.len_of(diags.labels(row));
-            for (at, message) in diags.labels(row) {
-                span(&mut w, *at);
-                w.str(message);
-            }
-            let fixes = diags.fixes[row].range();
-            w.u32(diags.fixes[row].len);
-            for fix in fixes {
-                w.str(diags.get_text(diags.fix_title[fix]));
-                w.u8(u8::from(diags.fix_safety[fix] != FixSafety::Exact));
-                let edits = &diags.edits[diags.fix_edits[fix].range()];
-                w.len_of(edits);
-                for edit in edits {
-                    span(&mut w, edit.span);
-                    w.str(diags.get_text(edit.text));
-                }
-            }
-        }
+        diags.write(&mut w);
         w.bytes
     }
 }
@@ -271,16 +178,12 @@ pub(crate) fn report_stop(diags: &mut DiagBuf, s: Stage, e: &NotImplemented) {
             hd_base::Limit::LaneCount => Code::SIMD_LANE_COUNT,
             hd_base::Limit::BitcastSize => Code::SIMD_BITCAST_SIZE,
         };
-        diags.error(code, span, what);
-        if let Some(layout_span) = e.layout_span {
-            diags.add_label(
-                layout_span,
-                "the above error was encountered while instantiating this code",
-            );
-        }
+        let why = "the above error was encountered while instantiating this code";
+        let beside: Vec<(Span, &str)> = e.layout_span.iter().map(|at| (*at, why)).collect();
+        diags.error_beside(&code, span, what, &beside);
     } else {
         diags.error(
-            Code::UNSUPPORTED,
+            &Code::UNSUPPORTED,
             span,
             &format!("stage {name}: {what} is not supported"),
         );
@@ -316,32 +219,7 @@ pub fn encode(diags: &[Diag]) -> Vec<u8> {
         for v in [d.line, d.column, d.end_line, d.end_column] {
             opt(&mut w, v);
         }
-        w.len_of(&d.fixes);
-        for f in &d.fixes {
-            w.str(&f.message);
-            w.u8(u8::from(f.exact));
-            w.len_of(&f.edits);
-            for e in &f.edits {
-                w.str(&e.file);
-                w.u32(e.start);
-                w.u32(e.end);
-                w.str(&e.text);
-            }
-        }
-        w.len_of(&d.labels);
-        for label in &d.labels {
-            w.str(&label.message);
-            match &label.file {
-                None => w.u8(0),
-                Some(file) => {
-                    w.u8(1);
-                    w.str(file);
-                }
-            }
-            for value in [label.line, label.column, label.end_line, label.end_column] {
-                opt(&mut w, value);
-            }
-        }
+        w.blob(&d.more);
     }
     w.bytes
 }
@@ -370,30 +248,6 @@ pub fn decode(bytes: &[u8]) -> Option<Vec<Diag>> {
         let file = (r.u8() != 0).then(|| r.str().to_owned());
         let (line, column, end_line, end_column) =
             (opt(&mut r), opt(&mut r), opt(&mut r), opt(&mut r));
-        let fixes = (0..r.count())
-            .map(|_| Fix {
-                message: r.str().to_owned(),
-                exact: r.u8() != 0,
-                edits: (0..r.count())
-                    .map(|_| Edit {
-                        file: r.str().to_owned(),
-                        start: r.u32(),
-                        end: r.u32(),
-                        text: r.str().to_owned(),
-                    })
-                    .collect(),
-            })
-            .collect();
-        let labels = (0..r.count())
-            .map(|_| Label {
-                message: r.str().to_owned(),
-                file: (r.u8() != 0).then(|| r.str().to_owned()),
-                line: opt(&mut r),
-                column: opt(&mut r),
-                end_line: opt(&mut r),
-                end_column: opt(&mut r),
-            })
-            .collect();
         out.push(Diag {
             code,
             severity,
@@ -403,8 +257,7 @@ pub fn decode(bytes: &[u8]) -> Option<Vec<Diag>> {
             column,
             end_line,
             end_column,
-            fixes,
-            labels,
+            more: r.blob().to_vec(),
         });
     }
     (r.ok() && r.at_end()).then_some(out)

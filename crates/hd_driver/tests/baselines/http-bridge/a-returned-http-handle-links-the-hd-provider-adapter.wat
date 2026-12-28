@@ -300,7 +300,7 @@
       local.set $t1
       i32.const 0
       local.set $t1
-      i32.const 8556 ;; &vtable[]
+      i32.const 10020 ;; &vtable[]
       local.set $t1
       i32.const 0
       local.set $t2
@@ -583,7 +583,7 @@
       local.set $t1
       i32.const 0
       local.set $t1
-      i32.const 8988 ;; &vtable[]
+      i32.const 10452 ;; &vtable[]
       local.set $t1
       i32.const 0
       local.set $t2

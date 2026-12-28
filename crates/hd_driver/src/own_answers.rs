@@ -130,32 +130,6 @@ impl Env<'_> {
         })
     }
 
-    /// What each call of `body` does, in order: the item it runs, or is
-    /// declared by where none is chosen; and whether it may write by its
-    /// declaration, as the ownership passes read it, as the inliner does, and
-    /// may go.
-    #[cfg(feature = "testing")]
-    pub(super) fn call_effects(&self, body: &Body) -> StageResult<Vec<(DefId, [bool; 4])>> {
-        let job = |body: &Body, w: &mut Message<'_>| {
-            w.u8(opt_stage::CALLS);
-            w.body(self.run, body);
-        };
-        let read = |r: &mut Reader<'_>, _: &mut Told, _| {
-            let tables = self.run.tables(r)?;
-            let n = r.count();
-            let items: Option<Vec<_>> = (0..n).map(|_| tables.def(r.u32())).collect();
-            Some(
-                (items?.into_iter())
-                    .map(|item| (item, std::array::from_fn(|_| r.u8() != 0)))
-                    .collect(),
-            )
-        };
-        Ok(match self.staged(body, job, read)? {
-            Made::Done(calls) => calls,
-            Made::Refused(_) => Vec::new(),
-        })
-    }
-
     /// What the job made of one body, or why no instance has it.
     pub(super) fn read_owned(
         &self,

@@ -1,0 +1,800 @@
+## A link that patches the last one's module (`pkg.link.base`): it links the
+## functions of the units that changed, and takes all else from there.
+##
+## What a link settles for the whole program follows from what the functions name:
+## which there are, what each descriptor holds, which calls become copies. So a
+## unit whose code names only what the module has, and with which the module still
+## has a use for all it has, leaves that alone (`pkg.link.graph`). That is an edit
+## of a constant, a text, an operator, or of calls of functions that the program
+## calls elsewhere too. A change of anything else has no answer here, and the
+## program is linked from its units.
+##
+## The static data stands where a link from the units puts it
+## (`pkg.link.statics`), so an address that moved is written again wherever the
+## code has it. The module is that link's, byte for byte.
+##
+## Precedent: the incremental links of MSVC, gold and Zig patch the functions
+## that changed in place too. They leave room for them, and their output depends
+## on the links before; this one copies what is between, and depends on none.
+##
+## Cost: the changed units, and of the rest a step for each function, each static
+## address, each symbol of data, each global and type, and each row of the line
+## table, and one copy of the module.
+use std.collections.Set
+use std.hash.Hash
+use std.mem.replace
+
+use pkg.emit.codec.{In, new_in, read}
+use pkg.emit.encode.{address_const, leb}
+use pkg.emit.sym.{DataAddr, Global}
+use pkg.emit.unit.{Func, Ins, LOCAL, Static, Unit, next_code}
+use pkg.hash.xxh3.{Hash128, xxh3_128}
+use pkg.link.base.{Base, Head, SHELF, like}
+use pkg.link.data.is_pending
+use pkg.link.graph.{Things, named}
+use pkg.link.input.Inst
+use pkg.link.linker.key_of
+use pkg.link.statics.Stand
+use pkg.link.units.Units
+use pkg.link.write.{
+    CODE,
+    Code,
+    DATA,
+    DATA_COUNT,
+    Linked,
+    Numbered,
+    code_from,
+    data_of,
+    frame_rows,
+    heap_start,
+    line_rows,
+    relocated,
+}
+use pkg.types.bytes_out.{BytesOut, byte_slice, bytes_out}
+use pkg.wasm_opt.ends.lower_counts
+use pkg.wasm_opt.ins.{NONE, PENDING}
+use pkg.wasm_opt.object.{Object, patched}
+use pkg.wasm_opt.stored.Numbers
+
+## An instance whose unit is not the one that the base was linked from: its place
+## in the order, its key, and both units.
+pub struct Change['a]:
+    pub at: usize
+    pub key: Hash128
+    pub old: Unit
+    pub new: &'a Unit
+
+# A function linked again: its index, its code, and what it is.
+struct Again:
+    at: u32
+    f: Func
+    object: Object
+
+# What the rows of a function become in a table by function: others, or the same
+# with the code after some bytes moved by so many.
+enum New:
+    Rows(of: List[u8])
+    Moved(by: List[(u32, i64)])
+
+## An instance's unit: the key that the store has it under, the instance's type
+## arguments, and where its bytes are among the link's.
+pub struct Place:
+    pub key: Hash128?
+    pub args: u32
+    pub bytes: (usize, usize)
+
+## What the store is to keep of a link of the instances `insts`, whose units are
+## at `places`, in a program whose hash is `program` but for these. Then the
+## module, if what the store has under `keys` of an earlier link will do.
+pub fn again(
+    units: &mut Units,
+    keys: (Hash128, Hash128),
+    program: Hash128,
+    insts: &List[Inst],
+    places: &List[Place],
+) -> (Head?, Linked?):
+    let mut head = Head { program, units: List::with_capacity(places.len()) }
+    for at in places:
+        let .Some(key) = at.key else:
+            return (.None, .None)
+        head.units.push((key, units.print(at.bytes)))
+    module := stood(units, keys, &head, insts, places)
+    (.Some(head), module)
+
+fn stood(
+    units: &mut Units,
+    keys: (Hash128, Hash128),
+    head: &Head,
+    insts: &List[Inst],
+    places: &List[Place],
+) -> Linked?:
+    let (at, len) = units.made(&[keys._0])[0]
+    if len == 0:
+        return .None
+    form := units.bytes.slice(at, at + len)
+    hash := xxh3_128(&form)
+    let mut form = new_in(form, [])
+    let before: Head = read(&mut form)?
+    if before.program != head.program || before.units.len() != head.units.len():
+        return .None
+    others := [for k in 0..insts.len() if before.units[k] != head.units[k] => k]
+    old := units.earlier(
+        &[for k in &others => (before.units[*k]._0, places[*k].args, before.units[*k]._1)],
+    )?
+    let (at, _) = units.made(&[keys._1])[0]
+    let mut source = new_in(replace(&mut units.bytes, []), [])
+    source.r.seek(at)
+    let base: Base? = read(&mut source)
+    let mut changes: List[Change] = []
+    for (k, old) in others.into_iter().zip(old):
+        changes.push(Change { at: k, key: insts[k].key, old, new: &insts[k].unit })
+    module := match base:
+        .Some(base) if base.head == hash => patch(base, &changes, &mut source)
+        _ => .None
+    units.bytes = source.r.give()
+    module
+
+## The module of the program that `base` is of, whose units are the same but for
+## `changes`; `.None` where it has to be linked from the units, whose stored code
+## `source` holds.
+pub fn patch(base: Base, changes: &List[Change], source: &mut In) -> Linked?:
+    let mut base = base
+    let mut known = known_of(&base)
+    let mut again: List[Again] = []
+    for change in changes:
+        relink(&mut base, &mut known, change, source, &mut again)?
+    # What less code names may be gone.
+    if known.drops:
+        reached := base.graph.reached(&known.things, &known.fresh, base.first, &base.index)
+        if !reached.cover(&known.things):
+            return .None
+    again.sort_by_key(fn(a): a.at)
+    let (layout, stand) = base.statics.place()?
+
+    let mut refs = base.roots.clone()
+    let mut next: usize = 0
+    for k in 0..base.refs.from.len() - 1:
+        if next < again.len() && again[next].at == base.first + u32(k):
+            refs.extend(again[next].f.data_refs.clone())
+            for r in &again[next].object.relocs:
+                match r.ins:
+                    .Static(at) => refs.push(at)
+                    .Static64(at) => refs.extend([at._0, at._1])
+                    _ => pass
+            next += 1
+            continue
+        for n in base.refs.from[k] / 2..base.refs.from[k + 1] / 2:
+            refs.push(DataAddr { data: base.refs.words[2 * n], offset: base.refs.words[2 * n + 1] })
+    let mut layout = layout
+    layout.mark(&refs)
+    segments := layout.segments()
+
+    sections := sections_of(&base.module)
+    inlined := sections.find(fn(s): s.name == "hd.inlined")
+    let mut rows = code_from(paths_of(&base.module, &inlined))
+    had := rows.paths.len()
+    functions := functions_of(&base.module, &sections.find(fn(s): s.id == CODE)?)
+    if alike_others(&base, &again):
+        return .None
+    let mut bodies: List[(u32, List[u8])] = []
+    let mut lines: List[(u32, New)] = []
+    let mut by = Kept { base: &base, stand: &stand }
+    for a in &again:
+        k := a.at - base.first
+        let mut out = bytes_out(a.object.bytes.len() + 4 * a.object.relocs.len())
+        placed := a.object.link(&mut out, false, fn(r, to): relocated(r, to, &mut by))
+        bodies.push((k, out.done()))
+        rows.rows(a.at, &a.f, &placed.lines)
+    let mut entry = rows.lines.iter().peekable()
+    for a in &again:
+        let mut of: List[u8] = []
+        match entry.peek():
+            .Some(row) if row._0 == a.at =>
+                line_rows(&mut of, row._0, &row._1)
+                _ := entry.next()
+            _ => pass
+        lines.push((a.at, .Rows(of)))
+    move_sites(&base, &stand, &again, &functions, &mut bodies, &mut lines)?
+    if base.threads:
+        start := heap_start(&segments, base.pages, base.memory64)
+        bodies.push((u32(base.likes.len()), start))
+    if rows.paths.len() != had:
+        return .None
+    frames := frames_of(&base.module, &inlined, &again, &rows)?
+
+    let mut out = bytes_out(base.module.len() + base.module.len() / 64 + 4096)
+    out.bytes(&base.module, 0, 8)
+    for s in &sections:
+        if s.id == CODE:
+            out.u8(CODE)
+            left := out.open(s.to - s.from)
+            code_section(&base.module, s, &functions, &bodies, &mut out)
+            _ := out.close(left)
+        else if s.id == DATA:
+            data := data_of(&layout.bytes, &segments, base.threads, base.memory64)
+            let mut count: List[u8] = []
+            leb(&mut count, u64(segments.len()))
+            out.u8(DATA)
+            left := out.open(count.len() + data.len())
+            out.bytes(&count, 0, count.len())
+            out.bytes(&data, 0, data.len())
+            _ := out.close(left)
+        else if s.id == DATA_COUNT:
+            let mut count: List[u8] = []
+            leb(&mut count, u64(segments.len()))
+            out.u8(DATA_COUNT)
+            left := out.open(count.len())
+            out.bytes(&count, 0, count.len())
+            _ := out.close(left)
+        else if s.name == "hd.lines":
+            table(&base.module, s, s.from, 2, &lines, &mut out)
+        else if s.name == "hd.inlined":
+            table(&base.module, s, s.paths, 3, &frames, &mut out)
+        else:
+            out.bytes(&base.module, s.start, s.to)
+    # A section that comes or goes.
+    if sections.any(fn(s): s.id == DATA) == segments.is_empty():
+        return .None
+    .Some(Linked { wasm: out.done(), worked: again.len() })
+
+# Whether a function linked again may be one with another now, whose calls a
+# link would make calls of the first of them (`pkg.link.fold`).
+fn alike_others(base: &Base, again: &List[Again]) -> bool:
+    let mut likes: Set[u32] = Set::new()
+    for a in again:
+        if !likes.insert(like(&a.f, &a.object)):
+            return true
+    let next: usize = 0
+    for k in 0..base.likes.len():
+        if next < again.len() && again[next].at == base.first + u32(k):
+            next += 1
+        else if likes.contains(&base.likes[k]):
+            return true
+    false
+
+# Adds the functions of `change`, linked again but for their addresses.
+fn relink(
+    base: &mut Base,
+    known: &mut Known,
+    change: &Change,
+    source: &mut In,
+    out: &mut List[Again],
+) -> void?:
+    main := base.mains[change.at]
+    if known.inits.contains(&main):
+        return .None
+    let (old, new) = (&change.old, change.new)
+    let mut had = base.numbers_of(change.at)?
+    data := base.statics.ask(change.key.lo, &new.statics, &old.statics, &had.data)?
+    let mut now = known.numbers(base, old, new, &had)?
+    now.data = data
+    if !alike(base, (old, &mut had), (new, &mut now), source)?:
+        return .None
+    for k in 0..new.defines.len() + 1:
+        let (id, f) = if k < new.defines.len():
+            (now.names[new.defines[k]._0 & ~LOCAL], &new.defines[k]._1)
+        else:
+            (main, &new.main)
+        # What nothing reaches is not in the module, and a function that another
+        # is folded into, or that is, may stand alone now.
+        if base.index[id] == NONE || f.packed.is_none():
+            continue
+        if known.folded.contains(&id):
+            return .None
+        let mut f = f.clone()
+        code := f.packed.take()?
+        f.packed = .Some(code.clone())
+        now.func(&mut f)
+        base.edits.apply(&mut f)
+        settle(&mut f, &base.statics.literals)?
+        lower_counts(&mut f)
+        base.calls.apply(&mut f, true)
+        base.calls.copies.apply(&mut f, (0, 0), false, true)
+        object := patched(&f, code)
+        names := named(&f, &object, &base.index)
+        # The module has all that it names now.
+        if !names.all(fn(node): known.things.has(*node)):
+            return .None
+        k := base.index[id] - base.first
+        had := base.graph.functions.row(usize(k))
+        known.drops = known.drops || had.any(fn(node): names.binary_search(node).is_err())
+        known.fresh[k] = names
+        out.push(Again { at: base.index[id], f, object })
+    .Some(())
+
+# What a patch asks of the base, in a form that answers at once.
+struct Known:
+    inits: Set[u32]
+    folded: Set[u32]
+    # What the module has.
+    things: Things
+    # What each function linked again names, by number, and whether one of them
+    # names less than it did.
+    fresh: Map[u32, List[u32]] = {}
+    drops: bool = false
+    # The symbols by key, once a unit names one that it did not.
+    symbols: Map[u64, u32] = {}
+    # The globals and the signatures of the module, by what each is.
+    storage: Map[Global, u32]
+    signatures: Map[(List[u8], List[u8]), u32]
+
+fn known_of(base: &Base) -> Known:
+    functions := usize(base.first) + base.likes.len()
+    Known {
+        inits: base.inits.iter().copied().collect(),
+        folded: base.folded.iter().copied().collect(),
+        things: Things {
+            of: [
+                List::filled(functions, true),
+                [for slot in &base.slots => *slot != 0],
+                [for (_, k) in &base.statics.shelves => k != NONE],
+                [for k in &base.globals => *k != NONE],
+                [for k in &base.types => *k != NONE],
+            ],
+        },
+        storage: numbered(&base.storage),
+        signatures: numbered(&base.signatures),
+    }
+
+# The number of each of `all`, the first of those that are the same.
+fn numbered[T < Hash & Eq & Clone](all: &List[T]) -> Map[T, u32]:
+    let mut out: Map[T, u32] = {}
+    for (k, one) in all.iter().enumerate():
+        _ := out.get_or_insert(one.clone(), u32(k))
+    out
+
+impl Known:
+    # The numbers of the names, globals, signatures and objects of `new`, a
+    # unit that was `old`, whose entries had the numbers `had`; `.None` where the
+    # module lacks one, or may have what it has only for one that `new` does not
+    # name.
+    fn numbers(&mut self, base: &Base, old: &Unit, new: &Unit, had: &Numbers) -> Numbers?:
+        let mut out = Numbers { objects: had.objects.clone() }
+        if old.names == new.names:
+            out.names = had.names.clone()
+        else:
+            if self.symbols.is_empty():
+                for k in 0..base.keys.len():
+                    if self.symbols.insert(base.keys[k], u32(k)).is_some():
+                        return .None
+            for name in &new.names:
+                id := *self.symbols.get(&key_of(name))?
+                # A call of one that is gone may have become what it ran.
+                there := base.index[id] != NONE || base.calls.replaces(id)
+                if !there && !had.names.contains(&id):
+                    return .None
+                out.names.push(id)
+            # A symbol that no code of the module has may still tell the link
+            # something: that the program can be cancelled, say.
+            for id in &had.names:
+                if base.index[*id] == NONE && !out.names.contains(id):
+                    return .None
+        for g in &new.globals:
+            out.globals.push(*self.storage.get(g)?)
+        for s in &new.signatures:
+            out.signatures.push(*self.signatures.get(s)?)
+        .Some(out)
+
+# Gives each literal of a binding that `f` names its symbol, by `literals`.
+fn settle(f: &mut Func, literals: &List[u32]) -> void?:
+    for k in 0..f.body.len():
+        match f.body[k]:
+            .Static(at) if is_pending(&at) =>
+                data := literals[at.data & ~PENDING]
+                if data == NONE:
+                    return .None
+                f.body[k] = .Static(DataAddr { data, offset: at.offset })
+            _ => pass
+    f.data_refs.retain(fn(at): !is_pending(at))
+    .Some(())
+
+# Whether what the link settles for the whole program is the same with one unit
+# in place of another, but for what their code names ([`Known`]). Each is with
+# the module's numbers of its entries.
+fn alike(
+    base: &Base,
+    old: (&Unit, &mut Numbers),
+    new: (&Unit, &mut Numbers),
+    source: &mut In,
+) -> bool?:
+    let (old, mut had) = old
+    let (new, mut now) = new
+    if (
+        old.objects != new.objects
+        || old.edits != new.edits
+        || old.defines.len() != new.defines.len()
+        || old.codes.len() != new.codes.len()
+    ):
+        return .Some(false)
+    for k in 0..new.defines.len() + 1:
+        let (before, after) = if k < new.defines.len():
+            let (a, b) = (&old.defines[k], &new.defines[k])
+            if had.names[a._0 & ~LOCAL] != now.names[b._0 & ~LOCAL]:
+                return .Some(false)
+            (&a._1, &b._1)
+        else:
+            (&old.main, &new.main)
+        if before.packed.is_some() != after.packed.is_some():
+            return .Some(false)
+        a := read_whole(before, old.codes.get(k), had, source)?
+        b := read_whole(after, new.codes.get(k), now, source)?
+        # The calls of a function that is not packed may be copies of it.
+        same := if after.packed.is_none():
+            a == b
+        else:
+            (
+                a.name == b.name
+                && a.params == b.params
+                && a.results == b.results
+                && asks(base, &a.body) == asks(base, &b.body)
+            )
+        if !same:
+            return .Some(false)
+    .Some(true)
+
+# Function `f` with its code, which is at `code` where it is still stored, and the
+# numbers `by`.
+fn read_whole(f: &Func, code: (usize, usize)?, by: &mut Numbers, source: &mut In) -> Func?:
+    let mut out = f.clone()
+    match code:
+        .Some((at, _)) if f.packed.is_none() =>
+            source.r.seek(at)
+            out = next_code(source)?
+            out.name = f.name.clone()
+            out.data_refs = f.data_refs.clone()
+        _ => pass
+    by.func(&mut out)
+    .Some(out)
+
+# What the code `body` of a packed function tells the link beside what it names,
+# in order: the release glues with what is added to each, the writes of bindings,
+# the reads of those that the link made constants, and the literals of these.
+fn asks(base: &Base, body: &List[Ins]) -> List[Ins]:
+    let mut out: List[Ins] = []
+    for k in 0..body.len():
+        let wanted = match body[k]:
+            .Glue(_) => true
+            .Descriptor(_, _) => true
+            .DrainGlue(_) => true
+            .GlobalSet(_) => true
+            .GlobalGet(g) => base.edits.values.contains_key(&g)
+            .Static(at) => is_pending(&at)
+            .Op(_) => after_glue(body, k)
+            _ => false
+        if wanted:
+            out.push(body[k])
+    out
+
+# Whether the plain instruction at `k` is one of the two that add to a glue.
+fn after_glue(body: &List[Ins], k: usize) -> bool:
+    for before in 1usize..3:
+        if before > k:
+            return false
+        match body[k - before]:
+            .Glue(_) => return true
+            .Descriptor(_, _) => return true
+            _ => pass
+    false
+
+# The numbers of the module that is patched, with the data where it stands now.
+struct Kept['a]:
+    base: &'a Base
+    stand: &'a Stand
+
+impl['a] Numbered for Kept['a]:
+    fn memory64(&self) -> bool:
+        self.base.memory64
+
+    fn function(&self, id: u32) -> u32:
+        self.base.index[id]
+
+    fn global(&self, id: u32) -> u32:
+        self.base.globals[id]
+
+    fn ty(&mut self, signature: u32) -> u32:
+        self.base.types[signature]
+
+    fn address(&self, at: &DataAddr) -> u32:
+        # ruled out: a symbol that a changed function names is there, as its unit
+        # asks for it.
+        self.stand.resolve(at).expect("the data of a function that is linked again")
+
+    fn vtable(&self, k: u64) -> u32:
+        self.stand.tables[k]
+
+    fn slot(&mut self, i: &Ins) -> u32:
+        match i:
+            .TableSlot(to) => self.base.slots[to] - 1
+            .Glue(to) => self.base.slots[to] - 1
+            # ruled out: only a build that says the kind of each allocation has
+            # another, and it keeps no base.
+            _ => panic("a relocation of no kind")
+
+# A section of a module: its number, its name if it has one, where it starts,
+# where its content after the name does, and where it ends. Of the section of
+# inlined frames, where the rows start after the paths.
+struct Section:
+    id: u8
+    name: string = ""
+    start: usize
+    body: usize
+    from: usize
+    to: usize
+    paths: usize = 0
+
+# The number at `at`, seven bits a byte, and where the next one is.
+fn number(bytes: &List[u8], at: usize) -> (usize, usize):
+    let (at, v, shift): (usize, usize, u32) = (at, 0, 0)
+    while true:
+        b := bytes[at]
+        at += 1
+        v |= usize(b & 0x7F) << shift
+        shift += 7
+        if b < 0x80:
+            break
+    (v, at)
+
+# Moves past `n` numbers.
+fn skip(bytes: &List[u8], at: usize, n: usize) -> usize:
+    let (at, left) = (at, n)
+    while left > 0:
+        left -= if bytes[at] < 0x80: 1 else: 0
+        at += 1
+    at
+
+# The text at `at`, after its length, and where the next field is.
+fn name_at(bytes: &List[u8], at: usize) -> (string, usize):
+    let (n, from) = number(bytes, at)
+    (string::from_utf8(byte_slice(bytes, from, from + n)).unwrap_or(""), from + n)
+
+fn sections_of(module: &List[u8]) -> List[Section]:
+    let mut out: List[Section] = []
+    let at: usize = 8
+    while at < module.len():
+        id := module[at]
+        let (size, body) = number(module, at + 1)
+        let mut s = Section { id, start: at, body, from: body, to: body + size }
+        if id == 0:
+            let (name, from) = name_at(module, body)
+            s.name = name
+            s.from = from
+            if name == "hd.inlined":
+                let (n, next) = number(module, from)
+                let next = next
+                for _ in 0..n:
+                    next = name_at(module, next)._1
+                s.paths = next
+        at = s.to
+        out.push(s)
+    out
+
+# The paths of the inlined frames, in their order.
+fn paths_of(module: &List[u8], inlined: &(Section?)) -> List[string]:
+    let mut out: List[string] = []
+    let .Some(s) = inlined else:
+        return out
+    let (n, at) = number(module, s.from)
+    let at = at
+    for _ in 0..n:
+        let (path, next) = name_at(module, at)
+        out.push(path)
+        at = next
+    out
+
+# Where each function of code section `s` starts, before its length, and where
+# its code does.
+fn functions_of(module: &List[u8], s: &Section) -> List[(u32, u32)]:
+    let (n, at) = number(module, s.from)
+    let at = at
+    let mut out: List[(u32, u32)] = List::with_capacity(n + 1)
+    for _ in 0..n:
+        let (size, from) = number(module, at)
+        out.push((u32(at), u32(from)))
+        at = from + size
+    out.push((u32(at), u32(at)))
+    out
+
+# The code of module `module` with functions `fresh`, in order, in place of its
+# own.
+fn code_section(
+    module: &List[u8],
+    s: &Section,
+    functions: &List[(u32, u32)],
+    fresh: &List[(u32, List[u8])],
+    out: &mut BytesOut,
+) -> void:
+    let from = s.from
+    for (k, body) in fresh:
+        out.bytes(module, from, usize(functions[k]._0))
+        left := out.open(body.len())
+        out.bytes(body, 0, body.len())
+        _ := out.close(left)
+        from = usize(functions[k + 1]._0)
+    out.bytes(module, from, s.to)
+
+# Writes the instruction of the static address `site`, a row of `Base.sites`.
+fn site_code(site: &List[u32], memory64: bool, stand: &Stand, out: &mut List[u8]) -> void?:
+    if site[3] == SHELF:
+        address_const(out, memory64, u64(stand.tables[site[1]]))
+        return .Some(())
+    low := u64(stand.resolve(&DataAddr { data: site[1], offset: site[2] })?)
+    if site[3] == NONE:
+        address_const(out, memory64, low)
+    else:
+        high := u64(stand.resolve(&DataAddr { data: site[3], offset: site[4] })?)
+        address_const(out, true, high << 32 | low)
+    .Some(())
+
+# Writes the addresses that moved in the functions that are not linked `again`,
+# and says where that moves the code after them.
+fn move_sites(
+    base: &Base,
+    stand: &Stand,
+    again: &List[Again],
+    functions: &List[(u32, u32)],
+    bodies: &mut List[(u32, List[u8])],
+    lines: &mut List[(u32, New)],
+) -> void?:
+    was := base.statics.stood()
+    tables := [for k in 0..was.tables.len() => was.tables[k] != stand.tables[k]]
+    data := [for k in 0..was.data.len() => was.data[k] != stand.data[k]]
+    # An address that is no symbol's is none of them.
+    moves := fn(k: u32) -> bool: data.get(usize(k)).unwrap_or(false)
+    words := &base.sites.words
+    let next: usize = 0
+    let mut one: List[u8] = []
+    for k in 0..base.sites.from.len() - 1:
+        index := base.first + u32(k)
+        if next < again.len() && again[next].at == index:
+            next += 1
+            continue
+        from := base.sites.from[k]
+        to := base.sites.from[k + 1]
+        let any = false
+        let at = from
+        while at < to && !any:
+            any = if words[at + 3] == SHELF:
+                tables[words[at + 1]]
+            else:
+                moves(words[at + 1]) || moves(words[at + 3])
+            at += 5
+        if !any:
+            continue
+        code := usize(functions[k]._1)
+        end := usize(functions[k + 1]._0)
+        let mut out = bytes_out(end - code + 16)
+        let mut by: List[(u32, i64)] = []
+        let next = code
+        at = from
+        while at < to:
+            site := words.slice(usize(at), usize(at) + 5)
+            at += 5
+            one.clear()
+            site_code(&site, base.memory64, &was, &mut one)?
+            length := one.len()
+            start := code + usize(site[0])
+            out.bytes(&base.module, next, start)
+            next = start + length
+            one.clear()
+            site_code(&site, base.memory64, stand, &mut one)?
+            out.bytes(&one, 0, one.len())
+            if one.len() != length:
+                by.push((site[0], i64(one.len()) - i64(length)))
+        out.bytes(&base.module, next, end)
+        bodies.push((u32(k), out.done()))
+        if !by.is_empty():
+            lines.push((index, .Moved(by)))
+    bodies.sort_by_key(fn(b): b._0)
+    lines.sort_by_key(fn(l): l._0)
+    .Some(())
+
+# Writes section `s`, a table by function whose rows have `fields` numbers each
+# and start at `rows`, after how many functions it has, with the rows `fresh`,
+# in order, in place of its own.
+fn table(
+    module: &List[u8],
+    s: &Section,
+    rows: usize,
+    fields: usize,
+    fresh: &List[(u32, New)],
+    out: &mut BytesOut,
+) -> void:
+    let (n, from) = number(module, rows)
+    let count = i64(n)
+    let mut body = bytes_out(s.to - from)
+    # What is copied next, and where the walk is.
+    let from = from
+    let at = from
+    for (f, new) in fresh:
+        # The entry of `f`, or where it goes.
+        let had: (usize, usize, usize)? = .None
+        while at < s.to && had.is_none():
+            let (of, next) = number(module, at)
+            if of > usize(f):
+                break
+            let (n, first) = number(module, next)
+            end := skip(module, first, n * fields)
+            if of == usize(f):
+                had = .Some((first, n, end))
+            else:
+                at = end
+        body.bytes(module, from, at)
+        match new:
+            .Rows(of) =>
+                count += if of.is_empty(): 0 else: 1
+                count -= if had.is_some(): 1 else: 0
+                body.bytes(of, 0, of.len())
+            .Moved(by) =>
+                match had:
+                    .Some((first, n, _)) =>
+                        let mut rows: List[(u32, u32)] = []
+                        let (at, offset): (usize, i64) = (first, 0)
+                        for _ in 0..n:
+                            let (step, next) = number(module, at)
+                            let (anchor, next) = number(module, next)
+                            at = next
+                            offset += i64(step)
+                            let to = offset
+                            for (site, more) in by:
+                                to += if i64(site) < offset: more else: 0
+                            rows.push((u32(to), u32(anchor)))
+                        let mut of: List[u8] = []
+                        line_rows(&mut of, f, &rows)
+                        body.bytes(&of, 0, of.len())
+                    .None => pass
+        at = had.map_or(at, fn(h: (usize, usize, usize)): h._2)
+        from = at
+    body.bytes(module, from, s.to)
+    rest := body.done()
+    let mut counted: List[u8] = []
+    leb(&mut counted, u64(count))
+    out.u8(0)
+    left := out.open(rows - s.body + counted.len() + rest.len())
+    out.bytes(module, s.body, rows)
+    out.bytes(&counted, 0, counted.len())
+    out.bytes(&rest, 0, rest.len())
+    _ := out.close(left)
+
+# The inlined frames of the functions `again`, which `rows` has; `.None` where
+# one names other paths than it did: the paths have their numbers in the order
+# that the functions name them.
+fn frames_of(
+    module: &List[u8],
+    inlined: &(Section?),
+    again: &List[Again],
+    rows: &Code,
+) -> List[(u32, New)]?:
+    let mut out: List[(u32, New)] = []
+    let .Some(s) = inlined else:
+        return .Some(out)
+    let mut next: usize = 0
+    let (_, start) = number(module, s.paths)
+    let at = start
+    for a in again:
+        # The paths of the function's frames in the module, in first-use order.
+        let mut before: List[u32] = []
+        while at < s.to:
+            let (of, count) = number(module, at)
+            if of > usize(a.at):
+                break
+            let (n, first) = number(module, count)
+            if of == usize(a.at):
+                let k = first
+                for _ in 0..n:
+                    let (path, rest) = number(module, k)
+                    if !before.contains(&u32(path)):
+                        before.push(u32(path))
+                    k = skip(module, rest, 2)
+            at = skip(module, first, 3 * n)
+        let mut after: List[u32] = []
+        let mut of: List[u8] = []
+        if next < rows.frames.len() && rows.frames[next]._0 == a.at:
+            for (path, _, _) in &rows.frames[next]._1:
+                if !after.contains(&path):
+                    after.push(path)
+            frame_rows(&mut of, a.at, &rows.frames[next]._1)
+            next += 1
+        if before != after:
+            return .None
+        out.push((a.at, .Rows(of)))
+    .Some(out)

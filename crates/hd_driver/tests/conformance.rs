@@ -254,15 +254,15 @@ fn hex(hash: Hash128) -> String {
 /// `selfhost/src/conformance/suite.hd`).
 fn described(out: &Output, seconds: f64, module: Option<usize>) -> Value {
     let diags = &out.diags;
-    let diagnostics: Vec<Value> = (0..diags.len())
-        .map(|i| {
+    let diagnostics: Vec<Value> = (diags.rows().zip(&out.reports))
+        .map(|(row, report)| {
             json!({
-                "code": diags.code[i].as_str(),
-                "message": diags.get_text(diags.message[i]),
-                "error": diags.severity[i] == Severity::Error,
-                "internal": out.reports[i].code.is_none(),
-                "file": diags.primary[i].file.get().and_then(|file| out.files.get(file.idx())),
-                "lo": diags.primary[i].lo,
+                "code": row.code,
+                "message": row.message,
+                "error": row.severity == Severity::Error,
+                "internal": report.code.is_none(),
+                "file": row.primary.file.get().and_then(|file| out.files.get(file.idx())),
+                "lo": row.primary.lo,
             })
         })
         .collect();

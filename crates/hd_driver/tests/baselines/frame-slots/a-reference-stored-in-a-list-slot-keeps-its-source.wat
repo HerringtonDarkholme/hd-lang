@@ -7,7 +7,6 @@
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[&P]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[&P]" (param i32 i32)))
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[&P, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[&P, usize]" (param i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].len[&P]" (func $"impl[T] List[T].len[&P]" (param i32) (result i32)))
-  (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "impl[T] Buffer[T].at[&P]" (func $"impl[T] Buffer[T].at[&P]" (param i32 i32) (result i32)))
   (import "fixture" "impl StringBuilder.signed_width" (func $"impl StringBuilder.signed_width" (param i64) (result i32)))
   (import "fixture" "impl StringBuilder.value_new" (func $"impl StringBuilder.value_new" (param i32) (result i32 i32)))
@@ -21,6 +20,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 2 funcref))
   (func $replaced (param $d i32) (result i32) (local $k i32) (local $t0 i32) (local $self i32) (local $p i32) (local $q i32) (local $at i32) (local $t1 i32) (local $value i32) (local $previous i32) (local $t2 i64) (local $t3 i64) (local $t4 i64)
     ;; 14 |     p := make(k)
     global.get $stack
@@ -183,7 +183,12 @@
           call $"impl[T] List[T].len[&P]"
           i32.ge_u
           if
-            call $rt:panic'3
+            i32.const 115 ;; &"index-out-of-bounds"
+            i32.const 19
+            i32.const 134 ;; &"list index out of bounds"
+            i32.const 24
+            i32.const 0
+            call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
           local.get $self
@@ -262,7 +267,7 @@
       call $"impl StringBuilder.value_at"
       local.tee $previous
       i32.const 0
-      i32.const 533 ;; &"j"
+      i32.const 481 ;; &"j"
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $previous

@@ -42,7 +42,7 @@
           end
           local.get $t0
           if
-            i32.const 0
+            i32.const 1
             call_indirect $table0 
             unreachable
           end
@@ -107,7 +107,7 @@
           end
           local.get $t0
           if
-            i32.const 1
+            i32.const 2
             call_indirect $table0 
             unreachable
           end
@@ -140,7 +140,7 @@
       end
       local.get $start'1
       local.get $text.1
-      i32.const 409 ;; &"a"
+      i32.const 445 ;; &"a"
       i32.const 1
       drop
       local.set $start'1
@@ -203,7 +203,7 @@
           end
           local.get $end
           if
-            i32.const 0
+            i32.const 1
             call_indirect $table0 
             unreachable
           end
@@ -268,7 +268,7 @@
           end
           local.get $end
           if
-            i32.const 1
+            i32.const 2
             call_indirect $table0 
             unreachable
           end
@@ -313,7 +313,7 @@
           end
           local.get $t0
           if
-            i32.const 0
+            i32.const 1
             call_indirect $table0 
             unreachable
           end
@@ -374,7 +374,7 @@
           end
           local.get $t0
           if
-            i32.const 1
+            i32.const 2
             call_indirect $table0 
             unreachable
           end
@@ -414,7 +414,7 @@
       local.set $text.1
       local.get $end
       local.get $start'2
-      i32.const 409 ;; &"a"
+      i32.const 445 ;; &"a"
       i32.const 1
       drop
       local.set $start'2
@@ -483,7 +483,7 @@
           end
           local.get $t0
           if
-            i32.const 0
+            i32.const 1
             call_indirect $table0 
             unreachable
           end
@@ -548,7 +548,7 @@
           end
           local.get $t0
           if
-            i32.const 1
+            i32.const 2
             call_indirect $table0 
             unreachable
           end
@@ -581,7 +581,7 @@
       end
       local.get $start
       local.get $holder
-      i32.const 409 ;; &"a"
+      i32.const 445 ;; &"a"
       i32.const 1
       drop
       local.set $start

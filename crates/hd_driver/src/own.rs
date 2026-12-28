@@ -189,8 +189,6 @@ impl Env<'_> {
             if counted {
                 run.count_owned(n);
             }
-            #[cfg(feature = "testing")]
-            test_hooks::observe_call_effects(self, &body)?;
             let writes = (self.told_of(n, Kind::Memory, reads)).is_none_or(|w| !w.is_empty());
             given.push(Member {
                 silent: run.summarizes() && !writes,

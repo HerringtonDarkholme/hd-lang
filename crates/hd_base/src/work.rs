@@ -41,24 +41,9 @@ counters! {
     Allocs = "allocs",
     AllocBytes = "alloc_bytes",
     Hashes = "hashes",
-    ScopeProbes = "scope_probes",
-    LocalBodyChecks = "local_body_checks",
-    ItemBodyChecks = "item_body_checks",
-    EnvClauses = "env_clauses",
-    JoinWork = "join_work",
-    HeaderTypes = "header_types",
-    HeldTypes = "held_types",
-    DecisionRows = "decision_rows",
-    SolveWork = "solve_work",
-    EnumSteps = "enum_steps",
-    Control = "control",
-    TraitLookup = "trait_lookup",
-    LoopScans = "loop_scans",
     RootLookups = "root_lookups",
-    ItemDecodes = "item_decodes",
     EntryLookups = "entry_lookups",
     DiscoveredFiles = "discovered_files",
-    LocalProbes = "local_probes",
     LexedBytes = "lexed_bytes",
     UnitsEmitted = "units_emitted",
     UnitsReused = "units_reused",
@@ -185,27 +170,27 @@ mod tests {
         // One test owns the process-wide table, so the order is fixed.
         add(Counter::Hashes, 5);
         start();
-        add(Counter::Control, 2);
+        add(Counter::LinkedFunctions, 2);
         // Another thread counts while this one's window is open.
         super::uncounted(|| {
             // cost: one thread, which adds once.
-            std::thread::spawn(|| add(Counter::Control, 1))
+            std::thread::spawn(|| add(Counter::LinkedFunctions, 1))
                 .join()
                 .unwrap();
-            super::uncounted(|| add(Counter::Control, 7));
-            add(Counter::Control, 7);
+            super::uncounted(|| add(Counter::LinkedFunctions, 7));
+            add(Counter::LinkedFunctions, 7);
         });
         assert!(super::on());
         let failed = std::panic::catch_unwind(|| super::uncounted(|| panic!("in a window")));
         assert!(failed.is_err());
-        add(Counter::Control, 2);
+        add(Counter::LinkedFunctions, 2);
         let mut set = crate::HashSet::default();
         set.insert(1u32);
         let all = totals();
         assert_eq!(all.len(), Counter::ALL.len());
         let names: std::collections::BTreeSet<_> = all.iter().map(|(n, _)| *n).collect();
         assert_eq!(names.len(), all.len());
-        assert!(all.contains(&("control", 5)));
+        assert!(all.contains(&("linked_functions", 5)));
         // The table hasher counts each hash it starts; other tests running
         // beside this one may add theirs.
         assert!(all.iter().any(|&(n, c)| n == "hashes" && c >= 1));

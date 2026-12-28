@@ -327,8 +327,6 @@ impl Env<'_> {
     ) -> StageResult<Option<(Owned, Facts)>> {
         let _span = super::super::phase("collect: own passes");
         let run = self.run;
-        #[cfg(feature = "testing")]
-        super::test_hooks::observe_instance(self, n)?;
         let Some((made, facts, reads)) = self.alone_job(n)? else {
             return Ok(None);
         };

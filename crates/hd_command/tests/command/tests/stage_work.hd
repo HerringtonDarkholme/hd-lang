@@ -68,6 +68,51 @@ it("does linear work on calls and vectors", timeout=10minutes):
         ]
     )
 
+# Each inliner job makes a callee's copy once, however many callers and levels
+# are above it (`selfhost/src/inline/driver_cases.hd` counts them).
+it("does linear work on chains of calls", timeout=15minutes):
+    unix()
+    linear!(
+        [
+            shape("deep-chain", fn(n): chains(1, n, "{next} + 1"), 250),
+            shape("chains", fn(n): chains(n, 20, "{next} + 1"), 25),
+            # A call of a function that only calls another calls the chain's end.
+            shape("forwarders", fn(n): chains(n, 20, "{next}"), 25),
+            # Each level gives `require` a closure, which only the copy calls.
+            shape(
+                "contracts",
+                fn(n): "use std.contract.require\n" + chains(n, 20, "\n    require(\"positive\"):\n        x > 0\n    {next}"),
+                25,
+            ),
+            # Each alias is a type one deeper, of which there are at most 1,000.
+            shape("alias-chain", alias_chain, 100).nested(),
+        ]
+    )
+
+# `width` chains of `depth` functions, each of which has the body `link`, where
+# `{next}` calls the one below, and `main`, which calls the first of each.
+fn chains(width: usize, depth: usize, link: string) -> string:
+    level := fn(chain: usize, at: usize) -> string:
+        next := if at + 1 == depth: "x" else: "g${chain}_${at + 1}(x)"
+        "fn g${chain}_$at(x: i32) -> i32: ${link.replace("{next}", next)}\n"
+    chain := fn(k: usize) -> string:
+        each(depth, fn(at): level(k, at))
+    head := "use std.cli.{Args, args}\n"
+    main := MAIN.replace("Console:", "Console + Args:") + "    let x = i32(args().len()) + 1\n"
+    calls := each(width, fn(k): "    x = g${k}_0(x) % 1000 + 1\n")
+    head + each(width, chain) + main + calls + "    println(x)\n"
+
+# `n` generic aliases, each of which names the one before twice.
+fn alias_chain(n: usize) -> string:
+    aliases := each(n, fn(i): "type A${i + 1}[S < Source] = (A$i[S], A$i[S])\n")
+    (
+        "trait Source:\n    type Item\n\ntype A0[S < Source] = S::Item\n"
+        + aliases
+        + "fn id[S < Source](s: S, v: A$n[S]) -> A$n[S]: v\n"
+        + MAIN
+        + "    println(1)\n"
+    )
+
 # Templates that walk a record of `n` fields and fold what they learn of each:
 # a flag that remembers the member before, a scan of each member's facts,
 # unrolled, and lookups through the members' handles.

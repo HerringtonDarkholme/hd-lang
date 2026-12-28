@@ -23,6 +23,7 @@ use pkg.hash.xxh3.Hash128
 use pkg.emit.runtime.{Hooks, Runtime}
 use pkg.emit.tables.{COLD, COLLECTOR, NEVER, RUNTIME, TOOLCHAIN, rank_of}
 use pkg.link.audit
+use pkg.link.base.{Base, kept}
 use pkg.link.bulk
 use pkg.link.bulk.Helpers
 use pkg.link.choices
@@ -40,7 +41,7 @@ use pkg.link.write.{Linked, Options, write}
 use pkg.opt.builds.optimizes
 use pkg.wasm_opt.constant.VTable
 use pkg.wasm_opt.ends.Calls
-use pkg.wasm_opt.inits.Inits
+use pkg.wasm_opt.inits.{Inits, init_symbols}
 use pkg.wasm_opt.ins.{ABSOLUTE, NONE}
 use pkg.wasm_opt.last.Limits
 use pkg.wasm_opt.module
@@ -54,6 +55,8 @@ pub fn link(input: Input) -> Result[Linked, string]:
     let .Some(runtime) = input.settled.runtime.take() else:
         return .Err("ruled out: a program that lacks a function of its runtime")
     let mut l = linker(&mut input, &runtime)
+    if input.keeps.is_some():
+        l.base = .Some(Base {})
     let cold = merge(&mut l, &mut input)?
     entries := entry(&mut l, &input)?
     # The count tests call it, once what the program reaches is known.
@@ -105,6 +108,7 @@ pub fn link(input: Input) -> Result[Linked, string]:
     copied := optimizes() && !l.p.checked() && !shown
     calls := lower(&mut l, copied)?
     l.m.check.width = .Some(wide.WIDTH)
+    instead := if input.keeps.is_some(): calls.clone() else: Calls {}
     module.verify(&mut l.m, &"the last calls in place")
     anchors := match &hooks:
         .Some(hooks) => audit.run(&mut l, &hooks)
@@ -147,16 +151,31 @@ pub fn link(input: Input) -> Result[Linked, string]:
         epoch: replace(&mut input.session, .None),
         entries,
         sections: replace(&mut input.made.sections, []),
-        spaced: input.keeps_code && !input.optimized,
     }
-    let mut linked = write(&mut l, &options)?
+    let mut base = replace(&mut l.base, .None)
+    let mut linked = write(&mut l, &options, base.as_mut())?
     linked.entries = replace(&mut l.m.entries, [])
-    linked.worked = l.m.worked
+    match (base, replace(&mut input.keeps, .None)):
+        (.Some(base), .Some((keys, head))) if !base.module.is_empty() =>
+            let mut base = base
+            for (g, constant) in &l.m.folded:
+                base.edits.values[g] = constant
+            base.calls = instead
+            base.inits = inits_of(&l)
+            linked.entries.extend(kept(base, keys, &head))
+        _ => pass
+    if l.p.optimized:
+        linked.worked = l.m.worked
     before := options.epoch.and_then(fn(e): e.previous)
     match (before, replace(&mut linked.session, .None)):
         (.Some(before), .Some(added)) => linked.session = .Some(added.after(before))
         (_, added) => linked.session = added
     .Ok(linked)
+
+# The inits, by symbol.
+fn inits_of(l: &Linker) -> List[u32]:
+    is_init := init_symbols(&l.m.names, &l.m.inits)
+    [for k in 0..is_init.len() if is_init[k] => u32(k)]
 
 # An empty module for the program, which knows what `input` says of it.
 fn linker(input: &mut Input, r: &Runtime) -> Linker:
@@ -229,7 +248,7 @@ fn merge(l: &mut Linker, input: &mut Input) -> Result[Set[Hash128], string]:
             _ := cold.insert(i.key)
         id := l.name(&.Inst(i.key))
         tables := [for t in &i.tables => input.made.asked[usize(*t)]]
-        l.merge(id, i.unit, &tables, rank_of(marks), i.kept)
+        l.merge(id, i.unit, &tables, rank_of(marks), i.kept, true)
     for s in replace(&mut input.shims, []):
         id := l.name(&s.sym)
         l.merge(id, s.unit, &[], TOOLCHAIN)
@@ -492,7 +511,7 @@ tests:
 
     # A tree of `n` functions, each of which names a text and a table slot, and
     # with `new` one more, which the first function names before the others.
-    fn tree(n: u32, new: bool, keeps_code: bool) -> List[List[u8]]:
+    fn tree(n: u32, new: bool) -> List[List[u8]]:
         let mut units: List[Unit] = []
         for k in 0..n + (if new: 1 else: 0):
             let kids: List[u32] = [for j in [2 * k + 1, 2 * k + 2] if j < n => j]
@@ -508,20 +527,18 @@ tests:
         if new:
             last := input.insts.pop().unwrap()
             input.insts.insert(1, last)
-        input.keeps_code = keeps_code
         code_of(&link(input).unwrap().wasm)
 
-    it("a new function moves the numbers of few others where the engine keeps code"):
-        for (keeps_code, few) in [(true, true), (false, false)]:
-            before := tree(3000, false, keeps_code)
-            after := tree(3000, true, keeps_code)
-            # The callees' numbers move too, which no kept code holds: a body is
-            # the same when its other operands are.
-            let moved: usize = 0
-            for k in 0..before.len():
-                if without_calls(&before[k]) != without_calls(&after[if k == 0: 0 else: k + 1]):
-                    moved += 1
-            assert_equal(moved < 60, few, "$moved moved")
+    it("a new function moves the numbers of few others"):
+        before := tree(3000, false)
+        after := tree(3000, true)
+        # The callees' numbers move too, which no kept code holds: a body is the
+        # same when its other operands are.
+        let moved: usize = 0
+        for k in 0..before.len():
+            if without_calls(&before[k]) != without_calls(&after[if k == 0: 0 else: k + 1]):
+                moved += 1
+        assert(moved < 60, "$moved moved")
 
     it("a program whose code stays stored links as one read whole"):
         flag := Global.Storage(key(50), 0, 0)

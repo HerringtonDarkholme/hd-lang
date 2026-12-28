@@ -33,8 +33,8 @@ mod stdlib;
 pub use hd_stages::host_binding;
 pub use hd_stages::testing::install_lexer;
 pub use jobs::{
-    BenchmarkCase, Shape, benchmark_cases, benchmark_files, benchmark_sources, demote_module_doc,
-    program, std_archive,
+    BenchmarkCase, benchmark_cases, benchmark_files, benchmark_sources, demote_module_doc,
+    std_archive,
 };
 pub use stdlib::{
     copy_std_fixture, engine_file, engine_wasm, fresh_std_library, serial_host, std_library,

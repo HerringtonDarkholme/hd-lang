@@ -6,6 +6,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
+use hd_base::wire::Reader;
+use hd_driver::diagnostics::Diag;
 use hd_driver::{FunctionOrigins, Output, StaticData};
 use serde::{Deserialize, Serialize};
 
@@ -203,8 +205,7 @@ pub(super) fn built(goal: Goal, p: &Program, at: Build) -> Vec<u8> {
 }
 
 fn reports(built: &Output) -> Vec<Report<'_>> {
-    let diags = &built.diags;
-    let reports = built.reports.iter().enumerate();
+    let reports = built.diags.rows().zip(&built.reports);
     reports
         .map(|(row, report)| Report {
             severity: report.severity_word(),
@@ -215,26 +216,22 @@ fn reports(built: &Output) -> Vec<Report<'_>> {
                 line: report.line,
                 column: report.column,
             },
-            span: span(built, diags.primary[row]),
-            labels: (diags.labels(row).iter().zip(&report.labels))
-                .map(|((span_of, _), label)| Label {
-                    message: &label.message,
-                    at: At {
-                        file: label.file.as_deref(),
-                        line: label.line,
-                        column: label.column,
-                    },
+            span: span(built, row.primary),
+            labels: (row.labels.iter().zip(more(report).1))
+                .map(|((span_of, _), (message, at))| Label {
+                    message,
+                    at,
                     span: span(built, *span_of),
                 })
                 .collect(),
-            fixes: (diags.fixes[row].range().zip(&report.fixes))
-                .map(|(fix, said)| Fix {
-                    title: &said.message,
-                    exact: said.exact,
-                    edits: (diags.edits[diags.fix_edits[fix].range()].iter())
-                        .map(|e| Edit {
-                            span: span(built, e.span),
-                            text: diags.get_text(e.text),
+            fixes: (row.fixes.iter().zip(more(report).0))
+                .map(|(edits, (title, exact))| Fix {
+                    title,
+                    exact,
+                    edits: (edits.iter())
+                        .map(|(at, text)| Edit {
+                            span: span(built, *at),
+                            text,
                         })
                         .collect(),
                 })
@@ -243,11 +240,46 @@ fn reports(built: &Output) -> Vec<Report<'_>> {
         .collect()
 }
 
+type Titles<'a> = Vec<(&'a str, bool)>;
+type Places<'a> = Vec<(&'a str, At<'a>)>;
+
+/// The title of each fix of `report` and whether it is exact, and each label
+/// and where it is (`selfhost/src/diag/record.hd`).
+fn more(report: &Diag) -> (Titles<'_>, Places<'_>) {
+    if report.more.is_empty() {
+        return Default::default();
+    }
+    let mut r = Reader::new(&report.more);
+    let fixes = (0..r.count()).map(|_| {
+        let fix = (r.str(), r.u8() != 0);
+        for _ in 0..r.count() {
+            let _ = (r.str(), r.u32(), r.u32(), r.str());
+        }
+        fix
+    });
+    let fixes = fixes.collect();
+    let number = |r: &mut Reader<'_>| {
+        let n = (r.u8() != 0).then(|| r.u64())?;
+        usize::try_from(n).ok()
+    };
+    let labels = (0..r.count()).map(|_| {
+        let message = r.str();
+        let file = (r.u8() != 0).then(|| r.str());
+        let (line, column) = (number(&mut r), number(&mut r));
+        let _ = (number(&mut r), number(&mut r));
+        (message, At { file, line, column })
+    });
+    let labels = labels.collect();
+    assert!(r.ok() && r.at_end(), "the end of a report reads");
+    (fixes, labels)
+}
+
 /// Each file that a diagnostic or an edit is in.
 fn texts(built: &Output) -> Vec<(&str, &str)> {
-    let diags = &built.diags;
-    let edits = diags.edits.iter().map(|e| e.span);
-    let spans = diags.primary.iter().copied().chain(edits);
+    let spans = built.diags.rows().flat_map(|row| {
+        let edits = row.fixes.into_iter().flatten().map(|(at, _)| at);
+        edits.chain([row.primary])
+    });
     let files = spans.filter_map(|s| s.file.get().map(|_| s.file.idx()));
     let files: BTreeSet<usize> = files.collect();
     let text = |f: usize| Some((&built.files.get(f)?[..], &built.texts.get(f)?[..]));

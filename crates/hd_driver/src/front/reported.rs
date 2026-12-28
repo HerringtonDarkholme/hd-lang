@@ -2,9 +2,9 @@
 //! when one job (`selfhost/src/check/reported.hd`) places all of it in the
 //! run's files.
 
-use hd_base::diag::{Code, DiagBuf, FixSafety, Severity};
+use hd_base::diag::DiagBuf;
 use hd_base::wire::{Reader, Writer};
-use hd_base::{DefId, FileId, NodeIdx, NotImplemented, SliceSort as _, Span, Stage, StageResult};
+use hd_base::{DefId, NodeIdx, NotImplemented, SliceSort as _, Span, Stage, StageResult};
 
 use crate::{BuildProfile, Run, lock, u32_of};
 
@@ -74,10 +74,7 @@ impl Run<'_> {
         }
         // The jobs end in any order.
         entries.sort_stable_by_key(|(what, at, _)| (*what, *at));
-        let Some(placed) = self.stage(
-            Stage::PackageResult,
-            self.placed(&entries, |r| Some(rows(r))),
-        ) else {
+        let Some(placed) = self.stage(Stage::PackageResult, self.placed(&entries)) else {
             return;
         };
         for ((what, at, _), rows) in entries.iter().zip(placed) {
@@ -128,21 +125,13 @@ impl Run<'_> {
 
     /// The place of what the one entry `what` of `at` holds.
     fn place(&self, what: Found, at: usize, bytes: Vec<u8>) -> Option<Span> {
-        let at = self.placed(&[(what, at, bytes)], |r| {
-            (r.count() == 1 && r.str().is_empty() && r.u8() == 0).then_some(())?;
-            let at = place(r);
-            let _ = (r.str(), r.count(), r.count());
-            Some(at)
-        });
-        self.stage(Stage::PackageResult, at)?.pop()
+        let placed = self.placed(&[(what, at, bytes)]);
+        let placed = self.stage(Stage::PackageResult, placed)?.pop()?;
+        placed.rows().next().map(|row| row.primary)
     }
 
-    /// What `read` reads of the answer to each of `entries`.
-    fn placed<T>(
-        &self,
-        entries: &[Entry],
-        mut read: impl FnMut(&mut Reader<'_>) -> Option<T>,
-    ) -> StageResult<Vec<T>> {
+    /// The rows of each of `entries`, placed.
+    fn placed(&self, entries: &[Entry]) -> StageResult<Vec<DiagBuf>> {
         let mut job = Writer::default();
         job.bytes.extend_from_slice(b"report\n");
         job.len_of(entries);
@@ -156,47 +145,11 @@ impl Run<'_> {
             instance.package("report", job.bytes, serve)
         })?;
         let mut r = Reader::new(&answer);
-        let all: Option<Vec<T>> = entries.iter().map(|_| read(&mut r)).collect();
-        all.filter(|_| r.ok() && r.at_end())
-            .ok_or_else(|| NotImplemented::bug(Stage::PackageResult, "the placed rows do not read"))
-    }
-}
-
-fn place(r: &mut Reader<'_>) -> Span {
-    Span {
-        file: FileId::from_raw(r.u32()),
-        lo: r.u32(),
-        hi: r.u32(),
-    }
-}
-
-/// Reads the rows of an entry (`write_row` of
-/// `selfhost/src/check/reported.hd`).
-fn rows(r: &mut Reader<'_>) -> DiagBuf {
-    let mut buf = DiagBuf::default();
-    for _ in 0..r.count() {
-        let code = Code::named(r.str());
-        let severity = if r.u8() == 0 {
-            Severity::Error
-        } else {
-            Severity::Warning
-        };
-        let at = place(r);
-        buf.push(code, severity, at, r.str());
-        for _ in 0..r.count() {
-            let at = place(r);
-            buf.add_label(at, r.str());
+        let all = entries.iter().map(|_| DiagBuf::read(&mut r)).collect();
+        if r.ok() && r.at_end() {
+            return Ok(all);
         }
-        for _ in 0..r.count() {
-            let title = r.str();
-            let safety = if r.u8() == 0 {
-                FixSafety::Exact
-            } else {
-                FixSafety::Suggestion
-            };
-            let edits: Vec<(Span, &str)> = (0..r.count()).map(|_| (place(r), r.str())).collect();
-            buf.add_fix(title, safety, &edits);
-        }
+        let why = "the placed rows do not read";
+        Err(NotImplemented::bug(Stage::PackageResult, why))
     }
-    buf
 }

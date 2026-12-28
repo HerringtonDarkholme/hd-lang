@@ -10,7 +10,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 6 funcref))
+  (import "fixture" "table0" (table $table0 7 funcref))
   (func $left (param $x.0 i32) (param $x.1 i32) (result i32)
     ;; 33 |     x.d()
     local.get $x.0
@@ -51,7 +51,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      i32.const 452 ;; &vtable[]
+      i32.const 464 ;; &vtable[]
       local.set $t2
       i32.const 0
       local.set $boxed.0
@@ -78,7 +78,7 @@
       local.set $t2
       i32.const 0
       local.set $t2
-      i32.const 452 ;; &vtable[]
+      i32.const 464 ;; &vtable[]
       local.set $t2
       i32.const 0
       local.set $boxed.0
@@ -106,7 +106,7 @@
       local.set $t3
       i32.const 0
       local.set $t3
-      i32.const 452 ;; &vtable[]
+      i32.const 464 ;; &vtable[]
       local.set $t3
       i32.const 0
       local.set $mutable.0
@@ -130,7 +130,7 @@
       local.get $provider0.vtable
       call $"println[i32]"
     ;; 47 |     reader := read
-      i32.const 472 ;; &vtable[read#adapter]
+      i32.const 484 ;; &vtable[read#adapter]
     ;; 48 |     println(reader(boxed))
       local.set $t3
       i32.const 0
@@ -160,7 +160,7 @@
       local.get $provider0.vtable
       call $"println[i32]"
     ;; 49 |     callback := fn() -> i32: read(boxed)
-      i32.const 3
+      i32.const 4
       local.get $boxed.0
       local.get $t2
       local.get $t1
@@ -360,7 +360,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 6 funcref))
+  (import "fixture" "table0" (table $table0 7 funcref))
   (func $left (param $x.0 i32) (param $x.1 i32) (result i32)
     ;; 33 |     x.d()
     local.get $x.0
@@ -401,7 +401,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      i32.const 932 ;; &vtable[]
+      i32.const 900 ;; &vtable[]
       local.set $t2
       i32.const 0
       local.set $boxed.0
@@ -428,7 +428,7 @@
       local.set $t2
       i32.const 0
       local.set $t2
-      i32.const 932 ;; &vtable[]
+      i32.const 900 ;; &vtable[]
       local.set $t2
       i32.const 0
       local.set $boxed.0
@@ -456,7 +456,7 @@
       local.set $t3
       i32.const 0
       local.set $t3
-      i32.const 932 ;; &vtable[]
+      i32.const 900 ;; &vtable[]
       local.set $t3
       i32.const 0
       local.set $mutable.0
@@ -480,7 +480,7 @@
       local.get $provider0.vtable
       call $"println[i32]"
     ;; 47 |     reader := read
-      i32.const 952 ;; &vtable[read#adapter]
+      i32.const 920 ;; &vtable[read#adapter]
     ;; 48 |     println(reader(boxed))
       local.set $t3
       i32.const 0
@@ -510,7 +510,7 @@
       local.get $provider0.vtable
       call $"println[i32]"
     ;; 49 |     callback := fn() -> i32: read(boxed)
-      i32.const 3
+      i32.const 4
       local.get $boxed.0
       local.get $t2
       local.get $t1

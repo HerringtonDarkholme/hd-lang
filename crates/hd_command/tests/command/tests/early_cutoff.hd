@@ -236,7 +236,7 @@ it("reports after each edit of a name what a first check does", timeout=5minutes
     let mut files = files!([NAMES.clone()..., ("hint", "names_hint")])
     given := package!(files.clone())
     edits := replacements(program!("early_cutoff/names_history.hd"))
-    assert_equal(edits.len(), 11)
+    assert_equal(edits.len(), 15)
     let mut said: List[string] = []
     # cost: two checks of a small package per edit.
     for (at, (from, to)) in [("", ""), edits...].into_iter().enumerate():
@@ -247,7 +247,7 @@ it("reports after each edit of a name what a first check does", timeout=5minutes
         assert_equal(reports, clean!(files.clone(), "clean$at"), files[0]._1)
         if said.last() != .Some(reports):
             said.push(reports)
-    assert(said.len() > 8, debug(&said))
+    assert(said.len() > 10, debug(&said))
 
 # A package whose modules each read the types of `a` in a way of its own: by
 # name, by a field two uses away, by a method there, and by a trait.
@@ -337,4 +337,4 @@ it("leaves after each edit of a type what a first check does", timeout=10minutes
             remove_dir_all!(first.at.cache).unwrap()
             _ := said.insert(reports)
     assert(shared > 100, "$shared")
-    assert(said.len() > 8, debug(&said))
+    assert(said.len() > 12, debug(&said))

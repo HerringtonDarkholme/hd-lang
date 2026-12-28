@@ -32,6 +32,7 @@ use pkg.emit.tables.Table
 use pkg.emit.codec.{Coded, new_out}
 use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.emit.tables.TOOLCHAIN
+use pkg.link.base.Base
 use pkg.link.data.{Data, no_data}
 use pkg.wasm_opt.constant.VTable
 use pkg.wasm_opt.ends.{Ended, lower_counts}
@@ -80,6 +81,9 @@ pub struct Linker:
     ## The final code of each function that a worker kept, once it is back, by
     ## symbol.
     pub ended: List[Object?] = []
+    ## What the next link of the program is to have of this one, where it may
+    ## patch the module.
+    pub base: Base? = .None
     ## Whether each count is a plain call now.
     pub lowered: bool = false
     ## The instructions and table entries that merges renumbered, and the
@@ -214,6 +218,7 @@ impl Linker:
     ## Merges `unit`, whose code is of rank `rank` and whose trait tables are
     ## `tables`, in order: defines its functions, the main one as symbol `id`.
     ## The store has under the key in `kept` what an earlier link made of them.
+    ## `of_program` says that it is an instance's, which has a key there itself.
     pub fn merge(
         &mut self,
         id: u32,
@@ -221,6 +226,7 @@ impl Linker:
         tables: &List[u64],
         rank: u8,
         kept: (Hash128, (usize, usize))? = .None,
+        of_program: bool = false,
     ) -> void:
         let mut unit = unit
         let mut r = Numbers {}
@@ -260,6 +266,9 @@ impl Linker:
             self.merged += f.body.len()
             r.func(&mut f)
             self.define(at, f, rank)
+        match &mut self.base:
+            .Some(base) if of_program => base.note(id, &r)
+            _ => pass
         if !unit.codes.is_empty():
             codes := replace(&mut unit.codes, [])
             let (key, had): (Hash128?, (usize, usize)) = match kept:

@@ -5,22 +5,6 @@ use std::collections::BTreeMap;
 
 use hd_base::Hash128;
 
-/// What the inliner did, as its jobs tell it (`selfhost/src/inline/driver.hd`,
-/// `Work`).
-#[derive(Clone, Copy, Debug, Default)]
-pub struct InlineWork {
-    /// The copies asked for that no earlier one answered.
-    pub preparations: usize,
-    /// The copies that another instance of the stage had made.
-    pub taken: usize,
-    /// Of those, the ones given their instance's cleanup.
-    pub simplified: usize,
-    /// The rows judged as call sites.
-    pub rows: usize,
-    /// The most copies in progress at once, one inside another.
-    pub depth: usize,
-}
-
 /// What one run did: tasks, cache hits and misses per entry kind, and the
 /// units it recomputed. Stage times come from the caller's clock.
 #[derive(Default, Debug, Clone)]
@@ -52,7 +36,8 @@ pub struct Counters {
     pub units_reused: usize,
     /// How many functions of the units a release link's passes ran on, rather
     /// than taking what an earlier link of the program made of them
-    /// (`pkg.wasm_opt.kept`).
+    /// (`pkg.wasm_opt.kept`), and how many a dev link wrote, rather than leaving
+    /// them as they are in the last link's module (`pkg.link.patch`).
     pub linked_functions: usize,
     /// How many bodies went to the stage for collection to read (#3384): in
     /// a dev build, only those whose scans the job that owned them could not
@@ -93,8 +78,6 @@ pub struct Counters {
     /// The type rows a dev link's declaration graph wrote to fingerprint
     /// the program's declarations, each distinct type once (#2423).
     pub decl_rows: usize,
-    /// The work of the inliner's callee preparation.
-    pub inline_work: InlineWork,
     /// Generic instance bodies built (`pkg.mono.instance.instantiate`): one per
     /// distinct item and type arguments the run owns.
     pub instances_built: usize,

@@ -21,8 +21,6 @@ use super::{ProgramTables, Run, lock};
 #[derive(Default)]
 pub(crate) struct Armed {
     verify_stored: AtomicBool,
-    call_effects: AtomicBool,
-    calls: Mutex<Vec<CallEffect>>,
     prices: AtomicBool,
     priced: Mutex<Vec<Price>>,
     /// The read kinds left out of every record, one bit each by wire
@@ -93,75 +91,6 @@ pub(super) fn forgets(run: &Run<'_>, kind: u8) -> bool {
 /// store, which they count (`Counters::stored_verified`).
 pub fn verify_stored_bodies() {
     ARMED.with(|a| a.verify_stored.store(true, Ordering::Relaxed));
-}
-
-/// A real call's declaration fallback, ownership answer and inliner answer.
-#[derive(Debug)]
-pub struct CallEffect {
-    pub caller: String,
-    pub method: String,
-    pub declared: bool,
-    pub owned: bool,
-    pub inliner: bool,
-    pub discardable: bool,
-}
-
-/// Record calls in the test program's `probe_` functions.
-pub fn arm_call_effects() {
-    ARMED.with(|a| {
-        lock(&a.calls).clear();
-        a.call_effects.store(true, Ordering::Relaxed);
-    });
-}
-
-/// Disarm the observation and take its results before making assertions.
-#[must_use]
-pub fn take_call_effects() -> Vec<CallEffect> {
-    ARMED.with(|a| {
-        a.call_effects.store(false, Ordering::Relaxed);
-        std::mem::take(&mut *lock(&a.calls))
-    })
-}
-
-/// [`observe_call_effects`] of node `n`, whose inlined body no job of a dev
-/// build gives.
-pub(crate) fn observe_instance(env: &super::Env<'_>, n: super::Node) -> hd_base::StageResult<()> {
-    if !env.run.armed.call_effects.load(Ordering::Relaxed) {
-        return Ok(());
-    }
-    let inlined = env.fold_and_inline(n)?;
-    inlined.map_or(Ok(()), |made| observe_call_effects(env, &made.body))
-}
-
-pub(crate) fn observe_call_effects(env: &super::Env<'_>, body: &Body) -> hd_base::StageResult<()> {
-    let armed = &env.run.armed;
-    if !armed.call_effects.load(Ordering::Relaxed) {
-        return Ok(());
-    }
-    let origin = env.run.names().path(body.item);
-    if !origin
-        .rsplit(['.', '/'])
-        .next()
-        .is_some_and(|s| s.starts_with("probe_"))
-    {
-        return Ok(());
-    }
-    // Collect outside the observation lock: effect queries can request bodies.
-    let effects = env.call_effects(body)?;
-    let calls: Vec<_> = (effects.into_iter())
-        .map(
-            |(def, [declared, owned, inliner, discardable])| CallEffect {
-                caller: origin.clone(),
-                method: env.run.names().path(def),
-                declared,
-                owned,
-                inliner,
-                discardable,
-            },
-        )
-        .collect();
-    lock(&armed.calls).extend(calls);
-    Ok(())
 }
 
 /// One instance's price, as hd's inliner prices the rows of a copy of it

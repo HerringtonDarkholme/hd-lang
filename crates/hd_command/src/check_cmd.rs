@@ -234,8 +234,10 @@ fn found(role: &Role, sources: &disk::DiskSources, mut out: Output) -> Vec<u8> {
     }
     // The findings, in the order of their reports.
     out.show_findings();
-    w.len_of(&out.diags.primary);
-    for span in &out.diags.primary {
+    let rows: Vec<_> = out.diags.rows().collect();
+    w.len_of(&rows);
+    for row in &rows {
+        let span = row.primary;
         w.u32(span.file.raw());
         w.u32(span.lo);
         w.u32(span.hi);
