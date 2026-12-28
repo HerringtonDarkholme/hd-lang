@@ -105,6 +105,7 @@ func(Fn *fn)
 	fillloop(fn);
 	fillcost(fn);
 	spill(fn);
+	color(fn);
 	rega(fn);
 	fillcfg(fn);
 	simpljmp(fn);

@@ -32,6 +32,8 @@ static THREAD bits regu;      /* registers used */
 static THREAD Tmp *tmp;       /* function temporaries */
 static THREAD Mem *mem;       /* function mem references */
 static THREAD int8_t *cur_reg; /* O(1) temp >= Tmp0 -> phys reg in active RMap, or -1 */
+static THREAD Seg *seg;        /* ranges and their registers from color() */
+static THREAD int *segof;      /* temp -> its range at this point, or -1 */
 static THREAD int8_t *aux_reg; /* O(1) temp >= Tmp0 -> phys reg for snapshots, or -1 */
 MAKESURE(tmp0_fits_int8, Tmp0 <= 127);
 static THREAD bits gpr_mask;  /* bitmask of [T.gpr0, T.gpr0 + T.ngpr) */
@@ -42,6 +44,7 @@ static THREAD struct {
 	int cls;
 } *pm;                 /* parallel move constructed (grows) */
 static THREAD int npm;        /* size of pm */
+static THREAD bits pmlive;    /* registers in use around the parallel move */
 static THREAD int loop;       /* current loop level */
 static THREAD int hascall;    /* current block contains a call */
 
@@ -164,11 +167,26 @@ radd(RMap *m, int t, int r)
 	regu |= BIT(r);
 }
 
+/* the register that color() chose for t at this point, or -1 */
+static inline int
+want(int t)
+{
+	return segof[t] != -1 ? seg[segof[t]].reg : -1;
+}
+
+/* going backwards, t's range ends here */
+static inline void
+segend(int t)
+{
+	if (t >= Tmp0 && segof[t] != -1)
+		segof[t] = seg[segof[t]].next;
+}
+
 static Ref
 ralloctry(RMap *m, int t, int try)
 {
 	bits regs, rmask_cls, avail;
-	int h, r;
+	int h, r, w;
 
 	if (t < Tmp0) {
 		assert(m->rmask & BIT(t));
@@ -176,7 +194,10 @@ ralloctry(RMap *m, int t, int try)
 	}
 	if (cur_reg[t] >= 0)
 		return TMP(cur_reg[t]);
-	r = tmp[t].visit;
+	w = want(t);
+	r = w;
+	if (r == -1 || (m->rmask & BIT(r)))
+		r = tmp[t].visit;
 	if (r == -1 || (m->rmask & BIT(r)))
 		r = *hint(t);
 	if (r == -1 || (m->rmask & BIT(r))) {
@@ -201,7 +222,7 @@ Found:
 	sethint0(t, r, 0);
 	tmp[t].visit = r;
 	h = *hint(t);
-	if (h != -1 && h != r
+	if (r != w && h != -1 && h != r
 	&& (!hascall || (tmp[phicls(t, tmp)].hint.m & BIT(h)) == 0))
 		m->w[h] = t;
 	return TMP(r);
@@ -281,10 +302,29 @@ pmscratch(void)
 	return SLOT(pmslot);
 }
 
+/* a register that no value uses around the parallel move, or -1; a
+ * callee-saved one only if the function already saves it */
+static int
+pmfree(int k)
+{
+	bits b;
+	int i;
+
+	b = pmlive | T.rglob;
+	for (i=0; i<npm; i++) {
+		if (rtype(pm[i].src) == RTmp)
+			b |= BIT(pm[i].src.val);
+		if (rtype(pm[i].dst) == RTmp)
+			b |= BIT(pm[i].dst.val);
+	}
+	b = ~b & (KBASE(k) == 0 ? gpr_mask : fpr_mask) & (rsave_mask | regu);
+	return b ? bs_firstbit(b) : -1;
+}
+
 static int
 pmrec(enum PMStat *status, int *stk, int depth, int i, int *k, int *slotcyc)
 {
-	int j, c, p, pos, hasslot;
+	int j, c, p, pos, hasslot, r;
 	Ref s;
 
 	/* note, this routine might emit
@@ -315,16 +355,21 @@ pmrec(enum PMStat *status, int *stk, int depth, int i, int *k, int *slotcyc)
 				break;
 			}
 		}
-		if (hasslot) {
-			/* Break any cycle involving a stack slot using copies
-			 * through a scratch stack slot so Oswap is strictly
-			 * register-to-register on all targets. Emitted in
+		r = pmfree(pm[i].cls);
+		if (hasslot || r != -1) {
+			/* Break the cycle with copies through a free register:
+			 * processors rename plain copies away, while a swap is
+			 * three operations with latency. Without a free one, a
+			 * cycle with a stack slot goes through a scratch slot,
+			 * so Oswap is strictly register-to-register. Emitted in
 			 * reverse execution order:
 			 *   last  (emitted first): pm[i].dst = copy s
 			 *   mid                  : pm[e].dst = copy pm[e].src
 			 *   first (emitted last) : s = copy pm[i].src
 			 */
-			s = pmscratch();
+			s = r != -1 ? TMP(r) : pmscratch();
+			if (r != -1)
+				regu |= BIT(r);
 			emit(Ocopy, pm[i].cls, pm[i].dst, s, R);
 			for (p = depth - 1; p >= pos; p--) {
 				int e = stk[p];
@@ -390,6 +435,8 @@ move(int r, Ref to, RMap *m)
 	int n, t, r1;
 
 	r1 = req(to, R) ? -1 : rfree(m, to.val);
+	if (r1 != -1)
+		segend(to.val);
 	if (m->rmask & BIT(r)) {
 		/* r is used and not by to */
 		assert(r1 != r);
@@ -477,6 +524,7 @@ dopm(Blk *b, Ins *i, RMap *m)
 	}
 	if (clob_drop)
 		m->rmask &= ~clob_drop;
+	pmlive = 0; /* the move holds every value */
 	pmgen();
 	return i;
 }
@@ -564,6 +612,7 @@ doblk(Blk *b, RMap *cur)
 				if (r < Tmp0 && (BIT(r) & T.rglob))
 					break;
 				rf = rfree(cur, r);
+				segend(r);
 				if (rf == -1) {
 					assert(!isreg(i->to));
 					curi++;
@@ -594,7 +643,7 @@ doblk(Blk *b, RMap *cur)
 		/* try to change the register of a hinted
 		 * temporary if rf is available */
 		if (rf != -1 && (t = cur->w[rf]) != 0)
-		if (!(cur->rmask & BIT(rf)) && *hint(t) == rf
+		if (!(cur->rmask & BIT(rf)) && *hint(t) == rf && want(t) == -1
 		&& (rt = rfree(cur, t)) != -1) {
 			tmp[t].visit = -1;
 			ralloc(cur, t);
@@ -679,6 +728,10 @@ rega(Fn *fn)
 	static THREAD size_t sc_reg_cap;
 	size_t nreg;
 
+	seg = fn->seg;
+	segof = alloc(fn->ntmp * sizeof segof[0]);
+	for (t=0; t<fn->ntmp; t++)
+		segof[t] = -1;
 	blk = alloc(fn->nblk * sizeof blk[0]);
 	if ((size_t)fn->nblk > sc_snap_cap) {
 		size_t nc = sc_snap_cap ? sc_snap_cap : 64;
@@ -803,12 +856,24 @@ rega(Fn *fn)
 			radd(&cur, r, r);
 			outr &= outr - 1;
 		}
+		for (j=b->seg1; j-->(int)b->seg0;) {
+			seg[j].next = segof[seg[j].t];
+			segof[seg[j].t] = j;
+		}
+		for (j=0; j<x; j++) {
+			t = rl[j];
+			r = want(t);
+			if (r != -1 && !(cur.rmask & BIT(r)))
+				ralloc(&cur, t);
+		}
 		for (j=0; j<x; j++)
 			ralloctry(&cur, rl[j], 1);
 		for (j=0; j<x; j++)
 			ralloc(&cur, rl[j]);
 		snapshot(&end[n], &cur);
 		doblk(b, &cur);
+		for (j=b->seg0; j<(int)b->seg1; j++)
+			segof[seg[j].t] = -1;
 		snapshot(&beg[n], &cur);
 		entryregs[n] = cur.rmask;
 		/* Build compact sorted live-in list for Step 4 and reset cur_reg in O(cur.n). */
@@ -916,6 +981,7 @@ rega(Fn *fn)
 			}
 		}
 		curi = &insb[NIns];
+		pmlive = entryregs[s->id];
 		pmgen();
 		j = &insb[NIns] - curi;
 		if (j == 0)
@@ -978,6 +1044,7 @@ rega(Fn *fn)
 			}
 			snap_unload(&beg[s->id], cur_reg);
 			curi = &insb[NIns];
+			pmlive = 0;
 			pmgen();
 			if (curi == &insb[NIns])
 				continue;
