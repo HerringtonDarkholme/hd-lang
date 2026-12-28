@@ -53,16 +53,19 @@ pub fn copied_objects!(at: &Place) -> void $ Env + FsRead + FsWrite:
     create_dir_all!(own).expect("the store")
     # An index that names a pack which is not here has its entries made again, and
     # another command may join packs at any time. It writes the index before it
-    # deletes one. So most packs come first, then the index, then the packs made
-    # since: only one that is deleted in that moment has the last two start over.
+    # deletes one. So the packs are copied before each part of the index and again
+    # after it: one that the part names is there then, unless it was made and deleted
+    # while that one part was copied.
+    #
+    # cost: 17 lists of the packs, each copied once unless it grew.
     _ := copied!(from, own)
-    let whole = false
-    while !whole:
-        for part in 0..16:
-            name := u32(part).to_radix(16)
+    for part in 0..16:
+        name := u32(part).to_radix(16)
+        let whole = false
+        while !whole:
             while !copied_part!(from.join(INDEX), own.join(INDEX), name):
                 pass
-        whole = copied!(from, own)
+            whole = copied!(from, own)
 
 # Copies the part `name` of the index `from`, its log and then its pages, and says
 # whether it is one that a command could read at some moment: a command that folds the

@@ -91,6 +91,8 @@ it("looks for as many entries at ten times the modules", timeout=10minutes):
         let mut warm: List[Reads] = []
         for n in [100usize, 1000]:
             given := modules!("rows-$missing", n)
+            # What std has in the store that the tests share grows while they run.
+            given.at.own_objects!()
             if missing:
                 given.at.write!([("src/m1.hd", "pub fn value1() -> i32: missing\n")])
             cold := reads!(&given, ["check"])
