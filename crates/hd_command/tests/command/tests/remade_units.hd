@@ -1,0 +1,389 @@
+## A link takes each instance's emitted unit from the store while the unit's key,
+## the instances that its emission read and, in release, the summaries of what it
+## calls are unchanged (#2423, #2826): a build after an edit emits the units that
+## the edit reaches alone. Each module is a clean build's.
+use pkg.cached.{LINK, forge}
+use pkg.remade.edited
+use pkg.report.verifies
+use pkg.wasm.bodies
+use pkg.{manifest, place, printed, program}
+use std.fs.{FsRead, FsWrite}
+use std.host.Env
+use std.process.Process
+use std.testing.{TestRunner, assert, assert_equal, skip}
+use std.time.minutes
+
+let RELEASE: List[string] = ["--release", "--format", "wasm"]
+let NEVER: string = "\n@inline(.Never)\n"
+
+fn each(n: usize, text: fn(usize) -> string) -> string:
+    [for i in 0..n => text(i)].join("")
+
+# The debug build and the release build.
+fn levels() -> List[List[string]]:
+    [[], RELEASE.clone()]
+
+# `n` functions in `fs`, each calling `util.bump`, whose body is `bump`; `main`
+# calls each and `note()`, whose body is `note`.
+fn stepping(n: usize, note: string, bump: string = "x + 1") -> List[(string, string)]:
+    [
+        ("util", "pub fn bump(x: i64) -> i64:\n    $bump\n"),
+        (
+            "fs",
+            "use pkg.util.bump\n"
+            + each(n, fn(i): "\npub fn step$i(x: i64) -> List[i64]:\n    [bump(x), $i]\n")
+        ),
+        (
+            "main",
+            "use pkg.fs.{${each(n, fn(i): "step$i, ")}}\n\npub fn note() -> string:\n    $note\n\n"
+            + "pub fn main() -> void \$ Console:\n    let s: usize = 0\n"
+            + each(n, fn(i): "    s = s + step$i($i).len()\n")
+            + "    println(\"\$s \${note()}\")\n"
+        )
+    ]
+
+it("emits the readers of an edited body alone", timeout=10minutes):
+    for n in [5usize, 50]:
+        let mut at = edited!(name="of-$n")
+        cold := at.build!(stepping(n, "\"a\""))
+        assert_equal(cold.count("units_reused"), 0)
+        assert(cold.own_units().len() >= n + 3, "n = $n")
+        noted := at.edit!(stepping(n, "\"b\""))
+        assert_equal(noted.units.clone(), ["main/main", "main/note"], "n = $n")
+        assert_equal(noted.count("units_reused"), cold.units.len() - 2)
+        bumped := at.edit!(stepping(n, "\"b\"", "x + 2"))
+        units := bumped.own_units()
+        assert_equal(units.len(), n + 1, "n = $n: ${debug(&units)}")
+        assert(units.contains(&"util/bump"))
+        assert(units.all(fn(unit): unit == "util/bump" || unit.starts_with("fs/step")))
+
+# `n` functions whose second parameter has a default, `first` the first one's, and
+# a `main` that calls each without it.
+fn defaults(n: usize, first: string) -> List[(string, string)]:
+    step := fn(i: usize) -> string:
+        by := if i == 0: first else: "1"
+        "\nfn step$i(x: i64, by: i64 = twice($by)) -> List[i64]:\n    [x, by, $i]\n"
+    [
+        (
+            "main",
+            "fn twice(x: i64) -> i64:\n    x * 2\n"
+            + each(n, step)
+            + "\npub fn main() -> void \$ Console:\n    let s: usize = 0\n"
+            + each(n, fn(i): "    s = s + step$i($i).len()\n")
+            + "    println(\"\$s\")\n"
+        )
+    ]
+
+# A stage asks for what it reads of all of them in one question, and each unit reads
+# its own alone: the default's body and `main`, which runs it.
+it("emits the readers of an edited default alone", timeout=10minutes):
+    for n in [8usize, 32]:
+        let mut at = edited!(name="of-$n")
+        assert(at.build!(defaults(n, "1")).own_units().len() > n, "n = $n")
+        units := at.edit!(defaults(n, "3")).units
+        assert_equal(units.len(), 2, "n = $n: ${debug(&units)}")
+
+# `n` functions that each read a binding of one value and a list of their own,
+# `first` and `list` the first one's, and a `main` that calls each.
+fn bindings(n: usize, first: string, list: string) -> List[(string, string)]:
+    reader := fn(i: usize) -> string:
+        let (one, some) = if i == 0: (first, list) else: ("1", "[1, 2]")
+        (
+            "let limit$i: i64 = $one\nlet table$i: List[i64] = $some\n"
+            + "${NEVER}fn step$i(x: i64) -> List[i64]:\n    [x, limit$i]\n"
+            + "${NEVER}fn read$i(k: usize) -> i64:\n    table$i[k]\n\n"
+        )
+    [
+        (
+            "main",
+            "use std.meta.inline\n\n"
+            + each(n, reader)
+            + "pub fn main() -> void \$ Console:\n    let s: i64 = 0\n"
+            + each(n, fn(i): "    s = s + step$i($i)[1] + read$i(1)\n")
+            + "    println(\"\$s\")\n"
+        )
+    ]
+
+# Another value emits the functions that read it and the init that stores it, and
+# another list the init alone, as its readers find it in memory.
+it("emits the readers of an edited constant alone", timeout=10minutes):
+    for args in levels():
+        for n in [4usize, 16]:
+            what := "${debug(&args)}, n = $n"
+            let mut at = edited!(args.clone(), name="of-$n-${args.len()}")
+            assert(at.build!(bindings(n, "1", "[1, 2]")).own_units().len() > 2 * n, what)
+            for (list, readers) in [("[1, 2]", ["main/step0"]), ("[1, 5]", [])]:
+                units := at.edit!(bindings(n, "3", list)).own_units()
+                found := units.filter(
+                    fn(unit):
+                        (
+                            unit.starts_with("main/step")
+                            || unit.starts_with("main/read")
+                            || unit == "main/main"
+                        )
+                )
+                assert_equal(found, readers, "$what: ${debug(&units)}")
+
+# `n` functions `step0` .. and `note`, whose body is `note`, none of them inlined,
+# and a `main` that calls each.
+fn apart(n: usize, note: string) -> List[(string, string)]:
+    [
+        (
+            "main",
+            "use std.meta.inline\n"
+            + each(n, fn(i): "${NEVER}fn step$i(x: i64) -> List[i64]:\n    [x + $i, x]\n")
+            + "${NEVER}fn note() -> string:\n    $note\n"
+            + "\npub fn main() -> void \$ Console:\n    let s: usize = 0\n"
+            + each(n, fn(i): "    s = s + step$i($i).len()\n")
+            + "    println(\"\$s \${note()}\")\n"
+        )
+    ]
+
+# A release link reads the summaries of its callees too, which it records with their
+# answers.
+it("emits the readers of an edited body alone in a release", timeout=10minutes):
+    let mut at = edited!(RELEASE.clone())
+    cold := at.build!(apart(50, "\"a\""))
+    assert(cold.own_units().len() >= 52, debug(cold.own_units()))
+    noted := at.edit!(apart(50, "\"b\""))
+    assert_equal(noted.own_units(), ["main/main", "main/note"])
+    assert_equal(noted.count("units_reused") + noted.units.len(), cold.units.len())
+
+# The passes of a release link take what the last link of the program made of every
+# function that the edit does not reach (`pkg.wasm_opt.kept`): they were most of what
+# an edit of a large program cost.
+it("runs the link's passes on what an edit reaches alone", timeout=10minutes):
+    let mut worked: List[usize] = []
+    for n in [5usize, 25]:
+        let mut at = edited!(RELEASE.clone(), name="of-$n")
+        all := at.build!(apart(n, "\"a\".repeat(2)")).count("linked_functions")
+        assert(all >= n + 2, "$all")
+        worked.push(at.edit!(apart(n, "\"a\".repeat(3)")).count("linked_functions"))
+        # Other bytes at the same place change no code.
+        assert_equal(at.edit!(apart(n, "\"b\".repeat(3)")).count("linked_functions"), 0)
+    assert(worked[0] >= 1 && worked[0] <= 4, debug(&worked))
+    assert_equal(worked[0], worked[1])
+
+# Static data is laid out by package, std's before the program's, the most aligned
+# first (#2826): a layout in the order of the requests moved every string that was
+# requested after it.
+it("changes the one body that reads a longer string", timeout=5minutes):
+    at := edited!(RELEASE.clone())
+    short := bodies(&at.build!(apart(5, "\"a\"")).wasm)
+    long := bodies(&at.build!(apart(5, "\"a much longer note than before\"")).wasm)
+    assert(short.len() > 20, "${short.len()}")
+    assert_equal(short.len(), long.len())
+    changed := [for k in 0..short.len() if short[k] != long[k] => k].len()
+    assert_equal(changed, 1)
+
+# Builds the program NAME of `programs/remade/units`, and again once it says `to`
+# where it has `from`: the units of the package that the second build emits.
+fn after!(
+    name: string,
+    from: string,
+    to: string,
+    args: List[string] = [],
+    cold: List[string] = [],
+) -> List[string] $ Env + FsRead + FsWrite + Process + TestRunner:
+    text := program!("remade/units/$name.hd")
+    assert(text.contains(from), from)
+    let mut at = edited!(args.clone(), name="args-${args.len()}")
+    first := at.build!([("main", text)]).own_units()
+    for unit in &cold:
+        assert(first.contains(unit), debug(&first))
+    at.edit!([("main", text.replacen(from, to, 1))]).own_units()
+
+let NOTE: string = "    \"a\""
+let NOTED: string = "    \"b\""
+
+# A function that names a function value without captures, a named function's or a
+# closure's, holds its static closure object by the unit's own number, which the link
+# makes the module's (#1436).
+it("takes a unit that names a static closure object"):
+    units := after!("function_values", NOTE, NOTED, cold=["main/named"])
+    assert_equal(units, ["main/main", "main/note"])
+
+# It is compiled once over the open row (`pkg.mono.rows`), a reserved placeholder that
+# the types of its body hold.
+it("takes a row-polymorphic instance and its callers", timeout=5minutes):
+    for args in levels():
+        units := after!("open_row", NOTE, NOTED, args=args.clone(), cold=["main/twice"])
+        assert_equal(units, ["main/main", "main/note"], debug(&args))
+
+# `projects` builds function values whose row `Prep` lists two traits, in an order by
+# type number, which a build that reads `video` from the store numbers another way.
+# Its slot facts are a set of the traits' layouts, and so are those of `command_line`,
+# which makes dispatch tables.
+it("takes a unit whatever the order of its row's keys", timeout=5minutes):
+    let mut files: List[(string, string)] = []
+    # cost: five small files.
+    for name in ["video", "examples", "cli", "notes", "main"]:
+        files.push((name, program!("remade/units/row_keys/$name.hd")))
+    edited_files := [for (name, text) in &files => (
+        name,
+        if name == "notes": text.replacen("\"a\"", "\"b\"", 1) else: text
+    )]
+    assert(files != edited_files)
+    for args in levels():
+        let mut at = edited!(args.clone(), name="args-${args.len()}")
+        _ := at.build!(files.clone())
+        units := at.edit!(edited_files.clone()).own_units()
+        assert_equal(units, ["main/main", "notes/note"], debug(&args))
+
+# A dispatch table keeps only the slots that some call through a trait value names
+# (#2415, #2420), so where a method's slot is depends on every caller.
+it("emits the calls through a trait whose slots moved", timeout=5minutes):
+    # `use_a` returns 1: `a` loses its only call through `dyn Shape`, and `b`, which
+    # `use_b` calls, is a later method.
+    units := after!("two_dyn_callers", "    s.a()", "    1")
+    assert(units.contains(&"main/use_a") && units.contains(&"main/use_b"), debug(&units))
+
+it("emits a widening whose table moved"):
+    # `widen` makes no call through a trait: it reads `Base`'s table from a table of
+    # `dyn Child`, at the offset after the slots that `Child` keeps.
+    units := after!("child_widening", "    c.extra()", "    1")
+    assert(units.contains(&"main/widen"), debug(&units))
+
+it("emits a caller through a trait once another function drops a slot"):
+    # `call_b` calls `a`: `b` loses its only call, and the slot of `c` moves. `plain`
+    # touches no trait value.
+    units := after!("three_dyn_callers", "x.b()", "x.a()")
+    assert(units.contains(&"main/call_c"), debug(&units))
+    assert(!units.contains(&"main/plain"), debug(&units))
+
+# A unit's key holds the declarations that its code reaches (#2423).
+it("emits the readers of an edited declaration alone", timeout=10minutes):
+    text := program!("remade/units/declarations.hd")
+    let mut at = edited!()
+    for (edits, emitted, kept) in [
+        # No unit calls the new function.
+        ([("#~ ", "")], [], ["main/area", "main/twice"]),
+        # The layout that `area` reads, whose body names the same fields.
+        ([("    h: i64", "    h: i64\n    d: i64 = 0")], ["main/area"], ["main/twice"]),
+        (
+            [
+                ("fn bump(x: i64) -> i64:", "fn bump(x: i64, by: i64 = 1) -> i64:"),
+                ("    x + 1", "    x + by"),
+            ],
+            ["main/bump", "main/twice"],
+            ["main/area"],
+        ),
+        # An impl is reached from the type: `Shape`, which `area` takes, stops being
+        # `Copy`.
+        ([("#copy: ", "")], ["main/area"], ["main/twice"]),
+    ]:
+        _ := at.build!([("main", text)])
+        let given = text
+        for (from, to) in edits:
+            assert(given.contains(from), from)
+            given = given.replace(from, to)
+        units := at.edit!([("main", given)]).own_units()
+        for name in &emitted:
+            assert(units.contains(name), "$name: ${debug(&units)}")
+        for name in &kept:
+            assert(!units.contains(name), "$name: ${debug(&units)}")
+        if emitted.is_empty():
+            assert_equal(units, [])
+
+# The program of #2618: `n` functions that no trait touches, one source of a
+# `*dyn Shape`, and another when `second`.
+fn sources(n: usize, second: bool) -> List[(string, string)]:
+    more := if second: "    println(\"\${use_it(box(Ci { r: 2.0 }))}\")\n" else: ""
+    [
+        (
+            "main",
+            "trait Shape:\n    fn area(&self) -> f64\n\n"
+            + "struct Sq:\n    side: f64\n\nimpl Shape for Sq:\n    fn area(&self) -> f64: self.side * self.side\n\n"
+            + "struct Ci:\n    r: f64\n\nimpl Shape for Ci:\n    fn area(&self) -> f64: self.r * self.r * 3.0\n\n"
+            + "fn use_it(s: *dyn Shape) -> f64: s.area()\n\n"
+            + each(n, fn(i): "fn step$i(x: i64) -> i64: x + $i\n")
+            + "\npub fn main() -> void \$ Console:\n    let s: i64 = 0\n"
+            + each(n, fn(i): "    s = s + step$i($i)\n")
+            + "    println(\"\$s \${use_it(box(Sq { side: 2.0 }))}\")\n$more"
+        )
+    ]
+
+# It changes the list of the types that a receiver may lend, which only the units that
+# receive through `Shape` read.
+it("emits what receives through a trait for a second source of it alone"):
+    let mut at = edited!()
+    _ := at.build!(sources(40, false))
+    units := at.edit!(sources(40, true)).own_units()
+    assert(units.len() <= 4, debug(&units))
+    assert(!units.any(fn(unit): unit.starts_with("main/step")), debug(&units))
+
+# A link with one job once stored none of its units.
+it("takes the units of a dependency in a release", timeout=10minutes):
+    n := 20usize
+    step := fn(i: usize) -> string: "${NEVER}pub fn step$i(x: i64) -> List[i64]:\n    [x + $i, x]\n"
+    main := fn(note: string) -> List[(string, string)]:
+        let (_, text) = apart(0, note)[0]
+        calls := each(n, fn(i): "    s = s + step$i($i).len()\n")
+        uses := "use dep.shape.{${each(n, fn(i): "step$i, ")}}\n"
+        [("main", uses + text.replace("usize = 0\n", "usize = 0\n$calls"))]
+    shape := place!(
+        "shape",
+        [("hd.toml", manifest("shape")), ("src/lib.hd", "use std.meta.inline\n" + each(n, step))],
+    )
+    on := "\n[dependencies]\nshape = { path = \"${printed(shape.root)}\" }\n"
+    let mut at = edited!(RELEASE.clone(), manifest=on)
+    cold := at.build!(main("\"a\""))
+    assert(cold.units.len() > n + 2, debug(&cold.units))
+    noted := at.edit!(main("\"b\""))
+    assert_equal(noted.units.clone(), ["main/main", "main/note"])
+    assert_equal(noted.count("units_reused"), cold.units.len() - 2)
+
+# `n` structs, each with one more integer before a list, so that each has a shape and
+# count shims of its own, which `main` makes and drops; then it prints `note`.
+fn shapes(n: usize, note: string) -> List[(string, string)]:
+    declared := fn(i: usize) -> string:
+        "struct S$i:\n${each(i + 1, fn(k): "    a$k: i64\n")}    xs: List[i64]\n\n"
+    used := fn(i: usize) -> string:
+        fields := each(i + 1, fn(k): "a$k: $k, ")
+        "    s$i := S$i { ${fields}xs: [1, 2] }\n    total = total + s$i.xs.len()\n"
+    [
+        (
+            "main",
+            each(n, declared)
+            + "pub fn main() -> void \$ Console:\n    let total: usize = 0\n"
+            + each(n, used)
+            + "    println(\"\$total $note\")\n",
+        ),
+    ]
+
+# The link stores each count shim as a unit (#3342).
+it("emits no count shim after an edit that keeps the types", timeout=5minutes):
+    for n in [4usize, 16]:
+        let mut at = edited!(name="of-$n")
+        made := at.build!(shapes(n, "a")).count("shims_emitted")
+        assert(made >= n, "n = $n: $made")
+        assert_equal(at.edit!(shapes(n, "b")).count("shims_emitted"), 0, "n = $n")
+
+# The emitter asks the program about the calls of no other body (#3342).
+it("sends the bodies of the units that it emits alone", timeout=5minutes):
+    if verifies():
+        skip("this hd emits each stored unit again")
+    let mut sent: List[usize] = []
+    for n in [8usize, 32]:
+        let mut at = edited!(name="of-$n")
+        cold := at.build!(stepping(n, "\"a\"")).count("link_bodies")
+        assert(cold >= n, "n = $n: $cold")
+        sent.push(at.edit!(stepping(n, "\"b\"")).count("link_bodies"))
+    assert(sent[0] > 0)
+    assert_equal(sent[0], sent[1])
+
+# A local function takes its closure argument as a function input. How is the build's
+# answer for the closure's type, which the ownership passes see as its signature's
+# function value and a link as its captures (#2641): a build that finds the owned
+# bodies in the store has its link ask first.
+it("takes the units again where the linked program is gone", timeout=5minutes):
+    at := edited!()
+    files := [("main", program!("remade/units/local_closure_input.hd"))]
+    cold := at.build!(files.clone())
+    assert(cold.own_units().contains(&"main/main"), debug(&cold.units))
+    apart := at.apart!()
+    assert(forge!(apart.given.at.cache, LINK) > 0)
+    again := apart.build!(files)
+    assert_equal(again.own_units(), [])
+    assert(again.count("units_reused") >= cold.units.len())
+    assert(again.wasm == cold.wasm)

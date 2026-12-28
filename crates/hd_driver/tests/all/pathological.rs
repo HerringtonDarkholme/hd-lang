@@ -3,8 +3,12 @@
 //! `hd`'s own work counters show is held by the scale check
 //! (`tools/src/metrics_scale.hd`).
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use hd_base::Hash128;
 use hd_driver::{Goal, Output, Packages, build_packages};
-use hd_project::MemorySources;
+use hd_project::{MemorySources, SourceEntry, SourceSet};
 
 fn compile(source: &str, goal: &Goal) -> Output {
     compile_with(source, goal, &Packages::default())
@@ -88,6 +92,98 @@ fn a_repl_input_builds_only_itself_however_many_inputs_came_before() {
             );
         }
     });
+}
+
+/// A source set that counts the files read through it.
+struct Counted {
+    files: MemorySources,
+    reads: AtomicUsize,
+}
+
+impl SourceSet for Counted {
+    fn list(&self) -> Vec<SourceEntry> {
+        self.files.list()
+    }
+    fn read(&self, path: &str) -> Option<Arc<[u8]>> {
+        self.reads.fetch_add(1, Ordering::Relaxed);
+        self.files.read(path)
+    }
+    fn identity(&self) -> Option<Hash128> {
+        self.files.identity()
+    }
+    fn detach(&self) -> Option<Arc<dyn SourceSet + Send>> {
+        self.files.detach()
+    }
+}
+
+/// A session of `inputs` REPL inputs, each a binding then a read of it,
+/// as the `long-session` metric types them, with input `inputs + 1`
+/// reading the first and the last binding. Returns what that input's
+/// build reads: the sources it reads and the earlier inputs it lists.
+fn next_input_reads(inputs: u32) -> (usize, usize) {
+    let mut sources = Counted {
+        files: MemorySources::named(&format!("repl-long-{inputs}")),
+        reads: AtomicUsize::new(0),
+    };
+    let text = |n: u32| {
+        if n % 2 == 1 {
+            format!("w{n} := {}\n", 1_000_000 + n)
+        } else {
+            format!("w{}\n", n - 1)
+        }
+    };
+    for n in 1..=inputs {
+        sources.files.insert(&hd_project::repl_file(n), &text(n));
+    }
+    let store = crate::warm_store();
+    // The session so far, as a reload makes it: one build of every input.
+    let linked = hd_driver::Session::linked();
+    let rebuilt = build_packages(
+        &hd_testkit::serial_host(&sources, &store),
+        "app",
+        &Packages {
+            session: Some(&linked),
+            inputs_from: Some(1),
+            ..Packages::default()
+        },
+        &Goal::ReplInput { input: inputs },
+    );
+    assert!(!rebuilt.diags.has_errors(), "{}", rebuilt.render());
+    let mut session = hd_driver::Session::linked();
+    session.add(rebuilt.session_added.expect("the session's entries"));
+    let next = inputs + 1;
+    let last = inputs - 1;
+    sources
+        .files
+        .insert(&hd_project::repl_file(next), &format!("w{last} + w1\n"));
+    sources.reads.store(0, Ordering::Relaxed);
+    let out = build_packages(
+        &hd_testkit::serial_host(&sources, &store),
+        "app",
+        &Packages {
+            session: Some(&session),
+            inputs_from: Some(next),
+            ..Packages::default()
+        },
+        &Goal::ReplInput { input: next },
+    );
+    assert!(!out.diags.has_errors(), "{}", out.render());
+    assert!(out.wasm.is_some(), "input {next} links");
+    let listed = (out.files.iter())
+        .filter(|f| hd_project::repl_input(f).is_some())
+        .count();
+    (sources.reads.load(Ordering::Relaxed), listed)
+}
+
+/// #2841: the build of a REPL session's next input resolves its names in
+/// the session's name table and lists only the earlier inputs it reaches,
+/// so it reads as many sources and lists as many inputs after 1,000
+/// inputs as after 100: itself and the two inputs it names.
+#[test]
+fn a_repl_input_build_reads_as_much_after_1000_inputs_as_after_100() {
+    let (short, long) = (next_input_reads(100), next_input_reads(1_000));
+    assert_eq!(short.1, 3, "the input and the two it names");
+    assert_eq!(short, long, "100 and 1,000 inputs");
 }
 
 // Driver (#3265): a run with a query (`hd lsp`, the REPL's Tab) answers it

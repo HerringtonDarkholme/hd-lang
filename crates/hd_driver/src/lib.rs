@@ -175,10 +175,9 @@ pub fn build_identity() -> Hash128 {
 }
 
 /// The toolchain key of a run for Wasm target `target` with `options`
-/// (`hd_cache::toolchain_key`): this compiler's, or, in a test, the one
-/// [`testing::as_compiler`] names. The target's name is in it, as rustc
-/// puts the target triple in every crate's hash, so no stage's output is
-/// shared between targets, and a Wasm32 key is the one it always was.
+/// (`hd_cache::toolchain_key`): this compiler's. The target's name is
+/// in it, as rustc puts the target triple in every crate's hash, so no stage's
+/// output is shared between targets, and a Wasm32 key is the one it always was.
 fn toolchain(target: WasmTarget, options: &str) -> Hash128 {
     toolchain_key(&compiler(), target.name(), options)
 }
@@ -187,10 +186,6 @@ fn toolchain(target: WasmTarget, options: &str) -> Hash128 {
 /// the stages that are written in hd.
 #[must_use]
 pub fn compiler() -> String {
-    #[cfg(feature = "testing")]
-    if let Some(compiler) = testing::compiler() {
-        return compiler;
-    }
     match selfhost::identity() {
         Some(stages) => format!("{COMPILER} {stages}"),
         None => COMPILER.to_owned(),
@@ -2344,6 +2339,7 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
     let _span = phase("output");
     let mut counters = *std::mem::take(&mut *lock(&run.counters));
     counters.sort();
+    counters.trace();
     let editor = run.editor();
     let diags = std::mem::take(&mut *lock(&run.diags));
     // Compare allocations before any checked-report rewriting.

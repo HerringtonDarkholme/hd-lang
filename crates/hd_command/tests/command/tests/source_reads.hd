@@ -1,0 +1,104 @@
+## Cost Model (`.agents/skills/shared-rules.md`): a command that finds nothing changed
+## asks for no source file and as few entries of the cache at any size of its package,
+## and one after an edit of k files asks for those k (`crates/hd_cache/DESIGN.md` §5.5,
+## #1503). What a check sees of a changed file is `stat_manifest.hd`; what the build of
+## the next input of a REPL reads is `crates/hd_driver/tests/all/pathological.rs`.
+use pkg.checked.{Package, package}
+use pkg.exits
+use pkg.report.names
+use std.collections.Set
+use std.fs.{FsRead, FsWrite, remove}
+use std.host.Env
+use std.process.Process
+use std.testing.{TestRunner, assert, assert_equal}
+use std.time.minutes
+
+# A package of `n` modules besides `main`, each with one function.
+fn modules!(
+    name: string,
+    n: usize,
+    more: List[(string, string)] = [],
+) -> Package $ Env + FsRead + FsWrite + TestRunner:
+    main := ("src/main.hd", "pub fn main() -> void:\n    pass\n")
+    package!([main, [for i in 0..n => module(i, i)]..., more...], name="$name-$n")
+
+fn module(i: usize, value: usize) -> (string, string):
+    ("src/m$i.hd", "pub fn value$i() -> i32: $value\n")
+
+# What a command read of its package, or of the cache.
+struct Reads:
+    status: i32
+    said: string
+    # The source files that it asked for, each once.
+    files: usize
+    # How many entries it looked for, and how many bytes it got.
+    entries: usize
+    bytes: usize
+
+fn reads!(of: &Package, args: List[string]) -> Reads $ Env + FsRead + FsWrite + Process:
+    trace := of.at.root.join("trace.json")
+    ran := of.at.command!(args)
+        .env("HD_TRACE", trace.to_string())
+        .env("HD_JOBS", "1")
+        .run!()
+        .expect("hd")
+    let mut files: Set[string] = Set::new()
+    let entries: usize = 0
+    let bytes: usize = 0
+    for event in names!(trace):
+        match event.split_once(" "):
+            .Some(("source", path)) => _ := files.insert(path)
+            .Some(("entry", size)) =>
+                entries += 1
+                bytes += size.parse::[usize]().expect(event)
+            _ => pass
+    Reads { status: ran.status, said: ran.stdout, files: files.len(), entries, bytes }
+
+it("asks for no source file where nothing changed, at any size", timeout=10minutes):
+    zero := "pub fn value0() -> i32: 0\n\ntests:\n    it(\"zero\"):\n        assert(value0() == 0)\n"
+    for n in [20usize, 200]:
+        for command in ["check", "build", "test"]:
+            given := modules!(command, n)
+            given.at.write!([("src/m0.hd", zero)])
+            cold := reads!(&given, [command])
+            assert_equal(cold.status, 0, cold.said)
+            assert(cold.files > 0 && cold.files <= n + 1, "$command, $n modules: ${cold.files}")
+            assert_equal(reads!(&given, [command]).files, 0, "$command, $n modules")
+
+it("asks for the files that changed alone, at any size", timeout=10minutes):
+    for n in [20usize, 200]:
+        given := modules!("edit", n, more=[("src/gone/y.hd", "pub fn y() -> i32: 1\n")])
+        assert_equal(reads!(&given, ["check"]).files, n + 2)
+        # Two edits of bodies, an added file and a deleted one. A file in a unit of its
+        # own changes the interface of no other, so no other module is checked again.
+        given.at.write!([module(0, 7), module(1, 8), ("src/added/x.hd", "pub fn x() -> i32: 1\n")])
+        remove!(given.at.root.join("src/gone/y.hd")).expect("the file")
+        assert_equal(reads!(&given, ["check"]).files, 3, "$n modules")
+        assert_equal(reads!(&given, ["check"]).files, 0, "$n modules")
+        # As many bytes as before: only what they are tells the two apart.
+        given.at.write!([module(0, 9)])
+        assert_equal(reads!(&given, ["check"]).files, 1, "$n modules")
+        given.at.write!([("src/m0.hd", "pub fn value0() -> i32: x\n")])
+        wrong := reads!(&given, ["check"])
+        assert_equal((wrong.status, wrong.files), (101, 1), wrong.said)
+
+# A check takes the row of each module, whose bytes are all that grows with them. One
+# that reports an error gives it again from the rows, byte for byte.
+it("looks for as many entries at ten times the modules", timeout=10minutes):
+    for missing in [false, true]:
+        let mut warm: List[Reads] = []
+        for n in [100usize, 1000]:
+            given := modules!("rows-$missing", n)
+            if missing:
+                given.at.write!([("src/m1.hd", "pub fn value1() -> i32: missing\n")])
+            cold := reads!(&given, ["check"])
+            assert_equal(cold.status, if missing: 101 else: 0, cold.said)
+            again := reads!(&given, ["check"])
+            assert_equal(&again.said, &cold.said)
+            assert(again.entries < cold.entries, "$n: ${again.entries} of ${cold.entries}")
+            # The record of the whole command says nothing after an edit.
+            given.at.write!([module(0, 7)])
+            warm.push(reads!(&given, ["check"]))
+        assert_equal(warm[0].entries, warm[1].entries, "100 and 1,000 modules")
+        grown := warm[1].bytes - warm[0].bytes
+        assert(grown <= 900 * 2048, "$grown bytes for 900 modules")

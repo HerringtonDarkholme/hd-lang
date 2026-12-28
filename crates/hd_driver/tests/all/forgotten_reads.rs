@@ -73,8 +73,12 @@ fn edit(kind: ReadKind) -> Option<Edit> {
         // `touch` starts keeping its string.
         ReadKind::Lent => owned(
             [
-                include_str!("programs/owned_release_edit/m1_reads.hd"),
-                include_str!("programs/owned_release_edit/m1_keeps.hd"),
+                include_str!(
+                    "../../../hd_command/tests/command/programs/remade/release/m1_reads.hd"
+                ),
+                include_str!(
+                    "../../../hd_command/tests/command/programs/remade/release/m1_keeps.hd"
+                ),
             ],
             include_str!("programs/forgotten_reads/lends_main.hd"),
             "own/main/main",
@@ -91,19 +95,27 @@ fn edit(kind: ReadKind) -> Option<Edit> {
         // `a` copies `scale`'s body, which changes.
         ReadKind::Body => inlined(
             [
-                include_str!("programs/owned_release_edit/m1_scale3.hd"),
-                include_str!("programs/owned_release_edit/m1_scale5.hd"),
+                include_str!(
+                    "../../../hd_command/tests/command/programs/remade/release/m1_scale3.hd"
+                ),
+                include_str!(
+                    "../../../hd_command/tests/command/programs/remade/release/m1_scale5.hd"
+                ),
             ],
-            include_str!("programs/owned_release_edit/copies.hd"),
+            include_str!("../../../hd_command/tests/command/programs/remade/release/copies.hd"),
             "own/main/a",
         ),
         // `reset` starts reassigning the binding `first` folds through.
         ReadKind::Constants => inlined(
             [
-                include_str!("programs/owned_release_edit/ops_plus.hd"),
-                include_str!("programs/owned_release_edit/ops_swap.hd"),
+                include_str!(
+                    "../../../hd_command/tests/command/programs/remade/release/ops_plus.hd"
+                ),
+                include_str!(
+                    "../../../hd_command/tests/command/programs/remade/release/ops_swap.hd"
+                ),
             ],
-            include_str!("programs/owned_release_edit/ops_main.hd"),
+            include_str!("../../../hd_command/tests/command/programs/remade/release/ops_main.hd"),
             "own/m1/first",
         ),
         // `score` gets a second caller.

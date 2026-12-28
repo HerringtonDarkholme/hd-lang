@@ -10,36 +10,25 @@
 mod c_tables;
 mod checker;
 mod claim_order;
-mod collect_again;
 mod columns;
-mod declaration_edit_work;
-mod emitted_unit_edit;
 mod fixture_roots;
 mod fixture_views;
 mod forgotten_reads;
 mod gate_flip;
 mod host_drive_slots;
 mod iface_codec;
-mod instantiation_depth;
 mod instruction_origins;
-mod link_again;
-mod owned_instance_edit;
-mod owned_package_edit;
-mod owned_release_edit;
 mod pathological;
 mod recursive_layouts;
 mod release_profile_run;
 mod resolved;
 mod reuse_ifaces;
-mod scan_reuse;
 mod session_store;
 mod std_interfaces;
 mod struct_chain_size;
-mod structure_specialize;
 mod task_orders;
 mod test_plan;
 mod unicode_fixture;
-mod warm_source_reads;
 
 /// One content-addressed store shared by every test that only checks what
 /// a build produces, over the checked std that all tests read.

@@ -1,0 +1,41 @@
+use std.meta.inline
+
+trait Named:
+    fn name(&self) -> string
+    fn loud(&self) -> string:
+        self.name() + "!"
+
+@derive(Clone, Eq, Debug)
+struct Point:
+    x: i32
+    y: i32
+
+@derive(Clone)
+struct Held[T]:
+    value: T
+
+impl Named for Point:
+    fn name(&self) -> string:
+        "point"
+
+fn greet(x: &dyn Named) -> string:
+    x.loud()
+
+fn copies() -> usize:
+    pairs := [(Point { x: 1, y: 2 }, Held { value: 7 })]
+    pairs.clone().len()
+
+fn work(n: i32) -> i32:
+    let sum = n + 40
+    for k in 0..n:
+        sum += k * 2
+    sum
+
+@inline(.Never)
+fn unused(n: i32) -> i32:
+    n + 1
+
+pub fn main() -> void $ Console:
+    point := Point { x: 1, y: 2 }
+    println(greet(&point))
+    println("${work(5)} ${copies()}")

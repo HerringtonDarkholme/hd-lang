@@ -431,7 +431,7 @@ impl<'r, 'a> Link<'r, 'a> {
         for body in &bodies {
             held.blob(body.bytes());
         }
-        crate::wasm::work::link_bodies(bodies.len());
+        lock(&self.run.counters).link_bodies += bodies.len();
         let mut w = Writer::default();
         w.u32(REQUEST_VERSION);
         w.blob(&settings);
@@ -578,7 +578,6 @@ impl<'r, 'a> Link<'r, 'a> {
     fn count(&self, steps: u64, reused: usize, emitted: &[u32], shims: usize) {
         use hd_base::work::{Counter, add};
         crate::wasm::work::emission(steps);
-        crate::wasm::work::shims_emitted(shims);
         add(Counter::UnitsReused, reused as u64);
         add(Counter::UnitsEmitted, emitted.len() as u64);
         add(Counter::StageUnits, (emitted.len() + shims) as u64);
@@ -598,6 +597,7 @@ impl<'r, 'a> Link<'r, 'a> {
                 .map(|&row| names.path(instances[row as usize].item)),
         );
         c.units_reused += reused;
+        c.shims_emitted += shims;
         c.decl_rows = c.decl_rows.max(self.p.decls.get().map_or(0, |d| d.rows));
     }
 

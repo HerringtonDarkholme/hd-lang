@@ -39,6 +39,12 @@ pub struct Counters {
     /// (`pkg.wasm_opt.kept`), and how many a dev link wrote, rather than leaving
     /// them as they are in the last link's module (`pkg.link.patch`).
     pub linked_functions: usize,
+    /// How many bodies the links sent to the emitter: one for each that a unit is
+    /// emitted from (#3342).
+    pub link_bodies: usize,
+    /// How many count shims the links emitted, rather than taking them from the
+    /// store (#3342).
+    pub shims_emitted: usize,
     /// How many bodies went to the stage for collection to read (#3384): in
     /// a dev build, only those whose scans the job that owned them could not
     /// keep, and those the compiler writes.
@@ -46,11 +52,7 @@ pub struct Counters {
     /// How many collections gave the program that an earlier build kept, as
     /// each of its questions had the same answer (#3384).
     pub collected_again: usize,
-    /// How many nodes the ownership walks probed the store for an owned
-    /// form (#2106): none in release, which keys each component's owned
-    /// form instead (#2826).
-    pub owned_probes: usize,
-    /// Of those, the probes a walk made one at a time (#2637).
+    /// The probes of the store for an owned form that a walk made one at a time (#2637).
     pub owned_serial_probes: usize,
     /// Dev bodies prepared in a batch of independent instances (#3351).
     /// Counts work eligible for parallel execution even on one thread.
@@ -112,6 +114,45 @@ impl Counters {
     #[must_use]
     pub fn computed(&self, stage: &str) -> usize {
         self.parts_computed.get(stage).copied().unwrap_or(0)
+    }
+    /// Says in the trace what the run made, by name, and what it counted, for the
+    /// tests of `hd` that look at what an edit has it make again.
+    ///
+    /// Cost: an event for each name, in a run with a trace; none in another.
+    pub(crate) fn trace(&self) {
+        if !hd_base::trace::on() {
+            return;
+        }
+        let say = |name| drop(hd_base::trace::span("made", || name));
+        for (what, names) in [
+            ("unit", &self.units_emitted),
+            ("body", &self.bodies_owned),
+            ("instance", &self.instances_owned),
+            ("inlined", &self.bodies_inlined),
+            ("decoded", &self.inlined_decoded),
+            ("read", &self.owned_decoded),
+        ] {
+            for name in names {
+                say(format!("made {what} {name}"));
+            }
+        }
+        for (kind, n) in &self.misses {
+            say(format!("count miss {kind} {n}"));
+        }
+        for (what, n) in [
+            ("units_reused", self.units_reused),
+            ("linked_functions", self.linked_functions),
+            ("link_bodies", self.link_bodies),
+            ("shims_emitted", self.shims_emitted),
+            ("bodies_decoded", self.bodies_decoded),
+            ("tir_decoded", self.tir_decoded.len()),
+            ("uncached_owned", self.uncached_owned),
+            ("collected_bodies", self.collected_bodies),
+            ("collected_again", self.collected_again),
+            ("decl_rows", self.decl_rows),
+        ] {
+            say(format!("count {what} {n}"));
+        }
     }
     /// Sorts the unit lists, so a parallel run reports like a serial one.
     pub(crate) fn sort(&mut self) {

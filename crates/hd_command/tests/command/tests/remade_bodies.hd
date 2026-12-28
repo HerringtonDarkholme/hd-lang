@@ -1,0 +1,226 @@
+## A debug build takes the owned form of an item's body and of a generic instance from
+## the store while the body, the declarations that it reads and every body that the
+## passes read are unchanged (#2028, #2106, #3342): a build after an edit owns what
+## reads the edited body, and nothing else. Each module is a clean build's.
+use pkg.cached.{DEEP, LINK, UNIT, forge}
+use pkg.remade.{edited, modules, own}
+use pkg.{place, printed, program, manifest}
+use std.testing.{assert, assert_equal}
+use std.time.minutes
+
+let RELEASE: List[string] = ["--release", "--format", "wasm"]
+
+fn each(n: usize, text: fn(usize) -> string) -> string:
+    [for i in 0..n => text(i)].join("")
+
+let KEEP: string = "xs := [x]\n    if bump(xs.len()) > 9:\n        return []\n    xs"
+let ALWAYS: string = "use std.meta.inline\n\n@inline(.Always)\n"
+
+# `n` structs in `types`, each passed to the generic `keep` and `pair` of `gen`, and
+# `main`, which adds `note()`. `keep` calls `bump` of `util`, which the folds copy into
+# its folded form.
+fn generics(
+    n: usize,
+    keep: string = KEEP,
+    note: string = "1",
+    bump: string = "x + 1",
+    open: string = "pub ",
+) -> List[(string, string)]:
+    used := fn(i: usize) -> string:
+        "    s = s + keep(S$i { v: $i }).len() + pair(S$i { v: 1 }, S$i { v: 2 }).len()\n"
+    [
+        ("types", each(n, fn(i): "pub struct S$i:\n    pub v: i64\n\n")),
+        ("util", "${ALWAYS}pub fn bump(x: usize) -> usize:\n    $bump\n"),
+        (
+            "gen",
+            "use pkg.util.bump\n\npub fn keep[T](x: T) -> List[T]:\n    $keep\n\n"
+            + "pub fn pair[T](x: T, y: T) -> List[T]:\n    [x, y]\n",
+        ),
+        (
+            "main",
+            "use pkg.gen.{keep, pair}\nuse pkg.types.{${each(n, fn(i): "S$i, ")}}\n\n"
+            + "${open}fn note() -> i64:\n    $note\n\n"
+            + "pub fn main() -> void \$ Console:\n    let s: usize = 0\n"
+            + each(n, used)
+            + "    println(\"\$s \${note()}\")\n    println(\"\${(s, note()) == (1, 2)}\")\n"
+        )
+    ]
+
+fn times(names: &List[string], name: string) -> usize:
+    names.filter(fn(other): other == name).len()
+
+it("owns the instances of an edited generic body alone", timeout=5minutes):
+    let mut at = edited!()
+    n := 20usize
+    cold := at.build!(generics(n))
+    assert_equal(times(&cold.instances, "gen/keep"), n)
+    assert_equal(times(&cold.instances, "gen/pair"), n)
+    again := at.build!(generics(n))
+    assert_equal((again.bodies, again.instances), ([], []))
+    assert_equal(at.edit!(generics(n, note="2")).instances, [])
+    # The literal is in no declaration.
+    kept := at.edit!(generics(n, keep=KEEP.replace("> 9", "> 8"), note="2")).instances
+    assert_equal(kept, List::filled(n, "gen/keep"))
+    # Its folded form has a copy of `bump`, which neither its own body nor any
+    # declaration shows.
+    copied := at.edit!(generics(n, note="2", bump="x + 20")).instances
+    assert_equal(copied, List::filled(n, "gen/keep"))
+
+# The declarations of a program are the checked items of its modules, not their text.
+it("owns the readers of an edited private function alone", timeout=5minutes):
+    let mut at = edited!()
+    private := fn(note: string) -> List[(string, string)]: generics(20, note=note, open="")
+    assert_equal(times(&at.build!(private("1")).instances, "gen/keep"), 20)
+    made := at.edit!(private("2"))
+    assert_equal(made.instances, [])
+    assert(made.bodies.contains(&"main/note"), debug(&made.bodies))
+    assert(
+        made.bodies.all(fn(body): body == "main/note" || body == "main/main"),
+        debug(&made.bodies),
+    )
+    # Its inferred row goes from none to `Console`, which is in its declaration.
+    row := at.edit!(private("println(\"n\")\n    1"))
+    assert_equal(row.instances, [])
+    assert(row.bodies.contains(&"main/main"), debug(&row.bodies))
+
+# `keep` runs at what a function gives whose declaration does not say it: an opaque
+# result, an inferred one, or a struct of its own body.
+it("owns an instance again for an edit that changes its type", timeout=5minutes):
+    gen := "pub fn keep[T](x: T) -> List[T]:\n    [x]\n"
+    main := "pub fn main() -> void \$ Console:\n    println(\"\${keep(item()).len()}\")\n"
+    of := fn(item: string) -> List[(string, string)]:
+        [("gen", gen), ("main", "use pkg.gen.keep\n\nfn item()$item\n\n$main")]
+    for (name, before, after) in [
+        ("opaque", " -> impl Display:\n    1", " -> impl Display:\n    \"s\""),
+        ("inferred", ":\n    1", ":\n    \"s\""),
+        (
+            "local",
+            ":\n    struct L:\n        n: i32\n    L { n: 1 }",
+            ":\n    struct L:\n        n: i32\n        s: List[i32]\n    L { n: 1, s: [] }",
+        ),
+    ]:
+        let mut at = edited!(name=name)
+        _ := at.build!(of(before))
+        assert_equal(times(&at.edit!(of(after)).instances, "gen/keep"), 1, name)
+
+# A new field makes `P` of another package no longer `Copy`.
+it("owns what holds a type of a dependency again", timeout=5minutes):
+    shape := fn(field: string, value: string) -> string:
+        "pub struct P:\n    pub n: i32\n$field\npub fn make() -> P:\n    P { n: 1$value }\n"
+    dep := place!("shape", [("hd.toml", manifest("shape")), ("src/lib.hd", shape("", ""))])
+    on := "\n[dependencies]\nshape = { path = \"${printed(dep.root)}\" }\n"
+    let mut at = edited!(manifest=on)
+    files := [
+        ("gen", "pub fn keep[T](x: T) -> List[T]:\n    [x]\n"),
+        (
+            "main",
+            "use dep.shape.{P, make}\nuse pkg.gen.keep\n\nfn wrap(p: P) -> List[P]:\n    keep(p)\n\n"
+            + "pub fn main() -> void \$ Console:\n    println(\"\${wrap(make()).len()}\")\n",
+        ),
+    ]
+    _ := at.build!(files.clone())
+    dep.write!([("src/lib.hd", shape("    pub s: List[i32]\n", ", s: []"))])
+    made := at.edit!(files)
+    assert_equal(times(&made.instances, "gen/keep"), 1)
+    assert(made.bodies.contains(&"main/wrap"), debug(&made.bodies))
+
+# A stored body names a deep type by the hash of its row, which has an entry of its own
+# (`pkg.types.wire.Deep`).
+it("makes a body again that names a deep type without its row", timeout=5minutes):
+    let mut at = edited!()
+    main := program!("remade/deep_type/main.hd")
+    plain := [("main", main), ("types", program!("remade/deep_type/types.hd"))]
+    cold := at.build!(plain.clone())
+    apart := at.apart!()
+    # The program's own entries would answer for all of its bodies.
+    for (lost, whole) in [([], true), ([DEEP], false)]:
+        # cost: a read of each pack of a copy of the store, for three kinds at most.
+        for kind in [LINK, UNIT, lost...]:
+            assert(forge!(apart.given.at.cache, kind) > 0, "no entry of the kind $kind")
+        again := apart.build!(plain.clone())
+        assert_equal(again.instances.is_empty(), whole)
+        assert(again.wasm == cold.wasm)
+    # One that names the edited struct only below that level is made again too.
+    wider := at.edit!([("main", main), ("types", program!("remade/deep_type/wider.hd"))])
+    assert(wider.wasm != cold.wasm)
+
+# The set is exact, so a body owned for each module shows at any number of them.
+it("owns the edited body alone of 25 modules", timeout=5minutes):
+    let mut at = edited!()
+    cold := at.build!(modules(25))
+    assert(own(&cold.bodies).len() > 21 * 25, "${cold.bodies.len()}")
+    assert_equal(at.build!(modules(25)).bodies, [])
+    # A debug build copies no such callee into `main`.
+    assert_equal(at.edit!(modules(25, weight=2)).bodies, ["m0/run"])
+
+it("owns what reads an edited declaration or an inlined body", timeout=5minutes):
+    let mut at = edited!()
+    inner := "pub struct Inner:\n    pub n: i32\n"
+    keeps := [
+        ("m0", "use pkg.m1.Inner\n\npub fn keep(a: Inner) -> List[Inner]:\n    [a]\n"),
+        (
+            "main",
+            "use pkg.m1.make\nuse pkg.m0.keep\n\npub fn main() -> void \$ Console:\n    println(\"\${keep(make()).len()}\")\n",
+        ),
+    ]
+    _ := at.build!(
+        [keeps.clone()..., ("m1", "$inner\npub fn make() -> Inner:\n    Inner { n: 1 }\n")],
+    )
+    # `Inner` stops being `Copy`, which `keep` names by its path alone.
+    wider := "$inner    pub s: List[i32]\n\npub fn make() -> Inner:\n    Inner { n: 1, s: [] }\n"
+    made := at.edit!([keeps..., ("m1", wider)])
+    assert(made.bodies.contains(&"m0/keep"), debug(&made.bodies))
+
+    bump := fn(body: string) -> string: "${ALWAYS}pub fn bump(x: i64) -> i64:\n    $body\n"
+    calls := "use pkg.m1.bump\n\npub fn main() -> void \$ Console:\n    println(bump(41))\n"
+    let mut at = edited!(name="inlined")
+    _ := at.build!([("m1", bump("x + 1")), ("main", calls)])
+    # No call reaches `bump` itself any more.
+    assert_equal(at.edit!([("m1", bump("x + 2")), ("main", calls)]).bodies, ["main/main"])
+
+    # The second caller records the reads that the first one made for `pick`.
+    pick := fn(body: string) -> List[(string, string)]:
+        [
+            ("m0", "use pkg.m1.pick\n\npub fn use_pick(x: i64) -> i64:\n    pick(x, 2)\n"),
+            ("m1", "${ALWAYS}pub fn pick[T](a: T, b: T) -> T:\n    $body\n"),
+            (
+                "main",
+                "use pkg.m1.pick\nuse pkg.m0.use_pick\n\npub fn main() -> void \$ Console:\n    println(pick(use_pick(41), 3))\n",
+            ),
+        ]
+    let mut at = edited!(name="generic")
+    _ := at.build!(pick("a"))
+    owned := at.edit!(pick("b")).bodies
+    assert(owned.contains(&"main/main") && owned.contains(&"m0/use_pick"), debug(&owned))
+
+let UNUSED: string = "pub fn unused(n: i64) -> i64:\n    n * 7\n\n"
+
+# A stored form records the declarations that its passes could read, each by its deep
+# hash, and no hash of all of them.
+it("makes no more after an edit of a larger program", timeout=15minutes):
+    for args in [[], RELEASE.clone()]:
+        let mut made: List[List[string]] = []
+        for k in [4usize, 16]:
+            what := "${debug(&args)}, $k modules"
+            let mut at = edited!(args.clone(), name="of-$k-${args.len()}")
+            assert(at.build!(modules(k)).own_bodies().len() > 21 * k, what)
+            assert_equal(at.edit!(modules(k, extra=UNUSED)).own_bodies(), [], what)
+            made.push(at.edit!(modules(k, word="many")).own_bodies())
+        # A release inlines `label` into `main`, which is then all that it makes.
+        assert(!made[0].is_empty())
+        assert(made[0].all(fn(body): body == "m0/label" || body == "main/main"), debug(&made))
+        assert_equal(&made[0], &made[1])
+
+# The hashes of the declarations are kept under what the modules declare
+# (`selfhost/src/program/declared.hd`).
+it("reads no declaration again for an edit in a body", timeout=10minutes):
+    let mut rows: List[usize] = []
+    for k in [4usize, 16]:
+        at := edited!(name="of-$k")
+        cold := at.build!(modules(k)).count("decl_rows")
+        assert_equal(at.build!(modules(k, word="many")).count("decl_rows"), 0, "$k modules")
+        added := program!("remade/declarations/added.hd")
+        edited := at.build!(modules(k, word="many", extra=added)).count("decl_rows")
+        assert(cold > 0 && edited >= cold && edited <= cold + 5, "$k modules: $cold, $edited")
+        rows.push(cold)
+    assert(rows[1] <= 5 * rows[0], debug(&rows))
