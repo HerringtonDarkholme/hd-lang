@@ -11,7 +11,6 @@ use pkg.types.intern.{KINDS, NONE, Paths}
 use pkg.types.pool.{Pool, STRING}
 use pkg.types.wire.{
     Reader,
-    Rows,
     TAG_ADT,
     TAG_ASSOC,
     TAG_CLOSURE,
@@ -38,9 +37,8 @@ pub struct Sought:
     pub r: Reader
     pub pool: *mut Pool
     paths: *mut Paths
-    # Where each path, each symbol and each type row starts.
+    # Where each path and each type row starts.
     path_at: List[u32]
-    symbol_at: List[u32]
     row_at: List[u32]
     # Those read so far, [`NONE`] for another.
     read: Tables
@@ -58,10 +56,7 @@ pub fn sought(r: Reader, pool: *mut Pool, paths: *mut Paths) -> Sought?:
         path_at.push(u32(r.pos()))
         r.skip(5)
         r.skip_blob()
-    symbols := r.count()
-    let mut symbol_at: List[u32] = List::with_capacity(symbols)
-    for _ in 0..symbols:
-        symbol_at.push(u32(r.pos()))
+    for _ in 0..r.count():
         r.skip_blob()
     rows := r.count()
     let mut row_at: List[u32] = List::with_capacity(rows)
@@ -73,9 +68,8 @@ pub fn sought(r: Reader, pool: *mut Pool, paths: *mut Paths) -> Sought?:
     if !r.ok():
         return .None
     read.paths = List::filled(path_at.len(), NONE)
-    read.syms = List::filled(symbol_at.len(), NONE)
     read.rows = List::filled(row_at.len(), NONE)
-    .Some(Sought { r, pool, paths, path_at, symbol_at, row_at, read })
+    .Some(Sought { r, pool, paths, path_at, row_at, read })
 
 impl Sought:
     ## The definition of path row `row`, and those it lies in.
@@ -115,21 +109,6 @@ impl Sought:
 
     pub fn def_or_none(&mut self, row: u32) -> u32?:
         if row == NONE: .Some(NONE) else: self.def(row)
-
-    ## The symbol of row `row`.
-    pub fn sym(&mut self, row: u32) -> u32?:
-        known := self.read.syms.get(usize(row))?
-        if known != NONE:
-            return .Some(known)
-        back := self.r.pos()
-        self.r.seek(usize(self.symbol_at[row]))
-        text := self.r.str()
-        if !self.r.ok():
-            return .None
-        self.r.seek(back)
-        made := self.paths.symbols.intern(text)
-        self.read.syms[row] = made
-        .Some(made)
 
     ## The type of row `row`, or its list or its keys.
     pub fn ty(&mut self, row: u32) -> u32?:
@@ -183,16 +162,6 @@ impl Sought:
             _ := self.def(*p)?
         let mut pool = self.pool
         read_row(&self.read, &mut *pool, tag, &self.words, &[], false)
-
-impl Rows for Sought:
-    fn def(&mut self, row: u32) -> u32?:
-        self.def(row)
-
-    fn sym(&mut self, row: u32) -> u32?:
-        self.sym(row)
-
-    fn ty(&mut self, row: u32) -> u32?:
-        self.ty(row)
 
 # The words of a row of `tag` that are rows of its blob, each with whether it
 # is a path's.
@@ -297,20 +266,6 @@ tests:
         read := [for r in &found.read.rows if *r != NONE => *r]
         # The type, and its empty list.
         assert_equal(read.len(), 2)
-
-    it("reads a symbol when it is asked for, and no other"):
-        let mut paths = Paths::new()
-        let mut t = table_writer()
-        rows := [for k in 0..100 => t.sym(paths.symbols.intern("name$k"))]
-        let mut w = writer()
-        t.write(&paths, &mut w)
-        let mut found = sought(reader(w.bytes), box(new_pool()), box(Paths::new())).unwrap()
-        before := found.paths.symbols.len()
-        at := found.sym(rows[70]).unwrap()
-        assert_equal(found.paths.symbols.resolve(at), "name70")
-        assert_equal(found.sym(rows[70]), .Some(at))
-        assert_equal(found.paths.symbols.len(), before + 1)
-        assert_equal(found.sym(100), .None)
 
     it("reads a type nested 20,000 deep with a stack of its own"):
         let mut pool = new_pool()

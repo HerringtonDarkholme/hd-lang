@@ -78,10 +78,9 @@ pub let HELD: u8 = 16
 ## An item as the driver answers it.
 pub struct Raw:
     pub item: (*Item)? = .None
-    ## The section that holds its declaration, by the driver's number, and its
-    ## place there, where it has one.
+    ## The section that holds its declaration, by the driver's number, where
+    ## it has one.
     pub section: u32 = NONE
-    pub place: u32 = NONE
     pub flags: u8 = 0
     ## Whether its body says what it takes and gives, for want of a signature;
     ## and whether that is a parameter's default.
@@ -129,7 +128,6 @@ fn read_raw(r: &mut Reader, pool: &mut Pool, paths: &mut Paths, def: u32) -> Raw
     let mut out = Raw { flags: r.u8(), owner: def }
     if out.flags & HAS_ITEM != 0:
         out.section = r.u32()
-        out.place = r.u32()
     if out.flags & CODE == 0:
         return .Some(out)
     b := read_body(r.blob(), pool, paths)?

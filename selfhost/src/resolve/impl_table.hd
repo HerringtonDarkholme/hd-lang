@@ -36,67 +36,56 @@ pub fn table_of(pool: &Pool, known: &Callables, items: &List[*Item]) -> ImplTabl
             _ => pass
     let mut table = impl_table()
     for (trait_, list) in &by_trait:
-        add_rows(pool, known, *trait_, list, &mut table)
+        for it in list:
+            let .Impl(data) = &it.data else:
+                continue
+            let mut plan: List[PlanStep] = []
+            for k in 0..it.generics.len():
+                param := u8(k)
+                for b in &it.generics[k].bounds:
+                    let .TraitValue(def, args, bindings) = pool.get(*b) else:
+                        continue
+                    plan.push(.Bound(param, def, args))
+                    if def == known.fn_trait || def == known.fn_mut_trait:
+                        plan.push(.Call(param, args, known.suspend))
+                    # A binding to a bare parameter fixes it.
+                    for (assoc, t) in &bindings:
+                        match pool.get(t):
+                            .Param(owner, index) if owner == it.def =>
+                                plan.push(.Bind(param, def, args, assoc, u8(index)))
+                            _ => pass
+            origin := if data.kind == TUPLE_TEMPLATE:
+                ImplOrigin.TupleTemplate
+            else if data.kind == UNION_TEMPLATE:
+                .UnionTemplate
+            else if data.kind == DELEGATED:
+                .Delegated(0)
+            else if data.kind == DERIVED || data.kind == DERIVATION:
+                .Derived(*trait_)
+            else:
+                .Written
+            outlives := (
+                data.self_lifetimes.contains(&STATIC_LIFETIME)
+                || data.trait_slots.contains(&STATIC_LIFETIME)
+            )
+            table.push(
+                pool,
+                ImplRow {
+                    trait_: *trait_,
+                    def: it.def,
+                    n_params: u8(it.generics.len()),
+                    head_self: data.self_ty,
+                    head_args: data.trait_args,
+                    head_outlives: outlives,
+                    self_head_params: data.self_head_params,
+                    plan,
+                    assoc: data.assoc.clone(),
+                    origin,
+                    rank: 0,
+                },
+            )
     table.index()
     table
-
-## Adds a row to `table` for each of `items`, implementations of `trait_`, which
-## its index does not have yet (`ImplTable.index_from`).
-pub fn add_rows(
-    pool: &Pool,
-    known: &Callables,
-    trait_: u32,
-    items: &List[*Item],
-    table: &mut ImplTable,
-) -> void:
-    for it in items:
-        let .Impl(data) = &it.data else:
-            continue
-        let mut plan: List[PlanStep] = []
-        for k in 0..it.generics.len():
-            param := u8(k)
-            for b in &it.generics[k].bounds:
-                let .TraitValue(def, args, bindings) = pool.get(*b) else:
-                    continue
-                plan.push(.Bound(param, def, args))
-                if def == known.fn_trait || def == known.fn_mut_trait:
-                    plan.push(.Call(param, args, known.suspend))
-                # A binding to a bare parameter fixes it.
-                for (assoc, t) in &bindings:
-                    match pool.get(t):
-                        .Param(owner, index) if owner == it.def =>
-                            plan.push(.Bind(param, def, args, assoc, u8(index)))
-                        _ => pass
-        origin := if data.kind == TUPLE_TEMPLATE:
-            ImplOrigin.TupleTemplate
-        else if data.kind == UNION_TEMPLATE:
-            .UnionTemplate
-        else if data.kind == DELEGATED:
-            .Delegated(0)
-        else if data.kind == DERIVED || data.kind == DERIVATION:
-            .Derived(trait_)
-        else:
-            .Written
-        outlives := (
-            data.self_lifetimes.contains(&STATIC_LIFETIME)
-            || data.trait_slots.contains(&STATIC_LIFETIME)
-        )
-        table.push(
-            pool,
-            ImplRow {
-                trait_,
-                def: it.def,
-                n_params: u8(it.generics.len()),
-                head_self: data.self_ty,
-                head_args: data.trait_args,
-                head_outlives: outlives,
-                self_head_params: data.self_head_params,
-                plan,
-                assoc: data.assoc.clone(),
-                origin,
-                rank: 0,
-            },
-        )
 
 ## Whether a goal may need one of `items` that names neither a trait nor a type
 ## of a module that `mine` takes. The program reads such a unit's

@@ -1257,28 +1257,6 @@ impl Tables:
     pub fn sym(&self, row: u32) -> u32?:
         self.syms.get(usize(row))
 
-## What a record's words name by the rows of its blob's tables: all of them
-## read before ([`Tables`]), or each when it is first asked for
-## (`pkg.types.sought.Sought`).
-pub trait Rows:
-    ## The definition of a row; `.None` for a row that does not read.
-    fn def(&mut self, row: u32) -> u32?
-
-    fn sym(&mut self, row: u32) -> u32?
-
-    ## The type of a row, or its list or its keys.
-    fn ty(&mut self, row: u32) -> u32?
-
-impl Rows for Tables:
-    fn def(&mut self, row: u32) -> u32?:
-        self.paths.get(usize(row))
-
-    fn sym(&mut self, row: u32) -> u32?:
-        self.syms.get(usize(row))
-
-    fn ty(&mut self, row: u32) -> u32?:
-        self.rows.get(usize(row))
-
 # A fresh pool and path table, with an item path in each.
 fn item(paths: &mut Paths, module: string, name: string) -> u32:
     paths.item("app", module, name)
