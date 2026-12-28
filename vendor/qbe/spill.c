@@ -34,6 +34,13 @@ tmpuse(Ref r, int use, int loop, Fn *fn)
 	}
 }
 
+/* what a use in b costs: 64 for each run of it when the function runs once */
+static int
+weight(Blk *b)
+{
+	return b->freq > 1 << 14 ? 1 << 20 : 1 + b->freq * 64;
+}
+
 /* evaluate spill costs of temporaries,
  * this also fills usage information
  * requires rpo, preds
@@ -58,6 +65,7 @@ fillcost(Fn *fn)
 			}
 	}
 	loopiter(fn, aggreg);
+	fillfreq(fn);
 	if (debug['S']) {
 		fprintf(stderr, "\n> Loop information:\n");
 		for (b=fn->start; b; b=b->link) {
@@ -82,12 +90,12 @@ fillcost(Fn *fn)
 			t = &fn->tmp[p->to.val];
 			tmpuse(p->to, 0, 0, fn);
 			for (a=0; a<p->narg; a++) {
-				n = p->blk[a]->loop;
+				n = weight(p->blk[a]);
 				t->cost += n;
 				tmpuse(p->arg[a], 1, n, fn);
 			}
 		}
-		n = b->loop;
+		n = weight(b);
 		for (i=b->ins; i<&b->ins[b->nins]; i++) {
 			tmpuse(i->to, 0, n, fn);
 			tmpuse(i->arg[0], 1, n, fn);

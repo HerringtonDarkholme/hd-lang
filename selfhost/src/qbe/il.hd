@@ -109,8 +109,9 @@ impl Il:
         given := match result:
             .Some(ty) => class(ty)
             .None => VOID
-        # Exported, as other parts of the module call it.
-        self.out.u32(FUNCTION | (1 << 8) | (given << 16))
+        # Exported, as other parts of the module call it, and what of it
+        # seldom runs is apart (`QBE_COLD` in `vendor/qbe/qbe.h`).
+        self.out.u32(FUNCTION | (1 << 8) | (1 << 10) | (given << 16))
         self.out.u32(0)
         symbol := match name:
             .Entry(index) => self.entries + index

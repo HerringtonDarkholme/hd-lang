@@ -4,7 +4,8 @@
 
 static const char shstr[] =
 	"\0.text\0.rodata\0.data\0.bss\0.rela.text\0.rela.rodata\0"
-	".rela.data\0.symtab\0.strtab\0.shstrtab\0.note.GNU-stack";
+	".rela.data\0.symtab\0.strtab\0.shstrtab\0.note.GNU-stack\0"
+	".text.unlikely\0.rela.text.unlikely";
 
 static void
 put(FILE *f, uint64_t v, int n)
@@ -27,9 +28,13 @@ shname(char *s)
 	die("unreachable");
 }
 
-/* ELF section number of ours */
+/* ELF section number of ours, and of its relocations */
 static const uchar secno[QBE_NSEC] = {
 	[QBE_TEXT] = 1, [QBE_RODATA] = 2, [QBE_DATA] = 3, [QBE_BSS] = 4,
+	[QBE_COLD] = 12,
+};
+static const uchar relsec[QBE_NSEC] = {
+	[QBE_TEXT] = 5, [QBE_RODATA] = 6, [QBE_DATA] = 7, [QBE_COLD] = 13,
 };
 
 static const uchar relno[] = {
@@ -49,10 +54,12 @@ struct Sh {
 void
 elfwrite(QbeObj *o, FILE *f)
 {
-	static char *const sname[] = {".text", ".rodata", ".data", ".bss"};
-	static char *const rname[] = {".rela.text", ".rela.rodata", ".rela.data"};
-	static const uchar flags[] = {2|4, 2, 2|1, 2|1};
-	Sh sh[12], *h;
+	static char *const sname[] = {".text", ".rodata", ".data", ".bss",
+		".text.unlikely"};
+	static char *const rname[] = {".rela.text", ".rela.rodata",
+		".rela.data", 0, ".rela.text.unlikely"};
+	static const uchar flags[] = {2|4, 2, 2|1, 2|1, 2|4};
+	Sh sh[14], *h;
 	uint32_t *no;
 	uint64_t off, str, cnt[QBE_NSEC];
 	QbeSym *s;
@@ -91,8 +98,10 @@ elfwrite(QbeObj *o, FILE *f)
 		if (n != QBE_BSS)
 			off += h->size;
 	}
-	for (n=QBE_TEXT; n<=QBE_DATA; n++) {
-		h = &sh[4+n];
+	for (n=QBE_TEXT; n<QBE_NSEC; n++) {
+		if (n == QBE_BSS)
+			continue;
+		h = &sh[relsec[n]];
 		*h = (Sh){.name = rname[n-1], .type = 4, .flags = 0x40,
 			.size = 24*cnt[n], .link = 8, .info = secno[n],
 			.align = 8, .ent = 24};
@@ -125,19 +134,23 @@ elfwrite(QbeObj *o, FILE *f)
 	put(f, 64, 2);
 	put(f, 0, 4);
 	put(f, 64, 2);
-	put(f, 12, 2);
+	put(f, 14, 2);
 	put(f, 10, 2);
 
 	off = 64;
 #define PAD(h) for (; off<(h).off; off++) fputc(0, f)
-	for (n=QBE_TEXT; n<QBE_BSS; n++) {
+	for (n=QBE_TEXT; n<QBE_NSEC; n++) {
+		if (n == QBE_BSS)
+			continue;
 		PAD(sh[secno[n]]);
 		if (o->size[n])
 			fwrite(o->sec[n], 1, o->size[n], f);
 		off += o->size[n];
 	}
-	for (n=QBE_TEXT; n<=QBE_DATA; n++) {
-		PAD(sh[4+n]);
+	for (n=QBE_TEXT; n<QBE_NSEC; n++) {
+		if (n == QBE_BSS)
+			continue;
+		PAD(sh[relsec[n]]);
 		for (r=o->rel; r<&o->rel[o->nrel]; r++)
 			if (r->sec == n) {
 				put(f, r->off, 8);
@@ -156,7 +169,9 @@ elfwrite(QbeObj *o, FILE *f)
 		for (s=o->sym; s<&o->sym[o->nsym]; s++) {
 			if (s->global == pass) {
 				put(f, s->name ? str : 0, 4);
-				k = s->sec == QBE_UNDEF ? 0 : s->sec == QBE_TEXT ? 2 : 1;
+				k = s->sec == QBE_UNDEF ? 0
+					: s->sec == QBE_TEXT || s->sec == QBE_COLD
+					? 2 : 1;
 				put(f, s->global << 4 | k, 1);
 				put(f, 0, 1);
 				put(f, secno[s->sec], 2);
@@ -174,7 +189,7 @@ elfwrite(QbeObj *o, FILE *f)
 	fwrite(shstr, 1, sizeof shstr, f);
 	off = sh[11].off;
 	PAD(((Sh){.off = (off+7) & -(uint64_t)8}));
-	for (h=sh; h<&sh[12]; h++) {
+	for (h=sh; h<&sh[14]; h++) {
 		put(f, shname(h->name), 4);
 		put(f, h->type, 4);
 		put(f, h->flags, 8);

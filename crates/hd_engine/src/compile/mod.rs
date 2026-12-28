@@ -40,9 +40,18 @@ pub struct Code {
     pub funcs: Vec<u32>,
     /// Where the code is that calls a function of each type.
     pub entries: Vec<u32>,
+    /// The parts of functions that seldom run, which come after all functions.
+    pub colds: Vec<Cold>,
     pub locs: Vec<Loc>,
     /// The bodies in place of calls, by place.
     pub sites: Vec<Site>,
+}
+
+/// Where the part of a function that seldom runs starts.
+#[derive(Clone, Copy, Debug)]
+pub struct Cold {
+    pub offset: u32,
+    pub func: u32,
 }
 
 /// How many bytes of functions go to QBE in one call: enough that starting
@@ -207,46 +216,73 @@ pub fn of_words(meta: &Meta, parts: &[&[u8]]) -> Result<Code> {
 /// The place of a function whose body is in place of the one call of it.
 const NOWHERE: u32 = u32::MAX;
 
-/// Puts the parts after one another, all code before all constants.
+/// Puts the parts after one another: all code, then all that seldom runs, so
+/// that code which runs shares its pages and cache lines with no other, then
+/// all constants.
 fn link(meta: &Meta, objects: &[Object]) -> Result<Code> {
     let mut code = Code::default();
     // By symbol (`selfhost/src/qbe/il.hd`): the functions, the entries, then
     // the requests.
     let mut places = vec![NOWHERE; meta.funcs.len() + meta.types.len() + EVERY_REQUEST.len()];
-    let mut texts = Vec::new();
-    let mut inlined = 0;
-    for object in objects {
+    let add = |code: &mut Code, bytes: &[u8]| {
         let at = align(&mut code.image, 0xCC)?;
-        texts.push(at);
-        code.image.extend(&object.text);
-        // The places of the part's bodies in place of calls come after those
-        // of the parts before it.
-        let place = |wasm: u32| match wasm & !FRAMED {
-            NO_LOC | 0..INLINED => wasm,
-            _ => wasm + inlined,
-        };
-        code.locs.extend(object.locs.iter().map(|loc| Loc {
-            offset: loc.offset + at,
-            wasm: place(loc.wasm),
-        }));
-        code.sites.extend(object.sites.iter().map(|site| Site {
-            place: place(site.place),
-            caller: place(site.caller),
-            ..*site
-        }));
-        inlined = (object.places.checked_add(inlined))
+        code.image.extend(bytes);
+        Ok::<_, crate::Error>(at)
+    };
+    let texts: Vec<u32> = (objects.iter())
+        .map(|object| add(&mut code, &object.text))
+        .collect::<Result<_>>()?;
+    let hot = align(&mut code.image, 0xCC)?;
+    let colds: Vec<u32> = (objects.iter())
+        .map(|object| add(&mut code, &object.cold))
+        .collect::<Result<_>>()?;
+    code.text = align(&mut code.image, 0xCC)?;
+    // Where the places of each part's bodies in place of calls start: after
+    // those of the parts before it.
+    let mut inlined = Vec::with_capacity(objects.len());
+    let mut next = 0u32;
+    for object in objects {
+        inlined.push(next);
+        next = (next.checked_add(object.places))
             .filter(|places| *places < NO_LOC - INLINED)
             .ok_or_else(|| bad("the module is too large"))?;
+    }
+    let wasm = |part: usize, wasm: u32| match wasm & !FRAMED {
+        NO_LOC | 0..INLINED => wasm,
+        _ => wasm + inlined[part],
+    };
+    let mut locate = |part: usize, at: u32, locs: &[Loc]| {
+        code.locs.extend(locs.iter().map(|loc| Loc {
+            offset: loc.offset + at,
+            wasm: wasm(part, loc.wasm),
+        }));
+    };
+    for (part, object) in objects.iter().enumerate() {
+        locate(part, texts[part], &object.locs);
+    }
+    for (part, object) in objects.iter().enumerate() {
+        locate(part, colds[part], &object.cold_locs);
+    }
+    for (part, object) in objects.iter().enumerate() {
+        code.sites.extend(object.sites.iter().map(|site| Site {
+            place: wasm(part, site.place),
+            caller: wasm(part, site.caller),
+            ..*site
+        }));
         for symbol in &object.symbols {
             if symbol.global && symbol.section != qbe::UNDEFINED {
                 *places
                     .get_mut(symbol.id as usize)
-                    .ok_or_else(|| bad("an unknown symbol"))? = at + symbol.offset;
+                    .ok_or_else(|| bad("an unknown symbol"))? = texts[part] + symbol.offset;
+            } else if symbol.section == qbe::COLD {
+                code.colds.push(Cold {
+                    offset: colds[part] + symbol.offset,
+                    func: symbol.id,
+                });
             }
         }
     }
-    code.text = align(&mut code.image, 0xCC)?;
-    for (object, text) in objects.iter().zip(texts) {
+    for (part, object) in objects.iter().enumerate() {
         let rodata = align(&mut code.image, 0)?;
         code.image.extend(&object.rodata);
         for relocation in &object.relocations {
@@ -256,12 +292,16 @@ fn link(meta: &Meta, objects: &[Object]) -> Result<Code> {
                     .get(symbol.id as usize)
                     .filter(|place| **place != NOWHERE)
                     .ok_or_else(|| bad("an unknown symbol"))?
-            } else if symbol.section == qbe::RODATA {
-                rodata + symbol.offset
             } else {
-                text + symbol.offset
+                symbol.offset
+                    + match symbol.section {
+                        qbe::RODATA => rodata,
+                        qbe::COLD => colds[part],
+                        _ => texts[part],
+                    }
             };
-            let at = text + relocation.offset;
+            let from = if relocation.cold { &colds } else { &texts };
+            let at = from[part] + relocation.offset;
             let value = i64::from(to) + i64::from(relocation.add) - i64::from(at);
             let value = i32::try_from(value).map_err(bad)?;
             code.image[at as usize..][..4].copy_from_slice(&value.to_le_bytes());
@@ -275,7 +315,7 @@ fn link(meta: &Meta, objects: &[Object]) -> Result<Code> {
     places.truncate(meta.funcs.len());
     // An address is of the last function that starts at it or before it, which
     // is none of these.
-    let mut next = code.text;
+    let mut next = hot;
     for place in places.iter_mut().rev() {
         if *place == NOWHERE {
             *place = next;

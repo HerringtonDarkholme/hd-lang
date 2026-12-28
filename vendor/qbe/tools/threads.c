@@ -58,8 +58,8 @@ work(void *arg)
 			exit(1);
 		}
 		h = 0xcbf29ce484222325;
-		for (s=QBE_TEXT; s<QBE_BSS; s++)
-			if (o.size[s])
+		for (s=QBE_TEXT; s<QBE_NSEC; s++)
+			if (o.sec[s])
 				h = fnv(h, o.sec[s], o.size[s]);
 		for (n=0; n<o.nrel; n++) {
 			h = fnv(h, &o.rel[n].off, 8);
@@ -71,7 +71,7 @@ work(void *arg)
 			exit(1);
 		}
 		p->hash = h;
-		p->text = o.size[QBE_TEXT];
+		p->text = o.size[QBE_TEXT] + o.size[QBE_COLD];
 	}
 	qbe_done();
 	return 0;

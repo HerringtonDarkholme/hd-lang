@@ -76,10 +76,12 @@ impl Site {
     }
 }
 
-const SECTIONS: usize = 5;
+const SECTIONS: usize = 6;
 pub const UNDEFINED: u32 = 0;
 pub const TEXT: u32 = 1;
 pub const RODATA: u32 = 2;
+/// Code that seldom runs: blocks that end in a trap, or that never ran.
+pub const COLD: u32 = 5;
 /// The relocations of a call and of an address relative to the code, which
 /// are the same once every symbol is in one image.
 const PC32: u16 = 4;
@@ -96,6 +98,8 @@ struct Obj {
     syms: usize,
     rels: usize,
     locs: usize,
+    cold_loc: *const Loc,
+    cold_locs: usize,
 }
 
 unsafe extern "C" {
@@ -109,7 +113,8 @@ unsafe extern "C" {
     fn qbe_done();
 }
 
-/// A symbol's number, and its place. One that is not global is a constant.
+/// A symbol's number, and its place. One that is not global is a constant, or
+/// in [`COLD`] the part there of the function with this number.
 pub struct Symbol {
     pub id: u32,
     pub global: bool,
@@ -117,10 +122,11 @@ pub struct Symbol {
     pub offset: u32,
 }
 
-/// Four bytes of the text at `offset` that hold a symbol's address plus
-/// `add`, relative to their own.
+/// Four bytes of the text, or of [`COLD`], at `offset` that hold a symbol's
+/// address plus `add`, relative to their own.
 #[derive(Clone, Copy)]
 pub struct Relocation {
+    pub cold: bool,
     pub offset: u32,
     pub add: i32,
     pub symbol: u32,
@@ -130,10 +136,13 @@ pub struct Relocation {
 #[derive(Default)]
 pub struct Object {
     pub text: Vec<u8>,
+    pub cold: Vec<u8>,
     pub rodata: Vec<u8>,
     pub symbols: Vec<Symbol>,
     pub relocations: Vec<Relocation>,
     pub locs: Vec<Loc>,
+    /// Of the code in `cold`.
+    pub cold_locs: Vec<Loc>,
     /// The bodies in place of calls, by place, and how many bytes they are.
     pub sites: Vec<Site>,
     pub places: u32,
@@ -185,13 +194,15 @@ pub fn compile(il: &[u32]) -> Result<Object> {
             })
         });
         let relocations = slice(obj.rel, obj.rels).iter().map(|rel| {
-            if u32::from(rel.section) != TEXT || !matches!(rel.kind, PC32 | PLT32) {
+            let section = u32::from(rel.section);
+            if !matches!(section, TEXT | COLD) || !matches!(rel.kind, PC32 | PLT32) {
                 return Err(Error::msg(format!(
                     "a relocation of kind {} in code",
                     rel.kind
                 )));
             }
             Ok(Relocation {
+                cold: section == COLD,
                 offset: small(rel.offset)?,
                 add: i32::try_from(rel.add).map_err(crate::compile::meta::bad)?,
                 symbol: rel.sym,
@@ -199,10 +210,12 @@ pub fn compile(il: &[u32]) -> Result<Object> {
         });
         Ok(Object {
             text: section(TEXT).to_vec(),
+            cold: section(COLD).to_vec(),
             rodata: section(RODATA).to_vec(),
             symbols: symbols.collect::<Result<_>>()?,
             relocations: relocations.collect::<Result<_>>()?,
             locs: slice(obj.loc, obj.locs).to_vec(),
+            cold_locs: slice(obj.cold_loc, obj.cold_locs).to_vec(),
             sites: Vec::new(),
             places: 0,
         })

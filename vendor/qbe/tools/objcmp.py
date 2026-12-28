@@ -5,7 +5,8 @@ Both write an object from the same IL.  The two may choose another
 length for a jump next to an alignment, so padding is left out, and a
 jump's target is compared by the number of the instruction it names.
 The assembler resolves a call of a local function, and QBE leaves it to
-the linker, so those are left out as well.
+the linker, so those are left out as well.  A jump to the section of cold
+code has a relocation, and counts as a jump to the instruction there.
 """
 import os
 import re
@@ -15,8 +16,9 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 
 BRANCH = re.compile(r'^(j\w+|call)\s+([0-9a-f]+)(?: <.*>)?$')
-NOP = re.compile(r'nop[lw]? |nop$|^xchg\s+%ax,%ax$')
-RELOC = re.compile(r'^([0-9a-f]{16})\s+[0-9a-f]+\s+(R_\w+)\s+(?:([0-9a-f]{16})\s+)?(.*)$')
+NOP = re.compile(r'nop[lw]? |nop$|int3$|^xchg\s+%ax,%ax$')
+LEA = re.compile(r'^ *([0-9a-f]+):\tlea +0x[0-9a-f]+\(%rip\),%\w+ +# ([0-9a-f]+)')
+RELOC = re.compile(r'^([0-9a-f]{16})\s+([0-9a-f]+)\s+(R_\w+)\s+(?:([0-9a-f]{16})\s+)?(.*)$')
 
 
 def run(*cmd):
@@ -24,62 +26,96 @@ def run(*cmd):
 
 
 def instructions(obj):
-    """The instructions, and the number of the one at each address."""
-    ins, at = [], {}
-    for line in run('objdump', '-dw', '--no-show-raw-insn', obj).splitlines():
+    """The instructions with their places, and the number of the one at
+    each place, which is a section and an address.  The jump tables at the
+    end of a function are left out: they are no instructions."""
+    ins, at, sec, table = [], {}, None, False
+    lines = run('objdump', '-dwz', '--no-show-raw-insn', obj).splitlines()
+    rels = relocations(obj)
+    tables = set()
+    for line in lines:
+        if line.startswith('Disassembly'):
+            sec = line.split()[-1].rstrip(':')
+        m = LEA.match(line)
+        if m:
+            to = int(m[2], 16)
+            name = rels.get((sec, int(m[1], 16) + 3), (0, (sec, to - 4)))[1]
+            if name[0] == '.text':
+                tables.add((name[0], name[1] + 4))
+    for line in lines:
         part = line.split('\t')
         if len(part) < 2:
-            if line.endswith('>:'):
+            if line.startswith('Disassembly'):
+                sec = line.split()[-1].rstrip(':')
+            elif line.endswith('>:') and not line.endswith(f'<{sec}>:'):
                 ins.append((None, line.split(' ', 1)[1]))
+                table = False
             continue
-        addr = int(part[0].strip(' :'), 16)
-        at[addr] = len(ins)
+        place = sec, int(part[0].strip(' :'), 16)
+        table |= place in tables
+        if table:
+            continue
+        at[place] = len(ins)
         text = re.sub(r'\s*#.*| +$', '', part[1])
         if not NOP.search(text):
-            ins.append((addr, text))
+            ins.append((place, text))
     return ins, at
 
 
 def relocations(obj):
-    """Where each relocation is, and what it names: a symbol, or the
-    place in its section when the symbol is local."""
-    out = []
-    local = {'', '<null>', '.text', '.rodata', '.data', '.bss'}
+    """Where each relocation is, and what it names: a symbol, or a
+    place when the object defines it."""
+    out = {}
+    names, defined, sec = {}, {}, None
+    for line in run('readelf', '-SW', obj).splitlines():
+        m = re.match(r'^ +\[ *(\d+)\] (\S+)', line)
+        if m:
+            names[m[1]] = m[2]
     for line in run('readelf', '-sW', obj).splitlines():
         part = line.split()
-        if len(part) == 8 and part[4] == 'LOCAL':
-            local.add(part[7])
+        if len(part) in (7, 8) and part[6] in names:
+            defined[int(part[0][:-1])] = names.get(part[6])
     for line in run('readelf', '-rW', obj).splitlines():
+        if line.startswith('Relocation'):
+            sec = line.split("'")[1].removeprefix('.rela')
         m = RELOC.match(line)
         if not m:
             continue
-        name, sign, add = re.match(r'^(.*?)(?: ([+-]) ([0-9a-f]+))?$', m[4]).groups()
+        name, sign, add = re.match(r'^(.*?)(?: ([+-]) ([0-9a-f]+))?$', m[5]).groups()
         add = int(add or '0', 16) * (-1 if sign == '-' else 1)
-        value = int(m[3] or '0', 16)
-        if name in local:
-            if m[2] != 'R_X86_64_PLT32':
-                out.append((m[2], 'local', value + add))
-        else:
-            out.append((m[2], name, add))
+        symbol = int(m[2], 16) >> 32
+        if symbol in defined:
+            name, add = (defined[symbol], int(m[4] or '0', 16) + add), 0
+        out[sec, int(m[1], 16)] = (m[3], name, add)
     return out
 
 
 def normal(obj):
     ins, at = instructions(obj)
+    rels = relocations(obj)
     text = []
-    for n, (_, s) in enumerate(ins):
+    for n, (place, s) in enumerate(ins):
         m = BRANCH.match(s)
-        if m and m[1] == 'call':
-            s = 'call'
-        elif m and int(m[2], 16) in at:
-            s = f'{m[1]} {at[int(m[2], 16)] - n:+d}'
+        if m:
+            sec, addr = place
+            to = sec, int(m[2], 16)
+            # one to the other section
+            for k in (1, 2):
+                rel = rels.get((sec, addr + k))
+                if rel and not isinstance(rel[1], str):
+                    del rels[sec, addr + k]
+                    to = rel[1][0], rel[1][1] + 4
+            if any((sec, addr + k) in rels for k in (1, 2)):
+                s = m[1]
+            elif to in at:
+                s = f'{m[1]} {at[to] - n:+d}'
         text.append(s)
     head = run('objdump', '-h', obj)
     data = []
     for s in ('.rodata', '.data'):
         if re.search(rf' \{s} +(?!0{{8}}| )', head):
             data += [s] + run('objdump', '-s', '-j', s, obj).splitlines()[3:]
-    return [text, relocations(obj), data]
+    return [text, [(k[0], v) for k, v in sorted(rels.items())], data]
 
 
 def check(qbe, path):

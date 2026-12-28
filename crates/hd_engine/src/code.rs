@@ -13,7 +13,7 @@ use rustix::mm::MprotectFlags;
 
 use crate::compile::meta::{Extern, Meta};
 use crate::compile::qbe::{FRAMED, INLINED, Loc, NO_LOC, Site};
-use crate::compile::{self, Code};
+use crate::compile::{self, Code, Cold};
 use crate::layout::{Layout, is_beside};
 use crate::map::{Map, PAGE};
 use crate::types::{ExportType, ExternType, ImportType};
@@ -36,6 +36,7 @@ pub(crate) struct Inner {
     end: usize,
     funcs: Vec<u32>,
     entries: Vec<u32>,
+    colds: Vec<Cold>,
     locs: Vec<Loc>,
     sites: Vec<Site>,
 }
@@ -120,7 +121,7 @@ fn without_code(wasm: &[u8]) -> Result<Vec<u8>> {
 }
 
 /// The first bytes of an image, and its version.
-const MAGIC: u64 = u64::from_le_bytes(*b"hdengin3");
+const MAGIC: u64 = u64::from_le_bytes(*b"hdengin4");
 
 /// What an image starts with, each a little-endian word: the parts' lengths
 /// say where they are, one after the other, and the code starts a page.
@@ -134,16 +135,17 @@ struct Header {
     places: u64,
     funcs: u64,
     entries: u64,
+    colds: u64,
     locs: u64,
     sites: u64,
     image: u64,
     text: u64,
 }
 
-const HEADER: usize = 11 * 8;
+const HEADER: usize = 12 * 8;
 
 impl Header {
-    fn words(&self) -> [u64; 11] {
+    fn words(&self) -> [u64; 12] {
         [
             self.magic,
             self.compatibility,
@@ -152,6 +154,7 @@ impl Header {
             self.places,
             self.funcs,
             self.entries,
+            self.colds,
             self.locs,
             self.sites,
             self.image,
@@ -173,10 +176,11 @@ impl Header {
             places: word(4)?,
             funcs: word(5)?,
             entries: word(6)?,
-            locs: word(7)?,
-            sites: word(8)?,
-            image: word(9)?,
-            text: word(10)?,
+            colds: word(7)?,
+            locs: word(8)?,
+            sites: word(9)?,
+            image: word(10)?,
+            text: word(11)?,
         })
     }
 
@@ -186,6 +190,7 @@ impl Header {
             .places
             .checked_add(self.funcs)?
             .checked_add(self.entries)?
+            .checked_add(self.colds.checked_mul(2)?)?
             .checked_add(self.locs.checked_mul(2)?)?
             .checked_add(self.sites.checked_mul(Site::WORDS as u64)?)?;
         let rest = usize::try_from(numbers.checked_mul(4)?)
@@ -273,6 +278,7 @@ impl Module {
             text,
             funcs,
             entries,
+            colds,
             locs,
             sites,
         } = code;
@@ -290,6 +296,7 @@ impl Module {
             end: image.len(),
             funcs,
             entries,
+            colds,
             locs,
             sites,
         };
@@ -322,6 +329,7 @@ impl Module {
             places: count(inner.layout.places.len()),
             funcs: count(inner.funcs.len()),
             entries: count(inner.entries.len()),
+            colds: count(inner.colds.len()),
             locs: count(inner.locs.len()),
             sites: count(inner.sites.len()),
             image: count(inner.end - inner.code.start),
@@ -332,6 +340,7 @@ impl Module {
             .ok_or_else(|| Error::msg("the module is too large"))?;
         let mut out = Vec::with_capacity(starts[3]);
         out.extend(header.words().iter().flat_map(|word| word.to_le_bytes()));
+        let colds = inner.colds.iter().flat_map(|cold| [cold.offset, cold.func]);
         let locs = inner.locs.iter().flat_map(|loc| [loc.offset, loc.wasm]);
         let sites = inner.sites.iter().flat_map(|site| site.words());
         let places = inner
@@ -341,6 +350,7 @@ impl Module {
             .map(|place| place.cast_unsigned());
         let numbers = places
             .chain(inner.funcs.iter().chain(&inner.entries).copied())
+            .chain(colds)
             .chain(locs)
             .chain(sites);
         out.extend(numbers.flat_map(u32::to_le_bytes));
@@ -420,6 +430,11 @@ impl Module {
             .collect();
         let funcs = words.by_ref().take(header.funcs as usize).collect();
         let entries = words.by_ref().take(header.entries as usize).collect();
+        let colds = std::iter::repeat_with(|| Some((words.next()?, words.next()?)))
+            .take(header.colds as usize)
+            .flatten()
+            .map(|(offset, func)| Cold { offset, func })
+            .collect();
         let locs = std::iter::repeat_with(|| Some((words.next()?, words.next()?)))
             .take(header.locs as usize)
             .flatten()
@@ -439,6 +454,7 @@ impl Module {
             end,
             funcs,
             entries,
+            colds,
             locs,
             sites,
         };
@@ -530,17 +546,26 @@ impl Inner {
     /// Which code is at `pc`. None for that of an import or an entry.
     pub fn place(&self, pc: usize) -> Option<Place> {
         let offset = u32::try_from(pc.checked_sub(self.address(0) as usize)?).ok()?;
-        let own = self.meta.imported_funcs as usize;
-        // The functions are in the order of their indices, the imports'
-        // and the entries' code before them.
-        let after = self.funcs[own..].partition_point(|start| *start <= offset);
-        let func = own + after.checked_sub(1)?;
-        let start = self.funcs[func];
+        let (func, start) = match self.colds.first() {
+            Some(first) if first.offset <= offset => {
+                let after = self.colds.partition_point(|cold| cold.offset <= offset);
+                let cold = self.colds[after - 1];
+                (cold.func as usize, cold.offset)
+            }
+            _ => {
+                let own = self.meta.imported_funcs as usize;
+                // The functions are in the order of their indices, the
+                // imports' and the entries' code before them.
+                let after = self.funcs[own..].partition_point(|start| *start <= offset);
+                let func = own + after.checked_sub(1)?;
+                (func, self.funcs[func])
+            }
+        };
         let loc = self.locs[..self.locs.partition_point(|loc| loc.offset <= offset)].last();
         let loc = loc.filter(|loc| loc.offset >= start);
         Some(Place {
             func: u32::try_from(func).ok()?,
-            start: self.address(start as usize),
+            start: self.function(u32::try_from(func).ok()?),
             offset: loc
                 .map(|loc| loc.wasm & !FRAMED)
                 .filter(|wasm| *wasm != NO_LOC),

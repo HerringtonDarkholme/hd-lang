@@ -3,7 +3,7 @@
 Blk *
 newblk()
 {
-	static Blk z;
+	static const Blk z = {.weight = -1};
 	Blk *b;
 
 	b = alloc(sizeof *b);

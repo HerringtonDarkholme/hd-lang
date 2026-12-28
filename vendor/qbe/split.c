@@ -572,7 +572,8 @@ loopsplit(Fn *fn_)
  * A loop runs LoopRuns times, and a branch goes both ways as often, but for
  * the rules that Ball and Larus measured ("Branch prediction for free",
  * 1993): a branch stays in its loop, and seldom goes to a block that calls,
- * or returns, when the other one does not. One pass over the edges.
+ * or returns, when the other one does not. A block with a weight has its
+ * frequency from that. One pass over the edges.
  *
  * requires rpo, pred, loops, and hascall from fillcost() */
 enum { LoopRuns = 10 };
@@ -608,11 +609,13 @@ fillfreq(Fn *fn)
 	char *cold;
 	uint n, a;
 	int loop;
+	float run;
 
+	run = fn->start->weight > 0 ? fn->start->weight : 1;
 	cold = alloc(fn->nblk);
 	for (n=fn->nblk; n-->0;) {
 		b = fn->rpo[n];
-		cold[n] = b->jmp.type == Jhlt || b->cold
+		cold[n] = b->jmp.type == Jhlt || b->cold || b->weight == 0
 			|| (b->s1 && b->s1->id > n && cold[b->s1->id]
 			&& (!b->s2 || (b->s2->id > n && cold[b->s2->id])));
 		for (a=0; a<b->njtbl; a++)
@@ -621,6 +624,10 @@ fillfreq(Fn *fn)
 	for (n=0; n<fn->nblk; n++) {
 		b = fn->rpo[n];
 		b->freq = n == 0;
+		if (b->weight >= 0 && n) {
+			b->freq = b->weight / run;
+			continue;
+		}
 		loop = 0;
 		for (a=0; a<b->npred; a++) {
 			p = b->pred[a];

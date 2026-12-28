@@ -10,7 +10,7 @@ fi
 
 tmp=/tmp/qbe.$$
 
-# OBJ=1 tests the object output
+# OBJ=1 tests the object output, and SEED=n random weights of blocks
 drv=$tmp.c
 asm=$tmp.s
 asmref=$tmp.ref.s
@@ -19,6 +19,9 @@ out=$tmp.out
 if [ -n "${OBJ:-}" ]; then
 	asm=$tmp.o
 	bin="$bin -c"
+fi
+if [ -n "${SEED:-}" ]; then
+	bin="$bin -r $SEED"
 fi
 
 qemu_not_needed() {
@@ -186,7 +189,7 @@ once() {
 		return 1
 	fi
 
-	if test -x $binref
+	if test -x "$binref"
 	then
 		$binref -o $asmref $t 2>/dev/null
 	fi
