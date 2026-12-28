@@ -342,7 +342,8 @@ each edit is an anchor of its first token plus byte distances from it.
   `hd check` does; when that reports no error, write its pages, HTML and
   Markdown together (`selfhost/src/doc`). The driver does two jobs for it
   (`doc_job.rs`): the check, whose answer has the files, the units'
-  interfaces and the scopes, and the check of the examples. The page
+  interfaces and the scopes, and the check of the examples. The first is a role
+  of `check` (`check_cmd.rs`), or for std the job `doc`. The page
   templates are those of `doc-ui/`, whose [DESIGN.md](doc-ui/DESIGN.md)
   specifies the pages. The program reads the sources and each included file.
 - **`hd doc NAME`:** check the package the same way, then print one item,

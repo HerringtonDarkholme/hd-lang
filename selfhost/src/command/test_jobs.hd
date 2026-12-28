@@ -5,7 +5,6 @@
 ## | kind | holds | answer |
 ## | --- | --- | --- |
 ## | `hd` | | the path of the program `hd` |
-## | `test flags` | the number of a package's program | the [`Flags`] of its files |
 ## | `test programs` | a package, and how to build what of it ([`put_asked`]) | what each program is ([`Made`]) |
 ## | `test keep` | where to keep the programs that were built | nothing |
 ## | `test kept` | the same as `test programs`, and where an earlier run kept them | whether they are there |
@@ -21,10 +20,9 @@
 use pkg.command.basis.{Basis, Place, put_place}
 use pkg.command.compile.{Builds, as_written, asked, fault_of, job, put_engine, put_text, read_said}
 use pkg.command.denied.Needs
-use pkg.command.doc_tests.{Doc, DocLine, Flags, Read, put_reads, read_flags, read_reads}
+use pkg.command.doc_tests.{Doc, DocLine, Read, put_reads, read_reads}
 use pkg.command.engine.Engine
 use pkg.command.loaded.Package
-use pkg.command.words.Cap
 use pkg.deps.sources.Sources
 use pkg.diag.record.{Report, read_reports, write_reports}
 use pkg.diag.line_table.{LineTable, line_table}
@@ -33,7 +31,6 @@ use pkg.hash.xxh3.Hash128
 use pkg.host.Launcher
 use pkg.project.manifest.Grant
 use pkg.types.wire.{Reader, Writer, reader, writer}
-use std.fs.FsRead
 
 ## What a command line names, and how its test programs are built.
 pub struct Selection:
@@ -303,12 +300,6 @@ pub fn taken!(
     put_asked(&mut w, unit, selection, many, wanted)
     put_place(&mut w, place)
     asked!(w, flag)
-
-## The flags of the files of `unit`.
-pub fn flags!(unit: &Unit) -> Result[List[Flags], string] $ Launcher:
-    let mut w = job("test flags")
-    w.u64(unit.number)
-    asked!(w, fn(r): [for _ in 0..r.count() => read_flags(r)])
 
 ## Builds the programs that [`put_asked`] says, whose cases run next.
 pub fn make!(

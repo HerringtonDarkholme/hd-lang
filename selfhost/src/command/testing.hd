@@ -188,8 +188,8 @@ pub struct Compiler:
     ## The program that has a run's host providers.
     pub providers: (string?, string)? = .None
 
-# `exported` is its bytes, for a role that asks for it.
-fn write_ran(w: &mut Writer, ran: &Ran, exported: List[u8]?) -> void:
+## `exported` is its bytes, for a role that asks for it.
+pub fn write_ran(w: &mut Writer, ran: &Ran, exported: List[u8]?) -> void:
     put := fn(w: &mut Writer, texts: &List[string]):
         w.len(texts.len())
         for text in texts:
@@ -318,9 +318,12 @@ fn check_target(r: &mut Reader) -> string:
     let mut scopes: List[string] = []
     for _ in 0..r.count():
         scopes.push(names(r).join(","))
-    " $number(${scopes.join(" | ")})${flag(r, "documented")}"
+    " $number(${scopes.join(" | ")})"
 
-## The roles of a work of `check roles`, each as a line has it.
+fn check_texts(r: &mut Reader) -> List[string]:
+    [for _ in 0..r.count() => " ${r.str()}:${r.str().trim_end()}"]
+
+## The roles of a work of `check`, each as a line has it.
 fn check_work(r: &mut Reader) -> List[string]:
     target := r.u32()
     for _ in 0..r.count():
@@ -506,19 +509,21 @@ impl Compiler:
                         put_sections(&mut w, sections)
                         w.u64(7)
                 " $path${(if image: " image" else: "")}"
-            "check" =>
-                targets := [for _ in 0..r.count() => check_target(&mut r)]
-                texts := [for _ in 0..r.count() => " ${r.str()}:${r.str().trim_end()}"]
-                # A text that a job holds has no fault.
-                self.fixed = !texts.is_empty()
-                w.len(targets.len())
-                for _ in &targets:
+            "flags" =>
+                texts := check_texts(&mut r)
+                programs := [for _ in 0..r.count() => " ${r.u64()}(${names(&mut r).join(",")})"]
+                w.len(programs.len())
+                for _ in &programs:
                     w.len(self.flags.len())
                     for (file, flags) in &self.flags:
                         w.str(file)
                         w.u8(flags)
-                "${targets.join("")}${texts.join("")}"
-            "check roles" =>
+                "${programs.join("")}${texts.join("")}"
+            "check" =>
+                texts := check_texts(&mut r)
+                # A text that a job holds has no fault.
+                self.fixed = !texts.is_empty()
+                targets := [for _ in 0..r.count() => check_target(&mut r)]
                 _ := r.u32()
                 let mut roles: List[string] = []
                 for _ in 0..r.count():
@@ -532,7 +537,7 @@ impl Compiler:
                         &found,
                         self.exported.clone().filter(fn(_m): role.ends_with(" links"))
                     )
-                roles.join("")
+                "${targets.join("")}${texts.join("")}:${roles.join("")}"
             "digest" =>
                 path := r.str()
                 w.str(

@@ -35,10 +35,9 @@ pub(crate) fn answer(job: &[u8], desk: &Desk) -> Result<Vec<u8>, String> {
         .clone()?;
     let mut r = Reader::new(job);
     let answer = match r.str() {
-        "check" => check_cmd::targets(&mut r),
-        "check roles" => deep(check_cmd::roles, r.rest()),
+        "flags" => check_cmd::flags(&mut r),
+        "check" => deep(check_cmd::check, r.rest()),
         "test kept" => test_cmd::kept(&mut r),
-        "test flags" => test_cmd::flags(&mut r),
         "test programs" => deep(test_cmd::programs, r.rest()),
         "test keep" => test_cmd::keep(&mut r),
         "test classes" => test_cmd::classes(&mut r),
@@ -48,17 +47,11 @@ pub(crate) fn answer(job: &[u8], desk: &Desk) -> Result<Vec<u8>, String> {
         "tested" => test_run::tested(&mut r),
         "test source" => test_cmd::source(&mut r),
         "std" => whole(&r).and_then(|()| doc_job::std()),
-        "doc" => deep(
-            |mut r| {
-                let program = taken(&mut r)?;
-                whole(&r)?;
-                doc_job::checked(program)
-            },
-            r.rest(),
-        ),
+        "doc" => deep(|r| whole(&r).and_then(|()| doc_job::checked()), r.rest()),
         "examples" => {
+            let program = taken(&mut r)?;
             let texts: Vec<_> = (0..r.count()).map(|_| (r.str(), r.str())).collect();
-            whole(&r).and_then(|()| doc_job::examples(&texts))
+            whole(&r).and_then(|()| doc_job::examples(program, &texts))
         }
         "page-files" => whole(&r).map(|()| doc_job::page_files()),
         "analyze" => {

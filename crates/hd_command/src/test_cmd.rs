@@ -1,8 +1,7 @@
 //! The compiler's and the engines' half of `hd test`
 //! (`docs/compiler/engines-and-test-runner.md` §19): what the program `hd`
-//! asks for while its driver and engines are in Rust. One job says what a
-//! package's files hold, one builds the test programs that the program wants,
-//! two keep them for the next run and take them, and two say what names their
+//! asks for while its driver and engines are in Rust. One job
+//! builds the test programs that the program wants, two keep them for the next run and take them, and two say what names their
 //! panics.
 //! `test_run.rs` runs their cases. All else is hd's
 //! (`selfhost/src/command/{test_plan,test,test_run}.hd`); `test_jobs.hd` and
@@ -11,7 +10,7 @@
 #[cfg(test)]
 use std::path::Path;
 use std::path::PathBuf;
-use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Instant;
 
 use hd_base::wire::{Reader, Writer};
@@ -64,11 +63,6 @@ pub(crate) fn hd() -> Vec<u8> {
     out.str(&hd.to_string_lossy());
     out.bytes
 }
-
-/// The interfaces of the first build, across a workspace.
-///
-/// cost: each program still checks its own keys and runs its own cases.
-static REUSE: LazyLock<hd_driver::Reuse> = LazyLock::new(hd_driver::Reuse::default);
 
 /// The package that was built last, whose cases run.
 static PACKAGE: Mutex<Option<Arc<Package>>> = Mutex::new(None);
@@ -176,32 +170,6 @@ pub(crate) fn kept(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
         hold(asked, loaded.clone(), loaded, built);
     }
     Ok(vec![there.into()])
-}
-
-/// `test flags`: what each source file of a program holds, from its skim, read
-/// only for a changed file.
-pub(crate) fn flags(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
-    let program = crate::asked::loaded(crate::asked::number(r))?;
-    crate::asked::whole(r)?;
-    let store = crate::last_store();
-    let flags = hd_driver::source_flags(&program.package, &program.sources, &store);
-    crate::publish_last(store);
-    let mut out = Writer::default();
-    put_flags(&mut out, &flags);
-    Ok(out.bytes)
-}
-
-/// The flags of a package's files, as `Flags` of `doc_tests.hd` is read.
-pub(crate) fn put_flags(out: &mut Writer, flags: &[hd_driver::SourceFlags]) {
-    out.len_of(flags);
-    for file in flags {
-        out.str(&file.path);
-        let held = [file.tests_block, file.fences, file.doc_includes];
-        out.u8((0..)
-            .zip(held)
-            .map(|(bit, held)| u8::from(held) << bit)
-            .sum());
-    }
 }
 
 /// `test programs`: builds what the program `hd` wants of a package, whose
@@ -369,7 +337,7 @@ fn make(
     let local = hd_driver::Reuse::default();
     let mut packages = hd_driver::Packages {
         reuse: if asked.many {
-            Some(&REUSE)
+            Some(&*crate::check_cmd::REUSE)
         } else {
             (specs.len() > 1).then_some(&local)
         },
