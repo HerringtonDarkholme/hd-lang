@@ -39,6 +39,8 @@ static THREAD QbeSym *sym;
 static THREAD size_t nsym, capsym;
 static THREAD QbeRel *rel;
 static THREAD size_t nrel, caprel;
+static THREAD QbeLoc *loc;
+static THREAD size_t nloc, caploc;
 static THREAD Slot *tbl;  /* symbols by sort and id */
 static THREAD size_t captbl;
 
@@ -49,6 +51,7 @@ static THREAD size_t nfrag, capfrag;
 static THREAD uint *adr;  /* of the blocks */
 static THREAD size_t capadr;
 static THREAD size_t rel0; /* its first relocation */
+static THREAD size_t loc0; /* and location */
 
 static void *
 grow(void *p, size_t *cap, size_t n, size_t esz)
@@ -177,6 +180,14 @@ coderel(int off, int kind, uint32_t n, int64_t add)
 	addrel(QBE_TEXT, code.n + off, kind, n, add);
 }
 
+/* the code that follows is of line */
+void
+codeloc(uint line)
+{
+	loc = grow(loc, &caploc, nloc+1, sizeof *loc);
+	loc[nloc++] = (QbeLoc){.off = code.n, .loc = line};
+}
+
 static void
 addfrag(Frag f)
 {
@@ -299,6 +310,7 @@ objfnstart(Fn *fn)
 	code.n = 0;
 	nfrag = 0;
 	rel0 = nrel;
+	loc0 = nloc;
 	adr = grow(adr, &capadr, fn->nblk, sizeof *adr);
 }
 
@@ -310,7 +322,7 @@ objfnend(Fn *fn)
 	uint pos, len, n;
 	uint64_t off;
 	int32_t d;
-	size_t r;
+	size_t r, l;
 	uchar *p, *p0;
 
 	len = relax();
@@ -323,12 +335,15 @@ objfnend(Fn *fn)
 	p = p0 = t->p + off;
 	pos = 0;
 	r = rel0;
+	l = loc0;
 	for (f=frag;; f++) {
 		n = (f < frag+nfrag ? f->pos : code.n) - pos;
 		if (n)
 			memcpy(p, code.p + pos, n);
 		for (; r<nrel && rel[r].off<pos+n; r++)
 			rel[r].off += off + (p - p0) - pos;
+		for (; l<nloc && loc[l].off<pos+n; l++)
+			loc[l].off += off + (p - p0) - pos;
 		p += n;
 		pos += n;
 		if (f == frag+nfrag)
@@ -358,6 +373,7 @@ objfnend(Fn *fn)
 		}
 	}
 	assert(p == p0 + len);
+	nloc = l; /* none for the end */
 	t->n += len;
 	if (secalign[QBE_TEXT] < FnAlign)
 		secalign[QBE_TEXT] = FnAlign;
@@ -506,6 +522,7 @@ objstart()
 	}
 	nsym = 0;
 	nrel = 0;
+	nloc = 0;
 	if (captbl)
 		memset(tbl, 0, captbl * sizeof *tbl);
 }
@@ -515,7 +532,11 @@ objend(QbeObj *o)
 {
 	int s;
 
-	*o = (QbeObj){.sym = sym, .nsym = nsym, .rel = rel, .nrel = nrel};
+	*o = (QbeObj){
+		.sym = sym, .nsym = nsym,
+		.rel = rel, .nrel = nrel,
+		.loc = loc, .nloc = nloc,
+	};
 	for (s=0; s<QBE_NSEC; s++) {
 		o->sec[s] = s == QBE_BSS ? 0 : sec[s].p;
 		o->size[s] = sec[s].n;
@@ -534,16 +555,19 @@ objfree()
 	}
 	free(sym);
 	free(rel);
+	free(loc);
 	free(tbl);
 	free(code.p);
 	free(frag);
 	free(adr);
 	sym = 0;
 	rel = 0;
+	loc = 0;
 	tbl = 0;
 	frag = 0;
 	adr = 0;
 	code = (Buf){0};
+	caploc = nloc = 0;
 	capsym = caprel = captbl = capfrag = capadr = 0;
 	nsym = nrel = 0;
 }

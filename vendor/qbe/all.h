@@ -675,6 +675,7 @@ void coderel(int, int, uint32_t, int64_t);
 void codejmp(uint);
 void codejcc(int, uint);
 void codelbl(uint);
+void codeloc(uint);
 void codealign(void);
 
 /* elf.c */

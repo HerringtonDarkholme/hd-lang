@@ -32,6 +32,7 @@ enum {
 
 typedef struct QbeSym QbeSym;
 typedef struct QbeRel QbeRel;
+typedef struct QbeLoc QbeLoc;
 typedef struct QbeObj QbeObj;
 
 struct QbeSym {
@@ -50,14 +51,23 @@ struct QbeRel {
 	uint16_t kind;
 };
 
+/* The code from off in the text on is of `dbgloc loc`, up to the next
+ * one in the function. */
+struct QbeLoc {
+	uint32_t off;
+	uint32_t loc;
+};
+
 struct QbeObj {
 	unsigned char *sec[QBE_NSEC]; /* 0 for QBE_BSS */
 	uint64_t size[QBE_NSEC];
 	uint32_t align[QBE_NSEC];
 	QbeSym *sym;
 	QbeRel *rel;
+	QbeLoc *loc; /* in the order of off */
 	size_t nsym;
 	size_t nrel;
+	size_t nloc;
 };
 
 /* Compile a file of IL text.  il[len] must be 0.  target is a name

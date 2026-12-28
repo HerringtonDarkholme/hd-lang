@@ -796,6 +796,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "hd_engine"
+version = "0.0.16"
+dependencies = [
+ "cc",
+ "hd_testkit",
+ "libc",
+ "rayon",
+ "rustix",
+ "wasm-encoder 0.261.0",
+ "wasmparser 0.261.0",
+]
+
+[[package]]
 name = "hd_features"
 version = "0.0.0"
 dependencies = [
