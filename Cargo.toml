@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/hd_base", "crates/hd_project", "crates/hd_host_abi", "crates/hd_run", "crates/hd_run_wasmtime", "crates/hd_cache", "crates/hd_driver", "crates/hd_web", "crates/hd_wat", "crates/hd_features", "crates/hd_testkit", "crates/hd_stages", "crates/hd_stages_code", "crates/hd_native", "crates/hd_engine", "crates/hd_stages_wasmtime", "crates/hd_command", "crates/hd-lang"]
+members = ["crates/hd_base", "crates/hd_project", "crates/hd_host_abi", "crates/hd_run", "crates/hd_run_wasmtime", "crates/hd_run_native", "crates/hd_cache", "crates/hd_driver", "crates/hd_web", "crates/hd_wat", "crates/hd_features", "crates/hd_testkit", "crates/hd_stages", "crates/hd_stages_code", "crates/hd_native", "crates/hd_engine", "crates/hd_stages_wasmtime", "crates/hd_command", "crates/hd-lang"]
 # wasmtime and cranelift are most of a cold build, so plain `cargo build`,
 # `cargo test` and `cargo clippy` leave `hd_run_wasmtime` and
 # `hd_stages_wasmtime` out. `--workspace` or `--features wasmtime` brings
@@ -32,6 +32,7 @@ hd_base = { path = "crates/hd_base", version = "=0.0.16" }
 hd_project = { path = "crates/hd_project", version = "=0.0.16" }
 hd_host_abi = { path = "crates/hd_host_abi", version = "=0.0.16" }
 hd_run = { path = "crates/hd_run", version = "=0.0.16" }
+hd_run_native = { path = "crates/hd_run_native", version = "=0.0.16" }
 hd_run_wasmtime = { path = "crates/hd_run_wasmtime", version = "=0.0.16" }
 hd_cache = { path = "crates/hd_cache", version = "=0.0.16" }
 hd_driver = { path = "crates/hd_driver", version = "=0.0.16" }

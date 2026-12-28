@@ -132,6 +132,9 @@ impl Config {
     }
 
     no_choice! {
+        wasm_gc(on: bool);
+        wasm_multi_value(on: bool);
+        wasm_bulk_memory(on: bool);
         wasm_threads(on: bool);
         shared_memory(on: bool);
         wasm_extended_const(on: bool);

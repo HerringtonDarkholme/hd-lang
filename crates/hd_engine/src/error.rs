@@ -31,6 +31,27 @@ impl fmt::Display for Message {
 
 impl std::error::Error for Message {}
 
+/// An allocation of the engine's own that failed.
+#[derive(Clone, Copy, Debug)]
+pub struct OutOfMemory {
+    bytes: usize,
+}
+
+impl OutOfMemory {
+    #[must_use]
+    pub fn new(bytes: usize) -> OutOfMemory {
+        OutOfMemory { bytes }
+    }
+}
+
+impl fmt::Display for OutOfMemory {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "out of memory (failed to allocate {} bytes)", self.bytes)
+    }
+}
+
+impl std::error::Error for OutOfMemory {}
+
 impl Error {
     pub fn new(error: impl std::error::Error + Send + Sync + 'static) -> Error {
         Error(Box::new(Parts {

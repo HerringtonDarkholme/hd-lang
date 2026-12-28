@@ -22,6 +22,7 @@ pub mod layout;
 mod linker;
 mod map;
 mod memory;
+mod profile;
 mod signal;
 mod store;
 mod switch;
@@ -35,10 +36,11 @@ pub use engine::{
     CacheStore, Config, Engine, Inlining, InstanceAllocationStrategy, OptLevel,
     PoolingAllocationConfig, ProfilingStrategy,
 };
-pub use error::{Error, Result};
+pub use error::{Error, OutOfMemory, Result};
 pub use instance::{Export, Extern, Global, Instance, Memory, MemoryAccessError, Table};
 pub use linker::{InstancePre, Linker};
 pub use memory::{SharedMemory, WaitResult};
+pub use profile::GuestProfiler;
 pub use store::{
     AsContext, AsContextMut, Caller, Store, StoreContext, StoreContextMut, UpdateDeadline,
 };

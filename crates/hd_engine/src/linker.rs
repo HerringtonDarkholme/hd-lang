@@ -101,11 +101,14 @@ impl<T: 'static> Linker<T> {
     }
 
     /// What a name is defined as.
-    pub fn get(&self, mut store: impl AsContextMut<Data = T>, module: &str, name: &str) -> Option<Extern> {
-        Some(match self.names.get(module)?.get(name)? {
-            Given::Extern(value) => value.clone(),
-            Given::Host(func) => Extern::Func(Func::of(store.as_context_mut().0, Arc::clone(func))),
-        })
+    pub fn get(&self, mut store: impl AsContextMut<Data = T>, module: &str, name: &str) -> Result<Extern> {
+        match self.names.get(module).and_then(|names| names.get(name)) {
+            Some(Given::Extern(value)) => Ok(value.clone()),
+            Some(Given::Host(func)) => {
+                Ok(Extern::Func(Func::of(store.as_context_mut().0, Arc::clone(func))))
+            }
+            None => Err(Error::msg(format!("`{module}::{name}` has not been defined"))),
+        }
     }
 
     /// Finds the imports of `module` once for all its instances.

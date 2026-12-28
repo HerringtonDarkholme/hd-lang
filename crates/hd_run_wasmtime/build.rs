@@ -5,5 +5,5 @@ fn main() {
         "cargo::rustc-env=HD_TARGET_TRIPLE={}",
         std::env::var("TARGET").expect("TARGET")
     );
-    println!("cargo::rerun-if-changed=build.rs");
+    println!("cargo::rerun-if-env-changed=TARGET");
 }
