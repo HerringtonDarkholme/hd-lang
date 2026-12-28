@@ -1,0 +1,135 @@
+# comparisons of one value with constants, one after the other: a table, which
+# has holes, a repeated constant, targets with phis, and one target twice
+
+export
+function w $pick(w %x, w %y) {
+@start
+	%c0 =w ceqw %x, 40
+	jnz %c0, @a, @t1
+@t1
+	%c1 =w cnew %x, 38
+	jnz %c1, @t2, @b
+@t2
+	%c2 =w ceqw %x, 41
+	jnz %c2, @join, @t3
+@t3
+	%c3 =w ceqw %x, 45
+	jnz %c3, @join, @t4
+@t4
+	%c4 =w ceqw %x, 38
+	jnz %c4, @never, @t5
+@t5
+	%c5 =w ceqw %x, 50
+	jnz %c5, @a, @t6
+@t6
+	%c6 =w ceqw %x, 43
+	jnz %c6, @c, @t7
+@t7
+	%c7 =w ceqw %x, 44
+	jnz %c7, @join, @def
+@a
+	%r1 =w add %y, 1
+	jmp @join
+@b
+	%r2 =w mul %y, 3
+	jmp @join
+@c
+	%r3 =w sub 0, %y
+	jmp @join
+@never
+	ret 99
+@def
+	%d =w phi @t7 77
+	jmp @join
+@join
+	%r =w phi @a %r1, @b %r2, @c %r3, @def %d, @t2 %y, @t3 5, @t7 6
+	ret %r
+}
+
+# from 0 to the end of the negative numbers, and a loop
+export
+function w $kinds(l %p, w %n) {
+@start
+@head
+	%i =w phi @start 0, @next %i1
+	%s =w phi @start 0, @next %s1
+	%m =w csltw %i, %n
+	jnz %m, @body, @end
+@body
+	%o =l extsw %i
+	%q =l add %p, %o
+	%k =w loadsb %q
+	jnz %k, @k1, @zero
+@k1
+	%c1 =w ceqw %k, 4294967295
+	jnz %c1, @one, @k2
+@k2
+	%c2 =w ceqw %k, 4294967294
+	jnz %c2, @two, @k3
+@k3
+	%c3 =w ceqw %k, 1
+	jnz %c3, @one, @k4
+@k4
+	%c4 =w ceqw %k, 2
+	jnz %c4, @two, @k5
+@k5
+	%c5 =w ceqw %k, 3
+	jnz %c5, @next, @k6
+@k6
+	%c6 =w ceqw %k, 5
+	jnz %c6, @two, @k7
+@k7
+	%c7 =w ceqw %k, 6
+	jnz %c7, @one, @next
+@zero
+	jmp @next
+@one
+	jmp @next
+@two
+	%w =w mul %s, 2
+	jmp @next
+@next
+	%a =w phi @k5 1000, @k7 1, @zero 0, @one 10, @two %w
+	%s1 =w add %s, %a
+	%i1 =w add %i, 1
+	jmp @head
+@end
+	ret %s
+}
+
+# >>> driver
+# #include <assert.h>
+# extern unsigned pick(unsigned, unsigned);
+# extern int kinds(signed char *, int);
+# static unsigned slow(unsigned x, unsigned y) {
+# 	switch (x) {
+# 	case 40: case 50: return y + 1;
+# 	case 38: return y * 3;
+# 	case 41: return y;
+# 	case 45: return 5;
+# 	case 43: return -y;
+# 	case 44: return 6;
+# 	}
+# 	return 77;
+# }
+# int main(void) {
+# 	unsigned x;
+# 	int i, v, s;
+# 	signed char a[256];
+# 	for (x=0; x<100; x++)
+# 		assert(pick(x, 9) == slow(x, 9));
+# 	assert(pick(-1, 9) == 77 && pick(0x80000028, 9) == 77);
+# 	for (i=0; i<256; i++)
+# 		a[i] = i % 23 - 11;
+# 	for (i=s=0; i<256; i++) {
+# 		v = a[i];
+# 		s += v == 0 ? 0 : v == -1 || v == 1 || v == 6 ? 10
+# 			: v == -2 || v == 2 || v == 5 ? s * 2
+# 			: v == 3 ? 1000 : 1;
+# 		s &= 0xffffff;
+# 		if (i < 14)
+# 			assert(kinds(a, i+1) == s);
+# 	}
+# 	return 0;
+# }
+# <<<
