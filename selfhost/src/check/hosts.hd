@@ -201,11 +201,11 @@ fn below(module: string, name: string) -> string:
     if module == "" || name == "": "$module$name" else: "$module.$name"
 
 tests:
-    fn package(listed: List[(string, u32)]) -> Package:
-        Package { number: 0, root: "app", manifest: "hd.toml", line: 4, listed }
+    fn package(listed: List[(string, u32)], number: u32 = 0) -> Package:
+        Package { number, root: "app", manifest: "hd.toml", line: 4, listed }
 
-    fn file(module: string, number: u32, text: string) -> File:
-        File { package: 0, module, file: number, name: "src/$module.hd", text }
+    fn file(module: string, number: u32, text: string, package: u32 = 0) -> File:
+        File { package, module, file: number, name: "src/$module.hd", text }
 
     fn messages(packages: List[Package], files: List[File]) -> List[string]:
         [for t in disagreements(&packages, &files) => "${t.file} ${t.lo}..${t.hi} ${t.message}"]
@@ -248,6 +248,27 @@ tests:
         )
         assert_equal(messages(packages(), [file("io", 7, "")]), ["7 0..0 $told src/io.hd; $fix"])
         assert_equal(messages(packages(), []), ["$NO_FILE 0..0 $told app.io; $fix"])
+
+    it("a trait is listed by its name in the program, whatever its letters"):
+        source := "@host\npub trait `type`: pass\n\n@host\npub trait Σurface: pass\n"
+        listed := package([("server.type", 5), ("server.Σurface", 6)])
+        assert_equal(messages([listed], [file("server", 7, source)]), [])
+
+    it("an import or another item of its name is no trait of the module"):
+        for source in ["use std.console.Console as Clock\n", "pub struct Clock: pass\n"]:
+            told := messages([package([("io.Clock", 5)])], [file("io", 7, source)])
+            assert_equal(told.len(), 1, source)
+            assert(told[0].contains("host trait `io.Clock` is listed at hd.toml:5"), told[0])
+
+    it("another package of the same name marks no trait of this one"):
+        packages := [package([("io.Clock", 5)]), package([("io.Clock", 5)], number=1)]
+        files := [
+            file("io", 7, "@host\npub trait Clock: pass\n"),
+            file("io", 8, "pub trait Clock: pass\n", package=1),
+        ]
+        told := messages(packages, files)
+        assert_equal(told.len(), 1)
+        assert(told[0].starts_with("8 10..15 host trait `io.Clock` is listed"), told[0])
 
     it("a file that the build leaves out marks a listed trait"):
         source := "@host\npub trait Clock: pass\n"

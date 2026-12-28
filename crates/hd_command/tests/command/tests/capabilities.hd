@@ -1,0 +1,99 @@
+## The capabilities that the entry points of a package need and its manifest does not
+## list (`cli.cap.total.needs`): each `main` that an executable names, each test and
+## each task, from a check and from a stored one. The texts of the reports and their
+## fixes are `selfhost/src/check/ungranted.hd`, and what `hd check --fix` makes of
+## them is conformance (`cli/cap-*`).
+use pkg.checked.package
+use pkg.program
+use std.encoding.Deserialize
+use std.encoding.json.decode
+use std.fs.FsRead
+
+fn part!(name: string) -> string $ FsRead:
+    program!("capabilities/$name.hd")
+
+# A report of a check.
+@derive(Deserialize)
+struct Report:
+    file: string
+    line: usize
+    column: usize
+    message: string
+
+# The place of a report, and what it says up to the tables of the manifest.
+fn need(line: string) -> (string, string):
+    report := decode::[Report](line).expect(line)
+    let (needs, _) = report.message.split_once(", but ").expect(line)
+    ("${report.file}:${report.line}:${report.column}", needs)
+
+# A library's `main` is no entry point. A trait `Process` of the package is not std's.
+it("names each need of an entry point, cold and warm"):
+    named := [for name in [
+        "main", "private", "named",
+    ] => "\n[[executable]]\nname = \"$name\"\nmodule = \"$name\"\n"].join("")
+    given := package!(
+        [
+            ("src/main.hd", part!("process_main")),
+            ("src/private.hd", part!("private_main")),
+            ("src/named.hd", part!("process_trait_main")),
+            ("src/lib.hd", part!("library_main")),
+            ("tests/one.hd", part!("console_test")),
+            ("tasks/report.hd", "println(\"report\")\n"),
+        ],
+        manifest="$named\n[host]\n\"named.Process\" = \"provider.mjs\"\n",
+    )
+    cold := given.check!(["--all"])
+    needs := [for line in cold.reports.lines() => need(line)]
+    assert_equal(
+        needs,
+        [
+            ("src/main.hd:2:23", "`main` requires `Process` in `$ Process`"),
+            ("src/named.hd:4:23", "`main` requires `pkg.named.Process` in `$ Process`"),
+            ("src/private.hd:2:19", "`main` requires `Process` in `$ Process`"),
+            ("tasks/report.hd:1:1", "the task requires `Console`"),
+            ("tests/one.hd:1:1", "test `needs console` requires `Console`"),
+        ],
+    )
+    assert(cold.codes().all(fn(code): code == "missing-capability"), cold.reports)
+    assert_equal(given.checks_nothing!(["--all"]), cold.reports)
+
+# A task's own provider is a grant to what it calls below, and a closure needs
+# something where it is called.
+it("tells the clock that a task provides from the host's, cold and warm"):
+    let mut files = []
+    now := "\n_ := now()\n"
+    for (name, more) in [
+        ("clock_trait_method", ""),
+        ("clock_with_spread", ""),
+        ("clock_with_spread", now),
+        ("clock_with_local", ""),
+        ("clock_with_local", now),
+        ("clock_use", ""),
+        ("clock_action_called", ""),
+        ("clock_action_unused", ""),
+    ]:
+        end := if more == "": "" else: "_and_now"
+        files.push(("tasks/$name$end.hd", part!(name) + more))
+    given := package!(files)
+    cold := given.check!(["--all"])
+    for line in cold.reports.lines():
+        assert_equal(need(line)._1, "the task requires `Clock`")
+    assert_equal(
+        cold.files(),
+        [
+            "tasks/clock_action_called.hd",
+            "tasks/clock_trait_method.hd",
+            "tasks/clock_use.hd",
+            "tasks/clock_with_local_and_now.hd",
+            "tasks/clock_with_spread_and_now.hd",
+        ],
+    )
+    assert_equal(given.checks_nothing!(["--all"]), cold.reports)
+
+# A module with a `main` is no script, so its statements have no row.
+it("gives no capability to the statements beside a task's main"):
+    given := package!(
+        [("tasks/probe.hd", "println(\"unlisted\")\n\npub fn main() -> void: pass\n")],
+    )
+    for _ in 0..2:
+        assert_equal(given.check_again!(["--all"]).codes(), ["missing-requirement"])

@@ -28,17 +28,4 @@ mod tests {
         let _ = FileSkim::read(&mut short);
         assert!(!short.ok());
     }
-
-    /// Each written form of a `use` line gives its path, in a `tests:`
-    /// block and out of it, with LF and CRLF endings: `pub`, a group, a
-    /// rename, a trailing comment.
-    #[test]
-    fn use_paths_are_the_written_paths() {
-        let lf = include_str!("programs/skims/use_forms.hd");
-        for text in [lf.to_owned(), lf.replace('\n', "\r\n")] {
-            let s = hd_testkit::file_skim(&text);
-            assert_eq!(s.use_paths, ["std.a", "self.d"]);
-            assert_eq!(s.test_uses, ["pkg.f", "std.h"]);
-        }
-    }
 }

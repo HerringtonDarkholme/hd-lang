@@ -2,10 +2,12 @@
 ## what it stores and what it reports. The orders that no command can choose, of
 ## one thread's tasks and of a hash table, are `task_orders.rs` of `hd_driver`,
 ## which builds some of these programs.
-use pkg.cached.{ANY, CHECK, DEPFILES, Kept, LINK}
+use pkg.cached.{ANY, CHECK, DEPFILES, Kept, LINK, forge, linked}
 use pkg.checked.{Package, package}
 use pkg.{checkout, exits, program}
-use std.fs.{FsRead, read_text}
+use std.fs.{FsRead, FsWrite, read_text}
+use std.host.Env
+use std.process.Process
 use std.time.minutes
 
 let JOBS: List[string] = ["1", "2", "4", "8"]
@@ -105,6 +107,85 @@ it("builds the same programs on any number of threads", timeout=10minutes):
             # The records of a run hold its folder.
             if !key.starts_with("$DEPFILES ") && !key.starts_with("$LINK "):
                 assert(left.get(key) == .Some(entry), "the entry $key, $jobs jobs")
+
+# 256 structs that no two count alike: more functions that count a struct's fields than
+# one request makes when there are threads for two.
+fn shims() -> string:
+    let mut types = ""
+    let mut main = "pub fn main() -> void:\n    let mut n: usize = 0\n"
+    for k in 0..256:
+        let (mut fields, mut values) = ("", "")
+        for bit in 0..8:
+            let (type_, value) = if k >> u32(bit) & 1 == 0: ("u32", "1") else: ("string", "s")
+            fields += "    f$bit: $type_\n"
+            values += "f$bit: $value, "
+        types += "struct S$k:\n$fields    last: string\n\n"
+        types += "fn made$k(s: string) -> List[S$k]:\n    [S$k { ${values}last: s }]\n\n"
+        main += "    n += made$k(\"\$n\").len()\n"
+    types + main + "    if n != 256:\n        panic(\"\$n\")\n"
+
+# A release build owns and inlines one level of the calls at a time, on the threads that
+# it has, std's functions too, and so each cache here starts with nothing of std. The
+# programs have recursive components, generic instances and the vtables of trait objects.
+it("owns and inlines the same on any number of threads", timeout=15minutes):
+    bench := checkout!().join("bench")
+    read := fn!(path: string): read_text!(bench.join(path)).expect(path)
+    programs := ["main", "dyn_iter", "shims"]
+    named := programs.map(fn(name): "\n[[executable]]\nname = \"$name\"\nmodule = \"$name\"\n")
+        .join("")
+    given := package!(
+        [
+            ("src/main.hd", read!("compile/json-decode/main.hd")),
+            ("src/types20.hd", read!("compile/json-decode/types20.hd")),
+            ("src/dyn_iter.hd", read!("programs/dyn-iter/main.hd")),
+            ("src/shims.hd", shims()),
+        ],
+        manifest="\n[capabilities]\nConsole = true\nClock = true\n$named",
+    )
+    let mut made: List[List[List[u8]]] = []
+    for jobs in ["1", "8"]:
+        apart := given.apart!("jobs$jobs")
+        let mut built: List[List[u8]] = []
+        for (args, folder) in [(["build"], "debug"), (["build", "--release"], "release")]:
+            exits(&apart.at.hd!([args..., "--jobs", jobs]), 0)
+            for name in &programs:
+                built.push(apart.at.bytes!("build/$folder/$name.wasm"))
+        made.push(built)
+    for (k, (one, eight)) in made[0].iter().zip(&made[1]).enumerate():
+        assert(one == eight, "program $k: ${programs[k % 3]}, first in debug builds")
+
+# Whether a call writes follows from the program, never from how far the walk over the
+# calls got (#3037). The inliner meets a callee of each of these suites that only reads
+# before the walk has its facts, and in the cache of a build before, it has them early.
+it("inlines a call that only reads the same on any number of threads", timeout=15minutes):
+    suites := checkout!().join("spec/conformance/std")
+    names := [
+        "collections/set/set-collect",
+        "json/typed-json/union-serde",
+        "serde/map-keys/serde-skip",
+    ]
+    for (k, suite) in names.into_iter().enumerate():
+        source := read_text!(suites.join("$suite.hd")).expect(suite)
+        given := package!([("src/main.hd", source)])
+        let mut made: List[List[List[u8]]] = []
+        let mut places: List[Package] = []
+        for jobs in ["1", "8"]:
+            apart := given.apart!("suite$k.jobs$jobs")
+            made.push(tested!(&apart, jobs))
+            places.push(apart)
+        assert(made[0] == made[1], "$suite, eight threads")
+        for (apart, jobs) in places.iter().zip(["8", "1"]):
+            assert(forge!(apart.at.cache, LINK) > 0)
+            assert(tested!(apart, jobs) == made[0], "$suite, $jobs threads after a build")
+
+# The program that `hd test --release` makes of a package on `jobs` threads.
+fn tested!(given: &Package, jobs: string) -> List[List[u8]] $ Env + FsRead + FsWrite + Process:
+    seen := Kept::after!(given.at.cache)
+    exits(&given.at.hd!(["test", "--release", "--jobs", jobs]), 0)
+    # The cache is this package's alone, and a release build need not name it.
+    let mut programs = linked!(seen, given.at.cache, "")
+    assert_equal(programs.len(), 1)
+    programs.remove(0)
 
 # `a` and `b` ask which type `Receiver` can pick, with the same traits in scope.
 # Only what `a` reaches has `impl Pick[Product] for Receiver`, which its unit owns

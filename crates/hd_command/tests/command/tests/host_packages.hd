@@ -1,0 +1,207 @@
+## What a build gives a host for the traits that its packages bind
+## (`cli.host.package`): the bindings beside the module, by the types, the methods
+## and the version of each, and the instructions of the engine that runs the
+## provider. What a provider then does is conformance (`cli/host-binding-*`), and
+## what the host makes of it is `host/package-providers.test.ts`.
+use pkg.cached.{CHECK, Kept, linked}
+use pkg.checked.{own_name, package}
+use pkg.wasm.each_op
+use pkg.world.{Files, World, needing, world}
+use pkg.{checkout, exits, program, wasmtime}
+use std.fs.{FsRead, FsWrite, canonicalize, read_text}
+use std.host.Env
+use std.process.Process
+use std.time.minutes
+
+# The lines of the bindings `text` that hold one of `words`, without what the
+# identity of a local package makes of its folder.
+fn lines_of(text: string, words: List[string]) -> List[string]:
+    [for line in text.lines() if words.any(fn(word): line.contains(*word)) =>
+    line.trim()]
+
+# What a program of a package of its own gives a host, and what a host then does with
+# it (`scripts/host_packages.ts`): the types of each value, a private one's too, the
+# methods of a base trait, and a handle, whose last reference in hd drops the
+# binding.
+it("gives the bindings of a trait its types and its methods", timeout=3minutes):
+    programs := ["values", "handles"]
+    named := [for name in &programs => "\n[[executable]]\nname = \"$name\"\nmodule = \"$name\"\n"]
+    grants := [for name in &programs => "\"pkg.$name.Server\" = true\n"].join("")
+    listed := [for name in &programs => "\"$name.Server\" = \"provider.ts\"\n"].join("")
+    given := package!(
+        [
+            ("src/values.hd", program!("host_packages/values.hd")),
+            ("src/handles.hd", program!("host_packages/handles.hd")),
+            ("provider.ts", "export default {};\n"),
+        ],
+        manifest="${named.join("")}\n[capabilities]\nConsole = true\n$grants\n[host]\n$listed",
+    )
+    let mut made: List[(List[u8], string)] = []
+    for _ in 0..2:
+        exits(&given.at.hd!(["build", "--engine", "node"]), 0)
+        for name in &programs:
+            made.push(
+                (
+                    given.at.bytes!("build/debug/$name.wasm"),
+                    given.at.read!("build/debug/$name.host.mjs"),
+                ),
+            )
+    # A build of what is stored gives the same.
+    assert(made[0] == made[2] && made[1] == made[3])
+    values := made[0]._1
+    assert_equal(
+        lines_of(values, ["{ name: "]),
+        [
+            "{ name: \"ready\", member: \"ready\", wait: \"never\", params: [runtime.record([[\"text\",runtime.str],[\"count\",runtime.int(64,false)]])], result: runtime.record([[\"text\",runtime.str],[\"count\",runtime.int(64,false)]]) },",
+            "{ name: \"secret\", member: \"secret\", wait: \"never\", params: [runtime.json], result: runtime.json },",
+            "{ name: \"custom\", member: \"custom\", wait: \"never\", params: [runtime.json], result: runtime.json },",
+            "{ name: \"wait\", member: \"wait\", wait: \"may\", params: [], result: runtime.result(runtime.str,runtime.enumeration([[\"Broken\",[[\"reason\",runtime.str]]]])) },",
+        ],
+    )
+    handles := made[1]._1
+    methods := lines_of(handles, ["{ name: "])
+    assert_equal(methods.len(), 4)
+    for (method, parts) in [
+        (0, ["name: \"next\"", "wait: \"may\""]),
+        (1, ["/ops.AsyncDisposable::dispose\", member: \"dispose\""]),
+        (2, ["name: \"open\"", "result: runtime.handle("]),
+        (3, ["/handles.Base::echo\", member: \"echo\"", "params: [runtime.str]"]),
+    ]:
+        for part in parts:
+            assert(methods[method].contains(part), "$part in ${methods[method]}")
+    interfaces := lines_of(handles, ["trait_path: "])
+    assert(interfaces[0].contains("\"handles.Events\" }"), interfaces[0])
+    assert(interfaces[0].contains("handle: true"), interfaces[0])
+    assert(interfaces[1].contains("\"handles.Server\" }"), interfaces[1])
+    assert(interfaces[1].contains("handle: false"), interfaces[1])
+    # No binding holds the folder of the package.
+    assert(!handles.contains(given.at.root.to_string()), handles)
+
+    at := checkout!()
+    script := at.join("crates/hd_command/tests/command/scripts/host_packages.ts")
+    core := canonicalize!(at.join("host/core.ts")).expect("the host").to_string()
+    for name in &programs:
+        out := given.at.root.join("build/debug/$name").to_string()
+        ran := given.at.through!("node", [script.to_string(), name.clone(), core, out])
+            .run!()
+            .expect("node")
+        assert_equal((ran.status, ran.stdout), (0, "drove $name\n"), ran.stderr)
+
+# The program reaches the trait by another name, through a package that only
+# re-exports it.
+it("names a trait by the package that owns it, and its version", timeout=3minutes):
+    on := world!()
+    sdk := fn!() -> Files $ FsRead:
+        [
+            ("hd.toml", needing("sdk", "") + "\n[host]\n\"Server\" = \"provider.mjs\"\n"),
+            ("provider.mjs", "export default { read: (text) => text };\n"),
+            ("src/lib.hd", program!("host_packages/sdk.hd")),
+        ]
+    on.remote!("sdk", [("v1.2.3", sdk!()), ("v1.2.4", sdk!())])
+    let mut made: List[(List[u8], string)] = []
+    for version in ["1.2.3", "1.2.4"]:
+        on.package!(
+            "wrapper",
+            [
+                ("hd.toml", needing("wrapper", "real = \"github.com/acme/sdk@$version\"\n")),
+                ("src/lib.hd", "pub use dep.real.{Server as Service}\n"),
+            ],
+        )
+        on.package!(
+            "app",
+            [
+                (
+                    "hd.toml",
+                    needing("app", "wrap = { path = \"../wrapper\" }\n")
+                        .replace(
+                            "Console = true\n",
+                            "Console = true\n\"dep.wrap.Service\" = true\n",
+                        ),
+                ),
+                ("src/main.hd", program!("host_packages/alias.hd")),
+            ],
+        )
+        _ := on.passes!("app", ["fetch"])
+        _ := on.passes!("app", ["build", "--engine", "node"])
+        host := on.read!("app/build/debug/app.host.mjs")
+        lines := lines_of(host, ["trait_path: "])
+        assert_equal(lines.len(), 1)
+        line := lines[0]
+        identity := "package: \"github.com/acme/sdk\", version: \"$version\", trait_path: \"Server\""
+        assert(line.contains(identity), line)
+        assert(line.contains("selectors: Object.freeze([\"dep.wrap.Service\"])"), line)
+        let (_, rest) = line.split_once("module: \"").expect(line)
+        let (module, _) = rest.split_once("\"").expect(line)
+        assert(module.starts_with("hd:pkg:"), module)
+        made.push((on.at.bytes!("app/build/debug/app.wasm"), module))
+    assert(made[0]._0 != made[1]._0 && made[0]._1 != made[1]._1, debug(&made[1]._1))
+
+# `hd run` starts a program on the engine of its providers: Node for JavaScript, which
+# takes the instructions that every engine has, and Wasmtime for C. A module that
+# `hd build` leaves is for any engine, and has the bytes of the first. Nothing is checked
+# again but for another provider, and nothing linked for a program that is stored.
+it("chooses the instructions by the engine of the provider", timeout=3minutes):
+    wasmtime()
+    cases := checkout!().join("spec/conformance/cli/widening-product-portable-host")
+    given := package!(
+        [
+            ("src/main.hd", read_text!(cases.join("src/main.hd")).expect("the program")),
+            ("provider.ts", read_text!(cases.join("provider.ts")).expect("the provider")),
+        ],
+        manifest="""
+        [capabilities]
+        Console = true
+        "pkg.main.Server" = true
+
+        [host]
+        "main.Server" = "provider.ts"
+        """,
+    )
+    let mut portable: List[List[u8]] = []
+    script := "\"provider.ts\""
+    for (command, provider, links, checks, wide) in [
+        ("run", script, true, true, 0usize),
+        ("build", script, true, false, 0),
+        ("run", script, false, false, 0),
+        ("run", "{ c = \"hd_server\" }", true, true, 1),
+    ]:
+        manifest := given.at.read!("hd.toml")
+        let (before, _) = manifest.split_once("\"main.Server\" = ").expect(manifest)
+        given.at.write!([("hd.toml", "$before\"main.Server\" = $provider\n")])
+        seen := Kept::after!(given.at.cache)
+        ran := given.at.hd!([command])
+        # There is no such library.
+        exits(&ran, if wide == 0: 0 else: 101)
+        checked := !given.kept!(seen.clone(), CHECK).is_empty()
+        assert_equal(checked, checks, "$command with $provider")
+        # The program as it was linked, and as the host of its engine takes it.
+        modules := [for program in linked!(seen, given.at.cache, own_name(&given.at)) => program[
+            0
+        ].clone()]
+        for module in &modules:
+            let found: usize = 0
+            # i64.mul_wide_u
+            each_op(module, fn(_k, op):
+                if op.code == 0xFC16:
+                    found += 1
+            )
+            assert_equal(found, wide, "$command with $provider")
+        assert_equal(!modules.is_empty(), links, "$command with $provider")
+        if portable.is_empty():
+            portable = modules
+        else if wide == 0:
+            assert(modules.all(fn(module): portable.contains(module)), "$command has another")
+
+it("reports a trait that the manifest lists no more"):
+    given := package!(
+        [("src/server.hd", "@host\npub trait Server:\n    fn read(&self) -> string\n")],
+    )
+    own := given.at.read!("hd.toml")
+    given.at.write!([("hd.toml", own + "\n[host]\n\"server.Server\" = \"provider.ts\"\n")])
+    assert_equal(given.check_again!().codes(), [])
+    assert_equal(given.checks_nothing!(), "")
+    given.at.write!([("hd.toml", own)])
+    did := given.check_again!()
+    assert_equal(did.codes(), ["invalid-manifest"])
+    assert_equal(did.files(), ["src/server.hd"])
+    assert(did.reports.contains("server.Server"), did.reports)
