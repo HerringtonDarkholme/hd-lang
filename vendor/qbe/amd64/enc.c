@@ -33,6 +33,8 @@ enum Form {
 	FSseR,  /* op xmm, r */
 	FCvt,   /* op r/m, xmm; the size is that of the source */
 	FCall,
+	FVex,   /* op r/m, vvvv, r */
+	FVexUn, /* op r/m, vvvv, group opc of the reg field */
 };
 
 struct Mn {
@@ -75,6 +77,7 @@ static const Mn mns[] = {
 	{"movzwq", FExt, .map=1, .opc=0xb7, .sz=2, .w=1},
 	{"lzcnt", FRm, 0xf3, 1, 0xbd}, {"tzcnt", FRm, 0xf3, 1, 0xbc},
 	{"popcnt", FRm, 0xf3, 1, 0xb8},
+	{"andn", FVex, .map=2, .opc=0xf2}, {"blsr", FVexUn, .map=2, .opc=0xf3, .ext=1},
 #define CC(s, n) \
 	{"set" s, FSet, .map=1, .opc=0x90+n}, \
 	{"cmov" s, FRm, .map=1, .opc=0x40+n},
@@ -423,13 +426,14 @@ struct Enc {
 	uchar pfx, map, opc;
 	uchar w;    /* rex.w */
 	uchar byte; /* mask of the byte registers: 1 r/m, 2 reg */
+	uchar vex;  /* 1 + the register of vex.vvvv, or 0 */
 	uchar nimm; /* bytes of the immediate: 0, 1, 2 or 4 */
 	int64_t imm;
 	uchar irel; /* relocation of the immediate */
 	uint32_t isym;
 };
 
-/* [fs] [pfx] [rex] opcode modrm [sib] [disp] [imm] */
+/* [fs] [pfx] [rex] or [fs] vex, then opcode modrm [sib] [disp] [imm] */
 static void
 encode(Enc *c, uint reg, Opd *x)
 {
@@ -450,6 +454,14 @@ encode(Enc *c, uint reg, Opd *x)
 			rex |= x->base >> 3;
 	} else
 		rex |= x->r >> 3;
+	if (c->vex) {
+		assert(!c->pfx && c->map);
+		*p++ = 0xc4;
+		*p++ = (~rex & 7) << 5 | c->map;
+		*p++ = c->w << 7 | (~(c->vex - 1) & 15) << 3;
+		*p++ = c->opc;
+		goto Modrm;
+	}
 	if (rex
 	|| ((c->byte & 1) && x->k == XReg && x->r >= 4)
 	|| ((c->byte & 2) && reg >= 4))
@@ -462,6 +474,7 @@ encode(Enc *c, uint reg, Opd *x)
 			*p++ = 0x3a;
 	}
 	*p++ = c->opc;
+Modrm:
 	reg = (reg & 7) << 3;
 	if (x->k != XMem)
 		*p++ = 0xc0 | reg | (x->r & 7);
@@ -696,6 +709,13 @@ encins(TIns *t, Ins *i, E *e)
 		break;
 	case FRm:
 		encode(&c, d->r, s);
+		break;
+	case FVex:
+	case FVexUn:
+		c.w = sz == 8;
+		n = m->form == FVex;
+		c.vex = 1 + x[1].r;
+		encode(&c, n ? d->r : m->ext, s);
 		break;
 	case FImul:
 		if (t->nopd == 1) {

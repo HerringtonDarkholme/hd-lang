@@ -490,6 +490,7 @@ sel(Ins i, Num *tn, Fn *fn)
 	case Onop:
 		break;
 	case Olzcnt: case Otzcnt: case Opopcnt:
+	case Oxandn: case Oxblsr:
 		if (rtype(i.arg[0]) != RCon)
 			goto Emit;
 		r0 = newtmp("isel", k, fn);
