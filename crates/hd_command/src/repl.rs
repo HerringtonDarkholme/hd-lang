@@ -1,7 +1,7 @@
 //! The session of a REPL (spec `cli.repl.*`, docs/compiler/live-execution.md)
 //! for the program `hd`, whose commands and rules say what to build and run
 //! (`selfhost/src/command/session.hd` has the jobs): the loaded package, the
-//! inputs, and the engine's [`ReplSession`], which holds the record of their
+//! inputs, and the engine's [`Session`], which holds the record of their
 //! host calls.
 //!
 //! A session has a thread, with the stack a guest needs, that does one job at a
@@ -31,7 +31,7 @@ use hd_driver::{Goal, Host, OptLevel};
 use hd_run::RunEnd;
 use hd_run::journal::End;
 
-use crate::engine::{EngineKind, HostIo, Ran, ReplSession, SessionStopper};
+use crate::engine::{EngineKind, HostIo, Ran, Session, SessionStopper};
 use crate::lsp_job::ask_of;
 #[cfg(feature = "wasmtime")]
 use crate::prompt::Prompt;
@@ -93,8 +93,11 @@ impl std::io::Read for Relay {
 /// dropped when the next input starts.
 #[cfg(feature = "wasmtime")]
 fn on_interrupt(stopper: SessionStopper) -> Box<dyn std::any::Any + Send> {
+    let Some(stop) = stopper else {
+        return Box::new(());
+    };
     let kinds = [hd_run::signals::Kind::Interrupt];
-    match hd_run::signals::fallback(&kinds, move |_| stopper.stop()) {
+    match hd_run::signals::fallback(&kinds, move |_| stop()) {
         Ok(subscription) => Box::new(subscription),
         Err(error) => {
             eprintln!("warning: Ctrl-C cannot stop an input: {error}");
@@ -158,9 +161,6 @@ impl Desk {
             .stack_size(kind.worker_stack(OptLevel::Dev).unwrap_or(8 * 1024 * 1024))
             // cost: one thread for each session.
             .spawn(move || {
-                // Before the engine, so its inputs reuse earlier runs' functions.
-                #[cfg(feature = "wasmtime")]
-                let _code = crate::engine::code_cache();
                 let mut shell = match Shell::new(kind, cwd, program) {
                     Ok(shell) => shell,
                     Err(e) => {
@@ -219,7 +219,8 @@ fn scope(program: Option<disk::Program>, cwd: &Path) -> Result<disk::Program, St
 /// What the session thread does for the program: the engine's session, which
 /// holds the journal, and what builds its inputs.
 struct Shell {
-    session: ReplSession,
+    session: Box<dyn Session>,
+    engine: EngineKind,
     /// Where the session started, which `:reload` loads its scope from.
     cwd: PathBuf,
     program: disk::Program,
@@ -240,7 +241,8 @@ struct Shell {
 impl Shell {
     fn new(kind: EngineKind, cwd: PathBuf, program: disk::Program) -> Result<Shell, String> {
         Ok(Shell {
-            session: ReplSession::new(kind, guest_io(), &cwd)?,
+            session: crate::engine::session(kind, guest_io(), &cwd)?,
+            engine: kind,
             cwd,
             program,
             store: crate::disk_store(),
@@ -371,7 +373,7 @@ impl Shell {
             &self.metadata
         };
         let packages = hd_driver::Packages {
-            target: self.session.kind().target(),
+            target: self.engine.target(),
             level: OptLevel::Dev,
             session: Some(metadata),
             reuse: Some(&self.reuse),
@@ -432,7 +434,7 @@ impl Shell {
             executor: crate::executor(),
         };
         let packages = hd_driver::Packages {
-            target: self.session.kind().target(),
+            target: self.engine.target(),
             level: OptLevel::Dev,
             session: Some(&self.metadata),
             reuse: Some(&self.reuse),

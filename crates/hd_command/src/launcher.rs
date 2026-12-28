@@ -110,7 +110,7 @@ enum Asked {
     DefaultJobs,
     Releases,
     Target,
-    DefaultEngine,
+    Engines,
     Compile(Vec<u8>),
     #[cfg(feature = "wasmtime")]
     Prompt(Vec<u8>),
@@ -186,13 +186,7 @@ fn told(asked: &Asked) -> Answered {
             let target = cfg!(feature = "wasmtime").then(|| crate::node::TARGET_TRIPLE.to_owned());
             return Ok(Value::Known(target));
         }
-        Asked::DefaultEngine => {
-            let name = match crate::engine::EngineKind::default() {
-                crate::engine::EngineKind::Node => "node",
-                crate::engine::EngineKind::Wasmtime => "wasmtime",
-            };
-            return Ok(Value::Text(name.to_owned()));
-        }
+        Asked::Engines => return Ok(Value::Text(crate::engine::EngineKind::offered())),
         Asked::LockFile(path) => (path, true),
         Asked::ExistingLockFile(path) => (path, false),
         other => return Err(format!("the launcher has no {other:?}")),

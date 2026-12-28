@@ -81,7 +81,9 @@ An implementation may offer more than one engine to run programs on.
 defaults to Wasmtime in process; developer and test builds default to Node.
 A package that needs its own host trait selects Node before startup,
 unless every such trait has a C provider, which selects Wasmtime.
-Explicit `--engine node` works in the released binary too. A program behaves the same
+Explicit `--engine node` works in the released binary too. On x86-64 Linux,
+`--engine native` selects hd's own engine, which also runs in process and
+takes what Wasmtime takes. A program behaves the same
 on each; only speed and memory use differ. One difference is security:
 the `wasmtime` engine opens files relative to each granted directory, so
 a grant holds even if another process swaps a link inside it while the
@@ -184,10 +186,11 @@ The outputs land in `build/debug/` and `build/release/`:
 
 ```sh
 build/debug/orders.wasm
-build/release/orders.cwasm   # Wasmtime; Node and --format wasm produce .wasm
+build/release/orders.cwasm   # Wasmtime and native; Node and --format wasm produce .wasm
 ```
 
-Release Wasmtime builds and installs produce native `.cwasm` artifacts that start without translating Wasm.
+Release builds and installs for Wasmtime or `native` produce native `.cwasm` artifacts that start without translating Wasm.
+Such an artifact runs only on the engine it was built for.
 Use `--format wasm` for portable output; dev and Node builds also use `.wasm`.
 Portable modules record their optimization level; older modules without that metadata use dev engine optimization.
 Run a native artifact with `hd FILE.cwasm`; `hd run --release` reuses it while its inputs are unchanged.

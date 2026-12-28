@@ -1,17 +1,19 @@
 //! Which engine runs a program: V8 through Node (`node::run`, the
-//! developer default) or wasmtime in-process (`hd_run_wasmtime`), chosen by
-//! `--engine NAME` or else `HD_ENGINE`. wasmtime runs the default
-//! profile's `Console`, `ConsoleInput`, `Clock`, `Args`, `Env`, `FsRead`,
+//! developer default), or one in this process, Wasmtime (`hd_run_wasmtime`) or
+//! hd's own, `native` (`hd_run_native`), chosen by `--engine NAME` or else
+//! `HD_ENGINE`. Those in this process run the default profile's `Console`, `ConsoleInput`, `Clock`, `Args`, `Env`, `FsRead`,
 //! `FsWrite`, `Process`, `Random`, `Sys`, `Http`, `Net` and their handle traits; a
 //! package host trait selects Node before startup unless `--engine` names
-//! Wasmtime, or every one has a C provider, which selects Wasmtime. `test_run.rs`
+//! an engine in this process, or every one has a C provider, which selects one. `test_run.rs`
 //! runs the cases of `hd test`.
 //!
 //! The wasmtime engine is the `wasmtime` cargo feature, off by default.
 //! The `dist` feature enables it for the optimized shipped compiler; developer
 //! and test builds with debug assertions keep Node as their default.
-//! `wasmtime.rs` has it; a build without the feature compiles
-//! `no_wasmtime.rs` in its place, and naming the engine is an error.
+//! `in_process.rs` and `wasmtime.rs` have it; a build without the feature
+//! has `absent.rs` and `no_wasmtime.rs` in their place, and naming the engine is an error.
+//! The feature `native` adds hd's own engine, on x86-64 Linux, where `build.rs`
+//! sets `native_engine`.
 
 use std::path::Path;
 
@@ -21,8 +23,34 @@ use hd_run::{HostSetup, Limits, RunEnd};
 
 #[cfg_attr(not(feature = "wasmtime"), path = "engine/no_wasmtime.rs")]
 mod wasmtime;
+
+/// The engines in this process, each a module of the same items.
 #[cfg(feature = "wasmtime")]
-pub(crate) use wasmtime::{code_cache, libraries, worker_stack};
+#[allow(clippy::duplicate_mod, reason = "the same sources over two hosts")]
+#[path = "engine"]
+pub(crate) mod on_wasmtime {
+    use hd_run_wasmtime as host;
+    const NAME: &str = "wasmtime";
+    #[path = "in_process.rs"]
+    mod in_process;
+    pub(crate) use in_process::*;
+}
+#[cfg(not(feature = "wasmtime"))]
+use absent as on_wasmtime;
+#[cfg(native_engine)]
+#[allow(clippy::duplicate_mod, reason = "the same sources over two hosts")]
+#[path = "engine"]
+pub(crate) mod on_native {
+    use hd_run_native as host;
+    const NAME: &str = "native";
+    #[path = "in_process.rs"]
+    mod in_process;
+    pub(crate) use in_process::*;
+}
+#[cfg(not(native_engine))]
+use absent as on_native;
+#[cfg(not(native_engine))]
+mod absent;
 
 /// A durable run's engine, as the host holds it
 /// (`hd_run_wasmtime::Wrapped`).
@@ -71,6 +99,8 @@ pub(crate) fn parse_size(value: &str) -> Result<u64, String> {
 pub(crate) enum EngineKind {
     Node,
     Wasmtime,
+    /// hd's own engine, whose machine code QBE makes.
+    Native,
 }
 
 impl Default for EngineKind {
@@ -88,17 +118,35 @@ impl EngineKind {
     pub(crate) fn worker_stack(self, level: OptLevel) -> Option<usize> {
         match self {
             Self::Node => None,
-            Self::Wasmtime => Some(wasmtime::worker_stack(level)),
+            Self::Wasmtime => Some(on_wasmtime::worker_stack(level)),
+            Self::Native => Some(on_native::worker_stack(level)),
         }
     }
 
     /// The target a build that this engine runs is tuned for
-    /// (`docs/compiler/optimizer.md` (optimization pipelines) §5).
+    /// (`docs/compiler/optimizer.md` (optimization pipelines) §5). hd's own
+    /// engine takes the modules made for Wasmtime: both compile a whole
+    /// function ahead of time, with the same Wasm features.
     pub(crate) const fn target(self) -> EngineTarget {
         match self {
             Self::Node => EngineTarget::V8,
-            Self::Wasmtime => EngineTarget::Wasmtime,
+            Self::Wasmtime | Self::Native => EngineTarget::Wasmtime,
         }
+    }
+
+    /// The names of the engines that this build has, its default first.
+    pub(crate) fn offered() -> String {
+        let mut names = vec!["node"];
+        if NO_WASMTIME.is_none() {
+            names.push("wasmtime");
+        }
+        if cfg!(native_engine) {
+            names.push("native");
+        }
+        if Self::default() == Self::Wasmtime {
+            names.swap(0, 1);
+        }
+        names.join(" ")
     }
 }
 
@@ -126,22 +174,23 @@ pub(crate) fn run(
     match kind {
         EngineKind::Node => {
             if durable.is_some() {
-                return Err("a durable run runs on wasmtime; add `--engine wasmtime`".into());
+                return Err(
+                    "a durable run runs on wasmtime or native; add `--engine wasmtime`".into(),
+                );
             }
             if sampling.is_some() {
                 return Err("guest profiling requires `--engine wasmtime`".into());
             }
             let hd_run::artifact::Image::Wasm(_) = image else {
-                return Err("a .cwasm module requires wasmtime; build `--format wasm` for a portable module".into());
+                return Err("a .cwasm module does not run on Node; build `--format wasm` for a portable module".into());
             };
             let site = site.ok_or("internal: the program has no directory to run in")?;
             Ok(crate::node::run(site, &host.args))
         }
-        EngineKind::Wasmtime => {
-            // The native engine binds the C providers `c` and refuses any
-            // other reachable package trait before guest start.
-            wasmtime::run(level, image, host, c, sampling, durable)
-        }
+        // Both bind the C providers `c` and refuse any other reachable package
+        // trait before guest start.
+        EngineKind::Wasmtime => on_wasmtime::run(level, image, host, c, sampling, durable),
+        EngineKind::Native => on_native::run(level, image, host, c, sampling, durable),
     }
 }
 
@@ -157,22 +206,9 @@ pub(crate) struct HostIo {
     pub(crate) input: Option<Box<dyn std::io::BufRead + Send>>,
 }
 
-#[derive(Clone)]
-pub(crate) enum SessionStopper {
-    // Scripted sessions install no interrupt handler, on either engine.
-    Node,
-    #[cfg(feature = "wasmtime")]
-    Wasmtime(hd_run_wasmtime::Stopper),
-}
-
-#[cfg(feature = "wasmtime")]
-impl SessionStopper {
-    pub(crate) fn stop(&self) {
-        if let Self::Wasmtime(stopper) = self {
-            stopper.stop();
-        }
-    }
-}
+/// Stops the input that a session runs, if its engine can: a scripted session
+/// installs no interrupt handler, on any engine.
+pub(crate) type SessionStopper = Option<std::sync::Arc<dyn Fn() + Send + Sync>>;
 
 /// What one run of a session program did (`hd_run_wasmtime::Ran`): the
 /// inputs it replayed, skipped (`cli.repl.rebuild.stopped`) and dropped
@@ -185,126 +221,41 @@ pub(crate) struct Ran {
     pub(crate) live: Option<(RunEnd, End)>,
 }
 
-pub(crate) enum ReplSession {
-    Node(Box<NodeSession>),
-    #[cfg(feature = "wasmtime")]
-    Wasmtime(Box<hd_run_wasmtime::WasmtimeSession>),
-}
-
-#[cfg(feature = "wasmtime")]
-impl From<hd_run_wasmtime::WasmtimeSession> for ReplSession {
-    fn from(session: hd_run_wasmtime::WasmtimeSession) -> Self {
-        Self::Wasmtime(Box::new(session))
-    }
-}
-
-impl ReplSession {
-    pub(crate) fn new(kind: EngineKind, io: HostIo, cwd: &std::path::Path) -> Result<Self, String> {
-        match kind {
-            EngineKind::Node => {
-                NodeSession::new(io, cwd).map(|session| Self::Node(Box::new(session)))
-            }
-            #[cfg(feature = "wasmtime")]
-            EngineKind::Wasmtime => {
-                let setup = HostSetup {
-                    grants: hd_run::Grants::default(),
-                    limits: Limits::default(),
-                    args: Vec::new(),
-                    program: String::new(),
-                };
-                let engine = hd_run_wasmtime::WasmtimeEngine::new(
-                    hd_run_wasmtime::EngineConfig::pipeline(OptLevel::Dev),
-                )?;
-                engine
-                    .session(&setup, io)
-                    .map(Into::into)
-                    .map_err(|error| match error {
-                        hd_run::StartError::Refused(message)
-                        | hd_run::StartError::Engine(message) => message,
-                    })
-            }
-            #[cfg(not(feature = "wasmtime"))]
-            EngineKind::Wasmtime => {
-                Err(wasmtime::UNAVAILABLE.unwrap_or("no wasmtime engine").into())
-            }
-        }
-    }
-
-    pub(crate) fn kind(&self) -> EngineKind {
-        match self {
-            Self::Node(_) => EngineKind::Node,
-            #[cfg(feature = "wasmtime")]
-            Self::Wasmtime(_) => EngineKind::Wasmtime,
-        }
-    }
-
-    pub(crate) fn stopper(&self) -> SessionStopper {
-        match self {
-            Self::Node(_) => SessionStopper::Node,
-            #[cfg(feature = "wasmtime")]
-            Self::Wasmtime(session) => SessionStopper::Wasmtime(session.stopper()),
-        }
-    }
+/// A session of the REPL on one engine: it holds the record of its inputs, and
+/// replays them.
+pub(crate) trait Session {
+    fn stopper(&self) -> SessionStopper;
 
     /// Runs the session program `wasm`: replays the session's inputs from
     /// its journal, each of its text in `sources`, then runs input `live`
     /// when one is asked for (`hd_run_wasmtime::WasmtimeSession::run`).
-    pub(crate) fn run(
+    fn run(
         &mut self,
         wasm: &[u8],
         sources: &[(u32, &str)],
         live: Option<u32>,
-    ) -> Result<Ran, String> {
-        match self {
-            Self::Node(session) => session.run(wasm, sources, live),
-            #[cfg(feature = "wasmtime")]
-            Self::Wasmtime(session) => {
-                let ran = session.run(wasm, sources, live)?;
-                Ok(Ran {
-                    kept: ran.kept,
-                    skipped: ran.skipped,
-                    dropped: ran.dropped,
-                    reason: ran.reason,
-                    live: ran.live,
-                })
-            }
-        }
-    }
+    ) -> Result<Ran, String>;
 
     /// Forget an empty rebuilt prefix without replacing its provider.
-    pub(crate) fn clear(&mut self) -> Result<(), String> {
-        match self {
-            Self::Node(session) => {
-                session.open()?;
-                session.send("{\"op\":\"clear\"}")?;
-                if session.receive()? != "cleared" {
-                    return Err("the Node session did not clear its inputs".into());
-                }
-                session.has_journal = true;
-                session.notice = false;
-                Ok(())
-            }
-            #[cfg(feature = "wasmtime")]
-            Self::Wasmtime(session) => session.clear(),
-        }
-    }
+    fn clear(&mut self) -> Result<(), String>;
 
     /// Whether the journal still records, so the session can run another
     /// input.
-    pub(crate) fn recording(&self) -> bool {
-        match self {
-            Self::Node(session) => session.has_journal,
-            #[cfg(feature = "wasmtime")]
-            Self::Wasmtime(session) => session.journal().is_some(),
-        }
-    }
+    fn recording(&self) -> bool;
 
-    pub(crate) fn take_journal_notice(&mut self) -> bool {
-        match self {
-            Self::Node(session) => std::mem::take(&mut session.notice),
-            #[cfg(feature = "wasmtime")]
-            Self::Wasmtime(session) => session.take_journal_notice(),
-        }
+    fn take_journal_notice(&mut self) -> bool;
+}
+
+/// A session on `kind` with the streams `io`, whose directory is `cwd`.
+pub(crate) fn session(
+    kind: EngineKind,
+    io: HostIo,
+    cwd: &Path,
+) -> Result<Box<dyn Session>, String> {
+    match kind {
+        EngineKind::Node => Ok(Box::new(NodeSession::new(io, cwd)?)),
+        EngineKind::Wasmtime => on_wasmtime::session(io),
+        EngineKind::Native => on_native::session(io),
     }
 }
 
@@ -505,6 +456,13 @@ impl NodeSession {
         }
         Ok(())
     }
+}
+
+impl Session for NodeSession {
+    /// None: an interrupt ends Node and this process together.
+    fn stopper(&self) -> SessionStopper {
+        None
+    }
 
     fn run(
         &mut self,
@@ -588,6 +546,23 @@ impl NodeSession {
             live,
         })
     }
+    fn clear(&mut self) -> Result<(), String> {
+        self.open()?;
+        self.send("{\"op\":\"clear\"}")?;
+        if self.receive()? != "cleared" {
+            return Err("the Node session did not clear its inputs".into());
+        }
+        self.has_journal = true;
+        Ok(())
+    }
+
+    fn recording(&self) -> bool {
+        self.has_journal
+    }
+
+    fn take_journal_notice(&mut self) -> bool {
+        std::mem::take(&mut self.notice)
+    }
 }
 
 /// Signals `exited` once `child` has exited, from a thread blocked in
@@ -645,9 +620,17 @@ impl Drop for NodeSession {
 
 /// The key of a release image, with epoch checks when `epochs`
 /// (`hd_run_wasmtime::EngineConfig::epochs`).
-pub(crate) fn native_key(epochs: bool) -> Result<hd_base::Hash128, String> {
-    wasmtime::native_key(epochs)
+pub(crate) fn native_key(kind: EngineKind, epochs: bool) -> Result<hd_base::Hash128, String> {
+    match kind {
+        EngineKind::Node => Err(NO_IMAGE.into()),
+        EngineKind::Wasmtime => on_wasmtime::native_key(epochs),
+        EngineKind::Native => on_native::native_key(epochs),
+    }
 }
+
+/// ruled out: `cli.native.engine`, which the program `hd` keeps.
+const NO_IMAGE: &str = "internal: an image for Node";
+
 /// Whether ported stages run in a Node process: this build has no
 /// Wasmtime. Their images are then their Wasm modules.
 pub(crate) const STAGES_ON_NODE: bool = NO_WASMTIME.is_some();
@@ -694,16 +677,18 @@ pub(crate) fn stage_image(wasm: &[u8], key: hd_base::Hash128) -> Result<Vec<u8>,
     if STAGES_ON_NODE {
         return Ok(wasm.to_vec());
     }
-    wasmtime::precompile_stage(wasm, hd_base::work::on())
-        .and_then(|native| hd_run::artifact::encode(native, wasm, key))
+    wasmtime::precompile_stage(wasm, hd_base::work::on()).and_then(|native| {
+        hd_run::artifact::encode(native, wasm, key, hd_run::artifact::Maker::Wasmtime)
+    })
 }
 
 /// The image of the program `hd`, of key `key`, which the ordinary runner
 /// maps ([`stage_image`] is a stage's).
 #[cfg(feature = "wasmtime")]
 pub(crate) fn program_image(wasm: &[u8], key: hd_base::Hash128) -> Result<Vec<u8>, String> {
-    wasmtime::precompile_stage(wasm, false)
-        .and_then(|native| hd_run::artifact::encode(native, wasm, key))
+    wasmtime::precompile_stage(wasm, false).and_then(|native| {
+        hd_run::artifact::encode(native, wasm, key, hd_run::artifact::Maker::Wasmtime)
+    })
 }
 
 /// The key of the native compiler that makes [`program_image`].
@@ -722,14 +707,19 @@ pub(crate) fn has_stage_image(path: &Path, key: hd_base::Hash128) -> bool {
     hd_run::artifact::Native::open(path).is_ok_and(|image| image.key == key)
 }
 
-/// A release image, with epoch checks when `epochs`, reusing the machine
-/// code of the last build of `out`.
+/// A release image for `kind`, with epoch checks when `epochs`, reusing the
+/// machine code of the last build of `out`.
 pub(crate) fn precompile_reusing(
+    kind: EngineKind,
     wasm: &[u8],
-    out: &std::path::Path,
+    out: &Path,
     epochs: bool,
 ) -> Result<Vec<u8>, String> {
-    wasmtime::precompile_reusing(wasm, out, epochs)
+    match kind {
+        EngineKind::Node => Err(NO_IMAGE.into()),
+        EngineKind::Wasmtime => on_wasmtime::precompile_reusing(wasm, out, epochs),
+        EngineKind::Native => on_native::precompile_reusing(wasm, out, epochs),
+    }
 }
 
 #[cfg(test)]

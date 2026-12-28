@@ -297,7 +297,7 @@ tests:
             ("a --engine node", "false  0 a,Engine.Node"),
             ("--engine=wasmtime", "false  0 Engine.Wasmtime"),
             ("--engine", "`--engine` needs NAME"),
-            ("--engine v8", "`v8` is no engine; the engines are `node` and `wasmtime`"),
+            ("--engine v8", "`v8` is no engine; the engines are `node`, `wasmtime` and `native`"),
             ("--time-limit 30s", "false  0 30000 ms"),
             ("--time-limit=2min b", "false  0 b,120000 ms"),
             ("--time-limit=5ms --time-limit 1h", "false  0 3600000 ms"),

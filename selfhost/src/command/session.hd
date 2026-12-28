@@ -27,7 +27,7 @@
 ## bytes to give. The reply to each is the job `reply`.
 ##
 ## Cost: two jobs for each input, its build and its run.
-use pkg.command.compile.{Subject, asked, job, number_of, whole}
+use pkg.command.compile.{Subject, asked, job, number_of, put_engine, whole}
 use pkg.command.engine.Engine
 use pkg.command.loaded.Means
 use pkg.deps.machine.Machine
@@ -76,7 +76,7 @@ pub fn open_session!(
     if reports.iter().any(fn(r): r.is_error()):
         return .Ok((reports, .None))
     let mut w = job("session")
-    w.u8(if engine == .Wasmtime: 1 else: 0)
+    put_engine(&mut w, engine)
     w.u8(if terminal: 1 else: 0)
     put_program(&mut w, &program)
     asked!(w, fn(_r): ())?
