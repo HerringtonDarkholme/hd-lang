@@ -48,6 +48,9 @@ yarn-error.log*
 # Rust
 target/
 
+# The profile that CI's Linux build fetches (.github/workflows/test.yml)
+/crates/hd_native/profile/
+
 # Core coverage outputs (scripts/coverage.ts); only baseline.json is tracked.
 /bench/coverage/report.json
 /bench/coverage/summary.md

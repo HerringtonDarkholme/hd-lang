@@ -379,6 +379,15 @@ the scale check and the tests of `HD_WORK`, and by the Windows and macOS jobs.
   holds the part of it that is the stages', and its build script gives it to
   `rustc`, so `cargo install` has it too. A `rustc` that cannot read it builds
   without it.
+- **CI's Linux tests have one too**, of an earlier commit. Twice a day, the job
+  Stages' profile on `main` counts the branches of the stages alone
+  (`scripts/hd-profile.sh --stages`) and keeps the result in the repository's
+  cache, and each Build takes the newest. Samples of the conformance suite
+  take 9% less processor time with it, and 7% less once it is ten hours old.
+  `rustc` finds a function in it by its symbol, so a symbol is the function's
+  name in the source and a hash of its control flow (`codegen/names.rs`), and
+  an edit elsewhere leaves it alone. To try one locally, run that command and
+  copy `target/profile/stages.profdata` to `crates/hd_native/profile/`.
 - **A work report** (`HD_WORK`) counts the instructions of the modules, so it
   runs them on Wasmtime. So does every other stage, such as the formatter: it is
   small, and its command compiles it once.

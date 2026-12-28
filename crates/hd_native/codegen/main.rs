@@ -13,6 +13,7 @@
 use std::hash::Hasher as _;
 
 mod compile;
+mod names;
 mod translate;
 
 use compile::Compiler;
@@ -28,10 +29,16 @@ const STAGES: [(&str, usize); 5] = [
 ];
 
 /// How often each branch of the stages ran (`scripts/hd-profile.sh`), which
-/// `rustc` lays their code out by. Only a published package has it
-/// (`tools/src/publish_crates.hd`): a release gives the profile of all of
-/// `hd` in its flags.
+/// `rustc` lays their code out by. A published package has it
+/// (`tools/src/publish_crates.hd`), and so has CI's build for Linux, of an
+/// earlier commit (`.github/workflows/test.yml`): a release gives the profile
+/// of all of `hd` in its flags.
 const PROFILE: &str = "profile/stages.profdata";
+
+/// The variable that names the folder where the stages of this build write how
+/// often each of their branches ran, for that profile. They alone count: the
+/// rest of `hd` is compiled as in any other build.
+const COUNTS: &str = "HD_STAGES_COUNTS";
 
 fn variable(name: &str) -> String {
     std::env::var(name).unwrap_or_else(|why| panic!("{name}: {why}"))
@@ -75,14 +82,18 @@ fn main() {
     let given = given.split('\u{1f}').filter(|flag| !flag.is_empty());
     let given: Vec<String> = given.map(str::to_owned).collect();
     let profile = std::path::Path::new(&variable("CARGO_MANIFEST_DIR")).join(PROFILE);
+    println!("cargo::rerun-if-env-changed={COUNTS}");
+    if let Some(counts) = std::env::var_os(COUNTS) {
+        flags.push(format!("-Cprofile-generate={}", counts.display()));
+    }
+    flags.extend(given);
     // One profile at a time: the build's own flags win. Another version of
     // `rustc` uses it for each function that it compiles to the same branches,
     // 857 of 910 with 1.98, and one that cannot read it builds without it.
-    if profile.is_file() && !given.iter().any(|flag| flag.contains("profile-")) {
+    if profile.is_file() && !flags.iter().any(|flag| flag.contains("profile-")) {
         println!("cargo::rerun-if-changed={PROFILE}");
         flags.push(format!("-Cprofile-use={}", profile.display()));
     }
-    flags.extend(given);
     let out = variable("OUT_DIR");
     let compiler = Compiler {
         wrapper: std::env::var("RUSTC_WRAPPER")
