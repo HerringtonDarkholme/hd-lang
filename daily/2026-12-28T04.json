@@ -1,0 +1,6895 @@
+{
+  "hd": "target/dist/hd",
+  "commit": "04451817a087554275353620cf42379a329c2833",
+  "finished": "2026-12-28T04:33:45.494Z",
+  "results": [
+    {
+      "metric": "edit-latency",
+      "name": "p50 check after a body edit",
+      "value": "64 ms",
+      "target": "≤ 50 ms",
+      "status": "fail",
+      "note": "body edits in order (ms): 65, 62, 65, 66, 65, 62, 64, 67, 64, 62, 64, 65, 66, 62, 64, 68, 64, 66, 63, 66",
+      "comparison": {
+        "amount": 64.0,
+        "unit": "ms",
+        "direction": "max",
+        "limit": 50.0
+      }
+    },
+    {
+      "metric": "edit-latency",
+      "name": "p95 check after a body edit",
+      "value": "67 ms",
+      "target": "≤ 200 ms",
+      "status": "pass",
+      "note": "body edits in order (ms): 65, 62, 65, 66, 65, 62, 64, 67, 64, 62, 64, 65, 66, 62, 64, 68, 64, 66, 63, 66",
+      "comparison": {
+        "amount": 67.0,
+        "unit": "ms",
+        "direction": "max",
+        "limit": 200.0
+      }
+    },
+    {
+      "metric": "edit-latency",
+      "name": "p50 check after a signature edit",
+      "value": "72 ms",
+      "target": "≤ 50 ms",
+      "status": "fail",
+      "note": "signature edits in order (ms): 74, 76, 72, 83, 80, 70, 70, 71, 72, 69, 75, 72, 72, 75, 72, 68, 74, 71, 80, 71",
+      "comparison": {
+        "amount": 72.0,
+        "unit": "ms",
+        "direction": "max",
+        "limit": 50.0
+      }
+    },
+    {
+      "metric": "edit-latency",
+      "name": "p95 check after a signature edit",
+      "value": "80 ms",
+      "target": "≤ 200 ms",
+      "status": "pass",
+      "note": "signature edits in order (ms): 74, 76, 72, 83, 80, 70, 70, 71, 72, 69, 75, 72, 72, 75, 72, 68, 74, 71, 80, 71",
+      "comparison": {
+        "amount": 80.0,
+        "unit": "ms",
+        "direction": "max",
+        "limit": 200.0
+      }
+    },
+    {
+      "metric": "cold-check",
+      "name": "median cold check, 10k lines",
+      "value": "4195 ms",
+      "target": "≤ 1000 ms",
+      "status": "fail",
+      "comparison": {
+        "amount": 4195.0,
+        "unit": "ms",
+        "direction": "max",
+        "limit": 1000.0
+      }
+    },
+    {
+      "metric": "build-latency",
+      "name": "num-hd dev cold",
+      "value": "6502 ms",
+      "target": "successful completion",
+      "status": "pass",
+      "note": "bench executable, two workers, wall time"
+    },
+    {
+      "metric": "build-latency",
+      "name": "num-hd dev warm",
+      "value": "28 ms",
+      "target": "successful completion",
+      "status": "pass",
+      "note": "bench executable, two workers, wall time"
+    },
+    {
+      "metric": "build-latency",
+      "name": "num-hd dev edit",
+      "value": "354 ms",
+      "target": "successful completion",
+      "status": "pass",
+      "note": "bench executable, two workers, wall time"
+    },
+    {
+      "metric": "test-latency",
+      "name": "median edit-then-test",
+      "value": "182 ms",
+      "target": "≤ 300 ms",
+      "status": "pass",
+      "comparison": {
+        "amount": 182.0,
+        "unit": "ms",
+        "direction": "max",
+        "limit": 300.0
+      }
+    },
+    {
+      "metric": "test-latency",
+      "name": "num-hd dev cold",
+      "value": "-",
+      "target": "successful completion",
+      "status": "fail",
+      "note": "num-hd dev cold exited 101: error: fft/tests/axes.hd:45:16: ambiguous-type: a type argument has several instantiations through its bound; write it explicitly | error: fft/tests/axes.hd:46:16: ambiguous-type: a type argument has several instantiations through its bound; write it explicitly"
+    },
+    {
+      "metric": "mistakes",
+      "name": "programs with exactly one diagnostic",
+      "value": "100.0%",
+      "target": "≥ 95.0%",
+      "status": "pass",
+      "note": "67 of 67",
+      "comparison": {
+        "amount": 100.0,
+        "unit": "%",
+        "direction": "min",
+        "limit": 95.0
+      }
+    },
+    {
+      "metric": "mistakes",
+      "name": "one diagnostic with the expected code",
+      "value": "100.0%",
+      "target": "≥ 95.0%",
+      "status": "pass",
+      "note": "67 of 67",
+      "comparison": {
+        "amount": 100.0,
+        "unit": "%",
+        "direction": "min",
+        "limit": 95.0
+      }
+    },
+    {
+      "metric": "mistakes",
+      "name": "fix-it makes hd check pass",
+      "value": "53.7%",
+      "target": "≥ 80.0%",
+      "status": "fail",
+      "note": "36 of 67 resolved; offer coverage 53.7% (36), first repair success 100.0%",
+      "comparison": {
+        "amount": 53.7,
+        "unit": "%",
+        "direction": "min",
+        "limit": 80.0
+      }
+    },
+    {
+      "metric": "mistakes",
+      "name": "largest diagnostic text",
+      "value": "293 B",
+      "target": "≤ 240 B",
+      "status": "fail",
+      "note": "p50 141 B, p95 263 B, 3.55 first repairs/kB across 67 responses",
+      "comparison": {
+        "amount": 293.0,
+        "unit": "B",
+        "direction": "max",
+        "limit": 240.0
+      }
+    },
+    {
+      "metric": "mistakes",
+      "name": "largest diagnostic JSON per program",
+      "value": "765 B",
+      "target": "≤ 240 B",
+      "status": "fail",
+      "note": "p50 303 B, p95 705 B, 1.63 first repairs/kB across 67 responses",
+      "comparison": {
+        "amount": 765.0,
+        "unit": "B",
+        "direction": "max",
+        "limit": 240.0
+      }
+    },
+    {
+      "metric": "answer-size",
+      "name": "hd doc of a data type",
+      "value": "125 B",
+      "target": "≤ 1000 B",
+      "status": "pass",
+      "comparison": {
+        "amount": 125.0,
+        "unit": "B",
+        "direction": "max",
+        "limit": 1000.0
+      }
+    },
+    {
+      "metric": "answer-size",
+      "name": "hd doc of a payload enum",
+      "value": "167 B",
+      "target": "≤ 1000 B",
+      "status": "pass",
+      "comparison": {
+        "amount": 167.0,
+        "unit": "B",
+        "direction": "max",
+        "limit": 1000.0
+      }
+    },
+    {
+      "metric": "answer-size",
+      "name": "one failing hd test, text",
+      "value": "319 B",
+      "target": "≤ 800 B",
+      "status": "pass",
+      "comparison": {
+        "amount": 319.0,
+        "unit": "B",
+        "direction": "max",
+        "limit": 800.0
+      }
+    },
+    {
+      "metric": "answer-size",
+      "name": "one failing test, JSON object",
+      "value": "139 B",
+      "target": "≤ 400 B",
+      "status": "pass",
+      "comparison": {
+        "amount": 139.0,
+        "unit": "B",
+        "direction": "max",
+        "limit": 400.0
+      }
+    },
+    {
+      "metric": "answer-size",
+      "name": "one diagnostic, JSON object",
+      "value": "159 B",
+      "target": "≤ 600 B",
+      "status": "pass",
+      "comparison": {
+        "amount": 159.0,
+        "unit": "B",
+        "direction": "max",
+        "limit": 600.0
+      }
+    },
+    {
+      "metric": "determinism",
+      "name": "inputs with byte-identical output",
+      "value": "8 of 8",
+      "target": "all identical",
+      "status": "pass"
+    },
+    {
+      "metric": "pathological",
+      "name": "overlapping-from: time at 4x",
+      "value": "91 ms",
+      "target": "≤ 2000 ms",
+      "status": "pass",
+      "comparison": {
+        "amount": 91.0,
+        "unit": "ms",
+        "direction": "max",
+        "limit": 2000.0
+      }
+    },
+    {
+      "metric": "pathological",
+      "name": "overlapping-from: peak RSS at 4x",
+      "value": "110.0 MB",
+      "target": "≤ 200.0 MB",
+      "status": "pass",
+      "comparison": {
+        "amount": 115343360.0,
+        "unit": "B",
+        "direction": "max",
+        "limit": 209715200.0
+      }
+    },
+    {
+      "metric": "pathological",
+      "name": "overlapping-from: growth exponent",
+      "value": "noise",
+      "target": "≤ 1.3",
+      "status": "n/a",
+      "note": "2x→4x; 72.0 → 91.0 ms, start-up 52.0 ms"
+    },
+    {
+      "metric": "pathological",
+      "name": "deep-blocks: time at 4x",
+      "value": "48 ms",
+      "target": "≤ 2000 ms",
+      "status": "pass",
+      "comparison": {
+        "amount": 48.0,
+        "unit": "ms",
+        "direction": "max",
+        "limit": 2000.0
+      }
+    },
+    {
+      "metric": "pathological",
+      "name": "deep-blocks: peak RSS at 4x",
+      "value": "103.8 MB",
+      "target": "≤ 200.0 MB",
+      "status": "pass",
+      "comparison": {
+        "amount": 108842188.8,
+        "unit": "B",
+        "direction": "max",
+        "limit": 209715200.0
+      }
+    },
+    {
+      "metric": "pathological",
+      "name": "deep-blocks: growth exponent",
+      "value": "noise",
+      "target": "≤ 1.3",
+      "status": "n/a",
+      "note": "2x→4x; 50.0 → 48.0 ms, start-up 52.0 ms"
+    },
+    {
+      "metric": "pathological",
+      "name": "deep-parens: time at 4x",
+      "value": "47 ms",
+      "target": "≤ 2000 ms",
+      "status": "pass",
+      "comparison": {
+        "amount": 47.0,
+        "unit": "ms",
+        "direction": "max",
+        "limit": 2000.0
+      }
+    },
+    {
+      "metric": "pathological",
+      "name": "deep-parens: peak RSS at 4x",
+      "value": "103.7 MB",
+      "target": "≤ 200.0 MB",
+      "status": "pass",
+      "comparison": {
+        "amount": 108737331.2,
+        "unit": "B",
+        "direction": "max",
+        "limit": 209715200.0
+      }
+    },
+    {
+      "metric": "pathological",
+      "name": "deep-parens: growth exponent",
+      "value": "noise",
+      "target": "≤ 1.3",
+      "status": "n/a",
+      "note": "2x→4x; 50.0 → 47.0 ms, start-up 52.0 ms"
+    },
+    {
+      "metric": "pathological",
+      "name": "method-chain: time at 4x",
+      "value": "56 ms",
+      "target": "≤ 2000 ms",
+      "status": "pass",
+      "comparison": {
+        "amount": 56.0,
+        "unit": "ms",
+        "direction": "max",
+        "limit": 2000.0
+      }
+    },
+    {
+      "metric": "pathological",
+      "name": "method-chain: peak RSS at 4x",
+      "value": "104.9 MB",
+      "target": "≤ 200.0 MB",
+      "status": "pass",
+      "comparison": {
+        "amount": 109995622.4,
+        "unit": "B",
+        "direction": "max",
+        "limit": 209715200.0
+      }
+    },
+    {
+      "metric": "pathological",
+      "name": "method-chain: growth exponent",
+      "value": "noise",
+      "target": "≤ 1.3",
+      "status": "n/a",
+      "note": "2x→4x; 53.0 → 56.0 ms, start-up 52.0 ms"
+    },
+    {
+      "metric": "pathological",
+      "name": "iterator-chain: time at 4x",
+      "value": "64 ms",
+      "target": "≤ 2000 ms",
+      "status": "pass",
+      "comparison": {
+        "amount": 64.0,
+        "unit": "ms",
+        "direction": "max",
+        "limit": 2000.0
+      }
+    },
+    {
+      "metric": "pathological",
+      "name": "iterator-chain: peak RSS at 4x",
+      "value": "104.7 MB",
+      "target": "≤ 200.0 MB",
+      "status": "pass",
+      "comparison": {
+        "amount": 109785907.2,
+        "unit": "B",
+        "direction": "max",
+        "limit": 209715200.0
+      }
+    },
+    {
+      "metric": "pathological",
+      "name": "iterator-chain: growth exponent",
+      "value": "noise",
+      "target": "≤ 1.3",
+      "status": "n/a",
+      "note": "2x→4x; 57.0 → 64.0 ms, start-up 52.0 ms"
+    },
+    {
+      "metric": "pathological",
+      "name": "wide-list-literal: time at 4x",
+      "value": "114 ms",
+      "target": "≤ 2000 ms",
+      "status": "pass",
+      "comparison": {
+        "amount": 114.0,
+        "unit": "ms",
+        "direction": "max",
+        "limit": 2000.0
+      }
+    },
+    {
+      "metric": "pathological",
+      "name": "wide-list-literal: peak RSS at 4x",
+      "value": "121.0 MB",
+      "target": "≤ 200.0 MB",
+      "status": "pass",
+      "comparison": {
+        "amount": 126877696.0,
+        "unit": "B",
+        "direction": "max",
+        "limit": 209715200.0
+      }
+    },
+    {
+      "metric": "pathological",
+      "name": "wide-list-literal: growth exponent",
+      "value": "noise",
+      "target": "≤ 1.3",
+      "status": "n/a",
+      "note": "2x→4x; 80.0 → 114.0 ms, start-up 52.0 ms"
+    },
+    {
+      "metric": "pathological",
+      "name": "large-enum-match: time at 4x",
+      "value": "59 ms",
+      "target": "≤ 2000 ms",
+      "status": "pass",
+      "comparison": {
+        "amount": 59.0,
+        "unit": "ms",
+        "direction": "max",
+        "limit": 2000.0
+      }
+    },
+    {
+      "metric": "pathological",
+      "name": "large-enum-match: peak RSS at 4x",
+      "value": "106.2 MB",
+      "target": "≤ 200.0 MB",
+      "status": "pass",
+      "comparison": {
+        "amount": 111358771.2,
+        "unit": "B",
+        "direction": "max",
+        "limit": 209715200.0
+      }
+    },
+    {
+      "metric": "pathological",
+      "name": "large-enum-match: growth exponent",
+      "value": "noise",
+      "target": "≤ 1.3",
+      "status": "n/a",
+      "note": "2x→4x; 51.0 → 59.0 ms, start-up 52.0 ms"
+    },
+    {
+      "metric": "pathological",
+      "name": "deep-generic: time at 4x",
+      "value": "50 ms",
+      "target": "≤ 2000 ms",
+      "status": "pass",
+      "comparison": {
+        "amount": 50.0,
+        "unit": "ms",
+        "direction": "max",
+        "limit": 2000.0
+      }
+    },
+    {
+      "metric": "pathological",
+      "name": "deep-generic: peak RSS at 4x",
+      "value": "104.1 MB",
+      "target": "≤ 200.0 MB",
+      "status": "pass",
+      "comparison": {
+        "amount": 109156761.6,
+        "unit": "B",
+        "direction": "max",
+        "limit": 209715200.0
+      }
+    },
+    {
+      "metric": "pathological",
+      "name": "deep-generic: growth exponent",
+      "value": "noise",
+      "target": "≤ 1.3",
+      "status": "n/a",
+      "note": "2x→4x; 47.0 → 50.0 ms, start-up 52.0 ms"
+    },
+    {
+      "metric": "pathological",
+      "name": "question-chain: time at 4x",
+      "value": "58 ms",
+      "target": "≤ 2000 ms",
+      "status": "pass",
+      "comparison": {
+        "amount": 58.0,
+        "unit": "ms",
+        "direction": "max",
+        "limit": 2000.0
+      }
+    },
+    {
+      "metric": "pathological",
+      "name": "question-chain: peak RSS at 4x",
+      "value": "106.4 MB",
+      "target": "≤ 200.0 MB",
+      "status": "pass",
+      "comparison": {
+        "amount": 111568486.4,
+        "unit": "B",
+        "direction": "max",
+        "limit": 209715200.0
+      }
+    },
+    {
+      "metric": "pathological",
+      "name": "question-chain: growth exponent",
+      "value": "noise",
+      "target": "≤ 1.3",
+      "status": "n/a",
+      "note": "2x→4x; 53.0 → 58.0 ms, start-up 52.0 ms"
+    },
+    {
+      "metric": "pathological",
+      "name": "big-file: time at 4x",
+      "value": "343 ms",
+      "target": "≤ 2000 ms",
+      "status": "pass",
+      "comparison": {
+        "amount": 343.0,
+        "unit": "ms",
+        "direction": "max",
+        "limit": 2000.0
+      }
+    },
+    {
+      "metric": "pathological",
+      "name": "big-file: peak RSS at 4x",
+      "value": "157.8 MB",
+      "target": "≤ 200.0 MB",
+      "status": "pass",
+      "comparison": {
+        "amount": 165465292.8,
+        "unit": "B",
+        "direction": "max",
+        "limit": 209715200.0
+      }
+    },
+    {
+      "metric": "pathological",
+      "name": "big-file: growth exponent",
+      "value": "1.09",
+      "target": "≤ 1.30",
+      "status": "pass",
+      "note": "2x→4x; 189.0 → 343.0 ms, start-up 52.0 ms",
+      "comparison": {
+        "amount": 1.09,
+        "unit": "count",
+        "direction": "max",
+        "limit": 1.3
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "fn-items check",
+      "value": "4.08x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_fuel 259319745 → 1058279262 (4.08x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.08,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "fn-items fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "fn-items build",
+      "value": "4.24x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 46822 → 198451 (4.24x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.24,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "bang-chain check",
+      "value": "4.07x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_fuel 259616320 → 1055602909 (4.07x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.07,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "bang-chain fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "bang-chain build",
+      "value": "4.22x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 48586 → 204903 (4.22x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.22,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "struct-items check",
+      "value": "4.08x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_fuel 208419623 → 851228908 (4.08x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.08,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "struct-items fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "struct-items build",
+      "value": "4.33x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 14846 → 64338 (4.33x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.33,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "enum-items check",
+      "value": "4.11x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_fuel 663653784 → 2726131831 (4.11x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.11,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "enum-items fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "enum-items build",
+      "value": "4.20x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 70950 → 297838 (4.20x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.2,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "trait-items check",
+      "value": "4.06x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_fuel 834435984 → 3390095404 (4.06x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.06,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "trait-items fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "trait-items build",
+      "value": "4.08x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_fuel 2583269629 → 10542473947 (4.08x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.08,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "impl-methods check",
+      "value": "4.10x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_fuel 308106630 → 1263908837 (4.10x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.1,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "impl-methods fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "impl-methods build",
+      "value": "4.20x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 54340 → 228113 (4.20x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.2,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "traits-of-one-struct check",
+      "value": "4.05x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_fuel 610656920 → 2472956206 (4.05x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.05,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "traits-of-one-struct fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "traits-of-one-struct build",
+      "value": "4.13x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 105604 → 436168 (4.13x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.13,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "impls-of-one-trait check",
+      "value": "4.08x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_fuel 594140466 → 2422515666 (4.08x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.08,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "impls-of-one-trait fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "impls-of-one-trait build",
+      "value": "4.06x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 123922 → 502943 (4.06x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.06,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "operator-impls check",
+      "value": "4.07x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_fuel 763046560 → 3105339616 (4.07x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.07,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "operator-impls fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "operator-impls build",
+      "value": "4.05x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_fuel 2340107188 → 9470281895 (4.05x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.05,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "derive-items check",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_bodies 1750 → 7000 (4.00x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.0,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "derive-items fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "derive-items build",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_bodies 1750 → 7000 (4.00x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.0,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "dyn-values check",
+      "value": "4.07x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_fuel 714076000 → 2905643889 (4.07x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.07,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "dyn-values fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "dyn-values build",
+      "value": "4.04x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_fuel 4997793470 → 20179770757 (4.04x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.04,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "consts check",
+      "value": "4.01x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_copied_bytes 275185 → 1103373 (4.01x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.01,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "consts fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "consts build",
+      "value": "4.40x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 11415 → 50207 (4.40x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.4,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "local-items check",
+      "value": "4.08x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_fuel 627255379 → 2557579311 (4.08x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.08,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "local-items fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "local-items build",
+      "value": "4.03x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 70850 → 285764 (4.03x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.03,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "syntax-items check",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_bodies 2601 → 10401 (4.00x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.0,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "syntax-items fmt",
+      "value": "3.99x",
+      "target": "≤ 10x",
+      "status": "pass",
+      "note": "alloc_bytes 644296 → 2570296 (3.99x, limit 10.00x)",
+      "comparison": {
+        "amount": 3.99,
+        "unit": "x",
+        "direction": "max",
+        "limit": 10.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "syntax-items build",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_bodies 2601 → 10401 (4.00x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.0,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "struct-chain check",
+      "value": "4.02x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_fuel 118704500 → 476731001 (4.02x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.02,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "struct-chain fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "struct-chain-values check",
+      "value": "4.07x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_fuel 139657373 → 569000609 (4.07x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.07,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "struct-chain-values fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "struct-chain-values build",
+      "value": "4.18x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 23356 → 97649 (4.18x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.18,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "modules check",
+      "value": "4.25x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 9097 → 38669 (4.25x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.25,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "modules fmt",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "allocs 22497 → 90001 (4.00x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.0,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "modules build",
+      "value": "4.20x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 90243 → 378687 (4.20x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.2,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "use-names check",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_copied_bytes 935195 → 3745067 (4.00x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.0,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "use-names fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "use-names build",
+      "value": "4.23x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 49744 → 210188 (4.23x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.23,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "generic-fns check",
+      "value": "4.09x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_fuel 398635158 → 1630639495 (4.09x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.09,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "generic-fns fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "generic-fns build",
+      "value": "4.15x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 77670 → 321987 (4.15x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.15,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "generic-params check",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "lexed_bytes 1800 → 7200 (4.00x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.0,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "generic-params fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "generic-params build",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "lexed_bytes 1800 → 7200 (4.00x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.0,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "param-bounds check",
+      "value": "4.18x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_fuel 52657988 → 219871149 (4.18x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.18,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "param-bounds fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "param-bounds build",
+      "value": "4.60x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 1219 → 5607 (4.60x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.6,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "type-defaults check",
+      "value": "4.05x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_fuel 1005904430 → 4073601710 (4.05x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.05,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "type-defaults fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "type-defaults build",
+      "value": "4.10x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 120168 → 492844 (4.10x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.1,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "alias-chain check",
+      "value": "9.10x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "accepted superlinear, types.limit.type-size: stage_fuel 167726130 → 1525911101 (9.10x, limit 5.00x)",
+      "comparison": {
+        "amount": 9.1,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "alias-chain fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "alias-chain build",
+      "value": "8.07x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "accepted superlinear, types.limit.type-size: stage_fuel 212281421 → 1713254853 (8.07x, limit 5.00x)",
+      "comparison": {
+        "amount": 8.07,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "row-chain check",
+      "value": "4.12x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_fuel 307663854 → 1268102545 (4.12x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.12,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "row-chain fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "row-chain build",
+      "value": "4.19x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 55067 → 230819 (4.19x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.19,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "row-traits check",
+      "value": "4.06x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_copied_bytes 119513 → 485207 (4.06x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.06,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "row-traits fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "row-traits build",
+      "value": "4.67x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 1017 → 4750 (4.67x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.67,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "closures check",
+      "value": "4.03x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_copied_bytes 446340 → 1798780 (4.03x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.03,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "closures fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "closures build",
+      "value": "4.02x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_copied_bytes 2295745 → 9224295 (4.02x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.02,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "generic-local-fns check",
+      "value": "4.10x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_fuel 316751185 → 1298442900 (4.10x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.1,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "generic-local-fns fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "generic-local-fns build",
+      "value": "4.22x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 43902 → 185360 (4.22x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.22,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "let-statements check",
+      "value": "4.05x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_fuel 72107481 → 292050865 (4.05x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.05,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "let-statements fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "let-statements build",
+      "value": "4.43x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_fuel 266042972 → 1178013988 (4.43x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.43,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "matches check",
+      "value": "4.05x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_fuel 243994506 → 988063679 (4.05x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.05,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "matches fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "matches build",
+      "value": "4.03x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_fuel 1040999236 → 4196657636 (4.03x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.03,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "enum-arms check",
+      "value": "4.02x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_copied_bytes 336895 → 1353711 (4.02x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.02,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "enum-arms fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "enum-arms build",
+      "value": "4.05x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_copied_bytes 3527755 → 14302284 (4.05x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.05,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "tuple-patterns check",
+      "value": "4.02x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_fuel 149412372 → 600318075 (4.02x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.02,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "tuple-patterns fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "tuple-patterns build",
+      "value": "4.01x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_copied_bytes 1066530 → 4281572 (4.01x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.01,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "range-patterns check",
+      "value": "4.08x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_fuel 463120500 → 1891760429 (4.08x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.08,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "range-patterns fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "range-patterns build",
+      "value": "4.23x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 46811 → 198143 (4.23x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.23,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "wide-struct check",
+      "value": "4.01x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_copied_bytes 306669 → 1230481 (4.01x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.01,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "wide-struct fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "wide-struct build",
+      "value": "4.04x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_copied_bytes 2959995 → 11957780 (4.04x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.04,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "call-args check",
+      "value": "4.12x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_copied_bytes 12404 → 51120 (4.12x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.12,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "call-args fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "call-args build",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "lexed_bytes 400 → 1600 (4.00x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.0,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "binary-chain check",
+      "value": "4.12x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_copied_bytes 40055 → 164931 (4.12x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.12,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "binary-chain fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "binary-chain build",
+      "value": "4.15x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_fuel 57256767 → 237484164 (4.15x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.15,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "interpolation check",
+      "value": "4.10x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_copied_bytes 94685 → 387755 (4.10x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.1,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "interpolation fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "interpolation build",
+      "value": "4.56x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_fuel 534233849 → 2436727615 (4.56x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.56,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "list-literal check",
+      "value": "4.07x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_fuel 41397442 → 168602608 (4.07x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.07,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "list-literal fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "list-literal build",
+      "value": "4.04x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_fuel 199586470 → 807277560 (4.04x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.04,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "method-chain check",
+      "value": "4.13x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_fuel 22942856 → 94759937 (4.13x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.13,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "method-chain fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "method-chain build",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "lexed_bytes 8000 → 32000 (4.00x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.0,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "pipe-chain check",
+      "value": "4.07x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_copied_bytes 38199 → 155575 (4.07x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.07,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "pipe-chain fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "pipe-chain build",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "lexed_bytes 3500 → 14000 (4.00x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.0,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "question-chain check",
+      "value": "4.02x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_copied_bytes 196856 → 792168 (4.02x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.02,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "question-chain fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "question-chain build",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "lexed_bytes 8500 → 34000 (4.00x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.0,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "if-nest check",
+      "value": "12.08x",
+      "target": "≤ 15.11x",
+      "status": "pass",
+      "note": "lexed_bytes 1520 → 18368 (12.08x, limit 15.11x)",
+      "comparison": {
+        "amount": 12.08,
+        "unit": "x",
+        "direction": "max",
+        "limit": 15.11
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "if-nest fmt",
+      "value": "-",
+      "target": "≤ 15.11x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "if-nest build",
+      "value": "12.08x",
+      "target": "≤ 15.11x",
+      "status": "pass",
+      "note": "lexed_bytes 1520 → 18368 (12.08x, limit 15.11x)",
+      "comparison": {
+        "amount": 12.08,
+        "unit": "x",
+        "direction": "max",
+        "limit": 15.11
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "block-nest check",
+      "value": "12.23x",
+      "target": "≤ 15.29x",
+      "status": "pass",
+      "note": "lexed_bytes 2240 → 27392 (12.23x, limit 15.29x)",
+      "comparison": {
+        "amount": 12.23,
+        "unit": "x",
+        "direction": "max",
+        "limit": 15.29
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "block-nest fmt",
+      "value": "-",
+      "target": "≤ 15.29x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "block-nest build",
+      "value": "12.23x",
+      "target": "≤ 15.29x",
+      "status": "pass",
+      "note": "lexed_bytes 2240 → 27392 (12.23x, limit 15.29x)",
+      "comparison": {
+        "amount": 12.23,
+        "unit": "x",
+        "direction": "max",
+        "limit": 15.29
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "for-nest check",
+      "value": "11.60x",
+      "target": "≤ 14.5x",
+      "status": "pass",
+      "note": "lexed_bytes 1616 → 18752 (11.60x, limit 14.50x)",
+      "comparison": {
+        "amount": 11.6,
+        "unit": "x",
+        "direction": "max",
+        "limit": 14.5
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "for-nest fmt",
+      "value": "-",
+      "target": "≤ 14.5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "for-nest build",
+      "value": "11.60x",
+      "target": "≤ 14.5x",
+      "status": "pass",
+      "note": "lexed_bytes 1616 → 18752 (11.60x, limit 14.50x)",
+      "comparison": {
+        "amount": 11.6,
+        "unit": "x",
+        "direction": "max",
+        "limit": 14.5
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "while-nest check",
+      "value": "12.08x",
+      "target": "≤ 15.11x",
+      "status": "pass",
+      "note": "lexed_bytes 1520 → 18368 (12.08x, limit 15.11x)",
+      "comparison": {
+        "amount": 12.08,
+        "unit": "x",
+        "direction": "max",
+        "limit": 15.11
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "while-nest fmt",
+      "value": "-",
+      "target": "≤ 15.11x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "while-nest build",
+      "value": "12.08x",
+      "target": "≤ 15.11x",
+      "status": "pass",
+      "note": "lexed_bytes 1520 → 18368 (12.08x, limit 15.11x)",
+      "comparison": {
+        "amount": 12.08,
+        "unit": "x",
+        "direction": "max",
+        "limit": 15.11
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "match-nest check",
+      "value": "12.83x",
+      "target": "≤ 16.03x",
+      "status": "pass",
+      "note": "lexed_bytes 4176 → 53568 (12.83x, limit 16.03x)",
+      "comparison": {
+        "amount": 12.83,
+        "unit": "x",
+        "direction": "max",
+        "limit": 16.03
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "match-nest fmt",
+      "value": "-",
+      "target": "≤ 16.03x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "match-nest build",
+      "value": "12.83x",
+      "target": "≤ 16.03x",
+      "status": "pass",
+      "note": "lexed_bytes 4176 → 53568 (12.83x, limit 16.03x)",
+      "comparison": {
+        "amount": 12.83,
+        "unit": "x",
+        "direction": "max",
+        "limit": 16.03
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "closure-nest check",
+      "value": "9.16x",
+      "target": "≤ 11.45x",
+      "status": "pass",
+      "note": "lexed_bytes 930 → 8520 (9.16x, limit 11.45x)",
+      "comparison": {
+        "amount": 9.16,
+        "unit": "x",
+        "direction": "max",
+        "limit": 11.45
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "closure-nest fmt",
+      "value": "-",
+      "target": "≤ 11.45x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "closure-nest build",
+      "value": "9.16x",
+      "target": "≤ 11.45x",
+      "status": "pass",
+      "note": "lexed_bytes 930 → 8520 (9.16x, limit 11.45x)",
+      "comparison": {
+        "amount": 9.16,
+        "unit": "x",
+        "direction": "max",
+        "limit": 11.45
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "option-nest check",
+      "value": "4.27x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_copied_bytes 4606 → 19646 (4.27x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.27,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "option-nest fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "option-nest build",
+      "value": "4.17x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_copied_bytes 14709 → 61299 (4.17x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.17,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "list-type-nest check",
+      "value": "4.11x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_copied_bytes 3796 → 15605 (4.11x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.11,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "list-type-nest fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "list-type-nest build",
+      "value": "4.48x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_copied_bytes 1302554 → 5836425 (4.48x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.48,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "generic-nest check",
+      "value": "3.90x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_fuel 1178817 → 4592061 (3.90x, limit 5.00x)",
+      "comparison": {
+        "amount": 3.9,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "generic-nest fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "generic-nest build",
+      "value": "4.41x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "hashes 413 → 1821 (4.41x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.41,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "paren-nest check",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_copied_bytes 1752 → 7008 (4.00x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.0,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "paren-nest fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "paren-nest build",
+      "value": "4.55x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_fuel 1624006 → 7383704 (4.55x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.55,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "arith-nest check",
+      "value": "4.23x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_copied_bytes 4272 → 18051 (4.23x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.23,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "arith-nest fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "arith-nest build",
+      "value": "4.13x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_copied_bytes 15487 → 64038 (4.13x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.13,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "bool-nest check",
+      "value": "4.19x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_copied_bytes 3208 → 13431 (4.19x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.19,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "bool-nest fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "bool-nest build",
+      "value": "4.16x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_copied_bytes 9348 → 38862 (4.16x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.16,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "bit-nest check",
+      "value": "4.29x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_copied_bytes 8692 → 37308 (4.29x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.29,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "bit-nest fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "bit-nest build",
+      "value": "4.19x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_copied_bytes 24329 → 101887 (4.19x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.19,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "tuple-nest check",
+      "value": "4.18x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_copied_bytes 5092 → 21286 (4.18x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.18,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "tuple-nest fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "tuple-nest build",
+      "value": "4.12x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_copied_bytes 16927 → 69683 (4.12x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.12,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "tuple-nest-string check",
+      "value": "4.18x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_copied_bytes 5124 → 21408 (4.18x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.18,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "tuple-nest-string fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "tuple-nest-string build",
+      "value": "4.00x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "lexed_bytes 384 → 1536 (4.00x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.0,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "if-expr-nest check",
+      "value": "4.05x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_copied_bytes 2921 → 11836 (4.05x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.05,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "if-expr-nest fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "if-expr-nest build",
+      "value": "4.18x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_fuel 2713568 → 11348630 (4.18x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.18,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "call-nest check",
+      "value": "3.95x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_copied_bytes 1734 → 6852 (3.95x, limit 5.00x)",
+      "comparison": {
+        "amount": 3.95,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "call-nest fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "call-nest build",
+      "value": "2.74x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_copied_bytes 10563 → 28979 (2.74x, limit 5.00x)",
+      "comparison": {
+        "amount": 2.74,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "index-nest check",
+      "value": "4.22x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_copied_bytes 2478 → 10447 (4.22x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.22,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "index-nest fmt",
+      "value": "-",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "index-nest build",
+      "value": "4.07x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_copied_bytes 17167 → 69831 (4.07x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.07,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "fn-nest check",
+      "value": "10.74x",
+      "target": "≤ 13.42x",
+      "status": "pass",
+      "note": "lexed_bytes 1824 → 19584 (10.74x, limit 13.42x)",
+      "comparison": {
+        "amount": 10.74,
+        "unit": "x",
+        "direction": "max",
+        "limit": 13.42
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "fn-nest fmt",
+      "value": "-",
+      "target": "≤ 13.42x",
+      "status": "pass",
+      "note": "no counter reached the floor"
+    },
+    {
+      "metric": "scale",
+      "name": "fn-nest build",
+      "value": "10.74x",
+      "target": "≤ 13.42x",
+      "status": "pass",
+      "note": "lexed_bytes 1824 → 19584 (10.74x, limit 13.42x)",
+      "comparison": {
+        "amount": 10.74,
+        "unit": "x",
+        "direction": "max",
+        "limit": 13.42
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "module-path-nest check",
+      "value": "11.49x",
+      "target": "≤ 14.36x",
+      "status": "pass",
+      "note": "lexed_bytes 1231 → 14143 (11.49x, limit 14.36x)",
+      "comparison": {
+        "amount": 11.49,
+        "unit": "x",
+        "direction": "max",
+        "limit": 14.36
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "module-path-nest fmt",
+      "value": "9.87x",
+      "target": "≤ 28.72x",
+      "status": "pass",
+      "note": "alloc_bytes 107587 → 1061765 (9.87x, limit 28.72x)",
+      "comparison": {
+        "amount": 9.87,
+        "unit": "x",
+        "direction": "max",
+        "limit": 28.72
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "module-path-nest build",
+      "value": "11.49x",
+      "target": "≤ 14.36x",
+      "status": "pass",
+      "note": "lexed_bytes 1231 → 14143 (11.49x, limit 14.36x)",
+      "comparison": {
+        "amount": 11.49,
+        "unit": "x",
+        "direction": "max",
+        "limit": 14.36
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "nested-functions-with-a-row check",
+      "value": "11.66x",
+      "target": "≤ 14.57x",
+      "status": "pass",
+      "note": "lexed_bytes 387 → 4512 (11.66x, limit 14.57x)",
+      "comparison": {
+        "amount": 11.66,
+        "unit": "x",
+        "direction": "max",
+        "limit": 14.57
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "nested-generic-functions check",
+      "value": "11.09x",
+      "target": "≤ 13.86x",
+      "status": "pass",
+      "note": "lexed_bytes 540 → 5989 (11.09x, limit 13.86x)",
+      "comparison": {
+        "amount": 11.09,
+        "unit": "x",
+        "direction": "max",
+        "limit": 13.86
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "wide-functions-with-a-row check",
+      "value": "4.16x",
+      "target": "≤ 5.2x",
+      "status": "pass",
+      "note": "lexed_bytes 9678 → 40278 (4.16x, limit 5.20x)",
+      "comparison": {
+        "amount": 4.16,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.2
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "ring-of-function-values check",
+      "value": "4.14x",
+      "target": "≤ 5.18x",
+      "status": "pass",
+      "note": "lexed_bytes 7727 → 32028 (4.14x, limit 5.18x)",
+      "comparison": {
+        "amount": 4.14,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.18
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "omitted-results check",
+      "value": "4.12x",
+      "target": "≤ 5.15x",
+      "status": "pass",
+      "note": "lexed_bytes 6488 → 26740 (4.12x, limit 5.15x)",
+      "comparison": {
+        "amount": 4.12,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.15
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "omitted-results-from-main check",
+      "value": "4.15x",
+      "target": "≤ 5.15x",
+      "status": "pass",
+      "note": "stage_fuel 132252056 → 549483640 (4.15x, limit 5.15x)",
+      "comparison": {
+        "amount": 4.15,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.15
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "omitted-results-reading-a-binding check",
+      "value": "4.12x",
+      "target": "≤ 5.15x",
+      "status": "pass",
+      "note": "lexed_bytes 6488 → 26740 (4.12x, limit 5.15x)",
+      "comparison": {
+        "amount": 4.12,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.15
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "omitted-results-in-a-cycle check",
+      "value": "4.12x",
+      "target": "≤ 5.15x",
+      "status": "pass",
+      "note": "lexed_bytes 6484 → 26734 (4.12x, limit 5.15x)",
+      "comparison": {
+        "amount": 4.12,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.15
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "omitted-results-reading-a-later-binding check",
+      "value": "4.12x",
+      "target": "≤ 5.15x",
+      "status": "pass",
+      "note": "lexed_bytes 6488 → 26740 (4.12x, limit 5.15x)",
+      "comparison": {
+        "amount": 4.12,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.15
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "omitted-results-naming-a-later-binding check",
+      "value": "4.12x",
+      "target": "≤ 5.15x",
+      "status": "pass",
+      "note": "lexed_bytes 6488 → 26740 (4.12x, limit 5.15x)",
+      "comparison": {
+        "amount": 4.12,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.15
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "inferred-results-and-rows check",
+      "value": "4.35x",
+      "target": "≤ 5.43x",
+      "status": "pass",
+      "note": "lexed_bytes 2242 → 9742 (4.35x, limit 5.43x)",
+      "comparison": {
+        "amount": 4.35,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.43
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "rows-in-a-ring check",
+      "value": "4.07x",
+      "target": "≤ 5.08x",
+      "status": "pass",
+      "note": "lexed_bytes 14668 → 59668 (4.07x, limit 5.08x)",
+      "comparison": {
+        "amount": 4.07,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.08
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "rows-through-a-hub check",
+      "value": "4.06x",
+      "target": "≤ 5.07x",
+      "status": "pass",
+      "note": "lexed_bytes 19380 → 78630 (4.06x, limit 5.07x)",
+      "comparison": {
+        "amount": 4.06,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.07
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "rows-in-a-call-cycle check",
+      "value": "4.15x",
+      "target": "≤ 5.19x",
+      "status": "pass",
+      "note": "lexed_bytes 6942 → 28842 (4.15x, limit 5.19x)",
+      "comparison": {
+        "amount": 4.15,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.19
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "rows-in-a-wide-call-cycle check",
+      "value": "4.26x",
+      "target": "≤ 5.32x",
+      "status": "pass",
+      "note": "lexed_bytes 34720 → 147820 (4.26x, limit 5.32x)",
+      "comparison": {
+        "amount": 4.26,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.32
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "rows-callee-first check",
+      "value": "4.15x",
+      "target": "≤ 5.19x",
+      "status": "pass",
+      "note": "lexed_bytes 6942 → 28842 (4.15x, limit 5.19x)",
+      "comparison": {
+        "amount": 4.15,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.19
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "rows-callee-first-wide check",
+      "value": "4.21x",
+      "target": "≤ 5.26x",
+      "status": "pass",
+      "note": "lexed_bytes 35224 → 148324 (4.21x, limit 5.26x)",
+      "comparison": {
+        "amount": 4.21,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.26
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "same-named-methods check",
+      "value": "4.14x",
+      "target": "≤ 5.05x",
+      "status": "pass",
+      "note": "stage_fuel 423518525 → 1753845305 (4.14x, limit 5.05x)",
+      "comparison": {
+        "amount": 4.14,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.05
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "generic-aliases check",
+      "value": "5.19x",
+      "target": "≤ 5.54x",
+      "status": "pass",
+      "note": "stage_fuel 9671576 → 50176814 (5.19x, limit 5.54x)",
+      "comparison": {
+        "amount": 5.19,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.54
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "generic-aliases-unmet check",
+      "value": "5.37x",
+      "target": "≤ 5.54x",
+      "status": "pass",
+      "note": "stage_fuel 10478660 → 56275414 (5.37x, limit 5.54x)",
+      "comparison": {
+        "amount": 5.37,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.54
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "generic-aliases-of-a-type check",
+      "value": "5.02x",
+      "target": "≤ 5.54x",
+      "status": "pass",
+      "note": "stage_fuel 10821427 → 54351669 (5.02x, limit 5.54x)",
+      "comparison": {
+        "amount": 5.02,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.54
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "aliases-past-the-depth check",
+      "value": "4.31x",
+      "target": "≤ 5.32x",
+      "status": "pass",
+      "note": "allocs 65222 → 281418 (4.31x, limit 5.32x)",
+      "comparison": {
+        "amount": 4.31,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.32
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "public-aliases-past-the-depth check",
+      "value": "4.31x",
+      "target": "≤ 5.28x",
+      "status": "pass",
+      "note": "allocs 65222 → 281418 (4.31x, limit 5.28x)",
+      "comparison": {
+        "amount": 4.31,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.28
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "chain-of-structs check",
+      "value": "4.20x",
+      "target": "≤ 5.25x",
+      "status": "pass",
+      "note": "lexed_bytes 14228 → 59727 (4.20x, limit 5.25x)",
+      "comparison": {
+        "amount": 4.2,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.25
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "chain-of-generic-structs check",
+      "value": "4.12x",
+      "target": "≤ 5.11x",
+      "status": "pass",
+      "note": "stage_fuel 204547510 → 842865670 (4.12x, limit 5.11x)",
+      "comparison": {
+        "amount": 4.12,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.11
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "users-of-a-growing-struct check",
+      "value": "4.28x",
+      "target": "≤ 5.35x",
+      "status": "pass",
+      "note": "lexed_bytes 1556 → 6656 (4.28x, limit 5.35x)",
+      "comparison": {
+        "amount": 4.28,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.35
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "calls-on-a-growing-struct check",
+      "value": "4.09x",
+      "target": "≤ 5.12x",
+      "status": "pass",
+      "note": "lexed_bytes 9988 → 40888 (4.09x, limit 5.12x)",
+      "comparison": {
+        "amount": 4.09,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.12
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "ring-of-growing-structs check",
+      "value": "4.24x",
+      "target": "≤ 5.3x",
+      "status": "pass",
+      "note": "lexed_bytes 5562 → 23562 (4.24x, limit 5.30x)",
+      "comparison": {
+        "amount": 4.24,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.3
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "ring-of-structs check",
+      "value": "4.16x",
+      "target": "≤ 5.18x",
+      "status": "pass",
+      "note": "stage_fuel 39106393 → 162673298 (4.16x, limit 5.18x)",
+      "comparison": {
+        "amount": 4.16,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.18
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "chain-of-moved-structs check",
+      "value": "4.31x",
+      "target": "≤ 5.38x",
+      "status": "pass",
+      "note": "lexed_bytes 6880 → 29630 (4.31x, limit 5.38x)",
+      "comparison": {
+        "amount": 4.31,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.38
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "chain-of-moved-newtypes check",
+      "value": "4.34x",
+      "target": "≤ 5.43x",
+      "status": "pass",
+      "note": "lexed_bytes 5776 → 25076 (4.34x, limit 5.43x)",
+      "comparison": {
+        "amount": 4.34,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.43
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "chain-into-a-ring-of-structs check",
+      "value": "4.15x",
+      "target": "≤ 5.18x",
+      "status": "pass",
+      "note": "lexed_bytes 5530 → 22930 (4.15x, limit 5.18x)",
+      "comparison": {
+        "amount": 4.15,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.18
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "comb-of-struct-rings check",
+      "value": "4.15x",
+      "target": "≤ 5.19x",
+      "status": "pass",
+      "note": "lexed_bytes 18266 → 75866 (4.15x, limit 5.19x)",
+      "comparison": {
+        "amount": 4.15,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.19
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "doubled-references check",
+      "value": "4.53x",
+      "target": "≤ 5.66x",
+      "status": "pass",
+      "note": "lexed_bytes 374 → 1694 (4.53x, limit 5.66x)",
+      "comparison": {
+        "amount": 4.53,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.66
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "chain-of-list-types check",
+      "value": "4.61x",
+      "target": "≤ 5.62x",
+      "status": "pass",
+      "note": "stage_copied_bytes 6439 → 29699 (4.61x, limit 5.62x)",
+      "comparison": {
+        "amount": 4.61,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.62
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "doubled-open-literals check",
+      "value": "4.53x",
+      "target": "≤ 5.66x",
+      "status": "pass",
+      "note": "lexed_bytes 374 → 1694 (4.53x, limit 5.66x)",
+      "comparison": {
+        "amount": 4.53,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.66
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "doubled-tuple-in-a-generic-call check",
+      "value": "4.53x",
+      "target": "≤ 5.66x",
+      "status": "pass",
+      "note": "lexed_bytes 374 → 1694 (4.53x, limit 5.66x)",
+      "comparison": {
+        "amount": 4.53,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.66
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "doubled-tuple-through-aliases check",
+      "value": "4.52x",
+      "target": "≤ 5.66x",
+      "status": "pass",
+      "note": "lexed_bytes 749 → 3389 (4.52x, limit 5.66x)",
+      "comparison": {
+        "amount": 4.52,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.66
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "doubled-projection check",
+      "value": "4.37x",
+      "target": "≤ 5.42x",
+      "status": "pass",
+      "note": "stage_fuel 6197492 → 27103659 (4.37x, limit 5.42x)",
+      "comparison": {
+        "amount": 4.37,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.42
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "doubled-parameter check",
+      "value": "4.33x",
+      "target": "≤ 5.42x",
+      "status": "pass",
+      "note": "lexed_bytes 540 → 2340 (4.33x, limit 5.42x)",
+      "comparison": {
+        "amount": 4.33,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.42
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "doubled-struct-at-wire check",
+      "value": "4.46x",
+      "target": "≤ 5.57x",
+      "status": "pass",
+      "note": "stage_copied_bytes 7231 → 32269 (4.46x, limit 5.57x)",
+      "comparison": {
+        "amount": 4.46,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.57
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "doubled-struct-at-a-marker check",
+      "value": "4.46x",
+      "target": "≤ 5.57x",
+      "status": "pass",
+      "note": "stage_copied_bytes 7231 → 32269 (4.46x, limit 5.57x)",
+      "comparison": {
+        "amount": 4.46,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.57
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "nest-of-generic-calls check",
+      "value": "5.25x",
+      "target": "≤ 6.5x",
+      "status": "pass",
+      "note": "stage_copied_bytes 865 → 4540 (5.25x, limit 6.50x)",
+      "comparison": {
+        "amount": 5.25,
+        "unit": "x",
+        "direction": "max",
+        "limit": 6.5
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "nest-of-a-parameter check",
+      "value": "5.38x",
+      "target": "≤ 6.5x",
+      "status": "pass",
+      "note": "stage_fuel 776874 → 4181648 (5.38x, limit 6.50x)",
+      "comparison": {
+        "amount": 5.38,
+        "unit": "x",
+        "direction": "max",
+        "limit": 6.5
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "nest-of-nine-parameters check",
+      "value": "5.22x",
+      "target": "≤ 6.5x",
+      "status": "pass",
+      "note": "stage_copied_bytes 3637 → 18995 (5.22x, limit 6.50x)",
+      "comparison": {
+        "amount": 5.22,
+        "unit": "x",
+        "direction": "max",
+        "limit": 6.5
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "aliases-that-do-not-copy check",
+      "value": "6.78x",
+      "target": "≤ 5.59x",
+      "status": "pass",
+      "note": "known superlinear, #3384: stage_copied_bytes 29016 → 196778 (6.78x, limit 5.59x)",
+      "comparison": {
+        "amount": 6.78,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.59
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "variants-with-shared-data check",
+      "value": "4.26x",
+      "target": "≤ 5.32x",
+      "status": "pass",
+      "note": "lexed_bytes 10744 → 45744 (4.26x, limit 5.32x)",
+      "comparison": {
+        "amount": 4.26,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.32
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "self-recursive-bounds check",
+      "value": "4.35x",
+      "target": "≤ 5.43x",
+      "status": "pass",
+      "note": "lexed_bytes 568 → 2468 (4.35x, limit 5.43x)",
+      "comparison": {
+        "amount": 4.35,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.43
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "wide-local-headers check",
+      "value": "4.38x",
+      "target": "≤ 5.48x",
+      "status": "pass",
+      "note": "lexed_bytes 1464 → 6414 (4.38x, limit 5.48x)",
+      "comparison": {
+        "amount": 4.38,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.48
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "nested-local-headers check",
+      "value": "9.92x",
+      "target": "≤ 12.4x",
+      "status": "pass",
+      "note": "lexed_bytes 288 → 2858 (9.92x, limit 12.40x)",
+      "comparison": {
+        "amount": 9.92,
+        "unit": "x",
+        "direction": "max",
+        "limit": 12.4
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "wide-header-outlives check",
+      "value": "4.31x",
+      "target": "≤ 5.21x",
+      "status": "pass",
+      "note": "stage_fuel 24472764 → 105457839 (4.31x, limit 5.21x)",
+      "comparison": {
+        "amount": 4.31,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.21
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "deep-header-outlives check",
+      "value": "6.01x",
+      "target": "≤ 7.5x",
+      "status": "pass",
+      "note": "stage_fuel 1386864 → 8341034 (6.01x, limit 7.50x)",
+      "comparison": {
+        "amount": 6.01,
+        "unit": "x",
+        "direction": "max",
+        "limit": 7.5
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "marker-of-growing-enums check",
+      "value": "4.45x",
+      "target": "≤ 5.38x",
+      "status": "pass",
+      "note": "stage_fuel 591993592 → 2636206290 (4.45x, limit 5.38x)",
+      "comparison": {
+        "amount": 4.45,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.38
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "marker-that-enums-lack check",
+      "value": "4.45x",
+      "target": "≤ 5.38x",
+      "status": "pass",
+      "note": "stage_fuel 595373865 → 2651220011 (4.45x, limit 5.38x)",
+      "comparison": {
+        "amount": 4.45,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.38
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "derived-types check",
+      "value": "4.17x",
+      "target": "≤ 5.21x",
+      "status": "pass",
+      "note": "lexed_bytes 23848 → 99448 (4.17x, limit 5.21x)",
+      "comparison": {
+        "amount": 4.17,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.21
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "local-types check",
+      "value": "4.10x",
+      "target": "≤ 5.08x",
+      "status": "pass",
+      "note": "stage_fuel 349942024 → 1435645673 (4.10x, limit 5.08x)",
+      "comparison": {
+        "amount": 4.1,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.08
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "nested-ifs check",
+      "value": "12.72x",
+      "target": "≤ 15.89x",
+      "status": "pass",
+      "note": "lexed_bytes 1816 → 23092 (12.72x, limit 15.89x)",
+      "comparison": {
+        "amount": 12.72,
+        "unit": "x",
+        "direction": "max",
+        "limit": 15.89
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "nested-matches check",
+      "value": "13.99x",
+      "target": "≤ 17.49x",
+      "status": "pass",
+      "note": "lexed_bytes 1480 → 20710 (13.99x, limit 17.49x)",
+      "comparison": {
+        "amount": 13.99,
+        "unit": "x",
+        "direction": "max",
+        "limit": 17.49
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "nested-closures check",
+      "value": "11.47x",
+      "target": "≤ 14.33x",
+      "status": "pass",
+      "note": "lexed_bytes 688 → 7888 (11.47x, limit 14.33x)",
+      "comparison": {
+        "amount": 11.47,
+        "unit": "x",
+        "direction": "max",
+        "limit": 14.33
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "nested-functions check",
+      "value": "10.64x",
+      "target": "≤ 13.3x",
+      "status": "pass",
+      "note": "lexed_bytes 784 → 8344 (10.64x, limit 13.30x)",
+      "comparison": {
+        "amount": 10.64,
+        "unit": "x",
+        "direction": "max",
+        "limit": 13.3
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "nested-loops check",
+      "value": "12.50x",
+      "target": "≤ 15.63x",
+      "status": "pass",
+      "note": "lexed_bytes 1864 → 23302 (12.50x, limit 15.63x)",
+      "comparison": {
+        "amount": 12.5,
+        "unit": "x",
+        "direction": "max",
+        "limit": 15.63
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "nested-parentheses check",
+      "value": "4.22x",
+      "target": "≤ 5.22x",
+      "status": "pass",
+      "note": "stage_copied_bytes 3722 → 15717 (4.22x, limit 5.22x)",
+      "comparison": {
+        "amount": 4.22,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.22
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "long-sum check",
+      "value": "4.06x",
+      "target": "≤ 5.01x",
+      "status": "pass",
+      "note": "stage_copied_bytes 85429 → 347181 (4.06x, limit 5.01x)",
+      "comparison": {
+        "amount": 4.06,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.01
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "long-list check",
+      "value": "4.11x",
+      "target": "≤ 5.01x",
+      "status": "pass",
+      "note": "stage_fuel 52230776 → 214640155 (4.11x, limit 5.01x)",
+      "comparison": {
+        "amount": 4.11,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.01
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "many-statements check",
+      "value": "4.05x",
+      "target": "≤ 5.06x",
+      "status": "pass",
+      "note": "stage_fuel 56671886 → 229373679 (4.05x, limit 5.06x)",
+      "comparison": {
+        "amount": 4.05,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.06
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "generic-calls check",
+      "value": "4.18x",
+      "target": "≤ 5.03x",
+      "status": "pass",
+      "note": "stage_fuel 21577544 → 90239458 (4.18x, limit 5.03x)",
+      "comparison": {
+        "amount": 4.18,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.03
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "deferred-questions check",
+      "value": "4.09x",
+      "target": "≤ 5.03x",
+      "status": "pass",
+      "note": "stage_fuel 53660249 → 219620871 (4.09x, limit 5.03x)",
+      "comparison": {
+        "amount": 4.09,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.03
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "literals-solved-later check",
+      "value": "4.13x",
+      "target": "≤ 5.16x",
+      "status": "pass",
+      "note": "lexed_bytes 12472 → 51472 (4.13x, limit 5.16x)",
+      "comparison": {
+        "amount": 4.13,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.16
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "many-mutable-locals check",
+      "value": "4.14x",
+      "target": "≤ 5.17x",
+      "status": "pass",
+      "note": "lexed_bytes 42404 → 175404 (4.14x, limit 5.17x)",
+      "comparison": {
+        "amount": 4.14,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.17
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "using-bindings check",
+      "value": "4.13x",
+      "target": "≤ 5.09x",
+      "status": "pass",
+      "note": "stage_fuel 392502870 → 1622025909 (4.13x, limit 5.09x)",
+      "comparison": {
+        "amount": 4.13,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.09
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "function-values-used-widely check",
+      "value": "4.16x",
+      "target": "≤ 5.08x",
+      "status": "pass",
+      "note": "stage_copied_bytes 32976 → 137036 (4.16x, limit 5.08x)",
+      "comparison": {
+        "amount": 4.16,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.08
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "function-values-used-deeply check",
+      "value": "6.88x",
+      "target": "≤ 24.23x",
+      "status": "pass",
+      "note": "stage_copied_bytes 583 → 4011 (6.88x, limit 24.23x)",
+      "comparison": {
+        "amount": 6.88,
+        "unit": "x",
+        "direction": "max",
+        "limit": 24.23
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "chain-of-function-values check",
+      "value": "4.12x",
+      "target": "≤ 5.15x",
+      "status": "pass",
+      "note": "lexed_bytes 10104 → 41607 (4.12x, limit 5.15x)",
+      "comparison": {
+        "amount": 4.12,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.15
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "closure-choices-of-4 check",
+      "value": "12.83x",
+      "target": "≤ 16.04x",
+      "status": "pass",
+      "note": "lexed_bytes 240 → 3080 (12.83x, limit 16.04x)",
+      "comparison": {
+        "amount": 12.83,
+        "unit": "x",
+        "direction": "max",
+        "limit": 16.04
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "closure-choices-of-12 check",
+      "value": "12.83x",
+      "target": "≤ 16.04x",
+      "status": "pass",
+      "note": "lexed_bytes 240 → 3080 (12.83x, limit 16.04x)",
+      "comparison": {
+        "amount": 12.83,
+        "unit": "x",
+        "direction": "max",
+        "limit": 16.04
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "pushes-to-top-level-lists check",
+      "value": "4.12x",
+      "target": "≤ 5.15x",
+      "status": "pass",
+      "note": "lexed_bytes 24190 → 99690 (4.12x, limit 5.15x)",
+      "comparison": {
+        "amount": 4.12,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.15
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "chain-of-constants check",
+      "value": "4.33x",
+      "target": "≤ 5.41x",
+      "status": "pass",
+      "note": "lexed_bytes 8254 → 35754 (4.33x, limit 5.41x)",
+      "comparison": {
+        "amount": 4.33,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.41
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "top-level-constants check",
+      "value": "4.24x",
+      "target": "≤ 5.3x",
+      "status": "pass",
+      "note": "lexed_bytes 38155 → 161655 (4.24x, limit 5.30x)",
+      "comparison": {
+        "amount": 4.24,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.3
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "wide-const-inference check",
+      "value": "5.01x",
+      "target": "≤ 6.4x",
+      "status": "pass",
+      "note": "stage_copied_bytes 1742 → 8734 (5.01x, limit 6.40x)",
+      "comparison": {
+        "amount": 5.01,
+        "unit": "x",
+        "direction": "max",
+        "limit": 6.4
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "deep-const-inference check",
+      "value": "6.63x",
+      "target": "≤ 8.15x",
+      "status": "pass",
+      "note": "stage_fuel 1390237 → 9212974 (6.63x, limit 8.15x)",
+      "comparison": {
+        "amount": 6.63,
+        "unit": "x",
+        "direction": "max",
+        "limit": 8.15
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "const-inference-of-a-local-function check",
+      "value": "4.08x",
+      "target": "≤ 5.03x",
+      "status": "pass",
+      "note": "stage_copied_bytes 57648 → 235024 (4.08x, limit 5.03x)",
+      "comparison": {
+        "amount": 4.08,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.03
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "const-inference-across-bodies check",
+      "value": "4.04x",
+      "target": "≤ 5.06x",
+      "status": "pass",
+      "note": "lexed_bytes 15766 → 63766 (4.04x, limit 5.06x)",
+      "comparison": {
+        "amount": 4.04,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.06
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "prefix-operators check",
+      "value": "4.12x",
+      "target": "≤ 5.01x",
+      "status": "pass",
+      "note": "stage_copied_bytes 34687 → 143063 (4.12x, limit 5.01x)",
+      "comparison": {
+        "amount": 4.12,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.01
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "joined-list check",
+      "value": "4.47x",
+      "target": "≤ 5.59x",
+      "status": "pass",
+      "note": "lexed_bytes 2882 → 12882 (4.47x, limit 5.59x)",
+      "comparison": {
+        "amount": 4.47,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.59
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "newtype-constructors check",
+      "value": "4.10x",
+      "target": "≤ 5.12x",
+      "status": "pass",
+      "note": "lexed_bytes 9302 → 38102 (4.10x, limit 5.12x)",
+      "comparison": {
+        "amount": 4.1,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.12
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "nested-newtype-constructors check",
+      "value": "6.03x",
+      "target": "≤ 7.5x",
+      "status": "pass",
+      "note": "stage_copied_bytes 144206 → 868912 (6.03x, limit 7.50x)",
+      "comparison": {
+        "amount": 6.03,
+        "unit": "x",
+        "direction": "max",
+        "limit": 7.5
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "function-arguments-across-bodies check",
+      "value": "4.12x",
+      "target": "≤ 5.15x",
+      "status": "pass",
+      "note": "lexed_bytes 5480 → 22580 (4.12x, limit 5.15x)",
+      "comparison": {
+        "amount": 4.12,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.15
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "function-arguments-nested check",
+      "value": "6.21x",
+      "target": "≤ 7.5x",
+      "status": "pass",
+      "note": "stage_copied_bytes 1006 → 6245 (6.21x, limit 7.50x)",
+      "comparison": {
+        "amount": 6.21,
+        "unit": "x",
+        "direction": "max",
+        "limit": 7.5
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "calls-that-know-their-caller check",
+      "value": "4.04x",
+      "target": "≤ 5.01x",
+      "status": "pass",
+      "note": "stage_copied_bytes 411689 → 1662689 (4.04x, limit 5.01x)",
+      "comparison": {
+        "amount": 4.04,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.01
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "small-functions check",
+      "value": "4.03x",
+      "target": "≤ 5.03x",
+      "status": "pass",
+      "note": "stage_copied_bytes 313846 → 1263908 (4.03x, limit 5.03x)",
+      "comparison": {
+        "amount": 4.03,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.03
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "many-fields check",
+      "value": "4.17x",
+      "target": "≤ 5.21x",
+      "status": "pass",
+      "note": "lexed_bytes 17218 → 71718 (4.17x, limit 5.21x)",
+      "comparison": {
+        "amount": 4.17,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.21
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "wide-values-compared check",
+      "value": "4.06x",
+      "target": "≤ 5.08x",
+      "status": "pass",
+      "note": "lexed_bytes 18598 → 75598 (4.06x, limit 5.08x)",
+      "comparison": {
+        "amount": 4.06,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.08
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "match-of-an-enum check",
+      "value": "4.20x",
+      "target": "≤ 5.25x",
+      "status": "pass",
+      "note": "lexed_bytes 14186 → 59553 (4.20x, limit 5.25x)",
+      "comparison": {
+        "amount": 4.2,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.25
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "wide-exhaustive-match check",
+      "value": "4.28x",
+      "target": "≤ 5.35x",
+      "status": "pass",
+      "note": "lexed_bytes 14622 → 62622 (4.28x, limit 5.35x)",
+      "comparison": {
+        "amount": 4.28,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.35
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "deep-exhaustive-match check",
+      "value": "14.16x",
+      "target": "≤ 17.7x",
+      "status": "pass",
+      "note": "lexed_bytes 33225 → 470431 (14.16x, limit 17.70x)",
+      "comparison": {
+        "amount": 14.16,
+        "unit": "x",
+        "direction": "max",
+        "limit": 17.7
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "match-of-tuples check",
+      "value": "4.21x",
+      "target": "≤ 5.26x",
+      "status": "pass",
+      "note": "lexed_bytes 13236 → 55737 (4.21x, limit 5.26x)",
+      "comparison": {
+        "amount": 4.21,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.26
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "match-of-structs check",
+      "value": "4.15x",
+      "target": "≤ 5.19x",
+      "status": "pass",
+      "note": "lexed_bytes 18714 → 77715 (4.15x, limit 5.19x)",
+      "comparison": {
+        "amount": 4.15,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.19
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "match-of-literals check",
+      "value": "4.20x",
+      "target": "≤ 5.25x",
+      "status": "pass",
+      "note": "lexed_bytes 16863 → 70863 (4.20x, limit 5.25x)",
+      "comparison": {
+        "amount": 4.2,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.25
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "match-of-strings check",
+      "value": "4.17x",
+      "target": "≤ 5.22x",
+      "status": "pass",
+      "note": "lexed_bytes 19857 → 82857 (4.17x, limit 5.22x)",
+      "comparison": {
+        "amount": 4.17,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.22
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "match-of-negative-floats check",
+      "value": "4.15x",
+      "target": "≤ 5.18x",
+      "status": "pass",
+      "note": "lexed_bytes 9856 → 40857 (4.15x, limit 5.18x)",
+      "comparison": {
+        "amount": 4.15,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.18
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "match-with-guards check",
+      "value": "4.13x",
+      "target": "≤ 5.17x",
+      "status": "pass",
+      "note": "lexed_bytes 10852 → 44853 (4.13x, limit 5.17x)",
+      "comparison": {
+        "amount": 4.13,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.17
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "match-of-literals-and-ranges check",
+      "value": "4.29x",
+      "target": "≤ 5.36x",
+      "status": "pass",
+      "note": "lexed_bytes 10638 → 45639 (4.29x, limit 5.36x)",
+      "comparison": {
+        "amount": 4.29,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.36
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "nest-of-tuples check",
+      "value": "4.70x",
+      "target": "≤ 5.72x",
+      "status": "pass",
+      "note": "stage_copied_bytes 4031 → 18961 (4.70x, limit 5.72x)",
+      "comparison": {
+        "amount": 4.7,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.72
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "nest-of-options check",
+      "value": "4.75x",
+      "target": "≤ 5.58x",
+      "status": "pass",
+      "note": "stage_copied_bytes 3737 → 17768 (4.75x, limit 5.58x)",
+      "comparison": {
+        "amount": 4.75,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.58
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "nest-of-referenced-patterns check",
+      "value": "4.81x",
+      "target": "≤ 5.85x",
+      "status": "pass",
+      "note": "stage_copied_bytes 9202 → 44247 (4.81x, limit 5.85x)",
+      "comparison": {
+        "amount": 4.81,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.85
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "match-of-two-arms-per-column check",
+      "value": "3.44x",
+      "target": "≤ 50.88x",
+      "status": "pass",
+      "note": "lexed_bytes 914 → 3144 (3.44x, limit 50.88x)",
+      "comparison": {
+        "amount": 3.44,
+        "unit": "x",
+        "direction": "max",
+        "limit": 50.88
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "local-traits-of-one-method check",
+      "value": "4.21x",
+      "target": "≤ 5.15x",
+      "status": "pass",
+      "note": "stage_fuel 209661138 → 881799489 (4.21x, limit 5.15x)",
+      "comparison": {
+        "amount": 4.21,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.15
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "bounded-traits-of-one-method check",
+      "value": "4.20x",
+      "target": "≤ 5.24x",
+      "status": "pass",
+      "note": "lexed_bytes 36336 → 152436 (4.20x, limit 5.24x)",
+      "comparison": {
+        "amount": 4.2,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.24
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "inherent-members-of-one-name check",
+      "value": "4.11x",
+      "target": "≤ 5.05x",
+      "status": "pass",
+      "note": "stage_fuel 330389089 → 1356413450 (4.11x, limit 5.05x)",
+      "comparison": {
+        "amount": 4.11,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.05
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "same-name-traits check",
+      "value": "4.20x",
+      "target": "≤ 5.25x",
+      "status": "pass",
+      "note": "lexed_bytes 21292 → 89392 (4.20x, limit 5.25x)",
+      "comparison": {
+        "amount": 4.2,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.25
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "calls-of-one-trait check",
+      "value": "4.18x",
+      "target": "≤ 5.23x",
+      "status": "pass",
+      "note": "lexed_bytes 10748 → 44948 (4.18x, limit 5.23x)",
+      "comparison": {
+        "amount": 4.18,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.23
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "calls-beside-a-blanket check",
+      "value": "4.18x",
+      "target": "≤ 5.23x",
+      "status": "pass",
+      "note": "lexed_bytes 10748 → 44948 (4.18x, limit 5.23x)",
+      "comparison": {
+        "amount": 4.18,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.23
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "struct-of-many-traits check",
+      "value": "4.23x",
+      "target": "≤ 5.28x",
+      "status": "pass",
+      "note": "lexed_bytes 11712 → 49512 (4.23x, limit 5.28x)",
+      "comparison": {
+        "amount": 4.23,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.28
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "bound-dispatch check",
+      "value": "4.08x",
+      "target": "≤ 5.08x",
+      "status": "pass",
+      "note": "stage_fuel 276133150 → 1127095081 (4.08x, limit 5.08x)",
+      "comparison": {
+        "amount": 4.08,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.08
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "trait-value-dispatch check",
+      "value": "4.13x",
+      "target": "≤ 5.09x",
+      "status": "pass",
+      "note": "stage_fuel 303578189 → 1253313566 (4.13x, limit 5.09x)",
+      "comparison": {
+        "amount": 4.13,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.09
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "nested-method-choice check",
+      "value": "4.90x",
+      "target": "≤ 5.94x",
+      "status": "pass",
+      "note": "stage_copied_bytes 3334 → 16331 (4.90x, limit 5.94x)",
+      "comparison": {
+        "amount": 4.9,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.94
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "instance-per-argument check",
+      "value": "4.61x",
+      "target": "≤ 5.22x",
+      "status": "pass",
+      "note": "stage_fuel 148752333 → 686366078 (4.61x, limit 5.22x)",
+      "comparison": {
+        "amount": 4.61,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.22
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "method-calls-through-bounds check",
+      "value": "4.27x",
+      "target": "≤ 5.34x",
+      "status": "pass",
+      "note": "lexed_bytes 6142 → 26242 (4.27x, limit 5.34x)",
+      "comparison": {
+        "amount": 4.27,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.34
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "associated-calls-through-bounds check",
+      "value": "4.35x",
+      "target": "≤ 5.36x",
+      "status": "pass",
+      "note": "stage_fuel 42159978 → 183489194 (4.35x, limit 5.36x)",
+      "comparison": {
+        "amount": 4.35,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.36
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "row-of-traits-reversed check",
+      "value": "4.24x",
+      "target": "≤ 5.3x",
+      "status": "pass",
+      "note": "lexed_bytes 7220 → 30620 (4.24x, limit 5.30x)",
+      "comparison": {
+        "amount": 4.24,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.3
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "failing-calls-of-shared-traits check",
+      "value": "5.15x",
+      "target": "≤ 5.24x",
+      "status": "pass",
+      "note": "stage_fuel 131605350 → 677870541 (5.15x, limit 5.24x)",
+      "comparison": {
+        "amount": 5.15,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.24
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "failing-calls-of-own-traits check",
+      "value": "5.22x",
+      "target": "≤ 5.27x",
+      "status": "pass",
+      "note": "stage_fuel 122621381 → 639727891 (5.22x, limit 5.27x)",
+      "comparison": {
+        "amount": 5.22,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.27
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "opaque-results check",
+      "value": "4.54x",
+      "target": "≤ 5.68x",
+      "status": "pass",
+      "note": "lexed_bytes 244 → 1108 (4.54x, limit 5.68x)",
+      "comparison": {
+        "amount": 4.54,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.68
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "supplied-requirements check",
+      "value": "4.20x",
+      "target": "≤ 5.08x",
+      "status": "pass",
+      "note": "stage_copied_bytes 38259 → 160550 (4.20x, limit 5.08x)",
+      "comparison": {
+        "amount": 4.2,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.08
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "supplied-requirements-under-providers check",
+      "value": "6.17x",
+      "target": "≤ 7.71x",
+      "status": "pass",
+      "note": "lexed_bytes 3156 → 19476 (6.17x, limit 7.71x)",
+      "comparison": {
+        "amount": 6.17,
+        "unit": "x",
+        "direction": "max",
+        "limit": 7.71
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "supplied-requirements-across-bodies check",
+      "value": "4.78x",
+      "target": "≤ 5.23x",
+      "status": "pass",
+      "note": "stage_fuel 119065234 → 568573672 (4.78x, limit 5.23x)",
+      "comparison": {
+        "amount": 4.78,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.23
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "competing-scopes check",
+      "value": "4.12x",
+      "target": "≤ 5.15x",
+      "status": "pass",
+      "note": "lexed_bytes 10862 → 44762 (4.12x, limit 5.15x)",
+      "comparison": {
+        "amount": 4.12,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.15
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "constrained-competing-scopes check",
+      "value": "4.16x",
+      "target": "≤ 5.15x",
+      "status": "pass",
+      "note": "stage_copied_bytes 241088 → 1001840 (4.16x, limit 5.15x)",
+      "comparison": {
+        "amount": 4.16,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.15
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "wide-outlives check",
+      "value": "4.36x",
+      "target": "≤ 5.2x",
+      "status": "pass",
+      "note": "stage_fuel 78101523 → 340650877 (4.36x, limit 5.20x)",
+      "comparison": {
+        "amount": 4.36,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.2
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "deep-outlives check",
+      "value": "6.56x",
+      "target": "≤ 8.21x",
+      "status": "pass",
+      "note": "lexed_bytes 234 → 1536 (6.56x, limit 8.21x)",
+      "comparison": {
+        "amount": 6.56,
+        "unit": "x",
+        "direction": "max",
+        "limit": 8.21
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "wide-outlives-with-constants check",
+      "value": "4.32x",
+      "target": "≤ 5.18x",
+      "status": "pass",
+      "note": "stage_fuel 90163806 → 389272944 (4.32x, limit 5.18x)",
+      "comparison": {
+        "amount": 4.32,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.18
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "deep-outlives-with-constants check",
+      "value": "6.44x",
+      "target": "≤ 8.04x",
+      "status": "pass",
+      "note": "lexed_bytes 303 → 1950 (6.44x, limit 8.04x)",
+      "comparison": {
+        "amount": 6.44,
+        "unit": "x",
+        "direction": "max",
+        "limit": 8.04
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "wide-outlives-by-head check",
+      "value": "4.61x",
+      "target": "≤ 5.21x",
+      "status": "pass",
+      "note": "stage_fuel 81946647 → 378006984 (4.61x, limit 5.21x)",
+      "comparison": {
+        "amount": 4.61,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.21
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "deep-outlives-by-head check",
+      "value": "6.56x",
+      "target": "≤ 8.21x",
+      "status": "pass",
+      "note": "lexed_bytes 234 → 1536 (6.56x, limit 8.21x)",
+      "comparison": {
+        "amount": 6.56,
+        "unit": "x",
+        "direction": "max",
+        "limit": 8.21
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "wide-outlives-by-argument check",
+      "value": "4.92x",
+      "target": "≤ 5.19x",
+      "status": "pass",
+      "note": "stage_fuel 82126073 → 404309057 (4.92x, limit 5.19x)",
+      "comparison": {
+        "amount": 4.92,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.19
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "deep-outlives-by-argument check",
+      "value": "7.08x",
+      "target": "≤ 7.5x",
+      "status": "pass",
+      "note": "stage_fuel 2500748 → 17707285 (7.08x, limit 7.50x)",
+      "comparison": {
+        "amount": 7.08,
+        "unit": "x",
+        "direction": "max",
+        "limit": 7.5
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "conversions-with-outlives check",
+      "value": "4.23x",
+      "target": "≤ 5.2x",
+      "status": "pass",
+      "note": "stage_copied_bytes 34962 → 147750 (4.23x, limit 5.20x)",
+      "comparison": {
+        "amount": 4.23,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.2
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "conversions-with-deep-outlives check",
+      "value": "6.14x",
+      "target": "≤ 7.68x",
+      "status": "pass",
+      "note": "lexed_bytes 234 → 1437 (6.14x, limit 7.68x)",
+      "comparison": {
+        "amount": 6.14,
+        "unit": "x",
+        "direction": "max",
+        "limit": 7.68
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "copies-that-close check",
+      "value": "4.40x",
+      "target": "≤ 5.26x",
+      "status": "pass",
+      "note": "stage_fuel 8903614 → 39151170 (4.40x, limit 5.26x)",
+      "comparison": {
+        "amount": 4.4,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.26
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "copies-that-do-not-close check",
+      "value": "4.67x",
+      "target": "≤ 5.26x",
+      "status": "pass",
+      "note": "stage_fuel 5435284 → 25392919 (4.67x, limit 5.26x)",
+      "comparison": {
+        "amount": 4.67,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.26
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "element-loans check",
+      "value": "4.21x",
+      "target": "≤ 5.26x",
+      "status": "pass",
+      "note": "lexed_bytes 4394 → 18494 (4.21x, limit 5.26x)",
+      "comparison": {
+        "amount": 4.21,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.26
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "element-pushes check",
+      "value": "4.12x",
+      "target": "≤ 5.08x",
+      "status": "pass",
+      "note": "stage_copied_bytes 59422 → 244727 (4.12x, limit 5.08x)",
+      "comparison": {
+        "amount": 4.12,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.08
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "reference-calls check",
+      "value": "4.17x",
+      "target": "≤ 5.08x",
+      "status": "pass",
+      "note": "stage_copied_bytes 37806 → 157522 (4.17x, limit 5.08x)",
+      "comparison": {
+        "amount": 4.17,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.08
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "loans-of-one-local check",
+      "value": "4.09x",
+      "target": "≤ 5.11x",
+      "status": "pass",
+      "note": "lexed_bytes 9956 → 40706 (4.09x, limit 5.11x)",
+      "comparison": {
+        "amount": 4.09,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.11
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "exclusive-loan-beside-patterns check",
+      "value": "4.79x",
+      "target": "≤ 5.85x",
+      "status": "pass",
+      "note": "stage_copied_bytes 9246 → 44311 (4.79x, limit 5.85x)",
+      "comparison": {
+        "amount": 4.79,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.85
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "exclusive-loan-in-loops check",
+      "value": "4.82x",
+      "target": "≤ 6.03x",
+      "status": "pass",
+      "note": "stage_copied_bytes 7874 → 37962 (4.82x, limit 6.03x)",
+      "comparison": {
+        "amount": 4.82,
+        "unit": "x",
+        "direction": "max",
+        "limit": 6.03
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "views-of-many-enums check",
+      "value": "4.07x",
+      "target": "≤ 5.09x",
+      "status": "pass",
+      "note": "lexed_bytes 15628 → 63628 (4.07x, limit 5.09x)",
+      "comparison": {
+        "amount": 4.07,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.09
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "crossing-closures check",
+      "value": "4.17x",
+      "target": "≤ 5.21x",
+      "status": "pass",
+      "note": "lexed_bytes 5868 → 24468 (4.17x, limit 5.21x)",
+      "comparison": {
+        "amount": 4.17,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.21
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "many-traits-from-modules check",
+      "value": "4.25x",
+      "target": "≤ 5.31x",
+      "status": "pass",
+      "note": "lexed_bytes 8904 → 37854 (4.25x, limit 5.31x)",
+      "comparison": {
+        "amount": 4.25,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.31
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "modules-of-one-type check",
+      "value": "4.24x",
+      "target": "≤ 5.21x",
+      "status": "pass",
+      "note": "stage_fuel 155875701 → 660706025 (4.24x, limit 5.21x)",
+      "comparison": {
+        "amount": 4.24,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.21
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "chain-of-modules check",
+      "value": "4.25x",
+      "target": "≤ 5.2x",
+      "status": "pass",
+      "note": "stage_fuel 138277645 → 587967079 (4.25x, limit 5.20x)",
+      "comparison": {
+        "amount": 4.25,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.2
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "chain-of-modules-with-a-trait check",
+      "value": "4.24x",
+      "target": "≤ 5.18x",
+      "status": "pass",
+      "note": "stage_fuel 161056376 → 683683608 (4.24x, limit 5.18x)",
+      "comparison": {
+        "amount": 4.24,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.18
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "chain-of-modules-with-one-trait check",
+      "value": "4.22x",
+      "target": "≤ 5.17x",
+      "status": "pass",
+      "note": "stage_fuel 220826581 → 931178535 (4.22x, limit 5.17x)",
+      "comparison": {
+        "amount": 4.22,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.17
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "chain-of-modules-with-own-traits check",
+      "value": "4.88x",
+      "target": "≤ 5.22x",
+      "status": "pass",
+      "note": "stage_fuel 298399642 → 1457348181 (4.88x, limit 5.22x)",
+      "comparison": {
+        "amount": 4.88,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.22
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "linted-derives-of-a-ring-of-modules lint",
+      "value": "5.16x",
+      "target": "≤ 5.24x",
+      "status": "pass",
+      "note": "stage_fuel 940785152 → 4857160659 (5.16x, limit 5.24x)",
+      "comparison": {
+        "amount": 5.16,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.24
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "linted-bodies lint",
+      "value": "4.14x",
+      "target": "≤ 5.18x",
+      "status": "pass",
+      "note": "lexed_bytes 16016 → 66316 (4.14x, limit 5.18x)",
+      "comparison": {
+        "amount": 4.14,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.18
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "nested-functions build",
+      "value": "11.66x",
+      "target": "≤ 14.57x",
+      "status": "pass",
+      "note": "lexed_bytes 387 → 4512 (11.66x, limit 14.57x)",
+      "comparison": {
+        "amount": 11.66,
+        "unit": "x",
+        "direction": "max",
+        "limit": 14.57
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "wide-functions build",
+      "value": "4.45x",
+      "target": "≤ 5.26x",
+      "status": "pass",
+      "note": "module_bytes 15214 → 67646 (4.45x, limit 5.26x)",
+      "comparison": {
+        "amount": 4.45,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.26
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "ring-of-function-values build",
+      "value": "4.21x",
+      "target": "≤ 5.24x",
+      "status": "pass",
+      "note": "module_bytes 11998 → 50526 (4.21x, limit 5.24x)",
+      "comparison": {
+        "amount": 4.21,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.24
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "chain-of-omitted-results build",
+      "value": "4.33x",
+      "target": "≤ 5.42x",
+      "status": "pass",
+      "note": "lexed_bytes 1186 → 5138 (4.33x, limit 5.42x)",
+      "comparison": {
+        "amount": 4.33,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.42
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "moves-and-borrows build",
+      "value": "4.27x",
+      "target": "≤ 5.34x",
+      "status": "pass",
+      "note": "lexed_bytes 6142 → 26242 (4.27x, limit 5.34x)",
+      "comparison": {
+        "amount": 4.27,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.34
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "captures build",
+      "value": "4.29x",
+      "target": "≤ 5.14x",
+      "status": "pass",
+      "note": "stage_fuel 145714309 → 625500553 (4.29x, limit 5.14x)",
+      "comparison": {
+        "amount": 4.29,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.14
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "captures-of-siblings build",
+      "value": "4.30x",
+      "target": "≤ 5.23x",
+      "status": "pass",
+      "note": "module_bytes 13880 → 59622 (4.30x, limit 5.23x)",
+      "comparison": {
+        "amount": 4.3,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.23
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "inputs-of-a-function-value build",
+      "value": "5.76x",
+      "target": "≤ 6.89x",
+      "status": "pass",
+      "note": "stage_fuel 3145125 → 18100265 (5.76x, limit 6.89x)",
+      "comparison": {
+        "amount": 5.76,
+        "unit": "x",
+        "direction": "max",
+        "limit": 6.89
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "copied-inputs-of-a-function-value build",
+      "value": "5.69x",
+      "target": "≤ 6.91x",
+      "status": "pass",
+      "note": "stage_fuel 10109264 → 57565993 (5.69x, limit 6.91x)",
+      "comparison": {
+        "amount": 5.69,
+        "unit": "x",
+        "direction": "max",
+        "limit": 6.91
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "copies-of-inputs build",
+      "value": "7.05x",
+      "target": "≤ 7.87x",
+      "status": "pass",
+      "note": "stage_fuel 6326925 → 44632666 (7.05x, limit 7.87x)",
+      "comparison": {
+        "amount": 7.05,
+        "unit": "x",
+        "direction": "max",
+        "limit": 7.87
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "waits-with-results build",
+      "value": "4.97x",
+      "target": "≤ 5.52x",
+      "status": "pass",
+      "note": "stage_fuel 339961701 → 1688328186 (4.97x, limit 5.52x)",
+      "comparison": {
+        "amount": 4.97,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.52
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "waits-in-a-row build",
+      "value": "4.71x",
+      "target": "≤ 5.03x",
+      "status": "pass",
+      "note": "stage_fuel 297438889 → 1401890465 (4.71x, limit 5.03x)",
+      "comparison": {
+        "amount": 4.71,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.03
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "waits-that-stay-live build",
+      "value": "4.63x",
+      "target": "≤ 5.4x",
+      "status": "pass",
+      "note": "stage_fuel 159140220 → 736492833 (4.63x, limit 5.40x)",
+      "comparison": {
+        "amount": 4.63,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.4
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "waits-under-two-loops build",
+      "value": "4.45x",
+      "target": "≤ 5.12x",
+      "status": "pass",
+      "note": "stage_fuel 523840191 → 2330646690 (4.45x, limit 5.12x)",
+      "comparison": {
+        "amount": 4.45,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.12
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "waits-under-twenty-loops build",
+      "value": "4.32x",
+      "target": "≤ 5.05x",
+      "status": "pass",
+      "note": "stage_fuel 555753899 → 2400019563 (4.32x, limit 5.05x)",
+      "comparison": {
+        "amount": 4.32,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.05
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "loops-around-waits build",
+      "value": "1.06x",
+      "target": "≤ 1.25x",
+      "status": "pass",
+      "note": "stage_fuel 3665753807 → 3885419762 (1.06x, limit 1.25x)",
+      "comparison": {
+        "amount": 1.06,
+        "unit": "x",
+        "direction": "max",
+        "limit": 1.25
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "loops-around-values build",
+      "value": "1.08x",
+      "target": "≤ 1.25x",
+      "status": "pass",
+      "note": "stage_fuel 2272440335 → 2458990138 (1.08x, limit 1.25x)",
+      "comparison": {
+        "amount": 1.08,
+        "unit": "x",
+        "direction": "max",
+        "limit": 1.25
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "else-if-past-live-values build",
+      "value": "4.21x",
+      "target": "≤ 5.26x",
+      "status": "pass",
+      "note": "lexed_bytes 33832 → 142332 (4.21x, limit 5.26x)",
+      "comparison": {
+        "amount": 4.21,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.26
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "live-strings build",
+      "value": "4.10x",
+      "target": "≤ 5.13x",
+      "status": "pass",
+      "note": "lexed_bytes 101604 → 416604 (4.10x, limit 5.13x)",
+      "comparison": {
+        "amount": 4.1,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.13
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "partial-drops build",
+      "value": "4.10x",
+      "target": "≤ 5.02x",
+      "status": "pass",
+      "note": "stage_fuel 436567342 → 1789894996 (4.10x, limit 5.02x)",
+      "comparison": {
+        "amount": 4.1,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.02
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "if-values build",
+      "value": "4.16x",
+      "target": "≤ 5.03x",
+      "status": "pass",
+      "note": "stage_fuel 152869110 → 635892789 (4.16x, limit 5.03x)",
+      "comparison": {
+        "amount": 4.16,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.03
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "ifs-of-and build",
+      "value": "4.11x",
+      "target": "≤ 5.03x",
+      "status": "pass",
+      "note": "stage_fuel 172781112 → 709369600 (4.11x, limit 5.03x)",
+      "comparison": {
+        "amount": 4.11,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.03
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "ifs-of-or build",
+      "value": "4.11x",
+      "target": "≤ 5.03x",
+      "status": "pass",
+      "note": "stage_fuel 173200099 → 711053562 (4.11x, limit 5.03x)",
+      "comparison": {
+        "amount": 4.11,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.03
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "ifs-of-not build",
+      "value": "4.10x",
+      "target": "≤ 5.03x",
+      "status": "pass",
+      "note": "stage_fuel 186550078 → 764500148 (4.10x, limit 5.03x)",
+      "comparison": {
+        "amount": 4.1,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.03
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "whiles-of-and build",
+      "value": "4.07x",
+      "target": "≤ 5.03x",
+      "status": "pass",
+      "note": "stage_fuel 236423353 → 962373250 (4.07x, limit 5.03x)",
+      "comparison": {
+        "amount": 4.07,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.03
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "if-elses-of-or build",
+      "value": "4.06x",
+      "target": "≤ 5.03x",
+      "status": "pass",
+      "note": "stage_fuel 245784051 → 999062024 (4.06x, limit 5.03x)",
+      "comparison": {
+        "amount": 4.06,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.03
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "continues-of-and build",
+      "value": "4.06x",
+      "target": "≤ 5.03x",
+      "status": "pass",
+      "note": "stage_fuel 314175863 → 1275692010 (4.06x, limit 5.03x)",
+      "comparison": {
+        "amount": 4.06,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.03
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "dispatch-on-literals build",
+      "value": "4.31x",
+      "target": "≤ 5.09x",
+      "status": "pass",
+      "note": "module_bytes 316983 → 1367000 (4.31x, limit 5.09x)",
+      "comparison": {
+        "amount": 4.31,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.09
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "dispatch-on-strings build",
+      "value": "4.30x",
+      "target": "≤ 5.08x",
+      "status": "pass",
+      "note": "module_bytes 132469 → 569281 (4.30x, limit 5.08x)",
+      "comparison": {
+        "amount": 4.3,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.08
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "matches-through-a-reference build",
+      "value": "4.06x",
+      "target": "≤ 5.07x",
+      "status": "pass",
+      "note": "lexed_bytes 29442 → 119442 (4.06x, limit 5.07x)",
+      "comparison": {
+        "amount": 4.06,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.07
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "closures-in-a-closure build",
+      "value": "4.06x",
+      "target": "≤ 5.08x",
+      "status": "pass",
+      "note": "stage_copied_bytes 1226237 → 4983232 (4.06x, limit 5.08x)",
+      "comparison": {
+        "amount": 4.06,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.08
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "closures-twenty-deep build",
+      "value": "4.06x",
+      "target": "≤ 5.04x",
+      "status": "pass",
+      "note": "stage_copied_bytes 1266776 → 5138214 (4.06x, limit 5.04x)",
+      "comparison": {
+        "amount": 4.06,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.04
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "joins-of-comparisons build",
+      "value": "4.17x",
+      "target": "≤ 5.05x",
+      "status": "pass",
+      "note": "stage_fuel 614819323 → 2561699651 (4.17x, limit 5.05x)",
+      "comparison": {
+        "amount": 4.17,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.05
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "deep-joins-of-comparisons build",
+      "value": "4.16x",
+      "target": "≤ 5.03x",
+      "status": "pass",
+      "note": "stage_copied_bytes 9398968 → 39096960 (4.16x, limit 5.03x)",
+      "comparison": {
+        "amount": 4.16,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.03
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "depth-of-joins build",
+      "value": "6.15x",
+      "target": "≤ 7.64x",
+      "status": "pass",
+      "note": "stage_copied_bytes 5254256 → 32297553 (6.15x, limit 7.64x)",
+      "comparison": {
+        "amount": 6.15,
+        "unit": "x",
+        "direction": "max",
+        "limit": 7.64
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "closures-with-strings build",
+      "value": "4.26x",
+      "target": "≤ 5.28x",
+      "status": "pass",
+      "note": "stage_fuel 376639945 → 1604737344 (4.26x, limit 5.28x)",
+      "comparison": {
+        "amount": 4.26,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.28
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "chain-of-structs build",
+      "value": "4.32x",
+      "target": "≤ 5.4x",
+      "status": "pass",
+      "note": "lexed_bytes 6447 → 27846 (4.32x, limit 5.40x)",
+      "comparison": {
+        "amount": 4.32,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.4
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "chain-of-counted-structs build",
+      "value": "4.29x",
+      "target": "≤ 5.36x",
+      "status": "pass",
+      "note": "lexed_bytes 7743 → 33192 (4.29x, limit 5.36x)",
+      "comparison": {
+        "amount": 4.29,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.36
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "chain-of-counted-structs build --release",
+      "value": "4.81x",
+      "target": "≤ 5.36x",
+      "status": "pass",
+      "note": "stage_copied_bytes 946373 → 4555443 (4.81x, limit 5.36x)",
+      "comparison": {
+        "amount": 4.81,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.36
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "chain-of-structs-by-value build",
+      "value": "4.39x",
+      "target": "≤ 5.36x",
+      "status": "pass",
+      "note": "module_bytes 4057 → 17812 (4.39x, limit 5.36x)",
+      "comparison": {
+        "amount": 4.39,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.36
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "moved-fields build",
+      "value": "4.97x",
+      "target": "≤ 5.35x",
+      "status": "pass",
+      "note": "stage_fuel 176854014 → 878615004 (4.97x, limit 5.35x)",
+      "comparison": {
+        "amount": 4.97,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.35
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "moved-fields-of-a-local build",
+      "value": "4.99x",
+      "target": "≤ 5.35x",
+      "status": "pass",
+      "note": "stage_fuel 172756331 → 862113580 (4.99x, limit 5.35x)",
+      "comparison": {
+        "amount": 4.99,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.35
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "doubled-value build",
+      "value": "7.47x",
+      "target": "≤ 9.24x",
+      "status": "pass",
+      "note": "allocs 609 → 4548 (7.47x, limit 9.24x)",
+      "comparison": {
+        "amount": 7.47,
+        "unit": "x",
+        "direction": "max",
+        "limit": 9.24
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "doubled-value-returned build",
+      "value": "7.48x",
+      "target": "≤ 9.2x",
+      "status": "pass",
+      "note": "allocs 608 → 4548 (7.48x, limit 9.20x)",
+      "comparison": {
+        "amount": 7.48,
+        "unit": "x",
+        "direction": "max",
+        "limit": 9.2
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "doubled-value build --release",
+      "value": "16.17x",
+      "target": "≤ 9.24x",
+      "status": "pass",
+      "note": "known superlinear, #3384: allocs 444 → 7180 (16.17x, limit 9.24x)",
+      "comparison": {
+        "amount": 16.17,
+        "unit": "x",
+        "direction": "max",
+        "limit": 9.24
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "list-of-a-doubled-byte build",
+      "value": "7.18x",
+      "target": "≤ 8.05x",
+      "status": "pass",
+      "note": "allocs 516 → 3707 (7.18x, limit 8.05x)",
+      "comparison": {
+        "amount": 7.18,
+        "unit": "x",
+        "direction": "max",
+        "limit": 8.05
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "list-of-a-doubled-byte build --release",
+      "value": "9.76x",
+      "target": "≤ 8.05x",
+      "status": "pass",
+      "note": "known superlinear, #3384: allocs 581 → 5671 (9.76x, limit 8.05x)",
+      "comparison": {
+        "amount": 9.76,
+        "unit": "x",
+        "direction": "max",
+        "limit": 8.05
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "structs-of-lists build --release",
+      "value": "4.08x",
+      "target": "≤ 5.09x",
+      "status": "pass",
+      "note": "lexed_bytes 90218 → 367718 (4.08x, limit 5.09x)",
+      "comparison": {
+        "amount": 4.08,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.09
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "cloned-structs-of-lists build",
+      "value": "4.20x",
+      "target": "≤ 5.25x",
+      "status": "pass",
+      "note": "lexed_bytes 5670 → 23820 (4.20x, limit 5.25x)",
+      "comparison": {
+        "amount": 4.2,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.25
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "powers build",
+      "value": "4.02x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_copied_bytes 1345568 → 5415342 (4.02x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.02,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "links-of-methods build",
+      "value": "4.02x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_copied_bytes 1102235 → 4432128 (4.02x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.02,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "minus-signs build",
+      "value": "4.04x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_copied_bytes 478702 → 1933008 (4.04x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.04,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "reads-of-references build",
+      "value": "4.03x",
+      "target": "≤ 5x",
+      "status": "pass",
+      "note": "stage_copied_bytes 324799 → 1308203 (4.03x, limit 5.00x)",
+      "comparison": {
+        "amount": 4.03,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "staircase-match build",
+      "value": "10.04x",
+      "target": "≤ 12.55x",
+      "status": "pass",
+      "note": "lexed_bytes 118 → 1185 (10.04x, limit 12.55x)",
+      "comparison": {
+        "amount": 10.04,
+        "unit": "x",
+        "direction": "max",
+        "limit": 12.55
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "widening-sites check",
+      "value": "6.34x",
+      "target": "≤ 7.5x",
+      "status": "pass",
+      "note": "stage_copied_bytes 2197 → 13937 (6.34x, limit 7.50x)",
+      "comparison": {
+        "amount": 6.34,
+        "unit": "x",
+        "direction": "max",
+        "limit": 7.5
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "doubled-declarations check",
+      "value": "4.40x",
+      "target": "≤ 5.5x",
+      "status": "pass",
+      "note": "lexed_bytes 1547 → 6808 (4.40x, limit 5.50x)",
+      "comparison": {
+        "amount": 4.4,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.5
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "aliases-top-first check",
+      "value": "4.54x",
+      "target": "≤ 5.27x",
+      "status": "pass",
+      "note": "allocs 38181 → 173324 (4.54x, limit 5.27x)",
+      "comparison": {
+        "amount": 4.54,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.27
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "wrong-results check",
+      "value": "4.11x",
+      "target": "≤ 5.14x",
+      "status": "pass",
+      "note": "lexed_bytes 123846 → 508846 (4.11x, limit 5.14x)",
+      "comparison": {
+        "amount": 4.11,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.14
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "unknown-names-in-a-local-function check",
+      "value": "4.06x",
+      "target": "≤ 5.07x",
+      "status": "pass",
+      "note": "lexed_bytes 122692 → 497692 (4.06x, limit 5.07x)",
+      "comparison": {
+        "amount": 4.06,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.07
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "unknown-types-of-fields check",
+      "value": "4.09x",
+      "target": "≤ 5.11x",
+      "status": "pass",
+      "note": "lexed_bytes 58296 → 238296 (4.09x, limit 5.11x)",
+      "comparison": {
+        "amount": 4.09,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.11
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "tested-modules test",
+      "value": "4.12x",
+      "target": "≤ 5.15x",
+      "status": "pass",
+      "note": "lexed_bytes 38826 → 160026 (4.12x, limit 5.15x)",
+      "comparison": {
+        "amount": 4.12,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.15
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "test-of-a-chain-of-modules test",
+      "value": "4.21x",
+      "target": "≤ 5.26x",
+      "status": "pass",
+      "note": "lexed_bytes 39704 → 167205 (4.21x, limit 5.26x)",
+      "comparison": {
+        "amount": 4.21,
+        "unit": "x",
+        "direction": "max",
+        "limit": 5.26
+      }
+    },
+    {
+      "metric": "scale",
+      "name": "aliases-at-the-type-depth check",
+      "value": "ok",
+      "target": "as expected",
+      "status": "pass",
+      "note": "n = 1000"
+    },
+    {
+      "metric": "scale",
+      "name": "aliases-past-the-type-depth check",
+      "value": "ok",
+      "target": "as expected",
+      "status": "pass",
+      "note": "n = 1001"
+    },
+    {
+      "metric": "scale",
+      "name": "value-at-the-type-depth check",
+      "value": "ok",
+      "target": "as expected",
+      "status": "pass",
+      "note": "n = 1000"
+    },
+    {
+      "metric": "scale",
+      "name": "value-past-the-type-depth check",
+      "value": "ok",
+      "target": "as expected",
+      "status": "pass",
+      "note": "n = 1001"
+    },
+    {
+      "metric": "scale",
+      "name": "weakened-lists check",
+      "value": "ok",
+      "target": "as expected",
+      "status": "pass",
+      "note": "n = 990"
+    },
+    {
+      "metric": "scale",
+      "name": "links-past-the-limit check",
+      "value": "ok",
+      "target": "as expected",
+      "status": "pass",
+      "note": "n = 10001"
+    },
+    {
+      "metric": "scale",
+      "name": "prefixes-past-the-limit check",
+      "value": "ok",
+      "target": "as expected",
+      "status": "pass",
+      "note": "n = 10001"
+    },
+    {
+      "metric": "scale",
+      "name": "powers-past-the-limit check",
+      "value": "ok",
+      "target": "as expected",
+      "status": "pass",
+      "note": "n = 10001"
+    },
+    {
+      "metric": "scale",
+      "name": "generic-parameters-past-the-limit check",
+      "value": "ok",
+      "target": "as expected",
+      "status": "pass",
+      "note": "n = 70000"
+    },
+    {
+      "metric": "scale",
+      "name": "global-past-the-value-size build",
+      "value": "ok",
+      "target": "as expected",
+      "status": "pass",
+      "note": "n = 29"
+    },
+    {
+      "metric": "scale",
+      "name": "global-far-past-the-value-size build",
+      "value": "ok",
+      "target": "as expected",
+      "status": "pass",
+      "note": "n = 130"
+    },
+    {
+      "metric": "scale",
+      "name": "nested-list-in-a-generic build",
+      "value": "ok",
+      "target": "as expected",
+      "status": "pass",
+      "note": "n = 64"
+    },
+    {
+      "metric": "scale",
+      "name": "match-at-the-work-limit check",
+      "value": "ok",
+      "target": "as expected",
+      "status": "pass",
+      "note": "n = 4194304"
+    },
+    {
+      "metric": "scale",
+      "name": "match-past-the-work-limit check",
+      "value": "ok",
+      "target": "as expected",
+      "status": "pass",
+      "note": "n = 4194305"
+    },
+    {
+      "metric": "scale",
+      "name": "match-of-a-formula check",
+      "value": "ok",
+      "target": "as expected",
+      "status": "pass",
+      "note": "n = 30"
+    },
+    {
+      "metric": "scale",
+      "name": "file-at-the-size-limit check",
+      "value": "ok",
+      "target": "as expected",
+      "status": "pass",
+      "note": "n = 16777216"
+    },
+    {
+      "metric": "scale",
+      "name": "file-past-the-size-limit check",
+      "value": "ok",
+      "target": "as expected",
+      "status": "pass",
+      "note": "n = 16777217"
+    },
+    {
+      "metric": "scale",
+      "name": "one-table build",
+      "value": "ok",
+      "target": "as expected",
+      "status": "pass",
+      "note": "n = 65520"
+    },
+    {
+      "metric": "scale",
+      "name": "two-tables build",
+      "value": "ok",
+      "target": "as expected",
+      "status": "pass",
+      "note": "n = 65521"
+    },
+    {
+      "metric": "scale",
+      "name": "table-of-an-enum build",
+      "value": "ok",
+      "target": "as expected",
+      "status": "pass",
+      "note": "n = 65521"
+    },
+    {
+      "metric": "scale",
+      "name": "two-tables-of-an-enum build",
+      "value": "ok",
+      "target": "as expected",
+      "status": "pass",
+      "note": "n = 65522"
+    },
+    {
+      "metric": "scale",
+      "name": "coverage: node kinds",
+      "value": "122/122",
+      "target": "122/122",
+      "status": "pass",
+      "note": "exempt: Error"
+    },
+    {
+      "metric": "scale",
+      "name": "coverage: node kinds repeated",
+      "value": "113/122",
+      "target": "reported",
+      "status": "pass",
+      "note": "in no repeat shape: ReturnStmt, RangeExpr, LogicalOrExpr, LogicalAndExpr, BitwiseOrExpr, BitwiseXorExpr, BitwiseAndExpr, ShiftExpr, WhileExpr; exempt: Error"
+    },
+    {
+      "metric": "scale",
+      "name": "coverage: node kinds nested",
+      "value": "59/122",
+      "target": "reported",
+      "status": "pass",
+      "note": "in no nest shape: EnumDecl, TraitDecl, ImplDecl, TypeDecl, TestsBlock, Decorator, DefaultValue, ConstParameter, LifetimeParameter, BoundList, WhereClause, WhereBound, TypeDefault, ConstArgument, AssociatedTypeBinding, NamedArgument, EmbeddedField, EnumVariant, VariantSharedData, AssociatedTypeDecl, Derivation, DiscardStmt, BreakStmt, ContinueStmt, UsingStmt, ElseIfClause, MatchGuard, PipeExpr, RefExpr, DerefExpr, PowerExpr, TryExpr, SuspendExpr, PathExpr, TypeArgsExpr, TrailingCallExpr, PlaceholderExpr, MapExpr, MapEntry, SpreadExpr, ComprehensionExpr, ComprehensionFor, ComprehensionIf, ContextExpr, ContextEntry, Interpolation, LiteralPattern, NamedPattern, DataPattern, DataPatternField, SpreadPattern, RangePattern, DynType, ImplType, RefType, UnionType, ParenType, FunctionType, ProjectionType, ContextType, RestType, InferType, MarkerBound; exempt: Error"
+    },
+    {
+      "metric": "recheck-precision",
+      "name": "modules rechecked, private body edit",
+      "value": "1",
+      "target": "≤ 1",
+      "status": "pass",
+      "comparison": {
+        "amount": 1.0,
+        "unit": "count",
+        "direction": "max",
+        "limit": 1.0
+      }
+    },
+    {
+      "metric": "recheck-precision",
+      "name": "modules rechecked, public signature edit",
+      "value": "3",
+      "target": "≤ 3",
+      "status": "pass",
+      "note": "m004 and its dependents",
+      "comparison": {
+        "amount": 3.0,
+        "unit": "count",
+        "direction": "max",
+        "limit": 3.0
+      }
+    },
+    {
+      "metric": "errors-per-run",
+      "name": "semantic: 10 mistakes reported once",
+      "value": "10 of 10",
+      "target": "all, once",
+      "status": "pass",
+      "note": "0 reported twice or more; 0 on other lines"
+    },
+    {
+      "metric": "errors-per-run",
+      "name": "mixed: 10 mistakes reported once",
+      "value": "10 of 10",
+      "target": "all, once",
+      "status": "pass",
+      "note": "0 reported twice or more; 0 on other lines"
+    },
+    {
+      "metric": "diag-location",
+      "name": "diagnostics on the mistake's line",
+      "value": "98.5%",
+      "target": "≥ 95.0%",
+      "status": "pass",
+      "note": "66 of 67; misses: operator-line-break@9",
+      "comparison": {
+        "amount": 98.5,
+        "unit": "%",
+        "direction": "min",
+        "limit": 95.0
+      }
+    },
+    {
+      "metric": "fixit-safety",
+      "name": "fix-its that add no error",
+      "value": "100.0%",
+      "target": "≥ 100.0%",
+      "status": "pass",
+      "note": "48 of 48 alternatives safe, 48 clean",
+      "comparison": {
+        "amount": 100.0,
+        "unit": "%",
+        "direction": "min",
+        "limit": 100.0
+      }
+    },
+    {
+      "metric": "fmt",
+      "name": "hd fmt, 10k lines",
+      "value": "58 ms",
+      "target": "≤ 200 ms",
+      "status": "pass",
+      "comparison": {
+        "amount": 58.0,
+        "unit": "ms",
+        "direction": "max",
+        "limit": 200.0
+      }
+    },
+    {
+      "metric": "fmt",
+      "name": "second hd fmt changes nothing",
+      "value": "no change",
+      "target": "idempotent",
+      "status": "pass"
+    },
+    {
+      "metric": "check-cost",
+      "name": "checked run time / unchecked run time",
+      "value": "2.46x",
+      "target": "≤ 1.30x",
+      "status": "fail",
+      "note": "median of 7 interleaved paired ratios; checked 347 ms, unchecked 140 ms",
+      "comparison": {
+        "amount": 2.46,
+        "unit": "x",
+        "direction": "max",
+        "limit": 1.3
+      }
+    },
+    {
+      "metric": "dev-speed",
+      "name": "geomean dev / optimized",
+      "value": "2.18x",
+      "target": "≤ 4.00x",
+      "status": "pass",
+      "note": "fib 1.00x (dev minus optimized 0.00 ms/run), sum 4.98x (dev minus optimized 25.23 ms/run), string-build 2.77x (dev minus optimized 7.43 ms/run), map 2.40x (dev minus optimized 7.63 ms/run), sort 1.48x (dev minus optimized 3.73 ms/run)",
+      "comparison": {
+        "amount": 2.18,
+        "unit": "x",
+        "direction": "max",
+        "limit": 4.0
+      }
+    },
+    {
+      "metric": "dev-speed",
+      "name": "worst case dev / optimized",
+      "value": "4.98x",
+      "target": "≤ 10.00x",
+      "status": "pass",
+      "note": "sum",
+      "comparison": {
+        "amount": 4.98,
+        "unit": "x",
+        "direction": "max",
+        "limit": 10.0
+      }
+    },
+    {
+      "metric": "resources",
+      "name": "script",
+      "value": "-",
+      "target": "completes",
+      "status": "fail",
+      "note": "num-hd cold exited 101: error: fft/tests/axes.hd:45:16: ambiguous-type: a type argument has several instantiations through its bound; write it explicitly | error: fft/tests/axes.hd:46:16: ambiguous-type: a type argument has several instantiations through its bound; write it explicitly"
+    },
+    {
+      "metric": "long-session",
+      "name": "RSS growth, REPL inputs 100 to 1000",
+      "value": "-",
+      "target": "weekly",
+      "status": "n/a",
+      "note": "scheduled weekly on Sunday at 00 UTC"
+    },
+    {
+      "metric": "startup",
+      "name": "hd --version: wall time",
+      "value": "3.0 ms",
+      "target": "≤ 20 ms",
+      "status": "pass",
+      "comparison": {
+        "amount": 3.0,
+        "unit": "ms",
+        "direction": "max",
+        "limit": 20.0
+      }
+    },
+    {
+      "metric": "startup",
+      "name": "hd --version: CPU time",
+      "value": "1.5 ms",
+      "target": "≤ 20 ms",
+      "status": "pass",
+      "note": "CPU per launch including shell overhead, 20 sequential invocations",
+      "comparison": {
+        "amount": 1.5,
+        "unit": "ms",
+        "direction": "max",
+        "limit": 20.0
+      }
+    },
+    {
+      "metric": "startup",
+      "name": "hd --version: peak RSS",
+      "value": "7.1 MB",
+      "target": "≤ 10.0 MB",
+      "status": "pass",
+      "note": "peak resident set including shared pages",
+      "comparison": {
+        "amount": 7444889.6,
+        "unit": "B",
+        "direction": "max",
+        "limit": 10485760.0
+      }
+    },
+    {
+      "metric": "startup",
+      "name": "hd check empty.hd, just written: wall time",
+      "value": "18 ms",
+      "target": "≤ 20 ms",
+      "status": "pass",
+      "comparison": {
+        "amount": 18.0,
+        "unit": "ms",
+        "direction": "max",
+        "limit": 20.0
+      }
+    },
+    {
+      "metric": "startup",
+      "name": "hd check empty.hd, just written: CPU time",
+      "value": "16 ms",
+      "target": "≤ 20 ms",
+      "status": "pass",
+      "note": "CPU per launch including shell overhead, 20 sequential invocations",
+      "comparison": {
+        "amount": 16.0,
+        "unit": "ms",
+        "direction": "max",
+        "limit": 20.0
+      }
+    },
+    {
+      "metric": "startup",
+      "name": "hd check empty.hd, just written: peak RSS",
+      "value": "61.4 MB",
+      "target": "≤ 10.0 MB",
+      "status": "fail",
+      "note": "peak resident set including shared pages",
+      "comparison": {
+        "amount": 64382566.4,
+        "unit": "B",
+        "direction": "max",
+        "limit": 10485760.0
+      }
+    },
+    {
+      "metric": "startup",
+      "name": "hd check empty.hd, settled: wall time",
+      "value": "17 ms",
+      "target": "≤ 20 ms",
+      "status": "pass",
+      "comparison": {
+        "amount": 17.0,
+        "unit": "ms",
+        "direction": "max",
+        "limit": 20.0
+      }
+    },
+    {
+      "metric": "startup",
+      "name": "hd check empty.hd, settled: CPU time",
+      "value": "16 ms",
+      "target": "≤ 20 ms",
+      "status": "pass",
+      "note": "CPU per launch including shell overhead, 20 sequential invocations",
+      "comparison": {
+        "amount": 16.0,
+        "unit": "ms",
+        "direction": "max",
+        "limit": 20.0
+      }
+    },
+    {
+      "metric": "startup",
+      "name": "hd check empty.hd, settled: peak RSS",
+      "value": "61.6 MB",
+      "target": "≤ 10.0 MB",
+      "status": "fail",
+      "note": "peak resident set including shared pages",
+      "comparison": {
+        "amount": 64592281.6,
+        "unit": "B",
+        "direction": "max",
+        "limit": 10485760.0
+      }
+    },
+    {
+      "metric": "concurrency",
+      "name": "same edits, p95 latency at N = 4 vs N = 1",
+      "value": "2.25x",
+      "target": "≤ 1.50x",
+      "status": "fail",
+      "note": "same edits, 4 logical CPUs, p95 146 ms vs solo 65 ms, 27/s, CPU/completion 80 ms",
+      "comparison": {
+        "amount": 2.25,
+        "unit": "x",
+        "direction": "max",
+        "limit": 1.5
+      }
+    },
+    {
+      "metric": "concurrency",
+      "name": "same edits, p95 latency at N = 16 vs N = 1",
+      "value": "6.55x",
+      "target": "≤ 6.00x",
+      "status": "fail",
+      "note": "same edits, 4 logical CPUs, p95 426 ms vs solo 65 ms, 37/s, CPU/completion 82 ms",
+      "comparison": {
+        "amount": 6.55,
+        "unit": "x",
+        "direction": "max",
+        "limit": 6.0
+      }
+    },
+    {
+      "metric": "concurrency",
+      "name": "distinct edits, p95 latency at N = 4 vs N = 1",
+      "value": "2.25x",
+      "target": "≤ 1.50x",
+      "status": "fail",
+      "note": "distinct edits, 4 logical CPUs, p95 146 ms vs solo 65 ms, 27/s, CPU/completion 93 ms",
+      "comparison": {
+        "amount": 2.25,
+        "unit": "x",
+        "direction": "max",
+        "limit": 1.5
+      }
+    },
+    {
+      "metric": "concurrency",
+      "name": "distinct edits, p95 latency at N = 16 vs N = 1",
+      "value": "7.60x",
+      "target": "≤ 6.00x",
+      "status": "fail",
+      "note": "distinct edits, 4 logical CPUs, p95 494 ms vs solo 65 ms, 32/s, CPU/completion 96 ms",
+      "comparison": {
+        "amount": 7.6,
+        "unit": "x",
+        "direction": "max",
+        "limit": 6.0
+      }
+    },
+    {
+      "metric": "disk",
+      "name": "artifacts per worktree",
+      "value": "15148 B",
+      "target": "≤ 10.0 MB",
+      "status": "pass",
+      "note": "11 files, shared 31323651 B. Four trees: private 60370 B, shared 32324656 B, shared growth 1001005 B",
+      "comparison": {
+        "amount": 15148.0,
+        "unit": "B",
+        "direction": "max",
+        "limit": 10485760.0
+      }
+    },
+    {
+      "metric": "disk",
+      "name": "toolchain, once per machine",
+      "value": "80.8 MB",
+      "target": "recorded, no target",
+      "status": "pass",
+      "note": "toolchain files: /home/runner/work/hd-lang/hd-lang/target/dist/hd"
+    },
+    {
+      "metric": "parallel-speedup",
+      "name": "speedup, 50k lines, 4 threads on 2 cores vs 1",
+      "value": "1.12x",
+      "target": "≥ 1.20x",
+      "status": "fail",
+      "note": "by --jobs",
+      "comparison": {
+        "amount": 1.12,
+        "unit": "x",
+        "direction": "min",
+        "limit": 1.2
+      }
+    },
+    {
+      "metric": "cache-contention",
+      "name": "dependency cache, 8 concurrent fetches: no corruption",
+      "value": "intact",
+      "target": "no corruption",
+      "status": "pass"
+    },
+    {
+      "metric": "cache-contention",
+      "name": "dependency cache, 8 concurrent fetches: fetched once",
+      "value": "360 B",
+      "target": "one fetch",
+      "status": "pass",
+      "note": "one check 360 pack bytes, 2 connections. Parallel: 2 connections"
+    },
+    {
+      "metric": "cache-contention",
+      "name": "compilation cache, 8 concurrent checks: no corruption",
+      "value": "intact",
+      "target": "no corruption",
+      "status": "pass"
+    },
+    {
+      "metric": "cache-contention",
+      "name": "compilation cache, 8 concurrent checks: modules checked",
+      "value": "9",
+      "target": "one cold check, zero warm",
+      "status": "pass",
+      "note": "one cold check: 9.0 modules. Eight warm checks: 0.0."
+    },
+    {
+      "metric": "cache-growth",
+      "name": "cache size after 100 edits, cap 5 MB",
+      "value": "19.5 MB",
+      "target": "≤ 5.0 MB",
+      "status": "fail",
+      "note": "cap set by HD_CACHE_MAX_SIZE",
+      "comparison": {
+        "amount": 20447232.0,
+        "unit": "B",
+        "direction": "max",
+        "limit": 5242880.0
+      }
+    },
+    {
+      "metric": "io-per-check",
+      "name": "source files read, warm check after one edit",
+      "value": "1",
+      "target": "≤ 1",
+      "status": "pass",
+      "note": "79 stat'ed; 79 source files; edited src/m039.hd",
+      "comparison": {
+        "amount": 1.0,
+        "unit": "count",
+        "direction": "max",
+        "limit": 1.0
+      }
+    },
+    {
+      "metric": "fetch-dedup",
+      "name": "connections to the remote, 4 worktrees",
+      "value": "2",
+      "target": "= the first worktree's",
+      "status": "pass",
+      "note": "first tree 2 connections, 360 pack bytes. Four trees 360 pack bytes."
+    },
+    {
+      "metric": "proptest-perf",
+      "name": "property cases per second",
+      "value": "68k/s",
+      "target": "≥ 100k/s",
+      "status": "fail",
+      "note": "6000 extra cases took 88 ms; hd test, median of 3",
+      "comparison": {
+        "amount": 68000.0,
+        "unit": "/s",
+        "direction": "min",
+        "limit": 100000.0
+      }
+    },
+    {
+      "metric": "proptest-perf",
+      "name": "time to shrink a known failure",
+      "value": "2.0 ms",
+      "target": "≤ 1000 ms",
+      "status": "pass",
+      "note": "seed 7, minimum price 1000, shrink=500 minus shrink=0, median of 3",
+      "comparison": {
+        "amount": 2.0,
+        "unit": "ms",
+        "direction": "max",
+        "limit": 1000.0
+      }
+    },
+    {
+      "metric": "unit-test-perf",
+      "name": "1,000 unit tests, warm",
+      "value": "75 ms",
+      "target": "≤ 1000 ms",
+      "status": "pass",
+      "comparison": {
+        "amount": 75.0,
+        "unit": "ms",
+        "direction": "max",
+        "limit": 1000.0
+      }
+    },
+    {
+      "metric": "unit-test-perf",
+      "name": "overhead per unit test",
+      "value": "49 µs",
+      "target": "≤ 1000 µs",
+      "status": "pass",
+      "note": "0 selected: 19 ms, 100 tests: 31 ms",
+      "comparison": {
+        "amount": 0.049,
+        "unit": "ms",
+        "direction": "max",
+        "limit": 1.0
+      }
+    },
+    {
+      "metric": "integration-test-perf",
+      "name": "setup per integration test program",
+      "value": "1.9 ms",
+      "target": "≤ 20 ms",
+      "status": "pass",
+      "note": "0, 2, 10: 25.0, 33.0, 45.0 ms. Fitted startup 26.9 ms.",
+      "comparison": {
+        "amount": 1.9,
+        "unit": "ms",
+        "direction": "max",
+        "limit": 20.0
+      }
+    },
+    {
+      "metric": "integration-test-perf",
+      "name": "cost per doc test",
+      "value": "4.6 ms",
+      "target": "≤ 20 ms",
+      "status": "pass",
+      "note": "0, 2, 10: 26.0, 39.0, 73.0 ms. Fitted startup 27.7 ms.",
+      "comparison": {
+        "amount": 4.6,
+        "unit": "ms",
+        "direction": "max",
+        "limit": 20.0
+      }
+    },
+    {
+      "metric": "runtime",
+      "name": "structure-walk: Wasmtime / go",
+      "value": "1.59x",
+      "target": "≤ 1.50x",
+      "status": "fail",
+      "note": "validated output, median of 3 fresh processes, hd 59 ms, go 37 ms. Sampled 2 of 24 matched workloads.",
+      "comparison": {
+        "amount": 1.59,
+        "unit": "x",
+        "direction": "max",
+        "limit": 1.5
+      }
+    },
+    {
+      "metric": "runtime",
+      "name": "structure-walk: Wasmtime / rust",
+      "value": "2.03x",
+      "target": "≤ 1.50x",
+      "status": "fail",
+      "note": "validated output, median of 3 fresh processes, hd 59 ms, rust 29 ms. Sampled 2 of 24 matched workloads.",
+      "comparison": {
+        "amount": 2.03,
+        "unit": "x",
+        "direction": "max",
+        "limit": 1.5
+      }
+    },
+    {
+      "metric": "runtime",
+      "name": "awfy-json: Wasmtime / go",
+      "value": "2.00x",
+      "target": "≤ 1.50x",
+      "status": "fail",
+      "note": "validated output, median of 3 fresh processes, hd 84 ms, go 42 ms. Sampled 2 of 24 matched workloads.",
+      "comparison": {
+        "amount": 2.0,
+        "unit": "x",
+        "direction": "max",
+        "limit": 1.5
+      }
+    },
+    {
+      "metric": "runtime",
+      "name": "awfy-json: Wasmtime / rust",
+      "value": "1.31x",
+      "target": "≤ 1.50x",
+      "status": "pass",
+      "note": "validated output, median of 3 fresh processes, hd 84 ms, rust 64 ms. Sampled 2 of 24 matched workloads.",
+      "comparison": {
+        "amount": 1.31,
+        "unit": "x",
+        "direction": "max",
+        "limit": 1.5
+      }
+    },
+    {
+      "metric": "allocations",
+      "name": "guest allocator calls per iteration",
+      "value": "unknown",
+      "target": "zero in loops, at most one in a chain",
+      "status": "n/a",
+      "note": "requires checked audit runtime event counters"
+    },
+    {
+      "metric": "size-startup-heap",
+      "name": "tiny program, release Wasm size",
+      "value": "5014 B",
+      "target": "≤ 2048 B",
+      "status": "fail",
+      "note": "benchmarks: fib 4901 B, sum 4731 B, string-build 7932 B, map 8142 B, sort 11862 B",
+      "comparison": {
+        "amount": 5014.0,
+        "unit": "B",
+        "direction": "max",
+        "limit": 2048.0
+      }
+    },
+    {
+      "metric": "size-startup-heap",
+      "name": "tiny program, start to first output",
+      "value": "13 ms",
+      "target": "≤ 5.0 ms",
+      "status": "fail",
+      "note": "release build, run as hd FILE.cwasm",
+      "comparison": {
+        "amount": 13.0,
+        "unit": "ms",
+        "direction": "max",
+        "limit": 5.0
+      }
+    },
+    {
+      "metric": "size-startup-heap",
+      "name": "peak RSS above baseline, map: hd / Node",
+      "value": "noise",
+      "target": "≤ 2.00x",
+      "status": "n/a",
+      "note": "process RSS above empty program: hd -0.2 MB, Node 14.3 MB. Guest heap unavailable."
+    },
+    {
+      "metric": "size-startup-heap",
+      "name": "peak RSS above baseline, string-build: hd / Node",
+      "value": "noise",
+      "target": "≤ 2.00x",
+      "status": "n/a",
+      "note": "process RSS above empty program: hd -0.1 MB, Node 20.1 MB. Guest heap unavailable."
+    },
+    {
+      "metric": "host-call-overhead",
+      "name": "Console println, per call",
+      "value": "3.8 µs",
+      "target": "≤ 1.0 µs",
+      "status": "fail",
+      "note": "100000 calls including I/O, less baseline; release build, run as hd FILE.cwasm",
+      "comparison": {
+        "amount": 0.0038,
+        "unit": "ms",
+        "direction": "max",
+        "limit": 0.001
+      }
+    },
+    {
+      "metric": "host-call-overhead",
+      "name": "Fs read_text!, per call",
+      "value": "9.6 µs",
+      "target": "≤ 10 µs",
+      "status": "pass",
+      "note": "10000 calls including I/O, less baseline; release build, run as hd FILE.cwasm",
+      "comparison": {
+        "amount": 0.0096,
+        "unit": "ms",
+        "direction": "max",
+        "limit": 0.01
+      }
+    },
+    {
+      "metric": "host-call-overhead",
+      "name": "serde boundary (list_dir!), per call",
+      "value": "19 µs",
+      "target": "≤ 5.0 µs",
+      "status": "fail",
+      "note": "10000 calls including I/O, less baseline; release build, run as hd FILE.cwasm",
+      "comparison": {
+        "amount": 0.019,
+        "unit": "ms",
+        "direction": "max",
+        "limit": 0.005
+      }
+    },
+    {
+      "metric": "suspension-overhead",
+      "name": "await of a ready value, per await",
+      "value": "10 ns",
+      "target": "≤ 100 ns",
+      "status": "pass",
+      "note": "10 ns per iteration; release build, run as hd FILE.cwasm",
+      "comparison": {
+        "amount": 0.000009999999999999999,
+        "unit": "ms",
+        "direction": "max",
+        "limit": 0.00009999999999999999
+      }
+    },
+    {
+      "metric": "suspension-overhead",
+      "name": "all! of two ready tasks, throughput",
+      "value": "14.3M/s",
+      "target": "≥ 1.0M/s",
+      "status": "pass",
+      "note": "140 ns per iteration; release build, run as hd FILE.cwasm",
+      "comparison": {
+        "amount": 14300000.0,
+        "unit": "/s",
+        "direction": "min",
+        "limit": 1000000.0
+      }
+    },
+    {
+      "metric": "suspension-overhead",
+      "name": "race! of two ready tasks, throughput",
+      "value": "8.5M/s",
+      "target": "≥ 1.0M/s",
+      "status": "pass",
+      "note": "235 ns per iteration; release build, run as hd FILE.cwasm",
+      "comparison": {
+        "amount": 8500000.0,
+        "unit": "/s",
+        "direction": "min",
+        "limit": 1000000.0
+      }
+    },
+    {
+      "metric": "serde-throughput",
+      "name": "JSON encode, hd / Node MB/s",
+      "value": "0.38x",
+      "target": "≥ 0.50x",
+      "status": "fail",
+      "note": "7 paired ratios, p25 0.37x, p75 0.39x; hd 177 MB/s (45488 B document), Node 461 MB/s; HD work 529 ms over 2160 repetitions, Node batches ≥500 ms; release build, run as hd FILE.cwasm",
+      "comparison": {
+        "amount": 0.38,
+        "unit": "x",
+        "direction": "min",
+        "limit": 0.5
+      }
+    },
+    {
+      "metric": "serde-throughput",
+      "name": "JSON decode, hd / Node MB/s",
+      "value": "0.51x",
+      "target": "≥ 0.50x",
+      "status": "pass",
+      "note": "7 paired ratios, p25 0.51x, p75 0.52x; hd 86 MB/s (45488 B document), Node 168 MB/s; HD work 422 ms over 840 repetitions, Node batches ≥500 ms; release build, run as hd FILE.cwasm",
+      "comparison": {
+        "amount": 0.51,
+        "unit": "x",
+        "direction": "min",
+        "limit": 0.5
+      }
+    },
+    {
+      "metric": "text-throughput",
+      "name": "string build, hd / Node MB/s",
+      "value": "7.65x",
+      "target": "≥ 0.50x",
+      "status": "pass",
+      "note": "7 paired ratios, p25 7.53x, p75 7.91x; hd 1133 MB/s (1088890 B document), Node 143 MB/s; HD work 330 ms over 360 repetitions, Node batches ≥500 ms; release build, run as hd FILE.cwasm",
+      "comparison": {
+        "amount": 7.65,
+        "unit": "x",
+        "direction": "min",
+        "limit": 0.5
+      }
+    },
+    {
+      "metric": "text-throughput",
+      "name": "split, hd / Node MB/s",
+      "value": "1.70x",
+      "target": "≥ 0.50x",
+      "status": "pass",
+      "note": "7 paired ratios, p25 1.66x, p75 1.71x; hd 494 MB/s (1088890 B document), Node 295 MB/s; HD work 420 ms over 200 repetitions, Node batches ≥500 ms; release build, run as hd FILE.cwasm",
+      "comparison": {
+        "amount": 1.7,
+        "unit": "x",
+        "direction": "min",
+        "limit": 0.5
+      }
+    },
+    {
+      "metric": "text-throughput",
+      "name": "regex find_all, hd / Node MB/s",
+      "value": "1.04x",
+      "target": "≥ 0.50x",
+      "status": "pass",
+      "note": "7 paired ratios, p25 1.01x, p75 1.08x; hd 103 MB/s (1088890 B document), Node 99 MB/s; HD work 405 ms over 40 repetitions, Node batches ≥500 ms; release build, run as hd FILE.cwasm",
+      "comparison": {
+        "amount": 1.04,
+        "unit": "x",
+        "direction": "min",
+        "limit": 0.5
+      }
+    },
+    {
+      "metric": "dead-code",
+      "name": "Wasm bytes per 1,000 lines",
+      "value": "7941 B",
+      "target": "≤ 10240 B",
+      "status": "pass",
+      "note": "15694 B at 1075 lines, 87172 B at 10076 lines; release build, run as hd FILE.wasm",
+      "comparison": {
+        "amount": 7941.0,
+        "unit": "B",
+        "direction": "max",
+        "limit": 10240.0
+      }
+    },
+    {
+      "metric": "dead-code",
+      "name": "no unused std in the program",
+      "value": "none",
+      "target": "none",
+      "status": "pass",
+      "note": "922 B either way; checked sizes, and import and export names"
+    },
+    {
+      "metric": "long-run-memory",
+      "name": "RSS growth after warm-up, 10 min",
+      "value": "-",
+      "target": "≤ 10.0 MB",
+      "status": "n/a",
+      "note": "scheduled weekly on Sunday at 00 UTC"
+    },
+    {
+      "metric": "conformance",
+      "name": "node and wasmtime pass rate, known failures excluded",
+      "value": "unknown",
+      "target": "≥ 100.0%",
+      "status": "n/a",
+      "note": "Missing or incomplete CI evidence for this commit"
+    },
+    {
+      "metric": "conformance",
+      "name": "checked pass rate, known failures excluded",
+      "value": "unknown",
+      "target": "≥ 100.0%",
+      "status": "n/a",
+      "note": "Missing or incomplete CI evidence for this commit"
+    },
+    {
+      "metric": "conformance",
+      "name": "optimized pass rate, known failures excluded",
+      "value": "unknown",
+      "target": "≥ 100.0%",
+      "status": "n/a",
+      "note": "Missing or incomplete CI evidence for this commit"
+    },
+    {
+      "metric": "conformance",
+      "name": "checked optimized pass rate, known failures excluded",
+      "value": "unknown",
+      "target": "≥ 100.0%",
+      "status": "n/a",
+      "note": "Missing or incomplete CI evidence for this commit"
+    },
+    {
+      "metric": "conformance",
+      "name": "CLI pass rate, known failures excluded",
+      "value": "unknown",
+      "target": "≥ 100.0%",
+      "status": "n/a",
+      "note": "Missing or incomplete CI evidence for this commit"
+    },
+    {
+      "metric": "conformance",
+      "name": "listed known failures",
+      "value": "0",
+      "target": "≤ 0",
+      "status": "pass",
+      "note": "KNOWN_FAILURES.tsv",
+      "comparison": {
+        "amount": 0.0,
+        "unit": "count",
+        "direction": "max",
+        "limit": 0.0
+      }
+    },
+    {
+      "metric": "incremental-soundness",
+      "name": "incremental equals clean, after each edit",
+      "value": "100.0%",
+      "target": "≥ 100.0%",
+      "status": "pass",
+      "note": "20 of 20 runs matched over 16 edits",
+      "comparison": {
+        "amount": 100.0,
+        "unit": "%",
+        "direction": "min",
+        "limit": 100.0
+      }
+    }
+  ],
+  "machine": {
+    "runner": "ubuntu-latest",
+    "cpus": 4,
+    "cpu": "AMD EPYC 7763 64-Core Processor"
+  }
+}
