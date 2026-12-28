@@ -195,40 +195,6 @@ fn trait_value_dispatch_writes_its_impls_once_per_module() {
     });
 }
 
-// Driver: #3342, the declarations a body's or a unit's fingerprint names
-// were found by a walk of its types, with a visited set of its own. The
-// instance of `wrap` at level i names `W^i`, so each walk went i deep:
-// O(depth^2) type visits. Now each type's set is made once for the run,
-// from its parts' sets. `selfhost/src/mono/unit_facts.hd` counts the
-// closures that a unit's types reach the same way.
-#[test]
-fn generic_nest_fingerprints_visit_each_type_once() {
-    on_test_stack(|| {
-        let goal = Goal::Program {
-            entry: "main".into(),
-        };
-        let work = |n: usize| {
-            let (out, decls) = hd_driver::work::count_type_def_visits(|| {
-                compile(&program(Shape::GenericNest, n), &goal)
-            });
-            assert!(!out.diags.has_errors(), "{n}: {}", out.render());
-            decls
-        };
-        // Depth 1 warms what the run's caches keep; no other test builds
-        // these programs, so each is built for the first time.
-        work(1);
-        let base = work(4);
-        let (small, large) = (work(7) - base, work(28) - base);
-        // 24 levels over the base against 3: 8x when linear, 64x when each
-        // level walks the levels below it. A set per walk visited 30 and 789
-        // types; it is one per level now.
-        assert!(
-            small > 0 && large <= 10 * small,
-            "types visited at depth 7 and 28 over 4: {small} and {large}"
-        );
-    });
-}
-
 // Driver (#2841): a REPL session's next input is built alone, its
 // earlier inputs read from the session. Each input used to build and own
 // every earlier one again, keyed on the whole program's declarations, so

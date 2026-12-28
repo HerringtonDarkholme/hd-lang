@@ -5,7 +5,7 @@
 
 use crate::tir::Body;
 use hd_base::wire::{Reader, Writer};
-use hd_types::wire::{TableWriter, Tables};
+use hd_types::wire::Told;
 
 use super::super::{CacheSection, Run};
 use super::Node;
@@ -36,50 +36,49 @@ pub(crate) struct Facts {
 }
 
 impl Facts {
-    /// The ones after their tables `t`, as a job (`Effects.tell_walk` in
-    /// `pkg.program.effects`) and [`Run::write_facts`] write them.
-    pub(crate) fn read(r: &mut Reader<'_>, t: &Tables) -> Option<Self> {
-        let nodes = |r: &mut Reader<'_>| -> Option<Vec<Node>> {
-            (0..r.count())
-                .map(|_| Some((t.def(r.u32())?, t.list(r.u32())?)))
-                .collect()
-        };
-        Some(Self {
-            callees: nodes(r)?,
-            others: [nodes(r)?, nodes(r)?, nodes(r)?],
-            calls: nodes(r)?,
-            equation: r.blob().to_vec(),
-        })
+    /// The lists of it, in the order that a job (`Effects.tell_walk` in
+    /// `pkg.program.effects`) writes them.
+    fn lists(&self) -> [&Vec<Node>; 5] {
+        let [reached, dynamic, slots] = &self.others;
+        [&self.callees, reached, dynamic, slots, &self.calls]
     }
 }
 
 impl Run<'_> {
-    /// `facts`' stored form: the tables of the IDs it names, then the rows
-    /// of its nodes and the equation.
+    /// The ones that a job or [`Run::write_facts`] wrote.
+    pub(crate) fn learn_facts(&self, r: &mut Reader<'_>, told: &mut Told) -> Option<Facts> {
+        let mut all = self.learn_nodes(r, told)?.into_iter();
+        let mut list = || {
+            // No bound of the bytes left: the nodes came before.
+            let n = r.u32() as usize;
+            let nodes: Vec<_> = all.by_ref().take(n).collect();
+            (nodes.len() == n).then_some(nodes)
+        };
+        Some(Facts {
+            callees: list()?,
+            others: [list()?, list()?, list()?],
+            calls: list()?,
+            equation: r.blob().to_vec(),
+        })
+    }
+
+    /// `facts`' stored form: its nodes, the length of each list of them, and
+    /// the equation.
     pub(super) fn write_facts(&self, facts: &Facts) -> Vec<u8> {
-        let mut t = TableWriter::new(&self.pool, &self.paths, &self.syms);
         let mut w = Writer::default();
-        let [reached, dynamic, slots] = &facts.others;
-        for nodes in [&facts.callees, reached, dynamic, slots, &facts.calls] {
+        self.store_nodes(&facts.lists().map(Vec::as_slice).concat(), &mut w);
+        for nodes in facts.lists() {
             w.len_of(nodes);
-            for &(def, args) in nodes {
-                w.u32(t.def(def));
-                w.u32(t.list(args));
-            }
         }
         w.blob(&facts.equation);
-        let mut out = Writer::default();
-        t.write(&mut out);
-        out.bytes.extend_from_slice(&w.bytes);
-        out.bytes
+        w.bytes
     }
 
     /// The [`Facts`] [`Run::write_facts`] stored as `bytes`, or `None`
     /// when they do not read back.
     pub(super) fn read_facts(&self, bytes: &[u8]) -> Option<Facts> {
         let r = &mut Reader::new(bytes);
-        let t = Tables::read(r, &self.pool, &self.paths, &self.syms)?;
-        let facts = Facts::read(r, &t)?;
+        let facts = self.learn_facts(r, &mut Told::default())?;
         (r.ok() && r.at_end()).then_some(facts)
     }
 }

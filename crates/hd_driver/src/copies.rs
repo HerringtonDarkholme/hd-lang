@@ -18,7 +18,6 @@ use crate::tir::{Body, NONE};
 use hd_base::append::AppendVec;
 use hd_base::wire::Reader;
 use hd_base::{Hash128, HashMap};
-use hd_types::wire::Tables;
 
 use super::opt_stage::Message;
 use super::own::Node;
@@ -80,13 +79,8 @@ impl Copies {
 impl Env<'_> {
     /// What a call of an instance copies, where an instance of the stage
     /// said. Cost: a lookup, and the wire form of the body.
-    pub(super) fn copy_answer(
-        &self,
-        r: &mut Reader<'_>,
-        t: &Tables,
-        w: &mut Message<'_>,
-    ) -> Option<()> {
-        let node = (t.def(r.u32())?, t.list(r.u32())?);
+    pub(super) fn copy_answer(&self, r: &mut Reader<'_>, w: &mut Message<'_>) -> Option<()> {
+        let node = self.run.learn_node(r, w.told)?;
         let copies = &self.p.copies;
         let given = lock(&copies.made).get(&node).copied();
         let Some(Given { place, cycle }) = given else {
@@ -114,13 +108,8 @@ impl Env<'_> {
     /// others on its cycle where that is known whole, and then all are given
     /// from here on, but for a cycle with a body that has no wire form.
     /// Cost: one read of the body's wire form, and a step for each of those.
-    pub(super) fn copied_answer(
-        &self,
-        r: &mut Reader<'_>,
-        t: &Tables,
-        w: &mut Message<'_>,
-    ) -> Option<()> {
-        let node = (t.def(r.u32())?, t.list(r.u32())?);
+    pub(super) fn copied_answer(&self, r: &mut Reader<'_>, w: &mut Message<'_>) -> Option<()> {
+        let node = self.run.learn_node(r, w.told)?;
         let reads: Box<[u8]> = r.blob().into();
         let whole = match r.u8() {
             0 => None,
@@ -136,7 +125,7 @@ impl Env<'_> {
             KEPT => None,
             READY | READER => {
                 let hash = r.hash();
-                Some((self.run.told_body(node.0, r, w.told)?, hash))
+                Some((self.run.told_body(node.def, r, w.told)?, hash))
             }
             _ => return None,
         };
@@ -173,15 +162,9 @@ impl Env<'_> {
 
     /// The first of the instances asked about that is on a cycle of calls
     /// whose copies are given, or [`NONE`]. Cost: a lookup for each.
-    pub(super) fn cycle_answer(
-        &self,
-        r: &mut Reader<'_>,
-        t: &Tables,
-        w: &mut Message<'_>,
-    ) -> Option<()> {
+    pub(super) fn cycle_answer(&self, r: &mut Reader<'_>, w: &mut Message<'_>) -> Option<()> {
+        let nodes = self.run.learn_nodes(r, w.told)?;
         let cycle = r.u32();
-        let nodes = (0..r.count()).map(|_| Some((t.def(r.u32())?, t.list(r.u32())?)));
-        let nodes = nodes.collect::<Option<Vec<_>>>()?;
         if !r.ok() {
             return None;
         }

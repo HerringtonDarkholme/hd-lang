@@ -44,19 +44,20 @@ impl Run<'_> {
         Body::of(item, r.blob())
     }
 
-    /// Writes the rows that a reader of `bodies` needs, at any depth of their
+    /// Writes the rows that a reader of `tables` needs, at any depth of their
     /// types, but those `had` holds, which then has them too. A row the build
-    /// lacks is left out, and its reader asks for it. Cost: nothing for bodies
-    /// that name no deep type, else a walk of their tables and of those rows.
+    /// lacks is left out, and its reader asks for it. Cost: a walk of the
+    /// tables and of those rows; a caller leaves out a body that names no deep
+    /// type ([`tables_of`]).
     pub(crate) fn tell_deep<'b>(
         &self,
-        bodies: impl Iterator<Item = &'b Body>,
+        tables: impl Iterator<Item = &'b [u8]>,
         had: &mut HashSet<Hash128>,
         w: &mut Writer,
     ) {
         let mut asked = Vec::new();
-        for body in bodies.filter(|body| body.names_deep()) {
-            asked.extend(named_in(&body.bytes()[HEADER..]).unwrap_or_default());
+        for tables in tables {
+            asked.extend(named_in(tables).unwrap_or_default());
         }
         let mut rows = Vec::new();
         while let Some(hash) = asked.pop() {
@@ -83,12 +84,17 @@ impl Run<'_> {
         Some((*row).into())
     }
 
-    /// Whether every deep type that a stored body names, at any depth, has its
-    /// row: the store drops entries one by one, so a body may outlive them.
-    /// Cost: a walk of the body's rows, and one of each row this build has not
-    /// had yet.
+    /// [`Self::has_deep_rows`] of a stored body.
     pub(super) fn has_deep(&self, wire: &[u8]) -> bool {
-        let Some(mut asked) = wire.get(HEADER..).and_then(named_in) else {
+        (wire.get(HEADER..)).is_some_and(|tables| self.has_deep_rows(tables))
+    }
+
+    /// Whether every deep type that stored tables name, at any depth, has its
+    /// row: the store drops entries one by one, so a body may outlive them.
+    /// Cost: a walk of the tables' rows, and one of each row this build has not
+    /// had yet.
+    pub(super) fn has_deep_rows(&self, tables: &[u8]) -> bool {
+        let Some(mut asked) = named_in(tables) else {
             return false;
         };
         // Kept once all are there, so that a row in the map has those it names.
@@ -109,6 +115,11 @@ impl Run<'_> {
         lock(&self.deep).extend(found);
         true
     }
+}
+
+/// The tables of `body`, where they name a deep type.
+pub(crate) fn tables_of(body: &Body) -> Option<&[u8]> {
+    body.names_deep().then(|| &body.bytes()[HEADER..])
 }
 
 /// The hashes that the tables at the start of `bytes` name types by.

@@ -50,11 +50,8 @@ fn read(build: &Build, r: &mut Reader, kind: u8) -> Candidate?:
 pub fn taken(build: &Build, def: u32, args: u32) -> Made?:
     if !build.shares:
         return .None
-    let mut tables = build.tables()
-    row := tables.def(&*build.paths, def)
     # A worker tells no other of arguments that have no wire form.
-    list := tables.list(&*build.pool, &*build.paths, args)?
-    let (mut r, _) = build.ask("copy", &tables, &[row, list])
+    let mut r = build.ask_of("copy", &[(def, args)], &[])?
     kind := r.u8()
     if r.ok() && kind == NO_ANSWER:
         return .None
@@ -65,23 +62,14 @@ pub fn taken(build: &Build, def: u32, args: u32) -> Made?:
     .Some(Made { found, cycle })
 
 ## The first of `instances` that is on cycle `cycle` of a copy taken. Cost: a
-## word or two for each.
+## name for each.
 pub fn on_cycle(build: &Build, cycle: u32, instances: &List[(u32, u32)]) -> usize?:
-    let mut tables = build.tables()
-    let mut words = [cycle, 0]
     # A worker tells no other of arguments that have no wire form, so those
     # are on no cycle that it is given.
-    let mut places: List[usize] = []
-    for (k, (def, args)) in instances.iter().enumerate():
-        row := tables.def(&*build.paths, def)
-        match tables.list(&*build.pool, &*build.paths, args):
-            .Some(list) =>
-                words.push(row)
-                words.push(list)
-                places.push(k)
-            .None => pass
-    words[1usize] = u32(places.len())
-    let (mut r, _) = build.ask("cycle", &tables, &words)
+    let mut named = build.instances
+    places := [for k in 0..instances.len() if named.has_row(instances[k]) => k]
+    of := places.map(fn(k): instances[*k])
+    let mut r = build.ask_of("cycle", &of, &[cycle])?
     first := r.u32()
     if !r.ok():
         build.decline("which copies are on a cycle")
@@ -104,15 +92,8 @@ pub fn told(
 ) -> u32:
     if !build.shares:
         return NONE
-    let mut tables = build.tables()
-    row := tables.def(&*build.paths, def)
-    let .Some(list) = tables.list(&*build.pool, &*build.paths, args) else:
+    let .Some(mut out) = build.about(&[(def, args)]) else:
         return NONE
-    let mut out = writer()
-    let mut said = build.told
-    tables.tell(&*build.paths, &mut *said, &mut out)
-    out.u32(row)
-    out.u32(list)
     let mut reads = build.reads
     build.write_reads(&reads.notes_of(frame), &mut out)
     match whole:
@@ -158,6 +139,7 @@ tests:
     use pkg.hash.xxh3.Hash128
     use pkg.program.asker.Asker
     use pkg.program.build.new_build
+    use pkg.program.instances.{Instances, instances}
     use pkg.program.settings.Settings
     use pkg.tir.body.Body
     use pkg.tir.builder.builder
@@ -187,6 +169,7 @@ tests:
     struct Driver:
         held: *mut Held
         told: *mut Told = box(Told::new())
+        named: *mut Instances
 
     impl Asker for Driver:
         fn ask(&mut self, kind: string, request: &List[u8]) -> List[u8]:
@@ -194,20 +177,21 @@ tests:
             let (mut pool, mut paths) = (held.pool, held.paths)
             held.asked += 1
             let mut r = reader(request.clone())
-            t := read_told(&mut r, &mut *pool, &mut *paths, &mut *told).unwrap()
+            _ := read_told(&mut r, &mut *pool, &mut *paths, &mut *told).unwrap()
+            let mut named = self.named
+            nodes := named.learn(&mut r).unwrap()
             let mut w = writer()
             if kind == "cycle":
                 cycle := r.u32()
                 let on = NONE
-                for at in 0..r.u32():
-                    key := (t.def(r.u32()).unwrap(), t.list(r.u32()).unwrap())
+                for (at, key) in nodes.iter().enumerate():
                     for (k, (of, _)) in held.copies.iter().enumerate():
                         if of == key && held.given.get(&u32(k)) == .Some(&cycle):
-                            on = min(on, at)
+                            on = min(on, u32(at))
                 w.len(0)
                 w.u32(on)
                 return w.bytes
-            key := (t.def(r.u32()).unwrap(), t.list(r.u32()).unwrap())
+            key := nodes[0usize]
             if kind == "copied":
                 let reads = r.blob()
                 let whole: List[u32]? = .None
@@ -257,7 +241,8 @@ tests:
             w.bytes
 
     fn worker(held: *mut Held, shares: bool) -> Build:
-        new_build(box(Driver { held }), &Settings { whole: true, shares }, true)
+        named := box(instances(held.pool, held.paths, deep_alone()))
+        new_build(box(Driver { held, named }), &Settings { whole: true, shares }, true)
 
     # A function that gives `n`.
     fn giving(build: &Build, name: string, n: u64) -> Hashed:

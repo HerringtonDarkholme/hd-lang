@@ -37,7 +37,7 @@ use hd_cache::{CacheStore, EntryKind, prog_key, toolchain_key};
 use hd_project::{MemorySources, ModuleTable, PackageIn, Scope, SourceSet};
 use hd_types::impls::{MemberStep, OwnerMap};
 use hd_types::intern::{PathTable, ShardedInterner};
-use hd_types::{InternPool, Ty, TyList};
+use hd_types::{InternPool, Ty};
 #[cfg(feature = "fixtures")]
 pub use layouts::{FieldLayout, Niche, Place, TypeLayout};
 use modules::NOWHERE;
@@ -1243,10 +1243,6 @@ struct Run<'a> {
     /// The release summaries of the bodies the passes ran over
     /// (`own.rs`); `None` in a dev build, which computes none.
     summaries: Option<Box<own::recorded::Summaries>>,
-    /// Each type's `canon` digest, for the instance store keys
-    /// (`hd_driver::wasm`'s units): a type shared by many instances'
-    /// arguments is digested once per run.
-    type_contents: Mutex<hd_types::content::Contents>,
     /// The root package's per-body fuel, when a test sets it
     /// ([`Packages::body_fuel`]).
     body_fuel: Option<u64>,
@@ -1349,6 +1345,8 @@ struct RunCaches {
     /// (`own::Run::owned_bottom_up`); or that it has none, or why the passes
     /// refused it.
     instances: Mutex<HashMap<own::Node, StageResult<Option<Arc<KeptBody>>>>>,
+    /// The instances that a stage told or an entry named.
+    nodes: own::nodes::Nodes,
     /// The rows of deep types that a stage told or an entry named (`own::deep`).
     deep: Mutex<HashMap<Hash128, Arc<[u8]>>>,
     /// For the `own` view, the sub-bodies of the generic local functions an
@@ -2215,7 +2213,6 @@ fn run_setup<'r>(
             packages.verify_tir,
         ),
         summaries: gates.runs(Step::Summarize).then(Box::default),
-        type_contents: Mutex::default(),
         fetched: std::iter::once(false)
             .chain(packages.deps.iter().map(|d| d.fetched))
             .chain(std::iter::once(false))
@@ -3061,7 +3058,7 @@ impl Run<'_> {
         // once per body, after decoding, or a std body's from the store.
         // An intrinsic's placeholder has none.
         let owned = b.owned.get().or_else(|| {
-            self.owned_bottom_up(p, &[(def, TyList::EMPTY)]);
+            self.owned_bottom_up(p, &[self.plain_node(def)]);
             b.owned.get()
         });
         let out = match owned {
@@ -3108,7 +3105,7 @@ impl Run<'_> {
         }
         let mut text = self.render_owned(p, body);
         if let Some(all) = &self.summaries {
-            text.push_str(&own::summary_line(body, all));
+            text.push_str(&own::summary_line(self.plain_node(body.item), all));
         }
         let own = OwnText {
             text,
@@ -3129,7 +3126,11 @@ impl Run<'_> {
         let kept = (self.with_env(p, |env| self.stage(Stage::Collect, env.kept_args(body))))
             .unwrap_or_default();
         let mut deep = Writer::default();
-        self.tell_deep(std::iter::once(body), &mut HashSet::default(), &mut deep);
+        self.tell_deep(
+            own::deep::tables_of(body).into_iter(),
+            &mut HashSet::default(),
+            &mut deep,
+        );
         deep.bytes.extend_from_slice(body.bytes());
         tir_view::text(&self.names(), &deep.bytes, &kept, &|def| {
             p.items.section(p.items.section_of(def)?)
@@ -3739,16 +3740,12 @@ impl Env<'_> {
     /// Collection and emission both use it in place of the ordinary body,
     /// and in release its summary decides how the instance takes its
     /// parameters (`pkg.program.job.Stage.decide_lending`). `None` keeps the ordinary body.
-    pub(crate) fn instance_body(
-        &self,
-        def: DefId,
-        args: TyList,
-    ) -> StageResult<Option<Arc<KeptBody>>> {
+    pub(crate) fn instance_body(&self, node: own::Node) -> StageResult<Option<Arc<KeptBody>>> {
         // A non-generic item's own body is its one instance's.
-        if args == TyList::EMPTY {
+        if !node.generic {
             return Ok(None);
         }
-        self.owned_instance((def, args))
+        self.owned_instance(node)
     }
 }
 
