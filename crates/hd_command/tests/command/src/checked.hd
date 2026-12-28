@@ -2,12 +2,12 @@
 ## checked, and the units whose interface or headers it made, as the jobs of its
 ## trace (`HD_TRACE`) and the summary of its report tell it. What it took from
 ## the cache is in none of them.
-use pkg.cached.{Kept, linked}
-use pkg.report.{events, name}
+use pkg.cached.{Kept, copied_objects, linked}
+use pkg.report.{events, name, names}
 use pkg.{Place, exits, place, reported}
 use std.collections.Set
 use std.encoding.json.{Json, parse}
-use std.fs.{FsRead, FsWrite}
+use std.fs.{FsRead, FsWrite, copy, copy_dir_all, create_dir_all}
 use std.host.Env
 use std.path.Path
 use std.process.{Process, ProcessOutput}
@@ -96,9 +96,59 @@ impl Package:
         assert_equal(programs.len(), 1, "programs of ${self.root}")
         programs.pop().unwrap()
 
+    ## The entries of the kind `kind` that commands left since `seen` and that name
+    ## this package, by their keys. A pack that joined others may hold older ones.
+    pub fn kept!(&self, seen: Kept, kind: u16) -> Map[string, List[u8]] $ FsRead:
+        let mut now = seen
+        now.take!(self.at.cache, kind)
+        now.entries.into_iter()
+            .filter(fn(pair): string::from_utf8_lossy(pair._1.clone()).contains(self.root))
+            .collect()
+
     ## The module that `hd build` left, or `hd build --release` in `release`.
     pub fn built!(&self, folder: string = "debug") -> List[u8] $ FsRead:
         self.at.bytes!("build/$folder/${self.root}.wasm")
+
+    ## The module that `hd build ARGS` makes of the package on one thread, and how
+    ## many programs it linked for that.
+    pub fn builds!(
+        &self,
+        args: List[string] = [],
+    ) -> (List[u8], usize) $ Env + FsRead + FsWrite + Process:
+        folder := if args.contains(&"--release"): "release" else: "debug"
+        let (_, links) = self.links!(["build", args...])
+        (self.built!(folder), links)
+
+    ## What the program of the package prints, once `hd run ARGS` has it, and how
+    ## many programs the command linked for that.
+    pub fn runs!(
+        &self,
+        args: List[string] = [],
+    ) -> (string, usize) $ Env + FsRead + FsWrite + Process:
+        self.links!(["run", args...])
+
+    # What a command that succeeds prints, and how many programs it linked.
+    fn links!(&self, args: List[string]) -> (string, usize) $ Env + FsRead + FsWrite + Process:
+        trace := self.at.root.join("trace.json")
+        ran := self.at.command!(args)
+            .env("HD_TRACE", trace.to_string())
+            .env("HD_JOBS", "1")
+            .run!()
+            .expect("hd")
+        exits(&ran, 0)
+        (ran.stdout, names!(trace).filter(fn(name): name == "link: program").len())
+
+    ## A copy of this package in a folder of its own, over a cache that is new but for
+    ## std: what a command does there is what it does where it has not run before.
+    ## `name` ends the names of the folder and of the cache.
+    pub fn elsewhere!(&self, name: string) -> Package $ Env + FsRead + FsWrite:
+        root := Path("${self.at.root}.$name")
+        create_dir_all!(root).expect("a folder")
+        copy_dir_all!(self.at.root.join("src"), root.join("src")).expect("the sources")
+        copy!(self.at.root.join("hd.toml"), root.join("hd.toml")).expect("the manifest")
+        at := Place { root, cache: Path("${self.at.cache}.$name") }
+        copied_objects!(&at)
+        Package { at, root: self.root }
 
     ## Runs `hd check ARGS` on `jobs` threads. The last check was one of the package as
     ## it was before its last edit: then only a module that is checked has a job.
@@ -183,6 +233,10 @@ impl Package:
         for names in [&mut checked.modules, &mut checked.interfaces, &mut checked.headers]:
             names.sort()
         (checked, jobs.len())
+
+    ## The name in a module of the code of `of`, which `src/main.hd` declares.
+    pub fn named_code(&self, of: string) -> string:
+        "${self.root}/main/$of"
 
     ## A report of a check with `ROOT` for the name of the package.
     pub fn anonymous(&self, reports: string) -> string:

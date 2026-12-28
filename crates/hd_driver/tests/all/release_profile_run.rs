@@ -2,14 +2,11 @@
 //! `+`, `-`, `*`, `**` and unary `-` wrap at every integer width, and a
 //! shift count is masked to the width (`types.arith.shift-count.release`).
 //! Division, remainder and `from_i64` behave as in a checked build
-//! (`types.arith.always`, `trait.num.from-i64-checked`). The profile is in
-//! every code and program key, so debug and release builds of one program
-//! never share code; a test run stays checked (`cli.profile.test`).
-//! Programs build through the driver and run on V8 (`host/run.ts`). The
-//! wrapping and kept checks of single builds are stage cases
-//! (`tests/cases/release-profile/`), as are programs run in every build
-//! (`tests/cases/all-builds/`); these tests share a store across
-//! profiles.
+//! (`types.arith.always`, `trait.num.from-i64-checked`). That is the stage
+//! cases of `tests/cases/release-profile/` and `tests/cases/all-builds/`, and
+//! what debug and release builds share is `shared_cache.hd` of the command's
+//! tests. Stays in Rust: no command says which source line each instruction of
+//! a program that does not panic is from.
 
 use std::path::Path;
 use std::process::Output as Run;
@@ -55,15 +52,6 @@ pub(super) fn run_wasm(name: &str, wasm: &[u8]) -> Run {
         .expect("node");
     let _ = std::fs::remove_file(&path);
     ran
-}
-
-fn stdout(name: &str, ran: &Run) -> String {
-    assert!(
-        ran.status.success(),
-        "{name}: {}",
-        String::from_utf8_lossy(&ran.stderr)
-    );
-    String::from_utf8(ran.stdout.clone()).expect("UTF-8")
 }
 
 fn panics(name: &str, ran: &Run, category: &str) {
@@ -123,62 +111,4 @@ fn configured_range_panic_has_the_active_profiles_source_line() {
             );
         }
     }
-}
-
-const NEXT: &str = include_str!("programs/release_profile_run/next.hd");
-
-/// Debug, then release, then debug again from one store: each build runs
-/// its own profile's code, and the second debug build reads the first's.
-#[test]
-fn debug_and_release_builds_never_share_code() {
-    let store = hd_testkit::warm_std_store();
-    let src = one_file(NEXT);
-    let debug = program(&store, &src, BuildProfile::Checked);
-    let debug_wasm = debug.wasm.expect("wasm");
-    panics("debug", &run_wasm("debug", &debug_wasm), "integer-overflow");
-
-    let release = program(&store, &src, BuildProfile::Release);
-    assert_eq!(
-        release.counters.miss("link"),
-        1,
-        "release has its own program key"
-    );
-    let release_wasm = release.wasm.expect("wasm");
-    assert_ne!(release_wasm, debug_wasm);
-    assert_eq!(
-        stdout("release", &run_wasm("release", &release_wasm)),
-        "-2147483648\n"
-    );
-
-    let again = program(&store, &src, BuildProfile::Checked);
-    assert_eq!(again.counters.hit("link"), 1);
-    let again_wasm = again.wasm.expect("wasm");
-    assert_eq!(again_wasm, debug_wasm);
-    panics(
-        "debug-again",
-        &run_wasm("debug-again", &again_wasm),
-        "integer-overflow",
-    );
-
-    let release_again = program(&store, &src, BuildProfile::Release);
-    assert_eq!(release_again.counters.hit("link"), 1);
-    assert_eq!(release_again.wasm.as_deref(), Some(release_wasm.as_slice()));
-}
-
-/// A test run is checked whatever profile it is given, so it shares the
-/// checked build's program key.
-#[test]
-fn a_test_run_keeps_the_test_profile() {
-    let text = include_str!("programs/release_profile_run/next_with_a_test.hd");
-    let src = one_file(text);
-    let store = hd_testkit::warm_std_store();
-    let goal = Goal::Tests {
-        module: None,
-        filter: None,
-    };
-    let checked = build_in(&store, &src, &goal, BuildProfile::Checked);
-    assert!(checked.wasm.is_some());
-    let release = build_in(&store, &src, &goal, BuildProfile::Release);
-    assert_eq!(release.counters.hit("link"), 1);
-    assert_eq!(release.wasm, checked.wasm);
 }

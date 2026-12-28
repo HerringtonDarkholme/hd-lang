@@ -1,0 +1,13 @@
+
+fn inner() -> string:
+    $.use(Tag).name()
+
+fn read() -> string:
+    inner()
+
+fn call() -> string $ Tag + Log:
+    read()
+
+pub fn main() -> void $ Console:
+    $.with(Tag=Named { label: "t" }, Log=Named { label: "l" }):
+        println(call())

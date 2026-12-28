@@ -1,0 +1,157 @@
+## Two builds that a cache must tell apart, though they have the same text: one
+## program in two profiles, two packages of one name, and one package as the user's
+## own code and as a fetched one.
+use pkg.checked.{Package, own_name, package}
+use pkg.report.{counted, counter, names}
+use pkg.world.world
+use pkg.{exits, manifest, program, reported, tested}
+use std.fs.{FsRead, FsWrite}
+use std.host.Env
+use std.process.{Process, ProcessOutput}
+
+let CONSOLE: string = "\n[capabilities]\nConsole = true\n"
+
+# What `hd ARGS` does in the package, and how many programs it linked.
+fn linking!(
+    given: &Package,
+    args: List[string],
+) -> (ProcessOutput, usize) $ Env + FsRead + FsWrite + Process:
+    trace := given.at.root.join("trace.json")
+    ran := given.at.command!(args).env("HD_TRACE", trace.to_string()).run!().expect("hd")
+    (ran, names!(trace).filter(fn(name): name == "link: program").len())
+
+# `cli.profile.release`, `types.arith.release`: a sum wraps in a release build. The
+# rules of each profile are the stage cases of `release-profile/`, and that a test
+# run is checked is `spec/conformance/cli/release-test-checked`.
+it("shares no code between a debug and a release build"):
+    given := package!([("src/main.hd", program!("shared_cache/next.hd"))], manifest=CONSOLE)
+    let mut built: List[List[u8]] = []
+    for links in [1usize, 0]:
+        let (dev, linked) = linking!(&given, ["run"])
+        assert_equal(linked, links)
+        assert(dev.status != 0 && dev.stderr.contains("panic: integer-overflow:"), dev.stderr)
+        let (release, linked_too) = linking!(&given, ["run", "--release"])
+        assert_equal((linked_too, release.status, release.stdout), (links, 0, "-2147483648\n"))
+        built.push(given.builds!()._0)
+        built.push(given.builds!(["--release", "--format", "wasm"])._0)
+    assert(built[0] != built[1])
+    assert(built[0] == built[2] && built[1] == built[3])
+
+# A library `money` whose declarations are spelled as every other one's are.
+fn money(scale: i32, value: i32) -> string:
+    coin := "pub struct Coin:\n    pub cents: i32\n"
+    make := "pub fn make(n: i32) -> Coin:\n    Coin { cents: n * $scale }\n"
+    "$coin\n$make\npub fn value() -> i32:\n    $value\n"
+
+# The manifest of `given` with the dependencies `needs`: names and folders.
+fn needing(own: string, needs: List[(string, string)]) -> string:
+    rows := needs.map(fn(need): "${need._0} = { path = \"${need._1}\" }\n").join("")
+    "$own\n[dependencies]\n$rows"
+
+# The jobs of the last command of the kind `kind` for a module of `money`.
+fn of_money!(given: &Package, kind: string) -> List[string] $ FsRead:
+    names!(given.at.root.join("trace.json"))
+        .into_iter()
+        .filter_map(fn(name): name.strip_prefix(kind + " "))
+        .filter(fn(module): module.starts_with("money"))
+        .collect::[List[string]]()
+        .sorted()
+
+# `module.dep.identity`, `module.package.no-sharing`. That the declarations stay
+# apart is a case of `deps.hd`.
+it("keeps two dependencies of one name apart, cold and warm"):
+    main := program!("shared_cache/euro_yen.hd")
+    given := package!(
+        [
+            ("src/main.hd", main),
+            ("a/hd.toml", manifest("money")),
+            ("a/src/lib.hd", money(100, 1)),
+            ("b/hd.toml", manifest("money")),
+            ("b/src/lib.hd", money(1000, 2)),
+        ],
+        manifest=CONSOLE,
+    )
+    own := given.at.read!("hd.toml")
+    given.at.write!([("hd.toml", needing(own, [("euro", "a"), ("yen", "b")]))])
+    # Each package has its own module root, and the first keeps its name. A check
+    # reads the interface of a dependency, and a program has its bodies too.
+    both := ["money", "money\$2"]
+    assert_equal(given.check!().status, 0)
+    assert_equal(&of_money!(&given, "UnitIface"), &both)
+    assert_equal(given.runs!(), ("1103\n", 1))
+    assert_equal(of_money!(&given, "ModulePrep"), both)
+    assert_equal(given.runs!(), ("1103\n", 0))
+    # An edit of the root's body reuses the entries of both.
+    given.at.write!([("src/main.hd", main.replace("yen.value())", "yen.value() + 1)"))])
+    assert_equal(given.check!().modules, ["main"])
+    assert_equal(of_money!(&given, "UnitIface"), [])
+    assert_equal(given.runs!(), ("1104\n", 1))
+    # A file of a package whose name another shares is named by its folder.
+    given.at.write!([("b/src/lib.hd", money(1000, 2).replace("n * 1000", "n + nothing"))])
+    broken := given.at.hd!(["build"])
+    exits(&broken, 101)
+    assert(broken.stderr.contains("/b>/src/lib.hd:"), broken.stderr)
+
+it("takes no entry of another package of the same name and text"):
+    given := package!(
+        [
+            ("src/main.hd", program!("shared_cache/euro.hd")),
+            ("a/hd.toml", manifest("money")),
+            ("a/src/lib.hd", money(100, 1)),
+            ("b/hd.toml", manifest("money")),
+            ("b/src/lib.hd", money(100, 1)),
+        ],
+        manifest=CONSOLE,
+    )
+    own := given.at.read!("hd.toml")
+    let mut bodies: List[u64] = []
+    for (folder, made) in [("a", ["money"]), ("a", []), ("b", ["money"])]:
+        # A comment has the command look at each file.
+        given.at.write!(
+            [("hd.toml", "# $folder${made.len()}\n" + needing(own.clone(), [("euro", folder)]))],
+        )
+        _ := given.check_again!()
+        assert_equal(&of_money!(&given, "UnitIface"), &made, folder)
+        let (ran, work) = counted!(&given.at, ["run"])
+        assert_equal(ran.stdout, "1\n")
+        bodies.push(counter(work, "stage_bodies"))
+    # The first may check std too, and the last has the two of the other `money`.
+    assert(bodies.remove(0) >= 3)
+    assert_equal(bodies, [0, 2])
+
+# `module.dbg.dependency`: a fetched package's debug output is no part of a program,
+# and its check is that of the same folder as the user's own code. That each says
+# what it should is `cli/dbg-release` and `cli/dbg-fetched-dependency` in
+# `spec/conformance`.
+it("gives a program of a fetched package other code than one of the user's own"):
+    reported()
+    on := world!()
+    loud := program!("shared_cache/loud_money.hd")
+    files := [("hd.toml", manifest("money")), ("src/lib.hd", loud)]
+    on.remote!("money", [("v1.0.0", files.clone()), ("v1.1.0", files)])
+    main := program!("shared_cache/cents.hd")
+    # The first round has the check of what the programs use of std.
+    for (version, counts) in [("1.1.0", false), ("1.0.0", true)]:
+        app := own_name(&on.at) + version.replace(".", "")
+        fetched := "money = \"github.com/acme/money@$version\"\n"
+        own := "money = { path = \"${on.at.cache}/pkg/github.com/acme/money@$version\" }\n"
+        on.app!(app, fetched, main)
+        _ := on.passes!(app, ["fetch"])
+        let mut built: List[List[u8]] = []
+        let mut checked: List[u64] = []
+        for (needs, shows) in [(&own, true), (&fetched, false), (&fetched, false), (&own, true)]:
+            # A comment has the command look at each file.
+            on.app!(app, *needs, "$main# ${built.len()}\n")
+            ran := on.command!(tested!(), app, ["run"])
+                .env("HD_WORK", on.path("work.json").to_string())
+                .run!()
+                .expect("hd")
+            assert_equal((ran.status, ran.stdout), (0, "200\n"), ran.stderr)
+            assert_equal(ran.stderr.contains("n = 2"), shows, ran.stderr)
+            checked.push(counter(on.read!("work.json"), "stage_bodies"))
+            _ := on.passes!(app, ["build"])
+            built.push(on.at.bytes!("$app/build/debug/$app.wasm"))
+        if counts:
+            assert_equal(checked, [2, 0, 0, 0])
+        assert(built[0] != built[1], "the debug output is in both programs")
+        assert(built[1] == built[2] && built[0] == built[3])

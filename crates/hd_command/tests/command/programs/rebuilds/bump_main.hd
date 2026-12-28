@@ -1,4 +1,4 @@
-use std.inlined.bump
+use pkg.inlined.bump
 
 pub fn main() -> void $ Console:
     println(bump(41))

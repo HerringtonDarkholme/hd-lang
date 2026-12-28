@@ -1,0 +1,7 @@
+use std.cli.Cli
+
+## First about.
+@derive(Cli)
+pub struct Pack:
+    ## First field.
+    pub verbose: bool
