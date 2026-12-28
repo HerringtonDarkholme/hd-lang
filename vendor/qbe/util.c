@@ -1,4 +1,5 @@
 #include "all.h"
+#include <stddef.h>
 #include <stdarg.h>
 
 typedef struct Bitset Bitset;
@@ -25,19 +26,39 @@ struct Bucket {
 enum {
 	VMin = 2,
 	VMag = 0xcabba9e,
-	NPtr = 256,
+	NChunk = 32 * 1024 / 16, /* units of Align */
+	NSpare = 32,
 	IBits = 12,
 	IMask = (1<<IBits) - 1,
 };
 
-Typ *typ;
-Ins insb[NIns], *curi;
+THREAD Typ *typ;
+THREAD Ins *insb, *curi;
 
-static void *ptr[NPtr];
-static void **pool = ptr;
-static int nptr = 1;
+/* Functions' objects come zeroed, from chunks that are freed at once
+ * and kept for the next function.  After pion's allocator. */
+typedef union Align Align;
+typedef struct Chunk Chunk;
 
-static Bucket itbl[IMask+1]; /* string interning table */
+union Align {
+	long double ld;
+	bits u;
+	void *p;
+};
+
+struct Chunk {
+	Chunk *next;
+	size_t cap; /* in units of Align */
+	Align data[];
+};
+
+static THREAD Chunk *chunks;
+static THREAD Align *cursor;
+static THREAD size_t left;
+static THREAD Chunk *spare;
+static THREAD int nspare;
+
+static THREAD Bucket itbl[IMask+1]; /* string interning table */
 
 uint32_t
 hash(char *s)
@@ -47,19 +68,6 @@ hash(char *s)
 	for (h=0; *s; ++s)
 		h = *s + 17*h;
 	return h;
-}
-
-void
-die_(char *file, char *s, ...)
-{
-	va_list ap;
-
-	fprintf(stderr, "%s: dying: ", file);
-	va_start(ap, s);
-	vfprintf(stderr, s, ap);
-	va_end(ap);
-	fputc('\n', stderr);
-	abort();
 }
 
 void *
@@ -76,35 +84,87 @@ emalloc(size_t n)
 void *
 alloc(size_t n)
 {
-	void **pp;
+	Chunk *c;
+	Align *p;
 
 	if (n == 0)
 		return 0;
-	if (nptr >= NPtr) {
-		pp = emalloc(NPtr * sizeof(void *));
-		pp[0] = pool;
-		pool = pp;
-		nptr = 1;
+	n = (n + sizeof(Align)-1) / sizeof(Align);
+	if (n > left) {
+		if (n > NChunk) {
+			/* leave the current chunk in place */
+			c = emalloc(sizeof *c + n * sizeof(Align));
+			c->cap = n;
+			if (chunks) {
+				c->next = chunks->next;
+				chunks->next = c;
+			} else
+				chunks = c;
+			return c->data;
+		}
+		c = spare;
+		if (c) {
+			spare = c->next;
+			nspare--;
+		} else {
+			c = emalloc(sizeof *c + NChunk * sizeof(Align));
+			c->cap = NChunk;
+		}
+		c->next = chunks;
+		chunks = c;
+		cursor = c->data;
+		left = NChunk;
 	}
-	return pool[nptr++] = emalloc(n);
+	p = cursor;
+	cursor += n;
+	left -= n;
+	return p;
 }
 
 void
 freeall()
 {
-	void **pp;
+	Chunk *c, *next;
 
-	for (;;) {
-		for (pp = &pool[1]; pp < &pool[nptr]; pp++)
-			free(*pp);
-		pp = pool[0];
-		if (!pp)
-			break;
-		free(pool);
-		pool = pp;
-		nptr = NPtr;
+	for (c=chunks; c; c=next) {
+		next = c->next;
+		if (c->cap == NChunk && nspare < NSpare) {
+			memset(c->data, 0, (c == chunks ? NChunk-left : NChunk)
+				* sizeof(Align));
+			c->next = spare;
+			spare = c;
+			nspare++;
+		} else
+			free(c);
 	}
-	nptr = 1;
+	chunks = 0;
+	left = 0;
+}
+
+/* free what the thread keeps from one function to the next */
+void
+utilreset()
+{
+	Chunk *c;
+	Bucket *b;
+	uint i;
+
+	while ((c=spare)) {
+		spare = c->next;
+		free(c);
+	}
+	nspare = 0;
+	for (b=itbl; b<&itbl[IMask+1]; b++) {
+		if (!b->nstr)
+			continue;
+		for (i=0; i<b->nstr; i++)
+			free(b->str[i]);
+		vfree(b->str);
+		b->str = 0;
+		b->nstr = 0;
+	}
+	free(insb);
+	insb = 0;
 }
 
 void *
@@ -443,7 +503,7 @@ phiarg(Phi *p, Blk *b)
 Ref
 newtmp(char *prfx, int k,  Fn *fn)
 {
-	static int n;
+	static THREAD int n;
 	int t;
 
 	t = fn->ntmp++;

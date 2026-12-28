@@ -1,6 +1,6 @@
 #include "all.h"
 
-Ref con01[2];
+THREAD Ref con01[2];
 
 static inline uint
 mix(uint x0, uint x1)
@@ -37,8 +37,8 @@ ieq(Ins *ia, Ins *ib)
 	return 0;
 }
 
-static Ins **gvntbl;
-static uint gvntbln;
+static THREAD Ins **gvntbl;
+static THREAD uint gvntbln;
 
 static Ins *
 gvndup(Ins *i, int insert)

@@ -5,8 +5,8 @@
 
 #define HREG ((int)T.gpr0 + 13) /* R15, experiment: amd64 only */
 
-static Ref *sub;
-static uint nsub;
+static THREAD Ref *sub;
+static THREAD uint nsub;
 
 static Ref
 subst(Ref r)
@@ -290,12 +290,10 @@ hdopt(Fn *fn)
 		for (i=b->ins; i<&b->ins[b->nins]; i++)
 			if (INRANGE(i->op, Ovand, Ovsplat64))
 				fn->vec = 1;
-	if (!getenv("NOZEXT"))
-		zext(fn);
+	zext(fn);
 	heap(fn);
 	filluse(fn);
-	if (!getenv("NOCMP"))
-		cmplast(fn);
+	cmplast(fn);
 }
 
 /* a compare whose only use is the block's jump goes last, so that
@@ -367,9 +365,7 @@ hdlayout(Fn *fn)
 					break;
 			}
 		}
-	if (getenv("NOLAY"))
-		;
-	else if (k == fn->nblk)
+	if (k == fn->nblk)
 		for (n=0; n<k; n++) {
 			fn->rpo[n] = o[n];
 			o[n]->id = n;

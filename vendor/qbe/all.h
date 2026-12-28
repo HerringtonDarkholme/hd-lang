@@ -1,14 +1,27 @@
 #include <assert.h>
+#include <ctype.h>
 #include <inttypes.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "qbe.h"
+
 #define MAKESURE(what, x) typedef char make_sure_##what[(x)?1:-1]
 #define die(...) die_(__FILE__, __VA_ARGS__)
 
+/* The library compiles functions on several threads at once
+ * (lib.c), so every mutable global belongs to one thread. */
+#if defined(__ELF__) && defined(__GNUC__)
+	/* no call to __tls_get_addr() in position independent code */
+	#define THREAD _Thread_local __attribute__((tls_model("initial-exec")))
+#else
+	#define THREAD _Thread_local
+#endif
+
 typedef unsigned char uchar;
+typedef signed char schar;
 typedef unsigned int uint;
 typedef unsigned long ulong;
 typedef unsigned long long bits;
@@ -63,6 +76,7 @@ struct Target {
 	char asloc[4];
 	char assym[4];
 	uint cansel:1;
+	uint obj:1; /* writes machine code */
 };
 
 #define BIT(n) ((bits)1 << (n))
@@ -296,6 +310,7 @@ struct Sym {
 		SThr  = 1, /* local-exec TLS */
 		SExt  = 2, /* GOT/PLT access */
 		SExtThr = SExt|SThr, /* initial-exec TLS */
+		SPool = 4, /* constant id of stashbits() */
 	} type;
 	uint32_t id;
 };
@@ -469,9 +484,14 @@ struct Dat {
 	char isstr;
 };
 
-/* main.c */
-extern Target T;
+/* lib.c */
+extern THREAD Target T;
+extern THREAD int objmode; /* write an object, not assembly */
 extern char debug['Z'+1];
+extern Target *targets[];
+void compile(Fn *, FILE *);
+void die_(char *, char *, ...) __attribute__((noreturn));
+void err(char *, ...) __attribute__((noreturn));
 
 /* util.c */
 typedef enum {
@@ -479,13 +499,13 @@ typedef enum {
 	PFn, /* discarded after processing the function */
 } Pool;
 
-extern Typ *typ;
-extern Ins insb[NIns], *curi;
+extern THREAD Typ *typ;
+extern THREAD Ins *insb, *curi; /* insb[NIns] */
 uint32_t hash(char *);
-void die_(char *, char *, ...) __attribute__((noreturn));
 void *emalloc(size_t);
 void *alloc(size_t);
 void freeall(void);
+void utilreset(void);
 void *vnew(ulong, size_t, Pool);
 void vfree(void *);
 void vgrow(void *, ulong);
@@ -539,10 +559,11 @@ bshas(BSet *bs, uint elt)
 
 /* parse.c */
 extern Op optab[NOp];
-void parse(FILE *, char *, void (char *), void (Dat *), void (Fn *));
+void parse(char *, char *, void (char *), void (Dat *), void (Fn *));
 void printfn(Fn *, FILE *);
 void printref(Ref, Fn *, FILE *);
-void err(char *, ...) __attribute__((noreturn));
+int parsepos(char **);
+void parsefree(void);
 
 /* abi.c */
 void elimsb(Fn *);
@@ -596,7 +617,7 @@ int foldint(Con *, int, int, Con *, Con *);
 Ref foldref(Fn *, Ins *);
 
 /* gvn.c */
-extern Ref con01[2];  /* 0 and 1 */
+extern THREAD Ref con01[2];  /* 0 and 1 */
 int zeroval(Fn *, Blk *, Ref, int, int *);
 void gvn(Fn *);
 
@@ -631,7 +652,30 @@ void emitdat(Dat *, FILE *);
 void emitdbgfile(char *, FILE *);
 void emitdbgloc(uint, uint, FILE *);
 int stashbits(bits, int);
+void objemitfin(void);
+void objemitreset(void);
 void elf_emitfnfin(char *, FILE *);
 void elf_emitfin(FILE *);
 void macho_emitfin(FILE *);
 void pe_emitfin(FILE *);
+
+/* obj.c */
+void objstart(void);
+void objend(QbeObj *);
+void objfree(void);
+void objfnstart(Fn *);
+void objfnend(Fn *);
+void objdat(Dat *);
+void objpool(int, bits, int);
+uint32_t objref(Sym);
+uint32_t objconst(int);
+uchar *codeneed(int);
+void codeput(uchar *);
+void coderel(int, int, uint32_t, int64_t);
+void codejmp(uint);
+void codejcc(int, uint);
+void codelbl(uint);
+void codealign(void);
+
+/* elf.c */
+void elfwrite(QbeObj *, FILE *);

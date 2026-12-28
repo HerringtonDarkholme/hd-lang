@@ -69,7 +69,6 @@ hascon(Ref r, Con **pc, Fn *fn)
 static void
 fixarg(Ref *r, int k, Ins *i, Fn *fn)
 {
-	char buf[32];
 	Addr a, *m;
 	Con cc, *c;
 	Ref r0, r1, r2, r3;
@@ -88,12 +87,7 @@ fixarg(Ref *r, int k, Ins *i, Fn *fn)
 		memset(&a, 0, sizeof a);
 		a.offset.type = CAddr;
 		n = stashbits(fn->con[r0.val].bits.i, KWIDE(k) ? 8 : 4);
-		/* quote the name so that we do not
-		 * add symbol prefixes on the apple
-		 * target variant
-		 */
-		sprintf(buf, "\"%sfp%d\"", T.asloc, n);
-		a.offset.sym.id = intern(buf);
+		a.offset.sym = (Sym){.type = SPool, .id = n};
 		fn->mem[fn->nmem-1] = a;
 	}
 	else if (op == Ocall && r == &i->arg[0]

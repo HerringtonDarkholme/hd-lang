@@ -37,10 +37,10 @@ struct Insert {
 	} new;
 };
 
-static Fn *curf;
-static uint inum;    /* current insertion number */
-static Insert *ilog; /* global insertion log */
-static uint nlog;    /* number of entries in the log */
+static THREAD Fn *curf;
+static THREAD uint inum;    /* current insertion number */
+static THREAD Insert *ilog; /* global insertion log */
+static THREAD uint nlog;    /* number of entries in the log */
 
 int
 loadsz(Ins *l)

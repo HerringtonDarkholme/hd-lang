@@ -19,18 +19,18 @@ enum {
 	NPm = 4096,
 };
 
-static bits regu;      /* registers used */
-static Tmp *tmp;       /* function temporaries */
-static Mem *mem;       /* function mem references */
-static struct {
+static THREAD bits regu;      /* registers used */
+static THREAD Tmp *tmp;       /* function temporaries */
+static THREAD Mem *mem;       /* function mem references */
+static THREAD struct {
 	Ref src, dst;
 	int cls;
 } pm[NPm];             /* parallel move constructed */
-static int npm;        /* size of pm */
-static int loop;       /* current loop level */
+static THREAD int npm;        /* size of pm */
+static THREAD int loop;       /* current loop level */
 
-static uint stmov;     /* stats: added moves */
-static uint stblk;     /* stats: added blocks */
+static THREAD uint stmov;     /* stats: added moves */
+static THREAD uint stblk;     /* stats: added blocks */
 
 static int *
 hint(int t)
