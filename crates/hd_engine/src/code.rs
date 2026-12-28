@@ -75,7 +75,26 @@ fn without_code(wasm: &[u8]) -> Result<Vec<u8>> {
         let size = reader.read_var_u32().map_err(bad)? as usize;
         let end = at + reader.current_position() as usize + size;
         // 10 is the code, and 0 a section that names things.
-        if id != 10 && id != 0 {
+        if id == 10 {
+            // As many bodies, of no bytes.
+            let count = wasmparser::BinaryReader::new(&wasm[end - size..end], 0).read_var_u32().map_err(bad)?;
+            let mut empty = Vec::new();
+            let mut left = count;
+            while left > 0x7F {
+                empty.push((left & 0x7F) as u8 | 0x80);
+                left >>= 7;
+            }
+            empty.push(left as u8);
+            empty.resize(empty.len() + count as usize, 0);
+            out.push(10);
+            let mut left = empty.len();
+            while left > 0x7F {
+                out.push((left & 0x7F) as u8 | 0x80);
+                left >>= 7;
+            }
+            out.push(left as u8);
+            out.extend(empty);
+        } else if id != 0 {
             out.extend(wasm.get(at..end).ok_or_else(|| Error::msg("a section is cut"))?);
         }
         at = end;
