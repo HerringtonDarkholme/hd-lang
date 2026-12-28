@@ -28,7 +28,7 @@ use pkg.program.intrinsics.memory_of
 use pkg.program.made.{Made, made}
 use pkg.program.reads.{Reads, reads}
 use pkg.program.written.{Family, factory_result, family, generator_names}
-use pkg.resolve.item.{Decoded, Item, decode_into, get_item}
+use pkg.resolve.item.{Item, Section, section}
 use pkg.resolve.names.Names as Generated
 use pkg.program.facts.{
     CallFacts,
@@ -149,7 +149,7 @@ pub struct Build:
     raws: *mut Map[u32, Kept[*Raw]]
     # The stored declarations of each module or unit that one was read of, by
     # the driver's number.
-    sections: *mut Map[u32, *mut Decoded]
+    sections: *mut Map[u32, *mut Section]
     calls: *mut Map[((u32, u32, u32), (u32, u32, u32, u32)), Worked[CallFacts]]
     bodies: *mut Map[u32, Kept[(*Hashed)?]]
     loans: *mut Map[u32, Kept[u32]]
@@ -657,7 +657,9 @@ impl Build:
         for (note, raw) in found:
             let mut raw = raw
             if raw.section != NONE:
-                let .Some(item) = self.stored(raw.section, defs[k]) else:
+                let .Some(mut held) = self.section(raw.section) else:
+                    return false
+                let .Some(item) = held.item(raw.place) else:
                     return false
                 raw.item = .Some(box(item))
             if raw.item.is_none() && gives_handle(&*self.paths, defs[k]):
@@ -667,35 +669,17 @@ impl Build:
             k += 1
         true
 
-    # The declaration `def`, read from the section `number`, which the driver
-    # sends once. It reads no body, so no use of it is noted.
-    # cost: the section's tables and index once, then the item's own record.
-    fn stored(&self, number: u32, def: u32) -> Item?:
-        let mut section = self.section(number)?
-        section.records.item(def)
-
-    # Section `number`, whole but for the records of its items.
-    fn section(&self, number: u32) -> (*mut Decoded)?:
+    ## Section `number`, which the driver sends once; `.None` when it does not
+    ## read. It holds no body, so no use of what it declares is noted.
+    pub fn section(&self, number: u32) -> (*mut Section)?:
         let mut sections = self.sections
         match sections.get(&number):
             .Some(known) => return .Some(*known)
             .None => pass
-        let (mut r, _) = self.ask("section", &table_writer(), &[number])
-        let mut pool = self.pool
-        let mut paths = self.paths
-        let section: *mut Decoded = box(decode_into(&mut *pool, &mut *paths, r.blob())?)
-        sections[number] = section
-        .Some(section)
-
-    ## The implementations of a trait that section `number` declares; `.None`
-    ## when it does not read.
-    ## cost: the section's index once, and each one's own record.
-    pub fn implementations(&self, number: u32) -> List[*Item]?:
-        let mut section = self.section(number)?
-        let mut out: List[*Item] = []
-        for def in section.of_traits.clone():
-            out.push(box(section.records.item(def)?))
-        .Some(out)
+        let (r, _) = self.ask("section", &table_writer(), &[number])
+        let made: *mut Section = box(section(r, self.pool, self.paths)?)
+        sections[number] = made
+        .Some(made)
 
     ## The instance of `def` at `args` as every stage and the driver key it: the
     ## arguments of its row parameters open (`pkg.mono.rows.rowless`).

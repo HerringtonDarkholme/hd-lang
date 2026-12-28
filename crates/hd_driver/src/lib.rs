@@ -935,14 +935,15 @@ impl ProgramItems {
         (self.place(def)).map_or(&[0; 4], |(items, at)| items.docs(at))
     }
 
-    /// The number of the section that holds the declaration `def`: a source's
-    /// place, or past them its std module's.
-    fn section_of(&self, def: DefId) -> Option<u32> {
+    /// The number of the section that holds the declaration `def`, a source's
+    /// place or past them its std module's, and the place of `def` in it.
+    fn section_of(&self, def: DefId) -> Option<(u32, u32)> {
         let entry = self.std.entry_of(def);
-        if entry.is_some_and(|entry| entry.positions.contains_key(&def)) {
-            return Some(u32_of(self.sources.len()) + self.std.module_at(def)?);
+        if let Some(&at) = entry.and_then(|entry| entry.positions.get(&def)) {
+            let module = self.std.module_at(def)?;
+            return Some((u32_of(self.sources.len()) + module, at));
         }
-        Some((*self.slots.get(def.raw() as usize)?)?.0)
+        *self.slots.get(def.raw() as usize)?
     }
 
     /// The bytes of section `number`, which the stage decodes
@@ -3107,7 +3108,7 @@ impl Run<'_> {
         );
         deep.bytes.extend_from_slice(body.bytes());
         tir_view::text(&self.names(), &deep.bytes, &kept, &|def| {
-            p.items.section(p.items.section_of(def)?)
+            p.items.section(p.items.section_of(def)?.0)
         })
     }
 

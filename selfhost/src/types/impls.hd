@@ -253,32 +253,40 @@ impl ImplTable:
     ## Builds the head index once the rows are in place. The traits are
     ## visited in id order, as the Rust table's ordered map gives them.
     pub fn index(&mut self) -> void:
-        n := self.def.len()
         self.by_trait = {}
-        let s: usize = 0
+        self.by_key = []
+        self.traits_by_key = {}
+        self.index_from(0)
+
+    ## Adds the rows from `from` on to the head index, which holds those before
+    ## them. They are of other traits than those.
+    ## Cost: a sort of each new trait's rows.
+    pub fn index_from(&mut self, from: usize) -> void:
+        n := self.def.len()
+        let mut traits: List[u32] = []
+        let s = from
         while s < n:
             let e = s + 1
             while e < n && self.trait_[e] == self.trait_[s]:
                 e += 1
             self.by_trait[self.trait_[s]] = (s, e)
+            traits.push(self.trait_[s])
             s = e
-        let mut traits: List[u32] = self.by_trait.keys().map(fn(t): *t).collect()
         traits.sort()
-        codes := [for k in &self.head_key => k.code()]
-        let mut by_key: List[u32] = [for r in 0..n => u32(r)]
-        let mut traits_by_key: Map[u64, List[u32]] = {}
+        codes := [for r in from..n => self.head_key[r].code()]
+        for r in from..n:
+            self.by_key.push(u32(r))
         for t in &traits:
-            let (from, to) = self.by_trait[t]
-            rows := by_key.slice(from, to).sorted_by_key(fn(r): (codes[usize(*r)], *r))
+            let (first, end) = self.by_trait[t]
+            rows := self.by_key.slice(first, end)
+                .sorted_by_key(fn(r): (codes[usize(*r) - from], *r))
             let last: u64 = 0
             for k in 0..rows.len():
-                by_key[from + k] = rows[k]
-                code := codes[usize(rows[k])]
+                self.by_key[first + k] = rows[k]
+                code := codes[usize(rows[k]) - from]
                 if code != last:
                     last = code
-                    traits_by_key.get_or_insert(code, []).push(*t)
-        self.by_key = by_key
-        self.traits_by_key = traits_by_key
+                    self.traits_by_key.get_or_insert(code, []).push(*t)
 
     ## Whether the table has a row a goal of head key `k` may take: one
     ## probe per key code; every row for `Any` and `Param`.
@@ -412,18 +420,19 @@ pub struct UnitImpls:
     ## another std unit, and impls the ownership check rejected.
     pub unowned: List[u32]
 
-## Sorts unit `unit`'s rows by how owner lookup reaches them, which only the
-## unit's own modules in `owners` decide.
+## Sorts unit `unit`'s rows, those from `from` on, by how owner lookup reaches
+## them, which only the unit's own modules in `owners` decide.
 pub fn unit_impls(
     unit: u32,
     table: *ImplTable,
     pool: &Pool,
     paths: &Paths,
     owners: &OwnerMap,
+    from: usize = 0,
 ) -> UnitImpls:
     let mut arg_impls: List[u32] = []
     let mut unowned: List[u32] = []
-    for r in 0..table.len():
+    for r in from..table.len():
         by_trait := owners.owner(paths, table.trait_[r]) == .Some(unit)
         if by_trait || owners.owner_of_ty(paths, pool, table.head_self[r]) == .Some(unit):
             continue
@@ -564,6 +573,12 @@ pub struct ImplView:
     ## The member steps of the tuple templates (§3.9), `.None` for one
     ## this context has no plan for.
     pub plans: fn(u32) -> List[MemberStep]?
+    ## Hears of the trait of each probe, for a context that reads the rows of a
+    ## trait when a probe first names it.
+    pub probes: fn(u32) -> void = unheard
+
+fn unheard(_trait: u32) -> void:
+    pass
 
 # A table's place in the candidate order: the asking module's own table,
 # then units in path order.
@@ -623,6 +638,7 @@ impl ImplView:
         open: bool,
         seen: &mut UniverseReads,
     ) -> List[Row]:
+        (self.probes)(trait_)
         k := head_key(pool, self_ty)
         let mut owners: List[u32] = List::with_capacity(2 + args.len())
         match self.owner(trait_):

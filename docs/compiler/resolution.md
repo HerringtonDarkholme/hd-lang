@@ -411,8 +411,12 @@ bindings it names.
 The items blob holds entry-local string, path and type tables, an item
 index and variable-length item records, followed by exports.
 
-- **Lazy decode.** `decode_lazy_in` reads tables, item indexes and
-  exports; `Items::get` decodes each record once, on demand.
+- **Lazy decode.** `decode_into` reads the tables, the item index and the
+  exports, and each record when it is asked for. The stages after the check
+  name few of std's items, so their `Section` reads the index alone, and a
+  record's paths, symbols and types with the record. They read the
+  implementations of a trait when a goal first probes for it
+  (`selfhost/src/program/choosing.hd`).
 - **Diagnostic data.** Private names, anchors and documentation stay
   outside semantic hashes. REPL module uses affect later name resolution
   and contribute to the API hash when present.
@@ -683,7 +687,7 @@ resolver's tables. `goal scope` gives the names a module binds to the documentat
   a unit asks about, never per token, node or item, since each crosses two
   threads and back; an interface's records decode
   when asked for (`selfhost/src/resolve/item.hd`, `Records`), as
-  `decode_lazy_in`'s do.
+  `decode_into`'s do.
 - **Memory.** An instance holds the text, tokens and tree of the files that
   its latest jobs read, the build of each unit it resolved until no job of
   that unit is left, and the items of every unit it resolved or opened until
