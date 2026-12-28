@@ -680,7 +680,7 @@ Nolea:
 			goto Table;
 		con = &e->fn->con[i.arg[0].val];
 		assert(isreg(i.to) && con->type == CAddr);
-		sym = str(con->sym.id);
+		sym = objmode ? 0 : str(con->sym.id);
 		if (T.apple && (con->sym.type & SThr)) {
 			fprintf(e->f,
 				"\tmovq %s%s@tlvp(%%rip), %%%s\n",

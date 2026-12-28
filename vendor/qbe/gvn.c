@@ -352,57 +352,85 @@ cmpeqz(Fn *fn, Ref r, Ref *arg, int *cls, int *eqval)
 	return 0;
 }
 
+/* b runs only after bif went to bbr1, and not to bbr2, last: bbr1 is
+ * entered from bif, or from what it dominates */
 static int
-branchdom(Fn *fn, Blk *bif, Blk *bbr1, Blk *bbr2, Blk *b)
+branchdom(Blk *bif, Blk *bbr1, Blk *bbr2, Blk *b)
 {
+	Blk *p;
+	uint n;
+
 	assert(bif->jmp.type == Jjnz);
-
-	if (b != bif
-	&& dom(bbr1, b)
-	&& !reachesnotvia(fn, bbr2, b, bif))
-		return 1;
-
-	return 0;
+	if (b == bif || bbr1 == bbr2 || !dom(bbr1, b))
+		return 0;
+	for (n=0; n<bbr1->npred; n++) {
+		p = bbr1->pred[n];
+		if (p != bif && !dom(bbr1, p)
+		&& (p->s1 == bbr1 || p->s2 == bbr1))
+			return 0;
+	}
+	return 1;
 }
 
 static int
-domzero(Fn *fn, Blk *d, Blk *b, int *z)
+domzero(Blk *d, Blk *b, int *z)
 {
-	if (branchdom(fn, d, d->s1, d->s2, b)) {
+	if (branchdom(d, d->s1, d->s2, b)) {
 		*z = 0;
 		return 1;
 	}
-	if (branchdom(fn, d, d->s2, d->s1, b)) {
+	if (branchdom(d, d->s2, d->s1, b)) {
 		*z = 1;
 		return 1;
 	}
 	return 0;
 }
 
-/* infer 0/non-0 value from dominating jnz */
+/* whether a jnz on t in a block that dominates b says if it is zero */
+static int
+jnzval(Fn *fn, Tmp *t, Blk *b, int *z)
+{
+	Use *u;
+	Blk *d;
+
+	for (u=t->use; u<&t->use[t->nuse]; u++) {
+		if (u->type != UJmp)
+			continue;
+		d = fn->rpo[u->bid];
+		if (d->jmp.type == Jjnz
+		&& req(d->jmp.arg, TMP(t-fn->tmp))
+		&& sdom(d, b)
+		&& domzero(d, b, z))
+			return 1;
+	}
+	return 0;
+}
+
+/* infer 0/non-0 value from dominating jnz, of r or of its compare
+ * with 0 */
 int
 zeroval(Fn *fn, Blk *b, Ref r, int cls, int *z)
 {
-	Blk *d;
+	Tmp *t;
+	Use *u;
 	Ref arg;
 	int cls1, eqval;
 
-	for (d=b->idom; d; d=d->idom) {
-		if (d->jmp.type != Jjnz)
-			continue;
-		if (req(r, d->jmp.arg)
-		&& cls == Kw
-		&& domzero(fn, d, b, z)) {
-			return 1;
-		}
-		if (cmpeqz(fn, d->jmp.arg, &arg, &cls1, &eqval)
+	if (rtype(r) != RTmp)
+		return 0;
+	t = &fn->tmp[r.val];
+	if (cls == Kw && jnzval(fn, t, b, z))
+		return 1;
+	for (u=t->use; u<&t->use[t->nuse]; u++)
+		if (u->type == UIns
+		&& optab[u->u.ins->op].cmpeqwl
+		&& cmpeqz(fn, u->u.ins->to, &arg, &cls1, &eqval)
 		&& req(r, arg)
 		&& cls == cls1
-		&& domzero(fn, d, b, z)) {
+		&& jnzval(fn, &fn->tmp[u->u.ins->to.val], b, z)) {
 			*z ^= eqval;
 			return 1;
 		}
-	}
 	return 0;
 }
 
@@ -448,7 +476,7 @@ propjnz0(Fn *fn, Blk *bif, Blk *s0, Blk *snon0, Ref r, int cls)
 		 * comparison; so check that the use
 		 * does not involve high bits */
 		if (usecls(u, r, cls) == cls)
-		if (branchdom(fn, bif, s0, snon0, b))
+		if (branchdom(bif, s0, snon0, b))
 			replaceuse(fn, u, r, CON_Z);
 	}
 }

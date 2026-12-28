@@ -18,11 +18,8 @@ subst(Ref r)
 
 /* the register holds the zero-extended value after instruction i */
 static int
-insclean(Fn *fn, Ins *i, char *cl)
+insclean(Ins *i, char *cl)
 {
-	Con *c;
-	char *s;
-
 	switch (i->op) {
 	case Ocopy:
 		return rtype(i->arg[0]) != RTmp || cl[i->arg[0].val];
@@ -31,12 +28,7 @@ insclean(Fn *fn, Ins *i, char *cl)
 	case Odtoui:
 		return 0;
 	case Ocall:
-		if (rtype(i->arg[0]) == RCon) {
-			c = &fn->con[i->arg[0].val];
-			s = str(c->sym.id);
-			return s[0] == 'f' && isdigit(s[1]);
-		}
-		return 1;
+		return i->imm;
 	default:
 		return 1;
 	}
@@ -147,7 +139,7 @@ zext(Fn *fn)
 					}
 			for (i=b->ins; i<&b->ins[b->nins]; i++)
 				if (rtype(i->to) == RTmp && cl[i->to.val])
-				if (!insclean(fn, i, cl)) {
+				if (!insclean(i, cl)) {
 					cl[i->to.val] = 0;
 					chg = 1;
 				}

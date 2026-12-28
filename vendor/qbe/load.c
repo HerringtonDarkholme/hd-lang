@@ -29,6 +29,7 @@ struct Insert {
 	uint num:31;
 	uint bid;
 	uint off;
+	uint next; /* 1 + the phi before it in the block */
 	union {
 		Ins ins;
 		struct {
@@ -42,6 +43,13 @@ static THREAD Fn *curf;
 static THREAD uint inum;    /* current insertion number */
 static THREAD Insert *ilog; /* global insertion log */
 static THREAD uint nlog;    /* number of entries in the log */
+static THREAD uint *phis;   /* 1 + the last phi in the log, by block */
+static THREAD uint steps;   /* left to find the content of a load */
+
+/* A load looks at no more than that many instructions and blocks before
+ * it, where LLVM stops after 100 instructions in a block.  It bounds the
+ * time by a multiple of the loads, and the depth of the recursion. */
+enum { MaxSteps = 1024 };
 
 int
 loadsz(Ins *l)
@@ -218,7 +226,7 @@ def(Slice sl, bits msk, Blk *b, Ins *i, Loc *il)
 	Blk *bp;
 	bits msk1, msks;
 	int off, cls, cls1, op, sz, ld;
-	uint np, oldl, oldt;
+	uint n, np, oldl, oldt;
 	Ref r, r1;
 	Phi *p;
 	Insert *ist;
@@ -240,7 +248,9 @@ def(Slice sl, bits msk, Blk *b, Ins *i, Loc *il)
 	if (0) {
 	Load:
 		curf->ntmp = oldt;
-		nlog = oldl;
+		while (nlog > oldl)
+			if (ilog[--nlog].isphi)
+				phis[ilog[nlog].bid] = ilog[nlog].next;
 		if (il->type != LLoad)
 			return R;
 		return load(sl, msk, il);
@@ -251,7 +261,13 @@ def(Slice sl, bits msk, Blk *b, Ins *i, Loc *il)
 	cls = sl.sz > 4 ? Kl : Kw;
 	msks = MASK(sl.sz);
 
+	if (steps == 0)
+		goto Load;
+	steps--;
 	while (i > b->ins) {
+		if (steps == 0)
+			goto Load;
+		steps--;
 		--i;
 		if (killsl(i->to, sl)
 		|| ((i->op == Ocall) && escapes(sl.ref, curf)))
@@ -346,8 +362,8 @@ def(Slice sl, bits msk, Blk *b, Ins *i, Loc *il)
 		}
 	}
 
-	for (ist=ilog; ist<&ilog[nlog]; ++ist)
-		if (ist->isphi && ist->bid == b->id)
+	for (n=phis[b->id]; n; n=ist->next) {
+		ist = &ilog[n-1];
 		if (req(ist->new.phi.m.ref, sl.ref))
 		if (ist->new.phi.m.off == sl.off)
 		if (ist->new.phi.m.sz == sl.sz) {
@@ -358,6 +374,7 @@ def(Slice sl, bits msk, Blk *b, Ins *i, Loc *il)
 				cast(&r, sl.cls, il);
 			return r;
 		}
+	}
 
 	for (p=b->phi; p; p=p->link)
 		if (killsl(p->to, sl))
@@ -385,6 +402,8 @@ def(Slice sl, bits msk, Blk *b, Ins *i, Loc *il)
 	ist = &ilog[nlog-1];
 	ist->isphi = 1;
 	ist->bid = b->id;
+	ist->next = phis[b->id];
+	phis[b->id] = nlog;
 	ist->new.phi.m = sl;
 	ist->new.phi.p = p;
 	p->to = r;
@@ -451,6 +470,7 @@ loadopt(Fn *fn)
 	ilog = vnew(0, sizeof ilog[0], PHeap);
 	nlog = 0;
 	inum = 0;
+	phis = alloc(fn->nblk * sizeof phis[0]);
 	hit = 0;
 	for (b=fn->start; b; b=b->link)
 		for (i=b->ins; i<&b->ins[b->nins]; ++i) {
@@ -460,6 +480,7 @@ loadopt(Fn *fn)
 			sl = (Slice){i->arg[0], 0, sz, i->cls};
 			l = (Loc){LRoot, i-b->ins, b};
 			rebase(&sl);
+			steps = MaxSteps;
 			i->arg[1] = def(sl, MASK(sz), b, i, &l);
 			hit |= !req(i->arg[1], R);
 		}

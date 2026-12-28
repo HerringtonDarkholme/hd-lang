@@ -195,14 +195,13 @@ libfn(Fn *fn)
 	compile(fn, 0);
 }
 
-int
-qbe_compile(const char *target, const char *il, size_t len, QbeObj *obj)
+static int
+libcompile(const char *target, const char *il, const uint32_t *w, size_t n,
+	QbeObj *obj)
 {
 	jmp_buf env;
 	Target **t;
 
-	assert(il[len] == 0);
-	(void)len;
 	errmsg[0] = 0;
 	T = Deftgt;
 	if (target) {
@@ -225,17 +224,37 @@ qbe_compile(const char *target, const char *il, size_t len, QbeObj *obj)
 		trap = 0;
 		freeall();
 		utilreset();
+		copyfree();
 		objemitreset();
+		wordsreset();
 		return 1;
 	}
 	trap = &env;
 	objmode = 1;
 	objstart();
-	parse((char *)il, "il", libdbgfile, libdat, libfn);
+	if (w) {
+		readwords(w, n, libdat, libfn);
+		wordsreset();
+	} else
+		parse((char *)il, "il", libdbgfile, libdat, libfn);
 	objemitfin();
 	objend(obj);
 	trap = 0;
 	return 0;
+}
+
+int
+qbe_compile(const char *target, const char *il, size_t len, QbeObj *obj)
+{
+	assert(il[len] == 0);
+	return libcompile(target, il, 0, len, obj);
+}
+
+int
+qbe_compile_words(const char *target, const uint32_t *il, size_t n,
+	QbeObj *obj)
+{
+	return libcompile(target, 0, il, n, obj);
 }
 
 const char *
@@ -250,5 +269,7 @@ qbe_done()
 	freeall();
 	utilreset();
 	parsefree();
+	copyfree();
+	wordsreset();
 	objfree();
 }

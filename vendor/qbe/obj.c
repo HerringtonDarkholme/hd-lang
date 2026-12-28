@@ -113,7 +113,7 @@ symfor(uint sort, uint32_t id, char *name)
 		if (tbl[h].key == k)
 			return tbl[h].val;
 	sym = grow(sym, &capsym, nsym+1, sizeof *sym);
-	sym[nsym] = (QbeSym){.name = name, .global = sort != SCst};
+	sym[nsym] = (QbeSym){.name = name, .id = id, .global = sort != SCst};
 	tbl[h] = (Slot){k, nsym};
 	return nsym++;
 }
@@ -121,7 +121,7 @@ symfor(uint sort, uint32_t id, char *name)
 static uint32_t
 named(uint32_t id)
 {
-	return symfor(0, id, str(id));
+	return symfor(0, id, symname(id));
 }
 
 uint32_t
@@ -143,7 +143,8 @@ static void
 define(uint32_t n, int s, uint64_t off, uint64_t size, int global)
 {
 	if (sym[n].sec != QBE_UNDEF)
-		err("symbol %s defined twice", sym[n].name);
+		err("symbol %s (%"PRIu32") defined twice",
+			sym[n].name ? sym[n].name : "", sym[n].id);
 	sym[n].sec = s;
 	sym[n].off = off;
 	sym[n].size = size;
@@ -377,7 +378,7 @@ objfnend(Fn *fn)
 	t->n += len;
 	if (secalign[QBE_TEXT] < FnAlign)
 		secalign[QBE_TEXT] = FnAlign;
-	define(named(intern(fn->name)), QBE_TEXT, off, len, fn->lnk.export);
+	define(named(fn->id), QBE_TEXT, off, len, fn->lnk.export);
 }
 
 /* data */
@@ -395,8 +396,8 @@ align(int s, uint n)
 	sec[s].n += k;
 }
 
-static int
-escape(char **ps)
+int
+strbyte(char **ps)
 {
 	char *s;
 	int c, n;
@@ -449,7 +450,7 @@ objdat(Dat *d)
 			off = sec[n].n;
 			sec[n].n += zero;
 		}
-		define(named(intern(d->name)), n, off, sec[n].n - off,
+		define(named(d->id), n, off, sec[n].n - off,
 			d->lnk->export);
 		break;
 	case DZ:
@@ -474,7 +475,7 @@ objdat(Dat *d)
 				err("strings only supported for 'b' currently");
 			p = need(b, strlen(d->u.str));
 			for (s=d->u.str+1; *s != '"';)
-				*p++ = escape(&s);
+				*p++ = strbyte(&s);
 			b->n = p - b->p;
 			break;
 		}
@@ -484,7 +485,7 @@ objdat(Dat *d)
 			if (n < 4)
 				err("address in less than 4 bytes");
 			addrel(QBE_DATA, b->n, n == 8 ? QBE_ABS64 : QBE_ABS32,
-				named(intern(d->u.ref.name)), d->u.ref.off);
+				named(d->u.ref.id), d->u.ref.off);
 			memset(p, 0, n);
 		} else
 			for (i=0; i<n; i++)

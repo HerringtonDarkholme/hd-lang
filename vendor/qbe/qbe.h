@@ -36,7 +36,9 @@ typedef struct QbeLoc QbeLoc;
 typedef struct QbeObj QbeObj;
 
 struct QbeSym {
-	const char *name; /* 0 for a constant that QBE made */
+	const char *name; /* 0 for a constant that QBE made, and for a
+	                   * symbol of IL in words without a name */
+	uint32_t id;      /* its number in IL in words */
 	uint32_t sec;
 	uint32_t global;
 	uint64_t off;     /* in its section */
@@ -77,8 +79,94 @@ struct QbeObj {
 int qbe_compile(const char *target, const char *il, size_t len, QbeObj *obj);
 const char *qbe_error(void);
 
+/* The same for IL in words (below), n of them.  Names in it are read
+ * from it as long as *obj is in use.
+ *
+ * Records may be split over calls and threads in any way.  What they
+ * refer to outside of their call becomes a symbol of sec QBE_UNDEF.
+ *
+ * Both check the form of the IL, and not that every temporary is
+ * defined where it is used: the IL is trusted, as an assembler's input
+ * is.  Passes recurse over chains of values and blocks, so a thread
+ * needs a stack of 8 MB or more for functions of some 10000 blocks. */
+int qbe_compile_words(const char *target, const uint32_t *il, size_t n,
+	QbeObj *obj);
+
 /* Free what this thread keeps between calls.  Call it before the
  * thread ends. */
 void qbe_done(void);
+
+/* IL in words of 32 bits, low byte first.
+ *
+ *     QBE_WORDS, hash of the operations, records
+ *
+ * `qbe -l` prints the hash, and the number of each operation of the IL.
+ * Those change when an operation is added, and then QBE refuses the old
+ * words.  Temporaries and blocks have the numbers from 0 in their
+ * function.  A symbol has any number, the same in all that is linked;
+ * low ones are best if they have names.
+ *
+ * A record starts with its sort and flags, and its length in words
+ * (all of it):
+ *
+ *     QBE_RFUNC | exported<<8 | variadic<<9 | class<<16, length, symbol,
+ *         parameters, temporaries, blocks (the number of each),
+ *         a word for each parameter: class | temporary<<4,
+ *         instructions
+ *     QBE_RDATA | exported<<8 | log2(alignment)<<16, length, symbol, items
+ *     QBE_RNAME, length, symbol, characters and a 0, filled with zeros
+ *
+ * Classes: 0 w, 1 l, 2 s, 3 d, 4 v; for parameters, arguments and
+ * results also 7 sb, 8 ub, 9 sh, 10 uh; 5 is env and 6 the `...` of a
+ * call; 15 is a function without a result.
+ *
+ * An instruction is QBE_INS(op, class, kind, kind, result, lane), then
+ * the temporary of its result if result is 1, then the words of its two
+ * operands.  A shuffle has the 16 bytes of its mask after them.  A
+ * kind says what an operand is, and thereby its words:
+ */
+enum {
+	QBE_NONE, /* there is none */
+	QBE_TMP,  /* the temporary */
+	QBE_INT,  /* 32 bits, sign-extended */
+	QBE_LONG, /* 64 bits, low word first; also a float's */
+	QBE_ADDR, /* symbol, offset */
+	QBE_VEC,  /* 128 bits */
+};
+
+#define QBE_INS(op, cls, a, b, res, lane) \
+	((uint32_t)(op) | (uint32_t)(cls)<<10 | (uint32_t)(a)<<13 \
+	| (uint32_t)(b)<<16 | (uint32_t)(res)<<19 | (uint32_t)(lane)<<20)
+
+/* The op of what the IL writes in another way.  A block starts with its
+ * label; the first one is the start.
+ */
+enum {
+	QBE_LABEL = 1000, /* block */
+	QBE_PHI,   /* result; the count, then for each: block, kind, operand */
+	QBE_CALL,  /* result, callee; the count, then for each argument:
+	            * class | kind<<4, operand.  Lane 1 says that a w result
+	            * comes with zeros in the upper half of its register. */
+	QBE_BLIT,  /* from, to; bytes */
+	QBE_LOC,   /* the number of a dbgloc */
+	QBE_JMP,   /* block */
+	QBE_JNZ,   /* operand; block if it is not 0, block if it is */
+	QBE_RET,   /* operand, or QBE_NONE */
+	QBE_HLT,
+};
+
+enum {
+	QBE_WORDS = 0x57454251, /* "QBEW" */
+
+	QBE_RFUNC = 1,
+	QBE_RDATA,
+	QBE_RNAME,
+
+	/* items of data */
+	QBE_DZERO = 0, /* n: that many zeros */
+	QBE_DBYTES,    /* n, and as many bytes, filled to a word */
+	QBE_DADDR,     /* symbol, offset: 8 bytes */
+	QBE_DADDR32,   /* the same in 4 bytes */
+};
 
 #endif
