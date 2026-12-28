@@ -33,4 +33,27 @@ fn main() {
         build.files(files);
     }
     build.compile("qbe");
+    println!("cargo::rustc-env=HD_ENGINE_SOURCES={:016x}", sources(&qbe));
+}
+
+/// What code depends on: the sources of QBE and of this crate, which an image
+/// names so that no other engine loads it.
+fn sources(qbe: &Path) -> u64 {
+    use std::hash::Hasher as _;
+    let mut hash = std::hash::DefaultHasher::new();
+    let own = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    println!("cargo::rerun-if-changed={}", own.display());
+    let parts = [qbe.to_path_buf(), qbe.join("amd64"), own.join("compile"), own];
+    for part in parts {
+        let entries = std::fs::read_dir(part).expect("the sources are in the repository");
+        let mut files: Vec<_> = entries
+            .map(|entry| entry.expect("a readable directory").path())
+            .filter(|path| path.extension().is_some_and(|ext| ["c", "h", "rs"].iter().any(|e| ext == *e)))
+            .collect();
+        files.sort();
+        for file in files {
+            hash.write(&std::fs::read(file).expect("a readable source"));
+        }
+    }
+    hash.finish()
 }

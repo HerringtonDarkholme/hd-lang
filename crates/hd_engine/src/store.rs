@@ -1,0 +1,496 @@
+//! A store: its data, its instances, and what their code reaches.
+#![allow(unsafe_code)]
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use crate::call::HostFunc;
+use crate::code::Module;
+use crate::layout::{self, EVERY_BUILTIN};
+use crate::map::{Map, PAGE};
+use crate::memory::Heap;
+use crate::switch::{Activation, call_host};
+use crate::types::{GlobalType, TableType};
+use crate::{Engine, Func, Result, Trap, builtin, signal};
+
+/// What an epoch's callback says to go on with.
+pub enum UpdateDeadline {
+    /// The next deadline, from now.
+    Continue(u64),
+    Interrupt,
+}
+
+type OnEpoch<T> = dyn FnMut(StoreContextMut<'_, T>) -> Result<UpdateDeadline> + Send + Sync;
+
+pub struct Store<T: 'static>(pub(crate) Box<Inner<T>>);
+
+pub(crate) struct Inner<T: 'static> {
+    pub core: Core,
+    pub on_epoch: Option<Box<OnEpoch<T>>>,
+    /// The host functions that instances import, by the number that their
+    /// code has for each.
+    pub links: Vec<Link<T>>,
+    /// Host functions that something has a [`Func`] of.
+    pub hosts: Vec<Arc<HostFunc<T>>>,
+    pub data: T,
+}
+
+pub(crate) struct Link<T: 'static> {
+    pub func: Arc<HostFunc<T>>,
+    /// The instance that imports it.
+    pub instance: u32,
+}
+
+/// The part of a store that does not know its data.
+pub(crate) struct Core {
+    /// Which store a handle is of.
+    pub id: u64,
+    pub engine: Engine,
+    pub instances: Vec<InstanceData>,
+    pub tables: Vec<TableData>,
+    /// Globals that the host made.
+    pub globals: Vec<(GlobalType, Box<u128>)>,
+    pub activation: Box<Activation>,
+    /// Where the next activation's frames start.
+    pub top: usize,
+    pub deadline: u64,
+    stack: Option<Map>,
+    /// Last, as the code of the instances and what they hold are in them.
+    pub heaps: Vec<Heap>,
+}
+
+// SAFETY: the pointers are into what the store owns, and code runs only for
+// who has the store.
+unsafe impl Send for Core {}
+// SAFETY: a shared reference to it changes nothing.
+unsafe impl Sync for Core {}
+
+pub(crate) struct InstanceData {
+    pub module: Module,
+    /// The heap that holds the instance's part, which its code has the
+    /// address of.
+    pub heap: u32,
+    pub memories: Vec<u32>,
+    pub tables: Vec<u32>,
+    pub globals: Vec<GlobalData>,
+    /// The functions it imports.
+    pub funcs: Vec<Func>,
+    /// Which data segments are gone.
+    pub dropped: Vec<bool>,
+}
+
+#[derive(Clone)]
+pub(crate) struct GlobalData {
+    pub ty: GlobalType,
+    pub place: *mut u8,
+}
+
+pub(crate) struct TableData {
+    pub ty: TableType,
+    pub length: u32,
+    /// The most entries, whose room the table has from the start.
+    room: u32,
+    map: Map,
+}
+
+/// What a table has of a function, as compiled code reads it.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub(crate) struct Entry {
+    pub code: u64,
+    pub number: u32,
+    pub unused: u32,
+}
+
+const _: () = assert!(size_of::<Entry>() == 16);
+
+impl TableData {
+    pub fn new(ty: &TableType) -> Result<TableData> {
+        // One that can grow without a limit can to as many as Wasmtime's
+        // validator lets a table start with.
+        let room = ty.maximum().unwrap_or(10_000_000).clamp(ty.minimum(), u32::MAX.into());
+        let map = Map::reserve((room as usize * size_of::<Entry>()).max(PAGE))?;
+        map.open(0, map.length())?;
+        Ok(TableData {
+            ty: ty.clone(),
+            length: u32::try_from(ty.minimum())?,
+            room: u32::try_from(room)?,
+            map,
+        })
+    }
+
+    pub fn address(&self) -> u64 {
+        self.map.first() as u64
+    }
+
+    pub fn set(&mut self, index: u32, entry: Entry) -> Result<()> {
+        if index >= self.length {
+            return Err(Trap::TableOutOfBounds.into());
+        }
+        // SAFETY: the entry is in the table's mapping, and no code runs.
+        unsafe { self.map.first().cast::<Entry>().add(index as usize).write(entry) };
+        Ok(())
+    }
+
+    /// Adds `count` entries, and says how many there were.
+    pub fn grow(&mut self, count: u64, entry: Entry) -> Option<u32> {
+        let old = self.length;
+        let new = u64::from(old).checked_add(count).filter(|new| *new <= u64::from(self.room))?;
+        self.length = u32::try_from(new).ok()?;
+        for index in old..self.length {
+            self.set(index, entry).ok()?;
+        }
+        Some(old)
+    }
+}
+
+/// The pages below a stack that no frame reaches past: more than the frame of
+/// any function is, as a function touches its frame only here and there.
+pub(crate) const GUARD: usize = 16 << 20;
+
+impl Core {
+    fn new(engine: &Engine) -> Core {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        Core {
+            id: NEXT.fetch_add(1, Ordering::Relaxed),
+            engine: engine.clone(),
+            instances: Vec::new(),
+            tables: Vec::new(),
+            globals: Vec::new(),
+            activation: Box::new(Activation {
+                host: 0,
+                code: 0,
+                number: 0,
+                buffer: std::ptr::null_mut(),
+                low: 0,
+                high: 0,
+                trap: 0,
+                pc: 0,
+                frame: 0,
+                stack: 0,
+            }),
+            top: 0,
+            deadline: 0,
+            stack: None,
+            heaps: Vec::new(),
+        }
+    }
+
+    /// Makes the stack before the store's code first runs.
+    pub fn prepare(&mut self) -> Result<()> {
+        signal::prepare();
+        if self.stack.is_none() {
+            let size = self.engine.0.config.stack.next_multiple_of(PAGE);
+            let map = Map::reserve(GUARD + size)?;
+            map.open(GUARD, size)?;
+            self.activation.low = map.first() as usize;
+            self.activation.high = self.activation.low + map.length();
+            self.top = self.activation.high;
+            self.stack = Some(map);
+        }
+        Ok(())
+    }
+
+    /// Takes a heap, and writes the store's part of it.
+    pub fn add_heap(&mut self, heap: Heap) -> Result<u32> {
+        heap.set(layout::ACTIVATION, std::ptr::from_mut(&mut *self.activation) as u64);
+        heap.set(layout::HOST_CALL, call_host as *const () as u64);
+        heap.set(layout::EPOCH, std::ptr::from_ref(&self.engine.0.epoch) as u64);
+        heap.set(layout::DEADLINE, self.deadline);
+        for (builtin, address) in EVERY_BUILTIN.into_iter().zip(builtin::addresses()) {
+            heap.set(layout::BUILTINS + 8 * builtin as i64, address as u64);
+        }
+        self.heaps.push(heap);
+        Ok(u32::try_from(self.heaps.len() - 1)?)
+    }
+
+    pub fn set_deadline(&mut self, delta: u64) {
+        let now = self.engine.0.epoch.load(Ordering::Relaxed);
+        self.deadline = now.saturating_add(delta);
+        for heap in &self.heaps {
+            heap.set(layout::DEADLINE, self.deadline);
+        }
+    }
+
+    /// Writes where `table` is and its length for every instance that has it.
+    pub fn show_table(&self, table: u32) {
+        let data = &self.tables[table as usize];
+        for instance in &self.instances {
+            for (own, place) in instance.tables.iter().zip(&instance.module.0.layout.tables) {
+                if *own == table {
+                    let heap = &self.heaps[instance.heap as usize];
+                    heap.set(*place, data.address());
+                    heap.set(place + 8, data.length.into());
+                }
+            }
+        }
+    }
+
+    /// The code of a function of an instance, for a table or an import of an
+    /// instance on the same heap.
+    pub fn code_of(&self, instance: u32, func: u32) -> u64 {
+        let data = &self.instances[instance as usize];
+        let module = &data.module.0;
+        match module.layout.functions.get(func as usize) {
+            // SAFETY: the field is of the instance's part.
+            Some(place) => unsafe { self.heaps[data.heap as usize].field(*place).read() },
+            None => module.function(func) as u64,
+        }
+    }
+
+    pub fn entry_of(&self, instance: u32, func: Option<u32>) -> Entry {
+        match func {
+            None => Entry { code: 0, number: 0, unused: 0 },
+            Some(func) => Entry {
+                code: self.code_of(instance, func),
+                number: self.instances[instance as usize].module.0.meta.signature(func).number(),
+                unused: 0,
+            },
+        }
+    }
+}
+
+impl<T: 'static> Store<T> {
+    #[must_use]
+    pub fn new(engine: &Engine, data: T) -> Store<T> {
+        Store(Box::new(Inner {
+            core: Core::new(engine),
+            on_epoch: None,
+            links: Vec::new(),
+            hosts: Vec::new(),
+            data,
+        }))
+    }
+
+    #[expect(clippy::unnecessary_wraps, reason = "Wasmtime's")]
+    pub fn try_new(engine: &Engine, data: T) -> Result<Store<T>> {
+        Ok(Store::new(engine, data))
+    }
+
+    #[must_use]
+    pub fn data(&self) -> &T {
+        &self.0.data
+    }
+
+    pub fn data_mut(&mut self) -> &mut T {
+        &mut self.0.data
+    }
+
+    #[must_use]
+    pub fn into_data(self) -> T {
+        self.0.data
+    }
+
+    #[must_use]
+    pub fn engine(&self) -> &Engine {
+        &self.0.core.engine
+    }
+
+    /// Stops code at the deadline.
+    pub fn epoch_deadline_trap(&mut self) {
+        self.0.on_epoch = None;
+    }
+
+    /// Asks `callback` at the deadline.
+    pub fn epoch_deadline_callback(
+        &mut self,
+        callback: impl FnMut(StoreContextMut<'_, T>) -> Result<UpdateDeadline> + Send + Sync + 'static,
+    ) {
+        self.0.on_epoch = Some(Box::new(callback));
+    }
+
+    /// Sets the deadline `delta` epochs from now.
+    pub fn set_epoch_deadline(&mut self, delta: u64) {
+        self.0.core.set_deadline(delta);
+    }
+
+    pub fn set_fuel(&mut self, fuel: u64) -> Result<()> {
+        self.as_context_mut().set_fuel(fuel)
+    }
+
+    pub fn get_fuel(&self) -> Result<u64> {
+        self.as_context().get_fuel()
+    }
+}
+
+impl<T: 'static + std::fmt::Debug> std::fmt::Debug for Store<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Store({:?})", self.0.data)
+    }
+}
+
+/// A store that something reads.
+pub struct StoreContext<'a, T: 'static>(pub(crate) &'a Inner<T>);
+
+/// A store that something changes.
+pub struct StoreContextMut<'a, T: 'static>(pub(crate) &'a mut Inner<T>);
+
+/// No code counts what it runs, so no store has fuel.
+fn no_fuel<R>() -> Result<R> {
+    Err(crate::Error::msg("fuel is not configured in this store"))
+}
+
+impl<'a, T: 'static> StoreContext<'a, T> {
+    #[must_use]
+    pub fn data(&self) -> &'a T {
+        &self.0.data
+    }
+
+    #[must_use]
+    pub fn engine(&self) -> &Engine {
+        &self.0.core.engine
+    }
+
+    pub fn get_fuel(&self) -> Result<u64> {
+        no_fuel()
+    }
+}
+
+impl<T: 'static> StoreContextMut<'_, T> {
+    #[must_use]
+    pub fn data(&self) -> &T {
+        &self.0.data
+    }
+
+    pub fn data_mut(&mut self) -> &mut T {
+        &mut self.0.data
+    }
+
+    #[must_use]
+    pub fn engine(&self) -> &Engine {
+        &self.0.core.engine
+    }
+
+    pub fn set_epoch_deadline(&mut self, delta: u64) {
+        self.0.core.set_deadline(delta);
+    }
+
+    pub fn set_fuel(&mut self, _fuel: u64) -> Result<()> {
+        no_fuel()
+    }
+
+    pub fn get_fuel(&self) -> Result<u64> {
+        no_fuel()
+    }
+}
+
+/// The store of a host function's call, and the instance that calls it.
+pub struct Caller<'a, T: 'static> {
+    pub(crate) store: StoreContextMut<'a, T>,
+    pub(crate) instance: u32,
+}
+
+impl<T: 'static> Caller<'_, T> {
+    #[must_use]
+    pub fn data(&self) -> &T {
+        &self.store.0.data
+    }
+
+    pub fn data_mut(&mut self) -> &mut T {
+        &mut self.store.0.data
+    }
+
+    #[must_use]
+    pub fn engine(&self) -> &Engine {
+        &self.store.0.core.engine
+    }
+
+    /// An export of the instance that calls.
+    pub fn get_export(&mut self, name: &str) -> Option<crate::Extern> {
+        crate::Instance { store: self.store.0.core.id, index: self.instance }.get_export(&mut *self, name)
+    }
+
+    pub fn set_fuel(&mut self, _fuel: u64) -> Result<()> {
+        no_fuel()
+    }
+
+    pub fn get_fuel(&self) -> Result<u64> {
+        no_fuel()
+    }
+}
+
+/// Anything that a store can be read by.
+pub trait AsContext {
+    type Data: 'static;
+    fn as_context(&self) -> StoreContext<'_, Self::Data>;
+}
+
+/// Anything that a store can be changed by.
+pub trait AsContextMut: AsContext {
+    fn as_context_mut(&mut self) -> StoreContextMut<'_, Self::Data>;
+}
+
+macro_rules! context {
+    ($($of:ty => |$it:ident| $inner:expr;)*) => {
+        $(impl<T: 'static> AsContext for $of {
+            type Data = T;
+            fn as_context(&self) -> StoreContext<'_, T> {
+                let $it = self;
+                StoreContext(&$inner)
+            }
+        })*
+    };
+}
+
+context! {
+    Store<T> => |it| *it.0;
+    StoreContext<'_, T> => |it| *it.0;
+    StoreContextMut<'_, T> => |it| *it.0;
+    Caller<'_, T> => |it| *it.store.0;
+}
+
+impl<T: 'static> AsContextMut for Store<T> {
+    fn as_context_mut(&mut self) -> StoreContextMut<'_, T> {
+        StoreContextMut(&mut self.0)
+    }
+}
+
+impl<T: 'static> AsContextMut for StoreContextMut<'_, T> {
+    fn as_context_mut(&mut self) -> StoreContextMut<'_, T> {
+        StoreContextMut(self.0)
+    }
+}
+
+impl<T: 'static> AsContextMut for Caller<'_, T> {
+    fn as_context_mut(&mut self) -> StoreContextMut<'_, T> {
+        StoreContextMut(self.store.0)
+    }
+}
+
+impl<C: AsContext> AsContext for &C {
+    type Data = C::Data;
+    fn as_context(&self) -> StoreContext<'_, C::Data> {
+        C::as_context(self)
+    }
+}
+
+impl<C: AsContext> AsContext for &mut C {
+    type Data = C::Data;
+    fn as_context(&self) -> StoreContext<'_, C::Data> {
+        C::as_context(self)
+    }
+}
+
+impl<C: AsContextMut> AsContextMut for &mut C {
+    fn as_context_mut(&mut self) -> StoreContextMut<'_, C::Data> {
+        C::as_context_mut(self)
+    }
+}
+
+impl<'a, T: 'static, C: AsContext<Data = T>> From<&'a C> for StoreContext<'a, T> {
+    fn from(store: &'a C) -> StoreContext<'a, T> {
+        store.as_context()
+    }
+}
+
+impl<'a, T: 'static, C: AsContext<Data = T>> From<&'a mut C> for StoreContext<'a, T> {
+    fn from(store: &'a mut C) -> StoreContext<'a, T> {
+        C::as_context(store)
+    }
+}
+
+impl<'a, T: 'static, C: AsContextMut<Data = T>> From<&'a mut C> for StoreContextMut<'a, T> {
+    fn from(store: &'a mut C) -> StoreContextMut<'a, T> {
+        store.as_context_mut()
+    }
+}

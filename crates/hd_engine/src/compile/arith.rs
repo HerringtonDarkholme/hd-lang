@@ -97,7 +97,7 @@ impl Func<'_, '_> {
     /// multiplication" (1994), figure 5.2.
     #[allow(clippy::cast_possible_truncation, reason = "the low half is meant")]
     fn signed_quotient(&mut self, a: Arg, d: u64, narrow: bool) -> Arg {
-        let log = d.next_power_of_two().ilog2();
+        let log = u64::BITS - (d - 1).leading_zeros();
         if narrow {
             let m = (1_u64 << (31 + log)) / d + 1;
             let a = self.make(Class::L, "extsw", &[a]);
@@ -302,7 +302,7 @@ struct Magic {
 impl Magic {
     #[allow(clippy::cast_possible_truncation, reason = "checked, or the top bit is `add`")]
     fn of(d: u64, bits: u32) -> Magic {
-        let log = d.next_power_of_two().ilog2();
+        let log = u64::BITS - (d - 1).leading_zeros();
         // An even divisor's zeros can go first: the dividend is shorter then.
         for before in [0, d.trailing_zeros()] {
             let odd = u128::from(d >> before);

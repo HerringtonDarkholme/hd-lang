@@ -1,0 +1,387 @@
+//! A module that can run, its image on disk, and which code is of which
+//! module.
+#![allow(unsafe_code)]
+
+use std::collections::BTreeMap;
+use std::fs::File;
+use std::ops::Range;
+use std::os::fd::AsFd;
+use std::path::Path;
+use std::sync::{Arc, OnceLock, PoisonError, RwLock, Weak};
+
+use rustix::mm::MprotectFlags;
+
+use crate::compile::meta::{Extern, Meta};
+use crate::compile::qbe::Loc;
+use crate::compile::{self, Code};
+use crate::layout::{Layout, is_beside};
+use crate::map::{Map, PAGE};
+use crate::types::{ExportType, ExternType, ImportType};
+use crate::{Engine, Error, Result};
+
+/// A compiled module.
+#[derive(Clone)]
+pub struct Module(pub(crate) Arc<Inner>);
+
+pub(crate) struct Inner {
+    pub engine: Engine,
+    pub meta: Meta,
+    pub layout: Layout,
+    /// The module's bytes without its code.
+    rest: Bytes,
+    map: Map,
+    /// Where in the mapping the code is, without its constants.
+    code: Range<usize>,
+    /// Where the constants after it end.
+    end: usize,
+    funcs: Vec<u32>,
+    entries: Vec<u32>,
+    locs: Vec<Loc>,
+}
+
+/// Some bytes, of the module itself or of the mapping of its image.
+enum Bytes {
+    Own(Box<[u8]>),
+    Mapped(Range<usize>),
+}
+
+/// Where the code of every live module ends, with where it starts.
+type Registry = RwLock<BTreeMap<usize, (usize, Weak<Inner>)>>;
+
+fn registry() -> &'static Registry {
+    static REGISTRY: OnceLock<Registry> = OnceLock::new();
+    REGISTRY.get_or_init(Registry::default)
+}
+
+/// The module that has code at `pc`.
+pub(crate) fn module_at(pc: usize) -> Option<Module> {
+    let registry = registry().read().unwrap_or_else(PoisonError::into_inner);
+    let (_, (start, module)) = registry.range(pc + 1..).next()?;
+    if pc < *start {
+        return None;
+    }
+    module.upgrade().map(Module)
+}
+
+/// The bytes of a module but those of its code section, whose place the
+/// offsets of its frames keep.
+fn without_code(wasm: &[u8]) -> Result<Vec<u8>> {
+    let mut out = wasm.get(..8).unwrap_or_default().to_vec();
+    let mut at = 8;
+    while at < wasm.len() {
+        let mut reader = wasmparser::BinaryReader::new(&wasm[at..], 0);
+        let bad = compile::meta::bad;
+        let id = reader.read_u8().map_err(bad)?;
+        let size = reader.read_var_u32().map_err(bad)? as usize;
+        let end = at + reader.current_position() as usize + size;
+        // 10 is the code, and 0 a section that names things.
+        if id != 10 && id != 0 {
+            out.extend(wasm.get(at..end).ok_or_else(|| Error::msg("a section is cut"))?);
+        }
+        at = end;
+    }
+    Ok(out)
+}
+
+/// The first bytes of an image, and its version.
+const MAGIC: u64 = u64::from_le_bytes(*b"hdengin1");
+
+/// What an image starts with, each a little-endian word: the parts' lengths
+/// say where they are, one after the other, and the code starts a page.
+#[derive(Clone, Copy, Default)]
+struct Header {
+    magic: u64,
+    compatibility: u64,
+    /// The end of the module's part of the heap (`Layout::end`).
+    end: u64,
+    rest: u64,
+    funcs: u64,
+    entries: u64,
+    locs: u64,
+    image: u64,
+    text: u64,
+}
+
+const HEADER: usize = 9 * 8;
+
+impl Header {
+    fn words(&self) -> [u64; 9] {
+        [
+            self.magic, self.compatibility, self.end, self.rest, self.funcs, self.entries,
+            self.locs, self.image, self.text,
+        ]
+    }
+
+    fn read(bytes: &[u8]) -> Option<Header> {
+        let word = |k: usize| Some(u64::from_le_bytes(bytes.get(k * 8..k * 8 + 8)?.try_into().ok()?));
+        Some(Header {
+            magic: word(0)?,
+            compatibility: word(1)?,
+            end: word(2)?,
+            rest: word(3)?,
+            funcs: word(4)?,
+            entries: word(5)?,
+            locs: word(6)?,
+            image: word(7)?,
+            text: word(8)?,
+        })
+    }
+
+    /// Where the numbers, the module and the code start, and where all ends.
+    fn places(&self) -> Option<[usize; 4]> {
+        let numbers = self.funcs.checked_add(self.entries)?.checked_add(self.locs.checked_mul(2)?)?;
+        let rest = usize::try_from(numbers.checked_mul(4)?).ok()?.checked_add(HEADER)?;
+        let image = rest.checked_add(usize::try_from(self.rest).ok()?)?.checked_next_multiple_of(PAGE)?;
+        Some([HEADER, rest, image, image.checked_add(usize::try_from(self.image).ok()?)?])
+    }
+}
+
+impl Module {
+    /// Compiles `wasm`.
+    pub fn new(engine: &Engine, wasm: impl AsRef<[u8]>) -> Result<Module> {
+        let wasm = wasm.as_ref();
+        let options = engine.0.config.options;
+        let (meta, layout) = compile::read(wasm)?;
+        let code = compile::compile(wasm, &meta, &layout, options)?;
+        // The numbers of a function's type are its hash.
+        for (k, a) in meta.types.iter().enumerate() {
+            if meta.types[..k].iter().any(|b| a != b && a.number() == b.number()) {
+                return Err(Error::msg("two function types of the module have one number"));
+            }
+        }
+        let rest = without_code(wasm)?.into_boxed_slice();
+        let meta = Meta::read(&rest)?;
+        let Code { image, text, funcs, entries, locs } = code;
+        let map = Map::reserve(image.len().max(1))?;
+        map.open(0, image.len())?;
+        // SAFETY: the mapping is as long as the image, and nothing else has it.
+        unsafe { std::ptr::copy_nonoverlapping(image.as_ptr(), map.first(), image.len()) };
+        let inner = Inner {
+            engine: engine.clone(),
+            meta,
+            layout,
+            rest: Bytes::Own(rest),
+            map,
+            code: 0..text as usize,
+            end: image.len(),
+            funcs,
+            entries,
+            locs,
+        };
+        Module::register(inner)
+    }
+
+    /// Makes the code run and known.
+    fn register(inner: Inner) -> Result<Module> {
+        let access = MprotectFlags::READ | MprotectFlags::EXEC;
+        inner.map.protect(inner.code.start, inner.end - inner.code.start, access)?;
+        let base = inner.map.first() as usize;
+        let code = base + inner.code.start..base + inner.code.end;
+        let module = Arc::new(inner);
+        let mut registry = registry().write().unwrap_or_else(PoisonError::into_inner);
+        registry.insert(code.end, (code.start, Arc::downgrade(&module)));
+        Ok(Module(module))
+    }
+
+    /// The module as bytes that [`Module::deserialize`] takes.
+    pub fn serialize(&self) -> Result<Vec<u8>> {
+        let inner = &*self.0;
+        let count = |n: usize| n as u64;
+        let header = Header {
+            magic: MAGIC,
+            compatibility: inner.engine.compatibility(),
+            end: inner.layout.end.cast_unsigned(),
+            rest: count(inner.rest().len()),
+            funcs: count(inner.funcs.len()),
+            entries: count(inner.entries.len()),
+            locs: count(inner.locs.len()),
+            image: count(inner.end - inner.code.start),
+            text: count(inner.code.len()),
+        };
+        let places = header.places().ok_or_else(|| Error::msg("the module is too large"))?;
+        let mut out = Vec::with_capacity(places[3]);
+        out.extend(header.words().iter().flat_map(|word| word.to_le_bytes()));
+        let locs = inner.locs.iter().flat_map(|loc| [loc.offset, loc.wasm]);
+        let numbers = inner.funcs.iter().chain(&inner.entries).copied().chain(locs);
+        out.extend(numbers.flat_map(u32::to_le_bytes));
+        out.extend(inner.rest());
+        out.resize(places[2], 0);
+        // SAFETY: the code and its constants are mapped to read.
+        out.extend(unsafe { std::slice::from_raw_parts(inner.address(0), inner.end - inner.code.start) });
+        Ok(out)
+    }
+
+    /// The module of an image.
+    ///
+    /// # Safety
+    /// `bytes` are what [`Module::serialize`] or
+    /// [`Engine::precompile_module`] returned: the code in them runs.
+    pub unsafe fn deserialize(engine: &Engine, bytes: impl AsRef<[u8]>) -> Result<Module> {
+        let bytes = bytes.as_ref();
+        let map = Map::reserve(bytes.len().max(1))?;
+        map.open(0, bytes.len())?;
+        // SAFETY: the mapping is as long, and nothing else has it.
+        unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), map.first(), bytes.len()) };
+        Module::of_image(engine, map, bytes.len())
+    }
+
+    /// The module of an image file, whose code is read as it runs.
+    ///
+    /// # Safety
+    /// As [`Module::deserialize`], and nothing changes the file while the
+    /// module lives.
+    pub unsafe fn deserialize_open_file(engine: &Engine, file: File) -> Result<Module> {
+        let length = usize::try_from(file.metadata()?.len())?;
+        if length < HEADER {
+            return Err(Error::msg("the image is cut"));
+        }
+        Module::of_image(engine, Map::file(file.as_fd(), length)?, length)
+    }
+
+    /// # Safety
+    /// As [`Module::deserialize_open_file`].
+    pub unsafe fn deserialize_file(engine: &Engine, path: impl AsRef<Path>) -> Result<Module> {
+        // SAFETY: the caller's promise.
+        unsafe { Module::deserialize_open_file(engine, File::open(path)?) }
+    }
+
+    fn of_image(engine: &Engine, map: Map, length: usize) -> Result<Module> {
+        // SAFETY: the mapping holds as many bytes, which only it has.
+        let bytes = unsafe { std::slice::from_raw_parts(map.first().cast_const(), length) };
+        let refuse = |why: &str| Error::msg(format!("the image is {why}"));
+        let header = Header::read(bytes).filter(|header| header.magic == MAGIC);
+        let header = header.ok_or_else(|| refuse("not one of a module"))?;
+        if header.compatibility != engine.compatibility() {
+            return Err(refuse("of another version or other options"));
+        }
+        let places = header.places().filter(|places| places[3] == length && header.text <= header.image);
+        let [numbers, rest, code, end] = places.ok_or_else(|| refuse("cut"))?;
+        let part_end = header.end.cast_signed();
+        if is_beside(part_end) {
+            return Err(refuse("of a module that shares another's memory, whose place is this process's"));
+        }
+        let word = |bytes: &[u8]| u32::from_le_bytes(bytes.try_into().unwrap_or_default());
+        let mut words = bytes[numbers..rest].chunks_exact(4).map(word);
+        let funcs = words.by_ref().take(header.funcs as usize).collect();
+        let entries = words.by_ref().take(header.entries as usize).collect();
+        let mut locs = Vec::with_capacity(header.locs as usize);
+        while let (Some(offset), Some(wasm)) = (words.next(), words.next()) {
+            locs.push(Loc { offset, wasm });
+        }
+        let rest = rest..rest + header.rest as usize;
+        let meta = Meta::read(&bytes[rest.clone()])?;
+        let layout = Layout::below(&meta, part_end);
+        let inner = Inner {
+            engine: engine.clone(),
+            meta,
+            layout,
+            rest: Bytes::Mapped(rest),
+            map,
+            code: code..code + header.text as usize,
+            end,
+            funcs,
+            entries,
+            locs,
+        };
+        Module::register(inner)
+    }
+
+    pub fn imports(&self) -> impl ExactSizeIterator<Item = ImportType<'_>> + '_ {
+        let meta = &self.0.meta;
+        meta.imports.iter().map(|import| ImportType {
+            module: &import.module,
+            name: &import.name,
+            ty: meta.extern_type(import.ty),
+        })
+    }
+
+    pub fn exports(&self) -> impl ExactSizeIterator<Item = ExportType<'_>> + '_ {
+        let meta = &self.0.meta;
+        meta.exports.iter().map(|(name, place)| ExportType {
+            name,
+            ty: meta.extern_type(*place),
+        })
+    }
+
+    #[must_use]
+    pub fn get_export(&self, name: &str) -> Option<ExternType> {
+        self.export(name).map(|place| self.0.meta.extern_type(place))
+    }
+
+    pub(crate) fn export(&self, name: &str) -> Option<Extern> {
+        self.0.meta.exports.iter().find(|(own, _)| own == name).map(|(_, place)| *place)
+    }
+
+    #[must_use]
+    pub fn engine(&self) -> &Engine {
+        &self.0.engine
+    }
+
+    /// Where the module's code is, constants included.
+    #[must_use]
+    pub fn image_range(&self) -> Range<*const u8> {
+        let inner = &*self.0;
+        inner.address(0)..inner.address(inner.end - inner.code.start)
+    }
+}
+
+impl std::fmt::Debug for Module {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Module({:?})", self.image_range())
+    }
+}
+
+impl Inner {
+    fn rest(&self) -> &[u8] {
+        match &self.rest {
+            Bytes::Own(bytes) => bytes,
+            // SAFETY: the mapping holds the range, to read, as long as `self`.
+            Bytes::Mapped(range) => unsafe {
+                std::slice::from_raw_parts(self.map.first().add(range.start), range.len())
+            },
+        }
+    }
+
+    /// The bytes of a data segment.
+    pub fn data(&self, segment: usize) -> &[u8] {
+        &self.rest()[self.meta.data[segment].bytes.clone()]
+    }
+
+    fn address(&self, offset: usize) -> *const u8 {
+        // SAFETY: an offset is of the code or its end.
+        unsafe { self.map.first().add(self.code.start + offset) }
+    }
+
+    /// The code of a function, or of an import's way to the host.
+    pub fn function(&self, func: u32) -> *const u8 {
+        self.address(self.funcs[func as usize] as usize)
+    }
+
+    /// The code that calls a function of `func`'s type from the host.
+    pub fn entry(&self, func: u32) -> *const u8 {
+        self.address(self.entries[self.meta.funcs[func as usize] as usize] as usize)
+    }
+
+    /// The function that has code at `pc`, where it starts, and the offset in
+    /// the Wasm of the instruction that the code is of. None for the code of
+    /// an import or an entry.
+    pub fn place(&self, pc: usize) -> Option<(u32, *const u8, Option<u32>)> {
+        let offset = u32::try_from(pc.checked_sub(self.address(0) as usize)?).ok()?;
+        let own = self.meta.imported_funcs as usize;
+        // The functions are in the order of their indices, the imports'
+        // and the entries' code before them.
+        let after = self.funcs[own..].partition_point(|start| *start <= offset);
+        let func = own + after.checked_sub(1)?;
+        let start = self.funcs[func];
+        let loc = self.locs[..self.locs.partition_point(|loc| loc.offset <= offset)].last();
+        let loc = loc.filter(|loc| loc.offset >= start).map(|loc| loc.wasm);
+        Some((u32::try_from(func).ok()?, self.address(start as usize), loc))
+    }
+}
+
+impl Drop for Inner {
+    fn drop(&mut self) {
+        let end = self.map.first() as usize + self.code.end;
+        registry().write().unwrap_or_else(PoisonError::into_inner).remove(&end);
+    }
+}

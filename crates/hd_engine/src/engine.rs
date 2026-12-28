@@ -1,0 +1,224 @@
+//! An engine and its options, named as Wasmtime names them. An option that
+//! chooses between Cranelift's ways of compiling has nothing to choose here.
+
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::num::NonZeroUsize;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use crate::compile::Options;
+use crate::{Error, Module, Result};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OptLevel {
+    None,
+    Speed,
+    SpeedAndSize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProfilingStrategy {
+    None,
+    PerfMap,
+    JitDump,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Inlining {
+    No,
+    Yes,
+    IntraModule,
+}
+
+/// Where instances' memory comes from. Address space is reserved for each
+/// instance here, and kept for the next one, whichever is chosen.
+#[derive(Clone, Debug, Default)]
+pub enum InstanceAllocationStrategy {
+    #[default]
+    OnDemand,
+    Pooling(PoolingAllocationConfig),
+}
+
+/// The bounds of Wasmtime's pool, which nothing here has.
+#[derive(Clone, Debug, Default)]
+pub struct PoolingAllocationConfig {}
+
+macro_rules! no_choice {
+    ($($(#[$doc:meta])* $name:ident($($arg:ident: $ty:ty),*);)*) => {
+        $($(#[$doc])* pub fn $name(&mut self, $($arg: $ty),*) -> &mut Self {
+            $(let _ = $arg;)*
+            self
+        })*
+    };
+}
+
+impl PoolingAllocationConfig {
+    no_choice! {
+        total_core_instances(count: u32);
+        total_stacks(count: u32);
+        total_memories(count: u32);
+        max_memories_per_module(count: u32);
+        max_memory_size(bytes: usize);
+        total_tables(count: u32);
+        table_elements(count: usize);
+        max_core_instance_size(bytes: usize);
+    }
+}
+
+/// Compiled functions kept across compiles, which QBE has no part for.
+pub trait CacheStore: Send + Sync + std::fmt::Debug {
+    fn get(&self, key: &[u8]) -> Option<std::borrow::Cow<'_, [u8]>>;
+    fn insert(&self, key: &[u8], value: Vec<u8>) -> bool;
+}
+
+#[derive(Clone, Debug)]
+pub struct Config {
+    pub(crate) options: Options,
+    pub(crate) stack: usize,
+    pub(crate) frames: usize,
+}
+
+impl Default for Config {
+    fn default() -> Config {
+        Config::new()
+    }
+}
+
+impl Config {
+    #[must_use]
+    pub fn new() -> Config {
+        Config {
+            options: Options {
+                epochs: false,
+                parallel: true,
+            },
+            stack: 512 << 10,
+            frames: 20,
+        }
+    }
+
+    pub fn epoch_interruption(&mut self, on: bool) -> &mut Self {
+        self.options.epochs = on;
+        self
+    }
+
+    pub fn parallel_compilation(&mut self, on: bool) -> &mut Self {
+        self.options.parallel = on;
+        self
+    }
+
+    pub fn max_wasm_stack(&mut self, bytes: usize) -> &mut Self {
+        self.stack = bytes;
+        self
+    }
+
+    pub fn wasm_backtrace_max_frames(&mut self, count: Option<NonZeroUsize>) -> &mut Self {
+        self.frames = count.map_or(0, NonZeroUsize::get);
+        self
+    }
+
+    /// Only this machine's.
+    pub fn target(&mut self, triple: &str) -> Result<&mut Self> {
+        if triple.starts_with("x86_64") && triple.contains("linux") {
+            return Ok(self);
+        }
+        Err(Error::msg(format!("no code for {triple}")))
+    }
+
+    #[expect(clippy::unnecessary_wraps, reason = "Wasmtime's")]
+    pub fn enable_incremental_compilation(&mut self, store: Arc<dyn CacheStore>) -> Result<&mut Self> {
+        drop(store);
+        Ok(self)
+    }
+
+    no_choice! {
+        wasm_threads(on: bool);
+        shared_memory(on: bool);
+        wasm_extended_const(on: bool);
+        wasm_memory64(on: bool);
+        wasm_tail_call(on: bool);
+        wasm_wide_arithmetic(on: bool);
+        wasm_simd(on: bool);
+        wasm_multi_memory(on: bool);
+        memory_reservation(bytes: u64);
+        memory_reservation_for_growth(bytes: u64);
+        consume_fuel(on: bool);
+        macos_use_mach_ports(on: bool);
+        async_stack_size(bytes: usize);
+        cranelift_opt_level(level: OptLevel);
+        profiler(strategy: ProfilingStrategy);
+        generate_address_map(on: bool);
+        compiler_inlining(inlining: Inlining);
+        allocation_strategy(strategy: InstanceAllocationStrategy);
+    }
+
+    /// # Safety
+    /// None is needed: no flag of Cranelift has an effect.
+    #[allow(unsafe_code)]
+    pub unsafe fn cranelift_flag_enable(&mut self, flag: &str) -> &mut Self {
+        let _ = flag;
+        self
+    }
+}
+
+pub(crate) struct Inner {
+    pub config: Config,
+    /// What the host counts up to stop code that runs.
+    pub epoch: AtomicU64,
+}
+
+#[derive(Clone)]
+pub struct Engine(pub(crate) Arc<Inner>);
+
+impl Default for Engine {
+    fn default() -> Engine {
+        Engine(Arc::new(Inner {
+            config: Config::new(),
+            epoch: AtomicU64::new(0),
+        }))
+    }
+}
+
+impl Engine {
+    #[expect(clippy::unnecessary_wraps, reason = "Wasmtime's")]
+    pub fn new(config: &Config) -> Result<Engine> {
+        Ok(Engine(Arc::new(Inner {
+            config: config.clone(),
+            epoch: AtomicU64::new(0),
+        })))
+    }
+
+    pub fn increment_epoch(&self) {
+        self.0.epoch.fetch_add(1, Ordering::Relaxed);
+    }
+
+    #[must_use]
+    pub fn same(a: &Engine, b: &Engine) -> bool {
+        Arc::ptr_eq(&a.0, &b.0)
+    }
+
+    /// The image of a module, for [`Module::deserialize`].
+    pub fn precompile_module(&self, wasm: &[u8]) -> Result<Vec<u8>> {
+        Module::new(self, wasm)?.serialize()
+    }
+
+    /// What two engines have in common if one takes the other's images.
+    #[must_use]
+    pub fn precompile_compatibility_hash(&self) -> impl Hash + use<> {
+        self.compatibility()
+    }
+
+    pub(crate) fn compatibility(&self) -> u64 {
+        let mut hash = DefaultHasher::new();
+        // The code depends on the sources of the engine and of QBE.
+        env!("HD_ENGINE_SOURCES").hash(&mut hash);
+        self.0.config.options.epochs.hash(&mut hash);
+        hash.finish()
+    }
+}
+
+impl std::fmt::Debug for Engine {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Engine")
+    }
+}
