@@ -426,6 +426,216 @@ heap(Fn *fn)
 	free(is);
 }
 
+enum {
+	MinCase = 4,   /* comparisons that a table replaces, at least */
+	LoneCase = 7,  /* the same when no weights are known */
+	MaxSparse = 4, /* entries of the table for each of them, at most */
+};
+
+/* If b ends in a comparison of a value with a constant, *x is the value and
+ * *k the constant. It returns the target for the constant, or 0, and sets
+ * *other to the other target and *cmp to the comparison, if there is one. */
+static Blk *
+constcase(Blk *b, Fn *fn, Ref *x, int32_t *k, Blk **other, Ins **cmp)
+{
+	Ins *i;
+	int eq;
+
+	*cmp = 0;
+	if (b->jmp.type != Jjnz || b->s1 == b->s2
+	|| rtype(b->jmp.arg) != RTmp || b->jmp.arg.val < Tmp0)
+		return 0;
+	*x = b->jmp.arg;
+	*k = 0;
+	eq = 0;
+	for (i=&b->ins[b->nins]; i-->b->ins;)
+		if (req(i->to, b->jmp.arg)) {
+			if ((i->op != Oceqw && i->op != Ocnew)
+			|| rtype(i->arg[0]) != RTmp
+			|| rtype(i->arg[1]) != RCon
+			|| fn->con[i->arg[1].val].type != CBits
+			|| fn->tmp[i->to.val].nuse != 1)
+				break;
+			*x = i->arg[0];
+			*k = fn->con[i->arg[1].val].bits.i;
+			*cmp = i;
+			eq = i->op == Oceqw;
+			break;
+		}
+	*other = eq ? b->s2 : b->s1;
+	return eq ? b->s1 : b->s2;
+}
+
+/* does b nothing but compare for its jump? */
+static int
+onlycmp(Blk *b, Ins *cmp)
+{
+	Ins *i;
+
+	for (i=b->ins; i<&b->ins[b->nins]; i++)
+		if (i != cmp && i->op != Onop && i->op != Odbgloc)
+			return 0;
+	return 1;
+}
+
+static Blk *
+jumpblk(Blk *after, Blk *to, Fn *fn)
+{
+	Blk *b;
+
+	b = newblk();
+	b->name = after->name;
+	b->jmp.type = Jjmp;
+	b->s1 = to;
+	b->link = after->link;
+	after->link = b;
+	fn->nblk++;
+	return b;
+}
+
+/* what is left of weight a without b */
+static float
+without(float a, float b)
+{
+	return a < 0 || b < 0 ? -1 : a < b ? 0 : a - b;
+}
+
+static void
+phifrom(Blk *s, Blk *from, Blk *to)
+{
+	Phi *p;
+	uint a;
+
+	for (p=s->phi; p; p=p->link)
+		for (a=0; a<p->narg; a++)
+			if (p->blk[a] == from)
+				p->blk[a] = to;
+}
+
+/* Blocks that compare one value with constants, one after the other, become
+ * a table: hd writes a `match` in this way if its arms are few or sparse. The
+ * blocks stay as the edges to the targets, and simpljmp() drops them.
+ *
+ * With weights, the table must save more than it costs, 7 instructions
+ * against 2 for each comparison; without them, it takes LoneCase of them. */
+static int
+switches(Fn *fn)
+{
+	Blk *b, *c, *n, *d, *t, **blk;
+	Ins *cmp, *cmp1;
+	Ref x, y, r;
+	Con con;
+	int32_t k, k1, lo, hi, *val;
+	uint m, j, size, nblk;
+	double steps;
+	int any;
+
+	any = 0;
+	blk = vnew(0, sizeof blk[0], PFn);
+	val = vnew(0, sizeof val[0], PFn);
+	nblk = fn->nblk;
+	for (j=0; j<nblk; j++)
+		fn->rpo[j]->visit = 0;
+	for (j=0; j<nblk; j++) {
+		b = fn->rpo[j];
+		if (b->visit || !constcase(b, fn, &x, &k, &d, &cmp)
+		|| fn->tmp[x.val].cls != Kw)
+			continue;
+		lo = hi = k;
+		steps = 0;
+		m = 1;
+		vgrow(&blk, 1);
+		vgrow(&val, 1);
+		blk[0] = b;
+		val[0] = k;
+		for (c=d; c->npred == 1 && !c->phi && c != b; c=n) {
+			if (!constcase(c, fn, &y, &k1, &n, &cmp1)
+			|| !req(x, y) || !onlycmp(c, cmp1))
+				break;
+			c->visit = 1;
+			d = n;
+			if (k1 < lo)
+				lo = k1;
+			if (k1 > hi)
+				hi = k1;
+			steps += c->weight;
+			vgrow(&blk, m+1);
+			vgrow(&val, m+1);
+			blk[m] = c;
+			val[m++] = k1;
+		}
+		if (m < MinCase || (int64_t)hi - lo >= MaxSparse * m)
+			continue;
+		if (b->weight < 0 ? m < LoneCase : steps * 2 <= b->weight * 7)
+			continue;
+
+		/* the edges: a new block for that of b, the others' own */
+		n = constcase(b, fn, &y, &k1, &d, &cmp);
+		if (cmp)
+			*cmp = (Ins){.op = Onop};
+		c = jumpblk(b, n, fn);
+		c->weight = without(b->weight, blk[1]->weight);
+		phifrom(n, b, c);
+		blk[0] = c;
+		for (size=1; size<m; size++) {
+			c = blk[size];
+			n = constcase(c, fn, &y, &k1, &d, &cmp);
+			if (cmp)
+				*cmp = (Ins){.op = Onop};
+			if (size == m-1) {
+				t = jumpblk(c, d, fn);
+				t->weight = c->weight;
+				if (n->npred == 1)
+					t->weight = without(c->weight, n->weight);
+				phifrom(d, c, t);
+				d = t;
+			}
+			c->jmp.type = Jjmp;
+			c->jmp.arg = R;
+			c->s1 = n;
+			c->s2 = 0;
+			if (size < m-1)
+				c->weight = without(c->weight, blk[size+1]->weight);
+			else
+				c->weight = without(c->weight, d->weight);
+		}
+
+		size = hi - lo + 1;
+		t = jumpblk(b, 0, fn);
+		t->weight = without(b->weight, d->weight);
+		t->jmp.type = Jjtbl;
+		t->jtbl = alloc(size * sizeof t->jtbl[0]);
+		t->njtbl = size;
+		for (; m-->0;)
+			t->jtbl[(uint32_t)val[m] - lo] = blk[m];
+		for (m=0; m<size; m++)
+			if (!t->jtbl[m])
+				t->jtbl[m] = d;
+		t->s1 = t->jtbl[0];
+		if (lo) {
+			con = (Con){.type = CBits, .bits.i = lo};
+			r = newtmp("sw", Kw, fn);
+			curi = insb + NIns;
+			emit(Osub, Kw, r, x, newcon(&con, fn));
+			addins(&b->ins, &b->nins, curi);
+			x = r;
+		}
+		t->jmp.arg = x;
+		con = (Con){.type = CBits, .bits.i = size};
+		r = newtmp("sw", Kw, fn);
+		curi = insb + NIns;
+		emit(Ocultw, Kw, r, x, newcon(&con, fn));
+		addins(&b->ins, &b->nins, curi);
+		b->jmp.arg = r;
+		b->s1 = t;
+		b->s2 = d;
+		any = 1;
+	}
+	vfree(blk);
+	vfree(val);
+	return any;
+}
+
 static int cmplast(Fn *);
 
 /* returns 0 if fn and its uses are as they were */
@@ -434,6 +644,10 @@ hdopt(Fn *fn)
 {
 	if (T.gpr0 != 1)
 		return 0;
+	if (switches(fn)) {
+		fillcfg(fn);
+		filluse(fn);
+	}
 	bitops(fn);
 	zext(fn);
 	heap(fn);

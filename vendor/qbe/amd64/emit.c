@@ -605,6 +605,10 @@ Nolea:
 		if (req(i.to, i.arg[1]) && !req(i.arg[0], i.to)) {
 			ineg = (Ins){.op = Oneg, .cls = i.cls, .to = i.to, .arg = {i.to}};
 			emitins(ineg, e);
+			if (KBASE(i.cls) == 0 && rtype(i.arg[0]) == RCon
+			&& e->fn->con[i.arg[0].val].type == CBits
+			&& e->fn->con[i.arg[0].val].bits.i == 0)
+				break;
 			emitf("add%k %0, %=", &i, e);
 			break;
 		}
