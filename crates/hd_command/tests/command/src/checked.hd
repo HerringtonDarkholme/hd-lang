@@ -96,15 +96,12 @@ impl Package:
         assert_equal(programs.len(), 1, "programs of ${self.root}")
         programs.pop().unwrap()
 
-    ## The entries of the kind `kind` that commands left since `seen` and that name
-    ## this package, by their keys: none that `seen` holds. A command may join packs
-    ## after it ended, so a new pack may have older entries, and a test that asks
-    ## after several commands keeps one `seen`, which takes what each left.
+    ## The entries of the kind `kind` that commands made since `seen` and that name
+    ## this package, by their keys.
     pub fn kept!(&self, seen: Kept, kind: u16) -> Map[string, List[u8]] $ FsRead:
-        let mut now = seen.clone()
+        let mut now = seen
         now.take!(self.at.cache, kind)
         now.entries.into_iter()
-            .filter(fn(pair): !seen.entries.contains_key(&pair._0))
             .filter(fn(pair): string::from_utf8_lossy(pair._1.clone()).contains(self.root))
             .collect()
 

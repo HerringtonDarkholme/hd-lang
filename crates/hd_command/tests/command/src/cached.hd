@@ -13,6 +13,7 @@ use std.fs.{
     copy,
     create_dir_all,
     list_dir,
+    open,
     read_bytes,
     read_text,
     stat,
@@ -148,33 +149,74 @@ pub fn forge!(cache: Path, kind: u16) -> usize $ FsRead + FsWrite:
 pub fn outdate!(cache: Path) -> usize $ FsRead + FsWrite:
     overwrite!(cache, ANY, 6, 8, 0)
 
-## The entries of one kind in a cache, by their keys. A pack does not say when it
-## was made, so of two entries of a key it is the one that a later
-## [`Kept.take`] saw.
+# The bytes at the end of a pack before which are the rows of its entries: their
+# number, a sum and a mark.
+let FOOT: usize = 32
+# Those of a row: the kind and the key of an entry, then where it lies.
+let ROW: usize = 34
+
+# The rows of the entries of a pack that has `len` bytes, by what lies in it; none in
+# one that is still written.
+fn rows!(len: usize, read: fn!(usize, usize) -> List[u8]) -> List[u8]:
+    if len < FOOT:
+        return []
+    count := number(&read!(len - FOOT, 8), 0, 8)
+    if count > (len - FOOT) / ROW:
+        return []
+    read!(len - FOOT - count * ROW, count * ROW)
+
+# The keys of the entries that `rows` are of.
+fn keys(rows: &List[u8]) -> List[string]:
+    [for at in (0..rows.len()).step_by(ROW) => key(rows, at, at + 2)]
+
+# The kind of an entry, which `bytes` has at `kind`, and its key among those of the
+# kind, at `at`.
+fn key(bytes: &List[u8], kind: usize, at: usize) -> string:
+    [bytes[kind], bytes.slice(at, at + 16)...].map(fn(b): b.to_radix(16)).join(" ")
+
+## The entries of one kind in a cache that commands made since some moment, by their
+## keys.
 pub struct Kept:
     pub entries: Map[string, List[u8]] = {}
-    ## The packs that were read.
-    pub packs: Set[string] = Set::new()
+    ## The packs that there were, or that were read, each with the rows of its entries.
+    pub packs: Map[string, List[u8]] = {}
 
 impl Kept:
     ## No entry, and the packs that `cache` has now as read.
-    pub fn after!(cache: Path) -> Kept $ FsRead:
-        packs := packs!(cache).expect("a cache").into_iter().map(fn(pack): pack._0)
-        Kept { packs: packs.collect() }
-
-    ## Reads the entries of the kind `kind` that commands left in `cache` since
-    ## the last time.
     ##
-    ## A command of another test may join packs of a shared cache at any time, so a
-    ## pack that is gone by now has its entries in one that the next listing has.
+    ## cost: the rows of each pack, no entry.
+    pub fn after!(cache: Path) -> Kept $ FsRead:
+        let mut found: Map[string, List[u8]] = {}
+        for (pack, len) in packs!(cache).expect("a cache"):
+            # One that is gone by now had its entries go to another.
+            let .Ok(file) = open!(objects(cache).join(pack)) else:
+                continue
+            using! file = file
+            read := fn!(at: usize, max: usize): file.read_at!(u64(at), max).expect(pack)
+            found[pack] = rows!(usize(len), read)
+        Kept { packs: found }
+
+    ## Reads the entries of the kind `kind` that commands made in `cache` since the
+    ## last time.
+    ##
+    ## A command of another test may join packs of a shared cache at any time. So a
+    ## pack that is gone by now has its entries in one that the next listing has, and
+    ## an entry that lay in it before is none that was made since.
     ##
     ## cost: one read of each new pack.
     pub fn take!(&mut self, cache: Path, kind: u16) -> void $ FsRead:
+        let mut fresh: Map[string, List[u8]] = {}
+        let mut old: Set[string] = Set::new()
         let joined = true
         while joined:
             joined = false
-            for (pack, _) in packs!(cache).expect("a cache"):
-                if self.packs.contains(&pack):
+            listed := packs!(cache).expect("a cache")
+            names := listed.iter().map(fn(pack): pack._0).collect::[Set[string]]()
+            for (pack, held) in self.packs.iter():
+                if !names.contains(pack):
+                    old.extend(keys(held))
+            for (pack, _) in listed:
+                if self.packs.contains_key(&pack):
                     continue
                 bytes := match read_bytes!(objects(cache).join(pack)):
                     .Ok(bytes) => bytes
@@ -182,12 +224,12 @@ impl Kept:
                         joined = true
                         continue
                     .Err(why) => panic("$pack: $why")
-                _ := self.packs.insert(pack)
                 for (at, end) in frames(&bytes, kind):
-                    # Its kind, and its key among those of the kind.
-                    named := [bytes[at + 4], bytes.slice(at + 8, at + 24)...]
-                    key := named.map(fn(b): b.to_radix(16)).join(" ")
-                    self.entries[key] = bytes.slice(at, end)
+                    fresh[key(&bytes, at + 4, at + 8)] = bytes.slice(at, end)
+                self.packs[pack] = rows!(bytes.len(), fn!(at, max): bytes.slice(at, at + max))
+        for (name, entry) in fresh:
+            if !old.contains(&name) || self.entries.contains_key(&name):
+                self.entries[name] = entry
 
     ## The packs that these entries are from, and no entry.
     pub fn emptied(&self) -> Kept:
@@ -206,15 +248,12 @@ let MAGIC: List[u8] = [0, 0x61, 0x73, 0x6d]
 
 ## The programs linked in `cache` since `seen` that name `package`, each as its
 ## modules: more than one is a test program in chunks. The other entries of this
-## kind are what an engine made of a module, and the runs' own keys. One that
-## `seen` holds is an earlier one, in a pack that joined others since.
+## kind are what an engine made of a module, and the runs' own keys.
 pub fn linked!(seen: Kept, cache: Path, package: string) -> List[List[List[u8]]] $ FsRead:
-    let mut now = seen.clone()
+    let mut now = seen
     now.take!(cache, LINK)
     let mut programs: List[List[List[u8]]] = []
-    for (key, entry) in now.entries.iter():
-        if seen.entries.contains_key(key):
-            continue
+    for (_, entry) in now.entries.iter():
         parts := sections(entry)
         # A test program that may be split says first how many cases each chunk has.
         modules := parts.filter(fn(part): part.starts_with(&MAGIC))

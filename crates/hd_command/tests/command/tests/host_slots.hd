@@ -1,6 +1,6 @@
 ## A program that only drives a host's method, or awaits it, has no function that
 ## makes the method's cold value: it would keep the imports and the code of it.
-use pkg.cached.{ANY, Kept}
+use pkg.cached.Kept
 use pkg.checked.{Package, package}
 use pkg.wasm.{named_functions, tabled}
 use pkg.{exits, program}
@@ -49,7 +49,6 @@ fn programs!() -> Package $ Env + FsRead + FsWrite + TestRunner:
 
 it("keeps the cold slot of a host's method only where a program needs it", timeout=5minutes):
     given := programs!()
-    let mut seen = Kept::after!(given.at.cache)
     for engine in ["node", "wasmtime"]:
         for (args, folder) in [([], "debug"), (["--release", "--format", "wasm"], "release")]:
             built := given.at.command!(["build", "--engine", engine, args...])
@@ -66,11 +65,7 @@ it("keeps the cold slot of a host's method only where a program needs it", timeo
         # A test program is checked, and optimized here: no build of an executable is
         # both.
         for (name, keeps) in &PROGRAMS:
-            seen.take!(given.at.cache, ANY)
+            seen := Kept::after!(given.at.cache)
             ran := given.at.hd!(["test", "--release", "--engine", engine, "tests/$name.hd"])
             exits(&ran, 0)
-            holds(
-                &given.linked!(seen.clone(), "/\$tests.$name/")[0],
-                "$name, $engine, checked",
-                keeps,
-            )
+            holds(&given.linked!(seen, "/\$tests.$name/")[0], "$name, $engine, checked", keeps)

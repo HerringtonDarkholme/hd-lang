@@ -283,12 +283,10 @@ it("stores an interface once, and not again for an edit of a body", timeout=5min
         Kept::after!(given.at.cache)
     seen := after!("value + ")
     assert_equal(made!(&given.at, ["check"]).len(), 1)
-    assert_equal(stored!(seen.clone()), 1)
+    assert_equal(stored!(seen), 1)
     # A program needs no interface but those of the check.
     assert_equal(made!(&given.at, ["build"]), [])
-    let mut edited = seen
-    _ := after!("value + 1 + ")
-    edited.take!(given.at.cache, ANY)
+    edited := after!("value + 1 + ")
     assert_equal(made!(&given.at, ["check"]), [])
     assert_equal(stored!(edited), 0)
     # Without the records, the next check makes it, and std's.
