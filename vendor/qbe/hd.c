@@ -441,7 +441,8 @@ hdopt(Fn *fn)
 	return cmplast(fn);
 }
 
-/* a compare whose only use is the block's jump goes last, so that
+/* a compare, or other operation that leaves flags, whose only use is the
+ * block's jump goes last, so that
  * isel can fuse the two */
 static int
 cmplast(Fn *fn)
@@ -458,7 +459,9 @@ cmplast(Fn *fn)
 			continue;
 		e = &b->ins[b->nins];
 		for (i=b->ins; i<e-1; i++)
-			if (req(i->to, b->jmp.arg) && (iscmp(i->op, &x, &x) || i->op == Oand)) {
+			if (req(i->to, b->jmp.arg) && (iscmp(i->op, &x, &x)
+			|| (KBASE(i->cls) == 0 && (i->op == Oand || i->op == Oor
+			 || i->op == Oxor || i->op == Oadd || i->op == Osub)))) {
 				t = *i;
 				memmove(i, i+1, (e-i-1) * sizeof *i);
 				e[-1] = t;
