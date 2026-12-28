@@ -5,7 +5,9 @@
 ## the next input of a REPL reads is `crates/hd_driver/tests/all/pathological.rs`.
 use pkg.checked.{Package, package}
 use pkg.exits
-use pkg.report.names
+use pkg.linear.MAIN
+use pkg.report.{counted, counter, names}
+use pkg.wasmtime
 use std.collections.Set
 use std.fs.{FsRead, FsWrite, remove}
 use std.host.Env
@@ -102,3 +104,19 @@ it("looks for as many entries at ten times the modules", timeout=10minutes):
         assert_equal(warm[0].entries, warm[1].entries, "100 and 1,000 modules")
         grown := warm[1].bytes - warm[0].bytes
         assert(grown <= 900 * 2048, "$grown bytes for 900 modules")
+
+# Its skim and its parse share the tokens (#2625).
+it("lexes a file once in a run"):
+    wasmtime()
+    lexed := fn!(lines: usize) -> (usize, u64) $ Env + FsRead + FsWrite + Process + TestRunner:
+        text := MAIN + "    let a = +1\n" + "    a = a + 3 - 3\n".repeat(lines) + "    println(a)\n"
+        console := "\n[capabilities]\nConsole = true\n"
+        of := package!([("src/main.hd", text)], manifest=console, name="lexed-$lines")
+        let (ran, work) = counted!(&of.at, ["check"])
+        assert_equal(ran.status, 0, ran.stderr)
+        (text.len(), counter(work, "lexed_bytes"))
+    # The first run may read std into the cache.
+    _ := lexed!(10)
+    let ((small, few), (large, many)) = (lexed!(500), lexed!(5000))
+    assert(few >= u64(small))
+    assert_equal(many - few, u64(large - small))

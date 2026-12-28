@@ -54,6 +54,8 @@ pub fn own(names: &List[string]) -> List[string]:
 pub struct Edited:
     pub given: Package
     args: List[string]
+    ## The threads that its builds run on; those of a clean build are one.
+    pub jobs: string
     # How many clean builds it was compared with.
     clean: usize
 
@@ -66,13 +68,13 @@ pub fn edited!(
     name: string = "given",
 ) -> Edited $ Env + FsRead + FsWrite + TestRunner:
     manifest := "\n[capabilities]\nConsole = true\n$manifest"
-    Edited { given: package!([], manifest=manifest, name=name), args, clean: 0 }
+    Edited { given: package!([], manifest=manifest, name=name), args, jobs: "1", clean: 0 }
 
 impl Edited:
     ## Builds the package once `files` are in it, each a path without `src/` and
     ## `.hd` and a text.
     pub fn build!(&self, files: List[(string, string)]) -> Made $ Env + FsRead + FsWrite + Process:
-        built!(&self.given, files, self.args.clone())
+        built!(&self.given, files, self.args.clone(), self.jobs)
 
     ## [`Edited.build`], whose module a build over an empty cache makes too.
     pub fn edit!(
@@ -91,15 +93,21 @@ impl Edited:
     ## This package over a cache of its own with what the store has now, to take
     ## entries from.
     pub fn apart!(&self) -> Edited $ Env + FsRead + FsWrite:
-        Edited { given: self.given.elsewhere!("apart"), args: self.args.clone(), clean: 0 }
+        Edited {
+            given: self.given.elsewhere!("apart"),
+            args: self.args.clone(),
+            jobs: self.jobs,
+            clean: 0,
+        }
 
 fn built!(
     given: &Package,
     files: List[(string, string)],
     args: List[string],
+    jobs: string,
 ) -> Made $ Env + FsRead + FsWrite + Process:
     given.at.write!([for (path, text) in files => ("src/$path.hd", text)])
-    let (wasm, _) = given.builds!(args)
+    let (wasm, _) = given.builds!(args, jobs)
     let mut made = Made {
         wasm,
         units: [],

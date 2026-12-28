@@ -245,6 +245,7 @@ impl Loop:
                 .Judge(_, _) =>
                     _ := self.turns.add(0, NONE)
                     self.jobs.push(next)
+                .Finish(_) => pass
                 _ =>
                     count += 1
                     step(&next, &mut w)
@@ -378,7 +379,6 @@ fn step(next: &Do, w: &mut Writer) -> void:
             w.u8(12)
             w.hash(key)
         .Settled(u) => head(w, 16, u)
-        .Finish(work) => head(w, 13, work)
         _ => panic("a job is no step")
 
 # Where the bytes of a row are: 0 and a range of the old record, or 1 plus

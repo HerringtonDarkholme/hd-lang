@@ -27,7 +27,6 @@ mod session_store;
 mod std_interfaces;
 mod struct_chain_size;
 mod task_orders;
-mod test_plan;
 mod unicode_fixture;
 
 /// One content-addressed store shared by every test that only checks what

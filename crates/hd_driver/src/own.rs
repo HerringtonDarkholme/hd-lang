@@ -117,11 +117,7 @@ impl Env<'_> {
         if self.collection_writes(node.def) {
             return Ok(None);
         }
-        let made = self.fold_and_inline(node)?;
-        if made.is_some() && node.generic {
-            lock(&self.run.counters).instances_built += 1;
-        }
-        Ok(made)
+        self.fold_and_inline(node)
     }
 
     /// Whether `def` is an intrinsic other than a `std.simd` one, whose

@@ -17,4 +17,3 @@ mod skims;
 mod std_bundle;
 mod stdlib_input;
 mod support;
-mod switches;

@@ -8,7 +8,6 @@
 
 mod origins;
 pub mod views;
-pub mod work;
 
 use std::collections::BTreeSet;
 

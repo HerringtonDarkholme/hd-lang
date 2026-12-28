@@ -236,7 +236,6 @@ impl Env<'_> {
                 let given = &mut given.borrow_mut();
                 let (kind, question) = (asked.kind, asked.bytes);
                 let answer = if kind.starts_with("c_") {
-                    crate::work::stage_ask();
                     self.collect_answer(asked, told, given).unwrap_or_default()
                 } else {
                     self.stated_answer(asked, told)

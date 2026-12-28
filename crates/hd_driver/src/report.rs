@@ -80,9 +80,6 @@ pub struct Counters {
     /// The type rows a dev link's declaration graph wrote to fingerprint
     /// the program's declarations, each distinct type once (#2423).
     pub decl_rows: usize,
-    /// Generic instance bodies built (`pkg.mono.instance.instantiate`): one per
-    /// distinct item and type arguments the run owns.
-    pub instances_built: usize,
     pub emitted: usize,
     pub stage_ns: BTreeMap<&'static str, u64>,
     pub deep_hashes: BTreeMap<String, Hash128>,
@@ -90,16 +87,6 @@ pub struct Counters {
     /// Per stage: the `graph` parts (`Coherence`, `InitOrder`,
     /// `HeaderCheck`) this run computed instead of reading their entries.
     pub parts_computed: BTreeMap<&'static str, usize>,
-    /// The steps the check keys took over the unit graph: one per unit
-    /// and per use edge, for each closure digest folded and each unit's
-    /// check reads hashed, once a run (#2986).
-    pub key_steps: usize,
-    /// Total sort calls across the emitted and finished lists.
-    #[cfg(feature = "testing")]
-    pub link_sorts: usize,
-    /// Linked payload bytes returned in a different allocation.
-    #[cfg(feature = "testing")]
-    pub copied_output_bytes: usize,
 }
 
 impl Counters {
@@ -147,6 +134,8 @@ impl Counters {
             ("bodies_decoded", self.bodies_decoded),
             ("tir_decoded", self.tir_decoded.len()),
             ("uncached_owned", self.uncached_owned),
+            ("batched_inlines", self.batched_inlines),
+            ("owned_serial_probes", self.owned_serial_probes),
             ("collected_bodies", self.collected_bodies),
             ("collected_again", self.collected_again),
             ("decl_rows", self.decl_rows),
@@ -169,9 +158,5 @@ impl Counters {
         // A split test link appends to this list one chunk at a time.
         // Sort the complete list once, after all chunks have joined.
         self.units_emitted.sort_stable();
-        #[cfg(feature = "testing")]
-        {
-            self.link_sorts += 1;
-        }
     }
 }

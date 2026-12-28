@@ -51,7 +51,7 @@ impl File {
     /// # Errors
     /// A missing column, and diagnostics or a skim that do not read.
     pub fn of(len: u32, columns: Vec<u8>) -> Result<File, ColumnError> {
-        crate::syntax::work::lexed_bytes(len as usize);
+        crate::work::add(crate::work::Counter::LexedBytes, u64::from(len));
         let all = split(&columns)
             .ok_or_else(|| ColumnError(format!("a file's columns that are not {COLUMNS}")))?;
         let skim = FileSkim::of_column(all[SKIM], len)

@@ -111,14 +111,15 @@ impl Package:
     pub fn built!(&self, folder: string = "debug") -> List[u8] $ FsRead:
         self.at.bytes!("build/$folder/${self.root}.wasm")
 
-    ## The module that `hd build ARGS` makes of the package on one thread, and how
-    ## many programs it linked for that.
+    ## The module that `hd build ARGS` makes of the package on `jobs` threads, and
+    ## how many programs it linked for that.
     pub fn builds!(
         &self,
         args: List[string] = [],
+        jobs: string = "1",
     ) -> (List[u8], usize) $ Env + FsRead + FsWrite + Process:
         folder := if args.contains(&"--release"): "release" else: "debug"
-        let (_, links) = self.links!(["build", args...])
+        let (_, links) = self.links!(["build", args...], jobs)
         (self.built!(folder), links)
 
     ## What the program of the package prints, once `hd run ARGS` has it, and how
@@ -130,11 +131,15 @@ impl Package:
         self.links!(["run", args...])
 
     # What a command that succeeds prints, and how many programs it linked.
-    fn links!(&self, args: List[string]) -> (string, usize) $ Env + FsRead + FsWrite + Process:
+    fn links!(
+        &self,
+        args: List[string],
+        jobs: string = "1",
+    ) -> (string, usize) $ Env + FsRead + FsWrite + Process:
         trace := self.at.root.join("trace.json")
         ran := self.at.command!(args)
             .env("HD_TRACE", trace.to_string())
-            .env("HD_JOBS", "1")
+            .env("HD_JOBS", jobs)
             .run!()
             .expect("hd")
         exits(&ran, 0)

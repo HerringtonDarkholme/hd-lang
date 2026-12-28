@@ -332,7 +332,6 @@ impl Env<'_> {
         run.count_owned(n);
         {
             let mut counters = lock(&run.counters);
-            counters.instances_built += usize::from(n.generic);
             if run.gates.runs(Step::VerifyElaborated) {
                 counters.elaborated_verified += usize::from(made.is_ok());
             }

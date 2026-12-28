@@ -554,7 +554,7 @@ impl<'r, 'a> Link<'r, 'a> {
             let (why, row, words) = (r.u8(), r.u32(), r.str());
             return Err(self.refused(why, row, words));
         }
-        let (steps, reused) = (r.u64(), r.count());
+        let reused = r.count();
         let emitted: Vec<u32> = (0..r.count()).map(|_| r.u32()).collect();
         let shims = r.count();
         let worked = r.u32() as usize;
@@ -564,7 +564,7 @@ impl<'r, 'a> Link<'r, 'a> {
             return Err(another_form());
         }
         let at = r.pos();
-        self.count(steps, reused, &emitted, shims);
+        self.count(reused, &emitted, shims);
         hd_base::work::add(hd_base::work::Counter::LinkedFunctions, worked as u64);
         lock(&self.run.counters).linked_functions += worked;
         Ok(Linked {
@@ -575,9 +575,8 @@ impl<'r, 'a> Link<'r, 'a> {
     }
 
     /// Says what the link did: `HD_WORK`, the trace and the run's counters.
-    fn count(&self, steps: u64, reused: usize, emitted: &[u32], shims: usize) {
+    fn count(&self, reused: usize, emitted: &[u32], shims: usize) {
         use hd_base::work::{Counter, add};
-        crate::wasm::work::emission(steps);
         add(Counter::UnitsReused, reused as u64);
         add(Counter::UnitsEmitted, emitted.len() as u64);
         add(Counter::StageUnits, (emitted.len() + shims) as u64);

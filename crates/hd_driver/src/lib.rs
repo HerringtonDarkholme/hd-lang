@@ -97,9 +97,8 @@ pub use stdlib::StandardLibrary;
 mod unit_decls;
 mod values;
 pub mod wasm;
-pub use values::CachePlace;
-pub mod work;
 pub use texts::Texts;
+pub use values::CachePlace;
 
 include!(concat!(env!("OUT_DIR"), "/std_manifest.rs"));
 
@@ -2342,17 +2341,6 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
     counters.trace();
     let editor = run.editor();
     let diags = std::mem::take(&mut *lock(&run.diags));
-    // Compare allocations before any checked-report rewriting.
-    #[cfg(feature = "testing")]
-    let linked = run
-        .wasm
-        .get()
-        .into_iter()
-        .chain(run.chunk_wasm.get().into_iter().flatten())
-        .map(Vec::as_ptr)
-        .collect::<Vec<_>>();
-    #[cfg(feature = "testing")]
-    let origins = run.instruction_origins.get().map(Vec::as_ptr);
     let (wasm, chunks) = if diags.has_errors() {
         (None, Vec::new())
     } else {
@@ -2477,21 +2465,6 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
         pipeline: run.pipeline,
     };
     output.settle();
-    #[cfg(feature = "testing")]
-    {
-        for (ptr, bytes) in linked
-            .into_iter()
-            .zip(output.wasm.iter().chain(&output.chunks))
-        {
-            if ptr != bytes.as_ptr() {
-                output.counters.copied_output_bytes += bytes.len();
-            }
-        }
-        if origins.is_some_and(|ptr| ptr != output.instruction_origins.as_ptr()) {
-            output.counters.copied_output_bytes +=
-                std::mem::size_of_val(output.instruction_origins.as_slice());
-        }
-    }
     #[cfg(feature = "checked-report")]
     if packages.checked && packages.report && (output.wasm.is_some() || !output.chunks.is_empty()) {
         let positions = output.positions(&mut PositionPool::default());
@@ -3524,14 +3497,12 @@ impl Run<'_> {
             // definition of the case.
             let mut present = vec![false; p.items.slots.len()];
             for of in &out.collected.instances {
-                crate::work::root_lookup();
                 if let Some(x) = present.get_mut(of.item.raw() as usize) {
                     *x = true;
                 }
             }
             let mut notes = Vec::new();
             for d in definitions {
-                crate::work::root_lookup();
                 if env.is_generic(d) && !present[d.raw() as usize] {
                     notes.push(format!(
                         "skipped {}: no concrete instantiation named by the case",
