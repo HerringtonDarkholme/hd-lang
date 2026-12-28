@@ -356,6 +356,13 @@ simpljmp(Fn *fn)
 			b->jmp.type = Jjmp;
 			b->s2 = 0;
 		}
+		/* only conditional jumps share a return: a jump to
+		 * one is a taken branch more, as in LLVM's tail
+		 * duplication */
+		if (b->jmp.type == Jjmp && b->s1 == ret) {
+			b->jmp.type = Jret0;
+			b->s1 = 0;
+		}
 	}
 	*p = ret;
 	free(uf);
