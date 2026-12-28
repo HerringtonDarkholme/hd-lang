@@ -11,6 +11,7 @@ use pkg.resolve.unit.UnitOut
 use pkg.resolve.world.{Questions, Store, UnitIn}
 use pkg.types.impls.MemberStep
 use pkg.types.intern.NONE
+use pkg.types.impl_rows.write_plan
 use pkg.types.wire.{table_writer, writer}
 
 # What the templates of a module are checked over.
@@ -124,16 +125,7 @@ pub fn encode_plans(unit: &UnitIn, built: &UnitOut, store: *mut Store) -> List[u
     w.len(found.len())
     for (owner, steps) in &found:
         w.u32(tables.def(&names.paths, owner))
-        w.len(steps.len())
-        for s in steps:
-            w.u8(
-                match s.on:
-                    .Elements => 0
-                    .RestItem => 1
-                    .RestList => 2
-            )
-            w.u32(tables.def(&names.paths, s.trait_))
-            w.u32(tables.list(&names.pool, &names.paths, s.args).unwrap_or(NONE))
+        w.take_blob(write_plan(steps, &names.pool, &names.paths))
     let mut out = writer()
     tables.write(&names.paths, &mut out)
     out.bytes.extend(w.bytes)

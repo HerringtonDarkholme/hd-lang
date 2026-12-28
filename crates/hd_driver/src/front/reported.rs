@@ -5,7 +5,6 @@
 use hd_base::diag::{Code, DiagBuf, FixSafety, Severity};
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, FileId, NodeIdx, NotImplemented, SliceSort as _, Span, Stage, StageResult};
-use hd_types::wire::TableWriter;
 
 use crate::{BuildProfile, Run, lock, u32_of};
 
@@ -111,7 +110,7 @@ impl Run<'_> {
 
     /// Where the declaration `def` is.
     pub(crate) fn declaration(&self, def: DefId) -> Option<Span> {
-        let mut tables = TableWriter::new(&self.pool, &self.paths, &self.syms);
+        let mut tables = self.blank();
         let row = tables.def(def);
         let mut head = Writer::default();
         tables.write(&mut head);

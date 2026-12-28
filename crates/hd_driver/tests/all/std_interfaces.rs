@@ -37,7 +37,7 @@ fn hello() -> MemorySources {
 }
 
 /// The tags of the types that `blob` names, whose tables start it
-/// (`hd_types::wire`).
+/// (`crates/hd_driver/src/tables.rs`).
 fn type_tags(blob: &[u8]) -> Vec<u8> {
     let mut r = Reader::new(blob);
     for _ in 0..r.count() {

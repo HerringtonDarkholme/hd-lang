@@ -131,7 +131,7 @@ impl EngineTarget {
 /// the address width of the heap, which is the width of `usize`. It is
 /// the one data-layout parameter of a build, as rustc's
 /// `TargetDataLayout::pointer_size` and LLVM's `DataLayout` pointer size
-/// are: the type pool carries it (`InternPool::target`), and every stage
+/// are: a run holds it, and every stage
 /// that sizes a `usize` or an address reads it there. Its name is in the
 /// toolchain key, so no stage's cached output is shared across targets.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]

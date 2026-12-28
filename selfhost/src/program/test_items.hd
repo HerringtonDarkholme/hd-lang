@@ -28,12 +28,11 @@ use pkg.types.wire.{
     Reader,
     TableWriter,
     Tables,
-    Told,
     Writer,
     deep_alone,
-    read_told,
+    read_tables,
     reader,
-    table_telling,
+    table_writer,
     writer,
 }
 
@@ -122,8 +121,6 @@ pub struct Impl:
 pub struct Items:
     pool: *mut Pool
     paths: *mut Paths
-    # What it told and was told, as the build's own copy.
-    told: *mut Told
     instances: *mut Instances
     declaring: Declaring
     pub decls: Map[u32, Decl] = {}
@@ -147,7 +144,6 @@ pub fn items() -> *mut Items:
         Items {
             pool,
             paths,
-            told: box(Told::new()),
             instances: box(instances(pool, paths, deep_alone())),
             declaring: declaring(pool, paths, box({})),
         },
@@ -218,15 +214,6 @@ impl Items:
     ## A call of `def` at `args`.
     pub fn call(&mut self, def: u32, args: List[u32]) -> Callee:
         .Item(def, if args.is_empty(): EMPTY_LIST else: self.pool.list(&args))
-
-    ## Tables for a job, by what the build was told.
-    pub fn tables(&self) -> TableWriter:
-        table_telling(self.told)
-
-    ## Ends `tables` into `out`.
-    pub fn tell(&self, tables: &TableWriter, out: &mut Writer) -> void:
-        let mut told = self.told
-        tables.tell(&*self.paths, &mut *told, out)
 
     fn row(&self, tables: &mut TableWriter, t: u32) -> u32:
         # ruled out: a test's types have a wire form.
@@ -308,7 +295,7 @@ impl Items:
             modules.push(self.paths.def_module(t.def(r.u32()).unwrap()))
         modules.sort()
         modules.dedup()
-        let mut tables = self.tables()
+        let mut tables = table_writer()
         let mut w = writer()
         w.len(modules.len())
         for module in &modules:
@@ -321,23 +308,22 @@ impl Items:
             for def in made:
                 self.declaring.keep(self.pool, self.paths, self.item(def))
                 w.u32(def)
-        self.tell(&tables, out)
+        tables.write(&*self.paths, out)
         out.bytes.append(&mut w.bytes)
 
 impl Asker for Items:
     fn ask(&mut self, kind: string, request: &List[u8]) -> List[u8]:
         if kind == "section":
             let mut r = reader(request.clone())
-            let (mut pool, mut paths, mut told) = (self.pool, self.paths, self.told)
-            _ := read_told(&mut r, &mut *pool, &mut *paths, &mut *told).unwrap()
+            let (mut pool, mut paths) = (self.pool, self.paths)
+            _ := read_tables(&mut r, &mut *pool, &mut *paths, &[]).unwrap()
             return section(self.declaring.sections, &mut r)
         self.asked += 1
         self.kinds[kind] = self.kinds.get(&kind).copied().unwrap_or(0) + 1
         let mut pool = self.pool
         let mut paths = self.paths
-        let mut told = self.told
         let mut r = reader(request.clone())
-        t := read_told(&mut r, &mut *pool, &mut *paths, &mut *told).unwrap()
+        t := read_tables(&mut r, &mut *pool, &mut *paths, &[]).unwrap()
         let mut w = writer()
         # Each of several items or summaries says what it read.
         read := self.read()

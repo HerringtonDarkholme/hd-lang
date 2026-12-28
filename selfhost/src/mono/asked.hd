@@ -68,7 +68,7 @@ use pkg.types.pool.{ConstValue, EMPTY_LIST, F32, F64, I32, POISON, Pool}
 use pkg.types.sealed.SealedTraits
 use pkg.types.show.const_literal
 use pkg.types.wire.learn_rows
-use pkg.types.wire.{Reader, TableWriter, Tables, reader, writer}
+use pkg.types.wire.{Reader, TableWriter, Tables, reader, table_writer, writer}
 
 ## What the build says once, and std's items that its collection names.
 pub struct Start:
@@ -156,18 +156,6 @@ impl Question:
     fn def(&mut self, d: u32) -> void:
         self.words.push(if d == NONE: NONE else: self.tables.def(self.build.paths, d))
 
-    fn ty(&mut self, t: u32) -> void:
-        row := self.tables.ty(self.build.pool, self.build.paths, t)
-        if row.is_none():
-            self.build.decline("a type with no wire form")
-        self.words.push(row.unwrap_or(NONE))
-
-    fn list(&mut self, l: u32) -> void:
-        row := self.tables.list(self.build.pool, self.build.paths, l)
-        if row.is_none():
-            self.build.decline("type arguments with no wire form")
-        self.words.push(row.unwrap_or(NONE))
-
     fn word(&mut self, w: u32) -> void:
         self.words.push(w)
 
@@ -233,7 +221,7 @@ pub fn asked(
     folds: *dyn FactFolds,
     scanning: (*Scanning)?,
 ) -> Asked?:
-    let (mut r, _) = build.ask("start", &build.tables(), &[])
+    let (mut r, _) = build.ask("start", &table_writer(), &[])
     let .Some(tables) = build.read(&mut r) else:
         build.decline("what a collection starts from")
         return .None
@@ -292,7 +280,7 @@ pub fn over(
 
 impl Asked:
     fn question(&self) -> Question:
-        Question { build: self.build.clone(), tables: self.build.tables() }
+        Question { build: self.build.clone(), tables: table_writer() }
 
     # The answer to a question about instances, one that does not read where the
     # arguments of one have no wire form.

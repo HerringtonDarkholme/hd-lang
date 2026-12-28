@@ -51,7 +51,6 @@ None for the owner: no language, command line or output changes.
 
 | Rust | Lines | Why it can go |
 | --- | --- | --- |
-| `hd_types` | 1,985 | no run IDs to keep |
 | `tir/body.rs`, `tir/pack.rs` | 876 | a body is its stored bytes |
 | `own/`, `own.rs`, `own_answers.rs` | about 2,900 | the walk keys its entries by hash, in hd |
 | `collect_stage.rs`, `opt_answers.rs`, `collected.rs`, `copies.rs`, `unit_decls.rs` | about 1,500 | an answer is a lookup of bytes |
@@ -80,7 +79,7 @@ Each step lands alone, with the main pipeline using it.
    1. what an entry holds, written and read in hd;
    2. which entries are unchanged, asked for a round of keys at once.
 4. Link's requests and keys.
-5. What tools ask of a build, then `hd_types` is deleted.
+5. What tools ask of a build, then the driver's trie of paths is deleted.
 
 A step that makes the compiler build itself slower is fixed before it lands.
 

@@ -3,9 +3,9 @@
 //! the declarations that it names, so an entry keeps them beside it
 //! ([`super::entries`]).
 
+use crate::tables::Told;
 use crate::tir::Body;
 use hd_base::wire::{Reader, Writer};
-use hd_types::wire::Told;
 
 use super::super::{CacheSection, Run};
 use super::Node;

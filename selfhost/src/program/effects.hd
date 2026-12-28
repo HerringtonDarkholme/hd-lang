@@ -494,7 +494,7 @@ impl Effects:
             return
         let mut words = [u32(keyed.len())]
         words.extend(keys)
-        let (mut r, _) = self.build.ask("kept_effects", &self.build.tables(), &words)
+        let (mut r, _) = self.build.ask("kept_effects", &table_writer(), &words)
         let mut read: List[(usize, KeptRows)] = []
         for k in keyed:
             if r.u8() == 0:

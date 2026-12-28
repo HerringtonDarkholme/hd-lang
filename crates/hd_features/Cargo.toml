@@ -17,7 +17,6 @@ publish = false
 hd_project = { path = "../hd_project", features = ["testing"] }
 hd_driver = { path = "../hd_driver", features = ["checked-report", "testing"] }
 hd_host_abi = { path = "../hd_host_abi", features = ["wire"] }
-hd_types = { path = "../hd_types", features = ["testing"] }
 
 # The third-party crates below them.
 anyhow = "1"

@@ -16,8 +16,8 @@
 ## (`WithCachedTypeInfo`). Here the cached facts are `meta` (the flags and
 ## the depth) and `slots`, and the arena is the columns. A stage runs on one
 ## thread, so each tier has one open-addressing index (`IdTable`), and ids
-## come in interning order. The driver's store (`crates/hd_types`) holds what
-## stages on many threads tell each other.
+## come in interning order. What one stage has another reads
+## through the tables of each message (`pkg.types.wire`).
 ##
 ## Ids are `u32`: a type (`Ty`), a list (`TyList`), a row (`RowId`) and a
 ## dependency map (`FnDeps`) are each an item id, and a definition (`DefId`)

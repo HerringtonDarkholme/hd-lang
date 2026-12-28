@@ -20,22 +20,20 @@
 //! all the answers it used, new and kept, as rustc's queries replay a cached
 //! answer's edges.
 //!
-//! An instance and its driver name each type they told each other by its
-//! place from then on (`hd_types::wire::Told`): a type nested `n` deep is
-//! told once, where writing it in every message that names a part of it would
-//! be quadratic in a nest.
+//! An instance is told the rows of a deep type and of an instance of the program
+//! once ([`Told`]): a type nested `n` deep in every message that names a part of
+//! it would be quadratic in a nest.
 //!
 //! Every body the stage makes is verified before a Rust pass reads it.
 
 use std::cell::Cell;
 use std::sync::{Mutex, PoisonError};
 
+use crate::tables::Told;
 use crate::tir::Body;
 use hd_base::wire::{Reader, Writer};
 use hd_base::work::Counter;
 use hd_base::{DefId, Hash128, NotImplemented, Stage, StageResult, WasmTarget};
-use hd_types::Ty;
-use hd_types::wire::{TableWriter, Tables, Told};
 
 use super::Env;
 use super::opt_answers::Question;
@@ -76,12 +74,11 @@ pub(crate) struct Instances {
 
 pub(super) struct Instance {
     stage: Box<dyn Front>,
-    /// The types it was told or told of, as `Build.told` keeps them.
     told: Told,
 }
 
-/// One message to an instance: its words, and the types it names, which the
-/// instance has once it read them.
+/// One message to an instance: its words, and what the instance has once it
+/// read them.
 pub(super) struct Message<'t> {
     words: Writer,
     pub(super) told: &'t mut Told,
@@ -96,12 +93,6 @@ impl<'t> Message<'t> {
             told,
             reads: Reads::default(),
         }
-    }
-
-    /// Writes the tables [`Env::blank`] began for this message.
-    pub(super) fn tell(&mut self, (tables, made): (Vec<u8>, Vec<Ty>)) {
-        self.words.bytes.extend(tables);
-        self.told.learn(&made);
     }
 
     /// Writes `body`, after the rows of its deep types that the instance lacks.
@@ -341,18 +332,6 @@ impl Env<'_> {
         plain(what, self.run_job(write, |r, told, _| read(r, told)))
     }
 
-    /// Reads the tables of a message from the stage.
-    pub(super) fn read_told(&self, r: &mut Reader<'_>, told: &mut Told) -> Option<Tables> {
-        let (pool, paths, syms) = self.tables();
-        Tables::read_told(r, pool, paths, syms, told)
-    }
-
-    /// Tables for `w`, which [`Message::tell`] writes into it.
-    pub(super) fn blank<'a>(&'a self, w: &'a Message<'_>) -> TableWriter<'a> {
-        let (pool, paths, syms) = self.tables();
-        TableWriter::new(pool, paths, syms).telling(w.told)
-    }
-
     /// The build's internal error for a stage that failed on `item`.
     pub(super) fn failed(&self, item: DefId, why: &str) -> NotImplemented {
         let item = self.run.names().path(item);
@@ -368,7 +347,7 @@ impl Env<'_> {
         let gates = &self.run.gates;
         let knobs = self.run.planner.knobs;
         let mut w = Writer::default();
-        w.u8(u8::from(self.run.pool.target() == WasmTarget::Wasm64));
+        w.u8(u8::from(self.run.target == WasmTarget::Wasm64));
         w.u8(u8::from(self.run.summarizes()));
         w.u8(u8::from(
             self.run.build_profile == hd_base::BuildProfile::Release,

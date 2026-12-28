@@ -33,10 +33,6 @@ Shared base:
 
 - `hd_base`: IDs, spans, stable hashes, wire helpers, and the build
   profile, engine target and level. Leaf crate.
-- `hd_types`: the driver's store of type rows, stable paths and symbols,
-  and the entry-local tables that carry them between stages and into cache
-  entries. What a type means is known to the stages only
-  (`selfhost/src/types`).
 - `hd_host_abi`: the one host ABI table: capability traits, methods,
   codecs, wait flags and import names. It is written in hd
   (`selfhost/src/host_abi/table.hd`), and this crate holds the copy the

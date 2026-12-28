@@ -5,8 +5,8 @@
 
 use std::cell::RefCell;
 
+use crate::tables::Told;
 use hd_base::wire::Reader;
-use hd_types::wire::Told;
 
 use super::Env;
 use super::collect_stage::Given;
@@ -54,7 +54,7 @@ impl Env<'_> {
         link: &OfLink<'_>,
     ) -> Option<Vec<u8>> {
         let r = &mut Reader::new(asked.bytes);
-        self.read_told(r, told)?;
+        self.run.tables(r)?;
         if asked.kind != "e_callees" {
             return None;
         }

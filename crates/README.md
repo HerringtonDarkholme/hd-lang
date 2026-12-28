@@ -16,7 +16,6 @@ in each crate's `Cargo.toml`.
 | --- | --- | --- |
 | `hd_base` | IDs, spans, hashes, fuel, build profile, engine target and level; diagnostic codes and records (`diag`); a parsed file's columns, diagnostics and skim (`syntax`); leaf crate | [Core data structures](../docs/compiler/data-structures.md#3-core-data-structures), [diagnostics](../docs/compiler/tir.md#414-diagnostics), [syntax](../docs/compiler/syntax.md#4-front-half-stages) |
 | `hd_project` | A manifest's data, and the modules, units and package graph as data; the packages that the program `hd` loaded (`selfhost/src/project`, `selfhost/src/deps`), as the driver takes them, and std on disk (`deps`) | [Discovery and units](../docs/compiler/resolution.md#47-discovery-module-identity-and-units), [dependencies](../spec/cli/command-line.md#dependencies) |
-| `hd_types` | Interned strings and stable paths (`intern`), the store of type rows, their wire tables | [Interners](../docs/compiler/data-structures.md#33-interners), [types](../docs/compiler/data-structures.md#34-types), [type checking](../docs/compiler/type-checking.md) |
 | `hd_host_abi` | Host import and ABI descriptions | [Host interface](hd_run_wasmtime/DESIGN.md#17-host-interface-and-embedding) |
 | `hd_cache` | Cache keys, entry framing, memory and disk stores | [Cache](hd_cache/DESIGN.md#5-cache) |
 | `hd_run` | Engine-neutral program loading and run outcomes | [Runtime](hd_run_wasmtime/DESIGN.md#16-runtime), [execution engines](../docs/compiler/engines-and-test-runner.md#18-execution-engines-and-tiers) |
@@ -287,7 +286,7 @@ Every test build asks for the same features of the crates it shares with
 the others, so cargo keeps one copy of each and an edit compiles it once.
 Cargo turns on what the packages named by `-p` ask for. A crate with other
 features, or above one with other features, is another copy: a test of
-hd_driver and then one of hd_command used to compile hd_types and every
+hd_driver and then one of hd_command used to compile hd_base and every
 crate above it twice.
 
 `hd_features` asks for the union, of the hd crates and of the third-party

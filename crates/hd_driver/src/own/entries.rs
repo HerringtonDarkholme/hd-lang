@@ -43,11 +43,11 @@
 //! Cost: linear in the bodies, with one store probe for each entry.
 
 use crate::opt::steps::Step;
+use crate::tables::Told;
 use crate::tir::Body;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{Hash128, StableHasher, StageResult};
 use hd_cache::EntryKind;
-use hd_types::wire::Told;
 
 use super::super::opt_answers::opt;
 use super::super::own_answers::Decided;

@@ -1,8 +1,7 @@
 //! Exercise IR record transformations on bodies emitted by the checker.
+use hd_driver::paths::PathTable;
 use hd_driver::testing::{body_index, checked_entry};
 use hd_project::MemorySources;
-use hd_types::InternPool;
-use hd_types::intern::{PathTable, ShardedInterner};
 
 use hd_base::{PathId, SliceSort};
 use hd_driver::*;
@@ -31,12 +30,10 @@ fn shared_derivations_emit_only_the_requested_traversal_and_handles() {
     let entry = checked_module(include_str!(
         "../cases/structure/a-generated-walk-specializes-and-an-enum-get-keeps-its-check.hd"
     ));
-    let pool = InternPool::new();
     let paths = PathTable::new();
-    let syms = ShardedInterner::default();
     let mut methods = Vec::new();
     for (_, range) in body_index(&entry).expect("program body index") {
-        let item = hd_driver::tir::body::item(&entry[range], (&pool, &paths, &syms));
+        let item = hd_driver::tir::body::item(&entry[range], &paths);
         let path = paths
             .display(PathId::from_raw(item.expect("checker body").raw()))
             .to_string();
@@ -53,14 +50,11 @@ fn shared_derivations_emit_only_the_requested_traversal_and_handles() {
 #[test]
 fn a_stored_body_says_what_the_driver_asks_of_it() {
     let entry = checked_module(include_str!("programs/stored_body.hd"));
-    let pool = InternPool::new();
     let paths = PathTable::new();
-    let syms = ShardedInterner::default();
-    let tables = (&pool, &paths, &syms);
     let mut seen = false;
     for (_, range) in body_index(&entry).expect("program body index") {
         let bytes = &entry[range];
-        let item = hd_driver::tir::body::item(bytes, tables).expect("checker body");
+        let item = hd_driver::tir::body::item(bytes, &paths).expect("checker body");
         let body = hd_driver::tir::Body::of(item, bytes).expect("checker body");
         let stored = hd_driver::tir::body::Stored::of(bytes).expect("checker body");
         assert_eq!((body.bytes(), &body.stored()[..]), (bytes, bytes));

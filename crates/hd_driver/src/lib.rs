@@ -21,7 +21,9 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::iface::{Items, Names, Row};
+use crate::paths::{OwnerMap, PathKind, PathTable};
 use crate::sched::SerialOrder;
+use crate::tables::{TableWriter, Tables};
 use crate::tir::{Body, SourceAt, u32_of};
 pub use crate::wasm::views::{CountAction, CountOperation};
 pub use crate::wasm::{FunctionOrigins, InstructionOrigin, StaticData};
@@ -35,9 +37,6 @@ use hd_base::{
 };
 use hd_cache::{CacheStore, EntryKind, prog_key, toolchain_key};
 use hd_project::{MemorySources, ModuleTable, PackageIn, Scope, SourceSet};
-use hd_types::impls::{MemberStep, OwnerMap};
-use hd_types::intern::{PathTable, ShardedInterner};
-use hd_types::{InternPool, Ty};
 #[cfg(feature = "fixtures")]
 pub use layouts::{FieldLayout, Niche, Place, TypeLayout};
 use modules::NOWHERE;
@@ -73,6 +72,7 @@ pub mod opt_stage;
 mod own;
 mod own_answers;
 pub use own::copy_report_label;
+pub mod paths;
 use own::kept::KeptBody;
 mod positions;
 mod remote;
@@ -85,6 +85,7 @@ mod skims;
 mod starts;
 mod stdlib;
 mod table_stage;
+mod tables;
 #[cfg(feature = "testing")]
 pub mod testing;
 mod texts;
@@ -628,8 +629,6 @@ pub struct Output {
     pub fixture_layouts: Vec<FixtureLayout>,
     /// A test run's selected cases, in content order.
     pub tests: Vec<TestCase>,
-    /// Items in the run's global `InternPool` at the end (a size counter).
-    pub pool_items: u32,
     /// With [`Packages::session`] and a linked module: what the module adds
     /// to the session, its exports and the inits it runs. Once the module
     /// has run, the caller adds it ([`Session::add`]) before building the
@@ -800,9 +799,7 @@ struct ProgramItems {
 
 /// What reading a module's `check` entry needs of its run.
 struct EntryCx {
-    pool: Arc<InternPool>,
     paths: Arc<PathTable>,
-    syms: Arc<ShardedInterner>,
     known: Arc<crate::iface::KnownItems>,
     build_profile: BuildProfile,
 }
@@ -877,9 +874,7 @@ impl StdModules {
 impl StdEntry {
     fn read(cx: &EntryCx, m: usize, entry: &Arc<[u8]>) -> Option<StdEntry> {
         let names = Names {
-            pool: &cx.pool,
             paths: &cx.paths,
-            syms: &cx.syms,
             known: &cx.known,
         };
         let range = item_section(entry)?;
@@ -1175,7 +1170,7 @@ struct CollectOut {
 
 /// One tuple template's member steps, computed once (`docs/compiler/type-checking.md` (trait solver)
 /// §3.9); `None` for a template whose body does not check.
-type Plans = HashMap<DefId, Arc<[MemberStep]>>;
+type Plans = HashMap<DefId, Arc<[u8]>>;
 
 /// A claimed miss the task still owes a put: dropping it abandons the
 /// claim, a no-op once the entry is put ([`Run::lookup_owed`]).
@@ -1211,11 +1206,11 @@ struct Run<'a> {
     /// `PathId` and `ModuleId`: the tables have unrelated insertion orders.
     module_nodes: HashMap<PathId, ModuleId>,
     texts: Texts<'a>,
-    pool: Arc<InternPool>,
+    /// The build's Wasm target: the width of a `usize` and of an address.
+    target: WasmTarget,
     paths: Arc<PathTable>,
     /// The compiler-known std items, resolved once for the run.
     known: Arc<crate::iface::KnownItems>,
-    syms: Arc<ShardedInterner>,
     /// Per unit: its impl table and `arg_impls` section, built once per
     /// run from its interface on first use.
     toolchain: Hash128,
@@ -1720,9 +1715,8 @@ impl Reuse {
         let seed = self.snapshot.get()?;
         Some(Self {
             snapshot: OnceLock::from(Reused {
-                pool: Arc::clone(&seed.pool),
+                target: seed.target,
                 paths: Arc::clone(&seed.paths),
-                syms: Arc::clone(&seed.syms),
                 known: Arc::clone(&seed.known),
                 ifaces: Arc::clone(&seed.ifaces),
                 member: Some(OnceLock::new()),
@@ -1734,9 +1728,8 @@ impl Reuse {
 /// What [`Reuse`] holds: the filling build's interners, which the reused
 /// interfaces' items name, and the interfaces by the key of their unit's source.
 struct Reused {
-    pool: Arc<InternPool>,
+    target: WasmTarget,
     paths: Arc<PathTable>,
-    syms: Arc<ShardedInterner>,
     known: Arc<crate::iface::KnownItems>,
     ifaces: Arc<HashMap<Hash128, ReusedIface>>,
     member: Option<OnceLock<HashMap<Hash128, ReusedIface>>>,
@@ -2135,29 +2128,18 @@ fn run_setup<'r>(
     let pipeline = planner.key();
     // A build that reads a filled `Reuse` names its items through the
     // filling build's interners.
-    // A pool sizes `usize` for one target, so only a filling build of
-    // this build's target is reused.
+    // An interface may hold what a `usize` is, so only a filling build of this
+    // build's target is reused.
     let reused = packages
         .reuse
         .and_then(|r| r.snapshot.get())
-        .filter(|r| r.pool.target() == packages.wasm_target);
-    let (pool, paths, syms, known) = if let Some(r) = reused {
-        (
-            Arc::clone(&r.pool),
-            Arc::clone(&r.paths),
-            Arc::clone(&r.syms),
-            Arc::clone(&r.known),
-        )
+        .filter(|r| r.target == packages.wasm_target);
+    let (paths, known) = if let Some(r) = reused {
+        (Arc::clone(&r.paths), Arc::clone(&r.known))
     } else {
         let paths = PathTable::new();
-        let syms = paths.symbols();
         let known = crate::iface::KnownItems::new(&paths);
-        (
-            Arc::new(InternPool::for_target(packages.wasm_target)),
-            Arc::new(paths),
-            syms,
-            Arc::new(known),
-        )
+        (Arc::new(paths), Arc::new(known))
     };
     let module_nodes = table
         .modules
@@ -2167,11 +2149,11 @@ fn run_setup<'r>(
             let mut segments = module.path.split('.');
             let mut node = paths.intern(
                 PathId::NONE,
-                hd_types::intern::PathKind::Package,
+                PathKind::Package,
                 segments.next().unwrap_or(""),
             );
             for segment in segments {
-                node = paths.intern(node, hd_types::intern::PathKind::Module, segment);
+                node = paths.intern(node, PathKind::Module, segment);
             }
             (node, ModuleId::from_raw(u32_of(i)))
         })
@@ -2190,10 +2172,9 @@ fn run_setup<'r>(
         goal: goal.clone(),
         metadata_only,
         texts,
-        pool,
+        target: packages.wasm_target,
         paths,
         known,
-        syms,
         toolchain,
         decided,
         host_packages: packages.host_packages.clone(),
@@ -2324,9 +2305,8 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
             let _ = member.set(ifaces);
         } else {
             let _ = reuse.snapshot.set(Reused {
-                pool: Arc::clone(&run.pool),
+                target: run.target,
                 paths: Arc::clone(&run.paths),
-                syms: Arc::clone(&run.syms),
                 known: Arc::clone(&run.known),
                 ifaces: Arc::new(ifaces),
                 member: None,
@@ -2492,7 +2472,6 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
         fixture_notes: run.fixture_notes.get().cloned().unwrap_or_default(),
         #[cfg(feature = "fixtures")]
         fixture_layouts: run.fixture_layouts.get().cloned().unwrap_or_default(),
-        pool_items: run.pool.item_count(),
         session_added,
         target: packages.target,
         features: packages.features,
@@ -2571,7 +2550,6 @@ fn failed_output(diags: DiagBuf, packages: &Packages<'_>, toolchain: Hash128) ->
         #[cfg(feature = "fixtures")]
         fixture_layouts: Vec::new(),
         tests: Vec::new(),
-        pool_items: 0,
         session_added: None,
         target: packages.target,
         features: packages.features,
@@ -2696,9 +2674,7 @@ impl Run<'_> {
 
     fn names(&self) -> Names<'_> {
         Names {
-            pool: &self.pool,
             paths: &self.paths,
-            syms: &self.syms,
             known: &self.known,
         }
     }
@@ -2711,7 +2687,7 @@ impl Run<'_> {
             let Some(iface) = unit.and_then(|unit| self.iface_of(unit)) else {
                 continue;
             };
-            let named = |name| iface.export(module, self.syms.intern(name));
+            let named = |name| iface.export(module, self.paths.symbols.intern(name));
             out.extend((bindings.iter()).filter_map(|&name| Some((named(name)?, name))));
         }
         out
@@ -2923,9 +2899,7 @@ impl Run<'_> {
         let names = self.names();
         let mut items = ProgramItems::default();
         items.std.cx = Some(EntryCx {
-            pool: Arc::clone(&self.pool),
             paths: Arc::clone(&self.paths),
-            syms: Arc::clone(&self.syms),
             known: Arc::clone(&self.known),
             build_profile: self.build_profile,
         });
@@ -3021,13 +2995,9 @@ impl Run<'_> {
     fn module_node(&self, m: usize) -> PathId {
         let mut segments = self.table.modules[m].path.split('.');
         let package = segments.next().unwrap_or("");
-        let mut node =
-            self.paths
-                .intern(PathId::NONE, hd_types::intern::PathKind::Package, package);
+        let mut node = self.paths.intern(PathId::NONE, PathKind::Package, package);
         for segment in segments {
-            node = self
-                .paths
-                .intern(node, hd_types::intern::PathKind::Module, segment);
+            node = self.paths.intern(node, PathKind::Module, segment);
         }
         node
     }
@@ -3114,9 +3084,14 @@ impl Run<'_> {
         lock(&self.own_text).insert(path, own);
     }
 
-    /// The run's tables, which name the ids of a body.
-    pub(crate) fn tables(&self) -> crate::tir::body::Names<'_> {
-        (&self.pool, &self.paths, &self.syms)
+    /// The paths that the tables at `r` name.
+    pub(crate) fn tables(&self, r: &mut Reader<'_>) -> Option<Tables> {
+        Tables::read(r, &self.paths)
+    }
+
+    /// Tables with no path yet.
+    pub(crate) fn blank(&self) -> TableWriter<'_> {
+        TableWriter::new(&self.paths)
     }
 
     /// Body `body` after the ownership passes, as the `own` view reads it:
@@ -3511,10 +3486,7 @@ impl Run<'_> {
                 (p.items.get(*def)).is_some_and(|row| row.is_struct() && !row.has_params())
             });
             let structs: Vec<DefId> = structs.collect();
-            let types: Vec<Ty> = (structs.iter())
-                .map(|def| self.pool.declared(*def))
-                .collect();
-            let Some(layouts) = self.stage(Stage::Collect, env.type_layouts(&types)) else {
+            let Some(layouts) = self.stage(Stage::Collect, env.type_layouts(&structs)) else {
                 return false;
             };
             let mut layouts: Vec<FixtureLayout> = (structs.iter().zip(layouts))
@@ -3635,7 +3607,7 @@ impl Run<'_> {
                     return init;
                 }
                 let run = format!("run{}", r.start);
-                (self.names()).member(init, hd_types::intern::PathKind::Hidden, &run)
+                (self.names()).member(init, PathKind::Hidden, &run)
             })
             .collect()
     }
@@ -3667,7 +3639,7 @@ impl Run<'_> {
     /// The member steps of tuple template `template`, computed once per
     /// template from its body and the walker bounds it names
     /// (`annot.limit.interfaces`).
-    fn tuple_plan(&self, template: DefId) -> Option<Arc<[MemberStep]>> {
+    fn tuple_plan(&self, template: DefId) -> Option<Arc<[u8]>> {
         let m = self.item_module(template)?.idx();
         (self.template_plans[m].get_or_init(|| self.template_plans(m)))
             .get(&template)

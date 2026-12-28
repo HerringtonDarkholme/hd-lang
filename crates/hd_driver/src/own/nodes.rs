@@ -9,10 +9,10 @@
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex};
 
+use crate::paths::PathKind;
+use crate::tables::{Tables, Told};
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, Hash128, HashMap, HashSet, PathId, StableHasher};
-use hd_types::intern::PathKind;
-use hd_types::wire::{Tables, Told};
 
 use super::super::{Run, lock};
 

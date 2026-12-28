@@ -7,5 +7,5 @@ use hd_base::DefId;
 /// default's value by its parameter or field.
 #[must_use]
 pub fn default_body_def(names: &Names<'_>, owner: DefId, name: &str) -> DefId {
-    names.member(owner, hd_types::intern::PathKind::Hidden, name)
+    names.member(owner, crate::paths::PathKind::Hidden, name)
 }

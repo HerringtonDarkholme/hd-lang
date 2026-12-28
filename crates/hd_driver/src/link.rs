@@ -12,11 +12,11 @@
 use std::borrow::Cow;
 use std::cell::RefCell;
 
+use crate::tables::Told;
 use crate::tir::{Body, BodyKind, SourceAt, u32_of};
 use hd_base::wire::{Reader, Writer};
 use hd_base::{Hash128, HashMap, HashSet, Limit, NotImplemented, Stage, StageResult};
 use hd_cache::EntryKind;
-use hd_types::wire::{TableWriter, Told};
 
 use super::collect_stage::Rows;
 use super::collected::Providers;
@@ -431,7 +431,7 @@ impl<'r, 'a> Link<'r, 'a> {
     fn request(&self, bodies: &[u8], rest: &[u8]) -> StageResult<Vec<u8>> {
         let run = self.run;
         let settings = self.env.opt_settings(false);
-        let mut tables = TableWriter::new(&run.pool, &run.paths, &run.syms);
+        let mut tables = run.blank();
         let shims = [run.known.retain_value, run.known.release_value].map(|d| tables.def(d));
         let bodies = bodies.as_chunks::<4>().0;
         let mut held = Writer::default();

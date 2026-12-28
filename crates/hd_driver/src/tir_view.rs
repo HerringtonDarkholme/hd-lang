@@ -49,7 +49,7 @@ fn answered(names: &Names<'_>, asked: &[u8], sections: &Sections<'_>) -> Option<
     use hd_base::wire::{Reader, Writer};
 
     let mut r = Reader::new(asked);
-    let tables = hd_types::wire::Tables::read(&mut r, names.pool, names.paths, names.syms)?;
+    let tables = crate::tables::Tables::read(&mut r, names.paths)?;
     let mut out = Writer::default();
     for _ in 0..r.count() {
         out.blob(sections(tables.def(r.u32())?).unwrap_or_default());

@@ -9,10 +9,9 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 
 use crate::iface::Names;
+use crate::tables::Tables;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, Hash128, ModuleId};
-use hd_types::impls::{MemberOn, MemberStep};
-use hd_types::wire::Tables;
 
 use crate::front::graph::HeldIface;
 
@@ -75,31 +74,19 @@ pub(crate) fn dependency(iface: &HeldIface, modules: &[&str]) -> Vec<u8> {
     w.bytes
 }
 
-/// A template with its member steps.
-pub(crate) type TemplatePlan = (DefId, Arc<[MemberStep]>);
+/// A template with its member steps, as the solver of another stage reads them
+/// (`selfhost/src/types/impl_rows.hd`).
+pub(crate) type TemplatePlan = (DefId, Arc<[u8]>);
 
 /// The member steps of each template of a module whose plan is known
 /// (`encode_plans` of `selfhost/src/check/plans.hd`), or `None` when they do
 /// not read.
 pub(crate) fn plans(names: &Names<'_>, bytes: &[u8]) -> Option<Vec<TemplatePlan>> {
     let mut r = Reader::new(bytes);
-    let tables = Tables::read(&mut r, names.pool, names.paths, names.syms)?;
+    let tables = Tables::read(&mut r, names.paths)?;
     let mut out = Vec::new();
     for _ in 0..r.count() {
-        let template = tables.def(r.u32())?;
-        let steps = (0..r.count()).map(|_| {
-            Some(MemberStep {
-                on: match r.u8() {
-                    0 => MemberOn::Elements,
-                    1 => MemberOn::RestItem,
-                    2 => MemberOn::RestList,
-                    _ => return None,
-                },
-                trait_: tables.def(r.u32())?,
-                args: tables.list(r.u32())?,
-            })
-        });
-        out.push((template, steps.collect::<Option<Arc<[_]>>>()?));
+        out.push((tables.def(r.u32())?, r.blob().into()));
     }
     (r.ok() && r.at_end()).then_some(out)
 }

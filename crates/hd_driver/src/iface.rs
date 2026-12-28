@@ -8,20 +8,17 @@ pub mod known;
 use std::ops::Range;
 use std::sync::Arc;
 
+use crate::paths::{PathKind, PathTable};
+use crate::tables::Tables;
 use hd_base::wire::Reader;
 use hd_base::{DefId, Hash128, HashMap, PathId, Symbol};
-use hd_types::InternPool;
-use hd_types::intern::{PathKind, PathTable, ShardedInterner};
-use hd_types::wire::Tables;
 
 pub use known::{KnownItems, PRELUDE};
 
 /// The run-wide tables a resolver writes into.
 #[derive(Clone, Copy)]
 pub struct Names<'a> {
-    pub pool: &'a InternPool,
     pub paths: &'a PathTable,
-    pub syms: &'a ShardedInterner,
     /// The std items the compiler recognizes, resolved once for the run.
     pub known: &'a KnownItems,
 }
@@ -107,7 +104,7 @@ impl Names<'_> {
     }
     #[must_use]
     pub fn text(&self, s: Symbol) -> &str {
-        self.syms.resolve(s)
+        self.paths.symbols.resolve(s)
     }
 }
 
@@ -198,7 +195,7 @@ impl Items {
     #[must_use]
     pub fn read(names: &Names<'_>, bytes: Arc<[u8]>, range: Range<usize>) -> Option<Items> {
         let mut r = Reader::new(bytes.get(range.clone())?);
-        let t = Tables::read(&mut r, names.pool, names.paths, names.syms)?;
+        let t = Tables::read(&mut r, names.paths)?;
         let mut rows = Vec::new();
         for _ in 0..r.count() {
             let def = t.def(r.u32())?;

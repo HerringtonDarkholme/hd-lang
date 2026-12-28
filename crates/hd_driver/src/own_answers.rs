@@ -7,10 +7,10 @@
 //! What the members of the job's own component decide of each other, the
 //! stage works out as well (`pkg.program.component`).
 
+use crate::tables::Told;
 use crate::tir::Body;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, NotImplemented, Stage, StageResult};
-use hd_types::wire::Told;
 
 use super::Env;
 use super::collect_stage::DONE;
@@ -121,8 +121,8 @@ impl Env<'_> {
             w.u8(opt_stage::CALLS);
             w.body(self.run, body);
         };
-        let read = |r: &mut Reader<'_>, told: &mut Told, _| {
-            let tables = self.read_told(r, told)?;
+        let read = |r: &mut Reader<'_>, _: &mut Told, _| {
+            let tables = self.run.tables(r)?;
             let n = r.count();
             let items: Option<Vec<_>> = (0..n).map(|_| tables.def(r.u32())).collect();
             Some(
@@ -146,7 +146,7 @@ impl Env<'_> {
     ) -> Option<StageResult<Decided>> {
         let status = r.u8();
         if status != DONE {
-            return Some(Err(self.read_stop(status, r, told, &[])?.error));
+            return Some(Err(self.read_stop(status, r, &[])?.error));
         }
         let body = self.run.told_body(item, r, told)?;
         let summary = Summary::read(r);
@@ -188,7 +188,7 @@ impl Env<'_> {
     /// depends on no other.
     pub(super) fn summaries_answer(&self, bytes: &[u8], told: &mut Told) -> Option<Vec<u8>> {
         let r = &mut Reader::new(bytes);
-        self.read_told(r, told)?;
+        self.run.tables(r)?;
         let nodes = self.run.learn_nodes(r, told)?;
         let mut w = Message::new(told);
         for node in nodes {

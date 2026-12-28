@@ -40,7 +40,7 @@ use pkg.emit.sites.{Sites, no_sites, sites_of}
 use pkg.program.asker.Asker
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.{Pool, VOID}
-use pkg.types.wire.{Reader, Tables, learn_rows, read_tables, reader}
+use pkg.types.wire.{Reader, Tables, learn_rows, read_tables, reader, table_writer}
 
 ## The version of the request this reads (`hd_driver::link`).
 pub let VERSION: u32 = 24
@@ -456,7 +456,7 @@ impl Reached:
         let mut r = reader([])
         let (mut pool, mut paths) = (self.build.pool, self.build.paths)
         if !asked.is_empty():
-            r = self.build.ask("e_callees", &self.build.tables(), &asked)._0
+            r = self.build.ask("e_callees", &table_writer(), &asked)._0
         let mut out: List[Callee] = List::with_capacity(held.len())
         for k in 0..held.len():
             c := &self.targets[k]

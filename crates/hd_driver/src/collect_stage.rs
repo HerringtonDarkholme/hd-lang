@@ -14,13 +14,10 @@ use std::cell::RefCell;
 use std::sync::Arc;
 
 use crate::opt::steps::{Input, Step};
+use crate::tables::{TableWriter, Tables, Told};
 use crate::tir::{Body, NONE, SourceAt, u32_of};
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, HashMap, HashSet, Limit, NotImplemented, Stage, StageResult};
-use hd_types::Ty;
-use hd_types::impl_wire::write_plan;
-use hd_types::impls::MemberStep;
-use hd_types::wire::{TableWriter, Tables, Told};
 
 use super::collected::Collected;
 use super::opt_answers::{Question, opt};
@@ -98,22 +95,10 @@ impl Rows<'_> {
         self.words.u32(row);
     }
 
-    pub(super) fn ty(&mut self, ty: Ty) {
-        let row = self.tables.ty(ty);
-        self.words.u32(row);
-    }
-
     pub(super) fn defs(&mut self, defs: &[DefId]) {
         self.words.len_of(defs);
         for &def in defs {
             self.def(def);
-        }
-    }
-
-    pub(super) fn types(&mut self, types: &[Ty]) {
-        self.words.len_of(types);
-        for &ty in types {
-            self.ty(ty);
         }
     }
 
@@ -126,10 +111,6 @@ impl Rows<'_> {
         for &word in words {
             self.words.u32(word);
         }
-    }
-
-    pub(super) fn plan(&mut self, steps: Option<&[MemberStep]>) {
-        write_plan(steps, &mut self.tables, &mut self.words);
     }
 }
 
@@ -198,11 +179,11 @@ impl Env<'_> {
             return Some(Ok(Ok(program)));
         }
         if status == NO_ENTRY {
-            self.read_told(r, told)?;
+            self.run.tables(r)?;
             r.u32();
             return Some(Ok(Err(Stop::NoEntry)));
         }
-        let Stopped { error, at } = self.read_stop(status, r, told, &given.errors)?;
+        let Stopped { error, at } = self.read_stop(status, r, &given.errors)?;
         Some(if status == TOO_DEEP {
             Ok(Err(Stop::TooDeep(at, error.what)))
         } else {
@@ -217,7 +198,6 @@ impl Env<'_> {
         &self,
         status: u8,
         r: &mut Reader<'_>,
-        told: &mut Told,
         errors: &[NotImplemented],
     ) -> Option<Stopped> {
         let emit = |limit, why| NotImplemented::limit(Stage::Emit, limit, why);
@@ -233,7 +213,7 @@ impl Env<'_> {
             ),
             _ => errors.get(r.u32() as usize)?.clone(),
         };
-        let t = self.read_told(r, told)?;
+        let t = self.run.tables(r)?;
         let at = t.def(r.u32()).map(|item| SourceAt {
             item,
             derived: r.u8() != 0,
@@ -252,12 +232,12 @@ impl Env<'_> {
     /// Writes tables, then the words `write` gives with their rows.
     pub(super) fn rows<T>(&self, w: &mut Message<'_>, write: impl FnOnce(&mut Rows<'_>) -> T) -> T {
         let mut rows = Rows {
-            tables: self.blank(w),
+            tables: self.run.blank(),
             words: Writer::default(),
         };
         let out = write(&mut rows);
         let Rows { tables, words } = rows;
-        w.tell(tables.finish());
+        tables.write(w);
         w.bytes.extend(words.bytes);
         out
     }
@@ -271,18 +251,10 @@ impl Env<'_> {
         given: &mut Given,
     ) -> Option<Vec<u8>> {
         let r = &mut Reader::new(asked.bytes);
-        let t = self.read_told(r, told)?;
-        let had = told.types().len();
+        let t = self.run.tables(r)?;
         let mut w = Message::new(told);
-        if self
-            .answer_collection(asked.kind, r, &t, given, &mut w)
-            .is_none()
-            || !r.ok()
-        {
-            told.forget(had);
-            return None;
-        }
-        Some(w.stated())
+        self.answer_collection(asked.kind, r, &t, given, &mut w)?;
+        r.ok().then(|| w.stated())
     }
 
     fn answer_collection(

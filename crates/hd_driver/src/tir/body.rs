@@ -13,11 +13,9 @@
 
 use std::sync::Arc;
 
+use crate::tables::Tables;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, Hash128, NodeIdx, hash128};
-use hd_types::InternPool;
-use hd_types::intern::{PathTable, ShardedInterner};
-use hd_types::wire::Tables;
 
 use crate::tir::pack::{pack, start, unpack};
 use crate::tir::{NONE, u32_of};
@@ -80,9 +78,6 @@ impl SourceAt {
         }
     }
 }
-
-/// The run's tables, which name the IDs of a body.
-pub type Names<'a> = (&'a InternPool, &'a PathTable, &'a ShardedInterner);
 
 /// One body.
 #[derive(Clone, Debug)]
@@ -149,9 +144,9 @@ fn word(bytes: &[u8], at: usize) -> Option<u32> {
 /// The item of the body that `bytes` hold, which its tables name.
 #[cfg(feature = "testing")]
 #[must_use]
-pub fn item(bytes: &[u8], (pool, paths, syms): Names<'_>) -> Option<DefId> {
+pub fn item(bytes: &[u8], paths: &crate::paths::PathTable) -> Option<DefId> {
     let mut r = Reader::new(bytes.get(HEADER..)?);
-    let t = Tables::read(&mut r, pool, paths, syms)?;
+    let t = Tables::read(&mut r, paths)?;
     let defs: Vec<u32> = (0..r.count()).map(|_| r.u32()).collect();
     let body = Body::of(DefId::NONE, bytes)?;
     t.def(*defs.get(word(body.block(), 4)? as usize)?)
