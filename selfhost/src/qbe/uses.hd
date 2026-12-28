@@ -4,11 +4,16 @@
 ## One that a single call names is too, up to a size, and then has no code of
 ## its own. LLVM and Binaryen inline by the same two rules.
 ##
+## In a module with counts of a run (`pkg.qbe.wasm.Module.counts`), a call is
+## replaced only if it ran often for what the body costs. For hd's own checker
+## that is one call site in a hundred, and its code runs 12% faster than by
+## size: any more copies cost more to fetch than their calls do.
+##
 ## A call that does not return, as a panic's, stays a call: it runs at most
 ## once, and its code would lie between code that runs.
 ##
 ## Cost: one pass over the code of the module, for each thread that compiles.
-use pkg.qbe.instruction.{Instruction, next}
+use pkg.qbe.instruction.{next, starts}
 use pkg.qbe.wasm.{Bytes, Module}
 
 ## The most that a function may cost to be written in place of every call.
@@ -21,19 +26,31 @@ let MOST_ONCE: u32 = 200
 let MOST_WITH: u32 = 5000
 
 # What is known of a function of the module's own: its cost, that with what is
-# moved to it, which one calls it, or none or more, and whether it is moved
-# there.
+# moved to it, which one calls it, or none or more, whether it is moved there,
+# which of the module's counts is its first, and what of it costs that ran.
 struct Use:
     cost: u32
     with: u32
     caller: u32
     moved: bool
+    site: u32
+    hot: u32
+
+# The same for a module with counts, of the code that ran, and how much of all
+# calls one must be for each part of the cost.
+let MOST_HOT: usize = 100
+let MOST_HOT_WITH: usize = 2000
+let RATE: f64 = 0.000015
 
 let NOBODY: u32 = 0xFFFFFFFF
 let MORE: u32 = 0xFFFFFFFE
 
 pub struct Uses:
     uses: List[Use]
+    # How many functions started.
+    started: f64
+    ## How many counts the module's code has.
+    pub sites: usize
 
 # What an instruction costs in place of a call: nothing for one that only names
 # a value or a block, and more for a call, which takes its arguments along and
@@ -60,9 +77,16 @@ pub fn uses_of(module: &Module, r: &mut Bytes) -> Uses:
     imported := module.imported_functions
     let mut uses = List::filled(
         module.bodies.len(),
-        Use { cost: 0, with: 0, caller: NOBODY, moved: false },
+        Use { cost: 0, with: 0, caller: NOBODY, moved: false, site: 0, hot: 0 },
     )
+    counted := !module.counts.is_empty()
+    let (site, started) = (0usize, 0.0)
     for k in 0..module.bodies.len():
+        uses[k].site = u32(site)
+        let ran = module.count_of(site)
+        started += ran
+        let hot: u32 = if ran > 0.0: 1 else: 0
+        site += 1
         r.at = module.bodies[k]
         size := r.index()
         end := r.at + size
@@ -72,15 +96,25 @@ pub fn uses_of(module: &Module, r: &mut Bytes) -> Uses:
         let sum: u32 = 1
         while r.at < end:
             i := next(r)
-            sum += cost(i.number, r.at - i.from)
+            own := cost(i.number, r.at - i.from)
+            sum += own
+            if ran > 0.0:
+                hot += own
+            if starts(i.number):
+                ran = module.count_of(site)
+                site += 1
             if i.number == 0xD2 && usize(i.a) >= imported:
                 uses[usize(i.a) - imported].caller = MORE
             if (i.number == 0x10 || i.number == 0x12) && usize(i.a) >= imported:
                 callee := usize(i.a) - imported
                 known := uses[callee].caller
-                uses[callee].caller = if known == NOBODY && !is_last(r): u32(k) else: MORE
+                uses[callee].caller = if known == NOBODY && !is_last(r) && (!counted || ran > 0.0):
+                    u32(k)
+                else:
+                    MORE
         uses[k].cost = sum
         uses[k].with = sum
+        uses[k].hot = hot
     for function in &module.named:
         if *function >= imported:
             uses[*function - imported].caller = MORE
@@ -96,9 +130,23 @@ pub fn uses_of(module: &Module, r: &mut Bytes) -> Uses:
         if to != k && uses[to].with + of.with <= MOST_WITH:
             uses[k].moved = true
             uses[to].with += of.with
-    Uses { uses }
+    Uses { uses, started, sites: site }
 
 impl Uses:
+    ## Which of the module's counts is the function's first.
+    pub fn site(&self, function: usize) -> usize:
+        usize(self.uses[function].site)
+
+    ## What of it costs that ran.
+    pub fn hot(&self, function: usize) -> usize:
+        usize(self.uses[function].hot)
+
+    ## Whether a call of `function` that ran so often should have its body in
+    ## its place, in a function of which so much ran already.
+    pub fn pays(&self, function: usize, ran: f64, hot: usize) -> bool:
+        own := self.hot(function)
+        own <= MOST_HOT && hot + own <= MOST_HOT_WITH && ran > self.started * RATE * f64(own)
+
     pub fn cost(&self, function: usize) -> usize:
         usize(self.uses[function].cost)
 

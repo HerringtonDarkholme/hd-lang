@@ -503,6 +503,7 @@ impl Instance {
         );
         core.heaps[heap as usize].open(layout.start(), layout.end)?;
         core.heaps[heap as usize].set(layout.start(), index.into());
+        core.heaps[heap as usize].set(layout.start() + 8, inner.records.as_ptr() as u64);
         for (k, memory) in memories.iter().enumerate() {
             let place = layout.memory(k);
             let memory = &core.heaps[*memory as usize];

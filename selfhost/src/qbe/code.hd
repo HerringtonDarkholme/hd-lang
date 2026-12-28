@@ -2,9 +2,10 @@
 ##
 ## Cost: one pass over a function's bytes, and O(1) for each instruction, but
 ## for what a branch and a call take along.
+use std.cmp.max
 use pkg.qbe.ops
 use pkg.qbe.arithmetic.{add_wide, divide, multiply_wide, truncate}
-use pkg.qbe.instruction.{ATOMIC, Instruction, VECTOR, next}
+use pkg.qbe.instruction.{ATOMIC, Instruction, VECTOR, next, starts}
 use pkg.qbe.func.{Func, OWN, Value}
 use pkg.qbe.il.{Arg, F32, F64, I32, I64, V128}
 use pkg.qbe.layout.{
@@ -40,8 +41,15 @@ fn locals(r: &mut Bytes, params: &List[u8]) -> List[u8]:
 pub fn function(f: &mut Func, index: usize) -> Result[void, string]:
     env := f.env
     of := env.module.types[env.module.functions[index]]
+    own := index - env.module.imported_functions
+    f.site = env.uses.site(own)
+    f.scale = 1.0
+    f.ran = f.count_of(f.site)
+    f.path = [own]
+    f.hot = env.uses.hot(own)
+    f.weigh(f.ran)
     f.open(.Func(u32(index)), &of.params, &of.results)
-    f.r.at = env.module.bodies[index - env.module.imported_functions]
+    f.r.at = env.module.bodies[own]
     _ := f.r.index()
     f.open_locals(locals(&mut f.r, &of.params), of.params.len())
     f.shift = OWN
@@ -52,12 +60,15 @@ pub fn function(f: &mut Func, index: usize) -> Result[void, string]:
     let (check, start) = (f.new_label(), f.new_label())
     if env.epochs:
         f.il.jump(check)
-        f.il.label(start)
+        f.label(start, f.ran)
     f.enter_body(of)
-    first := f.at
+    let (first, ran) = (f.at, f.ran)
+    if env.records:
+        f.record()
     body(f)?
     if env.epochs:
-        f.il.label(check)
+        f.label(check, ran)
+        f.ran = ran
         f.at = first
         if f.calls:
             f.check_epoch()
@@ -71,10 +82,13 @@ fn body(f: &mut Func) -> Result[void, string]:
     while true:
         f.at = f.shift.wrapping_add(u32(f.r.at))
         i := next(&mut f.r)
+        if starts(i.number):
+            f.site += 1
+            f.next = f.count_of(f.site)
         if f.dead && !lives(f, i.number):
             continue
         if counts && !f.dead:
-            f.ran += 1
+            f.passed += 1
             # The instructions up to here go on to one place or to another.
             if i.number <= 0x13:
                 f.count()
@@ -83,6 +97,10 @@ fn body(f: &mut Func) -> Result[void, string]:
                 return .Ok(())
         else:
             instruction(f, &i)?
+        if starts(i.number):
+            f.ran = f.next
+            if f.env.records && !f.dead:
+                f.record()
     .Ok(())
 
 # Writes the body of `function` in place of a call of it.
@@ -92,14 +110,22 @@ fn body(f: &mut Func) -> Result[void, string]:
 # may cost no more than one may, so each part of a module is translated alone,
 # and to the same words on any thread.
 fn inline(f: &mut Func, function: usize, of: *Signature) -> Result[void, string]:
-    at := f.env.module.bodies[function - f.env.module.imported_functions]
-    outer := f.leave_for(at)
+    own := function - f.env.module.imported_functions
+    outer := f.leave_for(f.env.module.bodies[own])
+    f.path.push(own)
+    f.hot += f.env.uses.hot(own)
+    f.site = f.env.uses.site(own)
+    f.scale = 1.0
+    f.scale = f.ran / f.count_of(f.site).max(1.0)
     size := f.r.index()
     start := f.r.at
     f.enter_inlined(of, locals(&mut f.r, &of.params))
     f.apart(function, start, size)
+    if f.env.records:
+        f.record()
     done := body(f)
     f.leave_inlined(outer)
+    _ := f.path.pop()
     done
 
 # Whether an instruction after code that ends its block is where code runs
@@ -161,7 +187,7 @@ fn instruction(f: &mut Func, i: &Instruction) -> Result[void, string]:
         0x02 => f.enter_block(f.block_type(i64(i.a)))
         0x03 => f.enter_loop(f.block_type(i64(i.a)))
         0x04 => f.enter_if(f.block_type(i64(i.a)))
-        0x05 => f.otherwise()
+        0x05 => f.otherwise(f.next)
         0x0C =>
             f.jump(usize(i.a))
             dies(f)
@@ -317,6 +343,11 @@ fn call(f: &mut Func, function: usize) -> Result[void, string]:
     own := function - env.module.imported_functions
     if env.uses.is_moved(own):
         return inline(f, function, of)
+    if !env.module.counts.is_empty():
+        if env.uses.pays(own, f.ran, f.hot) && !f.path.contains(&own):
+            return inline(f, function, of)
+        f.call(.Func(u32(function)), of)
+        return .Ok(())
     cost := env.uses.cost(own)
     if cost > MOST || is_last(&f.r):
         f.call(.Func(u32(function)), of)
@@ -354,11 +385,11 @@ fn call_through(f: &mut Func, ty: usize, table: usize) -> void:
     other := f.two(I32, ops.CNEW, number, .Const(i64(of.number)))
     let (stop, go) = (f.new_label(), f.new_label())
     f.il.branch(other, stop, go)
-    f.il.label(stop)
+    f.label(stop, 0.0)
     # An empty entry's number is 0.
     some := f.two(I32, ops.CNEW, number, .Const(0))
     f.stop(CALL_OF_NULL, .Some(some))
-    f.il.label(go)
+    f.label(go, f.ran)
     callee := f.one(I64, ops.LOAD, entry)
     f.call(callee, of)
 

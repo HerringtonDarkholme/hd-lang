@@ -7,6 +7,7 @@ use std::fs::File;
 use std::ops::Range;
 use std::os::fd::AsFd;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, PoisonError, RwLock, Weak};
 
 use rustix::mm::MprotectFlags;
@@ -39,6 +40,8 @@ pub(crate) struct Inner {
     colds: Vec<Cold>,
     locs: Vec<Loc>,
     sites: Vec<Site>,
+    /// How often each part of the code ran, if it records that.
+    pub records: Box<[AtomicU64]>,
 }
 
 /// What an address in the code is of.
@@ -118,6 +121,43 @@ fn without_code(wasm: &[u8]) -> Result<Vec<u8>> {
         at = end;
     }
     Ok(out)
+}
+
+/// `wasm` with the counts of a run of it ([`Module::recorded`]), or of several
+/// runs added up, by which the engine lays out its code. Each is a number of
+/// five bits and how far to shift it, and a zero comes with how many follow
+/// it, so those of a compiler's 416,000 parts take 380 KB.
+#[must_use]
+pub fn counted(wasm: &[u8], counts: &[u64]) -> Vec<u8> {
+    let number = |out: &mut Vec<u8>, mut value: u64| {
+        while value > 0x7F {
+            out.push(value.to_le_bytes()[0] | 0x80);
+            value >>= 7;
+        }
+        out.push(value.to_le_bytes()[0]);
+    };
+    let mut section = vec![9];
+    section.extend(b"hd.counts");
+    let mut left = counts;
+    while let Some(&count) = left.first() {
+        let zeros = left.iter().take_while(|count| **count == 0).count();
+        if zeros == 0 {
+            let shift = (64 - count.leading_zeros()).saturating_sub(5);
+            number(&mut section, (count >> shift) | u64::from(shift << 5));
+        } else {
+            number(&mut section, 0);
+            number(&mut section, zeros as u64 - 1);
+        }
+        left = &left[zeros.max(1)..];
+    }
+    // Before the code, as the stage reads no further.
+    let (head, rest) = wasm.split_at(8.min(wasm.len()));
+    let mut out = head.to_vec();
+    out.push(0);
+    number(&mut out, section.len() as u64);
+    out.extend(section);
+    out.extend(rest);
+    out
 }
 
 /// The first bytes of an image, and its version.
@@ -299,12 +339,18 @@ impl Module {
             colds,
             locs,
             sites,
+            records: Box::default(),
         };
         Module::register(inner)
     }
 
     /// Makes the code run and known.
-    fn register(inner: Inner) -> Result<Module> {
+    fn register(mut inner: Inner) -> Result<Module> {
+        if inner.engine.0.config.options.records {
+            inner.records = (0..inner.layout.counts())
+                .map(|_| AtomicU64::new(0))
+                .collect();
+        }
         let access = MprotectFlags::READ | MprotectFlags::EXEC;
         inner
             .map
@@ -457,6 +503,7 @@ impl Module {
             colds,
             locs,
             sites,
+            records: Box::default(),
         };
         Module::register(inner)
     }
@@ -491,6 +538,20 @@ impl Module {
             .iter()
             .find(|(own, _)| own == name)
             .map(|(_, place)| *place)
+    }
+
+    /// How often each part of the code ran so far, in all instances: for each
+    /// function, how often it started, then how often what is after each
+    /// `loop`, `if`, `else`, `end` and `br_if` of it did. In a custom section
+    /// `hd.counts`, they are what the module's next code is laid out by
+    /// (`selfhost/src/qbe/wasm.hd`). Empty if the engine does not record.
+    ///
+    /// Threads count without waiting for each other, so a few runs of code
+    /// that several run at once may be missing.
+    #[must_use]
+    pub fn recorded(&self) -> Vec<u64> {
+        let records = self.0.records.iter();
+        records.map(|count| count.load(Ordering::Relaxed)).collect()
     }
 
     #[must_use]

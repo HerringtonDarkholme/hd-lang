@@ -68,7 +68,8 @@ pub struct Layout:
     ## it by.
     pub functions: List[i64]
     ## The first byte of the part, which holds the instance's number in its
-    ## store.
+    ## store, then the address of the numbers that code which records how often
+    ## it runs counts up, eight bytes each (`pkg.qbe.wasm.Module.counts`).
     pub start: i64
 
 ## The layout of `module`, whose part of the heap ends at `end`. The globals

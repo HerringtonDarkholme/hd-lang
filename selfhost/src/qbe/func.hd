@@ -8,6 +8,7 @@
 ##
 ## Cost: O(1) an instruction, but for a branch, which writes a copy for each
 ## value it takes along.
+use std.cmp.max
 use std.mem.replace
 use pkg.qbe.ops
 use pkg.qbe.il.{Arg, F32, F64, I32, I64, Il, V128, il}
@@ -36,6 +37,8 @@ pub struct Env:
     pub epochs: bool
     ## Whether code counts the instructions that it runs.
     pub counts: bool
+    ## Whether code records how often each part of it runs.
+    pub records: bool
 
 @derive(Debug)
 pub struct Value:
@@ -110,6 +113,10 @@ struct Frame:
     saved: List[Value]
     ## The stack's height below the block's parameters.
     height: usize
+    ## How often what is before it ran.
+    ran: f64
+    ## How often an `if`'s own way did.
+    yes: f64
 
 # A local's value, where the block has read or set it.
 struct Known:
@@ -126,6 +133,9 @@ pub struct Outer:
     shift: u32
     at: u32
     next: usize
+    site: usize
+    ran: f64
+    scale: f64
 
 ## A place where a function's body is written instead of a call.
 pub struct Site:
@@ -173,7 +183,7 @@ pub struct Func:
     ## Whether it calls a function.
     pub calls: bool
     ## How many instructions came since code last counted some.
-    pub ran: i64
+    pub passed: i64
     ## Where the instruction is in the module, or for one in place of a call,
     ## its number (`Site.place`), and that less where it is in `r`.
     pub at: u32
@@ -182,10 +192,33 @@ pub struct Func:
     ## place.
     pub sites: List[Site]
     next_place: u32
+    ## The place in the module's counts of the code that the instruction is in,
+    ## how often it ran, and how often what follows the instruction did.
+    pub site: usize
+    pub ran: f64
+    pub next: f64
+    ## What the counts of the function's body are times, in place of a call that
+    ## ran less often than it.
+    pub scale: f64
+    ## The functions whose bodies the instruction is in, and what of them runs
+    ## costs together.
+    pub path: List[usize]
+    pub hot: usize
     ## What the calls in a small body in place of a call may cost yet.
     pub left: usize?
     # The types of blocks with no parameters, by the result.
     plain: List[*Signature]
+
+# So many runs as a block's label says them: a number of 17 bits, then five for
+# how far to shift it. Code that ran less than once did run.
+fn weight(ran: f64) -> u32:
+    if ran <= 0.0:
+        return 1
+    let (count, shift) = (max(u64(ran), 1), 0u32)
+    while count >= 1 << 17:
+        count >>= 1
+        shift += 1
+    (u32(count) << 5) | shift
 
 ## `r` is the job that has the module.
 pub fn new_func(env: *Env, r: Bytes) -> Func:
@@ -195,6 +228,12 @@ pub fn new_func(env: *Env, r: Bytes) -> Func:
     Func {
         env,
         left: .None,
+        site: 0,
+        ran: 0.0,
+        next: 0.0,
+        scale: 1.0,
+        path: [],
+        hot: 0,
         first: 0,
         body: 0,
         shift: 0,
@@ -214,7 +253,7 @@ pub fn new_func(env: *Env, r: Bytes) -> Func:
         dead: false,
         nested: 0,
         calls: false,
-        ran: 0,
+        passed: 0,
         at: 0,
         plain,
     }
@@ -342,9 +381,23 @@ impl Func:
             _ => self.il.branch(condition, yes, no)
 
     # Starts a block that more than the code above can come to.
-    fn join(&mut self, label: u32) -> void:
+    fn join(&mut self, label: u32, ran: f64) -> void:
         self.block += 1
+        self.label(label, ran)
+
+    ## Starts a block that ran so often.
+    pub fn label(&mut self, label: u32, ran: f64) -> void:
+        self.weigh(ran)
         self.il.label(label)
+
+    ## Says how often the next block ran.
+    pub fn weigh(&mut self, ran: f64) -> void:
+        if !self.env.module.counts.is_empty():
+            self.il.weight = weight(ran)
+
+    ## How often the code of the count `site` ran.
+    pub fn count_of(&self, site: usize) -> f64:
+        self.env.module.count_of(site) * self.scale
 
     fn set(&mut self, variable: u32, value: Value) -> void:
         self.il.one(variable, value.ty, ops.COPY, value.arg)
@@ -377,9 +430,9 @@ impl Func:
     pub fn trap_if(&mut self, condition: Arg, trap: i64) -> void:
         let (stop, go) = (self.new_label(), self.new_label())
         self.branch(condition, stop, go)
-        self.il.label(stop)
+        self.label(stop, 0.0)
         self.stop(trap, .None)
-        self.il.label(go)
+        self.label(go, self.ran)
 
     ## Ends the block with a write that the engine knows. `next`, zero or one,
     ## is added to the trap's code.
@@ -515,18 +568,26 @@ impl Func:
         past := self.two(I32, ops.CUGEL, now, deadline)
         let (ask, go) = (self.new_label(), self.new_label())
         self.il.branch(past, ask, go)
-        self.il.label(ask)
+        self.label(ask, 0.0)
         self.mark()
         self.il.call(.None, .Request(GO_ON), &[])
-        self.il.label(go)
+        self.label(go, self.ran)
+
+    ## Records that the code of the count `site` runs.
+    pub fn record(&mut self) -> void:
+        counts := self.field(self.env.layout.start + 8)
+        place := self.two(I64, ops.ADD, counts, .Const(8 * i64(self.site)))
+        before := self.one(I64, ops.LOAD, place)
+        after := self.two(I64, ops.ADD, before, .Const(1))
+        self.il.store(ops.STOREL, after, place)
 
     ## Counts the instructions since the last time, which run together.
     pub fn count(&mut self) -> void:
         place := self.place(RAN)
         before := self.one(I64, ops.LOAD, place)
-        after := self.two(I64, ops.ADD, before, .Const(self.ran))
+        after := self.two(I64, ops.ADD, before, .Const(self.passed))
         self.il.store(ops.STOREL, after, place)
-        self.ran = 0
+        self.passed = 0
 
     ## The type of a block, from its instruction.
     pub fn block_type(&self, written: i64) -> *Signature:
@@ -547,6 +608,8 @@ impl Func:
                 params: 0,
                 saved: [],
                 height,
+                ran: self.ran,
+                yes: self.next,
             },
         )
 
@@ -564,6 +627,9 @@ impl Func:
             shift: self.shift,
             at: self.at,
             next: self.r.at,
+            site: self.site,
+            ran: self.ran,
+            scale: self.scale,
         }
         self.r.at = body
         outer
@@ -607,6 +673,9 @@ impl Func:
         self.shift = outer.shift
         self.at = outer.at
         self.r.at = outer.next
+        self.site = outer.site
+        self.ran = outer.ran
+        self.scale = outer.scale
         self.nested = 0
 
     ## Gives the `size` bytes at `body` of the job places of their own.
@@ -633,7 +702,9 @@ impl Func:
         for k in 0..of.params.len():
             variable := self.temporary()
             self.set(variable, self.stack[height + k])
-        self.join(head)
+        # What follows is of the loop's head already.
+        self.ran = self.next
+        self.join(head, self.next)
         self.stack.truncate(height)
         for k in 0..of.params.len():
             self.get(first + u32(k), of.params[k])
@@ -655,7 +726,7 @@ impl Func:
         frame.other = no
         frame.saved = saved
         self.branch(condition, yes, no)
-        self.il.label(yes)
+        self.label(yes, self.next)
 
     # Where a block ends that something goes to.
     fn end_of(&mut self, frame: usize) -> u32:
@@ -680,8 +751,8 @@ impl Func:
             self.set(first + u32(k), self.stack[from + k])
         self.il.jump(end)
 
-    ## The `else` of the innermost block, written or not.
-    pub fn otherwise(&mut self) -> void:
+    ## The `else` of the innermost block, written or not, which ran so often.
+    pub fn otherwise(&mut self, ran: f64) -> void:
         last := self.frames.len() - 1
         if !self.dead:
             self.leave(last)
@@ -692,13 +763,14 @@ impl Func:
         self.stack.truncate(frame.height)
         for value in replace(&mut frame.saved, []):
             self.stack.push(value)
-        self.join(no)
+        self.join(no, ran)
 
     ## Ends the innermost block, and says whether it was a function's body.
     pub fn end(&mut self) -> bool:
         last := self.frames.len() - 1
         if self.frames[last].kind == .If:
-            self.otherwise()
+            before := self.frames[last].ran
+            self.otherwise((before - self.frames[last].yes).max(0.0))
         live := !self.dead
         if self.frames[last].kind == .Body:
             if live:
@@ -713,7 +785,7 @@ impl Func:
             .Some(end) =>
                 self.dead = false
                 self.stack.truncate(frame.height)
-                self.join(end)
+                self.join(end, if inlined: frame.ran else: self.next)
                 for k in 0..frame.signature.results.len():
                     self.get(frame.results + u32(k), frame.signature.results[k])
             .None => pass
@@ -777,9 +849,9 @@ impl Func:
             .None =>
                 way := self.new_label()
                 self.branch(condition, way, go)
-                self.il.label(way)
+                self.label(way, (self.ran - self.next).max(0.0))
                 self.jump(depth)
-        self.il.label(go)
+        self.label(go, self.next)
 
     ## Finds the target of `index` by halves. `runs` are the first index of
     ## each and its depth, of which the last is the default's.

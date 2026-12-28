@@ -5,6 +5,7 @@
 ## is out of place stops the stage.
 ##
 ## Cost: one pass over the sections that a function's code can name.
+use std.cmp.min
 use std.num.Integer
 use std.testing.{assert, assert_equal}
 use pkg.qbe.il.{F32, F64, I32, I64, V128}
@@ -62,6 +63,9 @@ impl Bytes:
                 return i64(value)
         0
 
+# The name of the section of counts.
+let COUNTS: string = "hd.counts"
+
 ## A function's type.
 pub struct Signature:
     pub params: List[u8]
@@ -91,6 +95,10 @@ pub struct Module:
     pub bodies: List[usize]
     ## The functions that more than calls name, in no order.
     pub named: List[usize]
+    ## How often code ran when it was recorded, if it was: for each function
+    ## that it has, how often that started, then for each instruction that
+    ## `starts` code (`pkg.qbe.instruction`), how often what follows ran.
+    pub counts: List[f64]
     pub imported_functions: usize
     pub imported_globals: usize
 
@@ -196,8 +204,25 @@ impl Module:
             else:
                 self.named.push(r.index())
 
-    fn section(&mut self, id: u8, r: &mut Bytes) -> void:
+    # The numbers of the section of counts. Each is a number of five bits and
+    # how far to shift it, and a zero comes with how many more follow.
+    fn read_counts(&mut self, r: &mut Bytes, end: usize) -> void:
+        # No more than a module has bytes, whatever the section says.
+        while r.at < end && self.counts.len() < r.bytes.len():
+            packed := r.number()
+            if packed == 0:
+                for _ in 0..=min(r.index(), r.bytes.len()):
+                    self.counts.push(0.0)
+            else:
+                self.counts.push(f64((packed & 31) << (u32(packed >> 5) & 63)))
+
+    fn section(&mut self, id: u8, r: &mut Bytes, end: usize) -> void:
         match id:
+            0 =>
+                n := r.index()
+                r.at += n
+                if r.bytes.slice(r.at - n, r.at) == COUNTS.to_utf8():
+                    self.read_counts(r, end)
             1 =>
                 for _ in 0..r.index():
                     # Of a function: the engine refuses others.
@@ -241,6 +266,10 @@ impl Module:
                     r.at += n
             _ => pass
 
+    ## How often the code of the count `site` ran, and 0 if there is none.
+    pub fn count_of(&self, site: usize) -> f64:
+        if site < self.counts.len(): self.counts[site] else: 0.0
+
     ## The first type equal to `ty`, whose entry serves both.
     pub fn first_like(&self, ty: usize) -> usize:
         own := &self.types[ty]
@@ -264,6 +293,7 @@ pub fn read_module(r: &mut Bytes) -> Module:
         globals: [],
         bodies: [],
         named: [],
+        counts: [],
         imported_functions: 0,
         imported_globals: 0,
     }
@@ -272,7 +302,7 @@ pub fn read_module(r: &mut Bytes) -> Module:
         id := r.u8()
         size := r.index()
         end := r.at + size
-        module.section(id, r)
+        module.section(id, r, end)
         r.at = end
     module
 

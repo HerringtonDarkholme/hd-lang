@@ -123,7 +123,9 @@ the default until `native` runs on every system.
    answers for its own module, so nothing else is needed to start it.
    It writes the body of a small function, or of one with a single caller, in
    place of a call (`selfhost/src/qbe/uses.hd`). A stack trace names those
-   functions all the same.
+   functions all the same. A module can hold how often each part of its code ran
+   (`Config::record`, `counted`). Then the calls that ran most are replaced, and
+   code that never ran is apart from the rest.
 2. QBE compiles each part of about 24 KB of the module's functions on a thread
    of its own, and `hd_engine/src/compile` checks the module and links the parts.
 3. The rest of `hd_engine` is what running needs: memories, tables, traps,

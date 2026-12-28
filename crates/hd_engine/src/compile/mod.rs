@@ -25,6 +25,8 @@ pub struct Options {
     pub epochs: bool,
     /// Whether code counts the instructions that it runs.
     pub counts: bool,
+    /// Whether code records how often each part of it runs.
+    pub records: bool,
     /// Whether more than one thread compiles.
     pub parallel: bool,
 }
@@ -125,7 +127,9 @@ pub fn compile(wasm: &[u8], meta: &Meta, options: Options) -> Result<(Layout, Co
     };
     let work = Arc::new(Work {
         wasm: wasm[..code_end].to_vec(),
-        choices: u8::from(options.epochs) | (u8::from(options.counts) << 1),
+        choices: u8::from(options.epochs)
+            | (u8::from(options.counts) << 1)
+            | (u8::from(options.records) << 2),
         end,
         parts: parts
             .iter()

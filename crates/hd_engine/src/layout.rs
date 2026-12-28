@@ -95,6 +95,7 @@ pub struct Layout {
     pub memories: usize,
     pub tables: usize,
     pub functions: usize,
+    start: usize,
     pub end: i64,
 }
 
@@ -103,12 +104,13 @@ impl Layout {
         let memories = meta.globals.len();
         let tables = memories + meta.memories.len();
         let functions = tables + meta.tables.len();
-        let count = functions + meta.imported_funcs as usize + 1;
-        (places.len() == count).then_some(Layout {
+        let start = functions + meta.imported_funcs as usize;
+        (places.len() == start + 2).then_some(Layout {
             places,
             memories,
             tables,
             functions,
+            start,
             end,
         })
     }
@@ -135,9 +137,14 @@ impl Layout {
     }
 
     /// The first byte of the part, which holds the instance's number in its
-    /// store.
+    /// store, then the address of the module's records.
     pub fn start(&self) -> i64 {
-        self.places.last().copied().unwrap_or_default().into()
+        self.places[self.start].into()
+    }
+
+    /// How many parts of the code have a count of their own.
+    pub fn counts(&self) -> usize {
+        self.places[self.start + 1].cast_unsigned() as usize
     }
 }
 

@@ -60,11 +60,14 @@ pub struct Il:
     # The symbols of the entries and the requests, after those of functions.
     entries: u32
     requests: u32
+    ## How often the next block runs, as its label says it
+    ## (`QBE_LABEL` in `vendor/qbe/qbe.h`), or 0 if nobody knows.
+    pub weight: u32
 
 ## An empty one for a module of so many functions and types.
 pub fn il(functions: usize, types: usize) -> Il:
     entries := u32(functions)
-    Il { out: words(), record: 0, entries, requests: entries + u32(types) }
+    Il { out: words(), record: 0, entries, requests: entries + u32(types), weight: 0 }
 
 fn words() -> BytesOut:
     let mut out = bytes_out(0)
@@ -219,7 +222,7 @@ impl Il:
             self.arg(arg)
 
     pub fn label(&mut self, label: u32) -> void:
-        self.out.u32(LABEL)
+        self.out.u32(LABEL | (replace(&mut self.weight, 0) << 10))
         self.out.u32(label)
 
     pub fn jump(&mut self, to: u32) -> void:

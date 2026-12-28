@@ -94,6 +94,7 @@ impl Config {
             options: Options {
                 epochs: false,
                 counts: false,
+                records: false,
                 parallel: true,
             },
             stack: 512 << 10,
@@ -109,6 +110,13 @@ impl Config {
 
     pub fn consume_fuel(&mut self, on: bool) -> &mut Self {
         self.options.counts = on;
+        self
+    }
+
+    /// Whether code records how often each part of it runs
+    /// ([`Module::recorded`]).
+    pub fn record(&mut self, on: bool) -> &mut Self {
+        self.options.records = on;
         self
     }
 
@@ -234,7 +242,7 @@ impl Engine {
         // The code depends on the sources of the engine and of QBE.
         env!("HD_ENGINE_SOURCES").hash(&mut hash);
         let options = &self.0.config.options;
-        (options.epochs, options.counts).hash(&mut hash);
+        (options.epochs, options.counts, options.records).hash(&mut hash);
         hash.finish()
     }
 }

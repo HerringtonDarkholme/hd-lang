@@ -2,10 +2,12 @@
 ## module, and those after it are about it. Each starts with a letter:
 ##
 ## `m`: the module. Then come a byte, 1 if loops look whether they should stop,
-## plus 2 if code counts its instructions; where its part of the heap ends,
+## plus 2 if code counts its instructions, plus 4 if it records how often each
+## part of it runs; where its part of the heap ends,
 ## eight bytes; and the module, up to the end of its code. Column 1 is where its part has what
 ## (`pkg.qbe.layout.Layout`), each a word of 32 bits and signed: the globals,
 ## the memories, the tables, the imported functions, and the start.
+## After them is how many counts the module's code has (`pkg.qbe.wasm`).
 ##
 ## `g`: the code between the functions and the engine (`pkg.qbe.glue`).
 ##
@@ -38,12 +40,12 @@ pub fn open(job: List[u8]) -> Open:
     let mut r = bytes_of(job)
     r.at = 1
     choices := r.u8()
-    let (epochs, counts) = (choices & 1 != 0, choices & 2 != 0)
+    let (epochs, counts, records) = (choices & 1 != 0, choices & 2 != 0, choices & 4 != 0)
     end := i64(r.fixed(8))
     module := read_module(&mut r)
     layout := layout_of(&module, end)
     uses := uses_of(&module, &mut r)
-    Open { f: new_func(box(Env { module, layout, uses, epochs, counts }), r) }
+    Open { f: new_func(box(Env { module, layout, uses, epochs, counts, records }), r) }
 
 pub struct Answer:
     pub words: List[u8]
@@ -58,6 +60,7 @@ impl Open:
             for place in part:
                 out.u32(u32(*place))
         out.u32(u32(layout.start))
+        out.len(self.f.env.uses.sites)
         out.done()
 
     ## How many functions the module imports, which are its first.
@@ -110,7 +113,7 @@ tests:
         # number 0, and has a parameter.
         assert_equal(
             words.slice(8, 24),
-            [1, 1, 0, 0, u8(words.len() / 4 - 2), 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0],
+            [1, 5, 0, 0, u8(words.len() / 4 - 2), 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0],
         )
         # Its last is what it returns, a temporary.
         assert_equal(words.slice(words.len() - 8, words.len() - 4), [0xEF, 0x23, 0, 0])

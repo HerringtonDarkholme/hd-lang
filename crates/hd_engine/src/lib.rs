@@ -41,7 +41,7 @@ mod trap;
 mod types;
 
 pub use call::{Func, TypedFunc, WasmParams, WasmResults};
-pub use code::Module;
+pub use code::{Module, counted};
 pub use engine::{
     CacheStore, Config, Engine, Inlining, InstanceAllocationStrategy, OptLevel,
     PoolingAllocationConfig, ProfilingStrategy,
