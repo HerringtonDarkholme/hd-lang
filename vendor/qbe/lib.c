@@ -123,7 +123,10 @@ compile(Fn *fn, FILE *outf)
 		filluse(fn);
 		fillalias(fn);
 	}
-	if (coalesce(fn) | (T.legal && T.legal(fn)))
+	n = coalesce(fn);
+	if (T.legal && T.legal(fn))
+		n = 1;
+	if (n)
 		filluse(fn);
 	filldom(fn);
 	check(fn);
@@ -150,8 +153,14 @@ compile(Fn *fn, FILE *outf)
 	fillcfg(fn);
 	filllive(fn);
 	fillloop(fn);
+	if (loopsplit(fn)) {
+		fillcfg(fn);
+		filllive(fn);
+		fillloop(fn);
+	}
 	fillcost(fn);
 	spill(fn);
+	phisplit(fn);
 	color(fn);
 	rega(fn);
 	fillcfg(fn);

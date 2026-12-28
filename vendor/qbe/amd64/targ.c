@@ -23,10 +23,7 @@ amd64_tied(int op)
 		return 2;
 	}
 	switch (amd64_vec[op].form) {
-	case FArg2:
-	case FShift:
-	case FBytes:
-	case FInsG:
+	case VArg2: case VShift: case VBytes: case VInsG:
 		return optab[op].commutes ? 1 : 2;
 	}
 	return 0;

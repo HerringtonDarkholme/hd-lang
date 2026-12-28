@@ -261,6 +261,7 @@ sel(Ins i, Num *tn, Fn *fn)
 {
 	Ref r0, r1, tmp[7];
 	int x, j, k, kc, sh, swap;
+	int64_t v;
 	Ins *i0, *i1;
 
 	if (rtype(i.to) == RTmp)
@@ -310,13 +311,18 @@ sel(Ins i, Num *tn, Fn *fn)
 		break;
 	case Oumulh:
 	case Osmulh:
+		if (rtype(i.arg[1]) == RCon) {
+			/* the multiplication overwrites %rax anyway */
+			r0 = i.arg[1];
+			i.arg[1] = i.arg[0];
+			i.arg[0] = r0;
+		}
 		emit(Ocopy, k, i.to, TMP(RDX), R);
 		emit(Ocopy, k, R, TMP(RAX), R);
 		r0 = i.arg[1];
 		if (rtype(r0) == RCon)
 			r0 = newtmp("isel", k, fn);
-		emit(i.op == Oumulh ? Oxumul : Oxsmul, k, R, r0, R);
-		emit(Ocopy, k, TMP(RDX), CON_Z, R);
+		emit(i.op == Oumulh ? Oxumul : Oxsmul, k, TMP(RDX), r0, R);
 		emit(Ocopy, k, TMP(RAX), i.arg[0], R);
 		fixarg(&curi->arg[0], k, curi, fn);
 		if (rtype(i.arg[1]) == RCon)
@@ -456,11 +462,15 @@ sel(Ins i, Num *tn, Fn *fn)
 	case Osalloc:
 	case Ocopy:
 	case Osub:
-		if (k == Kl && rtype(i.arg[0]) == RTmp && noimm(i.arg[1], fn)) {
-			/* the constant takes a register of its own,
-			 * which an add can overwrite */
+		if (KBASE(k) == 0 && rtype(i.arg[0]) == RTmp
+		&& rtype(i.arg[1]) == RCon
+		&& fn->con[i.arg[1].val].type == CBits
+		&& fn->con[i.arg[1].val].bits.i != INT32_MIN) {
+			/* an add can be a lea, and can overwrite the
+			 * register of a constant that takes one */
 			i.op = Oadd;
-			i.arg[1] = getcon(-(uint64_t)fn->con[i.arg[1].val].bits.i, fn);
+			v = -(uint64_t)fn->con[i.arg[1].val].bits.i;
+			i.arg[1] = getcon(k == Kw ? (int32_t)v : v, fn);
 		}
 		goto Emit;
 	case Oadd:
@@ -501,7 +511,7 @@ Emit:
 				k = argcls(&i, j);
 				if (rtype(i.arg[j]) == RCon
 				&& fn->con[i.arg[j].val].type != CVec && k != Kv
-				&& amd64_vec[i.op].form != FShift) {
+				&& amd64_vec[i.op].form != VShift) {
 					tmp[j] = i.arg[j];
 					i.arg[j] = newtmp("isel", k, fn);
 				}
@@ -512,7 +522,7 @@ Emit:
 				if (!req(tmp[j], R)) {
 					emit(Ocopy, argcls(&i, j), i.arg[j], tmp[j], R);
 					fixarg(&curi->arg[0], argcls(&i, j), curi, fn);
-				} else if (amd64_vec[i.op].form != FShift || j == 0)
+				} else if (amd64_vec[i.op].form != VShift || j == 0)
 					fixarg(&i1->arg[j], argcls(&i, j), i1, fn);
 			break;
 		}

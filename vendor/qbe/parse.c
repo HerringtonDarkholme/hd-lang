@@ -206,6 +206,7 @@ lexinit()
 
 	if (done)
 		return;
+	assert(Ntok <= USHRT_MAX);
 	for (i=0; i<Ntok; ++i)
 		if (kw(i)) {
 			h = hash(kw(i))*K >> M;
@@ -294,7 +295,7 @@ lex()
 		inp = end+1;
 		tokval.hi = strtoll(inp, &end, 10);
 		if (end == inp)
-			err("integer expected");
+			break;
 		inp = end;
 		return Tvec;
 	case '%':

@@ -202,9 +202,9 @@ vgrow_slow(void *vp, ulong len)
 	Vec *v;
 	void *v1;
 
-	memcpy(&v, vp, sizeof v); /* see vgrow() */
+	memcpy(&v, vp, sizeof v);
 	v--;
-	assert(v->mag == VMag);
+	assert(v+1 && v->mag == VMag);
 	v1 = vnew(len, v->esz, v->pool);
 	memcpy(v1, v+1, v->cap * v->esz);
 	vfree(v+1);
@@ -544,7 +544,8 @@ conhash(Con *c)
 static int
 coneq(Con *a, Con *b)
 {
-	return a->bits.i == b->bits.i && a->type == b->type && a->hi == b->hi
+	return a->bits.i == b->bits.i && a->type == b->type
+		&& a->hi == b->hi
 		&& symeq(a->sym, b->sym);
 }
 

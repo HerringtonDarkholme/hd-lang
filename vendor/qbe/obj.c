@@ -506,7 +506,7 @@ objpool(int n, bits v, bits hi, int size)
 	align(QBE_RODATA, size);
 	p = need(b, size);
 	for (i=0; i<size; i++)
-		p[i] = (i < 8 ? v : hi) >> 8*(i%8);
+		p[i] = (i < 8 ? v : hi) >> 8*(i&7);
 	define(objconst(n), QBE_RODATA, b->n, size, 0);
 	b->n += size;
 }

@@ -21,8 +21,8 @@
 #endif
 
 typedef unsigned char uchar;
-typedef signed char schar;
 typedef unsigned short ushort;
+typedef signed char schar;
 typedef unsigned int uint;
 typedef unsigned long ulong;
 typedef unsigned long long bits;
@@ -71,7 +71,7 @@ struct Target {
 	bits (*retregs)(Ref, int[2]);
 	bits (*argregs)(Ref, int[2]);
 	int (*memargs)(int);
-	int (*legal)(Fn *); /* expand what isel does not take */
+	int (*legal)(Fn *); /* expand what isel does not take, if any */
 	int (*tied)(int); /* 1: the result takes the register of an
 	                   * argument, 2: of the first; can be 0 */
 	void (*abi0)(Fn *);
@@ -311,9 +311,9 @@ struct Blk {
 	int *phiseg, *inseg;
 	int nlive[2];
 	int loop;
+	char cold; /* seldom runs: laid out last */
 	char hascall;
 	char loopcall;       /* header of a loop with a call */
-	char cold; /* seldom runs: laid out last */
 	char *name;
 };
 
@@ -586,10 +586,10 @@ vgrow(void *vp, ulong len)
 {
 	Vec *v;
 
-	memcpy(&v, vp, sizeof v); /* a pointer of any type */
-	assert(v);
+	/* the pointer has another type, and this is inlined */
+	memcpy(&v, vp, sizeof v);
 	v--;
-	assert(v->mag == VMag);
+	assert(v + 1 && v->mag == VMag);
 	if (v->cap >= len)
 		return;
 	vgrow_slow(vp, len);
@@ -881,6 +881,10 @@ void spill(Fn *);
 
 /* color.c */
 void color(Fn *);
+
+/* split.c */
+int loopsplit(Fn *);
+void phisplit(Fn *);
 
 /* rega.c */
 void rega(Fn *);

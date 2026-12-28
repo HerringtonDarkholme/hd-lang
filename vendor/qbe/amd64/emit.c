@@ -250,7 +250,7 @@ getarg(char c, Ins *i)
 
 static void emitins(Ins, E *);
 static Tpl omaptpl[sizeof omap / sizeof omap[0]][NCls];
-static Tpl cmovtpl[NCmp][2][4];
+static Tpl cmovtpl[NCmp][2][NCls];
 
 static void
 emitcopy(Ref r1, Ref r2, int k, E *e)
@@ -420,7 +420,6 @@ Next:
 
 /* a line without operands of the function */
 #define emits(s, e) emitf(s, &(Ins){.op = Onop}, e)
-
 static Ref
 tmpcon(int64_t v, E *e)
 {
@@ -903,12 +902,19 @@ emitblks(E *e, int *rclob, int nclr)
 				emitalign(e);
 			emitlbl(b, e);
 		}
-		/* an add can be a lea if the flags it sets are not used */
+		/* an add can be a lea, and a 0 an xor, if the flags
+		 * are not used */
 		live = b->jmp.type >= Jjf && b->jmp.type <= Jjf1;
 		for (i=&b->ins[b->nins]; i!=b->ins;) {
 			i--;
 			if (i->op == Oadd && KBASE(i->cls) == 0 && !live)
 				i->op = Olea;
+			if (i->op == Ocopy && KBASE(i->cls) == 0 && !live)
+			if (isreg(i->to) && rtype(i->arg[0]) == RCon
+			&& fn->con[i->arg[0].val].type == CBits
+			&& fn->con[i->arg[0].val].bits.i == 0)
+				*i = (Ins){.op = Oxor, .cls = Kw,
+					.to = i->to, .arg = {i->to, i->to}};
 			if (INRANGE(i->op, Oflag, Oflag1) || isxsel(i->op))
 				live = 1;
 			else if (amd64_op[i->op].zflag || i->op == Ocall)

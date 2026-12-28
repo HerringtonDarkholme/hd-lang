@@ -383,57 +383,101 @@ cmplast(Fn *fn)
 	return moved;
 }
 
-/* block order: loops test at the bottom, and blocks that trap go last */
+/* Block order.
+ *
+ * A block is followed by the successor it reaches most often, if all ways
+ * into that one from above are placed already, or else by the next block in
+ * reverse postorder. A loop that starts with a test and ends in a jump to it
+ * has the test moved to its end, which saves the jump in each iteration, and
+ * the block after the loop follows the test. What traps goes last. These are
+ * the rules of LLVM's block placement, with the loop depth as the only
+ * estimate of frequency. Linear in the size of the function.
+ */
+enum { Placed = 1, Test = 2, Back = 4, Cold = 8 };
+
+/* can s follow b? */
+static int
+follows(Blk *b, Blk *s, char *st, int out)
+{
+	uint p;
+
+	if (!s || st[s->id] & (Placed | Test | Cold))
+		return 0;
+	if (s->loop < b->loop && !out)
+		return 0;
+	for (p=0; p<s->npred; p++)
+		if (s->pred[p]->id < s->id && !(st[s->pred[p]->id] & Placed))
+			return 0;
+	return 1;
+}
+
 void
 hdlayout(Fn *fn)
 {
 	Blk **o, *b, *h;
-	char *done;
-	uint n, k, m;
+	char *st;
+	uint n, k, m, next;
+	int f1, f2;
 
+	fillloop(fn);
 	o = emalloc(fn->nblk * sizeof o[0]);
-	done = emalloc(fn->nblk);
+	st = emalloc(fn->nblk);
 	/* rpo[n]->id == n here */
-	for (n=0; n<fn->nblk; n++)
-		done[n] = 0;
-	/* mark headers to move: H tests and leaves, B jumps back to it */
+	for (n=fn->nblk; n-->0;) {
+		b = fn->rpo[n];
+		if (b->jmp.type == Jhlt || b->cold)
+			st[n] |= Cold;
+		else if (b->s1 && b->s1->id > n && st[b->s1->id] & Cold
+		&& (!b->s2 || (b->s2->id > n && st[b->s2->id] & Cold)))
+			st[n] |= Cold;
+	}
+	st[0] &= ~Cold;
 	for (n=1; n<fn->nblk; n++) {
 		b = fn->rpo[n];
 		h = b->s1;
-		if (b->jmp.type == Jjmp && h && h->id <= n && h->id > 0
-		&& h->s2 && h != b && done[h->id] == 0
+		if (b->jmp.type == Jjmp && h->id <= n && h->id > 0
+		&& h->s2 && h != b && !(st[h->id] & (Test | Cold))
 		&& (h->s1->id > n || h->s2->id > n)) {
-			done[h->id] = 2;
-			b->visit = -2u;
-		} else
-			b->visit = 0;
+			st[h->id] |= Test;
+			st[n] |= Back;
+		}
 	}
 	k = 0;
 	for (m=0; m<2; m++)
-		for (n=0; n<fn->nblk; n++) {
-			b = fn->rpo[n];
-			if (done[n] == 2 || done[n] == 1)
+		for (next=0; next<fn->nblk;) {
+			if (st[next] & (Placed | Test)
+			|| (m == 0 && st[next] & Cold)) {
+				next++;
 				continue;
-			if (m == 0 && (b->jmp.type == Jhlt || b->cold) && n > 0)
-				continue;
-			o[k++] = b;
-			done[n] = 1;
-			while (n > 0 && b->visit == -2u && done[b->s1->id] == 2) {
-				h = b->s1;
-				done[h->id] = 1;
-				o[k++] = h;
-				b = h;
-				if (b->jmp.type != Jjmp)
-					break;
+			}
+			for (b=fn->rpo[next]; b;) {
+				o[k++] = b;
+				st[b->id] |= Placed;
+				if (st[b->id] & Back && st[b->s1->id] & Test) {
+					b = b->s1;
+					st[b->id] &= ~Test;
+					continue;
+				}
+				while (next < fn->nblk && (st[next] & (Placed | Test)
+				|| (m == 0 && st[next] & Cold)))
+					next++;
+				/* leave the loop when it is all placed */
+				n = next == fn->nblk || fn->rpo[next]->loop < b->loop;
+				f1 = follows(b, b->s1, st, n);
+				f2 = follows(b, b->s2, st, n);
+				if (f1 && f2)
+					f1 = b->s1->loop > b->s2->loop
+						|| (b->s1->loop == b->s2->loop
+						 && b->s1->id < b->s2->id);
+				b = f1 ? b->s1 : f2 ? b->s2 : 0;
 			}
 		}
-	if (k == fn->nblk)
-		for (n=0; n<k; n++) {
-			fn->rpo[n] = o[n];
-			o[n]->id = n;
-		}
-	else
+	if (k != fn->nblk)
 		die("layout");
+	for (n=0; n<k; n++) {
+		fn->rpo[n] = o[n];
+		o[n]->id = n;
+	}
 	free(o);
-	free(done);
+	free(st);
 }

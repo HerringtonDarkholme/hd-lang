@@ -6,7 +6,7 @@
  * instruction into ones that are, before GVN and GCM, so that what
  * the parts share is computed once and leaves loops, as LLVM's
  * vector legalization and Cranelift's x64 lowering rules do.
- * amd64_emitvec() writes what is left, by the table of vec.h.
+ * amd64_emitvec() prints what is left, by the table of vec.h.
  *
  * It takes SSE4.2, and is linear in the instructions.
  */
@@ -456,6 +456,10 @@ legal(Lg *l, Ins *i)
 			break;
 		}
 		return 0;
+	case Ouwtof:
+		/* the extension often is no instruction */
+		op(l, Osltof, k, op(l, Oextuw, Kl, a, R, 0), R, 0);
+		break;
 	case Ofabs:
 		w = k == Ks ? 5 : 6;
 		op(l, Ovand, k, fcon(l, k, a), splat(l, w, BIT((1<<w)-1) - 1), 0);
@@ -787,8 +791,8 @@ satconv(Lg *l, Blk *b, Ins *i, Ins *ie)
 
 	slow = newblk();
 	next = newblk();
-	slow->name = objmode ? b->name : strf(PFn, "%s.sat", b->name);
-	next->name = objmode ? b->name : strf(PFn, "%s.cnv", b->name);
+	slow->name = strf(PFn, "%s.sat", b->name);
+	next->name = strf(PFn, "%s.cnv", b->name);
 	slow->cold = 1;
 	next->cold = b->cold;
 	next->jmp = b->jmp;
@@ -855,8 +859,13 @@ satconv(Lg *l, Blk *b, Ins *i, Ins *ie)
 	return next;
 }
 
-/* requires rpo; breaks use, and the cfg's analyses if it adds blocks;
- * returns 0 if it changed nothing */
+/* requires rpo; breaks use, and the cfg's analyses if it adds blocks */
+static int
+expands(int op)
+{
+	return INRANGE(op, Ofabs, Ovtruncd) || op == Ouwtof;
+}
+
 int
 amd64_legal(Fn *fn)
 {
@@ -869,7 +878,7 @@ amd64_legal(Fn *fn)
 	nblk = fn->nblk;
 	for (n=0; n<nblk; n++)
 		for (b=fn->rpo[n], i=b->ins; i<&b->ins[b->nins]; i++)
-			if (INRANGE(i->op, Ofabs, Ovtruncd))
+			if (expands(i->op))
 				goto Found;
 	return 0;
 Found:
@@ -891,7 +900,7 @@ Found:
 				vfree(l->ins);
 				goto Again;
 			}
-			if (!INRANGE(i->op, Ofabs, Ovtruncd) || !legal(l, i))
+			if (!expands(i->op) || !legal(l, i))
 				addins(&l->ins, &l->nins, i);
 			assert(l->nins > n0);
 			l->ins[l->nins-1].to = i->to;
@@ -943,39 +952,84 @@ gpr(int r, int wide)
 	return n[r][wide];
 }
 
-static void
-movaps(int x, int r, FILE *f)
-{
-	if (objmode)
-		amd64_encxmm(0, 0x28, x, r);
-	else
-		fprintf(f, "\tmovaps %s, %s\n", xmm(x), xmm(r));
-}
-
 /* a vector constant to register r */
 void
 amd64_emitvcon(Con *c, int r, FILE *f)
 {
-	int n;
-
-	if (c->type != CVec || (c->bits.i == 0 && c->hi == 0)) {
-		if (objmode)
-			amd64_encxmm(0x66, 0xEF, r, r);
+	if (objmode) {
+		if (c->type != CVec || (c->bits.i == 0 && c->hi == 0))
+			amd64_encvec(0x66, 0, 1, 0xEF, r, r, 0, -1);
+		else if (c->bits.i == -1 && c->hi == -1)
+			amd64_encvec(0x66, 0, 1, 0x76, r, r, 0, -1);
 		else
-			fprintf(f, "\tpxor %s, %s\n", xmm(r), xmm(r));
-	} else if (c->bits.i == -1 && c->hi == -1) {
-		if (objmode)
-			amd64_encxmm(0x66, 0x76, r, r);
-		else
-			fprintf(f, "\tpcmpeqd %s, %s\n", xmm(r), xmm(r));
-	} else {
-		n = stashvec(c->bits.i, c->hi);
-		if (objmode)
-			amd64_encrip(0, 0, 1, 0x28, r, QBE_PC32, objconst(n));
-		else
-			fprintf(f, "\tmovaps %sfp%d(%%rip), %s\n",
-				T.asloc, n, xmm(r));
+			amd64_encvec(0, 0, 1, 0x28, r, -1,
+				objconst(stashvec(c->bits.i, c->hi)), -1);
+		return;
 	}
+	if (c->type != CVec || (c->bits.i == 0 && c->hi == 0))
+		fprintf(f, "\tpxor %s, %s\n", xmm(r), xmm(r));
+	else if (c->bits.i == -1 && c->hi == -1)
+		fprintf(f, "\tpcmpeqd %s, %s\n", xmm(r), xmm(r));
+	else
+		fprintf(f, "\tmovaps %sfp%d(%%rip), %s\n", T.asloc,
+			stashvec(c->bits.i, c->hi), xmm(r));
+}
+
+static void
+move(int r0, int r1, FILE *f)
+{
+	if (objmode)
+		amd64_encvec(0, 0, 1, 0x28, r1, r0, 0, -1);
+	else
+		fprintf(f, "\tmovaps %s, %s\n", xmm(r0), xmm(r1));
+}
+
+/* the bytes of an instruction whose first argument is in place */
+static void
+encvec(const Amd64Vec *v, Ins *i, int wide, Fn *fn)
+{
+	static const uchar pfx[][2] = {
+		[P66] = {0x66, 0x66}, [PF3] = {0xF3, 0xF3},
+		[PF2] = {0xF2, 0xF2}, [PS] = {0xF3, 0}, [PD] = {0xF2, 0x66},
+	};
+	Con *c;
+	Ref rm;
+	int reg, imm, sym;
+
+	reg = i->to.val;
+	imm = v->imm == NI ? -1 : v->imm == II ? (int)i->imm : (int)v->imm;
+	switch (v->form) {
+	case VShift:
+		if (rtype(i->arg[1]) != RCon) {
+			rm = i->arg[1];
+			break;
+		}
+		imm = fn->con[i->arg[1].val].bits.i & 0xFF;
+		/* fall through */
+	case VBytes:
+		amd64_encvec(0x66, 0, v->map, v->opc2, XMM0 + v->ext,
+			reg, 0, imm);
+		return;
+	case VToRm:
+		reg = i->arg[0].val;
+		rm = i->to;
+		break;
+	case VArg2:
+	case VInsG:
+		rm = i->arg[1];
+		break;
+	default:
+		rm = i->arg[0];
+	}
+	sym = 0;
+	if (rtype(rm) == RCon) {
+		c = &fn->con[rm.val];
+		assert(c->type == CVec);
+		sym = objconst(stashvec(c->bits.i, c->hi));
+	}
+	/* round has its class in the opcode */
+	amd64_encvec(v->map == 3 ? 0x66 : pfx[v->pfx][i->cls == Kv], wide, v->map, v->opc, reg,
+		rtype(rm) == RCon ? -1 : (int)rm.val, sym, imm);
 }
 
 static void
@@ -1003,8 +1057,8 @@ amd64_emitvec(Ins i, Fn *fn, FILE *f)
 	int wide, two;
 
 	v = &amd64_vec[i.op];
-	two = v->form == FArg2 || v->form == FShift
-		|| v->form == FBytes || v->form == FInsG;
+	two = v->form == VArg2 || v->form == VShift
+		|| v->form == VBytes || v->form == VInsG;
 	if (two && !req(i.arg[0], i.to)) {
 		if (req(i.arg[1], i.to)) {
 			if (optab[i.op].commutes) {
@@ -1012,27 +1066,23 @@ amd64_emitvec(Ins i, Fn *fn, FILE *f)
 				i.arg[0] = i.arg[1];
 				i.arg[1] = r;
 			} else {
-				movaps(i.to.val, XMM15, f);
+				move(i.to.val, XMM15, f);
 				i.arg[1] = TMP(XMM15);
 			}
 		}
 		if (rtype(i.arg[0]) == RCon)
 			amd64_emitvcon(&fn->con[i.arg[0].val], i.to.val, f);
 		else if (!req(i.arg[0], i.to))
-			movaps(i.arg[0].val, i.to.val, f);
+			move(i.arg[0].val, i.to.val, f);
 	}
-	if (v->form == FToG || v->form == FToRm)
+	if (v->form == VToG || v->form == VToRm)
 	if (rtype(i.arg[0]) == RCon) {
 		amd64_emitvcon(&fn->con[i.arg[0].val], XMM15, f);
 		i.arg[0] = TMP(XMM15);
 	}
 	wide = i.op == Oxmovq || i.op == Ovins64 || i.op == Ovget64;
 	if (objmode) {
-		if (v->form == FToRm)
-			amd64_encvec(v, i.cls, i.imm, i.arg[0].val, i.to, wide, fn);
-		else
-			amd64_encvec(v, i.cls, i.imm, i.to.val,
-				i.arg[two && v->form != FBytes], wide, fn);
+		encvec(v, &i, wide, fn);
 		return;
 	}
 	fprintf(f, "\t%s", v->name);
@@ -1042,13 +1092,13 @@ amd64_emitvec(Ins i, Fn *fn, FILE *f)
 	fputc(' ', f);
 	if (v->imm != NI)
 		fprintf(f, "$%d", v->imm == II ? (int)i.imm : (int)v->imm);
-	if (v->imm != NI && v->form != FBytes)
+	if (v->imm != NI && v->form != VBytes)
 		fputs(", ", f);
 	switch (v->form) {
-	case FArg1:
+	case VArg1:
 		arg(i.arg[0], fn, f);
 		break;
-	case FShift:
+	case VShift:
 		if (rtype(i.arg[1]) == RCon) {
 			c = &fn->con[i.arg[1].val];
 			assert(c->type == CBits);
@@ -1056,17 +1106,17 @@ amd64_emitvec(Ins i, Fn *fn, FILE *f)
 			break;
 		}
 		/* fall through */
-	case FArg2:
+	case VArg2:
 		arg(i.arg[1], fn, f);
 		break;
-	case FInsG:
+	case VInsG:
 		fputs(gpr(i.arg[1].val, wide), f);
 		break;
-	case FFromG:
+	case VFromG:
 		fputs(gpr(i.arg[0].val, wide), f);
 		break;
-	case FToG:
-	case FToRm:
+	case VToG:
+	case VToRm:
 		arg(i.arg[0], fn, f);
 		fprintf(f, ", %s\n", gpr(i.to.val, wide));
 		return;

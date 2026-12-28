@@ -21,7 +21,7 @@ enum Form {
 	FRm,   /* same, with the size of the suffix */
 	FImul,
 	FUn,   /* op r/m, group opc of f7 */
-	FRot,
+	FShift,
 	FXchg,
 	FPush,
 	FPop,
@@ -40,6 +40,7 @@ struct Mn {
 	uchar pfx;  /* 66, f2 or f3 */
 	uchar map;  /* 0: one byte, 1: 0f, 2: 0f 38, 3: 0f 3a */
 	uchar opc;
+	uchar ext;  /* the reg field, or a second opcode */
 	uchar sz;   /* size of the r/m operand: 1, 2, 4, 8 */
 	uchar w;    /* rex.w */
 };
@@ -54,8 +55,8 @@ static const Mn mns[] = {
 	{"imul", FImul}, {"xchg", FXchg},
 	{"neg", FUn, .opc=3}, {"mul", FUn, .opc=4},
 	{"div", FUn, .opc=6}, {"idiv", FUn, .opc=7},
-	{"rol", FRot, .opc=0}, {"ror", FRot, .opc=1},
-	{"shl", FRot, .opc=4}, {"shr", FRot, .opc=5}, {"sar", FRot, .opc=7},
+	{"rol", FShift, .opc=0}, {"ror", FShift, .opc=1},
+	{"shl", FShift, .opc=4}, {"shr", FShift, .opc=5}, {"sar", FShift, .opc=7},
 	{"pushq", FPush}, {"popq", FPop},
 	{"callq", FCall},
 	{"cltd", FLit, .opc=0x99}, {"cqto", FLit, .opc=0x99, .w=1},
@@ -203,7 +204,7 @@ hole(char *s, TOpd *o, int k)
 void
 amd64_mktpl(Tpl *t0, char *s, int k)
 {
-	static char *clstoa[NCls] = {"l", "q", "ss", "sd", "ups"};
+	static char *clstoa[] = {"l", "q", "ss", "sd", "ups"};
 	static atomic_flag lock = ATOMIC_FLAG_INIT;
 	char name[32], *p;
 	TIns *ti;
@@ -712,7 +713,7 @@ encins(TIns *t, Ins *i, E *e)
 		c.opc = 0xf7;
 		encode(&c, m->opc, d);
 		break;
-	case FRot:
+	case FShift:
 		if (s->k == XImm && (s->v & 0xff) == 1)
 			c.opc = 0xd1;
 		else if (s->k == XImm) {
@@ -810,10 +811,28 @@ amd64_encsym(int opc, Con *c)
 		die("invalid call argument");
 }
 
-static uint
-hwreg(int r)
+/* one of the instructions of vec.h, with a register or with constant
+ * sym of the pool as its r/m operand; the immediate is imm, or none if
+ * that is negative */
+void
+amd64_encvec(int pfx, int w, int map, int opc, int reg, int rm, uint32_t sym, int imm)
 {
-	return r >= XMM0 ? r - XMM0 : regno[r];
+	Enc c;
+	Opd x;
+
+	c = (Enc){.pfx = pfx, .w = w, .map = map, .opc = opc};
+	if (imm >= 0) {
+		c.nimm = 1;
+		c.imm = imm;
+	}
+	x = (Opd){.k = XMem, .base = -2, .index = -1, .rel = QBE_PC32, .sym = sym};
+	if (rm >= 0)
+		regopd(&x, rm);
+	if (reg >= XMM0)
+		reg -= XMM0;
+	else if (reg > 0)
+		reg = regno[reg];
+	encode(&c, reg, &x);
 }
 
 /* op sym(%rip), r with the given relocation */
@@ -825,71 +844,5 @@ amd64_encrip(int pfx, int w, int map, int opc, int r, int rel, uint32_t sym)
 
 	c = (Enc){.pfx = pfx, .w = w, .map = map, .opc = opc};
 	x = (Opd){.k = XMem, .base = -2, .index = -1, .rel = rel, .sym = sym};
-	encode(&c, hwreg(r), &x);
-}
-
-/* the operation of row v of vec.h: rm is a register or a vector
- * constant, r the other register, and wide says that a general one
- * has 64 bits */
-void
-amd64_encvec(const Amd64Vec *v, int cls, int imm, int r, Ref rm, int wide,
-	Fn *fn)
-{
-	static const uchar pfx[] = {
-		[P0] = 0, [P66] = 0x66, [PF3] = 0xf3, [PF2] = 0xf2,
-	};
-	Con *con;
-	Enc c;
-	Opd x;
-	uint reg;
-
-	c = (Enc){.map = v->map, .opc = v->opc, .w = wide};
-	if (v->pfx < PS)
-		c.pfx = pfx[v->pfx];
-	else if (v->map == 3) {
-		/* roundps, roundpd, roundss, roundsd */
-		c.pfx = 0x66;
-		c.opc += cls == Kv ? 0 : 2;
-	} else if (v->pfx == PS)
-		c.pfx = cls == Kv ? 0 : 0xf3;
-	else
-		c.pfx = cls == Kv ? 0x66 : 0xf2;
-	if (v->imm != NI) {
-		c.nimm = 1;
-		c.imm = v->imm == II ? imm : (int)v->imm;
-	}
-	reg = hwreg(r);
-	x = (Opd){.k = XReg, .index = -1};
-	if (rtype(rm) == RCon) {
-		con = &fn->con[rm.val];
-		if (con->type == CBits) {
-			/* a shift */
-			c.opc = v->opc2;
-			c.nimm = 1;
-			c.imm = con->bits.i;
-			x.r = reg;
-			reg = v->ext;
-		} else {
-			x.k = XMem;
-			x.base = -2;
-			x.rel = QBE_PC32;
-			x.sym = objconst(stashvec(con->bits.i, con->hi));
-		}
-	} else if (v->form == FBytes) {
-		c.opc = v->opc2;
-		x.r = reg;
-		reg = v->ext;
-	} else
-		x.r = hwreg(rm.val);
-	encode(&c, reg, &x);
-}
-
-/* op x, r without an immediate, on xmm registers */
-void
-amd64_encxmm(int pfx, int opc, int x, int r)
-{
-	Enc c;
-
-	c = (Enc){.pfx = pfx, .map = 1, .opc = opc};
-	encode(&c, hwreg(r), &(Opd){.k = XXmm, .r = hwreg(x), .index = -1});
+	encode(&c, r >= XMM0 ? r - XMM0 : regno[r], &x);
 }
