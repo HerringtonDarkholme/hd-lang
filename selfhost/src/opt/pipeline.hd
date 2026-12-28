@@ -1,8 +1,10 @@
 ## The pipelines, one per engine target and level, and the body passes'
-## decisions for collection.
+## decisions for collection: a port of `hd_driver::opt::passes`.
 use std.testing.{assert, assert_equal}
 
+use pkg.hash.xxh3.Hash128
 use pkg.mono.plan.{BodyPlan, Source}
+use pkg.hash.stable.stable
 use pkg.opt.sroa.ColdSpill
 use pkg.opt.value_flow.{ValueFlow, closures, value_flow}
 use pkg.tir.body.{Body, KIND_FN, L_ASSIGNED, L_PARAM, L_READ, READ_COPY}
@@ -60,16 +62,38 @@ pub struct Knobs:
     ## address.
     pub cold_spill: ColdSpill = .Off
 
+impl Knobs:
+    ## The knobs as a key hashes them.
+    pub fn words(&self) -> List[u32]:
+        spill := match self.cold_spill:
+            .Off => 0u32
+            .On => 1
+            .LowPressure => 2
+        [self.max_insts, self.max_depth, spill]
+
 ## What a pipeline runs, and its knobs.
 pub struct Pipeline:
-    ## A label for messages.
+    ## A label for messages; not content, so never hashed.
     pub name: string
     pub flags: u32
     pub knobs: Knobs = Knobs {}
 
+# The version of what the passes decide.
+let VERSION: u32 = 1
+
 impl Pipeline:
     pub fn has(&self, flag: u32) -> bool:
         self.flags & flag != 0
+
+    ## The pipeline's key: its flags and knobs, never its name or target, so
+    ## pipelines of equal content share every cache entry.
+    pub fn key(&self) -> Hash128:
+        let mut h = stable("pipeline")
+        h.u32(VERSION)
+        h.u32(self.flags)
+        for w in &self.knobs.words():
+            h.u32(*w)
+        h.finish()
 
     ## How many specialized instances may nest in a build that plans.
     pub fn spec_depth(&self) -> u32:
@@ -196,6 +220,18 @@ fn closure_spec(
                 out.carry.push((u32(i), listed))
 
 tests:
+    it("makes a key of the flags and knobs, not the name"):
+        base := pipeline(false, true)
+        let mut other = pipeline(false, true)
+        other.name = "other"
+        assert(base.key() == other.key())
+        other.knobs.max_insts = 128
+        wider := other.key()
+        assert(wider != base.key())
+        other.flags = other.flags | F_INLINE_COUNTS
+        assert(other.key() != base.key() && other.key() != wider)
+        assert(pipeline(false, false).key() != base.key())
+
     it("specializes only in the optimized pipelines"):
         for wasmtime in [false, true]:
             assert_equal(pipeline(wasmtime, false).spec_depth(), 0)

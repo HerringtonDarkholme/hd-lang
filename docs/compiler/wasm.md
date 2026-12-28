@@ -1,6 +1,6 @@
 # Wasm Emission And Runtime
 
-The compiler has one code generator, `selfhost/src/emit`. It emits scalar
+The compiler has one code generator, `hd_driver::wasm`. It emits scalar
 Wasm functions over an exchange memory and a reference-counted heap.
 Node, browsers and Wasmtime execute this same representation; there is
 no backend selector. A REPL session is a base module
@@ -96,7 +96,7 @@ inside a branch arm, and the first call after a control instruction,
 writes its own anchor: an arm the optimizer folds away takes only its own
 calls' rows. An instruction the ownership passes add before a statement
 takes the anchor of an instruction at its source position, in that
-statement's inlined frame (`selfhost/src/tir/splice.hd`), so a check it emits
+statement's inlined frame (`hd_driver::tir::own::splice`), so a check it emits
 names that statement's line; one at a block's end keeps none.
 
 ## 14. Suspension Lowering
@@ -232,8 +232,8 @@ what the spec names as intrinsic or what only it can build.
 | `selfhost/src/emit/rt` | the functions the link generates, each `rt:name` below: the entry wrapper, panic stubs, the exchange-buffer copies, the host provider stubs, object headers, iterative release glue, and each count shim's code |
 | `selfhost/src/emit/rt/{frame,task,wake}.hd` | frame constructors, waker nodes, polling and cancellation kernels (§23.21) |
 | `hd_driver/src/link.rs` | the host of that call: the store's entries, the bodies, and the other instances of the stage |
-| `crates/hd_driver/src/wasm` | the module as the compiler sees it: its features, what a REPL session keeps of it, its origins and its count audit |
-| code generation | `selfhost/src/emit` is the sole code generator; commands have no backend-selection flag |
+| the crate `crates/hd_driver/src/wasm` | the module as the compiler sees it: its features, what a REPL session keeps of it, its origins and its count audit |
+| code generation | `hd_driver::wasm` is the sole code generator; commands have no backend-selection flag |
 | conformance | both tiers build every case with the linear backend; `HD_CONFORMANCE_CHECKED=1` builds them in checked mode |
 | memory intrinsics: load, store, grow, copy, fill | the privileged std module `std.rt.memory`: plain hd declarations whose bodies are `@intrinsic` |
 | the allocator | hd in `std.rt.alloc`, over `std.rt.memory` |
@@ -811,7 +811,7 @@ String operations are emitted by `selfhost/src/emit/text.hd` and runtime helpers
 
 ### 23.16 Counted Values And Cleanup
 
-The ownership passes (`selfhost/src/own`, docs/compiler/tir-v2.md, "The
+The ownership passes (`hd_driver::tir::own`, docs/compiler/tir-v2.md, "The
 ownership passes") decide every count of a body; `selfhost/src/emit/own.hd` lowers
 their decisions and decides none itself. A count of one address is a
 count call; any other count calls its type's retain or release shim, a
@@ -2766,7 +2766,7 @@ the value, not the address of a local, so the local needs no frame slot
 declared signatures do not change. A promoted call is release only, and
 dev builds keep the address at a call; the inliner's by-value binding
 (below) runs in every build. The optimized pipeline declares the step `ArgPromote`
-(`selfhost/src/opt/steps.hd`), which a link reads as `F_ARG_PROMOTE`.
+(`hd_driver::opt::steps`), which a link reads as `F_ARG_PROMOTE`.
 
 - **Which referents.** `promotable_referent` (`selfhost/src/layout/facts.hd`): a thin,
   read-only reference to a value held in locals with no counted leaf and
@@ -2839,7 +2839,7 @@ dev builds keep the address at a call; the inliner's by-value binding
   `build(n).len()` for a `len(&self)` on `string`. A dev build copies
   hinted `&self` readers as it copies hinted `self` ones. Once no
   capture, `Ref` or run-time loan of the caller's local is left, the
-  copy clears its captured flags (`settle_captures` in `selfhost/src/tir/captures.hd`), so
+  copy clears its captured flags (`hd_driver::tir::inline::settle_captures`), so
   the passes and the list emitter treat it as a local only its
   instructions change.
   For a referent with counted parts the argument may also be a `Ref` of
@@ -2853,8 +2853,8 @@ dev builds keep the address at a call; the inliner's by-value binding
   (`selfhost/src/own/writes.hd`, an intrinsic's declaration for a call: the
   inliner may run before the callees' summaries). A temporary such a
   copy binds (`Text(*self).size()`) forwards the borrow of the place it
-  was read from to the copy's `self` (the forwarding locals of
-  `selfhost/src/own/forwards.hd`); the emitter's `loan_locals` follow the read to that borrow.
+  was read from to the copy's `self` (`hd_driver::tir::own::borrow`'s forwarding
+  locals); the emitter's `loan_locals` follow the read to that borrow.
 
 ### 23.41 Stored Units
 

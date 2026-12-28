@@ -14,14 +14,14 @@ for its imports and header, and parsed on demand into a green tree
 (`hd_base::syntax`). `selfhost/src/modules` maps files to modules, units and packages.
 The front stage's resolver (`selfhost/src/resolve`) builds each unit's
 interface: names, signatures, impl tables and content hashes, which
-`hd_driver::iface` holds for the driver. The checker (hd code in `selfhost/src/check`) checks each module's bodies against
+`hd_driver::iface` holds for the Rust stages. The checker (hd code in `selfhost/src/check`) checks each module's bodies against
 those interfaces and emits one typed IR (TIR, `hd_driver::tir`) per body; the
 driver's `Coherence` and `InitOrder` tasks add the overlap and
 initialization-order results. For a program, `selfhost/src/mono` collects the
 reachable instances from the TIR, with the body passes of the pipeline
-that `selfhost/src/opt/pipeline.hd` picks by engine target and level. The driver then instantiates
+`hd_driver::opt` picks by engine target and level. The driver then instantiates
 each instance's body and runs the folds, the inliner and the ownership
-passes on it, and `selfhost/src/emit` and `selfhost/src/link` emit and link one RC-managed Wasm module.
+passes on it, and `hd_driver::wasm` emits and links one RC-managed Wasm module.
 The CLI runs it on V8 through Node (`host/*.ts`), or in process on
 wasmtime (`hd_run_wasmtime`) when built with the `wasmtime` feature. Every stage boundary goes through the caller's cache store.
 
@@ -66,9 +66,9 @@ Back half:
 
 - `selfhost/src/mono`: reachable-instance collection and monomorphization.
   [Back half](back-half.md#13-monomorphization-and-merging)
-- `selfhost/src/opt`: the pipelines by engine target and level, the body
-  passes they plan and the whole-program analyses; the inliner is
-  `selfhost/src/inline`. [Optimizer](optimizer.md)
+- `hd_driver::opt`: the pipelines keyed by (engine target, level). The body
+  passes they plan, the inliner and the whole-program analyses are
+  `selfhost/src/opt`. [Optimizer](optimizer.md)
 - `hd_driver::wasm`: the engine's features and what tools read of a module.
   Emission and linking are `selfhost/src/emit` and `selfhost/src/link`.
   [Wasm](wasm.md)

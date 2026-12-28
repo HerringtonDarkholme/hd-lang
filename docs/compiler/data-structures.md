@@ -672,7 +672,7 @@ the entry's bytes and the TIR hash are run-independent.
 under its item's path hash, so `Collect` decodes only the bodies it
 reaches.
 
-**Shared store queries.** `selfhost/src/tir/stores.hd` answers "which value does
+**Shared store queries.** `hd_driver::tir::stores` answers "which value does
 this local or field hold here" for every pass:
 - `LocalStores` gives each local's stores, and the unique one if there is one.
 - `FieldStores::reaching` gives the store that reaches a field read of an

@@ -210,7 +210,7 @@ The passes write these; the checker writes none but the pointer loans.
 | `Box` | a: local, b: a box word | makes local a's cell where its scope starts (`own::storage::boxes`) |
 | `LoanBegin`, `LoanClose` | a: the loan's site or `LoanBegin` | run-time pointer loans, which the checker places from its lifetime regions (`selfhost/src/tir/loans.hd`; docs/compiler/ownership.md) |
 | `LoanEnd` | a: place | ends the pointer loans a whole value or local holds, with no release: the `Drop` of a value that holds only references that can own nothing (`own/loan_ends.hd`) |
-| `OwnLoans` | a: place of a counter local | a use of the own-loan counter a closure shares (`selfhost/src/own/share_counters.hd`) |
+| `OwnLoans` | a: place of a counter local | a use of the own-loan counter a closure shares (`own::loans::share_counters`) |
 
 **The exit set.** A body has one exit (`Return` branches to it). Its
 `exit_drops` column lists the owned locals that may still hold a value
@@ -292,10 +292,10 @@ The verifier's invariants are numbered in docs/compiler/tir.md
    invariant 26; the passes refuse `use`), and there is no `Drop`, flag statement,
    `exit_drops`, `cancel` or stable-list row. The checker does write the
    run-time pointer loans, `LoanBegin` and `LoanClose`
-   (`selfhost/src/check`), from its lifetime regions; the passes copy
+   (`hd_driver::tir::own::loans`), from its lifetime regions; the passes copy
    them as any statement, and the first one names a counter local and
    adds its `OwnLoans` uses where a closure shares a pointer's own loans
-   (`selfhost/src/own/share_counters.hd`).
+   (`own::loans::share_counters`).
 4. **After the passes, ownership balances** (checked by `pkg.tir.owned.verify`
    in debug and checked builds): every owned value has exactly one
    consumer or one `Drop` on each path; no `Read` of a place follows its
@@ -467,9 +467,9 @@ string's bytes, in its own buffer when there is room behind them, and
 is no `Interp` instruction.
 
 `b.push("x $y")` is checked as a string build and an ordinary push. In
-the optimized pipeline, `selfhost/src/opt/cleanup.hd` moves a closed byte producer
+the optimized pipeline, `hd_driver::opt::cleanup` moves a closed byte producer
 into the builder's own room where it can
-(`selfhost/src/own/full_copy`), as LLVM's `MemCpyOpt` call-slot
+(`hd_driver::tir::own::full_copy`), as LLVM's `MemCpyOpt` call-slot
 optimization does
 ([`expr.interp.builder.push`](../../spec/lang/05-expressions.md#r-expr.interp.builder.push)).
 
@@ -526,8 +526,8 @@ without inlining it, owning it or walking its callees.
 
 ### What the passes read
 
-The passes read the body and a trait that the stage implements from
-the program's tables (`OwnCx` in `selfhost/src/own/cx.hd`). Its core, abridged:
+The passes read the body and an interface the driver implements from
+the program's tables (`hd_driver::tir::own::OwnCx`). Its core, abridged:
 
 ```rust
 pub trait OwnCx {
@@ -891,8 +891,8 @@ call alone. The thresholds are LLVM's 225, 325 for a hinted or derived
 callee, 525 at a locally hot site (two loops deep, by the static
 estimate of 32 trips a loop), 45 at a cold site and 75 inside a
 `@cold` function, each scaled to Wasm by the measured 2 Wasm
-instructions per LLVM IR instruction (`wasm_threshold` in
-`selfhost/src/inline/policy.hd`). Each site prices its own copy after substituting
+instructions per LLVM IR instruction (`hd_driver::opt::inline`'s
+`wasm_threshold`). Each site prices its own copy after substituting
 what the call gives: constant arguments, a known variant, and the
 constant fields of a local it lends whole
 (`FieldStores::lent_fields`), as LLVM's `CallAnalyzer` simplifies the

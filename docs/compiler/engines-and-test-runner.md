@@ -182,12 +182,12 @@ browser does not provide is refused before it starts.
    since a compile-fail doc test passes only when its build fails.
    - **Init per module.** The unit-test program exports `hd.test.init(j)`,
      which runs exactly the init groups module `j` reaches, and
-     `hd.test(i, ctx)`, which polls case `i` (`selfhost/src/emit`). Each
+     `hd.test(i, ctx)`, which polls case `i` (`hd_driver::wasm` emission). Each
      dispatches by a `br_table`, so an instance holds two test exports
      however many cases and modules it has: an engine that builds an
      exports object per instantiate does constant work there. Over 256
      cases or modules the dispatch splits into a tree of functions of at
-     most 256 arms each ([wasm.md](wasm.md) §23.12), so no function's
+     most 256 arms each (`hd_driver::wasm` DESIGN.md §23.12), so no function's
      optimizing compile grows with the suite.
    - **Node version.** The host refuses a Node older than the repository
      `package.json`'s `engines.node`, and `hd test` reports that alone. A case's

@@ -62,7 +62,7 @@ Profile checks are semantics, independent of optimization level.
 The current architecture and pipeline declarations live in
 [TIR v2](tir-v2.md),
 [Optimization Pipelines](optimizer.md) and
-[the pipelines](../../selfhost/src/opt/pipeline.hd).
+[hd_driver::opt's pass table](../../crates/hd_driver/src/opt/passes.rs).
 
 Collection supplies known call targets; emission consumes them. The
 examples below deliberately name their baselines instead of assuming an

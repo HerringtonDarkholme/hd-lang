@@ -70,8 +70,7 @@ impl Env<'_> {
                 })
                 .collect(),
         })?;
-        let too_large =
-            |why| NotImplemented::limit(Stage::Emit, hd_base::diag::Code::TYPE_TOO_LARGE, why);
+        let too_large = |why| NotImplemented::limit(Stage::Emit, hd_base::Limit::ValueSize, why);
         (layouts.into_iter())
             .map(|layout| layout.map_err(too_large))
             .collect()

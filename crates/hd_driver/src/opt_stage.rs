@@ -339,14 +339,20 @@ impl Env<'_> {
     /// with `shares`, it takes copies from others and gives them its own.
     pub(super) fn opt_settings(&self, shares: bool) -> Vec<u8> {
         let gates = &self.run.gates;
+        let knobs = self.run.planner.knobs;
         let mut w = Writer::default();
         w.u8(u8::from(self.run.target == WasmTarget::Wasm64));
-        w.u8(u8::from(gates.release));
-        w.u8(u8::from(gates.checked));
+        w.u8(u8::from(self.run.summarizes()));
+        w.u8(u8::from(
+            self.run.build_profile == hd_base::BuildProfile::Release,
+        ));
+        w.u8(u8::from(gates.checked()));
         w.u8(u8::from(self.run.report()));
-        w.u8(u8::from(gates.verify));
-        w.u8(u8::from(gates.wasmtime));
-        w.u8(u8::from(gates.optimized));
+        w.u8(u8::from(gates.verifies()));
+        w.u32(self.run.planner.flags);
+        w.u32(knobs.max_insts);
+        w.u32(knobs.max_depth);
+        w.u32(knobs.cold_spill as u32);
         w.u8(u8::from(shares));
         w.bytes
     }

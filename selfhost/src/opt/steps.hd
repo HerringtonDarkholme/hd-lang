@@ -3,11 +3,14 @@
 ## where it runs, the build inputs that gate it and that it reads, and the
 ## facts of the body that make it worth running.
 ##
-## A build reads its gate inputs only through `Gates`, by step. A cached body's key
-## holds every input (`crates/hd_driver/src/opt.rs`) and, in the toolchain's, this
-## table.
+## A build reads its gate inputs only through `Gates`, by step, and a cached
+## body's key is `Gates.key`: every input, and the table itself. rustc's query
+## system and Zig's cache key a result by the inputs it reads; here the reads
+## are declared per step, and the key holds every input.
 use std.testing.assert
 
+use pkg.hash.xxh3.Hash128
+use pkg.hash.stable.{Stable, stable}
 use pkg.opt.phases.{Input, Order, PHASES, order}
 use pkg.opt.pipeline.{
     F_ARG_PROMOTE,
@@ -385,9 +388,23 @@ pub struct Gates:
     release: bool
     checked: bool
     verify: bool
+    # The key, made once.
+    key: Hash128
+
+# The version of what the steps do.
+let VERSION: u32 = 1
 
 pub fn gates(p: &Pipeline, release: bool, checked: bool, verify: bool) -> Gates:
-    Gates { flags: p.flags, knobs: p.knobs.clone(), release, checked, verify }
+    let mut g = Gates {
+        flags: p.flags,
+        knobs: p.knobs.clone(),
+        release,
+        checked,
+        verify,
+        key: Hash128 { lo: 0, hi: 0 },
+    }
+    g.key = g.compute_key()
+    g
 
 impl Gates:
     fn input(&self, i: &Input) -> bool:
@@ -435,7 +452,78 @@ impl Gates:
     pub fn knobs(&self) -> Knobs:
         self.knobs.clone()
 
+    ## The key of every output a step makes: each gate input and the table of
+    ## steps itself, so a new input or a new, moved or regated step makes a
+    ## new key.
+    pub fn key(&self) -> Hash128:
+        self.key
+
+    fn compute_key(&self) -> Hash128:
+        let mut h = stable("body-steps")
+        h.u32(VERSION)
+        for s in &STEPS:
+            h.str(s.name)
+            h.u8(s.origin)
+            hash_inputs(&mut h, &s.gate)
+            hash_inputs(&mut h, &s.reads)
+            let (tag, mask) = match s.dirty:
+                .Always => (0u8, 0u16)
+                .All(m) => (1, m)
+                .Any(m) => (2, m)
+            h.u8(tag)
+            h.u16(mask)
+        for p in &PHASES:
+            h.str(p.name)
+            h.u8(p.segment)
+            hash_inputs(&mut h, &p.gate)
+            hash_inputs(&mut h, &p.reads)
+            h.len(p.then.len())
+            for t in &p.then:
+                h.u8(*t)
+            for w in [p.rounds, p.requires, p.forbids, p.establishes, p.clears]:
+                h.u8(w)
+        h.u32(self.flags)
+        for w in &self.knobs.words():
+            h.u32(*w)
+        for on in [self.release, self.checked, self.verify]:
+            h.u8(if on: 1 else: 0)
+        h.finish()
+
+fn hash_inputs(h: &mut Stable, inputs: &List[Input]) -> void:
+    h.len(inputs.len())
+    for i in inputs:
+        let (tag, w) = match i:
+            .Flag(f) => (0u8, f)
+            .Release => (1, 0)
+            .Checked => (2, 0)
+            .Verify => (3, 0)
+        h.u8(tag)
+        h.u32(w)
+
 tests:
+    it("changes the key with each gate input"):
+        dev := pipeline(false, false)
+        full := pipeline(true, true)
+        let mut seen: List[Hash128] = [gates(&dev, false, false, false).key()]
+        let mut flips: List[Gates] = [
+            gates(&dev, true, false, false),
+            gates(&dev, false, true, false),
+            gates(&dev, false, false, true),
+            gates(
+                &Pipeline { name: "dev", flags: 0, knobs: full.knobs.clone() },
+                false,
+                false,
+                false,
+            ),
+        ]
+        for bit in 0..32u32:
+            f := 1u32 << bit
+            if full.has(f):
+                flips.push(gates(&Pipeline { name: "dev", flags: f }, false, false, false))
+        for g in &flips:
+            assert(!seen.contains(&g.key()))
+            seen.push(g.key())
+
     it("names every pipeline flag in some row"):
         full := pipeline(true, true)
         for bit in 0..32u32:

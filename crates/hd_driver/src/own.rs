@@ -20,6 +20,7 @@
 use std::cell::RefCell;
 use std::sync::Arc;
 
+use crate::opt::steps::Step;
 use crate::tir::Body;
 use hd_base::HashMap;
 use hd_base::{DefId, Hash128, NotImplemented, StableHasher, Stage, StageResult};
@@ -198,7 +199,7 @@ impl Env<'_> {
         if counted {
             counters.uncached_owned += copied;
         }
-        if run.gates.verify {
+        if run.gates.runs(Step::VerifyElaborated) {
             counters.elaborated_verified += copied + owned.count();
         }
         drop(counters);
@@ -256,7 +257,7 @@ impl Run<'_> {
     /// function no body names keeps every entry (#3342).
     pub(super) fn hash_run_settings(&self, k: &mut StableHasher) {
         k.hash(self.toolchain);
-        k.hash(self.gates.key);
+        k.hash(self.gates.key());
         k.hash(self.decided.package);
         k.hash(self.decided.settings);
     }

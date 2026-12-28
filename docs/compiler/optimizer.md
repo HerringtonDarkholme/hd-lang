@@ -1,7 +1,7 @@
 # Optimization Pipelines By Target And Level
 
 Optimizations run as passes in a pipeline chosen by (target, level), not
-as branches inside collection. `selfhost/src/opt` holds the passes; `selfhost/src/mono`
+as branches inside collection. `hd_driver::opt` holds the passes; `selfhost/src/mono`
 collects instances and applies plans by generic rules. Scalar code generation
 and linear-memory layouts are shared by all engines.
 Every build knows its target engine.
@@ -13,10 +13,10 @@ Every build knows its target engine.
 | Crate | Owns | Never |
 | --- | --- | --- |
 | `selfhost/src/mono` | Collection: the worklist, instance keys (`known_key` included), selection, vtables, witnesses, `Collected`. `pkg.mono.plan` holds what collection reads: `BodyPlan`, `Source` and the `Planner` trait (§2.2). Applying a plan is generic | Deciding *whether* to specialize or devirtualize; pass names; size or depth policy beyond its own instantiation limits |
-| `selfhost/src/opt` | The pipelines (`pipeline.hd`: `Pipeline`, its flags and `Knobs`, and `pipeline`, which picks one). `pkg.opt.pipeline.plan`, which runs the body passes, and `ValueFlow` (`pkg.opt.value_flow`). The inliner's policy is `selfhost/src/inline/policy.hd` | Creating instances, emitting Wasm, choosing layouts |
-| `selfhost/src/emit`, `selfhost/src/link` | Emission and link with shared scalar lowering (§4). It reads `Collected` targets (`KnownClosure` and the rest) | Reading pass names or the pipeline |
+| `hd_driver::opt` | The pipelines (`passes.rs`: `Pipeline`, its `flags` and `Knobs`, `DEV`, `OPTIMIZED`, `pipeline`, `Pipeline::key`). In hd, `pkg.opt.pipeline.plan`, which runs the body passes, and `ValueFlow` (`pkg.opt.value_flow`). The inliner's policy (`inline.rs`) | Creating instances, emitting Wasm, choosing layouts |
+| `hd_driver::wasm` | Emission and link with shared scalar lowering (§4). It reads `Collected` targets (`KnownClosure` and the rest) | Reading pass names or the pipeline |
 | `hd_run_wasmtime` | Engine options per level: `EngineConfig::pipeline(level)` gives Cranelift `None` or `Speed` | |
-| `hd_driver` | Wiring: it tells the stage the engine, the level and the profile, and keys bodies by them (`Gates`, `opt.rs`) | Policy |
+| `hd_driver` | Wiring: it picks (target, level), puts the pipeline's key into the `pipeline` key part, reads its flags, and passes it to collection as the planner | Policy |
 | `hd_base` | `EngineTarget { V8, Wasmtime, Browser }` and `OptLevel { Dev, Optimized }`, next to `BuildProfile` | Tables |
 
 `EngineTarget` is not the output format (scalar Wasm), which stays in the
@@ -25,7 +25,8 @@ a target only tunes speed.
 
 ### 1.2 Dependency direction
 
-`selfhost/src/opt` names, configures and runs the passes; collection defines the interface they consume and hands them a `*dyn
+`hd_driver::opt` only names and configures passes that run in hd's stage,
+where collection defines the interface they consume and hands them a `*dyn
 Planner`. The driver passes the profile's `release` bit, the pipeline's
 `optimized` bit and selected link options; module-level rewrites stay in the
 linker (`selfhost/src/wasm_opt`).
@@ -33,16 +34,16 @@ linker (`selfhost/src/wasm_opt`).
 ### 1.3 How instances flow
 
 ```text
-TIR bodies ──► body-unit passes (selfhost/src/opt, per generic body)
+TIR bodies ──► body-unit passes (hd_driver::opt, per generic body)
                  │ BodyPlan, memoized in collection by (def, sub-body type)
                  ▼
 collection (selfhost/src/mono): resolves each BodyPlan entry against the instance
                  being scanned → Target::KnownClosure, specialized
                  instances, carried known lists
                  ▼
-emission (selfhost/src/emit) reads Collected
+emission (hd_driver::wasm) reads Collected
                  ▼
-link (selfhost/src/link)
+link (hd_driver::wasm)
 ```
 
 The **body unit** exists for decisions that change the instance set: such
@@ -111,7 +112,7 @@ Collection applies a plan with rules that name no pass:
    only.
 
 The dev pipeline does not plan, so it returns `None` and collection does
-no plan work ("specializes only in the optimized pipelines" in `pipeline.hd`). A new
+no plan work (`only_the_optimized_pipelines_plan` in `passes.rs`). A new
 body pass that decides the same kinds
 of things reuses these rules; a new kind becomes a new generic rule in
 `pkg.mono.plan`.
@@ -121,23 +122,26 @@ of things reuses these rules; a new kind becomes a new generic rule in
 - **The rule (docs/compiler/tiering.md §6.4).** A pass's output must
   follow from the body's TIR and arguments, or its effect must be hashed into
   the caller's key. A body plan reads the body's TIR (covered by the TIR
-  hash) and the pass knobs (covered by the toolchain key and the gates). The one
+  hash) and the pass knobs (covered by the pipeline hash). The one
   cross-body read is the callee's `spec_params` at the caller; its effect
   is the copy's instance key (`known_key`), which is hashed
   into the caller's key. A `KnownClosure` follows from the
   instance's own TIR, arguments and known list.
 - **No cache entry.** Plans are memoized per run, not stored: the passes
   are linear in instructions and locals, small beside code generation.
-- **Versions.** The passes and the pipelines are code of the stage, which the
-  toolchain key covers, so a change to either misses every entry.
+- **Versions.** A change to what the passes decide bumps
+  `passes::VERSION`, which misses every optimized pipeline; a knob or
+  flag change misses only the pipelines that hold it.
 
 ## 3. Pipelines Keyed By (Target, Level)
 
 ### 3.1 The table
 
-`pipeline(wasmtime, optimized)` of `selfhost/src/opt/pipeline.hd` picks the row.
-V8 and the browser use the two rows below; wasmtime uses the same rows with the
-`INLINE_COUNTS` flag, which emits the count fast paths inline (`docs/compiler/wasm.md` §23.30).
+`hd_driver::opt::passes::pipeline(target, level)` is a total `match`, so a new
+target or level does not compile without a row. V8 and the browser use
+the two rows below; wasmtime uses `DEV_WASMTIME` and
+`OPTIMIZED_WASMTIME`, the same rows with the `INLINE_COUNTS` flag, which
+emits the count fast paths inline (`docs/compiler/wasm.md` §23.30).
 Wasmtime limits `cold_spill` to an unconditional loop with one
 candidate root among sibling loops. It keeps the address if a loop
 using that root makes another returning call, excluding intrinsics.
@@ -155,8 +159,8 @@ stay in Liftoff's code into a function that V8 can enter again
 
 | Level | Flags | Knobs | Engine |
 | --- | --- | --- | --- |
-| dev | none (wasmtime: `INLINE_COUNTS`) | none | V8 tiers by itself; Cranelift `None` |
-| optimized | `PLAN`, `CONST_FOLD`, `SROA`, `KNOWN_CTOR`, `SUMMARIES`, `ARG_PROMOTE`, `SELECT` (§10), `MUL_DIVIDE`, `RELEASE_PROOFS`, `TAIL_CALLS`, `FACT_PROOFS`, `EMIT_OPTIMIZED` (V8: and `REENTER`; wasmtime: and `INLINE_COUNTS`, `LOCAL_READERS`, `DOUBLE_ADD`) | `max_insts` 64, `max_depth` 2 (§8), `cold_spill` | Cranelift `Speed` |
+| `DEV` | none (wasmtime: `INLINE_COUNTS`) | none | V8 tiers by itself; Cranelift `None` |
+| `OPTIMIZED` | `PLAN`, `CONST_FOLD`, `SROA`, `KNOWN_CTOR`, `SUMMARIES`, `ARG_PROMOTE`, `SELECT` (§10), `MUL_DIVIDE`, `RELEASE_PROOFS`, `TAIL_CALLS`, `FACT_PROOFS`, `EMIT_OPTIMIZED` (V8: and `REENTER`; wasmtime: and `INLINE_COUNTS`, `LOCAL_READERS`, `DOUBLE_ADD`) | `max_insts` 64, `max_depth` 2 (§8), `cold_spill` | Cranelift `Speed` |
 
 Code generation is shared by every target (§4), except that inlining:
 Cranelift does not inline the small count helpers, while V8 inlines them
@@ -166,9 +170,9 @@ only (docs/compiler/tiering.md §3.1 and §7.1).
 
 ### 3.2 The key
 
-The gates' key (`crates/hd_driver/src/opt.rs`) holds what picks the row: whether
-the engine is wasmtime, and the level; then the profile, a checked build and the
-owned verifier. V8 and the browser share every cache entry.
+`Pipeline::key` hashes `passes::VERSION`, the flags and the knobs, never
+the name or the engine target, so rows of equal content share every
+cache entry (`equal_content_shares_a_key`).
 
 The steps from checked TIR to emitted code are one ordered table in hd,
 `selfhost/src/opt/steps.hd`. Each row names its origin (instance, inliner,
@@ -199,7 +203,7 @@ passes. The link's request carries the flags that it reads:
 ## 4. Shared Code Generation
 
 All engine targets use the same scalar functions, linear-memory layouts
-and function-table closure calls in `selfhost/src/emit`. There is no GC
+and function-table closure calls in `hd_driver::wasm`. There is no GC
 lowering profile. Equal optimization passes and knobs share pipeline keys
 across engines; changing a pass or knob changes the key.
 
