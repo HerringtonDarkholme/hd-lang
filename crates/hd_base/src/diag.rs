@@ -13,8 +13,6 @@ pub struct Code(Cow<'static, str>);
 
 impl Code {
     pub const INVALID_MANIFEST: Code = Code::of("invalid-manifest");
-    pub const SIMD_BITCAST_SIZE: Code = Code::of("simd-bitcast-size");
-    pub const SIMD_LANE_COUNT: Code = Code::of("simd-lane-count");
     pub const TYPE_TOO_LARGE: Code = Code::of("type-too-large");
     /// A stage that stopped with a compiler bug, whose report has no code.
     pub const UNSUPPORTED: Code = Code::of("unsupported");

@@ -5,6 +5,10 @@ use std.convert.TryFrom
 let FACTORS: List[(string, u64)] = [("K", 1024), ("M", 1_048_576), ("G", 1_073_741_824)]
 let UNITS: List[string] = ["KiB", "MiB", "GiB", "TiB"]
 
+## The cap of the compiled entries that `HD_CACHE_MAX_SIZE` does not change
+## (`cli.cache.obj.cap`): 10 GiB.
+pub let DEFAULT_CAP: u64 = 10_737_418_240
+
 ## The bytes that `text` names: a whole number, or one followed by K, M or G.
 pub fn parse(text: string) -> Result[u64, string]:
     wrong := "`$text` is not a SIZE; use whole bytes or a whole number followed by K, M or G"
@@ -43,6 +47,10 @@ tests:
             ("16K", 16_384),
             ("3M", 3_145_728),
             ("2G", 2_147_483_648),
+            ("0G", 0),
+            ("0001K", 1024),
+            ("18446744073709551615", 18_446_744_073_709_551_615),
+            ("18014398509481983K", 18_446_744_073_709_550_592),
         ]:
             assert_equal(parse(text), .Ok(bytes))
         for text in [
@@ -55,6 +63,15 @@ tests:
             "1 K",
             "18446744073709551616",
             "99999999999999G",
+            "K",
+            " 1",
+            "1 ",
+            "1k",
+            "1KB",
+            "1T",
+            "１",
+            "18014398509481984K",
+            "17179869184G",
         ]:
             assert(parse(text).is_err())
 

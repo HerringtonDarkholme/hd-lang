@@ -93,10 +93,8 @@ impl Given {
 pub(super) const DONE: u8 = 0;
 const BUG: u8 = 1;
 const REFUSED: u8 = 2;
-const BITCAST_SIZE: u8 = 3;
+const LIMIT: u8 = 3;
 const UNWRITTEN: u8 = 5;
-const VALUE_SIZE: u8 = 6;
-const LANE_COUNT: u8 = 8;
 
 /// Why there is no program to collect, for the user: a program that never
 /// ends (`docs/compiler/back-half.md` §13.4), or with nothing to run.
@@ -313,17 +311,10 @@ impl Env<'_> {
         r: &mut Reader<'_>,
         errors: &[NotImplemented],
     ) -> Option<NotImplemented> {
-        let emit = |code, why| NotImplemented::limit(Stage::Emit, code, why);
         let error = match status {
             BUG => NotImplemented::bug(Stage::Collect, r.str()),
             UNWRITTEN => NotImplemented::new(Stage::Collect, r.str()),
-            VALUE_SIZE => emit(Code::TYPE_TOO_LARGE, r.str()),
-            LANE_COUNT => emit(Code::SIMD_LANE_COUNT, r.str()),
-            BITCAST_SIZE => NotImplemented::limit(
-                Stage::Collect,
-                Code::SIMD_BITCAST_SIZE,
-                "a `bitcast` keeps the vector's size, but this one changes it",
-            ),
+            LIMIT => NotImplemented::limit(Stage::Emit, Code::named(r.str()), r.str()),
             _ => errors.get(r.u32() as usize)?.clone(),
         };
         let span = self.at_fault(&self.run.tables(r)?, r);

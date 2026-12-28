@@ -260,20 +260,12 @@ pub(crate) fn cache_dir() -> PathBuf {
     cache_root().join("obj")
 }
 
-/// The default size cap of the compiled entries, 10 GiB (`cli.cache.obj.cap`).
-const DEFAULT_CAP: u64 = 10 << 30;
-
-/// The compiled entries' size cap (`cli.cache.obj.cap`): `HD_CACHE_MAX_SIZE`
-/// as a SIZE, else 10 GiB.
-pub(crate) fn cache_cap() -> Result<u64, String> {
-    match std::env::var_os("HD_CACHE_MAX_SIZE") {
-        None => Ok(DEFAULT_CAP),
-        Some(value) => match value.to_str().map(engine::parse_size) {
-            Some(Ok(bytes)) => Ok(bytes),
-            Some(Err(error)) => Err(format!("HD_CACHE_MAX_SIZE: {error}")),
-            None => Err("HD_CACHE_MAX_SIZE is not a valid SIZE".to_owned()),
-        },
-    }
+/// What `HD_CACHE_MAX_SIZE` says of the compiled entries' size cap
+/// (`cli.cache.obj.cap`), or nothing. The program `hd` refuses a wrong one, and
+/// the cache's reads it (`selfhost/src/cache/size.hd`).
+fn cache_cap() -> String {
+    let cap = std::env::var_os("HD_CACHE_MAX_SIZE").unwrap_or_default();
+    cap.to_string_lossy().into_owned()
 }
 
 /// The store of the compiled entries under their cap. Dropping it records
@@ -295,7 +287,7 @@ pub(crate) fn disk_store() -> kept::Store {
         let program = program.as_deref().and_then(Path::to_str);
         kept::Store::new(kept::Settings {
             root: cache_dir(),
-            cap: cache_cap().unwrap_or(DEFAULT_CAP),
+            cap: cache_cap(),
             record: Some(run_record_name()),
             maker: program.map(|path| (path.to_owned(), hd_driver::build_identity())),
             files: open_packs(),
@@ -342,8 +334,7 @@ pub(crate) fn native_code() -> hd_cache::LooseStore {
         .on_written(|root| {
             // A stage that does not start collects nothing, as the store that
             // it is of keeps nothing.
-            let cap = cache_cap().unwrap_or(DEFAULT_CAP);
-            if kept::is_due(root, cap, selfhost::start_cache) == Ok(true) {
+            if kept::is_due(root, &cache_cap(), selfhost::start_cache) == Ok(true) {
                 spawn_collection(root);
             }
         })

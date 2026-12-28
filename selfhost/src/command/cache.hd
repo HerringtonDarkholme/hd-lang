@@ -7,10 +7,10 @@ use pkg.cache.collect.{collect, collect_due}
 use pkg.cache.files.{Disk, Window}
 use pkg.cache.host.host_locks
 use pkg.cache.locks.Locks
+use pkg.cache.size
 use pkg.cache.store.open_store
 use pkg.command.places.cache_root
 use pkg.command.report.fail
-use pkg.command.size
 use pkg.host.Launcher
 use std.console.println
 use std.fs.{FsRead, FsWrite}
@@ -18,16 +18,12 @@ use std.host.{Env, Sys}
 use std.random.Random
 use std.time.Clock
 
-## The cap of the compiled entries that `HD_CACHE_MAX_SIZE` does not change
-## (`cli.cache.obj.cap`): 10 GiB.
-let DEFAULT_CAP: u64 = 10_737_418_240
-
-## The cap of the compiled entries.
+## The cap of the compiled entries, or why there is none.
 pub fn cap() -> Result[u64, string] $ Env:
     match $.use(Env).get("HD_CACHE_MAX_SIZE"):
         .Some(text) =>
             size.parse(text).map_err(fn(e): "HD_CACHE_MAX_SIZE: $e")
-        .None => .Ok(DEFAULT_CAP)
+        .None => .Ok(size.DEFAULT_CAP)
 
 # What the user asked for that is not `hd cache gc`.
 fn misuse(args: &List[string]) -> string?:

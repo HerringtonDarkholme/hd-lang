@@ -418,6 +418,7 @@ pub fn taken(kind: string, r: &mut Reader) -> List[u8]?:
             w.str("/bin/hd")
             w.u8(1)
             w.str("26.0.0")
+            w.len(0)
             .Some(w.bytes)
         _ => .None
 

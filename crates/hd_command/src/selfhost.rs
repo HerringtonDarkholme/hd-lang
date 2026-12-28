@@ -134,7 +134,6 @@ pub(crate) fn start_reporter() -> Result<Box<dyn Front>, String> {
 
 /// Starts a tool's `program`, whose module is in the binary (`hd_stages`).
 fn start_tool(program: Program, module: &'static [u8]) -> Result<Box<dyn Front>, String> {
-    crate::cache_cap()?;
     load_tool(program, module, exit_unusable)
 }
 

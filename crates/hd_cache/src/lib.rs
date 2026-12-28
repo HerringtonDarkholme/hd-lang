@@ -5,7 +5,7 @@
 //! bytes by `(kind, key)`; every key is `H(tag, fields...)` over content,
 //! never a run ID.
 
-use hd_base::{BuildProfile, Hash128, StableHasher};
+use hd_base::{Hash128, StableHasher};
 
 #[cfg(feature = "disk")]
 mod loose;
@@ -45,28 +45,6 @@ pub fn depfiles_key(toolchain: Hash128, identity: &str) -> Hash128 {
     let mut k = StableHasher::new("depfiles");
     k.hash(toolchain);
     k.str(identity);
-    k.finish()
-}
-
-/// `prog_key = H("prog", toolchain, pipeline, profile, entry, [(module,
-/// content hash)])` (`docs/compiler/back-half.md` §11.3).
-#[must_use]
-pub fn prog_key(
-    toolchain: Hash128,
-    pipeline: Hash128,
-    profile: BuildProfile,
-    entry: &str,
-    modules: &[(&str, Hash128)],
-) -> Hash128 {
-    let mut k = StableHasher::new("prog");
-    k.hash(toolchain);
-    k.hash(pipeline);
-    k.str(profile.name());
-    k.str(entry);
-    for (m, h) in modules {
-        k.str(m);
-        k.hash(*h);
-    }
     k.finish()
 }
 
@@ -127,15 +105,5 @@ mod tests {
             assert_eq!(task_depth(), 1);
         });
         assert_eq!(task_depth(), 0);
-    }
-
-    #[test]
-    fn keys_change_with_each_field() {
-        let tc = toolchain_key("hd 0", "wasm32", "");
-        let dev = Hash128(10);
-        let (checked, release) = (BuildProfile::Checked, BuildProfile::Release);
-        let modules = [("pkg.main", Hash128(1))];
-        let p = prog_key(tc, dev, checked, "pkg.main", &modules);
-        assert_ne!(p, prog_key(tc, dev, release, "pkg.main", &modules));
     }
 }

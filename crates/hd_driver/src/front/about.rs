@@ -84,6 +84,15 @@ impl Run<'_> {
         w.u8(asks);
         w.u32(offset);
         w.hash(self.toolchain);
+        // What a linked program is known by beside its modules: every field of
+        // the goal, and one added to it later too.
+        w.hash(self.features.key(self.gates.key));
+        let (goal, profile, chunks) = (&self.goal, self.build_profile, self.test_chunks);
+        w.str(&format!(
+            "{goal:?} {profile:?} {chunks:?} {} {}",
+            self.checked(),
+            self.report()
+        ));
         // Of each package: whether it was fetched, and the source set that its
         // records are of.
         for p in 0..self.table.packages.len() {

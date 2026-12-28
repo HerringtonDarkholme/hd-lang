@@ -29,6 +29,23 @@ pub(crate) fn code_cache() -> Option<hd_run_wasmtime::CodeCache> {
     hd_run_wasmtime::install_code_cache(crate::native_code())
 }
 
+/// A session of a REPL on this process's own streams, which the program `hd`
+/// shares.
+pub(crate) fn session() -> Result<hd_run_wasmtime::WasmtimeSession, String> {
+    let setup = HostSetup {
+        grants: hd_run::Grants::default(),
+        limits: hd_run::Limits::default(),
+        args: Vec::new(),
+        program: String::new(),
+    };
+    let config = hd_run_wasmtime::EngineConfig::pipeline(hd_driver::OptLevel::Dev);
+    let engine = hd_run_wasmtime::WasmtimeEngine::new(config)?;
+    let session = engine.session(&setup, hd_run_wasmtime::HostIo::process());
+    session.map_err(|error| match error {
+        hd_run::StartError::Refused(message) | hd_run::StartError::Engine(message) => message,
+    })
+}
+
 /// Runs a built program to its end with the process's standard streams.
 /// An unhandled Ctrl-C ends `hd` by its signal (`cli.cancel.kill`), so
 /// the run sets no interrupt, and its code has no epoch checks unless its

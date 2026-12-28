@@ -123,11 +123,10 @@ let DONE: u8 = 0
 let BUG: u8 = 1
 # An error of the user's: its code and its message.
 let REFUSED: u8 = 2
-let BITCAST_SIZE: u8 = 3
+# A limit of the language: its code and its message.
+let LIMIT: u8 = 3
 let DRIVER: u8 = 4
 let UNWRITTEN: u8 = 5
-let VALUE_SIZE: u8 = 6
-let LANE_COUNT: u8 = 8
 
 let WALK: u8 = 7
 let SITES: u8 = 9
@@ -856,7 +855,10 @@ impl Stage:
                 out.str("instantiation-too-deep")
                 out.str(message)
                 at = site
-            .BitcastSize => out.u8(BITCAST_SIZE)
+            .BitcastSize =>
+                out.u8(LIMIT)
+                out.str("simd-bitcast-size")
+                out.str("a `bitcast` keeps the vector's size, but this one changes it")
             .Driver(error) =>
                 out.u8(DRIVER)
                 out.u32(error)
@@ -864,7 +866,8 @@ impl Stage:
                 out.u8(UNWRITTEN)
                 out.str(what)
             .TooLarge(what) =>
-                out.u8(VALUE_SIZE)
+                out.u8(LIMIT)
+                out.str("type-too-large")
                 out.str(too_large(what))
             .NoEntry(main, private) =>
                 paths := self.build.paths
@@ -879,7 +882,8 @@ impl Stage:
                 else:
                     out.str("`$module` has no `fn main` or top-level statements")
             .LaneCount(what) =>
-                out.u8(LANE_COUNT)
+                out.u8(LIMIT)
+                out.str("simd-lane-count")
                 out.str(what)
         let mut tables = table_writer()
         row := match &at:

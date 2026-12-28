@@ -190,9 +190,8 @@ const KEEP_MADE: u8 = 10;
 /// Why the job makes no module (`pkg.link.units`' `Why`).
 const EMITTER: u8 = 0;
 const LINKER: u8 = 1;
-const VALUE_SIZE: u8 = 2;
-const LANE_COUNT: u8 = 3;
-const VECTOR: u8 = 4;
+const LIMIT: u8 = 2;
+const VECTOR: u8 = 3;
 
 /// What the job made.
 struct Linked {
@@ -543,8 +542,8 @@ impl<'r, 'a> Link<'r, 'a> {
     fn read(&self, mut answer: Vec<u8>) -> StageResult<Linked> {
         let mut r = Reader::new(&answer);
         if r.u8() == 0 {
-            let (why, row, words) = (r.u8(), r.u32(), r.str());
-            return Err(self.refused(why, row, words));
+            let (why, code) = (r.u8(), r.str());
+            return Err(self.refused((why, code), r.u32(), r.str()));
         }
         let reused = r.count();
         let emitted: Vec<u32> = (0..r.count()).map(|_| r.u32()).collect();
@@ -594,13 +593,12 @@ impl<'r, 'a> Link<'r, 'a> {
 
     /// The error that the job says in `words`, for the reason `why`: a limit of
     /// the language, at the code that asked for instance `row`, or a bug.
-    fn refused(&self, why: u8, row: u32, words: &str) -> NotImplemented {
+    fn refused(&self, (why, code): (u8, &str), row: u32, words: &str) -> NotImplemented {
         let words = words.to_owned();
         let error = match why {
             EMITTER => NotImplemented::bug(Stage::Emit, words),
             LINKER => failed(&words),
-            VALUE_SIZE => NotImplemented::limit(Stage::Emit, Code::TYPE_TOO_LARGE, words),
-            LANE_COUNT => NotImplemented::limit(Stage::Emit, Code::SIMD_LANE_COUNT, words),
+            LIMIT => NotImplemented::limit(Stage::Emit, Code::named(code), words),
             VECTOR => NotImplemented::new(Stage::Emit, words),
             _ => return another_form(),
         };

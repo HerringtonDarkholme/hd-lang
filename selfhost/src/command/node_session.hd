@@ -1,0 +1,220 @@
+## The session of a REPL on Node (`host/node-session.ts`): a process that keeps
+## the values of the inputs and the record of their host calls. It reads requests
+## as lines of JSON, and writes frames: a kind and its fields, between tabs. The
+## streams of the inputs are frames too, so what they print comes before the end
+## of their run, and what they read is this program's input.
+##
+## Cost: one process for a session, and a line each way for a request and for
+## each write or read of an input.
+use pkg.command.node.{Site, site}
+use pkg.host.Launcher
+use pkg.lsp.repl.{End, Ran}
+use std.console.{ConsoleInput, eprint, print}
+use std.encoding.Serialize
+use std.encoding.json.{decode, encode}
+use std.fs.FsWrite
+use std.io.{BufReader, IoError, Read, Write}
+use std.process.{Child, ChildOutput, ChildStdin, Command, Process, Stdio}
+use std.task.{TimedOut, apply, timeout}
+use std.time.{Clock, s}
+
+# Its argument is the module of the host.
+let START: string = "import { pathToFileURL } from 'node:url'; const { driveNodeSession } = await import(pathToFileURL(process.argv[1])); await driveNodeSession();"
+
+pub struct NodeSession:
+    site: Site
+    process: Child
+    to: *mut dyn ChildStdin
+    from: BufReader[*mut dyn ChildOutput]
+    console: *mut dyn Console
+    input: *mut dyn ConsoleInput
+
+@derive(Serialize)
+struct Plain:
+    op: string
+
+@derive(Serialize)
+struct Run:
+    op: string = "run"
+    wasm: string
+    # The text of each input that replays, by its number.
+    sources: List[(usize, string)]
+    live: usize?
+
+@derive(Serialize)
+struct Reply[T]:
+    value: T
+
+@error
+enum Unended:
+    Late(@from error: TimedOut)
+    Unread(@from error: IoError)
+
+## Starts Node, with no input run.
+pub fn start!(
+) -> Result[*mut NodeSession, string] $ Console + ConsoleInput + FsWrite + Launcher + Process:
+    site := site!()?
+    words := [site.flags.clone()..., "--input-type=module", "--eval", START, site.file("node.js")]
+    let mut process = Command::new("node")
+        .args(words)
+        .input(Stdio.Piped)
+        .stdout(Stdio.Piped)
+        .spawn!()
+        .map_err(fn(e): "the Node session: $e")?
+    # ruled out: both were asked for.
+    to := process.take_stdin().unwrap()
+    from := BufReader::new(process.take_stdout().unwrap())
+    session := box(
+        NodeSession {
+            site,
+            process,
+            to,
+            from,
+            console: $.use(Console),
+            input: $.use(ConsoleInput),
+        },
+    )
+    session.told!(Plain { op: "open" })?
+    .Ok(session)
+
+impl NodeSession:
+    ## Where the program of the next run goes.
+    pub fn program(&self) -> string:
+        self.site.file("session.wasm")
+
+    ## Runs [`NodeSession.program`]: replays the inputs of `sources` from the
+    ## record of their host calls, and then runs the input `live`. Also whether
+    ## that record has room, and whether it became full.
+    pub fn run!(
+        &mut self,
+        sources: List[(usize, string)],
+        live: usize?,
+    ) -> Result[(Ran, (bool, bool)), string]:
+        row := self.told!(Run { wasm: self.program(), sources, live })?
+        ran_of(&row.split("\t").collect()).ok_or("the Node session sent an invalid outcome: $row")
+
+    ## Forgets every input that ran.
+    pub fn clear!(&mut self) -> Result[void, string]:
+        _ := self.told!(Plain { op: "clear" })?
+        .Ok(())
+
+    ## Has Node end. One that does not is killed as the session is dropped.
+    pub fn close!(*mut self) -> void $ Clock:
+        _ := self.say!(Plain { op: "close" })
+        # Its output ends as it does.
+        _ := apply!(timeout(5s), fn!() -> Result[string?, Unended]: .Ok(self.from.read_line!()?))
+        _ := self.site.directory.close!()
+
+    fn say![T < Serialize](&mut self, request: T) -> Result[void, string]:
+        line := encode(request).map_err(fn(e): "$e")?
+        self.to.write!("$line\n".to_utf8()).map_err(fn(e): "the Node session: $e")
+
+    # Sends `request`, serves the streams of the input that it runs, and gives
+    # the frame that ends it.
+    fn told![T < Serialize](&mut self, request: T) -> Result[string, string]:
+        self.say!(request)?
+        while true:
+            let .Some(line) = self.from.read_line!().map_err(fn(e): "the Node session: $e")? else:
+                return .Err("the Node session ended without a reply")
+            row := line.trim_end()
+            let (kind, fields) = row.split_once("\t").unwrap_or((row, ""))
+            match kind:
+                "out" =>
+                    text := text_of(fields)?
+                    $.with(Console=self.console):
+                        print(text)
+                "err" =>
+                    text := text_of(fields)?
+                    $.with(Console=self.console):
+                        eprint(text)
+                # An answer of `false` is an error of the input.
+                "input" =>
+                    match self.input.read_line!():
+                        .Ok(line) => self.say!(Reply { value: line })?
+                        .Err(_) => self.say!(Reply { value: false })?
+                "all" =>
+                    match self.input.read_all!():
+                        .Ok(text) => self.say!(Reply { value: text })?
+                        .Err(_) => self.say!(Reply { value: false })?
+                "bytes" =>
+                    most := fields.parse::[usize]().map_err(fn(_e): "the Node session: `$row`")?
+                    match self.input.stdin().read!(most):
+                        .Ok(bytes) => self.say!(Reply { value: bytes })?
+                        .Err(_) => self.say!(Reply { value: false })?
+                "error" => return .Err(text_of(fields)?)
+                _ => return .Ok(fields)
+        panic("a request ends")
+
+fn text_of(json: string) -> Result[string, string]:
+    decode::[string](json).map_err(fn(e): "the Node session sent an invalid text: $e")
+
+fn numbers(list: string) -> List[usize]?:
+    let mut found: List[usize] = []
+    for n in list.split(",").filter(fn(n): !n.is_empty()):
+        found.push(n.parse::[usize]().ok()?)
+    .Some(found)
+
+# The fields of a `ran` frame: the inputs replayed, left out and dropped, why,
+# the status of the live one, how it ended, its error, and the record's state.
+fn ran_of(fields: &List[string]) -> (Ran, (bool, bool))?:
+    if fields.len() != 9:
+        return .None
+    maybe := fn(json: string) -> string?: decode::[string?](json).unwrap_or(.None)
+    let (status, how) = (fields[4], fields[5])
+    let live: (End, string)? = if status == "-" || how == "-":
+        .None
+    else:
+        let end: End = match how:
+            "exit0" => .Joined
+            "stopped" => .Stopped
+            "cancelled" => .Cancelled
+            _ => .Failed
+        # A status that is none says that the engine failed.
+        why := if status.parse::[u8]().is_ok():
+            ""
+        else:
+            maybe(fields[6]).unwrap_or("the input failed")
+        .Some((end, why))
+    ran := Ran {
+        kept: numbers(fields[0])?.len(),
+        skipped: numbers(fields[1])?,
+        dropped: numbers(fields[2])?,
+        reason: maybe(fields[3]).unwrap_or(""),
+        live,
+    }
+    .Some((ran, (fields[7] == "1", fields[8] == "1")))
+
+tests:
+    use std.testing.it_each
+
+    it_each(
+        "a frame says what a run did",
+        [
+            (
+                "1,2\t\t\tnull\t0\texit0\tnull\t1\t0",
+                Ran { kept: 2, live: .Some((.Joined, "")) },
+                (true, false),
+            ),
+            (
+                "1\t2\t3,4\t\"gone\"\t-\t-\tnull\t0\t1",
+                Ran { kept: 1, skipped: [2], dropped: [3, 4], reason: "gone" },
+                (false, true),
+            ),
+            (
+                "\t\t\tnull\t101\ttrapped\tnull\t1\t0",
+                Ran { live: .Some((.Failed, "")) },
+                (true, false),
+            ),
+            (
+                "\t\t\tnull\tnull\tfailed\t\"no\"\t1\t0",
+                Ran { live: .Some((.Failed, "no")) },
+                (true, false),
+            ),
+        ],
+        body=fn!(row: (string, Ran, (bool, bool))):
+            assert_equal(ran_of(&row._0.split("\t").collect()), .Some((row._1, row._2)))
+    )
+
+    it("a frame that is no run is none"):
+        assert(ran_of(&["1", "2"]).is_none())
+        assert(ran_of(&["x", "", "", "null", "-", "-", "null", "1", "0"]).is_none())

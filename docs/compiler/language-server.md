@@ -25,6 +25,7 @@ them), and there is no document outline and there are no code actions.
 | `selfhost/src/command/repl.hd` | `hd` on a terminal and `hd --repl`: where lines come from, and the session (`session.hd`, `prompt.hd`) |
 | `crates/hd_command/src/lsp_job.rs` | the run of the driver that answers a question, and the files that it read |
 | `crates/hd_command/src/repl.rs`, `prompt.rs` | the runtime's session, and the terminal's line editor |
+| `selfhost/src/command/node_session.hd` | the runtime's session on Node, a process of its own |
 | `crates/hd_web/src/lsp.rs` | the same jobs for the playground, whose page speaks no JSON-RPC |
 
 The bytes of an answer pass from the front stage through the driver to the

@@ -20,7 +20,7 @@ fn scratch(name: &str) -> hd_testkit::Scratch {
 fn settings(root: &Path) -> Settings {
     Settings {
         root: root.join("obj"),
-        cap: 10 << 30,
+        cap: String::new(),
         record: Some(Hash128(1)),
         maker: None,
         files: 64,

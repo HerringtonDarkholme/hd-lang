@@ -28,6 +28,7 @@ pub fn no_node(error: &std::io::Error) -> String {
 /// [`command`] raises the stack limit Node's process starts with to
 /// twice this, and passes the flag only when it could.
 const NODE_STACK_KIB: u64 = 16 << 10;
+const NODE_STACK: &str = "--stack-size=16384";
 
 /// `node`, the program, with the stack of the programs it runs
 /// ([`NODE_STACK_KIB`]).
@@ -41,10 +42,18 @@ pub fn command(node: &OsStr) -> Command {
         use std::os::unix::process::CommandExt as _;
         command.process_group(0);
     }
-    if node_stack_raised() {
-        command.arg(format!("--stack-size={NODE_STACK_KIB}"));
-    }
+    command.args(flags());
     command
+}
+
+/// The flags of a Node that runs programs: their stack ([`NODE_STACK_KIB`]).
+#[must_use]
+pub fn flags() -> &'static [&'static str] {
+    if node_stack_raised() {
+        &[NODE_STACK]
+    } else {
+        &[]
+    }
 }
 
 /// Whether this process's stack limit, which Node's main thread inherits,

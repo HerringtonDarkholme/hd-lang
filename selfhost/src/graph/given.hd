@@ -3,6 +3,7 @@
 ## hashes of the run's settings. Everything is by its place in the run's
 ## tables, and each hash is of the text it names.
 ## `pkg.graph.about` makes it.
+use pkg.graph.program.Building
 use pkg.graph.project.Project
 use pkg.hash.xxh3.Hash128
 use pkg.modules.spelled.Spelled
@@ -113,6 +114,8 @@ pub struct Given:
     pub fuel: u64?
     ## The hash of the host traits that an entry module's check reads.
     pub hosts: Hash128?
+    ## What the program that the run links is known by, beside its modules.
+    pub building: Building
     pub packages: List[Package]
     pub modules: List[Module]
     pub units: List[Unit]

@@ -16,8 +16,8 @@
 ## | [`USE`] | keys | |
 ## | [`HELD`] | a key | whether this command holds the claim on it |
 ## | [`DISCARD`] | | |
-## | [`FINISH`] | the cap, and a flag with the [`Maker`] | whether a collection is due |
-## | [`DUE`] | the cache's directory and the cap | whether the last collection does not count for it |
+## | [`FINISH`] | the [cap](cap_of), and a flag with the [`Maker`] | whether a collection is due |
+## | [`DUE`] | the cache's directory and the [cap](cap_of) | whether the last collection does not count for it |
 ## | [`PLACES`] | | the record of the last run of this command, or nothing |
 ## | [`PACK`] | a pack | 0 for one that is gone, or 1, the open pack and its length |
 ## | [`SAW`] | a bit for each row of the record that the host used, in bytes | |
@@ -46,6 +46,7 @@ use pkg.cache.machine.{Machine, outside, sleep_all}
 use pkg.cache.locks.Locks
 use pkg.cache.retire.Maker
 use pkg.cache.run.{Owner, Run, start}
+use pkg.cache.size.{DEFAULT_CAP, parse}
 use pkg.cache.store.open_store
 use pkg.hash.xxh3.Hash128
 use pkg.host.Compiler
@@ -177,7 +178,7 @@ impl Server:
             return out
         if kind == DUE:
             self.root = job.str()
-            out.u8(if self.is_due!(job.u64()): 1 else: 0)
+            out.u8(if self.is_due!(cap_of(job.str())): 1 else: 0)
             return out
         # ruled out: a host starts with [`START`].
         run := self.run.unwrap()
@@ -226,7 +227,7 @@ impl Server:
         else if kind == DISCARD:
             run.discard!()
         else if kind == FINISH:
-            cap := job.u64()
+            cap := cap_of(job.str())
             let maker: Maker? = if flag(job): .Some(maker_of(job)) else: .None
             due := run.finish!(cap, maker) || run.store.used && is_aging!(self.root)
             out.u8(if due && self.is_due!(cap): 1 else: 0)
@@ -238,6 +239,11 @@ impl Server:
         match read_small!("${self.root}/gc", 24):
             .Ok(.Some(record)) => !covers(&record, cap, unix_seconds())
             _ => true
+
+# The cap that `text`, the value of `HD_CACHE_MAX_SIZE`, says. The command
+# `hd` refused a wrong one before it compiled (`pkg.command.cache.cap`).
+fn cap_of(text: string) -> u64:
+    parse(text).unwrap_or(DEFAULT_CAP)
 
 fn flag(r: &mut Reader) -> bool:
     r.u8() == 1

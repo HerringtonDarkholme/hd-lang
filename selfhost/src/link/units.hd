@@ -28,9 +28,9 @@ pub enum Why:
     ## The emitter's fault, and the linker's.
     Emitter
     Linker
-    ## A value takes too many bytes, or a vector has too many lanes.
-    ValueSize
-    LaneCount
+    ## A limit of the language: a value takes too many bytes, or a vector has
+    ## too many lanes.
+    Limit(code: string)
     ## A vector crosses to the host.
     Vector
 
@@ -392,9 +392,9 @@ impl Units:
             status := i.r.u8()
             if status != UNIT:
                 let why: Why = if status == TOO_LARGE:
-                    .ValueSize
+                    .Limit("type-too-large")
                 else if status == LANES:
-                    .LaneCount
+                    .Limit("simd-lane-count")
                 else:
                     .Emitter
                 out.push(.Err((why, i.r.str())))
@@ -947,7 +947,10 @@ tests:
         fake.refuses[2] = (TOO_LARGE, "a value of 5 GB")
         let .Err(why) = link(fake, 4, &[1, 2], 2, false).instances(&insts(4)) else:
             panic("it has units")
-        assert_equal((why.why, why.row, why.message), (Why.ValueSize, 2, "a value of 5 GB"))
+        assert_equal(
+            (&why.why, why.row, why.message),
+            (&Why.Limit("type-too-large"), 2, "a value of 5 GB"),
+        )
         fake.refuses[2] = (0, "no code")
         let .Err(bug) = link(fake, 4, &[1, 2], 2, false).instances(&insts(4)) else:
             panic("it has units")
