@@ -194,12 +194,15 @@ let MAGIC: List[u8] = [0, 0x61, 0x73, 0x6d]
 
 ## The programs linked in `cache` since `seen` that name `package`, each as its
 ## modules: more than one is a test program in chunks. The other entries of this
-## kind are what an engine made of a module, and the runs' own keys.
+## kind are what an engine made of a module, and the runs' own keys. One that
+## `seen` holds is an earlier one, in a pack that joined others since.
 pub fn linked!(seen: Kept, cache: Path, package: string) -> List[List[List[u8]]] $ FsRead:
-    let mut now = seen
+    let mut now = seen.clone()
     now.take!(cache, LINK)
     let mut programs: List[List[List[u8]]] = []
-    for (_, entry) in now.entries.iter():
+    for (key, entry) in now.entries.iter():
+        if seen.entries.contains_key(key):
+            continue
         parts := sections(entry)
         # A test program that may be split says first how many cases each chunk has.
         modules := parts.filter(fn(part): part.starts_with(&MAGIC))
