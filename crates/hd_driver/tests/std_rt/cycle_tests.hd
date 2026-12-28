@@ -3,8 +3,8 @@
 # since a collection frees each cycle once the candidate buffer is full.
 # Only std may read the heap's size, so the conformance runner adds this
 # file to std as `std.rt_tests.cycle_tests`, as it does count_tests.hd.
-use std.rt.alloc.{alloc, block_size, free_block, metadata}
-use std.rt.cycle.{adopt, collect, detach, due, keep, opaque, pending, suspect}
+use std.rt.alloc.{alloc, block_size, crowded, free_block, metadata}
+use std.rt.cycle.{adopt, collect, detach, due, keep, marked, opaque, pending, suspect}
 use std.rt.memory.{load_u32, pages, store_u32}
 use std.rt.checked.{live, released}
 use std.testing.assert
@@ -52,6 +52,33 @@ fn knot_ring(round: i32) -> usize:
     a.links.push(b)
     b.links.push(a)
     a.links.len() + b.links.len()
+
+# Two knots that hold each other, the first one with 64 KB of text.
+fn heavy_ring() -> void:
+    a := knot("a".repeat(65536))
+    b := knot("b")
+    a.links.push(b)
+    b.links.push(a)
+
+# How many times `rounds` rounds mark `objects` live ones, where each drops a
+# heavy ring and what is live stays a few pages below the heap's limit.
+fn walks(objects: usize, rounds: usize) -> usize:
+    root := knot("root")
+    for _ in 0..objects:
+        root.links.push(knot("leaf"))
+    let mut held: List[string] = []
+    while !crowded():
+        held.push("h".repeat(65536))
+    for _ in 0..4:
+        _ := held.pop()
+    before := marked()
+    for _ in 0..rounds:
+        # The release of a second handle makes the root a candidate.
+        let mut handles = [root]
+        assert(handles.pop().is_some_and(fn(k): k.links.len() == objects))
+        heavy_ring()
+    assert(!held.is_empty())
+    marked().wrapping_sub(before) / objects
 
 fn sum_to(limit: i32) -> i32:
     sum := fn(n: i32) -> i32:
@@ -264,6 +291,14 @@ tests:
             assert(pages() - start <= KNOT_BOUND, "the knots' boxes and buffers are reused")
         else:
             assert(live() < 100000, "checked mode frees the knots and their buffers")
+
+    it("a heap that stays just under its limit is not collected again and again"):
+        # A collection for a full heap doubles the limit of what it leaves. If
+        # it kept the old one, a few rings would reach that again.
+        found := walks(2000, 2000)
+        # Checked frees quarantine blocks, so there the heap does fill up.
+        if released() == 0:
+            assert(found <= 10, "2,000 rounds walked the live objects $found times")
 
     it("two hundred thousand dropped recursive closures run in bounded memory"):
         start := reuse_start()
