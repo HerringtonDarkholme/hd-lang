@@ -191,7 +191,8 @@ run that suite in Firefox or a browser JSPI configuration.
 
 ### 21.3 Module Checks
 
-`wasmparser` reads linked modules in the driver's tests
-(`crates/hd_driver/tests/all/map_seed_runtime.rs`). A stage case that
+The command's tests read the sections of a linked module in hd
+(`crates/hd_command/tests/command/src/wasm.hd`), and `wasmparser` reads
+one in `crates/hd_driver/tests/all/c_tables.rs`. A stage case that
 only asks which functions a program links uses the `functions` view
 (`crates/hd_driver/tests/cases/linked-functions/`).

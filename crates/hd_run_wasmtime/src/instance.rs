@@ -388,11 +388,6 @@ impl WasmtimeInstance {
             .map_err(|e| e.to_string())
     }
 
-    pub(crate) fn global_i32(&mut self, name: &str) -> Option<i32> {
-        let g = self.instance?.get_global(&mut self.store, name)?;
-        g.get(&mut self.store).i32()
-    }
-
     pub(crate) fn poll_with(&mut self, ctx: i32) -> Result<i32, wasmtime::Error> {
         let status = self
             .poll

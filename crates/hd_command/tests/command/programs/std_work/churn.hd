@@ -1,0 +1,13 @@
+# Sets and removes the only member of an object COUNT times, which the test gives.
+use std.encoding.json.{Json, JsonObject}
+use std.testing.{assert, assert_equal}
+
+pub fn main() -> void $ Console:
+    let mut object = JsonObject::new()
+    object.set("", Json.Bool(true))
+    _ := object.remove("")
+    for index in 0..__COUNT__:
+        value := Json.Bool(index % 2 == 0)
+        object.set("", value.clone())
+        assert_equal(object.remove(""), .Some(value))
+    assert(object.is_empty())

@@ -1,2 +1,0 @@
-        for entry in replace(&mut self.entries, []):
-            object_compaction_steps += 1

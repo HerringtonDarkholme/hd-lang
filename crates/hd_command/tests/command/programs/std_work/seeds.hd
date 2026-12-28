@@ -1,0 +1,12 @@
+# Fills COUNT maps, which the test gives, each with a seed of its own, on which the
+# places of its keys depend.
+pub fn main() -> void $ Console:
+    let found: usize = 0
+    for _ in 0..__COUNT__:
+        let mut items: Map[usize, usize] = {}
+        for key in 0..100:
+            items[key * 65537] = key
+        for key in 0..100:
+            if items.contains_key(&(key * 65537)):
+                found += 1
+    println(found)

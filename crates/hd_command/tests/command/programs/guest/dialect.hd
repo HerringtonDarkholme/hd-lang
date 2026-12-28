@@ -1,0 +1,14 @@
+# Asks COUNT times, which the test gives, whether the host's paths are Windows'.
+use std.meta.inline
+use std.path.Path
+
+@inline(.Never)
+fn dialect(root: string) -> bool:
+    Path(root).is_absolute()
+
+pub fn main() -> void $ Console:
+    let found: usize = 0
+    for k in 0..__COUNT__:
+        if dialect(if k % 2 == 0: "C:\\" else: "D:\\"):
+            found += 1
+    println(found)
