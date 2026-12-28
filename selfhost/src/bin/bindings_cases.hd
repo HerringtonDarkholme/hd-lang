@@ -1,0 +1,323 @@
+## The contracts of `example.org/ui-tui@0.3.0` that `hd_run_wasmtime`'s tests
+## write providers for, by the names that `host_binding!` takes
+## (`bindings_files.hd`). They are here, as no program of hd makes some of their forms.
+use pkg.host_abi.schema.{Contract, Field, Identity, Interface, Method, Value, Variant}
+
+## Each contract, encoded.
+pub fn cases() -> List[(string, List[u8])]:
+    [
+        ("surface", surface()),
+        ("forms", forms()),
+        ("values", values()),
+        ("deep", deep()),
+        ("handles", handles()),
+    ]
+
+# A contract being written: each form of a type gives its place.
+struct Made:
+    c: Contract
+
+impl Made:
+    fn of(&mut self, value: Value) -> usize:
+        self.c.add(value)
+
+    fn int(&mut self, bits: u8, signed: bool) -> usize:
+        self.of(.Int(bits, signed))
+
+    fn list(&mut self, item: usize) -> usize:
+        self.of(.Items(item))
+
+    fn option(&mut self, some: usize) -> usize:
+        self.of(.Optional(some))
+
+    fn result(&mut self, ok: usize, err: usize) -> usize:
+        self.of(.Outcome(ok, err))
+
+    fn map(&mut self, key: usize, value: usize) -> usize:
+        self.of(.Entries(key, value))
+
+    fn tuple(&mut self, items: List[usize]) -> usize:
+        self.of(.Tuple(items))
+
+    fn record(&mut self, fields: List[(string, usize)]) -> usize:
+        self.of(.Record("", named(fields)))
+
+    fn choice(&mut self, variants: List[(string, List[(string, usize)])]) -> usize:
+        self.of(
+            .Enum("", [for (name, fields) in variants => Variant { name, fields: named(fields) }]),
+        )
+
+    fn point(&mut self) -> usize:
+        at := self.of(.F64)
+        self.record([("x", at), ("y", at)])
+
+    # A trait whose methods each have a name, parameters, a result and whether
+    # they suspend.
+    fn interface(
+        &mut self,
+        trait_path: string,
+        module: string,
+        methods: List[(string, List[usize], usize, bool)],
+        handle: bool = false,
+    ) -> void:
+        self.c.interfaces.push(
+            Interface {
+                identity: Identity { package: "example.org/ui-tui", version: "0.3.0", trait_path },
+                module,
+                selectors: if handle: [] else: ["dep.ui_tui.$trait_path"],
+                handle,
+                methods: [for (name, params, result, suspends) in methods => Method {
+                    name,
+                    member: name,
+                    params: [for (n, value) in params.into_iter().enumerate() => Field {
+                        name: "p$n",
+                        value,
+                    }],
+                    result,
+                    suspends,
+                }],
+            }
+        )
+
+fn made() -> Made:
+    Made { c: Contract {} }
+
+fn named(fields: List[(string, usize)]) -> List[Field]:
+    [for (name, value) in fields => Field { name, value }]
+
+# A renderer: `apply!(commands: List[Command])` and `next_event!() -> UiEvent`,
+# an enum with named payload fields.
+fn surface() -> List[u8]:
+    let mut m = made()
+    let (text, flag, unit) = (m.of(.Str), m.of(.Bool), m.of(.Void))
+    let (node, short, colour) = (m.int(64, false), m.int(16, false), m.int(32, false))
+    some := m.option(colour)
+    style := m.record([("fg", some), ("bold", flag)])
+    command := m.choice(
+        [
+            ("Text", [("node", node), ("text", text)]),
+            ("Style", [("node", node), ("style", style)]),
+            ("Remove", [("node", node)]),
+        ],
+    )
+    event := m.choice(
+        [
+            ("Key", [("code", text), ("ctrl", flag)]),
+            ("Resize", [("width", short), ("height", short)]),
+            ("Click", [("node", node)]),
+            ("Quit", []),
+        ],
+    )
+    commands := m.list(command)
+    m.interface(
+        "surface.Surface",
+        "hd:pkg:surface",
+        [("apply", [commands], unit, false), ("next_event", [], event, true)],
+    )
+    m.c.encode()
+
+# Every value form, Rust keyword names, two traits with one final name, a
+# shared record shape, recursion through a list and an option, a record that
+# holds a handle, and a `never` result.
+fn forms() -> List[u8]:
+    let mut m = made()
+    let (text, flag, unit) = (m.of(.Str), m.of(.Bool), m.of(.Void))
+    let (json, no_result) = (m.of(.Json), m.of(.Never))
+    let (point, word, number) = (m.point(), m.int(32, false), m.int(32, true))
+    events := m.of(.Handle("hd:pkg:events"))
+    again := m.of(.Ref(0))
+    let (kids, parent) = (m.list(again), m.option(again))
+    tree := m.choice([("Leaf", []), ("Node", [("kids", kids), ("parent", parent)])])
+    held := m.record([("events", events)])
+    let mut all = [unit, flag, m.of(.Char)]
+    for (bits, signed) in [
+        (8u8, true),
+        (16, true),
+        (32, true),
+        (64, true),
+        (8, false),
+        (64, false),
+    ]:
+        all.push(m.int(bits, signed))
+    all.extend(
+        [
+            m.of(.F32),
+            m.of(.F64),
+            text,
+            m.of(.Bytes),
+            m.list(text),
+            m.option(json),
+            m.tuple([flag]),
+            m.tuple([unit, word]),
+            m.map(text, point),
+            m.result(point, text),
+            m.record([("type", text), ("self", flag), ("at", point)]),
+            m.choice([("Self", []), ("Moved", [("match", point)])]),
+            m.of(.Rec(0, tree)),
+            # The union `i32 | string`: each case's one payload is its field `0`.
+            m.choice([("_0", [("0", number)]), ("_1", [("0", text)])]),
+            held,
+            # The same record again, inside another: both derive nothing.
+            m.record([("inner", held)]),
+        ],
+    )
+    next := m.option(text)
+    # Takes `Surface2`, so the second `Surface` becomes `Surface3`.
+    m.interface("dialog.Surface2", "hd:pkg:dialog", [], handle=true)
+    # A prelude type's name: `String2`, which never shadows `String`.
+    m.interface("text.String", "hd:pkg:text", [], handle=true)
+    m.interface(
+        "screen.Surface",
+        "hd:pkg:screen",
+        [
+            ("draw", all, events, true),
+            ("type", [], no_result, false),
+            ("halt", [], no_result, true),
+        ],
+    )
+    m.interface(
+        "window.Surface",
+        "hd:pkg:window",
+        [("close", [], unit, false), ("flush", [], unit, true)],
+    )
+    m.interface("screen.Events", "hd:pkg:events", [("next", [], next, true)], handle=true)
+    m.c.encode()
+
+# `make` returns a record with a field of every value form and `take` takes the
+# same forms as its arguments, so the bytes of `make`'s result are those of
+# `take`'s arguments. Two records of one Rust shape (`data: Vec<u8>`) differ
+# only in encoding: bytes, and a list of `u8`.
+fn values() -> List[u8]:
+    let mut m = made()
+    let (text, flag, unit) = (m.of(.Str), m.of(.Bool), m.of(.Void))
+    let (byte, word, number) = (m.int(8, false), m.int(32, false), m.int(32, true))
+    let (long, blob, json) = (m.int(64, true), m.of(.Bytes), m.of(.Json))
+    let (point, octets, again) = (m.point(), m.list(byte), m.of(.Ref(0)))
+    let (kids, parent, trail) = (m.list(again), m.option(again), m.list(point))
+    tree := m.choice(
+        [("Leaf", [("value", number)]), ("Node", [("kids", kids), ("parent", parent)])],
+    )
+    # An enum without variants has no value, so only `None` crosses.
+    nothing := m.choice([])
+    all := [
+        ("unit", unit),
+        ("flag", flag),
+        ("letter", m.of(.Char)),
+        ("tiny", m.int(8, true)),
+        ("small", m.int(16, true)),
+        ("medium", number),
+        ("large", long),
+        ("byte", byte),
+        ("word", m.int(16, false)),
+        ("dword", word),
+        ("qword", m.int(64, false)),
+        ("single", m.of(.F32)),
+        ("double", m.of(.F64)),
+        ("text", text),
+        ("blob", blob),
+        ("octets", octets),
+        ("words", m.list(text)),
+        ("maybe", m.option(long)),
+        ("outcome", m.result(point, text)),
+        ("pair", m.tuple([flag, unit])),
+        ("one", m.tuple([text])),
+        ("table", m.map(text, number)),
+        ("person", m.record([("name", text), ("at", point), ("trail", trail)])),
+        ("event", m.choice([("Quit", []), ("Resize", [("width", word), ("height", word)])])),
+        ("only", m.choice([("Ping", [("id", byte)])])),
+        ("tree", m.of(.Rec(0, tree))),
+        ("private", json),
+        ("bin", m.record([("data", blob)])),
+        ("nums", m.record([("data", octets)])),
+        ("nothing", m.option(nothing)),
+        ("empty", m.record([])),
+    ]
+    params := [for (_, value) in &all => value]
+    no_result := m.of(.Never)
+    every := m.record(all)
+    m.interface(
+        "values.Values",
+        "hd:pkg:values",
+        [
+            ("make", [], every, false),
+            ("take", params, unit, false),
+            ("text", [text], text, false),
+            ("bad", [], json, false),
+            ("stop", [], no_result, false),
+        ],
+    )
+    m.c.encode()
+
+# A recursive type through every container, one of which holds a recursive type
+# that reaches back to it: `Inner(inner: Twig)`, where `Twig` is
+# `{ up: Node?, kids: List[Twig], tag: i32 }`. `hold` takes a recursive value
+# under each outer form: each argument is lent and taken apart by itself.
+fn deep() -> List[u8]:
+    let mut m = made()
+    let (text, word, number) = (m.of(.Str), m.int(32, false), m.int(32, true))
+    let (json, node, twig) = (m.of(.Json), m.of(.Ref(0)), m.of(.Ref(1)))
+    let (up, kids) = (m.option(node), m.list(twig))
+    inner := m.record([("up", up), ("kids", kids), ("tag", number)])
+    let (items, inside) = (m.list(node), m.of(.Rec(1, inner)))
+    let (pair, map, either) = (m.tuple([node, number]), m.map(text, node), m.result(node, text))
+    body := m.choice(
+        [
+            ("End", []),
+            ("Next", [("next", node)]),
+            ("Many", [("items", items)]),
+            ("Maybe", [("at", up)]),
+            ("Pair", [("pair", pair)]),
+            ("Keyed", [("map", map)]),
+            ("Either", [("either", either)]),
+            ("Inner", [("inner", inside)]),
+            ("Bad", [("bad", json), ("rest", node)]),
+        ],
+    )
+    whole := m.of(.Rec(0, body))
+    # `enum Chain: End, Next(next: Chain)`.
+    link := m.of(.Ref(2))
+    links := m.choice([("End", []), ("Next", [("next", link)])])
+    chain := m.of(.Rec(2, links))
+    held := [
+        m.list(chain),
+        m.option(chain),
+        m.result(number, chain),
+        m.map(chain, chain),
+        m.tuple([chain, number]),
+        m.record([("node", chain), ("n", number)]),
+        m.choice([("Empty", []), ("Full", [("node", chain), ("n", number)])]),
+        m.choice([("Only", [("node", chain)])]),
+    ]
+    m.interface(
+        "Deep",
+        "hd:pkg:deep",
+        [
+            ("make", [word, word], whole, false),
+            ("take", [whole], word, false),
+            ("hold", held, word, false),
+        ],
+    )
+    m.c.encode()
+
+# A root trait that returns handles, of a trait whose own method returns
+# another. `tree` is a recursive type that holds one: no clone, compare or
+# `Debug`, as a handle has none.
+fn handles() -> List[u8]:
+    let mut m = made()
+    let (file, json, size) = (m.of(.Handle("hd:pkg:file")), m.of(.Json), m.int(64, false))
+    again := m.of(.Ref(3))
+    kids := m.list(again)
+    body := m.choice([("Leaf", [("file", file)]), ("Node", [("kids", kids)])])
+    let (pair, bad, tree) = (m.tuple([file, file]), m.tuple([file, json]), m.of(.Rec(3, body)))
+    m.interface(
+        "files.Files",
+        "hd:pkg:files",
+        [("pair", [], pair, false), ("bad", [], bad, false), ("tree", [], tree, false)],
+    )
+    m.interface(
+        "files.File",
+        "hd:pkg:file",
+        [("size", [], size, false), ("dup", [], file, false)],
+        handle=true,
+    )
+    m.c.encode()
