@@ -97,7 +97,11 @@ fn unix!() -> void $ Console + FsRead + FsWrite + Process + Sys:
     # A device that is always full, where there is one.
     full := write_bytes!(Path("/dev/full"), [1])
     linux := $.use(Sys).os() == .Ok("linux")
-    println("a full device ${!linux || debug(full).contains("/dev/full")}")
+    # Its message is the host's own (`std-fs.error.other`).
+    refused := match full:
+        .Err(.Other(_)) => true
+        _ => false
+    println("a full device ${!linux || refused}")
 
 fn sibling!() -> void $ Clock + Console + Process:
     sleep!(ms(5))
