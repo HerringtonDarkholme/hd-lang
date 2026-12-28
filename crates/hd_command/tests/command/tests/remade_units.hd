@@ -49,7 +49,7 @@ it("emits the readers of an edited body alone", timeout=10minutes):
         assert_equal(cold.count("units_reused"), 0)
         assert(cold.own_units().len() >= n + 3, "n = $n")
         noted := at.edit!(stepping(n, "\"b\""))
-        assert_equal(noted.units.clone(), ["main/main", "main/note"], "n = $n")
+        assert_equal(noted.units.clone(), ["main/main", "main/note"], "n = $n: ${noted.missed()}")
         assert_equal(noted.count("units_reused"), cold.units.len() - 2)
         bumped := at.edit!(stepping(n, "\"b\"", "x + 2"))
         units := bumped.own_units()

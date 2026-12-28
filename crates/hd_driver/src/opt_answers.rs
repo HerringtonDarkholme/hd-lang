@@ -59,19 +59,22 @@ impl Env<'_> {
         w.u32(row);
     }
 
-    /// Whether `def` has a checked body, then its key, what its reader changes in
-    /// it (`pkg.tir.edits`), and its bytes as the store has them.
+    /// Whether `def` has a checked body, then the hash of its bytes, what its
+    /// reader changes in it (`pkg.tir.edits`), and the bytes as the store has them.
     fn write_code(&self, def: DefId, w: &mut Message<'_>) {
         let run = self.run;
         let found = run.lazy_body(self.p, def).and_then(|b| {
             let (m, bytes) = b.code()?;
-            Some((b, m, bytes, run.code_key(b)?))
+            Some((b, m, bytes))
         });
-        let Some((b, m, bytes, key)) = opt(found, w) else {
+        let Some((b, m, bytes)) = opt(found, w) else {
             return;
         };
         run.count_read(b);
-        w.hash(key);
+        w.hash(
+            b.tir_hash()
+                .unwrap_or_else(|| crate::tir::body::tir_hash(bytes)),
+        );
         w.u8(u8::from(run.foreign(m))
             | u8::from(run.checked()) << 1
             | u8::from(b.step.is_some()) << 2);

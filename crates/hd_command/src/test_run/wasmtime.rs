@@ -53,7 +53,7 @@ struct Case {
 
 impl Run {
     pub(super) fn read(r: &mut Reader<'_>) -> Result<Run, String> {
-        let package = package(r.u32())?;
+        let package = package()?;
         let durable = flag(r);
         let wall_ms = flag(r).then(|| r.u64());
         let consent = consent(r);

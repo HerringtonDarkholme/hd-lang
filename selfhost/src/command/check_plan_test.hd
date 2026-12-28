@@ -106,13 +106,13 @@ let LEVELS: List[(List[(string, Level)], List[string]?, List[string])] = [
 ]
 
 it_each("a check covers what the command says, and what it includes is kept", [
-    ("", "", [" 7(tasks/seed.hd,tests/t.hd)", " 0.0", " 7"]),
+    ("", "", ["", " 7(tasks/seed.hd,tests/t.hd): 0.0", " 7"]),
     (
         "tests",
         "",
         [
-            " 7(tasks/seed.hd,tests/t.hd | tasks/seed.hd) documented",
-            " 0.0 0.1 tests/\$doc0.hd tests/\$doc1.hd tests",
+            " 7(tasks/seed.hd)",
+            " 7(tasks/seed.hd,tests/t.hd | tasks/seed.hd): 0.0 0.1 tests/\$doc0.hd tests/\$doc1.hd tests",
             " 7 7",
         ],
     ),
@@ -120,18 +120,18 @@ it_each("a check covers what the command says, and what it includes is kept", [
         "all",
         "",
         [
-            " 7(tasks/seed.hd,tests/t.hd | ) documented",
-            " 0.0 0.1 tests/\$doc0.hd tests/\$doc1.hd tests",
+            " 7()",
+            " 7(tasks/seed.hd,tests/t.hd | ): 0.0 0.1 tests/\$doc0.hd tests/\$doc1.hd tests",
             " 7 7",
         ],
     ),
-    ("", "tasks/seed.hd", [" 7(tests/t.hd)", " 0.0 roots=tasks/seed.hd", " 7"]),
+    ("", "tasks/seed.hd", ["", " 7(tests/t.hd): 0.0 roots=tasks/seed.hd", " 7"]),
     (
         "tests",
         "src/a.hd",
         [
-            " 7(tasks/seed.hd,tests/t.hd | tasks/seed.hd) documented",
-            " 0.0 roots=src/a.hd 0.1 tests/\$doc0.hd roots=src/a.hd,tests/\$doc0.hd tests",
+            " 7(tasks/seed.hd)",
+            " 7(tasks/seed.hd,tests/t.hd | tasks/seed.hd): 0.0 roots=src/a.hd 0.1 tests/\$doc0.hd roots=src/a.hd,tests/\$doc0.hd tests",
             " 7 7",
         ],
     ),
@@ -141,7 +141,10 @@ it_each("a check covers what the command says, and what it includes is kept", [
     let file: string? = if row._1 == "": .None else: .Some(row._1)
     check := Check { targets: [target(file)], test_code: row._0 == "tests", all: row._0 == "all" }
     let (_, jobs) = said!(compiler, check)
-    assert_equal(jobs, ["check${row._2[0]}", "check roles${row._2[1]}", "keep${row._2[2]}"])
+    let mut expected = ["check${row._2[1]}", "keep${row._2[2]}"]
+    if row._2[0] != "":
+        expected = ["flags${row._2[0]}", expected...]
+    assert_equal(jobs, expected)
 )
 
 it("both roles' reports are one, and name what the user wrote"):
@@ -167,7 +170,7 @@ it("a check with the inputs of an earlier one asks the compiler nothing"):
     # Beside it only the role of the tests runs, when they are others.
     assert_equal(
         said!(compiler, Check { targets: [target()], all: true }, .Some(disk))._1[1],
-        "check roles 0.1 tests/\$doc0.hd tests/\$doc1.hd tests",
+        "check 7(tasks/seed.hd,tests/t.hd | ): 0.1 tests/\$doc0.hd tests/\$doc1.hd tests",
     )
     # A file that the documentation includes is one of the inputs.
     $.with(FsWrite=disk):

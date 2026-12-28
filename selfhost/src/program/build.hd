@@ -913,8 +913,8 @@ impl Build:
             .Some(tables) => tables.def_or_none(r.u32()).unwrap_or(NONE)
             .None => NONE
 
-    # A byte, then when it is 1 the checked body of `def`: its key, what to change in it
-    # (`pkg.tir.edits`), and its bytes as the store has them. Its constant
+    # A byte, then when it is 1 the checked body of `def`: the hash of its bytes, what
+    # to change in it (`pkg.tir.edits`), and the bytes as the store has them. Its constant
     # vectors are folded (`std-simd.from-fn.constant`) before any pass reads or
     # copies it.
     # Cost: the body's bytes once, and a scan of its calls for one of a fetched
@@ -924,8 +924,8 @@ impl Build:
             return .None
         hash := r.hash()
         bits := r.u8()
-        let mut edits = Edits { foreign: bits & FOREIGN != 0 }
-        if bits & CHECKED != 0:
+        let mut edits = Edits { foreign: bits & FOREIGN != 0, checked: bits & CHECKED != 0 }
+        if edits.checked:
             for (of, from, to) in &self.known.rooms:
                 if of == def:
                     edits.instead = .Some((from, to))
@@ -942,7 +942,7 @@ impl Build:
         vectors := &self.known.vectors
         if vectors.from_fn != NONE:
             _ := simd_reference.fold(&*self.pool, &mut body, vectors, self.usize_bits)
-        .Some(Hashed { body, hash })
+        .Some(Hashed { body, hash: edits.key(hash) })
 
     ## The checked body of `def`, one object however often it is asked for.
     pub fn body(&self, def: u32) -> (*Hashed)?:

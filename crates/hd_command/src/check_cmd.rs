@@ -4,7 +4,7 @@
 //! report (`selfhost/src/command/check_plan.hd`); `check_jobs.hd` there has
 //! what each job holds.
 
-use std::sync::{Mutex, PoisonError};
+use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::Instant;
 
 use hd_base::wire::{Reader, Writer};
@@ -14,18 +14,18 @@ use hd_driver::{Goal, Host, Output, Reuse};
 use hd_project::SourceSet as _;
 
 use crate::report::Diag;
-use crate::{Wall, asked, disk, doc_job, executor, test_cmd};
+use crate::{Wall, asked, disk, doc_job, executor};
 
-/// The targets of the last `check`, which later jobs name by their places.
-static CHECK: Mutex<Vec<Target>> = Mutex::new(Vec::new());
+/// What the builds of a command share: the interfaces of the first.
+///
+/// cost: each program still checks its own keys.
+pub(crate) static REUSE: LazyLock<Reuse> = LazyLock::new(Reuse::default);
 
 /// A program to check.
 struct Target {
     program: disk::Program,
     /// The files that each of its checks covers.
     scopes: Vec<disk::DiskSources>,
-    /// What its roles share, once other targets have filled their own.
-    reuse: Reuse,
 }
 
 /// One check of a scope (`Role` of `check_jobs.hd`).
@@ -41,57 +41,61 @@ struct Role {
 
 impl Target {
     fn new(program: disk::Program, scopes: Vec<Vec<String>>) -> Target {
-        let scope = |without: Vec<String>| {
-            let without: hd_base::HashSet<String> = without.into_iter().collect();
-            let mut sources = program.sources.clone();
-            sources.retain(|path| !without.contains(path));
-            sources
-        };
+        let scopes = scopes.into_iter().map(|without| scope(&program, without));
         Target {
-            scopes: scopes.into_iter().map(scope).collect(),
+            scopes: scopes.collect(),
             program,
-            reuse: Reuse::default(),
         }
     }
 }
 
-/// `check`: holds the targets that the job names, with the texts that it has in
-/// place of what is on disk, and says the flags of the files of each that is
-/// documented.
-pub(crate) fn targets(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
-    let named: Vec<_> = (0..r.count())
-        .map(|_| {
-            let number = asked::number(r);
-            let scopes = (0..r.count()).map(|_| strings(r));
-            (number, scopes.collect::<Vec<_>>(), r.u8() == 1)
-        })
-        .collect();
-    let written: Vec<(&str, &str)> = (0..r.count()).map(|_| (r.str(), r.str())).collect();
-    asked::whole(r)?;
+/// The files of `program` besides `without`.
+fn scope(program: &disk::Program, without: Vec<String>) -> disk::DiskSources {
+    let without: hd_base::HashSet<String> = without.into_iter().collect();
+    let mut sources = program.sources.clone();
+    sources.retain(|path| !without.contains(path));
+    sources
+}
+
+/// The texts that a job has in place of what is on disk.
+fn written<'a>(r: &mut Reader<'a>) -> Vec<(&'a str, &'a str)> {
+    (0..r.count()).map(|_| (r.str(), r.str())).collect()
+}
+
+/// The program that a job names, with those texts.
+fn program(r: &mut Reader<'_>, written: &[(&str, &str)]) -> Result<disk::Program, String> {
+    let mut program = asked::loaded(asked::number(r))?;
+    for (listed, text) in written {
+        program.sources.set_text(listed, text);
+    }
+    Ok(program)
+}
+
+/// `flags`: what each source file of a program holds, from its skim, read only
+/// for a changed file.
+pub(crate) fn flags(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
+    let written = written(r);
     let store = crate::last_store();
     let mut out = Writer::default();
-    out.len_of(&named);
-    let mut targets = Vec::with_capacity(named.len());
-    for (number, scopes, documented) in named {
-        let mut program = asked::loaded(number)?;
-        for (listed, text) in &written {
-            program.sources.set_text(listed, text);
+    let programs = r.count();
+    out.u32(place(programs));
+    for _ in 0..programs {
+        let program = program(r, &written)?;
+        let sources = scope(&program, strings(r));
+        let flags = hd_driver::source_flags(&program.package, &sources, &store);
+        out.len_of(&flags);
+        for file in &flags {
+            out.str(&file.path);
+            let held = [file.tests_block, file.fences, file.doc_includes];
+            out.u8((0..)
+                .zip(held)
+                .map(|(bit, held)| u8::from(held) << bit)
+                .sum());
         }
-        let target = Target::new(program, scopes);
-        let all = target.scopes.last().filter(|_| documented);
-        let flags = all.map_or_else(Vec::new, |sources| {
-            hd_driver::source_flags(&target.program.package, sources, &store)
-        });
-        test_cmd::put_flags(&mut out, &flags);
-        targets.push(target);
     }
+    asked::whole(r)?;
     crate::publish_last(store);
-    *held() = targets;
     Ok(out.bytes)
-}
-
-fn held() -> std::sync::MutexGuard<'static, Vec<Target>> {
-    CHECK.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn strings(r: &mut Reader<'_>) -> Vec<String> {
@@ -110,13 +114,20 @@ struct Work {
     roles: Vec<Role>,
 }
 
-/// `check roles`: runs the works that the job names, and answers with what each
-/// role found.
-pub(crate) fn roles(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
+/// `check`: runs the works that the job names, and answers with what each role
+/// found.
+pub(crate) fn check(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
+    let written = written(&mut r);
+    let targets = (0..r.count())
+        .map(|_| {
+            let program = program(&mut r, &written)?;
+            let scopes = (0..r.count()).map(|_| strings(&mut r)).collect();
+            Ok(Target::new(program, scopes))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
     let width = r.u32() as usize;
     let works: Vec<Work> = (0..r.count()).map(|_| work(&mut r)).collect();
     asked::whole(&r)?;
-    let targets = held();
     let there = |work: &Work| {
         let target = targets.get(work.target);
         target.is_some_and(|t| work.roles.iter().all(|role| role.scope < t.scopes.len()))
@@ -131,7 +142,7 @@ pub(crate) fn roles(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
     } else {
         1
     };
-    let found = ran(&targets, &works, threads, &store);
+    let found = ran(&targets, &works, threads, &store, &REUSE);
     // Print, then publish (`crates/hd_cache/DESIGN.md` §5.4).
     crate::publish_last(store);
     let mut out = Writer::default();
@@ -270,10 +281,16 @@ fn found(role: &Role, sources: &disk::DiskSources, mut out: Output) -> Vec<u8> {
 /// on the whole job budget, and fills the snapshot that later ones validate
 /// their own keys in, such as a cold standard library. The others then run on
 /// `threads`.
-fn ran(targets: &[Target], works: &[Work], threads: usize, store: &dyn CacheStore) -> Vec<Vec<u8>> {
-    let Some(Target { reuse: shared, .. }) = targets.first() else {
+fn ran(
+    targets: &[Target],
+    works: &[Work],
+    threads: usize,
+    store: &dyn CacheStore,
+    shared: &Reuse,
+) -> Vec<Vec<u8>> {
+    if works.is_empty() {
         return Vec::new();
-    };
+    }
     let results: Vec<Mutex<Vec<Vec<u8>>>> = works.iter().map(|_| Mutex::default()).collect();
     let run = |at: usize, ready: &dyn Fn()| {
         let work = &works[at];
@@ -281,11 +298,8 @@ fn ran(targets: &[Target], works: &[Work], threads: usize, store: &dyn CacheStor
         let member = (targets.len() > 1 && target.scopes.len() > 1)
             .then(|| shared.for_member())
             .flatten();
-        let reuse = member.as_ref().or(if targets.len() > 1 {
-            Some(shared)
-        } else {
-            (target.scopes.len() > 1).then_some(&target.reuse)
-        });
+        let alone = targets.len() == 1 && target.scopes.len() == 1;
+        let reuse = member.as_ref().or((!alone).then_some(shared));
         let found = work.roles.iter().map(|role| {
             // The library is checked, and no other work reads the test code.
             if role.tests {
@@ -390,8 +404,9 @@ mod tests {
                 };
                 (0..targets.len()).map(work).collect::<Vec<_>>()
             };
-            let mut found = ran(&targets, &works(false), threads, store);
-            found.extend(ran(&targets, &works(true), threads, store));
+            let shared = Reuse::default();
+            let mut found = ran(&targets, &works(false), threads, store, &shared);
+            found.extend(ran(&targets, &works(true), threads, store, &shared));
             found
         };
         // The process keeps std's names once it has them, and only the check

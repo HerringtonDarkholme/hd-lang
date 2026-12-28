@@ -1,12 +1,11 @@
 //! What documentation needs of the compiler: `hd doc`, and the check of the
 //! links in it by `hd lint`. The program `hd` reads the command line, renders
 //! and writes the pages (`selfhost/src/command/doc.hd`,
-//! `selfhost/src/command/material.hd`); this side checks the package, or std,
-//! and gives what the check said (`crate::asked` has the jobs).
+//! `selfhost/src/command/material.hd`); this side checks std, and
+//! the examples in the pages, and gives what the check of a package said (`crate::asked` has the jobs).
 //!
 //! cost: a job's check, and a copy of the units' interfaces.
 
-use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
 use hd_base::wire::Writer;
@@ -91,70 +90,36 @@ pub(crate) fn std() -> Result<Vec<u8>, String> {
     Ok(out.bytes)
 }
 
-/// The package that the command documents, for the check of its examples;
-/// none for std.
-static CHECKED: Mutex<Option<disk::Program>> = Mutex::new(None);
-
-/// Checks `program`, or std, as `hd check` does: its reports, and if none is an
-/// error what the pages need ([`exported`]).
-pub(crate) fn checked(mut program: Option<disk::Program>) -> Result<Vec<u8>, String> {
+/// Checks std as `hd check` does: its reports, and if none is an error what the
+/// pages need ([`exported`]). The scope of each module is what links resolve
+/// in.
+pub(crate) fn checked() -> Result<Vec<u8>, String> {
     let store = crate::last_store();
-    let mut out = Writer::default();
-    let (diags, output) = if let Some(program) = &mut program {
-        // No test is documented, and no task.
-        program.only_program("");
-        check_package(program, &store)
-    } else {
-        let std = stdlib::library()?;
-        let output = check(std, std, "std", Packages::default(), &store);
-        (output.reports.clone(), Some(output))
-    };
-    let failed = diags.iter().any(Diag::is_error);
-    out.bytes.extend(diagnostics::encode(&diags));
-    let output = output.filter(|_| !failed);
-    out.u8(u8::from(output.is_some()));
-    if let Some(output) = &output {
-        exported(output, &mut out);
-    }
-    *CHECKED.lock().unwrap_or_else(PoisonError::into_inner) = program;
-    // Print, then publish (`crates/hd_cache/DESIGN.md` §5.4).
-    crate::publish_last(store);
-    Ok(out.bytes)
-}
-
-type Store = crate::kept::Store;
-
-fn check_package(program: &disk::Program, store: &Store) -> (Vec<Diag>, Option<Output>) {
-    let packages = program.packages();
-    let sources = &program.sources;
-    let output = check(program.std, sources, &program.package, packages, store);
-    let mut diags = output.reports.clone();
-    diags.extend(output.ungranted.iter().cloned());
-    (diags, Some(output))
-}
-
-/// A check that also gives each module's scope, which links resolve in.
-fn check(
-    std: &hd_driver::StandardLibrary,
-    sources: &dyn hd_project::SourceSet,
-    name: &str,
-    packages: Packages<'_>,
-    store: &Store,
-) -> Output {
+    let std = stdlib::library()?;
     let clock = Wall(Instant::now());
     let host = Host {
         std,
-        sources,
+        sources: std,
         render_tir: &[],
         clock: &clock,
-        store,
+        store: &store,
         executor: executor(),
     };
     let packages = Packages {
         doc_scopes: true,
-        ..packages
+        ..Packages::default()
     };
-    hd_driver::build_packages(&host, name, &packages, &Goal::Analyze)
+    let output = hd_driver::build_packages(&host, "std", &packages, &Goal::Analyze);
+    let mut out = Writer::default();
+    out.bytes.extend(diagnostics::encode(&output.reports));
+    let shown = !output.reports.iter().any(Diag::is_error);
+    out.u8(u8::from(shown));
+    if shown {
+        exported(&output, &mut out);
+    }
+    // Print, then publish (`crates/hd_cache/DESIGN.md` §5.4).
+    crate::publish_last(store);
+    Ok(out.bytes)
 }
 
 /// What a check says of the modules, for their pages: those that other packages
@@ -177,15 +142,19 @@ pub(crate) fn exported(output: &Output, out: &mut Writer) {
 }
 
 /// What the names of the examples mean: `texts`, their programs by path, are
-/// checked with what [`checked`] checked, and the front stage says what each
+/// checked with `program`, or std, and the front stage says what each
 /// name in them refers to. It gives the module of each program, and that
 /// answer (`selfhost/src/ide/wire.hd`).
-pub(crate) fn examples(texts: &[(&str, &str)]) -> Result<Vec<u8>, String> {
-    let mut program = CHECKED.lock().unwrap_or_else(PoisonError::into_inner);
+pub(crate) fn examples(
+    mut program: Option<disk::Program>,
+    texts: &[(&str, &str)],
+) -> Result<Vec<u8>, String> {
     let mut alone = MemorySources::default();
     let std;
     let (sources, name, packages): (&dyn hd_project::SourceSet, _, _) =
-        if let Some(program) = &mut *program {
+        if let Some(program) = &mut program {
+            // No test is documented, and no task.
+            program.only_program("");
             for (path, text) in texts {
                 program.sources.add_synthetic(path, text);
             }

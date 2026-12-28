@@ -35,11 +35,9 @@ pub(crate) fn answer(job: &[u8], desk: &Desk) -> Result<Vec<u8>, String> {
         .clone()?;
     let mut r = Reader::new(job);
     let answer = match r.str() {
-        "check" => check_cmd::targets(&mut r),
-        "check roles" => deep(check_cmd::roles, r.rest()),
-        "tests" => test_cmd::hold(&mut r),
+        "flags" => check_cmd::flags(&mut r),
+        "check" => deep(check_cmd::check, r.rest()),
         "test kept" => test_cmd::kept(&mut r),
-        "test build" => test_cmd::build(&mut r),
         "test programs" => deep(test_cmd::programs, r.rest()),
         "test keep" => test_cmd::keep(&mut r),
         "test classes" => test_cmd::classes(&mut r),
@@ -49,17 +47,11 @@ pub(crate) fn answer(job: &[u8], desk: &Desk) -> Result<Vec<u8>, String> {
         "tested" => test_run::tested(&mut r),
         "test source" => test_cmd::source(&mut r),
         "std" => whole(&r).and_then(|()| doc_job::std()),
-        "doc" => deep(
-            |mut r| {
-                let program = taken(&mut r)?;
-                whole(&r)?;
-                doc_job::checked(program)
-            },
-            r.rest(),
-        ),
+        "doc" => deep(|r| whole(&r).and_then(|()| doc_job::checked()), r.rest()),
         "examples" => {
+            let program = taken(&mut r)?;
             let texts: Vec<_> = (0..r.count()).map(|_| (r.str(), r.str())).collect();
-            whole(&r).and_then(|()| doc_job::examples(&texts))
+            whole(&r).and_then(|()| doc_job::examples(program, &texts))
         }
         "page-files" => whole(&r).map(|()| doc_job::page_files()),
         "analyze" => {
@@ -113,6 +105,7 @@ pub(crate) fn answer(job: &[u8], desk: &Desk) -> Result<Vec<u8>, String> {
         "prebuilt" => build::prebuilt(&mut r),
         "paths" => build::paths(&mut r),
         "node" => crate::node::site(&mut r),
+        "hd" => whole(&r).map(|()| test_cmd::hd()),
         "digest" => build::digest(&mut r),
         "exec" => run::exec(&mut r),
         "runs" => durable::list(&mut r),
@@ -155,12 +148,6 @@ pub(crate) fn number(r: &mut Reader<'_>) -> usize {
 pub(crate) fn loaded(at: usize) -> Result<disk::Program, String> {
     let program = build::kept().program(at)?;
     Ok(Arc::unwrap_or_clone(program))
-}
-
-/// The number of a program that no job loaded.
-#[cfg(test)]
-pub(crate) fn keep(program: disk::Program) -> usize {
-    usize::try_from(build::kept().keep(program)).expect("a number of a program")
 }
 
 /// Forgets a program, whose number then names nothing.

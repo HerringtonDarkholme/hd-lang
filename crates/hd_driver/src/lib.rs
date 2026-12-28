@@ -1099,16 +1099,6 @@ impl LazyBody {
     }
 }
 
-/// The key of a fetched package's code, whose key is `original` in the user's
-/// own: a `@track_caller` callee's record says that the call is not in the
-/// root package (`fn.caller.root-package`), so `dbg` prints nothing there
-/// (`module.dbg.dependency`).
-fn foreign_key(original: Hash128) -> Hash128 {
-    let mut key = hd_base::StableHasher::new("dbg-dependency");
-    key.hash(original);
-    key.finish()
-}
-
 /// One run of a module cycle's initialization (`InitOrder`, spec 10
 /// `module.init.cycle.step`): statements `start..end` of `module`, which
 /// run one after another, and their instructions in its `Init` body.
@@ -2927,33 +2917,6 @@ impl Run<'_> {
                 Some(body)
             })
             .as_ref()
-    }
-
-    /// What the stages key a result made from the checked body of `def` by: its
-    /// stored bytes, and what `pkg.tir.edits` changes in the body as it is read.
-    fn code_key(&self, b: &LazyBody) -> Option<Hash128> {
-        let (m, bytes) = b.code()?;
-        let mut hash = b
-            .tir_hash()
-            .unwrap_or_else(|| crate::tir::body::tir_hash(bytes));
-        // A checked build counts the rooms of raw buffers, which changes the
-        // calls of std's functions that make and free one.
-        if self.checked() {
-            let mut checked = hd_base::StableHasher::new("checked-body-v1");
-            checked.hash(hash);
-            hash = checked.finish();
-        }
-        if self.foreign(m) {
-            hash = foreign_key(hash);
-        }
-        if let Some(step) = &b.step {
-            let mut k = hd_base::StableHasher::new("init-run");
-            k.hash(hash);
-            k.u32(step.insts.start);
-            k.u32(step.insts.end);
-            hash = k.finish();
-        }
-        Some(hash)
     }
 
     /// Whether module `m` is of a fetched package, not the user's own code

@@ -8,17 +8,19 @@
 ##
 ## Cost: the compiler's check, and for pages one more of the examples in them;
 ## one read of std's sources; and the pages' texts.
-use pkg.command.compile.{Builds, Subject, documented, examples, open_std, page_files, std_place}
-use pkg.command.loaded.{load, one}
+use pkg.command.check_jobs.{Role, Target, ran, works}
+use pkg.command.compile.{Builds, examples, open_std, page_files, std_checked, std_place}
+use pkg.command.loaded.{Package as Loaded, load, one}
 use pkg.command.material.{Exported, Material, Sources, Std, checked, program, programs}
 use pkg.command.places.{cache_root, here}
 use pkg.command.report.{HD_FAILURE, Reporter, fail}
-use pkg.command.words.{Flag, Flags, Words}
+use pkg.command.words.{Flags, Words}
 use pkg.deps.git.Git
 use pkg.deps.machine.Machine
 use pkg.deps.place.targets
 use pkg.deps.sources.has
 use pkg.deps.workspace.Manifests
+use pkg.diag.record.Report
 use pkg.diag.render.push_quoted
 use pkg.disk.includes.Includes
 use pkg.doc.data.Example
@@ -27,13 +29,12 @@ use pkg.doc.example_facts.{Checked, examples_of}
 use pkg.doc.examples.DocTest
 use pkg.doc.exports.Package
 use pkg.doc.html.Templates
-use pkg.doc.lookup.Found
 use pkg.doc.shell.Bar
 use pkg.doc.site.{DocFile, Rendered, render}
 use pkg.doc.text.expand_includes
 use pkg.host.Launcher
 use pkg.ide.wire.read_facts
-use pkg.modules.paths.package_ident
+use pkg.modules.paths.{in_program, package_ident}
 use pkg.project.version.host_path
 use std.console.{eprintln, print, println}
 use std.convert.From
@@ -153,22 +154,36 @@ impl From[string] for Stopped:
         .Because(why)
 
 ## Checks the package in `directory` and prints its reports (`cli.doc.check`).
+## It also gives the number of its program.
 fn material!(
     directory: string,
     reporter: &mut Reporter,
 ) -> Result[
-    Material,
+    (Material, u64),
     Stopped,
 ] $ Clock + Console + Env + FsRead + FsWrite + Launcher + Machine + Sys:
     package := one(load!([directory], &Builds {})?)?
-    .Ok(package.material(exported!(&.Some(package.subject()), reporter)?, &[]))
+    .Ok((package.material(shown(package_checked!(&package)?, reporter)?, &[]), package.number))
 
-## Checks `program`, or std, and prints its reports.
-fn exported!(
-    program: &(Subject?),
+## Checks `package` without its tests and tasks, which have no pages: its
+## reports, and without an error what its modules show.
+fn package_checked!(package: &Loaded) -> Result[(List[Report], (*Exported)?), string] $ Launcher:
+    subject := package.subject()
+    if subject.stops():
+        return .Ok((subject.problems, .None))
+    without := [for file in &package.files.files if !in_program("", *file) => *file]
+    target := Target { number: package.number, scopes: [without] }
+    role := Role { target: 0, scope: 0, links: true }
+    let mut found = ran!(&[target], &[], &works([role], &[[]]))?
+    ran := found.pop().ok_or("the compiler gave nothing for the check")?
+    .Ok((subject.reports(ran.reports), ran.exported))
+
+## What `checked` shows, once its reports are printed.
+fn shown(
+    checked: (List[Report], (*Exported)?),
     reporter: &mut Reporter,
-) -> Result[*Exported, Stopped] $ Console + FsRead + Launcher:
-    let (reports, exported) = documented!(program)?
+) -> Result[*Exported, Stopped] $ Console:
+    let (reports, exported) = checked
     if reporter.reports(&reports):
         return .Err(.Said)
     match exported:
@@ -219,7 +234,7 @@ fn package_pages!(
     o: &Options,
     reporter: &mut Reporter,
 ) -> Result[Pages, Stopped] $ Clock + Console + Env + FsRead + FsWrite + Launcher + Machine + Sys:
-    material := material!(root, reporter)?
+    let (material, number) = material!(root, reporter)?
     package := &material.packages[0]
     found := match material.documented!(package, o.private, true):
         .Ok(found) => found
@@ -230,7 +245,7 @@ fn package_pages!(
     let mut p = material.package(package, &found, &std, true)
     p.private = o.private
     bar := bar_of!(root, o.site_nav)
-    .Ok(made!(p, bar, found.examples)?)
+    .Ok(made!(p, bar, .Some(number), found.examples)?)
 
 ## The package's own top bar facts (`cli.doc.top-bar`): its version from git,
 ## and its repository and links from its `hd.toml`, whose values the check read
@@ -266,15 +281,17 @@ struct Pages:
     export_errors: List[string]
 
 ## Every output file for `p` (`cli.doc.files`), with what the names in its
-## examples mean in their data files (#3318).
+## examples mean in their data files (#3318). `with` is the number of its
+## program, or none for std's.
 fn made!(
     p: Package,
     bar: Bar,
+    with: u64?,
     examples: List[DocTest],
 ) -> Result[Pages, string] $ Console + Env + FsRead + Launcher:
     let (embedded, assets) = page_files!()?
     templates := templates!(embedded)
-    facts := facts!(examples)
+    facts := facts!(with, examples)
     let Rendered { files, export_errors, broken: _ } = render(
         box(p),
         box(bar),
@@ -300,12 +317,12 @@ fn templates!(embedded: List[(string, string)]) -> Templates $ Console + Env + F
 ## What the names of the examples mean: each is checked as the doc test that
 ## it is (`module.test.doc.block`), compile-fail ones aside. A check that says
 ## nothing leaves them without.
-fn facts!(written: List[DocTest]) -> Map[string, Example] $ Launcher:
+fn facts!(with: u64?, written: List[DocTest]) -> Map[string, Example] $ Launcher:
     to_check := programs(written)
     if to_check.is_empty():
         return {}
     let texts: List[(string, string)] = [for (path, test) in &to_check => (path, program(test))]
-    match examples!(&texts):
+    match examples!(with, &texts):
         .Ok((modules, facts)) =>
             let mut read: List[Checked] = []
             for i in 0..to_check.len():
@@ -344,14 +361,14 @@ fn std_pages!(
     reporter: &mut Reporter,
     site_nav: string?,
 ) -> Result[Pages, Stopped] $ Console + Env + FsRead + Launcher:
-    exported := exported!(&.None, reporter)?
+    exported := shown(std_checked!()?, reporter)?
     std := open_std!(true)?
     bar := Bar {
         site_nav,
         version: .Some($.use(Launcher).version()),
         repository: .Some(STD_REPOSITORY),
     }
-    pages := made!(exported.std(&std), bar, std.examples.clone())?
+    pages := made!(exported.std(&std), bar, .None, std.examples.clone())?
     if !pages.export_errors.is_empty():
         return .Err(.Because(pages.export_errors.join("\n")))
     # An include that std could not read stays as written on its page: never
@@ -407,7 +424,7 @@ fn print_name!(
         std := open_std!(false)?
         return found!(&std.names(), name, name, o.all, reporter)
     root := package_here!(&o.packages)?
-    material := material!(root, reporter)?
+    let (material, number) = material!(root, reporter)?
     if name == "dep":
         return dependencies!(&material)
     let .Some(rest) = name.strip_prefix("dep.") else:
@@ -510,7 +527,8 @@ let STD_TEXT: string = "## @include(\"text.md\")\n\npub fn split() -> void: pass
 
 tests:
     use pkg.command.machine.FakeLauncher
-    use pkg.command.testing.{taken, write_exported}
+    use pkg.command.check_jobs.Ran
+    use pkg.command.testing.{taken, write_exported, write_ran}
     use pkg.deps.testing.{FakeMachine, answered}
     use pkg.diag.record.{Report, error, write_reports}
     use pkg.syntax.std_manifest.{File, MANIFEST, archive, identity}
@@ -553,7 +571,17 @@ tests:
                     else:
                         w.u8(1)
                         write_exported(&mut w, &["shop"])
+                "check" =>
+                    let mut shown: List[u8]? = .None
+                    if !found.iter().any(fn(r): r.is_error()):
+                        let mut exported = writer()
+                        write_exported(&mut exported, &["shop"])
+                        shown = .Some(exported.bytes)
+                    w.len(1)
+                    write_ran(&mut w, &Ran { reports: found.clone() }, shown)
                 "examples" =>
+                    if r.u8() == 1:
+                        _ := r.u64()
                     for _ in 0..r.count():
                         w.u8(0)
                     w.blob(&[])

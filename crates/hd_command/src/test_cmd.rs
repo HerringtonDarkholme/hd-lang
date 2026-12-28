@@ -1,8 +1,8 @@
 //! The compiler's and the engines' half of `hd test`
 //! (`docs/compiler/engines-and-test-runner.md` §19): what the program `hd`
-//! asks for while its driver and engines are in Rust. One job says what a
-//! package's files hold, one builds the test programs that the program wants,
-//! one keeps its plan of them, and two say what names their panics.
+//! asks for while its driver and engines are in Rust. One job
+//! builds the test programs that the program wants, two keep them for the next run and take them, and two say what names their
+//! panics.
 //! `test_run.rs` runs their cases. All else is hd's
 //! (`selfhost/src/command/{test_plan,test,test_run}.hd`); `test_jobs.hd` and
 //! `test_run.hd` there say what each job holds.
@@ -10,7 +10,7 @@
 #[cfg(test)]
 use std::path::Path;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Instant;
 
 use hd_base::wire::{Reader, Writer};
@@ -22,51 +22,53 @@ use crate::engine::EngineKind;
 use crate::report;
 use crate::{Wall, disk};
 
-/// How the test programs of a command are built and run.
-struct Options {
-    /// `--filter PATTERN`, which a build also reads: a program without a
-    /// selected case is not built.
-    filter: Option<String>,
-    jobs: usize,
-    engine: EngineKind,
-    release: bool,
-    /// Whether the unit tests' program is split into chunks (§19.1).
-    chunks: bool,
-}
-
-/// One package that `hd test` tests.
-struct Unit {
+/// A package whose tests are built, and how (`put_asked` of `test_jobs.hd`).
+struct Asked {
     /// Its program's, which the job before the next build may name too.
     number: usize,
     root: PathBuf,
     /// FILE, as discovery lists it.
     file: Option<String>,
+    /// `--filter PATTERN`: a program without a selected case is not built.
+    filter: Option<String>,
+    engine: EngineKind,
+    release: bool,
+    /// Whether the unit tests' program is split into chunks (§19.1).
+    chunks: bool,
+    /// Whether the command tests other packages too.
+    many: bool,
+    wanted: Wanted,
 }
 
-/// What every package of a command shares: its options, and across a
-/// workspace the first build's interfaces.
-struct Shared {
-    options: Options,
-    reuse: Option<hd_driver::Reuse>,
+impl Asked {
+    fn read(r: &mut Reader<'_>) -> Result<Asked, String> {
+        Ok(Asked {
+            number: crate::asked::number(r),
+            root: PathBuf::from(r.str()),
+            file: text(r),
+            filter: text(r),
+            engine: crate::asked::build::engine(r)?,
+            release: flag(r),
+            chunks: flag(r),
+            many: flag(r),
+            wanted: Wanted::read(r.blob()),
+        })
+    }
 }
 
-/// The command that the jobs of this process are for.
-struct Command {
-    shared: Arc<Shared>,
-    /// The packages, each until it is built.
-    units: Vec<Option<Unit>>,
-    /// The one whose test programs are planned.
-    making: Option<Making>,
-    /// The last one built, by its number.
-    package: Option<(u32, Arc<Package>)>,
+/// `hd`: the path of this program, which hashes it: it is the runner too.
+pub(crate) fn hd() -> Vec<u8> {
+    let hd = std::env::current_exe().unwrap_or_default();
+    let mut out = Writer::default();
+    out.str(&hd.to_string_lossy());
+    out.bytes
 }
 
-static COMMAND: Mutex<Option<Command>> = Mutex::new(None);
+/// The package that was built last, whose cases run.
+static PACKAGE: Mutex<Option<Arc<Package>>> = Mutex::new(None);
 
-/// Runs `then` on the command of this process.
-fn command<T>(then: impl FnOnce(&mut Command) -> Result<T, String>) -> Result<T, String> {
-    let mut command = COMMAND.lock().unwrap_or_else(PoisonError::into_inner);
-    then(command.as_mut().ok_or("internal: no test command")?)
+fn held() -> MutexGuard<'static, Option<Arc<Package>>> {
+    PACKAGE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 pub(crate) fn flag(r: &mut Reader<'_>) -> bool {
@@ -88,68 +90,13 @@ fn small(n: usize) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
 }
 
-/// `tests`: holds the packages that the program has loaded, and how their
-/// test programs are built. It answers with the path of this program.
-pub(crate) fn hold(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
-    let filter = text(r);
-    let engine = crate::asked::build::engine(r)?;
-    let (release, chunks) = (flag(r), flag(r));
-    let units: Vec<_> = (0..r.count())
-        .map(|_| {
-            let number = crate::asked::number(r);
-            let unit = Unit {
-                number,
-                root: PathBuf::from(r.str()),
-                file: text(r),
-            };
-            Ok(unit)
-        })
-        .collect::<Result<_, String>>()?;
-    crate::asked::whole(r)?;
-    let options = Options {
-        filter,
-        jobs: crate::default_jobs(),
-        engine,
-        release,
-        chunks,
-    };
-    // `hd` hashes its own program, which is the runner too.
-    let hd = std::env::current_exe().map_or(String::new(), |hd| hd.to_string_lossy().into_owned());
-    // cost: keep the first build's interfaces across the workspace.
-    // Each program still checks its own keys and runs its own cases.
-    let reuse = (units.len() > 1).then(hd_driver::Reuse::default);
-    *COMMAND.lock().unwrap_or_else(PoisonError::into_inner) = Some(Command {
-        shared: Arc::new(Shared { options, reuse }),
-        units: units.into_iter().map(Some).collect(),
-        making: None,
-        package: None,
-    });
-    let mut out = Writer::default();
-    out.str(&hd);
-    Ok(out.bytes)
-}
-
-/// A package whose test programs the program `hd` plans, between `test build`
-/// and `test keep`.
-struct Making {
-    at: u32,
-    shared: Arc<Shared>,
-    unit: Unit,
-    loaded: disk::Program,
-    /// What `test programs` built, and the bytes of what it was to build.
-    made: Option<(Vec<u8>, disk::Program, Vec<Built>)>,
-}
-
 /// A package with its test programs built.
 pub(crate) struct Package {
-    shared: Arc<Shared>,
-    unit: Unit,
+    asked: Asked,
     program: disk::Program,
     /// The package as it was loaded: a build gives `program` the files of
     /// its tests.
     loaded: disk::Program,
-    /// What was built, as the program `hd` said it ([`Wanted`]).
-    wanted: Vec<u8>,
     pub(crate) built: Vec<Built>,
     /// The frames of a stored build's programs, built again on the first
     /// panic that asks for them.
@@ -158,7 +105,7 @@ pub(crate) struct Package {
 
 impl Package {
     pub(crate) fn root(&self) -> &std::path::Path {
-        &self.unit.root
+        &self.asked.root
     }
 
     pub(crate) fn std(&self) -> &'static hd_driver::StandardLibrary {
@@ -167,7 +114,7 @@ impl Package {
 
     #[cfg(feature = "wasmtime")]
     pub(crate) fn release(&self) -> bool {
-        self.shared.options.release
+        self.asked.release
     }
 
     /// What names the panics of program `p`. A program whose module differs
@@ -180,8 +127,7 @@ impl Package {
     fn rebuilt(&self) -> Vec<Option<Frames>> {
         let mut program = self.loaded.clone();
         let store = crate::last_store();
-        let wanted = Wanted::read(&self.wanted);
-        make(&mut program, &self.unit, &self.shared, &wanted, &store)
+        make(&mut program, &self.asked, &store)
             .1
             .into_iter()
             .zip(&self.built)
@@ -190,158 +136,69 @@ impl Package {
     }
 }
 
-/// Takes the package at `at`: the one before it has ended.
-fn begin(at: u32) -> Result<(Arc<Shared>, Unit, disk::Program), String> {
-    let (shared, unit) = command(|command| {
-        let ran = command.package.take().map(|(_, last)| last.unit.number);
-        let stopped = command.making.take().map(|last| last.unit.number);
-        ran.into_iter()
-            .chain(stopped)
-            .for_each(crate::asked::forget);
-        let unit = command.units.get_mut(at as usize).and_then(Option::take);
-        Ok((Arc::clone(&command.shared), unit))
-    })?;
-    let unit = unit.ok_or("internal: no such package to test")?;
-    let loaded = crate::asked::loaded(unit.number)?;
-    Ok((shared, unit, loaded))
+/// Holds a package that was built, or takes one that an earlier run kept.
+fn hold(asked: Asked, program: disk::Program, loaded: disk::Program, built: Vec<Built>) {
+    *held() = Some(Arc::new(Package {
+        asked,
+        program,
+        loaded,
+        built,
+        again: OnceLock::new(),
+    }));
+}
+
+/// The program of `asked`; the package before it has ended.
+fn begin(asked: &Asked) -> Result<disk::Program, String> {
+    if let Some(last) = held().take() {
+        crate::asked::forget(last.asked.number);
+    }
+    crate::asked::loaded(asked.number)
 }
 
 /// `test kept`: takes the programs of a package that an earlier run built and
 /// kept, as the program `hd` wanted them, and says whether they are there.
 pub(crate) fn kept(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
-    let at = r.u32();
+    let asked = Asked::read(r)?;
     let place = crate::asked::cache::place(r);
-    let wanted = r.blob().to_vec();
     crate::asked::whole(r)?;
     let store = crate::last_store();
     let built = place.read(&store).and_then(|bytes| read_built(&bytes));
     crate::publish_last(store);
-    let mut out = Writer::default();
-    out.u8(built.is_some().into());
+    let there = built.is_some();
     if let Some(built) = built {
-        let (shared, unit, loaded) = begin(at)?;
-        let package = Arc::new(Package {
-            shared,
-            unit,
-            program: loaded.clone(),
-            loaded,
-            wanted,
-            built,
-            again: OnceLock::new(),
-        });
-        command(|command| {
-            command.package = Some((at, package));
-            Ok(())
-        })?;
+        let loaded = begin(&asked)?;
+        hold(asked, loaded.clone(), loaded, built);
     }
-    Ok(out.bytes)
+    Ok(vec![there.into()])
 }
 
-/// `test build`: begins to build the tests of a package. It answers with what
-/// each source file holds, from its skim, read only for a changed file.
-pub(crate) fn build(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
-    let at = r.u32();
-    crate::asked::whole(r)?;
-    let (shared, unit, loaded) = begin(at)?;
-    let store = crate::last_store();
-    let flags = hd_driver::source_flags(&loaded.package, &loaded.sources, &store);
-    crate::publish_last(store);
-    let mut out = Writer::default();
-    put_flags(&mut out, &flags);
-    let making = Making {
-        at,
-        shared,
-        unit,
-        loaded,
-        made: None,
-    };
-    command(|command| {
-        command.making = Some(making);
-        Ok(())
-    })?;
-    Ok(out.bytes)
-}
-
-/// The flags of a package's files, as `Flags` of `doc_tests.hd` is read.
-pub(crate) fn put_flags(out: &mut Writer, flags: &[hd_driver::SourceFlags]) {
-    out.len_of(flags);
-    for file in flags {
-        out.str(&file.path);
-        let held = [file.tests_block, file.fences, file.doc_includes];
-        out.u8((0..)
-            .zip(held)
-            .map(|(bit, held)| u8::from(held) << bit)
-            .sum());
-    }
-}
-
-/// The package at `at`, between its jobs.
-fn making(at: u32) -> Result<Making, String> {
-    command(|command| {
-        let making = command.making.take().filter(|making| making.at == at);
-        making.ok_or("internal: the package has no plan to make".to_owned())
-    })
-}
-
-/// `test programs`: builds what the program `hd` wants of a package, and
-/// answers with what its plan needs of each program (`Made` of
-/// `test_jobs.hd`).
+/// `test programs`: builds what the program `hd` wants of a package, whose
+/// cases run next, and answers with what its plan needs of each program
+/// (`Made` of `test_jobs.hd`).
 pub(crate) fn programs(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
-    let (at, wanted) = (r.u32(), r.blob().to_vec());
+    let asked = Asked::read(&mut r)?;
     crate::asked::whole(&r)?;
-    let mut making = making(at)?;
+    let loaded = begin(&asked)?;
     let store = crate::last_store();
-    let mut program = making.loaded.clone();
-    let (answer, built) = make(
-        &mut program,
-        &making.unit,
-        &making.shared,
-        &Wanted::read(&wanted),
-        &store,
-    );
+    let mut program = loaded.clone();
+    let (answer, built) = make(&mut program, &asked, &store);
     // Print, then publish (`crates/hd_cache/DESIGN.md` §5.4): the program
     // `hd` prints the reports before it asks for a run or ends.
     crate::publish_last(store);
-    making.made = Some((wanted, program, built));
-    command(|command| {
-        command.making = Some(making);
-        Ok(())
-    })?;
+    hold(asked, program, loaded, built);
     Ok(answer)
 }
 
-/// `test keep`: holds the programs that `test programs` built, whose cases run
-/// next, and keeps them for the next run.
+/// `test keep`: keeps the programs that `test programs` built for the next
+/// run.
 pub(crate) fn keep(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
-    let at = r.u32();
-    let place = crate::asked::cache::maybe(r);
+    let place = crate::asked::cache::place(r);
     crate::asked::whole(r)?;
-    let Making {
-        shared,
-        unit,
-        loaded,
-        made,
-        ..
-    } = making(at)?;
-    let (wanted, program, built) = made.ok_or("internal: the package is not built")?;
-    if place.is_some() {
-        let store = crate::last_store();
-        crate::asked::cache::put(place, &loaded, &store, &built_bytes(&built));
-        crate::publish_last(store);
-    }
-    let package = Arc::new(Package {
-        shared,
-        unit,
-        program,
-        loaded,
-        wanted,
-        built,
-        again: OnceLock::new(),
-    });
-    command(|command| {
-        command.package = Some((at, package));
-        Ok(())
-    })?;
+    let package = package()?;
+    let store = crate::last_store();
+    let bytes = built_bytes(&package.built);
+    crate::asked::cache::put(Some(place), &package.loaded, &store, &bytes);
+    crate::publish_last(store);
     Ok(Vec::new())
 }
 
@@ -455,12 +312,10 @@ impl Files {
 /// cost: the builds, and a step for each file and case of one.
 fn make(
     program: &mut disk::Program,
-    unit: &Unit,
-    shared: &Shared,
-    wanted: &Wanted,
+    asked: &Asked,
     store: &dyn hd_cache::CacheStore,
 ) -> (Vec<u8>, Vec<Built>) {
-    let o = &shared.options;
+    let wanted = &asked.wanted;
     // Every source file, which `[host]` resolves against, with those that no
     // test program holds.
     let every = program.sources.clone();
@@ -470,22 +325,26 @@ fn make(
     }
     let docs: Vec<String> = wanted.docs.iter().map(|(path, _)| path.clone()).collect();
     let tested = hd_driver::Tested {
-        only: unit.file.as_deref(),
+        only: asked.file.as_deref(),
         docs: &docs,
-        joined: unit.file.is_none(),
+        joined: asked.file.is_none(),
     };
     let specs = hd_driver::test_programs(&program.package, &program.sources, &tested, store);
     let clock = Wall(Instant::now());
-    let executor = crate::executor_of(o.jobs);
-    let pipeline = crate::Pipeline::of(o.engine, o.release);
+    let executor = crate::executor_of(crate::default_jobs());
+    let pipeline = crate::Pipeline::of(asked.engine, asked.release);
     // On Node, each case runs in its chunk's program (§19.1).
     let local = hd_driver::Reuse::default();
     let mut packages = hd_driver::Packages {
-        reuse: (shared.reuse.as_ref()).or_else(|| (specs.len() > 1).then_some(&local)),
+        reuse: if asked.many {
+            Some(&*crate::check_cmd::REUSE)
+        } else {
+            (specs.len() > 1).then_some(&local)
+        },
         target: pipeline.target,
         level: pipeline.level,
         features: pipeline.features,
-        test_chunks: o.chunks.then_some(hd_driver::ChunkPrice::MEASURED),
+        test_chunks: asked.chunks.then_some(hd_driver::ChunkPrice::MEASURED),
         ..program.packages()
     };
     packages.host_declaration_sources[0] = &every;
@@ -507,7 +366,7 @@ fn make(
         };
         let goal = Goal::Tests {
             module: spec.module,
-            filter: o.filter.clone(),
+            filter: asked.filter.clone(),
         };
         let mut out = hd_driver::build_packages(&host, &program.package, &packages, &goal);
         crate::note_built(&out);
@@ -615,18 +474,15 @@ fn put_case(w: &mut Writer, case: &TestCase) {
     put_text(w, None);
 }
 
-/// The package at `at`, whose cases run.
-pub(crate) fn package(at: u32) -> Result<Arc<Package>, String> {
-    command(|command| {
-        let package = command.package.as_ref().filter(|(k, _)| *k == at);
-        let (_, package) = package.ok_or("internal: the package is not built")?;
-        Ok(Arc::clone(package))
-    })
+/// The package whose cases run.
+pub(crate) fn package() -> Result<Arc<Package>, String> {
+    let package = held().clone();
+    package.ok_or_else(|| "internal: no package is built".to_owned())
 }
 
 /// `test classes`: the frame classes of each program of a package.
 pub(crate) fn classes(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
-    let package = package(r.u32())?;
+    let package = package()?;
     crate::asked::whole(r)?;
     let mut out = Writer::default();
     let classes: Vec<_> = package.built.iter().map(|b| &*b.classes).collect();
@@ -638,7 +494,7 @@ pub(crate) fn classes(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
 /// frames of its panics, or why they have no lines. A stored build finds it by
 /// building again.
 pub(crate) fn frames(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
-    let package = package(r.u32())?;
+    let package = package()?;
     let program = r.u32() as usize;
     crate::asked::whole(&r)?;
     let wasm = package.built.get(program).and_then(|b| b.wasm.as_deref());
@@ -661,11 +517,7 @@ pub(crate) fn frames(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
 pub(crate) fn source(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let file = r.str().to_owned();
     crate::asked::whole(r)?;
-    let package = command(|command| {
-        let package = command.package.as_ref();
-        Ok(package.map(|(_, package)| Arc::clone(package)))
-    })?;
-    let package = package.ok_or("internal: no package is built")?;
+    let package = package()?;
     let sources = &package.program.sources;
     let mut out = Writer::default();
     let text = sources.read(&file);
@@ -681,34 +533,29 @@ pub(crate) fn source(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
 /// `root`, on this thread, which counts the builds (`crate::take_built`).
 #[cfg(test)]
 pub(crate) fn build_tests(root: &Path, file: &str, engine: EngineKind, release: bool) {
-    let program = disk::load_package(root).expect("package");
-    let unit = Unit {
-        number: crate::asked::keep(program),
-        root: root.to_path_buf(),
-        file: Some(file.to_owned()),
-    };
-    let options = Options {
-        filter: None,
-        jobs: crate::default_jobs(),
-        engine,
+    let mut program = disk::load_package(root).expect("package");
+    let asked = Asked {
         release,
-        chunks: engine == EngineKind::Node,
+        ..asked_of(root, Some(file), engine)
     };
-    *COMMAND.lock().unwrap_or_else(PoisonError::into_inner) = Some(Command {
-        shared: Arc::new(Shared {
-            options,
-            reuse: None,
-        }),
-        units: vec![Some(unit)],
-        making: None,
-        package: None,
-    });
-    build(&mut Reader::new(&0u32.to_le_bytes())).expect("begins");
-    let mut wanted = Writer::default();
-    wanted.u32(0);
-    // Nothing is left out, and there is no doc test.
-    wanted.blob(&[0; 8]);
-    programs(Reader::new(&wanted.bytes)).expect("builds");
+    make(&mut program, &asked, &crate::disk_store());
+}
+
+/// The build of all tests of the package `root`, or of its FILE.
+#[cfg(test)]
+fn asked_of(root: &Path, file: Option<&str>, engine: EngineKind) -> Asked {
+    Asked {
+        number: 0,
+        root: root.to_path_buf(),
+        file: file.map(str::to_owned),
+        filter: None,
+        engine,
+        release: false,
+        chunks: engine == EngineKind::Node,
+        many: false,
+        // Nothing is left out, and there is no doc test.
+        wanted: Wanted::read(&[0; 8]),
+    }
 }
 
 #[cfg(all(test, unix))]
@@ -736,27 +583,6 @@ mod stored_build_tests {
         dir
     }
 
-    fn shared() -> Shared {
-        Shared {
-            options: Options {
-                filter: None,
-                jobs: crate::default_jobs(),
-                engine: EngineKind::Node,
-                release: false,
-                chunks: true,
-            },
-            reuse: None,
-        }
-    }
-
-    fn unit(root: &Path, file: Option<&str>) -> Unit {
-        Unit {
-            number: 0,
-            root: root.to_path_buf(),
-            file: file.map(str::to_owned),
-        }
-    }
-
     /// Cost Model (#1510): a warm `hd test` with nothing changed takes its
     /// build half with one lookup, at 1 module as at 40, and reads no source.
     #[test]
@@ -764,7 +590,7 @@ mod stored_build_tests {
         for n in [1, 40] {
             let dir = package(&format!("test-stored-build-{n}"), n);
             let load = || disk::load_package(&dir).expect("package");
-            let cold = stored_and_read_back(&load, &unit(&dir, None));
+            let cold = stored_and_read_back(&load, &asked_of(&dir, None, EngineKind::Node));
             assert!(cold > n, "{n}: the build looks up");
         }
     }
@@ -784,18 +610,17 @@ mod stored_build_tests {
         )
         .expect("file");
         let load = || disk::load_file(&dir.join("alone.hd")).expect("file");
-        let cold = stored_and_read_back(&load, &unit(&dir, Some("alone.hd")));
+        let cold = stored_and_read_back(&load, &asked_of(&dir, Some("alone.hd"), EngineKind::Node));
         assert!(cold > 3, "the build looks up");
     }
 
-    /// Builds the tests of `unit`, keeps them, and reads them back with one
+    /// Builds the tests of `asked`, keeps them, and reads them back with one
     /// lookup: the lookups of the build.
-    fn stored_and_read_back(load: &dyn Fn() -> disk::Program, unit: &Unit) -> usize {
+    fn stored_and_read_back(load: &dyn Fn() -> disk::Program, asked: &Asked) -> usize {
         let store = CountingStore::default();
         let place = hd_driver::CachePlace::new(hd_base::Hash128(1), hd_base::Hash128(2), true);
         let mut program = load();
-        let wanted = Wanted::read(&[0; 8]);
-        let (_, built) = make(&mut program, unit, &shared(), &wanted, &store);
+        let (_, built) = make(&mut program, asked, &store);
         let cold = store.gets();
         assert!(built.iter().all(|b| b.frames.is_some()));
         let bytes = built_bytes(&built);

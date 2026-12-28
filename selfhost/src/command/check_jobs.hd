@@ -4,10 +4,11 @@
 ##
 ## | kind | holds | answer |
 ## | --- | --- | --- |
-## | `check` | the [`Target`]s of a command and the texts of files | the [`Flags`] of the files of each |
-## | `check roles` | [`Works`] | a [`Ran`] for each role |
+## | `flags` | the texts of files, and programs without some of their files | the [`Flags`] of the files of each |
+## | `check` | the texts of files, the [`Target`]s, and the [`Works`] | a [`Ran`] for each role |
 ##
-## The places in the second are those in the last `check`.
+## The texts are what files hold in place of what is on disk, by the path that a
+## package lists them by.
 ##
 ## Cost: a job's bytes and its answer's, once each way.
 use pkg.command.compile.{asked, job}
@@ -24,9 +25,6 @@ pub struct Target:
     ## For each scope of the check, the files that it leaves out, as the package
     ## lists them.
     pub scopes: List[List[string]]
-    ## Whether the flags of the files of the last scope are wanted, because the
-    ## check reads documentation.
-    pub documented: bool = false
 
 ## One check of a scope.
 pub struct Role:
@@ -137,26 +135,33 @@ fn put_pairs(w: &mut Writer, pairs: &List[(string, string)]) -> void:
         w.str(name)
         w.str(text)
 
-## Has the compiler hold `targets`, and gives for each the flags of its files, if
-## those are wanted. `texts` are what files hold in place of what is on disk, by
-## the path that a package lists them by.
-pub fn hold!(
-    targets: &List[Target],
+## The flags of the files of each of `programs`, a number and the files that are
+## left out.
+pub fn flags!(
+    programs: &List[(u64, List[string])],
     texts: &List[(string, string)],
 ) -> Result[List[List[Flags]], string] $ Launcher:
+    let mut w = job("flags")
+    put_pairs(&mut w, texts)
+    w.len(programs.len())
+    for (number, without) in programs:
+        w.u64(number)
+        put_texts(&mut w, without)
+    asked!(w, fn(r): [for _ in 0..r.count() => [for _ in 0..r.count() => read_flags(r)]])
+
+pub fn ran!(
+    targets: &List[Target],
+    texts: &List[(string, string)],
+    works: &Works,
+) -> Result[List[Ran], string] $ Launcher:
     let mut w = job("check")
+    put_pairs(&mut w, texts)
     w.len(targets.len())
     for target in targets:
         w.u64(target.number)
         w.len(target.scopes.len())
         for without in &target.scopes:
             put_texts(&mut w, without)
-        put_flag(&mut w, target.documented)
-    put_pairs(&mut w, texts)
-    asked!(w, fn(r): [for _ in 0..r.count() => [for _ in 0..r.count() => read_flags(r)]])
-
-pub fn ran!(works: &Works) -> Result[List[Ran], string] $ Launcher:
-    let mut w = job("check roles")
     w.u32(u32(works.width))
     w.len(works.works.len())
     for work in &works.works:
