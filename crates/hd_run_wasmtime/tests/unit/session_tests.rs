@@ -266,7 +266,10 @@ fn a_session_journal_records_each_input_s_host_calls_in_order() {
             "end Exit(0)",
             "input 5",
             "call hd:rt panic",
-            // std List.index panics with two literals: their report, then a newline.
+            // `List.index` panics with a category and a message, which a dev build
+            // writes with what stands between and after them.
+            "call hd:rt stderr",
+            "call hd:rt stderr",
             "call hd:rt stderr",
             "call hd:rt stderr",
             "end Trapped",
