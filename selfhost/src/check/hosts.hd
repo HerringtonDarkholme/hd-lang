@@ -107,13 +107,11 @@ pub fn answer(live: *mut dyn Questions) -> List[u8]:
     found := disagreements(&packages, &files)
     let mut out = writer()
     write_rows(
-        &[
-            for t in &found => Diag {
-                code: "invalid-manifest",
-                span: Span { file: usize(t.file), lo: t.lo, hi: t.hi },
-                message: t.message,
-            }
-        ],
+        &[for t in &found => Diag {
+            code: "invalid-manifest",
+            span: Span { file: usize(t.file), lo: t.lo, hi: t.hi },
+            message: t.message,
+        }],
         &mut out,
     )
     out.bytes

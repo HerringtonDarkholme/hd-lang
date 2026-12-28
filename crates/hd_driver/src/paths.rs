@@ -14,6 +14,9 @@ use hd_base::{
     AppendVec, DefId, FixedState, Hash128, HashMap, HashTable, PathId, StableHasher, Symbol, UnitId,
 };
 
+/// The module of the property engine ([`crate::Goal::Engine`]).
+pub(crate) const ENGINE_MODULE: &str = "std.testing.engine";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum PathKind {

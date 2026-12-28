@@ -41,7 +41,16 @@ use pkg.mono.plan.BodyPlan
 use pkg.mono.program.Collected
 use pkg.mono.remote.{interface, served, type_number}
 use pkg.mono.rows.open_row
-use pkg.mono.std_items.{Printed, StdItems, absolute, bridge, crosses_by, dotted, prelude_items, std_items}
+use pkg.mono.std_items.{
+    Printed,
+    StdItems,
+    absolute,
+    bridge,
+    crosses_by,
+    dotted,
+    prelude_items,
+    std_items,
+}
 use pkg.mono.scanning.Scanning
 use pkg.mono.scans.{Scanned, read_scans}
 use pkg.mono.trace.Trace

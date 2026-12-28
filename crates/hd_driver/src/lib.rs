@@ -21,7 +21,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::iface::{Items, Row};
-use crate::paths::{OwnerMap, PathKind, PathTable};
+use crate::paths::{ENGINE_MODULE, OwnerMap, PathKind, PathTable};
 use crate::sched::SerialOrder;
 use crate::tables::{TableWriter, Tables};
 use crate::tir::{Body, u32_of};
@@ -100,10 +100,7 @@ pub use values::CachePlace;
 
 include!(concat!(env!("OUT_DIR"), "/std_manifest.rs"));
 
-/// The module of the entry and test-case result glue ([`RT_SOURCE`]).
-pub const ENTRY_MODULE: &str = "std.rt.entry";
-
-/// The virtual file of [`ENTRY_MODULE`]: a unit of its own under `rt/`,
+/// The virtual file of `std.rt.entry` ([`RT_SOURCE`]): a unit of its own under `rt/`,
 /// so the runtime unit `rt/` uses none of the std modules it uses.
 pub const ENTRY_PATH: &str = "rt/entry/mod.hd";
 
@@ -392,9 +389,6 @@ pub enum Goal {
     /// the engine's `step` ([`engine_wasm`]).
     Engine,
 }
-
-/// The module of the property engine ([`Goal::Engine`]).
-pub const ENGINE_MODULE: &str = "std.testing.engine";
 
 /// A test case as the test plan lists it (§19.2), in content order.
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -12,9 +12,6 @@ files:
   - crates/hd_driver/src/**/*.rs
 ignores:
   - crates/hd_driver/src/paths.rs
-  # The known-items table is where std items are named by path, once each: the
-  # message's own remedy. Every other path string is the sloppy kind.
-  - crates/hd_driver/src/iface/known.rs
   - crates/*/src/**/tests.rs
   - crates/*/src/**/*_tests.rs
   - crates/*/src/**/test_*.rs
