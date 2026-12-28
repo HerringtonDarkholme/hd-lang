@@ -124,9 +124,7 @@ pub fn count!(
     counted := at.root.join("counted.wasm")
     write_bytes!(counted, counting(&at.bytes!(module), sites, chosen)).expect("a module")
     host := canonicalize!(checkout!().join("host/core.ts")).expect("the host").to_string()
-    script := canonicalize!(
-        checkout!().join("crates/hd_command/tests/command/programs/counted.mjs"),
-    )
+    script := canonicalize!(checkout!().join("crates/hd_command/tests/command/scripts/counted.ts"))
         .expect("the script")
         .to_string()
     ran := at.through!("node", [script, host, counted.to_string()]).run!().expect("node")
