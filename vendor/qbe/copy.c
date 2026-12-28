@@ -41,18 +41,38 @@ bitwidth(uint64_t v)
 	return n+v;
 }
 
+/* the phis with a visit mark */
+static THREAD Phi **marked;
+static THREAD uint nmarked;
+
+static void
+markphi(Phi *p, int v)
+{
+	vgrow(&marked, ++nmarked);
+	marked[nmarked-1] = p;
+	p->visit = v;
+}
+
 static int
 visit(Fn *fn, Ref r, int w, int f(Fn *, Ref, int))
 {
-	Blk *b;
-	Phi *p;
 	int ret;
 
+	if (!marked)
+		marked = vnew(0, sizeof marked[0], PHeap);
 	ret = f(fn, r, w);
-	for (b=fn->start; b; b=b->link)
-		for (p=b->phi; p; p=p->link)
-			p->visit = 0;
+	while (nmarked)
+		marked[--nmarked]->visit = 0;
 	return ret;
+}
+
+void
+copyfree()
+{
+	if (marked)
+		vfree(marked);
+	marked = 0;
+	nmarked = 0;
 }
 
 static int
@@ -80,7 +100,7 @@ uwl(Fn *fn, Ref r, int w)
 			 * Phi.to is set to R */
 			if (p->visit || req(p->to, R))
 				continue;
-			p->visit = 1;
+			markphi(p, 1);
 			if (uwl(fn, p->to, w))
 				continue;
 			break;
@@ -160,7 +180,7 @@ dwl(Fn *fn, Ref r, int w)
 		assert(p);
 		if (p->visit && p->visit <= w)
 			return 1;
-		p->visit = w;
+		markphi(p, w);
 		for (n=0; n<p->narg; n++)
 			if (!dwl(fn, p->arg[n], w))
 				return 0;
@@ -334,7 +354,7 @@ copyref(Fn *fn, Blk *b, Ins *i)
 	/* redundant and mask */
 	if (i->op == Oand
 	&& isconbits(fn, i->arg[1], &v)
-	&& (v > 0 && ((v+1) & v) == 0)
+	&& (v > 0 && (((uint64_t)v+1) & v) == 0)
 	&& defwidthle(fn, i->arg[0], bitwidth(v)))
 		return i->arg[0];
 

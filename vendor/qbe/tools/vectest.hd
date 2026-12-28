@@ -1,7 +1,7 @@
 ## Tests the vector operations of ops.h, and the float ones beside them,
 ## against plain C, lane by lane. From vendor/qbe, after `make`:
 ##
-##     hd --release tools/vectest.hd [-- --target arm64] [--keep DIR]
+##     hd --release tools/vectest.hd [-- --object] [--target arm64] [--keep DIR]
 ##
 ## Each operation gets a function for every way its arguments can be placed
 ## (two values, swapped, twice the same, a constant on either side), called on
@@ -22,6 +22,8 @@ struct Options:
     qbe: Path = Path("./qbe")
     ## qbe's -t name; arm64 runs in qemu
     target: string?
+    ## test the object that qbe writes instead of its assembly
+    object: bool
     ## a directory to copy the generated files to
     keep: Path?
 
@@ -531,11 +533,14 @@ fn check!(
     write_text!(file(".ssa"), part.qbe).map_err(fn(e): "$e")?
     write_text!(file(".c"), part.c).map_err(fn(e): "$e")?
     arm := options.target == .Some("arm64")
-    let mut to_assembly = ["${options.qbe}"]
+    let mut qbe = ["${options.qbe}"]
     match options.target:
-        .Some(target) => to_assembly.extend(["-t", target])
+        .Some(target) => qbe.extend(["-t", target])
         .None => pass
-    to_assembly.push("-o")
+    if options.object:
+        qbe.push("-c")
+    qbe.push("-o")
+    output := if options.object: ".o" else: ".s"
     let mut link = if arm: ["aarch64-linux-gnu-gcc", "-static"] else: ["cc"]
     link.push("-w")
     link.push("-O0")
@@ -543,8 +548,8 @@ fn check!(
     let mut run = if arm: ["qemu-aarch64"] else: []
     run.push("${file("")}")
     for command in [
-        [to_assembly..., "${file(".s")}", "${file(".ssa")}"],
-        [link..., "${file("")}", "${file(".c")}", "${file(".s")}", "-lm"],
+        [qbe..., "${file(output)}", "${file(".ssa")}"],
+        [link..., "${file("")}", "${file(".c")}", "${file(output)}", "-lm"],
         run,
     ]:
         # cost: a child for each of QBE, the C compiler and the test.
@@ -553,7 +558,7 @@ fn check!(
             return .Err("${command.join(" ")}: status ${out.status}\n${out.stdout}${out.stderr}")
     match options.keep:
         .Some(keep) =>
-            for extension in [".ssa", ".s", ".c"]:
+            for extension in [".ssa", output, ".c"]:
                 copy!(file(extension), keep.join("$name$extension")).map_err(fn(e): "$e")?
         .None => pass
     .Ok(())

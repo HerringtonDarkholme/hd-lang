@@ -127,6 +127,15 @@ static THREAD uint32_t fav_gen;
 static THREAD int *tarr0, *tarr1;
 static THREAD int tarr_cap;
 
+void
+spillfree()
+{
+	free(tarr0);
+	free(tarr1);
+	tarr0 = tarr1 = 0;
+	tarr_cap = 0;
+}
+
 static void
 ensure_tarr(int need)
 {

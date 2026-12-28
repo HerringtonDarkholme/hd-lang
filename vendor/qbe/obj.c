@@ -39,6 +39,8 @@ static THREAD QbeSym *sym;
 static THREAD size_t nsym, capsym;
 static THREAD QbeRel *rel;
 static THREAD size_t nrel, caprel;
+static THREAD QbeLoc *loc;
+static THREAD size_t nloc, caploc;
 static THREAD Slot *tbl;  /* symbols by sort and id */
 static THREAD size_t captbl;
 
@@ -49,6 +51,7 @@ static THREAD size_t nfrag, capfrag;
 static THREAD uint *adr;  /* of the blocks */
 static THREAD size_t capadr;
 static THREAD size_t rel0; /* its first relocation */
+static THREAD size_t loc0; /* and location */
 
 static void *
 grow(void *p, size_t *cap, size_t n, size_t esz)
@@ -110,7 +113,7 @@ symfor(uint sort, uint32_t id, char *name)
 		if (tbl[h].key == k)
 			return tbl[h].val;
 	sym = grow(sym, &capsym, nsym+1, sizeof *sym);
-	sym[nsym] = (QbeSym){.name = name, .global = sort != SCst};
+	sym[nsym] = (QbeSym){.name = name, .id = id, .global = sort != SCst};
 	tbl[h] = (Slot){k, nsym};
 	return nsym++;
 }
@@ -118,7 +121,7 @@ symfor(uint sort, uint32_t id, char *name)
 static uint32_t
 named(uint32_t id)
 {
-	return symfor(0, id, str(id));
+	return symfor(0, id, symname(id));
 }
 
 uint32_t
@@ -140,7 +143,8 @@ static void
 define(uint32_t n, int s, uint64_t off, uint64_t size, int global)
 {
 	if (sym[n].sec != QBE_UNDEF)
-		err("symbol %s defined twice", sym[n].name);
+		err("symbol %s (%"PRIu32") defined twice",
+			sym[n].name ? sym[n].name : "", sym[n].id);
 	sym[n].sec = s;
 	sym[n].off = off;
 	sym[n].size = size;
@@ -175,6 +179,14 @@ void
 coderel(int off, int kind, uint32_t n, int64_t add)
 {
 	addrel(QBE_TEXT, code.n + off, kind, n, add);
+}
+
+/* the code that follows is of line */
+void
+codeloc(uint line)
+{
+	loc = grow(loc, &caploc, nloc+1, sizeof *loc);
+	loc[nloc++] = (QbeLoc){.off = code.n, .loc = line};
 }
 
 static void
@@ -299,6 +311,7 @@ objfnstart(Fn *fn)
 	code.n = 0;
 	nfrag = 0;
 	rel0 = nrel;
+	loc0 = nloc;
 	adr = grow(adr, &capadr, fn->nblk, sizeof *adr);
 }
 
@@ -310,7 +323,7 @@ objfnend(Fn *fn)
 	uint pos, len, n;
 	uint64_t off;
 	int32_t d;
-	size_t r;
+	size_t r, l;
 	uchar *p, *p0;
 
 	len = relax();
@@ -323,12 +336,15 @@ objfnend(Fn *fn)
 	p = p0 = t->p + off;
 	pos = 0;
 	r = rel0;
+	l = loc0;
 	for (f=frag;; f++) {
 		n = (f < frag+nfrag ? f->pos : code.n) - pos;
 		if (n)
 			memcpy(p, code.p + pos, n);
 		for (; r<nrel && rel[r].off<pos+n; r++)
 			rel[r].off += off + (p - p0) - pos;
+		for (; l<nloc && loc[l].off<pos+n; l++)
+			loc[l].off += off + (p - p0) - pos;
 		p += n;
 		pos += n;
 		if (f == frag+nfrag)
@@ -358,10 +374,11 @@ objfnend(Fn *fn)
 		}
 	}
 	assert(p == p0 + len);
+	nloc = l; /* none for the end */
 	t->n += len;
 	if (secalign[QBE_TEXT] < FnAlign)
 		secalign[QBE_TEXT] = FnAlign;
-	define(named(intern(fn->name)), QBE_TEXT, off, len, fn->lnk.export);
+	define(named(fn->id), QBE_TEXT, off, len, fn->lnk.export);
 }
 
 /* data */
@@ -374,13 +391,13 @@ align(int s, uint n)
 	if (secalign[s] < n)
 		secalign[s] = n;
 	k = -sec[s].n & (n-1);
-	if (s != QBE_BSS)
+	if (k && s != QBE_BSS)
 		memset(need(&sec[s], k), 0, k);
 	sec[s].n += k;
 }
 
-static int
-escape(char **ps)
+int
+strbyte(char **ps)
 {
 	char *s;
 	int c, n;
@@ -433,7 +450,7 @@ objdat(Dat *d)
 			off = sec[n].n;
 			sec[n].n += zero;
 		}
-		define(named(intern(d->name)), n, off, sec[n].n - off,
+		define(named(d->id), n, off, sec[n].n - off,
 			d->lnk->export);
 		break;
 	case DZ:
@@ -448,7 +465,8 @@ objdat(Dat *d)
 		if (zero != -1) {
 			align(QBE_DATA, d->lnk->align);
 			off = b->n;
-			memset(need(b, zero), 0, zero);
+			if (zero)
+				memset(need(b, zero), 0, zero);
 			b->n += zero;
 			zero = -1;
 		}
@@ -457,7 +475,7 @@ objdat(Dat *d)
 				err("strings only supported for 'b' currently");
 			p = need(b, strlen(d->u.str));
 			for (s=d->u.str+1; *s != '"';)
-				*p++ = escape(&s);
+				*p++ = strbyte(&s);
 			b->n = p - b->p;
 			break;
 		}
@@ -467,7 +485,7 @@ objdat(Dat *d)
 			if (n < 4)
 				err("address in less than 4 bytes");
 			addrel(QBE_DATA, b->n, n == 8 ? QBE_ABS64 : QBE_ABS32,
-				named(intern(d->u.ref.name)), d->u.ref.off);
+				named(d->u.ref.id), d->u.ref.off);
 			memset(p, 0, n);
 		} else
 			for (i=0; i<n; i++)
@@ -506,6 +524,7 @@ objstart()
 	}
 	nsym = 0;
 	nrel = 0;
+	nloc = 0;
 	if (captbl)
 		memset(tbl, 0, captbl * sizeof *tbl);
 }
@@ -515,7 +534,11 @@ objend(QbeObj *o)
 {
 	int s;
 
-	*o = (QbeObj){.sym = sym, .nsym = nsym, .rel = rel, .nrel = nrel};
+	*o = (QbeObj){
+		.sym = sym, .nsym = nsym,
+		.rel = rel, .nrel = nrel,
+		.loc = loc, .nloc = nloc,
+	};
 	for (s=0; s<QBE_NSEC; s++) {
 		o->sec[s] = s == QBE_BSS ? 0 : sec[s].p;
 		o->size[s] = sec[s].n;
@@ -534,16 +557,19 @@ objfree()
 	}
 	free(sym);
 	free(rel);
+	free(loc);
 	free(tbl);
 	free(code.p);
 	free(frag);
 	free(adr);
 	sym = 0;
 	rel = 0;
+	loc = 0;
 	tbl = 0;
 	frag = 0;
 	adr = 0;
 	code = (Buf){0};
+	caploc = nloc = 0;
 	capsym = caprel = captbl = capfrag = capadr = 0;
 	nsym = nrel = 0;
 }
