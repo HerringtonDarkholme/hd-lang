@@ -13,7 +13,7 @@ export default {
   version(): string {
     return "";
   },
-  default_engine(): string {
+  engines(): string {
     return "node";
   },
   default_jobs(): number {

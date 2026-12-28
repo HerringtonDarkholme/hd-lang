@@ -1,0 +1,14 @@
+# It computes on floats, prints, and panics in a call.
+fn mean(of: &List[f64]) -> f64:
+    let sum = 0.0
+    for x in of:
+        sum += *x
+    sum / f64(of.len())
+
+fn at(list: &List[i64], place: usize) -> i64:
+    list[place]
+
+pub fn main() -> void $ Console:
+    xs := [for i in 0..1000 => f64(i) * 0.5]
+    println("mean ${mean(&xs)}")
+    println("${at(&[], xs.len())}")

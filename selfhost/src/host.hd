@@ -36,8 +36,9 @@ pub trait Launcher:
     ## The target triple of this machine, whose C libraries it can load;
     ## `.None` for one that runs programs on Node, and loads none.
     fn target(&self) -> string?
-    ## The engine of a command that names none, `node` or `wasmtime`.
-    fn default_engine(&self) -> string
+    ## The names of the engines that this build has, with spaces between; the
+    ## first is that of a command that names none.
+    fn engines(&self) -> string
     ## Has the compiler do `job`, one of `pkg.command.compile`, which says what
     ## each holds: the bytes of its answer, or why it has none. The driver is
     ## still in Rust; once it is hd, these jobs are calls of it.

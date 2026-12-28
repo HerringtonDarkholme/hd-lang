@@ -23,7 +23,7 @@ use pkg.command.compile.{
     prebuilt,
     write,
 }
-use pkg.command.engine.{Choice, chosen}
+use pkg.command.engine.{Choice, Engine, chosen}
 use pkg.command.limits.real
 use pkg.command.loaded.{Installed, installed}
 use pkg.command.options.Options
@@ -392,7 +392,10 @@ fn install!(
     builds := Builds { target: line.flags.target, jobs: .None }
     word := line.operand.unwrap_or("")
     source := unless_failed(installed!(word, &builds), reporter)?
-    image := choice.engine == .Wasmtime && !line.portable
+    let image: Engine? = if choice.engine.in_process() && !line.portable:
+        .Some(choice.engine)
+    else:
+        .None
     built := compiled!(&source, line, choice, reporter)?
     root := unless_failed(locked!(path), reporter)?
     put := root.put!(&source, &built, image)
@@ -493,7 +496,7 @@ impl Root:
         &self,
         source: &Installed,
         built: &List[Built],
-        image: bool,
+        image: Engine?,
     ) -> Result[void, string] $ Clock + Console + FsRead + FsWrite + Launcher + Process:
         owner := match &source.fetched:
             .Some(fetched) => "host:${fetched.host}"
@@ -538,7 +541,7 @@ impl Root:
         source: &Installed,
         owner: string,
         built: &List[Built],
-        image: bool,
+        image: Engine?,
         generation: string,
         bare: &List[string],
         after: &mut Registry,
@@ -571,15 +574,14 @@ impl Root:
                 generation,
                 abi: RUNTIME_ABI_REVISION,
                 sha256: "",
-                format: if image: "cwasm" else: "wasm",
+                format: if image.is_some(): "cwasm" else: "wasm",
                 capabilities: json_of(&program.grants),
                 c,
             }
             artifact := "${self.path.join("installed").join(record.artifact())}"
-            if image:
-                native!(program.module.number, false, artifact)?
-            else:
-                write!(program.module.number, artifact)?
+            match image:
+                .Some(engine) => native!(program.module.number, engine, false, artifact)?
+                .None => write!(program.module.number, artifact)?
             record.sha256 = digest!(artifact)?
             after.commands[program.name] = record
         create_dir_all!(self.path.join("bin")).map_err(told)?
@@ -633,12 +635,12 @@ pub fn launched!(args: List[string]) -> u8 $ Console + Env + FsRead + FsWrite + 
     ready := match installed_program!(args[0], args[1]):
         .Ok(ready) => ready
         .Err(why) => return fail(why)
-    engine := if ready.module.image:
-        Choice { engine: .Wasmtime, named: true }
-    else:
-        match chosen(.None):
-            .Ok(engine) => engine
-            .Err(why) => return fail(why)
+    engine := match ready.module.image:
+        .Some(engine) => Choice { engine, named: true }
+        .None =>
+            match chosen(.None):
+                .Ok(engine) => engine
+                .Err(why) => return fail(why)
     start!(ready, Options { engine, args: args.slice(3, args.len()) }, &mut reporter)
 
 ## The program `name` of the root at `path`, once each file of it has the hash
@@ -752,7 +754,7 @@ tests:
         assert_equal(record.format, "cwasm")
         assert_equal(
             world.compiler.lines()[2],
-            "native 7 /r/installed/${record.generation}/shop.cwasm",
+            "native 7 wasmtime /r/installed/${record.generation}/shop.cwasm",
         )
         assert_equal(world.run!(launched, "/r shop --"), (0, "", ""))
         assert(world.compiler.lines()[2].starts_with("exec 7 shop() wasmtime optimized "))

@@ -113,7 +113,7 @@ pub fn select!(
         return .Ok(Providers {})
     match hosts:
         .Packages(homes) => of_packages!(engine, contract, tables, homes, consent)
-        .Copied(libraries) if engine == .Wasmtime => .Ok(Providers { libraries: libraries.clone() })
+        .Copied(libraries) if engine.in_process() => .Ok(Providers { libraries: libraries.clone() })
         .Copied(_) =>
             for trait_ in &contract.interfaces:
                 if !trait_.handle:
@@ -146,8 +146,8 @@ fn of_packages!(
     let bound: Set[string] = tables.iter().map(fn(t): t.module).collect()
     let mut out = Providers {}
     for trait_ in &contract.interfaces:
-        # Wasmtime names a trait that has no C provider itself.
-        if trait_.handle || engine == .Wasmtime && !bound.contains(&trait_.module):
+        # An engine in this process names a trait that has no C provider itself.
+        if trait_.handle || engine.in_process() && !bound.contains(&trait_.module):
             continue
         name := trait_.identity.text()
         grant := consent.of(trait_)?
@@ -161,7 +161,7 @@ fn of_packages!(
         manifest := home.package.manifest
         let .Some(entry) = entries.get(&(*k, trait_.identity.trait_path)) else:
             return .Err(error("$manifest has no `[host]` entry for $name"))
-        if engine == .Wasmtime:
+        if engine.in_process():
             path := library(home, entry, name)?
             out.libraries.push(
                 Library {

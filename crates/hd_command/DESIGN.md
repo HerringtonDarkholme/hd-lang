@@ -265,7 +265,7 @@ and a choice need: the programs with the host traits that each needs, the
 cases, the hashes of the sources that each record depends on. The Wasm stays
 in Rust.
 
-**The run of the test cases** (`test_run.rs`, `test_run/wasmtime.rs`,
+**The run of the test cases** (`test_run.rs`, `test_run/in_process.rs`,
 `selfhost/src/command/{test_run,node,limits}.hd`). The program says for each
 case what it may do, where its temporary directory and its snapshots are, and
 which programs it may start. For Wasmtime a job holds that, and the cases run
@@ -463,12 +463,14 @@ one run of the driver per question
 
 ## 20. Command Flows Completed
 
-Programs run on one of two engines (`engine.rs`): Node with the JS host
-(`host/*.ts`), or wasmtime in process. `--engine NAME` picks one, else
+Programs run on one of three engines (`engine.rs`): Node with the JS host
+(`host/*.ts`), or wasmtime or hd's own, `native`, in process. Those two have
+the same sources here (`engine/in_process.rs`, `test_run/in_process.rs`), a
+module for each host crate. `--engine NAME` picks one, else
 `HD_ENGINE`, else the compiler build's default. The shipped binary
 (`--profile dist --features dist`) defaults to Wasmtime in process;
 developer and test builds default to Node. A package host trait selects
-Node before startup unless the engine flag explicitly names Wasmtime,
+Node before startup unless the engine flag explicitly names one in process,
 which needs an embedding Rust program with a native provider.
 
 ### 20.1 `hd test`

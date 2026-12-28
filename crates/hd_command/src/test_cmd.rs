@@ -170,6 +170,11 @@ impl Package {
         self.shared.options.release
     }
 
+    /// The engine that runs its cases.
+    pub(crate) fn engine(&self) -> EngineKind {
+        self.shared.options.engine
+    }
+
     /// What names the panics of program `p`. A program whose module differs
     /// when it is built again names none.
     fn frames(&self, p: usize) -> Option<&Frames> {

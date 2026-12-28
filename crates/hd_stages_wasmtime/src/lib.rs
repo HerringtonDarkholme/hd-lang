@@ -188,7 +188,8 @@ pub fn write_images(
         let path = dir.join(&file);
         if !hd_run::artifact::Native::open(&path).is_ok_and(|image| image.key == key) {
             let native = hd_run_wasmtime::precompile_stage(module, jobs, false)?;
-            let image = hd_run::artifact::encode(native, module, key)?;
+            let image =
+                hd_run::artifact::encode(native, module, key, hd_run::artifact::Maker::Wasmtime)?;
             // Under its name only when it is whole.
             let new = dir.join(format!(".{file}.{}", std::process::id()));
             let written = std::fs::write(&new, image).and_then(|()| std::fs::rename(&new, &path));

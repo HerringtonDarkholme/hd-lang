@@ -21,6 +21,7 @@ in each crate's `Cargo.toml`.
 | `hd_run` | Engine-neutral program loading and run outcomes | [Runtime](hd_run_wasmtime/DESIGN.md#16-runtime), [execution engines](../docs/compiler/engines-and-test-runner.md#18-execution-engines-and-tiers) |
 | `hd_run_wasmtime` | The wasmtime engine and its host providers | [Runtime and host interface](hd_run_wasmtime/DESIGN.md) |
 | `hd_engine` | hd's own engine for Wasm modules: machine code by the vendored QBE, and the runtime that runs it, behind Wasmtime's API | [hd's Own Engine](#hds-own-engine) |
+| `hd_run_native` | No code: `hd_run_wasmtime` over `hd_engine`, the engine `native` | [hd's Own Engine](#hds-own-engine) |
 | `hd_driver` | The threads, bytes and store of a run, and what it reads of each stage's output: an interface's index (`iface`), typed bodies (`tir`), the pipelines (`opt`), the module (`wasm`) and the threads (`sched`) | [Pipeline and task graph](../docs/compiler/design-overview.md#1-overview), [resolution](../docs/compiler/resolution.md), [TIR](../docs/compiler/tir.md#41311-the-typed-ir-tir), [optimizer](../docs/compiler/optimizer.md), [Wasm](../docs/compiler/wasm.md#23-linear-memory-layout), [scheduler](../docs/compiler/scheduler.md) |
 | `hd_web` | Playground compile session over an in-memory store | [Playground on Wasm](hd_web/DESIGN.md) |
 | `hd_wat` | The playground's lazily loaded WAT printer; independent of the compiler | [Playground on Wasm](hd_web/DESIGN.md) |
@@ -113,7 +114,8 @@ HD_CONFORMANCE_ENGINE=wasmtime cargo test --features wasmtime -p hd_driver --tes
 `hd_engine` runs a Wasm module as Wasmtime does, but QBE
 ([`vendor/qbe`](../vendor/qbe/README.md)) makes the machine code (#3384). It
 runs on x86-64 Linux so far, on a CPU with SSE4.2, `popcnt`, `lzcnt` and
-`tzcnt`. No `hd` that a user gets has it.
+`tzcnt`. There it is the engine `native` of `hd`, beside Wasmtime, which stays
+the default until `native` runs on every system.
 
 1. The compiler stage `qbe` (`selfhost/src/qbe`), written in hd, translates the
    module to QBE's input: words, which QBE takes without reading any text. The
@@ -125,7 +127,18 @@ runs on x86-64 Linux so far, on a CPU with SSE4.2, `popcnt`, `lzcnt` and
    calls both ways, epochs, counts of what ran, stack traces and profiles.
 
 It has the part of Wasmtime's API that `hd_run_wasmtime` uses, under the same
-names. `scripts/own-engine.sh` runs cargo with it in the place of the
+names. So the host is one set of sources, and `hd_run_native` is a manifest that
+compiles them over `hd_engine`. `hd_command` has that crate with its feature
+`native`, which the released x86-64 Linux `hd` is built with; on another system
+the feature adds nothing. It needs a C compiler, for QBE, so the crates that
+`cargo install` builds lack it (`tools/src/publish_crates.hd`).
+
+```sh
+cargo build -p hd_command --features native
+./target/debug/hd --engine native examples/contracts.hd
+```
+
+`scripts/own-engine.sh` goes further, and is for tests. It runs cargo with it in the place of the
 `wasmtime` package, so programs, tests and the compiler's own stages all run
 on it, in the same crates and with the same options.
 

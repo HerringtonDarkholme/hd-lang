@@ -29,7 +29,7 @@ run: hd build --engine wasmtime --release --format=wasm src/main.hd
 file: build/release/files/main.wasm
 run: hd --engine node build/release/profile.cwasm
 exit: 101
-stderr: error: a .cwasm module requires wasmtime; build `--format wasm` for a portable module
+stderr: error: a .cwasm module runs only on the engine it was built for; name it with `--engine wasmtime`, or build `--format wasm` for a portable module
 run: hd --release --engine wasmtime build/release/profile.cwasm
 exit: 101
 stderr: error: --release does not apply to FILE.cwasm; its optimization level is recorded in the module

@@ -335,8 +335,8 @@ pub struct Image:
 ## A module that the compiler keeps, and what it says of itself.
 pub struct Module:
     pub number: u64
-    ## Whether it is a native image.
-    pub image: bool
+    ## The engine that it is a native image for, if it is one.
+    pub image: Engine? = .None
     ## The std host traits that it needs.
     pub needs: List[string]
     ## Its package host traits, and the C table of each that has one.
@@ -358,6 +358,7 @@ pub fn put_engine(w: &mut Writer, engine: Engine) -> void:
         match engine:
             .Node => 0
             .Wasmtime => 1
+            .Native => 2
     )
 
 # What the driver is told of a build: whether its overflow and other checks stay,
@@ -433,7 +434,7 @@ pub fn read_text(r: &mut Reader) -> string?:
     if r.u8() == 0: .None else: .Some(r.str())
 
 fn read_module(r: &mut Reader) -> Result[Module, string]:
-    image := r.u8() == 1
+    image := read_maker(r)
     said := read_said(r)
     text := read_text(r)
     c_tables := read_c_tables(r)
@@ -446,7 +447,14 @@ fn read_module(r: &mut Reader) -> Result[Module, string]:
         },
     )
 
-fn module_of(number: u64, image: bool, said: Said) -> Module:
+# The engine that a module is a native image for, if it is one.
+fn read_maker(r: &mut Reader) -> Engine?:
+    match r.u8():
+        0 => .None
+        1 => .Some(.Wasmtime)
+        _ => .Some(.Native)
+
+fn module_of(number: u64, image: Engine?, said: Said) -> Module:
     Module { number, image, needs: said.needs(), contract: said.contract, tables: said.tables }
 
 ## What a module says of itself, from the sections of it that the compiler
@@ -500,11 +508,17 @@ pub fn write!(module: u64, path: string) -> Result[void, string] $ Launcher:
     w.str(path)
     asked!(w, fn(_r): ())
 
-## Makes the native image of `module` in the file `path`; the module's number
-## then means the image.
-pub fn native!(module: u64, epochs: bool, path: string) -> Result[void, string] $ Launcher:
+## Makes the native image of `module` for `engine` in the file `path`; the
+## module's number then means the image.
+pub fn native!(
+    module: u64,
+    engine: Engine,
+    epochs: bool,
+    path: string,
+) -> Result[void, string] $ Launcher:
     let mut w = job("native")
     w.u64(module)
+    put_engine(&mut w, engine)
     w.u8(if epochs: 1 else: 0)
     w.str(path)
     asked!(w, fn(_r): ())
@@ -529,12 +543,13 @@ pub fn prebuilt!(path: string, image: bool) -> Result[Prebuilt, string] $ Launch
     asked!(w, fn(r) -> Prebuilt:
         if r.u8() == 0:
             return .Unreadable(r.str())
+        maker := read_maker(r)
         said := read_said(r)
-        whether(r.u64(), image, said)
+        whether(r.u64(), maker, said)
     )
 
 # What the file is whose module is `number` and says `said`, if it reads.
-fn whether(number: u64, image: bool, said: Result[Said, Fault]) -> Prebuilt:
+fn whether(number: u64, image: Engine?, said: Result[Said, Fault]) -> Prebuilt:
     said := match said:
         .Ok(said) => said
         .Err(.Invalid(why)) => return .Invalid(why)
@@ -545,7 +560,7 @@ fn whether(number: u64, image: bool, said: Result[Said, Fault]) -> Prebuilt:
     for (module, name) in said.unknown():
         return .Unknown("`$module` `$name`")
     # No image is made of a module that is not optimized.
-    .Built(image || said.optimized, module_of(number, image, said))
+    .Built(image.is_some() || said.optimized, module_of(number, image, said))
 
 ## Where a durable run is kept, and what it starts from again
 ## (`cli.resume.*`).
