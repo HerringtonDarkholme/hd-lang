@@ -236,6 +236,11 @@ A3(AS, atstore) O(atstore64, T(l,e,e,e, m,e,e,e), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,
 A4(AT, atadd) A4(AT, atsub) A4(AT, atand) A4(AT, ator) A4(AT, atxor)
 A4(AT, atswap) A4(AT, atcas)
 
+/* Further results of a function: retval gives one more before a ret, and
+ * result takes one more after a call, in the same order. */
+O(retval,  T5(w,l,s,d,v, x,x,x,x,x), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,0) V(0)
+O(result,  T5(x,x,x,x,x, x,x,x,x,x), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,0) V(0)
+
 /* Stack Allocation */
 O(alloc4,  T(e,l,e,e, e,x,e,e), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,0) V(0)
 O(alloc8,  T(e,l,e,e, e,x,e,e), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,0) V(0)

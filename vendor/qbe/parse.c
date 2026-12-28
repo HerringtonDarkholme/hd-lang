@@ -707,6 +707,7 @@ parseline(PState ps)
 	default:
 		if (isstore(t) || INRANGE(t, Oatstore8, Oatstore64)) {
 		case Tblit:
+		case Oretval:
 		case Tcall:
 		case Ovastart:
 			/* operations without result */
@@ -786,6 +787,16 @@ parseline(PState ps)
 				err("column number too big");
 		} else
 			arg[1] = INT(0);
+		goto Ins;
+	}
+	if (op == Oretval) {
+		if (r.val || rtype(r) != rtype(R))
+			err("retval has no result");
+		k = parsecls(&ty);
+		if (k > Kv)
+			err("size class must be w, l, s, d, or v");
+		arg[0] = parseref();
+		expect(Tnl);
 		goto Ins;
 	}
 	if (op == Tcall) {

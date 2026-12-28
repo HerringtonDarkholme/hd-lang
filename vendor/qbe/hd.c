@@ -200,7 +200,7 @@ zext(Fn *fn)
 		for (i=b->ins; i<&b->ins[b->nins]; i++) {
 			i->arg[0] = subst(i->arg[0]);
 			i->arg[1] = subst(i->arg[1]);
-			if (i->op == Oarg && i->cls == Kw)
+			if ((i->op == Oarg || i->op == Oretval) && i->cls == Kw)
 			if (rtype(i->arg[0]) == RTmp && !cl[i->arg[0].val])
 				nins++;
 		}
@@ -227,6 +227,14 @@ zext(Fn *fn)
 						j->arg[0] = t.to;
 						addins(&ni, &nins, &t);
 					}
+			}
+			if (i->op == Oretval && i->cls == Kw
+			&& rtype(i->arg[0]) == RTmp && !cl[i->arg[0].val]) {
+				t = (Ins){.op = Otruncl, .cls = Kw,
+					.to = newtmp("tr", Kw, fn),
+					.arg = {i->arg[0]}};
+				i->arg[0] = t.to;
+				addins(&ni, &nins, &t);
 			}
 			addins(&ni, &nins, i);
 		}

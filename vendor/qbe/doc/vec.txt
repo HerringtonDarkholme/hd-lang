@@ -69,6 +69,19 @@ WebAssembly.  atcas compares all bits of what it expects, so that one
 too large for the memory's width equals nothing.  The address is
 aligned to the width.
 
+  Several results
+  ---------------
+
+	retval w %b             %a =w call $f(...)
+	retval d %c             %b =w result
+	ret %a                  %c =d result
+
+retval gives a further result before a ret, and each result after a call
+takes the next one; the classes and the order are the same on both sides.
+None may be left out before the last that is used. There are registers
+for 9 results of class w or l and 8 of s, d or v, the first included:
+rax, rdx, rcx, rsi, rdi, r8, r9, r10, r11, and xmm0 to xmm7.
+
   How it is done
   --------------
 
