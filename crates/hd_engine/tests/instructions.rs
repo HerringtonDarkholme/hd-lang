@@ -191,8 +191,68 @@ fn cases() -> Vec<(String, Body, Option<ValType>)> {
         I32,
         vec![I::F32Eq, I::F32Ne, I::F32Lt, I::F32Le, I::F32Gt, I::F32Ge],
     );
-    add(&[F64], F64, vec![I::F64Abs, I::F64Neg]);
-    add(&[F32], F32, vec![I::F32Abs]);
+    add(&[F64, F64], F64, vec![I::F64Min, I::F64Max]);
+    add(
+        &[F32, F32],
+        F32,
+        vec![
+            I::F32Add,
+            I::F32Sub,
+            I::F32Mul,
+            I::F32Div,
+            I::F32Min,
+            I::F32Max,
+            I::F32Copysign,
+        ],
+    );
+    add(
+        &[F64],
+        F64,
+        vec![
+            I::F64Abs,
+            I::F64Neg,
+            I::F64Sqrt,
+            I::F64Floor,
+            I::F64Ceil,
+            I::F64Trunc,
+            I::F64Nearest,
+        ],
+    );
+    add(
+        &[F32],
+        F32,
+        vec![
+            I::F32Abs,
+            I::F32Neg,
+            I::F32Sqrt,
+            I::F32Floor,
+            I::F32Ceil,
+            I::F32Trunc,
+            I::F32Nearest,
+        ],
+    );
+    add(&[F64], I32, vec![I::I32TruncF64U, I::I32TruncF64S]);
+    add(&[F64], I64, vec![I::I64TruncF64U, I::I64TruncF64S]);
+    add(
+        &[F32],
+        I32,
+        vec![
+            I::I32TruncF32U,
+            I::I32TruncF32S,
+            I::I32TruncSatF32U,
+            I::I32TruncSatF32S,
+        ],
+    );
+    add(
+        &[F32],
+        I64,
+        vec![
+            I::I64TruncF32U,
+            I::I64TruncF32S,
+            I::I64TruncSatF32U,
+            I::I64TruncSatF32S,
+        ],
+    );
     add(
         &[I32],
         F32,
@@ -918,15 +978,15 @@ fn read(line: &str, float: Option<ValType>) -> &str {
     if nan { "nan" } else { line }
 }
 
-#[test]
-fn every_instruction_gives_what_node_gives() -> Result<()> {
-    let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("instructions");
+/// Checks that `cases` give on Node and here the same for each row of
+/// `operands`; `name` is that of a folder for them.
+fn compare(name: &str, cases: &[(String, Body, Option<ValType>)], operands: &[u8]) -> Result<()> {
+    let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
     std::fs::create_dir_all(&out)?;
-    let cases = cases();
     let bodies: Vec<Body> = cases.iter().map(|case| case.1.clone()).collect();
-    let (wasm, operands) = (module(&bodies)?, operands());
+    let wasm = module(&bodies)?;
     std::fs::write(out.join("cases.wasm"), &wasm)?;
-    std::fs::write(out.join("operands"), &operands)?;
+    std::fs::write(out.join("operands"), operands)?;
     std::fs::write(out.join("run.mjs"), ON_NODE)?;
     let (rows, count) = (out.join("operands"), cases.len().to_string());
     let node = run(Command::new(hd_testkit::node::binary())
@@ -934,7 +994,7 @@ fn every_instruction_gives_what_node_gives() -> Result<()> {
         .arg(out.join("cases.wasm"))
         .args([rows.as_os_str(), count.as_ref()]))?;
     let node: Vec<&str> = node.lines().collect();
-    let rust = on_engine(&wasm, &operands, cases.len())?;
+    let rust = on_engine(&wasm, operands, cases.len())?;
     let rows = operands.len() / 48;
     assert_eq!(
         (node.len(), rust.len()),
@@ -954,6 +1014,84 @@ fn every_instruction_gives_what_node_gives() -> Result<()> {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     Ok(())
+}
+
+#[test]
+fn every_instruction_gives_what_node_gives() -> Result<()> {
+    compare("instructions", &cases(), &operands())
+}
+
+/// `body` with the operands of `row` that `known` has, one bit for each, as
+/// constants in place of the reads of them.
+fn with_constants(body: &Body, row: &[u8], known: usize) -> Body {
+    use Instruction as I;
+    let mut out = Body::new();
+    for instruction in body {
+        let (I::I32Load(from)
+        | I::I64Load(from)
+        | I::F32Load(from)
+        | I::F64Load(from)
+        | I::V128Load(from)) = instruction
+        else {
+            out.push(instruction.clone());
+            continue;
+        };
+        let place = usize::try_from(from.offset.wrapping_sub(OPERANDS)).unwrap_or(usize::MAX);
+        let read = matches!(out.last(), Some(I::I32Const(0))) && from.memory_index == 0;
+        let bytes = row.get(place..).and_then(<[u8]>::first_chunk::<16>);
+        let Some(bytes) =
+            bytes.filter(|_| read && place % 16 == 0 && known >> (place / 16) & 1 == 1)
+        else {
+            out.push(instruction.clone());
+            continue;
+        };
+        let value = u128::from_le_bytes(*bytes);
+        // The low bits are the operand.
+        #[allow(clippy::cast_possible_truncation)]
+        let (word, long) = (value as u32, value as u64);
+        out.pop();
+        out.push(match instruction {
+            I::I32Load(_) => I::I32Const(word.cast_signed()),
+            I::I64Load(_) => I::I64Const(long.cast_signed()),
+            I::F32Load(_) => I::F32Const(f32::from_bits(word).into()),
+            I::F64Load(_) => I::F64Const(f64::from_bits(long).into()),
+            _ => I::V128Const(value.cast_signed()),
+        });
+    }
+    out
+}
+
+/// Constants meet QBE's folding, its rules for an operand that is known, and
+/// the instructions that hold one.
+#[test]
+fn every_instruction_gives_what_node_gives_for_constants() -> Result<()> {
+    let operands = operands();
+    let rows: Vec<&[u8]> = operands.chunks(48).collect();
+    // Each value first with seven others; `operands` has it with each.
+    let values = rows.len().isqrt();
+    let chosen =
+        (0..values).flat_map(|a| (0..7).map(move |n| a * values + (a * 5 + n * 7) % values));
+    let chosen: Vec<usize> = chosen.collect();
+    let mut constants = Vec::new();
+    for (name, body, float) in cases() {
+        let mut seen = std::collections::BTreeSet::new();
+        for row in &chosen {
+            // Both operands, or one of them.
+            for known in [7, 1, 2] {
+                let made = with_constants(&body, rows[*row], known);
+                let said = format!("{made:?}");
+                if said != format!("{body:?}") && seen.insert(said.clone()) {
+                    constants.push((format!("{name} in {said}"), made, float));
+                }
+            }
+        }
+    }
+    // What an operand that is no constant is.
+    let given: Vec<u8> = (0..5)
+        .flat_map(|n| rows[n * (values * 8 + 3)])
+        .copied()
+        .collect();
+    compare("constants", &constants, &given)
 }
 
 #[test]
