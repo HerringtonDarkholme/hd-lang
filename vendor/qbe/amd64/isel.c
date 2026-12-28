@@ -80,6 +80,12 @@ fixarg(Ref *r, int k, Ins *i, Fn *fn)
 		/* amd64_emitvec() takes them as they are */
 		if (fn->con[r0.val].type != CVec)
 			*r = getvec(0, 0, fn); /* undefined */
+		if (i && i->op == Ostorev) {
+			/* only a register can be stored */
+			r1 = newtmp("isel", Kv, fn);
+			emit(Ocopy, Kv, r1, *r, R);
+			*r = r1;
+		}
 		return;
 	}
 	s = rslot(r0, fn);

@@ -9,6 +9,7 @@ use crate::{Error, Result};
 #[repr(C)]
 struct Sym {
     name: *const c_char,
+    id: u32,
     section: u32,
     global: u32,
     offset: u64,
