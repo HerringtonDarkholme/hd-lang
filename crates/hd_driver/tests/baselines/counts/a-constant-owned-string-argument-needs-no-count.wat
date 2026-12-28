@@ -7,7 +7,7 @@
   )
   (func $"impl Probes.literal" (result i32 i32)
     ;; 15 |         Probes::keep("first")
-    i32.const 16 ;; &"first"
+    i32.const 139 ;; &"first"
     i32.const 5
     call $"impl Probes.keep"
   )

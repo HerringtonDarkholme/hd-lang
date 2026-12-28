@@ -27,14 +27,12 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl f64.to_bits" (func $"impl f64.to_bits" (param f64) (result i64)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
-  (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "impl Display for f64.to_string" (func $"impl Display for f64.to_string" (param i32) (result i32 i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl StringBuilder.text_width" (func $"impl StringBuilder.text_width" (param i32 i32) (result i32)))
   (import "fixture" "impl StringBuilder.value_new" (func $"impl StringBuilder.value_new" (param i32) (result i32 i32)))
   (import "fixture" "impl StringBuilder.value_at" (func $"impl StringBuilder.value_at" (param i32 i32) (result i32)))
   (import "fixture" "impl StringBuilder.room_text" (func $"impl StringBuilder.room_text" (param i32 i32 i32 i32)))
-  (import "fixture" "rt:panic'5" (func $rt:panic'5))
   (import "fixture" "rounded_duration" (func $rounded_duration (param i64 i32 i32) (result i64)))
   (import "fixture" "impl Timestamp.checked_add" (func $"impl Timestamp.checked_add" (param i64 i32 i64) (result i32 i64 i32)))
   (import "fixture" "impl[T] T? #2.unwrap[std.time.Timestamp]" (func $"impl[T] T? #2.unwrap[std.time.Timestamp]" (param i32 i64 i32) (result i64 i32)))
@@ -43,7 +41,7 @@
   (import "fixture" "rfc3339_value" (func $rfc3339_value (param i32 i32 i32) (result i64)))
   (import "fixture" "power_of_ten" (func $power_of_ten (param i32) (result i64)))
   (import "fixture" "positive_gcd" (func $positive_gcd (param i64 i64) (result i64)))
-  (import "fixture" "rt:panic'6" (func $rt:panic'6))
+  (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -341,7 +339,7 @@
       local.get $t2
       call $"assert_equal[std.time.Timestamp]"
     ;; 34 |     assert_equal(parsed("0.0000000000025h"), 9)
-      i32.const 4820 ;; &"0.0000000000025h"
+      i32.const 4536 ;; &"0.0000000000025h"
       i32.const 16 ;; &""
       call $parsed
       local.tee $value
@@ -531,7 +529,10 @@
         end
         local.get $t4
         if
-          call $rt:panic'4
+          i32.const 3418 ;; &"Duration::from_secs_f64 with NaN"
+          i32.const 32
+          i32.const 28
+          call_indirect $table0 (param i32 i32)
           unreachable
         end
         local.get $t3
@@ -608,7 +609,7 @@
           call $"impl StringBuilder.value_at"
           local.tee $t9
           i32.const 0
-          i32.const 2797 ;; &"Duration::from_secs_f64 with a negative value: "
+          i32.const 3450 ;; &"Duration::from_secs_f64 with a negative value: "
           i32.const 47
           call $"impl StringBuilder.room_text"
           local.get $t9
@@ -626,7 +627,12 @@
         i64.const 2047
         i64.eq
         if
-          call $rt:panic'5
+          i32.const 2620 ;; &"integer-overflow"
+          i32.const 16
+          i32.const 3497 ;; &"Duration::from_secs_f64 with an infinite value"
+          i32.const 46
+          i32.const 24
+          call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
         local.get $t5
@@ -866,7 +872,7 @@
             call $"impl StringBuilder.value_at"
             local.tee $t9
             i32.const 0
-            i32.const 2844 ;; &"Duration::from_secs_f64 overflows: "
+            i32.const 3543 ;; &"Duration::from_secs_f64 overflows: "
             i32.const 35
             call $"impl StringBuilder.room_text"
             local.get $t9
@@ -874,11 +880,11 @@
             local.get $t1
             local.get $t0
             call $"impl StringBuilder.room_text"
-            i32.const 2879 ;; &"integer-overflow"
+            i32.const 2620 ;; &"integer-overflow"
             i32.const 16
             local.get $t8
             local.get $t7
-            i32.const 25
+            i32.const 24
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -1114,7 +1120,7 @@
           call $"impl StringBuilder.value_at"
           local.tee $t9
           i32.const 0
-          i32.const 2844 ;; &"Duration::from_secs_f64 overflows: "
+          i32.const 3543 ;; &"Duration::from_secs_f64 overflows: "
           i32.const 35
           call $"impl StringBuilder.room_text"
           local.get $t9
@@ -1122,11 +1128,11 @@
           local.get $t1
           local.get $t0
           call $"impl StringBuilder.room_text"
-          i32.const 2879 ;; &"integer-overflow"
+          i32.const 2620 ;; &"integer-overflow"
           i32.const 16
           local.get $t8
           local.get $t7
-          i32.const 25
+          i32.const 24
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
@@ -1304,7 +1310,7 @@
       local.tee $t9
       i64.eqz
       if
-        call $rt:panic'6
+        call $rt:panic'4
         unreachable
       end
       local.get $t7
@@ -1332,7 +1338,7 @@
       local.get $t9
       i64.eqz
       if
-        call $rt:panic'6
+        call $rt:panic'4
         unreachable
       end
       local.get $t9
@@ -1350,7 +1356,7 @@
       local.get $t8
       i64.eqz
       if
-        call $rt:panic'6
+        call $rt:panic'4
         unreachable
       end
       i64.const -9223372036854775808
@@ -1375,7 +1381,7 @@
       local.get $t7
       i64.eqz
       if
-        call $rt:panic'6
+        call $rt:panic'4
         unreachable
       end
       i64.const -9223372036854775808
@@ -1472,14 +1478,12 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl f64.to_bits" (func $"impl f64.to_bits" (param f64) (result i64)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
-  (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "impl Display for f64.to_string" (func $"impl Display for f64.to_string" (param i32) (result i32 i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl StringBuilder.text_width" (func $"impl StringBuilder.text_width" (param i32 i32) (result i32)))
   (import "fixture" "impl StringBuilder.value_new" (func $"impl StringBuilder.value_new" (param i32) (result i32 i32)))
   (import "fixture" "impl StringBuilder.value_at" (func $"impl StringBuilder.value_at" (param i32 i32) (result i32)))
   (import "fixture" "impl StringBuilder.room_text" (func $"impl StringBuilder.room_text" (param i32 i32 i32 i32)))
-  (import "fixture" "rt:panic'5" (func $rt:panic'5))
   (import "fixture" "rounded_duration" (func $rounded_duration (param i64 i32 i32) (result i64)))
   (import "fixture" "impl Timestamp.checked_add" (func $"impl Timestamp.checked_add" (param i64 i32 i64) (result i32 i64 i32)))
   (import "fixture" "impl[T] T? #2.unwrap[std.time.Timestamp]" (func $"impl[T] T? #2.unwrap[std.time.Timestamp]" (param i32 i64 i32) (result i64 i32)))
@@ -1488,7 +1492,7 @@
   (import "fixture" "rfc3339_value" (func $rfc3339_value (param i32 i32 i32) (result i64)))
   (import "fixture" "power_of_ten" (func $power_of_ten (param i32) (result i64)))
   (import "fixture" "positive_gcd" (func $positive_gcd (param i64 i64) (result i64)))
-  (import "fixture" "rt:panic'6" (func $rt:panic'6))
+  (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -1786,7 +1790,7 @@
       local.get $t2
       call $"assert_equal[std.time.Timestamp]"
     ;; 34 |     assert_equal(parsed("0.0000000000025h"), 9)
-      i32.const 5428 ;; &"0.0000000000025h"
+      i32.const 5140 ;; &"0.0000000000025h"
       i32.const 16 ;; &""
       call $parsed
       local.tee $value
@@ -1976,7 +1980,10 @@
         end
         local.get $t4
         if
-          call $rt:panic'4
+          i32.const 3850 ;; &"Duration::from_secs_f64 with NaN"
+          i32.const 32
+          i32.const 28
+          call_indirect $table0 (param i32 i32)
           unreachable
         end
         local.get $t3
@@ -2053,7 +2060,7 @@
           call $"impl StringBuilder.value_at"
           local.tee $t9
           i32.const 0
-          i32.const 3229 ;; &"Duration::from_secs_f64 with a negative value: "
+          i32.const 3882 ;; &"Duration::from_secs_f64 with a negative value: "
           i32.const 47
           call $"impl StringBuilder.room_text"
           local.get $t9
@@ -2071,7 +2078,12 @@
         i64.const 2047
         i64.eq
         if
-          call $rt:panic'5
+          i32.const 2620 ;; &"integer-overflow"
+          i32.const 16
+          i32.const 3929 ;; &"Duration::from_secs_f64 with an infinite value"
+          i32.const 46
+          i32.const 24
+          call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
         local.get $t5
@@ -2311,7 +2323,7 @@
             call $"impl StringBuilder.value_at"
             local.tee $t9
             i32.const 0
-            i32.const 3276 ;; &"Duration::from_secs_f64 overflows: "
+            i32.const 3975 ;; &"Duration::from_secs_f64 overflows: "
             i32.const 35
             call $"impl StringBuilder.room_text"
             local.get $t9
@@ -2319,11 +2331,11 @@
             local.get $t1
             local.get $t0
             call $"impl StringBuilder.room_text"
-            i32.const 3311 ;; &"integer-overflow"
+            i32.const 2620 ;; &"integer-overflow"
             i32.const 16
             local.get $t8
             local.get $t7
-            i32.const 25
+            i32.const 24
             call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
@@ -2559,7 +2571,7 @@
           call $"impl StringBuilder.value_at"
           local.tee $t9
           i32.const 0
-          i32.const 3276 ;; &"Duration::from_secs_f64 overflows: "
+          i32.const 3975 ;; &"Duration::from_secs_f64 overflows: "
           i32.const 35
           call $"impl StringBuilder.room_text"
           local.get $t9
@@ -2567,11 +2579,11 @@
           local.get $t1
           local.get $t0
           call $"impl StringBuilder.room_text"
-          i32.const 3311 ;; &"integer-overflow"
+          i32.const 2620 ;; &"integer-overflow"
           i32.const 16
           local.get $t8
           local.get $t7
-          i32.const 25
+          i32.const 24
           call_indirect $table0 (param i32 i32 i32 i32)
           unreachable
         end
@@ -2749,7 +2761,7 @@
       local.tee $t9
       i64.eqz
       if
-        call $rt:panic'6
+        call $rt:panic'4
         unreachable
       end
       local.get $t7
@@ -2777,7 +2789,7 @@
       local.get $t9
       i64.eqz
       if
-        call $rt:panic'6
+        call $rt:panic'4
         unreachable
       end
       local.get $t9
@@ -2795,7 +2807,7 @@
       local.get $t8
       i64.eqz
       if
-        call $rt:panic'6
+        call $rt:panic'4
         unreachable
       end
       i64.const -9223372036854775808
@@ -2820,7 +2832,7 @@
       local.get $t7
       i64.eqz
       if
-        call $rt:panic'6
+        call $rt:panic'4
         unreachable
       end
       i64.const -9223372036854775808

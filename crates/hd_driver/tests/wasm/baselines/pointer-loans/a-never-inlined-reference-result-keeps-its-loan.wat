@@ -212,7 +212,7 @@
               local.get $self.inclusive
               i32.add
               local.set $self.inclusive
-              i32.const 795 ;; &"x"
+              i32.const 727 ;; &"x"
               i32.const 1
               local.get $self.inclusive
               call $"impl string.repeat"
@@ -370,7 +370,7 @@
       local.get $t3
       local.get $p
       i32.store $heap offset=8
-      i32.const 800 ;; &"z"
+      i32.const 732 ;; &"z"
       i32.const 1
       i32.const 40
       call $"impl string.repeat"
@@ -558,7 +558,7 @@
       i32.add
       local.set $t0
       call $"impl Slots.get_ref"
-      i32.const 810 ;; &"slot"
+      i32.const 742 ;; &"slot"
       i32.const 4
       call $"impl[T] T?.expect[&string]"
       local.set $value
@@ -698,7 +698,7 @@
       i32.add
       local.set $t1
       call $"impl Slots.get_ref"
-      i32.const 810 ;; &"slot"
+      i32.const 742 ;; &"slot"
       i32.const 4
       call $"impl[T] T?.expect[&string]"
       call $fwd

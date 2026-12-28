@@ -7,7 +7,9 @@ use pkg.emit.sym.Sym
 use pkg.emit.tables.{ProgramTables, Settled}
 use pkg.emit.unit.Unit
 use pkg.hash.xxh3.Hash128
+use pkg.link.base.Head
 use pkg.link.session.Epoch
+use pkg.link.write.Linked
 use pkg.wasm_opt.parts.Crew
 
 ## An instance: its key, its row in `Settled.marks`, what its emission made,
@@ -50,9 +52,6 @@ pub struct Input:
     ## Whether each step of the link checks the bodies it leaves
     ## (`pkg.wasm_opt.verify`).
     pub verify: bool = false
-    ## Whether the engine keeps the machine code of each function by its code,
-    ## so the numbers in the code should be those of the last build.
-    pub keeps_code: bool = false
     ## Whether what the store keeps of the units is compared with what the
     ## passes make of them again.
     pub compares: bool = false
@@ -60,6 +59,11 @@ pub struct Input:
     ## `workers` of them. The module does not depend on them.
     pub crew: (*mut dyn Crew)? = .None
     pub workers: usize = 1
+    ## Where the store keeps what the next link of the program may patch
+    ## (`pkg.link.base`), its two entries, and the first one.
+    pub keeps: ((Hash128, Hash128), Head)? = .None
+    ## The module as a patch of the last one made it, to compare with.
+    pub patched: Linked? = .None
     ## Where the code of its units is stored (`Unit.codes`).
     pub source: List[u8] = []
     ## The instances, in content order.

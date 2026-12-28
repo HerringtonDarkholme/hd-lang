@@ -21,7 +21,7 @@
       i32.const 1
       call $rt:new/class-2
       local.tee $t0
-      i32.const 1
+      i32.const 2
       i32.store $heap
       local.get $t0
       local.get $p.x
@@ -138,7 +138,7 @@
       call $"impl StringBuilder.room_signed"
       local.get $t7
       local.get $ctx
-      i32.const 347 ;; &" "
+      i32.const 313 ;; &" "
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $t7

@@ -37,11 +37,11 @@
     ;; 10 |     read := fn() -> Choice: value
       local.get $value
       call $retain_known
-      i32.const 5
+      i32.const 6
       local.get $value
       local.set $seed
     ;; 11 |     value = ._1("changed")
-      i32.const 292 ;; &"changed"
+      i32.const 304 ;; &"changed"
       i32.const 7
       local.set $t0
       local.set $t1

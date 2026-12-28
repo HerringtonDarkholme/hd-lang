@@ -14,11 +14,11 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "impl[T] List[T].len[*P]" (func $"impl[T] List[T].len[*P]" (param i32) (result i32)))
-  (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "impl[T] Buffer[T].at[*P]" (func $"impl[T] Buffer[T].at[*P]" (param i32 i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 11 funcref))
   (func $name_of (param $p i32) (result i32)
     ;; 7 |     &p.name
     local.get $p
@@ -60,7 +60,7 @@
       local.get $t2
       local.get $change.1
       i32.store $heap offset=8
-      i32.const 696 ;; &"a"
+      i32.const 644 ;; &"a"
       i32.const 1
       local.set $change.1
       local.set $change.0
@@ -121,7 +121,7 @@
     ;; 11 |     let mut change = fn() -> void:
       local.get $t2
       call $retain_known
-      i32.const 5
+      i32.const 6
       local.get $t2
       local.set $change.1
       local.set $change.0
@@ -267,7 +267,7 @@
     local.set $env
     block
     ;; 12 |         ps[0] = box(P { name: "b" })
-      i32.const 697 ;; &"b"
+      i32.const 645 ;; &"b"
       i32.const 1
       local.set $ctx
       local.set $previous
@@ -332,7 +332,12 @@
           call $"impl[T] List[T].len[*P]"
           i32.ge_u
           if
-            call $rt:panic'4
+            i32.const 16 ;; &"index-out-of-bounds"
+            i32.const 19
+            i32.const 35 ;; &"list index out of bounds"
+            i32.const 24
+            i32.const 5
+            call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
           local.get $env

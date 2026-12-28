@@ -29,7 +29,7 @@
             unreachable
           end
     ;; 16 |         .Some(Payload { text }) => *text = Text { value: "changed" }
-          i32.const 253 ;; &"changed"
+          i32.const 265 ;; &"changed"
           i32.const 7
           local.set $t0
           local.set $t2

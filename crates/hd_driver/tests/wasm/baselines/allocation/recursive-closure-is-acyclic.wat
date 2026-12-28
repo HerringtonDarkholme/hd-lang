@@ -5,11 +5,11 @@
   (import "fixture" "table0" (table $table0 3 funcref))
   (func $recursive (result i32)
     ;; 6 |     sum := fn(n: i32) -> i32:
-    i32.const 264 ;; &vtable[recursive#1]
+    i32.const 276 ;; &vtable[recursive#1]
     ;; ...
-    i32.const 264 ;; &vtable[recursive#1]
+    i32.const 276 ;; &vtable[recursive#1]
     ;; ...
-    i32.const 264 ;; &vtable[recursive#1]
+    i32.const 276 ;; &vtable[recursive#1]
   )
   (func $recursive#1 (param $env i32) (param $n i32) (param $ctx i32) (result i32) (local $t0 i64)
     ;; 6 |     sum := fn(n: i32) -> i32:

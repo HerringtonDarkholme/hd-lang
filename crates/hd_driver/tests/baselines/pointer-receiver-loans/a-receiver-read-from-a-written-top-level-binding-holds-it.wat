@@ -62,7 +62,7 @@
       i32.const 65536
       i32.add
       local.set $t3
-      i32.const 368 ;; &vtable[replace#adapter]
+      i32.const 380 ;; &vtable[replace#adapter]
       local.set $t2
       local.get $t0
       local.get $t2

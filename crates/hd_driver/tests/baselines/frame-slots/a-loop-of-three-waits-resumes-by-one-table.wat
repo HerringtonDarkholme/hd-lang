@@ -260,7 +260,7 @@
                     br 6
                   end
     ;; 12 |         println("a")
-                  i32.const 672 ;; &"a"
+                  i32.const 700 ;; &"a"
                   i32.const 1
                   local.get $t1
                   i32.load $heap
@@ -375,7 +375,7 @@
                   br 5
                 end
     ;; 14 |         println("b")
-                i32.const 673 ;; &"b"
+                i32.const 701 ;; &"b"
                 i32.const 1
                 local.get $t1
                 i32.load $heap

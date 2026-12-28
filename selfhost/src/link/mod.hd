@@ -3,11 +3,14 @@
 ## compiler's last stage, and the only caller of the optimizer
 ## (`pkg.wasm_opt`).
 pub use self.{
+    base,
     batch,
     bulk,
     choices,
+    columns,
     data,
     fold,
+    graph,
     host,
     inits,
     input,
@@ -16,9 +19,11 @@ pub use self.{
     link,
     linker,
     loops,
+    patch,
     place,
     probe,
     program,
+    statics,
     units,
     wide,
     write,

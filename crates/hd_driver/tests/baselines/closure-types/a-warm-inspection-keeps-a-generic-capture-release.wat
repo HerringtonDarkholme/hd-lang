@@ -22,7 +22,7 @@
       local.get $provider0.vtable
       call $"println[i32]"
     ;; 40 |     println(read("eight..."))
-      i32.const 919 ;; &"eight..."
+      i32.const 885 ;; &"eight..."
       i32.const 8
       call $"read[string]"
       local.get $provider0
@@ -41,7 +41,7 @@
       local.get $provider0.vtable
       call $"println[i32]"
     ;; 43 |     println(Wrap { value: "eleven....." }.read())
-      i32.const 927 ;; &"eleven....."
+      i32.const 893 ;; &"eleven....."
       i32.const 11
       local.set $t0
       local.get $t0
@@ -58,7 +58,7 @@
     i32.const 0
     call $rt:new
     local.tee $t0
-    i32.const 1
+    i32.const 2
     i32.store $heap
     local.get $t0
     local.get $self
@@ -82,7 +82,7 @@
       i32.const 1
       call $rt:new
       local.tee $self.value.0
-      i32.const 2
+      i32.const 3
       i32.store $heap
       local.get $self.value.0
       local.get $token.0
@@ -123,7 +123,7 @@
       i32.const 1
       call $rt:new
       local.tee $seed.0
-      i32.const 3
+      i32.const 4
       i32.store $heap
       local.get $seed.0
       local.get $token.0
@@ -261,7 +261,7 @@
     i32.const 0
     call $rt:new
     local.tee $t0
-    i32.const 6
+    i32.const 7
     i32.store $heap
     local.get $t0
     local.get $seed

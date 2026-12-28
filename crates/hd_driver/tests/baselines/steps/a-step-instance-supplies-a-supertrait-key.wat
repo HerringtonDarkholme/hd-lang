@@ -28,7 +28,7 @@
   (import "fixture" "owner" (global $owner (mut i32)))
   (import "fixture" "rewake" (global $rewake (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 65 funcref))
+  (import "fixture" "table0" (table $table0 66 funcref))
   (func $main#2 (param $env i32) (param $t2 i32) (param $ctx i32) (result i32 i32 i32 i32) (local $t0 i32) (local $t1 i64) (local $t3 i32)
     ;; 25 |     _ := step_do!("based", fn!() -> i32: based())
     local.get $env
@@ -180,7 +180,7 @@
           local.get $t4
           i32.eqz
           if
-            i32.const 3756 ;; &vtable[main#1]
+            i32.const 3592 ;; &vtable[main#1]
             local.set $provider0
             local.get $t1
             local.get $provider0
@@ -231,7 +231,7 @@
             i32.const 8
             i32.add
             local.tee $provider0.vtable
-            i32.const 45
+            i32.const 46
             i32.store $heap
             local.get $provider0.vtable
             local.get $t1
@@ -344,7 +344,7 @@
                 local.set $provider0.vtable
               end
               local.get $provider0.vtable
-              i32.const 4084 ;; &"based"
+              i32.const 3920 ;; &"based"
               i32.const 5
               local.get $t1
               i32.load $heap offset=12
@@ -955,7 +955,7 @@
       i32.const 2
       i32.store $heap
       i32.const 0
-      i32.const 3712 ;; &vtable[]
+      i32.const 3548 ;; &vtable[]
       local.set $t0
       local.tee $t1
       local.tee $t2
@@ -1115,7 +1115,7 @@
       i32.const 3
       i32.store $heap
       i32.const 0
-      i32.const 3716 ;; &vtable[rt:hd:WorkerPort/next, rt:hd:WorkerPort/reply]
+      i32.const 3552 ;; &vtable[rt:hd:WorkerPort/next, rt:hd:WorkerPort/reply]
       local.set $t0
       local.set $t1
       i32.const 2056
@@ -1134,7 +1134,7 @@
       call $rt:ctx_new
       local.set $t2
       i32.const 0
-      i32.const 3712 ;; &vtable[]
+      i32.const 3548 ;; &vtable[]
       local.set $t3
       local.tee $t4
       local.tee $t5

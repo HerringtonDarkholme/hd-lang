@@ -56,7 +56,7 @@
     ;; 10 |         "first" => pass
             local.get $other.label.0
             local.get $other.label.1
-            i32.const 441 ;; &"first"
+            i32.const 391 ;; &"first"
             i32.const 5
             drop
             local.set $self.inclusive
@@ -115,7 +115,7 @@
     ;; 13 |         "keep" =>
             local.get $self.end
             local.get $self.inclusive
-            i32.const 446 ;; &"keep"
+            i32.const 396 ;; &"keep"
             i32.const 4
             drop
             local.set $self.inclusive

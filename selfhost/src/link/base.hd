@@ -1,0 +1,192 @@
+## What a link of a build that is not optimized keeps for the next link of its
+## program (`pkg.link.patch`): the module, the numbers it gave each unit's
+## entries and what they became, what it settled for every function, and the
+## static data. An incremental linker keeps the same beside its output: MSVC's
+## `.ilk`, and gold's `.gnu_incremental_*` sections.
+##
+## It stands until a link from the units makes another, so the links after small
+## edits write none: each patches what differs from this one.
+##
+## Two entries of the store hold it: the units by hash ([`Head`]), which say what
+## differs, and all else, which a link reads only when it may patch it.
+##
+## Cost: linear in the module, mostly in block copies.
+use std.mem.replace
+
+use pkg.emit.codec.{Coded, In, Out, new_out, read}
+use pkg.emit.sym.{DataAddr, Global}
+use pkg.emit.unit.Func
+use pkg.hash.xxh3.{Hash128, xxh3_128}
+use pkg.link.columns.{next_words, put_words}
+use pkg.link.graph.{Graph, Rows}
+use pkg.link.statics.Statics
+use pkg.types.wire.{reader, writer}
+use pkg.wasm_opt.ends.Calls
+use pkg.wasm_opt.ins.NONE
+use pkg.wasm_opt.object.Object
+use pkg.wasm_opt.stored.{Edits, Numbers}
+
+## What a base is of: a hash of all that the link was given but its units, and
+## of each instance's unit, in their order, its key in the store and the hash of
+## its stored form.
+@derive(Eq)
+pub struct Head:
+    pub program: Hash128
+    pub units: List[(Hash128, Hash128)]
+
+## The second address of a site that has one, and of one that is a table's.
+pub let SHELF: u32 = NONE - 1
+
+pub struct Base:
+    ## The hash of the head that it goes with.
+    pub head: Hash128 = Hash128 { lo: 0, hi: 0 }
+    pub module: List[u8] = []
+    pub memory64: bool = false
+    pub threads: bool = false
+    ## The pages of the memory at the start.
+    pub pages: u32 = 0
+    ## The index of the module's first own function.
+    pub first: u32 = 0
+    ## Of each instance, its symbol, and where [`Base.numbers`] has the numbers of
+    ## its unit's entries.
+    pub mains: List[u32] = []
+    pub at: List[u32] = []
+    pub numbers: List[u8] = []
+    ## What tells each symbol from the others ([`key_of`] of
+    ## `pkg.link.linker`), and each global and each signature.
+    pub keys: List[u64] = []
+    pub storage: List[Global] = []
+    pub signatures: List[(List[u8], List[u8])] = []
+    ## By symbol: the function's index, and its table slot plus one.
+    pub index: List[u32] = []
+    pub slots: List[u32] = []
+    ## By global and by signature, their numbers in the module.
+    pub globals: List[u32] = []
+    pub types: List[u32] = []
+    ## The functions that others are folded into and those, and the inits.
+    pub folded: List[u32] = []
+    pub inits: List[u32] = []
+    ## Of each own function, what [`like`] gives.
+    pub likes: List[u32] = []
+    ## Of each own function, the static addresses in its code: the byte, and two
+    ## addresses of which the second may be `NONE` or [`SHELF`]; and those that
+    ## keep data, each once.
+    pub sites: Rows = Rows {}
+    pub refs: Rows = Rows {}
+    ## What the functions name.
+    pub graph: Graph = Graph {}
+    ## The addresses that keep data and are no function's.
+    pub roots: List[DataAddr] = []
+    pub statics: Statics = Statics {}
+    ## What the link changed in each packed function, and what stands for a call.
+    pub edits: Edits = Edits {}
+    pub calls: Calls = Calls {}
+
+## A number that two functions that a link may fold share.
+pub fn like(f: &Func, object: &Object) -> u32:
+    let mut w = writer()
+    w.blob(&f.params)
+    w.blob(&f.results)
+    w.hash(xxh3_128(&object.bytes))
+    u32(xxh3_128(&w.bytes).lo & 0xFFFF_FFFF)
+
+## What the store keeps of `base` for the next link, under `keys`, where the
+## program is `head`. The units come last: they stand for a base that is there.
+pub fn kept(base: Base, keys: (Hash128, Hash128), head: &Head) -> List[(Hash128, List[u8])]:
+    let mut base = base
+    let mut form = new_out()
+    head.put(&mut form)
+    base.head = xxh3_128(&form.w.bytes)
+    let mut whole = new_out()
+    base.put(&mut whole)
+    [(keys._1, whole.w.bytes), (keys._0, form.w.bytes)]
+
+impl Base:
+    ## Notes that the unit of the next instance, whose symbol is `main`, has the
+    ## numbers `numbers`.
+    pub fn note(&mut self, main: u32, numbers: &Numbers) -> void:
+        self.mains.push(main)
+        self.at.push(u32(self.numbers.len()))
+        let mut form = new_out()
+        numbers.put(&mut form)
+        self.numbers.append(&mut form.w.bytes)
+
+    ## The numbers of the entries of instance `k`'s unit.
+    pub fn numbers_of(&mut self, k: usize) -> Numbers?:
+        let mut i = In { r: reader(replace(&mut self.numbers, [])), tys: [] }
+        i.r.seek(usize(self.at[k]))
+        let numbers: Numbers? = read(&mut i)
+        self.numbers = i.r.give()
+        numbers
+
+impl Coded for Head:
+    fn put(&self, o: &mut Out) -> void:
+        self.program.put(o)
+        self.units.put(o)
+
+    fn get(i: &mut In) -> Head?:
+        .Some(Head { program: read(i)?, units: read(i)? })
+
+impl Coded for Base:
+    fn put(&self, o: &mut Out) -> void:
+        self.head.put(o)
+        o.w.blob(&self.module)
+        self.memory64.put(o)
+        self.threads.put(o)
+        self.pages.put(o)
+        self.first.put(o)
+        o.w.blob(&self.numbers)
+        for words in [
+            &self.mains,
+            &self.at,
+            &self.index,
+            &self.slots,
+            &self.globals,
+            &self.types,
+            &self.folded,
+            &self.inits,
+            &self.likes,
+        ]:
+            put_words(words, o)
+        self.keys.put(o)
+        self.storage.put(o)
+        self.signatures.put(o)
+        self.graph.put(o)
+        self.sites.put(o)
+        self.refs.put(o)
+        self.roots.put(o)
+        self.statics.put(o)
+        self.edits.put(o)
+        self.calls.put(o)
+
+    fn get(i: &mut In) -> Base?:
+        .Some(
+            Base {
+                head: read(i)?,
+                module: i.r.blob(),
+                memory64: read(i)?,
+                threads: read(i)?,
+                pages: read(i)?,
+                first: read(i)?,
+                numbers: i.r.blob(),
+                mains: next_words(i)?,
+                at: next_words(i)?,
+                index: next_words(i)?,
+                slots: next_words(i)?,
+                globals: next_words(i)?,
+                types: next_words(i)?,
+                folded: next_words(i)?,
+                inits: next_words(i)?,
+                likes: next_words(i)?,
+                keys: read(i)?,
+                storage: read(i)?,
+                signatures: read(i)?,
+                graph: read(i)?,
+                sites: read(i)?,
+                refs: read(i)?,
+                roots: read(i)?,
+                statics: read(i)?,
+                edits: read(i)?,
+                calls: read(i)?,
+            },
+        )

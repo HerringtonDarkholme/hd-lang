@@ -7,10 +7,10 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 11 funcref))
+  (import "fixture" "table0" (table $table0 12 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
     ;; 18 |     println(middle(fn() -> i32: +7))
-    i32.const 448 ;; &vtable[main#1]
+    i32.const 460 ;; &vtable[main#1]
     call $middle
     local.get $provider0
     local.get $provider0.vtable
@@ -19,7 +19,7 @@
   (func $middle (param $callback i32) (result i32) (local $work.0 i32) (local $t1 i32) (local $t0 i32)
     ;; 12 |     work := fn() -> i32:
     block
-      i32.const 4
+      i32.const 5
       local.get $callback
       i32.const 0
       local.set $callback
@@ -117,7 +117,7 @@
     call $retain_known
     block
     ;; 13 |         nested := fn() -> i32: callback() + callback()
-      i32.const 6
+      i32.const 8
       local.get $env
       i32.const 0
       local.set $env
@@ -157,10 +157,10 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 10 funcref))
+  (import "fixture" "table0" (table $table0 11 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
     ;; 18 |     println(middle(fn() -> i32: +7))
-    i32.const 928 ;; &vtable[main#1]
+    i32.const 896 ;; &vtable[main#1]
     call $middle
     local.get $provider0
     local.get $provider0.vtable
@@ -169,7 +169,7 @@
   (func $middle (param $callback i32) (result i32) (local $work.0 i32) (local $t1 i32) (local $t0 i32)
     ;; 12 |     work := fn() -> i32:
     block
-      i32.const 4
+      i32.const 5
       local.get $callback
       i32.const 0
       local.set $callback
@@ -267,7 +267,7 @@
     call $rt:retain_known
     block
     ;; 13 |         nested := fn() -> i32: callback() + callback()
-      i32.const 6
+      i32.const 7
       local.get $env
       i32.const 0
       local.set $env

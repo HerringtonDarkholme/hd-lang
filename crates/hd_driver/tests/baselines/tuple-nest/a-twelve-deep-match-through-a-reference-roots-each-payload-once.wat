@@ -24,7 +24,7 @@
     local.tee $t0
     global.set $stack
     block
-      i32.const 439 ;; &"s"
+      i32.const 451 ;; &"s"
       i32.const 1
       local.set $t.1
       local.tee $t.0

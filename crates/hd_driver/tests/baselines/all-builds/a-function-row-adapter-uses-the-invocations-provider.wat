@@ -10,13 +10,13 @@
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $callback i32) (local $t1 i32) (local $t2 i32)
     ;; 29 |     let callback: fn() -> i32 $ Named = original
     block
-      i32.const 500 ;; &vtable[original#adapter]
+      i32.const 512 ;; &vtable[original#adapter]
       local.set $t0
       i32.const 8
       i32.const -2147450878
       call $rt:new/class-1
       local.tee $callback
-      i32.const 6
+      i32.const 7
       i32.store $heap
       local.get $callback
       local.get $t0
@@ -37,7 +37,7 @@
       local.set $t1
       i32.const 0
       local.set $t0
-      i32.const 488 ;; &vtable[]
+      i32.const 500 ;; &vtable[]
       local.set $t0
       i32.const 0
       local.set $t1
@@ -83,7 +83,7 @@
       local.set $t1
       i32.const 0
       local.set $t0
-      i32.const 488 ;; &vtable[]
+      i32.const 500 ;; &vtable[]
       local.set $t0
       i32.const 0
       local.set $t1
@@ -128,13 +128,13 @@
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $callback i32) (local $t1 i32) (local $t2 i32)
     ;; 29 |     let callback: fn() -> i32 $ Named = original
     block
-      i32.const 980 ;; &vtable[original#adapter]
+      i32.const 948 ;; &vtable[original#adapter]
       local.set $t0
       i32.const 8
       i32.const -2147450878
       call $rt:new
       local.tee $callback
-      i32.const 6
+      i32.const 7
       i32.store $heap
       local.get $callback
       local.get $t0
@@ -155,7 +155,7 @@
       local.set $t1
       i32.const 0
       local.set $t0
-      i32.const 968 ;; &vtable[]
+      i32.const 936 ;; &vtable[]
       local.set $t0
       i32.const 0
       local.set $t1
@@ -201,7 +201,7 @@
       local.set $t1
       i32.const 0
       local.set $t0
-      i32.const 968 ;; &vtable[]
+      i32.const 936 ;; &vtable[]
       local.set $t0
       i32.const 0
       local.set $t1

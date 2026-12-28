@@ -109,7 +109,7 @@
             call $"wire_read[(i32)]"
             local.set $t2
             if
-              i32.const 4672 ;; &vtable[std/remote/crossing_absent#adapter]
+              i32.const 4476 ;; &vtable[std/remote/crossing_absent#adapter]
               local.tee $t3
               local.get $t2
               local.get $ctx
@@ -214,7 +214,7 @@
           local.get $t9
           call $"wire_read[()]"
           if
-            i32.const 4684 ;; &vtable[std/remote/crossing_absent#adapter]
+            i32.const 4488 ;; &vtable[std/remote/crossing_absent#adapter]
             local.tee $t1
             i32.const 0
             local.set $t7
@@ -294,7 +294,7 @@
       i32.const 2
       i32.store $heap
       i32.const 0
-      i32.const 4404 ;; &vtable[rt:hd:Console/write_sync]
+      i32.const 4208 ;; &vtable[rt:hd:Console/write_sync]
       local.set $t0
       local.tee $t1
       local.tee $t2
@@ -320,7 +320,7 @@
       local.get $t4
       local.get $t3
       i32.const 0
-      i32.const 4408 ;; &vtable[rt:hd:Clock/sleep, rt:hd:Clock/sleep.drive]
+      i32.const 4212 ;; &vtable[rt:hd:Clock/sleep, rt:hd:Clock/sleep.drive]
       local.set $t0
       local.tee $t1
       local.tee $t2
@@ -480,7 +480,7 @@
       i32.const 3
       i32.store $heap
       i32.const 0
-      i32.const 4416 ;; &vtable[rt:hd:WorkerPort/next, rt:hd:WorkerPort/reply]
+      i32.const 4220 ;; &vtable[rt:hd:WorkerPort/next, rt:hd:WorkerPort/reply]
       local.set $t0
       local.set $t1
       i32.const 2632
@@ -499,7 +499,7 @@
       call $rt:ctx_new
       local.set $t2
       i32.const 0
-      i32.const 4404 ;; &vtable[rt:hd:Console/write_sync]
+      i32.const 4208 ;; &vtable[rt:hd:Console/write_sync]
       local.set $t3
       local.tee $t4
       local.tee $t5
@@ -532,7 +532,7 @@
       local.get $t0
       i32.store $heap offset=28
       i32.const 0
-      i32.const 4408 ;; &vtable[rt:hd:Clock/sleep, rt:hd:Clock/sleep.drive]
+      i32.const 4212 ;; &vtable[rt:hd:Clock/sleep, rt:hd:Clock/sleep.drive]
       local.set $t3
       local.tee $t4
       local.tee $t5

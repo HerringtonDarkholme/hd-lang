@@ -28,7 +28,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 3 funcref))
+  (import "fixture" "table0" (table $table0 4 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t0 i32) (local $t5 i64) (local $t6 i32) (local $t7 i64) (local $t8 i32) (local $t9 i64) (local $t10 i64) (local $t11 i32) (local $t12 i64) (local $t14 i32) (local $t13 i32) (local $t15 i32)
     ;; 78 |     println("${indexed([7, 8]).unwrap_or(9)} ${twice(["ab", "c"])} ${after_call([5], nothing)}")
     global.get $stack
@@ -116,13 +116,13 @@
       local.get $t2
       i32.store $heap offset=8
       local.get $t6
-      i32.const 640 ;; &"ab"
+      i32.const 592 ;; &"ab"
       i32.const 2
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
       local.set $t2
       local.get $t6
-      i32.const 642 ;; &"c"
+      i32.const 594 ;; &"c"
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
@@ -175,7 +175,7 @@
       i32.load $heap offset=8
       local.set $t3
       local.set $t4
-      i32.const 604 ;; &vtable[nothing#adapter]
+      i32.const 552 ;; &vtable[nothing#adapter]
       local.set $t6
       local.get $t4
       local.get $t3
@@ -256,7 +256,7 @@
       call $"impl StringBuilder.room_unsigned"
       local.get $t15
       local.get $t4
-      i32.const 643 ;; &" "
+      i32.const 595 ;; &" "
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $t15
@@ -266,7 +266,7 @@
       call $"impl StringBuilder.room_unsigned"
       local.get $t15
       local.get $t8
-      i32.const 643 ;; &" "
+      i32.const 595 ;; &" "
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $t15
@@ -949,7 +949,7 @@
                   local.get $self'3
                   i32.const 0
                   local.set $self'3
-                  i32.const 616
+                  i32.const 568
                   local.set $self'3
                   local.set $self'1
                   br 1

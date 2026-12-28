@@ -9,7 +9,7 @@
     local.get $t0
     local.get $t1
     local.get $t2
-    i32.const 832 ;; &"1\u{1f}8\u{1f}48\u{1f}main.hd"
+    i32.const 784 ;; &"1\u{1f}8\u{1f}48\u{1f}main.hd"
     i32.const 14
     call $"dbg[(List[string]...)]"
   )
@@ -18,13 +18,13 @@
     local.get $values.0.buffer.ptr
     local.get $values.0.buffer.capacity
     local.get $values.0.len
-    i32.const 846 ;; &"1\u{1f}5\u{1f}5\u{1f}main.hd"
+    i32.const 798 ;; &"1\u{1f}5\u{1f}5\u{1f}main.hd"
     i32.const 13
     call $"dbg[(List[string]...)]"
   )
   (func $function_value (param $values.0.buffer.ptr i32) (param $values.0.buffer.capacity i32) (param $values.0.len i32) (local $t0 i32)
     ;; 8 |     let show: fn((List[string]...,)) -> void = dbg
-    i32.const 816 ;; &vtable[function_value#1]
+    i32.const 768 ;; &vtable[function_value#1]
     ;; 9 |     show(values)
     local.tee $t0
     local.get $values.0.buffer.ptr

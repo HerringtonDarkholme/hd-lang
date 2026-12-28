@@ -23,7 +23,7 @@
       local.tee $t0
       call $"impl StringBuilder.unsigned_width"
       local.tee $t1
-      i64.const 439
+      i64.const 451
       i64.const 5
       call $length
       local.tee $t2
@@ -71,7 +71,7 @@
       call $"impl StringBuilder.room_unsigned"
       local.get $t8
       local.get $t4
-      i64.const 444
+      i64.const 456
       i64.const 1
       call $"impl StringBuilder.room_text"
       local.get $t8

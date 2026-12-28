@@ -546,7 +546,7 @@
   (func $scalar_sort (param $values i32)
     ;; 30 |     values.sort_by(fn(left: &i64, right: &i64) -> Ordering: left.cmp(right))
     local.get $values
-    i32.const 3
+    i32.const 4
     ;; (no span)
     call $"impl[T] List[T].sort_by[i64, scalar_sort#closure1]"
   )

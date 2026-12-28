@@ -15,7 +15,7 @@ use pkg.emit.ordering
 use pkg.emit.ordering.B_CMP
 use pkg.emit.own.{count_locals, take}
 use pkg.emit.place
-use pkg.emit.request.{THREADS, WIDE_ARITHMETIC}
+use pkg.emit.request.{OPTIMIZED, THREADS, WIDE_ARITHMETIC}
 use pkg.emit.closure.GLUE
 use pkg.emit.sym.{Global, Helper, Import, Sym, with_parts}
 use pkg.emit.text
@@ -65,10 +65,15 @@ fn all(em: &mut Em, args: &List[u32]) -> Result[void, string]:
         em.push(*a)?
     .Ok(())
 
-# The text of `r` when it is a string literal. A panic with one is a call of the
-# helper that holds its report: the caller pushes no address and no length, and
-# has one call where a cold function of the table takes five instructions.
+# The text of `r` when it is a string literal, in an optimized build. A panic
+# with one is a call of the helper that holds its report: the caller pushes no
+# address and no length, and has one call where a cold function of the table takes
+# five instructions. In any other build the text stays data, so that an edit of it
+# makes no function and the next link patches this one's module
+# (`pkg.link.patch`).
 fn written(em: &Em, r: u32) -> string?:
+    if !em.link.on(OPTIMIZED):
+        return .None
     let (t, bits) = em.b.const_of(r)?
     if em.link.cx.strip(t) == u32(pool.STRING): em.b.strings.get(usize(bits)) else: .None
 

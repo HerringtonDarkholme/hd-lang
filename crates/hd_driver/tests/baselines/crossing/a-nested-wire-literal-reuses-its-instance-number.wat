@@ -9,6 +9,125 @@
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "run[i32]" (func $"run[i32]" (param i32) (result i32)))
   (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 17 funcref))
+  (func $make#3 (param $env i32) (param $t2 i32) (param $ctx i32) (result i32 i32 i32 i32) (local $t0 i32) (local $t1 i64) (local $t3 i32)
+    ;; 15 |         run(fn() -> i32: n + 1)
+    local.get $env
+    i32.load $heap offset=4
+    local.set $ctx
+    local.get $env
+    i32.load $heap offset=8
+    local.set $t0
+    local.get $env
+    i64.load $heap offset=16
+    local.set $t1
+    local.get $env
+    i32.const 4
+    i32.sub
+    local.tee $env
+    local.get $env
+    i32.load $heap
+    i32.const -65536
+    i32.and
+    i32.store $heap
+    block
+      local.get $t2
+      if
+        local.get $t1
+        local.get $t0
+        call $"crossing_frame[(i32)]"
+        local.set $env
+        local.set $t2
+        local.set $t0
+        i32.const 1
+        local.set $t3
+      else
+        local.get $ctx
+        local.get $t0
+        i32.const 0
+        local.get $ctx
+        i32.load $heap
+        call_indirect $table0 (param i32 i32 i32) (result i32)
+        local.set $env
+        i32.const 0
+        local.get $env
+        i32.const 0
+        i32.const 0
+        local.set $env
+        local.set $t2
+        local.set $t0
+        local.set $t3
+      end
+      local.get $ctx
+      call $rt:release_known
+      i32.const 0
+      local.set $ctx
+    end
+    local.get $t3
+    local.get $t0
+    local.get $t2
+    local.get $env
+  )
+  (func $make#2 (param $env i32) (param $t0 i32) (param $ctx i32) (result i32)
+    ;; 15 |         run(fn() -> i32: n + 1)
+    local.get $t0
+    i32.const 2147483646
+    i32.gt_s
+    if
+      call $rt:panic
+      unreachable
+    end
+    local.get $t0
+    i32.const 1
+    i32.add
+  )
+  (func $make#1 (param $env i32) (param $ctx i32) (result i32) (local $t0 i32) (local $t1 i64)
+    ;; ...
+    block
+    ;; 15 |         run(fn() -> i32: n + 1)
+      i32.const 944 ;; &vtable[make#2]
+      local.tee $ctx
+      local.tee $t0
+      call $retain_known
+      i64.const 0
+      local.get $t0
+      call $"crossing_number[fn((i32)) -> i32]"
+      local.set $t1
+      i32.const 24
+      i32.const -2147450878
+      call $rt:new/class-2
+      local.tee $t0
+      i32.const 13
+      i32.store $heap
+      local.get $t0
+      local.get $ctx
+      i32.store $heap offset=4
+      local.get $t0
+      local.get $env
+      i32.store $heap offset=8
+      local.get $t0
+      local.get $t1
+      i64.store $heap offset=16
+      i32.const 0
+      local.tee $ctx
+      local.get $t0
+      call $"run[i32]"
+      local.set $env
+      ;; ...
+    end
+    ;; ...
+  )
+)
+== @build: checked
+(module
+  (import "fixture" "crossing_frame[(i32)]" (func $"crossing_frame[(i32)]" (param i64 i32) (result i32 i32 i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
+  (import "fixture" "rt:panic" (func $rt:panic))
+  (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
+  (import "fixture" "crossing_number[fn((i32)) -> i32]" (func $"crossing_number[fn((i32)) -> i32]" (param i64 i32) (result i64)))
+  (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
+  (import "fixture" "run[i32]" (func $"run[i32]" (param i32) (result i32)))
+  (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 16 funcref))
   (func $make#3 (param $env i32) (param $t2 i32) (param $ctx i32) (result i32 i32 i32 i32) (local $t0 i32) (local $t1 i64) (local $t3 i32)
     ;; 15 |         run(fn() -> i32: n + 1)
@@ -85,126 +204,7 @@
     ;; ...
     block
     ;; 15 |         run(fn() -> i32: n + 1)
-      i32.const 960 ;; &vtable[make#2]
-      local.tee $ctx
-      local.tee $t0
-      call $retain_known
-      i64.const 0
-      local.get $t0
-      call $"crossing_number[fn((i32)) -> i32]"
-      local.set $t1
-      i32.const 24
-      i32.const -2147450878
-      call $rt:new/class-2
-      local.tee $t0
-      i32.const 11
-      i32.store $heap
-      local.get $t0
-      local.get $ctx
-      i32.store $heap offset=4
-      local.get $t0
-      local.get $env
-      i32.store $heap offset=8
-      local.get $t0
-      local.get $t1
-      i64.store $heap offset=16
-      i32.const 0
-      local.tee $ctx
-      local.get $t0
-      call $"run[i32]"
-      local.set $env
-      ;; ...
-    end
-    ;; ...
-  )
-)
-== @build: checked
-(module
-  (import "fixture" "crossing_frame[(i32)]" (func $"crossing_frame[(i32)]" (param i64 i32) (result i32 i32 i32)))
-  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
-  (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
-  (import "fixture" "crossing_number[fn((i32)) -> i32]" (func $"crossing_number[fn((i32)) -> i32]" (param i64 i32) (result i64)))
-  (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
-  (import "fixture" "run[i32]" (func $"run[i32]" (param i32) (result i32)))
-  (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 15 funcref))
-  (func $make#3 (param $env i32) (param $t2 i32) (param $ctx i32) (result i32 i32 i32 i32) (local $t0 i32) (local $t1 i64) (local $t3 i32)
-    ;; 15 |         run(fn() -> i32: n + 1)
-    local.get $env
-    i32.load $heap offset=4
-    local.set $ctx
-    local.get $env
-    i32.load $heap offset=8
-    local.set $t0
-    local.get $env
-    i64.load $heap offset=16
-    local.set $t1
-    local.get $env
-    i32.const 4
-    i32.sub
-    local.tee $env
-    local.get $env
-    i32.load $heap
-    i32.const -65536
-    i32.and
-    i32.store $heap
-    block
-      local.get $t2
-      if
-        local.get $t1
-        local.get $t0
-        call $"crossing_frame[(i32)]"
-        local.set $env
-        local.set $t2
-        local.set $t0
-        i32.const 1
-        local.set $t3
-      else
-        local.get $ctx
-        local.get $t0
-        i32.const 0
-        local.get $ctx
-        i32.load $heap
-        call_indirect $table0 (param i32 i32 i32) (result i32)
-        local.set $env
-        i32.const 0
-        local.get $env
-        i32.const 0
-        i32.const 0
-        local.set $env
-        local.set $t2
-        local.set $t0
-        local.set $t3
-      end
-      local.get $ctx
-      call $rt:release_known
-      i32.const 0
-      local.set $ctx
-    end
-    local.get $t3
-    local.get $t0
-    local.get $t2
-    local.get $env
-  )
-  (func $make#2 (param $env i32) (param $t0 i32) (param $ctx i32) (result i32)
-    ;; 15 |         run(fn() -> i32: n + 1)
-    local.get $t0
-    i32.const 2147483646
-    i32.gt_s
-    if
-      call $rt:panic
-      unreachable
-    end
-    local.get $t0
-    i32.const 1
-    i32.add
-  )
-  (func $make#1 (param $env i32) (param $ctx i32) (result i32) (local $t0 i32) (local $t1 i64)
-    ;; ...
-    block
-    ;; 15 |         run(fn() -> i32: n + 1)
-      i32.const 1396 ;; &vtable[make#2]
+      i32.const 1376 ;; &vtable[make#2]
       local.tee $ctx
       local.tee $t0
       call $rt:retain_known
@@ -216,7 +216,7 @@
       i32.const -2147450878
       call $rt:new
       local.tee $t0
-      i32.const 11
+      i32.const 12
       i32.store $heap
       local.get $t0
       local.get $ctx

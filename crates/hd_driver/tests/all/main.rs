@@ -27,6 +27,7 @@ mod instantiation_depth;
 mod instruction_origins;
 mod json_keyed_work;
 mod json_object_remove;
+mod link_again;
 mod owned_instance_edit;
 mod owned_package_edit;
 mod owned_release_edit;

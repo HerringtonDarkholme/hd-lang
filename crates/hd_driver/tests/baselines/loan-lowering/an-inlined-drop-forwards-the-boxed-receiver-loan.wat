@@ -79,7 +79,7 @@
       local.get $initial.seed
       i64.store $heap offset=8
       local.get $t1
-      i32.const 1072 ;; &"present"
+      i32.const 680 ;; &"present"
       i32.const 7
       i64.const 3
       call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, i64]"
@@ -323,7 +323,7 @@
         unreachable
       end
       local.get $initial.used
-      i32.const 1056 ;; &bytes[8]
+      i32.const 664 ;; &bytes[8]
       local.set $initial.size
       local.get $initial.size
       call $"impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, i64]"
@@ -351,7 +351,7 @@
         unreachable
       end
       local.get $initial.used
-      i32.const 1064 ;; &bytes[8]
+      i32.const 672 ;; &bytes[8]
       local.set $t14
       local.get $t14
       call $"impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, i64]"
@@ -2265,7 +2265,7 @@
         local.set $t3
       end
       local.set $self'2
-      i32.const 1079 ;; &"other"
+      i32.const 687 ;; &"other"
       i32.const 5
       local.set $key.1
       local.set $key.0

@@ -34,7 +34,7 @@
     local.tee $t0
     global.set $stack
     block
-      i32.const 644 ;; &"a"
+      i32.const 596 ;; &"a"
       i32.const 1
       local.set $union.1
       local.set $union.0
@@ -69,13 +69,13 @@
       local.get $t3
       i32.store $heap offset=8
       local.get $t6
-      i32.const 644 ;; &"a"
+      i32.const 596 ;; &"a"
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
       local.set $t3
       local.get $t6
-      i32.const 645 ;; &"b"
+      i32.const 597 ;; &"b"
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
@@ -295,7 +295,7 @@
       call $write_unsigned_sized
       local.get $rest
       local.get $t3
-      i32.const 646 ;; &" "
+      i32.const 598 ;; &" "
       i32.const 1
       local.set $t1
       local.set $t2

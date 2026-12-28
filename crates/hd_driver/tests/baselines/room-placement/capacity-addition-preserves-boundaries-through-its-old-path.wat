@@ -2,7 +2,7 @@
 == @build: std
 (module
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
-  (import "fixture" "rt:panic" (func $rt:panic))
+  (import "fixture" "table0" (table $table0 4 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
     ;; 11 |     println(collection_capacity_sum(0, ~usize(0)))
     i32.const 0
@@ -40,7 +40,12 @@
     i32.sub
     i32.gt_u
     if
-      call $rt:panic
+      i32.const 296 ;; &"heap-exhausted"
+      i32.const 14
+      i32.const 345 ;; &"collection capacity does not fit the address space"
+      i32.const 50
+      i32.const 1
+      call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
     local.get $t1
@@ -49,13 +54,13 @@
   )
   (func $addition (result i32)
     ;; 17 |     collection_capacity_sum
-    i32.const 516 ;; &vtable[std/rt.bytes/collection_capacity_sum#adapter]
+    i32.const 292 ;; &vtable[std/rt.bytes/collection_capacity_sum#adapter]
   )
 )
 == @build: std,checked
 (module
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
-  (import "fixture" "rt:panic" (func $rt:panic))
+  (import "fixture" "table0" (table $table0 4 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
     ;; 11 |     println(collection_capacity_sum(0, ~usize(0)))
     i32.const 0
@@ -93,7 +98,12 @@
     i32.sub
     i32.gt_u
     if
-      call $rt:panic
+      i32.const 296 ;; &"heap-exhausted"
+      i32.const 14
+      i32.const 573 ;; &"collection capacity does not fit the address space"
+      i32.const 50
+      i32.const 1
+      call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
     local.get $t1
@@ -102,7 +112,7 @@
   )
   (func $addition (result i32)
     ;; 17 |     collection_capacity_sum
-    i32.const 560 ;; &vtable[std/rt.bytes/collection_capacity_sum#adapter]
+    i32.const 292 ;; &vtable[std/rt.bytes/collection_capacity_sum#adapter]
   )
 )
 == @build: std,checked,release

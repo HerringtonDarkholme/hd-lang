@@ -71,7 +71,7 @@
           end
         end
         local.set $change
-        i32.const 996 ;; &"alias"
+        i32.const 960 ;; &"alias"
         i32.const 5
         local.set $value.1
         local.set $value.0
@@ -251,7 +251,7 @@
             local.set $provider0
             local.get $provider1.vtable
             local.tee $provider0
-            i32.const 1001 ;; &"held"
+            i32.const 965 ;; &"held"
             i32.const 4
             call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
             i32.const 0
@@ -510,7 +510,7 @@
           local.set $provider0.vtable
           i32.const 0
           local.set $value.1
-          i32.const 1005 ;; &"after"
+          i32.const 969 ;; &"after"
           i32.const 5
           local.set $value.1
           local.set $provider1

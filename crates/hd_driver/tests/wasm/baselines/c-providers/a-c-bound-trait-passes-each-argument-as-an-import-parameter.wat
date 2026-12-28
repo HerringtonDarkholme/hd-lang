@@ -12,7 +12,6 @@
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "write_signed_sized" (func $write_signed_sized (param i64 i32 i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
@@ -32,7 +31,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "ab_seen" (global $ab_seen (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 20 funcref))
+  (import "fixture" "table0" (table $table0 21 funcref))
   (func $main (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (result i32) (local $t3 i32) (local $t11 i32) (local $t7 i32) (local $t6 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t12 i64) (local $t15 i64) (local $t16 i64) (local $t18 i32) (local $t19 i64) (local $t20 i32) (local $t21 i64) (local $t22 i64) (local $t23 i32) (local $t24 i32) (local $t25 i32) (local $t26 i32) (local $t27 i32) (local $t28 i32) (local $t29 i32) (local $t31 i32) (local $t30 i32) (local $t32 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t5 i32) (local $t13 i64) (local $t14 i64) (local $t17 i32)
     ;; 18 |     disk := $.use(Disk)
     global.get $stack
@@ -392,7 +391,7 @@
             i32.load $heap offset=16
             local.set $provider1.vtable
             local.get $provider0.vtable
-            i32.const 972 ;; &"a.txt"
+            i32.const 920 ;; &"a.txt"
             i32.const 5
             local.get $provider1
             local.get $provider1.vtable
@@ -813,12 +812,12 @@
               local.set $t5
               i32.load8_u $heap
               if
-                i32.const 17 ;; &"true"
+                i32.const 280 ;; &"true"
                 local.set $t5
                 i32.const 4
                 local.set $t4
               else
-                i32.const 21 ;; &"false"
+                i32.const 284 ;; &"false"
                 local.set $t5
                 i32.const 5
                 local.set $t4
@@ -875,7 +874,12 @@
               i32.load $heap offset=8
               i32.ge_u
               if
-                call $rt:panic'2
+                i32.const 193 ;; &"index-out-of-bounds"
+                i32.const 19
+                i32.const 212 ;; &"list index out of bounds"
+                i32.const 24
+                i32.const 12
+                call_indirect $table0 (param i32 i32 i32 i32)
                 unreachable
               end
               local.get $t5
@@ -927,7 +931,7 @@
               i32.const -2
               i32.gt_u
               if
-                call $rt:panic'3
+                call $rt:panic'2
                 unreachable
               end
               local.get $t18
@@ -944,7 +948,7 @@
               i64.const 4294967295
               i64.gt_u
               if
-                call $rt:panic'3
+                call $rt:panic'2
                 unreachable
               end
               local.get $t21
@@ -953,7 +957,7 @@
               i32.const -2
               i32.gt_u
               if
-                call $rt:panic'3
+                call $rt:panic'2
                 unreachable
               end
               local.get $provider0.vtable
@@ -970,7 +974,7 @@
               i64.const 4294967295
               i64.gt_u
               if
-                call $rt:panic'3
+                call $rt:panic'2
                 unreachable
               end
               local.get $t21
@@ -979,7 +983,7 @@
               i32.const -2
               i32.gt_u
               if
-                call $rt:panic'3
+                call $rt:panic'2
                 unreachable
               end
               local.get $t24
@@ -996,7 +1000,7 @@
               i64.const 4294967295
               i64.gt_u
               if
-                call $rt:panic'3
+                call $rt:panic'2
                 unreachable
               end
               local.get $t21
@@ -1005,7 +1009,7 @@
               i32.const -2
               i32.gt_u
               if
-                call $rt:panic'3
+                call $rt:panic'2
                 unreachable
               end
               local.get $t26
@@ -1023,7 +1027,7 @@
               i64.const 4294967295
               i64.gt_u
               if
-                call $rt:panic'3
+                call $rt:panic'2
                 unreachable
               end
               local.get $t21
@@ -1075,7 +1079,7 @@
               i64.const 4294967295
               i64.gt_u
               if
-                call $rt:panic'3
+                call $rt:panic'2
                 unreachable
               end
               local.get $t13
@@ -1084,7 +1088,7 @@
               call $write_signed_sized
               local.get $t32
               local.get $t18
-              i32.const 977 ;; &" "
+              i32.const 925 ;; &" "
               i32.const 1
               local.set $t4
               local.set $t5
@@ -1097,7 +1101,7 @@
               i64.const 4294967295
               i64.gt_u
               if
-                call $rt:panic'3
+                call $rt:panic'2
                 unreachable
               end
               local.get $t13
@@ -1130,7 +1134,7 @@
               i64.const 4294967295
               i64.gt_u
               if
-                call $rt:panic'3
+                call $rt:panic'2
                 unreachable
               end
               local.get $t13
@@ -1146,7 +1150,7 @@
               local.set $provider1.vtable
               local.get $t32
               local.get $provider0.vtable
-              i32.const 977 ;; &" "
+              i32.const 925 ;; &" "
               i32.const 1
               local.set $t4
               local.set $t5
@@ -1159,7 +1163,7 @@
               i64.const 4294967295
               i64.gt_u
               if
-                call $rt:panic'3
+                call $rt:panic'2
                 unreachable
               end
               local.get $t13
@@ -1187,7 +1191,7 @@
               i64.const 4294967295
               i64.gt_u
               if
-                call $rt:panic'3
+                call $rt:panic'2
                 unreachable
               end
               local.get $t13
@@ -1196,7 +1200,7 @@
               call $write_unsigned_sized
               local.get $t32
               local.get $t24
-              i32.const 977 ;; &" "
+              i32.const 925 ;; &" "
               i32.const 1
               local.set $t4
               local.set $t5
@@ -1209,7 +1213,7 @@
               i64.const 4294967295
               i64.gt_u
               if
-                call $rt:panic'3
+                call $rt:panic'2
                 unreachable
               end
               local.get $t13
@@ -1237,7 +1241,7 @@
               i64.const 4294967295
               i64.gt_u
               if
-                call $rt:panic'3
+                call $rt:panic'2
                 unreachable
               end
               local.get $t13
@@ -1246,7 +1250,7 @@
               call $write_unsigned_sized
               local.get $t32
               local.get $t26
-              i32.const 977 ;; &" "
+              i32.const 925 ;; &" "
               i32.const 1
               local.set $t4
               local.set $t5
@@ -1259,7 +1263,7 @@
               i64.const 4294967295
               i64.gt_u
               if
-                call $rt:panic'3
+                call $rt:panic'2
                 unreachable
               end
               local.get $t13
@@ -1287,7 +1291,7 @@
               i64.const 4294967295
               i64.gt_u
               if
-                call $rt:panic'3
+                call $rt:panic'2
                 unreachable
               end
               local.get $t13
@@ -1353,7 +1357,7 @@
             i32.const -7
             i32.gt_u
             if
-              call $rt:panic'3
+              call $rt:panic'2
               unreachable
             end
             local.get $provider0.vtable
@@ -1371,7 +1375,7 @@
             i64.const 4294967295
             i64.gt_u
             if
-              call $rt:panic'3
+              call $rt:panic'2
               unreachable
             end
             local.get $t15
@@ -1407,7 +1411,7 @@
             local.set $t8
             local.get $t10
             i32.const 0
-            i32.const 978 ;; &"error "
+            i32.const 926 ;; &"error "
             i32.const 6
             local.set $t4
             local.set $t5
@@ -1420,7 +1424,7 @@
             i64.const 4294967295
             i64.gt_u
             if
-              call $rt:panic'3
+              call $rt:panic'2
               unreachable
             end
             local.get $t13
@@ -1448,7 +1452,7 @@
             i64.const 4294967295
             i64.gt_u
             if
-              call $rt:panic'3
+              call $rt:panic'2
               unreachable
             end
             local.get $t13
@@ -1794,10 +1798,10 @@
       i32.const 36
       memory.fill $heap
       local.get $t2
-      i32.const 12
+      i32.const 14
       i32.store $heap
       local.get $t2
-      i32.const 13
+      i32.const 15
       i32.store $heap offset=4
       local.get $t2
       i32.const -1

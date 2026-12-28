@@ -7,7 +7,6 @@
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "rt:panic'5" (func $rt:panic'5))
-  (import "fixture" "rt:panic'6" (func $rt:panic'6))
   (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[*P]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[*P]" (param i32 i32)))
   (import "fixture" "rt:alloc_class/3" (func $rt:alloc_class/3 (result i32)))
@@ -17,6 +16,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 14 funcref))
   (func $"repeat[element#closure1]" (param $t1 i32) (param $t8 i32) (param $t7 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t0 i32) (local $t6 i64)
     ;; 20 |     for _ in 0..n:
     global.get $stack
@@ -224,7 +224,7 @@
     i32.load $heap offset=4
     local.set $env
     block
-      i32.const 992 ;; &"b"
+      i32.const 940 ;; &"b"
       i32.const 1
       local.set $ctx
       local.set $previous
@@ -300,7 +300,12 @@
           i32.load $heap offset=8
           i32.ge_u
           if
-            call $rt:panic'5
+            i32.const 63 ;; &"index-out-of-bounds"
+            i32.const 19
+            i32.const 82 ;; &"list index out of bounds"
+            i32.const 24
+            i32.const 7
+            call_indirect $table0 (param i32 i32 i32 i32)
             unreachable
           end
           local.get $env
@@ -549,7 +554,7 @@
     i32.load $heap offset=4
     local.set $env
     block
-      i32.const 993 ;; &"f"
+      i32.const 941 ;; &"f"
       i32.const 1
       local.set $ctx
       local.set $t0
@@ -586,7 +591,7 @@
       i32.const 4128768
       i32.and
       if
-        call $rt:panic'6
+        call $rt:panic'5
         unreachable
       end
       local.get $env
@@ -641,7 +646,7 @@
       local.get $t4
       local.get $change.1
       i32.store $heap offset=8
-      i32.const 994 ;; &"a"
+      i32.const 942 ;; &"a"
       i32.const 1
       local.set $change.1
       local.set $change.0
@@ -745,7 +750,7 @@
           i32.store $heap
         end
       end
-      i32.const 7
+      i32.const 9
       local.get $t4
       local.set $change.1
       local.set $change.0
@@ -809,7 +814,12 @@
       i32.load $heap offset=8
       i32.ge_u
       if
-        call $rt:panic'5
+        i32.const 63 ;; &"index-out-of-bounds"
+        i32.const 19
+        i32.const 82 ;; &"list index out of bounds"
+        i32.const 24
+        i32.const 7
+        call_indirect $table0 (param i32 i32 i32 i32)
         unreachable
       end
       local.get $t2
@@ -908,7 +918,7 @@
     local.tee $t0
     global.set $stack
     block
-      i32.const 995 ;; &"e"
+      i32.const 943 ;; &"e"
       i32.const 1
       local.set $change.1
       local.set $h
@@ -948,7 +958,7 @@
       local.get $change.1
       i32.store $heap
     ;; 32 |     change := fn() -> void: h.p = box(P { name: "f" })
-      i32.const 8
+      i32.const 10
       local.get $h
       local.set $change.1
       local.set $t3

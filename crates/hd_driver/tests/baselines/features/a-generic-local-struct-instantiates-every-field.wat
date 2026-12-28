@@ -10,12 +10,12 @@
   (import "fixture" "write_signed_sized" (func $write_signed_sized (param i64 i32 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 4 funcref))
+  (import "fixture" "table0" (table $table0 5 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t1 i64) (local $t4 i32) (local $t9 i32) (local $t10 i32) (local $t2 i64) (local $t3 i64) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32)
     ;; 11 |     fn make[N](value: N) -> Box[N]:
     block
     ;; 14 |     number := make(+7)
-      i32.const 540 ;; &vtable[main#1]
+      i32.const 552 ;; &vtable[main#1]
       local.tee $t0
       i32.const 7
       i32.const 0

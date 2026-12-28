@@ -58,7 +58,7 @@
       local.get $t1
       i64.store $heap offset=8
       local.get $t7
-      i32.const 716 ;; &bytes[8]
+      i32.const 616 ;; &bytes[8]
       call $"impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, u32]"
       local.set $t2
       i32.const 0

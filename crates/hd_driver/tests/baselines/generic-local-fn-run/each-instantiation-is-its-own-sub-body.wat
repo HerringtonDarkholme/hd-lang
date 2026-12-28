@@ -23,12 +23,12 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 13 funcref))
+  (import "fixture" "table0" (table $table0 14 funcref))
   (func $"nested[usize]" (param $x i32) (result i32) (local $t0 i32) (local $t1 i32)
     ;; 29 |     a(a(x))
-    i32.const 496 ;; &vtable[nested#1]
+    i32.const 460 ;; &vtable[nested#1]
     local.tee $t0
-    i32.const 496 ;; &vtable[nested#1]
+    i32.const 460 ;; &vtable[nested#1]
     local.tee $t1
     local.get $x
     i32.const 0
@@ -49,10 +49,10 @@
     ;; 32 |     fn down[S](k: i32, s: S) -> i32:
     block
     ;; 34 |     down(n, "x") + down(n, 1)
-      i32.const 508 ;; &vtable[countdown#1]
+      i32.const 472 ;; &vtable[countdown#1]
       local.tee $t0
       local.get $n
-      i32.const 584 ;; &"x"
+      i32.const 548 ;; &"x"
       i32.const 1
       i32.const 0
       local.get $t0
@@ -63,7 +63,7 @@
       call $rt:release_known
       i32.const 0
       local.set $t0
-      i32.const 520 ;; &vtable[countdown#1]
+      i32.const 484 ;; &vtable[countdown#1]
       local.tee $t0
       local.get $n
       i32.const 1
@@ -111,7 +111,7 @@
       i32.const 1
       call $rt:new/class-2
       local.tee $a.1
-      i32.const 9
+      i32.const 11
       i32.store $heap
       local.get $a.1
       local.get $captured.0
@@ -154,7 +154,7 @@
       i32.const 1
       call $rt:new/class-2
       local.tee $m
-      i32.const 9
+      i32.const 11
       i32.store $heap
       local.get $m
       local.get $captured.0
@@ -197,7 +197,7 @@
       i32.const 1
       call $rt:new/class-2
       local.tee $s.1
-      i32.const 10
+      i32.const 12
       i32.store $heap
       local.get $s.1
       local.get $captured.0
@@ -210,7 +210,7 @@
       i32.const 0
       local.set $captured.1
       local.get $s.1
-      i32.const 585 ;; &"s"
+      i32.const 549 ;; &"s"
       i32.const 1
       i32.const 0
       local.get $s.1
@@ -313,7 +313,7 @@
     local.tee $t0
     global.set $stack
     block
-      i32.const 586 ;; &"c"
+      i32.const 550 ;; &"c"
       i32.const 1
       call $generic
       local.set $t1
@@ -355,7 +355,7 @@
         br 0
       end
     ;; 65 |     let (t, k) = outer("o")
-      i32.const 587 ;; &"o"
+      i32.const 551 ;; &"o"
       i32.const 1
       call $"outer[string]"
       local.set $t1
@@ -703,7 +703,7 @@
       call $"impl StringBuilder.room_first"
       local.get $t31
       local.get $t14
-      i32.const 588 ;; &" "
+      i32.const 552 ;; &" "
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $t31
@@ -713,7 +713,7 @@
       call $"impl StringBuilder.room_signed"
       local.get $t31
       local.get $t17
-      i32.const 588 ;; &" "
+      i32.const 552 ;; &" "
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $t31
@@ -723,7 +723,7 @@
       call $"impl StringBuilder.room_text"
       local.get $t31
       local.get $s.1
-      i32.const 588 ;; &" "
+      i32.const 552 ;; &" "
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $t31
@@ -733,7 +733,7 @@
       call $"impl StringBuilder.room_text"
       local.get $t31
       local.get $t.1
-      i32.const 588 ;; &" "
+      i32.const 552 ;; &" "
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $t31
@@ -743,7 +743,7 @@
       call $"impl StringBuilder.room_signed"
       local.get $t31
       local.get $t21
-      i32.const 588 ;; &" "
+      i32.const 552 ;; &" "
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $t31
@@ -753,7 +753,7 @@
       call $"impl StringBuilder.room_unsigned"
       local.get $t31
       local.get $t23
-      i32.const 588 ;; &" "
+      i32.const 552 ;; &" "
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $t31
@@ -763,7 +763,7 @@
       call $"impl StringBuilder.room_signed"
       local.get $t31
       local.get $t25
-      i32.const 588 ;; &" "
+      i32.const 552 ;; &" "
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $t31
@@ -773,7 +773,7 @@
       call $"impl StringBuilder.room_signed"
       local.get $t31
       local.get $t27
-      i32.const 588 ;; &" "
+      i32.const 552 ;; &" "
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $t31
@@ -812,7 +812,7 @@
   )
   (func $bounded (result i32) (local $t0 i32)
     ;; 49 |     total(Sq { side: 2 }, Sq { side: 3 })
-    i32.const 532 ;; &vtable[bounded#1]
+    i32.const 496 ;; &vtable[bounded#1]
     local.tee $t0
     i32.const 2
     i32.const 3
@@ -847,7 +847,7 @@
         i32.const 0
         local.set $env
       else
-        i32.const 520 ;; &vtable[countdown#1]
+        i32.const 484 ;; &vtable[countdown#1]
         local.tee $env
         local.get $k
         i32.const -2147483647
@@ -929,7 +929,7 @@
     ;; 18 |     fn wrap[U](u: U, t: T) -> (T, U):
     block
     ;; 20 |     let (t, k) = wrap(4, x)
-      i32.const 544 ;; &vtable[outer#1]
+      i32.const 508 ;; &vtable[outer#1]
       local.tee $t.1
       i32.const 4
       local.get $x.0
@@ -961,7 +961,7 @@
         br 0
       end
     ;; 21 |     let (_, b) = wrap(true, x)
-      i32.const 556 ;; &vtable[outer#1]
+      i32.const 520 ;; &vtable[outer#1]
       local.tee $b
       i32.const 1
       local.get $x.0
@@ -1026,7 +1026,7 @@
         i32.const 0
         local.set $env
       else
-        i32.const 508 ;; &vtable[countdown#1]
+        i32.const 472 ;; &vtable[countdown#1]
         local.tee $env
         local.get $k
         i32.const -2147483647
@@ -1066,9 +1066,9 @@
   )
   (func $"nested#1[usize, usize]" (param $env i32) (param $s i32) (param $ctx i32) (result i32)
     ;; 28 |         b(b(s))
-    i32.const 568 ;; &vtable[nested#2]
+    i32.const 532 ;; &vtable[nested#2]
     local.tee $env
-    i32.const 568 ;; &vtable[nested#2]
+    i32.const 532 ;; &vtable[nested#2]
     local.tee $ctx
     local.get $s
     i32.const 0
@@ -1089,11 +1089,11 @@
     ;; 54 |         fn twice[S < Copy](s: S) -> (S, S):
     block
     ;; 56 |         let (a, b) = twice(self.name())
-      i32.const 580 ;; &vtable[Named.shout#1]
+      i32.const 544 ;; &vtable[Named.shout#1]
       local.tee $a.0
       local.get $self
       drop
-      i32.const 589 ;; &"sq"
+      i32.const 553 ;; &"sq"
       i32.const 2
       local.set $self
       local.tee $b.1
@@ -1235,7 +1235,7 @@
   )
   (func $"impl Named for Sq.name" (param $self i32) (result i32 i32)
     ;; 61 |         "sq"
-    i32.const 589 ;; &"sq"
+    i32.const 553 ;; &"sq"
     i32.const 2
   )
 )

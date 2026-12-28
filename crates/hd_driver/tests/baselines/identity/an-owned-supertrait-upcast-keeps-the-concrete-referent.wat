@@ -18,7 +18,7 @@
     call $retain
     ;; 13 |     let original: *dyn Error = box(UserError { count: 3 })
     local.get $t0
-    i32.const 504 ;; &vtable[]
+    i32.const 516 ;; &vtable[]
     ;; 14 |     original
     i32.load $heap offset=4
     ;; 13 |     let original: *dyn Error = box(UserError { count: 3 })
@@ -45,7 +45,7 @@
     call $retain
     ;; 13 |     let original: *dyn Error = box(UserError { count: 3 })
     local.get $t0
-    i32.const 984 ;; &vtable[]
+    i32.const 948 ;; &vtable[]
     ;; 14 |     original
     i32.load $heap offset=4
     ;; 13 |     let original: *dyn Error = box(UserError { count: 3 })

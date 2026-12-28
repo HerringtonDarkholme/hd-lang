@@ -354,7 +354,7 @@
         unreachable
       end
       local.get $alias
-      i32.const 719 ;; &"after the loop"
+      i32.const 667 ;; &"after the loop"
       i32.const 14
       call $"impl Slots.push"
     ;; 26 |     for round in 0..2:

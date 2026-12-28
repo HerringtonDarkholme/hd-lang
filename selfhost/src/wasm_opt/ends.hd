@@ -24,6 +24,7 @@ use pkg.wasm_opt.tail.Results
 use pkg.wasm_opt.verify.Check
 
 ## A function that only pushes constants or globals.
+@derive(Clone)
 pub struct Leaf:
     ## What stands for a call of it.
     pub code: List[Ins]
@@ -33,6 +34,7 @@ pub struct Leaf:
 
 ## What stands for the direct calls (`pkg.link.leaves`, `pkg.link.tiny`), by
 ## callee: nothing for most, and a list is empty when no call changes.
+@derive(Clone)
 pub struct Calls:
     pub leaves: List[Leaf?] = []
     ## The function that a call of a forwarder calls.
@@ -244,14 +246,39 @@ fn next_few[T < Coded](i: &mut In) -> List[T?]?:
         out[at] = .Some(read(i)?)
     .Some(out)
 
+impl Calls:
+    ## Whether something stands for a call of `id`.
+    pub fn replaces(&self, id: u32) -> bool:
+        k := usize(id)
+        (
+            self.leaves.get_ref(k).is_some_and(fn(leaf): leaf.is_some())
+            || self.to.get_ref(k).is_some_and(fn(to): to.is_some())
+            || self.copies.of.get_ref(k).is_some_and(fn(tiny): tiny.is_some())
+        )
+
+impl Coded for Calls:
+    fn put(&self, o: &mut Out) -> void:
+        put_few(&self.leaves, o)
+        put_few(&self.to, o)
+        put_few(&self.copies.of, o)
+        o.w.len(self.copies.locals)
+        put_few(&self.frames, o)
+        self.jumps_first.put(o)
+
+    fn get(i: &mut In) -> Calls?:
+        .Some(
+            Calls {
+                leaves: next_few(i)?,
+                to: next_few(i)?,
+                copies: Copies { of: next_few(i)?, locals: usize(i.r.u32()) },
+                frames: next_few(i)?,
+                jumps_first: read(i)?,
+            },
+        )
+
 impl Coded for Ends:
     fn put(&self, o: &mut Out) -> void:
-        put_few(&self.calls.leaves, o)
-        put_few(&self.calls.to, o)
-        put_few(&self.calls.copies.of, o)
-        o.w.len(self.calls.copies.locals)
-        put_few(&self.calls.frames, o)
-        self.calls.jumps_first.put(o)
+        self.calls.put(o)
         self.results.calls.put(o)
         self.results.signatures.put(o)
         self.env.put(o)
@@ -259,13 +286,7 @@ impl Coded for Ends:
     fn get(i: &mut In) -> Ends?:
         .Some(
             Ends {
-                calls: Calls {
-                    leaves: next_few(i)?,
-                    to: next_few(i)?,
-                    copies: Copies { of: next_few(i)?, locals: usize(i.r.u32()) },
-                    frames: next_few(i)?,
-                    jumps_first: read(i)?,
-                },
+                calls: read(i)?,
                 results: Results { calls: read(i)?, signatures: read(i)? },
                 env: read(i)?,
             },

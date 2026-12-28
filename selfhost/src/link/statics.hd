@@ -1,0 +1,453 @@
+## The static data of a linked module as the next link of the program finds it,
+## which asks for other data where a unit has changed and stands all of it
+## where a link from the units would (`pkg.link.patch`).
+##
+## A place follows from what a symbol is and from the others beside it
+## (`pkg.link.spread`), so the symbols that no unit asks for any more go, the new
+## ones come, and few others move. A change whose data a link from the units
+## might number or align in another way has no answer here.
+##
+## Cost: a step for each symbol and address word, and one copy of the bytes.
+use std.collections.Set
+
+use pkg.emit.codec.{Coded, In, Out, read}
+use pkg.emit.sym.DataAddr
+use pkg.emit.unit.{LOCAL, Static}
+use pkg.hash.xxh3.{Hash128, xxh3_128}
+use pkg.link.columns.{next_words, put_words}
+use pkg.link.data.{Block, Layout, STATIC_BASE, at_least_one, known_by, laid_out}
+use pkg.link.spread.{Thing, spread}
+use pkg.wasm_opt.ins.{ABSOLUTE, NONE}
+
+## A dispatch table among the data.
+pub struct Shelf:
+    pub key: u64
+    pub size: u32
+    pub at: u32
+
+pub struct Statics:
+    pub blocks: List[Block] = []
+    ## The address words: the symbol of each, the offset in it, and what it
+    ## names.
+    pub pointers: List[(u32, u32, DataAddr)] = []
+    pub tables: List[Shelf] = []
+    ## The words of tables that name another: the table, the offset in it, and
+    ## that one's number among the program's.
+    pub parents: List[(u32, u32, u32)] = []
+    ## By number among the program's: the table's address from its place's start
+    ## and then its place in `tables`, `NONE` for one that is not there.
+    pub shelves: List[(u32, u32)] = []
+    ## The symbol of each literal of a binding, by number.
+    pub literals: List[u32] = []
+    ## The data from `STATIC_BASE` on.
+    pub bytes: List[u8] = []
+    ## The bytes of the symbols that came since, by number.
+    pub added: Map[u32, List[u8]] = {}
+    ## The symbols by key, and the keys that several have.
+    pub at: Map[u64, u32] = {}
+    pub twice: Set[u64] = Set::new()
+
+## The address of each symbol, by number, and of each table, by number among the
+## program's: `NONE` and 0 for one that is not there.
+pub struct Stand:
+    pub data: List[u32]
+    pub tables: List[u32]
+
+impl Stand:
+    ## The address that `at` names; `.None` where its symbol is not there.
+    pub fn resolve(&self, at: &DataAddr) -> u32?:
+        if at.data == ABSOLUTE:
+            return .Some(at.offset)
+        if self.data[at.data] == NONE:
+            return .None
+        .Some(self.data[at.data].wrapping_add(at.offset))
+
+# The least alignment of `s`, and the one it asks for.
+fn aligns(s: &Static) -> (u32, u32):
+    match s:
+        .Record(_, align, relocs) if !relocs.is_empty() =>
+            (4, if align > 4: align else: 4)
+        .Record(_, align, _) => (1, at_least_one(align))
+        .Bytes(_, align) => (1, at_least_one(align))
+        .Slot(_, align) => (1, at_least_one(align))
+        .Literal(_, _) => (1, 1)
+        .Room(_, align) => (1, at_least_one(align))
+
+fn is_literal(s: &Static) -> bool:
+    match s:
+        .Literal(_, _) => true
+        _ => false
+
+impl Statics:
+    # Finds the symbols by key, once.
+    fn index(&mut self) -> void:
+        if !self.at.is_empty():
+            return
+        for k in 0..self.blocks.len():
+            key := self.blocks[k].key
+            match self.at.insert(key, u32(k)):
+                .Some(_) => _ := self.twice.insert(key)
+                .None => pass
+
+    ## The numbers of the data `statics` that the unit of owner `owner` asks for,
+    ## in place of `before`, whose numbers are `had`.
+    ##
+    ## Cost: a step for each of them, and the first call one for each symbol.
+    pub fn ask(
+        &mut self,
+        owner: u64,
+        statics: &List[Static],
+        before: &List[Static],
+        had: &List[u32],
+    ) -> List[u32]?:
+        self.index()
+        let mut literals: List[(Static, u32)] = []
+        # By symbol, and by the least and the asked alignment, how many more ask
+        # for it now.
+        let mut more: Map[(u32, (u32, u32)), i32] = {}
+        for k in 0..before.len():
+            if is_literal(&before[k]):
+                literals.push((before[k].clone(), had[k]))
+            else:
+                *more.get_or_insert((had[k], aligns(&before[k])), 0) -= 1
+        let next_literal: usize = 0
+        let nth: u32 = 0
+        let mut out: List[u32] = []
+        for s in statics:
+            if is_literal(s):
+                let (literal, id) = literals.get_ref(next_literal)?
+                if literal != s:
+                    return .None
+                next_literal += 1
+                out.push(id)
+                continue
+            let of: (u64, u32) = match s:
+                .Slot(_, _) => (owner, nth + 1)
+                .Room(_, _) => (owner, nth + 1)
+                _ => (0, 0)
+            nth = if of._1 == 0: nth else: of._1
+            id := self.symbol(s, of, &out)?
+            *more.get_or_insert((id, aligns(s)), 0) += 1
+            out.push(id)
+        if next_literal != literals.len():
+            return .None
+        for ((id, (least, align)), count) in &more:
+            n := *count
+            if n == 0:
+                continue
+            b := &mut self.blocks[id]
+            b.asked = if n > 0: b.asked + u32(n) else: b.asked.checked_sub(u32(-n))?
+            # The order of the requests tells symbols of one key apart, and their
+            # largest alignment is the symbol's.
+            lowers := n < 0 && b.asked > 0 && align == b.align && align > least
+            if lowers || self.twice.contains(&b.key):
+                return .None
+            if n > 0 && align > b.align:
+                b.align = align
+        .Some(out)
+
+    # The number of the symbol that `s` asks for, of owner `of`, where `own` are
+    # those that its unit asked for before.
+    fn symbol(&mut self, s: &Static, of: (u64, u32), own: &List[u32]) -> u32?:
+        let (bytes, relocs): (List[u8], List[(u32, DataAddr)]) = match s:
+            .Bytes(bytes, _) => (bytes.clone(), [])
+            .Room(bytes, _) => (bytes.clone(), [])
+            .Record(bytes, _, relocs) => (bytes.clone(), relocs.clone())
+            .Slot(_, _) => ([], [])
+            .Literal(_, _) => return .None
+        size := match s:
+            .Slot(size, _) => at_least_one(size)
+            _ => u32(bytes.len())
+        let mut pointers: List[(u32, DataAddr)] = []
+        for (at, to) in relocs:
+            let mut to = to
+            if to.data & LOCAL != 0:
+                to.data = *own.get_ref(usize(to.data & ~LOCAL))?
+            else if to.data != ABSOLUTE:
+                return .None
+            pointers.push((at, to))
+        pointers.sort_by_key(fn(p): p._0)
+        blocks := &self.blocks
+        key := known_by(of, &bytes, &pointers, fn(data: u32): blocks[data].content)
+        content := xxh3_128(&bytes)
+        match self.at.get(&key).copied():
+            .Some(id) =>
+                b := &self.blocks[id]
+                same := b.of == of && b.content == content && b.size == size
+                if !same || self.pointers_of(id) != pointers:
+                    return .None
+                .Some(id)
+            .None =>
+                id := u32(self.blocks.len())
+                self.blocks.push(
+                    Block {
+                        key,
+                        content,
+                        size,
+                        align: aligns(s)._1,
+                        filled: !bytes.is_empty(),
+                        of,
+                        asked: 0,
+                        at: NONE,
+                    },
+                )
+                for (at, to) in &pointers:
+                    self.pointers.push((id, at, to))
+                self.at[key] = id
+                self.added[id] = bytes
+                .Some(id)
+
+    # The address words of symbol `id`: those of a symbol stand together, by
+    # number.
+    fn pointers_of(&self, id: u32) -> List[(u32, DataAddr)]:
+        let mut out: List[(u32, DataAddr)] = []
+        let k = self.pointers.partition_point(fn(p): p._0 < id)
+        while k < self.pointers.len() && self.pointers[k]._0 == id:
+            let (_, at, to) = self.pointers[k]
+            out.push((at, to))
+            k += 1
+        out
+
+    # Where all stand when the symbols are at `at` and the tables at `tables`.
+    fn stand(&self, at: &List[u32], tables: &List[u32]) -> Stand:
+        Stand {
+            data: [for x in at => if *x == NONE: NONE else: STATIC_BASE + *x],
+            tables: [for (header, k) in &self.shelves => if k == NONE:
+                0
+            else:
+                STATIC_BASE + tables[k] + header]
+        }
+
+    ## Where all stood in the module that this is of.
+    pub fn stood(&self) -> Stand:
+        self.stand(&[for b in &self.blocks => b.at], &[for t in &self.tables => t.at])
+
+    ## Stands all that something asks for; `.None` where the data then has
+    ## another length, on which more depends than addresses.
+    pub fn place(&self) -> (Layout, Stand)?:
+        n := self.blocks.len()
+        let mut things: List[Thing] = List::with_capacity(n + self.tables.len())
+        let mut ids: List[u32] = List::with_capacity(n)
+        for k in 0..n:
+            b := &self.blocks[k]
+            if b.asked > 0:
+                ids.push(u32(k))
+                things.push(Thing { key: b.key, size: b.size, align: b.align })
+        kept := ids.len()
+        for t in &self.tables:
+            things.push(Thing { key: t.key, size: t.size, align: 4 })
+        places := spread(&things)
+        if usize(places.end) != self.bytes.len():
+            return .None
+        let mut at: List[u32] = List::filled(n, NONE)
+        for k in 0..kept:
+            at[ids[k]] = places.at[k]
+        let mut bytes = self.bytes.clone()
+        for k in 0..n:
+            b := &self.blocks[k]
+            if b.at != NONE && b.at != at[k]:
+                zero(&mut bytes, b.at, b.size)
+        for k in 0..self.tables.len():
+            t := &self.tables[k]
+            if t.at != places.at[kept + k]:
+                zero(&mut bytes, t.at, t.size)
+        for k in 0..n:
+            b := &self.blocks[k]
+            if at[k] == NONE || !b.filled:
+                continue
+            match self.added.get(&u32(k)):
+                .Some(new) => copy(&mut bytes, at[k], new, 0, b.size)
+                .None if at[k] != b.at => copy(&mut bytes, at[k], &self.bytes, b.at, b.size)
+                .None => pass
+        let mut tables: List[u32] = List::with_capacity(self.tables.len())
+        for k in 0..self.tables.len():
+            t := &self.tables[k]
+            to := places.at[kept + k]
+            tables.push(to)
+            if t.at != to:
+                copy(&mut bytes, to, &self.bytes, t.at, t.size)
+        stand := self.stand(&at, &tables)
+        let mut pointers: List[u32] = List::with_capacity(self.pointers.len())
+        for (id, offset, target) in &self.pointers:
+            if at[id] == NONE:
+                continue
+            word := at[id] + offset
+            pointers.push(word)
+            write(&mut bytes, word, stand.resolve(&target)?)
+        for (k, offset, parent) in &self.parents:
+            write(&mut bytes, tables[k] + offset, stand.tables[parent])
+        let mut chunks: List[(usize, usize)] = List::with_capacity(kept)
+        for k in &places.order:
+            if usize(*k) < kept && self.blocks[ids[*k]].filled:
+                from := usize(places.at[*k])
+                chunks.push((from, from + usize(self.blocks[ids[*k]].size)))
+        .Some((laid_out(bytes, stand.data.clone(), chunks, pointers), stand))
+
+fn zero(bytes: &mut List[u8], at: u32, size: u32) -> void:
+    for k in at..at + size:
+        bytes[k] = 0
+
+# Copies `size` bytes of `from` from `start` on to `at`.
+fn copy(bytes: &mut List[u8], at: u32, from: &List[u8], start: u32, size: u32) -> void:
+    for k in 0..size:
+        bytes[at + k] = from[start + k]
+
+fn write(bytes: &mut List[u8], at: u32, value: u32) -> void:
+    for k in 0u32..4:
+        bytes[at + k] = u8(value >> (8 * k) & 0xFF)
+
+impl Coded for Statics:
+    fn put(&self, o: &mut Out) -> void:
+        let mut words: List[u32] = List::with_capacity(14 * self.blocks.len())
+        for b in &self.blocks:
+            for n in [b.key, b.content.lo, b.content.hi, b.of._0]:
+                words.push(u32(n & 0xFFFF_FFFF))
+                words.push(u32(n >> 32))
+            words.extend([b.of._1, b.size, b.align, if b.filled: 1 else: 0, b.asked, b.at])
+        put_words(&words, o)
+        words.clear()
+        for (id, offset, to) in &self.pointers:
+            words.extend([id, offset, to.data, to.offset])
+        put_words(&words, o)
+        self.tables.put(o)
+        self.parents.put(o)
+        self.shelves.put(o)
+        put_words(&self.literals, o)
+        o.w.blob(&self.bytes)
+
+    fn get(i: &mut In) -> Statics?:
+        let words = next_words(i)?
+        let mut blocks: List[Block] = List::with_capacity(words.len() / 14)
+        for k in 0..words.len() / 14:
+            at := 14 * k
+            long := fn(n: usize) -> u64: u64(words[at + n]) | u64(words[at + n + 1]) << 32
+            blocks.push(
+                Block {
+                    key: long(0),
+                    content: Hash128 { lo: long(2), hi: long(4) },
+                    of: (long(6), words[at + 8]),
+                    size: words[at + 9],
+                    align: words[at + 10],
+                    filled: words[at + 11] != 0,
+                    asked: words[at + 12],
+                    at: words[at + 13],
+                },
+            )
+        words = next_words(i)?
+        let mut pointers: List[(u32, u32, DataAddr)] = List::with_capacity(words.len() / 4)
+        for k in 0..words.len() / 4:
+            to := DataAddr { data: words[4 * k + 2], offset: words[4 * k + 3] }
+            pointers.push((words[4 * k], words[4 * k + 1], to))
+        .Some(
+            Statics {
+                blocks,
+                pointers,
+                tables: read(i)?,
+                parents: read(i)?,
+                shelves: read(i)?,
+                literals: next_words(i)?,
+                bytes: i.r.blob(),
+            },
+        )
+
+impl Coded for Shelf:
+    fn put(&self, o: &mut Out) -> void:
+        self.key.put(o)
+        self.size.put(o)
+        self.at.put(o)
+
+    fn get(i: &mut In) -> Shelf?:
+        .Some(Shelf { key: read(i)?, size: read(i)?, at: read(i)? })
+
+tests:
+    use pkg.emit.codec.{new_in, new_out}
+    use pkg.emit.tables.ROOT
+    use pkg.link.data.{Data, no_data}
+    use pkg.link.linker.Linker
+    use pkg.link.probe.empty
+    use std.testing.{assert, assert_equal}
+
+    fn owner() -> u64:
+        77
+
+    # The data of a program whose units ask for `unit` and, before and after it,
+    # for data of their own; and the numbers of that unit's.
+    fn linked(unit: List[Static]) -> (Linker, List[u32]):
+        let mut l = empty()
+        let mut ids: List[u32] = []
+        for k in 0u32..600:
+            l.data.own(u64(k))
+            _ := l.place([.Bytes([u8(k & 255), u8(k >> 8), 1, 2, 3, 4, 5], 1)], ROOT)
+            if k == 300:
+                l.data.own(owner())
+                ids = l.place(unit.clone(), ROOT)
+        (l, ids)
+
+    # What the next link has of it, through its stored form.
+    fn kept(l: &Linker) -> Statics:
+        layout := l.data.spread_out([])
+        let (blocks, pointers) = l.data.blocks(&layout)
+        let mut o = new_out()
+        Statics { blocks, pointers, bytes: layout.bytes.clone() }.put(&mut o)
+        read(&mut new_in(o.w.bytes, [])).unwrap()
+
+    fn at(k: u32, offset: u32) -> DataAddr:
+        DataAddr { data: LOCAL | k, offset }
+
+    fn before() -> List[Static]:
+        [
+            .Bytes("a text".to_utf8(), 1),
+            .Record([0, 0, 0, 0, 9, 0, 0, 0], 4, [(0, at(0, 2))]),
+            .Slot(8, 8),
+        ]
+
+    it("other data of a unit stands where a link from the units puts it"):
+        let cases: List[List[Static]] = [
+            before(),
+            # A text of another length, and one that another unit has.
+            [
+                .Bytes("a much longer text than it was".to_utf8(), 1),
+                before()[1].clone(),
+                .Slot(8, 8),
+            ],
+            [.Bytes([7, 0, 1, 2, 3, 4, 5], 1), before()[1].clone(), .Slot(8, 8)],
+            # Less, and more.
+            [.Slot(8, 8)],
+            [
+                .Bytes("a text".to_utf8(), 1),
+                .Bytes("a text".to_utf8(), 1),
+                .Record([0, 0, 0, 0, 9, 0, 0, 0], 4, [(0, at(1, 2))]),
+                .Record([0, 0, 0, 0, 0, 0, 0, 0], 4, [(0, at(2, 4)), (4, at(0, 0))]),
+                .Slot(8, 8),
+                .Room([1, 1], 1),
+            ],
+        ]
+        let (l, had) = linked(before())
+        let answered = 0
+        for unit in cases:
+            let mut statics = kept(&l)
+            ids := statics.ask(owner(), &unit, &before(), &had).unwrap()
+            let (whole, theirs) = linked(unit.clone())
+            wanted := whole.data.spread_out([])
+            # Another length has no answer.
+            let .Some((layout, stand)) = statics.place() else:
+                assert(wanted.bytes.len() != statics.bytes.len())
+                continue
+            answered += 1
+            assert(layout.bytes == wanted.bytes)
+            assert(layout.pointers == wanted.pointers)
+            for k in 0..ids.len():
+                here := DataAddr { data: ids[k], offset: 1 }
+                there := DataAddr { data: theirs[k], offset: 1 }
+                assert_equal(stand.resolve(&here), .Some(wanted.resolve(&there)))
+        assert(answered > 3, "$answered answered")
+
+    it("an alignment that nothing else asks for has no answer when it goes"):
+        let wide: List[Static] = [.Bytes([7, 0, 1, 2, 3, 4, 5], 16)]
+        let (l, had) = linked(wide.clone())
+        let mut statics = kept(&l)
+        assert(statics.ask(owner(), &[], &wide, &had).is_none())
+        # The same text at the least one leaves the symbol as others have it.
+        let (l, had) = linked([.Bytes([7, 0, 1, 2, 3, 4, 5], 1)])
+        let mut statics = kept(&l)
+        assert(statics.ask(owner(), &[], &[.Bytes([7, 0, 1, 2, 3, 4, 5], 1)], &had).is_some())

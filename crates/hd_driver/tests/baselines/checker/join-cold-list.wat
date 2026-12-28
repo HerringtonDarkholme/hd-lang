@@ -7,7 +7,7 @@
     ;; 6 |     join(tasks...)
     local.get $tasks.buffer.ptr
     local.set $t0
-    i32.const 684 ;; &vtable[std/task/all_list#adapter]
+    i32.const 680 ;; &vtable[std/task/all_list#adapter]
     local.tee $tasks.buffer.ptr
     local.get $t0
     local.get $tasks.buffer.capacity

@@ -331,49 +331,49 @@
       local.get $t1
       i32.store $heap offset=8
       local.get $t4
-      i32.const 441 ;; &"a"
+      i32.const 391 ;; &"a"
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
       local.set $t1
       local.get $t4
-      i32.const 442 ;; &"b"
+      i32.const 392 ;; &"b"
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
       local.set $t1
       local.get $t4
-      i32.const 443 ;; &"c"
+      i32.const 393 ;; &"c"
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
       local.set $t1
       local.get $t4
-      i32.const 444 ;; &"d"
+      i32.const 394 ;; &"d"
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
       local.set $t1
       local.get $t4
-      i32.const 445 ;; &"e"
+      i32.const 395 ;; &"e"
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
       local.set $t1
       local.get $t4
-      i32.const 446 ;; &"f"
+      i32.const 396 ;; &"f"
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
       local.set $t1
       local.get $t4
-      i32.const 447 ;; &"g"
+      i32.const 397 ;; &"g"
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
       local.set $t1
       local.get $t4
-      i32.const 448 ;; &"h"
+      i32.const 398 ;; &"h"
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0

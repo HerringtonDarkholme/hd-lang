@@ -17,7 +17,7 @@
     block
     ;; 29 | println(scoped(Photo { n: 1, name: "a" }))
       i64.const 1
-      i32.const 455 ;; &"a"
+      i32.const 451 ;; &"a"
       i32.const 1
       call $scoped
       local.get $provider0
@@ -65,13 +65,13 @@
       i32.const 32
       i32.add
       local.tee $t2
-      i32.const 0
+      i32.const 2
       i32.store $heap
       local.get $t2
       local.get $photo
       i32.store $heap offset=4
     ;; 25 |     require("positive"):
-      i32.const 456 ;; &"positive"
+      i32.const 452 ;; &"positive"
       i32.const 8
       local.get $t2
       call $"require[fn() -> bool]"
@@ -145,7 +145,7 @@
     ;; 18 |         panic(message)
       local.get $message.0
       local.get $message.1
-      i32.const 1
+      i32.const 0
       call_indirect $table0 (param i32 i32)
       unreachable
     ;; 17 |     if !condition():

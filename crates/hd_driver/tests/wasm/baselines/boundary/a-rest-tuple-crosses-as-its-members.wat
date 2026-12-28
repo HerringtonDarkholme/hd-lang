@@ -65,13 +65,13 @@
       local.get $t.1.len
       i32.store $heap offset=8
       local.get $t3
-      i32.const 580 ;; &"a"
+      i32.const 532 ;; &"a"
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
       local.set $t.1.len
       local.get $t3
-      i32.const 581 ;; &"b"
+      i32.const 533 ;; &"b"
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0

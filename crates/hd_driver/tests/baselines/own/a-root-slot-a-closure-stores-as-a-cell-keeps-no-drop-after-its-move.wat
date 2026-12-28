@@ -118,7 +118,7 @@
     i32.load $heap offset=4
     local.set $env
     block
-      i32.const 584 ;; &"b"
+      i32.const 536 ;; &"b"
       i32.const 1
       local.set $ctx
       local.set $value.0
@@ -362,7 +362,7 @@
       local.get $t1
       i32.store $heap offset=8
       local.get $t2
-      i32.const 585 ;; &"a"
+      i32.const 537 ;; &"a"
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
@@ -609,7 +609,7 @@
               call $"impl StringBuilder.value_at"
               local.tee $t8
               i32.const 0
-              i32.const 586 ;; &"r"
+              i32.const 538 ;; &"r"
               i32.const 1
               call $"impl StringBuilder.room_text"
               local.get $t8
@@ -623,7 +623,7 @@
               local.set $tag.0
     ;; 15 |         xs = xs.map(fn(x): "$x$tag")
               local.get $t2
-              i32.const 2
+              i32.const 4
               local.get $tag.0
               local.get $self.end
               i32.const 0
@@ -746,7 +746,7 @@
                   local.set $self.start
                   i32.const 0
                   local.set $self.end
-                  i32.const 560
+                  i32.const 512
                   local.set $self.start
                   br 1
                 else
@@ -853,7 +853,7 @@
       local.get $add.1
       i32.store $heap offset=8
       local.get $t1
-      i32.const 585 ;; &"a"
+      i32.const 537 ;; &"a"
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
@@ -897,7 +897,7 @@
     ;; 23 |     let mut add = fn() -> void: xs.push("b")
       local.get $t1
       call $retain_known
-      i32.const 3
+      i32.const 5
       local.get $t1
       local.set $add.1
       local.set $add.0
@@ -1129,7 +1129,7 @@
                   local.get $add.0
                   i32.const 0
                   local.set $add.0
-                  i32.const 560
+                  i32.const 512
                   local.set $add.0
                   local.set $add.0
                   br 1

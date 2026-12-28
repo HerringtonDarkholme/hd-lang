@@ -11,7 +11,7 @@
     ;; 10 |         out = out + "abcdefgh"
             local.get $out.0
             local.get $out.1
-            i32.const 678 ;; &"abcdefgh"
+            i32.const 620 ;; &"abcdefgh"
             i32.const 8
             call $rt:str_append
             local.set $out.1
