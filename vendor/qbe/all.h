@@ -1,14 +1,27 @@
 #include <assert.h>
+#include <ctype.h>
 #include <inttypes.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "qbe.h"
+
 #define MAKESURE(what, x) typedef char make_sure_##what[(x)?1:-1]
 #define die(...) die_(__FILE__, __VA_ARGS__)
 
+/* The library compiles functions on several threads at once
+ * (lib.c), so every mutable global belongs to one thread. */
+#if defined(__ELF__) && defined(__GNUC__)
+	/* no call to __tls_get_addr() in position independent code */
+	#define THREAD _Thread_local __attribute__((tls_model("initial-exec")))
+#else
+	#define THREAD _Thread_local
+#endif
+
 typedef unsigned char uchar;
+typedef signed char schar;
 typedef unsigned int uint;
 typedef unsigned long ulong;
 typedef unsigned long long bits;
@@ -66,12 +79,8 @@ struct Target {
 	char asloc[4];
 	char assym[4];
 	uint cansel:1;
+	uint obj:1; /* writes machine code */
 };
-
-/* QBE runs in several threads at once: a mutable global is per thread */
-#ifndef THREAD
-#define THREAD _Thread_local
-#endif
 
 #define BIT(n) ((bits)1 << (n))
 
@@ -269,6 +278,7 @@ struct Blk {
 
 	uint id;
 	uint visit;
+	uint walk; /* the last walk that came here */
 
 	Blk *idom;
 	Blk *dom, *dlink;
@@ -317,6 +327,7 @@ struct Sym {
 		SThr  = 1, /* local-exec TLS */
 		SExt  = 2, /* GOT/PLT access */
 		SExtThr = SExt|SThr, /* initial-exec TLS */
+		SPool = 4, /* constant id of stashbits() */
 	} type;
 	uint32_t id;
 };
@@ -370,33 +381,36 @@ struct Seg {
 };
 
 struct Tmp {
-	char wide; /* hd: holds a zero-extended w, spilled as l */
-	char *name;
+	/* what filluse() writes comes first, in one cache line */
 	Ins *def;
 	Use *use;
 	uint ndef, nuse;
 	uint bid; /* id of a defining block */
-	uint cost;
-	int slot; /* -1 for unset */
+	int phi;
 	short cls;
+	char wide; /* hd: holds a zero-extended w, spilled as l */
+	uchar width; /* enum Width, how much of cls is not zeros or signs */
+	int visit;
+	int slot; /* -1 for unset */
+	uint cost;
+	uint gcmbid;
+	char *name;
 	struct {
 		int r;  /* register or -1 */
 		int w;  /* weight */
 		bits m; /* avoid these registers */
 	} hint;
-	int phi;
 	Alias alias;
-	enum {
-		WFull,
-		Wsb, /* must match Oload/Oext order */
-		Wub,
-		Wsh,
-		Wuh,
-		Wsw,
-		Wuw
-	} width;
-	int visit;
-	uint gcmbid;
+};
+
+enum Width {
+	WFull,
+	Wsb, /* must match Oload/Oext order */
+	Wub,
+	Wsh,
+	Wuh,
+	Wsw,
+	Wuw
 };
 
 struct Con {
@@ -441,6 +455,7 @@ struct Fn {
 	int ncon;
 	int nmem;
 	uint nblk;
+	uint nwalk; /* walks of reachesnotvia() */
 	int retty; /* index in typ[], -1 if no aggregate return */
 	Ref retr;
 	Blk **rpo;
@@ -505,9 +520,14 @@ struct Dat {
 	char isstr;
 };
 
-/* main.c */
-extern Target T;
+/* lib.c */
+extern THREAD Target T;
+extern THREAD int objmode; /* write an object, not assembly */
 extern char debug['Z'+1];
+extern Target *targets[];
+void compile(Fn *, FILE *);
+void die_(char *, char *, ...) __attribute__((noreturn));
+void err(char *, ...) __attribute__((noreturn));
 
 /* util.c */
 typedef enum {
@@ -532,13 +552,13 @@ enum {
 	VMag = 0xcabba9e,
 };
 
-extern Typ *typ;
-extern Ins insb[NIns], *curi;
+extern THREAD Typ *typ;
+extern THREAD Ins *insb, *curi; /* insb[NIns] */
 uint32_t hash(char *);
-void die_(char *, char *, ...) __attribute__((noreturn));
 void *emalloc(size_t);
 void *alloc(size_t);
 void freeall(void);
+void utilreset(void);
 void *vnew(ulong, size_t, Pool);
 void vfree(void *);
 void vgrow_slow(void *, ulong);
@@ -749,10 +769,11 @@ bshas(BSet *bs, uint elt)
 
 /* parse.c */
 extern Op optab[NOp];
-void parse(FILE *, char *, void (char *), void (Dat *), void (Fn *));
+void parse(char *, char *, void (char *), void (Dat *), void (Fn *));
 void printfn(Fn *, FILE *);
 void printref(Ref, Fn *, FILE *);
-void err(char *, ...) __attribute__((noreturn));
+int parsepos(char **);
+void parsefree(void);
 
 /* abi.c */
 void elimsb(Fn *);
@@ -770,14 +791,13 @@ void filldepth(Fn *);
 Blk *lca(Blk *, Blk *);
 void fillloop(Fn *);
 void simpljmp(Fn *);
-int reaches(Fn *, Blk *, Blk *);
 int reachesnotvia(Fn *, Blk *, Blk *, Blk *);
 int ifgraph(Blk *, Blk **, Blk **, Blk **);
 void simplcfg(Fn *);
 
 /* mem.c */
-void promote(Fn *);
-void coalesce(Fn *);
+int promote(Fn *);
+int coalesce(Fn *);
 
 /* alias.c */
 void fillalias(Fn *);
@@ -788,16 +808,16 @@ int escapes(Ref, Fn *);
 /* load.c */
 int loadsz(Ins *);
 int storesz(Ins *);
-void loadopt(Fn *);
+int loadopt(Fn *);
 
 /* ssa.c */
 void adduse(Tmp *, int, Blk *, ...);
 void filluse(Fn *);
-void ssa(Fn *);
+int ssa(Fn *);
 void ssacheck(Fn *);
 
 /* copy.c */
-void narrowpars(Fn *fn);
+int narrowpars(Fn *fn);
 Ref copyref(Fn *, Blk *, Ins *);
 Ref phicopyref(Fn *, Blk *, Phi *);
 
@@ -806,7 +826,7 @@ int foldint(Con *, int, int, Con *, Con *);
 Ref foldref(Fn *, Ins *);
 
 /* gvn.c */
-extern Ref con01[2];  /* 0 and 1 */
+extern THREAD Ref con01[2];  /* 0 and 1 */
 int zeroval(Fn *, Blk *, Ref, int, int *);
 void gvn(Fn *);
 
@@ -815,11 +835,11 @@ int pinned(Ins *);
 void gcm(Fn *);
 
 /* hd.c */
-void hdopt(Fn *);
+int hdopt(Fn *);
 void hdlayout(Fn *);
 
 /* ifopt.c */
-void ifconvert(Fn *fn);
+int ifconvert(Fn *fn);
 
 /* simpl.c */
 void simpl(Fn *);
@@ -844,7 +864,30 @@ void emitdat(Dat *, FILE *);
 void emitdbgfile(char *, FILE *);
 void emitdbgloc(uint, uint, FILE *);
 int stashbits(bits, int);
+void objemitfin(void);
+void objemitreset(void);
 void elf_emitfnfin(char *, FILE *);
 void elf_emitfin(FILE *);
 void macho_emitfin(FILE *);
 void pe_emitfin(FILE *);
+
+/* obj.c */
+void objstart(void);
+void objend(QbeObj *);
+void objfree(void);
+void objfnstart(Fn *);
+void objfnend(Fn *);
+void objdat(Dat *);
+void objpool(int, bits, int);
+uint32_t objref(Sym);
+uint32_t objconst(int);
+uchar *codeneed(int);
+void codeput(uchar *);
+void coderel(int, int, uint32_t, int64_t);
+void codejmp(uint);
+void codejcc(int, uint);
+void codelbl(uint);
+void codealign(void);
+
+/* elf.c */
+void elfwrite(QbeObj *, FILE *);

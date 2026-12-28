@@ -362,42 +362,25 @@ simpljmp(Fn *fn)
 }
 
 static int
-reachrec(Blk *b, Blk *to)
+reachrec(Blk *b, Blk *to, uint walk)
 {
-	if (b == to)
-		return 1;
-	if (!b || b->visit)
-		return 0;
-
-	b->visit = 1;
-	if (reachrec(b->s1, to))
-		return 1;
-	if (reachrec(b->s2, to))
-		return 1;
-
-	return 0;
+	for (; b != to; b=b->s1) {
+		if (!b || b->walk == walk)
+			return 0;
+		b->walk = walk;
+		if (b->s2 && reachrec(b->s2, to, walk))
+			break;
+	}
+	return 1;
 }
 
-/* Blk.visit needs to be clear at entry */
-int
-reaches(Fn *fn, Blk *b, Blk *to)
-{
-	int r;
-
-	assert(to);
-	r = reachrec(b, to);
-	for (b=fn->start; b; b=b->link)
-		b->visit = 0;
-	return r;
-}
-
-/* can b reach 'to' not through excl
- * Blk.visit needs to be clear at entry */
+/* can b reach 'to' not through excl */
 int
 reachesnotvia(Fn *fn, Blk *b, Blk *to, Blk *excl)
 {
-	excl->visit = 1;
-	return reaches(fn, b, to);
+	assert(to);
+	excl->walk = ++fn->nwalk;
+	return reachrec(b, to, fn->nwalk);
 }
 
 int

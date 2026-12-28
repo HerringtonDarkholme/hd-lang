@@ -1,0 +1,253 @@
+/* What main.c and the library share, and the library's calls. */
+#include "all.h"
+#include "config.h"
+#include <setjmp.h>
+#include <stdarg.h>
+
+THREAD Target T;
+THREAD int objmode;
+
+char debug['Z'+1] = {
+	['P'] = 0, /* parsing */
+	['M'] = 0, /* memory optimization */
+	['N'] = 0, /* ssa construction */
+	['C'] = 0, /* copy elimination */
+	['G'] = 0, /* gvn/gcm */
+	['K'] = 0, /* if-conversion */
+	['A'] = 0, /* abi lowering */
+	['I'] = 0, /* instruction selection */
+	['L'] = 0, /* liveness */
+	['S'] = 0, /* spilling */
+	['R'] = 0, /* reg. allocation */
+};
+
+extern Target T_amd64_sysv;
+extern Target T_amd64_apple;
+extern Target T_amd64_win;
+extern Target T_arm64;
+extern Target T_arm64_apple;
+extern Target T_rv64;
+
+Target *targets[] = {
+	&T_amd64_sysv,
+	&T_amd64_apple,
+	&T_amd64_win,
+	&T_arm64,
+	&T_arm64_apple,
+	&T_rv64,
+	0
+};
+static THREAD jmp_buf *trap; /* where a library call returns errors */
+static THREAD char errmsg[512];
+
+/* An error ends the process, or the library call. */
+static void
+fail(int abrt)
+{
+	if (trap)
+		longjmp(*trap, 1);
+	fprintf(stderr, "qbe: %s\n", errmsg);
+	if (abrt)
+		abort();
+	exit(1);
+}
+
+/* a mistake in the compiler */
+void
+die_(char *file, char *s, ...)
+{
+	va_list ap;
+	int n;
+
+	n = snprintf(errmsg, sizeof errmsg, "%s: dying: ", file);
+	va_start(ap, s);
+	vsnprintf(errmsg+n, sizeof errmsg - n, s, ap);
+	va_end(ap);
+	fail(1);
+	abort();
+}
+
+/* a mistake in its input */
+void
+err(char *s, ...)
+{
+	va_list ap;
+	char *path;
+	int n;
+
+	n = parsepos(&path);
+	n = snprintf(errmsg, sizeof errmsg, "%s:%d: ", path, n);
+	if (n >= (int)sizeof errmsg)
+		n = 0;
+	va_start(ap, s);
+	vsnprintf(errmsg+n, sizeof errmsg - n, s, ap);
+	va_end(ap);
+	fail(0);
+	abort();
+}
+
+/* the invariants of SSA form; the text output checks them, as the tests
+ * of the passes use it */
+static void
+check(Fn *fn)
+{
+	if (!objmode)
+		ssacheck(fn);
+}
+
+/* fn, from the parser to the output */
+void
+compile(Fn *fn, FILE *outf)
+{
+	uint n;
+	int dbg;
+
+	dbg = outf == 0 && !objmode;
+	if (dbg)
+		fprintf(stderr, "**** Function %s ****", fn->name);
+	if (debug['P']) {
+		fprintf(stderr, "\n> After parsing:\n");
+		printfn(fn, stderr);
+	}
+	T.abi0(fn);
+	fillcfg(fn);
+	filluse(fn);
+	if (promote(fn))
+		filluse(fn);
+	if (ssa(fn))
+		filluse(fn);
+	check(fn);
+	fillalias(fn);
+	if (loadopt(fn)) {
+		filluse(fn);
+		fillalias(fn);
+	}
+	if (coalesce(fn))
+		filluse(fn);
+	filldom(fn);
+	check(fn);
+	gvn(fn);
+	simplcfg(fn);
+	filluse(fn);
+	filldom(fn);
+	gcm(fn);
+	filluse(fn);
+	check(fn);
+	if (T.cansel && ifconvert(fn)) {
+		fillcfg(fn);
+		filluse(fn);
+		filldom(fn);
+		check(fn);
+	}
+	if (hdopt(fn))
+		filluse(fn);
+	T.abi1(fn);
+	simpl(fn);
+	fillcfg(fn);
+	filluse(fn);
+	T.isel(fn);
+	fillcfg(fn);
+	filllive(fn);
+	fillloop(fn);
+	fillcost(fn);
+	spill(fn);
+	color(fn);
+	rega(fn);
+	fillcfg(fn);
+	simpljmp(fn);
+	fillcfg(fn);
+	assert(fn->rpo[0] == fn->start);
+	if (T.gpr0 == 1)
+		hdlayout(fn);
+	for (n=0;; n++)
+		if (n == fn->nblk-1) {
+			fn->rpo[n]->link = 0;
+			break;
+		} else
+			fn->rpo[n]->link = fn->rpo[n+1];
+	if (!dbg) {
+		T.emitfn(fn, outf);
+		if (!objmode)
+			fprintf(outf, "/* end function %s */\n\n", fn->name);
+	} else
+		fprintf(stderr, "\n");
+	freeall();
+}
+
+static void
+libdbgfile(char *fn)
+{
+	(void)fn; /* objects have no line numbers yet */
+}
+
+static void
+libdat(Dat *d)
+{
+	objdat(d);
+	if (d->type == DEnd)
+		freeall();
+}
+
+static void
+libfn(Fn *fn)
+{
+	compile(fn, 0);
+}
+
+int
+qbe_compile(const char *target, const char *il, size_t len, QbeObj *obj)
+{
+	jmp_buf env;
+	Target **t;
+
+	assert(il[len] == 0);
+	(void)len;
+	errmsg[0] = 0;
+	T = Deftgt;
+	if (target) {
+		for (t=targets; *t; t++)
+			if (strcmp(target, (*t)->name) == 0)
+				break;
+		if (!*t) {
+			snprintf(errmsg, sizeof errmsg,
+				"unknown target '%s'", target);
+			return 1;
+		}
+		T = **t;
+	}
+	if (!T.obj) {
+		snprintf(errmsg, sizeof errmsg,
+			"no object output for %s", T.name);
+		return 1;
+	}
+	if (setjmp(env)) {
+		trap = 0;
+		freeall();
+		utilreset();
+		objemitreset();
+		return 1;
+	}
+	trap = &env;
+	objmode = 1;
+	objstart();
+	parse((char *)il, "il", libdbgfile, libdat, libfn);
+	objemitfin();
+	objend(obj);
+	trap = 0;
+	return 0;
+}
+
+const char *
+qbe_error()
+{
+	return errmsg;
+}
+
+void
+qbe_done()
+{
+	freeall();
+	utilreset();
+	parsefree();
+	objfree();
+}

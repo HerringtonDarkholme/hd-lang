@@ -1,4 +1,5 @@
 #include "all.h"
+#include <stddef.h>
 #include <stdarg.h>
 
 typedef struct Bitset Bitset;
@@ -11,19 +12,39 @@ struct Bucket {
 
 enum {
 	VMin = 2,
-	NPtr = 256,
+	NChunk = 32 * 1024 / 16, /* units of Align */
+	NSpare = 32,
 	IBits = 12,
 	IMask = (1<<IBits) - 1,
 };
 
-Typ *typ;
-Ins insb[NIns], *curi;
+THREAD Typ *typ;
+THREAD Ins *insb, *curi;
 
-static void *ptr[NPtr];
-static void **pool = ptr;
-static int nptr = 1;
+/* Functions' objects come zeroed, from chunks that are freed at once
+ * and kept for the next function.  After pion's allocator. */
+typedef union Align Align;
+typedef struct Chunk Chunk;
 
-static Bucket itbl[IMask+1]; /* string interning table */
+union Align {
+	long double ld;
+	bits u;
+	void *p;
+};
+
+struct Chunk {
+	Chunk *next;
+	size_t cap; /* in units of Align */
+	Align data[];
+};
+
+static THREAD Chunk *chunks;
+static THREAD Align *cursor;
+static THREAD size_t left;
+static THREAD Chunk *spare;
+static THREAD int nspare;
+
+static THREAD Bucket itbl[IMask+1]; /* string interning table */
 
 uint32_t
 hash(char *s)
@@ -33,19 +54,6 @@ hash(char *s)
 	for (h=0; *s; ++s)
 		h = *s + 17*h;
 	return h;
-}
-
-void
-die_(char *file, char *s, ...)
-{
-	va_list ap;
-
-	fprintf(stderr, "%s: dying: ", file);
-	va_start(ap, s);
-	vfprintf(stderr, s, ap);
-	va_end(ap);
-	fputc('\n', stderr);
-	abort();
 }
 
 void *
@@ -62,35 +70,99 @@ emalloc(size_t n)
 void *
 alloc(size_t n)
 {
-	void **pp;
+	Chunk *c;
+	Align *p;
 
 	if (n == 0)
 		return 0;
-	if (nptr >= NPtr) {
-		pp = emalloc(NPtr * sizeof(void *));
-		pp[0] = pool;
-		pool = pp;
-		nptr = 1;
+	n = (n + sizeof(Align)-1) / sizeof(Align);
+	if (n > left) {
+		if (n > NChunk) {
+			/* leave the current chunk in place */
+			c = emalloc(sizeof *c + n * sizeof(Align));
+			c->cap = n;
+			if (chunks) {
+				c->next = chunks->next;
+				chunks->next = c;
+			} else
+				chunks = c;
+			return c->data;
+		}
+		c = spare;
+		if (c) {
+			spare = c->next;
+			nspare--;
+		} else {
+			c = emalloc(sizeof *c + NChunk * sizeof(Align));
+			c->cap = NChunk;
+		}
+		c->next = chunks;
+		chunks = c;
+		cursor = c->data;
+		left = NChunk;
 	}
-	return pool[nptr++] = emalloc(n);
+	p = cursor;
+	cursor += n;
+	left -= n;
+	return p;
 }
+
+/* The index of the function's constants: open addressing, in the order
+ * of the constants, so that a lookup finds the first equal one. A constant
+ * that a pass changed in place is no longer found, and may appear twice. */
+static THREAD int *contbl;
+static THREAD uint contbln, contblcap; /* slots in use, allocated */
+static THREAD int conidx; /* constants below it are in contbl */
 
 void
 freeall()
 {
-	void **pp;
+	Chunk *c, *next;
 
-	for (;;) {
-		for (pp = &pool[1]; pp < &pool[nptr]; pp++)
-			free(*pp);
-		pp = pool[0];
-		if (!pp)
-			break;
-		free(pool);
-		pool = pp;
-		nptr = NPtr;
+	for (c=chunks; c; c=next) {
+		next = c->next;
+		if (c->cap == NChunk && nspare < NSpare) {
+			memset(c->data, 0, (c == chunks ? NChunk-left : NChunk)
+				* sizeof(Align));
+			c->next = spare;
+			spare = c;
+			nspare++;
+		} else
+			free(c);
 	}
-	nptr = 1;
+	chunks = 0;
+	left = 0;
+	conidx = 0;
+}
+
+/* free what the thread keeps from one function to the next */
+void
+utilreset()
+{
+	Chunk *c;
+	Bucket *b;
+	uint i;
+
+	while ((c=spare)) {
+		spare = c->next;
+		free(c);
+	}
+	nspare = 0;
+	for (b=itbl; b<&itbl[IMask+1]; b++) {
+		if (!b->nstr)
+			continue;
+		for (i=0; i<b->nstr; i++)
+			free(b->str[i]);
+		vfree(b->str);
+		b->str = 0;
+		b->nstr = 0;
+	}
+	free(insb);
+	insb = 0;
+	free(contbl);
+	contbl = 0;
+	contblcap = 0;
+	conidx = 0;
 }
 
 void *
@@ -427,14 +499,14 @@ phiarg(Phi *p, Blk *b)
 Ref
 newtmp(char *prfx, int k,  Fn *fn)
 {
-	static int n;
+	static THREAD int n;
 	int t;
 
 	t = fn->ntmp++;
 	vgrow(&fn->tmp, fn->ntmp);
 	memset(&fn->tmp[t], 0, sizeof(Tmp));
-	if (prfx)
-		fn->tmp[t].name = strf(PFn, "%s.%d", prfx, ++n);
+	if (prfx) /* objects need no unique names */
+		fn->tmp[t].name = objmode ? prfx : strf(PFn, "%s.%d", prfx, ++n);
 	fn->tmp[t].cls = k;
 	fn->tmp[t].slot = -1;
 	fn->tmp[t].nuse = +1;
@@ -455,36 +527,79 @@ symeq(Sym s0, Sym s1)
 	return s0.type == s1.type && s0.id == s1.id;
 }
 
+static uint
+conhash(Con *c)
+{
+	uint64_t h;
+
+	h = c->bits.i ^ (uint64_t)c->type << 61;
+	if (c->type == CAddr)
+		h ^= (uint64_t)c->sym.id << 32 | c->sym.type;
+	h *= 0x9e3779b97f4a7c15;
+	return h >> 32;
+}
+
+static int
+coneq(Con *a, Con *b)
+{
+	return a->bits.i == b->bits.i && a->type == b->type
+		&& symeq(a->sym, b->sym);
+}
+
+static void
+conput(Con *con, int c)
+{
+	uint h;
+
+	for (h=conhash(&con[c]);; h++)
+		if (!contbl[h &= contbln-1])
+			break;
+	contbl[h] = c;
+}
+
 Ref
 newcon(Con *c0, Fn *fn)
 {
-	Con *c1;
-	int i;
+	uint h, n;
+	int c;
 
-	for (i=1; i<fn->ncon; i++) {
-		c1 = &fn->con[i];
-		if (c0->type == c1->type
-		&& symeq(c0->sym, c1->sym)
-		&& c0->bits.i == c1->bits.i)
-			return CON(i);
+	if (fn->ncon <= 8) {
+		for (c=1; c<fn->ncon; c++)
+			if (coneq(c0, &fn->con[c]))
+				return CON(c);
+	} else {
+		if (conidx == 0 || 2*(uint)fn->ncon >= contbln) {
+			for (n=64; n<=4*(uint)fn->ncon;)
+				n *= 2;
+			if (n > contblcap) {
+				free(contbl);
+				contbl = emalloc(n * sizeof contbl[0]);
+				contblcap = n;
+			} else
+				memset(contbl, 0, n * sizeof contbl[0]);
+			contbln = n;
+			conidx = 1;
+		}
+		for (; conidx<fn->ncon; conidx++)
+			conput(fn->con, conidx);
+		for (h=conhash(c0);; h++) {
+			c = contbl[h &= contbln-1];
+			if (!c)
+				break;
+			if (coneq(c0, &fn->con[c]))
+				return CON(c);
+		}
 	}
+	c = fn->ncon;
 	vgrow(&fn->con, ++fn->ncon);
-	fn->con[i] = *c0;
-	return CON(i);
+	fn->con[c] = *c0;
+	return CON(c);
 }
 
 Ref
 getcon(int64_t val, Fn *fn)
 {
-	int c;
-
-	for (c=1; c<fn->ncon; c++)
-		if (fn->con[c].type == CBits
-		&& fn->con[c].bits.i == val)
-			return CON(c);
-	vgrow(&fn->con, ++fn->ncon);
-	fn->con[c] = (Con){.type = CBits, .bits.i = val};
-	return CON(c);
+	return newcon(&(Con){.type = CBits, .bits.i = val}, fn);
 }
 
 int

@@ -116,7 +116,7 @@ enum {
 static char *
 rname(int r, int k)
 {
-	static char buf[4];
+	static THREAD char buf[4];
 
 	if (r == SP) {
 		assert(k == Kl);
@@ -549,7 +549,7 @@ arm64_emitfn(Fn *fn, FILE *out)
 		CMP(X)
 	#undef X
 	};
-	static int id0;
+	static THREAD int id0;
 	int s, n, c, lbl, *r;
 	uint64_t o;
 	Blk *b, *t;

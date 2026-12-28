@@ -228,7 +228,8 @@ isw1(Fn *fn, Ref r)
  *
  * needs use; breaks use
  */
-void
+/* returns 0 if it changed nothing */
+int
 narrowpars(Fn *fn)
 {
 	Blk *b;
@@ -245,7 +246,7 @@ narrowpars(Fn *fn)
 			break;
 		}
 	if (!loop)
-		return;
+		return 0;
 
 	b = fn->start;
 
@@ -256,7 +257,7 @@ narrowpars(Fn *fn)
 		npar++;
 	}
 	if (npar == 0)
-		return;
+		return 0;
 
 	nins = b->nins + npar;
 	ins = vnew(nins, sizeof ins[0], PFn);
@@ -282,6 +283,7 @@ narrowpars(Fn *fn)
 		}
 		*(i+npar) = ext;
 	}
+	return 1;
 }
 
 Ref
@@ -368,26 +370,10 @@ copyref(Fn *fn, Blk *b, Ins *i)
 	return R;
 }
 
-static int
-phieq(Phi *pa, Phi *pb)
-{
-	Ref r;
-	uint n;
-
-	assert(pa->narg == pb->narg);
-	for (n=0; n<pa->narg; n++) {
-		r = phiarg(pb, pa->blk[n]);
-		if (!req(pa->arg[n], r))
-			return 0;
-	}
-	return 1;
-}
-
 Ref
 phicopyref(Fn *fn, Blk *b, Phi *p)
 {
 	Blk *d, **s;
-	Phi *p1;
 	Ref r;
 	uint n, c;
 
@@ -402,13 +388,6 @@ phicopyref(Fn *fn, Blk *b, Phi *p)
 		}
 	if (n == p->narg)
 		return r;
-
-	/* same as a previous phi */
-	for (p1=b->phi; p1!=p; p1=p1->link) {
-		assert(p1);
-		if (phieq(p1, p))
-			return p1->to;
-	}
 
 	/* can be replaced by a
 	 * dominating jnz arg */
