@@ -870,6 +870,10 @@ void hdlayout(Fn *);
 /* ifopt.c */
 int ifconvert(Fn *fn);
 
+/* div.c */
+int isdivcon(Fn *, Ins *);
+void divcon(Fn *, Ins *, Ins **, uint *);
+
 /* simpl.c */
 void simpl(Fn *);
 

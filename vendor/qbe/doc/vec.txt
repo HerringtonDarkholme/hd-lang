@@ -78,9 +78,10 @@ aligned to the width.
 
 retval gives a further result before a ret, and each result after a call
 takes the next one; the classes and the order are the same on both sides.
-None may be left out before the last that is used. There are registers
-for 9 results of class w or l and 8 of s, d or v, the first included:
-rax, rdx, rcx, rsi, rdi, r8, r9, r10, r11, and xmm0 to xmm7.
+None may be left out before the last that is used.  Nine integers go in
+rax, rdx, rcx, rsi, rdi, r8, r9, r10 and r11, floats and vectors in xmm0
+and on, and integers past the ninth in xmm14 and down, the first result
+of the function included: up to 24 results, of which 15 are not integers.
 
   How it is done
   --------------
