@@ -14,7 +14,7 @@
 #   bash scripts/hd-profile.sh --stages    CI's: writes stages.profdata
 #                                  alone, of the stages as CI's Linux tests
 #                                  build them (.github/cargo-tests.toml).
-#                                  .github/workflows/stages-profile.yml keeps
+#                                  .github/workflows/test.yml keeps
 #                                  it for them.
 #
 # One profile serves every target, since the stages are the same Rust on each:
