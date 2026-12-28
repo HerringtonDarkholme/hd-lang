@@ -12,6 +12,9 @@ use std.time.minutes
 
 let JOBS: List[string] = ["1", "2", "4", "8"]
 
+# How the name of an entry starts whose kind is 15, the last collection of a program.
+let COLLECTED: string = "f"
+
 fn sample!(path: string) -> string $ FsRead:
     read_text!(checkout!().join("crates/hd_command/tests/cases/samples/$path")).expect(path)
 
@@ -105,7 +108,10 @@ it("builds the same programs on any number of threads", timeout=10minutes):
             assert(of == one, "$name, $jobs jobs")
         for (key, entry) in entries:
             # The records of a run hold its folder.
-            if !key.starts_with("$DEPFILES ") && !key.starts_with("$LINK "):
+            of_the_run := key.starts_with("$DEPFILES ") || key.starts_with("$LINK ")
+            # A program's collection is kept by the modules of its package.
+            of_the_modules := *jobs == "8" && key.starts_with("$COLLECTED ")
+            if !of_the_run && !of_the_modules:
                 assert(left.get(key) == .Some(entry), "the entry $key, $jobs jobs")
 
 # 256 structs that no two count alike: more functions that count a struct's fields than
