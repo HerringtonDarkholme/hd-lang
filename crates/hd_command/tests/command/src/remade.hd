@@ -85,14 +85,15 @@ impl Edited:
     pub fn build!(&self, files: List[(string, string)]) -> Made $ Env + FsRead + FsWrite + Process:
         built!(&self.given, files, self.args.clone(), self.jobs)
 
-    ## [`Edited.build`], whose module a build over an empty cache makes too.
+    ## [`Edited.build`], whose module a build makes too that has seen no part of the
+    ## package, only std.
     pub fn edit!(
         &mut self,
         files: List[(string, string)],
     ) -> Made $ Env + FsRead + FsWrite + Process + TestRunner:
         made := self.build!(files.clone())
         self.clean += 1
-        clean := self.given.apart!("clean${self.clean}")
+        clean := self.given.after_std!("clean${self.clean}")
         fresh := clean.builds!(self.args.clone())._0
         assert(made.wasm == fresh, "edit ${self.clean} does not give a clean build's module")
         for left in [clean.at.root, clean.at.cache]:

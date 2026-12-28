@@ -25,7 +25,7 @@ fn shared() -> &'static Shared {
             images: shared_folder("hd-shared-images"),
         };
         take_images(&shared.images);
-        prime(&shared, false);
+        prime(&shared, false, &[]);
         shared
     })
 }
@@ -50,8 +50,9 @@ fn take_images(images: &std::path::Path) {
 }
 
 /// Builds a small program into `shared` on every core, with its work counted
-/// or not. Whether that succeeds is for the tests to say.
-fn prime(shared: &Shared, counted: bool) {
+/// or not. `args` are more of the build's. Whether that succeeds is for the
+/// tests to say.
+fn prime(shared: &Shared, counted: bool, args: &[&str]) {
     let name = if counted { "prime-counted" } else { "prime" };
     let dir = hd_testkit::Scratch::new(env!("CARGO_TARGET_TMPDIR"), name);
     std::fs::create_dir_all(dir.join("src")).expect("dir");
@@ -72,8 +73,24 @@ fn prime(shared: &Shared, counted: bool) {
         .env_remove("HD_ENGINE")
         .current_dir(&dir)
         .arg("build")
+        .args(args)
         .output()
         .expect("run hd");
+}
+
+/// A store that has std's entries and those of one small program, which no test
+/// writes to: a clean build starts from a copy of it.
+///
+/// cost: two builds of a small program, whose images are there.
+fn std_objects() -> std::path::PathBuf {
+    let of = Shared {
+        objects: shared_folder("hd-std-objects"),
+        images: shared().images.clone(),
+    };
+    for args in [&[][..], &["--release", "--format", "wasm"]] {
+        prime(&of, false, args);
+    }
+    of.objects
 }
 
 /// Every core, as `HD_JOBS` takes it.
@@ -106,7 +123,7 @@ fn counted_images<P: AsRef<std::path::Path>>(cache: P) -> P {
     static COUNTED: std::sync::Once = std::sync::Once::new();
     let shared = shared();
     if cfg!(feature = "wasmtime") {
-        COUNTED.call_once(|| prime(shared, true));
+        COUNTED.call_once(|| prime(shared, true, &[]));
     }
     shared_images(cache)
 }
