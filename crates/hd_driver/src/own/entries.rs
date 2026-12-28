@@ -47,8 +47,7 @@ use crate::tir::Body;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{Hash128, StableHasher, StageResult};
 use hd_cache::EntryKind;
-use hd_types::TyList;
-use hd_types::wire::Tables;
+use hd_types::wire::Told;
 
 use super::super::opt_answers::opt;
 use super::super::own_answers::Decided;
@@ -171,7 +170,7 @@ impl Run<'_> {
     pub(super) fn stale(&self, p: &ProgramTables, what: &str, n: Node) {
         let text = format!(
             "the stored {what} of `{}` differs from making it again: a read it made is not in its record",
-            self.names().path(n.0)
+            self.names().path(n.def)
         );
         lock(&p.bodies.own_error).get_or_insert(text);
     }
@@ -179,24 +178,16 @@ impl Run<'_> {
     /// The key of the owned form of `wire`, a body written for `n`: the body
     /// itself, and what the passes are told of its item.
     fn written_key(&self, env: &Env<'_>, n: Node, wire: &[u8]) -> Hash128 {
-        let mut k = StableHasher::new("owned-written-body-v4");
+        let mut k = StableHasher::new("owned-written-body-v5");
         self.hash_run_settings(&mut k);
-        k.u8(u8::from(env.entry_root(n.0)));
-        let source = self.lazy_body(env.p, n.0);
+        k.u8(u8::from(env.entry_root(n.def)));
+        let source = self.lazy_body(env.p, n.def);
         let package = (source.and_then(|b| b.wire.as_ref()))
             .map(|(m, ..)| usize::from(self.table.modules[*m].package));
         k.u8(u8::from(package.is_some_and(|at| self.fetched[at])));
         k.len(wire.len());
         k.bytes(wire);
-        let args = if n.1 == TyList::EMPTY {
-            &[]
-        } else {
-            self.pool.list_items(n.1)
-        };
-        k.len(args.len());
-        for &ty in args {
-            k.hash(self.type_content(ty));
-        }
+        k.hash(n.id);
         k.finish()
     }
 }
@@ -226,10 +217,9 @@ impl Env<'_> {
     }
 
     /// Keeps what a stage found of some instances, each with what that read.
-    pub(crate) fn keep_effects(&self, r: &mut Reader<'_>, t: &Tables) -> Option<()> {
+    pub(crate) fn keep_effects(&self, r: &mut Reader<'_>, told: &mut Told) -> Option<()> {
         let run = self.run;
-        for _ in 0..r.count() {
-            let node = (t.def(r.u32())?, t.list(r.u32())?);
+        for node in run.learn_nodes(r, told)? {
             let (key, calls, does) = (r.hash(), r.blob(), r.blob());
             let reads = run.reads_with_decls(self.p, &[node], self.p.copies.reads(r.blob()), &[]);
             let Some(reads) = reads.filter(|_| r.ok()) else {
@@ -302,7 +292,7 @@ impl Env<'_> {
         };
         let owned = Owned {
             node: n,
-            made: Ok(KeptBody::stored(n.0, wire)?),
+            made: Ok(KeptBody::stored(n.def, wire)?),
         };
         Some(KeptAlone {
             owned,
@@ -334,7 +324,7 @@ impl Env<'_> {
 
     /// The job of [`Env::own_alone`]: what the passes made of node `n`.
     fn alone_job(&self, n: Node) -> StageResult<Option<Alone>> {
-        self.instance_job(n, true, |r, told| self.read_owned(n.0, r, told))
+        self.instance_job(n, true, |r, told| self.read_owned(n.def, r, told))
     }
 
     /// Inlines and owns node `n` in one job, as a dev build does, whose passes
@@ -356,7 +346,7 @@ impl Env<'_> {
         run.count_owned(n);
         {
             let mut counters = lock(&run.counters);
-            counters.instances_built += usize::from(n.1 != TyList::EMPTY);
+            counters.instances_built += usize::from(n.generic);
             if run.gates.runs(Step::VerifyElaborated) {
                 counters.elaborated_verified += usize::from(made.is_ok());
             }
@@ -421,7 +411,7 @@ impl Env<'_> {
             reads,
         } = made;
         if let Some(key) = key {
-            (lock(&run.counters).bodies_inlined).push(run.names().path(n.0));
+            (lock(&run.counters).bodies_inlined).push(run.names().path(n.def));
             let told = run.tell_inlined(hash, &facts);
             let made = Keeping {
                 key,
@@ -554,7 +544,7 @@ impl Env<'_> {
             return None;
         }
         let mut wires = entry.bodies.iter();
-        let mut body = |n: Node| KeptBody::stored(n.0, wires.next()?);
+        let mut body = |n: Node| KeptBody::stored(n.def, wires.next()?);
         let mut out = Vec::with_capacity(members.len());
         for &n in members {
             let (hash, summary) = (r.hash(), Summary::read(&mut r));
@@ -584,10 +574,10 @@ impl Env<'_> {
             Form::Stored(wire) => wire,
         };
         if count {
-            let path = self.run.names().path(n.0);
+            let path = self.run.names().path(n.def);
             lock(&self.run.counters).inlined_decoded.push(path);
         }
-        Body::of(n.0, &wire).or_else(|| Some(self.inlined_instance(n).ok()??.body))
+        Body::of(n.def, &wire).or_else(|| Some(self.inlined_instance(n).ok()??.body))
     }
 
     /// The owned form that an earlier build kept of `wire`, a body written
@@ -599,7 +589,7 @@ impl Env<'_> {
         let kept = run.fetch(EntryKind::Owned, key).and_then(|sections| {
             let Entry { told, bodies, .. } = self.entry(sections)?;
             let [owned] = <[_; 1]>::try_from(bodies).ok()?;
-            Some((KeptBody::stored(node.0, &owned)?, [owned, told]))
+            Some((KeptBody::stored(node.def, &owned)?, [owned, told]))
         });
         run.count_lookup(EntryKind::Owned, kept.is_some());
         if let Some((body, _)) = &kept {
@@ -633,7 +623,7 @@ impl Env<'_> {
     ) -> Option<KeptBody> {
         let (run, p) = (self.run, self.p);
         p.keep_scans(at.node, scans);
-        let body = Body::of(at.node.0, wire)?;
+        let body = Body::of(at.node.def, wire)?;
         if let Some(kept) = &at.kept {
             // A form made again to be compared is no work the build needed,
             // so it is not counted.

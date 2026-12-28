@@ -195,9 +195,8 @@ impl Env<'_> {
                     walking.reached(&facts, w);
                     // Its order among them, and what the key of its
                     // component's entry holds of it.
-                    let name = self.name(n);
-                    w.hash(name.id);
-                    if let Some(key) = opt(name.key, w) {
+                    w.hash(n.id);
+                    if let Some(key) = opt(self.name(n).key, w) {
                         w.hash(key);
                     }
                     w.hash(hash);
@@ -256,7 +255,7 @@ impl Env<'_> {
     /// Makes and owns node `n`'s body with no walk: in a dev build, kept at
     /// `key`, or one that no walk reaches.
     pub(super) fn make_alone(&self, n: Node, key: Option<Hash128>) -> Reached {
-        if self.collection_writes(n.0) {
+        if self.collection_writes(n.def) {
             return Reached::Elsewhere;
         }
         let made = if self.run.summaries.is_some() {

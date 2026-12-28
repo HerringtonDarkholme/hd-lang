@@ -29,7 +29,7 @@ fn built_packages(text: &str, packages: &Packages<'_>, goal: &Goal) -> Output {
 
 #[test]
 fn uncalled_fixture_bodies_keep_origins_and_notes_on_warm_builds() {
-    let source = "fn f(x: i32) -> i32:\n    x + 7\nfn unused[T](x: T) -> T:\n    x\n";
+    let source = include_str!("fixture_roots.hd");
     let goal = Goal::Fixture {
         modules: vec!["main".into()],
     };

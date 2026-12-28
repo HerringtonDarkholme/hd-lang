@@ -1,0 +1,218 @@
+## The instances that a stage and the driver name to each other: an item at its
+## type arguments. A message names one by the hash that keys its forms in the
+## store (`pkg.program.stored`), after the row of each that its reader was not
+## told of: the item's path, and the arguments with their tables. So the driver
+## keeps what it holds of an instance by its name, and reads no type.
+##
+## A row names its deep types by hash (`pkg.types.wire.Deep`), so it means the
+## same in every stage and every build. rustc names a definition across crates
+## and sessions by its `DefPathHash` so, and Bazel's remote execution sends a
+## worker the inputs that it lacks after their digests.
+##
+## Cost: a hash for each distinct type and instance, one row written or read for
+## each instance in a stage's life, and sixteen bytes for each name.
+use std.collections.Set
+use pkg.hash.xxh3.Hash128
+use pkg.mono.keys.{Canons, canons}
+use pkg.types.intern.{NONE, Paths}
+use pkg.types.pool.{EMPTY_LIST, Pool}
+use pkg.types.wire.{
+    Deep,
+    Reader,
+    Writer,
+    learn_rows,
+    read_sharing,
+    reader,
+    table_writer,
+    tell_rows,
+    writer,
+}
+
+struct Row:
+    id: Hash128
+    ## The segments of the item's path, its package's first.
+    item: List[u8]
+    ## Tables and the row of the arguments; empty for none.
+    args: List[u8]
+
+pub struct Instances:
+    pool: *mut Pool
+    paths: *mut Paths
+    deep: *mut Deep
+    pub canons: Canons = canons()
+    ids: Map[(u32, u32), Hash128] = {}
+    at: Map[Hash128, (u32, u32)] = {}
+    # Those whose rows the other side has.
+    told: Set[Hash128] = Set::new()
+
+pub fn instances(pool: *mut Pool, paths: *mut Paths, deep: *mut Deep) -> Instances:
+    Instances { pool, paths, deep }
+
+impl Instances:
+    ## The name of the instance of `def` at `args`.
+    pub fn id(&mut self, def: u32, args: u32) -> Hash128:
+        match self.ids.get(&(def, args)):
+            .Some(id) => return *id
+            .None => pass
+        id := self.canons.instance_key(&*self.pool, &*self.paths, def, .Body(0), args)
+        self.ids[(def, args)] = id
+        self.at[id] = (def, args)
+        id
+
+    ## Names `nodes` in `out`: the rows of the deep types and of the instances
+    ## that its reader lacks, then a count and the names. False, with nothing
+    ## written, where the arguments of one have no wire form.
+    pub fn tell(&mut self, nodes: &List[(u32, u32)], out: &mut Writer) -> bool:
+        let mut names: List[Hash128] = List::with_capacity(nodes.len())
+        let mut fresh: List[Row] = []
+        for (def, args) in nodes:
+            id := self.id(def, args)
+            names.push(id)
+            if !self.told.insert(id):
+                continue
+            match self.row(id, def, args):
+                .Some(row) => fresh.push(row)
+                .None =>
+                    _ := self.told.remove(&id)
+                    for row in &fresh:
+                        _ := self.told.remove(&row.id)
+                    return false
+        tell_rows(self.deep, out)
+        out.len(fresh.len())
+        for row in fresh:
+            out.hash(row.id)
+            out.take_blob(row.item)
+            out.take_blob(row.args)
+        out.len(names.len())
+        for id in &names:
+            out.hash(*id)
+        true
+
+    ## Whether the arguments of `node` have a wire form, so that it can be named.
+    pub fn has_row(&mut self, node: (u32, u32)) -> bool:
+        id := self.id(node._0, node._1)
+        self.told.contains(&id) || self.row(id, node._0, node._1).is_some()
+
+    fn row(&self, id: Hash128, def: u32, args: u32) -> Row?:
+        paths := &*self.paths
+        let mut above: List[u32] = []
+        let at = def
+        while at != NONE:
+            above.push(at)
+            at = paths.parent(at)
+        let mut item = writer()
+        while true:
+            let .Some(at) = above.pop() else:
+                break
+            item.u8(paths.kind(at))
+            item.str(paths.segment(at))
+        if args == EMPTY_LIST:
+            return .Some(Row { id, item: item.bytes, args: [] })
+        let mut tables = table_writer()
+        tables.sharing(self.deep)
+        list := tables.list(&*self.pool, paths, args)?
+        let mut out = writer()
+        tables.write(paths, &mut out)
+        out.u32(list)
+        .Some(Row { id, item: item.bytes, args: out.bytes })
+
+    ## The instances that [`Instances.tell`] named in a message; `.None` where
+    ## they do not read.
+    pub fn learn(&mut self, r: &mut Reader) -> List[(u32, u32)]?:
+        learn_rows(self.deep, r)
+        for _ in 0..r.count():
+            id := r.hash()
+            let mut item = reader(r.blob())
+            args := r.blob()
+            _ := self.told.insert(id)
+            if self.at.contains_key(&id):
+                continue
+            node := self.read(&mut item, args)?
+            self.at[id] = node
+            self.ids[node] = id
+        let mut out: List[(u32, u32)] = []
+        for _ in 0..r.count():
+            id := r.hash()
+            out.push(*self.at.get(&id)?)
+        if r.ok(): .Some(out) else: .None
+
+    fn read(&self, item: &mut Reader, args: List[u8]) -> (u32, u32)?:
+        let (mut pool, mut paths) = (self.pool, self.paths)
+        let def = NONE
+        while item.ok() && !item.at_end():
+            kind := item.u8()
+            def = paths.intern(def, kind, item.str())
+        if !item.ok() || def == NONE:
+            return .None
+        if args.is_empty():
+            return .Some((def, EMPTY_LIST))
+        let mut r = reader(args)
+        t := read_sharing(&mut r, &mut *pool, &mut *paths, self.deep)?
+        list := t.list(r.u32())?
+        if r.ok(): .Some((def, list)) else: .None
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.types.pool.{I32, new_pool}
+    use pkg.types.wire.deep_alone
+
+    # Two programs that talk, whose rows of deep types are one's.
+    fn side(deep: (*mut Deep)?) -> Instances:
+        instances(box(new_pool()), box(Paths::new()), deep.unwrap_or_else(deep_alone))
+
+    # `f` at a type nested `n` deep, in `on`.
+    fn nested(on: &mut Instances, n: usize) -> (u32, u32):
+        let (mut pool, mut paths) = (on.pool, on.paths)
+        list := paths.item("std", "list", "List")
+        let t = u32(I32)
+        for _ in 0..n:
+            t = pool.intern_ty(&.Adt(.Declared(list), pool.list(&[t])))
+        args := if n == 0: EMPTY_LIST else: pool.list(&[t])
+        (paths.item("app", "main.inner", "f"), args)
+
+    it("tells the row of an instance once, and names it from then on"):
+        let (mut a, mut b) = (side(.None), side(.None))
+        # An item that only the reader's table begins with.
+        let mut paths = b.paths
+        _ := paths.item("app", "main", "other")
+        nodes := [nested(&mut a, 0), nested(&mut a, 3), nested(&mut a, 0)]
+        let mut sizes: List[usize] = []
+        for _ in 0..2:
+            let mut w = writer()
+            assert(a.tell(&nodes, &mut w))
+            sizes.push(w.bytes.len())
+            let mut r = reader(w.bytes)
+            read := b.learn(&mut r).unwrap()
+            assert(r.at_end())
+            assert_equal(read, [nested(&mut b, 0), nested(&mut b, 3), nested(&mut b, 0)])
+        assert_equal(sizes[1], 12 + 3 * 16)
+        # The other side has them too, and names them back.
+        let mut w = writer()
+        assert(b.tell(&[nested(&mut b, 3)], &mut w))
+        assert_equal(w.bytes.len(), 12 + 16)
+        assert_equal(a.learn(&mut reader(w.bytes)).unwrap(), [nested(&mut a, 3)])
+
+    it("tells a nest of types level by level"):
+        told := fn(n: usize) -> usize:
+            let (mut a, mut b) = (side(.None), side(.None))
+            let mut sent: usize = 0
+            for k in 1..=n:
+                node := nested(&mut a, k)
+                let mut w = writer()
+                assert(a.tell(&[node], &mut w))
+                sent += w.bytes.len()
+                read := b.learn(&mut reader(w.bytes)).unwrap()
+                assert_equal(read, [nested(&mut b, k)])
+            sent
+        # cost: linear in the nest.
+        assert(told(256) < 5 * told(64))
+
+    it("reads nothing of a name that no row came with"):
+        let (mut a, mut b) = (side(.None), side(.None))
+        let mut w = writer()
+        w.len(0)
+        w.len(0)
+        w.len(1)
+        node := nested(&mut a, 1)
+        w.hash(a.id(node._0, node._1))
+        assert(b.learn(&mut reader(w.bytes)).is_none())

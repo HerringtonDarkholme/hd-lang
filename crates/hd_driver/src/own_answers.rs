@@ -10,7 +10,6 @@
 use crate::tir::Body;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, NotImplemented, Stage, StageResult};
-use hd_types::TyList;
 use hd_types::wire::Told;
 
 use super::Env;
@@ -20,10 +19,10 @@ use super::own::Node;
 use super::own::reads::{Kind, Reads};
 use super::own::recorded::Summary;
 
-/// A body for the ownership passes: instance `(body.item, args)`.
+/// A body for the ownership passes, that of instance `node`.
 pub(super) struct Member {
     pub(super) body: Body,
-    pub(super) args: TyList,
+    pub(super) node: Node,
     /// Whether the walk before found that it writes nothing a caller reaches,
     /// which the passes must keep so.
     pub(super) silent: bool,
@@ -62,12 +61,12 @@ impl Env<'_> {
         let write = |_: &Body, w: &mut Message<'_>| {
             w.u8(opt_stage::OWN);
             w.u8(u8::from(recursive));
-            w.len_of(members);
+            let nodes: Vec<Node> = members.iter().map(|m| m.node).collect();
+            w.nodes(self.run, &nodes);
             for m in members {
                 w.u8(u8::from(self.entry_root(m.body.item)));
                 w.u8(u8::from(m.silent));
                 w.body(self.run, &m.body);
-                self.write_list(m.args, w);
             }
         };
         let read = |r: &mut Reader<'_>, told: &mut Told, read| {
@@ -173,7 +172,7 @@ impl Env<'_> {
         let settled = self.settled(node);
         w.u8(u8::from(settled));
         // The construction of a suspension does not do what its poll does.
-        if !self.run.summarizes() || self.suspends(node.0) {
+        if !self.run.summarizes() || self.suspends(node.def) {
             w.u8(0);
         } else {
             self.write_memory(node, w, reads);
@@ -185,15 +184,14 @@ impl Env<'_> {
         }
     }
 
-    /// The answer to a question about the summaries of several callees, a
-    /// count and their rows: each after what it read, so a job that reads one
+    /// The answer to a question about the summaries of several callees: each after what it read, so a job that reads one
     /// depends on no other.
     pub(super) fn summaries_answer(&self, bytes: &[u8], told: &mut Told) -> Option<Vec<u8>> {
         let r = &mut Reader::new(bytes);
-        let t = self.read_told(r, told)?;
+        self.read_told(r, told)?;
+        let nodes = self.run.learn_nodes(r, told)?;
         let mut w = Message::new(told);
-        for _ in 0..r.count() {
-            let node = (t.def(r.u32())?, t.list(r.u32())?);
+        for node in nodes {
             let (mut words, mut reads) = (Writer::default(), Reads::default());
             self.summary_words(node, &mut words, &mut reads);
             w.blob(reads.rows());

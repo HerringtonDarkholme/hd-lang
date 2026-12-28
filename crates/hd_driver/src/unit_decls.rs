@@ -10,17 +10,9 @@
 //! they give. This gives the jobs the modules' bytes and answers by path
 //! hash. A key's part is then one probe per declaration it names.
 
-use crate::iface::Names;
-use hd_base::sharded::Memo;
 use hd_base::wire::Reader;
-use hd_base::{
-    DefId, Hash128, HashMap, NotImplemented, PathId, SliceSort as _, StableHasher, Stage,
-    StageResult,
-};
+use hd_base::{Hash128, HashMap, NotImplemented, SliceSort as _, StableHasher, Stage, StageResult};
 use hd_cache::EntryKind;
-use hd_types::part_sets::PartSets;
-use hd_types::{InternPool, Ty};
-use std::sync::Arc;
 
 use super::{Env, ItemSource};
 
@@ -33,9 +25,6 @@ pub(crate) struct Decls {
     /// The type rows the fingerprints wrote, the graph's encoding work: none
     /// for hashes that an earlier build kept.
     pub(crate) rows: usize,
-    /// Each type's declarations at any depth ([`TypeDefs`]), memoized for
-    /// the run over every body's and unit's types.
-    type_defs: TypeDefs,
 }
 
 /// Divides `sources` into at most `parts` runs of about as many bytes each.
@@ -112,11 +101,7 @@ impl Decls {
     fn read(bytes: &[u8]) -> Option<Self> {
         let mut r = Reader::new(bytes);
         let deep = (0..r.count()).map(|_| (r.hash(), r.hash())).collect();
-        (r.ok() && r.at_end()).then(|| Decls {
-            deep,
-            rows: 0,
-            type_defs: TypeDefs::default(),
-        })
+        (r.ok() && r.at_end()).then_some(Decls { deep, rows: 0 })
     }
 
     /// Each declaration, by path hash, with its deep hash.
@@ -125,22 +110,14 @@ impl Decls {
     }
 
     /// The declarations among `paths`, stable path hashes that hold
-    /// each one's ancestors already (a wire form's path table does), and
-    /// those `tys` name with their ancestors: each one the program declares, by path hash and deep hash, in path
-    /// order, the rows a stored owned form records of what its passes
-    /// read (#3342). Cost: one probe per path named and per ancestor of a
-    /// type's declaration.
-    pub(crate) fn rows(
-        &self,
-        names: &Names<'_>,
-        paths: impl IntoIterator<Item = Hash128>,
-        tys: &[Ty],
-    ) -> Vec<(Hash128, Hash128)> {
-        let mut all: Vec<Hash128> = paths.into_iter().collect();
-        self.ancestors(names, tys, |path| all.push(path));
-        all.sort_stable_by_key(|h| h.0);
-        all.dedup();
-        all.into_iter()
+    /// each one's ancestors already (a wire form's path table does): each one
+    /// the program declares, by path hash and deep hash, in path order, the
+    /// rows a stored owned form records of what its passes read (#3342). Cost:
+    /// one probe per path named.
+    pub(crate) fn rows(&self, mut paths: Vec<Hash128>) -> Vec<(Hash128, Hash128)> {
+        paths.sort_stable_by_key(|h| h.0);
+        paths.dedup();
+        (paths.into_iter())
             .filter_map(|path| Some((path, self.deep_at(path)?)))
             .collect()
     }
@@ -149,57 +126,5 @@ impl Decls {
     /// program declares one.
     pub(crate) fn deep_at(&self, path: Hash128) -> Option<Hash128> {
         self.deep.get(&path).copied()
-    }
-
-    /// Gives `each` the path hash of every declaration `tys` name and of its
-    /// ancestors, each once.
-    fn ancestors(&self, names: &Names<'_>, tys: &[Ty], mut each: impl FnMut(Hash128)) {
-        let mut seen = hd_base::HashSet::default();
-        for d in self.type_defs.of(names.pool, tys) {
-            let mut p = PathId::from_raw(d.raw());
-            while p.get().is_some() && seen.insert(p) {
-                each(names.paths.hash(p));
-                p = names.paths.parent(p);
-            }
-        }
-    }
-}
-
-/// Each interned type's declarations at any depth: its own, its
-/// arguments', an opaque result's function, an associated type and its
-/// trait, a trait value's bindings. One [`PartSets`] for the run, so the
-/// types of all the bodies and units of a program cost one visit per
-/// distinct type, where a walk per body visited a type nested n deep n
-/// times for each body that names it (#3342). rustc's `EncodeContext`
-/// shares a type's encoding by its interned id within its output, as
-/// this shares a type's declarations within a run.
-/// Each type's set is kept in shards by type (`hd_base::sharded`), so
-/// the link's threads read the sets made before without waiting on each
-/// other; a type no thread asked about yet takes the whole memo's lock.
-/// Cost: [`PartSets`], then per call a merge of the sets `tys` name.
-struct TypeDefs(Memo<Ty, Arc<[DefId]>, PartSets>);
-
-impl Default for TypeDefs {
-    fn default() -> Self {
-        TypeDefs(Memo::new(crate::sched::map_width()))
-    }
-}
-
-impl TypeDefs {
-    /// The declarations `tys` name, at any depth, each once, by id.
-    fn of(&self, pool: &InternPool, tys: &[Ty]) -> Vec<DefId> {
-        let mut out = Vec::new();
-        for &t in tys {
-            let set = self.0.get(t, u64::from(t.0), |sets| {
-                let before = sets.made();
-                let set = sets.of(pool, t);
-                crate::work::type_def_visits(sets.made() - before);
-                set
-            });
-            out.extend_from_slice(&set);
-        }
-        out.sort_stable_by_key(|d| d.raw());
-        out.dedup();
-        out
     }
 }

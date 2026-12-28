@@ -3,7 +3,7 @@
 use pkg.cache.files.{Disk, Done, Window}
 use pkg.cache.key.Key
 use pkg.cache.pack.in_memory
-use pkg.cache.store.{Put, Store, open_store}
+use pkg.cache.store.{Found, Put, Store, open_store}
 use pkg.cache.testing.{
     Counts,
     Process,
@@ -22,6 +22,7 @@ use std.ops.Range
 use std.path.Path
 use std.task.join
 use std.testing.{assert, assert_equal}
+use std.time.Clock
 
 # The packs on the disk.
 fn packs!() -> usize $ FsRead:
@@ -262,6 +263,79 @@ tests:
         run!(.None)
         run!(.None)
         assert_equal(there!(), [2, 3])
+
+    fn recording() -> *mut Store $ Clock:
+        open_store("obj", Window::new(), .Some(Hash128 { lo: 9, hi: 9 }))
+
+    # How many places the next run of the command has.
+    fn places!(w: *mut World) -> usize:
+        w.run!(fn!():
+            recording().recorded_places!().map(fn(rows): rows.len()).unwrap_or(0)
+        )
+
+    it("a run that makes nothing leaves the places of what it did not need"):
+        w := world()
+        run := fn!(linked: usize?, reads: Range[usize], made: Range[usize]) -> void:
+            w.run!(fn!():
+                store := recording()
+                for n in linked:
+                    _ := store.get!(program(n))
+                assert_equal(found!(store, reads), reads.end - reads.start)
+                if made.end > 0:
+                    store.put!(puts(made)).unwrap()
+                store.write_record!()
+                store.finish!().unwrap()
+            )
+        w.run!(fn!():
+            store := recording()
+            linked := in_memory(box(content(1)))
+            store.put!([puts(0..60)..., Put { key: program(1), content: linked }]).unwrap()
+            store.write_record!()
+        )
+        assert_equal(places!(w), 61)
+        # An unchanged program, and one that needs a few.
+        run!(.Some(1), 0..0, 0..0)
+        run!(.None, 0..7, 0..0)
+        assert_equal(places!(w), 61)
+        # An edit: only what it used and made, and the last program.
+        run!(.None, 0..20, 60..62)
+        assert_equal(places!(w), 23)
+
+    it("a host that finds entries by itself tells which it used"):
+        w := world()
+        w.run!(fn!(): publish!(0..30)).unwrap()
+        w.run!(fn!():
+            store := recording()
+            assert_equal(found!(store, 0..20), 20)
+            store.write_record!()
+        )
+        # What a run of the command does two hours later, by the index alone
+        # or with the rows 0, 9 and 11 found by the host.
+        w.wait!(7200)
+        w.run!(fn!():
+            store := recording()
+            rows := store.recorded_places!().unwrap()
+            assert_equal(rows.len(), 20)
+            for i in [0, 9, 11]:
+                place := rows.place(i).unwrap()
+                pack := store.open_pack!(place.pack).unwrap()
+                assert_equal(store.read!(Found { place, pack }).is_some(), true)
+            store.saw([1, 0b1010])
+            store.put!(puts(30..31)).unwrap()
+            store.write_record!()
+            store.finish!().unwrap()
+        )
+        w.run!(fn!():
+            store := recording()
+            rows := store.recorded_places!().unwrap()
+            assert_equal(rows.len(), 4)
+            # Each has the time of its last use, in the record and the index.
+            start := rows.place(0).unwrap().used
+            for i in 0..rows.len():
+                assert_equal(rows.place(i).unwrap().used, start)
+                assert_equal(store.reader.locate!(rows.key(i).unwrap()).unwrap().used, start)
+            assert(store.open_pack!(Hash128 { lo: 1, hi: 1 }).is_none())
+        )
 
     it("a large entry has a pack of its own, which goes when it is replaced"):
         w := world()

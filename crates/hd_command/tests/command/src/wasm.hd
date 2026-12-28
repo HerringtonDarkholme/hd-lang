@@ -1,5 +1,5 @@
-## The parts of a Wasm module that the tests of `hd` look at, and modules made
-## by hand.
+## The parts of a Wasm module that the tests of `hd` look at, and two modules
+## made by hand.
 
 use std.collections.Set
 use std.testing.assert_equal

@@ -24,7 +24,6 @@ use crate::opt::steps::Step;
 use crate::tir::Body;
 use hd_base::HashMap;
 use hd_base::{DefId, Hash128, NotImplemented, StableHasher, Stage, StageResult};
-use hd_types::{Ty, TyList};
 
 use self::kept::{KeptBody, Named};
 use self::reads::{Kind, Reads};
@@ -32,10 +31,11 @@ use self::recorded::{Fact, Summaries};
 use super::own_answers::{Decided, Member};
 use super::{Env, LazyBody, ProgramTables, Run, lock};
 
-mod deep;
+pub(super) mod deep;
 pub(super) mod entries;
 pub(super) mod kept;
 pub(super) mod names;
+pub(super) mod nodes;
 pub(crate) mod reads;
 pub(crate) mod recorded;
 mod rounds;
@@ -60,10 +60,7 @@ pub(super) fn count_report_label() -> String {
     COPY_LABEL.with(|l| l.borrow().clone())
 }
 
-/// An instance the summaries describe: an item and its type arguments as
-/// collection keys them (`pkg.program.build.Build.node`). A non-generic item's, and
-/// a generic item's own body's, has none.
-pub(super) type Node = (DefId, TyList);
+pub(super) use nodes::Node;
 
 /// What inlining makes of an instance: its body, with a hash that covers all
 /// it read, and what the walk reads of it.
@@ -75,10 +72,11 @@ pub(super) struct Expanded {
     pub(super) reads: Reads,
 }
 
-/// The `own` view's line for `body`'s summary in `all`, as the stage wrote it
-/// (`pkg.program.job`): empty for a body the passes did not own.
-pub(super) fn summary_line(body: &Body, all: &Summaries) -> String {
-    let view = all.get((body.item, TyList::EMPTY), Fact::View);
+/// The `own` view's line for the summary of `node`, an item's own body, in
+/// `all`, as the stage wrote it (`pkg.program.job`): empty for a body the
+/// passes did not own.
+pub(super) fn summary_line(node: Node, all: &Summaries) -> String {
+    let view = all.get(node, Fact::View);
     String::from_utf8_lossy(&view.unwrap_or_default()).into_owned()
 }
 
@@ -104,11 +102,11 @@ impl Env<'_> {
 impl Env<'_> {
     /// A lifted generic local function's own body shows as `path#k` in
     /// the own and WAT views.
-    fn render_lifted(&self, (def, args): Node, owned: &Body) {
-        let lifted = lock(&self.run.lifted).get(&(def, args)).cloned();
+    fn render_lifted(&self, node: Node, owned: &Body) {
+        let lifted = lock(&self.run.lifted).get(&node).cloned();
         for k in lifted.unwrap_or_default() {
             let k = u16::try_from(k).unwrap_or(u16::MAX);
-            self.run.render_own(self.p, def, k, owned);
+            self.run.render_own(self.p, node.def, k, owned);
         }
     }
 
@@ -123,11 +121,11 @@ impl Env<'_> {
     /// [`Env::fold_and_inline`]'s.
     pub(super) fn inlined_instance(&self, node: Node) -> StageResult<Option<Expanded>> {
         let _span = super::phase("collect: inline");
-        if self.collection_writes(node.0) {
+        if self.collection_writes(node.def) {
             return Ok(None);
         }
         let made = self.fold_and_inline(node)?;
-        if made.is_some() && node.1 != TyList::EMPTY {
+        if made.is_some() && node.generic {
             lock(&self.run.counters).instances_built += 1;
         }
         Ok(made)
@@ -206,7 +204,7 @@ impl Env<'_> {
             given.push(Member {
                 silent: run.summarizes() && !writes,
                 body,
-                args: n.1,
+                node: n,
             });
         }
         let made = self.own_in_stage(&given, recursive, reads)?;
@@ -227,14 +225,14 @@ impl Env<'_> {
     /// Whether what the summary of instance `node` says is final: it has none,
     /// as a declaration with no body never does, or its component is owned.
     pub(super) fn settled(&self, node: Node) -> bool {
-        if !self.has_body(node.0) {
+        if !self.has_body(node.def) {
             return true;
         }
-        if node.1 == TyList::EMPTY {
-            // How far the walk came is no input of the body that asks.
-            (self.run.lazy_body(self.p, node.0)).is_some_and(|b| b.owned.get().is_some())
-        } else {
+        if node.generic {
             lock(&self.run.instances).contains_key(&node)
+        } else {
+            // How far the walk came is no input of the body that asks.
+            (self.run.lazy_body(self.p, node.def)).is_some_and(|b| b.owned.get().is_some())
         }
     }
 }
@@ -288,11 +286,6 @@ impl Run<'_> {
         k.hash(self.decided.settings);
     }
 
-    /// What `t` is across builds ([`hd_types::content`]).
-    pub(super) fn type_content(&self, t: Ty) -> Hash128 {
-        lock(&self.type_contents).hash((&self.pool, &self.paths, &self.syms), t)
-    }
-
     /// The stable hashes of the paths inlined body `form` names: its
     /// stored bytes' tables, or those its encoding writes. `None` when the
     /// bytes do not read.
@@ -313,7 +306,7 @@ impl Run<'_> {
         *lazy.decls.get_or_init(|| {
             let (_, entry, at) = lazy.wire.as_ref()?;
             let paths = crate::tir::body::path_hashes(entry.get(at.clone())?)?;
-            let rows = self.decls(p).rows(&self.names(), paths, &[]);
+            let rows = self.decls(p).rows(paths);
             let mut k = StableHasher::new("body-declarations-v1");
             k.len(rows.len());
             for (path, deep) in rows {
@@ -326,23 +319,23 @@ impl Run<'_> {
 
     /// Counts that the passes own node `n`.
     fn count_owned(&self, n: Node) {
-        let path = self.names().path(n.0);
+        let path = self.names().path(n.def);
         let mut counters = lock(&self.counters);
-        let owned = if n.1 == TyList::EMPTY {
-            &mut counters.bodies_owned
-        } else {
+        let owned = if n.generic {
             &mut counters.instances_owned
+        } else {
+            &mut counters.bodies_owned
         };
         owned.push(path);
     }
 
     /// Whether node `n` is owned, or has no body to own.
     fn is_owned(&self, p: &ProgramTables, n: Node) -> bool {
-        if n.1 == TyList::EMPTY {
-            self.lazy_body(p, n.0)
-                .is_none_or(|b| b.owned.get().is_some())
-        } else {
+        if n.generic {
             lock(&self.instances).contains_key(&n)
+        } else {
+            self.lazy_body(p, n.def)
+                .is_none_or(|b| b.owned.get().is_some())
         }
     }
 
@@ -386,10 +379,10 @@ impl Run<'_> {
     /// instance's for collection, an item's own in its lazy body.
     fn keep_owned(&self, p: &ProgramTables, owned: Owned) {
         let Owned { node, made } = owned;
-        if node.1 != TyList::EMPTY {
+        if node.generic {
             let made = made.map(|body| Some(Arc::new(body)));
             lock(&self.instances).insert(node, made);
-        } else if let Some(lazy) = self.lazy_body(p, node.0) {
+        } else if let Some(lazy) = self.lazy_body(p, node.def) {
             // Two walks may own one body, and make the same of it.
             let _ = lazy.owned.set(made);
         }
@@ -397,7 +390,7 @@ impl Run<'_> {
 
     /// Notes that instance `n` has no body.
     fn keep_bodiless(&self, n: Node) {
-        if n.1 != TyList::EMPTY {
+        if n.generic {
             lock(&self.instances).insert(n, Ok(None));
         }
     }

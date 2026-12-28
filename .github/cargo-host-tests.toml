@@ -14,3 +14,11 @@ opt-level = 1
 
 [profile.release.package.hd_testkit]
 opt-level = 1
+
+# On Windows that build takes 318 s from its last library to its end, where
+# macOS takes 57 s for the same test programs; the libraries before them took
+# 103 s and 128 s (run 52182999334, 2026-12-27). What differs is the linker,
+# so this one is LLVM's, which comes with the Rust toolchain. The programs
+# that this builds are only tested, never shipped.
+[target.x86_64-pc-windows-msvc]
+linker = "rust-lld"

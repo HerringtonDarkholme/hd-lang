@@ -4,11 +4,9 @@
 //! `docs/compiler/data-structures.md` §3.4, §3.6, §3.9.2, §3.20.2; `docs/compiler/type-checking.md` (type checking) §3;
 //! `docs/compiler/type-checking.md` (trait solver)).
 
-pub mod content;
 pub mod impl_wire;
 pub mod impls;
 pub mod intern;
-pub mod part_sets;
 pub mod pool;
 pub mod wire;
 

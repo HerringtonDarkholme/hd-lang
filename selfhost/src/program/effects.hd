@@ -22,7 +22,6 @@ use pkg.hash.xxh3.Hash128
 use pkg.inline.allocations.CallMemory
 use pkg.inline.program.Hashed
 use pkg.mono.instances.MAX_DEPTH
-use pkg.mono.keys.{Canons, canons}
 use pkg.hash.stable.stable
 use pkg.mono.subst.{close, substitute_in}
 use pkg.mono.type_depth.{Depths, depths}
@@ -84,7 +83,6 @@ struct Found:
     nodes: List[(u32, u32)] = []
     places: Map[(u32, u32), usize] = {}
     known: *mut Map[usize, *Summary]
-    canons: Canons
     depths: Depths
     # Per item, whether its body only calls what a handle holds; and per
     # allocator, when it returns before it can panic.
@@ -120,7 +118,7 @@ pub struct Effects:
     found: *mut Found
 
 pub fn effects(build: Build) -> Effects:
-    Effects { build, found: box(Found { known: box({}), canons: canons(), depths: depths() }) }
+    Effects { build, found: box(Found { known: box({}), depths: depths() }) }
 
 impl Effects:
     # Whether `c` may write by the names of the operations that only read.
@@ -353,52 +351,38 @@ impl Effects:
             calls = []
         Told { direct, calls }
 
-    ## Writes what the walk reads of an inlined body: tables, the instances
-    ## of each list of `reached` (`pkg.program.reached`), and its equation
-    ## (`pkg.program.memory`): the instances it calls, then what it writes
-    ## itself and each call's transfer, in the calls' order, as bytes; none
-    ## outside a whole build. It asks nothing, as the driver reads a job's
-    ## result after its questions.
+    ## Writes what the walk reads of an inlined body: the instances of each
+    ## list of `reached` (`pkg.program.reached`) and then those that its
+    ## equation (`pkg.program.memory`) calls, all named together, and how many
+    ## each list has; then what it writes itself and each call's transfer, in
+    ## the calls' order, as bytes; none outside a whole build. It asks nothing,
+    ## as the driver reads a job's result after its questions.
     pub fn tell_walk(
         &self,
         reached: &List[List[(u32, u32)]],
         made: &Told?,
         out: &mut Writer,
     ) -> void:
-        let mut tables = self.build.tables()
-        let mut words: List[u32] = []
-        for nodes in reached:
-            for (def, args) in nodes:
-                if !self.name(&mut tables, &mut words, def, args):
-                    return
-        let none: List[Call] = []
-        calls := match made:
-            .Some(made) => &made.calls
-            .None => &none
-        for call in calls:
-            let (def, args) = self.found.nodes[call.callee]
-            if !self.name(&mut tables, &mut words, def, args):
-                return
-        let mut told = self.build.told
-        tables.tell(&*self.build.paths, &mut *told, out)
-        let named: usize = 0
-        for nodes in reached:
-            out.len(nodes.len())
-            from := named
-            named += 2 * nodes.len()
-            for w in words.slice(from, named):
-                out.u32(w)
+        let mut counts = reached.map(fn(nodes): nodes.len())
+        let mut all = [for nodes in reached for node in nodes => *node]
+        match made:
+            .Some(made) =>
+                all.extend([for call in &made.calls => self.found.nodes[call.callee]])
+                counts.push(made.calls.len())
+            .None => counts.push(0)
+        let mut instances = self.build.instances
+        if !instances.tell(&all, out):
+            self.unnamed()
+            return
+        for n in &counts:
+            out.len(*n)
         let .Some(made) = made else:
             out.len(0)
-            out.len(0)
             return
-        out.len(calls.len())
-        for w in words.slice(named, words.len()):
-            out.u32(w)
         at := out.bytes.len()
         out.len(0)
         write_writes(&made.direct, out)
-        for call in calls:
+        for call in &made.calls:
             write_transfer(&call.transfer, out)
         out.close(at)
 
@@ -478,14 +462,11 @@ impl Effects:
         wanted := [for k in round if !known.contains_key(k) => *k]
         if wanted.is_empty():
             return
-        let mut tables = self.build.tables()
-        let mut words = [u32(wanted.len())]
-        for k in &wanted:
-            let (def, args) = self.found.nodes[*k]
-            if !self.name(&mut tables, &mut words, def, args):
-                return
-        let (mut r, _) = self.build.ask("summaries", &tables, &words)
         let mut found = self.found
+        of := wanted.map(fn(k): found.nodes[*k])
+        let .Some(mut r) = self.build.ask_of("summaries", &of, &[]) else:
+            self.unnamed()
+            return
         let mut keyed: List[usize] = []
         let mut keys: List[u32] = []
         for k in &wanted:
@@ -498,7 +479,7 @@ impl Effects:
                 continue
             let (def, args) = found.nodes[*k]
             let mut naming = naming
-            let .Some(own) = naming.name(&self.build, &settings, def, args, &source).key else:
+            let .Some(own) = naming.key(&self.build, &settings, def, args, &source) else:
                 continue
             key := effects_key(own)
             keyed.push(*k)
@@ -553,20 +534,11 @@ impl Effects:
         keeping := replace(&mut found.keeping, [])
         if keeping.is_empty():
             return
-        let mut told = self.build.told
-        let mut tables = self.build.tables()
-        let mut words: List[u32] = []
-        for made in &keeping:
-            let (def, args) = found.nodes[made.node]
-            if !self.name(&mut tables, &mut words, def, args):
-                return
-        let mut out = writer()
-        tables.tell(&*self.build.paths, &mut *told, &mut out)
-        out.len(keeping.len())
+        let .Some(mut out) = self.build.about(&keeping.map(fn(made): found.nodes[made.node])) else:
+            self.unnamed()
+            return
         let mut reads = self.build.reads
-        for (at, made) in keeping.into_iter().enumerate():
-            out.u32(words[2 * at])
-            out.u32(words[2 * at + 1])
+        for made in keeping:
             out.hash(found.keys[&made.node])
             let mut own = table_writer()
             let mut calls = writer()
@@ -575,7 +547,7 @@ impl Effects:
                 let (def, args) = found.nodes[callee]
                 calls.u32(own.def(&*self.build.paths, def))
                 let .Some(row) = own.list(&*self.build.pool, &*self.build.paths, args) else:
-                    self.build.decline("type arguments with no wire form")
+                    self.unnamed()
                     return
                 calls.u32(row)
                 calls.hash(digest)
@@ -593,27 +565,18 @@ impl Effects:
 
     # Gives the driver the summaries `made`, for the other stages.
     fn tell(&self, made: &List[usize]) -> void:
-        let mut tables = self.build.tables()
-        let mut words = [u32(made.len())]
+        let mut words: List[u32] = []
         for k in made:
-            let (def, args) = self.found.nodes[*k]
-            if !self.name(&mut tables, &mut words, def, args):
-                return
             at := words.len()
             words.push(0)
             write_summary(&*self.found.known[k], &mut words)
             words[at] = u32(4 * (words.len() - at - 1))
-        _ := self.build.ask("summarized", &tables, &words)
+        nodes := made.map(fn(k): self.found.nodes[*k])
+        if self.build.ask_of("summarized", &nodes, &words).is_none():
+            self.unnamed()
 
-    # The rows of `def` and of its arguments.
-    fn name(&self, tables: &mut TableWriter, words: &mut List[u32], def: u32, args: u32) -> bool:
-        words.push(tables.def(&*self.build.paths, def))
-        match tables.list(&*self.build.pool, &*self.build.paths, args):
-            .Some(row) => words.push(row)
-            .None =>
-                self.build.decline("type arguments with no wire form")
-                return false
-        true
+    fn unnamed(&self) -> void:
+        self.build.decline("type arguments with no wire form")
 
     ## Whether instance `(def, args)` runs a checked body, or one that the
     ## compiler supplies for a structure's walk.
@@ -708,8 +671,8 @@ impl Instances for Effects:
 
     fn identity(&self, k: usize) -> Hash128:
         let (def, args) = self.found.nodes[k]
-        let mut found = self.found
-        found.canons.instance_key(&*self.build.pool, &*self.build.paths, def, .Body(0), args)
+        let mut instances = self.build.instances
+        instances.id(def, args)
 
     fn kept(&self, k: usize) -> (*Kept)?:
         self.found.kept.get(&k).copied()

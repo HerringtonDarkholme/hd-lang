@@ -27,8 +27,7 @@ use super::{Env, Node};
 /// (`testing::forget_reads`); the crate does not export it otherwise.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {
-    /// What a call of an instance writes, by its name
-    /// ([`Env::name`]).
+    /// What a call of an instance writes, by its name ([`Node`]).
     Memory,
     /// The parameter fields of its summary, every row.
     Fields,
@@ -213,17 +212,15 @@ impl Run<'_> {
         mut reads: Reads,
         out: &[Hash128],
     ) -> Option<Vec<u8>> {
-        let mut tys = Vec::new();
-        for &(_, args) in nodes {
-            tys.extend_from_slice(self.pool.list_items(args));
-        }
+        let mut named = self.argument_paths(nodes)?;
+        named.extend_from_slice(out);
         let outside = |def: &DefId| self.package == "std" || !self.is_std_def(*def);
-        let own = nodes.iter().map(|&(def, _)| def).filter(outside);
+        let own = nodes.iter().map(|n| n.def).filter(outside);
         let mut bodies: Vec<_> = own.map(|def| self.path_of(def)).collect();
         bodies.extend(reads.bodies());
         bodies.sort_stable_by_key(|path| path.0);
         bodies.dedup();
-        for (path, deep) in (self.decls(p)).rows(&self.names(), out.iter().copied(), &tys) {
+        for (path, deep) in self.decls(p).rows(named) {
             reads.note(Kind::Decl, path, deep);
         }
         for path in bodies {

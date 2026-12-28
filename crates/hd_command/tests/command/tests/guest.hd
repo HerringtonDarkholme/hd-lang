@@ -38,7 +38,7 @@ fn drives!(
     sep: string = "/",
 ) -> Drive $ Env + FsRead + FsWrite + Process:
     host := canonicalize!(checkout!().join("host/core.ts")).expect("the host").to_string()
-    kept := checkout!().join("crates/hd_command/tests/command/programs/guest/drive.mjs")
+    kept := checkout!().join("crates/hd_command/tests/command/scripts/guest.ts")
     script := canonicalize!(kept).expect("the script").to_string()
     module := at.root.join(module(args)).to_string()
     ran := at.through!("node", [script, host, module, sep]).run!().expect("node")

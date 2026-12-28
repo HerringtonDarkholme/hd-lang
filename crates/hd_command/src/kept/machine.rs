@@ -334,9 +334,13 @@ fn read_at(file: &File, buffer: &mut [u8], mut at: u64) -> io::Result<usize> {
     Ok(read)
 }
 
-pub(super) fn read_exact_at(file: &File, buffer: &mut [u8], at: u64) -> io::Result<()> {
-    if read_at(file, buffer, at)? < buffer.len() {
+/// The `len` bytes of `file` from `at` on.
+pub(super) fn read_exact_at(file: &File, len: usize, at: u64) -> io::Result<Arc<[u8]>> {
+    let mut bytes: Arc<[u8]> = std::iter::repeat_n(0, len).collect();
+    // ruled out: nobody else has it yet.
+    let buffer = Arc::get_mut(&mut bytes).expect("new bytes");
+    if read_at(file, buffer, at)? < len {
         return Err(ErrorKind::UnexpectedEof.into());
     }
-    Ok(())
+    Ok(bytes)
 }

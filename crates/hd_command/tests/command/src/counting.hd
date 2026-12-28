@@ -36,9 +36,8 @@ fn longer(bytes: &List[u8], item: List[u8]) -> List[u8]:
 
 ## `wasm` with one more variable, a mutable `i64` that it exports as `counted`,
 ## to which each of the `sites` in a function that `chosen` names adds 1, or the
-## bytes. The
-## bodies of the other functions and every number stay as they were: the variable
-## takes the next one after the imported and the defined ones.
+## bytes. The bodies of the other functions and every number stay as they were: the
+## variable takes the next one after the imported and the defined ones.
 ##
 ## cost: linear in the module.
 pub fn counting(wasm: &List[u8], sites: Sites, chosen: fn(string) -> bool) -> List[u8]:
@@ -142,9 +141,7 @@ pub fn count_built!(
     counted := at.root.join("counted.wasm")
     write_bytes!(counted, counting(&at.bytes!(module), sites, chosen)).expect("a module")
     host := canonicalize!(checkout!().join("host/core.ts")).expect("the host").to_string()
-    script := canonicalize!(
-        checkout!().join("crates/hd_command/tests/command/programs/counted.mjs"),
-    )
+    script := canonicalize!(checkout!().join("crates/hd_command/tests/command/scripts/counted.ts"))
         .expect("the script")
         .to_string()
     seeds := [for seed in seed => seed.to_string()]
