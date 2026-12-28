@@ -65,6 +65,11 @@ struct Target {
 	uint cansel:1;
 };
 
+/* QBE runs in several threads at once: a mutable global is per thread */
+#ifndef THREAD
+#define THREAD _Thread_local
+#endif
+
 #define BIT(n) ((bits)1 << (n))
 
 enum {
@@ -271,8 +276,18 @@ struct Blk {
 	Blk **pred;
 	uint npred;
 	BSet in[1], out[1], gen[1];
+	uint in_lo, in_hi;   /* words of in that can be nonzero */
+	uint out_lo, out_hi; /* ditto, out */
+	int *livein_t;       /* temporaries in registers at the start */
+	int *liveout_t;      /* ditto, at the end */
+	int nlivein_t;
+	int nliveout_t;
+	bits livein_r;       /* registers live at the start */
+	bits liveout_r;      /* ditto, at the end */
 	int nlive[2];
 	int loop;
+	char hascall;
+	char loopcall;       /* header of a loop with a call */
 	char *name;
 };
 
@@ -479,6 +494,23 @@ typedef enum {
 	PFn, /* discarded after processing the function */
 } Pool;
 
+typedef struct Vec Vec;
+struct Vec {
+	ulong mag;
+	Pool pool;
+	size_t esz;
+	ulong cap;
+	union {
+		long long ll;
+		long double ld;
+		void *ptr;
+	} align[];
+};
+
+enum {
+	VMag = 0xcabba9e,
+};
+
 extern Typ *typ;
 extern Ins insb[NIns], *curi;
 uint32_t hash(char *);
@@ -488,7 +520,16 @@ void *alloc(size_t);
 void freeall(void);
 void *vnew(ulong, size_t, Pool);
 void vfree(void *);
-void vgrow(void *, ulong);
+void vgrow_slow(void *, ulong);
+static inline void
+vgrow(void *vp, ulong len)
+{
+	Vec *v = *(Vec **)vp - 1;
+	assert(v + 1 && v->mag == VMag);
+	if (v->cap >= len)
+		return;
+	vgrow_slow(vp, len);
+}
 void addins(Ins **, uint *, Ins *);
 void addbins(Ins **, uint *, Blk *);
 char *strf(Pool, char *, ...);
@@ -505,7 +546,14 @@ Ins *icpy(Ins *, Ins *, ulong);
 int cmpop(int);
 int cmpwlneg(int);
 int clsmerge(short *, short);
-int phicls(int, Tmp *);
+int phicls_slow(int, Tmp *);
+static inline int
+phicls(int t, Tmp *tmp)
+{
+	if (!tmp[t].phi)
+		return t;
+	return phicls_slow(t, tmp);
+}
 uint phiargn(Phi *, Blk *);
 Ref phiarg(Phi *, Blk *);
 Ref newtmp(char *, int, Fn *);
@@ -519,16 +567,157 @@ void salloc(Ref, Ref, Fn *);
 void dumpts(BSet *, Tmp *, FILE *);
 void runmatch(uchar *, Num *, Ref, Ref *);
 void bsinit(BSet *, uint);
-void bszero(BSet *);
-uint bscount(BSet *);
-void bsset(BSet *, uint);
-void bsclr(BSet *, uint);
-void bscopy(BSet *, BSet *);
-void bsunion(BSet *, BSet *);
-void bsinter(BSet *, BSet *);
-void bsdiff(BSet *, BSet *);
-int bsequal(BSet *, BSet *);
-int bsiter(BSet *, int *);
+MAKESURE(NBit_is_64, NBit == 64);
+
+static inline uint
+bs_popcnt(bits b)
+{
+#if (defined(__GNUC__) || defined(__clang__)) && \
+	(defined(__POPCNT__) || defined(__aarch64__) || defined(_M_ARM64))
+	return (uint)__builtin_popcountll(b);
+#else
+	b -= (b >> 1) & 0x5555555555555555ULL;
+	b = (b & 0x3333333333333333ULL) + ((b >> 2) & 0x3333333333333333ULL);
+	b = (b + (b >> 4)) & 0x0f0f0f0f0f0f0f0fULL;
+	return (uint)((b * 0x0101010101010101ULL) >> 56);
+#endif
+}
+
+static inline int
+bs_firstbit(bits b)
+{
+#if defined(__GNUC__) || defined(__clang__)
+	/* bsiter only calls bs_firstbit on a nonzero word. */
+	return __builtin_ctzll(b);
+#else
+	int n = 0;
+	if (!(b & 0xffffffff)) {
+		n += 32;
+		b >>= 32;
+	}
+	if (!(b & 0xffff)) {
+		n += 16;
+		b >>= 16;
+	}
+	if (!(b & 0xff)) {
+		n += 8;
+		b >>= 8;
+	}
+	if (!(b & 0xf)) {
+		n += 4;
+		b >>= 4;
+	}
+	n += (char[16]){4,0,1,0,2,0,1,0,3,0,1,0,2,0,1,0}[b & 0xf];
+	return n;
+#endif
+}
+
+static inline uint
+bsmax(BSet *bs)
+{
+	return bs->nt * NBit;
+}
+
+static inline void
+bszero(BSet *bs)
+{
+	if (bs->nt)
+		memset(bs->t, 0, bs->nt * sizeof bs->t[0]);
+}
+
+static inline uint
+bscount(BSet *bs)
+{
+	uint i, n = 0;
+	for (i = 0; i < bs->nt; i++)
+		n += bs_popcnt(bs->t[i]);
+	return n;
+}
+
+static inline void
+bsset(BSet *bs, uint elt)
+{
+	assert(elt < bsmax(bs));
+	bs->t[elt/NBit] |= BIT(elt%NBit);
+}
+
+static inline void
+bsclr(BSet *bs, uint elt)
+{
+	assert(elt < bsmax(bs));
+	bs->t[elt/NBit] &= ~BIT(elt%NBit);
+}
+
+static inline void
+bscopy(BSet *a, BSet *b)
+{
+	assert(a->nt == b->nt);
+	if (a->nt && a->t != b->t)
+		memmove(a->t, b->t, a->nt * sizeof a->t[0]);
+}
+
+static inline void
+bsunion(BSet *a, BSet *b)
+{
+	uint i;
+	assert(a->nt == b->nt);
+	for (i = 0; i < a->nt; i++)
+		a->t[i] |= b->t[i];
+}
+
+static inline void
+bsinter(BSet *a, BSet *b)
+{
+	uint i;
+	assert(a->nt == b->nt);
+	for (i = 0; i < a->nt; i++)
+		a->t[i] &= b->t[i];
+}
+
+static inline void
+bsdiff(BSet *a, BSet *b)
+{
+	uint i;
+	assert(a->nt == b->nt);
+	for (i = 0; i < a->nt; i++)
+		a->t[i] &= ~b->t[i];
+}
+
+static inline int
+bsequal(BSet *a, BSet *b)
+{
+	assert(a->nt == b->nt);
+	return !a->nt || !memcmp(a->t, b->t, a->nt * sizeof a->t[0]);
+}
+
+/* iterates on a bitset:
+ *   for (i=0; bsiter(set, &i); i++)
+ *       use(i);
+ */
+static inline int
+bsiter(BSet *bs, int *elt)
+{
+	bits b;
+	uint t, i;
+
+	i = *elt;
+	t = i / NBit;
+	if (t >= bs->nt)
+		return 0;
+	b = bs->t[t];
+	b &= ~(BIT(i % NBit) - 1);
+	while (!b) {
+		++t;
+		while (t < bs->nt && bs->nt - t >= 4 &&
+		       !(bs->t[t] | bs->t[t+1] | bs->t[t+2] | bs->t[t+3]))
+			t += 4;
+		if (t >= bs->nt)
+			return 0;
+		b = bs->t[t];
+	}
+	*elt = NBit * t + bs_firstbit(b);
+	return 1;
+}
 
 static inline int
 bshas(BSet *bs, uint elt)
