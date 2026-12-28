@@ -12,6 +12,7 @@ hd's are:
 - Sums and small products on x86-64 (`amd64/isel.c`): one `lea` instead of a multiplication and an addition.
 - One spill slot for the values that copies between slots join (`postopt.c`), so that a loop does not copy a value from slot to slot.
 - Late frames (`sinkvalues` and `lateframe` in `hd.c`): a function saves registers and makes its frame only on the paths that call. `QbeLoc` says which code has a frame, for stack traces.
+- Weights: `words.c` takes how often each block ran, and `fillfreq` in `split.c` guesses it for the others. The choice of registers (`fillcost`, `color.c`) and the order of the blocks (`hdlayout`) follow it, and what seldom runs of a function goes to a section of its own (`codecold` in `obj.c`). `qbe -r SEED` gives each block a random weight, for `SEED=1 tools/test.sh all`.
 - What `alias.c` knows of hd's heap: its globals, below the heap's address, are apart from what a word reaches above it, and one word gives one address, whoever extends it.
 - Jump tables on x86-64: `jtguard` makes the bounds test a branch of its own, so a table jump keeps no register from its targets.
 

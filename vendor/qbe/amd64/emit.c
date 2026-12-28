@@ -959,21 +959,33 @@ emitpushes(int *rclob, int nclr, E *e)
 static void
 emitblks(E *e, int *rclob, int nclr)
 {
-	Blk *b, *s;
+	Blk *b, *s, *next;
 	Ins *i, itmp;
 	Fn *fn;
-	int *r, c, n, lbl, live, framed;
+	int *r, c, n, lbl, live, framed, apart;
 	uint p;
 
 	fn = e->fn;
 	if (!fn->late)
 		emitpushes(rclob, nclr, e);
 	framed = 0;
+	apart = 0;
 
 	for (lbl=0, b=fn->start; b; b=b->link) {
+		if (b->cold && !apart && b != fn->start && fn->apart) {
+			if (objmode)
+				codecold(fn->late ? framed : !fn->leaf);
+			else
+				emits(".section .text.unlikely,\"ax\",@progbits", e);
+			apart = 1;
+		}
+		/* where the code goes on without a jump */
+		next = b->link;
+		if (next && next->cold && !b->cold && fn->apart)
+			next = 0;
 		if (lbl || b->npred > 1) {
 			for (p=0; p<b->npred; p++)
-				if (b->pred[p]->id >= b->id)
+				if (b->pred[p]->id >= b->id && !apart)
 					break;
 			if (p != b->npred)
 				emitalign(e);
@@ -1044,7 +1056,7 @@ emitblks(E *e, int *rclob, int nclr)
 			break;
 		case Jjmp:
 		Jmp:
-			if (b->s1 != b->link)
+			if (b->s1 != next)
 				emitjmp(-1, b->s1, e);
 			else
 				lbl = 0;
@@ -1056,7 +1068,7 @@ emitblks(E *e, int *rclob, int nclr)
 		default:
 			c = b->jmp.type - Jjf;
 			if (0 <= c && c < NCmp) {
-				if (b->link == b->s2) {
+				if (next && next == b->s2) {
 					s = b->s1;
 					b->s1 = b->s2;
 					b->s2 = s;
@@ -1074,6 +1086,8 @@ emitblks(E *e, int *rclob, int nclr)
 	if (objmode)
 		objfnend(fn);
 	else {
+		if (apart)
+			emits(".text", e);
 		emitjtbls(fn, e);
 		id0 += fn->nblk;
 		jt0 += fn->njt;

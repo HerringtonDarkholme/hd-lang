@@ -40,7 +40,7 @@ pub const FRAMED: u32 = 0x8000_0000;
 /// The rest of [`Loc::wasm`] of code that has no location.
 pub const NO_LOC: u32 = 0x7FFF_FFFF;
 
-const SECTIONS: usize = 5;
+const SECTIONS: usize = 6;
 pub const UNDEFINED: u32 = 0;
 pub const TEXT: u32 = 1;
 pub const RODATA: u32 = 2;
@@ -60,6 +60,8 @@ struct Obj {
     syms: usize,
     rels: usize,
     locs: usize,
+    cold_loc: *const Loc,
+    cold_locs: usize,
 }
 
 unsafe extern "C" {

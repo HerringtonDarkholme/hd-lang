@@ -1,12 +1,14 @@
 #include "all.h"
 #include "config.h"
 #include <getopt.h>
+#include <math.h>
 
 extern Target Deftgt;
 
 static FILE *outf;
 static int dbg;
 static int wordout;
+static uint32_t seed;
 
 static void
 data(Dat *d)
@@ -31,6 +33,16 @@ data(Dat *d)
 static void
 func(Fn *fn)
 {
+	static uint32_t rnd;
+	Blk *b;
+
+	if (!wordout)
+		fn->apart = T.obj;
+	if (seed)
+		for (b=fn->start; b; b=b->link) {
+			rnd = rnd * 1103515245 + seed;
+			b->weight = rnd >> 30 ? ldexp(rnd >> 20 & 1023, rnd >> 16 & 15) : 0;
+		}
 	if (wordout)
 		writefn(fn);
 	else
@@ -79,7 +91,7 @@ main(int ac, char *av[])
 
 	T = Deftgt;
 	outf = stdout;
-	while ((c = getopt(ac, av, "chld:o:t:w")) != -1)
+	while ((c = getopt(ac, av, "chld:o:r:t:w")) != -1)
 		switch (c) {
 		case 'c':
 			objmode = 1;
@@ -108,6 +120,9 @@ main(int ac, char *av[])
 				}
 			}
 			break;
+		case 'r':
+			seed = strtoul(optarg, 0, 10);
+			break;
 		case 't':
 			if (strcmp(optarg, "?") == 0) {
 				puts(T.name);
@@ -133,6 +148,7 @@ main(int ac, char *av[])
 			fprintf(hf, "\t%-11s write an object, not assembly\n", "-c");
 			fprintf(hf, "\t%-11s write the IL in words (qbe.h)\n", "-w");
 			fprintf(hf, "\t%-11s list the operations for them\n", "-l");
+			fprintf(hf, "\t%-11s give each block a random weight, for tests\n", "-r <seed>");
 			fprintf(hf, "\t%-11s generate for a target among:\n", "-t <target>");
 			fprintf(hf, "\t%-11s ", "");
 			for (t=targets, sep=""; *t; t++, sep=", ") {

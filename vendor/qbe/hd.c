@@ -846,7 +846,7 @@ hdlayout(Fn *fn)
 {
 	Blk **o, *b, *h;
 	char *st;
-	uint n, k, m, next;
+	uint n, k, m, next, hot;
 	int f1, f2;
 
 	lateframe(fn);
@@ -856,7 +856,7 @@ hdlayout(Fn *fn)
 	/* rpo[n]->id == n here */
 	for (n=fn->nblk; n-->0;) {
 		b = fn->rpo[n];
-		if (b->jmp.type == Jhlt || b->cold)
+		if (b->jmp.type == Jhlt || b->cold || b->weight == 0)
 			st[n] |= Cold;
 		else if (b->s1 && b->s1->id > n && st[b->s1->id] & Cold
 		&& (!b->s2 || (b->s2->id > n && st[b->s2->id] & Cold))) {
@@ -880,7 +880,9 @@ hdlayout(Fn *fn)
 		}
 	}
 	k = 0;
-	for (m=0; m<2; m++)
+	hot = 0;
+	for (m=0; m<2; m++) {
+		hot = k;
 		for (next=0; next<fn->nblk;) {
 			if (st[next] & (Placed | Test)
 			|| (m == 0 && st[next] & Cold)) {
@@ -902,17 +904,23 @@ hdlayout(Fn *fn)
 				n = next == fn->nblk || fn->rpo[next]->loop < b->loop;
 				f1 = follows(b, b->s1, st, n);
 				f2 = follows(b, b->s2, st, n);
-				if (f1 && f2)
+				if (f1 && f2 && b->s1->weight >= 0
+				&& b->s2->weight >= 0
+				&& b->s1->weight != b->s2->weight)
+					f1 = b->s1->weight > b->s2->weight;
+				else if (f1 && f2)
 					f1 = b->s1->loop > b->s2->loop
 						|| (b->s1->loop == b->s2->loop
 						 && b->s1->id < b->s2->id);
 				b = f1 ? b->s1 : f2 ? b->s2 : 0;
 			}
 		}
+	}
 	if (k != fn->nblk)
 		die("layout");
 	for (n=0; n<k; n++) {
 		fn->rpo[n] = o[n];
+		o[n]->cold = n >= hot;
 		o[n]->id = n;
 	}
 	free(o);

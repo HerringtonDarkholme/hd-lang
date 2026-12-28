@@ -3,6 +3,7 @@
  * but for aggregate types, thread variables, extern symbols, and data
  * in a section of its own. */
 #include "all.h"
+#include <math.h>
 
 enum {
 	None = 15, /* class of a function without a result */
@@ -281,7 +282,7 @@ rdbody()
 		w = word();
 		op = w & 1023;
 		k = w >> 10 & 7;
-		if (k > Kv)
+		if (k > Kv && op != QBE_LABEL)
 			err("invalid class");
 		if (!b && op != QBE_LABEL)
 			err("label expected");
@@ -291,6 +292,8 @@ rdbody()
 		}
 		if (op == QBE_LABEL) {
 			b1 = rdblk();
+			if (w >> 10)
+				b1->weight = ldexp(w >> 15, w >> 10 & 31);
 			if (b) {
 				b->jmp.type = Jjmp;
 				b->s1 = b1;
@@ -441,6 +444,7 @@ rdfn(uint32_t w)
 	fn = newfn(&lnk);
 	fn->traps = 1;
 	fn->vararg = w >> 9 & 1;
+	fn->apart = w >> 10 & 1;
 	fn->retty = w >> 16 & 15;
 	if (fn->retty != None && (fn->retty >= NTy
 	|| fn->retty == Env || fn->retty == Dots))
@@ -810,6 +814,20 @@ putrec()
 	nw = 0;
 }
 
+/* b's for its label's word */
+static uint
+weight(Blk *b)
+{
+	uint e, m;
+
+	if (b->weight < 0)
+		return 0;
+	for (e=0; ldexp(b->weight, -(int)e) >= 1<<17; e++)
+		;
+	m = ldexp(b->weight, -(int)e);
+	return m ? m << 5 | e : 1;
+}
+
 void
 writefn(Fn *f)
 {
@@ -826,7 +844,8 @@ writefn(Fn *f)
 		else if (INRANGE(b->jmp.type, Jretsb, Jretuh))
 			ret = Sub + (b->jmp.type - Jretsb);
 	put(QBE_RFUNC | (f->lnk.export ? 1<<8 : 0)
-		| (f->vararg ? 1<<9 : 0) | ret << 16);
+		| (f->vararg ? 1<<9 : 0) | (f->apart ? 1<<10 : 0)
+		| ret << 16);
 	put(0);
 	putsym(f->id);
 	b = f->start;
@@ -838,7 +857,7 @@ writefn(Fn *f)
 	for (i=b->ins; i<&b->ins[b->nins] && ispar(i->op); i++)
 		put(argty(i) | (i->to.val - Tmp0) << 4);
 	for (b=f->start; b; b=b->link, i=0) {
-		put(QBE_LABEL);
+		put(QBE_LABEL | weight(b) << 10);
 		put(b->id);
 		for (p=b->phi; p; p=p->link) {
 			put(QBE_PHI | (uint)p->cls << 10 | 1 << 19);

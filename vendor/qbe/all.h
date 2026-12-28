@@ -334,6 +334,8 @@ struct Blk {
 	int nlive[2];
 	int loop;
 	float freq;          /* estimated runs for each call of the function */
+	float weight; /* how often it ran, compared with the function's others,
+	               * or -1 if unknown */
 	char cold; /* seldom runs: laid out last */
 	char frame; /* amd64: see lateframe() */
 	char hascall;
@@ -529,6 +531,7 @@ struct Fn {
 	char dynalloc;
 	char leaf;
 	char late; /* amd64: a block after the first one makes the frame */
+	char apart; /* amd64: the cold blocks go to a section of their own */
 	char traps; /* unused loads and divisions stay */
 	char *name;
 	uint32_t id; /* its symbol */
@@ -1058,6 +1061,7 @@ void codejcc(int, uint);
 void codelbl(uint);
 void codeloc(uint);
 void codeframed(int);
+void codecold(int);
 void codealign(void);
 void codejtbl(uint);
 

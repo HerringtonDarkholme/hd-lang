@@ -15,12 +15,12 @@ struct Buf {
 /* a place in a function where the length depends on the layout; the
  * bytes between two of them do not */
 struct Frag {
-	enum { FJmp, FJcc, FAlign, FLbl } type;
+	enum { FJmp, FJcc, FAlign, FLbl, FCold } type;
 	uchar cc;
 	uchar far; /* the jump takes a 32-bit offset */
 	uint blk;
 	uint pos;  /* in code */
-	uint adr;  /* in the function */
+	uint adr;  /* in the function, or Apart | in its cold part */
 };
 
 /* four bytes that become the distance from here to a jump table */
@@ -40,6 +40,8 @@ enum {
 	MaxPass = 16,
 };
 
+#define Apart 0x80000000u
+
 static THREAD Buf sec[QBE_NSEC];
 static THREAD uint32_t secalign[QBE_NSEC];
 static THREAD QbeSym *sym;
@@ -48,6 +50,8 @@ static THREAD QbeRel *rel;
 static THREAD size_t nrel, caprel;
 static THREAD QbeLoc *loc;
 static THREAD size_t nloc, caploc;
+static THREAD QbeLoc *cloc;
+static THREAD size_t ncloc, capcloc;
 static THREAD Slot *tbl;  /* symbols by sort and id */
 static THREAD size_t captbl;
 
@@ -225,6 +229,15 @@ codejmp(uint blk)
 	addfrag((Frag){.type = FJmp, .blk = blk});
 }
 
+/* the code that follows is the function's cold part, and has its frame or
+ * not */
+void
+codecold(int yes)
+{
+	addfrag((Frag){.type = FCold});
+	codeframed(yes);
+}
+
 /* cc is the number of the condition */
 void
 codejcc(int cc, uint blk)
@@ -300,9 +313,10 @@ fraglen(Frag *f, uint a)
 /* Give every jump the shortest form that reaches.  They all start
  * short, and a jump that became far stays so: each pass but the last
  * makes one far, and in practice two or three passes are enough.
- * After MaxPass of them the other jumps become far too. */
-static uint
-relax()
+ * After MaxPass of them the other jumps become far too. Those from one
+ * part of the function to the other are far. len is of the two parts. */
+static void
+relax(uint len[2])
 {
 	Frag *f, *fe;
 	uint a, pos;
@@ -316,6 +330,10 @@ relax()
 		for (f=frag; f<fe; f++) {
 			a += f->pos - pos;
 			pos = f->pos;
+			if (f->type == FCold) {
+				len[0] = a;
+				a = Apart;
+			}
 			f->adr = a;
 			if (f->type == FLbl)
 				adr[f->blk] = a;
@@ -331,8 +349,11 @@ relax()
 				}
 			}
 		if (!chg)
-			return a + (code.n - pos);
+			break;
 	}
+	a += code.n - pos;
+	len[1] = 0;
+	len[a >= Apart] = a & ~Apart;
 }
 
 void
@@ -379,39 +400,68 @@ objfnend(Fn *fn)
 {
 	Buf *t;
 	Frag *f;
-	uint pos, len, n, end, *at;
+	uint pos, len[2], n, end, *at, a;
 	uint64_t off;
 	Fix *x;
 	Blk *b;
 	int32_t d;
-	size_t r, l;
+	size_t r, r1, l, l1;
+	uint32_t part[2];
 	uchar *p, *p0;
+	int s;
 
-	end = relax();
+	relax(len);
+	end = len[0];
 	at = alloc(fn->njt * sizeof at[0]);
-	len = tableplaces(fn, end, at);
+	len[0] = tableplaces(fn, end, at);
 	t = &sec[QBE_TEXT];
 	n = -t->n & (FnAlign-1);
-	need(t, n + len);
+	need(t, n + len[0]);
 	nops(t->p + t->n, n);
 	t->n += n;
 	off = t->n;
 	p = p0 = t->p + off;
+	part[0] = named(fn->id);
+	define(part[0], QBE_TEXT, off, len[0], fn->lnk.export);
+	if (len[1]) {
+		part[1] = nsym;
+		sym = grow(sym, &capsym, nsym+1, sizeof *sym);
+		sym[nsym++] = (QbeSym){.id = fn->id, .sec = QBE_COLD,
+			.off = sec[QBE_COLD].n, .size = len[1]};
+	}
+	s = QBE_TEXT;
 	pos = 0;
 	r = rel0;
+	r1 = nrel;
 	l = loc0;
+	l1 = nloc;
+	nloc = l;
 	x = fix;
 	for (f=frag;; f++) {
 		n = (f < frag+nfrag ? f->pos : code.n) - pos;
 		if (n)
 			memcpy(p, code.p + pos, n);
-		for (; r<nrel && rel[r].off<pos+n; r++)
+		for (; r<r1 && rel[r].off<pos+n; r++) {
 			rel[r].off += off + (p - p0) - pos;
-		for (; l<nloc && loc[l].off<pos+n; l++)
+			rel[r].sec = s;
+		}
+		for (; l<l1 && loc[l].off<pos+n; l++) {
 			loc[l].off += off + (p - p0) - pos;
-		for (; x<fix+nfix && x->pos<pos+n; x++)
-			put32(p + (x->pos-pos),
-				at[x->jt] - ((p-p0) + (x->pos-pos) + 4));
+			if (s == QBE_COLD) {
+				cloc = grow(cloc, &capcloc, ncloc+1,
+					sizeof *cloc);
+				cloc[ncloc++] = loc[l];
+			} else
+				nloc = l + 1;
+		}
+		for (; x<fix+nfix && x->pos<pos+n; x++) {
+			a = (p - p0) + (x->pos - pos);
+			if (s == QBE_COLD)
+				addrel(s, off + a, QBE_PC32, part[0],
+					(int64_t)at[x->jt] - 4);
+			else
+				put32(p0 + a, at[x->jt] - (a + 4));
+		}
 		p += n;
 		pos += n;
 		if (f == frag+nfrag)
@@ -421,6 +471,14 @@ objfnend(Fn *fn)
 			p = nops(p, fraglen(f, f->adr));
 			break;
 		case FLbl:
+			break;
+		case FCold:
+			assert(p == p0 + end);
+			t = &sec[QBE_COLD];
+			need(t, len[1]);
+			off = t->n;
+			p = p0 = t->p + off;
+			s = QBE_COLD;
 			break;
 		default:
 			d = adr[f->blk] - (f->adr + fraglen(f, 0));
@@ -434,23 +492,45 @@ objfnend(Fn *fn)
 				*p++ = 0x80 | f->cc;
 			} else
 				*p++ = 0xe9;
+			if ((adr[f->blk] ^ f->adr) & Apart) {
+				addrel(s, off + (p - p0), QBE_PC32,
+					part[s == QBE_TEXT],
+					(int64_t)(adr[f->blk] & ~Apart) - 4);
+				d = 0;
+			}
 			p = put32(p, d);
 		}
+	}
+	if (s == QBE_COLD) {
+		assert(p == p0 + len[1]);
+		t->n += len[1];
+		t = &sec[QBE_TEXT];
+		off = t->n;
+		p0 = t->p + off;
+		p = p0 + end;
 	}
 	assert(p == p0 + end);
 	for (b=fn->start; b; b=b->link)
 		if (b->jmp.type == Jjtbl && at[b->jt] >= p - p0) {
 			for (; p<p0+at[b->jt]; p++)
 				*p = 0xcc;
-			for (n=0; n<b->njtbl; n++)
-				p = put32(p, adr[b->jtbl[n]->id] - at[b->jt]);
+			for (n=0; n<b->njtbl; n++) {
+				a = adr[b->jtbl[n]->id];
+				d = a - at[b->jt];
+				if (a & Apart) {
+					addrel(QBE_TEXT, off + (p - p0),
+						QBE_PC32, part[1],
+						(a & ~Apart) + (p - p0)
+						- at[b->jt]);
+					d = 0;
+				}
+				p = put32(p, d);
+			}
 		}
-	assert(p == p0 + len);
-	nloc = l; /* none for the end */
-	t->n += len;
+	assert(p == p0 + len[0]);
+	t->n += len[0];
 	if (secalign[QBE_TEXT] < FnAlign)
 		secalign[QBE_TEXT] = FnAlign;
-	define(named(fn->id), QBE_TEXT, off, len, fn->lnk.export);
 }
 
 /* data */
@@ -597,6 +677,7 @@ objstart()
 	nsym = 0;
 	nrel = 0;
 	nloc = 0;
+	ncloc = 0;
 	if (captbl)
 		memset(tbl, 0, captbl * sizeof *tbl);
 }
@@ -610,6 +691,7 @@ objend(QbeObj *o)
 		.sym = sym, .nsym = nsym,
 		.rel = rel, .nrel = nrel,
 		.loc = loc, .nloc = nloc,
+		.cloc = cloc, .ncloc = ncloc,
 	};
 	for (s=0; s<QBE_NSEC; s++) {
 		o->sec[s] = s == QBE_BSS ? 0 : sec[s].p;
@@ -630,6 +712,7 @@ objfree()
 	free(sym);
 	free(rel);
 	free(loc);
+	free(cloc);
 	free(tbl);
 	free(code.p);
 	free(frag);
@@ -638,12 +721,14 @@ objfree()
 	sym = 0;
 	rel = 0;
 	loc = 0;
+	cloc = 0;
 	tbl = 0;
 	frag = 0;
 	fix = 0;
 	adr = 0;
 	code = (Buf){0};
 	caploc = nloc = 0;
+	capcloc = ncloc = 0;
 	capsym = caprel = captbl = capfrag = capfix = capadr = 0;
 	nsym = nrel = 0;
 }

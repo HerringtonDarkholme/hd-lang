@@ -188,7 +188,7 @@ rangesof(Blk *b)
 	Ins *i;
 	Phi *ph;
 
-	bw = b->loop;
+	bw = b->freq;
 	b->seg0 = nseg;
 	end = (b->chunk + b->nins / ChunkIns) * 64 + 63;
 	for (r=0; r<Tmp0; r++)
@@ -351,7 +351,7 @@ edge(Blk *b, Blk *s)
 		else
 			web[x].up = y;
 	}
-	bw = (b->loop + s->loop) / 2;
+	bw = b->freq < s->freq ? b->freq : s->freq;
 	for (n=0, p=s->phi; p; p=p->link, n++) {
 		if (s->phiseg[n] == -1)
 			continue;

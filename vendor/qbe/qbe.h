@@ -14,6 +14,7 @@ enum {
 	QBE_RODATA,
 	QBE_DATA,
 	QBE_BSS,
+	QBE_COLD, /* code that seldom runs, see QBE_RFUNC */
 	QBE_NSEC
 };
 
@@ -75,6 +76,11 @@ struct QbeObj {
 	size_t nsym;
 	size_t nrel;
 	size_t nloc;
+	/* The same for QBE_COLD.  There, one is at the start of what is of
+	 * a function, and QBE_FRAMED says of every function's code whether
+	 * the frame is made. */
+	QbeLoc *cloc;
+	size_t ncloc;
 };
 
 /* Compile a file of IL text.  il[len] must be 0.  target is a name
@@ -114,12 +120,18 @@ void qbe_done(void);
  * A record starts with its sort and flags, and its length in words
  * (all of it):
  *
- *     QBE_RFUNC | exported<<8 | variadic<<9 | class<<16, length, symbol,
+ *     QBE_RFUNC | exported<<8 | variadic<<9 | apart<<10 | class<<16,
+ *         length, symbol,
  *         parameters, temporaries, blocks (the number of each),
  *         a word for each parameter: class | temporary<<4,
  *         instructions
  *     QBE_RDATA | exported<<8 | log2(alignment)<<16, length, symbol, items
  *     QBE_RNAME, length, symbol, characters and a 0, filled with zeros
+ *
+ * If a function is `apart`, what of it seldom runs goes to QBE_COLD: the
+ * blocks that end in a trap or never ran, and those that lead nowhere
+ * else.  That part has a symbol without a name, which is not global and
+ * has the number of the function's.
  *
  * Classes: 0 w, 1 l, 2 s, 3 d, 4 v; for parameters, arguments and
  * results also 7 sb, 8 ub, 9 sh, 10 uh; 5 is env and 6 the `...` of a
@@ -144,7 +156,10 @@ enum {
 	| (uint32_t)(b)<<16 | (uint32_t)(res)<<19 | (uint32_t)(lane)<<20)
 
 /* The op of what the IL writes in another way.  A block starts with its
- * label; the first one is the start.
+ * label; the first one is the start.  The bits of the label's word from
+ * 10 on are how often the block ran, compared with the others of its
+ * function: 0 if that is unknown, or else w for (w >> 5) << (w & 31) times,
+ * so that 1 is never.
  */
 enum {
 	QBE_LABEL = 1000, /* block */
