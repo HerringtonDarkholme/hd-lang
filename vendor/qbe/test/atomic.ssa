@@ -1,0 +1,428 @@
+# the atomic operations of each width and class, and two threads at once
+
+export function w $load8w(l %p) {
+@s
+	%r =w atload8 %p
+	ret %r
+}
+
+export function w $add8w(l %p, w %v) {
+@s
+	%r =w atadd8 %v, %p
+	ret %r
+}
+
+export function w $sub8w(l %p, w %v) {
+@s
+	%r =w atsub8 %v, %p
+	ret %r
+}
+
+export function w $and8w(l %p, w %v) {
+@s
+	%r =w atand8 %v, %p
+	ret %r
+}
+
+export function w $or8w(l %p, w %v) {
+@s
+	%r =w ator8 %v, %p
+	ret %r
+}
+
+export function w $xor8w(l %p, w %v) {
+@s
+	%r =w atxor8 %v, %p
+	ret %r
+}
+
+export function w $swap8w(l %p, w %v) {
+@s
+	%r =w atswap8 %v, %p
+	ret %r
+}
+
+export function w $cas8w(l %p, w %e, w %n) {
+@s
+	%r =w atcas8 %e, %n, %p
+	ret %r
+}
+
+export function l $load8l(l %p) {
+@s
+	%r =l atload8 %p
+	ret %r
+}
+
+export function l $add8l(l %p, l %v) {
+@s
+	%r =l atadd8 %v, %p
+	ret %r
+}
+
+export function l $sub8l(l %p, l %v) {
+@s
+	%r =l atsub8 %v, %p
+	ret %r
+}
+
+export function l $and8l(l %p, l %v) {
+@s
+	%r =l atand8 %v, %p
+	ret %r
+}
+
+export function l $or8l(l %p, l %v) {
+@s
+	%r =l ator8 %v, %p
+	ret %r
+}
+
+export function l $xor8l(l %p, l %v) {
+@s
+	%r =l atxor8 %v, %p
+	ret %r
+}
+
+export function l $swap8l(l %p, l %v) {
+@s
+	%r =l atswap8 %v, %p
+	ret %r
+}
+
+export function l $cas8l(l %p, l %e, l %n) {
+@s
+	%r =l atcas8 %e, %n, %p
+	ret %r
+}
+
+export function $store8(l %p, w %v) {
+@s
+	atstore8 %v, %p
+	ret
+}
+
+export function w $load16w(l %p) {
+@s
+	%r =w atload16 %p
+	ret %r
+}
+
+export function w $add16w(l %p, w %v) {
+@s
+	%r =w atadd16 %v, %p
+	ret %r
+}
+
+export function w $sub16w(l %p, w %v) {
+@s
+	%r =w atsub16 %v, %p
+	ret %r
+}
+
+export function w $and16w(l %p, w %v) {
+@s
+	%r =w atand16 %v, %p
+	ret %r
+}
+
+export function w $or16w(l %p, w %v) {
+@s
+	%r =w ator16 %v, %p
+	ret %r
+}
+
+export function w $xor16w(l %p, w %v) {
+@s
+	%r =w atxor16 %v, %p
+	ret %r
+}
+
+export function w $swap16w(l %p, w %v) {
+@s
+	%r =w atswap16 %v, %p
+	ret %r
+}
+
+export function w $cas16w(l %p, w %e, w %n) {
+@s
+	%r =w atcas16 %e, %n, %p
+	ret %r
+}
+
+export function l $load16l(l %p) {
+@s
+	%r =l atload16 %p
+	ret %r
+}
+
+export function l $add16l(l %p, l %v) {
+@s
+	%r =l atadd16 %v, %p
+	ret %r
+}
+
+export function l $sub16l(l %p, l %v) {
+@s
+	%r =l atsub16 %v, %p
+	ret %r
+}
+
+export function l $and16l(l %p, l %v) {
+@s
+	%r =l atand16 %v, %p
+	ret %r
+}
+
+export function l $or16l(l %p, l %v) {
+@s
+	%r =l ator16 %v, %p
+	ret %r
+}
+
+export function l $xor16l(l %p, l %v) {
+@s
+	%r =l atxor16 %v, %p
+	ret %r
+}
+
+export function l $swap16l(l %p, l %v) {
+@s
+	%r =l atswap16 %v, %p
+	ret %r
+}
+
+export function l $cas16l(l %p, l %e, l %n) {
+@s
+	%r =l atcas16 %e, %n, %p
+	ret %r
+}
+
+export function $store16(l %p, w %v) {
+@s
+	atstore16 %v, %p
+	ret
+}
+
+export function w $load32w(l %p) {
+@s
+	%r =w atload32 %p
+	ret %r
+}
+
+export function w $add32w(l %p, w %v) {
+@s
+	%r =w atadd32 %v, %p
+	ret %r
+}
+
+export function w $sub32w(l %p, w %v) {
+@s
+	%r =w atsub32 %v, %p
+	ret %r
+}
+
+export function w $and32w(l %p, w %v) {
+@s
+	%r =w atand32 %v, %p
+	ret %r
+}
+
+export function w $or32w(l %p, w %v) {
+@s
+	%r =w ator32 %v, %p
+	ret %r
+}
+
+export function w $xor32w(l %p, w %v) {
+@s
+	%r =w atxor32 %v, %p
+	ret %r
+}
+
+export function w $swap32w(l %p, w %v) {
+@s
+	%r =w atswap32 %v, %p
+	ret %r
+}
+
+export function w $cas32w(l %p, w %e, w %n) {
+@s
+	%r =w atcas32 %e, %n, %p
+	ret %r
+}
+
+export function l $load32l(l %p) {
+@s
+	%r =l atload32 %p
+	ret %r
+}
+
+export function l $add32l(l %p, l %v) {
+@s
+	%r =l atadd32 %v, %p
+	ret %r
+}
+
+export function l $sub32l(l %p, l %v) {
+@s
+	%r =l atsub32 %v, %p
+	ret %r
+}
+
+export function l $and32l(l %p, l %v) {
+@s
+	%r =l atand32 %v, %p
+	ret %r
+}
+
+export function l $or32l(l %p, l %v) {
+@s
+	%r =l ator32 %v, %p
+	ret %r
+}
+
+export function l $xor32l(l %p, l %v) {
+@s
+	%r =l atxor32 %v, %p
+	ret %r
+}
+
+export function l $swap32l(l %p, l %v) {
+@s
+	%r =l atswap32 %v, %p
+	ret %r
+}
+
+export function l $cas32l(l %p, l %e, l %n) {
+@s
+	%r =l atcas32 %e, %n, %p
+	ret %r
+}
+
+export function $store32(l %p, w %v) {
+@s
+	atstore32 %v, %p
+	ret
+}
+
+export function l $load64l(l %p) {
+@s
+	%r =l atload64 %p
+	ret %r
+}
+
+export function l $add64l(l %p, l %v) {
+@s
+	%r =l atadd64 %v, %p
+	ret %r
+}
+
+export function l $sub64l(l %p, l %v) {
+@s
+	%r =l atsub64 %v, %p
+	ret %r
+}
+
+export function l $and64l(l %p, l %v) {
+@s
+	%r =l atand64 %v, %p
+	ret %r
+}
+
+export function l $or64l(l %p, l %v) {
+@s
+	%r =l ator64 %v, %p
+	ret %r
+}
+
+export function l $xor64l(l %p, l %v) {
+@s
+	%r =l atxor64 %v, %p
+	ret %r
+}
+
+export function l $swap64l(l %p, l %v) {
+@s
+	%r =l atswap64 %v, %p
+	ret %r
+}
+
+export function l $cas64l(l %p, l %e, l %n) {
+@s
+	%r =l atcas64 %e, %n, %p
+	ret %r
+}
+
+export function $store64(l %p, l %v) {
+@s
+	atstore64 %v, %p
+	ret
+}
+
+export function $work(l %p, l %i, w %n) {
+@s
+@l
+	%k =w phi @s 0, @b %k1
+	%c =w csltw %k, %n
+	jnz %c, @b, @e
+@b
+	%o =l shl %i, 3
+	%q =l add %p, %o
+	%q1 =l add %q, 8
+	%q2 =l add %q, 16
+	%q3 =l add %q, 24
+	%a =w atadd32 1, %q
+	%b =l atadd64 3, %q1
+	%x =w atxor8 1, %q2
+	%y =w ator16 %a, %q3
+	%z =l atload64 %q1
+	%w =w atcas32 %a, 7, %q3
+	%k1 =w add %k, 1
+	jmp @l
+@e
+	ret
+}
+
+# >>> driver
+# #include <stdint.h>
+# #include <pthread.h>
+# #include <string.h>
+# typedef uint64_t l; typedef uint32_t w;
+# static const l t[] = {0, 1, 0x7f, 0x80, 0xff, 0x100, 0x1ff, 0xffff, 0x8000, 0x10000,
+# 	0x7fffffff, 0x80000000, 0xffffffff, 0x100000000, 0x1ffffffff, -1, 0x8000000000000000, 0x123456789abcdef0};
+# #define N (sizeof t / sizeof t[0])
+# #define OLD(b) (b == 64 ? m : m & (((l)1 << b%64) - 1))
+# #define PUT(b, v) (b == 64 ? (l)(v) : (m & ~(((l)1 << b%64) - 1)) | ((l)(v) & (((l)1 << b%64) - 1)))
+# #define OP(o, b, k, e) \
+# 	extern k o##b##k(l *, k); \
+# 	for (i=0; i<N; i++) for (j=0; j<N; j++) { \
+# 		l m = t[i] ^ 0x5500000000000000, g = m, v = t[j]; \
+# 		k r = o##b##k(&g, v); \
+# 		if (r != (k)OLD(b) || g != PUT(b, e)) return __LINE__; }
+# #define CAS(b, k) \
+# 	extern k cas##b##k(l *, k, k), load##b##k(l *); \
+# 	for (i=0; i<N; i++) for (j=0; j<N; j++) for (n=0; n<N; n++) { \
+# 		l m = t[i], g = m; k e = t[j]; \
+# 		k r = cas##b##k(&g, e, t[n]); \
+# 		if (load##b##k(&m) != (k)OLD(b)) return __LINE__; \
+# 		if (r != (k)OLD(b) || g != (e == (k)OLD(b) ? PUT(b, t[n]) : m)) return __LINE__; }
+# #define ALL(b, k) OP(add, b, k, m+v) OP(sub, b, k, m-v) OP(and, b, k, m&v) \
+# 	OP(or, b, k, m|v) OP(xor, b, k, m^v) OP(swap, b, k, v) CAS(b, k)
+# #define ST(b, k) extern void store##b(l *, k); \
+# 	for (i=0; i<N; i++) for (j=0; j<N; j++) { \
+# 		l m = t[i], g = m; store##b(&g, t[j]); if (g != PUT(b, t[j])) return __LINE__; }
+# extern void work(l *, l, w);
+# static l a[16];
+# static void *run(void *x) { work(a, 5, 100001); return x; }
+# int main() {
+# 	unsigned i, j, n;
+# 	pthread_t p[2];
+# 	ALL(8, w) ALL(16, w) ALL(32, w) ALL(8, l) ALL(16, l) ALL(32, l) ALL(64, l)
+# 	ST(8, w) ST(16, w) ST(32, w) ST(64, l)
+# 	for (i=0; i<2; i++) pthread_create(&p[i], 0, run, 0);
+# 	for (i=0; i<2; i++) pthread_join(p[i], 0);
+# 	if (a[5] != 200002 || a[6] != 600006 || a[7] != 0) return 1;
+# 	return 0;
+# }
+# <<<

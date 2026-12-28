@@ -256,6 +256,66 @@ selcmp(Ref arg[2], int k, int swap, Fn *fn)
 	fixarg(&icmp->arg[1], k, icmp, fn);
 }
 
+/* The registers of address r are used after what is emitted next, whose
+ * result is written before the address is read. */
+static void
+keep(Ref r, Fn *fn)
+{
+	Ref base, index;
+
+	if (rtype(r) == RMem) {
+		base = fn->mem[r.val].base;
+		index = fn->mem[r.val].index;
+		if (rtype(base) == RTmp && !isreg(base))
+			emit(Ocopy, Kl, R, base, R);
+		if (rtype(index) == RTmp)
+			emit(Ocopy, Kl, R, index, R);
+	} else if (rtype(r) == RTmp && !isreg(r))
+		emit(Ocopy, Kl, R, r, R);
+}
+
+/* The atomic operations but atload, with the atnew before an atcas. A
+ * store takes an exchange, as in LLVM. */
+static void
+selatom(Ins *nw, Ins i, Num *tn, Fn *fn)
+{
+	static const short ext[] = {Oextub, Oextuh, Oextuw};
+	Ref r, v;
+	Ins *i1;
+	int k, n;
+
+	k = i.cls;
+	n = (i.op - Oatload8) % 4;
+	if (INRANGE(i.op, Oatstore8, Oatstore64))
+		k = n == 3 ? Kl : Kw;
+	seladdr(&i.arg[1], tn, fn);
+	v = newtmp("isel", k, fn);
+	r = newtmp("isel", k, fn);
+	if (!req(i.to, R)) {
+		if (n < 2 || (n == 2 && k == Kl))
+			emit(ext[n], k, i.to, r, R);
+		else
+			emit(Ocopy, k, i.to, r, R);
+	}
+	emit(Ocopy, k, R, r, R); /* even if unused */
+	if (nw) {
+		emit(Ocopy, k, r, TMP(RAX), R);
+		emit(Oxcas8 + n, k, R, v, i.arg[1]);
+		i1 = curi;
+		emit(Ocopy, k, TMP(RAX), i.arg[0], R);
+		fixarg(&curi->arg[0], k, curi, fn);
+		i.arg[0] = nw->arg[0];
+	} else {
+		keep(i.arg[1], fn);
+		emit((INRANGE(i.op, Oatadd8, Oatadd64) ? Oxxadd8 : Oxxchg8) + n,
+			k, r, v, i.arg[1]);
+		i1 = curi;
+	}
+	emit(Ocopy, k, v, i.arg[0], R);
+	fixarg(&curi->arg[0], k, curi, fn);
+	fixarg(&i1->arg[1], Kl, i1, fn);
+}
+
 static void
 sel(Ins i, Num *tn, Fn *fn)
 {
@@ -267,7 +327,7 @@ sel(Ins i, Num *tn, Fn *fn)
 	if (rtype(i.to) == RTmp)
 	if (!isreg(i.to) && (!isreg(i.arg[0]) || i.arg[0].val == R15)
 	&& (!isreg(i.arg[1]) || i.arg[1].val == R15))
-	if (fn->tmp[i.to.val].nuse == 0) {
+	if (fn->tmp[i.to.val].nuse == 0 && !isatom(i.op)) {
 		chuse(i.arg[0], -1, fn);
 		chuse(i.arg[1], -1, fn);
 		return;
@@ -457,10 +517,6 @@ sel(Ins i, Num *tn, Fn *fn)
 	case_Oload:
 		seladdr(&i.arg[0], tn, fn);
 		goto Emit;
-	case Odbgloc:
-	case Ocall:
-	case Osalloc:
-	case Ocopy:
 	case Osub:
 		if (KBASE(k) == 0 && rtype(i.arg[0]) == RTmp
 		&& rtype(i.arg[1]) == RCon
@@ -473,6 +529,10 @@ sel(Ins i, Num *tn, Fn *fn)
 			i.arg[1] = getcon(k == Kw ? (int32_t)v : v, fn);
 		}
 		goto Emit;
+	case Odbgloc:
+	case Ocall:
+	case Osalloc:
+	case Ocopy:
 	case Oadd:
 	case Oneg:
 	case Omul:
@@ -497,6 +557,11 @@ Emit:
 		fixarg(&i1->arg[0], argcls(&i, 0), i1, fn);
 		fixarg(&i1->arg[1], argcls(&i, 1), i1, fn);
 		break;
+	case Oatload8: case Oatload16: case Oatload32: case Oatload64:
+		/* no load passes another, nor an exchange */
+		i.op = i.op == Oatload8 ? Oloadub : i.op == Oatload16 ? Oloaduh
+			: i.op == Oatload32 && k == Kl ? Oloaduw : Oload;
+		goto case_Oload;
 	case Oalloc4:
 	case Oalloc8:
 	case Oalloc16:
@@ -524,6 +589,10 @@ Emit:
 					fixarg(&curi->arg[0], argcls(&i, j), curi, fn);
 				} else if (amd64_vec[i.op].form != VShift || j == 0)
 					fixarg(&i1->arg[j], argcls(&i, j), i1, fn);
+			break;
+		}
+		if (isatom(i.op)) {
+			selatom(0, i, tn, fn);
 			break;
 		}
 		if (isext(i.op))
@@ -1012,7 +1081,11 @@ amd64_isel(Fn *fn)
 			assert(i->op != Osel0);
 			if (i->op == Osel1)
 				i = selsel(fn, b, i, num);
-			else
+			else if (iscas(i->op)) {
+				i--;
+				assert(i->op == Oatnew);
+				selatom(i, i[1], num, fn);
+			} else
 				sel(*i, num, fn);
 		}
 		idup(b, curi, &insb[NIns]-curi);
