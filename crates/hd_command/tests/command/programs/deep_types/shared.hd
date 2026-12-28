@@ -1,0 +1,15 @@
+fn pair[T < Copy](value: T) -> (T, T):
+    (value, value)
+
+fn keep[T](value: T) -> T:
+    value
+
+fn apply[A, B](value: A, f: fn(A) -> B) -> B:
+    f(value)
+
+pub fn main() -> void $ Console:
+    p := pair(pair(pair(+1)))
+    _ := keep(p)
+    _ := keep((p, p))
+    _ := apply(p, pair)
+    println(42)

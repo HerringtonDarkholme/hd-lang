@@ -1,0 +1,93 @@
+## Types that grow with each call: a check stops a generic call cycle that grows
+## its type (`types.generic.polymorphic-recursion`), and a build stops at the depth
+## limit (`types.generic.instantiation-depth.error`, `cli.build.depth-error`). Both
+## say the same from what an earlier run left. What each reports is stage cases
+## (`crates/hd_driver/tests/cases/instantiation-depth/`).
+use pkg.checked.{Checked, package}
+use pkg.report.{counted, counter, names}
+use pkg.{exits, prints, program}
+use std.encoding.json.parse
+use std.time.minutes
+
+# Holds `reports` to the one error of a call that grows its types without end, at
+# `call` in `text`, the file `file`, and to what the error says.
+fn too_deep(reports: string, file: string, text: string, call: string, says: string) -> void:
+    lines := [for line in reports.lines() => parse(line).expect(line)]
+    assert_equal(lines.len(), 1, reports)
+    let (before, _) = text.split_once(call).expect(call)
+    row := before.count("\n")
+    let (_, last) = before.rsplit_once("\n").expect(call)
+    for (name, value) in [("line", row + 1), ("column", last.len() + 1)]:
+        assert_equal(lines[0].get(name).and_then(fn(n): n.as_u64()), .Some(u64(value)), reports)
+    for (name, value) in [("file", file), ("code", "instantiation-too-deep")]:
+        assert_equal(lines[0].get(name).and_then(fn(n): n.as_text()), .Some(value), reports)
+    assert(reports.contains(says), reports)
+
+# A generic call cycle over two files, whose type argument grows by one `List`
+# each round: what the bodies of the unit call stops it.
+it("follows a call cycle over two files through its edits", timeout=5minutes):
+    let (a, b) = (program!("deep_types/cycle_a.hd"), program!("deep_types/cycle_b.hd"))
+    plain := a.replace("eat([xs]", "eat(xs")
+    given := package!(
+        [("main.hd", program!("deep_types/cycle_main.hd")), ("a.hd", plain), ("b.hd", b)],
+    )
+    holds := fn(did: &Checked, checked: List[string]) -> void:
+        assert_equal(did.count, u64(checked.len()), debug(did))
+        assert(checked.iter().all(fn(name): did.modules.contains(*name)), debug(did))
+    # The same types go round the cycle, which has an end.
+    assert_equal(given.check!().reports, "")
+    assert_equal(given.checks_nothing!(jobs="4"), "")
+    for (a, b, file, call) in [
+        (a, b, "a.hd", "eat([xs]"),
+        (plain, b.replace("bite(xs", "bite([xs]"), "b.hd", "bite([xs]"),
+    ]:
+        text := if file == "a.hd": a else: b
+        given.at.write!([("a.hd", a), ("b.hd", b)])
+        bad := given.check_again!()
+        holds(&bad, [file.slice(0, 1)])
+        too_deep(bad.reports, file, text, call, "generic call cycle")
+        assert_equal(given.checks_nothing!(jobs="4"), bad.reports)
+        # A comment moves the error, and nothing else.
+        given.at.write!([("a.hd", "# shifted\n\n$a"), ("b.hd", "# shifted\n\n$b")])
+        too_deep(given.checks_nothing!(), file, "# shifted\n\n$text", call, "generic call cycle")
+        given.at.write!([("a.hd", plain), ("b.hd", program!("deep_types/cycle_b.hd"))])
+        assert_equal(given.checks_nothing!(), "")
+
+# The body of a derived method is its template's (`annot.template.instance`), so
+# the error is at the template's call, in another file than the derivation (#2856);
+# a written method grows its type through a bound, so only the limit stops it.
+it("reports the depth limit at the call that grows, and again from the cache", timeout=5minutes):
+    for (name, call) in [("derived", "self.run::[Wrap[W]]()"), ("plain", "g.run::[Wrap[W]]()")]:
+        grow := program!("deep_types/${name}_grow.hd")
+        given := package!(
+            [("src/grow.hd", grow), ("src/main.hd", program!("deep_types/${name}_main.hd"))],
+            name=name,
+        )
+        for warm in [false, true]:
+            let (ran, work) = counted!(
+                &given.at,
+                ["build", "--format", "json"],
+                if warm: "4" else: "1"
+            )
+            assert_equal(ran.status, 101, ran.stderr)
+            let (reports, _) = ran.stdout.trim_end().rsplit_once("\n").expect(ran.stdout)
+            too_deep(reports, "src/grow.hd", grow, call, "past the limit of 32")
+            assert_equal(counter(work, "stage_bodies") == 0, warm, "$name, warm: $warm")
+
+# Pairs of pairs, and a function type over one: types that share their parts. A
+# run on other threads interns its types in another order, and has the same keys:
+# it finds the program, though the comment has it look.
+it("finds the program of shared types whatever order they come in"):
+    text := program!("deep_types/shared.hd")
+    given := package!([("src/main.hd", text)], manifest="[capabilities]\nConsole = true\n")
+    trace := given.at.root.join("trace.json")
+    let mut modules: List[List[u8]] = []
+    for (jobs, links) in [("1", 1usize), ("8", 0), ("3", 0)]:
+        given.at.write!([("src/main.hd", "$text# On $jobs threads.\n")])
+        let (ran, _) = counted!(&given.at, ["build"], jobs, env=[("HD_TRACE", trace.to_string())])
+        exits(&ran, 0)
+        did := names!(trace)
+        assert(did.contains(&"Collect"), "$jobs jobs")
+        assert_equal(did.filter(fn(name): name == "link: program").len(), links, "$jobs jobs")
+        modules.push(given.built!())
+    assert(modules[1] == modules[0] && modules[2] == modules[0])

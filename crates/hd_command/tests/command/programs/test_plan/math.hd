@@ -1,0 +1,11 @@
+fn add(a: i32, b: i32) -> i32: a + b
+
+tests:
+    it("adds"):
+        assert_equal(add(2, 3), 6)
+
+    it("skips", ignore="slow"):
+        assert(false, reason="never runs")
+
+    it("times out", timeout=.None):
+        assert(false, reason="no limit")

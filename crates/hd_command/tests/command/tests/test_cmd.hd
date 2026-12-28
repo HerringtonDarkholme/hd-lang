@@ -3,7 +3,11 @@
 ## returns an error (`module.testing.err-runner-source-report`), `--filter`, a
 ## warm second run, and the same output on one thread and on several
 ## (`cli.jobs.result`).
-use pkg.{Place, checkout, exits, has_wasmtime, place, std_lines, unix, wasmtime}
+use pkg.{Place, checkout, exits, has_wasmtime, manifest, place, std_lines, unix, wasmtime}
+use pkg.cached.{Kept, linked}
+use pkg.checked.own_name
+use pkg.report.names
+use pkg.wasm.functions
 use std.fs.{FsRead, FsWrite}
 use std.host.Env
 use std.process.Process
@@ -136,7 +140,7 @@ it("fails with its reason when standard output refuses the report"):
 # functions of their own, with a failing case in the first module and in the
 # last (#2035's generator).
 fn split_suite() -> List[(string, string)]:
-    let mut files = [("hd.toml", "[package]\nname = \"split\"\n")]
+    let mut files: List[(string, string)] = []
     # cost: one step per case of the suite.
     for m in 0..250:
         functions := [for f in 0..5 => "fn f$f(x: i32) -> i32: x * ${f + 2} + $m\n"]
@@ -156,8 +160,13 @@ fn split_suite() -> List[(string, string)]:
 # defined function, runs the chunks: wasmtime links and compiles one program.
 fn split!(engine: string) -> void $ Env + FsRead + FsWrite + Process + TestRunner:
     at := place!("split", split_suite())
-    trace := at.root.join("trace.json").to_string()
-    ran := at.command!(["test", "--engine", engine]).env("HD_TRACE", trace).run!().unwrap()
+    name := own_name(&at)
+    at.write!([("hd.toml", manifest(name))])
+    seen := Kept::after!(at.cache)
+    trace := at.root.join("trace.json")
+    run := fn!():
+        at.command!(["test", "--engine", engine]).env("HD_TRACE", trace.to_string()).run!().unwrap()
+    ran := run!()
     failure := fn(m: i32) -> string:
         "PANIC m$m/m.hd:24: m$m case 7\n    panic: assertion-failed: actual ${28 + m}, expected $m\n    <std>/testing.hd:LINE std.testing.check_equal\n    m$m/m.hd:25 test \"m$m case 7\"\n    repro: hd test m$m/m.hd --filter \"m$m case 7\"\n"
     assert_equal(
@@ -167,8 +176,21 @@ fn split!(engine: string) -> void $ Env + FsRead + FsWrite + Process + TestRunne
     )
     exits(&ran, 1)
     if has_wasmtime():
-        linked := at.read!("trace.json").count("\"link: program\"")
-        assert_equal(linked > 1, engine == "node", "$linked programs linked")
+        links := fn!():
+            names!(trace).filter(fn(name): name == "link: program").len()
+        first := links!()
+        assert_equal(first > 1, engine == "node", "$first programs linked")
+        # A chunk defines a function for each case of its own, not of the suite, and
+        # the few that its cases share, so an instance has the less to make.
+        programs := linked!(seen, at.cache, name)
+        assert_equal((programs.len(), programs[0].len()), (1, first))
+        defined := programs[0].iter().map(functions).sum()
+        assert(
+            defined >= 5000 && defined < 5000 + 100 * first,
+            "$defined functions in $first programs",
+        )
+        again := run!()
+        assert_equal((again.stdout, links!()), (ran.stdout, 0), "a second run links nothing")
 
 it("reports a suite split into chunks as one program on Node"):
     split!("node")

@@ -1,0 +1,19 @@
+# @dump: tests
+# A build lists the cases of its modules in the order of their paths, then of
+# their lines, an ignored one with its reason, and a case with a `timeout` as
+# any other: the runner checks that one (std-testing.runner.timeout).
+fn add(a: i32, b: i32) -> i32: a + b
+
+tests:
+    it("adds"):
+        assert_equal(add(2, 3), 5, reason="small sums")
+
+    it("skips", ignore="slow"):
+        assert(false, reason="never runs")
+
+    it("times out", timeout=.None):
+        assert(true, reason="no limit")
+# @file: text.hd
+tests:
+    it("compares"):
+        assert("a" == "a", reason="equal text")
