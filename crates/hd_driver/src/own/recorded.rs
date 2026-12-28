@@ -9,7 +9,6 @@
 
 use std::sync::{Arc, Mutex};
 
-use crate::tir::u32_of;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{Hash128, HashMap, StableHasher};
 
@@ -105,56 +104,17 @@ impl Told {
     }
 }
 
-/// The instances of a run, each at one place in `told`.
-#[derive(Default)]
-struct Table {
-    told: Vec<Told>,
-    nodes: HashMap<Node, u32>,
-    /// By their names ([`Env::name`]): a stored component's recorded read
-    /// names its callee so (`reads`).
-    names: HashMap<Hash128, u32>,
-}
-
-impl Table {
-    fn place(&mut self, node: Node) -> u32 {
-        let next = u32_of(self.told.len());
-        let place = *self.nodes.entry(node).or_insert(next);
-        if place == next {
-            self.told.push(Told::default());
-        }
-        place
-    }
-
-    fn of(&mut self, node: Node) -> &mut Told {
-        let place = self.place(node);
-        &mut self.told[place as usize]
-    }
-
-    fn known(&self, node: Node) -> Option<&Told> {
-        self.told.get(*self.nodes.get(&node)? as usize)
-    }
-}
-
 /// The facts of a run. Type checking never reads them.
 #[derive(Default)]
-pub(crate) struct Summaries(Mutex<Table>);
+pub(crate) struct Summaries(Mutex<HashMap<Hash128, Told>>);
 
 impl Summaries {
     pub(crate) fn get(&self, node: Node, fact: Fact) -> Option<Section> {
-        lock(&self.0).known(node)?.get(fact)
+        lock(&self.0).get(&node.id)?.get(fact)
     }
 
     pub(crate) fn tell(&self, node: Node, fact: Fact, told: Section) {
-        lock(&self.0).of(node).set(fact, told);
-    }
-
-    /// Notes what `nodes` are called across builds.
-    pub(super) fn name(&self, nodes: impl Iterator<Item = (Hash128, Node)>) {
-        let mut table = lock(&self.0);
-        for (name, node) in nodes {
-            let place = table.place(node);
-            table.names.insert(name, place);
-        }
+        lock(&self.0).entry(node.id).or_default().set(fact, told);
     }
 
     /// The effects of `nodes`, all as they are at one moment: those of a call
@@ -164,7 +124,7 @@ impl Summaries {
         let table = lock(&self.0);
         let told = nodes
             .iter()
-            .map(|&node| table.known(node)?.get(Fact::Effects));
+            .map(|node| table.get(&node.id)?.get(Fact::Effects));
         told.collect()
     }
 
@@ -172,14 +132,14 @@ impl Summaries {
     pub(crate) fn effects_found(&self, found: Vec<(Node, Section)>) {
         let mut table = lock(&self.0);
         for (node, told) in found {
-            table.of(node).set(Fact::Effects, told);
+            table.entry(node.id).or_default().set(Fact::Effects, told);
         }
     }
 
     /// Records what the passes made of `node`.
     pub(super) fn keep(&self, node: Node, summary: Summary, copy: Option<KeptBody>) {
         let mut table = lock(&self.0);
-        let of = table.of(node);
+        let of = table.entry(node.id).or_default();
         for (fact, told) in Summary::FACTS.into_iter().zip(summary.0) {
             of.set(fact, told);
         }
@@ -189,7 +149,7 @@ impl Summaries {
     }
 
     pub(crate) fn copy(&self, node: Node) -> Option<Arc<KeptBody>> {
-        lock(&self.0).known(node)?.copy.clone()
+        lock(&self.0).get(&node.id)?.copy.clone()
     }
 
     /// The answer of query `kind` of the instance named `id`, as the facts
@@ -197,9 +157,8 @@ impl Summaries {
     /// first ask of a fact hashes it.
     pub(super) fn answer(&self, kind: Kind, id: Hash128) -> Hash128 {
         let mut table = lock(&self.0);
-        let place = table.names.get(&id).copied();
-        let told = place.and_then(|place| table.told.get_mut(place as usize));
-        let fact = told.and_then(|told| told.facts.get_mut(Fact::Read(kind).place())?.as_mut());
+        let fact = (table.get_mut(&id))
+            .and_then(|told| told.facts.get_mut(Fact::Read(kind).place())?.as_mut());
         fact.map_or_default(|(told, hash)| *hash.get_or_insert_with(|| answer(Some(told))))
     }
 }
@@ -216,7 +175,7 @@ impl Env<'_> {
     /// What a job told of `node`, which `reads` states.
     pub(crate) fn told_of(&self, node: Node, kind: Kind, reads: &mut Reads) -> Option<Section> {
         let told = (self.run.summaries.as_ref()?).get(node, Fact::Read(kind));
-        reads.note(kind, self.name(node).id, answer(told.as_ref()));
+        reads.note(kind, node.id, answer(told.as_ref()));
         told
     }
 

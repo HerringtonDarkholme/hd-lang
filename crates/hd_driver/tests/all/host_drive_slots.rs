@@ -1,147 +1,15 @@
-//! A closed program's immediate host drives do not root unused cold slots.
+//! Calls of a host's asynchronous methods, awaited, driven and dropped, on the
+//! JavaScript host with providers of the tests' own. Which slots a program keeps
+//! is `crates/hd_command/tests/command/tests/host_slots.hd`.
+//!
+//! These stay in Rust: they test the host (`host/core.ts`) as an embedder starts
+//! it, without JSPI too, and builds that audit their counts (`Packages::checked`),
+//! which no command makes.
 
-use hd_driver::{BuildProfile, EngineTarget, Goal, OptLevel, Packages};
+use hd_driver::{BuildProfile, Goal, OptLevel, Packages};
 use hd_project::MemorySources;
-
-fn linked_slots(
-    source: &str,
-    target: EngineTarget,
-    profile: BuildProfile,
-    level: OptLevel,
-) -> Vec<(String, bool)> {
-    let mut sources = MemorySources::default();
-    sources.insert("main.hd", source);
-    let store = crate::warm_store();
-    let out = hd_driver::build_packages(
-        &hd_testkit::serial_host(&sources, &store),
-        "app",
-        &Packages {
-            target,
-            build_profile: profile,
-            level,
-            ..Packages::default()
-        },
-        &Goal::Program {
-            entry: "main".into(),
-        },
-    );
-    assert!(!out.diags.has_errors(), "{}", out.render());
-    let wasm = out.wasm.expect("the program links");
-    wasmparser::Validator::new_with_features(wasmparser::WasmFeatures::all())
-        .validate_all(&wasm)
-        .expect("valid functions and element slots");
-    let mut names = Vec::new();
-    let mut table = std::collections::BTreeSet::new();
-    for payload in wasmparser::Parser::new(0).parse_all(&wasm) {
-        match payload.expect("payload") {
-            wasmparser::Payload::CustomSection(section) if section.name() == "name" => {
-                let map = wasmparser::NameSectionReader::new(wasmparser::BinaryReader::new(
-                    section.data(),
-                    section.data_offset(),
-                ));
-                for subsection in map {
-                    if let wasmparser::Name::Function(map) = subsection.expect("name subsection") {
-                        names.extend(map.into_iter().map(|entry| {
-                            let entry = entry.expect("name");
-                            (entry.index, entry.name.to_owned())
-                        }));
-                    }
-                }
-            }
-            wasmparser::Payload::CustomSection(section) if section.name() == "hd.names" => {
-                let mut reader =
-                    wasmparser::BinaryReader::new(section.data(), section.data_offset());
-                for _ in 0..reader.read_var_u32().expect("compact name count") {
-                    let index = reader.read_var_u32().expect("function index");
-                    names.push((
-                        index,
-                        reader.read_string().expect("function name").to_owned(),
-                    ));
-                }
-                assert!(reader.eof());
-            }
-            wasmparser::Payload::ElementSection(elements) => {
-                for element in elements {
-                    match element.expect("element").items {
-                        wasmparser::ElementItems::Functions(indices) => {
-                            table.extend(
-                                indices
-                                    .into_iter()
-                                    .map(|index| index.expect("table function")),
-                            );
-                        }
-                        wasmparser::ElementItems::Expressions(_, expressions) => {
-                            for expression in expressions {
-                                let mut ops = expression
-                                    .expect("element expression")
-                                    .get_operators_reader();
-                                if let wasmparser::Operator::RefFunc { function_index } =
-                                    ops.read().expect("ref.func")
-                                {
-                                    table.insert(function_index);
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-    names
-        .into_iter()
-        .map(|(index, name)| (name, table.contains(&index)))
-        .collect()
-}
-
-#[test]
-fn only_driven_host_calls_omit_the_normal_cold_slot() {
-    let immediate = include_str!("programs/host_drive_slots/immediate.hd");
-    let stored = include_str!("programs/host_drive_slots/stored.hd");
-    // An await steps through the drive slot, a shielded one too (#2419), so
-    // an asynchronous method beside a blocking drive needs no normal slot.
-    let asynchronous = include_str!("programs/host_drive_slots/asynchronous.hd");
-    let callable = include_str!("programs/host_drive_slots/callable.hd");
-    // No trait-method adapter occurs here: the unresolved recursive callback
-    // itself must retain the conservative cold-constructor ABI guard.
-    let raw_constructor = include_str!("programs/host_drive_slots/raw_constructor.hd");
-    let cold_callable = include_str!("programs/host_drive_slots/cold_callable.hd");
-    let shielded = include_str!("programs/host_drive_slots/shielded.hd");
-    for target in [EngineTarget::V8, EngineTarget::Wasmtime] {
-        for (profile, level) in [
-            (BuildProfile::Checked, OptLevel::Dev),
-            (BuildProfile::Checked, OptLevel::Optimized),
-            (BuildProfile::Release, OptLevel::Optimized),
-        ] {
-            for (source, expected) in [
-                (immediate, false),
-                (stored, true),
-                (asynchronous, false),
-                (callable, false),
-                (shielded, true),
-                (cold_callable, true),
-                (raw_constructor, true),
-            ] {
-                let names = linked_slots(source, target, profile, level);
-                assert_eq!(
-                    names
-                        .iter()
-                        .any(|(name, in_table)| name == "rt:hd:Clock/sleep" && *in_table),
-                    expected,
-                    "{target:?}/{profile:?}/{level:?}: {names:?}"
-                );
-                if !expected {
-                    assert!(
-                        names
-                            .iter()
-                            .any(|(name, _)| name == "rt:hd:Clock/sleep.drive"
-                                || name == "rt:hd:Clock/sleep.block_drive")
-                    );
-                }
-            }
-        }
-    }
-}
+use std::io::Write as _;
+use std::process::Stdio;
 
 /// trait.dyn.supertrait-methods and module.host.package.marker: the same
 /// package-host fixture exercises parent drives, its own pending drive,
@@ -509,6 +377,81 @@ try {{
         assert!(
             ran.status.success(),
             "{profile:?}/{level:?}/audit={checked}: {}",
+            String::from_utf8_lossy(&ran.stderr)
+        );
+    }
+    Ok(())
+}
+
+/// trait.dyn.supertrait-methods also applies to an embedding's runtime
+/// profile: its Child module supplies both inherited and own methods.
+#[test]
+fn profile_supertraits_keep_async_and_blocking_drive_slots()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut sources = MemorySources::default();
+    sources.insert("main.hd", include_str!("programs/supertraits.hd"));
+    let store = crate::warm_store();
+    let core = hd_base::path::canonicalize(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../host/core.ts"),
+    )?;
+    for (profile, level) in [
+        (BuildProfile::Checked, OptLevel::Dev),
+        (BuildProfile::Checked, OptLevel::Optimized),
+        (BuildProfile::Release, OptLevel::Optimized),
+    ] {
+        let out = hd_driver::build_packages(
+            &hd_testkit::serial_host(&sources, &store),
+            "app",
+            &Packages {
+                build_profile: profile,
+                level,
+                profile: Some(vec![format!(
+                    "{}.Child",
+                    hd_project::module_path("app", "main.hd")
+                )]),
+                ..Packages::default()
+            },
+            &Goal::Program {
+                entry: "main".into(),
+            },
+        );
+        assert!(!out.diags.has_errors(), "{}", out.render());
+        let wasm = out.wasm.ok_or("missing Wasm")?;
+        let script = format!(
+            r"
+import {{ pathToFileURL }} from 'node:url';
+const {{ createCoreHost }} = await import(pathToFileURL({core:?}));
+const host = createCoreHost({{out(){{}},err(text){{process.stderr.write(text)}}}}, {{providers: ({{put,Enc}}) => ({{
+  'hd:Child': {{
+    'parent.start': () => [0,put(new Enc().leb(35))], 'parent.finish': () => put(new Enc().leb(35)),
+    'child.start': () => [0,put(new Enc().leb(7))], 'child.finish': () => put(new Enc().leb(7)),
+  }}
+}})}});
+try {{
+ const instance = new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array({wasm:?})), host.imports);
+ const result = await host.run(instance,'hd.init','hd.poll');
+ if (result.trapped || result.status !== 0) throw Error(JSON.stringify(result));
+}} finally {{ host.close(); }}
+"
+        );
+        // cost: one Node process for each of three fixed compiler modes.
+        // Stream the generated Wasm/JavaScript rather than putting it in argv:
+        // Linux limits each individual argument independently of ARG_MAX.
+        let mut child = hd_testkit::node::command()
+            .args(["--input-type=module"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        child
+            .stdin
+            .take()
+            .ok_or("Node stdin unavailable")?
+            .write_all(script.as_bytes())?;
+        let ran = child.wait_with_output()?;
+        assert!(
+            ran.status.success(),
+            "{profile:?}/{level:?}: {}",
             String::from_utf8_lossy(&ran.stderr)
         );
     }

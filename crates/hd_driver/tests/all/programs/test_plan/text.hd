@@ -1,5 +1,0 @@
-use std.testing.assert
-
-tests:
-    it("compares"):
-        assert("a" == "a", reason="equal text")

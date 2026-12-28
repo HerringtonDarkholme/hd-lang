@@ -274,8 +274,8 @@ as chunks (4 cores).
   the one release cursor in content order. Output, case order and
   `repro:` lines are those of one program.
 - **Cost test.** Each instance's work is pinned by count:
-  `per_instance_work_is_the_same_at_ten_times_the_cases`
-  (`hd_driver` tests, `test_plan.rs`).
+  "exports two entries and defines a function for each case"
+  (`crates/hd_command/tests/command/tests/test_plan.hd`).
 - **Prior art.** Bazel's `shard_count`, nextest's `--partition` and Jest's
   workers all split one built test target. Bazel and nextest split by
   index or hash across processes or machines. Jest splits by test file,

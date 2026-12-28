@@ -328,15 +328,9 @@ impl Owning:
         wanted := [for n in nodes if !settled.contains_key(&n) && !callees.contains_key(&n) => n]
         if wanted.is_empty():
             return
-        let mut tables = build.tables()
-        let mut words = [u32(wanted.len())]
-        for (def, args) in &wanted:
-            words.push(tables.def(&*build.paths, def))
-            let .Some(row) = tables.list(&*build.pool, &*build.paths, args) else:
-                build.decline("type arguments with no wire form")
-                return
-            words.push(row)
-        let (mut r, _) = build.ask("own_summaries", &tables, &words)
+        let .Some(mut r) = build.ask_of("own_summaries", &wanted, &[]) else:
+            build.decline("type arguments with no wire form")
+            return
         for node in wanted:
             note := build.note_of(&mut r)
             settled := r.u8() != 0

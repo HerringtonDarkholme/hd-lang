@@ -1,0 +1,13 @@
+pub trait Grow:
+    fn run[W](&self) -> void
+
+pub struct Wrap[T]: pass
+
+pub struct Plain: pass
+
+impl Grow for Plain:
+    fn run[W](&self) -> void:
+        spin::[Plain, W](self)
+
+fn spin[G < Grow, W](g: &G) -> void:
+    g.run::[Wrap[W]]()

@@ -1,0 +1,77 @@
+## What a program takes of a host trait: the import of a method that it calls, and
+## the code that reads what the host gives back. What each program imports is
+## stage cases (`crates/hd_driver/tests/cases/host-handles/`).
+use pkg.checked.{Package, package}
+use pkg.report.{counted, counter, names}
+use pkg.wasm.{imports, reaches}
+use pkg.{exits, prints, program, reported}
+use std.fs.{FsRead, FsWrite}
+use std.host.Env
+use std.process.Process
+use std.testing.TestRunner
+
+# A package whose own host trait is `NAME` of `src/main.hd`.
+fn hosted!(name: string, main: string) -> Package $ Env + FsRead + FsWrite + TestRunner:
+    package!(
+        [("src/main.hd", main), ("provider.mjs", "export default {};\n")],
+        manifest="[host]\n\"main.$name\" = \"provider.mjs\"\n[capabilities]\n\"pkg.main.$name\" = true\n",
+        name=name,
+    )
+
+it("links again for a new method of a handle, and imports it only once it is called"):
+    files := program!("host_imports/files.hd")
+    main := program!("host_imports/main.hd")
+    given := hosted!("Files", files + main)
+    trace := given.at.root.join("trace.json")
+    build := fn!():
+        built := given.at.command!(["build"]).env("HD_TRACE", trace.to_string()).run!().unwrap()
+        exits(&built, 0)
+        taken := imports(&given.built!()).filter(fn(import): import._0.starts_with("hd:pkg:"))
+        links := names!(trace).filter(fn(name): name == "link: program").len()
+        let mut methods = taken.map(fn(import): import._1)
+        methods.sort()
+        (links, methods)
+    called := ["\$release", "close", "open.finish", "open.start", "read.finish", "read.start"]
+    assert_equal(build!(), (1, called.clone()))
+    # No body changed, and nothing calls the new method, so it is not imported.
+    given.at.write!([("src/main.hd", "$files    fn name(self) -> string\n$main")])
+    assert_equal(build!(), (1, called))
+
+# The decoder of a `ConsoleError` checks the numbers that the host gives without a
+# string on the heap. A dev program still has the functions that release the text
+# given to `write_sync`; their names alone do not make the decoder allocate.
+it("decodes what the console says without an allocation"):
+    reported()
+    given := package!(
+        [("src/main.hd", "pub fn main() -> void \$ Console:\n    println(\"hello\")\n")],
+        manifest="[capabilities]\nConsole = true\n",
+    )
+    for (args, folder) in [([], "debug"), (["--release", "--format", "wasm"], "release")]:
+        built := given.at.command!(["build", args...]).env("HD_PROFILE", "perfmap").run!().unwrap()
+        exits(&built, 0)
+        wasm := given.built!(folder)
+        for (wanted, found) in [
+            ("rt:to_buf", true),
+            ("rt:str", false),
+            ("std.rt.alloc.alloc", false),
+        ]:
+            assert_equal(
+                reaches(&wasm, "hd:Console", "write_sync", fn(name): name.starts_with(wanted)),
+                found,
+                "$wanted, $folder",
+            )
+
+# A host trait of the root package is nothing that a dependency can name, so
+# packages that differ in theirs share what was made of std's bodies. The first may
+# be the first of all.
+it("checks no body of std for a package with a host trait of its own"):
+    let mut bodies: List[u64] = []
+    for name in ["First", "Second"]:
+        given := hosted!(
+            name,
+            "@host\npub trait $name:\n    fn tick!(&mut self, note: string) -> void\n\npub fn main!() -> void \$ $name:\n    \$.use($name).tick!(\"once\")\n",
+        )
+        let (ran, work) = counted!(&given.at, ["build"])
+        exits(&ran, 0)
+        bodies.push(counter(work, "stage_bodies"))
+    assert_equal(bodies[1], 1, "the bodies of each: ${debug(&bodies)}")

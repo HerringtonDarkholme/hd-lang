@@ -15,7 +15,6 @@ use super::own::reads::Reads;
 use crate::tir::NONE;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, SliceSort as _};
-use hd_types::TyList;
 use hd_types::wire::{Tables, Told};
 
 use super::Env;
@@ -58,24 +57,6 @@ impl Env<'_> {
         let row = tables.def(def);
         w.tell(tables.finish());
         w.u32(row);
-    }
-
-    /// Tables, then `args`' row.
-    pub(super) fn write_list(&self, args: TyList, w: &mut Message<'_>) {
-        let mut tables = self.blank(w);
-        let row = tables.list(args);
-        w.tell(tables.finish());
-        w.u32(row);
-    }
-
-    /// Tables, then an instance's item and arguments.
-    pub(super) fn write_node(&self, (def, args): (DefId, TyList), w: &mut Message<'_>) {
-        let mut tables = self.blank(w);
-        let row = tables.def(def);
-        let list = tables.list(args);
-        w.tell(tables.finish());
-        w.u32(row);
-        w.u32(list);
     }
 
     /// Whether `def` has a checked body, then its key, what its reader changes in
@@ -147,14 +128,14 @@ impl Env<'_> {
                 let param = self.returned_param(t.def(r.u32())?, &mut w.reads);
                 w.u32(param.unwrap_or(NONE));
             }
-            "summaries" | "summarized" => self.effect_answer(kind, r, t, w)?,
+            "summaries" | "summarized" => self.effect_answer(kind, r, w)?,
             "kept_effects" => self.kept_effects(r, w),
-            "keep_effects" => self.keep_effects(r, t)?,
+            "keep_effects" => self.keep_effects(r, w.told)?,
             "impls" => self.impls_of(r, t, w)?,
             "plans" => self.plans_of(r, t, w)?,
-            "copy" => self.copy_answer(r, t, w)?,
-            "copied" => self.copied_answer(r, t, w)?,
-            "cycle" => self.cycle_answer(r, t, w)?,
+            "copy" => self.copy_answer(r, w)?,
+            "copied" => self.copied_answer(r, w)?,
+            "cycle" => self.cycle_answer(r, w)?,
             "body" | "sole_caller" | "constant" => self.body_answer(kind, r, t, w)?,
             _ => return None,
         }
@@ -226,26 +207,21 @@ impl Env<'_> {
     /// What the stages found of the instances' effects, which one stage
     /// tells the others (`pkg.program.effects`): the driver reads none of it.
     /// Of an instance with none, where its body is from, for its key.
-    fn effect_answer(
-        &self,
-        kind: &str,
-        r: &mut Reader<'_>,
-        t: &Tables,
-        w: &mut Message<'_>,
-    ) -> Option<()> {
+    fn effect_answer(&self, kind: &str, r: &mut Reader<'_>, w: &mut Message<'_>) -> Option<()> {
         let all = self.run.summaries.as_ref()?;
-        let node = |r: &mut Reader<'_>| Some((t.def(r.u32())?, t.list(r.u32())?));
+        let nodes = self.run.learn_nodes(r, w.told)?;
         if kind == "summarized" {
-            let found = (0..r.count()).map(|_| Some((node(r)?, r.blob().into())));
-            all.effects_found(found.collect::<Option<_>>()?);
+            let found: Vec<_> = nodes.iter().map(|&n| (n, r.blob().into())).collect();
+            if r.ok() {
+                all.effects_found(found);
+            }
             return Some(());
         }
-        let nodes: Vec<_> = (0..r.count()).map(|_| node(r)).collect::<Option<_>>()?;
         for (node, told) in nodes.iter().zip(all.effects_of(&nodes)) {
             if let Some(told) = opt(told, w) {
                 w.blob(&told);
             } else {
-                self.write_source(node.0, w);
+                self.write_source(node.def, w);
             }
         }
         Some(())

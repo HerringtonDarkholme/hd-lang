@@ -37,8 +37,9 @@ use pkg.cache.format.{
     log_decode,
     record_decode,
     record_encode,
+    record_merge,
 }
-use pkg.cache.key.{Key, key_order, shard_of}
+use pkg.cache.key.{Key, Kind, key_order, shard_of}
 use pkg.cache.locks.Locks
 use pkg.cache.pack.{Content, Lease, Sink, Source, copy_entries, lease, leased, read_footer}
 use pkg.cache.shard.{Shard, open_pages, open_shard, track_in}
@@ -86,15 +87,31 @@ pub struct Found:
 ## pages only for what changed, however large the cache is. The place stands
 ## while its pack is there, since a pack never changes. A pack that is gone
 ## is a miss here, and the index answers.
+##
+## A run that found the answer in an entry above, as one that changes nothing
+## finds its program, reads none of those below it and makes none. The next
+## edit reads them again. So a row that a run did not use goes only when the
+## run wrote an entry of its kind.
 struct Record:
     name: Hash128
     # The rows that the last run left, read at the first lookup.
-    before: Rows? = .None
+    before: (*Rows)? = .None
     loaded: bool = false
-    # What this run used or wrote.
+    # What this run used or wrote and `before` lacks, or has elsewhere.
     seen: Entries = {}
-    # Whether this run linked a program.
-    linked: bool = false
+    # A bit for each row of `before` that this run used, in bytes.
+    used: List[u8] = []
+    # The kinds that this run wrote.
+    wrote: Set[Kind] = Set::new()
+
+impl Record:
+    # Whether this run used the row `i` of `before`.
+    fn uses(&self, i: usize) -> bool:
+        self.used.get(i / 8).is_some_and(fn(byte): byte >> u8(i % 8) & 1 == 1)
+
+    # Whether the row `i` of `before`, which is `rows`, stays.
+    fn keeps(&self, rows: *Rows, i: usize) -> bool:
+        self.uses(i) || rows.key(i).is_some_and(fn(key): !self.wrote.contains(&key.kind))
 
 pub struct Store:
     pub places: Places
@@ -224,9 +241,42 @@ impl Store:
         if !holds!(pack, place):
             self.window.done!(pack)
             return .None
-        self.touch(key, place)
-        self.note(key, place)
+        self.note(key, self.touch(key, place))
         .Some(Found { place, pack })
+
+    ## Every place that this run's record has, for a host that finds and reads
+    ## entries by itself ([`Store.saw`]).
+    pub fn recorded_places!(*mut self) -> (*Rows)? $ FsRead + Locks + Clock:
+        self.used = true
+        record := self.record?
+        self.load!(record)
+        record.before
+
+    ## The pack `id` that such a host reads from, or `.None` when it is gone.
+    ## The host gives it back to the window.
+    pub fn open_pack!(*mut self, id: Hash128) -> (*mut Shared)? $ FsRead + Locks + Clock:
+        let (pack, opened) = self.window.get!(self.places.pack(id)).ok()?
+        self.mark_pack!(id, opened)
+        .Some(pack)
+
+    ## Notes the rows of [`Store.recorded_places`] that the host used, a bit
+    ## for each. Cost: a look at each row.
+    pub fn saw(*mut self, used: List[u8]) -> void $ Clock:
+        let .Some(record) = self.record else:
+            return
+        let .Some(before) = record.before else:
+            return
+        record.used = used
+        now := unix_seconds()
+        for i in 0..before.len():
+            if !record.uses(i):
+                continue
+            match (before.key(i), before.place(i)):
+                (.Some(key), .Some(place)) if is_old(now, place) =>
+                    marked := self.touch(key, place)
+                    if !record.seen.contains_key(&key):
+                        record.seen[key] = marked
+                _ => pass
 
     # As [`Store.find`], at the place that the last run's record has.
     fn recorded!(*mut self, key: Key) -> Found? $ FsRead + Locks + Clock:
@@ -246,30 +296,32 @@ impl Store:
     fn record_path(&self, name: Hash128) -> string:
         "${self.places.root}/runs/${name.hex()}"
 
-    fn load_record!(*mut self, name: Hash128) -> Rows? $ FsRead + Locks + Clock:
+    fn load_record!(*mut self, name: Hash128) -> (*Rows)? $ FsRead + Locks + Clock:
         path := self.record_path(name)
         entry := lstat!(Path(path)).ok()??
         # A collection removes a record that no run used for a week.
         if entry.modified.is_some_and(fn(t): unix_seconds() > seconds_of(t) + USE_MARK_AGE):
             mark_used!(path)
-        record_decode(read_small!(path).ok()??)
+        record_decode(read_small!(path).ok()??).map(fn(rows): box(rows))
 
     fn note(*mut self, key: Key, place: Location) -> void:
         match self.record:
             .Some(record) if key.kind.recorded() => record.seen[key] = place
             _ => pass
 
-    # Marks `key` used, if its last mark is old.
-    fn touch(*mut self, key: Key, place: Location) -> void $ Clock:
-        now := unix_seconds()
-        if now.saturating_sub(place.used) > USE_MARK_AGE:
-            self.touched.get_or_insert(key.shard(), {})[key] = now
+    # Marks `key` used, if its last mark is old; its place with the mark.
+    fn touch(*mut self, key: Key, place: Location) -> Location $ Clock:
+        used := unix_seconds()
+        if !is_old(used, place):
+            return place
+        self.touched.get_or_insert(key.shard(), {})[key] = used
+        Location { ...place, used }
 
     ## Marks `key` used without a read of it.
     pub fn use_entry!(*mut self, key: Key) -> void $ FsRead + Clock:
         self.used = true
         match self.reader.locate!(key):
-            .Some(place) => self.touch(key, place)
+            .Some(place) => _ := self.touch(key, place)
             .None => pass
 
     # Marks a pack used that a read just opened: the time of its file is what
@@ -378,9 +430,8 @@ impl Store:
             self.commit_rows!(id, rows)?
         for (key, place) in rows:
             self.note(key, place)
-            match self.record:
-                .Some(record) if key.kind == .Link => record.linked = true
-                _ => pass
+            for record in self.record:
+                record.wrote.insert(key.kind)
         .Ok(())
 
     # The entries that a pack may keep. One that is too long is left out: a
@@ -790,12 +841,19 @@ impl Store:
     pub fn write_record!(*mut self) -> void $ Disk:
         let .Some(record) = self.record else:
             return
-        if record.seen.is_empty():
-            return
+        self.load!(record)
         _ := self.retire_programs!(record)
-        if record.before.as_ref().is_some_and(fn(b): same(b, &record.seen)):
-            return
-        let .Some(bytes) = record_encode(&record.seen) else:
+        encoded := match record.before:
+            .Some(before) =>
+                keeps := fn(i: usize) -> bool: record.keeps(before, i)
+                same := record.seen.iter().all(fn(e): before.find(e._0) == .Some(*e._1))
+                if same && (0..before.len()).into_iter().all(fn(i): keeps(*i)):
+                    return
+                # A record that is too long starts again with this run's.
+                record_merge(before, keeps, &record.seen).or_else(fn(): record_encode(&record.seen))
+            .None =>
+                if record.seen.is_empty(): .None else: record_encode(&record.seen)
+        let .Some(bytes) = encoded else:
             return
         path := self.record_path(record.name)
         old := file_len!(path)
@@ -817,18 +875,19 @@ impl Store:
     # last use of 0, so that undoing an edit still hits, and those that have it
     # already go. A run that linked nothing, as one with an error, only keeps
     # them recorded. A program that went is linked again from its units. Cost:
-    # the rows of the record, and one commit for each program that goes.
+    # a look at each row of the record, and one commit for each program that
+    # goes.
     fn retire_programs!(*mut self, record: *mut Record) -> Done $ Disk:
-        self.load!(record)
-        before := match &record.before:
-            .Some(rows) => rows.entries().unwrap_or({})
-            .None => return .Ok(())
-        for (key, place) in before:
-            if key.kind != .Link || record.seen.contains_key(&key):
+        if !record.wrote.contains(&.Link):
+            return .Ok(())
+        let .Some(before) = record.before else:
+            return .Ok(())
+        for i in 0..before.len():
+            let (.Some(key), .Some(place)) = (before.key(i), before.place(i)) else:
                 continue
-            if !record.linked:
-                record.seen[key] = place
-            else if place.used != 0:
+            if key.kind != .Link || record.uses(i) || record.seen.contains_key(&key):
+                continue
+            if place.used != 0:
                 record.seen[key] = Location { ...place, used: 0 }
             else:
                 using! shard = self.shard!(key.shard())?
@@ -870,6 +929,6 @@ fn later(a: Timestamp?, b: Timestamp?) -> Timestamp?:
         (.None, b) => b
         (a, .None) => a
 
-# Whether a record holds exactly `entries`.
-fn same(record: &Rows, entries: &Entries) -> bool:
-    record.len() == entries.len() && entries.iter().all(fn(e): record.find(e._0) == .Some(*e._1))
+# Whether the last mark of an entry's use is old.
+fn is_old(now: u64, place: Location) -> bool:
+    now.saturating_sub(place.used) > USE_MARK_AGE

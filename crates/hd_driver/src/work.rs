@@ -9,19 +9,6 @@ thread_local! {
     static ROOT_LOOKUPS: Cell<Option<u64>> = const { Cell::new(None) };
     static EMISSIONS: Cell<Option<u64>> = const { Cell::new(None) };
     static STAGE_ASKS: Cell<Option<u64>> = const { Cell::new(None) };
-    static TYPE_DEF_VISITS: Cell<Option<u64>> = const { Cell::new(None) };
-}
-
-/// Counts the types whose declaration set the unit fingerprints make on
-/// this thread (`unit_decls::TypeDefs`): one per distinct type for the
-/// run, however many bodies and units name it (#3342).
-pub fn count_type_def_visits<R>(run: impl FnOnce() -> R) -> (R, u64) {
-    count(&TYPE_DEF_VISITS, run)
-}
-
-/// `n` types' declaration sets made.
-pub(crate) fn type_def_visits(n: u64) {
-    tally(&TYPE_DEF_VISITS, usize::try_from(n).unwrap_or(usize::MAX));
 }
 
 /// Counts a fixture's visits of its instances and definitions on this thread,

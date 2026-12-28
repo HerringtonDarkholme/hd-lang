@@ -23,6 +23,7 @@ use pkg.opt.structures.env.{Supplied, Traversal}
 use pkg.program.asker.Asker
 use pkg.program.choosing.{Choosing, Selected, choosing}
 use pkg.program.cost.crosses
+use pkg.program.instances.{Instances, instances}
 use pkg.program.intrinsics.memory_of
 use pkg.program.made.{Made, made}
 use pkg.program.reads.{Reads, reads}
@@ -136,6 +137,8 @@ pub struct Build:
     pub told: *mut Told
     ## The deep types that bodies name by hash.
     pub deep: *mut Deep
+    ## The instances that the driver and this stage named to each other.
+    pub instances: *mut Instances
     ## What answers its questions, and the walk's (`pkg.program.walk`).
     pub asker: *mut dyn Asker
     facts: *mut ByType[*TypeFacts]
@@ -206,11 +209,13 @@ pub fn new_build(asker: *mut dyn Asker, given: &Settings, proves: bool) -> Build
     paths := box(Paths::new())
     known := box(known_names(&mut *pool, &mut *paths, given.usize_bits()))
     reads := box(reads())
+    deep := box(deep(box(AskedRows { asker })))
     build := Build {
         pool,
         paths,
         told: box(Told::new()),
-        deep: box(deep(box(AskedRows { asker }))),
+        deep,
+        instances: box(instances(pool, paths, deep)),
         asker,
         facts: box(by_type()),
         chooses: box(.None),
@@ -414,6 +419,26 @@ impl Build:
         note := self.note_of(&mut r)
         self.used(note)
         (r, note)
+
+    ## The answer to a `kind` question about the instances `nodes`, by `words`;
+    ## `.None` where the arguments of one have no wire form.
+    pub fn ask_of(&self, kind: string, nodes: &List[(u32, u32)], words: &List[u32]) -> Reader?:
+        let mut out = self.about(nodes)?
+        out.words(words)
+        .Some(self.ask_body(kind, &out.bytes))
+
+    ## What a question about the instances `nodes` begins with, as
+    ## [`Build.ask_of`]'s does.
+    pub fn about(&self, nodes: &List[(u32, u32)]) -> Writer?:
+        let mut out = writer()
+        let (mut told, mut instances) = (self.told, self.instances)
+        self.tables().tell(&*self.paths, &mut *told, &mut out)
+        if instances.tell(nodes, &mut out): .Some(out) else: .None
+
+    ## The instances that a job names.
+    pub fn named_nodes(&self, r: &mut Reader) -> List[(u32, u32)]?:
+        let mut instances = self.instances
+        instances.learn(r)
 
     ## What the packages say of their host traits.
     pub fn owners(&self) -> *Owners:
@@ -898,15 +923,6 @@ impl Build:
             .None => pass
         out
 
-    # Tables that hold item `def` and the list `args`, with their rows.
-    fn item_words(&self, def: u32, args: u32) -> (TableWriter, List[u32])?:
-        let mut tables = self.tables()
-        row := tables.def(&*self.paths, def)
-        let .Some(list) = tables.list(&*self.pool, &*self.paths, args) else:
-            self.decline("type arguments with no wire form")
-            return .None
-        .Some((tables, [row, list]))
-
     # Tables and an item's row, or `NONE`.
     fn named_item(&self, r: &mut Reader) -> u32:
         match self.read(r):
@@ -1309,10 +1325,6 @@ impl Build:
                 .Opaque(_, _, _, args, _) => .Some((args, f.hidden))
                 _ => .None
         .None
-
-    # Tables and a type list's row.
-    pub fn named_list(&self, r: &mut Reader) -> u32?:
-        self.read(r)?.list(r.u32())
 
     ## The module init that stores constant `def` once, or `NONE`. Its body is
     ## [`Build.body`]'s, so a module's constants share one.

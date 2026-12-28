@@ -1,0 +1,4 @@
+use pkg.grow.{Grow, Plain}
+
+pub fn main() -> void:
+    Plain {}.run::[i32]()

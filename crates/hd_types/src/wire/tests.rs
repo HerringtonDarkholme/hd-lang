@@ -311,31 +311,3 @@ fn a_talk_tells_each_level_of_a_nest_once() {
         assert_eq!((told[0].types().len(), len), (1, depth as usize + 1));
     }
 }
-
-/// #3342: an entry keyed on a type names that type's parts by position
-/// ([`TableWriter::knowing`]). A nest's entries, one per level, each holding
-/// the level below, write one row each at any depth.
-#[test]
-fn a_nest_named_by_its_known_parts_writes_a_row_per_entry() {
-    let run = Run::default();
-    let Run { pool, paths, syms } = &run;
-    for depth in [8, 32] {
-        let mut part = Ty::STRING;
-        let mut rows = 0;
-        for _ in 0..depth {
-            let t = pool.tuple(&[part, Ty::STRING]);
-            let mut known = vec![t];
-            pool.parts(t, &mut Vec::new(), &mut known);
-            let mut tables = run.writer().knowing(&known);
-            let row = tables.ty(part);
-            rows += tables.ty_rows();
-            let mut w = Writer::default();
-            tables.write(&mut w);
-            let mut r = Reader::new(&w.bytes);
-            let read = Tables::read_knowing(&mut r, pool, paths, syms, &known);
-            assert_eq!(read.and_then(|t| t.ty(row)), Some(part), "depth {depth}");
-            part = t;
-        }
-        assert_eq!(rows, depth, "one row per entry at depth {depth}");
-    }
-}

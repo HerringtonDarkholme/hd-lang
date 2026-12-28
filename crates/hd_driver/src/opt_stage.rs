@@ -39,6 +39,7 @@ use hd_types::wire::{TableWriter, Tables, Told};
 
 use super::Env;
 use super::opt_answers::Question;
+use super::own::deep::tables_of;
 use super::own::reads::Reads;
 use super::own::walk;
 use super::own::{Expanded, Node};
@@ -105,13 +106,26 @@ impl<'t> Message<'t> {
 
     /// Writes `body`, after the rows of its deep types that the instance lacks.
     pub(super) fn body(&mut self, run: &super::Run<'_>, body: &Body) {
-        run.tell_deep(std::iter::once(body), &mut self.told.deep, &mut self.words);
+        run.tell_deep(
+            tables_of(body).into_iter(),
+            &mut self.told.deep,
+            &mut self.words,
+        );
         self.words.blob(body.bytes());
+    }
+
+    /// Names `nodes`, after the rows of them that the instance lacks.
+    pub(super) fn nodes(&mut self, run: &super::Run<'_>, nodes: &[Node]) {
+        run.tell_nodes(nodes, self.told, &mut self.words);
     }
 
     /// Writes the outline of `body` so; nothing for none.
     pub(super) fn outline(&mut self, run: &super::Run<'_>, body: Option<&Body>) {
-        run.tell_deep(body.into_iter(), &mut self.told.deep, &mut self.words);
+        run.tell_deep(
+            body.and_then(tables_of).into_iter(),
+            &mut self.told.deep,
+            &mut self.words,
+        );
         self.words.blob(body.map_or_default(Body::outline));
     }
 
@@ -182,7 +196,8 @@ impl Env<'_> {
     /// # Errors
     /// A pass refused the body, or the stage failed: each is a compiler bug.
     pub(super) fn fold_and_inline(&self, node: Node) -> StageResult<Option<Expanded>> {
-        let made = self.instance_job(node, false, |r, told| self.run.told_body(node.0, r, told))?;
+        let made =
+            self.instance_job(node, false, |r, told| self.run.told_body(node.def, r, told))?;
         Ok(made.map(|(body, hash, facts, reads)| Expanded {
             body,
             hash,
@@ -204,10 +219,10 @@ impl Env<'_> {
     ) -> StageResult<Option<(T, Hash128, walk::Facts, Reads)>> {
         let job = |w: &mut Message<'_>| {
             w.u8(INSTANCE);
-            self.write_node(node, w);
+            w.nodes(self.run, &[node]);
             w.u8(u8::from(alone));
             if alone {
-                w.u8(u8::from(self.entry_root(node.0)));
+                w.u8(u8::from(self.entry_root(node.def)));
             }
         };
         let read = |r: &mut Reader<'_>, told: &mut Told, reads| {
@@ -225,12 +240,11 @@ impl Env<'_> {
                 rows: n()?,
                 depth: n()?,
             };
-            let t = self.read_told(r, told)?;
-            let facts = walk::Facts::read(r, &t)?;
+            let facts = self.run.learn_facts(r, told)?;
             Some(Some(((made, hash, facts, reads), lifted, work)))
         };
         let made = self.run_job(job, read);
-        let (made, lifted, work) = match made.map_err(|why| self.failed(node.0, &why))? {
+        let (made, lifted, work) = match made.map_err(|why| self.failed(node.def, &why))? {
             Made::Done(Some(done)) => done,
             Made::Done(None) => return Ok(None),
             Made::Refused(why) => return Err(NotImplemented::bug(Stage::Collect, why)),
@@ -305,22 +319,6 @@ impl Env<'_> {
             what,
             self.talk(write, &mut |_, _| Vec::new(), |r, _, _| read(r)),
         )
-    }
-
-    /// Runs a job that asks of declarations alone, which the driver says
-    /// itself. So an answer to a body's job may wait for it.
-    pub(super) fn nested_job<T>(
-        &self,
-        what: &str,
-        write: impl FnOnce(&mut Message<'_>),
-        read: impl FnOnce(&mut Reader<'_>) -> Option<T>,
-    ) -> StageResult<T> {
-        let made = self.talk(
-            write,
-            &mut |asked, told| self.stated_answer(asked, told),
-            |r, _, _| read(r),
-        );
-        plain(what, made)
     }
 
     /// Runs a job that is about no one body, whose result names no type.

@@ -294,6 +294,15 @@ impl Asked:
     fn question(&self) -> Question:
         Question { build: self.build.clone(), tables: self.build.tables() }
 
+    # The answer to a question about instances, one that does not read where the
+    # arguments of one have no wire form.
+    fn ask_of(&self, kind: string, nodes: &List[Item], words: &List[u32]) -> Reader:
+        self.build.ask_of(kind, nodes, words)
+            .unwrap_or_else(fn():
+                self.build.decline("type arguments with no wire form")
+                reader([])
+            )
+
     fn failed(&self, what: string) -> void:
         self.build.decline("$what the driver does not know")
 
@@ -499,14 +508,7 @@ impl Asked:
         wanted.append(&mut far)
         if wanted.is_empty():
             return
-        let mut q = self.question()
-        q.flag(scanned)
-        q.word(u32(near))
-        q.word(u32(wanted.len()))
-        for (def, args) in &wanted:
-            q.def(def)
-            q.list(args)
-        let mut r = q.ask("c_nodes")
+        let mut r = self.ask_of("c_nodes", &wanted, &[if scanned: 1 else: 0, u32(near)])
         let mut nodes = self.nodes
         let mut called = Called {}
         # The defaults of omitted arguments, which are read where they are
@@ -617,12 +619,8 @@ impl Asked:
                 wanted.push(*at)
         if wanted.is_empty():
             return
-        let mut q = self.question()
-        for (def, given) in &wanted:
-            let (_, args) = self.build.node(def, given)
-            q.def(def)
-            q.list(args)
-        let mut r = q.ask("c_copies")
+        nodes := wanted.map(fn(at): self.build.node(at._0, at._1))
+        let mut r = self.ask_of("c_copies", &nodes, &[])
         for at in wanted:
             relies := read_mask(&mut r)
             let (takes, exclusive_takes) = read_takes(&mut r)
@@ -1020,12 +1018,11 @@ impl ProgramEnv for Asked:
         match self.exclusives.get(&(def, args)):
             .Some(known) => return known.clone()
             .None => pass
-        let mut q = self.question()
-        q.def(def)
-        q.list(self.build.node(def, args)._1)
-        let found: Held? = match self.one_body("c_exclusive", &q):
-            .Ok(held) => .Some(held)
-            .Err(_) => .None
+        let found: Held? = match self.read_bodies(
+            self.ask_of("c_exclusive", &[self.build.node(def, args)], &[]),
+        ):
+            .Ok(.Some(all)) if !all.is_empty() => .Some(all[0].clone())
+            _ => .None
         let mut exclusives = self.exclusives
         exclusives[(def, args)] = found.clone()
         found

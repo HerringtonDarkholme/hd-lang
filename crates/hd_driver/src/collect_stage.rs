@@ -17,10 +17,10 @@ use crate::opt::steps::{Input, Step};
 use crate::tir::{Body, NONE, SourceAt, u32_of};
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, HashMap, HashSet, Limit, NotImplemented, Stage, StageResult};
+use hd_types::Ty;
 use hd_types::impl_wire::write_plan;
 use hd_types::impls::MemberStep;
 use hd_types::wire::{TableWriter, Tables, Told};
-use hd_types::{Ty, TyList};
 
 use super::collected::Collected;
 use super::opt_answers::{Question, opt};
@@ -100,11 +100,6 @@ impl Rows<'_> {
 
     pub(super) fn ty(&mut self, ty: Ty) {
         let row = self.tables.ty(ty);
-        self.words.u32(row);
-    }
-
-    pub(super) fn list(&mut self, types: TyList) {
-        let row = self.tables.list(types);
         self.words.u32(row);
     }
 
@@ -304,12 +299,9 @@ impl Env<'_> {
                 Some(())
             }
             "c_nodes" => {
+                let mut left = self.run.learn_nodes(r, w.told)?;
                 let scanned = r.u32() != 0;
                 let near = r.u32() as usize;
-                let mut left = Vec::new();
-                for _ in 0..r.count() {
-                    left.push((t.def(r.u32())?, t.list(r.u32())?));
-                }
                 self.own_together(left.get(..near)?);
                 if scanned {
                     let scans: Vec<_> = left.iter().map(|&n| self.scans(n)).collect();
@@ -326,7 +318,7 @@ impl Env<'_> {
                 self.give_held(&body, given, w)
             }
             "c_exclusive" => {
-                let copy = self.exclusive_copy((t.def(r.u32())?, t.list(r.u32())?));
+                let copy = self.exclusive_copy(self.run.learn_node(r, w.told)?);
                 if let Some(copy) = opt(copy, w) {
                     w.u32(1);
                     self.give_held(&copy, given, w)?;
@@ -334,16 +326,14 @@ impl Env<'_> {
                 Some(())
             }
             "c_copies" => {
-                while !r.at_end() {
-                    let node = (t.def(r.u32())?, t.list(r.u32())?);
+                for node in self.run.learn_nodes(r, w.told)? {
                     w.blob(&self.fact(node, Fact::Read(Kind::Exclusive)));
                     w.blob(&self.fact(node, Fact::Takes));
                 }
                 Some(())
             }
             "c_lent" => {
-                while !r.at_end() {
-                    let node = (t.def(r.u32())?, t.list(r.u32())?);
+                for node in self.run.learn_nodes(r, w.told)? {
                     w.blob(&self.fact(node, Fact::Read(Kind::Lent)));
                 }
                 Some(())
@@ -363,7 +353,7 @@ impl Env<'_> {
                 Some(())
             }
             "c_inlined" => {
-                match self.inlined_instance((t.def(r.u32())?, t.list(r.u32())?)) {
+                match self.inlined_instance(self.run.learn_node(r, w.told)?) {
                     Ok(expanded) => {
                         if let Some(expanded) = opt(expanded, w) {
                             w.body(self.run, &expanded.body);
@@ -374,13 +364,12 @@ impl Env<'_> {
                 Some(())
             }
             "c_settle" => {
-                let nodes = (0..r.u32()).map(|_| Some((t.def(r.u32())?, t.list(r.u32())?)));
-                let nodes: Vec<Node> = nodes.collect::<Option<_>>()?;
+                let nodes = self.run.learn_nodes(r, w.told)?;
                 self.run.owned_bottom_up(self.p, &nodes);
                 Some(())
             }
             "c_written" => {
-                let node = (t.def(r.u32())?, t.list(r.u32())?);
+                let node = self.run.learn_node(r, w.told)?;
                 let reader = r.u8();
                 self.run.learn_deep(r, w.told)?;
                 let wire = r.blob();
@@ -464,7 +453,7 @@ impl Env<'_> {
 
     /// Owns `nodes` all at once, so that independent ones are owned on every
     /// thread.
-    fn own_together(&self, nodes: &[(DefId, TyList)]) {
+    fn own_together(&self, nodes: &[Node]) {
         self.run.owned_bottom_up(self.p, nodes);
     }
 
@@ -495,14 +484,10 @@ impl Env<'_> {
                 let Some(scans) = scans else {
                     continue;
                 };
-                let (def, args) = nodes[k];
                 // An item's own body is named by the item.
-                let body = match args {
-                    TyList::EMPTY => None,
-                    args => self.instance_body(def, args).ok()?,
-                };
+                let body = self.instance_body(nodes[k]).ok()?;
                 rows.count(k);
-                let copy = self.exclusive_copy((def, args));
+                let copy = self.exclusive_copy(nodes[k]);
                 for body in [body, copy] {
                     rows.words.u32(body.map_or(NONE, |body| given.hold(body)));
                 }
@@ -514,20 +499,15 @@ impl Env<'_> {
 
     /// For each instance, 0 when its item's own body serves it, and that
     /// body when it has no arguments; 1 and its body; or its error.
-    fn give_nodes(
-        &self,
-        nodes: &[(DefId, TyList)],
-        given: &mut Given,
-        w: &mut Message<'_>,
-    ) -> Option<()> {
-        for &(def, args) in nodes {
-            if args == TyList::EMPTY {
-                if let Some(body) = opt(self.body(def), w) {
+    fn give_nodes(&self, nodes: &[Node], given: &mut Given, w: &mut Message<'_>) -> Option<()> {
+        for &node in nodes {
+            if !node.generic {
+                if let Some(body) = opt(self.body(node.def), w) {
                     self.give_body(NONE, body, w);
                 }
                 continue;
             }
-            match self.instance_body(def, args) {
+            match self.instance_body(node) {
                 Ok(body) => {
                     if let Some(body) = opt(body, w) {
                         self.give_held(&body, given, w)?;

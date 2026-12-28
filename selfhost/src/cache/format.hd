@@ -160,6 +160,18 @@ impl Rows:
     pub fn size(&self) -> u64:
         u64(self.bytes.len())
 
+    ## The file that holds them: a header, then a row for each.
+    pub fn file(&self) -> &List[u8]:
+        &self.bytes
+
+    ## The key of row `i`; `.None` for a kind that no pack holds.
+    pub fn key(&self, i: usize) -> Key?:
+        key_at(&self.bytes, HEADER + i * ROW)
+
+    ## The place of row `i`; `.None` when no entry can lie there.
+    pub fn place(&self, i: usize) -> Location?:
+        location_at(&self.bytes, HEADER + i * ROW)
+
     ## Where the entry of `key` lies. Cost: O(log(rows)).
     pub fn find(&self, key: &Key) -> Location?:
         location_at(&self.bytes, search(&self.bytes, HEADER, ROW, self.count, key)?)
@@ -232,6 +244,44 @@ fn record_len(count: usize) -> usize:
 pub fn record_encode(entries: &Entries) -> List[u8]?:
     len := record_len(entries.len())
     if len > MAX_INDEX: .None else: .Some(framed(RECORD_MAGIC, entries, len, 0))
+
+## The record `before` with only the rows that `keeps` says and with
+## `entries`, whose places count: a merge of sorted rows, as each fold of a
+## log-structured store does. Cost: the bytes, and a sort of `entries`.
+pub fn record_merge(before: &Rows, keeps: fn(usize) -> bool, entries: &Entries) -> List[u8]?:
+    let mut rows = writer()
+    keys := by_key(entries)
+    let next: usize = 0
+    let count: usize = 0
+    # The kept rows that are not copied yet start here.
+    let from = HEADER
+    for i in 0..before.count:
+        at := HEADER + i * ROW
+        let order: Ordering = .Less
+        while next < keys.len():
+            order = order_at(&before.bytes, at, &keys[next])
+            if order != .Greater:
+                break
+            rows.raw(&byte_slice(&before.bytes, from, at))
+            from = at
+            put_row(&mut rows, &keys[next], &entries[&keys[next]])
+            next += 1
+            count += 1
+            order = .Less
+        if order == .Equal || !keeps(i):
+            rows.raw(&byte_slice(&before.bytes, from, at))
+            from = at + ROW
+        else:
+            count += 1
+    rows.raw(&byte_slice(&before.bytes, from, HEADER + before.count * ROW))
+    for key in keys.iter().skip(next):
+        put_row(&mut rows, key, &entries[key])
+        count += 1
+    if record_len(count) > MAX_INDEX:
+        return .None
+    let mut out = header(RECORD_MAGIC, count, 0, &rows.bytes)
+    out.append(rows.bytes)
+    .Some(out.bytes)
 
 pub fn record_decode(bytes: List[u8]) -> Rows?:
     unframed(RECORD_MAGIC, bytes, record_len)
@@ -923,3 +973,17 @@ tests:
     it("the record of a collection reads back"):
         assert_equal(gc_decode(&gc_encode(7, 9)), .Some((7, 9)))
         assert_equal(gc_decode(&"HDGCRUN1".to_utf8()), .None)
+
+    it("a merged record is the one that its rows make"):
+        for n in [0u64, 1, 2, 7, 40]:
+            before := record_decode(record_encode(&rows(n)).unwrap()).unwrap()
+            for seed in 0..40u64:
+                pick := fn(k: u64) -> bool: (k + 1).wrapping_mul(seed * 2 + 0x9e37) >> 3 & 1 == 1
+                kept := {for i in 0..usize(n) if pick(u64(i)) => before.key(i).unwrap(): i}
+                # Some of the rows with other places, and rows of other keys.
+                entries := {for k in 0..n * 2 + seed % 3 if pick(k * 7) => key(k): place(k + 1)}
+                let mut all: Entries = {for (key, i) in kept => key: before.place(i).unwrap()}
+                for (key, place) in &entries:
+                    all[*key] = *place
+                merged := record_merge(&before, fn(i): pick(u64(i)), &entries)
+                assert_equal(merged, record_encode(&all))

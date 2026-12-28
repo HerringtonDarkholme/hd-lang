@@ -19,7 +19,7 @@ use std.process.{Command, Process, ProcessOutput}
 use std.regex.{Captures, Regex}
 use std.testing.{TestRunner, assert, assert_equal, skip, temp_dir}
 use std.text.r
-use std.time.Timestamp
+use std.time.{Clock, Timestamp, ms, now, s, sleep}
 
 ## A manifest with no capability.
 pub fn manifest(name: string) -> string:
@@ -67,6 +67,15 @@ impl Place:
     ## Whether something is at `path` below the root.
     pub fn has!(&self, path: string) -> bool $ FsRead:
         lstat!(self.root.join(path)).expect(path).is_some()
+
+    ## Waits until the file `path`, the last one written, has settled by the
+    ## times that the file system shows for it (`selfhost/src/disk/stamp.hd`), so
+    ## that the next run trusts every stamp.
+    pub fn settles!(&self, path: string) -> void $ Clock + FsRead:
+        entry := lstat!(self.root.join(path)).expect(path).expect(path)
+        for time in [entry.modified.expect(path), entry.changed.expect(path)]:
+            while time + 2s >= now():
+                sleep!(20ms)
 
     ## The directory `path` below the root, with the same cache.
     pub fn at(&self, path: string) -> Place:

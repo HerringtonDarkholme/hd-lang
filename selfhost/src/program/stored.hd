@@ -27,7 +27,6 @@
 ## part of one.
 use std.testing.{assert, assert_equal}
 use pkg.hash.xxh3.Hash128
-use pkg.mono.keys.{Canons, canons}
 use pkg.hash.stable.{ZERO, stable}
 use pkg.program.build.{Build, new_build}
 use pkg.program.settings.Settings as Given
@@ -72,12 +71,6 @@ pub struct Settings:
     ## the root package, which is not the toolchain's.
     pub shared: Hash128?
 
-## An instance's name, and its key where a build may store it.
-@derive(Clone, Eq, Debug)
-pub struct Name:
-    pub id: Hash128
-    pub key: Hash128?
-
 ## The key of an instance's inlined body in a release build: the instance's
 ## own, and the digest of what every call below it does, which the inliner reads
 ## (`pkg.program.effects`).
@@ -108,36 +101,26 @@ pub fn component_key(recursive: bool, members: &List[(Hash128, Hash128)]) -> Has
     h.finish()
 
 pub struct Naming:
-    canons: Canons
     # Whether each path is std's, and whether each type names std's alone.
     std: Map[u32, bool] = {}
     closed: Map[u32, bool] = {}
 
 pub fn naming() -> Naming:
-    Naming { canons: canons() }
+    Naming {}
 
 impl Naming:
-    ## `source` is `def`'s.
-    pub fn name(
-        &mut self,
-        build: &Build,
-        settings: &Settings,
-        def: u32,
-        args: u32,
-        source: &(Source?),
-    ) -> Name:
-        id := self.canons.instance_key(&*build.pool, &*build.paths, def, .Body(0), args)
-        Name { id, key: self.key(build, settings, def, args, source, id) }
-
-    fn key(
+    ## The key of the instance of `def` at `args`, where a build may store its
+    ## forms; `from` is `def`'s.
+    pub fn key(
         &mut self,
         build: &Build,
         settings: &Settings,
         def: u32,
         args: u32,
         from: &(Source?),
-        id: Hash128,
     ) -> Hash128?:
+        let mut instances = build.instances
+        id := instances.id(def, args)
         match build.generated(def, args):
             .Some(own) =>
                 # The generator is the toolchain's, and the family's hash that
@@ -268,6 +251,12 @@ tests:
             .None => pass
         read_source(&mut reader(w.bytes))
 
+    # What an instance is called, and its key.
+    @derive(Clone, Eq, Debug)
+    struct Name:
+        id: Hash128
+        key: Hash128?
+
     # The name of `item` of `package` at `args`, in a build of `program`.
     fn named(
         package: string,
@@ -294,9 +283,10 @@ tests:
         args := if types.is_empty(): EMPTY_LIST else: pool.list(&types)
         shared := stable("toolchain").finish()
         settings := Settings { program: stable(program).finish(), shared: .Some(shared) }
-        made := naming().name(&build, &settings, def, args, &source(package, item, bytes))
+        key := naming().key(&build, &settings, def, args, &source(package, item, bytes))
         assert_equal(build.take_declined(), "")
-        made
+        let mut instances = build.instances
+        Name { id: instances.id(def, args), key }
 
     fn nothing(_pool: &mut Pool, _paths: &mut Paths) -> List[u32]:
         []
@@ -371,8 +361,8 @@ tests:
             for _ in 0..n:
                 args := pool.list(&[t])
                 t = pool.intern_ty(&.Adt(.Declared(list), args))
-                _ := made.name(&build, &settings, def, args, &from)
+                _ := made.key(&build, &settings, def, args, &from)
             assert_equal(build.take_declined(), "")
             assert_equal(made.closed.len(), n)
-            (driver.asked, made.canons.work)
+            (driver.asked, build.instances.canons.work)
         assert_equal((work(100), work(400)), ((0, 100), (0, 400)))

@@ -1,5 +1,5 @@
-//! What the store calls the instances of a build (`pkg.program.stored`): the
-//! stage names them, and the run keeps each name.
+//! The keys of a build's instances in the store (`pkg.program.stored`): the
+//! stage makes them, and the run keeps each.
 
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, Hash128, HashMap, StableHasher, StageResult};
@@ -13,11 +13,9 @@ use super::{Env, Node};
 /// round trip and the types that its instance of the stage was not told yet.
 const AT_ONCE: usize = 256;
 
-/// An instance's name across builds, and its keys where a build may store its
-/// forms.
+/// An instance's keys, where a build may store its forms.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Name {
-    pub(super) id: Hash128,
     pub(super) key: Option<Hash128>,
     /// In a release build, the key of its inlined body, once a walk that
     /// reached the instance asked for it ([`Run::name_all`]).
@@ -76,9 +74,7 @@ impl Run<'_> {
 }
 
 impl Env<'_> {
-    /// Instance `node`'s name. One that no walk reached is named alone: an
-    /// answer to a stage may read what the passes left of it, which is
-    /// nothing.
+    /// Instance `node`'s name. One that no walk reached is named alone.
     pub(super) fn name(&self, node: Node) -> Name {
         if let Some(&name) = lock(&self.run.instance_names).get(&node) {
             return name;
@@ -95,44 +91,29 @@ impl Env<'_> {
             lock(&self.p.bodies.own_error).get_or_insert_with(|| e.to_string());
             vec![Name::default(); part.len()]
         });
-        if let Some(all) = &self.run.summaries {
-            all.name(made.iter().zip(part).map(|(name, &n)| (name.id, n)));
-        }
         lock(&self.run.instance_names).extend(part.iter().copied().zip(made));
     }
 
-    /// The names of `part`. A job that gives no key of an `inlined` body asks
-    /// of a generated family's declarations at most, so an answer to a body's
-    /// job may name an instance.
+    /// The names of `part`.
     fn named_in_stage(&self, part: &[Node], inlined: bool) -> StageResult<Vec<Name>> {
         let ask = |w: &mut super::super::opt_stage::Message<'_>| {
             w.u8(NAMES);
             self.run.name_settings(w);
             w.u8(u8::from(inlined));
-            self.rows(w, |rows| {
-                rows.count(part.len());
-                for &(def, args) in part {
-                    rows.def(def);
-                    rows.list(args);
-                    self.write_source(def, &mut rows.words);
-                }
-            });
+            w.nodes(self.run, part);
+            for n in part {
+                self.write_source(n.def, w);
+            }
         };
         let read = |r: &mut Reader<'_>| {
             let key = |r: &mut Reader<'_>| (r.u8() != 0).then(|| r.hash());
             let name = |_| Name {
-                id: r.hash(),
                 key: key(r),
                 inlined: key(r),
             };
             Some((0..part.len()).map(name).collect())
         };
-        let what = "the names of instances";
-        if inlined {
-            self.plain_job(what, ask, read)
-        } else {
-            self.nested_job(what, ask, read)
-        }
+        self.plain_job("the names of instances", ask, read)
     }
 
     /// Where item `def`'s checked body is from

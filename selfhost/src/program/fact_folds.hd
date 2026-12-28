@@ -241,16 +241,8 @@ impl Folding:
         build := &self.build
         let .Some(bytes) = build.write_body(body) else:
             return bug("a written body with no wire form")
-        let mut tables = build.tables()
-        node := (
-            tables.def(&*build.paths, body.item),
-            tables.list(&*build.pool, &*build.paths, args),
-        )
-        let mut out = writer()
-        let mut told = build.told
-        tables.tell(&*build.paths, &mut *told, &mut out)
-        out.u32(node._0)
-        out.u32(node._1.unwrap_or(NONE))
+        let .Some(mut out) = build.about(&[(body.item, args)]) else:
+            return bug("a written body at arguments with no wire form")
         out.u8(
             match reader:
                 .Link => 0
@@ -317,20 +309,10 @@ impl Folding:
         sound(self.passes.fold(&mut body, args, hash))?
         .Ok(.Some(body))
 
-    # A question of instance `(def, args)`: its answer.
-    fn ask(&self, kind: string, def: u32, args: u32, more: &List[u32]) -> Reader:
-        build := &self.build
-        let mut tables = build.tables()
-        let mut words = [tables.def(&*build.paths, def)]
-        words.push(tables.list(&*build.pool, &*build.paths, args).unwrap_or(NONE))
-        for w in more:
-            words.push(*w)
-        let (r, _) = build.ask(kind, &tables, &words)
-        r
-
     # The body of instance `(def, args)` after inlining, before it is owned.
     fn inlined(&self, def: u32, args: u32) -> Outcome[Body?]:
-        let mut r = self.ask("c_inlined", def, args, &[])
+        let .Some(mut r) = self.build.ask_of("c_inlined", &[(def, args)], &[]) else:
+            return bug("an instance at arguments with no wire form")
         let found: Outcome[Body?] = match r.u8():
             0 => .Ok(.None)
             1 => .Ok(self.build.read_body(&mut r))
@@ -358,13 +340,8 @@ impl Folding:
     fn settle(&self, nodes: &List[(u32, u32)]) -> void:
         if nodes.is_empty():
             return
-        build := &self.build
-        let mut tables = build.tables()
-        let mut words = [u32(nodes.len())]
-        for (def, args) in nodes:
-            words.push(tables.def(&*build.paths, def))
-            words.push(tables.list(&*build.pool, &*build.paths, args).unwrap_or(NONE))
-        _ := build.ask("c_settle", &tables, &words)
+        if self.build.ask_of("c_settle", nodes, &[]).is_none():
+            self.build.decline("type arguments with no wire form")
 
     # `body` with each value whose dynamic type a lookup proved. A lookup at
     # its slot has one downcast, of the element whose concrete type selected

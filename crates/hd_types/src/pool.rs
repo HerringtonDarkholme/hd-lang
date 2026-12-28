@@ -58,8 +58,7 @@ pub(crate) mod tag {
     /// `[shape, declaration, arguments]`: 0 is a declared type, and of the
     /// others, which have no declaration, 2 is a tuple.
     pub(crate) const ADT: u8 = 28;
-    /// A type by its content hash, in a fingerprint only
-    /// ([`crate::wire::TableWriter::hashing`]).
+    /// A type that a stage names by the hash of its row.
     pub(crate) const HASHED: u8 = 29;
     /// `[declaration, number, arguments, signature, captures, writes]`.
     pub(crate) const CLOSURE: u8 = 30;
@@ -136,9 +135,6 @@ pub(crate) fn well_formed(tag: u8, words: &[Ty]) -> bool {
     }
 }
 
-/// Set in a row's tag when the row holds a type parameter at any depth.
-const OPEN: u8 = 0x80;
-
 /// The rows, append-only: a row's words are a run of `words`. A word that is
 /// no type is wrapped like one, so that a list is lent where it lies.
 #[derive(Default)]
@@ -151,7 +147,7 @@ struct Rows {
 
 impl Rows {
     fn tag(&self, id: u32) -> u8 {
-        self.tag[id] & !OPEN
+        self.tag[id]
     }
 
     fn words(&self, id: u32) -> &[Ty] {
@@ -165,16 +161,9 @@ impl Rows {
     /// Appends one row. The caller serializes appends, so the columns stay
     /// aligned.
     fn push(&self, tag: u8, words: &[Ty]) -> u32 {
-        let named = |i: usize| kind(tag, words, i);
-        let open = tag == tag::PARAM
-            || (words.iter().enumerate()).any(|(i, w)| match named(i) {
-                Word::Row => self.tag[w.0] & OPEN != 0,
-                Word::Path => tag == tag::ROW,
-                Word::Plain => false,
-            });
         let len = crate::word(words.len());
         let start = self.words.push_run(len, Ty::NEVER, words.iter().copied());
-        let id = self.tag.push(tag | if open { OPEN } else { 0 });
+        let id = self.tag.push(tag);
         self.start.push(start);
         self.len.push(len);
         id
@@ -405,15 +394,6 @@ impl InternPool {
         TyList(self.intern(tag::LIST, types))
     }
 
-    /// A list's items, borrowed from the pool: no copy.
-    #[must_use]
-    pub fn list_items(&self, l: TyList) -> &[Ty] {
-        match self.row(l.0) {
-            (tag::LIST, items) => items,
-            _ => &[],
-        }
-    }
-
     /// The tuple of these types.
     pub fn tuple(&self, items: &[Ty]) -> Ty {
         let none = PathId::NONE.raw();
@@ -434,36 +414,6 @@ impl InternPool {
                 Some((DefId::from_raw(item.0), number.0, TyList(args.0)))
             }
             _ => None,
-        }
-    }
-
-    /// Whether `t` holds a type parameter.
-    #[must_use]
-    pub fn has_param(&self, t: Ty) -> bool {
-        self.rows.tag[t.0] & OPEN != 0
-    }
-
-    /// Appends the declarations that `t` names itself to `defs`, and the types
-    /// that it is made of to `types`: a list's items and a requirement row's
-    /// keys in the place of either. cost: one pass over them.
-    pub fn parts(&self, t: Ty, defs: &mut Vec<DefId>, types: &mut Vec<Ty>) {
-        let (tag, words) = self.row(t.0);
-        for (i, word) in words.iter().enumerate() {
-            match kind(tag, words, i) {
-                // A parameter is no declaration, and neither is a text.
-                Word::Path if tag != tag::PARAM && tag != tag::CONST => {
-                    defs.push(DefId::from_raw(word.0));
-                }
-                Word::Path | Word::Plain => {}
-                Word::Row => match self.row(word.0) {
-                    (tag::LIST, items) => types.extend_from_slice(items),
-                    (tag::ROW, words) => {
-                        let keys = words[0].0 as usize;
-                        types.extend_from_slice(&words[1..=keys]);
-                    }
-                    _ => types.push(*word),
-                },
-            }
         }
     }
 

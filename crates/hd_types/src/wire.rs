@@ -34,11 +34,8 @@ pub struct TableWriter<'a> {
     /// its parts are pushed. A nested call (a row's keys) works above the
     /// caller's entries, so one buffer serves every call.
     walk: Vec<(Ty, bool)>,
-    /// The content hash of a type whose row a fingerprint writes as that
-    /// hash ([`TableWriter::hashing`]); `None` writes its rows.
-    hashed: Option<&'a dyn Fn(Ty) -> Option<Hash128>>,
     /// The types the reader has, each a row of its position there
-    /// ([`TableWriter::knowing`], [`TableWriter::telling`]).
+    /// ([`TableWriter::telling`]).
     known: Cow<'a, Told>,
     /// The types written in full, in row order: what a reader of the rows
     /// has once it read them.
@@ -60,17 +57,11 @@ pub struct Told {
     at: HashMap<u32, u32>,
     /// The deep types whose rows it was told, by hash.
     pub deep: HashSet<Hash128>,
+    /// The instances whose rows it was told, by name.
+    pub nodes: HashSet<Hash128>,
 }
 
 impl Told {
-    /// What a reader that supplies `known` has.
-    #[must_use]
-    pub fn of(known: &[Ty]) -> Self {
-        let mut told = Told::default();
-        told.learn(known);
-        told
-    }
-
     /// The types, by position.
     #[must_use]
     pub fn types(&self) -> &[Ty] {
@@ -138,24 +129,9 @@ impl<'a> TableWriter<'a> {
             sym_rows: Vec::new(),
             sym_index: HashMap::default(),
             walk: Vec::new(),
-            hashed: None,
             known: Cow::Owned(Told::default()),
             made: Vec::new(),
         }
-    }
-
-    /// A writer whose tables name each of `known` by its position, not by
-    /// its rows: an entry whose key pins those types, read back with the
-    /// same list ([`Tables::read_knowing`]). A count shim's unit is keyed
-    /// on its type, so it names that type's parts in a row each, where
-    /// writing them cost the whole type per shim, quadratic in a nest
-    /// (#3342). rustc's on-disk cache writes a type it wrote before as a
-    /// back reference (`encode_with_shorthand`); here the earlier writer is
-    /// the key. Cost: one map entry per known type.
-    #[must_use]
-    pub fn knowing(mut self, known: &[Ty]) -> Self {
-        self.known = Cow::Owned(Told::of(known));
-        self
     }
 
     /// A writer whose tables name each type `told` holds by its position:
@@ -181,23 +157,6 @@ impl<'a> TableWriter<'a> {
     #[must_use]
     pub fn made(self) -> Vec<Ty> {
         self.made
-    }
-
-    /// A writer for a fingerprint, never a cache entry: each type
-    /// `hashed` gives a hash for is one row of that hash, not its rows,
-    /// so a fingerprint over a memo of type hashes costs the record's own
-    /// size, not its types' (#2423).
-    #[must_use]
-    pub(crate) fn hashing(
-        pool: &'a InternPool,
-        paths: &'a PathTable,
-        syms: &'a ShardedInterner,
-        hashed: &'a dyn Fn(Ty) -> Option<Hash128>,
-    ) -> Self {
-        Self {
-            hashed: Some(hashed),
-            ..Self::new(pool, paths, syms)
-        }
     }
 
     /// How many type rows the tables hold.
@@ -342,11 +301,6 @@ impl<'a> TableWriter<'a> {
             } else if let Some(&i) = self.known.at.get(&u.0) {
                 last = self.row(tag::KNOWN, &[i]);
                 self.ty_index.insert(u.0, last);
-            } else if let Some(h) = self.hashed.and_then(|f| f(u)) {
-                let b = h.0.to_le_bytes();
-                let word = |i: usize| u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
-                last = self.row(tag::HASHED, &[word(0), word(4), word(8), word(12)]);
-                self.ty_index.insert(u.0, last);
             } else {
                 self.walk.push((u, true));
                 let first = self.walk.len();
@@ -460,20 +414,7 @@ impl Tables {
         paths: &PathTable,
         syms: &ShardedInterner,
     ) -> Option<Tables> {
-        Self::read_knowing(r, pool, paths, syms, &[])
-    }
-
-    /// [`Tables::read`] of tables a [`TableWriter::knowing`] `known`
-    /// wrote, naming each of `known` by position; `None` when a position
-    /// is past it.
-    pub fn read_knowing(
-        r: &mut Reader<'_>,
-        pool: &InternPool,
-        paths: &PathTable,
-        syms: &ShardedInterner,
-        known: &[Ty],
-    ) -> Option<Tables> {
-        Self::read_in(r, pool, paths, syms, known, None)
+        Self::read_in(r, pool, paths, syms, &[], None)
     }
 
     /// Reads the tables [`TableWriter::finish`] gave, and learns what they
@@ -489,22 +430,9 @@ impl Tables {
             return None;
         }
         let mut made = Vec::new();
-        let t = Self::read_making(r, pool, paths, syms, &told.types, &mut made)?;
+        let t = Self::read_in(r, pool, paths, syms, &told.types, Some(&mut made))?;
         told.learn(&made);
         Some(t)
-    }
-
-    /// [`Tables::read_knowing`], and into `made` the types whose rows are
-    /// theirs, in row order.
-    pub fn read_making(
-        r: &mut Reader<'_>,
-        pool: &InternPool,
-        paths: &PathTable,
-        syms: &ShardedInterner,
-        known: &[Ty],
-        made: &mut Vec<Ty>,
-    ) -> Option<Tables> {
-        Self::read_in(r, pool, paths, syms, known, Some(made))
     }
 
     fn read_in(

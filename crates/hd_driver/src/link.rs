@@ -441,7 +441,14 @@ impl<'r, 'a> Link<'r, 'a> {
         };
         let bodies: Option<Vec<&Body>> = bodies.iter().map(of).collect();
         let bodies = bodies.ok_or_else(another_form)?;
-        run.tell_deep(bodies.iter().copied(), &mut HashSet::default(), &mut held);
+        run.tell_deep(
+            bodies
+                .iter()
+                .copied()
+                .filter_map(super::own::deep::tables_of),
+            &mut HashSet::default(),
+            &mut held,
+        );
         held.len_of(&bodies);
         for body in &bodies {
             held.blob(body.bytes());

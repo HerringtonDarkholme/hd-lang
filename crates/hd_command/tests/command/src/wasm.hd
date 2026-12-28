@@ -1,5 +1,8 @@
-## The parts of a Wasm module that the tests of `hd` look at, and modules made
-## by hand.
+## The parts of a Wasm module that the tests of `hd` look at, and two modules
+## made by hand.
+
+use std.collections.Set
+use std.testing.assert_equal
 
 ## A section: its id, a custom section's name, and its bytes after the size.
 @derive(Debug, Eq)
@@ -46,6 +49,13 @@ pub fn sections(wasm: &List[u8]) -> List[Section]:
 ##
 ## cost: linear in the module.
 pub fn function_names(wasm: &List[u8]) -> List[string]:
+    [for (_, name) in named_functions(wasm) => name]
+
+## The functions that `wasm` names, by their numbers: those of its `name` section,
+## and of the `hd.names` of an optimized program that keeps its names.
+##
+## cost: linear in the module.
+pub fn named_functions(wasm: &List[u8]) -> List[(usize, string)]:
     let mut names = []
     for section in sections(wasm):
         if section.id == 0 && section.name == "name":
@@ -57,12 +67,222 @@ pub fn function_names(wasm: &List[u8]) -> List[string]:
                 at = start + len
                 if kind == 1:
                     let (count, first) = number(bytes, start)
-                    let next = first
-                    for _ in 0..count:
-                        let (name, end) = named(bytes, number(bytes, next)._1)
-                        names.push(name)
-                        next = end
+                    name_map(bytes, count, first, &mut names)
+        if section.id == 0 && section.name == "hd.names":
+            let (count, first) = number(&section.bytes, named(&section.bytes, 0)._1)
+            name_map(&section.bytes, count, first, &mut names)
     names
+
+# Adds the `count` numbers and names at `at` in `bytes` to `names`.
+fn name_map(bytes: &List[u8], count: usize, at: usize, names: &mut List[(usize, string)]) -> void:
+    let next = at
+    for _ in 0..count:
+        let (index, text) = number(bytes, next)
+        let (name, end) = named(bytes, text)
+        names.push((index, name))
+        next = end
+
+## The functions that `wasm` puts in its table, by their numbers.
+pub fn tabled(wasm: &List[u8]) -> Set[usize]:
+    let mut all: Set[usize] = Set::new()
+    for bytes in of(wasm, 9):
+        let (count, first) = number(&bytes, 0)
+        let at = first
+        for _ in 0..count:
+            # `hd` writes one form: a place in table 0, then functions.
+            assert_equal(bytes[at], 0, "the form of an element segment")
+            at += 1
+            while bytes[at] != 0x0B:
+                at = instruction(&bytes, at)._1
+            let (len, next) = number(&bytes, at + 1)
+            at = next
+            for _ in 0..len:
+                let (function, end) = number(&bytes, at)
+                _ := all.insert(function)
+                at = end
+    all
+
+## What `wasm` imports, in order: a module, a name in it, and the kind, which is
+## 0 for a function and 3 for a global variable.
+pub fn imports(wasm: &List[u8]) -> List[(string, string, u8)]:
+    let mut all: List[(string, string, u8)] = []
+    for bytes in of(wasm, 2):
+        let (count, first) = number(&bytes, 0)
+        let at = first
+        for _ in 0..count:
+            let (from, field) = named(&bytes, at)
+            let (name, kind) = named(&bytes, field)
+            all.push((from, name, bytes[kind]))
+            at = match bytes[kind]:
+                # A function's type.
+                0 => past(&bytes, kind + 1)
+                # The limits of a table, after its type, and of a memory.
+                1 => limits(&bytes, kind + 2)
+                2 => limits(&bytes, kind + 1)
+                # A variable's type, and whether it changes.
+                3 => kind + 3
+                _ => panic("an import of the kind ${bytes[kind]}")
+    all
+
+# Where the limits at `at` end: a flag, the least, and the most if there is one.
+fn limits(bytes: &List[u8], at: usize) -> usize:
+    least := past(bytes, at + 1)
+    if bytes[at] & 1 == 1: past(bytes, least) else: least
+
+## The bytes of the section `id` of `wasm`, of which it has none or one.
+pub fn of(wasm: &List[u8], id: u8) -> List[u8]?:
+    .Some(sections(wasm).find(fn(section): section.id == id)?.bytes.clone())
+
+## How many functions `wasm` defines.
+pub fn functions(wasm: &List[u8]) -> usize:
+    match of(wasm, 3):
+        .Some(bytes) => number(&bytes, 0)._0
+        .None => 0
+
+## The names under which `wasm` exports functions, sorted.
+pub fn exports(wasm: &List[u8]) -> List[string]:
+    let mut names: List[string] = []
+    for bytes in of(wasm, 7):
+        let (count, first) = number(&bytes, 0)
+        let at = first
+        for _ in 0..count:
+            let (name, kind) = named(&bytes, at)
+            if bytes[kind] == 0:
+                names.push(name)
+            at = number(&bytes, kind + 1)._1
+    names.sort()
+    names
+
+## An instruction: its opcode, one with the prefix `P` as `P * 256 + CODE`, and
+## its first number: the function of a call, the variable or the memory that it
+## names, how many arms a `br_table` has.
+pub struct Op:
+    pub code: u32
+    pub arg: usize
+
+## Whether the function that calls the import `method` of `module` calls one that
+## `wanted` names, itself or through others. A call through the table is not
+## followed.
+##
+## cost: a pass over the module, then one over the calls that it reaches.
+pub fn reaches(wasm: &List[u8], module: string, method: string, wanted: fn(string) -> bool) -> bool:
+    imported := imports(wasm).filter(fn(import): import._2 == 0)
+    import := imported.iter()
+        .position(fn(import): import._0 == module && import._1 == method)
+        .expect("no import of $module.$method")
+    let mut calls = List::filled(functions(wasm), List::[usize].new())
+    each_op(wasm, fn(k, op):
+        if op.code == 0x10:
+            calls[k].push(op.arg)
+    )
+    names := named_functions(wasm).into_iter().collect::[Map[usize, string]]()
+    from := calls.iter().position(fn(called): called.contains(&import)).expect("a call of $method")
+    let mut seen: Set[usize] = Set::new()
+    let mut left = calls[from].clone()
+    while true:
+        let .Some(function) = left.pop() else:
+            break
+        if !seen.insert(function):
+            continue
+        if names.get(&function).is_some_and(fn(name): wanted(*name)):
+            return true
+        if function >= imported.len():
+            left.extend(calls[function - imported.len()].clone())
+    false
+
+## Shows `see` each instruction of each function that `wasm` defines, with the
+## function's place among those.
+##
+## cost: linear in the module.
+pub fn each_op(wasm: &List[u8], see: fn(usize, Op) -> void) -> void:
+    for bytes in of(wasm, 10):
+        let (count, first) = number(&bytes, 0)
+        let next = first
+        for k in 0..count:
+            let (len, start) = number(&bytes, next)
+            next = start + len
+            let (groups, locals) = number(&bytes, start)
+            let at = locals
+            for _ in 0..groups:
+                # How many variables, and their type.
+                at = number(&bytes, at)._1 + 1
+            while at < next:
+                let (op, end) = instruction(&bytes, at)
+                see(k, op)
+                at = end
+
+# The instructions by their opcodes, from the first to the last of a run: how many
+# numbers follow and how many bytes after those. The first run that holds an
+# opcode counts.
+let KINDS: List[(u32, u32, usize, usize)] = [
+    # Blocks, branches and calls.
+    (0x02, 0x04, 1, 0),
+    (0x0C, 0x0D, 1, 0),
+    (0x10, 0x10, 1, 0),
+    (0x11, 0x11, 2, 0),
+    (0x12, 0x12, 1, 0),
+    (0x13, 0x13, 2, 0),
+    (0x00, 0x1B, 0, 0),
+    # Variables, tables, memory and constants.
+    (0x20, 0x26, 1, 0),
+    (0x28, 0x3E, 2, 0),
+    (0x3F, 0x42, 1, 0),
+    (0x43, 0x43, 0, 4),
+    (0x44, 0x44, 0, 8),
+    (0x45, 0xC4, 0, 0),
+    (0xD0, 0xD0, 1, 0),
+    (0xD1, 0xD1, 0, 0),
+    (0xD2, 0xD2, 1, 0),
+    # Conversions that saturate, and bulk memory and tables.
+    (0xFC00, 0xFC07, 0, 0),
+    (0xFC08, 0xFC08, 2, 0),
+    (0xFC09, 0xFC09, 1, 0),
+    (0xFC0A, 0xFC0A, 2, 0),
+    (0xFC0B, 0xFC0B, 1, 0),
+    (0xFC0C, 0xFC0C, 2, 0),
+    (0xFC0D, 0xFC0D, 1, 0),
+    (0xFC0E, 0xFC0E, 2, 0),
+    (0xFC0F, 0xFC11, 1, 0),
+    # Vectors: loads and stores, constants and shuffles, lanes.
+    (0xFD00, 0xFD0B, 2, 0),
+    (0xFD0C, 0xFD0D, 0, 16),
+    (0xFD15, 0xFD22, 0, 1),
+    (0xFD54, 0xFD5B, 2, 1),
+    (0xFD5C, 0xFD5D, 2, 0),
+    (0xFD0E, 0xFDFF, 0, 0),
+    # Atomics.
+    (0xFE03, 0xFE03, 0, 1),
+    (0xFE00, 0xFE4E, 2, 0),
+]
+
+## Where the number at `at` ends, which may be negative.
+pub fn past(bytes: &List[u8], at: usize) -> usize:
+    let end = at
+    while bytes[end] >= 128:
+        end += 1
+    end + 1
+
+## The instruction at `at` in `bytes`, and where it ends.
+pub fn instruction(bytes: &List[u8], at: usize) -> (Op, usize):
+    first := bytes[at]
+    let (code, start) = if first < 0xFC:
+        (u32(first), at + 1)
+    else:
+        let (sub, end) = number(bytes, at + 1)
+        (u32(first) * 256 + u32(sub), end)
+    # How many numbers follow, and how many bytes after those.
+    let (numbers, rest) = match code:
+        0x0E => (number(bytes, start)._0 + 2, 0)
+        0x1C => (1, number(bytes, start)._0)
+        _ =>
+            match KINDS.find(fn(kind): kind._0 <= code && code <= kind._1):
+                .Some((_, _, numbers, rest)) => (numbers, rest)
+                .None => panic("no instruction of hd's modules: ${code.to_radix(16)}")
+    arg := if numbers > 0 && code != 0x41 && code != 0x42: number(bytes, start)._0 else: 0
+    let end = start
+    for _ in 0..numbers:
+        end = past(bytes, end)
+    (Op { code, arg }, end + rest)
 
 # `value` as an unsigned LEB128 number.
 fn leb(value: usize) -> List[u8]:
