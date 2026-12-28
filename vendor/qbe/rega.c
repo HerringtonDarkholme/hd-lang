@@ -407,11 +407,12 @@ pmrec(enum PMStat *status, int *stk, int depth, int i, int *k, int *slotcyc)
 	return c;
 }
 
+static THREAD enum PMStat *status;
+static THREAD int *stk;
+
 static void
 pmgen()
 {
-	static THREAD enum PMStat *status;
-	static THREAD int *stk;
 	int i, slotcyc;
 
 	if (!status)
@@ -690,6 +691,34 @@ prio2(int t1, int t2)
 	return (tmp[t1].cost > tmp[t2].cost) - (tmp[t1].cost < tmp[t2].cost);
 }
 
+/* kept from function to function */
+static THREAD SnapMap *sc_end, *sc_beg;
+static THREAD size_t sc_snap_cap;
+static THREAD int8_t *sc_cur_reg, *sc_aux_reg; /* -1 between functions */
+static THREAD size_t sc_reg_cap;
+
+void
+regafree()
+{
+	free(sc_end);
+	free(sc_beg);
+	free(sc_cur_reg);
+	free(sc_aux_reg);
+	sc_end = sc_beg = 0;
+	sc_cur_reg = sc_aux_reg = 0;
+	sc_snap_cap = sc_reg_cap = 0;
+	if (pm)
+		vfree(pm);
+	if (status)
+		vfree(status);
+	if (stk)
+		vfree(stk);
+	pm = 0;
+	npm = 0;
+	status = 0;
+	stk = 0;
+}
+
 /* register allocation
  * depends on rpo, phi, cost, (and obviously spill)
  */
@@ -722,10 +751,6 @@ rega(Fn *fn)
 	rsave_mask = 0;
 	for (r=0; T.rsave[r]>=0; r++)
 		rsave_mask |= BIT(T.rsave[r]);
-	static THREAD SnapMap *sc_end, *sc_beg;
-	static THREAD size_t sc_snap_cap;
-	static THREAD int8_t *sc_cur_reg, *sc_aux_reg;
-	static THREAD size_t sc_reg_cap;
 	size_t nreg;
 
 	seg = fn->seg;

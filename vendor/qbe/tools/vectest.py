@@ -3,12 +3,13 @@
 against plain C, lane by lane.
 
     tools/vectest.py [TARGET]    TARGET is qbe's -t name; arm64 runs in qemu
+    OBJ=1 tools/vectest.py       the same on the object output
 
 Each operation gets a function for every way its arguments can be placed
 (two values, swapped, twice the same, a constant on either side), called on
 all pairs of a list of vectors that has each type's corner cases.
 """
-import os, random, subprocess, sys, tempfile
+import os, random, shutil, subprocess, sys, tempfile
 
 here = os.path.dirname(os.path.abspath(__file__))
 target = sys.argv[1] if len(sys.argv) > 1 else ""
@@ -279,12 +280,15 @@ with tempfile.TemporaryDirectory() as d:
         qbe += ["-t", "arm64"]
         cc, run = ["aarch64-linux-gnu-gcc", "-static", "-w"], ["qemu-aarch64"]
     keep = os.environ.get("KEEP")
-    subprocess.check_call(qbe + ["-o", p("t.s"), p("t.ssa")], timeout=60)
+    asm = "t.s"
+    if os.environ.get("OBJ"):
+        qbe, asm = qbe + ["-c"], "t.o"
+    if keep: shutil.copy(p("t.ssa"), keep)
+    subprocess.check_call(qbe + ["-o", p(asm), p("t.ssa")], timeout=60)
     if keep:
-        import shutil
-        for x in ("t.s", "t.ssa", "t.c"):
+        for x in (asm, "t.ssa", "t.c"):
             shutil.copy(p(x), keep)
-    subprocess.check_call(cc + ["-O0", "-o", p("t"), p("t.c"), p("t.s"), "-lm"], timeout=300)
+    subprocess.check_call(cc + ["-O0", "-o", p("t"), p("t.c"), p(asm), "-lm"], timeout=300)
     r = subprocess.run(run + [p("t")], timeout=300).returncode
 print(f"{len(ops)} operations, {len(main)} functions, {len(vals)} vectors: " + ("ok" if r == 0 else "FAILED"))
 sys.exit(r)

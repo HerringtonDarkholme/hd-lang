@@ -181,6 +181,12 @@ static THREAD uint ntyp;
 int
 parsepos(char **path)
 {
+	int n;
+
+	if ((n = wordspos())) {
+		*path = "word";
+		return n;
+	}
 	*path = inpath;
 	return lnum;
 }
@@ -646,21 +652,11 @@ parseimm(int op, Ref *arg, int narg)
 	int64_t v[2];
 	int i, n, nimm, lanes;
 
-	switch (op) {
-	default:
+	lanes = immlanes(op);
+	if (!lanes && op != Ovshuf)
 		return 0;
-	case Ovshuf:
-		n = 2, nimm = 2, lanes = 0;
-		break;
-	case Ovins8: n = 2, nimm = 1, lanes = 16; break;
-	case Ovins16: n = 2, nimm = 1, lanes = 8; break;
-	case Ovins32: case Ovinss: n = 2, nimm = 1, lanes = 4; break;
-	case Ovins64: case Ovinsd: n = 2, nimm = 1, lanes = 2; break;
-	case Ovget8s: case Ovget8u: n = 1, nimm = 1, lanes = 16; break;
-	case Ovget16s: case Ovget16u: n = 1, nimm = 1, lanes = 8; break;
-	case Ovget32: n = 1, nimm = 1, lanes = 4; break;
-	case Ovget64: n = 1, nimm = 1, lanes = 2; break;
-	}
+	n = INRANGE(op, Ovget8s, Ovget64) ? 1 : 2;
+	nimm = lanes ? 1 : 2;
 	if (narg != n + nimm)
 		err("%s takes %d constants", optab[op].name, nimm);
 	for (i=0; i<nimm; i++) {
@@ -692,6 +688,7 @@ parseline(PState ps)
 	Con *c;
 	int t, op, i, k, ty;
 	uint imm;
+	char *s;
 
 	imm = 0;
 	t = nextnl();
@@ -802,6 +799,15 @@ parseline(PState ps)
 	if (op == Tcall) {
 		curf->leaf = 0;
 		arg[0] = parseref();
+		if (rtype(arg[0]) == RCon) {
+			c = &curf->con[arg[0].val];
+			if (c->type == CAddr) {
+				/* f and a number is a function of hd: a w it
+				 * returns comes with zeros above */
+				s = str(c->sym.id);
+				imm = s[0] == 'f' && isdigit((uchar)s[1]);
+			}
+		}
 		parserefl(1);
 		op = Ocall;
 		expect(Tnl);
@@ -939,9 +945,11 @@ typecheck(Fn *fn)
 			}
 	}
 	for (b=fn->start; b; b=b->link) {
-		bszero(pb);
-		for (n=0; n<b->npred; n++)
-			bsset(pb, b->pred[n]->id);
+		if (b->phi) {
+			bszero(pb);
+			for (n=0; n<b->npred; n++)
+				bsset(pb, b->pred[n]->id);
+		}
 		for (p=b->phi; p; p=p->link) {
 			bszero(ppb);
 			t = &fn->tmp[p->to.val];
@@ -1003,6 +1011,44 @@ typecheck(Fn *fn)
 	}
 }
 
+Fn *
+newfn(Lnk *lnk)
+{
+	Fn *fn;
+	int i;
+
+	if (!insb)
+		insb = emalloc(NIns * sizeof insb[0]);
+	curi = insb;
+	fn = alloc(sizeof *fn);
+	fn->ntmp = 0;
+	fn->ncon = 2;
+	fn->tmp = vnew(fn->ntmp, sizeof fn->tmp[0], PFn);
+	fn->con = vnew(fn->ncon, sizeof fn->con[0], PFn);
+	for (i=0; i<Tmp0; ++i)
+		if (T.fpr0 <= i && i < T.fpr0 + T.nfpr)
+			newtmp(0, Kd, fn);
+		else
+			newtmp(0, Kl, fn);
+	fn->con[0].type = CBits;
+	fn->con[0].bits.i = 0xdeaddead;  /* UNDEF */
+	fn->con[1].type = CBits;
+	fn->lnk = *lnk;
+	fn->leaf = 1;
+	fn->retty = Kx;
+	return fn;
+}
+
+/* fn has its blocks, whose number is nblk */
+void
+fndone(Fn *fn)
+{
+	fn->mem = vnew(0, sizeof fn->mem[0], PFn);
+	fn->nmem = 0;
+	fn->rpo = vnew(fn->nblk, sizeof fn->rpo[0], PFn);
+	typecheck(fn);
+}
+
 static Fn *
 parsefn(Lnk *lnk)
 {
@@ -1012,26 +1058,8 @@ parsefn(Lnk *lnk)
 
 	curb = 0;
 	nblk = 0;
-	if (!insb)
-		insb = emalloc(NIns * sizeof insb[0]);
-	curi = insb;
-	curf = alloc(sizeof *curf);
-	curf->ntmp = 0;
-	curf->ncon = 2;
-	curf->tmp = vnew(curf->ntmp, sizeof curf->tmp[0], PFn);
-	curf->con = vnew(curf->ncon, sizeof curf->con[0], PFn);
-	for (i=0; i<Tmp0; ++i)
-		if (T.fpr0 <= i && i < T.fpr0 + T.nfpr)
-			newtmp(0, Kd, curf);
-		else
-			newtmp(0, Kl, curf);
-	curf->con[0].type = CBits;
-	curf->con[0].bits.i = 0xdeaddead;  /* UNDEF */
-	curf->con[1].type = CBits;
-	curf->lnk = *lnk;
-	curf->leaf = 1;
+	curf = newfn(lnk);
 	blink = &curf->start;
-	curf->retty = Kx;
 	if (peek() != Tglo)
 		rcls = parsecls(&curf->retty);
 	else
@@ -1039,6 +1067,7 @@ parsefn(Lnk *lnk)
 	if (next() != Tglo)
 		err("function name expected");
 	curf->name = strf(PFn, "%s", tokval.str);
+	curf->id = intern(tokval.str);
 	curf->vararg = parserefl(0);
 	if (nextnl() != Tlbrace)
 		err("function body must start with {");
@@ -1050,16 +1079,14 @@ parsefn(Lnk *lnk)
 		err("empty function");
 	if (curb->jmp.type == Jxxx)
 		err("last block misses jump");
-	curf->mem = vnew(0, sizeof curf->mem[0], PFn);
-	curf->nmem = 0;
 	curf->nblk = nblk;
-	curf->rpo = vnew(nblk, sizeof curf->rpo[0], PFn);
 	for (b=curf->start; b; b=b->link)
 		b->dlink = 0; /* was trashed by findblk() */
 	for (i=0; i<BMask+1; ++i)
 		blkh[i] = 0;
-	memset(tmph, 0, tmphcap * sizeof tmph[0]);
-	typecheck(curf);
+	if (tmphcap)
+		memset(tmph, 0, tmphcap * sizeof tmph[0]);
+	fndone(curf);
 	return curf;
 }
 
@@ -1193,6 +1220,7 @@ parsedatref(Dat *d)
 
 	d->isref = 1;
 	d->u.ref.name = strf(PFn, "%s", tokval.str);
+	d->u.ref.id = intern(tokval.str);
 	d->u.ref.off = 0;
 	t = peek();
 	if (t == Tplus) {
@@ -1220,6 +1248,7 @@ parsedat(void cb(Dat *), Lnk *lnk)
 	if (nextnl() != Tglo || nextnl() != Teq)
 		err("data name, then = expected");
 	name = strf(PFn, "%s", tokval.str);
+	d.id = intern(tokval.str);
 	t = nextnl();
 	lnk->align = 8;
 	if (t == Talign) {

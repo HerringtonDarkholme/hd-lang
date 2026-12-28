@@ -288,7 +288,8 @@ struct Blk {
 
 	uint id;
 	uint visit;
-	uint walk; /* the last walk that came here */
+	uint pre, post; /* in a walk over the dominator tree */
+	Blk *outer; /* the nearest dominator with a lower loop */
 
 	Blk *idom;
 	Blk *dom, *dlink;
@@ -474,7 +475,6 @@ struct Fn {
 	int ncon;
 	int nmem;
 	uint nblk;
-	uint nwalk; /* walks of reachesnotvia() */
 	int retty; /* index in typ[], -1 if no aggregate return */
 	Ref retr;
 	Blk **rpo;
@@ -486,6 +486,7 @@ struct Fn {
 	char dynalloc;
 	char leaf;
 	char *name;
+	uint32_t id; /* its symbol */
 	Lnk lnk;
 };
 
@@ -523,6 +524,7 @@ struct Dat {
 		DZ
 	} type;
 	char *name;
+	uint32_t id; /* its symbol */
 	Lnk *lnk;
 	union {
 		int64_t num;
@@ -531,6 +533,7 @@ struct Dat {
 		char *str;
 		struct {
 			char *name;
+			uint32_t id;
 			int64_t off;
 		} ref;
 	} u;
@@ -793,6 +796,8 @@ bshas(BSet *bs, uint elt)
 
 /* parse.c */
 extern Op optab[NOp];
+Fn *newfn(Lnk *);
+void fndone(Fn *);
 void parse(char *, char *, void (char *), void (Dat *), void (Fn *));
 void printfn(Fn *, FILE *);
 void printref(Ref, Fn *, FILE *);
@@ -815,7 +820,6 @@ void filldepth(Fn *);
 Blk *lca(Blk *, Blk *);
 void fillloop(Fn *);
 void simpljmp(Fn *);
-int reachesnotvia(Fn *, Blk *, Blk *, Blk *);
 int ifgraph(Blk *, Blk **, Blk **, Blk **);
 void simplcfg(Fn *);
 
@@ -841,6 +845,7 @@ int ssa(Fn *);
 void ssacheck(Fn *);
 
 /* copy.c */
+void copyfree(void);
 int narrowpars(Fn *fn);
 Ref copyref(Fn *, Blk *, Ins *);
 Ref phicopyref(Fn *, Blk *, Phi *);
@@ -879,12 +884,18 @@ void filllive(Fn *);
 /* spill.c */
 void fillcost(Fn *);
 void spill(Fn *);
+void spillfree(void);
 
 /* color.c */
 void color(Fn *);
 
+/* split.c */
+int loopsplit(Fn *);
+void phisplit(Fn *);
+
 /* rega.c */
 void rega(Fn *);
+void regafree(void);
 
 /* emit.c */
 void emitfnlnk(char *, Lnk *, FILE *);
@@ -907,6 +918,7 @@ void objfree(void);
 void objfnstart(Fn *);
 void objfnend(Fn *);
 void objdat(Dat *);
+int strbyte(char **);
 void objpool(int, bits, bits, int);
 uint32_t objref(Sym);
 uint32_t objconst(int);
@@ -918,6 +930,18 @@ void codejcc(int, uint);
 void codelbl(uint);
 void codeloc(uint);
 void codealign(void);
+
+/* words.c */
+uint32_t wordshash(void);
+int iswords(const char *, size_t);
+int immlanes(int);
+char *symname(uint32_t);
+void readwords(const uint32_t *, size_t, void (Dat *), void (Fn *));
+int wordspos(void);
+void wordsreset(void);
+void writestart(FILE *);
+void writefn(Fn *);
+void writedat(Dat *);
 
 /* elf.c */
 void elfwrite(QbeObj *, FILE *);

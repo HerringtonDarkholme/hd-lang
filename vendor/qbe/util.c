@@ -536,7 +536,7 @@ conhash(Con *c)
 {
 	uint64_t h;
 
-	h = c->bits.i ^ (uint64_t)c->type << 61 ^ (uint64_t)c->hi << 1;
+	h = c->bits.i ^ (uint64_t)c->type << 61 ^ (uint64_t)c->hi * 0xff51afd7ed558ccd;
 	if (c->type == CAddr)
 		h ^= (uint64_t)c->sym.id << 32 | c->sym.type;
 	h *= 0x9e3779b97f4a7c15;
