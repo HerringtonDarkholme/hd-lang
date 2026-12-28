@@ -27,7 +27,6 @@
 ## | `prebuilt` | a path, and whether it is a native image | the sections of the module that say what it is ([`pkg.host_abi.module`]) and its number, or why the file cannot be read |
 ## | `paths` | paths | the real path of each, as far as it exists |
 ## | `node` | a directory, where the files of the JavaScript host are put | what starts a process for it, whether signals reach it, and the oldest Node that it runs on |
-## | `digest` | a path | the hash of the file |
 ## | `exec` | a [`Start`] | why the program does not start, if so |
 ## | `runs` | where durable runs are kept | each [`Kept`] run |
 ## | `cancel`, `resume` | that and a run's id | why not, if so |
@@ -583,12 +582,6 @@ fn read_grant(r: &mut Reader) -> (string, Grant):
         1 => Grant.Deny
         _ => Grant.Scopes([for _ in 0..r.count() => r.str()])
     (key, grant)
-
-## The SHA256 of a file, in hex.
-pub fn digest!(path: string) -> Result[string, string] $ Launcher:
-    let mut w = job("digest")
-    w.str(path)
-    asked!(w, fn(r): r.str())
 
 ## The user's program, which runs once this one has ended.
 pub struct Start:
