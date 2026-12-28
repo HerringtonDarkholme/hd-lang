@@ -10,7 +10,7 @@ use hd_run::RunEnd;
 use std::io::{BufRead, BufReader, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-#[cfg(any(test, not(feature = "wasmtime")))]
+#[cfg(any(all(test, unix), not(feature = "wasmtime")))]
 use std::sync::atomic::{AtomicU32, Ordering};
 
 #[cfg(not(feature = "wasmtime"))]
@@ -86,7 +86,7 @@ fn launcher() -> Option<String> {
 /// A directory with the host's files, removed on drop.
 pub(crate) struct Scratch(pub(crate) PathBuf);
 
-#[cfg(any(test, not(feature = "wasmtime")))]
+#[cfg(any(all(test, unix), not(feature = "wasmtime")))]
 impl Scratch {
     pub(crate) fn new() -> Result<Self, String> {
         static NEXT: AtomicU32 = AtomicU32::new(0);

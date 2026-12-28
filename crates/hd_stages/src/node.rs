@@ -27,6 +27,7 @@ pub fn no_node(error: &std::io::Error) -> String {
 /// `PROGRAM_STACK`, #2396). V8 trusts the flag, so the thread must be larger:
 /// [`command`] raises the stack limit Node's process starts with to
 /// twice this, and passes the flag only when it could.
+#[cfg(unix)]
 const NODE_STACK_KIB: u64 = 16 << 10;
 const NODE_STACK: &str = "--stack-size=16384";
 
