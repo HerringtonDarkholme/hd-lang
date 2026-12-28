@@ -8,15 +8,186 @@
 //! and the session cases of `spec/conformance/cli`.
 
 use std::collections::BTreeMap;
+use std::sync::OnceLock;
 
-use hd_run::journal::End;
+use hd_base::wire::Reader;
+use hd_run::journal::{End, Value, read_end, read_handles, read_reply};
 use hd_run::{HostSetup, Outcome};
 
 use hd_run_wasmtime::internals::{SessionExt, Shared};
 use hd_run_wasmtime::{EngineConfig, HostIo, Ran, WasmtimeEngine, WasmtimeSession, thread_stack};
+use hd_stages::{Program, StageRunner as _};
+use hd_stages_wasmtime::Stages;
 
 #[path = "session_parity_tests.rs"]
 mod parity;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Request {
+    Args(Vec<u8>),
+    Digest { len: u64, digest: u64 },
+}
+
+impl Request {
+    fn of(args: &[u8]) -> Request {
+        if args.len() <= 8 {
+            Request::Args(args.to_vec())
+        } else {
+            Request::Digest {
+                len: args.len() as u64,
+                digest: hd_run::journal::request_digest(args),
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Event {
+    Header {
+        format: u64,
+        execution: u128,
+    },
+    Input {
+        number: u32,
+        source: u128,
+        module: u128,
+    },
+    Call {
+        module: String,
+        name: String,
+        request: Request,
+        value: Value,
+        result: Option<Vec<u8>>,
+    },
+    Finish {
+        handle: u32,
+        value: Value,
+        result: Option<Vec<u8>>,
+    },
+    Wake {
+        poll: u64,
+        handles: Vec<u32>,
+    },
+    Block {
+        handles: Vec<u32>,
+    },
+    Abort {
+        handle: u32,
+    },
+    Cancel {
+        poll: u64,
+    },
+    End(End),
+}
+
+pub(crate) fn durable_stage() -> Box<dyn hd_stages::Front> {
+    static STAGES: OnceLock<Stages> = OnceLock::new();
+    let stages = STAGES.get_or_init(|| {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/stages/native");
+        let program = Program::Durable;
+        let image =
+            move || hd_run_wasmtime::kept_stage(dir.as_ref(), program.name(), hd_stages::DURABLE);
+        Stages::new(vec![(program, Box::new(image))], |why| panic!("{why}"))
+    });
+    stages.tool(Program::Durable).expect("durable stage")
+}
+
+/// Decodes a REPL journal through `durable` stage job 30, using `hd_run::journal`'s
+/// own wire readers.
+pub(crate) fn decode_journal(bytes: &[u8]) -> (usize, Vec<(u32, Event)>) {
+    const SESSION_DECODE: u8 = 30;
+    let stage = hd_stages::durable::session::backend(durable_stage());
+    let mut job = Vec::with_capacity(1 + bytes.len());
+    job.push(SESSION_DECODE);
+    job.extend_from_slice(bytes);
+    let reply = stage
+        .lock()
+        .unwrap()
+        .ask(job)
+        .expect("session decode job runs");
+    let mut r = Reader::new(&reply);
+    assert_eq!(r.u8(), 1, "decode failed: {}", r.str());
+    let valid = usize::try_from(r.u64()).expect("valid length");
+    let count = r.count();
+    let mut events = Vec::with_capacity(count);
+    for _ in 0..count {
+        let framed_len = r.u32();
+        let event = match r.u8() {
+            0 => Event::Header {
+                format: r.u64(),
+                execution: r.hash().0,
+            },
+            1 => Event::Input {
+                number: r.u32(),
+                source: r.hash().0,
+                module: r.hash().0,
+            },
+            2 => {
+                let module = r.str().to_owned();
+                let name = r.str().to_owned();
+                let request = if r.u8() == 0 {
+                    Request::Args(r.blob().to_vec())
+                } else {
+                    Request::Digest {
+                        len: r.u64(),
+                        digest: r.u64(),
+                    }
+                };
+                let (value, result) = read_reply(&mut r);
+                Event::Call {
+                    module,
+                    name,
+                    request,
+                    value,
+                    result,
+                }
+            }
+            3 => {
+                let handle = r.u32();
+                let (value, result) = read_reply(&mut r);
+                Event::Finish {
+                    handle,
+                    value,
+                    result,
+                }
+            }
+            4 => Event::Wake {
+                poll: r.u64(),
+                handles: read_handles(&mut r),
+            },
+            5 => Event::Block {
+                handles: read_handles(&mut r),
+            },
+            6 => Event::Abort { handle: r.u32() },
+            7 => Event::Cancel { poll: r.u64() },
+            _ => Event::End(read_end(&mut r)),
+        };
+        events.push((framed_len, event));
+    }
+    assert!(r.ok() && r.at_end(), "session decode reply did not read");
+    (valid, events)
+}
+
+#[test]
+fn past_the_cap_recording_stops_with_one_notice_through_durable_stage() {
+    use hd_run::journal::Recorder;
+    let stage = hd_stages::durable::session::backend(durable_stage());
+    let mut r = Recorder::new(stage, 80, 0);
+    assert!(!r.take_notice());
+    for _ in 0..3 {
+        r.call(0, "hd:Clock", "now", &[], Value::Int(1), None);
+    }
+    assert!(r.journal().is_some());
+    for _ in 0..10 {
+        r.call(0, "hd:Clock", "now", &[], Value::Int(1), None);
+    }
+    assert_eq!(r.journal(), None);
+    assert!(r.take_notice());
+    assert!(!r.take_notice());
+    assert_eq!(r.end(End::Exit(0)), Ok(()));
+    assert_eq!(r.journal(), None);
+    assert!(!r.take_notice());
+}
 
 /// A session's standard output and error, read after each input.
 pub(crate) struct Streams {
@@ -47,7 +218,8 @@ pub(crate) fn with_session(body: impl FnOnce(&mut WasmtimeSession, &Streams) + S
                     args: Vec::new(),
                     program: String::new(),
                 };
-                let mut session = engine.session(&setup, io).expect("session");
+                let journal = hd_stages::durable::session::backend(durable_stage());
+                let mut session = engine.session(&setup, io, journal).expect("session");
                 // Tear down the session normally before resuming a failed
                 // assertion on the test thread, rather than unwinding through
                 // the engine and its host runtime.
@@ -183,13 +355,11 @@ pub(crate) fn text(stream: &Shared) -> String {
 
 /// The journal's rows, decoded, as kind and method: what a test compares.
 fn journal_shape(session: &WasmtimeSession) -> Vec<String> {
-    use hd_run::journal::Event;
-    let (rows, valid) = hd_run::journal::read(session.journal().expect("recording"));
-    assert_eq!(valid, session.journal().expect("recording").len());
-    hd_run::journal::decode(&rows)
-        .expect("the rows decode")
-        .iter()
-        .map(|event| match event {
+    let bytes = session.journal().expect("recording");
+    let (valid, rows) = decode_journal(bytes);
+    assert_eq!(valid, bytes.len());
+    rows.iter()
+        .map(|(_, event)| match event {
             Event::Header { .. } => "header".to_owned(),
             Event::Input { number, .. } => format!("input {number}"),
             Event::Call { module, name, .. } => format!("call {module} {name}"),
@@ -209,7 +379,6 @@ fn journal_shape(session: &WasmtimeSession) -> Vec<String> {
 /// its text and newline writes, then its panic report.
 #[test]
 fn a_session_journal_records_each_input_s_host_calls_in_order() {
-    use hd_run::journal::{Event, Request, Value};
     use hd_run_wasmtime::internals::{
         abi::Timestamp,
         codec::{Dec, Wire},
@@ -275,8 +444,8 @@ fn a_session_journal_records_each_input_s_host_calls_in_order() {
             "end Trapped",
         ]);
         assert_eq!(journal_shape(repl.session), want);
-        let (rows, _) = hd_run::journal::read(repl.session.journal().expect("recording"));
-        let events = hd_run::journal::decode(&rows).expect("the rows decode");
+        let (_, rows) = decode_journal(repl.session.journal().expect("recording"));
+        let events: Vec<_> = rows.into_iter().map(|(_, event)| event).collect();
         let Event::Input { number, source, .. } = &events[3] else {
             panic!("{:?}", events[3]);
         };
@@ -364,16 +533,11 @@ fn a_clock_reading_costs_one_small_row() {
         for input in inputs {
             assert_eq!(repl.input(input), Outcome::Exit(0), "{}", text(&io.err));
         }
-        let (rows, _) = hd_run::journal::read(repl.session.journal().expect("recording"));
-        let framed = |row: &hd_run::journal::Row| {
-            let mut bytes = Vec::new();
-            hd_run::journal::append(&mut bytes, row);
-            bytes.len()
-        };
+        let (_, rows) = decode_journal(repl.session.journal().expect("recording"));
         let calls: Vec<usize> = rows
             .iter()
-            .filter(|r| r.kind == hd_run::journal::RowKind::Call)
-            .map(framed)
+            .filter(|(_, event)| matches!(event, Event::Call { .. }))
+            .map(|(len, _)| *len as usize)
             .collect();
         println!("clock rows, the first naming its method: {calls:?}");
         // The second of each pair names no method.
@@ -526,13 +690,12 @@ fn linked_checkpoints_restore_aliases_and_replay_only_the_active_tail() {
                 calls,
                 "archived history repeated an effect"
             );
-            assert_eq!(
-                hd_run::replay::recorded(session.journal().unwrap())
-                    .unwrap()
-                    .inputs
-                    .len(),
-                12
-            );
+            let (_, decoded) = decode_journal(session.journal().unwrap());
+            let input_count = decoded
+                .iter()
+                .filter(|(_, event)| matches!(event, Event::Input { .. }))
+                .count();
+            assert_eq!(input_count, 12);
             assert_eq!(text(&io.out), "");
             assert_eq!(text(&io.err), "");
         });
