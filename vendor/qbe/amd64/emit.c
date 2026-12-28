@@ -126,11 +126,11 @@ static struct {
 	{ Oxcmp,    Ki, "cmp%k %0, %1" },
 	{ Oxtest,   Ki, "test%k %0, %1" },
 #define X(c, s, _) \
-	{ Oflag+c,  Ki, "set" s " %B=\n\tmovzb%k %B=, %=" },
+	{ Oflag+c,  Ki, "movl $0, %W=\n\tset" s " %B=" },
 	CMP(X)
 #undef X
-	{ Oflagfeq, Ki, "setz %B=\n\tmovzb%k %B=, %=" },
-	{ Oflagfne, Ki, "setnz %B=\n\tmovzb%k %B=, %=" },
+	{ Oflagfeq, Ki, "movl $0, %W=\n\tsetz %B=" },
+	{ Oflagfne, Ki, "movl $0, %W=\n\tsetnz %B=" },
 	{ NOp, 0, 0 }
 };
 

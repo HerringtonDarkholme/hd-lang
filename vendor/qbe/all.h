@@ -38,6 +38,7 @@ typedef struct Sym Sym;
 typedef struct Num Num;
 typedef struct Alias Alias;
 typedef struct Tmp Tmp;
+typedef struct Seg Seg;
 typedef struct Con Con;
 typedef struct Addr Mem;
 typedef struct Fn Fn;
@@ -71,6 +72,8 @@ struct Target {
 	bits (*argregs)(Ref, int[2]);
 	int (*memargs)(int);
 	int (*legal)(Fn *); /* expand what isel does not take */
+	int (*tied)(int); /* 1: the result takes the register of an
+	                   * argument, 2: of the first; can be 0 */
 	void (*abi0)(Fn *);
 	void (*abi1)(Fn *);
 	void (*isel)(Fn *);
@@ -302,6 +305,9 @@ struct Blk {
 	int nliveout_t;
 	bits livein_r;       /* registers live at the start */
 	bits liveout_r;      /* ditto, at the end */
+	int chunk;           /* color.c: first chunk, ranges, */
+	uint seg0, seg1;     /* and the ranges of phis and livein_t */
+	int *phiseg, *inseg;
 	int nlive[2];
 	int loop;
 	char hascall;
@@ -367,6 +373,20 @@ struct Alias {
 		} loc;
 	} u;
 	Alias *slot;
+};
+
+/* where a temporary stays in a register within a block, see color.c */
+struct Seg {
+	int lo, hi;  /* first and last point */
+	int t;
+	int reg;     /* the register to aim for, or -1 */
+	uint blk;
+	int web;
+	int next;    /* in the web; in rega(), of the same temporary */
+	int aff;
+	uint heat, cost;
+	bits free;
+	char soft;   /* the last point only keeps it apart from a result */
 };
 
 struct Tmp {
@@ -457,6 +477,7 @@ struct Fn {
 	Ref retr;
 	Blk **rpo;
 	bits reg;
+	Seg *seg;
 	int slot;
 	int salign;
 	char vararg;
@@ -852,6 +873,9 @@ void filllive(Fn *);
 /* spill.c */
 void fillcost(Fn *);
 void spill(Fn *);
+
+/* color.c */
+void color(Fn *);
 
 /* rega.c */
 void rega(Fn *);

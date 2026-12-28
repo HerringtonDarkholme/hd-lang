@@ -152,6 +152,7 @@ compile(Fn *fn, FILE *outf)
 	fillloop(fn);
 	fillcost(fn);
 	spill(fn);
+	color(fn);
 	rega(fn);
 	fillcfg(fn);
 	simpljmp(fn);
