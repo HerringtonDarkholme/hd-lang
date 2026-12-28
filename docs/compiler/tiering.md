@@ -1,7 +1,7 @@
 # Tiered Compilation And The Pass Architecture
 
 Part of the [compiler design](ARCHITECTURE.md). The pipelines are
-in `crates/hd_driver/src/opt` ([docs/compiler/optimizer.md](optimizer.md));
+in `selfhost/src/opt` ([docs/compiler/optimizer.md](optimizer.md));
 this file gives the model behind it and the two pipelines.
 
 The owner asks for very fast dev compilation, where poor output is
@@ -23,10 +23,10 @@ Each optimization is preferably a single pass, so that passes compose.
   and selects the optimized pipeline; on `hd build`, `hd run` and
   `hd FILE`, `--release` selects the release profile and the optimized
   pipeline together.
-- **Some passes rewrite TIR.** The `hd_driver::opt` body passes write plans that
+- **Some passes rewrite TIR.** The `selfhost/src/opt` body passes write plans that
   collection applies. The inliner and the structure and fact folds copy
-  callee bodies into their callers (`hd_driver::opt::inline`), and the ownership
-  passes splice statements into each body (`hd_driver::tir::own`, `splice`).
+  callee bodies into their callers (`selfhost/src/inline`), and the ownership
+  passes splice statements into each body (`selfhost/src/own`, `selfhost/src/tir/splice.hd`).
 - **Pass count is not where compile time goes; machine code is.** A
   linear pass over TIR is far cheaper than Cranelift on the same program.
 
@@ -55,7 +55,7 @@ an immutable IR, run nested per unit for locality (MLIR, Binaryen), are
 gated so a pass that cannot apply is skipped by one test, and need no
 fixed point.
 
-**For hd:** the `hd_driver::opt` analyses and decisions are separate passes over
+**For hd:** the `selfhost/src/opt` analyses and decisions are separate passes over
 immutable TIR, and every pass has a gate. The inliner and the ownership
 passes do rewrite TIR (Summary), and local rewrites run on the emitted
 Wasm (`selfhost/src/wasm_opt/`). That is the shape of Go's and Cranelift's fast paths, not of LLVM's
@@ -81,7 +81,7 @@ kept ([`types.arith.checked`](../../spec/lang/04-type-system.md#r-types.arith.ch
   (`Env::fold_and_inline` in `hd_driver/src/own.rs`), then the ownership
   passes. The dev inliner considers hinted functions, including derived
   walks; release considers every ordinary function
-  (`hd_driver::opt::inline`).
+  (`selfhost/src/inline`).
 - Only the link passes valid code needs (`selfhost/src/link/link.hd`). The fold of `std.rt` init constants
   runs in every link, because the checked
   report's count audit reads them before the allocator's init runs. So

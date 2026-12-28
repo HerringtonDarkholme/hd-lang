@@ -7,7 +7,7 @@ The layouts, the runtime (allocator, release, cycle collector) and the
 emission of counts and loans are
 [docs/compiler/wasm.md §23](wasm.md#23-linear-memory-layout).
 The ownership passes over TIR are [tir-v2.md](tir-v2.md#the-ownership-passes)
-and `crates/hd_driver/src/tir/own/`. The language rules are spec chapter 13.
+and `selfhost/src/own`. The language rules are spec chapter 13.
 
 ## Decisions On Record
 
@@ -96,7 +96,7 @@ lowered-TIR contract ([tir-v2.md](tir-v2.md#lowered-tir-what-a-backend-reads)).
 check ─► decode ─► per instance (crates/hd_driver/src/own.rs):
            substitute types, rechoose impls (instance_body)
            builtin clone of a Copy type → read  opt/clone_copy.hd
-           inline                               hd_driver::opt::inline
+           inline                               selfhost/src/inline
            ── the optimizer stage (selfhost/src/program/job.hd) ──
            ownership passes                     pkg.own.run
              values: never-addressed locals → SSA values

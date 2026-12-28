@@ -1806,7 +1806,7 @@ TyData::Assoc { assoc: DefId, trait_: DefId, self_ty: Ty, args: TyList }
 
 - Types reach the solver with aliases expanded. Newtypes stay nominal.
 - Trait argument defaults are filled before the goal is formed
-  (`hd_driver::iface::fill_trait_args`), so `impl Add for Money` and the goal
+  (`fill_trait_args` in `selfhost/src/resolve/state.hd`), so `impl Add for Money` and the goal
   `Money: Add[Money]` agree
   ([`expr.op.trait.rhs-self`](../../spec/lang/05-expressions.md#r-expr.op.trait.rhs-self)).
   `Self::X` inside a trait keeps its trait arguments implicit; each use
@@ -2971,7 +2971,7 @@ What bounds each case:
 | Spec area | Component |
 | --- | --- |
 | [Supertraits](../../spec/lang/09-traits.md#supertraits), [Supertrait Bindings](../../spec/lang/09-traits.md#supertrait-bindings) | `body.hd`; `header.hd` |
-| [Associated Types](../../spec/lang/09-traits.md#associated-types), [Associated Type Bindings](../../spec/lang/09-traits.md#associated-type-bindings) | the checker's normalization; `hd_driver::iface::assoc` |
+| [Associated Types](../../spec/lang/09-traits.md#associated-types), [Associated Type Bindings](../../spec/lang/09-traits.md#associated-type-bindings) | the checker's normalization |
 | [Implementation Targets](../../spec/lang/09-traits.md#implementation-targets), [Implementation Ownership](../../spec/lang/09-traits.md#implementation-ownership) | resolution header checks; `selfhost/src/types/impls.hd` |
 | [Overlap](../../spec/lang/09-traits.md#overlap) | `selfhost/src/check/coherence.hd`; bound plans |
 | [Derived Implementations](../../spec/lang/09-traits.md#derived-implementations), [Templates](../../spec/lang/14-annotations.md#templates), [Derived Bounds](../../spec/lang/14-annotations.md#derived-bounds) | derived heads; `derive.hd` |
