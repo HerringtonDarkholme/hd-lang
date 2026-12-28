@@ -313,6 +313,7 @@ struct Blk {
 	int *phiseg, *inseg;
 	int nlive[2];
 	int loop;
+	float freq;          /* estimated runs for each call of the function */
 	char cold; /* seldom runs: laid out last */
 	char hascall;
 	char loopcall;       /* header of a loop with a call */
@@ -387,7 +388,7 @@ struct Seg {
 	int web;
 	int next;    /* in the web; in rega(), of the same temporary */
 	int aff;
-	uint heat, cost;
+	float heat, cost;
 	bits free;
 	char soft;   /* the last point only keeps it apart from a result */
 };
@@ -892,6 +893,8 @@ void color(Fn *);
 /* split.c */
 int loopsplit(Fn *);
 void phisplit(Fn *);
+void fillfreq(Fn *);
+void placestores(Fn *);
 
 /* rega.c */
 void rega(Fn *);

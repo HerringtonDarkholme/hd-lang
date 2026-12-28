@@ -1,5 +1,6 @@
-/* hd's own passes: the pinned heap register, and dropping zero
- * extensions of 32-bit values whose register is already clean */
+/* hd's own passes: the pinned heap register, dropping zero extensions
+ * of 32-bit values whose register is already clean, and bit operations
+ * that x86-64 has an instruction for */
 #include "all.h"
 #include <ctype.h>
 
@@ -245,6 +246,80 @@ zext(Fn *fn)
 	free(cl);
 }
 
+/* the definition of r if it has op o, class k and no other use */
+static Ins *
+only(Fn *fn, Ref r, int o, int k)
+{
+	Ins *i;
+
+	if (rtype(r) != RTmp || fn->tmp[r.val].nuse != 1)
+		return 0;
+	i = fn->tmp[r.val].def;
+	return i && i->op == o && (int)i->cls == k ? i : 0;
+}
+
+/* patterns of several bit operations that are one instruction: a
+ * rotation, ~a & b, and a & (a-1), which clears the lowest bit */
+static void
+bitops(Fn *fn)
+{
+	Blk *b;
+	Ins *i, *x, *y;
+	int64_t v, w;
+	int k, n, sz;
+	Ref a, c;
+
+	for (b=fn->start; b; b=b->link)
+		for (i=b->ins; i<&b->ins[b->nins]; i++) {
+			k = i->cls;
+			if (k != Kw && k != Kl)
+				continue;
+			sz = k == Kl ? 64 : 32;
+			x = y = 0;
+			if (i->op == Oor || i->op == Oxor || i->op == Oadd)
+			for (n=0; n<2 && !x; n++) {
+				x = only(fn, i->arg[n], Oshl, k);
+				y = only(fn, i->arg[!n], Oshr, k);
+				if (x && y && req(x->arg[0], y->arg[0])
+				&& isconbits(fn, x->arg[1], &v)
+				&& isconbits(fn, y->arg[1], &w)
+				&& v > 0 && w > 0 && v + w == sz) {
+					*i = (Ins){.op = Orotl, .cls = k, .to = i->to,
+						.arg = {x->arg[0], x->arg[1]}};
+					*y = (Ins){.op = Onop};
+				} else
+					x = 0;
+			}
+			if (i->op == Oand)
+			for (n=0; n<2 && !x; n++) {
+				a = i->arg[n];
+				c = i->arg[!n];
+				if (rtype(a) != RTmp)
+					continue;
+				if ((x = only(fn, c, Oadd, k)))
+					w = -1;
+				else if ((x = only(fn, c, Osub, k)))
+					w = 1;
+				else if ((x = only(fn, c, Oxor, k)))
+					w = -1;
+				if (!x || !isconbits(fn, x->arg[1], &v)
+				|| (k == Kw ? (int32_t)v : v) != w
+				|| (x->op != Oxor && !req(x->arg[0], a))) {
+					x = 0;
+					continue;
+				}
+				if (x->op == Oxor)
+					*i = (Ins){.op = Oxandn, .cls = k, .to = i->to,
+						.arg = {x->arg[0], a}};
+				else
+					*i = (Ins){.op = Oxblsr, .cls = k, .to = i->to,
+						.arg = {a}};
+			}
+			if (x)
+				*x = (Ins){.op = Onop};
+		}
+}
+
 static int
 grp(int op)
 {
@@ -359,6 +434,7 @@ hdopt(Fn *fn)
 {
 	if (T.gpr0 != 1)
 		return 0;
+	bitops(fn);
 	zext(fn);
 	heap(fn);
 	filluse(fn);
@@ -399,11 +475,34 @@ cmplast(Fn *fn)
  * into that one from above are placed already, or else by the next block in
  * reverse postorder. A loop that starts with a test and ends in a jump to it
  * has the test moved to its end, which saves the jump in each iteration, and
- * the block after the loop follows the test. What traps goes last. These are
+ * the block after the loop follows the test. When the loop has other ways
+ * out it stays as it is: it may end before it gets back to the test, and the
+ * jump into the loop would come on top. What traps goes last. These are
  * the rules of LLVM's block placement, with the loop depth as the only
- * estimate of frequency. Linear in the size of the function.
+ * estimate of frequency. Linear in the size of the function times the depth
+ * of its loops.
  */
 enum { Placed = 1, Test = 2, Back = 4, Cold = 8 };
+
+/* does the loop from h to block n end only at h? */
+static int
+oneexit(Fn *fn, Blk *h, uint n, char *st)
+{
+	Blk *b;
+
+	for (; n>h->id; n--) {
+		b = fn->rpo[n];
+		if (b->loop < h->loop)
+			continue;
+		if (b->s1 && b->s1->loop < h->loop && !(st[b->s1->id] & Cold))
+			return 0;
+		if (b->s2 && b->s2->loop < h->loop && !(st[b->s2->id] & Cold))
+			return 0;
+		if (!b->s1 && !(st[n] & Cold))
+			return 0;
+	}
+	return 1;
+}
 
 /* can s follow b? */
 static int
@@ -447,7 +546,8 @@ hdlayout(Fn *fn)
 		h = b->s1;
 		if (b->jmp.type == Jjmp && h->id <= n && h->id > 0
 		&& h->s2 && h != b && !(st[h->id] & (Test | Cold))
-		&& (h->s1->id > n || h->s2->id > n)) {
+		&& (h->s1->loop < h->loop || h->s2->loop < h->loop)
+		&& oneexit(fn, h, n, st)) {
 			st[h->id] |= Test;
 			st[n] |= Back;
 		}

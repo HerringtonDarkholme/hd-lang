@@ -1,4 +1,5 @@
 #include "all.h"
+#include <math.h>
 
 static THREAD Fn *fn;
 
@@ -333,6 +334,32 @@ insert(Add **add, uint *nadd, Blk *b, int at, Ins i)
 	(*add)[*nadd-1] = (Add){b->id, at, *nadd, i};
 }
 
+/* blocks from nold on are in nblk */
+static void
+insertall(Add *add, uint nadd, Blk **nblk, uint nold)
+{
+	Blk *b;
+	Ins *ni;
+	uint x, m, k, n;
+
+	qsort(add, nadd, sizeof add[0], addcmp);
+	for (x=0; x<nadd; x=m) {
+		for (m=x; m<nadd && add[m].blk == add[x].blk; m++)
+			;
+		n = add[x].blk;
+		b = n < nold ? fn->rpo[n] : nblk[n-nold];
+		ni = vnew(b->nins + m-x, sizeof ni[0], PFn);
+		for (n=0, k=0; k<=b->nins; k++) {
+			for (; x<m && add[x].at == (int)k; x++)
+				ni[n++] = add[x].i;
+			if (k < b->nins)
+				ni[n++] = b->ins[k];
+		}
+		b->ins = ni;
+		b->nins = n;
+	}
+}
+
 static void
 readvar(Var *v, Blk *b)
 {
@@ -352,10 +379,10 @@ loopsplit(Fn *fn_)
 	Add *add;
 	Blk *b, *s, **edge, **nblk;
 	Phi *p;
-	Ins *i, *ni;
+	Ins *i;
 	Ref *rs[4];
 	int *of, *ofp, n, e, j, k, ok, again, ntmp;
-	uint a, nvar, npr, nadd, nnew, nold, x, m, *to, *seen;
+	uint a, nvar, npr, nadd, nnew, nold, x, *to, *seen;
 	int64_t c;
 
 	fn = fn_;
@@ -518,22 +545,7 @@ loopsplit(Fn *fn_)
 			}
 		}
 
-	qsort(add, nadd, sizeof add[0], addcmp);
-	for (x=0; x<nadd; x=m) {
-		for (m=x; m<nadd && add[m].blk == add[x].blk; m++)
-			;
-		n = add[x].blk;
-		b = n < (int)nold ? fn->rpo[n] : nblk[n-nold];
-		ni = vnew(b->nins + m-x, sizeof ni[0], PFn);
-		for (n=0, k=0; k<=(int)b->nins; k++) {
-			for (; x<m && add[x].at == k; x++)
-				ni[n++] = add[x].i;
-			if (k < (int)b->nins)
-				ni[n++] = b->ins[k];
-		}
-		b->ins = ni;
-		b->nins = n;
-	}
+	insertall(add, nadd, nblk, nold);
 	for (n=0; nnew && n<2*(int)nold; n++) {
 		if (!edge[n])
 			continue;
@@ -549,4 +561,369 @@ loopsplit(Fn *fn_)
 			b->s1 = edge[n];
 	}
 	return 1;
+}
+
+/* Estimate how often each block runs, from the start of the function down.
+ * A loop runs LoopRuns times, and a branch goes both ways as often, but for
+ * the rules that Ball and Larus measured ("Branch prediction for free",
+ * 1993): a branch stays in its loop, and seldom goes to a block that calls,
+ * or returns, when the other one does not. One pass over the edges.
+ *
+ * requires rpo, pred, loops, and hascall from fillcost() */
+enum { LoopRuns = 10 };
+
+static int
+returns(Blk *b)
+{
+	return b->jmp.type != Jjmp && !b->s1;
+}
+
+static float
+taken(Blk *b, Blk *s, Blk *o, char *cold)
+{
+	int in;
+
+	if (!o || o == s)
+		return 1;
+	if (cold[s->id] != cold[o->id])
+		return cold[s->id] ? 1./1024 : 1 - 1./1024;
+	in = (s->loop >= b->loop) - (o->loop >= b->loop);
+	if (in)
+		return in > 0 ? 1 - 1./LoopRuns : 1./LoopRuns;
+	in = (o->hascall && !s->hascall) - (s->hascall && !o->hascall);
+	if (!in)
+		in = returns(o) - returns(s);
+	return in > 0 ? .75 : in < 0 ? .25 : .5;
+}
+
+void
+fillfreq(Fn *fn)
+{
+	Blk *b, *p;
+	char *cold;
+	uint n, a;
+	int loop;
+
+	cold = alloc(fn->nblk);
+	for (n=fn->nblk; n-->0;) {
+		b = fn->rpo[n];
+		cold[n] = b->jmp.type == Jhlt || b->cold
+			|| (b->s1 && b->s1->id > n && cold[b->s1->id]
+			&& (!b->s2 || (b->s2->id > n && cold[b->s2->id])));
+	}
+	for (n=0; n<fn->nblk; n++) {
+		b = fn->rpo[n];
+		b->freq = n == 0;
+		loop = 0;
+		for (a=0; a<b->npred; a++) {
+			p = b->pred[a];
+			if (p->id >= n)
+				loop = 1;
+			else if (a == 0 || p != b->pred[a-1])
+				b->freq += p->freq * taken(p, b,
+					p->s1 == b ? p->s2 : p->s1, cold);
+		}
+		if (loop && b->freq < 1e30)
+			b->freq *= LoopRuns;
+	}
+}
+
+/* Store a spilled value on the way to where it is read again.
+ *
+ * spill() stores a value where it is computed, which in a loop is often for
+ * the sake of a rare call. Any block that has the value in a register at
+ * its start, or can have it there because it is in one at the end of all
+ * blocks before, can store it as well, if each load is dominated by such a
+ * block. Choose the ones that run less often in all, from the bottom of the
+ * dominator tree up. (Go's compiler places one store for each value, in the
+ * block that dominates all of its loads.)
+ *
+ * Sorts the loads and the blocks' live values, of which there are at most
+ * as many as registers in each block, and is linear apart from that.
+ *
+ * requires rpo, freq, and that spill() has just run */
+typedef struct {
+	int t;
+	uint pre;     /* number of the block, dominators first */
+	int read;     /* or else t is in a register at its start, */
+	int end;      /* or only at the end of the blocks before it */
+	int up;       /* the block above that has t too, or -1 */
+	int here;     /* storing here beats storing below */
+	double cost;  /* of the stores below */
+} Site;
+
+static int
+sitecmp(const void *pa, const void *pb)
+{
+	const Site *a, *b;
+
+	a = pa;
+	b = pb;
+	if (a->t != b->t)
+		return a->t < b->t ? -1 : 1;
+	if (a->pre != b->pre)
+		return a->pre < b->pre ? -1 : 1;
+	return a->read - b->read;
+}
+
+static void
+addsite(Site **ps, uint *n, int t, Blk *b, uint *pre, int read)
+{
+	vgrow(ps, ++*n);
+	(*ps)[*n-1] = (Site){.t = t, .pre = pre[b->id], .read = read};
+}
+
+static int
+haslive(int *live, int n, int t)
+{
+	int l, h, m;
+
+	for (l=0, h=n; l<h;) {
+		m = (l + h) / 2;
+		if (live[m] < t)
+			l = m + 1;
+		else
+			h = m;
+	}
+	return l < n && live[l] == t;
+}
+
+/* reads of values from their slots on the edge from b to s */
+static void
+edgesites(Blk *b, Blk *s, Site **st, uint *nst, char *one, uint *pre)
+{
+	Phi *p;
+	int i, j, t;
+	uint a;
+
+	for (i=0, j=0; j<s->nlivein_t; j++) {
+		t = s->livein_t[j];
+		while (i < b->nliveout_t && b->liveout_t[i] < t)
+			i++;
+		if (one[t] && (i == b->nliveout_t || b->liveout_t[i] != t))
+			addsite(st, nst, t, b, pre, 1);
+	}
+	for (p=s->phi; p; p=p->link)
+		for (a=0; a<p->narg; a++) {
+			if (p->blk[a] != b || rtype(p->arg[a]) != RTmp)
+				continue;
+			t = p->arg[a].val;
+			if (one[t] && !haslive(b->liveout_t, b->nliveout_t, t))
+				addsite(st, nst, t, b, pre, 1);
+		}
+}
+
+/* t is in a register before b, but not at its start */
+static int
+endsin(Blk *b, int t)
+{
+	uint a;
+
+	if (haslive(b->livein_t, b->nlivein_t, t))
+		return 0;
+	for (a=1; a<b->npred; a++)
+		if (!haslive(b->pred[a]->liveout_t, b->pred[a]->nliveout_t, t))
+			return 0;
+	return 1;
+}
+
+/* is a register free at the start of b? */
+static int
+hasroom(Blk *b, int t)
+{
+	int k, n, i;
+	bits r;
+
+	k = KBASE(fn->tmp[t].cls);
+	r = k ? BIT(T.nfpr) - 1 : BIT(T.ngpr) - 1;
+	r = b->livein_r & r << (k ? T.fpr0 : T.gpr0);
+	for (n=1; r; r&=r-1)
+		n++;
+	for (i=0; i<b->nlivein_t; i++)
+		n += KBASE(fn->tmp[b->livein_t[i]].cls) == k;
+	return n <= (k ? T.nfpr : T.ngpr);
+}
+
+static void
+addlivein(Blk *b, int t)
+{
+	int *l, n;
+
+	l = alloc((b->nlivein_t + 1) * sizeof l[0]);
+	for (n=b->nlivein_t++; n && b->livein_t[n-1]>t; n--)
+		l[n] = b->livein_t[n-1];
+	l[n] = t;
+	while (n-->0)
+		l[n] = b->livein_t[n];
+	b->livein_t = l;
+}
+
+/* the value that has the slot r, or 0; slots below 0 are arguments' */
+static inline int
+inslot(Ref r, int *of)
+{
+	return rtype(r) == RSlot && rsval(r) >= 0 ? of[rsval(r)] : 0;
+}
+
+void
+placestores(Fn *fn_)
+{
+	Blk *b, **def, **num;
+	Phi *p;
+	Ins *i;
+	Site *st, *x;
+	Add *add;
+	Ref r;
+	char *one;
+	int *of, *at, t, k, n, top;
+	uint *pre, *last, nst, nadd, m, e;
+	double all;
+
+	fn = fn_;
+	n = 0;
+	of = alloc(fn->slot * sizeof of[0]);
+	for (t=Tmp0; t<fn->ntmp; t++)
+		if (fn->tmp[t].slot >= 0) {
+			of[fn->tmp[t].slot] = t;
+			n = 1;
+		}
+	if (!n)
+		return;
+
+	/* values with one store; one[t] is 2 for any other */
+	one = alloc(fn->ntmp);
+	at = alloc(fn->ntmp * sizeof at[0]);
+	def = alloc(fn->ntmp * sizeof def[0]);
+	for (b=fn->start; b; b=b->link) {
+		for (p=b->phi; p; p=p->link)
+			if (rtype(p->to) == RSlot)
+				one[inslot(p->to, of)] = 2;
+		for (k=0; k<(int)b->nins; k++) {
+			i = &b->ins[k];
+			if (!isstore(i->op))
+				continue;
+			t = inslot(i->arg[1], of);
+			if (!t)
+				continue;
+			one[t] = one[t] || !req(i->arg[0], TMP(t)) ? 2 : 1;
+			at[t] = k;
+			def[t] = b;
+		}
+	}
+	for (n=0, t=Tmp0; t<fn->ntmp; t++) {
+		if (one[t] == 2)
+			one[t] = 0;
+		n |= one[t];
+	}
+	if (!n)
+		return;
+
+	/* number the dominator tree */
+	filldom(fn);
+	pre = alloc(fn->nblk * sizeof pre[0]);
+	last = alloc(fn->nblk * sizeof last[0]);
+	num = alloc(fn->nblk * sizeof num[0]);
+	for (n=0, b=fn->start; b;) {
+		num[n] = b;
+		pre[b->id] = n++;
+		if (b->dom) {
+			b = b->dom;
+			continue;
+		}
+		for (; b; b=b->idom) {
+			last[b->id] = n-1;
+			if (b->dlink) {
+				b = b->dlink;
+				break;
+			}
+		}
+	}
+
+	st = vnew(0, sizeof st[0], PFn);
+	nst = 0;
+	for (b=fn->start; b; b=b->link) {
+		for (k=0; k<b->nlivein_t; k++)
+			if (one[b->livein_t[k]])
+				addsite(&st, &nst, b->livein_t[k], b, pre, 0);
+		if (b->npred)
+			for (k=0; k<b->pred[0]->nliveout_t; k++) {
+				t = b->pred[0]->liveout_t[k];
+				if (one[t] && endsin(b, t)) {
+					addsite(&st, &nst, t, b, pre, 0);
+					st[nst-1].end = 1;
+				}
+			}
+		for (k=0; k<=(int)b->nins; k++)
+			for (n=0; n<2; n++) {
+				i = &b->ins[k];
+				if (k == (int)b->nins)
+					r = n ? R : b->jmp.arg;
+				else if (n && isstore(i->op))
+					r = R;
+				else
+					r = i->arg[n];
+				t = inslot(r, of);
+				if (one[t])
+					addsite(&st, &nst, t, b, pre, 1);
+			}
+		if (b->s1)
+			edgesites(b, b->s1, &st, &nst, one, pre);
+		if (b->s2 && b->s2 != b->s1)
+			edgesites(b, b->s2, &st, &nst, one, pre);
+	}
+
+	qsort(st, nst, sizeof st[0], sitecmp);
+	add = vnew(0, sizeof add[0], PFn);
+	nadd = 0;
+	for (m=0; m<nst; m=e) {
+		t = st[m].t;
+		all = 0;
+		top = -1;
+		for (e=m;; e++) {
+			/* leave the blocks that do not dominate this one */
+			while (top != -1 && (e == nst || st[e].t != t
+			|| st[e].pre > last[num[st[top].pre]->id])) {
+				x = &st[top];
+				b = num[x->pre];
+				if (x->cost >= b->freq) {
+					x->here = 1;
+					x->cost = b->freq;
+				}
+				top = x->up;
+				if (top != -1)
+					st[top].cost += x->cost;
+				else
+					all += x->cost;
+			}
+			if (e == nst || st[e].t != t)
+				break;
+			if (!st[e].read) {
+				if (st[e].end && !hasroom(num[st[e].pre], t))
+					continue;
+				st[e].up = top;
+				top = e;
+			} else if (top != -1)
+				st[top].cost = HUGE_VAL;
+			else
+				all = HUGE_VAL;
+		}
+		if (all >= def[t]->freq)
+			continue;
+		i = &def[t]->ins[at[t]];
+		for (x=&st[m], n=-1; x<&st[e]; x++)
+			if (x->here && (int)x->pre > n) {
+				b = num[x->pre];
+				n = last[b->id];
+				insert(&add, &nadd, b, 0, *i);
+				if (x->end)
+					addlivein(b, t);
+			}
+		*i = (Ins){.op = Onop};
+	}
+	if (nadd)
+		insertall(add, nadd, 0, fn->nblk);
+	if (debug['S']) {
+		fprintf(stderr, "\n> After placing stores:\n");
+		printfn(fn, stderr);
+	}
 }

@@ -277,6 +277,9 @@ assoccon(Fn *fn, Blk *b, Ins *i1)
 		return;
 	if (foldint(&c, op, i1->cls, &c1, &c2))
 		return;
+	/* 1 and -1 are 0 */
+	if (i1->cls == Kw && c.type == CBits)
+		c.bits.i &= 0xffffffff;
 
 	if (op == Oadd && c.type == CBits)
 	if ((i1->cls == Kl  && c.bits.i < 0)
