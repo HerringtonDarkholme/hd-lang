@@ -1,0 +1,209 @@
+# more vectors than registers: across a call, in a loop whose phis
+# rotate them, and as arguments on the stack
+
+export function $press(l %in, l %out, w %n) {
+@start
+	%p0 =l add %in, 0
+	%a0 =v loadv %p0
+	%p1 =l add %in, 16
+	%a1 =v loadv %p1
+	%p2 =l add %in, 32
+	%a2 =v loadv %p2
+	%p3 =l add %in, 48
+	%a3 =v loadv %p3
+	%p4 =l add %in, 64
+	%a4 =v loadv %p4
+	%p5 =l add %in, 80
+	%a5 =v loadv %p5
+	%p6 =l add %in, 96
+	%a6 =v loadv %p6
+	%p7 =l add %in, 112
+	%a7 =v loadv %p7
+	%p8 =l add %in, 128
+	%a8 =v loadv %p8
+	%p9 =l add %in, 144
+	%a9 =v loadv %p9
+	%p10 =l add %in, 160
+	%a10 =v loadv %p10
+	%p11 =l add %in, 176
+	%a11 =v loadv %p11
+	%p12 =l add %in, 192
+	%a12 =v loadv %p12
+	%p13 =l add %in, 208
+	%a13 =v loadv %p13
+	%p14 =l add %in, 224
+	%a14 =v loadv %p14
+	%p15 =l add %in, 240
+	%a15 =v loadv %p15
+	%p16 =l add %in, 256
+	%a16 =v loadv %p16
+	%p17 =l add %in, 272
+	%a17 =v loadv %p17
+	%p18 =l add %in, 288
+	%a18 =v loadv %p18
+	%p19 =l add %in, 304
+	%a19 =v loadv %p19
+	jmp @loop
+@loop
+	%k =w phi @start %n, @body %k1
+	%x0 =v phi @start %a0, @body %x1
+	%x1 =v phi @start %a1, @body %x2
+	%x2 =v phi @start %a2, @body %x3
+	%x3 =v phi @start %a3, @body %x4
+	%x4 =v phi @start %a4, @body %x5
+	%x5 =v phi @start %a5, @body %x6
+	%x6 =v phi @start %a6, @body %x7
+	%x7 =v phi @start %a7, @body %x8
+	%x8 =v phi @start %a8, @body %x9
+	%x9 =v phi @start %a9, @body %x10
+	%x10 =v phi @start %a10, @body %x11
+	%x11 =v phi @start %a11, @body %x12
+	%x12 =v phi @start %a12, @body %x13
+	%x13 =v phi @start %a13, @body %x14
+	%x14 =v phi @start %a14, @body %x15
+	%x15 =v phi @start %a15, @body %x16
+	%x16 =v phi @start %a16, @body %x17
+	%x17 =v phi @start %a17, @body %x18
+	%x18 =v phi @start %a18, @body %x19
+	%x19 =v phi @start %a19, @body %y0
+	jnz %k, @body, @end
+@body
+	%y0 =v vadd32 %x0, %x7
+	%k1 =w sub %k, 1
+	call $tick(w %k)
+	jmp @loop
+@end
+	%q0 =l add %out, 0
+	storev %x0, %q0
+	%q1 =l add %out, 16
+	storev %x1, %q1
+	%q2 =l add %out, 32
+	storev %x2, %q2
+	%q3 =l add %out, 48
+	storev %x3, %q3
+	%q4 =l add %out, 64
+	storev %x4, %q4
+	%q5 =l add %out, 80
+	storev %x5, %q5
+	%q6 =l add %out, 96
+	storev %x6, %q6
+	%q7 =l add %out, 112
+	storev %x7, %q7
+	%q8 =l add %out, 128
+	storev %x8, %q8
+	%q9 =l add %out, 144
+	storev %x9, %q9
+	%q10 =l add %out, 160
+	storev %x10, %q10
+	%q11 =l add %out, 176
+	storev %x11, %q11
+	%q12 =l add %out, 192
+	storev %x12, %q12
+	%q13 =l add %out, 208
+	storev %x13, %q13
+	%q14 =l add %out, 224
+	storev %x14, %q14
+	%q15 =l add %out, 240
+	storev %x15, %q15
+	%q16 =l add %out, 256
+	storev %x16, %q16
+	%q17 =l add %out, 272
+	storev %x17, %q17
+	%q18 =l add %out, 288
+	storev %x18, %q18
+	%q19 =l add %out, 304
+	storev %x19, %q19
+	ret
+}
+
+export function v $many(v %a0, v %a1, v %a2, v %a3, v %a4, v %a5, v %a6, v %a7, v %a8, v %a9, v %a10, v %a11) {
+@start
+	%s0 =v vsub64 %a0, %a11
+	%s1 =v vsub64 %a1, %s0
+	%s2 =v vsub64 %a2, %s1
+	%s3 =v vsub64 %a3, %s2
+	%s4 =v vsub64 %a4, %s3
+	%s5 =v vsub64 %a5, %s4
+	%s6 =v vsub64 %a6, %s5
+	%s7 =v vsub64 %a7, %s6
+	%s8 =v vsub64 %a8, %s7
+	%s9 =v vsub64 %a9, %s8
+	%s10 =v vsub64 %a10, %s9
+	ret %s10
+}
+
+export function v $pass(l %in) {
+@start
+	%p0 =l add %in, 0
+	%a0 =v loadv %p0
+	%p1 =l add %in, 16
+	%a1 =v loadv %p1
+	%p2 =l add %in, 32
+	%a2 =v loadv %p2
+	%p3 =l add %in, 48
+	%a3 =v loadv %p3
+	%p4 =l add %in, 64
+	%a4 =v loadv %p4
+	%p5 =l add %in, 80
+	%a5 =v loadv %p5
+	%p6 =l add %in, 96
+	%a6 =v loadv %p6
+	%p7 =l add %in, 112
+	%a7 =v loadv %p7
+	%p8 =l add %in, 128
+	%a8 =v loadv %p8
+	%p9 =l add %in, 144
+	%a9 =v loadv %p9
+	%p10 =l add %in, 160
+	%a10 =v loadv %p10
+	%p11 =l add %in, 176
+	%a11 =v loadv %p11
+	%r =v call $many(v %a11, v %a10, v %a9, v %a8, v %a7, v %a6, v %a5, v %a4, v %a3, v %a2, v %a1, v %a0)
+	%t =v vadd64 %r, %a5
+	ret %t
+}
+
+# >>> driver
+# #include <stdio.h>
+# #include <string.h>
+# typedef unsigned long long l;
+# typedef unsigned V __attribute__((vector_size(16)));
+# typedef l W __attribute__((vector_size(16)));
+# extern void press(V *, V *, int);
+# extern W pass(W *);
+# static int ticks;
+# void tick(int k) {	/* changes every vector register */
+# 	ticks += k;
+# 	__asm__ volatile("pcmpeqb %%xmm0,%%xmm0; pcmpeqb %%xmm1,%%xmm1; pcmpeqb %%xmm2,%%xmm2;"
+# 		"pcmpeqb %%xmm3,%%xmm3; pcmpeqb %%xmm4,%%xmm4; pcmpeqb %%xmm5,%%xmm5;"
+# 		"pcmpeqb %%xmm6,%%xmm6; pcmpeqb %%xmm7,%%xmm7; pcmpeqb %%xmm8,%%xmm8;"
+# 		"pcmpeqb %%xmm9,%%xmm9; pcmpeqb %%xmm10,%%xmm10; pcmpeqb %%xmm11,%%xmm11;"
+# 		"pcmpeqb %%xmm12,%%xmm12; pcmpeqb %%xmm13,%%xmm13; pcmpeqb %%xmm14,%%xmm14"
+# 		:::"xmm0","xmm1","xmm2","xmm3","xmm4","xmm5","xmm6","xmm7","xmm8","xmm9",
+# 		"xmm10","xmm11","xmm12","xmm13","xmm14");
+# }
+# int main() {
+# 	enum { N = 20 };
+# 	V in[N], out[N], x[N], y;
+# 	W w[12], r, z;
+# 	int i, n;
+# 	for (i=0; i<N; i++) in[i] = (V){i*7+1, i*1000003, ~i, i<<28};
+# 	for (n=0; n<50; n+=7) {
+# 		memcpy(x, in, sizeof x);
+# 		for (i=0; i<n; i++) {
+# 			y = x[0] + x[7];
+# 			memmove(x, x+1, sizeof x - sizeof x[0]);
+# 			x[N-1] = y;
+# 		}
+# 		press(in, out, n);
+# 		if (memcmp(x, out, sizeof x)) printf("press %d\n", n);
+# 	}
+# 	for (i=0; i<12; i++) w[i] = (W){i*1234567891011ull, ~(l)i << 9};
+# 	r = w[11] - w[0];
+# 	for (i=1; i<11; i++) r = w[11-i] - r;
+# 	r += w[5];
+# 	z = pass(w);
+# 	if (memcmp(&z, &r, 16)) puts("pass");
+# 	return 0;
+# }
+# <<<
