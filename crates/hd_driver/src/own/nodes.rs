@@ -146,7 +146,7 @@ impl Run<'_> {
 
     /// Names `nodes` for an entry, with all their rows. Those of deep types
     /// have entries of their own.
-    pub(super) fn store_nodes(&self, nodes: &[Node], w: &mut Writer) {
+    pub(crate) fn store_nodes(&self, nodes: &[Node], w: &mut Writer) {
         w.u32(0);
         write_nodes(nodes, &self.rows_of(nodes, &mut HashSet::default()), w);
     }

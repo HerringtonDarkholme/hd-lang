@@ -271,7 +271,7 @@ impl Env<'_> {
     /// the store ends its walk at once, so without this it walked a stored
     /// body's callees one after another (#2637): the probes are the walks'
     /// serial cost, as a level of rustc's parallel query prefetch.
-    fn probe_round(&self, nodes: &[Node]) -> Vec<Facts> {
+    pub(crate) fn probe_round(&self, nodes: &[Node]) -> Vec<Facts> {
         let (run, p) = (self.run, self.p);
         let fresh: Vec<Node> = {
             let mut probed = lock(&p.probed);

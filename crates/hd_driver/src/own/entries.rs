@@ -114,6 +114,16 @@ fn kept_forms(
     made.into_iter().map(|made| made.map(&mut form)).collect()
 }
 
+/// Adds what [`asks`] gives to `h`.
+pub(crate) fn hash_asks(h: &mut StableHasher, scans: &[u8]) {
+    let mut r = Reader::new(scans);
+    h.len(scans.len());
+    while r.ok() && !r.at_end() {
+        h.bytes(r.blob());
+        r.blob();
+    }
+}
+
 /// Where the owned form of a body that the compiler wrote is kept.
 pub(crate) struct Place {
     node: Node,
@@ -123,6 +133,14 @@ pub(crate) struct Place {
     /// The form that an earlier build kept and its scans, where this one makes
     /// each form again to compare the two.
     kept: Option<[CacheSection; 2]>,
+}
+
+impl Place {
+    /// That form, and what its scans ask for.
+    pub(crate) fn kept_form(&self) -> Option<(KeptBody, CacheSection)> {
+        let [owned, scans] = self.kept.as_ref()?;
+        Some((KeptBody::stored(self.node.def, owned)?, scans.clone()))
+    }
 }
 
 impl Run<'_> {

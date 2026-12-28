@@ -1,5 +1,6 @@
 //! The owned bodies of a run, and what the link reads of one beside its code.
 
+use std::borrow::Cow;
 use std::sync::OnceLock;
 
 use crate::tir::{Body, BodyKind};
@@ -75,6 +76,22 @@ impl KeptBody {
             kind,
             len,
         })
+    }
+
+    /// The hash of everything it holds but its syntax nodes
+    /// (`crate::tir::body::tir_hash`), and every declaration it names, with its
+    /// ancestors. An owned form's comes with the bytes the store holds or was
+    /// given; a body that the link generated has them made.
+    pub(crate) fn as_named(&self) -> Option<Cow<'_, Named>> {
+        let encoded = |body: &Body| Named::of(&body.stored());
+        let Some(named) = &self.named else {
+            return encoded(self.ready()?).map(Cow::Owned);
+        };
+        debug_assert!(
+            (self.ready()).is_none_or(|b| encoded(b).as_ref() == Some(named)),
+            "an owned form's stored hash is not its encoding's"
+        );
+        Some(Cow::Borrowed(named))
     }
 
     /// The body where nothing has to be read for it.
