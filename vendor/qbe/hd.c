@@ -3,6 +3,7 @@
  * that x86-64 has an instruction for */
 #include "amd64/all.h"
 #include <ctype.h>
+#include <float.h>
 
 #define HREG ((int)T.gpr0 + 13) /* R15, experiment: amd64 only */
 
@@ -699,7 +700,7 @@ cmplast(Fn *fn)
  * estimate of frequency. Linear in the size of the function times the depth
  * of its loops.
  */
-enum { Placed = 1, Test = 2, Back = 4, Cold = 8 };
+enum { Placed = 1, Test = 2, Back = 4, Cold = 8, Head = 16 };
 
 /* does the loop from h to block n end only at h? */
 static int
@@ -1055,6 +1056,139 @@ lateframe(Fn *fn)
 		fillcfg(fn);
 }
 
+typedef struct Edge Edge;
+struct Edge {
+	float gain;
+	uint from, to;
+};
+
+/* the most first, and else in the order of the blocks */
+static int
+edgecmp(const void *a, const void *b)
+{
+	const Edge *x, *y;
+
+	x = a;
+	y = b;
+	if (x->gain != y->gain)
+		return x->gain < y->gain ? 1 : -1;
+	if (x->from != y->from)
+		return x->from < y->from ? -1 : 1;
+	return x->to < y->to ? -1 : x->to > y->to;
+}
+
+/* how often b goes on to s, and not to o */
+static float
+edgefreq(float *run, Blk *b, Blk *s, Blk *o)
+{
+	float w;
+
+	w = run[b->id];
+	if (o && o != s) {
+		if (s->npred == 1)
+			w = run[s->id];
+		else if (o->npred == 1)
+			w -= run[o->id];
+		else if (run[s->id] + run[o->id] > 0)
+			w *= run[s->id] / (run[s->id] + run[o->id]);
+	}
+	return w < 0 ? 0 : w > run[b->id] ? run[b->id] : w;
+}
+
+/* Lays out the blocks of a function with weights, but for the cold ones.
+ * Joins blocks to chains, one after the other where the code goes on most
+ * often, the most frequent ways first; then come the chains, those that run
+ * most first (Pettis and Hansen, "Profile Guided Code Positioning", 1990,
+ * bottom-up).  To save a jump counts for more than to have a branch go on
+ * instead of being taken, which puts a loop's test at its end.  Sorts the
+ * edges, and is linear apart from that. */
+static uint
+chains(Fn *fn, Blk **o, char *st)
+{
+	Blk *b, *s, *t;
+	Edge *e, *c;
+	float *run, most, w;
+	uint *end, *next, n, m, k, ne;
+
+	n = fn->nblk;
+	run = alloc(n * sizeof run[0]);
+	end = alloc(n * sizeof end[0]); /* of a chain, at both its ends */
+	next = alloc(n * sizeof next[0]);
+	e = alloc(2 * n * sizeof e[0]);
+	for (m=0; m<n; m++) {
+		b = fn->rpo[m];
+		run[m] = b->weight;
+		end[m] = m;
+		next[m] = n;
+		if (b->weight >= 0)
+			continue;
+		/* made after the weights, on the way from one block to one */
+		if (b->npred == 1 && b->s1 && !b->s2) {
+			s = b->pred[0];
+			t = s->s1 == b ? s->s2 : s->s1;
+			w = b->s1->weight;
+			run[m] = s->weight;
+			if (t && t->weight >= 0 && t->npred == 1)
+				run[m] -= t->weight;
+			else if (t && t->weight < 0 && t->s1)
+				t = t->s1;
+			if (t && t->npred > 1 && w + t->weight > 0)
+				run[m] *= w / (w + t->weight);
+			if (run[m] > w)
+				run[m] = w;
+		}
+		if (run[m] < 0)
+			run[m] = 0;
+		b->weight = run[m];
+	}
+	ne = 0;
+	for (m=0; m<n; m++) {
+		b = fn->rpo[m];
+		if (st[m] & Cold || !b->s1)
+			continue;
+		for (k=0; k<2; k++) {
+			s = k ? b->s2 : b->s1;
+			t = k ? b->s1 : b->s2;
+			if (!s || s->id == 0 || s == b || st[s->id] & Cold)
+				continue;
+			e[ne++] = (Edge){edgefreq(run, b, s, t)
+				* (t ? 1 : 1.5f), m, s->id};
+		}
+	}
+	qsort(e, ne, sizeof e[0], edgecmp);
+	st[0] |= Head;
+	for (m=1; m<n; m++)
+		if (!(st[m] & Cold))
+			st[m] |= Head;
+	for (c=e; c<&e[ne]; c++)
+		if (next[c->from] == n && st[c->to] & Head
+		&& end[c->from] != c->to) {
+			next[c->from] = c->to;
+			st[c->to] &= ~Head;
+			k = end[c->from];
+			m = end[c->to];
+			end[k] = m;
+			end[m] = k;
+		}
+	ne = 0;
+	for (m=0; m<n; m++)
+		if (st[m] & Head) {
+			most = 0;
+			for (k=m; k<n; k=next[k])
+				if (run[k] > most)
+					most = run[k];
+			e[ne++] = (Edge){m ? most : FLT_MAX, m, 0};
+		}
+	qsort(e, ne, sizeof e[0], edgecmp);
+	m = 0;
+	for (c=e; c<&e[ne]; c++)
+		for (k=c->from; k<n; k=next[k]) {
+			o[m++] = fn->rpo[k];
+			st[k] |= Placed;
+		}
+	return m;
+}
+
 void
 hdlayout(Fn *fn)
 {
@@ -1082,7 +1216,10 @@ hdlayout(Fn *fn)
 		}
 	}
 	st[0] &= ~Cold;
-	for (n=1; n<fn->nblk; n++) {
+	k = 0;
+	if (fn->start->weight > 0)
+		k = chains(fn, o, st);
+	for (n=1; n<fn->nblk && !k; n++) {
 		b = fn->rpo[n];
 		h = b->s1;
 		if (b->jmp.type == Jjmp && h->id <= n && h->id > 0
@@ -1093,9 +1230,8 @@ hdlayout(Fn *fn)
 			st[n] |= Back;
 		}
 	}
-	k = 0;
 	hot = 0;
-	for (m=0; m<2; m++) {
+	for (m=k!=0; m<2; m++) {
 		hot = k;
 		for (next=0; next<fn->nblk;) {
 			if (st[next] & (Placed | Test)
@@ -1118,11 +1254,7 @@ hdlayout(Fn *fn)
 				n = next == fn->nblk || fn->rpo[next]->loop < b->loop;
 				f1 = follows(b, b->s1, st, n);
 				f2 = follows(b, b->s2, st, n);
-				if (f1 && f2 && b->s1->weight >= 0
-				&& b->s2->weight >= 0
-				&& b->s1->weight != b->s2->weight)
-					f1 = b->s1->weight > b->s2->weight;
-				else if (f1 && f2)
+				if (f1 && f2)
 					f1 = b->s1->loop > b->s2->loop
 						|| (b->s1->loop == b->s2->loop
 						 && b->s1->id < b->s2->id);
