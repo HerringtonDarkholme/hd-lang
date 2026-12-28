@@ -302,6 +302,7 @@ fn a_run_reads_where_the_last_one_did() {
         let other = (EntryKind::Unit, key(400));
         assert!(store.places().read(&store, other).is_none());
     }
+    // cost: the packs of this test alone.
     for file in std::fs::read_dir(dir.join("obj/pack-v3")).expect("the cache") {
         let path = file.expect("a file").path();
         if path.extension().is_some_and(|e| e == "pack") {
