@@ -111,11 +111,20 @@ impl Cursor:
         [for _ in 0..self.word() => self.diagnostic()]
 
     fn diagnostic(&mut self) -> Diagnostic:
+        # The length of the row.
+        _ := self.word()
         code := self.text()
         _ := self.byte()
-        let (lo, hi) = (u32(self.word()), u32(self.word()))
+        let (lo, hi) = self.span()
         message := self.text()
+        # No label.
+        _ := self.word()
         Diagnostic { code, lo, hi, message, fixes: [for _ in 0..self.word() => self.fix()] }
+
+    # The bytes of a place, after its file, which is this one.
+    fn span(&mut self) -> (u32, u32):
+        _ := self.word()
+        (u32(self.word()), u32(self.word()))
 
     fn fix(&mut self) -> Fix:
         message := self.text()
@@ -123,7 +132,7 @@ impl Cursor:
         Fix { message, exact, edits: [for _ in 0..self.word() => self.edit()] }
 
     fn edit(&mut self) -> Edit:
-        let (lo, hi) = (u32(self.word()), u32(self.word()))
+        let (lo, hi) = self.span()
         Edit { lo, hi, text: self.text() }
 
     fn bytes_of(&mut self) -> List[u8]:
@@ -162,28 +171,34 @@ fn word_at(b: &List[u8], at: usize) -> u32:
 fn nodes(at: &List[usize]) -> List[u32]:
     [for k in at => u32(*k)]
 
-## The diagnostics column: a count, then each record as
-## `hd_base::syntax::columns::decode_diagnostics` reads it, little-endian. Every
-## lexer and parser diagnostic is an error.
+## The diagnostics column: a count, then each after its length as
+## `pkg.diag.rows` writes one: an error of the file 0, with no label.
 pub fn encode(diagnostics: &List[Diagnostic]) -> List[u8]:
     let mut out: List[u8] = []
     word(&mut out, u32(diagnostics.len()))
     for d in diagnostics:
-        text(&mut out, d.code)
-        out.push(0)
-        word(&mut out, d.lo)
-        word(&mut out, d.hi)
-        text(&mut out, d.message)
-        word(&mut out, u32(d.fixes.len()))
+        let mut row: List[u8] = []
+        text(&mut row, d.code)
+        row.push(0)
+        put_span(&mut row, d.lo, d.hi)
+        text(&mut row, d.message)
+        word(&mut row, 0)
+        word(&mut row, u32(d.fixes.len()))
         for fix in &d.fixes:
-            text(&mut out, fix.message)
-            out.push(if fix.exact: 0 else: 1)
-            word(&mut out, u32(fix.edits.len()))
+            text(&mut row, fix.message)
+            row.push(if fix.exact: 0 else: 1)
+            word(&mut row, u32(fix.edits.len()))
             for edit in &fix.edits:
-                word(&mut out, edit.lo)
-                word(&mut out, edit.hi)
-                text(&mut out, edit.text)
+                put_span(&mut row, edit.lo, edit.hi)
+                text(&mut row, edit.text)
+        word(&mut out, u32(row.len()))
+        out.extend(row)
     out
+
+fn put_span(out: &mut List[u8], lo: u32, hi: u32) -> void:
+    word(out, 0)
+    word(out, lo)
+    word(out, hi)
 
 ## Adds `value`, little-endian.
 pub fn word(out: &mut List[u8], value: u32) -> void:

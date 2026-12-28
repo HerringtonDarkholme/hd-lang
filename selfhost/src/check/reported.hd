@@ -10,15 +10,15 @@
 ## diagnostic is emitted (`-Z incremental-relative-spans`).
 ##
 ## The job has a count, and for each entry its kind, the place of its unit or
-## module in the project, and its bytes. The answer has for each entry a count
-## and its rows ([`write_row`]).
+## module in the project, and its bytes. The answer has for each entry its
+## rows ([`write_rows`]).
 ##
 ## Cost: linear in the entries; one read of the file of a module with an anchor
 ## or a `dbg` in a release build, and of the anchors of a unit that declares
 ## what a row names.
 use pkg.check.code_lines.{KeptLines, kept_lines}
 use pkg.check.placed.{Places, unit_places}
-use pkg.diag.rows.{read_row, write_row}
+use pkg.diag.rows.{read_row, write_rows}
 use pkg.graph.project.Project
 use pkg.lint.run.fetched_debug
 use pkg.resolve.anchor.{Anchor, Places as Anchors, places}
@@ -79,10 +79,7 @@ pub fn reported(asked: List[u8], live: *mut dyn Questions, store: *mut Store) ->
     for _ in 0..r.count():
         kind := r.u8()
         at := usize(r.u32())
-        rows := found.entry(kind, at, r.blob())
-        w.len(rows.len())
-        for d in &rows:
-            write_row(d, &mut w)
+        write_rows(&found.entry(kind, at, r.blob()), &mut w)
     w.bytes
 
 impl Report:

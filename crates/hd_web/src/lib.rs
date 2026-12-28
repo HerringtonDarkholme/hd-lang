@@ -86,11 +86,7 @@ pub enum Goal {
 pub fn parse(path: &str, text: &str) -> Vec<Diag> {
     let mut found = DiagBuf::default();
     match hd_driver::selfhost::file(text) {
-        Ok(file) => {
-            for d in &file.diagnostics {
-                found.push(d.code.clone(), d.severity, d.primary, &d.message);
-            }
-        }
+        Ok(file) => found = file.diagnostics,
         Err(why) => {
             let start = Span {
                 file: FileId::from_raw(0),

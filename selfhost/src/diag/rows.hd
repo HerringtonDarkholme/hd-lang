@@ -1,9 +1,9 @@
 ## A diagnostic whose places are bytes of the run's files, as the compiler's
-## programs and `hd_driver` pass it (`crates/hd_driver/src/front/reported.rs`).
+## programs and `hd_driver` pass it (`crates/hd_base/src/diag/buf.rs`).
 use pkg.resolve.diag.{Diag, Label, Severity}
 use pkg.resolve.src.Span
 use pkg.syntax.lexer.{Edit, Fix}
-use pkg.types.wire.{Reader, Writer}
+use pkg.types.wire.{Reader, Writer, writer}
 
 ## Writes the code of `d`, whether it is a warning, where it is, its message;
 ## what is said of other places; and its fix-its, each a title, whether it is a
@@ -25,6 +25,15 @@ pub fn write_row(d: &Diag, w: &mut Writer) -> void:
         for e in &f.edits:
             write_place(Span { file: d.span.file, lo: e.lo, hi: e.hi }, w)
             w.str(e.text)
+
+## Writes `rows` for a compiler that keeps each as it is: their count, then each
+## after its length.
+pub fn write_rows(rows: &List[Diag], w: &mut Writer) -> void:
+    w.len(rows.len())
+    for d in rows:
+        let mut row = writer()
+        write_row(d, &mut row)
+        w.blob(&row.bytes)
 
 fn write_place(at: Span, w: &mut Writer) -> void:
     w.u32(u32(at.file))

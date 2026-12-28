@@ -1381,7 +1381,7 @@ and the hole's type is poison.
 
 ### 10.5 Fix-Its
 
-Fix-its carry explicit edits and safety in `DiagBuf`. Type checking
+Fix-its carry explicit edits and safety. Type checking
 inserts `$` for a trait key in a row slot (`consts.hd`); writable checks
 suggest `mut` on a local (`writable.hd`); call checking repairs an empty
 list used as a map and suggests available method names (`advice.hd`).
