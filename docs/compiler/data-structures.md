@@ -278,7 +278,7 @@ tokens ─► syntax tree ─► interface (cached) ─► TIR, one per body ─
 | TIR | collection and emission | tag + 8-byte data + `extra` (§3.18) |
 
 Interface tables and item indexes decode when an entry is read; item
-records decode on first use (`decode_lazy_in`, `Items`). Entries are
+records decode on first use (`Records`, `selfhost/src/resolve/item.hd`). Entries are
 copied out of the store, and `Collect` reads a body's ids and keeps the rest as bytes.
 
 #### 3.9.2 The InternPool
@@ -462,7 +462,7 @@ line table; the tree, the formatter and diagnostics read `start` and
 `start`, `end` and `line_first` (a bit set in `u32` words); line columns
 `line_start`, `line_tok` (first token, or `NONE` for a blank or
 comment-only line), `line_indent` and `line_flags`; comment columns
-`com_start`, `com_end` and `com_kind` (`Plain | Doc | ModuleDoc`).
+`com_start`, `com_end` and `com_kind` (a plain, documentation or module documentation comment).
 
 - **Why `start` and `end` (not Zig's start only).** Zig recomputes a
   token's end by re-lexing it. hd's string frames and interpolation make
@@ -511,10 +511,10 @@ token columns, and parse errors go to the diagnostics.
 
 **The skim** is what a file's tokens say of it, a function of its text
 alone. `selfhost/src/syntax/file_skim.hd` makes it and
-`selfhost/src/modules/skims.hd` reads it, and Rust hands its bytes on: `source_hash`, `api_text_hash`, `template_text_hash`,
-`token_hash` (the code lines without plain comments, so a comment edit
-keeps it), `doc_hash`, `code_lines`, the `use` lines with their paths and
-shapes, the paths of a `tests:` block's uses, and flags such as whether the
+`selfhost/src/modules/skims.hd` reads it, and Rust hands its bytes on. It
+holds the hashes of the source, the API text, the template text, the code
+lines without plain comments (so a comment edit keeps it) and the
+documentation; the code lines; the `use` lines with their paths and shapes; the paths of a `tests:` block's uses, and flags such as whether the
 file may declare a host trait.
 
 **The item index** comes from the full parse (`Parse.items`): the
@@ -552,7 +552,7 @@ unqualified name.
 The scope (`selfhost/src/resolve/scope.hd`), frozen after `ModulePrep`: one row per name
 visible at module level, with `name`, `binding` (an 8-byte `Binding`:
 `Item | Module | Prelude | Ambiguous | Poison` plus a value), `origin`
-(`Own | Use | PubUse | Prelude`); an `index` from name to row; and the
+(`OWN`, `USE`, `PUB_USE` or `FROM_PRELUDE`); an `index` from name to row; and the
 module paths that `Module` bindings name. While hd's resolver builds a
 unit's interface, its scope (`selfhost/src/resolve/scope.hd`) also notes
 each name looked up: only the uses that bind one of those names count

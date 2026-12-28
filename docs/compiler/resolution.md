@@ -327,7 +327,7 @@ header reaches, at any depth (`interface_items`, `resolve/iface.hd`): a dependen
 walks a public type's fields into it for `Copy` and the markers, as
 rustc's crate metadata keeps every ADT, so a public struct with a
 private field type is not read as a built-in. Such a declaration binds no name, since only `exports` do, and
-`HeaderCheck` leaves it to its module's check (`InterfaceCheck::checks`).
+`HeaderCheck` leaves it to its module's check (`selfhost/src/resolve/checks.hd`).
 Its fields are in `api_hash`, so a field change there rechecks dependents.
 
 The rule covers impls owned through a trait argument too.
@@ -411,8 +411,8 @@ bindings it names.
 The items blob holds entry-local string, path and type tables, an item
 index and variable-length item records, followed by exports.
 
-- **Lazy decode.** `decode_lazy_in` reads tables, item indexes and
-  exports; `Items::get` decodes each record once, on demand.
+- **Lazy decode.** An interface that is opened has its tables, item indexes and
+  exports read; `Records` decodes each item once, on demand.
 - **Diagnostic data.** Private names, anchors and documentation stay
   outside semantic hashes. REPL module uses affect later name resolution
   and contribute to the API hash when present.
@@ -682,8 +682,7 @@ resolver's tables. `goal scope` gives the names a module binds to the documentat
   lowering per module checked. One request per module, and per unit
   a unit asks about, never per token, node or item, since each crosses two
   threads and back; an interface's records decode
-  when asked for (`selfhost/src/resolve/item.hd`, `Records`), as
-  `decode_lazy_in`'s do.
+  when asked for (`selfhost/src/resolve/item.hd`, `Records`).
 - **Memory.** An instance holds the text, tokens and tree of the files that
   its latest jobs read, the build of each unit it resolved until no job of
   that unit is left, and the items of every unit it resolved or opened until

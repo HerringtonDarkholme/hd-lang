@@ -1,13 +1,12 @@
 # The Back Half Holds Its Program In hd
 
-Proposal, 2026-12-27; domain: compiler internals (#3384); being built.
+Domain: compiler internals (#3384). Being built: what follows is the target.
 
 ## The Proposal
 
 Every pass of the back half is hd. Rust still holds the program between
-them: a type pool, a path table, the bodies, and one table for each pair of
-an instance and the driver of the types they told each other. Each message
-is read into the driver's IDs and written out of them again.
+them: a path table and the bodies. A message that names a declaration is
+read into the driver's IDs and written out of them again.
 
 A body crosses as the bytes its maker wrote, with its own tables, and the
 driver reads none of its columns. Few types of a program nest deeply, so the
@@ -51,8 +50,8 @@ None for the owner: no language, command line or output changes.
 
 | Rust | Lines | Why it can go |
 | --- | --- | --- |
-| `tir/body.rs`, `tir/pack.rs` | 876 | a body is its stored bytes |
-| `own/`, `own.rs`, `own_answers.rs` | about 2,900 | the walk keys its entries by hash, in hd |
+| `tir/body.rs`, `tir/pack.rs` | 606 | a body is its stored bytes |
+| `own/`, `own.rs`, `own_answers.rs` | about 3,000 | the walk keys its entries by hash, in hd |
 | `collect_stage.rs`, `opt_answers.rs`, `collected.rs`, `copies.rs`, `unit_decls.rs` | about 1,500 | an answer is a lookup of bytes |
 
 What stays is the store, the threads, and the instances of the stages.
@@ -73,13 +72,8 @@ What stays is the store, the threads, and the instances of the stages.
 
 Each step lands alone, with the main pipeline using it.
 
-1. Bodies that cross as their stored bytes, with deep types by hash.
-2. The questions of the optimizer and of Collect.
-3. The ownership walk:
-   1. what an entry holds, written and read in hd;
-   2. which entries are unchanged, asked for a round of keys at once.
-4. Link's requests and keys.
-5. What tools ask of a build, then the driver's trie of paths is deleted.
+1. Link's requests and keys.
+2. What tools ask of a build, then the driver's trie of paths is deleted.
 
 A step that makes the compiler build itself slower is fixed before it lands.
 

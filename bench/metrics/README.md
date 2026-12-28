@@ -385,7 +385,7 @@ generator's output at its smallest size checks clean (`hd check --tests`),
 each mistake program reports its expected code and no code beyond its
 `# cascade:` list, its `# fixed:` variant checks clean, and each
 `errors-per-run` file reports its marked lines. A fixture file no check
-uses fails too. `cargo test -p hd_command --test all metrics_fixtures` runs it
+uses fails too. The hd test `metrics_fixtures.hd` of hd_command's command suite runs it
 through released stage0 with the `hd` it builds as the compiler under test,
 so CI fails when a language change breaks a
 fixture; then update the fixture to the current hd.
@@ -558,7 +558,7 @@ process group, so a timeout kills `hd` and every process it started.
 
 ## Generated Packages
 
-`generatePackage({ seed, lines })` writes modules `src/m000.hd`,
+`generate_package!` (`tools/src/metrics_generate.hd`) writes modules `src/m000.hd`,
 `src/m001.hd`, ... of about 130 lines each from
 [`fixtures/package/module.hd.tmpl`](fixtures/package/module.hd.tmpl), plus
 `src/lib.hd`, one integration test and `hd.toml`. A module has a struct, an
@@ -567,7 +567,7 @@ enum with payloads, a trait and its impl, a `match`, a `?`, loops, a
 shapes of [`helpers.hd.tmpl`](fixtures/package/helpers.hd.tmpl). Module K
 imports module K-1, and sometimes K-3. The same seed and size give the
 same bytes. Each module has two edit sites: the private body line
-`let bump = +N` in `tweakK`, and the public signature of `shapeK`, which
+`let bump = +N` in `tweak` of module K, and the public signature of its `shape`, which
 gains a defaulted parameter so its callers still type-check.
 
 ## Adding A Metric

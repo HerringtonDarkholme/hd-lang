@@ -114,8 +114,7 @@ those types reach, read from `lib/std`'s declarations. From it:
   each method's descriptor (§17.10);
 - `hd_host_abi/src/wire/types.rs` holds each of those std types as a
   Rust type of the same shape with its codec (`Wire`, built on
-  `hd_host_abi::wire`'s `Enc` and `Dec`), and `HOLDS_HANDLE`, the types
-  that hold a host handle. The `wire` feature builds them, for this host
+  `hd_host_abi::wire`'s `Enc` and `Dec`). The `wire` feature builds them, for this host
   and a durable engine, not for the web compiler;
 - `hd_run_wasmtime/src/abi.rs` holds each method's descriptor
   (`METHODS`: import module and name, wait, resource argument,

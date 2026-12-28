@@ -121,11 +121,11 @@ of things reuses these rules; a new kind becomes a new generic rule in
 
 - **The rule (docs/compiler/tiering.md §6.4).** A pass's output must
   follow from the body's TIR and arguments, or its effect must be hashed into
-  `callee_reps`. A body plan reads the body's TIR (covered by the TIR
+  the caller's key. A body plan reads the body's TIR (covered by the TIR
   hash) and the pass knobs (covered by the pipeline hash). The one
   cross-body read is the callee's `spec_params` at the caller; its effect
   is the copy's instance key (`known_key`), which is hashed
-  into the caller's `callee_reps`. A `KnownClosure` follows from the
+  into the caller's key. A `KnownClosure` follows from the
   instance's own TIR, arguments and known list.
 - **No cache entry.** Plans are memoized per run, not stored: the passes
   are linear in instructions and locals, small beside code generation.
