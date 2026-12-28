@@ -2,6 +2,7 @@
 ## samples in `examples` and on small packages, with the cache in a directory of
 ## the test: a second run is warm.
 use pkg.cached.own_images
+use pkg.session.engines
 use pkg.world.needing
 use pkg.{Place, checkout, exits, place, prints, program, version, wasmtime}
 use std.fs.{FsRead, FsWrite, create_dir_all, read_text, set_permissions, stat}
@@ -106,6 +107,28 @@ it("exits with the report of main's error"):
     file := checkout!().join("crates/hd_command/tests/cases/samples/err_exit/main.hd").to_string()
     ran := at.hd!([file])
     assert_equal((ran.status, ran.stdout, ran.stderr), (1, "got 1\n", "oops: too big\n"))
+
+# The host tells a program which separator its paths have, with no grant, and Windows
+# finds a variable, and a grant of one, by any spelling of its name.
+it("tells a program how its host writes paths and names of variables", timeout=2minutes):
+    at := place!("facts", [])
+    dialect := program!("run/path_dialect.hd")
+    names := program!("run/variable_case.hd")
+    at.write!([("dialect.hd", dialect), ("names.hd", names)])
+    windows := $.use(Sys).os() == .Ok("windows")
+    # cost: three runs for each engine and build.
+    for engine in engines():
+        for build in [[], ["--release"]]:
+            how := ["--engine", engine, build...]
+            ran := at.hd!(
+                ["dialect.hd", how.clone()..., "--cap", "Env=false", "--cap", "Sys=false"],
+            )
+            said := (ran.status, ran.stdout, ran.stderr)
+            assert_equal(said, (if windows: 1 else: 0, "", ""), engine)
+            for spelling in ["Path", "PATH"]:
+                read := at.hd!(["names.hd", how.clone()..., "--cap", "Env=$spelling"])
+                said := (read.status, read.stdout, read.stderr)
+                assert_equal(said, (0, "", ""), "$engine $spelling")
 
 # `cli.stdin.program`: with no arguments and piped standard input, `hd` runs
 # the input as a single-file program, and reports a broken one as `main.hd`.

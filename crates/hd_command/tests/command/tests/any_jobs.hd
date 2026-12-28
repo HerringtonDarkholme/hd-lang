@@ -146,8 +146,8 @@ it("owns and inlines the same on any number of threads", timeout=15minutes):
     for jobs in ["1", "8"]:
         apart := given.apart!("jobs$jobs")
         let mut built: List[List[u8]] = []
-        for (args, folder) in [(["build"], "debug"), (["build", "--release"], "release")]:
-            exits(&apart.at.hd!([args..., "--jobs", jobs]), 0)
+        for (args, folder) in [([], "debug"), (["--release", "--format", "wasm"], "release")]:
+            exits(&apart.at.hd!(["build", args..., "--jobs", jobs]), 0)
             for name in &programs:
                 built.push(apart.at.bytes!("build/$folder/$name.wasm"))
         made.push(built)

@@ -1,9 +1,9 @@
 ## What a program may do with files under scoped grants, on each engine
 ## (`cli.cap.scope.path`, `std-fs.link`): nothing outside them, by name, by
-## `..` or by a link.
+## `..` or by a link; and what stays of a temporary directory after it.
 use pkg.session.engines
-use pkg.{place, program, unix}
-use std.fs.{FsRead, FsWrite, list_dir, read_text, symlink}
+use pkg.{place, prints, program, unix}
+use std.fs.{FsRead, FsWrite, list_dir, lstat, read_text, remove_dir_all, symlink}
 use std.host.{Env, Sys}
 use std.path.Path
 use std.process.Process
@@ -37,3 +37,29 @@ it("keeps a program to the files under its grants", timeout=2minutes):
         left := list_dir!(outside).unwrap().iter().map(fn(entry): entry.name).collect::[List]()
         assert_equal(left, ["a", "in"], engine)
         assert_equal(read_text!(outside.join("a")), .Ok("secret"), engine)
+
+# A directory that a program keeps, or makes without its owner, is there once the
+# program and its host have ended, and one that it lets go is not.
+it("leaves the temporary directories that a program gave away", timeout=3minutes):
+    at := place!(
+        "published",
+        [
+            ("hd.toml", prints("published") + "Args = true\nFsWrite = true\n"),
+            ("src/main.hd", program!("files/published.hd")),
+        ],
+    )
+    # cost: a run for each engine, build and way to let go.
+    for engine in engines():
+        for build in [[], ["--release"]]:
+            for mode in ["keep", "alias", "raw", "dispose"]:
+                ran := at.hd!(["run", "--engine", engine, build.clone()..., "--", mode])
+                assert_equal(ran.status, 0, ran.stderr)
+                made := Path(ran.stdout.trim())
+                named := made.file_name().unwrap_or("")
+                assert(named.starts_with("hd-publish-"), ran.stdout)
+                if mode == "dispose":
+                    assert_equal(lstat!(made).unwrap(), .None, "$engine $mode")
+                else:
+                    held := read_text!(made.join("sentinel"))
+                    assert_equal(held, .Ok("retained"), "$engine $mode")
+                    remove_dir_all!(made).unwrap()
