@@ -21,6 +21,7 @@ pub use self.{
     machine,
     material,
     new,
+    node_session,
     options,
     places,
     prompt,

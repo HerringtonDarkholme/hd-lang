@@ -7,8 +7,10 @@
 use std::sync::{Mutex, PoisonError};
 
 use hd_base::wire::Writer;
+pub(crate) use hd_driver::diagnostics::Diag;
 use hd_driver::diagnostics::encode;
-pub(crate) use hd_driver::diagnostics::{Diag, quote};
+#[cfg(not(feature = "wasmtime"))]
+pub(crate) use hd_driver::diagnostics::quote;
 use hd_run::RawFrame;
 
 use crate::asked::build::put_sections;
