@@ -317,6 +317,101 @@ cs_write(Ins *i, int base, const int *s2id, const uint8_t *units, int *full)
 	return d;
 }
 
+/* The slot whose value i copies to another slot, or -1. */
+static inline int
+cs_copied(Ins *i, int base, const int *s2id, const uint8_t *units)
+{
+	int d, u;
+
+	if (i->op != Ocopy || !cs_spill(i->to, base) || !cs_spill(i->arg[0], base))
+		return -1;
+	d = s2id[rsval(i->to) - base];
+	u = s2id[rsval(i->arg[0]) - base];
+	return d != u && units[d] == units[u]
+		&& (KWIDE(i->cls) ? 2 : 1) == units[d] ? u : -1;
+}
+
+typedef struct SlotCopy SlotCopy;
+struct SlotCopy {
+	int to, from;
+	uint32_t freq;
+};
+
+static int
+cs_cmp_copy(const void *pa, const void *pb)
+{
+	const SlotCopy *a = pa, *b = pb;
+
+	if (a->freq != b->freq)
+		return a->freq > b->freq ? -1 : 1;
+	if (a->to != b->to)
+		return a->to < b->to ? -1 : 1;
+	return (a->from > b->from) - (a->from < b->from);
+}
+
+/* Gives slots that are copied to each other one place, the copies that run
+ * most first, unless they hold two values at once.  A phi of values that are
+ * all spilled is then no copy.  Merged slots have the id rep[id]. */
+static void
+cs_coalesce(Fn *fn, int base, const uint8_t *touch, const int *s2id,
+	const uint8_t *units, int nsp, int nwords, uint64_t *adj,
+	uint32_t *freq, uint32_t *refs, int *rep)
+{
+	SlotCopy *copy;
+	uint64_t *into, *from, bits_w;
+	uint bi, k;
+	Blk *b;
+	Ins *i;
+	int n, m, u, v, w, bit;
+
+	for (u = 0; u < nsp; u++)
+		rep[u] = u;
+	n = 0;
+	copy = vnew(0, sizeof copy[0], PFn);
+	for (bi = 0; bi < fn->nblk; bi++) {
+		if (!(touch[bi] & 1))
+			continue;
+		b = fn->rpo[bi];
+		for (k = 0; k < b->nins; k++) {
+			i = &b->ins[k];
+			if (i->op != Ocopy || (u = cs_copied(i, base, s2id, units)) < 0)
+				continue;
+			vgrow(&copy, ++n);
+			copy[n-1].to = s2id[rsval(i->to) - base];
+			copy[n-1].from = u;
+			copy[n-1].freq = b->loop > 0 ? (uint32_t)b->loop : 1U;
+		}
+	}
+	if (n > 1)
+		qsort(copy, n, sizeof copy[0], cs_cmp_copy);
+	for (m = 0; m < n; m++) {
+		for (u = copy[m].to; rep[u] != u; u = rep[u])
+			rep[u] = rep[rep[u]];
+		for (v = copy[m].from; rep[v] != v; v = rep[v])
+			rep[v] = rep[rep[v]];
+		into = adj + (size_t)u * (size_t)nwords;
+		from = adj + (size_t)v * (size_t)nwords;
+		if (u == v || into[v / 64] >> (v % 64) & 1)
+			continue;
+		rep[v] = u;
+		freq[u] = cs_sat_add(freq[u], freq[v]);
+		refs[u] = cs_sat_add(refs[u], refs[v]);
+		for (w = 0; w < nwords; w++) {
+			into[w] |= from[w];
+			for (bits_w = from[w]; bits_w; bits_w &= bits_w - 1) {
+				bit = w * 64 + bs_firstbit(bits_w);
+				adj[(size_t)bit * (size_t)nwords + u / 64]
+					|= 1ULL << (u % 64);
+			}
+		}
+	}
+	for (u = 0; u < nsp; u++) {
+		for (v = u; rep[v] != v; v = rep[v])
+			;
+		rep[u] = v;
+	}
+}
+
 static inline void
 cs_use(int u, uint64_t *use, const uint64_t *def, int *lo, int *hi)
 {
@@ -369,7 +464,8 @@ cs_conflicts(Blk *b, int base, const int *s2id, const uint8_t *units,
 	}
 	for (uint k = b->nins; k > 0; ) {
 		Ins *i = &b->ins[--k];
-		int d, full;
+		int d, u, full;
+		uint64_t had;
 
 		if (i->op == Onop || i->op == Odbgloc)
 			continue;
@@ -377,7 +473,17 @@ cs_conflicts(Blk *b, int base, const int *s2id, const uint8_t *units,
 			continue;
 		d = cs_write(i, base, s2id, units, &full);
 		if (d >= 0) {
+			u = cs_copied(i, base, s2id, units);
+			had = 0;
+			if (u >= 0) {
+				/* the two hold one value from here on, until
+				 * one of them is written */
+				had = live[u / 64] & 1ULL << (u % 64);
+				live[u / 64] &= ~had;
+			}
 			cs_add_conflict(adj, nwords, d, live);
+			if (u >= 0)
+				live[u / 64] |= had;
 			if (full)
 				live[d / 64] &= ~(1ULL << (d % 64));
 			else
@@ -428,7 +534,7 @@ cs_remap(Ref *r, int base, const int *s2id, const int *new_s,
 static int
 color_spill_slots(Fn *fn)
 {
-	enum { MaxSpillSlots = 4096, MaxSlotRange = 32768 };
+	enum { MaxSpillSlots = 16384, MaxSlotRange = 32768 };
 	int base, top, range, nsp, nwords, ncolors;
 	int is_amd64, do_alloc, has_spill, unified_reordered = 0;
 	int off, id, c, w, s4, s8, base_aligned, total_spill, new_fn_slot, high_to_low;
@@ -460,6 +566,7 @@ color_spill_slots(Fn *fn)
 	uint64_t *live = NULL;
 	uint64_t *adj = NULL;
 	int *order = NULL;
+	int *rep;
 	int *slot_color = NULL;
 	uint8_t *color_units = NULL;
 	uint32_t *color_refs = NULL;
@@ -860,6 +967,10 @@ color_spill_slots(Fn *fn)
 			}
 		}
 
+		rep = alloc((size_t)nsp * sizeof *rep);
+		cs_coalesce(fn, base, blk_touch, s2id, units, nsp, nwords, adj,
+			freq, refs, rep);
+
 		/* 4. Greedy coloring ordered by (freq desc, units desc, orig_s asc). */
 		order = alloc((size_t)nsp * sizeof *order);
 		slot_color = alloc((size_t)nsp * sizeof *slot_color);
@@ -878,6 +989,8 @@ color_spill_slots(Fn *fn)
 
 		for (int oi = 0; oi < nsp; oi++) {
 			id = order[oi];
+			if (rep[id] != id)
+				continue;
 			uint64_t bit = 1ULL << (id % 64);
 			for (c = 0; c < ncolors; c++) {
 				if (color_units[c] == units[id]
@@ -894,6 +1007,8 @@ color_spill_slots(Fn *fn)
 			else
 				cs_add_conflict(color_conflict, nwords, c, adj + (size_t)id * nwords);
 		}
+		for (id = 0; id < nsp; id++)
+			slot_color[id] = slot_color[rep[id]];
 	}
 
 	/* 5. Pack slots by density/frequency descending into short-disp window. */
@@ -962,6 +1077,8 @@ color_spill_slots(Fn *fn)
 				cs_remap(&i->to, base, s2id, new_s, alloc_owner, new_alloc_s);
 				for (int a = 0; a < 2; a++)
 					cs_remap(&i->arg[a], base, s2id, new_s, alloc_owner, new_alloc_s);
+				if (i->op == Ocopy && rtype(i->to) == RSlot && req(i->to, i->arg[0]))
+					*i = (Ins){.op = Onop};
 			}
 			cs_remap(&b->jmp.arg, base, s2id, new_s, alloc_owner, new_alloc_s);
 		}
@@ -1050,6 +1167,8 @@ color_spill_slots(Fn *fn)
 			cs_remap(&i->to, base, s2id, new_s, NULL, NULL);
 			for (int a = 0; a < 2; a++)
 				cs_remap(&i->arg[a], base, s2id, new_s, NULL, NULL);
+			if (i->op == Ocopy && rtype(i->to) == RSlot && req(i->to, i->arg[0]))
+				*i = (Ins){.op = Onop};
 		}
 		cs_remap(&b->jmp.arg, base, s2id, new_s, NULL, NULL);
 	}
