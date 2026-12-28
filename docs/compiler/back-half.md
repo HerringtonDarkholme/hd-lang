@@ -141,7 +141,7 @@ or a suspension point, where counts go) are decided over that body
 before emission. `hd_driver::wasm` then writes Wasm in one walk over it.
 
 The one instance pass, `liveness`, which suspension lowering owns, is
-gated to bodies that suspend (`hd_driver::opt::passes`).
+gated to bodies that suspend (`selfhost/src/opt/pipeline.hd`).
 
 ### 12.2 Lowering Rules
 

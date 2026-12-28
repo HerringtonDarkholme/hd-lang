@@ -13,7 +13,6 @@
 use std::cell::RefCell;
 use std::sync::Arc;
 
-use crate::opt::steps::{Input, Step};
 use crate::tables::{TableWriter, Tables, Told};
 use crate::tir::{NONE, SourceAt, u32_of};
 use hd_base::diag::Code;
@@ -197,10 +196,7 @@ impl Env<'_> {
         self.rows(&mut w, |rows| self.run.write_starts(self.p, starts, rows));
         // Which types a program writes is asked where the link reads it.
         let gates = &self.run.gates;
-        let optimized = Input::Flag(crate::opt::passes::flags::EMIT_OPTIMIZED);
-        let closed = !self.run.open_world()
-            && gates.reads(Step::Emit, Input::Release)
-            && gates.reads(Step::Emit, optimized);
+        let closed = !self.run.open_world() && gates.release && gates.optimized;
         w.u8(u8::from(closed));
         w.finish()
     }
@@ -290,7 +286,7 @@ impl Env<'_> {
             // The stage owned and verified these inside its own job.
             let mut counters = lock(&self.run.counters);
             counters.uncached_owned += made;
-            if self.run.gates.runs(Step::VerifyElaborated) {
+            if self.run.gates.verify {
                 counters.elaborated_verified += made;
             }
             drop(counters);

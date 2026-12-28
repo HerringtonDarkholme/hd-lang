@@ -73,7 +73,7 @@ kept ([`types.arith.checked`](../../spec/lang/04-type-system.md#r-types.arith.ch
 
 ### 2.2 What It Runs
 
-- No planned body passes: the dev pipeline (`hd_driver::opt::passes::DEV`) sets
+- No planned body passes: the dev pipeline (`selfhost/src/opt/pipeline.hd`) sets
   no pass flags, so collection does no plan work.
 - The TIR rewrites every build runs, in release's order: each instance
   is instantiated from its item's checked body, then the generated
@@ -140,7 +140,7 @@ The optimized pipeline runs:
 | `SUMMARIES` | call-graph component | records parameter borrowing, results and write effects |
 | `ARG_PROMOTE` | instance | passes small read-only referenced arguments by value |
 
-`hd_driver::opt::passes` selects these transformations. Generic-body plans run
+`selfhost/src/opt/pipeline.hd` selects these transformations. Generic-body plans run
 before and during collection; instance transformations run after inlining
 and before ownership. The driver owns release bodies in call-graph order
 for summaries ([docs/compiler/optimizer.md](optimizer.md)).
@@ -243,9 +243,8 @@ nothing validates an order (owner).
 A `Pipeline` holds a name, `flags` (`PLAN` for the body passes, one flag
 per instance pass the driver runs, and `INLINE_COUNTS` for the link) and
 typed `Knobs` (`max_insts`, `max_depth`, `cold_spill`).
-`hd_driver::opt::passes::pipeline(target, level)` is a total `match` over the
-engine target (`V8`, `Wasmtime`, `Browser`) and the level (`Dev`,
-`Optimized`). V8 and the browser share two rows, because the knob
+`pipeline(wasmtime, optimized)` of `selfhost/src/opt/pipeline.hd` picks one by
+the engine target and the level. V8 and the browser share two rows, because the knob
 measurements found one best value for both engines
 ([docs/compiler/optimizer.md](optimizer.md) §8); wasmtime's
 rows add `INLINE_COUNTS` and drop `cold_spill`, and its optimized row
@@ -256,13 +255,12 @@ field) one place to live.
 
 ### 6.4 Keys And Determinism
 
-- **The gate key** (`hd_driver::opt::steps::Gates::key`) is part of every
-  back-half key: the flags, the knobs, the
+- **The gate key** (`crates/hd_driver/src/opt.rs`) is part of every
+  back-half key: whether the engine is wasmtime, the level, the
   profile, a checked build and the owned verifier
-  ([docs/compiler/optimizer.md](optimizer.md) §3.2). The
-  pipeline's name, its target and its level are not hashed, so two rows
-  with equal content share cache entries. A flag or knob change misses
-  only the pipelines that hold it.
+  ([docs/compiler/optimizer.md](optimizer.md) §3.2). V8 and the
+  browser have one row, so they share cache entries. The flags and the knobs are
+  code of the stage, which the toolchain key covers.
 - **Deterministic output.** Passes iterate in instruction order, never
   over hash maps, and read no time, thread count or address.
 

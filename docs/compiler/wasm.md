@@ -2766,7 +2766,7 @@ the value, not the address of a local, so the local needs no frame slot
 declared signatures do not change. A promoted call is release only, and
 dev builds keep the address at a call; the inliner's by-value binding
 (below) runs in every build. The optimized pipeline declares the step `ArgPromote`
-(`hd_driver::opt::steps`), which a link reads as `F_ARG_PROMOTE`.
+(`selfhost/src/opt/steps.hd`), which a link reads as `F_ARG_PROMOTE`.
 
 - **Which referents.** `promotable_referent` (`selfhost/src/layout/facts.hd`): a thin,
   read-only reference to a value held in locals with no counted leaf and
