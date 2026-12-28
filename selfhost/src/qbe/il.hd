@@ -1,0 +1,220 @@
+## QBE's input, written as text (`vendor/qbe/doc/il.txt`, and `doc/vec.txt`
+## for the vectors that hd added).
+##
+## Everything that a function's translation writes goes through the few methods
+## of [`Il`], so a form that needs no printing and no parsing replaces this
+## file alone.
+##
+## Cost: one store or two for each word of the text, and nothing is read back.
+use std.mem.replace
+use pkg.types.bytes_out.{BytesOut, bytes_out}
+
+## The types of values, by their numbers in a module. QBE calls them classes.
+pub let I32: u8 = 0x7F
+pub let I64: u8 = 0x7E
+pub let F32: u8 = 0x7D
+pub let F64: u8 = 0x7C
+pub let V128: u8 = 0x7B
+
+## An operand. A constant of a float's type is its bits.
+@derive(Eq, Debug)
+pub enum Arg:
+    Tmp(number: u32)
+    Const(value: i64)
+    ## The code of a function of the module, or of an import's stub.
+    Func(index: u32)
+    ## The code that the host calls functions of a type by.
+    Entry(index: u32)
+    ## The code that makes a request of the engine.
+    Request(index: u32)
+
+## The text of some functions.
+pub struct Il:
+    out: BytesOut
+
+pub fn il(room: usize) -> Il:
+    let mut out = bytes_out(room)
+    out.str_raw("dbgfile \"wasm\"\n")
+    Il { out }
+
+# The letter of a type's class.
+fn letter(ty: u8) -> u8:
+    match ty:
+        0x7F => 0x77
+        0x7E => 0x6C
+        0x7D => 0x73
+        0x7C => 0x64
+        _ => 0x76
+
+impl Il:
+    fn text(&mut self, text: string) -> void:
+        self.out.str_raw(text)
+
+    fn signed(&mut self, n: i64) -> void:
+        if n < 0:
+            self.out.u8(0x2D)
+        self.out.decimal(if n < 0: 0u64.wrapping_sub(u64(n)) else: u64(n))
+
+    fn temporary(&mut self, number: u32) -> void:
+        self.text("%t")
+        self.out.decimal(u64(number))
+
+    fn block(&mut self, label: u32) -> void:
+        self.text("@b")
+        self.out.decimal(u64(label))
+
+    # A call of `f` and a digit gives a clean 32-bit value (`insclean` of
+    # vendor/qbe/hd.c).
+    fn arg(&mut self, arg: Arg) -> void:
+        let (before, number) = match arg:
+            .Tmp(number) => ("%t", number)
+            .Const(value) => return self.signed(value)
+            .Func(index) => ("\$f", index)
+            .Entry(index) => ("\$e", index)
+            .Request(index) => ("\$r", index)
+        self.text(before)
+        self.out.decimal(u64(number))
+
+    # `\t%tN =c `.
+    fn sets(&mut self, to: u32, ty: u8) -> void:
+        self.text("\t%t")
+        self.out.decimal(u64(to))
+        self.text(" =")
+        self.out.u8(letter(ty))
+        self.out.u8(0x20)
+
+    ## Opens the function `name`, whose first block follows. Its parameters
+    ## are the first temporaries.
+    pub fn begin(&mut self, name: Arg, result: u8?, params: &List[u8]) -> void:
+        self.text("export function ")
+        match result:
+            .Some(ty) =>
+                self.out.u8(letter(ty))
+                self.out.u8(0x20)
+            .None => pass
+        self.arg(name)
+        self.text("(")
+        for k in 0..params.len():
+            self.out.u8(letter(params[k]))
+            self.text(" ")
+            self.temporary(u32(k))
+            self.text(", ")
+        self.text(") {\n@start\n")
+
+    pub fn end(&mut self) -> void:
+        self.text("}\n")
+
+    ## `to`, of type `ty`, is `op` of `a`.
+    pub fn one(&mut self, to: u32, ty: u8, op: string, a: Arg) -> void:
+        self.sets(to, ty)
+        self.text(op)
+        self.text(" ")
+        self.arg(a)
+        self.text("\n")
+
+    pub fn two(&mut self, to: u32, ty: u8, op: string, a: Arg, b: Arg) -> void:
+        self.sets(to, ty)
+        self.text(op)
+        self.text(" ")
+        self.arg(a)
+        self.text(", ")
+        self.arg(b)
+        self.text("\n")
+
+    ## The same with constants after the arguments.
+    pub fn many(&mut self, to: u32, ty: u8, op: string, args: List[Arg]) -> void:
+        self.sets(to, ty)
+        self.text(op)
+        for k in 0..args.len():
+            self.text(if k == 0: " " else: ", ")
+            self.arg(args[k])
+        self.text("\n")
+
+    ## `to` is the vector of two halves.
+    pub fn vector(&mut self, to: u32, low: i64, high: i64) -> void:
+        self.sets(to, V128)
+        self.text("copy v_")
+        self.signed(low)
+        self.text("_")
+        self.signed(high)
+        self.text("\n")
+
+    ## `op` stores `value` at `address`.
+    pub fn store(&mut self, op: string, value: Arg, address: Arg) -> void:
+        self.text("\t")
+        self.text(op)
+        self.text(" ")
+        self.arg(value)
+        self.text(", ")
+        self.arg(address)
+        self.text("\n")
+
+    ## Calls `callee` with arguments of types and gives the result, if any.
+    pub fn call(&mut self, to: (u32, u8)?, callee: Arg, args: &List[(u8, Arg)]) -> void:
+        match to:
+            .Some((to, ty)) => self.sets(to, ty)
+            .None => self.text("\t")
+        self.text("call ")
+        self.arg(callee)
+        self.text("(")
+        for (ty, arg) in args:
+            self.out.u8(letter(ty))
+            self.text(" ")
+            self.arg(arg)
+            self.text(", ")
+        self.text(")\n")
+
+    ## `to` is the argument beside the block that control comes from.
+    pub fn phi(&mut self, to: u32, ty: u8, a: (u32, Arg), b: (u32, Arg)) -> void:
+        self.sets(to, ty)
+        self.text("phi ")
+        self.block(a._0)
+        self.text(" ")
+        self.arg(a._1)
+        self.text(", ")
+        self.block(b._0)
+        self.text(" ")
+        self.arg(b._1)
+        self.text("\n")
+
+    pub fn label(&mut self, label: u32) -> void:
+        self.block(label)
+        self.text("\n")
+
+    pub fn jump(&mut self, to: u32) -> void:
+        self.text("\tjmp ")
+        self.block(to)
+        self.text("\n")
+
+    ## Goes to `yes` if `condition` is not zero.
+    pub fn branch(&mut self, condition: Arg, yes: u32, no: u32) -> void:
+        self.text("\tjnz ")
+        self.arg(condition)
+        self.text(", ")
+        self.block(yes)
+        self.text(", ")
+        self.block(no)
+        self.text("\n")
+
+    pub fn ret(&mut self, value: Arg?) -> void:
+        self.text("\tret")
+        match value:
+            .Some(value) =>
+                self.text(" ")
+                self.arg(value)
+            .None => pass
+        self.text("\n")
+
+    ## Stops with the trap of an `unreachable`.
+    pub fn stop(&mut self) -> void:
+        self.text("\thlt\n")
+
+    ## The code that follows is of the instruction at `offset` of the module.
+    pub fn at(&mut self, offset: u32) -> void:
+        self.text("\tdbgloc ")
+        self.out.decimal(u64(offset))
+        self.text("\n")
+
+    ## The text, which leaves this empty.
+    pub fn take(&mut self) -> List[u8]:
+        replace(self, il(0)).out.done()

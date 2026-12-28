@@ -1,0 +1,654 @@
+## One function on its way to QBE's input: the values on its stack, its open
+## blocks, and what they are written with.
+##
+## The stack of a Wasm function is a list of operands here, each block's
+## results are variables, as the locals are, and QBE makes SSA of them all.
+## Wasmtime's front end goes over the instructions once and keeps such a list
+## too, and QBE's own front ends leave SSA to it.
+##
+## Cost: O(1) an instruction, but for a branch, which writes a copy for each
+## value it takes along.
+use std.mem.replace
+use pkg.qbe.il.{Arg, F32, F64, I32, I64, Il, V128, il}
+use pkg.qbe.layout.{
+    DEADLINE,
+    EPOCH,
+    GO_ON,
+    Layout,
+    MEMORY_BOUNDS,
+    PAST_64,
+    REACH_64,
+    RESULTS,
+    TRAPS,
+    result_places,
+}
+use pkg.qbe.wasm.{Bytes, Module, Signature, bytes_of, signature}
+
+## What a function's code is made from besides its body.
+pub struct Env:
+    pub module: Module
+    pub layout: Layout
+    ## Whether loops and functions look if they should stop.
+    pub epochs: bool
+
+@derive(Debug)
+pub struct Value:
+    pub arg: Arg
+    pub ty: u8
+
+impl Value:
+    ## A constant integer's bits, with zeros above 32.
+    pub fn constant(&self) -> u64?:
+        match self.arg:
+            .Const(k) if self.ty == I32 => .Some(u64(u32(k)))
+            .Const(k) if self.ty == I64 => .Some(u64(k))
+            _ => .None
+
+# Integer comparisons in the order of their instructions, of 32 and of 64
+# bits, and the place of each one's opposite.
+let COMPARISONS: List[string] = [
+    "ceqw", "cnew", "csltw", "cultw", "csgtw", "cugtw", "cslew", "culew", "csgew", "cugew", "ceql",
+    "cnel", "csltl", "cultl", "csgtl", "cugtl", "cslel", "culel", "csgel", "cugel",
+]
+let OPPOSITES: List[usize] = [1, 0, 8, 9, 6, 7, 4, 5, 2, 3, 11, 10, 18, 19, 16, 17, 14, 15, 12, 13]
+
+# How a temporary was computed, for the code that tests it.
+enum Def:
+    Other
+    ## By a comparison, by its place in `COMPARISONS`.
+    Compared(by: usize, a: Arg, b: Arg)
+    ## Whether it is zero.
+    Not(of: Arg)
+
+@derive(Eq)
+enum Kind:
+    Body
+    Block
+    Loop
+    ## Without its `else` yet.
+    If
+
+struct Frame:
+    kind: Kind
+    end: u32
+    ## Whether a branch goes to `end`.
+    reached: bool
+    ## Where a loop starts, or an `if`'s other way.
+    other: u32
+    signature: *Signature
+    ## The first variable of the results, and of a loop's parameters.
+    results: u32
+    params: u32
+    ## An `if`'s parameters, for its `else`.
+    saved: List[Value]
+    ## The stack's height below the block's parameters.
+    height: usize
+
+# A local's value, where the block has read or set it.
+struct Known:
+    value: Value
+    ## The block, by its number.
+    since: u32
+
+pub struct Func:
+    pub env: *Env
+    pub il: Il
+    ## The functions' bodies.
+    pub r: Bytes
+    ## The heap's address.
+    pub heap: Arg
+    pub stack: List[Value]
+    frames: List[Frame]
+    # The types of the locals, whose variables are the first temporaries.
+    locals: List[u8]
+    known: List[Known]
+    block: u32
+    # Of each temporary.
+    defs: List[Def]
+    labels: u32
+    results: List[u8]
+    ## Whether the code that follows never runs, and how many blocks opened
+    ## there.
+    pub dead: bool
+    pub nested: usize
+    ## Whether it calls a function.
+    pub calls: bool
+    ## Where the instruction is in the module.
+    pub at: u32
+    # The types of blocks with no parameters, by the result.
+    plain: List[*Signature]
+
+pub fn new_func(env: *Env) -> Func:
+    let mut plain = [signature([], [])]
+    for ty in [I32, I64, F32, F64, V128]:
+        plain.push(signature([], [ty]))
+    Func {
+        env,
+        il: il(0),
+        r: bytes_of([]),
+        heap: .Const(0),
+        stack: [],
+        frames: [],
+        locals: [],
+        known: [],
+        block: 1,
+        defs: [],
+        labels: 0,
+        results: [],
+        dead: false,
+        nested: 0,
+        calls: false,
+        at: 0,
+        plain,
+    }
+
+impl Func:
+    ## Starts the function `name`, whose parameters are the first temporaries.
+    pub fn open(&mut self, name: Arg, params: &List[u8], results: &List[u8]) -> void:
+        self.il.begin(name, results.first(), params)
+        self.stack.clear()
+        self.defs.clear()
+        self.labels = 0
+        self.dead = false
+        self.calls = false
+        self.results = results.clone()
+        for _ in params:
+            _ := self.temporary()
+
+    ## Makes `types` locals, which start as zeros but for the first `given`.
+    pub fn open_locals(&mut self, types: List[u8], given: usize) -> void:
+        self.known.clear()
+        for ty in &types:
+            self.known.push(Known { value: Value { arg: .Const(0), ty: *ty }, since: 0 })
+        self.block = 1
+        for _ in given..types.len():
+            _ := self.temporary()
+        self.take_heap()
+        for k in given..types.len():
+            if types[k] == V128:
+                self.il.vector(u32(k), 0, 0)
+            else:
+                self.il.one(u32(k), types[k], "copy", .Const(0))
+        self.locals = types
+
+    pub fn take_heap(&mut self) -> void:
+        to := self.temporary()
+        self.il.many(to, I64, "heap", [])
+        self.heap = .Tmp(to)
+
+    pub fn temporary(&mut self) -> u32:
+        self.defs.push(.Other)
+        u32(self.defs.len() - 1)
+
+    pub fn new_label(&mut self) -> u32:
+        self.labels += 1
+        self.labels - 1
+
+    ## Computes `op` of one operand, of two, or of more.
+    pub fn one(&mut self, ty: u8, op: string, a: Arg) -> Arg:
+        to := self.temporary()
+        self.il.one(to, ty, op, a)
+        .Tmp(to)
+
+    pub fn two(&mut self, ty: u8, op: string, a: Arg, b: Arg) -> Arg:
+        to := self.temporary()
+        self.il.two(to, ty, op, a, b)
+        .Tmp(to)
+
+    pub fn many(&mut self, ty: u8, op: string, args: List[Arg]) -> Arg:
+        to := self.temporary()
+        self.il.many(to, ty, op, args)
+        .Tmp(to)
+
+    pub fn vector(&mut self, low: i64, high: i64) -> Arg:
+        to := self.temporary()
+        self.il.vector(to, low, high)
+        .Tmp(to)
+
+    pub fn push(&mut self, ty: u8, arg: Arg) -> void:
+        self.stack.push(Value { arg, ty })
+
+    pub fn pop(&mut self) -> Value:
+        self.stack.pop().expect("a valid function's stack holds its operands")
+
+    ## Pushes `op` of the two operands on the stack.
+    pub fn binary(&mut self, ty: u8, op: string) -> void:
+        b := self.pop().arg
+        a := self.pop().arg
+        r := self.two(ty, op, a, b)
+        self.push(ty, r)
+
+    ## A shift, whose count the machine takes modulo the width.
+    pub fn shift(&mut self, ty: u8, op: string) -> void:
+        count := self.pop()
+        a := self.pop().arg
+        by := match count.constant():
+            .Some(k) =>
+                Arg.Const(i64(if ty == I32: k % 32 else: k % 64))
+            .None => count.arg
+        r := self.two(ty, op, a, by)
+        self.push(ty, r)
+
+    fn def(&self, arg: Arg) -> Def:
+        match arg:
+            .Tmp(number) => self.defs[usize(number)]
+            _ => .Other
+
+    ## Pushes the comparison `by`, of `COMPARISONS`.
+    pub fn compare(&mut self, by: usize) -> void:
+        b := self.pop().arg
+        a := self.pop().arg
+        self.compare_of(by, a, b)
+
+    fn compare_of(&mut self, by: usize, a: Arg, b: Arg) -> void:
+        to := self.temporary()
+        self.il.two(to, I32, COMPARISONS[by], a, b)
+        self.defs[usize(to)] = .Compared(by, a, b)
+        self.push(I32, .Tmp(to))
+
+    pub fn is_zero(&mut self) -> void:
+        a := self.pop()
+        match self.def(a.arg):
+            .Compared(by, x, y) => return self.compare_of(OPPOSITES[by], x, y)
+            _ => pass
+        to := self.temporary()
+        self.il.two(to, I32, if a.ty == I32: "ceqw" else: "ceql", a.arg, .Const(0))
+        if a.ty == I32:
+            self.defs[usize(to)] = .Not(a.arg)
+        self.push(I32, .Tmp(to))
+
+    ## Jumps by whether `condition` is not zero.
+    pub fn branch(&mut self, condition: Arg, yes: u32, no: u32) -> void:
+        match self.def(condition):
+            .Not(of) => self.branch(of, no, yes)
+            _ => self.il.branch(condition, yes, no)
+
+    # Starts a block that more than the code above can come to.
+    fn join(&mut self, label: u32) -> void:
+        self.block += 1
+        self.il.label(label)
+
+    fn set(&mut self, variable: u32, value: Value) -> void:
+        self.il.one(variable, value.ty, "copy", value.arg)
+
+    fn get(&mut self, variable: u32, ty: u8) -> void:
+        r := self.one(ty, "copy", .Tmp(variable))
+        self.push(ty, r)
+
+    pub fn local_get(&mut self, local: usize) -> void:
+        if self.known[local].since != self.block:
+            self.get(u32(local), self.locals[local])
+            value := self.stack[self.stack.len() - 1]
+            self.known[local] = Known { value, since: self.block }
+            return
+        self.stack.push(self.known[local].value)
+
+    ## Sets a local to what is on the stack, and leaves it there if `tee`.
+    pub fn local_set(&mut self, local: usize, tee: bool) -> void:
+        value := self.pop()
+        self.set(u32(local), value)
+        self.known[local] = Known { value, since: self.block }
+        if tee:
+            self.stack.push(value)
+
+    ## Notes which instruction the code that follows is of.
+    pub fn mark(&mut self) -> void:
+        self.il.at(self.at)
+
+    ## Goes on only if `condition` is zero, and stops with `trap` if not.
+    pub fn trap_if(&mut self, condition: Arg, trap: i64) -> void:
+        let (stop, go) = (self.new_label(), self.new_label())
+        self.branch(condition, stop, go)
+        self.il.label(stop)
+        self.stop(trap, .None)
+        self.il.label(go)
+
+    ## Ends the block with a write that the engine knows. `next`, zero or one,
+    ## is added to the trap's code.
+    pub fn stop(&mut self, trap: i64, next: Arg?) -> void:
+        self.mark()
+        let to = self.place(TRAPS + 16 * trap)
+        match next:
+            .Some(next) =>
+                wide := self.one(I64, "extuw", next)
+                more := self.two(I64, "shl", wide, .Const(4))
+                to = self.two(I64, "add", to, more)
+            .None => pass
+        self.il.store("storeb", .Const(0), to)
+        self.il.stop()
+
+    ## The address `offset` from the heap's.
+    pub fn place(&mut self, offset: i64) -> Arg:
+        self.two(I64, "add", self.heap, .Const(offset))
+
+    ## The 64 bits at `offset` from the heap's address.
+    pub fn field(&mut self, offset: i64) -> Arg:
+        from := self.place(offset)
+        self.one(I64, "loadl", from)
+
+    ## Stores a value of any type.
+    pub fn put(&mut self, value: Value, to: Arg) -> void:
+        op := match value.ty:
+            0x7F => "storew"
+            0x7E => "storel"
+            0x7D => "stores"
+            0x7C => "stored"
+            _ => "storev"
+        self.il.store(op, value.arg, to)
+
+    ## Loads a value of any type.
+    pub fn take(&mut self, ty: u8, from: Arg) -> void:
+        op := match ty:
+            0x7F => "loadw"
+            0x7E => "loadl"
+            0x7D => "loads"
+            0x7C => "loadd"
+            _ => "loadv"
+        r := self.one(ty, op, from)
+        self.push(ty, r)
+
+    # The first byte of a memory.
+    fn base(&mut self, memory: usize) -> Arg:
+        if memory == 0: self.heap else: self.field(self.env.layout.memories[memory] + 8)
+
+    ## The length of a memory in bytes.
+    pub fn length(&mut self, memory: usize) -> Arg:
+        length := self.field(self.env.layout.memories[memory])
+        self.one(I64, "loadl", length)
+
+    ## The address that an access is of, whose operand is on the stack, `offset`
+    ## further on.
+    ##
+    ## A 32-bit address and a 32-bit offset reach less than 8 GiB, all of which
+    ## a memory reserves, so an access past the end faults and needs no check.
+    ## A 64-bit address has one of its high bits.
+    pub fn address(&mut self, memory: usize, offset: u64) -> Arg:
+        a := self.pop()
+        base := self.base(memory)
+        reach := u64(1) << u32(REACH_64)
+        match a.constant():
+            .Some(k) =>
+                past := k >= reach || offset >= reach || k + offset >= reach
+                return self.two(I64, "add", base, .Const(i64(if past: reach else: k + offset)))
+            .None => pass
+        index := self.wide(a)
+        if a.ty == I64:
+            self.check_reach(index)
+        if offset >= PAST_64:
+            return self.two(I64, "add", base, .Const(i64(reach)))
+        at := self.two(I64, "add", base, index)
+        if offset == 0: at else: self.two(I64, "add", at, .Const(i64(offset)))
+
+    ## An integer, with 64 bits.
+    pub fn wide(&mut self, a: Value) -> Arg:
+        match a.constant():
+            .Some(k) => .Const(i64(k))
+            .None if a.ty == I32 => self.one(I64, "extuw", a.arg)
+            .None => a.arg
+
+    fn check_reach(&mut self, index: Arg) -> void:
+        high := self.two(I64, "shr", index, .Const(REACH_64))
+        past := self.two(I32, "cnel", high, .Const(0))
+        self.trap_if(past, MEMORY_BOUNDS)
+
+    ## The first byte of `length` bytes at `at` of `memory`.
+    pub fn range(&mut self, memory: usize, at: Value, length: Arg) -> Arg:
+        base := self.base(memory)
+        index := self.wide(at)
+        if self.env.module.memories[memory]:
+            both := self.two(I64, "or", index, length)
+            self.check_reach(both)
+            end := self.two(I64, "add", index, length)
+            limit := self.length(memory)
+            past := self.two(I32, "cugtl", end, limit)
+            self.trap_if(past, MEMORY_BOUNDS)
+        self.two(I64, "add", base, index)
+
+    ## Calls a function of the engine, whose address is at `place`.
+    pub fn builtin(&mut self, place: i64, args: &List[(u8, Arg)], result: bool) -> Arg:
+        self.mark()
+        callee := self.field(place)
+        if !result:
+            self.il.call(.None, callee, args)
+            return .Const(0)
+        to := self.temporary()
+        self.il.call(.Some((to, I64)), callee, args)
+        .Tmp(to)
+
+    ## Has the engine do `request` for the instance.
+    pub fn request(&mut self, request: u32, args: List[Arg]) -> Arg:
+        self.mark()
+        instance := self.field(self.env.layout.start)
+        let mut given = [(I64, instance)]
+        for arg in &args:
+            given.push((I64, *arg))
+        to := self.temporary()
+        self.il.call(.Some((to, I64)), .Request(request), &given)
+        .Tmp(to)
+
+    ## Asks the engine whether to go on, if its epoch passed the deadline.
+    pub fn check_epoch(&mut self) -> void:
+        place := self.field(EPOCH)
+        now := self.one(I64, "loadl", place)
+        deadline := self.field(DEADLINE)
+        past := self.two(I32, "cugel", now, deadline)
+        let (ask, go) = (self.new_label(), self.new_label())
+        self.il.branch(past, ask, go)
+        self.il.label(ask)
+        self.mark()
+        self.il.call(.None, .Request(GO_ON), &[])
+        self.il.label(go)
+
+    ## The type of a block, from its instruction.
+    pub fn block_type(&self, written: i64) -> *Signature:
+        if written >= 0:
+            return self.env.module.types[usize(written)]
+        # A value's type, or 0x40 for none, as the low 7 bits.
+        if written == -0x40: self.plain[0] else: self.plain[usize(-written)]
+
+    fn enter(&mut self, kind: Kind, of: *Signature) -> void:
+        params := of.params.len()
+        results := u32(self.defs.len())
+        for _ in &of.results:
+            _ := self.temporary()
+        self.frames.push(
+            Frame {
+                kind,
+                end: self.new_label(),
+                reached: false,
+                other: 0,
+                signature: of,
+                results,
+                params: 0,
+                saved: [],
+                height: self.stack.len() - params,
+            },
+        )
+
+    ## Starts the body, whose results are the function's.
+    pub fn enter_body(&mut self, of: *Signature) -> void:
+        self.enter(.Body, of)
+        self.frames[0].height = 0
+
+    pub fn enter_block(&mut self, of: *Signature) -> void:
+        self.enter(.Block, of)
+
+    pub fn enter_loop(&mut self, of: *Signature) -> void:
+        head := self.new_label()
+        first := u32(self.defs.len())
+        height := self.stack.len() - of.params.len()
+        for k in 0..of.params.len():
+            variable := self.temporary()
+            self.set(variable, self.stack[height + k])
+        self.join(head)
+        self.stack.truncate(height)
+        for k in 0..of.params.len():
+            self.get(first + u32(k), of.params[k])
+        self.enter(.Loop, of)
+        frame := &mut self.frames[self.frames.len() - 1]
+        frame.other = head
+        frame.params = first
+        if self.env.epochs:
+            self.check_epoch()
+
+    pub fn enter_if(&mut self, of: *Signature) -> void:
+        condition := self.pop().arg
+        let (yes, no) = (self.new_label(), self.new_label())
+        self.enter(.If, of)
+        let mut saved: List[Value] = []
+        for k in self.stack.len() - of.params.len()..self.stack.len():
+            saved.push(self.stack[k])
+        frame := &mut self.frames[self.frames.len() - 1]
+        frame.other = no
+        frame.saved = saved
+        self.branch(condition, yes, no)
+        self.il.label(yes)
+
+    # Leaves the results on the stack in a block's variables, and goes to its
+    # end.
+    fn leave(&mut self, frame: usize) -> void:
+        let (first, end) = (self.frames[frame].results, self.frames[frame].end)
+        count := self.frames[frame].signature.results.len()
+        from := self.stack.len() - count
+        for k in 0..count:
+            self.set(first + u32(k), self.stack[from + k])
+        self.frames[frame].reached = true
+        self.il.jump(end)
+
+    ## The `else` of the innermost block, written or not.
+    pub fn otherwise(&mut self) -> void:
+        last := self.frames.len() - 1
+        if !self.dead:
+            self.leave(last)
+        self.dead = false
+        frame := &mut self.frames[last]
+        frame.kind = .Block
+        no := frame.other
+        self.stack.truncate(frame.height)
+        for value in replace(&mut frame.saved, []):
+            self.stack.push(value)
+        self.join(no)
+
+    ## Ends the innermost block, and says whether it was the body.
+    pub fn end(&mut self) -> bool:
+        last := self.frames.len() - 1
+        if self.frames[last].kind == .If:
+            self.otherwise()
+        live := !self.dead
+        if self.frames[last].kind == .Body:
+            if live:
+                self.give()
+            self.frames.clear()
+            return true
+        reached := self.frames[last].reached
+        if reached && live:
+            self.leave(last)
+        frame := self.frames.pop().expect("an open block")
+        if reached:
+            self.dead = false
+            self.stack.truncate(frame.height)
+            self.join(frame.end)
+            for k in 0..frame.signature.results.len():
+                self.get(frame.results + u32(k), frame.signature.results[k])
+        false
+
+    ## Returns what is on the stack.
+    pub fn give(&mut self) -> void:
+        count := self.results.len()
+        from := self.stack.len() - count
+        places := result_places(&self.results)
+        for k in 0..places.len():
+            to := self.place(RESULTS + places[k])
+            self.put(self.stack[from + 1 + k], to)
+        self.il.ret(if count == 0: .None else: .Some(self.stack[from].arg))
+
+    ## Goes to the block that is `depth` out.
+    pub fn jump(&mut self, depth: usize) -> void:
+        at := self.frames.len() - 1 - depth
+        match self.frames[at].kind:
+            .Body => self.give()
+            .Loop =>
+                let (head, first) = (self.frames[at].other, self.frames[at].params)
+                count := self.frames[at].signature.params.len()
+                from := self.stack.len() - count
+                for k in 0..count:
+                    self.set(first + u32(k), self.stack[from + k])
+                self.il.jump(head)
+            _ => self.leave(at)
+
+    # Where a branch goes that has nothing to do on the way.
+    fn target(&mut self, depth: usize) -> u32?:
+        at := self.frames.len() - 1 - depth
+        frame := &mut self.frames[at]
+        if frame.kind == .Body:
+            return .None
+        if frame.kind == .Loop:
+            return if frame.signature.params.is_empty(): .Some(frame.other) else: .None
+        if !frame.signature.results.is_empty():
+            return .None
+        frame.reached = true
+        .Some(frame.end)
+
+    pub fn jump_if(&mut self, depth: usize) -> void:
+        condition := self.pop().arg
+        go := self.new_label()
+        match self.target(depth):
+            .Some(target) => self.branch(condition, target, go)
+            .None =>
+                way := self.new_label()
+                self.branch(condition, way, go)
+                self.il.label(way)
+                self.jump(depth)
+        self.il.label(go)
+
+    ## Finds the target of `index` by halves. `runs` are the first index of
+    ## each and its depth, of which the last is the default's.
+    pub fn jump_table(
+        &mut self,
+        index: Arg,
+        runs: &List[(u32, usize)],
+        from: usize,
+        to: usize,
+    ) -> void:
+        if to - from == 1:
+            return self.jump(runs[from]._1)
+        half := (from + to) / 2
+        below := self.two(I32, "cultw", index, .Const(i64(runs[half]._0)))
+        let (yes, no) = (self.new_label(), self.new_label())
+        self.il.branch(below, yes, no)
+        self.il.label(yes)
+        self.jump_table(index, runs, from, half)
+        self.il.label(no)
+        self.jump_table(index, runs, half, to)
+
+    ## `a` if `condition` is not zero, else `b`: QBE makes a conditional move
+    ## of these blocks where it can.
+    pub fn choose(&mut self, condition: Arg, ty: u8, a: Arg, b: Arg) -> Arg:
+        let (yes, no, end) = (self.new_label(), self.new_label(), self.new_label())
+        self.branch(condition, yes, no)
+        self.il.label(yes)
+        self.il.jump(end)
+        self.il.label(no)
+        self.il.label(end)
+        to := self.temporary()
+        self.il.phi(to, ty, (yes, a), (no, b))
+        .Tmp(to)
+
+    ## Calls `callee`, of the type `of`, with its arguments on the stack.
+    pub fn call(&mut self, callee: Arg, of: *Signature) -> void:
+        self.calls = true
+        from := self.stack.len() - of.params.len()
+        let mut args: List[(u8, Arg)] = []
+        for k in from..self.stack.len():
+            args.push((self.stack[k].ty, self.stack[k].arg))
+        self.stack.truncate(from)
+        self.mark()
+        if of.results.is_empty():
+            return self.il.call(.None, callee, &args)
+        to := self.temporary()
+        self.il.call(.Some((to, of.results[0])), callee, &args)
+        self.push(of.results[0], .Tmp(to))
+        places := result_places(&of.results)
+        for k in 0..places.len():
+            place := self.place(RESULTS + places[k])
+            self.take(of.results[k + 1], place)

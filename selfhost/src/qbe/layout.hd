@@ -1,0 +1,103 @@
+## Where compiled code finds what is not in the guest's memory: at fixed
+## offsets below the address of the first memory, which one register holds. The
+## engine makes the places (`crates/hd_engine/src/layout.rs`, which draws
+## them), and its numbers are these.
+use pkg.qbe.wasm.Module
+use pkg.qbe.il.V128
+
+## A 64-bit memory's length is below `1 << REACH_64`, and past it `PAST_64`
+## bytes are reserved too, so that only addresses from here on, and offsets
+## from there on, need a check.
+pub let REACH_64: i64 = 38
+pub let PAST_64: u64 = 1 << 32
+
+# The store's part.
+let STORE: i64 = -0x10000
+## The code that calls a host function.
+pub let HOST_CALL: i64 = STORE + 8
+## The address of the engine's epoch, and the epoch at which code stops.
+pub let EPOCH: i64 = STORE + 16
+pub let DEADLINE: i64 = STORE + 24
+## A function's results after its first, each at 16 bytes' alignment if it is a
+## vector and at 8 if not.
+pub let RESULTS: i64 = STORE + 1024
+
+## The addresses of the engine's functions that code calls as those of C, on
+## its own stack: `memmove`, `memset` and the atomic operations.
+pub let COPY: i64 = STORE + 64
+pub let FILL: i64 = STORE + 72
+pub let ATOMIC: i64 = STORE + 80
+
+## What code asks of the engine by the way it calls a host function: the number
+## is `REQUEST` and one of these.
+pub let REQUEST: i64 = 1 << 32
+pub let GO_ON: u32 = 0
+pub let MEMORY_GROW: u32 = 1
+pub let MEMORY_INIT: u32 = 2
+pub let DATA_DROP: u32 = 3
+pub let WAIT: u32 = 4
+pub let NOTIFY: u32 = 5
+## How many arguments each has.
+pub let REQUESTS: List[u32] = [0, 3, 6, 2, 5, 4]
+
+## A write at `TRAPS + 16 * code` stops the program with that trap. The place
+## is in the heap's guard, so this is one instruction of a cold block, which
+## needs no call and tells the code by the address.
+pub let TRAPS: i64 = -0x40000000 - 4096
+pub let CALL_OF_NULL: i64 = 0
+## Of a call through a table to a function of another type.
+pub let BAD_SIGNATURE: i64 = 1
+pub let INTEGER_OVERFLOW: i64 = 2
+pub let NOT_A_NUMBER: i64 = 3
+pub let TABLE_BOUNDS: i64 = 4
+pub let MEMORY_BOUNDS: i64 = 5
+pub let MISALIGNED: i64 = 6
+
+## The offsets of an instance's part, each from the heap's address.
+pub struct Layout:
+    ## A global's value, or its address if it is an import.
+    pub globals: List[i64]
+    ## The address of a memory's length in bytes, then its first byte's.
+    pub memories: List[i64]
+    ## A table's first entry's address, then its length.
+    pub tables: List[i64]
+    ## An imported function's code address, then the number that the host knows
+    ## it by.
+    pub functions: List[i64]
+    ## The first byte of the part, which holds the instance's number in its
+    ## store.
+    pub start: i64
+
+## The layout of `module`, whose part of the heap ends at `end`. The globals
+## are the nearest to it.
+pub fn layout_of(module: &Module, end: i64) -> Layout:
+    let at = end
+    let mut globals: List[i64] = []
+    for k in 0..module.globals.len():
+        wide := k >= module.imported_globals && module.globals[k].ty == V128
+        size := if wide: +16 else: 8
+        at -= size
+        at &= -size
+        globals.push(at)
+    at &= -16
+    let mut places = fn(n: usize) -> List[i64]:
+        let mut out: List[i64] = []
+        for _ in 0..n:
+            at -= 16
+            out.push(at)
+        out
+    tables := places(module.tables.len())
+    memories := places(module.memories.len())
+    functions := places(module.imported_functions)
+    Layout { globals, memories, tables, functions, start: at - 16 }
+
+## Where each result after a function's first is from [`RESULTS`].
+pub fn result_places(types: &List[u8]) -> List[i64]:
+    let end: i64 = 0
+    let mut places: List[i64] = []
+    for k in 1..types.len():
+        size := if types[k] == V128: +16 else: 8
+        at := (end + size - 1) & -size
+        places.push(at)
+        end = at + size
+    places
