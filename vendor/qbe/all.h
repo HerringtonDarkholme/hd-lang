@@ -275,6 +275,7 @@ struct Blk {
 
 	uint id;
 	uint visit;
+	uint walk; /* the last walk that came here */
 
 	Blk *idom;
 	Blk *dom, *dlink;
@@ -360,33 +361,36 @@ struct Alias {
 };
 
 struct Tmp {
-	char wide; /* hd: holds a zero-extended w, spilled as l */
-	char *name;
+	/* what filluse() writes comes first, in one cache line */
 	Ins *def;
 	Use *use;
 	uint ndef, nuse;
 	uint bid; /* id of a defining block */
-	uint cost;
-	int slot; /* -1 for unset */
+	int phi;
 	short cls;
+	char wide; /* hd: holds a zero-extended w, spilled as l */
+	uchar width; /* enum Width, how much of cls is not zeros or signs */
+	int visit;
+	int slot; /* -1 for unset */
+	uint cost;
+	uint gcmbid;
+	char *name;
 	struct {
 		int r;  /* register or -1 */
 		int w;  /* weight */
 		bits m; /* avoid these registers */
 	} hint;
-	int phi;
 	Alias alias;
-	enum {
-		WFull,
-		Wsb, /* must match Oload/Oext order */
-		Wub,
-		Wsh,
-		Wuh,
-		Wsw,
-		Wuw
-	} width;
-	int visit;
-	uint gcmbid;
+};
+
+enum Width {
+	WFull,
+	Wsb, /* must match Oload/Oext order */
+	Wub,
+	Wsh,
+	Wuh,
+	Wsw,
+	Wuw
 };
 
 struct Con {
@@ -431,6 +435,7 @@ struct Fn {
 	int ncon;
 	int nmem;
 	uint nblk;
+	uint nwalk; /* walks of reachesnotvia() */
 	int retty; /* index in typ[], -1 if no aggregate return */
 	Ref retr;
 	Blk **rpo;
@@ -765,14 +770,13 @@ void filldepth(Fn *);
 Blk *lca(Blk *, Blk *);
 void fillloop(Fn *);
 void simpljmp(Fn *);
-int reaches(Fn *, Blk *, Blk *);
 int reachesnotvia(Fn *, Blk *, Blk *, Blk *);
 int ifgraph(Blk *, Blk **, Blk **, Blk **);
 void simplcfg(Fn *);
 
 /* mem.c */
-void promote(Fn *);
-void coalesce(Fn *);
+int promote(Fn *);
+int coalesce(Fn *);
 
 /* alias.c */
 void fillalias(Fn *);
@@ -783,16 +787,16 @@ int escapes(Ref, Fn *);
 /* load.c */
 int loadsz(Ins *);
 int storesz(Ins *);
-void loadopt(Fn *);
+int loadopt(Fn *);
 
 /* ssa.c */
 void adduse(Tmp *, int, Blk *, ...);
 void filluse(Fn *);
-void ssa(Fn *);
+int ssa(Fn *);
 void ssacheck(Fn *);
 
 /* copy.c */
-void narrowpars(Fn *fn);
+int narrowpars(Fn *fn);
 Ref copyref(Fn *, Blk *, Ins *);
 Ref phicopyref(Fn *, Blk *, Phi *);
 
@@ -810,11 +814,11 @@ int pinned(Ins *);
 void gcm(Fn *);
 
 /* hd.c */
-void hdopt(Fn *);
+int hdopt(Fn *);
 void hdlayout(Fn *);
 
 /* ifopt.c */
-void ifconvert(Fn *fn);
+int ifconvert(Fn *fn);
 
 /* simpl.c */
 void simpl(Fn *);

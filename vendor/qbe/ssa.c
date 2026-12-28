@@ -31,6 +31,20 @@ adduse(Tmp *tmp, int ty, Blk *b, ...)
 	va_end(ap);
 }
 
+static inline Use *
+pushuse(Tmp *tmp, int ty, Blk *b)
+{
+	Use *u;
+	uint n;
+
+	n = tmp->nuse;
+	vgrow(&tmp->use, ++tmp->nuse);
+	u = &tmp->use[n];
+	u->type = ty;
+	u->bid = b->id;
+	return u;
+}
+
 /* fill usage, width, phi, and class information
  * must not change .visit fields
  */
@@ -67,7 +81,8 @@ filluse(Fn *fn)
 			for (a=0; a<p->narg; a++)
 				if (rtype(p->arg[a]) == RTmp) {
 					t = p->arg[a].val;
-					adduse(&tmp[t], UPhi, b, p);
+					if (t >= Tmp0)
+						pushuse(&tmp[t], UPhi, b)->u.phi = p;
 					t = phicls(t, fn->tmp);
 					if (t != tp)
 						tmp[t].phi = tp;
@@ -77,16 +92,17 @@ filluse(Fn *fn)
 			if (!req(i->to, R)) {
 				assert(rtype(i->to) == RTmp);
 				w = WFull;
-				if (isparbh(i->op))
-					w = Wsb + (i->op - Oparsb);
-				if (isload(i->op) && i->op != Oload)
-					w = Wsb + (i->op - Oloadsb);
-				if (isext(i->op))
+				if (isload(i->op)) {
+					if (i->op != Oload)
+						w = Wsb + (i->op - Oloadsb);
+				} else if (isext(i->op)) {
 					w = Wsb + (i->op - Oextsb);
-				if (iscmp(i->op, &x, &x))
+				} else if (iscmp(i->op, &x, &x)) {
 					w = Wub;
-				if (w == Wsw || w == Wuw)
-				if (i->cls == Kw)
+				} else if (isparbh(i->op)) {
+					w = Wsb + (i->op - Oparsb);
+				}
+				if ((w == Wsw || w == Wuw) && i->cls == Kw)
 					w = WFull;
 				t = i->to.val;
 				tmp[t].width = w;
@@ -96,148 +112,234 @@ filluse(Fn *fn)
 				tmp[t].cls = tmp[t].wide ? Kl : i->cls;
 			}
 			for (m=0; m<2; m++)
-				if (rtype(i->arg[m]) == RTmp) {
+				if (rtype(i->arg[m]) == RTmp && i->arg[m].val >= Tmp0) {
 					t = i->arg[m].val;
-					adduse(&tmp[t], UIns, b, i);
+					pushuse(&tmp[t], UIns, b)->u.ins = i;
 				}
 		}
-		if (rtype(b->jmp.arg) == RTmp)
-			adduse(&tmp[b->jmp.arg.val], UJmp, b);
+		if (rtype(b->jmp.arg) == RTmp && b->jmp.arg.val >= Tmp0)
+			pushuse(&tmp[b->jmp.arg.val], UJmp, b);
 	}
 }
 
-static Ref
-refindex(int t, Fn *fn)
-{
-	return newtmp(fn->tmp[t].name, fn->tmp[t].cls, fn);
-}
+/* SSA construction, after R. Cytron et al.: phis go to the iterated
+ * dominance frontier of the definitions, where the variable is live.
+ *
+ * Only the variables that need it take part: those with more than one
+ * definition, and those with one that does not dominate each use.  Each
+ * is looked at alone, over the blocks in which it lives.  So the memory
+ * is linear in the function, and the time is linear in it plus the sum
+ * of the sizes of those live ranges. */
+enum { Kbad = -2 };
 
-static void
-phiins(Fn *fn)
-{
-	BSet u[1], defs[1];
-	Blk *a, *b, **blist, **be, **bp;
-	Ins *i;
-	Phi *p;
-	Use *use;
-	Ref r;
-	int t, nt, ok;
-	uint n, defb;
-	short k;
+typedef struct Var Var;
+typedef struct Def Def;
+typedef struct Mark Mark;
 
-	bsinit(u, fn->nblk);
-	bsinit(defs, fn->nblk);
-	blist = emalloc(fn->nblk * sizeof blist[0]);
-	be = &blist[fn->nblk];
-	nt = fn->ntmp;
-	for (t=Tmp0; t<nt; t++) {
-		fn->tmp[t].visit = 0;
-		if (fn->tmp[t].phi != 0)
-			continue;
-		if (fn->tmp[t].ndef == 1) {
-			ok = 1;
-			defb = fn->tmp[t].bid;
-			use = fn->tmp[t].use;
-			for (n=fn->tmp[t].nuse; n--; use++)
-				ok &= use->bid == defb;
-			if (ok || defb == fn->start->id)
-				continue;
-		}
-		bszero(u);
-		k = Kx;
-		bp = be;
-		for (b=fn->start; b; b=b->link) {
-			b->visit = 0;
-			r = R;
-			for (i=b->ins; i<&b->ins[b->nins]; i++) {
-				if (!req(r, R)) {
-					if (req(i->arg[0], TMP(t)))
-						i->arg[0] = r;
-					if (req(i->arg[1], TMP(t)))
-						i->arg[1] = r;
-				}
-				if (req(i->to, TMP(t))) {
-					if (!bshas(b->out, t)) {
-						r = refindex(t, fn);
-						i->to = r;
-					} else {
-						if (!bshas(u, b->id)) {
-							bsset(u, b->id);
-							*--bp = b;
-						}
-						if (clsmerge(&k, i->cls))
-							die("invalid input");
-					}
-				}
-			}
-			if (!req(r, R) && req(b->jmp.arg, TMP(t)))
-				b->jmp.arg = r;
-		}
-		bscopy(defs, u);
-		while (bp != be) {
-			fn->tmp[t].visit = t;
-			b = *bp++;
-			bsclr(u, b->id);
-			for (n=0; n<b->nfron; n++) {
-				a = b->fron[n];
-				if (a->visit++ == 0)
-				if (bshas(a->in, t)) {
-					p = alloc(sizeof *p);
-					p->cls = k;
-					p->to = TMP(t);
-					p->link = a->phi;
-					p->arg = vnew(0, sizeof p->arg[0], PFn);
-					p->blk = vnew(0, sizeof p->blk[0], PFn);
-					a->phi = p;
-					if (!bshas(defs, a->id))
-					if (!bshas(u, a->id)) {
-						bsset(u, a->id);
-						*--bp = a;
-					}
-				}
-			}
-		}
-	}
-	free(blist);
-}
-
-typedef struct Name Name;
-struct Name {
-	Ref r;
+struct Def {
 	Blk *b;
-	Name *up;
+	short cls; /* of all the definitions in b; Kbad if they disagree */
 };
 
-static THREAD Name *namel;
+struct Var {
+	int t;
+	uint ndef, nuse;
+	uint in; /* id+1 of the last block that defined t */
+	Def *def;
+	Blk **use; /* blocks that use t before they define it */
+};
 
-static Name *
-nnew(Ref r, Blk *b, Name *up)
+/* what a block is to the variable whose number each field holds */
+struct Mark {
+	uint def, livein, liveout, front, queued;
+};
+
+/* the one definition of t comes before each use */
+static int
+isssa(Fn *fn, int t)
 {
-	Name *n;
+	Tmp *v;
+	Use *u;
+	Blk *b;
 
-	if (namel) {
-		n = namel;
-		namel = n->up;
-	} else
-		/* could use alloc, here
-		 * but namel should be reset
-		 */
-		n = emalloc(sizeof *n);
-	n->r = r;
-	n->b = b;
-	n->up = up;
-	return n;
+	v = &fn->tmp[t];
+	b = fn->rpo[v->bid];
+	for (u=v->use; u<&v->use[v->nuse]; u++)
+		if (u->bid == v->bid) {
+			if (u->type == UIns && u->u.ins <= v->def)
+				return 0;
+		} else if (!dom(b, fn->rpo[u->bid]))
+			return 0;
+	return 1;
 }
 
 static void
-nfree(Name *n)
+varuse(Ref r, Blk *b, uint *index, Var *var)
 {
-	n->up = namel;
-	namel = n;
+	Var *v;
+
+	if (rtype(r) != RTmp || !index[r.val])
+		return;
+	v = &var[index[r.val]];
+	if (v->in != b->id+1)
+	if (!v->nuse || v->use[v->nuse-1] != b)
+		v->use[v->nuse++] = b;
+}
+
+/* find the variables, var[1..n-1], and set tmp.visit for them only */
+static uint
+findvars(Fn *fn, Var **pvar)
+{
+	Blk *b;
+	Ins *i;
+	Tmp *t;
+	Var *var, *v;
+	Def *def;
+	Blk **use;
+	uint *index, nvar, ndef, nuse;
+
+	index = 0;
+	nvar = 1;
+	ndef = nuse = 0;
+	for (t=fn->tmp; t<&fn->tmp[fn->ntmp]; t++) {
+		t->visit = 0;
+		if (t < &fn->tmp[Tmp0] || t->phi != 0 || !t->ndef)
+			continue;
+		if (t->ndef == 1)
+		if (!t->def || t->bid == fn->start->id
+		|| isssa(fn, t-fn->tmp))
+			continue;
+		if (!index)
+			index = alloc(fn->ntmp * sizeof index[0]);
+		index[t-fn->tmp] = nvar++;
+		ndef += t->ndef;
+		nuse += t->nuse;
+		t->visit = 1;
+	}
+	if (nvar == 1)
+		return nvar;
+	var = alloc(nvar * sizeof var[0]);
+	def = alloc(ndef * sizeof def[0]);
+	use = alloc(nuse * sizeof use[0]);
+	v = var;
+	for (t=&fn->tmp[Tmp0]; t<&fn->tmp[fn->ntmp]; t++)
+		if (t->visit) {
+			v++;
+			v->t = t-fn->tmp;
+			v->def = def;
+			v->use = use;
+			def += t->ndef;
+			use += t->nuse;
+		}
+	for (b=fn->start; b; b=b->link) {
+		for (i=b->ins; i<&b->ins[b->nins]; i++) {
+			varuse(i->arg[0], b, index, var);
+			varuse(i->arg[1], b, index, var);
+			if (rtype(i->to) != RTmp || !index[i->to.val])
+				continue;
+			v = &var[index[i->to.val]];
+			if (v->in != b->id+1) {
+				v->in = b->id+1;
+				v->def[v->ndef++] = (Def){b, Kx};
+			}
+			def = &v->def[v->ndef-1];
+			if (def->cls != Kbad)
+			if (clsmerge(&def->cls, i->cls))
+				def->cls = Kbad;
+		}
+		varuse(b->jmp.arg, b, index, var);
+	}
+	*pvar = var;
+	return nvar;
 }
 
 static void
-rendef(Ref *r, Blk *b, Name **stk, Fn *fn)
+phiins(Fn *fn, Var *var, uint nvar)
+{
+	Blk *a, *b, **todo;
+	Mark *mark, *m;
+	Phi *p;
+	Var *v;
+	uint n, x, ntodo;
+	short k;
+
+	mark = alloc(fn->nblk * sizeof mark[0]);
+	todo = emalloc(fn->nblk * sizeof todo[0]);
+	for (x=1; x<nvar; x++) {
+		v = &var[x];
+		if (v->nuse == 0)
+			continue;
+		for (n=0; n<v->ndef; n++)
+			mark[v->def[n].b->id].def = x;
+		ntodo = 0;
+		for (n=0; n<v->nuse; n++) {
+			mark[v->use[n]->id].livein = x;
+			todo[ntodo++] = v->use[n];
+		}
+		while (ntodo) {
+			b = todo[--ntodo];
+			for (n=0; n<b->npred; n++) {
+				m = &mark[b->pred[n]->id];
+				m->liveout = x;
+				if (m->def == x || m->livein == x)
+					continue;
+				m->livein = x;
+				todo[ntodo++] = b->pred[n];
+			}
+		}
+		k = Kx;
+		for (n=0; n<v->ndef; n++) {
+			b = v->def[n].b;
+			m = &mark[b->id];
+			if (m->liveout != x)
+				continue;
+			if (v->def[n].cls == Kbad
+			|| clsmerge(&k, v->def[n].cls))
+				die("invalid input");
+			m->queued = x;
+			todo[ntodo++] = b;
+		}
+		while (ntodo) {
+			b = todo[--ntodo];
+			for (n=0; n<b->nfron; n++) {
+				a = b->fron[n];
+				m = &mark[a->id];
+				if (m->front == x)
+					continue;
+				m->front = x;
+				if (m->livein != x)
+					continue;
+				p = alloc(sizeof *p);
+				p->cls = k;
+				p->to = TMP(v->t);
+				p->link = a->phi;
+				p->arg = vnew(a->npred, sizeof p->arg[0], PFn);
+				p->blk = vnew(a->npred, sizeof p->blk[0], PFn);
+				a->phi = p;
+				if (m->queued != x) {
+					m->queued = x;
+					todo[ntodo++] = a;
+				}
+			}
+		}
+	}
+	free(todo);
+}
+
+/* The names of the variables at a point of the walk over the dominator
+ * tree; the log undoes what a block and those below it changed. */
+typedef struct Undo Undo;
+struct Undo {
+	int t;
+	Ref r;
+};
+
+static THREAD Ref *name; /* R if the variable has no definition yet */
+static THREAD Undo *undo;
+static THREAD uint nundo;
+
+static void
+rendef(Ref *r, Fn *fn)
 {
 	Ref r1;
 	int t;
@@ -245,84 +347,66 @@ rendef(Ref *r, Blk *b, Name **stk, Fn *fn)
 	t = r->val;
 	if (req(*r, R) || !fn->tmp[t].visit)
 		return;
-	r1 = refindex(t, fn);
+	r1 = newtmp(fn->tmp[t].name, fn->tmp[t].cls, fn);
 	fn->tmp[r1.val].visit = t;
-	stk[t] = nnew(r1, b, stk[t]);
+	vgrow(&undo, ++nundo);
+	undo[nundo-1] = (Undo){t, name[t]};
+	name[t] = r1;
 	*r = r1;
 }
 
-static Ref
-getstk(int t, Blk *b, Name **stk)
+static void
+renuse(Ref *r, Fn *fn)
 {
-	Name *n, *n1;
-
-	n = stk[t];
-	while (n && !dom(n->b, b)) {
-		n1 = n;
-		n = n->up;
-		nfree(n1);
-	}
-	stk[t] = n;
-	if (!n) {
+	if (rtype(*r) != RTmp || !fn->tmp[r->val].visit)
+		return;
+	*r = name[r->val];
+	if (req(*r, R))
 		/* uh, oh, warn */
-		return UNDEF;
-	} else
-		return n->r;
+		*r = UNDEF;
 }
 
 static void
-renblk(Blk *b, Name **stk, Fn *fn)
+renblk(Blk *b, Fn *fn)
 {
 	Phi *p;
 	Ins *i;
-	Blk *s, **ps, *succ[3];
-	int t, m;
+	Blk *s;
+	int t, n;
 
 	for (p=b->phi; p; p=p->link)
-		rendef(&p->to, b, stk, fn);
+		rendef(&p->to, fn);
 	for (i=b->ins; i<&b->ins[b->nins]; i++) {
-		for (m=0; m<2; m++) {
-			t = i->arg[m].val;
-			if (rtype(i->arg[m]) == RTmp)
-			if (fn->tmp[t].visit)
-				i->arg[m] = getstk(t, b, stk);
-		}
-		rendef(&i->to, b, stk, fn);
+		renuse(&i->arg[0], fn);
+		renuse(&i->arg[1], fn);
+		rendef(&i->to, fn);
 	}
-	t = b->jmp.arg.val;
-	if (rtype(b->jmp.arg) == RTmp)
-	if (fn->tmp[t].visit)
-		b->jmp.arg = getstk(t, b, stk);
-	succ[0] = b->s1;
-	succ[1] = b->s2 == b->s1 ? 0 : b->s2;
-	succ[2] = 0;
-	for (ps=succ; (s=*ps); ps++)
+	renuse(&b->jmp.arg, fn);
+	for (n=0; n<2; n++) {
+		s = n ? b->s2 : b->s1;
+		if (!s || (n && s == b->s1))
+			continue;
 		for (p=s->phi; p; p=p->link) {
-			t = p->to.val;
-			if ((t=fn->tmp[t].visit)) {
-				m = p->narg++;
-				vgrow(&p->arg, p->narg);
-				vgrow(&p->blk, p->narg);
-				p->arg[m] = getstk(t, b, stk);
-				p->blk[m] = b;
-			}
+			t = fn->tmp[p->to.val].visit;
+			if (!t)
+				continue;
+			/* a phi whose block is renamed names its variable */
+			vgrow(&p->arg, p->narg+1);
+			vgrow(&p->blk, p->narg+1);
+			p->arg[p->narg] = req(name[t], R) ? UNDEF : name[t];
+			p->blk[p->narg++] = b;
 		}
-	for (s=b->dom; s; s=s->dlink)
-		renblk(s, stk, fn);
+	}
 }
 
-/* require rpo and use */
-void
+/* requires rpo and use, breaks use; returns 0 if it changed nothing */
+int
 ssa(Fn *fn)
 {
-	Name **stk, *n;
-	int d, nt;
 	Blk *b, *b1;
+	Var *var, *v;
+	uint nvar, *mark;
 
-	nt = fn->ntmp;
-	stk = emalloc(nt * sizeof stk[0]);
-	d = debug['L'];
-	debug['L'] = 0;
 	filldom(fn);
 	if (debug['N']) {
 		fprintf(stderr, "\n> Dominators:\n");
@@ -335,21 +419,40 @@ ssa(Fn *fn)
 			fprintf(stderr, "\n");
 		}
 	}
-	fillfron(fn);
-	filllive(fn);
-	phiins(fn);
-	renblk(fn->start, stk, fn);
-	while (nt--)
-		while ((n=stk[nt])) {
-			stk[nt] = n->up;
-			nfree(n);
+	nvar = findvars(fn, &var);
+	if (nvar > 1) {
+		fillfron(fn);
+		phiins(fn, var, nvar);
+		for (v=&var[1]; v<&var[nvar]; v++)
+			fn->tmp[v->t].visit = v->t;
+		name = alloc(fn->ntmp * sizeof name[0]);
+		mark = alloc(fn->nblk * sizeof mark[0]);
+		undo = vnew(0, sizeof undo[0], PFn);
+		nundo = 0;
+		for (b=fn->start; b;) {
+			mark[b->id] = nundo;
+			renblk(b, fn);
+			if (b->dom) {
+				b = b->dom;
+				continue;
+			}
+			for (; b; b=b->idom) {
+				while (nundo > mark[b->id]) {
+					nundo--;
+					name[undo[nundo].t] = undo[nundo].r;
+				}
+				if (b->dlink) {
+					b = b->dlink;
+					break;
+				}
+			}
 		}
-	debug['L'] = d;
-	free(stk);
+	}
 	if (debug['N']) {
 		fprintf(stderr, "\n> After SSA construction:\n");
 		printfn(fn, stderr);
 	}
+	return nvar > 1;
 }
 
 static int

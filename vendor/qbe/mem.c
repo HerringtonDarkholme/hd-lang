@@ -4,17 +4,18 @@ typedef struct Range Range;
 typedef struct Store Store;
 typedef struct Slot Slot;
 
-/* require use, maintains use counts */
-void
+/* require use, maintains use counts; returns 1 if it changed fn */
+int
 promote(Fn *fn)
 {
 	Blk *b;
 	Ins *i, *l;
 	Tmp *t;
 	Use *u, *ue;
-	int s, k;
+	int s, k, changed;
 
 	/* promote uniform stack slots to temporaries */
+	changed = 0;
 	b = fn->start;
 	for (i=b->ins; i<&b->ins[b->nins]; i++) {
 		if (Oalloc > i->op || i->op > Oalloc1)
@@ -46,6 +47,7 @@ promote(Fn *fn)
 			goto Skip;
 		}
 		/* get rid of the alloc and replace uses */
+		changed = 1;
 		*i = (Ins){.op = Onop};
 		t->ndef--;
 		ue = &t->use[t->nuse];
@@ -89,6 +91,7 @@ promote(Fn *fn)
 		fprintf(stderr, "\n> After slot promotion:\n");
 		printfn(fn, stderr);
 	}
+	return changed;
 }
 
 /* [a, b) with 0 <= a */
@@ -202,7 +205,8 @@ maxrpo(Blk *hd, Blk *b)
 		hd->loop = b->id;
 }
 
-void
+/* returns 0 if it changed nothing */
+int
 coalesce(Fn *fn)
 {
 	Range r, *br;
@@ -239,6 +243,11 @@ coalesce(Fn *fn)
 			s->st = vnew(0, sizeof s->st[0], PHeap);
 			s->nst = 0;
 		}
+	}
+
+	if (nsl == 0) {
+		vfree(sl);
+		return 0;
 	}
 
 	/* one-pass liveness analysis */
@@ -485,4 +494,5 @@ coalesce(Fn *fn)
 	for (s=sl; s<&sl[nsl]; s++)
 		vfree(s->st);
 	vfree(sl);
+	return 1;
 }

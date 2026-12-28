@@ -276,16 +276,17 @@ heap(Fn *fn)
 	free(is);
 }
 
-static void cmplast(Fn *);
+static int cmplast(Fn *);
 
-void
+/* returns 0 if fn and its uses are as they were */
+int
 hdopt(Fn *fn)
 {
 	Blk *b;
 	Ins *i;
 
 	if (T.gpr0 != 1)
-		return;
+		return 0;
 	for (b=fn->start; b; b=b->link)
 		for (i=b->ins; i<&b->ins[b->nins]; i++)
 			if (INRANGE(i->op, Ovand, Ovsplat64))
@@ -293,32 +294,35 @@ hdopt(Fn *fn)
 	zext(fn);
 	heap(fn);
 	filluse(fn);
-	cmplast(fn);
+	return cmplast(fn);
 }
 
 /* a compare whose only use is the block's jump goes last, so that
  * isel can fuse the two */
-static void
+static int
 cmplast(Fn *fn)
 {
 	Blk *b;
 	Ins *i, *e, t;
-	int x;
+	int x, moved;
 
+	moved = 0;
 	for (b=fn->start; b; b=b->link) {
 		if (b->jmp.type != Jjnz || rtype(b->jmp.arg) != RTmp)
 			continue;
 		if (fn->tmp[b->jmp.arg.val].nuse != 1)
 			continue;
 		e = &b->ins[b->nins];
-		for (i=b->ins; i<e; i++)
+		for (i=b->ins; i<e-1; i++)
 			if (req(i->to, b->jmp.arg) && (iscmp(i->op, &x, &x) || i->op == Oand)) {
 				t = *i;
 				memmove(i, i+1, (e-i-1) * sizeof *i);
 				e[-1] = t;
+				moved = 1;
 				break;
 			}
 	}
+	return moved;
 }
 
 /* block order: loops test at the bottom, and blocks that trap go last */
