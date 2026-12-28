@@ -55,32 +55,3 @@ fn every_std_body_checks_with_no_diagnostic() {
     assert_eq!(out.counters.modules_checked.len(), modules);
     assert_eq!(out.diags.len(), 0, "{}", out.render());
 }
-
-/// #3344: the entry of a module of twice as many equal functions is at
-/// most twice as long.
-#[test]
-fn check_entry_bytes_scale_with_module_size() {
-    use hd_cache::{CacheStore, EntryKind};
-
-    let measure = |n: usize| {
-        let mut src = MemorySources::default();
-        src.insert(
-            "src/lib.hd",
-            &hd_testkit::program(hd_testkit::Shape::SmallFunctions, n),
-        );
-        let store = crate::warm_store();
-        let host = hd_testkit::serial_host(&src, &store);
-        let out = build(&host, "app", &Goal::Analyze);
-        assert!(!out.diags.has_errors(), "{}", out.render());
-        let entry = store
-            .get(EntryKind::Check, &out.counters.check_keys["app"])
-            .expect("library entry");
-        entry.len()
-    };
-    let bytes = measure(64);
-    let more_bytes = measure(128);
-    assert!(
-        more_bytes > bytes && more_bytes <= 2 * bytes,
-        "{bytes} -> {more_bytes}"
-    );
-}

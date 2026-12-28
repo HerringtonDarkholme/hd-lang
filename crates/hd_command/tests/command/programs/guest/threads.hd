@@ -1,0 +1,11 @@
+use std.sync.{Atomic, UpdateOrdering}
+use std.thread.{Scope, scope}
+
+total := Atomic::new(i32(0))
+
+fn add_one() -> void:
+    _ := total.fetch_add(1, .SeqCst)
+
+pub fn main() -> void $ Console:
+    scope(fn(s: &mut Scope) -> void: s.spawn(fn() -> void: add_one()).join())
+    println("joined ${total.load(.SeqCst)}")

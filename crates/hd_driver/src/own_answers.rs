@@ -28,16 +28,35 @@ pub(super) struct Member {
     pub(super) silent: bool,
 }
 
-/// The body the stage's passes made, and what they tell of it.
-pub(super) struct Decided {
-    pub(super) body: Body,
+/// The body the stage's passes made, or an entry holds, and what they tell of
+/// it.
+pub(super) struct Decided<B = Body> {
+    pub(super) body: B,
     pub(super) summary: Summary,
-    /// What the scans of `body`, and then those of `exclusive`, ask for
-    /// (`pkg.mono.scans`), which only the stage reads: of each first without
-    /// the syntax nodes, and then those. Empty where none is kept.
-    pub(super) scans: Vec<u8>,
     /// Its exclusive copy, where the summary relies on parameters.
-    pub(super) exclusive: Option<Body>,
+    pub(super) exclusive: Option<B>,
+}
+
+impl<B> Decided<B> {
+    /// Reads one, whose bodies `next` gives in their order: from `r` too in a
+    /// job's result, and beside it in an entry.
+    pub(super) fn read<'r>(
+        r: &mut Reader<'r>,
+        mut next: impl FnMut(&mut Reader<'r>) -> Option<B>,
+    ) -> Option<Self> {
+        let body = next(r)?;
+        let summary = Summary::read(r);
+        let exclusive = if summary.has_copy() {
+            Some(next(r)?)
+        } else {
+            None
+        };
+        Some(Self {
+            body,
+            summary,
+            exclusive,
+        })
+    }
 }
 
 impl Env<'_> {
@@ -148,20 +167,7 @@ impl Env<'_> {
         if status != DONE {
             return Some(Err(self.read_stop(status, r, &[])?.error));
         }
-        let body = self.run.told_body(item, r, told)?;
-        let summary = Summary::read(r);
-        let exclusive = if summary.has_copy() {
-            Some(self.run.told_body(item, r, told)?)
-        } else {
-            None
-        };
-        let scans = r.blob().to_vec();
-        Some(Ok(Decided {
-            body,
-            summary,
-            scans,
-            exclusive,
-        }))
+        Decided::read(r, |r| self.run.told_body(item, r, told)).map(Ok)
     }
 
     /// What the summary of instance `node` says of a call that runs it: all

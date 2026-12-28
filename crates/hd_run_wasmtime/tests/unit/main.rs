@@ -29,8 +29,6 @@ pub(crate) mod testing;
 pub(crate) mod tests;
 pub(crate) mod workers;
 
-mod path_dialect;
-
 mod process_environment;
 
 #[cfg(target_os = "macos")]

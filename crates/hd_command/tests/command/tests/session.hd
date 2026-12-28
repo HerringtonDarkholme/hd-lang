@@ -331,8 +331,10 @@ fn cancelled!(at: Place, port: u16, seen: *Seen) -> void:
     ):
         _ := hd.enter!("_ := (println(\"runs\"), $line)")
         # It is compiled, and soon waits: one that still computed would be
-        # stopped.
+        # stopped. The child first says who it is.
         _ := hd.until!("runs\n")
+        while !at.has!("pid"):
+            sleep!(10ms)
         sleep!(200ms)
         hd.press!("\u{3}")
         ended := hd.until!("restored\n")

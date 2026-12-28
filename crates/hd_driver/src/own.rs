@@ -168,7 +168,7 @@ impl Env<'_> {
     }
 
     /// What the ownership passes make of `members`, whose inlined bodies are
-    /// `bodies`, each with the hash of its owned form; or why they refused it.
+    /// `bodies`; or why they refused it.
     /// `recursive` when they call each other or one calls itself; `counted`
     /// unless a stored component is made again to be compared, which is no
     /// work the build needed. `reads` takes in what the passes read.
@@ -179,13 +179,12 @@ impl Env<'_> {
         mut bodies: Inlined,
         counted: bool,
         reads: &mut Reads,
-    ) -> StageResult<Vec<StageResult<(Decided, Hash128)>>> {
+    ) -> StageResult<Vec<StageResult<Decided>>> {
         let _span = super::phase("collect: own passes");
         let run = self.run;
-        let mut hashes = Vec::with_capacity(members.len());
         let mut given = Vec::with_capacity(members.len());
         for &n in members {
-            let (form, hash) = bodies.remove(&n).ok_or_else(no_body)?;
+            let form = bodies.remove(&n).ok_or_else(no_body)?;
             let body = self.inlined_body(n, form, counted).ok_or_else(no_body)?;
             if counted {
                 run.count_owned(n);
@@ -193,7 +192,6 @@ impl Env<'_> {
             #[cfg(feature = "testing")]
             test_hooks::observe_call_effects(self, &body)?;
             let writes = (self.told_of(n, Kind::Memory, reads)).is_none_or(|w| !w.is_empty());
-            hashes.push(after_passes(hash));
             given.push(Member {
                 silent: run.summarizes() && !writes,
                 body,
@@ -211,8 +209,7 @@ impl Env<'_> {
             counters.elaborated_verified += copied + owned.count();
         }
         drop(counters);
-        let made = made.into_iter().zip(hashes);
-        Ok(made.map(|(d, hash)| Ok((d?, hash))).collect())
+        Ok(made)
     }
 
     /// Whether what the summary of instance `node` says is final: it has none,
@@ -230,26 +227,18 @@ impl Env<'_> {
     }
 }
 
-/// The hash of the owned form of an inlined body with hash `inlined`.
-fn after_passes(inlined: Hash128) -> Hash128 {
-    let mut k = StableHasher::new("own-passes");
-    k.hash(inlined);
-    k.finish()
-}
-
 fn no_body() -> NotImplemented {
     // ruled out: a job gives a result for each body.
     NotImplemented::bug(Stage::Collect, "the passes gave no body")
 }
 
-/// Each inlined body of a release walk and its hash
-/// ([`Run::owned_bottom_up`]).
-type Inlined = HashMap<Node, (walk::Form, Hash128)>;
+/// Each inlined body of a release walk ([`Run::owned_bottom_up`]).
+type Inlined = HashMap<Node, walk::Form>;
 
 /// What a component's owning gave of one member.
 struct Owned {
     node: Node,
-    /// Its owned form and that one's hash, or why the passes refused it.
+    /// Its owned form, or why the passes refused it.
     made: StageResult<KeptBody>,
 }
 

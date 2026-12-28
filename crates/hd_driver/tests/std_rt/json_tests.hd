@@ -2,7 +2,17 @@
 # names each key's member in text order, skips unknown values once, and
 # lets a syntax error anywhere in the text win over a typed error.
 # The conformance runner adds this file to std as `std.rt_tests.json_tests`.
-use std.encoding.json.{decode, encode, encode_pretty, parse, Json, JsonError}
+use std.encoding.json.{
+    decode,
+    encode,
+    encode_pretty,
+    from_json,
+    parse,
+    Json,
+    JsonError,
+    JsonObject,
+    Number,
+}
 use std.encoding.{Deserialize, Deserializer, Serialize}
 
 @derive(Serialize)
@@ -97,6 +107,18 @@ fn depth_of(node: &Node) -> i32:
     if node.kids.len() == 0:
         return +0
     1 + depth_of(&node.kids[0])
+
+# Reads the first item of what may be an object.
+struct FirstItem:
+    value: i32
+
+impl Deserialize for FirstItem:
+    fn deserialize[R < Deserializer](input: &mut R) -> Result[FirstItem, R::Error]:
+        input.begin_map()?
+        if input.next_item()?:
+            .Ok(FirstItem { value: i32::deserialize(input)? })
+        else:
+            .Ok(FirstItem { value: 0 })
 
 tests:
     use std.testing.{assert, it}
@@ -193,10 +215,8 @@ tests:
     it("steps over unknown keys that hold nested values"):
         text := "{\"skip\":[{\"a\":[1,[2,{\"b\":\"]}\"}]]}],\"id\":3,\"more\":{\"x\":{\"y\":[[],{}]}},\"name\":\"q\",\"at\":{\"z\":[1],\"x\":4,\"y\":5},\"tags\":[]}"
         assert(
-            (
-                decode::[Row](text)
-                == .Ok(Row { id: 3, name: "q", at: Point { x: 4, y: 5 }, tags: [] })
-            ),
+            decode::[Row](text)
+            == .Ok(Row { id: 3, name: "q", at: Point { x: 4, y: 5 }, tags: [] }),
             "unknown members skipped",
         )
 
@@ -246,7 +266,10 @@ tests:
     it("names keys of a wide record by scan, then by its name table, escaped or not"):
         # Reversed keys miss every guess: the first 64 misses of a decode
         # scan the members, later ones use the type's name table.
-        names := ["a0", "a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8", "a9", "b0", "b1", "b2", "b3", "b4", "b5", "b6", "b7"]
+        names := [
+            "a0", "a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8", "a9", "b0", "b1", "b2", "b3",
+            "b4", "b5", "b6", "b7",
+        ]
         let mut objects: List[string] = []
         for row in 0..8:
             let mut parts: List[string] = []
@@ -261,7 +284,10 @@ tests:
         match decode::[List[Wide]]("[" + objects.join(",") + "]"):
             .Ok(rows) =>
                 assert(rows.len() == 8, "every row")
-                assert(rows[7].a1 == 701 && rows[7].b7 == 717 && rows[0].a0 == 0, "every member found")
+                assert(
+                    rows[7].a1 == 701 && rows[7].b7 == 717 && rows[0].a0 == 0,
+                    "every member found",
+                )
                 assert(rows[2].a1 == 201 && rows[5].a1 == 501, "escaped keys found")
             .Err(error) => assert(false, "wide rows failed: $error")
 
@@ -282,10 +308,8 @@ tests:
             "[{\"id\":1,\"name\":\"a\",\"at\":{\"x\":1,\"y\":2},\"tags\":[]},{\"at\":{\"y\":\"no\",\"x\":1},\"id\":2,\"name\":\"b\",\"tags\":[]}]",
         )
         assert(
-            (
-                found == .Err(JsonError.WrongType("\$[1].at.x", "i64"))
-                || found == .Err(JsonError.WrongType("\$[1].at.y", "i64"))
-            ),
+            found == .Err(JsonError.WrongType("\$[1].at.x", "i64"))
+            || found == .Err(JsonError.WrongType("\$[1].at.y", "i64")),
             "path of the bad member",
         )
         missing := decode::[Row]("{\"id\":1,\"at\":{\"x\":1,\"y\":2},\"tags\":[]}")
@@ -312,3 +336,24 @@ tests:
         match decode::[Guarded]("{\"value\":1,\"more\":[2]}"):
             .Ok(found) => assert(found.value == 1, "valid text keeps the value")
             .Err(error) => panic("valid text rejected: $error")
+
+    it("keeps the order of the members when one goes and another comes"):
+        let mut object = JsonObject::new()
+        for index in 0..8usize:
+            object.set("k$index", Json.Number(Number::from_u64(u64(index))))
+        _ := object.remove("k3")
+        object.set("last", Json.Bool(true))
+        assert_equal(object.len(), 8)
+        assert_equal(object.keys(), ["k0", "k1", "k2", "k4", "k5", "k6", "k7", "last"])
+        assert_equal(object.get("last"), .Some(Json.Bool(true)))
+        object.set("k0", Json.Null)
+        assert_equal(object.keys()[0], "k0")
+
+    it("counts the place of a wrong value without the members that are gone"):
+        let mut fields = JsonObject::new()
+        fields.set("deleted", Json.Null)
+        fields.set("bad", Json.Text("bad"))
+        _ := fields.remove("deleted")
+        match from_json::[FirstItem](Json.Object(fields)):
+            .Err(.WrongType(path, _)) => assert_equal(path, "$[0]")
+            _ => panic("expected an error at the first member")
