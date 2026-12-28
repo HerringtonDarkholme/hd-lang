@@ -413,6 +413,7 @@ phicopyref(Fn *fn, Blk *b, Phi *p)
 	 * dominating jnz arg */
 	d = b->idom;
 	if (p->narg != 2
+	|| p->cls != Kw
 	|| d->jmp.type != Jjnz
 	|| !isw1(fn, d->jmp.arg))
 		return R;

@@ -128,6 +128,7 @@ phihash(Phi *p)
 	h = 0;
 	for (n=0; n<p->narg; n++)
 		h += (rhash(p->arg[n]) + 1) * (2*p->blk[n]->id + 0x9e3779b1);
+	h += p->cls;
 	return h ^ h >> 15;
 }
 
@@ -138,6 +139,8 @@ phieq(Phi *pa, Phi *pb)
 	uint n;
 
 	assert(pa->narg == pb->narg);
+	if (pa->cls != pb->cls)
+		return 0; /* constants have no class: a float's bits may be equal */
 	for (n=0; n<pa->narg; n++) {
 		if (pa->blk[n] == pb->blk[n])
 			r = pb->arg[n];
