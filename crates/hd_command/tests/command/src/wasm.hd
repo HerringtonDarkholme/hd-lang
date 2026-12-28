@@ -376,7 +376,6 @@ fn constant(value: usize) -> List[u8]:
     [bytes..., u8(left)]
 
 ## A function of the host, as a module imports it.
-@derive(Clone)
 pub struct Import:
     ## The trait as `hd:Net`, and the function as `lookup.start`.
     pub from: string

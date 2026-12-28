@@ -20,8 +20,7 @@ pub fn task_threads() -> usize {
 }
 
 /// The threads of the run's map pool this thread maps on, as a graph
-/// thread, or works for, as a map worker; 1 on any other thread. A table
-/// the run's maps share sizes its shards by it (`hd_base::sharded`).
+/// thread, or works for, as a map worker; 1 on any other thread.
 #[must_use]
 pub fn map_width() -> usize {
     #[cfg(feature = "threads")]

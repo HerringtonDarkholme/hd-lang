@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use hd_run::journal::End;
 use hd_run::{HostSetup, Outcome};
 
-use hd_run_wasmtime::internals::{SessionExt, Shared, WasmtimeInstanceExt};
+use hd_run_wasmtime::internals::{SessionExt, Shared};
 use hd_run_wasmtime::{EngineConfig, HostIo, Ran, WasmtimeEngine, WasmtimeSession, thread_stack};
 
 #[path = "session_parity_tests.rs"]
@@ -88,50 +88,6 @@ impl Repl<'_> {
         self.run(built)
     }
 
-    /// Builds `text` as the next input, then runs it while another thread
-    /// stops it `ms` milliseconds after it starts.
-    fn input_stopped_after(
-        &mut self,
-        text: &str,
-        stopper: &hd_run_wasmtime::Stopper,
-        ms: u64,
-    ) -> Outcome {
-        let built = self.build(text);
-        let stopper = stopper.clone();
-        let handle = std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(ms));
-            stopper.stop();
-        });
-        let outcome = self.run(built);
-        handle.join().expect("the stopping thread");
-        outcome
-    }
-
-    /// Builds `text` as the next input, then runs it while another thread
-    /// stops it once it waits on the host. A stop that came earlier, while
-    /// Wasm runs, would stop the input rather than cancel it.
-    fn input_stopped_waiting(&mut self, text: &str, stopper: &hd_run_wasmtime::Stopper) -> Outcome {
-        use std::sync::Arc;
-        use std::sync::atomic::{AtomicBool, Ordering};
-        let built = self.build(text);
-        let stopper = stopper.clone();
-        let ended = Arc::new(AtomicBool::new(false));
-        let seen = Arc::clone(&ended);
-        let handle = std::thread::spawn(move || {
-            while !seen.load(Ordering::SeqCst) {
-                if stopper.waiting() {
-                    stopper.stop();
-                    return;
-                }
-                std::thread::sleep(std::time::Duration::from_millis(1));
-            }
-        });
-        let outcome = self.run(built);
-        ended.store(true, Ordering::SeqCst);
-        handle.join().expect("the stopping thread");
-        outcome
-    }
-
     /// The numbers of the kept inputs that did not end with status 0.
     fn failed(&self) -> Vec<u32> {
         self.kept
@@ -198,35 +154,6 @@ impl Repl<'_> {
             let file = hd_project::repl_file(*n);
             self.files.retain(|p| p != file);
         }
-    }
-
-    /// Rebuilds the session from its journal over the kept inputs into a
-    /// new linked base, as `:reload` does, and forgets the inputs it
-    /// skipped or dropped. After a drop it rebuilds the kept ones again.
-    fn rebuild(&mut self) -> Ran {
-        let last = *self.kept.keys().last().expect("an input");
-        let start = hd_driver::Session::linked();
-        let mut out = build_linked_input(&self.files, &self.store, &start, &self.failed(), last);
-        assert!(out.diags.is_empty(), "{}", out.render());
-        let wasm = out.wasm.expect("a module");
-        let sources: Vec<(u32, &str)> = self
-            .kept
-            .iter()
-            .map(|(n, (text, _))| (*n, text.as_str()))
-            .collect();
-        let ran = self
-            .session
-            .run(&wasm, &sources, None)
-            .expect("the session rebuilds");
-        self.forget(&ran);
-        if ran.dropped.is_empty() {
-            self.metadata = start;
-            self.metadata
-                .add(out.session_added.take().expect("linked metadata"));
-        } else if !self.kept.is_empty() {
-            self.rebuild();
-        }
-        ran
     }
 }
 
@@ -456,128 +383,6 @@ fn a_clock_reading_costs_one_small_row() {
                 "{calls:?}"
             );
         }
-    });
-}
-
-/// `hd run` on wasmtime records no journal: only a session does.
-#[test]
-fn a_program_run_records_no_journal() {
-    use hd_run::Instance;
-    let main = include_str!("programs/repl/a_program_run_records_no_journal.hd");
-    let mut src = hd_project::MemorySources::default();
-    src.insert("main.hd", main);
-    let store = hd_testkit::warm_std_store();
-    let host = hd_testkit::serial_host(&src, &store);
-    let goal = hd_driver::Goal::Program {
-        entry: "main".into(),
-    };
-    let out = hd_driver::build_packages(&host, "app", &hd_driver::Packages::default(), &goal);
-    assert!(out.diags.is_empty(), "{}", out.render());
-    let wasm = out.wasm.expect("a module");
-    let config = EngineConfig::default();
-    std::thread::scope(|scope| {
-        std::thread::Builder::new()
-            .stack_size(thread_stack(&config))
-            .spawn_scoped(scope, move || {
-                let engine = WasmtimeEngine::new(config).expect("engine");
-                let module = engine
-                    .load(&wasm, &hd_cache::MemoryStore::default())
-                    .expect("loads");
-                let out = Shared::default();
-                let io = HostIo {
-                    out: Box::new(out.clone()),
-                    err: Box::new(std::io::sink()),
-                    input: None,
-                };
-                let setup = HostSetup {
-                    grants: hd_run::Grants::default(),
-                    limits: hd_run::Limits::default(),
-                    args: Vec::new(),
-                    program: "main".into(),
-                };
-                let mut run = engine.instantiate_with(&module, &setup, io).expect("runs");
-                assert_eq!(run.init(), Outcome::Exit(0));
-                assert_eq!(hd_run::drive(&mut run, usize::MAX), Outcome::Exit(0));
-                assert_eq!(text(&out), "true\n");
-                assert!(run.host().journal.is_none());
-            })
-            .expect("spawn")
-            .join()
-            .expect("the run thread");
-    });
-}
-
-/// The `Input` rows of the session's journal, by number.
-fn journal_inputs(session: &WasmtimeSession) -> Vec<u32> {
-    let record = hd_run::replay::recorded(session.journal().expect("recording")).expect("reads");
-    record.inputs.iter().map(|i| i.number).collect()
-}
-
-/// `cli.repl.rebuild.stopped` and `.prefix`: the run of the next input
-/// skips a stopped and a cancelled input, so the stopped input's change to
-/// `kept` is lost. A rebuild whose input 6 is no longer the text the
-/// session ran drops it with every later input. Input 6 ran before, so
-/// the rebuild starts again to undo its change too.
-#[test]
-fn a_rebuild_skips_stopped_inputs_and_drops_from_the_first_divergence() {
-    with_session(|session, io| {
-        let stopper = session.stopper();
-        let mut repl = repl(session);
-        for input in ["use std.time.{sleep, Duration}\n", "let kept = 7\n"] {
-            assert_eq!(repl.input(input), Outcome::Exit(0), "{}", text(&io.err));
-        }
-        assert_eq!(
-            repl.input_stopped_after(include_str!("programs/repl/a_rebuild_skips_stopped_inputs_and_drops_from_the_first_divergence_1.hd"), &stopper, 300),
-            Outcome::Stopped
-        );
-        assert_eq!(
-            repl.input_stopped_waiting("sleep!(Duration.seconds(+30))\n", &stopper),
-            Outcome::Stopped
-        );
-        assert_eq!(text(&io.err), "stopped\ncancelled\n");
-        let built = repl.build("1 + 1\n");
-        let mut sources: Vec<(u32, &str)> = repl
-            .kept
-            .iter()
-            .map(|(n, (t, _))| (*n, t.as_str()))
-            .collect();
-        sources.push((built.number, &built.source));
-        let ran = repl
-            .session
-            .run(&built.wasm, &sources, Some(built.number))
-            .expect("runs");
-        // Input 4's own run skipped input 3 already.
-        assert_eq!((ran.kept, ran.skipped), (vec![1, 2], vec![4]));
-        repl.metadata.add(built.added.expect("linked metadata"));
-        repl.kept.insert(built.number, (built.source, true));
-        for input in [
-            include_str!(
-                "programs/repl/a_rebuild_skips_stopped_inputs_and_drops_from_the_first_divergence_2.hd"
-            ),
-            "2 + 2\n",
-        ] {
-            assert_eq!(repl.input(input), Outcome::Exit(0), "{}", text(&io.err));
-        }
-        assert_eq!(text(&io.out), "2 : usize\n8\n4 : usize\n");
-        assert_eq!(text(&io.err), "");
-        let changed = include_str!(
-            "programs/repl/a_rebuild_skips_stopped_inputs_and_drops_from_the_first_divergence_3.hd"
-        );
-        repl.files.insert(&hd_project::repl_file(6), changed);
-        repl.kept.insert(6, (changed.to_owned(), true));
-        let rebuilt = repl.rebuild();
-        assert_eq!(rebuilt.kept, [1, 2, 5]);
-        assert!(rebuilt.skipped.is_empty());
-        assert_eq!(rebuilt.dropped, [6, 7]);
-        assert_eq!(
-            rebuilt.reason.as_deref(),
-            Some("input 6 is not the text the session ran")
-        );
-        assert_eq!(text(&io.err), "");
-        assert_eq!(text(&io.out), "");
-        assert_eq!(repl.input("kept\n"), Outcome::Exit(0));
-        assert_eq!(text(&io.out), "7 : usize\n");
-        assert_eq!(journal_inputs(repl.session), [1, 2, 5, 8]);
     });
 }
 

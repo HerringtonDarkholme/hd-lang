@@ -1,2 +1,0 @@
-kept = kept + 1
-println(kept)

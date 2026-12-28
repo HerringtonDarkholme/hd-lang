@@ -13,7 +13,6 @@ pub mod json;
 pub mod leb;
 pub mod path;
 pub mod process;
-pub mod sharded;
 pub mod sort;
 pub mod stable;
 pub mod stack;

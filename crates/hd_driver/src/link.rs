@@ -26,7 +26,7 @@ use super::own::kept::{KeptBody, Named};
 use super::selfhost::{self, Asked, Crew, StageRunner};
 use super::table_stage::OfLink;
 use super::unit_decls::Decls;
-use super::{CacheSection, CollectOut, Env, Goal, ProgramTables, Run, lock, own, work};
+use super::{CacheSection, CollectOut, Env, Goal, ProgramTables, Run, lock, own};
 
 impl Run<'_> {
     /// `link`: one linear-memory module from collection's output and every
@@ -131,7 +131,6 @@ impl Run<'_> {
                 };
                 own::test_hooks::observe_prices(env, bodies);
             }
-            work::emission();
             let link = Link::new(self, (p, env), (c, chunk), features);
             let made = self.stage(Stage::Link, link.and_then(|link| link.make()))?;
             // A session's build always links: a REPL input over earlier
