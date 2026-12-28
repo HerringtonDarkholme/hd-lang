@@ -414,6 +414,177 @@ selandtest(Blk *b, Ins *lim, Ref arg[2], int k, int c, Fn *fn)
 	return 1;
 }
 
+/* the definition of r in b, if this is its only use */
+static Ins *
+soledef(Ref r, Blk *b, Fn *fn)
+{
+	Tmp *t;
+
+	if (rtype(r) != RTmp || isreg(r))
+		return 0;
+	t = &fn->tmp[r.val];
+	if (t->nuse != 1 || t->ndef != 1 || t->bid != b->id || t->slot != -1)
+		return 0;
+	return t->def;
+}
+
+/* A sum that one lea computes. */
+typedef struct Sum Sum;
+struct Sum {
+	Addr a;
+	int odd; /* the index is this many times a.index: 1, 3, 5 or 9 */
+	int n; /* parts that were taken apart */
+};
+
+/* v is *odd times 1 << *sh, and lea multiplies by *odd */
+static int
+leatimes(int64_t v, int k, int *odd, int *sh)
+{
+	uint64_t u;
+
+	u = k == Kw ? (uint32_t)v : (uint64_t)v;
+	if (u == 0)
+		return 0;
+	for (*sh=0; !(u & 1); ++*sh)
+		u >>= 1;
+	*odd = u;
+	return u == 1 || u == 3 || u == 5 || u == 9;
+}
+
+/* r times odd, which isn't 1 */
+static void
+emittimes(Ref to, int k, Ref r, int odd, Fn *fn)
+{
+	Addr a;
+
+	memset(&a, 0, sizeof a);
+	a.base = a.index = r;
+	a.scale = odd - 1;
+	vgrow(&fn->mem, ++fn->nmem);
+	fn->mem[fn->nmem-1] = a;
+	emit(Oaddr, k, to, MEM(fn->nmem-1), R);
+}
+
+/* Adds r, of class k, to the sum. A part that has no other use is taken
+ * apart. */
+static int
+addpart(Sum *s, Ref r, int k, Blk *b, Fn *fn)
+{
+	Sum s0;
+	Ins *i;
+	int64_t v;
+	int c, odd, sh;
+
+	if (isconbits(fn, r, &v)) {
+		/* the sum of a w needs the low bits only */
+		v = (uint64_t)s->a.offset.bits.i + (uint64_t)v;
+		if (k == Kw)
+			v = (int32_t)v;
+		if (v < INT32_MIN || v > INT32_MAX)
+			return 0;
+		s->a.offset.type = CBits;
+		s->a.offset.bits.i = v;
+		return 1;
+	}
+	if (rtype(r) != RTmp || fn->tmp[r.val].slot != -1)
+		return 0;
+	i = soledef(r, b, fn);
+	if (i && i->cls == k) {
+		s0 = *s;
+		s->n++;
+		c = rtype(i->arg[0]) == RCon;
+		if ((i->op == Omul || (i->op == Oshl && !c)) && req(s->a.index, R)
+		&& rtype(i->arg[c]) == RTmp && fn->tmp[i->arg[c].val].slot == -1
+		&& isconbits(fn, i->arg[!c], &v)) {
+			odd = 1;
+			sh = v;
+			if ((i->op == Oshl || leatimes(v, k, &odd, &sh))
+			&& (odd == 1 ? 1 : 0) <= sh && sh <= 3) {
+				s->a.index = i->arg[c];
+				s->a.scale = 1 << sh;
+				s->odd = odd;
+				return 1;
+			}
+		}
+		if (i->op == Oadd
+		&& addpart(s, i->arg[0], k, b, fn)
+		&& addpart(s, i->arg[1], k, b, fn))
+			return 1;
+		*s = s0;
+	}
+	if (req(s->a.base, R))
+		s->a.base = r;
+	else if (req(s->a.index, R)) {
+		s->a.index = r;
+		s->a.scale = 1;
+	} else
+		return 0;
+	return 1;
+}
+
+/* Makes one lea of a sum that has a scaled index or three parts. The high
+ * bits of a w, which lea drops, don't count in any part of it. */
+static int
+selsum(Ins *i, Blk *b, Fn *fn)
+{
+	Sum s;
+	Ref r;
+
+	if (KBASE(i->cls) != 0 || rtype(i->to) != RTmp)
+		return 0;
+	if (curi < &insb[NIns] && curi->op == Ocopy && req(curi->to, R)
+	&& req(curi->arg[0], i->to))
+		return 0; /* a jump takes the flags */
+	memset(&s, 0, sizeof s);
+	s.a.scale = s.odd = 1;
+	if (!addpart(&s, i->arg[0], i->cls, b, fn)
+	|| !addpart(&s, i->arg[1], i->cls, b, fn) || s.n == 0)
+		return 0;
+	chuse(i->arg[0], -1, fn);
+	chuse(i->arg[1], -1, fn);
+	chuse(s.a.base, +1, fn);
+	chuse(s.a.index, +1, fn);
+	r = s.a.index;
+	if (s.odd != 1) {
+		s.a.index = newtmp("isel", i->cls, fn);
+		chuse(r, +1, fn);
+	}
+	vgrow(&fn->mem, ++fn->nmem);
+	fn->mem[fn->nmem-1] = s.a;
+	emit(Oaddr, i->cls, i->to, MEM(fn->nmem-1), R);
+	if (s.odd != 1)
+		emittimes(s.a.index, i->cls, r, s.odd, fn);
+	return 1;
+}
+
+/* A multiplication by a power of 2, or by 3, 5 or 9 times one, takes
+ * shifts and sums, which are faster. */
+static int
+selmul(Ins *i, Fn *fn)
+{
+	Ref r;
+	int64_t v;
+	int n, odd, sh;
+
+	n = rtype(i->arg[0]) == RCon;
+	if (KBASE(i->cls) != 0 || rtype(i->arg[n]) != RTmp
+	|| fn->tmp[i->arg[n].val].slot != -1
+	|| !isconbits(fn, i->arg[!n], &v) || !leatimes(v, i->cls, &odd, &sh))
+		return 0;
+	r = i->arg[n];
+	if (odd != 1) {
+		r = sh ? newtmp("isel", i->cls, fn) : i->to;
+		chuse(i->arg[n], +1, fn);
+	}
+	if (sh)
+		emit(Oshl, i->cls, i->to, r, getcon(sh, fn));
+	else if (odd == 1)
+		emit(Ocopy, i->cls, i->to, r, R);
+	if (odd != 1)
+		emittimes(r, i->cls, i->arg[n], odd, fn);
+	return 1;
+}
+
 static void
 sel(Ins i, Blk *b, Ins *ip, AddrNums *tn, Fn *fn)
 {
@@ -737,16 +908,24 @@ sel(Ins i, Blk *b, Ins *ip, AddrNums *tn, Fn *fn)
 			i.op = Oadd;
 			v = -(uint64_t)fn->con[i.arg[1].val].bits.i;
 			i.arg[1] = getcon(k == Kw ? (int32_t)v : v, fn);
+			if (selsum(&i, b, fn))
+				break;
 		}
+		goto Emit;
+	case Oadd:
+		if (selsum(&i, b, fn))
+			break;
+		goto Emit;
+	case Omul:
+		if (selmul(&i, fn))
+			break;
 		goto Emit;
 	case Odbgloc:
 	case Ocall:
 	case Osalloc:
 	case Ocopy:
-	case Oadd:
 	case Oneg:
 	case Obswap:
-	case Omul:
 	case Oand:
 	case Oor:
 	case Oxor:
@@ -1194,6 +1373,10 @@ anumber(AddrNums *tn, Blk *b, Fn *fn)
 		if (rtype(i->to) != RTmp)
 			continue;
 		n = touch(tn, i->to.val);
+		if (i->cls == Kw)
+			/* its sum wraps at 32 bits, and that of an
+			 * address does not: see selsum() */
+			continue;
 		n->l = i->arg[0];
 		n->r = i->arg[1];
 		op = i->op;
