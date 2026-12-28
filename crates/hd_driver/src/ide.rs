@@ -182,7 +182,7 @@ impl Run<'_> {
     /// sources, read by this run or not. Cost: the modules, and the marks of
     /// the interfaces the run has.
     fn module_lines(&self) -> String {
-        let names = self.names();
+        let names = &self.paths;
         let marked: hd_base::HashSet<_> = (self.table.units.iter())
             .filter_map(|unit| self.iface_of(unit.id))
             .flat_map(|iface| iface.deprecated())

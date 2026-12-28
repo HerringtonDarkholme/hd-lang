@@ -1,7 +1,7 @@
 //! Shared native std fixture loaded from the same manifest as the CLI, and a
 //! small std of a test's own.
 use hd_base::Hash128;
-use hd_cache::{CacheStore, EntryKind, MemoryStore, OverlayStore};
+use hd_cache::{CacheStore, EntryKind, MemoryStore};
 use hd_project::{MemorySources, SourceSet};
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
@@ -97,6 +97,49 @@ impl CacheStore for StdEntries<'_> {
     }
     fn touch(&self, kind: EntryKind, key: &Hash128) {
         self.0.touch(kind, key);
+    }
+}
+
+/// A test's own store over one that many share: a read looks in its own memory
+/// first and then in the shared store, and a write stays in its memory.
+pub struct OverlayStore<'a> {
+    inner: &'a dyn CacheStore,
+    memory: MemoryStore,
+}
+
+impl<'a> OverlayStore<'a> {
+    #[must_use]
+    pub fn new(inner: &'a dyn CacheStore) -> Self {
+        Self {
+            inner,
+            memory: MemoryStore::default(),
+        }
+    }
+    /// The entries written so far.
+    #[must_use]
+    pub fn memory(&self) -> &MemoryStore {
+        &self.memory
+    }
+}
+
+impl CacheStore for OverlayStore<'_> {
+    fn get(&self, kind: EntryKind, key: &Hash128) -> Option<Arc<[u8]>> {
+        self.memory
+            .get(kind, key)
+            .or_else(|| self.inner.get(kind, key))
+    }
+    fn put(&self, kind: EntryKind, key: &Hash128, bytes: &[u8]) {
+        self.memory.put(kind, key, bytes);
+    }
+    /// Only an entry the inner store holds needs a touch; a memory entry
+    /// has no age to refresh.
+    fn touch(&self, kind: EntryKind, key: &Hash128) {
+        if self.memory.get(kind, key).is_none() {
+            self.inner.touch(kind, key);
+        }
+    }
+    fn abandon(&self, kind: EntryKind, key: &Hash128) {
+        self.inner.abandon(kind, key);
     }
 }
 

@@ -1,5 +1,6 @@
 //! The one parse of each file of a run, which the file's skim, its module's
-//! parse and each unit's build need, whichever asks first.
+//! parse and each unit's build need, whichever asks first, and what Rust reads
+//! of a text ([`TextFacts`]).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -7,7 +8,40 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use hd_base::syntax::columns::File;
 use hd_base::{NotImplemented, Stage};
 
-pub use hd_base::syntax::FileSkim;
+use hd_base::Hash128;
+use hd_base::wire::Reader;
+
+/// What Rust reads of a module's text, which the front stage takes from the
+/// file's skim (`Skim.write` of `selfhost/src/modules/skims.hd`).
+pub(crate) struct TextFacts {
+    pub source_hash: Hash128,
+    /// The answer to `lines M`: the text's length, and the start of each code
+    /// line, a line on which a token or a documentation comment starts.
+    pub code_lines: Vec<u8>,
+    /// How many code lines it has, and the LF line, from 0, that each starts:
+    /// what a frame's line in a `check` entry is relative to, so positions read
+    /// no text.
+    pub code_line_numbers: Arc<[u8]>,
+    /// Whether it may declare a host trait.
+    pub host_marker: bool,
+    /// Whether it has a `pub` entry point.
+    pub public_main: bool,
+    /// The offset of each newline, in a text that may register a test case.
+    pub newlines: Option<Vec<u32>>,
+}
+
+impl TextFacts {
+    pub(crate) fn read(r: &mut Reader<'_>) -> TextFacts {
+        TextFacts {
+            source_hash: r.hash(),
+            code_lines: r.blob().to_vec(),
+            code_line_numbers: r.blob().into(),
+            host_marker: r.u8() != 0,
+            public_main: r.u8() != 0,
+            newlines: (r.u8() != 0).then(|| (0..r.count()).map(|_| r.u32()).collect()),
+        }
+    }
+}
 
 /// Where the one parse of a module's file is in a run ([`FileSkims::file`]).
 /// The run keeps it as bytes until no job of the module's unit is left, since

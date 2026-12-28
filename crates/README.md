@@ -276,9 +276,8 @@ An entry with no source instruction keeps line 0 rather than inventing a line.
 Every test build asks for the same features of the crates it shares with
 the others, so cargo keeps one copy of each and an edit compiles it once.
 Cargo turns on what the packages named by `-p` ask for. A crate with other
-features, or above one with other features, is another copy: a test of
-hd_driver and then one of hd_command used to compile hd_base and every
-crate above it twice.
+features, or above one with other features, is another copy, which compiles
+hd_base and every crate above it twice.
 
 `hd_features` asks for the union, of the hd crates and of the third-party
 crates below them. `hd_testkit`, a dev-dependency of the crates these builds

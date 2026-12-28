@@ -1,6 +1,5 @@
 //! The `lex` stage (`selfhost/src/bin/lex_stage.hd`): what finds a build's
-//! modules and a text's names, what reads documentation
-//! ([`crate::examples`]), and what orders and words a run's diagnostics,
+//! modules and a text's names, what orders and words a run's diagnostics,
 //! and what says where a linked module's code stands.
 
 use std::sync::{Mutex, PoisonError};
@@ -26,17 +25,6 @@ impl Texts {
             start,
             running: Mutex::new(None),
         }
-    }
-
-    /// The answer to `job`, one of documentation, whose requests `ask`
-    /// answers.
-    #[cfg(feature = "testing")]
-    pub(crate) fn answer(
-        &self,
-        job: &[u8],
-        ask: &mut dyn FnMut(&[u8]) -> Vec<u8>,
-    ) -> Result<Vec<u8>, String> {
-        self.one(job, b'd', ask)
     }
 
     /// The answer to `job`, about a build's modules

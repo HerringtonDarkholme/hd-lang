@@ -193,14 +193,17 @@ impl Plan:
             return .Ok(())
         let (main, module) = self.cases[0]
         if module == NONE:
-            return .Err(.NoEntry)
+            return .Err(.NoEntry(main, false))
         let root = if env.has_body(main): main else: NONE
+        # `module.entry.private-main`.
+        if (self.goal == .Main || self.goal == .Scenario) && !self.public && root != NONE:
+            return .Err(.NoEntry(main, true))
         if self.goal != .Tests && (!self.public || root == NONE):
             if self.goal != .Inputs:
                 self.goal = .Script
             root = self.modules[usize(module)].init
         if root == NONE:
-            return .Err(.NoEntry)
+            return .Err(.NoEntry(main, false))
         self.cases[0] = (root, module)
         .Ok(())
 
@@ -894,7 +897,7 @@ tests:
         assert_equal(names(before), [(80, true), (100, true), (81, true)])
         assert(run(cycle([]), Known {}).is_err())
 
-    it("runs the script of a program with no public main, and refuses one with neither"):
+    it("runs the script of a program with no main, and refuses a private one and none"):
         known := fn(bodies: List[u32]) -> Known:
             Known { bodies: {for def in bodies => def: box(Body { item: def, kind: KIND_FN })} }
         choose := fn(goal: Goal, public: bool, bodies: List[u32]) -> (Goal, u32)?:
@@ -904,13 +907,17 @@ tests:
             if !bodies.contains(&101):
                 main.modules[1].init = NONE
             main.cases = [(50, 1)]
+            refuses := !public && bodies.contains(&50)
             let env: *dyn ProgramEnv = table_env(box(Paths::new()), &[], known(bodies))
             match main.choose(env):
                 .Ok(_) => .Some((main.goal, main.cases[0]._0))
-                .Err(.NoEntry) => .None
+                .Err(.NoEntry(_, private)) =>
+                    assert_equal(private, refuses)
+                    .None
                 .Err(_) => panic("another stop")
         assert_equal(choose(.Main, true, [50, 101]), .Some((.Main, 50)))
-        assert_equal(choose(.Main, false, [50, 101]), .Some((.Script, 101)))
+        assert_equal(choose(.Main, false, [50, 101]), .None)
+        assert_equal(choose(.Main, false, [101]), .Some((.Script, 101)))
         assert_equal(choose(.Scenario, true, [101]), .Some((.Script, 101)))
         assert_equal(choose(.Script, true, [50]), .Some((.Script, 50)))
         assert_equal(choose(.Tests, true, []), .None)

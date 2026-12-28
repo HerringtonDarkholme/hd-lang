@@ -149,7 +149,7 @@ tests:
             identity: "app",
             files: [for (file, _) in &files => file],
         }
-        t := discover([package], fn(parts: &List[string]): parts.clone())
+        t := discover([package])
         let mut uses: Map[string, string] = {}
         for (file, used) in &files:
             uses[file] = used

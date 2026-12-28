@@ -3,30 +3,24 @@
 # lexing a short text.
 #
 # It asks for its next job: a text, then one byte that says what to give of
-# it. `d` is the documentation of source files (`pkg.doc.example_job`), whose
-# text is a job of fields and column 1 the answer; during it the stage asks
-# `include PATH`, and an answer is `+` and the file's text or `-` and why it
-# cannot be read. `m` is about the files of one package
+# it. `m` is about the files of one package
 # (`pkg.modules.job`): the text is a job of its own, during which the stage
 # asks more, and column 1 the answer. `r` is the diagnostics of a run
 # (`pkg.diag.settled`), whose order and reports are column 1. `p` is a linked
 # module, of which the stage says where its code stands in the sources
 # (`pkg.diag.frames`). An empty job ends it.
 #
-# Cost: one lex of each text, one parse of each doc test, one pass over the
+# Cost: one lex of each text, one pass over the
 # files of a package, and one call per answer. Nothing stays between jobs.
 use pkg.diag.frames.placed
 use pkg.diag.settled.settled
-use pkg.doc.example_job.answer_examples
 use pkg.host.Compiler
 use pkg.modules.job.answer_modules
 
-# The bytes `d`, `m`, `r`, `p` and `+`.
-let DOCUMENTATION: u8 = 0x64
+# The bytes `m`, `r` and `p`.
 let MODULES: u8 = 0x6D
 let REPORTS: u8 = 0x72
 let PLACES: u8 = 0x70
-let READ: u8 = 0x2B
 
 pub fn main() -> void $ Compiler:
     let compiler: *mut dyn Compiler = $.use(Compiler)
@@ -35,8 +29,6 @@ pub fn main() -> void $ Compiler:
         ask := fn(request: &List[u8]) -> List[u8]: asked(compiler, request)
         answer := match job.pop():
             .None => return
-            .Some(what) if what == DOCUMENTATION =>
-                answer_examples(job, fn(path): included(compiler, path))
             .Some(what) if what == MODULES =>
                 answer_modules(job, fn(request): asked(compiler, &request.to_utf8()))
             .Some(what) if what == REPORTS => settled(job, ask)
@@ -49,9 +41,3 @@ fn asked(compiler: *mut dyn Compiler, request: &List[u8]) -> List[u8]:
     let mut found = List::filled(compiler.ask(request), u8(0))
     compiler.answer(&mut found)
     found
-
-# The text of the file at `path`, or why it cannot be read.
-fn included(compiler: *mut dyn Compiler, path: string) -> Result[string, string]:
-    found := asked(compiler, &"include $path".to_utf8())
-    text := string::from_utf8_lossy(found.slice(1, found.len()))
-    if found[0] == READ: .Ok(text) else: .Err(text)

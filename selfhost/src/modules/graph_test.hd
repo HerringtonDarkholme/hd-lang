@@ -1,6 +1,7 @@
 ## Tests of discovery, the module graph, its loops and the walks over it, on
 ## packages given as paths and `use` lines.
 use std.testing.it_each
+use std.convert.TryFrom
 use pkg.modules.graph.{Graph, build}
 use pkg.modules.loops.{Loop, Source, loops}
 use pkg.modules.packages.{package_cycles, shown_roots}
@@ -23,16 +24,8 @@ type File = (string, string)
 fn package(name: string, files: &List[File]) -> Package:
     Package { name, identity: name, files: [for (path, _) in files => path] }
 
-# Stands for the host's conversion: enough of Unicode for these tests.
-fn cased(parts: &List[string]) -> List[string]:
-    [for part in parts => part.to_ascii_lowercase()
-        .replace("ß", "ss")
-        .replace("É", "é")
-        .replace("ſ", "s")
-        .replace("ı", "i")]
-
 fn table(packages: List[Package]) -> Table:
-    discover(packages, cased)
+    discover(packages)
 
 fn alone(files: &List[File]) -> Table:
     table([package("app", files)])
@@ -235,8 +228,8 @@ it("a flat file is found for the module it would be"):
     dep := package("dep", &[("shapes/mod.hd", ""), ("lib.hd", ""), ("src/kept.hd", "")])
     t := table([app, Package { ...dep, library: true }])
     assert_equal([for m in &t.modules => m.path], ["app.lib", "app.main", "app.tools", "dep.kept"])
-    outside := [for (p, k) in &t.outside => "${t.roots[p]} ${t.packages[p].files[k]}"]
-    assert_equal(outside, ["app lib.hd", "dep lib.hd", "dep shapes/mod.hd"])
+    outside := [for (module, file) in &t.outside => "$module $file"]
+    assert_equal(outside, ["app lib.hd", "dep lib.hd", "dep.shapes shapes/mod.hd"])
 
 it("packages of one name have roots of their own"):
     lib := fn(name: string, identity: string, requires: List[(string, usize)]) -> Package:
@@ -492,3 +485,22 @@ it("a walk reaches what a program links"):
     linked := reached_from(&files, "app.a", .File)
     assert_equal(linked, ["app.a", "app.b", "app.helper", "app", "app.tax"])
     assert(!reached_from(&files, "app.a", .Build).contains(&"app.helper"))
+
+# No character past these has another case.
+it("the lowercase and the uppercase of each character name its module"):
+    let mut files: List[File] = []
+    let variants: usize = 0
+    for code in u32(0x80)..0x20000:
+        let .Ok(c) = char::try_from(code) else:
+            continue
+        let mut forms = ["$c", c.to_lowercase(), c.to_uppercase()]
+        forms.sort()
+        forms.dedup()
+        if forms.len() > 1:
+            variants += forms.len() - 1
+            files.extend([for form in forms => ("src/d$code/$form.hd", "")])
+    assert(variants > 2_000, "$variants")
+    found := table([package("app", &files)])
+    assert_equal(found.modules.len(), files.len())
+    same := found.problems.iter().filter(fn(p): p.code == "duplicate-module-name").count()
+    assert_equal(same, variants)

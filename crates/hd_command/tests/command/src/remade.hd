@@ -33,6 +33,16 @@ impl Made:
     pub fn count(&self, what: string) -> usize:
         self.counts.get(&what).copied().unwrap_or(0)
 
+    ## What a failed test says of the entries that the build looked for in vain, and of
+    ## the units that it took.
+    pub fn missed(&self) -> string:
+        let mut found = [for (what, n) in self.counts.iter() if (
+            what.starts_with("miss ")
+            || what == "units_reused"
+        ) => "$what $n"]
+        found.sort()
+        "${found.join(", ")}; units ${debug(&self.units)}"
+
     ## The units of the package itself.
     pub fn own_units(&self) -> List[string]:
         own(&self.units)

@@ -27,9 +27,10 @@ pub struct Edits:
     ## found once (`module.init.constant`).
     pub step: (u32, u32, u32)? = .None
 
-## Which edits a driver's answer has, a bit each.
+## What a driver's answer says of a body, a bit each: it is of a fetched package;
+## the build is checked, which changes a few bodies of std; it is one step.
 pub let FOREIGN: u8 = 1
-pub let INSTEAD: u8 = 2
+pub let CHECKED: u8 = 2
 pub let STEP: u8 = 4
 
 impl Edits:

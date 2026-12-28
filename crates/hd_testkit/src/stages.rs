@@ -32,7 +32,7 @@ pub struct Program {
     pub text: String,
     pub files: Vec<(String, String)>,
     pub profile: Option<Vec<String>>,
-    pub manifest: String,
+    host: Option<hd_project::HostDeclarations>,
     pub repl: Option<u32>,
     pub fuel: Option<u64>,
     pub main: String,

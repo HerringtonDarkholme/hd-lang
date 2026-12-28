@@ -41,7 +41,16 @@ use pkg.mono.plan.BodyPlan
 use pkg.mono.program.Collected
 use pkg.mono.remote.{interface, served, type_number}
 use pkg.mono.rows.open_row
-use pkg.mono.std_items.{Printed, StdItems, absolute, bridge, crosses_by, dotted, std_items}
+use pkg.mono.std_items.{
+    Printed,
+    StdItems,
+    absolute,
+    bridge,
+    crosses_by,
+    dotted,
+    prelude_items,
+    std_items,
+}
 use pkg.mono.scanning.Scanning
 use pkg.mono.scans.{Scanned, read_scans}
 use pkg.mono.trace.Trace
@@ -186,18 +195,10 @@ fn omitted(b: &Body, into: &mut List[Item]) -> void:
                 .Some(def) => into.push((def, EMPTY_LIST))
                 .None => pass
 
-# What the prelude names, each with its name; whether the build is checked, and
-# whether it reports; its packages, the root
+# Whether the build is checked, and whether it reports; its packages, the root
 # first, each by the root of its modules' paths and its manifest's name; whether
 # the root is one file.
-fn read_start(r: &mut Reader, t: &Tables, paths: &mut Paths) -> Start:
-    # The first that names a declaration is its name.
-    let mut prelude: Map[u32, string] = {}
-    for _ in 0..r.count():
-        def := def_at(r, t)
-        name := r.str()
-        if !prelude.contains_key(&def):
-            prelude[def] = name
+fn read_start(r: &mut Reader, paths: &mut Paths) -> Start:
     checked := r.u8() != 0
     report := r.u8() != 0
     let mut printed = Printed {}
@@ -211,7 +212,7 @@ fn read_start(r: &mut Reader, t: &Tables, paths: &mut Paths) -> Start:
             printed.packages[path] = ident
     if r.u8() != 0:
         printed.single = root
-    Start { std: std_items(paths), prelude, checked, report, root, printed }
+    Start { std: std_items(paths), prelude: prelude_items(paths), checked, report, root, printed }
 
 ## The program `build`'s driver answers for, or `.None` where it did not say
 ## what a collection starts from.
@@ -222,11 +223,11 @@ pub fn asked(
     scanning: (*Scanning)?,
 ) -> Asked?:
     let (mut r, _) = build.ask("start", &table_writer(), &[])
-    let .Some(tables) = build.read(&mut r) else:
+    if build.read(&mut r).is_none():
         build.decline("what a collection starts from")
         return .None
     let mut paths = build.paths
-    start := read_start(&mut r, &tables, &mut *paths)
+    start := read_start(&mut r, &mut *paths)
     if !r.ok():
         build.decline("what a collection starts from")
         return .None

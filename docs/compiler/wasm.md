@@ -1423,7 +1423,7 @@ counted frames in memory 0 (`selfhost/src/emit/susp.hd`, `emit/rt/task.hd`).
   wrapping their elements. Thin-reference counts held by value in a tuple,
   struct or optional member remain borrowed, since variance may make that
   member counted on one side and local on the other
-  (`TypeAnswers.input_mode` of `pkg.program.types`). A noncopy aggregate
+  (`Types.input_mode` of `pkg.program.types`). A noncopy aggregate
   still transfers its native ownership and other owned counts;
   `pkg.emit.boundary` separates those from the borrowed count carrier. Other inputs keep type-selected ownership.
   A cold constructor or fresh entry acquires borrowed inputs'

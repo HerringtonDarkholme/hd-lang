@@ -57,7 +57,7 @@ A warm `hd check` with no change reads the report that it kept
 
 | Stage | Input | Output | Unit | Cached | Key |
 | --- | --- | --- | --- | --- | --- |
-| Skim (header pass) | file bytes | `FileSkim` | file | dependency packages only, in `depfiles` | |
+| Skim (header pass) | file bytes | the skim's bytes | file | dependency packages only, in `depfiles` | |
 | Full parse | file bytes | `TokenBuf`, `GreenTree`, item index | file | a `parse` entry records that a source parses cleanly | `parse_key` |
 | Module graph | use lists of every file | units (strongly connected module groups) in dependency order, `module-cycle` | package | no | |
 | Unit interface | the unit's files, interfaces of used units | `UnitIface`, blob, deep hash, header diagnostics | unit | `iface` | [§5.3](../../crates/hd_cache/DESIGN.md#53-key-composition) |

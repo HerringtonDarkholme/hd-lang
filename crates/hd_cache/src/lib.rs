@@ -7,16 +7,14 @@
 
 use hd_base::{BuildProfile, Hash128, StableHasher};
 
-pub mod flight;
 #[cfg(feature = "disk")]
 mod loose;
 pub mod store;
-pub use flight::{FlightRun, SingleFlight};
 #[cfg(feature = "disk")]
 pub use loose::{LockFile, LooseStore};
 pub use store::{
-    CacheStore, EntryKind, MAX_ENTRY, MemoryStore, OverlayStore, Recent, RecentRun, decode_entry,
-    encode_entry, entry_toolchain,
+    CacheStore, EntryKind, MAX_ENTRY, MemoryStore, Recent, RecentRun, decode_entry, encode_entry,
+    entry_toolchain,
 };
 
 /// The entry layout version (`docs/compiler/data-structures.md` §3.20): part of every

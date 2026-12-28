@@ -17,7 +17,6 @@ use hd_base::wire::{Reader, Writer};
 use hd_base::{Hash128, HashMap, HashSet, Limit, NotImplemented, Stage, StageResult};
 use hd_cache::EntryKind;
 
-use super::collect_stage::Rows;
 use super::collected::Providers;
 use super::opt_answers::Question;
 use super::opt_stage::Message;
@@ -121,7 +120,7 @@ impl Run<'_> {
             #[cfg(feature = "testing")]
             {
                 use super::collected::Instance;
-                let names = self.names();
+                let names = &self.paths;
                 let bodies = || {
                     let bodies = c.collected.bodies(self, p).unwrap_or_default();
                     let body = |of: &Instance| self.kept_body(p, bodies.get(of.body as usize)?);
@@ -152,7 +151,7 @@ impl Run<'_> {
 }
 
 /// The version of the link's job (`pkg.link.program`).
-const JOB: u32 = 3;
+const JOB: u32 = 4;
 
 /// The bits of its flags word.
 mod flags {
@@ -173,7 +172,7 @@ mod flags {
 }
 
 /// The version of a request to the emitter (`pkg.emit.request`).
-const REQUEST_VERSION: u32 = 24;
+const REQUEST_VERSION: u32 = 25;
 
 /// What a question of the job is, in its last byte (`pkg.link.host`).
 const PARTS: u8 = 1;
@@ -314,8 +313,6 @@ impl<'r, 'a> Link<'r, 'a> {
         let mut w = Message::new(&mut told);
         w.u32(JOB);
         w.blob(&settings);
-        self.env
-            .rows(&mut w, |rows: &mut Rows<'_>| rows.def(run.known.result));
         w.u32(self.flags);
         w.u32(u32_of(workers));
         w.hash(self.fingerprint());
@@ -409,8 +406,6 @@ impl<'r, 'a> Link<'r, 'a> {
     fn request(&self, bodies: &[u8], rest: &[u8]) -> StageResult<Vec<u8>> {
         let run = self.run;
         let settings = self.env.opt_settings(false);
-        let mut tables = run.blank();
-        let shims = [run.known.retain_value, run.known.release_value].map(|d| tables.def(d));
         let bodies = bodies.as_chunks::<4>().0;
         let mut held = Writer::default();
         let of = |number: &[u8; 4]| {
@@ -435,10 +430,6 @@ impl<'r, 'a> Link<'r, 'a> {
         let mut w = Writer::default();
         w.u32(REQUEST_VERSION);
         w.blob(&settings);
-        tables.write(&mut w);
-        for row in shims {
-            w.u32(row);
-        }
         w.bytes.extend(held.bytes);
         w.bytes.extend_from_slice(rest);
         w.blob(&self.c.collected.file);
@@ -586,7 +577,7 @@ impl<'r, 'a> Link<'r, 'a> {
         drop(hd_base::trace::span("phase", || {
             format!("link: units emitted {}, reused {reused}", emitted.len())
         }));
-        let names = self.run.names();
+        let names = &self.run.paths;
         let instances = &self.c.collected.instances;
         // A split test program's chunks each report theirs.
         let mut c = lock(&self.run.counters);

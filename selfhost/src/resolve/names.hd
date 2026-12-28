@@ -39,7 +39,7 @@ pub struct Known:
     pub structure: u32
     pub union_type: u32
     pub static_bound: u32
-    ## The owner of every alias body's parameters (`KnownItems::alias_params`).
+    ## The owner of every alias body's parameters.
     pub alias_params: u32
     pub facts: u32
     pub fact_find: u32
@@ -259,8 +259,7 @@ impl Known:
             sealed_by_path,
         }
 
-    ## Whether only the compiler implements the trait `d`
-    ## (`KnownItems::is_sealed`).
+    ## Whether only the compiler implements the trait `d`.
     pub fn is_sealed(&self, d: u32) -> bool:
         (
             d == self.any
@@ -287,12 +286,11 @@ impl Known:
         )
 
     ## [`Known.is_sealed`], the numeric family, or a trait sealed by its
-    ## path (`KnownItems::is_sealed_trait`).
+    ## path.
     pub fn is_sealed_trait(&self, d: u32) -> bool:
         self.is_sealed(d) || d == self.unsigned || self.sealed_by_path.contains(&d)
 
-    ## The declared variance of a collection the language fixes one for
-    ## (`KnownItems::language_variance`).
+    ## The declared variance of a collection the language fixes one for.
     pub fn language_variance(&self, d: u32) -> List[i8]?:
         if d == self.list:
             return .Some([+1])
@@ -318,7 +316,7 @@ impl Known:
         )
 
     ## Whether a blanket implementation may range over the implementers of
-    ## `d` (`KnownItems::blanket_set`): a sealed trait whose implementers
+    ## `d`: a sealed trait whose implementers
     ## std lists or are one signature's function types.
     pub fn is_blanket(&self, d: u32) -> bool:
         (

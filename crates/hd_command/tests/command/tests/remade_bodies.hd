@@ -138,7 +138,10 @@ it("makes a body again that names a deep type without its row", timeout=5minutes
         for kind in [LINK, UNIT, lost...]:
             assert(forge!(apart.given.at.cache, kind) > 0, "no entry of the kind $kind")
         again := apart.build!(plain.clone())
-        assert_equal(again.instances.is_empty(), whole)
+        # The first body that is made again brings its rows back, for the bodies after it.
+        # Which one that is depends on the package's name, by which the walk is ordered.
+        made := [again.bodies.clone()..., again.instances.clone()...]
+        assert_equal(made.is_empty(), whole, debug(&made))
         assert(again.wasm == cold.wasm)
     # One that names the edited struct only below that level is made again too.
     wider := at.edit!([("main", main), ("types", program!("remade/deep_type/wider.hd"))])

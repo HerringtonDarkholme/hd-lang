@@ -76,7 +76,7 @@ front half does. Its jobs, as a trace and the task counts name them:
     job starts, so universes add no wait.
 - **Test-role checks.** A test run uses the ordinary `ModulePrep` task with role `test` for the root
   package's modules. A module's closure is the fold over
-  `Run::module_units(m)`: its own unit, and in the test role also the
+  its own unit, and in the test role also the
   unit of each module its `tests:` block uses, dev dependencies and
   `std.testing` included (crates/hd_cache/DESIGN.md §5.3). The check
   key, the body check and its impl universe all read it, so a `tests:`

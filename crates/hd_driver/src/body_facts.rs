@@ -1,7 +1,7 @@
 //! What the checker tells of a module's bodies beside them, which its `check`
 //! entry holds after the module's flow (`selfhost/src/check/kept.hd`).
 
-use crate::iface::Names;
+use crate::paths::PathTable;
 use crate::tables::Tables;
 use hd_base::wire::Reader;
 use hd_base::{DefId, Hash128, HashMap, HashSet, SliceSort};
@@ -28,10 +28,10 @@ impl BodyFacts {
     /// one that does not read.
     ///
     /// cost: linear in what they tell.
-    pub(crate) fn read(bytes: &[u8], names: &Names<'_>) -> BodyFacts {
-        let mut out = Self::rows(bytes, names).unwrap_or_default();
+    pub(crate) fn read(bytes: &[u8], paths: &PathTable) -> BodyFacts {
+        let mut out = Self::rows(bytes, paths).unwrap_or_default();
         let mut paths: Vec<Hash128> = (out.constants.0.iter())
-            .map(|&d| names.path_hash(d))
+            .map(|&d| paths.path_hash(d))
             .collect();
         paths.sort_stable_by_key(|h| h.0);
         let mut h = hd_base::StableHasher::new("module-constants");
@@ -43,7 +43,7 @@ impl BodyFacts {
         out
     }
 
-    fn rows(bytes: &[u8], names: &Names<'_>) -> Option<BodyFacts> {
+    fn rows(bytes: &[u8], paths: &PathTable) -> Option<BodyFacts> {
         let mut out = BodyFacts::default();
         if bytes.is_empty() {
             return Some(out);
@@ -55,7 +55,7 @@ impl BodyFacts {
             r.u32();
         }
         r.blob();
-        let t = Tables::read(&mut r, names.paths)?;
+        let t = Tables::read(&mut r, paths)?;
         for _ in 0..r.count() {
             out.constants.0.insert(t.def(r.u32())?);
         }
@@ -63,20 +63,20 @@ impl BodyFacts {
         if r.at_end() {
             return Some(out);
         }
-        let t = Tables::read(&mut r, names.paths)?;
+        let t = Tables::read(&mut r, paths)?;
         for _ in 0..r.count() {
             let (def, param) = (t.def(r.u32())?, r.u32());
-            out.returned.insert(names.path_hash(def), param);
+            out.returned.insert(paths.path_hash(def), param);
         }
         for _ in 0..r.count() {
-            out.guards.insert(names.path_hash(t.def(r.u32())?));
+            out.guards.insert(paths.path_hash(t.def(r.u32())?));
         }
         for _ in 0..r.count() {
             let (def, caller) = (t.def(r.u32())?, t.def(r.u32())?);
-            out.callers.insert(names.path_hash(def), caller);
+            out.callers.insert(paths.path_hash(def), caller);
         }
         for _ in 0..r.count() {
-            out.awaits.insert(names.path_hash(t.def(r.u32())?));
+            out.awaits.insert(paths.path_hash(t.def(r.u32())?));
         }
         (r.ok() && r.at_end()).then_some(out)
     }

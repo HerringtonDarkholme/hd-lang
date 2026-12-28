@@ -259,9 +259,7 @@ pub(crate) fn program_glue() -> Result<String, String> {
         mark_used(&path);
         return Ok(glue);
     }
-    let artifacts = hd_driver::host_artifacts(hd_stages::HD)?;
-    let artifacts = artifacts.ok_or("the program `hd` has no host trait")?;
-    let glue = crate::host_text::javascript(&artifacts)?;
+    let glue = crate::host_text::javascript(hd_stages::HD)?;
     keep(|dir| {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         crate::publish(&dir.join(&name), glue.as_bytes())

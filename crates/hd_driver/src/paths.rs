@@ -14,6 +14,9 @@ use hd_base::{
     AppendVec, DefId, FixedState, Hash128, HashMap, HashTable, PathId, StableHasher, Symbol, UnitId,
 };
 
+/// The module of the property engine ([`crate::Goal::Engine`]).
+pub(crate) const ENGINE_MODULE: &str = "std.testing.engine";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum PathKind {
@@ -159,13 +162,40 @@ impl PathTable {
         PathId::from_raw(row)
     }
 
-    /// Interns a dotted module path under a package root, then an item.
-    pub fn item(&self, package: &str, module: &str, item: &str) -> DefId {
+    /// The node of a dotted module path (`app.geo.shapes`), whose first
+    /// segment is the package.
+    pub fn module(&self, module: &str) -> PathId {
+        let mut segs = module.split('.');
+        let package = segs.next().unwrap_or("");
         let mut p = self.intern(PathId::NONE, PathKind::Package, package);
-        for seg in module.split('.') {
-            p = self.intern(p, PathKind::Module, seg);
+        for s in segs {
+            p = self.intern(p, PathKind::Module, s);
         }
-        DefId::from_raw(self.intern(p, PathKind::Item, item).raw())
+        p
+    }
+
+    pub fn item(&self, module: &str, name: &str) -> DefId {
+        let of = self.module(module);
+        DefId::from_raw(self.intern(of, PathKind::Item, name).raw())
+    }
+
+    pub fn member(&self, owner: DefId, kind: PathKind, name: &str) -> DefId {
+        DefId::from_raw(self.intern(PathId::from_raw(owner.raw()), kind, name).raw())
+    }
+
+    /// The node of the module that declares `d`: its nearest module or
+    /// package ancestor.
+    pub fn module_node(&self, d: DefId) -> PathId {
+        self.def_module(PathId::from_raw(d.raw()))
+    }
+
+    /// The stable path of an item, for messages and relocations.
+    pub fn path(&self, d: DefId) -> String {
+        self.display(PathId::from_raw(d.raw())).to_string()
+    }
+
+    pub fn path_hash(&self, d: DefId) -> Hash128 {
+        self.hash(PathId::from_raw(d.raw()))
     }
 
     #[must_use]
@@ -338,16 +368,16 @@ mod tests {
     #[test]
     fn equal_paths_are_one_node_with_a_stable_hash() {
         let t = PathTable::new();
-        let a = t.item("std", "collections.list", "List");
-        let b = t.item("std", "collections.list", "List");
+        let a = t.item("std.collections.list", "List");
+        let b = t.item("std.collections.list", "List");
         assert_eq!(a, b);
-        let c = t.item("std", "collections.map", "List");
+        let c = t.item("std.collections.map", "List");
         assert_ne!(a, c);
         let p = PathId::from_raw(a.raw());
         assert_eq!(t.display(p).to_string(), "std/collections.list/List");
         let t2 = PathTable::new();
         t2.intern(PathId::NONE, PathKind::Package, "other");
-        let a2 = t2.item("std", "collections.list", "List");
+        let a2 = t2.item("std.collections.list", "List");
         assert_eq!(
             t.hash(p),
             t2.hash(PathId::from_raw(a2.raw())),
@@ -409,7 +439,7 @@ mod tests {
                     start.wait();
                     for i in 0..2048 {
                         let name = format!("item{}", (i + worker * 1024) % 2048);
-                        let id = table.item("app", "data", &name);
+                        let id = table.item("app.data", &name);
                         let path = PathId::from_raw(id.raw());
                         assert_eq!(table.display(path).to_string(), format!("app/data/{name}"));
                         assert_eq!(

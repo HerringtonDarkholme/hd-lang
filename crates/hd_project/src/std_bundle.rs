@@ -4,7 +4,6 @@
 //! once; reading validates framing, not hashes.
 
 use hd_base::Hash128;
-use hd_base::syntax::FileSkim;
 use std::ops::Range;
 
 const MAGIC: &[u8; 8] = b"HDSTD\0\0\x01";
@@ -134,10 +133,9 @@ pub fn manifest_identity(bytes: &[u8]) -> Option<(Hash128, Option<&str>)> {
 }
 
 /// A native manifest's directory, each file's metadata given as its byte
-/// range in `bytes` for [`decode_skim`], empty for a document ([`kind_of`]).
-/// Framing is validated here; a skim is decoded only when its reader asks
-/// for it.
-/// cost: O(P+F) for path bytes P and files F; no skim is decoded.
+/// range in `bytes`, empty for a document ([`kind_of`]).
+/// Framing is validated here; a skim is for hd to read.
+/// cost: O(P+F) for path bytes P and files F.
 pub fn decode_manifest(bytes: &[u8]) -> Result<Manifest<'_, Range<usize>>, &'static str> {
     let (hash, mut reader) = header(bytes, *MANIFEST_MAGIC)?;
     version(&mut reader)?;
@@ -152,18 +150,6 @@ pub fn decode_manifest(bytes: &[u8]) -> Result<Manifest<'_, Range<usize>>, &'sta
         return Err("unexpected native std manifest payload");
     }
     Ok(manifest)
-}
-
-/// One file's skim from its manifest metadata bytes (a
-/// [`decode_manifest`] range), so a reader decodes only the skims it uses.
-/// cost: O(metadata bytes) for this file alone.
-pub fn decode_skim(bytes: &[u8]) -> Result<FileSkim, &'static str> {
-    let mut metadata = hd_base::wire::Reader::new(bytes);
-    let skim = FileSkim::read(&mut metadata);
-    if !metadata.ok() || !metadata.at_end() {
-        return Err("invalid std file metadata");
-    }
-    Ok(skim)
 }
 
 /// The identity after `magic`, and a reader of the rest.

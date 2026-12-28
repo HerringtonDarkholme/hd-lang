@@ -1,4 +1,4 @@
-//! The packages stage (`selfhost/src/bin/packages_stage.hd`), which reads and
+//! The packages stage (`selfhost/src/bin/packages_stage.hd`), which loads and
 //! lists packages for the compiler's Rust tests: they have no program `hd` to
 //! do it. This is its client: it gives a job, reads the disk for it, and reads
 //! its answer.
@@ -7,12 +7,10 @@ use std::io::ErrorKind;
 use std::path::Path;
 use std::sync::{Mutex, OnceLock, PoisonError};
 
-use hd_base::{Hash128, HashMap, hash128};
 use hd_stages::Front;
-use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use crate::deps::wire::{Job, Loaded, ManifestError, Read, Targets};
+use crate::deps::wire::Loaded;
 
 type Start = fn() -> Result<Box<dyn Front>, String>;
 
@@ -37,13 +35,20 @@ fn utf8(path: &Path) -> Result<&str, String> {
         .ok_or_else(|| format!("{}: its path is not UTF-8", path.display()))
 }
 
+/// The packages to load, each with every package it reaches.
+#[derive(Serialize)]
+struct Job<'a> {
+    directories: &'a [&'a str],
+    toolchain: &'a str,
+}
+
 /// The stage's answer to `job`, on the instance that serves every job of this
 /// process. Tests count the work of a build, not this
 /// (`hd_base::work::uncounted`).
 ///
 /// cost: the job's own work, and a copy of the job, of its answer and of each
 /// file it reads.
-fn run<T: DeserializeOwned>(job: &Job<'_>) -> Result<T, String> {
+fn run(job: &Job<'_>) -> Result<Loaded, String> {
     static SHARED: Mutex<Option<Box<dyn Front>>> = Mutex::new(None);
     let job = serde_json::to_vec(job).map_err(|e| e.to_string())?;
     let mut shared = SHARED.lock().unwrap_or_else(PoisonError::into_inner);
@@ -63,41 +68,10 @@ fn run<T: DeserializeOwned>(job: &Job<'_>) -> Result<T, String> {
 /// Loads the packages in `directories`, each with every package it reaches.
 pub fn load(directories: &[&Path]) -> Result<Loaded, String> {
     let directories = directories.iter().map(|d| utf8(d));
-    run(&Job::Load {
+    run(&Job {
         directories: &directories.collect::<Result<Vec<_>, _>>()?,
         toolchain: TOOLCHAIN,
     })
-}
-
-/// What a command that starts in the directory `start` with the `-p` flags
-/// `names` works on.
-pub fn targets(start: &Path, names: &[String]) -> Result<Targets, String> {
-    let start = utf8(start)?;
-    run::<Result<_, String>>(&Job::Targets { start, names })?
-}
-
-/// Reads an `hd.toml`. When the stage itself fails, the error says so.
-///
-/// cost: the first call with a text reads it, and each later one copies the
-/// facts.
-pub fn parse_manifest(text: &str) -> Result<Read, ManifestError> {
-    type Known = HashMap<Hash128, Result<Read, ManifestError>>;
-    static KNOWN: Mutex<Option<Known>> = Mutex::new(None);
-    let known = || KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
-    let key = hash128(text.as_bytes());
-    if let Some(read) = known().as_ref().and_then(|known| known.get(&key)) {
-        return read.clone();
-    }
-    let toolchain = TOOLCHAIN;
-    let read = run(&Job::Manifest { text, toolchain }).map_err(|message| ManifestError {
-        message,
-        line: 1,
-        column: 1,
-    })?;
-    known()
-        .get_or_insert_default()
-        .insert(key, Result::clone(&read));
-    read
 }
 
 /// What the stage asks of the disk.

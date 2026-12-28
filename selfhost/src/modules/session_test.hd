@@ -31,10 +31,7 @@ fn kept(files: &List[(string, string)]) -> Kept:
         dev_requires: [],
         files: [for (file, _) in files => file],
     }
-    Kept {
-        texts: {for (file, text) in files => file: text},
-        table: discover([app], fn(parts: &List[string]): parts.clone())
-    }
+    Kept { texts: {for (file, text) in files => file: text}, table: discover([app]) }
 
 fn asked(number: u32) -> Asked:
     Asked { number, from: number, completing: false, failed: Set::new() }

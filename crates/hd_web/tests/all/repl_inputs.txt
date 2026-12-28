@@ -1,0 +1,26 @@
+fn read(n: *mut i32) -> i32: *n
+fn example!():
+    n := box(0)
+    read(n)
+example!()
+---
+use std.testing.assert_equal
+use std.task.{Backoff, apply, retry}
+use std.time.{Clock, ManualClock, Timestamp, ms}
+
+fn lookup!(calls: *mut i32) -> Result[i32, string]:
+    *calls += 1
+    .Err("not found")
+
+fn find!(calls: *mut i32) -> Result[i32, string] $ Clock:
+    policy := retry(Backoff { attempts: 5, initial: 10ms }).when(fn(error: &string): *error == "busy")
+    apply!(policy):
+        lookup!(calls)
+
+fn example!():
+    clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+    calls := box(0)
+    $.with(Clock=clock):
+        assert_equal(find!(calls), .Err("not found"))
+    assert_equal(*calls, 1)
+example!()

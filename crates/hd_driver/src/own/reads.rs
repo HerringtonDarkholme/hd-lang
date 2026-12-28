@@ -274,9 +274,9 @@ impl Env<'_> {
     pub(crate) fn constant_init(&self, def: DefId, reads: &mut Reads) -> Option<DefId> {
         let run = self.run;
         let m = run.item_module(def)?.idx();
-        let names = run.names();
+        let names = &run.paths;
         let path = &run.table.modules[m].path;
-        let init = crate::check::init::default_body_def(&names, names.item(path, "init"), "init");
+        let init = crate::check::init::default_body_def(names, names.item(path, "init"), "init");
         if !self.module_constants(m, init, reads)?.contains(&def) {
             return None;
         }

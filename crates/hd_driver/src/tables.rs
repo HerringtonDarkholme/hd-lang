@@ -5,7 +5,7 @@
 //! is, only hd knows, so the rows of types are stepped over.
 
 use hd_base::wire::{Reader, Writer};
-use hd_base::{DefId, Hash128, HashMap, HashSet, PathId, Symbol};
+use hd_base::{DefId, Hash128, HashMap, HashSet, PathId};
 
 use crate::paths::{PathKind, PathTable};
 use crate::tir::u32_of;
@@ -88,11 +88,10 @@ impl<'a> TableWriter<'a> {
     }
 }
 
-/// The paths and symbols that a blob names, as this run numbers them.
+/// The paths that a blob names, as this run numbers them.
 #[derive(Default, Debug)]
 pub struct Tables {
     pub paths: Vec<PathId>,
-    pub syms: Vec<Symbol>,
 }
 
 impl Tables {
@@ -157,10 +156,8 @@ impl Tables {
             };
             t.paths.push(paths.intern(parent, kind, seg));
         }
-        let count = r.count();
-        t.syms.reserve_exact(count);
-        for _ in 0..count {
-            t.syms.push(paths.symbols.intern(r.str()));
+        for _ in 0..r.count() {
+            r.blob();
         }
         for _ in 0..r.count() {
             r.u8();
@@ -185,11 +182,6 @@ impl Tables {
             return Some(DefId::NONE);
         }
         self.def(row)
-    }
-
-    #[must_use]
-    pub fn sym(&self, row: u32) -> Option<Symbol> {
-        self.syms.get(row as usize).copied()
     }
 }
 
@@ -220,7 +212,7 @@ mod tests {
     }
 
     #[test]
-    fn rows_of_types_are_stepped_over() {
+    fn rows_of_names_and_types_are_stepped_over() {
         let paths = PathTable::new();
         let mut w = Writer::default();
         for word in [1, u32::MAX] {
@@ -246,7 +238,6 @@ mod tests {
         let app = paths.intern(PathId::NONE, PathKind::Package, "app");
         assert_eq!(tables.def(0), Some(DefId::from_raw(app.raw())));
         assert_eq!(tables.def(1), None);
-        assert_eq!(tables.sym(0), Some(paths.symbols.intern("name")));
         let cut = &w.bytes[..w.bytes.len() - 5];
         assert!(Tables::read(&mut Reader::new(cut), &paths).is_none());
     }

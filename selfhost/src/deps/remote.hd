@@ -10,13 +10,12 @@ use pkg.deps.sum.tree_key
 use pkg.deps.tags.{PseudoCommit, pseudo_base, pseudo_commit, pseudo_version, tag_name}
 use pkg.project.version.{HostPath, Version}
 use std.collections.Set
-use std.encoding.Serialize
 use std.fs.{FsRead, stat}
 use std.path.Path
 
 ## Why a version cannot be used: its diagnostic's code, `.None` for what no
 ## rule names, as an unreadable cache, and the message.
-@derive(Serialize, Eq, Debug)
+@derive(Eq, Debug)
 pub struct Failure:
     pub code: string?
     pub message: string

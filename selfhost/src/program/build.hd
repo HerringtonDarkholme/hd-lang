@@ -61,7 +61,7 @@ use pkg.tir.body.{
     PROJ_INDEX,
     PROJ_KIND,
 }
-use pkg.tir.edits.{Edits, FOREIGN, INSTEAD, STEP}
+use pkg.tir.edits.{CHECKED, Edits, FOREIGN, STEP}
 use pkg.tir.opaque.{facts, result_at, reveal}
 use pkg.tir.rechoose.{Chosen}
 use pkg.tir.topo.view
@@ -913,21 +913,22 @@ impl Build:
             .Some(tables) => tables.def_or_none(r.u32()).unwrap_or(NONE)
             .None => NONE
 
-    # A byte, then when it is 1 a checked body: its key, what to change in it
+    # A byte, then when it is 1 the checked body of `def`: its key, what to change in it
     # (`pkg.tir.edits`), and its bytes as the store has them. Its constant
     # vectors are folded (`std-simd.from-fn.constant`) before any pass reads or
     # copies it.
     # Cost: the body's bytes once, and a scan of its calls for one of a fetched
     # package and where the program has `std.simd`.
-    fn hashed(&self, r: &mut Reader) -> Hashed?:
+    fn hashed(&self, def: u32, r: &mut Reader) -> Hashed?:
         if r.u8() == 0:
             return .None
         hash := r.hash()
         bits := r.u8()
         let mut edits = Edits { foreign: bits & FOREIGN != 0 }
-        if bits & INSTEAD != 0:
-            from := self.named_item(r)
-            edits.instead = .Some((from, self.named_item(r)))
+        if bits & CHECKED != 0:
+            for (of, from, to) in &self.known.rooms:
+                if of == def:
+                    edits.instead = .Some((from, to))
         if bits & STEP != 0:
             item := self.named_item(r)
             start := r.u32()
@@ -951,7 +952,7 @@ impl Build:
         let mut tables = table_writer()
         row := tables.def(&*self.paths, def)
         let (mut r, note) = self.ask("body", &tables, &[row])
-        let found: (*Hashed)? = match self.hashed(&mut r):
+        let found: (*Hashed)? = match self.hashed(def, &mut r):
             .Some(b) => .Some(box(b))
             .None => .None
         self.keep(self.bodies, def, found, &r, note, "a body the driver does not know")
@@ -967,7 +968,7 @@ impl Build:
         let mut tables = table_writer()
         row := tables.def(&*self.paths, def)
         let (mut r, _) = self.ask("body", &tables, &[row])
-        found := self.hashed(&mut r)
+        found := self.hashed(def, &mut r)
         if !r.ok():
             self.decline("a body the driver does not know")
         found

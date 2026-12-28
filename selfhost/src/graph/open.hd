@@ -12,7 +12,8 @@
 ## paths that these write, and one read of each record.
 use std.collections.Set
 use std.mem.replace
-use pkg.graph.project.{Owner, optional, owner}
+use pkg.diag.rows.write_rows
+use pkg.graph.project.{NONE, Owner, optional, owner}
 use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.modules.graph.{Graph, build}
 use pkg.modules.listing.{numbers, read_packages, texts}
@@ -35,12 +36,13 @@ use pkg.modules.settings.{
 use pkg.modules.skims.{Skims, new_skims, read_skim}
 use pkg.modules.spelled.{Spelled, spelled}
 use pkg.modules.table.{Table, discover}
+use pkg.resolve.diag.Diag
+use pkg.resolve.src.Span
 use pkg.resolve.visible.hidden_prefix
 use pkg.types.wire.{Reader, Writer, reader, writer}
 
 ## What the compiler is asked while a run opens. Each request is words, and none
-## makes a job: `cased` and parts of paths, with a `/` between them, for each
-## with its case converted (`pkg.modules.table.discover`); `skims PACKAGE`, for
+## makes a job: `skims PACKAGE`, for
 ## the record of its files' skims; `text MODULE`; and of the REPL session `held`
 ## and numbers, `before NUMBER`, `binds NAME`, `needs` and numbers, and
 ## `implements` (`pkg.modules.session`).
@@ -53,9 +55,6 @@ fn inputs(r: &mut Reader) -> List[u32]:
 impl Asking:
     fn read(&self, request: string) -> Reader:
         reader((self.ask)(request))
-
-    fn cased(&self, parts: &List[string]) -> List[string]:
-        texts(&mut self.read("cased ${parts.join("/")}"))
 
 impl Known for Asking:
     fn held(&self, numbers: &List[u32]) -> List[Held?]:
@@ -204,7 +203,7 @@ pub fn opening(bytes: List[u8], at: usize, ask: fn(string) -> List[u8]) -> Openi
         source: owner.source,
         traits: [for (path, _, library) in &owner.listed => (path, library)],
     }]
-    table := discover(packages, fn(parts): ask.cased(parts))
+    table := discover(packages)
     settings := Settings { single_file, profile: profile.clone(), hosts }
     known := Decided {
         keys: keys(&table, &settings),
@@ -242,7 +241,7 @@ impl Opening:
     ## parse that stopped. Whether more files are to be parsed.
     pub fn go_on(&mut self, given: List[List[u8]?]) -> bool:
         for (m, skim) in self.wanted.iter().zip(given):
-            self.skims.take(*m, skim.and_then(read_skim))
+            self.skims.take(*m, skim.map(fn(bytes): read_skim(bytes).expect("a file's skim reads")))
         self.wanted = []
         if self.session.is_none():
             found := session(&self.table, &self.repl, &self.ask)
@@ -358,6 +357,26 @@ fn maybe(w: &mut Writer, m: usize?) -> void:
     w.u32(m.map_or(0xFFFF_FFFF, fn(m): u32(m)))
 
 impl Opened:
+    # What is wrong with the modules, their graph and that of the packages.
+    fn wrong(&self) -> List[Diag]:
+        t := &self.table
+        let mut out: List[Diag] = [for l in &self.loops => Diag {
+            code: "module-cycle",
+            span: Span { file: l.module, lo: u32(l.lo), hi: u32(l.hi) },
+            message: l.message,
+        }]
+        for cycle in &package_cycles(t):
+            let mut names: List[string] = [for p in cycle => t.packages[*p].name]
+            names.push(names[0])
+            message := "packages depend on each other: ${names.join(" -> ")}"
+            out.push(
+                Diag { code: "package-cycle", span: Span { file: NONE, lo: 0, hi: 0 }, message },
+            )
+        for p in &t.problems:
+            span := Span { file: p.module, lo: 0, hi: 0 }
+            out.push(Diag { code: p.code, span, message: p.message })
+        out
+
     ## What the compiler reads of it, whose other side is
     ## `crates/hd_driver/src/modules.rs`: the packages and the modules, what is
     ## wrong with them, the graph, the hashes that keys hold, and the skims, with
@@ -384,20 +403,16 @@ impl Opened:
             for modules in [&linked.library, &linked.test_uses, &linked.deps]:
                 places(w, modules)
             w.str(framed(self.known.printed[m]))
-            w.blob(&self.skims.skim(m).bytes)
+            self.skims.skim(m).write(w)
         w.len(self.graph.units.len())
         for unit in &self.graph.units:
             w.str(unit.path)
             w.len(unit.package)
-        w.len(t.problems.len())
-        for p in &t.problems:
-            w.len(p.module)
-            w.str(p.code)
-            w.str(p.message)
+        write_rows(&self.wrong(), w)
         w.len(t.outside.len())
-        for (package, listed) in &t.outside:
-            w.len(package)
-            w.str(t.packages[package].files[listed])
+        for (module, file) in &t.outside:
+            w.str(module)
+            w.str(file)
         shown := shown_roots(t)
         w.len(shown.len())
         for s in &shown:
@@ -406,18 +421,6 @@ impl Opened:
             flag(w, s.key.is_some())
             for key in s.key:
                 w.str(key)
-        cycles := package_cycles(t)
-        w.len(cycles.len())
-        for cycle in &cycles:
-            let mut names: List[string] = [for p in cycle => t.packages[*p].name]
-            names.push(names[0])
-            w.str("packages depend on each other: ${names.join(" -> ")}")
-        w.len(self.loops.len())
-        for l in &self.loops:
-            w.len(l.module)
-            w.len(l.lo)
-            w.len(l.hi)
-            w.str(l.message)
         keys := &self.known.keys
         w.hash(keys.package)
         w.hash(keys.dependencies)

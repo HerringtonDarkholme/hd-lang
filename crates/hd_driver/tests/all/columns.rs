@@ -12,7 +12,7 @@ fn bytes_that_are_no_files_columns_are_refused_with_their_reason() {
     };
     refused(Vec::new(), "not 20");
     refused(vec![0; 4 * 21], "not 20");
-    refused(vec![0; 4 * 20], "no text's");
+    refused(vec![0; 4 * 20], "diagnostics do not read");
 }
 
 #[test]

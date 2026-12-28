@@ -3,8 +3,8 @@
 
 use super::{
     Arc, CacheSection, CheckInput, EntryKind, Found, Goal, Hash128, HeldIface, InputEntries, Items,
-    ModuleId, Mutex, Names, NotImplemented, ReplInputs, Run, Stage, UnitId, UnitJob, Writer, lock,
-    rows, selfhost, skims, u32_of, unit_stage,
+    ModuleId, Mutex, NotImplemented, ReplInputs, Run, Stage, UnitId, UnitJob, Writer, lock, rows,
+    selfhost, skims, u32_of, unit_stage,
 };
 use crate::unit_stage::UnitGoal;
 
@@ -33,7 +33,10 @@ impl Run<'_> {
         let answer = match question {
             "project" => return self.project(),
             "flow" | "joint" => return self.part_of(question, key),
-            "lines" => return self.code_lines(key),
+            "lines" => {
+                let module = key.parse::<usize>().ok().and_then(|m| self.skim.get(m));
+                return module.map_or_default(|skim| skim.file.code_lines.clone());
+            }
             "binds" => return self.session_binds(key),
             // The items that a unit's interface declares, and their anchors.
             "anchors" => {
@@ -82,7 +85,7 @@ impl Run<'_> {
             }
             // The rest of a file outside a source root that would be the
             // module, for an error that says so.
-            "outside" => (self.table.outside_source(key)).map_or_default(str::to_owned),
+            "outside" => self.table.outside.get(key).cloned().unwrap_or_default(),
             // For a job of no unit, whose unit may not be there.
             "iface" => u8::from(held().is_some()).to_string(),
             // The units with an implementation that neither its trait nor its
@@ -237,7 +240,7 @@ impl Run<'_> {
         let held = self.held(f)?;
         let read = || {
             let path = &self.table.units[f.idx()].path;
-            let read = read_iface(&self.names(), held);
+            let read = read_iface(&self.paths, held);
             if read.is_none() {
                 let bug = selfhost::resolve_bug(path, "its interface entry does not read");
                 self.stage::<()>(Stage::UnitIface, Err(bug));
@@ -369,11 +372,11 @@ fn units_from(units: &Mutex<Vec<u32>>, key: &str) -> Vec<u8> {
 }
 
 /// The declarations of the interface `held`, with their documentation.
-fn read_iface(names: &Names<'_>, held: &HeldIface) -> Option<Items> {
+fn read_iface(paths: &crate::paths::PathTable, held: &HeldIface) -> Option<Items> {
     let [blob, _, _, _, _, _, docs, _] = &held.sections[..] else {
         return None;
     };
-    let mut items = Items::read(names, Arc::clone(&blob.bytes), blob.range.clone())?;
+    let mut items = Items::read(paths, Arc::clone(&blob.bytes), blob.range.clone())?;
     items.attach_docs(docs)?;
     Some(items)
 }

@@ -17,12 +17,13 @@ use pkg.mono.bindings.{slots, stored_at}
 use pkg.mono.collect.{Stopped, collect}
 use pkg.mono.declarations.Declarations
 use pkg.mono.env.{ProgramEnv, Stop}
-use pkg.mono.instances.source_of
+use pkg.mono.instances.{SourceAt, source_of}
 use pkg.mono.links.links
 use pkg.mono.naming.{refused_lanes, shown_type}
 use pkg.mono.program.Collected
 use pkg.hash.stable.ZERO
 use pkg.mono.starts.{Plan, read_plan}
+use pkg.mono.std_items.dotted
 use pkg.mono.told.tell
 use pkg.mono.whole.whole
 use pkg.mono.loans.{Linking, find_missing, link_loans}
@@ -120,12 +121,12 @@ let COLLECT: u8 = 5
 # follows, or why there is none (`Stage.stopped`).
 let DONE: u8 = 0
 let BUG: u8 = 1
-let TOO_DEEP: u8 = 2
+# An error of the user's: its code and its message.
+let REFUSED: u8 = 2
 let BITCAST_SIZE: u8 = 3
 let DRIVER: u8 = 4
 let UNWRITTEN: u8 = 5
 let VALUE_SIZE: u8 = 6
-let NO_ENTRY: u8 = 7
 let LANE_COUNT: u8 = 8
 
 let WALK: u8 = 7
@@ -851,7 +852,8 @@ impl Stage:
                 out.u8(BUG)
                 out.str(what)
             .TooDeep(site, message) =>
-                out.u8(TOO_DEEP)
+                out.u8(REFUSED)
+                out.str("instantiation-too-deep")
                 out.str(message)
                 at = site
             .BitcastSize => out.u8(BITCAST_SIZE)
@@ -864,7 +866,18 @@ impl Stage:
             .TooLarge(what) =>
                 out.u8(VALUE_SIZE)
                 out.str(too_large(what))
-            .NoEntry => out.u8(NO_ENTRY)
+            .NoEntry(main, private) =>
+                paths := self.build.paths
+                module := dotted(&*paths, paths.def_module(main))
+                out.u8(REFUSED)
+                out.str("missing-entry-point")
+                if private:
+                    out.str(
+                        "`$module` has a private `main`; make it `pub` to use it as the entry point",
+                    )
+                    at = .Some(SourceAt { item: main, node: NONE, derived: false })
+                else:
+                    out.str("`$module` has no `fn main` or top-level statements")
             .LaneCount(what) =>
                 out.u8(LANE_COUNT)
                 out.str(what)

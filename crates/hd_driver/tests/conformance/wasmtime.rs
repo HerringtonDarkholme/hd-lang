@@ -65,7 +65,7 @@ pub fn run(wasm: &[u8], run: &Run) -> Result<Ran, String> {
             let results = test_results(wasm, config, profile, cases)
                 .map_err(|why| format!("wasmtime tests: {why}"))?;
             // The lines that the Node host prints.
-            let lines: Vec<String> = results.iter().map(CaseRun::to_json_line).collect();
+            let lines: Vec<String> = results.iter().map(json_line).collect();
             Ok(Ran {
                 status: 0,
                 stdout: lines.join("\n").into_bytes(),
@@ -73,6 +73,75 @@ pub fn run(wasm: &[u8], run: &Run) -> Result<Ran, String> {
             })
         }
     }
+}
+
+/// The result as the test host on Node writes it (`host/cases.ts`).
+fn json_line(ran: &CaseRun) -> String {
+    use std::fmt::Write as _;
+    if ran.row == Some((0, 0)) {
+        return format!("{{\"test\":{},\"row\":0,\"rows\":0}}", ran.test);
+    }
+    let stdout = serde_json::to_string(&ran.stdout).expect("serialize string");
+    let stderr = serde_json::to_string(&ran.stderr).expect("serialize string");
+    let mut line = format!(
+        "{{\"test\":{},\"status\":{},\"trapped\":{},\"stdout\":{stdout},\"stderr\":{stderr},\"us\":{}",
+        ran.test, ran.status, ran.trapped, ran.us
+    );
+    if let Some((row, rows)) = ran.row {
+        write!(line, ",\"row\":{row},\"rows\":{rows}").expect("write string");
+    }
+    if let Some(panic) = &ran.panic {
+        write!(
+            line,
+            ",\"category\":{},\"message\":{}",
+            serde_json::to_string(&panic.category).expect("serialize string"),
+            serde_json::to_string(&panic.message).expect("serialize string")
+        )
+        .expect("write string");
+    }
+    if let Some(failure) = &ran.failure {
+        write!(
+            line,
+            ",\"failure\":{}",
+            serde_json::to_string(failure).expect("serialize string")
+        )
+        .expect("write result");
+    }
+    for (key, text) in [
+        ("input", &ran.input),
+        ("notice", &ran.notice),
+        ("overruns", &ran.overruns),
+        ("shrink", &ran.shrink),
+        ("skipped", &ran.skipped),
+    ] {
+        if let Some(text) = text {
+            let text = serde_json::to_string(text).expect("serialize string");
+            write!(line, ",\"{key}\":{text}").expect("write string");
+        }
+    }
+    if !ran.frames.is_empty() {
+        let frames: Vec<String> = ran
+            .frames
+            .iter()
+            .map(|(f, off)| format!("[{f},{off}]"))
+            .collect();
+        write!(line, ",\"frames\":[{}]", frames.join(",")).expect("write string");
+    }
+    if !ran.snapshots.is_empty() {
+        let records: Vec<String> = ran
+            .snapshots
+            .iter()
+            .map(|r| serde_json::to_string(&r.text).expect("serialize string"))
+            .collect();
+        write!(
+            line,
+            ",\"updates\":{}",
+            serde_json::to_string(&records.join("\n")).expect("serialize string")
+        )
+        .expect("write string");
+    }
+    line.push('}');
+    line
 }
 
 fn pool(config: EngineConfig, spares: bool) -> Result<TestEngine, String> {

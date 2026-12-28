@@ -29,6 +29,7 @@
 ## its views show: `#   ^^^^` under it, or `# subject` above it. Without one
 ## it is the whole file, and each view's rows go below their source lines.
 use pkg.conformance.headers.profile_traits
+use pkg.project.manifest.{HostDeclarations, HostProvider}
 use std.encoding.Serialize
 use std.text.StringBuilder
 
@@ -94,8 +95,8 @@ pub struct Program:
     ## The host traits of the runtime profile.
     pub profile: List[string]? = .None
     pub helpers: List[string] = []
-    ## The package's manifest, which declares its host traits; empty for none.
-    pub manifest: string = ""
+    ## The host traits that the package's manifest declares.
+    pub host: HostDeclarations? = .None
     pub repl: u32? = .None
     pub fuel: u64? = .None
     ## The file of the case's own text.
@@ -343,7 +344,7 @@ impl Reading:
         program.text = own.text
         program.subject = own.subject
         program.marked = own.marked
-        program.manifest = self.manifest()
+        program.host = self.declared()
         for n in program.repl:
             program.main = repl_file(n)
         for (package, name, text) in &self.files:
@@ -359,17 +360,18 @@ impl Reading:
 
     # The `[host]` of the package's `hd.toml`. A C provider's library is `stage`
     # by default.
-    fn manifest(&self) -> string:
+    fn declared(&self) -> HostDeclarations?:
         if self.hosts.is_empty() && self.c_hosts.is_empty():
-            return ""
-        out := StringBuilder::new()
-        out.push("[host]\n")
+            return .None
+        let mut providers: List[HostProvider] = []
         for name in &self.hosts:
-            out.push("\"$name\" = \"provider.ts\"\n")
+            line := u32(providers.len() + 2)
+            providers.push(HostProvider { trait_path: *name, path: .Some("provider.ts"), line })
         for given in &self.c_hosts:
+            line := u32(providers.len() + 2)
             let (name, library) = given.split_once("=").unwrap_or((*given, "stage"))
-            out.push("\"$name\" = { c = \"$library\" }\n")
-        out.build()
+            providers.push(HostProvider { trait_path: name, c: .Some(library), line })
+        .Some(HostDeclarations { providers: .Some(providers), line: 1 })
 
     # What the directives may not say together.
     fn combined(&self) -> Result[void, string]:
@@ -505,11 +507,17 @@ tests:
             "# @dump: stdout\n# @profile: tick\n# @host: main.A main.B\n# @c-host: main.D=d main.C\n",
         )
         assert_equal(given.program.profile, .Some(["std.console.Console", "app.main.Tick"]))
+        host := given.program.host.unwrap()
         assert_equal(
-            given.program.manifest,
-            "[host]\n\"main.A\" = \"provider.ts\"\n\"main.B\" = \"provider.ts\"\n\"main.D\" = { c = \"d\" }\n\"main.C\" = { c = \"stage\" }\n",
+            [for p in host.providers.unwrap() => (p.trait_path, p.path.or(p.c).unwrap(), p.line)],
+            [
+                ("main.A", "provider.ts", 2),
+                ("main.B", "provider.ts", 3),
+                ("main.D", "d", 4),
+                ("main.C", "stage", 5),
+            ],
         )
-        assert_equal(case("# @dump: stdout\n").program.manifest, "")
+        assert(case("# @dump: stdout\n").program.host.is_none())
         assert_equal(
             parse("# @dump: stdout\n# @profile: none\n").err(),
             .Some("unknown profile `none`"),

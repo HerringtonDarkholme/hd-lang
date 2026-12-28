@@ -13,7 +13,6 @@ use std::sync::{Arc, Mutex, OnceLock};
 use crate::std_bundle::{Kind, kind_of};
 use crate::{SourceEntry, SourceSet};
 use hd_base::Hash128;
-use hd_base::syntax::FileSkim;
 
 pub const MANIFEST: &str = "hd-std.manifest";
 
@@ -22,18 +21,12 @@ struct File {
     /// The file's skim bytes in [`Inner::manifest`]; empty for an included
     /// document, which has no skim.
     skim_bytes: Range<usize>,
-    /// The decoded skim, once a check asks for it; `None` when its bytes
-    /// do not decode, which is reported as an installation error.
-    skim: OnceLock<Option<Arc<FileSkim>>>,
     text: OnceLock<Result<Arc<str>, String>>,
 }
 
 struct Inner {
     root: PathBuf,
-    /// The manifest file, named by a skim that does not decode.
-    manifest_path: PathBuf,
-    /// The manifest's bytes, kept so each skim is decoded on first use:
-    /// a warm check uses none of them (#3214).
+    /// The manifest's bytes, which hold each file's skim.
     manifest: Vec<u8>,
     files: Vec<File>,
     errors: Mutex<Vec<String>>,
@@ -51,7 +44,6 @@ impl StdSources {
     /// beside the manifest's (`cli.command.std-version`). `remedy` tells the
     /// user how a missing installation is repaired.
     /// cost: O(manifest bytes + path bytes + file count), no source reads
-    /// and no skim decoded.
     pub fn open(
         root: &Path,
         manifest: &Path,
@@ -96,7 +88,6 @@ impl StdSources {
             .into_iter()
             .map(|file| File {
                 skim_bytes: file.metadata,
-                skim: OnceLock::new(),
                 entry: SourceEntry {
                     path: file.path.to_owned(),
                     stamp: file.stamp,
@@ -106,7 +97,6 @@ impl StdSources {
             .collect();
         Ok(Self(Arc::new(Inner {
             root: root.to_owned(),
-            manifest_path: manifest.to_owned(),
             manifest: bytes,
             files,
             errors: Mutex::new(Vec::new()),
@@ -206,38 +196,15 @@ impl SourceSet for StdSources {
         }).as_ref().ok().cloned()
     }
 
-    fn precomputed_skim(&self, path: &str) -> Option<Arc<FileSkim>> {
+    fn precomputed_skim(&self, path: &str) -> Option<&[u8]> {
+        // cost: one O(log F) lookup.
         let index = self
             .0
             .files
             .binary_search_by(|file| file.entry.path.as_str().cmp(path))
             .ok()?;
-        let file = &self.0.files[index];
-        if kind_of(&file.skim_bytes) == Kind::Document {
-            return None;
-        }
-        // cost: one O(log F) lookup; a requested file's skim is decoded
-        // once per process, and an unrequested one never.
-        file.skim
-            .get_or_init(|| {
-                match crate::std_bundle::decode_skim(&self.0.manifest[file.skim_bytes.clone()]) {
-                    Ok(skim) => Some(Arc::new(skim)),
-                    Err(error) => {
-                        self.0
-                            .errors
-                            .lock()
-                            .unwrap_or_else(std::sync::PoisonError::into_inner)
-                            .push(format!(
-                                "invalid std manifest {}: {error} of {path}; reinstall the release, or rebuild `hd_command` and repackage std",
-                                self.0.manifest_path.display()
-                            ));
-                        // Publish the message before another worker observes the flag.
-                        self.0.failed.store(true, Ordering::Release);
-                        None
-                    }
-                }
-            })
-            .clone()
+        let skim = &self.0.files[index].skim_bytes;
+        (kind_of(skim) == Kind::Source).then(|| &self.0.manifest[skim.clone()])
     }
 
     fn detach(&self) -> Option<Arc<dyn SourceSet + Send>> {
@@ -327,37 +294,6 @@ mod tests {
         let fresh = fixture.open(hash).expect("manifest opens");
         std::fs::write(fixture.0.join("guide.md"), "A guide.").expect("document");
         assert_eq!(fresh.text("guide.md").as_deref(), Some("A guide."));
-    }
-
-    /// A skim is decoded on its first request and kept; one that does not
-    /// decode is an installation error, and the check lexes the source.
-    #[test]
-    fn each_skim_is_decoded_on_first_request_and_a_bad_one_is_reported() {
-        let fixture = Fixture::new();
-        let hash = fixture.manifest();
-        let sources = fixture.open(hash).expect("manifest opens");
-        assert!(sources.0.files.iter().all(|file| file.skim.get().is_none()));
-        let skim = sources.precomputed_skim("a.hd").expect("a.hd skim");
-        assert_eq!(*skim, hd_testkit::file_skim("contents"));
-        assert!(Arc::ptr_eq(
-            &skim,
-            &sources.precomputed_skim("a.hd").expect("kept a.hd skim")
-        ));
-        assert!(sources.0.files[1].skim.get().is_none());
-        assert!(sources.precomputed_skim("c.hd").is_none());
-        assert!(!sources.has_read_errors());
-
-        let mut bytes = std::fs::read(fixture.0.join(MANIFEST)).expect("manifest bytes");
-        let manifest = crate::std_bundle::decode_manifest(&bytes).expect("framing");
-        let range = manifest.files[1].metadata.clone();
-        bytes[range].fill(0xff);
-        std::fs::write(fixture.0.join(MANIFEST), bytes).expect("corrupt skim");
-        let sources = fixture.open(hash).expect("framing still opens");
-        assert!(sources.precomputed_skim("a.hd").is_some());
-        assert!(!sources.has_read_errors());
-        assert!(sources.precomputed_skim("b.hd").is_none());
-        assert!(sources.has_read_errors());
-        assert!(sources.errors()[0].contains("invalid std file metadata of b.hd"));
     }
 
     #[test]

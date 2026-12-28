@@ -328,7 +328,7 @@ impl Env<'_> {
 
     /// The build's internal error for a stage that failed on `item`.
     pub(super) fn failed(&self, item: DefId, why: &str) -> NotImplemented {
-        let item = self.run.names().path(item);
+        let item = self.run.paths.path(item);
         NotImplemented::bug(
             Stage::Collect,
             format!("the `opt` stage failed on {item}: {why}"),
