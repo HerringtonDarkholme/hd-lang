@@ -43,30 +43,6 @@ impl From<ProgramLimits> for Limits {
     }
 }
 
-/// Whole bytes, or a whole number with a binary K/M/G suffix.
-pub(crate) fn parse_size(value: &str) -> Result<u64, String> {
-    let end = value
-        .find(|c: char| !c.is_ascii_digit())
-        .unwrap_or(value.len());
-    let (digits, suffix) = value.split_at(end);
-    let factor = match suffix {
-        "" => Some(1),
-        "K" => Some(1024),
-        "M" => Some(1024 * 1024),
-        "G" => Some(1024 * 1024 * 1024),
-        _ => None,
-    };
-    let number = digits.parse::<u64>().ok();
-    number
-        .zip(factor)
-        .and_then(|(number, factor)| number.checked_mul(factor))
-        .ok_or_else(|| {
-            format!(
-                "`{value}` is not a SIZE; use whole bytes or a whole number followed by K, M or G"
-            )
-        })
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum EngineKind {
     Node,
@@ -734,7 +710,7 @@ pub(crate) fn precompile_reusing(
 
 #[cfg(test)]
 mod tests {
-    use super::{EngineKind, ProgramLimits, parse_size};
+    use super::{EngineKind, ProgramLimits};
     use hd_run::Limits;
 
     /// A session's Node that never exits after `close` is killed once the
@@ -811,51 +787,6 @@ mod tests {
     #[test]
     fn developer_and_test_builds_default_to_node() {
         assert_eq!(EngineKind::default(), EngineKind::Node);
-    }
-
-    #[test]
-    fn sizes_use_exact_binary_units_and_allow_zero() {
-        for (input, expected) in [
-            ("0", 0),
-            ("0G", 0),
-            ("0001K", 1024),
-            ("65536", 65_536),
-            ("256M", 256 * 1024 * 1024),
-            ("2G", 2 * 1024 * 1024 * 1024),
-            ("18446744073709551615", u64::MAX),
-            ("18014398509481983K", u64::MAX - 1023),
-        ] {
-            assert_eq!(parse_size(input), Ok(expected), "{input}");
-        }
-    }
-
-    #[test]
-    fn sizes_reject_non_forms_and_overflow() {
-        for input in [
-            "",
-            "K",
-            "+1",
-            "-1",
-            " 1",
-            "1 ",
-            "1 K",
-            "1.0",
-            "1k",
-            "1m",
-            "1g",
-            "1KB",
-            "1KiB",
-            "1T",
-            "1ms",
-            "１",
-            "١",
-            "18446744073709551616",
-            "18014398509481984K",
-            "17592186044416M",
-            "17179869184G",
-        ] {
-            assert!(parse_size(input).is_err(), "accepted {input:?}");
-        }
     }
 
     #[test]

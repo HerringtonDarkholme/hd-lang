@@ -28,7 +28,6 @@ pub(crate) fn answer(job: &[u8], desk: &Arc<Desk>) -> Result<Vec<u8>, String> {
     static READY: OnceLock<Result<(), String>> = OnceLock::new();
     READY
         .get_or_init(|| {
-            crate::cache_cap()?;
             // A unit test's driver has the embedded stages already.
             if cfg!(test) {
                 return Ok(());

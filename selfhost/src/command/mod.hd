@@ -32,7 +32,6 @@ pub use self.{
     resume,
     run,
     session,
-    size,
     test,
     test_jobs,
     test_records,
