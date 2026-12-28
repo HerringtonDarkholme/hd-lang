@@ -233,7 +233,7 @@ Panics run no suite: a panic is a trap
   derivation block's line, in source order; a slot the block does not
   edit reuses the declaration's body. `VariantInfo.shared` reads the
   variant's shared-data globals. The bodies are in the module's TIR, so
-  a field edit changes the module's content hash and the program key (`hd_driver/tests/all/structure_run.rs`).
+  a field edit changes the module's content hash and the program key (`rebuilds.hd` of the command's tests).
   Not carried, each a structured "not implemented" that stops a call
   at collection: a typed fact (`annot.typed-fact.check` needs the fact
   type's pattern), a member line whose list is not a list literal (a

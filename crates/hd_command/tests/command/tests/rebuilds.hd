@@ -1,0 +1,205 @@
+## What a program is after an edit: `hd` takes from the cache what the edit left
+## as it was, and nothing that it changed. Each program here once ran the code of
+## the text before its edit, or could: what changes is not in the item that uses
+## it. Edits to the bodies of instances are `instance_cache_edit.hd`, and what a
+## check looks at again is `early_cutoff.hd`.
+use pkg.checked.{Package, package}
+use pkg.wasm.{code, function_names}
+use pkg.{checkout, program, wasmtime}
+use std.fs.{FsRead, FsWrite, read_text}
+use std.host.Env
+use std.testing.TestRunner
+use std.time.minutes
+
+let CONSOLE: string = "\n[capabilities]\nConsole = true\n"
+
+# A package of the files `src/PATH.hd`, each the program NAME.
+fn rebuilt!(
+    files: List[(string, string)],
+    name: string = "package",
+) -> Package $ Env + FsRead + FsWrite + TestRunner:
+    let mut sources = []
+    # cost: one read per file of the test.
+    for (path, of) in files:
+        sources.push(("src/$path.hd", program!("rebuilds/$of.hd")))
+    package!(sources, manifest=CONSOLE, name=name)
+
+# Writes `to` where `src/PATH.hd` has `from`.
+fn edit!(given: &Package, path: string, from: string, to: string) -> void $ FsRead + FsWrite:
+    text := given.at.read!("src/$path.hd")
+    assert(text.contains(from), from)
+    given.at.write!([("src/$path.hd", text.replace(from, to))])
+
+# `docs/compiler/back-half.md` §12.4: a body's code key covers its own signature,
+# whose row keys are its provider parameters. A `read` that needs `Tag` does not
+# lend its code to one that needs `Log` too.
+it("shares no code between two rows of one body"):
+    given := rebuilt!([("main", "row_tag")])
+    assert_equal(given.runs!(), ("42\n", 1))
+    given.at.write!([("src/main.hd", program!("rebuilds/row_tag_log.hd"))])
+    assert_equal(given.runs!(), ("42\n", 1))
+
+# `read` and `call` have the same text in both programs, but `inner` needs `Log`
+# only in the second, so the row of `read` and the call in `call` change.
+it("gives the callers of a private function its new inferred row"):
+    given := package!([("src/main.hd", "")], manifest=CONSOLE)
+    first := program!("rebuilds/tags.hd") + program!("rebuilds/called.hd")
+    needs := "$.use(Tag).name()"
+    assert(first.contains(needs))
+    second := first.replace(needs, "$needs + $.use(Log).tag()")
+    for (text, said, links) in [(first, "t\n", 1usize), (second, "tl\n", 1), (first, "t\n", 0)]:
+        given.at.write!([("src/main.hd", text)])
+        assert_equal(given.runs!(), (said, links))
+
+# `docs/compiler/tir.md` §4.13.9: the template and its walker are in one module,
+# and the type that derives is in another.
+it("prints what a derive's new helper and new template say"):
+    given := rebuilt!([("main", "point"), ("show", "show")])
+    assert_equal(given.runs!(), ("x=1 y=2 \n", 1))
+    edit!(&given, "show", "\"=\"", "\":\"")
+    assert_equal(given.runs!(), ("x:1 y:2 \n", 1))
+    edit!(&given, "show", "out: \"\"", "out: \"P \"")
+    # A template's body is in the check of each module that derives with it.
+    assert_equal(given.check!().modules, ["main", "show"])
+    assert_equal(given.runs!(), ("P x:1 y:2 \n", 1))
+
+it("derives again for each edit of a type's fields"):
+    given := package!(
+        [("src/main.hd", program!("rebuilds/default_point.hd")), ("src/shapes.hd", "")],
+        manifest=CONSOLE,
+    )
+    for (fields, said) in [
+        (["x: i32", "y: i32"], "x: 0, y: 0"),
+        (["y: i32", "x: i32"], "y: 0, x: 0"),
+        (["y: i32", "x: i32", "label: string"], "y: 0, x: 0, label: \"\""),
+        (["x: i32", "label: string"], "x: 0, label: \"\""),
+        (["w: i32", "label: string"], "w: 0, label: \"\""),
+    ]:
+        point := "@derive(Debug, Default)\npub struct Point:\n    ${fields.join("\n    ")}\n"
+        given.at.write!([("src/shapes.hd", "use std.ops.Default\n\n$point")])
+        let (built, links) = given.builds!()
+        assert_equal(links, 1, said)
+        assert_equal(given.runs!(), ("Point { $said }\n", 0))
+        assert(given.builds!() == (built, 0), said)
+
+it("shows a type's new docs, and checks no module that uses it"):
+    given := rebuilt!([("main", "help"), ("shapes/options", "options")])
+    given.at.write!([("src/shapes/mod.hd", "pub use pkg.shapes.{options}\n")])
+    _ := given.check!()
+    first := given.runs!()._0
+    assert(first.contains("First about.") && first.contains("First field."), first)
+    edit!(&given, "shapes/options", "First", "Changed")
+    # The interface is as it was, so what `main` needs of it is too.
+    assert_equal(given.check!().modules, ["shapes.options"])
+    second := given.runs!()._0
+    assert_equal(second, first.replace("First", "Changed"))
+    _ := given.checks_nothing!()
+    assert_equal(given.runs!(), (second, 0))
+
+# Spec 10 "Order Inside A Cycle". The order itself is the stage cases of
+# `init-cycles/`.
+it("keeps the order of the statements of a module cycle"):
+    given := rebuilt!(
+        [("main", "cycle"), ("log", "log"), ("shop/catalog", "catalog"), ("shop/prices", "prices")],
+    )
+    given.at.write!([("src/shop/mod.hd", "pub use pkg.shop.{catalog}\n")])
+    let (cold, links) = given.builds!()
+    assert_equal(links, 1)
+    assert(given.builds!() == (cold.clone(), 0))
+    # A comment has the command look, and find the order that it stored.
+    given.at.write!([("src/log.hd", given.at.read!("src/log.hd") + "# The end.\n")])
+    assert(given.builds!() == (cold, 0))
+    assert_equal(given.runs!(), ("15\ncatalog 15\nprices\n", 0))
+
+# `req.row.alias.expand.first`: a row's hash is that of its sorted content, however
+# a header spells it.
+it("takes two spellings of one row as one interface"):
+    given := rebuilt!([("main", "alias_main"), ("geo/shapes", "alias")])
+    given.at.write!([("src/geo/mod.hd", "pub use pkg.geo.{shapes}\n")])
+    assert_equal(given.check!().modules, ["geo", "geo.shapes", "main"])
+    cold := given.builds!()._0
+    edit!(&given, "geo/shapes", "fn load() -> i32 $ AppRow:", "fn load() -> i32 $ Cache + Db:")
+    assert_equal(given.check!().modules, ["geo.shapes"])
+    assert(given.builds!()._0 == cold)
+
+# `docs/compiler/tir-v2.md`, "The inliner": an inlined function is part of its
+# caller's code.
+it("puts an edited inlined function in its caller"):
+    callee := "use std.meta.inline\n\n@inline\npub fn bump(x: i64) -> i64:\n    x + 1\n"
+    given := package!(
+        [("src/main.hd", program!("rebuilds/bump_main.hd")), ("src/inlined.hd", callee)],
+        manifest=CONSOLE,
+    )
+    clean := given.elsewhere!("clean")
+    before := given.builds!()._0
+    assert(!function_names(&before).any(fn(name): name.contains("bump")), "it is no function")
+    for package in [&given, &clean]:
+        package.at.write!([("src/inlined.hd", callee.replace("x + 1", "x + 2"))])
+    after := given.builds!()._0
+    assert(after != before)
+    assert(clean.builds!() == (after, 1), "no clean build's")
+
+# What a body's pointers access and lend is stored with the body, and the program
+# decides its loans from all of them at each build (`selfhost/src/mono/loans.hd`).
+# Another function's edit can change what the unit of a stored body is: whether a
+# binding that it refers to is an object, and the types behind a `*dyn` that it
+# receives through (#3342).
+it("leaves no unit of a loan that an edit changed", timeout=5minutes):
+    given := rebuilt!([("main", "loan_instance_read")])
+    # It sees each program as it is after the edit alone.
+    clean := given.elsewhere!("clean")
+    for (before, after, reader) in [
+        # `touch` starts writing its cell.
+        ("loan_instance_read", "loan_instance_write", "touch"),
+        # `bump` starts writing `ORIGIN`, which `peek` refers to: the binding
+        # becomes an object, which the reference of `peek` crosses.
+        ("loan_object_read", "loan_object_write", "peek"),
+        # `main` converts a second type to `*mut dyn Bump`, which the receiver of
+        # `poke` may then hold.
+        ("loan_dyn_one", "loan_dyn_two", "poke"),
+    ]:
+        given.at.write!([("src/main.hd", program!("rebuilds/$before.hd"))])
+        old := given.builds!()._0
+        for package in [&given, &clean]:
+            package.at.write!([("src/main.hd", program!("rebuilds/$after.hd"))])
+        new := given.builds!()._0
+        assert(clean.builds!() == (new.clone(), 1), "$reader: no clean build's")
+        unit := given.named_code("$reader#0")
+        assert(code(&new, unit) != code(&old, unit), "$reader has the code it had")
+
+it("gives a walk the code of each new fact", timeout=5minutes):
+    wasmtime()
+    given := rebuilt!([("main", "fact_probe"), ("facts", "facts")])
+    text := given.at.read!("src/facts.hd")
+    cases := [
+        ("text", "first", "first\n"),
+        ("other", "different", "missing\n"),
+        ("text", "second", "second\n"),
+        ("text", "third", "third\n"),
+    ]
+    let mut clean: List[Package] = []
+    # cost: a copy of the shared store per case.
+    for (_, value, _) in &cases:
+        clean.push(given.elsewhere!(value))
+    for ((fact, value, said), apart) in cases.into_iter().zip(clean):
+        for package in [&given, &apart]:
+            facts := text.replace("@text(\"first\")", "@$fact(\"$value\")")
+            package.at.write!([("src/facts.hd", facts)])
+        for engine in ["node", "wasmtime"]:
+            running := ["--release", "--engine", engine]
+            building := [running.clone()..., "--format", "wasm"]
+            what := "$engine, $fact, $value"
+            assert_equal(given.runs!(running.clone()), (said, 1), what)
+            edited := given.builds!(building.clone())._0
+            assert_equal(apart.runs!(running.clone()), (said, 1), what)
+            assert(edited == apart.builds!(building)._0, "$what: stale code")
+            assert_equal(given.runs!(running), (said, 0), what)
+
+it("links std's code into a program once"):
+    sample := checkout!().join("crates/hd_command/tests/cases/samples/exit/main.hd")
+    given := package!([("src/main.hd", read_text!(sample).unwrap())], manifest=CONSOLE)
+    let (cold, links) = given.builds!()
+    assert_equal(links, 1)
+    assert(function_names(&cold).contains(&"std/console/println#0"))
+    _ := given.checks_nothing!()
+    assert(given.builds!() == (cold, 0))

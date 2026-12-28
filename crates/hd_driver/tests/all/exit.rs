@@ -1,5 +1,5 @@
 //! The phase-1 exit program (the shared CLI exit fixture) through the driver:
-//! std bodies reach emission, a second run is warm, and the Wasm is
+//! the Wasm is
 //! byte-identical across the serial and pool executors. Its output on V8
 //! is checked by `hd_command`'s `run` tests.
 
@@ -35,31 +35,6 @@ fn run(store: &dyn CacheStore, src: &MemorySources, executor: Executor) -> Outpu
     );
     assert!(out.diags.is_empty(), "{}", out.render());
     out
-}
-
-#[test]
-fn exit_program_collects_std_and_runs_warm() {
-    let src = sources();
-    let store = hd_testkit::warm_std_store();
-    let cold = run(&store, &src, Executor::Serial(SerialOrder::Priority));
-    let wasm = cold.wasm.clone().expect("wasm");
-    assert_eq!(&wasm[..4], b"\0asm");
-    assert!(
-        cold.counters.tir_decoded.iter().any(|m| m == "std.console"),
-        "std's println body is decoded for collection: {:?}",
-        cold.counters.tir_decoded
-    );
-
-    let again = run(&store, &src, Executor::Serial(SerialOrder::Priority));
-    let c = &again.counters;
-    assert!(
-        c.modules_checked.is_empty(),
-        "rechecked: {:?}",
-        c.modules_checked
-    );
-    assert_eq!(c.hit("link"), 1);
-    assert!(c.tir_decoded.is_empty());
-    assert_eq!(again.wasm.as_deref(), Some(wasm.as_slice()));
 }
 
 #[test]

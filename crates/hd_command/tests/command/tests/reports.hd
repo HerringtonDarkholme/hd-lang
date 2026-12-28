@@ -1,0 +1,159 @@
+## What a check reports after another one over the same cache: what the edit
+## between them made true, and not what was true of the text before it, or of
+## another role, executable or line ending. What it checks again for that is
+## `early_cutoff.hd`, and what a program does then is `rebuilds.hd`.
+use pkg.cached.{CHECK, Kept}
+use pkg.checked.{Checked, Package, package}
+use pkg.report.names
+use pkg.{exits, program}
+use std.encoding.json.Json
+use std.time.minutes
+
+let LIB: string = "pub fn double(n: i32) -> i32: n * 2\n"
+let BLOCK: string = "tests:\n    it(\"first\"):\n        pass\n"
+let SECOND: string = "\ntests:\n    it(\"second\"):\n        pass\n"
+
+# The place that the only report of `did` names, which is of `code`: its line and
+# its column.
+fn placed(did: &Checked, code: string) -> (u64, u64):
+    assert_equal(did.codes(), [code], did.reports)
+    row := did.rows().remove(0)
+    (number(&row, "line"), number(&row, "column"))
+
+fn number(of: &Json, name: string) -> u64:
+    of.get(name).and_then(fn(n): n.as_u64()).expect(name)
+
+# The only item of the list `name` of `of`.
+fn only(of: &Json, name: string) -> Json:
+    match of.get(name):
+        .Some(.Array(all)) if all.len() == 1 => all[0].clone()
+        _ => panic("$of")
+
+# `grammar.tests.once`. What a block is in each file is the stage cases of
+# `tests-block-shape/`.
+it("reports a second `tests:` block while it is there"):
+    given := package!([("src/main.hd", LIB + BLOCK)])
+    for (text, codes) in [(BLOCK, []), (BLOCK + SECOND, ["duplicate-tests-block"]), (BLOCK, [])]:
+        given.at.write!([("src/main.hd", LIB + text)])
+        assert_equal(&given.check_again!(["--tests"]).codes(), &codes)
+        assert_equal(given.check_again!().codes(), codes)
+
+it("checks a library with no `tests:` block once for both of its roles", timeout=5minutes):
+    given := package!([("src/lib.hd", LIB), ("src/other.hd", SECOND)])
+    # What a test build has, `hd check --tests` checks after the library.
+    library := given.elsewhere!("library")
+    testing := given.elsewhere!("tests")
+    let mut kept: List[Map[string, List[u8]]] = []
+    let mut said: List[string] = []
+    for (apart, first) in [(library, "library"), (testing, "tests")]:
+        seen := Kept::after!(apart.at.cache)
+        let run = fn!() -> string:
+            ran := apart.at.hd!(["test"])
+            exits(&ran, 0)
+            ran.stdout
+        if first == "tests":
+            said.push(run!())
+        # The module with a block has another check for its tests, which has no part
+        # in what the library's check says.
+        checked := if first == "tests": 1 else: 2
+        assert_equal(apart.check_again!().count, checked, first)
+        assert_equal(apart.check_again!(["--tests"]).count, checked - 1, first)
+        if first == "library":
+            said.push(run!())
+        kept.push(apart.kept!(seen, CHECK))
+        # With a block of its own, the library has two checks too.
+        apart.at.write!([("src/lib.hd", LIB + BLOCK)])
+        assert_equal(apart.check_again!().count, 1, first)
+        assert_equal(apart.check_again!(["--tests"]).count, 1, first)
+        assert(run!().contains("2 passed"), first)
+    texts := kept[0].values()
+        .map(fn(entry): string::from_utf8_lossy(entry.clone()))
+        .collect::[List[string]]()
+    assert_equal(texts.filter(fn(text): text.contains("double")).len(), 1, "the library's entry")
+    assert(kept[0] == kept[1], "an entry depends on the role that made it")
+    assert_equal(&said[0], &said[1])
+
+it("reports a library's error where a comment moved it, for its tests too"):
+    given := package!(
+        [("src/lib.hd", LIB.replace("n * 2", "n + unknown")), ("src/other.hd", SECOND)],
+    )
+    cold := given.check!()
+    let (line, column) = placed(&cold, "unknown-name")
+    given.at.write!([("src/lib.hd", "# shift\n" + given.at.read!("src/lib.hd"))])
+    did := given.check_again!(["--tests"])
+    # The tests of `other` alone.
+    assert_equal(did.count, 1, debug(&did))
+    assert_equal(placed(&did, "unknown-name"), (line + 1, column))
+    assert_equal(did.reports, given.elsewhere!("fresh").check_again!(["--tests"]).reports)
+
+# `names.tests.module-items`. What each build sees of a block's implementations is
+# the stage cases of `tests-block-impls/`.
+it("tests with a block's implementations after a build that lacks them"):
+    given := package!(
+        [("src/main.hd", program!("reports/block_impls.hd"))],
+        manifest="\n[capabilities]\nConsole = true\n",
+    )
+    exits(&given.at.hd!(["build"]), 101)
+    trace := given.at.root.join("trace.json")
+    for links in [1usize, 0]:
+        ran := given.at.command!(["test"]).env("HD_TRACE", trace.to_string()).run!().expect("hd")
+        exits(&ran, 0)
+        assert_equal(ran.stdout, "test result: ok. 1 passed; 0 failed; 0 ignored\n")
+        assert_equal(names!(trace).filter(fn(name): name == "link: program").len(), links)
+
+# #1862: the edit of a missing import's fix has the file's line ending in it, and
+# its bytes are counted.
+it("gives a file with CRLF its own fix after its twin with LF"):
+    given := package!([("src/main.hd", "")])
+    lf := program!("reports/no_import.hd")
+    for end in ["\n", "\r\n", "\n"]:
+        text := lf.replace("\n", end)
+        given.at.write!([("src/main.hd", text)])
+        did := given.check_again!()
+        assert_equal(did.codes(), ["unknown-trait"])
+        edit := only(&only(&did.rows()[0], "fixes"), "edits")
+        # The import goes after the line of the first one.
+        at := text.find("later").expect("the use") + 5
+        assert_equal((number(&edit, "start"), number(&edit, "end")), (u64(at), u64(at)))
+        added := edit.get("text").and_then(fn(text): text.as_text())
+        assert_equal(added, .Some(end + "use std.num.Integer"))
+
+# Spec 14 `annot.fact.unused-block-decorator.lint` is advice of a lint.
+it("says nothing of a decorator before a derivation block, cold or warm"):
+    given := package!([("src/main.hd", program!("reports/loud.hd"))])
+    did := given.check!()
+    assert_equal((did.status, did.reports), (0, ""))
+    assert_equal(given.checks_nothing!(), "")
+
+# `module.entry.*`. Each rule is a stage case of `entry-point/`.
+it("reports an entry point again from its stored check"):
+    given := package!([("src/main.hd", program!("reports/main_i32.hd"))])
+    cold := given.check!()
+    assert_equal(placed(&cold, "unsatisfied-trait-bound"), (1, 18))
+    assert_equal(given.checks_nothing!(), cold.reports)
+
+it("holds a module to the rules of an entry point while an executable names it"):
+    given := package!(
+        [("src/lib.hd", program!("reports/one.hd")), ("src/tool.hd", program!("reports/tool.hd"))],
+    )
+    manifest := given.at.read!("hd.toml")
+    named := manifest + "\n[[executable]]\nname = \"tool\"\nmodule = \"tool\"\n"
+    for (text, codes) in [(manifest, []), (named, ["unsatisfied-trait-bound"]), (manifest, [])]:
+        given.at.write!([("hd.toml", text)])
+        assert_equal(given.check_again!().codes(), codes)
+
+# Spec 14 `annot.template.checked`. Only a body inside the template changes, and
+# its interface does not.
+it("reports a member that a template in another module starts to need"):
+    given := package!(
+        [
+            ("src/main.hd", program!("reports/label.hd")),
+            ("src/show.hd", program!("reports/show.hd")),
+        ],
+    )
+    assert_equal(given.check!().codes(), [])
+    quiet := given.at.read!("src/show.hd")
+    given.at.write!([("src/show.hd", quiet.replace("Quiet { out: \"\" }", "shower()"))])
+    did := given.check!()
+    assert_equal(did.codes(), ["member-not-derivable"], did.reports)
+    assert(did.modules.contains(&"main"), debug(&did))

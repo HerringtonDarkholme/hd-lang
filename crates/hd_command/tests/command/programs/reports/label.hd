@@ -1,4 +1,4 @@
-use pkg.lib.show.Show
+use pkg.show.Show
 
 @derive(Show)
 struct Label:
