@@ -944,9 +944,13 @@ satconv(Lg *l, Blk *b, Ins *i, Ins *ie)
 
 /* requires rpo; breaks use, and the cfg's analyses if it adds blocks */
 static int
-expands(int op)
+expands(Fn *fn, Ins *i)
 {
-	return INRANGE(op, Ofabs, Ovtruncd) || op == Ouwtof
+	int op;
+
+	op = i->op;
+	return (INRANGE(op, Odiv, Ourem) && isdivcon(fn, i))
+		|| INRANGE(op, Ofabs, Ovtruncd) || op == Ouwtof
 		|| INRANGE(op, Oatsub8, Oatxor64) || iscas(op);
 }
 
@@ -962,7 +966,7 @@ amd64_legal(Fn *fn)
 	nblk = fn->nblk;
 	for (n=0; n<nblk; n++)
 		for (b=fn->rpo[n], i=b->ins; i<&b->ins[b->nins]; i++)
-			if (expands(i->op))
+			if (expands(fn, i))
 				goto Found;
 	return 0;
 Found:
@@ -986,7 +990,11 @@ Found:
 				vfree(l->ins);
 				goto Again;
 			}
-			if (!expands(i->op) || !legal(l, i))
+			if (!expands(fn, i))
+				addins(&l->ins, &l->nins, i);
+			else if (INRANGE(i->op, Odiv, Ourem))
+				divcon(fn, i, &l->ins, &l->nins);
+			else if (!legal(l, i))
 				addins(&l->ins, &l->nins, i);
 			assert(l->nins > n0);
 			l->ins[l->nins-1].to = i->to;
