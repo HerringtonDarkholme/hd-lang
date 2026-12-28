@@ -307,6 +307,8 @@ let KINDS: List[(u32, u32, usize, usize)] = [
     (0xFC0D, 0xFC0D, 1, 0),
     (0xFC0E, 0xFC0E, 2, 0),
     (0xFC0F, 0xFC11, 1, 0),
+    # Numbers of 128 bits.
+    (0xFC13, 0xFC16, 0, 0),
     # Vectors: loads and stores, constants and shuffles, lanes.
     (0xFD00, 0xFD0B, 2, 0),
     (0xFD0C, 0xFD0D, 0, 16),

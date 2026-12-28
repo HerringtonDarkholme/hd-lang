@@ -196,6 +196,26 @@ it("reports a header's bound that an edit of an implementation breaks"):
     assert_equal(did.codes(), ["nonlocal-impl", bound, bound])
     assert_equal(did.reports, given.elsewhere!("fresh").check_again!().reports)
 
+# `module.vis.parent`. No text that `main` names has the edit.
+it("reports a use of a nested module while its parent does not publish it"):
+    own := "pub fn name() -> string: \"shop\"\n"
+    public := "pub use pkg.shop.{ledger}\n\n" + own
+    given := package!(
+        [
+            (
+                "src/main.hd",
+                "use pkg.shop.ledger.balance\n\npub fn main() -> void:\n    _ := balance()\n",
+            ),
+            ("src/shop/mod.hd", public),
+            ("src/shop/ledger.hd", "pub fn balance() -> i32: +1\n"),
+        ],
+    )
+    hidden := ["private-module"]
+    # A check that reports nothing leaves its entry first, and then one that does.
+    for (text, codes) in [(public, []), (own, hidden.clone()), (public, []), (own, hidden)]:
+        given.at.write!([("src/shop/mod.hd", text)])
+        assert_equal(given.check_again!().codes(), codes)
+
 it("moves what a header reports with a comment, and checks no header for it"):
     given := goals!()
     cold := given.check!()

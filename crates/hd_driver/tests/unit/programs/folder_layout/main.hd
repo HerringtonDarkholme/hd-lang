@@ -1,4 +1,0 @@
-use pkg.shop.{price}
-
-pub fn main() -> void:
-    _ := price()

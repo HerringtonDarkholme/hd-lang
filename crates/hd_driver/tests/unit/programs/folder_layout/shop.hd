@@ -1,2 +1,0 @@
-pub fn price() -> i32:
-    3

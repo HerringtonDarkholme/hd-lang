@@ -145,12 +145,19 @@ impl Package:
     ## std: what a command does there is what it does where it has not run before.
     ## `name` ends the names of the folder and of the cache.
     pub fn elsewhere!(&self, name: string) -> Package $ Env + FsRead + FsWrite:
+        made := self.apart!(name)
+        copied_objects!(&made.at)
+        made
+
+    ## [`Package.elsewhere`] over a cache without std too, but for the programs of the
+    ## compiler.
+    pub fn apart!(&self, name: string) -> Package $ FsRead + FsWrite:
         root := Path("${self.at.root}.$name")
         create_dir_all!(root).expect("a folder")
         copy_dir_all!(self.at.root.join("src"), root.join("src")).expect("the sources")
         copy!(self.at.root.join("hd.toml"), root.join("hd.toml")).expect("the manifest")
         at := Place { root, cache: Path("${self.at.cache}.$name") }
-        copied_objects!(&at)
+        at.own_objects!()
         Package { at, root: self.root }
 
     ## Runs `hd check ARGS` on `jobs` threads. The last check was one of the package as

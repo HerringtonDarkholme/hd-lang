@@ -51,6 +51,26 @@ it("moves the reported lines with a comment"):
             ],
         )
 
+# The bodies are those that this command checked, or a check before it, or a build.
+it("gives a frame the same lines, whatever command checked its body"):
+    text := frames!("below_zero")
+    for (name, before) in [("run", []), ("check", ["check"]), ("tests", ["check", "--tests"])]:
+        shop := place!(name, [("hd.toml", prints(name)), ("src/main.hd", text)])
+        # cost: three runs.
+        for (above, moved) in [("", 0), ("", 0), ("# λ: current source lines\n\n", 2)]:
+            shop.write!([("src/main.hd", above + text)])
+            if !before.is_empty():
+                exits(&shop.hd!(before.clone()), 0)
+            shown := shop.hd!(["run"]).stderr
+            assert_equal(
+                [for line in shown.lines() if line.trim().starts_with("src/") => line.trim()],
+                [
+                    "src/main.hd:${3 + moved} $name.main.f",
+                    "src/main.hd:${6 + moved} $name.main.main",
+                ],
+                shown,
+            )
+
 # A method names its type, then itself, after its module's path: an inherent
 # method and a trait's method alike. A package name's `-` is written `_`, and
 # an integration test's module has no `$tests` segment.

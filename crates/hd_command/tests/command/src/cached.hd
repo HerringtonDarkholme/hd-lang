@@ -118,23 +118,35 @@ fn frames(bytes: &List[u8], kind: u16) -> List[(usize, usize)]:
         at = end
     found
 
-## Has every entry of the kind `kind` in `cache` say that another toolchain wrote
-## it, and gives their number.
-##
-## cost: one read and one write of each pack.
-pub fn forge!(cache: Path, kind: u16) -> usize $ FsRead + FsWrite:
+# Writes `byte` over the bytes `from..to` of every entry of the kind `kind` in
+# `cache`, and gives their number.
+fn overwrite!(cache: Path, kind: u16, from: usize, to: usize, byte: u8) -> usize $ FsRead + FsWrite:
     let count: usize = 0
     for (pack, _) in packs!(cache).expect("a cache"):
         path := objects(cache).join(pack)
         let mut bytes = read_bytes!(path).expect(pack)
         found := frames(&bytes, kind)
         for (at, _) in &found:
-            for k in at + 24..at + 40:
-                bytes[k] = 1
+            for k in at + from..at + to:
+                bytes[k] = byte
         if !found.is_empty():
             write_bytes!(path, bytes).expect(pack)
             count += found.len()
     count
+
+## Has every entry of the kind `kind` in `cache` say that another toolchain wrote
+## it, and gives their number.
+##
+## cost: one read and one write of each pack.
+pub fn forge!(cache: Path, kind: u16) -> usize $ FsRead + FsWrite:
+    overwrite!(cache, kind, 24, 40, 1)
+
+## Has every entry in `cache` say that it has a layout of its kind from before
+## this `hd`, and gives their number.
+##
+## cost: one read and one write of each pack.
+pub fn outdate!(cache: Path) -> usize $ FsRead + FsWrite:
+    overwrite!(cache, ANY, 6, 8, 0)
 
 ## The entries of one kind in a cache, by their keys. A pack does not say when it
 ## was made, so of two entries of a key it is the one that a later
