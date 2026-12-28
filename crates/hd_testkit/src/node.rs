@@ -14,9 +14,9 @@ use hd_stages::node::NODE_ENGINE;
 pub fn binary() -> &'static OsStr {
     static CHECKED: Once = Once::new();
     CHECKED.call_once(|| {
+        // cost: one process start for each test process.
         let mut command = Command::new("node");
         command.arg("--version").stdout(std::process::Stdio::piped());
-        // cost: one process start for each test process.
         let ran = hd_base::process::synchronized(|| command.spawn())
             .and_then(std::process::Child::wait_with_output);
         let version = ran.map_or_else(|e| e.to_string(), |out| {
@@ -40,6 +40,7 @@ pub fn binary() -> &'static OsStr {
 #[must_use]
 pub fn command() -> Command {
     #[cfg_attr(not(unix), expect(unused_mut, reason = "only Unix has process groups"))]
+    // cost: one process start for each call, which a test makes for itself.
     let mut command = Command::new(binary());
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
