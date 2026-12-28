@@ -54,7 +54,12 @@ struct QbeRel {
 };
 
 /* The code from off in the text on is of `dbgloc loc`, up to the next
- * one in the function. */
+ * one in the function.  A function that calls others starts by making its
+ * frame, with `push %rbp`, unless a path through it needs none.  Then
+ * QBE_FRAMED says of each part whether it has made it.  The number that is
+ * left is QBE_NOLOC before the first dbgloc, whose own are less. */
+#define QBE_FRAMED 0x80000000u
+#define QBE_NOLOC 0x7fffffffu
 struct QbeLoc {
 	uint32_t off;
 	uint32_t loc;

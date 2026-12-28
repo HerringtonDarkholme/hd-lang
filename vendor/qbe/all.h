@@ -279,6 +279,17 @@ struct Phi {
 	Phi *link;
 };
 
+enum {
+	ApartCopy = 1, /* imm of a copy whose ends should not share a register */
+};
+
+enum {
+	FrOwn,  /* runs in the function's frame */
+	FrNone, /* has none */
+	FrMake, /* makes it */
+	FrTrap, /* makes a small one, for the call that ends in a trap */
+};
+
 struct Blk {
 	Phi *phi;
 	Ins *ins;
@@ -324,6 +335,7 @@ struct Blk {
 	int loop;
 	float freq;          /* estimated runs for each call of the function */
 	char cold; /* seldom runs: laid out last */
+	char frame; /* amd64: see lateframe() */
 	char hascall;
 	char loopcall;       /* header of a loop with a call */
 	char istramp;
@@ -510,6 +522,7 @@ struct Fn {
 	char vararg;
 	char dynalloc;
 	char leaf;
+	char late; /* amd64: a block after the first one makes the frame */
 	char traps; /* unused loads and divisions stay */
 	char *name;
 	uint32_t id; /* its symbol */
@@ -962,6 +975,7 @@ void gcm(Fn *);
 /* hd.c */
 int hdopt(Fn *);
 void hdlayout(Fn *);
+void sinkvalues(Fn *);
 
 /* ifopt.c */
 int ifconvert(Fn *fn);
@@ -1037,6 +1051,7 @@ void codejmp(uint);
 void codejcc(int, uint);
 void codelbl(uint);
 void codeloc(uint);
+void codeframed(int);
 void codealign(void);
 void codejtbl(uint);
 

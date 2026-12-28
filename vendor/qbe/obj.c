@@ -61,6 +61,7 @@ static THREAD uint *adr;  /* of the blocks */
 static THREAD size_t capadr;
 static THREAD size_t rel0; /* its first relocation */
 static THREAD size_t loc0; /* and location */
+static THREAD uint locframed; /* QBE_FRAMED or 0 */
 
 static void *
 grow(void *p, size_t *cap, size_t n, size_t esz)
@@ -195,7 +196,19 @@ void
 codeloc(uint line)
 {
 	loc = grow(loc, &caploc, nloc+1, sizeof *loc);
-	loc[nloc++] = (QbeLoc){.off = code.n, .loc = line};
+	loc[nloc++] = (QbeLoc){.off = code.n, .loc = line | locframed};
+}
+
+/* the code that follows has the function's frame, or not, although the
+ * function does not start by making it */
+void
+codeframed(int yes)
+{
+	uint line;
+
+	line = nloc > loc0 ? loc[nloc-1].loc & ~QBE_FRAMED : QBE_NOLOC;
+	locframed = yes ? QBE_FRAMED : 0;
+	codeloc(line);
 }
 
 static void
@@ -330,6 +343,7 @@ objfnstart(Fn *fn)
 	nfix = 0;
 	rel0 = nrel;
 	loc0 = nloc;
+	locframed = 0;
 	adr = grow(adr, &capadr, fn->nblk, sizeof *adr);
 }
 

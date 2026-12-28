@@ -12,7 +12,7 @@ use std::sync::{Arc, OnceLock, PoisonError, RwLock, Weak};
 use rustix::mm::MprotectFlags;
 
 use crate::compile::meta::{Extern, Meta};
-use crate::compile::qbe::Loc;
+use crate::compile::qbe::{FRAMED, Loc, NO_LOC};
 use crate::compile::{self, Code};
 use crate::layout::{Layout, is_beside};
 use crate::map::{Map, PAGE};
@@ -37,6 +37,17 @@ pub(crate) struct Inner {
     funcs: Vec<u32>,
     entries: Vec<u32>,
     locs: Vec<Loc>,
+}
+
+/// What an address in the code is of.
+pub(crate) struct Place {
+    pub func: u32,
+    /// Where the function starts.
+    pub start: *const u8,
+    /// Where the instruction that the code is of is in the Wasm.
+    pub offset: Option<u32>,
+    /// Whether the function has made its frame, though not at its start.
+    pub framed: bool,
 }
 
 /// Some bytes, of the module itself or of the mapping of its image.
@@ -503,10 +514,8 @@ impl Inner {
         self.address(self.entries[self.meta.funcs[func as usize] as usize] as usize)
     }
 
-    /// The function that has code at `pc`, where it starts, and the offset in
-    /// the Wasm of the instruction that the code is of. None for the code of
-    /// an import or an entry.
-    pub fn place(&self, pc: usize) -> Option<(u32, *const u8, Option<u32>)> {
+    /// Which code is at `pc`. None for that of an import or an entry.
+    pub fn place(&self, pc: usize) -> Option<Place> {
         let offset = u32::try_from(pc.checked_sub(self.address(0) as usize)?).ok()?;
         let own = self.meta.imported_funcs as usize;
         // The functions are in the order of their indices, the imports'
@@ -515,8 +524,15 @@ impl Inner {
         let func = own + after.checked_sub(1)?;
         let start = self.funcs[func];
         let loc = self.locs[..self.locs.partition_point(|loc| loc.offset <= offset)].last();
-        let loc = loc.filter(|loc| loc.offset >= start).map(|loc| loc.wasm);
-        Some((u32::try_from(func).ok()?, self.address(start as usize), loc))
+        let loc = loc.filter(|loc| loc.offset >= start);
+        Some(Place {
+            func: u32::try_from(func).ok()?,
+            start: self.address(start as usize),
+            offset: loc
+                .map(|loc| loc.wasm & !FRAMED)
+                .filter(|wasm| *wasm != NO_LOC),
+            framed: loc.is_some_and(|loc| loc.wasm & FRAMED != 0),
+        })
     }
 }
 

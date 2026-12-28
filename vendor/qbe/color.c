@@ -264,7 +264,8 @@ rangesof(Blk *b)
 		} else if (a1 && (tied == 1 || isxsel(i->op)))
 			addpair(s, k1);
 		k1 = use(i->arg[0], p, hi);
-		if (a0 && (tied || isxsel(i->op) || i->op == Ocopy))
+		if (a0 && (tied || isxsel(i->op)
+		|| (i->op == Ocopy && i->imm != ApartCopy)))
 			addpair(s, k1);
 		if (i->op == Ocopy && s == -1 && r != -1)
 			addreg(k1, r);

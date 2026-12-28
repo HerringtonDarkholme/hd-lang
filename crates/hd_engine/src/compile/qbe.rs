@@ -25,13 +25,20 @@ struct Rel {
     kind: u16,
 }
 
-/// Code from an offset on, and the location in the Wasm that it is of.
+/// Code from an offset on, and the location in the Wasm that it is of, with
+/// [`FRAMED`].
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct Loc {
     pub offset: u32,
     pub wasm: u32,
 }
+
+/// A bit of [`Loc::wasm`], for code of a function that has made its frame, in
+/// one that does not start by making it.
+pub const FRAMED: u32 = 0x8000_0000;
+/// The rest of [`Loc::wasm`] of code that has no location.
+pub const NO_LOC: u32 = 0x7FFF_FFFF;
 
 const SECTIONS: usize = 5;
 pub const UNDEFINED: u32 = 0;

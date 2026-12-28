@@ -129,15 +129,17 @@ impl Core {
                 .as_ref()
                 .and_then(|module| Some((module.clone(), module.0.place(at.pc)?)));
             next = match (&place, top) {
-                (Some((_, (_, start, _))), true) => outside(&stack, at, *start as usize),
+                (Some((_, place)), true) if !place.framed => {
+                    outside(&stack, at, place.start as usize)
+                }
                 (None, true) if module.is_none() => from_c(&stack, at),
                 _ => framed(&stack, at),
             };
-            if let Some((module, (func, _, offset))) = place {
+            if let Some((module, place)) = place {
                 frames.push(FrameInfo {
                     module,
-                    func,
-                    offset,
+                    func: place.func,
+                    offset: place.offset,
                 });
             }
             top = false;
@@ -172,7 +174,8 @@ fn from_c(stack: &Stack, at: At) -> Option<At> {
 }
 
 /// The caller of the innermost function, which may have no frame, or not yet:
-/// QBE makes none for a function that calls nothing.
+/// QBE makes none for a function that calls nothing, or for a path through one
+/// that ends before it calls (`QBE_FRAMED` in `vendor/qbe/qbe.h`).
 fn outside(stack: &Stack, at: At, start: usize) -> Option<At> {
     let mut code = start as *const u8;
     let mut take = |bytes: &[u8]| {

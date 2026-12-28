@@ -1,0 +1,140 @@
+# functions that end before they need a frame, and values on the stack that
+# phis join
+
+export
+function w $drop(l %p) {
+@start
+	jnz %p, @some, @none
+@some
+	%n =w loadw %p
+	jnz %n, @many, @none
+@many
+	%m =w sub %n, 1
+	storew %m, %p
+	jnz %m, @none, @last
+@last
+	%r =w call $note(l %p, w %n)
+	jmp @none
+@none
+	ret 5
+}
+
+export
+function l $late(l %a, l %b, l %c, d %f) {
+@start
+	%t =w csltl %a, 0
+	jnz %t, @neg, @pos
+@neg
+	%n =l sub 0, %a
+	ret %n
+@pos
+	%z =w ceql %a, 0
+	jnz %z, @trap, @loop
+@trap
+	call $abort()
+	hlt
+@loop
+	%i =l phi @pos %a, @loop %i1
+	%s =l phi @pos %b, @loop %s1
+	%x =w call $note(l 0, w 1)
+	%y =l extuw %x
+	%s0 =l add %s, %y
+	%s1 =l add %s0, %c
+	%i1 =l sub %i, 1
+	jnz %i1, @loop, @end
+@end
+	%g =l dtosi %f
+	%r =l add %s1, %g
+	ret %r
+}
+
+# more values than registers, which a loop hands on without a change on most
+# of its paths
+export
+function w $keep(w %n) {
+@start
+	jmp @loop
+@loop
+	%i =w phi @start 0, @next %i1
+	%a =w phi @start 1, @next %a2
+	%b =w phi @start 2, @next %b2
+	%c =w phi @start 3, @next %c2
+	%d =w phi @start 4, @next %d2
+	%e =w phi @start 5, @next %e2
+	%f =w phi @start 6, @next %f2
+	%g =w phi @start 7, @next %g2
+	%h =w phi @start 8, @next %h2
+	%z =w cultw %i, %n
+	jnz %z, @body, @end
+@body
+	%x =w call $note(l 0, w %i)
+	%y =w and %x, 1
+	jnz %y, @odd, @even
+@odd
+	%a1 =w add %a, %x
+	%s =w add %h, %a
+	jmp @next
+@even
+	%b1 =w xor %b, %x
+	jmp @next
+@next
+	%a2 =w phi @odd %a1, @even %b
+	%b2 =w phi @odd %b, @even %a
+	%c2 =w phi @odd %c, @even %b1
+	%d2 =w phi @odd %d, @even %d
+	%e2 =w phi @odd %f, @even %e
+	%f2 =w phi @odd %e, @even %f
+	%g2 =w phi @odd %g, @even %g
+	%h2 =w phi @odd %s, @even %h
+	%i1 =w add %i, 1
+	jmp @loop
+@end
+	%r0 =w mul %a, 3
+	%r1 =w add %r0, %b
+	%r2 =w mul %r1, 3
+	%r3 =w add %r2, %c
+	%r4 =w mul %r3, 3
+	%r5 =w add %r4, %d
+	%r6 =w mul %r5, 3
+	%r7 =w add %r6, %e
+	%r8 =w mul %r7, 3
+	%r9 =w add %r8, %f
+	%r10 =w mul %r9, 3
+	%r11 =w add %r10, %g
+	%r12 =w mul %r11, 3
+	%r13 =w add %r12, %h
+	ret %r13
+}
+
+# >>> driver
+# #include <assert.h>
+# extern unsigned drop(int *), keep(unsigned);
+# extern long late(long, long, long, double);
+# static int notes;
+# unsigned note(int *p, unsigned n) { notes++; return p ? 0 : n * 7 + 1; }
+# static unsigned slow(unsigned n) {
+# 	unsigned a=1, b=2, c=3, d=4, e=5, f=6, g=7, h=8, i, x, t;
+# 	for (i=0; i<n; i++) {
+# 		x = i * 7 + 1;
+# 		if (x & 1) {
+# 			h += a; a += x; t = e; e = f; f = t;
+# 		} else {
+# 			c = b ^ x; t = a; a = b; b = t;
+# 		}
+# 	}
+# 	return ((((((a*3 + b)*3 + c)*3 + d)*3 + e)*3 + f)*3 + g)*3 + h;
+# }
+# int main(void) {
+# 	int n = 2;
+# 	unsigned k;
+# 	assert(drop(0) == 5 && notes == 0);
+# 	assert(drop(&n) == 5 && notes == 0 && n == 1);
+# 	assert(drop(&n) == 5 && notes == 1 && n == 0);
+# 	assert(drop(&n) == 5 && notes == 1 && n == 0);
+# 	assert(late(-3, 1, 1, 1.0) == 3);
+# 	assert(late(4, 10, 100, 2.5) == 444);
+# 	for (k=0; k<40; k++)
+# 		assert(keep(k) == slow(k));
+# 	return 0;
+# }
+# <<<

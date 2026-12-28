@@ -167,6 +167,8 @@ compile(Fn *fn, FILE *outf)
 	filluse(fn);
 	T.isel(fn);
 	fillcfg(fn);
+	if (T.gpr0 == 1)
+		sinkvalues(fn);
 	if (fillloop(fn)) {
 		filldom(fn);
 		if (T.gpr0 == 1)

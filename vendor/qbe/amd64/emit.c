@@ -943,21 +943,32 @@ emitjtbls(Fn *fn, E *e)
 }
 
 static void
+emitpushes(int *rclob, int nclr, E *e)
+{
+	Ins i;
+	int *r;
+
+	for (r=rclob; r<&rclob[nclr]; r++)
+		if (e->fn->reg & BIT(*r)) {
+			i = (Ins){.cls = Kl, .arg = {TMP(*r)}};
+			emitf("pushq %L0", &i, e);
+			e->nclob++;
+		}
+}
+
+static void
 emitblks(E *e, int *rclob, int nclr)
 {
 	Blk *b, *s;
 	Ins *i, itmp;
 	Fn *fn;
-	int *r, c, n, lbl, live;
+	int *r, c, n, lbl, live, framed;
 	uint p;
 
 	fn = e->fn;
-	for (r=rclob; r<&rclob[nclr]; r++)
-		if (fn->reg & BIT(*r)) {
-			itmp = (Ins){.cls = Kl, .arg = {TMP(*r)}};
-			emitf("pushq %L0", &itmp, e);
-			e->nclob++;
-		}
+	if (!fn->late)
+		emitpushes(rclob, nclr, e);
+	framed = 0;
 
 	for (lbl=0, b=fn->start; b; b=b->link) {
 		if (lbl || b->npred > 1) {
@@ -967,6 +978,19 @@ emitblks(E *e, int *rclob, int nclr)
 			if (p != b->npred)
 				emitalign(e);
 			emitlbl(b, e);
+		}
+		if (fn->late) {
+			if (b->frame == FrMake || b->frame == FrTrap)
+				emits("pushq %%rbp\n\tmovq %%rsp, %%rbp", e);
+			if (framed != (b->frame != FrNone)) {
+				framed = !framed;
+				if (objmode)
+					codeframed(framed);
+			}
+			if (b->frame == FrMake) {
+				emitframe(e);
+				emitpushes(rclob, nclr, e);
+			}
 		}
 		/* an add can be a lea, and a 0 an xor, if the flags
 		 * are not used */
@@ -994,6 +1018,10 @@ emitblks(E *e, int *rclob, int nclr)
 			emits("ud2", e);
 			break;
 		case Jret0:
+			if (fn->late && b->frame == FrNone) {
+				emits("ret", e);
+				break;
+			}
 			if (fn->dynalloc) {
 				itmp = (Ins){.cls = Kl, .arg = {
 					tmpcon(e->fsz + e->nclob * 8, e)}};
@@ -1005,12 +1033,13 @@ emitblks(E *e, int *rclob, int nclr)
 					itmp = (Ins){.cls = Kl, .arg = {TMP(*r)}};
 					emitf("popq %L0", &itmp, e);
 				}
-			if (e->fp == RBP)
-				emits("leave", e);
-			else if (e->fsz) {
+			if (e->fsz) {
 				itmp = (Ins){.cls = Kl, .arg = {tmpcon(e->fsz, e)}};
 				emitf("addq %L0, %%rsp", &itmp, e);
 			}
+			if (e->fp == RBP)
+				/* leave is slower */
+				emits("popq %%rbp", e);
 			emits("ret", e);
 			break;
 		case Jjmp:
@@ -1082,11 +1111,13 @@ amd64_sysv_emitfn(Fn *fn, FILE *f)
 	emitstart(fn, e);
 	if (!fn->leaf || fn->vararg || fn->dynalloc) {
 		e->fp = RBP;
-		emits("pushq %%rbp\n\tmovq %%rsp, %%rbp", e);
+		if (!fn->late)
+			emits("pushq %%rbp\n\tmovq %%rsp, %%rbp", e);
 	} else
 		e->fp = RSP;
 	sysv_framesz(e);
-	emitframe(e);
+	if (!fn->late)
+		emitframe(e);
 	if (fn->vararg) {
 		o = -176;
 		for (r=amd64_sysv_rsave; r<&amd64_sysv_rsave[6]; r++, o+=8)

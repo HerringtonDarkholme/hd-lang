@@ -1,7 +1,7 @@
 /* hd's own passes: the pinned heap register, dropping zero extensions
  * of 32-bit values whose register is already clean, and bit operations
  * that x86-64 has an instruction for */
-#include "all.h"
+#include "amd64/all.h"
 #include <ctype.h>
 
 #define HREG ((int)T.gpr0 + 13) /* R15, experiment: amd64 only */
@@ -379,7 +379,7 @@ heap(Fn *fn)
 			if (grp(i->op)) {
 				Ins *j;
 				if (i == b->ins || grp((i-1)->op) != grp(i->op))
-				for (j=i; grp(j->op) == grp(i->op) && j<&b->ins[b->nins]; j++)
+				for (j=i; j<&b->ins[b->nins] && grp(j->op) == grp(i->op); j++)
 					for (n=0; n<2; n++)
 						if (ISH(j->arg[n])) {
 							t = (Ins){.op = Oaddr, .cls = Kl,
@@ -528,6 +528,319 @@ follows(Blk *b, Blk *s, char *st, int out)
 	return 1;
 }
 
+/* the nearest block that dominates two; an id is above those of the
+ * dominators */
+static Blk *
+above(Blk *a, Blk *b)
+{
+	if (!a)
+		return b;
+	while (a != b)
+		if (a->id > b->id)
+			a = a->idom;
+		else
+			b = b->idom;
+	return a;
+}
+
+/* Marks what s reaches in st, which has a char for each block: Below if s
+ * dominates it, or else Aside. Returns 0 if s reaches itself. */
+enum { Below = 8, Aside = 16 };
+
+static int
+reach(Fn *fn, Blk *s, char *st, Blk **stk)
+{
+	Blk *b, *t;
+	uint n, k, nstk;
+
+	for (n=0; n<fn->nblk; n++)
+		st[n] &= ~(Below | Aside);
+	nstk = 0;
+	stk[nstk++] = s;
+	while (nstk) {
+		b = stk[--nstk];
+		for (k=0; k<2+b->njtbl; k++) {
+			t = k == 0 ? b->s1 : k == 1 ? b->s2 : b->jtbl[k-2];
+			if (t == s)
+				return 0;
+			if (!t || st[t->id] & (Below | Aside))
+				continue;
+			st[t->id] |= dom(s, t) ? Below : Aside;
+			stk[nstk++] = t;
+		}
+	}
+	return 1;
+}
+
+static void
+sunkref(Ref *r, int *sunk, char *is, Fn *fn)
+{
+	Mem *m;
+
+	if (rtype(*r) == RMem) {
+		m = &fn->mem[r->val];
+		sunkref(&m->base, sunk, is, fn);
+		sunkref(&m->index, sunk, is, fn);
+	} else if (rtype(*r) == RTmp && r->val >= Tmp0 && is[r->val])
+		*r = TMP(sunk[r->val]);
+}
+
+static void
+eachref(Fn *fn, Blk *b, void f(Ref, char *, int, Fn *), char *is, int v)
+{
+	Ins *i;
+
+	for (i=b->ins; i<&b->ins[b->nins]; i++) {
+		f(i->arg[0], is, v, fn);
+		f(i->arg[1], is, v, fn);
+	}
+	f(b->jmp.arg, is, v, fn);
+}
+
+static void
+markref(Ref r, char *is, int v, Fn *fn)
+{
+	Mem *m;
+
+	if (rtype(r) == RMem) {
+		m = &fn->mem[r.val];
+		markref(m->base, is, v, fn);
+		markref(m->index, is, v, fn);
+	} else if (rtype(r) == RTmp && r.val >= Tmp0)
+		is[r.val] |= v;
+}
+
+/* A value that lives across a call is in a register that the function saves,
+ * or on the stack, from its definition on. On a path that ends before any
+ * call that is wasted. So the block that all the calls come after copies the
+ * values that it and the blocks below use, for the calls to find them in the
+ * copies; those that die before it stay where they came. */
+void
+sinkvalues(Fn *fn)
+{
+	enum { Own = 1, Out = 2, Used = 4 };
+	Blk *b, *s, **stk;
+	Phi *p;
+	Ins *i, *ni;
+	char *st, *is;
+	int *sunk, t, ntmp, nsunk;
+	uint n, a;
+
+	if (fn->leaf || fn->vararg || fn->dynalloc || T.windows)
+		return;
+	for (i=fn->start->ins; i<&fn->start->ins[fn->start->nins]; i++)
+		if (i->op == Ocall && fn->start->jmp.type != Jhlt)
+			return;
+	filldom(fn);
+	s = 0;
+	for (n=0; n<fn->nblk; n++) {
+		b = fn->rpo[n];
+		if (b->jmp.type == Jhlt)
+			continue;
+		for (i=b->ins; i<&b->ins[b->nins]; i++)
+			if (i->op == Ocall) {
+				s = above(s, b);
+				break;
+			}
+	}
+	if (!s)
+		return;
+	st = alloc(fn->nblk);
+	stk = alloc(fn->nblk * sizeof stk[0]);
+	while (s != fn->start && !reach(fn, s, st, stk))
+		s = s->idom;
+	if (s == fn->start)
+		return;
+
+	st[s->id] |= Below;
+	ntmp = fn->ntmp;
+	is = alloc(ntmp);
+	for (n=0; n<fn->nblk; n++) {
+		b = fn->rpo[n];
+		if (st[n] & Below) {
+			eachref(fn, b, markref, is, Used);
+			for (i=b->ins; i<&b->ins[b->nins]; i++)
+				if (rtype(i->to) == RTmp && i->to.val >= Tmp0)
+					is[i->to.val] |= Own;
+		} else if (st[n] & Aside)
+			eachref(fn, b, markref, is, Out);
+		for (p=b->phi; p; p=p->link) {
+			if (st[n] & Below)
+				is[p->to.val] |= Own;
+			for (a=0; a<p->narg; a++)
+				if (st[p->blk[a]->id] & Below)
+					markref(p->arg[a], is, Used, fn);
+				else if (st[p->blk[a]->id] & Aside)
+					markref(p->arg[a], is, Out, fn);
+		}
+	}
+	sunk = alloc(ntmp * sizeof sunk[0]);
+	nsunk = 0;
+	for (t=Tmp0; t<ntmp; t++)
+		if (is[t] == Used && fn->tmp[t].slot == -1) {
+			sunk[t] = newtmp("sink", fn->tmp[t].cls, fn).val;
+			fn->tmp[sunk[t]].wide = fn->tmp[t].wide;
+			nsunk++;
+		} else
+			is[t] = 0;
+	if (!nsunk)
+		return;
+	for (n=0; n<fn->nblk; n++) {
+		b = fn->rpo[n];
+		if (st[n] & Below) {
+			for (i=b->ins; i<&b->ins[b->nins]; i++) {
+				sunkref(&i->arg[0], sunk, is, fn);
+				sunkref(&i->arg[1], sunk, is, fn);
+			}
+			sunkref(&b->jmp.arg, sunk, is, fn);
+		}
+		for (p=b->phi; p; p=p->link)
+			for (a=0; a<p->narg; a++)
+				if (st[p->blk[a]->id] & Below)
+					sunkref(&p->arg[a], sunk, is, fn);
+	}
+	ni = vnew(s->nins + nsunk, sizeof ni[0], PFn);
+	i = ni;
+	for (t=Tmp0; t<ntmp; t++)
+		if (is[t])
+			*i++ = (Ins){.op = Ocopy, .cls = fn->tmp[t].cls,
+				.imm = ApartCopy,
+				.to = TMP(sunk[t]), .arg = {TMP(t)}};
+	icpy(i, s->ins, s->nins);
+	s->ins = ni;
+	s->nins += nsunk;
+}
+
+/* does the block use registers that the function saves, its slots or the
+ * frame's registers? */
+static int
+framerefs(Fn *fn, Blk *b)
+{
+	Ins *i;
+	Mem *m;
+	Ref r[6];
+	int n, k;
+	bits saved;
+
+	saved = BIT(RBP) | BIT(RSP);
+	for (n=0; n<NCLR_SYSV; n++)
+		saved |= BIT(amd64_sysv_rclob[n]);
+	for (i=b->ins; i<=&b->ins[b->nins]; i++) {
+		if (i == &b->ins[b->nins]) {
+			r[0] = b->jmp.arg;
+			n = 1;
+		} else {
+			if (i->op == Osalloc)
+				return 1;
+			r[0] = i->to;
+			r[1] = i->arg[0];
+			r[2] = i->arg[1];
+			n = 3;
+		}
+		for (k=0; k<n; k++) {
+			if (rtype(r[k]) == RMem) {
+				m = &fn->mem[r[k].val];
+				r[k] = m->base;
+				if (!req(m->index, R) && n < 6)
+					r[n++] = m->index;
+			}
+			if (rtype(r[k]) == RSlot
+			|| (isreg(r[k]) && saved & BIT(r[k].val)))
+				return 1;
+		}
+	}
+	return 0;
+}
+
+/* Often a function ends early, before it calls another one.  Finds the block
+ * that all the others that need the frame come after, and that no loop
+ * repeats: the frame is made there, and a path around it has none.  What it
+ * reaches is only reached through it.  A path to a trap doesn't count, as
+ * its call can have a frame of its own. */
+static void
+lateframe(Fn *fn)
+{
+	enum { Trap = 1, Short = 2, MaxShort = 4 };
+	Blk *b, *c, *p, *s, **stk;
+	Ins *i;
+	char *st;
+	uint n, k, m, call, split;
+
+	fn->late = 0;
+	if (fn->leaf || fn->vararg || fn->dynalloc || T.windows)
+		return;
+	if (framerefs(fn, fn->start) || fn->start->npred)
+		return;
+	filldom(fn);
+	st = alloc(fn->nblk);
+	s = 0;
+	for (n=0; n<fn->nblk; n++) {
+		b = fn->rpo[n];
+		call = 0;
+		for (i=b->ins; i<&b->ins[b->nins]; i++)
+			call |= i->op == Ocall;
+		if (framerefs(fn, b) || (call && b->jmp.type != Jhlt))
+			s = above(s, b);
+		else if (call)
+			st[n] = Trap;
+		else if (b->jmp.type == Jret0 && b->nins <= MaxShort)
+			st[n] = Short;
+	}
+	stk = alloc(fn->nblk * sizeof stk[0]);
+	for (; s; s=s->idom) {
+		if (s == fn->start)
+			return;
+		if (!reach(fn, s, st, stk))
+			continue;
+		for (n=0; n<fn->nblk; n++)
+			if (st[n] & Aside && !(st[n] & Short))
+				break;
+		if (n == fn->nblk)
+			break;
+	}
+	fn->late = 1;
+	for (n=0; n<fn->nblk; n++) {
+		b = fn->rpo[n];
+		b->frame = b == s ? FrMake : s && st[n] & Below ? FrOwn
+			: st[n] & Trap ? FrTrap : FrNone;
+	}
+	if (!s)
+		return;
+	/* a short end that both kinds of paths come to is there twice */
+	st[s->id] |= Below;
+	split = 0;
+	for (n=0; n<fn->nblk; n++) {
+		if (!(st[n] & Aside))
+			continue;
+		b = fn->rpo[n];
+		c = newblk();
+		c->name = b->name;
+		c->loop = b->loop;
+		c->freq = b->freq;
+		c->cold = b->cold;
+		c->jmp = b->jmp;
+		idup(c, b->ins, b->nins);
+		c->frame = FrOwn;
+		c->link = b->link;
+		b->link = c;
+		for (m=0; m<b->npred; m++) {
+			p = b->pred[m];
+			if (!(st[p->id] & Below))
+				continue;
+			if (p->s1 == b)
+				p->s1 = c;
+			if (p->s2 == b)
+				p->s2 = c;
+			for (k=0; k<p->njtbl; k++)
+				if (p->jtbl[k] == b)
+					p->jtbl[k] = c;
+		}
+		split = 1;
+	}
+	if (split)
+		fillcfg(fn);
+}
+
 void
 hdlayout(Fn *fn)
 {
@@ -536,6 +849,7 @@ hdlayout(Fn *fn)
 	uint n, k, m, next;
 	int f1, f2;
 
+	lateframe(fn);
 	fillloop(fn);
 	o = emalloc(fn->nblk * sizeof o[0]);
 	st = emalloc(fn->nblk);
