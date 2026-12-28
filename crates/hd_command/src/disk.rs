@@ -332,7 +332,6 @@ impl Program {
             wasm_target: self.target,
             features: None,
             level: hd_driver::OptLevel::Dev,
-            pipeline: None,
             doc_scopes: false,
             lints: false,
             check_roots: None,

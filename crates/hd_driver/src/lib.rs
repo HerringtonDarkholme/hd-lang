@@ -14,7 +14,7 @@
 //! A run stops at a stage that answers "not implemented": the answer
 //! becomes an internal `unsupported` diagnostic, which is an error.
 
-use crate::opt::steps::Step;
+use crate::opt::Gates;
 use hd_base::SliceSort as _;
 use hd_base::{HashMap, HashSet};
 use std::collections::BTreeMap;
@@ -63,7 +63,7 @@ mod layouts;
 mod link;
 mod lints;
 mod modules;
-pub mod opt;
+mod opt;
 mod opt_answers;
 pub mod opt_stage;
 mod own;
@@ -509,6 +509,7 @@ pub struct FixtureLayout {
 }
 
 /// The result of a run.
+#[derive(Default)]
 pub struct Output {
     /// What the linter found, before any policy ([`Packages::lints`]).
     pub analysis_diags: DiagBuf,
@@ -1172,15 +1173,9 @@ struct Run<'a> {
     toolchain: Hash128,
     /// What the settings and the packages decide, from the graph's job.
     decided: modules::Decided,
-    pipeline: Hash128,
-    /// The pipeline: its body passes, which collection applies, and the
-    /// flags and knobs of its instance and link passes.
-    planner: &'static crate::opt::passes::Pipeline,
     features: HostTargets<WasmFeatures>,
-    /// Every gate input of the build, read by step
-    /// ([`crate::opt::steps::Gates`]); its key is in every owned body's and
-    /// unit's key.
-    gates: crate::opt::steps::Gates,
+    /// Its key is in every owned body's and unit's key.
+    gates: Gates,
     /// The optimizer stage's instances.
     opt: opt_stage::Instances,
     /// The build profile emitted code follows ([`Packages::build_profile`]).
@@ -1517,7 +1512,7 @@ pub struct Packages<'a> {
     /// keeps the test profile (`cli.profile.test`, `cli.profile.test.release`).
     pub build_profile: BuildProfile,
     /// The engine the build is tuned for (`docs/compiler/optimizer.md` (optimization pipelines) §5). With
-    /// `level` it selects the pipeline (`crate::opt::passes::pipeline`) and the
+    /// `level` it selects the pipeline (`selfhost/src/opt/pipeline.hd`) and the
     /// code generation, whose content, not the target's
     /// name, is part of every code key. The default is the default engine's
     /// target, `V8` (Node).
@@ -1529,9 +1524,6 @@ pub struct Packages<'a> {
     /// and `hd test --release` for a test run, whose build profile stays
     /// checked.
     pub level: OptLevel,
-    /// The pipeline, when not `target` and `level`'s
-    /// ([`crate::opt::passes::pipeline`]): a test's one-flag pipeline.
-    pub pipeline: Option<&'static crate::opt::passes::Pipeline>,
     /// Whether the output holds each root-package module's scope
     /// ([`Output::scopes`]), which `hd doc` resolves its links in.
     pub doc_scopes: bool,
@@ -1604,13 +1596,6 @@ pub struct Packages<'a> {
 }
 
 impl Packages<'_> {
-    /// The pipeline this build runs.
-    #[must_use]
-    pub fn planner(&self) -> &'static crate::opt::passes::Pipeline {
-        self.pipeline
-            .unwrap_or_else(|| crate::opt::passes::pipeline(self.target, self.level))
-    }
-
     /// A native build and a run of that build name the same artifact
     /// whenever no package provider can change the selected engine.
     #[must_use]
@@ -2005,7 +1990,6 @@ fn run_setup<'r>(
             (id, session || source.partial())
         })
         .collect();
-    let planner = packages.planner();
     let build_profile = match goal {
         // The engine keeps its state across `step`s, which a checked
         // case's end would reinitialize, so its caller picks a profile.
@@ -2019,8 +2003,8 @@ fn run_setup<'r>(
     // Whether the ownership passes' output is verified
     // ([`Packages::verify_own`]): always in a debug build, otherwise in a
     // checked or verifying build with the `checked-builds` feature.
-    let gates = crate::opt::steps::Gates::new(
-        planner,
+    let gates = Gates::new(
+        (packages.target, packages.level),
         build_profile,
         cfg!(feature = "checked-builds") && packages.checked,
         cfg!(debug_assertions)
@@ -2029,8 +2013,8 @@ fn run_setup<'r>(
     let graph_phase = phase("module graph");
     let settings = modules::Settings {
         single_file: packages.single_file,
-        checked: gates.checked(),
-        report: cfg!(feature = "checked-report") && gates.checked() && packages.report,
+        checked: gates.checked,
+        report: cfg!(feature = "checked-report") && gates.checked && packages.report,
         profile: packages.profile.as_deref(),
         hosts: &packages.host_packages,
         repl: match goal {
@@ -2079,7 +2063,6 @@ fn run_setup<'r>(
     drop(graph_phase);
     let n = table.modules.len();
     let nf = table.units.len();
-    let pipeline = planner.key();
     // A build that reads a filled `Reuse` names its items through the
     // filling build's interners.
     // An interface may hold what a `usize` is, so only a filling build of this
@@ -2127,8 +2110,6 @@ fn run_setup<'r>(
         host_packages: packages.host_packages.clone(),
         declaration_sources: packages.host_declaration_sources.clone(),
         features: packages.wasm_features(),
-        pipeline,
-        planner,
         gates,
         opt: opt_stage::Instances::default(),
         build_profile,
@@ -2140,7 +2121,7 @@ fn run_setup<'r>(
             packages.checked,
             packages.verify_tir,
         ),
-        summaries: gates.runs(Step::Summarize).then(Box::default),
+        summaries: gates.optimized.then(Box::default),
         fetched: std::iter::once(false)
             .chain(packages.deps.iter().map(|d| d.fetched))
             .chain(std::iter::once(false))
@@ -2380,7 +2361,7 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
         level: packages.level,
         checked: packages.checked,
         toolchain: run.toolchain,
-        pipeline: run.pipeline,
+        pipeline: run.gates.key,
     };
     output.settle();
     #[cfg(feature = "checked-report")]
@@ -2405,44 +2386,14 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
 /// it.
 fn failed_output(diags: DiagBuf, packages: &Packages<'_>, toolchain: Hash128) -> Output {
     let mut output = Output {
-        analysis_diags: DiagBuf::default(),
-        ungranted: Vec::new(),
-        case_needs: Vec::new(),
-        c_tables: Vec::new(),
-        wasm: None,
-        chunks: Vec::new(),
-        instruction_origins: Vec::new(),
         diags,
-        reports: Vec::new(),
-        files: Vec::new(),
-        texts: Texts::lazy(&[], &[]),
-        uses: Vec::new(),
-        source_hashes: Vec::new(),
-        modules: Vec::new(),
-        checks: Vec::new(),
-        code_lines: Vec::new(),
         profile: packages.build_profile,
-        printed: Vec::new(),
-        test_bodies: Vec::new(),
-        shown_roots: Vec::new(),
-        counters: Counters::default(),
-        ifaces: Vec::new(),
-        doc_pages: Vec::new(),
-        scopes: Vec::new(),
-        editor: None,
-        tir_text: std::collections::BTreeMap::new(),
-        own_text: std::collections::BTreeMap::new(),
-        fixture_notes: Vec::new(),
-        #[cfg(feature = "fixtures")]
-        fixture_layouts: Vec::new(),
-        tests: Vec::new(),
-        session_added: None,
         target: packages.target,
         features: packages.features,
         level: packages.level,
         checked: packages.checked,
         toolchain,
-        pipeline: packages.planner().key(),
+        ..Output::default()
     };
     output.settle();
     output
@@ -2495,7 +2446,7 @@ impl Run<'_> {
     /// Whether the build links the linear backend's checked runtime
     /// (the internal allocation/count audit setting).
     fn checked(&self) -> bool {
-        self.gates.checked()
+        self.gates.checked
     }
 
     /// Whether this checked build links the checked report's hooks.
@@ -2505,7 +2456,7 @@ impl Run<'_> {
 
     /// Whether the ownership passes' output is verified.
     fn verifies_own(&self) -> bool {
-        self.gates.verifies()
+        self.gates.verify
     }
 
     /// Whether the ownership summaries are made and read: the summary
@@ -3166,7 +3117,7 @@ impl Run<'_> {
         };
         let pkey = prog_key(
             self.toolchain,
-            self.features.key(self.gates.key()),
+            self.features.key(self.gates.key),
             self.build_profile,
             &keyed_entry,
             &modules,

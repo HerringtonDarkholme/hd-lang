@@ -172,15 +172,10 @@ pub(crate) fn report_stop(diags: &mut DiagBuf, s: Stage, e: &NotImplemented) {
             span,
             &format!("the compiler hit a bug in stage {name} ({what}); please report it"),
         );
-    } else if let Some(limit) = e.limit {
-        let code = match limit {
-            hd_base::Limit::ValueSize => Code::TYPE_TOO_LARGE,
-            hd_base::Limit::LaneCount => Code::SIMD_LANE_COUNT,
-            hd_base::Limit::BitcastSize => Code::SIMD_BITCAST_SIZE,
-        };
+    } else if let Some(code) = &e.limit {
         let why = "the above error was encountered while instantiating this code";
         let beside: Vec<(Span, &str)> = e.layout_span.iter().map(|at| (*at, why)).collect();
-        diags.error_beside(&code, span, what, &beside);
+        diags.error_beside(code, span, what, &beside);
     } else {
         diags.error(
             &Code::UNSUPPORTED,

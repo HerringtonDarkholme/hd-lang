@@ -42,7 +42,6 @@
 //!
 //! Cost: linear in the bodies, with one store probe for each entry.
 
-use crate::opt::steps::Step;
 use crate::tables::Told;
 use crate::tir::Body;
 use hd_base::wire::{Reader, Writer};
@@ -332,7 +331,7 @@ impl Env<'_> {
         run.count_owned(n);
         {
             let mut counters = lock(&run.counters);
-            if run.gates.runs(Step::VerifyElaborated) {
+            if run.gates.verify {
                 counters.elaborated_verified += usize::from(made.is_ok());
             }
         }
@@ -578,7 +577,7 @@ impl Env<'_> {
             let named = Named::of(owned);
             return Some(KeptBody::made(body, named));
         }
-        if run.gates.runs(Step::VerifyElaborated) {
+        if run.gates.verify {
             lock(&run.counters).elaborated_verified += 1;
         }
         let made = Keeping {

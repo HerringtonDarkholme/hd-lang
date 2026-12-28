@@ -44,8 +44,8 @@ it("reports a second `tests:` block while it is there"):
 it("checks a library with no `tests:` block once for both of its roles", timeout=5minutes):
     given := package!([("src/lib.hd", LIB), ("src/other.hd", SECOND)])
     # What a test build has, `hd check --tests` checks after the library.
-    library := given.elsewhere!("library")
-    testing := given.elsewhere!("tests")
+    library := given.apart!("library")
+    testing := given.apart!("tests")
     let mut kept: List[Map[string, List[u8]]] = []
     let mut said: List[string] = []
     for (apart, first) in [(library, "library"), (testing, "tests")]:
@@ -87,7 +87,7 @@ it("reports a library's error where a comment moved it, for its tests too"):
     # The tests of `other` alone.
     assert_equal(did.count, 1, debug(&did))
     assert_equal(placed(&did, "unknown-name"), (line + 1, column))
-    assert_equal(did.reports, given.elsewhere!("fresh").check_again!(["--tests"]).reports)
+    assert_equal(did.reports, given.apart!("fresh").check_again!(["--tests"]).reports)
 
 # `names.tests.module-items`. What each build sees of a block's implementations is
 # the stage cases of `tests-block-impls/`.
@@ -194,7 +194,7 @@ it("reports a header's bound that an edit of an implementation breaks"):
     assert_equal(did.files(), files, did.reports)
     bound := "unsatisfied-trait-bound"
     assert_equal(did.codes(), ["nonlocal-impl", bound, bound])
-    assert_equal(did.reports, given.elsewhere!("fresh").check_again!().reports)
+    assert_equal(did.reports, given.apart!("fresh").check_again!().reports)
 
 # `module.vis.parent`. No text that `main` names has the edit.
 it("reports a use of a nested module while its parent does not publish it"):
@@ -225,7 +225,7 @@ it("moves what a header reports with a comment, and checks no header for it"):
     did := given.check_again!()
     assert_equal(placed(&did, "unsatisfied-trait-bound"), (line + 1, column))
     assert(did.headers.is_empty(), debug(&did))
-    assert_equal(did.reports, given.elsewhere!("fresh").check_again!().reports)
+    assert_equal(did.reports, given.apart!("fresh").check_again!().reports)
 
 # A module that does not parse is checked without its broken items, and leaves no
 # entry (#310, `grammar.recovery.item`): a broken `second` has no header to report,
@@ -246,4 +246,4 @@ it("reports a header again next to an item that does not parse, and not its own"
             number(row, "column"),
         )]
         assert_equal(found, said, did.reports)
-        assert_equal(did.reports, given.elsewhere!(name).check_again!().reports)
+        assert_equal(did.reports, given.apart!(name).check_again!().reports)

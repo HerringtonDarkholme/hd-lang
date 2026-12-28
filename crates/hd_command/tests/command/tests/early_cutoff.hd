@@ -172,7 +172,7 @@ it("checks only the module of a host trait whose provider changes", timeout=3min
         # The one entry it leaves is of `disk`: no other module's has this method.
         assert_equal(checks_of!(seen), (1, 1))
         # The build is what a first build makes.
-        clean := given.elsewhere!("clean")
+        clean := given.apart!("clean")
         copy_dir_all!(given.at.root.join("place"), clean.at.root.join("place")).expect("a copy")
         assert(given.builds!()._0 == clean.builds!()._0)
 

@@ -84,7 +84,7 @@ it("builds the same programs on any number of threads", timeout=10minutes):
     given := package!(files, manifest="\n[capabilities]\nConsole = true\nClock = true\n$named")
     let mut made: List[(List[List[u8]], Map[string, List[u8]])] = []
     for jobs in &JOBS:
-        apart := given.elsewhere!("jobs$jobs")
+        apart := given.apart!("jobs$jobs")
         # One more module, which no program uses and which is the first of the package.
         if *jobs == "8":
             apart.at.write!([("src/above.hd", "pub fn above(a: i32) -> i32:\n    a + 1\n")])
@@ -217,7 +217,7 @@ it("reports the same on any number of threads"):
     )
     let mut made: List[(string, Map[string, List[u8]])] = []
     for jobs in &JOBS:
-        apart := given.elsewhere!("jobs$jobs")
+        apart := given.apart!("jobs$jobs")
         seen := Kept::after!(apart.at.cache)
         did := apart.check!(jobs=*jobs)
         said := did.files().into_iter().zip(did.codes()).collect::[List[(string, string)]]()

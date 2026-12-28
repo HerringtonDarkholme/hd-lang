@@ -22,7 +22,7 @@ enum Origin<'a> {
 
 /// Per module, its text: read on first use through its package's source
 /// set, or given up front.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct Texts<'a> {
     cells: Arc<[OnceLock<Arc<str>>]>,
     /// Per module, its package and its path in that package's set.
