@@ -1604,8 +1604,10 @@ tests:
             let mut paths = table.talk.paths
             callee := (paths.item("app", "main", "g"), EMPTY_LIST)
             assert_equal(instances.learn(&mut r).unwrap(), List::filled(n, callee))
-            assert_equal([for _ in 0..5 => r.count()], [0, 0, 0, 0, n])
-            let mut equation = reader(r.blob())
+            let mut lists = reader(r.blob())
+            assert_equal([for _ in 0..5 => lists.count()], [0, 0, 0, 0, n])
+            let mut equation = reader(lists.blob())
+            assert(lists.ok() && lists.at_end())
             assert(!read_writes(&mut equation).any())
             for _ in 0..n:
                 assert_equal((equation.count(), equation.u32()), (1, 0))

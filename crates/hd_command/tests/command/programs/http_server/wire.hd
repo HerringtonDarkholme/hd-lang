@@ -16,6 +16,10 @@ use std.process.{Command, Process, Stdio}
 use std.task.join
 use std.time.{Clock, ms, s, sleep}
 
+# Whether `/busy` has its place, and whether it may end.
+let held: bool = false
+let released: bool = false
+
 fn stream!(sink: BodySink) -> void $ Clock:
     let mut out = sink
     for text in ["one", "two", "three"]:
@@ -38,7 +42,10 @@ fn handle!(request: Request) -> Response $ Clock + RequestInfo:
             sleep!(s(60))
             Response::status(.Ok).set_text("late")
         "/busy" =>
-            sleep!(ms(200))
+            held = true
+            # cost: until the client has seen another request refused.
+            while !released:
+                sleep!(ms(1))
             Response::status(.Ok).set_text("busy")
         "/work" =>
             $.use(RequestInfo).wait_until(sleep(s(60)))
@@ -165,6 +172,15 @@ fn admitted!(client: &mut Client, path: string) -> Reply $ Clock:
         sleep!(ms(5))
     panic("unreachable")
 
+# What a request gets while `/busy` has the only place, which it then gives up.
+fn beside!(client: &mut Client) -> Reply $ Clock:
+    # cost: until the server runs `/busy`.
+    while !held:
+        sleep!(ms(1))
+    refused := client.get!("/")
+    released = true
+    refused
+
 fn upload(path: string, headers: string, body: string) -> string:
     "POST $path HTTP/1.1\r\nHost: localhost\r\n$headers\r\n$body"
 
@@ -191,13 +207,9 @@ fn ask!(port: u16) -> void $ Clock + Console + Net + Process:
 
     # One request at a time: another is refused until the first has ended.
     let mut other = dial!(port)
-    client.send!("GET /busy HTTP/1.1\r\nHost: localhost\r\n\r\n")
-    let refused = other.get!("/")
-    # cost: until the server has read the first.
-    while !refused.status.contains("503"):
-        refused = other.get!("/")
+    let (first, refused) = join!(admitted(&mut client, "/busy"), beside(&mut other))
     println("overflow: ${refused.status}, retry after ${debug(refused.all("retry-after"))}")
-    say("the first", &client.reply!())
+    say("the first", &first)
     say("the refused", &admitted!(&mut other, "/"))
 
     # An upload past the bounded first part streams.
