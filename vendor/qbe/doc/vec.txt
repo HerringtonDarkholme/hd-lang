@@ -53,7 +53,8 @@ The relaxed instructions can be the strict ones.
 
 Division, remainder and the plain conversions to integers do not check
 their arguments: what WebAssembly traps on, and the remainder by -1 of
-the least integer, needs a branch in the input.
+the least integer, needs a branch in the input.  A constant divisor
+becomes a multiplication (div.c), so the input need not do it.
 
   Atomics
   -------
@@ -92,4 +93,4 @@ and amd64/vec.h has a row with name and encoding for each instruction
 that is left.  They need SSE4.2, and lzcnt, tzcnt and popcnt need BMI1
 and ABM.  Other targets have no vectors yet.
 
-tools/vectest.py compares every operation with plain C.
+tools/vectest.hd compares every operation with plain C.

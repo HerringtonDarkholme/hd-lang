@@ -110,6 +110,8 @@ static struct {
 	{ Olzcnt,   Ki, "lzcnt%k %0, %=" },
 	{ Otzcnt,   Ki, "tzcnt%k %0, %=" },
 	{ Opopcnt,  Ki, "popcnt%k %0, %=" },
+	{ Oxandn,   Ki, "andn%k %1, %0, %=" },
+	{ Oxblsr,   Ki, "blsr%k %0, %=" },
 	{ Orotl,    Ki, "-rol%k %B1, %=" },
 	{ Orotr,    Ki, "-ror%k %B1, %=" },
 	{ Otruncl,  Kw, "movl %W0, %W=" },
