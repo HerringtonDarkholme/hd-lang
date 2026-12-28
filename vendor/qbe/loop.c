@@ -178,6 +178,7 @@ replicatedispatch(Fn *fn)
 		clone->s1 = table->s1;
 		clone->jtbl = table->jtbl;
 		clone->njtbl = table->njtbl;
+		clone->jt = table->jt;
 		clone->jtbl_owner = table;
 		clone->loop = table->loop;
 		clone->link = b->link;

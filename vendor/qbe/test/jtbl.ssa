@@ -54,6 +54,45 @@ function w $run(l %code) {
 	%r =w add %r0, %acc
 	ret %r
 }
+# two tables in a loop: each arm of the first gets a copy of the second
+function w $two(w %n) {
+@start
+@loop
+	%i =w phi @start 0, @next %i1
+	%s =w phi @start 0, @next %s1
+	%k =w and %i, 3
+	jtbl %k, @a0, @a0, @a1, @a2
+@a0
+	%x0 =w add %i, 3
+	jmp @mid
+@a1
+	%x1 =w mul %i, 5
+	jmp @mid
+@a2
+	%x2 =w sub %i, 7
+	jmp @mid
+@mid
+	%x =w phi @a0 %x0, @a1 %x1, @a2 %x2
+	%j0 =w shr %i, 2
+	%j =w and %j0, 3
+	jtbl %j, @b0, @b1, @b2, @b0
+@b0
+	%y0 =w xor %s, %x
+	jmp @next
+@b1
+	%y1 =w add %s, %x
+	jmp @next
+@b2
+	%y2 =w sub %s, %x
+	jmp @next
+@next
+	%s1 =w phi @b0 %y0, @b1 %y1, @b2 %y2
+	%i1 =w add %i, 1
+	%c =w csltw %i1, %n
+	jnz %c, @loop, @end
+@end
+	ret %s1
+}
 data $code = { b 1 2 2 9 4 3 1 200 2 0 }
 export
 function w $main() {
@@ -76,6 +115,8 @@ function w $main() {
 	call $printf(l $fmt, ..., w %s)
 	%k =w call $f(w 1, w 5)
 	call $printf(l $fmt, ..., w %k)
+	%t =w call $two(w 40)
+	call $printf(l $fmt, ..., w %t)
 	ret 0
 }
 data $fmt = { b "%d\n", b 0 }
@@ -91,4 +132,5 @@ data $fmt = { b "%d\n", b 0 }
 # 77
 # 9018
 # 15
+# -128
 # <<<
