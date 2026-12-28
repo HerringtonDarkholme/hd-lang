@@ -19,7 +19,7 @@ ihash(Ins *i)
 {
 	uint h;
 
-	h = mix(i->op, i->cls);
+	h = mix(i->op, mix(i->cls, i->imm));
 	h = mix(h, rhash(i->arg[0]));
 	h = mix(h, rhash(i->arg[1]));
 
@@ -31,6 +31,7 @@ ieq(Ins *ia, Ins *ib)
 {
 	if (ia->op == ib->op)
 	if (ia->cls == ib->cls)
+	if (ia->imm == ib->imm)
 	if (req(ia->arg[0], ib->arg[0]))
 	if (req(ia->arg[1], ib->arg[1]))
 		return 1;
@@ -209,6 +210,16 @@ normins(Fn *fn, Ins *i)
 		if ((v & 0xffffffff) != v)
 			i->arg[n] = getcon(v & 0xffffffff, fn);
 	}
+	/* the upper half cleared is a move */
+	if (i->op == Oand && i->cls == Kl)
+	for (n=0; n<2; n++)
+		if (isconbits(fn, i->arg[n], &v) && v == 0xffffffff)
+		if (rtype(i->arg[1-n]) == RTmp) {
+			i->op = Oextuw;
+			i->arg[0] = i->arg[1-n];
+			i->arg[1] = R;
+			return;
+		}
 	/* order arg[0] <= arg[1] for
 	 * commutative ops, preferring
 	 * RTmp in arg[0] */

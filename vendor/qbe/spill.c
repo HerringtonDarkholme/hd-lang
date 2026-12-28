@@ -108,7 +108,6 @@ fillcost(Fn *fn)
 static THREAD Tmp *tmp;  /* current temporaries (for tcmpX) */
 static THREAD int ntmp;  /* current # of temps */
 static THREAD int locs;  /* stack size used by locals */
-static THREAD int vec;   /* d temporaries hold 128 bits */
 static THREAD int slot4; /* next slot of 4 bytes */
 static THREAD int slot8; /* ditto, 8 bytes */
 static THREAD BSet mask[2][1]; /* class masks (for back-edge hd path) */
@@ -271,7 +270,7 @@ slot(int t)
 		 *
 		 * invariant: slot4 <= slot8
 		 */
-		if (vec && tmp[t].cls == Kd) {
+		if (tmp[t].cls == Kv) {
 			s = slot8;
 			if (slot4 == slot8)
 				slot4 += 4;
@@ -607,7 +606,6 @@ spill(Fn *fn)
 	bsinit(w, ntmp);
 	bsinit(mask[0], ntmp);
 	bsinit(mask[1], ntmp);
-	vec = fn->vec;
 	locs = fn->slot;
 	slot4 = 0;
 	slot8 = 0;

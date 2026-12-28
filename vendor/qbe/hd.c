@@ -42,6 +42,80 @@ insclean(Fn *fn, Ins *i, char *cl)
 	}
 }
 
+/* the upper half of an l is 0 */
+static int
+lclean(Fn *fn, Ref r)
+{
+	Ins *i;
+	int64_t v;
+	int n;
+
+	if (rtype(r) != RTmp || !(i = fn->tmp[r.val].def))
+		return 0;
+	switch (i->op) {
+	case Oextub:
+	case Oextuh:
+	case Oextuw:
+	case Oloadub:
+	case Oloaduh:
+	case Oloaduw:
+	case Olzcnt:
+	case Otzcnt:
+	case Opopcnt:
+		return 1;
+	case Oshr:
+		return isconbits(fn, i->arg[1], &v) && (v & 63) >= 32;
+	case Oand:
+		for (n=0; n<2; n++)
+			if (isconbits(fn, i->arg[n], &v) && !(v >> 32))
+				return 1;
+	}
+	return 0;
+}
+
+/* truncl is a move only where a zero extension relies on what it
+ * clears: the other uses of a w read the low half of the l */
+static void
+droptrunc(Fn *fn, char *cl)
+{
+	Blk *b;
+	Phi *p;
+	Ins *i;
+	char *need;
+	int chg;
+	uint a;
+
+	need = emalloc(fn->ntmp);
+	do {
+		chg = 0;
+		for (b=fn->start; b; b=b->link) {
+			for (i=b->ins; i<&b->ins[b->nins]; i++)
+				if ((i->op == Oextuw && i->cls == Kl)
+				|| (i->op == Ocopy && need[i->to.val]))
+				if (rtype(i->arg[0]) == RTmp && !need[i->arg[0].val])
+					need[i->arg[0].val] = chg = 1;
+			for (p=b->phi; p; p=p->link)
+				if (need[p->to.val])
+				for (a=0; a<p->narg; a++)
+					if (rtype(p->arg[a]) == RTmp && !need[p->arg[a].val])
+						need[p->arg[a].val] = chg = 1;
+		}
+	} while (chg);
+	for (b=fn->start; b; b=b->link)
+		for (i=b->ins; i<&b->ins[b->nins]; i++) {
+			if (i->op != Otruncl || rtype(i->arg[0]) != RTmp
+			|| isreg(i->arg[0]) || i->arg[0].val >= nsub)
+				continue;
+			a = lclean(fn, i->arg[0]);
+			if (!a && need[i->to.val])
+				continue;
+			cl[i->arg[0].val] = cl[i->to.val] = a;
+			sub[i->to.val] = i->arg[0];
+			*i = (Ins){.op = Onop};
+		}
+	free(need);
+}
+
 static void
 zext(Fn *fn)
 {
@@ -57,6 +131,9 @@ zext(Fn *fn)
 	wide = emalloc(fn->ntmp);
 	for (n=0; n<fn->ntmp; n++)
 		cl[n] = fn->tmp[n].cls == Kw;
+	nsub = fn->ntmp;
+	sub = emalloc(nsub * sizeof sub[0]);
+	droptrunc(fn, cl);
 	do {
 		chg = 0;
 		for (b=fn->start; b; b=b->link) {
@@ -78,8 +155,6 @@ zext(Fn *fn)
 	} while (chg);
 
 	/* drop the extensions */
-	nsub = fn->ntmp;
-	sub = emalloc(nsub * sizeof sub[0]);
 	for (b=fn->start; b; b=b->link)
 		for (i=b->ins; i<&b->ins[b->nins]; i++)
 			if (i->op == Oextuw && i->cls == Kl)
@@ -180,8 +255,6 @@ grp(int op)
 static int
 direct(Ins *i, int n)
 {
-	if (i->op == Ovload || (i->op == Ovstore && n == 1))
-		return 1;
 	if (isload(i->op) || (isstore(i->op) && n == 1))
 		return 1;
 	return i->op == Oadd || i->op == Osub;
@@ -282,15 +355,8 @@ static int cmplast(Fn *);
 int
 hdopt(Fn *fn)
 {
-	Blk *b;
-	Ins *i;
-
 	if (T.gpr0 != 1)
 		return 0;
-	for (b=fn->start; b; b=b->link)
-		for (i=b->ins; i<&b->ins[b->nins]; i++)
-			if (INRANGE(i->op, Ovand, Ovsplat64))
-				fn->vec = 1;
 	zext(fn);
 	heap(fn);
 	filluse(fn);
@@ -356,7 +422,7 @@ hdlayout(Fn *fn)
 			b = fn->rpo[n];
 			if (done[n] == 2 || done[n] == 1)
 				continue;
-			if (m == 0 && b->jmp.type == Jhlt && n > 0)
+			if (m == 0 && (b->jmp.type == Jhlt || b->cold) && n > 0)
 				continue;
 			o[k++] = b;
 			done[n] = 1;

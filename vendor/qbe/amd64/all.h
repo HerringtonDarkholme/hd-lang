@@ -52,6 +52,32 @@ enum Amd64Reg {
 };
 MAKESURE(reg_not_tmp, XMM15 < (int)Tmp0);
 
+/* how a vector operation's instruction takes its operands */
+enum {
+	VNone,  /* not one instruction */
+	VArg2,  /* op src, dst: the result is also the first argument */
+	VArg1,  /* op src, dst */
+	VShift, /* VArg2, by a vector's low 64 bits or by an immediate */
+	VBytes, /* VShift by an immediate only, the instruction's own */
+	VInsG,  /* VArg2 from a general register */
+	VFromG, /* a general register to a vector */
+	VToG,   /* a vector to a general register */
+	VToRm,  /* VToG, the general register encoded as the r/m */
+};
+
+typedef struct Amd64Vec Amd64Vec;
+
+struct Amd64Vec {
+	char *name;
+	uchar form;
+	enum { P0, P66, PF3, PF2, PS, PD } pfx;
+	uchar map;
+	uchar opc;
+	uchar opc2;
+	uchar ext;
+	enum { NI = -1, II = -2 } imm;
+};
+
 struct Amd64Op {
 	char nmem;
 	char zflag;
@@ -74,6 +100,12 @@ extern int amd64_winabi_rclob[];
 bits amd64_winabi_retregs(Ref, int[2]);
 bits amd64_winabi_argregs(Ref, int[2]);
 void amd64_winabi_abi(Fn *);
+
+/* vec.c */
+extern const Amd64Vec amd64_vec[];
+int amd64_legal(Fn *);
+void amd64_emitvec(Ins, Fn *, FILE *);
+void amd64_emitvcon(Con *, int, FILE *);
 
 /* isel.c */
 void amd64_isel(Fn *);
@@ -126,4 +158,5 @@ struct Tpl {
 void amd64_mktpl(Tpl *, char *, int);
 void amd64_enc(Tpl *, Ins *, E *);
 void amd64_encsym(int, Con *);
+void amd64_encvec(int, int, int, int, int, int, uint32_t, int);
 void amd64_encrip(int, int, int, int, int, int, uint32_t);

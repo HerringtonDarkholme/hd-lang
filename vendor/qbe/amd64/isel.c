@@ -75,6 +75,13 @@ fixarg(Ref *r, int k, Ins *i, Fn *fn)
 	int s, n, op;
 
 	r1 = r0 = *r;
+	if (rtype(r0) == RCon
+	&& (k == Kv || fn->con[r0.val].type == CVec)) {
+		/* amd64_emitvec() takes them as they are */
+		if (fn->con[r0.val].type != CVec)
+			*r = getvec(0, 0, fn); /* undefined */
+		return;
+	}
 	s = rslot(r0, fn);
 	op = i ? i->op : Ocopy;
 	if (KBASE(k) == 1 && rtype(r0) == RCon) {
@@ -184,6 +191,9 @@ seladdr(Ref *r, Num *tn, Fn *fn)
 	if (rtype(r0) == RTmp) {
 		memset(&a, 0, sizeof a);
 		if (!amatch(&a, tn, r0, fn))
+			return;
+		if (a.offset.type == CBits)
+		if (a.offset.bits.i < INT32_MIN || a.offset.bits.i > INT32_MAX)
 			return;
 		if (!req(a.base, R))
 		if (a.offset.type == CAddr) {
@@ -300,13 +310,18 @@ sel(Ins i, Num *tn, Fn *fn)
 		break;
 	case Oumulh:
 	case Osmulh:
+		if (rtype(i.arg[1]) == RCon) {
+			/* the multiplication overwrites %rax anyway */
+			r0 = i.arg[1];
+			i.arg[1] = i.arg[0];
+			i.arg[0] = r0;
+		}
 		emit(Ocopy, k, i.to, TMP(RDX), R);
 		emit(Ocopy, k, R, TMP(RAX), R);
 		r0 = i.arg[1];
 		if (rtype(r0) == RCon)
 			r0 = newtmp("isel", k, fn);
-		emit(i.op == Oumulh ? Oxumul : Oxsmul, k, R, r0, R);
-		emit(Ocopy, k, TMP(RDX), CON_Z, R);
+		emit(i.op == Oumulh ? Oxumul : Oxsmul, k, TMP(RDX), r0, R);
 		emit(Ocopy, k, TMP(RAX), i.arg[0], R);
 		fixarg(&curi->arg[0], k, curi, fn);
 		if (rtype(i.arg[1]) == RCon)
@@ -414,21 +429,6 @@ sel(Ins i, Num *tn, Fn *fn)
 		break;
 	case Onop:
 		break;
-	case Ovpack:
-		for (j=1; j>=0; j--)
-			if (rtype(i.arg[j]) == RCon) {
-				tmp[j] = i.arg[j];
-				i.arg[j] = newtmp("isel", Kl, fn);
-			} else
-				tmp[j] = R;
-		emiti(i);
-		for (j=1; j>=0; j--)
-			if (!req(tmp[j], R))
-				emit(Ocopy, Kl, i.arg[j], tmp[j], R);
-		break;
-	case Ovsplat8: case Ovsplat32: case Ovsplat64:
-		k = i.op == Ovsplat64 ? Kl : Kw;
-		/* fall through */
 	case Olzcnt: case Otzcnt: case Opopcnt:
 		if (rtype(i.arg[0]) != RCon)
 			goto Emit;
@@ -438,14 +438,7 @@ sel(Ins i, Num *tn, Fn *fn)
 		emiti(i);
 		emit(Ocopy, k, r0, r1, R);
 		break;
-	case Ovstore:
-		seladdr(&i.arg[1], tn, fn);
-		emiti(i);
-		break;
-	case Ovload:
-		seladdr(&i.arg[0], tn, fn);
-		emiti(i);
-		break;
+	case Ostorev:
 	case Ostored:
 	case Ostores:
 	case Ostorel:
@@ -467,8 +460,15 @@ sel(Ins i, Num *tn, Fn *fn)
 	case Ocall:
 	case Osalloc:
 	case Ocopy:
-	case Oadd:
 	case Osub:
+		if (k == Kl && rtype(i.arg[0]) == RTmp && noimm(i.arg[1], fn)) {
+			/* the constant takes a register of its own,
+			 * which an add can overwrite */
+			i.op = Oadd;
+			i.arg[1] = getcon(-(uint64_t)fn->con[i.arg[1].val].bits.i, fn);
+		}
+		goto Emit;
+	case Oadd:
 	case Oneg:
 	case Omul:
 	case Oand:
@@ -484,7 +484,6 @@ sel(Ins i, Num *tn, Fn *fn)
 	case Ocast:
 	case Osqrt: case Ofloor: case Oceil: case Oftrunc: case Orint:
 	case Otruncl: case Oaddr:
-	case Ovand: case Ovor: case Ovxor: case Oveq8: case Oveq32: case Oveq64: case Ovminu8: case Ovminu32: case Ovadd8: case Ovsub8: case Ovsubus8: case Ovaddus8: case Ovmul16: case Ovdot: case Ovpshufb: case Ovadd64: case Ovgts8: case Ovshr16: case Ovshl16: case Ovshr32: case Ovshr64: case Ovlo: case Ovhi: case Ovmask:
 	case_Oxsel:
 	case_Oext:
 Emit:
@@ -499,6 +498,29 @@ Emit:
 		salloc(i.to, i.arg[0], fn);
 		break;
 	default:
+		if (amd64_vec[i.op].form) {
+			/* the scalars go in registers; amd64_emitvec()
+			 * takes the vector constants */
+			for (j=0; j<2; j++) {
+				tmp[j] = R;
+				k = argcls(&i, j);
+				if (rtype(i.arg[j]) == RCon
+				&& fn->con[i.arg[j].val].type != CVec && k != Kv
+				&& amd64_vec[i.op].form != VShift) {
+					tmp[j] = i.arg[j];
+					i.arg[j] = newtmp("isel", k, fn);
+				}
+			}
+			emiti(i);
+			i1 = curi;
+			for (j=0; j<2; j++)
+				if (!req(tmp[j], R)) {
+					emit(Ocopy, argcls(&i, j), i.arg[j], tmp[j], R);
+					fixarg(&curi->arg[0], argcls(&i, j), curi, fn);
+				} else if (amd64_vec[i.op].form != VShift || j == 0)
+					fixarg(&i1->arg[j], argcls(&i, j), i1, fn);
+			break;
+		}
 		if (isext(i.op))
 			goto case_Oext;
 		if (isxsel(i.op))
@@ -823,10 +845,12 @@ static uchar *matcher[] = {
 /* end of generated code */
 
 static void
-anumber(Num *tn, Blk *b, Con *con)
+anumber(Num *tn, Blk *b, Fn *fn)
 {
 	Ins *i;
 	Num *n;
+	int64_t v;
+	int op;
 
 	for (i=b->ins; i<&b->ins[b->nins]; i++) {
 		if (rtype(i->to) != RTmp)
@@ -834,9 +858,16 @@ anumber(Num *tn, Blk *b, Con *con)
 		n = &tn[i->to.val];
 		n->l = i->arg[0];
 		n->r = i->arg[1];
-		n->nl = refn(n->l, tn, con);
-		n->nr = refn(n->r, tn, con);
-		n->n = opn(i->op, n->nl, n->nr);
+		op = i->op;
+		if (op == Oshl && i->cls == Kl)
+		if (isconbits(fn, n->r, &v) && v >= 1 && v <= 3) {
+			/* a scaled index */
+			op = Omul;
+			n->r = getcon(1 << v, fn);
+		}
+		n->nl = refn(n->l, tn, fn->con);
+		n->nr = refn(n->r, tn, fn->con);
+		n->n = opn(op, n->nl, n->nr);
 	}
 }
 
@@ -969,7 +1000,7 @@ amd64_isel(Fn *fn)
 				fixarg(&p->arg[a], p->cls, 0, fn);
 			}
 		memset(num, 0, n * sizeof num[0]);
-		anumber(num, b, fn->con);
+		anumber(num, b, fn);
 		seljmp(b, fn);
 		for (i=&b->ins[b->nins]; i!=b->ins;) {
 			--i;

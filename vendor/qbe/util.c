@@ -202,12 +202,13 @@ vgrow_slow(void *vp, ulong len)
 	Vec *v;
 	void *v1;
 
-	v = *(Vec **)vp - 1;
+	memcpy(&v, vp, sizeof v);
+	v--;
 	assert(v+1 && v->mag == VMag);
 	v1 = vnew(len, v->esz, v->pool);
 	memcpy(v1, v+1, v->cap * v->esz);
 	vfree(v+1);
-	*(Vec **)vp = v1;
+	memcpy(vp, &v1, sizeof v1);
 }
 
 void
@@ -387,6 +388,7 @@ void
 emiti(Ins i)
 {
 	emit(i.op, i.cls, i.to, i.arg[0], i.arg[1]);
+	curi->imm = i.imm;
 }
 
 void
@@ -532,7 +534,7 @@ conhash(Con *c)
 {
 	uint64_t h;
 
-	h = c->bits.i ^ (uint64_t)c->type << 61;
+	h = c->bits.i ^ (uint64_t)c->type << 61 ^ (uint64_t)c->hi << 1;
 	if (c->type == CAddr)
 		h ^= (uint64_t)c->sym.id << 32 | c->sym.type;
 	h *= 0x9e3779b97f4a7c15;
@@ -543,6 +545,7 @@ static int
 coneq(Con *a, Con *b)
 {
 	return a->bits.i == b->bits.i && a->type == b->type
+		&& a->hi == b->hi
 		&& symeq(a->sym, b->sym);
 }
 
@@ -600,6 +603,29 @@ Ref
 getcon(int64_t val, Fn *fn)
 {
 	return newcon(&(Con){.type = CBits, .bits.i = val}, fn);
+}
+
+Ref
+getvec(int64_t lo, int64_t hi, Fn *fn)
+{
+	Con c = {.type = CVec, .bits.i = lo, .hi = hi};
+
+	return newcon(&c, fn);
+}
+
+uint
+getshuf(uchar b[16], Fn *fn)
+{
+	uint i;
+
+	for (i=0; i<fn->nshuf; i++)
+		if (memcmp(fn->shuf[i].b, b, 16) == 0)
+			return i;
+	if (!fn->shuf)
+		fn->shuf = vnew(0, sizeof fn->shuf[0], PFn);
+	vgrow(&fn->shuf, ++fn->nshuf);
+	memcpy(fn->shuf[i].b, b, 16);
+	return i;
 }
 
 int

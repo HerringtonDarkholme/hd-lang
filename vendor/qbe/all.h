@@ -21,6 +21,7 @@
 #endif
 
 typedef unsigned char uchar;
+typedef unsigned short ushort;
 typedef signed char schar;
 typedef unsigned int uint;
 typedef unsigned long ulong;
@@ -45,6 +46,7 @@ typedef struct Typ Typ;
 typedef struct Field Field;
 typedef struct Dat Dat;
 typedef struct Lnk Lnk;
+typedef struct Shuf Shuf;
 typedef struct Target Target;
 
 enum {
@@ -69,6 +71,7 @@ struct Target {
 	bits (*retregs)(Ref, int[2]);
 	bits (*argregs)(Ref, int[2]);
 	int (*memargs)(int);
+	int (*legal)(Fn *); /* expand what isel does not take, if any */
 	int (*tied)(int); /* 1: the result takes the register of an
 	                   * argument, 2: of the first; can be 0 */
 	void (*abi0)(Fn *);
@@ -175,6 +178,7 @@ enum J {
 	Jxxx,
 #define JMPS(X)                                 \
 	X(retw)   X(retl)   X(rets)   X(retd)   \
+	X(retv)                                 \
 	X(retsb)  X(retub)  X(retsh)  X(retuh)  \
 	X(retc)   X(ret0)   X(jmp)    X(jnz)    \
 	X(jfieq)  X(jfine)  X(jfisge) X(jfisgt) \
@@ -209,7 +213,7 @@ enum {
 };
 
 #define INRANGE(x, l, u) ((unsigned)(x) - l <= u - l) /* linear in x */
-#define isstore(o) INRANGE(o, Ostoreb, Ostored)
+#define isstore(o) INRANGE(o, Ostoreb, Ostorev)
 #define isload(o) INRANGE(o, Oloadsb, Oload)
 #define isalloc(o) INRANGE(o, Oalloc4, Oalloc16)
 #define isext(o) INRANGE(o, Oextsb, Oextuw)
@@ -226,15 +230,18 @@ enum {
 	Kw,
 	Kl,
 	Ks,
-	Kd
+	Kd,
+	Kv, /* 128-bit vector */
+	NCls
 };
 
-#define KWIDE(k) ((k)&1)
-#define KBASE(k) ((k)>>1)
+#define KWIDE(k) ((k) == Kl || (k) >= Kd) /* 8 bytes or more */
+#define KBASE(k) ((k) >= Ks)              /* 0 for gprs, 1 for fprs */
+#define KSIZE(k) ((k) == Kv ? 16 : KWIDE(k) ? 8 : 4)
 
 struct Op {
 	char *name;
-	short argcls[2][4];
+	short argcls[2][NCls];
 	uint canfold:1;
 	uint hasid:1;     /* op identity value? */
 	uint idval:1;     /* identity value 0/1 */
@@ -248,8 +255,9 @@ struct Op {
 };
 
 struct Ins {
-	uint op:30;
-	uint cls:2;
+	uint op:11;
+	uint cls:3;
+	uint imm:18; /* lane, or index in Fn.shuf (see ops.h) */
 	Ref to;
 	Ref arg[2];
 };
@@ -302,6 +310,7 @@ struct Blk {
 	int *phiseg, *inseg;
 	int nlive[2];
 	int loop;
+	char cold; /* seldom runs: laid out last */
 	char hascall;
 	char loopcall;       /* header of a loop with a call */
 	char *name;
@@ -418,6 +427,7 @@ struct Con {
 		CUndef,
 		CBits,
 		CAddr,
+		CVec, /* 16 bytes: bits.i, then hi */
 	} type;
 	Sym sym;
 	union {
@@ -425,6 +435,7 @@ struct Con {
 		double d;
 		float s;
 	} bits;
+	int64_t hi;
 	char flt; /* 1 to print as s, 2 to print as d */
 };
 
@@ -446,11 +457,17 @@ struct Lnk {
 	char *secf;
 };
 
+struct Shuf {
+	uchar b[16]; /* 0..15 of arg[0], 16..31 of arg[1] */
+};
+
 struct Fn {
 	Blk *start;
 	Tmp *tmp;
 	Con *con;
 	Mem *mem;
+	Shuf *shuf; /* byte masks of vshuf */
+	uint nshuf;
 	int ntmp;
 	int ncon;
 	int nmem;
@@ -466,7 +483,6 @@ struct Fn {
 	char vararg;
 	char dynalloc;
 	char leaf;
-	char vec;
 	char *name;
 	Lnk lnk;
 };
@@ -565,7 +581,11 @@ void vgrow_slow(void *, ulong);
 static inline void
 vgrow(void *vp, ulong len)
 {
-	Vec *v = *(Vec **)vp - 1;
+	Vec *v;
+
+	/* the pointer has another type, and this is inlined */
+	memcpy(&v, vp, sizeof v);
+	v--;
 	assert(v + 1 && v->mag == VMag);
 	if (v->cap >= len)
 		return;
@@ -602,6 +622,8 @@ void chuse(Ref, int, Fn *);
 int symeq(Sym, Sym);
 Ref newcon(Con *, Fn *);
 Ref getcon(int64_t, Fn *);
+Ref getvec(int64_t, int64_t, Fn *);
+uint getshuf(uchar [16], Fn *);
 int addcon(Con *, Con *, int);
 int isconbits(Fn *fn, Ref r, int64_t *v);
 void salloc(Ref, Ref, Fn *);
@@ -868,6 +890,7 @@ void emitdat(Dat *, FILE *);
 void emitdbgfile(char *, FILE *);
 void emitdbgloc(uint, uint, FILE *);
 int stashbits(bits, int);
+int stashvec(bits, bits);
 void objemitfin(void);
 void objemitreset(void);
 void elf_emitfnfin(char *, FILE *);
@@ -882,7 +905,7 @@ void objfree(void);
 void objfnstart(Fn *);
 void objfnend(Fn *);
 void objdat(Dat *);
-void objpool(int, bits, int);
+void objpool(int, bits, bits, int);
 uint32_t objref(Sym);
 uint32_t objconst(int);
 uchar *codeneed(int);
