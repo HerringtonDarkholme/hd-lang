@@ -142,8 +142,9 @@ fn read_bodies(r: &mut Reader, stores: bool) -> List[BodyFacts]:
 ## about its types; `inner` answers the emitter where this instance does that
 ## job too, and `crew` takes parts of the link.
 ##
-## It begins with a 1, or with a 0 for no module: then why, the row of the
-## instance that asks for what is refused, or `NONE`, and the words. Else: how
+## It begins with a 1, or with a 0 for no module: then why, the code of a limit
+## of the language or nothing, the row of the instance that asks for what is
+## refused, or `NONE`, and the words. Else: how
 ## many instances' units the store had, the rows of the
 ## others, and how many count shims were emitted; how many functions of units
 ## the optimizer's passes ran on; what each function holds, for a tool; what the modules of a session define, as the next one's job takes
@@ -158,15 +159,15 @@ pub fn answer(
     match module(request, host, asker, inner, crew):
         .Ok(out) => out
         .Err(refused) =>
-            let why: u8 = match refused.why:
-                .Emitter => 0
-                .Linker => 1
-                .ValueSize => 2
-                .LaneCount => 3
-                .Vector => 4
+            let (why, code): (u8, string) = match &refused.why:
+                .Emitter => (0, "")
+                .Linker => (1, "")
+                .Limit(code) => (2, code)
+                .Vector => (3, "")
             let mut out = writer()
             out.u8(0)
             out.u8(why)
+            out.str(code)
             out.u32(refused.row)
             out.str(refused.message)
             out.bytes
@@ -310,7 +311,8 @@ fn prepared(
         .Err(.Vector) =>
             message := "a `std.simd` vector at the host boundary"
             return .Err(Refused { why: .Vector, message })
-        .Err(.TooLarge(what)) => return .Err(Refused { why: .ValueSize, message: too_large(what) })
+        .Err(.TooLarge(what)) =>
+            return .Err(Refused { why: .Limit("type-too-large"), message: too_large(what) })
     unknown := build.take_declined()
     if !unknown.is_empty():
         return fault("no answer for $unknown")
