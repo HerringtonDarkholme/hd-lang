@@ -1,2 +1,0 @@
-
-pub fn requested_bytes_for_test() -> u64: requested_bytes

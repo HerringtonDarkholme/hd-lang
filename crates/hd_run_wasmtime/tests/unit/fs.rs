@@ -6,5 +6,4 @@ pub(crate) mod io;
 pub(crate) mod sandbox;
 #[cfg(unix)]
 pub(crate) mod sandbox_tests;
-pub(crate) mod temp;
 pub(crate) mod test_support;

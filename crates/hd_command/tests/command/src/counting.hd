@@ -16,6 +16,8 @@ pub enum Sites:
     Loops
     ## Each call.
     Calls
+    ## The bytes that each call asks for: its first argument, an `i32`.
+    Bytes
 
 # The bytes of the number `value`, the lowest seven bits first.
 fn leb(value: usize) -> List[u8]:
@@ -33,9 +35,9 @@ fn longer(bytes: &List[u8], item: List[u8]) -> List[u8]:
     [leb(count + 1)..., bytes.slice(first, bytes.len())..., item...]
 
 ## `wasm` with one more variable, a mutable `i64` that it exports as `counted`,
-## to which each of the `sites` in a function that `chosen` names adds 1. The
-## bodies of the other functions and every number stay as they were: the variable
-## takes the next one after the imported and the defined ones.
+## to which each of the `sites` in a function that `chosen` names adds 1, or the
+## bytes. The bodies of the other functions and every number stay as they were: the
+## variable takes the next one after the imported and the defined ones.
 ##
 ## cost: linear in the module.
 pub fn counting(wasm: &List[u8], sites: Sites, chosen: fn(string) -> bool) -> List[u8]:
@@ -47,8 +49,10 @@ pub fn counting(wasm: &List[u8], sites: Sites, chosen: fn(string) -> bool) -> Li
             _ := names.insert(index - functions)
     variables := of(wasm, 6).unwrap_or([0])
     counter := leb(taken.filter(fn(import): import._2 == 3).len() + number(&variables, 0)._0)
-    # global.get, i64.const 1, i64.add, global.set.
-    more := [0x23, counter.clone()..., 0x42, 1, 0x7C, 0x24, counter.clone()...]
+    # i64.const 1, or local.get 0 and i64.extend_i32_u.
+    let by: List[u8] = if sites == .Bytes: [0x20, 0, 0xAD] else: [0x42, 1]
+    # global.get, that, i64.add, global.set.
+    more := [0x23, counter.clone()..., by..., 0x7C, 0x24, counter.clone()...]
     let (code, found) = opened(&of(wasm, 10).expect("code"), &names, sites, &more)
     assert(found > 0, "nothing to count")
     let mut all = wasm.slice(0, 8)
@@ -94,7 +98,7 @@ fn opened(bytes: &List[u8], names: &Set[usize], sites: Sites, more: &List[u8]) -
             at = past(bytes, at) + 1
         let mut body: List[u8] = []
         let from = start
-        if sites == .Calls:
+        if sites != .Loops:
             body.extend(bytes.slice(from, at))
             body.extend(more.clone())
             from = at
@@ -121,13 +125,28 @@ pub fn count!(
     chosen: fn(string) -> bool,
 ) -> (string, u64) $ Env + FsRead + FsWrite + Process:
     exits(&at.hd!(["build", "--engine", "node"]), 0)
+    let (printed, total, _) = count_built!(at, module, sites, chosen)
+    (printed, total)
+
+## Runs the module `module` that a build for Node left in `at`, as [`count`] does:
+## what it prints, the count, and how often it asked for the seed of its maps,
+## which is `seed` or a random one.
+pub fn count_built!(
+    at: &Place,
+    module: string,
+    sites: Sites,
+    chosen: fn(string) -> bool,
+    seed: u64? = .None,
+) -> (string, u64, u64) $ Env + FsRead + FsWrite + Process:
     counted := at.root.join("counted.wasm")
     write_bytes!(counted, counting(&at.bytes!(module), sites, chosen)).expect("a module")
     host := canonicalize!(checkout!().join("host/core.ts")).expect("the host").to_string()
     script := canonicalize!(checkout!().join("crates/hd_command/tests/command/scripts/counted.ts"))
         .expect("the script")
         .to_string()
-    ran := at.through!("node", [script, host, counted.to_string()]).run!().expect("node")
+    seeds := [for seed in seed => seed.to_string()]
+    ran := at.through!("node", [script, host, counted.to_string(), seeds...]).run!().expect("node")
     assert_equal((ran.status, ran.stderr), (0, ""))
-    let (total, printed) = ran.stdout.split_once("\n").expect("a count")
-    (printed, total.parse::[u64]().expect(total))
+    let (first, printed) = ran.stdout.split_once("\n").expect("the counts")
+    counts := [for text in first.split(" ") => text.parse::[u64]().expect(first)]
+    (printed, counts[0], counts[1])

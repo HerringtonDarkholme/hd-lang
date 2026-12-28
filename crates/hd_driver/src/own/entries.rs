@@ -52,7 +52,6 @@ use hd_cache::EntryKind;
 use super::super::opt_answers::opt;
 use super::super::own_answers::Decided;
 use super::super::{CacheSection, ProgramTables, Run, lock};
-use super::recorded::Summary;
 use super::walk::{Facts, Form};
 use super::{Env, Expanded, Inlined, KeptBody, Named, Node, Owned, Reads};
 
@@ -76,39 +75,43 @@ struct Keeping<'a> {
 }
 
 /// What the job of a dev build gives of a body ([`Env::alone_job`]): its owned
-/// form or why it has none; the inlined body's hash, what the walk reads of
-/// that, and what the job read.
-type Alone = (StageResult<Decided>, Hash128, Facts, Reads);
+/// form or why it has none, what the walk reads of the inlined body, and what the
+/// job read.
+type Alone = (StageResult<Decided>, Facts, Reads);
 
-/// What an entry holds of one body of a dev build.
-struct KeptAlone {
-    owned: Owned,
-    facts: Facts,
-    /// Where they start in what the entry tells.
-    scans: usize,
+/// Whether the passes made `again` what an entry has: a body's form, without its
+/// syntax nodes, and what they tell of it.
+fn agrees(again: &Decided, kept: &Decided<KeptBody>) -> bool {
+    let same = |again: &Body, kept: &KeptBody| {
+        (kept.named.as_ref())
+            .is_some_and(|named| named.hash == crate::tir::body::tir_hash(&again.stored()))
+    };
+    same(&again.body, &kept.body)
+        && again.summary.agrees(&kept.summary)
+        && match (&again.exclusive, &kept.exclusive) {
+            (Some(again), Some(kept)) => same(again, kept),
+            (None, None) => true,
+            _ => false,
+        }
 }
 
-/// What the passes made of one member of a component, or an entry holds of it.
-struct Passed {
-    body: KeptBody,
-    /// Of its owned form.
-    hash: Hash128,
-    summary: Summary,
-    scans: Vec<u8>,
-    exclusive: Option<KeptBody>,
-}
-
-/// What `scans`, of a body and then of its exclusive copy, ask for, without the
-/// syntax nodes after each, which a body that only moved in its file has others
-/// of.
-fn asks(scans: &[u8]) -> Vec<Vec<u8>> {
-    let mut r = Reader::new(scans);
-    let mut out = Vec::new();
-    while r.ok() && !r.at_end() {
-        out.push(r.blob().to_vec());
-        r.blob();
-    }
-    out
+/// `made`, with what the bytes `wires` of its bodies, in their order, say to the
+/// keys of their units.
+fn kept_forms(
+    made: Vec<StageResult<Decided>>,
+    wires: Option<Vec<Vec<u8>>>,
+) -> Vec<StageResult<Decided<KeptBody>>> {
+    let mut wires = wires.into_iter().flatten();
+    let mut kept = |body| {
+        let named = wires.next().and_then(|wire| Named::of(&wire));
+        KeptBody::made(body, named)
+    };
+    let mut form = |made: Decided| Decided {
+        body: kept(made.body),
+        summary: made.summary,
+        exclusive: made.exclusive.map(&mut kept),
+    };
+    made.into_iter().map(|made| made.map(&mut form)).collect()
 }
 
 /// Adds what [`asks`] gives to `h`.
@@ -160,21 +163,12 @@ impl Run<'_> {
         Some(bodies)
     }
 
-    /// What an entry tells of one inlined body, or of the owned form that was
-    /// made with it: its hash, and what the walk reads of it.
+    /// What an entry tells of one inlined body: its hash, and what the walk reads
+    /// of it.
     fn tell_inlined(&self, hash: Hash128, facts: &Facts) -> Vec<u8> {
         let mut told = hash.0.to_le_bytes().to_vec();
         told.extend(self.write_facts(facts));
         told
-    }
-
-    /// What an entry of a dev build tells of one body: beside what one of an
-    /// inlined body does, what the scans of its owned form ask for.
-    fn tell_alone(&self, hash: Hash128, facts: &Facts, scans: &[u8]) -> Vec<u8> {
-        let mut told = Writer::default();
-        told.blob(&self.tell_inlined(hash, facts));
-        told.bytes.extend_from_slice(scans);
-        told.bytes
     }
 
     fn told_inlined(&self, told: &[u8]) -> Option<(Hash128, Facts)> {
@@ -279,60 +273,36 @@ impl Env<'_> {
         let found = sections.is_some();
         let kept = sections
             .and_then(|sections| self.entry(sections))
-            .and_then(|entry| Some((self.alone_of(n, &entry)?, entry.told)));
+            .and_then(|entry| self.alone_of(n, &entry));
         if sure || kept.is_some() {
             run.count_lookup(EntryKind::Owned, found);
         }
-        let (kept, told) = kept?;
+        let (facts, kept) = kept?;
         if run.verifies_cache_hits() {
-            self.recheck_alone(n, &kept, &told);
+            self.recheck_alone(n, &facts, &kept);
         }
-        let KeptAlone {
-            owned,
-            facts,
-            scans,
-        } = kept;
-        self.p.keep_scans(n, &told[scans..]);
-        if let Ok(body) = &owned.made {
-            run.verify_taken(self.p, body);
-        }
-        run.keep_owned(self.p, owned);
+        run.verify_taken(self.p, &kept.body);
+        run.keep_owned(self.p, self.passed(n, Ok(kept)));
         Some(facts)
     }
 
-    fn alone_of(&self, n: Node, entry: &Entry) -> Option<KeptAlone> {
-        let run = self.run;
+    /// What [`Env::own_alone`] kept.
+    fn alone_of(&self, n: Node, entry: &Entry) -> Option<(Facts, Decided<KeptBody>)> {
         let r = &mut Reader::new(&entry.told);
-        let (_, facts) = run.told_inlined(r.blob())?;
-        let scans = r.ok().then(|| r.pos())?;
-        let [wire] = &entry.bodies[..] else {
-            return None;
-        };
-        let owned = Owned {
-            node: n,
-            made: Ok(KeptBody::stored(n.def, wire)?),
-        };
-        Some(KeptAlone {
-            owned,
-            facts,
-            scans,
-        })
+        let facts = self.run.read_facts(r.blob())?;
+        let mut wires = entry.bodies.iter();
+        let made = Decided::read(r, |_| KeptBody::stored(n.def, wires.next()?))?;
+        (r.ok() && r.at_end()).then_some((facts, made))
     }
 
     /// Makes node `n`'s owned form again and compares it with the store's,
-    /// `kept` of an entry that tells `told`: its bytes, its hash, what the walk
-    /// reads of it and its scans. A body that only moved in its file keeps its
-    /// form, whose syntax nodes are then others.
-    fn recheck_alone(&self, n: Node, kept: &KeptAlone, told: &[u8]) {
+    /// `kept`, and with `facts` what the walk reads of it.
+    fn recheck_alone(&self, n: Node, facts: &Facts, kept: &Decided<KeptBody>) {
         let run = self.run;
         let same = || {
-            let (made, hash, facts, _) = self.alone_job(n).ok()??;
-            let made = made.ok()?;
-            let wire = made.body.stored();
-            let same = crate::tir::body::tir_hash(&wire)
-                == kept.owned.made.as_ref().ok()?.named.as_ref()?.hash
-                && run.tell_inlined(hash, &facts) == Reader::new(told).blob()
-                && asks(&made.scans) == asks(&told[kept.scans..]);
+            let (made, again, _) = self.alone_job(n).ok()??;
+            let same =
+                agrees(&made.ok()?, kept) && run.write_facts(&again) == run.write_facts(facts);
             same.then_some(())
         };
         if same().is_none() {
@@ -342,7 +312,8 @@ impl Env<'_> {
 
     /// The job of [`Env::own_alone`]: what the passes made of node `n`.
     fn alone_job(&self, n: Node) -> StageResult<Option<Alone>> {
-        self.instance_job(n, true, |r, told| self.read_owned(n.def, r, told))
+        let made = self.instance_job(n, true, |r, told| self.read_owned(n.def, r, told))?;
+        Ok(made.map(|(made, _, facts, reads)| (made, facts, reads)))
     }
 
     /// Inlines and owns node `n` in one job, as a dev build does, whose passes
@@ -358,7 +329,7 @@ impl Env<'_> {
         let run = self.run;
         #[cfg(feature = "testing")]
         super::test_hooks::observe_instance(self, n)?;
-        let Some((made, hash, facts, reads)) = self.alone_job(n)? else {
+        let Some((made, facts, reads)) = self.alone_job(n)? else {
             return Ok(None);
         };
         run.count_owned(n);
@@ -369,24 +340,15 @@ impl Env<'_> {
                 counters.elaborated_verified += usize::from(made.is_ok());
             }
         }
-        if let Ok(made) = &made {
-            self.p.keep_scans(n, &made.scans);
-        }
-        let named = (made.as_ref().ok()).and_then(|made| {
-            let key = key?;
-            let told = run.tell_alone(hash, &facts, &made.scans);
-            let made = Keeping {
-                key,
-                nodes: &[n],
-                told: &told,
-                bodies: &[&made.body],
-                reads,
-                names: Vec::new(),
-            };
-            Named::of(run.keep(self.p, made)?.first()?)
+        let wires = (made.as_ref().ok()).zip(key).and_then(|(made, key)| {
+            let mut told = Writer::default();
+            told.blob(&run.write_facts(&facts));
+            self.keep_made(key, &[n], &[made], told, reads, Vec::new())
         });
-        let made = made.map(|made| KeptBody::made(made.body, named));
-        Ok(Some((Owned { node: n, made }, facts)))
+        let made = kept_forms(vec![made], wires)
+            .pop()
+            .ok_or_else(super::no_body)?;
+        Ok(Some((self.passed(n, made), facts)))
     }
 
     /// Node `n`'s inlined body in a release build, with its hash and what the
@@ -468,79 +430,65 @@ impl Env<'_> {
             kept => kept,
         };
         // What the inlined bodies name, for the record.
-        let names = (bodies.values()).map(|(form, _)| Run::inlined_paths(form));
+        let names = bodies.values().map(Run::inlined_paths);
         let names: Option<Vec<_>> = names.collect();
         let mut reads = Reads::default();
         let made = self.own_members(members, recursive, bodies, kept.is_none(), &mut reads);
         let made = made.unwrap_or_else(|e| members.iter().map(|_| Err(e.clone())).collect());
         if let Some(kept) = &kept {
             for ((&n, stored), again) in members.iter().zip(kept).zip(&made) {
-                let same = |(made, hash): &(Decided, Hash128)| {
-                    *hash == stored.hash
-                        && made.summary == stored.summary
-                        && asks(&made.scans) == asks(&stored.scans)
-                };
-                if !again.as_ref().is_ok_and(same) {
+                if !again.as_ref().is_ok_and(|again| agrees(again, stored)) {
                     run.stale(p, "owned form", n);
                 }
             }
         }
-        let mut wires = Vec::new();
+        let mut wires = None;
         if let (Some(key), Some(names), None) = (key, names, &kept) {
             // One that a pass refused is the build's error.
             let made: Option<Vec<_>> = made.iter().map(|m| m.as_ref().ok()).collect();
-            let kept = made
-                .and_then(|made| self.keep_component(key, members, &made, reads, names.concat()));
-            wires = kept.unwrap_or_default();
+            wires = made.and_then(|made| {
+                self.keep_made(
+                    key,
+                    members,
+                    &made,
+                    Writer::default(),
+                    reads,
+                    names.concat(),
+                )
+            });
         }
-        let mut wires = wires.iter();
-        let mut kept_form = |body| {
-            let of_bytes = (wires.next()).and_then(|wire| Named::of(wire));
-            KeptBody::made(body, of_bytes)
-        };
-        let mut passed = |(made, hash): (Decided, Hash128)| Passed {
-            body: kept_form(made.body),
-            hash,
-            summary: made.summary,
-            scans: made.scans,
-            exclusive: made.exclusive.map(&mut kept_form),
-        };
-        (members.iter().zip(made))
-            .map(|(&n, made)| self.passed(n, made.map(&mut passed)))
+        (members.iter().zip(kept_forms(made, wires)))
+            .map(|(&n, made)| self.passed(n, made))
             .collect()
     }
 
     /// Records what the passes tell of member `n`.
-    fn passed(&self, n: Node, made: StageResult<Passed>) -> Owned {
+    fn passed(&self, n: Node, made: StageResult<Decided<KeptBody>>) -> Owned {
         let made = made.map(|made| {
-            self.p.keep_scans(n, &made.scans);
+            self.p.keep_scans(n, made.summary.scans());
             if let Some(all) = &self.run.summaries {
-                all.keep(n, made.summary, made.exclusive);
+                all.keep(n, &made.summary, made.exclusive);
             }
             made.body
         });
         Owned { node: n, made }
     }
 
-    /// Keeps component `members`, which the passes made `made` of: of each, its
-    /// hash, its summary and what its scans ask for, its body, and its exclusive
-    /// copy where the summary relies on parameters. Gives the bytes of each,
-    /// or `None` where nothing is kept.
-    fn keep_component(
+    /// Keeps what the passes `made` of `members`: after `told`, what they tell of
+    /// each; and of each its body, and its exclusive copy where it has one.
+    /// Gives the bytes of these, or `None` where nothing is kept.
+    fn keep_made(
         &self,
         key: Hash128,
         members: &[Node],
-        made: &[&(Decided, Hash128)],
+        made: &[&Decided],
+        mut told: Writer,
         reads: Reads,
         names: Vec<Hash128>,
     ) -> Option<Vec<Vec<u8>>> {
-        let mut told = Writer::default();
-        told.len_of(made);
         let mut bodies = Vec::with_capacity(made.len());
-        for (made, hash) in made {
-            told.hash(*hash);
+        for made in made {
             made.summary.write(&mut told);
-            told.blob(&made.scans);
             bodies.push(&made.body);
             bodies.extend(&made.exclusive);
         }
@@ -555,33 +503,15 @@ impl Env<'_> {
         self.run.keep(self.p, made)
     }
 
-    /// What [`Env::keep_component`] kept.
-    fn component_of(members: &[Node], entry: &Entry) -> Option<Vec<Passed>> {
-        let mut r = Reader::new(&entry.told);
-        if r.count() != members.len() {
-            return None;
-        }
+    /// What [`Env::own_whole`] kept.
+    fn component_of(members: &[Node], entry: &Entry) -> Option<Vec<Decided<KeptBody>>> {
+        let r = &mut Reader::new(&entry.told);
         let mut wires = entry.bodies.iter();
-        let mut body = |n: Node| KeptBody::stored(n.def, wires.next()?);
-        let mut out = Vec::with_capacity(members.len());
-        for &n in members {
-            let (hash, summary) = (r.hash(), Summary::read(&mut r));
-            let scans = r.blob().to_vec();
-            let owned = body(n)?;
-            let exclusive = if summary.has_copy() {
-                Some(body(n)?)
-            } else {
-                None
-            };
-            out.push(Passed {
-                body: owned,
-                hash,
-                summary,
-                scans,
-                exclusive,
-            });
-        }
-        (r.ok() && r.at_end()).then_some(out)
+        let made = members
+            .iter()
+            .map(|n| Decided::read(r, |_| KeptBody::stored(n.def, wires.next()?)));
+        let made = made.collect::<Option<Vec<_>>>()?;
+        (r.ok() && r.at_end()).then_some(made)
     }
 
     /// Node `n`'s inlined body: one the store has the bytes of is decoded,

@@ -48,9 +48,12 @@ impl Fact {
     }
 }
 
-/// What the passes over an instance tell of it, in the job's order.
-#[derive(PartialEq)]
-pub(crate) struct Summary([Section; 5]);
+/// What the passes over an instance tell of it, as the job wrote it and an
+/// entry of the store holds it: the blob of each of [`Summary::FACTS`], and then
+/// what the scans of its body and of its exclusive copy ask for
+/// (`pkg.mono.scans`), of each first without the syntax nodes, and then those.
+#[derive(Clone)]
+pub(crate) struct Summary(Section);
 
 impl Summary {
     const FACTS: [Fact; 5] = [
@@ -61,20 +64,45 @@ impl Summary {
         Fact::Takes,
     ];
 
-    pub(crate) fn write(&self, w: &mut Writer) {
-        for fact in &self.0 {
-            w.blob(fact);
-        }
+    pub(crate) fn read(r: &mut Reader<'_>) -> Self {
+        Self(r.blob().into())
     }
 
-    pub(crate) fn read(r: &mut Reader<'_>) -> Self {
-        Self(std::array::from_fn(|_| r.blob().into()))
+    pub(crate) fn write(&self, w: &mut Writer) {
+        w.blob(&self.0);
+    }
+
+    fn sections(&self) -> [&[u8]; 6] {
+        let r = &mut Reader::new(&self.0);
+        std::array::from_fn(|_| r.blob())
     }
 
     /// Whether it has an exclusive copy, which relies on some parameter.
     pub(crate) fn has_copy(&self) -> bool {
-        !self.0[0].is_empty()
+        !self.sections()[0].is_empty()
     }
+
+    /// What the scans ask for: empty where none is kept.
+    pub(super) fn scans(&self) -> &[u8] {
+        self.sections()[5]
+    }
+
+    /// Whether it tells what `other` does. The syntax nodes that the scans hold
+    /// are left out: a body that only moved in its file has others.
+    pub(super) fn agrees(&self, other: &Self) -> bool {
+        self.sections()[..5] == other.sections()[..5] && asks(self.scans()) == asks(other.scans())
+    }
+}
+
+/// What `scans` ask for, without the syntax nodes after each.
+fn asks(scans: &[u8]) -> Vec<&[u8]> {
+    let mut r = Reader::new(scans);
+    let mut out = Vec::new();
+    while r.ok() && !r.at_end() {
+        out.push(r.blob());
+        r.blob();
+    }
+    out
 }
 
 /// What is known of one instance.
@@ -137,11 +165,11 @@ impl Summaries {
     }
 
     /// Records what the passes made of `node`.
-    pub(super) fn keep(&self, node: Node, summary: Summary, copy: Option<KeptBody>) {
+    pub(super) fn keep(&self, node: Node, summary: &Summary, copy: Option<KeptBody>) {
         let mut table = lock(&self.0);
         let of = table.entry(node.id).or_default();
-        for (fact, told) in Summary::FACTS.into_iter().zip(summary.0) {
-            of.set(fact, told);
+        for (fact, told) in Summary::FACTS.into_iter().zip(summary.sections()) {
+            of.set(fact, told.into());
         }
         if let Some(copy) = copy {
             of.copy = Some(Arc::new(copy));

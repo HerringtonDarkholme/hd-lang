@@ -160,7 +160,7 @@ impl Env<'_> {
                         w.hash(key);
                     }
                     w.hash(hash);
-                    bodies.insert(n, (form, hash));
+                    bodies.insert(n, form);
                 }
                 Reached::Owned(facts) => {
                     w.u8(OWNED);
@@ -218,16 +218,11 @@ impl Env<'_> {
         }
         let made = if self.run.summaries.is_some() {
             self.inlined_instance(n).map(|made| {
-                made.map(
-                    |Expanded {
-                         body, hash, facts, ..
-                     }| {
-                        let body = (Form::Body(Box::new(body)), hash);
-                        let owned =
-                            self.own_whole(&[n], false, None, Inlined::from_iter([(n, body)]));
-                        (owned, facts)
-                    },
-                )
+                made.map(|Expanded { body, facts, .. }| {
+                    let body = Form::Body(Box::new(body));
+                    let owned = self.own_whole(&[n], false, None, Inlined::from_iter([(n, body)]));
+                    (owned, facts)
+                })
             })
         } else {
             let made = self.own_alone(n, key);

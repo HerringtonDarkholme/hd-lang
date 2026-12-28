@@ -113,16 +113,64 @@ pub fn imports(wasm: &List[u8]) -> List[(string, string, u8)]:
             let (from, field) = named(&bytes, at)
             let (name, kind) = named(&bytes, field)
             all.push((from, name, bytes[kind]))
-            at = match bytes[kind]:
-                # A function's type.
-                0 => past(&bytes, kind + 1)
-                # The limits of a table, after its type, and of a memory.
-                1 => limits(&bytes, kind + 2)
-                2 => limits(&bytes, kind + 1)
-                # A variable's type, and whether it changes.
-                3 => kind + 3
-                _ => panic("an import of the kind ${bytes[kind]}")
+            at = after_import(&bytes, kind)
     all
+
+# Where the import in `bytes` ends whose kind is at `kind`.
+fn after_import(bytes: &List[u8], kind: usize) -> usize:
+    match bytes[kind]:
+        # A function's type.
+        0 => past(bytes, kind + 1)
+        # The limits of a table, after its type, and of a memory.
+        1 => limits(bytes, kind + 2)
+        2 => limits(bytes, kind + 1)
+        # A variable's type, and whether it changes.
+        3 => kind + 3
+        _ => panic("an import of the kind ${bytes[kind]}")
+
+## The heap that `wasm` imports, by its limits: the flags, the least pages and the
+## most, with both of them when the flags have the bit 1. The bit 2 is of a shared one.
+pub fn imported_heap(wasm: &List[u8]) -> (u8, usize, usize)?:
+    bytes := of(wasm, 2)?
+    let (count, first) = number(&bytes, 0)
+    let at = first
+    for _ in 0..count:
+        let (_, field) = named(&bytes, at)
+        let (_, kind) = named(&bytes, field)
+        if bytes[kind] == 2:
+            let (least, next) = number(&bytes, kind + 2)
+            return .Some((bytes[kind + 1], least, number(&bytes, next)._0))
+        at = after_import(&bytes, kind)
+    .None
+
+## How many memories `wasm` defines.
+pub fn memories(wasm: &List[u8]) -> usize:
+    match of(wasm, 5):
+        .Some(bytes) => number(&bytes, 0)._0
+        .None => 0
+
+## The data segments of `wasm`: how many it copies to its heap itself, and how many
+## it writes there when it starts.
+pub fn segments(wasm: &List[u8]) -> (usize, usize):
+    let (passive, active) = (0usize, 0usize)
+    for bytes in of(wasm, 11):
+        let (count, first) = number(&bytes, 0)
+        let at = first
+        for _ in 0..count:
+            flag := bytes[at]
+            at += 1
+            if flag == 1:
+                passive += 1
+            else:
+                active += 1
+                if flag == 2:
+                    at = past(&bytes, at)
+                while bytes[at] != 0x0B:
+                    at = instruction(&bytes, at)._1
+                at += 1
+            let (len, start) = number(&bytes, at)
+            at = start + len
+    (passive, active)
 
 # Where the limits at `at` end: a flag, the least, and the most if there is one.
 fn limits(bytes: &List[u8], at: usize) -> usize:
@@ -259,6 +307,8 @@ let KINDS: List[(u32, u32, usize, usize)] = [
     (0xFC0D, 0xFC0D, 1, 0),
     (0xFC0E, 0xFC0E, 2, 0),
     (0xFC0F, 0xFC11, 1, 0),
+    # Numbers of 128 bits.
+    (0xFC13, 0xFC16, 0, 0),
     # Vectors: loads and stores, constants and shuffles, lanes.
     (0xFD00, 0xFD0B, 2, 0),
     (0xFD0C, 0xFD0D, 0, 16),

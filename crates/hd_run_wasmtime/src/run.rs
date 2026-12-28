@@ -62,28 +62,6 @@ pub fn run_captured_with_profile(
     wasm: &[u8],
     setup: &HostSetup,
 ) -> Result<Captured, String> {
-    capture(config, wasm, setup, profile, None).map(|(captured, _)| captured)
-}
-
-/// [`run_captured`], and the value of the module's exported `i32` global
-/// `global` when the run ends, such as the `join!` child poll count
-/// `hd.all_polls` (`docs/compiler/wasm.md` §14.5).
-pub fn run_captured_reading(
-    config: EngineConfig,
-    wasm: &[u8],
-    setup: &HostSetup,
-    global: &str,
-) -> Result<(Captured, Option<i32>), String> {
-    capture(config, wasm, setup, RuntimeProfile::Default, Some(global))
-}
-
-fn capture(
-    config: EngineConfig,
-    wasm: &[u8],
-    setup: &HostSetup,
-    profile: RuntimeProfile,
-    read: Option<&str>,
-) -> Result<(Captured, Option<i32>), String> {
     let (out, err) = (Shared::default(), Shared::default());
     let io = HostIo {
         out: Box::new(out.clone()),
@@ -92,24 +70,16 @@ fn capture(
     };
     let options = RunOptions {
         profile,
-        read,
         ..RunOptions::default()
     };
-    let (outcome, value) = run_image(
-        config,
-        hd_run::artifact::Image::Wasm(wasm),
-        setup,
-        io,
-        &options,
-    )?;
+    let outcome = run_wasm(config, wasm, setup, io, &options)?;
     let mut stderr = err.take();
     let status = outcome.report(|text| stderr.extend_from_slice(text.as_bytes()))?;
-    let captured = Captured {
+    Ok(Captured {
         stdout: out.take(),
         stderr,
         status,
-    };
-    Ok((captured, value))
+    })
 }
 
 /// What a run adds to the plain one. `Default` is a plain run.
@@ -117,8 +87,6 @@ fn capture(
 pub struct RunOptions<'a> {
     /// The conformance fixture providers to bind.
     pub profile: RuntimeProfile,
-    /// An exported `i32` global to read when the run ends.
-    pub read: Option<&'a str>,
     /// An embedder's cancel request (`req.entry.cancel`): while the program
     /// waits on the host it cancels its entry, and the next one, or the
     /// bound after that cancel, abandons it; while Wasm runs it stops it
@@ -144,9 +112,6 @@ pub struct RunOptions<'a> {
     pub of_hd: bool,
 }
 
-/// How a run ended, and the global it was asked to read.
-type Ran = (RunEnd, Option<i32>);
-
 /// Runs `wasm` to its end on a thread with the stack it needs, its
 /// standard streams on `io`. Returns the outcome and the Wasm frames of
 /// the trap the run ended in, innermost first as function index and module
@@ -166,7 +131,6 @@ pub fn run_wasm(
         io,
         options,
     )
-    .map(|(outcome, _)| outcome)
 }
 
 /// [`run_wasm`] for an explicitly selected native image, through the
@@ -191,7 +155,6 @@ pub unsafe fn run_native(
         io,
         options,
     )
-    .map(|(outcome, _)| outcome)
 }
 
 #[allow(unsafe_code)]
@@ -201,7 +164,7 @@ fn run_image(
     setup: &HostSetup,
     io: HostIo,
     options: &RunOptions<'_>,
-) -> Result<Ran, String> {
+) -> Result<RunEnd, String> {
     // A storage test's trace follows the run to its thread.
     let traced = crate::fs::durable::inherit();
     std::thread::scope(|scope| {
@@ -270,8 +233,7 @@ fn run_image(
                 if let Some(sampling) = sampling {
                     sampling.finish()?;
                 }
-                let value = options.read.and_then(|name| inst.global_i32(name));
-                Ok((outcome, value))
+                Ok(outcome)
             })
             .map_err(|e| e.to_string())?
             .join()

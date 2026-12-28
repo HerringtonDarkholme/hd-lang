@@ -1,0 +1,7 @@
+fn pair!() -> (i64, i64) $ Clock:
+    join!(nap(1), nap(9))
+
+pub fn main!() -> void $ Console + Clock:
+    let (p, c) = join!(pair(), nap(5))
+    let (a, b) = p
+    println("$a $b $c")

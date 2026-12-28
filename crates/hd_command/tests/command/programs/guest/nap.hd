@@ -1,0 +1,6 @@
+use std.task.join
+use std.time.{Clock, Duration, sleep}
+
+fn nap!(j: i64) -> i64 $ Clock:
+    sleep!(Duration::milliseconds(5 * j))
+    j

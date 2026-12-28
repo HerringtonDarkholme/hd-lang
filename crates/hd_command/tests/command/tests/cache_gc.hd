@@ -4,7 +4,7 @@
 ## read as misses, and commands that share a cache at the same time.
 ##
 ## The store's own tests are in `selfhost/src/cache/`.
-use pkg.cached.{alone, capped_bytes, compiled, objects, own_images, packs, shape, stalls}
+use pkg.cached.{alone, capped_bytes, compiled, objects, outdate, own_images, packs, shape, stalls}
 use pkg.{Place, checkout, exits, manifest, place, prints, program, set_modified}
 use std.encoding.json.parse
 use std.fs.{
@@ -179,6 +179,18 @@ it("takes a lost or cut entry for a miss", timeout=5minutes):
         bytes := read_bytes!(pack).unwrap()
         write_bytes!(pack, bytes.slice(0, bytes.len() / 2)).unwrap()
     assert_equal(summary(&shop.hd!(check)), first)
+
+# Such an entry has the key that this `hd` asks for, and is read as no entry.
+it("takes an entry of an older layout for a miss, and says nothing", timeout=5minutes):
+    shop := shop!()
+    check := ["check", "--format", "json"]
+    first := shop.hd!(check.clone())
+    exits(&first, 0)
+    again := shop.hd!(check.clone())
+    assert(again.stdout.contains(",\"modules_checked\":0}"), again.stdout)
+    assert(outdate!(shop.cache) > 0)
+    after := shop.hd!(check)
+    assert_equal((after.stdout, after.stderr), (first.stdout, first.stderr))
 
 it("breaks no build beside it", timeout=10minutes):
     shop := shop!()

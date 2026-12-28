@@ -564,10 +564,9 @@ impl Stage:
                 continue
             out.u8(DONE)
             view := self.view(member, recursive, of[k]._1)
-            match self.written(member, recursive, view, out):
+            match self.written(member, recursive, view, &scans[k], out):
                 .Some(what) => return "a body with no wire form: $what"
                 .None => pass
-            out.blob(&scans[k])
         ""
 
     # What the scans of the owned body `made` at `args`, code `code`, and of its
@@ -600,13 +599,21 @@ impl Stage:
             gates: self.folds.cleaner.gates,
         }
 
-    # Writes one owned body: the body, what its exclusive copy relies on, what
-    # its callers read of it, its `view`, the parameters that it and its copy can
-    # take by value (`pkg.program.promoted`), and the copy, where it has one. The
-    # driver keeps each as bytes (`pkg.program.memory`). The members of a
-    # recursive component reach what each other do, so none has its fields. Gives
-    # what has no wire form.
-    fn written(&self, made: &Output, recursive: bool, view: string, out: &mut Writer) -> string?:
+    # Writes one owned body: the body, what is told of it, and its exclusive
+    # copy, where it has one. That is what its copy relies on, what its callers
+    # read of it, its `view`, the parameters that it and its copy can take by
+    # value (`pkg.program.promoted`), and its `scans`, each of which the driver
+    # keeps as bytes (`pkg.program.memory`). The members of a recursive component
+    # reach what each other do, so none has its fields. Gives what has no wire
+    # form.
+    fn written(
+        &self,
+        made: &Output,
+        recursive: bool,
+        view: string,
+        scans: &List[u8],
+        out: &mut Writer,
+    ) -> string?:
         # It may lay types out, so before the tables are read below.
         let (plain, exclusive) = if !self.build.whole || !self.pipeline.has(F_ARG_PROMOTE):
             (0, 0)
@@ -622,14 +629,17 @@ impl Stage:
         relies := match &made.exclusive:
             .Some((relies, _)) => relies
             .None => 0
-        write_mask(relies, out)
+        let mut told = writer()
+        write_mask(relies, &mut told)
         if recursive:
-            out.len(0)
+            told.len(0)
         else:
-            write_fields(&made.owned.param_fields, out)
-        write_mask(made.lends, out)
-        out.str(view)
-        write_takes(plain, exclusive, out)
+            write_fields(&made.owned.param_fields, &mut told)
+        write_mask(made.lends, &mut told)
+        told.str(view)
+        write_takes(plain, exclusive, &mut told)
+        told.blob(scans)
+        out.blob(&told.bytes)
         match &made.exclusive:
             .Some((_, copy)) if !tell_body(copy, self.build.deep, pool, paths, out) =>
                 .Some(unwritable(copy, pool, paths))
@@ -1527,8 +1537,9 @@ tests:
             assert_equal(r.u8(), DONE)
             assert_equal(talk.read_body(&mut r).phase, ELABORATED)
             # No reference parameter, nothing lent, and the `own` view's line.
-            assert_equal([for _ in 0..3 => r.count()], [0, 0, 0])
-            assert_equal(r.str(), "summary kept [] writes\n")
+            let mut summary = reader(r.blob())
+            assert_equal([for _ in 0..3 => summary.count()], [0, 0, 0])
+            assert_equal(summary.str(), "summary kept [] writes\n")
         assert_equal([for (kind, n) in &table.asked => (*kind, *n)], [("item", 1)])
 
     # The answer about the first member names the type that the second tells.

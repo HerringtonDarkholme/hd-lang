@@ -160,4 +160,3 @@ mod in_hd;
 mod native_companion;
 #[cfg(feature = "wasmtime")]
 mod native_parity;
-mod run;

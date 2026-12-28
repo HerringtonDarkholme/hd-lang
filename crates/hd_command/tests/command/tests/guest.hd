@@ -1,0 +1,163 @@
+## What a host finds in the module of a program, and how often the two ask each
+## other: a host that drives the module and counts takes the place of `hd`.
+use pkg.wasm.{exports, imported_heap, imports, memories, sections, segments}
+use pkg.{Place, checkout, exits, place, prints, program}
+use std.encoding.json.{Json, parse}
+use std.fs.{FsRead, FsWrite, canonicalize, read_text}
+use std.host.Env
+use std.process.Process
+use std.testing.TestRunner
+use std.time.minutes
+
+# Each way to build a program that Node can run.
+let BUILDS: List[List[string]] = [
+    ["--engine", "node"],
+    ["--engine", "node", "--release"],
+    ["--engine", "wasmtime"],
+    ["--engine", "wasmtime", "--release", "--format", "wasm"],
+]
+
+# The program `text`, whose module is `app`.
+fn app!(name: string, text: string) -> Place $ FsWrite + TestRunner:
+    manifest := prints("app") + "Clock = true\n"
+    place!(name, [("hd.toml", manifest), ("src/main.hd", text)])
+
+# The module that `hd build ARGS` makes of the program.
+fn built!(at: &Place, args: &List[string]) -> List[u8] $ Env + FsRead + FsWrite + Process:
+    exits(&at.hd!(["build", args.clone()...]), 0)
+    at.bytes!(module(args))
+
+fn module(args: &List[string]) -> string:
+    if args.contains(&"--release"): "build/release/app.wasm" else: "build/debug/app.wasm"
+
+# What came of the module that a build with `args` left, on a host whose paths have
+# the separator `sep`.
+fn drives!(
+    at: &Place,
+    args: &List[string],
+    sep: string = "/",
+) -> Drive $ Env + FsRead + FsWrite + Process:
+    host := canonicalize!(checkout!().join("host/core.ts")).expect("the host").to_string()
+    kept := checkout!().join("crates/hd_command/tests/command/scripts/guest.ts")
+    script := canonicalize!(kept).expect("the script").to_string()
+    module := at.root.join(module(args)).to_string()
+    ran := at.through!("node", [script, host, module, sep]).run!().expect("node")
+    assert_equal((ran.status, ran.stderr), (0, ""))
+    row := parse(ran.stdout).expect(ran.stdout)
+    count := fn(name: string) -> u64?:
+        row.get(name).and_then(fn(n): n.as_u64())
+    text := fn(name: string) -> string:
+        row.get(name).and_then(fn(n): n.as_text()).expect(name)
+    Drive {
+        ended: (count("status").expect("a status"), text("out"), text("err")),
+        asked: count("asked").expect("a count"),
+        polls: count("polls"),
+    }
+
+struct Drive:
+    # The status, and what the program printed on each stream.
+    ended: (u64, string, string)
+    # How often it asked for the form of the host's paths.
+    asked: u64
+    # How often a `join!` polled a child, in a debug build.
+    polls: u64?
+
+# A host may cancel an entry that suspends (`req.entry.cancel`). The host here also
+# does when the program is over, which changes nothing.
+it("lets a host cancel the programs that suspend, and no other"):
+    for (name, text, prints) in [
+        ("suspending", program!("guest/suspending.hd"), "value=42\n"),
+        ("plain", program!("guest/plain.hd"), "hi\n"),
+    ]:
+        at := app!(name, text)
+        found := exports(&built!(&at, &BUILDS[0]))
+        assert(found.contains(&"hd.init") && found.contains(&"hd.poll"), debug(&found))
+        for cancels in ["hd.cancel", "hd.abandon"]:
+            assert_equal(found.contains(&cancels), name == "suspending", "$name: $cancels")
+        assert_equal(drives!(&at, &BUILDS[0]).ended, (0, prints, ""))
+
+# `module.rt.thread.heap`. The buffer that a program and its host exchange stays each
+# instance's own.
+it("imports a heap that it fills once when it starts threads"):
+    threads := program!("guest/threads.hd")
+    alone := threads.replace(
+        "scope(fn(s: &mut Scope) -> void: s.spawn(fn() -> void: add_one()).join())",
+        "add_one()",
+    )
+        .replace("use std.thread.{Scope, scope}\n", "")
+    assert(!alone.contains("scope"))
+    for args in &BUILDS:
+        let wasm = built!(&app!("threads", threads), args)
+        assert_equal(imported_heap(&wasm), .Some((3, 1, 1 << 16)), debug(args))
+        assert_equal(memories(&wasm), 1)
+        assert(sections(&wasm).any(fn(section): section.id == 8), "no start function")
+        assert(exports(&wasm).contains(&"hd.thread"))
+        let (passive, active) = segments(&wasm)
+        assert(passive > 0 && active == 0, "$passive, $active")
+        wasm = built!(&app!("alone", alone), args)
+        assert_equal(imported_heap(&wasm), .None)
+        assert_equal(memories(&wasm), 2)
+        assert(!sections(&wasm).any(fn(section): section.id == 8), "a start function")
+        assert(!exports(&wasm).contains(&"hd.thread"))
+        let (passive, active) = segments(&wasm)
+        assert(passive == 0 && active > 0, "$passive, $active")
+    ran := app!("threads", threads).hd!(["run", "--engine", "node"])
+    assert_equal((ran.status, ran.stdout), (0, "joined 1\n"), ran.stderr)
+
+# `docs/compiler/wasm.md` §14.4 and §14.5: the wait of each child is under the node of
+# its `join!`, and a poll skips those that no wake names.
+let WIDE: usize = 30
+
+# Child `j` sleeps `5 * j` milliseconds, so the wakes come apart. Each child is polled
+# at first, and once when its own timer wakes it, however the wakes come together.
+it("polls the children of a join that a wake names alone"):
+    names := ["first", [for _ in 2..WIDE => "_"]..., "last"].join(", ")
+    naps := [for j in 1..WIDE + 1 => "nap($j)"].join(", ")
+    main := "pub fn main!() -> void \$ Console + Clock:\n    let ($names) = join!($naps)\n"
+    at := app!("wide", program!("guest/nap.hd") + main + "    println(\"\$first \$last\")\n")
+    _ := built!(&at, &BUILDS[0])
+    ran := drives!(&at, &BUILDS[0])
+    assert_equal(ran.ended, (0, "1 30\n", ""))
+    assert_equal(ran.polls, .Some(u64(2 * WIDE)))
+
+# The wait of `nap(9)` is in the `join!` of `pair`, the first child of the outer one:
+# its wake has to reach both.
+it("wakes a join inside another"):
+    at := app!("nested", program!("guest/nap.hd") + program!("guest/pair.hd"))
+    _ := built!(&at, &BUILDS[0])
+    ran := drives!(&at, &BUILDS[0])
+    assert_equal(ran.ended, (0, "1 9 5\n", ""))
+    # Four first polls, two inner ends and the outer nap. The two inner wakes may
+    # come in one outer poll.
+    polls := ran.polls.expect("a count")
+    assert(polls >= 8 && polls <= 9, "$polls polls")
+
+# That a program without paths does not ask at all is a stage case
+# (`intrinsics/unused-host-path-dialect-has-no-import.hd`).
+it("asks once for the form of the host's paths, when it first needs it", timeout=5minutes):
+    cases := checkout!().join("crates/hd_driver/tests/cases/stdlib")
+    methods := read_text!(cases.join("host-path-methods-follow-the-runtime-dialect.hd"))
+        .expect("it")
+    entries := read_text!(cases.join("entry-names-preserve-provider-dialects.hd")).expect("it")
+    ask := program!("guest/dialect.hd")
+    for args in &BUILDS:
+        # Its status is 1 on Windows, and every method has the answer of its dialect.
+        for (name, text) in [
+            ("methods", methods),
+            ("entries", entries),
+            ("few", ask.replace("__COUNT__", "1000")),
+            ("many", ask.replace("__COUNT__", "10000")),
+        ]:
+            at := app!(name, text)
+            wasm := built!(&at, args)
+            assert(!imports(&wasm).any(fn(i): i._0 == "hd:Sys" || i._0 == "hd:Env"), name)
+            for (sep, windows) in [("/", 0u64), ("\\", 1)]:
+                ran := drives!(&at, args, sep)
+                assert_equal(ran.asked, if name == "entries": 0 else: 1, name)
+                let (status, out, err) = ran.ended
+                expected := match name:
+                    "methods" => (windows, "")
+                    "entries" => (0u64, "")
+                    "few" => (0, "${windows * 1000}\n")
+                    _ => (0, "${windows * 10000}\n")
+                assert_equal((status, out), expected, "$name: $err")
