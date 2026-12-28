@@ -10,175 +10,20 @@ use pkg.qbe.layout.{INTEGER_OVERFLOW, NOT_A_NUMBER}
 pub fn divide(f: &mut Func, ty: u8, signed: bool, remainder: bool) -> void:
     b := f.pop()
     a := f.pop().arg
-    match b.constant():
-        .Some(k) =>
-            match divide_by(f, ty, a, k, signed, remainder):
-                .Some(r) => return f.push(ty, r)
-                .None => pass
-        .None => pass
     op := if signed: (if remainder: "rem" else: "div") else if remainder: "urem" else: "udiv"
     let by = b.arg
-    if signed && remainder && b.constant().is_none():
+    if signed && remainder:
         # The machine divides, which overflows for the least value and -1,
         # though the remainder is 0: that of 1 is 0 too.
-        minus := f.two(I32, if ty == I32: "ceqw" else: "ceql", b.arg, .Const(-1))
-        by = f.choose(minus, ty, .Const(1), b.arg)
+        by = match b.arg:
+            .Const(-1) => .Const(1)
+            .Const(k) => .Const(k)
+            _ =>
+                minus := f.two(I32, if ty == I32: "ceqw" else: "ceql", b.arg, .Const(-1))
+                f.choose(minus, ty, .Const(1), b.arg)
     f.mark()
     r := f.two(ty, op, a, by)
     f.push(ty, r)
-
-# The same by the constant `k`, without the machine's division, or none if it
-# can trap.
-fn divide_by(f: &mut Func, ty: u8, a: Arg, k: u64, signed: bool, remainder: bool) -> Arg?:
-    let width: u32 = if ty == I32: 32 else: 64
-    by := if signed && ty == I32: i64(i32(k)) else: i64(k)
-    if k == 0 || signed && by == -1 && !remainder:
-        return .None
-    if by == 1 || signed && by == -1:
-        return .Some(if remainder: .Const(0) else: a)
-    if !signed:
-        if k & (k - 1) == 0:
-            # A shift, or a mask.
-            if remainder:
-                return .Some(f.two(ty, "and", a, .Const(i64(k - 1))))
-            return .Some(f.two(ty, "shr", a, .Const(i64(k.trailing_zeros()))))
-        q := unsigned_quotient(f, ty, a, k, width)
-        return .Some(if remainder: rest(f, ty, a, q, by) else: q)
-    size := if by < 0: 0u64.wrapping_sub(u64(by)) else: u64(by)
-    let mut q = signed_quotient(f, ty, a, size, width)
-    # A remainder has the sign of the dividend alone.
-    if remainder:
-        return .Some(rest(f, ty, a, q, i64(size)))
-    if by < 0:
-        q = f.two(ty, "sub", .Const(0), q)
-    .Some(q)
-
-# `a - q * by`.
-fn rest(f: &mut Func, ty: u8, a: Arg, q: Arg, by: i64) -> Arg:
-    whole := f.two(ty, "mul", q, .Const(by))
-    f.two(ty, "sub", a, whole)
-
-# `a / d` rounded to zero, for `d` of 2 or more: the high half of a
-# multiplication, one more for a negative `a`; or a shift for a power of two,
-# of `a` and `d - 1` more if it is negative (Granlund and Montgomery, "Division
-# by invariant integers using multiplication", 1994, figure 5.2).
-fn signed_quotient(f: &mut Func, ty: u8, a: Arg, d: u64, width: u32) -> Arg:
-    if d & (d - 1) == 0:
-        log := i64(d.trailing_zeros())
-        sign := f.two(ty, "sar", a, .Const(i64(width) - 1))
-        more := f.two(ty, "shr", sign, .Const(i64(width) - log))
-        sum := f.two(ty, "add", a, more)
-        return f.two(ty, "sar", sum, .Const(log))
-    let (multiplier, after) = signed_magic(d, width)
-    if width == 32:
-        wide := f.one(I64, "extsw", a)
-        product := f.two(I64, "mul", wide, .Const(i64(multiplier)))
-        q := f.two(I64, "sar", product, .Const(i64(32 + after)))
-        one := f.two(I64, "shr", wide, .Const(63))
-        sum := f.two(I64, "add", q, one)
-        return f.one(I32, "truncl", sum)
-    let mut q = f.two(I64, "smulh", a, .Const(i64(multiplier)))
-    # The multiplier has 64 bits and no sign, so its top bit adds `a`.
-    if i64(multiplier) < 0:
-        q = f.two(I64, "add", q, a)
-    if after > 0:
-        q = f.two(I64, "sar", q, .Const(i64(after)))
-    one := f.two(I64, "shr", a, .Const(63))
-    f.two(I64, "add", q, one)
-
-# `a / d` for `d` that is no power of two (the same paper, figure 4.2).
-fn unsigned_quotient(f: &mut Func, ty: u8, a: Arg, d: u64, width: u32) -> Arg:
-    m := unsigned_magic(d, width)
-    wide := if width == 32: f.one(I64, "extuw", a) else: a
-    x := shifted(f, wide, m.before)
-    let mut q = high(f, x, m.multiplier, width)
-    if m.add:
-        left := f.two(I64, "sub", x, q)
-        half := shifted(f, left, 1)
-        sum := f.two(I64, "add", half, q)
-        q = shifted(f, sum, m.after - 1)
-    else:
-        q = shifted(f, q, m.after)
-    if width == 32: f.one(I32, "truncl", q) else: q
-
-fn shifted(f: &mut Func, x: Arg, by: u32) -> Arg:
-    if by == 0: x else: f.two(I64, "shr", x, .Const(i64(by)))
-
-# The high half of a product, which has 64 or 128 bits.
-fn high(f: &mut Func, x: Arg, multiplier: u64, width: u32) -> Arg:
-    if width == 64:
-        return f.two(I64, "umulh", x, .Const(i64(multiplier)))
-    product := f.two(I64, "mul", x, .Const(i64(multiplier)))
-    f.two(I64, "shr", product, .Const(32))
-
-# How to divide by a constant: `(x >> before) * multiplier >> width >> after`,
-# where `add` says that the multiplier has one more bit, a one.
-@derive(Eq, Debug)
-struct Magic:
-    multiplier: u64
-    before: u32
-    after: u32
-    add: bool
-
-# The largest number of `width` bits.
-fn most(width: u32) -> u64:
-    u64(0xFFFFFFFFFFFFFFFF) >> (64 - width)
-
-# Warren, "Hacker's Delight", figure 10-2, with the dividend shifted first
-# where an even divisor would need the bit more, as LLVM does. Cost: a step a
-# bit.
-fn unsigned_magic(d: u64, width: u32) -> Magic:
-    m := unsigned_magic_of(d, width, 0)
-    before := u32(d.trailing_zeros())
-    if m.add && before > 0: unsigned_magic_of(d >> before, width, before) else: m
-
-fn unsigned_magic_of(d: u64, width: u32, before: u32) -> Magic:
-    mask := most(width)
-    top := u64(1) << (width - 1)
-    # The largest dividend with the remainder `d - 1`.
-    largest := most(width - before)
-    last := largest - (largest - d + 1) % d
-    let (q1, r1) = (top / last, top % last)
-    let (q2, r2) = ((top - 1) / d, (top - 1) % d)
-    let add = false
-    let p = width - 1
-    while true:
-        p += 1
-        if r1 >= last - r1:
-            q1 = q1.wrapping_mul(2).wrapping_add(1) & mask
-            r1 = r1 - (last - r1)
-        else:
-            q1 = q1.wrapping_mul(2) & mask
-            r1 *= 2
-        if r2 + 1 >= d - r2:
-            add = add || q2 >= top - 1
-            q2 = q2.wrapping_mul(2).wrapping_add(1) & mask
-            r2 = r2 + 1 - (d - r2)
-        else:
-            add = add || q2 >= top
-            q2 = q2.wrapping_mul(2) & mask
-            r2 = 2 * r2 + 1
-        delta := d - 1 - r2
-        if p >= 2 * width || !(q1 < delta || q1 == delta && r1 == 0):
-            break
-    Magic { multiplier: q2.wrapping_add(1) & mask, before, after: p - width, add }
-
-# The multiplier and the shift for a signed dividend and a positive `d`
-# (figure 10-1).
-fn signed_magic(d: u64, width: u32) -> (u64, u32):
-    top := u64(1) << (width - 1)
-    last := top - 1 - top % d
-    let (q1, r1) = (top / last, top % last)
-    let (q2, r2) = (top / d, top % d)
-    let p = width - 1
-    while true:
-        p += 1
-        (q1, r1) = if r1 >= last - r1: (2 * q1 + 1, r1 - (last - r1)) else: (2 * q1, 2 * r1)
-        (q2, r2) = if r2 >= d - r2: (2 * q2 + 1, r2 - (d - r2)) else: (2 * q2, 2 * r2)
-        delta := d - r2
-        if !(q1 < delta || q1 == delta && r1 == 0):
-            break
-    (q2 + 1, p - width)
 
 ## The 128-bit product of two i64, the low half below.
 pub fn multiply_wide(f: &mut Func, op: string) -> void:
@@ -267,49 +112,3 @@ pub fn truncate(f: &mut Func, to: u8, signed: bool) -> void:
 fn no_integer(f: &mut Func, a: Value) -> void:
     nan := f.two(I32, if a.ty == F32: "cuos" else: "cuod", a.arg, a.arg)
     f.stop(INTEGER_OVERFLOW, .Some(nan))
-
-tests:
-    # The high half of a product of `width` bits each.
-    fn high_of(a: u64, b: u64, width: u32) -> u64:
-        if width == 32: a * b >> 32 else: a.widening_mul(b)._1
-
-    fn near(values: List[u64], width: u32) -> List[u64]:
-        let mut out: List[u64] = []
-        for v in values:
-            for k in 0u64..12:
-                for x in [v.wrapping_sub(k), v.wrapping_add(k)]:
-                    if x <= most(width):
-                        out.push(x)
-        out
-
-    fn divisors(width: u32) -> List[u64]:
-        let mut powers = [most(width)]
-        for k in 0..width:
-            powers.push(u64(1) << k)
-        let mut out = [for d in 3u64..300 => d]
-        out.extend(near(powers, width))
-        out.filter(fn(d): d >= 3 && d & (d - 1) != 0)
-
-    it("divides by a multiplication, whatever the divisor"):
-        for width in [32u32, 64]:
-            for d in divisors(width):
-                m := unsigned_magic(d, width)
-                last := most(width) / d * d
-                for x in near([last, d, most(width), most(width) / 2], width):
-                    shifted := x >> m.before
-                    h := high_of(shifted, m.multiplier, width)
-                    q := if m.add: ((shifted - h) / 2 + h) >> (m.after - 1) else: h >> m.after
-                    assert_equal(q, x / d, reason="$x / $d of $width bits: ${debug(m)}")
-
-    it("divides a signed number by a multiplication"):
-        for width in [32u32, 64]:
-            for d in divisors(width):
-                if d > most(width) / 2:
-                    continue
-                let (multiplier, after) = signed_magic(d, width)
-                for x in near([most(width) / 2 / d * d, d, most(width) / 2], width):
-                    if x > most(width) / 2:
-                        continue
-                    # Of a positive dividend, the unsigned product is the same.
-                    h := high_of(x, multiplier, width)
-                    assert_equal(h >> after, x / d, reason="$x / $d of $width bits")

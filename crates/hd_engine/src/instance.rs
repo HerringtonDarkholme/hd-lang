@@ -417,7 +417,7 @@ impl Instance {
         };
         let layout = &inner.layout;
         let taken = core.instances.iter().any(|other| {
-            other.heap == heap && other.module.0.layout.start < layout.end && layout.start < other.module.0.layout.end
+            other.heap == heap && other.module.0.layout.start() < layout.end && layout.start() < other.module.0.layout.end
         });
         if taken || memories.first().is_some_and(|heap| core.heaps[*heap as usize].address().is_null()) {
             // Code has its part's place in it, so one module's code serves one
@@ -425,11 +425,12 @@ impl Instance {
             return Err(Error::msg("a second instance of a module on one memory"));
         }
         debug_assert!(is_beside(layout.end) || layout.end == 0 || !core.instances.iter().any(|i| i.heap == heap));
-        core.heaps[heap as usize].open(layout.start, layout.end)?;
-        core.heaps[heap as usize].set(layout.start, index.into());
-        for (place, memory) in layout.memories.iter().zip(&memories) {
+        core.heaps[heap as usize].open(layout.start(), layout.end)?;
+        core.heaps[heap as usize].set(layout.start(), index.into());
+        for (k, memory) in memories.iter().enumerate() {
+            let place = layout.memory(k);
             let memory = &core.heaps[*memory as usize];
-            core.heaps[heap as usize].set(*place, memory.length_address());
+            core.heaps[heap as usize].set(place, memory.length_address());
             core.heaps[heap as usize].set(place + 8, memory.address() as u64);
         }
 
@@ -462,9 +463,9 @@ impl Instance {
             _ => None,
         });
         let own = inner.meta.imported_globals as usize;
-        for (k, (ty, place)) in inner.meta.globals.iter().zip(&inner.layout.globals).enumerate() {
+        for (k, ty) in inner.meta.globals.iter().enumerate() {
             let heap = core.instances[at].heap as usize;
-            let place = core.heaps[heap].address().wrapping_offset(*place as isize);
+            let place = core.heaps[heap].address().wrapping_offset(inner.layout.global(k) as isize);
             let data = if let Some(global) = imported.next().filter(|_| k < own) {
                 let data = global.data(core);
                 // SAFETY: the instance's part is open, and holds an address
@@ -572,7 +573,7 @@ fn link<T: 'static>(
         let host = match func.place {
             Place::Host(host) => Arc::clone(&store.hosts[host as usize]),
             Place::Code { instance, func: other } => {
-                let place = module.0.layout.functions[own as usize];
+                let place = module.0.layout.function(own as usize);
                 if store.core.instances[instance as usize].heap == heap {
                     let code = store.core.code_of(instance, other);
                     store.core.heaps[heap as usize].set(place, code);
@@ -582,7 +583,7 @@ fn link<T: 'static>(
                 Arc::new(HostFunc { ty: func.type_in(store), run: Run::Other(func) })
             }
         };
-        let place = module.0.layout.functions[own as usize];
+        let place = module.0.layout.function(own as usize);
         let heap = &store.core.heaps[heap as usize];
         heap.set(place, module.0.function(own) as u64);
         heap.set(place + 8, store.links.len() as u64);

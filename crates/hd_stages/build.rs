@@ -48,11 +48,9 @@ fn main() {
         }
         // The files after `of`, which make no stage.
         let (inputs, texts) = inputs.split_once(" of ").unwrap_or((inputs, ""));
-        let made = if texts.is_empty() {
-            format!("{name}.wasm")
-        } else {
-            format!("{name}.files")
-        };
+        let files = format!("src/bin/{name}_files.hd");
+        let files = inputs.split_whitespace().any(|input| input == files);
+        let made = format!("{name}.{}", if files { "files" } else { "wasm" });
         let path = if published {
             packaged(&staged, &made)
         } else {
@@ -68,7 +66,7 @@ fn main() {
         // crate's unchanged source embeds.
         let kept = out.join(&made);
         std::fs::copy(&path, &kept).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-        if !texts.is_empty() {
+        if files {
             println!("cargo::metadata={name}_files={}", kept.display());
             continue;
         }

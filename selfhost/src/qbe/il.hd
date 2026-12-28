@@ -164,6 +164,19 @@ impl Il:
             self.text(", ")
         self.text(")\n")
 
+    ## Gives a further result, before a `ret` of the first.
+    pub fn give(&mut self, ty: u8, value: Arg) -> void:
+        self.text("\tretval ")
+        self.out.u8(letter(ty))
+        self.text(" ")
+        self.arg(value)
+        self.text("\n")
+
+    ## `to` is the next further result of the call just above.
+    pub fn result(&mut self, to: u32, ty: u8) -> void:
+        self.sets(to, ty)
+        self.text("result\n")
+
     ## `to` is the argument beside the block that control comes from.
     pub fn phi(&mut self, to: u32, ty: u8, a: (u32, Arg), b: (u32, Arg)) -> void:
         self.sets(to, ty)

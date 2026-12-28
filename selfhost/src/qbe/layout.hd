@@ -3,7 +3,7 @@
 ## engine makes the places (`crates/hd_engine/src/layout.rs`, which draws
 ## them), and its numbers are these.
 use pkg.qbe.wasm.Module
-use pkg.qbe.il.V128
+use pkg.qbe.il.{I32, I64, V128}
 
 ## A 64-bit memory's length is below `1 << REACH_64`, and past it `PAST_64`
 ## bytes are reserved too, so that only addresses from here on, and offsets
@@ -18,15 +18,14 @@ pub let HOST_CALL: i64 = STORE + 8
 ## The address of the engine's epoch, and the epoch at which code stops.
 pub let EPOCH: i64 = STORE + 16
 pub let DEADLINE: i64 = STORE + 24
-## A function's results after its first, each at 16 bytes' alignment if it is a
-## vector and at 8 if not.
+## The results of a function that no register holds, each at 16 bytes'
+## alignment if it is a vector and at 8 if not.
 pub let RESULTS: i64 = STORE + 1024
 
 ## The addresses of the engine's functions that code calls as those of C, on
-## its own stack: `memmove`, `memset` and the atomic operations.
+## its own stack: `memmove` and `memset`.
 pub let COPY: i64 = STORE + 64
 pub let FILL: i64 = STORE + 72
-pub let ATOMIC: i64 = STORE + 80
 
 ## What code asks of the engine by the way it calls a host function: the number
 ## is `REQUEST` and one of these.
@@ -91,13 +90,27 @@ pub fn layout_of(module: &Module, end: i64) -> Layout:
     functions := places(module.imported_functions)
     Layout { globals, memories, tables, functions, start: at - 16 }
 
-## Where each result after a function's first is from [`RESULTS`].
-pub fn result_places(types: &List[u8]) -> List[i64]:
+## Where each result after a function's first is from [`RESULTS`], or none for
+## one in a register. QBE has registers for 9 integers and 8 of the others, the
+## first result included (`vendor/qbe/doc/vec.txt`).
+pub fn result_places(types: &List[u8]) -> List[i64?]:
+    let (integers, others) = (0, 0)
     let end: i64 = 0
-    let mut places: List[i64] = []
-    for k in 1..types.len():
+    let mut places: List[i64?] = []
+    for k in 0..types.len():
+        whole := types[k] == I32 || types[k] == I64
+        if whole:
+            integers += 1
+        else:
+            others += 1
+        if k == 0:
+            continue
+        # One in memory has all that follow it there.
+        if end == 0 && integers <= 9 && others <= 8:
+            places.push(.None)
+            continue
         size := if types[k] == V128: +16 else: 8
         at := (end + size - 1) & -size
-        places.push(at)
+        places.push(.Some(at))
         end = at + size
     places

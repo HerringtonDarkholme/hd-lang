@@ -2,7 +2,7 @@
 //! (`vendor/qbe/qbe.h`).
 #![allow(unsafe_code)]
 
-use std::ffi::{CStr, c_char, c_int};
+use std::ffi::{CStr, CString, c_char, c_int};
 
 use crate::{Error, Result};
 
@@ -100,8 +100,9 @@ thread_local! {
     static DONE: Done = const { Done };
 }
 
-/// Compiles `il`, which ends in a zero byte.
-pub fn compile(il: &CStr) -> Result<Object> {
+/// Compiles the functions of the text `il`.
+pub fn compile(il: Vec<u8>) -> Result<Object> {
+    let il = CString::new(il)?;
     DONE.with(|_| ());
     let mut obj = std::mem::MaybeUninit::<Obj>::uninit();
     // SAFETY: the text and its length are of one string with its final zero,

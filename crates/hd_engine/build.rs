@@ -33,14 +33,19 @@ fn main() {
         build.files(files);
     }
     build.compile("qbe");
-    println!("cargo::rustc-env=HD_ENGINE_SOURCES={:016x}", sources(&qbe));
+    // The stage that makes QBE's input, with that of itself.
+    let files = std::env::var("DEP_HD_STAGES_QBE_FILES").expect("hd_stages names its files");
+    println!("cargo::rerun-if-changed={files}\ncargo::rustc-env=HD_QBE_FILES={files}");
+    println!("cargo::rustc-env=HD_ENGINE_SOURCES={:016x}", sources(&qbe, Path::new(&files)));
 }
 
-/// What code depends on: the sources of QBE and of this crate, which an image
+/// What code depends on: the sources of QBE and of this crate, and the stage
+/// that makes QBE's input, which an image
 /// names so that no other engine loads it.
-fn sources(qbe: &Path) -> u64 {
+fn sources(qbe: &Path, stage: &Path) -> u64 {
     use std::hash::Hasher as _;
     let mut hash = std::hash::DefaultHasher::new();
+    hash.write(&std::fs::read(stage).expect("the stage's files"));
     let own = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     println!("cargo::rerun-if-changed={}", own.display());
     let parts = [qbe.to_path_buf(), qbe.join("amd64"), own.join("compile"), own];

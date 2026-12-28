@@ -1,28 +1,21 @@
-//! A module to machine code: each part of its functions to QBE's input and
-//! through QBE on any thread, then all of them linked into one image.
+//! A module to machine code: threads take its functions part by part, each
+//! to QBE's input and through QBE, then all of them are linked into one image.
 
-pub mod arith;
-pub mod atomic;
-pub mod func;
-pub mod il;
 pub mod meta;
 pub mod qbe;
-pub mod vector;
+mod translate;
 
-use std::ffi::CString;
+use std::ops::Range;
+use std::sync::atomic::AtomicUsize;
+use std::sync::{Arc, Mutex, PoisonError};
 
-use rayon::prelude::*;
-use wasmparser::{
-    FuncToValidate, FunctionBody, Parser, Validator, ValidPayload,
-    ValidatorResources, WasmFeatures,
-};
+use wasmparser::{BinaryReader, Parser, Payload, ValidPayload, Validator, WasmFeatures};
 
 use crate::Result;
-use crate::layout::{EVERY_REQUEST, Layout};
-use func::Env;
-use il::Il;
+use crate::layout::{self, EVERY_REQUEST, Layout};
 use meta::{Meta, bad};
 use qbe::{Loc, Object};
+use translate::{Made, Part, Work};
 
 /// The choices that a module's code depends on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,84 +55,89 @@ fn features() -> WasmFeatures {
         | WasmFeatures::WIDE_ARITHMETIC
 }
 
-type Body<'a> = (FuncToValidate<ValidatorResources>, FunctionBody<'a>);
-
-/// Checks all of `wasm` but its functions' code, which it returns.
-fn validate(wasm: &[u8]) -> Result<Vec<Body<'_>>> {
+/// Checks all of `wasm` but its functions' code, which it cuts into parts.
+fn parts(wasm: &[u8], imported: u32) -> Result<Vec<Mutex<Part>>> {
     let mut validator = Validator::new_with_features(features());
-    let mut bodies = Vec::new();
-    for payload in Parser::new(0).parse_all(wasm) {
-        if let ValidPayload::Func(func, body) = validator.payload(&payload.map_err(bad)?).map_err(bad)? {
-            bodies.push((func, body));
+    let mut parts: Vec<Part> = Vec::new();
+    let mut end = 0;
+    for (payload, first) in Parser::new(0).parse_all(wasm).map(|payload| (payload, imported)) {
+        let payload = payload.map_err(bad)?;
+        if let Payload::CodeSectionStart { range, .. } = &payload {
+            let mut section = BinaryReader::new(&wasm[place_of(range)], range.start);
+            section.read_var_u32().map_err(bad)?;
+            end = section.original_position() as usize;
+        }
+        if let ValidPayload::Func(check, body) = validator.payload(&payload).map_err(bad)? {
+            let body = place_of(&body.range());
+            let from = std::mem::replace(&mut end, body.end);
+            match parts.last_mut().filter(|part| part.bytes.len() < PART) {
+                Some(part) => {
+                    part.bytes.end = body.end;
+                    part.checks.push((check, body));
+                }
+                None => {
+                    let first = parts.last().map_or(first, |last| last.first + last.checks.len() as u32);
+                    parts.push(Part { first, bytes: from..body.end, checks: vec![(check, body)] });
+                }
+            }
         }
     }
-    Ok(bodies)
+    Ok(parts.into_iter().map(Mutex::new).collect())
 }
 
-/// Reads and checks a module's parts besides its code.
-pub fn read(wasm: &[u8]) -> Result<(Meta, Layout)> {
-    let meta = Meta::read(wasm)?;
-    let layout = Layout::of(&meta).ok_or_else(|| bad("the module has too many globals and tables"))?;
-    Ok((meta, layout))
+fn place_of(range: &Range<u64>) -> Range<usize> {
+    range.start as usize..range.end as usize
 }
 
-/// Compiles `wasm`, whose parts `meta` and `layout` are.
-pub fn compile(wasm: &[u8], meta: &Meta, layout: &Layout, options: Options) -> Result<Code> {
-    let bodies = validate(wasm)?;
-    let env = Env { meta, layout, epochs: options.epochs };
-    let mut parts = Vec::new();
-    let mut rest = bodies.into_iter().zip(meta.imported_funcs..).peekable();
-    while rest.peek().is_some() {
-        let mut size = 0;
-        parts.push(std::iter::from_fn(|| {
-            let next = rest.next_if(|_| size < PART)?;
-            size += next.0.1.as_bytes().len();
-            Some(next)
-        }).collect::<Vec<(Body<'_>, u32)>>());
+/// Compiles `wasm`, which `rest` is without its functions' code and `meta`
+/// describes.
+pub fn compile(wasm: &[u8], rest: &[u8], meta: &Meta, options: Options) -> Result<(Layout, Code)> {
+    let end = layout::end(meta).ok_or_else(|| bad("the module has too many globals and tables"))?;
+    let parts = parts(wasm, meta.imported_funcs)?;
+    let texts = parts.len() + 1;
+    let made = Made { objects: std::iter::repeat_with(|| None).take(texts).collect(), ..Made::default() };
+    let work = Arc::new(Work {
+        wasm: wasm.to_vec(),
+        rest: rest.to_vec(),
+        epochs: options.epochs,
+        end,
+        parts,
+        taken: AtomicUsize::new(0),
+        made: Mutex::new(made),
+    });
+    let threads = if options.parallel { rayon::current_num_threads().min(texts) } else { 1 };
+    rayon::scope(|scope| {
+        for _ in 1..threads {
+            scope.spawn(|_| work.run());
+        }
+        work.run();
+    });
+    let made = std::mem::take(&mut *work.made.lock().unwrap_or_else(PoisonError::into_inner));
+    if let Some(error) = made.error {
+        return Err(error);
     }
-    let one = |part: Vec<(Body<'_>, u32)>| {
-        let mut il = Il::new();
-        let mut allocations = wasmparser::FuncValidatorAllocations::default();
-        for ((func, body), index) in part {
-            let mut validator = func.into_validator(allocations);
-            func::function(&mut il, &env, index, &body, &mut validator)?;
-            allocations = validator.into_allocations();
-        }
-        object(il)
+    let layout = Layout::new(meta, made.places, end);
+    let objects = made.objects.into_iter().collect::<Option<Vec<_>>>();
+    let (Some(layout), Some(objects)) = (layout, objects) else {
+        return Err(bad("the translation left a part out"));
     };
-    let glue = || {
-        let mut il = Il::new();
-        for import in 0..meta.imported_funcs {
-            func::import(&mut il, &env, import);
-        }
-        for ty in (0..).take(meta.types.len()).filter(|ty| meta.canonical(*ty) == *ty) {
-            func::entry(&mut il, &env, ty);
-        }
-        for request in EVERY_REQUEST {
-            func::request(&mut il, &env, request);
-        }
-        object(il)
-    };
-    let objects: Vec<Result<Object>> = if options.parallel && !parts.is_empty() {
-        let (first, others) = rayon::join(glue, || parts.into_par_iter().map(one).collect::<Vec<_>>());
-        std::iter::once(first).chain(others).collect()
-    } else {
-        std::iter::once(glue()).chain(parts.into_iter().map(one)).collect()
-    };
-    link(meta, objects.into_iter().collect::<Result<_>>()?)
+    Ok((layout, link(meta, &objects)?))
 }
 
-fn object(il: Il) -> Result<Object> {
-    if let Some(at) = std::env::var_os("HD_ENGINE_IL") {
-        // Which function to read when one is wrong.
-        let name = format!("{:?}.ssa", std::thread::current().id());
-        std::fs::write(std::path::Path::new(&at).join(name), &il.text).map_err(bad)?;
-    }
-    qbe::compile(&CString::new(il.text).map_err(bad)?)
+/// Compiles the texts of a module's glue and functions, which came with it.
+pub fn of_texts(meta: &Meta, texts: &[&[u8]]) -> Result<Code> {
+    // Threads of their own: one of the pool may wait for the outcome.
+    let objects = std::thread::scope(|scope| {
+        let threads = texts.iter().map(|text| scope.spawn(|| qbe::compile(text.to_vec())));
+        let threads: Vec<_> = threads.collect();
+        let join = |thread: std::thread::ScopedJoinHandle<'_, _>| thread.join().map_err(|_| bad("QBE stopped"))?;
+        threads.into_iter().map(join).collect::<Result<Vec<Object>>>()
+    });
+    link(meta, &objects?)
 }
 
 /// Puts the parts after one another, all code before all constants.
-fn link(meta: &Meta, objects: Vec<Object>) -> Result<Code> {
+fn link(meta: &Meta, objects: &[Object]) -> Result<Code> {
     let mut code = Code {
         funcs: vec![0; meta.funcs.len()],
         entries: vec![0; meta.types.len()],
@@ -147,7 +145,7 @@ fn link(meta: &Meta, objects: Vec<Object>) -> Result<Code> {
     };
     let mut requests = [0; EVERY_REQUEST.len()];
     let mut texts = Vec::new();
-    for object in &objects {
+    for object in objects {
         let at = align(&mut code.image, 0xCC)?;
         texts.push(at);
         code.image.extend(&object.text);
@@ -190,7 +188,7 @@ fn align(image: &mut Vec<u8>, with: u8) -> Result<u32> {
     u32::try_from(image.len()).map_err(bad)
 }
 
-/// Where the function of `name` (`Il::name`) is.
+/// Where the function of `name` (`selfhost/src/qbe/il.hd`) is.
 fn place<'a>(code: &'a mut Code, requests: &'a mut [u32], name: &str) -> Result<&'a mut u32> {
     let index = name.get(1..).and_then(|index| index.parse::<usize>().ok());
     let list = match name.as_bytes().first() {

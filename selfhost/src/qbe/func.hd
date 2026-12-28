@@ -558,8 +558,15 @@ impl Func:
         from := self.stack.len() - count
         places := result_places(&self.results)
         for k in 0..places.len():
-            to := self.place(RESULTS + places[k])
-            self.put(self.stack[from + 1 + k], to)
+            match places[k]:
+                .Some(place) =>
+                    to := self.place(RESULTS + place)
+                    self.put(self.stack[from + 1 + k], to)
+                .None => pass
+        for k in 0..places.len():
+            value := self.stack[from + 1 + k]
+            if places[k].is_none():
+                self.il.give(value.ty, value.arg)
         self.il.ret(if count == 0: .None else: .Some(self.stack[from].arg))
 
     ## Goes to the block that is `depth` out.
@@ -650,5 +657,12 @@ impl Func:
         self.push(of.results[0], .Tmp(to))
         places := result_places(&of.results)
         for k in 0..places.len():
-            place := self.place(RESULTS + places[k])
-            self.take(of.results[k + 1], place)
+            ty := of.results[k + 1]
+            match places[k]:
+                .Some(place) =>
+                    from := self.place(RESULTS + place)
+                    self.take(ty, from)
+                .None =>
+                    to := self.temporary()
+                    self.il.result(to, ty)
+                    self.push(ty, .Tmp(to))

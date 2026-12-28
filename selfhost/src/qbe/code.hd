@@ -6,10 +6,9 @@
 ## Cost: one pass over a function's bytes, and O(1) for each instruction, but
 ## for what a branch and a call take along.
 use pkg.qbe.arithmetic.{add_wide, divide, multiply_wide, truncate}
-use pkg.qbe.func.Func
+use pkg.qbe.func.{Func, Value}
 use pkg.qbe.il.{Arg, F32, F64, I32, I64, V128}
 use pkg.qbe.layout.{
-    ATOMIC as ATOMIC_PLACE,
     BAD_SIGNATURE,
     CALL_OF_NULL,
     COPY,
@@ -49,7 +48,7 @@ fn next(r: &mut Bytes) -> Instruction:
         0xFD => VECTOR + u32(r.number())
         0xFE => ATOMIC + u32(r.number())
         _ => u32(first)
-    let i = Instruction { number, from: r.at }
+    let mut i = Instruction { number, from: r.at }
     match number:
         # A block's type, and the integers.
         0x02..=0x04 => i.a = u64(r.signed())
@@ -108,7 +107,7 @@ pub fn function(f: &mut Func, index: usize, base: u32) -> Result[void, string]:
         for _ in 0..count:
             types.push(ty)
     f.open_locals(types, of.params.len())
-    f.at = base + u32(f.r.at)
+    f.at = base.wrapping_add(u32(f.r.at))
     # Whether code calls a function is known at its end, and one that calls
     # none can only run long in a loop. So the first block's check is written
     # last.
@@ -119,7 +118,7 @@ pub fn function(f: &mut Func, index: usize, base: u32) -> Result[void, string]:
     f.enter_body(of)
     first := f.at
     while true:
-        f.at = base + u32(f.r.at)
+        f.at = base.wrapping_add(u32(f.r.at))
         i := next(&mut f.r)
         if f.dead && !lives(f, i.number):
             continue
@@ -154,6 +153,28 @@ fn lives(f: &mut Func, number: u32) -> bool:
 fn dies(f: &mut Func) -> void:
     f.dead = true
     f.nested = 0
+
+# The type and the operation of each load, and the operation of each store, in
+# the order of their instructions.
+let LOADS: List[(u8, string)] = [
+    (I32, "loadw"),
+    (I64, "loadl"),
+    (F32, "loads"),
+    (F64, "loadd"),
+    (I32, "loadsb"),
+    (I32, "loadub"),
+    (I32, "loadsh"),
+    (I32, "loaduh"),
+    (I64, "loadsb"),
+    (I64, "loadub"),
+    (I64, "loadsh"),
+    (I64, "loaduh"),
+    (I64, "loadsw"),
+    (I64, "loaduw"),
+]
+let STORES: List[string] = [
+    "storew", "storel", "stores", "stored", "storeb", "storeh", "storeb", "storeh", "storew",
+]
 
 fn instruction(f: &mut Func, i: &Instruction) -> Result[void, string]:
     number := i.number
@@ -219,10 +240,8 @@ fn instruction(f: &mut Func, i: &Instruction) -> Result[void, string]:
             push_index(f, usize(i.a), pages)
         0x40 =>
             pages := f.pop()
-            old := {
-                wide := f.wide(pages)
-                f.request(MEMORY_GROW, [.Const(i64(i.a)), wide])
-            }
+            more := f.wide(pages)
+            old := f.request(MEMORY_GROW, [.Const(i64(i.a)), more])
             push_index(f, usize(i.a), old)
         0x41 => f.push(I32, .Const(i64(i.a)))
         0x42 => f.push(I64, .Const(i64(i.a)))
@@ -259,12 +278,288 @@ fn instruction(f: &mut Func, i: &Instruction) -> Result[void, string]:
             at := f.pop()
             wait_or_wake(f, WAIT, i, at, [expected, timeout])
         0x403 =>
-            # Any locked operation is a fence: a place that nothing reads.
+            # Any locked operation is a fence. Nothing reads this one's place.
             at := f.place(RESULTS)
-            let mut args = [(I64, at), (I64, .Const(0)), (I64, .Const(0))]
-            args.push((I64, .Const(2 << 8 | 8)))
-            _ := f.builtin(ATOMIC_PLACE, &args, false)
+            _ := f.two(I64, "atadd64", .Const(0), at)
         0x410..=0x44E => atomic(f, i)
         0x200..=0x2FF => vector(f, i)?
+        _ => return unknown(i)
+    .Ok(())
+
+fn unknown(i: &Instruction) -> Result[void, string]:
+    .Err("no translation of the instruction ${i.number:#x}")
+
+# An instruction that is one operation (`pkg.qbe.rows`).
+fn simple(f: &mut Func, how: u8, ty: u8, op: string) -> void:
+    if how == TWO:
+        return f.binary(ty, op)
+    if how == SHIFT:
+        return f.shift(ty, op)
+    b := f.pop().arg
+    if how == ONE:
+        r := f.one(ty, op, b)
+        return f.push(ty, r)
+    if how == NEGATE:
+        zero := f.vector(0, 0)
+        r := f.two(ty, op, zero, b)
+        return f.push(ty, r)
+    a := f.pop().arg
+    if how == SWAP:
+        r := f.two(ty, op, b, a)
+        return f.push(ty, r)
+    r := f.two(ty, op, a, b)
+    f.push(ty, r)
+    turn(f)
+
+# Turns every bit of a vector.
+fn turn(f: &mut Func) -> void:
+    a := f.pop().arg
+    ones := f.vector(-1, -1)
+    r := f.two(V128, "vxor", a, ones)
+    f.push(V128, r)
+
+# Goes to one of the blocks of the table at `from` by the index on the stack.
+fn jump_by(f: &mut Func, from: usize) -> void:
+    index := f.pop().arg
+    after := f.r.at
+    f.r.at = from
+    let mut runs: List[(u32, usize)] = []
+    for k in 0..=f.r.index():
+        depth := f.r.index()
+        if runs.is_empty() || runs[runs.len() - 1]._1 != depth:
+            runs.push((u32(k), depth))
+    f.r.at = after
+    f.jump_table(index, &runs, 0, runs.len())
+
+fn call(f: &mut Func, function: usize) -> void:
+    env := f.env
+    let callee: Arg = .Func(u32(function))
+    if function < env.module.imported_functions:
+        callee = f.field(env.layout.functions[function])
+    f.call(callee, env.module.types[env.module.functions[function]])
+
+# Calls the function at an index of a table, if it is of the type `ty`.
+fn call_through(f: &mut Func, ty: usize, table: usize) -> void:
+    of := f.env.module.types[ty]
+    index := f.pop().arg
+    place := f.env.layout.tables[table]
+    let length: Arg = match f.env.module.tables[table].fixed:
+        .Some(length) => .Const(i64(length))
+        .None =>
+            length := f.field(place + 8)
+            f.one(I32, "truncl", length)
+    past := f.two(I32, "cugew", index, length)
+    f.trap_if(past, TABLE_BOUNDS)
+    first := f.field(place)
+    wide := f.one(I64, "extuw", index)
+    more := f.two(I64, "shl", wide, .Const(4))
+    entry := f.two(I64, "add", first, more)
+    below := f.two(I64, "add", entry, .Const(8))
+    number := f.one(I32, "loadw", below)
+    other := f.two(I32, "cnew", number, .Const(i64(of.number)))
+    let (stop, go) = (f.new_label(), f.new_label())
+    f.il.branch(other, stop, go)
+    f.il.label(stop)
+    # An empty entry's number is 0.
+    some := f.two(I32, "cnew", number, .Const(0))
+    f.stop(CALL_OF_NULL, .Some(some))
+    f.il.label(go)
+    callee := f.one(I64, "loadl", entry)
+    f.call(callee, of)
+
+# The address of a global.
+fn global(f: &mut Func, index: usize) -> Arg:
+    place := f.env.layout.globals[index]
+    if index < f.env.module.imported_globals: f.field(place) else: f.place(place)
+
+fn global_get(f: &mut Func, index: usize) -> void:
+    ty := f.env.module.globals[index].ty
+    match f.env.module.globals[index].value:
+        .Some(value) => f.push(ty, .Const(value))
+        .None =>
+            from := global(f, index)
+            f.take(ty, from)
+
+# Pushes a value of the type that a memory's addresses have.
+fn push_index(f: &mut Func, memory: usize, value: Arg) -> void:
+    if f.env.module.memories[memory]:
+        return f.push(I64, value)
+    r := f.one(I32, "truncl", value)
+    f.push(I32, r)
+
+fn memory_init(f: &mut Func, data: i64, memory: i64) -> void:
+    let (a, b, c) = (f.pop(), f.pop(), f.pop())
+    let (length, from, to) = (f.wide(a), f.wide(b), f.wide(c))
+    _ := f.request(MEMORY_INIT, [.Const(memory), .Const(data), to, from, length])
+
+fn memory_copy(f: &mut Func, to_memory: usize, from_memory: usize) -> void:
+    let (a, b, c) = (f.pop(), f.pop(), f.pop())
+    length := f.wide(a)
+    from := f.range(from_memory, b, length)
+    to := f.range(to_memory, c, length)
+    _ := f.builtin(COPY, &[(I64, to), (I64, from), (I64, length)], false)
+
+fn memory_fill(f: &mut Func, memory: usize) -> void:
+    let (a, byte, c) = (f.pop(), f.pop().arg, f.pop())
+    length := f.wide(a)
+    to := f.range(memory, c, length)
+    _ := f.builtin(FILL, &[(I64, to), (I32, byte), (I64, length)], false)
+
+# Asks the engine to wait at an address, or to wake those that do.
+fn wait_or_wake(f: &mut Func, request: u32, i: &Instruction, at: Value, given: List[Value]) -> void:
+    index := f.wide(at)
+    place := f.two(I64, "add", index, .Const(i64(i.a)))
+    let mut args: List[Arg] = [.Const(i64(i.memory)), place]
+    for value in given:
+        args.push(f.wide(value))
+    r := f.request(request, args)
+    low := f.one(I32, "truncl", r)
+    f.push(I32, low)
+
+# The atomic operations and the types and widths that each has, in the order of
+# their instructions.
+let ATOMICS: List[string] = [
+    "atload", "atstore", "atadd", "atsub", "atand", "ator", "atxor", "atswap", "atcas",
+]
+let WIDTHS: List[(u8, i64)] = [
+    (I32, 32),
+    (I64, 64),
+    (I32, 8),
+    (I32, 16),
+    (I64, 8),
+    (I64, 16),
+    (I64, 32),
+]
+
+fn atomic(f: &mut Func, i: &Instruction) -> void:
+    k := usize(i.number - ATOMIC - 0x10)
+    let (ty, bits) = WIDTHS[k % 7]
+    op := "${ATOMICS[k / 7]}$bits"
+    let mut args: List[Arg] = []
+    if k / 7 == 8:
+        new := f.pop().arg
+        args.push(f.pop().arg)
+        args.push(new)
+    else if k / 7 > 0:
+        args.push(f.pop().arg)
+    f.mark()
+    to := f.address(i.memory, i.a)
+    if bits > 8:
+        low := f.two(I64, "and", to, .Const(bits / 8 - 1))
+        wrong := f.two(I32, "cnel", low, .Const(0))
+        f.trap_if(wrong, MISALIGNED)
+    if k / 7 == 1:
+        return f.il.store(op, args[0], to)
+    args.push(to)
+    r := f.many(ty, op, args)
+    f.push(ty, r)
+
+# The lanes of vectors: the type of one, and the operations that take it out,
+# put one in, load one, and store one.
+struct Lane:
+    ty: u8
+    get: string
+    put: string
+    load: string
+    store: string
+
+let LANES: List[Lane] = [
+    Lane { ty: I32, get: "vget8u", put: "vins8", load: "loadub", store: "storeb" },
+    Lane { ty: I32, get: "vget16u", put: "vins16", load: "loaduh", store: "storeh" },
+    Lane { ty: I32, get: "vget32", put: "vins32", load: "loadw", store: "storew" },
+    Lane { ty: I64, get: "vget64", put: "vins64", load: "loadl", store: "storel" },
+]
+# The instructions that take a lane out or put one in, from
+# `i8x16.extract_lane_s` on: the lane's type and the operation. One that puts a
+# lane in has no `get` in its name.
+let TAKES: List[(u8, string)] = [
+    (I32, "vget8s"),
+    (I32, "vget8u"),
+    (I32, "vins8"),
+    (I32, "vget16s"),
+    (I32, "vget16u"),
+    (I32, "vins16"),
+    (I32, "vget32"),
+    (I32, "vins32"),
+    (I64, "vget64"),
+    (I64, "vins64"),
+    (F32, "vget32"),
+    (F32, "vinss"),
+    (F64, "vget64"),
+    (F64, "vinsd"),
+]
+let WIDENS: List[string] = ["vextls8", "vextlu8", "vextls16", "vextlu16", "vextls32", "vextlu32"]
+
+fn vector(f: &mut Func, i: &Instruction) -> Result[void, string]:
+    k := usize(i.number - VECTOR)
+    let (how, ty, op) = VECTORS[k]
+    if !op.is_empty():
+        simple(f, how, ty, op)
+        return .Ok(())
+    match k:
+        0 =>
+            from := f.address(i.memory, i.a)
+            f.take(V128, from)
+        1..=6 =>
+            from := f.address(i.memory, i.a)
+            half := f.one(I64, "loadl", from)
+            whole := f.two(V128, "vpack", half, .Const(0))
+            r := f.one(V128, WIDENS[k - 1], whole)
+            f.push(V128, r)
+        7..=10 =>
+            lane := &LANES[k - 7]
+            from := f.address(i.memory, i.a)
+            one := f.one(lane.ty, lane.load, from)
+            r := f.one(V128, "vsplat${8 << (k - 7)}", one)
+            f.push(V128, r)
+        11 =>
+            value := f.pop()
+            to := f.address(i.memory, i.a)
+            f.put(value, to)
+        12 =>
+            r := f.vector(i64(i.a), i64(i.b))
+            f.push(V128, r)
+        13 =>
+            b := f.pop().arg
+            a := f.pop().arg
+            r := f.many(V128, "vshuf", [a, b, .Const(i64(i.a)), .Const(i64(i.b))])
+            f.push(V128, r)
+        21..=34 =>
+            let (ty, op) = TAKES[k - 21]
+            lane := Arg.Const(i64(i.b))
+            if op.starts_with("vget"):
+                a := f.pop().arg
+                r := f.two(ty, op, a, lane)
+                f.push(ty, r)
+            else:
+                value := f.pop().arg
+                a := f.pop().arg
+                r := f.many(V128, op, [a, value, lane])
+                f.push(V128, r)
+        77 => turn(f)
+        82 =>
+            c := f.pop().arg
+            b := f.pop().arg
+            a := f.pop().arg
+            ones := f.two(V128, "vand", a, c)
+            zeros := f.two(V128, "vandn", b, c)
+            r := f.two(V128, "vor", ones, zeros)
+            f.push(V128, r)
+        84..=91 =>
+            lane := &LANES[(k - 84) % 4]
+            a := f.pop().arg
+            at := f.address(i.memory, i.a)
+            if k < 88:
+                one := f.one(lane.ty, lane.load, at)
+                r := f.many(V128, lane.put, [a, one, .Const(i64(i.b))])
+                f.push(V128, r)
+            else:
+                one := f.two(lane.ty, lane.get, a, .Const(i64(i.b)))
+                f.il.store(lane.store, one, at)
+        92..=93 =>
+            from := f.address(i.memory, i.a)
+            low := f.one(I64, if k == 92: "loaduw" else: "loadl", from)
+            r := f.two(V128, "vpack", low, .Const(0))
+            f.push(V128, r)
         _ => return unknown(i)
     .Ok(())

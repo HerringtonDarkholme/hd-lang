@@ -9,7 +9,6 @@
 //! - `code.rs` is a compiled module and its image on disk, `memory.rs` a
 //!   memory, `store.rs`, `instance.rs` and `linker.rs` what runs.
 
-mod builtin;
 mod call;
 mod code;
 #[doc(hidden)]

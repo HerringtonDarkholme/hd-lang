@@ -802,6 +802,7 @@ version = "0.0.16"
 dependencies = [
  "cc",
  "fxprof-processed-profile",
+ "hd_stages",
  "hd_testkit",
  "libc",
  "rayon",

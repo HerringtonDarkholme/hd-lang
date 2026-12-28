@@ -1,0 +1,79 @@
+## What the engine asks of the translation, as bytes. The first job is the
+## module, and those after it are about it. Each starts with a letter:
+##
+## `m`: the module. Then come whether loops look if they should stop, a byte of
+## 0 or 1; where its part of the heap ends, eight bytes; and the module, which
+## may leave out its code. Column 1 is where its part has what
+## (`pkg.qbe.layout.Layout`), each a word of 32 bits and signed: the globals,
+## the memories, the tables, the imported functions, and the start.
+##
+## `g`: the code between the functions and the engine (`pkg.qbe.glue`).
+##
+## `f`: some functions. Then come the first one's index and where its body
+## starts in the module, four bytes each, and the bodies as the module has them,
+## each after its length.
+##
+## The answer to the last two is their text.
+##
+## Cost: one pass over a job's bytes, and one over the module's other sections
+## for each thread that compiles.
+use pkg.qbe.code.function
+use pkg.qbe.func.{Env, Func, new_func}
+use pkg.qbe.glue.glue
+use pkg.qbe.layout.layout_of
+use pkg.qbe.wasm.{bytes_of, read_module}
+use pkg.types.bytes_out.bytes_out
+
+let GLUE: u8 = 0x67
+
+## A module that waits for its functions.
+pub struct Open:
+    f: Func
+
+pub fn open(job: List[u8]) -> Open:
+    let mut r = bytes_of(job)
+    r.at = 1
+    epochs := r.u8() == 1
+    end := i64(r.fixed(8))
+    module := read_module(&mut r)
+    layout := layout_of(&module, end)
+    Open { f: new_func(box(Env { module, layout, epochs })) }
+
+impl Open:
+    ## The answer to the first job.
+    pub fn places(&self) -> List[u8]:
+        layout := &self.f.env.layout
+        let mut out = bytes_out(0)
+        for part in [&layout.globals, &layout.memories, &layout.tables, &layout.functions]:
+            for place in part:
+                out.u32(u32(*place))
+        out.u32(u32(layout.start))
+        out.done()
+
+    ## How many functions the module imports, which are its first.
+    pub fn imported(&self) -> usize:
+        self.f.env.module.imported_functions
+
+    ## The answer to `job`, or why there is none.
+    pub fn answer(&mut self, job: List[u8]) -> Result[List[u8], string]:
+        self.f.r = bytes_of(job)
+        if self.f.r.u8() == GLUE:
+            glue(&mut self.f)
+            return .Ok(self.f.il.take())
+        done := self.functions()
+        text := self.f.il.take()
+        done?
+        .Ok(text)
+
+    fn functions(&mut self) -> Result[void, string]:
+        let index = usize(self.f.r.fixed(4))
+        base := u32(self.f.r.fixed(4))
+        first := u32(self.f.r.at)
+        while self.f.r.at < self.f.r.bytes.len():
+            size := self.f.r.index()
+            end := self.f.r.at + size
+            function(&mut self.f, index, base.wrapping_sub(first))?
+            if self.f.r.at != end:
+                return .Err("the function $index does not end where it says")
+            index += 1
+        .Ok(())

@@ -6,12 +6,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::call::HostFunc;
 use crate::code::Module;
-use crate::layout::{self, EVERY_BUILTIN};
+use crate::layout;
 use crate::map::{Map, PAGE};
 use crate::memory::Heap;
 use crate::switch::{Activation, call_host};
 use crate::types::{GlobalType, TableType};
-use crate::{Engine, Func, Result, Trap, builtin, signal};
+use crate::{Engine, Func, Result, Trap, signal};
 
 /// What an epoch's callback says to go on with.
 pub enum UpdateDeadline {
@@ -197,9 +197,8 @@ impl Core {
         heap.set(layout::HOST_CALL, call_host as *const () as u64);
         heap.set(layout::EPOCH, std::ptr::from_ref(&self.engine.0.epoch) as u64);
         heap.set(layout::DEADLINE, self.deadline);
-        for (builtin, address) in EVERY_BUILTIN.into_iter().zip(builtin::addresses()) {
-            heap.set(layout::BUILTINS + 8 * builtin as i64, address as u64);
-        }
+        heap.set(layout::COPY, libc::memmove as *const () as u64);
+        heap.set(layout::FILL, libc::memset as *const () as u64);
         self.heaps.push(heap);
         Ok(u32::try_from(self.heaps.len() - 1)?)
     }
@@ -216,10 +215,11 @@ impl Core {
     pub fn show_table(&self, table: u32) {
         let data = &self.tables[table as usize];
         for instance in &self.instances {
-            for (own, place) in instance.tables.iter().zip(&instance.module.0.layout.tables) {
+            for (k, own) in instance.tables.iter().enumerate() {
                 if *own == table {
+                    let place = instance.module.0.layout.table(k);
                     let heap = &self.heaps[instance.heap as usize];
-                    heap.set(*place, data.address());
+                    heap.set(place, data.address());
                     heap.set(place + 8, data.length.into());
                 }
             }
@@ -231,11 +231,12 @@ impl Core {
     pub fn code_of(&self, instance: u32, func: u32) -> u64 {
         let data = &self.instances[instance as usize];
         let module = &data.module.0;
-        match module.layout.functions.get(func as usize) {
-            // SAFETY: the field is of the instance's part.
-            Some(place) => unsafe { self.heaps[data.heap as usize].field(*place).read() },
-            None => module.function(func) as u64,
+        if func >= module.meta.imported_funcs {
+            return module.function(func) as u64;
         }
+        let place = module.layout.function(func as usize);
+        // SAFETY: the field is of the instance's part.
+        unsafe { self.heaps[data.heap as usize].field(place).read() }
     }
 
     pub fn entry_of(&self, instance: u32, func: Option<u32>) -> Entry {
