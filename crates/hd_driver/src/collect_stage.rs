@@ -19,7 +19,7 @@ use crate::tir::{NONE, SourceAt, u32_of};
 use hd_base::diag::Code;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{
-    DefId, Hash128, HashMap, HashSet, Limit, NotImplemented, Span, StableHasher, Stage, StageResult,
+    DefId, Hash128, HashMap, HashSet, NotImplemented, Span, StableHasher, Stage, StageResult,
 };
 use hd_cache::EntryKind;
 
@@ -317,15 +317,15 @@ impl Env<'_> {
         r: &mut Reader<'_>,
         errors: &[NotImplemented],
     ) -> Option<NotImplemented> {
-        let emit = |limit, why| NotImplemented::limit(Stage::Emit, limit, why);
+        let emit = |code, why| NotImplemented::limit(Stage::Emit, code, why);
         let error = match status {
             BUG => NotImplemented::bug(Stage::Collect, r.str()),
             UNWRITTEN => NotImplemented::new(Stage::Collect, r.str()),
-            VALUE_SIZE => emit(Limit::ValueSize, r.str()),
-            LANE_COUNT => emit(Limit::LaneCount, r.str()),
+            VALUE_SIZE => emit(Code::TYPE_TOO_LARGE, r.str()),
+            LANE_COUNT => emit(Code::SIMD_LANE_COUNT, r.str()),
             BITCAST_SIZE => NotImplemented::limit(
                 Stage::Collect,
-                Limit::BitcastSize,
+                Code::SIMD_BITCAST_SIZE,
                 "a `bitcast` keeps the vector's size, but this one changes it",
             ),
             _ => errors.get(r.u32() as usize)?.clone(),

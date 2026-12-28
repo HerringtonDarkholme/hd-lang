@@ -509,6 +509,7 @@ pub struct FixtureLayout {
 }
 
 /// The result of a run.
+#[derive(Default)]
 pub struct Output {
     /// What the linter found, before any policy ([`Packages::lints`]).
     pub analysis_diags: DiagBuf,
@@ -2405,44 +2406,15 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
 /// it.
 fn failed_output(diags: DiagBuf, packages: &Packages<'_>, toolchain: Hash128) -> Output {
     let mut output = Output {
-        analysis_diags: DiagBuf::default(),
-        ungranted: Vec::new(),
-        case_needs: Vec::new(),
-        c_tables: Vec::new(),
-        wasm: None,
-        chunks: Vec::new(),
-        instruction_origins: Vec::new(),
         diags,
-        reports: Vec::new(),
-        files: Vec::new(),
-        texts: Texts::lazy(&[], &[]),
-        uses: Vec::new(),
-        source_hashes: Vec::new(),
-        modules: Vec::new(),
-        checks: Vec::new(),
-        code_lines: Vec::new(),
         profile: packages.build_profile,
-        printed: Vec::new(),
-        test_bodies: Vec::new(),
-        shown_roots: Vec::new(),
-        counters: Counters::default(),
-        ifaces: Vec::new(),
-        doc_pages: Vec::new(),
-        scopes: Vec::new(),
-        editor: None,
-        tir_text: std::collections::BTreeMap::new(),
-        own_text: std::collections::BTreeMap::new(),
-        fixture_notes: Vec::new(),
-        #[cfg(feature = "fixtures")]
-        fixture_layouts: Vec::new(),
-        tests: Vec::new(),
-        session_added: None,
         target: packages.target,
         features: packages.features,
         level: packages.level,
         checked: packages.checked,
         toolchain,
         pipeline: packages.planner().key(),
+        ..Output::default()
     };
     output.settle();
     output

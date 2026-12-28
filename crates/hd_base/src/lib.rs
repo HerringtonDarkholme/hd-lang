@@ -26,7 +26,7 @@ pub use append::{AppendVec, Range32};
 pub use hash::{FixedState, HashMap, HashSet, HashTable, set_hash_seed};
 pub use sort::{SliceSort, btree_map};
 pub use stable::StableHasher;
-pub use unsupported::{Limit, NotImplemented, Stage, StageResult};
+pub use unsupported::{NotImplemented, Stage, StageResult};
 
 macro_rules! id {
     ($name:ident) => {
