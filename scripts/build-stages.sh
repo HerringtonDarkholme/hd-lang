@@ -27,7 +27,6 @@ without="${1:+page}"
 out="$root/target/stages"
 mkdir -p "$out"
 cd "$root/selfhost"
-sha256() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
 
 # record UNDER FILE...: each file after a line with its name, read below
 # UNDER. One process for all of them: one a file took ten seconds of an
@@ -92,9 +91,12 @@ while read -r name inputs; do
     continue
   fi
   # A package of the inputs alone: a module that STAGES does not list is
-  # missing here, so none can change without the record changing. Its folder
-  # is named by them, so it never holds a file of an earlier build.
-  package="$out/build/$name-$(sha256 "$record")"
+  # missing here, so none can change without the record changing. Each stage
+  # keeps its folder, by which `hd` finds its last build: in a new one it starts
+  # from the package's last, another stage's, and an edit costs three times as
+  # much.
+  package="$out/build/$name"
+  rm -rf "${package:?}/src" "$package.texts"
   mkdir -p "$package"
   # shellcheck disable=SC2086 # the files are words
   tar -cf - $files | tar -xf - -C "$package"
