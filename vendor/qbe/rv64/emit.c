@@ -453,7 +453,7 @@ emitins(Ins *i, Fn *fn, FILE *f)
 void
 rv64_emitfn(Fn *fn, FILE *f)
 {
-	static int id0;
+	static THREAD int id0;
 	int lbl, neg, off, frame, *pr, r;
 	Blk *b, *s;
 	Ins *i, ii;

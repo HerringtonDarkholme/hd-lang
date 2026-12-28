@@ -10,11 +10,16 @@ fi
 
 tmp=/tmp/qbe.zzzz
 
+# OBJ=1 tests the object output
 drv=$tmp.c
 asm=$tmp.s
 asmref=$tmp.ref.s
 exe=$tmp.exe
 out=$tmp.out
+if [ -n "${OBJ:-}" ]; then
+	asm=$tmp.o
+	bin="$bin -c"
+fi
 
 qemu_not_needed() {
 	"$@"

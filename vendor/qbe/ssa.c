@@ -208,7 +208,7 @@ struct Name {
 	Name *up;
 };
 
-static Name *namel;
+static THREAD Name *namel;
 
 static Name *
 nnew(Ref r, Blk *b, Name *up)

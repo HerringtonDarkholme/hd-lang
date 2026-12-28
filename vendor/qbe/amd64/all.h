@@ -1,4 +1,5 @@
 #include "../all.h"
+#include <stdatomic.h>
 
 typedef struct Amd64Op Amd64Op;
 
@@ -78,5 +79,51 @@ void amd64_winabi_abi(Fn *);
 void amd64_isel(Fn *);
 
 /* emit.c */
+typedef struct E E;
+struct E {
+	FILE *f;
+	Fn *fn;
+	int fp;
+	uint64_t fsz;
+	int nclob;
+	Ref tmpmem; /* for the instructions made in emit.c */
+	Ref tmpcon;
+};
+int amd64_slot(Ref, E *);
 void amd64_sysv_emitfn(Fn *, FILE *);
 void amd64_winabi_emitfn(Fn *, FILE *);
+
+/* enc.c */
+typedef struct Mn Mn;
+typedef struct TOpd TOpd;
+typedef struct TIns TIns;
+typedef struct Tpl Tpl;
+
+enum {
+	NTOpd = 3,
+	NTIns = 3,
+};
+
+struct TOpd {
+	char arg;  /* 0 1 =  or  $ literal, r register, f %fs:0, ( sum */
+	uchar sz;
+	uchar mem; /* the argument is an address */
+	short lit;
+};
+
+struct TIns {
+	const Mn *mn;
+	uchar sz;  /* by the suffix, 0 if none */
+	uchar nopd;
+	TOpd opd[NTOpd];
+};
+
+struct Tpl {
+	atomic_int n; /* 0 until it is read */
+	TIns ins[NTIns];
+};
+
+void amd64_mktpl(Tpl *, char *, int);
+void amd64_enc(Tpl *, Ins *, E *);
+void amd64_encsym(int, Con *);
+void amd64_encrip(int, int, int, int, int, int, uint32_t);

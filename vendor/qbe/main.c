@@ -1,40 +1,9 @@
 #include "all.h"
 #include "config.h"
-#include <ctype.h>
 #include <getopt.h>
 
-Target T;
+extern Target Deftgt;
 
-char debug['Z'+1] = {
-	['P'] = 0, /* parsing */
-	['M'] = 0, /* memory optimization */
-	['N'] = 0, /* ssa construction */
-	['C'] = 0, /* copy elimination */
-	['G'] = 0, /* gvn/gcm */
-	['K'] = 0, /* if-conversion */
-	['A'] = 0, /* abi lowering */
-	['I'] = 0, /* instruction selection */
-	['L'] = 0, /* liveness */
-	['S'] = 0, /* spilling */
-	['R'] = 0, /* reg. allocation */
-};
-
-extern Target T_amd64_sysv;
-extern Target T_amd64_apple;
-extern Target T_amd64_win;
-extern Target T_arm64;
-extern Target T_arm64_apple;
-extern Target T_rv64;
-
-static Target *tlist[] = {
-	&T_amd64_sysv,
-	&T_amd64_apple,
-	&T_amd64_win,
-	&T_arm64,
-	&T_arm64_apple,
-	&T_rv64,
-	0
-};
 static FILE *outf;
 static int dbg;
 
@@ -43,9 +12,13 @@ data(Dat *d)
 {
 	if (dbg)
 		return;
-	emitdat(d, outf);
+	if (objmode)
+		objdat(d);
+	else
+		emitdat(d, outf);
 	if (d->type == DEnd) {
-		fputs("/* end data */\n\n", outf);
+		if (!objmode)
+			fputs("/* end data */\n\n", outf);
 		freeall();
 	}
 }
@@ -53,83 +26,36 @@ data(Dat *d)
 static void
 func(Fn *fn)
 {
-	uint n;
-
-	if (dbg)
-		fprintf(stderr, "**** Function %s ****", fn->name);
-	if (debug['P']) {
-		fprintf(stderr, "\n> After parsing:\n");
-		printfn(fn, stderr);
-	}
-	T.abi0(fn);
-	fillcfg(fn);
-	filluse(fn);
-	promote(fn);
-	filluse(fn);
-	ssa(fn);
-	filluse(fn);
-	ssacheck(fn);
-	fillalias(fn);
-	loadopt(fn);
-	filluse(fn);
-	fillalias(fn);
-	coalesce(fn);
-	filluse(fn);
-	filldom(fn);
-	ssacheck(fn);
-	gvn(fn);
-	fillcfg(fn);
-	simplcfg(fn);
-	filluse(fn);
-	filldom(fn);
-	gcm(fn);
-	filluse(fn);
-	ssacheck(fn);
-	if (T.cansel) {
-		ifconvert(fn);
-		fillcfg(fn);
-		filluse(fn);
-		filldom(fn);
-		ssacheck(fn);
-	}
-	hdopt(fn);
-	fillcfg(fn);
-	filluse(fn);
-	T.abi1(fn);
-	simpl(fn);
-	fillcfg(fn);
-	filluse(fn);
-	T.isel(fn);
-	fillcfg(fn);
-	filllive(fn);
-	fillloop(fn);
-	fillcost(fn);
-	spill(fn);
-	rega(fn);
-	fillcfg(fn);
-	simpljmp(fn);
-	fillcfg(fn);
-	assert(fn->rpo[0] == fn->start);
-	if (T.gpr0 == 1)
-		hdlayout(fn);
-	for (n=0;; n++)
-		if (n == fn->nblk-1) {
-			fn->rpo[n]->link = 0;
-			break;
-		} else
-			fn->rpo[n]->link = fn->rpo[n+1];
-	if (!dbg) {
-		T.emitfn(fn, outf);
-		fprintf(outf, "/* end function %s */\n\n", fn->name);
-	} else
-		fprintf(stderr, "\n");
-	freeall();
+	compile(fn, dbg ? 0 : outf);
 }
 
 static void
 dbgfile(char *fn)
 {
-	emitdbgfile(fn, outf);
+	if (!objmode)
+		emitdbgfile(fn, outf);
+}
+
+/* the content of a file, and a 0 */
+static char *
+readall(FILE *inf)
+{
+	char *s;
+	size_t n, cap;
+
+	cap = 1 << 16;
+	s = malloc(cap);
+	for (n=0; s;) {
+		n += fread(s+n, 1, cap-n, inf);
+		if (n < cap)
+			break;
+		cap *= 2;
+		s = realloc(s, cap);
+	}
+	if (!s)
+		die("out of memory");
+	s[n] = 0;
+	return s;
 }
 
 int
@@ -137,13 +63,17 @@ main(int ac, char *av[])
 {
 	Target **t;
 	FILE *inf, *hf;
-	char *f, *sep;
+	char *f, *sep, *il;
+	QbeObj obj;
 	int c;
 
 	T = Deftgt;
 	outf = stdout;
-	while ((c = getopt(ac, av, "hd:o:t:")) != -1)
+	while ((c = getopt(ac, av, "chd:o:t:")) != -1)
 		switch (c) {
+		case 'c':
+			objmode = 1;
+			break;
 		case 'd':
 			for (; *optarg; optarg++)
 				if (isalpha(*optarg)) {
@@ -165,7 +95,7 @@ main(int ac, char *av[])
 				puts(T.name);
 				exit(0);
 			}
-			for (t=tlist;; t++) {
+			for (t=targets;; t++) {
 				if (!*t) {
 					fprintf(stderr, "unknown target '%s'\n", optarg);
 					exit(1);
@@ -182,9 +112,10 @@ main(int ac, char *av[])
 			fprintf(hf, "%s [OPTIONS] {file.ssa, -}\n", av[0]);
 			fprintf(hf, "\t%-11s prints this help\n", "-h");
 			fprintf(hf, "\t%-11s output to file\n", "-o file");
+			fprintf(hf, "\t%-11s write an object, not assembly\n", "-c");
 			fprintf(hf, "\t%-11s generate for a target among:\n", "-t <target>");
 			fprintf(hf, "\t%-11s ", "");
-			for (t=tlist, sep=""; *t; t++, sep=", ") {
+			for (t=targets, sep=""; *t; t++, sep=", ") {
 				fprintf(hf, "%s%s", sep, (*t)->name);
 				if (*t == &Deftgt)
 					fputs(" (default)", hf);
@@ -193,6 +124,16 @@ main(int ac, char *av[])
 			fprintf(hf, "\t%-11s dump debug information\n", "-d <flags>");
 			exit(c != 'h');
 		}
+
+	if (dbg)
+		objmode = 0;
+	if (objmode) {
+		if (!T.obj) {
+			fprintf(stderr, "no object output for %s\n", T.name);
+			exit(1);
+		}
+		objstart();
+	}
 
 	do {
 		f = av[optind];
@@ -206,12 +147,22 @@ main(int ac, char *av[])
 				exit(1);
 			}
 		}
-		parse(inf, f, dbgfile, data, func);
+		il = readall(inf);
 		fclose(inf);
+		parse(il, f, dbgfile, data, func);
+		free(il);
 	} while (++optind < ac);
 
-	if (!dbg)
+	if (objmode) {
+		objemitfin();
+		objend(&obj);
+		elfwrite(&obj, outf);
+	} else if (!dbg)
 		T.emitfin(outf);
+	if (fflush(outf) || ferror(outf)) {
+		fprintf(stderr, "cannot write the output\n");
+		exit(1);
+	}
 
 	exit(0);
 }

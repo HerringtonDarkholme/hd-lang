@@ -94,14 +94,14 @@ fillcost(Fn *fn)
 	}
 }
 
-static BSet *fst; /* temps to prioritize in registers (for tcmp1) */
-static Tmp *tmp;  /* current temporaries (for tcmpX) */
-static int ntmp;  /* current # of temps (for limit) */
-static int locs;  /* stack size used by locals */
-static int vec;
-static int slot4; /* next slot of 4 bytes */
-static int slot8; /* ditto, 8 bytes */
-static BSet mask[2][1]; /* class masks */
+static THREAD BSet *fst; /* temps to prioritize in registers (for tcmp1) */
+static THREAD Tmp *tmp;  /* current temporaries (for tcmpX) */
+static THREAD int ntmp;  /* current # of temps (for limit) */
+static THREAD int locs;  /* stack size used by locals */
+static THREAD int vec;
+static THREAD int slot4; /* next slot of 4 bytes */
+static THREAD int slot8; /* ditto, 8 bytes */
+static THREAD BSet mask[2][1]; /* class masks */
 
 static int
 tcmp0(const void *pa, const void *pb)
@@ -170,7 +170,7 @@ slot(int t)
 static void
 limit(BSet *b, int k, BSet *f)
 {
-	static int *tarr, maxt;
+	static THREAD int *tarr, maxt;
 	int i, t, nt;
 
 	nt = bscount(b);

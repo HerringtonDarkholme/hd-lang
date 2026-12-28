@@ -1,16 +1,5 @@
 #include "all.h"
 
-
-typedef struct E E;
-
-struct E {
-	FILE *f;
-	Fn *fn;
-	int fp;
-	uint64_t fsz;
-	int nclob;
-};
-
 #define CMP(X) \
 	X(Ciule,      "be", "a") \
 	X(Ciult,      "b", "ae") \
@@ -204,8 +193,8 @@ static char *rname[][4] = {
 };
 
 
-static int
-slot(Ref r, E *e)
+int
+amd64_slot(Ref r, E *e)
 {
 	int s;
 
@@ -236,6 +225,10 @@ emitcon(Con *con, E *e)
 
 	switch (con->type) {
 	case CAddr:
+		if (con->sym.type == SPool) {
+			fprintf(e->f, "%sfp%u", T.asloc, con->sym.id);
+			break;
+		}
 		l = str(con->sym.id);
 		p = l[0] == '"' ? "" : T.assym;
 		if (con->sym.type == SThr) {
@@ -259,7 +252,7 @@ emitcon(Con *con, E *e)
 static char *
 regtoa(int reg, int sz)
 {
-	static char buf[6];
+	static THREAD char buf[16];
 
 	assert(reg <= XMM15);
 	if (reg >= XMM0) {
@@ -285,6 +278,8 @@ getarg(char c, Ins *i)
 }
 
 static void emitins(Ins, E *);
+static Tpl omaptpl[sizeof omap / sizeof omap[0]][4];
+static Tpl cmovtpl[NCmp][2][4];
 
 static void
 emitcopy(Ref r1, Ref r2, int k, E *e)
@@ -298,8 +293,13 @@ emitcopy(Ref r1, Ref r2, int k, E *e)
 	emitins(icp, e);
 }
 
+/* Each place that emits a line keeps the templates read from it, one
+ * for a class.  The line must be a literal, hence the "". */
+#define emitf(s, i, e) \
+	do { static Tpl tpl_[4]; emitt("" s, tpl_, i, e); } while (0)
+
 static void
-emitf(char *s, Ins *i, E *e)
+emitt(char *s, Tpl *tpl, Ins *i, E *e)
 {
 	static char clstoa[][3] = {"l", "q", "ss", "sd"};
 	char c;
@@ -324,6 +324,13 @@ emitf(char *s, Ins *i, E *e)
 		break;
 	}
 
+	if (objmode) {
+		tpl += i->cls;
+		if (!atomic_load_explicit(&tpl->n, memory_order_acquire))
+			amd64_mktpl(tpl, s, i->cls);
+		amd64_enc(tpl, i, e);
+		return;
+	}
 	fputc('\t', e->f);
 Next:
 	while ((c = *s++) != '%')
@@ -358,7 +365,7 @@ Next:
 			break;
 		case RSlot:
 			fprintf(e->f, "%d(%%%s)",
-				slot(ref, e),
+				amd64_slot(ref, e),
 				regtoa(e->fp, SLong)
 			);
 			break;
@@ -367,7 +374,7 @@ Next:
 			m = &e->fn->mem[ref.val];
 			if (rtype(m->base) == RSlot) {
 				off.type = CBits;
-				off.bits.i = slot(m->base, e);
+				off.bits.i = amd64_slot(m->base, e);
 				addcon(&m->offset, &off, 1);
 				m->base = TMP(e->fp);
 			}
@@ -415,7 +422,7 @@ Next:
 			goto Mem;
 		case RSlot:
 			fprintf(e->f, "%d(%%%s)",
-				slot(ref, e),
+				amd64_slot(ref, e),
 				regtoa(e->fp, SLong)
 			);
 			break;
@@ -440,17 +447,102 @@ Next:
 	goto Next;
 }
 
-static bits negmask[4] = {
+/* a line without operands of the function */
+#define emits(s, e) emitf(s, &(Ins){.op = Onop}, e)
+
+static Ref
+tmpcon(int64_t v, E *e)
+{
+	e->fn->con[e->tmpcon.val] = (Con){.type = CBits, .bits.i = v};
+	return e->tmpcon;
+}
+
+static Ref
+tmpmem(Ref base, int64_t off, E *e)
+{
+	e->fn->mem[e->tmpmem.val] = (Mem){
+		.offset = {.type = CBits, .bits.i = off},
+		.base = base,
+	};
+	return e->tmpmem;
+}
+
+/* store a constant that no single instruction can */
+static void
+emitstore64(int64_t v, Ref to, E *e)
+{
+	Ins i;
+	int n;
+
+	for (n=0; n<2; n++) {
+		i = (Ins){.op = Ostorew, .cls = Kw, .arg = {
+			tmpcon((int32_t)(v >> 32*n), e),
+			tmpmem(to, 4*n, e)
+		}};
+		emitf("movl %W0, %M1", &i, e);
+	}
+}
+
+/* r <- r op the cell of a symbol in the GOT */
+static void
+emitgot(char *op, int opc, char *sfx, int kind, Sym s, Ref r, E *e)
+{
+	char *l;
+
+	if (objmode) {
+		amd64_encrip(0, 1, 0, opc, r.val, kind, objref(s));
+		return;
+	}
+	l = str(s.id);
+	fprintf(e->f, "\t%s %s%s%s(%%rip), %%%s\n",
+		op, l[0] == '"' ? "" : T.assym, l, sfx,
+		regtoa(r.val, SLong));
+}
+
+static const bits negmask[4] = {
 	[Ks] = 0x80000000,
 	[Kd] = 0x8000000000000000,
 };
+
+MAKESURE(omap_fits, sizeof omap / sizeof omap[0] < 255);
+
+/* the row of omap for an operation and a class, by a table that the
+ * first thread to emit makes */
+static int
+findomap(int op, int k)
+{
+	static uchar row[NOp][4]; /* 1 + the row */
+	static atomic_int state;
+	int o, c, s;
+
+	if (atomic_load_explicit(&state, memory_order_acquire) != 2) {
+		s = 0;
+		if (atomic_compare_exchange_strong(&state, &s, 1)) {
+			for (o=0; omap[o].op != NOp; o++)
+				for (c=0; c<4; c++)
+					if (omap[o].cls == c
+					|| (omap[o].cls == Ki && KBASE(c) == 0)
+					|| omap[o].cls == Ka)
+					if (!row[omap[o].op][c])
+						row[omap[o].op][c] = o+1;
+			atomic_store_explicit(&state, 2, memory_order_release);
+		} else
+			while (atomic_load_explicit(&state,
+			memory_order_acquire) != 2)
+				;
+	}
+	o = row[op][k];
+	if (!o)
+		die("no match for %s(%c)", optab[op].name, "wlsd"[k]);
+	return o-1;
+}
 
 static void
 emitins(Ins i, E *e)
 {
 	Ref r;
 	int64_t val;
-	int o, t0;
+	int o, t0, n;
 	Ins ineg;
 	Con *con;
 	char *sym;
@@ -484,10 +576,9 @@ emitins(Ins i, E *e)
 			return;
 		}
 		if (rtype(i.arg[1]) == RCon && e->fn->con[i.arg[1].val].type == CBits) {
-			fprintf(e->f, "\tlea%c %d(%%%s), %%%s\n", "lq"[i.cls],
-				(int)e->fn->con[i.arg[1].val].bits.i,
-				regtoa(i.arg[0].val, SLong),
-				regtoa(i.to.val, i.cls == Kl ? SLong : SWord));
+			i.arg[0] = tmpmem(i.arg[0],
+				(int)e->fn->con[i.arg[1].val].bits.i, e);
+			emitf("lea%k %M0, %=", &i, e);
 			return;
 		}
 	}
@@ -509,19 +600,8 @@ Nolea:
 		/* most instructions are just pulled out of
 		 * the table omap[], some special cases are
 		 * detailed below */
-		for (o=0;; o++) {
-			/* this linear search should really be a binary
-			 * search */
-			if (omap[o].op == NOp)
-				die("no match for %s(%c)",
-					optab[i.op].name, "wlsd"[i.cls]);
-			if (omap[o].op == i.op)
-			if (omap[o].cls == i.cls
-			|| (omap[o].cls == Ki && KBASE(i.cls) == 0)
-			|| (omap[o].cls == Ka))
-				break;
-		}
-		emitf(omap[o].fmt, &i, e);
+		o = findomap(i.op, i.cls);
+		emitt(omap[o].fmt, omaptpl[o], &i, e);
 		break;
 	case Onop:
 		/* just do nothing for nops, they are inserted
@@ -557,14 +637,18 @@ Nolea:
 			emitf("mov%k %0, %=", &i, e);
 		if (KBASE(i.cls) == 0)
 			emitf("neg%k %=", &i, e);
-		else
-			fprintf(e->f,
-				"\txorp%c %sfp%d(%%rip), %%%s\n",
-				"xxsd"[i.cls],
-				T.asloc,
-				stashbits(negmask[i.cls], 16),
-				regtoa(i.to.val, SLong)
-			);
+		else {
+			n = stashbits(negmask[i.cls], 16);
+			if (objmode)
+				amd64_encrip(i.cls == Kd ? 0x66 : 0, 0, 1, 0x57,
+					i.to.val, QBE_PC32, objconst(n));
+			else
+				fprintf(e->f,
+					"\txorp%c %sfp%d(%%rip), %%%s\n",
+					"xxsd"[i.cls], T.asloc, n,
+					regtoa(i.to.val, SLong)
+				);
+		}
 		break;
 	case Odiv:
 		/* use xmm15 to adjust the instruction when the
@@ -606,8 +690,7 @@ Nolea:
 			}
 			if (rtype(i.to) == RSlot)
 			if (val < INT32_MIN || val > INT32_MAX) {
-				emitf("movl %0, %=", &i, e);
-				emitf("movl %0>>32, 4+%=", &i, e);
+				emitstore64(val, i.to, e);
 				break;
 			}
 		}
@@ -653,6 +736,12 @@ Nolea:
 			/* derive the symbol address from the TCB
 			 * address at offset 0 of %fs */
 			emitf("movq %%fs:0, %L=", &i, e);
+			if (objmode) {
+				i.arg[0] = tmpmem(i.to, 0, e);
+				e->fn->mem[i.arg[0].val].offset = *con;
+				emitf("leaq %M0, %L=", &i, e);
+				break;
+			}
 			fprintf(e->f, "\tleaq %s%s@tpoff",
 				sym[0] == '"' ? "" : T.assym, sym);
 			if (con->bits.i)
@@ -667,18 +756,14 @@ Nolea:
 			 * GOT, add to thread-base register */
 			assert(!con->bits.i);
 			emitf("movq %%fs:0, %L=", &i, e);
-			fprintf(e->f,
-				"\taddq %s%s@gottpoff(%%rip), %%%s\n",
-				sym[0] == '"' ? "" : T.assym, sym,
-				regtoa(i.to.val, SLong));
+			emitgot("addq", 0x03, "@gottpoff", QBE_GOTTPOFF,
+				con->sym, i.to, e);
 			break;
 		case SExt:
 			/* load address from the GOT */
 			assert(!con->bits.i);
-			fprintf(e->f,
-				"\tmovq %s%s@gotpcrel(%%rip), %%%s\n",
-				sym[0] == '"' ? "" : T.assym, sym,
-				regtoa(i.to.val, SLong));
+			emitgot("movq", 0x8b, "@gotpcrel", QBE_GOTPCREL,
+				con->sym, i.to, e);
 			break;
 		default:
 			goto Table;
@@ -690,6 +775,10 @@ Nolea:
 		switch (rtype(i.arg[0])) {
 		case RCon:
 			con = &e->fn->con[i.arg[0].val];
+			if (objmode) {
+				amd64_encsym(0xe8, con);
+				break;
+			}
 			fprintf(e->f, "\tcallq ");
 			emitcon(con, e);
 			if (con->type == CAddr
@@ -730,14 +819,195 @@ Nolea:
 		break;
 	case_Oxsel:
 		if (req(i.to, i.arg[1]))
-			emitf(cmov[i.op-Oxsel][0], &i, e);
+			emitt(cmov[i.op-Oxsel][0], cmovtpl[i.op-Oxsel][0], &i, e);
 		else {
 			if (!req(i.to, i.arg[0]))
 				emitf("mov %0, %=", &i, e);
-			emitf(cmov[i.op-Oxsel][1], &i, e);
+			emitt(cmov[i.op-Oxsel][1], cmovtpl[i.op-Oxsel][1], &i, e);
 		}
 		break;
 	}
+}
+
+/* conditions by number, the negation is ^1 */
+static const char *const ccname[16] = {
+	[2] = "b", [3] = "ae", [4] = "z", [5] = "nz",
+	[6] = "be", [7] = "a", [10] = "p", [11] = "np",
+	[12] = "l", [13] = "ge", [14] = "le", [15] = "g",
+};
+
+static const schar ccno[NCmp] = {
+	[Ciult] = 2, [Ciuge] = 3, [Cieq] = 4, [Cine] = 5,
+	[Ciule] = 6, [Ciugt] = 7, [Cislt] = 12, [Cisge] = 13,
+	[Cisle] = 14, [Cisgt] = 15,
+	[NCmpI+Cfge] = 3, [NCmpI+Cfgt] = 7,
+	[NCmpI+Cfuo] = 10, [NCmpI+Cfo] = 11,
+};
+
+static THREAD int id0; /* number of the function's first label */
+
+static void
+emitlbl(Blk *b, E *e)
+{
+	if (objmode)
+		codelbl(b->id);
+	else
+		fprintf(e->f, "%sbb%d:\n", T.asloc, id0+b->id);
+}
+
+static void
+emitalign(E *e)
+{
+	if (objmode)
+		codealign();
+	else
+		fprintf(e->f, ".p2align 4\n");
+}
+
+/* jump on condition cc, or always if it is -1 */
+static void
+emitjmp(int cc, Blk *b, E *e)
+{
+	if (objmode) {
+		if (cc < 0)
+			codejmp(b->id);
+		else
+			codejcc(cc, b->id);
+	} else
+		fprintf(e->f, "\tj%s %sbb%d\n",
+			cc < 0 ? "mp" : ccname[cc], T.asloc, id0+b->id);
+}
+
+static void
+emitstart(Fn *fn, E *e)
+{
+	if (objmode)
+		objfnstart(fn);
+	else
+		emitfnlnk(fn->name, &fn->lnk, e->f);
+	e->tmpcon = CON(fn->ncon);
+	vgrow(&fn->con, ++fn->ncon);
+	e->tmpmem = MEM(fn->nmem);
+	vgrow(&fn->mem, ++fn->nmem);
+}
+
+static void
+emitframe(E *e)
+{
+	Ins i;
+
+	if (e->fsz) {
+		i = (Ins){.cls = Kl, .arg = {tmpcon(e->fsz, e)}};
+		emitf("subq %L0, %%rsp", &i, e);
+	}
+}
+
+/* save register r at off from %base */
+static void
+emitsave(int r, int base, int off, E *e)
+{
+	Ins i;
+
+	i = (Ins){.cls = Kl, .arg = {TMP(r), tmpmem(TMP(base), off, e)}};
+	if (r >= XMM0)
+		emitf("movaps %D0, %M1", &i, e);
+	else
+		emitf("movq %L0, %M1", &i, e);
+}
+
+static void
+emitblks(E *e, int *rclob, int nclr)
+{
+	Blk *b, *s;
+	Ins *i, itmp;
+	Fn *fn;
+	int *r, c, n, lbl, live;
+	uint p;
+
+	fn = e->fn;
+	for (r=rclob; r<&rclob[nclr]; r++)
+		if (fn->reg & BIT(*r)) {
+			itmp = (Ins){.cls = Kl, .arg = {TMP(*r)}};
+			emitf("pushq %L0", &itmp, e);
+			e->nclob++;
+		}
+
+	for (lbl=0, b=fn->start; b; b=b->link) {
+		if (lbl || b->npred > 1) {
+			for (p=0; p<b->npred; p++)
+				if (b->pred[p]->id >= b->id)
+					break;
+			if (p != b->npred)
+				emitalign(e);
+			emitlbl(b, e);
+		}
+		/* an add can be a lea if the flags it sets are not used */
+		live = b->jmp.type >= Jjf && b->jmp.type <= Jjf1;
+		for (i=&b->ins[b->nins]; i!=b->ins;) {
+			i--;
+			if (i->op == Oadd && KBASE(i->cls) == 0 && !live)
+				i->op = Olea;
+			if (INRANGE(i->op, Oflag, Oflag1) || isxsel(i->op))
+				live = 1;
+			else if (amd64_op[i->op].zflag || i->op == Ocall)
+				live = 0;
+		}
+		for (i=b->ins; i!=&b->ins[b->nins]; i++)
+			emitins(*i, e);
+		lbl = 1;
+		switch (b->jmp.type) {
+		case Jhlt:
+			emits("ud2", e);
+			break;
+		case Jret0:
+			if (fn->dynalloc) {
+				itmp = (Ins){.cls = Kl, .arg = {
+					tmpcon(e->fsz + e->nclob * 8, e)}};
+				emitf("movq %%rbp, %%rsp\n\tsubq %L0, %%rsp",
+					&itmp, e);
+			}
+			for (r=&rclob[nclr]; r>rclob;)
+				if (fn->reg & BIT(*--r)) {
+					itmp = (Ins){.cls = Kl, .arg = {TMP(*r)}};
+					emitf("popq %L0", &itmp, e);
+				}
+			if (e->fp == RBP)
+				emits("leave", e);
+			else if (e->fsz) {
+				itmp = (Ins){.cls = Kl, .arg = {tmpcon(e->fsz, e)}};
+				emitf("addq %L0, %%rsp", &itmp, e);
+			}
+			emits("ret", e);
+			break;
+		case Jjmp:
+		Jmp:
+			if (b->s1 != b->link)
+				emitjmp(-1, b->s1, e);
+			else
+				lbl = 0;
+			break;
+		default:
+			c = b->jmp.type - Jjf;
+			if (0 <= c && c < NCmp) {
+				if (b->link == b->s2) {
+					s = b->s1;
+					b->s1 = b->s2;
+					b->s2 = s;
+					n = 0;
+				} else
+					n = 1;
+				if (!ccno[c])
+					die("unhandled jump %d", b->jmp.type);
+				emitjmp(ccno[c] ^ n, b->s2, e);
+				goto Jmp;
+			}
+			die("unhandled jump %d", b->jmp.type);
+		}
+	}
+	if (objmode)
+		objfnend(fn);
+	else
+		id0 += fn->nblk;
 }
 
 static void
@@ -764,117 +1034,27 @@ sysv_framesz(E *e)
 void
 amd64_sysv_emitfn(Fn *fn, FILE *f)
 {
-	static char *ctoa[][2] = {
-	#define X(c, s, n) [c] = {s, n},
-		CMP(X)
-	#undef X
-	};
-	static int id0;
-	Blk *b, *s;
-	Ins *i, itmp;
-	int *r, c, o, n, lbl;
-	uint p;
+	int *r, o, n;
 	E *e;
 
 	e = &(E){.f = f, .fn = fn};
-	emitfnlnk(fn->name, &fn->lnk, f);
+	emitstart(fn, e);
 	if (!fn->leaf || fn->vararg || fn->dynalloc) {
 		e->fp = RBP;
-		fputs("\tpushq %rbp\n\tmovq %rsp, %rbp\n", f);
+		emits("pushq %%rbp\n\tmovq %%rsp, %%rbp", e);
 	} else
 		e->fp = RSP;
 	sysv_framesz(e);
-	if (e->fsz)
-		fprintf(f, "\tsubq $%"PRIu64", %%rsp\n", e->fsz);
+	emitframe(e);
 	if (fn->vararg) {
 		o = -176;
 		for (r=amd64_sysv_rsave; r<&amd64_sysv_rsave[6]; r++, o+=8)
-			fprintf(f, "\tmovq %%%s, %d(%%rbp)\n", rname[*r][0], o);
+			emitsave(*r, RBP, o, e);
 		for (n=0; n<8; ++n, o+=16)
-			fprintf(f, "\tmovaps %%xmm%d, %d(%%rbp)\n", n, o);
+			emitsave(XMM0+n, RBP, o, e);
 	}
-	for (r=amd64_sysv_rclob; r<&amd64_sysv_rclob[NCLR_SYSV]; r++)
-		if (fn->reg & BIT(*r)) {
-			itmp.arg[0] = TMP(*r);
-			emitf("pushq %L0", &itmp, e);
-			e->nclob++;
-		}
-
-	for (lbl=0, b=fn->start; b; b=b->link) {
-		if (lbl || b->npred > 1) {
-			for (p=0; p<b->npred; p++)
-				if (b->pred[p]->id >= b->id)
-					break;
-			if (p != b->npred)
-				fprintf(f, ".p2align 4\n");
-			fprintf(f, "%sbb%d:\n", T.asloc, id0+b->id);
-		}
-		{
-			/* an add can be a lea if the flags it sets are not used */
-			int live = b->jmp.type >= Jjf && b->jmp.type <= Jjf1;
-			for (i=&b->ins[b->nins]; i!=b->ins;) {
-				i--;
-				if (i->op == Oadd && KBASE(i->cls) == 0 && !live && !getenv("NOLEA"))
-					i->op = Olea;
-				if (INRANGE(i->op, Oflag, Oflag1) || isxsel(i->op))
-					live = 1;
-				else if (amd64_op[i->op].zflag || i->op == Ocall)
-					live = 0;
-			}
-		}
-		for (i=b->ins; i!=&b->ins[b->nins]; i++)
-			emitins(*i, e);
-		lbl = 1;
-		switch (b->jmp.type) {
-		case Jhlt:
-			fprintf(f, "\tud2\n");
-			break;
-		case Jret0:
-			if (fn->dynalloc)
-				fprintf(f,
-					"\tmovq %%rbp, %%rsp\n"
-					"\tsubq $%"PRIu64", %%rsp\n",
-					e->fsz + e->nclob * 8);
-			for (r=&amd64_sysv_rclob[NCLR_SYSV]; r>amd64_sysv_rclob;)
-				if (fn->reg & BIT(*--r)) {
-					itmp.arg[0] = TMP(*r);
-					emitf("popq %L0", &itmp, e);
-				}
-			if (e->fp == RBP)
-				fputs("\tleave\n", f);
-			else if (e->fsz)
-				fprintf(f,
-					"\taddq $%"PRIu64", %%rsp\n",
-					e->fsz);
-			fputs("\tret\n", f);
-			break;
-		case Jjmp:
-		Jmp:
-			if (b->s1 != b->link)
-				fprintf(f, "\tjmp %sbb%d\n",
-					T.asloc, id0+b->s1->id);
-			else
-				lbl = 0;
-			break;
-		default:
-			c = b->jmp.type - Jjf;
-			if (0 <= c && c <= NCmp) {
-				if (b->link == b->s2) {
-					s = b->s1;
-					b->s1 = b->s2;
-					b->s2 = s;
-					n = 0;
-				} else
-					n = 1;
-				fprintf(f, "\tj%s %sbb%d\n", ctoa[c][n],
-					T.asloc, id0+b->s2->id);
-				goto Jmp;
-			}
-			die("unhandled jump %d", b->jmp.type);
-		}
-	}
-	id0 += fn->nblk;
-	if (!T.apple)
+	emitblks(e, amd64_sysv_rclob, NCLR_SYSV);
+	if (!objmode && !T.apple)
 		elf_emitfnfin(fn->name, f);
 }
 
@@ -902,93 +1082,21 @@ winabi_framesz(E *e)
 void
 amd64_winabi_emitfn(Fn *fn, FILE *f)
 {
-	static char *ctoa[][2] = {
-	#define X(c, s, n) [c] = {s, n},
-		CMP(X)
-	#undef X
-	};
-	static int id0;
-	Blk *b, *s;
-	Ins *i, itmp;
-	int *r, c, n, lbl;
+	static const int par[] = {RCX, RDX, R8, R9};
 	E *e;
+	int n;
 
 	e = &(E){.f = f, .fn = fn};
-	emitfnlnk(fn->name, &fn->lnk, f);
-	if (fn->vararg) {
-		fprintf(f, "\tmovq %%rcx, 0x8(%%rsp)\n");
-		fprintf(f, "\tmovq %%rdx, 0x10(%%rsp)\n");
-		fprintf(f, "\tmovq %%r8, 0x18(%%rsp)\n");
-		fprintf(f, "\tmovq %%r9, 0x20(%%rsp)\n");
-	}
+	emitstart(fn, e);
+	if (fn->vararg)
+		for (n=0; n<4; n++)
+			emitsave(par[n], RSP, 8+8*n, e);
 	if (!fn->leaf || fn->vararg || fn->dynalloc) {
 		e->fp = RBP;
-		fputs("\tpushq %rbp\n\tmovq %rsp, %rbp\n", f);
+		emits("pushq %%rbp\n\tmovq %%rsp, %%rbp", e);
 	} else
 		e->fp = RSP;
 	winabi_framesz(e);
-	if (e->fsz)
-		fprintf(f, "\tsubq $%"PRIu64", %%rsp\n", e->fsz);
-	for (r=amd64_winabi_rclob; r<&amd64_winabi_rclob[NCLR_WIN]; r++)
-		if (fn->reg & BIT(*r)) {
-			itmp.arg[0] = TMP(*r);
-			emitf("pushq %L0", &itmp, e);
-			e->nclob++;
-		}
-
-	for (lbl=0, b=fn->start; b; b=b->link) {
-		if (lbl || b->npred > 1)
-			fprintf(f, "%sbb%d:\n", T.asloc, id0+b->id);
-		for (i=b->ins; i!=&b->ins[b->nins]; i++)
-			emitins(*i, e);
-		lbl = 1;
-		switch (b->jmp.type) {
-		case Jhlt:
-			fprintf(f, "\tud2\n");
-			break;
-		case Jret0:
-			if (fn->dynalloc)
-				fprintf(f,
-					"\tmovq %%rbp, %%rsp\n"
-					"\tsubq $%"PRIu64", %%rsp\n",
-					e->fsz + e->nclob * 8);
-			for (r=&amd64_winabi_rclob[NCLR_WIN]; r>amd64_winabi_rclob;)
-				if (fn->reg & BIT(*--r)) {
-					itmp.arg[0] = TMP(*r);
-					emitf("popq %L0", &itmp, e);
-				}
-			if (e->fp == RBP)
-				fputs("\tleave\n", f);
-			else if (e->fsz)
-				fprintf(f,
-					"\taddq $%"PRIu64", %%rsp\n",
-					e->fsz);
-			fputs("\tret\n", f);
-			break;
-		case Jjmp:
-		Jmp:
-			if (b->s1 != b->link)
-				fprintf(f, "\tjmp %sbb%d\n",
-					T.asloc, id0+b->s1->id);
-			else
-				lbl = 0;
-			break;
-		default:
-			c = b->jmp.type - Jjf;
-			if (0 <= c && c <= NCmp) {
-				if (b->link == b->s2 || c >= NCmpI) {
-					s = b->s1;
-					b->s1 = b->s2;
-					b->s2 = s;
-					n = 0;
-				} else
-					n = 1;
-				fprintf(f, "\tj%s %sbb%d\n", ctoa[c][n],
-					T.asloc, id0+b->s2->id);
-				goto Jmp;
-			}
-			die("unhandled jump %d", b->jmp.type);
-		}
-	}
-	id0 += fn->nblk;
+	emitframe(e);
+	emitblks(e, amd64_winabi_rclob, NCLR_WIN);
 }
