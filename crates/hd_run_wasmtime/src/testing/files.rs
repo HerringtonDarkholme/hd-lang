@@ -93,8 +93,8 @@ impl Files {
                 return Ok(String::new());
             }
             if !snapshot.update {
-                let expected = serde_json::to_string(&expected).map_err(|e| e.to_string())?;
-                let actual = serde_json::to_string(actual).map_err(|e| e.to_string())?;
+                let expected = hd_base::json::quote(&expected);
+                let actual = hd_base::json::quote(actual);
                 return Ok(format!(
                     "the text differs from the snapshot file {shown}: expected {expected}, actual {actual}; run `hd test --update` to record it"
                 ));

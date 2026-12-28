@@ -9,10 +9,10 @@
 ## | [`SUMMARY`] | the counts of a command | the summary's JSON line |
 ## | [`FRAMES`] | the sections of a program's line table, and the frames of its trap | the lines below its `panic:` line |
 ## | [`NAMES`] | sections of a module, and names of functions | the module's `name` section ([`name_section`]) |
-## | [`DEFINED`] | sections of a module | not a text: the names of its functions with a body, each after its place among them |
+## | [`PROFILE`] | sections of a module, and an engine's profile of it | the profile, with the names of the module's functions ([`name_profile`]) |
 use pkg.diag.record.{Edit, Fix, Label, Place, Report, read_reports, write_reports}
 use pkg.diag.render.{Summary, Tests, lines, summary_line}
-use pkg.diag.function_names.name_section
+use pkg.diag.function_names.{name_profile, name_section}
 use pkg.diag.line_table.{RawFrame, defined_names, line_table}
 use pkg.diag.trace.Trace
 use pkg.host_abi.sections.{Section, read_section}
@@ -22,7 +22,7 @@ pub let LINES: u8 = 0
 pub let SUMMARY: u8 = 1
 pub let FRAMES: u8 = 2
 pub let NAMES: u8 = 3
-pub let DEFINED: u8 = 4
+pub let PROFILE: u8 = 4
 
 ## What `job` gives, a text in UTF-8. One that the compiler never sends stops
 ## the stage.
@@ -31,7 +31,7 @@ pub fn run(job: List[u8]) -> List[u8]:
     kind := r.u8()
     match kind:
         _ if kind == NAMES => names(&mut r)
-        _ if kind == DEFINED => defined(&mut r)
+        _ if kind == PROFILE => profile(&mut r)
         _ => text(kind, &mut r).to_utf8()
 
 fn sections(r: &mut Reader) -> List[Section]:
@@ -48,16 +48,11 @@ fn names(r: &mut Reader) -> List[u8]:
 
 # A module of another compiler may have tables that do not read, and then it
 # names none.
-fn defined(r: &mut Reader) -> List[u8]:
+fn profile(r: &mut Reader) -> List[u8]:
     sections := sections(r)
+    told := r.str()
     whole(r)
-    let mut w = writer()
-    names := defined_names(&sections).unwrap_or({})
-    w.len(names.len())
-    for (place, name) in names:
-        w.u32(place)
-        w.str(name)
-    w.bytes
+    name_profile(told, &defined_names(&sections).unwrap_or({})).to_utf8()
 
 fn text(kind: u8, r: &mut Reader) -> string:
     if kind == LINES:
@@ -190,16 +185,15 @@ tests:
         w.len(0)
         assert_equal(run(w.bytes), [])
 
-    it("names the functions with a body"):
-        let mut w = job(DEFINED)
+    it("names the functions of a profile"):
+        let mut w = job(PROFILE)
         w.len(1)
         w.u8(CUSTOM)
         let mut body = custom("hd.names")
         body.append([1, 4, 1, 103])
         w.blob(&body.bytes)
-        let mut r = reader(run(w.bytes))
-        assert_equal((r.count(), r.u32(), r.str()), (1, 4, "g"))
-        assert(r.ok() && r.at_end())
+        w.str("[\"<wasm function 4>\"]")
+        assert_equal(run(w.bytes), "[\"g\"]".to_utf8())
 
     it("names a module's functions"):
         let mut w = job(NAMES)
