@@ -726,6 +726,8 @@ version = "0.0.16"
 dependencies = [
  "hd_command",
  "hd_driver",
+ "hd_stages",
+ "hd_stages_code",
 ]
 
 [[package]]
@@ -829,7 +831,9 @@ dependencies = [
 name = "hd_native"
 version = "0.0.16"
 dependencies = [
+ "hd_base",
  "hd_stages",
+ "hd_stages_code",
  "hd_testkit",
  "libc",
  "rustix",

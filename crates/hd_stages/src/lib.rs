@@ -1,7 +1,9 @@
 //! The compiler's stages written in hd (`selfhost/`), as portable Wasm
-//! modules that the last release built (`scripts/build-stages.sh`). They are
-//! bytes of the program that runs them, as the Node host is, so `cargo
-//! install`, a test binary and a shipped `hd` find them alike.
+//! modules that the last release built (`scripts/build-stages.sh`). Native
+//! binaries and tests load them from files (`lib/stages/`, `$HD_HOME/stages/`,
+//! `HD_STAGES`, or `target/stages/`) through [`StageDir`], verified against
+//! `hd-stages.manifest`, so editing `selfhost/` rebuilds no Rust. Only
+//! `hd_web` (`feature = "page"`) embeds its packed `page` stage.
 //!
 //! `hd_stages_wasmtime` runs them in process, as the shipped `hd` does.
 //! [`node`] runs them in a Node process: `hd_command`'s builds without
@@ -9,6 +11,14 @@
 //!
 //! Prior art: rustc and Go build themselves with an earlier release of
 //! themselves; hd does so for the stages only, since Rust builds the rest.
+//! Like rustc's sysroot and Go's `GOROOT` tool directory, hd resolves external
+//! compiler artifacts beside the binary and hashes them into cache keys.
+
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
+use hd_base::{Hash128, SliceSort as _, hash128};
 
 pub mod columns;
 #[cfg(feature = "node")]
@@ -21,11 +31,14 @@ mod runner;
 pub mod testing;
 mod texts;
 
-// For its modules, which `build.rs` embeds.
+// For its modules, which published `cargo install` builds install from `stages/`.
 use hd_stages_code as _;
 
 pub use runner::{COLUMNS, Front, StageRunner, UnitColumns};
 pub use texts::Texts;
+
+/// The text manifest listing each stage `.wasm` file and its xxh3-128 hash.
+pub const MANIFEST: &str = "hd-stages.manifest";
 
 /// A program of the package that runs selected stages.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -98,18 +111,25 @@ impl Program {
         Program::Opt,
     ];
 
-    /// The key of the image that the engine of key `engine` makes of `module`,
-    /// that of this program, and the image's file name in any folder that holds
-    /// it.
+    /// The key of the image that the engine of key `engine` makes of a module
+    /// of digest `module_hash`, that of this program, and the image's file name
+    /// in any folder that holds it.
     ///
-    /// cost: one hash of the module.
+    /// cost: O(1) (hashes two 128-bit digests).
     #[must_use]
-    pub fn image(self, engine: hd_base::Hash128, module: &[u8]) -> (hd_base::Hash128, String) {
+    pub fn image_key(self, engine: Hash128, module_hash: Hash128) -> (Hash128, String) {
         let mut key = hd_base::StableHasher::new("selfhost-given-stage-v1");
         key.hash(engine);
-        key.hash(hd_base::hash128(module));
+        key.hash(module_hash);
         let key = key.finish();
         (key, format!("{}-{:032x}.cwasm", self.name(), key.0))
+    }
+
+    /// Hash-named `.wasm` file name for an immutable copy on Node, so a stage
+    /// replaced on disk after verification never runs under an old cache key.
+    #[must_use]
+    pub fn wasm_file(self, module_hash: Hash128) -> String {
+        format!("{}-{:032x}.wasm", self.name(), module_hash.0)
     }
 
     /// The name in `selfhost/`: `src/bin/<name>_stage.hd`, or
@@ -135,27 +155,235 @@ impl Program {
         }
     }
 
-    /// The program's module where every build of `hd` holds it
-    /// (`selfhost/STAGES`).
     #[must_use]
-    pub fn embedded(self) -> Option<&'static [u8]> {
-        match self {
-            Program::Front => Some(FRONT),
-            Program::Opt => Some(OPT),
-            Program::Code => Some(CODE),
-            Program::Lex => Some(LEX),
-            Program::Diag => Some(DIAG),
-            Program::HostAbi => Some(HOST_ABI),
-            Program::Cache => Some(CACHE),
-            Program::Durable => Some(DURABLE),
-            Program::Hd => Some(HD),
-            Program::AbiModel
-            | Program::TirView
-            | Program::Cases
-            | Program::Conformance
-            | Program::Edit
-            | Program::Packages => None,
+    pub fn file_name(self) -> String {
+        format!("{}.wasm", self.name())
+    }
+}
+
+/// Atomically writes `bytes` to `path` via a unique sibling file and rename.
+pub fn publish(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    use std::io::Write as _;
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let serial = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|e| e.to_string())?
+        .as_nanos();
+    let temp = path.with_extension(format!("pending-{}-{nanos}-{serial}", std::process::id()));
+    let res = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temp)
+        .and_then(|mut f| f.write_all(bytes))
+        .and_then(|()| std::fs::rename(&temp, path));
+    if res.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    res.map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Formats `hd-stages.manifest` for `version` and `entries` (sorted by name).
+#[must_use]
+pub fn format_manifest(version: &str, entries: &[(String, Hash128)]) -> String {
+    let mut sorted = entries.to_vec();
+    sorted.sort_stable_by(|a, b| a.0.cmp(&b.0));
+    let mut body = format!("hd-stages 1\nversion {version}\n");
+    for (name, hash) in &sorted {
+        let _ = writeln!(body, "{name} {:032x}", hash.0);
+    }
+    let _ = writeln!(body, "digest {:032x}", hash128(body.as_bytes()).0);
+    body
+}
+
+/// Parses and verifies `hd-stages.manifest`, returning `(version, sorted_files)`.
+/// cost: O(manifest bytes).
+fn parse_manifest(text: &str) -> Result<(String, Vec<(String, Hash128)>), String> {
+    let mut lines = text.lines();
+    if lines.next() != Some("hd-stages 1") {
+        return Err("unknown stage manifest format".to_owned());
+    }
+    let version = lines
+        .next()
+        .and_then(|l| l.strip_prefix("version "))
+        .ok_or("missing version line")?
+        .to_owned();
+    let (mut files, mut digest) = (Vec::new(), None);
+    for line in lines {
+        let (name, hex) = line
+            .split_once(' ')
+            .ok_or_else(|| format!("malformed line `{line}`"))?;
+        let hash = (hex.len() == 32 && hex.bytes().all(|b| b.is_ascii_hexdigit()))
+            .then(|| u128::from_str_radix(hex, 16).ok().map(Hash128))
+            .flatten()
+            .ok_or_else(|| format!("invalid digest for `{name}`"))?;
+        if name == "digest" {
+            digest = Some(hash);
+            break;
         }
+        if name.is_empty()
+            || name.contains(['/', '\\', '\0'])
+            || matches!(name, "." | "..")
+            || files.iter().any(|(seen, _)| seen == name)
+        {
+            return Err(format!("invalid stage entry `{name}`"));
+        }
+        files.push((name.to_owned(), hash));
+    }
+    let sum = digest.ok_or("missing digest line")?;
+    let body = text
+        .strip_suffix(&format!("digest {:032x}\n", sum.0))
+        .ok_or("unexpected trailing bytes after digest")?;
+    let found = hash128(body.as_bytes());
+    if found != sum {
+        return Err(format!(
+            "manifest digest mismatch (expected {:032x}, found {:032x})",
+            sum.0, found.0
+        ));
+    }
+    files.sort_stable_by(|a, b| a.0.cmp(&b.0));
+    Ok((version, files))
+}
+
+/// Directory of stage `.wasm` files attested by `hd-stages.manifest`.
+/// Opening checks the manifest alone; each `.wasm` is verified when read.
+#[derive(Clone, Debug)]
+pub struct StageDir {
+    root: PathBuf,
+    files: Vec<(String, Hash128)>,
+    remedy: &'static str,
+}
+
+impl StageDir {
+    /// Opens `root`, verifying its manifest and version. cost: one manifest read.
+    pub fn open(
+        root: &Path,
+        expected_version: Option<&str>,
+        remedy: &'static str,
+    ) -> Result<StageDir, String> {
+        if !root.is_dir() {
+            return Err(format!(
+                "stage directory {} is missing; {remedy}",
+                root.display()
+            ));
+        }
+        let path = root.join(MANIFEST);
+        let text = std::fs::read_to_string(&path).map_err(|e| {
+            format!(
+                "cannot read stage manifest {}: {e}; {remedy}",
+                path.display()
+            )
+        })?;
+        let (version, files) = parse_manifest(&text)
+            .map_err(|w| format!("invalid stage manifest {}: {w}; {remedy}", path.display()))?;
+        let want = expected_version.unwrap_or(env!("CARGO_PKG_VERSION"));
+        if version != want && (expected_version.is_some() || !version.is_empty()) {
+            let found = if version.is_empty() {
+                "a checkout build".into()
+            } else {
+                format!("hd {version}")
+            };
+            return Err(format!(
+                "the stages in {} are from {found}, and this compiler is hd {want}; {remedy}",
+                root.display()
+            ));
+        }
+        Ok(StageDir {
+            root: root.to_owned(),
+            files,
+            remedy,
+        })
+    }
+
+    /// Checkout / test stage directory: `HD_STAGES`, else `DEV_STAGES_DIR`.
+    pub fn dev() -> Result<&'static StageDir, String> {
+        static DEV: OnceLock<Result<StageDir, String>> = OnceLock::new();
+        DEV.get_or_init(|| {
+            let dir = std::env::var_os("HD_STAGES")
+                .filter(|d| !d.is_empty())
+                .map(PathBuf::from)
+                .or_else(|| DEV_STAGES_DIR.map(PathBuf::from))
+                .ok_or("no checkout stage directory; set HD_STAGES or run `bash scripts/build-stages.sh`")?;
+            StageDir::open(&dir, None, "in a checkout, run: bash scripts/build-stages.sh (or set HD_STAGES)")
+        })
+        .as_ref()
+        .map_err(Clone::clone)
+    }
+
+    #[must_use]
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    #[must_use]
+    pub fn files(&self) -> &[(String, Hash128)] {
+        &self.files
+    }
+
+    /// Declared xxh3-128 digest of `program` in this manifest. cost: O(log N).
+    pub fn hash(&self, program: Program) -> Result<Hash128, String> {
+        let name = program.file_name();
+        self.files
+            .binary_search_by(|(file, _)| file.cmp(&name))
+            .map(|at| self.files[at].1)
+            .map_err(|_| {
+                format!(
+                    "stage `{}` is not listed in {}; {}",
+                    program.name(),
+                    self.root.join(MANIFEST).display(),
+                    self.remedy
+                )
+            })
+    }
+
+    #[must_use]
+    pub fn path(&self, program: Program) -> PathBuf {
+        self.root.join(program.file_name())
+    }
+
+    /// Reads `program`'s `.wasm` and verifies its manifest digest and header. cost: O(file bytes).
+    pub fn read(&self, program: Program) -> Result<Vec<u8>, String> {
+        let (expected, path) = (self.hash(program)?, self.path(program));
+        let (name, rem) = (program.name(), self.remedy);
+        let bytes = std::fs::read(&path).map_err(|e| {
+            format!(
+                "stage `{name}` ({}) cannot be read: {e}; {rem}",
+                path.display()
+            )
+        })?;
+        let found = hash128(&bytes);
+        if found != expected {
+            return Err(format!(
+                "stage `{name}` ({}) does not match its manifest: expected digest {:032x}, found digest {:032x}; {rem}",
+                path.display(),
+                expected.0,
+                found.0
+            ));
+        }
+        if !bytes.starts_with(b"\0asm") {
+            return Err(format!(
+                "stage `{name}` ({}) is not a WebAssembly module; {rem}",
+                path.display()
+            ));
+        }
+        Ok(bytes)
+    }
+
+    /// Copies `programs` into `dest` atomically, writing `hd-stages.manifest` last.
+    pub fn copy_to(&self, dest: &Path, programs: &[Program], version: &str) -> Result<(), String> {
+        std::fs::create_dir_all(dest).map_err(|e| format!("{}: {e}", dest.display()))?;
+        let mut entries = Vec::with_capacity(programs.len());
+        for &program in programs {
+            let (expected, name) = (self.hash(program)?, program.file_name());
+            if !std::fs::read(dest.join(&name)).is_ok_and(|have| hash128(&have) == expected) {
+                publish(&dest.join(&name), &self.read(program)?)?;
+            }
+            entries.push((name, expected));
+        }
+        publish(
+            &dest.join(MANIFEST),
+            format_manifest(version, &entries).as_bytes(),
+        )
     }
 }
 
@@ -163,10 +391,103 @@ include!(concat!(env!("OUT_DIR"), "/stages.rs"));
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
-    fn every_stage_is_a_module() {
-        for (name, stage) in super::ALL {
-            assert!(stage.starts_with(b"\0asm"), "{name}");
+    fn manifest_and_stage_dir_checks() {
+        let dir = StageDir::dev().expect("checkout stages");
+        for program in Program::RUN {
+            assert!(dir.read(program).expect("stage").starts_with(b"\0asm"));
         }
+        let root = std::env::temp_dir().join(format!("hd-stage-dir-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let wasm = b"\0asm\x01\0\0\0";
+        std::fs::write(root.join("front.wasm"), wasm).unwrap();
+        let entries = [("front.wasm".to_owned(), hash128(wasm))];
+        let text = format_manifest("0.0.1", &entries);
+        assert!(
+            parse_manifest(&text.replace("0.0.1", "0.0.2"))
+                .unwrap_err()
+                .contains("digest mismatch")
+        );
+        std::fs::write(root.join(MANIFEST), &text).unwrap();
+        assert!(
+            StageDir::open(&root, Some("0.0.2"), "r")
+                .unwrap_err()
+                .contains("from hd 0.0.1")
+        );
+        std::fs::write(root.join(MANIFEST), format_manifest("", &entries)).unwrap();
+        let opened = StageDir::open(&root, None, "r").unwrap();
+        assert_eq!(opened.read(Program::Front).unwrap(), wasm);
+        std::fs::write(root.join("front.wasm"), b"\0asm\x02\0\0\0").unwrap();
+        assert!(
+            opened
+                .read(Program::Front)
+                .unwrap_err()
+                .contains("does not match its manifest")
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// `scripts/build-stages.sh --check` passes when `.inputs` matches the
+    /// sources, builds nothing (no `stage0.sh` exists), and fails naming the
+    /// stale stage after an edit of one of its sources.
+    #[cfg(unix)]
+    #[test]
+    fn build_stages_check_reports_edited_source() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .and_then(Path::parent)
+            .expect("workspace root");
+        let root =
+            std::env::temp_dir().join(format!("hd-stages-check-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("scripts")).unwrap();
+        std::fs::create_dir_all(root.join("selfhost/src")).unwrap();
+        std::fs::create_dir_all(root.join("target/stages")).unwrap();
+        std::fs::copy(
+            repo.join("scripts/build-stages.sh"),
+            root.join("scripts/build-stages.sh"),
+        )
+        .unwrap();
+        std::fs::write(root.join("selfhost/STAGE0"), "0.0.16\n").unwrap();
+        std::fs::write(root.join("selfhost/STAGES"), "lex: src/lex.hd\n").unwrap();
+        std::fs::write(root.join("selfhost/src/lex.hd"), "fn a() -> void: pass\n").unwrap();
+        std::fs::write(root.join("target/stages/lex.wasm"), b"\0asm\x01\0\0\0").unwrap();
+        std::fs::write(
+            root.join("target/stages/lex.inputs"),
+            "== STAGE0\n0.0.16\n== src/lex.hd\nfn a() -> void: pass\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("target/stages/hd-stages.manifest"),
+            format_manifest("", &[("lex.wasm".to_owned(), hash128(b"\0asm\x01\0\0\0"))]),
+        )
+        .unwrap();
+
+        let check = || {
+            std::process::Command::new("bash")
+                .args(["scripts/build-stages.sh", "--check"])
+                .current_dir(&root)
+                .output()
+                .expect("run build-stages.sh --check")
+        };
+        let ok = check();
+        assert!(
+            ok.status.success(),
+            "{}",
+            String::from_utf8_lossy(&ok.stderr)
+        );
+        std::fs::write(
+            root.join("selfhost/src/lex.hd"),
+            "fn a() -> void: pass # edited\n",
+        )
+        .unwrap();
+        let stale = check();
+        assert!(!stale.status.success());
+        let stderr = String::from_utf8_lossy(&stale.stderr);
+        assert!(stderr.contains("lex.wasm"), "{stderr}");
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

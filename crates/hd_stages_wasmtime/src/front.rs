@@ -184,16 +184,18 @@ impl hd_native::Host for NativeCall {
     }
 }
 
-/// Starts an instance of `program` that this `hd` has as machine code, or none
-/// when it runs the program's module: a build without it, and a work report,
-/// which counts the instructions that the module runs.
+/// Starts an instance of `program` that this `hd` has as machine code
+/// matching `expected`, or none when it runs the program's file instead.
 #[cfg_attr(not(feature = "native"), expect(unused_variables))]
-pub(super) fn native(program: hd_stages::Program) -> Option<Result<Running, String>> {
+pub(super) fn native(
+    program: hd_stages::Program,
+    expected: hd_base::Hash128,
+) -> Option<Result<Running, String>> {
     #[cfg(feature = "native")]
     if !hd_base::work::on() {
         let state = Arc::default();
         let host = Box::new(NativeCall(Arc::clone(&state)));
-        let instance = hd_native::Instance::new(program, host)?.map(Instance::Native);
+        let instance = hd_native::Instance::new(program, expected, host)?.map(Instance::Native);
         return Some(instance.and_then(|instance| Running::new(instance, state)));
     }
     None

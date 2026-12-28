@@ -22,3 +22,16 @@ if git diff --cached --name-only --diff-filter=ACMR | grep -qE '(\.rs|Cargo\.tom
     exit 1
   fi
 fi
+# Catch stage modules older than their inputs without rebuilding Rust.
+if [ -d target/stages ] ||
+  git diff --cached --name-only --diff-filter=ACMR |
+    grep -qE '^(selfhost/|lib/std/|crates/hd_driver/src/rt_entry\.hd|crates/hd_host_abi/)'; then
+  if ! (merged=$(git rev-parse -q --verify MERGE_HEAD) &&
+    git merge-base --is-ancestor "$merged" origin/main 2>/dev/null &&
+    git diff --cached --quiet "$merged"); then
+    if ! bash scripts/build-stages.sh --check; then
+      echo "pre-commit: stages are older than their sources. Run: bash scripts/build-stages.sh" >&2
+      exit 1
+    fi
+  fi
+fi

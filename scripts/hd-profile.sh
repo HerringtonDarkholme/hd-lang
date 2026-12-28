@@ -66,7 +66,7 @@ node scripts/bootstrap-tools-std.ts "$out/build.jsonl"
 
 # A copy, so its `build/` and the cache are not the checkout's.
 cp -r selfhost/hd.toml selfhost/src "$out/work"
-export HD_STD="$root/target/tools-bootstrap/lib/std" HD_CACHE="$out/work/cache"
+export HD_STD="$root/target/tools-bootstrap/lib/std" HD_STAGES="$root/target/stages" HD_CACHE="$out/work/cache"
 cd "$out/work"
 "$hd" check
 "$hd" build src/bin/front_stage.hd

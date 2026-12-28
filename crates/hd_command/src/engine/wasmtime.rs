@@ -137,8 +137,9 @@ pub(crate) fn stage_runner(
     unusable: fn(&str),
 ) -> std::sync::Arc<dyn hd_driver::selfhost::StageRunner> {
     let images = images.into_iter().map(|(program, image)| {
+        let hash = image.hash;
         let file: hd_stages_wasmtime::File = Box::new(move || image.file());
-        (program, file)
+        (program, hash, file)
     });
     std::sync::Arc::new(hd_stages_wasmtime::Stages::new(images.collect(), unusable))
 }

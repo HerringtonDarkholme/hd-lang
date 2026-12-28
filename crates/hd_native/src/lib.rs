@@ -13,9 +13,16 @@
 //! they do, it reserves the addresses that a 32-bit address and its offset
 //! reach, so a load needs no bounds check.
 
+use hd_base::Hash128;
 use hd_stages::Program;
+use hd_stages_code as _;
 #[cfg(not(native))]
 use wasmtime_internal_fiber as _;
+
+#[cfg(native)]
+mod hashes {
+    include!(concat!(env!("OUT_DIR"), "/stage_hashes.rs"));
+}
 
 #[cfg(native)]
 #[allow(unsafe_code)]
@@ -52,10 +59,24 @@ pub trait Host: Send {
 /// (`codegen/main.rs`).
 pub const BUILT: bool = cfg!(native);
 
-/// Whether this build holds the machine code of `program`. cost: O(1).
+/// The xxh3-128 hash of the Wasm module `program` was translated from, or
+/// `None` when this build does not hold built-in machine code for `program`.
 #[must_use]
-pub fn holds(program: Program) -> bool {
-    BUILT && Made::of(program).is_some()
+pub fn hash(program: Program) -> Option<Hash128> {
+    #[cfg(native)]
+    return Made::of(program).map(hashes::stage_hash);
+    #[cfg(not(native))]
+    {
+        let _ = program;
+        None
+    }
+}
+
+/// Whether this build holds built-in machine code for `program` compiled from
+/// the exact module with digest `expected`. cost: O(1).
+#[must_use]
+pub fn holds(program: Program, expected: Hash128) -> bool {
+    hash(program) == Some(expected)
 }
 
 /// A stage that has machine code: each that a build runs.
@@ -101,7 +122,11 @@ pub enum Instance {}
 impl Instance {
     /// None: this build runs the module of every program.
     #[must_use]
-    pub fn new(program: Program, _: Box<dyn Host>) -> Option<Result<Instance, String>> {
+    pub fn new(
+        program: Program,
+        _expected: Hash128,
+        _: Box<dyn Host>,
+    ) -> Option<Result<Instance, String>> {
         Made::of(program).and(None)
     }
 

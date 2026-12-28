@@ -4,9 +4,6 @@
 //!
 //! cost: one lookup or one entry for each result.
 
-use std::sync::OnceLock;
-
-use hd_base::Hash128;
 use hd_base::wire::{Reader, Writer};
 use hd_cache::CacheStore;
 use hd_driver::CachePlace;
@@ -29,12 +26,11 @@ pub(crate) fn maybe(r: &mut Reader<'_>) -> Option<CachePlace> {
 /// whether results are kept. `HD_VERIFY` asks for the checks of a build,
 /// `HD_WAT` for its text and `HD_PROFILE` for the names of its functions.
 pub(super) fn compiler() -> Result<Vec<u8>, String> {
-    static HD: OnceLock<Hash128> = OnceLock::new();
     let std = crate::stdlib::library()?;
     let mut out = Writer::default();
     out.str(&hd_driver::compiler());
     out.hash(std.hash);
-    out.hash(*HD.get_or_init(|| hd_base::hash128(hd_stages::HD)));
+    out.hash(crate::selfhost::stage_hash(hd_stages::Program::Hd)?);
     let asked = std::env::var_os("HD_VERIFY").is_some()
         || crate::built::writes_text()
         || hd_run::NativeProfiler::from_env().is_some();

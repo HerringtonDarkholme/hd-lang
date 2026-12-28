@@ -17,13 +17,13 @@ fn folder(name: &str) -> PathBuf {
     dir
 }
 
-/// The `lex` stage, written once for the binary.
+/// The `lex` stage from `StageDir::dev()`.
 fn module() -> &'static Path {
     static MODULE: OnceLock<PathBuf> = OnceLock::new();
     MODULE.get_or_init(|| {
-        let path = folder("module").join("lex.wasm");
-        std::fs::write(&path, crate::LEX).unwrap();
-        path
+        let dir = crate::StageDir::dev().unwrap();
+        let _ = dir.read(Program::Lex).unwrap();
+        dir.path(Program::Lex)
     })
 }
 
@@ -102,11 +102,11 @@ fn one_process_serves_every_text() {
 #[test]
 fn a_builds_stages_run_on_node() {
     let dir = folder("build");
+    let stages_dir = crate::StageDir::dev().unwrap();
     let programs = [Program::Front, Program::Opt, Program::Code];
     let modules = programs.map(|program| {
-        let path = dir.join(program.name());
-        std::fs::write(&path, program.embedded().expect("a module")).unwrap();
-        (program, path)
+        let _ = stages_dir.read(program).unwrap();
+        (program, stages_dir.path(program))
     });
     let modules: Vec<_> = modules.iter().map(|(p, path)| (*p, &**path)).collect();
     let stages = NodeStages::new(&modules, &dir, std::ffi::OsStr::new("node"), |_| ());

@@ -1,14 +1,18 @@
 #!/usr/bin/env bash
 # Builds the stages that `selfhost/STAGES` lists, with stage0
-# (scripts/stage0.sh), for crates/hd_stages to embed. Run it before cargo in
-# a new checkout, and after an edit of a stage's inputs; cargo says when.
-# With `--hd` it leaves out `page`, the largest one, which only the website's
-# compiler holds (hd_stages' `page` feature).
+# (scripts/stage0.sh), into target/stages/ where hd and tests load them
+# (`hd_stages::StageDir`). Run it before cargo in a new checkout, and after an
+# edit of a stage's inputs; run `--check` (as `.githooks/pre-commit` does) to
+# verify no stage is missing or older than its sources. With `--hd` it leaves
+# out `page`, the largest one, which only the website's compiler embeds
+# (`hd_stages`'s `page` feature).
 #
 # For each stage it writes to target/stages/:
-#   NAME.wasm    the module, which runs on V8 and on Wasmtime
-#   NAME.inputs  stage0's pin and the inputs it was built from, which
-#                crates/hd_stages/build.rs compares with the checkout
+#   NAME.wasm           the module, which runs on V8 and on Wasmtime
+#   NAME.inputs         stage0's pin and the inputs it was built from, which
+#                       `build-stages.sh --check` compares with the checkout
+#   hd-stages.manifest  text manifest of runtime/test `.wasm` digests, renamed
+#                       atomically last after every `.wasm` is in place
 # and for a line with `of`, NAME.files in place of the module: what
 # src/bin/NAME_files.hd writes of the files after `of`.
 #
@@ -21,11 +25,24 @@
 # builds nothing, and stage0 is not asked for. An edit of std lexes all of it
 # again, 0.2 s.
 set -euo pipefail
+# Never let a caller's HD_STAGES or HD_STD make stage0 run this branch's stages
+# or std instead of its own.
+unset HD_STAGES HD_STD
+
 root="$(cd -- "${BASH_SOURCE[0]%/*}/.." && pwd)"
-[[ $# -eq 0 || "$*" == --hd ]] || { echo "build-stages.sh: it takes --hd or nothing" >&2; exit 1; }
-without="${1:+page}"
+mode=build
+without=
+for arg in "$@"; do
+  case "$arg" in
+    --hd) without=page ;;
+    --check) mode=check ;;
+    *) echo "build-stages.sh: it takes --hd, --check, or nothing" >&2; exit 1 ;;
+  esac
+done
 out="$root/target/stages"
-mkdir -p "$out"
+if [[ "$mode" == build ]]; then
+  mkdir -p "$out"
+fi
 cd "$root/selfhost"
 
 # record UNDER FILE...: each file after a line with its name, read below
@@ -58,15 +75,33 @@ build() {
     (cd "$root" && "$hd" --engine wasmtime "$module" -- "target/stages/.$made" $(cat "$package.texts"))
     module="$out/.$made"
   fi
-  # The record last: a run that stops between the two builds again.
-  mv "$module" "$out/$made"
+  # Unchanged `.files` outputs keep their mtime so `hd_driver` and `hd_testkit`
+  # build scripts do not rerun on unrelated `selfhost/` edits.
+  if [[ "$made" == *.files && -f "$out/$made" ]] && cmp -s "$module" "$out/$made"; then
+    rm -f "$module"
+  else
+    # Atomic rename within `target/stages`; `hd-stages.manifest` moves last.
+    mv "$module" "$out/$made"
+  fi
   mv "$record" "$out/$name.inputs"
 }
 
+manifest_inputs="hd.toml provider.ts src/bin/stages_manifest.hd src/host.hd src/hash/mod.hd src/hash/xxh3.hd"
+tmp_check=
+if [[ "$mode" == check ]]; then
+  tmp_check="$(mktemp)"
+  trap 'rm -f "$tmp_check"' EXIT
+fi
+
 stale=
+old_stages=
+manifest_files=
 while read -r name inputs; do
   [[ "$name" == *: ]] || continue
   name="${name%:}"
+  if [[ "$inputs" != *" of "* && "$name" != page ]]; then
+    manifest_files+="$name.wasm"$'\n'
+  fi
   [[ "$name" != "$without" ]] || continue
   made="$name.wasm" texts=
   if [[ "$inputs" == *" of "* ]]; then
@@ -79,12 +114,22 @@ while read -r name inputs; do
   found="$(printf '%s\n' $inputs | grep -v =)" swaps="$(printf '%s\n' $inputs | grep = || true)"
   # shellcheck disable=SC2086
   files="$(find $found -type f | LC_ALL=C sort)"
-  record="$(mktemp "$out/.$name-XXXXXX")"
+  if [[ "$mode" == check ]]; then
+    record="$tmp_check"
+  else
+    record="$(mktemp "$out/.$name-XXXXXX")"
+  fi
   # shellcheck disable=SC2086 # the files are words
   record "" STAGE0 $files > "$record"
   # shellcheck disable=SC2086
   [[ -z "$texts" ]] || record "$root/" $texts >> "$record"
   for swap in $swaps; do printf '== %s\n' "$swap"; done >> "$record"
+  if [[ "$mode" == check ]]; then
+    if [[ ! -f "$out/$made" || ! -f "$out/$name.inputs" ]] || ! cmp -s "$record" "$out/$name.inputs"; then
+      old_stages+="$made"$'\n'
+    fi
+    continue
+  fi
   if [[ -f "$out/$made" ]] && cmp -s "$record" "$out/$name.inputs"; then
     # Kept as it was, so its time does not change and cargo rebuilds nothing.
     mv "$record" "$out/.$name-last"
@@ -107,7 +152,29 @@ while read -r name inputs; do
   # Names alone, since the path of the checkout may hold a space.
   stale+="$(($(wc -c < "$record"))) $name ${package##*/} ${record##*/}"$'\n'
 done < <(tr -d '\r' < STAGES)
-[[ -n "$stale" ]] || exit 0
+
+if [[ "$mode" == check ]]; then
+  if [[ ! -f "$out/hd-stages.manifest" ]]; then
+    old_stages+="hd-stages.manifest"$'\n'
+  elif [[ -f "$out/build/stages_manifest.inputs" ]]; then
+    # shellcheck disable=SC2086 # fixed input list
+    record "" STAGE0 $manifest_inputs > "$tmp_check"
+    if ! cmp -s "$tmp_check" "$out/build/stages_manifest.inputs"; then
+      old_stages+="hd-stages.manifest"$'\n'
+    fi
+  fi
+  if [[ -n "$old_stages" ]]; then
+    while IFS= read -r item; do
+      [[ -n "$item" ]] || continue
+      echo "build-stages.sh: $item is missing or older than its sources" >&2
+    done <<< "$old_stages"
+    echo "run: bash scripts/build-stages.sh${without:+ --hd}" >&2
+    exit 1
+  fi
+  exit 0
+fi
+
+[[ -n "$stale" || ! -f "$out/hd-stages.manifest" ]] || exit 0
 
 hd="$(bash "$root/scripts/stage0.sh")"
 cores="${HD_JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}"
@@ -117,5 +184,36 @@ export -f build
 # The largest first, so that none of them starts last and runs alone. When one
 # fails, the others still finish, and xargs gives the failure.
 # shellcheck disable=SC2016 # the inner shell reads its own arguments
-printf '%s' "$stale" | sort -rn | cut -d' ' -f2- |
-  xargs -P "$at_once" -n 3 bash -c 'build "$@"' build-stages.sh
+if [[ -n "$stale" ]]; then
+  printf '%s' "$stale" | sort -rn | cut -d' ' -f2- |
+    xargs -P "$at_once" -n 3 bash -c 'build "$@"' build-stages.sh
+fi
+
+# Build the tiny manifest writer once (cached in target/stages/build/) and
+# atomically rename `hd-stages.manifest` last, after every `.wasm` is in place.
+manifest_bin="$out/build/stages_manifest.wasm"
+manifest_rec="$(mktemp "$out/.stages_manifest-XXXXXX")"
+# shellcheck disable=SC2086 # fixed input list
+record "" STAGE0 $manifest_inputs > "$manifest_rec"
+if [[ ! -f "$manifest_bin" ]] || ! cmp -s "$manifest_rec" "$out/build/stages_manifest.inputs"; then
+  manifest_pkg="$out/build/stages_manifest"
+  rm -rf "${manifest_pkg:?}/src"
+  mkdir -p "$manifest_pkg"
+  # shellcheck disable=SC2086
+  tar -cf - $manifest_inputs | tar -xf - -C "$manifest_pkg"
+  awk '/^\[/ { skip = /^\[\[executable\]\]/ } !skip' hd.toml > "$manifest_pkg/hd.toml"
+  (cd "$manifest_pkg" && "$hd" build --release --engine node --format wasm src/bin/stages_manifest.hd)
+  mv "$manifest_pkg/build/release/files/stages_manifest.wasm" "$manifest_bin"
+  mv "$manifest_rec" "$out/build/stages_manifest.inputs"
+else
+  rm -f "$manifest_rec"
+fi
+sorted_manifest="$(printf '%s' "$manifest_files" | LC_ALL=C sort)"
+manifest_tmp="$(mktemp "$out/.hd-stages.manifest-XXXXXX")"
+# shellcheck disable=SC2086 # stage names have no whitespace
+"$hd" --engine wasmtime "$manifest_bin" -- "$manifest_tmp" "$out" $sorted_manifest
+if [[ -f "$out/hd-stages.manifest" ]] && cmp -s "$manifest_tmp" "$out/hd-stages.manifest"; then
+  rm -f "$manifest_tmp"
+else
+  mv "$manifest_tmp" "$out/hd-stages.manifest"
+fi

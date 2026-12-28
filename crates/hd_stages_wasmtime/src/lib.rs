@@ -34,8 +34,8 @@ use hd_run_wasmtime::SendBindings;
 use hd_run_wasmtime::native::Dispatch;
 
 use front::{FrontStage, Running};
-pub use hd_stages::Program;
 use hd_stages::{Front, StageRunner};
+pub use hd_stages::{Program, StageDir};
 
 mod front;
 
@@ -150,22 +150,22 @@ impl Ops {
 /// now when there is none.
 pub type File = Box<dyn Fn() -> Result<PathBuf, String> + Send + Sync>;
 
-/// Whether this `hd` holds `program` as its own machine code (`hd_native`), so
-/// that it reads no image of it.
+/// Whether this `hd` holds `program` as its own machine code (`hd_native`)
+/// matching manifest digest `expected`, so that it reads no image of it.
 #[must_use]
-pub fn holds(program: Program) -> bool {
+pub fn holds(program: Program, expected: hd_base::Hash128) -> bool {
     #[cfg(feature = "native")]
-    return hd_native::holds(program);
+    return hd_native::holds(program, expected);
     #[cfg(not(feature = "native"))]
     {
-        let _ = program;
+        let _ = (program, expected);
         false
     }
 }
 
-/// Writes the image of each of `programs` to the folder `dir`, where an `hd`
-/// finds it (`crates/hd_command/src/selfhost.rs`), and gives the files. One
-/// that is there whole stays. `jobs` threads compile.
+/// Writes the image of each of `programs` from `stages` to the folder `dir`,
+/// where an `hd` finds it (`crates/hd_command/src/selfhost.rs`), and gives the
+/// files. One that is there whole stays. `jobs` threads compile.
 ///
 /// # Errors
 /// Why an image cannot be made or written.
@@ -173,6 +173,7 @@ pub fn holds(program: Program) -> bool {
 /// cost: a native compile of each module, about 5 CPU seconds for those that
 /// no `hd` has as its own code.
 pub fn write_images(
+    stages: &StageDir,
     dir: &Path,
     programs: impl IntoIterator<Item = Program>,
     jobs: usize,
@@ -182,20 +183,14 @@ pub fn write_images(
     let engine = hd_run_wasmtime::stage_key(false)?;
     let mut files = Vec::new();
     for program in programs {
-        let name = program.name();
-        let module = (program.embedded()).ok_or_else(|| format!("this hd has no `{name}`"))?;
-        let (key, file) = program.image(engine, module);
+        let hash = stages.hash(program)?;
+        let (key, file) = program.image_key(engine, hash);
         let path = dir.join(&file);
         if !hd_run::artifact::Native::open(&path).is_ok_and(|image| image.key == key) {
-            let native = hd_run_wasmtime::precompile_stage(module, jobs, false)?;
-            let image = hd_run::artifact::encode(native, module, key)?;
-            // Under its name only when it is whole.
-            let new = dir.join(format!(".{file}.{}", std::process::id()));
-            let written = std::fs::write(&new, image).and_then(|()| std::fs::rename(&new, &path));
-            if let Err(why) = written {
-                let _ = std::fs::remove_file(&new);
-                return Err(failed(why));
-            }
+            let module = stages.read(program)?;
+            let native = hd_run_wasmtime::precompile_stage(&module, jobs, false)?;
+            let image = hd_run::artifact::encode(native, &module, key)?;
+            hd_stages::publish(&path, &image)?;
         }
         files.push(path);
     }
@@ -205,7 +200,7 @@ pub fn write_images(
 /// The stages' programs, each loaded and linked once for the process, by its
 /// first call: a command that links nothing takes no time for the code stage.
 pub struct Stages {
-    images: Vec<(Program, File)>,
+    images: Vec<(Program, hd_base::Hash128, File)>,
     unusable: fn(&str),
     /// Held while a program loads, so two threads do not both make its image.
     loading: Mutex<()>,
@@ -217,10 +212,11 @@ pub struct Stages {
 }
 
 impl Stages {
-    /// Runs the program of each file. `unusable` hears why one's image cannot
-    /// be made or loaded.
+    /// Runs the program of each file (or built-in `hd_native` if its hash
+    /// equals the manifest hash). `unusable` hears why one's image cannot be
+    /// made or loaded.
     #[must_use]
-    pub fn new(images: Vec<(Program, File)>, unusable: fn(&str)) -> Stages {
+    pub fn new(images: Vec<(Program, hd_base::Hash128, File)>, unusable: fn(&str)) -> Stages {
         Stages {
             images,
             unusable,
@@ -236,14 +232,15 @@ impl Stages {
     /// folder `dir`, which the processes of a checkout's tests share.
     #[must_use]
     pub fn kept_in(dir: &'static Path) -> Stages {
-        let modules = [
-            (Program::Front, hd_stages::FRONT),
-            (Program::Opt, hd_stages::OPT),
-            (Program::Code, hd_stages::CODE),
-        ];
-        let images = modules.map(|(program, module)| {
-            let file = move || hd_run_wasmtime::kept_stage(dir, program.name(), module);
-            (program, Box::new(file) as File)
+        let stages = StageDir::dev().unwrap_or_else(|why| panic!("{why}"));
+        let programs = [Program::Front, Program::Opt, Program::Code];
+        let images = programs.map(|program| {
+            let hash = stages.hash(program).unwrap_or_else(|why| panic!("{why}"));
+            let file = move || {
+                let wasm = stages.read(program)?;
+                hd_run_wasmtime::kept_stage(dir, program.name(), &wasm)
+            };
+            (program, hash, Box::new(file) as File)
         });
         Stages::new(images.into(), |_| ())
     }
@@ -265,7 +262,7 @@ impl Stages {
             return Ok(loaded);
         }
         let name = program.name();
-        let Some((_, image)) = self.images.iter().find(|(held, _)| *held == program) else {
+        let Some((_, _, image)) = self.images.iter().find(|(held, _, _)| *held == program) else {
             return Err(format!("the `{name}` program is not loaded"));
         };
         let program = image()
@@ -291,9 +288,16 @@ fn load(name: &str, path: &Path) -> Result<hd_run_wasmtime::Stage, String> {
 
 impl Stages {
     /// An instance of `program`, which waits for its first job: the machine
-    /// code that this `hd` holds, or else the image of its module.
+    /// code that this `hd` holds (only if its hash matches the manifest's), or
+    /// else the image of its file.
     fn start(&self, held: &OnceLock<FrontStage>, program: Program) -> Result<Running, String> {
-        front::native(program)
+        let expected = self
+            .images
+            .iter()
+            .find(|(held, _, _)| *held == program)
+            .map(|(_, hash, _)| *hash);
+        expected
+            .and_then(|hash| front::native(program, hash))
             .unwrap_or_else(|| self.loaded(held, program, FrontStage::new)?.start())
     }
 }

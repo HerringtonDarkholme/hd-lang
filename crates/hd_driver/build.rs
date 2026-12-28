@@ -38,23 +38,30 @@ fn check_files(root: &Path, manifest: &std_bundle::Manifest<'_, std::ops::Range<
 }
 
 fn main() {
-    // Which hd_stages's build script gives, as the package it links.
-    let made = std::env::var("DEP_HD_STAGES_STD_FILES").unwrap_or_default();
-    println!("cargo::rerun-if-changed={made}");
-    let made = std::fs::read(&made)
-        .unwrap_or_else(|error| stop(&format!("cannot read std's manifest at `{made}`: {error}")));
+    let manifest = std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default();
+    // A published package cannot read outside its own directory, so
+    // `tools/src/publish_crates.hd` copies `lib/std` into it as `std/` and
+    // `target/stages/std.files` as `std.files`.
+    let staged = Path::new(&manifest).join("std");
+    let published = staged.is_dir();
+    let made_path = if published {
+        Path::new(&manifest).join("std.files")
+    } else {
+        Path::new(&manifest).join("../../target/stages/std.files")
+    };
+    println!("cargo::rerun-if-changed={}", made_path.display());
+    let made = std::fs::read(&made_path).unwrap_or_else(|error| {
+        stop(&format!(
+            "cannot read std's manifest at `{}`: {error}\n\
+             in a checkout, run: bash scripts/build-stages.sh",
+            made_path.display()
+        ))
+    });
     let mut parts = Reader::new(&made);
     let [native_manifest, browser_bundle, entry_skim] = std::array::from_fn(|_| parts.blob());
     if !(parts.ok() && parts.at_end()) {
         stop("std's manifest and bundle are cut short");
     }
-    let manifest = std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default();
-    // A published package cannot read outside its own directory, so
-    // `tools/src/publish_crates.hd` copies `lib/std` into it as `std/`. That
-    // copy is also what tells a package from a checkout: the script stages
-    // outside the source tree, so a checkout never has one.
-    let staged = Path::new(&manifest).join("std");
-    let published = staged.is_dir();
     let root = if published {
         staged
     } else {
