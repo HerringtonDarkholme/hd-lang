@@ -1431,10 +1431,10 @@ same way on every run, thread count and cache state.
 | projection depth | associated-type bindings one normalization follows, one after another, in the checker and in codegen | 64 (`PROJECTION_DEPTH` of `selfhost/src/types/projection.hd`) | `trait-resolution-depth` |
 | body fuel | candidates, subgoals, unification steps, matrix cells, trials, joins, obligation retries; memo hits at their stored cost ([docs/compiler/type-checking.md (type checking) §11.1](type-checking.md#111-what-counts)) | `Fuel::BODY_DEFAULT`, 2^24 steps per body (`crates/hd_base/src/lib.rs`) | see below |
 | embedding depth | nested `data` embedding | the spec's | `embedding-too-deep` |
-| type depth | type constructors on the longest path from a type down to a leaf, for a body value's type and a written one; every type walk stops there | 1,000 (`hd_base::limits::TYPE_DEPTH`) | `type-too-large` |
+| type depth | type constructors on the longest path from a type down to a leaf, for a body value's type and a written one; every type walk stops there | 1,000 (`TYPE_DEPTH` of `selfhost/src/types/pool.hd`) | `type-too-large` |
 | instantiation depth | nesting depth of an instance's type arguments; length of the request chain from a root; also row keys grown by polymorphic recursion | 32; 256 | `instantiation-too-deep`: a build error, and for rows a check error |
-| file size | bytes in one source file; the lexer reads none of a larger one, so every offset fits its `u32` | 16 MiB (`hd_base::limits::FILE_SIZE`) | `file-too-large` |
-| match work | one match's coverage and reachability checks: each state of the usefulness work stack costs one plus its rows, as rustc's pattern complexity counts; also charged to body fuel | 2^22 (`hd_base::limits::MATCH_WORK`) | `match-too-complex`, on the match |
+| file size | bytes in one source file; the lexer reads none of a larger one, so every offset fits its `u32` | 16 MiB (`FILE_SIZE` of `selfhost/src/syntax/lexer.hd`) | `file-too-large` |
+| match work | one match's coverage and reachability checks: each state of the usefulness work stack costs one plus its rows, as rustc's pattern complexity counts; also charged to body fuel | 2^22 (`MATCH_WORK` of `selfhost/src/check/useful.hd`) | `match-too-complex`, on the match |
 
 A body that runs out of fuel is `item-too-complex` naming the item, with
 its TIR rolled back to one `Poison`

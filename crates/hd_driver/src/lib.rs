@@ -42,7 +42,6 @@ pub use layouts::{FieldLayout, Niche, Place, TypeLayout};
 use modules::NOWHERE;
 use starts::Starts;
 
-pub mod bench;
 mod body_facts;
 pub mod check;
 mod checked;

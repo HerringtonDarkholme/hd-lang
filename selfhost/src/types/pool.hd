@@ -77,7 +77,10 @@ pub let NO_DEPS: u32 = 0xFFFFFFFF
 ## 16 numbers.
 pub let CANON_MARKERS: u32 = 0xFFFFFFF0
 
-## The deepest type the walks follow (`hd_base::limits::TYPE_DEPTH`).
+## Type constructors on the longest path from a type down to a leaf, for a body's
+## value and a written type; one that nests deeper is `type-too-large`
+## (`types.limit.type-size.error`). It bounds the work of a walk, which keeps a
+## stack of its own.
 pub let TYPE_DEPTH: u32 = 1000
 
 ## How a function type's `params` spell its inputs tuple

@@ -34,9 +34,9 @@ contract. §3.11 to §3.23 describe each structure.
 
 Every ID is a `u32` newtype made by `hd_base`'s `id!` macro, with
 `NONE = u32::MAX`, `get() -> Option<Self>`, `idx()`, `raw()` and
-`from_raw()`. IDs derive `Eq` and `Hash`, not `Ord`, and have no
-`StableHash` impl, so code that sorts by an ID or hashes one into a key
-does not compile.
+`from_raw()`. IDs derive `Eq` and `Hash`, not `Ord`, and
+`StableHasher` takes none, so code that sorts by an ID or hashes one into a
+key does not compile.
 
 | ID | Scope | Indexes | Stable form at boundaries |
 | --- | --- | --- | --- |

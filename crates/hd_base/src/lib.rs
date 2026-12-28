@@ -11,7 +11,6 @@ pub mod diag;
 pub mod hash;
 pub mod json;
 pub mod leb;
-pub mod limits;
 pub mod path;
 pub mod process;
 pub mod sharded;
@@ -26,8 +25,8 @@ pub mod work;
 
 pub use append::{AppendVec, Range32};
 pub use hash::{FixedState, HashMap, HashSet, set_hash_seed};
-pub use sort::{SliceSort, btree_map, btree_set};
-pub use stable::{StableHash, StableHasher};
+pub use sort::{SliceSort, btree_map};
+pub use stable::StableHasher;
 pub use unsupported::{Limit, NotImplemented, Stage, StageResult};
 
 macro_rules! id {

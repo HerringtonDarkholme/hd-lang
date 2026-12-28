@@ -162,16 +162,7 @@ when it is absent.
 
 ## Inspection Examples
 
-The driver examples use in-memory sources and caches, so they do not populate
-the CLI disk cache.
-
 ```sh
-# Time a generated package: N functions per folder, then thread count.
-cargo run --release -p hd_driver --example bench -- 20 1
-
-# Print selected checked TIR paths.
-cargo run -p hd_driver --example tir -- examples/package/src main app/main/main
-
 # Parse a file or directory; add --tree to print the green tree. It prints
 # each diagnostic as hd check does and exits 101 when any file has one.
 scripts/hd-conformance.sh parse examples/package/src
