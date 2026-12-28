@@ -74,6 +74,7 @@ pub use own::copy_report_label;
 pub mod paths;
 use own::kept::KeptBody;
 mod positions;
+mod recollect;
 mod remote;
 mod report;
 mod rows;
@@ -3755,9 +3756,6 @@ impl Env<'_> {
     fn has_body(&self, def: DefId) -> bool {
         let path = self.run.paths.hash(hd_base::PathId::from_raw(def.raw()));
         self.p.body_entry(path, def).is_some_and(LazyBody::present)
-    }
-    fn body(&self, def: DefId) -> Option<&Body> {
-        self.run.kept_body(self.p, self.run.body_of(self.p, def)?)
     }
     /// Whether the function suspends (`fn f!`).
     fn suspends(&self, def: DefId) -> bool {

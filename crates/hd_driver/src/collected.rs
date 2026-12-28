@@ -60,6 +60,9 @@ pub(super) struct Collected {
     /// For a test program that may be split, the first case of each chunk
     /// after the first (`selfhost/src/mono/chunks.hd`).
     pub(super) cuts: Vec<u32>,
+    /// Whether the instances' origins are those of an earlier build, whose code
+    /// may have moved since (`recollect.rs`).
+    pub(super) moved: bool,
 }
 
 impl Collected {
@@ -147,6 +150,7 @@ impl Env<'_> {
             inits,
             providers,
             cuts: Vec::new(),
+            moved: false,
         };
         Some((out, made.len()))
     }

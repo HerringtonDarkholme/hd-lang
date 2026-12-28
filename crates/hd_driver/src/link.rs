@@ -9,7 +9,6 @@
 //! emission read, the types it names, the unit, and what the emission read of
 //! other bodies (`own::reads`). The stage reads the first three.
 
-use std::borrow::Cow;
 use std::cell::RefCell;
 
 use crate::tables::Told;
@@ -22,7 +21,7 @@ use super::collect_stage::Rows;
 use super::collected::Providers;
 use super::opt_answers::Question;
 use super::opt_stage::Message;
-use super::own::kept::{KeptBody, Named};
+use super::own::kept::KeptBody;
 use super::selfhost::{self, Asked, Crew, StageRunner};
 use super::table_stage::OfLink;
 use super::unit_decls::Decls;
@@ -361,7 +360,7 @@ impl<'r, 'a> Link<'r, 'a> {
     fn write_bodies(&self, w: &mut Writer) {
         let stores = self.on(flags::STORES);
         let hashes = if stores {
-            crate::sched::par_map(&self.bodies, |body| Self::body_hash(body))
+            crate::sched::par_map(&self.bodies, |body| body.as_named())
         } else {
             self.bodies.iter().map(|_| None).collect()
         };
@@ -397,22 +396,6 @@ impl<'r, 'a> Link<'r, 'a> {
             w.hash(path);
             w.hash(deep);
         }
-    }
-
-    /// The hash of everything `body` holds but its node indices
-    /// (`crate::tir::body::tir_hash`), and every declaration it names, with its
-    /// ancestors. An owned form's comes with the bytes the store holds or was
-    /// given (`own::kept::Named`); a body that the link generated has them made.
-    fn body_hash(body: &KeptBody) -> Option<Cow<'_, Named>> {
-        let encoded = |body: &Body| Named::of(&body.stored());
-        let Some(named) = &body.named else {
-            return encoded(body.ready()?).map(Cow::Owned);
-        };
-        debug_assert!(
-            (body.ready()).is_none_or(|b| encoded(b).as_ref() == Some(named)),
-            "an owned form's stored hash is not its encoding's"
-        );
-        Some(Cow::Borrowed(named))
     }
 
     /// The body of instance `row`; `None` for one with no body of
@@ -624,7 +607,11 @@ impl<'r, 'a> Link<'r, 'a> {
             _ => return another_form(),
         };
         // An error of the whole link has no row.
-        let Some(at) = self.c.collected.instances.get(row as usize) else {
+        let program = &self.c.collected;
+        let again = (program.moved).then(|| self.env.collect_places(&self.c.starts));
+        let program = again.flatten();
+        let program = program.as_ref().unwrap_or(&self.c.collected);
+        let Some(at) = program.instances.get(row as usize) else {
             return error;
         };
         crate::wasm::locate_instance_layout_error(

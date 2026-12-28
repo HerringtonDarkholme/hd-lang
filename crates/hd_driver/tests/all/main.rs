@@ -12,6 +12,7 @@ mod allocator_init;
 mod c_tables;
 mod checker;
 mod claim_order;
+mod collect_again;
 mod columns;
 mod competing_drivers;
 mod declaration_edit_work;
