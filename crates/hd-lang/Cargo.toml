@@ -22,8 +22,10 @@ path = "src/main.rs"
 
 [dependencies]
 hd_command = { workspace = true, features = ["dist"] }
-# Only for `build.rs`: a published hd_driver passes its std tree as `DEP_HD_STD_*`.
+# Only for `build.rs`: published crates pass their std and stage dirs as `DEP_*`.
 hd_driver = { workspace = true }
+hd_stages = { workspace = true }
+hd_stages_code = { workspace = true }
 
 [lints]
 workspace = true

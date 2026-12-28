@@ -165,7 +165,7 @@ const COMPILER: &str = concat!("hd 0 ", env!("HD_BUILD_ID"));
 /// the compilers that a cache keeps (`selfhost/src/cache/retire.hd`).
 #[must_use]
 pub fn build_identity() -> Hash128 {
-    hd_base::hash128(format!("{COMPILER} std={:032x}", NATIVE_STD_HASH.0).as_bytes())
+    hd_base::hash128(format!("{} std={:032x}", compiler(), NATIVE_STD_HASH.0).as_bytes())
 }
 
 /// The toolchain key of a run for Wasm target `target` with `options`

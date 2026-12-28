@@ -63,6 +63,7 @@ jobs:
           # archive does. Without it every metric that runs hd failed with
           # "std source directory target/dist/lib/std is missing".
           HD=hd bash scripts/hd-tools.sh std-assets native target-dist-build.json target/dist/lib/std
+          HD_STAGES="$PWD/target/stages" target/dist/hd --stage-images target/dist/lib/stages
 
       - name: Check out the pinned workspace for resources
         if: ${{ inputs.only == '' || contains(inputs.only, 'resources') || contains(inputs.only, 'build-latency') || contains(inputs.only, 'test-latency') }}

@@ -172,6 +172,61 @@ fn hd(root: &std::path::Path, args: &[&str]) -> std::process::Output {
         .expect("run hd")
 }
 
+#[cfg(feature = "wasmtime")]
+#[test]
+fn hd_stages_override_checks_version_and_runs_altered_stage() {
+    use hd_stages::{MANIFEST, Program, StageDir, format_manifest};
+    let scratch = hd_testkit::Scratch::new(env!("CARGO_TARGET_TMPDIR"), "stages-override");
+    let stages = scratch.join("stages");
+    let dev = StageDir::dev().expect("checkout stages");
+    dev.copy_to(&stages, &Program::RUN, "0.0.1").expect("copy");
+    let file = scratch.join("main.hd");
+    std::fs::write(&file, "pub fn main() -> void: pass\n").expect("write");
+    let run = |cache: &std::path::Path| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_hd"))
+            .args(["check", &file.to_string_lossy()])
+            .env("HD_STAGES", &stages)
+            .env("HD_CACHE", cache)
+            .output()
+            .expect("run hd")
+    };
+    let wrong = run(&scratch.join("wrong-cache"));
+    assert_eq!(wrong.status.code(), Some(101));
+    assert!(String::from_utf8_lossy(&wrong.stderr).contains("from hd 0.0.1"));
+    // Append a valid Wasm custom section `"hd.test"` to `front.wasm`, update the
+    // manifest, and confirm `hd` runs the altered stage file (even when `hd_native`
+    // holds a different built-in `front`) under a fresh `.cwasm` cache key.
+    let mut front = dev.read(Program::Front).expect("front");
+    front.extend_from_slice(b"\0\x09\x07hd.test*");
+    std::fs::write(stages.join("front.wasm"), &front).expect("write front");
+    let front_hash = hd_base::hash128(&front);
+    let entries: Vec<_> = Program::RUN
+        .into_iter()
+        .map(|p| {
+            let h = if p == Program::Front {
+                front_hash
+            } else {
+                dev.hash(p).expect("hash")
+            };
+            (p.file_name(), h)
+        })
+        .collect();
+    std::fs::write(stages.join(MANIFEST), format_manifest("", &entries)).expect("manifest");
+    let cache = scratch.join("altered-cache");
+    let ok = run(&cache);
+    assert!(
+        ok.status.success(),
+        "{}",
+        String::from_utf8_lossy(&ok.stderr)
+    );
+    let key = hd_run_wasmtime::stage_key(false).expect("stage key");
+    let (_, expected) = Program::Front.image_key(key, front_hash);
+    assert!(
+        cache.join("native/stages").join(&expected).is_file(),
+        "missing {expected}"
+    );
+}
+
 mod in_hd;
 #[cfg(feature = "wasmtime")]
 mod native_companion;

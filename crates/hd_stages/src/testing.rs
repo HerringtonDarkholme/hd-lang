@@ -1,29 +1,16 @@
-//! The embedded stages in a test process, each in a Node process, `node` on
-//! PATH, which its first job starts: the `lex` stage,
-//! for `hd_base::syntax::names`, the front, optimizer and code stages, for the driver
-//! (`hd_driver::selfhost::embedded`, which runs them on Wasmtime when it is
-//! built with it), the host bindings' generators, the ABI model's program,
-//! the one that prints a body and the runners of the stage cases and of the
-//! conformance suite.
-//!
-//! cost: one start of Node in a test process that parses or links, one per
-//! thread that optimizes at once, and one compile of each stage in it; per link
-//! two instances of the code stage.
+//! Stages in a test process on Node, loaded directly from [`StageDir::dev`]
+//! (`HD_STAGES` or `target/stages/`) and verified against `hd-stages.manifest`.
 
 use std::ffi::OsStr;
-use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
 use hd_base::Hash128;
 
 use crate::host_abi::{HostAbi, answer, block, number};
-use crate::node::{NodeStages, publish};
-use crate::{Front, Program, StageRunner, Texts};
+use crate::node::NodeStages;
+use crate::{Front, Program, StageDir, StageRunner, Texts};
 
-// `host_binding!`, which `selfhost/src/bin/bindings_files.hd` wrote.
-include!(concat!(env!("OUT_DIR"), "/bindings.files"));
-
-/// The runner of the driver's embedded stages, and each one's key.
+/// The runner of the driver's stages, and each one's manifest digest.
 pub struct Embedded {
     pub runner: Arc<dyn StageRunner>,
     pub front: Hash128,
@@ -32,95 +19,55 @@ pub struct Embedded {
 }
 
 impl Embedded {
-    /// The stages on `runner`. A key is its module's on every engine, since
-    /// the results are the same.
-    ///
-    /// cost: one hash of each module.
     #[must_use]
     pub fn on(runner: Arc<dyn StageRunner>) -> Embedded {
+        let dir = StageDir::dev().unwrap_or_else(|why| panic!("{why}"));
+        let hash = |p: Program| dir.hash(p).unwrap_or_else(|why| panic!("{why}"));
         Embedded {
             runner,
-            front: hd_base::hash128(crate::FRONT),
-            opt: hd_base::hash128(crate::OPT),
-            code: hd_base::hash128(crate::CODE),
+            front: hash(Program::Front),
+            opt: hash(Program::Opt),
+            code: hash(Program::Code),
         }
     }
 }
 
-/// The stages that every build of the driver runs, on Node, and the `lex`
-/// stage, which finds its modules.
-///
-/// # Panics
-/// The stage's file cannot be written.
-#[must_use]
-pub fn embedded() -> &'static Embedded {
-    static STAGES: OnceLock<Embedded> = OnceLock::new();
-    STAGES.get_or_init(|| start().unwrap_or_else(|why| panic!("{why}")))
-}
-
-fn start() -> Result<Embedded, String> {
-    let (resolver, _) = written(Program::Front, crate::FRONT)?;
-    let (optimizer, _) = written(Program::Opt, crate::OPT)?;
-    let (coder, _) = written(Program::Code, crate::CODE)?;
-    let (lexer, dir) = written(Program::Lex, crate::LEX)?;
-    let modules = [
-        (Program::Front, resolver.as_path()),
-        (Program::Opt, optimizer.as_path()),
-        (Program::Code, coder.as_path()),
-        (Program::Lex, lexer.as_path()),
-    ];
-    let runner = NodeStages::new(&modules, &dir, OsStr::new("node"), |_| ());
-    Ok(Embedded::on(Arc::new(runner)))
-}
-
-/// A runner of the embedded `module` of `program`.
-fn runner(program: Program, module: &[u8]) -> Result<NodeStages, String> {
-    let (module, dir) = written(program, module)?;
-    let modules = [(program, module.as_path())];
+fn start(programs: &[Program]) -> Result<NodeStages, String> {
+    let dir = std::env::temp_dir().join("hd-test-stages");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let stages = StageDir::dev()?;
+    let paths = programs
+        .iter()
+        .map(|&p| {
+            let _ = stages.read(p)?;
+            Ok((p, stages.path(p)))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    let modules: Vec<_> = paths.iter().map(|(p, path)| (*p, path.as_path())).collect();
     Ok(NodeStages::new(&modules, &dir, OsStr::new("node"), |_| ()))
 }
 
-/// Starts the embedded package stage.
-///
-/// # Errors
-/// As [`embedded`] panics, and as the stage's start.
-pub fn packages() -> Result<Box<dyn Front>, String> {
-    static STAGE: OnceLock<Result<NodeStages, String>> = OnceLock::new();
-    let stage = STAGE.get_or_init(|| runner(Program::Packages, crate::PACKAGES));
-    stage
-        .as_ref()
-        .map_err(Clone::clone)?
-        .tool(Program::Packages)
+#[must_use]
+pub fn embedded() -> &'static Embedded {
+    static STAGES: OnceLock<Embedded> = OnceLock::new();
+    STAGES.get_or_init(|| {
+        let runner = start(&[Program::Front, Program::Opt, Program::Code, Program::Lex])
+            .unwrap_or_else(|why| panic!("{why}"));
+        Embedded::on(Arc::new(runner))
+    })
 }
 
-/// The embedded generators of the host bindings, on a Node process of
-/// their own.
-///
-/// # Panics
-/// As [`embedded`].
+pub fn packages() -> Result<Box<dyn Front>, String> {
+    static STAGE: Runner = Runner(Program::Packages, OnceLock::new());
+    STAGE.tool()
+}
+
 #[must_use]
 pub fn host_abi() -> HostAbi {
-    static STAGE: OnceLock<NodeStages> = OnceLock::new();
-    let stages = STAGE.get_or_init(|| start_on(Program::HostAbi, crate::HOST_ABI));
-    HostAbi::new(
-        stages
-            .tool(Program::HostAbi)
-            .unwrap_or_else(|why| panic!("{why}")),
-    )
+    static STAGE: Runner = Runner(Program::HostAbi, OnceLock::new());
+    HostAbi::new(STAGE.tool().unwrap_or_else(|why| panic!("{why}")))
 }
 
-fn start_on(program: Program, module: &[u8]) -> NodeStages {
-    runner(program, module).unwrap_or_else(|why| panic!("{why}"))
-}
-
-/// The files that the ABI model's program writes for `sources`, each a path
-/// and its text (`selfhost/src/bin/abi_model_stage.hd`).
-///
-/// # Errors
-/// The host call table does not fit the sources.
-///
-/// # Panics
-/// As [`embedded`], or the program gives something else.
 pub fn abi_model(sources: &[(String, String)]) -> Result<Vec<(String, String)>, String> {
     let mut job = Vec::new();
     number(&mut job, sources.len());
@@ -128,10 +75,11 @@ pub fn abi_model(sources: &[(String, String)]) -> Result<Vec<(String, String)>, 
         block(&mut job, path.as_bytes());
         block(&mut job, text.as_bytes());
     }
-    let stages = start_on(Program::AbiModel, crate::ABI_MODEL);
-    let answered = answer(&mut *stages.tool(Program::AbiModel)?, job, &mut |_| {
-        Vec::new()
-    })?;
+    let answered = answer(
+        &mut *start(&[Program::AbiModel])?.tool(Program::AbiModel)?,
+        job,
+        &mut |_| Vec::new(),
+    )?;
     let mut rest = &answered[..];
     let count = length(&mut rest);
     let mut text = || {
@@ -143,52 +91,34 @@ pub fn abi_model(sources: &[(String, String)]) -> Result<Vec<(String, String)>, 
     Ok((0..count).map(|_| (text(), text())).collect())
 }
 
-/// The text of the body whose wire form is `body`
-/// (`selfhost/src/bin/tir_view_stage.hd`). `fields` answers what the program
-/// asks: the names and types of the fields that the text wants.
-///
-/// # Errors
-/// The body or an answer does not read.
 pub fn tir_view(body: Vec<u8>, fields: &mut dyn FnMut(&[u8]) -> Vec<u8>) -> Result<String, String> {
-    static STAGE: OnceLock<Result<NodeStages, String>> = OnceLock::new();
-    let stages = STAGE
-        .get_or_init(|| runner(Program::TirView, crate::TIR_VIEW))
-        .as_ref()
-        .map_err(Clone::clone)?;
-    let text = answer(&mut *stages.tool(Program::TirView)?, body, fields)?;
-    String::from_utf8(text).map_err(|e| e.to_string())
+    static STAGE: Runner = Runner(Program::TirView, OnceLock::new());
+    String::from_utf8(STAGE.run(body, fields)?).map_err(|e| e.to_string())
 }
 
-/// The runner of the stage cases (`selfhost/src/bin/cases_stage.hd`).
-pub static CASES: Runner = Runner(Program::Cases, crate::CASES, OnceLock::new());
+pub static CASES: Runner = Runner(Program::Cases, OnceLock::new());
+pub static CONFORMANCE: Runner = Runner(Program::Conformance, OnceLock::new());
 
-/// The runner of the conformance suite
-/// (`selfhost/src/bin/conformance_stage.hd`).
-pub static CONFORMANCE: Runner = Runner(Program::Conformance, crate::CONFORMANCE, OnceLock::new());
-
-/// A program that runs a suite of tests, whose jobs and answers are JSON.
-pub struct Runner(Program, &'static [u8], OnceLock<Result<NodeStages, String>>);
+pub struct Runner(Program, OnceLock<Result<NodeStages, String>>);
 
 impl Runner {
-    /// The program's answer to `job`, with `serve` for what it asks. Each job
-    /// has an instance of its own, so jobs run beside each other, a Node
-    /// process for each.
-    ///
-    /// # Errors
-    /// The program failed.
+    fn tool(&self) -> Result<Box<dyn Front>, String> {
+        self.1
+            .get_or_init(|| start(&[self.0]))
+            .as_ref()
+            .map_err(Clone::clone)?
+            .tool(self.0)
+    }
+
     pub fn run(
         &self,
         job: Vec<u8>,
         serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
     ) -> Result<Vec<u8>, String> {
-        let stages = (self.2.get_or_init(|| runner(self.0, self.1)))
-            .as_ref()
-            .map_err(Clone::clone)?;
-        answer(&mut *stages.tool(self.0)?, job, serve)
+        answer(&mut *self.tool()?, job, serve)
     }
 }
 
-/// The next length of the program's answer: seven bits a byte, low first.
 fn length(rest: &mut &[u8]) -> usize {
     let (mut value, mut shift) = (0, 0);
     loop {
@@ -202,47 +132,20 @@ fn length(rest: &mut &[u8]) -> usize {
     }
 }
 
-/// The answer to `job`, one of the page's editor's
-/// (`selfhost/src/bin/edit_stage.hd`), from an instance of its own, with `serve`
-/// for what it asks.
-///
-/// # Errors
-/// The build holds no such stage, or it failed.
 pub fn editor(
     job: Vec<u8>,
     serve: &mut (dyn FnMut(&[u8]) -> Vec<u8> + '_),
 ) -> Result<Vec<u8>, String> {
-    static STAGE: OnceLock<Result<NodeStages, String>> = OnceLock::new();
-    let stages = STAGE
-        .get_or_init(|| runner(Program::Edit, crate::EDIT))
-        .as_ref()
-        .map_err(Clone::clone)?;
-    let [answer, ..] = stages.tool(Program::Edit)?.run(job, serve)?;
+    static STAGE: Runner = Runner(Program::Edit, OnceLock::new());
+    let [answer, ..] = STAGE.tool()?.run(job, serve)?;
     answer.ok_or("the stage gave no answer".to_owned())
 }
 
-/// Writes the module of `program` where every test process finds it, and
-/// gives its file and its folder.
-fn written(program: Program, wasm: &[u8]) -> Result<(PathBuf, PathBuf), String> {
-    let key = hd_base::hash128(wasm);
-    // Every test process shares the files, which their bytes name.
-    let dir = std::env::temp_dir().join("hd-test-stages");
-    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let module = dir.join(format!("{}-{:032x}.wasm", program.name(), key.0));
-    if !module.is_file() {
-        publish(&module, wasm)?;
-    }
-    Ok((module, dir))
-}
-
 static TEXTS: Texts = Texts::new(|| {
-    static STAGE: OnceLock<Result<NodeStages, String>> = OnceLock::new();
-    let stage = STAGE.get_or_init(|| runner(Program::Lex, crate::LEX));
-    stage.as_ref().map_err(Clone::clone)?.tool(Program::Lex)
+    static STAGE: Runner = Runner(Program::Lex, OnceLock::new());
+    STAGE.tool()
 });
 
-/// Gives `hd_base::syntax` the embedded `lex` stage, in a test whose subject calls
-/// it.
 pub fn install_lexer() {
     hd_base::syntax::install_lexer(hd_base::syntax::Lexer {
         modules: |job, ask| TEXTS.modules(job, ask),

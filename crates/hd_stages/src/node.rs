@@ -3,12 +3,12 @@
 //! stages on it ([`NodeStages`]).
 
 use std::ffi::OsStr;
-use std::path::Path;
 use std::process::Command;
 
 mod job;
 mod stages;
 
+pub use crate::publish;
 pub use job::{NodeChild, spawn};
 pub use stages::{NodeStages, keep_host};
 
@@ -92,31 +92,3 @@ fn node_stack_raised() -> bool {
 /// The test host's exit status when `node` is older than [`NODE_ENGINE`]
 /// (`host/test.ts`).
 pub const OLD_NODE: i32 = 78;
-
-/// Publish a new file: running native images keep their existing mapping.
-///
-/// # Errors
-/// The file cannot be written.
-pub fn publish(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    use std::io::Write as _;
-    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let serial = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_err(|e| e.to_string())?
-        .as_nanos();
-    let temp = path.with_extension(format!("pending-{}-{nanos}-{serial}", std::process::id()));
-    let result = (|| {
-        let mut file = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temp)?;
-        file.write_all(bytes)?;
-        drop(file);
-        std::fs::rename(&temp, path)
-    })();
-    if result.is_err() {
-        let _ = std::fs::remove_file(&temp);
-    }
-    result.map_err(|e| format!("{}: {e}", path.display()))
-}

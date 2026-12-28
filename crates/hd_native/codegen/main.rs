@@ -10,6 +10,7 @@
 //! cost: ten processor minutes for a build of all the stages. Under a compiler
 //! cache, as CI has one, that of the stages that changed.
 
+use std::fmt::Write as _;
 use std::hash::Hasher as _;
 
 mod compile;
@@ -57,21 +58,64 @@ fn linked(out: &str) -> u64 {
     hash.finish()
 }
 
+fn stage_path(stage: &str) -> std::path::PathBuf {
+    let file = format!("{stage}.wasm");
+    ["DEP_HD_STAGES_DIR", "DEP_HD_STAGES_CODE_DIR"]
+        .into_iter()
+        .filter_map(|v| {
+            std::env::var(v)
+                .ok()
+                .map(|d| std::path::Path::new(&d).join(&file))
+        })
+        .find(|p| p.is_file())
+        .unwrap_or_else(|| {
+            std::path::PathBuf::from(variable("CARGO_MANIFEST_DIR"))
+                .join("../../target/stages")
+                .join(file)
+        })
+}
+
 fn main() {
     println!("cargo::rerun-if-changed=codegen");
+    println!("cargo::rerun-if-env-changed=HD_NATIVE_STAGES");
     println!("cargo::rustc-check-cfg=cfg(native)");
     let level = variable("OPT_LEVEL");
-    if level == "0" || std::env::var_os("CARGO_CFG_DEBUG_ASSERTIONS").is_some() {
+    if level == "0"
+        || std::env::var_os("CARGO_CFG_DEBUG_ASSERTIONS").is_some()
+        || std::env::var("HD_NATIVE_STAGES").as_deref() == Ok("0")
+    {
         return;
     }
-    let stages = STAGES.map(|(stage, parts)| {
-        let module = variable(&format!("DEP_HD_STAGES_{}", stage.to_uppercase()));
-        println!("cargo::rerun-if-changed={module}");
-        let wasm = std::fs::read(&module).unwrap_or_else(|why| panic!("{module}: {why}"));
+    let mut hashes = String::from(
+        "pub(crate) fn stage_hash(made: super::Made) -> hd_base::Hash128 { match made {\n",
+    );
+    let variants = ["Front", "Opt", "Code", "HostAbi", "Cache"];
+    let stages: [(&str, _); STAGES.len()] = std::array::from_fn(|i| {
+        let (stage, parts) = STAGES[i];
+        let module = stage_path(stage);
+        println!("cargo::rerun-if-changed={}", module.display());
+        let wasm = std::fs::read(&module).unwrap_or_else(|why| {
+            panic!(
+                "{}: {why}\nin a checkout, run: bash scripts/build-stages.sh",
+                module.display()
+            )
+        });
+        let _ = writeln!(
+            hashes,
+            "    super::Made::{} => hd_base::Hash128(0x{:032x}),",
+            variants[i],
+            hd_base::hash128(&wasm).0
+        );
         let sources = translate::translate(stage, &wasm, parts)
             .unwrap_or_else(|why| panic!("hd's {stage} stage has no Rust form: {why}"));
         (stage, sources)
     });
+    hashes.push_str("} }\n");
+    std::fs::write(
+        std::path::Path::new(&variable("OUT_DIR")).join("stage_hashes.rs"),
+        hashes,
+    )
+    .expect("write stage_hashes.rs");
     let mut flags = vec![
         format!("--target={}", variable("TARGET")),
         format!("-Copt-level={level}"),

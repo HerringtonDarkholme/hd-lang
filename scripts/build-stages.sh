@@ -58,15 +58,25 @@ build() {
     (cd "$root" && "$hd" --engine wasmtime "$module" -- "target/stages/.$made" $(cat "$package.texts"))
     module="$out/.$made"
   fi
-  # The record last: a run that stops between the two builds again.
-  mv "$module" "$out/$made"
+  # Unchanged `.files` outputs keep their mtime so `hd_driver` and `hd_testkit`
+  # build scripts do not rerun on unrelated `selfhost/` edits.
+  if [[ "$made" == *.files && -f "$out/$made" ]] && cmp -s "$module" "$out/$made"; then
+    rm -f "$module"
+  else
+    # Atomic rename within `target/stages`; `hd-stages.manifest` moves last.
+    mv "$module" "$out/$made"
+  fi
   mv "$record" "$out/$name.inputs"
 }
 
 stale=
+manifest_files=
 while read -r name inputs; do
   [[ "$name" == *: ]] || continue
   name="${name%:}"
+  if [[ "$inputs" != *" of "* && "$name" != page ]]; then
+    manifest_files+="$name.wasm"$'\n'
+  fi
   [[ "$name" != "$without" ]] || continue
   made="$name.wasm" texts=
   if [[ "$inputs" == *" of "* ]]; then
@@ -107,7 +117,7 @@ while read -r name inputs; do
   # Names alone, since the path of the checkout may hold a space.
   stale+="$(($(wc -c < "$record"))) $name ${package##*/} ${record##*/}"$'\n'
 done < <(tr -d '\r' < STAGES)
-[[ -n "$stale" ]] || exit 0
+[[ -n "$stale" || ! -f "$out/hd-stages.manifest" ]] || exit 0
 
 hd="$(bash "$root/scripts/stage0.sh")"
 cores="${HD_JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}"
@@ -117,5 +127,37 @@ export -f build
 # The largest first, so that none of them starts last and runs alone. When one
 # fails, the others still finish, and xargs gives the failure.
 # shellcheck disable=SC2016 # the inner shell reads its own arguments
-printf '%s' "$stale" | sort -rn | cut -d' ' -f2- |
-  xargs -P "$at_once" -n 3 bash -c 'build "$@"' build-stages.sh
+if [[ -n "$stale" ]]; then
+  printf '%s' "$stale" | sort -rn | cut -d' ' -f2- |
+    xargs -P "$at_once" -n 3 bash -c 'build "$@"' build-stages.sh
+fi
+
+# Build the tiny manifest writer once (cached in target/stages/build/) and
+# atomically rename `hd-stages.manifest` last, after every `.wasm` is in place.
+manifest_bin="$out/build/stages_manifest.wasm"
+manifest_inputs="hd.toml provider.ts src/bin/stages_manifest.hd src/host.hd src/hash/mod.hd src/hash/xxh3.hd"
+manifest_rec="$(mktemp "$out/.stages_manifest-XXXXXX")"
+# shellcheck disable=SC2086 # fixed input list
+record "" STAGE0 $manifest_inputs > "$manifest_rec"
+if [[ ! -f "$manifest_bin" ]] || ! cmp -s "$manifest_rec" "$out/build/stages_manifest.inputs"; then
+  manifest_pkg="$out/build/stages_manifest"
+  rm -rf "${manifest_pkg:?}/src"
+  mkdir -p "$manifest_pkg"
+  # shellcheck disable=SC2086
+  tar -cf - $manifest_inputs | tar -xf - -C "$manifest_pkg"
+  awk '/^\[/ { skip = /^\[\[executable\]\]/ } !skip' hd.toml > "$manifest_pkg/hd.toml"
+  (cd "$manifest_pkg" && "$hd" build --release --engine node --format wasm src/bin/stages_manifest.hd)
+  mv "$manifest_pkg/build/release/files/stages_manifest.wasm" "$manifest_bin"
+  mv "$manifest_rec" "$out/build/stages_manifest.inputs"
+else
+  rm -f "$manifest_rec"
+fi
+sorted_manifest="$(printf '%s' "$manifest_files" | LC_ALL=C sort)"
+manifest_tmp="$(mktemp "$out/.hd-stages.manifest-XXXXXX")"
+# shellcheck disable=SC2086 # stage names have no whitespace
+"$hd" --engine wasmtime "$manifest_bin" -- "$manifest_tmp" "$out" $sorted_manifest
+if [[ -f "$out/hd-stages.manifest" ]] && cmp -s "$manifest_tmp" "$out/hd-stages.manifest"; then
+  rm -f "$manifest_tmp"
+else
+  mv "$manifest_tmp" "$out/hd-stages.manifest"
+fi

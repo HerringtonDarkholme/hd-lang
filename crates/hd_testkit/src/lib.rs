@@ -32,8 +32,13 @@ pub mod runner;
 pub mod stages;
 mod stdlib;
 pub use flight::{FlightRun, SingleFlight};
-pub use hd_stages::host_binding;
 pub use hd_stages::testing::install_lexer;
+
+// `host_binding!`, written by `selfhost/src/bin/bindings_files.hd`.
+include!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../target/stages/bindings.files"
+));
 pub use jobs::{
     BenchmarkCase, benchmark_cases, benchmark_files, benchmark_sources, demote_module_doc,
     std_archive,

@@ -33,23 +33,10 @@ pub(crate) fn worker_stack(_level: hd_driver::OptLevel) -> usize {
 pub(crate) fn native_key(_epochs: bool) -> Result<hd_base::Hash128, String> {
     missing()
 }
-pub(crate) fn precompile_stage(_wasm: &[u8], _metered: bool) -> Result<Vec<u8>, String> {
-    missing()
-}
-pub(crate) fn stage_key(_metered: bool) -> Result<hd_base::Hash128, String> {
-    missing()
-}
 pub(crate) fn precompile_reusing(
     _wasm: &[u8],
     _out: &std::path::Path,
     _epochs: bool,
 ) -> Result<Vec<u8>, String> {
     missing()
-}
-
-pub(crate) fn stage_runner(
-    _images: Vec<(hd_stages::Program, crate::selfhost::Image)>,
-    _unusable: fn(&str),
-) -> std::sync::Arc<dyn hd_driver::selfhost::StageRunner> {
-    unreachable!("ruled out: without Wasmtime the stages run on Node")
 }

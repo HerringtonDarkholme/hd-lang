@@ -216,6 +216,7 @@ jobs:
             target/stages/*.wasm
             target/stages/*.files
             target/stages/*.inputs
+            target/stages/hd-stages.manifest
 
       # What stage0 compiled for them, 380 MB: with it, an edit of a module
       # that every stage has takes 60 s where all of them take 181 s (a
@@ -596,7 +597,7 @@ jobs:
           # test manifest and HD_STD fixture used by scripts/ci-tests.sh.
           conformance=$(awk -F'\t' '$1 == "crates/hd_driver" && $2 == "conformance" { print $3 }' target/ci-tests.tsv)
           test -x "$conformance"
-          tar -cf - "$conformance" target/ci-tests.tsv target/tools/lib/std | zstd -T0 -3 --long=27 -q -o target/conformance.tar.zst
+          tar -cf - "$conformance" target/ci-tests.tsv target/tools/lib/std target/stages/hd-stages.manifest target/stages/*.wasm | zstd -T0 -3 --long=27 -q -o target/conformance.tar.zst
 
       - name: Store the build
         uses: actions/upload-artifact@v7
@@ -678,7 +679,7 @@ jobs:
       - name: Make the stages' machine code
         id: images
         background: true
-        run: target/tools/hd --stage-images target/tools/lib/stages
+        run: HD_STAGES="$PWD/target/stages" target/tools/hd --stage-images target/tools/lib/stages
 
       - &pnpm
         name: Set up pnpm
@@ -1171,7 +1172,7 @@ jobs:
       - name: Make the stages' machine code that counts
         id: counted
         background: true
-        run: HD_WORK="$RUNNER_TEMP/images.json" target/tools/hd --stage-images target/tools/lib/stages
+        run: HD_STAGES="$PWD/target/stages" HD_WORK="$RUNNER_TEMP/images.json" target/tools/hd --stage-images target/tools/lib/stages
 
       - *pnpm
       - *node
@@ -1244,7 +1245,7 @@ jobs:
       - name: Make the stages' machine code
         id: images
         background: true
-        run: target/tools/hd --stage-images target/tools/lib/stages
+        run: HD_STAGES="$PWD/target/stages" target/tools/hd --stage-images target/tools/lib/stages
 
       - *pnpm
       - *node
@@ -1552,6 +1553,7 @@ jobs:
           export PATH="$PWD/target/release:$PATH"
           node scripts/bootstrap-tools-std.ts target/ci-host-build.json
           export HD_STD="$PWD/target/tools-bootstrap/lib/std"
+          export HD_STAGES="$PWD/target/stages"
           echo "$PWD/target/release" >> "$GITHUB_PATH"
           bash scripts/hd-tools.sh std-assets native target/ci-host-build.json target/release/lib/std
 
@@ -1590,6 +1592,8 @@ jobs:
             cut -f3 target/ci-build.tsv | sort -u
             echo target/ci-tests.tsv
             echo target/release/lib/std
+            echo target/stages/hd-stages.manifest
+            printf '%s\n' target/stages/*.wasm
             bash scripts/hd-tools.sh std-assets artifacts target/ci-host-build.json
           } | tr -d '\r' > target/ci-files.txt
 
@@ -1676,6 +1680,7 @@ jobs:
         env:
           HD: hd
           HD_STD: ${{ github.workspace }}/target/release/lib/std
+          HD_STAGES: ${{ github.workspace }}/target/stages
           FULL: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
           SHARED: >-
             repl:: lsp_job:: wat:: pipeline_tests::
@@ -1685,7 +1690,7 @@ jobs:
             durable_runs edit_script fifo host_traits http_server install
             instance_cache_edit launcher native_companion native_profile node_host_exit
             reproducible_build resource_limits run run_record same_size_edit selfhost
-            signals stat_manifest std_override test_env
+            signals stages_override stat_manifest std_override test_env
             wasmtime_engine
         run: |
           # Cargo prepends target/release to PATH for Windows DLL lookup.
@@ -1710,6 +1715,7 @@ jobs:
         env:
           HD: hd
           HD_STD: ${{ github.workspace }}/target/release/lib/std
+          HD_STAGES: ${{ github.workspace }}/target/stages
           FULL: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
         run: |
           if [ "$FULL" != true ]; then

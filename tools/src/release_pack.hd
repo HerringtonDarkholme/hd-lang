@@ -47,6 +47,7 @@ fn smoke!(
             .current_dir(directory)
             .env("PATH", "")
             .env_remove("HD_STD")
+            .env_remove("HD_STAGES")
             .env("HD_CACHE", string(directory.join("cache")))
             .run!()
             .map_err(fn(error): SmokeError.Process(error))
@@ -93,7 +94,21 @@ pub fn pack!(
     stages := bundle.join("lib/stages")
     if stat!(stages).map_err(fn(error): ToolError.Host("$error"))?.is_some():
         remove_dir_all!(stages).map_err(fn(error): ToolError.Host("$error"))?
-    _ := command!(root, string(bundle.join(binary)), ["--stage-images", string(stages)], 300s)?
+    let staged_out: Result[ProcessOutput, SmokeError] = apply!(timeout(300s, cleanup=2s)):
+        Command::new(string(bundle.join(binary)))
+            .args(["--stage-images", string(stages)])
+            .current_dir(root)
+            .env("HD_STAGES", string(root.join("target/stages")))
+            .run!()
+            .map_err(fn(error): SmokeError.Process(error))
+    staged_ran := staged_out.map_err(fn(error): ToolError.Host("$error"))?
+    eprint(staged_ran.stderr)
+    if staged_ran.status != 0:
+        return .Err(
+            .Host(
+                "Command failed: ${bundle.join(binary)} --stage-images $stages\n${staged_ran.stderr}",
+            ),
+        )
     copy!(root.join(".node-version"), bundle.join(".node-version"))
         .map_err(fn(error): ToolError.Host("$error"))?
     name := archive_name(target)
@@ -194,6 +209,11 @@ tests:
             assert_equal(call.current_dir, .Some(Path("/archive")))
             assert_equal(
                 call.env,
-                [("PATH", .Some("")), ("HD_STD", .None), ("HD_CACHE", .Some("/archive/cache"))],
+                [
+                    ("PATH", .Some("")),
+                    ("HD_STD", .None),
+                    ("HD_STAGES", .None),
+                    ("HD_CACHE", .Some("/archive/cache")),
+                ],
             )
             assert(!call.env_cleared)

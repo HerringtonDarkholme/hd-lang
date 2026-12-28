@@ -54,6 +54,8 @@ case "${1:-}" in
       echo target/ci-tests.tsv
       echo target/tools
       echo target/release/lib/std
+      echo target/stages/hd-stages.manifest
+      printf '%s\n' target/stages/*.wasm
       bash scripts/hd-tools.sh std-assets artifacts target/ci-build.json
     } > target/ci-files.txt
     touch "$ready"
