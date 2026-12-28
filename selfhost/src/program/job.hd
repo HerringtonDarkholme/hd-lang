@@ -98,11 +98,13 @@ use pkg.resolve.item.{CallAttrs, FnAttrs, FnSig, Generic, INLINE_ALWAYS, Item}
 use pkg.types.intern.{HIDDEN, NONE, Paths}
 use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, VOID, new_pool, I32, Pool}
 use pkg.types.wire.{
+    Deep,
     Reader,
     TableWriter,
     Tables,
     Told,
     Writer,
+    deep_alone,
     read_told,
     reader,
     table_telling,
@@ -622,7 +624,7 @@ impl Stage:
             (takes(&self.build, &made.body), copy)
         pool := &*self.build.pool
         paths := &*self.build.paths
-        if !tell_body(&made.body, pool, paths, self.build.told, out):
+        if !tell_body(&made.body, self.build.deep, pool, paths, out):
             return .Some(unwritable(&made.body, pool, paths))
         relies := match &made.exclusive:
             .Some((relies, _)) => relies
@@ -636,7 +638,7 @@ impl Stage:
         out.str(view)
         write_takes(plain, exclusive, out)
         match &made.exclusive:
-            .Some((_, copy)) if !tell_body(copy, pool, paths, self.build.told, out) =>
+            .Some((_, copy)) if !tell_body(copy, self.build.deep, pool, paths, out) =>
                 .Some(unwritable(copy, pool, paths))
             _ => .None
 
@@ -802,6 +804,7 @@ impl Stage:
                     build.pool,
                     build.paths,
                     build.told,
+                    build.deep,
                     fn(t): env.closure_repr(pool, t),
                     tables,
                     &mut out,
@@ -1070,7 +1073,7 @@ impl Stage:
                         why := self.component([input], false, [alone.code], &mut out)
                         return if why.is_empty(): out.bytes else: flagged(DECLINED, why)
                     .None => pass
-                if !tell_body(&body, pool, paths, self.build.told, &mut out):
+                if !tell_body(&body, self.build.deep, pool, paths, &mut out):
                     what := unwritable(&body, pool, paths)
                     return flagged(DECLINED, "a body with no wire form: $what")
                 out.bytes
@@ -1120,6 +1123,7 @@ struct Talk:
     sections: *mut Map[u32, List[u8]]
     # The item that the running question is about.
     asking: *mut u32
+    deep: *mut Deep
 
 impl Talk:
     # Ends `tables` into `w`.
@@ -1131,8 +1135,7 @@ impl Talk:
     fn read_body(&self, r: &mut Reader) -> Body:
         let mut pool = self.pool
         let mut paths = self.paths
-        let mut told = self.told
-        read_told_body(r, &mut *pool, &mut *paths, &mut *told).unwrap()
+        read_told_body(r, self.deep, &mut *pool, &mut *paths).unwrap()
 
     # Whether tables read.
     fn reads(&self, r: &mut Reader) -> bool:
@@ -1142,13 +1145,14 @@ impl Talk:
         read_told(r, &mut *pool, &mut *paths, &mut *told).is_some()
 
     fn body(&self, body: &Body, w: &mut Writer) -> void:
-        assert(tell_body(body, &*self.pool, &*self.paths, self.told, w))
+        assert(tell_body(body, self.deep, &*self.pool, &*self.paths, w))
 
 fn talk() -> Talk:
     Talk {
         pool: box(new_pool()),
         paths: box(Paths::new()),
         told: box(Told::new()),
+        deep: deep_alone(),
         jobs: box({}),
         sections: box({}),
         asking: box(NONE),
@@ -1400,7 +1404,7 @@ fn instance_job(talk: &Talk, caller: &Body, owned: &List[u8]) -> List[u8]:
     w.bytes
 
 # The job that owns `bodies`, which have no type arguments, none an entry.
-fn own_job(talk: &Talk, bodies: &List[Body]) -> List[u8]:
+fn own_job(talk: &Talk, bodies: &List[Body], args: u32 = EMPTY_LIST) -> List[u8]:
     let mut w = writer()
     w.u8(OWN)
     w.u8(if bodies.len() > 1: 1 else: 0)
@@ -1410,9 +1414,9 @@ fn own_job(talk: &Talk, bodies: &List[Body]) -> List[u8]:
         w.u8(0)
         talk.body(body, &mut w)
         let mut tables = table_telling(talk.told)
-        args := tables.list(&*talk.pool, &*talk.paths, EMPTY_LIST).unwrap()
+        row := tables.list(&*talk.pool, &*talk.paths, args).unwrap()
         talk.tell(&tables, &mut w)
-        w.u32(args)
+        w.u32(row)
     w.bytes
 
 # An item that is a function which gives a pair of numbers.
@@ -1421,15 +1425,16 @@ fn paired_item(talk: &Talk) -> List[u8]:
     pair := pool.product(pool.list(&[u32(I32), u32(I32)]), NONE)
     one_function(talk, pair, CallAttrs {})
 
-# The job that owns a function of one parameter, of the type `t`.
-fn telling_job(talk: &Talk, t: u32) -> List[u8]:
+# The job that owns a function of one parameter, of the type `t`, for the type
+# arguments `args`.
+fn telling_job(talk: &Talk, t: u32, args: u32 = EMPTY_LIST) -> List[u8]:
     let mut pool = talk.pool
     let mut paths = talk.paths
     body := giving("g", &mut *pool, &mut *paths, fn(b) -> u32:
         _ := b.local(t, 0, L_PARAM, 0)
         b.const_value(u32(I32), 7)
     )
-    own_job(talk, &[body])
+    own_job(talk, &[body], args=args)
 
 # What a job that made something gives after what it read, and that.
 fn made_by(stage: &Stage, job: List[u8]) -> (Reader, List[u8]):
@@ -1576,7 +1581,6 @@ tests:
             talk := talk()
             let mut pool = talk.pool
             let mut paths = talk.paths
-            let mut told = talk.told
             list := paths.item("std", "list", "List")
             # Only an instance is scanned, and a scan's record is an entry of the
             # store: it names its types in full.
@@ -1594,8 +1598,6 @@ tests:
                 let (mut r, _) = result(made)
                 assert_equal((r.u8(), r.u8()), (MADE, DONE))
                 _ := talk.read_body(&mut r)
-            # The leaf, then a level each.
-            assert_equal(talk.told.len(), depth + 1)
             sent.push(bytes)
         assert(sent[1] < 5 * sent[0], "${debug(sent)}")
 
@@ -1661,9 +1663,11 @@ tests:
         let mut pool = table.talk.pool
         ints := pool.list(&[u32(I32)])
         pair := pool.intern_ty(&.Adt(.Sum, ints))
-        # Its type is told in a job the stage never takes.
-        _ := telling_job(&table.talk, pair)
-        let (mut late, _) = result(stage.run(telling_job(&table.talk, pair)))
+        # The instance's argument is told in a job the stage never takes. A
+        # body's own types come with it, so only what is beside one is lost.
+        args := pool.list(&[pair])
+        _ := telling_job(&table.talk, pair, args=args)
+        let (mut late, _) = result(stage.run(telling_job(&table.talk, pair, args=args)))
         assert_equal(late.u8(), FAILED)
 
     it("gives what an answer read with each job that used it, kept or new"):

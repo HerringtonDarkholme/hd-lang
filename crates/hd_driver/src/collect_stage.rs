@@ -366,7 +366,7 @@ impl Env<'_> {
                 match self.inlined_instance((t.def(r.u32())?, t.list(r.u32())?)) {
                     Ok(expanded) => {
                         if let Some(expanded) = opt(expanded, w) {
-                            self.tell_body(&expanded.body, w);
+                            w.body(self.run, &expanded.body);
                         }
                     }
                     Err(error) => Self::give_error(error, given, w),
@@ -381,21 +381,22 @@ impl Env<'_> {
             }
             "c_written" => {
                 let node = (t.def(r.u32())?, t.list(r.u32())?);
-                let (reader, wire) = (r.u8(), r.blob());
+                let reader = r.u8();
+                self.run.learn_deep(r, w.told)?;
+                let wire = r.blob();
                 self.give_written(node, reader, wire, given, w)
             }
             "c_store" => {
                 let place = given.places.get(r.u32() as usize)?;
                 let reads = self.p.copies.reads(r.blob());
+                self.run.learn_deep(r, w.told)?;
                 let (wire, scans) = (r.blob(), r.blob());
                 let body = self.store_written(place, reads, wire, scans)?;
                 w.u32(given.hold(Arc::new(body)));
                 Some(())
             }
-            "c_closure" => {
-                if let Some(repr) = opt(self.closure_tuple(t.ty(r.u32())?), w) {
-                    self.write_ty(repr, w);
-                }
+            "c_owned" => {
+                w.outline(self.run, self.owned_body(t.def(r.u32())?));
                 Some(())
             }
             _ => None,
@@ -430,7 +431,7 @@ impl Env<'_> {
         if known {
             return Some(());
         }
-        self.tell_body(self.run.kept_body(self.p, &body)?, w);
+        w.body(self.run, self.run.kept_body(self.p, &body)?);
         Some(())
     }
 
@@ -458,7 +459,7 @@ impl Env<'_> {
     fn give_body(&self, number: u32, body: &Body, w: &mut Message<'_>) {
         lock(&self.run.counters).collected_bodies += 1;
         w.u32(number);
-        self.tell_body(body, w);
+        w.body(self.run, body);
     }
 
     /// Owns `nodes` all at once, so that independent ones are owned on every

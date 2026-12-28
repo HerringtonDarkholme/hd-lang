@@ -17,7 +17,7 @@ use std.cmp.{max, min}
 use std.mem.replace
 use std.testing.{assert, assert_equal}
 use pkg.hash.xxh3.{Hash128, xxh3_128}
-use pkg.tir.body_ids.{BodyIds, constants, outline}
+use pkg.tir.body_ids.{BodyIds, Outline, constants, outline}
 use pkg.tir.body.{
     BARE_LOCAL,
     Body,
@@ -58,15 +58,19 @@ use pkg.types.bytes_out.{BytesOut, bytes_out}
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.{EMPTY_LIST, Pool, VOID, new_pool}
 use pkg.types.wire.{
+    Deep,
     Reader,
     TableWriter,
     Tables,
     Writer,
+    learn_rows,
+    read_sharing,
     read_tables,
     reader,
     Told,
     table_telling,
     table_writer,
+    tell_rows,
     writer,
 }
 
@@ -751,43 +755,49 @@ pub fn unwritable(b: &Body, pool: &Pool, paths: &Paths) -> string:
 ## Encodes a body, with only the `extra` records it reaches; `.None` for a
 ## body whose records or types have no wire form.
 pub fn write_body(b: &Body, pool: &Pool, paths: &Paths) -> List[u8]?:
-    write_body_knowing(b, pool, paths, &[])
+    write_whole(b, .Packed, .None, pool, paths)
 
-## [`write_body`] with the types the entry's key pins, `known`: the body
-## refers to one by its position there, without writing its table again.
-pub fn write_body_knowing(b: &Body, pool: &Pool, paths: &Paths, known: &List[u32]) -> List[u8]?:
-    let mut t = table_writer()
-    t.knowing(known)
-    write_body_with(b, pool, paths, &mut t)
+## [`write_body`] for a program that shares deep types, which the bytes name by
+## hash (`pkg.types.wire.Deep`), and whose rows the caller tells.
+pub fn write_sharing(b: &Body, deep: *mut Deep, pool: &Pool, paths: &Paths) -> List[u8]?:
+    write_whole(b, .Packed, .Some(deep), pool, paths)
 
 # A stored body starts with two words: how many bytes after them its hash
 # covers, and after how many its block starts.
 let HEADER: usize = 8
 
+# Where a block has its instance mark, and the bit of it that says that the
+# tables name a deep type by hash, whose rows the driver then looks for.
+let INSTANCE_AT: usize = 3
+let NAMES_DEEP: u8 = 2
+
 # An id word of a told body is its position times this, and its kind.
 let ID_KINDS: usize = 4
 
-## Writes a body of a talk ([`Told`]) as [`read_told_body`] reads it: how many
-## types the talk had told, the tables, then the body ([`put_body`]). `false`,
-## and nothing written, for a body with no wire form.
-pub fn tell_body(b: &Body, pool: &Pool, paths: &Paths, told: *mut Told, out: &mut Writer) -> bool:
-    let mut t = table_telling(told)
-    let mut body = writer()
-    if put_body(b, .Plain, pool, paths, &mut t, &mut body).is_none():
+## Writes a body of a talk, whose reader is [`read_body`] of its bytes: with its
+## own tables, so that the driver passes it on as it is. `false`, and nothing
+## written, for a body with no wire form.
+pub fn tell_body(b: &Body, deep: *mut Deep, pool: &Pool, paths: &Paths, out: &mut Writer) -> bool:
+    let .Some(bytes) = write_whole(b, .Plain, .Some(deep), pool, paths) else:
         return false
-    let mut told = told
-    t.tell(paths, &mut *told, out)
-    out.append(body.bytes)
+    tell_rows(deep, out)
+    out.blob(&bytes)
     true
 
-fn write_body_with(b: &Body, pool: &Pool, paths: &Paths, t: &mut TableWriter) -> List[u8]?:
+fn write_whole(b: &Body, form: Form, deep: (*mut Deep)?, pool: &Pool, paths: &Paths) -> List[u8]?:
+    let mut t = table_writer()
+    match deep:
+        .Some(deep) => t.sharing(deep)
+        .None => pass
     let mut body = writer()
-    let (from, hashed) = put_body(b, .Packed, pool, paths, t, &mut body)?
+    let (from, hashed) = put_body(b, form, pool, paths, &mut t, &mut body)?
+    if t.names_deep():
+        body.bytes[from + INSTANCE_AT] |= NAMES_DEEP
     let mut tables = writer()
     t.write(paths, &mut tables)
     # The hash ends before the locations, so moving a body in its file changes
     # node indices, not the body's hash. Then where the block starts, which
-    # spares its reader in the driver a walk of the tables.
+    # spares the driver a walk of the tables.
     let mut w = writer()
     w.len(tables.bytes.len() + hashed)
     w.len(tables.bytes.len() + from)
@@ -796,8 +806,8 @@ fn write_body_with(b: &Body, pool: &Pool, paths: &Paths, t: &mut TableWriter) ->
     .Some(w.bytes)
 
 # Writes `b` with its ids as rows of `t`: its lists of ids, then the block to the
-# end of `out`, with its length before it in a talk, whose bytes go on. Gives where the block and
-# its locations start; `.None` for a body with no wire form.
+# end of `out`. Gives where the block and its locations start; `.None` for a
+# body with no wire form.
 #
 # The columns are written first, which gives the ids their places in the
 # order that the columns come to them, whatever the tables hold already.
@@ -832,6 +842,7 @@ fn put_body(
     w.u8(if plain: 1 else: 0)
     w.u8(b.kind)
     w.u8(b.phase)
+    # A mark that it names a deep type by hash comes with it (`write_whole`).
     w.u8(if b.instance: 1 else: 0)
     w.u32(e.ids.def(b.item))
     # Where the locations start.
@@ -856,8 +867,6 @@ fn put_body(
     if ids.write(pool, paths, t, out).is_none():
         return .None
     block := w.done()
-    if plain:
-        out.len(block.len())
     from := out.bytes.len() - before
     out.append(block)
     .Some((from, from + hashed))
@@ -865,45 +874,50 @@ fn put_body(
 ## Decodes a body into this run's tables; `.None` when malformed, which a
 ## cache entry reads as a miss.
 pub fn read_body(bytes: List[u8], pool: &mut Pool, paths: &mut Paths) -> Body?:
-    read_body_knowing(bytes, pool, paths, &[])
-
-## Decodes [`write_body_knowing`]'s form with this run's types in key order.
-pub fn read_body_knowing(
-    bytes: List[u8],
-    pool: &mut Pool,
-    paths: &mut Paths,
-    known: &List[u32],
-) -> Body?:
     let mut r = reader(bytes)
     r.skip(HEADER)
-    t := read_tables(&mut r, pool, paths, known)?
-    ids := BodyIds::read(&mut r, &t)?
+    t := read_tables(&mut r, pool, paths, &[])?
+    read_whole(r, &t)
+
+## The body that [`tell_body`] told.
+pub fn read_told_body(r: &mut Reader, deep: *mut Deep, pool: &mut Pool, paths: &mut Paths) -> Body?:
+    learn_rows(deep, r)
+    read_shared(r.blob(), deep, pool, paths)
+
+## [`read_body`] of bytes that [`write_sharing`] gave.
+pub fn read_shared(bytes: List[u8], deep: *mut Deep, pool: &mut Pool, paths: &mut Paths) -> Body?:
+    let mut r = reader(bytes)
+    r.skip(HEADER)
+    t := read_sharing(&mut r, pool, paths, deep)?
+    read_whole(r, &t)
+
+# The body that `r` is at the lists of, whose tables are `t`.
+fn read_whole(r: Reader, t: &Tables) -> Body?:
+    let mut r = r
+    ids := BodyIds::read(&mut r, t)?
     end := r.pos() + r.left()
     read_block(&mut r, end, &ids)
 
-## Decodes a body whose rows are in `t`, the tables that several bodies share
-## (`hd_driver::tir::body::Body::put`). `.None` when it does not end at byte `end`.
-pub fn read_body_in(r: &mut Reader, end: usize, t: &Tables) -> Body?:
-    ids := BodyIds::read(r, t)?
-    size := usize(r.u32())
-    if !r.ok() || size > r.left():
-        return .None
-    b := read_block(r, r.pos() + size, &ids)?
-    if r.pos() == end: .Some(b) else: .None
-
-## Reads what the other side of a talk wrote for [`tell_body`]'s reader;
-## `.None` when it does not read, or `told` is not what its writer had.
-pub fn read_told_body(r: &mut Reader, pool: &mut Pool, paths: &mut Paths, told: &mut Told) -> Body?:
-    if usize(r.u32()) != told.len():
-        return .None
-    t := read_tables(r, pool, paths, told.types())?
-    ids := BodyIds::read(r, &t)?
-    size := usize(r.u32())
-    if !r.ok() || size > r.left():
-        return .None
-    b := read_block(r, r.pos() + size, &ids)?
-    told.learn(&t.made())
-    .Some(b)
+## What `bytes`, a body up to its columns (`hd_driver::tir::Body::outline`), says
+## to a reader that does not run it; `.None` when they are malformed.
+pub fn read_outline(
+    bytes: List[u8],
+    deep: *mut Deep,
+    pool: &mut Pool,
+    paths: &mut Paths,
+) -> Outline?:
+    let mut r = reader(bytes)
+    r.skip(HEADER)
+    t := read_sharing(&mut r, pool, paths, deep)?
+    ids := BodyIds::read(&mut r, &t)?
+    r.skip(1)
+    kind := r.u8()
+    # The phase, whether it is an instance's, its item, and where its locations
+    # start.
+    r.skip(10)
+    n := r.count()
+    seen := r.words(n)
+    if r.ok() && r.at_end(): .Some(Outline::new(kind, seen, ids)) else: .None
 
 # A body's block, which ends at byte `end`.
 fn read_block(r: &mut Reader, end: usize, ids: &BodyIds) -> Body?:
@@ -914,12 +928,12 @@ fn read_block(r: &mut Reader, end: usize, ids: &BodyIds) -> Body?:
         _ => return .None
     kind := r.u8()
     let (phase, instance) = (r.u8(), r.u8())
-    if usize(kind) >= KIND_NAMES.len() || phase > ELABORATED || instance > 1:
+    if usize(kind) >= KIND_NAMES.len() || phase > ELABORATED || instance > 3:
         return .None
     item := ids.def_at(r.u32())?
     # Where the locations start.
     nodes := from + usize(r.u32())
-    let mut b = Body { item, kind, phase, instance: instance == 1 }
+    let mut b = Body { item, kind, phase, instance: instance & 1 != 0 }
     plain := form == .Plain
     # The outline, which the driver reads, and the constants are there alone.
     n := usize(r.u32())
@@ -1138,6 +1152,8 @@ fn call_body(paths: &mut Paths, lead: usize) -> Body:
     b
 
 tests:
+    use pkg.types.wire.deep_alone
+
     it("packs a word in one, three or five bytes, and none past the end"):
         for (value, size) in [
             (0u32, 1usize),
@@ -1208,18 +1224,16 @@ tests:
         b.exit_tree = [(1, 2, 3)]
         want := write_body(&b, &pool, &paths).unwrap()
         let mut out = writer()
-        assert(tell_body(&b, &pool, &paths, box(Told::new()), &mut out))
-        out.u32(7)
-        let mut r = reader(out.bytes.clone())
-        let mut told = Told::new()
-        back := read_told_body(&mut r, &mut pool, &mut paths, &mut told).unwrap()
-        assert_equal(r.u32(), 7)
-        assert(r.ok() && r.at_end())
+        assert(tell_body(&b, deep_alone(), &pool, &paths, &mut out))
+        let mut told = reader(out.bytes)
+        # No type of it nests deep, so no row comes before it.
+        assert_equal(told.u32(), 0)
+        bytes := told.blob()
+        back := read_body(bytes.clone(), &mut pool, &mut paths).unwrap()
         assert_equal(&back.anchors, &b.anchors)
         assert_equal(write_body(&back, &pool, &paths).unwrap(), want)
-        for end in 0..out.bytes.len() - 4:
-            let mut cut = reader(out.bytes.slice(0, end))
-            assert(read_told_body(&mut cut, &mut pool, &mut paths, &mut Told::new()).is_none())
+        for end in 0..bytes.len():
+            assert(read_body(bytes.slice(0, end), &mut pool, &mut paths).is_none())
 
     it("hashes a body without its node indices"):
         let mut paths = Paths::new()

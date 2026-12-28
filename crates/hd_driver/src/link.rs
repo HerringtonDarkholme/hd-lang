@@ -14,17 +14,17 @@ use std::cell::RefCell;
 
 use crate::tir::{Body, BodyKind, SourceAt, u32_of};
 use hd_base::wire::{Reader, Writer};
-use hd_base::{Hash128, HashMap, Limit, NotImplemented, Stage, StageResult};
+use hd_base::{Hash128, HashMap, HashSet, Limit, NotImplemented, Stage, StageResult};
 use hd_cache::EntryKind;
 use hd_types::wire::{TableWriter, Told};
 
 use super::collect_stage::Rows;
-use super::collected::{Instance, Providers};
+use super::collected::Providers;
 use super::opt_answers::Question;
 use super::opt_stage::Message;
 use super::own::kept::{KeptBody, Named};
 use super::selfhost::{self, Asked, Crew, StageRunner, recording::Recording};
-use super::table_stage::{CalleeBody, OfLink};
+use super::table_stage::OfLink;
 use super::unit_decls::Decls;
 use super::{CacheSection, CollectOut, Env, Goal, ProgramTables, Run, lock, own, work};
 
@@ -120,10 +120,11 @@ impl Run<'_> {
             };
             #[cfg(feature = "testing")]
             {
+                use super::collected::Instance;
                 let names = self.names();
                 let bodies = || {
                     let bodies = c.collected.bodies(self, p).unwrap_or_default();
-                    let body = |of: &Instance| self.kept_body(p, bodies.get(of.body as usize)?.0);
+                    let body = |of: &Instance| self.kept_body(p, bodies.get(of.body as usize)?);
                     let of =
                         |of: &Instance| Some((format!("{}#0", names.path(of.item)), body(of)?));
                     c.collected.instances.iter().filter_map(of).collect()
@@ -175,7 +176,7 @@ mod flags {
 }
 
 /// The version of a request to the emitter (`pkg.emit.request`).
-const REQUEST_VERSION: u32 = 23;
+const REQUEST_VERSION: u32 = 24;
 
 /// What a question of the job is, in its last byte (`pkg.link.host`).
 const PARTS: u8 = 1;
@@ -215,9 +216,8 @@ struct Link<'r, 'a> {
     /// Which part it is of a test program that is split.
     chunk: usize,
     flags: u32,
-    /// The distinct bodies that the instances run, each with the first of
-    /// those.
-    bodies: Vec<(&'r KeptBody, &'r Instance)>,
+    /// The distinct bodies that the instances run.
+    bodies: Vec<&'r KeptBody>,
 }
 
 impl<'r, 'a> Link<'r, 'a> {
@@ -361,14 +361,14 @@ impl<'r, 'a> Link<'r, 'a> {
     fn write_bodies(&self, w: &mut Writer) {
         let stores = self.on(flags::STORES);
         let hashes = if stores {
-            crate::sched::par_map(&self.bodies, |&(body, first)| self.body_hash(body, first))
+            crate::sched::par_map(&self.bodies, |body| Self::body_hash(body))
         } else {
             self.bodies.iter().map(|_| None).collect()
         };
         let mut paths: Vec<Hash128> = Vec::new();
         let mut at = HashMap::default();
         w.len_of(&self.bodies);
-        for ((body, _), hash) in self.bodies.iter().zip(hashes) {
+        for (body, hash) in self.bodies.iter().zip(hashes) {
             w.u32(u32_of(body.len));
             w.u8(u8::from(body.kind == BodyKind::Fn));
             if !stores {
@@ -401,36 +401,26 @@ impl<'r, 'a> Link<'r, 'a> {
 
     /// The hash of everything `body` holds but its node indices
     /// (`crate::tir::body::tir_hash`), and every declaration it names, with its
-    /// ancestors; `first` is an instance that runs it. An owned form's comes with
-    /// the bytes the store holds or was given (`own::kept::Named`); a body the
-    /// link changed or generated is encoded.
-    fn body_hash<'b>(&self, body: &'b KeptBody, first: &Instance) -> Option<Cow<'b, Named>> {
-        let r = self.run;
-        let encoded = |body: &Body, known| {
-            let (bytes, _) = body.stored(r.tables(), r.pool.list_items(known));
-            Named::of(&bytes, known)
-        };
+    /// ancestors. An owned form's comes with the bytes the store holds or was
+    /// given (`own::kept::Named`); a body that the link generated has them made.
+    fn body_hash(body: &KeptBody) -> Option<Cow<'_, Named>> {
+        let encoded = |body: &Body| Named::of(&body.stored());
         let Some(named) = &body.named else {
-            let known = r.fingerprint_args(first.args);
-            return encoded(body.ready()?, known).map(Cow::Owned);
+            return encoded(body.ready()?).map(Cow::Owned);
         };
         debug_assert!(
-            (body.ready()).is_none_or(|b| encoded(b, named.known).as_ref() == Some(named)),
+            (body.ready()).is_none_or(|b| encoded(b).as_ref() == Some(named)),
             "an owned form's stored hash is not its encoding's"
         );
         Some(Cow::Borrowed(named))
     }
 
-    /// What the body of instance `row` says to its callers; `None` for one
-    /// with no body of its own, whose signature says it.
-    fn callee(&self, row: u32) -> Option<CalleeBody> {
+    /// The body of instance `row`; `None` for one with no body of
+    /// its own, whose signature says what its callers read.
+    fn callee(&self, row: u32) -> Option<&Body> {
         let of = self.c.collected.instances.get(row as usize)?;
-        let (body, _) = self.bodies.get(of.body as usize)?;
-        let body = self.run.kept_body(self.p, body)?;
-        Some(CalleeBody {
-            function: body.kind == BodyKind::Fn,
-            params: body.params().map(|(_, ty)| ty).collect(),
-        })
+        let body = self.bodies.get(of.body as usize)?;
+        self.run.kept_body(self.p, body)
     }
 
     /// The request to the emitter whose bodies are `bodies`, by number, and
@@ -445,16 +435,16 @@ impl<'r, 'a> Link<'r, 'a> {
         let shims = [run.known.retain_value, run.known.release_value].map(|d| tables.def(d));
         let bodies = bodies.as_chunks::<4>().0;
         let mut held = Writer::default();
-        held.len_of(bodies);
-        for number in bodies {
-            let at = u32::from_le_bytes(*number) as usize;
-            let &(body, _) = self.bodies.get(at).ok_or_else(another_form)?;
-            let body = (self.run.kept_body(self.p, body)).ok_or_else(another_form)?;
-            let from = held.bytes.len();
-            held.u32(0);
-            body.put(&mut tables, &mut held);
-            let size = u32_of(held.bytes.len() - from - 4);
-            held.bytes[from..from + 4].copy_from_slice(&size.to_le_bytes());
+        let of = |number: &[u8; 4]| {
+            let body = self.bodies.get(u32::from_le_bytes(*number) as usize)?;
+            run.kept_body(self.p, body)
+        };
+        let bodies: Option<Vec<&Body>> = bodies.iter().map(of).collect();
+        let bodies = bodies.ok_or_else(another_form)?;
+        run.tell_deep(bodies.iter().copied(), &mut HashSet::default(), &mut held);
+        held.len_of(&bodies);
+        for body in &bodies {
+            held.blob(body.bytes());
         }
         crate::wasm::work::link_bodies(bodies.len());
         let mut w = Writer::default();
@@ -654,8 +644,8 @@ struct Talk<'l> {
     of: OfLink<'l>,
 }
 
-/// What a callee's body says, by its row ([`Link::callee`]).
-type Callee<'l> = &'l dyn Fn(u32) -> Option<CalleeBody>;
+/// A callee's body, by its row ([`Link::callee`]).
+type Callee<'l> = &'l dyn Fn(u32) -> Option<&'l Body>;
 
 impl<'l> Talk<'l> {
     fn new(link: &'l Link<'_, '_>, callee: Callee<'l>, told: Told) -> Self {

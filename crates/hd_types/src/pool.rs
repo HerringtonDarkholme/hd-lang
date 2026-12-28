@@ -425,12 +425,6 @@ impl InternPool {
         Ty(self.intern(tag::ADT, &[Ty(0), Ty(def.raw()), Ty(TyList::EMPTY.0)]))
     }
 
-    /// `&mut inner`, or `*mut inner` when it is counted.
-    pub fn exclusive(&self, inner: Ty, counted: bool) -> Ty {
-        let tag = if counted { tag::CREF_MUT } else { tag::REF_MUT };
-        Ty(self.intern(tag, &[inner]))
-    }
-
     /// The declaration that `t`, a closure's type, is in, its number there and
     /// its type arguments; `None` for another type.
     #[must_use]

@@ -5,7 +5,7 @@
 
 use std::borrow::Cow;
 
-use hd_base::HashMap;
+use hd_base::{HashMap, HashSet};
 
 use crate::intern::{PathKind, PathTable, ShardedInterner};
 use hd_base::wire::{Reader, Writer};
@@ -58,6 +58,8 @@ pub struct TableWriter<'a> {
 pub struct Told {
     types: Vec<Ty>,
     at: HashMap<u32, u32>,
+    /// The deep types whose rows it was told, by hash.
+    pub deep: HashSet<Hash128>,
 }
 
 impl Told {
@@ -406,6 +408,30 @@ impl Tables {
                 *out.get(parent as usize)?
             };
             out.push(PathTable::child_hash(parent, kind, seg));
+        }
+        r.ok().then_some(out)
+    }
+
+    /// The hashes that the tables `r` starts at name types by, interning
+    /// nothing; `None` when they are cut short.
+    pub fn hashes(r: &mut Reader<'_>) -> Option<Vec<Hash128>> {
+        for _ in 0..r.count() {
+            r.u32();
+            r.u8();
+            r.blob();
+        }
+        for _ in 0..r.count() {
+            r.blob();
+        }
+        let mut out = Vec::new();
+        for _ in 0..r.count() {
+            let tag = r.u8();
+            let n = r.count();
+            if tag == tag::HASHED && n == 4 {
+                out.push(r.hash());
+            } else {
+                r.skip(n.checked_mul(4)?);
+            }
         }
         r.ok().then_some(out)
     }

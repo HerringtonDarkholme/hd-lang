@@ -380,14 +380,11 @@ fn the_engine_and_dev_keep_separate_std_instances() -> Result<(), String> {
             // A form follows its hash and what it was made from.
             let count = if optimized { sections.len() - 2 } else { 1 };
             for (_, wire) in sections.iter().skip(2).take(count) {
-                // Only inspect the item name. List's single type parameter
-                // needs a slot in dev, but its value lives in the key.
                 let tables = (&pool, &paths, &syms);
-                let known = &[hd_types::Ty::VOID];
-                let Some((body, _)) = hd_driver::tir::Body::read(wire, tables, known) else {
+                let Some(item) = hd_driver::tir::body::item(wire, tables) else {
                     continue;
                 };
-                let path = hd_base::PathId::from_raw(body.item.raw());
+                let path = hd_base::PathId::from_raw(item.raw());
                 reserve |= paths.segment(path) == "reserve_for";
             }
         }
@@ -455,4 +452,44 @@ fn a_closed_std_instance_survives_a_new_root_but_not_a_std_edit() -> Result<(), 
         fresh.counters.instances_owned.len()
     );
     Ok(())
+}
+
+/// A stored body names a deep type by the hash of its row, which has an entry
+/// of its own (`pkg.types.wire.Deep`). One whose row the store dropped is made
+/// again, and so is one that names an edited struct only below that level.
+#[test]
+fn a_body_that_names_a_deep_type_needs_its_row_and_its_structs() {
+    use hd_cache::EntryKind;
+    let files = |types: &str| {
+        let main = include_str!("programs/deep_type/main.hd");
+        vec![
+            ("types.hd".to_owned(), types.to_owned()),
+            ("main.hd".to_owned(), main.to_owned()),
+        ]
+    };
+    let store = hd_testkit::warm_std_store();
+    store.memory().drain_new();
+    let plain = files(include_str!("programs/deep_type/types.hd"));
+    let wider = files(include_str!("programs/deep_type/wider.hd"));
+    let cold = build(&store, &plain);
+    // The program's own entries would answer for all of its bodies.
+    let mut made = store.memory().drain_new();
+    made.retain(|(kind, _)| !matches!(kind, EntryKind::Link | EntryKind::Unit));
+    assert!(made.iter().any(|(kind, _)| *kind == EntryKind::Deep));
+    for with_rows in [true, false] {
+        let left = hd_testkit::warm_std_store();
+        for (kind, key) in &made {
+            if with_rows || *kind != EntryKind::Deep {
+                left.put(*kind, key, &store.get(*kind, key).expect("stored"));
+            }
+        }
+        let again = build(&left, &plain);
+        // The first body made again tells its rows, which others name too.
+        assert_eq!(again.counters.instances_owned.is_empty(), with_rows);
+        assert_eq!(again.wasm, cold.wasm);
+    }
+    let edited = build(&store, &wider);
+    let fresh = build(&hd_testkit::warm_std_store(), &wider);
+    assert_ne!(fresh.wasm, cold.wasm);
+    assert_eq!(edited.wasm, fresh.wasm);
 }

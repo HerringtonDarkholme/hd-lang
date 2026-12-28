@@ -34,16 +34,16 @@ use pkg.mono.subst.subst
 use pkg.program.build.Build
 use pkg.tables.cx.{Cx as Host, new_cx}
 use pkg.tables.host.step_leaf
-use pkg.tir.body.{Body, word}
-use pkg.tir.wire.read_body_in
+use pkg.tir.body.{Body, KIND_FN, word}
+use pkg.tir.wire.{read_outline, read_shared}
 use pkg.emit.sites.{Sites, no_sites, sites_of}
 use pkg.program.asker.Asker
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.{Pool, VOID}
-use pkg.types.wire.{Reader, Tables, read_tables, reader}
+use pkg.types.wire.{Reader, Tables, learn_rows, read_tables, reader}
 
 ## The version of the request this reads (`hd_driver::link`).
-pub let VERSION: u32 = 23
+pub let VERSION: u32 = 24
 
 ## The bits of a link's options word.
 pub let WASM64: u32 = 1
@@ -194,8 +194,8 @@ pub struct Link:
     # The request, and where each body's bytes lie in it: the first and the
     # one past the last, both 0 once the body is taken.
     request: Reader
-    bodies: List[(usize, usize)]
-    tables: Tables
+    # Where each body is, or `NONE` once it was taken.
+    bodies: List[usize]
     ## What the calls of the bodies it read do with counts and memory.
     pub sites: Sites
     pub callees: List[Callee]
@@ -275,7 +275,6 @@ impl Link:
             asking: .None,
             request: reader([]),
             bodies: [],
-            tables: Tables { paths: [], syms: [], rows: [], tags: [] },
             sites: no_sites(),
             callees: [],
             addressed: {},
@@ -374,11 +373,13 @@ impl Link:
     ## The body of position `at`; `.None` when its bytes are not one, or it
     ## was taken.
     pub fn take_body(&mut self, at: u32) -> Body?:
-        let (start, end) = replace(&mut self.bodies[usize(at)], (0, 0))
-        if end == 0:
+        start := replace(&mut self.bodies[usize(at)], usize(NONE))
+        if start == usize(NONE):
             return .None
         self.request.seek(start)
-        read_body_in(&mut self.request, end, &self.tables)
+        let (mut pool, mut paths) = (self.cx.pool, self.paths)
+        deep := self.asking?.build.deep
+        read_shared(self.request.blob(), deep, &mut *pool, &mut *paths)
 
     pub fn body_count(&self) -> u32:
         u32(self.bodies.len())
@@ -414,11 +415,6 @@ fn part(i: &mut In) -> Part?:
 
 fn nothing() -> Part:
     Part { row: NONE, body: .None, function: false }
-
-# What the driver says of a callee's body: it has none, one of some other
-# kind, or one of a function.
-let NO_BODY: u8 = 0
-let FUNCTION: u8 = 2
 
 # What an instance's calls and a type's hooks reach, on the way to a link:
 # each target once at its type arguments, since a row-polymorphic function is
@@ -458,10 +454,9 @@ impl Reached:
                 asked.push(*row)
             held.push(.Some(of))
         let mut r = reader([])
-        let mut tables = Tables { paths: [], syms: [], rows: [], tags: [] }
+        let (mut pool, mut paths) = (self.build.pool, self.build.paths)
         if !asked.is_empty():
             r = self.build.ask("e_callees", &self.build.tables(), &asked)._0
-            tables = self.build.read(&mut r)?
         let mut out: List[Callee] = List::with_capacity(held.len())
         for k in 0..held.len():
             c := &self.targets[k]
@@ -485,11 +480,13 @@ impl Reached:
                     let gives = false
                     if of.sub == .Body(0):
                         one.whole = true
-                        kind := r.u8()
-                        gives = kind == FUNCTION
-                        if kind != NO_BODY:
+                        learn_rows(self.build.deep, &mut r)
+                        bytes := r.blob()
+                        if !bytes.is_empty():
+                            body := read_outline(bytes, self.build.deep, &mut *pool, &mut *paths)?
+                            gives = body.kind == KIND_FN
                             one.bodied = true
-                            one.params = [for _ in 0..r.count() => tables.ty(r.u32())?]
+                            one.params = body.params()?
                     one.promoted = of.promoted
                     one.flags = self.flags(of, self.rows[k], c.item, gives)
                 .None => pass
@@ -801,11 +798,11 @@ pub fn read_link(asker: *mut dyn Asker, bytes: List[u8]) -> Link?:
     let (mut pool, mut paths) = (build.pool, build.paths)
     t := read_tables(&mut r, &mut *pool, &mut *paths, &[])?
     shim_items := [t.def(r.u32())?, t.def(r.u32())?]
-    let mut bodies: List[(usize, usize)] = []
+    learn_rows(build.deep, &mut r)
+    let mut bodies: List[usize] = []
     for _ in 0..r.count():
-        start := r.pos() + 4
+        bodies.push(r.pos())
         r.skip_blob()
-        bodies.push((start, r.pos()))
     # What the link writes (`pkg.link.units`), whose types are of its own
     # tables.
     of_shims := read_tables(&mut r, &mut *pool, &mut *paths, &[])?
@@ -931,7 +928,6 @@ pub fn read_link(asker: *mut dyn Asker, bytes: List[u8]) -> Link?:
             asking: .Some(asking),
             request: i.r,
             bodies,
-            tables: t,
             sites: sites_of(&asking.build, options & (ORIGINS | CHECKED) != 0),
             callees,
             addressed: replace(&mut starting.addressed, {}),

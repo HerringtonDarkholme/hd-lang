@@ -104,7 +104,7 @@ impl Env<'_> {
         }
         if let Some((body, hash)) = &copy.body {
             w.hash(*hash);
-            self.tell_body(body, w);
+            w.body(self.run, body);
         }
         Some(())
     }
@@ -136,7 +136,7 @@ impl Env<'_> {
             KEPT => None,
             READY | READER => {
                 let hash = r.hash();
-                Some((w.read_body(r, self.tables())?, hash))
+                Some((self.run.told_body(node.0, r, w.told)?, hash))
             }
             _ => return None,
         };

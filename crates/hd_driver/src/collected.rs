@@ -6,10 +6,9 @@
 
 use std::sync::Arc;
 
-use crate::tir::{Body, SourceAt};
+use crate::tir::SourceAt;
 use hd_base::wire::Reader;
 use hd_base::{DefId, Hash128, NodeIdx};
-use hd_types::TyList;
 use hd_types::wire::{Tables, Told};
 
 use super::own::kept::KeptBody;
@@ -17,7 +16,6 @@ use super::{Env, ProgramTables, Run};
 
 pub(super) struct Instance {
     pub(super) item: DefId,
-    pub(super) args: TyList,
     /// The first requesting user instruction on the instantiation path, or
     /// the declaration of a root. Std and generated edges inherit it.
     pub(super) origin: SourceAt,
@@ -65,20 +63,15 @@ pub(super) struct Collected {
 }
 
 impl Collected {
-    /// The distinct bodies that the instances run, by number, each with the
-    /// first that runs it; `None` where an item has none.
+    /// The distinct bodies that the instances run, by number; `None` where an item has none.
     pub(super) fn bodies<'a>(
         &'a self,
         run: &'a Run<'_>,
         p: &'a ProgramTables,
-    ) -> Option<Vec<(&'a KeptBody, &'a Instance)>> {
-        let one = |of: &'a Runs| {
-            let first = &self.instances[of.first];
-            let body = match &of.body {
-                Some(body) => body,
-                None => run.body_of(p, first.item)?,
-            };
-            Some((body, first))
+    ) -> Option<Vec<&'a KeptBody>> {
+        let one = |of: &'a Runs| match &of.body {
+            Some(body) => Some(&**body),
+            None => run.body_of(p, self.instances[of.first].item),
         };
         self.bodies.iter().map(one).collect()
     }
@@ -111,7 +104,6 @@ impl Env<'_> {
         let instance = |r: &mut Reader<'_>| {
             Some(Instance {
                 item: t.def(r.u32())?,
-                args: t.list(r.u32())?,
                 origin: source(r, &t)?,
                 body: r.u32(),
             })
@@ -141,7 +133,12 @@ impl Env<'_> {
         }
         // The bodies made there come last, in their order.
         for &k in &made {
-            bodies[k].body = Some(Arc::new(Body::read_told(r, self.tables(), told)?.into()));
+            bodies[k].body = Some(Arc::new(
+                (self
+                    .run
+                    .told_body(instances[bodies[k].first].item, r, told)?)
+                .into(),
+            ));
         }
         let out = Collected {
             file,

@@ -169,6 +169,10 @@ impl Reads {
 impl Run<'_> {
     /// `reads` as an entry holds them: in one order, each once. `None` for a
     /// query that was answered two ways, whose result is not stored.
+    #[cfg_attr(
+        not(feature = "testing"),
+        expect(clippy::unused_self, reason = "only the test hook reads the run")
+    )]
     pub(crate) fn kept_reads(&self, reads: &Reads) -> Option<Vec<u8>> {
         let mut rows: Vec<Row> = reads.0.as_chunks().0.to_vec();
         #[cfg(feature = "testing")]

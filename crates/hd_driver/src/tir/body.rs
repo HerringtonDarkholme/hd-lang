@@ -1,26 +1,23 @@
 //! A body as the driver has it: the bytes a stage wrote, which it stores and
 //! passes on and never decodes (`selfhost/src/tir/wire.hd` has the form).
 //!
-//! The bytes name each ID by its place in the body's own lists of IDs. The
-//! driver keeps those lists as run IDs, so passing a body on writes the
-//! lists as rows of the message's or the entry's tables and copies the rest.
-//! Before the columns the bytes hold what the driver asks of a body: its
+//! The bytes start with the tables of what they name, which the driver never
+//! reads. Before the columns they hold what the driver asks of a body: its
 //! outline (`pkg.tir.body_ids.outline`).
 //!
-//! Precedent: a linker reads an object file's symbol table and relocations
-//! and copies its sections; rustc moves a crate's encoded MIR as bytes and
-//! decodes a body where a pass reads it.
+//! Precedent: a linker copies a section without reading it; rustc moves a
+//! crate's encoded MIR as bytes and decodes a body where a pass reads it.
 //!
-//! Cost: a body read or written costs its lists and one copy of its bytes, or
-//! one pass over them for the store.
+//! Cost: a body read or written costs one copy of its bytes, or one pass over
+//! them for the store.
 
 use std::sync::Arc;
 
 use hd_base::wire::{Reader, Writer};
-use hd_base::{DefId, Hash128, NodeIdx, PathId, Symbol, hash128};
+use hd_base::{DefId, Hash128, NodeIdx, hash128};
+use hd_types::InternPool;
 use hd_types::intern::{PathTable, ShardedInterner};
-use hd_types::wire::{TableWriter, Tables, Told};
-use hd_types::{InternPool, Ty, TyList};
+use hd_types::wire::Tables;
 
 use crate::tir::pack::{pack, start, unpack};
 use crate::tir::{NONE, u32_of};
@@ -28,7 +25,7 @@ use crate::tir::{NONE, u32_of};
 /// A stored body starts with two words: how many bytes after them its hash
 /// covers, which is all but the locations, and after how many its block
 /// starts.
-const HEADER: usize = 8;
+pub(crate) const HEADER: usize = 8;
 
 /// What a body is the code of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -92,18 +89,11 @@ pub type Names<'a> = (&'a InternPool, &'a PathTable, &'a ShardedInterner);
 pub struct Body {
     pub item: DefId,
     pub kind: BodyKind,
-    ids: Arc<Ids>,
-    /// From the form's byte to the last location.
-    block: Arc<[u8]>,
-}
-
-/// The IDs a body names, each once.
-#[derive(Debug, Default)]
-struct Ids {
-    defs: Vec<DefId>,
-    syms: Vec<Symbol>,
-    types: Vec<Ty>,
-    lists: Vec<TyList>,
+    /// As a stage gives and takes it: the header, its tables, its lists of
+    /// IDs, then its block, no part of it packed.
+    wire: Arc<[u8]>,
+    /// Where the block starts.
+    block: usize,
 }
 
 /// Where the block has what the driver reads: the form's byte, the kind's, the
@@ -112,6 +102,7 @@ struct Ids {
 mod at {
     pub(super) const KIND: usize = 1;
     pub(super) const PHASE: usize = 2;
+    /// 1 for an instance's, and 2 where the tables name a deep type by hash.
     pub(super) const INSTANCE: usize = 3;
     pub(super) const NODES: usize = 8;
     pub(super) const OUTLINE: usize = 12;
@@ -122,12 +113,8 @@ mod at {
 /// each part starts.
 mod seen {
     pub(super) const LEN: usize = 0;
-    pub(super) const VALUES: usize = 1;
-    pub(super) const RET: usize = 2;
     pub(super) const POISONED: usize = 3;
-    pub(super) const PARAMS: usize = 4;
     pub(super) const UNMADE: usize = 6;
-    pub(super) const CLOSURES: usize = 9;
     /// The hash of which instructions share a syntax node, two words that only
     /// the hash of the body reads.
     pub(super) const HEAD: usize = 12;
@@ -153,198 +140,98 @@ const KINDS: [BodyKind; 7] = [
 const PLAIN: u8 = 1;
 const PACKED: u8 = 2;
 
-/// The bytes of a body with its own tables, whose block starts at `block` and
-/// whose hash ends at `end`.
-fn whole(mut w: Writer, block: usize, end: usize) -> Vec<u8> {
-    w.bytes[..4].copy_from_slice(&u32_of(end - HEADER).to_le_bytes());
-    w.bytes[4..HEADER].copy_from_slice(&u32_of(block - HEADER).to_le_bytes());
-    w.bytes
-}
-
 /// The word at byte `at`; `None` past the end.
 fn word(bytes: &[u8], at: usize) -> Option<u32> {
     let bytes = bytes.get(at..at.checked_add(4)?)?;
     Some(u32::from_le_bytes(bytes.try_into().ok()?))
 }
 
-/// Reads the rows of one list of IDs.
-fn rows<T>(r: &mut Reader<'_>, id: impl Fn(u32) -> Option<T>) -> Option<Vec<T>> {
-    let n = r.count();
-    (0..n).map(|_| id(r.u32())).collect()
-}
-
-impl Ids {
-    fn read(r: &mut Reader<'_>, t: &Tables) -> Option<Self> {
-        Some(Self {
-            defs: rows(r, |row| t.def(row))?,
-            syms: rows(r, |row| t.sym(row))?,
-            types: rows(r, |row| t.ty(row))?,
-            lists: rows(r, |row| t.list(row))?,
-        })
-    }
-
-    fn put(&self, t: &mut TableWriter<'_>, w: &mut Writer) {
-        w.len_of(&self.defs);
-        for &def in &self.defs {
-            w.u32(t.def(def));
-        }
-        w.len_of(&self.syms);
-        for &sym in &self.syms {
-            w.u32(t.sym(sym));
-        }
-        w.len_of(&self.types);
-        for &ty in &self.types {
-            w.u32(t.ty(ty));
-        }
-        w.len_of(&self.lists);
-        for &list in &self.lists {
-            w.u32(t.list(list));
-        }
-    }
+/// The item of the body that `bytes` hold, which its tables name.
+#[cfg(feature = "testing")]
+#[must_use]
+pub fn item(bytes: &[u8], (pool, paths, syms): Names<'_>) -> Option<DefId> {
+    let mut r = Reader::new(bytes.get(HEADER..)?);
+    let t = Tables::read(&mut r, pool, paths, syms)?;
+    let defs: Vec<u32> = (0..r.count()).map(|_| r.u32()).collect();
+    let body = Body::of(DefId::NONE, bytes)?;
+    t.def(*defs.get(word(body.block(), 4)? as usize)?)
 }
 
 impl Body {
-    /// The body whose lists of IDs `r` is at, and whose block `block` takes
-    /// from it.
-    fn parts(
-        r: &mut Reader<'_>,
-        t: &Tables,
-        block: impl FnOnce(&mut Reader<'_>) -> Option<Arc<[u8]>>,
-    ) -> Option<Self> {
-        let ids = Ids::read(r, t)?;
-        let block = block(r)?;
-        let kind = *KINDS.get(usize::from(*block.get(at::KIND)?))?;
-        let item = *ids.defs.get(word(&block, 4)? as usize)?;
-        let words = word(&block, at::OUTLINE)? as usize;
+    /// The body of `item` that `bytes` hold, as a stage gave it or the store
+    /// keeps it ([`Self::stored`]); `None` when they are malformed. It reads
+    /// no table. Cost: one copy of them.
+    #[must_use]
+    pub fn of(item: DefId, bytes: &[u8]) -> Option<Self> {
+        let block = HEADER.checked_add(word(bytes, 4)? as usize)?;
+        let wire: Arc<[u8]> = if bytes.get(block)? == &PACKED {
+            let mut r = Reader::new(&bytes[block + 1..]);
+            let mut plain = bytes[..block].to_vec();
+            unpack(&mut r, &mut plain)?;
+            let nodes = plain.len();
+            unpack(&mut r, &mut plain)?;
+            plain[..4].copy_from_slice(&u32_of(nodes - HEADER).to_le_bytes());
+            r.at_end().then(|| plain.into())?
+        } else {
+            bytes.into()
+        };
+        let at = |at| word(&wire, block + at);
+        let kind = *KINDS.get(usize::from(*wire.get(block + at::KIND)?))?;
+        let words = at(at::OUTLINE)? as usize;
         let columns = words.checked_mul(4)?.checked_add(at::OUTLINE + 4)?;
-        let nodes = word(&block, at::NODES)? as usize;
-        (r.ok() && words >= seen::HEAD && columns <= nodes && nodes <= block.len()).then(|| Self {
+        let nodes = at(at::NODES)? as usize;
+        (words >= seen::HEAD && columns <= nodes && nodes <= wire.len() - block).then_some(Self {
             item,
             kind,
-            ids: Arc::new(ids),
+            wire,
             block,
         })
     }
 
-    /// Reads a body of a talk; `None` when it does not read, or `told` is not
-    /// what its writer had.
-    pub fn read_told(
-        r: &mut Reader<'_>,
-        (pool, paths, syms): Names<'_>,
-        told: &mut Told,
-    ) -> Option<Self> {
-        if r.u32() as usize != told.types().len() {
-            return None;
-        }
-        let mut made = Vec::new();
-        let t = Tables::read_making(r, pool, paths, syms, told.types(), &mut made)?;
-        let body = Self::parts(r, &t, |r| Some(r.blob().into()))?;
-        told.learn(&made);
-        Some(body)
+    fn block(&self) -> &[u8] {
+        self.wire.get(self.block..).unwrap_or_default()
     }
 
-    /// Writes the body into a talk, as `pkg.tir.wire.read_told_body` reads it.
-    pub fn tell(&self, (pool, paths, syms): Names<'_>, told: &mut Told, w: &mut Writer) {
-        let mut t = TableWriter::new(pool, paths, syms).telling(told);
-        let mut body = Writer::default();
-        self.put(&mut t, &mut body);
-        w.u32(u32_of(told.types().len()));
-        t.write(w);
-        w.bytes.extend_from_slice(&body.bytes);
-        let made = t.made();
-        told.learn(&made);
-    }
-
-    /// Writes the body against `t`, the tables that several bodies may share,
-    /// as `pkg.tir.wire.read_body_in` reads it. So a type, a path or a name
-    /// that many bodies name is written once.
-    pub fn put(&self, t: &mut TableWriter<'_>, w: &mut Writer) {
-        self.ids.put(t, w);
-        w.blob(&self.block);
-    }
-
-    /// The body with its own tables, as a view's stage reads it.
-    pub fn write(&self, names: Names<'_>) -> Vec<u8> {
-        let (mut w, block, _) = self.head(names, &[]);
-        w.bytes.extend_from_slice(&self.block);
-        whole(w, block, block + self.nodes_at())
+    /// The body as a stage reads it (`pkg.tir.wire.read_body`).
+    #[must_use]
+    pub fn bytes(&self) -> &[u8] {
+        &self.wire
     }
 
     /// The body as the store keeps it, which hashes, writes and reads back
-    /// each byte, and the paths it names. It names each of `known`, types
-    /// that the entry's key holds, by its place there.
-    pub fn stored(&self, tables: Names<'_>, known: &[Ty]) -> (Vec<u8>, Vec<PathId>) {
-        let (mut w, block, named) = self.head(tables, known);
-        if self.block.first() != Some(&PLAIN) {
-            w.bytes.extend_from_slice(&self.block);
-            return (whole(w, block, block + self.nodes_at()), named);
+    /// each byte.
+    #[must_use]
+    pub fn stored(&self) -> Vec<u8> {
+        if self.block().first() != Some(&PLAIN) {
+            return self.wire.to_vec();
         }
         // The syntax nodes apart, since the body's hash ends before them.
-        let (code, nodes) = self.block.split_at(self.nodes_at());
+        let (code, nodes) = self.block().split_at(self.nodes_at());
+        let mut w = Writer::default();
+        w.bytes.extend_from_slice(&self.wire[..self.block]);
         w.u8(PACKED);
         pack(code, &mut w);
         let end = w.bytes.len();
         pack(nodes, &mut w);
-        (whole(w, block, end), named)
+        w.bytes[..4].copy_from_slice(&u32_of(end - HEADER).to_le_bytes());
+        w.bytes
     }
 
-    /// The paths that the body names. Cost: its tables, and no instruction.
-    pub fn paths(&self, (pool, paths, syms): Names<'_>) -> Vec<PathId> {
-        let mut t = TableWriter::new(pool, paths, syms);
-        self.ids.put(&mut t, &mut Writer::default());
-        t.paths().collect()
-    }
-
-    /// What comes before the block of a body with its own tables, room for the
-    /// header, the tables and its lists of IDs; where the block starts; and
-    /// the paths it names.
-    fn head(&self, (pool, paths, syms): Names<'_>, known: &[Ty]) -> (Writer, usize, Vec<PathId>) {
-        let mut t = TableWriter::new(pool, paths, syms).knowing(known);
-        let mut lists = Writer::default();
-        self.ids.put(&mut t, &mut lists);
-        let mut w = Writer::default();
-        w.bytes.resize(HEADER, 0);
-        t.write(&mut w);
-        w.bytes.extend_from_slice(&lists.bytes);
-        let block = w.bytes.len();
-        (w, block, t.paths().collect())
-    }
-
-    /// Reads what [`Self::stored`] or a stage's `write_body` wrote, with the
-    /// paths its tables name, in the same order; `None` when it does not
-    /// read, which an entry's reader takes for a miss.
+    /// The body up to its columns: what a stage reads of one that it only names
+    /// (`pkg.tir.wire.read_outline`).
     #[must_use]
-    pub fn read(
-        bytes: &[u8],
-        (pool, paths, syms): Names<'_>,
-        known: &[Ty],
-    ) -> Option<(Self, Vec<PathId>)> {
-        let mut r = Reader::new(bytes.get(HEADER..)?);
-        let t = Tables::read_knowing(&mut r, pool, paths, syms, known)?;
-        let body = Self::parts(&mut r, &t, |r| {
-            if bytes.get(HEADER + r.pos()) != Some(&PACKED) {
-                return Some(r.take(bytes.len() - HEADER - r.pos()).into());
-            }
-            r.u8();
-            let mut plain = Vec::new();
-            unpack(r, &mut plain)?;
-            unpack(r, &mut plain)?;
-            r.at_end().then(|| plain.into())
-        })?;
-        Some((body, t.paths))
+    pub fn outline(&self) -> &[u8] {
+        let words = word(self.block(), at::OUTLINE).unwrap_or_default() as usize;
+        &self.wire[..self.block + at::OUTLINE + 4 + 4 * words]
     }
 
-    /// Word `k` of the outline, whose head [`Self::parts`] found.
+    /// Word `k` of the outline, whose head [`Self::of`] found.
     fn seen(&self, k: usize) -> u32 {
-        word(&self.block, at::OUTLINE + 4 + 4 * k).unwrap_or(NONE)
-    }
-
-    fn ty(&self, place: u32) -> Option<Ty> {
-        self.ids.types.get(place as usize).copied()
+        word(self.block(), at::OUTLINE + 4 + 4 * k).unwrap_or(NONE)
     }
 
     fn nodes_at(&self) -> usize {
-        word(&self.block, at::NODES).unwrap_or_default() as usize
+        word(self.block(), at::NODES).unwrap_or_default() as usize
     }
 
     /// How many instructions it has.
@@ -358,33 +245,10 @@ impl Body {
         self.len() == 0
     }
 
-    /// The types of its instructions and locals, each once, in order.
-    #[must_use]
-    pub fn values(&self) -> &[Ty] {
-        self.ids
-            .types
-            .get(..self.seen(seen::VALUES) as usize)
-            .unwrap_or(&[])
-    }
-
-    /// The type of its result.
-    #[must_use]
-    pub fn ret(&self) -> Option<Ty> {
-        self.ty(self.seen(seen::RET))
-    }
-
     /// Where the rows of a part of the outline are, and how many it has.
     fn part(&self, head: usize) -> (usize, usize) {
         let at = self.seen(head) as usize;
         (at + 1, self.seen(at) as usize)
-    }
-
-    /// The locals of its own parameters, the receiver first, each with its
-    /// type; a closure's are its sub-body's.
-    pub fn params(&self) -> impl Iterator<Item = (u32, Ty)> + '_ {
-        let (at, n) = self.part(seen::PARAMS);
-        let row = move |k| Some((self.seen(k), self.ty(self.seen(k + 1))?));
-        (0..n).map_while(move |k| row(at + 2 * k))
     }
 
     /// The sub-bodies of its generic local functions that no code of it
@@ -394,54 +258,44 @@ impl Body {
         (at..at + n).map(|k| self.seen(k))
     }
 
-    /// What the closure literal of sub-body `sub` captures, each a type and
-    /// whether it is a cell that the closure shares and, of those, one of its
-    /// maker's frame.
-    #[must_use]
-    pub fn captures(&self, sub: u32) -> Option<Vec<(Ty, Capture)>> {
-        let (at, subs) = self.part(seen::CLOSURES);
-        let sub = usize::try_from(sub).ok().filter(|&sub| sub < subs)?;
-        // The head is at word 0, so no literal is.
-        let at = Some(self.seen(at + sub) as usize).filter(|&at| at != 0)?;
-        let one = |c| {
-            let mode = match self.seen(at + 2 + 2 * c) {
-                2 => Capture::Cell,
-                3 => Capture::Frame,
-                _ => Capture::Value,
-            };
-            Some((self.ty(self.seen(at + 1 + 2 * c))?, mode))
-        };
-        (0..self.seen(at) as usize).map(one).collect()
-    }
-
     /// Whether the ownership passes finished it.
     #[must_use]
     pub fn elaborated(&self) -> bool {
-        self.block.get(at::PHASE) == Some(&ELABORATED)
+        self.block().get(at::PHASE) == Some(&ELABORATED)
     }
 
     /// Whether it is one instance's body, not a generic item's own.
     #[must_use]
     pub fn instance(&self) -> bool {
-        self.block.get(at::INSTANCE) == Some(&1)
+        self.marked(1)
+    }
+
+    /// Whether its tables name a deep type by hash (`pkg.types.wire.Deep`).
+    #[must_use]
+    pub fn names_deep(&self) -> bool {
+        self.marked(2)
+    }
+
+    fn marked(&self, bit: u8) -> bool {
+        (self.block().get(at::INSTANCE)).is_some_and(|mark| mark & bit != 0)
     }
 
     /// The syntax node of each instruction.
     #[must_use]
     pub fn nodes(&self) -> Vec<NodeIdx> {
-        let packed = self.block.first() == Some(&0);
-        let mut r = Reader::new(self.block.get(self.nodes_at()..).unwrap_or_default());
+        let packed = self.block().first() == Some(&0);
+        let mut r = Reader::new(self.block().get(self.nodes_at()..).unwrap_or_default());
         nodes(&mut r, packed).unwrap_or_default()
     }
 
     /// The syntax node of instruction `i`; none past the last.
     #[must_use]
     pub fn node(&self, i: usize) -> NodeIdx {
-        if self.block.first() == Some(&0) {
+        if self.block().first() == Some(&0) {
             return self.nodes().get(i).copied().unwrap_or(NodeIdx::NONE);
         }
         (i < self.len())
-            .then(|| word(&self.block, self.nodes_at() + 4 + 4 * i))
+            .then(|| word(self.block(), self.nodes_at() + 4 + 4 * i))
             .flatten()
             .map_or(NodeIdx::NONE, NodeIdx::from_raw)
     }
@@ -580,18 +434,19 @@ impl<'b> Stored<'b> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Body, BodyKind, HEADER, Ids, PLAIN, at, outline, seen, tir_hash, word};
+    use super::{Body, BodyKind, HEADER, PLAIN, at, outline, seen, tir_hash, u32_of};
     use hd_base::wire::Writer;
-    use hd_base::{DefId, PathId, hash128};
-    use hd_types::InternPool;
-    use hd_types::intern::{PathKind, PathTable, ShardedInterner};
+    use hd_base::{DefId, hash128};
 
-    /// A stored body of one definition, whose columns are `columns` whole
-    /// words and whose syntax nodes are `nodes`.
-    fn told(paths: &PathTable, columns: u32, nodes: &[u32]) -> Body {
-        let path = paths.intern(PathId::NONE, PathKind::Item, "f");
-        let item = DefId::from_raw(path.raw());
+    /// A body of no name, whose columns are `columns` whole words and whose
+    /// syntax nodes are `nodes`, as a stage gives it.
+    fn told(columns: u32, nodes: &[u32]) -> Vec<u8> {
+        let tables = [0; 32];
         let mut w = Writer::default();
+        w.u32(0);
+        w.len_of(&tables);
+        w.bytes.extend_from_slice(&tables);
+        let block = w.bytes.len();
         w.bytes.extend_from_slice(&[PLAIN, 0, 0, 0]);
         w.u32(0);
         w.u32(0);
@@ -602,53 +457,36 @@ mod tests {
         for c in 0..columns {
             w.u32(c % 200);
         }
-        let end = u32::try_from(w.bytes.len()).expect("small");
-        w.bytes[at::NODES..at::NODES + 4].copy_from_slice(&end.to_le_bytes());
+        let end = w.bytes.len();
+        let places = [(0, end - HEADER), (block + at::NODES, end - block)];
+        for (at, n) in places {
+            w.bytes[at..at + 4].copy_from_slice(&u32_of(n).to_le_bytes());
+        }
         for &n in nodes {
             w.u32(n);
         }
-        let block = w.bytes.into();
-        let ids = Ids {
-            defs: vec![item],
-            ..Ids::default()
-        };
-        Body {
-            item,
-            kind: BodyKind::Fn,
-            ids: ids.into(),
-            block,
-        }
+        w.bytes
     }
 
     #[test]
-    fn the_store_keeps_a_body_whole_in_fewer_bytes() {
-        let (pool, paths, syms) = (
-            InternPool::new(),
-            PathTable::new(),
-            ShardedInterner::default(),
-        );
-        let tables = (&pool, &paths, &syms);
-        let body = told(&paths, 1000, &[5, 6]);
-        let whole = body.write(tables);
-        let (wire, named) = body.stored(tables, &[]);
+    fn the_store_keeps_a_body_without_its_zeros() {
+        let read = |bytes: &[u8]| Body::of(DefId::from_raw(1), bytes);
+        let whole = told(1000, &[5, 6]);
+        let body = read(&whole).expect("a stage's body");
+        let wire = body.stored();
         assert!(wire.len() * 2 < whole.len());
         for bytes in [&wire, &whole] {
             assert_eq!(outline(bytes), Some((BodyKind::Fn, 1000)));
             assert_eq!(outline(&bytes[..HEADER + 2]), None);
         }
-        assert_eq!(named, body.paths(tables));
-        let (back, read) = Body::read(&wire, tables, &[]).expect("it reads back");
-        assert_eq!(read, named);
-        assert_eq!(back.write(tables), whole);
+        assert_eq!(read(&wire).expect("it reads back").bytes(), whole);
         // Neither form's hash covers a syntax node.
-        let moved = told(&paths, 1000, &[8, 9]);
-        let (other, _) = moved.stored(tables, &[]);
+        let other = read(&told(1000, &[8, 9])).expect("a moved one").stored();
         assert_ne!(other, wire);
         assert_eq!(tir_hash(&other), tir_hash(&wire));
         assert_ne!(tir_hash(&wire), hash128(&wire));
-        assert!(word(&wire, 0).is_some_and(|end| end as usize + HEADER < wire.len()));
         for end in 0..wire.len() {
-            assert!(Body::read(&wire[..end], tables, &[]).is_none(), "{end}");
+            assert!(read(&wire[..end]).is_none(), "{end}");
         }
     }
 }

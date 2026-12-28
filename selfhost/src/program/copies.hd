@@ -138,7 +138,7 @@ pub fn told(
         .Some(copy) =>
             out.hash(copy.hash)
             # The driver keeps no body that has no wire form.
-            if !tell_body(&copy.body, &*build.pool, &*build.paths, build.told, &mut out):
+            if !tell_body(&copy.body, build.deep, &*build.pool, &*build.paths, &mut out):
                 out.bytes[at] = NO_ANSWER
         .None => pass
     unsaid := out.bytes[at] == NO_ANSWER
@@ -164,7 +164,7 @@ tests:
     use pkg.tir.wire.read_told_body
     use pkg.types.intern.Paths
     use pkg.types.pool.{EMPTY_LIST, I32, Pool, new_pool}
-    use pkg.types.wire.{Told, read_told}
+    use pkg.types.wire.{Told, deep_alone, read_told}
 
     # What a worker told of one copy, as the driver has it.
     struct Copy:
@@ -224,7 +224,7 @@ tests:
                     copy.refs = r.u64()
                 if copy.kind != KEPT:
                     copy.hash = r.hash()
-                    copy.body = read_told_body(&mut r, &mut *pool, &mut *paths, &mut *told)
+                    copy.body = read_told_body(&mut r, deep_alone(), &mut *pool, &mut *paths)
                 assert(r.ok() && r.at_end())
                 # The number of the copy stands for its reads.
                 number := u32(held.copies.len())
@@ -249,7 +249,7 @@ tests:
                     match &copy.body:
                         .Some(body) =>
                             w.hash(copy.hash)
-                            assert(tell_body(body, &*pool, &*paths, told, &mut w))
+                            assert(tell_body(body, deep_alone(), &*pool, &*paths, &mut w))
                         .None => pass
                     return w.bytes
             w.len(0)

@@ -3,8 +3,7 @@
 use std::sync::OnceLock;
 
 use crate::tir::{Body, BodyKind};
-use hd_base::Hash128;
-use hd_types::TyList;
+use hd_base::{DefId, Hash128};
 
 use super::super::{CacheSection, ProgramTables, Run, lock};
 
@@ -15,6 +14,7 @@ use super::super::{CacheSection, ProgramTables, Run, lock};
 /// that it does not work on. rustc's on-disk cache loads the MIR of a green
 /// query so.
 pub(crate) struct KeptBody {
+    item: DefId,
     /// `None` inside for bytes that do not read.
     body: OnceLock<Option<Body>>,
     stored: Option<CacheSection>,
@@ -32,18 +32,14 @@ pub(crate) struct Named {
     pub(crate) hash: Hash128,
     /// The declarations that they name, with their ancestors.
     pub(crate) paths: Box<[Hash128]>,
-    /// The types that the key of the entry supplies: the instance's arguments
-    /// in a dev build. Reach and unit keys hold the instance's identity.
-    pub(crate) known: TyList,
 }
 
 impl Named {
     /// Of the bytes `wire`; `None` when their tables do not read.
-    pub(crate) fn of(wire: &[u8], known: TyList) -> Option<Self> {
+    pub(crate) fn of(wire: &[u8]) -> Option<Self> {
         Some(Self {
             hash: crate::tir::body::tir_hash(wire),
             paths: crate::tir::body::path_hashes(wire)?.into(),
-            known,
         })
     }
 }
@@ -57,6 +53,7 @@ impl From<Body> for KeptBody {
 impl KeptBody {
     pub(super) fn made(body: Body, named: Option<Named>) -> Self {
         Self {
+            item: body.item,
             kind: body.kind,
             len: body.len(),
             body: OnceLock::from(Some(body)),
@@ -68,12 +65,13 @@ impl KeptBody {
     /// The body that the store has the bytes of; `None` when their head does
     /// not read, which their entry's reader takes for a miss. Cost: one hash
     /// of the bytes and one of each path that they name.
-    pub(super) fn stored(wire: &CacheSection, known: TyList) -> Option<Self> {
+    pub(super) fn stored(item: DefId, wire: &CacheSection) -> Option<Self> {
         let (kind, len) = crate::tir::body::outline(wire)?;
         Some(Self {
+            item,
             body: OnceLock::new(),
             stored: Some(wire.clone()),
-            named: Some(Named::of(wire, known)?),
+            named: Some(Named::of(wire)?),
             kind,
             len,
         })
@@ -91,15 +89,11 @@ impl Run<'_> {
     /// and `Collect` fails with it.
     pub(crate) fn kept_body<'b>(&self, p: &ProgramTables, kept: &'b KeptBody) -> Option<&'b Body> {
         let read = || {
-            let (wire, named) = (kept.stored.as_ref()?, kept.named.as_ref()?);
-            let known = self.pool.list_items(named.known);
-            let Some((body, _)) = Body::read(wire, self.tables(), known) else {
+            let Some(body) = Body::of(kept.item, kept.stored.as_ref()?) else {
                 lock(&p.bodies.own_error)
                     .get_or_insert_with(|| "a stored owned body does not read".to_owned());
                 return None;
             };
-            #[cfg(feature = "testing")]
-            super::test_hooks::verify_wire(self, &body, named.known, wire);
             let path = self.names().path(body.item);
             lock(&self.counters).owned_decoded.push(path);
             Some(body)
