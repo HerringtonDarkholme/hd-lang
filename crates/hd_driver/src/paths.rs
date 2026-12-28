@@ -49,7 +49,11 @@ impl PathKind {
 /// Which row each key has, in parts behind a lock each, so that threads that
 /// ask about different keys rarely wait on each other, as rustc's `Sharded`.
 /// Which part has a key never reaches output.
-struct Index<K>(Box<[Part<K>]>);
+struct Index<K> {
+    parts: Box<[Part<K>]>,
+    /// Kept, as a test sets another seed for the tables made after it.
+    hashes: FixedState,
+}
 
 /// A part, on cache lines of its own.
 #[repr(align(128))]
@@ -58,7 +62,9 @@ struct Part<K>(Mutex<HashMap<K, u32>>);
 impl<K> Default for Index<K> {
     fn default() -> Self {
         // On the heap: inline, 8 KiB overflowed a small thread's stack.
-        Index((0..64).map(|_| Part(Mutex::default())).collect())
+        let parts = (0..64).map(|_| Part(Mutex::default())).collect();
+        let hashes = FixedState::default();
+        Index { parts, hashes }
     }
 }
 
@@ -66,8 +72,8 @@ impl<K> Index<K> {
     /// The part of the keys like `key`.
     fn part(&self, key: &(impl Hash + ?Sized)) -> MutexGuard<'_, HashMap<K, u32>> {
         // The map takes the hash's other bits.
-        let part = usize::from(FixedState::default().hash_one(key).to_be_bytes()[1]);
-        let Part(part) = &self.0[part % self.0.len()];
+        let part = usize::from(self.hashes.hash_one(key).to_be_bytes()[1]);
+        let Part(part) = &self.parts[part % self.parts.len()];
         part.lock().expect("a part of an index")
     }
 }
