@@ -475,11 +475,34 @@ cmplast(Fn *fn)
  * into that one from above are placed already, or else by the next block in
  * reverse postorder. A loop that starts with a test and ends in a jump to it
  * has the test moved to its end, which saves the jump in each iteration, and
- * the block after the loop follows the test. What traps goes last. These are
+ * the block after the loop follows the test. When the loop has other ways
+ * out it stays as it is: it may end before it gets back to the test, and the
+ * jump into the loop would come on top. What traps goes last. These are
  * the rules of LLVM's block placement, with the loop depth as the only
- * estimate of frequency. Linear in the size of the function.
+ * estimate of frequency. Linear in the size of the function times the depth
+ * of its loops.
  */
 enum { Placed = 1, Test = 2, Back = 4, Cold = 8 };
+
+/* does the loop from h to block n end only at h? */
+static int
+oneexit(Fn *fn, Blk *h, uint n, char *st)
+{
+	Blk *b;
+
+	for (; n>h->id; n--) {
+		b = fn->rpo[n];
+		if (b->loop < h->loop)
+			continue;
+		if (b->s1 && b->s1->loop < h->loop && !(st[b->s1->id] & Cold))
+			return 0;
+		if (b->s2 && b->s2->loop < h->loop && !(st[b->s2->id] & Cold))
+			return 0;
+		if (!b->s1 && !(st[n] & Cold))
+			return 0;
+	}
+	return 1;
+}
 
 /* can s follow b? */
 static int
@@ -523,7 +546,8 @@ hdlayout(Fn *fn)
 		h = b->s1;
 		if (b->jmp.type == Jjmp && h->id <= n && h->id > 0
 		&& h->s2 && h != b && !(st[h->id] & (Test | Cold))
-		&& (h->s1->id > n || h->s2->id > n)) {
+		&& (h->s1->loop < h->loop || h->s2->loop < h->loop)
+		&& oneexit(fn, h, n, st)) {
 			st[h->id] |= Test;
 			st[n] |= Back;
 		}

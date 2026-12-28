@@ -159,7 +159,9 @@ compile(Fn *fn, FILE *outf)
 		fillloop(fn);
 	}
 	fillcost(fn);
+	fillfreq(fn);
 	spill(fn);
+	placestores(fn);
 	phisplit(fn);
 	color(fn);
 	rega(fn);
