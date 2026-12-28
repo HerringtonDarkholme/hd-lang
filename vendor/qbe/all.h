@@ -855,6 +855,10 @@ void spill(Fn *);
 /* color.c */
 void color(Fn *);
 
+/* split.c */
+int loopsplit(Fn *);
+void phisplit(Fn *);
+
 /* rega.c */
 void rega(Fn *);
 

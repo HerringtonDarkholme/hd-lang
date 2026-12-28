@@ -149,8 +149,14 @@ compile(Fn *fn, FILE *outf)
 	fillcfg(fn);
 	filllive(fn);
 	fillloop(fn);
+	if (loopsplit(fn)) {
+		fillcfg(fn);
+		filllive(fn);
+		fillloop(fn);
+	}
 	fillcost(fn);
 	spill(fn);
+	phisplit(fn);
 	color(fn);
 	rega(fn);
 	fillcfg(fn);
