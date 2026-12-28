@@ -888,3 +888,53 @@ fn unique_map[K < Eq & Hash, V](entries: &mut Map[K, V]) -> void:
     while index < entries.used:
         unique(entries.slots.at(index).as_mut())
         index += 1
+
+tests:
+    use std.collections.Set
+    use std.testing.{assert, assert_equal}
+
+    # std-hash.map.seed-new and std-hash.map.seed-replay. That a run asks for one
+    # seed, from which these come, is `std_work.hd` of the command's tests.
+    it("takes a new seed when the last entry goes, and at no other time"):
+        let mut seen: Set[u64] = Set::new()
+        let mut items: Map[i32, i32] = {}
+        peer := Map::[i32, i32].new()
+        first := items.seed
+        assert(seen.insert(first) && seen.insert(peer.seed), "two maps have one seed")
+        for key in 1..100:
+            items[key] = key
+        items.reserve(1000)
+        assert_equal(items.seed, first, "growth")
+        _ := items.remove(&777)
+        for key in 2..100:
+            _ := items.remove(&key)
+        copy := items.clone()
+        assert_equal((items.seed, copy.seed), (first, first), "one entry is left")
+        items[2] = 2
+        assert_equal(items.seed, first, "an entry after a copy")
+        let edits: List[(string, fn(&mut Map[i32, i32]) -> void)] = [
+            (
+                "remove",
+                fn(of: &mut Map[i32, i32]) -> void:
+                    for key in [1, 2]:
+                        _ := of.remove(&key)
+            ),
+            ("clear", fn(of: &mut Map[i32, i32]) -> void: of.clear()),
+            (
+                "retain",
+                fn(of: &mut Map[i32, i32]) -> void:
+                    of.retain(fn(_k, _v): false)
+            ),
+            ("drain", fn(of: &mut Map[i32, i32]) -> void: _ := of.drain())
+        ]
+        for (name, empty) in edits:
+            items[1] = 1
+            items[2] = 2
+            held := items.seed
+            empty(&mut items)
+            assert(items.is_empty(), name)
+            assert(seen.insert(items.seed), "$name leaves the seed $held")
+            left := items.seed
+            empty(&mut items)
+            assert_equal(items.seed, left, "$name of an empty map")
+        assert_equal((copy.seed, copy.len()), (first, 1))

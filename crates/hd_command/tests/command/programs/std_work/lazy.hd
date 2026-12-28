@@ -1,0 +1,11 @@
+# Takes TAKEN items of each lazy search of a text of SIZE matches, which the test
+# gives.
+use std.regex.Regex
+use std.testing.assert_equal
+
+pub fn main() -> void $ Console:
+    regex := Regex::new("(ab)").expect("pattern")
+    text := "ab ".repeat(__SIZE__)
+    assert_equal(regex.find_all(text).take(__TAKEN__).count(), __TAKEN__)
+    assert_equal(regex.captures_all(text).take(__TAKEN__).count(), __TAKEN__)
+    assert_equal(regex.split(text).take(__TAKEN__).count(), __TAKEN__)

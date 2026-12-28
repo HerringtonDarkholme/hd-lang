@@ -1,0 +1,24 @@
+# Decodes documents of 64 members in the order 37 * i mod 64, which names each
+# once, and one that no field has. The test gives FIELDS, those but the last, and
+# COUNT.
+use std.encoding.Deserialize
+use std.encoding.json.decode
+use std.testing.assert_equal
+
+@derive(Deserialize)
+struct Wide:
+    __FIELDS__: i64
+    f63: i64
+
+fn document() -> string:
+    let mut members = [for i in 0..64 => "\"f${i * 37 % 64}\":${i * 37 % 64}"]
+    members.insert(32, "\"other\":[1,{\"f1\":2}]")
+    "{${members.join(",")}}"
+
+pub fn main() -> void $ Console:
+    text := "[${[for _ in 0..__COUNT__ => document()].join(",")}]"
+    match decode::[List[Wide]](text):
+        .Ok(rows) =>
+            assert_equal(rows.len(), __COUNT__)
+            assert_equal(rows[__COUNT__ - 1].f63, 63)
+        .Err(error) => panic("wide decode failed: $error")

@@ -7,13 +7,10 @@
 //! check that puts hd source in and expects diagnostics, output or the
 //! linked functions is a stage case under `tests/cases/` (#1975).
 
-mod all_wakes;
-mod allocator_init;
 mod c_tables;
 mod checker;
 mod claim_order;
 mod columns;
-mod competing_drivers;
 mod declaration_edit_work;
 mod emitted_unit_edit;
 mod fixture_roots;
@@ -24,8 +21,6 @@ mod host_drive_slots;
 mod iface_codec;
 mod instantiation_depth;
 mod instruction_origins;
-mod json_keyed_work;
-mod json_object_remove;
 mod owned_instance_edit;
 mod owned_package_edit;
 mod owned_release_edit;
@@ -35,17 +30,13 @@ mod release_profile_run;
 mod resolved;
 mod reuse_ifaces;
 mod scan_reuse;
-mod scenario_cancel;
-mod scenario_cleanup;
 mod session_store;
-mod shared_heap;
 mod std_interfaces;
 mod struct_chain_size;
 mod structure_specialize;
 mod task_orders;
 mod test_plan;
 mod unicode_fixture;
-mod validate_pattern;
 mod warm_source_reads;
 
 /// One content-addressed store shared by every test that only checks what
@@ -87,10 +78,3 @@ impl hd_cache::CacheStore for Shared {
         self.0.touch(kind, key);
     }
 }
-
-mod map_seed_runtime;
-
-mod supplied_tuple_specialize;
-
-mod path_dialect_runtime;
-mod wasm_target;

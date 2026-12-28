@@ -1,0 +1,6 @@
+# Allocates blocks that are all in use at once. The test gives SIZE and COUNT.
+pub fn main() -> void $ Console:
+    let mut held: List[List[u8]] = List::with_capacity(__COUNT__)
+    for _ in 0..__COUNT__:
+        held.push(List::with_capacity(__SIZE__))
+    println(held.len())

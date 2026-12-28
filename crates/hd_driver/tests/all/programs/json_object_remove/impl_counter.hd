@@ -1,3 +1,0 @@
-let object_compaction_steps: usize = 0
-
-impl JsonObject:

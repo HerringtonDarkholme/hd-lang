@@ -5548,6 +5548,8 @@ fn shifted(error: JsonError, start: usize) -> JsonError:
         other => other
 
 tests:
+    use std.rt.size_of
+
     it("inline claims copy a logarithmic path and snapshots preserve their state"):
         for width in [1000, 10000]:
             let mut buffer = InlineObject::new()
@@ -5574,6 +5576,47 @@ tests:
             assert(!snapshot.claimed(0), reason="appending nodes does not mutate an older root")
             assert(!snapshot.claimed(width - 1), reason="the far end is also unchanged")
             assert_equal(buffer.next(), .None, reason="a consumed map does not rescan keys")
+
+    it("an object of few members holds one small buffer"):
+        sizes := (size_of::[JsonObject](), size_of::[ObjectEntry](), size_of::[Json]())
+        assert_equal(sizes, (12, 32, 24))
+
+    it("no slot without a member has a value"):
+        let mut object = JsonObject::new()
+        metadata := object.take_metadata()
+        assert(metadata._0 == 0 && metadata._1.is_empty() && object.is_empty())
+        object.set("", Json.Null)
+        assert_equal(object.remove(""), .Some(Json.Null))
+        for index in 0..9usize:
+            object.set("s$index", Json.Bool(true))
+        _ := object.remove("s0")
+        assert(object.value_at(0).is_none(), "a member that is gone")
+        assert(object.value_at(object.entries.len() - 1).is_none(), "the index")
+        assert_equal(object.get("s1"), .Some(Json.Bool(true)))
+
+    # No way to make an object gives it a name twice.
+    it("members of one name go in their order, in linear work"):
+        for size in [8, 1000, 10000]:
+            numbered := fn(index: usize) -> Json: Json.Number(Number::from_u64(u64(index)))
+            let mut object = JsonObject::from_entries(
+                [for index in 0..size => ObjectEntry.Member("same", numbered(index))],
+            )
+            assert_equal(object.remove("same"), .Some(numbered(0)))
+            snapshot := object.clone()
+            # What each scan that leaves out the slots of those that are gone reads.
+            let visits: usize = 0
+            for index in 1..size:
+                assert_equal(object.len(), size - index)
+                assert_equal(object.get("same"), .Some(numbered(index)))
+                before := object.entries.len()
+                assert_equal(object.remove("same"), .Some(numbered(index)))
+                if object.entries.len() < before:
+                    visits += before
+            assert(object.is_empty())
+            assert(visits <= size * 4, "$size members, $visits visits")
+            assert_equal(snapshot.len(), size - 1)
+            for ((name, value), index) in snapshot.into_iter().zip(1..size):
+                assert_equal((name, value), ("same", numbered(index)))
 
 # Match serde_json's distinct compact and pretty formatters: a compact
 # instance has no call edge to indentation arithmetic, even before inlining.

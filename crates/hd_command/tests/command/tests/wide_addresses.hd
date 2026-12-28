@@ -1,0 +1,66 @@
+## Programs with 64-bit addresses: every body that a program reaches takes, keeps
+## and returns addresses of its target's width, in both builds. An engine refuses a
+## module where one does not. The range of `usize` on each target is stage cases
+## (`targets`).
+use pkg.{checkout, exits, place, prints}
+use std.fs.{FsRead, read_text}
+
+# Conformance fixtures whose programs reach most of what is written in words of an
+# address: the runtime of `hd test`, and the std named here.
+let FIXTURES: List[string] = [
+    "lang/types/primitive-types/usize-width-wasm64.hd",
+    "std/num/integer-parsing/num-parse-usize-wasm64.hd",
+    # Suspension: frames, wakers, a race, a shielded host drive, a
+    # property test's prop_case; and a supertrait's vtable step.
+    "lang/types/numeric-conversions/integer-display-every-width.hd",
+    "lang/control-flow/using-bindings/using-race-loser-disposes.hd",
+    "lang/control-flow/using-bindings/host-drive-slot-shielded-await.hd",
+    "lang/control-flow/using-bindings/using-trait-value-dispose-waits.hd",
+    "std/text/more-string-methods/a-supertrait-bound-at-a-trait-value-reads-the-parent-vtable.hd",
+    # A returned loan's reset, a large value's copy length, a cold
+    # frame's held referent and its null frame argument, a niche
+    # switch on an address, `abandon`, a fact's label and a line end.
+    "lang/references/local-references/through-pointer/alias-write-under-returned-loan.hd",
+    "lang/references/identity/constant-size-reference-allocation.hd",
+    "lang/references/conversions/cold-frame-keeps-conditional-reference-objects.hd",
+    "lang/references/writing-through-a-reference/suspension-writes-through-two-references.hd",
+    "lang/references/moves/a-part-moves-while-another-part-is-read-on.hd",
+    "lang/references/dependent-results/conflicts-through-aliases/alias-write-after-abandoned-call-result-loan-passes.hd",
+    "lang/annotations/typed-derivation/facts/structure-facts-arrive-in-source-order-per-derivation.hd",
+    "lang/expressions/primary-expressions/write-line-suspending-call-argument.hd",
+    # A vector `load`, `load_str` and `store` at a `usize` offset, a
+    # lane index, `count`, `first_n` and `first_set`, and base64's
+    # vector decoder.
+    "std/simd/memory/simd-load-str-reads-bytes.hd",
+    "std/simd/memory/simd-store-writes-the-lanes-in-place.hd",
+    "std/simd/memory/simd-load-past-the-end-panics.hd",
+    "std/simd/masks/simd-mask-any-all-count-and-first-set.hd",
+    "std/simd/masks/simd-mask-first-n-counts-from-lane-0.hd",
+    "std/simd/lanes/simd-with-lane-past-the-count-panics.hd",
+    "std/encoding/base64/encoding-base64-vectors.hd",
+    # A thread's shared memory64 heap, its block's address words, its
+    # start, its spawn and the watch of its end; a step's root table
+    # and its foreign-provider walk; an async mutex's waiter nodes.
+    "std/thread/coverage/spawn-runs-a-send-closure-and-returns-a-typed-handle.hd",
+    "std/thread/coverage/cancelling-background-does-not-wait-for-a-blocked-thread.hd",
+    "std/durable/steps/a-step-returns-its-bodys-value.hd",
+    "std/sync/async-mutex/a-cancelled-waiter-leaves-the-line.hd",
+]
+
+it("builds modules that an engine takes"):
+    let mut files = [
+        ("hd.toml", prints("wide")),
+        ("src/main.hd", "pub fn main() -> void $ Console:\n    println(\"hello\")\n"),
+    ]
+    fixtures := checkout!().join("spec/conformance")
+    for (i, path) in FIXTURES.iter().enumerate():
+        text := read_text!(fixtures.join(*path)).expect(*path)
+        files.push(("src/fixture$i.hd", text))
+    at := place!("wide_addresses", files)
+    for build in [[], ["--release"]]:
+        for engine in ["node", "wasmtime"]:
+            wide := ["--target", "wasm64", "--engine", engine, build.clone()...]
+            ran := at.hd!(["run", wide.clone()...])
+            exits(&ran, 0)
+            assert_equal(ran.stdout, "hello\n")
+            exits(&at.hd!(["test", wide...]), 0)

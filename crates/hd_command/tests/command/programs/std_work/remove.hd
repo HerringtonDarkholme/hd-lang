@@ -1,0 +1,32 @@
+# Removes the COUNT members of an object in their order, which the test gives, and
+# holds a copy with all of them.
+use std.encoding.json.{Json, JsonObject, Number}
+use std.testing.{assert, assert_equal}
+
+COUNT := __COUNT__
+
+fn numbered(index: usize) -> Json:
+    Json.Number(Number::from_u64(u64(index)))
+
+pub fn main() -> void $ Console:
+    let mut object = JsonObject::new()
+    for index in 0..COUNT:
+        object.set("k$index", numbered(index))
+    snapshot := object.clone()
+    for index in 0..COUNT:
+        assert_equal(object.remove("k$index"), .Some(numbered(index)))
+        assert_equal(object.len(), COUNT - index - 1)
+        assert(!object.contains_key("k$index"))
+        if index == COUNT / 2:
+            let expected = index + 1
+            for key in object.keys():
+                assert_equal(key, "k$expected")
+                assert_equal(object.get(key), .Some(numbered(expected)))
+                expected += 1
+            assert_equal(expected, COUNT)
+    assert(object.is_empty())
+    assert(object.keys().is_empty())
+    assert_equal(snapshot.len(), COUNT)
+    assert_equal(snapshot.get("k0"), .Some(numbered(0)))
+    object.set("again", Json.Null)
+    assert_equal(object.keys(), ["again"])

@@ -1,2 +1,0 @@
-pub fn alloc(size: usize) -> usize:
-    requested_bytes += u64(size)
