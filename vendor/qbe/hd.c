@@ -257,6 +257,8 @@ direct(Ins *i, int n)
 {
 	if (isload(i->op) || (isstore(i->op) && n == 1))
 		return 1;
+	if (isatom(i->op) && (n == 1 || i->op <= Oatload64))
+		return 1;
 	return i->op == Oadd || i->op == Osub;
 }
 

@@ -149,7 +149,7 @@ enum {
 	TMask = 16383, /* for temps hash */
 	BMask = 8191, /* for blocks hash */
 
-	K = 237965, /* found by tools/lexh.c */
+	K = 362117, /* found by tools/lexh.c */
 	M = 19,
 };
 
@@ -705,7 +705,7 @@ parseline(PState ps)
 		op = next();
 		break;
 	default:
-		if (isstore(t)) {
+		if (isstore(t) || INRANGE(t, Oatstore8, Oatstore64)) {
 		case Tblit:
 		case Tcall:
 		case Ovastart:
@@ -871,6 +871,14 @@ parseline(PState ps)
 	default:
 		if (op >= NPubOp)
 			err("invalid instruction");
+		if (iscas(op)) {
+			if (i != 3)
+				err("%s takes 3 arguments", optab[op].name);
+			if (curi - insb >= NIns-1)
+				err("too many instructions");
+			*curi++ = (Ins){.op = Oatnew, .cls = k, .arg = {arg[1]}};
+			arg[1] = arg[2];
+		}
 		imm = parseimm(op, arg, i);
 	Ins:
 		if (curi - insb >= NIns)

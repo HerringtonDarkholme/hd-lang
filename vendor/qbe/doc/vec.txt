@@ -1,5 +1,5 @@
-	Vectors
-	=======
+	Vectors, and what else hd needs of WebAssembly
+	==============================================
 
 The class v holds 16 bytes.  A temporary, a phi, a parameter, an argument
 and a result of a function can have it, and copies, calls and selects
@@ -54,6 +54,20 @@ The relaxed instructions can be the strict ones.
 Division, remainder and the plain conversions to integers do not check
 their arguments: what WebAssembly traps on, and the remainder by -1 of
 the least integer, needs a branch in the input.
+
+  Atomics
+  -------
+
+	%o =w atload32 %p               atstore32 %v, %p
+	%o =w atadd32 %v, %p            and atsub, atand, ator, atxor, atswap
+	%o =w atcas32 %expected, %new, %p
+
+They are sequentially consistent, take 8, 16, 32 or 64 bits of memory
+and the low bits of a value, and give what was there before with zeros
+above; the class of the value and the result is w or l, as in
+WebAssembly.  atcas compares all bits of what it expects, so that one
+too large for the memory's width equals nothing.  The address is
+aligned to the width.
 
   How it is done
   --------------

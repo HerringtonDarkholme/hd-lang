@@ -223,6 +223,19 @@ V1(vswtofs) V1(vuwtofs) V1(vswtofd) V1(vuwtofd) /* to d, the low lanes */
 V1(vstosis) V1(vstouis) V1(vdtosis) V1(vdtouis) /* clamped; from d, 0 high */
 V1(vexts) V1(vtruncd) /* the low lanes, to low lanes and 0 */
 
+/* Atomics, sequentially consistent: the number is the width in memory,
+ * of the low bits of the value; what was there comes back with 0 above.
+ * atcasN takes what it expects, the new value and the address. */
+#define A3(m, op)     m(op##8, w, l) m(op##16, w, l) m(op##32, w, l)
+#define A4(m, op)     A3(m, op) m(op##64, e, l)
+#define AT(op, a, b)  O(op, T(a,b,e,e, m,m,e,e), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,0) V(0)
+#define AL(op, a, b)  O(op, T(m,m,e,e, x,x,e,e), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,0) V(0)
+#define AS(op, a, b)  O(op, T(w,e,e,e, m,e,e,e), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,0) V(0)
+A3(AL, atload) O(atload64, T(e,m,e,e, e,x,e,e), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,0) V(0)
+A3(AS, atstore) O(atstore64, T(l,e,e,e, m,e,e,e), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,0) V(0)
+A4(AT, atadd) A4(AT, atsub) A4(AT, atand) A4(AT, ator) A4(AT, atxor)
+A4(AT, atswap) A4(AT, atcas)
+
 /* Stack Allocation */
 O(alloc4,  T(e,l,e,e, e,x,e,e), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,0) V(0)
 O(alloc8,  T(e,l,e,e, e,x,e,e), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,0) V(0)
@@ -247,6 +260,8 @@ O(lea,     T(w,l,e,e, w,l,e,e), F(0,0,0,0,0,0,0,0,0,0)) X(2,1,0) V(0)
 O(addr,    T(m,m,e,e, x,x,e,e), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,1) V(0)
 O(blit0,   T(m,e,e,e, m,e,e,e), F(0,0,0,0,0,0,0,0,0,1)) X(0,1,0) V(0)
 O(blit1,   T(w,e,e,e, x,e,e,e), F(0,0,0,0,0,0,0,0,0,1)) X(0,1,0) V(0)
+O(atnew,   T(w,l,e,e, x,x,e,e), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,0) V(0) /* before atcas */
+A4(AT, xxadd) A4(AT, xxchg) A4(AT, xcas)
 O(sel0,    T(w,e,e,e, x,e,e,e), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,0) V(0)
 O(sel1,    T(w,l,e,e, w,l,e,e), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,0) V(0)
 O(swap,    T5(w,l,s,d,v, w,l,s,d,v), F(0,0,0,0,0,0,0,0,0,0)) X(1,0,0) V(0)

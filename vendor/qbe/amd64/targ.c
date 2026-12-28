@@ -22,6 +22,8 @@ amd64_tied(int op)
 	case Osar: case Oshr: case Oshl: case Orotl: case Orotr:
 		return 2;
 	}
+	if (INRANGE(op, Oxxadd8, Oxxchg64))
+		return 2;
 	switch (amd64_vec[op].form) {
 	case VArg2: case VShift: case VBytes: case VInsG:
 		return optab[op].commutes ? 1 : 2;

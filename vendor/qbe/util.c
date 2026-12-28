@@ -319,10 +319,12 @@ igroup(Blk *b, Ins *i, Ins **i0, Ins **i1)
 	ib = b->ins;
 	ie = ib + b->nins;
 	switch (i->op) {
+	case Oatnew:
 	case Oblit0:
 		*i0 = i;
 		*i1 = i + 2;
 		return;
+	case Oatcas8: case Oatcas16: case Oatcas32: case Oatcas64:
 	case Oblit1:
 		*i0 = i - 1;
 		*i1 = i + 1;
