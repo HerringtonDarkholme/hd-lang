@@ -13,6 +13,13 @@ use std.time.minutes
 
 let CONSOLE: string = "\n[capabilities]\nConsole = true\n"
 
+# `hd build` and `hd run` link one program for the same engine. With none named, one
+# is for every engine, and the other for the processor it runs on.
+fn on_node() -> List[string]:
+    ["--engine", "node"]
+fn for_node() -> List[string]:
+    ["--engine", "node", "--format", "wasm"]
+
 # A package of the files `src/PATH.hd`, each the program NAME.
 fn rebuilt!(
     files: List[(string, string)],
@@ -77,10 +84,10 @@ it("derives again for each edit of a type's fields"):
     ]:
         point := "@derive(Debug, Default)\npub struct Point:\n    ${fields.join("\n    ")}\n"
         given.at.write!([("src/shapes.hd", "use std.ops.Default\n\n$point")])
-        let (built, links) = given.builds!()
+        let (built, links) = given.builds!(for_node())
         assert_equal(links, 1, said)
-        assert_equal(given.runs!(), ("Point { $said }\n", 0))
-        assert(given.builds!() == (built, 0), said)
+        assert_equal(given.runs!(on_node()), ("Point { $said }\n", 0))
+        assert(given.builds!(for_node()) == (built, 0), said)
 
 it("shows a type's new docs, and checks no module that uses it"):
     given := rebuilt!([("main", "help"), ("shapes/options", "options")])
@@ -103,13 +110,13 @@ it("keeps the order of the statements of a module cycle"):
         [("main", "cycle"), ("log", "log"), ("shop/catalog", "catalog"), ("shop/prices", "prices")],
     )
     given.at.write!([("src/shop/mod.hd", "pub use pkg.shop.{catalog}\n")])
-    let (cold, links) = given.builds!()
+    let (cold, links) = given.builds!(for_node())
     assert_equal(links, 1)
-    assert(given.builds!() == (cold.clone(), 0))
+    assert(given.builds!(for_node()) == (cold.clone(), 0))
     # A comment has the command look, and find the order that it stored.
     given.at.write!([("src/log.hd", given.at.read!("src/log.hd") + "# The end.\n")])
-    assert(given.builds!() == (cold, 0))
-    assert_equal(given.runs!(), ("15\ncatalog 15\nprices\n", 0))
+    assert(given.builds!(for_node()) == (cold, 0))
+    assert_equal(given.runs!(on_node()), ("15\ncatalog 15\nprices\n", 0))
 
 # `req.row.alias.expand.first`: a row's hash is that of its sorted content, however
 # a header spells it.
