@@ -35,6 +35,8 @@ function run(changed: Record<string, string | null> = {}): Job[] {
     "JS lint",
     "Build",
     "Checks",
+    "Checks (Rust)",
+    "Checks (scale)",
     "Website",
     "Crate packages",
     "Rust tests (cli)",

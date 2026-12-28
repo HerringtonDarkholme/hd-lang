@@ -240,3 +240,80 @@ fn a_command_keeps_the_programs_of_two_links() {
     let there = |n| store.get(EntryKind::Link, &key(n)).is_some();
     assert_eq!([0, 1, 2, 3].map(there), [false, false, true, true]);
 }
+
+/// Threads put entries while others publish: the stage writes none that
+/// memory has let go, and the next command finds each.
+#[test]
+fn a_put_beside_a_publication_is_not_lost() {
+    let dir = scratch("a_put_beside_a_publication_is_not_lost");
+    let (threads, each) = (4, 400);
+    {
+        let store = store(&dir);
+        let putting = AtomicUsize::new(threads);
+        std::thread::scope(|scope| {
+            for thread in 0..threads {
+                let (store, putting) = (&store, &putting);
+                // cost: a fixed number of threads, for this test.
+                scope.spawn(move || {
+                    for n in 0..each {
+                        let n = n * threads + thread;
+                        store.put(EntryKind::Unit, &key(n), &bytes(n));
+                    }
+                    putting.fetch_sub(1, Ordering::Relaxed);
+                });
+            }
+            while putting.load(Ordering::Relaxed) > 0 {
+                store.publish();
+            }
+        });
+    }
+    let store = store(&dir);
+    for n in 0..threads * each {
+        let read = store.get(EntryKind::Unit, &key(n));
+        assert_eq!(read.as_deref(), Some(&bytes(n)[..]), "{n}");
+    }
+}
+
+/// What the last run found is read where that one found it, by many threads
+/// at once; when the packs are gone it is a miss.
+#[test]
+fn a_run_reads_where_the_last_one_did() {
+    let dir = scratch("a_run_reads_where_the_last_one_did");
+    {
+        let store = store(&dir);
+        for n in 0..400 {
+            store.put(EntryKind::Unit, &key(n), &bytes(n));
+        }
+    }
+    {
+        let store = store(&dir);
+        std::thread::scope(|scope| {
+            for thread in 0..4 {
+                let store = &store;
+                // cost: a fixed number of threads, for this test.
+                scope.spawn(move || {
+                    for n in 0..400 - thread {
+                        let read = store.places().read(store, (EntryKind::Unit, key(n)));
+                        assert_eq!(read.as_deref(), Some(&bytes(n)[..]), "{n}");
+                    }
+                });
+            }
+        });
+        let other = (EntryKind::Unit, key(400));
+        assert!(store.places().read(&store, other).is_none());
+    }
+    for file in std::fs::read_dir(dir.join("obj/pack-v3")).expect("the cache") {
+        let path = file.expect("a file").path();
+        if path.extension().is_some_and(|e| e == "pack") {
+            std::fs::remove_file(path).expect("a pack that goes");
+        }
+    }
+    let store = store(&dir);
+    assert!(
+        store
+            .places()
+            .read(&store, (EntryKind::Unit, key(1)))
+            .is_none()
+    );
+    assert!(store.get(EntryKind::Unit, &key(1)).is_none());
+}

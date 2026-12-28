@@ -18,6 +18,15 @@
 ## | [`DISCARD`] | | |
 ## | [`FINISH`] | the cap, and a flag with the [`Maker`] | whether a collection is due |
 ## | [`DUE`] | the cache's directory and the cap | whether the last collection does not count for it |
+## | [`PLACES`] | | the record of the last run of this command, or nothing |
+## | [`PACK`] | a pack | 0 for one that is gone, or 1, the open pack and its length |
+## | [`SAW`] | a bit for each row of the record that the host used, in bytes | |
+##
+## A warm run reads tens of thousands of entries, nearly all where the last
+## one found them. So the host has the record ([`PLACES`]) and finds and reads
+## those by itself, with as many threads as ask. It asks for the packs that
+## they lie in, gets the rest with [`GET`], and says at the end which rows it
+## used.
 ##
 ## The answer of a job that is done starts with 1, then a flag with why
 ## nothing is written from now on, told once. A job that has to wait gives 0,
@@ -57,6 +66,9 @@ pub let HELD: u8 = 7
 pub let DISCARD: u8 = 8
 pub let FINISH: u8 = 9
 pub let DUE: u8 = 10
+pub let PLACES: u8 = 11
+pub let PACK: u8 = 12
+pub let SAW: u8 = 13
 
 # How many jobs may wait at once while another is done. One more sleeps with
 # the whole stage.
@@ -196,6 +208,21 @@ impl Server:
                 run.use_entry!(key(job))
         else if kind == HELD:
             out.u8(if run.claims_on(key(job)): 1 else: 0)
+        else if kind == PLACES:
+            for places in run.places!():
+                out.raw(places.file())
+        else if kind == PACK:
+            match run.store.open_pack!(job.hash()):
+                .Some(pack) =>
+                    out.u8(1)
+                    # ruled out: every file here is one of the host.
+                    out.u64(pack.file.host_handle().unwrap())
+                    out.u64(pack.len)
+                    # The host has it open before the next job may close it.
+                    run.store.window.done!(pack)
+                .None => out.u8(0)
+        else if kind == SAW:
+            run.store.saw(job.rest())
         else if kind == DISCARD:
             run.discard!()
         else if kind == FINISH:

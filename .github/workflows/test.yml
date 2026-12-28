@@ -703,68 +703,9 @@ jobs:
           # runner to itself, and past 420 s beside the other steps.
           timeout 720 nice -n 10 hd test --release --engine wasmtime
 
-      # The scale check and its self-test count the work of the stages, which
-      # `HD_WORK` asks for, on machine code that counts: 45 CPU seconds.
-      - name: Make the stages' machine code that counts
-        id: counted
-        background: true
-        run: |
-          HD_WORK="$RUNNER_TEMP/images.json" nice -n 10 target/tools/hd --stage-images target/tools/lib/counted
-          mv target/tools/lib/counted/* target/tools/lib/stages/
-
       - &packages
         name: Install dependencies
         run: pnpm install --frozen-lockfile
-
-      # The key as in Build: toolchain, profiles, third-party packages.
-      - name: Name the dependency build
-        id: deps
-        shell: bash
-        run: echo "key=$({ cat rust-toolchain.toml; sed -n '/^\[profile/,$p' Cargo.toml | grep -v '^ *#'; tr -d '\r' < Cargo.lock | awk -v RS= '/\nsource = /'; } | git hash-object --stdin)" >> "$GITHUB_OUTPUT"
-
-      # The first use of the toolchain, which installs it. No other step before
-      # the last group runs cargo, and that one waits for this.
-      - name: Cache Rust build
-        id: rust-cache
-        background: true
-        uses: Swatinem/rust-cache@v2.9.3
-        # Only main and lane/batch save, as in Build.
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/lane/batch' }}
-          add-rust-environment-hash-key: false
-          key: ${{ steps.deps.outputs.key }}
-
-      - *fetch-stages
-
-      # sccache caches each workspace crate's compiled output, so a run
-      # rebuilds only the crates a change touches (and those above them).
-      - &sccache
-        name: Set up sccache
-        uses: mozilla-actions/sccache-action@v0.0.11
-        # Pinned, as in Build.
-        with:
-          version: v0.21.0
-
-      # Use it only once its server is up: on Windows it once timed out
-      # starting, and then every compile failed (run 45182764260).
-      - &use-sccache
-        name: Use sccache
-        shell: bash
-        # Only main and lane/batch write objects (as in Cache Rust build): any
-        # other branch's objects serve that branch alone
-        # and pushed the cache past 10 GB (4.4 GB of 10.7 GB, 2026-11-29),
-        # evicting main's, so a branch build compiled twice as long.
-        env:
-          SCCACHE_GHA_RW_MODE: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/lane/batch') && 'READ_WRITE' || 'READ_ONLY' }}
-        run: |
-          export SCCACHE_GHA_ENABLED=true
-          if sccache --start-server; then
-            echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
-            echo "SCCACHE_GHA_RW_MODE=$SCCACHE_GHA_RW_MODE" >> "$GITHUB_ENV"
-            echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
-          else
-            echo "::warning::sccache did not start; building without it"
-          fi
 
       # check:cost runs one `ast-grep scan` (.ast-grep/sgconfig.yml, .ast-grep/rules/).
       - name: Install ast-grep
@@ -1000,15 +941,158 @@ jobs:
           fi
           bash scripts/hd-tools.sh count-operations --compiler target/tools/count_ops "${flags[@]}"
 
-      # Not before, as the self-host tests hold most of the memory.
-      - wait: [selfhost, counted, rust-cache]
+      - wait: [selfhost]
+
+      - name: Show measured counts
+        if: always()
+        shell: bash
+        run: |
+          if [ -f target/count-ops/summary.md ]; then
+            cat target/count-ops/summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ -f target/conservative-sites/summary.md ]; then
+            cat target/conservative-sites/summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # Main's measurement is the base later changes compare with.
+      - name: Store measured counts
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ github.ref == 'refs/heads/main' && 'ownership-costs' || 'count-operations' }}
+          path: |
+            target/count-ops/actual.json
+            target/count-ops/summary.md
+            target/conservative-sites/actual.json
+            target/conservative-sites/summary.md
+            target/conservative-sites/build.log
+            target/conservative-sites/reports/*.tsv
+          if-no-files-found: ignore
+
+  # What clippy and cargo say of the workspace. It needs the stages and no
+  # `hd`, so it starts beside Build and ends before the tests do. As the end
+  # of Checks it began six minutes after Build and shared four cores with the
+  # scale check: Checks ended last on Linux by three to five minutes (runs
+  # 52166958554 and 52182999334, 2026-12-27).
+  rust-checks:
+    name: Checks (Rust)
+    needs: [dedupe, stages]
+    if: contains(fromJSON(needs.dedupe.outputs.todo), 'checks')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      # Two crates' build scripts run it.
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: package.json
+          package-manager-cache: false
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2.9.3
+        # Only main and lane/batch save, as in Build.
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/lane/batch' }}
+          add-rust-environment-hash-key: false
+          key: ${{ needs.dedupe.outputs.deps }}
+
+      - *fetch-stages
+
+      # sccache caches each workspace crate's compiled output, so a run
+      # rebuilds only the crates a change touches (and those above them).
+      - &sccache
+        name: Set up sccache
+        uses: mozilla-actions/sccache-action@v0.0.11
+        # Pinned, as in Build.
+        with:
+          version: v0.21.0
+
+      # Use it only once its server is up: on Windows it once timed out
+      # starting, and then every compile failed (run 45182764260).
+      - &use-sccache
+        name: Use sccache
+        shell: bash
+        # Only main and lane/batch write objects (as in Cache Rust build): any
+        # other branch's objects serve that branch alone
+        # and pushed the cache past 10 GB (4.4 GB of 10.7 GB, 2026-11-29),
+        # evicting main's, so a branch build compiled twice as long.
+        env:
+          SCCACHE_GHA_RW_MODE: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/lane/batch') && 'READ_WRITE' || 'READ_ONLY' }}
+        run: |
+          export SCCACHE_GHA_ENABLED=true
+          if sccache --start-server; then
+            echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
+            echo "SCCACHE_GHA_RW_MODE=$SCCACHE_GHA_RW_MODE" >> "$GITHUB_ENV"
+            echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
+          else
+            echo "::warning::sccache did not start; building without it"
+          fi
+
+      - name: Lint
+        if: ${{ !cancelled() }}
+        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
 
       - &browser-target
         name: Install browser target
         run: rustup target add wasm32-unknown-unknown
 
-      # The scale check goes first and the others take the time that it leaves.
-      # The build of 1,000 derived structs is its longest run, 30 s on one core
+      - name: Build browser-safe crates
+        if: ${{ !cancelled() }}
+        run: cargo build -p hd_base -p hd_web --target wasm32-unknown-unknown
+
+      - name: Check formatting
+        if: ${{ !cancelled() }}
+        run: cargo fmt --all -- --check
+
+      # Compiles nothing: a `cargo tree` for each selection.
+      - name: One feature set
+        if: ${{ !cancelled() }}
+        timeout-minutes: 2
+        run: scripts/feature-set.sh
+
+  # The compiler's work as programs grow. Not in Checks, whose self-host tests
+  # hold most of a runner's memory and cores: there it could only begin once
+  # they ended.
+  scale:
+    name: Checks (scale)
+    needs: [dedupe, build, lint]
+    if: contains(fromJSON(needs.dedupe.outputs.todo), 'checks')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      HD: hd
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Fetch the build
+        uses: actions/download-artifact@v8
+        with:
+          name: ci-common
+          path: target
+
+      - name: Unpack the build
+        run: |
+          zstd -dc target/ci-common.tar.zst | tar -xf -
+          echo "$PWD/target/tools" >> "$GITHUB_PATH"
+
+      # The scale check and its self-test count the work of the stages, which
+      # `HD_WORK` asks for, on machine code that counts: 45 CPU seconds.
+      - name: Make the stages' machine code that counts
+        id: counted
+        background: true
+        run: HD_WORK="$RUNNER_TEMP/images.json" target/tools/hd --stage-images target/tools/lib/stages
+
+      - *pnpm
+      - *node
+      - *packages
+
+      - wait: [counted]
+
+      # The build of 1,000 derived structs is the longest run, 30 s on one core
       # (4 cores, 2026-12-27), with a limit of 120 s.
       - parallel:
           # The generated scale check (#1880, tools/src/metrics_scale.hd): its
@@ -1039,50 +1123,6 @@ jobs:
               cat planted.log
               test "$status" -eq 1
               grep -q "FAIL scale: fn-items check: .*hashes" planted.log
-
-          - name: Lint
-            if: ${{ !cancelled() }}
-            run: nice -n 19 cargo clippy --workspace --all-targets --all-features -- -D warnings
-
-          - name: Build browser-safe crates
-            if: ${{ !cancelled() }}
-            run: nice -n 19 cargo build -p hd_base -p hd_web --target wasm32-unknown-unknown
-
-          - name: Check formatting
-            if: ${{ !cancelled() }}
-            run: cargo fmt --all -- --check
-
-          # Compiles nothing: a `cargo tree` for each selection.
-          - name: One feature set
-            if: ${{ !cancelled() }}
-            timeout-minutes: 2
-            run: scripts/feature-set.sh
-
-      - name: Show measured counts
-        if: always()
-        shell: bash
-        run: |
-          if [ -f target/count-ops/summary.md ]; then
-            cat target/count-ops/summary.md >> "$GITHUB_STEP_SUMMARY"
-          fi
-          if [ -f target/conservative-sites/summary.md ]; then
-            cat target/conservative-sites/summary.md >> "$GITHUB_STEP_SUMMARY"
-          fi
-
-      # Main's measurement is the base later changes compare with.
-      - name: Store measured counts
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ github.ref == 'refs/heads/main' && 'ownership-costs' || 'count-operations' }}
-          path: |
-            target/count-ops/actual.json
-            target/count-ops/summary.md
-            target/conservative-sites/actual.json
-            target/conservative-sites/summary.md
-            target/conservative-sites/build.log
-            target/conservative-sites/reports/*.tsv
-          if-no-files-found: ignore
 
   # The web compiler and the site, beside Checks: in one job they made it the
   # last to end by 17 minutes (run 51882040404: 31 minutes, the next 14).
@@ -1371,7 +1411,9 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/lane/batch' }}
           add-rust-environment-hash-key: false
-          key: ${{ needs.dedupe.outputs.deps }}
+          # Cargo builds a dependency again when its linker is another
+          # (.github/cargo-host-tests.toml).
+          key: ${{ needs.dedupe.outputs.deps }}${{ runner.os == 'Windows' && '-lld' || '' }}
 
       # The explicit key is also rust-cache's restore prefix. On a
       # dependency edit an exact miss otherwise recompiles every crate
