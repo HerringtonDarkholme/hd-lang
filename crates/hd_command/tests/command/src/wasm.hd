@@ -209,17 +209,18 @@ pub fn code(wasm: &List[u8], name: string) -> List[u8]:
     assert_equal(found.len(), 1, name)
     bodies(wasm)[found[0] - imported].clone()
 
-## The names under which `wasm` exports functions, sorted.
-pub fn exports(wasm: &List[u8]) -> List[string]:
+## The names under which `wasm` exports functions, or what else `kind` is the
+## number of, sorted.
+pub fn exports(wasm: &List[u8], kind: u8 = 0) -> List[string]:
     let mut names: List[string] = []
     for bytes in of(wasm, 7):
         let (count, first) = number(&bytes, 0)
         let at = first
         for _ in 0..count:
-            let (name, kind) = named(&bytes, at)
-            if bytes[kind] == 0:
+            let (name, after) = named(&bytes, at)
+            if bytes[after] == kind:
                 names.push(name)
-            at = number(&bytes, kind + 1)._1
+            at = number(&bytes, after + 1)._1
     names.sort()
     names
 

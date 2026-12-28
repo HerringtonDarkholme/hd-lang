@@ -620,11 +620,19 @@ impl<'r, 'a> Link<'r, 'a> {
         let Some(at) = program.instances.get(row as usize) else {
             return error;
         };
-        crate::wasm::locate_instance_layout_error(
-            error,
-            || self.env.source_span(at.origin),
-            || self.env.source_span(SourceAt::decl(at.item)),
-        )
+        // A limit is at the place that asked for the instance, with the item
+        // beside it.
+        if error.limit.is_none() {
+            return error;
+        }
+        let item = self.env.source_span(SourceAt::decl(at.item));
+        let Some(span) = self.env.source_span(at.origin).or(item) else {
+            return error;
+        };
+        NotImplemented {
+            layout_span: item.filter(|item| *item != span),
+            ..error.at(span)
+        }
     }
 }
 

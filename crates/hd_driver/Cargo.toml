@@ -73,8 +73,6 @@ serde_json = "1"
 # The words of the syntax tests' Unicode table.
 unicode-ident = "1.0"
 unicode-normalization = "0.1"
-# A pool build called from another rayon pool's worker (`tests/all/recursive_layouts.rs`).
-rayon = "1"
 # Session-module tests (docs/compiler/live-execution.md) validate the modules a session
 # builds and read their imports, exports and function names.
 wasmparser = { version = "0.261.0", default-features = false, features = ["std", "validate", "features"] }

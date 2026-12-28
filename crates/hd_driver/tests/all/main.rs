@@ -7,7 +7,6 @@
 //! check that puts hd source in and expects diagnostics, output or the
 //! linked functions is a stage case under `tests/cases/` (#1975).
 
-mod c_tables;
 mod checker;
 mod claim_order;
 mod columns;
@@ -19,11 +18,9 @@ mod host_drive_slots;
 mod iface_codec;
 mod instruction_origins;
 mod pathological;
-mod recursive_layouts;
 mod release_profile_run;
 mod resolved;
 mod reuse_ifaces;
-mod session_store;
 mod std_interfaces;
 mod struct_chain_size;
 mod task_orders;

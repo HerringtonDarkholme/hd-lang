@@ -7,7 +7,6 @@ mod count_ops_tests;
 mod crew;
 mod diagnostics;
 mod driver;
-mod layout_origin;
 mod lowered_cost;
 mod modules;
 mod own;

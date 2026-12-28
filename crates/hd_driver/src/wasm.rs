@@ -81,24 +81,3 @@ impl Session {
         self.ran.iter().copied()
     }
 }
-
-/// Keep layout and instantiation attribution separate. Resolve positions
-/// only on failure, preserving any finer location the inner stage supplied.
-pub fn locate_instance_layout_error(
-    mut error: hd_base::NotImplemented,
-    origin: impl FnOnce() -> Option<hd_base::Span>,
-    layout: impl FnOnce() -> Option<hd_base::Span>,
-) -> hd_base::NotImplemented {
-    if error.limit.is_none() || error.span.is_some() {
-        return error;
-    }
-    let origin = origin();
-    let layout = layout();
-    if let Some(span) = origin.or(layout) {
-        if layout != Some(span) {
-            error.layout_span = layout;
-        }
-        return error.at(span);
-    }
-    error
-}
