@@ -321,15 +321,16 @@ fn a_session_journal_records_each_input_s_host_calls_in_order() {
             panic!("{:?}", events[12]);
         };
         assert_eq!(request, &Request::Args(vec![3, b'h', b'i', b'\n']));
-        // The panic stub follows the line write; its report uses two stderr calls.
+        // The panic stub follows the line write; its report uses four stderr calls.
         let panic_at = 14 + write.len();
         assert!(matches!(
             &events[panic_at],
             Event::Call { request: Request::Args(args), .. } if args.is_empty()
         ));
-        // std's panic has two literals, so its whole report is one.
         for (offset, chunk) in [
-            b"index-out-of-bounds: list index out of bounds".as_slice(),
+            b"index-out-of-bounds".as_slice(),
+            b": ".as_slice(),
+            b"list index out of bounds".as_slice(),
             b"\n".as_slice(),
         ]
         .into_iter()
