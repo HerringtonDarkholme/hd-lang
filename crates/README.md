@@ -248,7 +248,8 @@ HD_STAGE_ONLY=own/,iteration/heap-pop-descends-to-leaf.hd cargo test -p hd_drive
 The `checked-report` feature also audits dynamic retain/release pairs. Set
 `HD_COUNT_AUDIT_REPORT` to a JSONL file while running explicitly selected
 checked conformance cases; reports contain function, source line, reason
-and dynamic pair count. Repeated test snapshots contribute deltas. For example:
+and dynamic pair count. Repeated test snapshots contribute deltas. Only the
+Node host writes them, which conformance runs on. For example:
 
 ```sh
 mkdir -p target/count-audit

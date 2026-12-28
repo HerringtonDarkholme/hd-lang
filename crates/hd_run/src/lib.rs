@@ -22,7 +22,6 @@ mod imports;
 pub mod journal;
 #[cfg(any(unix, windows))]
 pub mod process_path;
-pub mod replay;
 #[cfg(any(unix, windows))]
 pub mod signals;
 pub mod stdio;

@@ -40,7 +40,8 @@ pub(crate) fn session() -> Result<hd_run_wasmtime::WasmtimeSession, String> {
     };
     let config = hd_run_wasmtime::EngineConfig::pipeline(hd_driver::OptLevel::Dev);
     let engine = hd_run_wasmtime::WasmtimeEngine::new(config)?;
-    let session = engine.session(&setup, hd_run_wasmtime::HostIo::process());
+    let journal = hd_stages::durable::session::lazy(crate::selfhost::start_durable);
+    let session = engine.session(&setup, hd_run_wasmtime::HostIo::process(), journal);
     session.map_err(|error| match error {
         hd_run::StartError::Refused(message) | hd_run::StartError::Engine(message) => message,
     })
@@ -72,15 +73,16 @@ pub(crate) fn run(
     });
     let io = hd_run_wasmtime::HostIo::process();
     let libraries = libraries(c);
-    let names = match (sampling, image) {
-        (None, _) => hd_base::HashMap::default(),
-        (_, hd_run::artifact::Image::Wasm(wasm)) => crate::report::defined_names(wasm)?,
-        (_, hd_run::artifact::Image::Native(native)) => {
-            crate::report::defined_names(&native.metadata)?
-        }
+    let module = match image {
+        hd_run::artifact::Image::Wasm(wasm) => wasm,
+        hd_run::artifact::Image::Native(native) => &native.metadata,
     };
+    let named = |profile: Vec<u8>| crate::report::name_profile(module, &profile);
     let options = hd_run_wasmtime::RunOptions {
-        sample: sampling.map(|path| (path, &names)),
+        sample: sampling.map(|path| hd_run_wasmtime::Sample {
+            path,
+            named: &named,
+        }),
         c: &libraries,
         engine: durable,
         ..Default::default()

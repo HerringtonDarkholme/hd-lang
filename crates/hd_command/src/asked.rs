@@ -106,7 +106,6 @@ pub(crate) fn answer(job: &[u8], desk: &Desk) -> Result<Vec<u8>, String> {
         "paths" => build::paths(&mut r),
         "node" => crate::node::site(&mut r),
         "hd" => whole(&r).map(|()| test_cmd::hd()),
-        "digest" => build::digest(&mut r),
         "exec" => run::exec(&mut r),
         "runs" => durable::list(&mut r),
         "cancel" => durable::cancel(&mut r),
