@@ -10,9 +10,14 @@
 #define F(a,b,c,d,e,f,g,h,i,j)
 #endif
 
-#define T(a,b,c,d,e,f,g,h) {                          \
-	{[Kw]=K##a, [Kl]=K##b, [Ks]=K##c, [Kd]=K##d}, \
-	{[Kw]=K##e, [Kl]=K##f, [Ks]=K##g, [Kd]=K##h}  \
+/* the classes of the two arguments, for a result in w, l, s, d (and v) */
+#define T5(a,b,c,d,v,e,f,g,h,w) {                                 \
+	{[Kw]=K##a, [Kl]=K##b, [Ks]=K##c, [Kd]=K##d, [Kv]=K##v}, \
+	{[Kw]=K##e, [Kl]=K##f, [Ks]=K##g, [Kd]=K##h, [Kv]=K##w}  \
+}
+#define T(a,b,c,d,e,f,g,h) {                                      \
+	{[Kw]=K##a, [Kl]=K##b, [Ks]=K##c, [Kd]=K##d, [Kv]=Ke},   \
+	{[Kw]=K##e, [Kl]=K##f, [Ks]=K##g, [Kd]=K##h, [Kv]=Ke}    \
 }
 
 /*********************/
@@ -93,6 +98,7 @@ O(storew,  T(w,e,e,e, m,e,e,e), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,1) V(0)
 O(storel,  T(l,e,e,e, m,e,e,e), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,1) V(0)
 O(stores,  T(s,e,e,e, m,e,e,e), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,1) V(0)
 O(stored,  T(d,e,e,e, m,e,e,e), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,1) V(0)
+O(storev,  T(v,e,e,e, m,e,e,e), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,1) V(0)
 
 O(loadsb,  T(m,m,e,e, x,x,e,e), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,1) V(0)
 O(loadub,  T(m,m,e,e, x,x,e,e), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,1) V(0)
@@ -100,7 +106,7 @@ O(loadsh,  T(m,m,e,e, x,x,e,e), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,1) V(0)
 O(loaduh,  T(m,m,e,e, x,x,e,e), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,1) V(0)
 O(loadsw,  T(m,m,e,e, x,x,e,e), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,1) V(0)
 O(loaduw,  T(m,m,e,e, x,x,e,e), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,1) V(0)
-O(load,    T(m,m,m,m, x,x,x,x), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,1) V(0)
+O(load,    T5(m,m,m,m,m, x,x,x,x,x), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,1) V(0)
 
 /* Extensions and Truncations */
 O(extsb,   T(w,w,e,e, x,x,e,e), F(1,0,0,0,0,0,0,0,0,0)) X(0,0,1) V(0)
@@ -138,37 +144,84 @@ O(umulh,   T(e,l,e,e, e,l,e,e), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,0) V(0)
 O(smulh,   T(e,l,e,e, e,l,e,e), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,0) V(0)
 O(heap,    T(e,x,e,e, e,x,e,e), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,1) V(0)
 
-/* hd vectors: 128 bits in the d class (experiment) */
-O(vand, T(e,e,e,d, e,e,e,d), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,0) V(0)
-O(vor, T(e,e,e,d, e,e,e,d), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,0) V(0)
-O(vxor, T(e,e,e,d, e,e,e,d), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,0) V(0)
-O(veq8, T(e,e,e,d, e,e,e,d), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,0) V(0)
-O(veq32, T(e,e,e,d, e,e,e,d), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,0) V(0)
-O(veq64, T(e,e,e,d, e,e,e,d), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,0) V(0)
-O(vminu8, T(e,e,e,d, e,e,e,d), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,0) V(0)
-O(vminu32, T(e,e,e,d, e,e,e,d), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,0) V(0)
-O(vadd8, T(e,e,e,d, e,e,e,d), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,0) V(0)
-O(vsub8, T(e,e,e,d, e,e,e,d), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,0) V(0)
-O(vsubus8, T(e,e,e,d, e,e,e,d), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,0) V(0)
-O(vaddus8, T(e,e,e,d, e,e,e,d), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,0) V(0)
-O(vmul16, T(e,e,e,d, e,e,e,d), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,0) V(0)
-O(vdot, T(e,e,e,d, e,e,e,d), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,0) V(0)
-O(vpshufb, T(e,e,e,d, e,e,e,d), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,0) V(0)
-O(vadd64, T(e,e,e,d, e,e,e,d), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,0) V(0)
-O(vgts8, T(e,e,e,d, e,e,e,d), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,0) V(0)
-O(vshr16, T(e,e,e,d, e,e,e,w), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,0) V(0)
-O(vshl16, T(e,e,e,d, e,e,e,w), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,0) V(0)
-O(vshr32, T(e,e,e,d, e,e,e,w), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,0) V(0)
-O(vshr64, T(e,e,e,d, e,e,e,w), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,0) V(0)
-O(vload, T(e,e,e,m, e,e,e,x), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,1) V(0)
-O(vstore, T(d,e,e,e, m,e,e,e), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,1) V(0)
-O(vpack, T(e,e,e,l, e,e,e,l), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,0) V(0)
-O(vlo, T(e,d,e,e, e,x,e,e), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,0) V(0)
-O(vhi, T(e,d,e,e, e,x,e,e), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,0) V(0)
-O(vmask, T(d,e,e,e, x,e,e,e), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,0) V(0)
-O(vsplat8, T(e,e,e,w, e,e,e,x), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,0) V(0)
-O(vsplat32, T(e,e,e,w, e,e,e,x), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,0) V(0)
-O(vsplat64, T(e,e,e,l, e,e,e,x), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,0) V(0)
+O(fabs,    T(e,e,s,d, e,e,x,x), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,1) V(0)
+O(fcopysign,T(e,e,s,d, e,e,s,d), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,1) V(0)
+/* a NaN if either is one, and -0 is less than +0 */
+O(fmin,    T(e,e,s,d, e,e,s,d), F(0,0,0,1,0,0,0,0,0,0)) X(0,0,1) V(0)
+O(fmax,    T(e,e,s,d, e,e,s,d), F(0,0,0,1,0,0,0,0,0,0)) X(0,0,1) V(0)
+/* {s,d}to{si,ui} that clamp to the integer's range; a NaN gives 0 */
+O(stosis,  T(s,s,e,e, x,x,e,e), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,0) V(0)
+O(stouis,  T(s,s,e,e, x,x,e,e), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,0) V(0)
+O(dtosis,  T(d,d,e,e, x,x,e,e), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,0) V(0)
+O(dtouis,  T(d,d,e,e, x,x,e,e), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,0) V(0)
+
+/* Vectors (doc/vec.txt): 16 bytes, the lanes little endian. The number
+ * in a name is the lanes' width in bits; s and u before it are signed
+ * and unsigned. VV..VI give the arguments: two vectors, one, a vector
+ * and a w; W, L, S and D stand for scalars. */
+#define VOP(op, a, b, comm) \
+	O(op, T5(e,e,e,e,a, e,e,e,e,b), F(0,0,0,comm,0,0,0,0,0,0)) X(0,0,1) V(0)
+#define VV(op, comm) VOP(op, v, v, comm)
+#define V1(op)       VOP(op, v, x, 0)
+#define VSH(op)      VOP(op, v, w, 0)
+#define V3(m, op, c)  m(op##8, c) m(op##16, c) m(op##32, c)
+#define V4(m, op, c)  V3(m, op, c) m(op##64, c)
+#define VF(m, op, c)  m(op##32, c) m(op##64, c)
+#define V1_(op, _)   V1(op)
+#define VSH_(op, _)  VSH(op)
+
+VV(vand, 1) VV(vor, 1) VV(vxor, 1)
+VV(vandn, 0) /* a & ~b */
+V4(VV, vadd, 1) V4(VV, vsub, 0)
+VV(vmul16, 1) VV(vmul32, 1) VV(vmul64, 1)
+VV(vaddss8, 1) VV(vaddss16, 1) VV(vaddus8, 1) VV(vaddus16, 1)
+VV(vsubss8, 0) VV(vsubss16, 0) VV(vsubus8, 0) VV(vsubus16, 0)
+V3(VV, vmins, 1) V3(VV, vminu, 1) V3(VV, vmaxs, 1) V3(VV, vmaxu, 1)
+VV(vavgu8, 1) VV(vavgu16, 1)
+V4(V1_, vabs, 0)
+V1(vpopcnt8)
+V4(VSH_, vshl, 0) V4(VSH_, vsar, 0) V4(VSH_, vshr, 0) /* the count wraps */
+
+/* all ones where it holds */
+V4(VV, veq, 1) V4(VV, vgts, 0) V4(VV, vges, 0) V3(VV, vgtu, 0) V3(VV, vgeu, 0)
+
+/* lanes of this width to twice it, from the low or the high half */
+V3(V1_, vextls, 0) V3(V1_, vexths, 0) V3(V1_, vextlu, 0) V3(V1_, vexthu, 0)
+V3(VV, vmulls, 1) V3(VV, vmulhs, 1) V3(VV, vmullu, 1) V3(VV, vmulhu, 1)
+V1(vpairs8) V1(vpairs16) V1(vpairu8) V1(vpairu16) /* neighbours added */
+VV(vdot16, 1) VV(vmulq15, 1)
+/* signed lanes of this width to half it, clamped to the s or u range */
+VV(vnars16, 0) VV(vnars32, 0) VV(vnaru16, 0) VV(vnaru32, 0)
+
+VOP(vpack, l, l, 0) /* the low, then the high 64 bits */
+VOP(vsplat8, w, x, 0) VOP(vsplat16, w, x, 0) VOP(vsplat32, w, x, 0)
+VOP(vsplat64, l, x, 0) VOP(vsplats, s, x, 0) VOP(vsplatd, d, x, 0)
+VV(vswiz, 0) /* bytes of a at the indices b, 0 past 15 */
+
+/* these take constants after the arguments: a lane, or 16 byte indices */
+VV(vshuf, 0)
+VOP(vins8, v, w, 0) VOP(vins16, v, w, 0) VOP(vins32, v, w, 0)
+VOP(vins64, v, l, 0) VOP(vinss, v, s, 0) VOP(vinsd, v, d, 0)
+O(vget8s,  T(v,e,e,e, x,e,e,e), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,1) V(0)
+O(vget8u,  T(v,e,e,e, x,e,e,e), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,1) V(0)
+O(vget16s, T(v,e,e,e, x,e,e,e), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,1) V(0)
+O(vget16u, T(v,e,e,e, x,e,e,e), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,1) V(0)
+O(vget32,  T(v,e,v,e, x,e,x,e), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,1) V(0)
+O(vget64,  T(e,v,e,v, e,x,e,x), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,1) V(0)
+
+/* a vector to a w: the lanes' top bits, any bit set, no lane zero */
+#define VW(op, _) O(op, T(v,e,e,e, x,e,e,e), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,0) V(0)
+V4(VW, vmask, 0) VW(vany, 0) V4(VW, vall, 0)
+
+/* floats; fpmin is b < a ? b : a, and fpmax a < b ? b : a */
+VF(VV, vfadd, 1) VF(VV, vfsub, 0) VF(VV, vfmul, 1) VF(VV, vfdiv, 0)
+VF(VV, vfmin, 1) VF(VV, vfmax, 1) VF(VV, vfpmin, 0) VF(VV, vfpmax, 0)
+VF(V1_, vfabs, 0) VF(V1_, vfneg, 0) VF(V1_, vfsqrt, 0)
+VF(V1_, vffloor, 0) VF(V1_, vfceil, 0) VF(V1_, vftrunc, 0) VF(V1_, vfrint, 0)
+VF(VV, vfeq, 1) VF(VV, vfne, 1) VF(VV, vflt, 0) VF(VV, vfle, 0)
+V1(vswtofs) V1(vuwtofs) V1(vswtofd) V1(vuwtofd) /* to d, the low lanes */
+V1(vstosis) V1(vstouis) V1(vdtosis) V1(vdtouis) /* clamped; from d, 0 high */
+V1(vexts) V1(vtruncd) /* the low lanes, to low lanes and 0 */
 
 /* Stack Allocation */
 O(alloc4,  T(e,l,e,e, e,x,e,e), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,0) V(0)
@@ -179,7 +232,7 @@ O(alloc16, T(e,l,e,e, e,x,e,e), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,0) V(0)
 O(vaarg,   T(m,m,m,m, x,x,x,x), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,0) V(0)
 O(vastart, T(m,e,e,e, x,e,e,e), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,0) V(0)
 
-O(copy,    T(w,l,s,d, x,x,x,x), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,1) V(0)
+O(copy,    T5(w,l,s,d,v, x,x,x,x,x), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,1) V(0)
 
 /* Debug */
 O(dbgloc,  T(w,e,e,e, w,e,e,e), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,1) V(0)
@@ -189,14 +242,14 @@ O(dbgloc,  T(w,e,e,e, w,e,e,e), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,1) V(0)
 /****************************************/
 
 /* Miscellaneous and Architecture-Specific Operations */
-O(nop,     T(x,x,x,x, x,x,x,x), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,1) V(0)
+O(nop,     T5(x,x,x,x,x, x,x,x,x,x), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,1) V(0)
 O(lea,     T(w,l,e,e, w,l,e,e), F(0,0,0,0,0,0,0,0,0,0)) X(2,1,0) V(0)
 O(addr,    T(m,m,e,e, x,x,e,e), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,1) V(0)
 O(blit0,   T(m,e,e,e, m,e,e,e), F(0,0,0,0,0,0,0,0,0,1)) X(0,1,0) V(0)
 O(blit1,   T(w,e,e,e, x,e,e,e), F(0,0,0,0,0,0,0,0,0,1)) X(0,1,0) V(0)
 O(sel0,    T(w,e,e,e, x,e,e,e), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,0) V(0)
 O(sel1,    T(w,l,e,e, w,l,e,e), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,0) V(0)
-O(swap,    T(w,l,s,d, w,l,s,d), F(0,0,0,0,0,0,0,0,0,0)) X(1,0,0) V(0)
+O(swap,    T5(w,l,s,d,v, w,l,s,d,v), F(0,0,0,0,0,0,0,0,0,0)) X(1,0,0) V(0)
 O(sign,    T(w,l,e,e, x,x,e,e), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,0) V(0)
 O(salloc,  T(e,l,e,e, e,x,e,e), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,0) V(0)
 O(xidiv,   T(w,l,e,e, x,x,e,e), F(0,0,0,0,0,0,0,0,0,0)) X(1,0,0) V(0)
@@ -211,15 +264,27 @@ O(afcmp,   T(e,e,s,d, e,e,s,d), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,0) V(0)
 O(reqz,    T(w,l,e,e, x,x,e,e), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,0) V(0)
 O(rnez,    T(w,l,e,e, x,x,e,e), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,0) V(0)
 
+/* amd64 vectors: what the legal pass (amd64/vec.c) expands the above to */
+VV(xpandn, 0) VV(xpmulhw, 1) VV(xpmulhuw, 1) VV(xpmuldq, 1) VV(xpmuludq, 1)
+VV(xpmaddubsw, 0) VV(xpmulhrsw, 1) VV(xpshufb, 0)
+VV(xpunpcklbw, 0) VV(xpunpcklwd, 0) VV(xpunpckldq, 0) VV(xpunpcklqdq, 0)
+VV(xpunpckhbw, 0) VV(xpunpckhwd, 0) VV(xpunpckhdq, 0) VV(xpunpckhqdq, 0)
+VV(xpalignr, 0) VV(xpblendw, 0) VV(xshufps, 0)
+V1(xpshufd) V1(xpshuflw) V1(xpshufhw) V1(xpsrldq) V1(xpslldq)
+V1(xcvttps2dq) V1(xcvttpd2dq)
+VV(xminps, 0) VV(xminpd, 0) VV(xmaxps, 0) VV(xmaxpd, 0)
+VV(xcmpunordps, 1) VV(xcmpunordpd, 1)
+VOP(xmovd, w, x, 0) VOP(xmovq, l, x, 0) /* the rest of the register is 0 */
+
 /* Arguments, Parameters, and Calls */
-O(par,     T(x,x,x,x, x,x,x,x), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,0) V(0)
-O(parsb,   T(x,x,x,x, x,x,x,x), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,0) V(0)
-O(parub,   T(x,x,x,x, x,x,x,x), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,0) V(0)
-O(parsh,   T(x,x,x,x, x,x,x,x), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,0) V(0)
-O(paruh,   T(x,x,x,x, x,x,x,x), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,0) V(0)
+O(par,     T5(x,x,x,x,x, x,x,x,x,x), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,0) V(0)
+O(parsb,   T5(x,x,x,x,x, x,x,x,x,x), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,0) V(0)
+O(parub,   T5(x,x,x,x,x, x,x,x,x,x), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,0) V(0)
+O(parsh,   T5(x,x,x,x,x, x,x,x,x,x), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,0) V(0)
+O(paruh,   T5(x,x,x,x,x, x,x,x,x,x), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,0) V(0)
 O(parc,    T(e,x,e,e, e,x,e,e), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,0) V(0)
 O(pare,    T(e,x,e,e, e,x,e,e), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,0) V(0)
-O(arg,     T(w,l,s,d, x,x,x,x), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,0) V(0)
+O(arg,     T5(w,l,s,d,v, x,x,x,x,x), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,0) V(0)
 O(argsb,   T(w,e,e,e, x,x,x,x), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,0) V(0)
 O(argub,   T(w,e,e,e, x,x,x,x), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,0) V(0)
 O(argsh,   T(w,e,e,e, x,x,x,x), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,0) V(0)
@@ -227,7 +292,7 @@ O(arguh,   T(w,e,e,e, x,x,x,x), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,0) V(0)
 O(argc,    T(e,x,e,e, e,l,e,e), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,0) V(0)
 O(arge,    T(e,l,e,e, e,x,e,e), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,0) V(0)
 O(argv,    T(x,x,x,x, x,x,x,x), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,0) V(0)
-O(call,    T(m,m,m,m, x,x,x,x), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,0) V(0)
+O(call,    T5(m,m,m,m,m, x,x,x,x,x), F(0,0,0,0,0,0,0,0,0,1)) X(0,0,0) V(0)
 
 /* Flags Setting */
 O(flagieq,  T(x,x,e,e, x,x,e,e), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,1) V(0)
@@ -270,6 +335,17 @@ O(xselfo,   T(e,e,s,d, e,e,s,d), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,0) V(0)
 O(xselfuo,  T(e,e,s,d, e,e,s,d), F(0,0,0,0,0,0,0,0,0,0)) X(0,0,0) V(0)
 
 #undef T
+#undef T5
+#undef VOP
+#undef VV
+#undef V1
+#undef VSH
+#undef V3
+#undef V4
+#undef VF
+#undef V1_
+#undef VSH_
+#undef VW
 #undef X
 #undef V
 #undef O

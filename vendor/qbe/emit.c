@@ -130,28 +130,43 @@ typedef struct Asmbits Asmbits;
 
 struct Asmbits {
 	bits n;
+	bits hi; /* of 16 bytes */
 	int size;
 	Asmbits *link;
 };
 
 static Asmbits *stash;
 
-int
-stashbits(bits n, int size)
+static int
+stashsz(bits n, bits hi, int size)
 {
 	Asmbits **pb, *b;
 	int i;
 
 	assert(size == 4 || size == 8 || size == 16);
 	for (pb=&stash, i=0; (b=*pb); pb=&b->link, i++)
-		if (size <= b->size && b->n == n)
+		if (size <= b->size && b->n == n
+		&& (size < 16 || b->hi == hi))
 			return i;
 	b = emalloc(sizeof *b);
 	b->n = n;
+	b->hi = hi;
 	b->size = size;
 	b->link = 0;
 	*pb = b;
 	return i;
+}
+
+int
+stashbits(bits n, int size)
+{
+	return stashsz(n, 0, size);
+}
+
+int
+stashvec(bits lo, bits hi)
+{
+	return stashsz(lo, hi, 16);
 }
 
 static void
@@ -176,8 +191,8 @@ emitfin(FILE *f, char *sec[3])
 				if (lg == 4)
 					fprintf(f,
 						"\n\t.quad %"PRId64
-						"\n\t.quad 0\n\n",
-						(int64_t)b->n);
+						"\n\t.quad %"PRId64"\n\n",
+						(int64_t)b->n, (int64_t)b->hi);
 				else if (lg == 3)
 					fprintf(f,
 						"\n\t.quad %"PRId64

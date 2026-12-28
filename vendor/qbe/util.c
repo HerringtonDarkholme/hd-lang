@@ -331,6 +331,7 @@ void
 emiti(Ins i)
 {
 	emit(i.op, i.cls, i.to, i.arg[0], i.arg[1]);
+	curi->imm = i.imm;
 }
 
 void
@@ -481,7 +482,8 @@ newcon(Con *c0, Fn *fn)
 		c1 = &fn->con[i];
 		if (c0->type == c1->type
 		&& symeq(c0->sym, c1->sym)
-		&& c0->bits.i == c1->bits.i)
+		&& c0->bits.i == c1->bits.i
+		&& c0->hi == c1->hi)
 			return CON(i);
 	}
 	vgrow(&fn->con, ++fn->ncon);
@@ -501,6 +503,29 @@ getcon(int64_t val, Fn *fn)
 	vgrow(&fn->con, ++fn->ncon);
 	fn->con[c] = (Con){.type = CBits, .bits.i = val};
 	return CON(c);
+}
+
+Ref
+getvec(int64_t lo, int64_t hi, Fn *fn)
+{
+	Con c = {.type = CVec, .bits.i = lo, .hi = hi};
+
+	return newcon(&c, fn);
+}
+
+uint
+getshuf(uchar b[16], Fn *fn)
+{
+	uint i;
+
+	for (i=0; i<fn->nshuf; i++)
+		if (memcmp(fn->shuf[i].b, b, 16) == 0)
+			return i;
+	if (!fn->shuf)
+		fn->shuf = vnew(0, sizeof fn->shuf[0], PFn);
+	vgrow(&fn->shuf, ++fn->nshuf);
+	memcpy(fn->shuf[i].b, b, 16);
+	return i;
 }
 
 int

@@ -3,7 +3,7 @@
 #include <stdarg.h>
 
 enum {
-	Ksb = 4, /* matches Oarg/Opar/Jret */
+	Ksb = NCls, /* matches Oarg/Opar/Jret */
 	Kub,
 	Ksh,
 	Kuh,
@@ -44,6 +44,7 @@ enum Token {
 	Tloadl,
 	Tloads,
 	Tloadd,
+	Tloadv,
 	Talloc1,
 	Talloc2,
 
@@ -75,11 +76,13 @@ enum Token {
 	Tb,
 	Td,
 	Ts,
+	Tv,
 	Tz,
 
 	Tint,
 	Tflts,
 	Tfltd,
+	Tvec,
 	Ttmp,
 	Tlbl,
 	Tglo,
@@ -105,6 +108,7 @@ static char *kwmap[Ntok] = {
 	[Tloadl] = "loadl",
 	[Tloads] = "loads",
 	[Tloadd] = "loadd",
+	[Tloadv] = "loadv",
 	[Talloc1] = "alloc1",
 	[Talloc2] = "alloc2",
 	[Tblit] = "blit",
@@ -135,6 +139,7 @@ static char *kwmap[Ntok] = {
 	[Tl] = "l",
 	[Ts] = "s",
 	[Td] = "d",
+	[Tv] = "v",
 	[Tz] = "z",
 	[Tdots] = "...",
 };
@@ -145,11 +150,11 @@ enum {
 	TMask = 16383, /* for temps hash */
 	BMask = 8191, /* for blocks hash */
 
-	K = 14623383, /* found for the hd ops */
-	M = 21,
+	K = 237965, /* found by tools/lexh.c */
+	M = 19,
 };
 
-static uchar lexh[1 << (32-M)];
+static ushort lexh[1 << (32-M)];
 static FILE *inf;
 static char *inpath;
 static int thead;
@@ -158,6 +163,7 @@ static struct {
 	double fltd;
 	float flts;
 	int64_t num;
+	int64_t hi; /* with num, a vector */
 	char *str;
 } tokval;
 static int lnum;
@@ -198,7 +204,6 @@ lexinit()
 	for (i=0; i<NPubOp; ++i)
 		if (optab[i].name)
 			kwmap[i] = optab[i].name;
-	assert(Ntok <= UCHAR_MAX);
 	for (i=0; i<Ntok; ++i)
 		if (kwmap[i]) {
 			h = hash(kwmap[i])*K >> M;
@@ -268,6 +273,10 @@ lex()
 		if (fscanf(inf, "_%lf", &tokval.fltd) != 1)
 			break;
 		return Tfltd;
+	case 'v':
+		if (fscanf(inf, "_%"SCNi64"_%"SCNi64, &tokval.num, &tokval.hi) != 2)
+			break;
+		return Tvec;
 	case '%':
 		t = Ttmp;
 		c = fgetc(inf);
@@ -440,6 +449,11 @@ parseref()
 		c.bits.s = tokval.flts;
 		c.flt = 1;
 		break;
+	case Tvec:
+		c.type = CVec;
+		c.bits.i = tokval.num;
+		c.hi = tokval.hi;
+		break;
 	case Tfltd:
 		c.type = CBits;
 		c.bits.d = tokval.fltd;
@@ -502,6 +516,8 @@ parsecls(int *tyn)
 		return Ks;
 	case Td:
 		return Kd;
+	case Tv:
+		return Kv;
 	}
 }
 
@@ -550,24 +566,24 @@ parserefl(int arg)
 			err("invalid function parameter");
 		if (env)
 			if (arg)
-				*curi = (Ins){Oarge, k, R, {r}};
+				*curi = (Ins){.op = Oarge, .cls = k, .arg = {r}};
 			else
-				*curi = (Ins){Opare, k, r, {R}};
+				*curi = (Ins){.op = Opare, .cls = k, .to = r};
 		else if (k == Kc)
 			if (arg)
-				*curi = (Ins){Oargc, Kl, R, {TYPE(ty), r}};
+				*curi = (Ins){.op = Oargc, .cls = Kl, .arg = {TYPE(ty), r}};
 			else
-				*curi = (Ins){Oparc, Kl, r, {TYPE(ty)}};
+				*curi = (Ins){.op = Oparc, .cls = Kl, .to = r, .arg = {TYPE(ty)}};
 		else if (k >= Ksb)
 			if (arg)
-				*curi = (Ins){Oargsb+(k-Ksb), Kw, R, {r}};
+				*curi = (Ins){.op = Oargsb+(k-Ksb), .cls = Kw, .arg = {r}};
 			else
-				*curi = (Ins){Oparsb+(k-Ksb), Kw, r, {R}};
+				*curi = (Ins){.op = Oparsb+(k-Ksb), .cls = Kw, .to = r};
 		else
 			if (arg)
-				*curi = (Ins){Oarg, k, R, {r}};
+				*curi = (Ins){.op = Oarg, .cls = k, .arg = {r}};
 			else
-				*curi = (Ins){Opar, k, r, {R}};
+				*curi = (Ins){.op = Opar, .cls = k, .to = r};
 		curi++;
 	Next:
 		if (peek() == Trparen)
@@ -604,6 +620,50 @@ closeblk()
 	curi = insb;
 }
 
+/* the constants after an instruction's arguments: a lane, or the 16
+ * bytes of a shuffle as two integers */
+static uint
+parseimm(int op, Ref *arg, int narg)
+{
+	uchar b[16];
+	int64_t v[2];
+	int i, n, nimm, lanes;
+
+	switch (op) {
+	default:
+		return 0;
+	case Ovshuf:
+		n = 2, nimm = 2, lanes = 0;
+		break;
+	case Ovins8: n = 2, nimm = 1, lanes = 16; break;
+	case Ovins16: n = 2, nimm = 1, lanes = 8; break;
+	case Ovins32: case Ovinss: n = 2, nimm = 1, lanes = 4; break;
+	case Ovins64: case Ovinsd: n = 2, nimm = 1, lanes = 2; break;
+	case Ovget8s: case Ovget8u: n = 1, nimm = 1, lanes = 16; break;
+	case Ovget16s: case Ovget16u: n = 1, nimm = 1, lanes = 8; break;
+	case Ovget32: n = 1, nimm = 1, lanes = 4; break;
+	case Ovget64: n = 1, nimm = 1, lanes = 2; break;
+	}
+	if (narg != n + nimm)
+		err("%s takes %d constants", optab[op].name, nimm);
+	for (i=0; i<nimm; i++) {
+		if (!isconbits(curf, arg[n+i], &v[i]))
+			err("%s takes a constant", optab[op].name);
+		arg[n+i] = R;
+	}
+	if (lanes) {
+		if (v[0] < 0 || v[0] >= lanes)
+			err("invalid lane");
+		return v[0];
+	}
+	for (i=0; i<16; i++) {
+		b[i] = (uint64_t)v[i/8] >> i%8*8;
+		if (b[i] > 31)
+			err("invalid shuffle index");
+	}
+	return getshuf(b, curf);
+}
+
 static PState
 parseline(PState ps)
 {
@@ -614,7 +674,9 @@ parseline(PState ps)
 	Blk *b;
 	Con *c;
 	int t, op, i, k, ty;
+	uint imm;
 
+	imm = 0;
 	t = nextnl();
 	if (ps == PLbl && t != Tlbl && t != Trbrace)
 		err("label or } expected");
@@ -626,7 +688,7 @@ parseline(PState ps)
 		op = next();
 		break;
 	default:
-		if (isstore(t) || t == Ovstore) {
+		if (isstore(t)) {
 		case Tblit:
 		case Tcall:
 		case Ovastart:
@@ -725,14 +787,14 @@ parseline(PState ps)
 	}
 	if (op == Tloadw)
 		op = Oloadsw;
-	if (op >= Tloadl && op <= Tloadd)
+	if (op >= Tloadl && op <= Tloadv)
 		op = Oload;
 	if (op == Talloc1 || op == Talloc2)
 		op = Oalloc;
 	if (op == Ovastart && !curf->vararg)
 		err("cannot use vastart in non-variadic function");
 	if (k >= Ksb)
-		err("size class must be w, l, s, or d");
+		err("size class must be w, l, s, d, or v");
 	i = 0;
 	if (peek() != Tnl)
 		for (;;) {
@@ -792,11 +854,13 @@ parseline(PState ps)
 	default:
 		if (op >= NPubOp)
 			err("invalid instruction");
+		imm = parseimm(op, arg, i);
 	Ins:
 		if (curi - insb >= NIns)
 			err("too many instructions");
 		curi->op = op;
 		curi->cls = k;
+		curi->imm = imm;
 		curi->to = r;
 		curi->arg[0] = arg[0];
 		curi->arg[1] = arg[1];
@@ -1282,6 +1346,9 @@ printcon(Con *c, FILE *f)
 		else
 			fprintf(f, "%"PRIi64, c->bits.i);
 		break;
+	case CVec:
+		fprintf(f, "v_%"PRIi64"_%"PRIi64, c->bits.i, c->hi);
+		break;
 	}
 }
 
@@ -1347,7 +1414,7 @@ printref(Ref r, Fn *fn, FILE *f)
 void
 printfn(Fn *fn, FILE *f)
 {
-	static char ktoc[] = "wlsd";
+	static char ktoc[] = "wlsdv";
 	static char *jtoa[NJmp] = {
 	#define X(j) [J##j] = #j,
 		JMPS(X)
@@ -1405,6 +1472,12 @@ printfn(Fn *fn, FILE *f)
 				fprintf(f, ", ");
 				printref(i->arg[1], fn, f);
 			}
+			if (i->op == Ovshuf)
+				for (n=0; n<16; n++)
+					fprintf(f, "%s%d", n ? " " : ", ",
+						fn->shuf[i->imm].b[n]);
+			else if (i->imm)
+				fprintf(f, ", #%d", i->imm);
 			fprintf(f, "\n");
 		}
 		switch (b->jmp.type) {
@@ -1417,6 +1490,7 @@ printfn(Fn *fn, FILE *f)
 		case Jretl:
 		case Jrets:
 		case Jretd:
+		case Jretv:
 		case Jretc:
 			fprintf(f, "\t%s", jtoa[b->jmp.type]);
 			if (b->jmp.type != Jret0 || !req(b->jmp.arg, R)) {

@@ -217,8 +217,8 @@ pmrec(enum PMStat *status, int i, int *k)
 		return -1;
 	}
 	assert(KBASE(pm[i].cls) == KBASE(*k));
-	assert((Kw|Kl) == Kl && (Ks|Kd) == Kd);
-	*k |= pm[i].cls;
+	if (pm[i].cls > *k)
+		*k = pm[i].cls; /* a base's classes go by size */
 	for (j=0; j<npm; j++)
 		if (req(pm[j].dst, pm[i].src))
 			break;
