@@ -452,8 +452,15 @@ sel(Ins i, Num *tn, Fn *fn)
 	case Ocall:
 	case Osalloc:
 	case Ocopy:
-	case Oadd:
 	case Osub:
+		if (k == Kl && rtype(i.arg[0]) == RTmp && noimm(i.arg[1], fn)) {
+			/* the constant takes a register of its own,
+			 * which an add can overwrite */
+			i.op = Oadd;
+			i.arg[1] = getcon(-(uint64_t)fn->con[i.arg[1].val].bits.i, fn);
+		}
+		goto Emit;
+	case Oadd:
 	case Oneg:
 	case Omul:
 	case Oand:
@@ -830,10 +837,12 @@ static uchar *matcher[] = {
 /* end of generated code */
 
 static void
-anumber(Num *tn, Blk *b, Con *con)
+anumber(Num *tn, Blk *b, Fn *fn)
 {
 	Ins *i;
 	Num *n;
+	int64_t v;
+	int op;
 
 	for (i=b->ins; i<&b->ins[b->nins]; i++) {
 		if (rtype(i->to) != RTmp)
@@ -841,9 +850,16 @@ anumber(Num *tn, Blk *b, Con *con)
 		n = &tn[i->to.val];
 		n->l = i->arg[0];
 		n->r = i->arg[1];
-		n->nl = refn(n->l, tn, con);
-		n->nr = refn(n->r, tn, con);
-		n->n = opn(i->op, n->nl, n->nr);
+		op = i->op;
+		if (op == Oshl && i->cls == Kl)
+		if (isconbits(fn, n->r, &v) && v >= 1 && v <= 3) {
+			/* a scaled index */
+			op = Omul;
+			n->r = getcon(1 << v, fn);
+		}
+		n->nl = refn(n->l, tn, fn->con);
+		n->nr = refn(n->r, tn, fn->con);
+		n->n = opn(op, n->nl, n->nr);
 	}
 }
 
@@ -976,7 +992,7 @@ amd64_isel(Fn *fn)
 				fixarg(&p->arg[a], p->cls, 0, fn);
 			}
 		memset(num, 0, n * sizeof num[0]);
-		anumber(num, b, fn->con);
+		anumber(num, b, fn);
 		seljmp(b, fn);
 		for (i=&b->ins[b->nins]; i!=b->ins;) {
 			--i;

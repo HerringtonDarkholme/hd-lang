@@ -210,6 +210,16 @@ normins(Fn *fn, Ins *i)
 		if ((v & 0xffffffff) != v)
 			i->arg[n] = getcon(v & 0xffffffff, fn);
 	}
+	/* the upper half cleared is a move */
+	if (i->op == Oand && i->cls == Kl)
+	for (n=0; n<2; n++)
+		if (isconbits(fn, i->arg[n], &v) && v == 0xffffffff)
+		if (rtype(i->arg[1-n]) == RTmp) {
+			i->op = Oextuw;
+			i->arg[0] = i->arg[1-n];
+			i->arg[1] = R;
+			return;
+		}
 	/* order arg[0] <= arg[1] for
 	 * commutative ops, preferring
 	 * RTmp in arg[0] */
