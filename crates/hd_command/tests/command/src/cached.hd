@@ -148,8 +148,11 @@ fn overwrite!(cache: Path, kind: u16, from: usize, to: usize, byte: u8) -> usize
             count += found.len()
     count
 
+# The toolchain that [`forge`] has an entry name.
+let FORGED: List[u8] = List::filled(16, 1)
+
 ## Has every entry of the kind `kind` in `cache` say that another toolchain wrote
-## it, and gives their number.
+## it, and gives their number. No [`Kept`] has one of them.
 ##
 ## cost: one read and one write of each pack.
 pub fn forge!(cache: Path, kind: u16) -> usize $ FsRead + FsWrite:
@@ -240,6 +243,8 @@ impl Kept:
                         continue
                     .Err(why) => panic("$pack: $why")
                 for (at, end) in frames(&bytes, kind):
+                    if bytes.slice(at + 24, at + 40) == FORGED.clone():
+                        continue
                     fresh[key(&bytes, at + 4, at + 8)] = bytes.slice(at, end)
                 self.packs[pack] = rows!(bytes.len(), fn!(at, max): bytes.slice(at, at + max))
         for (name, entry) in fresh:
