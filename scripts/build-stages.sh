@@ -80,7 +80,9 @@ build() {
   if [[ "$made" == *.files && -f "$out/$made" ]] && cmp -s "$module" "$out/$made"; then
     rm -f "$module"
   else
-    # Atomic rename within `target/stages`; `hd-stages.manifest` moves last.
+    # The manifest of the module before goes first: a run that stops here leaves
+    # none, so `--check` fails and the next run writes it.
+    [[ "$made" == *.files ]] || rm -f "$out/hd-stages.manifest"
     mv "$module" "$out/$made"
   fi
   mv "$record" "$out/$name.inputs"
@@ -174,7 +176,8 @@ if [[ "$mode" == check ]]; then
   exit 0
 fi
 
-[[ -n "$stale" || ! -f "$out/hd-stages.manifest" ]] || exit 0
+# `tools/src/publish_crates.hd` runs the manifest's writer too.
+[[ -n "$stale" || ! -f "$out/hd-stages.manifest" || ! -f "$out/build/stages_manifest.wasm" ]] || exit 0
 
 hd="$(bash "$root/scripts/stage0.sh")"
 cores="${HD_JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}"

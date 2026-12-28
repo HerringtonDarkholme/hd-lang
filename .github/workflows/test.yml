@@ -217,6 +217,8 @@ jobs:
             target/stages/*.files
             target/stages/*.inputs
             target/stages/hd-stages.manifest
+            target/stages/build/stages_manifest.wasm
+            target/stages/build/stages_manifest.inputs
 
       # What stage0 compiled for them, 380 MB: with it, an edit of a module
       # that every stage has takes 60 s where all of them take 181 s (a
@@ -246,7 +248,7 @@ jobs:
           restore-keys: ${{ steps.objects.outputs.prefix }}
           path: target/stages/cache
 
-      # crates/hd_stages embeds them and fails without (scripts/stage0.sh).
+      # `hd` and the tests load them (scripts/stage0.sh).
       # cost: one download of the last release and one build of each stage,
       # 4 s together on an M-series Mac (2026-12-24).
       - name: Build the compiler's stages with stage0
