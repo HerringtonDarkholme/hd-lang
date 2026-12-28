@@ -880,6 +880,7 @@ void filllive(Fn *);
 /* spill.c */
 void fillcost(Fn *);
 void spill(Fn *);
+void spillfree(void);
 
 /* color.c */
 void color(Fn *);
@@ -890,6 +891,7 @@ void phisplit(Fn *);
 
 /* rega.c */
 void rega(Fn *);
+void regafree(void);
 
 /* emit.c */
 void emitfnlnk(char *, Lnk *, FILE *);

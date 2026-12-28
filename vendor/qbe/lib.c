@@ -234,6 +234,8 @@ libcompile(const char *target, const char *il, const uint32_t *w, size_t n,
 		freeall();
 		utilreset();
 		copyfree();
+		spillfree();
+		regafree();
 		objemitreset();
 		wordsreset();
 		return 1;
@@ -279,6 +281,8 @@ qbe_done()
 	utilreset();
 	parsefree();
 	copyfree();
+	spillfree();
+	regafree();
 	wordsreset();
 	objfree();
 }

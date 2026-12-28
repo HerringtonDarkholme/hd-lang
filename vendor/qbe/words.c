@@ -321,6 +321,14 @@ rdbody()
 			i->arg[0] = rdref(w >> 13 & 7);
 			i->arg[1] = rdref(w >> 16 & 7);
 			n = w >> 20 & 255;
+			if (iscas(op)) {
+				/* its third operand goes ahead of it */
+				Ins cas = *i;
+				*i = (Ins){.op = Oatnew, .cls = k};
+				i->arg[0] = rdref(word());
+				i = room();
+				*i = cas;
+			}
 			if (op == Ovshuf) {
 				for (n=0; n<16; n++) {
 					if (n % 4 == 0)
@@ -847,6 +855,9 @@ writefn(Fn *f)
 				put(i->arg[0].val);
 				continue;
 			}
+			a = i;
+			if (i->op == Oatnew)
+				i++;
 			w = i->op;
 			if (i->op == Ocall)
 				w = QBE_CALL;
@@ -862,7 +873,10 @@ writefn(Fn *f)
 				put(i->to.val - Tmp0);
 			putref(i->arg[0], f);
 			putref(i->arg[1], f);
-			if (i->op == Ocall)
+			if (iscas(i->op)) {
+				put(kind(a->arg[0], f));
+				putref(a->arg[0], f);
+			} else if (i->op == Ocall)
 				put(0);
 			else if (i->op == Oblit0) {
 				i++;

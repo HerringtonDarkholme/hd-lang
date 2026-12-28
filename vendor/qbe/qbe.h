@@ -122,8 +122,8 @@ void qbe_done(void);
  *
  * An instruction is QBE_INS(op, class, kind, kind, result, lane), then
  * the temporary of its result if result is 1, then the words of its two
- * operands.  A shuffle has the 16 bytes of its mask after them.  A
- * kind says what an operand is, and thereby its words:
+ * operands.  A shuffle has the 16 bytes of its mask after them, and
+ * atcas the kind and the words of its third operand.  A kind says what an operand is, and thereby its words:
  */
 enum {
 	QBE_NONE, /* there is none */
