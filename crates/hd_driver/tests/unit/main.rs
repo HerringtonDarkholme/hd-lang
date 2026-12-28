@@ -11,7 +11,6 @@ mod lowered_cost;
 mod own;
 #[cfg(not(target_arch = "wasm32"))]
 mod program_ir_tests;
-mod skims;
 mod std_bundle;
 mod stdlib_input;
 mod support;

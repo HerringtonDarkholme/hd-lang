@@ -14,7 +14,6 @@
 
 pub use crate::own::test_hooks::{ReadKind, forget_reads, verify_stored_bodies};
 pub use crate::selfhost::crew_answers;
-pub use crate::skims::FileSkim;
 
 /// Reports the stage stop `e` into `diags`.
 pub fn report_stop(

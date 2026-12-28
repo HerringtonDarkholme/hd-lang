@@ -15,7 +15,6 @@ use std::sync::Arc;
 
 use crate::{SourceEntry, SourceSet, content_stamp};
 use hd_base::Hash128;
-use hd_base::syntax::FileSkim;
 
 type Files = BTreeMap<String, (Arc<[u8]>, Hash128)>;
 
@@ -86,7 +85,7 @@ impl SourceSet for Overlay<'_> {
             None => self.base.read(path),
         }
     }
-    fn precomputed_skim(&self, path: &str) -> Option<Arc<FileSkim>> {
+    fn precomputed_skim(&self, path: &str) -> Option<&[u8]> {
         if self.files.contains_key(path) {
             None
         } else {

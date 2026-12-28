@@ -831,7 +831,7 @@ It works as follows.
   single-file program's real file path, one name for every standard
   input, `MemorySources::named`), one `depfiles` entry keyed by
   `depfiles_key(toolchain, "src:" + identity)` holds, per stamped file,
-  its path, stamp and `FileSkim`, which `selfhost/src/modules/skims.hd`
+  its path, stamp and skim, which `selfhost/src/modules/skims.hd`
   reads and writes: the hashes the keys read (source, API
   text, template text, tokens, docs), the length and code lines, the
   written `use` paths, the flags the driver otherwise scans the text for

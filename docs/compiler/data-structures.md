@@ -19,7 +19,7 @@ contract. §3.11 to §3.23 describe each structure.
 | tokens and line tables | §3.11 | `TokenBuf` in `selfhost/src/syntax/lexer.hd` |
 | layout cursor | §3.12 | `selfhost/src/syntax/layout.hd` |
 | green tree and its wire form | §3.13 | `selfhost/src/syntax/green.hd`; in the driver its bytes, `hd_base::syntax::columns::File` |
-| file skim, item index | §3.14 | `hd_base::syntax::FileSkim`; `Parse.items` in `selfhost/src/syntax/parser.hd` |
+| file skim, item index | §3.14 | `selfhost/src/syntax/file_skim.hd`, `selfhost/src/modules/skims.hd`; `Parse.items` in `selfhost/src/syntax/parser.hd` |
 | name-resolution tables | §3.15 | `selfhost/src/resolve/scope.hd` |
 | unit interface and blob | §3.16 | `Records` in `selfhost/src/resolve/item.hd`; in the driver its bytes, `hd_driver::iface::Items` |
 | impl tables | §3.17 | `ImplTable` in `selfhost/src/types/impls.hd` |
@@ -510,8 +510,8 @@ token columns, and parse errors go to the diagnostics.
 ### 3.14 The File Skim And The Item Index
 
 **The skim** is what a file's tokens say of it, a function of its text
-alone. `selfhost/src/syntax/file_skim.hd` makes it and `hd_base::syntax::FileSkim`
-reads it: `source_hash`, `api_text_hash`, `template_text_hash`,
+alone. `selfhost/src/syntax/file_skim.hd` makes it and
+`selfhost/src/modules/skims.hd` reads it, and Rust hands its bytes on: `source_hash`, `api_text_hash`, `template_text_hash`,
 `token_hash` (the code lines without plain comments, so a comment edit
 keeps it), `doc_hash`, `code_lines`, the `use` lines with their paths and
 shapes, the paths of a `tests:` block's uses, and flags such as whether the
@@ -762,7 +762,7 @@ renumber its rows. Shared rows are repeated once per body on purpose.
 The last-run record of each source set is a `depfiles` entry in the
 cache rather than a file in `build/` (`hd check` writes nothing into
 the package). It holds, per file, its path, change stamp (size, modification and
-change times, inode, device) and `FileSkim`, read whole at start, so a
+change times, inode, device) and skim, read whole at start, so a
 warm run reads and hashes only files whose stamp changed
 ([crates/hd_cache/DESIGN.md §5.5](../../crates/hd_cache/DESIGN.md#55-the-stat-manifest-and-change-detection)).
 The keys are recomputed from the skims, not stored.

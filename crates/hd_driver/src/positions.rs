@@ -29,8 +29,8 @@ struct Module {
     printed: String,
     file: String,
     check: Arc<[u8]>,
-    /// The line of each of the file's code lines.
-    code_lines: Arc<[u32]>,
+    /// How many code lines the file has, and the line of each.
+    code_lines: Arc<[u8]>,
 }
 
 /// How a file's name shows (`hd_project` gives a dependency's its package).
@@ -132,10 +132,7 @@ impl Module {
         w.str(&self.printed);
         w.str(&show(&self.file));
         w.blob(sections.get(7).copied().unwrap_or_default());
-        w.len_of(&self.code_lines);
-        for line in &*self.code_lines {
-            w.u32(*line);
-        }
+        w.bytes.extend_from_slice(&self.code_lines);
         w.bytes
     }
 }

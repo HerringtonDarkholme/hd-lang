@@ -40,7 +40,7 @@ Shared base:
 
 Front half:
 
-- `hd_base::syntax`: a parsed file's bytes, diagnostics and skim, as the lexer,
+- `hd_base::syntax`: a parsed file's bytes and diagnostics, as the lexer,
   the skim and the parser give them, which are written in hd
   (`selfhost/src/syntax/`). [Syntax](syntax.md)
 - `hd_project`: a manifest's data, and the modules, units and package

@@ -550,7 +550,7 @@ pub struct Output {
     /// block's included (from the skims this run made; empty for a file it
     /// did not skim).
     pub uses: Vec<Vec<usize>>,
-    /// Per file, the hash of its text (`hd_base::syntax` skim's `source_hash`),
+    /// Per file, the hash of its text (`skims::TextFacts`),
     /// from the skims this run made or its set's last-run record; `None`
     /// for a file it did not skim. A caller fingerprints sources with it
     /// instead of reading every text.
@@ -562,7 +562,7 @@ pub struct Output {
     checks: Vec<Option<Arc<[u8]>>>,
     /// Per file, the line of each of its code lines, from its skim, which the
     /// places in a `check` entry count from.
-    code_lines: Vec<Arc<[u32]>>,
+    code_lines: Vec<Arc<[u8]>>,
     /// The profile that the run built.
     profile: BuildProfile,
     /// Per file, its module's path as a panic frame names it
@@ -698,8 +698,7 @@ impl Output {
 
 /// A module's file, and what its uses name.
 struct SkimOut {
-    /// The text's own skim.
-    file: Arc<skims::FileSkim>,
+    file: skims::TextFacts,
     names: modules::Named,
 }
 
@@ -2357,7 +2356,7 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
             })
             .collect(),
         code_lines: (run.skim.iter())
-            .map(|s| Arc::from(s.file.code_line_numbers.as_slice()))
+            .map(|s| Arc::clone(&s.file.code_line_numbers))
             .collect(),
         profile: run.build_profile,
         printed: std::mem::take(&mut run.decided.framed),

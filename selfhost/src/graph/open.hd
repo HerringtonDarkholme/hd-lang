@@ -241,7 +241,7 @@ impl Opening:
     ## parse that stopped. Whether more files are to be parsed.
     pub fn go_on(&mut self, given: List[List[u8]?]) -> bool:
         for (m, skim) in self.wanted.iter().zip(given):
-            self.skims.take(*m, skim.and_then(read_skim))
+            self.skims.take(*m, skim.map(fn(bytes): read_skim(bytes).expect("a file's skim reads")))
         self.wanted = []
         if self.session.is_none():
             found := session(&self.table, &self.repl, &self.ask)
@@ -403,7 +403,7 @@ impl Opened:
             for modules in [&linked.library, &linked.test_uses, &linked.deps]:
                 places(w, modules)
             w.str(framed(self.known.printed[m]))
-            w.blob(&self.skims.skim(m).bytes)
+            self.skims.skim(m).write(w)
         w.len(self.graph.units.len())
         for unit in &self.graph.units:
             w.str(unit.path)

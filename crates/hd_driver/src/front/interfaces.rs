@@ -33,7 +33,10 @@ impl Run<'_> {
         let answer = match question {
             "project" => return self.project(),
             "flow" | "joint" => return self.part_of(question, key),
-            "lines" => return self.code_lines(key),
+            "lines" => {
+                let module = key.parse::<usize>().ok().and_then(|m| self.skim.get(m));
+                return module.map_or_default(|skim| skim.file.code_lines.clone());
+            }
             "binds" => return self.session_binds(key),
             // The items that a unit's interface declares, and their anchors.
             "anchors" => {

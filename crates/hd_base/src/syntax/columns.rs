@@ -1,17 +1,15 @@
 //! What the front stage gives of a file (`selfhost/src/syntax/columns.hd`):
 //! its token and tree columns, each a list of numbers, what the lexer and the
-//! parser report, and its skim, all in one list of bytes. Their order is in
+//! parser report, and its skim (`selfhost/src/syntax/file_skim.hd`), all in one
+//! list of bytes. Their order is in
 //! `docs/compiler/syntax.md` §4.7.
 //!
-//! A build reads only the diagnostics and the skim ([`File`]): the other
-//! columns are bytes that it hands to another instance of the stage.
+//! A build reads only the diagnostics ([`File`]): the other columns are bytes
+//! that it hands to another instance of the stage.
 
 use crate::NodeIdx;
 use crate::diag::DiagBuf;
 use crate::wire::Reader;
-use std::sync::Arc;
-
-use crate::syntax::FileSkim;
 
 /// How many columns a file has.
 const COLUMNS: usize = 20;
@@ -40,7 +38,6 @@ pub struct File {
     columns: Vec<u8>,
     /// What the lexer and the parser report, as in the file 0.
     pub diagnostics: DiagBuf,
-    pub skim: Arc<FileSkim>,
 }
 
 impl File {
@@ -49,13 +46,11 @@ impl File {
     /// `selfhost/src/syntax/columns.hd`).
     ///
     /// # Errors
-    /// A missing column, and diagnostics or a skim that do not read.
+    /// A missing column, and diagnostics that do not read.
     pub fn of(len: u32, columns: Vec<u8>) -> Result<File, ColumnError> {
         crate::work::add(crate::work::Counter::LexedBytes, u64::from(len));
         let all = split(&columns)
             .ok_or_else(|| ColumnError(format!("a file's columns that are not {COLUMNS}")))?;
-        let skim = FileSkim::of_column(all[SKIM], len)
-            .ok_or_else(|| ColumnError("a skim that is no text's".to_owned()))?;
         let mut rows = Reader::new(all[DIAGNOSTICS]);
         let diagnostics = DiagBuf::read(&mut rows);
         if !rows.ok() || !rows.at_end() {
@@ -64,8 +59,13 @@ impl File {
         Ok(File {
             columns,
             diagnostics,
-            skim: Arc::new(skim),
         })
+    }
+
+    /// What the text says before its uses are resolved.
+    #[must_use]
+    pub fn skim(&self) -> &[u8] {
+        split(&self.columns).map_or(&[], |all| all[SKIM])
     }
 
     /// Adds the file, whose text is `source`, for an instance of the front

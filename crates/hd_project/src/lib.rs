@@ -46,7 +46,7 @@ pub trait SourceSet: Sync {
     fn list(&self) -> Vec<SourceEntry>;
     fn read(&self, path: &str) -> Option<Arc<[u8]>>;
     /// Build-generated file facts for immutable source distributions.
-    fn precomputed_skim(&self, _path: &str) -> Option<Arc<hd_base::syntax::FileSkim>> {
+    fn precomputed_skim(&self, _path: &str) -> Option<&[u8]> {
         None
     }
     /// UTF-8 text, cached by source providers that already own decoded text.

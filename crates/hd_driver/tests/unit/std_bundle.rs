@@ -1,8 +1,6 @@
 use hd_base::StableHasher;
 use hd_project::SourceSet as _;
-use hd_project::std_bundle::{
-    Kind, decode, decode_manifest, decode_skim, kind_of, manifest_identity,
-};
+use hd_project::std_bundle::{Kind, decode, decode_manifest, kind_of, manifest_identity};
 use hd_testkit::std_archive;
 
 #[test]
@@ -120,8 +118,8 @@ fn the_native_manifest_describes_each_file_without_its_text() -> Result<(), Stri
         // The manifest's skim is the one the stage gives.
         let text = std::str::from_utf8(&raw).map_err(|error| error.to_string())?;
         assert_eq!(
-            decode_skim(&bytes[file.metadata.clone()])?,
-            hd_testkit::file_skim(text),
+            bytes[file.metadata.clone()],
+            hd_testkit::file_skim(text)[..],
             "{}",
             file.path
         );
@@ -171,7 +169,6 @@ fn manifest_documents_carry_no_skim() -> Result<(), &'static str> {
         .map(|f| (f.path, kind_of(&f.metadata)))
         .collect();
     assert_eq!(kinds, [("a.hd", Kind::Source), ("a.md", Kind::Document)]);
-    assert!(decode_skim(&bytes[manifest.files[0].metadata.clone()])?.doc_includes);
     Ok(())
 }
 

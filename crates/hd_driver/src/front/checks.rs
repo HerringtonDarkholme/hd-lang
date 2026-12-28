@@ -171,22 +171,6 @@ impl Run<'_> {
         self.read_check(m, &sections, input)
     }
 
-    /// The answer to `lines M`: the length of the file of the module at the
-    /// place `m`, and where its code lines start.
-    pub(super) fn code_lines(&self, m: &str) -> Vec<u8> {
-        let mut w = Writer::default();
-        if let Some(m) = m.parse().ok().filter(|m| *m < self.skim.len()) {
-            let skim = &self.skim_of(m).file;
-            let (starts, len) = (&skim.code_lines, skim.len);
-            w.u32(len);
-            w.len_of(starts);
-            for at in starts {
-                w.u32(*at);
-            }
-        }
-        w.bytes
-    }
-
     /// Which unit declares what: every module's path node.
     pub(crate) fn owners(&self) -> &OwnerMap {
         self.owners.get_or_init(|| {

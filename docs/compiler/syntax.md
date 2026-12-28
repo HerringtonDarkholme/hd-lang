@@ -106,8 +106,8 @@ open same-line suites.
 
 The skim (`selfhost/src/syntax/skim.hd`) scans the logical lines of a
 file's tokens for body ranges and use lines without building a tree, and
-`selfhost/src/syntax/file_skim.hd` makes from them what the driver keeps of the
-file, its `FileSkim` (`src/skim.rs`): source, api-text, template-text,
+`selfhost/src/syntax/file_skim.hd` makes from them what a build keeps of the
+file: source, api-text, template-text,
 code-line and documentation hashes; code-line starts; the path and names of
 each `use` line; and what says that a later pass has something to read in it.
 The stage that parses a file skims the same tokens, and gives the skim as one
@@ -300,7 +300,7 @@ request. What a job gives is numbered from 1, at most once each.
 `selfhost/src/syntax/columns.hd`): each column its length in bytes, a `u32`,
 then its elements, all little-endian. In order: the columns of `TokenBuf` as
 §4.1 lists them, those of `GreenTree` (§4.4), the diagnostics, `Parse.broken`,
-`Parse.whole`, and the file's skim as `FileSkim::read` takes it (§4.3). The
+`Parse.whole`, and the file's skim (§4.3). The
 diagnostics are a count, then each as a row of `pkg.diag.rows` after its
 length.
 

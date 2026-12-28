@@ -54,8 +54,8 @@ pub fn file(text: &str) -> hd_base::syntax::columns::File {
 
 /// The skim of `text`, as the driver makes it.
 #[must_use]
-pub fn file_skim(text: &str) -> hd_base::syntax::FileSkim {
-    Arc::unwrap_or_clone(file(text).skim)
+pub fn file_skim(text: &str) -> Vec<u8> {
+    file(text).skim().to_vec()
 }
 
 /// Gives `hd_project::deps` the embedded packages stage, on Node, in a test that calls

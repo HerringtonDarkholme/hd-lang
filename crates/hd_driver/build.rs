@@ -21,13 +21,8 @@ fn stop(what: &str) -> ! {
 
 /// Checks that std's files below `root` are those of the manifest `bytes`: a
 /// published package's `std/` can be changed after its manifest was made.
-/// Decodes each skim too, which a compiler does only when a check needs it.
 /// cost: one read and one hash of each file.
-fn check_files(
-    root: &Path,
-    bytes: &[u8],
-    manifest: &std_bundle::Manifest<'_, std::ops::Range<usize>>,
-) {
+fn check_files(root: &Path, manifest: &std_bundle::Manifest<'_, std::ops::Range<usize>>) {
     assert!(!manifest.files.is_empty(), "a std of no files");
     for file in &manifest.files {
         let path = root.join(file.path);
@@ -38,11 +33,6 @@ fn check_files(
                 "{} is not the file that std's manifest has",
                 path.display()
             ));
-        }
-        if std_bundle::kind_of(&file.metadata) == std_bundle::Kind::Source
-            && let Err(error) = std_bundle::decode_skim(&bytes[file.metadata.clone()])
-        {
-            stop(&format!("cannot read std's skim of {}: {error}", file.path));
         }
     }
 }
@@ -77,14 +67,14 @@ fn main() {
     let native_manifest = std_bundle::with_version(native_manifest, env!("CARGO_PKG_VERSION"));
     let native = std_bundle::decode_manifest(&native_manifest)
         .unwrap_or_else(|error| stop(&format!("cannot read native std manifest: {error}")));
-    check_files(&root, &native_manifest, &native);
+    check_files(&root, &native);
     let native_hash = native.hash;
     let browser_hash = std_bundle::decode(browser_bundle)
         .unwrap_or_else(|error| stop(&format!("cannot read browser std bundle: {error}")))
         .hash;
-    let entry = std_bundle::decode_skim(entry_skim)
-        .unwrap_or_else(|error| stop(&format!("cannot read the skim of rt_entry.hd: {error}")));
-    if entry.source_hash != hd_base::hash128(include_bytes!("src/rt_entry.hd")) {
+    // A skim begins with the hash of its file's text.
+    let entry = Reader::new(entry_skim).hash();
+    if entry != hd_base::hash128(include_bytes!("src/rt_entry.hd")) {
         stop("rt_entry.hd is not the file whose skim this build has");
     }
     let out = std::env::var("OUT_DIR").unwrap_or_default();
