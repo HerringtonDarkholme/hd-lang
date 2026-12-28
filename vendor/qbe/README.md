@@ -12,6 +12,7 @@ hd's are:
 - Sums and small products on x86-64 (`amd64/isel.c`): one `lea` instead of a multiplication and an addition.
 - One spill slot for the values that copies between slots join (`postopt.c`), so that a loop does not copy a value from slot to slot.
 - Late frames (`sinkvalues` and `lateframe` in `hd.c`): a function saves registers and makes its frame only on the paths that call. `QbeLoc` says which code has a frame, for stack traces.
+- What `alias.c` knows of hd's heap: its globals, below the heap's address, are apart from what a word reaches above it, and one word gives one address, whoever extends it.
 - Jump tables on x86-64: `jtguard` makes the bounds test a branch of its own, so a table jump keeps no register from its targets.
 
 Left out of pion's copy, because hd has no use for it or it changed no program: its weak symbols, its reference counting stubs, the writers of Mach-O, COFF and arm64 ELF files (`arm64/macho.c` there has the encoder that hd's engine would need on arm64), Windows unwinding, tail calls on x86-64, the unrolling of short counted loops, and the merging of equal ends of blocks, which would give two traps one place in the source.

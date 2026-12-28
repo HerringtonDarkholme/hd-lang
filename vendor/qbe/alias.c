@@ -23,8 +23,30 @@ getalias(Alias *a, Ref r, Fn *fn)
 			a->type = ACon;
 		a->offset = c->bits.i;
 		a->slot = 0;
+		a->heap = HNone;
 		break;
 	}
+}
+
+/* what hd keeps below its heap is apart from all that addresses into the
+ * heap reach, which are the heap's plus an unsigned word */
+static int
+apart(Alias *a, int sa, Alias *b)
+{
+	return a->heap == HBase && b->heap == HIn
+		&& a->offset < 0 && a->offset + sa <= 0 && b->offset >= 0;
+}
+
+/* makes a the sum of h and p if that is an address into the heap */
+static int
+heapsum(Alias *a, Alias *h, Alias *p)
+{
+	if (h->heap != HBase || p->heap != HPos)
+		return 0;
+	*a = *p;
+	a->heap = HIn;
+	a->offset = (int64_t)((uint64_t)h->offset + (uint64_t)p->offset);
+	return 1;
 }
 
 /* Constant offsets wrap like the target's address arithmetic
@@ -71,7 +93,7 @@ alias(Ref p, int op, int sp, Ref q, int sq, int *delta, Fn *fn)
 	}
 
 	if ((ap.type == ACon && aq.type == ACon)
-	|| (ap.type == aq.type && ap.base == aq.base)) {
+	|| (ap.type == aq.type && ap.base == aq.base && ap.heap == aq.heap)) {
 		assert(ap.type == ACon || ap.type == AUnk);
 		/* if they have the same base, we
 		 * can rely on the offsets only */
@@ -79,6 +101,9 @@ alias(Ref p, int op, int sp, Ref q, int sq, int *delta, Fn *fn)
 			return MustAlias;
 		return NoAlias;
 	}
+
+	if (apart(&ap, sp, &aq) || apart(&aq, sq, &ap))
+		return NoAlias;
 
 	/* if one of the two is unknown
 	 * there may be aliasing unless
@@ -161,6 +186,7 @@ fillalias(Fn *fn)
 			a->base = p->to.val;
 			a->offset = 0;
 			a->slot = 0;
+			a->heap = HNone;
 		}
 		for (i=b->ins; i<&b->ins[b->nins]; ++i) {
 			a = 0;
@@ -185,12 +211,23 @@ fillalias(Fn *fn)
 				}
 				a->base = i->to.val;
 				a->offset = 0;
+				a->heap = i->op == Oheap ? HBase : HNone;
 			}
 			if (i->op == Ocopy) {
 				assert(a);
 				getalias(a, i->arg[0], fn);
 			}
-			if (i->op == Oadd) {
+			if (i->op == Oextuw && rtype(i->arg[0]) == RTmp) {
+				/* the same word gives the same address,
+				 * whoever extends it */
+				getalias(&a0, i->arg[0], fn);
+				if (a0.type == AUnk && a0.heap == HNone
+				&& a0.offset == 0) {
+					a->base = a0.base;
+					a->heap = HPos;
+				}
+			}
+			if (i->op == Oadd && i->cls == Kl) {
 				getalias(&a0, i->arg[0], fn);
 				getalias(&a1, i->arg[1], fn);
 				if (a0.type == ACon) {
@@ -201,6 +238,8 @@ fillalias(Fn *fn)
 					*a = a0;
 					a->offset = offadd(a->offset, a1.offset);
 				}
+				else if (!heapsum(a, &a0, &a1))
+					heapsum(a, &a1, &a0);
 			}
 			if (req(i->to, R) || a->type == AUnk)
 			if (i->op != Oblit0) {

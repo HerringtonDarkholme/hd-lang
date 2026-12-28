@@ -43,6 +43,7 @@ static THREAD Fn *curf;
 static THREAD Insert *ilog; /* global insertion log */
 static THREAD uint nlog;    /* number of entries in the log */
 static THREAD uint *phis;   /* 1 + the last phi in the log, by block */
+static THREAD int *heaps;   /* a temporary for each word that addresses the heap */
 static THREAD uint steps;   /* left to find the content of a load */
 
 /* A load looks at no more than that many instructions and blocks before
@@ -143,6 +144,7 @@ load(Slice sl, bits msk, Loc *l)
 	Alias *a;
 	Ref r, r1;
 	int ld, cls, all;
+	int64_t off;
 	Con c;
 
 	ld = (int[]){
@@ -170,9 +172,16 @@ load(Slice sl, bits msk, Loc *l)
 		case AEsc:
 		case AUnk:
 			r = TMP(a->base);
-			if (!a->offset)
+			if (a->heap == HPos || a->heap == HIn)
+				r = iins(Kl, Oextuw, r, R, l);
+			if (a->heap == HIn) {
+				r1 = iins(Kl, Oheap, R, R, l);
+				r = iins(Kl, Oadd, r1, r, l);
+			}
+			off = a->offset + sl.off;
+			if (!off)
 				break;
-			r1 = getcon(a->offset, curf);
+			r1 = getcon(off, curf);
 			r = iins(Kl, Oadd, r, r1, l);
 			break;
 		case ACon:
@@ -180,7 +189,7 @@ load(Slice sl, bits msk, Loc *l)
 			memset(&c, 0, sizeof c);
 			c.type = CAddr;
 			c.sym = a->u.sym;
-			c.bits.i = a->offset;
+			c.bits.i = a->offset + sl.off;
 			r = newcon(&c, curf);
 			break;
 		}
@@ -195,10 +204,24 @@ static void
 rebase(Slice *sl)
 {
 	Alias *a;
+	int64_t off;
+	int *t;
 
 	if (rtype(sl->ref) != RTmp)
 		return;
 	a = &curf->tmp[sl->ref.val].alias;
+	if (a->heap == HIn) {
+		t = &heaps[a->base];
+		if (*t == 0)
+			*t = sl->ref.val;
+		off = a->offset - curf->tmp[*t].alias.offset;
+		if (off == (short)off) {
+			sl->ref = TMP(*t);
+			sl->off = off;
+		}
+		return;
+	}
+	if (a->heap == HNone || a->heap == HBase)
 	if (a->offset == (short)a->offset)
 	if (a->type == ALoc
 	|| a->type == AEsc
@@ -493,6 +516,7 @@ loadopt(Fn *fn)
 	ilog = vnew(0, sizeof ilog[0], PHeap);
 	nlog = 0;
 	phis = alloc(fn->nblk * sizeof phis[0]);
+	heaps = alloc(fn->ntmp * sizeof heaps[0]);
 	hit = 0;
 	for (b=fn->start; b; b=b->link)
 		for (i=b->ins; i<&b->ins[b->nins]; ++i) {

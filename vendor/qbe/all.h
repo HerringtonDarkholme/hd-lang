@@ -390,6 +390,12 @@ struct Alias {
 		AUnk = 6,
 	#define astack(t) ((t) & 1)
 	} type;
+	enum {
+		HNone,
+		HBase, /* hd's heap address, which Oheap gives */
+		HPos,  /* the zero-extended word of the base */
+		HIn,   /* the sum of the two */
+	} heap; /* what the offset is from, if not from the base */
 	int base;
 	int64_t offset;
 	union {
