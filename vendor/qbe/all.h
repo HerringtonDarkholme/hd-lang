@@ -310,6 +310,7 @@ struct Blk {
 	int *phiseg, *inseg;
 	int nlive[2];
 	int loop;
+	float freq;          /* estimated runs for each call of the function */
 	char cold; /* seldom runs: laid out last */
 	char hascall;
 	char loopcall;       /* header of a loop with a call */
@@ -880,6 +881,8 @@ void color(Fn *);
 /* split.c */
 int loopsplit(Fn *);
 void phisplit(Fn *);
+void fillfreq(Fn *);
+void placestores(Fn *);
 
 /* rega.c */
 void rega(Fn *);
