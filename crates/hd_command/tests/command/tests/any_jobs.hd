@@ -2,7 +2,7 @@
 ## what it stores and what it reports. The orders that no command can choose, of
 ## one thread's tasks and of a hash table, are `task_orders.rs` of `hd_driver`,
 ## which builds some of these programs.
-use pkg.cached.{ANY, CHECK, DEPFILES, Kept, LINK, forge, linked}
+use pkg.cached.{ANY, CHECK, COLLECTED, DEPFILES, Kept, LINK, forge, linked}
 use pkg.checked.{Package, package}
 use pkg.{checkout, exits, program}
 use std.fs.{FsRead, FsWrite, read_text}
@@ -104,8 +104,12 @@ it("builds the same programs on any number of threads", timeout=10minutes):
         for ((of, one), name) in built.iter().zip(first).zip(&programs):
             assert(of == one, "$name, $jobs jobs")
         for (key, entry) in entries:
-            # The records of a run hold its folder.
-            if !key.starts_with("$DEPFILES ") && !key.starts_with("$LINK "):
+            # The records of a run hold its folder, and what a program's collection
+            # starts from lists all modules of the package, so the one above too.
+            apart := [DEPFILES, LINK, COLLECTED].any(
+                fn(kind): key.starts_with("${kind.to_radix(16)} ")
+            )
+            if !apart:
                 assert(left.get(key) == .Some(entry), "the entry $key, $jobs jobs")
 
 # 256 structs that no two count alike: more functions that count a struct's fields than

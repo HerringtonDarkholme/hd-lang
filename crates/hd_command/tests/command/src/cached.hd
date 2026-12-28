@@ -90,12 +90,13 @@ pub fn packs!(cache: Path) -> Result[List[(string, u64)], FsError] $ FsRead:
 
 ## The kinds of an entry, as `EntryKind` of `crates/hd_cache/src/store.rs`
 ## numbers them: the bodies of a module, the records of a run, a linked program,
-## a module's findings, and its index of references.
+## a module's findings, its index of references, and a program's last collection.
 pub let CHECK: u16 = 1
 pub let DEPFILES: u16 = 3
 pub let LINK: u16 = 5
 pub let LINT: u16 = 7
 pub let USES: u16 = 10
+pub let COLLECTED: u16 = 15
 ## Not a kind, but an entry of any.
 pub let ANY: u16 = 0xFFFF
 
