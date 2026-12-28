@@ -115,6 +115,18 @@ static struct {
 	{ Otruncl,  Kw, "movl %W0, %W=" },
 	{ Oaddr,    Ki, "lea%k %M0, %=" },
 	{ Oswap,    Ki, "xchg%k %0, %1" },
+	{ Oxxadd8, Ki, "-lock\n\txaddb %B=, %M1" },
+	{ Oxxchg8, Ki, "-xchgb %B=, %M1" },
+	{ Oxcas8, Ki, "lock\n\tcmpxchgb %B0, %M1" },
+	{ Oxxadd16, Ki, "-lock\n\txaddw %H=, %M1" },
+	{ Oxxchg16, Ki, "-xchgw %H=, %M1" },
+	{ Oxcas16, Ki, "lock\n\tcmpxchgw %H0, %M1" },
+	{ Oxxadd32, Ki, "-lock\n\txaddl %W=, %M1" },
+	{ Oxxchg32, Ki, "-xchgl %W=, %M1" },
+	{ Oxcas32, Ki, "lock\n\tcmpxchgl %W0, %M1" },
+	{ Oxxadd64, Kl, "-lock\n\txaddq %L=, %M1" },
+	{ Oxxchg64, Kl, "-xchgq %L=, %M1" },
+	{ Oxcas64, Kl, "lock\n\tcmpxchgq %L0, %M1" },
 	{ Osign,    Kl, "cqto" },
 	{ Osign,    Kw, "cltd" },
 	{ Oxumul,   Ki, "mul%k %0" },
@@ -679,7 +691,7 @@ Nolea:
 			goto Table;
 		con = &e->fn->con[i.arg[0].val];
 		assert(isreg(i.to) && con->type == CAddr);
-		sym = str(con->sym.id);
+		sym = objmode ? 0 : str(con->sym.id);
 		if (T.apple && (con->sym.type & SThr)) {
 			fprintf(e->f,
 				"\tmovq %s%s@tlvp(%%rip), %%%s\n",
@@ -773,7 +785,10 @@ Nolea:
 		emitcopy(i.arg[1], TMP(XMM0+15), i.cls, e);
 		break;
 	case Odbgloc:
-		emitdbgloc(i.arg[0].val, i.arg[1].val, e->f);
+		if (objmode)
+			codeloc(i.arg[0].val);
+		else
+			emitdbgloc(i.arg[0].val, i.arg[1].val, e->f);
 		break;
 	case_Oxsel:
 		if (req(i.to, i.arg[1]))

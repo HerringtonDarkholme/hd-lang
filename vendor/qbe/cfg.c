@@ -168,17 +168,30 @@ filldom(Fn *fn)
 			b->dlink = d->dom;
 			d->dom = b;
 		}
+
+	/* b1 dominates b2 when its interval contains b2's */
+	n = 0;
+	for (b=fn->start; b;) {
+		b->pre = n++;
+		if (b->dom) {
+			b = b->dom;
+			continue;
+		}
+		for (; b; b=b->idom) {
+			b->post = n++;
+			if (b->dlink) {
+				b = b->dlink;
+				break;
+			}
+		}
+	}
 }
 
 int
 sdom(Blk *b1, Blk *b2)
 {
 	assert(b1 && b2);
-	if (b1 == b2)
-		return 0;
-	while (b2->id > b1->id)
-		b2 = b2->idom;
-	return b1 == b2;
+	return b1->pre < b2->pre && b2->post < b1->post;
 }
 
 int
@@ -187,37 +200,26 @@ dom(Blk *b1, Blk *b2)
 	return b1 == b2 || sdom(b1, b2);
 }
 
-static void
-addfron(Blk *a, Blk *b)
-{
-	uint n;
-
-	for (n=0; n<a->nfron; n++)
-		if (a->fron[n] == b)
-			return;
-	if (!a->nfron)
-		a->fron = vnew(++a->nfron, sizeof a->fron[0], PFn);
-	else
-		vgrow(&a->fron, ++a->nfron);
-	a->fron[a->nfron-1] = b;
-}
-
 /* fill the dominance frontier */
 void
 fillfron(Fn *fn)
 {
 	Blk *a, *b;
+	uint p;
 
 	for (b=fn->start; b; b=b->link)
 		b->nfron = 0;
-	for (b=fn->start; b; b=b->link) {
-		if (b->s1)
-			for (a=b; !sdom(a, b->s1); a=a->idom)
-				addfron(a, b->s1);
-		if (b->s2)
-			for (a=b; !sdom(a, b->s2); a=a->idom)
-				addfron(a, b->s2);
-	}
+	for (b=fn->start; b; b=b->link)
+		for (p=0; p<b->npred; p++)
+			for (a=b->pred[p]; a!=b->idom; a=a->idom) {
+				/* that and those above it have b already */
+				if (a->nfron && a->fron[a->nfron-1] == b)
+					break;
+				if (!a->nfron)
+					a->fron = vnew(1, sizeof a->fron[0], PFn);
+				vgrow(&a->fron, ++a->nfron);
+				a->fron[a->nfron-1] = b;
+			}
 }
 
 static void
@@ -297,7 +299,8 @@ void
 multloop(Blk *hd, Blk *b)
 {
 	(void)hd;
-	b->loop *= 10;
+	if (b->loop < 100000000)
+		b->loop *= 10;
 }
 
 void
@@ -366,28 +369,6 @@ simpljmp(Fn *fn)
 	}
 	*p = ret;
 	free(uf);
-}
-
-static int
-reachrec(Blk *b, Blk *to, uint walk)
-{
-	for (; b != to; b=b->s1) {
-		if (!b || b->walk == walk)
-			return 0;
-		b->walk = walk;
-		if (b->s2 && reachrec(b->s2, to, walk))
-			break;
-	}
-	return 1;
-}
-
-/* can b reach 'to' not through excl */
-int
-reachesnotvia(Fn *fn, Blk *b, Blk *to, Blk *excl)
-{
-	assert(to);
-	excl->walk = ++fn->nwalk;
-	return reachrec(b, to, fn->nwalk);
 }
 
 int

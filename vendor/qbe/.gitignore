@@ -4,3 +4,4 @@ config.h
 .comfile
 *.out
 *~
+tools/threads

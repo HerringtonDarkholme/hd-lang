@@ -22,6 +22,7 @@ enum Form {
 	FImul,
 	FUn,   /* op r/m, group opc of f7 */
 	FShift,
+	FXadd, /* op r, r/m; opc for bytes */
 	FXchg,
 	FPush,
 	FPop,
@@ -52,7 +53,8 @@ static const Mn mns[] = {
 	{"sub", FAlu, .opc=5}, {"xor", FAlu, .opc=6}, {"cmp", FAlu, .opc=7},
 	{"test", FTest}, {"mov", FMov},
 	{"lea", FRm, .opc=0x8d},
-	{"imul", FImul}, {"xchg", FXchg},
+	{"imul", FImul}, {"xchg", FXchg}, {"lock", FLit, .opc=0xf0},
+	{"xadd", FXadd, .map=1, .opc=0xc0}, {"cmpxchg", FXadd, .map=1, .opc=0xb0},
 	{"neg", FUn, .opc=3}, {"mul", FUn, .opc=4},
 	{"div", FUn, .opc=6}, {"idiv", FUn, .opc=7},
 	{"rol", FShift, .opc=0}, {"ror", FShift, .opc=1},
@@ -726,12 +728,18 @@ encins(TIns *t, Ins *i, E *e)
 		}
 		encode(&c, m->opc, d);
 		break;
+	case FXadd:
+		c.opc += sz > 1;
+		c.byte = sz == 1 ? 3 : 0;
+		encode(&c, s->r, d);
+		break;
 	case FXchg:
 		if (s->k == XReg && d->k == XReg && (s->r == 0 || d->r == 0)) {
 			opreg(c.w, 0x90, s->r | d->r);
 			break;
 		}
-		c.opc = 0x87;
+		c.opc = 0x86 + (sz > 1);
+		c.byte = sz == 1 ? 3 : 0;
 		if (s->k == XMem)
 			encode(&c, d->r, s);
 		else

@@ -4,8 +4,8 @@
 PREFIX = /usr/local
 BINDIR = $(PREFIX)/bin
 
-COMMOBJ  = main.o lib.o obj.o elf.o util.o parse.o abi.o cfg.o mem.o ssa.o alias.o load.o \
-           copy.o fold.o gvn.o gcm.o simpl.o ifopt.o hd.o live.o split.o spill.o color.o rega.o \
+COMMOBJ  = main.o lib.o obj.o elf.o words.o util.o parse.o abi.o cfg.o mem.o ssa.o alias.o load.o \
+           copy.o fold.o gvn.o gcm.o simpl.o div.o ifopt.o hd.o live.o split.o spill.o color.o rega.o \
            emit.o
 AMD64OBJ = amd64/targ.o amd64/sysv.o amd64/isel.o amd64/vec.o amd64/emit.o amd64/enc.o amd64/winabi.o
 ARM64OBJ = arm64/targ.o arm64/abi.o arm64/isel.o arm64/emit.o
@@ -62,6 +62,9 @@ install: qbe
 
 uninstall:
 	rm -f "$(DESTDIR)$(BINDIR)/qbe"
+
+threads: $(OBJ) tools/threads.c
+	$(CC) $(CFLAGS) $(LDFLAGS) -o tools/threads tools/threads.c $(filter-out main.o,$(OBJ)) -lpthread
 
 clean:
 	rm -f *.o */*.o qbe

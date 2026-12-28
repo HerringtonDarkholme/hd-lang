@@ -93,20 +93,31 @@ earlyblk(Fn *fn, uint bid)
 	schedearly(fn, b->jmp.arg);
 }
 
-/* least common ancestor in dom tree */
-static uint
-lcabid(Fn *fn, uint bid1, uint bid2)
+/* The least common ancestor in the dominator tree of a set of blocks is
+ * the one of the first and the last of them in a walk over the tree. */
+typedef struct Span Span;
+struct Span {
+	Blk *lo, *hi;
+};
+
+static void
+addbid(Fn *fn, Span *s, uint bid)
 {
 	Blk *b;
 
-	if (bid1 == NOBID)
-		return bid2;
-	if (bid2 == NOBID)
-		return bid1;
+	if (bid == NOBID)
+		return;
+	b = fn->rpo[bid];
+	if (!s->lo || b->pre < s->lo->pre)
+		s->lo = b;
+	if (!s->hi || b->pre > s->hi->pre)
+		s->hi = b;
+}
 
-	b = lca(fn->rpo[bid1], fn->rpo[bid2]);
-	assert(b);
-	return b->id;
+static uint
+lcabid(Span *s)
+{
+	return s->lo ? lca(s->lo, s->hi)->id : NOBID;
 }
 
 static uint
@@ -120,15 +131,27 @@ bestbid(Fn *fn, uint earlybid, uint latebid)
 	assert(earlybid != NOBID);
 
 	earlyb = fn->rpo[earlybid];
-	bestb = curb = fn->rpo[latebid];
-	assert(dom(earlyb, curb));
+	bestb = fn->rpo[latebid];
+	assert(dom(earlyb, bestb));
 
-	while (curb != earlyb) {
-		curb = curb->idom;
-		if (curb->loop < bestb->loop)
-			bestb = curb;
-	}
+	while ((curb = bestb->outer) && curb->depth >= earlyb->depth)
+		bestb = curb;
 	return bestb->id;
+}
+
+/* require rpo dom loop */
+static void
+fillouter(Fn *fn)
+{
+	Blk *b, *d;
+	uint n;
+
+	for (n=0; n<fn->nblk; n++) {
+		b = fn->rpo[n];
+		for (d=b->idom; d && d->loop >= b->loop; d=d->outer)
+			;
+		b->outer = d;
+	}
 }
 
 static uint lateins(Fn *, Blk *, Ins *, Ref r);
@@ -145,6 +168,7 @@ schedlate(Fn *fn, Ref r)
 	uint earlybid;
 	uint latebid;
 	uint uselatebid;
+	Span span;
 
 	if (rtype(r) != RTmp)
 		return NOBID;
@@ -160,14 +184,13 @@ schedlate(Fn *fn, Ref r)
 
 	/* reuse gcmbid for late bid */
 	t->gcmbid = t->bid;
-	latebid = NOBID;
+	span = (Span){0};
 	for (u=t->use; u<&t->use[t->nuse]; u++) {
 		assert(u->bid < fn->nblk);
 		b = fn->rpo[u->bid];
 		switch (u->type) {
-		case UXXX:
+		default:
 			die("unreachable");
-			break;
 		case UPhi:
 			uselatebid = latephi(fn, u->u.phi, r);
 			break;
@@ -178,8 +201,9 @@ schedlate(Fn *fn, Ref r)
 			uselatebid = latejmp(b, r);
 			break;
 		}
-		latebid = lcabid(fn, latebid, uselatebid);
+		addbid(fn, &span, uselatebid);
 	}
+	latebid = lcabid(&span);
 	/* latebid may be NOBID if the temp is used
 	 * in fixed instructions that may be eliminated
 	 * and are themselves unused transitively */
@@ -217,18 +241,18 @@ static uint
 latephi(Fn *fn, Phi *p, Ref r)
 {
 	uint n;
-	uint latebid;
+	Span span;
 
 	if (!p->narg)
 		return NOBID; /* marked as unused */
 
-	latebid = NOBID;
+	span = (Span){0};
 	for (n = 0; n < p->narg; n++)
 		if (req(p->arg[n], r))
-			latebid = lcabid(fn, latebid, p->blk[n]->id);
+			addbid(fn, &span, p->blk[n]->id);
 
-	assert(latebid != NOBID);
-	return latebid;
+	assert(span.lo);
+	return lcabid(&span);
 }
 
 static uint
@@ -415,9 +439,9 @@ sink(Fn *fn)
 
 	for (b=fn->start; b; b=b->link) {
 		for (i=b->ins; i<&b->ins[b->nins]; i++)
-			if (isload(i->op))
+			if (isload(i->op) || INRANGE(i->op, Oatload8, Oatload64))
 				sinkref(fn, b, &i->arg[0]);
-			else if (isstore(i->op))
+			else if (isstore(i->op) || isatom(i->op))
 				sinkref(fn, b, &i->arg[1]);
 		sinkref(fn, b, &b->jmp.arg);
 	}
@@ -436,6 +460,7 @@ gcm(Fn *fn)
 
 	filldepth(fn);
 	fillloop(fn);
+	fillouter(fn);
 
 	for (t=fn->tmp; t<&fn->tmp[fn->ntmp]; t++) {
 		t->visit = 0;

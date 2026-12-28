@@ -215,6 +215,8 @@ enum {
 #define INRANGE(x, l, u) ((unsigned)(x) - l <= u - l) /* linear in x */
 #define isstore(o) INRANGE(o, Ostoreb, Ostorev)
 #define isload(o) INRANGE(o, Oloadsb, Oload)
+#define isatom(o) INRANGE(o, Oatload8, Oatcas64)
+#define iscas(o) INRANGE(o, Oatcas8, Oatcas64)
 #define isalloc(o) INRANGE(o, Oalloc4, Oalloc16)
 #define isext(o) INRANGE(o, Oextsb, Oextuw)
 #define ispar(o) INRANGE(o, Opar, Opare)
@@ -286,7 +288,8 @@ struct Blk {
 
 	uint id;
 	uint visit;
-	uint walk; /* the last walk that came here */
+	uint pre, post; /* in a walk over the dominator tree */
+	Blk *outer; /* the nearest dominator with a lower loop */
 
 	Blk *idom;
 	Blk *dom, *dlink;
@@ -473,7 +476,6 @@ struct Fn {
 	int ncon;
 	int nmem;
 	uint nblk;
-	uint nwalk; /* walks of reachesnotvia() */
 	int retty; /* index in typ[], -1 if no aggregate return */
 	Ref retr;
 	Blk **rpo;
@@ -485,6 +487,7 @@ struct Fn {
 	char dynalloc;
 	char leaf;
 	char *name;
+	uint32_t id; /* its symbol */
 	Lnk lnk;
 };
 
@@ -522,6 +525,7 @@ struct Dat {
 		DZ
 	} type;
 	char *name;
+	uint32_t id; /* its symbol */
 	Lnk *lnk;
 	union {
 		int64_t num;
@@ -530,6 +534,7 @@ struct Dat {
 		char *str;
 		struct {
 			char *name;
+			uint32_t id;
 			int64_t off;
 		} ref;
 	} u;
@@ -792,6 +797,8 @@ bshas(BSet *bs, uint elt)
 
 /* parse.c */
 extern Op optab[NOp];
+Fn *newfn(Lnk *);
+void fndone(Fn *);
 void parse(char *, char *, void (char *), void (Dat *), void (Fn *));
 void printfn(Fn *, FILE *);
 void printref(Ref, Fn *, FILE *);
@@ -814,7 +821,6 @@ void filldepth(Fn *);
 Blk *lca(Blk *, Blk *);
 void fillloop(Fn *);
 void simpljmp(Fn *);
-int reachesnotvia(Fn *, Blk *, Blk *, Blk *);
 int ifgraph(Blk *, Blk **, Blk **, Blk **);
 void simplcfg(Fn *);
 
@@ -840,6 +846,7 @@ int ssa(Fn *);
 void ssacheck(Fn *);
 
 /* copy.c */
+void copyfree(void);
 int narrowpars(Fn *fn);
 Ref copyref(Fn *, Blk *, Ins *);
 Ref phicopyref(Fn *, Blk *, Phi *);
@@ -864,6 +871,10 @@ void hdlayout(Fn *);
 /* ifopt.c */
 int ifconvert(Fn *fn);
 
+/* div.c */
+int isdivcon(Fn *, Ins *);
+void divcon(Fn *, Ins *, Ins **, uint *);
+
 /* simpl.c */
 void simpl(Fn *);
 
@@ -874,6 +885,7 @@ void filllive(Fn *);
 /* spill.c */
 void fillcost(Fn *);
 void spill(Fn *);
+void spillfree(void);
 
 /* color.c */
 void color(Fn *);
@@ -886,6 +898,7 @@ void placestores(Fn *);
 
 /* rega.c */
 void rega(Fn *);
+void regafree(void);
 
 /* emit.c */
 void emitfnlnk(char *, Lnk *, FILE *);
@@ -908,6 +921,7 @@ void objfree(void);
 void objfnstart(Fn *);
 void objfnend(Fn *);
 void objdat(Dat *);
+int strbyte(char **);
 void objpool(int, bits, bits, int);
 uint32_t objref(Sym);
 uint32_t objconst(int);
@@ -917,7 +931,20 @@ void coderel(int, int, uint32_t, int64_t);
 void codejmp(uint);
 void codejcc(int, uint);
 void codelbl(uint);
+void codeloc(uint);
 void codealign(void);
+
+/* words.c */
+uint32_t wordshash(void);
+int iswords(const char *, size_t);
+int immlanes(int);
+char *symname(uint32_t);
+void readwords(const uint32_t *, size_t, void (Dat *), void (Fn *));
+int wordspos(void);
+void wordsreset(void);
+void writestart(FILE *);
+void writefn(Fn *);
+void writedat(Dat *);
 
 /* elf.c */
 void elfwrite(QbeObj *, FILE *);

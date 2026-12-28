@@ -6,12 +6,17 @@ extern Target Deftgt;
 
 static FILE *outf;
 static int dbg;
+static int wordout;
 
 static void
 data(Dat *d)
 {
 	if (dbg)
 		return;
+	if (wordout) {
+		writedat(d);
+		return;
+	}
 	if (objmode)
 		objdat(d);
 	else
@@ -26,19 +31,22 @@ data(Dat *d)
 static void
 func(Fn *fn)
 {
-	compile(fn, dbg ? 0 : outf);
+	if (wordout)
+		writefn(fn);
+	else
+		compile(fn, dbg ? 0 : outf);
 }
 
 static void
 dbgfile(char *fn)
 {
-	if (!objmode)
+	if (!objmode && !wordout)
 		emitdbgfile(fn, outf);
 }
 
 /* the content of a file, and a 0 */
 static char *
-readall(FILE *inf)
+readall(FILE *inf, size_t *len)
 {
 	char *s;
 	size_t n, cap;
@@ -55,6 +63,7 @@ readall(FILE *inf)
 	if (!s)
 		die("out of memory");
 	s[n] = 0;
+	*len = n;
 	return s;
 }
 
@@ -65,15 +74,24 @@ main(int ac, char *av[])
 	FILE *inf, *hf;
 	char *f, *sep, *il;
 	QbeObj obj;
+	size_t len;
 	int c;
 
 	T = Deftgt;
 	outf = stdout;
-	while ((c = getopt(ac, av, "chd:o:t:")) != -1)
+	while ((c = getopt(ac, av, "chld:o:t:w")) != -1)
 		switch (c) {
 		case 'c':
 			objmode = 1;
 			break;
+		case 'w':
+			wordout = 1;
+			break;
+		case 'l':
+			printf("%"PRIu32"\n", wordshash());
+			for (c=1; c<NPubOp; c++)
+				printf("%d %s\n", c, optab[c].name);
+			exit(0);
 		case 'd':
 			for (; *optarg; optarg++)
 				if (isalpha(*optarg)) {
@@ -113,6 +131,8 @@ main(int ac, char *av[])
 			fprintf(hf, "\t%-11s prints this help\n", "-h");
 			fprintf(hf, "\t%-11s output to file\n", "-o file");
 			fprintf(hf, "\t%-11s write an object, not assembly\n", "-c");
+			fprintf(hf, "\t%-11s write the IL in words (qbe.h)\n", "-w");
+			fprintf(hf, "\t%-11s list the operations for them\n", "-l");
 			fprintf(hf, "\t%-11s generate for a target among:\n", "-t <target>");
 			fprintf(hf, "\t%-11s ", "");
 			for (t=targets, sep=""; *t; t++, sep=", ") {
@@ -125,8 +145,10 @@ main(int ac, char *av[])
 			exit(c != 'h');
 		}
 
-	if (dbg)
+	if (dbg || wordout)
 		objmode = 0;
+	if (wordout)
+		writestart(outf);
 	if (objmode) {
 		if (!T.obj) {
 			fprintf(stderr, "no object output for %s\n", T.name);
@@ -147,8 +169,16 @@ main(int ac, char *av[])
 				exit(1);
 			}
 		}
-		il = readall(inf);
+		il = readall(inf, &len);
 		fclose(inf);
+		if (iswords(il, len)) {
+			if (optind+1 < ac) {
+				fprintf(stderr, "IL in words goes alone\n");
+				exit(1);
+			}
+			readwords((uint32_t *)il, len/4, data, func);
+			continue; /* names in the object point to il */
+		}
 		parse(il, f, dbgfile, data, func);
 		free(il);
 	} while (++optind < ac);
@@ -157,7 +187,7 @@ main(int ac, char *av[])
 		objemitfin();
 		objend(&obj);
 		elfwrite(&obj, outf);
-	} else if (!dbg)
+	} else if (!dbg && !wordout)
 		T.emitfin(outf);
 	if (fflush(outf) || ferror(outf)) {
 		fprintf(stderr, "cannot write the output\n");
