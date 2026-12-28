@@ -132,10 +132,13 @@ fn a_session_runs_and_replays_the_same_on_node() {
     let inputs: Vec<String> = numbers.iter().map(u32::to_string).collect();
     write(&dir, "inputs", inputs.join("\n").as_bytes());
 
-    let node = hd_testkit::node::child("bash")
+    let node = std::process::Command::new("bash")
         // The task runs the released tool compiler; the parent's HD_STD
         // belongs to the compiler under test, not that stage0 executable.
         .env_remove("HD_STD")
+        // Windows looks for a program in its own folder, where `bash` is WSL's,
+        // before PATH, unless the child is given a PATH.
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
         .arg(script().to_string_lossy().replace('\\', "/"))
         .arg("repl-parity")
         .arg(".")

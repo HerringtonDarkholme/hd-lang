@@ -57,6 +57,11 @@ module = "bin.parse_check"
 name = "std-files"
 module = "bin.std_files"
 
+# The same for the Rust companions that the compiler's tests compile.
+[[executable]]
+name = "bindings-files"
+module = "bin.bindings_files"
+
 # The words of what a command reports, and the fixes of `hd check --fix`,
 # which `hd` runs.
 [[executable]]

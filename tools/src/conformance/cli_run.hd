@@ -54,8 +54,6 @@ pub struct Runner:
     pub tested: Tested
     ## The engine of a command that names none, in a mode that sets none.
     pub fallback: string
-    ## PATH for `hd`, with the pinned Node first, when there is one.
-    pub path: string? = .None
     ## `HD_JOBS` for `hd`, when the caller set one.
     pub jobs: string? = .None
     ## Whether `git` runs.
@@ -473,8 +471,6 @@ impl Case:
             .env("HD_CACHE", "${self.cache}")
             .env_remove("HD_TEST_NATIVE_RELEASE_BASE")
         offline(command, self.remotes, runner.windows)
-        if runner.path.is_some():
-            command.env("PATH", runner.path.expect("a path"))
         set_jobs(command, runner.jobs)
         command
 

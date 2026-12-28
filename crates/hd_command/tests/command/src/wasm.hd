@@ -1,5 +1,5 @@
-## The parts of a Wasm module that the tests of `hd` look at, and two modules
-## made by hand.
+## The parts of a Wasm module that the tests of `hd` look at, and modules made
+## by hand.
 
 use std.collections.Set
 use std.testing.assert_equal
@@ -300,38 +300,93 @@ pub fn instruction(bytes: &List[u8], at: usize) -> (Op, usize):
         end = past(bytes, end)
     (Op { code, arg }, end + rest)
 
-## A module with 64 KiB of memory, whose `hd.init` runs the instructions `init`
-## and whose `hd.poll` returns 0.
-pub fn module(init: List[u8]) -> List[u8]:
+# `value` as an unsigned LEB128 number.
+fn leb(value: usize) -> List[u8]:
+    let mut bytes = []
+    let left = value
+    # cost: a number is at most ten bytes.
+    while left >= 128:
+        bytes.push(u8(left % 128 + 128))
+        left = left / 128
+    [bytes..., u8(left)]
+
+# `bytes` after their length.
+fn sized(bytes: List[u8]) -> List[u8]:
+    [leb(bytes.len())..., bytes...]
+
+# The instruction `i32.const value`, for a value that is not negative: its last
+# byte is less than 64, the sign's bit.
+fn constant(value: usize) -> List[u8]:
+    let mut bytes: List[u8] = [0x41]
+    let left = value
+    # cost: a number is at most ten bytes.
+    while left >= 64:
+        bytes.push(u8(left % 128 + 128))
+        left = left / 128
+    [bytes..., u8(left)]
+
+## A function of the host, as a module imports it.
+@derive(Clone)
+pub struct Import:
+    ## The trait as `hd:Net`, and the function as `lookup.start`.
+    pub from: string
+    pub name: string
+    ## How many `i32` values it takes and gives.
+    pub params: usize
+    pub results: usize
+
+## A module with `imports` and 64 KiB of memory, whose `hd.init` runs the
+## instructions `init` and whose `hd.poll` returns 0.
+pub fn module(init: List[u8], imports: List[Import] = []) -> List[u8]:
+    let mut types: List[u8] = [u8(imports.len() + 2), 0x60, 0, 0, 0x60, 1, 0x7f, 1, 0x7f]
+    let mut names = [u8(imports.len())]
+    # cost: linear in the imports.
+    for (index, import) in imports.iter().enumerate():
+        params := List::filled(import.params, u8(0x7f))
+        results := List::filled(import.results, u8(0x7f))
+        types = [types..., 0x60, sized(params)..., sized(results)...]
+        name := [sized(import.from.to_utf8())..., sized(import.name.to_utf8())...]
+        names = [names..., name..., 0, u8(index + 2)]
+    first := u8(imports.len())
+    start := [2, sized([0, init..., 0x0b])..., 4, 0, 0x41, 0, 0x0b]
+    exports := [
+        3,
+        sized("hd.init".to_utf8())...,
+        0,
+        first,
+        sized("hd.poll".to_utf8())...,
+        0,
+        first + 1,
+        sized("hd.x".to_utf8())...,
+        2,
+        0,
+    ]
     let mut all: List[u8] = [0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]
-    start := [2, u8(init.len() + 2), 0, init..., 0x0b, 4, 0, 0x41, 0, 0x0b]
-    # cost: five sections.
+    # cost: six sections.
     for (id, body) in [
-        (1, [2, 0x60, 0, 0, 0x60, 1, 0x7f, 1, 0x7f]),
+        (1, types),
+        (2, names),
         (3, [2, 0, 1]),
         (5, [1, 0, 1]),
-        (
-            7,
-            [
-                3,
-                7,
-                "hd.init".to_utf8()...,
-                0,
-                0,
-                7,
-                "hd.poll".to_utf8()...,
-                0,
-                1,
-                4,
-                "hd.x".to_utf8()...,
-                2,
-                0,
-            ],
-        ),
+        (7, exports),
         (10, start),
     ]:
-        all = [all..., id, u8(body.len()), body...]
+        all = [all..., id, sized(body)...]
     all
+
+## A [`module`] that calls each of `imports` with `args`, after it writes
+## `buffer` to the start of its memory, where the host reads what is no number.
+pub fn calling(imports: List[Import], args: List[usize], buffer: List[u8] = []) -> List[u8]:
+    let mut init: List[u8] = []
+    # cost: linear in the buffer.
+    for (at, byte) in buffer.iter().enumerate():
+        init = [init..., constant(at)..., constant(usize(*byte))..., 0x3a, 0, 0]
+    # cost: linear in the imports.
+    for (index, import) in imports.iter().enumerate():
+        for arg in &args:
+            init = [init..., constant(*arg)...]
+        init = [init..., 0x10, u8(index), List::filled(import.results, u8(0x1a))...]
+    module(init, imports)
 
 ## A [`module`] whose start never ends.
 pub fn spinning() -> List[u8]:

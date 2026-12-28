@@ -24,11 +24,12 @@
 ## and the lifting and lowering of each type beside it.
 ##
 ## Cost: one pass over the contract, as `rust_types.hd` says.
+use std.path.Path
 use std.text.StringBuilder
 use pkg.host_abi.names.{Names, camel, ident, rust_literal, snake}
 use pkg.host_abi.rust_names.{NATIVE, Ty, WIRE}
 use pkg.host_abi.rust_types.{Types, lent_take}
-use pkg.host_abi.schema.{Contract, Interface, Method}
+use pkg.host_abi.schema.{Contract, Interface, Method, decode}
 
 ## The companion text, or `""` for a module with no package host interface.
 ## `contract` is one that `decode` gave.
@@ -300,9 +301,24 @@ fn arguments(out: *mut StringBuilder, c: &Contract, m: &Method, params: &List[Ty
     if decodes:
         out.push("            d.finish()?;\n")
 
+## A macro `host_binding!("NAME")` that gives the items of the companion of
+## `NAME.contract`, for each of `contracts`, a path and its bytes; or what is
+## wrong with one. For the tests of the generator.
+pub fn host_binding(contracts: List[(string, List[u8])]) -> Result[string, string]:
+    out := StringBuilder::new()
+    out.push("/// The items of the companion of a test's contract, by its name.\n")
+    out.push("#[macro_export]\nmacro_rules! host_binding {\n")
+    for (path, bytes) in contracts:
+        name := Path(path).file_stem().unwrap_or(path)
+        contract := decode(bytes).map_err(fn(error): "$path: $error")?
+        text := native_rust(&contract).map_err(fn(error): "$path: $error")?
+        out.push("    (${rust_literal(name)}) => {\n$text    };\n")
+    out.push("}\n")
+    .Ok(out.build())
+
 tests:
     use pkg.host_abi.sample.{field, sample, tree}
-    use pkg.host_abi.schema.{Field, Value, Variant, decode}
+    use pkg.host_abi.schema.{Field, Value, Variant}
 
     # The companion of the sample whose `draw` takes and gives what `change`
     # makes.
@@ -382,3 +398,11 @@ tests:
             text.contains("\n\npub enum State {\n    Open {\n        events: Box<dyn Events>,\n"),
         )
         assert(!text.contains("derive"))
+
+    it("gives each contract an arm of its name"):
+        bytes := sample().encode()
+        text := native_rust(&sample()).unwrap()
+        out := host_binding([("a/one.contract", bytes.clone()), ("b/two.contract", bytes)]).unwrap()
+        for name in ["one", "two"]:
+            assert(out.contains("    (\"$name\") => {\n$text    };\n"))
+        assert(host_binding([("a/bad.contract", [9])]).unwrap_err().starts_with("a/bad.contract: "))

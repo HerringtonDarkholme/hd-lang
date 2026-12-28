@@ -73,6 +73,19 @@ fn kinds!() -> void $ Console + FsRead + FsWrite:
     for path in ["dir", "file/child"]:
         done("write $path", write_text!(at(path), "no"))
         done("append $path", append_text!(at(path), "no"))
+    # The host's own words, with the name.
+    long := at("x".repeat(300))
+    for (what, result) in [
+        ("remove a full directory", remove!(at("dir/a"))),
+        ("read a long name", read_text!(long).map(fn(_text): ())),
+        ("stat a long name", stat!(long).map(fn(_entry): ())),
+        ("list a long name", list_dir!(long).map(fn(_entries): ())),
+        ("make a long name", create_dir_all!(long)),
+    ]:
+        other := match result:
+            .Err(.Other(words)) => words.contains("dir/a") || words.contains(long.to_string())
+            _ => false
+        println("$what: $other")
     done("make a file a directory", create_dir_all!(at("file")))
     done("make nothing", create_dir_all!(Path("")))
     for (from, to) in [("a\0b", "to"), ("from", "a\0b")]:
@@ -100,6 +113,7 @@ fn lists!() -> void $ Console + FsRead + FsWrite:
     done("make where a link leads nowhere", create_dir_all!(at("list/dangling")))
     done("remove a link", remove!(at("list/link")))
     text("its file stays", read_text!(at("list/é")))
+    println("slash ${list_dir!(Path("granted/list/")).unwrap()[0].path}")
     println("dot ${list_dir!(Path("granted/list/.")).unwrap()[0].path}")
 
 # Names of one file, and its times.
@@ -162,6 +176,12 @@ fn grants!() -> void $ Console + FsRead + FsWrite:
     done("write out", write_text!(Path("granted/../outside/a"), "x"))
     done("remove out", remove!(Path("granted/dir/../../outside/a")))
     println("a NUL outside ${debug(write_text!(Path("outside/a\0b"), "x"))}")
+    # A link that stays inside: `..` goes up from where it leads.
+    symlink!(Path("dir/a"), at("inside")).unwrap()
+    put!("dir/next", "beside a")
+    text("up inside", read_text!(at("inside/../next")))
+    done("write up inside", write_text!(at("inside/../new"), "x"))
+    text("what it wrote", read_text!(at("dir/new")))
     symlink!(Path("../outside/a"), at("to-file")).unwrap()
     symlink!(Path("../outside"), at("to-dir")).unwrap()
     done("link out", symlink!(Path("a"), Path("outside/link")))
@@ -174,6 +194,7 @@ fn grants!() -> void $ Console + FsRead + FsWrite:
     text("read below", read_text!(at("to-dir/a")))
     done("write below", write_text!(at("to-dir/new"), "x"))
     println("list below: ${debug(list_dir!(at("to-dir")).map(fn(l): l.len()))}")
+    done("make below what is absent", create_dir_all!(at("absent/../to-dir/new")))
     done("make below", create_dir_all!(at("to-dir/new")))
     done("remove below", remove!(at("to-dir/a")))
     text("up from where a link leads", read_text!(at("to-dir/../outside/a")))

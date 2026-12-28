@@ -1,0 +1,111 @@
+## What the host says to a module that does not keep the contract of its imports
+## (`docs/compiler/wasm.md` §15), on each engine: a panic that names the breach.
+## No hd program can ask for these, so the modules are made by hand.
+use pkg.session.engines
+use pkg.wasm.{Import, calling}
+use pkg.{Place, place}
+use std.fs.{FsRead, FsWrite, write_bytes}
+use std.host.Env
+use std.process.Process
+use std.testing.{TestRunner, assert, assert_equal}
+use std.time.minutes
+
+# Runs `wasm` with `flags` on each engine, which ends with the panic `said`.
+fn breaks!(
+    at: &Place,
+    what: string,
+    wasm: List[u8],
+    said: string,
+    flags: List[string] = [],
+) -> void $ Env + FsRead + FsWrite + Process:
+    write_bytes!(at.root.join("call.wasm"), wasm).expect("a module")
+    # cost: one run for each engine.
+    for engine in engines():
+        ran := at.hd!(["--engine", engine, flags.clone()..., "call.wasm"])
+        assert_equal(
+            (ran.stderr, ran.stdout, ran.status),
+            ("panic: host-contract: $said\n", "", 3),
+            "$what on $engine",
+        )
+
+it("refuses the end of a call that does not wait", timeout=5minutes):
+    at := place!("stale", [])
+    # cost: one run of each method on each engine.
+    for (from, names) in [
+        ("hd:FsRead", ["read_bytes", "read_text", "list_dir", "stat"]),
+        (
+            "hd:FsWrite",
+            ["write_bytes", "write_text", "append_text", "create_dir_all", "remove", "rename"],
+        ),
+        ("hd:Process", ["run"]),
+        ("hd:Http", ["send"]),
+        (
+            "hd:Net",
+            [
+                "lookup",
+                "connect",
+                "listen",
+                "bind_udp",
+                "TcpStream.read",
+                "TcpStream.write",
+                "TcpListener.accept",
+                "UdpSocket.send_to",
+                "UdpSocket.receive",
+            ],
+        ),
+    ]:
+        for name in names:
+            finish := Import { from, name: "$name.finish", params: 1, results: 1 }
+            wasm := calling([finish], [123456])
+            breaks!(&at, "$from $name", wasm, "a finish of an operation that is not pending")
+
+it("refuses arguments that do not decode, whatever the grants", timeout=2minutes):
+    at := place!("arguments", [])
+    # A path or a name that says it is longer than what is there, and a path of
+    # one byte before such a list of bytes.
+    for (from, name, buffer, other) in [
+        ("hd:FsRead", "read_bytes", [5, 120], "FsRead=other/"),
+        ("hd:FsWrite", "rename", [1, 120], "FsWrite=other/"),
+        ("hd:FsWrite", "write_bytes", [1, 120, 5, 120], "FsWrite=other/"),
+        ("hd:Process", "run", [4, 110], "Process=other"),
+        ("hd:Http", "send", [255, 255], "Http=192.0.2.1"),
+    ]:
+        start := Import { from, name: "$name.start", params: 1, results: 2 }
+        wasm := calling([start], [buffer.len()], buffer)
+        breaks!(&at, "$from $name", wasm.clone(), "an argument does not decode")
+        breaks!(&at, "$from $name, $other", wasm, "an argument does not decode", ["--cap", other])
+    assert(!at.has!("x"))
+
+it("refuses a handle that it never made, whatever the grants", timeout=4minutes):
+    at := place!("handles", [])
+    # The host, as text, and one byte to send there.
+    to := fn(host: string) -> List[u8]: [u8(host.len()), host.to_utf8()..., 1, 120]
+    let none: List[u8] = []
+    # cost: one run of each call on each engine.
+    for (name, args, buffer) in [
+        ("TcpStream.read.start", [99, 0], none.clone()),
+        ("TcpStream.write.start", [99, 2], [1, 120]),
+        ("TcpStream.close", [99], none.clone()),
+        ("TcpListener.accept.start", [99], none.clone()),
+        ("TcpListener.close", [99], none.clone()),
+        ("UdpSocket.receive.start", [99, 0], none.clone()),
+        ("UdpSocket.send_to.start", [99, 9, 12], to("127.0.0.1")),
+        ("UdpSocket.send_to.start", [99, 9, 11], to("bad host")),
+        ("UdpSocket.close", [99], none.clone()),
+    ]:
+        results := if name.ends_with(".start"): 2 else: 1
+        call := Import { from: "hd:Net", name, params: args.len(), results }
+        wasm := calling([call], args, buffer)
+        for flags in [[], ["--cap", "Net=127.0.0.2"]]:
+            said := "an operation on a handle the host never made"
+            breaks!(&at, "$name ${debug(&flags)}", wasm.clone(), said, flags)
+
+it("links a function that a module imports twice", timeout=2minutes):
+    at := place!("twice", [("x", "same")])
+    read := Import { from: "hd:FsRead", name: "read_text.start", params: 1, results: 2 }
+    wasm := calling([read.clone(), read], [2], [1, 120])
+    write_bytes!(at.root.join("call.wasm"), wasm).expect("a module")
+    # cost: one run for each engine.
+    for engine in engines():
+        ran := at.hd!(["--engine", engine, "call.wasm"])
+        assert_equal((ran.stdout, ran.stderr, ran.status), ("", "", 0), engine)

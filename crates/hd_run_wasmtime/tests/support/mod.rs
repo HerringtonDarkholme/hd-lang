@@ -1,23 +1,14 @@
-#![allow(dead_code)]
-
-mod identity;
-mod metadata_wire;
+#![allow(dead_code, reason = "each test binary uses its own part")]
 
 pub mod process_wire;
 
 use std::collections::BTreeMap;
 use std::fmt::Write;
-use std::fs;
-use std::io::{Read, Write as IoWrite};
 use std::net::{TcpListener, TcpStream};
-use std::path::Path;
-use std::process::Stdio;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, mpsc};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use hd_run::{Grants, HostSetup, Limit, Limits};
-use hd_run_wasmtime::{Captured, EngineConfig, run_captured};
 use wasm_encoder::{
     BlockType, CodeSection, DataSection, EntityType, ExportKind, ExportSection, Function,
     FunctionSection, ImportSection, Instruction as I, MemArg, MemorySection, MemoryType, Module,
@@ -32,40 +23,6 @@ pub const MEM: MemArg = MemArg {
     memory_index: 0,
 };
 
-// An unrelated test's child can briefly inherit CLOEXEC socket descriptors
-// between process creation and exec. Resource-release tests hold this same
-// lock so peer EOF observes only descriptors owned by the instance.
-pub static CHILD_SPAWN: Mutex<()> = Mutex::new(());
-
-/// Reserves a TCP port that refuses unrelated connections without releasing
-/// it for another parallel fixture to claim. Keep both established endpoints
-/// alive: a bound but unlistening socket would time out instead on Darwin.
-pub struct RefusedPort {
-    pub address: std::net::SocketAddr,
-    _connection: [TcpStream; 2],
-}
-
-impl RefusedPort {
-    pub fn new() -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let client =
-            TcpStream::connect_timeout(&listener.local_addr().unwrap(), Duration::from_secs(5))
-                .unwrap();
-        let (peer, _) = listener.accept().unwrap();
-        Self {
-            address: client.local_addr().unwrap(),
-            _connection: [client, peer],
-        }
-    }
-}
-
-/// A scalar argument of an ABI call.
-#[derive(Clone, Copy)]
-pub enum Scalar {
-    I32(i32),
-    I64(i64),
-}
-
 /// ABI field encoding, independent of the runtime codec; integers use `hd_base`.
 #[derive(Default)]
 pub struct Enc(pub Vec<u8>);
@@ -74,14 +31,6 @@ impl Enc {
     pub fn leb(mut self, value: u64) -> Self {
         hd_base::leb::put(&mut self.0, value);
         self
-    }
-
-    /// Appends every Entry field through the generated typed ABI codec.
-    pub fn entry(mut self, physical: &Path, reported: &str) -> std::io::Result<Self> {
-        let entry = metadata_wire::entry(physical, reported)?;
-        self.0
-            .extend_from_slice(&hd_run_wasmtime::internals::codec::encode(&entry).into_bytes());
-        Ok(self)
     }
 
     pub fn bytes(mut self, value: &[u8]) -> Self {
@@ -93,22 +42,6 @@ impl Enc {
     pub fn str(self, value: &str) -> Self {
         self.bytes(value.as_bytes())
     }
-}
-
-pub fn path(p: &Path) -> &str {
-    p.to_str().expect("UTF-8 temporary path")
-}
-
-// Both providers append a literal slash to the requested directory, even
-// when that directory uses native Windows path separators.
-pub fn listed_path(dir: &Path, name: &str) -> String {
-    let directory = path(dir);
-    let slash = if directory.ends_with('/') { "" } else { "/" };
-    format!("{directory}{slash}{name}")
-}
-
-pub fn fs_error(p: &Path, variant: u64) -> Vec<u8> {
-    Enc::default().leb(1).leb(variant).str(path(p)).0
 }
 
 /// Tiny modules use the real import signatures and exports. Results are
@@ -123,7 +56,6 @@ pub struct Program {
     next_data: i32,
     body: Vec<I<'static>>,
     pub expected: Vec<Vec<u8>>,
-    metadata_slots: Vec<usize>,
 }
 
 impl Program {
@@ -138,7 +70,6 @@ impl Program {
             next_data: ARG_BASE,
             body: Vec::new(),
             expected: Vec::new(),
-            metadata_slots: Vec::new(),
         };
         assert_eq!(p.import("hd:rt", "stderr", &[ValType::I32], &[]), 0);
         let console = p.import("hd:Console", "write_sync", &[ValType::I32], &[ValType::I32]);
@@ -196,32 +127,6 @@ impl Program {
         ]);
     }
 
-    pub fn call(&mut self, module: &str, method: &str, args: impl AsRef<[u8]>, expected: Vec<u8>) {
-        if module == "hd:FsRead" && matches!(method, "stat" | "lstat" | "list_dir") {
-            self.metadata_slots.push(self.expected.len());
-        }
-        let args = args.as_ref();
-        let index = self.import(
-            module,
-            &format!("{method}.start"),
-            &[ValType::I32],
-            &[ValType::I32, ValType::I32],
-        );
-        self.load_args(args);
-        self.instructions(&[
-            I::I32Const(i32::try_from(args.len()).unwrap()),
-            I::Call(index),
-            I::LocalSet(0),
-            I::LocalSet(1),
-            I::LocalGet(1),
-            I::If(BlockType::Empty),
-            I::Unreachable,
-            I::End,
-        ]);
-        self.dump();
-        self.expected.push(expected);
-    }
-
     /// Like `call`, for a method whose `.start` may also be pending: then
     /// it waits in `block` and takes the result from `.finish`.
     pub fn call_waiting(
@@ -265,12 +170,6 @@ impl Program {
         self.expected.push(expected);
     }
 
-    pub fn sys(&mut self, method: &str) {
-        let index = self.import("hd:Sys", method, &[], &[ValType::I32]);
-        self.instructions(&[I::Call(index), I::LocalSet(0)]);
-        self.dump();
-    }
-
     /// ABI call with scalar arguments followed by an optional exchange
     /// buffer argument. A waiting call whose `.start` is pending waits in
     /// `block` and takes its result from `.finish`.
@@ -283,32 +182,12 @@ impl Program {
         waits: bool,
         expected: Vec<u8>,
     ) {
-        let scalars = scalars.iter().copied().map(Scalar::I32).collect::<Vec<_>>();
-        self.abi_call_with(module, method, &scalars, payload, waits, expected);
-    }
-
-    /// `abi_call` with scalar arguments of either width.
-    pub fn abi_call_with(
-        &mut self,
-        module: &str,
-        method: &str,
-        scalars: &[Scalar],
-        payload: Option<&[u8]>,
-        waits: bool,
-        expected: Vec<u8>,
-    ) {
         let name = if waits {
             format!("{method}.start")
         } else {
             method.into()
         };
-        let mut params = scalars
-            .iter()
-            .map(|scalar| match scalar {
-                Scalar::I32(_) => ValType::I32,
-                Scalar::I64(_) => ValType::I64,
-            })
-            .collect::<Vec<_>>();
+        let mut params = vec![ValType::I32; scalars.len()];
         if payload.is_some() {
             params.push(ValType::I32);
         }
@@ -322,10 +201,7 @@ impl Program {
             self.load_args(bytes);
         }
         for scalar in scalars {
-            self.instructions(&[match *scalar {
-                Scalar::I32(value) => I::I32Const(value),
-                Scalar::I64(value) => I::I64Const(value),
-            }]);
+            self.instructions(&[I::I32Const(*scalar)]);
         }
         if let Some(bytes) = payload {
             self.instructions(&[I::I32Const(i32::try_from(bytes.len()).unwrap())]);
@@ -514,193 +390,6 @@ pub fn scratch() -> Scratch {
     Scratch::new(&base.to_string_lossy(), &name)
 }
 
-/// The Node host's run of `wasm`: its exit code, stdout and stderr.
-pub fn run_node(
-    scratch: &Scratch,
-    wasm: &[u8],
-    limits: &[(String, Limit)],
-) -> (u8, Vec<u8>, Vec<u8>) {
-    let grants = limits
-        .iter()
-        .map(|(key, limit)| {
-            let value = match limit {
-                Limit::Deny => "false".into(),
-                Limit::Entries(entries) => format!(
-                    "[{}]",
-                    entries
-                        .iter()
-                        .map(|s| hd_base::json::quote(s))
-                        .collect::<Vec<_>>()
-                        .join(",")
-                ),
-            };
-            format!("{}:{value}", hd_base::json::quote(key))
-        })
-        .collect::<Vec<_>>()
-        .join(",");
-    let config = scratch.join("run.json");
-    let file = scratch.join("program.wasm");
-    // This embedding supplies the launcher explicitly; the public Node
-    // host itself never discovers an executable. CLI integration tests
-    // build hd beside this test target before the Windows parity pass.
-    #[cfg(windows)]
-    let launcher = {
-        // The profile directory holding `hd.exe` is an ancestor of this test
-        // binary at a depth that depends on Cargo's layout (1.100 moved test
-        // binaries under `release/build/<crate>/<hash>/`), so walk up to it.
-        let executable = std::env::current_exe().unwrap();
-        let hd = executable
-            .ancestors()
-            .map(|dir| dir.join("hd.exe"))
-            .find(|hd| hd.is_file())
-            .unwrap_or_else(|| {
-                panic!(
-                    "build hd_command before Windows process parity: no hd.exe above {}",
-                    executable.display()
-                )
-            });
-        format!(
-            ",\"processLauncher\":{}",
-            hd_base::json::quote(&hd.to_string_lossy())
-        )
-    };
-    #[cfg(not(windows))]
-    let launcher = "";
-    fs::write(&config, format!("{{\"grants\":{{{grants}}}{launcher}}}")).unwrap();
-    fs::write(&file, wasm).unwrap();
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .join("host/run.ts");
-    let spawn = CHILD_SPAWN.lock().unwrap();
-    let mut node = hd_testkit::node::command()
-        .arg(root)
-        .arg(file)
-        .arg(config)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("Node host starts");
-    drop(spawn);
-    let mut stdout = node.stdout.take().unwrap();
-    let mut stderr = node.stderr.take().unwrap();
-    let out = std::thread::spawn(move || {
-        let mut b = Vec::new();
-        stdout.read_to_end(&mut b).unwrap();
-        b
-    });
-    let err = std::thread::spawn(move || {
-        let mut b = Vec::new();
-        stderr.read_to_end(&mut b).unwrap();
-        b
-    });
-    let deadline = Instant::now() + Duration::from_secs(20);
-    let status = loop {
-        if let Some(status) = node.try_wait().unwrap() {
-            break status;
-        }
-        if Instant::now() >= deadline {
-            node.kill().unwrap();
-            node.wait().unwrap();
-            panic!("Node finishes within the fixture deadline");
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    };
-    let node_stdout = out.join().unwrap();
-    let node_stderr = err.join().unwrap();
-    (
-        u8::try_from(status.code().expect("Node exits normally")).unwrap(),
-        node_stdout,
-        node_stderr,
-    )
-}
-
-/// Run `p` on the Node host alone and check its status, stdout and stderr.
-/// For a behaviour the wasmtime host cannot show, such as one past a limit
-/// of its HTTP library.
-pub fn assert_node_program(scratch: &Scratch, p: Program, limits: Vec<(&str, Limit)>) {
-    let (wasm, expected) = p.finish(7);
-    let limits = limits
-        .into_iter()
-        .map(|(k, v)| (k.to_owned(), v))
-        .collect::<Vec<_>>();
-    let (code, stdout, stderr) = run_node(scratch, &wasm, &limits);
-    assert_eq!(code, 7, "Node stderr: {}", String::from_utf8_lossy(&stderr));
-    assert_eq!(stdout, b"core-parity\n");
-    assert_eq!(stderr, expected.as_bytes());
-}
-
-pub fn parity(
-    scratch: &Scratch,
-    wasm: &[u8],
-    limits: Vec<(&str, Limit)>,
-    reset: impl Fn(),
-) -> Captured {
-    parity_masked(scratch, wasm, limits, reset, <[u8]>::to_vec)
-}
-
-/// `parity`, comparing `mask` of each engine's stderr: for a result that
-/// holds a value only the engine knows, such as a port the system picked.
-pub fn parity_masked(
-    scratch: &Scratch,
-    wasm: &[u8],
-    limits: Vec<(&str, Limit)>,
-    reset: impl Fn(),
-    mask: impl Fn(&[u8]) -> Vec<u8>,
-) -> Captured {
-    let limits = limits
-        .into_iter()
-        .map(|(k, v)| (k.to_owned(), v))
-        .collect::<Vec<_>>();
-    let setup = HostSetup {
-        grants: Grants::with_limits(limits.clone()),
-        limits: Limits::default(),
-        args: vec![],
-        program: String::new(),
-    };
-    reset();
-    let wasm_owned = wasm.to_vec();
-    let (sender, receiver) = mpsc::channel();
-    std::thread::spawn(move || {
-        let _ = sender.send(run_captured(EngineConfig::default(), &wasm_owned, &setup));
-    });
-    let rust = receiver
-        .recv_timeout(Duration::from_secs(20))
-        .expect("wasmtime finishes within the fixture deadline")
-        .expect("wasmtime runs ABI module");
-    reset();
-    let (code, node_stdout, node_stderr) = run_node(scratch, wasm, &limits);
-    assert_eq!(
-        rust.status,
-        code,
-        "Wasmtime stderr: {}\nNode stderr: {}",
-        String::from_utf8_lossy(&rust.stderr),
-        String::from_utf8_lossy(&node_stderr)
-    );
-    assert_eq!(rust.stdout, node_stdout, "stdout differs");
-    assert_eq!(mask(&rust.stderr), mask(&node_stderr), "stderr differs");
-    rust
-}
-
-pub fn assert_program(scratch: &Scratch, p: Program, limits: Vec<(&str, Limit)>, reset: impl Fn()) {
-    let slots = p.metadata_slots.clone();
-    let replies = p.expected.clone();
-    assert!(
-        metadata_wire::valid_replies(&slots, &replies),
-        "metadata expectations use the full Entry ABI"
-    );
-    let mask = |bytes: &[u8]| metadata_wire::mask(bytes, &slots, &replies);
-    let (wasm, expected) = p.finish(7);
-    let result = parity_masked(scratch, &wasm, limits, reset, mask);
-    assert_eq!(result.status, 7);
-    assert_eq!(result.stdout, b"core-parity\n");
-    assert_eq!(mask(&result.stderr), mask(expected.as_bytes()));
-}
-
-pub fn one(p: &Path) -> Vec<u8> {
-    Enc::default().str(path(p)).0
-}
-
 /// Loopback-only server with bounded connections and an explicit wake-up
 /// for its accept loop. Its address stays fixed for both engine runs.
 pub struct TcpFixture {
@@ -754,139 +443,4 @@ impl Drop for TcpFixture {
             std::panic::resume_unwind(error);
         }
     }
-}
-
-#[derive(Clone, Debug)]
-pub struct HttpRequest {
-    pub method: String,
-    pub target: String,
-    pub headers: Vec<(String, String)>,
-    pub body: Vec<u8>,
-}
-
-impl HttpRequest {
-    pub fn values(&self, name: &str) -> Vec<&str> {
-        self.headers
-            .iter()
-            .filter(|(n, _)| n.eq_ignore_ascii_case(name))
-            .map(|(_, v)| v.as_str())
-            .collect()
-    }
-}
-
-pub struct HttpFixture {
-    server: TcpFixture,
-    pub seen: Arc<Mutex<Vec<HttpRequest>>>,
-}
-
-impl HttpFixture {
-    pub fn new(reply: impl Fn(&HttpRequest) -> (Vec<u8>, Duration) + Send + 'static) -> Self {
-        let seen = Arc::new(Mutex::new(Vec::new()));
-        let records = seen.clone();
-        let server = TcpFixture::new(move |mut stream| {
-            let Some(request) = read_http_request(&mut stream) else {
-                return;
-            };
-            let (response, delay) = reply(&request);
-            records.lock().unwrap().push(request);
-            if !delay.is_zero() {
-                std::thread::sleep(delay);
-            }
-            let _ = stream.write_all(&response);
-        });
-        Self { server, seen }
-    }
-
-    pub fn port(&self) -> u16 {
-        self.server.address.port()
-    }
-    pub fn url(&self, target: &str) -> String {
-        format!("http://127.0.0.1:{}{target}", self.port())
-    }
-}
-
-fn read_http_request(stream: &mut TcpStream) -> Option<HttpRequest> {
-    let mut raw = Vec::new();
-    let boundary = loop {
-        let mut bytes = [0; 4096];
-        let n = stream.read(&mut bytes).ok()?;
-        if n == 0 {
-            return None;
-        }
-        raw.extend_from_slice(&bytes[..n]);
-        if let Some(at) = raw.windows(4).position(|b| b == b"\r\n\r\n") {
-            break at + 4;
-        }
-        assert!(raw.len() < 65536, "bounded fixture request headers");
-    };
-    let text = std::str::from_utf8(&raw[..boundary]).ok()?;
-    let mut lines = text.split("\r\n");
-    let mut first = lines.next()?.split(' ');
-    let method = first.next()?.to_owned();
-    let target = first.next()?.to_owned();
-    let headers: Vec<(String, String)> = lines
-        .filter_map(|line| line.split_once(':'))
-        .map(|(n, v)| (n.to_owned(), v.trim().to_owned()))
-        .collect();
-    let chunked = headers.iter().any(|(n, value)| {
-        n.eq_ignore_ascii_case("transfer-encoding")
-            && value
-                .split(',')
-                .any(|v| v.trim().eq_ignore_ascii_case("chunked"))
-    });
-    if chunked {
-        let mut at = boundary;
-        let mut body = Vec::new();
-        loop {
-            let end = loop {
-                if let Some(n) = raw[at..].windows(2).position(|bytes| bytes == b"\r\n") {
-                    break at + n;
-                }
-                let next = raw.len() + 1;
-                fill_http(stream, &mut raw, next)?;
-            };
-            let size = usize::from_str_radix(std::str::from_utf8(&raw[at..end]).ok()?, 16).ok()?;
-            assert!(size <= 262_144 - body.len(), "bounded fixture chunk body");
-            at = end + 2;
-            fill_http(stream, &mut raw, at + size + 2)?;
-            if raw[at + size..at + size + 2] != *b"\r\n" {
-                return None;
-            }
-            body.extend_from_slice(&raw[at..at + size]);
-            at += size + 2;
-            if size == 0 {
-                return Some(HttpRequest {
-                    method,
-                    target,
-                    headers,
-                    body,
-                });
-            }
-        }
-    }
-    let length = headers
-        .iter()
-        .find(|(n, _)| n.eq_ignore_ascii_case("content-length"))
-        .and_then(|(_, v)| v.parse::<usize>().ok())
-        .unwrap_or(0);
-    assert!(length <= 262_144, "bounded fixture body");
-    fill_http(stream, &mut raw, boundary + length)?;
-    Some(HttpRequest {
-        method,
-        target,
-        headers,
-        body: raw[boundary..boundary + length].to_vec(),
-    })
-}
-
-fn fill_http(stream: &mut TcpStream, raw: &mut Vec<u8>, length: usize) -> Option<()> {
-    while raw.len() < length {
-        let mut bytes = [0; 4096];
-        let n = stream.read(&mut bytes).ok()?;
-        if n == 0 {
-            return None;
-        }
-        raw.extend_from_slice(&bytes[..n]);
-    }
-    Some(())
 }

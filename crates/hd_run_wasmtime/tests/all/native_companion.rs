@@ -3,9 +3,9 @@
 //! embedder surface it compiles against (`native-registration`,
 //! `native-completion-forms`, `native-abort`, `native-late-completion`).
 //!
-//! The checked-in companions under `tests/native/` are the generator's
-//! snapshots and are also compiled here, so a generator change that breaks
-//! the embedder API fails this test. `HD_BLESS=1` rewrites them.
+//! The companions of these contracts are compiled here
+//! (`hd_testkit::host_binding`), so a generator change that breaks the
+//! embedder API fails this test.
 use crate::support;
 
 use std::cell::Cell;
@@ -21,27 +21,27 @@ use hd_run_wasmtime::{EngineConfig, HostIo, WasmtimeEngine};
 
 #[allow(dead_code, clippy::all, clippy::pedantic)]
 mod surface {
-    include!("../native/surface.host.rs");
+    hd_testkit::host_binding!("surface");
 }
 
 #[allow(dead_code, clippy::all, clippy::pedantic)]
 mod forms {
-    include!("../native/forms.host.rs");
+    hd_testkit::host_binding!("forms");
 }
 
 #[allow(dead_code, clippy::all, clippy::pedantic)]
 mod values {
-    include!("../native/values.host.rs");
+    hd_testkit::host_binding!("values");
 }
 
 #[allow(dead_code, clippy::all, clippy::pedantic)]
 mod handles {
-    include!("../native/handles.host.rs");
+    hd_testkit::host_binding!("handles");
 }
 
 #[allow(dead_code, clippy::all, clippy::pedantic)]
 mod deep {
-    include!("../native/deep.host.rs");
+    hd_testkit::host_binding!("deep");
 }
 
 fn int(bits: u8, signed: bool) -> Value {
@@ -602,49 +602,32 @@ fn handles_contract() -> Contract {
 }
 
 fn snapshot(name: &str, contract: &Contract) {
-    let text = hd_testkit::native_companion(&contract.encode()).unwrap();
-    assert_eq!(
-        text,
-        hd_testkit::native_companion(&contract.encode()).unwrap(),
-        "two generations of one contract differ"
-    );
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/native")
-        .join(name);
-    if std::env::var_os("HD_BLESS").is_some() {
-        std::fs::write(&path, &text).unwrap();
-    }
-    assert_eq!(
-        std::fs::read_to_string(&path).unwrap(),
-        text,
-        "{} is stale; rerun with HD_BLESS=1",
-        path.display()
-    );
+    hd_testkit::same_contract(name, &contract.encode());
 }
 
 #[test]
 fn the_companion_of_hdrus_surface_is_its_snapshot() {
-    snapshot("surface.host.rs", &surface_contract());
+    snapshot("surface", &surface_contract());
 }
 
 #[test]
 fn the_companion_of_every_value_form_is_its_snapshot() {
-    snapshot("forms.host.rs", &forms_contract());
+    snapshot("forms", &forms_contract());
 }
 
 #[test]
 fn the_companion_of_every_codec_is_its_snapshot() {
-    snapshot("values.host.rs", &values_contract());
+    snapshot("values", &values_contract());
 }
 
 #[test]
 fn the_companion_of_returned_handles_is_its_snapshot() {
-    snapshot("handles.host.rs", &handles_contract());
+    snapshot("handles", &handles_contract());
 }
 
 #[test]
 fn the_companion_of_a_recursive_group_is_its_snapshot() {
-    snapshot("deep.host.rs", &deep_contract());
+    snapshot("deep", &deep_contract());
 }
 
 #[test]

@@ -1,0 +1,18 @@
+bytes that are no text: "\0�é" "�\0é" 23 Option.None
+both pipes 70007 70000 true
+absent, with input: program not found: absent-program-778811
+an exit of 143: "" "" 143 Option.None
+its surroundings: "second|kept|child-dir" "" 0 Option.None
+neither variable: "undefined" "" 0 Option.None
+no such directory: working directory not found: no-such-dir
+random [0, 1, 64, 128] true true
+run "": program not granted
+run "a\0b": program not granted
+run "node-other": program not granted
+a NUL in an argument: process argument 0 contains a NUL byte
+os: known true
+arch: sys access to arch is not granted
+hostname: sys access to hostname is not granted
+cpu_count: sys access to cpu_count is not granted
+current_dir: sys access to current_dir is not granted
+current_exe: sys access to current_exe is not granted

@@ -1,0 +1,10 @@
+run "": program not found: 
+run "a\0b": program name contains a NUL byte
+run "node-other": program not found: node-other
+a NUL in an argument: process argument 0 contains a NUL byte
+os: known true
+arch: known true
+hostname: known true
+cpu_count: known true
+current_dir: known true
+current_exe: known true

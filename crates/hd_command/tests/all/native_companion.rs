@@ -12,7 +12,7 @@ const MAIN: &str = include_str!("../command/programs/native_companion/main.hd");
 
 /// `hd build ARGS` in `root`, with its own cache.
 fn build(root: &Path, args: &[&str]) {
-    let out = hd_testkit::node::child(env!("CARGO_BIN_EXE_hd"))
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_hd"))
         .env(
             "HD_CACHE",
             crate::shared_objects(root.with_extension("cache")),
@@ -48,10 +48,10 @@ fn package(name: &str, manifest: &str, main: &str) -> Scratch {
 
 /// The companion of `MAIN` for a fixed identity: a local trait's identity
 /// hashes its package directory, so the one a scratch build writes is this
-/// text with that identity. `HD_BLESS=1` rewrites it.
+/// text with that identity.
 #[allow(dead_code, clippy::all, clippy::pedantic)]
 mod probe {
-    include!("native/probe.host.rs");
+    hd_testkit::host_binding!("probe");
 }
 
 /// A `Server` provider answering 7, and 8 from another thread when the
@@ -121,17 +121,7 @@ fn the_companion_of_a_wasmtime_build_answers_its_guest() {
     fixed.interfaces[0].identity.package = "example.org/probe".into();
     fixed.interfaces[0].identity.version = "1.0.0".into();
     fixed.interfaces[0].module = "hd:pkg:server".into();
-    let text = hd_testkit::native_companion(&fixed.encode()).unwrap();
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/all/native/probe.host.rs");
-    if std::env::var_os("HD_BLESS").is_some() {
-        std::fs::write(&path, &text).expect("bless");
-    }
-    assert_eq!(
-        std::fs::read_to_string(&path).expect("snapshot"),
-        text,
-        "{} is stale; rerun with HD_BLESS=1",
-        path.display()
-    );
+    hd_testkit::same_contract("probe", &fixed.encode());
     assert_eq!(
         Some(server.identity.to_string().as_str()),
         written

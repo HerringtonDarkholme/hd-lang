@@ -25,7 +25,7 @@ fn manifest(name: string, rest: string = "") -> string:
     "[package]\nname = \"$name\"\ndescription = \"a crate — with a multibyte dash\"\n\n$rest"
 
 # hd_driver -> hd_base (normal), hd_testkit (dev); hd_testkit ->
-# hd_node (a [dependencies.NAME] table); hd_base -> hd_sched (a target
+# hd_probe (a [dependencies.NAME] table); hd_base -> hd_sched (a target
 # table) and hd_wat (dev, so not followed past the root); hd_web depends
 # on hd_driver and is outside the closure.
 GRAPH := [
@@ -45,9 +45,9 @@ GRAPH := [
     ),
     (
         "crates/hd_testkit/Cargo.toml",
-        manifest("hd_testkit", "[dependencies.hd_node]\nworkspace = true\n"),
+        manifest("hd_testkit", "[dependencies.hd_probe]\nworkspace = true\n"),
     ),
-    ("crates/hd_node/Cargo.toml", manifest("hd_node")),
+    ("crates/hd_probe/Cargo.toml", manifest("hd_probe")),
     ("crates/hd_sched/Cargo.toml", manifest("hd_sched")),
     ("crates/hd_wat/Cargo.toml", manifest("hd_wat")),
     (
@@ -153,7 +153,7 @@ fn fixtures!(script: Path) -> void $ FsWrite + Process:
             "crates/hd_driver/tests/stages.rs",
             "crates/hd_base/src/lib.rs",
             "crates/hd_testkit/src/lib.rs",
-            "crates/hd_node/src/lib.rs",
+            "crates/hd_probe/src/lib.rs",
             "crates/hd_driver/src/sched.rs",
             "crates/hd_wat/src/lib.rs",
             "crates/hd_web/src/lib.rs",
@@ -176,7 +176,7 @@ fn fixtures!(script: Path) -> void $ FsWrite + Process:
         ("crates/hd_driver/tests/stages.rs", ("true", "true")),
         ("crates/hd_base/src/lib.rs", ("true", "true")),
         ("crates/hd_testkit/src/lib.rs", ("true", "true")),
-        ("crates/hd_node/src/lib.rs", ("true", "true")),
+        ("crates/hd_probe/src/lib.rs", ("true", "true")),
         ("crates/hd_driver/src/sched.rs", ("true", "true")),
         ("crates/hd_wat/src/lib.rs", ("false", "false")),
         ("crates/hd_web/src/lib.rs", ("false", "false")),

@@ -1,0 +1,43 @@
+## What a program sees of the commands it runs and of its machine, on each
+## engine (`std-process`, `std-host.sys`, `cli.cap.scope.process`).
+use pkg.session.engines
+use pkg.{place, program, unix}
+use std.fs.{FsRead, FsWrite}
+use std.host.{Env, Sys}
+use std.process.Process
+use std.testing.{TestRunner, assert_equal}
+use std.time.minutes
+
+# Runs one part of the program with `flags` on each engine, each in a package
+# of its own.
+fn part!(
+    name: string,
+    flags: List[string] = [],
+) -> void $ Env + FsRead + FsWrite + Process + TestRunner:
+    # cost: one run for each engine.
+    for engine in engines():
+        at := place!(
+            "$name-$engine-${flags.len()}",
+            [
+                ("hd.toml", program!("commands/package.toml")),
+                ("src/main.hd", program!("commands/main.hd")),
+            ],
+        )
+        ran := at.hd!(["run", "--engine", engine, flags.clone()..., "--", name])
+        assert_equal(
+            (ran.stdout, ran.status),
+            (program!("commands/$name.txt"), 0),
+            "$name on $engine: ${ran.stderr}",
+        )
+
+it("runs the commands of its grant", timeout=2minutes):
+    part!("granted")
+
+it("runs any command and reads any fact without a scope", timeout=2minutes):
+    part!("open", ["--cap", "Process=true", "--cap", "Sys=true"])
+
+it("keeps a sibling running while a command or a pipe waits", timeout=4minutes):
+    unix()
+    part!("unix")
+    # With a limit, Node runs the program in a process that `hd` watches.
+    part!("unix", ["--time-limit", "60s"])

@@ -1,0 +1,130 @@
+## What a program sees of the commands it runs and of the machine it runs on.
+## Its argument picks the part: `granted` and `unix` under the table's grants,
+## `open` when every program may start and every fact may be read.
+use std.cli.{Args, args}
+use std.fs.{FsRead, FsWrite, create_dir_all, read_text, set_permissions, write_bytes, write_text}
+use std.host.{HostError, Sys}
+use std.path.Path
+use std.process.{Command, Process, ProcessError, ProcessOutput}
+use std.random.Random
+use std.task.join
+use std.time.{Clock, ms, sleep}
+
+let ABSENT: string = "absent-program-778811"
+
+fn said(ran: &ProcessOutput) -> string:
+    "${debug(&ran.stdout)} ${debug(&ran.stderr)} ${ran.status} ${debug(ran.signal)}"
+
+fn ends!(what: string, command: *mut Command) -> void $ Console + Process:
+    ended := match command.run!():
+        .Ok(ran) => said(&ran)
+        .Err(error) => "$error"
+    println("$what: $ended")
+
+fn node(script: string) -> *mut Command:
+    Command::new("node").args(["-e", script])
+
+# What goes into a child and comes out of it.
+fn streams!() -> void $ Console + Process:
+    echo := "const fs=require('node:fs');process.stdout.write(fs.readFileSync(0));process.stderr.write(Buffer.from([255,0,195,169]));process.exitCode=23"
+    ends!("bytes that are no text", node(echo).stdin_bytes([0, 255, 195, 169]))
+    # A child that fills both pipes before it reads, given more than a pipe holds.
+    fills := "const fs=require('node:fs');fs.writeSync(1,Buffer.alloc(70000,65));fs.writeSync(2,Buffer.alloc(70000,66));console.log(fs.readFileSync(0).length)"
+    ran := node(fills).stdin("*".repeat(100000)).run!().unwrap()
+    println(
+        "both pipes ${ran.stdout.len()} ${ran.stderr.len()} ${ran.stdout.ends_with("A100000\n")}",
+    )
+    ends!("absent, with input", Command::new(ABSENT).stdin("*".repeat(1000000)))
+    ends!("an exit of 143", node("process.exit(143)"))
+
+# The environment and the directory of a child.
+fn surroundings!() -> void $ Console + FsWrite + Process:
+    create_dir_all!(Path("child-dir")).unwrap()
+    script := "const e=process.env;process.stdout.write([e.HD_ONE,e.HD_TWO,require('node:path').basename(process.cwd())].join('|'))"
+    both := node(script).env("HD_ONE", "first").env("HD_TWO", "kept").env("HD_ONE", "second")
+    ends!("its surroundings", both.current_dir(Path("child-dir")))
+    ends!("neither variable", node("process.stdout.write(typeof process.env.HD_ONE)"))
+    ends!("no such directory", node(script).current_dir(Path("no-such-dir")))
+
+# Names and arguments that no program can have.
+fn names!() -> void $ Console + Process:
+    for name in ["", "a\0b", "node-other"]:
+        ends!("run ${debug(name)}", Command::new(name))
+    ends!("a NUL in an argument", Command::new("node").arg("a\0b"))
+
+fn facts!() -> void $ Console + Sys:
+    sys := $.use(Sys)
+    told := fn(fact: Result[string, HostError]) -> string:
+        match fact:
+            .Ok(text) => "known ${text != ""}"
+            .Err(error) => "$error"
+    println("os: ${told(sys.os())}")
+    println("arch: ${told(sys.arch())}")
+    println("hostname: ${told(sys.hostname())}")
+    println("cpu_count: ${told(sys.cpu_count().map(fn(count): "$count"))}")
+    println("current_dir: ${told(sys.current_dir().map(fn(path): path.to_string()))}")
+    println("current_exe: ${told(sys.current_exe().map(fn(path): path.to_string()))}")
+
+fn draws!() -> void $ Console + Random:
+    let mut source = $.use(Random)
+    sizes := [for count in [0, 1, 64, 128] => source.fill(count).len()]
+    # Each is false once in 2^64 runs or less.
+    any := source.fill(64).any(fn(byte): byte != 0)
+    println("random ${debug(sizes)} $any ${source.next_u64() != source.next_u64()}")
+
+fn script!(path: string, text: string, mode: u32) -> void $ FsWrite:
+    write_text!(Path(path), text).unwrap()
+    set_permissions!(Path(path), mode).unwrap()
+
+# What Unix alone has: signals, modes, and a child that closes its input.
+fn unix!() -> void $ Console + FsRead + FsWrite + Process + Sys:
+    ends!("a signal", node("process.kill(process.pid,'SIGTERM')"))
+    ends!("reads one line", Command::new("head").args(["-n", "1"]).stdin("line\n".repeat(200000)))
+    closes := "exec 0<&-; printf out; printf err >&2; sleep 0.2; printf late; exit 7"
+    ends!("closes its input", Command::new("sh").args(["-c", closes]).stdin("*".repeat(1000000)))
+    script!("locked", "#!/bin/sh\nexit 0\n", 0o600)
+    ends!("not executable", Command::new("./locked"))
+    script!("plain", "#!/bin/sh\nprintf 'out:%s' \"\$1\"\nexit 19\n", 0o700)
+    ends!("a script", Command::new("./plain").arg("two words"))
+    set_permissions!(Path("locked"), 0).unwrap()
+    # Root reads and writes any file.
+    read := read_text!(Path("locked"))
+    for result in [read.map(fn(_text): ()), write_text!(Path("locked"), "changed")]:
+        match result:
+            .Err(.PermissionDenied(path)) => println("no permission: $path")
+            .Err(error) => println("$error")
+            .Ok(_) => println("no permission: locked")
+    # A device that is always full, where there is one.
+    full := write_bytes!(Path("/dev/full"), [1])
+    linux := $.use(Sys).os() == .Ok("linux")
+    # Its message is the host's own (`std-fs.error.other`).
+    refused := match full:
+        .Err(.Other(_)) => true
+        _ => false
+    println("a full device ${!linux || refused}")
+
+fn sibling!() -> void $ Clock + Console + Process:
+    sleep!(ms(5))
+    println("tick")
+    # Its open waits for the reader's.
+    ends!("wrote", Command::new("sh").args(["-c", "printf 'pipe contents' >pipe"]))
+
+# A read that waits for its writer keeps nothing else waiting: this writer
+# starts only after a sibling of the read has run.
+fn waits!() -> void $ Clock + Console + FsRead + Process:
+    ends!("a pipe", Command::new("mkfifo").arg("pipe"))
+    let (read, _) = join!(read_text(Path("pipe")), sibling())
+    println("read ${debug(read)}")
+
+pub fn main!() -> void $ Args + Clock + Console + FsRead + FsWrite + Process + Random + Sys:
+    part := args().last().unwrap_or("")
+    if part == "granted":
+        streams!()
+        surroundings!()
+        draws!()
+    if part == "unix":
+        unix!()
+        waits!()
+    else:
+        names!()
+        facts!()

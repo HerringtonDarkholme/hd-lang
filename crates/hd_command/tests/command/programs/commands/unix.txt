@@ -1,0 +1,12 @@
+a signal: "" "" 143 Option.Some(15)
+reads one line: "line\n" "" 0 Option.None
+closes its input: "outlate" "err" 7 Option.None
+not executable: permission denied: ./locked
+a script: "out:two words" "" 19 Option.None
+no permission: locked
+no permission: locked
+a full device true
+a pipe: "" "" 0 Option.None
+tick
+wrote: "" "" 0 Option.None
+read Result.Ok("pipe contents")

@@ -1,0 +1,168 @@
+## The edges of a program's sockets: what it may open, bytes that are no text,
+## a wait of no time, and connections that nobody answers.
+use std.io.{BufReader, Read}
+use std.net.{Net, NetError, TcpListener, TcpStream, bind_udp, connect, listen, lookup}
+use std.process.{Child, Command, Process}
+use std.task.{apply, join, timeout}
+use std.testing.assert
+use std.time.{Clock, Duration, ManualClock, Timestamp, ms, s, sleep}
+
+let HOST: string = "127.0.0.1"
+
+fn port_of(listener: *mut dyn TcpListener) -> u16:
+    let (host, port) = listener.local_address().unwrap()
+    assert(host == HOST && port != 0, host)
+    port
+
+# Two ends of one connection: the client's and the server's.
+fn pair!() -> (*mut dyn TcpStream, *mut dyn TcpStream) $ Net:
+    listener := listen!(HOST, 0).unwrap()
+    let (client, server) = join!(connect(HOST, port_of(listener)), listener.accept())
+    listener.close().unwrap()
+    (client.unwrap(), server.unwrap())
+
+# What may be opened: a bad name is refused before a grant is looked at, and a
+# grant's port is no part of a name that is looked up.
+fn opens!() -> void $ Console + Net:
+    for host in [HOST, "::1", "127.0.0.2", "bad host"]:
+        println("lookup $host: ${debug(lookup!(host))}")
+    for host in ["bad host", "127.0.0.2"]:
+        println("connect $host: ${debug(connect!(host, 9).map(fn(_stream): ()))}")
+        println("listen $host: ${debug(listen!(host, 9).map(fn(_listener): ()))}")
+        println("bind $host: ${debug(bind_udp!(host, 9).map(fn(_socket): ()))}")
+
+fn streams!() -> void $ Clock + Console + Net:
+    let (client, server) = pair!()
+    client.write!([0, 255, 195, 169]).unwrap()
+    server.set_timeout(.Some(s(10))).unwrap()
+    let mut read: List[u8] = []
+    # cost: four reads.
+    while read.len() < 4:
+        read = [read..., server.read!(1).unwrap()...]
+    println("bytes ${debug(read)}")
+    for enabled in [true, false]:
+        client.set_nodelay(enabled).unwrap()
+    # Less than a second is a second, and no time turns it off.
+    let idles: List[Duration?] = [.Some(s(30)), .Some(ms(1)), .None]
+    for idle in idles:
+        client.set_keepalive(idle).unwrap()
+    # A bound of no time takes what is there, also before a first read.
+    client.set_timeout(.Some(ms(0))).unwrap()
+    println("nothing there ${debug(client.read!(8))}")
+    server.write!("abcdef".to_utf8()).unwrap()
+    sleep!(ms(50))
+    println("there ${debug(client.read!(2))}, a large bound ${debug(client.read!(2147483648))}")
+    println("nothing more ${debug(client.read!(8))}")
+    client.close().unwrap()
+    for left in [
+        client.set_timeout(.None),
+        client.set_nodelay(true),
+        client.set_keepalive(.None),
+        client.write!([1]),
+    ]:
+        println("closed ${debug(left)}")
+
+fn listens!() -> void $ Clock + Console + Net:
+    listener := listen!(HOST, 0).unwrap()
+    listener.set_timeout(.Some(ms(0))).unwrap()
+    println("no one there ${debug(listener.accept!().map(fn(_stream): ()))}")
+    client := connect!(HOST, port_of(listener)).unwrap()
+    sleep!(ms(50))
+    println("there ${debug(listener.accept!().map(fn(_stream): ()))}")
+    client.close().unwrap()
+    listener.close().unwrap()
+    println("closed ${debug(listener.local_address())} ${debug(listener.close())}")
+
+fn datagrams!() -> void $ Clock + Console + Net:
+    socket := bind_udp!(HOST, 0).unwrap()
+    let (host, port) = socket.local_address().unwrap()
+    println("in use ${bind_udp!(HOST, port).is_err()}")
+    socket.set_timeout(.Some(ms(0))).unwrap()
+    println("nothing there ${debug(socket.receive!(8).map(fn(_got): ()))}")
+    socket.send_to!(host, port, [0, 255]).unwrap()
+    sleep!(ms(50))
+    got := socket.receive!(2147483648).unwrap()
+    println("there ${debug(got.bytes)} from itself ${got.host == host && got.port == port}")
+    # Each datagram is held to the grant, and to a name.
+    for to in ["127.0.0.2", "bad host"]:
+        println("send $to: ${debug(socket.send_to!(to, 9, [1]))}")
+    println(
+        "send ::1: ${debug(socket.send_to!("::1", 9, [1])).starts_with("Result.Err(NetError.Other(")}",
+    )
+    socket.close().unwrap()
+    println("closed ${debug(socket.local_address())} ${debug(socket.close())}")
+
+# A write larger than the system keeps, whose peer reads only after a sibling of
+# the write has run: every byte arrives in order.
+fn large!() -> void $ Clock + Console + Net:
+    let (client, server) = pair!()
+    let mut sent: List[u8] = List::filled(7000000, 0)
+    for at in 0..sent.len():
+        sent[at] = u8(at % 251)
+    let (wrote, same) = join!(send_all(client, sent.clone()), late(server, &sent))
+    println("wrote ${debug(wrote)}, the same $same")
+
+fn send_all!(stream: *mut dyn TcpStream, bytes: List[u8]) -> Result[void, NetError]:
+    stream.write!(bytes)?
+    stream.close()
+
+fn late!(stream: *mut dyn TcpStream, sent: &List[u8]) -> bool $ Clock + Console:
+    sleep!(ms(20))
+    println("a sibling ran")
+    let at: usize = 0
+    let same = true
+    # cost: linear in what was sent.
+    while true:
+        part := stream.read!(65536).unwrap()
+        if part.is_empty():
+            break
+        same = same && part == sent.slice(at, at + part.len())
+        at += part.len()
+    same && at == sent.len()
+
+let FULL: string = "const s=require('node:net').createServer();s.listen({host:'127.0.0.1',port:0,backlog:1},()=>{require('node:fs').writeSync(1,s.address().port+'\\n');Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0)})"
+
+# A port whose queue of connections is full, so that the system leaves another
+# one unanswered; the process and the streams that keep it so.
+fn unanswered!() -> (u16, Child, List[*mut dyn TcpStream]) $ Clock + Net + Process:
+    let mut child = Command::new("node").args(["-e", FULL]).stdout(.Piped).spawn!().unwrap()
+    let mut said = BufReader::new(child.take_stdout().unwrap())
+    port := said.read_line!().unwrap().unwrap().trim().parse::[u16]().unwrap()
+    let mut queued = []
+    # cost: as many connections as the queue holds.
+    while queued.len() < 64:
+        match apply!(timeout(ms(200)), connecting(port)):
+            .Ok(stream) => queued.push(stream)
+            .Err(.Timeout) => break
+            .Err(error) => panic("$error")
+    (port, child, queued)
+
+fn connecting(port: u16) -> (fn!() -> Result[*mut dyn TcpStream, NetError] $ Net):
+    fn!() -> Result[*mut dyn TcpStream, NetError] $ Net: connect!(HOST, port)
+
+# A caller gives up on a connection that waits, by a clock of its own as well.
+fn gives_up!() -> void $ Clock + Console + Net + Process:
+    let (port, child, queued) = unanswered!()
+    clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+    # cost: ten connections.
+    for limit in [0, 100]:
+        $.with(Clock=clock):
+            result := apply!(timeout(ms(limit)), connecting(port))
+            println("given up ${debug(result.map(fn(_stream): ()))}")
+    for _ in 0..8:
+        assert(apply!(timeout(ms(1)), connecting(port)).is_err(), "answered")
+    let (client, server) = pair!()
+    println("answered ${client.close().is_ok()} ${debug(server.read!(8))}")
+    for stream in queued:
+        stream.close().unwrap()
+    let mut child = child
+    child.kill()
+    _ := child.wait!()
+
+pub fn main!() -> void $ Clock + Console + Net + Process:
+    opens!()
+    streams!()
+    listens!()
+    datagrams!()
+    large!()
+    gives_up!()

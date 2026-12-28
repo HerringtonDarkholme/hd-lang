@@ -1,0 +1,74 @@
+gzip: 200 x-decoded=yes [103, 122, 105, 112, 32, 98, 111, 100, 121]
+members: 200 x-decoded=yes [102, 105, 114, 115, 116, 32, 115, 101, 99, 111, 110, 100]
+identity: 200 x-decoded=yes [112, 108, 97, 105, 110]
+stack: 200 x-decoded=yes [115, 116, 97, 99, 107, 101, 100]
+one unknown: HttpError.InvalidContentEncoding(encoding="br")
+raw deflate: HttpError.InvalidContentEncoding(encoding="deflate")
+cut short: HttpError.InvalidContentEncoding(encoding="gzip")
+over 64 MiB: HttpError.OutputTooLarge
+a head: 200 content-encoding=gzip content-length=0 []
+a broken redirect: HttpError.InvalidContentEncoding(encoding="gzip")
+200: 200 x-mixed=first set-cookie=a=1 set-cookie=b=2 content-length=4 [0, 255, 195, 169]
+404: 404 x-mixed=first set-cookie=a=1 set-cookie=b=2 content-length=4 [0, 255, 195, 169]
+500: 500 x-mixed=first set-cookie=a=1 set-cookie=b=2 content-length=4 [0, 255, 195, 169]
+204: 204 content-length=0 []
+302: 302 content-length=0 []
+304: 304 content-length=0 []
+order: 200 x-a=1 x-a=2 x-a=3 y=mid z=end content-length=0 []
+cookies: 200 x-repeat=one, two set-cookie=a=1; Expires=Wed, 21 Oct 2030 07:28:00 GMT set-cookie=b=2 content-length=0 []
+hints and chunks: 200 transfer-encoding=chunked x-final=kept [97, 98, 99]
+1001 headers: 1002
+a method: 200 content-length=0 []
+  GET /echo?query=yes HTTP/1.1 ["custom.example:88"] ["3"] [0, 255, 97]
+a method: 200 content-length=0 []
+  HEAD /echo?query=yes HTTP/1.1 ["custom.example:88"] ["3"] [0, 255, 97]
+a method: 200 content-length=0 []
+  POST /echo?query=yes HTTP/1.1 ["custom.example:88"] ["3"] [0, 255, 97]
+a method: 200 content-length=0 []
+  PUT /echo?query=yes HTTP/1.1 ["custom.example:88"] ["3"] [0, 255, 97]
+a method: 200 content-length=0 []
+  PATCH /echo?query=yes HTTP/1.1 ["custom.example:88"] ["3"] [0, 255, 97]
+a method: 200 content-length=0 []
+  DELETE /echo?query=yes HTTP/1.1 ["custom.example:88"] ["3"] [0, 255, 97]
+a method: 200 content-length=0 []
+  OPTIONS /echo?query=yes HTTP/1.1 ["custom.example:88"] ["3"] [0, 255, 97]
+a method: 200 content-length=0 []
+  CUSTOM /echo?query=yes HTTP/1.1 ["custom.example:88"] ["3"] [0, 255, 97]
+chunked: 200 content-length=0 []
+  [] [0, 255, 97]
+301: 200 content-length=0 []
+  POST /0 HTTP/1.1, GET /final HTTP/1.1 ""
+302: 200 content-length=0 []
+  POST /0 HTTP/1.1, GET /final HTTP/1.1 ""
+303: 200 content-length=0 []
+  PUT /0 HTTP/1.1, GET /final HTTP/1.1 ""
+307: 200 content-length=0 []
+  POST /0 HTTP/1.1, POST /final HTTP/1.1 "payload"
+308: 200 content-length=0 []
+  POST /0 HTTP/1.1, POST /final HTTP/1.1 "payload"
+301: 200 content-length=0 []
+  PUT /0 HTTP/1.1, PUT /final HTTP/1.1 "payload"
+ten: 200 content-length=0 []
+eleven: HttpError.TooManyRedirects(url="http://192.0.2.1/")
+none allowed: 302 location=/never content-length=0 []
+one allowed: HttpError.TooManyRedirects(url="http://at/never")
+to no URL: HttpError.Other(message="Invalid URL")
+to what is not granted: HttpError.NotGranted(host="192.0.2.1")
+0x7f.1: HttpError.NotGranted(host="0x7f.1")
+2130706433: HttpError.NotGranted(host="2130706433")
+127.0.0.1.: HttpError.NotGranted(host="127.0.0.1.")
+EXAMPLE.test: HttpError.NotGranted(host="example.test")
+LocalHost: true
+127.1: true
+"": Result.Err(HttpError.InvalidUrl(url=""))
+"/relative": Result.Err(HttpError.InvalidUrl(url="/relative"))
+"ftp://127.0.0.1/x": Result.Err(HttpError.InvalidUrl(url="ftp://127.0.0.1/x"))
+"http://[bad/": Result.Err(HttpError.InvalidUrl(url="http://[bad/"))
+"http://127.0.0.1:99999/": Result.Err(HttpError.InvalidUrl(url="http://127.0.0.1:99999/"))
+"http://b%C3%BCcher.example/": Result.Err(HttpError.InvalidUrl(url="http://b%c3%bccher.example/"))
+refused: HttpError.Connect(message="connect ECONNREFUSED at")
+a method: HttpError.Other(message="Method must be a valid HTTP token [\"bad method\"]")
+a name: HttpError.InvalidHeader(name="bad name")
+a value: HttpError.InvalidHeader(name="x-test")
+an alert: no TLS
+its own certificate: no TLS

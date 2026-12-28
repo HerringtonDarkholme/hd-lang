@@ -14,7 +14,6 @@ description = "Host import and ABI descriptions (hd compiler internals, no stabl
 hd_stages = { path = "../hd_stages", features = ["testing"] }
 # The pinned Node for the JavaScript adapter test, without the compiler
 # that hd_testkit brings (#2575).
-hd_node = { path = "../hd_node" }
 
 [lints]
 workspace = true

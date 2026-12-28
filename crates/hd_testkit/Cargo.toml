@@ -12,7 +12,6 @@ hd_cache = { path = "../hd_cache" }
 hd_driver = { path = "../hd_driver" }
 # The one feature set of the test builds, which all have this crate.
 hd_features = { path = "../hd_features" }
-hd_node = { path = "../hd_node" }
 hd_project = { path = "../hd_project" }
 hd_stages = { path = "../hd_stages", features = ["testing"] }
 wasmprinter = { version = "0.261.0", default-features = false }

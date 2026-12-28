@@ -1,0 +1,7 @@
+use std.console.{ConsoleInput, read_line}
+
+pub fn main!() -> void $ Console + ConsoleInput:
+    println("the first?")
+    first := read_line!().unwrap()
+    println("the second?")
+    println("${debug(first)} ${debug(read_line!().unwrap())} ${debug(read_line!().unwrap())}")

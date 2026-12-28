@@ -27,6 +27,22 @@ that names a row the store has dropped is a miss. A body's tables still list
 every declaration that a deep type names, since the driver reads what a
 stored body depends on there.
 
+An instance crosses the same way. Its row is its item and its type arguments,
+with their tables, and its name is the hash that a store key already calls it
+by (`Naming.name` in `selfhost/src/program/stored.hd`):
+
+```text
+stage A -> driver   the rows of the instances it names first, then their names
+driver  -> stage B  the rows that B was not told of, then their names
+```
+
+The driver keys what it holds of an instance by the name: its owned form or
+why it has none, its facts, its scans. It needs three things of an item that
+no name says, so a row holds them beside: the hash of the item's path, to find
+its checked body; whether it has type arguments; and whether the compiler
+writes its body. What a body reaches is then names alone, which the store
+keeps as they are, and no job is needed only to name instances.
+
 ## Open Questions
 
 None for the owner: no language, command line or output changes.
@@ -60,7 +76,10 @@ Each step lands alone, with the main pipeline using it.
 
 1. Bodies that cross as their stored bytes, with deep types by hash.
 2. The questions of the optimizer and of Collect.
-3. The ownership walk's entries and records, in the walk's own job.
+3. The ownership walk:
+   1. instances by name, in what a body reaches and in the walk's rounds;
+   2. what an entry holds, written and read in hd;
+   3. which entries are unchanged, asked for a round of keys at once.
 4. Link's requests and keys.
 5. What tools ask of a build, then `hd_types` is deleted.
 
