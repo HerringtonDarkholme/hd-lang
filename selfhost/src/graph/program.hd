@@ -1,0 +1,51 @@
+## The key of the program that a run links (`docs/compiler/back-half.md`, the
+## program fast key): a build that finds its program under it links nothing.
+##
+## It holds the toolchain, the build's settings and goal, what the packages'
+## `[host]` tables list, and of each module what a link reads of its check. The
+## toolchain's key holds std's text, so its modules are left out, unless it is
+## what the run builds.
+##
+## Cost: linear in the modules.
+use pkg.graph.given.Given
+use pkg.hash.xxh3.Hash128
+use pkg.resolve.iface.{finish, tagged}
+
+## What a build is for beside its modules.
+@derive(Clone)
+pub struct Building:
+    ## The hash of the settings that the steps of a body read.
+    pub steps: Hash128
+    ## The goal with all that it says, and the settings of the link, as the
+    ## compiler writes them.
+    pub goal: string
+    ## The hash of the traits that the packages' `[host]` tables list.
+    pub contract: Hash128?
+
+## The key of the program of a run that checked the modules of `checked`, whose
+## checks gave `contents`. `.None` when a module of the root package has none:
+## there is no program then.
+pub fn program_key(g: &Given, checked: &List[bool], contents: &List[Hash128?]) -> Hash128?:
+    let mut k = tagged("prog")
+    k.hash(g.toolchain)
+    k.hash(g.building.steps)
+    k.str(g.building.goal)
+    k.u8(if g.building.contract.is_some(): 1 else: 0)
+    for contract in g.building.contract:
+        k.hash(contract)
+    std := g.packages.len() - 1
+    for (m, module) in g.modules.iter().enumerate():
+        if !checked[m] || module.package == std && std != 0:
+            continue
+        let .Some(content) = contents[m] else:
+            if module.package == 0:
+                return .None
+            continue
+        k.str(module.path)
+        k.hash(content)
+        # The call sites of a fetched package are not in the root package
+        # (`fn.caller.root-package`), so its `dbg` prints nothing
+        # (`module.dbg.dependency`), and its code is not that of the same
+        # module of the user's own.
+        k.u8(if g.packages[module.package].fetched: 1 else: 0)
+    .Some(finish(&k))

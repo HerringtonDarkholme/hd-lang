@@ -304,7 +304,8 @@ impl Loop:
                 found := r.u8()
                 holds := r.u8() != 0
                 len := usize(r.u32())
-                .Checked(m, found, if holds: .Some(len) else: .None)
+                content := if r.at_end(): Option.None else: .Some(r.hash())
+                .Checked(m, found, if holds: .Some(len) else: .None, content)
             .Judge(k, _) =>
                 .Judged(k, if r.u8() == 0: .None else: .Some(r.blob()))
             _ => panic("no job")
@@ -379,6 +380,9 @@ fn step(next: &Do, w: &mut Writer) -> void:
             w.u8(12)
             w.hash(key)
         .Settled(u) => head(w, 16, u)
+        .Program(key) =>
+            w.u8(17)
+            w.hash(key)
         _ => panic("a job is no step")
 
 # Where the bytes of a row are: 0 and a range of the old record, or 1 plus

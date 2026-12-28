@@ -107,7 +107,8 @@ hdr_key(F)    = H("header", own source key, heads_hash(F), open(F),
 strict_hdr_key(F) = H("strict-header", own source key, deep_hash(F), heads_hash(F),
                   names hash of F's closure, reads(F))
 depfiles_key  = H("depfiles", toolchain_key, identity of a source set whose files cannot change)
-prog_key      = H("prog", toolchain_key, pipeline, profile, entry, [(module, content hash)])
+prog_key      = H("prog", toolchain_key, steps, goal and link settings, host contract,
+                  [(module, content hash, whether its package is fetched)])
 ```
 
 - **A module's content hash.** `prog_key` holds, per module, a hash of

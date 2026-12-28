@@ -21,6 +21,8 @@ enum From {
 pub(crate) struct Loop {
     /// Per module, whether the run builds it.
     pub(crate) modules: OnceLock<Vec<bool>>,
+    /// What the linked program is known by, when there is one to link.
+    pub(crate) program: OnceLock<Hash128>,
     /// The units that no job is left of, in the order that the loop said so.
     pub(crate) settled: Mutex<Vec<u32>>,
     /// Whether the run reads the builds of its units after the loop
@@ -62,6 +64,10 @@ impl Run<'_> {
                 let key = r.hash();
                 r.ok().then_some(())?;
                 self.put(EntryKind::Graph, key, &[]);
+                continue;
+            }
+            if what == 17 {
+                let _ = self.looping.program.set(r.hash());
                 continue;
             }
             let at = r.u32() as usize;

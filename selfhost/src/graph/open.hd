@@ -424,9 +424,6 @@ impl Opened:
         keys := &self.known.keys
         w.hash(keys.package)
         w.hash(keys.dependencies)
-        flag(w, keys.contract.is_some())
-        for contract in keys.contract:
-            w.hash(contract)
         w.len(self.session.inputs.len())
         for i in &self.session.inputs:
             w.u32(i.number)

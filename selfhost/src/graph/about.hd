@@ -55,6 +55,7 @@ use pkg.graph.project.{
     split,
 }
 use pkg.graph.open.Opened
+use pkg.graph.program.Building
 use pkg.graph.rows.{CHECK, INTERFACE, record_key, role_of}
 use pkg.hash.xxh3.Hash128
 use pkg.host_abi.table.{BRIDGES, TABLE}
@@ -169,6 +170,8 @@ pub fn begun(bytes: List[u8], at: usize, opened: &Opened) -> (Project, Given)?:
     asks := r.u8()
     offset := usize(r.u32())
     toolchain := r.hash()
+    steps := r.hash()
+    building := Building { steps, goal: r.str(), contract: opened.known.keys.contract }
     records := [for _ in &opened.table.packages => Record {
         fetched: r.u8() != 0,
         partial: r.u8() != 0,
@@ -323,6 +326,7 @@ pub fn begun(bytes: List[u8], at: usize, opened: &Opened) -> (Project, Given)?:
         settings: known.keys.dependencies,
         fuel,
         hosts: known.keys.entry,
+        building,
         packages: [for (p, package) in table.packages.iter().enumerate() => KeyedPackage {
             # Two packages of one name never share a row
             # (`module.dep.identity`).

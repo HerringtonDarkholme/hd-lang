@@ -75,12 +75,14 @@ every module is checked, and so are the headers of every unit.
 
 - `Collect` looks up the program's `link` entry by the program fast key
   below. On a miss it collects the instance set, which `Link` emits and links.
-- **The program fast key.** Before `Collect`, the driver computes
+- **The program fast key.** When the last check ended, the loop of the front
+  half computes (`selfhost/src/graph/program.hd`)
 
   ```text
-  prog_key            = H("prog", toolchain_key, pipeline_hash, profile, root description,
-                          sorted [(module path, tir_content_hash(m))] of the modules
-                          reachable in the use graph)
+  prog_key            = H("prog", toolchain_key, body step settings, goal and link settings,
+                          host contract,
+                          [(module path, tir_content_hash(m), fetched)] of the checked modules
+                          outside std)
   ```
 
   Each module's content hash is its bodies' TIR hashes, its init

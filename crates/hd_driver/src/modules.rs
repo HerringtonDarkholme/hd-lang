@@ -144,12 +144,10 @@ pub(crate) const NOWHERE: Span = Span {
 /// (`selfhost/src/modules/settings.hd`).
 #[derive(Default)]
 pub(crate) struct Decided {
-    /// The hashes that keys hold: of the root package, of what it decides of
-    /// its dependencies' checks, and of the host traits that its packages'
-    /// tables list.
+    /// The hashes that keys hold: of the root package, and of what it decides
+    /// of its dependencies' checks.
     pub package: Hash128,
     pub settings: Hash128,
-    pub contract: Option<Hash128>,
     /// How a panic frame names each module (`cli.test.report.frame`).
     pub framed: Vec<String>,
     /// The REPL inputs among the modules, by number: the module of each, and
@@ -535,7 +533,6 @@ impl<'p> Opening<'_, 'p> {
         let decided = &mut found.decided;
         decided.package = r.hash();
         decided.settings = r.hash();
-        decided.contract = (r.u8() != 0).then(|| r.hash());
         decided.inputs = (0..r.count())
             .map(|_| (r.u32(), r.u32() as usize, r.u8() != 0))
             .collect();

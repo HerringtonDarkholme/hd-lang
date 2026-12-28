@@ -34,7 +34,7 @@ pub use hd_base::{BuildProfile, EngineTarget, OptLevel, WasmTarget};
 use hd_base::{
     DefId, FileId, Hash128, ModuleId, NotImplemented, PathId, Span, StageResult, UnitId,
 };
-use hd_cache::{CacheStore, EntryKind, prog_key, toolchain_key};
+use hd_cache::{CacheStore, EntryKind, toolchain_key};
 use hd_project::{MemorySources, ModuleTable, PackageIn, Scope, SourceSet};
 #[cfg(feature = "fixtures")]
 pub use layouts::{FieldLayout, Niche, Place, TypeLayout};
@@ -706,7 +706,7 @@ enum CheckInput {
     Fresh,
 }
 
-/// A module's `check` entry, as far as `prog_key` needs it.
+/// A module's `check` entry, as far as the run needs it at once.
 struct CheckOut {
     /// Absent when a compact row suffices for every remaining reader.
     entry: Option<Arc<[u8]>>,
@@ -714,7 +714,6 @@ struct CheckOut {
     /// statements of a module cycle and judges the crossing closures, and
     /// what [`BodyFacts`] reads.
     flow: Box<[u8]>,
-    content: Hash128,
     /// What the run asks of it at once, in bits ([`is`]).
     found: u8,
     /// Its part of its unit's checks (the entry's section 8), which a job
@@ -2997,8 +2996,8 @@ impl Run<'_> {
         Some((def, held.active))
     }
 
-    /// `Collect` (`docs/compiler/back-half.md` §11.3): `prog_key`, then instances, then code
-    /// keys; hits are looked up here, and only misses become `Emit` tasks.
+    /// `Collect` (`docs/compiler/back-half.md` §11.3): the program's key, which the loop
+    /// gave (`selfhost/src/graph/program.hd`), then instances, then code keys; hits are looked up here, and only misses become `Emit` tasks.
     /// A program's roots are `main` (with its report), or for a test run
     /// each running case (`docs/compiler/engines-and-test-runner.md` §19.1).
     fn collect(&self) -> bool {
@@ -3008,32 +3007,19 @@ impl Run<'_> {
         let names = &self.paths;
         // A root in no module has no body, which collection refuses.
         let module = |path: &str| self.table.module(path).map(ModuleId::idx);
-        let (entry_key, roots) = match &self.goal {
-            Goal::Fixture { modules } => (
-                (modules.iter())
-                    .map(|m| format!("{}.{m}", hd_project::package_ident(&self.package)))
-                    .collect::<Vec<_>>()
-                    .join(","),
-                Vec::new(),
-            ),
+        let root = |path: &str, item: &str| vec![(names.item(path, item), module(path))];
+        let roots = match &self.goal {
+            Goal::Fixture { .. } => Vec::new(),
             Goal::Program { entry } | Goal::Scenario { entry, .. } => {
-                let entry_module = format!("{}.{entry}", hd_project::package_ident(&self.package));
-                let root = names.item(&entry_module, "main");
-                let at = module(&entry_module);
-                (entry_module, vec![(root, at)])
+                let package = hd_project::package_ident(&self.package);
+                root(&format!("{package}.{entry}"), "main")
             }
             // An input is a script: its init is the root.
             Goal::ReplInput { input } => {
-                let entry_module =
-                    hd_project::module_path(&self.package, &hd_project::repl_file(*input));
-                let root = self.init_def(&entry_module);
-                let at = module(&entry_module);
-                (entry_module, vec![(root, at)])
+                let path = hd_project::module_path(&self.package, &hd_project::repl_file(*input));
+                vec![(self.init_def(&path), module(&path))]
             }
-            Goal::Tests {
-                module: only,
-                filter,
-            } => {
+            Goal::Tests { .. } => {
                 let cases: Vec<(DefId, Option<usize>)> = self
                     .test_plan()
                     .into_iter()
@@ -3043,85 +3029,15 @@ impl Run<'_> {
                 if cases.is_empty() {
                     return false;
                 }
-                let key = format!(
-                    "test:{}:{}",
-                    only.as_deref().unwrap_or("*"),
-                    filter.as_deref().unwrap_or("")
-                );
-                (key, cases)
+                cases
             }
-            Goal::Engine => {
-                let root = names.item(ENGINE_MODULE, "step");
-                (
-                    ENGINE_MODULE.to_owned(),
-                    vec![(root, module(ENGINE_MODULE))],
-                )
-            }
+            Goal::Engine => root(ENGINE_MODULE, "step"),
             Goal::Analyze | Goal::CheckTests => return false,
         };
-        let mut modules: Vec<(&str, Hash128)> = Vec::new();
-        // std's content is in the toolchain key; a dependency's reached
-        // modules count as the root's do.
-        let std = self.table.packages.len() - 1;
-        for (m, module) in self.table.modules.iter().enumerate() {
-            let counted = module.package == 0 || usize::from(module.package) != std;
-            match self.check[m].get() {
-                Some(Some(c)) if counted => {
-                    // A fetched module's code differs from the same module
-                    // built as the user's own: its call sites are not in the
-                    // root package (`fn.caller.root-package`), so its `dbg`
-                    // calls print nothing (`module.dbg.dependency`).
-                    let hash = if self.fetched[usize::from(module.package)] {
-                        foreign_key(c.content)
-                    } else {
-                        c.content
-                    };
-                    modules.push((module.path.as_str(), hash));
-                }
-                _ if module.package == 0 && self.builds_module(m) => {
-                    return false;
-                }
-                _ => {}
-            }
-        }
-        // A scenario links different exports (`hd.cancel`) from a program
-        // of the same entry, so its link key names the goal; a hold
-        // changes the held call's code, so the key names it too, stub
-        // variant included.
-        let keyed_entry = match &self.goal {
-            Goal::Scenario {
-                hold: Some(held), ..
-            } => format!(
-                "scenario:hold={}:active={}:{}",
-                held.func, held.active, entry_key
-            ),
-            Goal::Scenario { .. } => format!("scenario:{entry_key}"),
-            Goal::Fixture { .. } => format!("fixture:{entry_key}"),
-            _ => entry_key.clone(),
+        // The loop gives none when a module of the package has no check.
+        let Some(&pkey) = self.looping.program.get() else {
+            return false;
         };
-        let keyed_entry = format!(
-            "linear:checked={}:report={}:{}",
-            self.checked(),
-            self.report(),
-            keyed_entry
-        );
-        let keyed_entry = self.decided.contract.map_or_else(
-            || keyed_entry.clone(),
-            |k| format!("{keyed_entry}:package-host={:032x}", k.0),
-        );
-        // A test program that may split keys on the price it is cut at,
-        // and its entry leads with the chunks' case counts.
-        let keyed_entry = match self.test_chunks {
-            Some(price) => format!("{keyed_entry}:chunks={}/{}", price.page, price.relink),
-            None => keyed_entry,
-        };
-        let pkey = prog_key(
-            self.toolchain,
-            self.features.key(self.gates.key),
-            self.build_profile,
-            &keyed_entry,
-            &modules,
-        );
         // A session module's link depends on the session: it is not cached.
         if !self.map_instructions
             && self.session.is_none()
@@ -3156,7 +3072,6 @@ impl Run<'_> {
         let tests = matches!(self.goal, Goal::Tests { .. } | Goal::Engine);
         self.with_env(p, |env| {
             let starts = Starts {
-                entry: entry_key,
                 cases: roots,
                 price: self.test_chunks.filter(|_| tests),
             };
@@ -3239,7 +3154,6 @@ impl Run<'_> {
         let collected = crate::sched::par_map(&bounds, |&(lo, hi)| {
             self.with_env(p, |env| {
                 let starts = Starts {
-                    entry: full.starts.entry.clone(),
                     cases: full.starts.cases[lo..hi].to_vec(),
                     price: None,
                 };
@@ -3294,11 +3208,7 @@ impl Run<'_> {
                 .filter(|d| !env.is_generic(*d))
                 .map(|d| (d, Some(0)))
                 .collect();
-            let starts = Starts {
-                entry: String::new(),
-                cases,
-                price: None,
-            };
+            let starts = Starts { cases, price: None };
             let Some(out) = self.collect_program(p, env, starts, pkey) else {
                 return false;
             };

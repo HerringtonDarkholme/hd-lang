@@ -201,7 +201,7 @@ impl Run<'_> {
     /// Reads diagnostics and the meta section; the rest waits for `Collect`.
     /// What the loop needs of it: what the check found, and the length of the
     /// row that the run holds of it now, if it made one (`write_held` of
-    /// `selfhost/src/check/job.hd`). Nothing when it does not read.
+    /// `selfhost/src/check/job.hd`), and the hash of what a link reads of it. Nothing when it does not read.
     pub(crate) fn read_check(
         &self,
         m: usize,
@@ -258,7 +258,6 @@ impl Run<'_> {
             entry: retain.then(|| Arc::from(join_sections(sections))),
             flow: sections.get(5).map_or(&[][..], AsRef::as_ref).into(),
             c_tables: sections.get(9).map_or(&[][..], AsRef::as_ref).into(),
-            content,
             found,
             joint: sections.get(8).map_or(&[][..], AsRef::as_ref).into(),
         }));
@@ -266,6 +265,7 @@ impl Run<'_> {
         held.u8(found);
         held.u8(u8::from(row.is_some()));
         held.u32(u32_of(row.unwrap_or(0)));
+        held.hash(content);
         held.bytes
     }
 

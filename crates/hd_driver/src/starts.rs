@@ -13,8 +13,6 @@ use super::collect_stage::Rows;
 use super::{ChunkPrice, Goal, ProgramTables, Run};
 
 pub(super) struct Starts {
-    /// The path of the entry's module, or the entries' key.
-    pub(super) entry: String,
     /// Each function that the host runs, with its module, `None` for one that
     /// the build does not have, or a fixture's definitions.
     pub(super) cases: Vec<(DefId, Option<usize>)>,

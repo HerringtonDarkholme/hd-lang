@@ -26,6 +26,7 @@ use std.cmp.max
 use std.mem.replace
 use pkg.graph.given.{ANALYZE, Given, INTERFACES, LEAVES, MORE, NONE, SUPPLIED_STD}
 use pkg.graph.keys.{Keys, new_keys}
+use pkg.graph.program.program_key
 use pkg.graph.reach.{Scope, scope, units_read}
 use pkg.graph.rows.{
     APART,
@@ -106,6 +107,8 @@ pub enum Do:
     ## No job of unit `u` is left, nor one of its modules: what was held for
     ## them can go.
     Settled(u: usize)
+    ## The program that the run links is known by this key.
+    Program(key: Hash128)
     ## The front half is done. `steps` counts the work of the keys.
     Finish(steps: usize)
 
@@ -121,7 +124,8 @@ pub enum Ended:
     Pathed(u: usize)
     ## Module `m` is checked, and `found` is what of it others are judged with
     ## (`pkg.graph.together`). With `len`, the compiler holds a new row for it.
-    Checked(m: usize, found: u8, len: usize?)
+    ## `content` is the hash of what a link reads of it, unless the check stopped.
+    Checked(m: usize, found: u8, len: usize?, content: Hash128?)
     ## The job `k` that judges several modules ended, without an error when it
     ## has a result.
     Judged(k: usize, result: List[u8]?)
@@ -174,6 +178,8 @@ pub struct Run:
     # Per module, the keys that its check has: the second when it reports
     # something.
     checking: List[(Hash128, Hash128)?]
+    # Per module, the hash of what a link reads of its check, once it ended.
+    contents: List[Hash128?]
     # Per package, its files' rows and its units.
     files: List[List[(u8, string)]]
     package_units: List[List[usize]]
@@ -250,6 +256,7 @@ pub fn new_run(given: *Given, store: *mut dyn Store) -> Run:
         clean: [for _ in 0..modules => .None],
         found: [for _ in 0..units => .None],
         checking: [for _ in 0..modules => .None],
+        contents: [for _ in 0..modules => .None],
         files,
         package_units,
         built: [for _ in 0..units => .None],
@@ -327,7 +334,9 @@ impl Run:
                     for key in self.keys.header(u):
                         self.reports(u, key, len)
                 .Pathed(u) => self.did(u)
-                .Checked(m, found, len) => self.check_done(m, found, len)
+                .Checked(m, found, len, content) =>
+                    self.contents[m] = content
+                    self.check_done(m, found, len)
                 .Judged(k, result) => self.judged(k, result)
         self.go()
 
@@ -345,6 +354,9 @@ impl Run:
             for set in 0..self.records.len():
                 if set % 2 == 0 || !self.written[set / 2]:
                     self.write(set)
+            if !self.given.has(ANALYZE | INTERFACES):
+                for key in program_key(self.given, &self.scope.checked, &self.contents):
+                    self.out.push(.Program(key))
             self.out.push(.Finish(self.keys.work()))
         replace(&mut self.out, [])
 
