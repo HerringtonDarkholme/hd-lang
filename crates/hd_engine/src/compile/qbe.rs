@@ -40,6 +40,42 @@ pub const FRAMED: u32 = 0x8000_0000;
 /// The rest of [`Loc::wasm`] of code that has no location.
 pub const NO_LOC: u32 = 0x7FFF_FFFF;
 
+/// A place where a function's body is instead of a call of it. The locations
+/// of its instructions are numbers of its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Site {
+    /// The number of its first byte.
+    pub place: u32,
+    /// Where that byte is in the Wasm.
+    pub body: u32,
+    /// The function.
+    pub func: u32,
+    /// The location of the call.
+    pub caller: u32,
+}
+
+/// The least number of an instruction in place of a call (`INLINED` in
+/// `selfhost/src/qbe/func.hd`).
+pub const INLINED: u32 = 0x1000_0000;
+
+impl Site {
+    pub const WORDS: usize = 4;
+
+    pub fn all(words: &[u32]) -> Vec<Site> {
+        let of = |&[place, body, func, caller]: &[u32; Site::WORDS]| Site {
+            place,
+            body,
+            func,
+            caller,
+        };
+        words.as_chunks().0.iter().map(of).collect()
+    }
+
+    pub fn words(self) -> [u32; Site::WORDS] {
+        [self.place, self.body, self.func, self.caller]
+    }
+}
+
 const SECTIONS: usize = 5;
 pub const UNDEFINED: u32 = 0;
 pub const TEXT: u32 = 1;
@@ -98,6 +134,9 @@ pub struct Object {
     pub symbols: Vec<Symbol>,
     pub relocations: Vec<Relocation>,
     pub locs: Vec<Loc>,
+    /// The bodies in place of calls, by place, and how many bytes they are.
+    pub sites: Vec<Site>,
+    pub places: u32,
 }
 
 /// Frees what QBE keeps for the thread that it is on, as the thread ends.
@@ -164,6 +203,8 @@ pub fn compile(il: &[u32]) -> Result<Object> {
             symbols: symbols.collect::<Result<_>>()?,
             relocations: relocations.collect::<Result<_>>()?,
             locs: slice(obj.loc, obj.locs).to_vec(),
+            sites: Vec::new(),
+            places: 0,
         })
     }
 }

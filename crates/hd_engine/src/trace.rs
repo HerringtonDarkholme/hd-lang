@@ -136,14 +136,25 @@ impl Core {
                 _ => framed(&stack, at),
             };
             if let Some((module, place)) = place {
+                let mut offset = place.offset;
+                // The innermost body that is instead of a call, and out.
+                while let Some((func, own, caller)) = offset.and_then(|at| module.0.inlined(at)) {
+                    frames.push(FrameInfo {
+                        module: module.clone(),
+                        func,
+                        offset: Some(own),
+                    });
+                    offset = Some(caller);
+                }
                 frames.push(FrameInfo {
                     module,
                     func: place.func,
-                    offset: place.offset,
+                    offset,
                 });
             }
             top = false;
         }
+        frames.truncate(most);
         WasmBacktrace { frames }
     }
 }

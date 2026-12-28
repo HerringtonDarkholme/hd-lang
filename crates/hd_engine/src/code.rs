@@ -12,7 +12,7 @@ use std::sync::{Arc, OnceLock, PoisonError, RwLock, Weak};
 use rustix::mm::MprotectFlags;
 
 use crate::compile::meta::{Extern, Meta};
-use crate::compile::qbe::{FRAMED, Loc, NO_LOC};
+use crate::compile::qbe::{FRAMED, INLINED, Loc, NO_LOC, Site};
 use crate::compile::{self, Code};
 use crate::layout::{Layout, is_beside};
 use crate::map::{Map, PAGE};
@@ -37,6 +37,7 @@ pub(crate) struct Inner {
     funcs: Vec<u32>,
     entries: Vec<u32>,
     locs: Vec<Loc>,
+    sites: Vec<Site>,
 }
 
 /// What an address in the code is of.
@@ -44,7 +45,7 @@ pub(crate) struct Place {
     pub func: u32,
     /// Where the function starts.
     pub start: *const u8,
-    /// Where the instruction that the code is of is in the Wasm.
+    /// The location of the instruction that the code is of ([`Inner::inlined`]).
     pub offset: Option<u32>,
     /// Whether the function has made its frame, though not at its start.
     pub framed: bool,
@@ -119,7 +120,7 @@ fn without_code(wasm: &[u8]) -> Result<Vec<u8>> {
 }
 
 /// The first bytes of an image, and its version.
-const MAGIC: u64 = u64::from_le_bytes(*b"hdengin2");
+const MAGIC: u64 = u64::from_le_bytes(*b"hdengin3");
 
 /// What an image starts with, each a little-endian word: the parts' lengths
 /// say where they are, one after the other, and the code starts a page.
@@ -134,14 +135,15 @@ struct Header {
     funcs: u64,
     entries: u64,
     locs: u64,
+    sites: u64,
     image: u64,
     text: u64,
 }
 
-const HEADER: usize = 10 * 8;
+const HEADER: usize = 11 * 8;
 
 impl Header {
-    fn words(&self) -> [u64; 10] {
+    fn words(&self) -> [u64; 11] {
         [
             self.magic,
             self.compatibility,
@@ -151,6 +153,7 @@ impl Header {
             self.funcs,
             self.entries,
             self.locs,
+            self.sites,
             self.image,
             self.text,
         ]
@@ -171,8 +174,9 @@ impl Header {
             funcs: word(5)?,
             entries: word(6)?,
             locs: word(7)?,
-            image: word(8)?,
-            text: word(9)?,
+            sites: word(8)?,
+            image: word(9)?,
+            text: word(10)?,
         })
     }
 
@@ -182,7 +186,8 @@ impl Header {
             .places
             .checked_add(self.funcs)?
             .checked_add(self.entries)?
-            .checked_add(self.locs.checked_mul(2)?)?;
+            .checked_add(self.locs.checked_mul(2)?)?
+            .checked_add(self.sites.checked_mul(Site::WORDS as u64)?)?;
         let rest = usize::try_from(numbers.checked_mul(4)?)
             .ok()?
             .checked_add(HEADER)?;
@@ -236,7 +241,7 @@ impl Module {
                 ));
             }
         }
-        let (layout, code) = compile::compile(wasm, &rest, &meta, engine.0.config.options)?;
+        let (layout, code) = compile::compile(wasm, &meta, engine.0.config.options)?;
         Module::of_code(engine, rest, meta, layout, code)
     }
 
@@ -269,6 +274,7 @@ impl Module {
             funcs,
             entries,
             locs,
+            sites,
         } = code;
         let map = Map::reserve(image.len().max(1))?;
         map.open(0, image.len())?;
@@ -285,6 +291,7 @@ impl Module {
             funcs,
             entries,
             locs,
+            sites,
         };
         Module::register(inner)
     }
@@ -316,6 +323,7 @@ impl Module {
             funcs: count(inner.funcs.len()),
             entries: count(inner.entries.len()),
             locs: count(inner.locs.len()),
+            sites: count(inner.sites.len()),
             image: count(inner.end - inner.code.start),
             text: count(inner.code.len()),
         };
@@ -325,6 +333,7 @@ impl Module {
         let mut out = Vec::with_capacity(starts[3]);
         out.extend(header.words().iter().flat_map(|word| word.to_le_bytes()));
         let locs = inner.locs.iter().flat_map(|loc| [loc.offset, loc.wasm]);
+        let sites = inner.sites.iter().flat_map(|site| site.words());
         let places = inner
             .layout
             .places
@@ -332,7 +341,8 @@ impl Module {
             .map(|place| place.cast_unsigned());
         let numbers = places
             .chain(inner.funcs.iter().chain(&inner.entries).copied())
-            .chain(locs);
+            .chain(locs)
+            .chain(sites);
         out.extend(numbers.flat_map(u32::to_le_bytes));
         out.extend(inner.rest());
         out.resize(starts[2], 0);
@@ -410,10 +420,12 @@ impl Module {
             .collect();
         let funcs = words.by_ref().take(header.funcs as usize).collect();
         let entries = words.by_ref().take(header.entries as usize).collect();
-        let mut locs = Vec::with_capacity(header.locs as usize);
-        while let (Some(offset), Some(wasm)) = (words.next(), words.next()) {
-            locs.push(Loc { offset, wasm });
-        }
+        let locs = std::iter::repeat_with(|| Some((words.next()?, words.next()?)))
+            .take(header.locs as usize)
+            .flatten()
+            .map(|(offset, wasm)| Loc { offset, wasm })
+            .collect();
+        let sites = Site::all(&words.collect::<Vec<_>>());
         let rest = rest..rest + header.rest as usize;
         let meta = Meta::read(&bytes[rest.clone()])?;
         let layout = Layout::new(&meta, places, part_end).ok_or_else(|| refuse("cut"))?;
@@ -428,6 +440,7 @@ impl Module {
             funcs,
             entries,
             locs,
+            sites,
         };
         Module::register(inner)
     }
@@ -533,6 +546,17 @@ impl Inner {
                 .filter(|wasm| *wasm != NO_LOC),
             framed: loc.is_some_and(|loc| loc.wasm & FRAMED != 0),
         })
+    }
+
+    /// For a location in a body that is instead of a call: the function, where
+    /// the instruction is in the Wasm, and the call's location.
+    pub fn inlined(&self, offset: u32) -> Option<(u32, u32, u32)> {
+        if offset < INLINED {
+            return None;
+        }
+        let after = self.sites.partition_point(|site| site.place <= offset);
+        let site = self.sites.get(after.checked_sub(1)?)?;
+        Some((site.func, site.body + (offset - site.place), site.caller))
     }
 }
 

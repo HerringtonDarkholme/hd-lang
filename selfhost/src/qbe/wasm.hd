@@ -1,4 +1,4 @@
-## What the translation reads of a module besides its functions' code
+## What the translation reads of a module before its functions' code
 ## ([WebAssembly core, 5.5](https://webassembly.github.io/spec/core/binary/modules.html)).
 ##
 ## The engine has validated the module, so nothing is checked again, and what
@@ -78,7 +78,7 @@ pub struct Global:
     ## The bits of one that never changes and needs no instance.
     pub value: i64?
 
-## A module without its code.
+## A module, whose code stays where it is.
 pub struct Module:
     pub types: List[*Signature]
     ## The type of each function, the imports first, as for the others.
@@ -87,6 +87,10 @@ pub struct Module:
     ## Whether each memory has 64-bit addresses.
     pub memories: List[bool]
     pub globals: List[Global]
+    ## Where the length of each body is, of the functions that it has.
+    pub bodies: List[usize]
+    ## The functions that more than calls name, in no order.
+    pub named: List[usize]
     pub imported_functions: usize
     pub imported_globals: usize
 
@@ -128,7 +132,7 @@ fn is_wide(r: &mut Bytes) -> bool:
     limits(r)._2 & 4 != 0
 
 # A global that the module makes, by the expression of its first value.
-fn global(r: &mut Bytes) -> Global:
+fn global(r: &mut Bytes, named: &mut List[usize]) -> Global:
     ty := r.u8()
     changes := r.u8() == 1
     first := r.u8()
@@ -141,11 +145,11 @@ fn global(r: &mut Bytes) -> Global:
             r.at -= 1
             .None
     alone := value.is_some() && r.bytes[r.at] == 0x0B
-    skip_expression(r)
+    skip_expression(r, named)
     Global { ty, value: if alone && !changes: value else: .None }
 
-# Goes past the rest of a constant expression.
-fn skip_expression(r: &mut Bytes) -> void:
+# Goes past the rest of a constant expression, and notes the functions in it.
+fn skip_expression(r: &mut Bytes, named: &mut List[usize]) -> void:
     while true:
         match r.u8():
             0x0B => return
@@ -153,8 +157,9 @@ fn skip_expression(r: &mut Bytes) -> void:
             0x44 => r.at += 8
             # The one vector instruction there, a constant.
             0xFD => r.at += 17
+            0xD2 => named.push(r.index())
             op =>
-                if op == 0x23 || op == 0x41 || op == 0x42 || op == 0xD0 || op == 0xD2:
+                if op == 0x23 || op == 0x41 || op == 0x42 || op == 0xD0:
                     _ := r.number()
 
 impl Module:
@@ -173,6 +178,23 @@ impl Module:
                 r.at += 1
                 self.imported_globals += 1
             kind => panic("an import of kind $kind")
+
+    # The functions of an element segment, whose flags say what it starts with.
+    fn element(&mut self, r: &mut Bytes) -> void:
+        flags := r.index()
+        # One that is copied as the module starts: its table and place there.
+        if flags & 1 == 0:
+            if flags & 2 != 0:
+                _ := r.index()
+            skip_expression(r, &mut self.named)
+        # The kind or the type of what it has.
+        if flags & 3 != 0:
+            _ := r.u8()
+        for _ in 0..r.index():
+            if flags & 4 != 0:
+                skip_expression(r, &mut self.named)
+            else:
+                self.named.push(r.index())
 
     fn section(&mut self, id: u8, r: &mut Bytes) -> void:
         match id:
@@ -196,7 +218,7 @@ impl Module:
                     self.memories.push(is_wide(r))
             6 =>
                 for _ in 0..r.index():
-                    self.globals.push(global(r))
+                    self.globals.push(global(r, &mut self.named))
             7 =>
                 for _ in 0..r.index():
                     n := r.index()
@@ -204,8 +226,19 @@ impl Module:
                     kind := r.u8()
                     index := r.index()
                     # Whoever imports a table can make it longer.
+                    if kind == 0:
+                        self.named.push(index)
                     if kind == 1 && self.tables[index].fixed.is_some():
                         self.tables[index].fixed = .None
+            8 => self.named.push(r.index())
+            9 =>
+                for _ in 0..r.index():
+                    self.element(r)
+            10 =>
+                for _ in 0..r.index():
+                    self.bodies.push(r.at)
+                    n := r.index()
+                    r.at += n
             _ => pass
 
     ## The first type equal to `ty`, whose entry serves both.
@@ -221,8 +254,7 @@ impl Module:
                 return k
         ty
 
-## Reads the module that starts at `r`'s place, to the end of its bytes. Its
-## code may be left out.
+## Reads the module that starts at `r`'s place, to the end of its bytes.
 pub fn read_module(r: &mut Bytes) -> Module:
     let mut module = Module {
         types: [],
@@ -230,6 +262,8 @@ pub fn read_module(r: &mut Bytes) -> Module:
         tables: [],
         memories: [],
         globals: [],
+        bodies: [],
+        named: [],
         imported_functions: 0,
         imported_globals: 0,
     }

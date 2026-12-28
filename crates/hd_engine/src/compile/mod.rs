@@ -1,5 +1,6 @@
-//! A module to machine code: threads take its functions part by part, each
-//! to QBE's input and through QBE, then all of them are linked into one image.
+//! A module to machine code: threads check its functions part by part, then
+//! take each part to QBE's input and through QBE, and all of them are linked
+//! into one image.
 
 pub mod meta;
 pub mod qbe;
@@ -7,14 +8,14 @@ mod translate;
 
 use std::ops::Range;
 use std::sync::atomic::AtomicUsize;
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
-use wasmparser::{BinaryReader, Parser, Payload, ValidPayload, Validator, WasmFeatures};
+use wasmparser::{Parser, Payload, ValidPayload, Validator, WasmFeatures};
 
 use crate::Result;
 use crate::layout::{self, EVERY_REQUEST, Layout};
 use meta::{Meta, bad};
-use qbe::{Loc, Object};
+use qbe::{FRAMED, INLINED, Loc, NO_LOC, Object, Site};
 use translate::{Made, Part, Work, words};
 
 /// The choices that a module's code depends on.
@@ -40,6 +41,8 @@ pub struct Code {
     /// Where the code is that calls a function of each type.
     pub entries: Vec<u32>,
     pub locs: Vec<Loc>,
+    /// The bodies in place of calls, by place.
+    pub sites: Vec<Site>,
 }
 
 /// How many bytes of functions go to QBE in one call: enough that starting
@@ -57,26 +60,27 @@ fn features() -> WasmFeatures {
         | WasmFeatures::WIDE_ARITHMETIC
 }
 
-/// Checks all of `wasm` but its functions' code, which it cuts into parts.
-fn parts(wasm: &[u8], imported: u32) -> Result<Vec<Mutex<Part>>> {
+/// Checks all of `wasm` but its functions' code, which it cuts into parts, and
+/// says where that ends.
+fn parts(wasm: &[u8], imported: u32) -> Result<(Vec<Part>, usize)> {
     let mut validator = Validator::new_with_features(features());
     let mut parts: Vec<Part> = Vec::new();
-    let mut end = 0;
+    let mut end = wasm.len();
+    if end >= INLINED as usize {
+        return Err(bad("the module is too large"));
+    }
     for (payload, first) in Parser::new(0)
         .parse_all(wasm)
         .map(|payload| (payload, imported))
     {
         let payload = payload.map_err(bad)?;
         if let Payload::CodeSectionStart { range, .. } = &payload {
-            let mut section = BinaryReader::new(&wasm[place_of(range)], range.start);
-            section.read_var_u32().map_err(bad)?;
-            end = section.original_position() as usize;
+            end = range.end as usize;
         }
         if let ValidPayload::Func(check, body) = validator.payload(&payload).map_err(bad)? {
             let body = place_of(&body.range());
-            let from = std::mem::replace(&mut end, body.end);
-            if let Some(part) = parts.last_mut().filter(|part| part.bytes.len() < PART) {
-                part.bytes.end = body.end;
+            if let Some(part) = parts.last_mut().filter(|part| part.size < PART) {
+                part.size += body.len();
                 part.checks.push((check, body));
             } else {
                 let first = parts
@@ -84,35 +88,40 @@ fn parts(wasm: &[u8], imported: u32) -> Result<Vec<Mutex<Part>>> {
                     .map_or(first, |last| last.first + last.checks.len() as u32);
                 parts.push(Part {
                     first,
-                    bytes: from..body.end,
+                    size: body.len(),
                     checks: vec![(check, body)],
                 });
             }
         }
     }
-    Ok(parts.into_iter().map(Mutex::new).collect())
+    Ok((parts, end))
 }
 
 fn place_of(range: &Range<u64>) -> Range<usize> {
     range.start as usize..range.end as usize
 }
 
-/// Compiles `wasm`, which `rest` is without its functions' code and `meta`
-/// describes.
-pub fn compile(wasm: &[u8], rest: &[u8], meta: &Meta, options: Options) -> Result<(Layout, Code)> {
+fn lock<T>(of: &Mutex<T>) -> MutexGuard<'_, T> {
+    of.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Compiles `wasm`, which `meta` describes.
+pub fn compile(wasm: &[u8], meta: &Meta, options: Options) -> Result<(Layout, Code)> {
     let end = layout::end(meta).ok_or_else(|| bad("the module has too many globals and tables"))?;
-    let parts = parts(wasm, meta.imported_funcs)?;
+    let (parts, code_end) = parts(wasm, meta.imported_funcs)?;
     let count = parts.len() + 1;
     let made = Made {
         objects: std::iter::repeat_with(|| None).take(count).collect(),
         ..Made::default()
     };
     let work = Arc::new(Work {
-        wasm: wasm.to_vec(),
-        rest: rest.to_vec(),
+        wasm: wasm[..code_end].to_vec(),
         choices: u8::from(options.epochs) | (u8::from(options.counts) << 1),
         end,
-        parts,
+        parts: parts
+            .iter()
+            .map(|part| (part.first, part.checks.len() as u32))
+            .collect(),
         taken: AtomicUsize::new(0),
         made: Mutex::new(made),
     });
@@ -123,12 +132,25 @@ pub fn compile(wasm: &[u8], rest: &[u8], meta: &Meta, options: Options) -> Resul
     } else {
         1
     };
-    pool.scope(|scope| {
-        for _ in 0..threads {
-            scope.spawn(|_| work.run());
+    // All before the first is translated, which reads others' bodies too.
+    let left = Mutex::new(parts.into_iter());
+    let error = Mutex::new(None);
+    let check = || {
+        while let Some(part) = lock(&left).next() {
+            if let Err(why) = part.validate(wasm) {
+                lock(&error).get_or_insert(why);
+            }
         }
-    });
-    let made = std::mem::take(&mut *work.made.lock().unwrap_or_else(PoisonError::into_inner));
+    };
+    let on_each = |run: &(dyn Fn() + Sync)| {
+        pool.scope(|scope| (0..threads).for_each(|_| scope.spawn(|_| run())));
+    };
+    on_each(&check);
+    if let Some(error) = lock(&error).take() {
+        return Err(error);
+    }
+    on_each(&|| work.run());
+    let made = std::mem::take(&mut *lock(&work.made));
     if let Some(error) = made.error {
         return Err(error);
     }
@@ -182,21 +204,39 @@ pub fn of_words(meta: &Meta, parts: &[&[u8]]) -> Result<Code> {
     link(meta, &objects?)
 }
 
+/// The place of a function whose body is in place of the one call of it.
+const NOWHERE: u32 = u32::MAX;
+
 /// Puts the parts after one another, all code before all constants.
 fn link(meta: &Meta, objects: &[Object]) -> Result<Code> {
     let mut code = Code::default();
     // By symbol (`selfhost/src/qbe/il.hd`): the functions, the entries, then
     // the requests.
-    let mut places = vec![0; meta.funcs.len() + meta.types.len() + EVERY_REQUEST.len()];
+    let mut places = vec![NOWHERE; meta.funcs.len() + meta.types.len() + EVERY_REQUEST.len()];
     let mut texts = Vec::new();
+    let mut inlined = 0;
     for object in objects {
         let at = align(&mut code.image, 0xCC)?;
         texts.push(at);
         code.image.extend(&object.text);
+        // The places of the part's bodies in place of calls come after those
+        // of the parts before it.
+        let place = |wasm: u32| match wasm & !FRAMED {
+            NO_LOC | 0..INLINED => wasm,
+            _ => wasm + inlined,
+        };
         code.locs.extend(object.locs.iter().map(|loc| Loc {
             offset: loc.offset + at,
-            ..*loc
+            wasm: place(loc.wasm),
         }));
+        code.sites.extend(object.sites.iter().map(|site| Site {
+            place: place(site.place),
+            caller: place(site.caller),
+            ..*site
+        }));
+        inlined = (object.places.checked_add(inlined))
+            .filter(|places| *places < NO_LOC - INLINED)
+            .ok_or_else(|| bad("the module is too large"))?;
         for symbol in &object.symbols {
             if symbol.global && symbol.section != qbe::UNDEFINED {
                 *places
@@ -214,6 +254,7 @@ fn link(meta: &Meta, objects: &[Object]) -> Result<Code> {
             let to = if symbol.global {
                 *places
                     .get(symbol.id as usize)
+                    .filter(|place| **place != NOWHERE)
                     .ok_or_else(|| bad("an unknown symbol"))?
             } else if symbol.section == qbe::RODATA {
                 rodata + symbol.offset
@@ -232,6 +273,15 @@ fn link(meta: &Meta, objects: &[Object]) -> Result<Code> {
         .map(|(ty, _)| entries[meta.canonical(ty) as usize])
         .collect();
     places.truncate(meta.funcs.len());
+    // An address is of the last function that starts at it or before it, which
+    // is none of these.
+    let mut next = code.text;
+    for place in places.iter_mut().rev() {
+        if *place == NOWHERE {
+            *place = next;
+        }
+        next = *place;
+    }
     code.funcs = places;
     Ok(code)
 }

@@ -11,31 +11,31 @@ use wasmparser::{
 };
 
 use super::meta::bad;
-use super::qbe::{self, Object};
+use super::qbe::{self, Object, Site};
 use crate::{
     Caller, Config, Engine, Error, Extern, InstancePre, Linker, Module, Result, Store, Val,
 };
 
-/// The bodies of some functions that follow one another.
+/// Some functions that follow one another.
 pub struct Part {
     /// The first one's index.
     pub first: u32,
-    /// Where they are in the module, with their lengths.
-    pub bytes: Range<usize>,
+    /// How many bytes their bodies are.
+    pub size: usize,
     /// The checks of each, and where its body is.
     pub checks: Vec<(FuncToValidate<ValidatorResources>, Range<usize>)>,
 }
 
 /// A module and the parts of its functions, which threads take one by one.
 pub struct Work {
+    /// The module up to the end of its code.
     pub wasm: Vec<u8>,
-    /// The module without its functions' code.
-    pub rest: Vec<u8>,
     /// What the stage takes of the engine's options.
     pub choices: u8,
     /// Where the instance's part of the heap ends.
     pub end: i64,
-    pub parts: Vec<Mutex<Part>>,
+    /// The first function of each part, and how many it has.
+    pub parts: Vec<(u32, u32)>,
     /// How many are taken, with the code that is of no part, the first.
     pub taken: AtomicUsize,
     pub made: Mutex<Made>,
@@ -54,11 +54,28 @@ pub struct Made {
 /// An instance's thread.
 struct Talk {
     work: Arc<Work>,
-    allocations: Option<FuncValidatorAllocations>,
     /// What the instance is asked next.
     job: Vec<u8>,
     /// Which object it makes now, or none before the first.
     now: Option<usize>,
+    /// The bodies in place of calls of the object that comes next, after how
+    /// many bytes they are.
+    sites: Vec<u32>,
+}
+
+impl Part {
+    /// Checks its functions.
+    pub fn validate(self, wasm: &[u8]) -> Result<()> {
+        let mut allocations = FuncValidatorAllocations::default();
+        for (check, body) in self.checks {
+            let mut validator = check.into_validator(allocations);
+            let start = body.start as u64;
+            let body = FunctionBody::new(BinaryReader::new(&wasm[body], start));
+            validator.validate(&body).map_err(bad)?;
+            allocations = validator.into_allocations();
+        }
+        Ok(())
+    }
 }
 
 impl Work {
@@ -66,36 +83,20 @@ impl Work {
     fn module(&self) -> Vec<u8> {
         let mut job = vec![b'm', self.choices];
         job.extend(self.end.to_le_bytes());
-        job.extend(&self.rest);
+        job.extend(&self.wasm);
         job
     }
 
-    /// The job of an object, whose functions are valid.
-    fn job(
-        &self,
-        object: usize,
-        allocations: &mut Option<FuncValidatorAllocations>,
-    ) -> Result<Vec<u8>> {
+    /// The job of an object.
+    fn job(&self, object: usize) -> Vec<u8> {
         let Some(part) = object.checked_sub(1) else {
-            return Ok(vec![b'g']);
+            return vec![b'g'];
         };
-        let part = &mut *self.parts[part]
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        for (check, body) in part.checks.drain(..) {
-            let mut validator = check.into_validator(allocations.take().unwrap_or_default());
-            let body = FunctionBody::new(BinaryReader::new(
-                &self.wasm[body.clone()],
-                body.start as u64,
-            ));
-            validator.validate(&body).map_err(bad)?;
-            *allocations = Some(validator.into_allocations());
-        }
+        let (first, count) = self.parts[part];
         let mut job = vec![b'f'];
-        job.extend(part.first.to_le_bytes());
-        job.extend(u32::try_from(part.bytes.start).map_err(bad)?.to_le_bytes());
-        job.extend(&self.wasm[part.bytes.clone()]);
-        Ok(job)
+        job.extend(first.to_le_bytes());
+        job.extend(count.to_le_bytes());
+        job
     }
 
     /// Translates and compiles parts until none is left. Any number of threads
@@ -115,9 +116,9 @@ impl Work {
         let stage = stage()?;
         let talk = Talk {
             work: Arc::clone(self),
-            allocations: None,
             job: self.module(),
             now: None,
+            sites: Vec::new(),
         };
         let mut store = Store::new(stage.module().engine(), talk);
         let instance = stage.instantiate(&mut store)?;
@@ -133,20 +134,25 @@ impl Work {
 
 impl Talk {
     /// The next job, or an empty one at the end.
-    fn next(&mut self) -> Result<Vec<u8>> {
+    fn next(&mut self) -> Vec<u8> {
         if !self.job.is_empty() {
-            return Ok(std::mem::take(&mut self.job));
+            return std::mem::take(&mut self.job);
         }
         let object = self.work.taken.fetch_add(1, Ordering::Relaxed);
         self.now = Some(object);
         if object > self.work.parts.len() {
-            return Ok(Vec::new());
+            return Vec::new();
         }
-        self.work.job(object, &mut self.allocations)
+        self.work.job(object)
     }
 
-    /// Takes the answer to the last job, or in column 2 why there is none.
+    /// Takes the answer to the last job, or in column 2 why there is none. Its
+    /// bodies in place of calls come before it, in column 3.
     fn answer(&mut self, column: u8, bytes: &[u8]) -> Result<()> {
+        if column == 3 {
+            self.sites = words(bytes);
+            return Ok(());
+        }
         if column != 1 {
             return Err(Error::msg(String::from_utf8_lossy(bytes)));
         }
@@ -159,7 +165,10 @@ impl Talk {
                 .places = places;
             return Ok(());
         };
-        let object = qbe::compile(&words(bytes))?;
+        let mut object = qbe::compile(&words(bytes))?;
+        if let [places, sites @ ..] = &self.sites[..] {
+            (object.places, object.sites) = (*places, Site::all(sites));
+        }
         let made = &mut *self
             .work
             .made
@@ -242,7 +251,7 @@ fn host(name: &str, mut caller: Caller<'_, Talk>, args: &[Val], results: &mut [V
     };
     match name {
         "ask" => {
-            let job = caller.data_mut().next()?;
+            let job = caller.data_mut().next();
             let (mut left, mut length) = (job.len(), Vec::new());
             while left > 0x7F {
                 length.push(left.to_le_bytes()[0] | 0x80);

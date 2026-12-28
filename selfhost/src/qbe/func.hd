@@ -24,12 +24,14 @@ use pkg.qbe.layout.{
     TRAPS,
     result_places,
 }
-use pkg.qbe.wasm.{Bytes, Module, Signature, bytes_of, signature}
+use pkg.qbe.uses.Uses
+use pkg.qbe.wasm.{Bytes, Module, Signature, signature}
 
 ## What a function's code is made from besides its body.
 pub struct Env:
     pub module: Module
     pub layout: Layout
+    pub uses: Uses
     ## Whether loops and functions look if they should stop.
     pub epochs: bool
     ## Whether code counts the instructions that it runs.
@@ -89,6 +91,8 @@ enum Kind:
     Loop
     ## Without its `else` yet.
     If
+    ## The body of a function that is written in place of a call.
+    Inlined
 
 struct Frame:
     kind: Kind
@@ -113,17 +117,49 @@ struct Known:
     ## The block, by its number.
     since: u32
 
+# What code has of its function, which a call in place of itself sets aside.
+pub struct Outer:
+    locals: List[u8]
+    known: List[Known]
+    first: u32
+    body: usize
+    shift: u32
+    at: u32
+    next: usize
+
+## A place where a function's body is written instead of a call.
+pub struct Site:
+    ## The first of the numbers that its instructions have as their places,
+    ## which no other body's have.
+    pub place: u32
+    ## Where the body is in the module, and whose it is.
+    pub body: u32
+    pub function: u32
+    ## The place of the call.
+    pub caller: u32
+
+## Where a job's first byte is in the module, which its letter, its choices and
+## the end of the heap's part are before, so 2^32 - 10.
+pub let OWN: u32 = 0xFFFFFFF6
+
+## The least place of an instruction that is written in place of a call. QBE
+## keeps 29 bits of a place, of which the module and these have half each.
+pub let INLINED: u32 = 0x10000000
+
 pub struct Func:
     pub env: *Env
     pub il: Il
-    ## The functions' bodies.
+    ## The module, at the next instruction.
     pub r: Bytes
     ## The heap's address.
     pub heap: Arg
     pub stack: List[Value]
     frames: List[Frame]
-    # The types of the locals, whose variables are the first temporaries.
+    # The types of the locals, and their first variable.
     locals: List[u8]
+    first: u32
+    # The frame of the function's body.
+    body: usize
     known: List[Known]
     block: u32
     # Of each temporary.
@@ -138,19 +174,34 @@ pub struct Func:
     pub calls: bool
     ## How many instructions came since code last counted some.
     pub ran: i64
-    ## Where the instruction is in the module.
+    ## Where the instruction is in the module, or for one in place of a call,
+    ## its number (`Site.place`), and that less where it is in `r`.
     pub at: u32
+    pub shift: u32
+    ## The bodies in place of calls since the last answer, and the next one's
+    ## place.
+    pub sites: List[Site]
+    next_place: u32
+    ## What the calls in a small body in place of a call may cost yet.
+    pub left: usize?
     # The types of blocks with no parameters, by the result.
     plain: List[*Signature]
 
-pub fn new_func(env: *Env) -> Func:
+## `r` is the job that has the module.
+pub fn new_func(env: *Env, r: Bytes) -> Func:
     let mut plain = [signature([], [])]
     for ty in [I32, I64, F32, F64, V128]:
         plain.push(signature([], [ty]))
     Func {
         env,
+        left: .None,
+        first: 0,
+        body: 0,
+        shift: 0,
+        sites: [],
+        next_place: INLINED,
         il: il(env.module.functions.len(), env.module.types.len()),
-        r: bytes_of([]),
+        r,
         heap: .Const(0),
         stack: [],
         frames: [],
@@ -177,6 +228,8 @@ impl Func:
         self.labels = 1
         self.dead = false
         self.calls = false
+        self.first = 0
+        self.body = 0
         self.results = results.clone()
         for _ in params:
             _ := self.temporary()
@@ -302,7 +355,7 @@ impl Func:
 
     pub fn local_get(&mut self, local: usize) -> void:
         if self.known[local].since != self.block:
-            self.get(u32(local), self.locals[local])
+            self.get(self.first + u32(local), self.locals[local])
             value := self.stack[self.stack.len() - 1]
             self.known[local] = Known { value, since: self.block }
             return
@@ -311,7 +364,7 @@ impl Func:
     ## Sets a local to what is on the stack, and leaves it there if `tee`.
     pub fn local_set(&mut self, local: usize, tee: bool) -> void:
         value := self.pop()
-        self.set(u32(local), value)
+        self.set(self.first + u32(local), value)
         self.known[local] = Known { value, since: self.block }
         if tee:
             self.stack.push(value)
@@ -332,13 +385,16 @@ impl Func:
     ## is added to the trap's code.
     pub fn stop(&mut self, trap: i64, next: Arg?) -> void:
         self.mark()
-        let to = self.place(TRAPS + 16 * trap)
-        match next:
+        place := TRAPS + 16 * trap
+        to := match next:
             .Some(next) =>
                 wide := self.one(I64, ops.EXTUW, next)
                 more := self.two(I64, ops.SHL, wide, .Const(4))
-                to = self.two(I64, ops.ADD, to, more)
-            .None => pass
+                # Not from the heap's address on, a sum that QBE would make in
+                # the function's first block.
+                offset := self.two(I64, ops.ADD, more, .Const(place))
+                self.two(I64, ops.ADD, self.heap, offset)
+            .None => self.place(place)
         self.il.store(ops.STOREB, .Const(0), to)
         self.il.stop()
 
@@ -498,6 +554,75 @@ impl Func:
     pub fn enter_body(&mut self, of: *Signature) -> void:
         self.enter(.Body, of, 0)
 
+    ## Leaves the caller for the body at `body` of the job.
+    pub fn leave_for(&mut self, body: usize) -> Outer:
+        outer := Outer {
+            locals: replace(&mut self.locals, []),
+            known: replace(&mut self.known, []),
+            first: self.first,
+            body: self.body,
+            shift: self.shift,
+            at: self.at,
+            next: self.r.at,
+        }
+        self.r.at = body
+        outer
+
+    ## How many places the bodies in place of calls took since the last answer,
+    ## and which they are.
+    pub fn take_sites(&mut self) -> (u32, List[Site]):
+        (replace(&mut self.next_place, INLINED) - INLINED, replace(&mut self.sites, []))
+
+    ## Starts a body of the type `of` in place of a call, whose arguments are on
+    ## the stack. `types` are its locals', the parameters first.
+    pub fn enter_inlined(&mut self, of: *Signature, types: List[u8]) -> void:
+        height := self.stack.len() - of.params.len()
+        first := u32(self.defs.len())
+        let mut known: List[Known] = []
+        for k in 0..types.len():
+            variable := self.temporary()
+            if k < of.params.len():
+                self.set(variable, self.stack[height + k])
+                known.push(Known { value: self.stack[height + k], since: self.block })
+            else if types[k] == V128:
+                self.il.vector(variable, 0, 0)
+                known.push(Known { value: Value { arg: .Const(0), ty: V128 }, since: 0 })
+            else:
+                zero := Value { arg: .Const(0), ty: types[k] }
+                self.set(variable, zero)
+                known.push(Known { value: zero, since: self.block })
+        self.stack.truncate(height)
+        self.locals = types
+        self.known = known
+        self.first = first
+        self.body = self.frames.len()
+        self.enter(.Inlined, of, height)
+
+    ## Goes on with the caller after its call.
+    pub fn leave_inlined(&mut self, outer: Outer) -> void:
+        self.locals = outer.locals
+        self.known = outer.known
+        self.first = outer.first
+        self.body = outer.body
+        self.shift = outer.shift
+        self.at = outer.at
+        self.r.at = outer.next
+        self.nested = 0
+
+    ## Gives the `size` bytes at `body` of the job places of their own.
+    pub fn apart(&mut self, function: usize, body: usize, size: usize) -> void:
+        place := self.next_place
+        self.sites.push(
+            Site {
+                place,
+                body: OWN.wrapping_add(u32(body)),
+                function: u32(function),
+                caller: self.at,
+            },
+        )
+        self.next_place += u32(size)
+        self.shift = place.wrapping_sub(u32(body))
+
     pub fn enter_block(&mut self, of: *Signature) -> void:
         self.enter(.Block, of, self.stack.len() - of.params.len())
 
@@ -569,7 +694,7 @@ impl Func:
             self.stack.push(value)
         self.join(no)
 
-    ## Ends the innermost block, and says whether it was the body.
+    ## Ends the innermost block, and says whether it was a function's body.
     pub fn end(&mut self) -> bool:
         last := self.frames.len() - 1
         if self.frames[last].kind == .If:
@@ -580,6 +705,7 @@ impl Func:
                 self.give()
             self.frames.clear()
             return true
+        inlined := self.frames[last].kind == .Inlined
         if self.frames[last].end.is_some() && live:
             self.leave(last)
         frame := self.frames.pop().expect("an open block")
@@ -591,7 +717,14 @@ impl Func:
                 for k in 0..frame.signature.results.len():
                     self.get(frame.results + u32(k), frame.signature.results[k])
             .None => pass
-        false
+        inlined
+
+    ## Returns from the function that the instruction is of.
+    pub fn leave_body(&mut self) -> void:
+        if self.body == 0:
+            self.give()
+        else:
+            self.leave(self.body)
 
     ## Returns what is on the stack.
     pub fn give(&mut self) -> void:

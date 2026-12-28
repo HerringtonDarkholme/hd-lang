@@ -1,13 +1,11 @@
 ## The instructions of a function, one after the other, to QBE's input.
 ##
-## An instruction is a number: its byte, or for one after a prefix byte its
-## number there, past the first of its kind (`MORE`, `VECTOR`, `ATOMIC`).
-##
 ## Cost: one pass over a function's bytes, and O(1) for each instruction, but
 ## for what a branch and a call take along.
 use pkg.qbe.ops
 use pkg.qbe.arithmetic.{add_wide, divide, multiply_wide, truncate}
-use pkg.qbe.func.{Func, Value}
+use pkg.qbe.instruction.{ATOMIC, Instruction, VECTOR, next}
+use pkg.qbe.func.{Func, OWN, Value}
 use pkg.qbe.il.{Arg, F32, F64, I32, I64, V128}
 use pkg.qbe.layout.{
     BAD_SIGNATURE,
@@ -24,91 +22,30 @@ use pkg.qbe.layout.{
     WAIT,
 }
 use pkg.qbe.rows.{CLAMPS, FIRST_SCALAR, NEGATE, NOT, ONE, SCALARS, SHIFT, SWAP, TWO, VECTORS}
-use pkg.qbe.wasm.Bytes
+use pkg.qbe.uses.{MOST, is_last}
+use pkg.qbe.wasm.{Bytes, Signature}
 
-# The first numbers of the instructions after a prefix.
-let MORE: u32 = 0x100
-let VECTOR: u32 = 0x200
-let ATOMIC: u32 = 0x400
+# The locals of the body at `r`'s place, after `params`.
+fn locals(r: &mut Bytes, params: &List[u8]) -> List[u8]:
+    let mut types = params.clone()
+    for _ in 0..r.index():
+        count := r.index()
+        ty := r.u8()
+        for _ in 0..count:
+            types.push(ty)
+    types
 
-# An instruction: its number, what follows it, and the memory of an access.
-struct Instruction:
-    number: u32
-    a: u64 = 0
-    b: u64 = 0
-    memory: usize = 0
-    ## Where what follows starts.
-    from: usize = 0
-
-# Reads the next instruction, all of it, so that one that never runs is
-# skipped by the same code.
-fn next(r: &mut Bytes) -> Instruction:
-    first := r.u8()
-    number := match first:
-        0xFC => MORE + u32(r.number())
-        0xFD => VECTOR + u32(r.number())
-        0xFE => ATOMIC + u32(r.number())
-        _ => u32(first)
-    let mut i = Instruction { number, from: r.at }
-    match number:
-        # A block's type, and the integers.
-        0x02..=0x04 => i.a = u64(r.signed())
-        0x41..=0x42 => i.a = u64(r.signed())
-        0x43 => i.a = r.fixed(4)
-        0x44 => i.a = r.fixed(8)
-        0x0C..=0x0D => i.a = r.number()
-        0x0E =>
-            for _ in 0..=r.index():
-                _ := r.number()
-        0x10 => i.a = r.number()
-        0x12 => i.a = r.number()
-        0x11 => (i.a, i.b) = (r.number(), r.number())
-        0x13 => (i.a, i.b) = (r.number(), r.number())
-        0x1C =>
-            n := r.index()
-            r.at += n
-        0x20..=0x26 => i.a = r.number()
-        0x28..=0x3E => access(&mut i, r)
-        0x3F..=0x40 => i.a = r.number()
-        0xD0..=0xD2 => i.a = r.number()
-        0x108 => (i.a, i.b) = (r.number(), r.number())
-        0x109 => i.a = r.number()
-        0x10A => (i.a, i.b) = (r.number(), r.number())
-        0x10B => i.a = r.number()
-        0x200..=0x20B => access(&mut i, r)
-        0x20C..=0x20D => (i.a, i.b) = (r.fixed(8), r.fixed(8))
-        0x215..=0x222 => i.b = u64(r.u8())
-        0x254..=0x25B =>
-            access(&mut i, r)
-            i.b = u64(r.u8())
-        0x25C..=0x25D => access(&mut i, r)
-        0x403 => r.at += 1
-        n if n >= ATOMIC => access(&mut i, r)
-        _ => pass
-    i
-
-# How an access is aligned, which says nothing here, its memory, and its
-# offset.
-fn access(i: &mut Instruction, r: &mut Bytes) -> void:
-    if r.number() & 0x40 != 0:
-        i.memory = r.index()
-    i.a = r.number()
-
-## Writes the function `index`, whose body starts at `f.r`'s place and ends at
-## `end`. `base` is where those bytes are in the module, less where they are in
-## the job. The error names an instruction that has no translation.
-pub fn function(f: &mut Func, index: usize, base: u32) -> Result[void, string]:
+## Writes the function `index`, which the module has a body of. The error names
+## an instruction that has no translation.
+pub fn function(f: &mut Func, index: usize) -> Result[void, string]:
     env := f.env
     of := env.module.types[env.module.functions[index]]
     f.open(.Func(u32(index)), &of.params, &of.results)
-    let mut types = of.params.clone()
-    for _ in 0..f.r.index():
-        count := f.r.index()
-        ty := f.r.u8()
-        for _ in 0..count:
-            types.push(ty)
-    f.open_locals(types, of.params.len())
-    f.at = base.wrapping_add(u32(f.r.at))
+    f.r.at = env.module.bodies[index - env.module.imported_functions]
+    _ := f.r.index()
+    f.open_locals(locals(&mut f.r, &of.params), of.params.len())
+    f.shift = OWN
+    f.at = f.shift.wrapping_add(u32(f.r.at))
     # Whether code calls a function is known at its end, and one that calls
     # none can only run long in a loop. So the first block's check is written
     # last.
@@ -118,21 +55,7 @@ pub fn function(f: &mut Func, index: usize, base: u32) -> Result[void, string]:
         f.il.label(start)
     f.enter_body(of)
     first := f.at
-    while true:
-        f.at = base.wrapping_add(u32(f.r.at))
-        i := next(&mut f.r)
-        if f.dead && !lives(f, i.number):
-            continue
-        if env.counts && !f.dead:
-            f.ran += 1
-            # The instructions up to here go on to one place or to another.
-            if i.number <= 0x13:
-                f.count()
-        if i.number == 0x0B:
-            if f.end():
-                break
-        else:
-            instruction(f, &i)?
+    body(f)?
     if env.epochs:
         f.il.label(check)
         f.at = first
@@ -141,6 +64,43 @@ pub fn function(f: &mut Func, index: usize, base: u32) -> Result[void, string]:
         f.il.jump(start)
     f.close()
     .Ok(())
+
+# Writes the instructions of a function up to its end.
+fn body(f: &mut Func) -> Result[void, string]:
+    counts := f.env.counts
+    while true:
+        f.at = f.shift.wrapping_add(u32(f.r.at))
+        i := next(&mut f.r)
+        if f.dead && !lives(f, i.number):
+            continue
+        if counts && !f.dead:
+            f.ran += 1
+            # The instructions up to here go on to one place or to another.
+            if i.number <= 0x13:
+                f.count()
+        if i.number == 0x0B:
+            if f.end():
+                return .Ok(())
+        else:
+            instruction(f, &i)?
+    .Ok(())
+
+# Writes the body of `function` in place of a call of it.
+#
+# LLVM and Binaryen go bottom-up and weigh a body after its own calls are gone.
+# This goes from the outermost call in, and all the small bodies in one's place
+# may cost no more than one may, so each part of a module is translated alone,
+# and to the same words on any thread.
+fn inline(f: &mut Func, function: usize, of: *Signature) -> Result[void, string]:
+    at := f.env.module.bodies[function - f.env.module.imported_functions]
+    outer := f.leave_for(at)
+    size := f.r.index()
+    start := f.r.at
+    f.enter_inlined(of, locals(&mut f.r, &of.params))
+    f.apart(function, start, size)
+    done := body(f)
+    f.leave_inlined(outer)
+    done
 
 # Whether an instruction after code that ends its block is where code runs
 # again: the block's own `else` or `end`.
@@ -210,19 +170,20 @@ fn instruction(f: &mut Func, i: &Instruction) -> Result[void, string]:
             jump_by(f, i.from)
             dies(f)
         0x0F =>
-            f.give()
+            f.leave_body()
             dies(f)
-        0x10 => call(f, usize(i.a))
+        0x10 => call(f, usize(i.a))?
         0x11 => call_through(f, usize(i.a), usize(i.b))
         # The language promises no tail call (docs/compiler/wasm.md §23.42), so
         # a call and a return do.
         0x12 =>
-            call(f, usize(i.a))
-            f.give()
+            call(f, usize(i.a))?
+            if !f.dead:
+                f.leave_body()
             dies(f)
         0x13 =>
             call_through(f, usize(i.a), usize(i.b))
-            f.give()
+            f.leave_body()
             dies(f)
         0x1A => _ := f.pop()
         0x1B..=0x1C =>
@@ -346,12 +307,31 @@ fn jump_by(f: &mut Func, from: usize) -> void:
     f.r.at = after
     f.jump_table(index, &runs, 0, runs.len())
 
-fn call(f: &mut Func, function: usize) -> void:
+fn call(f: &mut Func, function: usize) -> Result[void, string]:
     env := f.env
-    let callee: Arg = .Func(u32(function))
+    of := env.module.types[env.module.functions[function]]
     if function < env.module.imported_functions:
-        callee = f.field(env.layout.functions[function])
-    f.call(callee, env.module.types[env.module.functions[function]])
+        callee := f.field(env.layout.functions[function])
+        f.call(callee, of)
+        return .Ok(())
+    own := function - env.module.imported_functions
+    if env.uses.is_moved(own):
+        return inline(f, function, of)
+    cost := env.uses.cost(own)
+    if cost > MOST || is_last(&f.r):
+        f.call(.Func(u32(function)), of)
+        return .Ok(())
+    # The outermost call has all of `MOST`, and those in its place share it.
+    match f.left:
+        .None =>
+            f.left = .Some(MOST - cost)
+            inline(f, function, of)?
+            f.left = .None
+        .Some(left) if cost <= left =>
+            f.left = .Some(left - cost)
+            inline(f, function, of)?
+        .Some(_) => f.call(.Func(u32(function)), of)
+    .Ok(())
 
 # Calls the function at an index of a table, if it is of the type `ty`.
 fn call_through(f: &mut Func, ty: usize, table: usize) -> void:
