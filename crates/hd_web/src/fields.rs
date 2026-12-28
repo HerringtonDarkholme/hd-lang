@@ -52,13 +52,6 @@ impl Job {
         self.list(text, Job::text);
     }
 
-    pub fn pairs(&mut self, pairs: &[(String, String)]) {
-        self.list(pairs, |job, (a, b)| {
-            job.text(a);
-            job.text(b);
-        });
-    }
-
     #[must_use]
     pub fn finish(self) -> Vec<u8> {
         self.0

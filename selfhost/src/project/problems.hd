@@ -14,11 +14,10 @@ use pkg.project.names.is_source_ident
 use pkg.project.version.{Version, host_path}
 use pkg.syntax.lexer.lex
 use pkg.syntax.token.IDENT
-use std.encoding.Serialize
 
 ## A rule a manifest breaks: its diagnostic's code, the 1-based line it is
 ## at, and the message. Every one is an error.
-@derive(Serialize, Eq, Debug)
+@derive(Eq, Debug)
 pub struct Problem:
     pub code: string
     pub line: u32

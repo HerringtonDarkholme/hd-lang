@@ -26,6 +26,7 @@ use pkg.conformance.suite.{
 }
 use pkg.doc.examples.{DocTest, documentation}
 use pkg.modules.paths.{module_below, module_path}
+use pkg.project.manifest.{HostDeclarations, parse_manifest}
 use pkg.syntax.parser.parse
 use std.cmp.{max, min}
 use std.collections.Set
@@ -51,6 +52,12 @@ pub struct Counts:
     pub same_outcomes: usize = 0
     pub node_seconds: f64 = 0.0
     pub wasmtime_seconds: f64 = 0.0
+
+# The host traits that the manifest of a package of `files` declares.
+fn declared(files: &Files) -> HostDeclarations?:
+    let .Some((_, text)) = files.iter().find(fn(file): file._0 == "hd.toml") else:
+        return .None
+    parse_manifest(text).ok().and_then(fn(read): read.host)
 
 impl Counts:
     pub fn add(&mut self, more: &Counts) -> void:
@@ -181,6 +188,7 @@ impl Judge:
             files,
             primary: f.primary,
             deps: f.deps.clone(),
+            declared: f.deps.map(fn(dep): declared(&dep._1)),
             profile: f.headers.profile().and_then(fn(p): profile_traits(p, module)),
             goal,
             engine,

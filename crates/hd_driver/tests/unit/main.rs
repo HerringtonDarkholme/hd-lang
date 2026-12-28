@@ -8,7 +8,6 @@ mod crew;
 mod diagnostics;
 mod driver;
 mod lowered_cost;
-mod modules;
 mod own;
 #[cfg(not(target_arch = "wasm32"))]
 mod program_ir_tests;

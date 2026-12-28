@@ -295,7 +295,7 @@ impl Run<'_> {
 
     /// Counts that the passes own node `n`.
     fn count_owned(&self, n: Node) {
-        let path = self.names().path(n.def);
+        let path = self.paths.path(n.def);
         let mut counters = lock(&self.counters);
         let owned = if n.generic {
             &mut counters.instances_owned
@@ -404,7 +404,7 @@ impl Run<'_> {
             Err(e) => Some(e.what),
         };
         if let Some(found) = found {
-            let path = self.names().path(body.item);
+            let path = self.paths.path(body.item);
             lock(&p.bodies.own_error).get_or_insert(format!("`{path}`: {found}"));
         }
         lock(&self.counters).stored_verified += 1;

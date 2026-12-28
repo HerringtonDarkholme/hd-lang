@@ -65,21 +65,16 @@ impl Env<'_> {
         let run = self.run;
         let found = run.lazy_body(self.p, def).and_then(|b| {
             let (m, bytes) = b.code()?;
-            Some((b, m, bytes, run.code_key(def, b)?))
+            Some((b, m, bytes, run.code_key(b)?))
         });
         let Some((b, m, bytes, key)) = opt(found, w) else {
             return;
         };
         run.count_read(b);
         w.hash(key);
-        let instead = run.checked_room_call(def);
         w.u8(u8::from(run.foreign(m))
-            | u8::from(instead.is_some()) << 1
+            | u8::from(run.checked()) << 1
             | u8::from(b.step.is_some()) << 2);
-        if let Some((from, to)) = instead {
-            self.write_def(from, w);
-            self.write_def(to, w);
-        }
         if let Some(step) = &b.step {
             self.write_def(step.item, w);
             w.u32(step.insts.start);
@@ -247,7 +242,7 @@ impl Env<'_> {
         }
         units.sort_stable_by_key(|u| u.idx());
         units.dedup();
-        let names = self.run.names();
+        let names = &self.run.paths;
         self.rows(w, |rows| {
             rows.count(units.len());
             for id in units {

@@ -14,7 +14,6 @@
 ##
 ## Cost: each local manifest and each version reached is read once; the
 ## rest is one map lookup per requirement.
-use pkg.deps.cache.CacheEntry
 use pkg.deps.machine.Machine
 use pkg.deps.remote.{Failure, Remote, invalid_requirement, is_file}
 use pkg.deps.sum.{Sum, asset_source, manifest_hash, manifest_key, tree_key}
@@ -22,12 +21,12 @@ use pkg.project.manifest.{Manifest, Requirement, parse_manifest}
 use pkg.project.problems.{package_name_problem, problems}
 use pkg.project.version.{HostPath, Version, host_path}
 use std.collections.Set
-use std.encoding.{Deserialize, Serialize}
+use std.encoding.Deserialize
 use std.fs.{FsError, FsRead, canonicalize, read_text}
 use std.path.Path
 
 ## A line of a local package's `hd.toml`, where a problem is reported.
-@derive(Serialize, Eq, Debug)
+@derive(Eq, Debug)
 pub struct Place:
     ## The directory of the package whose `hd.toml` holds the line.
     pub directory: string
@@ -35,7 +34,7 @@ pub struct Place:
 
 ## A dependency problem: its code (`.None` for one no rule names, as an
 ## unreadable cache), its place, and its message.
-@derive(Serialize, Eq, Debug)
+@derive(Eq, Debug)
 pub struct Problem:
     pub code: string?
     pub place: Place
@@ -72,7 +71,6 @@ pub struct Request:
     pub toolchain: string
 
 ## A package of the selected graph.
-@derive(Serialize)
 pub struct Package:
     pub directory: string
     pub manifest: *Manifest
@@ -91,7 +89,6 @@ pub struct Package:
     pub dev_requires: List[(string, usize)]
 
 ## The selected graph and its `hd.sum` lines.
-@derive(Serialize)
 pub struct Selection:
     ## The members first, in the order given, then the other local
     ## packages, then the selected versions.

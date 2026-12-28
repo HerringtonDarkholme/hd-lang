@@ -16,9 +16,10 @@ use std::sync::Arc;
 use crate::opt::steps::{Input, Step};
 use crate::tables::{TableWriter, Tables, Told};
 use crate::tir::{NONE, SourceAt, u32_of};
+use hd_base::diag::Code;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{
-    DefId, Hash128, HashMap, HashSet, Limit, NotImplemented, StableHasher, Stage, StageResult,
+    DefId, Hash128, HashMap, HashSet, Limit, NotImplemented, Span, StableHasher, Stage, StageResult,
 };
 use hd_cache::EntryKind;
 
@@ -92,28 +93,19 @@ impl Given {
 /// (`pkg.program.job`).
 pub(super) const DONE: u8 = 0;
 const BUG: u8 = 1;
-const TOO_DEEP: u8 = 2;
+const REFUSED: u8 = 2;
 const BITCAST_SIZE: u8 = 3;
 const UNWRITTEN: u8 = 5;
 const VALUE_SIZE: u8 = 6;
-const NO_ENTRY: u8 = 7;
 const LANE_COUNT: u8 = 8;
 
-/// Why there is no program to collect, for the user.
-pub(super) enum Stop {
-    /// `instantiation-too-deep` (`docs/compiler/back-half.md` §13.4), at the
-    /// call that would exceed the limit: its syntax node, in the source of the
-    /// body that holds it; `None` when the request has no instruction (a root,
-    /// an adapter).
-    TooDeep(Option<SourceAt>, String),
-    /// The host has nothing to run.
-    NoEntry,
-}
-
-/// Why there is no program or no owned body, and the instruction at fault.
-pub(super) struct Stopped {
-    pub(super) error: NotImplemented,
-    at: Option<SourceAt>,
+/// Why there is no program to collect, for the user: a program that never
+/// ends (`docs/compiler/back-half.md` §13.4), or with nothing to run.
+pub(super) struct Refused {
+    pub(super) code: Code,
+    pub(super) message: String,
+    /// Where the instruction or the declaration at fault stands, if any.
+    pub(super) span: Option<Span>,
 }
 
 /// Words that follow their tables, whose rows they hold.
@@ -178,7 +170,7 @@ impl Env<'_> {
     ///
     /// # Errors
     /// A failed internal check, or an answer that could not be built.
-    pub(super) fn collect(&self, starts: &Starts) -> StageResult<Result<Collected, Stop>> {
+    pub(super) fn collect(&self, starts: &Starts) -> StageResult<Result<Collected, Refused>> {
         let job = self.collect_job(starts);
         let key = self
             .run
@@ -226,7 +218,7 @@ impl Env<'_> {
         starts: &Starts,
         job: Vec<u8>,
         key: Option<Hash128>,
-    ) -> StageResult<Result<Collected, Stop>> {
+    ) -> StageResult<Result<Collected, Refused>> {
         let given = RefCell::new(Given::default());
         let log = RefCell::new(key.map(|_| Log::default()));
         let made = self.talk_anew(
@@ -277,7 +269,7 @@ impl Env<'_> {
         told: &mut Told,
         given: &Given,
         starts: &Starts,
-    ) -> Option<StageResult<Result<Collected, Stop>>> {
+    ) -> Option<StageResult<Result<Collected, Refused>>> {
         let mut made = self.read_program(r, told, given)?;
         if let (Some(_), Ok(Ok(program))) = (&starts.price, &mut made) {
             program.cuts = (0..r.count()).map(|_| r.u32()).collect();
@@ -291,7 +283,7 @@ impl Env<'_> {
         r: &mut Reader<'_>,
         told: &mut Told,
         given: &Given,
-    ) -> Option<StageResult<Result<Collected, Stop>>> {
+    ) -> Option<StageResult<Result<Collected, Refused>>> {
         let status = r.u8();
         if status == DONE {
             let (program, made) = self.read_collected(r, told, &given.held)?;
@@ -304,17 +296,16 @@ impl Env<'_> {
             drop(counters);
             return Some(Ok(Ok(program)));
         }
-        if status == NO_ENTRY {
-            self.run.tables(r)?;
-            r.u32();
-            return Some(Ok(Err(Stop::NoEntry)));
+        if status == REFUSED {
+            let (code, message) = (Code::named(r.str()), r.str().to_owned());
+            let span = self.at_fault(&self.run.tables(r)?, r);
+            return Some(Ok(Err(Refused {
+                code,
+                message,
+                span,
+            })));
         }
-        let Stopped { error, at } = self.read_stop(status, r, &given.errors)?;
-        Some(if status == TOO_DEEP {
-            Ok(Err(Stop::TooDeep(at, error.what)))
-        } else {
-            Err(error)
-        })
+        Some(Err(self.read_stop(status, r, &given.errors)?))
     }
 
     /// Why there is no program or no owned body
@@ -325,11 +316,11 @@ impl Env<'_> {
         status: u8,
         r: &mut Reader<'_>,
         errors: &[NotImplemented],
-    ) -> Option<Stopped> {
+    ) -> Option<NotImplemented> {
         let emit = |limit, why| NotImplemented::limit(Stage::Emit, limit, why);
         let error = match status {
             BUG => NotImplemented::bug(Stage::Collect, r.str()),
-            TOO_DEEP | UNWRITTEN => NotImplemented::new(Stage::Collect, r.str()),
+            UNWRITTEN => NotImplemented::new(Stage::Collect, r.str()),
             VALUE_SIZE => emit(Limit::ValueSize, r.str()),
             LANE_COUNT => emit(Limit::LaneCount, r.str()),
             BITCAST_SIZE => NotImplemented::limit(
@@ -339,20 +330,20 @@ impl Env<'_> {
             ),
             _ => errors.get(r.u32() as usize)?.clone(),
         };
-        let t = self.run.tables(r)?;
-        let at = t.def(r.u32()).map(|item| SourceAt {
-            item,
+        let span = self.at_fault(&self.run.tables(r)?, r);
+        Some(match span {
+            Some(span) if error.span.is_none() => error.at(span),
+            _ => error,
+        })
+    }
+
+    /// Where the instruction or the declaration at fault stands, if any.
+    fn at_fault(&self, t: &Tables, r: &mut Reader<'_>) -> Option<Span> {
+        self.source_span(SourceAt {
+            item: t.def(r.u32())?,
             derived: r.u8() != 0,
             node: hd_base::NodeIdx::from_raw(r.u32()),
-        });
-        let span = at
-            .filter(|_| error.span.is_none())
-            .and_then(|at| self.source_span(at));
-        let error = match span {
-            Some(span) => error.at(span),
-            None => error,
-        };
-        Some(Stopped { error, at })
+        })
     }
 
     /// Writes tables, then the words `write` gives with their rows.
@@ -700,12 +691,6 @@ impl Env<'_> {
     /// Any job may ask: one that refuses a body names a type in its message.
     pub(super) fn start(&self, rows: &mut Rows<'_>) {
         let run = self.run;
-        let names = run.prelude_names();
-        rows.count(names.len());
-        for (def, name) in names {
-            rows.def(def);
-            rows.words.str(name);
-        }
         let w = &mut rows.words;
         w.u8(u8::from(run.checked()));
         w.u8(u8::from(run.report()));

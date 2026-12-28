@@ -7,9 +7,11 @@
 ## text may hold a marker, and one look at each of their top-level items and
 ## of the tables' entries.
 use std.collections.{Map, Set}
+use pkg.diag.rows.write_rows
 use pkg.graph.project.MARKED
 use pkg.modules.paths.module_below
 use pkg.resolve.decorators.{Deco, deco}
+use pkg.resolve.diag.Diag
 use pkg.resolve.src.{Span, Src}
 use pkg.resolve.world.Questions
 use pkg.syntax.kind.{DECORATOR, GENERIC_PARAMETER_LIST, TRAIT_DECL}
@@ -48,8 +50,8 @@ struct Told:
     hi: u32
     message: string
 
-## The errors of the run: a count, and for each the place of its module, or
-## [`NO_FILE`], its span there and its message.
+## The errors of the run (`pkg.diag.rows.write_rows`), each at its module's
+## place, or at [`NO_FILE`].
 ##
 ## The files are those that may hold a marker and those of the modules that a
 ## table lists, which the build may leave out: `sources P` gives the paths of the
@@ -104,12 +106,16 @@ pub fn answer(live: *mut dyn Questions) -> List[u8]:
                 files.push(File { package: p.number, module, file: NO_FILE, name: path, text })
     found := disagreements(&packages, &files)
     let mut out = writer()
-    out.len(found.len())
-    for t in &found:
-        out.u32(t.file)
-        out.u32(t.lo)
-        out.u32(t.hi)
-        out.str(t.message)
+    write_rows(
+        &[
+            for t in &found => Diag {
+                code: "invalid-manifest",
+                span: Span { file: usize(t.file), lo: t.lo, hi: t.hi },
+                message: t.message,
+            }
+        ],
+        &mut out,
+    )
     out.bytes
 
 # The module of the trait at `path`, both below the package's root.

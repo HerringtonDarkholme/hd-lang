@@ -32,10 +32,11 @@ mod unicode_fixture;
 /// Otherwise a concurrent build with the same exports can replace the
 /// loan facts between measurements and change the work a test counts.
 /// A cache reuse test uses a store of its own, `hd_testkit::warm_std_store`.
-pub struct Shared(&'static hd_cache::OverlayStore<'static>);
+pub struct Shared(&'static hd_testkit::OverlayStore<'static>);
 
 pub fn warm_store() -> Shared {
-    static STORE: std::sync::OnceLock<hd_cache::OverlayStore<'static>> = std::sync::OnceLock::new();
+    static STORE: std::sync::OnceLock<hd_testkit::OverlayStore<'static>> =
+        std::sync::OnceLock::new();
     Shared(STORE.get_or_init(hd_testkit::warm_std_store))
 }
 

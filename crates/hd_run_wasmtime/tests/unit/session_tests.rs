@@ -76,7 +76,7 @@ pub(crate) struct Repl<'s> {
     /// with status 0, so later inputs see it.
     kept: BTreeMap<u32, (String, bool)>,
     /// The build cache every build of the session shares.
-    store: hd_cache::OverlayStore<'static>,
+    store: hd_testkit::OverlayStore<'static>,
     /// What the session's linked modules hold, for the next build.
     metadata: hd_driver::Session,
 }

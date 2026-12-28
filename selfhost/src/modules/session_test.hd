@@ -33,7 +33,7 @@ fn kept(files: &List[(string, string)]) -> Kept:
     }
     Kept {
         texts: {for (file, text) in files => file: text},
-        table: discover([app], fn(parts: &List[string]): parts.clone())
+        table: discover([app])
     }
 
 fn asked(number: u32) -> Asked:

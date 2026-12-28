@@ -22,6 +22,7 @@ use hd_driver::sched::SerialOrder;
 use hd_features as _;
 
 pub mod cdylib;
+mod flight;
 mod jobs;
 mod kept;
 pub mod node;
@@ -30,6 +31,7 @@ pub mod pipe_race;
 pub mod runner;
 pub mod stages;
 mod stdlib;
+pub use flight::{FlightRun, SingleFlight};
 pub use hd_stages::host_binding;
 pub use hd_stages::testing::install_lexer;
 pub use jobs::{
@@ -37,8 +39,8 @@ pub use jobs::{
     std_archive,
 };
 pub use stdlib::{
-    copy_std_fixture, engine_file, engine_wasm, fresh_std_library, serial_host, std_library,
-    std_sources, warm_std_store,
+    OverlayStore, copy_std_fixture, engine_file, engine_wasm, fresh_std_library, serial_host,
+    std_library, std_sources, warm_std_store,
 };
 
 /// What the driver keeps of the file `text`.
@@ -60,18 +62,6 @@ pub fn file_skim(text: &str) -> hd_base::syntax::FileSkim {
 /// it.
 pub fn install_packages() {
     hd_project::deps::install(hd_stages::testing::packages);
-}
-
-/// What the `hd.toml` `text` says, for a test's package.
-///
-/// # Panics
-/// The text does not parse.
-#[must_use]
-pub fn manifest(text: &str) -> hd_project::Manifest {
-    install_packages();
-    hd_project::deps::parse_manifest(text)
-        .expect("a test's manifest parses")
-        .manifest
 }
 
 /// The Rust companion (`cli.host.package.native-artifact-companion`) of the

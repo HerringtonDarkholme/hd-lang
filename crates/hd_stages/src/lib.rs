@@ -14,8 +14,6 @@ pub mod columns;
 #[cfg(feature = "node")]
 pub mod durable;
 #[cfg(feature = "testing")]
-pub mod examples;
-pub mod fields;
 pub mod host_abi;
 #[cfg(feature = "node")]
 pub mod node;

@@ -18,7 +18,7 @@ use pkg.deps.select.{Package, Selection}
 use pkg.deps.sources.has
 use pkg.deps.sum.asset_key
 use std.crypto.sha256.sha256
-use std.encoding.{Deserialize, Serialize}
+use std.encoding.Deserialize
 use std.fs.{FsRead, canonicalize, read_bytes, read_text}
 use std.path.Path
 
@@ -36,7 +36,7 @@ pub struct Wanted:
     pub trait_path: string
 
 ## Why a library cannot be used.
-@derive(Serialize, Eq, Debug, Clone)
+@derive(Eq, Debug, Clone)
 pub struct Refusal:
     pub code: string? = .None
     pub message: string

@@ -159,50 +159,6 @@ impl CacheStore for MemoryStore {
     fn touch(&self, _: EntryKind, _: &Hash128) {}
 }
 
-/// A session's store (docs/compiler/live-execution.md): reads look in its own memory
-/// first and fall through to the inner store; writes stay in memory, so
-/// per-input entries never reach the inner (disk) store.
-pub struct OverlayStore<'a> {
-    inner: &'a dyn CacheStore,
-    memory: MemoryStore,
-}
-
-impl<'a> OverlayStore<'a> {
-    #[must_use]
-    pub fn new(inner: &'a dyn CacheStore) -> Self {
-        Self {
-            inner,
-            memory: MemoryStore::default(),
-        }
-    }
-    /// The session-only entries written so far.
-    #[must_use]
-    pub fn memory(&self) -> &MemoryStore {
-        &self.memory
-    }
-}
-
-impl CacheStore for OverlayStore<'_> {
-    fn get(&self, kind: EntryKind, key: &Hash128) -> Option<Arc<[u8]>> {
-        self.memory
-            .get(kind, key)
-            .or_else(|| self.inner.get(kind, key))
-    }
-    fn put(&self, kind: EntryKind, key: &Hash128, bytes: &[u8]) {
-        self.memory.put(kind, key, bytes);
-    }
-    /// Only an entry the inner store holds needs a touch; a memory entry
-    /// has no age to refresh.
-    fn touch(&self, kind: EntryKind, key: &Hash128) {
-        if self.memory.get(kind, key).is_none() {
-            self.inner.touch(kind, key);
-        }
-    }
-    fn abandon(&self, kind: EntryKind, key: &Hash128) {
-        self.inner.abandon(kind, key);
-    }
-}
-
 /// A long-lived process's memory of the entries its recent runs read or
 /// wrote (`hd lsp`, issue #3265): each run reads through it
 /// ([`Recent::over`]), so a request after an edit decodes from memory what
@@ -469,9 +425,7 @@ pub fn decode_entry(bytes: &[u8]) -> Result<(EntryHeader, Sections<'_>), EntryEr
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        CacheStore, EntryKind, MemoryStore, OverlayStore, Recent, decode_entry, encode_entry,
-    };
+    use super::{CacheStore, EntryKind, MemoryStore, Recent, decode_entry, encode_entry};
     use hd_base::Hash128;
 
     #[test]
@@ -532,28 +486,5 @@ mod tests {
         assert_eq!(recent.len(), 1);
         recent.turn();
         assert!(recent.is_empty());
-    }
-
-    #[test]
-    fn overlay_reads_through_and_writes_to_memory() {
-        let inner = MemoryStore::default();
-        inner.put(EntryKind::Iface, &Hash128(1), b"disk");
-        let o = OverlayStore::new(&inner);
-        assert_eq!(
-            o.get(EntryKind::Iface, &Hash128(1)).as_deref(),
-            Some(&b"disk"[..])
-        );
-        o.put(EntryKind::Iface, &Hash128(1), b"mem");
-        o.put(EntryKind::Check, &Hash128(2), b"new");
-        assert_eq!(
-            o.get(EntryKind::Iface, &Hash128(1)).as_deref(),
-            Some(&b"mem"[..])
-        );
-        assert_eq!(inner.len(), 1);
-        assert_eq!(
-            inner.get(EntryKind::Iface, &Hash128(1)).as_deref(),
-            Some(&b"disk"[..])
-        );
-        assert_eq!(o.memory().len(), 2);
     }
 }

@@ -1,9 +1,8 @@
-//! The JavaScript glue of a program whose package has host traits, which the
-//! hd program in `selfhost/src/host_abi` writes, for a run on Node.
+//! The JavaScript glue of a module's host traits, which the hd program in
+//! `selfhost/src/host_abi` writes, for a run on Node.
 
 use std::sync::{Mutex, PoisonError};
 
-use hd_driver::HostArtifacts;
 use hd_stages::host_abi::HostAbi;
 
 use crate::selfhost::start_host_abi;
@@ -27,9 +26,10 @@ fn text(write: impl FnOnce(&mut HostAbi) -> Result<String, String>) -> Result<St
     Ok(text)
 }
 
-/// The JavaScript glue of a program's package host traits.
-pub(crate) fn javascript(program: &HostArtifacts) -> Result<String, String> {
-    let contract = program.contract.encode();
-    let tables = hd_host_abi::c::encode(&program.c_tables);
+/// The JavaScript glue of the host traits that the module `wasm` names.
+pub(crate) fn javascript(wasm: &[u8]) -> Result<String, String> {
+    let said = hd_host_abi::schema::module_metadata(wasm)?;
+    let contract = said.contract.unwrap_or_default().encode();
+    let tables = hd_host_abi::c::encode(&said.c_tables);
     text(|stage| stage.javascript(&contract, &tables))
 }

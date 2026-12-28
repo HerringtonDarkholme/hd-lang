@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use hd_driver::iface::{Items, KnownItems, Names, Row};
+use hd_driver::iface::{Items, Row};
 use hd_driver::paths::PathTable;
 
 /// A declaration of each kind of record.
@@ -17,32 +17,24 @@ fn stored() -> &'static [u8] {
 
 struct Run {
     paths: PathTable,
-    known: KnownItems,
 }
 
 impl Run {
     fn new() -> Self {
-        let paths = PathTable::new();
-        let known = KnownItems::new(&paths);
-        Self { paths, known }
-    }
-
-    fn names(&self) -> Names<'_> {
-        Names {
-            paths: &self.paths,
-            known: &self.known,
+        Self {
+            paths: PathTable::new(),
         }
     }
 
     fn read(&self, bytes: &[u8]) -> Option<Items> {
-        Items::read(&self.names(), Arc::from(bytes), 0..bytes.len())
+        Items::read(&self.paths, Arc::from(bytes), 0..bytes.len())
     }
 }
 
 #[test]
 fn a_row_says_what_the_driver_asks_of_a_declaration() {
     let run = Run::new();
-    let names = run.names();
+    let names = &run.paths;
     let items = run.read(stored()).expect("the index reads");
     let row = |path: &str| -> Row {
         let found = items.rows().iter().find(|row| names.path(row.def) == path);
@@ -53,8 +45,6 @@ fn a_row_says_what_the_driver_asks_of_a_declaration() {
     };
     let first = row("app/first");
     assert!(first.has_sig() && first.has_params() && !first.suspends());
-    let export = items.export("app", run.paths.symbols.intern("first"));
-    assert_eq!(export, Some(first.def));
     let record = row("app/Record");
     assert!(record.is_struct() && record.has_params() && !record.has_sig());
     assert!(!row("app/Shape").is_struct());
@@ -107,11 +97,11 @@ fn a_range_reads_nothing_around_it() {
     let run = Run::new();
     let packed: Arc<[u8]> = Arc::from([&[0xff; 17], stored(), &[0xff; 13]].concat());
     let range = 17..17 + stored().len();
-    let items = Items::read(&run.names(), packed, range).expect("range");
+    let items = Items::read(&run.paths, packed, range).expect("range");
     let whole = run.read(stored()).expect("whole");
     assert_eq!((items.rows(), items.stored()), (whole.rows(), stored()));
     let past = 0..stored().len() + 1;
-    assert!(Items::read(&run.names(), Arc::from(stored()), past).is_none());
+    assert!(Items::read(&run.paths, Arc::from(stored()), past).is_none());
 }
 
 /// A section cut short is a cache miss, and no damage stops the compiler.

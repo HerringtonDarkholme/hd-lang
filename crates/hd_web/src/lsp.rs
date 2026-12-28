@@ -10,11 +10,11 @@
 //! The files are one package, analyzed as Check builds it, so a hover after a
 //! Run reads the Run's checked modules from the store.
 
+use crate::fields::{Answer, Job};
 use hd_cache::MemoryStore;
 use hd_driver::ide::{Answered, Ask, Query, analyze};
 use hd_driver::{Host, Packages, Reuse, StandardLibrary};
 use hd_project::{MemorySources, Root};
-use hd_stages::fields::{Answer, Job};
 
 use crate::{PACKAGE, PIPELINE};
 

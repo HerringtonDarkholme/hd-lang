@@ -11,7 +11,7 @@
 
 use std::sync::Arc;
 
-use hd_base::diag::Code;
+use hd_base::diag::DiagBuf;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{FileId, Hash128, ModuleId, NotImplemented, Span, Stage, UnitId};
 use hd_cache::{CacheStore, EntryKind};
@@ -21,18 +21,6 @@ use hd_project::{
 
 use crate::skims::{FileSkim, FileSkims};
 use crate::{Executor, HostPackage, Session, SourceFlags, TestProgram, Texts, par_files, selfhost};
-
-/// Rust std's case conversion of each part of a path that `parts` holds, with
-/// a `/` between them (`module.path.unicode-version`).
-fn cased(parts: &str) -> Vec<u8> {
-    let parts: Vec<_> = parts.split('/').collect();
-    let mut w = Writer::default();
-    w.len_of(&parts);
-    for part in parts {
-        w.str(&part.to_lowercase().to_uppercase().to_lowercase());
-    }
-    w.bytes
-}
 
 fn numbers(w: &mut Writer, of: impl ExactSizeIterator<Item = u32>) {
     w.u32(crate::u32_of(of.len()));
@@ -179,8 +167,8 @@ pub(crate) struct Opened {
     /// the run reads nothing of has the skim of an empty file.
     pub skims: Vec<Arc<FileSkim>>,
     pub named: Vec<Named>,
-    /// Each forbidden loop's diagnostic (`module.cycle.siblings`).
-    pub loops: Vec<(Span, String)>,
+    /// What is wrong with the modules and the graph.
+    pub wrong: DiagBuf,
     pub decided: Decided,
     pub skimmed: Skimmed,
 }
@@ -439,7 +427,6 @@ impl<'p> Opening<'_, 'p> {
         let asked = String::from_utf8_lossy(asked);
         let (what, of) = asked.split_once(' ').unwrap_or((&asked, ""));
         match what {
-            "cased" => cased(of),
             "skims" => {
                 let set = of.parse().ok().and_then(|p: usize| self.sets.get(p));
                 self.records
@@ -542,14 +529,10 @@ impl<'p> Opening<'_, 'p> {
                 .modules
                 .push(module.id);
         }
+        found.wrong = DiagBuf::read(r);
         for _ in 0..r.count() {
-            let file = FileId::from_raw(r.u32());
-            let code = Code::named(r.str());
-            table.problems.push((file, code, r.str().to_owned()));
-        }
-        for _ in 0..r.count() {
-            let package = u16::try_from(r.u32()).ok()?;
-            table.outside.push((package, r.str().to_owned()));
+            let module = r.str().to_owned();
+            (table.outside.entry(module)).or_insert_with(|| r.str().to_owned());
         }
         for _ in 0..r.count() {
             table.shown_roots.push(ShownRoot {
@@ -557,16 +540,6 @@ impl<'p> Opening<'_, 'p> {
                 ident: r.str().to_owned(),
                 key: (r.u8() != 0).then(|| r.str().to_owned()),
             });
-        }
-        for _ in 0..r.count() {
-            table.package_cycles.push(r.str().to_owned());
-        }
-        for _ in 0..r.count() {
-            let file = FileId::from_raw(r.u32());
-            let (lo, hi) = (r.u32(), r.u32());
-            found
-                .loops
-                .push((Span { file, lo, hi }, r.str().to_owned()));
         }
         let decided = &mut found.decided;
         decided.package = r.hash();
@@ -678,7 +651,6 @@ impl Tool<'_> {
             let asked = String::from_utf8_lossy(asked);
             let (what, of) = asked.split_once(' ').unwrap_or((&asked, ""));
             match what {
-                "cased" => cased(of),
                 "skims" => self.records.read(key),
                 // Empty when it cannot be read.
                 _ => (of.parse().ok())

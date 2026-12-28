@@ -1,99 +1,10 @@
 //! What the program `hd` says of the packages that it loaded
-//! (`selfhost/src/deps`), and the jobs of the packages stage, whose answers
-//! are the same (`selfhost/src/deps/serve.hd`).
+//! (`selfhost/src/deps/program.hd`). The packages stage gives the same.
 
 use std::path::PathBuf;
 
-use crate::{Grant, HostDeclarations, HostPath, Manifest};
-use hd_base::diag::Code;
-use serde::{Deserialize, Deserializer};
-
-#[cfg(feature = "testing")]
-#[derive(serde::Serialize)]
-pub(crate) enum Job<'a> {
-    Manifest {
-        text: &'a str,
-        toolchain: &'a str,
-    },
-    Targets {
-        start: &'a str,
-        names: &'a [String],
-    },
-    Load {
-        directories: &'a [&'a str],
-        toolchain: &'a str,
-    },
-}
-
-/// What an `hd.toml` says, and which of its rules it breaks.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct Read {
-    pub manifest: Manifest,
-    pub problems: Vec<ManifestProblem>,
-    /// The one of them that is about the package's name.
-    pub name_problem: Option<ManifestProblem>,
-    /// The valid grants of `[capabilities]`.
-    pub capabilities: Vec<(String, Grant)>,
-    /// The valid grants of `[dev-capabilities]`.
-    pub dev_capabilities: Vec<(String, Grant)>,
-    /// The host path that `[package] repository` names, if it is one.
-    pub repository: Option<HostPath>,
-}
-
-/// A rule a manifest breaks, and the 1-based line it is at.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct ManifestProblem {
-    #[serde(deserialize_with = "code")]
-    pub code: Code,
-    pub line: u32,
-    pub message: String,
-}
-
-/// Why an `hd.toml` does not parse, at a 1-based line and column.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct ManifestError {
-    pub message: String,
-    pub line: u32,
-    pub column: u32,
-}
-
-impl std::fmt::Display for ManifestError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.message)
-    }
-}
-
-impl std::error::Error for ManifestError {}
-
-/// A member of a workspace.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct Member {
-    pub directory: PathBuf,
-    /// Its directory below the workspace's, with `/`.
-    pub shown: String,
-}
-
-/// The packages selection starts at, and the directory of their `hd.sum`.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct Start {
-    pub sum_directory: PathBuf,
-    pub members: Vec<PathBuf>,
-}
-
-/// What a command that starts in a directory works on.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct Targets {
-    /// The package of package mode (`cli.mode.package.nearest`), and where
-    /// its selection starts.
-    pub package: Option<PathBuf>,
-    pub start: Option<Start>,
-    /// The workspace at whose root the command starts
-    /// (`cli.mode.workspace`).
-    pub workspace: Option<PathBuf>,
-    /// The members it works on: those that `-p` names, or in workspace mode
-    /// every one.
-    pub members: Option<Vec<Member>>,
-}
+use crate::{Grant, HostDeclarations};
+use serde::Deserialize;
 
 /// The packages that a command works on, and what they reach
 /// (`selfhost/src/deps/program.hd`).
@@ -151,8 +62,4 @@ pub struct HostPackage {
     pub versioned_source: Option<String>,
     pub declarations: Option<HostDeclarations>,
     pub manifest: String,
-}
-
-fn code<'de, D: Deserializer<'de>>(from: D) -> Result<Code, D::Error> {
-    Ok(Code::named(&String::deserialize(from)?))
 }

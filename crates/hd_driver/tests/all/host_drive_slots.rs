@@ -134,17 +134,17 @@ fn package_host_routes_with_provider(
         let wasm = out.wasm.ok_or("missing Wasm")?;
         wasmparser::Validator::new_with_features(wasmparser::WasmFeatures::all())
             .validate_all(&wasm)?;
-        let artifacts = out.host_artifacts.ok_or("missing host artifacts")?;
-        assert_eq!(artifacts.contract.interfaces.len(), 1);
-        let interface = &artifacts.contract.interfaces[0];
+        let said = hd_host_abi::schema::module_metadata(&wasm)?;
+        let contract = said.contract.ok_or("no host contract")?;
+        assert_eq!(contract.interfaces.len(), 1);
+        let interface = &contract.interfaces[0];
         assert_eq!(interface.identity.trait_path, "main.Child");
         assert_eq!(interface.methods.len(), 2, "own and inherited methods");
         let wasm_path = scratch.join("main.wasm");
         let glue_path = scratch.join("main.host.mjs");
         std::fs::write(&wasm_path, wasm)?;
-        let tables = hd_host_abi::c::encode(&artifacts.c_tables);
-        let glue =
-            hd_stages::testing::host_abi().javascript(&artifacts.contract.encode(), &tables)?;
+        let tables = hd_host_abi::c::encode(&said.c_tables);
+        let glue = hd_stages::testing::host_abi().javascript(&contract.encode(), &tables)?;
         std::fs::write(&glue_path, glue)?;
         let script = format!(
             r"

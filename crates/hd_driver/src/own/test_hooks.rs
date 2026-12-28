@@ -57,14 +57,14 @@ pub(crate) fn check_stored(run: &Run<'_>, p: &ProgramTables, body: &Body) {
                 body.item
             } else {
                 let path = hd_base::PathId::from_raw(body.item.raw());
-                hd_base::DefId::from_raw(run.names().paths.parent(path).raw())
+                hd_base::DefId::from_raw(run.paths.parent(path).raw())
             };
             env.is_generic(owner)
         });
     assert!(
         body.elaborated() && (body.instance() || template),
         "stored `{}`: elaborated {}, instance {}",
-        run.names().path(body.item),
+        run.paths.path(body.item),
         body.elaborated(),
         body.instance()
     );

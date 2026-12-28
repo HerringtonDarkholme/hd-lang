@@ -190,7 +190,7 @@ impl Run<'_> {
     /// Which unit declares what: every module's path node.
     pub(crate) fn owners(&self) -> &OwnerMap {
         self.owners.get_or_init(|| {
-            let names = self.names();
+            let names = &self.paths;
             let mut o = OwnerMap::default();
             for m in &self.table.modules {
                 o.insert(names.module(&m.path), m.unit);
@@ -210,7 +210,7 @@ impl Run<'_> {
         let only = [ModuleId::from_raw(u32_of(m))];
         let job = unit_stage::job(UnitGoal::Plans, fi, &only, false);
         let given =
-            self.serving(|instance, serve| instance.plans(&self.names(), &module.path, job, serve));
+            self.serving(|instance, serve| instance.plans(&self.paths, &module.path, job, serve));
         (self.stage(Stage::Body, given)).map_or_default(|plans| plans.into_iter().collect())
     }
 

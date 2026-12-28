@@ -23,8 +23,8 @@
 //! check visits each waiting build once, and each write wakes every
 //! waiter to read its key again.
 
-use crate::store::{CacheStore, EntryKind};
 use hd_base::{Hash128, HashMap};
+use hd_cache::{CacheStore, EntryKind};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
@@ -215,7 +215,7 @@ impl<S: CacheStore> CacheStore for FlightRun<'_, S> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::store::MemoryStore;
+    use hd_cache::MemoryStore;
     use std::sync::mpsc;
     use std::time::Duration;
 

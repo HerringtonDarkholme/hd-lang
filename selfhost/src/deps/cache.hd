@@ -12,13 +12,12 @@
 use pkg.deps.links.TemplateLinks
 use pkg.deps.machine.Machine
 use pkg.deps.sum.tree_hash
-use std.encoding.Serialize
-use std.fs.{FsError, FsRead, list_dir, read_bytes, read_text, stat}
+use std.fs.{FsRead, list_dir, read_bytes, read_text, stat}
 use std.path.Path
 
 ## A version's entry: its tree's directory and the tree hash recorded
 ## with it.
-@derive(Serialize, Eq, Debug)
+@derive(Eq, Debug)
 pub struct CacheEntry:
     pub directory: string
     pub hash: string

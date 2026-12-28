@@ -5,10 +5,9 @@
 use pkg.deps.query.parse_query
 use pkg.project.problems.key_problem
 use pkg.project.version.{HostPath, host_path}
-use std.encoding.Serialize
 
 ## What a target names: a local directory or a fetched package.
-@derive(Serialize, Eq, Debug)
+@derive(Eq, Debug)
 pub enum TargetForm:
     ## A path requirement's directory, as written, relative to the working
     ## directory (`cli.dep.target.path`).
@@ -17,7 +16,7 @@ pub enum TargetForm:
     Host(host: HostPath)
 
 ## One target word of `hd add`: its form and the text after its `@`.
-@derive(Serialize, Eq, Debug)
+@derive(Eq, Debug)
 pub struct Target:
     pub form: TargetForm
     pub query: string?

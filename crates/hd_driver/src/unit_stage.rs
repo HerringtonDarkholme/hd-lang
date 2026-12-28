@@ -8,7 +8,7 @@
 use std::fmt::Write as _;
 use std::sync::Arc;
 
-use crate::iface::Names;
+use crate::paths::PathTable;
 use crate::tables::Tables;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, Hash128, ModuleId};
@@ -81,9 +81,9 @@ pub(crate) type TemplatePlan = (DefId, Arc<[u8]>);
 /// The member steps of each template of a module whose plan is known
 /// (`encode_plans` of `selfhost/src/check/plans.hd`), or `None` when they do
 /// not read.
-pub(crate) fn plans(names: &Names<'_>, bytes: &[u8]) -> Option<Vec<TemplatePlan>> {
+pub(crate) fn plans(paths: &PathTable, bytes: &[u8]) -> Option<Vec<TemplatePlan>> {
     let mut r = Reader::new(bytes);
-    let tables = Tables::read(&mut r, names.paths)?;
+    let tables = Tables::read(&mut r, paths)?;
     let mut out = Vec::new();
     for _ in 0..r.count() {
         out.push((tables.def(r.u32())?, r.blob().into()));

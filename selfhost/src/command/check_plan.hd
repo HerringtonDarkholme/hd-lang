@@ -216,7 +216,7 @@ fn misplaced(unit: &Unit, without: &List[string]) -> List[Report]:
     roots := [for file in without => root_of(*file)._0]
     let left: Set[string] = without.clone().into_iter().collect()
     files := [for file in unit.files() if roots.contains(&root_of(file)._0) => file]
-    table := discover([Package { name: "", identity: "", files }], cased)
+    table := discover([Package { name: "", identity: "", files }])
     let mut out: List[Report] = []
     for problem in &table.problems:
         file := table.modules[problem.module].file
@@ -226,14 +226,6 @@ fn misplaced(unit: &Unit, without: &List[string]) -> List[Report]:
             report.place = Place { file: .Some(file), line: .Some(1) }
             out.push(report)
     out
-
-fn cased(parts: &List[string]) -> List[string]:
-    lower := fn(c: char): c.to_lowercase()
-    upper := fn(c: char): c.to_uppercase()
-    [for part in parts => mapped(mapped(mapped(*part, lower), upper), lower)]
-
-fn mapped[F < Fn(char) -> string](text: string, by: F) -> string:
-    [for c in text.chars() => by(c)].join("")
 
 impl['a] Plan['a]:
     ## Takes the kept report `bytes` of `scope`, if the files that its check read

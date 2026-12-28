@@ -2,9 +2,9 @@
 //! manifest's `[host]` table and the traits marked `@host` agree
 //! (`selfhost/src/check/hosts.hd`), and what the packages say of their host
 //! traits (`selfhost/src/graph/hosts.hd`).
-use hd_base::diag::Code;
+use hd_base::diag::DiagBuf;
 use hd_base::wire::{Reader, Writer};
-use hd_base::{FileId, NotImplemented, Span, Stage, StageResult};
+use hd_base::{NotImplemented, Stage, StageResult};
 
 use crate::{Run, lock};
 
@@ -68,19 +68,14 @@ impl Run<'_> {
             return;
         };
         let mut r = Reader::new(&found);
-        let mut diags = lock(&self.diags);
-        for _ in 0..r.count() {
-            let module = self.table.modules.get(r.u32() as usize);
-            let file = module.map_or(FileId::NONE, |module| module.file);
-            let (lo, hi) = (r.u32(), r.u32());
-            diags.error(&Code::INVALID_MANIFEST, Span { file, lo, hi }, r.str());
-        }
-        drop(diags);
+        let rows = DiagBuf::read(&mut r);
         if !r.ok() {
             let why = "what the packages' hosts lack does not read";
             let bug = NotImplemented::bug(Stage::PackageResult, why);
             self.stage::<()>(Stage::PackageResult, Err(bug));
+            return;
         }
+        lock(&self.diags).append(&rows);
     }
 
     /// The sources of the package at the place `p`.

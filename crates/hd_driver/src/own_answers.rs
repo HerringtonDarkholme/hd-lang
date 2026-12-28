@@ -139,7 +139,7 @@ impl Env<'_> {
     ) -> Option<StageResult<Decided>> {
         let status = r.u8();
         if status != DONE {
-            return Some(Err(self.read_stop(status, r, &[])?.error));
+            return Some(Err(self.read_stop(status, r, &[])?));
         }
         Decided::read(r, |r| self.run.told_body(item, r, told)).map(Ok)
     }

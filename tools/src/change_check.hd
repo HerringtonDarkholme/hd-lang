@@ -66,14 +66,18 @@ impl Context:
         .Ok(output.stdout)
 
     fn test_start!(&mut self, file: string) -> Result[usize?, ToolError] $ Process:
-        if !file.ends_with(".rs"):
+        marker := if file.ends_with(".rs"):
+            "#[cfg(test)]"
+        else if file.ends_with(".hd"):
+            "tests:"
+        else:
             return .Ok(.None)
         if !self.test_lines.contains_key(&file):
             text := self.git!(["show", "${self.head}:$file"])?
             lines := [for split_piece in text.split("\n") => split_piece]
             let start: usize? = .None
             for index in 0..lines.len():
-                if lines[index].starts_with("#[cfg(test)]"):
+                if lines[index].starts_with(marker):
                     start = .Some(index + 1)
                     break
             self.test_lines[file] = start
@@ -384,24 +388,24 @@ fn audit_step!(context: &mut Context) -> Result[void, ToolError] $ Process:
         show(&row)],
         "Cost-OK",
     )?
-    # Every std item the compiler singles out is one entry in known.rs,
-    # and each new entry is reviewed: the compiler optimizes language
-    # forms, never one std function (owner, 2026-12-10).
-    known := context.added!(["crates/hd_driver/src/iface/known.rs"])?
+    # Every std item the compiler singles out is reviewed: the compiler
+    # optimizes language forms, never one std function (owner, 2026-12-10).
+    known := context.added!(["selfhost/src/**"])?
+    std_item := pattern("\\.item\\(\"std\"")?
     context.report(
-        "NEW KNOWN STD ITEM: an entry here lets the compiler single out one std item. Only a language rule may (an operator trait, a runtime entry point), never an optimization. Name that rule in a `Known-item-OK:` trailer",
+        "NEW KNOWN STD ITEM: this lets the compiler single out one std item. Only a language rule may (an operator trait, a runtime entry point), never an optimization. Name that rule in a `Known-item-OK:` trailer",
         [for row in known if !row.in_test
-        && !comment(row.body)
-        && !row.body.trim().is_empty() => show(&row)],
+        && std_item.is_match(row.body)
+        && !comment(row.body) => show(&row)],
         "Known-item-OK",
     )?
     std_text := pattern("\"std[./][A-Za-z]")?
     named := context.added!(
         [for name in &CORE => "crates/$name/src/**"],
-        ["crates/hd_driver/src/iface/known.rs", "**/tests.rs", "**/tests/**", "**/testing.rs"],
+        ["**/tests.rs", "**/tests/**", "**/testing.rs"],
     )?
     context.report(
-        "STD ITEM NAMED OUTSIDE known.rs: reach a std item through `KnownItems` (crates/hd_driver/src/iface/known.rs), never by its path text",
+        "STD ITEM NAMED IN RUST: the stages know std's items (`selfhost/src/program/facts.hd`, `selfhost/src/mono/std_items.hd`); the driver names none by its path text",
         [for row in named if !row.in_test
         && std_text.is_match(row.body)
         && !comment(row.body) => show(&row)],

@@ -1147,7 +1147,6 @@ pub trait CacheStore: Sync {
     // abandon, claims.
 }
 pub struct MemoryStore { entries: Mutex<HashMap<(EntryKind, Hash128), Arc<[u8]>>>, new: Mutex<Vec<..>> }
-pub struct OverlayStore<'a> { inner: &'a dyn CacheStore, memory: MemoryStore }  // a REPL session's
 ```
 
 - The core never awaits storage. `hd_web` keeps one `MemoryStore` per
@@ -1155,13 +1154,3 @@ pub struct OverlayStore<'a> { inner: &'a dyn CacheStore, memory: MemoryStore }  
   check. It drops the store once it holds more than 64 MiB.
 - Keys are the same as native. `toolchain_key` keeps a new compiler build
   from reading old entries.
-- `OverlayStore` reads its own memory first, then the inner store, and
-  writes only to memory, so a REPL session's per-input entries never
-  reach the disk store.
-- `SingleFlight` (`flight.rs`) wraps a store that concurrent builds
-  share, such as the conformance runner's. Each build reads through its
-  own `FlightRun`. The first build that misses a key of a chosen kind owns
-  it, and another build's read of that key waits until the owner writes
-  it, unless waiting would close a cycle. A dropped run lets go of the
-  keys it never wrote. A kind fits when a build writes its entry soon
-  after the miss, so `depfiles`, written when the build ends, stays out.

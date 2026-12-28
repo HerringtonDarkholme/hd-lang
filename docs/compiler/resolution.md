@@ -241,7 +241,7 @@ reads their result.
 
 **Alias parameters are positional.** An alias item's body, generics'
 bounds and defaults name the alias's own parameters as
-`ParamRef { owner: KnownItems::alias_params, index }`, one owner for
+`ParamRef { owner: Known.alias_params, index }`, one owner for
 every alias (a path no source names, `std.core.'alias`), as rustc's
 `ParamTy` is `{ index, name }` with no owner. So a use of an alias at
 another alias's own parameters in order, as `A[S]` in

@@ -38,29 +38,15 @@ fn joined(s: &mut Session, text: &str) -> ReplBuild {
     b
 }
 
-/// #3331: a doc example's REPL input keeps its body one function, so a
-/// literal's class stays open across its statements
-/// (`types.literal.local.class.open`): `box(0)` read as `*mut i32`
-/// builds, and so do std.task's examples, unmodified, each in a fresh
-/// session as a page's Run starts one.
+/// #3331: a doc example's REPL input keeps its body one function
+/// (`DocTest.repl_input` of `selfhost/src/doc/examples.hd`), so a literal's
+/// class stays open across its statements (`types.literal.local.class.open`):
+/// `box(0)` read as `*mut i32` builds, and so does an example of `std.task`,
+/// each in a fresh session as a page's Run starts one.
 #[test]
 fn doc_examples_build_as_one_repl_input() {
-    let read = include_str!("doc_example_local.hd");
-    let task = include_str!("../../../../lib/std/task.hd");
-    let mut tests = hd_stages::testing::doc_tests("", read);
-    tests.extend(hd_stages::testing::doc_tests("task", task));
-    for name in [
-        "doc pkg.f[0]",
-        "doc task.retry[0]",
-        "doc task.Retry.when[0]",
-        "doc task.apply[0]",
-    ] {
-        let test = tests.iter().find(|t| t.name == name);
-        let input = test.and_then(|t| t.repl_input.clone());
-        joined(
-            &mut started(&[]),
-            &input.unwrap_or_else(|| panic!("{name}")),
-        );
+    for input in include_str!("repl_inputs.txt").split("---\n") {
+        joined(&mut started(&[]), input);
     }
 }
 

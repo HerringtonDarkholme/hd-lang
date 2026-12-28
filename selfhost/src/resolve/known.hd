@@ -1,4 +1,4 @@
-## The std names name resolution knows, as `crates/hd_driver/src/iface/known.rs`:
+## The std names name resolution knows:
 ## the prelude rows, and the names and kinds of the compiler-supplied std
 ## declarations. Their types come with header lowering (#3384 milestone 2).
 use pkg.resolve.heads.{ALIAS, ENUM, FN, STRUCT, TRAIT}

@@ -18,7 +18,6 @@ pub(crate) mod limits;
 pub(crate) mod native;
 pub(crate) mod net;
 pub(crate) mod process;
-pub(crate) mod release_asset;
 pub(crate) mod runtime;
 pub(crate) mod session_tests;
 pub(crate) mod sys;

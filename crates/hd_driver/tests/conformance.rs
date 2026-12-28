@@ -43,7 +43,7 @@ use std::time::Instant;
 
 use hd_base::Hash128;
 use hd_base::diag::Severity;
-use hd_cache::{CacheStore, EntryKind, MemoryStore, SingleFlight};
+use hd_cache::{CacheStore, EntryKind, MemoryStore};
 use hd_driver::sched::SerialOrder;
 use hd_driver::{
     CacheVerification, Dependency, EngineTarget, Executor, Goal, Host, NoClock, OptLevel, Output,
@@ -51,6 +51,7 @@ use hd_driver::{
 };
 use hd_project::MemorySources;
 use hd_stages::testing::CONFORMANCE;
+use hd_testkit::SingleFlight;
 use hd_testkit::runner::{self, Answer};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -83,6 +84,8 @@ struct Build {
     files: Files,
     primary: String,
     deps: Vec<(String, Files)>,
+    /// The host traits that the manifest of each declares.
+    declared: Vec<Option<hd_project::HostDeclarations>>,
     profile: Option<Vec<String>>,
     goal: Making,
     engine: String,
@@ -341,19 +344,15 @@ fn built(
     };
     let packages = Packages {
         // A shipped library's manifest declares its host traits.
-        host_packages: deps
-            .iter()
-            .enumerate()
-            .filter_map(|(i, (name, sources))| {
-                let text = hd_project::SourceSet::read(sources, "hd.toml")?;
-                let manifest = hd_testkit::manifest(&String::from_utf8_lossy(&text));
-                Some(hd_driver::HostPackage {
-                    package: number(i),
-                    identity: (*name).clone(),
-                    versioned_source: None,
-                    declarations: manifest.host,
-                    manifest: format!("dep.{name}/hd.toml"),
-                })
+        host_packages: (1..)
+            .zip(build.deps.iter().zip(&build.declared))
+            .filter(|(_, ((_, files), _))| files.iter().any(|(path, _)| path == "hd.toml"))
+            .map(|(package, ((name, _), declared))| hd_driver::HostPackage {
+                package,
+                identity: name.clone(),
+                versioned_source: None,
+                declarations: declared.clone(),
+                manifest: format!("dep.{name}/hd.toml"),
             })
             .collect(),
         requires: deps

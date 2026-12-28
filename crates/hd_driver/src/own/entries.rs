@@ -182,7 +182,7 @@ impl Run<'_> {
     pub(super) fn stale(&self, p: &ProgramTables, what: &str, n: Node) {
         let text = format!(
             "the stored {what} of `{}` differs from making it again: a read it made is not in its record",
-            self.names().path(n.def)
+            self.paths.path(n.def)
         );
         lock(&p.bodies.own_error).get_or_insert(text);
     }
@@ -387,7 +387,7 @@ impl Env<'_> {
             reads,
         } = made;
         if let Some(key) = key {
-            (lock(&run.counters).bodies_inlined).push(run.names().path(n.def));
+            (lock(&run.counters).bodies_inlined).push(run.paths.path(n.def));
             let told = run.tell_inlined(hash, &facts);
             let made = Keeping {
                 key,
@@ -518,7 +518,7 @@ impl Env<'_> {
             Form::Stored(wire) => wire,
         };
         if count {
-            let path = self.run.names().path(n.def);
+            let path = self.run.paths.path(n.def);
             lock(&self.run.counters).inlined_decoded.push(path);
         }
         Body::of(n.def, &wire).or_else(|| Some(self.inlined_instance(n).ok()??.body))

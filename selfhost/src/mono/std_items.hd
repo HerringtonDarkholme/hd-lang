@@ -8,6 +8,7 @@
 use pkg.host_abi.table.{BRIDGES, HostTrait, TABLE}
 use pkg.mono.env.{BoundaryItems, CrossingItems, HostBoundary, HostBridge, HostItems, StepItems}
 use pkg.types.intern.{MEMBER, NONE, Paths}
+use pkg.resolve.prelude.PRELUDE
 use pkg.types.pool.{EMPTY_LIST, Pool}
 
 pub struct StdItems:
@@ -61,6 +62,23 @@ pub fn std_items(paths: &mut Paths) -> StdItems:
             paths.item("std", "num", "float_rem_f64"),
         ),
     }
+
+## What the prelude names, each with its name. A declaration's path is of the
+## module that declares it, which for a few is not the one that gives the name.
+pub fn prelude_items(paths: &mut Paths) -> Map[u32, string]:
+    let mut out: Map[u32, string] = {}
+    for (module, names) in &PRELUDE:
+        for name in names:
+            home := match *name:
+                "List" => "collections.list"
+                "Map" => "collections.map"
+                "Eq" => "core"
+                "Hash" => "core"
+                "Copy" => "core"
+                "Clone" => "core"
+                _ => module.slice(4, module.len())
+            out[paths.item("std", home, *name)] = *name
+    out
 
 fn boundary_items(paths: &mut Paths) -> BoundaryItems:
     as_span := paths.item("std", "rt.memory", "AsSpan")

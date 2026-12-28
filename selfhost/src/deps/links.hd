@@ -2,15 +2,14 @@
 ## `h1:` hash leaves out and templates read. The cache keeps them beside
 ## the tree, in the codec of `hd_base::wire`: little-endian 32-bit
 ## lengths before each text and list.
-use std.encoding.Serialize
 
-@derive(Serialize, Eq, Debug)
+@derive(Eq, Debug)
 pub struct TemplateLink:
     pub path: string
     ## Git stores a symbolic link's target as the bytes of a blob.
     pub target: List[u8]
 
-@derive(Serialize, Eq, Debug)
+@derive(Eq, Debug)
 pub struct TemplateLinks:
     pub links: List[TemplateLink] = []
     ## Package roots that the tree of regular files leaves out.

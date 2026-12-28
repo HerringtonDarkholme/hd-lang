@@ -55,7 +55,7 @@ use pkg.types.wire.{Reader, reader, writer}
 use pkg.wasm_opt.parts.Crew
 
 ## The version of the job's form (`hd_driver::link`).
-pub let VERSION: u32 = 3
+pub let VERSION: u32 = 4
 
 # The bits of its flags word: code outside the module may call any function
 # (`Input.open`); a tool asks what each function holds; a checked build audits
@@ -80,8 +80,6 @@ struct Job:
     # The most requests to the emitter at once, and the most instances of this
     # stage that take part of the link.
     workers: usize
-    # `std.core.Result`.
-    result: u32
     settings: Settings
     # What the earlier inputs of a REPL session define.
     previous: Session?
@@ -246,7 +244,7 @@ fn prepared(
     let .Some(asks) = asking(asker, given) else:
         return fault("the link's settings do not read")
     build := asks.build.clone()
-    let .Some(job) = read_job(&mut r, &build, settings) else:
+    let .Some(job) = read_job(&mut r, settings) else:
         return fault("the link's job is of another form")
     let mut job = job
     same.w.u32(job.flags)
@@ -301,7 +299,7 @@ fn prepared(
     let mut file = file
     asked := Asks {
         coercions: asks_of.all,
-        result: job.result,
+        result: build.known.result,
         open: job.on(OPEN),
         session: held.map(fn(of): held_of(&of._0, &of._1)),
         tools: job.on(TOOLS | AUDITS),
@@ -416,9 +414,7 @@ fn begin(out: &mut Out, units: &Units, all: usize, emitted: &List[u32]) -> void:
     out.w.u32(units.shims)
 
 # The job, but its version, its settings and the program, which comes last.
-fn read_job(r: &mut Reader, build: &Build, settings: Settings) -> Job?:
-    t := build.read(r)?
-    result := t.def(r.u32())?
+fn read_job(r: &mut Reader, settings: Settings) -> Job?:
     flags := r.u32()
     workers := usize(r.u32())
     run := r.hash()
@@ -428,7 +424,6 @@ fn read_job(r: &mut Reader, build: &Build, settings: Settings) -> Job?:
     let mut job = Job {
         flags,
         workers,
-        result,
         settings,
         previous,
         bodies: read_bodies(r, flags & STORES != 0),

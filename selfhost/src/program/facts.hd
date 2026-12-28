@@ -392,6 +392,10 @@ pub struct Known:
     pub facts: u32 = NONE
     pub fact_find: u32 = NONE
     pub fact_find_ref: u32 = NONE
+    ## The functions of std that a checked build changes, which make and free
+    ## the rooms of raw buffers (`std.rt.checked`): each, the function whose
+    ## calls in it run another, and that one.
+    pub rooms: List[(u32, u32, u32)] = []
     ## `Result`, which the code of a crossing literal gives.
     pub result: u32 = NONE
     ## The types whose values hold more than their fields say, and the most
@@ -443,6 +447,21 @@ pub fn glue_items(paths: &mut Paths, given: &Settings) -> Set[u32]:
         _ := out.insert(paths.item("std", "host", name))
     out
 
+# A row of [`Known.rooms`]: `item` of `module`, whose calls of `from` of the
+# allocator run `to` of the checked one.
+fn room_calls(
+    paths: &mut Paths,
+    module: string,
+    item: string,
+    from: string,
+    to: string,
+) -> (u32, u32, u32):
+    (
+        paths.item("std", module, item),
+        paths.item("std", "rt.alloc", from),
+        paths.item("std", "rt.checked", to),
+    )
+
 ## std's names, whose ids exist whether or not the program declares them: an
 ## absent one equals none that it does. What only their declarations say,
 ## `Build.know` adds.
@@ -490,6 +509,11 @@ pub fn known_names(pool: &mut Pool, paths: &mut Paths, usize_bits: u32) -> Known
         facts: std.facts,
         fact_find: std.fact_find,
         fact_find_ref: std.fact_find_ref,
+        rooms: [
+            room_calls(paths, "rt.memory", "room", "alloc", "allocate"),
+            room_calls(paths, "rt.memory", "free_room", "free_sized", "free_sized"),
+            room_calls(paths, "rt.cycle", "collect", "free_block", "free_acyclic"),
+        ],
         result: std.result,
         types: Names {
             ptr: std.ptr,

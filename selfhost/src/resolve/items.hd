@@ -412,7 +412,7 @@ fn written_body(l: &Lower, n: usize) -> usize?:
 # poisoned body (`types.alias.cycle`).
 #
 # The body names the alias's parameters by position
-# (`KnownItems::alias_params`), so a use of another alias at them, as
+# (`Known.alias_params`), so a use of another alias at them, as
 # `A[S]` in `type B[S] = (A[S], A[S])`, is `A`'s body itself.
 fn alias_item(l: &mut Lower, h: &Head, cyclic: bool, out: &mut List[Item]) -> void:
     n := h.node
