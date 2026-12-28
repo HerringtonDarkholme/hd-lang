@@ -23,7 +23,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 5 funcref))
+  (import "fixture" "table0" (table $table0 6 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (local $t4 i32) (local $n i32) (local $t3 i32) (local $t5 i32) (local $t0 i32) (local $t6 i32) (local $t7 i64) (local $t10 i64) (local $t11 i64) (local $t12 i32) (local $t13 i64) (local $t17 i32) (local $t16 i32) (local $t18 i32) (local $t1 i32) (local $t2 i32) (local $t8 i64) (local $t9 i64) (local $t14 i32) (local $t15 i32)
     ;; 16 |     disk := $.use(Disk)
     global.get $stack
@@ -260,12 +260,12 @@
       local.set $t2
       i32.load8_u $heap
       if
-        i32.const 17 ;; &"true"
+        i32.const 237 ;; &"true"
         local.set $t2
         i32.const 4
         local.set $t1
       else
-        i32.const 21 ;; &"false"
+        i32.const 241 ;; &"false"
         local.set $t2
         i32.const 5
         local.set $t1
@@ -436,7 +436,7 @@
       call $write_signed_sized
       local.get $t18
       local.get $t5
-      i32.const 660 ;; &" "
+      i32.const 612 ;; &" "
       i32.const 1
       local.set $t1
       local.set $t2
@@ -486,7 +486,7 @@
       call $rt:release_ref
       local.get $t18
       local.get $provider1
-      i32.const 660 ;; &" "
+      i32.const 612 ;; &" "
       i32.const 1
       local.set $t1
       local.set $t2

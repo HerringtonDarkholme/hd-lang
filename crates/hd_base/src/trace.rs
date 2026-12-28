@@ -38,6 +38,12 @@ pub fn start() {
 /// A running span: recorded when it drops, if the trace is on.
 pub struct Span(Option<(String, &'static str, Instant)>);
 
+/// Whether the trace is on.
+#[must_use]
+pub fn on() -> bool {
+    ON.load(Ordering::Relaxed)
+}
+
 /// Starts a span of kind `cat`; `name` is made only when the trace is on.
 #[must_use]
 pub fn span(cat: &'static str, name: impl FnOnce() -> String) -> Span {

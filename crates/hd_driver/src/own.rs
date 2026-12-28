@@ -117,11 +117,7 @@ impl Env<'_> {
         if self.collection_writes(node.def) {
             return Ok(None);
         }
-        let made = self.fold_and_inline(node)?;
-        if made.is_some() && node.generic {
-            lock(&self.run.counters).instances_built += 1;
-        }
-        Ok(made)
+        self.fold_and_inline(node)
     }
 
     /// Whether `def` is an intrinsic other than a `std.simd` one, whose
@@ -189,8 +185,6 @@ impl Env<'_> {
             if counted {
                 run.count_owned(n);
             }
-            #[cfg(feature = "testing")]
-            test_hooks::observe_call_effects(self, &body)?;
             let writes = (self.told_of(n, Kind::Memory, reads)).is_none_or(|w| !w.is_empty());
             given.push(Member {
                 silent: run.summarizes() && !writes,

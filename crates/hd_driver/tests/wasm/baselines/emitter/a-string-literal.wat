@@ -2,7 +2,7 @@
 (module
   (func $greet (result i32 i32)
     ;; 7 |     "hello"
-    i32.const 16 ;; &"hello"
+    i32.const 139 ;; &"hello"
     i32.const 5
   )
 )

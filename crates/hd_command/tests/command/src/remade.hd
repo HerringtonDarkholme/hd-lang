@@ -1,0 +1,176 @@
+## What a build made and did not take from the cache, by name, as its trace says
+## (`HD_TRACE`): the units it emitted, the bodies it owned and those it inlined;
+## and whether its module is the one that a build which kept nothing makes.
+use pkg.Place
+use pkg.checked.{Package, package}
+use pkg.report.names
+use std.fs.{FsRead, FsWrite, remove_dir_all}
+use std.host.Env
+use std.process.Process
+use std.testing.{TestRunner, assert, assert_equal}
+
+## What one build made. A name is `MODULE/ITEM`, and one of std has `std/` before
+## it. Each list is sorted.
+pub struct Made:
+    pub wasm: List[u8]
+    ## The instances whose units it emitted.
+    pub units: List[string]
+    ## The items and the generic instances that the ownership passes ran on.
+    pub bodies: List[string]
+    pub instances: List[string]
+    ## The bodies that the release walk inlined, and those that it read back to
+    ## own again.
+    pub inlined: List[string]
+    pub decoded: List[string]
+    ## The owned bodies that something read the code of.
+    pub read: List[string]
+    counts: Map[string, usize]
+
+impl Made:
+    ## How often the build did what the trace calls `what`: a counter of
+    ## `crates/hd_driver/src/report.rs`, or `miss KIND` for the entries of a kind
+    ## that it looked for and did not find.
+    pub fn count(&self, what: string) -> usize:
+        self.counts.get(&what).copied().unwrap_or(0)
+
+    ## The units of the package itself.
+    pub fn own_units(&self) -> List[string]:
+        own(&self.units)
+
+    ## All bodies of the package that the build inlined or owned, each once.
+    pub fn own_bodies(&self) -> List[string]:
+        let mut all = own(
+            &[self.bodies.clone()..., self.instances.clone()..., self.inlined.clone()...],
+        )
+        all.sort()
+        all.dedup()
+        all
+
+## Those of `names` that std does not have.
+pub fn own(names: &List[string]) -> List[string]:
+    [for name in names if !name.starts_with("std/") => name.clone()]
+
+## A package that a test builds, edits and builds again.
+pub struct Edited:
+    pub given: Package
+    args: List[string]
+    ## The threads that its builds run on; those of a clean build are one.
+    pub jobs: string
+    # How many clean builds it was compared with.
+    clean: usize
+
+## An empty package that `hd build ARGS` builds. Each one of a test has a `name` of
+## its own, and `manifest` is what its manifest has after that of a program that
+## prints.
+pub fn edited!(
+    args: List[string] = [],
+    manifest: string = "",
+    name: string = "given",
+) -> Edited $ Env + FsRead + FsWrite + TestRunner:
+    manifest := "\n[capabilities]\nConsole = true\n$manifest"
+    Edited { given: package!([], manifest=manifest, name=name), args, jobs: "1", clean: 0 }
+
+impl Edited:
+    ## Builds the package once `files` are in it, each a path without `src/` and
+    ## `.hd` and a text.
+    pub fn build!(&self, files: List[(string, string)]) -> Made $ Env + FsRead + FsWrite + Process:
+        built!(&self.given, files, self.args.clone(), self.jobs)
+
+    ## [`Edited.build`], whose module a build over an empty cache makes too.
+    pub fn edit!(
+        &mut self,
+        files: List[(string, string)],
+    ) -> Made $ Env + FsRead + FsWrite + Process + TestRunner:
+        made := self.build!(files.clone())
+        self.clean += 1
+        clean := self.given.apart!("clean${self.clean}")
+        fresh := clean.builds!(self.args.clone())._0
+        assert(made.wasm == fresh, "edit ${self.clean} does not give a clean build's module")
+        for left in [clean.at.root, clean.at.cache]:
+            remove_dir_all!(left).expect("the clean build")
+        made
+
+    ## This package over a cache of its own with what the store has now, to take
+    ## entries from.
+    pub fn apart!(&self) -> Edited $ Env + FsRead + FsWrite:
+        Edited {
+            given: self.given.elsewhere!("apart"),
+            args: self.args.clone(),
+            jobs: self.jobs,
+            clean: 0,
+        }
+
+fn built!(
+    given: &Package,
+    files: List[(string, string)],
+    args: List[string],
+    jobs: string,
+) -> Made $ Env + FsRead + FsWrite + Process:
+    given.at.write!([for (path, text) in files => ("src/$path.hd", text)])
+    let (wasm, _) = given.builds!(args, jobs)
+    let mut made = Made {
+        wasm,
+        units: [],
+        bodies: [],
+        instances: [],
+        inlined: [],
+        decoded: [],
+        read: [],
+        counts: {},
+    }
+    for event in names!(given.at.root.join("trace.json")):
+        let .Some((said, rest)) = event.split_once(" ") else:
+            continue
+        if said == "count":
+            let (what, n) = rest.rsplit_once(" ").expect(event)
+            made.counts[what] = n.parse::[usize]().expect(event)
+        if said != "made":
+            continue
+        let (kind, name) = rest.split_once(" ").expect(event)
+        of := name.strip_prefix(given.root + "/").unwrap_or(name)
+        match kind:
+            "unit" => made.units.push(of)
+            "body" => made.bodies.push(of)
+            "instance" => made.instances.push(of)
+            "inlined" => made.inlined.push(of)
+            "decoded" => made.decoded.push(of)
+            "read" => made.read.push(of)
+            _ => panic(event)
+    made
+
+## `k` modules of 20 small functions and a `run` each, and a `main` that calls every
+## `run` (#2028's program). `m0` weighs its list with `weight` more, and has `label`,
+## which gives the text `word`, and `extra`.
+pub fn modules(
+    k: usize,
+    weight: usize = 1,
+    word: string = "some",
+    extra: string = "",
+) -> List[(string, string)]:
+    numbers := [for i in 0..20 => i]
+    chains := [for i in &numbers => "fn chain$i(xs: &List[W]) -> i64:\n    xs.iter().filter(fn(w): w.weight % 3 == ${i % 3}).map(fn(w): w.weight * i64(w.id + $i)).sum::[i64]()\n\n"].join(
+        "",
+    )
+    calls := [for i in &numbers => "    s = s + chain$i(&xs)\n"].join("")
+    let mut files: List[(string, string)] = []
+    label := "pub fn label(n: i64) -> string:\n    if n > 0:\n        return \"$word\"\n    \"none\"\n\n"
+    for m in 0..k:
+        let (more, by) = if m == 0: (label + extra, weight) else: ("", 1usize)
+        files.push(
+            (
+                "m$m",
+                "pub struct W:\n    pub id: i32\n    pub weight: i64\n\n$chains$more"
+                + "pub fn run(n: usize) -> i64:\n    xs := [for i in 0..n => W { id: i32(i), weight: i64(i) + $by }]\n"
+                + "    let s: i64 = 0\n$calls    s\n",
+            ),
+        )
+    uses := [for m in 0..k => "use pkg.m$m.run as run$m\n"].join("")
+    runs := [for m in 0..k => "    s = s + run$m(10)\n"].join("")
+    files.push(
+        (
+            "main",
+            "use pkg.m0.label\n${uses}\npub fn main() -> void \$ Console:\n    let s: i64 = 0\n$runs"
+            + "    println(\"\${label(s)} \$s\")\n",
+        ),
+    )
+    files

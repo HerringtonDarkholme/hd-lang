@@ -30,7 +30,9 @@ use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.link.host.{Host, KEEP_MADE}
 use pkg.link.input.{Input, Inst, Shim}
 use pkg.link.keys.{BodyFacts, Keys, keys}
+use pkg.link.base.Head
 use pkg.link.link.link
+use pkg.link.patch.{Place, again}
 use pkg.link.session.{Epoch, Session}
 use pkg.link.units.{Gives, Refused, Units, fault, units}
 use pkg.link.write.Linked
@@ -48,7 +50,7 @@ use pkg.opt.pipeline.{
 use pkg.program.asker.Asker
 use pkg.program.build.Build
 use pkg.program.settings.{Settings, read_settings}
-use pkg.tables.program.{Asks, tabled}
+use pkg.tables.program.{Asks, Tabled, tabled}
 use pkg.types.wire.{Reader, reader, writer}
 use pkg.wasm_opt.parts.Crew
 
@@ -58,8 +60,8 @@ pub let VERSION: u32 = 3
 # The bits of its flags word: code outside the module may call any function
 # (`Input.open`); a tool asks what each function holds; a checked build audits
 # its counts; it is the link of one input of a REPL session; the engine has
-# wide arithmetic; the compiler stores its units; each stored one is emitted
-# again and compared; and the engine keeps machine code by function.
+# wide arithmetic; the compiler stores its units; and each stored one is
+# emitted again and compared.
 let OPEN: u32 = 1
 let TOOLS: u32 = 2
 let AUDITS: u32 = 4
@@ -67,7 +69,10 @@ let INPUT: u32 = 8
 let WIDE: u32 = 16
 let STORES: u32 = 32
 let COMPARES: u32 = 64
-let KEEPS_CODE: u32 = 128
+
+# What an earlier link's units and its module are stored as, beside instances.
+let BASE: Hash128 = Hash128 { lo: 1, hi: 0 }
+let MODULE: Hash128 = Hash128 { lo: 2, hi: 0 }
 
 # What the job says beside the program.
 struct Job:
@@ -140,8 +145,8 @@ fn read_bodies(r: &mut Reader, stores: bool) -> List[BodyFacts]:
 ## job too, and `crew` takes parts of the link.
 ##
 ## It begins with a 1, or with a 0 for no module: then why, the row of the
-## instance that asks for what is refused, or `NONE`, and the words. Else: the
-## emitter's steps, how many instances' units the store had, the rows of the
+## instance that asks for what is refused, or `NONE`, and the words. Else: how
+## many instances' units the store had, the rows of the
 ## others, and how many count shims were emitted; how many functions of units
 ## the optimizer's passes ran on; what each function holds, for a tool; what the modules of a session define, as the next one's job takes
 ## it; and the module.
@@ -175,12 +180,19 @@ fn module(
     inner: *mut dyn Asker,
     crew: *mut dyn Crew,
 ) -> Gives[List[u8]]:
-    let (input, mut out) = prepared(request, host, asker, inner)?
+    let (input, mut out) = match prepared(request, host, asker, inner)?:
+        .Patched(out) => return .Ok(out)
+        .Units(input, out) => (input, out)
     let mut input = input
+    patched := replace(&mut input.patched, .None)
     if input.workers > 1:
         input.crew = .Some(crew)
     match link(input):
         .Ok(linked) =>
+            match &patched:
+                .Some(patched) if patched.wasm != linked.wasm =>
+                    return fault("the patched module differs from one linked from the units")
+                _ => pass
             store(host, &linked.entries)
             out.w.append(finished(linked))
             .Ok(out.w.bytes)
@@ -210,25 +222,34 @@ fn finished(linked: Linked) -> List[u8]:
     out.w.append(linked.wasm)
     out.w.bytes
 
-# All that the module is linked from, and the answer up to it. What only this
-# reads is given back before the link.
+enum Prepared:
+    # The answer, of the last link's module with what changed since.
+    Patched(answer: List[u8])
+    # All that the module is linked from, and the answer up to it.
+    Units(input: Input, out: Out)
+
+# What only this reads is given back before the link.
 fn prepared(
     request: List[u8],
     host: *mut dyn Host,
     asker: *mut dyn Asker,
     inner: *mut dyn Asker,
-) -> Gives[(Input, Out)]:
+) -> Gives[Prepared]:
     let mut r = reader(request)
     if r.u32() != VERSION:
         return fault("the link's job is of another version")
     given := r.blob()
     settings := read_settings(&mut reader(given.clone()))
+    # What of the job is no unit's, for the next link.
+    let mut same = new_out()
+    same.w.blob(&given)
     let .Some(asks) = asking(asker, given) else:
         return fault("the link's settings do not read")
     build := asks.build.clone()
     let .Some(job) = read_job(&mut r, &build, settings) else:
         return fault("the link's job is of another form")
     let mut job = job
+    same.w.u32(job.flags)
     let .Some(read) = program_file(r.blob(), build.pool, build.paths) else:
         return fault("the link's program does not read")
     if job.has(F_EMIT_OPTIMIZED) && !optimizes() || job.settings.verify && !verifies():
@@ -261,10 +282,15 @@ fn prepared(
     let mut merged: List[Inst] = List::with_capacity(made.len())
     let mut asks_of = Coercions {}
     let mut emitted: List[u32] = []
-    for (unit, stored) in made:
+    # Where the bytes of each instance's unit are, for the next link.
+    let mut places: List[Place] = []
+    for m in made:
+        unit := m.unit
+        if job.keeps():
+            places.push(Place { key: m.key, args: insts[merged.len()]._2, bytes: m.bytes })
         let mut file = file
         row := insts[merged.len()]._0
-        if !stored:
+        if !m.stored:
             emitted.push(row)
         queue.extend(&unit.shims)
         let .Some(tables) = asks_of.of(&mut *file, row, &unit) else:
@@ -290,6 +316,20 @@ fn prepared(
     unknown := build.take_declined()
     if !unknown.is_empty():
         return fault("no answer for $unknown")
+    let mut keeps: ((Hash128, Hash128), Head)? = .None
+    let mut patched: Linked? = .None
+    if job.keeps():
+        keys := (job.key(BASE), job.key(MODULE))
+        beside(&program, &merged, &mut same)
+        let (head, module) = again(&mut units, keys, xxh3_128(&same.w.bytes), &merged, &places)
+        keeps = head.map(fn(h: Head): (keys, h))
+        patched = module
+    match &mut patched:
+        .Some(linked) if !job.on(COMPARES) =>
+            begin(&mut out, &units, merged.len(), &emitted)
+            out.w.append(finished(replace(linked, Linked { wasm: [] })))
+            return .Ok(.Patched(out.w.bytes))
+        _ => pass
     queue.extend(&program.shims)
     let mut found = units.shims(queue.waits.clone())?
     let mut shims: List[Shim] = []
@@ -301,12 +341,7 @@ fn prepared(
         queue.extend(&unit.shims)
         shims.push(Shim { sym: symbol(&ask, &unit), unit })
 
-    out.w.u8(1)
-    out.w.u64(units.steps)
-    out.w.len(merged.len() - emitted.len())
-    out.w.len(emitted.len())
-    out.w.words(&emitted)
-    out.w.u32(units.shims)
+    begin(&mut out, &units, merged.len(), &emitted)
     job.kept(&mut units, &mut merged)
     previous := replace(&mut job.previous, .None)
     input := Input {
@@ -322,6 +357,8 @@ fn prepared(
         tools: job.on(TOOLS),
         verify: job.settings.verify,
         workers: job.workers,
+        keeps,
+        patched,
         source: replace(&mut units.bytes, []),
         insts: merged,
         inits: program.inits,
@@ -332,9 +369,51 @@ fn prepared(
         session: if job.on(INPUT): .Some(Epoch { previous }) else: .None,
         audits: job.on(AUDITS),
         compares: job.on(COMPARES),
-        keeps_code: job.on(KEEPS_CODE),
     }
-    .Ok((input, out))
+    .Ok(.Units(input, out))
+
+# Writes all that the link is given of `program`, whose instances are `insts`,
+# but their units and what only a tool or a session asks for: what the next link
+# of a program that it may patch has too.
+fn beside(program: &Tabled, insts: &List[Inst], o: &mut Out) -> void:
+    settled := &program.settled
+    for i in insts:
+        i.key.put(o)
+        settled.marks[i.row].put(o)
+        i.tables.put(o)
+    debug(&settled.runtime).put(o)
+    settled.slots.put(o)
+    settled.ready.put(o)
+    for c in &settled.const_inits:
+        c.key.put(o)
+        c.val.put(o)
+        c.bits.put(o)
+        c.reset.put(o)
+    of := &program.tables
+    for t in &of.tables:
+        t.slots.put(o)
+        t.parents.put(o)
+        t.drives.put(o)
+    of.asked.put(o)
+    of.named.put(o)
+    debug((&of.roots, &of.keys)).put(o)
+    of.names.put(o)
+    of.lends.put(o)
+    of.sections.put(o)
+    debug(&program.entry).put(o)
+    program.inits.put(o)
+    program.threads.put(o)
+    for ask in &program.shims:
+        ask.put(o)
+
+# Writes what the answer says of the units, which are `all` instances', the
+# rows `emitted` of which the store did not have.
+fn begin(out: &mut Out, units: &Units, all: usize, emitted: &List[u32]) -> void:
+    out.w.u8(1)
+    out.w.len(all - emitted.len())
+    out.w.len(emitted.len())
+    out.w.words(emitted)
+    out.w.u32(units.shims)
 
 # The job, but its version, its settings and the program, which comes last.
 fn read_job(r: &mut Reader, build: &Build, settings: Settings) -> Job?:
@@ -364,6 +443,20 @@ fn read_job(r: &mut Reader, build: &Build, settings: Settings) -> Job?:
     if r.ok(): .Some(job) else: .None
 
 impl Job:
+    # Whether the next link of the program may patch this one's module: the
+    # numbers in the code of one that is not optimized are spaced
+    # (`pkg.link.spread`), and a tool, an audit and a session ask for more.
+    fn keeps(&self) -> bool:
+        self.on(STORES) && !self.has(F_EMIT_OPTIMIZED) && !self.on(OPEN | TOOLS | AUDITS | INPUT)
+
+    # Where the store keeps what an earlier link of the program made that is
+    # `of`.
+    fn key(&self, of: Hash128) -> Hash128:
+        let mut key = writer()
+        for part in [self.run, self.program, of]:
+            key.hash(part)
+        xxh3_128(&key.bytes)
+
     # Says of each instance of a stored build whose code the optimizer reads
     # where the store keeps what this program's links make of it.
     fn kept(&self, units: &mut Units, insts: &mut List[Inst]) -> void:
@@ -375,10 +468,7 @@ impl Job:
         let mut of: List[usize] = []
         for k in 0..insts.len():
             if !insts[k].unit.codes.is_empty():
-                let mut key = writer()
-                for part in [self.run, self.program, insts[k].key]:
-                    key.hash(part)
-                keys.push(xxh3_128(&key.bytes))
+                keys.push(self.key(insts[k].key))
                 of.push(k)
         for (n, at) in units.made(&keys).into_iter().enumerate():
             insts[of[n]].kept = .Some((keys[n], at))

@@ -6,9 +6,9 @@
 //! A build reads only the diagnostics and the skim ([`File`]): the other
 //! columns are bytes that it hands to another instance of the stage.
 
-use crate::diag::{Code, Diagnostic, DiagnosticFix, FixSafety, Severity};
+use crate::NodeIdx;
+use crate::diag::DiagBuf;
 use crate::wire::Reader;
-use crate::{FileId, NodeIdx, Span};
 use std::sync::Arc;
 
 use crate::syntax::FileSkim;
@@ -38,8 +38,8 @@ impl std::fmt::Display for ColumnError {
 #[derive(Clone, Debug)]
 pub struct File {
     columns: Vec<u8>,
-    /// What the lexer and the parser report.
-    pub diagnostics: Vec<Diagnostic>,
+    /// What the lexer and the parser report, as in the file 0.
+    pub diagnostics: DiagBuf,
     pub skim: Arc<FileSkim>,
 }
 
@@ -51,12 +51,16 @@ impl File {
     /// # Errors
     /// A missing column, and diagnostics or a skim that do not read.
     pub fn of(len: u32, columns: Vec<u8>) -> Result<File, ColumnError> {
-        crate::syntax::work::lexed_bytes(len as usize);
+        crate::work::add(crate::work::Counter::LexedBytes, u64::from(len));
         let all = split(&columns)
             .ok_or_else(|| ColumnError(format!("a file's columns that are not {COLUMNS}")))?;
         let skim = FileSkim::of_column(all[SKIM], len)
             .ok_or_else(|| ColumnError("a skim that is no text's".to_owned()))?;
-        let diagnostics = decode_diagnostics(all[DIAGNOSTICS], len)?;
+        let mut rows = Reader::new(all[DIAGNOSTICS]);
+        let diagnostics = DiagBuf::read(&mut rows);
+        if !rows.ok() || !rows.at_end() {
+            return Err(ColumnError("a file's diagnostics do not read".to_owned()));
+        }
         Ok(File {
             columns,
             diagnostics,
@@ -100,43 +104,4 @@ fn split(columns: &[u8]) -> Option<[&[u8]; COLUMNS]> {
 
 fn to_u32(n: usize) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
-}
-
-/// The diagnostics a stage gives of a source of `source_len` bytes, from
-/// one record list: a count, then per diagnostic its code's name, severity,
-/// span, message and fixes. A code crosses by name, so a stage never depends
-/// on the numbering, and each span is inside the source. cost: O(bytes), one
-/// copy of each string.
-///
-/// # Errors
-/// A list the encoding never makes.
-pub fn decode_diagnostics(bytes: &[u8], source_len: u32) -> Result<Vec<Diagnostic>, ColumnError> {
-    let mut r = Reader::new(bytes);
-    let span = |r: &mut Reader<'_>| {
-        let (lo, hi) = (r.u32(), r.u32());
-        let file = FileId::from_raw(0);
-        (lo <= hi && hi <= source_len).then_some(Span { file, lo, hi })
-    };
-    let fix = |r: &mut Reader<'_>| {
-        Some(DiagnosticFix {
-            message: r.str().to_owned(),
-            safety: [FixSafety::Exact, FixSafety::Suggestion][usize::from(r.u8() != 0)],
-            edits: (0..r.count())
-                .map(|_| Some((span(r)?, r.str().to_owned())))
-                .collect::<Option<_>>()?,
-        })
-    };
-    let all: Option<Vec<_>> = (0..r.count())
-        .map(|_| {
-            Some(Diagnostic {
-                code: Code::named(r.str()),
-                severity: [Severity::Error, Severity::Warning][usize::from(r.u8() != 0)],
-                primary: span(&mut r)?,
-                message: r.str().to_owned(),
-                fixes: (0..r.count()).map(|_| fix(&mut r)).collect::<Option<_>>()?,
-            })
-        })
-        .collect();
-    all.filter(|_| r.ok() && r.at_end())
-        .ok_or_else(|| ColumnError("a stage's diagnostics do not read".to_owned()))
 }

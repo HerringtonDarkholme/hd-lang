@@ -24,7 +24,7 @@
   (func $grow (param $xs i32) (local $value.0 i32) (local $value.1 i32) (local $size i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 28 |     xs.push("g")
     block
-      i32.const 441 ;; &"g"
+      i32.const 267 ;; &"g"
       i32.const 1
       local.set $value.1
       local.set $value.0
@@ -339,7 +339,7 @@
               local.get $self.end
               i32.store $heap offset=8
               local.get $t4
-              i32.const 442 ;; &"a"
+              i32.const 348 ;; &"a"
               i32.const 1
               call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
               i32.const 0

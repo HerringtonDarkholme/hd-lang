@@ -25,7 +25,7 @@
   (import "fixture" "heap" (memory $heap 129))
   (func $seven (result i32)
     ;; 12 |     Thunk(seven)
-    i32.const 568 ;; &vtable[seven#adapter]
+    i32.const 520 ;; &vtable[seven#adapter]
   )
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $forest.len i32) (local $maybe i32) (local $t0 i32) (local $forest.buffer.ptr i32) (local $forest.buffer.capacity i32) (local $t1 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t5 i32) (local $t6 i32) (local $t7 i64) (local $t8 i64) (local $t9 i64) (local $t10 i64) (local $t11 i32)
     ;; 18 |     let maybe: Link? = .None
@@ -357,7 +357,7 @@
       call $"impl StringBuilder.room_text"
       local.get $t11
       local.get $maybe
-      i32.const 572 ;; &" "
+      i32.const 524 ;; &" "
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $t11
@@ -367,7 +367,7 @@
       call $"impl StringBuilder.room_unsigned"
       local.get $t11
       local.get $t3
-      i32.const 572 ;; &" "
+      i32.const 524 ;; &" "
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $t11

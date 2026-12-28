@@ -97,9 +97,8 @@ pub use stdlib::StandardLibrary;
 mod unit_decls;
 mod values;
 pub mod wasm;
-pub use values::CachePlace;
-pub mod work;
 pub use texts::Texts;
+pub use values::CachePlace;
 
 include!(concat!(env!("OUT_DIR"), "/std_manifest.rs"));
 
@@ -159,7 +158,7 @@ fn sources_hash(sources: &dyn SourceSet, leaf: Option<&str>) -> Hash128 {
 
 pub use hd_base::Stage;
 pub use positions::{PositionPool, Positions};
-pub use report::{Counters, InlineWork};
+pub use report::Counters;
 pub use session::Session;
 use session::{InputEntries, ReplInputs};
 
@@ -175,10 +174,9 @@ pub fn build_identity() -> Hash128 {
 }
 
 /// The toolchain key of a run for Wasm target `target` with `options`
-/// (`hd_cache::toolchain_key`): this compiler's, or, in a test, the one
-/// [`testing::as_compiler`] names. The target's name is in it, as rustc
-/// puts the target triple in every crate's hash, so no stage's output is
-/// shared between targets, and a Wasm32 key is the one it always was.
+/// (`hd_cache::toolchain_key`): this compiler's. The target's name is
+/// in it, as rustc puts the target triple in every crate's hash, so no stage's
+/// output is shared between targets, and a Wasm32 key is the one it always was.
 fn toolchain(target: WasmTarget, options: &str) -> Hash128 {
     toolchain_key(&compiler(), target.name(), options)
 }
@@ -187,10 +185,6 @@ fn toolchain(target: WasmTarget, options: &str) -> Hash128 {
 /// the stages that are written in hd.
 #[must_use]
 pub fn compiler() -> String {
-    #[cfg(feature = "testing")]
-    if let Some(compiler) = testing::compiler() {
-        return compiler;
-    }
     match selfhost::identity() {
         Some(stages) => format!("{COMPILER} {stages}"),
         None => COMPILER.to_owned(),
@@ -658,18 +652,17 @@ impl Output {
     #[must_use]
     pub fn render(&self) -> String {
         use std::fmt::Write as _;
-        let d = &self.diags;
         let at = |s: Span| format!("{}:{}..{}", self.file_name(s), s.lo, s.hi);
         let mut out = String::new();
-        for (i, report) in self.reports.iter().enumerate() {
+        for (row, report) in self.diags.rows().zip(&self.reports) {
             let code = report
                 .code
                 .as_ref()
                 .map_or(String::new(), |c| format!("{}: ", c.as_str()));
-            let (severity, place) = (report.severity_word(), at(d.primary[i]));
+            let (severity, place) = (report.severity_word(), at(row.primary));
             let _ = writeln!(out, "{severity}: {place}: {code}{}", report.message);
-            for (span, message) in d.labels(i) {
-                let _ = writeln!(out, "  note: {}: {message}", at(*span));
+            for (span, message) in row.labels {
+                let _ = writeln!(out, "  note: {}: {message}", at(span));
             }
         }
         out
@@ -1858,7 +1851,7 @@ fn std_source_error(std: &StandardLibrary, diags: &mut DiagBuf) {
         "std source could not be loaded; reinstall the release, or rebuild `hd_command` and repackage std".to_owned()
     });
     diags.error(
-        Code::INVALID_MANIFEST,
+        &Code::INVALID_MANIFEST,
         Span {
             file: FileId::NONE,
             lo: 0,
@@ -2277,10 +2270,10 @@ fn run_setup<'r>(
         );
     }
     for (span, message) in &loops {
-        lock(&run.diags).error(Code::MODULE_CYCLE, *span, message);
+        lock(&run.diags).error(&Code::MODULE_CYCLE, *span, message);
     }
     for message in &run.table.package_cycles {
-        lock(&run.diags).error(Code::PACKAGE_CYCLE, modules::NOWHERE, message);
+        lock(&run.diags).error(&Code::PACKAGE_CYCLE, modules::NOWHERE, message);
     }
     for (file, code, message) in &run.table.problems {
         let span = Span {
@@ -2288,7 +2281,7 @@ fn run_setup<'r>(
             lo: 0,
             hi: 0,
         };
-        lock(&run.diags).error(code.clone(), span, message);
+        lock(&run.diags).error(code, span, message);
     }
     drop(setup);
     Ok(run)
@@ -2345,19 +2338,9 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
     let _span = phase("output");
     let mut counters = *std::mem::take(&mut *lock(&run.counters));
     counters.sort();
+    counters.trace();
     let editor = run.editor();
     let diags = std::mem::take(&mut *lock(&run.diags));
-    // Compare allocations before any checked-report rewriting.
-    #[cfg(feature = "testing")]
-    let linked = run
-        .wasm
-        .get()
-        .into_iter()
-        .chain(run.chunk_wasm.get().into_iter().flatten())
-        .map(Vec::as_ptr)
-        .collect::<Vec<_>>();
-    #[cfg(feature = "testing")]
-    let origins = run.instruction_origins.get().map(Vec::as_ptr);
     let (wasm, chunks) = if diags.has_errors() {
         (None, Vec::new())
     } else {
@@ -2482,21 +2465,6 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
         pipeline: run.pipeline,
     };
     output.settle();
-    #[cfg(feature = "testing")]
-    {
-        for (ptr, bytes) in linked
-            .into_iter()
-            .zip(output.wasm.iter().chain(&output.chunks))
-        {
-            if ptr != bytes.as_ptr() {
-                output.counters.copied_output_bytes += bytes.len();
-            }
-        }
-        if origins.is_some_and(|ptr| ptr != output.instruction_origins.as_ptr()) {
-            output.counters.copied_output_bytes +=
-                std::mem::size_of_val(output.instruction_origins.as_slice());
-        }
-    }
     #[cfg(feature = "checked-report")]
     if packages.checked && packages.report && (output.wasm.is_some() || !output.chunks.is_empty()) {
         let positions = output.positions(&mut PositionPool::default());
@@ -2823,7 +2791,7 @@ impl Run<'_> {
     /// derive instance's is its template's ([`Env::source_span`]).
     fn too_deep(&self, env: &Env<'_>, at: Option<SourceAt>, message: &str) {
         let span = at.and_then(|at| env.source_span(at)).unwrap_or(NOWHERE);
-        lock(&self.diags).error(Code::INSTANTIATION_TOO_DEEP, span, message);
+        lock(&self.diags).error(&Code::INSTANTIATION_TOO_DEEP, span, message);
     }
 
     fn item_module(&self, item: DefId) -> Option<ModuleId> {
@@ -3264,7 +3232,7 @@ impl Run<'_> {
                 hi,
             };
             lock(&self.diags).error(
-                Code::MISSING_ENTRY_POINT,
+                &Code::MISSING_ENTRY_POINT,
                 span,
                 &format!(
                     "`{entry_key}` has a private `main`; make it `pub` to use it as the entry point"
@@ -3419,7 +3387,7 @@ impl Run<'_> {
             Err(Stop::NoEntry) => {
                 let entry = &starts.entry;
                 lock(&self.diags).error(
-                    Code::MISSING_ENTRY_POINT,
+                    &Code::MISSING_ENTRY_POINT,
                     NOWHERE,
                     &format!("`{entry}` has no `fn main` or top-level statements"),
                 );
@@ -3529,14 +3497,12 @@ impl Run<'_> {
             // definition of the case.
             let mut present = vec![false; p.items.slots.len()];
             for of in &out.collected.instances {
-                crate::work::root_lookup();
                 if let Some(x) = present.get_mut(of.item.raw() as usize) {
                     *x = true;
                 }
             }
             let mut notes = Vec::new();
             for d in definitions {
-                crate::work::root_lookup();
                 if env.is_generic(d) && !present[d.raw() as usize] {
                     notes.push(format!(
                         "skipped {}: no concrete instantiation named by the case",
@@ -3773,9 +3739,7 @@ impl Env<'_> {
 /// Diagnostics of a run by stable module order, for tests.
 #[must_use]
 pub fn messages(o: &Output) -> Vec<String> {
-    let mut v: Vec<String> = (o.diags.message.iter())
-        .map(|message| o.diags.get_text(*message).to_owned())
-        .collect();
+    let mut v: Vec<String> = (o.diags.rows()).map(|row| row.message.to_owned()).collect();
     v.dedup();
     v
 }

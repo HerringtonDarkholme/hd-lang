@@ -5,7 +5,7 @@
 )
 == @build: program checked
 (module
-  (import "fixture" "rt:panic" (func $rt:panic))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $main (local $t0 i32)
     ;; 13 |     match missing:
     i32.const 0
@@ -23,7 +23,10 @@
         return
       end
     ;; 15 |         .Some(_) => panic("unexpected reference")
-      call $rt:panic
+      i32.const 838 ;; &"unexpected reference"
+      i32.const 20
+      i32.const 1
+      call_indirect $table0 (param i32 i32)
       unreachable
     ;; 13 |     match missing:
     end
@@ -48,7 +51,7 @@
 )
 == @build: std program checked
 (module
-  (import "fixture" "rt:panic" (func $rt:panic))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $main (local $t0 i32)
     ;; 13 |     match missing:
     i32.const 0
@@ -66,7 +69,10 @@
         return
       end
     ;; 15 |         .Some(_) => panic("unexpected reference")
-      call $rt:panic
+      i32.const 281 ;; &"unexpected reference"
+      i32.const 20
+      i32.const 0
+      call_indirect $table0 (param i32 i32)
       unreachable
     ;; 13 |     match missing:
     end

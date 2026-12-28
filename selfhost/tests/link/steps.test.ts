@@ -20,17 +20,19 @@ const PACKAGE = resolve(import.meta.dirname, "../..");
  * times the steps: a sort takes slightly more than four, and the counts have no
  * noise. A body of one block is little more than the sort of its rows, so it
  * starts where the sort's growth is near four: `texts` takes 4.52 times the steps
- * from 1000, 4.29 from 4000 and 4.19 from 16000. */
+ * from 1000, 4.29 from 4000 and 4.19 from 16000. A dev link places its numbers
+ * by content from 1,024 functions on, so the shapes with a function for each entry
+ * start above that. */
 const PROGRAMS = {
   link_steps: {
     most: 4.2,
     levels: ["debug", "packed", "release", "verified"],
     shapes: {
-      functions: 1000,
+      functions: 2000,
       statements: 2000,
       locals: 1000,
       nested: 1000,
-      records: 1000,
+      records: 2000,
       table: 1000,
       bindings: 1000,
     },

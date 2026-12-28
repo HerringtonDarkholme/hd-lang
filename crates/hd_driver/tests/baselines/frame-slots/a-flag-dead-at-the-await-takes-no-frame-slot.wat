@@ -111,7 +111,7 @@
             local.tee $kept.name.0
             if
     ;; 25 |         item := Item { name: "x" }
-              i32.const 729 ;; &"x"
+              i32.const 666 ;; &"x"
               i32.const 1
               local.set $kept.name.0
               local.tee $kept.name.1

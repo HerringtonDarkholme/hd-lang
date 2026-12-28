@@ -21,7 +21,7 @@
 use hd_base::diag::DiagBuf;
 use hd_base::{FileId, SliceSort as _, Span};
 use hd_cache::MemoryStore;
-use hd_driver::diagnostics::{Diag, from_output};
+use hd_driver::diagnostics::Diag;
 use hd_driver::{
     BuildProfile, Counters, EngineTarget, Host, OptLevel, Packages, TestCase, Tested,
     build_packages, test_programs,
@@ -86,11 +86,7 @@ pub enum Goal {
 pub fn parse(path: &str, text: &str) -> Vec<Diag> {
     let mut found = DiagBuf::default();
     match hd_driver::selfhost::file(text) {
-        Ok(file) => {
-            for d in &file.diagnostics {
-                found.push(d.code.clone(), d.severity, d.primary, &d.message);
-            }
-        }
+        Ok(file) => found = file.diagnostics,
         Err(why) => {
             let start = Span {
                 file: FileId::from_raw(0),
@@ -326,7 +322,7 @@ impl Session {
             let host = Host::serial(&self.std, sources, &self.store);
             let out = build_packages(&host, PACKAGE, &packages, goal);
             note_built(&out);
-            for d in from_output(&out, None) {
+            for d in out.reports.clone() {
                 if !result.diagnostics.contains(&d) {
                     result.diagnostics.push(d);
                 }
@@ -533,8 +529,7 @@ fn no_session() -> ReplError {
 /// A REPL build's answer from the driver's output.
 fn finish(input: u32, out: hd_driver::Output) -> ReplBuild {
     note_built(&out);
-    let mut diagnostics =
-        hd_driver::diagnostics::for_input(from_output(&out, None), &repl_file(input));
+    let mut diagnostics = hd_driver::diagnostics::for_input(out.reports.clone(), &repl_file(input));
     let mut wasm = None;
     if !diagnostics.iter().any(Diag::is_error) {
         if out.wasm.is_some() {

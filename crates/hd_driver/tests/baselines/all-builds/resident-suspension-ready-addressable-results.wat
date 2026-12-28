@@ -27,7 +27,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 17 funcref))
+  (import "fixture" "table0" (table $table0 18 funcref))
   (func $ready'1 (param $frame i32) (param $early i32) (result i32 i32 i32 i32) (local $tag.1 i32) (local $t5 i32) (local $t4 i32) (local $second i32) (local $t6 i32) (local $t7 i64) (local $t8 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
     ;; 15 |     let value = +40
     global.get $stack
@@ -399,7 +399,7 @@
             local.get $early
             i32.store $heap offset=4
     ;; 18 |     tag := "ready"
-            i32.const 612 ;; &"ready"
+            i32.const 624 ;; &"ready"
             i32.const 5
             local.set $tag.1
             local.set $early
@@ -1336,7 +1336,7 @@
           call $"impl StringBuilder.room_signed"
           local.get $t21
           local.get $second.1
-          i32.const 617 ;; &" "
+          i32.const 629 ;; &" "
           i32.const 1
           call $"impl StringBuilder.room_text"
           local.get $t8
@@ -1358,7 +1358,7 @@
           local.set $t4
           local.get $t21
           local.get $t10
-          i32.const 617 ;; &" "
+          i32.const 629 ;; &" "
           i32.const 1
           call $"impl StringBuilder.room_text"
           local.get $t21
@@ -1368,7 +1368,7 @@
           call $"impl StringBuilder.room_signed"
           local.get $t21
           local.get $t16
-          i32.const 617 ;; &" "
+          i32.const 629 ;; &" "
           i32.const 1
           call $"impl StringBuilder.room_text"
           local.get $t9
@@ -1698,7 +1698,7 @@
           local.get $t4
           i32.eqz
           if
-            i32.const 7
+            i32.const 9
             local.set $value
     ;; 12 |     pause!() + *value
             global.get $stack
@@ -2507,7 +2507,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 16 funcref))
+  (import "fixture" "table0" (table $table0 17 funcref))
   (func $ready'1 (param $frame i32) (param $early i32) (result i32 i32 i32 i32) (local $tag.1 i32) (local $t5 i32) (local $t4 i32) (local $second i32) (local $t6 i32) (local $t7 i64) (local $t8 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
     ;; 15 |     let value = +40
     global.get $stack
@@ -2879,7 +2879,7 @@
             local.get $early
             i32.store $heap offset=4
     ;; 18 |     tag := "ready"
-            i32.const 1092 ;; &"ready"
+            i32.const 1056 ;; &"ready"
             i32.const 5
             local.set $tag.1
             local.set $early
@@ -3832,7 +3832,7 @@
           call $"impl StringBuilder.room_signed"
           local.get $t21
           local.get $second.1
-          i32.const 1097 ;; &" "
+          i32.const 1061 ;; &" "
           i32.const 1
           call $"impl StringBuilder.room_text"
           local.get $t8
@@ -3854,7 +3854,7 @@
           local.set $t4
           local.get $t21
           local.get $t10
-          i32.const 1097 ;; &" "
+          i32.const 1061 ;; &" "
           i32.const 1
           call $"impl StringBuilder.room_text"
           local.get $t21
@@ -3864,7 +3864,7 @@
           call $"impl StringBuilder.room_signed"
           local.get $t21
           local.get $t16
-          i32.const 1097 ;; &" "
+          i32.const 1061 ;; &" "
           i32.const 1
           call $"impl StringBuilder.room_text"
           local.get $t9
@@ -4203,7 +4203,7 @@
           local.get $t4
           i32.eqz
           if
-            i32.const 7
+            i32.const 9
             local.set $value
     ;; 12 |     pause!() + *value
             global.get $stack

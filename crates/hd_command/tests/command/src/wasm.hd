@@ -187,6 +187,19 @@ pub fn functions(wasm: &List[u8]) -> usize:
         .Some(bytes) => number(&bytes, 0)._0
         .None => 0
 
+## The bytes of each body of `wasm`, in the order of its functions.
+pub fn bodies(wasm: &List[u8]) -> List[List[u8]]:
+    let .Some(section) = of(wasm, 10) else:
+        return []
+    let (count, at) = number(&section, 0)
+    let mut bodies: List[List[u8]] = []
+    let mut from = at
+    for _ in 0..count:
+        let (size, body) = number(&section, from)
+        bodies.push(section.slice(body, body + size))
+        from = body + size
+    bodies
+
 ## The code of the function that `wasm` names `name`, the only one of that name.
 ##
 ## cost: linear in the module.
@@ -194,26 +207,20 @@ pub fn code(wasm: &List[u8], name: string) -> List[u8]:
     imported := imports(wasm).filter(fn(import): import._2 == 0).len()
     found := [for (k, named) in named_functions(wasm) if named == name => k]
     assert_equal(found.len(), 1, name)
-    bytes := of(wasm, 10).expect("code")
-    let next = number(&bytes, 0)._1
-    # cost: one step per function before it.
-    for _ in imported..found[0]:
-        let (len, start) = number(&bytes, next)
-        next = start + len
-    let (len, start) = number(&bytes, next)
-    bytes.slice(start, start + len)
+    bodies(wasm)[found[0] - imported].clone()
 
-## The names under which `wasm` exports functions, sorted.
-pub fn exports(wasm: &List[u8]) -> List[string]:
+## The names under which `wasm` exports functions, or what else `kind` is the
+## number of, sorted.
+pub fn exports(wasm: &List[u8], kind: u8 = 0) -> List[string]:
     let mut names: List[string] = []
     for bytes in of(wasm, 7):
         let (count, first) = number(&bytes, 0)
         let at = first
         for _ in 0..count:
-            let (name, kind) = named(&bytes, at)
-            if bytes[kind] == 0:
+            let (name, after) = named(&bytes, at)
+            if bytes[after] == kind:
                 names.push(name)
-            at = number(&bytes, kind + 1)._1
+            at = number(&bytes, after + 1)._1
     names.sort()
     names
 

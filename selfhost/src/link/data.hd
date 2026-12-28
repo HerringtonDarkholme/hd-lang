@@ -15,10 +15,12 @@
 ##
 ## Cost: a symbol is one hash of its bytes; the layout sorts the symbols and
 ## is linear in the data; marking visits each symbol and each address word once.
+use std.ops.Fn
+
 use pkg.emit.encode.leb
 use pkg.emit.sym.DataAddr
 use pkg.emit.tables.{ROOT, TOOLCHAIN}
-use pkg.hash.xxh3.xxh3_128
+use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.link.spread.{Thing, spread}
 use pkg.types.wire.writer
 use pkg.wasm_opt.ins.{ABSOLUTE, NONE, PENDING}
@@ -41,6 +43,8 @@ struct Datum:
     # What tells data that no other use shares from other data: its owner's key
     # and its number among the owner's.
     of: (u64, u32) = (0, 0)
+    # How many requests asked for it.
+    asked: u32 = 0
 
 # The literal of a top-level binding, which gets a symbol once code still
 # uses it: its bytes, the offset of the pointer that code pushes, its rank,
@@ -72,6 +76,21 @@ pub struct Data:
 pub struct Read:
     pub bytes: List[u8]
     pub pointers: List[(i64, DataAddr)]
+
+## One symbol as the next link of the program finds it (`pkg.link.statics`).
+pub struct Block:
+    ## What says where it stands ([`known_by`]), and the hash of its bytes.
+    pub key: u64
+    pub content: Hash128
+    pub size: u32
+    pub align: u32
+    ## Whether it has bytes, which a slot of zeros has not.
+    pub filled: bool
+    pub of: (u64, u32)
+    ## How many requests asked for it.
+    pub asked: u32
+    ## Where it stands in the data.
+    pub at: u32
 
 # An immutable symbol's bytes in the laid-out data, and whether the module
 # needs them.
@@ -133,6 +152,7 @@ impl Data:
         if self.rank < d.rank || self.rank == d.rank && self.requests < d.seq:
             d.rank = self.rank
             d.seq = self.requests
+        d.asked += 1
         self.requests += 1
 
     ## The symbol of `bytes`, one a content.
@@ -332,22 +352,37 @@ impl Data:
         self.point(&order, &mut out)
         out
 
-    # What `d` is, whatever else the program has: its content, or its owner. Two
-    # records may differ only in what the data they name holds further on, and
-    # stand side by side then.
+    # What `d` is, whatever else the program has.
     fn key(&self, d: &Datum) -> u64:
-        if d.of._1 == 0 && d.pointers.is_empty():
-            return xxh3_128(&d.bytes).lo
-        let mut w = writer()
-        w.u64(d.of._0)
-        w.u32(d.of._1)
-        w.bytes.extend(d.bytes.clone())
-        for (at, target) in &d.pointers:
-            w.u32(at)
-            w.u32(target.offset)
-            if target.data != ABSOLUTE:
-                w.hash(xxh3_128(&self.data[target.data].bytes))
-        xxh3_128(&w.bytes).lo
+        known_by(d.of, &d.bytes, &d.pointers, fn(data: u32): xxh3_128(&self.data[data].bytes))
+
+    ## Each symbol, which stands where `layout` says, and the address words
+    ## among them, by symbol and offset.
+    pub fn blocks(&self, layout: &Layout) -> (List[Block], List[(u32, u32, DataAddr)]):
+        let mut blocks: List[Block] = List::with_capacity(self.data.len())
+        let mut pointers: List[(u32, u32, DataAddr)] = []
+        for k in 0..self.data.len():
+            d := &self.data[k]
+            blocks.push(
+                Block {
+                    key: self.key(d),
+                    content: xxh3_128(&d.bytes),
+                    size: d.slot.unwrap_or(u32(d.bytes.len())),
+                    align: d.align,
+                    filled: !d.bytes.is_empty(),
+                    of: d.of,
+                    asked: d.asked,
+                    at: layout.at[k] - STATIC_BASE,
+                },
+            )
+            for (offset, target) in &d.pointers:
+                pointers.push((u32(k), offset, target))
+        (blocks, pointers)
+
+    ## What each literal's symbol is, by its number: `NONE` for one that no code
+    ## names.
+    pub fn placed_literals(&self) -> List[u32]:
+        [for l in &self.literals => l.placed]
 
     # Writes the address words of the symbols `order`, which have their places.
     fn point(&self, order: &List[usize], out: &mut Layout) -> void:
@@ -357,7 +392,39 @@ impl Data:
                 out.write(word, out.resolve(&target))
                 out.pointers.push(word)
 
-fn at_least_one(x: u32) -> u32:
+## What a symbol is, whatever else the program has: its content, or its owner
+## `of`. `content` hashes the bytes of a symbol. Two records may differ only in
+## what the data they name holds further on, and stand side by side then.
+pub fn known_by(
+    of: (u64, u32),
+    bytes: &List[u8],
+    pointers: &List[(u32, DataAddr)],
+    content: impl Fn(u32) -> Hash128,
+) -> u64:
+    if of._1 == 0 && pointers.is_empty():
+        return xxh3_128(bytes).lo
+    let mut w = writer()
+    w.u64(of._0)
+    w.u32(of._1)
+    w.bytes.extend(bytes.clone())
+    for (at, target) in pointers:
+        w.u32(at)
+        w.u32(target.offset)
+        if target.data != ABSOLUTE:
+            w.hash(content(target.data))
+    xxh3_128(&w.bytes).lo
+
+## The layout of the data `bytes` whose symbols have the addresses `at`, those
+## with bytes stand at `chunks`, in order, and the address words at `pointers`.
+pub fn laid_out(
+    bytes: List[u8],
+    at: List[u32],
+    chunks: List[(usize, usize)],
+    pointers: List[u32],
+) -> Layout:
+    Layout { bytes, at, chunks: [for (from, to) in &chunks => Chunk { from, to }], pointers }
+
+pub fn at_least_one(x: u32) -> u32:
     if x == 0: 1 else: x
 
 ## Whether `at` names a literal that has no data yet.

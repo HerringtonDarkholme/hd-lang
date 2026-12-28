@@ -5,9 +5,10 @@
 ##
 ## The compiler sends them in the bytes of `hd_driver::diagnostics::encode`,
 ## little-endian ([`pkg.types.wire`]): a list is its length and its elements,
-## and an optional field a byte that says whether it follows.
+## and an optional field a byte that says whether it follows. The fixes and the
+## labels follow the length of their bytes, which is 0 for neither.
 use pkg.resolve.diag.Severity
-use pkg.types.wire.{Reader, Writer}
+use pkg.types.wire.{Reader, Writer, writer}
 use std.encoding.Serialize
 use std.ops.Fn
 
@@ -84,6 +85,8 @@ fn read_report(r: &mut Reader) -> Report:
     severity := if r.u8() == 0: Severity.Error else: Severity.Warning
     message := r.str()
     place := read_place(r)
+    if r.u32() == 0:
+        return Report { code, severity, message, place }
     fixes := [for _ in 0..r.count() => read_fix(r)]
     labels := [for _ in 0..r.count() => read_label(r)]
     Report { code, severity, message, place, fixes, labels }
@@ -125,20 +128,29 @@ pub fn write_reports(w: &mut Writer, reports: &List[Report]) -> void:
         w.u8(if d.is_error(): 0 else: 1)
         w.str(d.message)
         write_place(w, &d.place)
-        w.len(d.fixes.len())
-        for f in &d.fixes:
-            w.str(f.message)
-            w.u8(if f.exact: 1 else: 0)
-            w.len(f.edits.len())
-            for e in &f.edits:
-                w.str(e.file)
-                w.u32(e.start)
-                w.u32(e.end)
-                w.str(e.text)
-        w.len(d.labels.len())
-        for label in &d.labels:
-            w.str(label.message)
-            write_place(w, &label.place)
+        if d.fixes.is_empty() && d.labels.is_empty():
+            w.len(0)
+        else:
+            w.blob(&fixes_and_labels(d))
+
+# The end of a report that has a fix or a label, which `hd` passes on unread.
+fn fixes_and_labels(d: &Report) -> List[u8]:
+    let mut w = writer()
+    w.len(d.fixes.len())
+    for f in &d.fixes:
+        w.str(f.message)
+        w.u8(if f.exact: 1 else: 0)
+        w.len(f.edits.len())
+        for e in &f.edits:
+            w.str(e.file)
+            w.u32(e.start)
+            w.u32(e.end)
+            w.str(e.text)
+    w.len(d.labels.len())
+    for label in &d.labels:
+        w.str(label.message)
+        write_place(&mut w, &label.place)
+    w.bytes
 
 fn write_place(w: &mut Writer, place: &Place) -> void:
     match place.file:

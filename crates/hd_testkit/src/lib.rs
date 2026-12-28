@@ -33,8 +33,8 @@ mod stdlib;
 pub use hd_stages::host_binding;
 pub use hd_stages::testing::install_lexer;
 pub use jobs::{
-    BenchmarkCase, Shape, benchmark_cases, benchmark_files, benchmark_sources, demote_module_doc,
-    program, std_archive,
+    BenchmarkCase, benchmark_cases, benchmark_files, benchmark_sources, demote_module_doc,
+    std_archive,
 };
 pub use stdlib::{
     copy_std_fixture, engine_file, engine_wasm, fresh_std_library, serial_host, std_library,
@@ -104,35 +104,18 @@ pub fn same_contract(name: &str, contract: &[u8]) {
     );
 }
 
-/// A store, by default a [`MemoryStore`], that counts its lookups and the
-/// bytes they returned
+/// A [`MemoryStore`] that counts its lookups
 /// (Cost Model: a warm run's lookups do not grow with the program).
-pub struct CountingStore<S = MemoryStore> {
-    store: S,
+#[derive(Default)]
+pub struct CountingStore {
+    store: MemoryStore,
     gets: AtomicUsize,
-    bytes: AtomicUsize,
 }
 
-impl Default for CountingStore {
-    fn default() -> Self {
-        Self::over(MemoryStore::default())
-    }
-}
-
-impl<S> CountingStore<S> {
-    /// Counts the lookups in `store`.
-    pub fn over(store: S) -> Self {
-        Self {
-            store,
-            gets: AtomicUsize::new(0),
-            bytes: AtomicUsize::new(0),
-        }
-    }
-
-    /// Starts both counts again from zero.
+impl CountingStore {
+    /// Starts the count again from zero.
     pub fn reset(&self) {
         self.gets.store(0, Ordering::Relaxed);
-        self.bytes.store(0, Ordering::Relaxed);
     }
 
     /// The lookups since the last [`reset`](Self::reset).
@@ -140,21 +123,12 @@ impl<S> CountingStore<S> {
     pub fn gets(&self) -> usize {
         self.gets.load(Ordering::Relaxed)
     }
-
-    /// The bytes those lookups returned.
-    #[must_use]
-    pub fn bytes(&self) -> usize {
-        self.bytes.load(Ordering::Relaxed)
-    }
 }
 
-impl<S: CacheStore> CacheStore for CountingStore<S> {
+impl CacheStore for CountingStore {
     fn get(&self, kind: EntryKind, key: &Hash128) -> Option<Arc<[u8]>> {
-        let got = self.store.get(kind, key);
         self.gets.fetch_add(1, Ordering::Relaxed);
-        self.bytes
-            .fetch_add(got.as_ref().map_or(0, |b| b.len()), Ordering::Relaxed);
-        got
+        self.store.get(kind, key)
     }
     fn put(&self, kind: EntryKind, key: &Hash128, bytes: &[u8]) {
         self.store.put(kind, key, bytes);

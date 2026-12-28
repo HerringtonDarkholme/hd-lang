@@ -67,7 +67,7 @@
       local.get $t1
       i64.store $heap offset=8
       local.get $t5
-      i32.const 996 ;; &"apple"
+      i32.const 912 ;; &"apple"
       i32.const 5
       i32.const 3
       call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, i32]"
@@ -224,7 +224,7 @@
       i32.const 65536
       i32.add
       local.set $t6
-      i32.const 988 ;; &bytes[8]
+      i32.const 904 ;; &bytes[8]
       local.get $t7
       if
         local.get $t7
@@ -350,7 +350,7 @@
         unreachable
       end
       local.get $stock
-      i32.const 1001 ;; &"pear"
+      i32.const 917 ;; &"pear"
       i32.const 4
       i32.const 1
       call $"impl[K < Eq & Hash, V] Map[K, V] #2.get_or_insert[string, i32]"

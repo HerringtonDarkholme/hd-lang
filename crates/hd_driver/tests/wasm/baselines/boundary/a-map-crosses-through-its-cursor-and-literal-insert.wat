@@ -72,7 +72,7 @@
       local.get $m.seed
       i64.store $heap offset=8
       local.get $t1
-      i32.const 712 ;; &"a"
+      i32.const 644 ;; &"a"
       i32.const 1
       i32.const 1
       call $"impl[K < Eq & Hash, V] Map[K, V] #2.insert[string, i32]"

@@ -1,0 +1,57 @@
+use std.ops.Fn
+
+trait Named:
+    fn name(&self) -> string
+
+struct Dog: pass
+
+impl Named for Dog:
+    fn name(&self) -> string:
+        "dog"
+
+fn scale(x: i32, by: i32 = factor()) -> i32:
+    x * by
+
+fn factor() -> i32:
+    2
+
+fn call[F < Fn(i32) -> i32](f: F) -> i32:
+    f(1) + f(2)
+
+fn adder(a: i32, b: i32) -> i32:
+    call(fn(x: i32): x + a)
+
+fn evens(n: i32) -> impl Iterator[i32]:
+    [for x in 0..n => x].into_iter().filter(fn(x: &i32): *x % 2 == 0)
+
+fn sum(n: i32) -> i32:
+    let sum = 0
+    for x in evens(n):
+        sum += x
+    sum
+
+trait Tell:
+    fn tell(&self) -> string
+
+impl Tell for &i32:
+    fn tell(&self) -> string:
+        "shared"
+
+impl Tell for &mut i32:
+    fn tell(&self) -> string:
+        "unique"
+
+fn look[T < Tell](x: T) -> string:
+    "seen"
+
+fn looks(n: i32) -> string:
+    let mut m = n
+    first := look(&m)
+    second := look(&mut m)
+    first + second
+
+fn greet(x: &dyn Named) -> string:
+    x.name()
+
+pub fn main() -> void $ Console:
+    println("${scale(3)} ${adder(1, 2)} ${sum(9)} ${looks(4)} ${greet(&Dog {})}")

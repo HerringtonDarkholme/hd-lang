@@ -1,9 +1,9 @@
 use hd_base::diag::{Code, Severity};
-use hd_driver::diagnostics::{Diag, Edit, Files, Fix, Label, decode, encode, from_output};
+use hd_driver::diagnostics::{Diag, Files, decode, encode};
 use hd_driver::testing::report_stop;
 
 mod tests {
-    use super::{Code, Edit, Fix, Severity};
+    use super::{Code, Severity};
 
     #[test]
     fn encoded_diagnostics_decode_equal() {
@@ -15,24 +15,7 @@ mod tests {
             warned.end_line,
             warned.end_column,
         ) = (Some(1), Some(2), Some(3), Some(4));
-        warned.fixes.push(Fix {
-            message: "fix".to_owned(),
-            exact: true,
-            edits: vec![Edit {
-                file: "src/a.hd".to_owned(),
-                start: 1,
-                end: 2,
-                text: "é".to_owned(),
-            }],
-        });
-        warned.labels.push(super::Label {
-            message: "previous implementation".into(),
-            file: Some("src/b.hd".into()),
-            line: Some(2),
-            column: Some(3),
-            end_line: Some(2),
-            end_column: Some(8),
-        });
+        warned.more = vec![1, 2, 3];
         let diags = vec![warned, Diag::error(None, "no code")];
         assert_eq!(super::decode(&super::encode(&diags)), Some(diags));
         assert_eq!(super::decode(&[1, 0, 0]), None);
@@ -74,7 +57,7 @@ mod tests {
     }
 
     #[test]
-    fn a_std_instance_invariant_keeps_its_file_in_single_file_diagnostics() {
+    fn a_std_instance_invariant_is_reported_in_its_own_file() {
         use hd_base::{FileId, Span};
         use hd_project::MemorySources;
         let mut sources = MemorySources::default();
@@ -104,10 +87,13 @@ mod tests {
             lo: 0,
             hi: 3,
         };
-        found.error(Code::named("type-mismatch"), user, "injected input finding");
-        found.add_fix("edit", hd_base::diag::FixSafety::Exact, &[(user, "true")]);
+        found.error(
+            &Code::named("type-mismatch"),
+            user,
+            "injected input finding",
+        );
         out.add(&found);
-        let reported = super::from_output(&out, Some("scratch/param.hd"));
+        let reported = &out.reports;
         let std = reported
             .iter()
             .find(|d| d.message.contains("invariant 24"))
@@ -120,7 +106,6 @@ mod tests {
             .iter()
             .find(|d| d.message == "injected input finding")
             .unwrap();
-        assert_eq!(input.file.as_deref(), Some("scratch/param.hd"));
-        assert_eq!(input.fixes[0].edits[0].file, "scratch/param.hd");
+        assert_eq!(input.file.as_deref(), Some("param.hd"));
     }
 }

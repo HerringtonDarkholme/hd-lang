@@ -300,16 +300,14 @@ request. What a job gives is numbered from 1, at most once each.
 `selfhost/src/syntax/columns.hd`): each column its length in bytes, a `u32`,
 then its elements, all little-endian. In order: the columns of `TokenBuf` as
 §4.1 lists them, those of `GreenTree` (§4.4), the diagnostics, `Parse.broken`,
-`Parse.whole`, and the file's skim as `FileSkim::read` takes it (§4.3). A
-diagnostic list is a count, then per record the code's name (so a stage never
-depends on `Code`'s numbering), severity, span, message and fixes, each string
-a `u32` length and UTF-8 bytes.
+`Parse.whole`, and the file's skim as `FileSkim::read` takes it (§4.3). The
+diagnostics are a count, then each as a row of `pkg.diag.rows` after its
+length.
 
 What a run needs of a file is a `columns::File` (`src/columns.rs`): its
 diagnostics and its skim, read once, and the bytes as they came, which
 `File::write` sends to the instance that builds the file's unit. `File::of`
-checks that the columns are there and that the diagnostics are inside the
-text. No Rust reads a token or a node of them, but for `File::node`, which
+checks that the columns are there and that the rows and the skim read. No Rust reads a token or a node of them, but for `File::node`, which
 gives the bytes that a node covers. Columns that fail a check are a stage
 bug, reported as an internal error. Cost: O(column bytes).
 

@@ -1,3 +1,0 @@
-pub fn main() -> void $ Console:
-    let xs: List[i32] = [1]
-    println("${xs.len()}")

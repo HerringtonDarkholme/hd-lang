@@ -15,7 +15,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 17 funcref))
+  (import "fixture" "table0" (table $table0 18 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t2 i32) (local $t1 i32) (local $sink i32) (local $t0 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
     ;; 27 |     let mut sink = Sink { text: "" }
     global.get $stack
@@ -51,7 +51,7 @@
       i32.store $heap offset=4
     ;; 28 |     sink() = "kept"
       local.get $sink
-      i32.const 704 ;; &"kept"
+      i32.const 716 ;; &"kept"
       i32.const 4
       local.set $t3
       local.set $t4
@@ -292,7 +292,7 @@
           local.get $t3
           i32.eqz
           if
-            i32.const 8
+            i32.const 10
             local.set $step
     ;; 35 |     step!()
             global.get $stack
@@ -843,7 +843,7 @@
     ;; 19 |     sink() = "helper"
           local.get $sink
           local.tee $t2
-          i32.const 708 ;; &"helper"
+          i32.const 720 ;; &"helper"
           i32.const 6
           local.set $t4
           local.set $t5

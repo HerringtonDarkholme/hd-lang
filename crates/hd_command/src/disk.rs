@@ -141,6 +141,7 @@ impl SourceSet for DiskSources {
         if let Some((_, text)) = self.synthetic.iter().find(|(p, _)| p == path) {
             return Some(text.clone());
         }
+        drop(hd_base::trace::span("read", || format!("source {path}")));
         if let Some(bytes) = self.read.lock().ok().and_then(|m| m.get(path).cloned()) {
             return Some(bytes);
         }
@@ -599,108 +600,10 @@ mod host_declaration_tests {
 #[cfg(all(test, unix))]
 mod stamp_tests {
     use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
 
     use hd_driver::{Goal, build_packages};
 
     use hd_testkit::Scratch;
-
-    /// A disk set that counts the files read through it.
-    struct Counted {
-        disk: DiskSources,
-        reads: AtomicUsize,
-    }
-
-    impl SourceSet for Counted {
-        fn list(&self) -> Vec<SourceEntry> {
-            self.disk.list()
-        }
-        fn read(&self, path: &str) -> Option<Arc<[u8]>> {
-            self.reads.fetch_add(1, Ordering::Relaxed);
-            self.disk.read(path)
-        }
-        fn identity(&self) -> Option<Hash128> {
-            self.disk.identity()
-        }
-    }
-
-    /// The files `hd check` of the package at `root`, listed now, reads,
-    /// with its entry capability rows as the CLI asks for them, and the
-    /// files `hd test`'s planning reads (`source_flags`, `test_programs`).
-    fn reads(root: &Path, store: &hd_cache::MemoryStore) -> (usize, usize) {
-        let program = load_package(root).expect("package");
-        let packages = program.packages();
-        let package = program.package.clone();
-        let sources = Counted {
-            disk: program.sources.clone(),
-            reads: AtomicUsize::new(0),
-        };
-        let host = hd_testkit::serial_host(&sources, store);
-        let out = build_packages(&host, &package, &packages, &Goal::Analyze);
-        assert!(out.diags.is_empty(), "{}", out.render());
-        let check = sources.reads.swap(0, Ordering::Relaxed);
-        let _ = hd_driver::source_flags(&package, &sources, store);
-        let _ = hd_driver::test_programs(&package, &sources, &hd_driver::Tested::default(), store);
-        (check, sources.reads.load(Ordering::Relaxed))
-    }
-
-    /// The program `hd` says what each file holds: a warm check and a test
-    /// run's planning read no file of 1 + `n` modules, at ten times the
-    /// modules; one edit is one read.
-    #[test]
-    fn a_package_is_read_only_where_it_changed() {
-        let dir = Scratch::new(
-            concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tmp"),
-            "disk-stamps",
-        );
-        let store = hd_cache::MemoryStore::default();
-        for n in [10, 100] {
-            let root = dir.join(format!("p{n}"));
-            std::fs::create_dir_all(root.join("src")).expect("src");
-            std::fs::create_dir_all(root.join("tests")).expect("tests");
-            std::fs::write(
-                root.join("hd.toml"),
-                "[package]\nname = \"shop\"\n\n[capabilities]\nConsole = true\n",
-            )
-            .expect("toml");
-            std::fs::write(
-                root.join("src/main.hd"),
-                include_str!(
-                    "tests/programs/disk/a_settled_package_is_read_only_where_it_changed.hd"
-                ),
-            )
-            .expect("main");
-            for i in 0..n {
-                std::fs::create_dir_all(root.join(format!("src/f{i}"))).expect("folder");
-                std::fs::write(
-                    root.join(format!("src/f{i}/mod.hd")),
-                    format!("## Doc.\npub fn value() -> i32: {i}\n"),
-                )
-                .expect("module");
-            }
-            std::fs::write(
-                root.join("tests/t.hd"),
-                include_str!(
-                    "tests/programs/disk/a_settled_package_is_read_only_where_it_changed_2.hd"
-                ),
-            )
-            .expect("test");
-            let files = n + 2;
-            let (check, plan) = reads(&root, &store);
-            assert_eq!(check, files, "cold, {n} modules");
-            assert!(plan <= files, "{plan} plan reads, {n} modules");
-            assert_eq!(reads(&root, &store), (0, 0), "warm, {n} modules");
-            std::fs::write(
-                root.join("src/f1/mod.hd"),
-                include_str!(
-                    "tests/programs/disk/a_settled_package_is_read_only_where_it_changed_3.hd"
-                ),
-            )
-            .expect("edit");
-            assert_eq!(reads(&root, &store).0, 1, "one edit, {n} modules");
-            assert_eq!(reads(&root, &store), (0, 0), "warm again, {n} modules");
-        }
-    }
 
     /// A file that holds something else than the program `hd` found stops the
     /// run, and nothing is kept of it.

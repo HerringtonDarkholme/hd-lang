@@ -19,8 +19,10 @@ use pkg.syntax.token.{
     ARROW,
     COLON,
     COLON_COLON,
+    COLON_EQ,
     DOLLAR,
     DOT,
+    EQ,
     ERROR,
     FAT_ARROW,
     IDENT,
@@ -544,8 +546,9 @@ fn unread_bodies(bodies: &List[BodyRange], decls: &List[u32]) -> List[(u32, u32)
     out
 
 # The api text hash: every token, with line and indent markers, except the
-# `unread` bodies and top-level statements; a statement that declares a
-# local item stays.
+# `unread` bodies and what top-level statements run; a statement that declares
+# a local item stays, and so do the names that one binds, which no `use` may
+# bind as well (`names.module.unique.use`).
 fn api_hash(
     source: &List[u8],
     tokens: &TokenBuf,
@@ -742,9 +745,9 @@ fn text_hash(
         bytes.token(tokens.kind[index], source, usize(start), usize(tokens.end[index]))
     xxh3_128(&bytes.done())
 
-# The top-level statements: each logical line at column 0 that starts no
-# declaration, `use` line, decorator or `tests:` block, through the lines
-# it indents.
+# What the top-level statements run: of each logical line at column 0 that
+# starts no declaration, `use` line, decorator or `tests:` block, what follows
+# the names that it binds, through the lines it indents.
 fn top_level_statements(
     source: &List[u8],
     tokens: &TokenBuf,
@@ -773,10 +776,25 @@ fn top_level_statements(
             || (kind == IDENT && word_is(source, start, tokens.end[entry.first], &USE_WORD))
         )
         if !head:
-            open = start
+            open = match bound_end(tokens, entry):
+                .Some(end) => end
+                .None => start
     if open != NONE:
         out.push((open, u32(source.len())))
     out
+
+# Where the `=` or `:=` ends that follows what `line` binds or assigns.
+fn bound_end(tokens: &TokenBuf, line: &Logical) -> u32?:
+    let depth: usize = 0
+    for i in line.first..line.last + 1:
+        kind := tokens.kind[i]
+        if opens(kind):
+            depth += 1
+        else if closes(kind):
+            depth = depth.saturating_sub(1)
+        else if depth == 0 && (kind == EQ || kind == COLON_EQ):
+            return .Some(tokens.end[i])
+    .None
 
 tests:
     use pkg.syntax.lexer.lex
@@ -839,6 +857,20 @@ tests:
         after := skim_lexed(&lex("pub fn f() -> i32:\n    2\n".to_utf8()))
         assert_equal(before.api_text_hash.hex(), after.api_text_hash.hex())
         assert(before.token_hash.hex() != after.token_hash.hex())
+
+    it("keeps the names of the bindings in the api hash, and not their values"):
+        api := fn(text: string) -> string:
+            skim_lexed(&lex("$text\npub fn f() -> i32: 1\n".to_utf8())).api_text_hash.hex()
+        for (binding, value) in [
+            ("let k = ", "1"),
+            ("let k: i32 = ", "1"),
+            ("k := ", "(1)"),
+            ("let (j, k) = ", "g(x = 1)"),
+        ]:
+            assert(api("$binding$value") != api(""), binding)
+            assert(api("$binding$value") != api("${binding.replace("k", "l")}$value"), binding)
+            assert_equal(api("$binding$value"), api("${binding}2 + 3"), binding)
+        assert_equal(api("it(\"a\"):\n    k := 1\n"), api("run(k = 2)"))
 
     # n functions, each with a `use` line, a `by` implementation and a
     # `tests:` block (#1881).

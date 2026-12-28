@@ -44,7 +44,7 @@ impl Diags:
             Fix { message: title, exact, edits: [Edit { lo: at.lo, hi: at.hi, text }] },
         )
 
-    ## Adds a second place to the last diagnostic (`DiagBuf::add_label`).
+    ## Adds a second place to the last diagnostic.
     pub fn add_label(&mut self, span: Span, message: string) -> void:
         n := self.rows.len()
         if n != 0:

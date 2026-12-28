@@ -60,6 +60,9 @@ pub struct Object:
 pub struct Placed:
     pub lines: List[(u32, u32)] = []
     pub places: List[(u32, u32)] = []
+    ## Of each relocation that is a static address, its first byte and its
+    ## number, when they were asked for.
+    pub sites: List[(u32, u32)] = []
 
 # Where a walk of a body is, for the weights of its calls.
 struct Flow:
@@ -256,12 +259,22 @@ fn begun(head: &List[u8], code: &Packed, more: usize) -> BytesOut:
     out.bytes(head, 0, head.len())
     out
 
+# Whether `i` is an address in the static data.
+fn is_address(i: &Ins) -> bool:
+    match i:
+        .Static(_) => true
+        .Static64(_) => true
+        .VTable(_) => true
+        _ => false
+
 impl Object:
     ## Appends the code to `out`, with each relocation as `write` writes it, and
-    ## gives the rows their places in it.
+    ## gives the rows their places in it, and the static addresses where `sites`
+    ## says so.
     pub fn link(
         &self,
         out: &mut BytesOut,
+        sites: bool,
         mut write: impl FnMut(&Reloc, &mut List[u8]) -> void,
     ) -> Placed:
         start := out.written()
@@ -279,6 +292,8 @@ impl Object:
             out.bytes(&self.bytes, from, upto)
             from = upto
             if k < self.relocs.len():
+                if sites && is_address(&self.relocs[k].ins):
+                    placed.sites.push((u32(out.written() - start), u32(k)))
                 number.clear()
                 write(&self.relocs[k], &mut number)
                 out.bytes(&number, 0, number.len())
@@ -340,7 +355,7 @@ tests:
     fn linked(o: &Object) -> List[u8]:
         let mut out = bytes_out(0)
         out.u8(9)
-        _ := o.link(&mut out, number)
+        _ := o.link(&mut out, false, number)
         out.done()
 
     it("writes locals as runs, and relocations where they stood"):
@@ -363,7 +378,7 @@ tests:
         f.body = [.Call(3, site(7)), .Call(1, site(7)), .Call(1, site(8)), .Call(1, site(7))]
         o := encode(&f, true)
         let mut out = bytes_out(0)
-        placed := o.link(&mut out, number)
+        placed := o.link(&mut out, false, number)
         assert_equal(placed.lines, [(1, 7), (7, 8), (9, 7)])
         assert_equal(placed.places, [(1, 0), (5, 1), (7, 2), (9, 3)])
 

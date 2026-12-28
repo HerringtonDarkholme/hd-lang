@@ -1,0 +1,50 @@
+use std.meta.inline
+
+struct Bag:
+    names: List[string]
+
+@inline(.Never)
+fn bump(count: &mut i32) -> void:
+    *count += 1
+
+@inline(.Never)
+fn read(x: &i32) -> i32:
+    *x + 1
+
+@inline(.Never)
+fn twice(x: &i32) -> i32:
+    *x * 2
+
+@inline(.Never)
+fn total(items: &List[string], count: &mut i32) -> usize:
+    let mut sum: usize = 0
+    for item in items:
+        sum += item.len()
+        bump(count)
+    sum
+
+@inline(.Never)
+fn sum_bag(bag: &Bag, count: &mut i32) -> usize:
+    total(&bag.names, count)
+
+@inline(.Never)
+fn each(n: i32, step: fn(i32) -> i32) -> i32:
+    let mut sum = 0
+    for i in 0..n:
+        sum += step(i)
+    sum
+
+@inline(.Never)
+fn both(n: i32, step: fn(i32) -> i32) -> i32:
+    each(n, step) + each(n + 1, fn(x): step(x) + 1)
+
+@inline(.Never)
+fn run(bag: Bag) -> usize:
+    let mut count = 0
+    lent := count + 3
+    called := both(3, fn(x): x * lent) + each(2, fn(x): x - 1)
+    sum_bag(&bag, &mut count) + usize(twice(&lent)) + usize(count + called)
+
+pub fn main() -> void $ Console:
+    bag := Bag { names: ["a", "bc"] }
+    println("${run(bag)}")

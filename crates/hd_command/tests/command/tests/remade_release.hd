@@ -1,0 +1,162 @@
+## A release build takes the inlined form of a body, and the owned forms of a component
+## of the calls, from the store while the bodies that they were made from and each
+## summary that their passes asked for answer the same (#2826): after an edit of one
+## body it makes that one and the ones whose recorded answers changed. Each module is a
+## clean build's.
+use pkg.remade.{edited, modules, own}
+use pkg.report.verifies
+use pkg.{program, wasmtime}
+use std.fs.FsRead
+use std.testing.{assert, assert_equal, skip}
+use std.time.minutes
+
+let RELEASE: List[string] = ["--release", "--format", "wasm"]
+
+# `m1` and `main`, which calls it, as two programs of `programs/remade/release`.
+fn two!(m1: string, main: string) -> List[(string, string)] $ FsRead:
+    [("m1", program!("remade/release/$m1.hd")), ("main", program!("remade/release/$main.hd"))]
+
+# The set is exact, so a body owned for each module shows at any number of them.
+it("owns the edited body alone of 25 modules", timeout=10minutes):
+    let mut at = edited!(RELEASE.clone())
+    cold := at.build!(modules(25))
+    assert(own(&cold.bodies).len() > 21 * 25, "${cold.bodies.len()}")
+    # An intrinsic's body is a placeholder, which no pass is to see.
+    for name in ["store_u32", "load_u32", "grow"]:
+        assert(!cold.bodies.contains(&"std/rt.memory/$name"), name)
+    assert_equal(at.build!(modules(25)).bodies, [])
+    made := at.edit!(modules(25, weight=2))
+    assert_equal((made.bodies, made.decoded), (["m0/run"], []))
+
+# `m1.touch` is never inlined, so the passes of `main` read its summary. While it does
+# not keep its string, it lends it, and `main` passes `xs` without a count. Once it
+# stores the string, `main` must give it a count of its own, though the key of `main`,
+# with the signature of `touch`, is the same. Both write `c.seen` and call nothing, so
+# the inlined body of `main` stays the same, and is the one that is read back.
+it("owns a caller again once its callee keeps what it lent", timeout=5minutes):
+    let mut at = edited!(RELEASE.clone())
+    _ := at.build!(two!("m1_reads", "main"))
+    for (m1, owned, decoded) in [
+        ("m1_keeps", ["m1/touch", "main/main"], ["main/main"]),
+        # The first build's forms serve again.
+        ("m1_reads", [], []),
+        ("m1_keeps", [], []),
+    ]:
+        made := at.edit!(two!(m1, "main"))
+        assert_equal((made.bodies, made.decoded), (owned, decoded), m1)
+
+# `m1.fill` makes the function value of its closure in its own frame, which the passes
+# record as the evidence of the coercion.
+it("owns a body with a function value in its frame once"):
+    let mut at = edited!(RELEASE.clone())
+    m1 := program!("remade/release/m1_frame_value.hd")
+    files := fn(start: usize) -> List[(string, string)]:
+        main := "pub fn main() -> void \$ Console:\n    println(\"\${fill($start)}\")\n"
+        [("m1", m1), ("main", "use pkg.m1.fill\n\n$main")]
+    cold := at.build!(files(1)).bodies
+    assert(cold.contains(&"m1/fill"), debug(&cold))
+    assert_equal(at.edit!(files(2)).bodies, ["main/main"])
+
+# `a` and `b` each inline `m1.scale`. The walk inlines `a` first, and `b` takes the
+# copy that the inliner remembers, whose reads it records as its own.
+it("inlines the bodies again that copied an edited one", timeout=5minutes):
+    let mut at = edited!(RELEASE.clone())
+    cold := at.build!(two!("m1_scale3", "copies")).inlined
+    assert(own(&cold).len() >= 4, debug(&cold))
+    assert_equal(at.build!(two!("m1_scale3", "copies")).inlined, [])
+    assert_equal(at.edit!(two!("m1_scale5", "copies")).inlined, ["main/a", "main/b"])
+    assert_equal(at.edit!(two!("m1_scale3", "copies")).inlined, [])
+
+# `m1.first` and `m1.second` call through `OPS`, a `let` that nothing assigns again, so
+# each folds the call (#3026). Whether it is a constant depends on every body of `m1`,
+# and its value on the init of `m1`: each body that folds records both.
+it("inlines the readers of a binding again that another body assigns", timeout=10minutes):
+    let mut at = edited!(RELEASE.clone())
+    plus := at.build!(two!("ops_plus", "ops_main")).wasm
+    assert_equal(at.build!(two!("ops_plus", "ops_main")).inlined, [])
+    for (m1, again) in [
+        # `reset` starts to assign it: the checked bodies of the readers, the
+        # declarations and the init stay the same.
+        ("ops_swap", true),
+        ("ops_plus", false),
+        # Another value: the init alone changes.
+        ("ops_minus", true),
+    ]:
+        made := at.edit!(two!(m1, "ops_main"))
+        for reader in ["m1/first", "m1/second"]:
+            assert_equal(made.inlined.contains(&reader), again, "$m1: ${debug(&made.inlined)}")
+        assert_equal(made.wasm == plus, !again, m1)
+
+# `main` copies `m1.checked` as it is once simplified (#3034): with `pass` of `guard`
+# copied into it, nothing reads the closure of the condition, which goes. So the copy
+# rests on the body of `guard` too, which the copy of `checked` read.
+it("inlines a caller again for an edit below its simplified callee", timeout=5minutes):
+    let mut at = edited!(RELEASE.clone())
+    cold := at.build!(two!("m1_guard_pass", "guarded")).inlined
+    assert(cold.contains(&"main/main"), debug(&cold))
+    for (m1, again) in [
+        ("m1_guard_check", true),
+        ("m1_guard_pass", false),
+        ("m1_guard_check", false),
+    ]:
+        inlined := at.edit!(two!(m1, "guarded")).inlined
+        assert_equal(inlined.contains(&"main/main"), again, "$m1: ${debug(&inlined)}")
+
+# What a call of each body does is kept with what each callee does
+# (`pkg.program.summaries`). For each module more a build after an edit reads one body
+# more, the `run` that `main` takes in: the keys of the inlined bodies hold what every
+# call below them does, and each of a module's 21 bodies was read again to find it.
+it("reads the edited body alone to learn what calls do", timeout=10minutes):
+    if verifies():
+        skip("this hd makes each stored body again")
+    let mut read: List[usize] = []
+    for k in [5usize, 25]:
+        let mut at = edited!(RELEASE.clone(), name="of-$k")
+        _ := at.build!(modules(k))
+        made := at.edit!(modules(k, weight=2))
+        assert_equal(made.count("miss effects"), 1, "$k modules")
+        read.push(made.count("bodies_decoded"))
+    assert_equal(read[1], read[0] + 20)
+
+# Without the direct calls a later walk reaches the callbacks, when `StringBuilder.push`
+# has a summary that lends. It forwards no counted pointer, so the summary cannot change
+# how they are inlined (#3342).
+it("does not inline callbacks again that lose their direct calls", timeout=5minutes):
+    # The helper, the indirect and the direct call are there for each callback.
+    parts := program!("remade/declarations/callbacks.hd")
+        .replace("\r\n", "\n")
+        .split("# ---\n")
+        .collect::[List[string]]()
+    assert_equal(parts.len(), 5)
+    for count in [1usize, 10]:
+        each := fn(part: usize, first: usize) -> string:
+            [for i in first..count + 1 => parts[part].replace("N", i.to_string())].join("")
+        less := parts[0] + each(1, 0) + parts[2] + each(3, 1)
+        let mut at = edited!(RELEASE.clone(), name="of-$count")
+        _ := at.build!([("main", less + each(4, 1))])
+        made := at.edit!([("main", less)]).own_bodies()
+        assert_equal(made, ["main/main"], "$count callbacks")
+
+# Another body's use alone changes: neither `score` nor its caller has another checked
+# hash, and the number of uses is what a stored form is to look at again (#3179).
+it("gives no bonus to a sole caller that is not alone any more", timeout=10minutes):
+    wasmtime()
+    args := ["--release", "--engine", "wasmtime", "--format", "wasm"]
+    one := program!("../../../../hd_driver/tests/cases/inline/sole-loop-caller.hd")
+    kept := fn(bodies: &List[string]) -> bool: bodies.contains(&"main/score")
+    for (name, from, to) in [
+        ("exported", "fn score(", "pub fn score("),
+        ("recursive", "return total", "return score(data, path)"),
+    ]:
+        assert(one.contains(from), from)
+        bodies := edited!(args.clone(), name=name).build!([("main", one.replace(from, to))]).bodies
+        assert(kept(&bodies), "$name: ${debug(&bodies)}")
+    other := "\nfn other(data: &List[List[i32]], path: &List[(usize, usize)]) -> i32:\n    "
+    value := "let f: fn(&List[List[i32]], &List[(usize, usize)]) -> i32 = score\n    f(data, path)"
+    for (name, second) in [("call", "score(data, path)"), ("value", value)]:
+        let mut at = edited!(args.clone(), name=name)
+        first := at.build!([("main", "$one${other}0\n")])
+        assert(!kept(&first.bodies), "$name: ${debug(&first.bodies)}")
+        made := at.edit!([("main", "$one$other$second\n")])
+        assert(made.inlined.contains(&"main/main"), "$name: ${debug(&made.inlined)}")
+        assert(made.wasm != first.wasm, name)

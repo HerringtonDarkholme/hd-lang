@@ -6,7 +6,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "invoke[fn(i32) -> i32 $ Console, i32, i32, {open row}]" (func $"invoke[fn(i32) -> i32 $ Console, i32, i32, {open row}]" (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 11 funcref))
+  (import "fixture" "table0" (table $table0 12 funcref))
   (func $inferred#1 (param $env i32) (param $t0 i32) (param $t1 i32) (param $ctx i32) (result i32)
     ;; 15 |     invoke(Fn::call, logged, +15)
     local.get $ctx
@@ -50,8 +50,8 @@
   (func $inferred (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t0 i32)
     ;; 15 |     invoke(Fn::call, logged, +15)
     block
-      i32.const 492 ;; &vtable[inferred#1]
-      i32.const 504 ;; &vtable[logged#adapter]
+      i32.const 504 ;; &vtable[inferred#1]
+      i32.const 516 ;; &vtable[logged#adapter]
       i32.const 15
       i32.const 1
       i32.const 0

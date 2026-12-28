@@ -68,6 +68,81 @@ it("does linear work on calls and vectors", timeout=10minutes):
         ]
     )
 
+# A chain of tests of one integer branches once, and a match whose arms are
+# constants is computed from its tag, in work linear in the cases (#2912, #3024).
+it("does linear work on equality chains and constant matches", timeout=15minutes):
+    unix()
+    linear!(
+        [
+            shape("match-on-literals", literal_match, 50),
+            shape("if-chains", if_chains, 50),
+            shape("runs-of-returns", return_runs, 50),
+            shape("constant-matches", constant_matches, 50),
+        ],
+    )
+
+# A borrow for one call finds the store of its local from the body's uses
+# (#2686), and a repeated call asks for its callee once (#3345).
+it("does linear work on repeated borrows and calls", timeout=10minutes):
+    unix()
+    calls := program!("stage_work/repeated_trait_call.hd")
+    linear!(
+        [
+            shape("borrowed-elements", borrowed_elements, 100, .Some(fn(n): 7 * n)),
+            shape(
+                "repeated-trait-call",
+                fn(n): calls.replace("    # calls\n", "    t = t + s.m()\n".repeat(n)),
+                100,
+                .Some(fn(n): n)
+            )
+        ]
+    )
+
+# Each inliner job makes a callee's copy once, however many callers and levels
+# are above it (`selfhost/src/inline/driver_cases.hd` counts them).
+it("does linear work on chains of calls", timeout=15minutes):
+    unix()
+    linear!(
+        [
+            shape("deep-chain", fn(n): chains(1, n, "{next} + 1"), 250),
+            shape("chains", fn(n): chains(n, 20, "{next} + 1"), 25),
+            # A call of a function that only calls another calls the chain's end.
+            shape("forwarders", fn(n): chains(n, 20, "{next}"), 25),
+            # Each level gives `require` a closure, which only the copy calls.
+            shape(
+                "contracts",
+                fn(n): "use std.contract.require\n" + chains(n, 20, "\n    require(\"positive\"):\n        x > 0\n    {next}"),
+                25,
+            ),
+            # Each alias is a type one deeper, of which there are at most 1,000.
+            shape("alias-chain", alias_chain, 100).nested(),
+        ]
+    )
+
+# `width` chains of `depth` functions, each of which has the body `link`, where
+# `{next}` calls the one below, and `main`, which calls the first of each.
+fn chains(width: usize, depth: usize, link: string) -> string:
+    level := fn(chain: usize, at: usize) -> string:
+        next := if at + 1 == depth: "x" else: "g${chain}_${at + 1}(x)"
+        "fn g${chain}_$at(x: i32) -> i32: ${link.replace("{next}", next)}\n"
+    chain := fn(k: usize) -> string:
+        each(depth, fn(at): level(k, at))
+    head := "use std.cli.{Args, args}\n"
+    main := MAIN.replace("Console:", "Console + Args:") + "    let x = i32(args().len()) + 1\n"
+    calls := each(width, fn(k): "    x = g${k}_0(x) % 1000 + 1\n")
+    head + each(width, chain) + main + calls + "    println(x)\n"
+
+# `n` generic aliases, each of which names the one before twice.
+fn alias_chain(n: usize) -> string:
+    aliases := each(n, fn(i): "type A${i + 1}[S < Source] = (A$i[S], A$i[S])\n")
+    (
+        "trait Source:\n    type Item\n\ntype A0[S < Source] = S::Item\n"
+        + aliases
+        + "fn id[S < Source](s: S, v: A$n[S]) -> A$n[S]: v\n"
+        + MAIN
+        + "    println(1)\n"
+    )
+
 # Templates that walk a record of `n` fields and fold what they learn of each:
 # a flag that remembers the member before, a scan of each member's facts,
 # unrolled, and lookups through the members' handles.
@@ -257,4 +332,73 @@ fn closures(width: usize, depth: usize) -> string:
         + "${inner}total\n"
         + each(depth, fn(k): "${indent(depth - 1 - k)}nested${depth - 1 - k}()\n")
         + "\n$MAIN    println(run())\n"
+    )
+
+# How deep the chains of tests nest.
+let LEVELS: usize = 20
+
+# A `match` on `n` literals, whose default is the next level's.
+fn literal_match(n: usize) -> string:
+    level := fn(at: usize) -> string:
+        pad := "    ".repeat(2 * at + 1)
+        arms := each(n, fn(k): "$pad    $k => ${k + at}\n")
+        last := if at + 1 == LEVELS: " -1" else: ""
+        "${pad}match x + $at:\n$arms$pad    _ =>$last\n"
+    "fn f(x: i32) -> i32:\n${each(LEVELS, level)}\n$MAIN    println(f(5))\n"
+
+# An `if` / `else if` chain of `n` tests, whose `else` holds the next level's.
+fn if_chains(n: usize) -> string:
+    level := fn(at: usize) -> string:
+        pad := "    ".repeat(at + 1)
+        test := fn(k: usize) -> string:
+            word := if k == 0: "if" else: "else if"
+            "$pad$word y$at == $k:\n$pad    ${k * 3}\n"
+        "${pad}y$at := x - $at\n${each(n, test)}${pad}else:\n"
+    (
+        "fn f(x: i64) -> i64:\n"
+        + each(LEVELS, level)
+        + "    ".repeat(LEVELS + 1)
+        + "-1\n\n$MAIN    println(f(7))\n"
+    )
+
+# `n` tests one after another, each of which returns, below each guard.
+fn return_runs(n: usize) -> string:
+    level := fn(at: usize) -> string:
+        pad := "    ".repeat(at + 1)
+        returns := each(n, fn(k): "$pad    if x == $k:\n$pad        return ${k + at}\n")
+        "${pad}if n > $at:\n$returns"
+    "fn f(x: i32, n: i32) -> i32:\n${each(LEVELS, level)}    0\n\n$MAIN    println(f(9, 3))\n"
+
+# `n` functions that each match 40 variants to a truth, a line and a number,
+# and call the one before: more arms than a `select` takes, one of whose
+# matches keeps its table.
+fn constant_matches(n: usize) -> string:
+    matched := fn(name: string, result: string, arm: fn(usize) -> string) -> string:
+        (
+            "fn $name(t: Tag) -> $result:\n    match t:\n"
+            + each(40, fn(v): "        .V$v => ${arm(v)}\n")
+        )
+    copy := fn(k: usize) -> string:
+        (
+            matched("on$k", "bool", fn(v): "${v % 3 == 0}")
+            + matched("at$k", "i32", fn(v): "${4 * v + 1}")
+            + matched("mod$k", "i32", fn(v): "${v * v % 4}")
+            + "fn all${k + 1}(t: Tag) -> i32:\n    sum := at$k(t) + mod$k(t) + all$k(t)\n"
+            + "    if on$k(t): sum + 1 else: sum\n"
+        )
+    (
+        "use std.cli.{Args, args}\n\nenum Tag:\n"
+        + each(40, fn(v): "    V$v\n")
+        + "fn all0(t: Tag) -> i32: 0\n"
+        + each(n, copy)
+        + MAIN.replace("Console:", "Console + Args:")
+        + "    println(all$n(if args().len() > 1: .V3 else: .V7))\n"
+    )
+
+# `n` calls that each borrow one element of a list of strings.
+fn borrowed_elements(n: usize) -> string:
+    (
+        "fn f(xs: List[string]) -> usize:\n    let mut total: usize = 0\n"
+        + "    total += xs[0].len()\n".repeat(n)
+        + "    total\n\n$MAIN    println(f([\"payload\"]))\n"
     )

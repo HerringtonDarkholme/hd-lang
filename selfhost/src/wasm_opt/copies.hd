@@ -43,6 +43,7 @@ let AROUND: usize = 3
 let CLASSES: usize = 8
 
 ## A function whose calls become copies.
+@derive(Clone)
 pub struct Tiny:
     ## What takes the arguments off the stack, by the copy's locals.
     pub enter: List[Ins] = []
@@ -64,6 +65,7 @@ pub struct Tiny:
     pub counts: List[CountOrigin?] = []
 
 ## The small functions of a program.
+@derive(Clone)
 pub struct Copies:
     ## By callee; empty when no call becomes a copy.
     pub of: List[Tiny?] = []

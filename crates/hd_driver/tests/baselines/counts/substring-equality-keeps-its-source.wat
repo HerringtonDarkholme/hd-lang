@@ -33,7 +33,7 @@
           end
           local.get $t0
           if
-            i32.const 0
+            i32.const 1
             call_indirect $table0 
             unreachable
           end
@@ -98,7 +98,7 @@
           end
           local.get $t0
           if
-            i32.const 1
+            i32.const 2
             call_indirect $table0 
             unreachable
           end
