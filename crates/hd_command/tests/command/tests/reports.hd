@@ -7,6 +7,9 @@ use pkg.checked.{Checked, Package, package}
 use pkg.report.names
 use pkg.{exits, program}
 use std.encoding.json.Json
+use std.fs.{FsRead, FsWrite}
+use std.host.Env
+use std.testing.TestRunner
 use std.time.minutes
 
 let LIB: string = "pub fn double(n: i32) -> i32: n * 2\n"
@@ -157,3 +160,70 @@ it("reports a member that a template in another module starts to need"):
     did := given.check!()
     assert_equal(did.codes(), ["member-not-derivable"], did.reports)
     assert(did.modules.contains(&"main"), debug(&did))
+
+# What the headers of `seen` and `unseen` ask, which hold by what `goods` has:
+# `seen` reaches it. `unseen` has a bound that nothing meets.
+fn goals!() -> Package $ Env + FsRead + FsWrite + TestRunner:
+    package!(
+        [
+            ("src/goals/mod.hd", "pub use pkg.goals.{defs}\n"),
+            ("src/goals/defs.hd", program!("header_goals/defs.hd")),
+            ("src/goods/mod.hd", "pub use pkg.goods.{defs}\n"),
+            ("src/goods/defs.hd", program!("header_goals/prod.hd")),
+            ("src/seen/main.hd", program!("header_goals/with.hd")),
+            ("src/unseen/main.hd", program!("header_goals/without.hd")),
+        ],
+        name="goals",
+    )
+
+it("reports a header's bound that an edit of an implementation breaks"):
+    given := goals!()
+    cold := given.check!()
+    assert_equal(cold.files(), ["src/unseen/main.hd"])
+    assert(cold.headers.len() >= 4, debug(&cold))
+    assert_equal(given.checks_nothing!(), cold.reports)
+    # `goods` has no `Pick[Product] for Receiver` any more.
+    before := given.at.read!("src/goods/defs.hd")
+    after := before.replace("impl Pick[Product]", "impl Pick[i32]")
+        .replace("-> Product:\n        Product { id: self.n }", "-> i32:\n        self.n")
+    assert(after.contains("Pick[i32]") && !after.contains("-> Product"), after)
+    given.at.write!([("src/goods/defs.hd", after)])
+    did := given.check_again!()
+    # No module but that of its trait or its type may have the new one.
+    files := ["src/goods/defs.hd", "src/seen/main.hd", "src/unseen/main.hd"]
+    assert_equal(did.files(), files, did.reports)
+    bound := "unsatisfied-trait-bound"
+    assert_equal(did.codes(), ["nonlocal-impl", bound, bound])
+    assert_equal(did.reports, given.elsewhere!("fresh").check_again!().reports)
+
+it("moves what a header reports with a comment, and checks no header for it"):
+    given := goals!()
+    cold := given.check!()
+    let (line, column) = placed(&cold, "unsatisfied-trait-bound")
+    text := given.at.read!("src/unseen/main.hd")
+    given.at.write!([("src/unseen/main.hd", "# note\n" + text)])
+    did := given.check_again!()
+    assert_equal(placed(&did, "unsatisfied-trait-bound"), (line + 1, column))
+    assert(did.headers.is_empty(), debug(&did))
+    assert_equal(did.reports, given.elsewhere!("fresh").check_again!().reports)
+
+# A module that does not parse is checked without its broken items, and leaves no
+# entry (#310, `grammar.recovery.item`): a broken `second` has no header to report,
+# and a broken line before it leaves its header there.
+it("reports a header again next to an item that does not parse, and not its own"):
+    given := goals!()
+    _ := given.check!()
+    text := given.at.read!("src/unseen/main.hd")
+    for (name, broken, said) in [
+        ("body", text.replace("    1\n", "    1 +\n"), [("syntax-error", 5, 1)]),
+        ("line", "// note\n" + text, [("syntax-error", 1, 1), ("unsatisfied-trait-bound", 4, 18)]),
+    ]:
+        given.at.write!([("src/unseen/main.hd", broken)])
+        did := given.check_again!()
+        found := [for (row, code) in did.rows().iter().zip(did.codes()) => (
+            code,
+            number(row, "line"),
+            number(row, "column"),
+        )]
+        assert_equal(found, said, did.reports)
+        assert_equal(did.reports, given.elsewhere!(name).check_again!().reports)

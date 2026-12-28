@@ -1,4 +1,4 @@
-use pkg.lib.defs.{Pick, Receiver, Tag}
+use pkg.goals.defs.{Pick, Receiver, Tag}
 
 pub struct Product:
     pub id: i32

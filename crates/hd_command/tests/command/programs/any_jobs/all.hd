@@ -1,0 +1,8 @@
+use pkg.generics
+use pkg.records
+use pkg.rows
+
+pub fn main() -> void $ Console:
+    generics.main()
+    records.main()
+    rows.main()

@@ -96,6 +96,8 @@ pub let DEPFILES: u16 = 3
 pub let LINK: u16 = 5
 pub let LINT: u16 = 7
 pub let USES: u16 = 10
+## Not a kind, but an entry of any.
+pub let ANY: u16 = 0xFFFF
 
 # The number that the `len` bytes at `at` hold, the lowest first.
 fn number(bytes: &List[u8], at: usize, len: usize) -> usize:
@@ -104,14 +106,14 @@ fn number(bytes: &List[u8], at: usize, len: usize) -> usize:
         n = n << 8 | usize(bytes[at + len - 1 - k])
     n
 
-# Where the entries of the kind `kind` in the pack `bytes` start and end.
+# Where the entries of the kind `kind`, or of any, in the pack `bytes` start and end.
 fn frames(bytes: &List[u8], kind: u16) -> List[(usize, usize)]:
     let mut found: List[(usize, usize)] = []
     let at: usize = 0
     # Its entries lie one after another, and its footer has another mark.
     while at + 64 <= bytes.len() && bytes.slice(at, at + 4) == "HDCE".to_utf8():
         end := at + 64 + number(bytes, at + 40, 8)
-        if number(bytes, at + 4, 2) == usize(kind):
+        if kind == ANY || number(bytes, at + 4, 2) == usize(kind):
             found.push((at, end))
         at = end
     found
@@ -170,7 +172,9 @@ impl Kept:
                     .Err(why) => panic("$pack: $why")
                 _ := self.packs.insert(pack)
                 for (at, end) in frames(&bytes, kind):
-                    key := bytes.slice(at + 8, at + 24).map(fn(b): b.to_radix(16)).join(" ")
+                    # Its kind, and its key among those of the kind.
+                    named := [bytes[at + 4], bytes.slice(at + 8, at + 24)...]
+                    key := named.map(fn(b): b.to_radix(16)).join(" ")
                     self.entries[key] = bytes.slice(at, end)
 
     ## The packs that these entries are from, and no entry.
