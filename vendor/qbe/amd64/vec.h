@@ -10,20 +10,20 @@
  * immediate: a byte, NI for none, II for the instruction's own
  * opcode 2 and extension: of a shift by an immediate, "0F op2 /ext ib"
  */
-#define RR2(op, name, opc)  ROW(op, name, FArg2, P66, 1, opc, 0, 0, NI)
-#define RR38(op, name, opc) ROW(op, name, FArg2, P66, 2, opc, 0, 0, NI)
-#define R1(op, name, opc)   ROW(op, name, FArg1, P66, 2, opc, 0, 0, NI)
+#define RR2(op, name, opc)  ROW(op, name, VArg2, P66, 1, opc, 0, 0, NI)
+#define RR38(op, name, opc) ROW(op, name, VArg2, P66, 2, opc, 0, 0, NI)
+#define R1(op, name, opc)   ROW(op, name, VArg1, P66, 2, opc, 0, 0, NI)
 #define RSH(op, name, opc, opc2, ext) \
-	ROW(op, name, FShift, P66, 1, opc, opc2, ext, NI)
+	ROW(op, name, VShift, P66, 1, opc, opc2, ext, NI)
 #define RFP(op, name, opc) \
-	ROW(op##32, name, FArg2, PS, 1, opc, 0, 0, NI) \
-	ROW(op##64, name, FArg2, PD, 1, opc, 0, 0, NI)
+	ROW(op##32, name, VArg2, PS, 1, opc, 0, 0, NI) \
+	ROW(op##64, name, VArg2, PD, 1, opc, 0, 0, NI)
 #define RCMP(op, cc) \
-	ROW(op##32, "cmp", FArg2, PS, 1, 0xC2, 0, 0, cc) \
-	ROW(op##64, "cmp", FArg2, PD, 1, 0xC2, 0, 0, cc)
+	ROW(op##32, "cmp", VArg2, PS, 1, 0xC2, 0, 0, cc) \
+	ROW(op##64, "cmp", VArg2, PD, 1, 0xC2, 0, 0, cc)
 #define RRND(op, mode) \
-	ROW(op##32, "round", FArg1, PS, 3, 0x08, 0, 0, mode) \
-	ROW(op##64, "round", FArg1, PD, 3, 0x09, 0, 0, mode)
+	ROW(op##32, "round", VArg1, PS, 3, 0x08, 0, 0, mode) \
+	ROW(op##64, "round", VArg1, PD, 3, 0x09, 0, 0, mode)
 
 RR2(vand, "pand", 0xDB)
 RR2(vor, "por", 0xEB)
@@ -107,56 +107,56 @@ R1(vextls32, "pmovsxdq", 0x25)
 R1(vextlu8, "pmovzxbw", 0x30)
 R1(vextlu16, "pmovzxwd", 0x33)
 R1(vextlu32, "pmovzxdq", 0x35)
-ROW(xpalignr, "palignr", FArg2, P66, 3, 0x0F, 0, 0, II)
-ROW(xpblendw, "pblendw", FArg2, P66, 3, 0x0E, 0, 0, II)
-ROW(xshufps, "shufps", FArg2, P0, 1, 0xC6, 0, 0, II)
-ROW(xpshufd, "pshufd", FArg1, P66, 1, 0x70, 0, 0, II)
-ROW(xpshuflw, "pshuflw", FArg1, PF2, 1, 0x70, 0, 0, II)
-ROW(xpshufhw, "pshufhw", FArg1, PF3, 1, 0x70, 0, 0, II)
-ROW(xpsrldq, "psrldq", FBytes, P66, 1, 0, 0x73, 3, II)
-ROW(xpslldq, "pslldq", FBytes, P66, 1, 0, 0x73, 7, II)
+ROW(xpalignr, "palignr", VArg2, P66, 3, 0x0F, 0, 0, II)
+ROW(xpblendw, "pblendw", VArg2, P66, 3, 0x0E, 0, 0, II)
+ROW(xshufps, "shufps", VArg2, P0, 1, 0xC6, 0, 0, II)
+ROW(xpshufd, "pshufd", VArg1, P66, 1, 0x70, 0, 0, II)
+ROW(xpshuflw, "pshuflw", VArg1, PF2, 1, 0x70, 0, 0, II)
+ROW(xpshufhw, "pshufhw", VArg1, PF3, 1, 0x70, 0, 0, II)
+ROW(xpsrldq, "psrldq", VBytes, P66, 1, 0, 0x73, 3, II)
+ROW(xpslldq, "pslldq", VBytes, P66, 1, 0, 0x73, 7, II)
 
-ROW(xmovd, "movd", FFromG, P66, 1, 0x6E, 0, 0, NI)
-ROW(xmovq, "movq", FFromG, P66, 1, 0x6E, 0, 0, NI)
-ROW(vins8, "pinsrb", FInsG, P66, 3, 0x20, 0, 0, II)
-ROW(vins16, "pinsrw", FInsG, P66, 1, 0xC4, 0, 0, II)
-ROW(vins32, "pinsrd", FInsG, P66, 3, 0x22, 0, 0, II)
-ROW(vins64, "pinsrq", FInsG, P66, 3, 0x22, 0, 0, II)
-ROW(vinss, "insertps", FArg2, P66, 3, 0x21, 0, 0, II) /* the lane in 5:4 */
-ROW(vget8u, "pextrb", FToRm, P66, 3, 0x14, 0, 0, II)
-ROW(vget16u, "pextrw", FToG, P66, 1, 0xC5, 0, 0, II)
-ROW(vget32, "pextrd", FToRm, P66, 3, 0x16, 0, 0, II) /* lane 0 is movd */
-ROW(vget64, "pextrq", FToRm, P66, 3, 0x16, 0, 0, II) /* lane 0 is movq */
-ROW(vmask8, "pmovmskb", FToG, P66, 1, 0xD7, 0, 0, NI)
-ROW(vmask32, "movmskps", FToG, P0, 1, 0x50, 0, 0, NI)
-ROW(vmask64, "movmskpd", FToG, P66, 1, 0x50, 0, 0, NI)
+ROW(xmovd, "movd", VFromG, P66, 1, 0x6E, 0, 0, NI)
+ROW(xmovq, "movq", VFromG, P66, 1, 0x6E, 0, 0, NI)
+ROW(vins8, "pinsrb", VInsG, P66, 3, 0x20, 0, 0, II)
+ROW(vins16, "pinsrw", VInsG, P66, 1, 0xC4, 0, 0, II)
+ROW(vins32, "pinsrd", VInsG, P66, 3, 0x22, 0, 0, II)
+ROW(vins64, "pinsrq", VInsG, P66, 3, 0x22, 0, 0, II)
+ROW(vinss, "insertps", VArg2, P66, 3, 0x21, 0, 0, II) /* the lane in 5:4 */
+ROW(vget8u, "pextrb", VToRm, P66, 3, 0x14, 0, 0, II)
+ROW(vget16u, "pextrw", VToG, P66, 1, 0xC5, 0, 0, II)
+ROW(vget32, "pextrd", VToRm, P66, 3, 0x16, 0, 0, II) /* lane 0 is movd */
+ROW(vget64, "pextrq", VToRm, P66, 3, 0x16, 0, 0, II) /* lane 0 is movq */
+ROW(vmask8, "pmovmskb", VToG, P66, 1, 0xD7, 0, 0, NI)
+ROW(vmask32, "movmskps", VToG, P0, 1, 0x50, 0, 0, NI)
+ROW(vmask64, "movmskpd", VToG, P66, 1, 0x50, 0, 0, NI)
 
 RFP(vfadd, "add", 0x58)
 RFP(vfsub, "sub", 0x5C)
 RFP(vfmul, "mul", 0x59)
 RFP(vfdiv, "div", 0x5E)
-ROW(xminps, "min", FArg2, PS, 1, 0x5D, 0, 0, NI)
-ROW(xminpd, "min", FArg2, PD, 1, 0x5D, 0, 0, NI)
-ROW(xmaxps, "max", FArg2, PS, 1, 0x5F, 0, 0, NI)
-ROW(xmaxpd, "max", FArg2, PD, 1, 0x5F, 0, 0, NI)
-ROW(vfsqrt32, "sqrt", FArg1, PS, 1, 0x51, 0, 0, NI)
-ROW(vfsqrt64, "sqrt", FArg1, PD, 1, 0x51, 0, 0, NI)
+ROW(xminps, "min", VArg2, PS, 1, 0x5D, 0, 0, NI)
+ROW(xminpd, "min", VArg2, PD, 1, 0x5D, 0, 0, NI)
+ROW(xmaxps, "max", VArg2, PS, 1, 0x5F, 0, 0, NI)
+ROW(xmaxpd, "max", VArg2, PD, 1, 0x5F, 0, 0, NI)
+ROW(vfsqrt32, "sqrt", VArg1, PS, 1, 0x51, 0, 0, NI)
+ROW(vfsqrt64, "sqrt", VArg1, PD, 1, 0x51, 0, 0, NI)
 RCMP(vfeq, 0)
 RCMP(vfne, 4)
 RCMP(vflt, 1)
 RCMP(vfle, 2)
-ROW(xcmpunordps, "cmp", FArg2, PS, 1, 0xC2, 0, 0, 3)
-ROW(xcmpunordpd, "cmp", FArg2, PD, 1, 0xC2, 0, 0, 3)
+ROW(xcmpunordps, "cmp", VArg2, PS, 1, 0xC2, 0, 0, 3)
+ROW(xcmpunordpd, "cmp", VArg2, PD, 1, 0xC2, 0, 0, 3)
 RRND(vfrint, 8)
 RRND(vffloor, 9)
 RRND(vfceil, 10)
 RRND(vftrunc, 11)
-ROW(vswtofs, "cvtdq2ps", FArg1, P0, 1, 0x5B, 0, 0, NI)
-ROW(vswtofd, "cvtdq2pd", FArg1, PF3, 1, 0xE6, 0, 0, NI)
-ROW(xcvttps2dq, "cvttps2dq", FArg1, PF3, 1, 0x5B, 0, 0, NI)
-ROW(xcvttpd2dq, "cvttpd2dq", FArg1, P66, 1, 0xE6, 0, 0, NI)
-ROW(vexts, "cvtps2pd", FArg1, P0, 1, 0x5A, 0, 0, NI)
-ROW(vtruncd, "cvtpd2ps", FArg1, P66, 1, 0x5A, 0, 0, NI)
+ROW(vswtofs, "cvtdq2ps", VArg1, P0, 1, 0x5B, 0, 0, NI)
+ROW(vswtofd, "cvtdq2pd", VArg1, PF3, 1, 0xE6, 0, 0, NI)
+ROW(xcvttps2dq, "cvttps2dq", VArg1, PF3, 1, 0x5B, 0, 0, NI)
+ROW(xcvttpd2dq, "cvttpd2dq", VArg1, P66, 1, 0xE6, 0, 0, NI)
+ROW(vexts, "cvtps2pd", VArg1, P0, 1, 0x5A, 0, 0, NI)
+ROW(vtruncd, "cvtpd2ps", VArg1, P66, 1, 0x5A, 0, 0, NI)
 
 #undef RR2
 #undef RR38

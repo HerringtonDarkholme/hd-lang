@@ -1,15 +1,28 @@
 #include <assert.h>
+#include <ctype.h>
 #include <inttypes.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "qbe.h"
+
 #define MAKESURE(what, x) typedef char make_sure_##what[(x)?1:-1]
 #define die(...) die_(__FILE__, __VA_ARGS__)
 
+/* The library compiles functions on several threads at once
+ * (lib.c), so every mutable global belongs to one thread. */
+#if defined(__ELF__) && defined(__GNUC__)
+	/* no call to __tls_get_addr() in position independent code */
+	#define THREAD _Thread_local __attribute__((tls_model("initial-exec")))
+#else
+	#define THREAD _Thread_local
+#endif
+
 typedef unsigned char uchar;
 typedef unsigned short ushort;
+typedef signed char schar;
 typedef unsigned int uint;
 typedef unsigned long ulong;
 typedef unsigned long long bits;
@@ -25,6 +38,7 @@ typedef struct Sym Sym;
 typedef struct Num Num;
 typedef struct Alias Alias;
 typedef struct Tmp Tmp;
+typedef struct Seg Seg;
 typedef struct Con Con;
 typedef struct Addr Mem;
 typedef struct Fn Fn;
@@ -57,7 +71,9 @@ struct Target {
 	bits (*retregs)(Ref, int[2]);
 	bits (*argregs)(Ref, int[2]);
 	int (*memargs)(int);
-	void (*legal)(Fn *); /* expand what isel does not take */
+	int (*legal)(Fn *); /* expand what isel does not take, if any */
+	int (*tied)(int); /* 1: the result takes the register of an
+	                   * argument, 2: of the first; can be 0 */
 	void (*abi0)(Fn *);
 	void (*abi1)(Fn *);
 	void (*isel)(Fn *);
@@ -66,6 +82,7 @@ struct Target {
 	char asloc[4];
 	char assym[4];
 	uint cansel:1;
+	uint obj:1; /* writes machine code */
 };
 
 #define BIT(n) ((bits)1 << (n))
@@ -269,6 +286,7 @@ struct Blk {
 
 	uint id;
 	uint visit;
+	uint walk; /* the last walk that came here */
 
 	Blk *idom;
 	Blk *dom, *dlink;
@@ -279,9 +297,22 @@ struct Blk {
 	Blk **pred;
 	uint npred;
 	BSet in[1], out[1], gen[1];
+	uint in_lo, in_hi;   /* words of in that can be nonzero */
+	uint out_lo, out_hi; /* ditto, out */
+	int *livein_t;       /* temporaries in registers at the start */
+	int *liveout_t;      /* ditto, at the end */
+	int nlivein_t;
+	int nliveout_t;
+	bits livein_r;       /* registers live at the start */
+	bits liveout_r;      /* ditto, at the end */
+	int chunk;           /* color.c: first chunk, ranges, */
+	uint seg0, seg1;     /* and the ranges of phis and livein_t */
+	int *phiseg, *inseg;
 	int nlive[2];
 	int loop;
 	char cold; /* seldom runs: laid out last */
+	char hascall;
+	char loopcall;       /* header of a loop with a call */
 	char *name;
 };
 
@@ -305,6 +336,7 @@ struct Sym {
 		SThr  = 1, /* local-exec TLS */
 		SExt  = 2, /* GOT/PLT access */
 		SExtThr = SExt|SThr, /* initial-exec TLS */
+		SPool = 4, /* constant id of stashbits() */
 	} type;
 	uint32_t id;
 };
@@ -343,34 +375,51 @@ struct Alias {
 	Alias *slot;
 };
 
+/* where a temporary stays in a register within a block, see color.c */
+struct Seg {
+	int lo, hi;  /* first and last point */
+	int t;
+	int reg;     /* the register to aim for, or -1 */
+	uint blk;
+	int web;
+	int next;    /* in the web; in rega(), of the same temporary */
+	int aff;
+	uint heat, cost;
+	bits free;
+	char soft;   /* the last point only keeps it apart from a result */
+};
+
 struct Tmp {
-	char wide; /* hd: holds a zero-extended w, spilled as l */
-	char *name;
+	/* what filluse() writes comes first, in one cache line */
 	Ins *def;
 	Use *use;
 	uint ndef, nuse;
 	uint bid; /* id of a defining block */
-	uint cost;
-	int slot; /* -1 for unset */
+	int phi;
 	short cls;
+	char wide; /* hd: holds a zero-extended w, spilled as l */
+	uchar width; /* enum Width, how much of cls is not zeros or signs */
+	int visit;
+	int slot; /* -1 for unset */
+	uint cost;
+	uint gcmbid;
+	char *name;
 	struct {
 		int r;  /* register or -1 */
 		int w;  /* weight */
 		bits m; /* avoid these registers */
 	} hint;
-	int phi;
 	Alias alias;
-	enum {
-		WFull,
-		Wsb, /* must match Oload/Oext order */
-		Wub,
-		Wsh,
-		Wuh,
-		Wsw,
-		Wuw
-	} width;
-	int visit;
-	uint gcmbid;
+};
+
+enum Width {
+	WFull,
+	Wsb, /* must match Oload/Oext order */
+	Wub,
+	Wsh,
+	Wuh,
+	Wsw,
+	Wuw
 };
 
 struct Con {
@@ -423,10 +472,12 @@ struct Fn {
 	int ncon;
 	int nmem;
 	uint nblk;
+	uint nwalk; /* walks of reachesnotvia() */
 	int retty; /* index in typ[], -1 if no aggregate return */
 	Ref retr;
 	Blk **rpo;
 	bits reg;
+	Seg *seg;
 	int slot;
 	int salign;
 	char vararg;
@@ -485,9 +536,14 @@ struct Dat {
 	char isstr;
 };
 
-/* main.c */
-extern Target T;
+/* lib.c */
+extern THREAD Target T;
+extern THREAD int objmode; /* write an object, not assembly */
 extern char debug['Z'+1];
+extern Target *targets[];
+void compile(Fn *, FILE *);
+void die_(char *, char *, ...) __attribute__((noreturn));
+void err(char *, ...) __attribute__((noreturn));
 
 /* util.c */
 typedef enum {
@@ -495,16 +551,46 @@ typedef enum {
 	PFn, /* discarded after processing the function */
 } Pool;
 
-extern Typ *typ;
-extern Ins insb[NIns], *curi;
+typedef struct Vec Vec;
+struct Vec {
+	ulong mag;
+	Pool pool;
+	size_t esz;
+	ulong cap;
+	union {
+		long long ll;
+		long double ld;
+		void *ptr;
+	} align[];
+};
+
+enum {
+	VMag = 0xcabba9e,
+};
+
+extern THREAD Typ *typ;
+extern THREAD Ins *insb, *curi; /* insb[NIns] */
 uint32_t hash(char *);
-void die_(char *, char *, ...) __attribute__((noreturn));
 void *emalloc(size_t);
 void *alloc(size_t);
 void freeall(void);
+void utilreset(void);
 void *vnew(ulong, size_t, Pool);
 void vfree(void *);
-void vgrow(void *, ulong);
+void vgrow_slow(void *, ulong);
+static inline void
+vgrow(void *vp, ulong len)
+{
+	Vec *v;
+
+	/* the pointer has another type, and this is inlined */
+	memcpy(&v, vp, sizeof v);
+	v--;
+	assert(v + 1 && v->mag == VMag);
+	if (v->cap >= len)
+		return;
+	vgrow_slow(vp, len);
+}
 void addins(Ins **, uint *, Ins *);
 void addbins(Ins **, uint *, Blk *);
 char *strf(Pool, char *, ...);
@@ -521,7 +607,14 @@ Ins *icpy(Ins *, Ins *, ulong);
 int cmpop(int);
 int cmpwlneg(int);
 int clsmerge(short *, short);
-int phicls(int, Tmp *);
+int phicls_slow(int, Tmp *);
+static inline int
+phicls(int t, Tmp *tmp)
+{
+	if (!tmp[t].phi)
+		return t;
+	return phicls_slow(t, tmp);
+}
 uint phiargn(Phi *, Blk *);
 Ref phiarg(Phi *, Blk *);
 Ref newtmp(char *, int, Fn *);
@@ -537,16 +630,157 @@ void salloc(Ref, Ref, Fn *);
 void dumpts(BSet *, Tmp *, FILE *);
 void runmatch(uchar *, Num *, Ref, Ref *);
 void bsinit(BSet *, uint);
-void bszero(BSet *);
-uint bscount(BSet *);
-void bsset(BSet *, uint);
-void bsclr(BSet *, uint);
-void bscopy(BSet *, BSet *);
-void bsunion(BSet *, BSet *);
-void bsinter(BSet *, BSet *);
-void bsdiff(BSet *, BSet *);
-int bsequal(BSet *, BSet *);
-int bsiter(BSet *, int *);
+MAKESURE(NBit_is_64, NBit == 64);
+
+static inline uint
+bs_popcnt(bits b)
+{
+#if (defined(__GNUC__) || defined(__clang__)) && \
+	(defined(__POPCNT__) || defined(__aarch64__) || defined(_M_ARM64))
+	return (uint)__builtin_popcountll(b);
+#else
+	b -= (b >> 1) & 0x5555555555555555ULL;
+	b = (b & 0x3333333333333333ULL) + ((b >> 2) & 0x3333333333333333ULL);
+	b = (b + (b >> 4)) & 0x0f0f0f0f0f0f0f0fULL;
+	return (uint)((b * 0x0101010101010101ULL) >> 56);
+#endif
+}
+
+static inline int
+bs_firstbit(bits b)
+{
+#if defined(__GNUC__) || defined(__clang__)
+	/* bsiter only calls bs_firstbit on a nonzero word. */
+	return __builtin_ctzll(b);
+#else
+	int n = 0;
+	if (!(b & 0xffffffff)) {
+		n += 32;
+		b >>= 32;
+	}
+	if (!(b & 0xffff)) {
+		n += 16;
+		b >>= 16;
+	}
+	if (!(b & 0xff)) {
+		n += 8;
+		b >>= 8;
+	}
+	if (!(b & 0xf)) {
+		n += 4;
+		b >>= 4;
+	}
+	n += (char[16]){4,0,1,0,2,0,1,0,3,0,1,0,2,0,1,0}[b & 0xf];
+	return n;
+#endif
+}
+
+static inline uint
+bsmax(BSet *bs)
+{
+	return bs->nt * NBit;
+}
+
+static inline void
+bszero(BSet *bs)
+{
+	if (bs->nt)
+		memset(bs->t, 0, bs->nt * sizeof bs->t[0]);
+}
+
+static inline uint
+bscount(BSet *bs)
+{
+	uint i, n = 0;
+	for (i = 0; i < bs->nt; i++)
+		n += bs_popcnt(bs->t[i]);
+	return n;
+}
+
+static inline void
+bsset(BSet *bs, uint elt)
+{
+	assert(elt < bsmax(bs));
+	bs->t[elt/NBit] |= BIT(elt%NBit);
+}
+
+static inline void
+bsclr(BSet *bs, uint elt)
+{
+	assert(elt < bsmax(bs));
+	bs->t[elt/NBit] &= ~BIT(elt%NBit);
+}
+
+static inline void
+bscopy(BSet *a, BSet *b)
+{
+	assert(a->nt == b->nt);
+	if (a->nt && a->t != b->t)
+		memmove(a->t, b->t, a->nt * sizeof a->t[0]);
+}
+
+static inline void
+bsunion(BSet *a, BSet *b)
+{
+	uint i;
+	assert(a->nt == b->nt);
+	for (i = 0; i < a->nt; i++)
+		a->t[i] |= b->t[i];
+}
+
+static inline void
+bsinter(BSet *a, BSet *b)
+{
+	uint i;
+	assert(a->nt == b->nt);
+	for (i = 0; i < a->nt; i++)
+		a->t[i] &= b->t[i];
+}
+
+static inline void
+bsdiff(BSet *a, BSet *b)
+{
+	uint i;
+	assert(a->nt == b->nt);
+	for (i = 0; i < a->nt; i++)
+		a->t[i] &= ~b->t[i];
+}
+
+static inline int
+bsequal(BSet *a, BSet *b)
+{
+	assert(a->nt == b->nt);
+	return !a->nt || !memcmp(a->t, b->t, a->nt * sizeof a->t[0]);
+}
+
+/* iterates on a bitset:
+ *   for (i=0; bsiter(set, &i); i++)
+ *       use(i);
+ */
+static inline int
+bsiter(BSet *bs, int *elt)
+{
+	bits b;
+	uint t, i;
+
+	i = *elt;
+	t = i / NBit;
+	if (t >= bs->nt)
+		return 0;
+	b = bs->t[t];
+	b &= ~(BIT(i % NBit) - 1);
+	while (!b) {
+		++t;
+		while (t < bs->nt && bs->nt - t >= 4 &&
+		       !(bs->t[t] | bs->t[t+1] | bs->t[t+2] | bs->t[t+3]))
+			t += 4;
+		if (t >= bs->nt)
+			return 0;
+		b = bs->t[t];
+	}
+	*elt = NBit * t + bs_firstbit(b);
+	return 1;
+}
 
 static inline int
 bshas(BSet *bs, uint elt)
@@ -557,10 +791,11 @@ bshas(BSet *bs, uint elt)
 
 /* parse.c */
 extern Op optab[NOp];
-void parse(FILE *, char *, void (char *), void (Dat *), void (Fn *));
+void parse(char *, char *, void (char *), void (Dat *), void (Fn *));
 void printfn(Fn *, FILE *);
 void printref(Ref, Fn *, FILE *);
-void err(char *, ...) __attribute__((noreturn));
+int parsepos(char **);
+void parsefree(void);
 
 /* abi.c */
 void elimsb(Fn *);
@@ -578,14 +813,13 @@ void filldepth(Fn *);
 Blk *lca(Blk *, Blk *);
 void fillloop(Fn *);
 void simpljmp(Fn *);
-int reaches(Fn *, Blk *, Blk *);
 int reachesnotvia(Fn *, Blk *, Blk *, Blk *);
 int ifgraph(Blk *, Blk **, Blk **, Blk **);
 void simplcfg(Fn *);
 
 /* mem.c */
-void promote(Fn *);
-void coalesce(Fn *);
+int promote(Fn *);
+int coalesce(Fn *);
 
 /* alias.c */
 void fillalias(Fn *);
@@ -596,16 +830,16 @@ int escapes(Ref, Fn *);
 /* load.c */
 int loadsz(Ins *);
 int storesz(Ins *);
-void loadopt(Fn *);
+int loadopt(Fn *);
 
 /* ssa.c */
 void adduse(Tmp *, int, Blk *, ...);
 void filluse(Fn *);
-void ssa(Fn *);
+int ssa(Fn *);
 void ssacheck(Fn *);
 
 /* copy.c */
-void narrowpars(Fn *fn);
+int narrowpars(Fn *fn);
 Ref copyref(Fn *, Blk *, Ins *);
 Ref phicopyref(Fn *, Blk *, Phi *);
 
@@ -614,7 +848,7 @@ int foldint(Con *, int, int, Con *, Con *);
 Ref foldref(Fn *, Ins *);
 
 /* gvn.c */
-extern Ref con01[2];  /* 0 and 1 */
+extern THREAD Ref con01[2];  /* 0 and 1 */
 int zeroval(Fn *, Blk *, Ref, int, int *);
 void gvn(Fn *);
 
@@ -623,11 +857,11 @@ int pinned(Ins *);
 void gcm(Fn *);
 
 /* hd.c */
-void hdopt(Fn *);
+int hdopt(Fn *);
 void hdlayout(Fn *);
 
 /* ifopt.c */
-void ifconvert(Fn *fn);
+int ifconvert(Fn *fn);
 
 /* simpl.c */
 void simpl(Fn *);
@@ -640,6 +874,9 @@ void filllive(Fn *);
 void fillcost(Fn *);
 void spill(Fn *);
 
+/* color.c */
+void color(Fn *);
+
 /* rega.c */
 void rega(Fn *);
 
@@ -650,7 +887,30 @@ void emitdbgfile(char *, FILE *);
 void emitdbgloc(uint, uint, FILE *);
 int stashbits(bits, int);
 int stashvec(bits, bits);
+void objemitfin(void);
+void objemitreset(void);
 void elf_emitfnfin(char *, FILE *);
 void elf_emitfin(FILE *);
 void macho_emitfin(FILE *);
 void pe_emitfin(FILE *);
+
+/* obj.c */
+void objstart(void);
+void objend(QbeObj *);
+void objfree(void);
+void objfnstart(Fn *);
+void objfnend(Fn *);
+void objdat(Dat *);
+void objpool(int, bits, bits, int);
+uint32_t objref(Sym);
+uint32_t objconst(int);
+uchar *codeneed(int);
+void codeput(uchar *);
+void coderel(int, int, uint32_t, int64_t);
+void codejmp(uint);
+void codejcc(int, uint);
+void codelbl(uint);
+void codealign(void);
+
+/* elf.c */
+void elfwrite(QbeObj *, FILE *);

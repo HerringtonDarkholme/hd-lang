@@ -1,4 +1,5 @@
 #include "../all.h"
+#include <stdatomic.h>
 
 typedef struct Amd64Op Amd64Op;
 
@@ -53,15 +54,15 @@ MAKESURE(reg_not_tmp, XMM15 < (int)Tmp0);
 
 /* how a vector operation's instruction takes its operands */
 enum {
-	FNone,  /* not one instruction */
-	FArg2,  /* op src, dst: the result is also the first argument */
-	FArg1,  /* op src, dst */
-	FShift, /* FArg2, by a vector's low 64 bits or by an immediate */
-	FBytes, /* FShift by an immediate only, the instruction's own */
-	FInsG,  /* FArg2 from a general register */
-	FFromG, /* a general register to a vector */
-	FToG,   /* a vector to a general register */
-	FToRm,  /* FToG, the general register encoded as the r/m */
+	VNone,  /* not one instruction */
+	VArg2,  /* op src, dst: the result is also the first argument */
+	VArg1,  /* op src, dst */
+	VShift, /* VArg2, by a vector's low 64 bits or by an immediate */
+	VBytes, /* VShift by an immediate only, the instruction's own */
+	VInsG,  /* VArg2 from a general register */
+	VFromG, /* a general register to a vector */
+	VToG,   /* a vector to a general register */
+	VToRm,  /* VToG, the general register encoded as the r/m */
 };
 
 typedef struct Amd64Vec Amd64Vec;
@@ -102,7 +103,7 @@ void amd64_winabi_abi(Fn *);
 
 /* vec.c */
 extern const Amd64Vec amd64_vec[];
-void amd64_legal(Fn *);
+int amd64_legal(Fn *);
 void amd64_emitvec(Ins, Fn *, FILE *);
 void amd64_emitvcon(Con *, int, FILE *);
 
@@ -110,5 +111,52 @@ void amd64_emitvcon(Con *, int, FILE *);
 void amd64_isel(Fn *);
 
 /* emit.c */
+typedef struct E E;
+struct E {
+	FILE *f;
+	Fn *fn;
+	int fp;
+	uint64_t fsz;
+	int nclob;
+	Ref tmpmem; /* for the instructions made in emit.c */
+	Ref tmpcon;
+};
+int amd64_slot(Ref, E *);
 void amd64_sysv_emitfn(Fn *, FILE *);
 void amd64_winabi_emitfn(Fn *, FILE *);
+
+/* enc.c */
+typedef struct Mn Mn;
+typedef struct TOpd TOpd;
+typedef struct TIns TIns;
+typedef struct Tpl Tpl;
+
+enum {
+	NTOpd = 3,
+	NTIns = 3,
+};
+
+struct TOpd {
+	char arg;  /* 0 1 =  or  $ literal, r register, f %fs:0, ( sum */
+	uchar sz;
+	uchar mem; /* the argument is an address */
+	short lit;
+};
+
+struct TIns {
+	const Mn *mn;
+	uchar sz;  /* by the suffix, 0 if none */
+	uchar nopd;
+	TOpd opd[NTOpd];
+};
+
+struct Tpl {
+	atomic_int n; /* 0 until it is read */
+	TIns ins[NTIns];
+};
+
+void amd64_mktpl(Tpl *, char *, int);
+void amd64_enc(Tpl *, Ins *, E *);
+void amd64_encsym(int, Con *);
+void amd64_encvec(int, int, int, int, int, int, uint32_t, int);
+void amd64_encrip(int, int, int, int, int, int, uint32_t);

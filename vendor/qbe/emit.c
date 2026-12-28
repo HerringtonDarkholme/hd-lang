@@ -70,7 +70,7 @@ emitdat(Dat *d, FILE *f)
 		[DW] = {"\t.int", 0xffffffffL},
 		[DL] = {"\t.quad", -1L},
 	};
-	static int64_t zero;
+	static THREAD int64_t zero;
 	char *p;
 
 	switch (d->type) {
@@ -135,7 +135,7 @@ struct Asmbits {
 	Asmbits *link;
 };
 
-static Asmbits *stash;
+static THREAD Asmbits *stash;
 
 static int
 stashsz(bits n, bits hi, int size)
@@ -167,6 +167,38 @@ int
 stashvec(bits lo, bits hi)
 {
 	return stashsz(lo, hi, 16);
+}
+
+static void
+freestash(void)
+{
+	Asmbits *b;
+
+	while ((b=stash)) {
+		stash = b->link;
+		free(b);
+	}
+}
+
+/* the constants, when the output is an object */
+void
+objemitfin()
+{
+	Asmbits *b;
+	int lg, i;
+
+	for (lg=4; lg>=2; lg--)
+		for (b=stash, i=0; b; b=b->link, i++)
+			if (b->size == (1<<lg))
+				objpool(i, b->n, b->hi, b->size);
+	freestash();
+}
+
+/* after an error */
+void
+objemitreset()
+{
+	freestash();
 }
 
 static void
@@ -208,10 +240,7 @@ emitfin(FILE *f, char *sec[3])
 				}
 			}
 		}
-	while ((b=stash)) {
-		stash = b->link;
-		free(b);
-	}
+	freestash();
 }
 
 void
@@ -250,9 +279,9 @@ pe_emitfin(FILE *f)
 	emitfin(f, sec);
 }
 
-static uint32_t *file;
-static uint nfile;
-static uint curfile;
+static THREAD uint32_t *file;
+static THREAD uint nfile;
+static THREAD uint curfile;
 
 void
 emitdbgfile(char *fn, FILE *f)

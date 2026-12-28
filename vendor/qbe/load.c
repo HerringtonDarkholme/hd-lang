@@ -38,10 +38,10 @@ struct Insert {
 	} new;
 };
 
-static Fn *curf;
-static uint inum;    /* current insertion number */
-static Insert *ilog; /* global insertion log */
-static uint nlog;    /* number of entries in the log */
+static THREAD Fn *curf;
+static THREAD uint inum;    /* current insertion number */
+static THREAD Insert *ilog; /* global insertion log */
+static THREAD uint nlog;    /* number of entries in the log */
 
 int
 loadsz(Ins *l)
@@ -436,12 +436,12 @@ icmp(const void *pa, const void *pb)
 }
 
 /* require rpo ssa alias */
-void
+int
 loadopt(Fn *fn)
 {
 	Ins *i, *ib;
 	Blk *b;
-	int sz;
+	int sz, hit;
 	uint n, ni, ext, nt;
 	Insert *ist;
 	Slice sl;
@@ -451,6 +451,7 @@ loadopt(Fn *fn)
 	ilog = vnew(0, sizeof ilog[0], PHeap);
 	nlog = 0;
 	inum = 0;
+	hit = 0;
 	for (b=fn->start; b; b=b->link)
 		for (i=b->ins; i<&b->ins[b->nins]; ++i) {
 			if (!isload(i->op))
@@ -460,7 +461,12 @@ loadopt(Fn *fn)
 			l = (Loc){LRoot, i-b->ins, b};
 			rebase(&sl);
 			i->arg[1] = def(sl, MASK(sz), b, i, &l);
+			hit |= !req(i->arg[1], R);
 		}
+	if (nlog == 0 && !hit) {
+		vfree(ilog);
+		return 0;
+	}
 	qsort(ilog, nlog, sizeof ilog[0], icmp);
 	vgrow(&ilog, nlog+1);
 	ilog[nlog].bid = fn->nblk; /* add a sentinel */
@@ -518,4 +524,5 @@ loadopt(Fn *fn)
 		fprintf(stderr, "\n> After load elimination:\n");
 		printfn(fn, stderr);
 	}
+	return 1;
 }

@@ -1,5 +1,4 @@
 #include "all.h"
-#include <ctype.h>
 #include <stdarg.h>
 
 enum {
@@ -154,11 +153,11 @@ enum {
 	M = 19,
 };
 
-static ushort lexh[1 << (32-M)];
-static FILE *inf;
-static char *inpath;
-static int thead;
-static struct {
+static THREAD ushort lexh[1 << (32-M)];
+static THREAD char *inp; /* the next character, a 0 ends the input */
+static THREAD char *inpath;
+static THREAD int thead;
+static THREAD struct {
 	char chr;
 	double fltd;
 	float flts;
@@ -166,47 +165,45 @@ static struct {
 	int64_t hi; /* with num, a vector */
 	char *str;
 } tokval;
-static int lnum;
+static THREAD int lnum;
 
-static Fn *curf;
-static int *tmph;
-static int tmphcap;
-static Phi **plink;
-static Blk *curb;
-static Blk **blink;
-static Blk *blkh[BMask+1];
-static int nblk;
-static int rcls;
-static uint ntyp;
+static THREAD Fn *curf;
+static THREAD int *tmph;
+static THREAD int tmphcap;
+static THREAD Phi **plink;
+static THREAD Blk *curb;
+static THREAD Blk **blink;
+static THREAD Blk *blkh[BMask+1];
+static THREAD int nblk;
+static THREAD int rcls;
+static THREAD uint ntyp;
 
-void
-err(char *s, ...)
+int
+parsepos(char **path)
 {
-	va_list ap;
+	*path = inpath;
+	return lnum;
+}
 
-	va_start(ap, s);
-	fprintf(stderr, "qbe:%s:%d: ", inpath, lnum);
-	vfprintf(stderr, s, ap);
-	fprintf(stderr, "\n");
-	va_end(ap);
-	exit(1);
+static char *
+kw(int t)
+{
+	return t < NPubOp ? optab[t].name : kwmap[t];
 }
 
 static void
 lexinit()
 {
-	static int done;
+	static THREAD int done;
 	int i;
 	long h;
 
 	if (done)
 		return;
-	for (i=0; i<NPubOp; ++i)
-		if (optab[i].name)
-			kwmap[i] = optab[i].name;
+	assert(Ntok <= USHRT_MAX);
 	for (i=0; i<Ntok; ++i)
-		if (kwmap[i]) {
-			h = hash(kwmap[i])*K >> M;
+		if (kw(i)) {
+			h = hash(kw(i))*K >> M;
 			assert(lexh[h] == Txxx);
 			lexh[h] = i;
 		}
@@ -220,18 +217,18 @@ getint()
 	int c, m;
 
 	n = 0;
-	c = fgetc(inf);
+	c = *inp++;
 	m = (c == '-');
 	if (m) {
-		c = fgetc(inf);
+		c = *inp++;
 		if (!isdigit(c))
 			err("integer expected");
 	}
 	do {
 		n = 10*n + (c - '0');
-		c = fgetc(inf);
+		c = *inp++;
 	} while (isdigit(c));
-	ungetc(c, inf);
+	inp--;
 	if (m)
 		n = 1 + ~n;
 	return *(int64_t *)&n;
@@ -242,14 +239,16 @@ lex()
 {
 	int c, i, esc;
 	int t;
+	char *end;
 
 	do
-		c = fgetc(inf);
+		c = (uchar)*inp++;
 	while (isblank(c));
 	t = Txxx;
 	tokval.chr = c;
 	switch (c) {
-	case EOF:
+	case 0:
+		inp--;
 		return Teof;
 	case ',':
 		return Tcomma;
@@ -266,44 +265,62 @@ lex()
 	case '+':
 		return Tplus;
 	case 's':
-		if (fscanf(inf, "_%f", &tokval.flts) != 1)
+		if (*inp != '_')
 			break;
+		tokval.flts = strtof(inp+1, &end);
+		if (end == inp+1)
+			break;
+		inp = end;
 		return Tflts;
 	case 'd':
-		if (fscanf(inf, "_%lf", &tokval.fltd) != 1)
+		if (*inp != '_')
 			break;
+		tokval.fltd = strtod(inp+1, &end);
+		if (end == inp+1)
+			break;
+		inp = end;
 		return Tfltd;
 	case 'v':
-		if (fscanf(inf, "_%"SCNi64"_%"SCNi64, &tokval.num, &tokval.hi) != 2)
+		if (*inp != '_')
 			break;
+		tokval.num = strtoll(inp+1, &end, 10);
+		if (end == inp+1 || *end != '_')
+			break;
+		inp = end+1;
+		tokval.hi = strtoll(inp, &end, 10);
+		if (end == inp)
+			break;
+		inp = end;
 		return Tvec;
 	case '%':
 		t = Ttmp;
-		c = fgetc(inf);
+		c = (uchar)*inp++;
 		goto Alpha;
 	case '@':
 		t = Tlbl;
-		c = fgetc(inf);
+		c = (uchar)*inp++;
 		goto Alpha;
 	case '$':
 		t = Tglo;
-		if ((c = fgetc(inf)) == '"')
+		if ((c = (uchar)*inp++) == '"')
 			goto Quoted;
 		goto Alpha;
 	case ':':
 		t = Ttyp;
-		c = fgetc(inf);
+		c = (uchar)*inp++;
 		goto Alpha;
 	case '#':
-		while ((c=fgetc(inf)) != '\n' && c != EOF)
-			;
+		while (*inp && *inp != '\n')
+			inp++;
+		if (*inp)
+			inp++;
 		/* fall through */
 	case '\n':
 		lnum++;
 		return Tnl;
 	}
 	if (isdigit(c) || c == '-') {
-		ungetc(c, inf);
+		inp--;
 		tokval.num = getint();
 		return Tint;
 	}
@@ -313,8 +330,8 @@ lex()
 		tokval.str[0] = c;
 		esc = 0;
 		for (i=1;; i++) {
-			c = fgetc(inf);
-			if (c == EOF)
+			c = *inp++;
+			if (c == 0)
 				err("unterminated string");
 			vgrow(&tokval.str, i+2);
 			tokval.str[i] = c;
@@ -332,15 +349,15 @@ Alpha:
 	do {
 		vgrow(&tokval.str, i+2);
 		tokval.str[i++] = c;
-		c = fgetc(inf);
+		c = (uchar)*inp++;
 	} while (isalpha(c) || c == '$' || c == '.' || c == '_' || isdigit(c));
 	tokval.str[i] = 0;
-	ungetc(c, inf);
+	inp--;
 	if (t != Txxx) {
 		return t;
 	}
 	t = lexh[hash(tokval.str)*K >> M];
-	if (t == Txxx || strcmp(kwmap[t], tokval.str) != 0) {
+	if (t == Txxx || strcmp(kw(t), tokval.str) != 0) {
 		err("unknown keyword %s", tokval.str);
 		return Txxx;
 	}
@@ -976,6 +993,8 @@ parsefn(Lnk *lnk)
 
 	curb = 0;
 	nblk = 0;
+	if (!insb)
+		insb = emalloc(NIns * sizeof insb[0]);
 	curi = insb;
 	curf = alloc(sizeof *curf);
 	curf->ntmp = 0;
@@ -1279,19 +1298,24 @@ parselnk(Lnk *lnk)
 }
 
 void
-parse(FILE *f, char *path, void dbgfile(char *), void data(Dat *), void func(Fn *))
+parse(char *il, char *path, void dbgfile(char *), void data(Dat *), void func(Fn *))
 {
 	Lnk lnk;
 	uint n;
 
 	lexinit();
-	inf = f;
+	inp = il;
 	inpath = path;
 	lnum = 1;
 	thead = Txxx;
 	ntyp = 0;
 	typ = vnew(0, sizeof typ[0], PHeap);
-	tokval.str = vnew(128, 1, PHeap);
+	if (!tokval.str)
+		tokval.str = vnew(128, 1, PHeap);
+	/* an error may have left these */
+	memset(blkh, 0, sizeof blkh);
+	if (tmph)
+		memset(tmph, 0, tmphcap * sizeof tmph[0]);
 	for (;;) {
 		lnk = (Lnk){0};
 		switch (parselnk(&lnk)) {
@@ -1323,6 +1347,18 @@ parse(FILE *f, char *path, void dbgfile(char *), void data(Dat *), void func(Fn 
 	}
 }
 
+/* what a thread keeps between files */
+void
+parsefree()
+{
+	if (tokval.str)
+		vfree(tokval.str);
+	tokval.str = 0;
+	free(tmph);
+	tmph = 0;
+	tmphcap = 0;
+}
+
 static void
 printcon(Con *c, FILE *f)
 {
@@ -1330,6 +1366,10 @@ printcon(Con *c, FILE *f)
 	case CUndef:
 		break;
 	case CAddr:
+		if (c->sym.type == SPool) {
+			fprintf(f, "$.fp%u", c->sym.id);
+			break;
+		}
 		if (c->sym.type & SExt)
 			fprintf(f, "extern ");
 		if (c->sym.type & SThr)

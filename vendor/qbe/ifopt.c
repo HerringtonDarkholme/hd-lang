@@ -95,11 +95,13 @@ convert(Blk *ifb, Blk *thenb, Blk *elseb, Blk *joinb)
  * using sel instructions
  * needs rpo pred use; breaks cfg use
  */
-void
+int
 ifconvert(Fn *fn)
 {
 	Blk *ifb, *thenb, *elseb, *joinb;
+	int changed;
 
+	changed = 0;
 	if (debug['K'])
 		fputs("\n> If-conversion:\n", stderr);
 
@@ -112,10 +114,12 @@ ifconvert(Fn *fn)
 					ifb->name, thenb->name, elseb->name,
 					joinb->name);
 			convert(ifb, thenb, elseb, joinb);
+			changed = 1;
 		}
 
 	if (debug['K']) {
 		fprintf(stderr, "\n> After if-conversion:\n");
 		printfn(fn, stderr);
 	}
+	return changed;
 }
