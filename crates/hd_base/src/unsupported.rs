@@ -5,6 +5,7 @@
 use core::fmt;
 
 use crate::Span;
+use crate::diag::Code;
 
 /// Every stage of the pipeline, in run order (`docs/compiler/design-overview.md` §1.2,
 /// `docs/compiler/back-half.md` §11.2, `docs/compiler/scheduler.md` §6.1).
@@ -67,22 +68,8 @@ pub struct NotImplemented {
     pub bug: bool,
     /// A type broke a language limit that only its layout sees
     /// ([`NotImplemented::limit`]): not a construct this build lacks.
-    /// The driver reports the limit's own error.
-    pub limit: Option<Limit>,
-}
-
-/// A language limit a layout enforces, once a type's arguments are known.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Limit {
-    /// A value would not fit the target's address space:
-    /// `type-too-large` (`types.limit.value-size.error`).
-    ValueSize,
-    /// A `std.simd` vector's lane count is not a power of two from 1 to
-    /// 64: `simd-lane-count` (`types.simd.lane-count`).
-    LaneCount,
-    /// A `std.simd` `bitcast` between vectors of different sizes:
-    /// `simd-bitcast-size` (`std-simd.bitcast.size`).
-    BitcastSize,
+    /// The driver reports it under this code.
+    pub limit: Option<Code>,
 }
 
 impl NotImplemented {
@@ -98,12 +85,12 @@ impl NotImplemented {
         }
     }
 
-    /// A layout of `stage` found a type past `limit`; `what` is the
+    /// A layout of `stage` found a type past the limit of `code`; `what` is the
     /// error's message.
     #[must_use]
-    pub fn limit(stage: Stage, limit: Limit, what: impl Into<String>) -> Self {
+    pub fn limit(stage: Stage, code: Code, what: impl Into<String>) -> Self {
         Self {
-            limit: Some(limit),
+            limit: Some(code),
             ..Self::new(stage, what)
         }
     }

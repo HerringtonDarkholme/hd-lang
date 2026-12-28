@@ -1238,15 +1238,13 @@ fn result(bytes: List[u8]) -> (Reader, List[u8]):
     read := r.blob()
     (r, read)
 
-# A release build on wasm32 with no pipeline flag.
+# A release build on wasm32 by the pipeline of a dev build, which has no flag.
 fn plain_settings() -> List[u8]:
-    let mut w = writer()
-    for on in [0u8, 1, 1, 0, 0, 0]:
-        w.u8(on)
-    for _ in 0..4:
-        w.u32(0)
-    w.u8(0)
-    w.bytes
+    [0, 1, 0, 0, 0, 0, 0, 0]
+
+# An optimized release build on wasm32, which reads what its callees do.
+fn whole_settings() -> List[u8]:
+    [0, 1, 0, 0, 0, 0, 1, 0]
 
 # The function `def` of no parameters.
 fn function(def: u32, result: u32, call: CallAttrs) -> Item:
@@ -1476,7 +1474,7 @@ tests:
                 }
             }
         )
-        stage := new_stage(table, plain_settings())
+        stage := new_stage(table, whole_settings())
         let (mut r, _) = made_by(&stage, instance_job(&talk, &caller, &[0]))
         _ := r.hash()
         # A binding's number stays a read, by the resolver's rule.
@@ -1489,7 +1487,7 @@ tests:
         let mut paths = talk.paths
         body := giving("f", &mut *pool, &mut *paths, fn(b): b.const_value(u32(I32), 7))
         table := box(Table { talk: talk.clone(), answers: { "item": plain_item } })
-        stage := new_stage(table, plain_settings())
+        stage := new_stage(table, whole_settings())
         for _ in 0..2:
             let (mut r, _) = made_by(&stage, own_job(&talk, &[body.clone()]))
             assert_equal(r.u8(), DONE)
@@ -1546,7 +1544,7 @@ tests:
 
     it("cleans a body and asks about each callee once for all its jobs"):
         table := box(Table { answers: ordinary() })
-        stage := new_stage(table, plain_settings())
+        stage := new_stage(table, whole_settings())
         for n in [3usize, 2000]:
             let (mut r, _) = made_by(&stage, guarded(&table.talk, n))
             assert(r.hash() != ZERO)

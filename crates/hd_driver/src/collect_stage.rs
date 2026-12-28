@@ -13,13 +13,12 @@
 use std::cell::RefCell;
 use std::sync::Arc;
 
-use crate::opt::steps::{Input, Step};
 use crate::tables::{TableWriter, Tables, Told};
 use crate::tir::{NONE, SourceAt, u32_of};
 use hd_base::diag::Code;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{
-    DefId, Hash128, HashMap, HashSet, Limit, NotImplemented, Span, StableHasher, Stage, StageResult,
+    DefId, Hash128, HashMap, HashSet, NotImplemented, Span, StableHasher, Stage, StageResult,
 };
 use hd_cache::EntryKind;
 
@@ -197,10 +196,7 @@ impl Env<'_> {
         self.rows(&mut w, |rows| self.run.write_starts(self.p, starts, rows));
         // Which types a program writes is asked where the link reads it.
         let gates = &self.run.gates;
-        let optimized = Input::Flag(crate::opt::passes::flags::EMIT_OPTIMIZED);
-        let closed = !self.run.open_world()
-            && gates.reads(Step::Emit, Input::Release)
-            && gates.reads(Step::Emit, optimized);
+        let closed = !self.run.open_world() && gates.release && gates.optimized;
         w.u8(u8::from(closed));
         w.finish()
     }
@@ -290,7 +286,7 @@ impl Env<'_> {
             // The stage owned and verified these inside its own job.
             let mut counters = lock(&self.run.counters);
             counters.uncached_owned += made;
-            if self.run.gates.runs(Step::VerifyElaborated) {
+            if self.run.gates.verify {
                 counters.elaborated_verified += made;
             }
             drop(counters);
@@ -317,15 +313,15 @@ impl Env<'_> {
         r: &mut Reader<'_>,
         errors: &[NotImplemented],
     ) -> Option<NotImplemented> {
-        let emit = |limit, why| NotImplemented::limit(Stage::Emit, limit, why);
+        let emit = |code, why| NotImplemented::limit(Stage::Emit, code, why);
         let error = match status {
             BUG => NotImplemented::bug(Stage::Collect, r.str()),
             UNWRITTEN => NotImplemented::new(Stage::Collect, r.str()),
-            VALUE_SIZE => emit(Limit::ValueSize, r.str()),
-            LANE_COUNT => emit(Limit::LaneCount, r.str()),
+            VALUE_SIZE => emit(Code::TYPE_TOO_LARGE, r.str()),
+            LANE_COUNT => emit(Code::SIMD_LANE_COUNT, r.str()),
             BITCAST_SIZE => NotImplemented::limit(
                 Stage::Collect,
-                Limit::BitcastSize,
+                Code::SIMD_BITCAST_SIZE,
                 "a `bitcast` keeps the vector's size, but this one changes it",
             ),
             _ => errors.get(r.u32() as usize)?.clone(),

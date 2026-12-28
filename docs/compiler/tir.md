@@ -1241,7 +1241,7 @@ from the solver, so neither is checked again.
   ranges and providers of the wrong reference kind. Explicit pairs may
   cover only projected keys: remaining keys retain exact lookup.
 - **9.** An `Intrinsic` must name a known operation (`INTRINSIC_OPS`). Std's provider
-  bodies are generated in Wasm (`hd_driver::wasm`), outside TIR.
+  bodies are generated in Wasm (`selfhost/src/emit`), outside TIR.
 - **11.** A `SwitchTag` with no default must have a case for every
   variant of its scrutinee's enum or optional. A `SwitchInt` must have a
   default. Its cases are `(constant Ref, Block)` pairs, and a range is not

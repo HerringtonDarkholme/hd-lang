@@ -13,8 +13,9 @@ use std::cell::RefCell;
 
 use crate::tables::Told;
 use crate::tir::{Body, BodyKind, SourceAt, u32_of};
+use hd_base::diag::Code;
 use hd_base::wire::{Reader, Writer};
-use hd_base::{Hash128, HashMap, HashSet, Limit, NotImplemented, Stage, StageResult};
+use hd_base::{Hash128, HashMap, HashSet, NotImplemented, Stage, StageResult};
 use hd_cache::EntryKind;
 
 use super::collected::Providers;
@@ -598,8 +599,8 @@ impl<'r, 'a> Link<'r, 'a> {
         let error = match why {
             EMITTER => NotImplemented::bug(Stage::Emit, words),
             LINKER => failed(&words),
-            VALUE_SIZE => NotImplemented::limit(Stage::Emit, Limit::ValueSize, words),
-            LANE_COUNT => NotImplemented::limit(Stage::Emit, Limit::LaneCount, words),
+            VALUE_SIZE => NotImplemented::limit(Stage::Emit, Code::TYPE_TOO_LARGE, words),
+            LANE_COUNT => NotImplemented::limit(Stage::Emit, Code::SIMD_LANE_COUNT, words),
             VECTOR => NotImplemented::new(Stage::Emit, words),
             _ => return another_form(),
         };
