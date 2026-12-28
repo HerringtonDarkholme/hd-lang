@@ -78,8 +78,11 @@ fixarg(Ref *r, int k, Ins *i, Fn *fn)
 	if (rtype(r0) == RCon
 	&& (k == Kv || fn->con[r0.val].type == CVec)) {
 		/* amd64_emitvec() takes them as they are */
-		if (fn->con[r0.val].type != CVec)
-			*r = getvec(0, 0, fn); /* undefined */
+		c = &fn->con[r0.val];
+		if (c->type != CVec)
+			/* undefined, or a scalar in the low
+			 * lane, which GVN found to be constant */
+			*r = getvec(c->type == CBits ? c->bits.i : 0, 0, fn);
 		if (i && i->op == Ostorev) {
 			/* only a register can be stored */
 			r1 = newtmp("isel", Kv, fn);
