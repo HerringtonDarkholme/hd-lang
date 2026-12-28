@@ -60,7 +60,7 @@
           end
         end
         local.set $change
-        i32.const 762 ;; &"alias"
+        i32.const 710 ;; &"alias"
         i32.const 5
         local.set $value.1
         local.set $value.0
@@ -170,7 +170,7 @@
       local.get $p
       i32.store $heap offset=8
       local.get $t1
-      i32.const 767 ;; &"held"
+      i32.const 715 ;; &"held"
       i32.const 4
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
@@ -263,7 +263,7 @@
         end
       end
       local.set $self'1
-      i32.const 771 ;; &"after"
+      i32.const 719 ;; &"after"
       i32.const 5
       local.set $value.1
       local.set $t1
@@ -374,7 +374,7 @@
         end
       end
       local.set $self'2
-      i32.const 776 ;; &"again"
+      i32.const 724 ;; &"again"
       i32.const 5
       local.set $self'1
       local.set $value.1

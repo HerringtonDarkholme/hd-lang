@@ -36,7 +36,8 @@ pub struct Counters {
     pub units_reused: usize,
     /// How many functions of the units a release link's passes ran on, rather
     /// than taking what an earlier link of the program made of them
-    /// (`pkg.wasm_opt.kept`).
+    /// (`pkg.wasm_opt.kept`), and how many a dev link wrote, rather than leaving
+    /// them as they are in the last link's module (`pkg.link.patch`).
     pub linked_functions: usize,
     /// How many bodies went to the stage for collection to read (#3384): in
     /// a dev build, only those whose scans the job that owned them could not

@@ -82,7 +82,7 @@
       i32.add
       local.set $t0
       call $"impl Slots.get_ref"
-      i32.const 592 ;; &"slot"
+      i32.const 540 ;; &"slot"
       i32.const 4
       call $"impl[T] T?.expect[&string]"
       local.set $value.1
@@ -120,7 +120,7 @@
         end
       end
       local.set $self
-      i32.const 596 ;; &"grown"
+      i32.const 544 ;; &"grown"
       i32.const 5
       local.set $value.1
       local.set $value.0
@@ -301,7 +301,7 @@
       i32.add
       local.set $t0
       call $"impl Slots.get_ref"
-      i32.const 592 ;; &"slot"
+      i32.const 540 ;; &"slot"
       i32.const 4
       call $"impl[T] T?.expect[&string]"
       local.get $q
@@ -367,7 +367,7 @@
       i32.add
       local.set $t1
       call $"impl Slots.get_ref"
-      i32.const 592 ;; &"slot"
+      i32.const 540 ;; &"slot"
       i32.const 4
       call $"impl[T] T?.expect[&string]"
       call $"optional[&string]"
@@ -404,7 +404,7 @@
         end
       end
       local.set $self
-      i32.const 596 ;; &"grown"
+      i32.const 544 ;; &"grown"
       i32.const 5
       local.set $value.1
       local.set $value.0
@@ -631,7 +631,7 @@
       i32.add
       local.set $t0
       call $"impl Slots.get_ref"
-      i32.const 592 ;; &"slot"
+      i32.const 540 ;; &"slot"
       i32.const 4
       call $"impl[T] T?.expect[&string]"
       local.set $held.1
@@ -671,7 +671,7 @@
         end
       end
       local.set $held.0
-      i32.const 596 ;; &"grown"
+      i32.const 544 ;; &"grown"
       i32.const 5
       local.set $value.1
       local.set $value.0

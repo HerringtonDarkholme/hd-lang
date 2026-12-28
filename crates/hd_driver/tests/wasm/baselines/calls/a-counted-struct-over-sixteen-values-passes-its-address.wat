@@ -96,7 +96,7 @@
       i32.const 100
       i32.store $heap offset=84
       local.get $t0
-      i32.const 439 ;; &"w"
+      i32.const 451 ;; &"w"
       i32.store $heap offset=76
       local.get $t0
       i32.const 1
@@ -223,7 +223,7 @@
       i32.const 17
       i32.store $heap offset=72
       local.get $t0
-      i32.const 440 ;; &"s"
+      i32.const 452 ;; &"s"
       i32.store $heap
       local.get $t0
       i32.const 1

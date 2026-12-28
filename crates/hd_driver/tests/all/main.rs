@@ -22,6 +22,7 @@ mod host_drive_slots;
 mod iface_codec;
 mod instantiation_depth;
 mod instruction_origins;
+mod link_again;
 mod owned_instance_edit;
 mod owned_package_edit;
 mod owned_release_edit;

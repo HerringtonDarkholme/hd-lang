@@ -47,7 +47,7 @@
       i32.const 8
       i32.add
       local.tee $escaped
-      i32.const 596 ;; &"ab%01"
+      i32.const 544 ;; &"ab%01"
       i32.store $heap
       local.get $escaped
       i32.const 5
@@ -60,7 +60,7 @@
       i32.add
       local.tee $short
     ;; 34 |     short := "x%"
-      i32.const 601 ;; &"x%"
+      i32.const 549 ;; &"x%"
       i32.store $heap
       local.get $short
       i32.const 2
@@ -74,7 +74,7 @@
       i32.add
       local.tee $plain
     ;; 35 |     plain := "abc"
-      i32.const 603 ;; &"abc"
+      i32.const 551 ;; &"abc"
       i32.store $heap
       local.get $plain
       i32.const 3
@@ -193,7 +193,7 @@
       call $"impl StringBuilder.room_unsigned"
       local.get $t10
       local.get $t2
-      i32.const 606 ;; &" "
+      i32.const 554 ;; &" "
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $t10
@@ -828,7 +828,7 @@
       i32.const 8
       i32.add
       local.tee $escaped
-      i32.const 1030 ;; &"ab%01"
+      i32.const 978 ;; &"ab%01"
       i32.store $heap
       local.get $escaped
       i32.const 5
@@ -841,7 +841,7 @@
       i32.add
       local.tee $short
     ;; 34 |     short := "x%"
-      i32.const 1035 ;; &"x%"
+      i32.const 983 ;; &"x%"
       i32.store $heap
       local.get $short
       i32.const 2
@@ -855,7 +855,7 @@
       i32.add
       local.tee $plain
     ;; 35 |     plain := "abc"
-      i32.const 1037 ;; &"abc"
+      i32.const 985 ;; &"abc"
       i32.store $heap
       local.get $plain
       i32.const 3
@@ -974,7 +974,7 @@
       call $"impl StringBuilder.room_unsigned"
       local.get $t10
       local.get $t2
-      i32.const 1040 ;; &" "
+      i32.const 988 ;; &" "
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $t10

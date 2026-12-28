@@ -2971,11 +2971,9 @@ object files.
   stored body has them and only an edited one's are found again. The
   program's decisions over them are made at each collection.
 
-Where hd does worse than mold and Zig: every link reads the table of each
-unit again, merges it, follows each relocation and writes the whole module.
-Zig's incremental link patches the module that it wrote last. Here an edit
-moves the data and the functions after it, so the relocations of the whole
-program change with it.
+Where hd does worse than mold and Zig: a link that may not patch the last one's
+module (§23.45) reads the table of each unit again, merges it, follows each
+relocation and writes the whole module. An optimized build never may.
 
 ### 23.42 Tail Calls
 
@@ -3309,7 +3307,7 @@ REPL input also get each function's map and the session's new tables.
 - **Numbers that stay** (`link/spread.hd`). Wasmtime's code cache finds a
   function by its code (`docs/compiler/engines-and-test-runner.md` §18.2),
   which holds the addresses of static data and vtables and the numbers of table
-  slots. In a dev build for Wasmtime of 1,024 functions or more, these do not
+  slots. In a dev build of 1,024 functions or more, these do not
   follow the order of first request: each has a place that its content picks
   in a room a quarter to three quarters larger than needed, or the place right
   after the one before. Room a size class, so that one long text pushes no
@@ -3319,6 +3317,37 @@ REPL input also get each function's map and the session's new tables.
   compiler's own tests, a changed text changed the code of 2,884 before and of
   61 with this, and a new closure 11,874 and 52. Cost: a sort of the symbols,
   0.75 MB more static data in a module of 71 MB, and a table a third longer.
+- **A patch of the last module** (`link/patch.hd`). After an edit of one body
+  nearly every function has the code that it had, so a dev link of 1,024
+  functions or more keeps what it settled beside its module (`link/base.hd`): the
+  number and code place of each function, each relocation, the static data's
+  symbols and what each function names. MSVC's `.ilk` and gold's
+  `.gnu_incremental_*` sections hold the same. The next link of the program
+  compares the hash of each unit. Where all else that a link is given is the same,
+  it links the functions of the changed units alone and copies the rest.
+  - The module is a clean build's, byte for byte. The patches of MSVC, gold
+    and Zig leave the output of the edits so far instead. For this, a number
+    follows from what it numbers and not from who asked first: static data and
+    slots as above, and in such a build the helpers, the count shims, the globals
+    and the types too.
+  - What a link settles for the whole program follows from what the code names. So
+    a patch is right where the changed units name only what the module has, and
+    each thing that the module has still has a use (`link/graph.hd`). That is an
+    edit of a constant, a text or an operator, or of calls of functions that the
+    program also calls elsewhere. Any other edit is linked from the units: one
+    that brings a new instance or takes the last call of one away, one of a function
+    small enough to be copied into its callers, of a module init, or of a
+    literal that only a binding held.
+  - A changed text moves a few symbols of the static data, and each address of
+    one is written again by its relocation.
+  - A patch keeps no record of its own, so the next link compares with the
+    last whole one, and the store has one record for each program.
+  - A build that checks its cache hits links from the units as well and compares.
+  - Cost: the hash of each unit, a step for each function, symbol, static address and
+    row of the line table, and one copy of the module. A build of the compiler's
+    own stage, a module of 15.9 MB, takes 1.44 s after an edit of a text in one
+    function in place of 3.00 s, with its last collection taken again too. Writing
+    the two records makes a build with no cache 4% slower.
 - **Parts** (`wasm_opt/parts.hd`). The passes that read one function are four
   steps, and between them the instance that links does what needs the whole
   program, on a summary that each step gives: what a function passes to its

@@ -51,7 +51,7 @@
       i32.store $heap offset=8
     ;; 9 |     first.append_text("value=")
       local.get $first
-      i32.const 505 ;; &"value="
+      i32.const 328 ;; &"value="
       i32.const 6
       call $"impl TextSink for TextRoom.append_text"
       i32.const 0
@@ -208,7 +208,7 @@
       i32.store $heap offset=8
     ;; 9 |     first.append_text("value=")
       local.get $first
-      i32.const 551 ;; &"value="
+      i32.const 328 ;; &"value="
       i32.const 6
       call $"impl TextSink for TextRoom.append_text"
       i32.const 0

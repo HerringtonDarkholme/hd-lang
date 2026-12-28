@@ -1,0 +1,200 @@
+## What each function of a linked module names, for the next link of the program
+## (`pkg.link.base`): code that names other things is a patch of the module only
+## where the program then has the same functions, table slots, tables, globals and
+## types.
+##
+## Cost: a walk of the relocations, and a sort of each function's names. A
+## question visits each thing once.
+use pkg.emit.codec.{Coded, In, Out, read}
+use pkg.emit.unit.{Func, Ins}
+use pkg.link.columns.{next_words, put_words}
+use pkg.wasm_opt.ins.{NONE, symbol}
+use pkg.wasm_opt.object.Object
+
+## A thing that code names: its kind in the high bits, and its number. A function
+## has its index, and the function of a slot its symbol, as all others have the
+## number that the link gave them.
+let FUNCTION: u32 = 0
+let SLOT: u32 = 1 << 29
+let TABLE: u32 = 2 << 29
+let GLOBAL: u32 = 3 << 29
+let TYPE: u32 = 4 << 29
+let NUMBER: u32 = (1 << 29) - 1
+
+pub fn slot(id: u32) -> u32:
+    SLOT | id
+
+pub fn table(k: u32) -> u32:
+    TABLE | k
+
+pub fn type_node(signature: u32) -> u32:
+    TYPE | signature
+
+## Rows of numbers, by the function that has them.
+pub struct Rows:
+    ## Where each function's rows begin, and the end.
+    pub from: List[u32] = [0]
+    pub words: List[u32] = []
+
+pub struct Graph:
+    ## What each own function names, and each table, each thing once.
+    pub functions: Rows = Rows {}
+    pub tables: Rows = Rows {}
+    ## What the module has whatever its code names.
+    pub roots: List[u32] = []
+
+## What function `f` names, whose code is `o`, where the functions have the
+## numbers `index`, by symbol.
+pub fn named(f: &Func, o: &Object, index: &List[u32]) -> List[u32]:
+    let mut out: List[u32] = []
+    if f.raw.is_some():
+        for i in &f.body:
+            node(i, index, &mut out)
+    for r in &o.relocs:
+        node(&r.ins, index, &mut out)
+    out.sort()
+    out.dedup()
+    out
+
+fn node(i: &Ins, index: &List[u32], out: &mut List[u32]) -> void:
+    match i:
+        .TableSlot(to) => out.push(SLOT | to)
+        .Glue(to) => out.push(SLOT | to)
+        .Descriptor(to, _) => out.push(SLOT | to)
+        .VTable(k) => out.push(TABLE | u32(k))
+        .GlobalGet(g) => out.push(GLOBAL | g)
+        .GlobalSet(g) => out.push(GLOBAL | g)
+        .CallIndirect(signature, _) => out.push(TYPE | signature)
+        _ =>
+            match symbol(i):
+                .Some(to) if index[to] != NONE => out.push(index[to])
+                _ => pass
+
+impl Rows:
+    ## Ends the rows of one function.
+    pub fn close(&mut self) -> void:
+        self.from.push(u32(self.words.len()))
+
+    ## The numbers of row `k`.
+    pub fn row(&self, k: usize) -> List[u32]:
+        self.words.slice(usize(self.from[k]), usize(self.from[k + 1]))
+
+## Which things a module has: by kind and by number. The kinds are functions,
+## table slots, tables, globals and types.
+pub struct Things:
+    pub of: List[List[bool]]
+
+impl Things:
+    pub fn has(&self, node: u32) -> bool:
+        self.of[node >> 29].get(usize(node & NUMBER)).unwrap_or(false)
+
+    ## Whether all of `others` are among these.
+    pub fn cover(&self, others: &Things) -> bool:
+        for kind in 0..self.of.len():
+            for k in 0..others.of[kind].len():
+                if others.of[kind][k] && !self.of[kind][k]:
+                    return false
+        true
+
+impl Graph:
+    ## What the roots reach among `all`, where the own functions `fresh`, by
+    ## number, name other things than they did. `first` is the index of the
+    ## first own function, and `index` that of each symbol.
+    pub fn reached(
+        &self,
+        all: &Things,
+        fresh: &Map[u32, List[u32]],
+        first: u32,
+        index: &List[u32],
+    ) -> Things:
+        let mut seen = Things { of: [for of in &all.of => List::filled(of.len(), false)] }
+        let mut work = self.roots.clone()
+        while true:
+            let .Some(node) = work.pop() else:
+                break
+            let (kind, k) = (node >> 29 << 29, node & NUMBER)
+            if seen.of[node >> 29][k]:
+                continue
+            seen.of[node >> 29][k] = true
+            if kind == SLOT:
+                work.push(index[k])
+            else if kind == TABLE:
+                work.extend(self.tables.row(usize(k)))
+            else if kind == FUNCTION && k >= first:
+                match fresh.get(&(k - first)):
+                    .Some(names) => work.extend(names.clone())
+                    .None => work.extend(self.functions.row(usize(k - first)))
+        seen
+
+impl Coded for Rows:
+    fn put(&self, o: &mut Out) -> void:
+        put_words(&self.from, o)
+        put_words(&self.words, o)
+
+    fn get(i: &mut In) -> Rows?:
+        .Some(Rows { from: next_words(i)?, words: next_words(i)? })
+
+impl Coded for Graph:
+    fn put(&self, o: &mut Out) -> void:
+        self.functions.put(o)
+        self.tables.put(o)
+        put_words(&self.roots, o)
+
+    fn get(i: &mut In) -> Graph?:
+        .Some(Graph { functions: read(i)?, tables: read(i)?, roots: next_words(i)? })
+
+tests:
+    use pkg.wasm_opt.case.case
+    use pkg.wasm_opt.object
+    use std.testing.{assert, assert_equal}
+
+    # Four functions from index 1 on, after an import. The first names the
+    # second, a table and a global; the table holds the third, at the slot of
+    # symbol 9; and the second names the fourth.
+    fn graph() -> Graph:
+        let mut out = Graph { roots: [1] }
+        for row in [[2, TABLE | 0, GLOBAL | 5], [4], [TYPE | 1], [0u32]]:
+            out.functions.words.extend(row)
+            out.functions.close()
+        out.tables.words.push(slot(9))
+        out.tables.close()
+        out
+
+    fn all() -> Things:
+        let mut slots = List::filled(10, false)
+        slots[9] = true
+        let mut globals = List::filled(6, false)
+        globals[5] = true
+        Things { of: [List::filled(5, true), slots, [true], globals, [false, true]] }
+
+    # The function at the slot of symbol 9 is the third own one.
+    fn index() -> List[u32]:
+        let mut out: List[u32] = List::filled(10, NONE)
+        out[9] = 3
+        out
+
+    it("what the roots reach goes through tables and their slots"):
+        reached := graph().reached(&all(), &{}, 1, &index())
+        assert(reached.cover(&all()))
+
+    it("code that names less may leave things that nothing names"):
+        graph := graph()
+        # The first without its table: the table, its slot, the third function
+        # and the type that this calls are gone.
+        less := graph.reached(&all(), &{ 0: [2, GLOBAL | 5] }, 1, &index())
+        assert(!less.cover(&all()))
+        assert_equal(
+            [less.has(table(0)), less.has(slot(9)), less.has(3), less.has(type_node(1))],
+            [false, false, false, false],
+        )
+        assert(less.has(4) && less.has(GLOBAL | 5))
+        # The second names the import in place of the fourth, which another names.
+        same := graph.reached(&all(), &{ 0: [2, 4, TABLE | 0, GLOBAL | 5], 1: [0] }, 1, &index())
+        assert(same.cover(&all()))
+
+    it("a function's names are what its relocations name, each once"):
+        let mut f = case(0, 0, "call 1; call 2; call 1; slot 2; Drop; call 3")
+        object.pack(&mut f)
+        code := f.packed.take().unwrap()
+        o := object.patched(&f, code)
+        assert_equal(named(&f, &o, &[0, 7, 6, NONE]), [6, 7, slot(2)])

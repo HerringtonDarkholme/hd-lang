@@ -31,7 +31,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 23 funcref))
+  (import "fixture" "table0" (table $table0 24 funcref))
   (func $send (param $shared.len i32) (param $shared.buffer.ptr'1 i32) (param $shared.buffer.ptr'2 i32) (result i32) (local $words i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t3 i32) (local $t5 i64)
     ;; 26 |     shared := words.clone()
     global.get $stack
@@ -118,7 +118,7 @@
       i32.const 1
       call $rt:new/class-2
       local.tee $t1
-      i32.const 16
+      i32.const 17
       i32.store $heap
       local.get $t1
       local.get $shared.buffer.ptr'2
@@ -349,13 +349,13 @@
       local.get $t1
       i32.store $heap offset=8
       local.get $t4
-      i32.const 1144 ;; &"a"
+      i32.const 1124 ;; &"a"
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
       local.set $t1
       local.get $t4
-      i32.const 1145 ;; &"b"
+      i32.const 1125 ;; &"b"
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
@@ -399,7 +399,7 @@
       local.get $t2
       i32.store $heap offset=8
       local.get $t6
-      i32.const 1146 ;; &"c"
+      i32.const 1126 ;; &"c"
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
@@ -465,7 +465,7 @@
       call $"impl StringBuilder.room_signed"
       local.get $t11
       local.get $t3
-      i32.const 1147 ;; &" "
+      i32.const 1127 ;; &" "
       i32.const 1
       call $"impl StringBuilder.room_text"
       local.get $t11
@@ -668,7 +668,7 @@
       local.set $words.len
       i32.const 1
       local.set $words.buffer.ptr
-      i32.const 1092 ;; &vtable[wire#1]
+      i32.const 1072 ;; &vtable[wire#1]
       local.tee $words.buffer.ptr
       local.tee $words.buffer.capacity
       call $retain_known
@@ -680,7 +680,7 @@
       i32.const -2147483645
       call $rt:new/class-3
       local.tee $words.buffer.capacity
-      i32.const 18
+      i32.const 20
       i32.store $heap
       local.get $words.buffer.capacity
       local.get $words.buffer.ptr

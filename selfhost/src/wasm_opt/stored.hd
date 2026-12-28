@@ -98,6 +98,7 @@ impl Numbers:
             .None => pass
 
 ## What the steps on the whole program change in every body.
+@derive(Clone)
 pub struct Edits:
     ## The descriptor word of each release glue that a mask describes, by glue.
     pub masks: Map[u32, u32] = {}

@@ -15,7 +15,7 @@ use pkg.emit.rt.program.{CYCLIC, MASKED, Masks}
 use pkg.emit.sym.{Helper, Sym, with_parts}
 use pkg.emit.unit.{Ins, Site}
 use pkg.hash.xxh3.Hash128
-use pkg.link.linker.Linker
+use pkg.link.linker.{Linker, key_of}
 use pkg.link.wide.{lowered, wide}
 use pkg.wasm_opt.ins.{arg, code_at, i32c}
 use pkg.wasm_opt.stored.{Edits, flags}
@@ -156,6 +156,7 @@ fn mask_glues(l: &mut Linker, seen: &List[bool]) -> void:
                                 _ := cyclic.insert(g)
                         .None => _ := kept.insert(g)
                 _ => pass
+    in_order(l, &mut recursive)
     masks.retain(fn(g, _mask): !kept.contains(g))
     if masks.is_empty() || kept.len() >= usize(MASKED - 1):
         return
@@ -190,24 +191,44 @@ fn change(l: &mut Linker, edits: Edits, packed: Edits? = .None) -> void:
             .Some(f) if f.packed.is_some() => lowered.apply(f)
             .Some(f) => edits.apply(f)
             .None => pass
+    match &mut l.base:
+        .Some(base) =>
+            base.edits.join(
+                match packed:
+                    .Some(packed) => packed
+                    .None => edits.clone()
+            )
+        .None => pass
     l.m.bodies.edits.join(edits)
 
 # Lists the recursive release glues, which the drain calls directly, and takes
 # their marks out.
 fn drains(l: &mut Linker, seen: &List[bool]) -> void:
-    let mut glues: List[Sym] = []
+    let mut glues: List[u32] = []
+    let mut known: Set[u32] = Set::new()
     for id in 0..seen.len():
         match &l.m.funcs[id]:
             .Some(f) if seen[id] =>
                 for i in &f.body:
                     match i:
-                        .DrainGlue(g) if glues.len() < DRAIN_GLUES =>
-                            if !glues.contains(&l.m.names[g]):
-                                glues.push(l.m.names[g].clone())
+                        .DrainGlue(g) if known.insert(g) => glues.push(g)
                         _ => pass
             _ => pass
+    in_order(l, &mut glues)
+    glues.truncate(DRAIN_GLUES)
     change(l, Edits { drained: true })
-    l.p.drain_glues = glues
+    l.p.drain_glues = [for g in &glues => l.m.names[*g].clone()]
+
+# Puts `glues` in an order that does not follow from where code first names each,
+# in a build that the next link may patch (`pkg.link.patch`).
+fn in_order(l: &Linker, glues: &mut List[u32]) -> void:
+    if l.p.optimized:
+        return
+    let mut keyed = [for g in glues.iter() => (key_of(&l.m.names[*g]), *g)]
+    keyed.sort()
+    keyed.dedup()
+    glues.clear()
+    glues.extend([for (_, g) in &keyed => g])
 
 ## Lowers the calls that the program's facts settle: a direct call of a
 ## `@cold` function goes through the table, where no engine inlines it; a

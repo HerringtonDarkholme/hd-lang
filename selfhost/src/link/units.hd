@@ -12,7 +12,7 @@ use std.collections.Set
 use std.mem.replace
 use pkg.emit.codec.{Coded, In, new_in, new_out}
 use pkg.emit.unit.{ShimRequest, Unit, next_unit}
-use pkg.hash.xxh3.Hash128
+use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.link.batch.{SHIM, batches}
 use pkg.link.host.{EMIT, GET, Host, KEEP, MADE, PUT, REQUEST}
 use pkg.link.keys.{BodyFacts, Keys}
@@ -57,6 +57,14 @@ impl Asked:
         match self:
             .Shim(_) => true
             .Inst(_, _) => false
+
+## The unit of an instance: whether the store had it, the key it has there, and
+## its bytes, among the link's: where they start, and how many there are.
+pub struct Made:
+    pub unit: Unit
+    pub stored: bool
+    pub key: Hash128?
+    pub bytes: (usize, usize)
 
 ## A unit that the store or the emitter gave.
 pub struct Got:
@@ -428,8 +436,8 @@ impl Units:
             _ => .Err(Refused { why, row, message })
 
     ## The unit of each of `insts`, instances of the link by row, item and type
-    ## arguments, in their order, and whether the store had it.
-    pub fn instances(&mut self, insts: &List[(u32, u32, u32)]) -> Gives[List[(Unit, bool)]]:
+    ## arguments, in their order.
+    pub fn instances(&mut self, insts: &List[(u32, u32, u32)]) -> Gives[List[Made]]:
         asked := [for (row, _, args) in insts => Asked.Inst(row, args)]
         keys := [for of in &asked => self.key(of)]
         let mut held = self.stored(&asked, &keys)
@@ -465,12 +473,41 @@ impl Units:
         let mut reused = List::filled(insts.len(), true)
         for at in &made:
             reused[*at] = false
-        let mut out: List[(Unit, bool)] = List::with_capacity(insts.len())
+        let mut out: List[Made] = List::with_capacity(insts.len())
         for k in 0..insts.len():
             match replace(&mut held[k], .None):
-                .Some(got) => out.push((got.unit, reused[k]))
+                .Some(got) =>
+                    out.push(
+                        Made {
+                            unit: got.unit,
+                            stored: reused[k],
+                            key: keys[k],
+                            bytes: (got.from, got.len),
+                        },
+                    )
                 .None => return fault("an instance has no unit")
         .Ok(out)
+
+    ## The hash of what the bytes have at `of`.
+    pub fn print(&self, of: (usize, usize)) -> Hash128:
+        xxh3_128(&self.bytes.slice(of._0, of._0 + of._1))
+
+    ## The units that the store has under the keys `of`, of instances with the
+    ## type arguments beside them, where all are there and their bytes have the
+    ## hashes that are third.
+    pub fn earlier(&mut self, of: &List[(Hash128, u32, Hash128)]) -> List[Unit]?:
+        asked := [for (_, args, _) in of => Asked.Inst(NONE, args)]
+        let mut out: List[Unit] = []
+        for (k, got) in (
+            self.stored(&asked, &[for (key, _, _) in of => .Some(key)])
+                .into_iter()
+                .enumerate()
+        ):
+            let got = got?
+            if self.print((got.from, got.len)) != of[k]._2:
+                return .None
+            out.push(got.unit)
+        .Some(out)
 
     ## Where the bytes hold what the store has under each of `keys` of what an
     ## earlier link made of a unit.
@@ -832,8 +869,8 @@ tests:
         [for k in 0..n => (u32(k), NONE, 0)]
 
     # The code of each unit.
-    fn shown(made: &List[(Unit, bool)], of: &Units) -> List[string]:
-        [for (unit, _) in made => code(unit, &of.bytes)]
+    fn shown(made: &List[Made], of: &Units) -> List[string]:
+        [for m in made => code(&m.unit, &of.bytes)]
 
     fn code(unit: &Unit, bytes: &List[u8]) -> string:
         let mut one = unit.clone()
@@ -848,7 +885,7 @@ tests:
         let mut of = link(fake, 6, &[1, 2], 4, false)
         made := of.instances(&insts(6)).unwrap()
         assert_equal(shown(&made, &of), [for k in 0..6 => "i32 ${k * 10}; Drop"])
-        assert(made.all(fn(u): !u._1))
+        assert(made.all(fn(u): !u.stored))
         # Each part's units come from an emitter of their own, all at once.
         assert_equal(fake.asked.clone(), [(GET, 6), (EMIT, 6), (PUT, 6)])
         assert_equal((of.steps, of.bytes == fake.kept), (6, true))
@@ -856,7 +893,7 @@ tests:
         let mut warm = link(fake, 6, &[1, 2], 4, false)
         again := warm.instances(&insts(6)).unwrap()
         assert_equal(shown(&again, &warm), shown(&made, &of))
-        assert(again.all(fn(u): u._1))
+        assert(again.all(fn(u): u.stored))
         assert_equal(fake.asked.clone(), [(GET, 6)])
         assert_equal(warm.steps, 0)
 
@@ -876,16 +913,29 @@ tests:
         # The third body is that of functions 2 and 5, which 1 and 4 read.
         let mut of = link(fake, 7, &[1, 2, 9], 2, false)
         made := of.instances(&insts(7)).unwrap()
-        assert_equal([for k in 0..7 if !made[k]._1 => k], [1, 2, 4, 5])
+        assert_equal([for k in 0..7 if !made[k].stored => k], [1, 2, 4, 5])
         assert_equal(fake.asked.clone(), [(GET, 7), (EMIT, 4), (PUT, 4)])
         assert_equal(shown(&made, &of), [for k in 0..7 => "i32 ${k * 10}; Drop"])
+
+    it("the units of an earlier link are there while their bytes are the same"):
+        fake := box(Fake {})
+        let mut old = link(fake, 3, &[1, 2, 3], 2, false)
+        made := old.instances(&insts(3)).unwrap()
+        before := [for m in &made => (m.key.unwrap(), 0u32, old.print(m.bytes))]
+        let mut of = link(fake, 3, &[1, 2, 9], 2, false)
+        _ := of.instances(&insts(3)).unwrap()
+        units := of.earlier(&before).unwrap()
+        assert_equal([for unit in &units => code(unit, &of.bytes)], shown(&made, &old))
+        let mut others = before.clone()
+        others[1]._2 = old.print((0, 1))
+        assert(of.earlier(&others).is_none())
 
     it("a stored unit that is checked must be what the emitter gives now"):
         fake := box(Fake {})
         _ := link(fake, 4, &[1, 2], 2, false).instances(&insts(4)).unwrap()
         let mut same = link(fake, 4, &[1, 2], 2, true)
         made := same.instances(&insts(4)).unwrap()
-        assert(made.all(fn(u): u._1))
+        assert(made.all(fn(u): u.stored))
         assert_equal([for (kind, _) in &fake.asked => kind], [GET, EMIT])
         fake.version = 1
         let .Err(why) = link(fake, 4, &[1, 2], 2, true).instances(&insts(4)) else:

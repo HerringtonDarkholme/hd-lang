@@ -1,0 +1,12 @@
+## Columns of numbers in a stored form: a length, then four bytes a number, in
+## one block copy where `Coded` of a list takes a step each.
+use pkg.emit.codec.{In, Out}
+
+pub fn put_words(words: &List[u32], o: &mut Out) -> void:
+    o.w.len(words.len())
+    o.w.words(words)
+
+pub fn next_words(i: &mut In) -> List[u32]?:
+    n := i.r.count()
+    words := i.r.words(n)
+    if i.r.ok(): .Some(words) else: .None
