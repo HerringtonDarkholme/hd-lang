@@ -96,8 +96,8 @@ impl Package:
         assert_equal(programs.len(), 1, "programs of ${self.root}")
         programs.pop().unwrap()
 
-    ## The entries of the kind `kind` that commands left since `seen` and that name
-    ## this package, by their keys. A pack that joined others may hold older ones.
+    ## The entries of the kind `kind` that commands made since `seen` and that name
+    ## this package, by their keys.
     pub fn kept!(&self, seen: Kept, kind: u16) -> Map[string, List[u8]] $ FsRead:
         let mut now = seen
         now.take!(self.at.cache, kind)
