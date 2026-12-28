@@ -17,6 +17,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
+use super::names;
 use wasmparser::{
     BlockType, ConstExpr, DataKind, ElementItems, ElementKind, FuncType, FunctionBody, MemArg,
     Operator, Parser, Payload, TypeRef, ValType,
@@ -103,11 +104,15 @@ struct Module<'a> {
     /// The first pages of the heap and of the exchange buffer.
     pages: Vec<u64>,
     entries: BTreeMap<&'a str, u32>,
+    /// What the source calls the functions, by their index.
+    sources: BTreeMap<u32, &'a str>,
+    /// The symbols of those with a body, by their place (`names.rs`).
+    symbols: Vec<String>,
 }
 
-type Result<T, E = String> = std::result::Result<T, E>;
+pub type Result<T, E = String> = std::result::Result<T, E>;
 
-fn bad(error: impl std::fmt::Display) -> String {
+pub fn bad(error: impl std::fmt::Display) -> String {
     error.to_string()
 }
 
@@ -209,6 +214,9 @@ fn read(wasm: &[u8]) -> Result<Module<'_>> {
                     m.data.push((offset(&offset_expr)?, data.data));
                 }
             }
+            Payload::CustomSection(section) if section.name() == "hd.positions" => {
+                m.sources = names::sources(section.data())?;
+            }
             Payload::StartSection { .. } => return Err("it has a start function".to_owned()),
             Payload::CodeSectionEntry(body) => m.bodies.push(body),
             _ => {}
@@ -248,10 +256,9 @@ fn results(types: &[ValType]) -> Result<String> {
 }
 
 impl Module<'_> {
-    /// The symbol of `function`. The stage's other crates link to it, so it is
-    /// no name that a library could have.
-    fn name(&self, function: u32) -> String {
-        format!("hd_{}_{function}", self.stage)
+    /// The symbol of `function`, by which the stage's other crates link to it.
+    fn name(&self, function: u32) -> &str {
+        &self.symbols[function as usize - self.imports.len()]
     }
 
     fn signature(&self, function: u32) -> &FuncType {
@@ -644,7 +651,7 @@ impl Writer<'_> {
             return self.invoke(&format!("import_{import}"), "c(heap).cast()", ty);
         }
         self.calls.insert(function);
-        self.invoke(&module.name(function), "heap", ty)
+        self.invoke(module.name(function), "heap", ty)
     }
 
     fn call_indirect(&mut self, ty: u32) -> Result<()> {
@@ -1162,6 +1169,11 @@ pub fn translate(stage: &str, wasm: &[u8], count: usize) -> Result<Sources> {
     let mut m = read(wasm)?;
     m.stage = stage;
     let first = m.imports.len();
+    let sources = (m.sources.iter())
+        .filter_map(|(function, name)| Some(((*function as usize).checked_sub(first)?, *name)))
+        .collect();
+    let signatures = m.functions[first..].iter().map(|ty| &m.types[*ty as usize]);
+    m.symbols = names::symbols(stage, &sources, signatures.zip(&m.bodies))?;
     let numbered = |at: usize| u32::try_from(first + at).map_err(bad);
     let mut small_ones = Functions::new();
     let (mut small, mut calls, mut total) = (BTreeSet::new(), BTreeSet::new(), 0);

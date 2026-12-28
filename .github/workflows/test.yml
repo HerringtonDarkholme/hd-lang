@@ -398,6 +398,18 @@ jobs:
           name: stages
           path: target/stages
 
+      # How often each branch of the stages ran, as the Stages' profile job
+      # below last counted it: `rustc` lays out the machine code of
+      # hd_native by it (crates/README.md, "Stages As Machine Code"). The key
+      # is none that is ever saved, so this takes the newest. Without one the
+      # tests only run slower.
+      - name: Fetch the stages' profile
+        uses: actions/cache/restore@v6
+        with:
+          key: stages-profile-v1-newest
+          restore-keys: stages-profile-v1-
+          path: &stages-profile crates/hd_native/profile/stages.profdata
+
       # sccache caches each workspace crate's compiled output, so a run
       # rebuilds only the crates a change touches (and those above them).
       # rust-cache keeps third-party crates; the workspace's own were left
@@ -1052,6 +1064,81 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 2
         run: scripts/feature-set.sh
+
+  # Counts how often each branch of the compiler's stages runs, twice a day on
+  # main, for the builds of the next half day (Build, "Fetch the stages'
+  # profile"). They get slower as it ages: three samples of the conformance
+  # suite took 9 % less CPU time with a profile of their own commit, and 7 %
+  # less with one of ten hours and 23 landings before (4 cores, 2026-12-28).
+  # A run whose stages are those of an earlier profile counts nothing.
+  #
+  # cost: 5 minutes on 4 cores, 3 of them a build of the stages; the other
+  # crates come from Build's caches. The first Build with a new profile compiles
+  # every part of the stages, as one after an edit of them does for most.
+  stages-profile:
+    name: Stages' profile
+    needs: [dedupe, stages]
+    if: github.event_name != 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Look for the profile of these stages
+        id: profile
+        uses: actions/cache/restore@v6
+        with:
+          key: stages-profile-v1-${{ hashFiles('selfhost/**', 'lib/std/**', 'crates/hd_native/codegen/**', 'rust-toolchain.toml') }}
+          path: *stages-profile
+          lookup-only: true
+
+      - name: Set up Node
+        if: steps.profile.outputs.cache-hit != 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: package.json
+          package-manager-cache: false
+
+      # Build's entry, which this job only reads.
+      - name: Cache Rust build
+        if: steps.profile.outputs.cache-hit != 'true'
+        uses: Swatinem/rust-cache@v2.9.3
+        with:
+          save-if: 'false'
+          add-rust-environment-hash-key: false
+          shared-key: ${{ needs.dedupe.outputs.deps }}-build
+
+      - *fetch-stages
+
+      - *sccache
+      # It reads Build's objects, and keeps none of its own: no other job
+      # builds stages that count.
+      - name: Use sccache
+        if: steps.profile.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          export SCCACHE_GHA_ENABLED=true SCCACHE_GHA_RW_MODE=READ_ONLY
+          if sccache --start-server; then
+            printf '%s\n' SCCACHE_GHA_ENABLED=true SCCACHE_GHA_RW_MODE=READ_ONLY RUSTC_WRAPPER=sccache >> "$GITHUB_ENV"
+          else
+            echo "::warning::sccache did not start; building without it"
+          fi
+
+      - name: Count the branches
+        if: steps.profile.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          bash scripts/hd-profile.sh --stages
+          mkdir -p crates/hd_native/profile
+          cp target/profile/stages.profdata crates/hd_native/profile/
+
+      - name: Save the stages' profile
+        if: steps.profile.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          key: ${{ steps.profile.outputs.cache-primary-key }}
+          path: *stages-profile
 
   # The compiler's work as programs grow. Not in Checks, whose self-host tests
   # hold most of a runner's memory and cores: there it could only begin once
