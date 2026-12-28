@@ -17,7 +17,7 @@ use pkg.command.providers.{Consent, Hosts, select}
 use pkg.command.report.{HD_FAILURE, fail}
 use pkg.command.run.with_dev
 use pkg.command.doc_tests.Doc
-use pkg.command.test_jobs.{Case, Docs, Plan, Selection, Unit, hold}
+use pkg.command.test_jobs.{Case, Docs, Plan, Selection, Unit, hd}
 use pkg.command.test_run.{Child, Chosen, Ended, Run, Running, start}
 use pkg.command.test_plan.plan as planned
 use pkg.command.test_records.{Records, Settings}
@@ -112,15 +112,13 @@ pub fn run!(
     units := match units!(&options.selection):
         .Ok(units) => units
         .Err(why) => return report.reporter.fail(why)
-    hd := match hold!(&options.selection, &units):
+    hd := match hd!():
         .Ok(hd) => hd
         .Err(why) => return report.reporter.fail(why)
-    let unit: u32 = 0
-    while usize(unit) < units.len():
-        match test_unit!(unit, &units[usize(unit)], &options, hd, &mut report):
+    for unit in &units:
+        match test_unit!(unit, units.len() > 1, &options, hd, &mut report):
             .Ok(()) => ()
             .Err(status) => return status
-        unit += 1
     report.finish()
 
 ## What `hd test` tests: FILE's module, the package of the working directory,
@@ -198,13 +196,13 @@ fn unit_of!(
 ## Builds the tests of one package, and prints the results of the chosen
 ## cases; or ends the command with a status.
 fn test_unit!(
-    unit: u32,
     of: &Unit,
+    many: bool,
     options: &Options,
     hd: string,
     report: &mut TestReport,
 ) -> Result[void, u8] $ Clock + Console + Env + FsRead + FsWrite + Launcher + Sys:
-    let (reports, built) = match planned!(unit, of, &options.selection, hd):
+    let (reports, built) = match planned!(of, &options.selection, many, hd):
         .Ok(built) => built
         .Err(why) => return .Err(report.reporter.fail(why))
     _ := report.reporter.reports(&reports)
@@ -225,7 +223,7 @@ fn test_unit!(
     # `cli.test.affected.where`: a FILE outside any package has no build
     # directory, so it records nothing, and all of it runs.
     if plan.single_file:
-        return run_cases!(unit, of, options, &plan, in_order(&plan, &tested), &mut tested, report)
+        return run_cases!(of, options, &plan, in_order(&plan, &tested), &mut tested, report)
     let mut records = Records::new(plan.root)
     # `cli.test.affected.record`: only a run without a filter runs every
     # case, so another needs no fingerprint except to skip programs.
@@ -243,7 +241,7 @@ fn test_unit!(
     for i in 0..selected.len():
         if selected[i] && tested.fresh[i]:
             report.skipped += 1
-    ran := run_cases!(unit, of, options, &plan, order, &mut tested, report)
+    ran := run_cases!(of, options, &plan, order, &mut tested, report)
     # `cli.test.affected.failed`: also when the run stopped early.
     for i in 0..selected.len():
         if tested.failed[i]:
@@ -434,7 +432,6 @@ fn children!(
 
 ## Runs the cases of `order` and prints the outcome of every one.
 fn run_cases!(
-    unit: u32,
     of: &Unit,
     options: &Options,
     plan: &Plan,
@@ -472,7 +469,6 @@ fn run_cases!(
         .Ok(limits) => limits
         .Err(why) => return .Err(report.reporter.fail(why))
     run := Run {
-        unit,
         root: of.root,
         engine: options.selection.engine,
         jobs: options.selection.builds.jobs.unwrap_or(usize($.use(Launcher).default_jobs())),
@@ -674,17 +670,12 @@ tests:
             for bytes in taken(kind, &mut r):
                 return .Ok(bytes)
             match kind:
-                "tests" =>
-                    # The filter.
-                    _ := text(&mut r)
-                    _ := (r.u8(), r.u8(), r.u8())
-                    for _ in 0..r.count():
-                        let (number, _root) = (r.u64(), r.str())
-                        units.push("$number ${text(&mut r).unwrap_or("-")}")
-                    w.str("/bin/hd")
-                "test kept" => w.u8(1)
+                "hd" => w.str("/bin/hd")
+                "test kept" =>
+                    let (number, _root) = (r.u64(), r.str())
+                    units.push("$number ${text(&mut r).unwrap_or("-")}")
+                    w.u8(1)
                 "test run" =>
-                    _ := r.u32()
                     # Neither `--durable` nor a time limit.
                     _ := (r.u8(), r.u8())
                     # What the grants say of package host traits.
@@ -825,7 +816,7 @@ test result: FAILED. 2 passed; 1 failed; 1 ignored
 """,
         )
         assert_equal((did.status, did.err), (1, ""))
-        assert_equal(did.jobs, "programs tests test kept paths test run tested tested")
+        assert_equal(did.jobs, "programs hd test kept paths test run tested tested")
 
     it("a filter chooses among the rows of a table"):
         did := ran!("--filter rows[1] --format json", package!())
@@ -844,7 +835,7 @@ test result: FAILED. 2 passed; 1 failed; 1 ignored
         denied := "[capabilities]\nHttp = true\n[dev-capabilities]\nHttp = false\n"
         did := ran!("", package!(denied))
         assert_equal(did.units, ["0 -"])
-        assert_equal((did.status, did.jobs, did.out), (101, "programs tests test kept", ""))
+        assert_equal((did.status, did.jobs, did.out), (101, "programs hd test kept", ""))
         assert(did.err.contains("the test program tests/joined.hd"), did.err)
         assert_equal(ran!("--filter rows", package!(denied)).status, 0)
 
@@ -877,7 +868,7 @@ test result: FAILED. 2 passed; 1 failed; 1 ignored
         )
         did := ran!("--affected", disk, ok=true)
         assert_equal(ended(&did), "ok. 0 passed; 0 failed; 0 ignored; 2 programs skipped")
-        assert_equal(did.jobs, "programs tests test kept")
+        assert_equal(did.jobs, "programs hd test kept")
         # A full run that fails forgets them.
         _ := ran!("", disk)
         assert_equal(

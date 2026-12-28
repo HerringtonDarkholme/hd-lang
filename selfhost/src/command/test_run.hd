@@ -66,7 +66,6 @@ pub struct Child:
 
 ## What the cases of a package are run with.
 pub struct Run:
-    pub unit: u32
     ## The package's directory.
     pub root: string
     pub engine: Engine
@@ -140,7 +139,6 @@ struct Known:
 
 ## The cases that run.
 pub struct Running:
-    unit: u32
     known: List[Known]
     ## The line table of each program that had a panic to report, or why it has
     ## none, by the program's place.
@@ -161,7 +159,6 @@ pub fn start!(
 ) -> Result[Running, string] $ FsRead + FsWrite + Launcher:
     temporary := temp_dir!("hd-test-").map_err(fn(e): "$e")?
     let mut running = Running {
-        unit: run.unit,
         known: [for one in chosen => Known {
             program: cases[one.case].program,
             expect_panic: cases[one.case].expect_panic,
@@ -217,11 +214,10 @@ impl Running:
                 .map(fn(_all):
                     self.started.iter().map(fn(one): (one.name, one.startable(run.root))).collect()
                 ),
-            classes: if property: .Some(classes!(run.unit)?) else: .None
+            classes: if property: .Some(classes!()?) else: .None
         }
         batch := batch!(placed, &shared)?
         let mut w = job("test node")
-        w.u32(run.unit)
         put_flag(&mut w, property)
         w.str(batch.directory())
         w.len(batch.programs.len())
@@ -237,7 +233,6 @@ impl Running:
         placed: List[Placed],
     ) -> Result[void, string] $ Launcher:
         let mut w = job("test run")
-        w.u32(run.unit)
         put_flag(&mut w, run.durable)
         put_flag(&mut w, run.time_limit.is_some())
         for limit in run.time_limit:
@@ -334,7 +329,7 @@ impl Running:
         program := known.program
         doc := docs.of(plan, program)
         if !self.tables.contains_key(&program):
-            self.tables[program] = table!(self.unit, program)?
+            self.tables[program] = table!(program)?
         frames := match self.tables.get_mut(&program):
             .Some(.Ok(table)) =>
                 table.trace(&ended.trap).lines(fn(frame): place_of(frame, unit, &doc))
@@ -397,10 +392,8 @@ fn of_host(run: &Run, case: &Case, one: &Chosen, place: usize, root: string, own
         }
     }
 
-fn classes!(unit: u32) -> Result[List[string], string] $ Launcher:
-    let mut w = job("test classes")
-    w.u32(unit)
-    asked!(w, texts)
+fn classes!() -> Result[List[string], string] $ Launcher:
+    asked!(job("test classes"), texts)
 
 ## What the launcher says of the run.
 enum Told:

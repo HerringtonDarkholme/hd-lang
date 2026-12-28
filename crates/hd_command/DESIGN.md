@@ -259,11 +259,12 @@ has the last job keep the report.
 
 **What `hd test` asks** (`test_cmd.rs`,
 `selfhost/src/command/test_jobs.hd`). The program loads the packages
-(`command/loaded.hd`), and one job names them by number. One for each package
-compiles its test programs, links them and gives what a report
+(`command/loaded.hd`), which a job names by number. One for each package says
+how to build it, compiles its test programs, links them and gives what a report
 and a choice need: the programs with the host traits that each needs, the
 cases, the hashes of the sources that each record depends on. The Wasm stays
-in Rust.
+in Rust, which holds that of the last package built: the jobs that run its cases
+and name its panics are for it.
 
 **The run of the test cases** (`test_run.rs`, `test_run/wasmtime.rs`,
 `selfhost/src/command/{test_run,node,limits}.hd`). The program says for each

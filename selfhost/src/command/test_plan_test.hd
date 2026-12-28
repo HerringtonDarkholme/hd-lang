@@ -23,7 +23,7 @@ use pkg.command.denied.Needs
 use pkg.command.loaded.Package
 use pkg.command.machine.FakeLauncher
 use pkg.command.testing.{put_sections, sections}
-use pkg.command.test_jobs.{pair, put_case, put_planned}
+use pkg.command.test_jobs.{pair, put_case, put_planned, text}
 use pkg.deps.program.{Files, Program as Loaded}
 use pkg.deps.runnable.Runnable
 use pkg.diag.record.{Edit, Fix, error}
@@ -222,13 +222,15 @@ fn ran!(
                 kept[key] = r.blob()
             "test kept" =>
                 w.u8(if there: 1 else: 0)
-            "test build" =>
+            "test flags" =>
                 w.len(FLAGS.len())
                 for (file, flags) in &FLAGS:
                     w.str(file)
                     w.u8(flags)
             "test programs" =>
-                _ := r.u32()
+                _ := (r.u64(), r.str(), text(&mut r), text(&mut r))
+                # The engine, and the three flags of the build.
+                _ := (r.u8(), r.u8(), r.u8(), r.u8())
                 let mut r = reader(r.blob())
                 for _ in 0..r.count():
                     wanted.push("without ${r.str()}")
@@ -249,7 +251,7 @@ fn ran!(
         FsRead=files,
         Launcher=box(FakeLauncher { compiled: compiler }),
     ):
-        let (reports, plan) = plan!(0, &of, &Selection { filter }, "/bin/hd").unwrap()
+        let (reports, plan) = plan!(&of, &Selection { filter }, false, "/bin/hd").unwrap()
         Did { reports, plan, jobs: jobs.clone(), wanted: wanted.clone() }
 
 fn shown(case: &Case) -> string:
@@ -262,7 +264,7 @@ fn shown(case: &Case) -> string:
 
 it("a run builds the doc tests, and leaves out what has no test"):
     let did = ran!(made())
-    assert_equal(did.jobs, ["found", "test build", "test programs", "test keep", "keep"])
+    assert_equal(did.jobs, ["found", "test flags", "test programs", "test keep", "keep"])
     assert_equal(
         did.wanted,
         [
@@ -331,7 +333,7 @@ it("a change of a file changes the records of the programs that read it"):
 it("a report is told once, at the source that its program came from"):
     did := ran!(made(failed=true), of=unit(member=.Some("m")))
     assert(did.plan.is_none())
-    assert_equal(did.jobs, ["found", "test build", "test programs"])
+    assert_equal(did.jobs, ["found", "test flags", "test programs"])
     assert_equal(
         [for r in &did.reports => (r.place.file, r.place.line, r.place.column, r.fixes.len())],
         [(.Some("m/lib/a.hd"), .Some(3), .Some(3), 1), (.Some("m/lib/a.hd"), .Some(2), .None, 0)],
@@ -342,7 +344,7 @@ it("a line that includes no file stops the run"):
     files := disk!()
     files.write_text!(Path("/w/lib/b.hd"), "## @include(\"no.md\")\nfn f(): pass\n").unwrap()
     did := ran!(made(), on=.Some(files))
-    assert_equal(did.jobs, ["found", "test build"])
+    assert_equal(did.jobs, ["found", "test flags"])
     assert_equal(did.reports[0].place.file, .Some("lib/b.hd"))
 
 # How many sources each program of `plan` is made of.
@@ -364,4 +366,4 @@ it("a plan that an earlier run kept is taken as it is"):
     files.write_text!(Path("/w/g.md"), "```hd\nw()\n```\n").unwrap()
     assert_equal(ran!(made(), kept=kept, on=.Some(files)).jobs.len(), 5)
     # Another filter is another build.
-    assert_equal(ran!(made(), kept=kept, filter=.Some("[0]")).jobs[1], "test build")
+    assert_equal(ran!(made(), kept=kept, filter=.Some("[0]")).jobs[1], "test flags")

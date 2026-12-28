@@ -75,7 +75,7 @@ pub(crate) fn on_wasmtime(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
 /// `test node`: runs the cases that the program `hd` wrote in a directory,
 /// where the test programs go too.
 pub(crate) fn on_node(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
-    let package = package(r.u32())?;
+    let package = package()?;
     let property = flag(r);
     let directory = PathBuf::from(r.str());
     let programs: Vec<_> = (0..r.count()).map(|_| r.u32() as usize).collect();
