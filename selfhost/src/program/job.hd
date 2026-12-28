@@ -1540,9 +1540,6 @@ tests:
             made := table.talk.read_body(&mut r)
             # No generic local function of its own.
             assert_equal(r.count(), 0)
-            # The inliner's work.
-            for _ in 0..5:
-                _ := r.u64()
             # It writes what its calls do, each of one callee with a transfer of
             # no argument. That has no body, so the walk goes no further.
             let mut instances = table.talk.instances

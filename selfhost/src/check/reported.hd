@@ -328,6 +328,8 @@ tests:
             text.slice(lo, usize(r.u32()))
         while !r.at_end():
             for _ in 0..r.count():
+                # The length of the row.
+                _ := r.u32()
                 code := r.str()
                 _ := r.u8()
                 place := at(&mut r)

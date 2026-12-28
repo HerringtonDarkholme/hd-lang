@@ -121,12 +121,17 @@ it("the interface's hash leaves out statements and breaks inside brackets"):
     base := "use std.io\n\nlimit := 10\nif limit > 3:\n    println(\"big\")\n\n$function"
     for same in [
         base.replace("limit := 10", "limit := 11").replace("\"big\"", "\"bigger\""),
-        "use std.io\n\n${function}println(\"after\")\n",
+        "use std.io\n\nlimit := 1\n${function}println(\"after\")\n",
         base.replace("(a: i32, b: i32)", "(\n    a: i32,\n    b: i32\n)"),
     ]:
         assert(same != base)
         assert_equal(api_hash(same), api_hash(base), reason=same)
-    for changed in [base.replace("std.io", "std.fs"), base.replace("b: i32", "b: i64")]:
+    for changed in [
+        base.replace("std.io", "std.fs"),
+        base.replace("b: i32", "b: i64"),
+        # A name that a statement binds, which no `use` may bind as well.
+        base.replace("limit", "most"),
+    ]:
         assert(api_hash(changed) != api_hash(base), reason=changed)
     # The layout of a `by` implementation is kept.
     first := "impl User by Structure:\n    name = if flag:\n        \"x\"\n    other = \"y\"\n"
