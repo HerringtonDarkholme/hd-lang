@@ -75,7 +75,13 @@ impl World:
             env[name] = value
         self.ran.push(1)
         compiler := self.compiler
-        launcher := box(FakeLauncher { compiled: fn(job): compiler.answer(job) })
+        files := self.files
+        launcher := box(
+            FakeLauncher {
+                compiled: fn(job): compiler.answer(job),
+                done: fn!(job): wrote!(files, job)
+            }
+        )
         $.with(
             Clock=ManualClock::new(Timestamp::from_unix_milliseconds(4 + i64(self.ran.len()))),
             Console=console,
@@ -117,6 +123,18 @@ impl World:
                 .map(fn(e): "${e.path}")
                 .collect()
             paths.join(" ")
+
+# Leaves the file that `job` has the compiler write, if it has one.
+fn wrote!(files: *mut MemoryFs, job: List[u8]) -> void:
+    let mut r = reader(job)
+    kind := r.str()
+    if kind != "write" && kind != "native":
+        return
+    _ := r.u64()
+    if kind == "native":
+        _ := r.u8()
+    $.with(FsWrite=files):
+        write_text!(Path(r.str()), kind).unwrap()
 
 ## The files of `files`, which writes down each question about them.
 struct Counted:
@@ -181,8 +199,6 @@ pub struct Compiler:
     ## Why a durable run is refused: 0 for one that is not, 1 for one that is
     ## missing, 2 for the text.
     pub refusal: (u8, string) = (0, "")
-    ## The files whose hash is another one, by their ends.
-    pub changed: List[string] = []
     ## What the cache has.
     pub kept: Map[Hash128, List[u8]] = {}
     ## The program that has a run's host providers.
@@ -538,12 +554,6 @@ impl Compiler:
                         self.exported.clone().filter(fn(_m): role.ends_with(" links"))
                     )
                 "${targets.join("")}${texts.join("")}:${roles.join("")}"
-            "digest" =>
-                path := r.str()
-                w.str(
-                    (if self.changed.any(fn(end): path.ends_with(*end)): "1" else: "0").repeat(64)
-                )
-                " $path"
             "runs" =>
                 w.len(self.runs.len())
                 for (id, (status, detail)) in self.runs.iter().enumerate():

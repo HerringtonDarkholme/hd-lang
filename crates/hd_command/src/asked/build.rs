@@ -13,7 +13,6 @@ use hd_base::wire::{Reader, Writer};
 use hd_driver::diagnostics::encode;
 use hd_driver::{BuildProfile, Goal, HostTargets, OptLevel, WasmFeatures};
 use hd_run::artifact::Native;
-use sha2::{Digest as _, Sha256};
 
 use super::{cache, put_text, text, whole};
 use crate::disk::{Contents, Program};
@@ -382,24 +381,5 @@ pub(super) fn paths(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     for path in paths {
         out.str(&hd_run::resolve_path(path).to_string_lossy());
     }
-    Ok(out.bytes)
-}
-
-/// The SHA256 of a file, which is read a piece at a time.
-pub(super) fn digest(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
-    use std::io::Read as _;
-    let path = r.str();
-    whole(r)?;
-    let failed = |e: std::io::Error| format!("{path}: {e}");
-    let mut file = std::fs::File::open(path).map_err(failed)?;
-    let (mut digest, mut buffer) = (Sha256::new(), vec![0; 1 << 16]);
-    loop {
-        match file.read(&mut buffer).map_err(failed)? {
-            0 => break,
-            n => digest.update(&buffer[..n]),
-        }
-    }
-    let mut out = Writer::default();
-    out.str(&format!("{:x}", digest.finalize()));
     Ok(out.bytes)
 }
