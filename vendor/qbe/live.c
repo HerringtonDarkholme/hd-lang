@@ -291,6 +291,12 @@ filllive(Fn *f)
 			seed_phi_edge(b, b->s1);
 		if (b->s2 && b->s2->phi)
 			seed_phi_edge(b, b->s2);
+		if (b->jmp.type == Jjtbl) {
+			uint32_t jk;
+			for (jk = 0; jk < b->njtbl; jk++)
+				if (b->jtbl[jk]->phi)
+					seed_phi_edge(b, b->jtbl[jk]);
+		}
 	}
 
 	/* Pass 1 (reverse RPO): full transfer + nlive + static kill_list. */
@@ -301,6 +307,11 @@ filllive(Fn *f)
 			union_succ_in(b, b->s1, v);
 		if (b->s2)
 			union_succ_in(b, b->s2, v);
+		if (b->jmp.type == Jjtbl) {
+			uint32_t jk;
+			for (jk = 0; jk < b->njtbl; jk++)
+				union_succ_in(b, b->jtbl[jk], v);
+		}
 		memset(nlv, 0, sizeof nlv);
 		if (T.rglob) {
 			b->out->t[0] |= T.rglob;
@@ -417,6 +428,11 @@ filllive(Fn *f)
 				ochg |= union_succ_in(b, b->s1, v);
 			if (b->s2)
 				ochg |= union_succ_in(b, b->s2, v);
+			if (b->jmp.type == Jjtbl) {
+				uint32_t jk;
+				for (jk = 0; jk < b->njtbl; jk++)
+					ochg |= union_succ_in(b, b->jtbl[jk], v);
+			}
 			if (!ochg)
 				continue;
 			out_dirty_nlive[b->id] = 1;

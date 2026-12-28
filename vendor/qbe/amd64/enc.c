@@ -33,6 +33,7 @@ enum Form {
 	FSseR,  /* op xmm, r */
 	FCvt,   /* op r/m, xmm; the size is that of the source */
 	FCall,
+	FBswap,
 	FVex,   /* op r/m, vvvv, r */
 	FVexUn, /* op r/m, vvvv, group opc of the reg field */
 };
@@ -62,7 +63,8 @@ static const Mn mns[] = {
 	{"rol", FShift, .opc=0}, {"ror", FShift, .opc=1},
 	{"shl", FShift, .opc=4}, {"shr", FShift, .opc=5}, {"sar", FShift, .opc=7},
 	{"pushq", FPush}, {"popq", FPop},
-	{"callq", FCall},
+	{"callq", FCall, .opc=2}, {"jmpq", FCall, .opc=4},
+	{"bswap", FBswap},
 	{"cltd", FLit, .opc=0x99}, {"cqto", FLit, .opc=0x99, .w=1},
 	{"ret", FLit, .opc=0xc3}, {"leave", FLit, .opc=0xc9},
 	{"ud2", FLit, .map=1, .opc=0x0b},
@@ -810,7 +812,15 @@ encins(TIns *t, Ins *i, E *e)
 		break;
 	case FCall:
 		c.opc = 0xff;
-		encode(&c, 2, s);
+		encode(&c, m->opc, s);
+		break;
+	case FBswap:
+		p = codeneed(3);
+		if (c.w || d->r > 7)
+			*p++ = 0x40 | c.w << 3 | d->r >> 3;
+		*p++ = 0x0f;
+		*p++ = 0xc8 | (d->r & 7);
+		codeput(p);
 		break;
 	default:
 		die("unreachable");
@@ -824,6 +834,21 @@ amd64_enc(Tpl *t, Ins *i, E *e)
 
 	for (n=0; n<t->n; n++)
 		encins(&t->ins[n], i, e);
+}
+
+/* r <- the address of jump table n of the function */
+void
+amd64_encjtbl(int r, uint n)
+{
+	uchar *p;
+
+	p = codeneed(7);
+	r = regno[r];
+	*p++ = 0x48 | r >> 3 << 2;
+	*p++ = 0x8d;
+	*p++ = (r & 7) << 3 | 5;
+	codeput(put32(p, 0));
+	codejtbl(n);
 }
 
 /* call, or jump to, a symbol */

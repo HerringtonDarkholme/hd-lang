@@ -66,6 +66,35 @@ Check:
 	return (n & (n + (n & -n))) == 0;
 }
 
+int
+arm64_fpimm(Con *c, int k)
+{
+	uint64_t b;
+	uint exp;
+
+	if (c->type != CBits)
+		return 0;
+	if (k == Kd) {
+		b = (uint64_t)c->bits.i;
+		if (b == 0)
+			return 1;
+		if ((b & 0xffffffffffffULL) != 0)
+			return 0;
+		exp = (uint)((b >> 52) & 0x7ff);
+		return 1020 <= exp && exp <= 1027;
+	}
+	if (k == Ks) {
+		b = (uint32_t)c->bits.i;
+		if (b == 0)
+			return 1;
+		if ((b & 0x7ffffU) != 0)
+			return 0;
+		exp = (uint)((b >> 23) & 0xff);
+		return 124 <= exp && exp <= 131;
+	}
+	return 0;
+}
+
 static void
 fixarg(Ref *pr, int k, int phi, Fn *fn)
 {
@@ -106,7 +135,7 @@ fixarg(Ref *pr, int k, int phi, Fn *fn)
 		if (KBASE(k) == 0 && phi)
 			return;
 		r1 = newtmp("isel", k, fn);
-		if (KBASE(k) == 0) {
+		if (KBASE(k) == 0 || arm64_fpimm(c, k)) {
 			emit(Ocopy, k, r1, r0, R);
 		} else {
 			n = stashbits(c->bits.i, KWIDE(k) ? 8 : 4);
@@ -115,6 +144,8 @@ fixarg(Ref *pr, int k, int phi, Fn *fn)
 			sprintf(buf, "\"%sfp%d\"", T.asloc, n);
 			*c = (Con){.type = CAddr};
 			c->sym.id = intern(buf);
+			/* stashbits only reuses slots at least this wide. */
+			setalign(c->sym.id, KWIDE(k) ? 8u : 4u);
 			r2 = newtmp("isel", Kl, fn);
 			emit(Oload, k, r1, r2, R);
 			emit(Ocopy, Kl, r2, CON(c-fn->con), R);
@@ -132,8 +163,66 @@ fixarg(Ref *pr, int k, int phi, Fn *fn)
 	}
 }
 
+static Ins *blkdef(Blk *, Ins *, Ref, Fn *);
+
+static Ins *
+ssadef(Ref r, Fn *fn)
+{
+	if (rtype(r) != RTmp || isreg(r))
+		return 0;
+	if (fn->tmp[r.val].slot != -1)
+		return 0;
+	if (fn->tmp[r.val].ndef != 1)
+		return 0;
+	return fn->tmp[r.val].def;
+}
+
 static int
-selcmp(Ref arg[2], int k, Fn *fn)
+iskltmp(Ref r, Fn *fn)
+{
+	return rtype(r) == RTmp
+		&& !isreg(r)
+		&& fn->tmp[r.val].slot == -1
+		&& fn->tmp[r.val].cls == Kl;
+}
+
+static int
+iskwtmp(Ref r, Fn *fn)
+{
+	return rtype(r) == RTmp
+		&& !isreg(r)
+		&& fn->tmp[r.val].slot == -1
+		&& fn->tmp[r.val].cls == Kw;
+}
+
+static Ins *
+signedidx(Ref r, Blk *b, Ins *cur, Fn *fn)
+{
+	Ins *d = ssadef(r, fn);
+
+	if (!d || d->op != Oextsw || !iskwtmp(d->arg[0], fn))
+		return 0;
+	return b && fn->tmp[r.val].bid == b->id && cur && d >= cur ? 0 : d;
+}
+
+/* A different block may already have been selected and copied by idup. */
+static void
+dropdef(Ins *d, Blk *b, Fn *fn, int *dead_xblk)
+{
+	Tmp *t = &fn->tmp[d->to.val];
+	if (t->nuse)
+		return;
+	if (t->bid != b->id) {
+		*dead_xblk = 1;
+		return;
+	}
+	chuse(d->arg[0], -1, fn);
+	chuse(d->arg[1], -1, fn);
+	*d = (Ins){.op = Onop};
+}
+
+static int
+selcmp_ex(Ref arg[2], int k, int eqne, Blk *b, Ins *cur, Fn *fn, int *dead_xblk)
 {
 	Ref r, *iarg;
 	Con *c;
@@ -141,10 +230,19 @@ selcmp(Ref arg[2], int k, Fn *fn)
 	int64_t n;
 
 	if (KBASE(k) == 1) {
+		fix = 1;
+		if (rtype(arg[1]) == RCon) {
+			c = &fn->con[arg[1].val];
+			if (c->type == CBits
+			&& ((k == Kd && c->bits.i == 0)
+			 || (k == Ks && (uint32_t)c->bits.i == 0)))
+				fix = 0;
+		}
 		emit(Oafcmp, k, R, arg[0], arg[1]);
 		iarg = curi->arg;
 		fixarg(&iarg[0], k, 0, fn);
-		fixarg(&iarg[1], k, 0, fn);
+		if (fix)
+			fixarg(&iarg[1], k, 0, fn);
 		return 0;
 	}
 	swap = rtype(arg[0]) == RCon;
@@ -152,6 +250,57 @@ selcmp(Ref arg[2], int k, Fn *fn)
 		r = arg[1];
 		arg[1] = arg[0];
 		arg[0] = r;
+	}
+	/* Fuse `and t, a, b; cmp t, #0` (eq/ne, single-use t in same block) -> `tst a, b` */
+	if (eqne && b && rtype(arg[1]) == RCon) {
+		c = &fn->con[arg[1].val];
+		if (c->type == CBits && (k == Kw ? (int32_t)c->bits.i == 0 : c->bits.i == 0)) {
+			Ins *d = blkdef(b, cur, arg[0], fn);
+			if (d && d->op == Oand && d->cls == k && fn->tmp[arg[0].val].nuse == 1) {
+				Ref a0 = d->arg[0], a1 = d->arg[1];
+				int fix1 = 1;
+				if (rtype(a0) == RCon && rtype(a1) != RCon) {
+					r = a0;
+					a0 = a1;
+					a1 = r;
+				}
+				if (rtype(a1) == RCon) {
+					Con *mc = &fn->con[a1.val];
+					if (mc->type == CBits && arm64_logimm(mc->bits.i, k))
+						fix1 = 0;
+				}
+				emit(Oatst, k, R, a0, a1);
+				iarg = curi->arg;
+				fixarg(&iarg[0], k, 0, fn);
+				if (fix1)
+					fixarg(&iarg[1], k, 0, fn);
+				chuse(arg[0], -1, fn);
+				*d = (Ins){.op = Onop};
+				return 0;
+			}
+			/* Fuse `rem/urem t, x, +/-2^k; cmp t, #0` (eq/ne, single-use t) -> `tst x, #(2^k - 1)` */
+			if (d && (d->op == Orem || d->op == Ourem) && d->cls == k
+			&& fn->tmp[arg[0].val].nuse == 1 && rtype(d->arg[1]) == RCon) {
+				Con *dc = &fn->con[d->arg[1].val];
+				if (dc->type == CBits) {
+					int64_t dv = KWIDE(k) ? dc->bits.i : (int64_t)(int32_t)dc->bits.i;
+					uint64_t ad = (d->op == Ourem)
+						? (KWIDE(k) ? (uint64_t)dc->bits.i : (uint64_t)(uint32_t)dc->bits.i)
+						: (dv < 0 ? (uint64_t)(-(dv + 1)) + 1ULL : (uint64_t)dv);
+					if (ad >= 2 && (ad & (ad - 1)) == 0) {
+						uint64_t mask = ad - 1;
+						if (arm64_logimm((int64_t)mask, k)) {
+							emit(Oatst, k, R, d->arg[0], getcon((int64_t)mask, fn));
+							iarg = curi->arg;
+							fixarg(&iarg[0], k, 0, fn);
+							chuse(arg[0], -1, fn);
+							*d = (Ins){.op = Onop};
+							return 0;
+						}
+					}
+				}
+			}
+		}
 	}
 	fix = 1;
 	cmp = Oacmp;
@@ -163,6 +312,7 @@ selcmp(Ref arg[2], int k, Fn *fn)
 			break;
 		case Iplo12:
 		case Iphi12:
+			r = getcon(n, fn);
 			fix = 0;
 			break;
 		case Inlo12:
@@ -172,6 +322,20 @@ selcmp(Ref arg[2], int k, Fn *fn)
 			fix = 0;
 			break;
 		}
+	}
+	if (k == Kl && cmp == Oacmp && fix)
+	for (int j=1; j>=0; j--) {
+		Ins *d = signedidx(arg[j], b, cur, fn);
+		if (!d)
+			continue;
+		emit(Oacmpsx, Kl, R, arg[1-j], d->arg[0]);
+		iarg = curi->arg;
+		fixarg(&iarg[0], Kl, 0, fn);
+		fixarg(&iarg[1], Kw, 0, fn);
+		chuse(arg[j], -1, fn);
+		chuse(d->arg[0], +1, fn);
+		dropdef(d, b, fn, dead_xblk);
+		return j ? swap : !swap;
 	}
 	emit(cmp, k, R, arg[0], r);
 	iarg = curi->arg;
@@ -197,13 +361,181 @@ callable(Ref r, Fn *fn)
 	return 0;
 }
 
-static void
-sel(Ins i, Fn *fn)
+static Ins *
+blkdef(Blk *b, Ins *cur, Ref r, Fn *fn)
 {
-	Ref *iarg;
-	Ins *i0;
-	int ck, cc;
+	Ins *d;
 
+	if (rtype(r) != RTmp || isreg(r))
+		return 0;
+	if (fn->tmp[r.val].slot != -1)
+		return 0;
+	if (fn->tmp[r.val].bid != b->id || fn->tmp[r.val].ndef != 1)
+		return 0;
+	d = fn->tmp[r.val].def;
+	if (!d || d < b->ins || d >= cur)
+		return 0;
+	return d;
+}
+
+static int
+seladdr(Ref *pr, int sz, Blk *b, Ins *cur, Fn *fn, int *dead_xblk)
+{
+	Ref addr, a0, a1, base, rhs, idx;
+	Ins *def, *shl, *ext;
+	Con *c;
+	Mem *m;
+	int64_t off, s;
+	int side;
+
+	addr = *pr;
+	/* A local fixed allocation is already an FP-relative slot. Preserve
+	 * that representation for memory operations and avoid an address temp. */
+	if (rtype(addr) == RTmp && fn->tmp[addr.val].slot >= 0) {
+		*pr = SLOT(fn->tmp[addr.val].slot);
+		chuse(addr, -1, fn);
+		return 1;
+	}
+	def = blkdef(b, cur, addr, fn);
+	if (!def || (def->op != Oadd && def->op != Osub) || def->cls != Kl)
+		return 0;
+	a0 = def->arg[0];
+	a1 = def->arg[1];
+
+	/* Slot indices are four-byte units. Stay in the local region so the
+	 * spill-pair pass cannot mistake a user address for a private spill.
+	 * Only slot + displacement folds: slot - k would select the wrong slot. */
+	for (side = 0; def->op == Oadd && side < 2; side++) {
+		Ref local = def->arg[side], disp = def->arg[1-side];
+		if (rtype(local) != RTmp || fn->tmp[local.val].slot < 0 || rtype(disp) != RCon)
+			continue;
+		int slot = fn->tmp[local.val].slot;
+		c = &fn->con[disp.val];
+		off = c->bits.i;
+		if (c->type != CBits || off < 0 || off % 4 || off / 4 >= fn->slot-slot
+		|| off / 4 >= (1 << 28)-slot)
+			continue;
+		*pr = SLOT(slot + (int)(off/4));
+		chuse(addr, -1, fn);
+		if (fn->tmp[addr.val].nuse == 0) {
+			chuse(local, -1, fn);
+			*def = (Ins){.op = Onop};
+		}
+		return 1;
+	}
+
+	/* Mode A: unsigned scaled displacement, or a negative signed imm9. */
+	base = R;
+	c = 0;
+	if ((iskltmp(a0, fn) || req(a0, TMP(SP))) && rtype(a1) == RCon) {
+		base = a0;
+		c = &fn->con[a1.val];
+	} else if (def->op == Oadd && (iskltmp(a1, fn) || req(a1, TMP(SP))) && rtype(a0) == RCon) {
+		base = a1;
+		c = &fn->con[a0.val];
+	}
+	if (c && c->type == CBits) {
+		off = c->bits.i;
+		if (def->op == Osub) {
+			if (off < 1 || off > 256)
+				return 0;
+			off = -off;
+		}
+		if ((off >= 0 && off <= (int64_t)4095 * sz && off % sz == 0)
+		|| (off >= -256 && off < 0 && fn->tmp[addr.val].nuse == 1)) {
+			if (req(base, TMP(SP))) {
+				if (def->op != Oadd || off < 0)
+					return 0;
+				for (Ins *scan = def + 1; scan < cur; scan++)
+					if (req(scan->to, TMP(SP)) || scan->op == Ocall || scan->op == Osalloc)
+						return 0;
+			}
+			vgrow(&fn->mem, ++fn->nmem);
+			m = &fn->mem[fn->nmem - 1];
+			memset(m, 0, sizeof *m);
+			m->offset.type = CBits;
+			m->offset.bits.i = off;
+			m->base = base;
+			m->index = R;
+			m->scale = 0;
+			fixarg(&m->base, Kl, 0, fn);
+			chuse(addr, -1, fn);
+			chuse(m->base, +1, fn);
+			if (fn->tmp[addr.val].nuse == 0) {
+				chuse(def->arg[0], -1, fn);
+				chuse(def->arg[1], -1, fn);
+				*def = (Ins){.op = Onop};
+			}
+			*pr = MEM(fn->nmem - 1);
+			return 1;
+		}
+		return 0;
+	}
+
+	/* Mode B: [base, idx, lsl #shift] or [base, idx] */
+	if (def->op != Oadd || !iskltmp(a0, fn) || !iskltmp(a1, fn))
+		return 0;
+
+	for (side = 0; side < 2; side++) {
+		base = side == 0 ? a0 : a1;
+		rhs  = side == 0 ? a1 : a0;
+		shl = ssadef(rhs, fn);
+		if (!shl || shl->op != Oshl || shl->cls != Kl)
+			continue;
+		idx = shl->arg[0];
+		if (!iskltmp(idx, fn) || rtype(shl->arg[1]) != RCon)
+			continue;
+		c = &fn->con[shl->arg[1].val];
+		if (c->type != CBits)
+			continue;
+		s = c->bits.i;
+		if (s < 0 || s > 3 || (1 << s) != sz)
+			continue;
+		ext = signedidx(idx, b, cur, fn);
+		break;
+	}
+	if (side == 2) {
+		if (fn->tmp[addr.val].nuse != 1)
+			return 0;
+		shl = 0;
+		base = a0;
+		idx = a1;
+		ext = signedidx(a1, b, def, fn);
+		if (!ext && (ext = signedidx(a0, b, def, fn))) {
+			base = a1;
+			idx = a0;
+		}
+		sz = 1;
+	}
+	vgrow(&fn->mem, ++fn->nmem);
+	m = &fn->mem[fn->nmem - 1];
+	*m = (Mem){.offset.type = CBits, .base = base,
+		.index = ext ? ext->arg[0] : idx, .scale = ext ? -sz : sz};
+	fixarg(&m->base, Kl, 0, fn);
+	fixarg(&m->index, ext ? Kw : Kl, 0, fn);
+	chuse(addr, -1, fn);
+	chuse(m->base, +1, fn);
+	chuse(m->index, +1, fn);
+	dropdef(def, b, fn, dead_xblk);
+	if (shl)
+		dropdef(shl, b, fn, dead_xblk);
+	if (ext)
+		dropdef(ext, b, fn, dead_xblk);
+	*pr = MEM(fn->nmem - 1);
+	return 1;
+}
+
+static void
+sel(Ins i, Blk *b, Ins *cur, Fn *fn, int *dead_xblk)
+{
+	Ref *iarg, r;
+	Ins *i0;
+	Con *c;
+	int ck, cc, fix1;
+	int64_t n;
+
+	if (i.op == Onop)
+		return;
 	if (INRANGE(i.op, Oalloc, Oalloc1)) {
 		i0 = curi - 1;
 		salloc(i.to, i.arg[0], fn);
@@ -213,7 +545,7 @@ sel(Ins i, Fn *fn)
 	if (iscmp(i.op, &ck, &cc)) {
 		emit(Oflag, i.cls, i.to, R, R);
 		i0 = curi;
-		if (selcmp(i.arg, ck, fn))
+		if (selcmp_ex(i.arg, ck, cc == Cieq || cc == Cine, b, cur, fn, dead_xblk))
 			i0->op += cmpop(cc);
 		else
 			i0->op += cc;
@@ -224,16 +556,311 @@ sel(Ins i, Fn *fn)
 		emiti(i);
 		return;
 	}
-	if (i.op != Onop) {
+	if (isload(i.op) || isvload(i.op)) {
 		emiti(i);
-		iarg = curi->arg; /* fixarg() can change curi */
-		fixarg(&iarg[0], argcls(&i, 0), 0, fn);
-		fixarg(&iarg[1], argcls(&i, 1), 0, fn);
+		iarg = curi->arg;
+		if (!seladdr(&iarg[0], loadsz(&i), b, cur, fn, dead_xblk))
+			fixarg(&iarg[0], argcls(&i, 0), 0, fn);
+		return;
 	}
+	if (isstore(i.op) || isvstore(i.op)) {
+		emiti(i);
+		iarg = curi->arg;
+		/* Selection runs backwards: keep the address next to the store. */
+		if (!seladdr(&iarg[1], storesz(&i), b, cur, fn, dead_xblk))
+			fixarg(&iarg[1], argcls(&i, 1), 0, fn);
+		if (!((i.op == Ostoreb || i.op == Ostoreh || i.op == Ostorevh
+		    || i.op == Ostorew || i.op == Ostorevw || i.op == Ostorel)
+		   && arm64_is_zcon(fn, iarg[0])))
+			fixarg(&iarg[0], argcls(&i, 0), 0, fn);
+		return;
+	}
+	fix1 = 1;
+	if (KBASE(i.cls) == 0) {
+		switch (i.op) {
+		case Oadd:
+			if (rtype(i.arg[0]) == RCon && rtype(i.arg[1]) != RCon) {
+				r = i.arg[0];
+				i.arg[0] = i.arg[1];
+				i.arg[1] = r;
+			}
+			/* fall through */
+		case Osub:
+			if (rtype(i.arg[1]) == RCon) {
+				c = &fn->con[i.arg[1].val];
+				switch (imm(c, i.cls, &n)) {
+				case Iplo12:
+				case Iphi12:
+					i.arg[1] = getcon(n, fn);
+					fix1 = 0;
+					break;
+				case Inlo12:
+				case Inhi12:
+					i.op = i.op == Oadd ? Osub : Oadd;
+					i.arg[1] = getcon(n, fn);
+					fix1 = 0;
+					break;
+				default:
+					break;
+				}
+			}
+			break;
+		case Oshl:
+		case Oshr:
+		case Osar:
+			if (rtype(i.arg[1]) == RCon) {
+				c = &fn->con[i.arg[1].val];
+				if (c->type == CBits) {
+					n = c->bits.i;
+					if (n >= 0 && n < (KWIDE(i.cls) ? 64 : 32)) {
+						i.arg[1] = getcon(n, fn);
+						fix1 = 0;
+					}
+				}
+			}
+			break;
+		case Orotr:
+			if (rtype(i.arg[1]) == RCon) {
+				c = &fn->con[i.arg[1].val];
+				if (c->type == CBits) {
+					n = c->bits.i & (KWIDE(i.cls) ? 63 : 31);
+					i.arg[1] = getcon(n, fn);
+					fix1 = 0;
+				}
+			}
+			break;
+		case Oand:
+		case Oor:
+		case Oxor:
+			if (rtype(i.arg[0]) == RCon && rtype(i.arg[1]) != RCon) {
+				r = i.arg[0];
+				i.arg[0] = i.arg[1];
+				i.arg[1] = r;
+			}
+			if (rtype(i.arg[1]) == RCon) {
+				c = &fn->con[i.arg[1].val];
+				if (c->type == CBits && arm64_logimm(c->bits.i, i.cls))
+					fix1 = 0;
+			}
+			break;
+		case Odiv:
+		case Orem:
+			if (rtype(i.arg[1]) == RCon) {
+				c = &fn->con[i.arg[1].val];
+				if (c->type == CBits) {
+					int k = i.cls;
+					int W = KWIDE(k) ? 64 : 32;
+					int64_t d = KWIDE(k) ? c->bits.i : (int64_t)(int32_t)c->bits.i;
+					int64_t min_d = KWIDE(k) ? INT64_MIN : (int64_t)INT32_MIN;
+					if (d != min_d && (d >= 2 || d <= -2)) {
+						uint64_t ad = d < 0 ? (uint64_t)(0ULL - (uint64_t)d) : (uint64_t)d;
+						Ref rx = i.arg[0];
+						int need_fix_x = (rtype(rx) == RCon
+							|| (rtype(rx) == RTmp && fn->tmp[rx.val].slot != -1));
+						if (need_fix_x)
+							rx = newtmp("div", k, fn);
+
+						if ((ad & (ad - 1ULL)) == 0) {
+							int sh = 0;
+							while ((1ULL << sh) != ad)
+								sh++;
+							Ref q, t1, t2;
+							if (i.op == Orem) {
+								Ref prod = newtmp("div", k, fn);
+								q = newtmp("div", k, fn);
+								emit(Osub, k, i.to, rx, prod);
+								emit(Oshl, k, prod, q, getcon(sh, fn));
+							} else if (d < 0) {
+								q = newtmp("div", k, fn);
+								emit(Oneg, k, i.to, q, R);
+							} else {
+								q = i.to;
+							}
+							t2 = newtmp("div", k, fn);
+							t1 = newtmp("div", k, fn);
+							emit(Osar, k, q, t2, getcon(sh, fn));
+							emit(Oadd, k, t2, rx, t1);
+							if (sh == 1) {
+								emit(Oshr, k, t1, rx, getcon(W - 1, fn));
+							} else {
+								Ref t0 = newtmp("div", k, fn);
+								emit(Oshr, k, t1, t0, getcon(W - sh, fn));
+								emit(Osar, k, t0, rx, getcon(W - 1, fn));
+							}
+						} else {
+							MagicS mg = KWIDE(k) ? magic_s64(d) : magic_s32((int32_t)d);
+							Ref q, q2, q1, q0, sgn;
+							if (i.op == Orem) {
+								Ref prod = newtmp("div", k, fn);
+								Ref dreg = newtmp("div", k, fn);
+								q = newtmp("div", k, fn);
+								emit(Osub, k, i.to, rx, prod);
+								emit(Omul, k, prod, q, dreg);
+								emit(Ocopy, k, dreg, getcon(d, fn), R);
+							} else {
+								q = i.to;
+							}
+							q2 = newtmp("div", k, fn);
+							sgn = newtmp("div", k, fn);
+							emit(Oadd, k, q, q2, sgn);
+							emit(Oshr, k, sgn, q2, getcon(W - 1, fn));
+							if (mg.s > 0) {
+								q1 = newtmp("div", k, fn);
+								emit(Osar, k, q2, q1, getcon(mg.s, fn));
+							} else {
+								q1 = q2;
+							}
+							if (mg.add != 0) {
+								q0 = newtmp("div", k, fn);
+								emit(mg.add > 0 ? Oadd : Osub, k, q1, q0, rx);
+							} else {
+								q0 = q1;
+							}
+							if (KWIDE(k)) {
+								Ref mreg = newtmp("div", Kl, fn);
+								emit(Osmulh, Kl, q0, rx, mreg);
+								emit(Ocopy, Kl, mreg, getcon(mg.m, fn), R);
+							} else {
+								Ref x64 = newtmp("div", Kl, fn);
+								Ref mreg = newtmp("div", Kl, fn);
+								Ref p64 = newtmp("div", Kl, fn);
+								Ref q64 = newtmp("div", Kl, fn);
+								emit(Ocopy, Kw, q0, q64, R);
+								emit(Osar, Kl, q64, p64, getcon(32, fn));
+								emit(Omul, Kl, p64, x64, mreg);
+								emit(Ocopy, Kl, mreg, getcon(mg.m, fn), R);
+								emit(Oextsw, Kl, x64, rx, R);
+							}
+						}
+						if (need_fix_x) {
+							if (rtype(i.arg[0]) == RCon)
+								emit(Ocopy, k, rx, i.arg[0], R);
+							else
+								emit(Oaddr, Kl, rx, SLOT(fn->tmp[i.arg[0].val].slot), R);
+						}
+						return;
+					}
+				}
+			}
+			break;
+		case Omul:
+			if (rtype(i.arg[0]) == RCon && rtype(i.arg[1]) != RCon) {
+				r = i.arg[0];
+				i.arg[0] = i.arg[1];
+				i.arg[1] = r;
+			}
+			if (rtype(i.arg[1]) == RCon) {
+				c = &fn->con[i.arg[1].val];
+				if (c->type == CBits) {
+					uint64_t u = KWIDE(i.cls) ? (uint64_t)c->bits.i : (uint64_t)(uint32_t)c->bits.i;
+					int maxsh = KWIDE(i.cls) ? 64 : 32;
+					if (u >= 2 && (u & (u - 1)) == 0) {
+						int sh = 0;
+						while ((1ULL << sh) != u)
+							sh++;
+						if (sh < maxsh) {
+							i.op = Oshl;
+							i.arg[1] = getcon(sh, fn);
+							fix1 = 0;
+						}
+					} else if (u >= 3 && ((u - 1) & (u - 2)) == 0) {
+						uint64_t p2 = u - 1;
+						int sh = 0;
+						while ((1ULL << sh) != p2)
+							sh++;
+						if (sh < maxsh) {
+							Ref r1 = newtmp("mul", i.cls, fn);
+							Ref x = i.arg[0];
+							emit(Oadd, i.cls, i.to, r1, x);
+							iarg = curi->arg;
+							fixarg(&iarg[1], i.cls, 0, fn);
+							emit(Oshl, i.cls, r1, iarg[1], getcon(sh, fn));
+							return;
+						}
+					} else if (u >= 3 && ((u + 1) & u) == 0) {
+						uint64_t p2 = u + 1;
+						int sh = 0;
+						while (sh < maxsh && (1ULL << sh) != p2)
+							sh++;
+						if (sh < maxsh && (1ULL << sh) == p2) {
+							Ref r1 = newtmp("mul", i.cls, fn);
+							Ref x = i.arg[0];
+							emit(Osub, i.cls, i.to, r1, x);
+							iarg = curi->arg;
+							fixarg(&iarg[1], i.cls, 0, fn);
+							emit(Oshl, i.cls, r1, iarg[1], getcon(sh, fn));
+							return;
+						}
+					}
+				}
+			}
+			break;
+		}
+	}
+	emiti(i);
+	iarg = curi->arg; /* fixarg() can change curi */
+	fixarg(&iarg[0], argcls(&i, 0), 0, fn);
+	if (fix1)
+		fixarg(&iarg[1], argcls(&i, 1), 0, fn);
+}
+
+static Ins *
+selsel(Fn *fn, Blk *b, Ins *i, int *dead_xblk)
+{
+	Ref r, cr[2];
+	Ins *isel0, *isel1, *ir, *first_sel;
+	int ck, cc, nsels, k, swap;
+
+	assert(i->op == Osel1);
+	for (isel0 = i; isel0 > b->ins; isel0--) {
+		if (isel0->op == Osel0)
+			break;
+		assert(isel0->op == Osel1);
+	}
+	assert(isel0->op == Osel0);
+	r = isel0->arg[0];
+	ir = 0;
+	for (Ins *p = isel0; p > b->ins;) {
+		--p;
+		if (req(p->to, r)) {
+			ir = p;
+			break;
+		}
+	}
+	if (ir && rtype(r) == RTmp && fn->tmp[r.val].nuse == 1
+	&& iscmp(ir->op, &ck, &cc)
+	&& !isreg(ir->arg[0]) && !isreg(ir->arg[1])) {
+		cr[0] = ir->arg[0];
+		cr[1] = ir->arg[1];
+		*ir = (Ins){.op = Onop};
+	} else {
+		cr[0] = r;
+		cr[1] = CON_Z;
+		ck = Kw;
+		cc = Cine;
+	}
+	nsels = 0;
+	for (isel1 = i; isel1 > isel0; --isel1) {
+		emit(Oxsel + cc, isel1->cls, isel1->to, isel1->arg[0], isel1->arg[1]);
+		nsels++;
+	}
+	first_sel = curi;
+	swap = selcmp_ex(cr, ck, cc == Cieq || cc == Cine, b, isel0, fn, dead_xblk);
+	if (swap) {
+		int swcc = cmpop(cc);
+		for (k = 0; k < nsels; k++)
+			first_sel[k].op = Oxsel + swcc;
+	}
+	for (k = 0; k < nsels; k++) {
+		fixarg(&first_sel[k].arg[0], first_sel[k].cls, 0, fn);
+		fixarg(&first_sel[k].arg[1], first_sel[k].cls, 0, fn);
+	}
+	*isel0 = (Ins){.op = Onop};
+	return isel0;
 }
 
 static void
-seljmp(Blk *b, Fn *fn)
+seljmp(Blk *b, Fn *fn, int *dead_xblk)
 {
 	Ref r;
 	Ins *i, *ir;
@@ -243,6 +870,10 @@ seljmp(Blk *b, Fn *fn)
 	|| b->jmp.type == Jjmp
 	|| b->jmp.type == Jhlt)
 		return;
+	if (b->jmp.type == Jjtbl) {
+		fixarg(&b->jmp.arg, Kw, 0, fn);
+		return;
+	}
 	assert(b->jmp.type == Jjnz);
 	r = b->jmp.arg;
 	use = -1;
@@ -257,14 +888,204 @@ seljmp(Blk *b, Fn *fn)
 		}
 	if (ir && use == 1
 	&& iscmp(ir->op, &ck, &cc)) {
-		if (selcmp(ir->arg, ck, fn))
+		if (selcmp_ex(ir->arg, ck, cc == Cieq || cc == Cine, b, ir, fn, dead_xblk))
 			cc = cmpop(cc);
 		b->jmp.type = Jjf + cc;
 		*ir = (Ins){.op = Onop};
 	}
 	else {
-		selcmp((Ref[]){r, CON_Z}, Kw, fn);
+		selcmp_ex((Ref[]){r, CON_Z}, Kw, 1, b, &b->ins[b->nins], fn, dead_xblk);
 		b->jmp.type = Jjfine;
+	}
+}
+
+static int
+is_shift_alu_pair(Fn *fn, Ins *d, Ins *u)
+{
+	Ref other;
+	Con *sc;
+	uint maxsh;
+
+	if (!d || (d->op != Oshl && d->op != Oshr && d->op != Osar && d->op != Orotr)
+	|| KBASE(d->cls)
+	|| (d->op == Orotr && (u->op == Oadd || u->op == Osub))
+	|| rtype(d->to) != RTmp || isreg(d->to) || fn->tmp[d->to.val].nuse != 1
+	|| rtype(d->arg[0]) != RTmp || isreg(d->arg[0]) || fn->tmp[d->arg[0].val].slot != -1
+	|| rtype(d->arg[1]) != RCon)
+		return 0;
+	sc = &fn->con[d->arg[1].val];
+	maxsh = d->cls == Kl ? 63u : 31u;
+	if (sc->type != CBits || (d->op == Orotr ? !((uint)sc->bits.i & maxsh)
+		: sc->bits.i < 1 || sc->bits.i > (int64_t)maxsh))
+		return 0;
+	if (u->op == Oextub || u->op == Oextuh)
+		return d->op == Oshr && req(u->arg[0], d->to);
+	if (d->cls != u->cls)
+		return 0;
+	if (req(u->arg[1], d->to))
+		other = u->arg[0];
+	else if (u->op != Osub && req(u->arg[0], d->to))
+		other = u->arg[1];
+	else
+		return 0;
+	return !req(other, d->to) && rtype(other) == RTmp && !isreg(other)
+		&& fn->tmp[other.val].slot == -1;
+}
+
+static void
+refreshdefs(Fn *fn, Ins *p, Ins *end)
+{
+	for (; p<end; p++)
+		if (rtype(p->to) == RTmp && !isreg(p->to) && fn->tmp[p->to.val].ndef == 1)
+			fn->tmp[p->to.val].def = p;
+}
+
+static void
+sink_shifted_alu(Fn *fn)
+{
+	Blk *b;
+	Ins *u, *d, *p, shift;
+	int k, a;
+
+	for (b=fn->start; b; b=b->link)
+	for (k=(int)b->nins-1; k>=2; k--) {
+		u = &b->ins[k];
+		if (KBASE(u->cls) || (u->op != Oadd && u->op != Osub
+		&& u->op != Oand && u->op != Oor && u->op != Oxor
+		&& u->op != Oextub && u->op != Oextuh))
+			continue;
+		/* Only the two local definitions can match. Pick the nearest
+		 * before walking back, so unrelated ALUs cost constant time. */
+		d = 0;
+		for (a=0; a<2; a++) {
+			p = blkdef(b, u, u->arg[a], fn);
+			if (is_shift_alu_pair(fn, p, u) && (!d || p > d))
+				d = p;
+		}
+		if (!d || d == u-1 || u - d > 64)
+			continue;
+		for (p=u-1; p>d; p--)
+			if (p->op == Ocall || req(p->to, d->arg[0])
+			|| req(p->arg[0], d->to) || req(p->arg[1], d->to))
+				break;
+		if (p != d)
+			continue;
+		shift = *d;
+		memmove(d, d+1, (size_t)(u-1-d) * sizeof *d);
+		u[-1] = shift;
+		/* blkdef and ssadef keep pointers into the instruction array. */
+		refreshdefs(fn, d, u);
+	}
+}
+
+/* Only duplicate an extension if hot users can consume a word index. */
+/* A shifted index must feed an add before the matching memory access. */
+static int
+addruses(Ref r, Fn *fn, int sz, int needadd)
+{
+	if (!iskltmp(r, fn) || !fn->tmp[r.val].nuse)
+		return 0;
+	Tmp *t = &fn->tmp[r.val];
+	for (uint n=0; n<t->nuse; n++) {
+		Use *u = &t->use[n];
+		if (u->type != UIns)
+			return 0;
+		Ins *i = u->u.ins;
+		if (needadd) {
+			if (!req(i->arg[0], r) && !req(i->arg[1], r))
+				return 0;
+			if (i->op != Oadd || i->cls != Kl || !addruses(i->to, fn, sz, 0))
+				return 0;
+		} else if (isload(i->op) && req(i->arg[0], r)) {
+			if (sz && loadsz(i) != sz)
+				return 0;
+		} else if (!isstore(i->op) || !req(i->arg[1], r) || req(i->arg[0], r)
+		|| (sz && storesz(i) != sz))
+			return 0;
+	}
+	return 1;
+}
+
+static int
+hotuses(Tmp *t, Ref r, Fn *fn)
+{
+	int k, cc;
+
+	for (uint n=0; n<t->nuse; n++) {
+		Use *u = &t->use[n];
+		if (u->type != UIns)
+			return 0;
+		if (fn->rpo[u->bid]->jmp.type == Jhlt)
+			continue;
+		Ins *i = u->u.ins;
+		/* sink_shifted_alu can have moved the original user. */
+		if (!req(i->arg[0], r) && !req(i->arg[1], r))
+			return 0;
+		if (iscmp(i->op, &k, &cc) && k == Kl) {
+			Ref other = i->arg[req(i->arg[0], r)];
+			if (req(other, r) || (rtype(other) == RCon
+			&& imm(&fn->con[other.val], Kl, &(int64_t){0}) != Iother))
+				return 0;
+			continue;
+		}
+		if (i->op == Oadd && i->cls == Kl && addruses(i->to, fn, 0, 0))
+			continue;
+		if (i->op != Oshl || i->cls != Kl || rtype(i->arg[1]) != RCon)
+			return 0;
+		Con *c = &fn->con[i->arg[1].val];
+		if (c->type != CBits || c->bits.i < 0 || c->bits.i > 3
+		|| !addruses(i->to, fn, 1 << c->bits.i, 1))
+			return 0;
+	}
+	return 1;
+}
+
+static void
+sink_cold_extsw(Fn *fn, int *dead_xblk)
+{
+	uchar *eligible = 0;
+
+	for (Blk *b=fn->start; b; b=b->link) {
+		Ins head[4];
+		uint n = 0;
+		if (b->jmp.type != Jhlt || b->phi || !b->nins)
+			continue;
+		for (uint j=0; j<b->nins && n<4; j++)
+		for (int a=0; a<2 && n<4; a++) {
+			Ref r = b->ins[j].arg[a];
+			Ins *d = signedidx(r, b, 0, fn);
+			if (!d || fn->tmp[r.val].bid == b->id || !iskltmp(r, fn))
+				continue;
+			/* Check each original use list once, before changing nuse. */
+			if (!eligible)
+				eligible = alloc(fn->ntmp);
+			if (!eligible[r.val])
+				eligible[r.val] = hotuses(&fn->tmp[r.val], r, fn) ? 1 : 2;
+			if (eligible[r.val] != 1)
+				continue;
+			/* Keep register copies adjacent to the call for spill. */
+			Ref loc = newtmp("cx", Kl, fn);
+			head[n] = *d;
+			head[n++].to = loc;
+			fn->tmp[loc.val].bid = b->id;
+			fn->tmp[loc.val].nuse = 0;
+			chuse(d->arg[0], 1, fn);
+			for (uint l=0; l<b->nins; l++)
+			for (int x=0; x<2; x++)
+				if (req(b->ins[l].arg[x], r)) {
+					b->ins[l].arg[x] = loc;
+					chuse(r, -1, fn);
+					chuse(loc, 1, fn);
+				}
+			dropdef(d, b, fn, dead_xblk);
+		}
+		if (!n)
+			continue;
+		vgrow(&b->ins, b->nins+n);
+		memmove(b->ins+n, b->ins, b->nins * sizeof(Ins));
+		icpy(b->ins, head, n);
+		b->nins += n;
+		refreshdefs(fn, b->ins, &b->ins[b->nins]);
 	}
 }
 
@@ -274,13 +1095,17 @@ arm64_isel(Fn *fn)
 	Blk *b, **sb;
 	Ins *i;
 	Phi *p;
-	uint n, al;
+	uint n;
+	int al, maxa = 1, dead_xblk = 0;
 	int64_t sz;
 
 	/* assign slots to fast allocs */
 	b = fn->start;
-	/* specific to NAlign == 3 */ /* or change n=4 and sz /= 4 below */
-	for (al=Oalloc, n=4; al<=Oalloc1; al++, n*=2)
+	/* specific to NAlign == 3 */ /* or change n=16 and sz /= 4 below */
+	/* Largest alignment first: every size is rounded to its own
+	 * alignment, so each slot offset stays a multiple of it (an
+	 * alloc16 after an alloc4 used to land 4 bytes off). */
+	for (al=Oalloc1, n=16; al>=Oalloc; al--, n/=2)
 		for (i=b->ins; i<&b->ins[b->nins]; i++)
 			if (i->op == al) {
 				if (rtype(i->arg[0]) != RCon)
@@ -290,11 +1115,29 @@ arm64_isel(Fn *fn)
 					err("invalid alloc size %"PRId64, sz);
 				sz = (sz + n-1) & -n;
 				sz /= 4;
+				if (sz > INT_MAX - fn->slot)
+					die("alloc too large");
 				fn->tmp[i->to.val].slot = fn->slot;
+				if ((int)(n / 4) > maxa)
+					maxa = (int)(n / 4);
 				fn->slot += sz;
 				*i = (Ins){.op = Onop};
 			}
+	/* Frame bases are 16-byte aligned: keep the slot area a multiple
+	 * of the largest alloc alignment so offsets from either end stay
+	 * aligned (both 0 + 4*s and 4*(f - fn->slot + s)). */
+	if (maxa > 1) {
+		int rem = fn->slot & (maxa - 1);
+		if (rem) {
+			int pad = maxa - rem;
+			if (pad > INT_MAX - fn->slot)
+				die("alloc too large");
+			fn->slot += pad;
+		}
+	}
 
+	sink_shifted_alu(fn);
+	sink_cold_extsw(fn, &dead_xblk);
 	for (b=fn->start; b; b=b->link) {
 		curi = &insb[NIns];
 		for (sb=(Blk*[3]){b->s1, b->s2, 0}; *sb; sb++)
@@ -303,14 +1146,451 @@ arm64_isel(Fn *fn)
 					assert(n+1 < p->narg);
 				fixarg(&p->arg[n], p->cls, 1, fn);
 			}
-		seljmp(b, fn);
-		for (i=&b->ins[b->nins]; i!=b->ins;)
-			sel(*--i, fn);
+		if (b->jmp.type == Jjtbl) {
+			uint32_t jk, jp;
+			for (jk = 0; jk < b->njtbl; jk++) {
+				Blk *jt = b->jtbl[jk];
+				if (jt == b->s1)
+					continue;
+				for (jp = 0; jp < jk; jp++)
+					if (b->jtbl[jp] == jt)
+						break;
+				if (jp < jk)
+					continue;
+				for (p=jt->phi; p; p=p->link) {
+					for (n=0; p->blk[n] != b; n++)
+						assert(n+1 < p->narg);
+					fixarg(&p->arg[n], p->cls, 1, fn);
+				}
+			}
+		}
+		seljmp(b, fn, &dead_xblk);
+		for (i=&b->ins[b->nins]; i!=b->ins;) {
+			--i;
+			assert(i->op != Osel0);
+			if (i->op == Osel1)
+				i = selsel(fn, b, i, &dead_xblk);
+			else
+				sel(*i, b, i, fn, &dead_xblk);
+		}
 		idup(b, curi, &insb[NIns]-curi);
+		refreshdefs(fn, b->ins, &b->ins[b->nins]);
+	}
+
+	/* Visit consumers before producers, including shl -> extsw chains. */
+	if (dead_xblk)
+	for (int bi=(int)fn->nblk-1; bi>=0; bi--) {
+		b = fn->rpo[bi];
+		for (n=b->nins; n>0; n--) {
+			i = &b->ins[n-1];
+			if ((i->op == Oshl || i->op == Oextsw)
+			&& rtype(i->to) == RTmp && !isreg(i->to)
+			&& fn->tmp[i->to.val].slot == -1)
+				dropdef(i, b, fn, &dead_xblk);
+		}
+		n = 0;
+		for (uint j=0; j<b->nins; j++)
+			if (b->ins[j].op != Onop)
+				b->ins[n++] = b->ins[j];
+		b->nins = n;
+		refreshdefs(fn, b->ins, &b->ins[b->nins]);
 	}
 
 	if (debug['I']) {
 		fprintf(stderr, "\n> After instruction selection:\n");
 		printfn(fn, stderr);
 	}
+}
+
+static void
+arm64_subst_tmp(Fn *fn, Ref oldr, Ref newr)
+{
+	Blk *b;
+	Phi *p;
+	uint k;
+	int mi;
+
+	for (b = fn->start; b; b = b->link) {
+		for (p = b->phi; p; p = p->link)
+			for (k = 0; k < p->narg; k++)
+				if (req(p->arg[k], oldr)) {
+					p->arg[k] = newr;
+					chuse(oldr, -1, fn);
+					chuse(newr, +1, fn);
+				}
+		for (k = 0; k < b->nins; k++) {
+			if (req(b->ins[k].arg[0], oldr)) {
+				b->ins[k].arg[0] = newr;
+				chuse(oldr, -1, fn);
+				chuse(newr, +1, fn);
+			}
+			if (req(b->ins[k].arg[1], oldr)) {
+				b->ins[k].arg[1] = newr;
+				chuse(oldr, -1, fn);
+				chuse(newr, +1, fn);
+			}
+		}
+		if (req(b->jmp.arg, oldr)) {
+			b->jmp.arg = newr;
+			chuse(oldr, -1, fn);
+			chuse(newr, +1, fn);
+		}
+	}
+	for (mi = 0; mi < fn->nmem; mi++) {
+		if (req(fn->mem[mi].base, oldr)) {
+			fn->mem[mi].base = newr;
+			chuse(oldr, -1, fn);
+			chuse(newr, +1, fn);
+		}
+		if (req(fn->mem[mi].index, oldr)) {
+			fn->mem[mi].index = newr;
+			chuse(oldr, -1, fn);
+			chuse(newr, +1, fn);
+		}
+	}
+}
+
+static int
+arm64_only_used_by_mul(Blk *b, Fn *fn, Ref r)
+{
+	uint m, nuse = 0;
+
+	if (fn->tmp[r.val].nuse <= 0)
+		return 0;
+	for (m = 0; m < b->nins; m++) {
+		Ins *u = &b->ins[m];
+		if (req(u->arg[0], r) || req(u->arg[1], r)) {
+			if (u->op != Omul || KBASE(u->cls) != 0)
+				return 0;
+			if (req(u->arg[0], r))
+				nuse++;
+			if (req(u->arg[1], r))
+				nuse++;
+		}
+	}
+	return nuse == (uint)fn->tmp[r.val].nuse;
+}
+
+void
+arm64_hoist_consts(Fn *fn)
+{
+	Blk *b, *d, *p, **order;
+	Ins *i, ins;
+	Con *c;
+	uint *nhoist_fp, *nhoist_int;
+	uint k, n, j, pos, bestloop;
+
+	if (fn->nblk == 0)
+		return;
+	nhoist_fp = alloc(fn->nblk * sizeof *nhoist_fp);
+	nhoist_int = alloc(fn->nblk * sizeof *nhoist_int);
+	order = alloc(fn->nblk * sizeof *order);
+	n = 0;
+	for (b = fn->start; b; b = b->link) {
+		b->hascall = 0;
+		for (k = 0; k < b->nins; k++) {
+			if (b->ins[k].op == Ocall) {
+				b->hascall = 1;
+				break;
+			}
+		}
+		if (b->loop > 1)
+			order[n++] = b;
+	}
+	for (k = 1; k < n; k++) {
+		Blk *key = order[k];
+		j = k;
+		while (j > 0 && order[j - 1]->loop < key->loop) {
+			order[j] = order[j - 1];
+			j--;
+		}
+		order[j] = key;
+	}
+	for (int pass = 0; pass < 2; pass++)
+	for (j = 0; j < n; j++) {
+		b = order[j];
+		if (pass == 1 && (b->hascall || b->loop < 10))
+			continue;
+		for (k = 0; k < b->nins; k++) {
+			int is_int;
+			i = &b->ins[k];
+			if (i->op != Ocopy)
+				continue;
+			is_int = (KBASE(i->cls) == 0);
+			if (pass == 1 && !is_int)
+				continue;
+			if (!is_int && KBASE(i->cls) != 1)
+				continue;
+			if (rtype(i->arg[0]) != RCon)
+				continue;
+			if (rtype(i->to) != RTmp || isreg(i->to))
+				continue;
+			if (fn->tmp[i->to.val].slot != -1 || fn->tmp[i->to.val].ndef != 1)
+				continue;
+			c = &fn->con[i->arg[0].val];
+			/* Hoist read-only FP constant-pool loads: Ocopy addr, CAddr(".LfpN") + Oload dst, addr */
+			if (pass == 0 && is_int && i->cls == Kl && c->type == CAddr && c->bits.i == 0
+			&& k + 1 < b->nins && b->ins[k + 1].op == Oload
+			&& KBASE(b->ins[k + 1].cls) == 1
+			&& req(b->ins[k + 1].arg[0], i->to)
+			&& rtype(b->ins[k + 1].to) == RTmp && !isreg(b->ins[k + 1].to)
+			&& fn->tmp[i->to.val].nuse == 1
+			&& fn->tmp[b->ins[k + 1].to.val].slot == -1
+			&& fn->tmp[b->ins[k + 1].to.val].ndef == 1) {
+				char *sname = str(c->sym.id);
+				size_t alen = strlen(T.asloc);
+				if (sname[0] == '"' && strncmp(sname + 1, T.asloc, alen) == 0
+				&& strncmp(sname + 1 + alen, "fp", 2) == 0) {
+					d = 0;
+					bestloop = (uint)b->loop;
+					for (p = b->idom; p; p = p->idom) {
+						if ((uint)p->loop < bestloop) {
+							bestloop = (uint)p->loop;
+							d = p;
+							if (bestloop == 1)
+								break;
+						}
+					}
+					if (d) {
+						/* Reuse an already-hoisted identical .Lfp load in preheader d */
+						Ref existing = R;
+						for (uint m = 0; m + 1 < d->nins; m++) {
+							Ref cand = d->ins[m + 1].to;
+							if (d->ins[m].op == Ocopy && d->ins[m].cls == Kl
+							&& rtype(d->ins[m].arg[0]) == RCon
+							&& d->ins[m + 1].op == Oload
+							&& d->ins[m + 1].cls == b->ins[k + 1].cls
+							&& req(d->ins[m + 1].arg[0], d->ins[m].to)
+							&& rtype(cand) == RTmp && !isreg(cand)
+							&& fn->tmp[cand.val].slot == -1
+							&& fn->tmp[cand.val].ndef == 1) {
+								Con *ec = &fn->con[d->ins[m].arg[0].val];
+								if (ec->type == CAddr && ec->bits.i == 0
+								&& symeq(ec->sym, c->sym)) {
+									existing = cand;
+									break;
+								}
+							}
+						}
+						if (!req(existing, R)) {
+							Ref oldr = b->ins[k + 1].to;
+							b->ins[k] = (Ins){.op = Onop};
+							b->ins[k + 1] = (Ins){.op = Onop};
+							arm64_subst_tmp(fn, oldr, existing);
+							k++;
+							continue;
+						}
+					}
+					if (d && nhoist_fp[d->id] < 8) {
+						Ins ins0 = *i;
+						Ins ins1 = b->ins[k + 1];
+						pos = d->nins;
+						while (pos > 0) {
+							int op = d->ins[pos - 1].op;
+							if (op == Oacmp || op == Oacmpsx || op == Oacmn || op == Oatst || op == Oafcmp
+							 || INRANGE(op, Oflag, Oflag1)
+							 || isxsel(op))
+								pos--;
+							else
+								break;
+						}
+						vgrow(&d->ins, d->nins + 2);
+						if (pos < d->nins)
+							memmove(&d->ins[pos + 2], &d->ins[pos],
+								(d->nins - pos) * sizeof(Ins));
+						d->ins[pos] = ins0;
+						d->ins[pos + 1] = ins1;
+						d->nins += 2;
+						nhoist_fp[d->id]++;
+						fn->tmp[ins0.to.val].bid = d->id;
+						fn->tmp[ins0.to.val].def = &d->ins[pos];
+						fn->tmp[ins1.to.val].bid = d->id;
+						fn->tmp[ins1.to.val].def = &d->ins[pos + 1];
+						b->ins[k] = (Ins){.op = Onop};
+						b->ins[k + 1] = (Ins){.op = Onop};
+						k++;
+						continue;
+					}
+				}
+			}
+			if (c->type != CBits || c->bits.i == 0)
+				continue;
+			if (is_int) {
+				int single_insn;
+				if (b->hascall)
+					continue;
+				if (i->cls == Kw) {
+					uint32_t u = (uint32_t)c->bits.i;
+					int64_t nv = (int32_t)u;
+					single_insn = ((u & ~0xffffu) == 0
+						|| (nv | 0xffff) == -1
+						|| arm64_logimm(u, Kw));
+				} else {
+					uint64_t u = (uint64_t)c->bits.i;
+					int64_t nv = c->bits.i;
+					single_insn = ((u & ~0xffffULL) == 0
+						|| (nv | 0xffff) == -1
+						|| arm64_logimm(u, Kl));
+				}
+				if (pass == 0) {
+					if (single_insn)
+						continue;
+				} else {
+					if (!single_insn || !arm64_only_used_by_mul(b, fn, i->to))
+						continue;
+				}
+			}
+
+			d = 0;
+			bestloop = (uint)b->loop;
+			for (p = b->idom; p; p = p->idom) {
+				if ((uint)p->loop < bestloop) {
+					bestloop = (uint)p->loop;
+					d = p;
+					if (bestloop == 1)
+						break;
+				}
+			}
+			if (!d)
+				continue;
+			/* Reuse an already-hoisted identical CBits constant in preheader d */
+			{
+				Ref existing = R;
+				for (uint m = 0; m < d->nins; m++) {
+					Ref cand = d->ins[m].to;
+					if (d->ins[m].op == Ocopy && d->ins[m].cls == i->cls
+					&& rtype(d->ins[m].arg[0]) == RCon
+					&& rtype(cand) == RTmp && !isreg(cand)
+					&& fn->tmp[cand.val].slot == -1
+					&& fn->tmp[cand.val].ndef == 1) {
+						Con *ec = &fn->con[d->ins[m].arg[0].val];
+						if (ec->type == CBits && ec->bits.i == c->bits.i) {
+							existing = cand;
+							break;
+						}
+					}
+				}
+				if (!req(existing, R)) {
+					Ref oldr = i->to;
+					b->ins[k] = (Ins){.op = Onop};
+					arm64_subst_tmp(fn, oldr, existing);
+					continue;
+				}
+			}
+			if (is_int ? (nhoist_int[d->id] >= (pass == 0 ? 4 : 5)) : (nhoist_fp[d->id] >= 8))
+				continue;
+
+			ins = *i;
+			pos = d->nins;
+			while (pos > 0) {
+				int op = d->ins[pos - 1].op;
+				if (op == Oacmp || op == Oacmpsx || op == Oacmn || op == Oatst || op == Oafcmp
+				 || INRANGE(op, Oflag, Oflag1)
+				 || isxsel(op))
+					pos--;
+				else
+					break;
+			}
+			vgrow(&d->ins, d->nins + 1);
+			if (pos < d->nins)
+				memmove(&d->ins[pos + 1], &d->ins[pos],
+					(d->nins - pos) * sizeof(Ins));
+			d->ins[pos] = ins;
+			d->nins++;
+			if (is_int)
+				nhoist_int[d->id]++;
+			else
+				nhoist_fp[d->id]++;
+			fn->tmp[ins.to.val].bid = d->id;
+			fn->tmp[ins.to.val].def = &d->ins[pos];
+			b->ins[k] = (Ins){.op = Onop};
+		}
+	}
+	for (b = fn->start; b; b = b->link) {
+		if (!nhoist_fp[b->id] && !nhoist_int[b->id])
+			continue;
+		for (k = 0; k < b->nins; k++) {
+			Ref to = b->ins[k].to;
+			if (rtype(to) == RTmp && !isreg(to) && fn->tmp[to.val].ndef == 1)
+				fn->tmp[to.val].def = &b->ins[k];
+		}
+	}
+}
+
+/* Pair two adjacent load/store instructions on local frame slots
+ * (rsval >= 0) into one stp/ldp [x29, #off].
+ *
+ * Incoming stack arguments (negative slots) are never paired.  Both
+ * instructions must be of the same kind (two stores or two loads) and
+ * the same effective class (Kw/Kl/Ks/Kd; Oloaduw always uses Kw for a
+ * 32-bit zero-extending ldp wLo, wHi), touching two disjoint, adjacent
+ * w-byte cells.  Integer stores may also use CON_Z (encoded as -1 for
+ * xzr/wzr).  Two loads must target distinct registers (ldp Rt1 == Rt2
+ * is CONSTRAINED UNPREDICTABLE).  The low-address cell is always Rt,
+ * independent of instruction order.  The offset formula is the s >= 0
+ * case of slot()/me_slot(); it must be w-aligned and fit the scaled
+ * imm7 (off/w <= 63, positive only), otherwise the caller falls back
+ * to two single ldr/str. */
+int
+arm64_slotpair(Ins *i, uint padding, ArmSlotPair *p)
+{
+	int kind[2], cls[2], reg[2];
+	uint64_t off[2];
+	Ref sl[2];
+	int j, lo, hi;
+	uint w;
+
+	for (j = 0; j < 2; j++) {
+		Ins *x = i+j;
+		Ref r, s;
+		if ((x->op == Oload || x->op == Ocopy || x->op == Oloaduw) && rtype(x->arg[0]) == RSlot) {
+			kind[j] = 1;
+			cls[j] = x->op == Oloaduw ? Kw : x->cls;
+			s = x->arg[0];
+			r = x->to;
+		} else if ((x->op == Ostorew || x->op == Ostorel || x->op == Ostores || x->op == Ostored)
+		&& rtype(x->arg[1]) == RSlot) {
+			kind[j] = 0;
+			cls[j] = x->op == Ostorew ? Kw : x->op == Ostorel ? Kl : x->op == Ostores ? Ks : Kd;
+			s = x->arg[1];
+			r = x->arg[0];
+		} else if (x->op == Ocopy && rtype(x->to) == RSlot) {
+			kind[j] = 0;
+			cls[j] = x->cls;
+			s = x->to;
+			r = x->arg[0];
+		} else
+			return 0;
+		if ((cls[j] != Kw && cls[j] != Kl && cls[j] != Ks && cls[j] != Kd) || rsval(s) < 0)
+			return 0;
+		if (KBASE(cls[j]) == 0) {
+			if (isreg(r) && r.val >= R0 && r.val < FP)
+				reg[j] = r.val;
+			else if (kind[j] == 0 && rtype(r) == RCon && req(r, CON_Z))
+				reg[j] = -1;
+			else
+				return 0;
+		} else {
+			if (isreg(r) && r.val >= V0 && r.val <= V30)
+				reg[j] = r.val;
+			else
+				return 0;
+		}
+		sl[j] = s;
+		off[j] = 16ULL + (uint64_t)padding + 4ULL * (uint64_t)rsval(s);
+	}
+	if (kind[0] != kind[1] || cls[0] != cls[1])
+		return 0;
+	if (kind[0] && reg[0] == reg[1])
+		return 0;
+	lo = off[1] < off[0];
+	hi = 1-lo;
+	w = (cls[0] == Kw || cls[0] == Ks) ? 4 : 8;
+	if (off[hi] != off[lo] + w || off[lo] % w || off[lo] / w > 63)
+		return 0;
+	*p = (ArmSlotPair){
+		.load = kind[0], .cls = cls[0], .lo = reg[lo], .hi = reg[hi],
+		.offset = (uint)off[lo], .slot = sl[lo],
+	};
+	return 1;
 }

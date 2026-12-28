@@ -40,7 +40,6 @@ struct Insert {
 };
 
 static THREAD Fn *curf;
-static THREAD uint inum;    /* current insertion number */
 static THREAD Insert *ilog; /* global insertion log */
 static THREAD uint nlog;    /* number of entries in the log */
 static THREAD uint *phis;   /* 1 + the last phi in the log, by block */
@@ -56,8 +55,8 @@ loadsz(Ins *l)
 {
 	switch (l->op) {
 	case Oloadsb: case Oloadub: return 1;
-	case Oloadsh: case Oloaduh: return 2;
-	case Oloadsw: case Oloaduw: return 4;
+	case Oloadsh: case Oloaduh: case Oloadvuh: return 2;
+	case Oloadsw: case Oloaduw: case Oloadvuw: return 4;
 	case Oload: return KSIZE(l->cls);
 	}
 	die("unreachable");
@@ -68,8 +67,8 @@ storesz(Ins *s)
 {
 	switch (s->op) {
 	case Ostoreb: return 1;
-	case Ostoreh: return 2;
-	case Ostorew: case Ostores: return 4;
+	case Ostoreh: case Ostorevh: return 2;
+	case Ostorew: case Ostorevw: case Ostores: return 4;
 	case Ostorel: case Ostored: return 8;
 	case Ostorev: return 16;
 	}
@@ -84,11 +83,26 @@ iins(int cls, int op, Ref a0, Ref a1, Loc *l)
 	vgrow(&ilog, ++nlog);
 	ist = &ilog[nlog-1];
 	ist->isphi = 0;
-	ist->num = inum++;
+	ist->num = nlog - 1;
 	ist->bid = l->blk->id;
 	ist->off = l->off;
 	ist->new.ins = (Ins){.op = op, .cls = cls, .arg = {a0, a1}};
 	return ist->new.ins.to = newtmp("ld", cls, curf);
+}
+
+static int
+iscaddr(Ref r)
+{
+	Ins *d;
+
+	if (rtype(r) == RCon)
+		return curf->con[r.val].type == CAddr;
+	if (rtype(r) == RTmp) {
+		d = curf->tmp[r.val].def;
+		if (d && d->op == Ocopy && rtype(d->arg[0]) == RCon)
+			return curf->con[d->arg[0].val].type == CAddr;
+	}
+	return 0;
 }
 
 static void
@@ -270,7 +284,8 @@ def(Slice sl, bits msk, Blk *b, Ins *i, Loc *il)
 		steps--;
 		--i;
 		if (killsl(i->to, sl)
-		|| ((i->op == Ocall || isatom(i->op)) && escapes(sl.ref, curf)))
+		|| ((i->op == Ocall || isatom(i->op) || isvstore(i->op)
+		|| isvload(i->op)) && escapes(sl.ref, curf)))
 			goto Load;
 		ld = isload(i->op);
 		if (ld) {
@@ -331,6 +346,12 @@ def(Slice sl, bits msk, Blk *b, Ins *i, Loc *il)
 				if (req(r, R))
 					goto Load;
 			}
+			if (iscaddr(r) &&
+			    (off != 0 ||
+			     (msk1 & msk) != msk1 || off + sz < sl.sz ||
+			     (msk & ~msk1) != 0 ||
+			     (msk == msks && KBASE(sl.cls) != 0)))
+				goto Load;
 			if (off) {
 				cls1 = cls;
 				if (op == Oshr && off + sl.sz > 4)
@@ -339,7 +360,12 @@ def(Slice sl, bits msk, Blk *b, Ins *i, Loc *il)
 				r1 = getcon(8*off, curf);
 				r = iins(cls1, op, r, r1, il);
 			}
-			if ((msk1 & msk) != msk1 || off + sz < sl.sz)
+			/* r holds sz valid bytes; after the shift
+			 * they end at byte sz-off (Oshr) or sz+off
+			 * (Oshl), and whatever r has above them
+			 * must not reach the bytes of the slice */
+			if ((msk1 & msk) != msk1
+			|| (op == Oshr ? sz - off : sz + off) < sl.sz)
 				mask(cls, &r, msk1 & msk, il);
 			if ((msk & ~msk1) != 0) {
 				r1 = def(sl, msk & ~msk1, b, i, il);
@@ -388,7 +414,7 @@ def(Slice sl, bits msk, Blk *b, Ins *i, Loc *il)
 		bp = b->pred[0];
 		assert(bp->loop >= il->blk->loop);
 		l = *il;
-		if (bp->s2)
+		if (bp->s2 || bp->jmp.type == Jjtbl)
 			l.type = LNoLoad;
 		r1 = def(sl, msk, bp, 0, &l);
 		if (req(r1, R))
@@ -401,6 +427,7 @@ def(Slice sl, bits msk, Blk *b, Ins *i, Loc *il)
 	vgrow(&ilog, ++nlog);
 	ist = &ilog[nlog-1];
 	ist->isphi = 1;
+	ist->num = nlog - 1;
 	ist->bid = b->id;
 	ist->next = phis[b->id];
 	phis[b->id] = nlog;
@@ -413,7 +440,7 @@ def(Slice sl, bits msk, Blk *b, Ins *i, Loc *il)
 	p->blk = vnew(p->narg, sizeof p->blk[0], PFn);
 	for (np=0; np<b->npred; ++np) {
 		bp = b->pred[np];
-		if (!bp->s2
+		if (!bp->s2 && bp->jmp.type != Jjtbl
 		&& il->type != LNoLoad
 		&& bp->loop < il->blk->loop)
 			l.type = LLoad;
@@ -437,21 +464,16 @@ static int
 icmp(const void *pa, const void *pb)
 {
 	Insert *a, *b;
-	int c;
 
 	a = (Insert *)pa;
 	b = (Insert *)pb;
-	if ((c = a->bid - b->bid))
-		return c;
-	if (a->isphi && b->isphi)
-		return 0;
-	if (a->isphi)
-		return -1;
-	if (b->isphi)
-		return +1;
-	if ((c = a->off - b->off))
-		return c;
-	return a->num - b->num;
+	if (a->bid != b->bid)
+		return (a->bid > b->bid) - (a->bid < b->bid);
+	if (a->isphi != b->isphi)
+		return a->isphi ? -1 : +1;
+	if (!a->isphi && a->off != b->off)
+		return (a->off > b->off) - (a->off < b->off);
+	return (a->num > b->num) - (a->num < b->num);
 }
 
 /* require rpo ssa alias */
@@ -460,6 +482,7 @@ loadopt(Fn *fn)
 {
 	Ins *i, *ib;
 	Blk *b;
+	Tmp *tmp0 = fn->tmp;
 	int sz, hit;
 	uint n, ni, ext, nt;
 	Insert *ist;
@@ -469,7 +492,6 @@ loadopt(Fn *fn)
 	curf = fn;
 	ilog = vnew(0, sizeof ilog[0], PHeap);
 	nlog = 0;
-	inum = 0;
 	phis = alloc(fn->nblk * sizeof phis[0]);
 	hit = 0;
 	for (b=fn->start; b; b=b->link)
@@ -486,7 +508,9 @@ loadopt(Fn *fn)
 		}
 	if (nlog == 0 && !hit) {
 		vfree(ilog);
-		return 0;
+		/* def() may have grown fn->tmp before it gave up, and
+		 * then Alias.slot points into the old table */
+		return fn->tmp != tmp0;
 	}
 	qsort(ilog, nlog, sizeof ilog[0], icmp);
 	vgrow(&ilog, nlog+1);

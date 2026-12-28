@@ -8,6 +8,7 @@ typedef struct Bucket Bucket;
 struct Bucket {
 	uint nstr;
 	char **str;
+	uchar *align;
 };
 
 enum {
@@ -154,7 +155,9 @@ utilreset()
 		for (i=0; i<b->nstr; i++)
 			free(b->str[i]);
 		vfree(b->str);
+		vfree(b->align);
 		b->str = 0;
+		b->align = 0;
 		b->nstr = 0;
 	}
 	free(insb);
@@ -229,6 +232,28 @@ addbins(Ins **pvins, uint *pnins, Blk *b)
 		addins(pvins, pnins, i);
 }
 
+/* newtmp_n is a positive int at every defined increment. */
+static char *
+tmpname(const char *prefix, unsigned id)
+{
+	char digits[sizeof id * CHAR_BIT + 1], *end, *d, *p;
+	size_t n = strlen(prefix), len;
+
+	end = digits + sizeof digits;
+	d = end;
+	do {
+		*--d = (char)('0' + id % 10);
+		id /= 10;
+	} while (id);
+	len = (size_t)(end - d);
+	p = alloc(n + 2 + len);
+	memcpy(p, prefix, n);
+	p[n++] = '.';
+	memcpy(p + n, d, len);
+	p[n + len] = 0;
+	return p;
+}
+
 char *
 strf(Pool pool, char *s, ...)
 {
@@ -263,10 +288,14 @@ intern(char *s)
 
 	if (n == 1<<(32-IBits))
 		die("interning table overflow");
-	if (n == 0)
+	if (n == 0) {
 		b->str = vnew(1, sizeof b->str[0], PHeap);
-	else if ((n & (n-1)) == 0)
+		b->align = vnew(1, sizeof b->align[0], PHeap);
+	} else if ((n & (n-1)) == 0) {
 		vgrow(&b->str, n+n);
+		vgrow(&b->align, n+n);
+	}
+	b->align[n] = 0;
 
 	b->str[n] = emalloc(strlen(s)+1);
 	b->nstr = n + 1;
@@ -281,34 +310,24 @@ str(uint32_t id)
 	return itbl[id&IMask].str[id>>IBits];
 }
 
-int
-isreg(Ref r)
+void
+setalign(uint32_t id, uint a)
 {
-	return rtype(r) == RTmp && r.val < Tmp0;
+	Bucket *b = &itbl[id&IMask];
+	uint i = id>>IBits;
+
+	assert(i < b->nstr);
+	b->align[i] = a > 128 ? 128 : (uchar)a;
 }
 
-int
-iscmp(int op, int *pk, int *pc)
+uint
+getalign(uint32_t id)
 {
-	if (Ocmpw <= op && op <= Ocmpw1) {
-		*pc = op - Ocmpw;
-		*pk = Kw;
-	}
-	else if (Ocmpl <= op && op <= Ocmpl1) {
-		*pc = op - Ocmpl;
-		*pk = Kl;
-	}
-	else if (Ocmps <= op && op <= Ocmps1) {
-		*pc = NCmpI + op - Ocmps;
-		*pk = Ks;
-	}
-	else if (Ocmpd <= op && op <= Ocmpd1) {
-		*pc = NCmpI + op - Ocmpd;
-		*pk = Kd;
-	}
-	else
-		return 0;
-	return 1;
+	Bucket *b = &itbl[id&IMask];
+	uint i = id>>IBits;
+
+	assert(i < b->nstr);
+	return b->align[i];
 }
 
 void
@@ -519,7 +538,7 @@ newtmp(char *prfx, int k,  Fn *fn)
 	vgrow(&fn->tmp, fn->ntmp);
 	memset(&fn->tmp[t], 0, sizeof(Tmp));
 	if (prfx) /* objects need no unique names */
-		fn->tmp[t].name = objmode ? prfx : strf(PFn, "%s.%d", prfx, ++n);
+		fn->tmp[t].name = objmode ? prfx : tmpname(prfx, (unsigned)++n);
 	fn->tmp[t].cls = k;
 	fn->tmp[t].slot = -1;
 	fn->tmp[t].nuse = +1;
@@ -532,12 +551,6 @@ chuse(Ref r, int du, Fn *fn)
 {
 	if (rtype(r) == RTmp)
 		fn->tmp[r.val].nuse += du;
-}
-
-int
-symeq(Sym s0, Sym s1)
-{
-	return s0.type == s1.type && s0.id == s1.id;
 }
 
 static uint
@@ -674,6 +687,72 @@ isconbits(Fn *fn, Ref r, int64_t *v)
 	return 0;
 }
 
+/* Hacker's Delight (Warren, Ch. 10, Fig. 10-1):
+ * Exact signed division magic multiplier for |d| >= 2, d != -(1 << (W-1)).
+ * Pure uint64_t arithmetic (no __int128) for full MSVC/C11 portability.
+ */
+static MagicS
+magic_signed(int64_t d, int W)
+{
+	uint64_t twoW1, ad, t, anc, q1, r1, q2, r2, delta, mu;
+	int64_t m;
+	int p, add;
+
+	twoW1 = 1ULL << (W - 1);
+	ad = d < 0 ? (uint64_t)(0ULL - (uint64_t)d) : (uint64_t)d;
+	t = twoW1 + (d < 0 ? 1ULL : 0ULL);
+	anc = t - 1ULL - (t % ad);
+	p = W - 1;
+	q1 = twoW1 / anc;
+	r1 = twoW1 - q1 * anc;
+	q2 = twoW1 / ad;
+	r2 = twoW1 - q2 * ad;
+	do {
+		p++;
+		q1 = 2ULL * q1;
+		r1 = 2ULL * r1;
+		if (r1 >= anc) {
+			q1++;
+			r1 -= anc;
+		}
+		q2 = 2ULL * q2;
+		r2 = 2ULL * r2;
+		if (r2 >= ad) {
+			q2++;
+			r2 -= ad;
+		}
+		delta = ad - r2;
+	} while (q1 < delta || (q1 == delta && r1 == 0));
+
+	mu = q2 + 1ULL;
+	if (W == 32) {
+		uint32_t m32 = (uint32_t)mu;
+		if (d < 0)
+			m32 = 0U - m32;
+		m = (int64_t)(int32_t)m32;
+	} else {
+		m = d < 0 ? (int64_t)(0ULL - mu) : (int64_t)mu;
+	}
+	add = 0;
+	if (d > 0 && m < 0)
+		add = 1;
+	else if (d < 0 && m > 0)
+		add = -1;
+	return (MagicS){ .m = m, .s = p - W, .add = add };
+}
+
+MagicS
+magic_s32(int32_t d)
+{
+	return magic_signed((int64_t)d, 32);
+}
+
+MagicS
+magic_s64(int64_t d)
+{
+	return magic_signed(d, 64);
+}
+
 void
 salloc(Ref rt, Ref rs, Fn *fn)
 {
@@ -775,4 +854,220 @@ runmatch(uchar *code, Num *tn, Ref ref, Ref *var)
 			pc = code + (bc - 10);
 			break;
 		}
+}
+
+static int
+slotref(Fn *fn, Ref r, int reg)
+{
+	Mem *m;
+
+	if (rtype(r) == RSlot || (reg >= 0 && req(r, TMP(reg))))
+		return 1;
+	if (rtype(r) == RMem) {
+		m = &fn->mem[r.val];
+		return slotref(fn, m->base, reg) || slotref(fn, m->index, reg);
+	}
+	return 0;
+}
+
+/* No stack slot is read, written or addressed anywhere in fn (incoming
+ * stack arguments included) and register reg (when >= 0, e.g. the link
+ * register) is never named: the frame pointer is then never needed. */
+int
+qbe_noslot(Fn *fn, int reg)
+{
+	Blk *b;
+	Ins *i;
+
+	for (b=fn->start; b; b=b->link) {
+		if (slotref(fn, b->jmp.arg, reg))
+			return 0;
+		for (i=b->ins; i<&b->ins[b->nins]; i++)
+			if (slotref(fn, i->to, reg) || slotref(fn, i->arg[0], reg)
+			|| slotref(fn, i->arg[1], reg))
+				return 0;
+	}
+	return 1;
+}
+
+/* fn never hands a callee a pointer into its own frame: no slot address
+ * (Oaddr), no dynamic allocation, no pointer derived from sp (outgoing
+ * stack arguments). Popping the frame before a call is then safe. */
+static int
+tailfn(Fn *fn)
+{
+	Blk *b;
+	Ins *i;
+
+	if (fn->vararg || fn->dynalloc)
+		return 0;
+	for (b=fn->start; b; b=b->link)
+		for (i=b->ins; i<&b->ins[b->nins]; i++) {
+			if (i->op == Oaddr || i->op == Osalloc)
+				return 0;
+			if ((isreg(i->arg[0]) && (T.rglob & BIT(i->arg[0].val)))
+			|| (isreg(i->arg[1]) && (T.rglob & BIT(i->arg[1].val))))
+				return 0;
+		}
+	return 1;
+}
+
+static int
+emptyblk(Blk *b)
+{
+	Ins *i;
+
+	if (b->phi)
+		return 0;
+	for (i=b->ins; i<&b->ins[b->nins]; i++)
+		if (i->op != Onop && i->op != Odbgloc)
+			return 0;
+	return 1;
+}
+
+/* The block whose Jret0 ends the path out of b, when nothing but empty
+ * blocks lies between. */
+static Blk *
+retblk(Blk *b)
+{
+	Blk *t;
+	int hop;
+
+	if (b->jmp.type == Jret0)
+		return b;
+	if (b->jmp.type != Jjmp)
+		return 0;
+	for (t=b->s1, hop=0; t && hop<4; t=t->s1, hop++) {
+		if (!emptyblk(t))
+			return 0;
+		if (t->jmp.type == Jret0)
+			return t;
+		if (t->jmp.type != Jjmp || t->s1 == t)
+			return 0;
+	}
+	return 0;
+}
+
+/* The direct call ending b when nothing the emitters turn into code
+ * follows it: the registers at the return are then exactly those the
+ * callee returns with, so the callee may return to fn's caller itself. */
+static Ins *
+tailins(Fn *fn, Blk *b)
+{
+	Ins *i;
+	Con *c;
+
+	for (i=&b->ins[b->nins]; i>b->ins;) {
+		--i;
+		if (i->op == Onop || i->op == Odbgloc)
+			continue;
+		if (i->op == Ocopy && req(i->to, i->arg[0]))
+			continue;
+		if (i->op != Ocall || rtype(i->arg[0]) != RCon)
+			return 0;
+		c = &fn->con[i->arg[0].val];
+		if (c->type != CAddr || (c->sym.type & SThr) || c->bits.i)
+			return 0;
+		/* simpljmp merged the returns into one block without their
+		 * registers: what they returned is kept in fn->retarg */
+		if (fn->retok != 1)
+			return 0;
+		if (!req(fn->retarg, R)) {
+			if (rtype(fn->retarg) != RCall || rtype(i->arg[1]) != RCall)
+				return 0;
+			if (T.retregs(fn->retarg, 0) & ~T.retregs(i->arg[1], 0))
+				return 0;
+		}
+		return i;
+	}
+	return 0;
+}
+
+/* Which calls leave as jumps. A frame-free result (every call a tail
+ * call, epi0 == 0) takes them all. Otherwise a call followed by the
+ * return in its own block always shrinks (the ret goes); calls that
+ * jump to a shared return block are taken all together when that block
+ * then dies and the bytes do not grow, else one by one where their own
+ * epilogue copy costs no more than the call and the jump it replaces. */
+void
+qbe_tailplan(Fn *fn, TailPlan *tp, TailCost *c)
+{
+	Blk *b, *rb;
+	Ins *i, **cand;
+	uint n, ncall, ncand, *ref, *k;
+	int64_t *old;
+	int epi;
+
+	tp->tc = alloc(fn->nblk * sizeof tp->tc[0]);
+	tp->dead = alloc(fn->nblk);
+	memset(tp->tc, 0, fn->nblk * sizeof tp->tc[0]);
+	memset(tp->dead, 0, fn->nblk);
+	tp->ntail = 0;
+	ncall = 0;
+	for (b=fn->start; b; b=b->link)
+		for (i=b->ins; i<&b->ins[b->nins]; i++)
+			ncall += i->op == Ocall;
+	tp->nkeep = ncall;
+	if (ncall == 0 || !tailfn(fn))
+		return;
+	cand = alloc(fn->nblk * sizeof cand[0]);
+	ref = alloc(fn->nblk * sizeof ref[0]);
+	k = alloc(fn->nblk * sizeof k[0]);
+	old = alloc(fn->nblk * sizeof old[0]);
+	memset(cand, 0, fn->nblk * sizeof cand[0]);
+	memset(ref, 0, fn->nblk * sizeof ref[0]);
+	memset(k, 0, fn->nblk * sizeof k[0]);
+	memset(old, 0, fn->nblk * sizeof old[0]);
+	ncand = 0;
+	for (b=fn->start; b; b=b->link) {
+		if (b->s1)
+			ref[b->s1->id]++;
+		if (b->s2)
+			ref[b->s2->id]++;
+		if (b->jmp.type == Jjtbl)
+			for (n=0; n<b->njtbl; n++)
+				ref[b->jtbl[n]->id]++;
+		rb = retblk(b);
+		if (rb && (cand[b->id] = tailins(fn, b)))
+			ncand++;
+	}
+	epi = c->epi;
+	if (ncand == ncall && c->epi0 == 0)
+		epi = -1; /* frame-free: take every candidate */
+	for (b=fn->start; b; b=b->link) {
+		if (!cand[b->id] || b->jmp.type != Jjmp || epi < 0)
+			continue;
+		/* what the call, its jump to the return block and (counted
+		 * once) that block cost when b keeps its call */
+		k[b->s1->id]++;
+		old[b->s1->id] += c->call + (b->link == b->s1 ? 0 : c->br);
+	}
+	for (b=fn->start; b; b=b->link) {
+		if (!cand[b->id])
+			continue;
+		if (epi >= 0 && b->jmp.type == Jjmp) {
+			rb = b->s1;
+			if (rb->jmp.type == Jret0 && k[rb->id] == ref[rb->id]
+			&& rb != fn->start) {
+				/* the return block dies when all of them leave */
+				if (k[rb->id] * (int64_t)(epi + c->jump)
+				> old[rb->id] + epi + c->ret)
+					continue;
+			} else if (epi + c->jump > c->call
+				+ (b->link == rb ? 0 : c->br))
+				continue;
+		}
+		tp->tc[b->id] = cand[b->id];
+		tp->ntail++;
+	}
+	/* an empty return block every reference of which now jumps away */
+	memset(k, 0, fn->nblk * sizeof k[0]);
+	for (b=fn->start; b; b=b->link)
+		if (tp->tc[b->id] && b->jmp.type == Jjmp)
+			k[b->s1->id]++;
+	for (b=fn->start; b; b=b->link)
+		if (b != fn->start && b->jmp.type == Jret0 && emptyblk(b)
+		&& ref[b->id] && ref[b->id] == k[b->id])
+			tp->dead[b->id] = 1;
+	tp->nkeep = ncall - tp->ntail;
 }

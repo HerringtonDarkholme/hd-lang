@@ -1,12 +1,12 @@
 #include "all.h"
 
 enum {
-	MaxIns = 2,
-	MaxPhis = 2,
+	MaxIns = 3,
+	MaxPhis = 3,
 };
 
 static int
-okbranch(Blk *b)
+okbranch(Blk *b, int *fp_arith)
 {
 	Ins *i;
 	int n;
@@ -15,11 +15,18 @@ okbranch(Blk *b)
 	for (i=b->ins; i<&b->ins[b->nins]; i++)
 		if (i->op != Odbgloc) {
 			if (pinned(i))
-				return 0;
-			if (i->op != Onop)
+				return -1;
+			if (i->op != Onop) {
+				if (KBASE(i->cls) != 0) {
+					if (i->op == Odiv)
+						return -1;
+					if (i->op == Oadd || i->op == Osub || i->op == Omul)
+						*fp_arith = 1;
+				}
 				n++;
+			}
 		}
-	return n <= MaxIns;
+	return n <= MaxIns ? n : -1;
 }
 
 static int
@@ -30,22 +37,32 @@ okjoin(Blk *b)
 
 	n = 0;
 	for (p=b->phi; p; p=p->link) {
-		if (KBASE(p->cls) != 0)
-			return 0;
+		if (KBASE(p->cls) != 0 && !T.canfsel)
+			return -1;
 		n++;
 	}
-	return n <= MaxPhis;
+	return n <= MaxPhis ? n : -1;
 }
 
 static int
 okgraph(Blk *ifb, Blk *thenb, Blk *elseb, Blk *joinb)
 {
-	if (joinb->npred != 2 || !okjoin(joinb))
+	int nphis, nthen, nelse, fp_arith;
+
+	if (joinb->npred != 2)
+		return 0;
+	nphis = okjoin(joinb);
+	if (nphis < 0)
 		return 0;
 	assert(thenb != elseb);
-	if (thenb != ifb && !okbranch(thenb))
+	fp_arith = 0;
+	nthen = thenb != ifb ? okbranch(thenb, &fp_arith) : 0;
+	if (nthen < 0)
 		return 0;
-	if (elseb != ifb && !okbranch(elseb))
+	nelse = elseb != ifb ? okbranch(elseb, &fp_arith) : 0;
+	if (nelse < 0)
+		return 0;
+	if (fp_arith && (nthen + nelse > 1 || nphis > 1))
 		return 0;
 	return 1;
 }

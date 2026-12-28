@@ -8,6 +8,7 @@
  * and a thread takes the next part until none is left.  It prints the
  * time for one thread and for N, and fails if the code of any part
  * differs between them. */
+#define _POSIX_C_SOURCE 200809L /* clock_gettime */
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>

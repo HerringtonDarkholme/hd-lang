@@ -492,6 +492,7 @@ static int
 oneexit(Fn *fn, Blk *h, uint n, char *st)
 {
 	Blk *b;
+	uint k;
 
 	for (; n>h->id; n--) {
 		b = fn->rpo[n];
@@ -503,6 +504,10 @@ oneexit(Fn *fn, Blk *h, uint n, char *st)
 			return 0;
 		if (!b->s1 && !(st[n] & Cold))
 			return 0;
+		for (k=0; k<b->njtbl; k++)
+			if (b->jtbl[k]->loop < h->loop
+			&& !(st[b->jtbl[k]->id] & Cold))
+				return 0;
 	}
 	return 1;
 }
@@ -540,8 +545,13 @@ hdlayout(Fn *fn)
 		if (b->jmp.type == Jhlt || b->cold)
 			st[n] |= Cold;
 		else if (b->s1 && b->s1->id > n && st[b->s1->id] & Cold
-		&& (!b->s2 || (b->s2->id > n && st[b->s2->id] & Cold)))
+		&& (!b->s2 || (b->s2->id > n && st[b->s2->id] & Cold))) {
 			st[n] |= Cold;
+			for (k=0; k<b->njtbl; k++)
+				if (b->jtbl[k]->id <= n
+				|| !(st[b->jtbl[k]->id] & Cold))
+					st[n] &= ~Cold;
+		}
 	}
 	st[0] &= ~Cold;
 	for (n=1; n<fn->nblk; n++) {

@@ -27,6 +27,7 @@ extern Target T_amd64_apple;
 extern Target T_amd64_win;
 extern Target T_arm64;
 extern Target T_arm64_apple;
+extern Target T_arm64_win;
 extern Target T_rv64;
 
 Target *targets[] = {
@@ -35,6 +36,7 @@ Target *targets[] = {
 	&T_amd64_win,
 	&T_arm64,
 	&T_arm64_apple,
+	&T_arm64_win,
 	&T_rv64,
 	0
 };
@@ -101,7 +103,7 @@ void
 compile(Fn *fn, FILE *outf)
 {
 	uint n;
-	int dbg;
+	int dbg, ext32;
 
 	dbg = outf == 0 && !objmode;
 	if (dbg)
@@ -111,6 +113,8 @@ compile(Fn *fn, FILE *outf)
 		printfn(fn, stderr);
 	}
 	T.abi0(fn);
+	if (!T.jtblclob)
+		jtguard(fn);
 	fillcfg(fn);
 	filluse(fn);
 	if (promote(fn))
@@ -137,12 +141,24 @@ compile(Fn *fn, FILE *outf)
 	gcm(fn);
 	filluse(fn);
 	check(fn);
+	threadjmp(fn);
 	if (T.cansel && ifconvert(fn)) {
 		fillcfg(fn);
 		filluse(fn);
 		filldom(fn);
 		check(fn);
 	}
+	ext32 = 0;
+	if (bitopt(fn, &ext32)) {
+		filluse(fn);
+		check(fn);
+	}
+	if (ext32 && narrow_ext32_uses(fn)) {
+		filluse(fn);
+		check(fn);
+	}
+	if (fuse_rotate(fn))
+		filluse(fn);
 	if (hdopt(fn))
 		filluse(fn);
 	T.abi1(fn);
@@ -151,6 +167,13 @@ compile(Fn *fn, FILE *outf)
 	filluse(fn);
 	T.isel(fn);
 	fillcfg(fn);
+	if (fillloop(fn)) {
+		filldom(fn);
+		if (T.gpr0 == 1)
+			amd64_hoist_consts(fn);
+		else if (strncmp(T.name, "arm64", 5) == 0)
+			arm64_hoist_consts(fn);
+	}
 	filllive(fn);
 	fillloop(fn);
 	if (loopsplit(fn)) {
@@ -168,6 +191,10 @@ compile(Fn *fn, FILE *outf)
 	fillcfg(fn);
 	simpljmp(fn);
 	fillcfg(fn);
+	compact_spill_slots(fn);
+	if (strncmp(T.name, "arm64", 5) == 0)
+		sort_slot_runs(fn);
+	replicatedispatch(fn);
 	assert(fn->rpo[0] == fn->start);
 	if (T.gpr0 == 1)
 		hdlayout(fn);
@@ -177,6 +204,8 @@ compile(Fn *fn, FILE *outf)
 			break;
 		} else
 			fn->rpo[n]->link = fn->rpo[n+1];
+	if (T.gpr0 != 1)
+		layout_cold_blocks(fn);
 	if (!dbg) {
 		T.emitfn(fn, outf);
 		if (!objmode)

@@ -277,7 +277,7 @@ leaves(Blk *b, Var *v, uint *to, uint id)
 	Blk *s;
 	int n;
 
-	if (b->s1 == b->s2 || req(b->jmp.arg, TMP(v->p)))
+	if (b->s1 == b->s2 || b->njtbl || req(b->jmp.arg, TMP(v->p)))
 		return 0;
 	for (n=0; n<2; n++) {
 		s = n ? b->s2 : b->s1;
@@ -615,6 +615,8 @@ fillfreq(Fn *fn)
 		cold[n] = b->jmp.type == Jhlt || b->cold
 			|| (b->s1 && b->s1->id > n && cold[b->s1->id]
 			&& (!b->s2 || (b->s2->id > n && cold[b->s2->id])));
+		for (a=0; a<b->njtbl; a++)
+			cold[n] &= b->jtbl[a]->id > n && cold[b->jtbl[a]->id];
 	}
 	for (n=0; n<fn->nblk; n++) {
 		b = fn->rpo[n];
@@ -624,6 +626,8 @@ fillfreq(Fn *fn)
 			p = b->pred[a];
 			if (p->id >= n)
 				loop = 1;
+			else if (p->njtbl)
+				b->freq += p->freq / p->njtbl;
 			else if (a == 0 || p != b->pred[a-1])
 				b->freq += p->freq * taken(p, b,
 					p->s1 == b ? p->s2 : p->s1, cold);
@@ -878,6 +882,9 @@ placestores(Fn *fn_)
 			edgesites(b, b->s1, &st, &nst, one, pre);
 		if (b->s2 && b->s2 != b->s1)
 			edgesites(b, b->s2, &st, &nst, one, pre);
+		for (n=0; n<(int)b->njtbl; n++)
+			if (firstto(b, n))
+				edgesites(b, b->jtbl[n], &st, &nst, one, pre);
 	}
 
 	qsort(st, nst, sizeof st[0], sitecmp);

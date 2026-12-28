@@ -10,7 +10,7 @@ char *tok[] = {
 #define O(op, k, flags) #op,
 	#include "../ops.h"
 	"loadw", "loadl", "loads", "loadd", "loadv", "alloc1", "alloc2",
-	"blit", "call", "env", "phi", "jmp", "jnz", "ret", "hlt",
+	"blit", "call", "env", "phi", "jmp", "jnz", "jtbl", "ret", "hlt",
 	"export", "thread", "extern", "common", "function", "type",
 	"data", "section", "align", "dbgfile", "sb", "ub", "sh", "uh",
 	"b", "h", "w", "l", "s", "d", "v", "z", "...",

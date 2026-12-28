@@ -366,13 +366,34 @@ renuse(Ref *r, Fn *fn)
 		*r = UNDEF;
 }
 
+/* add the names at the end of b to the phis of its successor s */
+static void
+renphis(Blk *b, Blk *s, Fn *fn)
+{
+	Phi *p;
+	int t;
+
+	for (p=s->phi; p; p=p->link) {
+		t = fn->tmp[p->to.val].visit;
+		if (!t)
+			continue;
+		/* a table may name a block more than once */
+		if (p->narg && p->blk[p->narg-1] == b)
+			continue;
+		/* a phi whose block is renamed names its variable */
+		vgrow(&p->arg, p->narg+1);
+		vgrow(&p->blk, p->narg+1);
+		p->arg[p->narg] = req(name[t], R) ? UNDEF : name[t];
+		p->blk[p->narg++] = b;
+	}
+}
+
 static void
 renblk(Blk *b, Fn *fn)
 {
 	Phi *p;
 	Ins *i;
-	Blk *s;
-	int t, n;
+	uint n;
 
 	for (p=b->phi; p; p=p->link)
 		rendef(&p->to, fn);
@@ -382,21 +403,14 @@ renblk(Blk *b, Fn *fn)
 		rendef(&i->to, fn);
 	}
 	renuse(&b->jmp.arg, fn);
-	for (n=0; n<2; n++) {
-		s = n ? b->s2 : b->s1;
-		if (!s || (n && s == b->s1))
-			continue;
-		for (p=s->phi; p; p=p->link) {
-			t = fn->tmp[p->to.val].visit;
-			if (!t)
-				continue;
-			/* a phi whose block is renamed names its variable */
-			vgrow(&p->arg, p->narg+1);
-			vgrow(&p->blk, p->narg+1);
-			p->arg[p->narg] = req(name[t], R) ? UNDEF : name[t];
-			p->blk[p->narg++] = b;
-		}
-	}
+	if (b->s1)
+		renphis(b, b->s1, fn);
+	if (b->s2 && b->s2 != b->s1)
+		renphis(b, b->s2, fn);
+	if (b->jmp.type == Jjtbl)
+		for (n=0; n<b->njtbl; n++)
+			if (b->jtbl[n] != b->s1)
+				renphis(b, b->jtbl[n], fn);
 }
 
 /* requires rpo and use, breaks use; returns 0 if it changed nothing */

@@ -44,7 +44,7 @@ amd64_tied(int op)
 	.abi0 = elimsb, \
 	.isel = amd64_isel, \
 	.cansel = 1, \
-	.obj = 1,
+	.obj = 1, \
 
 Target T_amd64_sysv = {
 	.name = "amd64_sysv",

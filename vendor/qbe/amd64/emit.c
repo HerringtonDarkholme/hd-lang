@@ -84,6 +84,10 @@ static struct {
 	{ Oloaduw,  Ki, "movl %M0, %W=" },
 	{ Oloadsh,  Ki, "movsw%k %M0, %=" },
 	{ Oloaduh,  Ki, "movzw%k %M0, %=" },
+	{ Ostorevw, Ka, "movl %W0, %M1" },
+	{ Ostorevh, Ka, "movw %H0, %M1" },
+	{ Oloadvuw, Ki, "movl %M0, %W=" },
+	{ Oloadvuh, Ki, "movzw%k %M0, %=" },
 	{ Oloadsb,  Ki, "movsb%k %M0, %=" },
 	{ Oloadub,  Ki, "movzb%k %M0, %=" },
 	{ Oextsw,   Kl, "movslq %W0, %L=" },
@@ -131,8 +135,8 @@ static struct {
 	{ Oxcas64, Kl, "lock\n\tcmpxchgq %L0, %M1" },
 	{ Osign,    Kl, "cqto" },
 	{ Osign,    Kw, "cltd" },
-	{ Oxumul,   Ki, "mul%k %0" },
-	{ Oxsmul,   Ki, "imul%k %0" },
+	{ Oxmul,   Ki, "mul%k %0" },
+	{ Oximul,   Ki, "imul%k %0" },
 	{ Oxdiv,    Ki, "div%k %0" },
 	{ Oxidiv,   Ki, "idiv%k %0" },
 	{ Oxcmp,    Ks, "ucomiss %S0, %S1" },
@@ -434,6 +438,9 @@ Next:
 
 /* a line without operands of the function */
 #define emits(s, e) emitf(s, &(Ins){.op = Onop}, e)
+static THREAD int id0; /* number of the function's first label */
+static THREAD int jt0; /* ditto, jump table */
+
 static Ref
 tmpcon(int64_t v, E *e)
 {
@@ -620,6 +627,11 @@ Nolea:
 				);
 		}
 		break;
+	case Obswap:
+		if (!req(i.to, i.arg[0]))
+			emitf("mov%k %0, %=", &i, e);
+		emitf("bswap%k %=", &i, e);
+		break;
 	case Odiv:
 		/* use xmm15 to adjust the instruction when the
 		 * conversion to 2-address in emitf() would fail */
@@ -650,6 +662,17 @@ Nolea:
 			}
 			break;
 		}
+		if (KBASE(i.cls) == 1 && t0 == RCon) {
+			/* fixarg() left a zero */
+			if (isreg(i.to))
+				emitf("xorps %D=, %D=", &i, e);
+			else {
+				i.cls = KWIDE(i.cls) ? Kl : Kw;
+				i.arg[0] = tmpcon(0, e);
+				emitf("mov%k %0, %=", &i, e);
+			}
+			break;
+		}
 		if (i.cls == Kl
 		&& t0 == RCon
 		&& e->fn->con[i.arg[0].val].type == CBits) {
@@ -668,6 +691,16 @@ Nolea:
 		if (isreg(i.to)
 		&& t0 == RCon
 		&& e->fn->con[i.arg[0].val].type == CAddr) {
+			con = &e->fn->con[i.arg[0].val];
+			if (con->sym.type == SJtbl) {
+				if (objmode)
+					amd64_encjtbl(i.to.val, con->sym.id);
+				else
+					fprintf(e->f, "\tleaq %sjt%d(%%rip), %%%s\n",
+						T.asloc, jt0+con->sym.id,
+						regtoa(i.to.val, SLong));
+				break;
+			}
 			emitf("lea%k %M0, %=", &i, e);
 			break;
 		}
@@ -819,7 +852,6 @@ static const schar ccno[NCmp] = {
 	[NCmpI+Cfuo] = 10, [NCmpI+Cfo] = 11,
 };
 
-static THREAD int id0; /* number of the function's first label */
 
 static void
 emitlbl(Blk *b, E *e)
@@ -888,6 +920,26 @@ emitsave(int r, int base, int off, E *e)
 		emitf("movaps %D0, %M1", &i, e);
 	else
 		emitf("movq %L0, %M1", &i, e);
+}
+
+static void
+emitjtbls(Fn *fn, E *e)
+{
+	Blk *b;
+	char *seen;
+	uint n;
+
+	seen = alloc(fn->njt);
+	for (b=fn->start; b; b=b->link) {
+		if (b->jmp.type != Jjtbl || seen[b->jt])
+			continue;
+		seen[b->jt] = 1;
+		fprintf(e->f, ".p2align 2\n%sjt%d:\n", T.asloc, jt0+b->jt);
+		for (n=0; n<b->njtbl; n++)
+			fprintf(e->f, "\t.long %sbb%d-%sjt%d\n",
+				T.asloc, id0+b->jtbl[n]->id,
+				T.asloc, jt0+b->jt);
+	}
 }
 
 static void
@@ -968,6 +1020,10 @@ emitblks(E *e, int *rclob, int nclr)
 			else
 				lbl = 0;
 			break;
+		case Jjtbl:
+			itmp = (Ins){.op = Onop, .arg = {b->jmp.arg}};
+			emitf("jmpq *%L0", &itmp, e);
+			break;
 		default:
 			c = b->jmp.type - Jjf;
 			if (0 <= c && c < NCmp) {
@@ -988,8 +1044,11 @@ emitblks(E *e, int *rclob, int nclr)
 	}
 	if (objmode)
 		objfnend(fn);
-	else
+	else {
+		emitjtbls(fn, e);
 		id0 += fn->nblk;
+		jt0 += fn->njt;
+	}
 }
 
 static void

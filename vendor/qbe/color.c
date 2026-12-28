@@ -657,6 +657,9 @@ color(Fn *fn_)
 			edge(b, b->s1);
 		if (b->s2 && b->s2 != b->s1)
 			edge(b, b->s2);
+		for (x=0; x<b->njtbl; x++)
+			if (firstto(b, x))
+				edge(b, b->jtbl[x]);
 	}
 	for (x=0; x<nseg; x++) {
 		w = find(x);

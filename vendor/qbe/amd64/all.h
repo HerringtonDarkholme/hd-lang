@@ -158,5 +158,6 @@ struct Tpl {
 void amd64_mktpl(Tpl *, char *, int);
 void amd64_enc(Tpl *, Ins *, E *);
 void amd64_encsym(int, Con *);
+void amd64_encjtbl(int, uint);
 void amd64_encvec(int, int, int, int, int, int, uint32_t, int);
 void amd64_encrip(int, int, int, int, int, int, uint32_t);

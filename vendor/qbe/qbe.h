@@ -153,6 +153,8 @@ enum {
 	QBE_JNZ,   /* operand; block if it is not 0, block if it is */
 	QBE_RET,   /* operand, or QBE_NONE */
 	QBE_HLT,
+	QBE_JTBL,  /* operand w; the block for a value past the table;
+	            * the count, then the block for 0, 1 and so on */
 };
 
 enum {

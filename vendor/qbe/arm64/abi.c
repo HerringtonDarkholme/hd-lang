@@ -8,6 +8,7 @@ typedef struct Params Params;
 enum {
 	Cstk = 1, /* pass on the stack */
 	Cptr = 2, /* replaced by a pointer */
+	Cgpf = 4, /* arm64_win variadic float: bits passed in a gp register */
 };
 
 struct Class {
@@ -36,6 +37,7 @@ struct Params {
 	uint ngp;
 	uint nfp;
 	uint stk;
+	uint vgp; /* gp argument registers the named parameters consumed */
 };
 
 static int gpreg[12] = {R0, R1, R2, R3, R4, R5, R6, R7};
@@ -136,6 +138,33 @@ typclass(Class *c, Typ *t, int *gp, int *fp)
 	}
 }
 
+/* arm64_win variadic composites: classify a homogeneous float
+ * aggregate like any other small structure (gp registers) */
+static void
+winnohfa(Class *c, int *gp)
+{
+	uint64_t sz;
+	uint n;
+
+	c->ishfa = 0;
+	c->nfp = 0;
+	c->ngp = 0;
+	sz = c->size;
+	if (sz > 16 || sz == 0) {
+		c->class |= Cptr;
+		c->size = 8;
+		c->ngp = 1;
+		*c->reg = *gp;
+		*c->cls = Kl;
+		return;
+	}
+	for (n=0; n<sz/8; n++, c->ngp++) {
+		c->reg[n] = *gp++;
+		c->cls[n] = Kl;
+	}
+	c->nreg = n;
+}
+
 static void
 sttmps(Ref tmp[], int cls[], uint nreg, Ref mem, Fn *fn)
 {
@@ -211,6 +240,12 @@ selret(Blk *b, Fn *fn)
 	b->jmp.arg = CALL(cty);
 }
 
+/* arm64_win: set by selpar for a variadic function's own parameters */
+static THREAD int winvapar;
+/* gp argument registers consumed by the last argsclass (8 once a
+ * composite that did not fit closed them, NGRN = 8 per C.11) */
+static THREAD int argsvgp;
+
 static int
 argsclass(Ins *i0, Ins *i1, Class *carg)
 {
@@ -219,6 +254,15 @@ argsclass(Ins *i0, Ins *i1, Class *carg)
 	Ins *i;
 
 	va = 0;
+	if (T.windows) {
+		/* Windows ARM64 variadic functions use no FP/SIMD
+		 * registers and no HFA rule at all: the named
+		 * arguments follow the variadic convention too. */
+		va = winvapar;
+		for (i=i0; i<i1 && !va; i++)
+			if (i->op == Oargv)
+				va = 1;
+	}
 	envc = 0;
 	gp = gpreg;
 	fp = fpreg;
@@ -246,10 +290,26 @@ argsclass(Ins *i0, Ins *i1, Class *carg)
 		Scalar:
 			c->align = c->size;
 			*c->cls = i->cls;
-			if (va) {
+			if (va && T.apple) {
 				c->class |= Cstk;
 				c->size = 8;
 				c->align = 8;
+				break;
+			}
+			if (va && T.windows) {
+				/* Windows ARM64: variadic arguments of any
+				 * class go in x0-x7, then in 8-byte stack
+				 * slots */
+				c->size = 8;
+				c->align = 8;
+				if (ngp > 0) {
+					ngp--;
+					*c->reg = *gp++;
+					if (KBASE(i->cls) == 1)
+						c->class |= Cgpf;
+					break;
+				}
+				c->class |= Cstk;
 				break;
 			}
 			if (KBASE(i->cls) == 0 && ngp > 0) {
@@ -267,6 +327,15 @@ argsclass(Ins *i0, Ins *i1, Class *carg)
 		case Oparc:
 		case Oargc:
 			typclass(c, &typ[i->arg[0].val], gp, fp);
+			if (va && T.windows && c->ishfa) {
+				/* no HFA treatment for variadic arguments */
+				winnohfa(c, gp);
+			}
+			if (va && T.windows) {
+				/* everything after the named arguments
+				 * goes in x0-x7, then on the stack */
+				nfp = 0;
+			}
 			if (c->ngp <= ngp) {
 				if (c->nfp <= nfp) {
 					ngp -= c->ngp;
@@ -287,12 +356,13 @@ argsclass(Ins *i0, Ins *i1, Class *carg)
 			envc = 1;
 			break;
 		case Oargv:
-			va = T.apple != 0;
+			va = T.apple || T.windows;
 			break;
 		default:
 			die("unreachable");
 		}
 
+	argsvgp = 8 - ngp;
 	return envc << 14 | (gp-gpreg) << 5 | (fp-fpreg) << 9;
 }
 
@@ -429,7 +499,11 @@ selcall(Fn *fn, Ins *i0, Ins *i1, Insl **ilp)
 	for (i=i0, c=ca; i<i1; i++, c++) {
 		if ((c->class & Cstk) != 0)
 			continue;
-		if (i->op == Oarg || i->op == Oarge || isargbh(i->op))
+		if (c->class & Cgpf) {
+			r = newtmp("abi", KWIDE(*c->cls) ? Kl : Kw, fn);
+			emit(Ocopy, KWIDE(*c->cls) ? Kl : Kw, TMP(*c->reg), r, R);
+			emit(Ocast, KWIDE(*c->cls) ? Kl : Kw, r, i->arg[0], R);
+		} else if (i->op == Oarg || i->op == Oarge || isargbh(i->op))
 			emit(Ocopy, *c->cls, TMP(*c->reg), i->arg[0], R);
 		if (i->op == Oargc)
 			ldregs(c->reg, c->cls, c->nreg, i->arg[1], fn);
@@ -475,14 +549,17 @@ selpar(Fn *fn, Ins *i0, Ins *i1)
 	Class *ca, *c, cr;
 	Insl *il;
 	Ins *i;
-	int op, n, cty;
+	int op, n, cty, vgp;
 	uint off;
 	Ref r, tmp[16], *t;
 
 	ca = alloc((i1-i0) * sizeof ca[0]);
 	curi = &insb[NIns];
 
+	winvapar = T.windows && fn->vararg;
 	cty = argsclass(i0, i1, ca);
+	winvapar = 0;
+	vgp = argsvgp;
 	fn->reg = arm64_argregs(CALL(cty), 0);
 
 	il = 0;
@@ -528,13 +605,21 @@ selpar(Fn *fn, Ins *i0, Ins *i1)
 			emit(op, *c->cls, i->to, SLOT(-(off+2)), R);
 			off += c->size;
 		} else {
-			emit(Ocopy, *c->cls, i->to, TMP(*c->reg), R);
+			if (c->class & Cgpf) {
+				/* named FP parameter of an arm64_win
+				 * variadic function: bits in a gp register */
+				r = newtmp("abi", KWIDE(*c->cls) ? Kl : Kw, fn);
+				emit(Ocast, *c->cls, i->to, r, R);
+				emit(Ocopy, KWIDE(*c->cls) ? Kl : Kw, r, TMP(*c->reg), R);
+			} else
+				emit(Ocopy, *c->cls, i->to, TMP(*c->reg), R);
 		}
 
 	return (Params){
 		.stk = align(off, 8),
 		.ngp = (cty >> 5) & 15,
-		.nfp = (cty >> 9) & 15
+		.nfp = (cty >> 9) & 15,
+		.vgp = vgp,
 	};
 }
 
@@ -626,10 +711,27 @@ arm64_selvaarg(Fn *fn, Blk *b, Ins *i)
 	b0->jmp = b->jmp;
 	b0->s1 = b->s1;
 	b0->s2 = b->s2;
+	b0->jtbl = b->jtbl;
+	b0->njtbl = b->njtbl;
+	b->jtbl = 0;
+	b->njtbl = 0;
 	if (b->s1)
 		chpred(b->s1, b, b0);
 	if (b->s2 && b->s2 != b->s1)
 		chpred(b->s2, b, b0);
+	if (b0->jmp.type == Jjtbl) {
+		uint32_t jk, jp;
+		for (jk = 0; jk < b0->njtbl; jk++) {
+			Blk *jt = b0->jtbl[jk];
+			if (jt == b0->s1)
+				continue;
+			for (jp = 0; jp < jk; jp++)
+				if (b0->jtbl[jp] == jt)
+					break;
+			if (jp == jk)
+				chpred(jt, b, b0);
+		}
+	}
 
 	lreg = newtmp("abi", Kl, fn);
 	nr = newtmp("abi", Kl, fn);
@@ -684,6 +786,30 @@ apple_selvastart(Fn *fn, Params p, Ref ap)
 	Ref off, stk, arg;
 
 	off = getcon(p.stk, fn);
+	stk = newtmp("abi", Kl, fn);
+	arg = newtmp("abi", Kl, fn);
+
+	emit(Ostorel, 0, R, arg, ap);
+	emit(Oadd, Kl, arg, stk, off);
+	emit(Oaddr, Kl, stk, SLOT(-1), R);
+}
+
+/* arm64_win: va_list is a char * to the first variadic argument,
+ * inside the x0-x7 home area the prologue stores right below the
+ * caller's stack arguments (see winprologue), so one pointer walks
+ * both in 8-byte steps (apple_selvaarg). */
+static void
+win_selvastart(Fn *fn, Params p, Ref ap)
+{
+	Ref off, stk, arg;
+	uint ngp;
+
+	/* the first unnamed argument follows the named ones: in the
+	 * x0-x7 home area while gp registers remain, else on the stack
+	 * after the named stack arguments (a named composite that did
+	 * not fit in the remaining registers closed them, C.11) */
+	ngp = p.vgp < 8 ? p.vgp : 8;
+	off = getcon(8*ngp + (ngp == 8 ? p.stk : 0), fn);
 	stk = newtmp("abi", Kl, fn);
 	arg = newtmp("abi", Kl, fn);
 
@@ -773,13 +899,15 @@ arm64_abi(Fn *fn)
 				i = i0;
 				break;
 			case Ovastart:
-				if (T.apple)
+				if (T.windows)
+					win_selvastart(fn, p, i->arg[0]);
+				else if (T.apple)
 					apple_selvastart(fn, p, i->arg[0]);
 				else
 					arm64_selvastart(fn, p, i->arg[0]);
 				break;
 			case Ovaarg:
-				if (T.apple)
+				if (T.apple || T.windows)
 					apple_selvaarg(fn, b, i);
 				else
 					arm64_selvaarg(fn, b, i);

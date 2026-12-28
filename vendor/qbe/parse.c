@@ -53,6 +53,7 @@ enum Token {
 	Tphi,
 	Tjmp,
 	Tjnz,
+	Tjtbl,
 	Tret,
 	Thlt,
 	Texport,
@@ -116,6 +117,7 @@ static char *kwmap[Ntok] = {
 	[Tphi] = "phi",
 	[Tjmp] = "jmp",
 	[Tjnz] = "jnz",
+	[Tjtbl] = "jtbl",
 	[Tret] = "ret",
 	[Thlt] = "hlt",
 	[Texport] = "export",
@@ -762,6 +764,30 @@ parseline(PState ps)
 		if (curb->s1 == curf->start || curb->s2 == curf->start)
 			err("invalid jump to the start block");
 		goto Close;
+	case Tjtbl:
+		curb->jmp.type = Jjtbl;
+		r = parseref();
+		if (req(r, R))
+			err("invalid argument for jtbl jump");
+		curb->jmp.arg = r;
+		curb->jtbl = vnew(0, sizeof curb->jtbl[0], PFn);
+		for (i=-1; i<0 || peek()==Tcomma; i++) {
+			expect(Tcomma);
+			expect(Tlbl);
+			b = findblk();
+			if (b == curf->start)
+				err("invalid jump to the start block");
+			if (i < 0) {
+				curb->s1 = b;
+				continue;
+			}
+			vgrow(&curb->jtbl, i+1);
+			curb->jtbl[i] = b;
+		}
+		if (i == 0)
+			err("jtbl needs a target besides the default");
+		curb->njtbl = i;
+		goto Close;
 	case Thlt:
 		curb->jmp.type = Jhlt;
 	Close:
@@ -1000,7 +1026,8 @@ typecheck(Fn *fn)
 			if (!usecheck(r, k, fn))
 				goto JErr;
 		}
-		if (b->jmp.type == Jjnz && !usecheck(r, Kw, fn))
+		if ((b->jmp.type == Jjnz || b->jmp.type == Jjtbl)
+		&& !usecheck(r, Kw, fn))
 		JErr:
 			err("invalid type for jump argument %%%s in block @%s",
 				fn->tmp[r.val].name, b->name);
@@ -1008,6 +1035,10 @@ typecheck(Fn *fn)
 			err("block @%s is used undefined", b->s1->name);
 		if (b->s2 && b->s2->jmp.type == Jxxx)
 			err("block @%s is used undefined", b->s2->name);
+		for (n=0; n<b->njtbl; n++)
+			if (b->jtbl[n]->jmp.type == Jxxx)
+				err("block @%s is used undefined",
+					b->jtbl[n]->name);
 	}
 }
 
@@ -1545,11 +1576,14 @@ printfn(Fn *fn, FILE *f)
 				case Oswap:
 				case Oxcmp:
 				case Oacmp:
+				case Oacmpsx:
 				case Oacmn:
 				case Oafcmp:
 				case Oxtest:
 				case Oxdiv:
 				case Oxidiv:
+				case Oximul:
+				case Oxmul:
 					fputc(ktoc[i->cls], f);
 				}
 			if (!req(i->arg[0], R)) {
@@ -1595,6 +1629,14 @@ printfn(Fn *fn, FILE *f)
 		case Jjmp:
 			if (b->s1 != b->link)
 				fprintf(f, "\tjmp @%s\n", b->s1->name);
+			break;
+		case Jjtbl:
+			fprintf(f, "\tjtbl ");
+			printref(b->jmp.arg, fn, f);
+			fprintf(f, ", @%s", b->s1->name);
+			for (n=0; n<b->njtbl; n++)
+				fprintf(f, ", @%s", b->jtbl[n]->name);
+			fprintf(f, "\n");
 			break;
 		default:
 			fprintf(f, "\t%s ", jtoa[b->jmp.type]);

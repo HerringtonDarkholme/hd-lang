@@ -615,7 +615,7 @@ spill(Fn *fn)
 	bsinit(w, ntmp);
 	bsinit(mask[0], ntmp);
 	bsinit(mask[1], ntmp);
-	locs = fn->slot;
+	locs = fn->firstspill = fn->slot;
 	slot4 = 0;
 	slot8 = 0;
 	for (t=0; t<ntmp; t++) {
@@ -658,12 +658,20 @@ spill(Fn *fn)
 		if (s2 && s2->id <= b->id)
 		if (!hd || s2->id >= hd->id)
 			hd = s2;
+		if (b->jmp.type == Jjtbl) {
+			uint32_t jk;
+			for (jk = 0; jk < b->njtbl; jk++)
+				if (b->jtbl[jk]->id <= b->id)
+				if (!hd || b->jtbl[jk]->id >= hd->id)
+					hd = b->jtbl[jk];
+		}
+		int clob = (b->jmp.type == Jjtbl) ? T.njtblclob : 0;
 		v_clear(v);
 		if (hd) {
 			/* back-edge */
 			hd->gen->t[0] |= T.rglob; /* don't spill registers */
 			for (k=0; k<2; k++) {
-				n = k == 0 ? (uint)(T.ngpr) : (uint)T.nfpr;
+				n = k == 0 ? (uint)(T.ngpr - clob) : (uint)T.nfpr;
 				bscopy(u, b->out);
 				bsinter(u, mask[k]);
 				bscopy(w, u);
@@ -678,7 +686,7 @@ spill(Fn *fn)
 						if (tmp[t].slot != -1)
 							bsclr(w, t);
 					if (k == 0 && hd->loopcall) {
-						int ncallee = T.ngpr - T.nrsave[0];
+						int ncallee = T.ngpr - T.nrsave[0] - clob;
 						int nlim = (int)n - (l - j);
 						int budget = ncallee - (int)bscount(u);
 						if (budget < nlim)
@@ -711,7 +719,14 @@ spill(Fn *fn)
 				uint32_t pg = fav_gen++;
 				merge_succ_compact(v, b, s2, 0, pg);
 			}
-			limit2_v(v, 0, 0, 1, NULL, 0, NULL);
+			if (b->jmp.type == Jjtbl) {
+				uint32_t jk;
+				for (jk = 0; jk < b->njtbl; jk++) {
+					uint32_t pg = fav_gen++;
+					merge_succ_compact(v, b, b->jtbl[jk], 0, pg);
+				}
+			}
+			limit2_v(v, clob, 0, 1, NULL, 0, NULL);
 		} else {
 			v->t[0] = b->out->t[0];
 			if (b->out_hi >= 1) {
@@ -732,10 +747,12 @@ spill(Fn *fn)
 			t = b->jmp.arg.val;
 			assert(KBASE(tmp[t].cls) == 0);
 			v_add(v, t);
-			limit2_v(v, 0, 0, 0, NULL, 0, NULL);
+			limit2_v(v, clob, 0, 0, NULL, 0, NULL);
 			if (!bshas(v, t))
 				b->jmp.arg = slot(t);
 		}
+		if (b->jmp.type == Jjtbl && T.jtblclob)
+			sethint_v(T.jtblclob);
 		if (b->out_hi >= 1) {
 			uint wlo = b->out_lo > 0 ? b->out_lo : 1;
 			for (uint wi=wlo; wi<=b->out_hi; wi++) {

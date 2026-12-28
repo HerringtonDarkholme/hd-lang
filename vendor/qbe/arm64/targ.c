@@ -3,7 +3,7 @@
 int arm64_rsave[] = {
 	R0,  R1,  R2,  R3,  R4,  R5,  R6,  R7,
 	R8,  R9,  R10, R11, R12, R13, R14, R15,
-	IP0, IP1, R18, LR,
+	IP0, LR,
 	V0,  V1,  V2,  V3,  V4,  V5,  V6,  V7,
 	V16, V17, V18, V19, V20, V21, V22, V23,
 	V24, V25, V26, V27, V28, V29, V30,
@@ -40,7 +40,10 @@ arm64_memargs(int op)
 	.isel = arm64_isel, \
 	.abi1 = arm64_abi, \
 	.emitfn = arm64_emitfn, \
-	.cansel = 0, \
+	.cansel = 1, \
+	.canfsel = 1, \
+	.jtblclob = BIT(IP0), \
+	.njtblclob = 1, \
 
 Target T_arm64 = {
 	.name = "arm64",
@@ -57,6 +60,21 @@ Target T_arm64_apple = {
 	.emitfin = macho_emitfin,
 	.asloc = "L",
 	.assym = "_",
+	ARM64_COMMON
+};
+
+/* Windows on ARM64 (COFF, AAPCS64 with the Microsoft deltas: x18 is
+ * the TEB pointer and never written, variadic arguments travel in
+ * x0-x7 and then on the stack, va_list is a plain char *). No leading
+ * underscore on symbols; frames probe every 4 KB page and carry
+ * ARM64 .seh_* unwind directives under --seh. */
+Target T_arm64_win = {
+	.name = "arm64_win",
+	.windows = 1,
+	.abi0 = elimsb,
+	.emitfin = pe_emitfin,
+	.asloc = ".L",
+	.assym = "",
 	ARM64_COMMON
 };
 

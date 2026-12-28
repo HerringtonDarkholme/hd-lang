@@ -5,6 +5,7 @@
 typedef struct Buf Buf;
 typedef struct Frag Frag;
 typedef struct Slot Slot;
+typedef struct Fix Fix;
 
 struct Buf {
 	uchar *p;
@@ -20,6 +21,12 @@ struct Frag {
 	uint blk;
 	uint pos;  /* in code */
 	uint adr;  /* in the function */
+};
+
+/* four bytes that become the distance from here to a jump table */
+struct Fix {
+	uint pos; /* in code */
+	uint jt;
 };
 
 struct Slot {
@@ -48,6 +55,8 @@ static THREAD size_t captbl;
 static THREAD Buf code;
 static THREAD Frag *frag;
 static THREAD size_t nfrag, capfrag;
+static THREAD Fix *fix;
+static THREAD size_t nfix, capfix;
 static THREAD uint *adr;  /* of the blocks */
 static THREAD size_t capadr;
 static THREAD size_t rel0; /* its first relocation */
@@ -223,6 +232,14 @@ codealign()
 	addfrag((Frag){.type = FAlign});
 }
 
+/* the last four bytes are those of the address of jump table n */
+void
+codejtbl(uint n)
+{
+	fix = grow(fix, &capfix, nfix+1, sizeof *fix);
+	fix[nfix++] = (Fix){.pos = code.n - 4, .jt = n};
+}
+
 static uchar *
 nops(uchar *p, uint n)
 {
@@ -310,9 +327,37 @@ objfnstart(Fn *fn)
 {
 	code.n = 0;
 	nfrag = 0;
+	nfix = 0;
 	rel0 = nrel;
 	loc0 = nloc;
 	adr = grow(adr, &capadr, fn->nblk, sizeof *adr);
+}
+
+static uchar *
+put32(uchar *p, int32_t d)
+{
+	*p++ = d;
+	*p++ = d >> 8;
+	*p++ = d >> 16;
+	*p++ = d >> 24;
+	return p;
+}
+
+/* The jump tables follow the code of the function: for each entry, the
+ * distance from the table to the block. Returns the size of both; at
+ * holds the places of the tables. */
+static uint
+tableplaces(Fn *fn, uint len, uint *at)
+{
+	Blk *b;
+
+	for (b=fn->start; b; b=b->link)
+		if (b->jmp.type == Jjtbl && !at[b->jt]) {
+			len = (len + 3) & -4;
+			at[b->jt] = len;
+			len += 4 * b->njtbl;
+		}
+	return len;
 }
 
 void
@@ -320,13 +365,17 @@ objfnend(Fn *fn)
 {
 	Buf *t;
 	Frag *f;
-	uint pos, len, n;
+	uint pos, len, n, end, *at;
 	uint64_t off;
+	Fix *x;
+	Blk *b;
 	int32_t d;
 	size_t r, l;
 	uchar *p, *p0;
 
-	len = relax();
+	end = relax();
+	at = alloc(fn->njt * sizeof at[0]);
+	len = tableplaces(fn, end, at);
 	t = &sec[QBE_TEXT];
 	n = -t->n & (FnAlign-1);
 	need(t, n + len);
@@ -337,6 +386,7 @@ objfnend(Fn *fn)
 	pos = 0;
 	r = rel0;
 	l = loc0;
+	x = fix;
 	for (f=frag;; f++) {
 		n = (f < frag+nfrag ? f->pos : code.n) - pos;
 		if (n)
@@ -345,6 +395,9 @@ objfnend(Fn *fn)
 			rel[r].off += off + (p - p0) - pos;
 		for (; l<nloc && loc[l].off<pos+n; l++)
 			loc[l].off += off + (p - p0) - pos;
+		for (; x<fix+nfix && x->pos<pos+n; x++)
+			put32(p + (x->pos-pos),
+				at[x->jt] - ((p-p0) + (x->pos-pos) + 4));
 		p += n;
 		pos += n;
 		if (f == frag+nfrag)
@@ -367,12 +420,17 @@ objfnend(Fn *fn)
 				*p++ = 0x80 | f->cc;
 			} else
 				*p++ = 0xe9;
-			*p++ = d;
-			*p++ = d >> 8;
-			*p++ = d >> 16;
-			*p++ = d >> 24;
+			p = put32(p, d);
 		}
 	}
+	assert(p == p0 + end);
+	for (b=fn->start; b; b=b->link)
+		if (b->jmp.type == Jjtbl && at[b->jt] >= p - p0) {
+			for (; p<p0+at[b->jt]; p++)
+				*p = 0xcc;
+			for (n=0; n<b->njtbl; n++)
+				p = put32(p, adr[b->jtbl[n]->id] - at[b->jt]);
+		}
 	assert(p == p0 + len);
 	nloc = l; /* none for the end */
 	t->n += len;
@@ -561,15 +619,17 @@ objfree()
 	free(tbl);
 	free(code.p);
 	free(frag);
+	free(fix);
 	free(adr);
 	sym = 0;
 	rel = 0;
 	loc = 0;
 	tbl = 0;
 	frag = 0;
+	fix = 0;
 	adr = 0;
 	code = (Buf){0};
 	caploc = nloc = 0;
-	capsym = caprel = captbl = capfrag = capadr = 0;
+	capsym = caprel = captbl = capfrag = capfix = capadr = 0;
 	nsym = nrel = 0;
 }

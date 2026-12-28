@@ -406,6 +406,20 @@ rdbody()
 		case QBE_HLT:
 			b->jmp.type = Jhlt;
 			break;
+		case QBE_JTBL:
+			b->jmp.type = Jjtbl;
+			b->jmp.arg = rdref(w >> 13 & 7);
+			if (req(b->jmp.arg, R))
+				err("invalid argument for jtbl jump");
+			b->s1 = rdtarget();
+			n = word();
+			if (n == 0 || n > (uint32_t)(wend - wp))
+				err("invalid size of a jump table");
+			b->njtbl = n;
+			b->jtbl = alloc(n * sizeof b->jtbl[0]);
+			for (n=0; n<b->njtbl; n++)
+				b->jtbl[n] = rdtarget();
+			break;
 		}
 		idup(b, insb, curi-insb);
 		curi = insb;
@@ -768,6 +782,14 @@ putjmp(Blk *b, Fn *f)
 		break;
 	case Jhlt:
 		put(QBE_HLT);
+		break;
+	case Jjtbl:
+		put(QBE_JTBL | kind(b->jmp.arg, f) << 13);
+		putref(b->jmp.arg, f);
+		put(b->s1->id);
+		put(b->njtbl);
+		for (op=0; op<b->njtbl; op++)
+			put(b->jtbl[op]->id);
 		break;
 	case Jretc:
 		err("no words for aggregate types");

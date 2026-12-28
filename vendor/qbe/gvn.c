@@ -38,30 +38,55 @@ ieq(Ins *ia, Ins *ib)
 	return 0;
 }
 
-static THREAD Ins **gvntbl;
+typedef struct GvnEnt GvnEnt;
+struct GvnEnt {
+	Ins *ins;
+	Ins *loc;
+};
+
+static THREAD GvnEnt *gvntbl;
 static THREAD uint gvntbln;
 
+static int
+gvnmergeok(Blk *b, Blk *b1)
+{
+	Blk *d;
+
+	if (dom(b1, b) || dom(b, b1))
+		return 1;
+	d = b->idom;
+	return d && d == b1->idom && d->jmp.type == Jjnz
+		&& ((d->s1 == b && d->s2 == b1) || (d->s1 == b1 && d->s2 == b));
+}
+
 static Ins *
-gvndup(Ins *i, int insert)
+gvndup(Fn *fn, Blk *b, Ins *i)
 {
 	uint idx;
-	Ins *ii;
+	GvnEnt *e;
 
 	idx = ihash(i) & (gvntbln-1);
 	for (;;) {
-		ii = gvntbl[idx];
-		if (!ii)
-			break;
-		if (ieq(i, ii))
-			return ii;
+		e = &gvntbl[idx];
+		if (!e->ins) {
+			e->ins = i;
+			e->loc = 0;
+			fn->tmp[i->to.val].visit = 1;
+			return 0;
+		}
+		if (ieq(i, e->ins)) {
+			if (gvnmergeok(b, fn->rpo[fn->tmp[e->ins->to.val].bid]))
+				return e->ins;
+			if (e->loc && gvnmergeok(b, fn->rpo[fn->tmp[e->loc->to.val].bid]))
+				return e->loc;
+			e->loc = i;
+			fn->tmp[i->to.val].visit = 1;
+			return 0;
+		}
 
 		idx++;
-		if (gvntbln <= idx)
-			idx = 0;
+		idx &= (gvntbln - 1);
 	}
-	if (insert)
-		gvntbl[idx] = i;
-	return 0;
 }
 
 static void
@@ -291,6 +316,11 @@ assoccon(Fn *fn, Blk *b, Ins *i1)
 		assert(fail == 0);
 		op = Osub;
 	}
+	/* foldint does not truncate: keep a word constant within 32 bits
+	 * (as opfold does), or two zero-extended negatives sum to an
+	 * immediate above 2^32 (`addl $0x10000000e`). */
+	if (c.type == CBits && !KWIDE(i1->cls))
+		c.bits.i &= 0xffffffff;
 
 	i1->op = op;
 	i1->arg[0] = i2->arg[0];
@@ -305,6 +335,42 @@ killins(Fn *fn, Ins *i, Ref r)
 	*i = (Ins){.op = Onop};
 }
 
+static Ref
+narrowcmpl(Fn *fn, Blk *b, Ins *i)
+{
+	Tmp *t;
+	Ins *d;
+	int64_t v;
+	int inrange;
+
+	if ((i->op != Oceql && i->op != Ocnel)
+	|| rtype(i->arg[0]) != RTmp || i->arg[0].val < Tmp0
+	|| !isconbits(fn, i->arg[1], &v))
+		return R;
+	t = &fn->tmp[i->arg[0].val];
+	d = t->def;
+	if (!d || d->cls != Kl || (d->op != Oextuw && d->op != Oextsw))
+		return R;
+	if (rtype(d->arg[0]) != RTmp || d->arg[0].val < Tmp0)
+		return R;
+	if (d->op == Oextuw)
+		inrange = (uint64_t)v <= UINT32_MAX;
+	else
+		inrange = v >= INT32_MIN && v <= INT32_MAX;
+	if (!inrange)
+		return con01[i->op == Ocnel];
+	i->op = (i->op == Oceql) ? Oceqw : Ocnew;
+	i->arg[0] = d->arg[0];
+	if (v == 0 || v == 1) {
+		i->arg[1] = con01[v];
+	} else {
+		Con c = {.type = CBits, .bits.i = (uint64_t)(uint32_t)v};
+		i->arg[1] = newcon(&c, fn);
+	}
+	adduse(&fn->tmp[i->arg[0].val], UIns, b, i);
+	return R;
+}
+
 static void
 dedupins(Fn *fn, Blk *b, Ins *i)
 {
@@ -312,7 +378,7 @@ dedupins(Fn *fn, Blk *b, Ins *i)
 	Ins *i1;
 
 	normins(fn, i);
-	if (i->op == Onop || pinned(i))
+	if (i->op == Onop || pinned_fn(fn, i))
 		return;
 
 	/* when sel instructions are inserted
@@ -321,6 +387,22 @@ dedupins(Fn *fn, Blk *b, Ins *i)
 	assert(i->op != Osel0);
 	assert(!req(i->to, R));
 	assoccon(fn, b, i);
+
+	r = narrowcmpl(fn, b, i);
+	if (!req(r, R)) {
+		killins(fn, i, r);
+		return;
+	}
+	if (req(i->arg[0], i->arg[1])) {
+		if (i->op == Oceqd)
+			i->op = Ocod;
+		else if (i->op == Ocned)
+			i->op = Ocuod;
+		else if (i->op == Oceqs)
+			i->op = Ocos;
+		else if (i->op == Ocnes)
+			i->op = Ocuos;
+	}
 
 	r = copyref(fn, b, i);
 	if (!req(r, R)) {
@@ -332,7 +414,7 @@ dedupins(Fn *fn, Blk *b, Ins *i)
 		killins(fn, i, r);
 		return;
 	}
-	i1 = gvndup(i, 1);
+	i1 = gvndup(fn, b, i);
 	if (i1) {
 		killins(fn, i, i1->to);
 		return;
@@ -372,7 +454,7 @@ branchdom(Blk *bif, Blk *bbr1, Blk *bbr2, Blk *b)
 	for (n=0; n<bbr1->npred; n++) {
 		p = bbr1->pred[n];
 		if (p != bif && !dom(bbr1, p)
-		&& (p->s1 == bbr1 || p->s2 == bbr1))
+		&& (p->s1 == bbr1 || p->s2 == bbr1 || p->jmp.type == Jjtbl))
 			return 0;
 	}
 	return 1;
@@ -441,7 +523,7 @@ zeroval(Fn *fn, Blk *b, Ref r, int cls, int *z)
 }
 
 static int
-usecls(Use *u, Ref r, int cls)
+usecls(Fn *fn, Use *u, Ref r, int cls)
 {
 	int k;
 
@@ -459,7 +541,25 @@ usecls(Use *u, Ref r, int cls)
 			return cls; /* eliminated */
 		return u->u.phi->cls;
 	case UJmp:
-		return Kw;
+		switch (fn->rpo[u->bid]->jmp.type) {
+		case Jretl:
+		case Jretc:
+			return Kl;
+		case Jrets:
+			return Ks;
+		case Jretd:
+			return Kd;
+		case Jretw:
+		case Jretsb:
+		case Jretub:
+		case Jretsh:
+		case Jretuh:
+		case Jjnz:
+		case Jjtbl:
+			return Kw;
+		default:
+			return Kx; /* unknown: never cls */
+		}
 	default:
 		break;
 	}
@@ -481,13 +581,13 @@ propjnz0(Fn *fn, Blk *bif, Blk *s0, Blk *snon0, Ref r, int cls)
 		/* we may compare an l temp with a w
 		 * comparison; so check that the use
 		 * does not involve high bits */
-		if (usecls(u, r, cls) == cls)
+		if (usecls(fn, u, r, cls) == cls)
 		if (branchdom(bif, s0, snon0, b))
 			replaceuse(fn, u, r, CON_Z);
 	}
 }
 
-static void
+static int
 dedupjmp(Fn *fn, Blk *b)
 {
 	Blk **ps;
@@ -495,8 +595,21 @@ dedupjmp(Fn *fn, Blk *b)
 	Ref arg;
 	int cls, eqval, z;
 
+	if (b->jmp.type == Jjtbl) {
+		if (isconbits(fn, b->jmp.arg, &v)) {
+			uint32_t idx = (uint32_t)v;
+			if (idx < b->njtbl)
+				b->s1 = b->jtbl[idx];
+			b->jtbl = 0;
+			b->njtbl = 0;
+			b->jmp.type = Jjmp;
+			b->jmp.arg = R;
+			return 1;
+		}
+		return 0;
+	}
 	if (b->jmp.type != Jjnz)
-		return;
+		return 0;
 
 	/* propagate jmp arg as 0 through s2 */
 	propjnz0(fn, b, b->s2, b->s1, b->jmp.arg, Kw);
@@ -506,19 +619,31 @@ dedupjmp(Fn *fn, Blk *b)
 		propjnz0(fn, b, ps[eqval^1], ps[eqval], arg, cls);
 	}
 
+	/* strip 32->64 ext wrapper on jnz (jnz only tests low 32 bits) */
+	while (rtype(b->jmp.arg) == RTmp && b->jmp.arg.val >= Tmp0) {
+		Ins *jd = fn->tmp[b->jmp.arg.val].def;
+		if (!jd || jd->cls != Kl || (jd->op != Oextuw && jd->op != Oextsw))
+			break;
+		b->jmp.arg = jd->arg[0];
+		if (rtype(b->jmp.arg) == RTmp)
+			adduse(&fn->tmp[b->jmp.arg.val], UJmp, b, 0);
+	}
+
 	/* collapse trivial/constant jnz to jmp */
 	v = 1;
 	z = 0;
 	if (b->s1 == b->s2
 	|| isconbits(fn, b->jmp.arg, &v)
 	|| zeroval(fn, b, b->jmp.arg, Kw, &z)) {
-		if (v == 0 || z)
+		if ((uint32_t)v == 0 || z)
 			b->s1 = b->s2;
 		/* we later move active ins out of dead blks */
 		b->s2 = 0;
 		b->jmp.type = Jjmp;
 		b->jmp.arg = R;
+		return 1;
 	}
+	return 0;
 }
 
 static void
@@ -529,7 +654,7 @@ rebuildcfg(Fn *fn)
 	Ins *i;
 
 	nblk = fn->nblk;
-	rpo = emalloc(nblk * sizeof rpo[0]);
+	rpo = alloc(nblk * sizeof rpo[0]);
 	memcpy(rpo, fn->rpo, nblk * sizeof rpo[0]);
 
 	fillcfg(fn);
@@ -546,11 +671,11 @@ rebuildcfg(Fn *fn)
 		/* blk unreachable after GVN */
 		assert(b != s);
 		for (i=b->ins; i<&b->ins[b->nins]; i++)
-			if (!optab[i->op].pinned)
-			if (gvndup(i, 0) == i)
+			if (!optab[i->op].pinned
+			&& rtype(i->to) == RTmp
+			&& fn->tmp[i->to.val].visit)
 				addins(&s->ins, &s->nins, i);
 	}
-	free(rpo);
 }
 
 /* requires rpo pred ssa use dom
@@ -577,24 +702,29 @@ gvn(Fn *fn)
 	if (narrowpars(fn))
 		filluse(fn);
 
+	for (n=0; n<(uint)fn->ntmp; n++)
+		fn->tmp[n].visit = 0;
 	nins = 0;
 	for (b=fn->start; b; b=b->link) {
 		b->visit = 0;
 		nins += b->nins;
 	}
 
-	for (gvntbln=16; gvntbln<nins+nins/2;)
+	for (gvntbln=16; gvntbln<2*nins+1;)
 		gvntbln *= 2;
-	gvntbl = emalloc(gvntbln * sizeof gvntbl[0]);
-	for (n=0; n<fn->nblk; n++) {
-		b = fn->rpo[n];
-		dedupphi(fn, b);
-		for (i=b->ins; i<&b->ins[b->nins]; i++)
-			dedupins(fn, b, i);
-		dedupjmp(fn, b);
+	gvntbl = alloc(gvntbln * sizeof gvntbl[0]);
+	{
+		int jmp_changed = 0;
+		for (n=0; n<fn->nblk; n++) {
+			b = fn->rpo[n];
+			dedupphi(fn, b);
+			for (i=b->ins; i<&b->ins[b->nins]; i++)
+				dedupins(fn, b, i);
+			jmp_changed |= dedupjmp(fn, b);
+		}
+		if (jmp_changed)
+			rebuildcfg(fn);
 	}
-	rebuildcfg(fn);
-	free(gvntbl);
 	gvntbl = 0;
 
 	if (debug['G']) {

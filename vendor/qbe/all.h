@@ -83,6 +83,9 @@ struct Target {
 	char assym[4];
 	uint cansel:1;
 	uint obj:1; /* writes machine code */
+	uint canfsel:1;
+	bits jtblclob; /* scratch regs clobbered by jtbl */
+	int njtblclob;
 };
 
 #define BIT(n) ((bits)1 << (n))
@@ -117,7 +120,7 @@ enum {
 #define CON_Z    (Ref){RCon, 1}
 #define TMP(x)   (Ref){RTmp, x}
 #define CON(x)   (Ref){RCon, x}
-#define SLOT(x)  (Ref){RSlot, (x)&0x1fffffff}
+#define SLOT(x)  mkslot(x)
 #define TYPE(x)  (Ref){RType, x}
 #define CALL(x)  (Ref){RCall, x}
 #define MEM(x)   (Ref){RMem, x}
@@ -185,7 +188,7 @@ enum J {
 	X(jfisle) X(jfislt) X(jfiuge) X(jfiugt) \
 	X(jfiule) X(jfiult) X(jffeq)  X(jffge)  \
 	X(jffgt)  X(jffle)  X(jfflt)  X(jffne)  \
-	X(jffo)   X(jffuo)  X(hlt)
+	X(jffo)   X(jffuo)  X(hlt)    X(jtbl)
 #define X(j) J##j,
 	JMPS(X)
 #undef X
@@ -217,6 +220,8 @@ enum {
 #define isload(o) INRANGE(o, Oloadsb, Oload)
 #define isatom(o) INRANGE(o, Oatload8, Oatcas64)
 #define iscas(o) INRANGE(o, Oatcas8, Oatcas64)
+#define isvstore(o) ((o) == Ostorevh || (o) == Ostorevw)
+#define isvload(o) ((o) == Oloadvuh || (o) == Oloadvuw)
 #define isalloc(o) INRANGE(o, Oalloc4, Oalloc16)
 #define isext(o) INRANGE(o, Oextsb, Oextuw)
 #define ispar(o) INRANGE(o, Opar, Opare)
@@ -284,6 +289,10 @@ struct Blk {
 	} jmp;
 	Blk *s1;
 	Blk *s2;
+	Blk **jtbl;
+	uint32_t njtbl;
+	Blk *jtbl_owner;
+	uint jt; /* amd64: the table's number, clones share it */
 	Blk *link;
 
 	uint id;
@@ -317,6 +326,7 @@ struct Blk {
 	char cold; /* seldom runs: laid out last */
 	char hascall;
 	char loopcall;       /* header of a loop with a call */
+	char istramp;
 	char *name;
 };
 
@@ -341,6 +351,7 @@ struct Sym {
 		SExt  = 2, /* GOT/PLT access */
 		SExtThr = SExt|SThr, /* initial-exec TLS */
 		SPool = 4, /* constant id of stashbits() */
+		SJtbl = 5, /* jump table id of the function */
 	} type;
 	uint32_t id;
 };
@@ -465,6 +476,13 @@ struct Shuf {
 	uchar b[16]; /* 0..15 of arg[0], 16..31 of arg[1] */
 };
 
+typedef struct AllocSlot AllocSlot;
+struct AllocSlot {
+	int slot;
+	int sz;
+	int align;
+};
+
 struct Fn {
 	Blk *start;
 	Tmp *tmp;
@@ -476,12 +494,18 @@ struct Fn {
 	int ncon;
 	int nmem;
 	uint nblk;
+	uint njt; /* amd64: jump tables */
 	int retty; /* index in typ[], -1 if no aggregate return */
 	Ref retr;
+	Ref retarg; /* return registers (CALL) all Jret0 agreed on before simpljmp */
+	int retok; /* 1: retarg is valid (first simpljmp); 0: not yet; -1: none or differing */
 	Blk **rpo;
 	bits reg;
 	Seg *seg;
 	int slot;
+	int firstspill; /* first compiler-private spill slot */
+	AllocSlot *allocs;
+	int nalloc;
 	int salign;
 	char vararg;
 	char dynalloc;
@@ -578,6 +602,13 @@ enum {
 extern THREAD Typ *typ;
 extern THREAD Ins *insb, *curi; /* insb[NIns] */
 uint32_t hash(char *);
+
+static inline Ref mkslot(int s)
+{
+	if (s < -(1 << 28) || s >= (1 << 28))
+		die("qbe: stack slot index out of 29-bit range");
+	return (Ref){RSlot, (uint)s & 0x1fffffffu};
+}
 void *emalloc(size_t);
 void *alloc(size_t);
 void freeall(void);
@@ -600,12 +631,60 @@ vgrow(void *vp, ulong len)
 }
 void addins(Ins **, uint *, Ins *);
 void addbins(Ins **, uint *, Blk *);
+/* Direct tail calls of the arm64 and amd64 SysV emitters (never COFF):
+ * tc[b->id] is the direct call that ends block b and leaves as a jump
+ * once the frame is torn down; dead[b->id] marks an empty return block
+ * reached only from such blocks; nkeep counts the calls left. */
+typedef struct {
+	Ins **tc;
+	char *dead;
+	uint ntail;
+	uint nkeep;
+} TailPlan;
+/* Code bytes the target spends, so that a tail call is taken only where
+ * it does not grow the function: a direct call, a tail jump, a jump to
+ * another block, a return, the epilogue with the frame kept (epi) and
+ * the epilogue once every call is a tail call (epi0, 0 when frame-free). */
+typedef struct {
+	int call, jump, br, ret;
+	int epi, epi0;
+} TailCost;
+void qbe_tailplan(Fn *, TailPlan *, TailCost *);
+int qbe_noslot(Fn *, int);
 char *strf(Pool, char *, ...);
 uint32_t intern(char *);
 char *str(uint32_t);
 int argcls(Ins *, int);
-int isreg(Ref);
-int iscmp(int, int *, int *);
+void setalign(uint32_t, uint);
+uint getalign(uint32_t);
+static inline int
+isreg(Ref r)
+{
+	return rtype(r) == RTmp && r.val < Tmp0;
+}
+static inline int
+iscmp(int op, int *pk, int *pc)
+{
+	if (Ocmpw <= op && op <= Ocmpw1) {
+		*pc = op - Ocmpw;
+		*pk = Kw;
+	}
+	else if (Ocmpl <= op && op <= Ocmpl1) {
+		*pc = op - Ocmpl;
+		*pk = Kl;
+	}
+	else if (Ocmps <= op && op <= Ocmps1) {
+		*pc = NCmpI + op - Ocmps;
+		*pk = Ks;
+	}
+	else if (Ocmpd <= op && op <= Ocmpd1) {
+		*pc = NCmpI + op - Ocmpd;
+		*pk = Kd;
+	}
+	else
+		return 0;
+	return 1;
+}
 void igroup(Blk *, Ins *, Ins **, Ins **);
 void emit(int, int, Ref, Ref, Ref);
 void emiti(Ins);
@@ -626,13 +705,24 @@ uint phiargn(Phi *, Blk *);
 Ref phiarg(Phi *, Blk *);
 Ref newtmp(char *, int, Fn *);
 void chuse(Ref, int, Fn *);
-int symeq(Sym, Sym);
+static inline int
+symeq(Sym s0, Sym s1)
+{
+	return s0.type == s1.type && s0.id == s1.id;
+}
 Ref newcon(Con *, Fn *);
 Ref getcon(int64_t, Fn *);
 Ref getvec(int64_t, int64_t, Fn *);
 uint getshuf(uchar [16], Fn *);
 int addcon(Con *, Con *, int);
 int isconbits(Fn *fn, Ref r, int64_t *v);
+typedef struct {
+	int64_t m;
+	int s;
+	int add;
+} MagicS;
+MagicS magic_s32(int32_t);
+MagicS magic_s64(int64_t);
 void salloc(Ref, Ref, Fn *);
 void dumpts(BSet *, Tmp *, FILE *);
 void runmatch(uchar *, Num *, Ref, Ref *);
@@ -820,10 +910,11 @@ void fillfron(Fn *);
 void loopiter(Fn *, void (*)(Blk *, Blk *));
 void filldepth(Fn *);
 Blk *lca(Blk *, Blk *);
-void fillloop(Fn *);
+int fillloop(Fn *);
 void simpljmp(Fn *);
 int ifgraph(Blk *, Blk **, Blk **, Blk **);
 void simplcfg(Fn *);
+int threadjmp(Fn *);
 
 /* mem.c */
 int promote(Fn *);
@@ -849,12 +940,14 @@ void ssacheck(Fn *);
 /* copy.c */
 void copyfree(void);
 int narrowpars(Fn *fn);
+int narrow_ext32_uses(Fn *fn);
 Ref copyref(Fn *, Blk *, Ins *);
 Ref phicopyref(Fn *, Blk *, Phi *);
 
 /* fold.c */
 int foldint(Con *, int, int, Con *, Con *);
 Ref foldref(Fn *, Ins *);
+int bitopt(Fn *, int *);
 
 /* gvn.c */
 extern THREAD Ref con01[2];  /* 0 and 1 */
@@ -863,6 +956,7 @@ void gvn(Fn *);
 
 /* gcm.c */
 int pinned(Ins *);
+int pinned_fn(Fn *, Ins *);
 void gcm(Fn *);
 
 /* hd.c */
@@ -893,9 +987,19 @@ void color(Fn *);
 
 /* split.c */
 int loopsplit(Fn *);
+
+/* loop.c */
+void jtguard(Fn *);
+void layout_cold_blocks(Fn *);
+void replicatedispatch(Fn *);
+int fuse_rotate(Fn *);
 void phisplit(Fn *);
 void fillfreq(Fn *);
 void placestores(Fn *);
+
+/* postopt.c */
+void compact_spill_slots(Fn *);
+void sort_slot_runs(Fn *);
 
 /* rega.c */
 void rega(Fn *);
@@ -934,6 +1038,7 @@ void codejcc(int, uint);
 void codelbl(uint);
 void codeloc(uint);
 void codealign(void);
+void codejtbl(uint);
 
 /* words.c */
 uint32_t wordshash(void);
@@ -949,3 +1054,124 @@ void writedat(Dat *);
 
 /* elf.c */
 void elfwrite(QbeObj *, FILE *);
+
+/* arm64/isel.c */
+void arm64_hoist_consts(Fn *);
+
+/* amd64/isel.c */
+void amd64_hoist_consts(Fn *);
+
+/* Shared-table threaded Jjtbl dispatch predicate used by all amd64/arm64 emitters. */
+static inline int
+qbe_ref_no_reloc(Ref r, const Fn *fn)
+{
+	if (rtype(r) == RCon)
+		return fn->con[r.val].type == CBits;
+	if (rtype(r) == RMem)
+		return fn->mem[r.val].offset.type != CAddr;
+	return 1;
+}
+
+/* is entry n the first one of b's table for its target? Looks back a bit
+ * only, so that some target may come more often. */
+static inline int
+firstto(Blk *b, uint n)
+{
+	uint k;
+
+	if (b->jtbl[n] == b->s1)
+		return 0;
+	for (k=n; k>0 && n-k<16; k--)
+		if (b->jtbl[k-1] == b->jtbl[n])
+			return 0;
+	return 1;
+}
+
+static inline int
+qbe_is_threaded_jtbl(const Blk *h, const Fn *fn)
+{
+	if (!h || h->jmp.type != Jjtbl || h->njtbl < 64)
+		return 0;
+	uint real = 0;
+	for (uint n = 0; n < h->nins; n++) {
+		const Ins *i = &h->ins[n];
+		int op = i->op;
+		if (op == Onop || op == Odbgloc)
+			continue;
+		if (++real > 6)
+			return 0;
+		if (KBASE(i->cls) != 0)
+			return 0;
+		int ok = isload(op) || op == Ocopy || op == Oand || op == Oshl
+			|| op == Oshr || op == Osar || op == Oadd || op == Osub
+			|| (op >= Oextsb && op <= Oextuw);
+		if (!ok)
+			return 0;
+		if (!qbe_ref_no_reloc(i->arg[0], fn) || !qbe_ref_no_reloc(i->arg[1], fn))
+			return 0;
+	}
+	return 1;
+}
+
+static inline Blk *
+qbe_threaded_jtbl_target(const Blk *b, const Fn *fn)
+{
+	if (b->jmp.type != Jjmp || b->s1 == b->link)
+		return 0;
+	Blk *ht = b->s1;
+	for (int hop = 0; hop < 3 && ht && ht->nins == 0 && ht->jmp.type == Jjmp && ht->s1 != ht; hop++)
+		ht = ht->s1;
+	if (ht != b && qbe_is_threaded_jtbl(ht, fn))
+		return ht;
+	return 0;
+}
+
+/* True when b->jmp.arg (as Kw) is statically guaranteed < b->njtbl by instructions
+ * inside b, so the range check (cmp + jae/bhs) before table lookup is dead. */
+static inline int
+qbe_jtbl_bounds_proven(const Blk *b, const Fn *fn)
+{
+	if (!b || b->jmp.type != Jjtbl || !isreg(b->jmp.arg) || b->njtbl == 0)
+		return 0;
+	Ref cur = b->jmp.arg;
+	for (uint n = b->nins; n; n--) {
+		const Ins *i = &b->ins[n - 1];
+		if (i->op == Onop || i->op == Odbgloc)
+			continue;
+		if (req(i->to, cur)) {
+			switch (i->op) {
+			case Oloadub:
+			case Oextub:
+				return b->njtbl >= 256u;
+			case Oloaduh:
+			case Oextuh:
+				return b->njtbl >= 65536u;
+			case Oand:
+				if (i->cls == Kw || i->cls == Kl) {
+					Ref cr = rtype(i->arg[1]) == RCon ? i->arg[1]
+						: (rtype(i->arg[0]) == RCon ? i->arg[0] : R);
+					if (rtype(cr) == RCon && fn->con[cr.val].type == CBits) {
+						uint32_t m = (uint32_t)fn->con[cr.val].bits.i;
+						return m < b->njtbl;
+					}
+				}
+				return 0;
+			case Oextuw:
+			case Oextsw:
+			case Ocopy:
+				if ((i->cls == Kw || i->cls == Kl) && isreg(i->arg[0])) {
+					cur = i->arg[0];
+					continue;
+				}
+				return 0;
+			default:
+				return 0;
+			}
+		}
+		if (i->op == Ocall || i->op == Oswap || i->op == Osign
+		|| i->op == Oxdiv || i->op == Oxidiv || i->op == Oximul || i->op == Oxmul
+		|| i->op == Odiv || i->op == Oudiv || i->op == Orem || i->op == Ourem)
+			return 0;
+	}
+	return 0;
+}

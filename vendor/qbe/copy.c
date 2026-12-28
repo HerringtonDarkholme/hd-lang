@@ -66,15 +66,6 @@ visit(Fn *fn, Ref r, int w, int f(Fn *, Ref, int))
 	return ret;
 }
 
-void
-copyfree()
-{
-	if (marked)
-		vfree(marked);
-	marked = 0;
-	nmarked = 0;
-}
-
 static int
 uwl(Fn *fn, Ref r, int w)
 {
@@ -150,6 +141,56 @@ min(int v1, int v2)
 	return v1 < v2 ? v1 : v2;
 }
 
+/* dwl() proves a phi narrow coinductively: Phi.visit = w
+ * assumes "no wider than w" while the phi is explored and
+ * keeps it as a cached result when the exploration succeeds.
+ * Both stay sound only while no assumption they rest on has
+ * been refuted; a failure refutes every mark set since the
+ * enclosing disjunction (the arms of Oand) started, so the
+ * marks are logged and rolled back to that point. */
+typedef struct DwlMark DwlMark;
+
+struct DwlMark {
+	Phi *p;
+	int visit;
+};
+
+static THREAD DwlMark *dwltrail;
+static THREAD uint ndwltrail;
+
+static void
+dwlmark(Phi *p, int w)
+{
+	if (!dwltrail)
+		dwltrail = vnew(0, sizeof dwltrail[0], PHeap);
+	vgrow(&dwltrail, ndwltrail+1);
+	dwltrail[ndwltrail++] = (DwlMark){p, p->visit};
+	p->visit = w;
+}
+
+static void
+dwlundo(uint n)
+{
+	while (ndwltrail > n) {
+		ndwltrail--;
+		dwltrail[ndwltrail].p->visit = dwltrail[ndwltrail].visit;
+	}
+}
+
+/* free what the thread keeps from one function to the next */
+void
+copyfree()
+{
+	if (marked)
+		vfree(marked);
+	marked = 0;
+	nmarked = 0;
+	if (dwltrail)
+		vfree(dwltrail);
+	dwltrail = 0;
+	ndwltrail = 0;
+}
+
 static int
 dwl(Fn *fn, Ref r, int w)
 {
@@ -157,7 +198,7 @@ dwl(Fn *fn, Ref r, int w)
 	Tmp *t;
 	Phi *p;
 	Ins *i;
-	uint n;
+	uint n, top;
 	int64_t v;
 	int x;
 
@@ -180,7 +221,7 @@ dwl(Fn *fn, Ref r, int w)
 		assert(p);
 		if (p->visit && p->visit <= w)
 			return 1;
-		markphi(p, w);
+		dwlmark(p, w);
 		for (n=0; n<p->narg; n++)
 			if (!dwl(fn, p->arg[n], w))
 				return 0;
@@ -192,7 +233,7 @@ dwl(Fn *fn, Ref r, int w)
                 return dwl(fn, i->arg[0], w);
 	if (i->op == Oshr || i->op == Osar) {
 		if (isconbits(fn, i->arg[1], &v))
-		if (0 < v && v <= 32) {
+		if (0 < v && v < 32) {
 			if (i->op == Oshr && w+v >= 32)
 				return 1;
 			if (w < 32) {
@@ -207,10 +248,11 @@ dwl(Fn *fn, Ref r, int w)
 	if (iscmp(i->op, &x, &x))
 		return w >= 1;
 	if (i->op == Oand) {
-		if (dwl(fn, i->arg[0], w)
-		|| dwl(fn, i->arg[1], w))
+		top = ndwltrail;
+		if (dwl(fn, i->arg[0], w))
 			return 1;
-		return 0;
+		dwlundo(top);
+		return dwl(fn, i->arg[1], w);
 	}
 	if (i->op == Oor || i->op == Oxor) {
 		if (dwl(fn, i->arg[0], w)
@@ -232,7 +274,13 @@ dwl(Fn *fn, Ref r, int w)
 static int
 defwidthle(Fn *fn, Ref r, int w)
 {
-	return visit(fn, r, w, dwl);
+	int ret;
+
+	assert(ndwltrail == 0);
+	ret = dwl(fn, r, w);
+	/* Restore just the marks written by this query. */
+	dwlundo(0);
+	return ret;
 }
 
 static int
@@ -253,7 +301,7 @@ int
 narrowpars(Fn *fn)
 {
 	Blk *b;
-	int loop;
+	int loop, changed = 0;
 	Ins ext, *i, *ins;
 	uint npar, nins;
 	Ref r;
@@ -276,7 +324,13 @@ narrowpars(Fn *fn)
 			break;
 		npar++;
 	}
-	if (npar == 0)
+	int need = 0;
+	for (i=b->ins; i<&b->ins[npar]; i++)
+		if (i->cls == Kw && usewidthle(fn, i->to, 16)) {
+			need = 1;
+			break;
+		}
+	if (!need)
 		return 0;
 
 	nins = b->nins + npar;
@@ -300,10 +354,44 @@ narrowpars(Fn *fn)
 			ext.to = i->to;
 			ext.arg[0] = r;
 			i->to = r;
+			changed = 1;
 		}
 		*(i+npar) = ext;
 	}
-	return 1;
+	return changed;
+}
+
+/* The signed long interval of a widened word and an optional small
+ * offset fits in int64_t. Compare both endpoints before folding. */
+static Ref
+widecmp(Fn *fn, Ins *i)
+{
+	int64_t limit, offset = 0, lo, hi;
+	Ins *d;
+
+	if (!INRANGE(i->op, Ocsgel, Ocsltl)
+	|| rtype(i->arg[0]) != RTmp || i->arg[0].val < Tmp0
+	|| !isconbits(fn, i->arg[1], &limit))
+		return R;
+	d = fn->tmp[i->arg[0].val].def;
+	if (d && d->op == Oadd && d->cls == Kl) {
+		if (rtype(d->arg[0]) != RTmp || d->arg[0].val < Tmp0
+		|| !isconbits(fn, d->arg[1], &offset)
+		|| offset < INT32_MIN || offset > INT32_MAX)
+			return R;
+		d = fn->tmp[d->arg[0].val].def;
+	}
+	if (!d || d->cls != Kl || (d->op != Oextsw && d->op != Oextuw))
+		return R;
+	lo = offset + (d->op == Oextsw ? (int64_t)INT32_MIN : 0);
+	hi = offset + (d->op == Oextsw ? (int64_t)INT32_MAX : (int64_t)UINT32_MAX);
+	switch (i->op) {
+	case Ocsgel: return lo >= limit ? con01[1] : hi < limit ? con01[0] : R;
+	case Ocsgtl: return lo > limit ? con01[1] : hi <= limit ? con01[0] : R;
+	case Ocslel: return hi <= limit ? con01[1] : lo > limit ? con01[0] : R;
+	case Ocsltl: return hi < limit ? con01[1] : lo >= limit ? con01[0] : R;
+	default: return R;
+	}
 }
 
 Ref
@@ -327,12 +415,21 @@ copyref(Fn *fn, Blk *b, Ins *i)
 
 	if (i->op == Ocopy)
 		return i->arg[0];
+	if (INRANGE(i->op, Ocsgel, Ocsltl)) {
+		Ref folded = widecmp(fn, i);
+		if (!req(folded, R))
+			return folded;
+	}
 
 	/* op identity value */
 	if (optab[i->op].hasid
 	&& KBASE(i->cls) == 0 /* integer only - fp NaN! */
 	&& req(i->arg[1], con01[optab[i->op].idval])
-	&& (!optab[i->op].cmpeqwl || isw1(fn, i->arg[0])))
+	&& (!optab[i->op].cmpeqwl || isw1(fn, i->arg[0]))
+	/* do not break typing by returning a
+	 * narrower temp (e.g. =l cnew %w, 0) */
+	&& (rtype(i->arg[0]) != RTmp
+	    || KWIDE(i->cls) <= KWIDE(fn->tmp[i->arg[0].val].cls)))
 		return i->arg[0];
 
 	/* idempotent op with identical args */
@@ -354,7 +451,9 @@ copyref(Fn *fn, Blk *b, Ins *i)
 	/* redundant and mask */
 	if (i->op == Oand
 	&& isconbits(fn, i->arg[1], &v)
-	&& (v > 0 && (((uint64_t)v+1) & v) == 0)
+	&& (v > 0 && (((uint64_t)v + 1) & (uint64_t)v) == 0)
+	&& (rtype(i->arg[0]) != RTmp
+	    || KWIDE(i->cls) <= KWIDE(fn->tmp[i->arg[0].val].cls))
 	&& defwidthle(fn, i->arg[0], bitwidth(v)))
 		return i->arg[0];
 
@@ -429,8 +528,233 @@ phicopyref(Fn *fn, Blk *b, Phi *p)
 	 * without the jump type checks */
 	if (d->s1 == s[1] && d->s2 == s[0]
 	&& d->s1->jmp.type == Jjmp
-	&& d->s2->jmp.type == Jjmp)
+	&& d->s2->jmp.type == Jjmp
+	/* the jnz argument is a w value; do not
+	 * replace a wider (or fp) phi by it */
+	&& KBASE(p->cls) == 0
+	&& (rtype(d->jmp.arg) != RTmp
+	    || KWIDE(p->cls) <= KWIDE(fn->tmp[d->jmp.arg.val].cls)))
 		return d->jmp.arg;
 
 	return R;
 }
+
+static int
+is_narrow_jmp(int jt)
+{
+	return jt == Jjnz || jt == Jjtbl || jt == Jretw
+		|| jt == Jretsb || jt == Jretub || jt == Jretsh || jt == Jretuh;
+}
+
+static int
+all_uses_narrow(Fn *fn, int t, signed char *narrow_cache)
+{
+	Tmp *tmp;
+	Use *u;
+	Ins *ui;
+	Blk *ub;
+	Ref tr;
+
+	if (narrow_cache[t])
+		return narrow_cache[t] > 0;
+	tmp = &fn->tmp[t];
+	tr = TMP(t);
+	for (u = tmp->use; u < &tmp->use[tmp->nuse]; u++) {
+		switch (u->type) {
+		case UIns:
+			ui = u->u.ins;
+			if (!ui || ui->op == Onop || ui->op == Odbgloc) {
+				narrow_cache[t] = -1;
+				return 0;
+			}
+			if ((req(ui->arg[0], tr) && argcls(ui, 0) != Kw)
+			|| (req(ui->arg[1], tr) && argcls(ui, 1) != Kw)) {
+				narrow_cache[t] = -1;
+				return 0;
+			}
+			break;
+		case UJmp:
+			ub = fn->rpo[u->bid];
+			if (!is_narrow_jmp(ub->jmp.type)) {
+				narrow_cache[t] = -1;
+				return 0;
+			}
+			break;
+		default:
+			narrow_cache[t] = -1;
+			return 0;
+		}
+	}
+	narrow_cache[t] = 1;
+	return 1;
+}
+
+static Ref
+ext32_src(Fn *fn, Ref r)
+{
+	Ins *d;
+	Ref a;
+
+	if (rtype(r) != RTmp || r.val < Tmp0)
+		return R;
+	d = fn->tmp[r.val].def;
+	if (!d || (d->op != Oextuw && d->op != Oextsw))
+		return R;
+	a = d->arg[0];
+	if (rtype(a) != RTmp || a.val < Tmp0
+	|| fn->tmp[a.val].slot != -1
+	|| KBASE(fn->tmp[a.val].cls) != 0)
+		return R;
+	return a;
+}
+
+/* Unwrap Oextuw/Oextsw chains only when every use of the extension is narrow,
+ * so the extension becomes dead and is deleted without overlapping live ranges. */
+static Ref
+unwrap_ext32(Fn *fn, Ref r, signed char *narrow_cache)
+{
+	Ref cur = r, a;
+
+	while (!req((a = ext32_src(fn, cur)), R)
+	&& all_uses_narrow(fn, cur.val, narrow_cache))
+		cur = a;
+	return cur;
+}
+
+/* Strip redundant extuw/extsw from 32-bit (Kw) operands and narrow jumps
+ * (jnz/jtbl/retw/retsb/retub/retsh/retuh) after threadjmp/ifconvert/bitopt,
+ * then drop now-dead 32-bit extensions so isel can fuse comparisons directly
+ * into branches and conditional selects. Canonicalize surviving extsw
+ * to extuw when the source sign bit is known zero.
+ *
+ * needs use; updates nuse only (callers needing use[] must call filluse) */
+int
+narrow_ext32_uses(Fn *fn)
+{
+	signed char *narrow_cache = 0;
+	uint32_t *dead_dec = 0, *add_inc = 0;
+	int t, changed = 0;
+
+	/* Scan virtual tmps for Oextuw/Oextsw defs and inspect only their Use lists. */
+	for (t = Tmp0; t < fn->ntmp; t++) {
+		Tmp *tm = &fn->tmp[t];
+		Ins *d = tm->def;
+		if (!d || (d->op != Oextuw && d->op != Oextsw))
+			continue;
+		if (tm->nuse == 0)
+			continue;
+		Ref a = TMP(t);
+		uint nuse = tm->nuse;
+		Use *uses = tm->use;
+		int any_t = 0;
+		Ref nr = R;
+		for (uint ui = 0; ui < nuse; ui++) {
+			Use *u = &uses[ui];
+			if (u->type == UIns) {
+				Ins *i = u->u.ins;
+				if (i->op == Onop || i->op == Odbgloc)
+					continue;
+				for (int n = 0; n < 2; n++) {
+					if (!req(i->arg[n], a) || argcls(i, n) != Kw)
+						continue;
+					if (!any_t) {
+						if (!narrow_cache)
+							narrow_cache = alloc((size_t)fn->ntmp * sizeof *narrow_cache);
+						nr = unwrap_ext32(fn, a, narrow_cache);
+						any_t = 1;
+						if (req(nr, a))
+							goto next_tmp;
+					}
+					if (!dead_dec) {
+						dead_dec = alloc((size_t)fn->ntmp * sizeof *dead_dec);
+						add_inc = alloc((size_t)fn->ntmp * sizeof *add_inc);
+					}
+					dead_dec[t]++;
+					if (rtype(nr) == RTmp && nr.val >= Tmp0)
+						add_inc[nr.val]++;
+					i->arg[n] = nr;
+					changed = 1;
+				}
+			} else if (u->type == UJmp) {
+				Blk *b = fn->rpo[u->bid];
+				if (!is_narrow_jmp(b->jmp.type) || !req(b->jmp.arg, a))
+					continue;
+				if (!any_t) {
+					if (!narrow_cache)
+						narrow_cache = alloc((size_t)fn->ntmp * sizeof *narrow_cache);
+					nr = unwrap_ext32(fn, a, narrow_cache);
+					any_t = 1;
+					if (req(nr, a))
+						goto next_tmp;
+				}
+				if (b->jmp.type == Jjtbl && fn->tmp[nr.val].cls != Kw)
+					continue;
+				if (!dead_dec) {
+					dead_dec = alloc((size_t)fn->ntmp * sizeof *dead_dec);
+					add_inc = alloc((size_t)fn->ntmp * sizeof *add_inc);
+				}
+				dead_dec[t]++;
+				if (rtype(nr) == RTmp && nr.val >= Tmp0)
+					add_inc[nr.val]++;
+				b->jmp.arg = nr;
+				changed = 1;
+			}
+		}
+
+	next_tmp:;
+	}
+
+	if (!changed)
+		goto canonicalize;
+
+	/* Delete dead Oextuw/Oextsw in reverse RPO-safe worklist (ext_list + chain). */
+	for (uint bi = fn->nblk; bi-- > 0; ) {
+		Blk *b = fn->rpo[bi];
+		for (uint k = b->nins; k-- > 0; ) {
+			Ins *i = &b->ins[k];
+			if ((i->op == Oextuw || i->op == Oextsw)
+			&& rtype(i->to) == RTmp && i->to.val >= Tmp0
+			&& dead_dec[i->to.val] >= fn->tmp[i->to.val].nuse + add_inc[i->to.val]) {
+				if (rtype(i->arg[0]) == RTmp && i->arg[0].val >= Tmp0)
+					dead_dec[i->arg[0].val]++;
+				*i = (Ins){.op = Onop};
+			}
+		}
+	}
+	for (t = Tmp0; t < fn->ntmp; t++) {
+		if (add_inc[t] || dead_dec[t]) {
+			uint32_t tot = fn->tmp[t].nuse + add_inc[t];
+			fn->tmp[t].nuse = (tot > dead_dec[t]) ? (tot - dead_dec[t]) : 0;
+		}
+	}
+canonicalize:
+	for (t = Tmp0; t < fn->ntmp; t++) {
+		Tmp *tm = &fn->tmp[t], *src;
+		Ins *d = tm->def, *sd;
+		int k, c;
+		if (!d || !tm->nuse || d->cls != Kl || d->op != Oextsw
+		|| rtype(d->arg[0]) != RTmp || isreg(d->arg[0]))
+			continue;
+		src = &fn->tmp[d->arg[0].val];
+		sd = src->def;
+		if (!sd || src->ndef != 1 || src->slot != -1)
+			continue;
+		int nonneg = sd->op == Oextub || sd->op == Oextuh
+			|| sd->op == Oloadub || sd->op == Oloaduh || iscmp(sd->op, &k, &c);
+		if (sd->cls == Kw && (sd->op == Oshr || sd->op == Oand))
+		for (int a = sd->op == Oshr; a < 2; a++) {
+			Ref r = sd->arg[a];
+			if (rtype(r) != RCon || fn->con[r.val].type != CBits)
+				continue;
+			int64_t v = fn->con[r.val].bits.i;
+			nonneg |= sd->op == Oshr ? v >= 1 && v <= 31 : !(v & 0x80000000u);
+		}
+		if (nonneg) {
+			d->op = Oextuw;
+			tm->width = Wuw;
+			changed = 1;
+		}
+	}
+	return changed;
+}
+

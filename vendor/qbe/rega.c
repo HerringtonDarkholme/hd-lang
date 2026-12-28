@@ -678,6 +678,8 @@ carve(const void *a, const void *b)
 	bb = *(Blk**)b;
 	if (ba->loop != bb->loop)
 		return ba->loop > bb->loop ? -1 : +1;
+	if ((ba->jmp.type == Jjtbl) != (bb->jmp.type == Jjtbl))
+		return ba->jmp.type == Jjtbl ? -1 : +1;
 	return ba->id > bb->id ? -1 : ba->id < bb->id;
 }
 
@@ -883,6 +885,14 @@ rega(Fn *fn)
 			radd(&cur, r, r);
 			outr &= outr - 1;
 		}
+		if (b->jmp.type == Jjtbl && T.jtblclob) {
+			bits cm = T.jtblclob & gpr_mask & ~cur.rmask;
+			while (cm) {
+				r = bs_firstbit(cm);
+				radd(&cur, r, r);
+				cm &= cm - 1;
+			}
+		}
 		for (j=b->seg1; j-->(int)b->seg0;) {
 			seg[j].next = segof[seg[j].t];
 			segof[seg[j].t] = j;
@@ -897,6 +907,14 @@ rega(Fn *fn)
 			ralloctry(&cur, rl[j], 1);
 		for (j=0; j<x; j++)
 			ralloc(&cur, rl[j]);
+		if (b->jmp.type == Jjtbl && T.jtblclob) {
+			bits cm = T.jtblclob & gpr_mask;
+			while (cm) {
+				r = bs_firstbit(cm);
+				rfree(&cur, r);
+				cm &= cm - 1;
+			}
+		}
 		snapshot(&end[n], &cur);
 		doblk(fn, b, &cur);
 		for (j=b->seg0; j<(int)b->seg1; j++)
@@ -1035,14 +1053,39 @@ rega(Fn *fn)
 	/* 4. emit remaining copies in new blocks */
 	blist = 0;
 	for (b=fn->start;; b=b->link) {
-		Blk **edges[2] = {&b->s1, &b->s2};
-		int ei;
-
+		Blk **e2[2] = {&b->s1, &b->s2};
+		uint32_t ne = 2 + (b->jmp.type == Jjtbl ? b->njtbl : 0);
+		Blk ***edges = e2;
+		Blk **origs = 0;
+		Blk **tramps = 0;
+		uint32_t ei;
+		if (b->jmp.type == Jjtbl) {
+			edges = alloc(ne * sizeof edges[0]);
+			origs = alloc(ne * sizeof origs[0]);
+			tramps = alloc(ne * sizeof tramps[0]);
+			edges[0] = &b->s1;
+			edges[1] = &b->s2;
+			for (ei = 0; ei < b->njtbl; ei++)
+				edges[2 + ei] = &b->jtbl[ei];
+		}
 		snap_load(&end[b->id], aux_reg);
-		for (ei = 0; ei < 2; ei++) {
+		for (ei = 0; ei < ne; ei++) {
 			s = *edges[ei];
 			if (!s)
 				continue;
+			if (origs) {
+				uint32_t ek;
+				for (ek = 0; ek < ei; ek++)
+					if (origs[ek] == s)
+						break;
+				if (ek < ei) {
+					if (tramps[ek])
+						*edges[ei] = tramps[ek];
+					continue;
+				}
+				origs[ei] = s;
+				tramps[ei] = 0;
+			}
 			npm = 0;
 			snap_load(&beg[s->id], cur_reg);
 			for (p=s->phi; p; p=p->link) {
@@ -1076,6 +1119,7 @@ rega(Fn *fn)
 			if (curi == &insb[NIns])
 				continue;
 			b1 = newblk();
+			b1->istramp = 1;
 			b1->loop = (b->loop+s->loop) / 2;
 			b1->link = blist;
 			blist = b1;
@@ -1088,6 +1132,8 @@ rega(Fn *fn)
 			b1->jmp.type = Jjmp;
 			b1->s1 = s;
 			*edges[ei] = b1;
+			if (tramps)
+				tramps[ei] = b1;
 		}
 		snap_unload(&end[b->id], aux_reg);
 		if (!b->link) {

@@ -1,0 +1,94 @@
+# jump tables: a default past the end, repeated targets, phis on both, a loop
+function w $f(w %x, w %y) {
+@start
+	jtbl %x, @def, @a, @b, @a, @c, @def, @join
+@a
+	%r1 =w add %y, 1
+	jmp @join
+@b
+	%r2 =w mul %y, 3
+	jmp @join
+@c
+	%r3 =w call $g(w %y)
+	jmp @join
+@def
+	%d =w phi @start 77
+	jmp @join
+@join
+	%r =w phi @a %r1, @b %r2, @c %r3, @def %d, @start %y
+	ret %r
+}
+function w $g(w %x) {
+@start
+	%r =w sub 0, %x
+	ret %r
+}
+# a byte-code loop
+export
+function w $run(l %code) {
+@start
+@loop
+	%pc =l phi @start %code, @inc %p1, @dbl %p1, @neg %p1, @skip %p2, @bad %p1
+	%acc =w phi @start 1, @inc %a1, @dbl %a2, @neg %a3, @skip %acc, @bad %acc
+	%n =w phi @start 0, @inc %n1, @dbl %n1, @neg %n1, @skip %n1, @bad %n1
+	%op =w loadub %pc
+	%p1 =l add %pc, 1
+	%n1 =w add %n, 1
+	jtbl %op, @bad, @halt, @inc, @dbl, @neg, @skip
+@inc
+	%a1 =w add %acc, 1
+	jmp @loop
+@dbl
+	%a2 =w shl %acc, 1
+	jmp @loop
+@neg
+	%a3 =w call $g(w %acc)
+	jmp @loop
+@skip
+	%p2 =l add %pc, 2
+	jmp @loop
+@bad
+	jmp @loop
+@halt
+	%r0 =w mul %n1, 1000
+	%r =w add %r0, %acc
+	ret %r
+}
+data $code = { b 1 2 2 9 4 3 1 200 2 0 }
+export
+function w $main() {
+@start
+	jmp @loop
+@loop
+	%i =w phi @start 0, @next %i1
+	%e =w phi @start 0, @next %e1
+	%r =w call $f(w %i, w 10)
+	call $printf(l $fmt, ..., w %r)
+@next
+	%i1 =w add %i, 1
+	%e1 =w add %e, %r
+	%c =w csltw %i1, 8
+	jnz %c, @loop, @end
+@end
+	%m =w call $f(w -1, w 10)
+	call $printf(l $fmt, ..., w %m)
+	%s =w call $run(l $code)
+	call $printf(l $fmt, ..., w %s)
+	%k =w call $f(w 1, w 5)
+	call $printf(l $fmt, ..., w %k)
+	ret 0
+}
+data $fmt = { b "%d\n", b 0 }
+# >>> output
+# 11
+# 30
+# 11
+# -10
+# 77
+# 10
+# 77
+# 77
+# 77
+# 9018
+# 15
+# <<<

@@ -16,6 +16,7 @@ static struct {
 	{ Osub,    Ka, "fsub.%k %=, %0, %1" },
 	{ Oneg,    Ki, "neg%k %=, %0" },
 	{ Oneg,    Ka, "fneg.%k %=, %0" },
+	{ Osqrt,   Ka, "fsqrt.%k %=, %0" },
 	{ Odiv,    Ki, "div%k %=, %0, %1" },
 	{ Odiv,    Ka, "fdiv.%k %=, %0, %1" },
 	{ Orem,    Ki, "rem%k %=, %0, %1" },
@@ -24,6 +25,7 @@ static struct {
 	{ Ourem,   Ki, "remu%k %=, %0, %1" },
 	{ Omul,    Ki, "mul%k %=, %0, %1" },
 	{ Omul,    Ka, "fmul.%k %=, %0, %1" },
+	{ Oumulh,  Kl, "mulhu %=, %0, %1" },
 	{ Oand,    Ki, "and %=, %0, %1" },
 	{ Oor,     Ki, "or %=, %0, %1" },
 	{ Oxor,    Ki, "xor %=, %0, %1" },
@@ -44,7 +46,9 @@ static struct {
 	{ Ocltd,   Ki, "flt.d %=, %0, %1" },
 	{ Ostoreb, Kw, "sb %0, %M1" },
 	{ Ostoreh, Kw, "sh %0, %M1" },
+	{ Ostorevh, Kw, "sh %0, %M1" },
 	{ Ostorew, Kw, "sw %0, %M1" },
+	{ Ostorevw, Kw, "sw %0, %M1" },
 	{ Ostorel, Ki, "sd %0, %M1" },
 	{ Ostores, Kw, "fsw %0, %M1" },
 	{ Ostored, Kw, "fsd %0, %M1" },
@@ -52,12 +56,15 @@ static struct {
 	{ Oloadub, Ki, "lbu %=, %M0" },
 	{ Oloadsh, Ki, "lh %=, %M0" },
 	{ Oloaduh, Ki, "lhu %=, %M0" },
+	{ Oloadvuh, Ki, "lhu %=, %M0" },
 	{ Oloadsw, Ki, "lw %=, %M0" },
 	/* riscv64 always sign-extends 32-bit
 	 * values stored in 64-bit registers
 	 */
 	{ Oloaduw, Kw, "lw %=, %M0" },
 	{ Oloaduw, Kl, "lwu %=, %M0" },
+	{ Oloadvuw, Kw, "lw %=, %M0" },
+	{ Oloadvuw, Kl, "lwu %=, %M0" },
 	{ Oload,   Kw, "lw %=, %M0" },
 	{ Oload,   Kl, "ld %=, %M0" },
 	{ Oload,   Ks, "flw %=, %M0" },
@@ -205,7 +212,7 @@ emitf(char *s, Ins *i, Fn *fn, FILE *f)
 				pc = &fn->con[r.val];
 				assert(pc->type == CAddr);
 				emitaddr(pc, f);
-				if (isstore(i->op)
+				if (isstore(i->op) || isvstore(i->op)
 				|| (isload(i->op) && KBASE(i->cls) == 1)) {
 					/* store (and float load)
 					 * pseudo-instructions need a
@@ -319,9 +326,9 @@ emitins(Ins *i, Fn *fn, FILE *f)
 
 	switch (i->op) {
 	default:
-		if (isload(i->op))
+		if (isload(i->op) || isvload(i->op))
 			fixmem(&i->arg[0], fn, f);
-		else if (isstore(i->op))
+		else if (isstore(i->op) || isvstore(i->op))
 			fixmem(&i->arg[1], fn, f);
 	Table:
 		/* most instructions are just pulled out of
@@ -340,12 +347,23 @@ emitins(Ins *i, Fn *fn, FILE *f)
 		}
 		emitf(omap[o].fmt, i, fn, f);
 		break;
+	case Oswap:
+		if (!isreg(i->arg[0]) || !isreg(i->arg[1]))
+			die("rv64: invalid Oswap operand");
+		goto Table;
 	case Ocopy:
 		if (req(i->to, i->arg[0]))
 			break;
 		if (rtype(i->to) == RSlot) {
 			switch (rtype(i->arg[0])) {
-			case RSlot:
+			case RSlot: {
+				int fk = KWIDE(i->cls) ? Kd : Ks;
+				Ins ld = {.op = Oload, .cls = fk, .to = TMP(FT11), .arg = {i->arg[0], R}};
+				Ins st = {.op = KWIDE(i->cls) ? Ostored : Ostores, .cls = Kw, .to = R, .arg = {TMP(FT11), i->to}};
+				emitins(&ld, fn, f);
+				emitins(&st, fn, f);
+				break;
+			}
 			case RCon:
 				die("unimplemented");
 				break;
@@ -359,6 +377,7 @@ emitins(Ins *i, Fn *fn, FILE *f)
 				case Ks: i->op = Ostores; break;
 				case Kd: i->op = Ostored; break;
 				}
+				i->cls = Kw;
 				fixmem(&i->arg[1], fn, f);
 				goto Table;
 			}
@@ -384,7 +403,7 @@ emitins(Ins *i, Fn *fn, FILE *f)
 		assert(rtype(i->arg[0]) == RSlot);
 		rn = rname[i->to.val];
 		s = slot(i->arg[0], fn);
-		if (-s < 2048) {
+		if (s >= -2048 && s <= 2047) {
 			fprintf(f, "\tadd %s, fp, %"PRId64"\n", rn, s);
 		} else {
 			fprintf(f,
@@ -562,7 +581,8 @@ rv64_emitfn(Fn *fn, FILE *f)
 				neg = 1;
 			}
 			if (rtype(b->jmp.arg) == RSlot) {
-				ii.arg[0] = b->jmp.arg;
+				ii = (Ins){.op = Oload, .cls = Kw, .arg = {b->jmp.arg, R}};
+				fixmem(&ii.arg[0], fn, f);
 				emitf("lw t6, %M0", &ii, fn, f);
 				b->jmp.arg = TMP(T6);
 			}
@@ -574,6 +594,42 @@ rv64_emitfn(Fn *fn, FILE *f)
 				id0+b->s2->id
 			);
 			goto Jmp;
+		case Jjtbl: {
+			static THREAD int jt0;
+			int jtid = jt0++;
+			char *idx_reg;
+			uint32_t jk;
+			if (rtype(b->jmp.arg) == RSlot) {
+				ii = (Ins){.op = Oload, .cls = Kw, .arg = {b->jmp.arg, R}};
+				fixmem(&ii.arg[0], fn, f);
+				emitf("lw t5, %M0", &ii, fn, f);
+				idx_reg = rname[T5];
+			} else {
+				assert(isreg(b->jmp.arg));
+				idx_reg = rname[b->jmp.arg.val];
+			}
+			fprintf(f,
+				"\tslli t5, %s, 32\n"
+				"\tsrli t5, t5, 32\n"
+				"\tli t6, %"PRIu32"\n"
+				"\tbgeu t5, t6, .L%d\n"
+				"\tlla t6, .Ljt%d\n"
+				"\tslli t5, t5, 2\n"
+				"\tadd t5, t6, t5\n"
+				"\tlw t5, 0(t5)\n"
+				"\tadd t6, t6, t5\n"
+				"\tjr t6\n"
+				".section .rodata\n"
+				".p2align 2\n"
+				".Ljt%d:\n",
+				idx_reg, b->njtbl, id0 + b->s1->id, jtid, jtid
+			);
+			for (jk = 0; jk < b->njtbl; jk++)
+				fprintf(f, "\t.word .L%d - .Ljt%d\n",
+					id0 + b->jtbl[jk]->id, jtid);
+			fprintf(f, (!T.apple && !T.windows) ? ".previous\n" : ".text\n");
+			break;
+		}
 		}
 	}
 	id0 += fn->nblk;
