@@ -40,20 +40,20 @@ struct Web {
 	int blast;   /* last web of the bundle (of the root) */
 	int nseg;    /* ranges in the bundle (of the root) */
 	int aff;     /* first affinity */
-	uint heat;   /* loop weight of the hottest occurrence */
-	uint cost;   /* sum of the loop weights of the occurrences */
+	float heat;  /* loop weight of the hottest occurrence */
+	float cost;  /* sum of the loop weights of the occurrences */
 	char k;      /* register class */
 };
 
 struct Aff {
 	int to;      /* web, or ~register */
-	uint w;
+	float w;
 	int next;
 };
 
 typedef struct {
 	int a, b;    /* ranges */
-	uint w;
+	float w;
 } Pair;
 
 static THREAD Seg *seg;
@@ -67,8 +67,8 @@ static THREAD bits *occ;     /* what each register holds, by chunk */
 static THREAD int nreg;      /* registers per chunk in occ */
 static THREAD int *open;     /* temporary -> its range being built, or -1 */
 static THREAD Fn *fn;
-static THREAD uint demand[Tmp0]; /* moves that each register could save */
-static THREAD uint bw;       /* loop weight of the block being read */
+static THREAD float demand[Tmp0]; /* moves that each register could save */
+static THREAD float bw;      /* loop weight of the block being read */
 static THREAD bits used;     /* callee-saved registers chosen so far */
 
 static inline int
@@ -158,7 +158,7 @@ addpair(int a, int b)
 }
 
 static void
-addaff(int s, int to, uint w)
+addaff(int s, int to, float w)
 {
 	vgrow(&aff, naff+1);
 	aff[naff] = (Aff){to, w, seg[s].aff};
@@ -457,7 +457,7 @@ webfree(int w, bits avail, int soft)
 
 /* what each register would save a web in moves */
 static void
-score(int w, uint *sc)
+score(int w, float *sc)
 {
 	int a, r, n;
 
@@ -476,10 +476,10 @@ score(int w, uint *sc)
  * caller-saved one or one that is saved already, then the one others want
  * the least */
 static int
-pick(bits set, uint *sc)
+pick(bits set, float *sc)
 {
 	int r, best;
-	uint s, bs, d, bd;
+	float s, bs, d, bd;
 
 	best = NoReg;
 	bs = bd = 0;
@@ -510,7 +510,7 @@ assign(Seg *s, int r)
 static void
 colorweb(int w, bits cls)
 {
-	uint sc[Tmp0], cov[Tmp0];
+	float sc[Tmp0], cov[Tmp0];
 	int s, r, left;
 	bits f, a;
 
@@ -555,7 +555,7 @@ colorweb(int w, bits cls)
 static void
 colorbundle(int b)
 {
-	uint sc[Tmp0];
+	float sc[Tmp0];
 	int w, s, r, soft;
 	bits f, cls;
 

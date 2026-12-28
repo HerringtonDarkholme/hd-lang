@@ -385,7 +385,7 @@ struct Seg {
 	int web;
 	int next;    /* in the web; in rega(), of the same temporary */
 	int aff;
-	uint heat, cost;
+	float heat, cost;
 	bits free;
 	char soft;   /* the last point only keeps it apart from a result */
 };

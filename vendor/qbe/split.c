@@ -669,8 +669,6 @@ sitecmp(const void *pa, const void *pb)
 static void
 addsite(Site **ps, uint *n, int t, Blk *b, uint *pre, int read)
 {
-	if (t == -1)
-		return;
 	vgrow(ps, ++*n);
 	(*ps)[*n-1] = (Site){.t = t, .pre = pre[b->id], .read = read};
 }
@@ -760,6 +758,13 @@ addlivein(Blk *b, int t)
 	b->livein_t = l;
 }
 
+/* the value that has the slot r, or 0; slots below 0 are arguments' */
+static inline int
+inslot(Ref r, int *of)
+{
+	return rtype(r) == RSlot && rsval(r) >= 0 ? of[rsval(r)] : 0;
+}
+
 void
 placestores(Fn *fn_)
 {
@@ -778,7 +783,7 @@ placestores(Fn *fn_)
 	n = 0;
 	of = alloc(fn->slot * sizeof of[0]);
 	for (t=Tmp0; t<fn->ntmp; t++)
-		if (fn->tmp[t].slot != -1) {
+		if (fn->tmp[t].slot >= 0) {
 			of[fn->tmp[t].slot] = t;
 			n = 1;
 		}
@@ -792,12 +797,12 @@ placestores(Fn *fn_)
 	for (b=fn->start; b; b=b->link) {
 		for (p=b->phi; p; p=p->link)
 			if (rtype(p->to) == RSlot)
-				one[of[rsval(p->to)]] = 2;
+				one[inslot(p->to, of)] = 2;
 		for (k=0; k<(int)b->nins; k++) {
 			i = &b->ins[k];
-			if (!isstore(i->op) || rtype(i->arg[1]) != RSlot)
+			if (!isstore(i->op))
 				continue;
-			t = of[rsval(i->arg[1])];
+			t = inslot(i->arg[1], of);
 			if (!t)
 				continue;
 			one[t] = one[t] || !req(i->arg[0], TMP(t)) ? 2 : 1;
@@ -857,8 +862,9 @@ placestores(Fn *fn_)
 					r = R;
 				else
 					r = i->arg[n];
-				if (rtype(r) == RSlot && one[of[rsval(r)]])
-					addsite(&st, &nst, of[rsval(r)], b, pre, 1);
+				t = inslot(r, of);
+				if (one[t])
+					addsite(&st, &nst, t, b, pre, 1);
 			}
 		if (b->s1)
 			edgesites(b, b->s1, &st, &nst, one, pre);
