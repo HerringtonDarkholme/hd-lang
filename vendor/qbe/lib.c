@@ -178,7 +178,7 @@ compile(Fn *fn, FILE *outf)
 static void
 libdbgfile(char *fn)
 {
-	(void)fn; /* objects have no line numbers yet */
+	(void)fn; /* a location is a number alone (qbe.h) */
 }
 
 static void

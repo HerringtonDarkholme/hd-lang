@@ -774,7 +774,10 @@ Nolea:
 		emitcopy(i.arg[1], TMP(XMM0+15), i.cls, e);
 		break;
 	case Odbgloc:
-		emitdbgloc(i.arg[0].val, i.arg[1].val, e->f);
+		if (objmode)
+			codeloc(i.arg[0].val);
+		else
+			emitdbgloc(i.arg[0].val, i.arg[1].val, e->f);
 		break;
 	case_Oxsel:
 		if (req(i.to, i.arg[1]))

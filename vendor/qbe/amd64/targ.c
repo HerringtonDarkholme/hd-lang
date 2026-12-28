@@ -17,17 +17,17 @@ amd64_tied(int op)
 {
 	switch (op) {
 	case Omul: case Oand: case Oor: case Oxor:
-	case Ovand: case Ovor: case Ovxor:
-	case Oveq8: case Oveq32: case Oveq64:
-	case Ovminu8: case Ovminu32:
-	case Ovadd8: case Ovaddus8: case Ovadd64:
-	case Ovmul16: case Ovdot:
 		return 1;
 	case Osub: case Odiv: case Oneg:
 	case Osar: case Oshr: case Oshl: case Orotl: case Orotr:
-	case Ovsub8: case Ovsubus8: case Ovpshufb: case Ovgts8:
-	case Ovshr16: case Ovshl16: case Ovshr32: case Ovshr64:
 		return 2;
+	}
+	switch (amd64_vec[op].form) {
+	case FArg2:
+	case FShift:
+	case FBytes:
+	case FInsG:
+		return optab[op].commutes ? 1 : 2;
 	}
 	return 0;
 }

@@ -192,6 +192,9 @@ seladdr(Ref *r, Num *tn, Fn *fn)
 		memset(&a, 0, sizeof a);
 		if (!amatch(&a, tn, r0, fn))
 			return;
+		if (a.offset.type == CBits)
+		if (a.offset.bits.i < INT32_MIN || a.offset.bits.i > INT32_MAX)
+			return;
 		if (!req(a.base, R))
 		if (a.offset.type == CAddr) {
 			/* apple as does not support
