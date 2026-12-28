@@ -1,0 +1,61 @@
+# conversions of constants that no integer of the class holds
+
+export
+function l $least() {
+@start
+	%r =l dtosi d_1e20
+	ret %r
+}
+
+export
+function l $most() {
+@start
+	%r =l dtosis d_1e20
+	ret %r
+}
+
+export
+function l $umost() {
+@start
+	%r =l dtouis d_1e20
+	ret %r
+}
+
+export
+function l $far() {
+@start
+	%r =l dtouis d_1e19
+	ret %r
+}
+
+export
+function w $word() {
+@start
+	%r =w stouis s_5e9
+	ret %r
+}
+
+export
+function w $below() {
+@start
+	%r =w dtosi d_-2147483648.5
+	ret %r
+}
+
+# >>> driver
+# extern long long least(void), most(void);
+# extern unsigned long long umost(void), far(void);
+# extern unsigned word(void);
+# extern int below(void);
+# int main(void) {
+# 	if (most() != 0x7fffffffffffffffll) return 1;
+# 	if (umost() != 0xffffffffffffffffull) return 2;
+# 	if (far() != 10000000000000000000ull) return 3;
+# 	if (word() != 0xffffffffu) return 4;
+# 	if (below() != -2147483647 - 1) return 5;
+# #ifdef __x86_64__
+# 	if (least() != -0x7fffffffffffffffll - 1) return 6;
+# #endif
+# 	return 0;
+# }
+# <<<

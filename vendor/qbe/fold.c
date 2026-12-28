@@ -13,38 +13,17 @@ iscon(Con *c, int w, uint64_t k)
 		return (uint32_t)c->bits.i == (uint32_t)k;
 }
 
-static uint64_t
-sat_ftosi(double d, int w)
+/* Whether d, rounded to zero, is an integer of the class and the sign.
+ * What the instructions give for another float is the machine's to say:
+ * hd's code and satconv() look for the least value that x86-64 gives, and
+ * arm64 gives the nearest integer. So those are not folded. */
+static int
+hasint(double d, int w, int sgn)
 {
-	if (!(d == d))
-		return 0;
-	if (w) {
-		if (d <= -9223372036854775808.0)
-			return (uint64_t)INT64_MIN;
-		if (d >= 9223372036854775808.0)
-			return (uint64_t)INT64_MAX;
-		return (uint64_t)(int64_t)d;
-	}
-	if (d <= -2147483648.0)
-		return (uint64_t)(int64_t)INT32_MIN;
-	if (d >= 2147483647.0)
-		return (uint64_t)(int64_t)INT32_MAX;
-	return (uint64_t)(int64_t)(int32_t)d;
-}
-
-static uint64_t
-sat_ftoui(double d, int w)
-{
-	if (!(d == d) || d <= 0.0)
-		return 0;
-	if (w) {
-		if (d >= 18446744073709551616.0)
-			return UINT64_MAX;
-		return (uint64_t)d;
-	}
-	if (d >= 4294967295.0)
-		return UINT32_MAX;
-	return (uint32_t)d;
+	if (sgn)
+		return w ? d >= -0x1p63 && d < 0x1p63
+			: d > -0x1p31 - 1 && d < 0x1p31;
+	return d > -1 && d < (w ? 0x1p64 : 0x1p32);
 }
 
 int
@@ -167,10 +146,18 @@ foldint(Con *res, int op, int w, Con *cl, Con *cr)
 	case Oextuh: x = (uint16_t)l.u; break;
 	case Oextsw: x = (int32_t)l.u;  break;
 	case Oextuw: x = (uint32_t)l.u; break;
-	case Ostosi: x = sat_ftosi((double)cl->bits.s, w); break;
-	case Ostoui: x = sat_ftoui((double)cl->bits.s, w); break;
-	case Odtosi: x = sat_ftosi(cl->bits.d, w); break;
-	case Odtoui: x = sat_ftoui(cl->bits.d, w); break;
+	case Ostosi:
+	case Ostoui:
+	case Odtosi:
+	case Odtoui: {
+		int sgn = op == Ostosi || op == Odtosi;
+		double d = op == Ostosi || op == Ostoui
+			? (double)cl->bits.s : cl->bits.d;
+		if (!hasint(d, w, sgn))
+			return 1;
+		x = sgn ? (uint64_t)(int64_t)d : (uint64_t)d;
+		break;
+	}
 	case Ocast:
 		x = l.u;
 		if (cl->type == CAddr) {
