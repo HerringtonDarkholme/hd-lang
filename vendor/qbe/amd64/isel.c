@@ -261,6 +261,7 @@ sel(Ins i, Num *tn, Fn *fn)
 {
 	Ref r0, r1, tmp[7];
 	int x, j, k, kc, sh, swap;
+	int64_t v;
 	Ins *i0, *i1;
 
 	if (rtype(i.to) == RTmp)
@@ -461,11 +462,15 @@ sel(Ins i, Num *tn, Fn *fn)
 	case Osalloc:
 	case Ocopy:
 	case Osub:
-		if (k == Kl && rtype(i.arg[0]) == RTmp && noimm(i.arg[1], fn)) {
-			/* the constant takes a register of its own,
-			 * which an add can overwrite */
+		if (KBASE(k) == 0 && rtype(i.arg[0]) == RTmp
+		&& rtype(i.arg[1]) == RCon
+		&& fn->con[i.arg[1].val].type == CBits
+		&& fn->con[i.arg[1].val].bits.i != INT32_MIN) {
+			/* an add can be a lea, and can overwrite the
+			 * register of a constant that takes one */
 			i.op = Oadd;
-			i.arg[1] = getcon(-(uint64_t)fn->con[i.arg[1].val].bits.i, fn);
+			v = -(uint64_t)fn->con[i.arg[1].val].bits.i;
+			i.arg[1] = getcon(k == Kw ? (int32_t)v : v, fn);
 		}
 		goto Emit;
 	case Oadd:
