@@ -73,9 +73,11 @@ impl Place:
     ## that the next run trusts every stamp.
     pub fn settles!(&self, path: string) -> void $ Clock + FsRead:
         entry := lstat!(self.root.join(path)).expect(path).expect(path)
-        for time in [entry.modified.expect(path), entry.changed.expect(path)]:
-            while time + 2s >= now():
-                sleep!(20ms)
+        written := entry.modified.expect(path)
+        # Windows gives no time of a change.
+        last := entry.changed.unwrap_or(written)
+        while written + 2s >= now() || last + 2s >= now():
+            sleep!(20ms)
 
     ## The directory `path` below the root, with the same cache.
     pub fn at(&self, path: string) -> Place:
