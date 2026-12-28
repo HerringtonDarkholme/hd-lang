@@ -23,17 +23,6 @@ pub struct Names<'a> {
     pub known: &'a KnownItems,
 }
 
-/// A type parameter as a message names it: an argument-position `impl Trait`
-/// has no name of its own, and its label (`<impl:0>`) is not in the source
-/// (`types.impl-parameter.distinct`).
-fn shown_param(name: &str) -> &str {
-    if name.starts_with("<impl:") {
-        "impl Trait"
-    } else {
-        name
-    }
-}
-
 impl Names<'_> {
     /// The trie node of a dotted module path (`app.geo.shapes`): the first
     /// segment is the package.
@@ -84,19 +73,6 @@ impl Names<'_> {
     #[must_use]
     pub fn path(&self, d: DefId) -> String {
         self.paths.display(PathId::from_raw(d.raw())).to_string()
-    }
-    /// An item as its user writes it: its declared name (`Eq`).
-    #[must_use]
-    pub(crate) fn display_name(&self, d: DefId) -> &str {
-        self.paths.segment(PathId::from_raw(d.raw()))
-    }
-    /// A declared parameter as its user writes it (`T`), or by position
-    /// where no declaration was recorded.
-    #[must_use]
-    pub fn param_name(&self, owner: DefId, index: u16) -> String {
-        self.paths
-            .param_name(PathId::from_raw(owner.raw()), index)
-            .unwrap_or_else(|| format!("{}#{index}", self.display_name(owner)))
     }
     #[must_use]
     pub fn path_hash(&self, d: DefId) -> Hash128 {
@@ -154,12 +130,6 @@ impl Row {
     pub const fn suspends(&self) -> bool {
         self.flags & 8 != 0
     }
-    /// Whether a call of it passes the place of the call
-    /// (`takes_site` of `selfhost/src/check/caller.hd`).
-    #[must_use]
-    pub const fn takes_site(&self) -> bool {
-        self.flags & 16 != 0
-    }
     /// Whether it is an intrinsic other than a `std.simd` one.
     #[must_use]
     pub const fn is_supplied(&self) -> bool {
@@ -189,9 +159,8 @@ pub struct Items {
 }
 
 impl Items {
-    /// Reads the index of the section at `range` of `bytes`, which it keeps, and
-    /// records the names of the declarations' parameters; `None` when it is
-    /// malformed, a cache miss. Cost: the tables, and one step for each row.
+    /// Reads the index of the section at `range` of `bytes`, which it keeps;
+    /// `None` when it is malformed, a cache miss. Cost: the tables, and one step for each row.
     #[must_use]
     pub fn read(names: &Names<'_>, bytes: Arc<[u8]>, range: Range<usize>) -> Option<Items> {
         let mut r = Reader::new(bytes.get(range.clone())?);
@@ -211,16 +180,9 @@ impl Items {
                 tag,
                 flags,
             };
-            let owner = PathId::from_raw(def.raw());
-            let own = u16::from(row.is_trait());
-            if own != 0 {
-                names.paths.set_param_name(owner, 0, "Self");
-            }
-            for i in 0..r.count() {
-                let name = shown_param(names.text(t.sym(r.u32())?));
-                let index = own + u16::try_from(i).unwrap_or(u16::MAX - 1);
-                names.paths.set_param_name(owner, index, name);
-            }
+            // The names of its parameters.
+            let names = r.count();
+            r.skip(names.checked_mul(4)?);
             rows.push(row);
         }
         r.blob();

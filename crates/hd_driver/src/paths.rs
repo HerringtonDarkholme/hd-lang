@@ -137,9 +137,6 @@ pub struct PathTable {
     append: Mutex<()>,
     /// This table's number in the read-through tables.
     uid: u64,
-    /// The names declared type and row parameters are written with, by
-    /// owner and position, for messages (the trie holds no parameter nodes).
-    param_names: Mutex<HashMap<(u32, u16), Box<str>>>,
     /// Each node's package: the index in `index` of the shards that key
     /// its children. A package root's is its own; another root's
     /// (a text) is the roots', 0.
@@ -166,7 +163,6 @@ impl Default for PathTable {
             def_module: AppendVec::new(),
             append: Mutex::new(()),
             uid: NEXT_TABLE.fetch_add(1, Ordering::Relaxed),
-            param_names: Mutex::new(HashMap::default()),
             package: AppendVec::new(),
             index: {
                 let index = AppendVec::new();
@@ -282,21 +278,6 @@ impl PathTable {
             p = self.intern(p, PathKind::Module, seg);
         }
         DefId::from_raw(self.intern(p, PathKind::Item, item).raw())
-    }
-
-    /// Records that parameter `index` of `owner` is written `name`.
-    pub fn set_param_name(&self, owner: PathId, index: u16, name: &str) {
-        self.param_names
-            .lock()
-            .expect("param names")
-            .insert((owner.raw(), index), name.into());
-    }
-
-    /// The name parameter `index` of `owner` is written with, if recorded.
-    #[must_use]
-    pub fn param_name(&self, owner: PathId, index: u16) -> Option<String> {
-        let names = self.param_names.lock().expect("param names");
-        names.get(&(owner.raw(), index)).map(ToString::to_string)
     }
 
     #[must_use]

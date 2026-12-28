@@ -117,6 +117,11 @@ impl Run<'_> {
             let (item, args) = (item.into(), args.into());
             lock(&self.nodes.0).insert(id, Arc::new(Row { node, item, args }));
         }
+        self.named_nodes(r)
+    }
+
+    /// The instances that a message names, whose rows this run has.
+    pub(crate) fn named_nodes(&self, r: &mut Reader<'_>) -> Option<Vec<Node>> {
         let known = lock(&self.nodes.0);
         let named = (0..r.count()).map(|_| Some(known.get(&r.hash())?.node));
         named.collect::<Option<_>>().filter(|_| r.ok())
@@ -174,6 +179,11 @@ fn write_nodes(nodes: &[Node], rows: &[Arc<Row>], w: &mut Writer) {
         w.blob(&row.item);
         w.blob(&row.args);
     }
+    write_names(nodes, w);
+}
+
+/// Names `nodes` for a reader that needs no row of them.
+pub(super) fn write_names(nodes: &[Node], w: &mut Writer) {
     w.len_of(nodes);
     for node in nodes {
         w.hash(node.id);

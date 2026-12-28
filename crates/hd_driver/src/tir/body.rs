@@ -296,18 +296,6 @@ impl Body {
     }
 }
 
-/// How a closure holds what it captures.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Capture {
-    /// The value itself.
-    Value,
-    /// A counted cell that the closure shares with its maker.
-    Cell,
-    /// A cell in its maker's frame, which the closure never outlives: its
-    /// address counts nothing.
-    Frame,
-}
-
 /// A column of words as a stage packs a stored body: a byte length, a count,
 /// then each word in one, three or five bytes (`get_col` in
 /// `selfhost/src/tir/wire.hd`).

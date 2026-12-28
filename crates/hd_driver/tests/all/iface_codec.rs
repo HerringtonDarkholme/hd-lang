@@ -53,7 +53,6 @@ fn a_row_says_what_the_driver_asks_of_a_declaration() {
     };
     let first = row("app/first");
     assert!(first.has_sig() && first.has_params() && !first.suspends());
-    assert_eq!(names.param_name(first.def, 0), "T");
     let export = items.export("app", run.paths.symbols.intern("first"));
     assert_eq!(export, Some(first.def));
     let record = row("app/Record");
@@ -61,7 +60,6 @@ fn a_row_says_what_the_driver_asks_of_a_declaration() {
     assert!(!row("app/Shape").is_struct());
     let area = row("app/Area");
     assert!(area.is_trait());
-    assert_eq!(names.param_name(area.def, 0), "Self");
     let twice = row("app/Area.twice");
     assert!(twice.has_sig() && twice.of == area.def);
     let written: Vec<_> = items.rows().iter().filter(|r| r.is_written()).collect();

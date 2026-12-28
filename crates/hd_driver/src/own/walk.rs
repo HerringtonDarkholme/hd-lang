@@ -9,6 +9,7 @@ use hd_base::wire::{Reader, Writer};
 
 use super::super::{CacheSection, Run};
 use super::Node;
+use super::nodes::write_names;
 
 /// A walked node's inlined body: made in this walk, or the store's bytes,
 /// decoded when its component's passes run ([`super::Env::inlined_body`]).
@@ -17,60 +18,47 @@ pub(crate) enum Form {
     Stored(CacheSection),
 }
 
-/// What the walk reads of an inlined body, as the stage says it.
-#[derive(Default)]
+/// What the walk reads of an inlined body, which the driver takes from the job
+/// that made it, or from the body's entry, to the walk (`Effects.tell_walk` of
+/// `pkg.program.effects`).
 pub(crate) struct Facts {
-    /// The nodes whose bodies its calls run, once each in call order, which
-    /// are all whose summaries its passes read, but for those past
-    /// collection's depth limit (`pkg.program.reached`).
-    pub(crate) callees: Vec<Node>,
-    /// What else it reaches, whose summaries no pass reads: the lists of
-    /// `Reached` in `pkg.program.reached`, whose trait methods are nodes of
-    /// no arguments.
-    pub(crate) others: [Vec<Node>; 3],
-    /// In release, the nodes it calls that `equation` names, by place, and
-    /// what it writes itself and through them, which only the stage reads
-    /// (`pkg.program.memory`).
-    pub(crate) calls: Vec<Node>,
-    pub(crate) equation: Vec<u8>,
+    /// The nodes it names, each list of them after the last.
+    nodes: Vec<Node>,
+    /// The length of each list, then what the body writes, which only the stage
+    /// reads.
+    lists: Vec<u8>,
 }
 
 impl Facts {
-    /// The lists of it, in the order that a job (`Effects.tell_walk` in
-    /// `pkg.program.effects`) writes them.
-    fn lists(&self) -> [&Vec<Node>; 5] {
-        let [reached, dynamic, slots] = &self.others;
-        [&self.callees, reached, dynamic, slots, &self.calls]
+    /// The nodes whose bodies its calls run and what its glue reaches, which are
+    /// the first two lists: a walk that makes the body finds these itself.
+    pub(super) fn near(&self) -> &[Node] {
+        let r = &mut Reader::new(&self.lists);
+        let count = r.u32() as usize + r.u32() as usize;
+        self.nodes.get(..count).unwrap_or(&self.nodes)
+    }
+
+    /// Writes it for the walk, by the nodes' names.
+    pub(super) fn tell(&self, w: &mut Writer) {
+        write_names(&self.nodes, w);
+        w.bytes.extend_from_slice(&self.lists);
     }
 }
 
 impl Run<'_> {
     /// The ones that a job or [`Run::write_facts`] wrote.
     pub(crate) fn learn_facts(&self, r: &mut Reader<'_>, told: &mut Told) -> Option<Facts> {
-        let mut all = self.learn_nodes(r, told)?.into_iter();
-        let mut list = || {
-            // No bound of the bytes left: the nodes came before.
-            let n = r.u32() as usize;
-            let nodes: Vec<_> = all.by_ref().take(n).collect();
-            (nodes.len() == n).then_some(nodes)
-        };
         Some(Facts {
-            callees: list()?,
-            others: [list()?, list()?, list()?],
-            calls: list()?,
-            equation: r.blob().to_vec(),
+            nodes: self.learn_nodes(r, told)?,
+            lists: r.blob().to_vec(),
         })
     }
 
-    /// `facts`' stored form: its nodes, the length of each list of them, and
-    /// the equation.
+    /// `facts`' stored form.
     pub(super) fn write_facts(&self, facts: &Facts) -> Vec<u8> {
         let mut w = Writer::default();
-        self.store_nodes(&facts.lists().map(Vec::as_slice).concat(), &mut w);
-        for nodes in facts.lists() {
-            w.len_of(nodes);
-        }
-        w.blob(&facts.equation);
+        self.store_nodes(&facts.nodes, &mut w);
+        w.blob(&facts.lists);
         w.bytes
     }
 

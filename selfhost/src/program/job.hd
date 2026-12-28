@@ -318,10 +318,10 @@ impl Stage:
         out.bytes
 
     # Owns the bodies that some reach (`pkg.program.walk`): whether by
-    # component, then their numbers. The result is empty.
+    # component, then their names. The result is empty.
     fn walk(&self, r: &mut Reader) -> List[u8]:
         whole := r.u8() != 0
-        roots := [for _ in 0..r.count() => r.u32()]
+        roots := [for _ in 0..r.count() => r.hash()]
         if !r.ok():
             return flagged(FAILED, "the job does not read")
         let mut asker = self.build.asker
