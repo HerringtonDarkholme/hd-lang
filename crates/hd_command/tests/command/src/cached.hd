@@ -16,6 +16,7 @@ use std.fs.{
     open,
     read_bytes,
     read_text,
+    remove_dir_all,
     stat,
     walk,
     write_bytes,
@@ -35,6 +36,8 @@ pub fn objects(cache: Path) -> Path:
 pub fn alone!(at: &Place, args: List[string]) -> *mut Command $ Env + FsRead:
     start(tested!(), args).current_dir(at.root).env("HD_CACHE", at.cache.to_string())
 
+let INDEX: string = "pack-v3/index"
+
 ## Gives the cache of `at` a store of its own with what the store that the tests
 ## share holds now: std's code, and nothing of a package whose name no command has
 ## seen. A command over it makes the rest again, as in a new cache, but not std.
@@ -46,25 +49,60 @@ pub fn copied_objects!(at: &Place) -> void $ Env + FsRead + FsWrite:
     from := canonicalize!(sharing.cache.join("obj")).expect("the shared store")
     own := at.cache.join("obj")
     create_dir_all!(own).expect("the store")
-    let mut folders = [(from, own)]
-    # Another command may delete a pack, an index page or its claims just then. An
-    # entry of one is made again, as after any collection of a cache.
-    while true:
-        let .Some((folder, to)) = folders.pop() else:
-            break
-        let .Ok(held) = list_dir!(folder) else:
+    # An index that names a pack which is not here has its entries made again. So a
+    # copy of the index, as it was at one moment, comes before that of the packs, and
+    # where another command deleted one of these meanwhile, both start over.
+    while !copied!(from, own):
+        remove_dir_all!(own.join(INDEX)).expect("the copied index")
+
+# Copies the store `from` to `to` but for the packs that `to` has, and says whether
+# it has all that its index names.
+fn copied!(from: Path, to: Path) -> bool $ FsRead + FsWrite:
+    create_dir_all!(to.join(INDEX)).expect("the index")
+    index := below!(from.join(INDEX))
+    for (path, _) in &index:
+        if !copied_file!(from.join(INDEX).join(path), to.join(INDEX).join(path)):
+            return false
+    if below!(from.join(INDEX)) != index:
+        return false
+    for (path, _) in below!(from):
+        # The claims are of the commands that run now, which make no entry here.
+        if path.starts_with(INDEX) || path.contains("/claims/"):
             continue
-        create_dir_all!(to).expect("a folder")
+        pack := path.ends_with(".pack")
+        if pack && stat!(to.join(path)).expect(path).is_some():
+            continue
+        if !copied_file!(from.join(path), to.join(path)) && pack:
+            return false
+    true
+
+# Whether there was still a file at `from` to copy.
+fn copied_file!(from: Path, to: Path) -> bool $ FsRead + FsWrite:
+    create_dir_all!(to.parent().expect("a file's folder")).expect("a folder")
+    match copy!(from, to):
+        .Err(.NotFound(_)) => false
+        done =>
+            _ := done.expect("a file of the store")
+            true
+
+# The files below `folder` and their sizes, sorted. Those of a folder that is gone by
+# now are left out.
+fn below!(folder: Path) -> List[(string, u64)] $ FsRead:
+    let mut found: List[(string, u64)] = []
+    let mut folders = [""]
+    while true:
+        let .Some(at) = folders.pop() else:
+            break
+        let .Ok(held) = list_dir!(folder.join(at)) else:
+            continue
         for entry in held:
-            name := entry.path.file_name().expect("an entry's name")
-            # The claims are of the commands that run now, which make no entry here.
+            path := if at == "": entry.name else: "$at/${entry.name}"
             if entry.kind == .Directory:
-                if name != "claims":
-                    folders.push((entry.path, to.join(name)))
-                continue
-            match copy!(entry.path, to.join(name)):
-                .Err(.NotFound(_)) => pass
-                done => _ := done.expect("a file of the store")
+                folders.push(path)
+            else:
+                found.push((path, entry.size))
+    found.sort()
+    found
 
 ## Gives the cache of `at` a folder of images of its own, for a test of what
 ## commands leave or take there, with those of `programs` in it: commands make
