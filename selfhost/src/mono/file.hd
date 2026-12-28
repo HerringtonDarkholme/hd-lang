@@ -614,7 +614,7 @@ tests:
     use pkg.mono.whole.Whole
     use pkg.own.pointer.decide.Decisions
     use pkg.types.pool.{EMPTY_LIST, I32, STRING, new_pool}
-    use pkg.types.wire.{Told, deep_alone, table_writer, writer}
+    use pkg.types.wire.{deep_alone, table_writer, writer}
 
     fn key(n: u64) -> Hash128:
         Hash128 { lo: n, hi: 7 }
@@ -696,7 +696,6 @@ tests:
             refs: [(text, key(8))],
             entry: .Fixture([key(1)]),
         }
-        let mut told = box(Told::new())
         let mut w = writer()
         assert(
             tell(
@@ -708,7 +707,6 @@ tests:
                 &starts,
                 pool,
                 paths,
-                told,
                 deep_alone(),
                 fn(_t): .None,
                 table_writer(),

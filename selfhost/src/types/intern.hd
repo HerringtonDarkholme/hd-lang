@@ -21,7 +21,7 @@ use std.simd.Simd
 ## (`u32::MAX`).
 pub let NONE: u32 = 0xFFFFFFFF
 
-## The path kinds, numbered as `hd_types::intern::PathKind`.
+## The path kinds, numbered as `hd_driver::paths::PathKind`.
 pub let PACKAGE: u8 = 0
 pub let MODULE: u8 = 1
 pub let ITEM: u8 = 2
@@ -35,7 +35,7 @@ pub let TEXT: u8 = 7
 ## How many path kinds there are: a kind byte at or past it is malformed.
 pub let KINDS: u8 = 8
 
-## The interned strings (`hd_types::intern::ShardedInterner`): each spelling once,
+## The interned strings (`hd_driver::paths::ShardedInterner`): each spelling once,
 ## numbered by first use.
 pub struct Symbols:
     text: List[string]
@@ -183,7 +183,7 @@ struct Key:
     kind: u8
     seg: u32
 
-## The stable-path trie (`hd_types::intern::PathTable`): one row per node in each
+## The stable-path trie (`hd_driver::paths::PathTable`): one row per node in each
 ## column, and the symbols its segments are spelled with, which the run's
 ## tokens and declarations share.
 pub struct Paths:
@@ -282,7 +282,7 @@ impl Paths:
     pub fn len(&self) -> usize:
         self.parent.len()
 
-    ## The path as `hd_types::intern::PathTable::print` writes it:
+    ## The path as `hd_driver::paths::PathTable::print` writes it:
     ## `pkg/mod.sub/Item.member`. The ancestors are collected first, so
     ## the walk is a loop at any depth.
     pub fn display(&self, id: u32) -> string:

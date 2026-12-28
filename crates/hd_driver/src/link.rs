@@ -12,18 +12,18 @@
 use std::borrow::Cow;
 use std::cell::RefCell;
 
+use crate::tables::Told;
 use crate::tir::{Body, BodyKind, SourceAt, u32_of};
 use hd_base::wire::{Reader, Writer};
 use hd_base::{Hash128, HashMap, HashSet, Limit, NotImplemented, Stage, StageResult};
 use hd_cache::EntryKind;
-use hd_types::wire::{TableWriter, Told};
 
 use super::collect_stage::Rows;
 use super::collected::Providers;
 use super::opt_answers::Question;
 use super::opt_stage::Message;
 use super::own::kept::{KeptBody, Named};
-use super::selfhost::{self, Asked, Crew, StageRunner, recording::Recording};
+use super::selfhost::{self, Asked, Crew, StageRunner};
 use super::table_stage::OfLink;
 use super::unit_decls::Decls;
 use super::{CacheSection, CollectOut, Env, Goal, ProgramTables, Run, lock, own, work};
@@ -431,7 +431,7 @@ impl<'r, 'a> Link<'r, 'a> {
     fn request(&self, bodies: &[u8], rest: &[u8]) -> StageResult<Vec<u8>> {
         let run = self.run;
         let settings = self.env.opt_settings(false);
-        let mut tables = TableWriter::new(&run.pool, &run.paths, &run.syms);
+        let mut tables = run.blank();
         let shims = [run.known.retain_value, run.known.release_value].map(|d| tables.def(d));
         let bodies = bodies.as_chunks::<4>().0;
         let mut held = Writer::default();
@@ -679,7 +679,7 @@ struct Serves<'l, 'r, 'a> {
     runner: &'l dyn StageRunner,
     asks: Talk<'l>,
     /// Of the emitter that runs in the job's own instance.
-    inner: Option<(Talk<'l>, Recording)>,
+    inner: Option<Talk<'l>>,
     callee: Callee<'l>,
     /// All the units' bytes: the answers to [`GET`], [`EMIT`] and [`MADE`] and what
     /// [`KEEP`] gave, in order. None where nothing is cut from them.
@@ -724,19 +724,13 @@ impl Serves<'_, '_, '_> {
             EMIT => self.emit(words),
             REQUEST => self.request(words),
             KEEP => {
-                if let Some((_, recording)) = self.inner.take() {
-                    recording.done();
-                }
+                self.inner = None;
                 self.keep(words);
                 Ok(Vec::new())
             }
             INNER => {
-                let Some((talk, recording)) = &mut self.inner else {
-                    return Vec::new();
-                };
-                let given = talk.answer(words);
-                recording.answered(&given);
-                return given;
+                let talk = self.inner.as_mut();
+                return talk.map_or_default(|talk| talk.answer(words));
             }
             ASKED => return self.asks.answer(words),
             _ => return Vec::new(),
@@ -772,14 +766,10 @@ impl Serves<'_, '_, '_> {
             let request = link.request(bodies, rest)?;
             let callee = |row| link.callee(row);
             let mut talk = Talk::new(link, &callee, Told::default());
-            let mut recording = Recording::start(&request);
             let mut stage = runner.code().map_err(|why| failed(&why))?;
             let units = selfhost::answer(&mut *stage, Asked::Units, request, &mut |question| {
-                let given = talk.answer(question);
-                recording.answered(&given);
-                given
+                talk.answer(question)
             });
-            recording.done();
             units.map_err(|why| failed(&why))
         });
         let mut w = Writer::default();
@@ -798,8 +788,7 @@ impl Serves<'_, '_, '_> {
             return Err(another_form());
         }
         let request = self.link.request(bodies, rest)?;
-        let talk = Talk::new(self.link, self.callee, Told::default());
-        self.inner = Some((talk, Recording::start(&request)));
+        self.inner = Some(Talk::new(self.link, self.callee, Told::default()));
         Ok(request)
     }
 }

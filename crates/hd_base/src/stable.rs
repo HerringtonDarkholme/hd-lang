@@ -1,7 +1,7 @@
 //! Stable hashing (`docs/compiler/data-structures.md` §3.2): xxh3-128, streaming, default
 //! seed. Integers hash little-endian at their declared width; lists and
-//! strings hash their length first. No `usize` is hashed, and run IDs
-//! have no `StableHash` impl, so they cannot enter a key by accident.
+//! strings hash their length first. No `usize` is hashed, and no method takes a
+//! run's ID, so none enters a key by accident.
 
 use crate::Hash128;
 
@@ -59,41 +59,9 @@ impl StableHasher {
     }
 }
 
-/// A value with a stable, content-only hash.
-pub trait StableHash {
-    fn stable_hash(&self, h: &mut StableHasher);
-}
-
-impl StableHash for str {
-    fn stable_hash(&self, h: &mut StableHasher) {
-        h.str(self);
-    }
-}
-
-impl StableHash for &str {
-    fn stable_hash(&self, h: &mut StableHasher) {
-        h.str(self);
-    }
-}
-
-impl StableHash for Hash128 {
-    fn stable_hash(&self, h: &mut StableHasher) {
-        h.hash(*self);
-    }
-}
-
-impl<T: StableHash> StableHash for [T] {
-    fn stable_hash(&self, h: &mut StableHasher) {
-        h.u32(u32::try_from(self.len()).expect("list over u32"));
-        for x in self {
-            x.stable_hash(h);
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{StableHash, StableHasher};
+    use super::StableHasher;
 
     #[test]
     fn a_length_prefix_hashes_as_its_u32() {
@@ -112,9 +80,6 @@ mod tests {
         b.str("a");
         b.str("bc");
         assert_ne!(a.finish(), b.finish());
-        let mut c = StableHasher::new("t");
-        ["x", "y"][..].stable_hash(&mut c);
-        assert_ne!(c.finish(), a.finish());
     }
 
     #[test]

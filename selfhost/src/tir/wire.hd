@@ -67,8 +67,6 @@ use pkg.types.wire.{
     read_sharing,
     read_tables,
     reader,
-    Told,
-    table_telling,
     table_writer,
     tell_rows,
     writer,

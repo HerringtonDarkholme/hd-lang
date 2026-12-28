@@ -146,7 +146,7 @@ tests:
     use pkg.tir.wire.read_told_body
     use pkg.types.intern.Paths
     use pkg.types.pool.{EMPTY_LIST, I32, Pool, new_pool}
-    use pkg.types.wire.{Told, deep_alone, read_told}
+    use pkg.types.wire.{deep_alone, read_tables}
 
     # What a worker told of one copy, as the driver has it.
     struct Copy:
@@ -168,16 +168,15 @@ tests:
     # One worker's driver: what it told and was told is its own.
     struct Driver:
         held: *mut Held
-        told: *mut Told = box(Told::new())
         named: *mut Instances
 
     impl Asker for Driver:
         fn ask(&mut self, kind: string, request: &List[u8]) -> List[u8]:
-            let (mut held, mut told) = (self.held, self.told)
+            let mut held = self.held
             let (mut pool, mut paths) = (held.pool, held.paths)
             held.asked += 1
             let mut r = reader(request.clone())
-            _ := read_told(&mut r, &mut *pool, &mut *paths, &mut *told).unwrap()
+            _ := read_tables(&mut r, &mut *pool, &mut *paths, &[]).unwrap()
             let mut named = self.named
             nodes := named.learn(&mut r).unwrap()
             let mut w = writer()

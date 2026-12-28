@@ -1,11 +1,11 @@
 //! #2852: one package's path work in the trie's dedup index is the same
 //! whatever another package holds. std's paths hash the same inputs, and
 //! grow the same shards, beside a root package of 16 modules and one of
-//! 64, though the root's paths number std's differently. Alone in its
-//! test binary: it reads the process-wide `hashes` counter.
+//! 64, though the root's paths number std's differently. Each
+//! count is a run of its own, since the `hashes` counter is the process's.
 
 use hd_base::{PathId, work};
-use hd_types::intern::{PathKind, PathTable};
+use hd_driver::paths::{PathKind, PathTable};
 
 /// The segments both root packages spell their modules and items with,
 /// so the two runs intern the same symbols and differ only in paths.
@@ -74,7 +74,7 @@ fn std_work_in_a_run(modules: usize) -> Result<(u64, u32), String> {
         .and_then(|test| {
             std::process::Command::new(test)
                 .args([
-                    "std_path_work_hashes_the_same_inputs_beside_roots_of_two_sizes",
+                    "package_index::std_path_work_hashes_the_same_inputs_beside_roots_of_two_sizes",
                     "--exact",
                     "--nocapture",
                 ])

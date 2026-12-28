@@ -23,6 +23,7 @@ use pkg.resolve.item.Item
 use pkg.types.answer.{Evidence, proofs}
 use pkg.types.canon.TraitRef
 use pkg.types.impl_rows.read_plan
+use pkg.types.wire.table_writer
 use pkg.types.impls.{ImplRef, ImplView, MemberStep, owner_map, unit_impls, universe_impls, unseen}
 use pkg.types.intern.{HIDDEN, NONE}
 use pkg.types.pool.{POISON, Pool}
@@ -231,7 +232,7 @@ impl Choosing:
     # that hold its declarations.
     fn read_impls(&mut self, defs: &List[u32]) -> void:
         build := &self.build
-        let mut tables = build.tables()
+        let mut tables = table_writer()
         let mut words: List[u32] = []
         for d in defs:
             if self.modules.insert(build.paths.def_module(*d)):
@@ -270,14 +271,12 @@ impl Choosing:
         if wanted.is_empty():
             return
         build := &self.build
-        let mut tables = build.tables()
+        let mut tables = table_writer()
         words := [for d in &wanted => tables.def(&*build.paths, *d)]
         let (mut r, _) = build.ask("plans", &tables, &words)
-        let .Some(t) = build.read(&mut r) else:
-            build.decline("a template the driver does not know")
-            return
+        let (mut pool, mut paths) = (build.pool, build.paths)
         for d in &wanted:
-            match read_plan(&mut r, &t):
+            match read_plan(&mut r, &mut *pool, &mut *paths):
                 .Some(steps) => self.plans[*d] = steps
                 .None => pass
         if !r.ok():

@@ -6,10 +6,10 @@
 
 use std::sync::Arc;
 
+use crate::tables::{Tables, Told};
 use crate::tir::SourceAt;
 use hd_base::wire::Reader;
 use hd_base::{DefId, Hash128, NodeIdx};
-use hd_types::wire::{Tables, Told};
 
 use super::own::kept::KeptBody;
 use super::{Env, ProgramTables, Run};
@@ -100,7 +100,7 @@ impl Env<'_> {
         held: &[Arc<KeptBody>],
     ) -> Option<(Collected, usize)> {
         let file = r.blob().to_vec();
-        let t = self.read_told(r, told)?;
+        let t = self.run.tables(r)?;
         let instance = |r: &mut Reader<'_>| {
             Some(Instance {
                 item: t.def(r.u32())?,

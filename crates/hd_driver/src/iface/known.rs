@@ -6,8 +6,8 @@
 //! matching text. Paths stay text only where text is the output: messages,
 //! TIR text, wire encodings and host names.
 
+use crate::paths::{PathKind, PathTable};
 use hd_base::{DefId, PathId};
-use hd_types::intern::{PathKind, PathTable};
 
 /// Shared module spellings for source seeding, runtime roots and textual import hints.
 pub const CORE_MODULE: &str = "std.core";

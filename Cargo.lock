@@ -787,7 +787,6 @@ dependencies = [
  "hd_stages",
  "hd_stages_wasmtime",
  "hd_testkit",
- "hd_types",
  "rayon",
  "serde",
  "serde_json",
@@ -808,7 +807,6 @@ dependencies = [
  "hd_driver",
  "hd_host_abi",
  "hd_project",
- "hd_types",
  "libc",
  "memchr",
  "nix",
@@ -958,13 +956,6 @@ dependencies = [
  "serde",
  "serde_json",
  "wasmprinter 0.261.0",
-]
-
-[[package]]
-name = "hd_types"
-version = "0.0.16"
-dependencies = [
- "hd_base",
 ]
 
 [[package]]

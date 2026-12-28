@@ -112,7 +112,8 @@ pub let DOC: u8 = 1
 ## A comment kind: the `##` block that documents the module.
 pub let MODULE_DOC: u8 = 2
 
-## The largest source file, in bytes (`hd_base::limits::FILE_SIZE`).
+## The largest source file, in bytes (`lex.limit.file-size`). Of a larger one
+## nothing is lexed, so every offset, span and token index fits its `u32`.
 pub let FILE_SIZE: usize = 16777216
 
 # What `Lexer.consume_identifier_chars` consumed.

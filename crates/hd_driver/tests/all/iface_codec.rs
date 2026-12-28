@@ -4,8 +4,7 @@
 use std::sync::Arc;
 
 use hd_driver::iface::{Items, KnownItems, Names, Row};
-use hd_types::InternPool;
-use hd_types::intern::{PathTable, ShardedInterner};
+use hd_driver::paths::PathTable;
 
 /// A declaration of each kind of record.
 const SOURCE: &str = include_str!("declarations.hd");
@@ -17,9 +16,7 @@ fn stored() -> &'static [u8] {
 }
 
 struct Run {
-    pool: InternPool,
     paths: PathTable,
-    syms: ShardedInterner,
     known: KnownItems,
 }
 
@@ -27,19 +24,12 @@ impl Run {
     fn new() -> Self {
         let paths = PathTable::new();
         let known = KnownItems::new(&paths);
-        Self {
-            pool: InternPool::new(),
-            paths,
-            syms: ShardedInterner::default(),
-            known,
-        }
+        Self { paths, known }
     }
 
     fn names(&self) -> Names<'_> {
         Names {
-            pool: &self.pool,
             paths: &self.paths,
-            syms: &self.syms,
             known: &self.known,
         }
     }
@@ -63,15 +53,13 @@ fn a_row_says_what_the_driver_asks_of_a_declaration() {
     };
     let first = row("app/first");
     assert!(first.has_sig() && first.has_params() && !first.suspends());
-    assert_eq!(names.param_name(first.def, 0), "T");
-    let export = items.export("app", run.syms.intern("first"));
+    let export = items.export("app", run.paths.symbols.intern("first"));
     assert_eq!(export, Some(first.def));
     let record = row("app/Record");
     assert!(record.is_struct() && record.has_params() && !record.has_sig());
     assert!(!row("app/Shape").is_struct());
     let area = row("app/Area");
     assert!(area.is_trait());
-    assert_eq!(names.param_name(area.def, 0), "Self");
     let twice = row("app/Area.twice");
     assert!(twice.has_sig() && twice.of == area.def);
     let written: Vec<_> = items.rows().iter().filter(|r| r.is_written()).collect();

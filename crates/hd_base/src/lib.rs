@@ -7,12 +7,10 @@
 //! `append` is the workspace's one audited `unsafe` module.
 
 pub mod append;
-mod builtin;
 pub mod diag;
 pub mod hash;
 pub mod json;
 pub mod leb;
-pub mod limits;
 pub mod path;
 pub mod process;
 pub mod sharded;
@@ -26,10 +24,9 @@ pub mod wire;
 pub mod work;
 
 pub use append::{AppendVec, Range32};
-pub use builtin::BuiltinOp;
 pub use hash::{FixedState, HashMap, HashSet, set_hash_seed};
-pub use sort::{SliceSort, btree_map, btree_set};
-pub use stable::{StableHash, StableHasher};
+pub use sort::{SliceSort, btree_map};
+pub use stable::StableHasher;
 pub use unsupported::{Limit, NotImplemented, Stage, StageResult};
 
 macro_rules! id {
@@ -131,7 +128,7 @@ impl EngineTarget {
 /// the address width of the heap, which is the width of `usize`. It is
 /// the one data-layout parameter of a build, as rustc's
 /// `TargetDataLayout::pointer_size` and LLVM's `DataLayout` pointer size
-/// are: the type pool carries it (`InternPool::target`), and every stage
+/// are: a run holds it, and every stage
 /// that sizes a `usize` or an address reads it there. Its name is in the
 /// toolchain key, so no stage's cached output is shared across targets.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -161,21 +158,6 @@ impl WasmTarget {
     #[must_use]
     pub fn parse(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|t| t.name() == name)
-    }
-
-    /// The bytes of an address and of a `usize`: 4 or 8.
-    #[must_use]
-    pub const fn ptr_bytes(self) -> u8 {
-        match self {
-            Self::Wasm32 => 4,
-            Self::Wasm64 => 8,
-        }
-    }
-
-    /// The bits of an address and of a `usize`: 32 or 64.
-    #[must_use]
-    pub const fn ptr_bits(self) -> u8 {
-        self.ptr_bytes() * 8
     }
 
     /// Whether the heap is a 64-bit memory (Wasm memory64).

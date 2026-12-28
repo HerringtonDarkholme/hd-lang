@@ -9,10 +9,10 @@
 use hd_base::HashMap;
 use std::cell::RefCell;
 use std::fmt::Write as _;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
 
-use hd_base::{AppendVec, DefId, Hash128, PathId, StableHasher, Symbol};
+use hd_base::{AppendVec, DefId, Hash128, PathId, StableHasher, Symbol, UnitId};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u8)]
@@ -130,16 +130,13 @@ type PathIndex = Shard<(PathId, PathKind, Symbol), PathId>;
 pub struct PathTable {
     parent: AppendVec<PathId>,
     seg: AppendVec<Symbol>,
-    symbols: Arc<ShardedInterner>,
+    pub symbols: ShardedInterner,
     kind: AppendVec<PathKind>,
     hash: AppendVec<Hash128>,
     def_module: AppendVec<PathId>,
     append: Mutex<()>,
     /// This table's number in the read-through tables.
     uid: u64,
-    /// The names declared type and row parameters are written with, by
-    /// owner and position, for messages (the trie holds no parameter nodes).
-    param_names: Mutex<HashMap<(u32, u16), Box<str>>>,
     /// Each node's package: the index in `index` of the shards that key
     /// its children. A package root's is its own; another root's
     /// (a text) is the roots', 0.
@@ -160,13 +157,12 @@ impl Default for PathTable {
         Self {
             parent: AppendVec::new(),
             seg: AppendVec::new(),
-            symbols: Arc::default(),
+            symbols: ShardedInterner::default(),
             kind: AppendVec::new(),
             hash: AppendVec::new(),
             def_module: AppendVec::new(),
             append: Mutex::new(()),
             uid: NEXT_TABLE.fetch_add(1, Ordering::Relaxed),
-            param_names: Mutex::new(HashMap::default()),
             package: AppendVec::new(),
             index: {
                 let index = AppendVec::new();
@@ -181,13 +177,6 @@ impl PathTable {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
-    }
-
-    /// Share segment spellings with the run's tokens and declarations.
-    /// A path's stable hash still uses the segment text, never its symbol ID.
-    #[must_use]
-    pub fn symbols(&self) -> Arc<ShardedInterner> {
-        Arc::clone(&self.symbols)
     }
 
     /// A node key's content hash, from its parent's stable hash, its kind
@@ -289,21 +278,6 @@ impl PathTable {
             p = self.intern(p, PathKind::Module, seg);
         }
         DefId::from_raw(self.intern(p, PathKind::Item, item).raw())
-    }
-
-    /// Records that parameter `index` of `owner` is written `name`.
-    pub fn set_param_name(&self, owner: PathId, index: u16, name: &str) {
-        self.param_names
-            .lock()
-            .expect("param names")
-            .insert((owner.raw(), index), name.into());
-    }
-
-    /// The name parameter `index` of `owner` is written with, if recorded.
-    #[must_use]
-    pub fn param_name(&self, owner: PathId, index: u16) -> Option<String> {
-        let names = self.param_names.lock().expect("param names");
-        names.get(&(owner.raw(), index)).map(ToString::to_string)
     }
 
     #[must_use]
@@ -487,15 +461,36 @@ impl ShardedInterner {
     }
 }
 
+/// Which unit declares what: module path node to unit, built once per
+/// run from the module table.
+#[derive(Debug, Default)]
+pub struct OwnerMap {
+    by_module: HashMap<PathId, UnitId>,
+}
+
+impl OwnerMap {
+    pub fn insert(&mut self, module: PathId, unit: UnitId) {
+        self.by_module.insert(module, unit);
+    }
+
+    /// The unit of the module that declares `d`.
+    #[must_use]
+    pub fn owner(&self, paths: &PathTable, d: DefId) -> Option<UnitId> {
+        self.by_module
+            .get(&paths.def_module(PathId::from_raw(d.raw())))
+            .copied()
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{PathKind, PathTable, ShardedInterner};
+    use super::{PathKind, PathTable};
     use hd_base::PathId;
 
     #[test]
     fn tokens_and_path_segments_intern_each_spelling_once() {
         let paths = PathTable::new();
-        let symbols = paths.symbols();
+        let symbols = &paths.symbols;
         let root = paths.intern(PathId::NONE, PathKind::Package, "app");
         for i in 0..1000 {
             let name = format!("name{i}");
@@ -601,7 +596,7 @@ mod tests {
 
     #[test]
     fn symbols_dedup() {
-        let i = ShardedInterner::default();
+        let i = super::ShardedInterner::default();
         let a = i.intern("x");
         assert_eq!(a, i.intern("x"));
         assert_eq!(i.resolve(a), "x");

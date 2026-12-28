@@ -16,8 +16,8 @@
 ## (`WithCachedTypeInfo`). Here the cached facts are `meta` (the flags and
 ## the depth) and `slots`, and the arena is the columns. A stage runs on one
 ## thread, so each tier has one open-addressing index (`IdTable`), and ids
-## come in interning order. The driver's store (`crates/hd_types`) holds what
-## stages on many threads tell each other.
+## come in interning order. What one stage has another reads
+## through the tables of each message (`pkg.types.wire`).
 ##
 ## Ids are `u32`: a type (`Ty`), a list (`TyList`), a row (`RowId`) and a
 ## dependency map (`FnDeps`) are each an item id, and a definition (`DefId`)
@@ -77,7 +77,10 @@ pub let NO_DEPS: u32 = 0xFFFFFFFF
 ## 16 numbers.
 pub let CANON_MARKERS: u32 = 0xFFFFFFF0
 
-## The deepest type the walks follow (`hd_base::limits::TYPE_DEPTH`).
+## Type constructors on the longest path from a type down to a leaf, for a body's
+## value and a written type; one that nests deeper is `type-too-large`
+## (`types.limit.type-size.error`). It bounds the work of a walk, which keeps a
+## stack of its own.
 pub let TYPE_DEPTH: u32 = 1000
 
 ## How a function type's `params` spell its inputs tuple

@@ -74,12 +74,11 @@ use pkg.types.wire.{
     Reader,
     TableWriter,
     Tables,
-    Told,
     Writer,
     deep,
-    read_told,
+    read_tables,
     reader,
-    table_telling,
+    table_writer,
     writer,
 }
 
@@ -133,8 +132,6 @@ impl[T < Clone] ByType[T]:
 pub struct Build:
     pub pool: *mut Pool
     pub paths: *mut Paths
-    # The types the driver and this instance told each other.
-    pub told: *mut Told
     ## The deep types that bodies name by hash.
     pub deep: *mut Deep
     ## The instances that the driver and this stage named to each other.
@@ -213,7 +210,6 @@ pub fn new_build(asker: *mut dyn Asker, given: &Settings, proves: bool) -> Build
     build := Build {
         pool,
         paths,
-        told: box(Told::new()),
         deep,
         instances: box(instances(pool, paths, deep)),
         asker,
@@ -384,16 +380,11 @@ impl Build:
         memo[key] = Kept { value: value.clone(), note }
         value
 
-    ## Tables for a question or a result, which [`TableWriter.tell`] ends.
-    pub fn tables(&self) -> TableWriter:
-        table_telling(self.told)
-
     ## The tables of a job or an answer.
     pub fn read(&self, r: &mut Reader) -> Tables?:
         let mut pool = self.pool
         let mut paths = self.paths
-        let mut told = self.told
-        read_told(r, &mut *pool, &mut *paths, &mut *told)
+        read_tables(r, &mut *pool, &mut *paths, &[])
 
     ## The body of a job or an answer.
     pub fn read_body(&self, r: &mut Reader) -> Body?:
@@ -410,8 +401,7 @@ impl Build:
     ## and its note.
     pub fn ask(&self, kind: string, tables: &TableWriter, words: &List[u32]) -> (Reader, u32):
         let mut out = writer()
-        let mut told = self.told
-        tables.tell(&*self.paths, &mut *told, &mut out)
+        tables.write(&*self.paths, &mut out)
         for w in words:
             out.u32(*w)
         let mut asker = self.asker
@@ -431,8 +421,8 @@ impl Build:
     ## [`Build.ask_of`]'s does.
     pub fn about(&self, nodes: &List[(u32, u32)]) -> Writer?:
         let mut out = writer()
-        let (mut told, mut instances) = (self.told, self.instances)
-        self.tables().tell(&*self.paths, &mut *told, &mut out)
+        let mut instances = self.instances
+        table_writer().write(&*self.paths, &mut out)
         if instances.tell(nodes, &mut out): .Some(out) else: .None
 
     ## The instances that a job names.
@@ -445,7 +435,7 @@ impl Build:
         let mut owned = self.owned
         for known in *owned:
             return known
-        let (mut r, _) = self.ask("c_hosts", &self.tables(), &[])
+        let (mut r, _) = self.ask("c_hosts", &table_writer(), &[])
         kept := box(
             match read_owners(r.blob()):
                 .Some(found) if r.ok() => found
@@ -582,12 +572,6 @@ impl Build:
                 return false
         since != 0
 
-    ## The type an answer names: its tables, then the type's row.
-    pub fn named(&self, r: &mut Reader) -> u32:
-        match self.read(r):
-            .Some(tables) => tables.ty(r.u32()).unwrap_or(NONE)
-            .None => NONE
-
     pub fn item(&self, def: u32) -> *ItemFacts:
         match self.kept(self.items, &def):
             .Some(known) => return known
@@ -657,7 +641,7 @@ impl Build:
 
     # Asks for the declarations `defs`; whether the answer reads.
     fn fetch(&self, defs: &List[u32]) -> bool:
-        let mut tables = self.tables()
+        let mut tables = table_writer()
         let mut words = [u32(defs.len())]
         for d in defs:
             words.push(tables.def(&*self.paths, *d))
@@ -696,7 +680,7 @@ impl Build:
         match sections.get(&number):
             .Some(known) => return .Some(*known)
             .None => pass
-        let (mut r, _) = self.ask("section", &self.tables(), &[number])
+        let (mut r, _) = self.ask("section", &table_writer(), &[number])
         let mut pool = self.pool
         let mut paths = self.paths
         let section: *mut Decoded = box(decode_into(&mut *pool, &mut *paths, r.blob())?)
@@ -741,7 +725,7 @@ impl Build:
             .Some(known) => return known
             .None => pass
         plain := self.raw(def).item?
-        let mut tables = self.tables()
+        let mut tables = table_writer()
         row := tables.def(&*self.paths, def)
         let (mut r, note) = self.ask("docs", &tables, &[row])
         let mut docs: List[(List[string], string)] = []
@@ -964,7 +948,7 @@ impl Build:
         match self.kept(self.bodies, &def):
             .Some(known) => return known
             .None => pass
-        let mut tables = self.tables()
+        let mut tables = table_writer()
         row := tables.def(&*self.paths, def)
         let (mut r, note) = self.ask("body", &tables, &[row])
         let found: (*Hashed)? = match self.hashed(&mut r):
@@ -980,7 +964,7 @@ impl Build:
                 own := known?
                 return .Some(Hashed { body: own.body.clone(), hash: own.hash })
             .None => pass
-        let mut tables = self.tables()
+        let mut tables = table_writer()
         row := tables.def(&*self.paths, def)
         let (mut r, _) = self.ask("body", &tables, &[row])
         found := self.hashed(&mut r)
@@ -1044,7 +1028,7 @@ impl Build:
         match self.kept(self.loans, &def):
             .Some(known) => return known
             .None => pass
-        let mut tables = self.tables()
+        let mut tables = table_writer()
         row := tables.def(&*self.paths, def)
         let (mut r, note) = self.ask("loan", &tables, &[row])
         found := r.u32()
@@ -1130,7 +1114,7 @@ impl Build:
         match self.kept(self.guards, &def):
             .Some(known) => return known
             .None => pass
-        let mut tables = self.tables()
+        let mut tables = table_writer()
         row := tables.def(&*self.paths, def)
         let (mut r, note) = self.ask("guards", &tables, &[row])
         found := r.u8() != 0
@@ -1141,7 +1125,7 @@ impl Build:
         match self.kept(self.callers, &def):
             .Some(known) => return known
             .None => pass
-        let mut tables = self.tables()
+        let mut tables = table_writer()
         row := tables.def(&*self.paths, def)
         let (mut r, note) = self.ask("sole_caller", &tables, &[row])
         found := self.named_item(&mut r)
@@ -1332,7 +1316,7 @@ impl Build:
         let found = match self.kept(self.constants, &def):
             .Some(known) => known
             .None =>
-                let mut tables = self.tables()
+                let mut tables = table_writer()
                 row := tables.def(&*self.paths, def)
                 let (mut r, note) = self.ask("constant", &tables, &[row])
                 init := self.named_item(&mut r)
@@ -1503,22 +1487,20 @@ tests:
     use pkg.tir.wire.write_body
     use pkg.types.intern.HIDDEN
     use pkg.types.pool.I32
-    use pkg.types.wire.read_told
 
     # Says of each item it is asked about that it has no declaration, and of
     # each hidden one that its body is a function's facts.
     struct Supplying:
         pool: *mut Pool
         paths: *mut Paths
-        told: *mut Told
         asked: usize = 0
 
     impl Asker for Supplying:
         fn ask(&mut self, _kind: string, request: &List[u8]) -> List[u8]:
             self.asked += 1
-            let (mut pool, mut paths, mut told) = (self.pool, self.paths, self.told)
+            let (mut pool, mut paths) = (self.pool, self.paths)
             let mut r = reader(request.clone())
-            t := read_told(&mut r, &mut *pool, &mut *paths, &mut *told).unwrap()
+            t := read_tables(&mut r, &mut *pool, &mut *paths, &[]).unwrap()
             let mut w = writer()
             w.len(0)
             for _ in 0..r.count():
@@ -1532,9 +1514,7 @@ tests:
             w.bytes
 
     it("a family's factory has its result by its name alone"):
-        let mut driver = box(
-            Supplying { pool: box(new_pool()), paths: box(Paths::new()), told: box(Told::new()) },
-        )
+        let mut driver = box(Supplying { pool: box(new_pool()), paths: box(Paths::new()) })
         build := new_build(driver, &Settings { whole: true }, true)
         let mut paths = build.paths
         def := paths.item("app", "main", "structure choices")
@@ -1550,9 +1530,7 @@ tests:
         assert_equal((build.raw(plain).result, driver.asked), (NONE, 2))
 
     it("a function's facts have its declaration too"):
-        let mut driver = box(
-            Supplying { pool: box(new_pool()), paths: box(Paths::new()), told: box(Told::new()) },
-        )
+        let mut driver = box(Supplying { pool: box(new_pool()), paths: box(Paths::new()) })
         build := new_build(driver, &Settings { whole: true }, true)
         let mut paths = build.paths
         def := paths.intern(paths.item("app", "main", "f"), HIDDEN, "facts")

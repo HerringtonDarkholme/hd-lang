@@ -1,22 +1,41 @@
-## The wire form of the member steps of a tuple template, as
-## `hd_types::impl_wire` writes them for the solver of another stage. An id is
-## a row of the message's tables.
+## The wire form of the member steps of a tuple template: tables of its own,
+## then the steps. The front stage writes it, and the driver passes it to the
+## solver of another stage unread.
 use pkg.types.impls.{MemberOn, MemberStep}
-use pkg.types.intern.NONE
-use pkg.types.wire.{Reader, Tables}
+use pkg.types.intern.{NONE, Paths}
+use pkg.types.pool.Pool
+use pkg.types.wire.{Reader, read_tables, reader, table_writer, writer}
 
-fn def_at(r: &mut Reader, t: &Tables) -> u32:
-    t.def(r.u32()).unwrap_or(NONE)
+pub fn write_plan(steps: &List[MemberStep], pool: &Pool, paths: &Paths) -> List[u8]:
+    let mut tables = table_writer()
+    let mut w = writer()
+    w.len(steps.len())
+    for s in steps:
+        w.u8(
+            match s.on:
+                .Elements => 0
+                .RestItem => 1
+                .RestList => 2
+        )
+        w.u32(tables.def(paths, s.trait_))
+        w.u32(tables.list(pool, paths, s.args).unwrap_or(NONE))
+    let mut out = writer()
+    tables.write(paths, &mut out)
+    out.append(w.bytes)
+    out.bytes
 
 ## A template's member steps, or `.None` in it for one with no plan.
-pub fn read_plan(r: &mut Reader, t: &Tables) -> (List[MemberStep]?)?:
-    known := r.u8() != 0
+pub fn read_plan(r: &mut Reader, pool: &mut Pool, paths: &mut Paths) -> (List[MemberStep]?)?:
+    if r.u8() == 0:
+        return .Some(.None)
+    let mut own = reader(r.blob())
+    t := read_tables(&mut own, pool, paths, &[])?
     let mut steps: List[MemberStep] = []
-    for _ in 0..r.count():
-        on := match r.u8():
+    for _ in 0..own.count():
+        on := match own.u8():
             0 => MemberOn.Elements
             1 => MemberOn.RestItem
             _ => MemberOn.RestList
-        trait_ := def_at(r, t)
-        steps.push(MemberStep { on, trait_, args: t.list(r.u32())? })
-    .Some(if known: .Some(steps) else: .None)
+        trait_ := t.def(own.u32())?
+        steps.push(MemberStep { on, trait_, args: t.list(own.u32())? })
+    if own.ok(): .Some(.Some(steps)) else: .None

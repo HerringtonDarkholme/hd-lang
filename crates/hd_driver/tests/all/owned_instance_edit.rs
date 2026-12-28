@@ -357,11 +357,9 @@ fn an_edit_to_a_local_type_in_a_private_body_owns_its_readers() {
 #[test]
 fn the_engine_and_dev_keep_separate_std_instances() -> Result<(), String> {
     use hd_cache::EntryKind;
-    use hd_types::intern::{PathTable, ShardedInterner};
+    use hd_driver::paths::PathTable;
     let src = MemorySources::default();
-    let pool = hd_types::InternPool::new();
     let paths = PathTable::new();
-    let syms = ShardedInterner::default();
     // Compare all owned keys from independent cold stores. Otherwise a
     // collision can turn a write into a hit and vanish from drain_new.
     let entries = |store: &MemoryStore, optimized: bool| {
@@ -380,8 +378,7 @@ fn the_engine_and_dev_keep_separate_std_instances() -> Result<(), String> {
             // A form follows its hash and what it was made from.
             let count = if optimized { sections.len() - 2 } else { 1 };
             for (_, wire) in sections.iter().skip(2).take(count) {
-                let tables = (&pool, &paths, &syms);
-                let Some(item) = hd_driver::tir::body::item(wire, tables) else {
+                let Some(item) = hd_driver::tir::body::item(wire, &paths) else {
                     continue;
                 };
                 let path = hd_base::PathId::from_raw(item.raw());
