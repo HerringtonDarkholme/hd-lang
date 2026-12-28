@@ -53,11 +53,12 @@ pub fn copied_objects!(at: &Place) -> void $ Env + FsRead + FsWrite:
     create_dir_all!(own).expect("the store")
     # An index that names a pack which is not here has its entries made again, and
     # another command may join packs at any time. It writes the index before it
-    # deletes one. So the packs are copied before each part of the index and again
-    # after it: one that the part names is there then, unless it was made and deleted
-    # while that one part was copied.
+    # deletes one. So the packs that are not here yet are copied after each part of
+    # the index: one that the part names is there then, unless it was made and deleted
+    # while that one part was copied. Those that grew meanwhile come last.
     #
-    # cost: 17 lists of the packs, each copied once unless it grew.
+    # cost: 16 lists of the packs and two of all files. A pack is copied once, and once
+    # more if it grew: on Linux each copy writes its bytes.
     _ := copied!(from, own)
     for part in 0..16:
         name := u32(part).to_radix(16)
@@ -65,7 +66,8 @@ pub fn copied_objects!(at: &Place) -> void $ Env + FsRead + FsWrite:
         while !whole:
             while !copied_part!(from.join(INDEX), own.join(INDEX), name):
                 pass
-            whole = copied!(from, own)
+            whole = copied_packs!(from, own)
+    _ := copied!(from, own)
 
 # Copies the part `name` of the index `from`, its log and then its pages, and says
 # whether it is one that a command could read at some moment: a command that folds the
@@ -109,6 +111,17 @@ fn copied!(from: Path, to: Path) -> bool $ FsRead + FsWrite:
             && !copied_file!(from.join(path), to.join(path))
         ):
             whole = whole && !path.ends_with(".pack")
+    whole
+
+# Copies the packs of the store `from` that `to` lacks. Says whether each was still
+# there.
+fn copied_packs!(from: Path, to: Path) -> bool $ FsRead + FsWrite:
+    let whole = true
+    for file in list_dir!(from.join("pack-v3")).expect("the packs"):
+        if file.name.ends_with(".pack"):
+            pack := "pack-v3/${file.name}"
+            if stat!(to.join(pack)).expect(file.name).is_none():
+                whole = copied_file!(from.join(pack), to.join(pack)) && whole
     whole
 
 # Whether there was still a file at `from` to copy.
