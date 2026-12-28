@@ -73,4 +73,6 @@ hd_command = { path = ".", features = ["testing"] }
 hd_testkit = { path = "../hd_testkit" }
 
 [target.'cfg(windows)'.dependencies]
+# The one pipe of a test's output (`process_job.rs`).
+tokio = { version = "=1.53.2", default-features = false, features = ["fs"] }
 windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }
