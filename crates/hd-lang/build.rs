@@ -1,11 +1,33 @@
-//! Installs std sources (`$HD_HOME/std/<hash>/`) and, for published
-//! `cargo install hd-lang`, stage modules + images (`$HD_HOME/stages/<hash>/`).
+//! Installs the std source tree `hd_driver` carries into `$HD_HOME/std/<hash>/`
+//! (`HD_HOME` defaults to `~/.hd`) and records that path for `hd` as
+//! `HD_INSTALLED_STD` (owner, 2026-12-01). `<hash>` is the manifest's std hash,
+//! so versions sit side by side.
+//!
+//! `hd_driver` passes `DEP_HD_STD_*` from a published package's `std/` and
+//! from a checkout's `lib/std` alike, so `cargo install hd-lang` and `cargo
+//! install --path crates/hd-lang` both work.
+//! Only a release build installs (`cargo install`'s default): the
+//! workspace's debug builds and tests of this crate write nothing.
+//!
+//! A published package also installs the stage `.wasm` modules and
+//! `hd-stages.manifest` into `$HD_HOME/stages/<digest>/`, and compiles the
+//! images of the programs `hd_native` does not hold as machine code (`images`
+//! feature, added by `published.toml`). Without them the first command compiles
+//! those programs. A checkout build does not pass `DEP_HD_STAGES_DIR`, so
+//! editing `selfhost/` never reruns this script.
+//!
+//! cost: one byte comparison of the F std files (B bytes, now 92 and 2.3 MB)
+//! against an installed tree; on a difference one copy, O(F + B), and one
+//! rename. A rebuild of the same std writes nothing. The images take 5
+//! processor seconds, or a look at each when they are there.
 
 #![allow(unexpected_cfgs, reason = "`published.toml` declares `images`")]
 
 use std::path::{Path, PathBuf};
 
+/// The manifest's name in a std tree (`hd_project::deps::stdlib::MANIFEST`).
 const MANIFEST: &str = "hd-std.manifest";
+/// The manifest's name in a stages directory (`hd_stages::MANIFEST`).
 const STAGES_MANIFEST: &str = "hd-stages.manifest";
 
 fn main() {
@@ -31,6 +53,8 @@ fn main() {
         println!("cargo::error={e}");
     }
     let dest = home.join("std").join(hash);
+    // A deleted or edited tree reruns this script, even in a kept target
+    // directory, so `cargo install --force hd-lang` restores it.
     println!("cargo::rerun-if-changed={}", dest.display());
     match std::fs::read(&manifest).and_then(|bytes| {
         let pairs: Vec<_> = files(&root)?
@@ -47,6 +71,11 @@ fn main() {
     }
 }
 
+/// Installs the packaged stage `.wasm` modules and `hd-stages.manifest` into
+/// `$HD_HOME/stages/<digest>/`, and (when building for the host with `images`)
+/// precompiles the `.cwasm` images of programs `hd_native` does not hold as
+/// machine code. Images are for this machine's kind, so cross-builds make none
+/// and their `hd` makes them on first use.
 fn install_stages(home: &Path) -> Result<(), String> {
     let Some(primary) = std::env::var_os("DEP_HD_STAGES_DIR").map(PathBuf::from) else {
         return Ok(());
@@ -77,6 +106,7 @@ fn install_stages(home: &Path) -> Result<(), String> {
         })
         .collect::<Result<Vec<_>, String>>()?;
     let dest = home.join("stages").join(digest);
+    // A deleted or edited stage tree reruns this script so `--force` restores it.
     println!("cargo::rerun-if-changed={}", dest.display());
     place(&pairs, STAGES_MANIFEST, manifest.as_bytes(), &dest).map_err(|e| {
         format!(
@@ -95,6 +125,7 @@ fn install_stages(home: &Path) -> Result<(), String> {
             .into_iter()
             .filter(|p| !Program::TRANSLATED.contains(p));
         let stages = StageDir::open(&dest, Some(env!("CARGO_PKG_VERSION")), "reinstall hd-lang")?;
+        // A deleted image reruns this script, as a std file does.
         for file in hd_stages_wasmtime::write_images(&stages, &dest, programs, jobs)? {
             println!("cargo::rerun-if-changed={}", file.display());
         }
@@ -103,12 +134,15 @@ fn install_stages(home: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Builds the tree in a temporary sibling and renames it into place, so a
+/// concurrent or interrupted build never leaves `dest` partial.
 fn place(
     pairs: &[(PathBuf, PathBuf)],
     manifest_name: &str,
     manifest: &[u8],
     dest: &Path,
 ) -> std::io::Result<()> {
+    // Whether `dest` holds the manifest and every file byte for byte.
     let same = || {
         std::fs::read(dest.join(manifest_name)).is_ok_and(|h| h == manifest)
             && pairs.iter().all(|(src, rel)| {
@@ -126,6 +160,7 @@ fn place(
         std::process::id(),
     );
     let temp = parent.join(format!(".{name}.{pid}.new"));
+    // Only an interrupted build with this same process id left one.
     let _ = std::fs::remove_dir_all(&temp);
     std::fs::create_dir_all(&temp)?;
     for (src, rel) in pairs {
@@ -136,6 +171,7 @@ fn place(
         std::fs::copy(src, to)?;
     }
     std::fs::write(temp.join(manifest_name), manifest)?;
+    // A damaged tree under this hash moves aside first; it is never edited.
     let stale = parent.join(format!(".{name}.{pid}.old"));
     let moved = std::fs::rename(dest, &stale).is_ok();
     let placed = std::fs::rename(&temp, dest);
@@ -144,11 +180,13 @@ fn place(
     }
     match placed {
         Ok(()) => Ok(()),
+        // A concurrent build placed the same tree first.
         Err(_) if same() => std::fs::remove_dir_all(&temp),
         Err(error) => Err(error),
     }
 }
 
+/// Every file under `root`, relative to it. cost: one listing per directory.
 fn files(root: &Path) -> std::io::Result<Vec<PathBuf>> {
     let (mut out, mut pending) = (Vec::new(), vec![PathBuf::new()]);
     while let Some(rel) = pending.pop() {

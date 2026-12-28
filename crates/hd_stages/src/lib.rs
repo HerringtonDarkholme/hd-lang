@@ -1,12 +1,18 @@
 //! The compiler's stages written in hd (`selfhost/`), as portable Wasm
-//! modules (`scripts/build-stages.sh`). Native binaries and tests load them
-//! from files (`lib/stages/`, `$HD_HOME/stages/`, `HD_STAGES`, or
-//! `target/stages/`) through [`StageDir`], verified against
+//! modules that the last release built (`scripts/build-stages.sh`). Native
+//! binaries and tests load them from files (`lib/stages/`, `$HD_HOME/stages/`,
+//! `HD_STAGES`, or `target/stages/`) through [`StageDir`], verified against
 //! `hd-stages.manifest`, so editing `selfhost/` rebuilds no Rust. Only
 //! `hd_web` (`feature = "page"`) embeds its packed `page` stage.
 //!
-//! Prior art: rustc's sysroot and Go's `GOROOT` tool directory resolve
-//! external compiler artifacts beside the binary and hash them into cache keys.
+//! `hd_stages_wasmtime` runs them in process, as the shipped `hd` does.
+//! [`node`] runs them in a Node process: `hd_command`'s builds without
+//! Wasmtime use it, and tests, by `hd_testkit`.
+//!
+//! Prior art: rustc and Go build themselves with an earlier release of
+//! themselves; hd does so for the stages only, since Rust builds the rest.
+//! Like rustc's sysroot and Go's `GOROOT` tool directory, hd resolves external
+//! compiler artifacts beside the binary and hashes them into cache keys.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -25,6 +31,7 @@ mod runner;
 pub mod testing;
 mod texts;
 
+// For its modules, which published `cargo install` builds install from `stages/`.
 use hd_stages_code as _;
 
 pub use runner::{COLUMNS, Front, StageRunner, UnitColumns};
@@ -33,27 +40,55 @@ pub use texts::Texts;
 /// The text manifest listing each stage `.wasm` file and its xxh3-128 hash.
 pub const MANIFEST: &str = "hd-stages.manifest";
 
+/// A program of the package that runs selected stages.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Program {
+    /// The parser, the resolver and the checker, an instance per run.
     Front,
+    /// The optimizer's stage, an instance per thread that cleans bodies.
     Opt,
+    /// The emitter and the linker, an instance per request of a link.
     Code,
+    /// What reads and lists the packages of Rust tests, which have no program
+    /// `hd` to do it ([`testing`]).
     Packages,
+    /// What finds a build's modules and reads names and documentation, an
+    /// instance per process ([`Texts`]).
     Lex,
+    /// The words of a command's report, and its fixes, an instance per
+    /// command.
     Diag,
+    /// The program that does the page's editor's jobs for the tests of
+    /// `hd_web` ([`testing`]).
     Edit,
+    /// The host bindings' generators, an instance per command that writes
+    /// one. No stage of a build either.
     HostAbi,
+    /// One command's use of the compile cache, an instance per command
+    /// (`crates/hd_command/src/kept.rs`).
     Cache,
+    /// The engine of a durable run, an instance per run ([`durable`]). No
+    /// stage of a build.
     Durable,
+    /// The program that writes the ABI model's files, which only
+    /// `hd_host_abi`'s test runs.
     AbiModel,
+    /// The program that prints a body for the tests' `tir` and `own` views
+    /// ([`testing`]).
     TirView,
+    /// The runner of the stage cases, an instance per case ([`testing`]).
     Cases,
+    /// The runner of the conformance suite, an instance per case
+    /// ([`testing`]).
     Conformance,
+    /// The program `hd`, which `hd` starts for the commands that it has. It
+    /// is no stage: the ordinary runner runs it, with std's traits
+    /// (`crates/hd_command/src/launcher.rs`).
     Hd,
 }
 
 impl Program {
-    /// Programs a command may run: all but those for tests.
+    /// The programs that a command may run: all but those for tests.
     pub const RUN: [Program; 9] = [
         Program::Cache,
         Program::Code,
@@ -66,7 +101,8 @@ impl Program {
         Program::Opt,
     ];
 
-    /// Programs a shipped `hd` holds as built-in machine code (`hd_native`).
+    /// Those of [`Self::RUN`] that a shipped `hd` has as its own machine code
+    /// (`hd_native`).
     pub const TRANSLATED: [Program; 5] = [
         Program::Cache,
         Program::Code,
@@ -75,7 +111,11 @@ impl Program {
         Program::Opt,
     ];
 
-    /// Cache key and `.cwasm` filename for a module of digest `module_hash` on `engine`. cost: O(1).
+    /// The key of the image that the engine of key `engine` makes of a module
+    /// of digest `module_hash`, that of this program, and the image's file name
+    /// in any folder that holds it.
+    ///
+    /// cost: O(1) (hashes two 128-bit digests).
     #[must_use]
     pub fn image_key(self, engine: Hash128, module_hash: Hash128) -> (Hash128, String) {
         let mut key = hd_base::StableHasher::new("selfhost-given-stage-v1");
@@ -85,6 +125,15 @@ impl Program {
         (key, format!("{}-{:032x}.cwasm", self.name(), key.0))
     }
 
+    /// Hash-named `.wasm` file name for an immutable copy on Node, so a stage
+    /// replaced on disk after verification never runs under an old cache key.
+    #[must_use]
+    pub fn wasm_file(self, module_hash: Hash128) -> String {
+        format!("{}-{:032x}.wasm", self.name(), module_hash.0)
+    }
+
+    /// The name in `selfhost/`: `src/bin/<name>_stage.hd`, or
+    /// `src/bin/hd.hd`.
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
@@ -378,6 +427,67 @@ mod tests {
                 .unwrap_err()
                 .contains("does not match its manifest")
         );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// `scripts/build-stages.sh --check` passes when `.inputs` matches the
+    /// sources, builds nothing (no `stage0.sh` exists), and fails naming the
+    /// stale stage after an edit of one of its sources.
+    #[cfg(unix)]
+    #[test]
+    fn build_stages_check_reports_edited_source() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .and_then(Path::parent)
+            .expect("workspace root");
+        let root =
+            std::env::temp_dir().join(format!("hd-stages-check-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("scripts")).unwrap();
+        std::fs::create_dir_all(root.join("selfhost/src")).unwrap();
+        std::fs::create_dir_all(root.join("target/stages")).unwrap();
+        std::fs::copy(
+            repo.join("scripts/build-stages.sh"),
+            root.join("scripts/build-stages.sh"),
+        )
+        .unwrap();
+        std::fs::write(root.join("selfhost/STAGE0"), "0.0.16\n").unwrap();
+        std::fs::write(root.join("selfhost/STAGES"), "lex: src/lex.hd\n").unwrap();
+        std::fs::write(root.join("selfhost/src/lex.hd"), "fn a() -> void: pass\n").unwrap();
+        std::fs::write(root.join("target/stages/lex.wasm"), b"\0asm\x01\0\0\0").unwrap();
+        std::fs::write(
+            root.join("target/stages/lex.inputs"),
+            "== STAGE0\n0.0.16\n== src/lex.hd\nfn a() -> void: pass\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("target/stages/hd-stages.manifest"),
+            format_manifest("", &[("lex.wasm".to_owned(), hash128(b"\0asm\x01\0\0\0"))]),
+        )
+        .unwrap();
+
+        let check = || {
+            std::process::Command::new("bash")
+                .args(["scripts/build-stages.sh", "--check"])
+                .current_dir(&root)
+                .output()
+                .expect("run build-stages.sh --check")
+        };
+        let ok = check();
+        assert!(
+            ok.status.success(),
+            "{}",
+            String::from_utf8_lossy(&ok.stderr)
+        );
+        std::fs::write(
+            root.join("selfhost/src/lex.hd"),
+            "fn a() -> void: pass # edited\n",
+        )
+        .unwrap();
+        let stale = check();
+        assert!(!stale.status.success());
+        let stderr = String::from_utf8_lossy(&stale.stderr);
+        assert!(stderr.contains("lex.wasm"), "{stderr}");
         let _ = std::fs::remove_dir_all(&root);
     }
 }

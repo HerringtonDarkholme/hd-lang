@@ -1,7 +1,28 @@
-//! The compiler's stages written in hd (#3389), loaded from files beside the
-//! binary (`lib/stages/`), `$HD_HOME/stages/<hash>/`, `HD_STAGES`, or a
-//! checkout's `target/stages/` (`hd_stages::StageDir`). Built-in `hd_native`
-//! machine code runs only when its compiled digest matches the manifest's.
+//! The compiler's stages that are written in hd (#3389), as this `hd` runs
+//! them (`hd_driver::selfhost`).
+//!
+//! The front stage, the parser, the resolver and the checker, and the code
+//! stage, the emitter and the linker, always run. Their modules are loaded
+//! from files (`lib/stages/` beside a shipped binary, `$HD_HOME/stages/<hash>/`
+//! for `cargo install`, `HD_STAGES`, or a checkout's `target/stages/`) through
+//! [`StageDir`], verified against `hd-stages.manifest`, and only their native
+//! images are made here and cached: Wasm, not a native image, so the `hd` that
+//! built them need not have this one's Wasmtime. A release holds those images
+//! too, in `lib/stages/` beside `hd` ([`ship`]), as rustc and Go ship a
+//! compiler that is ready to run. Built-in `hd_native` machine code runs only
+//! when its compiled digest equals the manifest's. Without shipped images, a
+//! program's first call makes its image, so a command that links nothing never
+//! waits for the code stage's.
+//!
+//! An image is kept in `<cache>/native/stages/` under the key of its module and
+//! of the engine. An `hd` without Wasmtime runs the stages in a Node process
+//! (`hd_stages::node`), and its image is an immutable hash-named copy of the
+//! verified Wasm in that folder, so a concurrent `scripts/build-stages.sh`
+//! never swaps the file Node opens at its first job. When the cache takes no
+//! file, the command keeps its images in a folder of its own ([`keep`]): a
+//! cache changes no command's result (`cli.cache.obj.derived`).
+//! An image that no `hd` has used for five days goes when one is made
+//! ([`remove_unused`]).
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -15,14 +36,19 @@ use hd_stages::{Program, StageDir};
 
 use crate::node::exit_unusable;
 
+/// The folder of stages and images that `cargo install hd-lang` installed
+/// (`crates/hd-lang/build.rs`).
 static CARGO_INSTALLED: OnceLock<PathBuf> = OnceLock::new();
 
+/// Names the folder of stages and images that a `cargo install` build made,
+/// before any command runs.
 pub fn use_installed_images(dir: &str) {
     let _ = CARGO_INSTALLED.set(PathBuf::from(dir));
 }
 
 /// `HD_STAGES`, then `lib/stages` beside a shipped executable, then
-/// `cargo install`'s folder, else the checkout's `target/stages`.
+/// `cargo install`'s folder, else the checkout's `target/stages`. Only the
+/// first that applies is opened: a bad folder is an error, never a fallback.
 pub(crate) fn stages() -> Result<&'static StageDir, String> {
     static STAGES: OnceLock<Result<StageDir, String>> = OnceLock::new();
     STAGES
@@ -37,6 +63,10 @@ pub(crate) fn stages() -> Result<&'static StageDir, String> {
             let dev = hd_stages::DEV_STAGES_DIR.map(PathBuf::from);
             let dev_remedy = "in a checkout, run: bash scripts/build-stages.sh (or set HD_STAGES)";
             let (root, remedy, versioned) = match found {
+                // A local `cargo build --release -p hd-lang` inside a checkout
+                // has no `lib/stages` beside it until packed; use `target/stages`
+                // while the binary still lives under `target/`, but refuse once
+                // copied away so a standalone `hd` never leaks a checkout path.
                 Some((beside, _, true))
                     if CARGO_INSTALLED.get().is_none()
                         && !beside.is_dir()
@@ -66,10 +96,12 @@ fn in_checkout_target(dev_stages: &Path) -> bool {
     canon(&exe).starts_with(canon(target))
 }
 
+/// The manifest's xxh3-128 digest of `program`. cost: O(log N) over manifest entries.
 pub(crate) fn stage_hash(program: Program) -> Result<Hash128, String> {
     stages()?.hash(program)
 }
 
+/// Has the driver run the stages.
 pub(crate) fn install() -> Result<(), String> {
     hd_base::syntax::install_lexer(hd_base::syntax::Lexer {
         modules: |job, ask| TEXTS.modules(job, ask),
@@ -91,35 +123,54 @@ pub(crate) fn install() -> Result<(), String> {
     hd_driver::selfhost::install(runner, key, &keys)
 }
 
-#[cfg(feature = "wasmtime")]
+/// A program's machine code, or, on Node, its immutable hash-named `.wasm` copy.
 pub(crate) struct Image {
+    #[cfg_attr(not(feature = "wasmtime"), allow(dead_code))]
     pub(crate) hash: Hash128,
     key: Hash128,
     path: PathBuf,
     program: Program,
+    /// Makes the image of the verified Wasm module.
     make: Make,
 }
 
-#[cfg(feature = "wasmtime")]
+/// Makes the image of a module, of a key.
 type Make = fn(&[u8], Hash128) -> Result<Vec<u8>, String>;
 
-#[cfg(feature = "wasmtime")]
 impl Image {
+    /// The image's file, made now if the cache does not hold it.
+    ///
+    /// cost: one look at the release's file, and one at the cache's where that
+    /// is missing; the native compile, about 4 CPU seconds for the code stage,
+    /// runs once per module and cache, and never where a release holds the
+    /// image. On Node, one verified copy to the hash-named file once per module
+    /// and cache.
     pub(crate) fn file(&self) -> Result<PathBuf, String> {
         let dir = stages()?;
-        if let Some(shipped) = shipped(dir.root(), self.key, &self.path) {
+        if !crate::engine::STAGES_ON_NODE
+            && let Some(shipped) = shipped(dir.root(), self.key, &self.path)
+        {
             return Ok(shipped);
         }
         published(dir, self.program, self.make, self.key, &self.path)
     }
 }
 
-#[cfg(feature = "wasmtime")]
+/// The image of key `key` that the release's folder `dir` holds under the
+/// name that `path` has in the cache. One that this machine cannot run has
+/// another key (`hd_run_wasmtime::stage_key`), so it is not found.
 fn shipped(dir: &Path, key: Hash128, path: &Path) -> Option<PathBuf> {
     let file = dir.join(path.file_name()?);
     crate::engine::has_stage_image(&file, key).then_some(file)
 }
 
+/// `hd --stage-images DIR`: copies the runtime `.wasm` modules and a versioned
+/// `hd-stages.manifest` to `dir`, and writes the image of each program of
+/// [`Program::RUN`] that this `hd` does not hold as its own machine code, for
+/// a release to hold as `lib/stages/`. A build that is not optimized holds none.
+///
+/// cost: a copy of the 9 runtime `.wasm` files plus a native compile of each
+/// module not held by `hd_native`, on `cli.jobs` threads, about 5 CPU seconds.
 #[cfg(feature = "wasmtime")]
 pub(crate) fn ship(dir: &Path) -> Result<(), String> {
     stages()?.copy_to(dir, &Program::RUN, env!("CARGO_PKG_VERSION"))?;
@@ -134,26 +185,39 @@ pub(crate) fn ship(dir: &Path) -> Result<(), String> {
     hd_stages_wasmtime::write_images(&dest, dir, images, crate::default_jobs()).map(|_| ())
 }
 
+/// cost: one manifest lookup, and the stage's image made once per module.
 fn load_tool(program: Program, unusable: fn(&str)) -> Result<Box<dyn Front>, String> {
     crate::engine::stage_runner(&[program], unusable)?.tool(program)
 }
 
+/// Starts the program that words a command's report. Without a Node to run
+/// it on the command goes on.
 pub(crate) fn start_reporter() -> Result<Box<dyn Front>, String> {
     load_tool(Program::Diag, |_| ())
 }
+
+/// Starts the host bindings' generators (`selfhost/src/host_abi`).
 #[cfg(not(feature = "wasmtime"))]
 pub(crate) fn start_host_abi() -> Result<HostAbi, String> {
     load_tool(Program::HostAbi, exit_unusable).map(HostAbi::new)
 }
+
+/// Starts the engine of durable runs (`selfhost/src/durable`).
 pub(crate) fn start_durable() -> Result<Box<dyn Front>, String> {
     load_tool(Program::Durable, exit_unusable)
 }
+
+/// Starts the stage that keeps the compile cache (`crate::kept`).
 pub(crate) fn start_cache() -> Result<Box<dyn Front>, String> {
     load_tool(Program::Cache, |_| ())
 }
+
+/// The lexer of texts outside a file's parse. The first such text starts it.
 static TEXTS: hd_stages::Texts = hd_stages::Texts::new(|| load_tool(Program::Lex, exit_unusable));
 
-#[cfg(feature = "wasmtime")]
+/// The image of `program` in this `hd`, which its first use makes.
+///
+/// cost: one manifest lookup (`O(log N)`).
 pub(crate) fn stage_image(program: Program) -> Result<Image, String> {
     Ok(image_by(
         program,
@@ -163,9 +227,14 @@ pub(crate) fn stage_image(program: Program) -> Result<Image, String> {
     ))
 }
 
-#[cfg(feature = "wasmtime")]
+/// The image that `make` makes of `program`, of manifest digest `hash`, on the
+/// engine of key `engine`.
 fn image_by(program: Program, hash: Hash128, engine: Hash128, make: Make) -> Image {
-    let (key, file) = program.image_key(engine, hash);
+    let (key, file) = if crate::engine::STAGES_ON_NODE {
+        (hash, program.wasm_file(hash))
+    } else {
+        program.image_key(engine, hash)
+    };
     Image {
         hash,
         key,
@@ -175,14 +244,25 @@ fn image_by(program: Program, hash: Hash128, engine: Hash128, make: Make) -> Ima
     }
 }
 
+/// Whether this process writes no image in the cache ([`keep_apart`]).
 static APART: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Has this process keep the images that it makes for itself alone, before it
+/// runs a command that empties the cache: they would be there again after it
+/// (`cli.clean.cache.output`).
 pub(crate) fn keep_apart() {
     APART.store(true, std::sync::atomic::Ordering::Relaxed);
 }
+
 fn apart() -> bool {
     APART.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// The file of the program `hd`'s image, which its first use makes.
+///
+/// cost: one manifest lookup; the native compile once per module and cache, or
+/// none in a release. Under [`keep_apart`], a copy of the cache's image, since
+/// Windows removes no file that runs, or the compile when there is none.
 #[cfg(feature = "wasmtime")]
 pub(crate) fn program_image() -> Result<PathBuf, String> {
     let own = image_by(
@@ -203,6 +283,8 @@ pub(crate) fn program_image() -> Result<PathBuf, String> {
     Ok(copy)
 }
 
+/// The JavaScript glue of the program `hd`'s host traits, which the images'
+/// folder keeps: a program writes it.
 #[cfg(not(feature = "wasmtime"))]
 pub(crate) fn program_glue() -> Result<String, String> {
     let dir = stages()?;
@@ -221,7 +303,10 @@ pub(crate) fn program_glue() -> Result<String, String> {
     Ok(glue)
 }
 
-#[cfg(feature = "wasmtime")]
+/// The file of the image of `program`, of key `key`: `path`, or a file of this
+/// process alone when that cannot be written. `make` makes it now when there
+/// is none (reading and verifying `program`'s `.wasm` from `stages`), and then
+/// the old ones of its folder go ([`remove_unused`]).
 fn published(
     stages: &StageDir,
     program: Program,
@@ -232,6 +317,8 @@ fn published(
     if let Some(kept) = kept_image(key, path) {
         return Ok(kept);
     }
+    // Runs that need it together make it once: each waits for the first,
+    // whose lock ends with it. Without a lock each makes its own.
     let first = path
         .parent()
         .filter(|_| !apart())
@@ -249,13 +336,21 @@ fn published(
     Ok(dir.join(name))
 }
 
+/// How long an image stays after its last use, and how old the time of that
+/// use may be on it: as Go's build cache trims itself, so that a warm run
+/// writes nothing.
 const KEPT: Duration = Duration::from_hours(5 * 24);
 const MARKED: Duration = Duration::from_hours(1);
 
+/// How long ago the file at `path` was last written or marked; `None` when
+/// it is not there, or its time is to come.
 fn unused_for(path: &Path) -> Option<Duration> {
     path.metadata().ok()?.modified().ok()?.elapsed().ok()
 }
 
+/// Gives the image at `path` the time of this use.
+///
+/// cost: one look at the file, and one write of its time an hour.
 fn mark_used(path: &Path) {
     if unused_for(path).is_some_and(|time| time > MARKED)
         && let Ok(file) = std::fs::File::options().append(true).open(path)
@@ -264,6 +359,11 @@ fn mark_used(path: &Path) {
     }
 }
 
+/// Removes the images and their lock files in `dir` that no `hd` has used for
+/// [`KEPT`]: each `hd` and each edit of a stage makes images of its own. One
+/// that is in use on Windows stays.
+///
+/// cost: one look at each file of the folder, when an image is made.
 fn remove_unused(dir: &Path) {
     for path in std::fs::read_dir(dir)
         .into_iter()
@@ -273,7 +373,7 @@ fn remove_unused(dir: &Path) {
     {
         if path
             .extension()
-            .is_some_and(|e| e == "cwasm" || e == "lock" || e == "mjs")
+            .is_some_and(|e| e == "cwasm" || e == "wasm" || e == "lock" || e == "mjs")
             && unused_for(&path).is_some_and(|time| time > KEPT)
         {
             let _ = std::fs::remove_file(&path);
@@ -281,7 +381,8 @@ fn remove_unused(dir: &Path) {
     }
 }
 
-#[cfg(feature = "wasmtime")]
+/// The image of key `key` that `path` in the cache holds, or this process's
+/// own folder.
 fn kept_image(key: Hash128, path: &Path) -> Option<PathBuf> {
     let own = UNCACHED.get().and_then(Option::as_ref);
     let kept = std::iter::once(path.to_owned())
@@ -291,6 +392,13 @@ fn kept_image(key: Hash128, path: &Path) -> Option<PathBuf> {
     Some(kept)
 }
 
+/// Has `write` put a file in the cache's folder of images, or when it cannot,
+/// or may not ([`keep_apart`]), in this process's own, and gives the folder
+/// that took it. The command warns once when it cannot, as when it cannot
+/// store a compiled entry (`crates/hd_cache/DESIGN.md` §5.4).
+///
+/// cost: a cache that takes no file costs one failed write per image, and
+/// each command makes its images again.
 pub(crate) fn keep(write: impl Fn(&Path) -> Result<(), String>) -> Result<PathBuf, String> {
     let put = |dir: &Path| {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
@@ -310,6 +418,9 @@ pub(crate) fn keep(write: impl Fn(&Path) -> Result<(), String>) -> Result<PathBu
     Ok(own.to_owned())
 }
 
+/// This process's own directory for images, below the system's temporary
+/// one, which no other user may write, since an image is code; `None` when
+/// that cannot be made either.
 static UNCACHED: OnceLock<Option<PathBuf>> = OnceLock::new();
 
 fn uncached_images() -> Option<&'static Path> {
@@ -325,17 +436,21 @@ fn uncached_images() -> Option<&'static Path> {
                 std::os::unix::fs::DirBuilderExt::mode(&mut make, 0o700);
                 make
             };
+            // Fails when something is there already.
             make.create(&dir).ok().map(|()| dir)
         })
         .as_deref()
 }
 
+/// Removes the images this process kept for itself, at its end.
 pub(crate) fn finish() {
     if let Some(Some(dir)) = UNCACHED.get() {
         let _ = hd_project::deps::cache::remove_tree(dir);
     }
 }
 
+/// Below the cache's native code, which `hd clean --cache` removes
+/// (`cli.clean.cache.owned-entries`).
 fn images_dir() -> PathBuf {
     crate::cache_root().join("native").join("stages")
 }
@@ -345,6 +460,8 @@ mod tests {
     use super::*;
     use hd_base::SliceSort as _;
 
+    /// A release's image is run where it is, if it is of the key that this
+    /// `hd` and this machine need, and is not marked.
     #[cfg(feature = "wasmtime")]
     #[test]
     fn a_release_holds_images() -> Result<(), String> {
@@ -363,6 +480,9 @@ mod tests {
         Ok(())
     }
 
+    /// Every program that a command may run is in a release, as an image or in
+    /// `hd` as its own machine code. None is that only tests or the website's
+    /// compiler run.
     #[cfg(feature = "wasmtime")]
     #[test]
     fn a_release_holds_every_programs_image() {
@@ -384,6 +504,46 @@ mod tests {
         }
     }
 
+    /// On Node, `published` copies the verified `.wasm` to an immutable
+    /// hash-named file in the images folder; replacing the source stage file
+    /// afterwards never makes Node run the replacement.
+    #[cfg(not(feature = "wasmtime"))]
+    #[test]
+    fn a_replaced_node_stage_file_does_not_run() -> Result<(), String> {
+        use hd_driver::selfhost::StageRunner as _;
+        let root = std::env::temp_dir();
+        let dir = hd_testkit::Scratch::new(&root.to_string_lossy(), "hd-node-stage-copy");
+        let stages = dir.join("stages");
+        StageDir::dev()?.copy_to(&stages, &[Program::Lex], "")?;
+        let opened = StageDir::open(&stages, None, "test")?;
+        let hash = opened.hash(Program::Lex)?;
+        let path = images_dir().join(Program::Lex.wasm_file(hash));
+        let copied = published(
+            &opened,
+            Program::Lex,
+            crate::engine::stage_image,
+            hash,
+            &path,
+        )?;
+        assert_ne!(copied, stages.join("lex.wasm"));
+        // Replace the original stage file after verification and before Node opens it.
+        std::fs::write(stages.join("lex.wasm"), b"corrupted").map_err(|e| e.to_string())?;
+        let host = keep(hd_stages::node::keep_host)?;
+        let runner = hd_stages::node::NodeStages::new(
+            &[(Program::Lex, copied.as_path())],
+            &host,
+            crate::node::node_program(),
+            |_| (),
+        );
+        let mut job = vec![0u8; 16];
+        job.push(b'r');
+        let [answer, ..] = runner.tool(Program::Lex)?.run(job, &mut |_| Vec::new())?;
+        assert!(answer.is_some());
+        Ok(())
+    }
+
+    /// An image goes five days after its last use, and a use marks it at most
+    /// once an hour; other files stay.
     #[test]
     fn an_image_that_nothing_uses_goes() -> std::io::Result<()> {
         let root = std::env::temp_dir();
@@ -391,6 +551,7 @@ mod tests {
         let hours_ago = |hours| std::time::SystemTime::now() - Duration::from_hours(hours);
         for (name, hours) in [
             ("old.cwasm", 121),
+            ("old.wasm", 121),
             ("old.lock", 121),
             ("old.mjs", 121),
             ("used.cwasm", 121),
@@ -401,6 +562,7 @@ mod tests {
         }
         mark_used(&dir.join("used.cwasm"));
         remove_unused(&dir);
+        // cost: the test's own seven files.
         let mut left: Vec<_> = std::fs::read_dir(&dir)?
             .map(|e| e.map(|e| e.file_name().to_string_lossy().into_owned()))
             .collect::<Result<_, _>>()?;

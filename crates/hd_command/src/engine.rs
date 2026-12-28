@@ -125,22 +125,32 @@ pub(crate) fn run(
 pub(crate) fn native_key(epochs: bool) -> Result<hd_base::Hash128, String> {
     wasmtime::native_key(epochs)
 }
+/// Whether ported stages run in a Node process: this build has no
+/// Wasmtime. Their images are then immutable hash-named copies of their
+/// verified Wasm modules in the images folder.
+pub(crate) const STAGES_ON_NODE: bool = NO_WASMTIME.is_some();
+
 /// Why this build runs nothing on Wasmtime, if so.
 pub(crate) const NO_WASMTIME: Option<&str> = wasmtime::UNAVAILABLE;
 
-/// The runner of the ported stages' programs. On Node they run directly from
-/// `StageDir`; on Wasmtime they compile lazily to cached `.cwasm` images.
+/// The runner of the ported stages' programs. On Node each verified module is
+/// copied once to an immutable hash-named file in the images folder (where the
+/// Node host's modules go too), so a concurrent `scripts/build-stages.sh`
+/// never swaps a stage after verification. `unusable` hears why there is no
+/// Node to run them on, or no image of one.
 pub(crate) fn stage_runner(
     programs: &[hd_stages::Program],
     unusable: fn(&str),
 ) -> Result<std::sync::Arc<dyn hd_driver::selfhost::StageRunner>, String> {
+    let images = programs
+        .iter()
+        .map(|&p| Ok((p, crate::selfhost::stage_image(p)?)))
+        .collect::<Result<Vec<_>, String>>()?;
     #[cfg(not(feature = "wasmtime"))]
     {
-        let dir = crate::selfhost::stages()?;
-        let mut files = Vec::with_capacity(programs.len());
-        for &program in programs {
-            let _ = dir.read(program)?;
-            files.push((program, dir.path(program)));
+        let mut files = Vec::with_capacity(images.len());
+        for (program, image) in &images {
+            files.push((*program, image.file()?));
         }
         let stages: Vec<_> = files.iter().map(|(p, file)| (*p, &**file)).collect();
         let host = crate::selfhost::keep(hd_stages::node::keep_host)?;
@@ -152,25 +162,29 @@ pub(crate) fn stage_runner(
         )))
     }
     #[cfg(feature = "wasmtime")]
-    {
-        let images = programs
-            .iter()
-            .map(|&p| Ok((p, crate::selfhost::stage_image(p)?)))
-            .collect::<Result<Vec<_>, String>>()?;
-        Ok(wasmtime::stage_runner(images, unusable))
-    }
+    Ok(wasmtime::stage_runner(images, unusable))
 }
 
 /// The key of what makes a stage's image from its Wasm.
-#[cfg(feature = "wasmtime")]
+#[cfg_attr(not(feature = "wasmtime"), allow(clippy::unnecessary_wraps))]
 pub(crate) fn stage_image_key() -> Result<hd_base::Hash128, String> {
+    #[cfg(not(feature = "wasmtime"))]
+    return Ok(hd_base::hash128(b"stage-wasm-v1"));
+    #[cfg(feature = "wasmtime")]
     wasmtime::stage_key(hd_base::work::on())
 }
 
 /// The image of a stage's module, of key `key`: under `HD_WORK`, one whose
-/// code counts the instructions it runs. cost: one native compile.
-#[cfg(feature = "wasmtime")]
+/// code counts the instructions it runs. cost: one native compile,
+/// or on Node one copy.
+#[cfg_attr(not(feature = "wasmtime"), allow(clippy::unnecessary_wraps))]
 pub(crate) fn stage_image(wasm: &[u8], key: hd_base::Hash128) -> Result<Vec<u8>, String> {
+    #[cfg(not(feature = "wasmtime"))]
+    {
+        let _ = key;
+        Ok(wasm.to_vec())
+    }
+    #[cfg(feature = "wasmtime")]
     wasmtime::precompile_stage(wasm, hd_base::work::on())
         .and_then(|native| hd_run::artifact::encode(native, wasm, key))
 }
@@ -189,9 +203,16 @@ pub(crate) fn program_key() -> Result<hd_base::Hash128, String> {
     wasmtime::stage_key(false)
 }
 
-/// Whether `path`, which its key names, is the whole image of `key`.
-#[cfg(feature = "wasmtime")]
+/// Whether `path`, which its key names, is the whole image of `key`. On Node a
+/// module has no key inside: it is written elsewhere and renamed atomically,
+/// so one that is there under its hash-named path is whole.
 pub(crate) fn has_stage_image(path: &Path, key: hd_base::Hash128) -> bool {
+    #[cfg(not(feature = "wasmtime"))]
+    {
+        let _ = key;
+        path.is_file()
+    }
+    #[cfg(feature = "wasmtime")]
     hd_run::artifact::Native::open(path).is_ok_and(|image| image.key == key)
 }
 
