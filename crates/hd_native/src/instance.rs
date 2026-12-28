@@ -30,14 +30,22 @@ type Switch = Suspend<Turn, (), Result<(), String>>;
 /// (`hd_run_wasmtime`'s `engine.rs`).
 const STACK: usize = (16 << 20) + (32 << 20);
 
+/// What a memory gets from the system at once, and where it starts: a huge
+/// page of x86-64 and of ARM64 with pages of 4 KB. Three quarters of the page
+/// faults of a build were those of the stages' heaps, a fault for each 4 KB.
+/// So an access past the memory's end and in its last step is not caught, but
+/// it reaches nothing else.
+const STEP: usize = 2 << 20;
+
 /// The bytes that an address and its offset reach, each below 4 GB, and a
-/// page more for the last access's own bytes.
-const REACH: usize = (8 << 30) + (64 << 10);
+/// step more for the last access's own bytes.
+const REACH: usize = (8 << 30) + STEP;
 
 /// The room before the heap, which the stage's context ends (`rt::Stage`).
 const FRONT: usize = 64 << 10;
 
-const RESERVED: usize = FRONT + 2 * REACH;
+/// The front, up to where a step starts, and both memories.
+const RESERVED: usize = FRONT + STEP + 2 * REACH;
 
 /// The memories behind one reservation: the context, the heap, then the
 /// buffer.
@@ -52,22 +60,25 @@ impl Reserved {
         Ok(Reserved(base))
     }
 
+    /// The heap, at the first step after the front.
     fn heap(&self) -> *mut u8 {
-        // SAFETY: the reservation holds the front and both memories.
-        unsafe { self.0.add(FRONT) }
+        let front = self.0.wrapping_add(FRONT);
+        front.wrapping_add(front.addr().wrapping_neg() % STEP)
     }
 
     fn exchange(&self) -> *mut u8 {
-        // SAFETY: as above.
-        unsafe { self.0.add(FRONT + REACH) }
+        // SAFETY: the reservation holds the front and both memories.
+        unsafe { self.heap().add(REACH) }
     }
 
     /// The zeroed memory of a stage's context, of `size` bytes, or none when
     /// the system has none.
     fn context(&self, size: usize) -> Option<*mut Base> {
         assert!(size <= FRONT, "a stage's context has no room");
+        // SAFETY: the front ends where the heap starts.
+        let front = unsafe { self.heap().sub(FRONT) };
         // SAFETY: it is in the front.
-        commit(self.0, FRONT).then(|| unsafe { self.heap().sub(size) }.cast())
+        commit(front, FRONT).then(|| unsafe { self.heap().sub(size) }.cast())
     }
 }
 
@@ -204,7 +215,7 @@ fn run(
     // SAFETY: the context's globals are numbers, and its first part is written
     // before anything reads it. `calls` and `memory` outlive the stage's run
     // below, which alone uses the pointers. The reservation covers
-    // every address that a load or a store makes, and `commit` the pages it
+    // every address that a load or a store makes, and `extend` the pages it
     // may use.
     unsafe {
         c.write(Base {
@@ -212,14 +223,18 @@ fn run(
             exchange: memory.exchange(),
             pages: stage.pages,
             host: &raw mut calls,
-            commit,
+            commit: extend,
             error: String::new(),
         });
         for (base, pages) in [heap, memory.exchange()].into_iter().zip(stage.pages) {
-            if !commit(base, (pages as usize) << 16) {
+            if !extend(base, (pages as usize) << 16) {
                 return Err(format!("no memory for the `{}` stage", stage.name));
             }
         }
+        // A short job fills little of what the heap starts with, and a longer
+        // one all that it grows by.
+        let start = ((stage.pages[0] as usize) << 16).next_multiple_of(STEP);
+        huge(heap.add(start), REACH - start);
         for (at, bytes) in stage.data {
             let to = heap.add(*at as usize);
             to.copy_from_nonoverlapping(bytes.as_ptr(), bytes.len());
@@ -266,6 +281,28 @@ fn reserve(length: usize) -> Option<*mut u8> {
         .ok()
         .map(<*mut _>::cast)
 }
+
+/// Makes the `length` bytes of a memory at its end `at` usable, and the rest of
+/// the step that they end in: those before `at` in its step are.
+///
+/// cost: a system call for each step that a memory reaches, not for each growth.
+fn extend(at: *mut u8, length: usize) -> bool {
+    let from = at.addr().next_multiple_of(STEP);
+    let to = (at.addr() + length).next_multiple_of(STEP);
+    from == to || commit(at.with_addr(from), to - from)
+}
+
+/// Asks for huge pages where a memory has a whole step. A system without them
+/// gives small ones, so the answer does not matter.
+#[cfg(target_os = "linux")]
+fn huge(at: *mut u8, length: usize) {
+    use rustix::mm::{Advice, madvise};
+    // SAFETY: the addresses are the instance's own, and what they hold stays.
+    let _ = unsafe { madvise(at.cast(), length, Advice::LinuxHugepage) };
+}
+
+#[cfg(not(target_os = "linux"))]
+fn huge(_: *mut u8, _: usize) {}
 
 #[cfg(unix)]
 fn commit(at: *mut u8, length: usize) -> bool {

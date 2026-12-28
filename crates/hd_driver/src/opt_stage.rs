@@ -72,6 +72,17 @@ pub(crate) struct Instances {
     pub(super) walkers: Mutex<Vec<Instance>>,
 }
 
+impl Instances {
+    /// Ends them all, once the program is collected: the instance that did it
+    /// holds what it read of every body, and the link starts others.
+    pub(super) fn end(&self) {
+        for instances in [&self.idle, &self.walkers] {
+            let ended = std::mem::take(&mut *super::lock(instances));
+            drop(ended);
+        }
+    }
+}
+
 pub(super) struct Instance {
     stage: Box<dyn Front>,
     told: Told,

@@ -91,6 +91,7 @@ pub mod testing;
 mod texts;
 pub mod tir;
 mod tir_view;
+mod unit_bytes;
 mod unit_stage;
 pub use stdlib::StandardLibrary;
 mod unit_decls;
@@ -2729,6 +2730,7 @@ impl Run<'_> {
             self.part("PackageResult", || self.package_result())?
                 .then_some(())?;
             self.part("Collect", || self.collect())?.then_some(())?;
+            self.opt.end();
             self.part("Link", || self.link())
         })();
     }
@@ -3343,6 +3345,8 @@ impl Run<'_> {
         {
             return false;
         }
+        // There is a program to build, and no more to check.
+        self.files.stages.end();
         let Some(p) = self.program() else {
             self.stage::<()>(
                 Stage::Collect,
