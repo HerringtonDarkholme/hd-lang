@@ -1,0 +1,5 @@
+# @dump: wat
+# @build: dev | wasmtime
+# A module of declarations builds, and lists nothing as skipped.
+struct Point:
+    x: i32

@@ -1,5 +1,0 @@
-use std.testing.{it as case}
-
-tests:
-    case("holds"):
-        assert(true)

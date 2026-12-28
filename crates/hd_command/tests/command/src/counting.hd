@@ -1,0 +1,135 @@
+## How often a program that `hd` built runs a part of itself: the module with a
+## counter of its own, and a run of that. Unlike a time, the count depends on
+## neither the machine nor the compiler's build.
+use pkg.wasm.{imports, instruction, named_functions, number, of, past, sections}
+use pkg.{Place, checkout, exits}
+use std.collections.Set
+use std.fs.{FsRead, FsWrite, canonicalize, write_bytes}
+use std.host.Env
+use std.process.Process
+use std.testing.{assert, assert_equal}
+
+## What to count in the functions that a name selects.
+@derive(Eq)
+pub enum Sites:
+    ## Each turn of each loop.
+    Loops
+    ## Each call.
+    Calls
+
+# The bytes of the number `value`, the lowest seven bits first.
+fn leb(value: usize) -> List[u8]:
+    let mut bytes: List[u8] = []
+    let rest = value
+    while rest >= 128:
+        bytes.push(u8(rest % 128 + 128))
+        rest /= 128
+    bytes.push(u8(rest))
+    bytes
+
+# A section of a list, `bytes`, with the item `item` after the others.
+fn longer(bytes: &List[u8], item: List[u8]) -> List[u8]:
+    let (count, first) = number(bytes, 0)
+    [leb(count + 1)..., bytes.slice(first, bytes.len())..., item...]
+
+## `wasm` with one more variable, a mutable `i64` that it exports as `counted`,
+## to which each of the `sites` in a function that `chosen` names adds 1. The
+## bodies of the other functions and every number stay as they were: the variable
+## takes the next one after the imported and the defined ones.
+##
+## cost: linear in the module.
+pub fn counting(wasm: &List[u8], sites: Sites, chosen: fn(string) -> bool) -> List[u8]:
+    taken := imports(wasm)
+    functions := taken.filter(fn(import): import._2 == 0).len()
+    let mut names: Set[usize] = Set::new()
+    for (index, name) in named_functions(wasm):
+        if index >= functions && chosen(name):
+            _ := names.insert(index - functions)
+    variables := of(wasm, 6).unwrap_or([0])
+    counter := leb(taken.filter(fn(import): import._2 == 3).len() + number(&variables, 0)._0)
+    # global.get, i64.const 1, i64.add, global.set.
+    more := [0x23, counter.clone()..., 0x42, 1, 0x7C, 0x24, counter.clone()...]
+    let (code, found) = opened(&of(wasm, 10).expect("code"), &names, sites, &more)
+    assert(found > 0, "nothing to count")
+    let mut all = wasm.slice(0, 8)
+    # A module without variables gets the section in its place.
+    let placed = false
+    for section in sections(wasm):
+        if section.id == 6 || !placed && section.id >= 7 && section.id <= 11:
+            placed = true
+            # An i64 that changes and starts at 0.
+            put(&mut all, 6, longer(&variables, [0x7E, 1, 0x42, 0, 0x0B]))
+        match section.id:
+            6 => pass
+            7 =>
+                name := "counted".to_utf8()
+                item := [u8(name.len()), name..., 3, counter.clone()...]
+                put(&mut all, 7, longer(&section.bytes, item))
+            10 => put(&mut all, 10, code.clone())
+            _ => put(&mut all, section.id, section.bytes)
+    all
+
+fn put(all: &mut List[u8], id: u8, bytes: List[u8]) -> void:
+    all.push(id)
+    all.extend(leb(bytes.len()))
+    all.extend(bytes)
+
+# The code section `bytes` with `more` at each of the `sites` in the functions
+# `names`, and how many those are.
+fn opened(bytes: &List[u8], names: &Set[usize], sites: Sites, more: &List[u8]) -> (List[u8], usize):
+    let (count, first) = number(bytes, 0)
+    let mut all = leb(count)
+    let found: usize = 0
+    let next = first
+    for k in 0..count:
+        let (len, start) = number(bytes, next)
+        next = start + len
+        if !names.contains(&k):
+            all.extend(leb(len))
+            all.extend(bytes.slice(start, next))
+            continue
+        let (groups, locals) = number(bytes, start)
+        let at = locals
+        for _ in 0..groups:
+            at = past(bytes, at) + 1
+        let mut body: List[u8] = []
+        let from = start
+        if sites == .Calls:
+            body.extend(bytes.slice(from, at))
+            body.extend(more.clone())
+            from = at
+            found += 1
+        while at < next:
+            let (op, end) = instruction(bytes, at)
+            at = end
+            if op.code == 0x03 && sites == .Loops:
+                body.extend(bytes.slice(from, at))
+                body.extend(more.clone())
+                from = at
+                found += 1
+        body.extend(bytes.slice(from, next))
+        all.extend(leb(body.len()))
+        all.extend(body)
+    (all, found)
+
+## Builds the package `at` for Node and runs it with the `sites` of the functions
+## that `chosen` names counted: what it prints, and the count.
+pub fn count!(
+    at: &Place,
+    module: string,
+    sites: Sites,
+    chosen: fn(string) -> bool,
+) -> (string, u64) $ Env + FsRead + FsWrite + Process:
+    exits(&at.hd!(["build", "--engine", "node"]), 0)
+    counted := at.root.join("counted.wasm")
+    write_bytes!(counted, counting(&at.bytes!(module), sites, chosen)).expect("a module")
+    host := canonicalize!(checkout!().join("host/core.ts")).expect("the host").to_string()
+    script := canonicalize!(
+        checkout!().join("crates/hd_command/tests/command/programs/counted.mjs"),
+    )
+        .expect("the script")
+        .to_string()
+    ran := at.through!("node", [script, host, counted.to_string()]).run!().expect("node")
+    assert_equal((ran.status, ran.stderr), (0, ""))
+    let (total, printed) = ran.stdout.split_once("\n").expect("a count")
+    (printed, total.parse::[u64]().expect(total))

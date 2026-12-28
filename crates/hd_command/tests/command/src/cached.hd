@@ -66,10 +66,11 @@ pub fn packs!(cache: Path) -> Result[List[(string, u64)], FsError] $ FsRead:
     .Ok(found)
 
 ## The kinds of an entry, as `EntryKind` of `crates/hd_cache/src/store.rs`
-## numbers them: the bodies of a module, the records of a
-## run, a module's findings, and its index of references.
+## numbers them: the bodies of a module, the records of a run, a linked program,
+## a module's findings, and its index of references.
 pub let CHECK: u16 = 1
 pub let DEPFILES: u16 = 3
+pub let LINK: u16 = 5
 pub let LINT: u16 = 7
 pub let USES: u16 = 10
 
@@ -119,14 +120,32 @@ pub struct Kept:
     pub packs: Set[string] = Set::new()
 
 impl Kept:
+    ## No entry, and the packs that `cache` has now as read.
+    pub fn after!(cache: Path) -> Kept $ FsRead:
+        packs := packs!(cache).expect("a cache").into_iter().map(fn(pack): pack._0)
+        Kept { packs: packs.collect() }
+
     ## Reads the entries of the kind `kind` that commands left in `cache` since
     ## the last time.
     ##
+    ## A command of another test may join packs of a shared cache at any time, so a
+    ## pack that is gone by now has its entries in one that the next listing has.
+    ##
     ## cost: one read of each new pack.
     pub fn take!(&mut self, cache: Path, kind: u16) -> void $ FsRead:
-        for (pack, _) in packs!(cache).expect("a cache"):
-            if self.packs.insert(pack):
-                bytes := read_bytes!(objects(cache).join(pack)).expect(pack)
+        let joined = true
+        while joined:
+            joined = false
+            for (pack, _) in packs!(cache).expect("a cache"):
+                if self.packs.contains(&pack):
+                    continue
+                bytes := match read_bytes!(objects(cache).join(pack)):
+                    .Ok(bytes) => bytes
+                    .Err(.NotFound(_)) =>
+                        joined = true
+                        continue
+                    .Err(why) => panic("$pack: $why")
+                _ := self.packs.insert(pack)
                 for (at, end) in frames(&bytes, kind):
                     key := bytes.slice(at + 8, at + 24).map(fn(b): b.to_radix(16)).join(" ")
                     self.entries[key] = bytes.slice(at, end)
@@ -134,6 +153,33 @@ impl Kept:
     ## The packs that these entries are from, and no entry.
     pub fn emptied(&self) -> Kept:
         Kept { packs: self.packs.clone() }
+
+## The parts of an entry that [`Kept.take`] read.
+pub fn sections(entry: &List[u8]) -> List[List[u8]]:
+    let mut found: List[List[u8]] = []
+    for k in 0..number(entry, 56, 4):
+        at := number(entry, 64 + 16 * k + 8, 8)
+        found.push(entry.slice(at + 4, at + 4 + number(entry, at, 4)))
+    found
+
+# How a Wasm module starts.
+let MAGIC: List[u8] = [0, 0x61, 0x73, 0x6d]
+
+## The programs linked in `cache` since `seen` that name `package`, each as its
+## modules: more than one is a test program in chunks. The other entries of this
+## kind are what an engine made of a module, and the runs' own keys.
+pub fn linked!(seen: Kept, cache: Path, package: string) -> List[List[List[u8]]] $ FsRead:
+    let mut now = seen
+    now.take!(cache, LINK)
+    let mut programs: List[List[List[u8]]] = []
+    for (_, entry) in now.entries.iter():
+        parts := sections(entry)
+        # A test program that may be split says first how many cases each chunk has.
+        modules := parts.filter(fn(part): part.starts_with(&MAGIC))
+        whole := !modules.is_empty() && modules.len() + 1 >= parts.len()
+        if whole && string::from_utf8_lossy(modules[0].clone()).contains(package):
+            programs.push(modules)
+    programs
 
 ## The bytes of the compiled entries of `cache`: its packs, and the pages of
 ## its index. The locks and logs of writers are no entries.

@@ -11,12 +11,9 @@ use std.path.Path
 use std.process.{Process, Stdio}
 use std.task.join
 use std.testing.TestRunner
-use std.time.{Duration, minutes, ms, sleep}
+use std.time.minutes
 
 let FILES: string = "reuse_ifaces/"
-# Longer than the settle window of `selfhost/src/disk/stamp.hd`: a record says
-# which files were settled when its run read them, and two records are compared.
-let SETTLED: Duration = 2_200ms
 let CONSOLE: string = "\n[capabilities]\nConsole = true\n"
 
 # The interfaces and the header checks that `hd ARGS` made in `at`, by the names
@@ -193,7 +190,8 @@ it("shares the units of a dependency between the packages that use it", timeout=
     reported()
     all := consumers!()
     all.own_objects!()
-    sleep!(SETTLED)
+    # A record says which files had settled when its run read them.
+    all.settles!("beta/src/main.hd")
     let (first, _) = checks!(&all, "alpha", [])
     assert_equal(&first, &["UnitIface alpha.main", "UnitIface place", "UnitIface place.extra"])
     let mut kept = Kept {}
@@ -254,7 +252,8 @@ it("leaves the records that a check for each role leaves"):
     let mut theirs = Kept {}
     for text in [main, edited, main]:
         given.at.write!([("src/main.hd", text)])
-        sleep!(SETTLED)
+        # A record says which files had settled when its run read them.
+        given.at.settles!("src/main.hd")
         both := given.check_again!(["--tests"])
         library := apart.check_again!()
         assert_equal(both.reports, library.reports + apart.check_again!(["--tests"]).reports)

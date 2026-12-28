@@ -1,0 +1,3 @@
+tests:
+    it("compares"):
+        assert("a" == "b", reason="not equal")

@@ -1,0 +1,5 @@
+use pkg.b.{eat}
+
+pub fn bite[T](xs: List[T], depth: i32) -> i32:
+    if depth == 0: 0
+    else: eat([xs], depth - 1) + 1

@@ -1,0 +1,125 @@
+## What `hd test` builds of a package's test cases (`docs/compiler/engines-and-test-runner.md`
+## §19.1, §19.2): one program that a second run finds, whose size and entries
+## grow with the cases as little as they can. The cases that a build lists are
+## stage cases (`crates/hd_driver/tests/cases/test-plan/`).
+use pkg.cached.Kept
+use pkg.checked.{Package, package}
+use pkg.program
+use pkg.report.{counted, counter, names}
+use pkg.wasm.{each_op, exports, functions}
+use std.fs.{FsRead, FsWrite}
+use std.host.Env
+use std.process.Process
+use std.testing.TestRunner
+use std.time.minutes
+
+# What `hd test` did: the line of each case that it names, how many bodies it
+# checked, and how many programs it linked.
+fn tested!(
+    given: &Package,
+    engine: string = "wasmtime",
+) -> (List[string], u64, usize) $ Env + FsRead + FsWrite + Process:
+    trace := given.at.root.join("trace.json")
+    let (ran, work) = counted!(
+        &given.at,
+        ["test", "--engine", engine],
+        env=[("HD_TRACE", trace.to_string())],
+    )
+    assert(
+        ran.stdout.contains("\ntest result: ") || ran.stdout.starts_with("test result: "),
+        ran.stderr,
+    )
+    lines := ran.stdout.lines().filter(fn(line): line.contains(".hd:") && !line.starts_with(" "))
+    links := names!(trace).filter(fn(name): name == "link: program").len()
+    (lines.collect(), counter(work, "stage_bodies"), links)
+
+it("checks and links nothing again for the lines that a comment moves"):
+    math := program!("test_plan/math.hd")
+    given := package!([("math.hd", math), ("text.hd", program!("test_plan/text.hd"))])
+    first := [
+        "PANIC math.hd:4: adds",
+        "IGNORED math.hd:7: skips (slow)",
+        "PANIC math.hd:10: times out",
+        "PANIC text.hd:2: compares",
+    ]
+    let (cold, _, links) = tested!(&given)
+    assert_equal((&cold, links), (&first, 1))
+    assert_equal(tested!(&given), (first, 0, 0))
+    given.at.write!([("math.hd", math.replace("tests:\n", "# cases\n\ntests:\n    # first\n"))])
+    moved := [
+        "PANIC math.hd:7: adds",
+        "IGNORED math.hd:10: skips (slow)",
+        "PANIC math.hd:13: times out",
+        "PANIC text.hd:2: compares",
+    ]
+    assert_equal(tested!(&given), (moved, 0, 0))
+    # The case runs now, though no body changed: the program has a number for it
+    # (#316).
+    given.at.write!([("math.hd", math.replace(", ignore=\"slow\"", ""))])
+    runs := [
+        "PANIC math.hd:4: adds",
+        "PANIC math.hd:7: skips",
+        "PANIC math.hd:10: times out",
+        "PANIC text.hd:2: compares",
+    ]
+    assert_equal(tested!(&given), (runs, 4, 1))
+
+# A chunk costs more than it saves in a small suite; `test_cmd.hd` runs one that
+# is worth more than one.
+it("links a small suite as one program for Node"):
+    suite := "fn half(x: i32) -> i32: x / 2\n\ntests:\n"
+    cases := [for c in 0..20 => "    it(\"case $c\"):\n        assert_equal(half(+$c), +$c / 2)\n"]
+    given := package!([for m in 0..10 => ("m$m.hd", suite + cases.join(""))])
+    assert_equal(tested!(&given, "node")._2, 1)
+
+# `ARMS` of `selfhost/src/emit/rt/entry.hd`.
+let ARMS: usize = 256
+
+# The program of `cases` cases in one module and one in another: what it
+# exports, how many functions it defines, and the most arms that the
+# `br_table`s of one function have (#1902's generator).
+fn shape!(
+    cases: usize,
+) -> (List[string], usize, usize) $ Env + FsRead + FsWrite + Process + TestRunner:
+    text := [for k in 0..cases => "    it(\"case $k\"):\n        assert_equal(edit_me(+$k), +$k * 3 + 1)\n"]
+    given := package!(
+        [
+            ("src/main.hd", "fn edit_me(x: i32) -> i32: x * 3 + 1\n\ntests:\n${text.join("")}"),
+            ("src/text.hd", "tests:\n    it(\"compares\"):\n        assert(\"a\" == \"a\")\n"),
+        ],
+        name="cases-$cases",
+    )
+    seen := Kept::after!(given.at.cache)
+    ran := given.at.hd!(["test", "--engine", "wasmtime"])
+    assert_equal(
+        ran.stdout,
+        "test result: ok. ${cases + 1} passed; 0 failed; 0 ignored\n",
+        ran.stderr,
+    )
+    modules := given.linked!(seen)
+    assert_equal(modules.len(), 1)
+    wasm := &modules[0]
+    let mut arms = List::filled(functions(wasm), 0usize)
+    each_op(wasm, fn(k, op):
+        if op.code == 0x0E:
+            arms[k] += op.arg
+    )
+    (exports(wasm), functions(wasm), arms.iter().copied().max().unwrap_or(0))
+
+# An engine that builds the exports of each instance, and its functions, does
+# constant work for a case's exports: a test program exports two entries however
+# many cases it has, which dispatch by number, and each case adds one function,
+# its body (#1902). The dispatch splits into functions of at most `ARMS` arms,
+# so no function grows with the cases, in which an engine's optimizing compile
+# is superlinear (#2049).
+it("exports two entries and defines a function for each case", timeout=5minutes):
+    let (small, at_small, widest_small) = shape!(1_000)
+    let (large, at_large, widest_large) = shape!(10_000)
+    assert_equal(&small, &["hd.test", "hd.test.init"])
+    assert_equal(large, small)
+    assert_equal(
+        at_large - at_small,
+        9_000 + 10_000usize.div_ceil(ARMS) - 1_000usize.div_ceil(ARMS),
+    )
+    assert(widest_small > 0 && widest_small <= ARMS, "$widest_small arms at 1,000 cases")
+    assert(widest_large > 0 && widest_large <= ARMS, "$widest_large arms at 10,000 cases")

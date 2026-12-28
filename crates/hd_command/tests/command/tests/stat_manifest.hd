@@ -65,7 +65,7 @@ it("reads a module that an earlier input of the REPL left unread"):
             ("src/util.hd", "pub fn double(x: i32) -> i32:\n    x * +2\n"),
         ],
     )
-    sleep!(SETTLED)
+    shop.settles!("src/util.hd")
     inputs := ["bonus()", "use self.util.{double}", "double(bonus())"]
     # The second session starts from the record that the first left.
     for _ in 0..2:

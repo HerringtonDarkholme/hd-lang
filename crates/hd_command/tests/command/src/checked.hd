@@ -2,6 +2,7 @@
 ## checked, and the units whose interface or headers it made, as the jobs of its
 ## trace (`HD_TRACE`) and the summary of its report tell it. What it took from
 ## the cache is in none of them.
+use pkg.cached.{Kept, linked}
 use pkg.report.{events, name}
 use pkg.{Place, exits, place, reported}
 use std.collections.Set
@@ -61,14 +62,15 @@ pub fn package!(
 ) -> Package $ Env + FsRead + FsWrite + TestRunner:
     reported()
     at := place!(name, files)
-    # The folder of a test is its own, and so is a name made of its path.
-    own := at.root.to_string()
-        .lower()
-        .chars()
-        .filter(fn(c): c.is_ascii_alphanumeric())
-        .collect::[string]()
-    at.write!([("hd.toml", "[package]\nname = \"p$own\"\n$manifest")])
-    Package { at, root: "p$own" }
+    root := own_name(&at)
+    at.write!([("hd.toml", "[package]\nname = \"$root\"\n$manifest")])
+    Package { at, root }
+
+## A name for the package at `at` that no other test's has: the folder of a test
+## is its own, and so is a name made of its path.
+pub fn own_name(at: &Place) -> string:
+    path := at.root.to_string().lower()
+    "p${path.chars().filter(fn(c): c.is_ascii_alphanumeric()).collect::[string]()}"
 
 ## What the first check of a package of `files` reports, whose name nothing in
 ## the cache has. It says `ROOT` for the package.
@@ -87,9 +89,16 @@ impl Package:
     pub fn over(&self, cache: Path) -> Package:
         Package { at: Place { root: self.at.root, cache }, root: self.root }
 
-    ## The module that `hd build` left.
-    pub fn built!(&self) -> List[u8] $ FsRead:
-        self.at.bytes!("build/debug/${self.root}.wasm")
+    ## The one program of this package that has been linked since `seen` and names
+    ## `module`, a path below it: its modules.
+    pub fn linked!(&self, seen: Kept, module: string = "") -> List[List[u8]] $ FsRead:
+        let mut programs = linked!(seen, self.at.cache, self.root + module)
+        assert_equal(programs.len(), 1, "programs of ${self.root}")
+        programs.pop().unwrap()
+
+    ## The module that `hd build` left, or `hd build --release` in `release`.
+    pub fn built!(&self, folder: string = "debug") -> List[u8] $ FsRead:
+        self.at.bytes!("build/$folder/${self.root}.wasm")
 
     ## Runs `hd check ARGS` on `jobs` threads. The last check was one of the package as
     ## it was before its last edit: then only a module that is checked has a job.

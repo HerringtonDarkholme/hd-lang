@@ -1,0 +1,194 @@
+## The work of a map (#124, `docs/compiler/back-half.md` §13.12), counted in the
+## program that runs: keys chosen to collide take linear work, and a map with room
+## for what comes never grows. The order, removal, growth and cursors are stage
+## cases (`crates/hd_driver/tests/cases/map-run/`).
+use pkg.counting.{Sites, count}
+use pkg.{Place, place, prints, program}
+use std.fs.{FsRead, FsWrite}
+use std.host.Env
+use std.process.Process
+use std.testing.TestRunner
+use std.time.minutes
+
+# Runs `main` with the `sites` of the functions that `chosen` names counted: what
+# it prints, and the count.
+fn work!(
+    at: &Place,
+    main: string,
+    sites: Sites,
+    chosen: fn(string) -> bool,
+) -> (string, u64) $ Env + FsRead + FsWrite + Process:
+    at.write!([("src/main.hd", main)])
+    count!(at, "build/debug/shop.wasm", sites, chosen)
+
+fn shop!(name: string) -> Place $ FsWrite + TestRunner:
+    place!(name, [("hd.toml", prints("shop"))])
+
+# Whether `name` is a function of the item `item` that ends in `.grow`.
+fn grows(name: string, item: string) -> bool:
+    (
+        name.starts_with(item)
+        && name.rsplit_once("#").is_some_and(fn(parts): parts._0.ends_with(".grow"))
+    )
+
+# The least and most keys of a collision test, as powers of two: a linear map
+# does about 8 times the work for 8 times the keys, while one whose keys share a
+# probe sequence compares each key with the earlier ones, about 64 times the work.
+let FEW: usize = 9
+let MANY: usize = 12
+
+# Holds the work of a map in the program `main(bits)`, which prints what it says,
+# to 12 times as much for `2^MANY` keys as for `2^FEW`: the groups that a find
+# probes and the slots it tests, the entries that growth puts in again and the
+# groups that each one probes. The random seed of the run moves it by a few units.
+fn linear!(
+    name: string,
+    main: fn(usize) -> (string, string),
+) -> void $ Env + FsRead + FsWrite + Process + TestRunner:
+    at := shop!(name)
+    let mut counts: List[u64] = []
+    for bits in [FEW, MANY]:
+        let (text, says) = main(bits)
+        # One counter for every map, whatever its keys and values are.
+        let (out, loops) = work!(
+            &at,
+            text,
+            .Loops,
+            fn(name): name.starts_with("std/collections.map/")
+        )
+        assert_equal(out, says)
+        counts.push(loops)
+    # Every operation probes at least one group.
+    assert(counts[0] >= 1u64 << FEW, debug(&counts))
+    assert(counts[1] <= 12 * counts[0], debug(&counts))
+
+# Pairs of 6-letter blocks that lead from the same FNV-1a-32 state to the
+# same state.
+let FNV32_PAIRS: List[(string, string)] = [
+    ("etyryl", "mjidmt"),
+    ("ufefyz", "ibubif"),
+    ("olixgb", "gryfkj"),
+    ("gdcnyr", "shsbin"),
+    ("wjuped", "arsrez"),
+    ("encval", "qbsjqp"),
+    ("slinwp", "wjsbuf"),
+    ("ohapah", "slqlqt"),
+    ("apynmn", "yjityv"),
+    ("cncvaj", "wbsjqv"),
+    ("krsraz", "choder"),
+    ("ctchqd", "whstax"),
+    ("cvifmj", "wryzuv"),
+    ("wvyfyh", "cjibit"),
+    ("yrylsh", "mvihct"),
+    ("wvwbyv", "czgfij"),
+]
+
+# Pairs of 11-letter blocks that lead from the same FNV-1a-64 state to
+# the same state (found by Pollard's rho).
+let FNV64_PAIRS: List[(string, string)] = [
+    ("xLFsLJjiINP", "7Gg3RxEK0PE"),
+    ("JdU9jHX4TqJ", "OM0YyM0u85J"),
+    ("AugSUBgW75L", "cnjpGuWGzZD"),
+    ("m5sdyq21BBG", "_giiglMbqlL"),
+    ("4JKsnCMsoUG", "Gq8caPsJwuE"),
+    ("ggLC_EYaqEH", "1OD6Nfm_0eN"),
+    ("8m63a_auFPM", "wpZBVqlGciB"),
+    ("U5oBHizR2DJ", "d7xyPoQOXFI"),
+    ("NlD.hxb.YLB", "J.FHPO4huuF"),
+    ("rdo2YOCChAO", "jnkEdU0xbkA"),
+    ("SeahsXPklTG", ".RY30hrErLK"),
+    ("EXcYViwLM3N", "mk0qPgfDxJC"),
+    ("fONkr.v1G5E", "0Wh3F4JFuQH"),
+    ("qdyN48b8gHM", "UQManoGiTKL"),
+    ("waw.LRB_iqI", "A34Z3EbN1.F"),
+]
+
+# The program `name` over `pairs`, and the keys of the masks 0 and `2^bits - 1`:
+# a mask picks the second block of pair `b` when its bit `b` is set. Masks below
+# `2^bits` pick the first block of every later pair, so every key is as long as
+# the full set's and leads through the same states: the blocks collide only from
+# the state they were found for, which a key's length can set (`impl Hash for
+# string`).
+fn over(name: string, pairs: &List[(string, string)], bits: usize) -> string:
+    firsts := [for (first, _) in pairs => first].join("")
+    lasts := [for (b, pair) in pairs.iter().enumerate() => if b < bits: pair._1 else: pair._0]
+    name.replace("__PAIRS__", "[${[for (a, b) in pairs => "(\"$a\", \"$b\")"].join(", ")}]")
+        .replace("__N__", (1usize << bits).to_string())
+        .replace("__FIRSTS__", firsts)
+        .replace("__LASTS__", lasts.join(""))
+
+# Keys that collide under the fixed FNV-1a-32 the map once bucketed strings by
+# (#353): each key picks one block of each pair, and both blocks of a pair lead
+# from the same FNV state to the same state, so all `2^bits` keys had one bucket
+# hash and every insertion probed all the earlier ones: about 4 * 10^9 key
+# comparisons for 2^16 keys. With each map's seed (`std.rt.hash.hash_string`),
+# they spread.
+it("takes linear work for strings that collide under a fixed hash", timeout=5minutes):
+    text := program!("map_work/string_collision.hd")
+    linear!(
+        "strings",
+        fn(bits):
+            (over(text, &FNV32_PAIRS, bits), "${1usize << bits}\n0\n${(1usize << bits) - 1}\n")
+    )
+
+# Integer keys that collided under the fixed mix the map once bucketed integers
+# by (#511): `x * 0x9E3779B1`, then `h ^ (h >> 16)`. Key `a` is
+# `p * 0x9E3779B1^-1` for `p = (a << 16) | a`, so its old hash was `a << 16`, and
+# the keys fell into two runs of the index; as a `u64` the key sits in the high
+# half, which the old mix folded onto the low one. Each insertion and lookup then
+# probed half the earlier keys: about 4 * 10^9 probes over the two maps for 2^16
+# keys. With each map's seed (`std.rt.hash.hash_integer`), they spread.
+it("takes linear work for integers that collide under a fixed mix", timeout=5minutes):
+    text := program!("map_work/integer_collision.hd")
+    linear!("integers", fn(bits):
+        n := 1usize << bits
+        (text.replace("__N__", n.to_string()), "$n\n$n\n$n\n")
+    )
+
+# Composite keys whose `Hash` bytes collide under the unkeyed FNV-1a-64
+# `hash_of` the map once bucketed them by (#511): each name picks one block of
+# each pair, and both blocks of a pair lead from the same 64-bit FNV state to the
+# same state, so all `2^bits` tuples `(name, 7)`, and the derived `Entry` values
+# that write the same bytes, had one hash. Every insertion then compared the key
+# with all the earlier ones: about 10^9 `eq` calls over the two maps for 2^15
+# keys. With each map's seed (`std.rt.hash.hash_key`), they spread.
+it("takes linear work for composite keys that collide under a fixed hash", timeout=5minutes):
+    text := program!("map_work/composite_collision.hd")
+    linear!("composite", fn(bits):
+        n := 1usize << bits
+        (over(text, &FNV64_PAIRS, bits), "$n\n$n\n0\n${n - 1}\n")
+    )
+
+# The input has room already, so only the new list can grow; one that asks for no
+# room shows that the count sees it.
+it("maps a list of a known length without growth", timeout=5minutes):
+    at := shop!("materialize")
+    for n in [1_000, 10_000]:
+        for name in ["materialize_control", "materialize_reserved"]:
+            text := program!("map_work/$name.hd")
+                .replace("__SIZE__", n.to_string())
+                .replace("__LAST__", (n - 1).to_string())
+            let (out, growths) = work!(
+                &at,
+                text,
+                .Calls,
+                fn(name): grows(name, "std/rt.memory/") && name.contains(" Buffer[")
+            )
+            assert_equal(out, "${n * 100}\n")
+            assert_equal(growths == 0, name == "materialize_reserved", "$name at $n: $growths")
+
+# How often a map hashes its entries again, not how long that takes: one without
+# room must, and one with room for ten times the entries must not.
+it("fills a map that has room without growth", timeout=5minutes):
+    at := shop!("room")
+    text := program!("map_work/capacity.hd")
+    for n in [1_000, 10_000]:
+        for mode in ["empty", "capacity", "reserve", "removed", "shared"]:
+            let (out, growths) = work!(
+                &at,
+                text.replace("__SIZE__", n.to_string()).replace("__MODE__", mode),
+                .Calls,
+                fn(name): grows(name, "std/collections.map/")
+            )
+            assert_equal(out, "$n\n")
+            assert_equal(growths > 0, mode == "empty", "$mode at $n: $growths")

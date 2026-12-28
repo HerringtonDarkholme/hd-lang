@@ -1,0 +1,17 @@
+# @dump: wat stdout
+# @build: dev | release
+# A `wat` case has no entry, so nothing calls its functions: each has its code,
+# a `main` that no program could start among them, and the module exports none.
+# The program of the same text is refused, whatever the case left in the cache.
+pub struct Point:
+    x: i32
+
+impl Point:
+    fn next(self) -> i32:
+        self.x + 1
+
+fn f(x: i32) -> i32:
+    x + 7
+
+pub fn main(x: i32) -> Point:
+    Point { x: x }

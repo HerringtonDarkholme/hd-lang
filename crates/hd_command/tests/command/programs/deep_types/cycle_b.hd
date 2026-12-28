@@ -1,0 +1,4 @@
+use pkg.a.{bite}
+
+pub fn eat[T](xs: List[T], depth: i32) -> i32:
+    bite(xs, depth)

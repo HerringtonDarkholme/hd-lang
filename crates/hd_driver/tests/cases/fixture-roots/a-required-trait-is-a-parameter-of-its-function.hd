@@ -1,0 +1,9 @@
+# @dump: wat
+# A case declares its trait and binds none: `get` takes it as a parameter, and
+# `Token` needs no codec, as nothing sends it to a host.
+struct Token:
+    value: i32
+trait Service:
+    fn query(&self, value: Token) -> Token
+fn get(value: Token) -> Token $ Service:
+    $.use(Service).query(value)

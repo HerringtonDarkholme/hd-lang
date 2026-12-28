@@ -1,0 +1,13 @@
+# @dump: wat
+# Neither the method of a generic struct nor a generic function of a body has code
+# when no type is named for it: the method's struct, the subject, has none at all.
+# subject
+struct Box[T]:
+    value: T
+impl[T] Box[T]:
+    fn read(self) -> T:
+        self.value
+fn wrapper(x: i32) -> i32:
+    fn unused[T](value: T) -> T:
+        value
+    x
