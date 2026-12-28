@@ -29,7 +29,7 @@ use pkg.emit.dense.{Dense, new_dense}
 use pkg.emit.decide
 use pkg.emit.decide.Ladders
 use pkg.emit.dyn_value
-use pkg.emit.layout.{COUNTED, LOCAL, TRACKED, new_cx, new_env, too_large}
+use pkg.emit.layout.{LOCAL, TRACKED, new_cx, new_env, too_large}
 use pkg.emit.loan
 use pkg.emit.closure
 use pkg.emit.constant
@@ -69,7 +69,6 @@ use pkg.emit.request.{
     CHECKED,
     COINDUCTIVE,
     DOUBLE_ADD,
-    CallKind,
     GIVES,
     HELD,
     HELD_ACTIVE,
@@ -100,11 +99,8 @@ use pkg.tir.body.{
     Body,
     ELABORATED,
     INLINED,
-    KIND_FACT,
-    KIND_HANDLE,
     KIND_INIT,
     LOWERED,
-    L_PARAM,
     L_UNREAD_SLOT,
     Place,
     Proj,
@@ -427,18 +423,12 @@ fn none(why: string) -> List[u8]:
     w.str(why)
     w.bytes
 
-## Each instance's unit, then the count shims' ([`shim.units`]), or why this
-## stage refuses it; the link, whose tables hold the units' types; and the
-## steps it took ([`Em`]).
-pub fn emit_link(link: Link) -> (List[Result[Unit, string]], Link, u64):
-    let mut out: List[Result[Unit, string]] = List::with_capacity(link.insts.len())
-    let (link, steps) = emit_each(link, fn(unit, _notes): out.push(unit))
-    (out, link, steps)
-
-## Emits `link`, and gives `take` what [`emit_link`] lists, one at a time, each
+## Emits `link`, and gives `take` each instance's unit, then the count shims'
+## ([`shim.units`]), or why this stage refuses it, one at a time, each
 ## with the notes of what the driver's answers about its bodies' calls read. A body is
 ## read at its first instance and forgotten after its last one, so the link's
-## bodies are not held together.
+## bodies are not held together. Gives the link, whose tables hold the units'
+## types, and the steps it took ([`Em`]).
 fn emit_each[F < FnMut(Result[Unit, string], List[u32]) -> void](
     link: Link,
     mut take: F,

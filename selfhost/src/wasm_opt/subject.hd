@@ -1,19 +1,13 @@
-## The functions of a recorded link as Wasm modules, before and after some
-## passes, for the runner that compares what the two do
-## (`tests/wasm_opt/run.ts`): a test tool. Its input is a recording of what the
-## compiler asked the emitter and answered it (`crates/hd_driver/examples/link_recordings.rs`), whose units the hd emitter makes.
-## As the linker does, it gives the units one numbering of their symbols, globals,
-## signatures and data.
+## Hand-written functions as Wasm modules, before and after some passes, for the
+## runner that compares what the two do (`tests/wasm_opt/run.ts`): a test tool.
+## They share one numbering of their symbols, globals, signatures and data, as
+## the functions of a link do.
 use std.collections.Set
 use std.encoding.hex.hex_encode
 use pkg.emit.clean.helper
-use pkg.emit.emitter.emit_link
-use pkg.emit.request.read_link
-use pkg.emit.sym.{DataAddr, Global, Helper, Import, Shaped, Sym}
-use pkg.emit.unit.{Func, Ins, LOCAL, Object, Unit}
+use pkg.emit.sym.{DataAddr, Global, Helper, Import, Sym}
+use pkg.emit.unit.{Func, Ins}
 use pkg.hash.xxh3.Hash128
-use pkg.program.asker.Asker
-use pkg.types.wire.{Reader, reader}
 use pkg.wasm_opt.case.{fill, classes}
 use pkg.wasm_opt.constant.VTable
 use pkg.wasm_opt.encode.{
@@ -30,7 +24,7 @@ use pkg.wasm_opt.encode.{
 }
 use pkg.wasm_opt.facts.Env
 use pkg.wasm_opt.inits.Inits
-use pkg.wasm_opt.ins.{ABSOLUTE, NONE, PENDING, code, index_of, word}
+use pkg.wasm_opt.ins.{ABSOLUTE, word}
 use pkg.wasm_opt.tables
 use pkg.wasm_opt.tables.Records
 
@@ -55,8 +49,6 @@ pub struct Link:
     pub jumps: bool = false
     ## The functions, by index, that the whole optimizer dropped.
     pub dropped: List[bool] = []
-    ## How many units the emitter refused.
-    pub refused: usize = 0
     name_ids: Map[Sym, u32] = {}
     global_ids: Map[Global, u32] = {}
     # Each symbol's types, `.None` for one of no known counts, and each
@@ -64,31 +56,6 @@ pub struct Link:
     shapes: List[Shape?] = []
     global_types: List[u32] = []
     solver: Solver
-
-# The answers of a recording, in the order the emitter asked for them.
-struct Recorded:
-    r: Reader
-
-impl Asker for Recorded:
-    fn ask(&mut self, _kind: string, _request: &List[u8]) -> List[u8]:
-        self.r.blob()
-
-## The link of the recording `bytes`, by the hd emitter.
-pub fn link(bytes: List[u8]) -> Link?:
-    let mut r = reader(bytes)
-    asked := r.blob()
-    request := read_link(box(Recorded { r }), asked)?
-    let mut l = Link { solver: solver() }
-    keys := [for inst in &request.insts => inst.key]
-    let (made, _, _) = emit_link(request)
-    for k in 0..made.len():
-        match &made[k]:
-            .Ok(unit) =>
-                sym := l.name(&.Inst(keys[k]))
-                l.merge(sym, unit)
-            .Err(_) => l.refused += 1
-    l.type_names()
-    .Some(l)
 
 # The symbols that the hand-written functions call, by number: a panic, an
 # effect of one value, a value, a function, a retain and a release of an object,
@@ -192,55 +159,6 @@ impl Link:
                 self.globals.push(g.clone())
                 self.global_ids[g.clone()] = id
                 id
-
-    # Adds the unit of symbol `sym`, in the link's numbers.
-    fn merge(&mut self, sym: u32, unit: &Unit) -> void:
-        names := [for name in &unit.names => self.name(name)]
-        globals := [for g in &unit.globals => self.global(g)]
-        signatures := u32(self.signatures.len())
-        for s in &unit.signatures:
-            self.signatures.push(s.clone())
-        data := self.records.next
-        self.records.next += u32(unit.statics.len())
-        objects := u64(self.vtables.len())
-        for object in &unit.objects:
-            self.vtables.push(
-                match object:
-                    .Code(to) => VTable { slots: [names[index_of(to)]] }
-                    # The merge fills it, so no pass here knows its words, and
-                    # a function that only it names is a root.
-                    .Table(_) => VTable {}
-            )
-        place := fn(at: DataAddr) -> DataAddr:
-            if at.data == ABSOLUTE || at.data & LOCAL == 0:
-                at
-            else:
-                DataAddr { data: (at.data & ~LOCAL) + data, offset: at.offset }
-        let mut rows: List[(u32, Func)] = [(sym, unit.main.clone())]
-        for (id, f) in &unit.defines:
-            rows.push((names[index_of(id)], f.clone()))
-        for (id, f) in &rows:
-            let mut f = f.clone()
-            for at in 0..f.body.len():
-                f.body[at] = match f.body[at]:
-                    .Static(x) => Ins.Static(place(x))
-                    .Static64(x) => .Static64((place(x._0), place(x._1)))
-                    .Call(to, site) => .Call(names[index_of(to)], site)
-                    .CallCount(count, site) =>
-                        let mut count = count
-                        count.to = names[index_of(count.to)]
-                        .CallCount(count, site)
-                    .GlobalGet(g) => .GlobalGet(globals[index_of(g)])
-                    .GlobalSet(g) => .GlobalSet(globals[index_of(g)])
-                    .TableSlot(to) => .TableSlot(names[index_of(to)])
-                    .Glue(to) => .Glue(names[index_of(to)])
-                    .DrainGlue(to) => .DrainGlue(names[index_of(to)])
-                    .Descriptor(to, kind) => .Descriptor(names[index_of(to)], kind)
-                    .CallIndirect(sig, site) => .CallIndirect(u32(index_of(sig)) + signatures, site)
-                    .VTable(k) => .VTable((k & ~u64(LOCAL)) + objects)
-                    other => other
-            self.syms.push(id)
-            self.funcs.push(f)
 
     # Finds the types of all the symbols and globals, and the passes' view of
     # them.
