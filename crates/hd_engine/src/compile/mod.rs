@@ -106,7 +106,8 @@ pub fn compile(wasm: &[u8], rest: &[u8], meta: &Meta, options: Options) -> Resul
         made: Mutex::new(made),
     });
     let pool = pool()?;
-    let threads = if options.parallel { pool.current_num_threads().min(count) } else { 1 };
+    // The pool that the caller is on says how many it wants.
+    let threads = if options.parallel { rayon::current_num_threads().min(count) } else { 1 };
     pool.scope(|scope| {
         for _ in 0..threads {
             scope.spawn(|_| work.run());
@@ -128,7 +129,8 @@ pub fn compile(wasm: &[u8], rest: &[u8], meta: &Meta, options: Options) -> Resul
 /// function (`vendor/qbe/qbe.h`). Only what is used takes memory.
 const STACK: usize = 64 << 20;
 
-/// The threads that compile, as many as cores.
+/// The threads that compile, as many as cores, of which a module may take
+/// fewer.
 fn pool() -> Result<&'static rayon::ThreadPool> {
     static POOL: OnceLock<std::result::Result<rayon::ThreadPool, String>> = OnceLock::new();
     let made = POOL.get_or_init(|| {

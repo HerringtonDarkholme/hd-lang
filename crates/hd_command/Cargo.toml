@@ -19,6 +19,8 @@ testing = []
 # wasmtime is most of a cold build. Only it can stop an input that runs, so the
 # REPL's line editor and Ctrl-C handler come with it.
 wasmtime = ["dep:hd_run_wasmtime", "dep:hd_stages_wasmtime", "dep:rustyline"]
+# The same, with hd's own engine (`crates/hd_engine`) where Wasmtime is.
+native = ["wasmtime", "dep:hd_run_native"]
 # The shipped binary (`--profile dist --features dist`). Developer and
 # test builds, including optimized ones with only `wasmtime`, keep Node.
 # Debug builds keep Node even when tooling enables every feature.
@@ -37,6 +39,7 @@ hd_driver = { workspace = true, features = ["threads", "checked-report"] }
 hd_host_abi = { workspace = true }
 hd_project = { workspace = true }
 hd_run = { workspace = true }
+hd_run_native = { workspace = true, optional = true }
 hd_run_wasmtime = { workspace = true, optional = true }
 hd_stages = { workspace = true, features = ["node"] }
 hd_stages_wasmtime = { workspace = true, optional = true }

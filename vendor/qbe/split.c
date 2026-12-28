@@ -162,6 +162,11 @@ splitphi(Split *x, Blk *b)
 				for (j=reads(&b->ins[n], rs); j-->0;)
 					if (req(*rs[j], TMP(p)))
 						*rs[j] = c;
+			/* a spilled a has more than one definition,
+			 * so p may have been copied for a later one */
+			for (n=0; n<(int)x->ncp; n++)
+				if (req(x->cp[n].from, TMP(p)))
+					x->cp[n].from = c;
 			x->last[p] = k;
 			vgrow(&x->cp, ++x->ncp);
 			x->cp[x->ncp-1].at = k;

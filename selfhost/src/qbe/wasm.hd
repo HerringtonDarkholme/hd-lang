@@ -5,6 +5,8 @@
 ## is out of place stops the stage.
 ##
 ## Cost: one pass over the sections that a function's code can name.
+use std.num.Integer
+use std.testing.{assert, assert_equal}
 use pkg.qbe.il.{F32, F64, I32, I64, V128}
 
 ## The bytes of a job, and the place of the next.
@@ -239,3 +241,38 @@ pub fn read_module(r: &mut Bytes) -> Module:
         module.section(id, r)
         r.at = end
     module
+
+tests:
+    it("reads numbers of seven bits a byte"):
+        let mut r = bytes_of([0x05, 0xE5, 0x8E, 0x26, 0x7F, 0x80, 0x7F, 0xC0, 0x00])
+        assert_equal(r.number(), 5)
+        assert_equal(r.number(), 624485)
+        assert_equal(r.signed(), -1)
+        assert_equal(r.signed(), -128)
+        assert_equal(r.signed(), 64)
+        least := List::filled(9, u8(0x80))
+        r = bytes_of(least)
+        r.bytes.push(0x7F)
+        assert_equal(r.signed(), i64::min_value())
+
+    it("keeps what a module's code can name"):
+        # (type (func (param i32) (result i32))) twice, (import "" "" (func (type 1))),
+        # (func (type 0)), (table 3 funcref), (memory i64 1),
+        # (global i32 (i32.const -2)), (global (mut i32) (i32.const 0))
+        let mut r = bytes_of(
+            [
+                0x00, 0x61, 0x73, 0x6D, 0x01, 0x00, 0x00, 0x00, 0x01, 0x0B, 0x02, 0x60, 0x01, 0x7F,
+                0x01, 0x7F, 0x60, 0x01, 0x7F, 0x01, 0x7F, 0x02, 0x05, 0x01, 0x00, 0x00, 0x00, 0x01,
+                0x03, 0x02, 0x01, 0x00, 0x04, 0x04, 0x01, 0x70, 0x00, 0x03, 0x05, 0x03, 0x01, 0x04,
+                0x01, 0x06, 0x0B, 0x02, 0x7F, 0x00, 0x41, 0x7E, 0x0B, 0x7F, 0x01, 0x41, 0x00, 0x0B,
+            ],
+        )
+        module := read_module(&mut r)
+        assert_equal(module.first_like(1), 0)
+        assert_equal(module.types[0].params.clone(), [I32])
+        assert_equal(module.functions, [1, 0])
+        assert_equal(module.imported_functions, 1)
+        assert_equal(module.tables[0].fixed, .Some(3))
+        assert_equal(module.memories, [true])
+        assert_equal(module.globals[0].value, .Some(-2))
+        assert(module.globals[1].value.is_none())

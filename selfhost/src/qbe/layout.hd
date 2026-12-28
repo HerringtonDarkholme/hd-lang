@@ -2,9 +2,10 @@
 ## offsets below the address of the first memory, which one register holds. The
 ## engine makes the places (`crates/hd_engine/src/layout.rs`, which draws
 ## them), and its numbers are these.
+use std.testing.{assert, assert_equal}
 use std.cmp.max
 use pkg.qbe.wasm.Module
-use pkg.qbe.il.{I32, I64, V128}
+use pkg.qbe.il.{F32, F64, I32, I64, V128}
 
 ## A 64-bit memory's length is below `1 << REACH_64`, and past it `PAST_64`
 ## bytes are reserved too, so that only addresses from here on, and offsets
@@ -96,7 +97,7 @@ pub fn layout_of(module: &Module, end: i64) -> Layout:
 ## others from one end and further integers from the other, the first result
 ## included (`vendor/qbe/doc/vec.txt`).
 pub fn result_places(types: &List[u8]) -> List[i64?]:
-    let (integers, others) = (0, 0)
+    let (integers, others) = (0i32, 0i32)
     let end: i64 = 0
     let mut places: List[i64?] = []
     for k in 0..types.len():
@@ -116,3 +117,20 @@ pub fn result_places(types: &List[u8]) -> List[i64?]:
         places.push(.Some(at))
         end = at + size
     places
+
+tests:
+    it("keeps results in registers until they are used up"):
+        assert(result_places(&[]).is_empty())
+        assert_equal(result_places(&[I32, F32, V128, I64]), [.None, .None, .None])
+        # The tenth integer takes a place of the other kind, which has 15.
+        assert(result_places(&List::filled(24, I32)).iter().all(fn(place): place.is_none()))
+        places := result_places(&List::filled(26, I64))
+        assert_equal(places.slice(22, 25), [.None, .Some(0), .Some(8)])
+
+    it("aligns a vector in memory, and lets nothing return to registers"):
+        let mut types = List::filled(17, F64)
+        types.append(&mut [V128, I32])
+        assert_equal(
+            result_places(&types).slice(14, 18),
+            [.Some(0), .Some(8), .Some(16), .Some(32)],
+        )

@@ -289,7 +289,8 @@ impl Module {
         if header.compatibility != engine.compatibility() {
             return Err(refuse("of another version or other options"));
         }
-        let starts = header.places().filter(|starts| starts[3] == length && header.text <= header.image);
+        // Something else may follow the image.
+        let starts = header.places().filter(|starts| starts[3] <= length && header.text <= header.image);
         let [numbers, rest, code, end] = starts.ok_or_else(|| refuse("cut"))?;
         let part_end = header.end.cast_signed();
         if is_beside(part_end) {

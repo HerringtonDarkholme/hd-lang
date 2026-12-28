@@ -17,6 +17,7 @@
 ##
 ## Cost: one pass over a job's bytes, and one over the module's other sections
 ## for each thread that compiles.
+use std.testing.assert_equal
 use pkg.qbe.code.function
 use pkg.qbe.func.{Env, Func, new_func}
 use pkg.qbe.glue.glue
@@ -77,3 +78,34 @@ impl Open:
                 return .Err("the function $index does not end where it says")
             index += 1
         .Ok(())
+
+tests:
+    it("answers with a function's words"):
+        # (func (param i32) (result i32) local.get 0, i32.const 5, i32.add)
+        head := [
+            0x6D, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x00, 0x61, 0x73, 0x6D, 0x01, 0x00, 0x00, 0x00, 0x01,
+            0x06, 0x01, 0x60, 0x01, 0x7F, 0x01, 0x7F, 0x03, 0x02, 0x01, 0x00,
+        ]
+        let mut translation = open(head)
+        assert_equal(translation.places(), i32(-16).to_le_bytes())
+        body := [0x07, 0x00, 0x20, 0x00, 0x41, 0x05, 0x6A, 0x0B]
+        job := [0x66, 0, 0, 0, 0, 20, 0, 0, 0, body...]
+        answer := translation.answer(job).unwrap()
+        # The two words before every record, then the function's: it is
+        # number 0, and has a parameter.
+        assert_equal(
+            answer.slice(8, 24),
+            [1, 1, 0, 0, u8(answer.len() / 4 - 2), 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0],
+        )
+        # Its last is what it returns, a temporary.
+        assert_equal(answer.slice(answer.len() - 8, answer.len() - 4), [0xEF, 0x23, 0, 0])
+
+    it("names an instruction that has no translation"):
+        head := [
+            0x6D, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x00, 0x61, 0x73, 0x6D, 0x01, 0x00, 0x00, 0x00, 0x01,
+            0x04, 0x01, 0x60, 0x00, 0x00, 0x03, 0x02, 0x01, 0x00,
+        ]
+        let mut translation = open(head)
+        # ref.null func, drop
+        answer := translation.answer([0x66, 0, 0, 0, 0, 0, 0, 0, 0, 5, 0, 0xD0, 0x70, 0x1A, 0x0B])
+        assert_equal(answer, .Err("no translation of the instruction 0xd0"))

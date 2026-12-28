@@ -465,8 +465,8 @@ impl Func:
         # A value's type, or 0x40 for none, as the low 7 bits.
         if written == -0x40: self.plain[0] else: self.plain[usize(-written)]
 
-    fn enter(&mut self, kind: Kind, of: *Signature) -> void:
-        params := of.params.len()
+    # Opens a block above the first `height` operands.
+    fn enter(&mut self, kind: Kind, of: *Signature, height: usize) -> void:
         self.frames.push(
             Frame {
                 kind,
@@ -476,17 +476,16 @@ impl Func:
                 results: 0,
                 params: 0,
                 saved: [],
-                height: self.stack.len() - params,
+                height,
             },
         )
 
     ## Starts the body, whose results are the function's.
     pub fn enter_body(&mut self, of: *Signature) -> void:
-        self.enter(.Body, of)
-        self.frames[0].height = 0
+        self.enter(.Body, of, 0)
 
     pub fn enter_block(&mut self, of: *Signature) -> void:
-        self.enter(.Block, of)
+        self.enter(.Block, of, self.stack.len() - of.params.len())
 
     pub fn enter_loop(&mut self, of: *Signature) -> void:
         head := self.new_label()
@@ -499,7 +498,7 @@ impl Func:
         self.stack.truncate(height)
         for k in 0..of.params.len():
             self.get(first + u32(k), of.params[k])
-        self.enter(.Loop, of)
+        self.enter(.Loop, of, height)
         frame := &mut self.frames[self.frames.len() - 1]
         frame.other = head
         frame.params = first
@@ -509,7 +508,7 @@ impl Func:
     pub fn enter_if(&mut self, of: *Signature) -> void:
         condition := self.pop().arg
         let (yes, no) = (self.new_label(), self.new_label())
-        self.enter(.If, of)
+        self.enter(.If, of, self.stack.len() - of.params.len())
         let mut saved: List[Value] = []
         for k in self.stack.len() - of.params.len()..self.stack.len():
             saved.push(self.stack[k])
