@@ -173,13 +173,13 @@ impl Module {
         Module::of_code(engine, rest, meta, layout, code)
     }
 
-    /// The module of the texts that the translation made of it, and of its
+    /// The module of the words that the translation made of it, and of its
     /// places.
-    pub(crate) fn of_texts(engine: &Engine, wasm: &[u8], places: Box<[i32]>, texts: &[&[u8]]) -> Result<Module> {
+    pub(crate) fn of_words(engine: &Engine, wasm: &[u8], places: Box<[i32]>, parts: &[&[u8]]) -> Result<Module> {
         let rest = without_code(wasm)?;
         let meta = Meta::read(&rest)?;
         let layout = Layout::new(&meta, places, 0).ok_or_else(|| Error::msg("the places are cut"))?;
-        let code = compile::of_texts(&meta, texts)?;
+        let code = compile::of_words(&meta, parts)?;
         Module::of_code(engine, rest, meta, layout, code)
     }
 

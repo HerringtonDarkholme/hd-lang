@@ -128,19 +128,20 @@ impl Talk {
             return Err(Error::msg(String::from_utf8_lossy(&bytes)));
         }
         let Some(text) = self.now else {
-            let places = words(&bytes);
+            let places = words(&bytes).into_iter().map(u32::cast_signed).collect();
             self.work.made.lock().unwrap_or_else(PoisonError::into_inner).places = places;
             return Ok(());
         };
-        let object = qbe::compile(bytes)?;
+        let object = qbe::compile(&words(&bytes))?;
         let made = &mut *self.work.made.lock().unwrap_or_else(PoisonError::into_inner);
         made.objects[text] = Some(object);
         Ok(())
     }
 }
 
-pub fn words(bytes: &[u8]) -> Box<[i32]> {
-    let word = |bytes: &[u8]| i32::from_le_bytes(bytes.try_into().unwrap_or_default());
+/// The 32-bit words of an answer.
+pub fn words(bytes: &[u8]) -> Vec<u32> {
+    let word = |bytes: &[u8]| u32::from_le_bytes(bytes.try_into().unwrap_or_default());
     bytes.chunks_exact(4).map(word).collect()
 }
 
@@ -160,13 +161,14 @@ fn load() -> Result<InstancePre<Talk>> {
         parts.push(part);
         rest = after;
     }
-    let [wasm, places, texts @ ..] = &parts[..] else {
+    let [wasm, places, functions @ ..] = &parts[..] else {
         return Err(Error::msg("its files are cut"));
     };
+    let places = words(places);
     let mut config = Config::new();
     config.max_wasm_stack(4 << 20);
     let engine = Engine::new(&config)?;
-    let module = Module::of_texts(&engine, wasm, words(places), texts)?;
+    let module = Module::of_words(&engine, wasm, places.into_iter().map(u32::cast_signed).collect(), functions)?;
     let mut linker = Linker::new(&engine);
     for import in module.imports() {
         let crate::ExternType::Func(ty) = import.ty() else {

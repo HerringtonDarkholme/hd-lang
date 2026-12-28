@@ -1,8 +1,8 @@
-//! QBE as a library: some functions' text to machine code
+//! QBE as a library: some functions, as words, to machine code
 //! (`vendor/qbe/qbe.h`).
 #![allow(unsafe_code)]
 
-use std::ffi::{CStr, CString, c_char, c_int};
+use std::ffi::{CStr, c_char, c_int};
 
 use crate::{Error, Result};
 
@@ -56,14 +56,15 @@ struct Obj {
 }
 
 unsafe extern "C" {
-    fn qbe_compile(target: *const c_char, il: *const c_char, len: usize, obj: *mut Obj) -> c_int;
+    fn qbe_compile_words(target: *const c_char, il: *const u32, count: usize, obj: *mut Obj) -> c_int;
     fn qbe_error() -> *const c_char;
     fn qbe_done();
 }
 
-/// A symbol's name, or none for a constant, and its place.
+/// A symbol's number, and its place. One that is not global is a constant.
 pub struct Symbol {
-    pub name: Option<Box<str>>,
+    pub id: u32,
+    pub global: bool,
     pub section: u32,
     pub offset: u32,
 }
@@ -101,15 +102,13 @@ thread_local! {
     static DONE: Done = const { Done };
 }
 
-/// Compiles the functions of the text `il`.
-pub fn compile(il: Vec<u8>) -> Result<Object> {
-    let il = CString::new(il)?;
+/// Compiles the functions of `il`.
+pub fn compile(il: &[u32]) -> Result<Object> {
     DONE.with(|_| ());
     let mut obj = std::mem::MaybeUninit::<Obj>::uninit();
-    // SAFETY: the text and its length are of one string with its final zero,
-    // and QBE fills `obj` if it returns 0.
+    // SAFETY: the words and their number are of one slice, and QBE fills `obj` if it returns 0.
     let obj = unsafe {
-        if qbe_compile(c"amd64_sysv".as_ptr(), il.as_ptr(), il.count_bytes(), obj.as_mut_ptr()) != 0 {
+        if qbe_compile_words(c"amd64_sysv".as_ptr(), il.as_ptr(), il.len(), obj.as_mut_ptr()) != 0 {
             let why = CStr::from_ptr(qbe_error()).to_string_lossy();
             return Err(Error::msg(format!("QBE refused a function: {why}")));
         }
@@ -121,8 +120,7 @@ pub fn compile(il: Vec<u8>) -> Result<Object> {
         let section = |k: u32| slice(obj.section[k as usize], obj.size[k as usize] as usize);
         let small = |k: u64| u32::try_from(k).map_err(crate::compile::meta::bad);
         let symbols = slice(obj.sym, obj.syms).iter().map(|sym| {
-            let name = (!sym.name.is_null()).then(|| CStr::from_ptr(sym.name).to_string_lossy().into());
-            Ok(Symbol { name, section: sym.section, offset: small(sym.offset)? })
+            Ok(Symbol { id: sym.id, global: sym.global != 0, section: sym.section, offset: small(sym.offset)? })
         });
         let relocations = slice(obj.rel, obj.rels).iter().map(|rel| {
             if u32::from(rel.section) != TEXT || !matches!(rel.kind, PC32 | PLT32) {

@@ -4,6 +4,7 @@
 ## The engine's own functions take the heap's address, a number that says what
 ## is asked, and a buffer of the caller's, which has the arguments and then the
 ## results, each in 16 bytes.
+use pkg.qbe.ops
 use pkg.qbe.func.{Func, Value}
 use pkg.qbe.il.{Arg, I32, I64}
 use pkg.qbe.layout.{HOST_CALL, REQUEST, REQUESTS}
@@ -13,10 +14,10 @@ let SLOT: i64 = 16
 
 # A buffer in the function's frame, which its first block makes.
 fn buffer(f: &mut Func, slots: usize) -> Arg:
-    f.one(I64, "alloc16", .Const(SLOT * i64(max(slots, 1))))
+    f.one(I64, ops.ALLOC16, .Const(SLOT * i64(max(slots, 1))))
 
 fn slot(f: &mut Func, buffer: Arg, k: usize) -> Arg:
-    if k == 0: buffer else: f.two(I64, "add", buffer, .Const(SLOT * i64(k)))
+    if k == 0: buffer else: f.two(I64, ops.ADD, buffer, .Const(SLOT * i64(k)))
 
 # Leaves for the engine, which answers in `buffer`.
 fn ask(f: &mut Func, number: Arg, buffer: Arg) -> void:
@@ -50,7 +51,7 @@ fn import(f: &mut Func, index: usize) -> void:
         from := slot(f, values, k)
         f.take(of.results[k], from)
     f.give()
-    f.il.end()
+    f.close()
 
 # The code that the host calls a function of the type `index` by: it takes the
 # function and a buffer like those above.
@@ -67,7 +68,7 @@ fn entry(f: &mut Func, index: usize) -> void:
         f.put(f.stack[k], to)
     f.stack.clear()
     f.give()
-    f.il.end()
+    f.close()
 
 # The code that makes a request of the engine, which a function calls.
 fn request(f: &mut Func, index: u32) -> void:
@@ -83,4 +84,4 @@ fn request(f: &mut Func, index: u32) -> void:
     ask(f, .Const(REQUEST + i64(index)), values)
     f.take(I64, values)
     f.give()
-    f.il.end()
+    f.close()

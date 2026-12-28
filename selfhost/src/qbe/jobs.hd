@@ -13,7 +13,7 @@
 ## starts in the module, four bytes each, and the bodies as the module has them,
 ## each after its length.
 ##
-## The answer to the last two is their text.
+## The answer to the last two is their words (`pkg.qbe.il`).
 ##
 ## Cost: one pass over a job's bytes, and one over the module's other sections
 ## for each thread that compiles.
@@ -61,9 +61,9 @@ impl Open:
             glue(&mut self.f)
             return .Ok(self.f.il.take())
         done := self.functions()
-        text := self.f.il.take()
+        words := self.f.il.take()
         done?
-        .Ok(text)
+        .Ok(words)
 
     fn functions(&mut self) -> Result[void, string]:
         let index = usize(self.f.r.fixed(4))

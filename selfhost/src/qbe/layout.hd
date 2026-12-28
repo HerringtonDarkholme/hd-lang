@@ -2,6 +2,7 @@
 ## offsets below the address of the first memory, which one register holds. The
 ## engine makes the places (`crates/hd_engine/src/layout.rs`, which draws
 ## them), and its numbers are these.
+use std.cmp.max
 use pkg.qbe.wasm.Module
 use pkg.qbe.il.{I32, I64, V128}
 
@@ -91,8 +92,9 @@ pub fn layout_of(module: &Module, end: i64) -> Layout:
     Layout { globals, memories, tables, functions, start: at - 16 }
 
 ## Where each result after a function's first is from [`RESULTS`], or none for
-## one in a register. QBE has registers for 9 integers and 8 of the others, the
-## first result included (`vendor/qbe/doc/vec.txt`).
+## one in a register. QBE has registers for 9 integers, and 15 that take the
+## others from one end and further integers from the other, the first result
+## included (`vendor/qbe/doc/vec.txt`).
 pub fn result_places(types: &List[u8]) -> List[i64?]:
     let (integers, others) = (0, 0)
     let end: i64 = 0
@@ -106,7 +108,7 @@ pub fn result_places(types: &List[u8]) -> List[i64?]:
         if k == 0:
             continue
         # One in memory has all that follow it there.
-        if end == 0 && integers <= 9 && others <= 8:
+        if end == 0 && others + max(integers - 9, 0) <= 15:
             places.push(.None)
             continue
         size := if types[k] == V128: +16 else: 8

@@ -7,7 +7,7 @@ mod translate;
 
 use std::ops::Range;
 use std::sync::atomic::AtomicUsize;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use wasmparser::{BinaryReader, Parser, Payload, ValidPayload, Validator, WasmFeatures};
 
@@ -15,7 +15,7 @@ use crate::Result;
 use crate::layout::{self, EVERY_REQUEST, Layout};
 use meta::{Meta, bad};
 use qbe::{Loc, Object};
-use translate::{Made, Part, Work};
+use translate::{Made, Part, Work, words};
 
 /// The choices that a module's code depends on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -94,8 +94,8 @@ fn place_of(range: &Range<u64>) -> Range<usize> {
 pub fn compile(wasm: &[u8], rest: &[u8], meta: &Meta, options: Options) -> Result<(Layout, Code)> {
     let end = layout::end(meta).ok_or_else(|| bad("the module has too many globals and tables"))?;
     let parts = parts(wasm, meta.imported_funcs)?;
-    let texts = parts.len() + 1;
-    let made = Made { objects: std::iter::repeat_with(|| None).take(texts).collect(), ..Made::default() };
+    let count = parts.len() + 1;
+    let made = Made { objects: std::iter::repeat_with(|| None).take(count).collect(), ..Made::default() };
     let work = Arc::new(Work {
         wasm: wasm.to_vec(),
         rest: rest.to_vec(),
@@ -105,12 +105,12 @@ pub fn compile(wasm: &[u8], rest: &[u8], meta: &Meta, options: Options) -> Resul
         taken: AtomicUsize::new(0),
         made: Mutex::new(made),
     });
-    let threads = if options.parallel { rayon::current_num_threads().min(texts) } else { 1 };
-    rayon::scope(|scope| {
-        for _ in 1..threads {
+    let pool = pool()?;
+    let threads = if options.parallel { pool.current_num_threads().min(count) } else { 1 };
+    pool.scope(|scope| {
+        for _ in 0..threads {
             scope.spawn(|_| work.run());
         }
-        work.run();
     });
     let made = std::mem::take(&mut *work.made.lock().unwrap_or_else(PoisonError::into_inner));
     if let Some(error) = made.error {
@@ -124,12 +124,29 @@ pub fn compile(wasm: &[u8], rest: &[u8], meta: &Meta, options: Options) -> Resul
     Ok((layout, link(meta, &objects)?))
 }
 
-/// Compiles the texts of a module's glue and functions, which came with it.
-pub fn of_texts(meta: &Meta, texts: &[&[u8]]) -> Result<Code> {
-    // Threads of their own: one of the pool may wait for the outcome.
+/// The stack of a thread that QBE runs on, which it uses for each block of a
+/// function (`vendor/qbe/qbe.h`). Only what is used takes memory.
+const STACK: usize = 64 << 20;
+
+/// The threads that compile, as many as cores.
+fn pool() -> Result<&'static rayon::ThreadPool> {
+    static POOL: OnceLock<std::result::Result<rayon::ThreadPool, String>> = OnceLock::new();
+    let made = POOL.get_or_init(|| {
+        let name = |k| format!("hd-compile-{k}");
+        rayon::ThreadPoolBuilder::new().stack_size(STACK).thread_name(name).build().map_err(|error| error.to_string())
+    });
+    made.as_ref().map_err(crate::Error::msg)
+}
+
+/// Compiles the words of a module's glue and functions, which came with it.
+pub fn of_words(meta: &Meta, parts: &[&[u8]]) -> Result<Code> {
+    // Threads of their own: those of the pool may wait for the outcome.
     let objects = std::thread::scope(|scope| {
-        let threads = texts.iter().map(|text| scope.spawn(|| qbe::compile(text.to_vec())));
-        let threads: Vec<_> = threads.collect();
+        let start = |part| {
+            let builder = std::thread::Builder::new().stack_size(STACK);
+            builder.spawn_scoped(scope, move || qbe::compile(&words(part)))
+        };
+        let threads = parts.iter().map(|part| start(*part)).collect::<std::io::Result<Vec<_>>>()?;
         let join = |thread: std::thread::ScopedJoinHandle<'_, _>| thread.join().map_err(|_| bad("QBE stopped"))?;
         threads.into_iter().map(join).collect::<Result<Vec<Object>>>()
     });
@@ -138,12 +155,10 @@ pub fn of_texts(meta: &Meta, texts: &[&[u8]]) -> Result<Code> {
 
 /// Puts the parts after one another, all code before all constants.
 fn link(meta: &Meta, objects: &[Object]) -> Result<Code> {
-    let mut code = Code {
-        funcs: vec![0; meta.funcs.len()],
-        entries: vec![0; meta.types.len()],
-        ..Code::default()
-    };
-    let mut requests = [0; EVERY_REQUEST.len()];
+    let mut code = Code::default();
+    // By symbol (`selfhost/src/qbe/il.hd`): the functions, the entries, then
+    // the requests.
+    let mut places = vec![0; meta.funcs.len() + meta.types.len() + EVERY_REQUEST.len()];
     let mut texts = Vec::new();
     for object in objects {
         let at = align(&mut code.image, 0xCC)?;
@@ -151,10 +166,8 @@ fn link(meta: &Meta, objects: &[Object]) -> Result<Code> {
         code.image.extend(&object.text);
         code.locs.extend(object.locs.iter().map(|loc| Loc { offset: loc.offset + at, ..*loc }));
         for symbol in &object.symbols {
-            if let Some(name) = &symbol.name
-                && symbol.section != qbe::UNDEFINED
-            {
-                *place(&mut code, &mut requests, name)? = at + symbol.offset;
+            if symbol.global && symbol.section != qbe::UNDEFINED {
+                *places.get_mut(symbol.id as usize).ok_or_else(|| bad("an unknown symbol"))? = at + symbol.offset;
             }
         }
     }
@@ -164,10 +177,12 @@ fn link(meta: &Meta, objects: &[Object]) -> Result<Code> {
         code.image.extend(&object.rodata);
         for relocation in &object.relocations {
             let symbol = &object.symbols[relocation.symbol as usize];
-            let to = match &symbol.name {
-                Some(name) => *place(&mut code, &mut requests, name)?,
-                None if symbol.section == qbe::RODATA => rodata + symbol.offset,
-                None => text + symbol.offset,
+            let to = if symbol.global {
+                *places.get(symbol.id as usize).ok_or_else(|| bad("an unknown symbol"))?
+            } else if symbol.section == qbe::RODATA {
+                rodata + symbol.offset
+            } else {
+                text + symbol.offset
             };
             let at = text + relocation.offset;
             let value = i64::from(to) + i64::from(relocation.add) - i64::from(at);
@@ -175,10 +190,10 @@ fn link(meta: &Meta, objects: &[Object]) -> Result<Code> {
             code.image[at as usize..][..4].copy_from_slice(&value.to_le_bytes());
         }
     }
-    for ty in 0..code.entries.len() {
-        let first = meta.canonical(u32::try_from(ty).map_err(bad)?);
-        code.entries[ty] = code.entries[first as usize];
-    }
+    let entries = &places[meta.funcs.len()..][..meta.types.len()];
+    code.entries = (0..).zip(entries).map(|(ty, _)| entries[meta.canonical(ty) as usize]).collect();
+    places.truncate(meta.funcs.len());
+    code.funcs = places;
     Ok(code)
 }
 
@@ -187,15 +202,3 @@ fn align(image: &mut Vec<u8>, with: u8) -> Result<u32> {
     image.resize(image.len().next_multiple_of(16), with);
     u32::try_from(image.len()).map_err(bad)
 }
-
-/// Where the function of `name` (`selfhost/src/qbe/il.hd`) is.
-fn place<'a>(code: &'a mut Code, requests: &'a mut [u32], name: &str) -> Result<&'a mut u32> {
-    let index = name.get(1..).and_then(|index| index.parse::<usize>().ok());
-    let list = match name.as_bytes().first() {
-        Some(b'f') => &mut code.funcs[..],
-        Some(b'e') => &mut code.entries[..],
-        _ => requests,
-    };
-    index.and_then(|index| list.get_mut(index)).ok_or_else(|| bad(format!("code calls `{name}`")))
-}
-
