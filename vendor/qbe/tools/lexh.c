@@ -15,7 +15,7 @@ char *tok[] = {
 	"loadsb", "loadub", "extsw", "extuw", "extsh",
 	"extuh", "extsb", "extub", "exts", "truncd",
 	"stosi", "dtosi", "stoui", "dtoui", "uwtof",
-	"ultof", "swtof", "sltof", "cast", "copy",
+	"ultof", "swtof", "sltof", "cast", "copy", "sqrt","floor","ceil","ftrunc","rint","lzcnt","tzcnt","popcnt","rotl","rotr","truncl","heap","umulh","smulh","vand","vor","vxor","veq8","veq32","veq64","vminu8","vminu32","vadd8","vsub8","vsubus8","vaddus8","vmul16","vdot","vpshufb","vadd64","vgts8","vshr16","vshl16","vshr32","vshr64","vload","vstore","vpack","vlo","vhi","vmask","vsplat8","vsplat32","vsplat64",
 	"alloc4", "alloc8", "alloc16", "culew", "cultw",
 	"cslew", "csltw", "csgtw", "csgew", "cugtw",
 	"cugew", "ceqw", "cnew", "culel", "cultl", "cslel",

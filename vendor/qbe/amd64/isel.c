@@ -260,7 +260,8 @@ sel(Ins i, Num *tn, Fn *fn)
 	Ins *i0, *i1;
 
 	if (rtype(i.to) == RTmp)
-	if (!isreg(i.to) && !isreg(i.arg[0]) && !isreg(i.arg[1]))
+	if (!isreg(i.to) && (!isreg(i.arg[0]) || i.arg[0].val == R15)
+	&& (!isreg(i.arg[1]) || i.arg[1].val == R15))
 	if (fn->tmp[i.to.val].nuse == 0) {
 		chuse(i.arg[0], -1, fn);
 		chuse(i.arg[1], -1, fn);
@@ -303,9 +304,25 @@ sel(Ins i, Num *tn, Fn *fn)
 		if (rtype(i.arg[1]) == RCon)
 			emit(Ocopy, k, r0, i.arg[1], R);
 		break;
+	case Oumulh:
+	case Osmulh:
+		emit(Ocopy, k, i.to, TMP(RDX), R);
+		emit(Ocopy, k, R, TMP(RAX), R);
+		r0 = i.arg[1];
+		if (rtype(r0) == RCon)
+			r0 = newtmp("isel", k, fn);
+		emit(i.op == Oumulh ? Oxumul : Oxsmul, k, R, r0, R);
+		emit(Ocopy, k, TMP(RDX), CON_Z, R);
+		emit(Ocopy, k, TMP(RAX), i.arg[0], R);
+		fixarg(&curi->arg[0], k, curi, fn);
+		if (rtype(i.arg[1]) == RCon)
+			emit(Ocopy, k, r0, i.arg[1], R);
+		break;
 	case Osar:
 	case Oshr:
 	case Oshl:
+	case Orotl:
+	case Orotr:
 		r0 = i.arg[1];
 		if (rtype(r0) == RCon)
 			goto Emit;
@@ -403,6 +420,38 @@ sel(Ins i, Num *tn, Fn *fn)
 		break;
 	case Onop:
 		break;
+	case Ovpack:
+		for (j=1; j>=0; j--)
+			if (rtype(i.arg[j]) == RCon) {
+				tmp[j] = i.arg[j];
+				i.arg[j] = newtmp("isel", Kl, fn);
+			} else
+				tmp[j] = R;
+		emiti(i);
+		for (j=1; j>=0; j--)
+			if (!req(tmp[j], R))
+				emit(Ocopy, Kl, i.arg[j], tmp[j], R);
+		break;
+	case Ovsplat8: case Ovsplat32: case Ovsplat64:
+		k = i.op == Ovsplat64 ? Kl : Kw;
+		/* fall through */
+	case Olzcnt: case Otzcnt: case Opopcnt:
+		if (rtype(i.arg[0]) != RCon)
+			goto Emit;
+		r0 = newtmp("isel", k, fn);
+		r1 = i.arg[0];
+		i.arg[0] = r0;
+		emiti(i);
+		emit(Ocopy, k, r0, r1, R);
+		break;
+	case Ovstore:
+		seladdr(&i.arg[1], tn, fn);
+		emiti(i);
+		break;
+	case Ovload:
+		seladdr(&i.arg[0], tn, fn);
+		emiti(i);
+		break;
 	case Ostored:
 	case Ostores:
 	case Ostorel:
@@ -439,6 +488,9 @@ sel(Ins i, Num *tn, Fn *fn)
 	case Oexts:
 	case Otruncd:
 	case Ocast:
+	case Osqrt: case Ofloor: case Oceil: case Oftrunc: case Orint:
+	case Otruncl: case Oaddr:
+	case Ovand: case Ovor: case Ovxor: case Oveq8: case Oveq32: case Oveq64: case Ovminu8: case Ovminu32: case Ovadd8: case Ovsub8: case Ovsubus8: case Ovaddus8: case Ovmul16: case Ovdot: case Ovpshufb: case Ovadd64: case Ovgts8: case Ovshr16: case Ovshl16: case Ovshr32: case Ovshr64: case Ovlo: case Ovhi: case Ovmask:
 	case_Oxsel:
 	case_Oext:
 Emit:

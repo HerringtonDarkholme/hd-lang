@@ -62,7 +62,7 @@ filluse(Fn *fn)
 			tp = p->to.val;
 			tmp[tp].bid = b->id;
 			tmp[tp].ndef++;
-			tmp[tp].cls = p->cls;
+			tmp[tp].cls = tmp[tp].wide ? Kl : p->cls;
 			tp = phicls(tp, fn->tmp);
 			for (a=0; a<p->narg; a++)
 				if (rtype(p->arg[a]) == RTmp) {
@@ -93,7 +93,7 @@ filluse(Fn *fn)
 				tmp[t].def = i;
 				tmp[t].bid = b->id;
 				tmp[t].ndef++;
-				tmp[t].cls = i->cls;
+				tmp[t].cls = tmp[t].wide ? Kl : i->cls;
 			}
 			for (m=0; m<2; m++)
 				if (rtype(i->arg[m]) == RTmp) {

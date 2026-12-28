@@ -225,7 +225,7 @@ int amd64_sysv_rsave[] = {
 	XMM0, XMM1, XMM2, XMM3, XMM4, XMM5, XMM6, XMM7,
 	XMM8, XMM9, XMM10, XMM11, XMM12, XMM13, XMM14, -1
 };
-int amd64_sysv_rclob[] = {RBX, R12, R13, R14, R15, -1};
+int amd64_sysv_rclob[] = {RBX, R12, R13, R14, -1};
 
 MAKESURE(sysv_arrays_ok,
 	sizeof amd64_sysv_rsave == (NGPS_SYSV+NFPS+1) * sizeof(int) &&

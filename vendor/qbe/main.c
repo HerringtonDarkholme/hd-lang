@@ -92,6 +92,9 @@ func(Fn *fn)
 		filldom(fn);
 		ssacheck(fn);
 	}
+	hdopt(fn);
+	fillcfg(fn);
+	filluse(fn);
 	T.abi1(fn);
 	simpl(fn);
 	fillcfg(fn);
@@ -107,6 +110,8 @@ func(Fn *fn)
 	simpljmp(fn);
 	fillcfg(fn);
 	assert(fn->rpo[0] == fn->start);
+	if (T.gpr0 == 1)
+		hdlayout(fn);
 	for (n=0;; n++)
 		if (n == fn->nblk-1) {
 			fn->rpo[n]->link = 0;

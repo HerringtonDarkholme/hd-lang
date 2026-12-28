@@ -335,6 +335,7 @@ struct Alias {
 };
 
 struct Tmp {
+	char wide; /* hd: holds a zero-extended w, spilled as l */
 	char *name;
 	Ins *def;
 	Use *use;
@@ -414,6 +415,7 @@ struct Fn {
 	char vararg;
 	char dynalloc;
 	char leaf;
+	char vec;
 	char *name;
 	Lnk lnk;
 };
@@ -601,6 +603,10 @@ void gvn(Fn *);
 /* gcm.c */
 int pinned(Ins *);
 void gcm(Fn *);
+
+/* hd.c */
+void hdopt(Fn *);
+void hdlayout(Fn *);
 
 /* ifopt.c */
 void ifconvert(Fn *fn);

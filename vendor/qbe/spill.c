@@ -98,6 +98,7 @@ static BSet *fst; /* temps to prioritize in registers (for tcmp1) */
 static Tmp *tmp;  /* current temporaries (for tcmpX) */
 static int ntmp;  /* current # of temps (for limit) */
 static int locs;  /* stack size used by locals */
+static int vec;
 static int slot4; /* next slot of 4 bytes */
 static int slot8; /* ditto, 8 bytes */
 static BSet mask[2][1]; /* class masks */
@@ -136,7 +137,12 @@ slot(int t)
 		 *
 		 * invariant: slot4 <= slot8
 		 */
-		if (KWIDE(tmp[t].cls)) {
+		if (vec && tmp[t].cls == Kd) {
+			s = slot8;
+			if (slot4 == slot8)
+				slot4 += 4;
+			slot8 += 4;
+		} else if (KWIDE(tmp[t].cls)) {
 			s = slot8;
 			if (slot4 == slot8)
 				slot4 += 2;
@@ -341,6 +347,7 @@ spill(Fn *fn)
 	bsinit(w, ntmp);
 	bsinit(mask[0], ntmp);
 	bsinit(mask[1], ntmp);
+	vec = fn->vec;
 	locs = fn->slot;
 	slot4 = 0;
 	slot8 = 0;

@@ -107,15 +107,58 @@ static struct {
 	{ Otruncd,  Ks, "cvtsd2ss %0, %=" },
 	{ Ostosi,   Ki, "cvttss2si%k %0, %=" },
 	{ Odtosi,   Ki, "cvttsd2si%k %0, %=" },
-	{ Oswtof,   Ka, "cvtsi2%k %W0, %=" },
-	{ Osltof,   Ka, "cvtsi2%k %L0, %=" },
+	{ Oswtof,   Ka, "xorps %D=, %D=\n\tcvtsi2%k %W0, %=" },
+	{ Osltof,   Ka, "xorps %D=, %D=\n\tcvtsi2%k %L0, %=" },
 	{ Ocast,    Ki, "movq %D0, %L=" },
 	{ Ocast,    Ka, "movq %L0, %D=" },
 
+	{ Osqrt,    Ka, "-sqrt%k %=, %=" },
+	{ Ofloor,   Ka, "round%k $9, %0, %=" },
+	{ Oceil,    Ka, "round%k $10, %0, %=" },
+	{ Oftrunc,  Ka, "round%k $11, %0, %=" },
+	{ Orint,    Ka, "round%k $8, %0, %=" },
+	{ Olzcnt,   Ki, "lzcnt%k %0, %=" },
+	{ Otzcnt,   Ki, "tzcnt%k %0, %=" },
+	{ Opopcnt,  Ki, "popcnt%k %0, %=" },
+	{ Orotl,    Ki, "-rol%k %B1, %=" },
+	{ Orotr,    Ki, "-ror%k %B1, %=" },
+	{ Otruncl,  Kw, "movl %W0, %W=" },
+	{ Ovand, Kd, "+pand %1, %=" },
+	{ Ovor, Kd, "+por %1, %=" },
+	{ Ovxor, Kd, "+pxor %1, %=" },
+	{ Oveq8, Kd, "+pcmpeqb %1, %=" },
+	{ Oveq32, Kd, "+pcmpeqd %1, %=" },
+	{ Oveq64, Kd, "+pcmpeqq %1, %=" },
+	{ Ovminu8, Kd, "+pminub %1, %=" },
+	{ Ovminu32, Kd, "+pminud %1, %=" },
+	{ Ovadd8, Kd, "+paddb %1, %=" },
+	{ Ovsub8, Kd, "-psubb %1, %=" },
+	{ Ovsubus8, Kd, "-psubusb %1, %=" },
+	{ Ovaddus8, Kd, "+paddusb %1, %=" },
+	{ Ovmul16, Kd, "+pmullw %1, %=" },
+	{ Ovdot, Kd, "+pmaddwd %1, %=" },
+	{ Ovpshufb, Kd, "-pshufb %1, %=" },
+	{ Ovadd64, Kd, "+paddq %1, %=" },
+	{ Ovgts8, Kd, "-pcmpgtb %1, %=" },
+	{ Ovshr16, Kd, "-psrlw %1, %=" },
+	{ Ovshl16, Kd, "-psllw %1, %=" },
+	{ Ovshr32, Kd, "-psrld %1, %=" },
+	{ Ovshr64, Kd, "-psrlq %1, %=" },
+	{ Ovload, Kd, "movups %M0, %=" },
+	{ Ovstore, Ka, "movups %D0, %M1" },
+	{ Ovpack, Kd, "movq %L0, %=\n\tpinsrq $1, %L1, %=" },
+	{ Ovlo, Kl, "movq %D0, %=" },
+	{ Ovhi, Kl, "pextrq $1, %D0, %=" },
+	{ Ovmask, Kw, "pmovmskb %D0, %=" },
+	{ Ovsplat8, Kd, "movd %W0, %D=\n\tpxor %%xmm15, %%xmm15\n\tpshufb %%xmm15, %D=" },
+	{ Ovsplat32, Kd, "movd %W0, %D=\n\tpshufd $0, %D=, %D=" },
+	{ Ovsplat64, Kd, "movq %L0, %D=\n\tpunpcklqdq %D=, %D=" },
 	{ Oaddr,    Ki, "lea%k %M0, %=" },
 	{ Oswap,    Ki, "xchg%k %0, %1" },
 	{ Osign,    Kl, "cqto" },
 	{ Osign,    Kw, "cltd" },
+	{ Oxumul,   Ki, "mul%k %0" },
+	{ Oxsmul,   Ki, "imul%k %0" },
 	{ Oxdiv,    Ki, "div%k %0" },
 	{ Oxidiv,   Ki, "idiv%k %0" },
 	{ Oxcmp,    Ks, "ucomiss %S0, %S1" },
@@ -412,6 +455,52 @@ emitins(Ins i, E *e)
 	Con *con;
 	char *sym;
 
+	if (e->fn->vec && i.cls == Kd && i.op == Ocopy)
+	if (rtype(i.to) == RSlot || rtype(i.arg[0]) == RSlot) {
+		if (rtype(i.to) == RSlot && rtype(i.arg[0]) == RSlot) {
+			i.arg[1] = TMP(XMM0+15);
+			emitf("movups %D0, %D1", &i, e);
+			emitf("movups %D1, %D=", &i, e);
+		} else
+			emitf("movups %D0, %D=", &i, e);
+		return;
+	}
+	if (e->fn->vec && i.op == Oload && i.cls == Kd && rtype(i.arg[0]) == RSlot) {
+		emitf("movups %M0, %D=", &i, e);
+		return;
+	}
+	if (e->fn->vec && i.op == Ostored && rtype(i.arg[1]) == RSlot) {
+		emitf("movups %D0, %M1", &i, e);
+		return;
+	}
+	if (i.op == Olea) {
+	i.op = Oadd;
+	if ( rtype(i.arg[0]) == RTmp && isreg(i.to)
+	&& !req(i.to, i.arg[0]) && !req(i.to, i.arg[1])) {
+		if (rtype(i.arg[1]) == RTmp && i.arg[0].val == RSP)
+			goto Nolea;
+		if (rtype(i.arg[1]) == RTmp) {
+			emitf("lea%k (%L0, %L1), %=", &i, e);
+			return;
+		}
+		if (rtype(i.arg[1]) == RCon && e->fn->con[i.arg[1].val].type == CBits) {
+			fprintf(e->f, "\tlea%c %d(%%%s), %%%s\n", "lq"[i.cls],
+				(int)e->fn->con[i.arg[1].val].bits.i,
+				regtoa(i.arg[0].val, SLong),
+				regtoa(i.to.val, i.cls == Kl ? SLong : SWord));
+			return;
+		}
+	}
+	}
+Nolea:
+	if (i.op == Oxcmp && KBASE(i.cls) == 0 && rtype(i.arg[1]) == RTmp
+	&& rtype(i.arg[0]) == RCon
+	&& e->fn->con[i.arg[0].val].type == CBits
+	&& (i.cls == Kl ? e->fn->con[i.arg[0].val].bits.i
+		: (int32_t)e->fn->con[i.arg[0].val].bits.i) == 0) {
+		emitf("test%k %1, %1", &i, e);
+		return;
+	}
 	switch (i.op) {
 	default:
 		if (isxsel(i.op))
@@ -487,6 +576,15 @@ emitins(Ins i, E *e)
 			i.arg[0] = i.to;
 		}
 		goto Table;
+	case Ovsub8:
+	case Ovsubus8:
+	case Ovpshufb:
+	case Ovgts8:
+		if (req(i.to, i.arg[1]) && !req(i.to, i.arg[0])) {
+			emitf("movaps %D1, %%xmm15", &i, e);
+			i.arg[1] = TMP(XMM0+15);
+		}
+		goto Table;
 	case Ocopy:
 		/* copies are used for many things; see my note
 		 * to understand how to load big constants:
@@ -525,6 +623,10 @@ emitins(Ins i, E *e)
 			i.arg[1] = TMP(XMM0+15);
 			emitf("mov%k %0, %1", &i, e);
 			emitf("mov%k %1, %=", &i, e);
+			break;
+		}
+		if (KBASE(i.cls) == 1 && isreg(i.to) && isreg(i.arg[0])) {
+			emitf("movaps %D0, %D=", &i, e);
 			break;
 		}
 		/* conveniently, the assembler knows if it
@@ -676,7 +778,6 @@ amd64_sysv_emitfn(Fn *fn, FILE *f)
 
 	e = &(E){.f = f, .fn = fn};
 	emitfnlnk(fn->name, &fn->lnk, f);
-	fputs("\tendbr64\n", f);
 	if (!fn->leaf || fn->vararg || fn->dynalloc) {
 		e->fp = RBP;
 		fputs("\tpushq %rbp\n\tmovq %rsp, %rbp\n", f);
@@ -707,6 +808,19 @@ amd64_sysv_emitfn(Fn *fn, FILE *f)
 			if (p != b->npred)
 				fprintf(f, ".p2align 4\n");
 			fprintf(f, "%sbb%d:\n", T.asloc, id0+b->id);
+		}
+		{
+			/* an add can be a lea if the flags it sets are not used */
+			int live = b->jmp.type >= Jjf && b->jmp.type <= Jjf1;
+			for (i=&b->ins[b->nins]; i!=b->ins;) {
+				i--;
+				if (i->op == Oadd && KBASE(i->cls) == 0 && !live && !getenv("NOLEA"))
+					i->op = Olea;
+				if (INRANGE(i->op, Oflag, Oflag1) || isxsel(i->op))
+					live = 1;
+				else if (amd64_op[i->op].zflag || i->op == Ocall)
+					live = 0;
+			}
 		}
 		for (i=b->ins; i!=&b->ins[b->nins]; i++)
 			emitins(*i, e);
@@ -801,7 +915,6 @@ amd64_winabi_emitfn(Fn *fn, FILE *f)
 
 	e = &(E){.f = f, .fn = fn};
 	emitfnlnk(fn->name, &fn->lnk, f);
-	fputs("\tendbr64\n", f);
 	if (fn->vararg) {
 		fprintf(f, "\tmovq %%rcx, 0x8(%%rsp)\n");
 		fprintf(f, "\tmovq %%rdx, 0x10(%%rsp)\n");

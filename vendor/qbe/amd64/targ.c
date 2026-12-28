@@ -17,8 +17,8 @@ amd64_memargs(int op)
 	.ngpr = NGPR, \
 	.fpr0 = XMM0, \
 	.nfpr = NFPR, \
-	.rglob = BIT(RBP) | BIT(RSP), \
-	.nrglob = 2, \
+	.rglob = BIT(RBP) | BIT(RSP) | BIT(R15), \
+	.nrglob = 3, \
 	.memargs = amd64_memargs, \
 	.abi0 = elimsb, \
 	.isel = amd64_isel, \

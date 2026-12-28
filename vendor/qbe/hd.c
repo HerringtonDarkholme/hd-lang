@@ -1,0 +1,381 @@
+/* hd's own passes: the pinned heap register, and dropping zero
+ * extensions of 32-bit values whose register is already clean */
+#include "all.h"
+#include <ctype.h>
+
+#define HREG ((int)T.gpr0 + 13) /* R15, experiment: amd64 only */
+
+static Ref *sub;
+static uint nsub;
+
+static Ref
+subst(Ref r)
+{
+	while (rtype(r) == RTmp && r.val < nsub && !req(sub[r.val], R))
+		r = sub[r.val];
+	return r;
+}
+
+/* the register holds the zero-extended value after instruction i */
+static int
+insclean(Fn *fn, Ins *i, char *cl)
+{
+	Con *c;
+	char *s;
+
+	switch (i->op) {
+	case Ocopy:
+		return rtype(i->arg[0]) != RTmp || cl[i->arg[0].val];
+	case Ocast:
+	case Ostoui:
+	case Odtoui:
+		return 0;
+	case Ocall:
+		if (rtype(i->arg[0]) == RCon) {
+			c = &fn->con[i->arg[0].val];
+			s = str(c->sym.id);
+			return s[0] == 'f' && isdigit(s[1]);
+		}
+		return 1;
+	default:
+		return 1;
+	}
+}
+
+static void
+zext(Fn *fn)
+{
+	Blk *b;
+	Phi *p;
+	Ins *i, *ni, t;
+	char *cl, *wide;
+	int chg, n;
+	uint a, nins;
+	int64_t v;
+
+	cl = emalloc(fn->ntmp);
+	wide = emalloc(fn->ntmp);
+	for (n=0; n<fn->ntmp; n++)
+		cl[n] = fn->tmp[n].cls == Kw;
+	do {
+		chg = 0;
+		for (b=fn->start; b; b=b->link) {
+			for (p=b->phi; p; p=p->link)
+				if (p->cls == Kw && cl[p->to.val])
+				for (a=0; a<p->narg; a++)
+					if (rtype(p->arg[a]) == RTmp && !cl[p->arg[a].val]) {
+						cl[p->to.val] = 0;
+						chg = 1;
+						break;
+					}
+			for (i=b->ins; i<&b->ins[b->nins]; i++)
+				if (rtype(i->to) == RTmp && cl[i->to.val])
+				if (!insclean(fn, i, cl)) {
+					cl[i->to.val] = 0;
+					chg = 1;
+				}
+		}
+	} while (chg);
+
+	/* drop the extensions */
+	nsub = fn->ntmp;
+	sub = emalloc(nsub * sizeof sub[0]);
+	for (b=fn->start; b; b=b->link)
+		for (i=b->ins; i<&b->ins[b->nins]; i++)
+			if (i->op == Oextuw && i->cls == Kl)
+			if (rtype(i->arg[0]) == RTmp && cl[i->arg[0].val]) {
+				wide[i->arg[0].val] = 1;
+				sub[i->to.val] = i->arg[0];
+				*i = (Ins){.op = Onop};
+			}
+	do {
+		chg = 0;
+		for (b=fn->start; b; b=b->link) {
+			for (p=b->phi; p; p=p->link)
+				if (p->cls == Kw && wide[p->to.val]) {
+					p->cls = Kl;
+					chg = 1;
+					for (a=0; a<p->narg; a++)
+						if (rtype(p->arg[a]) == RTmp)
+							wide[p->arg[a].val] = 1;
+						else if (isconbits(fn, p->arg[a], &v))
+							p->arg[a] = getcon(v & 0xffffffff, fn);
+				}
+			for (i=b->ins; i<&b->ins[b->nins]; i++)
+				if (i->op == Ocopy && i->cls == Kw && wide[i->to.val]) {
+					i->cls = Kl;
+					chg = 1;
+					if (rtype(i->arg[0]) == RTmp)
+						wide[i->arg[0].val] = 1;
+					else if (isconbits(fn, i->arg[0], &v))
+						i->arg[0] = getcon(v & 0xffffffff, fn);
+				}
+		}
+	} while (chg);
+	for (n=0; n<(int)nsub; n++)
+		if (wide[n])
+			fn->tmp[n].cls = Kl, fn->tmp[n].wide = 1;
+
+	/* substitute, and clean what crosses a call */
+	for (b=fn->start; b; b=b->link) {
+		for (p=b->phi; p; p=p->link)
+			for (a=0; a<p->narg; a++)
+				p->arg[a] = subst(p->arg[a]);
+		nins = 0;
+		for (i=b->ins; i<&b->ins[b->nins]; i++) {
+			i->arg[0] = subst(i->arg[0]);
+			i->arg[1] = subst(i->arg[1]);
+			if (i->op == Oarg && i->cls == Kw)
+			if (rtype(i->arg[0]) == RTmp && !cl[i->arg[0].val])
+				nins++;
+		}
+		b->jmp.arg = subst(b->jmp.arg);
+		if (b->jmp.type == Jretw && rtype(b->jmp.arg) == RTmp
+		&& !cl[b->jmp.arg.val])
+			nins++;
+		if (!nins)
+			continue;
+		ni = vnew(0, sizeof ni[0], PHeap);
+		nins = 0;
+		/* keep the args of one call together */
+		for (i=b->ins; i<&b->ins[b->nins]; i++) {
+			if (isarg(i->op) && (i == b->ins || !isarg((i-1)->op))) {
+				Ins *j;
+				for (j=i; isarg(j->op); j++)
+					if (j->op == Oarg && j->cls == Kw)
+					if (rtype(j->arg[0]) == RTmp
+					&& j->arg[0].val < nsub
+					&& !cl[j->arg[0].val]) {
+						t = (Ins){.op = Otruncl, .cls = Kw,
+							.to = newtmp("tr", Kw, fn),
+							.arg = {j->arg[0]}};
+						j->arg[0] = t.to;
+						addins(&ni, &nins, &t);
+					}
+			}
+			addins(&ni, &nins, i);
+		}
+		if (b->jmp.type == Jretw && rtype(b->jmp.arg) == RTmp
+		&& !cl[b->jmp.arg.val]) {
+			t = (Ins){.op = Otruncl, .cls = Kw,
+				.to = newtmp("tr", Kw, fn), .arg = {b->jmp.arg}};
+			b->jmp.arg = t.to;
+			addins(&ni, &nins, &t);
+		}
+		idup(b, ni, nins);
+		vfree(ni);
+	}
+	free(sub);
+	free(wide);
+	free(cl);
+}
+
+static int
+grp(int op)
+{
+	return isarg(op) ? 1 : op == Osel0 || op == Osel1 ? 2 : 0;
+}
+
+/* ops that take the heap register as an operand as it is */
+static int
+direct(Ins *i, int n)
+{
+	if (i->op == Ovload || (i->op == Ovstore && n == 1))
+		return 1;
+	if (isload(i->op) || (isstore(i->op) && n == 1))
+		return 1;
+	return i->op == Oadd || i->op == Osub;
+}
+
+static void
+heap(Fn *fn)
+{
+	Blk *b;
+	Phi *p;
+	Ins *i, *ni, t;
+	char *is;
+	int any, n;
+	uint a, nins;
+	Ref h, x;
+
+	any = 0;
+	is = emalloc(fn->ntmp);
+	for (b=fn->start; b; b=b->link)
+		for (i=b->ins; i<&b->ins[b->nins]; i++)
+			if (i->op == Oheap) {
+				is[i->to.val] = 1;
+				any = 1;
+				*i = (Ins){.op = Onop};
+			}
+	if (!any) {
+		free(is);
+		return;
+	}
+	h = TMP(HREG);
+	x = R;
+	nsub = fn->ntmp;
+#define ISH(r) (rtype(r) == RTmp && r.val < nsub && is[r.val])
+	for (b=fn->start; b; b=b->link) {
+		for (p=b->phi; p; p=p->link)
+			for (a=0; a<p->narg; a++)
+				if (ISH(p->arg[a])) {
+					if (req(x, R))
+						x = newtmp("hp", Kl, fn);
+					p->arg[a] = x;
+				}
+		ni = vnew(0, sizeof ni[0], PHeap);
+		nins = 0;
+		for (i=b->ins; i<&b->ins[b->nins]; i++) {
+			if (grp(i->op)) {
+				Ins *j;
+				if (i == b->ins || grp((i-1)->op) != grp(i->op))
+				for (j=i; grp(j->op) == grp(i->op) && j<&b->ins[b->nins]; j++)
+					for (n=0; n<2; n++)
+						if (ISH(j->arg[n])) {
+							t = (Ins){.op = Oaddr, .cls = Kl,
+								.to = newtmp("ha", Kl, fn), .arg = {h}};
+							j->arg[n] = t.to;
+							addins(&ni, &nins, &t);
+						}
+			} else
+				for (n=0; n<2; n++)
+					if (ISH(i->arg[n])) {
+						if (direct(i, n)) {
+							i->arg[n] = h;
+							continue;
+						}
+						t = (Ins){.op = Oaddr, .cls = Kl,
+							.to = newtmp("ha", Kl, fn), .arg = {h}};
+						i->arg[n] = t.to;
+						addins(&ni, &nins, &t);
+					}
+			addins(&ni, &nins, i);
+		}
+		if (ISH(b->jmp.arg)) {
+			t = (Ins){.op = Oaddr, .cls = Kl,
+				.to = newtmp("ha", Kl, fn), .arg = {h}};
+			b->jmp.arg = t.to;
+			addins(&ni, &nins, &t);
+		}
+		idup(b, ni, nins);
+		vfree(ni);
+	}
+	if (!req(x, R)) {
+		b = fn->start;
+		ni = vnew(0, sizeof ni[0], PHeap);
+		nins = 0;
+		for (i=b->ins; i<&b->ins[b->nins] && ispar(i->op); i++)
+			addins(&ni, &nins, i);
+		t = (Ins){.op = Oaddr, .cls = Kl, .to = x, .arg = {h}};
+		addins(&ni, &nins, &t);
+		for (; i<&b->ins[b->nins]; i++)
+			addins(&ni, &nins, i);
+		idup(b, ni, nins);
+		vfree(ni);
+	}
+	free(is);
+}
+
+static void cmplast(Fn *);
+
+void
+hdopt(Fn *fn)
+{
+	Blk *b;
+	Ins *i;
+
+	if (T.gpr0 != 1)
+		return;
+	for (b=fn->start; b; b=b->link)
+		for (i=b->ins; i<&b->ins[b->nins]; i++)
+			if (INRANGE(i->op, Ovand, Ovsplat64))
+				fn->vec = 1;
+	if (!getenv("NOZEXT"))
+		zext(fn);
+	heap(fn);
+	filluse(fn);
+	if (!getenv("NOCMP"))
+		cmplast(fn);
+}
+
+/* a compare whose only use is the block's jump goes last, so that
+ * isel can fuse the two */
+static void
+cmplast(Fn *fn)
+{
+	Blk *b;
+	Ins *i, *e, t;
+	int x;
+
+	for (b=fn->start; b; b=b->link) {
+		if (b->jmp.type != Jjnz || rtype(b->jmp.arg) != RTmp)
+			continue;
+		if (fn->tmp[b->jmp.arg.val].nuse != 1)
+			continue;
+		e = &b->ins[b->nins];
+		for (i=b->ins; i<e; i++)
+			if (req(i->to, b->jmp.arg) && (iscmp(i->op, &x, &x) || i->op == Oand)) {
+				t = *i;
+				memmove(i, i+1, (e-i-1) * sizeof *i);
+				e[-1] = t;
+				break;
+			}
+	}
+}
+
+/* block order: loops test at the bottom, and blocks that trap go last */
+void
+hdlayout(Fn *fn)
+{
+	Blk **o, *b, *h;
+	char *done;
+	uint n, k, m;
+
+	o = emalloc(fn->nblk * sizeof o[0]);
+	done = emalloc(fn->nblk);
+	/* rpo[n]->id == n here */
+	for (n=0; n<fn->nblk; n++)
+		done[n] = 0;
+	/* mark headers to move: H tests and leaves, B jumps back to it */
+	for (n=1; n<fn->nblk; n++) {
+		b = fn->rpo[n];
+		h = b->s1;
+		if (b->jmp.type == Jjmp && h && h->id <= n && h->id > 0
+		&& h->s2 && h != b && done[h->id] == 0
+		&& (h->s1->id > n || h->s2->id > n)) {
+			done[h->id] = 2;
+			b->visit = -2u;
+		} else
+			b->visit = 0;
+	}
+	k = 0;
+	for (m=0; m<2; m++)
+		for (n=0; n<fn->nblk; n++) {
+			b = fn->rpo[n];
+			if (done[n] == 2 || done[n] == 1)
+				continue;
+			if (m == 0 && b->jmp.type == Jhlt && n > 0)
+				continue;
+			o[k++] = b;
+			done[n] = 1;
+			while (n > 0 && b->visit == -2u && done[b->s1->id] == 2) {
+				h = b->s1;
+				done[h->id] = 1;
+				o[k++] = h;
+				b = h;
+				if (b->jmp.type != Jjmp)
+					break;
+			}
+		}
+	if (getenv("NOLAY"))
+		;
+	else if (k == fn->nblk)
+		for (n=0; n<k; n++) {
+			fn->rpo[n] = o[n];
+			o[n]->id = n;
+		}
+	else
+		die("layout");
+	free(o);
+	free(done);
+}

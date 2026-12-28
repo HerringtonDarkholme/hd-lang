@@ -44,10 +44,10 @@ enum Amd64Reg {
 	NFPS = NFPR,
 
 	NGPS_SYSV = R11 - RAX + 1,
-	NCLR_SYSV = R15 - RBX + 1,
+	NCLR_SYSV = R14 - RBX + 1,
 
 	NGPS_WIN = R11 - RAX + 1 - 2,  /* -2 for RDI/RDI */
-	NCLR_WIN = R15 - RBX + 1 + 2,  /* +2 for RDI/RDI */
+	NCLR_WIN = R14 - RBX + 1 + 2,  /* +2 for RDI/RDI */
 };
 MAKESURE(reg_not_tmp, XMM15 < (int)Tmp0);
 

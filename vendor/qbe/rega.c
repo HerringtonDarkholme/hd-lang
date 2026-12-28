@@ -16,7 +16,7 @@ struct RMap {
 };
 
 enum {
-	NPm = 64,      /* max copies in a parallel move */
+	NPm = 4096,
 };
 
 static bits regu;      /* registers used */
