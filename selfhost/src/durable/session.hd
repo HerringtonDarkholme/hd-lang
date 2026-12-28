@@ -296,11 +296,7 @@ fn describe(event: (&Event)?) -> string:
         .Some(.Cancel(_)) => "a cancel"
         .Some(.End(end)) => "its end: it ${ended(end)}"
 
-## Reads a session's journal into its execution id and its inputs. A torn tail
-## is cut (§4.3); an input it cuts has no end.
-pub fn recorded(bytes: &List[u8]) -> Result[Recorded, string]:
-    let (rows, _) = read_rows(bytes)
-    events := decode_rows(&rows)?
+fn recorded_events(events: &List[Event]) -> Result[Recorded, string]:
     if events.is_empty():
         return .Err("the journal has no header")
     let execution = match &events[0]:
@@ -324,6 +320,13 @@ pub fn recorded(bytes: &List[u8]) -> Result[Recorded, string]:
                     ev => inputs[last].events.push(ev)
     .Ok(Recorded { execution, inputs })
 
+## Reads a session's journal into its execution id and its inputs. A torn tail
+## is cut (§4.3); an input it cuts has no end.
+pub fn recorded(bytes: &List[u8]) -> Result[Recorded, string]:
+    let (rows, _) = read_rows(bytes)
+    events := decode_rows(&rows)?
+    recorded_events(&events)
+
 ## Reindexes archived chunks into one continuous journal without changing their
 ## recorded request/reply payloads. A chunk's method dictionary starts from 0.
 pub fn join_journals(chunks: &List[List[u8]]) -> Result[List[u8], string]:
@@ -333,17 +336,17 @@ pub fn join_journals(chunks: &List[List[u8]]) -> Result[List[u8], string]:
     let next: u64 = 0
     let mut last: u32? = .None
     for chunk in chunks:
-        record := recorded(chunk)?
+        let (rows, valid) = read_rows(chunk)
+        if valid != chunk.len():
+            return .Err("an archived journal is cut short")
+        events := decode_rows(&rows)?
+        record := recorded_events(&events)?
         match execution:
             .Some(id) if id != record.execution =>
                 return .Err("archived journals belong to different executions")
             _ => pass
         if record.inputs.iter().any(fn(input): input.end.is_none()):
             return .Err("an archived journal has an unfinished input")
-        let (rows, valid) = read_rows(chunk)
-        if valid != chunk.len():
-            return .Err("an archived journal is cut short")
-        events := decode_rows(&rows)?
         let local_methods: u64 = 0
         for k in 0..rows.len():
             row := &rows[k]
@@ -1024,4 +1027,83 @@ tests:
                 .Pair(-1, -2),
                 .None,
             ),
+        )
+
+    it("refuses malformed journals, bad checksums and invalid archive joins"):
+        # No header: empty bytes, or starts with a non-Header row.
+        assert_equal(recorded(&[]), .Err("the journal has no header"))
+        let mut no_hdr = Writer::new()
+        let mut inp = Writer::new()
+        inp.uleb(1)
+        inp.hash(Hash128 { lo: 0, hi: 0 })
+        inp.hash(Hash128 { lo: 0, hi: 0 })
+        append_parts(&mut no_hdr, KIND_INPUT, 0, &inp.bytes)
+        assert_equal(recorded(&no_hdr.bytes), .Err("the journal has no header"))
+
+        # Another format number.
+        let mut wrong_fmt = Writer::new()
+        let mut hdr = Writer::new()
+        hdr.uleb(2)
+        hdr.hash(Hash128 { lo: 7, hi: 0 })
+        append_parts(&mut wrong_fmt, KIND_HEADER, 0, &hdr.bytes)
+        assert_equal(recorded(&wrong_fmt.bytes), .Err("the journal has format 2, not 1"))
+
+        # An event outside an input (before any input, and after End).
+        let mut outside = Writer::new()
+        let mut hdr1 = Writer::new()
+        hdr1.uleb(FORMAT)
+        hdr1.hash(Hash128 { lo: 7, hi: 0 })
+        append_parts(&mut outside, KIND_HEADER, 0, &hdr1.bytes)
+        let mut abort = Writer::new()
+        abort.uleb(4)
+        append_parts(&mut outside, KIND_ABORT, 1, &abort.bytes)
+        assert_equal(
+            recorded(&outside.bytes),
+            .Err("the journal has the abort of operation 4 outside an input"),
+        )
+        after_end := every_row_kind_bytes()
+        let mut w_after = Writer::new()
+        w_after.raw(&after_end)
+        append_parts(&mut w_after, KIND_ABORT, 14, &abort.bytes)
+        assert_equal(
+            recorded(&w_after.bytes),
+            .Err("the journal has the abort of operation 4 outside an input"),
+        )
+
+        # A row whose payload does not decode.
+        let mut bad_row = Writer::new()
+        append_parts(&mut bad_row, KIND_HEADER, 0, &hdr1.bytes)
+        append_parts(&mut bad_row, KIND_END, 1, &[9])
+        assert_equal(recorded(&bad_row.bytes), .Err("row 1 (End) does not decode"))
+
+        # A wrong checksum stops the reader at the corrupted row.
+        let mut flipped = every_row_kind_bytes()
+        flipped[40] = flipped[40] ^ 1
+        let (rows, valid) = read_rows(&flipped)
+        assert(rows.len() < 3 && valid < flipped.len())
+
+        # `join_journals`' four refusals (matching `website/playground/test/journal.test.ts`).
+        first := every_row_kind_bytes()
+        let mut r_foreign = SessionRecorder::new()
+        foreign := r_foreign.start(1 << 20, Hash128 { lo: 0, hi: 0 }).unwrap()
+        assert_equal(
+            join_journals(&[first.clone(), foreign]),
+            .Err("archived journals belong to different executions"),
+        )
+        assert_equal(
+            join_journals(&[first.clone(), first.clone()]),
+            .Err("archived inputs are not in increasing order"),
+        )
+        assert_equal(
+            join_journals(&[first.slice(0, first.len() - 1)]),
+            .Err("an archived journal is cut short"),
+        )
+        let mut r_pending = SessionRecorder::new()
+        let mut pending = r_pending.start(1 << 20, Hash128 { lo: 7, hi: 0 }).unwrap()
+        let mut bp = wire_writer()
+        push_input(&mut bp, 3, "busy()", "busy module")
+        pending.extend(r_pending.flush(bp.bytes, 1 << 20).unwrap().unwrap())
+        assert_equal(
+            join_journals(&[first, pending]),
+            .Err("an archived journal has an unfinished input"),
         )

@@ -157,7 +157,8 @@ fn put_value(w: &mut Writer, value: Value) {
     }
 }
 
-fn read_value(r: &mut Reader<'_>) -> Value {
+/// Reads a wire-encoded [`Value`] from a session job reply.
+pub fn read_value(r: &mut Reader<'_>) -> Value {
     match r.u8() {
         0 => Value::Void,
         1 => Value::Int(r.u64().cast_signed()),
@@ -174,7 +175,8 @@ fn put_reply(w: &mut Writer, value: Value, result: Option<&[u8]>) {
     }
 }
 
-fn read_reply(r: &mut Reader<'_>) -> Reply {
+/// Reads a wire-encoded [`Reply`] from a session job reply.
+pub fn read_reply(r: &mut Reader<'_>) -> Reply {
     let value = read_value(r);
     let result = flag(r).then(|| r.blob().to_vec());
     (value, result)
@@ -193,7 +195,8 @@ fn put_end(w: &mut Writer, end: End) {
     }
 }
 
-fn read_end(r: &mut Reader<'_>) -> End {
+/// Reads a wire-encoded [`End`] from a session job reply.
+pub fn read_end(r: &mut Reader<'_>) -> End {
     match r.u8() {
         0 => End::Exit(r.u8()),
         1 => End::Trapped,
@@ -210,7 +213,8 @@ fn put_handles(w: &mut Writer, handles: &[u32]) {
     }
 }
 
-fn read_handles(r: &mut Reader<'_>) -> Vec<u32> {
+/// Reads a wire-encoded handle list from a session job reply.
+pub fn read_handles(r: &mut Reader<'_>) -> Vec<u32> {
     (0..r.count()).map(|_| r.u32()).collect()
 }
 
@@ -254,49 +258,62 @@ pub fn load_record(stage: &SharedStage, bytes: &[u8]) -> Result<RecordSummary, S
     })?
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum State {
     On,
-    Off { told: bool },
+    /// Past the cap; whether the notice was taken.
+    Off {
+        told: bool,
+    },
+    /// A stage error stopped recording; returned from [`Recorder::end`] and
+    /// never reported as a full journal.
+    Failed(String),
 }
 
 /// Buffers one REPL session's live host events in memory with zero stage hops
 /// per host call, flushing to [`Stage`] once per input end (or at `cap`).
+/// Defers the initial `Header` job until the first flush so opening a REPL
+/// session starts no stage before the first input.
 pub struct Recorder {
     stage: SharedStage,
+    execution: u128,
+    started: bool,
     bytes: Vec<u8>,
     pending: Writer,
     cap: usize,
     sites: Vec<bool>,
     polls: u64,
-    state: State,
+    mode: State,
 }
 
 impl Recorder {
-    /// A journal of at most `cap` bytes starting with its `Header` row.
-    pub fn new(stage: SharedStage, cap: usize, execution: u128) -> Result<Recorder, String> {
-        let mut w = job(JOB_START);
-        w.u64(cap as u64);
-        w.hash(Hash128(execution));
-        let header = told(&stage, w, |r| flag(r).then(|| r.rest().to_vec()))?;
-        let (bytes, mode) = match header {
-            Some(bytes) => (bytes, State::On),
-            None => (Vec::new(), State::Off { told: false }),
-        };
-        Ok(Recorder {
+    /// A journal of at most `cap` bytes for `execution`. Starts the hd stage
+    /// lazily at the first flush.
+    #[must_use]
+    pub fn new(stage: SharedStage, cap: usize, execution: u128) -> Recorder {
+        Recorder {
             stage,
-            bytes,
+            execution,
+            started: false,
+            bytes: Vec::new(),
             pending: Writer::default(),
             cap,
             sites: Vec::new(),
             polls: 0,
-            state: mode,
-        })
+            mode: State::On,
+        }
     }
 
+    /// This journal's execution id.
+    #[must_use]
+    pub fn execution(&self) -> u128 {
+        self.execution
+    }
+
+    /// The journal so far, or `None` once recording stopped at the cap or failed.
     #[must_use]
     pub fn journal(&self) -> Option<&[u8]> {
-        (self.state == State::On).then_some(&self.bytes)
+        (self.mode == State::On).then_some(&self.bytes)
     }
 
     #[must_use]
@@ -308,50 +325,86 @@ impl Recorder {
         self.cap = cap;
     }
 
+    /// True once, the first time it is asked after recording stopped at the cap.
     pub fn take_notice(&mut self) -> bool {
-        if self.state == (State::Off { told: false }) {
-            self.state = State::Off { told: true };
+        if self.mode == (State::Off { told: false }) {
+            self.mode = State::Off { told: true };
             true
         } else {
             false
         }
     }
 
-    fn stop(&mut self) {
-        self.state = State::Off { told: false };
+    fn clear_buffers(&mut self) {
         self.bytes = Vec::new();
         self.pending.bytes = Vec::new();
         self.sites = Vec::new();
     }
 
-    /// Flushes any buffered events through the hd stage.
+    fn stop_full(&mut self) {
+        self.mode = State::Off { told: false };
+        self.clear_buffers();
+    }
+
+    fn fail(&mut self, why: String) -> String {
+        self.mode = State::Failed(why.clone());
+        self.clear_buffers();
+        why
+    }
+
+    /// Starts the stage's header row if not yet started, then flushes any
+    /// buffered events through the hd stage.
     pub fn flush(&mut self) -> Result<(), String> {
-        if self.state != State::On || self.pending.bytes.is_empty() {
+        match &self.mode {
+            State::On => {}
+            State::Off { .. } => return Ok(()),
+            State::Failed(why) => return Err(why.clone()),
+        }
+        if !self.started {
+            let mut w = job(JOB_START);
+            w.u64(self.cap as u64);
+            w.hash(Hash128(self.execution));
+            let header = match told(&self.stage, w, |r| flag(r).then(|| r.rest().to_vec())) {
+                Ok(header) => header,
+                Err(why) => return Err(self.fail(why)),
+            };
+            self.started = true;
+            if let Some(bytes) = header {
+                self.bytes = bytes;
+            } else {
+                self.stop_full();
+                return Ok(());
+            }
+        }
+        if self.pending.bytes.is_empty() {
             return Ok(());
         }
         let mut w = job(JOB_FLUSH);
         w.u64(self.cap as u64);
         w.bytes.extend_from_slice(&self.pending.bytes);
         self.pending.bytes.clear();
-        match told(&self.stage, w, |r| flag(r).then(|| r.rest().to_vec()))? {
+        let flushed = match told(&self.stage, w, |r| flag(r).then(|| r.rest().to_vec())) {
+            Ok(flushed) => flushed,
+            Err(why) => return Err(self.fail(why)),
+        };
+        match flushed {
             Some(framed) => self.bytes.extend_from_slice(&framed),
-            None => self.stop(),
+            None => self.stop_full(),
         }
         Ok(())
     }
 
     /// Keeps pending memory bounded by `cap` even inside a single long input.
+    /// Any stage error is kept in `State::Failed` and returned by [`Self::end`].
     fn bound(&mut self) {
-        if self.bytes.len().saturating_add(self.pending.bytes.len()) > self.cap
-            && self.flush().is_err()
-        {
-            self.stop();
+        if self.bytes.len().saturating_add(self.pending.bytes.len()) > self.cap {
+            let _ = self.flush();
         }
     }
 
     pub fn input(&mut self, number: u32, source: &[u8], module: Hash128) {
         self.polls = 0;
-        if self.state != State::On {
+        if self.mode != State::On {
             return;
         }
         self.pending.u8(1);
@@ -370,7 +423,7 @@ impl Recorder {
         value: Value,
         result: Option<&[u8]>,
     ) {
-        if self.state != State::On {
+        if self.mode != State::On {
             return;
         }
         if self.sites.len() <= site {
@@ -399,7 +452,7 @@ impl Recorder {
     }
 
     pub fn finish(&mut self, handle: u32, value: Value, result: Option<&[u8]>) {
-        if self.state != State::On {
+        if self.mode != State::On {
             return;
         }
         self.pending.u8(3);
@@ -409,7 +462,7 @@ impl Recorder {
     }
 
     pub fn block(&mut self, handles: &[u32]) {
-        if self.state != State::On {
+        if self.mode != State::On {
             return;
         }
         self.pending.u8(4);
@@ -418,7 +471,7 @@ impl Recorder {
     }
 
     pub fn abort(&mut self, handle: u32) {
-        if self.state != State::On {
+        if self.mode != State::On {
             return;
         }
         self.pending.u8(5);
@@ -431,7 +484,7 @@ impl Recorder {
     }
 
     pub fn wake(&mut self, handles: &[u32]) {
-        if self.state != State::On {
+        if self.mode != State::On {
             return;
         }
         self.pending.u8(6);
@@ -441,7 +494,7 @@ impl Recorder {
     }
 
     pub fn cancel(&mut self) {
-        if self.state != State::On {
+        if self.mode != State::On {
             return;
         }
         self.pending.u8(7);
@@ -450,12 +503,15 @@ impl Recorder {
     }
 
     pub fn end(&mut self, end: End) -> Result<(), String> {
-        if self.state != State::On {
-            return Ok(());
+        match &self.mode {
+            State::On => {
+                self.pending.u8(8);
+                put_end(&mut self.pending, end);
+                self.flush()
+            }
+            State::Off { .. } => Ok(()),
+            State::Failed(why) => Err(why.clone()),
         }
-        self.pending.u8(8);
-        put_end(&mut self.pending, end);
-        self.flush()
     }
 }
 
@@ -559,5 +615,94 @@ impl Replay {
             Ok(Ok(())) => Ok(()),
             Ok(Err(why)) | Err(why) => Err(self.diverged.get_or_insert(why).clone()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct FakeStage {
+        flushes: usize,
+        fail: Option<&'static str>,
+        committed: usize,
+    }
+
+    impl Stage for FakeStage {
+        fn ask(&mut self, job: Vec<u8>) -> Result<Vec<u8>, String> {
+            if let Some(why) = self.fail {
+                return Err(why.to_owned());
+            }
+            let mut r = Reader::new(&job);
+            match r.u8() {
+                JOB_START => {
+                    let cap = usize::try_from(r.u64()).unwrap_or(usize::MAX);
+                    if 25 > cap {
+                        return Ok(vec![0]);
+                    }
+                    self.committed = 25;
+                    let mut out = vec![1];
+                    out.extend([0u8; 25]);
+                    Ok(out)
+                }
+                JOB_FLUSH => {
+                    self.flushes += 1;
+                    let cap = usize::try_from(r.u64()).unwrap_or(usize::MAX);
+                    let batch = r.rest();
+                    if self.committed + batch.len() > cap {
+                        return Ok(vec![0]);
+                    }
+                    self.committed += batch.len();
+                    let mut out = vec![1];
+                    out.extend_from_slice(batch);
+                    Ok(out)
+                }
+                _ => Err("unexpected job".into()),
+            }
+        }
+    }
+
+    /// Condition 1: a small cap flushes inside `bound()` before `end()`,
+    /// drops the journal (`journal()` is `None`), and `take_notice()` is true
+    /// once.
+    #[test]
+    fn past_the_cap_recording_stops_with_one_notice() {
+        let fake = Arc::new(Mutex::new(FakeStage {
+            flushes: 0,
+            fail: None,
+            committed: 0,
+        }));
+        let stage: SharedStage = fake.clone();
+        let mut r = Recorder::new(stage, 80, 0);
+        assert!(!r.take_notice());
+        for _ in 0..10 {
+            r.call(0, "hd:Clock", "now", &[], Value::Int(1), None);
+        }
+        assert!(fake.lock().unwrap().flushes >= 1);
+        assert_eq!(r.journal(), None);
+        assert!(r.take_notice());
+        assert!(!r.take_notice());
+        assert_eq!(r.end(End::Exit(0)), Ok(()));
+        assert_eq!(r.journal(), None);
+        assert!(!r.take_notice());
+    }
+
+    /// A stage failure during `bound()` is kept and returned from `end()`,
+    /// never reported as a full journal (`take_notice()` stays false).
+    #[test]
+    fn stage_failure_returns_error_from_end_without_cap_notice() {
+        let stage: SharedStage = Arc::new(Mutex::new(FakeStage {
+            flushes: 0,
+            fail: Some("stage crashed"),
+            committed: 0,
+        }));
+        let mut r = Recorder::new(stage, 40, 0);
+        for _ in 0..5 {
+            r.call(0, "hd:Clock", "now", &[], Value::Int(1), None);
+        }
+        assert_eq!(r.journal(), None);
+        assert!(!r.take_notice());
+        assert_eq!(r.end(End::Exit(0)), Err("stage crashed".into()));
+        assert!(!r.take_notice());
     }
 }

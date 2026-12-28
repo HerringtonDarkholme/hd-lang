@@ -1,8 +1,7 @@
-// The JS host's journal (host/journal.ts) against the bytes `hd_run`
-// writes: the same xxh3-128 vectors and the same journal for the same
-// recorder calls as crates/hd_run/src/journal_tests.rs pins
-// (`the_js_host_checks_the_same_bytes`), the torn-tail reader, and the
-// replay's matching rules and divergence messages (replay.rs).
+// The JS host's journal (host/journal.ts) against the bytes hd writes
+// (selfhost/src/durable/session.hd): the same xxh3-128 vectors and the same
+// journal for the same recorder calls as session.hd pins, the torn-tail
+// reader, and the replay's matching rules and divergence messages.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -26,7 +25,7 @@ const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex");
 const text = (text: string) => new TextEncoder().encode(text);
 const int = (value: bigint | number): Value => ({ tag: 1, v: BigInt(value) });
 
-// journal_tests.rs `SHARED_JOURNAL`.
+// selfhost/src/durable/session.hd `shared_journal`.
 const SHARED_JOURNAL = [
   "000011010700000000000000000000000000000042427bb4010121016ff4",
   "9b92aa48a5e2dd754a768d92cd38655451d8e889b2b73d5204d3aa0ec02d",
@@ -41,7 +40,7 @@ const SHARED_JOURNAL = [
   "0d0200006fb0bc07",
 ].join("");
 
-// journal_tests.rs `SHARED_XXH3`: a prefix of each length class.
+// xxh3-128 reference vectors: a prefix of each length class.
 const SHARED_XXH3: [number, string][] = [
   [0, "99aa06d3014798d86001c324468d497f"],
   [1, "a6cd5e9392000f6ac44bdff4074eecdb"],
@@ -77,7 +76,7 @@ const seven = () => {
   return id;
 };
 
-/** journal_tests.rs `every_row_kind`, through the JS recorder. */
+/** selfhost/src/durable/session.hd `every_row_kind_bytes`, through the JS recorder. */
 function everyRowKind(): Recorder {
   const recorder = new Recorder(1 << 20, seven());
   recorder.input(1, "now()\n", text("\0asm"));
@@ -225,8 +224,8 @@ test("the reader cuts a torn tail and checks each row's checksum", () => {
   );
 });
 
-/** replay_tests.rs `journal`: a clock reading and a written line, then a
- * stopped input. */
+/** selfhost/src/durable/session.hd `two_input_journal`: a clock reading and a
+ * written line, then a stopped input. */
 function replayed() {
   const recorder = new Recorder(1 << 20, seven());
   recorder.input(1, "a := now()\n", text("\0asm1"));
@@ -274,7 +273,7 @@ test("a replay serves the recorded replies in order", () => {
   assert.equal(replay.diverged, null);
 });
 
-test("a request that does not match diverges with replay.rs's message", () => {
+test("a request that does not match diverges with session.hd's message", () => {
   const input = replayed().inputs[0]!;
   const diverges = (run: (replay: Replay) => unknown, message: string) => {
     const replay = new Replay(input);

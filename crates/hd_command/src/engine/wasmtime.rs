@@ -40,7 +40,7 @@ pub(crate) fn session() -> Result<hd_run_wasmtime::WasmtimeSession, String> {
     };
     let config = hd_run_wasmtime::EngineConfig::pipeline(hd_driver::OptLevel::Dev);
     let engine = hd_run_wasmtime::WasmtimeEngine::new(config)?;
-    let journal = hd_stages::durable::session::backend(crate::selfhost::start_durable()?);
+    let journal = hd_stages::durable::session::lazy(crate::selfhost::start_durable);
     let session = engine.session(&setup, hd_run_wasmtime::HostIo::process(), journal);
     session.map_err(|error| match error {
         hd_run::StartError::Refused(message) | hd_run::StartError::Engine(message) => message,

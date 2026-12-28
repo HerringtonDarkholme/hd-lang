@@ -1,6 +1,6 @@
 // The execution journal of a REPL session in the JS host, byte for byte as
-// `hd_run` writes and reads it (crates/hd_run/src/journal.rs and
-// replay.rs; docs/compiler/live-execution.md §4 and §5), so a journal the wasmtime
+// hd writes and reads it (selfhost/src/durable/session.hd;
+// docs/compiler/live-execution.md §4 and §5), so a journal the wasmtime
 // session recorded replays here and one recorded here replays there.
 //
 // `journal = Header Row*`; `Row = kind: u8, index: uleb, len: uleb,
@@ -8,7 +8,7 @@
 // `Call` rows, the request (scalar parameters as uleb of their two's
 // complement bits or 8 float bytes, then the exchange buffer bytes the call
 // read, kept when 8 bytes or fewer and else as their digest) and the reply
-// (a tag byte, the value, result bytes) are journal.rs's.
+// (a tag byte, the value, result bytes) are session.hd's.
 //
 // Hashes are xxh3-128 with the default secret, as `hd_base::hash128`: an
 // `Input` row holds the hash of the input's source text and of its module,
@@ -336,7 +336,7 @@ const ulebLen = (value: number | bigint): number => {
   return count;
 };
 
-// Row kinds, as journal.rs numbers them.
+// Row kinds, as selfhost/src/durable/session.hd numbers them.
 const KIND = {
   header: 0,
   input: 1,

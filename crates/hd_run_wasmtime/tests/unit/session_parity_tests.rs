@@ -184,11 +184,11 @@ fn a_session_runs_and_replays_the_same_on_node() {
 }
 
 /// What `journal` records, with each input's module hash left out.
-fn but_modules(journal: &[u8]) -> Vec<hd_stages::durable::session::Event> {
+fn but_modules(journal: &[u8]) -> Vec<super::Event> {
     let (_, rows) = super::decode_journal(journal);
     rows.into_iter()
         .map(|(_, mut event)| {
-            if let hd_stages::durable::session::Event::Input { module, .. } = &mut event {
+            if let super::Event::Input { module, .. } = &mut event {
                 *module = 0;
             }
             event

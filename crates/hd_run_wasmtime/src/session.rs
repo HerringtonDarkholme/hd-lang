@@ -395,8 +395,7 @@ impl WasmtimeEngine {
             .ok()
             .and_then(|b| <[u8; 16]>::try_from(b).ok())
             .map_or(0, u128::from_le_bytes);
-        let recorder = Recorder::new(Arc::clone(&journal), SESSION_CAP, execution)
-            .map_err(StartError::Engine)?;
+        let recorder = Recorder::new(Arc::clone(&journal), SESSION_CAP, execution);
         host.journal = Some(recorder);
         let mut run = WasmtimeInstance::stopped(
             new_store(&self.engine, host, true)?,
@@ -559,12 +558,12 @@ impl WasmtimeSession {
         linked.sources = inputs;
         linked.archives.push(bytes);
         linked.checkpoint = Some(self.capture_linked(&linked)?);
-        self.run.store.data_mut().journal = Some(self.new_recorder(usize::MAX, record.execution)?);
+        self.run.store.data_mut().journal = Some(self.new_recorder(usize::MAX, record.execution));
         self.linked = Some(linked);
         Ok(ran)
     }
 
-    fn new_recorder(&self, cap: usize, execution: u128) -> Result<Recorder, String> {
+    fn new_recorder(&self, cap: usize, execution: u128) -> Recorder {
         Recorder::new(Arc::clone(&self.journal_backend), cap, execution)
     }
 
@@ -591,9 +590,11 @@ impl WasmtimeSession {
                 return Err("a linked session must start with its base module".into());
             }
             let recorder = self.run.store.data().journal.as_ref().ok_or("no journal")?;
+            if recorder.journal().is_none() {
+                return Err("the journal is full".into());
+            }
             let cap = recorder.cap();
-            let current = recorder.journal().ok_or("the journal is full")?.to_vec();
-            let execution = self.load_record(&current)?.execution;
+            let execution = recorder.execution();
             self.run
                 .store
                 .data_mut()
@@ -705,7 +706,7 @@ impl WasmtimeSession {
                 linked.checkpoint = Some(self.capture_linked(&linked)?);
                 linked.archives.push(archive);
                 self.run.store.data_mut().journal =
-                    Some(self.new_recorder(usize::MAX, linked.execution)?);
+                    Some(self.new_recorder(usize::MAX, linked.execution));
             }
             if compact {
                 linked.modules.retain(|part| part.keeps_code);
@@ -960,14 +961,17 @@ impl WasmtimeSession {
             .and_then(Recorder::journal)
             .ok_or("missing active journal")?
             .to_vec();
-        let mut tail = self.load_record(&bytes)?;
-        tail.inputs
-            .retain(|input| Some(input.number) != linked.cancelled);
+        let mut tail_inputs = if bytes.is_empty() {
+            Vec::new()
+        } else {
+            self.load_record(&bytes)?.inputs
+        };
+        tail_inputs.retain(|input| Some(input.number) != linked.cancelled);
         linked.restore_failed = Some(bytes);
         linked.history.take();
         linked.instances.clear();
         linked.globals.clear();
-        let recorder = self.new_recorder(usize::MAX, linked.execution)?;
+        let recorder = self.new_recorder(usize::MAX, linked.execution);
         self.restart(recorder)?;
         let mut instances = HashMap::default();
         let mut globals = HashMap::default();
@@ -1028,10 +1032,10 @@ impl WasmtimeSession {
                 }
             }
         }
-        if tail.inputs.len() != linked.modules.len() - count {
+        if tail_inputs.len() != linked.modules.len() - count {
             return Err("the active journal does not match its session epochs".into());
         }
-        for (part, input) in linked.modules[count..].iter().zip(&tail.inputs) {
+        for (part, input) in linked.modules[count..].iter().zip(&tail_inputs) {
             if part.number != input.number || !input.ran(&part.source) {
                 return Err("the active journal does not match its session input".into());
             }
@@ -1085,7 +1089,7 @@ impl WasmtimeSession {
         // A stop that came while no input ran is dropped.
         self.flag.store(false, Ordering::Relaxed);
         let mut ran = Ran::default();
-        let recorder = self.new_recorder(usize::MAX, record.execution)?;
+        let recorder = self.new_recorder(usize::MAX, record.execution);
         self.restart(recorder)?;
         let instance = self.instantiate(module)?;
         // The kept inputs, for a second start.
@@ -1119,7 +1123,7 @@ impl WasmtimeSession {
         }
         let mut instance = instance;
         if !ran.dropped.is_empty() {
-            let recorder = self.new_recorder(usize::MAX, record.execution)?;
+            let recorder = self.new_recorder(usize::MAX, record.execution);
             self.restart(recorder)?;
             instance = self.instantiate(module)?;
             for (input, text) in kept {
@@ -1271,9 +1275,15 @@ impl WasmtimeSession {
         }
         Some(linked.history.get_or_init(|| {
             let mut chunks: Vec<_> = linked.archives.iter().map(Vec::as_slice).collect();
-            chunks.push(tail);
-            join_chunks(&self.journal_backend, &chunks)
-                .expect("the session recorded complete journal epochs")
+            if !tail.is_empty() {
+                chunks.push(tail);
+            }
+            if chunks.len() == 1 {
+                chunks[0].to_vec()
+            } else {
+                join_chunks(&self.journal_backend, &chunks)
+                    .expect("the session recorded complete journal epochs")
+            }
         }))
     }
 
@@ -1291,9 +1301,21 @@ impl WasmtimeSession {
             },
             |linked| linked.cap,
         );
-        let current = self.journal().ok_or("the session has no journal")?.to_vec();
-        let execution = self.load_record(&current)?.execution;
-        let mut recorder = self.new_recorder(usize::MAX, execution)?;
+        let execution = self
+            .linked
+            .as_ref()
+            .map(|linked| linked.execution)
+            .or_else(|| {
+                self.run
+                    .store
+                    .data()
+                    .journal
+                    .as_ref()
+                    .filter(|j| j.journal().is_some())
+                    .map(Recorder::execution)
+            })
+            .ok_or("the session has no journal")?;
+        let mut recorder = self.new_recorder(usize::MAX, execution);
         recorder.set_cap(cap);
         self.restart(recorder)?;
         self.linked = None;
