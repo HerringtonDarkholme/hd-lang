@@ -5,7 +5,8 @@ Both write an object from the same IL.  The two may choose another
 length for a jump next to an alignment, so padding is left out, and a
 jump's target is compared by the number of the instruction it names.
 The assembler resolves a call of a local function, and QBE leaves it to
-the linker, so those are left out as well.  A jump to the section of cold
+the linker, so those are left out as well, and so are the sections for a
+debugger, which QBE's own objects lack.  A jump to the section of cold
 code has a relocation, and counts as a jump to the instruction there.
 """
 import os
@@ -86,7 +87,8 @@ def relocations(obj):
         symbol = int(m[2], 16) >> 32
         if symbol in defined:
             name, add = (defined[symbol], int(m[4] or '0', 16) + add), 0
-        out[sec, int(m[1], 16)] = (m[3], name, add)
+        if not sec.startswith('.debug_'):
+            out[sec, int(m[1], 16)] = (m[3], name, add)
     return out
 
 

@@ -528,13 +528,18 @@ static int
 selsum(Ins *i, Blk *b, Fn *fn)
 {
 	Sum s;
+	Ins *f;
 	Ref r;
 
 	if (KBASE(i->cls) != 0 || rtype(i->to) != RTmp)
 		return 0;
-	if (curi < &insb[NIns] && curi->op == Ocopy && req(curi->to, R)
-	&& req(curi->arg[0], i->to))
-		return 0; /* a jump takes the flags */
+	/* a jump or a select takes the flags, see flagi() */
+	for (f=curi; f<&insb[NIns]; f++)
+		if (f->op == Ocopy && req(f->to, R)) {
+			if (req(f->arg[0], i->to))
+				return 0;
+		} else if (!amd64_op[f->op].lflag)
+			break;
 	memset(&s, 0, sizeof s);
 	s.a.scale = s.odd = 1;
 	if (!addpart(&s, i->arg[0], i->cls, b, fn)

@@ -1,5 +1,7 @@
 # sums and products that one lea computes, whose w parts wrap
 
+dbgfile "lea.ssa"
+
 export
 function w $base(l %p, w %i) {
 @start
@@ -73,6 +75,24 @@ function w $flags(w %a, w %i) {
 	ret 77
 }
 
+# the location comes between the sum and its test
+export
+function w $located(w %a, w %i) {
+@start
+	jnz %i, @sum, @test
+@sum
+	%m =w shl %i, 2
+	%b =w add %a, %m
+@test
+	%c =w phi @start 0, @sum %b
+	dbgloc 7
+	jnz %c, @one, @zero
+@one
+	ret %c
+@zero
+	ret 77
+}
+
 export
 function w $twice(w %i) {
 @start
@@ -103,6 +123,7 @@ function l $most(l %i) {
 # extern unsigned base(char *, unsigned), scaled(char *, unsigned);
 # extern unsigned sumw(unsigned, unsigned), used(unsigned, unsigned);
 # extern unsigned flags(unsigned, unsigned), twice(unsigned);
+# extern unsigned located(unsigned, unsigned);
 # extern long suml(long, long), mixed(long, unsigned);
 # extern uint64_t most(uint64_t);
 # static unsigned v[] = {0, 1, 2, 3, 100, 0x7fffffff, 0x80000000, 0xfffffffc, 0xffffffff};
@@ -124,6 +145,7 @@ function l $most(l %i) {
 # 			assert(mixed(a, i) == (long)a + (unsigned)(i << 3) + 5);
 # 			assert(used(a, i) == (a + 12*i) * (12*i));
 # 			assert(flags(a, i) == (a + 4*i ? a + 4*i : 77));
+# 			assert(located(a, i) == (i ? flags(a, i) : 77));
 # 			assert(twice(i) == (9*i ^ 40*i ^ 65536*i ^ i ^ 28*i));
 # 			assert(most(i) == ((uint64_t)i << 63 ^ (uint64_t)i * 3 << 62));
 # 		}

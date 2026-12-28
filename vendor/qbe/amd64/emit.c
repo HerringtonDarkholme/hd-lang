@@ -988,8 +988,12 @@ emitblks(E *e, int *rclob, int nclr)
 		if (next && next->cold && !b->cold && fn->apart)
 			next = 0;
 		if (lbl || b->npred > 1) {
+			/* a loop, and not where code that seldom runs
+			 * comes back to */
 			for (p=0; p<b->npred; p++)
-				if (b->pred[p]->id >= b->id && !apart)
+				if (b->pred[p]->id >= b->id && !apart
+				&& (b->weight < 0
+				 || 4 * b->pred[p]->weight >= b->weight))
 					break;
 			if (p != b->npred)
 				emitalign(e);
