@@ -115,6 +115,18 @@ static struct {
 	{ Otruncl,  Kw, "movl %W0, %W=" },
 	{ Oaddr,    Ki, "lea%k %M0, %=" },
 	{ Oswap,    Ki, "xchg%k %0, %1" },
+	{ Oxxadd8, Ki, "-lock\n\txaddb %B=, %M1" },
+	{ Oxxchg8, Ki, "-xchgb %B=, %M1" },
+	{ Oxcas8, Ki, "lock\n\tcmpxchgb %B0, %M1" },
+	{ Oxxadd16, Ki, "-lock\n\txaddw %H=, %M1" },
+	{ Oxxchg16, Ki, "-xchgw %H=, %M1" },
+	{ Oxcas16, Ki, "lock\n\tcmpxchgw %H0, %M1" },
+	{ Oxxadd32, Ki, "-lock\n\txaddl %W=, %M1" },
+	{ Oxxchg32, Ki, "-xchgl %W=, %M1" },
+	{ Oxcas32, Ki, "lock\n\tcmpxchgl %W0, %M1" },
+	{ Oxxadd64, Kl, "-lock\n\txaddq %L=, %M1" },
+	{ Oxxchg64, Kl, "-xchgq %L=, %M1" },
+	{ Oxcas64, Kl, "lock\n\tcmpxchgq %L0, %M1" },
 	{ Osign,    Kl, "cqto" },
 	{ Osign,    Kw, "cltd" },
 	{ Oxumul,   Ki, "mul%k %0" },
@@ -902,12 +914,19 @@ emitblks(E *e, int *rclob, int nclr)
 				emitalign(e);
 			emitlbl(b, e);
 		}
-		/* an add can be a lea if the flags it sets are not used */
+		/* an add can be a lea, and a 0 an xor, if the flags
+		 * are not used */
 		live = b->jmp.type >= Jjf && b->jmp.type <= Jjf1;
 		for (i=&b->ins[b->nins]; i!=b->ins;) {
 			i--;
 			if (i->op == Oadd && KBASE(i->cls) == 0 && !live)
 				i->op = Olea;
+			if (i->op == Ocopy && KBASE(i->cls) == 0 && !live)
+			if (isreg(i->to) && rtype(i->arg[0]) == RCon
+			&& fn->con[i->arg[0].val].type == CBits
+			&& fn->con[i->arg[0].val].bits.i == 0)
+				*i = (Ins){.op = Oxor, .cls = Kw,
+					.to = i->to, .arg = {i->to, i->to}};
 			if (INRANGE(i->op, Oflag, Oflag1) || isxsel(i->op))
 				live = 1;
 			else if (amd64_op[i->op].zflag || i->op == Ocall)

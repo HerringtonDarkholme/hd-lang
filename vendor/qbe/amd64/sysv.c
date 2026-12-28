@@ -94,7 +94,7 @@ typclass(AClass *a, Typ *t)
 static int
 retr(Ref reg[2], AClass *aret)
 {
-	static int retreg[2][2] = {{RAX, RDX}, {XMM0, XMM0+1}};
+	static const int retreg[2][2] = {{RAX, RDX}, {XMM0, XMM0+1}};
 	int n, k, ca, nr[2];
 
 	nr[0] = nr[1] = 0;
@@ -107,11 +107,37 @@ retr(Ref reg[2], AClass *aret)
 	return ca;
 }
 
+/* of results */
+static const uchar retreg[] = {RAX, RDX, RCX, RSI, RDI, R8, R9, R10, R11};
+
+/* the register of one more result of class k, after those counted in
+ * the RCall value ca */
+static Ref
+moreret(int *ca, int k)
+{
+	int n;
+
+	if (KBASE(k) == 0) {
+		n = (*ca & 3) + (*ca >> 13 & 15);
+		*ca += 1 << 13;
+		if (n < (int)sizeof retreg)
+			return TMP(retreg[n]);
+	} else {
+		n = (*ca >> 2 & 3) + (*ca >> 17 & 15);
+		*ca += 1 << 17;
+		if (n < 8)
+			return TMP(XMM0 + n);
+	}
+	err("too many results");
+	return R;
+}
+
 static void
 selret(Blk *b, Fn *fn)
 {
 	int j, k, ca;
 	Ref r, r0, reg[2];
+	Ins *i;
 	AClass aret;
 
 	j = b->jmp.type;
@@ -149,6 +175,11 @@ selret(Blk *b, Fn *fn)
 			ca = 1 << 2;
 		}
 	}
+	for (i=b->ins; i<&b->ins[b->nins]; i++)
+		if (i->op == Oretval) {
+			emit(Ocopy, i->cls, moreret(&ca, i->cls), i->arg[0], R);
+			*i = (Ins){.op = Onop};
+		}
 
 	b->jmp.arg = CALL(ca);
 }
@@ -234,33 +265,31 @@ MAKESURE(sysv_arrays_ok,
 
 /* layout of call's second argument (RCall)
  *
- *  29     12    8    4  3  0
- *  |0...00|x|xxxx|xxxx|xx|xx|                  range
- *          |    |    |  |  ` gp regs returned (0..2)
- *          |    |    |  ` sse regs returned   (0..2)
- *          |    |    ` gp regs passed         (0..6)
- *          |    ` sse regs passed             (0..8)
- *          ` 1 if rax is used to pass data    (0..1)
+ *  29  21    17   13 12   8    4  3  0
+ *  |0..0|xxxx|xxxx|x|xxxx|xxxx|xx|xx|          range
+ *          |    |  |    |    |  |  ` gp regs returned (0..2)
+ *          |    |  |    |    |  ` sse regs returned   (0..2)
+ *          |    |  |    |    ` gp regs passed         (0..6)
+ *          |    |  |    ` sse regs passed             (0..8)
+ *          |    |  ` 1 if rax is used to pass data    (0..1)
+ *          |    ` gp regs of result and retval        (0..8)
+ *          ` sse regs of the same                     (0..7)
  */
 
 bits
 amd64_sysv_retregs(Ref r, int p[2])
 {
 	bits b;
-	int ni, nf;
+	int n, ni, nf;
 
 	assert(rtype(r) == RCall);
 	b = 0;
-	ni = r.val & 3;
-	nf = (r.val >> 2) & 3;
-	if (ni >= 1)
-		b |= BIT(RAX);
-	if (ni >= 2)
-		b |= BIT(RDX);
-	if (nf >= 1)
-		b |= BIT(XMM0);
-	if (nf >= 2)
-		b |= BIT(XMM1);
+	ni = (r.val & 3) + (r.val >> 13 & 15);
+	nf = (r.val >> 2 & 3) + (r.val >> 17 & 15);
+	for (n=0; n<ni; n++)
+		b |= BIT(retreg[n]);
+	for (n=0; n<nf; n++)
+		b |= BIT(XMM0+n);
 	if (p) {
 		p[0] = ni;
 		p[1] = nf;
@@ -299,8 +328,9 @@ rarg(int ty, int *ni, int *ns)
 		return TMP(XMM0 + (*ns)++);
 }
 
+/* the call i1 with the arguments from i0 and the results up to ie */
 static void
-selcall(Fn *fn, Ins *i0, Ins *i1, RAlloc **rap)
+selcall(Fn *fn, Ins *i0, Ins *i1, Ins *ie, RAlloc **rap)
 {
 	Ins *i;
 	AClass *ac, *a, aret;
@@ -377,6 +407,9 @@ selcall(Fn *fn, Ins *i0, Ins *i1, RAlloc **rap)
 		}
 	}
 
+	for (i=i1+1; i<ie; i++)
+		if (i->op == Oresult)
+			emit(Ocopy, i->cls, i->to, moreret(&ca, i->cls), R);
 	emit(Ocall, i1->cls, R, i1->arg[0], CALL(ca));
 
 	if (!req(R, env))
@@ -659,7 +692,7 @@ void
 amd64_sysv_abi(Fn *fn)
 {
 	Blk *b;
-	Ins *i, *i0;
+	Ins *i, *i0, *ie;
 	RAlloc *ral;
 	int n0, n1, ioff, fa;
 
@@ -689,16 +722,23 @@ amd64_sysv_abi(Fn *fn)
 			continue;
 		curi = &insb[NIns];
 		selret(b, fn);
+		ie = 0; /* after the last result not seen the call of */
 		for (i=&b->ins[b->nins]; i!=b->ins;)
 			switch ((--i)->op) {
 			default:
 				emiti(*i);
 				break;
+			case Oresult:
+				/* a copy after the call */
+				if (!ie)
+					ie = i+1;
+				break;
 			case Ocall:
 				for (i0=i; i0>b->ins; i0--)
 					if (!isarg((i0-1)->op))
 						break;
-				selcall(fn, i0, i, &ral);
+				selcall(fn, i0, i, ie, &ral);
+				ie = 0;
 				i = i0;
 				break;
 			case Ovastart:

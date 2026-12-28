@@ -415,9 +415,9 @@ sink(Fn *fn)
 
 	for (b=fn->start; b; b=b->link) {
 		for (i=b->ins; i<&b->ins[b->nins]; i++)
-			if (isload(i->op))
+			if (isload(i->op) || INRANGE(i->op, Oatload8, Oatload64))
 				sinkref(fn, b, &i->arg[0]);
-			else if (isstore(i->op))
+			else if (isstore(i->op) || isatom(i->op))
 				sinkref(fn, b, &i->arg[1]);
 		sinkref(fn, b, &b->jmp.arg);
 	}

@@ -456,6 +456,31 @@ legal(Lg *l, Ins *i)
 			break;
 		}
 		return 0;
+	case Oatsub8: case Oatsub16: case Oatsub32: case Oatsub64:
+		op(l, o - Oatsub8 + Oatadd8, k, op(l, Oneg, k, a, R, 0), b, 0);
+		break;
+	case Oatcas8: case Oatcas16: case Oatcas32:
+		/* the instruction compares the low bits only; if others
+		 * are set, what it may write is what is there */
+		w = 8 << (o - Oatcas8);
+		if (w == 32 && k == Kw)
+			return 0;
+		if (isconbits(l->fn, a, &v)
+		&& !((k == Kw ? (uint32_t)v : (uint64_t)v) >> w))
+			return 0;
+		r = l->ins[--l->nins].arg[0]; /* of atnew */
+		t = op(l, Oshr, k, a, getcon(w, l->fn), 0);
+		t = op(l, (k == Kw ? Ocmpw : Ocmpl) + Cine, k, t, getcon(0, l->fn), 0);
+		t = op(l, Osub, k, getcon(0, l->fn), t, 0);
+		t = op(l, Oand, k, t, op(l, Oxor, k, a, r, 0), 0);
+		op(l, Oatnew, k, op(l, Oxor, k, r, t, 0), R, 0);
+		l->ins[l->nins-1].to = R;
+		op(l, o, k, a, b, 0);
+		break;
+	case Ouwtof:
+		/* the extension often is no instruction */
+		op(l, Osltof, k, op(l, Oextuw, Kl, a, R, 0), R, 0);
+		break;
 	case Ofabs:
 		w = k == Ks ? 5 : 6;
 		op(l, Ovand, k, fcon(l, k, a), splat(l, w, BIT((1<<w)-1) - 1), 0);
@@ -750,6 +775,98 @@ fcmp(int k, int c)
 	return (k == Ks ? Ocmps : Ocmpd) + c;
 }
 
+/* Ends b before i: the code after it, up to ie, goes to a new block that
+ * is returned, and mid comes between the two. The caller sets the jumps
+ * of b and mid. */
+static Blk *
+split(Lg *l, Blk *b, Ins *i, Ins *ie, Blk *mid)
+{
+	Blk *next, **ps;
+	Phi *p;
+	uint a;
+	int n;
+
+	next = newblk();
+	next->name = strf(PFn, "%s.end", b->name);
+	next->cold = b->cold;
+	next->jmp = b->jmp;
+	next->s1 = b->s1;
+	next->s2 = b->s2;
+	idup(next, i+1, ie - (i+1));
+	for (n=0; n<2; n++) {
+		ps = n ? &next->s2 : &next->s1;
+		if (!*ps || (n && next->s1 == next->s2))
+			continue;
+		for (p=(*ps)->phi; p; p=p->link)
+			for (a=0; a<p->narg; a++)
+				if (p->blk[a] == b)
+					p->blk[a] = next;
+	}
+	next->link = b->link;
+	mid->link = next;
+	b->link = mid;
+	l->fn->nblk += 2;
+	return next;
+}
+
+static Phi *
+phi2(Ref to, int k, Ref r0, Blk *b0, Ref r1, Blk *b1)
+{
+	Phi *p;
+
+	p = alloc(sizeof *p);
+	*p = (Phi){
+		.to = to, .cls = k, .narg = 2,
+		.arg = vnew(2, sizeof p->arg[0], PFn),
+		.blk = vnew(2, sizeof p->blk[0], PFn),
+	};
+	p->arg[0] = r0, p->blk[0] = b0;
+	p->arg[1] = r1, p->blk[1] = b1;
+	return p;
+}
+
+/* atand, ator and atxor have no instruction that gives the old value:
+ * a loop until nothing came between, as LLVM's AtomicExpand makes */
+static Blk *
+atloop(Lg *l, Blk *b, Ins *i, Ins *ie)
+{
+	Blk *loop, *next;
+	Ref r0, r, x, t, to;
+	int k, n, o;
+
+	n = (i->op - Oatload8) % 4;
+	o = i->op <= Oatand64 ? Oand : i->op <= Oator64 ? Oor : Oxor;
+	k = i->cls;
+	to = i->to;
+	t = i->arg[0];
+	x = i->arg[1];
+	r0 = op(l, Oatload8 + n, k, x, R, 0);
+	loop = newblk();
+	loop->name = strf(PFn, "%s.at", b->name);
+	loop->cold = b->cold;
+	next = split(l, b, i, ie, loop);
+	idup(b, l->ins, l->nins);
+	b->jmp.type = Jjmp;
+	b->jmp.arg = R;
+	b->s1 = loop;
+	b->s2 = 0;
+	l->nins = 0;
+	r = newtmp("at", k, l->fn);
+	loop->phi = phi2(r, k, r0, b, to, loop);
+	t = op(l, o, k, r, t, 0);
+	op(l, Oatnew, k, t, R, 0);
+	l->ins[l->nins-1].to = R;
+	op(l, Oatcas8 + n, k, r, x, 0);
+	l->ins[l->nins-1].to = to;
+	t = op(l, (k == Kw ? Ocmpw : Ocmpl) + Cieq, Kw, to, r, 0);
+	idup(loop, l->ins, l->nins);
+	loop->jmp.type = Jjnz;
+	loop->jmp.arg = t;
+	loop->s1 = next;
+	loop->s2 = loop;
+	return next;
+}
+
 /* {s,d}to{si,ui}s: cvttsd2si gives what no value in range does for the
  * rest, which a cold block then clamps, as Cranelift does. The new
  * block gets the code after i, up to ie. */
@@ -757,10 +874,9 @@ static Blk *
 satconv(Lg *l, Blk *b, Ins *i, Ins *ie)
 {
 	Ref to;
-	Blk *slow, *next, **ps;
-	Phi *p;
+	Blk *slow, *next;
 	Ref x, r, r1, t, sgn;
-	int k, kf, cvt, uns, n;
+	int k, kf, cvt, uns;
 
 	kf = i->op == Ostosis || i->op == Ostouis ? Ks : Kd;
 	uns = i->op == Ostouis || i->op == Odtouis;
@@ -786,29 +902,9 @@ satconv(Lg *l, Blk *b, Ins *i, Ins *ie)
 	}
 
 	slow = newblk();
-	next = newblk();
 	slow->name = strf(PFn, "%s.sat", b->name);
-	next->name = strf(PFn, "%s.cnv", b->name);
 	slow->cold = 1;
-	next->cold = b->cold;
-	next->jmp = b->jmp;
-	next->s1 = b->s1;
-	next->s2 = b->s2;
-	idup(next, i+1, ie - (i+1));
-	for (n=0; n<2; n++) {
-		ps = n ? &next->s2 : &next->s1;
-		if (!*ps || (n && next->s1 == next->s2))
-			continue;
-		for (p=(*ps)->phi; p; p=p->link) {
-			uint a;
-			for (a=0; a<p->narg; a++)
-				if (p->blk[a] == b)
-					p->blk[a] = next;
-		}
-	}
-	next->link = b->link;
-	slow->link = next;
-	b->link = slow;
+	next = split(l, b, i, ie, slow);
 	idup(b, l->ins, l->nins);
 	b->jmp.type = Jjnz;
 	b->jmp.arg = t;
@@ -816,7 +912,6 @@ satconv(Lg *l, Blk *b, Ins *i, Ins *ie)
 	b->s2 = next;
 	slow->jmp.type = Jjmp;
 	slow->s1 = next;
-	l->fn->nblk += 2;
 
 #define FCON(e) getcon(fbits(kf, e), l->fn)
 	l->nins = 0;
@@ -843,19 +938,18 @@ satconv(Lg *l, Blk *b, Ins *i, Ins *ie)
 	t = op(l, Oand, k, t, r1, 0);
 	idup(slow, l->ins, l->nins);
 
-	p = alloc(sizeof *p);
-	*p = (Phi){
-		.to = to, .cls = k, .narg = 2,
-		.arg = vnew(2, sizeof p->arg[0], PFn),
-		.blk = vnew(2, sizeof p->blk[0], PFn),
-	};
-	p->arg[0] = r, p->blk[0] = b;
-	p->arg[1] = t, p->blk[1] = slow;
-	next->phi = p;
+	next->phi = phi2(to, k, r, b, t, slow);
 	return next;
 }
 
 /* requires rpo; breaks use, and the cfg's analyses if it adds blocks */
+static int
+expands(int op)
+{
+	return INRANGE(op, Ofabs, Ovtruncd) || op == Ouwtof
+		|| INRANGE(op, Oatsub8, Oatxor64) || iscas(op);
+}
+
 int
 amd64_legal(Fn *fn)
 {
@@ -868,7 +962,7 @@ amd64_legal(Fn *fn)
 	nblk = fn->nblk;
 	for (n=0; n<nblk; n++)
 		for (b=fn->rpo[n], i=b->ins; i<&b->ins[b->nins]; i++)
-			if (INRANGE(i->op, Ofabs, Ovtruncd))
+			if (expands(i->op))
 				goto Found;
 	return 0;
 Found:
@@ -885,12 +979,14 @@ Found:
 			n0 = l->nins;
 			if (i->op == Onop)
 				continue;
-			if (INRANGE(i->op, Ostosis, Odtouis)) {
-				b = satconv(l, b, i, &b->ins[b->nins]);
+			if (INRANGE(i->op, Ostosis, Odtouis)
+			|| INRANGE(i->op, Oatand8, Oatxor64)) {
+				b = (i->op <= Odtouis ? satconv : atloop)
+					(l, b, i, &b->ins[b->nins]);
 				vfree(l->ins);
 				goto Again;
 			}
-			if (!INRANGE(i->op, Ofabs, Ovtruncd) || !legal(l, i))
+			if (!expands(i->op) || !legal(l, i))
 				addins(&l->ins, &l->nins, i);
 			assert(l->nins > n0);
 			l->ins[l->nins-1].to = i->to;
