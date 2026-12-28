@@ -77,6 +77,7 @@ static struct {
 	{ Ostoreb,  Ka, "movb %B0, %M1" },
 	{ Ostores,  Ka, "movss %S0, %M1" },
 	{ Ostored,  Ka, "movsd %D0, %M1" },
+	{ Ostorev,  Ka, "movups %D0, %M1" },
 	{ Oload,    Ka, "mov%k %M0, %=" },
 	{ Oloadsw,  Kl, "movslq %M0, %L=" },
 	{ Oloadsw,  Kw, "movl %M0, %W=" },
@@ -112,36 +113,6 @@ static struct {
 	{ Orotl,    Ki, "-rol%k %B1, %=" },
 	{ Orotr,    Ki, "-ror%k %B1, %=" },
 	{ Otruncl,  Kw, "movl %W0, %W=" },
-	{ Ovand, Kd, "+pand %1, %=" },
-	{ Ovor, Kd, "+por %1, %=" },
-	{ Ovxor, Kd, "+pxor %1, %=" },
-	{ Oveq8, Kd, "+pcmpeqb %1, %=" },
-	{ Oveq32, Kd, "+pcmpeqd %1, %=" },
-	{ Oveq64, Kd, "+pcmpeqq %1, %=" },
-	{ Ovminu8, Kd, "+pminub %1, %=" },
-	{ Ovminu32, Kd, "+pminud %1, %=" },
-	{ Ovadd8, Kd, "+paddb %1, %=" },
-	{ Ovsub8, Kd, "-psubb %1, %=" },
-	{ Ovsubus8, Kd, "-psubusb %1, %=" },
-	{ Ovaddus8, Kd, "+paddusb %1, %=" },
-	{ Ovmul16, Kd, "+pmullw %1, %=" },
-	{ Ovdot, Kd, "+pmaddwd %1, %=" },
-	{ Ovpshufb, Kd, "-pshufb %1, %=" },
-	{ Ovadd64, Kd, "+paddq %1, %=" },
-	{ Ovgts8, Kd, "-pcmpgtb %1, %=" },
-	{ Ovshr16, Kd, "-psrlw %1, %=" },
-	{ Ovshl16, Kd, "-psllw %1, %=" },
-	{ Ovshr32, Kd, "-psrld %1, %=" },
-	{ Ovshr64, Kd, "-psrlq %1, %=" },
-	{ Ovload, Kd, "movups %M0, %=" },
-	{ Ovstore, Ka, "movups %D0, %M1" },
-	{ Ovpack, Kd, "movq %L0, %=\n\tpinsrq $1, %L1, %=" },
-	{ Ovlo, Kl, "movq %D0, %=" },
-	{ Ovhi, Kl, "pextrq $1, %D0, %=" },
-	{ Ovmask, Kw, "pmovmskb %D0, %=" },
-	{ Ovsplat8, Kd, "movd %W0, %D=\n\tpxor %%xmm15, %%xmm15\n\tpshufb %%xmm15, %D=" },
-	{ Ovsplat32, Kd, "movd %W0, %D=\n\tpshufd $0, %D=, %D=" },
-	{ Ovsplat64, Kd, "movq %L0, %D=\n\tpunpcklqdq %D=, %D=" },
 	{ Oaddr,    Ki, "lea%k %M0, %=" },
 	{ Oswap,    Ki, "xchg%k %0, %1" },
 	{ Osign,    Kl, "cqto" },
@@ -155,11 +126,11 @@ static struct {
 	{ Oxcmp,    Ki, "cmp%k %0, %1" },
 	{ Oxtest,   Ki, "test%k %0, %1" },
 #define X(c, s, _) \
-	{ Oflag+c,  Ki, "set" s " %B=\n\tmovzb%k %B=, %=" },
+	{ Oflag+c,  Ki, "movl $0, %W=\n\tset" s " %B=" },
 	CMP(X)
 #undef X
-	{ Oflagfeq, Ki, "setz %B=\n\tmovzb%k %B=, %=" },
-	{ Oflagfne, Ki, "setnz %B=\n\tmovzb%k %B=, %=" },
+	{ Oflagfeq, Ki, "movl $0, %W=\n\tsetz %B=" },
+	{ Oflagfne, Ki, "movl $0, %W=\n\tsetnz %B=" },
 	{ NOp, 0, 0 }
 };
 
@@ -278,8 +249,8 @@ getarg(char c, Ins *i)
 }
 
 static void emitins(Ins, E *);
-static Tpl omaptpl[sizeof omap / sizeof omap[0]][4];
-static Tpl cmovtpl[NCmp][2][4];
+static Tpl omaptpl[sizeof omap / sizeof omap[0]][NCls];
+static Tpl cmovtpl[NCmp][2][NCls];
 
 static void
 emitcopy(Ref r1, Ref r2, int k, E *e)
@@ -296,12 +267,12 @@ emitcopy(Ref r1, Ref r2, int k, E *e)
 /* Each place that emits a line keeps the templates read from it, one
  * for a class.  The line must be a literal, hence the "". */
 #define emitf(s, i, e) \
-	do { static Tpl tpl_[4]; emitt("" s, tpl_, i, e); } while (0)
+	do { static Tpl tpl_[NCls]; emitt("" s, tpl_, i, e); } while (0)
 
 static void
 emitt(char *s, Tpl *tpl, Ins *i, E *e)
 {
-	static char clstoa[][3] = {"l", "q", "ss", "sd"};
+	static char clstoa[][4] = {"l", "q", "ss", "sd", "ups"};
 	char c;
 	int sz;
 	Ref ref;
@@ -449,7 +420,6 @@ Next:
 
 /* a line without operands of the function */
 #define emits(s, e) emitf(s, &(Ins){.op = Onop}, e)
-
 static Ref
 tmpcon(int64_t v, E *e)
 {
@@ -499,7 +469,7 @@ emitgot(char *op, int opc, char *sfx, int kind, Sym s, Ref r, E *e)
 		regtoa(r.val, SLong));
 }
 
-static const bits negmask[4] = {
+static const bits negmask[NCls] = {
 	[Ks] = 0x80000000,
 	[Kd] = 0x8000000000000000,
 };
@@ -511,7 +481,7 @@ MAKESURE(omap_fits, sizeof omap / sizeof omap[0] < 255);
 static int
 findomap(int op, int k)
 {
-	static uchar row[NOp][4]; /* 1 + the row */
+	static uchar row[NOp][NCls]; /* 1 + the row */
 	static atomic_int state;
 	int o, c, s;
 
@@ -519,7 +489,7 @@ findomap(int op, int k)
 		s = 0;
 		if (atomic_compare_exchange_strong(&state, &s, 1)) {
 			for (o=0; omap[o].op != NOp; o++)
-				for (c=0; c<4; c++)
+				for (c=0; c<NCls; c++)
 					if (omap[o].cls == c
 					|| (omap[o].cls == Ki && KBASE(c) == 0)
 					|| omap[o].cls == Ka)
@@ -533,7 +503,7 @@ findomap(int op, int k)
 	}
 	o = row[op][k];
 	if (!o)
-		die("no match for %s(%c)", optab[op].name, "wlsd"[k]);
+		die("no match for %s(%c)", optab[op].name, "wlsdv"[k]);
 	return o-1;
 }
 
@@ -547,24 +517,6 @@ emitins(Ins i, E *e)
 	Con *con;
 	char *sym;
 
-	if (e->fn->vec && i.cls == Kd && i.op == Ocopy)
-	if (rtype(i.to) == RSlot || rtype(i.arg[0]) == RSlot) {
-		if (rtype(i.to) == RSlot && rtype(i.arg[0]) == RSlot) {
-			i.arg[1] = TMP(XMM0+15);
-			emitf("movups %D0, %D1", &i, e);
-			emitf("movups %D1, %D=", &i, e);
-		} else
-			emitf("movups %D0, %D=", &i, e);
-		return;
-	}
-	if (e->fn->vec && i.op == Oload && i.cls == Kd && rtype(i.arg[0]) == RSlot) {
-		emitf("movups %M0, %D=", &i, e);
-		return;
-	}
-	if (e->fn->vec && i.op == Ostored && rtype(i.arg[1]) == RSlot) {
-		emitf("movups %D0, %M1", &i, e);
-		return;
-	}
 	if (i.op == Olea) {
 	i.op = Oadd;
 	if ( rtype(i.arg[0]) == RTmp && isreg(i.to)
@@ -596,6 +548,10 @@ Nolea:
 	default:
 		if (isxsel(i.op))
 			goto case_Oxsel;
+		if (amd64_vec[i.op].form) {
+			amd64_emitvec(i, e->fn, e->f);
+			break;
+		}
 	Table:
 		/* most instructions are just pulled out of
 		 * the table omap[], some special cases are
@@ -626,7 +582,7 @@ Nolea:
 		/* we have to use the negation trick to handle
 		 * some 3-address subtractions */
 		if (req(i.to, i.arg[1]) && !req(i.arg[0], i.to)) {
-			ineg = (Ins){Oneg, i.cls, i.to, {i.to}};
+			ineg = (Ins){.op = Oneg, .cls = i.cls, .to = i.to, .arg = {i.to}};
 			emitins(ineg, e);
 			emitf("add%k %0, %=", &i, e);
 			break;
@@ -660,15 +616,6 @@ Nolea:
 			i.arg[0] = i.to;
 		}
 		goto Table;
-	case Ovsub8:
-	case Ovsubus8:
-	case Ovpshufb:
-	case Ovgts8:
-		if (req(i.to, i.arg[1]) && !req(i.to, i.arg[0])) {
-			emitf("movaps %D1, %%xmm15", &i, e);
-			i.arg[1] = TMP(XMM0+15);
-		}
-		goto Table;
 	case Ocopy:
 		/* copies are used for many things; see my note
 		 * to understand how to load big constants:
@@ -679,6 +626,16 @@ Nolea:
 		if (req(i.to, i.arg[0]))
 			break;
 		t0 = rtype(i.arg[0]);
+		if (t0 == RCon
+		&& e->fn->con[i.arg[0].val].type == CVec) {
+			con = &e->fn->con[i.arg[0].val];
+			amd64_emitvcon(con, isreg(i.to) ? i.to.val : XMM0+15, e->f);
+			if (!isreg(i.to)) {
+				i.arg[0] = TMP(XMM0+15);
+				emitf("mov%k %0, %=", &i, e);
+			}
+			break;
+		}
 		if (i.cls == Kl
 		&& t0 == RCon
 		&& e->fn->con[i.arg[0].val].type == CBits) {
@@ -702,7 +659,8 @@ Nolea:
 		}
 		if (rtype(i.to) == RSlot
 		&& (t0 == RSlot || t0 == RMem)) {
-			i.cls = KWIDE(i.cls) ? Kd : Ks;
+			if (i.cls != Kv)
+				i.cls = KWIDE(i.cls) ? Kd : Ks;
 			i.arg[1] = TMP(XMM0+15);
 			emitf("mov%k %0, %1", &i, e);
 			emitf("mov%k %1, %=", &i, e);

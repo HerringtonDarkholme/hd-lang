@@ -494,7 +494,7 @@ objdat(Dat *d)
 
 /* constant n of the pool; they come with the largest first */
 void
-objpool(int n, bits v, int size)
+objpool(int n, bits v, bits hi, int size)
 {
 	Buf *b;
 	uchar *p;
@@ -504,7 +504,7 @@ objpool(int n, bits v, int size)
 	align(QBE_RODATA, size);
 	p = need(b, size);
 	for (i=0; i<size; i++)
-		p[i] = i < 8 ? v >> 8*i : 0;
+		p[i] = (i < 8 ? v : hi) >> 8*(i&7);
 	define(objconst(n), QBE_RODATA, b->n, size, 0);
 	b->n += size;
 }

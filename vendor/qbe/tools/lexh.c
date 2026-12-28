@@ -1,36 +1,19 @@
 /*% c99 -O3 -Wall -o # %
  */
+/* finds K and M of the keyword hash in parse.c */
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
-#include <limits.h>
 #include <stdint.h>
 
 char *tok[] = {
-
-	"add", "sub", "neg", "div", "rem", "udiv", "urem", "mul",
-	"and", "or", "xor", "sar", "shr", "shl", "stored",
-	"stores", "storel", "storew", "storeh", "storeb",
-	"load", "loadsw", "loaduw", "loadsh", "loaduh",
-	"loadsb", "loadub", "extsw", "extuw", "extsh",
-	"extuh", "extsb", "extub", "exts", "truncd",
-	"stosi", "dtosi", "stoui", "dtoui", "uwtof",
-	"ultof", "swtof", "sltof", "cast", "copy", "sqrt","floor","ceil","ftrunc","rint","lzcnt","tzcnt","popcnt","rotl","rotr","truncl","heap","umulh","smulh","vand","vor","vxor","veq8","veq32","veq64","vminu8","vminu32","vadd8","vsub8","vsubus8","vaddus8","vmul16","vdot","vpshufb","vadd64","vgts8","vshr16","vshl16","vshr32","vshr64","vload","vstore","vpack","vlo","vhi","vmask","vsplat8","vsplat32","vsplat64",
-	"alloc4", "alloc8", "alloc16", "culew", "cultw",
-	"cslew", "csltw", "csgtw", "csgew", "cugtw",
-	"cugew", "ceqw", "cnew", "culel", "cultl", "cslel",
-	"csltl", "csgtl", "csgel", "cugtl", "cugel",
-	"ceql", "cnel", "cles", "clts", "cgts", "cges",
-	"cnes", "ceqs", "cos", "cuos", "cled", "cltd",
-	"cgtd", "cged", "cned", "ceqd", "cod", "cuod",
-	"vaarg", "vastart", "...", "env", "dbgloc",
-
-	"call", "phi", "jmp", "jnz", "ret", "hlt", "export",
-	"function", "type", "data", "section", "align", "dbgfile",
-	"blit", "l", "w", "sh", "uh", "h", "sb", "ub", "b",
-	"d", "s", "z", "loadw", "loadl", "loads", "loadd",
-	"alloc1", "alloc2", "thread", "extern", "common",
-
+#define O(op, k, flags) #op,
+	#include "../ops.h"
+	"loadw", "loadl", "loads", "loadd", "loadv", "alloc1", "alloc2",
+	"blit", "call", "env", "phi", "jmp", "jnz", "ret", "hlt",
+	"export", "thread", "extern", "common", "function", "type",
+	"data", "section", "align", "dbgfile", "sb", "ub", "sh", "uh",
+	"b", "h", "w", "l", "s", "d", "v", "z", "...",
 };
 enum {
 	Ntok = sizeof tok / sizeof tok[0]
@@ -52,13 +35,19 @@ hash(char *s)
 int
 main()
 {
-	char *bmap;
+	uint32_t *seen; /* the last K that took the slot */
 	uint32_t h, M, K;
-	int i, j;
+	int i, j, n;
 
-	bmap = malloc(1u << 31);
+	/* the operations from nop up to the first keyword are internal */
+	for (i=0; strcmp(tok[i], "nop") != 0; i++)
+		;
+	for (j=i; strcmp(tok[j], "loadw") != 0; j++)
+		;
+	memmove(&tok[i], &tok[j], (Ntok-j) * sizeof tok[0]);
+	n = i + Ntok-j;
 
-	for (i=0; i<Ntok; ++i) {
+	for (i=0; i<n; ++i) {
 		h = hash(tok[i]);
 		for (j=0; j<i; ++j)
 			if (th[j] == h) {
@@ -70,25 +59,27 @@ main()
 		th[i] = h;
 	}
 
-	for (i=9; 1<<i < Ntok; ++i);
-	M = 32 - i;
+	for (i=9; 1<<i < n; ++i);
+	/* a smaller table than 16 slots a word takes long to find */
+	for (M=32-i; 1u<<(32-M) < 16u*n; --M);
 
 	for (;; --M) {
-		printf("trying M=%d...\n", M);
+		printf("%d words, trying M=%d...\n", n, M);
+		seen = calloc(1u << (32 - M), sizeof seen[0]);
 		K = 1;
 		do {
-			memset(bmap, 0, 1 << (32 - M));
-			for (i=0; i<Ntok; ++i) {
+			for (i=0; i<n; ++i) {
 				h = (th[i]*K) >> M;
-				if (bmap[h])
+				if (seen[h] == K)
 					break;
-				bmap[h] = 1;
+				seen[h] = K;
 			}
-			if (i==Ntok) {
+			if (i==n) {
 				printf("found K=%d for M=%d\n", K, M);
 				exit(0);
 			}
 			K += 2;
 		} while (K != 1);
+		free(seen);
 	}
 }

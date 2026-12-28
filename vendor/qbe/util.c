@@ -3,20 +3,7 @@
 #include <stdarg.h>
 
 typedef struct Bitset Bitset;
-typedef struct Vec Vec;
 typedef struct Bucket Bucket;
-
-struct Vec {
-	ulong mag;
-	Pool pool;
-	size_t esz;
-	ulong cap;
-	union {
-		long long ll;
-		long double ld;
-		void *ptr;
-	} align[];
-};
 
 struct Bucket {
 	uint nstr;
@@ -25,7 +12,6 @@ struct Bucket {
 
 enum {
 	VMin = 2,
-	VMag = 0xcabba9e,
 	NChunk = 32 * 1024 / 16, /* units of Align */
 	NSpare = 32,
 	IBits = 12,
@@ -121,6 +107,13 @@ alloc(size_t n)
 	return p;
 }
 
+/* The index of the function's constants: open addressing, in the order
+ * of the constants, so that a lookup finds the first equal one. A constant
+ * that a pass changed in place is no longer found, and may appear twice. */
+static THREAD int *contbl;
+static THREAD uint contbln, contblcap; /* slots in use, allocated */
+static THREAD int conidx; /* constants below it are in contbl */
+
 void
 freeall()
 {
@@ -139,6 +132,7 @@ freeall()
 	}
 	chunks = 0;
 	left = 0;
+	conidx = 0;
 }
 
 /* free what the thread keeps from one function to the next */
@@ -165,6 +159,10 @@ utilreset()
 	}
 	free(insb);
 	insb = 0;
+	free(contbl);
+	contbl = 0;
+	contblcap = 0;
+	conidx = 0;
 }
 
 void *
@@ -199,19 +197,18 @@ vfree(void *p)
 }
 
 void
-vgrow(void *vp, ulong len)
+vgrow_slow(void *vp, ulong len)
 {
 	Vec *v;
 	void *v1;
 
-	v = *(Vec **)vp - 1;
+	memcpy(&v, vp, sizeof v);
+	v--;
 	assert(v+1 && v->mag == VMag);
-	if (v->cap >= len)
-		return;
 	v1 = vnew(len, v->esz, v->pool);
 	memcpy(v1, v+1, v->cap * v->esz);
 	vfree(v+1);
-	*(Vec **)vp = v1;
+	memcpy(vp, &v1, sizeof v1);
 }
 
 void
@@ -391,6 +388,7 @@ void
 emiti(Ins i)
 {
 	emit(i.op, i.cls, i.to, i.arg[0], i.arg[1]);
+	curi->imm = i.imm;
 }
 
 void
@@ -466,14 +464,14 @@ clsmerge(short *pk, short k)
 }
 
 int
-phicls(int t, Tmp *tmp)
+phicls_slow(int t, Tmp *tmp)
 {
 	int t1;
 
 	t1 = tmp[t].phi;
 	if (!t1)
 		return t;
-	t1 = phicls(t1, tmp);
+	t1 = phicls_slow(t1, tmp);
 	tmp[t].phi = t1;
 	return t1;
 }
@@ -509,8 +507,8 @@ newtmp(char *prfx, int k,  Fn *fn)
 	t = fn->ntmp++;
 	vgrow(&fn->tmp, fn->ntmp);
 	memset(&fn->tmp[t], 0, sizeof(Tmp));
-	if (prfx)
-		fn->tmp[t].name = strf(PFn, "%s.%d", prfx, ++n);
+	if (prfx) /* objects need no unique names */
+		fn->tmp[t].name = objmode ? prfx : strf(PFn, "%s.%d", prfx, ++n);
 	fn->tmp[t].cls = k;
 	fn->tmp[t].slot = -1;
 	fn->tmp[t].nuse = +1;
@@ -531,36 +529,103 @@ symeq(Sym s0, Sym s1)
 	return s0.type == s1.type && s0.id == s1.id;
 }
 
+static uint
+conhash(Con *c)
+{
+	uint64_t h;
+
+	h = c->bits.i ^ (uint64_t)c->type << 61 ^ (uint64_t)c->hi << 1;
+	if (c->type == CAddr)
+		h ^= (uint64_t)c->sym.id << 32 | c->sym.type;
+	h *= 0x9e3779b97f4a7c15;
+	return h >> 32;
+}
+
+static int
+coneq(Con *a, Con *b)
+{
+	return a->bits.i == b->bits.i && a->type == b->type
+		&& a->hi == b->hi
+		&& symeq(a->sym, b->sym);
+}
+
+static void
+conput(Con *con, int c)
+{
+	uint h;
+
+	for (h=conhash(&con[c]);; h++)
+		if (!contbl[h &= contbln-1])
+			break;
+	contbl[h] = c;
+}
+
 Ref
 newcon(Con *c0, Fn *fn)
 {
-	Con *c1;
-	int i;
+	uint h, n;
+	int c;
 
-	for (i=1; i<fn->ncon; i++) {
-		c1 = &fn->con[i];
-		if (c0->type == c1->type
-		&& symeq(c0->sym, c1->sym)
-		&& c0->bits.i == c1->bits.i)
-			return CON(i);
+	if (fn->ncon <= 8) {
+		for (c=1; c<fn->ncon; c++)
+			if (coneq(c0, &fn->con[c]))
+				return CON(c);
+	} else {
+		if (conidx == 0 || 2*(uint)fn->ncon >= contbln) {
+			for (n=64; n<=4*(uint)fn->ncon;)
+				n *= 2;
+			if (n > contblcap) {
+				free(contbl);
+				contbl = emalloc(n * sizeof contbl[0]);
+				contblcap = n;
+			} else
+				memset(contbl, 0, n * sizeof contbl[0]);
+			contbln = n;
+			conidx = 1;
+		}
+		for (; conidx<fn->ncon; conidx++)
+			conput(fn->con, conidx);
+		for (h=conhash(c0);; h++) {
+			c = contbl[h &= contbln-1];
+			if (!c)
+				break;
+			if (coneq(c0, &fn->con[c]))
+				return CON(c);
+		}
 	}
+	c = fn->ncon;
 	vgrow(&fn->con, ++fn->ncon);
-	fn->con[i] = *c0;
-	return CON(i);
+	fn->con[c] = *c0;
+	return CON(c);
 }
 
 Ref
 getcon(int64_t val, Fn *fn)
 {
-	int c;
+	return newcon(&(Con){.type = CBits, .bits.i = val}, fn);
+}
 
-	for (c=1; c<fn->ncon; c++)
-		if (fn->con[c].type == CBits
-		&& fn->con[c].bits.i == val)
-			return CON(c);
-	vgrow(&fn->con, ++fn->ncon);
-	fn->con[c] = (Con){.type = CBits, .bits.i = val};
-	return CON(c);
+Ref
+getvec(int64_t lo, int64_t hi, Fn *fn)
+{
+	Con c = {.type = CVec, .bits.i = lo, .hi = hi};
+
+	return newcon(&c, fn);
+}
+
+uint
+getshuf(uchar b[16], Fn *fn)
+{
+	uint i;
+
+	for (i=0; i<fn->nshuf; i++)
+		if (memcmp(fn->shuf[i].b, b, 16) == 0)
+			return i;
+	if (!fn->shuf)
+		fn->shuf = vnew(0, sizeof fn->shuf[0], PFn);
+	vgrow(&fn->shuf, ++fn->nshuf);
+	memcpy(fn->shuf[i].b, b, 16);
+	return i;
 }
 
 int
@@ -634,138 +699,6 @@ bsinit(BSet *bs, uint n)
 	n = (n + NBit-1) / NBit;
 	bs->nt = n;
 	bs->t = alloc(n * sizeof bs->t[0]);
-}
-
-MAKESURE(NBit_is_64, NBit == 64);
-inline static uint
-popcnt(bits b)
-{
-	b = (b & 0x5555555555555555) + ((b>>1) & 0x5555555555555555);
-	b = (b & 0x3333333333333333) + ((b>>2) & 0x3333333333333333);
-	b = (b & 0x0f0f0f0f0f0f0f0f) + ((b>>4) & 0x0f0f0f0f0f0f0f0f);
-	b += (b>>8);
-	b += (b>>16);
-	b += (b>>32);
-	return b & 0xff;
-}
-
-inline static int
-firstbit(bits b)
-{
-	int n;
-
-	n = 0;
-	if (!(b & 0xffffffff)) {
-		n += 32;
-		b >>= 32;
-	}
-	if (!(b & 0xffff)) {
-		n += 16;
-		b >>= 16;
-	}
-	if (!(b & 0xff)) {
-		n += 8;
-		b >>= 8;
-	}
-	if (!(b & 0xf)) {
-		n += 4;
-		b >>= 4;
-	}
-	n += (char[16]){4,0,1,0,2,0,1,0,3,0,1,0,2,0,1,0}[b & 0xf];
-	return n;
-}
-
-uint
-bscount(BSet *bs)
-{
-	uint i, n;
-
-	n = 0;
-	for (i=0; i<bs->nt; i++)
-		n += popcnt(bs->t[i]);
-	return n;
-}
-
-static inline uint
-bsmax(BSet *bs)
-{
-	return bs->nt * NBit;
-}
-
-void
-bsset(BSet *bs, uint elt)
-{
-	assert(elt < bsmax(bs));
-	bs->t[elt/NBit] |= BIT(elt%NBit);
-}
-
-void
-bsclr(BSet *bs, uint elt)
-{
-	assert(elt < bsmax(bs));
-	bs->t[elt/NBit] &= ~BIT(elt%NBit);
-}
-
-#define BSOP(f, op)                           \
-	void                                  \
-	f(BSet *a, BSet *b)                   \
-	{                                     \
-		uint i;                       \
-		                              \
-		assert(a->nt == b->nt);       \
-		for (i=0; i<a->nt; i++)       \
-			a->t[i] op b->t[i];   \
-	}
-
-BSOP(bscopy, =)
-BSOP(bsunion, |=)
-BSOP(bsinter, &=)
-BSOP(bsdiff, &= ~)
-
-int
-bsequal(BSet *a, BSet *b)
-{
-	uint i;
-
-	assert(a->nt == b->nt);
-	for (i=0; i<a->nt; i++)
-		if (a->t[i] != b->t[i])
-			return 0;
-	return 1;
-}
-
-void
-bszero(BSet *bs)
-{
-	memset(bs->t, 0, bs->nt * sizeof bs->t[0]);
-}
-
-/* iterates on a bitset, use as follows
- *
- * 	for (i=0; bsiter(set, &i); i++)
- * 		use(i);
- *
- */
-int
-bsiter(BSet *bs, int *elt)
-{
-	bits b;
-	uint t, i;
-
-	i = *elt;
-	t = i/NBit;
-	if (t >= bs->nt)
-		return 0;
-	b = bs->t[t];
-	b &= ~(BIT(i%NBit) - 1);
-	while (!b) {
-		++t;
-		if (t >= bs->nt)
-			return 0;
-		b = bs->t[t];
-	}
-	*elt = NBit*t + firstbit(b);
-	return 1;
 }
 
 void

@@ -12,6 +12,23 @@ amd64_memargs(int op)
 	return amd64_op[op].nmem;
 }
 
+static int
+amd64_tied(int op)
+{
+	switch (op) {
+	case Omul: case Oand: case Oor: case Oxor:
+		return 1;
+	case Osub: case Odiv: case Oneg:
+	case Osar: case Oshr: case Oshl: case Orotl: case Orotr:
+		return 2;
+	}
+	switch (amd64_vec[op].form) {
+	case VArg2: case VShift: case VBytes: case VInsG:
+		return optab[op].commutes ? 1 : 2;
+	}
+	return 0;
+}
+
 #define AMD64_COMMON \
 	.gpr0 = RAX, \
 	.ngpr = NGPR, \
@@ -20,6 +37,8 @@ amd64_memargs(int op)
 	.rglob = BIT(RBP) | BIT(RSP) | BIT(R15), \
 	.nrglob = 3, \
 	.memargs = amd64_memargs, \
+	.legal = amd64_legal, \
+	.tied = amd64_tied, \
 	.abi0 = elimsb, \
 	.isel = amd64_isel, \
 	.cansel = 1, \

@@ -14,6 +14,7 @@ char debug['Z'+1] = {
 	['C'] = 0, /* copy elimination */
 	['G'] = 0, /* gvn/gcm */
 	['K'] = 0, /* if-conversion */
+	['V'] = 0, /* vector legalization */
 	['A'] = 0, /* abi lowering */
 	['I'] = 0, /* instruction selection */
 	['L'] = 0, /* liveness */
@@ -86,6 +87,15 @@ err(char *s, ...)
 	abort();
 }
 
+/* the invariants of SSA form; the text output checks them, as the tests
+ * of the passes use it */
+static void
+check(Fn *fn)
+{
+	if (!objmode)
+		ssacheck(fn);
+}
+
 /* fn, from the parser to the output */
 void
 compile(Fn *fn, FILE *outf)
@@ -93,7 +103,8 @@ compile(Fn *fn, FILE *outf)
 	uint n;
 	int dbg;
 
-	dbg = outf == 0 && !objmode;	if (dbg)
+	dbg = outf == 0 && !objmode;
+	if (dbg)
 		fprintf(stderr, "**** Function %s ****", fn->name);
 	if (debug['P']) {
 		fprintf(stderr, "\n> After parsing:\n");
@@ -102,37 +113,38 @@ compile(Fn *fn, FILE *outf)
 	T.abi0(fn);
 	fillcfg(fn);
 	filluse(fn);
-	promote(fn);
-	filluse(fn);
-	ssa(fn);
-	filluse(fn);
-	ssacheck(fn);
+	if (promote(fn))
+		filluse(fn);
+	if (ssa(fn))
+		filluse(fn);
+	check(fn);
 	fillalias(fn);
-	loadopt(fn);
-	filluse(fn);
-	fillalias(fn);
-	coalesce(fn);
-	filluse(fn);
+	if (loadopt(fn)) {
+		filluse(fn);
+		fillalias(fn);
+	}
+	n = coalesce(fn);
+	if (T.legal && T.legal(fn))
+		n = 1;
+	if (n)
+		filluse(fn);
 	filldom(fn);
-	ssacheck(fn);
+	check(fn);
 	gvn(fn);
-	fillcfg(fn);
 	simplcfg(fn);
 	filluse(fn);
 	filldom(fn);
 	gcm(fn);
 	filluse(fn);
-	ssacheck(fn);
-	if (T.cansel) {
-		ifconvert(fn);
+	check(fn);
+	if (T.cansel && ifconvert(fn)) {
 		fillcfg(fn);
 		filluse(fn);
 		filldom(fn);
-		ssacheck(fn);
+		check(fn);
 	}
-	hdopt(fn);
-	fillcfg(fn);
-	filluse(fn);
+	if (hdopt(fn))
+		filluse(fn);
 	T.abi1(fn);
 	simpl(fn);
 	fillcfg(fn);
@@ -143,6 +155,7 @@ compile(Fn *fn, FILE *outf)
 	fillloop(fn);
 	fillcost(fn);
 	spill(fn);
+	color(fn);
 	rega(fn);
 	fillcfg(fn);
 	simpljmp(fn);

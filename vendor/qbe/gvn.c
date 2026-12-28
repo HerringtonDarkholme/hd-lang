@@ -19,7 +19,7 @@ ihash(Ins *i)
 {
 	uint h;
 
-	h = mix(i->op, i->cls);
+	h = mix(i->op, mix(i->cls, i->imm));
 	h = mix(h, rhash(i->arg[0]));
 	h = mix(h, rhash(i->arg[1]));
 
@@ -31,6 +31,7 @@ ieq(Ins *ia, Ins *ib)
 {
 	if (ia->op == ib->op)
 	if (ia->cls == ib->cls)
+	if (ia->imm == ib->imm)
 	if (req(ia->arg[0], ib->arg[0]))
 	if (req(ia->arg[1], ib->arg[1]))
 		return 1;
@@ -46,7 +47,7 @@ gvndup(Ins *i, int insert)
 	uint idx;
 	Ins *ii;
 
-	idx = ihash(i) % gvntbln;
+	idx = ihash(i) & (gvntbln-1);
 	for (;;) {
 		ii = gvntbl[idx];
 		if (!ii)
@@ -118,14 +119,65 @@ replaceuses(Fn *fn, Ref r1, Ref r2)
 	t1->nuse = 0;
 }
 
+/* does not depend on the order of the arguments */
+static uint
+phihash(Phi *p)
+{
+	uint h, n;
+
+	h = 0;
+	for (n=0; n<p->narg; n++)
+		h += (rhash(p->arg[n]) + 1) * (2*p->blk[n]->id + 0x9e3779b1);
+	return h ^ h >> 15;
+}
+
+static int
+phieq(Phi *pa, Phi *pb)
+{
+	Ref r;
+	uint n;
+
+	assert(pa->narg == pb->narg);
+	for (n=0; n<pa->narg; n++) {
+		if (pa->blk[n] == pb->blk[n])
+			r = pb->arg[n];
+		else
+			r = phiarg(pb, pa->blk[n]);
+		if (!req(pa->arg[n], r))
+			return 0;
+	}
+	return 1;
+}
+
 static void
 dedupphi(Fn *fn, Blk *b)
 {
-	Phi *p, **pp;
+	Phi *p, **pp, **tbl;
 	Ref r;
+	uint h, n, sz;
 
+	n = 0;
+	for (p=b->phi; p; p=p->link)
+		n++;
+	tbl = 0;
+	sz = 0;
+	if (n > 1) {
+		for (sz=4; sz<2*n; sz*=2)
+			;
+		tbl = alloc(sz * sizeof tbl[0]);
+	}
 	for (pp=&b->phi; (p=*pp);) {
 		r = phicopyref(fn, b, p);
+		if (req(r, R) && tbl) {
+			/* same as a previous phi */
+			for (h=phihash(p) & (sz-1); tbl[h]; h=(h+1) & (sz-1))
+				if (phieq(tbl[h], p)) {
+					r = tbl[h]->to;
+					break;
+				}
+			if (!tbl[h])
+				tbl[h] = p;
+		}
 		if (!req(r, R)) {
 			replaceuses(fn, p->to, r);
 			p->to = R;
@@ -158,6 +210,16 @@ normins(Fn *fn, Ins *i)
 		if ((v & 0xffffffff) != v)
 			i->arg[n] = getcon(v & 0xffffffff, fn);
 	}
+	/* the upper half cleared is a move */
+	if (i->op == Oand && i->cls == Kl)
+	for (n=0; n<2; n++)
+		if (isconbits(fn, i->arg[n], &v) && v == 0xffffffff)
+		if (rtype(i->arg[1-n]) == RTmp) {
+			i->op = Oextuw;
+			i->arg[0] = i->arg[1-n];
+			i->arg[1] = R;
+			return;
+		}
 	/* order arg[0] <= arg[1] for
 	 * commutative ops, preferring
 	 * RTmp in arg[0] */
@@ -457,7 +519,7 @@ rebuildcfg(Fn *fn)
 	free(rpo);
 }
 
-/* requires rpo pred ssa use
+/* requires rpo pred ssa use dom
  * recreates rpo preds
  * breaks pred use dom ssa (GCM fixes ssa)
  */
@@ -478,9 +540,8 @@ gvn(Fn *fn)
 			p->visit = 0;
 
 	fillloop(fn);
-	narrowpars(fn);
-	filluse(fn);
-	ssacheck(fn);
+	if (narrowpars(fn))
+		filluse(fn);
 
 	nins = 0;
 	for (b=fn->start; b; b=b->link) {
@@ -488,7 +549,8 @@ gvn(Fn *fn)
 		nins += b->nins;
 	}
 
-	gvntbln = nins + nins/2;
+	for (gvntbln=16; gvntbln<nins+nins/2;)
+		gvntbln *= 2;
 	gvntbl = emalloc(gvntbln * sizeof gvntbl[0]);
 	for (n=0; n<fn->nblk; n++) {
 		b = fn->rpo[n];

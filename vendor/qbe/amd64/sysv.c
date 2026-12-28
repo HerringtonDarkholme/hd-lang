@@ -179,8 +179,8 @@ argsclass(Ins *i0, Ins *i1, AClass *ac, int op, AClass *aret, Ref *env)
 				a->inmem = 0;
 			} else
 				a->inmem = 2;
-			a->align = 3;
-			a->size = 8;
+			a->align = i->cls == Kv ? 4 : 3;
+			a->size = i->cls == Kv ? 16 : 8;
 			a->cls[0] = i->cls;
 			break;
 		case Oargc:
@@ -363,7 +363,7 @@ selcall(Fn *fn, Ins *i0, Ins *i1, RAlloc **rap)
 		ra = alloc(sizeof *ra);
 		/* specific to NAlign == 3 */
 		al = aret.align >= 2 ? aret.align - 2 : 0;
-		ra->i = (Ins){Oalloc+al, Kl, r1, {getcon(aret.size, fn)}};
+		ra->i = (Ins){.op = Oalloc+al, .cls = Kl, .to = r1, .arg = {getcon(aret.size, fn)}};
 		ra->link = (*rap);
 		*rap = ra;
 	} else {
@@ -412,13 +412,13 @@ selcall(Fn *fn, Ins *i0, Ins *i1, RAlloc **rap)
 		if (i->op >= Oarge || !a->inmem)
 			continue;
 		r1 = newtmp("abi", Kl, fn);
+		if (a->align == 4)
+			off += off & 15;
 		if (i->op == Oargc) {
-			if (a->align == 4)
-				off += off & 15;
 			emit(Oblit1, 0, R, INT(a->type->size), R);
 			emit(Oblit0, 0, R, i->arg[1], r1);
 		} else
-			emit(Ostorel, 0, R, i->arg[0], r1);
+			emit(i->cls == Kv ? Ostorev : Ostorel, 0, R, i->arg[0], r1);
 		emit(Oadd, Kl, r1, r, getcon(off, fn));
 		off += a->size;
 	}
@@ -478,8 +478,10 @@ selpar(Fn *fn, Ins *i0, Ins *i1)
 			s += a->size / 4;
 			continue;
 		case 2:
+			if (a->align == 4)
+				s = (s+3) & -4;
 			emit(Oload, i->cls, i->to, SLOT(-s), R);
-			s += 2;
+			s += a->size / 4;
 			continue;
 		}
 		if (i->op == Opare)
@@ -511,7 +513,8 @@ split(Fn *fn, Blk *b)
 	idup(bn, curi, &insb[NIns]-curi);
 	curi = &insb[NIns];
 	bn->visit = ++b->visit;
-	bn->name = strf(PFn, "%s.%d", b->name, b->visit);
+	bn->name = objmode ? b->name
+		: strf(PFn, "%s.%d", b->name, b->visit);
 	bn->loop = b->loop;
 	bn->link = b->link;
 	b->link = bn;
