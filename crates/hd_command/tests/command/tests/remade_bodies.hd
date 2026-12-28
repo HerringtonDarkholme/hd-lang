@@ -2,7 +2,7 @@
 ## the store while the body, the declarations that it reads and every body that the
 ## passes read are unchanged (#2028, #2106, #3342): a build after an edit owns what
 ## reads the edited body, and nothing else. Each module is a clean build's.
-use pkg.cached.{DEEP, LINK, UNIT, forge}
+use pkg.cached.{DEEP, Kept, LINK, UNIT, forge}
 use pkg.remade.{edited, modules, own}
 use pkg.{place, printed, program, manifest}
 use std.testing.{assert, assert_equal}
@@ -133,16 +133,20 @@ it("makes a body again that names a deep type without its row", timeout=5minutes
     cold := at.build!(plain.clone())
     apart := at.apart!()
     # The program's own entries would answer for all of its bodies.
-    for (lost, whole) in [([], true), ([DEEP], false)]:
+    for lost in [[], [DEEP]]:
         # cost: a read of each pack of a copy of the store, for three kinds at most.
-        for kind in [LINK, UNIT, lost...]:
+        for kind in [LINK, UNIT, lost.clone()...]:
             assert(forge!(apart.given.at.cache, kind) > 0, "no entry of the kind $kind")
         again := apart.build!(plain.clone())
-        # The first body that is made again brings its rows back, for the bodies after it.
-        # Which one that is depends on the package's name, by which the walk is ordered.
-        made := [again.bodies.clone()..., again.instances.clone()...]
-        assert_equal(made.is_empty(), whole, debug(&made))
         assert(again.wasm == cold.wasm)
+        if lost.is_empty():
+            assert_equal([again.bodies..., again.instances...], [])
+        # The first body made again brings the rows back for those after it, and so does an
+        # instance that names one, for all bodies. Which comes first depends on the package's
+        # name, by which the walk is ordered.
+        let mut rows = Kept {}
+        rows.take!(apart.given.at.cache, DEEP)
+        assert(!rows.entries.is_empty(), "the rows are not in the store")
     # One that names the edited struct only below that level is made again too.
     wider := at.edit!([("main", main), ("types", program!("remade/deep_type/wider.hd"))])
     assert(wider.wasm != cold.wasm)
