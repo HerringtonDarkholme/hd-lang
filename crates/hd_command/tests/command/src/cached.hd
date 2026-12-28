@@ -46,16 +46,25 @@ pub fn copied_objects!(at: &Place) -> void $ Env + FsRead + FsWrite:
     from := canonicalize!(sharing.cache.join("obj")).expect("the shared store")
     own := at.cache.join("obj")
     create_dir_all!(own).expect("the store")
-    for entry in walk!(from).expect("the shared store"):
-        to := own.join(entry.path.relative_to(from).expect("a path of the store").to_string())
-        match entry.kind:
-            .Directory => create_dir_all!(to).expect("a folder")
-            # Another command may delete a pack or an index page just then. An entry
-            # of it is made again, as after any collection of a cache.
-            _ =>
-                match copy!(entry.path, to):
-                    .Err(.NotFound(_)) => pass
-                    done => _ := done.expect("a file of the store")
+    let mut folders = [(from, own)]
+    # Another command may delete a pack, an index page or its claims just then. An
+    # entry of one is made again, as after any collection of a cache.
+    while true:
+        let .Some((folder, to)) = folders.pop() else:
+            break
+        let .Ok(held) = list_dir!(folder) else:
+            continue
+        create_dir_all!(to).expect("a folder")
+        for entry in held:
+            name := entry.path.file_name().expect("an entry's name")
+            # The claims are of the commands that run now, which make no entry here.
+            if entry.kind == .Directory:
+                if name != "claims":
+                    folders.push((entry.path, to.join(name)))
+                continue
+            match copy!(entry.path, to.join(name)):
+                .Err(.NotFound(_)) => pass
+                done => _ := done.expect("a file of the store")
 
 ## Gives the cache of `at` a folder of images of its own, for a test of what
 ## commands leave or take there, with those of `programs` in it: commands make
@@ -208,12 +217,14 @@ impl Kept:
     pub fn take!(&mut self, cache: Path, kind: u16) -> void $ FsRead:
         let mut fresh: Map[string, List[u8]] = {}
         let mut old: Set[string] = Set::new()
+        # One read here has its entries in `fresh`, wherever they go meanwhile.
+        before := self.packs.clone()
         let joined = true
         while joined:
             joined = false
             listed := packs!(cache).expect("a cache")
             names := listed.iter().map(fn(pack): pack._0).collect::[Set[string]]()
-            for (pack, held) in self.packs.iter():
+            for (pack, held) in before.iter():
                 if !names.contains(pack):
                     old.extend(keys(held))
             for (pack, _) in listed:
