@@ -260,6 +260,7 @@ pub fn collect(
     if collecting:
         return
     collecting = true
+    full := crowded()
     sweep(free)
     if sweep_only:
         sweep_only = false
@@ -320,7 +321,10 @@ pub fn collect(
         threshold = if threshold / 2 > FIRST: threshold / 2 else: FIRST
     else:
         threshold = threshold * 2
-    if crowded():
+    # What is live now sets the next limit, wherever it stands to the old one:
+    # just under that, the next few allocations would make a collection due
+    # again, and each would walk all that is live.
+    if full || crowded():
         settle()
     collecting = false
 

@@ -2055,7 +2055,9 @@ build (`Helper::Collect`, `CycleTrace`, `CycleRelease`,
   is still reported. `due` also answers, with any candidate at all, once
   the pages in use are twice what the last collection for that reason left
   and 4 MiB at least, as Go's collector has it by default: one dropped
-  ring can hold any amount of memory. And it answers when at least 64 candidates have
+  ring can hold any amount of memory. Each such collection sets that limit
+  anew, even when it left less than the old one, so as much as is live is
+  allocated before the next. And it answers when at least 64 candidates have
   no count left and they are at least half the buffer; that collection
   only frees them (a sweep). A sweep walks the buffer once, so waiting
   for as many dead candidates as live ones makes each cost a bounded
