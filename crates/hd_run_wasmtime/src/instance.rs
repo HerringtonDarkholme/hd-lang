@@ -22,7 +22,6 @@ pub struct WasmtimeInstance {
     /// embedding may drop `WasmtimeEngine` while its instance is still running.
     engine: Arc<wasmtime::Engine>,
     pub(crate) report: Option<crate::checked_report::Report>,
-    count_pairs: crate::checked_report::PairTotals,
     init: Option<EntryInit>,
     instance: Option<wasmtime::Instance>,
     poll: Option<EntryPoll>,
@@ -80,7 +79,6 @@ impl WasmtimeInstance {
             store,
             engine,
             report: None,
-            count_pairs: crate::checked_report::PairTotals::new(),
             init: None,
             instance: None,
             poll: None,
@@ -460,7 +458,7 @@ impl WasmtimeInstance {
     fn finish(&mut self, o: RunEnd) -> RunEnd {
         if let Some(report) = &self.report
             && let Some(instance) = self.instance
-            && let Some(text) = report.summary(instance, &mut self.store, &mut self.count_pairs)
+            && let Some(text) = report.summary(instance, &mut self.store)
         {
             self.store.data_mut().err(&text);
         }
