@@ -736,6 +736,7 @@ endsin(Blk *b, int t)
 static int
 hasroom(Blk *b, int t)
 {
+	Phi *p;
 	int k, n, i;
 	bits r;
 
@@ -746,6 +747,8 @@ hasroom(Blk *b, int t)
 		n++;
 	for (i=0; i<b->nlivein_t; i++)
 		n += KBASE(fn->tmp[b->livein_t[i]].cls) == k;
+	for (p=b->phi; p; p=p->link)
+		n += rtype(p->to) == RTmp && KBASE(p->cls) == k;
 	return n <= (k ? T.nfpr : T.ngpr);
 }
 

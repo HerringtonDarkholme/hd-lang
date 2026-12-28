@@ -277,7 +277,7 @@ keep(Ref r, Fn *fn)
 		index = fn->mem[r.val].index;
 		if (rtype(base) == RTmp && !isreg(base))
 			emit(Ocopy, Kl, R, base, R);
-		if (rtype(index) == RTmp)
+		if (rtype(index) == RTmp && !isreg(index))
 			emit(Ocopy, Kl, R, index, R);
 	} else if (rtype(r) == RTmp && !isreg(r))
 		emit(Ocopy, Kl, R, r, R);
@@ -336,7 +336,8 @@ sel(Ins i, Num *tn, Fn *fn)
 	if (rtype(i.to) == RTmp)
 	if (!isreg(i.to) && (!isreg(i.arg[0]) || i.arg[0].val == R15)
 	&& (!isreg(i.arg[1]) || i.arg[1].val == R15))
-	if (fn->tmp[i.to.val].nuse == 0 && !isatom(i.op)) {
+	if (fn->tmp[i.to.val].nuse == 0 && !isatom(i.op)
+	&& !(fn->traps && pinned(&i))) {
 		chuse(i.arg[0], -1, fn);
 		chuse(i.arg[1], -1, fn);
 		return;
@@ -648,13 +649,18 @@ Emit:
 	}
 }
 
+/* The instruction before i whose flags say if the word r is zero. Those of
+ * an operation on longs say it of all 64 bits, and r may be the low half. */
 static Ins *
-flagi(Ins *i0, Ins *i)
+flagi(Ins *i0, Ins *i, Ref r)
 {
+	int k, c;
+
 	while (i>i0) {
 		i--;
 		if (amd64_op[i->op].zflag)
-			return i;
+			return req(i->to, r) && (i->cls != Kl
+				|| iscmp(i->op, &k, &c)) ? i : 0;
 		if (amd64_op[i->op].lflag)
 			continue;
 		return 0;
@@ -680,12 +686,12 @@ selsel(Fn *fn, Blk *b, Ins *i, Num *tn)
 	r = isel0->arg[0];
 	assert(rtype(r) == RTmp);
 	t = &fn->tmp[r.val];
-	fi = flagi(b->ins, isel0);
+	fi = flagi(b->ins, isel0, r);
 	cr[0] = cr[1] = R;
 	gencmp = gencpy = swap = 0;
 	k = Kw;
 	c = Cine;
-	if (!fi || !req(fi->to, r)) {
+	if (!fi) {
 		gencmp = 1;
 		cr[0] = r;
 		cr[1] = CON_Z;
@@ -767,8 +773,8 @@ seljmp(Blk *b, Fn *fn)
 		b->s2 = 0;
 		return;
 	}
-	fi = flagi(b->ins, &b->ins[b->nins]);
-	if (!fi || !req(fi->to, r)) {
+	fi = flagi(b->ins, &b->ins[b->nins], r);
+	if (!fi) {
 		selcmp((Ref[2]){r, CON_Z}, Kw, 0, fn);
 		b->jmp.type = Jjf + Cine;
 	}

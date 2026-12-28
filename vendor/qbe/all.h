@@ -486,6 +486,7 @@ struct Fn {
 	char vararg;
 	char dynalloc;
 	char leaf;
+	char traps; /* unused loads and divisions stay */
 	char *name;
 	uint32_t id; /* its symbol */
 	Lnk lnk;

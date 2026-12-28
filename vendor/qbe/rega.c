@@ -554,7 +554,7 @@ insert(Ref *r, Ref **rs, int p)
 }
 
 static void
-doblk(Blk *b, RMap *cur)
+doblk(Fn *fn, Blk *b, RMap *cur)
 {
 	int t, x, r, rf, rt, nr;
 	bits rs;
@@ -612,6 +612,8 @@ doblk(Blk *b, RMap *cur)
 				r = i->to.val;
 				if (r < Tmp0 && (BIT(r) & T.rglob))
 					break;
+				if (r >= Tmp0 && fn->traps && pinned(i) && !cur_has(cur, r))
+					ralloc(cur, r);
 				rf = rfree(cur, r);
 				segend(r);
 				if (rf == -1) {
@@ -896,7 +898,7 @@ rega(Fn *fn)
 		for (j=0; j<x; j++)
 			ralloc(&cur, rl[j]);
 		snapshot(&end[n], &cur);
-		doblk(b, &cur);
+		doblk(fn, b, &cur);
 		for (j=b->seg0; j<(int)b->seg1; j++)
 			segof[seg[j].t] = -1;
 		snapshot(&beg[n], &cur);

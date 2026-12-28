@@ -425,6 +425,7 @@ rdfn(uint32_t w)
 
 	lnk = (Lnk){.export = w >> 8 & 1, .align = 16};
 	fn = newfn(&lnk);
+	fn->traps = 1;
 	fn->vararg = w >> 9 & 1;
 	fn->retty = w >> 16 & 15;
 	if (fn->retty != None && (fn->retty >= NTy

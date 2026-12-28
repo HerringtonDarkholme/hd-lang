@@ -24,9 +24,10 @@ pinned(Ins *i)
 
 /* pinned ins that can be eliminated if unused */
 static int
-canelim(Ins *i)
+canelim(Fn *fn, Ins *i)
 {
-	return isload(i->op) || isalloc(i->op) || isdivwl(i);
+	return isalloc(i->op)
+	|| (!fn->traps && (isload(i->op) || isdivwl(i)));
 }
 
 static uint earlyins(Fn *, Blk *, Ins *);
@@ -229,7 +230,7 @@ lateins(Fn *fn, Blk *b, Ins *i, Ref r)
 	latebid = schedlate(fn, i->to);
 	if (pinned(i)) {
 		if (latebid == NOBID)
-		if (canelim(i))
+		if (canelim(fn, i))
 			return NOBID;
 		return b->id;
 	}
@@ -321,7 +322,7 @@ gcmmove(Fn *fn)
 		if (t->bid == t->gcmbid)
 			continue;
 		i = t->def;
-		if (pinned(i) && !canelim(i))
+		if (pinned(i) && !canelim(fn, i))
 			continue;
 		assert(rtype(i->to) == RTmp);
 		assert(t == &fn->tmp[i->to.val]);

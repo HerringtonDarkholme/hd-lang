@@ -406,7 +406,7 @@ export function $work(l %p, l %i, w %n) {
 # 		l m = t[i], g = m; k e = t[j]; \
 # 		k r = cas##b##k(&g, e, t[n]); \
 # 		if (load##b##k(&m) != (k)OLD(b)) return __LINE__; \
-# 		if (r != (k)OLD(b) || g != (e == (k)OLD(b) ? PUT(b, t[n]) : m)) return __LINE__; }
+# 		if (r != (k)OLD(b) || g != (PUT(b, e) == m ? PUT(b, t[n]) : m)) return __LINE__; }
 # #define ALL(b, k) OP(add, b, k, m+v) OP(sub, b, k, m-v) OP(and, b, k, m&v) \
 # 	OP(or, b, k, m|v) OP(xor, b, k, m^v) OP(swap, b, k, v) CAS(b, k)
 # #define ST(b, k) extern void store##b(l *, k); \

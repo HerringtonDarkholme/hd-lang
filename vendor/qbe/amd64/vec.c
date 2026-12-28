@@ -459,24 +459,6 @@ legal(Lg *l, Ins *i)
 	case Oatsub8: case Oatsub16: case Oatsub32: case Oatsub64:
 		op(l, o - Oatsub8 + Oatadd8, k, op(l, Oneg, k, a, R, 0), b, 0);
 		break;
-	case Oatcas8: case Oatcas16: case Oatcas32:
-		/* the instruction compares the low bits only; if others
-		 * are set, what it may write is what is there */
-		w = 8 << (o - Oatcas8);
-		if (w == 32 && k == Kw)
-			return 0;
-		if (isconbits(l->fn, a, &v)
-		&& !((k == Kw ? (uint32_t)v : (uint64_t)v) >> w))
-			return 0;
-		r = l->ins[--l->nins].arg[0]; /* of atnew */
-		t = op(l, Oshr, k, a, getcon(w, l->fn), 0);
-		t = op(l, (k == Kw ? Ocmpw : Ocmpl) + Cine, k, t, getcon(0, l->fn), 0);
-		t = op(l, Osub, k, getcon(0, l->fn), t, 0);
-		t = op(l, Oand, k, t, op(l, Oxor, k, a, r, 0), 0);
-		op(l, Oatnew, k, op(l, Oxor, k, r, t, 0), R, 0);
-		l->ins[l->nins-1].to = R;
-		op(l, o, k, a, b, 0);
-		break;
 	case Ouwtof:
 		/* the extension often is no instruction */
 		op(l, Osltof, k, op(l, Oextuw, Kl, a, R, 0), R, 0);

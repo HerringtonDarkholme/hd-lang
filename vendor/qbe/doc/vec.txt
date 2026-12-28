@@ -66,9 +66,8 @@ becomes a multiplication (div.c), so the input need not do it.
 They are sequentially consistent, take 8, 16, 32 or 64 bits of memory
 and the low bits of a value, and give what was there before with zeros
 above; the class of the value and the result is w or l, as in
-WebAssembly.  atcas compares all bits of what it expects, so that one
-too large for the memory's width equals nothing.  The address is
-aligned to the width.
+WebAssembly.  atcas compares the low bits of what it expects, as many
+as it takes of memory.  The address is aligned to the width.
 
   Several results
   ---------------
