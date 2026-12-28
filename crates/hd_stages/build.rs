@@ -160,6 +160,8 @@ fn built(root: &Path, name: &str, made: &str, inputs: [&str; 2]) -> Result<PathB
     let made = root.join("target/stages").join(made);
     let recorded = root.join(format!("target/stages/{name}.inputs"));
     watch(&recorded);
+    // `scripts/engine-profile.sh` changes a module that is built.
+    watch(&made);
     let selfhost = root.join("selfhost");
     let pin = "STAGE0".to_owned();
     watch(&selfhost.join(&pin));
