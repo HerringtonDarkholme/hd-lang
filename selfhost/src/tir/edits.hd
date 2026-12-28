@@ -5,9 +5,11 @@
 ## Cost: nothing for a body with none; else a pass over its instructions.
 use std.ops.Fn
 
+use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.tir.body.{Body, CONST_BIT, is_call, is_const, word}
 use pkg.tir.tag.CALL
 use pkg.types.pool.STRING
+use pkg.types.wire.{Writer, writer}
 
 ## What to change.
 pub struct Edits:
@@ -26,6 +28,8 @@ pub struct Edits:
     ## constant bindings go with its first step, which starts at 0, so each is
     ## found once (`module.init.constant`).
     pub step: (u32, u32, u32)? = .None
+    ## Whether the build is checked, which `instead` says for a few bodies only.
+    pub checked: bool = false
 
 ## What a driver's answer says of a body, a bit each: it is of a fetched package;
 ## the build is checked, which changes a few bodies of std; it is one step.
@@ -34,6 +38,23 @@ pub let CHECKED: u8 = 2
 pub let STEP: u8 = 4
 
 impl Edits:
+    ## The key of what is made from the body once these edits are in it, whose
+    ## stored bytes have the hash `hash`: `hash` itself with none.
+    ## Cost: a short hash for each kind of edit.
+    pub fn key(&self, hash: Hash128) -> Hash128:
+        let key = hash
+        if self.checked:
+            key = keyed("checked-body-v1", key)
+        if self.foreign:
+            key = keyed("dbg-dependency", key)
+        match self.step:
+            .Some((_, start, end)) =>
+                let mut k = keying("init-run", key)
+                k.u32(start)
+                k.u32(end)
+                xxh3_128(&k.bytes)
+            .None => key
+
     ## Makes `b`, as its bytes say it, the body to read. `takes` says whether a
     ## function takes a record of where it is called.
     pub fn apply[F < Fn(u32) -> bool](&self, b: &mut Body, takes: F) -> void:
@@ -49,6 +70,16 @@ impl Edits:
         match self.step:
             .Some(step) => keep_step(b, step)
             .None => pass
+
+# What a key made from `hash` for `tag` hashes, to add to.
+fn keying(tag: string, hash: Hash128) -> Writer:
+    let mut k = writer()
+    k.str(tag)
+    k.hash(hash)
+    k
+
+fn keyed(tag: string, hash: Hash128) -> Hash128:
+    xxh3_128(&keying(tag, hash).bytes)
 
 fn mark_foreign[F < Fn(u32) -> bool](b: &mut Body, takes: F) -> void:
     for i in 0..b.len():
@@ -118,6 +149,29 @@ tests:
         assert_equal(&b.strings, &["0ab", "1cd"])
         Edits { foreign: true }.apply(&mut b, fn(_d): true)
         assert_equal(&b.strings, &["0ab", "0cd"])
+
+    # The store holds entries under these keys: another value for one makes each body
+    # of a fetched package again.
+    it("keys what is made from a body by its edits"):
+        stored := xxh3_128(&"body".to_utf8())
+        let step: (u32, u32, u32)? = .Some((9, 2, 5))
+        said := [for edits in [
+            Edits {},
+            Edits { checked: true },
+            Edits { foreign: true },
+            Edits { step },
+            Edits { checked: true, foreign: true, step },
+        ] => edits.key(stored).hex()]
+        assert_equal(
+            said,
+            [
+                "177aefccffa6f74acbf1c497eac76e10",
+                "7c91848a1a816676307196bd8689d9e3",
+                "e2192438aa7f5923aedeffcbc375ea2c",
+                "8a71cd8193e8c57cffac813bd0aee447",
+                "f24311dea4f6860a56217261c5334367",
+            ],
+        )
 
     it("runs one function in place of another"):
         let mut b = calls()
