@@ -9,6 +9,9 @@
 //! - `code.rs` is a compiled module and its image on disk, `memory.rs` a
 //!   memory, `store.rs`, `instance.rs` and `linker.rs` what runs.
 
+// Its build script gives `build.rs` the translation's files.
+use hd_stages as _;
+
 mod call;
 mod code;
 #[doc(hidden)]

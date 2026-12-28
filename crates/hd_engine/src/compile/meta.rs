@@ -110,7 +110,14 @@ fn constant(expression: &ConstExpr<'_>) -> Result<Constant> {
 }
 
 fn value(ty: wasmparser::ValType) -> Result<ValType> {
-    super::func::value_type(ty).ok_or_else(|| bad("a value is a reference"))
+    Ok(match ty {
+        wasmparser::ValType::I32 => ValType::I32,
+        wasmparser::ValType::I64 => ValType::I64,
+        wasmparser::ValType::F32 => ValType::F32,
+        wasmparser::ValType::F64 => ValType::F64,
+        wasmparser::ValType::V128 => ValType::V128,
+        wasmparser::ValType::Ref(_) => return Err(bad("a value is a reference")),
+    })
 }
 
 fn memory(ty: &wasmparser::MemoryType) -> Result<MemoryType> {

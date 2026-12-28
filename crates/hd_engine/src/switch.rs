@@ -37,7 +37,6 @@ pub struct Activation {
 /// How compiled code left.
 pub const RETURNED: u32 = 0;
 pub const CALLS: u32 = 1;
-pub const TRAPPED: u32 = 2;
 
 macro_rules! leave {
     ($status:literal) => {
