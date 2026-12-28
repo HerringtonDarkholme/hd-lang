@@ -274,7 +274,8 @@ tokens ─► syntax tree ─► interface (cached) ─► TIR, one per body ─
 | TIR | collection and emission | tag + 8-byte data + `extra` (§3.18) |
 
 Interface tables and item indexes decode when an entry is read; item
-records decode on first use (`decode_lazy_in`, `Items`). Entries are
+records decode on first use (`decode_into`). After the check, a table's row
+decodes on first use too (`Section`). Entries are
 copied out of the store, and `Collect` reads a body's ids and keeps the rest as bytes.
 
 #### 3.9.2 The InternPool
@@ -748,7 +749,8 @@ renumber its rows. Shared rows are repeated once per body on purpose.
   already in content order. Row keys, bindings and row parameters are
   re-sorted by their own encoding before writing, so they are in content
   order on disk.
-- **The reader** re-interns each row into the run's tables.
+- **The reader** re-interns each row into the run's tables: all of them
+  (`Tables`), or each when a word first names it (`Sought`).
 - A stage writes a body (`selfhost/src/tir/wire.hd`), whose words name each
   ID by its place in the body's own lists. The driver maps the lists alone
   (`hd_driver::tir::body`).

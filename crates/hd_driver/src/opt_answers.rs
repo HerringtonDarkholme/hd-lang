@@ -112,7 +112,7 @@ impl Env<'_> {
         match kind {
             "start" => self.rows(w, |rows| self.start(rows)),
             // The stored declarations of a module or a unit, by number.
-            "section" => w.blob(self.p.items.section(r.u32())?),
+            "section" => w.bytes.extend_from_slice(self.p.items.section(r.u32())?),
             "docs" => self.item_docs(t.def(r.u32())?, w),
             "guards" => {
                 let guards = self.returns_guard(t.def(r.u32())?, &mut w.reads);
@@ -165,8 +165,8 @@ impl Env<'_> {
     }
 
     /// One item: a byte of what no declaration says, then the number of the
-    /// section that holds its declaration, and for want of a signature the
-    /// bytes of its body, whose types say what it takes and gives.
+    /// section that holds its declaration and its place there, and for want of a
+    /// signature the bytes of its body, whose types say what it takes and gives.
     fn raw_item(&self, def: DefId, w: &mut Writer, reads: &mut Reads) -> Option<()> {
         let item = self.p.items.get(def);
         let unsigned = item.is_none_or(|row| !row.has_sig());
@@ -182,7 +182,9 @@ impl Env<'_> {
         ]))
         .ok()?);
         if item.is_some() {
-            w.u32(self.p.items.section_of(def)?);
+            let (section, place) = self.p.items.section_of(def)?;
+            w.u32(section);
+            w.u32(place);
         }
         if let Some((body, bytes)) = code {
             self.read_body(def, reads);

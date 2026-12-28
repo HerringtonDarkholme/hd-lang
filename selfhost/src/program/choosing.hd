@@ -3,38 +3,54 @@
 ## (`pkg.types.solver`) over the whole program, as `hd_driver`'s `Env` ran
 ## it for each question of a body.
 ##
-## The stage reads the implementations of a unit when a goal first names one
-## of the unit's modules, and those that no goal's trait or type leads to at
-## the start. A solve holds the pool, so it asks nothing: what it lacks is
+## The stage looks into a unit for implementations when a goal first names one
+## of the unit's modules, and at the start into those that hold one that no
+## goal's trait or type leads to. Of these it reads the implementations of a
+## trait when a goal first probes for it: a program asks about few of std's
+## traits. A solve holds the pool, so it asks nothing: what it lacks is
 ## noted, given to it, and the goal solved again. Precedent: the check of
 ## one module reads its closure so (`pkg.check.bounds`), and rustc decodes a
-## crate's impls by the trait asked about.
+## crate's impls by the trait asked about (`implementations_of_trait`).
 ##
-## Cost: each unit's rows and each declaration are read once in the
-## instance's life. A goal is solved again at most once for each unit,
+## Cost: a step for each trait of each unit that a goal names, and each
+## implementation of a trait asked about and each declaration read once in the
+## instance's life. A goal is solved again at most once for each unit, trait,
 ## declaration and template it is the first to name.
 use std.collections.Set
 use std.mem.replace
 use std.ops.FnMut
 use pkg.program.build.Build
 use pkg.program.facts.ItemFacts
-use pkg.resolve.impl_table.{Callables, table_of}
-use pkg.resolve.item.Item
+use pkg.resolve.impl_table.{Callables, add_rows}
+use pkg.resolve.item.{Item, Section}
 use pkg.types.answer.{Evidence, proofs}
 use pkg.types.canon.TraitRef
 use pkg.types.impl_rows.read_plan
-use pkg.types.wire.table_writer
-use pkg.types.impls.{ImplRef, ImplView, MemberStep, owner_map, unit_impls, universe_impls, unseen}
+use pkg.types.impls.{
+    ImplRef,
+    ImplTable,
+    ImplView,
+    MemberStep,
+    UnitImpls,
+    impl_table,
+    owner_map,
+    unit_impls,
+    universe_impls,
+    unseen,
+}
 use pkg.types.intern.{HIDDEN, NONE}
 use pkg.types.pool.{POISON, Pool}
 use pkg.types.projection.{Norm, heads_at, impl_args, normalize, reads_of_rows, self_fixed_args}
 use pkg.types.sealed.{CopyDecl, Declarations, SealedTraits, TypeDecl}
 use pkg.types.solver.{Solver, global_memo, solver}
+use pkg.types.wire.table_writer
 
 # What the goal being solved named that the stage had not read.
 struct Lacked:
-    # A definition of each such module, the declarations, and the templates.
+    # A definition of each such module, the traits, the declarations, and the
+    # templates.
     modules: List[u32] = []
+    traits: List[u32] = []
     items: List[u32] = []
     plans: List[u32] = []
 
@@ -134,14 +150,25 @@ pub enum Selected:
     ## One the compiler supplies, by its place in `BUILTINS`.
     Builtin(number: u32)
 
+# The implementations of one trait in a section of `unit`, by their places.
+struct Unread:
+    unit: u32
+    section: *mut Section
+    places: List[u32]
+
 pub struct Choosing:
     build: Build
     view: *mut ImplView
     solver: *mut Solver
     lacked: *mut Lacked
-    # The modules whose unit is read, by path node, and where each read
-    # implementation's row is.
+    # The modules whose unit is known, by path node, and the traits whose
+    # implementations in those units are read.
     modules: *mut Set[u32]
+    traits: *mut Set[u32]
+    # Of each other trait, those that the known units have.
+    unread: *mut Map[u32, List[Unread]]
+    # The rows read of each known unit, and where each read implementation's is.
+    tables: *mut Map[u32, *mut ImplTable]
     rows: *mut Map[u32, ImplRef]
     plans: *mut Map[u32, List[MemberStep]?]
     callables: Callables
@@ -151,6 +178,7 @@ pub struct Choosing:
 pub fn choosing(build: &Build) -> Choosing:
     lacked := box(Lacked {})
     let modules: *mut Set[u32] = box(Set::new())
+    let traits: *mut Set[u32] = box(Set::new())
     let plans: *mut Map[u32, List[MemberStep]?] = box({})
     paths := build.paths
     held := build.clone()
@@ -180,6 +208,9 @@ pub fn choosing(build: &Build) -> Choosing:
                     .None =>
                         lacked.plans.push(d)
                         .None
+            , probes: fn(t: u32) -> void:
+                if !traits.contains(&t):
+                    lacked.traits.push(t)
         }
     )
     declared := box(Declared { build: build.clone(), lacked })
@@ -196,6 +227,9 @@ pub fn choosing(build: &Build) -> Choosing:
         solver: box(solver(view, declared, box(global_memo()), box(proofs()))),
         lacked,
         modules,
+        traits,
+        unread: box({}),
+        tables: box({}),
         rows: box({}),
         plans,
     }
@@ -218,18 +252,25 @@ impl Choosing:
     # Reads what the last goal lacked; whether it lacked something.
     fn supply(&mut self) -> bool:
         lacked := replace(&mut *self.lacked, Lacked {})
-        if lacked.modules.is_empty() && lacked.items.is_empty() && lacked.plans.is_empty():
+        if (
+            lacked.modules.is_empty()
+            && lacked.traits.is_empty()
+            && lacked.items.is_empty()
+            && lacked.plans.is_empty()
+        ):
             return false
         self.build.declare(&lacked.items)
         self.read_impls(&lacked.modules)
+        self.read_traits(&lacked.traits)
         self.read_plans(lacked.plans)
         !self.build.declines()
 
-    # Takes the implementations of the units that declare `defs`; or, for
-    # none, of each unit with one that no goal leads to (`reaches_out` of
-    # `pkg.resolve.impl_table`). The answer has a count of units: each its
-    # number, the path of each of its modules, and the numbers of the sections
-    # that hold its declarations.
+    # Takes the units that declare `defs`, with their implementations of the
+    # traits asked about; or, for none, each unit with an implementation that no
+    # goal leads to (`reaches_out` of `pkg.resolve.impl_table`), of which some
+    # may be known. The answer has a count of units: each its number, the path
+    # of each of its modules, and the numbers of the sections that hold its
+    # declarations.
     fn read_impls(&mut self, defs: &List[u32]) -> void:
         build := &self.build
         let mut tables = table_writer()
@@ -243,26 +284,81 @@ impl Choosing:
         let .Some(t) = build.read(&mut r) else:
             build.decline("implementations the driver does not know")
             return
+        # The traits asked about, with each unit's implementations of them.
+        let mut asked: List[(u32, List[Unread])] = []
         for _ in 0..r.count():
             unit := r.u32()
             for _ in 0..r.count():
                 module := t.def(r.u32()).unwrap_or(NONE)
                 _ := self.modules.insert(module)
                 self.view.owners.insert(module, unit)
-            let mut items: List[*Item] = []
+            known := self.tables.contains_key(&unit)
+            if !known:
+                let table: *mut ImplTable = box(impl_table())
+                self.tables[unit] = table
+                self.view.units[unit] = box(UnitImpls { table, arg_impls: [], unowned: [] })
+            # Those of one trait are rows of one run in the unit's table.
+            let mut at: Map[u32, usize] = {}
             for _ in 0..r.count():
-                match build.implementations(r.u32()):
-                    .Some(all) => items.extend(all)
-                    .None => build.decline("implementations that do not read")
-            table := box(table_of(&*build.pool, &self.callables, &items))
-            for row in 0..table.len():
-                self.rows[table.def[row]] = ImplRef { module: unit, row: u32(row) }
-            view := &mut *self.view
-            impls := box(unit_impls(unit, table, &*build.pool, &*build.paths, &view.owners))
-            view.extra.add(unit, impls)
-            view.units[unit] = impls
+                number := r.u32()
+                if known:
+                    continue
+                let .Some(section) = build.section(number) else:
+                    build.decline("implementations that do not read")
+                    continue
+                let mut section = section
+                let .Some(all) = section.implements() else:
+                    build.decline("implementations that do not read")
+                    continue
+                for (trait_, places) in all:
+                    found := Unread { unit, section, places }
+                    if !self.traits.contains(&trait_):
+                        self.unread.get_or_insert(trait_, []).push(found)
+                        continue
+                    k := *at.get_or_insert(trait_, asked.len())
+                    if k == asked.len():
+                        asked.push((trait_, []))
+                    asked[k]._1.push(found)
         if !r.ok():
             build.decline("implementations the driver does not know")
+        for (trait_, found) in asked:
+            self.add(trait_, found)
+
+    # Reads the implementations of `traits` in the known units, and from now on
+    # in each unit that becomes known.
+    fn read_traits(&mut self, traits: &List[u32]) -> void:
+        for trait_ in traits:
+            if self.traits.insert(*trait_):
+                self.add(*trait_, self.unread.remove(trait_).unwrap_or([]))
+
+    # Adds the implementations `found` of `trait_`, those of a unit one after
+    # another, to the tables of their units, which have none of that trait.
+    # Cost: each one's record and row.
+    fn add(&mut self, trait_: u32, found: List[Unread]) -> void:
+        let mut items: List[*Item] = []
+        for k in 0..found.len():
+            unit := found[k].unit
+            let mut section = found[k].section
+            for place in &found[k].places:
+                match section.item(*place):
+                    .Some(item) => items.push(box(item))
+                    .None => self.build.decline("implementations that do not read")
+            if k + 1 == found.len() || found[k + 1].unit != unit:
+                self.add_to(unit, trait_, &replace(&mut items, []))
+
+    fn add_to(&mut self, unit: u32, trait_: u32, items: &List[*Item]) -> void:
+        build := &self.build
+        let .Some(table) = self.tables.get(&unit).copied() else:
+            return
+        let mut table = table
+        from := table.len()
+        add_rows(&*build.pool, &self.callables, trait_, items, &mut *table)
+        table.index_from(from)
+        for row in from..table.len():
+            self.rows[table.def[row]] = ImplRef { module: unit, row: u32(row) }
+        let mut view = self.view
+        added := unit_impls(unit, table, &*build.pool, &*build.paths, &view.owners, from=from)
+        view.extra.add(unit, &added)
 
     fn read_plans(&mut self, templates: List[u32]) -> void:
         let mut wanted = templates
@@ -284,6 +380,7 @@ impl Choosing:
 
     ## What gives the closed `self_ty` the trait `trait_` at the list `args`.
     pub fn select(&mut self, trait_: u32, self_ty: u32, args: u32) -> Selected?:
+        self.read_traits(&[trait_])
         let mut solver = self.solver
         by := self.settled(fn(pool): solver.select(pool, TraitRef { trait_, self_ty, args }))
         match by?:
@@ -297,7 +394,10 @@ impl Choosing:
     ## `self_ty` and the arguments of its trait.
     pub fn arguments(&mut self, impl_: u32, self_ty: u32, args: &List[u32]) -> List[u32]?:
         if !self.rows.contains_key(&impl_):
+            let .Impl(trait_, _, _, _) = &self.build.item(impl_).data else:
+                return .None
             self.read_impls(&[impl_])
+            self.read_traits(&[trait_])
         at := self.rows.get(&impl_).copied()?
         view := self.view
         table := view.table(at.module)?
@@ -306,12 +406,14 @@ impl Choosing:
     ## The trait arguments that the implementations of `trait_` for `self_ty`
     ## fix from the type alone.
     pub fn fixed(&mut self, trait_: u32, self_ty: u32) -> u32?:
+        self.read_traits(&[trait_])
         view := self.view
         self.settled(fn(pool): self_fixed_args(pool, &*view, trait_, self_ty))
 
     ## The implementations of `trait_` that the program writes for `self_ty`,
     ## each with the arguments of the trait there.
     pub fn written_at(&mut self, trait_: u32, self_ty: u32) -> List[(u32, u32)]:
+        self.read_traits(&[trait_])
         view := self.view
         self.settled(fn(pool): heads_at(pool, &*view, trait_, self_ty, true))
 
@@ -361,6 +463,28 @@ tests:
         # The declarations are asked for with each new goal, so a goal costs
         # the same whatever the program's size.
         assert(asked[1] <= 4 * asked[0], reason=debug(asked))
+
+    it("reads the implementations of the traits asked about and no others"):
+        for n in [4usize, 16]:
+            let mut program = items()
+            build := build_over(program)
+            let (trait_, types) = implementors(program, n)
+            # Each type implements as many other traits.
+            others := [for k in 0..n => program.declare_trait("U$k")]
+            for (k, self_ty) in types.iter().enumerate():
+                for (j, other) in others.iter().enumerate():
+                    made := program.declare_in("m$k", "impl$j", Decl {})
+                    program.implement(Impl { def: made, trait_: *other, self_ty: *self_ty })
+            let mut chosen = choosing(&build)
+            for t in &types:
+                assert(chosen.select(trait_, *t, EMPTY_LIST).is_some())
+            assert_equal(chosen.rows.len(), n)
+            # A trait asked about later is read of every unit known by then.
+            assert(chosen.select(others[0], types[0], EMPTY_LIST).is_some())
+            assert_equal(chosen.rows.len(), 2 * n)
+            assert(chosen.select(others[0], types[n - 1], EMPTY_LIST).is_some())
+            assert_equal(chosen.rows.len(), 2 * n)
+            assert_equal(build.take_declined(), "")
 
     it("finds none for a type that nothing implements"):
         let mut program = items()
