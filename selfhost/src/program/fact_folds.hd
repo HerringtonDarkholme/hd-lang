@@ -31,7 +31,7 @@ use pkg.tir.body.{Body, INLINED, KIND_FACT, S_EXCLUSIVE, word}
 use pkg.tir.facts.params as params_of
 use pkg.types.intern.NONE
 use pkg.types.pool.{EMPTY_LIST, Pool}
-use pkg.types.wire.{Reader, tell_rows, writer}
+use pkg.types.wire.{Reader, table_writer, tell_rows, writer}
 
 ## The stage's passes over one instance.
 pub trait Passes:
@@ -272,8 +272,7 @@ impl Folding:
         let .Some(bytes) = build.write_body(&*made) else:
             return bug("an owned body with no wire form")
         let mut out = writer()
-        let mut told = build.told
-        build.tables().tell(&*build.paths, &mut *told, &mut out)
+        table_writer().write(&*build.paths, &mut out)
         out.u32(place)
         let mut reads = build.reads
         build.write_reads(&reads.notes_of(frame), &mut out)

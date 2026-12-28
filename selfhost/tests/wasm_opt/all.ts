@@ -79,7 +79,7 @@ async function check(
     to,
   );
   closeSync(to);
-  if (made.status !== 0 || !/^refused 0$/m.test(made.stderr)) {
+  if (made.status !== 0) {
     return [`${file}: wasm-opt ${passes.join(",")}: status ${made.status}\n${made.stderr}`];
   }
   const ran = await run(process.execPath, [

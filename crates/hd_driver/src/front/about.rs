@@ -60,7 +60,7 @@ impl Run<'_> {
             (VERIFY, self.verify_tir),
             (LEAVES, self.reusing.is_some()),
             (LINTS, self.lints.is_some()),
-            (WASM64, self.pool.usize_bits() == 64),
+            (WASM64, self.target == hd_base::WasmTarget::Wasm64),
         ]));
         let (goal, modules) = goal(&self.goal);
         w.u8(goal);

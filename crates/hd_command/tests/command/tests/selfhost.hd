@@ -371,7 +371,7 @@ fn matches!(arms: usize) -> string $ FsRead:
 # A match just under the limit builds; with one arm more it is
 # `match-too-complex`.
 it("builds a match at the work limit and refuses one past it", timeout=5minutes):
-    # `MATCH_WORK` of `crates/hd_base/src/limits.rs` is 2^22.
+    # `MATCH_WORK` of `selfhost/src/check/useful.hd` is 2^22.
     most := (2 ** 22 - 4016) / 1009
     at := package!("match-work", [("src/main.hd", matches!(most))])
     _ := report!(&at, ["build"])

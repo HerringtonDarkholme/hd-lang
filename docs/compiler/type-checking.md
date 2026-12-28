@@ -1158,7 +1158,7 @@ head column or share a tuple or struct constructor; a wildcard row costs
 a place in each class of its column. A class whose rows are all useful
 already, under a top-level constructor already known unmatched, decides
 nothing more and is not split. The pass has a work budget,
-`hd_base::limits::MATCH_WORK`: a class costs one plus its rows, as
+`MATCH_WORK` of `selfhost/src/check/useful.hd`: a class costs one plus its rows, as
 rustc's pattern complexity counts, and the work also charges the body's
 fuel. Past the budget the match is `match-too-complex`
 (`flow.match.limit.error`), neither check reports, and its decision tree
@@ -1467,7 +1467,7 @@ Other limits:
 | chain length | 10,000 links | parser; the checker relies on it | `nesting-too-deep` |
 | instantiation depth of row keys | 32 | the row solve | `instantiation-too-deep` |
 | growing generic call cycle | none: any growth on a cycle | after a module's bodies (`inst_cycles`) | `instantiation-too-deep` |
-| match work | 2^22 rows (`hd_base::limits::MATCH_WORK`) | a match's usefulness checks (section 7.2) | `match-too-complex` |
+| match work | 2^22 rows (`MATCH_WORK` of `selfhost/src/check/useful.hd`) | a match's usefulness checks (section 7.2) | `match-too-complex` |
 
 ### 11.3 Pathological Cases
 
@@ -2973,7 +2973,7 @@ What bounds each case:
 | --- | --- |
 | [Supertraits](../../spec/lang/09-traits.md#supertraits), [Supertrait Bindings](../../spec/lang/09-traits.md#supertrait-bindings) | `body.hd`; `header.hd` |
 | [Associated Types](../../spec/lang/09-traits.md#associated-types), [Associated Type Bindings](../../spec/lang/09-traits.md#associated-type-bindings) | the checker's normalization; `hd_driver::iface::assoc` |
-| [Implementation Targets](../../spec/lang/09-traits.md#implementation-targets), [Implementation Ownership](../../spec/lang/09-traits.md#implementation-ownership) | resolution header checks; `hd_types::lookup` |
+| [Implementation Targets](../../spec/lang/09-traits.md#implementation-targets), [Implementation Ownership](../../spec/lang/09-traits.md#implementation-ownership) | resolution header checks; `selfhost/src/types/impls.hd` |
 | [Overlap](../../spec/lang/09-traits.md#overlap) | `selfhost/src/check/coherence.hd`; bound plans |
 | [Derived Implementations](../../spec/lang/09-traits.md#derived-implementations), [Templates](../../spec/lang/14-annotations.md#templates), [Derived Bounds](../../spec/lang/14-annotations.md#derived-bounds) | derived heads; `derive.hd` |
 | [Method Resolution](../../spec/lang/09-traits.md#method-resolution), [Trait Availability](../../spec/lang/09-traits.md#trait-availability) | `Search::methods`; the module's method index |
@@ -2991,6 +2991,6 @@ What bounds each case:
 | --- | --- |
 | conformance fixtures (`spec/conformance`) | accept or reject and the code of each diagnostic, through the portable command contract; failures in `KNOWN_FAILURES.tsv` |
 | solver unit tests (`selfhost/src/types/solver.hd`) | head index, commit and stall, memo publication, heights and cycles, the per-body charge, sealed rows, tuple templates, instantiation schemes |
-| memo invariance (`crates/hd_driver/tests/all/impl_universe.rs`) | two modules asking one open goal with different closures get their own answers, whichever runs first and on any thread count |
-| driver tests (`crates/hd_driver/tests/all/header_goals.rs`, `trials.rs` and others) | header answers across executors and edits, the instantiation choice's TIR |
+| memo invariance (`any_jobs.hd` of `crates/hd_command/tests/command/tests/`, and `crates/hd_driver/tests/all/task_orders.rs`) | two modules asking one open goal with different closures get their own answers, whichever runs first and on any thread count |
+| command tests (`any_jobs.hd` and `reports.hd` of `crates/hd_command/tests/command/tests/`) | header answers on any number of threads and after edits |
 | stage cases (`crates/*/tests/cases/<topic>/`: `header-goals`, `sealed-rows`, `trials` and others) | the diagnostics or run output of one source: header goals, compiler-supplied rows, the instantiation choice |

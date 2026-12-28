@@ -7,55 +7,33 @@
 //! check that puts hd source in and expects diagnostics, output or the
 //! linked functions is a stage case under `tests/cases/` (#1975).
 
-mod address_globals;
 mod all_wakes;
 mod allocator_init;
-mod block_decorator;
 mod c_tables;
 mod checker;
 mod claim_order;
 mod columns;
 mod competing_drivers;
-mod context_values;
-mod dbg_release;
 mod declaration_edit_work;
-mod derive_members;
-mod derive_run;
 mod emitted_unit_edit;
-mod entry_point;
-mod exit;
 mod fixture_roots;
 mod fixture_views;
 mod forgotten_reads;
 mod gate_flip;
-mod generics_determinism;
-mod header_goals;
 mod host_drive_slots;
 mod iface_codec;
-mod impl_universe;
-mod import_fix_line_endings;
-mod inferred_rows_run;
-mod init_cycle_run;
-mod inlined_callee_edit;
 mod instantiation_depth;
 mod instruction_origins;
 mod json_keyed_work;
 mod json_object_remove;
-mod lazy_ifaces;
-mod loan_facts;
 mod owned_instance_edit;
 mod owned_package_edit;
 mod owned_release_edit;
-mod parallel_bodies;
 mod pathological;
 mod recursive_layouts;
 mod release_profile_run;
 mod resolved;
 mod reuse_ifaces;
-mod row_aliases;
-mod rows_determinism;
-mod runtime;
-mod same_name_packages;
 mod scan_reuse;
 mod scenario_cancel;
 mod scenario_cleanup;
@@ -63,81 +41,12 @@ mod session_store;
 mod shared_heap;
 mod std_interfaces;
 mod struct_chain_size;
-mod structure_run;
 mod structure_specialize;
+mod task_orders;
 mod test_plan;
-mod tests_block_impls;
-mod tests_block_shape;
 mod unicode_fixture;
 mod validate_pattern;
 mod warm_source_reads;
-
-/// The facade each test package's bare folder needs: `(module, mod.hd,
-/// text)` for a module that a program uses from outside its folder. A
-/// folder without `mod.hd` re-exports nothing (`module.vis.parent.root`),
-/// so its parent's `mod.hd` names what other modules may use.
-const FACADES: &[(&str, &str, &str)] = &[
-    (
-        "lib/defs.hd",
-        "lib/mod.hd",
-        include_str!("programs/facades/lib_defs.hd"),
-    ),
-    (
-        "prod/defs.hd",
-        "prod/mod.hd",
-        include_str!("programs/facades/prod_defs.hd"),
-    ),
-    (
-        "base/defs.hd",
-        "base/mod.hd",
-        include_str!("programs/facades/base_defs.hd"),
-    ),
-    (
-        "geo/shapes.hd",
-        "geo/mod.hd",
-        include_str!("programs/facades/geo_shapes.hd"),
-    ),
-    (
-        "geo/records.hd",
-        "geo/mod.hd",
-        include_str!("programs/facades/geo_records.hd"),
-    ),
-    (
-        "shop/catalog.hd",
-        "shop/mod.hd",
-        include_str!("programs/facades/shop_catalog.hd"),
-    ),
-    (
-        "geo/keys.hd",
-        "geo/mod.hd",
-        include_str!("programs/facades/geo_keys.hd"),
-    ),
-    (
-        "shapes/options.hd",
-        "shapes/mod.hd",
-        include_str!("programs/facades/shapes_options.hd"),
-    ),
-    (
-        "service/load.hd",
-        "service/mod.hd",
-        include_str!("programs/facades/service_load.hd"),
-    ),
-    (
-        "user/types.hd",
-        "user/mod.hd",
-        include_str!("programs/facades/user_types.hd"),
-    ),
-];
-
-/// Adds to `src` the facade of each module of [`FACADES`] it holds.
-pub fn add_facades(src: &mut hd_project::MemorySources) {
-    use hd_project::SourceSet as _;
-    for (module, facade, text) in FACADES {
-        if src.read(module).is_some() {
-            src.insert(facade, text);
-        }
-    }
-}
 
 /// One content-addressed store shared by every test that only checks what
 /// a build produces, over the checked std that all tests read.

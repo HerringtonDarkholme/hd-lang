@@ -11,7 +11,7 @@
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.{Pool, new_pool}
 
-## Path kinds, as `hd_types::intern::PathKind`.
+## Path kinds, as `hd_driver::paths::PathKind`.
 pub let PACKAGE: u8 = 0
 pub let MODULE: u8 = 1
 pub let ITEM: u8 = 2

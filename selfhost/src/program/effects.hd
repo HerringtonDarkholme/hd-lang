@@ -351,12 +351,13 @@ impl Effects:
             calls = []
         Told { direct, calls }
 
-    ## Writes what the walk reads of an inlined body: the instances of each
-    ## list of `reached` (`pkg.program.reached`) and then those that its
-    ## equation (`pkg.program.memory`) calls, all named together, and how many
-    ## each list has; then what it writes itself and each call's transfer, in
-    ## the calls' order, as bytes; none outside a whole build. It asks nothing,
-    ## as the driver reads a job's result after its questions.
+    ## Writes what the walk reads of an inlined body (`pkg.program.walk.read_found`):
+    ## the instances of each list of `reached` (`pkg.program.reached`) and then
+    ## those that its equation (`pkg.program.memory`) calls, all named together;
+    ## then, as bytes that the driver keeps, how many each list has, and in bytes
+    ## of their own what it writes itself and each call's transfer, in the calls'
+    ## order, or none outside a whole build. It asks nothing, as the driver reads
+    ## a job's result after its questions.
     pub fn tell_walk(
         &self,
         reached: &List[List[(u32, u32)]],
@@ -374,17 +375,20 @@ impl Effects:
         if !instances.tell(&all, out):
             self.unnamed()
             return
+        lists := out.bytes.len()
+        out.len(0)
         for n in &counts:
             out.len(*n)
-        let .Some(made) = made else:
-            out.len(0)
-            return
         at := out.bytes.len()
         out.len(0)
-        write_writes(&made.direct, out)
-        for call in &made.calls:
-            write_transfer(&call.transfer, out)
+        match made:
+            .Some(made) =>
+                write_writes(&made.direct, out)
+                for call in &made.calls:
+                    write_transfer(&call.transfer, out)
+            .None => pass
         out.close(at)
+        out.close(lists)
 
     ## Whether `b`, an owned body, writes memory its caller reaches, where a
     ## call writes what `of` says.
@@ -494,7 +498,7 @@ impl Effects:
             return
         let mut words = [u32(keyed.len())]
         words.extend(keys)
-        let (mut r, _) = self.build.ask("kept_effects", &self.build.tables(), &words)
+        let (mut r, _) = self.build.ask("kept_effects", &table_writer(), &words)
         let mut read: List[(usize, KeptRows)] = []
         for k in keyed:
             if r.u8() == 0:

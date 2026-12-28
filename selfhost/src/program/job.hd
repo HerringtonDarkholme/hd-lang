@@ -101,14 +101,12 @@ use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, VOID, new_pool, I32, Pool}
 use pkg.types.wire.{
     Deep,
     Reader,
-    TableWriter,
     Tables,
-    Told,
     Writer,
     deep_alone,
-    read_told,
+    read_tables,
     reader,
-    table_telling,
+    table_writer,
     table_writer,
     writer,
 }
@@ -320,10 +318,10 @@ impl Stage:
         out.bytes
 
     # Owns the bodies that some reach (`pkg.program.walk`): whether by
-    # component, then their numbers. The result is empty.
+    # component, then their names. The result is empty.
     fn walk(&self, r: &mut Reader) -> List[u8]:
         whole := r.u8() != 0
-        roots := [for _ in 0..r.count() => r.u32()]
+        roots := [for _ in 0..r.count() => r.hash()]
         if !r.ok():
             return flagged(FAILED, "the job does not read")
         let mut asker = self.build.asker
@@ -785,7 +783,7 @@ impl Stage:
                         self.stopped(&Stopped { stop, at: .Some(at) }, &mut out)
                         return out.bytes
                 out.u8(DONE)
-                tables := build.tables()
+                tables := table_writer()
                 pool := build.pool
                 merging := env.merging(&*program)
                 starts := started.finish(&*program, build.pool, build.paths, env)
@@ -798,7 +796,6 @@ impl Stage:
                     &starts,
                     build.pool,
                     build.paths,
-                    build.told,
                     build.deep,
                     fn(t): env.closure_repr(pool, t),
                     tables,
@@ -878,12 +875,11 @@ impl Stage:
             .LaneCount(what) =>
                 out.u8(LANE_COUNT)
                 out.str(what)
-        let mut tables = self.build.tables()
+        let mut tables = table_writer()
         row := match &at:
             .Some(site) => tables.def(&*self.build.paths, site.item)
             .None => NONE
-        let mut told = self.build.told
-        tables.tell(&*self.build.paths, &mut *told, out)
+        tables.write(&*self.build.paths, out)
         out.u32(row)
         match &at:
             .Some(site) =>
@@ -899,16 +895,18 @@ impl Stage:
             cx: cx_over(self.build.pool, new_env(), self.build.usize_bits == 64),
         }
 
-    # What each type a job names takes in memory, for a tool: a 0 for one that is
+    # What each struct a job names, which has no parameter, takes in memory, for a tool: a 0 for one that is
     # too large for a value and has no layout, else a 1, whether an object of it
     # can be on a cycle where the program may write any type, and its whole
     # layout (`pkg.layout.shown`).
     fn layouts(&self, r: &mut Reader) -> List[u8]:
         let .Some(t) = self.build.read(r) else:
             return flagged(FAILED, "the job does not read")
-        tys := [for _ in 0..r.count() => t.ty(r.u32()).unwrap_or(NONE)]
-        if !r.ok() || tys.contains(&NONE):
+        defs := [for _ in 0..r.count() => t.def(r.u32()).unwrap_or(NONE)]
+        if !r.ok() || defs.contains(&NONE):
             return flagged(FAILED, "the job does not read")
+        let mut pool = self.build.pool
+        tys := [for def in &defs => pool.intern_ty(&.Adt(.Declared(*def), EMPTY_LIST))]
         self.prepare()
         let .Some(program) = self.program() else:
             return self.refused("the build says nothing of itself")
@@ -990,12 +988,11 @@ impl Stage:
         if !unknown.is_empty():
             return flagged(DECLINED, unknown)
         paths := &*self.build.paths
-        let mut tables = self.build.tables()
+        let mut tables = table_writer()
         named := [for def in &items => tables.def(paths, *def)]
         let mut out = writer()
         out.u8(MADE)
-        let mut told = self.build.told
-        tables.tell(paths, &mut *told, &mut out)
+        tables.write(paths, &mut out)
         out.len(named.len())
         for row in &named:
             out.u32(*row)
@@ -1103,12 +1100,11 @@ impl Passes for Stage:
     fn ctor_payload(&self) -> u32:
         self.folds.cleaner.ask.ctor_payload()
 
-# The driver's side of a talk: its own types, paths and copy of what was told.
+# The driver's side of a talk: its own types and paths.
 @derive(Clone)
 struct Talk:
     pool: *mut Pool
     paths: *mut Paths
-    told: *mut Told
     # The bodies its jobs are about, by their items.
     jobs: *mut Map[u32, Body]
     # The items it told, as [`test_items.Declaring`] keeps them.
@@ -1119,11 +1115,6 @@ struct Talk:
     instances: *mut Instances
 
 impl Talk:
-    # Ends `tables` into `w`.
-    fn tell(&self, tables: &TableWriter, w: &mut Writer) -> void:
-        let mut told = self.told
-        tables.tell(&*self.paths, &mut *told, w)
-
     # The body `out` begins with.
     fn read_body(&self, r: &mut Reader) -> Body:
         let mut pool = self.pool
@@ -1140,7 +1131,6 @@ fn talk() -> Talk:
     Talk {
         pool,
         paths,
-        told: box(Told::new()),
         deep,
         instances: box(instances(pool, paths, deep)),
         jobs: box({}),
@@ -1161,9 +1151,8 @@ impl Asker for Table:
     fn ask(&mut self, kind: string, request: &List[u8]) -> List[u8]:
         let mut pool = self.talk.pool
         let mut paths = self.talk.paths
-        let mut told = self.talk.told
         let mut r = reader(request.clone())
-        t := read_told(&mut r, &mut *pool, &mut *paths, &mut *told).unwrap()
+        t := read_tables(&mut r, &mut *pool, &mut *paths, &[]).unwrap()
         if kind == "section":
             return section(self.talk.sections, &mut r)
         # A job's own body is no answer that a test counts.
@@ -1237,9 +1226,8 @@ impl Asker for Family:
     fn ask(&mut self, kind: string, request: &List[u8]) -> List[u8]:
         let mut pool = self.talk.pool
         let mut paths = self.talk.paths
-        let mut told = self.talk.told
         let mut r = reader(request.clone())
-        tables := read_told(&mut r, &mut *pool, &mut *paths, &mut *told).unwrap()
+        tables := read_tables(&mut r, &mut *pool, &mut *paths, &[]).unwrap()
         if kind == "section":
             return section(self.talk.sections, &mut r)
         if kind == "item":
@@ -1442,9 +1430,9 @@ fn coded(talk: &Talk, body: &Body) -> List[u8]:
 # The answer for a constant that `init` stores.
 fn constant_in(talk: &Talk, init: u32) -> List[u8]:
     let mut w = writer()
-    let mut tables = table_telling(talk.told)
+    let mut tables = table_writer()
     row := tables.def(&*talk.paths, init)
-    talk.tell(&tables, &mut w)
+    tables.write(&*talk.paths, &mut w)
     w.u32(row)
     w.bytes
 

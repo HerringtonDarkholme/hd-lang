@@ -57,7 +57,9 @@ pub let VAL_F32: u8 = 2
 pub let VAL_F64: u8 = 3
 pub let VAL_V128: u8 = 4
 
-## The most bytes one value may take (`types.limit.value-size`).
+## The most bytes one value may take (`types.limit.value-size`): wasm32's
+## `isize::MAX`, the bound of rustc's `TargetDataLayout::obj_size_bound` on a
+## 32-bit target.
 pub let VALUE_SIZE: u32 = 0x7FFF_FFFF
 
 ## The most scalar values a struct, tuple or enum passes as values; a

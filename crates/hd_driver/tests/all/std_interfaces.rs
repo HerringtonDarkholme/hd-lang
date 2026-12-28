@@ -1,43 +1,14 @@
-//! Std as a program's dependency: its unit interfaces hold no poison, blob bytes are equal across shuffled serial
-//! orders, and a deep-hash edit reaches a dependent's key.
-
-use std::collections::BTreeMap;
+//! Std as a program's dependency: its unit interfaces hold no poison, its checks
+//! are of one host's effects, and a module of it that nothing uses costs nothing.
 
 use hd_base::wire::Reader;
-use hd_cache::{CacheStore, MemoryStore};
+use hd_cache::MemoryStore;
 use hd_driver::sched::SerialOrder;
-use hd_driver::{Executor, Goal, Host, Output, Packages, build, build_packages};
+use hd_driver::{Executor, Goal, Host, Packages, build, build_packages};
 use hd_project::MemorySources;
 
-fn run_with(src: &MemorySources, store: &dyn CacheStore, order: SerialOrder) -> Output {
-    let host = Host {
-        executor: Executor::Serial(order),
-        ..hd_testkit::serial_host(src, store)
-    };
-    build(
-        &host,
-        "app",
-        &Goal::Program {
-            entry: "main".into(),
-        },
-    )
-}
-
-/// The build of [`hello`] from an empty store, which makes every interface
-/// of std that the program reaches: once for the tests that read them.
-fn cold_hello() -> &'static Output {
-    static OUT: std::sync::OnceLock<Output> = std::sync::OnceLock::new();
-    OUT.get_or_init(|| run_with(&hello(), &MemoryStore::default(), SerialOrder::Priority))
-}
-
-fn hello() -> MemorySources {
-    let mut s = MemorySources::default();
-    s.insert("main.hd", include_str!("programs/std_interfaces/hello.hd"));
-    s
-}
-
 /// The tags of the types that `blob` names, whose tables start it
-/// (`hd_types::wire`).
+/// (`crates/hd_driver/src/tables.rs`).
 fn type_tags(blob: &[u8]) -> Vec<u8> {
     let mut r = Reader::new(blob);
     for _ in 0..r.count() {
@@ -61,7 +32,13 @@ fn type_tags(blob: &[u8]) -> Vec<u8> {
 #[test]
 fn std_interfaces_hold_no_poison_type() {
     const POISON: u8 = 2;
-    let out = cold_hello();
+    let mut sources = MemorySources::default();
+    sources.insert("main.hd", include_str!("programs/std_interfaces/hello.hd"));
+    // An empty store: the build makes every interface that the program reaches.
+    let store = MemoryStore::default();
+    let host = hd_testkit::serial_host(&sources, &store);
+    let entry = "main".to_owned();
+    let out = build(&host, "app", &Goal::Program { entry });
     let of_std = || out.ifaces.iter().filter(|f| f.0.starts_with("std"));
     assert!(of_std().any(|(_, blob)| type_tags(blob).len() > 10));
     for (unit, blob) in of_std() {
@@ -69,69 +46,12 @@ fn std_interfaces_hold_no_poison_type() {
     }
 }
 
+/// The effects that a host provides are part of the key of each check. No command
+/// chooses them, only a program that builds packages. That programs under one
+/// profile share std's checks is `host_imports.hd` of `hd_command`.
 #[test]
-fn blob_bytes_are_equal_across_shuffled_serial_orders() {
-    let src = hello();
-    let blobs = |order| -> BTreeMap<String, hd_driver::CacheSection> {
-        run_with(&src, &MemoryStore::default(), order)
-            .ifaces
-            .into_iter()
-            .collect()
-    };
-    let base: BTreeMap<_, _> = cold_hello().ifaces.iter().cloned().collect();
-    assert!(!base.is_empty());
-    for order in [
-        SerialOrder::Fifo,
-        SerialOrder::Shuffled(1),
-        SerialOrder::Shuffled(7),
-        SerialOrder::Shuffled(0x5eed),
-    ] {
-        assert_eq!(blobs(order), base, "{order:?}");
-    }
-}
-
-#[test]
-fn a_type_reached_only_through_a_signature_changes_the_dependents_key() {
-    let types = |field: &str| format!("pub struct User:\n    pub name: {field}\n");
-    let service = include_str!("programs/std_interfaces/service.hd");
-    let main = include_str!("programs/std_interfaces/service_main.hd");
-    let program = |field: &str| {
-        let mut s = MemorySources::default();
-        s.insert("main.hd", main);
-        s.insert("service/load.hd", service);
-        s.insert("user/types.hd", &types(field));
-        crate::add_facades(&mut s);
-        s
-    };
-    let store = hd_testkit::warm_std_store();
-    let a = run_with(&program("i32"), &store, SerialOrder::Priority);
-    assert!(a.diags.is_empty(), "{}", a.render());
-    let b = run_with(&program("i64"), &store, SerialOrder::Priority);
-    let deep = |o: &Output, f: &str| o.counters.deep_hashes.get(f).copied();
-    assert_ne!(deep(&a, "app.user.types"), deep(&b, "app.user.types"));
-    // `service` did not change, but its signature names `User`.
-    assert_ne!(deep(&a, "app.service.load"), deep(&b, "app.service.load"));
-    // `main` names neither `User` nor its unit.
-    assert_ne!(
-        a.counters.check_keys.get("app.main"),
-        b.counters.check_keys.get("app.main")
-    );
-    assert!(
-        b.counters
-            .ifaces_built
-            .contains(&"app.service.load".to_owned())
-    );
-    assert!(
-        b.counters
-            .ifaces_built
-            .iter()
-            .all(|m| !m.starts_with("std."))
-    );
-}
-
-#[test]
-fn every_program_shares_stds_check_entries_under_one_profile() {
-    let run = |package: &str, profile: Option<Vec<String>>| {
+fn stds_check_entries_are_of_one_profile() {
+    let keys = |profile: Option<Vec<String>>| -> Vec<_> {
         let mut sources = MemorySources::default();
         sources.insert("main.hd", include_str!("programs/std_interfaces/one.hd"));
         let store = hd_testkit::warm_std_store();
@@ -143,24 +63,13 @@ fn every_program_shares_stds_check_entries_under_one_profile() {
         let goal = Goal::Program {
             entry: "main".to_owned(),
         };
-        build_packages(&host, package, &packages, &goal)
+        let out = build_packages(&host, "app", &packages, &goal);
+        let keys = out.counters.check_keys.into_iter();
+        keys.filter(|(m, _)| m.starts_with("std")).collect()
     };
-    let std_keys = |o: &Output| -> Vec<_> {
-        let keys = o.counters.check_keys.iter();
-        keys.filter(|(m, _)| m.starts_with("std"))
-            .map(|(m, k)| (m.clone(), *k))
-            .collect()
-    };
-    let a = run("app", None);
-    let b = run("shop", None);
-    let console = run("app", Some(vec!["std.console.Console".to_owned()]));
-    assert!(!std_keys(&a).is_empty());
-    assert_eq!(std_keys(&a), std_keys(&b));
-    assert_ne!(
-        a.counters.check_keys["app.main"],
-        b.counters.check_keys["shop.main"]
-    );
-    assert_ne!(std_keys(&a), std_keys(&console));
+    let every = keys(None);
+    assert!(!every.is_empty());
+    assert_ne!(every, keys(Some(vec!["std.console.Console".to_owned()])));
 }
 
 /// Unused std files are not implicit interface/body roots (#2363).

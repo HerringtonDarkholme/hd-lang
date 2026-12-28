@@ -19,7 +19,7 @@ test = false
 [features]
 # What `tests/unit` reaches inside the driver; the dev-dependency on itself
 # below turns it on for test builds.
-testing = ["hd_stages/testing", "hd_types/testing"]
+testing = ["hd_stages/testing"]
 # Lets `Executor::Pool` run the graph on a rayon thread pool. Without it the
 # driver is serial only, which is what the browser build uses.
 threads = ["dep:rayon"]
@@ -49,7 +49,6 @@ hd_project = { workspace = true }
 hd_run_wasmtime = { workspace = true, optional = true }
 hd_stages = { workspace = true }
 hd_stages_wasmtime = { workspace = true, optional = true }
-hd_types = { workspace = true }
 rayon = { version = "1", optional = true }
 
 [build-dependencies]

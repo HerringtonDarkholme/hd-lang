@@ -1,7 +1,7 @@
 ## Which unit interfaces a command makes again (#1423): each once for all that
 ## one command checks, none that an earlier command left, and those of a
 ## dependency once for every package that uses it.
-use pkg.cached.{DEPFILES, Kept, stalls}
+use pkg.cached.{ANY, DEPFILES, Kept, forge, stalls}
 use pkg.checked.{Package, clean, package}
 use pkg.report.{events, name}
 use pkg.{Place, exits, manifest, place, prints, program, reported}
@@ -262,3 +262,35 @@ it("leaves the records that a check for each role leaves"):
         assert_equal(ours.entries.len(), theirs.entries.len())
         for (key, entry) in &ours.entries:
             assert(theirs.entries.get(key) == .Some(entry), "the record $key differs")
+
+# The records of the runs have the interfaces (#213). The docs of a trait are in the
+# interface of its module, and in no other entry.
+it("stores an interface once, and not again for an edit of a body", timeout=5minutes):
+    main := program!("shared_cache/next.hd")
+    shared := package!(
+        [("src/main.hd", "## A quartzite.\npub trait Holds:\n    fn held(self) -> i32\n\n$main")],
+        manifest=CONSOLE,
+    )
+    given := shared.elsewhere!("own")
+    let stored = fn!(seen: Kept) -> usize:
+        entries := given.kept!(seen, ANY)
+        [for entry in entries.values() => string::from_utf8_lossy(entry.clone())
+            .split("quartzite")
+            .count() - 1].sum()
+    let after = fn!(text: string) -> Kept:
+        given.at.write!([("src/main.hd", given.at.read!("src/main.hd").replace("value + ", text))])
+        given.at.settles!("src/main.hd")
+        Kept::after!(given.at.cache)
+    seen := after!("value + ")
+    assert_equal(made!(&given.at, ["check"]).len(), 1)
+    assert_equal(stored!(seen), 1)
+    # A program needs no interface but those of the check.
+    assert_equal(made!(&given.at, ["build"]), [])
+    edited := after!("value + 1 + ")
+    assert_equal(made!(&given.at, ["check"]), [])
+    assert_equal(stored!(edited), 0)
+    # Without the records, the next check makes it, and std's.
+    assert(forge!(given.at.cache, DEPFILES) > 0)
+    without := after!("value + 2 + ")
+    assert_equal(made!(&given.at, ["check"]).len(), 1)
+    assert_equal(stored!(without), 1)

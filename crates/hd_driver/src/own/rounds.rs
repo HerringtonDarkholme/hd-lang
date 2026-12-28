@@ -1,16 +1,17 @@
 //! What a walk's job asks of the driver (`pkg.program.walk`), which works
-//! each round on the task's threads. The stage names a body by a number
-//! that is its walk's alone, and decides which bodies a round takes.
+//! each round on the task's threads. The stage names a body by its
+//! instance, and decides which bodies a round takes.
 //!
-//! The job reads no type and no name, so its questions have no tables, and
+//! The job reads no row of an instance, so its questions have none, and
 //! no answer of it is kept.
 
 use hd_base::wire::{Reader, Writer};
-use hd_base::{Hash128, HashMap, HashSet, NotImplemented, Stage, StageResult};
+use hd_base::{Hash128, HashSet, NotImplemented, Stage, StageResult};
 
 use super::super::opt_answers::{Question, opt};
 use super::super::opt_stage::{Made, WALK};
 use super::super::{Env, lock};
+use super::nodes::write_names;
 use super::reads::Kind;
 use super::recorded::Fact;
 use super::walk::{Facts, Form};
@@ -26,46 +27,6 @@ const OWNED: u8 = 3;
 /// store read and a body decode, about 10 µs; a map's round trip through
 /// the pool costs about one probe, so the rounds take fewer in order.
 const PROBE_BATCH: usize = 4;
-
-/// The bodies one walk names, and what it made of them.
-#[derive(Default)]
-struct Walking {
-    nodes: Vec<Node>,
-    numbers: HashMap<Node, u32>,
-    /// Those made and not owned yet.
-    made: Inlined,
-}
-
-impl Walking {
-    fn number(&mut self, n: Node) -> u32 {
-        *self.numbers.entry(n).or_insert_with(|| {
-            self.nodes.push(n);
-            crate::tir::u32_of(self.nodes.len() - 1)
-        })
-    }
-
-    fn put(&mut self, nodes: &[Node], w: &mut Writer) {
-        w.len_of(nodes);
-        for &n in nodes {
-            w.u32(self.number(n));
-        }
-    }
-
-    /// What a body calls, and what else it reaches.
-    fn reached(&mut self, facts: &Facts, w: &mut Writer) {
-        self.put(&facts.callees, w);
-        for nodes in &facts.others {
-            self.put(nodes, w);
-        }
-    }
-
-    /// The bodies a question starts with.
-    fn named(&self, r: &mut Reader<'_>) -> Option<Vec<Node>> {
-        (0..r.count())
-            .map(|_| self.nodes.get(r.u32() as usize).copied())
-            .collect()
-    }
-}
 
 /// What a round finds of a body.
 pub(super) enum Reached {
@@ -84,12 +45,13 @@ type Component = std::sync::Mutex<Option<(Vec<Node>, bool, Option<Hash128>, Inli
 impl Env<'_> {
     /// Owns the bodies `roots` and all they reach (`pkg.program.walk`).
     pub(super) fn own_walk(&self, roots: &[Node]) -> StageResult<()> {
-        let mut walking = Walking::default();
+        // The bodies made and not owned yet.
+        let mut made = Inlined::default();
         let mut words = Writer::default();
         words.u8(WALK);
         words.u8(u8::from(self.run.summaries.is_some()));
-        walking.put(roots, &mut words);
-        let made = self.talk_among(
+        write_names(roots, &mut words);
+        let done = self.talk_among(
             &self.run.opt.walkers,
             |w| w.bytes.extend(words.bytes),
             &mut |asked, _| {
@@ -98,11 +60,11 @@ impl Env<'_> {
                 // Nothing that it read is kept.
                 w.blob(&[]);
                 // An empty answer does not read, which fails the job.
-                (self.work_round(asked, &mut walking, &mut w)).map_or_default(|()| w.bytes)
+                (self.work_round(asked, &mut made, &mut w)).map_or_default(|()| w.bytes)
             },
             |_, _, _| Some(()),
         );
-        match made {
+        match done {
             Ok(Made::Done(())) => Ok(()),
             Ok(Made::Refused(why)) | Err(why) => Err(NotImplemented::bug(
                 Stage::Collect,
@@ -112,19 +74,20 @@ impl Env<'_> {
     }
 
     /// Works the round `asked` is for, and writes what it found.
-    fn work_round(&self, asked: Question<'_>, walking: &mut Walking, w: &mut Writer) -> Option<()> {
+    fn work_round(&self, asked: Question<'_>, made: &mut Inlined, w: &mut Writer) -> Option<()> {
         let r = &mut Reader::new(asked.bytes);
+        let nodes = self.run.named_nodes(r)?;
         match asked.kind {
-            "w_reach" => {
-                let nodes = walking.named(r)?;
-                self.reach_round(&nodes, walking, w);
-            }
+            "w_reach" => self.reach_round(&nodes, made, w),
             "w_probe" => {
-                let nodes = walking.named(r)?;
-                walking.reached(&self.probe_round(&nodes), w);
+                let found = self.probe_round(&nodes);
+                w.len_of(&found);
+                for facts in &found {
+                    facts.tell(w);
+                }
             }
             "w_own" => {
-                for n in walking.named(r)? {
+                for n in nodes {
                     let all = self.run.summaries.as_ref()?;
                     all.tell(n, Fact::Read(Kind::Memory), r.blob().into());
                 }
@@ -132,9 +95,9 @@ impl Env<'_> {
                 for _ in 0..r.count() {
                     let recursive = r.u8() != 0;
                     let key = (r.u8() != 0).then(|| r.hash());
-                    let members = walking.named(r)?;
+                    let members = self.run.named_nodes(r)?;
                     let bodies: Inlined = (members.iter())
-                        .filter_map(|m| walking.made.remove_entry(m))
+                        .filter_map(|m| made.remove_entry(m))
                         .collect();
                     components.push(std::sync::Mutex::new(Some((
                         members, recursive, key, bodies,
@@ -148,7 +111,7 @@ impl Env<'_> {
     }
 
     /// Finds the bodies `nodes`, and writes what the walk reads of each.
-    fn reach_round(&self, nodes: &[Node], walking: &mut Walking, w: &mut Writer) {
+    fn reach_round(&self, nodes: &[Node], bodies: &mut Inlined, w: &mut Writer) {
         let (run, p) = (self.run, self.p);
         let whole = run.summaries.is_some();
         run.name_all(p, nodes, whole);
@@ -170,8 +133,7 @@ impl Env<'_> {
             });
             let mut made = 0;
             for facts in owned {
-                let [beside, ..] = &facts.others;
-                probed.extend(facts.callees.iter().chain(beside));
+                probed.extend(facts.near());
                 made += 1;
             }
             if nodes.len() > 1 {
@@ -188,25 +150,21 @@ impl Env<'_> {
                 }
                 Reached::Stored(facts) => {
                     w.u8(STORED);
-                    walking.reached(&facts, w);
+                    facts.tell(w);
                 }
                 Reached::Made(form, hash, facts) => {
                     w.u8(MADE);
-                    walking.reached(&facts, w);
-                    // Its order among them, and what the key of its
-                    // component's entry holds of it.
-                    w.hash(n.id);
+                    facts.tell(w);
+                    // What the key of its component's entry holds of it.
                     if let Some(key) = opt(self.name(n).key, w) {
                         w.hash(key);
                     }
                     w.hash(hash);
-                    walking.made.insert(n, (form, hash));
-                    walking.put(&facts.calls, w);
-                    w.blob(&facts.equation);
+                    bodies.insert(n, (form, hash));
                 }
                 Reached::Owned(facts) => {
                     w.u8(OWNED);
-                    walking.reached(&facts, w);
+                    facts.tell(w);
                 }
             }
         }
@@ -318,7 +276,7 @@ impl Env<'_> {
     /// the store ends its walk at once, so without this it walked a stored
     /// body's callees one after another (#2637): the probes are the walks'
     /// serial cost, as a level of rustc's parallel query prefetch.
-    fn probe_round(&self, nodes: &[Node]) -> Facts {
+    fn probe_round(&self, nodes: &[Node]) -> Vec<Facts> {
         let (run, p) = (self.run, self.p);
         let fresh: Vec<Node> = {
             let mut probed = lock(&p.probed);
@@ -327,7 +285,7 @@ impl Env<'_> {
                 .filter(|n| !probed.contains(n) && named.insert(*n))
                 .collect();
             if fresh.len() < PROBE_BATCH {
-                return Facts::default();
+                return Vec::new();
             }
             probed.extend(&fresh);
             fresh
@@ -337,13 +295,6 @@ impl Env<'_> {
             let taken = |env: &Env<'_>| (!run.is_owned(p, n)).then(|| env.take_alone(n, false));
             run.with_env(p, taken).flatten()
         });
-        let mut next = Facts::default();
-        for facts in found.into_iter().flatten() {
-            next.callees.extend(facts.callees);
-            for (all, nodes) in next.others.iter_mut().zip(facts.others) {
-                all.extend(nodes);
-            }
-        }
-        next
+        found.into_iter().flatten().collect()
     }
 }

@@ -2,6 +2,7 @@
 //! entry holds after the module's flow (`selfhost/src/check/kept.hd`).
 
 use crate::iface::Names;
+use crate::tables::Tables;
 use hd_base::wire::Reader;
 use hd_base::{DefId, Hash128, HashMap, HashSet, SliceSort};
 
@@ -47,9 +48,6 @@ impl BodyFacts {
         if bytes.is_empty() {
             return Some(out);
         }
-        let tables = |r: &mut Reader<'_>| {
-            hd_types::wire::Tables::read(r, names.pool, names.paths, names.syms)
-        };
         let mut r = Reader::new(bytes);
         // The places of its statements and its crossing closures, and its flow.
         let places = r.count() + r.count();
@@ -57,7 +55,7 @@ impl BodyFacts {
             r.u32();
         }
         r.blob();
-        let t = tables(&mut r)?;
+        let t = Tables::read(&mut r, names.paths)?;
         for _ in 0..r.count() {
             out.constants.0.insert(t.def(r.u32())?);
         }
@@ -65,7 +63,7 @@ impl BodyFacts {
         if r.at_end() {
             return Some(out);
         }
-        let t = tables(&mut r)?;
+        let t = Tables::read(&mut r, names.paths)?;
         for _ in 0..r.count() {
             let (def, param) = (t.def(r.u32())?, r.u32());
             out.returned.insert(names.path_hash(def), param);

@@ -14,7 +14,8 @@ interfaces and does not reach around them:
 | TIR per body (docs/compiler/tir.md §4.13.11) | the checker (`selfhost/src/check`) through `hd_driver::tir` | the one typed IR: desugared, generic bodies with explicit coercions, dispatch, decision trees, cleanup scopes, suspension and hook points; read from the `check` entry |
 | the module's check result | the checker | init summary, fact records, diagnostics; whether the module has errors |
 | unit interfaces (docs/compiler/resolution.md §4.10) | `hd_driver::iface` | signatures, impl tables, templates and hidden items, default and fact expressions, per-item hashes |
-| types and rows | `hd_types` | the intern pool, stable paths for every `DefId`, and `StableHash` |
+| types and rows | `selfhost/src/types` | the intern pool of each stage |
+| stable paths | `hd_driver::paths` | one trie per run, with a stable hash for every `DefId` |
 | init order | an `order` job (`selfhost/src/check/together.hd`) | statement order per module cycle |
 | test plan | `hd_driver` | test programs and their statically registered cases |
 | cache | `hd_cache` | `CacheStore`, the key rules of crates/hd_cache/DESIGN.md §5.3, entry framing, eviction; the back half writes `link` and, in a dev build, `owned` for std bodies, package bodies and generic instances |
@@ -232,7 +233,7 @@ Panics run no suite: a panic is a trap
   derivation block's line, in source order; a slot the block does not
   edit reuses the declaration's body. `VariantInfo.shared` reads the
   variant's shared-data globals. The bodies are in the module's TIR, so
-  a field edit changes the module's content hash and the program key (`hd_driver/tests/all/structure_run.rs`).
+  a field edit changes the module's content hash and the program key (`rebuilds.hd` of the command's tests).
   Not carried, each a structured "not implemented" that stops a call
   at collection: a typed fact (`annot.typed-fact.check` needs the fact
   type's pattern), a member line whose list is not a list literal (a
@@ -254,7 +255,7 @@ Panics run no suite: a panic is a trap
 
 `selfhost/src/mono/keys.hd` makes both. The driver's stores of owned forms and
 of emitted units key a type by the hash of its wire form
-(`hd_types::content`), which nothing compares with these.
+(`pkg.types.wire`), which nothing compares with these.
 Requirement rows never become type arguments
 ([`req.poly.one-body`](../../spec/lang/11-requirements-and-suspension.md#r-req.poly.one-body)).
 
@@ -279,7 +280,7 @@ Requirement rows never become type arguments
   parameters (`pkg.program.build.Build.node`), so one instance serves every row
   (`req.poly.one-body`). The open row is a reserved canonical
   placeholder (`CANON_MARKERS` of `selfhost/src/types/canon.hd`), a finished type that a cache
-  entry stores (`hd_types::wire`), so a row-polymorphic instance's owned
+  entry stores (`pkg.types.wire`), so a row-polymorphic instance's owned
   body and emitted unit are stored as any other instance's are. Trait-owner arguments, including `Self`, stay
   in instance keys because they select the implementation.
 - **Own providers.** A provider pair whose provider is `NONE` passes the

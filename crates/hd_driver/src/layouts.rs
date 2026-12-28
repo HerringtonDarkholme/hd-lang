@@ -6,8 +6,7 @@
 use std::cell::RefCell;
 
 use hd_base::wire::Reader;
-use hd_base::{NotImplemented, Stage, StageResult};
-use hd_types::Ty;
+use hd_base::{DefId, NotImplemented, Stage, StageResult};
 
 use super::Env;
 use super::collect_stage::Given;
@@ -56,8 +55,8 @@ pub struct FieldLayout {
 }
 
 impl Env<'_> {
-    /// The whole layout of each of `types`.
-    pub(super) fn type_layouts(&self, types: &[Ty]) -> StageResult<Vec<TypeLayout>> {
+    /// The whole layout of each of `types`, structs with no parameter.
+    pub(super) fn type_layouts(&self, types: &[DefId]) -> StageResult<Vec<TypeLayout>> {
         let layouts = self.layouts(types, |r| TypeLayout {
             cycle_capable: r.u8() != 0,
             name: r.str().to_owned(),
@@ -80,7 +79,7 @@ impl Env<'_> {
     /// What `read` reads of each of `types`, or why it has no layout.
     fn layouts<T>(
         &self,
-        types: &[Ty],
+        types: &[DefId],
         read: impl Fn(&mut Reader<'_>) -> T,
     ) -> StageResult<Vec<Result<T, String>>> {
         if types.is_empty() {
@@ -93,7 +92,7 @@ impl Env<'_> {
         let made = self.talk(
             |w| {
                 w.u8(LAYOUTS);
-                self.rows(w, |rows| rows.types(types));
+                self.rows(w, |rows| rows.defs(types));
             },
             &mut |asked, told| self.link_answer(asked, told, &link),
             |r, _, _| {

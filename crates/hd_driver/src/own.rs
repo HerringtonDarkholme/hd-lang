@@ -81,13 +81,6 @@ pub(super) fn summary_line(node: Node, all: &Summaries) -> String {
 }
 
 impl Env<'_> {
-    /// The run's tables, which name the ids of a stage's request.
-    pub(super) fn tables(&self) -> crate::tir::body::Names<'_> {
-        self.run.tables()
-    }
-}
-
-impl Env<'_> {
     /// Whether `item` is a root of the entry that only the entry calls:
     /// `main`, or a test case. Such a root with no suspension point runs
     /// as a plain function, on its first poll.

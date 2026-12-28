@@ -25,7 +25,7 @@ use pkg.tir.body.word
 use pkg.tir.wire.tell_body
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.Pool
-use pkg.types.wire.{Deep, TableWriter, Told, Writer, table_writer, writer}
+use pkg.types.wire.{Deep, TableWriter, Writer, table_writer, writer}
 
 # Whose a body is that instances run.
 let OF_ITEM: u8 = 0
@@ -586,7 +586,6 @@ pub fn tell(
     starts: &Starts,
     pool: *mut Pool,
     paths: *mut Paths,
-    told: *mut Told,
     deep: *mut Deep,
     repr: fn(u32) -> u32?,
     tables: TableWriter,
@@ -600,7 +599,7 @@ pub fn tell(
     w.take_blob(t.file(out, found, loans, slots, merging, starts, &order))
     t.tables = tables
     t.driver(out, starts, &order)
-    t.tables.tell(paths, told, w)
+    t.tables.write(paths, w)
     w.append(t.part())
     let ok = t.ok
     for b in &t.made:

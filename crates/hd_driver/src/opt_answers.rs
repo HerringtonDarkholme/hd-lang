@@ -12,10 +12,10 @@
 
 use super::own::reads::Reads;
 
+use crate::tables::{Tables, Told};
 use crate::tir::NONE;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, SliceSort as _};
-use hd_types::wire::{Tables, Told};
 
 use super::Env;
 use super::opt_stage::Message;
@@ -53,9 +53,9 @@ impl<'a> Question<'a> {
 impl Env<'_> {
     /// Tables, then item `def`'s row.
     pub(super) fn write_def(&self, def: DefId, w: &mut Message<'_>) {
-        let mut tables = self.blank(w);
+        let mut tables = self.run.blank();
         let row = tables.def(def);
-        w.tell(tables.finish());
+        tables.write(w);
         w.u32(row);
     }
 
@@ -95,15 +95,10 @@ impl Env<'_> {
     /// kept answer is asked for once in an instance's life.
     pub(super) fn opt_answer(&self, asked: Question<'_>, told: &mut Told) -> Option<Vec<u8>> {
         let r = &mut Reader::new(asked.bytes);
-        let t = self.read_told(r, told)?;
-        let had = told.types().len();
+        let t = self.run.tables(r)?;
         let mut w = Message::new(told);
-        if self.answer(asked.kind, r, &t, &mut w).is_none() || !r.ok() {
-            // The stage reads none of it.
-            told.forget(had);
-            return None;
-        }
-        Some(w.stated())
+        self.answer(asked.kind, r, &t, &mut w)?;
+        r.ok().then(|| w.stated())
     }
 
     /// Writes [`Self::opt_answer`]'s words.
@@ -150,7 +145,7 @@ impl Env<'_> {
     /// read.
     pub(super) fn items_answer(&self, bytes: &[u8], told: &mut Told) -> Option<Vec<u8>> {
         let r = &mut Reader::new(bytes);
-        let t = self.read_told(r, told)?;
+        let t = self.run.tables(r)?;
         let defs = (0..r.count()).map(|_| t.def(r.u32()));
         let defs = defs.collect::<Option<Vec<_>>>()?;
         if !r.ok() {
@@ -269,17 +264,14 @@ impl Env<'_> {
         })
     }
 
-    /// Tables, then the plan of each tuple template of the words.
+    /// The plan of each tuple template of the words, where it has one, as the
+    /// front stage wrote it (`pkg.types.impl_rows`).
     fn plans_of(&self, r: &mut Reader<'_>, t: &Tables, w: &mut Message<'_>) -> Option<()> {
-        let mut plans = Vec::new();
         while !r.at_end() {
-            plans.push(self.run.tuple_plan(t.def(r.u32())?));
-        }
-        self.rows(w, |rows| {
-            for plan in &plans {
-                rows.plan(plan.as_deref());
+            if let Some(plan) = opt(self.run.tuple_plan(t.def(r.u32())?), w) {
+                w.blob(&plan);
             }
-        });
+        }
         Some(())
     }
 

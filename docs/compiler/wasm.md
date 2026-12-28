@@ -2882,7 +2882,7 @@ object files.
   functions, §23.45). A type's form is
   a listing of its variants and fields, exhaustive in both directions, so
   a variant the listing lacks is a compile error. Types are rows of the program's type tables
-  (`hd_types::wire`), as a TIR body's are. A unit that names a recursive
+  (`pkg.types.wire`), as a TIR body's are. A unit that names a recursive
   boundary codec or a package host interface, which the module numbers, is
   not stored; nor is one the merge emits again in order.
 - Vtables: a unit holds none. It names the coercion that needs one, the
@@ -2962,7 +2962,7 @@ object files.
   of that type: an edit that makes another type the first emits the shim
   again.
 - A stored entry names the types its key already pins by position
-  (`hd_types::wire::TableWriter::knowing`), not by writing their rows
+  (`TableWriter.knowing` of `pkg.types.wire`), not by writing their rows
   again. rustc's on-disk cache does the same with a back reference
   (`encode_with_shorthand`). So a nest's entries cost one row per level.
 - A body's loan facts are columns of its owned form (`Body.pointers`), so a

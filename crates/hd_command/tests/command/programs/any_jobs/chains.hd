@@ -1,0 +1,19 @@
+fn around(r: R0) -> i32:
+    match r.next:
+        .Some(n) => n.v
+        .None => 0
+
+fn along(c: C0) -> i32:
+    match c.next:
+        .Some(n) => n.v
+        .None => 0
+
+fn tag(e: E0) -> i32:
+    match e:
+        .Stop => 0
+        .Go(_n) => 1
+
+pub fn main() -> void $ Console:
+    println(around(R0 { v: +1, next: .Some(box(R1 { v: +2, next: .None })) }))
+    println(along(C0 { v: +3, next: .Some(C1 { v: +4, next: .None }) }))
+    println(tag(E0.Go(E1.Stop)))

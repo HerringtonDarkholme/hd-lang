@@ -8,11 +8,11 @@
 //! types nest less.
 
 use super::super::{Env, Run, lock};
+use crate::tables::{Tables, Told};
 use crate::tir::body::{Body, HEADER};
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, Hash128, HashMap, HashSet, hash128};
 use hd_cache::EntryKind;
-use hd_types::wire::{Tables, Told};
 use std::sync::Arc;
 
 impl Run<'_> {

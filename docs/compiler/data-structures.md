@@ -12,9 +12,9 @@ contract. §3.11 to §3.23 describe each structure.
 | Structure | Section | Code |
 | --- | --- | --- |
 | IDs and sentinels | §3.1 | `hd_base` |
-| stable paths, path hashes | §3.2 | `hd_types::intern::PathTable` |
-| strings and symbols | §3.3 | `hd_types::intern::ShardedInterner` |
-| InternPool: types, rows, lists | §3.4, §3.9.2 | `selfhost/src/types/pool.hd`; the driver's store of rows, `hd_types::pool` |
+| stable paths, path hashes | §3.2 | `hd_driver::paths::PathTable` |
+| strings and symbols | §3.3 | `hd_driver::paths::ShardedInterner` |
+| InternPool: types, rows, lists | §3.4, §3.9.2 | `selfhost/src/types/pool.hd` |
 | diagnostics and fix-its | §3.8 | `hd_base::diag::buf::DiagBuf` |
 | tokens and line tables | §3.11 | `TokenBuf` in `selfhost/src/syntax/lexer.hd` |
 | layout cursor | §3.12 | `selfhost/src/syntax/layout.hd` |
@@ -34,9 +34,9 @@ contract. §3.11 to §3.23 describe each structure.
 
 Every ID is a `u32` newtype made by `hd_base`'s `id!` macro, with
 `NONE = u32::MAX`, `get() -> Option<Self>`, `idx()`, `raw()` and
-`from_raw()`. IDs derive `Eq` and `Hash`, not `Ord`, and have no
-`StableHash` impl, so code that sorts by an ID or hashes one into a key
-does not compile.
+`from_raw()`. IDs derive `Eq` and `Hash`, not `Ord`, and
+`StableHasher` takes none, so code that sorts by an ID or hashes one into a
+key does not compile.
 
 | ID | Scope | Indexes | Stable form at boundaries |
 | --- | --- | --- | --- |
@@ -346,16 +346,9 @@ and trait values, from counts inside it.
   constant pool is not used: per-body rows are simpler, and a constant
   never needs sharing across bodies.
 
-**The driver's store** (`hd_types::pool`) is one per run, shared by every
-thread. A type there is a row as the wire form has it (§3.20.2): a tag and
-its words, equal when they are the same words, since hd's writer has put
-rows and bindings in content order. For each word the store knows only
-whether it is a path, another row or a plain number, and for each row
-whether a type parameter is in it. So it carries any type from one stage to
-another, and a new form costs a tag and its kinds of word. Appends
-serialize on one lock, and the dedup index is sharded; a lookup takes no
-lock. Zig differs: it keeps one item list per thread (`locals: []Local`)
-and puts the thread id in the top bits of each `Index`.
+**The driver has no pool.** What a type is, only a stage knows: a type
+crosses the driver as rows in the tables of a message or an entry (§3.20.2),
+which the driver steps over to read the paths beside them.
 
 **The body-local pool** has the same columns plus a body-local dedup
 table, so interning the same content twice returns the same index. It
@@ -777,7 +770,7 @@ checksum serve all of them (`hd_cache::store`).
 
 **No run ID is ever written to disk or hashed.** Pool indices, `DefId`s,
 `Symbol`s and `FileId`s depend on the run. So every entry that holds
-types or names carries its own tables (`hd_types::wire`):
+types or names carries its own tables (`pkg.types.wire`; the driver reads their paths, `crates/hd_driver/src/tables.rs`):
 
 | Table | Rows | Replaces |
 | --- | --- | --- |

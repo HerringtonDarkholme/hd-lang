@@ -10,11 +10,12 @@ Part of the [compiler design](ARCHITECTURE.md).
 in `EXECUTORS`: the serial executor in FIFO and priority order and
 shuffled with three seeds, and the pool with 2 and 8 threads. Every run
 must write the same Wasm bytes. It runs over the `examples/` samples;
-`crates/hd_driver/tests/all/generics_determinism.rs` and
-`rows_determinism.rs` run the same comparison over cache entries.
+`crates/hd_driver/tests/all/task_orders.rs` runs the same comparison
+over cache entries, and `any_jobs.hd` of the command's tests runs it over
+what `hd build --jobs N` and `hd check --jobs N` make.
 
 **Impl universes in both orders.**
-`crates/hd_driver/tests/all/impl_universe.rs`: modules A and B both ask
+`crates/hd_command/tests/command/tests/any_jobs.hd`: modules A and B both ask
 `Receiver: Pick[?]`, and only A's closure holds
 `impl Pick[Product] for Receiver`. The case runs with A's body first and
 with B's first, serially and on the pool. Every run gives A the impl and

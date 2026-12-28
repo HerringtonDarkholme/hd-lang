@@ -18,7 +18,7 @@ Each of these is sent back. Never merge it with a follow-up ticket.
 1. **A new cap with no language limit.** A depth, count, size, step or
    variable cap (`MAX_*`, `*_LIMIT`, `OPEN_VARS = 4`, "at most 8", a fuel
    or round bound) is refused unless it names the spec limit it enforces
-   (`grammar.limit.*`, `hd_base::limits::TYPE_DEPTH`, ...) and that limit
+   (`grammar.limit.*`, `TYPE_DEPTH` of `selfhost/src/types/pool.hd`, ...) and that limit
    has its diagnostic. A cap that only makes a test or a scale line pass
    is a shortcut. The fix is the linear algorithm.
 2. **A feature fix that skips a form of its feature.** The change's tests

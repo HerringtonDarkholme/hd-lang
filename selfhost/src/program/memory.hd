@@ -116,17 +116,16 @@ fn read_transfer(r: &mut Reader) -> Transfer:
             handles.push(if w == 0: .Trusted else if w == 1: .Unknown else: .Parameter(w - 2))
     .WithHandles(references, handles)
 
-## A body's equation: the bodies it calls, a count and each one's number, then
-## the bytes the driver kept (`Effects.tell_walk`): what it writes itself and
-## each call's transfer, or none for a body of which nothing is known.
-pub fn read_equation(r: &mut Reader) -> Equation:
-    callees := [for _ in 0..r.count() => usize(r.u32())]
+## The equation of a body that calls `callees`, as `Effects.tell_walk` wrote it:
+## what it writes itself and each call's transfer, or no bytes for a body of
+## which nothing is known.
+pub fn read_equation(r: &mut Reader, callees: &List[usize]) -> Equation:
     if r.count() == 0:
         return Equation { direct: external(), calls: [] }
     direct := read_writes(r)
     Equation {
         direct,
-        calls: [for callee in callees => Call { callee, transfer: read_transfer(r) }],
+        calls: [for callee in callees => Call { callee: *callee, transfer: read_transfer(r) }],
     }
 
 tests:
@@ -153,9 +152,6 @@ tests:
 
     it("reads an equation as it was written"):
         let mut w = writer()
-        w.len(2)
-        w.u32(7)
-        w.u32(9)
         at := w.bytes.len()
         w.len(0)
         write_writes(&external(), &mut w)
@@ -163,7 +159,7 @@ tests:
         write_transfer(&.WithHandles([.Private, .External], [.Unknown, .Parameter(3)]), &mut w)
         w.close(at)
         let mut r = reader(w.bytes)
-        got := read_equation(&mut r)
+        got := read_equation(&mut r, &[7, 9])
         assert(r.ok() && r.at_end())
         assert_equal(got.direct, external())
         assert_equal(got.calls.map(fn(c): c.callee), [7, 9])

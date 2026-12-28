@@ -42,21 +42,16 @@ pub(crate) fn text(_: &Names<'_>, _: &[u8], _: &[(u32, u32)], _: &Sections<'_>) 
     String::new()
 }
 
-/// The section of each definition that `asked` lists, and the names of its type
-/// parameters.
+/// The section of each definition that `asked` lists.
 #[cfg(all(feature = "fixtures", feature = "testing"))]
 fn answered(names: &Names<'_>, asked: &[u8], sections: &Sections<'_>) -> Option<Vec<u8>> {
     use hd_base::wire::{Reader, Writer};
 
     let mut r = Reader::new(asked);
-    let tables = hd_types::wire::Tables::read(&mut r, names.pool, names.paths, names.syms)?;
+    let tables = crate::tables::Tables::read(&mut r, names.paths)?;
     let mut out = Writer::default();
     for _ in 0..r.count() {
         out.blob(sections(tables.def(r.u32())?).unwrap_or_default());
-    }
-    for _ in 0..r.count() {
-        let owner = tables.def(r.u32())?;
-        out.str(&names.param_name(owner, u16::try_from(r.u32()).ok()?));
     }
     r.ok().then_some(out.bytes)
 }

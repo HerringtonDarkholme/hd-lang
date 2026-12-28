@@ -29,7 +29,7 @@ use pkg.mono.whole.Whole
 use pkg.own.pointer.decide.Decisions
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.{I32 as I32_TYPE, Pool}
-use pkg.types.wire.{Told, deep_alone, reader, table_writer, writer}
+use pkg.types.wire.{deep_alone, reader, table_writer, writer}
 use pkg.wasm_opt.case.{case, text}
 use pkg.wasm_opt.ends.{lower_counts, read_whole}
 use pkg.wasm_opt.object
@@ -165,7 +165,6 @@ pub fn chain(n: usize, pool: *mut Pool, paths: *mut Paths) -> ProgramFile:
             &Starts { entry: .Fixture([key(0)]) },
             pool,
             paths,
-            box(Told::new()),
             deep_alone(),
             fn(_t): .None,
             table_writer(),
