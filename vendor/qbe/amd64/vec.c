@@ -456,6 +456,10 @@ legal(Lg *l, Ins *i)
 			break;
 		}
 		return 0;
+	case Ouwtof:
+		/* the extension often is no instruction */
+		op(l, Osltof, k, op(l, Oextuw, Kl, a, R, 0), R, 0);
+		break;
 	case Ofabs:
 		w = k == Ks ? 5 : 6;
 		op(l, Ovand, k, fcon(l, k, a), splat(l, w, BIT((1<<w)-1) - 1), 0);
@@ -856,6 +860,12 @@ satconv(Lg *l, Blk *b, Ins *i, Ins *ie)
 }
 
 /* requires rpo; breaks use, and the cfg's analyses if it adds blocks */
+static int
+expands(int op)
+{
+	return INRANGE(op, Ofabs, Ovtruncd) || op == Ouwtof;
+}
+
 int
 amd64_legal(Fn *fn)
 {
@@ -868,7 +878,7 @@ amd64_legal(Fn *fn)
 	nblk = fn->nblk;
 	for (n=0; n<nblk; n++)
 		for (b=fn->rpo[n], i=b->ins; i<&b->ins[b->nins]; i++)
-			if (INRANGE(i->op, Ofabs, Ovtruncd))
+			if (expands(i->op))
 				goto Found;
 	return 0;
 Found:
@@ -890,7 +900,7 @@ Found:
 				vfree(l->ins);
 				goto Again;
 			}
-			if (!INRANGE(i->op, Ofabs, Ovtruncd) || !legal(l, i))
+			if (!expands(i->op) || !legal(l, i))
 				addins(&l->ins, &l->nins, i);
 			assert(l->nins > n0);
 			l->ins[l->nins-1].to = i->to;

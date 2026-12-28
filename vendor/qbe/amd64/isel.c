@@ -310,13 +310,18 @@ sel(Ins i, Num *tn, Fn *fn)
 		break;
 	case Oumulh:
 	case Osmulh:
+		if (rtype(i.arg[1]) == RCon) {
+			/* the multiplication overwrites %rax anyway */
+			r0 = i.arg[1];
+			i.arg[1] = i.arg[0];
+			i.arg[0] = r0;
+		}
 		emit(Ocopy, k, i.to, TMP(RDX), R);
 		emit(Ocopy, k, R, TMP(RAX), R);
 		r0 = i.arg[1];
 		if (rtype(r0) == RCon)
 			r0 = newtmp("isel", k, fn);
-		emit(i.op == Oumulh ? Oxumul : Oxsmul, k, R, r0, R);
-		emit(Ocopy, k, TMP(RDX), CON_Z, R);
+		emit(i.op == Oumulh ? Oxumul : Oxsmul, k, TMP(RDX), r0, R);
 		emit(Ocopy, k, TMP(RAX), i.arg[0], R);
 		fixarg(&curi->arg[0], k, curi, fn);
 		if (rtype(i.arg[1]) == RCon)
