@@ -389,7 +389,8 @@ the scale check and the tests of `HD_WORK`, and by the Windows and macOS jobs.
   `rustc` finds a function in it by its symbol, so a symbol is the function's
   name in the source and a hash of its control flow (`codegen/names.rs`), and
   an edit elsewhere leaves it alone. To try one locally, run that command and
-  copy `target/profile/stages.profdata` to `crates/hd_native/profile/`.
+  copy `target/profile/stages.profdata` to a folder `profile` of
+  `crates/hd_native`.
 - **A work report** (`HD_WORK`) counts the instructions of the modules, so it
   runs them on Wasmtime. So does every other stage, such as the formatter: it is
   small, and its command compiles it once.

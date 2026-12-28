@@ -77,6 +77,7 @@ impl Index {
         // The table takes the hash's other bits.
         let part = usize::from(hash.to_be_bytes()[1]);
         let Part(part) = &self.parts[part % self.parts.len()];
+        // ruled out: a poisoned part; one whose holder panicked, which ends the run.
         (hash, part.lock().expect("a part of an index"))
     }
 
