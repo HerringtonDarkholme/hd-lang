@@ -1,5 +1,5 @@
-use pkg.lib.defs.{Pick, Receiver, Tagged}
-use pkg.prod.defs.{Product}
+use pkg.goals.defs.{Pick, Receiver, Tagged}
+use pkg.goods.defs.{Product}
 
 pub struct Picks[T < Pick[Product]]:
     pub v: T

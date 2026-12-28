@@ -1,0 +1,158 @@
+## A command makes the same of a package on any number of threads: its programs,
+## what it stores and what it reports. The orders that no command can choose, of
+## one thread's tasks and of a hash table, are `task_orders.rs` of `hd_driver`,
+## which builds some of these programs.
+use pkg.cached.{ANY, CHECK, DEPFILES, Kept, LINK}
+use pkg.checked.{Package, package}
+use pkg.{checkout, exits, program}
+use std.fs.{FsRead, read_text}
+use std.time.minutes
+
+let JOBS: List[string] = ["1", "2", "4", "8"]
+
+fn sample!(path: string) -> string $ FsRead:
+    read_text!(checkout!().join("crates/hd_command/tests/cases/samples/$path")).expect(path)
+
+# `count` bindings, each written and read by a function of its own, which pushes to
+# a list that every function shares (#3342).
+fn globals(count: usize) -> string:
+    totals := [for k in 0..count => "let total$k: i32 = 0\n"].join("")
+    bumps := [for k in 0..count => "fn bump$k() -> void:\n    total$k = total$k + 1\n    log.push(total$k)\n"].join(
+        "",
+    )
+    calls := [for k in 0..count => "    bump$k()\n"].join("")
+    head := "let mut log: List[i32] = []\n" + totals + bumps
+    head + "pub fn main() -> void $ Console:\n$calls    println(log.len())\n"
+
+# A module with more bodies than one batch of them, public functions and the
+# methods of a trait's implementation. With `errors`, two of its bodies have one.
+fn bodies(errors: bool) -> string:
+    cell := "pub struct Cell:\n    pub value: i32\n\n"
+    get := "pub trait Get:\n    fn get(self) -> i32\n    fn twice(self) -> i32\n\n"
+    methods := "    fn get(self) -> i32: self.value\n    fn twice(self) -> i32: self.value * +2\n\n"
+    let mut text = cell + get + "impl Get for Cell:\n$methods"
+    text += "pub fn step0(x: i32) -> i32:\n    x + +1\n\n"
+    for k in 1..80:
+        text += "pub fn step$k(x: i32) -> i32:\n    step${k - 1}(x) + +$k\n\n"
+        if errors && k == 50:
+            # An error only while the module has no other.
+            text += "pub fn early() -> i32:\n    a := []\n    +0\n\n"
+        if errors && k == 60:
+            text += "pub fn bad() -> i32:\n    \"no\"\n\n"
+            text += "pub fn late() -> i32:\n    b := []\n    +0\n\n"
+    shown := "\"\${c.get() + c.twice()}\""
+    text += "pub fn main() -> void $ Console:\n    c := Cell { value: step79(+1) }\n"
+    text + "    println($shown)\n"
+
+# One group of `count` struct types, a ring through `*`, a chain of as many struct
+# types and one of as many enums, each held by value (#120).
+fn chains(count: usize) -> string:
+    let mut types: List[string] = []
+    for k in 0..count:
+        ring := (k + 1) % count
+        # The last of a chain holds a number where the others hold the next.
+        let (chain, held) = if k + 1 < count: ("C${k + 1}", "E${k + 1}") else: ("i32", "i32")
+        types.push("struct R$k:\n    v: i32\n    next: *R$ring?\n")
+        types.push("struct C$k:\n    v: i32\n    next: $chain?\n")
+        types.push("enum E$k:\n    Stop\n    Go(next: $held)\n")
+    types.join("\n")
+
+it("builds the same programs on any number of threads", timeout=10minutes):
+    # Each program, and what it prints.
+    said := [
+        ("address", globals(64), "64\n"),
+        ("bodies", bodies(false), "9486\n"),
+        ("chains", chains(1500) + "\n" + program!("any_jobs/chains.hd"), "2\n4\n1\n"),
+    ]
+    let mut files = [for (name, text, _) in &said => ("src/$name.hd", text)]
+    for (name, path) in [
+        ("init", "init/main"),
+        ("suspend", "suspend/main"),
+        ("defer", "defer/main"),
+        ("exit", "exit/main"),
+        ("prices", "init/prices"),
+    ]:
+        files.push(("src/$name.hd", sample!("$path.hd")))
+    for path in ["rows", "generics", "records", "geo/mod", "geo/keys", "geo/records", "geo/shapes"]:
+        files.push(("src/$path.hd", program!("any_jobs/$path.hd")))
+    let mut programs = said.map(fn(row): row._0)
+    programs.extend(["init", "suspend", "defer", "exit", "rows", "generics", "records"])
+    named := programs.map(fn(name): "\n[[executable]]\nname = \"$name\"\nmodule = \"$name\"\n")
+        .join("")
+    given := package!(files, manifest="\n[capabilities]\nConsole = true\nClock = true\n$named")
+    let mut made: List[(List[List[u8]], Map[string, List[u8]])] = []
+    for jobs in &JOBS:
+        apart := given.elsewhere!("jobs$jobs")
+        # One more module, which no program uses and which is the first of the package.
+        if *jobs == "8":
+            apart.at.write!([("src/above.hd", "pub fn above(a: i32) -> i32:\n    a + 1\n")])
+        seen := Kept::after!(apart.at.cache)
+        exits(&apart.at.hd!(["build", "--jobs", *jobs]), 0)
+        let mut built: List[List[u8]] = []
+        for name in &programs:
+            built.push(apart.at.bytes!("build/debug/$name.wasm"))
+        made.push((built, apart.kept!(seen, ANY)))
+        if *jobs == "4":
+            for (name, _, prints) in &said:
+                ran := apart.at.hd!(["run", name])
+                assert_equal((ran.status, ran.stdout), (0, prints), ran.stderr)
+    let (first, entries) = &made[0]
+    assert(entries.len() > 100, "${entries.len()} entries")
+    for ((built, left), jobs) in made.iter().zip(&JOBS):
+        for ((of, one), name) in built.iter().zip(first).zip(&programs):
+            assert(of == one, "$name, $jobs jobs")
+        for (key, entry) in entries:
+            # The records of a run hold its folder.
+            if !key.starts_with("$DEPFILES ") && !key.starts_with("$LINK "):
+                assert(left.get(key) == .Some(entry), "the entry $key, $jobs jobs")
+
+# `a` and `b` ask which type `Receiver` can pick, with the same traits in scope.
+# Only what `a` reaches has `impl Pick[Product] for Receiver`, which its unit owns
+# through the argument of the trait. `z` has the text of `a`, and is checked after
+# `b`. The solver's own cases are in `selfhost/src/types/solver.hd`. `seen` and
+# `unseen` do the same with the bounds of a header (`resolution.md` §4.10.1).
+it("reports the same on any number of threads"):
+    asks := program!("any_jobs/universe/a/main.hd")
+    given := package!(
+        [
+            ("src/main.hd", bodies(true)),
+            ("src/base/mod.hd", program!("any_jobs/universe/base/mod.hd")),
+            ("src/base/defs.hd", program!("any_jobs/universe/base/defs.hd")),
+            ("src/prod/mod.hd", program!("any_jobs/universe/prod/mod.hd")),
+            ("src/prod/defs.hd", program!("any_jobs/universe/prod/defs.hd")),
+            ("src/a/main.hd", asks),
+            ("src/b/main.hd", program!("any_jobs/universe/b/main.hd")),
+            ("src/z/main.hd", asks),
+            ("src/goals/mod.hd", "pub use pkg.goals.{defs}\n"),
+            ("src/goals/defs.hd", program!("header_goals/defs.hd")),
+            ("src/goods/mod.hd", "pub use pkg.goods.{defs}\n"),
+            ("src/goods/defs.hd", program!("header_goals/prod.hd")),
+            ("src/seen/main.hd", program!("header_goals/with.hd")),
+            ("src/unseen/main.hd", program!("header_goals/without.hd")),
+        ],
+    )
+    let mut made: List[(string, Map[string, List[u8]])] = []
+    for jobs in &JOBS:
+        apart := given.elsewhere!("jobs$jobs")
+        seen := Kept::after!(apart.at.cache)
+        did := apart.check!(jobs=*jobs)
+        said := did.files().into_iter().zip(did.codes()).collect::[List[(string, string)]]()
+        # An error in one body leaves the others checked, before it and after.
+        assert_equal(
+            said,
+            [
+                ("src/b/main.hd", "unknown-method"),
+                ("src/main.hd", "cannot-infer-type"),
+                ("src/main.hd", "type-mismatch"),
+                ("src/main.hd", "cannot-infer-type"),
+                ("src/unseen/main.hd", "unsatisfied-trait-bound"),
+            ],
+            did.reports,
+        )
+        made.push((did.reports, apart.kept!(seen, CHECK)))
+    let (reports, entries) = &made[0]
+    # Each module but the four that only re-export.
+    assert_equal(entries.len(), 10)
+    for ((text, left), jobs) in made.iter().zip(&JOBS):
+        assert_equal(text, reports, *jobs)
+        assert(left == entries, "the entries of $jobs jobs")
