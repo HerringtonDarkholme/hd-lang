@@ -443,14 +443,12 @@ mod tests {
         let root =
             std::env::temp_dir().join(format!("hd-stages-check-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(root.join("scripts")).unwrap();
+
         std::fs::create_dir_all(root.join("selfhost/src")).unwrap();
         std::fs::create_dir_all(root.join("target/stages")).unwrap();
-        std::fs::copy(
-            repo.join("scripts/build-stages.sh"),
-            root.join("scripts/build-stages.sh"),
-        )
-        .unwrap();
+        let script = root.join("scripts/build-stages.sh");
+        std::fs::create_dir_all(script.parent().expect("a folder")).unwrap();
+        std::fs::copy(repo.join("scripts/build-stages.sh"), script).unwrap();
         std::fs::write(root.join("selfhost/STAGE0"), "0.0.16\n").unwrap();
         std::fs::write(root.join("selfhost/STAGES"), "lex: src/lex.hd\n").unwrap();
         std::fs::write(root.join("selfhost/src/lex.hd"), "fn a() -> void: pass\n").unwrap();

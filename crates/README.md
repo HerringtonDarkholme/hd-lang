@@ -309,7 +309,7 @@ bash scripts/build-stages.sh --hd   # what `hd` holds; without --hd, the website
   `target/stage0/` and prints the path of its `hd`. With no network, set
   `HD_STAGE0_ARCHIVE` to the archive's path; the script's header has the rest.
 - `hd` and tests load the modules from files via `hd_stages::StageDir`
-  (`HD_STAGES`, `lib/stages/` beside a shipped binary, `$HD_HOME/stages/<hash>/`
+  (`HD_STAGES`, a release's `stages/` in the `lib/` beside its binary, `$HD_HOME/stages/<hash>/`
   for `cargo install`, or `target/stages/` in a checkout), verified against
   `hd-stages.manifest`. Only `hd_web` (`feature = "page"`) embeds its packed
   `page.wasm`. The published crates `hd_stages` and `hd_stages_code` hold those

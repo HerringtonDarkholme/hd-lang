@@ -115,8 +115,9 @@ it("takes no entry of another package of the same name and text"):
         let (ran, work) = counted!(&given.at, ["run"])
         assert_equal(ran.stdout, "1\n")
         bodies.push(counter(work, "stage_bodies"))
-    # The first may check std too, and the last has the two of the other `money`.
-    assert(bodies.remove(0) >= 3)
+    # The check before each run has `main`'s body. The first run has the two of `money`,
+    # and std's where no test ran before; the last has the two of the other `money`.
+    assert(bodies.remove(0) >= 2)
     assert_equal(bodies, [0, 2])
 
 # `module.dbg.dependency`: a fetched package's debug output is no part of a program,

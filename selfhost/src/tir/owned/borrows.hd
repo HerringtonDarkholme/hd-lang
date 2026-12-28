@@ -18,7 +18,10 @@
 ##
 ## A binding local lives on every borrow that one of its stores puts into
 ## it. Rust keeps the last store alone, so a borrow stored in the first
-## arm of an or-pattern has no reader there.
+## arm of an or-pattern has no reader there. A use through what may point
+## into that local (`pkg.own.frame.roots`) can stand before the store, so a
+## write reaches no borrow that is only made after it: rustc's walk of the
+## loans in scope starts where each is made (`Live.precedes`).
 ##
 ## Cost: a sub-body's walk has the borrows it can reach as its bits. A use
 ## costs the borrows it lives on, a write the live borrows, each asked in
@@ -62,6 +65,7 @@ use pkg.tir.exits.param_flag_starts
 use pkg.tir.facts.{is_value, local_in_place, only_fields, params, stored_local}
 use pkg.tir.flow.{Backward, backward, flow}
 use pkg.tir.owned.alias.{Aliases, NOWHERE, Spot}
+use pkg.tir.nest.{Nest, nest}
 use pkg.tir.path_bits.{PathBits, path_bits}
 use pkg.tir.paths.ROOT_PATH
 use pkg.tir.slots.{Operand, Use, operand_table, operands, slots}
@@ -142,6 +146,9 @@ impl Table:
 
 struct Live['t]:
     b: &'t Body
+    topo: &'t Topology
+    # The body's nest, once a write asks for it.
+    nest: Nest? = .None
     al: &'t Aliases
     borrows: List[Borrow]
     # Per instruction: its borrow's number, or `NONE`.
@@ -261,6 +268,7 @@ pub fn borrows(
             excl[l] = reference && exclusive
     let mut live = Live {
         b,
+        topo,
         al,
         borrows: [for r in &at => borrow_at(b, cx, pool, al, &rooms, &captures, &kept, usize(*r))],
         bit,
@@ -653,7 +661,7 @@ impl['t] Live['t]:
             k := self.domains[self.sub][usize(bit)]
             self.work += 1
             r := self.borrows[usize(k)].at
-            if r == x || !self.hits(&self.borrows[usize(k)], &how):
+            if r == x || !self.hits(&self.borrows[usize(k)], &how) || self.precedes(x, r):
                 continue
             _ := self.reported.insert(x)
             place := match self.b.decode_place(self.b.a[usize(r)]):
@@ -663,6 +671,35 @@ impl['t] Live['t]:
             what := "a borrow of $place lives across `$name` at %$x"
             self.errs.push(VerifyError { invariant: 23, inst: r, what })
             return
+
+    # Whether no path goes from borrow `r` to `x`: the statement that holds
+    # `x` comes before the one that holds `r` in the innermost block around
+    # both, and no loop runs that block again. Where that is no block, as for
+    # a cleanup suite and what it cleans up, this does not say.
+    #
+    # Cost: the body's nest at the first question, then a binary search for
+    # each block around `x` inside that one. Only a write that would be refused
+    # asks.
+    fn precedes(&mut self, x: u32, r: u32) -> bool:
+        if self.nest.is_none():
+            self.nest = .Some(nest(self.b, self.topo))
+        let .Some(nest) = &self.nest else:
+            return false
+        topo := self.topo
+        let holder = x
+        while true:
+            blk := topo.blk[usize(holder)]
+            if blk == NONE:
+                return false
+            match nest.child_above(blk, r):
+                .Some(k) =>
+                    after := topo.pos[usize(k)] > topo.pos[usize(holder)]
+                    return after && topo.loop_of[usize(holder)] == NONE
+                .None => pass
+            holder = topo.owner[usize(blk)]
+            if holder == NONE:
+                return false
+        false
 
     fn hits(&self, r: &Borrow, how: &Reach) -> bool:
         match how:
@@ -836,7 +873,7 @@ impl['t] Backward for Live['t]:
 
 tests:
     use std.testing.{assert, assert_equal}
-    use pkg.own.draft.{TEXT, draft}
+    use pkg.own.draft.{Draft, TEXT, draft}
     use pkg.tir.body.{Proj, READ_BORROW}
     use pkg.tir.owned.borrows_cases.{RAW, Types, WRITER, lend, types}
     use pkg.tir.owned.rows_cases.{accept, refuse, rejects}
@@ -916,6 +953,31 @@ tests:
             d.b.set(if first: a else: b, d.make(TEXT), 1)
             d.look(d.b.get(view, READ_BORROW, TEXT, 1))
             refuse(t.found(&d.body(), box(t.facts()))._0, "lives across `Store`")
+
+    it("a write that only runs before a borrow is made does not cross it"):
+        t := types()
+        # The use of `view` before its store stands for one through a reference
+        # that may point into it.
+        fn made(d: &mut Draft, c: u32, a: u32, view: u32, arm: bool) -> void:
+            if arm:
+                d.choose(c, fn(d): d.put(a, [.Field(0)], d.make(TEXT)), fn(_d): pass)
+            else:
+                d.put(a, [.Field(0)], d.make(TEXT))
+            d.look(d.b.get(view, READ_BORROW, TEXT, 1))
+            d.b.set(view, d.part(a, [.Field(0)], READ_BORROW, TEXT), 1)
+        for (arm, again) in [(false, false), (true, false), (false, true), (true, true)]:
+            let mut d = draft()
+            c := d.param(0)
+            a := d.local(TEXT)
+            view := d.binding(TEXT)
+            if again:
+                d.repeat(c, fn(d): made(d, c, a, view, arm))
+            else:
+                made(&mut d, c, a, view, arm)
+            d.look(d.b.get(view, READ_BORROW, TEXT, 1))
+            # In a loop the write meets the borrow of the round before.
+            found := t.found(&d.body(), box(t.facts()))._0
+            rejects(found, if again: "lives across `Store`" else: "")
 
     it("a call that may write ends a borrow behind a mutable reference"):
         t := types()
