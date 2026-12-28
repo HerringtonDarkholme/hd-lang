@@ -52,8 +52,6 @@ pub(super) const PRICE: u8 = 4;
 pub(super) const COLLECT: u8 = 5;
 pub(super) const WALK: u8 = 7;
 const SITES: u8 = 9;
-#[cfg(feature = "testing")]
-pub(super) const CALLS: u8 = 8;
 #[cfg(feature = "fixtures")]
 pub(super) const LAYOUTS: u8 = 12;
 const FINGERPRINTS: u8 = 15;
@@ -234,19 +232,11 @@ impl Env<'_> {
             let hash = r.hash();
             let made = read(r, told)?;
             let lifted: Vec<u32> = (0..r.count()).map(|_| r.u32()).collect();
-            let mut n = || usize::try_from(r.u64()).ok();
-            let work = super::InlineWork {
-                preparations: n()?,
-                taken: n()?,
-                simplified: n()?,
-                rows: n()?,
-                depth: n()?,
-            };
             let facts = self.run.learn_facts(r, told)?;
-            Some(Some(((made, hash, facts, reads), lifted, work)))
+            Some(Some(((made, hash, facts, reads), lifted)))
         };
         let made = self.run_job(job, read);
-        let (made, lifted, work) = match made.map_err(|why| self.failed(node.def, &why))? {
+        let (made, lifted) = match made.map_err(|why| self.failed(node.def, &why))? {
             Made::Done(Some(done)) => done,
             Made::Done(None) => return Ok(None),
             Made::Refused(why) => return Err(NotImplemented::bug(Stage::Collect, why)),
@@ -254,13 +244,6 @@ impl Env<'_> {
         if !lifted.is_empty() && !self.run.host.render_tir.is_empty() {
             super::lock(&self.run.lifted).insert(node, lifted);
         }
-        let mut counters = (self.run.counters.lock()).unwrap_or_else(PoisonError::into_inner);
-        let total = &mut counters.inline_work;
-        total.preparations += work.preparations;
-        total.taken += work.taken;
-        total.simplified += work.simplified;
-        total.rows += work.rows;
-        total.depth = total.depth.max(work.depth);
         Ok(Some(made))
     }
 

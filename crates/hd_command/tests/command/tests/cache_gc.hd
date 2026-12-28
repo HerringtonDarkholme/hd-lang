@@ -210,7 +210,7 @@ it("breaks no build beside it", timeout=10minutes):
     _ := join!(builds(), collections())
 
 # The work that the check of a file did: the bodies of items that it checked,
-# and the types of headers.
+# and the interfaces of modules that it built.
 @derive(Eq, Debug)
 struct Work:
     bodies: u64
@@ -250,10 +250,7 @@ fn together!(
     for report in reports:
         text := read_text!(report).expect("a work report")
         all.push(
-            Work {
-                bodies: counter(text, "item_body_checks"),
-                headers: counter(text, "header_types"),
-            },
+            Work { bodies: counter(text, "stage_bodies"), headers: counter(text, "stage_ifaces") },
         )
     all
 
@@ -272,6 +269,9 @@ fn computed_once!(
     runs: &List[Work],
     baseline: &List[Work],
 ) -> void $ FsRead:
+    # A counter that nothing feeds would pass whatever the runs did.
+    first := &baseline[0]
+    assert(first.bodies > 0 && first.headers > 0, debug(first))
     match stalls!(at.root.join(cache)):
         .None => assert_equal(sum(runs), sum(baseline), "${debug(runs)} ${debug(baseline)}")
         .Some(log) =>

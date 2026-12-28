@@ -4,8 +4,7 @@
 ##
 ## Cost: the body's passes, one read and one write of its wire form, and the
 ## questions no earlier job of the instance asked (`pkg.program.build`).
-use std.collections.{Map, Set}
-use std.mem.replace
+use std.collections.Map
 use std.testing.{assert, assert_equal}
 
 use pkg.emit.layout.{Cx as Sizes, Mem, cx_over, new_env, too_large}
@@ -15,8 +14,8 @@ use pkg.layout.shown.write_layout
 use pkg.opt.builds.{optimizes, verifies}
 use pkg.mono.asked.{Asked, asked}
 use pkg.mono.bindings.{slots, stored_at}
-use pkg.mono.declarations.Declarations
 use pkg.mono.collect.{Stopped, collect}
+use pkg.mono.declarations.Declarations
 use pkg.mono.env.{ProgramEnv, Stop}
 use pkg.mono.instances.source_of
 use pkg.mono.links.links
@@ -30,22 +29,16 @@ use pkg.mono.loans.{Linking, find_missing, link_loans}
 use pkg.program.loans.Shaping
 use pkg.opt.cleanup.Cleaner
 use pkg.opt.pipeline.{F_ARG_PROMOTE, Pipeline}
-use pkg.opt.steps.{FACT_PROOFS, Gates, VERIFY_OWNED, gates}
-use pkg.opt.lowering.{finding, lowering}
+use pkg.opt.steps.{FACT_PROOFS, VERIFY_OWNED, gates}
+use pkg.opt.lowering.finding
 use pkg.opt.simd_legalize.Vectors
-use pkg.opt.stage.{Stage as Folds, after_own}
-use pkg.opt.prove.cx.Cx as Proof
+use pkg.opt.stage.{Stage as Folds}
 use pkg.opt.structures.env.Cx
 use pkg.opt.structures.specialize.{specialize_shared_build, specialize_shared_walk}
 use pkg.own.copy_modes.copy_captures
-use pkg.own.cx.OwnCx
-use pkg.own.elaborate.elaborate
-use pkg.own.promote.returned_param
 use pkg.own.return_loan.prepare
-use pkg.own.run.{run as own_body}
 use pkg.own.uncopied.Uncopied
 use pkg.program.memory.{read_mask, write_fields, write_mask, write_takes}
-use pkg.program.calls.item_of
 use pkg.program.declared.{Section, deep_hashes, fingerprints}
 use pkg.program.component.{Input, Output, Passing, Settling}
 use pkg.program.sites.kept_args
@@ -58,18 +51,18 @@ use pkg.tir.owned.verify.verify_owned
 use pkg.program.asker.Asker
 use pkg.program.build.{Build, new_build}
 use pkg.program.cleaning.Cleaning
-use pkg.program.effects.{Effects, Told as Written, effects}
+use pkg.program.effects.{Told as Written, effects}
 use pkg.program.env.Env
 use pkg.program.fact_folds.{Passes, folding}
 use pkg.program.made.{Code, chosen, code_of, list_starts}
 use pkg.program.start.start
 use pkg.program.stored.{Naming, Settings, inlined_key, naming, read_source}
 use pkg.program.promoted.takes
-use pkg.program.passes.{Copies, Factories, Layouts, choose, declared_facts}
+use pkg.program.passes.{Copies, Factories, Layouts, declared_facts}
 use pkg.program.settings.read_settings
 use pkg.program.cost.Lowered
-use pkg.hash.xxh3.{Hash128}
-use pkg.inline.driver.{Work, inliner as inliner_of}
+use pkg.hash.xxh3.Hash128
+use pkg.inline.driver.{inliner as inliner_of}
 use pkg.inline.policy.{Policy, Priced}
 use pkg.inline.price.RowCost
 use pkg.program.cleaning.Folder
@@ -77,7 +70,6 @@ use pkg.program.reached.{Reached, Reaching, reaching}
 use pkg.program.walk.walk
 use pkg.tir.body.{
     Body,
-    Callee,
     ELABORATED,
     KIND_DERIVE_INSTANCE,
     KIND_FN,
@@ -89,7 +81,7 @@ use pkg.tir.body.{
 }
 use pkg.tir.facts.params
 use pkg.tir.builder.{TirBuilder, builder}
-use pkg.tir.root.{root_across, root_places}
+use pkg.tir.root.root_places
 use pkg.tir.topo.topology
 use pkg.tir.tag.{LOAN_BEGIN, LOAN_CLOSE, CALL, READ, STORE}
 use pkg.tir.wire.{read_told_body, tell_body, unwritable, write_body}
@@ -137,7 +129,6 @@ let NO_ENTRY: u8 = 7
 let LANE_COUNT: u8 = 8
 
 let WALK: u8 = 7
-let CALLS: u8 = 8
 let SITES: u8 = 9
 let LAYOUTS: u8 = 12
 let FINGERPRINTS: u8 = 15
@@ -307,8 +298,6 @@ impl Stage:
             self.verify(&mut r)
         else if verifies() && kind == PRICE:
             self.price(&mut r)
-        else if verifies() && kind == CALLS:
-            self.calls(&mut r)
         else:
             flagged(FAILED, "no such job")
         notes := self.build.take_notes()
@@ -404,8 +393,8 @@ impl Stage:
     # (`pkg.program.start`), and keeps an item's body for the item's other
     # instances. The result is empty for an instance with no body. After the
     # result's body come the generic local functions it is the code
-    # of, the work the inliner did (`pkg.inline.driver.Work`), and what the
-    # walk of the inlined bodies reads of it (`Effects.tell_walk`).
+    # of, and what the walk of the inlined bodies reads of it
+    # (`Effects.tell_walk`).
     fn instance(&self, r: &mut Reader) -> List[u8]:
         named := self.build.named_nodes(r)
         let .Some((def, args)) = named.and_then(fn(nodes): nodes.first()) else:
@@ -452,22 +441,16 @@ impl Stage:
         reached := others.after(runs)
         own := alone.map(fn(entry): Alone { entry, code: Code { subs: subs.clone(), written } })
         let mut out = self.made(body, open, folded, args, own)
-        let mut inliner = self.inliner
-        match &mut *inliner:
-            .Some(inliner) if out[0] == MADE =>
-                work := replace(&mut inliner.work, Work {})
-                let mut told = writer()
-                told.len(subs.len())
-                for k in &subs:
-                    told.u32(word(*k))
-                for n in [work.preparations, work.taken, work.simplified, work.rows, work.depth]:
-                    told.u64(u64(n))
-                effects.tell_walk(&reached, equation.as_ref(), &mut told)
-                unknown := self.build.take_declined()
-                if !unknown.is_empty():
-                    return flagged(DECLINED, unknown)
-                out.append(&mut told.bytes)
-            _ => pass
+        if self.inliner.is_some() && out[0] == MADE:
+            let mut told = writer()
+            told.len(subs.len())
+            for k in &subs:
+                told.u32(word(*k))
+            effects.tell_walk(&reached, equation.as_ref(), &mut told)
+            unknown := self.build.take_declined()
+            if !unknown.is_empty():
+                return flagged(DECLINED, unknown)
+            out.append(&mut told.bytes)
         out
 
     # The folds and the inlining of `b`, the instance at `args`, in the order
@@ -976,39 +959,6 @@ impl Stage:
     # for each row that is one, the item it runs or is declared by, and a byte
     # of whether it may write by its declaration, as the ownership passes read
     # it, as the inliner does, and may go.
-    fn calls(&self, r: &mut Reader) -> List[u8]:
-        let (.Some(b), true) = (self.build.read_body(r), r.ok()) else:
-            return flagged(FAILED, "the job does not read")
-        self.prepare()
-        cx := box(owning(&self.build, &self.types, Job {}))
-        let mut rows = writer()
-        let mut items: List[u32] = []
-        for i in 0..b.len():
-            # No other row's words name a callee.
-            if b.tags[i] != CALL:
-                continue
-            match b.callee(i):
-                .Some(c) =>
-                    let (declared, inliner, gone) = self.types.effects.observed(&b, i, &c)
-                    items.push(item_of(&self.types.calls.of(&c).chosen))
-                    for on in [declared, cx.may_write(&c), inliner, gone]:
-                        rows.u8(if on: 1 else: 0)
-                .None => pass
-        unknown := self.build.take_declined()
-        if !unknown.is_empty():
-            return flagged(DECLINED, unknown)
-        paths := &*self.build.paths
-        let mut tables = table_writer()
-        named := [for def in &items => tables.def(paths, *def)]
-        let mut out = writer()
-        out.u8(MADE)
-        tables.write(paths, &mut out)
-        out.len(named.len())
-        for row in &named:
-            out.u32(*row)
-        out.bytes.append(&mut rows.bytes)
-        out.bytes
-
     # What the calls of a finished body keep (`pkg.program.sites`): the body's
     # wire form. The result is each call with the argument.
     fn sites(&self, r: &mut Reader) -> List[u8]:
@@ -1080,11 +1030,6 @@ impl Stage:
 impl Passes for Stage:
     fn fold(&self, b: &mut Body, args: u32, hash: Hash128) -> Result[void, string]:
         _ := self.folded(b, args, hash)?
-        # The work is told of an instance's own job alone.
-        let mut inliner = self.inliner
-        match &mut *inliner:
-            .Some(inliner) => inliner.work = Work {}
-            .None => pass
         .Ok(())
 
     fn own(&self, b: Body, args: u32, how: Settling) -> Result[Body, string]:

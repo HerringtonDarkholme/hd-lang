@@ -18,7 +18,6 @@ use pkg.cases.suite.Suite
 use pkg.cases.views.view
 use pkg.host.Compiler
 use pkg.testkit.benchmarks.{benchmarks, modules}
-use pkg.testkit.programs.{Shape, program}
 use pkg.testkit.std_files.{std_archive, undocumented}
 use pkg.testkit.toolchains.toolchains
 use std.encoding.json.{decode, encode}
@@ -39,8 +38,6 @@ enum Job:
     ## A view of the first build of the case that `text` writes: a `Result`, of
     ## its text.
     Show(text: string, view: string)
-    ## A program of a shape and a size: a text.
-    Sized(shape: Shape, n: usize)
     ## The manifest of a std, or its bundle: bytes.
     StdArchive(files: List[(string, string)], bundle: bool)
     ## A module of std for a place below other code: a text.
@@ -162,7 +159,6 @@ fn answer!(job: Job) -> List[u8] $ Suite:
         .Parse(text) => json(parse(text))
         .Program(text) => json(Program::new(text))
         .Show(text, view) => json(show!(text, view))
-        .Sized(shape, n) => json(program(shape, n))
         .StdArchive(files, bundle) => json(std_archive(&files, bundle))
         .Undocumented(text) => json(undocumented(text))
         .Benchmarks => json(benchmarks!())

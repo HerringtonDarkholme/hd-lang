@@ -9,8 +9,6 @@ use hd_base::diag::{Code, DiagBuf, FixSafety, Severity};
 use hd_base::wire::Writer;
 use hd_base::{FileId, NotImplemented, Span, Stage};
 
-use crate::Output;
-
 /// One edit of a fix-it: bytes `start..end` of `file` become `text`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Edit {
@@ -116,31 +114,6 @@ pub fn for_input(diags: Vec<Diag>, file: &str) -> Vec<Diag> {
         .into_iter()
         .filter(|d| d.is_error() || d.file.as_deref() == Some(file))
         .collect()
-}
-
-/// The diagnostics of a compiler run, in content order. `as_written`
-/// replaces the file of a single-file program (`cli.diagnostic.file`).
-/// No migration edit is among their fix-its.
-#[must_use]
-pub fn from_output(out: &Output, as_written: Option<&str>) -> Vec<Diag> {
-    let mut found = out.reports.clone();
-    let Some(written) = as_written else {
-        return found;
-    };
-    let input = std::path::Path::new(written)
-        .file_name()
-        .and_then(|name| name.to_str());
-    let rename = |file: &mut String| {
-        if input == Some(file.as_str()) {
-            written.clone_into(file);
-        }
-    };
-    for d in &mut found {
-        d.file.iter_mut().for_each(rename);
-        (d.labels.iter_mut().filter_map(|l| l.file.as_mut())).for_each(rename);
-        (d.fixes.iter_mut().flat_map(|f| &mut f.edits)).for_each(|e| rename(&mut e.file));
-    }
-    found
 }
 
 /// The files that a run's diagnostics point into, and how the user reads the

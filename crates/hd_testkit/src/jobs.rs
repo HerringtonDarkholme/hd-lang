@@ -15,10 +15,6 @@ use crate::runner;
 
 #[derive(Serialize)]
 enum Job<'a> {
-    Sized {
-        shape: Shape,
-        n: usize,
-    },
     StdArchive {
         files: &'a [(&'a str, &'a str)],
         bundle: bool,
@@ -55,25 +51,6 @@ fn over<T: DeserializeOwned>(root: &Path, job: &Job<'_>) -> std::io::Result<T> {
     };
     let answer = runner::job::<Result<T, String>>(&CASES, job, ask);
     answer.flatten().map_err(Error::other)
-}
-
-/// The shapes of the programs of a chosen size, which
-/// `selfhost/src/testkit/programs.hd` describes.
-#[derive(Clone, Copy, Debug, Serialize)]
-pub enum Shape {
-    BoundDispatch,
-    ValueDispatch,
-    SmallFunctions,
-    GenericNest,
-}
-
-/// The program of `shape` and size `n`.
-///
-/// # Panics
-/// The compiler's stage fails.
-#[must_use]
-pub fn program(shape: Shape, n: usize) -> String {
-    sure(&Job::Sized { shape, n })
 }
 
 /// The bytes of a small std for a test, in the form that

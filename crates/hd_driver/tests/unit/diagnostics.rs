@@ -1,5 +1,5 @@
 use hd_base::diag::{Code, Severity};
-use hd_driver::diagnostics::{Diag, Edit, Files, Fix, Label, decode, encode, from_output};
+use hd_driver::diagnostics::{Diag, Edit, Files, Fix, Label, decode, encode};
 use hd_driver::testing::report_stop;
 
 mod tests {
@@ -74,7 +74,7 @@ mod tests {
     }
 
     #[test]
-    fn a_std_instance_invariant_keeps_its_file_in_single_file_diagnostics() {
+    fn a_std_instance_invariant_is_reported_in_its_own_file() {
         use hd_base::{FileId, Span};
         use hd_project::MemorySources;
         let mut sources = MemorySources::default();
@@ -107,7 +107,7 @@ mod tests {
         found.error(Code::named("type-mismatch"), user, "injected input finding");
         found.add_fix("edit", hd_base::diag::FixSafety::Exact, &[(user, "true")]);
         out.add(&found);
-        let reported = super::from_output(&out, Some("scratch/param.hd"));
+        let reported = &out.reports;
         let std = reported
             .iter()
             .find(|d| d.message.contains("invariant 24"))
@@ -120,7 +120,7 @@ mod tests {
             .iter()
             .find(|d| d.message == "injected input finding")
             .unwrap();
-        assert_eq!(input.file.as_deref(), Some("scratch/param.hd"));
-        assert_eq!(input.fixes[0].edits[0].file, "scratch/param.hd");
+        assert_eq!(input.file.as_deref(), Some("param.hd"));
+        assert_eq!(input.fixes[0].edits[0].file, "param.hd");
     }
 }

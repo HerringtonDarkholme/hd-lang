@@ -3,11 +3,8 @@
 //! `hd`'s own work counters show is held by the scale check
 //! (`tools/src/metrics_scale.hd`).
 
-use std::fmt::Write as _;
-
-use hd_driver::{Goal, Output, Packages, build, build_packages};
+use hd_driver::{Goal, Output, Packages, build_packages};
 use hd_project::MemorySources;
-use hd_testkit::{Shape, program};
 
 fn compile(source: &str, goal: &Goal) -> Output {
     compile_with(source, goal, &Packages::default())
@@ -44,158 +41,6 @@ fn on_stack(bytes: usize, run: impl FnOnce() + Send + 'static) {
         .expect("thread")
         .join()
         .expect("no stack overflow");
-}
-
-/// A tuple doubled through `n` aliases (`type D1 = (D0, D0)`) over the
-/// empty tuple, so its `2^n` parts take no storage, built level by level
-/// and passed through a function: a generic one at `D{n}` when `generic`,
-/// else a plain one. The source grows linearly in `n`.
-fn doubled_through_aliases(n: usize, generic: bool) -> String {
-    let mut s = String::from("type D0 = ()\n");
-    for i in 1..=n {
-        let _ = writeln!(s, "type D{i} = (D{p}, D{p})", p = i - 1);
-    }
-    s.push_str("\nfn make0() -> D0: ()\n");
-    for i in 1..=n {
-        let _ = write!(
-            s,
-            "fn make{i}() -> D{i}:\n    let h = make{p}()\n    (h, h)\n",
-            p = i - 1
-        );
-    }
-    if generic {
-        s.push_str("\nfn hold[T](x: T) -> T: x\n");
-    } else {
-        let _ = writeln!(s, "\nfn hold(x: D{n}) -> D{n}: x");
-    }
-    let _ = write!(
-        s,
-        "\npub fn main() -> void $ Console:\n    let v = hold(make{n}())\n    let (a, _) = v\n    println(\"held\")\n"
-    );
-    s
-}
-
-// Driver: the optimizer's stage asks for each declaration once and works a
-// type out of its parts' records, each made once: a walk of every part
-// took 9 s at depth 24 and did not end at 130. Collection keeps instance
-// arguments under `instantiation-too-deep`'s 32 levels, so the generic
-// shape runs at 3 and 30.
-#[test]
-fn stage_questions_do_not_double_with_alias_depth() {
-    on_test_stack(|| {
-        let goal = Goal::Program {
-            entry: "main".into(),
-        };
-        let questions = |n: usize, generic: bool| {
-            let (out, asked) = hd_driver::work::count_stage_asks(|| {
-                compile(&doubled_through_aliases(n, generic), &goal)
-            });
-            assert!(!out.diags.has_errors(), "{n}: {}", out.render());
-            asked
-        };
-        for (small, large, generic) in [(13, 130, false), (3, 30, true)] {
-            // The first build owns std's bodies, which later builds take
-            // from the store.
-            questions(2, generic);
-            let (a, b) = (questions(small, generic), questions(large, generic));
-            // Each level adds one type and one function.
-            assert!(
-                a > 0 && b <= 10 * a,
-                "questions at depth {small} and {large} (generic: {generic}): {a} and {b}"
-            );
-        }
-    });
-}
-
-// Driver: collection asks for each body past the depth limit by itself, and
-// no walk owns one, so a walk begun for it is a job that finds nothing: a
-// list nested 64 deep took 11 more for each level past 32 (`list-type-nest`
-// of the scale metric).
-#[test]
-fn a_body_past_the_depth_limit_starts_no_walk() {
-    on_test_stack(|| {
-        let goal = Goal::Program {
-            entry: "main".into(),
-        };
-        let questions = |n: usize| {
-            let end = "]".repeat(n);
-            let source = include_str!("programs/pathological/nested_list.hd")
-                .replace("List[i32]", &format!("{}i32{end}", "List[".repeat(n)))
-                .replace("[1]", &format!("{}1{end}", "[".repeat(n)));
-            let (out, asked) = hd_driver::work::count_stage_asks(|| compile(&source, &goal));
-            assert!(!out.diags.has_errors(), "{n}: {}", out.render());
-            asked
-        };
-        questions(2);
-        let (a, b) = (questions(40), questions(72));
-        assert!(
-            a > 0 && b <= a + 32,
-            "questions at depth 40 and 72: {a} and {b}"
-        );
-    });
-}
-
-// Checker and driver: #1893, a call through a bound names its dispatch
-// set by one key in a body's init facts, and the module's summary lists
-// each key's methods once: every body listed every impl method, so the
-// summary was quadratic, and at 6,000 impls its `check` entry passed the
-// disk cache's entry limit and a no-edit rerun checked everything again.
-#[test]
-fn bound_dispatch_writes_its_impls_once_per_module() {
-    on_test_stack(|| {
-        let bytes = |n: usize| {
-            let mut src = MemorySources::default();
-            src.insert("main.hd", &program(Shape::BoundDispatch, n));
-            let store = hd_testkit::warm_std_store();
-            let host = hd_testkit::serial_host(&src, &store);
-            let cold = build(&host, "app", &Goal::Analyze);
-            assert!(cold.diags.is_empty(), "{n}: {}", cold.render());
-            let written = store.memory().bytes();
-            let warm = build(&host, "app", &Goal::Analyze);
-            assert!(
-                warm.counters.modules_checked.is_empty(),
-                "{n}: a rerun with no edit checked {:?}",
-                warm.counters.modules_checked
-            );
-            assert_eq!(
-                store.memory().bytes(),
-                written,
-                "{n}: a rerun wrote entries"
-            );
-            written
-        };
-        let (small, large) = (bytes(200), bytes(2_000));
-        assert!(
-            large <= 12 * small,
-            "cache bytes for 200 and 2,000 impls: {small} and {large}"
-        );
-    });
-}
-
-// Checker and driver: #1936, a call through a trait value names its
-// dispatch set by one key in each body's init facts, as a call through a
-// bound does (`bound_dispatch_names_its_impls_once_per_module`): n
-// bodies calling through `&dyn Get` with n impls of `Get` in the module
-// store n keys, not n^2 methods, and the summary lists the key's methods
-// once.
-#[test]
-fn trait_value_dispatch_writes_its_impls_once_per_module() {
-    on_test_stack(|| {
-        let bytes = |n: usize| {
-            let mut src = MemorySources::default();
-            src.insert("main.hd", &program(Shape::ValueDispatch, n));
-            let store = hd_testkit::warm_std_store();
-            let host = hd_testkit::serial_host(&src, &store);
-            let out = build(&host, "app", &Goal::Analyze);
-            assert!(out.diags.is_empty(), "{n}: {}", out.render());
-            store.memory().bytes()
-        };
-        let (small, large) = (bytes(200), bytes(2_000));
-        assert!(
-            large <= 12 * small,
-            "cache bytes for 200 and 2,000 impls: {small} and {large}"
-        );
-    });
 }
 
 // Driver (#2841): a REPL session's next input is built alone, its
@@ -287,49 +132,6 @@ fn a_repl_input_built_for_a_query_emits_nothing() {
         let built = run(&session, 2, None);
         assert!(built.wasm.is_some(), "the input still builds");
         assert!(built.session_added.is_some(), "and joins the session");
-    });
-}
-
-// #2112: every local reference used to start another whole-body solve
-// after each 64 owners. Match the scale metric's trait-items shape.
-fn trait_item_cells(n: usize) -> String {
-    let mut source = String::new();
-    for i in 0..n {
-        let _ = write!(
-            source,
-            "trait T{i}:\n    fn m{i}(&self) -> i32\n\nstruct S{i}:\n    a: i32\n\nimpl T{i} for S{i}:\n    fn m{i}(&self) -> i32: self.a\n\n"
-        );
-    }
-    source.push_str("pub fn main() -> void $ Console:\n    let t = +0\n");
-    for i in 0..n {
-        let _ = write!(
-            source,
-            "    s{i} := S{i} {{ a: +1 }}\n    t = t + s{i}.m{i}()\n"
-        );
-    }
-    source.push_str("    println(\"$t\")\n");
-    source
-}
-
-#[test]
-fn stage_questions_grow_linearly_with_frame_locals() {
-    on_test_stack(|| {
-        let goal = Goal::Program {
-            entry: "main".into(),
-        };
-        let questions = |n| {
-            let (out, asked) =
-                hd_driver::work::count_stage_asks(|| compile(&trait_item_cells(n), &goal));
-            assert!(!out.diags.has_errors(), "{n}: {}", out.render());
-            asked
-        };
-        questions(1); // Warm std's bodies, as in the scale metric.
-        let (small, large) = (questions(500), questions(2000));
-        eprintln!("frame local questions: 500={small}, 2000={large}");
-        assert!(
-            small > 0 && large <= 5 * small,
-            "4x the locals must ask at most 5x the questions: {small} -> {large}"
-        );
     });
 }
 

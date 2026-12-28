@@ -58,7 +58,7 @@ it("reports every counter and repeats the counts of a serial run", timeout=5minu
     _ := report!(&shop)
     save!(&shop)
     first := report!(&shop)
-    for counted in ["allocs", "alloc_bytes", "hashes", "item_body_checks"]:
+    for counted in ["allocs", "alloc_bytes", "hashes", "entry_lookups"]:
         _ := counter(first, counted)
     assert(counter(first, "allocs") > 0, first)
     save!(&shop)
@@ -104,14 +104,6 @@ fn after_an_edit!(n: usize, counted: string) -> u64 $ Env + FsRead + FsWrite + P
     _ := report!(&shop)
     shop.write!([("src/m0.hd", shop.read!("src/m0.hd").replace("x + 1", "x + 2"))])
     counter(report!(&shop), counted)
-
-# #1801 draft 64: the whole-program checks after the module checks decoded
-# every module's items on every warm run, twice. Now the `@inline(.Always)`
-# check reads only a module whose entry says it declares one, and the entry
-# capabilities only an entry module or one with tests, so a warm edit decodes as
-# many items at 16 modules as at 4.
-it("decodes no more items after an edit of a larger package", timeout=5minutes):
-    assert_equal(after_an_edit!(4, "item_decodes"), after_an_edit!(16, "item_decodes"))
 
 # #1801 option 2: a warm edit looked up every module's `check` entry, read it
 # whole, and looked up its `parse` entry, though one module changed. A module

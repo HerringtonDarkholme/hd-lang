@@ -159,7 +159,7 @@ fn sources_hash(sources: &dyn SourceSet, leaf: Option<&str>) -> Hash128 {
 
 pub use hd_base::Stage;
 pub use positions::{PositionPool, Positions};
-pub use report::{Counters, InlineWork};
+pub use report::Counters;
 pub use session::Session;
 use session::{InputEntries, ReplInputs};
 

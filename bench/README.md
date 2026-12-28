@@ -145,8 +145,7 @@ and its focused driver test execute both loop variants. The extra owner adds
 CI also compiles only the study and runtime benchmarks and counts static
 emitted sites by reason, including std and generated runtime bodies. This
 counts the places where a module contains ownership work, independently of
-how often a benchmark executes them. The Rust corpus reader's `bench`
-selection reads no conformance, stage, example or guide files.
+how often a benchmark executes them.
 
 ```sh
 bash scripts/hd-tools.sh conservative-sites

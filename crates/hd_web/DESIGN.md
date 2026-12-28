@@ -107,7 +107,7 @@ interface CompileResult {
   download can be retried; a successful instance is reused.
 - `hd_project::Root::of` maps `src/`, `tests/` and `tasks/` paths, so
   playground paths pass through unchanged.
-- Diagnostics use `hd_driver::diagnostics::from_output`, the shape the
+- Diagnostics use `hd_driver::Output::reports`, the shape the
   CLI's JSON output uses, with end positions.
 - `MemoryStore` never evicts, and no host writes its entries back.
   So the session drains the new-entry list after each call and drops the
