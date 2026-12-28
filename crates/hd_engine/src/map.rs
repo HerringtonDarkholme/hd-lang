@@ -28,7 +28,10 @@ impl Map {
         let flags = MapFlags::PRIVATE | MapFlags::NORESERVE;
         // SAFETY: a new mapping at a free place.
         let first = unsafe { mmap_anonymous(null_mut(), length, ProtFlags::empty(), flags)? };
-        Ok(Map { first: first.cast(), length })
+        Ok(Map {
+            first: first.cast(),
+            length,
+        })
     }
 
     pub fn first(&self) -> *mut u8 {
@@ -59,14 +62,24 @@ impl Map {
     /// Puts `length` bytes of a file at `from`, shared with whoever else maps
     /// them.
     pub fn share(&self, from: usize, length: usize, file: BorrowedFd<'_>) -> Result<()> {
-        assert!(from.is_multiple_of(PAGE) && from + length <= self.length, "a range past the mapping");
+        assert!(
+            from.is_multiple_of(PAGE) && from + length <= self.length,
+            "a range past the mapping"
+        );
         if length == 0 {
             return Ok(());
         }
         let access = ProtFlags::READ | ProtFlags::WRITE;
         // SAFETY: it replaces pages of this mapping alone.
         unsafe {
-            mmap(self.first.add(from).cast(), length, access, MapFlags::SHARED | MapFlags::FIXED, file, 0)?;
+            mmap(
+                self.first.add(from).cast(),
+                length,
+                access,
+                MapFlags::SHARED | MapFlags::FIXED,
+                file,
+                0,
+            )?;
         }
         Ok(())
     }
@@ -74,8 +87,20 @@ impl Map {
     /// A file's `length` bytes, to read.
     pub fn file(file: BorrowedFd<'_>, length: usize) -> Result<Map> {
         // SAFETY: a new mapping at a free place.
-        let first = unsafe { mmap(null_mut(), length, ProtFlags::READ, MapFlags::PRIVATE, file, 0)? };
-        Ok(Map { first: first.cast(), length })
+        let first = unsafe {
+            mmap(
+                null_mut(),
+                length,
+                ProtFlags::READ,
+                MapFlags::PRIVATE,
+                file,
+                0,
+            )?
+        };
+        Ok(Map {
+            first: first.cast(),
+            length: length.next_multiple_of(PAGE),
+        })
     }
 }
 

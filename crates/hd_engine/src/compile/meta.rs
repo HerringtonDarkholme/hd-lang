@@ -124,7 +124,12 @@ fn memory(ty: &wasmparser::MemoryType) -> Result<MemoryType> {
     if ty.page_size_log2.is_some_and(|log| log != 16) {
         return Err(bad("a memory has pages of another size"));
     }
-    Ok(MemoryType::of(ty.initial, ty.maximum, ty.memory64, ty.shared))
+    Ok(MemoryType::of(
+        ty.initial,
+        ty.maximum,
+        ty.memory64,
+        ty.shared,
+    ))
 }
 
 fn table(ty: &wasmparser::TableType) -> Result<TableType> {
@@ -153,7 +158,8 @@ impl Meta {
                             let of = |types: &[wasmparser::ValType]| {
                                 types.iter().map(|ty| value(*ty)).collect::<Result<_>>()
                             };
-                            m.types.push(FuncType::of(of(ty.params())?, of(ty.results())?));
+                            m.types
+                                .push(FuncType::of(of(ty.params())?, of(ty.results())?));
                         }
                     }
                 }
@@ -270,27 +276,6 @@ impl Meta {
             Extern::Memory(k) => ExternType::Memory(self.memories[k as usize].clone()),
             Extern::Global(g) => ExternType::Global(self.globals[g as usize].clone()),
         }
-    }
-
-    /// The value of a global that never changes and needs no instance.
-    pub fn fixed(&self, global: u32) -> Option<Step> {
-        let own = (global as usize).checked_sub(self.imported_globals as usize)?;
-        if self.globals[global as usize].mutable() {
-            return None;
-        }
-        match self.starts[own][..] {
-            [step @ (Step::I32(_) | Step::I64(_) | Step::F32(_) | Step::F64(_))] => Some(step),
-            _ => None,
-        }
-    }
-
-    /// The length of a table that keeps it: nothing outside the module can
-    /// make it grow, and no translated instruction does.
-    pub fn fixed_table(&self, table: u32) -> Option<u32> {
-        let ty = &self.tables[table as usize];
-        let exported = self.exports.iter().any(|(_, place)| *place == Extern::Table(table));
-        let fixed = table >= self.imported_tables && !exported || ty.maximum() == Some(ty.minimum());
-        fixed.then_some(ty.minimum()).and_then(|length| i32::try_from(length).ok()).map(i32::cast_unsigned)
     }
 
     /// The first type equal to `ty`.

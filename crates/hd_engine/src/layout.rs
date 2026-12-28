@@ -36,6 +36,8 @@ pub const HOST_CALL: i64 = STORE + 8;
 /// The address of the engine's epoch, and the epoch at which code stops.
 pub const EPOCH: i64 = STORE + 16;
 pub const DEADLINE: i64 = STORE + 24;
+/// How many instructions code that counts them ran.
+pub const RAN: i64 = STORE + 32;
 /// The addresses of C's `memmove` and `memset`, which code calls on its own
 /// stack.
 pub const COPY: i64 = STORE + 64;
@@ -102,7 +104,13 @@ impl Layout {
         let tables = memories + meta.memories.len();
         let functions = tables + meta.tables.len();
         let count = functions + meta.imported_funcs as usize + 1;
-        (places.len() == count).then_some(Layout { places, memories, tables, functions, end })
+        (places.len() == count).then_some(Layout {
+            places,
+            memories,
+            tables,
+            functions,
+            end,
+        })
     }
 
     /// Of a global's value, or its address if it is an import.
@@ -158,7 +166,8 @@ pub fn end(meta: &Meta) -> Option<i64> {
         _ => false,
     });
     // At most 16 bytes for each place.
-    let places = meta.globals.len() + meta.memories.len() + meta.tables.len() + meta.imported_funcs as usize;
+    let places =
+        meta.globals.len() + meta.memories.len() + meta.tables.len() + meta.imported_funcs as usize;
     let size = 16 * i64::try_from(places + 2).ok()?;
     if !beside {
         if -size >= STORE_END {
@@ -168,5 +177,5 @@ pub fn end(meta: &Meta) -> Option<i64> {
     }
     let end = NEXT.fetch_sub(size, Ordering::Relaxed);
     // The heap's guard must stay large enough to be one.
-    (end - size > -(BELOW as i64) / 2).then_some(end)
+    (end - size > -BELOW.cast_signed() as i64 / 2).then_some(end)
 }

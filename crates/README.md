@@ -20,6 +20,7 @@ in each crate's `Cargo.toml`.
 | `hd_cache` | Cache keys, entry framing, memory and disk stores | [Cache](hd_cache/DESIGN.md#5-cache) |
 | `hd_run` | Engine-neutral program loading and run outcomes | [Runtime](hd_run_wasmtime/DESIGN.md#16-runtime), [execution engines](../docs/compiler/engines-and-test-runner.md#18-execution-engines-and-tiers) |
 | `hd_run_wasmtime` | The wasmtime engine and its host providers | [Runtime and host interface](hd_run_wasmtime/DESIGN.md) |
+| `hd_engine` | hd's own engine for Wasm modules: machine code by the vendored QBE, and the runtime that runs it, behind Wasmtime's API | [hd's Own Engine](#hds-own-engine) |
 | `hd_driver` | The threads, bytes and store of a run, and what it reads of each stage's output: an interface's index (`iface`), typed bodies (`tir`), the pipelines (`opt`), the module (`wasm`) and the threads (`sched`) | [Pipeline and task graph](../docs/compiler/design-overview.md#1-overview), [resolution](../docs/compiler/resolution.md), [TIR](../docs/compiler/tir.md#41311-the-typed-ir-tir), [optimizer](../docs/compiler/optimizer.md), [Wasm](../docs/compiler/wasm.md#23-linear-memory-layout), [scheduler](../docs/compiler/scheduler.md) |
 | `hd_web` | Playground compile session over an in-memory store | [Playground on Wasm](hd_web/DESIGN.md) |
 | `hd_wat` | The playground's lazily loaded WAT printer; independent of the compiler | [Playground on Wasm](hd_web/DESIGN.md) |
@@ -105,6 +106,36 @@ cargo test --workspace --all-features      # everything, as CI runs it
 cargo test --features wasmtime             # default members plus wasmtime
 cargo test -p hd_run_wasmtime              # the wasmtime crate alone
 HD_CONFORMANCE_ENGINE=wasmtime cargo test --features wasmtime -p hd_driver --test conformance
+```
+
+## hd's Own Engine
+
+`hd_engine` runs a Wasm module as Wasmtime does, but QBE
+([`vendor/qbe`](../vendor/qbe/README.md)) makes the machine code (#3384). It
+runs on x86-64 Linux so far, on a CPU with SSE4.2, `popcnt`, `lzcnt` and
+`tzcnt`. No `hd` that a user gets has it.
+
+1. The compiler stage `qbe` (`selfhost/src/qbe`), written in hd, translates the
+   module to QBE's input: words, which QBE takes without reading any text. The
+   stage runs on the engine itself. `target/stages/qbe.files` has what it
+   answers for its own module, so nothing else is needed to start it.
+2. QBE compiles each part of about 24 KB of the module's functions on a thread
+   of its own, and `hd_engine/src/compile` checks the module and links the parts.
+3. The rest of `hd_engine` is what running needs: memories, tables, traps,
+   calls both ways, epochs, counts of what ran, stack traces and profiles.
+
+It has the part of Wasmtime's API that `hd_run_wasmtime` uses, under the same
+names. `scripts/own-engine.sh` runs cargo with it in the place of the
+`wasmtime` package, so programs, tests and the compiler's own stages all run
+on it, in the same crates and with the same options.
+
+```sh
+scripts/own-engine.sh build -p hd_command --features wasmtime
+./target/debug/hd --engine wasmtime examples/contracts.hd
+HD_CONFORMANCE_ENGINE=wasmtime HD_CONFORMANCE_ONLY=std/simd \
+  scripts/own-engine.sh test --features wasmtime -p hd_driver --test conformance
+scripts/own-engine.sh test -p hd_run_wasmtime
+cargo test -p hd_engine                    # each instruction against Node
 ```
 
 ## Publishing

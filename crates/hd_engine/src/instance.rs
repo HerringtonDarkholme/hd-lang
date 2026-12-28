@@ -8,7 +8,9 @@ use crate::code::Module;
 use crate::compile::meta::{self, Constant, Step};
 use crate::layout::is_beside;
 use crate::memory::{Heap, SharedMemory, WASM_PAGE};
-use crate::store::{AsContext, AsContextMut, Core, GlobalData, Inner, InstanceData, Link, TableData};
+use crate::store::{
+    AsContext, AsContextMut, Core, GlobalData, Inner, InstanceData, Link, TableData,
+};
 use crate::types::{GlobalType, MemoryType, Ref, TableType, Val, ValType};
 use crate::{Error, Func, Result, Trap, TypedFunc, WasmParams, WasmResults};
 
@@ -97,17 +99,24 @@ impl std::fmt::Display for MemoryAccessError {
 impl std::error::Error for MemoryAccessError {}
 
 impl Memory {
+    #[expect(clippy::needless_pass_by_value, reason = "Wasmtime's")]
     pub fn new(mut store: impl AsContextMut, ty: MemoryType) -> Result<Memory> {
         let core = &mut store.as_context_mut().0.core;
         if ty.is_shared() {
             return Err(Error::msg("a shared memory is a `SharedMemory`"));
         }
         let heap = core.add_heap(Heap::new(&ty)?)?;
-        Ok(Memory { store: core.id, heap })
+        Ok(Memory {
+            store: core.id,
+            heap,
+        })
     }
 
     fn heap(self, core: &Core) -> &Heap {
-        assert_eq!(self.store, core.id, "a memory was used with another store than its own");
+        assert_eq!(
+            self.store, core.id,
+            "a memory was used with another store than its own"
+        );
         &core.heaps[self.heap as usize]
     }
 
@@ -120,7 +129,10 @@ impl Memory {
         self.heap(&store.into().0.core).bytes()
     }
 
-    pub fn data_mut<'a, T: 'static>(&self, store: impl Into<crate::StoreContextMut<'a, T>>) -> &'a mut [u8] {
+    pub fn data_mut<'a, T: 'static>(
+        &self,
+        store: impl Into<crate::StoreContextMut<'a, T>>,
+    ) -> &'a mut [u8] {
         self.heap(&store.into().0.core).bytes_mut()
     }
 
@@ -140,19 +152,31 @@ impl Memory {
     /// Adds pages, and says how many there were.
     pub fn grow(&self, mut store: impl AsContextMut, pages: u64) -> Result<u64> {
         let heap = self.heap(&store.as_context_mut().0.core);
-        heap.grow(pages).ok_or_else(|| Error::msg("failed to grow memory"))
+        heap.grow(pages)
+            .ok_or_else(|| Error::msg("failed to grow memory"))
     }
 
-    pub fn read(&self, store: impl AsContext, at: usize, to: &mut [u8]) -> Result<(), MemoryAccessError> {
+    pub fn read(
+        &self,
+        store: impl AsContext,
+        at: usize,
+        to: &mut [u8],
+    ) -> Result<(), MemoryAccessError> {
         let bytes = self.heap(&store.as_context().0.core).bytes();
         let from = at.checked_add(to.len()).and_then(|end| bytes.get(at..end));
         to.copy_from_slice(from.ok_or(MemoryAccessError(()))?);
         Ok(())
     }
 
-    pub fn write(&self, mut store: impl AsContextMut, at: usize, from: &[u8]) -> Result<(), MemoryAccessError> {
+    pub fn write(
+        &self,
+        mut store: impl AsContextMut,
+        at: usize,
+        from: &[u8],
+    ) -> Result<(), MemoryAccessError> {
         let heap = self.heap(&store.as_context_mut().0.core);
-        heap.write(at as u64, from).map_err(|_| MemoryAccessError(()))
+        heap.write(at as u64, from)
+            .map_err(|_| MemoryAccessError(()))
     }
 }
 
@@ -187,7 +211,6 @@ unsafe fn read(ty: ValType, place: *const u8) -> u128 {
 unsafe fn write(value: &Val, place: *mut u8) {
     let raw = value.raw();
     // SAFETY: the caller's promise.
-    #[allow(clippy::cast_possible_truncation, reason = "a smaller type's bits are the low ones")]
     unsafe {
         match value.ty() {
             ValType::I32 | ValType::F32 => place.cast::<u32>().write(raw as u32),
@@ -205,18 +228,27 @@ impl Global {
         let core = &mut store.as_context_mut().0.core;
         core.globals.push((ty, Box::new(value.raw())));
         let index = u32::try_from(core.globals.len() - 1)?;
-        Ok(Global { store: core.id, place: GlobalPlace::Host(index) })
+        Ok(Global {
+            store: core.id,
+            place: GlobalPlace::Host(index),
+        })
     }
 
     fn data(self, core: &Core) -> GlobalData {
-        assert_eq!(self.store, core.id, "a global was used with another store than its own");
+        assert_eq!(
+            self.store, core.id,
+            "a global was used with another store than its own"
+        );
         match self.place {
             GlobalPlace::Own { instance, global } => {
                 core.instances[instance as usize].globals[global as usize].clone()
             }
             GlobalPlace::Host(index) => {
                 let (ty, value) = &core.globals[index as usize];
-                GlobalData { ty: ty.clone(), place: std::ptr::from_ref(&**value).cast_mut().cast() }
+                GlobalData {
+                    ty: ty.clone(),
+                    place: std::ptr::from_ref(&**value).cast_mut().cast(),
+                }
             }
         }
     }
@@ -252,11 +284,15 @@ pub struct Table {
 
 impl Table {
     pub fn ty(&self, store: impl AsContext) -> TableType {
-        store.as_context().0.core.tables[self.table as usize].ty.clone()
+        store.as_context().0.core.tables[self.table as usize]
+            .ty
+            .clone()
     }
 
     pub fn size(&self, store: impl AsContext) -> u64 {
-        store.as_context().0.core.tables[self.table as usize].length.into()
+        store.as_context().0.core.tables[self.table as usize]
+            .length
+            .into()
     }
 
     /// Adds `count` entries of `value`, and says how many there were.
@@ -270,7 +306,8 @@ impl Table {
         };
         let old = core.tables[self.table as usize].grow(count, entry);
         core.show_table(self.table);
-        old.map(Into::into).ok_or_else(|| Error::msg("failed to grow table"))
+        old.map(Into::into)
+            .ok_or_else(|| Error::msg("failed to grow table"))
     }
 }
 
@@ -298,7 +335,10 @@ impl<T: 'static> Clone for Given<T> {
 
 impl Instance {
     fn data(self, core: &Core) -> &InstanceData {
-        assert_eq!(self.store, core.id, "an instance was used with another store than its own");
+        assert_eq!(
+            self.store, core.id,
+            "an instance was used with another store than its own"
+        );
         &core.instances[self.index as usize]
     }
 
@@ -308,9 +348,18 @@ impl Instance {
         match place {
             meta::Extern::Func(func) => match data.funcs.get(func as usize) {
                 Some(import) => Extern::Func(*import),
-                None => Extern::Func(Func { store, place: Place::Code { instance: self.index, func } }),
+                None => Extern::Func(Func {
+                    store,
+                    place: Place::Code {
+                        instance: self.index,
+                        func,
+                    },
+                }),
             },
-            meta::Extern::Table(table) => Extern::Table(Table { store, table: data.tables[table as usize] }),
+            meta::Extern::Table(table) => Extern::Table(Table {
+                store,
+                table: data.tables[table as usize],
+            }),
             meta::Extern::Memory(memory) => {
                 let heap = data.memories[memory as usize];
                 match &core.heaps[heap as usize].shared {
@@ -318,10 +367,20 @@ impl Instance {
                     None => Extern::Memory(Memory { store, heap }),
                 }
             }
-            meta::Extern::Global(global) => {
-                Extern::Global(Global { store, place: GlobalPlace::Own { instance: self.index, global } })
-            }
+            meta::Extern::Global(global) => Extern::Global(Global {
+                store,
+                place: GlobalPlace::Own {
+                    instance: self.index,
+                    global,
+                },
+            }),
         }
+    }
+
+    /// An instance of `module` with `imports` in their order.
+    pub fn new(store: impl AsContextMut, module: &Module, imports: &[Extern]) -> Result<Instance> {
+        let given = imports.iter().cloned().map(Given::Extern).collect();
+        crate::InstancePre::of(module, given)?.instantiate(store)
     }
 
     pub fn get_export(&self, mut store: impl AsContextMut, name: &str) -> Option<Extern> {
@@ -337,7 +396,10 @@ impl Instance {
         let core: &'a Core = &store.into().0.core;
         let exports = &self.data(core).module.0.meta.exports;
         let instance = *self;
-        exports.iter().map(move |(name, place)| Export { name, value: instance.export(core, *place) })
+        exports.iter().map(move |(name, place)| Export {
+            name,
+            value: instance.export(core, *place),
+        })
     }
 
     pub fn get_func(&self, store: impl AsContextMut, name: &str) -> Option<Func> {
@@ -366,7 +428,8 @@ impl Instance {
         name: &str,
     ) -> Result<TypedFunc<Params, Results>> {
         let func = self.get_func(store.as_context_mut(), name);
-        let func = func.ok_or_else(|| Error::msg(format!("failed to find function export `{name}`")))?;
+        let func =
+            func.ok_or_else(|| Error::msg(format!("failed to find function export `{name}`")))?;
         func.typed(store.as_context_mut())
     }
 
@@ -381,8 +444,11 @@ impl Instance {
         let core = &mut store.core;
         let index = u32::try_from(core.instances.len())?;
         for (import, given) in inner.meta.imports.iter().zip(given) {
-            check(core, inner.meta.extern_type(import.ty), given).map_err(|error| {
-                error.context(format!("incompatible import type for `{}::{}`", import.module, import.name))
+            check(core, &inner.meta.extern_type(import.ty), given).map_err(|error| {
+                error.context(format!(
+                    "incompatible import type for `{}::{}`",
+                    import.module, import.name
+                ))
             })?;
         }
 
@@ -417,14 +483,24 @@ impl Instance {
         };
         let layout = &inner.layout;
         let taken = core.instances.iter().any(|other| {
-            other.heap == heap && other.module.0.layout.start() < layout.end && layout.start() < other.module.0.layout.end
+            other.heap == heap
+                && other.module.0.layout.start() < layout.end
+                && layout.start() < other.module.0.layout.end
         });
-        if taken || memories.first().is_some_and(|heap| core.heaps[*heap as usize].address().is_null()) {
+        if taken
+            || memories
+                .first()
+                .is_some_and(|heap| core.heaps[*heap as usize].address().is_null())
+        {
             // Code has its part's place in it, so one module's code serves one
             // instance on a memory.
             return Err(Error::msg("a second instance of a module on one memory"));
         }
-        debug_assert!(is_beside(layout.end) || layout.end == 0 || !core.instances.iter().any(|i| i.heap == heap));
+        debug_assert!(
+            is_beside(layout.end)
+                || layout.end == 0
+                || !core.instances.iter().any(|i| i.heap == heap)
+        );
         core.heaps[heap as usize].open(layout.start(), layout.end)?;
         core.heaps[heap as usize].set(layout.start(), index.into());
         for (k, memory) in memories.iter().enumerate() {
@@ -445,12 +521,18 @@ impl Instance {
             funcs,
             dropped: vec![false; inner.meta.data.len()],
         });
-        let instance = Instance { store: core.id, index };
+        let instance = Instance {
+            store: core.id,
+            index,
+        };
         for table in core.instances[index as usize].tables.clone() {
             core.show_table(table);
         }
         instance.fill(core, module, given)?;
-        let start = inner.meta.start.map(|func| instance.export(core, meta::Extern::Func(func)));
+        let start = inner
+            .meta
+            .start
+            .map(|func| instance.export(core, meta::Extern::Func(func)));
         Ok((instance, start.and_then(Extern::into_func)))
     }
 
@@ -465,7 +547,9 @@ impl Instance {
         let own = inner.meta.imported_globals as usize;
         for (k, ty) in inner.meta.globals.iter().enumerate() {
             let heap = core.instances[at].heap as usize;
-            let place = core.heaps[heap].address().wrapping_offset(inner.layout.global(k) as isize);
+            let place = core.heaps[heap]
+                .address()
+                .wrapping_offset(inner.layout.global(k) as isize);
             let data = if let Some(global) = imported.next().filter(|_| k < own) {
                 let data = global.data(core);
                 // SAFETY: the instance's part is open, and holds an address
@@ -476,7 +560,10 @@ impl Instance {
                 let value = self.value(core, &inner.meta.starts[k - own])?;
                 // SAFETY: as above, and a value for one of its own.
                 unsafe { write(&value, place) };
-                GlobalData { ty: ty.clone(), place }
+                GlobalData {
+                    ty: ty.clone(),
+                    place,
+                }
             };
             core.instances[at].globals.push(data);
         }
@@ -490,7 +577,6 @@ impl Instance {
             if end > u64::from(core.tables[table].length) {
                 return Err(Trap::TableOutOfBounds.into());
             }
-            #[allow(clippy::cast_possible_truncation, reason = "below a table's length")]
             for (k, item) in (offset as u32..).zip(&element.items) {
                 let entry = core.entry_of(self.index, *item);
                 core.tables[table].set(k, entry)?;
@@ -572,7 +658,10 @@ fn link<T: 'static>(
         funcs.push(func);
         let host = match func.place {
             Place::Host(host) => Arc::clone(&store.hosts[host as usize]),
-            Place::Code { instance, func: other } => {
+            Place::Code {
+                instance,
+                func: other,
+            } => {
                 let place = module.0.layout.function(own as usize);
                 if store.core.instances[instance as usize].heap == heap {
                     let code = store.core.code_of(instance, other);
@@ -580,26 +669,36 @@ fn link<T: 'static>(
                     continue;
                 }
                 // Its code wants its own heap's address.
-                Arc::new(HostFunc { ty: func.type_in(store), run: Run::Other(func) })
+                Arc::new(HostFunc {
+                    ty: func.type_in(store),
+                    run: Run::Other(func),
+                })
             }
         };
         let place = module.0.layout.function(own as usize);
         let heap = &store.core.heaps[heap as usize];
         heap.set(place, module.0.function(own) as u64);
         heap.set(place + 8, store.links.len() as u64);
-        store.links.push(Link { func: host, instance: index });
+        store.links.push(Link {
+            func: host,
+            instance: index,
+        });
     }
     Ok(funcs)
 }
 
 /// Whether an import takes what it is given.
-fn check<T: 'static>(core: &Core, wants: crate::ExternType, given: &Given<T>) -> Result<()> {
+fn check<T: 'static>(core: &Core, wants: &crate::ExternType, given: &Given<T>) -> Result<()> {
     use crate::ExternType as Ty;
     let room = |minimum: u64, maximum: Option<u64>, has: u64, most: Option<u64>| {
         has >= minimum && maximum.is_none_or(|maximum| most.is_some_and(|most| most <= maximum))
     };
     let store = |id: u64| {
-        if id == core.id { Ok(()) } else { Err(Error::msg("it is of another store")) }
+        if id == core.id {
+            Ok(())
+        } else {
+            Err(Error::msg("it is of another store"))
+        }
     };
     let fits = match (&wants, given) {
         // What it is a type of is checked once a function of a host is one of
@@ -609,7 +708,11 @@ fn check<T: 'static>(core: &Core, wants: crate::ExternType, given: &Given<T>) ->
             store(func.store)?;
             match func.place {
                 Place::Code { instance, func } => {
-                    ty == core.instances[instance as usize].module.0.meta.signature(func)
+                    ty == core.instances[instance as usize]
+                        .module
+                        .0
+                        .meta
+                        .signature(func)
                 }
                 Place::Host(_) => true,
             }
@@ -621,7 +724,12 @@ fn check<T: 'static>(core: &Core, wants: crate::ExternType, given: &Given<T>) ->
         (Ty::Table(ty), Given::Extern(Extern::Table(table))) => {
             store(table.store)?;
             let data = &core.tables[table.table as usize];
-            room(ty.minimum(), ty.maximum(), data.length.into(), data.ty.maximum())
+            room(
+                ty.minimum(),
+                ty.maximum(),
+                data.length.into(),
+                data.ty.maximum(),
+            )
         }
         (Ty::Memory(ty), Given::Extern(Extern::Memory(memory))) => {
             store(memory.store)?;
@@ -639,5 +747,9 @@ fn check<T: 'static>(core: &Core, wants: crate::ExternType, given: &Given<T>) ->
         }
         _ => false,
     };
-    if fits { Ok(()) } else { Err(Error::msg(format!("expected {wants:?}"))) }
+    if fits {
+        Ok(())
+    } else {
+        Err(Error::msg(format!("expected {wants:?}")))
+    }
 }

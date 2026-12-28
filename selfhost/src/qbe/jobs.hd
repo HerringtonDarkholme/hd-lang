@@ -1,8 +1,8 @@
 ## What the engine asks of the translation, as bytes. The first job is the
 ## module, and those after it are about it. Each starts with a letter:
 ##
-## `m`: the module. Then come whether loops look if they should stop, a byte of
-## 0 or 1; where its part of the heap ends, eight bytes; and the module, which
+## `m`: the module. Then come a byte, 1 if loops look whether they should stop,
+## plus 2 if code counts its instructions; where its part of the heap ends, eight bytes; and the module, which
 ## may leave out its code. Column 1 is where its part has what
 ## (`pkg.qbe.layout.Layout`), each a word of 32 bits and signed: the globals,
 ## the memories, the tables, the imported functions, and the start.
@@ -34,11 +34,12 @@ pub struct Open:
 pub fn open(job: List[u8]) -> Open:
     let mut r = bytes_of(job)
     r.at = 1
-    epochs := r.u8() == 1
+    choices := r.u8()
+    let (epochs, counts) = (choices & 1 != 0, choices & 2 != 0)
     end := i64(r.fixed(8))
     module := read_module(&mut r)
     layout := layout_of(&module, end)
-    Open { f: new_func(box(Env { module, layout, epochs })) }
+    Open { f: new_func(box(Env { module, layout, epochs, counts })) }
 
 impl Open:
     ## The answer to the first job.

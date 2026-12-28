@@ -5,6 +5,8 @@
 //! Prior art: Wasmtime's `differential` fuzz targets compare single
 //! instructions between engines the same way.
 
+#![cfg(all(target_arch = "x86_64", target_os = "linux"))]
+
 use std::path::Path;
 use std::process::Command;
 
@@ -73,6 +75,10 @@ fn cases() -> Vec<(String, Body, Option<ValType>)> {
         for instruction in list {
             let name = format!("{instruction:?}");
             let float = matches!(result, F32 | F64).then_some(result);
+            let mut unused = one(types, instruction.clone(), result);
+            unused.truncate(unused.len() - 1);
+            unused.extend([I::Drop, I::Drop]);
+            out.push((format!("{name}, unused"), unused, None));
             out.push((name, one(types, instruction, result), float));
         }
     };
@@ -337,7 +343,21 @@ fn cases() -> Vec<(String, Body, Option<ValType>)> {
             None,
         ));
     }
+    // Most operands are past the end.
+    for load in [
+        I::I32Load(at(0, 0)),
+        I::I64Load8U(at(7, 0)),
+        I::F64Load(at(0, 1)),
+        I::V128Load(at(0, 0)),
+        I::V128Load8x8S(at(0, 0)),
+        I::V128Load32Splat(at(0, 0)),
+    ] {
+        let name = format!("{load:?}, unused");
+        let address = [I::I32Const(0), self::load(I32, OPERANDS)];
+        out.push((name, [&address[..], &[load, I::Drop]].concat(), None));
+    }
     out.extend(shapes());
+    out.extend(atomics());
     out
 }
 
@@ -475,6 +495,24 @@ fn shapes() -> Vec<(String, Body, Option<ValType>)> {
     ]);
     branches.push(I::I64Store(result()));
     out.push(("br_if with a value", branches));
+    // The low half of 64 bits decides, not all of them.
+    for change in [I::I64And, I::I64Or, I::I64Xor, I::I64Add, I::I64Sub] {
+        let low = [
+            value(0),
+            load(I64, OPERANDS),
+            value(0),
+            load(I64, OPERANDS + 16),
+            change,
+        ];
+        let mut chosen = vec![value(0), value(3), value(4)];
+        chosen.extend(low.clone());
+        chosen.extend([I::I32WrapI64, I::Select, I::I32Store(result())]);
+        out.push(("select by a low half", chosen));
+        let mut branch = low.to_vec();
+        branch.extend([I::I32WrapI64, I::If(BlockType::Empty), value(0), value(5)]);
+        branch.extend([I::I32Store(result()), I::End]);
+        out.push(("if by a low half", branch));
+    }
     let mut table = vec![
         value(0),
         I::Block(BlockType::Empty),
@@ -548,6 +586,81 @@ fn shapes() -> Vec<(String, Body, Option<ValType>)> {
     out.into_iter()
         .map(|(name, body)| (name.to_owned(), body, None))
         .collect()
+}
+
+/// The atomic operations, on an address that the operand gives: it's not a
+/// multiple of the size in most rows, which traps.
+fn atomics() -> Vec<(String, Body, Option<ValType>)> {
+    use Instruction as I;
+    use ValType::{I32, I64};
+    let at_log = |make: fn(MemArg) -> Instruction<'static>, align| {
+        make(MemArg {
+            offset: 0,
+            align,
+            memory_index: 0,
+        })
+    };
+    macro_rules! each {
+        ($ty:expr, $($log:literal: $load:ident $store:ident $($change:ident)*, $exchange:ident;)*) => {
+            [$(($ty, at_log(I::$load, $log), at_log(I::$store, $log),
+                vec![$(at_log(I::$change, $log)),*], at_log(I::$exchange, $log))),*]
+        };
+    }
+    let words = each!(I32,
+        0: I32AtomicLoad8U I32AtomicStore8 I32AtomicRmw8AddU I32AtomicRmw8SubU I32AtomicRmw8AndU
+            I32AtomicRmw8OrU I32AtomicRmw8XorU I32AtomicRmw8XchgU, I32AtomicRmw8CmpxchgU;
+        1: I32AtomicLoad16U I32AtomicStore16 I32AtomicRmw16AddU I32AtomicRmw16SubU I32AtomicRmw16AndU
+            I32AtomicRmw16OrU I32AtomicRmw16XorU I32AtomicRmw16XchgU, I32AtomicRmw16CmpxchgU;
+        2: I32AtomicLoad I32AtomicStore I32AtomicRmwAdd I32AtomicRmwSub I32AtomicRmwAnd
+            I32AtomicRmwOr I32AtomicRmwXor I32AtomicRmwXchg, I32AtomicRmwCmpxchg;
+    );
+    let longs = each!(I64,
+        0: I64AtomicLoad8U I64AtomicStore8 I64AtomicRmw8AddU I64AtomicRmw8SubU I64AtomicRmw8AndU
+            I64AtomicRmw8OrU I64AtomicRmw8XorU I64AtomicRmw8XchgU, I64AtomicRmw8CmpxchgU;
+        1: I64AtomicLoad16U I64AtomicStore16 I64AtomicRmw16AddU I64AtomicRmw16SubU I64AtomicRmw16AndU
+            I64AtomicRmw16OrU I64AtomicRmw16XorU I64AtomicRmw16XchgU, I64AtomicRmw16CmpxchgU;
+        2: I64AtomicLoad32U I64AtomicStore32 I64AtomicRmw32AddU I64AtomicRmw32SubU I64AtomicRmw32AndU
+            I64AtomicRmw32OrU I64AtomicRmw32XorU I64AtomicRmw32XchgU, I64AtomicRmw32CmpxchgU;
+        3: I64AtomicLoad I64AtomicStore I64AtomicRmwAdd I64AtomicRmwSub I64AtomicRmwAnd
+            I64AtomicRmwOr I64AtomicRmwXor I64AtomicRmwXchg, I64AtomicRmwCmpxchg;
+    );
+    let mut out = Vec::new();
+    let mut add = |ty, instruction: Instruction<'static>, takes: u64, gives: bool| {
+        // What is there before, the address of the result, and that of the
+        // operation, which is up to 15 bytes further.
+        let mut body = vec![I::I32Const(0), I::I32Const(0), load(I64, OPERANDS + 16)];
+        body.push(store(I64, RESULT + 16));
+        body.extend([I::I32Const(0), I::I32Const(0), load(I32, OPERANDS + 32)]);
+        let place = i32::try_from(RESULT + 16).unwrap_or(0);
+        body.extend([I::I32Const(15), I::I32And, I::I32Const(place), I::I32Or]);
+        for index in 0..takes {
+            body.extend([
+                I::I32Const(0),
+                load(ty, OPERANDS + 16 * (index ^ (takes - 1))),
+            ]);
+        }
+        let name = format!("{instruction:?}");
+        body.push(instruction);
+        if gives {
+            let mut unused = body.clone();
+            unused.extend([I::Drop, I::Drop]);
+            out.push((format!("{name}, unused"), unused, None));
+            body.push(store(ty, RESULT));
+        } else {
+            body.push(I::Drop);
+        }
+        out.push((name, body, None));
+    };
+    for (ty, load, store, changes, exchange) in words.into_iter().chain(longs) {
+        add(ty, load, 0, true);
+        add(ty, store, 1, false);
+        for change in changes {
+            add(ty, change, 1, true);
+        }
+        // What it expects is what is there.
+        add(ty, exchange, 2, true);
+    }
+    out
 }
 
 /// The types: of a case, of `poll`, and of [`pair`].
@@ -756,7 +869,9 @@ fn on_engine(wasm: &[u8], operands: &[u8], cases: usize) -> Result<Vec<String>> 
     let init = instance.get_typed_func::<(), ()>(&mut store, "hd.init")?;
     init.call(&mut store, ())?;
     let poll = instance.get_typed_func::<i32, i32>(&mut store, "hd.poll")?;
-    let heap = instance.get_memory(&mut store, "hd.heap").ok_or("no heap")?;
+    let heap = instance
+        .get_memory(&mut store, "hd.heap")
+        .ok_or("no heap")?;
     let mut out = Vec::new();
     for n in 0..i32::try_from(cases)? {
         for row in operands.chunks(48) {
@@ -765,7 +880,9 @@ fn on_engine(wasm: &[u8], operands: &[u8], cases: usize) -> Result<Vec<String>> 
             bytes[1072..1104].fill(0);
             let ran = poll.call(&mut store, n);
             let bytes = &heap.data(&store)[1072..1104];
-            let mut line: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+            let mut line: String = bytes
+                .iter()
+                .fold(String::new(), |line, byte| line + &format!("{byte:02x}"));
             if let Err(why) = ran {
                 assert!(why.is::<hd_engine::Trap>(), "{why}");
                 line.push_str(" trap");
@@ -836,5 +953,41 @@ fn every_instruction_gives_what_node_gives() -> Result<()> {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    Ok(())
+}
+
+#[test]
+fn code_counts_the_instructions_it_runs() -> Result<()> {
+    use Instruction as I;
+    // `poll(0)` goes round as often as the operand says, the same instructions
+    // each time.
+    let mut body = vec![I::I32Const(0), load(ValType::I32, OPERANDS), I::LocalSet(0)];
+    body.extend([I::Block(BlockType::Empty), I::Loop(BlockType::Empty)]);
+    body.extend([I::LocalGet(0), I::I32Eqz, I::BrIf(1)]);
+    body.extend([I::LocalGet(0), I::I32Const(1), I::I32Sub, I::LocalSet(0)]);
+    body.extend([I::Br(0), I::End, I::End]);
+    let wasm = module(&[body])?;
+    let mut config = hd_engine::Config::new();
+    config.consume_fuel(true);
+    let engine = hd_engine::Engine::new(&config)?;
+    let module = hd_engine::Module::new(&engine, &wasm)?;
+    let mut store = hd_engine::Store::new(&engine, ());
+    store.set_fuel(u64::MAX)?;
+    let instance = hd_engine::Linker::new(&engine).instantiate(&mut store, &module)?;
+    let poll = instance.get_typed_func::<i32, i32>(&mut store, "hd.poll")?;
+    let heap = instance
+        .get_memory(&mut store, "hd.heap")
+        .ok_or("no heap")?;
+    let mut ran = Vec::new();
+    for rounds in [0u8, 1, 101] {
+        heap.data_mut(&mut store)[1024] = rounds;
+        let before = store.get_fuel()?;
+        poll.call(&mut store, 0)?;
+        ran.push(before - store.get_fuel()?);
+    }
+    assert!(ran[0] > 0 && ran[1] > ran[0], "{ran:?}");
+    assert_eq!(ran[2] - ran[1], 100 * (ran[1] - ran[0]), "{ran:?}");
+    let plain = hd_engine::Store::new(&hd_engine::Engine::default(), ());
+    assert!(plain.get_fuel().is_err(), "nothing counts there");
     Ok(())
 }

@@ -41,7 +41,11 @@ impl SignalStack {
             if stack == libc::MAP_FAILED {
                 return SignalStack(None);
             }
-            let new = libc::stack_t { ss_sp: stack, ss_flags: 0, ss_size: STACK_SIZE };
+            let new = libc::stack_t {
+                ss_sp: stack,
+                ss_flags: 0,
+                ss_size: STACK_SIZE,
+            };
             libc::sigaltstack(&raw const new, std::ptr::null_mut());
             SignalStack(Some(stack))
         }
@@ -103,13 +107,19 @@ impl Drop for Running {
     }
 }
 
-unsafe extern "C" fn handle(signal: libc::c_int, info: *mut libc::siginfo_t, context: *mut libc::c_void) {
+unsafe extern "C" fn handle(
+    signal: libc::c_int,
+    info: *mut libc::siginfo_t,
+    context: *mut libc::c_void,
+) {
     let activation = RUNNING.get();
     // SAFETY: the kernel gives both, and a running activation is live. Only
     // this thread uses it.
     unsafe {
         let registers = &mut (*context.cast::<libc::ucontext_t>()).uc_mcontext.gregs;
-        let of = |register: libc::c_int| registers[register as usize] as usize;
+        let of = |register: libc::c_int| {
+            registers[register.cast_unsigned() as usize].cast_unsigned() as usize
+        };
         let stack = of(libc::REG_RSP);
         if !activation.is_null() && (*activation).low <= stack && stack <= (*activation).high {
             let activation = &mut *activation;
@@ -151,12 +161,24 @@ fn fault(address: usize, heap: usize, activation: &Activation) -> u64 {
 unsafe fn divides_by_zero(registers: &[libc::greg_t; 23]) -> bool {
     /// The registers in the order of their numbers in an instruction.
     const ORDER: [libc::c_int; 16] = [
-        libc::REG_RAX, libc::REG_RCX, libc::REG_RDX, libc::REG_RBX,
-        libc::REG_RSP, libc::REG_RBP, libc::REG_RSI, libc::REG_RDI,
-        libc::REG_R8, libc::REG_R9, libc::REG_R10, libc::REG_R11,
-        libc::REG_R12, libc::REG_R13, libc::REG_R14, libc::REG_R15,
+        libc::REG_RAX,
+        libc::REG_RCX,
+        libc::REG_RDX,
+        libc::REG_RBX,
+        libc::REG_RSP,
+        libc::REG_RBP,
+        libc::REG_RSI,
+        libc::REG_RDI,
+        libc::REG_R8,
+        libc::REG_R9,
+        libc::REG_R10,
+        libc::REG_R11,
+        libc::REG_R12,
+        libc::REG_R13,
+        libc::REG_R14,
+        libc::REG_R15,
     ];
-    let of = |number: u8| registers[ORDER[usize::from(number)] as usize];
+    let of = |number: u8| registers[ORDER[usize::from(number)].cast_unsigned() as usize];
     let mut at = registers[libc::REG_RIP as usize] as *const u8;
     // SAFETY: an instruction's bytes and its operand are mapped, or it had
     // not come to divide.
@@ -200,9 +222,17 @@ unsafe fn divides_by_zero(registers: &[libc::greg_t; 23]) -> bool {
                 _ => i64::from(i32::from_le_bytes([next(), next(), next(), next()])),
             };
             let at = address as *const i64;
-            if wide { at.read_unaligned() } else { at.cast::<u32>().read_unaligned().into() }
+            if wide {
+                at.read_unaligned()
+            } else {
+                at.cast::<u32>().read_unaligned().into()
+            }
         };
-        if wide { value == 0 } else { value as u32 == 0 }
+        if wide {
+            value == 0
+        } else {
+            value.cast_unsigned() as u32 == 0
+        }
     }
 }
 
@@ -225,8 +255,11 @@ unsafe fn pass_on(signal: libc::c_int, info: *mut libc::siginfo_t, context: *mut
                 libc::sigaction(signal, before, std::ptr::null_mut());
             }
             old if before.sa_flags & libc::SA_SIGINFO != 0 => {
-                let old: unsafe extern "C" fn(libc::c_int, *mut libc::siginfo_t, *mut libc::c_void) =
-                    std::mem::transmute(old);
+                let old: unsafe extern "C" fn(
+                    libc::c_int,
+                    *mut libc::siginfo_t,
+                    *mut libc::c_void,
+                ) = std::mem::transmute(old);
                 old(signal, info, context);
             }
             old => {

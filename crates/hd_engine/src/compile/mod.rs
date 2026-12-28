@@ -22,6 +22,8 @@ use translate::{Made, Part, Work, words};
 pub struct Options {
     /// Whether code looks if it should stop.
     pub epochs: bool,
+    /// Whether code counts the instructions that it runs.
+    pub counts: bool,
     /// Whether more than one thread compiles.
     pub parallel: bool,
 }
@@ -60,7 +62,10 @@ fn parts(wasm: &[u8], imported: u32) -> Result<Vec<Mutex<Part>>> {
     let mut validator = Validator::new_with_features(features());
     let mut parts: Vec<Part> = Vec::new();
     let mut end = 0;
-    for (payload, first) in Parser::new(0).parse_all(wasm).map(|payload| (payload, imported)) {
+    for (payload, first) in Parser::new(0)
+        .parse_all(wasm)
+        .map(|payload| (payload, imported))
+    {
         let payload = payload.map_err(bad)?;
         if let Payload::CodeSectionStart { range, .. } = &payload {
             let mut section = BinaryReader::new(&wasm[place_of(range)], range.start);
@@ -70,15 +75,18 @@ fn parts(wasm: &[u8], imported: u32) -> Result<Vec<Mutex<Part>>> {
         if let ValidPayload::Func(check, body) = validator.payload(&payload).map_err(bad)? {
             let body = place_of(&body.range());
             let from = std::mem::replace(&mut end, body.end);
-            match parts.last_mut().filter(|part| part.bytes.len() < PART) {
-                Some(part) => {
-                    part.bytes.end = body.end;
-                    part.checks.push((check, body));
-                }
-                None => {
-                    let first = parts.last().map_or(first, |last| last.first + last.checks.len() as u32);
-                    parts.push(Part { first, bytes: from..body.end, checks: vec![(check, body)] });
-                }
+            if let Some(part) = parts.last_mut().filter(|part| part.bytes.len() < PART) {
+                part.bytes.end = body.end;
+                part.checks.push((check, body));
+            } else {
+                let first = parts
+                    .last()
+                    .map_or(first, |last| last.first + last.checks.len() as u32);
+                parts.push(Part {
+                    first,
+                    bytes: from..body.end,
+                    checks: vec![(check, body)],
+                });
             }
         }
     }
@@ -95,11 +103,14 @@ pub fn compile(wasm: &[u8], rest: &[u8], meta: &Meta, options: Options) -> Resul
     let end = layout::end(meta).ok_or_else(|| bad("the module has too many globals and tables"))?;
     let parts = parts(wasm, meta.imported_funcs)?;
     let count = parts.len() + 1;
-    let made = Made { objects: std::iter::repeat_with(|| None).take(count).collect(), ..Made::default() };
+    let made = Made {
+        objects: std::iter::repeat_with(|| None).take(count).collect(),
+        ..Made::default()
+    };
     let work = Arc::new(Work {
         wasm: wasm.to_vec(),
         rest: rest.to_vec(),
-        epochs: options.epochs,
+        choices: u8::from(options.epochs) | (u8::from(options.counts) << 1),
         end,
         parts,
         taken: AtomicUsize::new(0),
@@ -107,7 +118,11 @@ pub fn compile(wasm: &[u8], rest: &[u8], meta: &Meta, options: Options) -> Resul
     });
     let pool = pool()?;
     // The pool that the caller is on says how many it wants.
-    let threads = if options.parallel { rayon::current_num_threads().min(count) } else { 1 };
+    let threads = if options.parallel {
+        rayon::current_num_threads().min(count)
+    } else {
+        1
+    };
     pool.scope(|scope| {
         for _ in 0..threads {
             scope.spawn(|_| work.run());
@@ -135,7 +150,11 @@ fn pool() -> Result<&'static rayon::ThreadPool> {
     static POOL: OnceLock<std::result::Result<rayon::ThreadPool, String>> = OnceLock::new();
     let made = POOL.get_or_init(|| {
         let name = |k| format!("hd-compile-{k}");
-        rayon::ThreadPoolBuilder::new().stack_size(STACK).thread_name(name).build().map_err(|error| error.to_string())
+        rayon::ThreadPoolBuilder::new()
+            .stack_size(STACK)
+            .thread_name(name)
+            .build()
+            .map_err(|error| error.to_string())
     });
     made.as_ref().map_err(crate::Error::msg)
 }
@@ -148,9 +167,17 @@ pub fn of_words(meta: &Meta, parts: &[&[u8]]) -> Result<Code> {
             let builder = std::thread::Builder::new().stack_size(STACK);
             builder.spawn_scoped(scope, move || qbe::compile(&words(part)))
         };
-        let threads = parts.iter().map(|part| start(*part)).collect::<std::io::Result<Vec<_>>>()?;
-        let join = |thread: std::thread::ScopedJoinHandle<'_, _>| thread.join().map_err(|_| bad("QBE stopped"))?;
-        threads.into_iter().map(join).collect::<Result<Vec<Object>>>()
+        let threads = parts
+            .iter()
+            .map(|part| start(*part))
+            .collect::<std::io::Result<Vec<_>>>()?;
+        let join = |thread: std::thread::ScopedJoinHandle<'_, _>| {
+            thread.join().map_err(|_| bad("QBE stopped"))?
+        };
+        threads
+            .into_iter()
+            .map(join)
+            .collect::<Result<Vec<Object>>>()
     });
     link(meta, &objects?)
 }
@@ -166,10 +193,15 @@ fn link(meta: &Meta, objects: &[Object]) -> Result<Code> {
         let at = align(&mut code.image, 0xCC)?;
         texts.push(at);
         code.image.extend(&object.text);
-        code.locs.extend(object.locs.iter().map(|loc| Loc { offset: loc.offset + at, ..*loc }));
+        code.locs.extend(object.locs.iter().map(|loc| Loc {
+            offset: loc.offset + at,
+            ..*loc
+        }));
         for symbol in &object.symbols {
             if symbol.global && symbol.section != qbe::UNDEFINED {
-                *places.get_mut(symbol.id as usize).ok_or_else(|| bad("an unknown symbol"))? = at + symbol.offset;
+                *places
+                    .get_mut(symbol.id as usize)
+                    .ok_or_else(|| bad("an unknown symbol"))? = at + symbol.offset;
             }
         }
     }
@@ -180,7 +212,9 @@ fn link(meta: &Meta, objects: &[Object]) -> Result<Code> {
         for relocation in &object.relocations {
             let symbol = &object.symbols[relocation.symbol as usize];
             let to = if symbol.global {
-                *places.get(symbol.id as usize).ok_or_else(|| bad("an unknown symbol"))?
+                *places
+                    .get(symbol.id as usize)
+                    .ok_or_else(|| bad("an unknown symbol"))?
             } else if symbol.section == qbe::RODATA {
                 rodata + symbol.offset
             } else {
@@ -193,7 +227,10 @@ fn link(meta: &Meta, objects: &[Object]) -> Result<Code> {
         }
     }
     let entries = &places[meta.funcs.len()..][..meta.types.len()];
-    code.entries = (0..).zip(entries).map(|(ty, _)| entries[meta.canonical(ty) as usize]).collect();
+    code.entries = (0..)
+        .zip(entries)
+        .map(|(ty, _)| entries[meta.canonical(ty) as usize])
+        .collect();
     places.truncate(meta.funcs.len());
     code.funcs = places;
     Ok(code)

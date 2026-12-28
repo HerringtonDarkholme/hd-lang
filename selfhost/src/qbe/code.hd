@@ -123,6 +123,11 @@ pub fn function(f: &mut Func, index: usize, base: u32) -> Result[void, string]:
         i := next(&mut f.r)
         if f.dead && !lives(f, i.number):
             continue
+        if env.counts && !f.dead:
+            f.ran += 1
+            # The instructions up to here go on to one place or to another.
+            if i.number <= 0x13:
+                f.count()
         if i.number == 0x0B:
             if f.end():
                 break

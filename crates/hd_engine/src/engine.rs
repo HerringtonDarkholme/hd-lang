@@ -65,7 +65,9 @@ impl PoolingAllocationConfig {
     }
 }
 
-/// Compiled functions kept across compiles, which QBE has no part for.
+/// Machine code that outlives a process. This engine keeps a whole module's
+/// image by the hash of the module. It runs what `get` returns, so that must
+/// be what `insert` was given, as Cranelift asks of one too.
 pub trait CacheStore: Send + Sync + std::fmt::Debug {
     fn get(&self, key: &[u8]) -> Option<std::borrow::Cow<'_, [u8]>>;
     fn insert(&self, key: &[u8], value: Vec<u8>) -> bool;
@@ -76,6 +78,7 @@ pub struct Config {
     pub(crate) options: Options,
     pub(crate) stack: usize,
     pub(crate) frames: usize,
+    pub(crate) store: Option<Arc<dyn CacheStore>>,
 }
 
 impl Default for Config {
@@ -90,15 +93,22 @@ impl Config {
         Config {
             options: Options {
                 epochs: false,
+                counts: false,
                 parallel: true,
             },
             stack: 512 << 10,
             frames: 20,
+            store: None,
         }
     }
 
     pub fn epoch_interruption(&mut self, on: bool) -> &mut Self {
         self.options.epochs = on;
+        self
+    }
+
+    pub fn consume_fuel(&mut self, on: bool) -> &mut Self {
+        self.options.counts = on;
         self
     }
 
@@ -125,9 +135,11 @@ impl Config {
         Err(Error::msg(format!("no code for {triple}")))
     }
 
-    #[expect(clippy::unnecessary_wraps, reason = "Wasmtime's")]
-    pub fn enable_incremental_compilation(&mut self, store: Arc<dyn CacheStore>) -> Result<&mut Self> {
-        drop(store);
+    pub fn enable_incremental_compilation(
+        &mut self,
+        store: Arc<dyn CacheStore>,
+    ) -> Result<&mut Self> {
+        self.store = Some(store);
         Ok(self)
     }
 
@@ -145,7 +157,6 @@ impl Config {
         wasm_multi_memory(on: bool);
         memory_reservation(bytes: u64);
         memory_reservation_for_growth(bytes: u64);
-        consume_fuel(on: bool);
         macos_use_mach_ports(on: bool);
         async_stack_size(bytes: usize);
         cranelift_opt_level(level: OptLevel);
@@ -183,8 +194,15 @@ impl Default for Engine {
 }
 
 impl Engine {
-    #[expect(clippy::unnecessary_wraps, reason = "Wasmtime's")]
+    /// An engine, if the processor has what QBE writes: on an older one some of
+    /// these are other instructions, and code would go on with wrong values.
     pub fn new(config: &Config) -> Result<Engine> {
+        use std::arch::is_x86_feature_detected as has;
+        if !(has!("sse4.2") && has!("popcnt") && has!("lzcnt") && has!("bmi1")) {
+            return Err(Error::msg(
+                "the processor is too old: it needs SSE4.2, popcnt, lzcnt and tzcnt",
+            ));
+        }
         Ok(Engine(Arc::new(Inner {
             config: config.clone(),
             epoch: AtomicU64::new(0),
@@ -202,7 +220,7 @@ impl Engine {
 
     /// The image of a module, for [`Module::deserialize`].
     pub fn precompile_module(&self, wasm: &[u8]) -> Result<Vec<u8>> {
-        Module::new(self, wasm)?.serialize()
+        Module::compile(self, wasm)?.serialize()
     }
 
     /// What two engines have in common if one takes the other's images.
@@ -215,7 +233,8 @@ impl Engine {
         let mut hash = DefaultHasher::new();
         // The code depends on the sources of the engine and of QBE.
         env!("HD_ENGINE_SOURCES").hash(&mut hash);
-        self.0.config.options.epochs.hash(&mut hash);
+        let options = &self.0.config.options;
+        (options.epochs, options.counts).hash(&mut hash);
         hash.finish()
     }
 }

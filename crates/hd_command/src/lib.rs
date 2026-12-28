@@ -7,10 +7,6 @@
 //! Developer builds omit Wasmtime by default; native release builds enable
 //! `dist`. The retired `hd-lang` registry crate contains no binary.
 
-// Each use of Wasmtime's host is then of the same host on hd's engine.
-#[cfg(feature = "native")]
-extern crate hd_run_native as hd_run_wasmtime;
-
 mod asked;
 mod built;
 mod check_cmd;

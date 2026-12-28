@@ -2,6 +2,8 @@
 
 use std::sync::Arc;
 
+use crate::{Error, Result};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ValType {
     I32,
@@ -93,7 +95,6 @@ impl Val {
         }
     }
 
-    #[allow(clippy::cast_possible_truncation, reason = "a smaller type's bits are the low ones")]
     pub(crate) fn from_raw(ty: ValType, raw: u128) -> Val {
         match ty {
             ValType::I32 => Val::I32((raw as u32).cast_signed()),
@@ -113,7 +114,9 @@ pub enum Ref {
 
 /// A function's parameters and results.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct FuncType(Arc<(Box<[ValType]>, Box<[ValType]>)>);
+pub struct FuncType(Arc<(Types, Types)>);
+
+type Types = Box<[ValType]>;
 
 impl FuncType {
     /// The type of `params` and `results`, in the order Wasmtime takes them.
@@ -174,7 +177,14 @@ impl GlobalType {
     }
 
     pub(crate) fn of(content: ValType, mutable: bool) -> GlobalType {
-        GlobalType::new(content, if mutable { Mutability::Var } else { Mutability::Const })
+        GlobalType::new(
+            content,
+            if mutable {
+                Mutability::Var
+            } else {
+                Mutability::Const
+            },
+        )
     }
 
     #[must_use]
@@ -206,9 +216,12 @@ impl MemoryType {
         MemoryType::of(minimum.into(), maximum.map(Into::into), false, false)
     }
 
-    #[must_use]
-    pub fn shared(minimum: u32, maximum: u32) -> MemoryType {
-        MemoryType::of(minimum.into(), Some(maximum.into()), false, true)
+    pub fn shared(minimum: u32, maximum: u32) -> Result<MemoryType> {
+        MemoryTypeBuilder::new()
+            .min(minimum.into())
+            .max(Some(maximum.into()))
+            .shared(true)
+            .build()
     }
 
     pub(crate) fn of(minimum: u64, maximum: Option<u64>, is_64: bool, shared: bool) -> MemoryType {
@@ -238,6 +251,56 @@ impl MemoryType {
     #[must_use]
     pub fn is_shared(&self) -> bool {
         self.shared
+    }
+}
+
+/// A memory's type, one part at a time.
+#[derive(Clone, Debug)]
+pub struct MemoryTypeBuilder(MemoryType);
+
+impl Default for MemoryTypeBuilder {
+    fn default() -> MemoryTypeBuilder {
+        MemoryTypeBuilder::new()
+    }
+}
+
+impl MemoryTypeBuilder {
+    #[must_use]
+    pub fn new() -> MemoryTypeBuilder {
+        MemoryTypeBuilder(MemoryType::of(0, None, false, false))
+    }
+
+    pub fn min(&mut self, pages: u64) -> &mut Self {
+        self.0.minimum = pages;
+        self
+    }
+
+    pub fn max(&mut self, pages: Option<u64>) -> &mut Self {
+        self.0.maximum = pages;
+        self
+    }
+
+    pub fn memory64(&mut self, on: bool) -> &mut Self {
+        self.0.is_64 = on;
+        self
+    }
+
+    pub fn shared(&mut self, on: bool) -> &mut Self {
+        self.0.shared = on;
+        self
+    }
+
+    pub fn build(&self) -> Result<MemoryType> {
+        let ty = self.0.clone();
+        let pages = if ty.is_64 { 1 << 48 } else { 1 << 16 };
+        let most = ty.maximum.unwrap_or(ty.minimum);
+        if ty.minimum > most || most > pages {
+            return Err(Error::msg("a memory's length is out of range"));
+        }
+        if ty.shared && ty.maximum.is_none() {
+            return Err(Error::msg("a shared memory has no maximum"));
+        }
+        Ok(ty)
     }
 }
 

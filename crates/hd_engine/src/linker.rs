@@ -1,8 +1,9 @@
 //! Imports by name, for any number of instances.
 
-use std::collections::HashMap;
 use std::future::Future;
 use std::sync::Arc;
+
+use hd_base::HashMap;
 
 use crate::call::{HostFunc, Run};
 use crate::code::Module;
@@ -34,7 +35,7 @@ impl<T: 'static> Linker<T> {
     pub fn new(engine: &Engine) -> Linker<T> {
         Linker {
             engine: engine.clone(),
-            names: HashMap::new(),
+            names: HashMap::default(),
             shadows: false,
         }
     }
@@ -52,11 +53,13 @@ impl<T: 'static> Linker<T> {
 
     fn insert(&mut self, module: &str, name: &str, given: Given<T>) -> Result<&mut Self> {
         if !self.names.contains_key(module) {
-            self.names.insert(module.into(), HashMap::new());
+            self.names.insert(module.into(), HashMap::default());
         }
         let names = self.names.entry(module.into()).or_default();
         if !self.shadows && names.contains_key(name) {
-            return Err(Error::msg(format!("import of `{module}::{name}` defined twice")));
+            return Err(Error::msg(format!(
+                "import of `{module}::{name}` defined twice"
+            )));
         }
         names.insert(name.into(), given);
         Ok(self)
@@ -79,13 +82,22 @@ impl<T: 'static> Linker<T> {
         ty: FuncType,
         func: impl Fn(Caller<'_, T>, &[Val], &mut [Val]) -> Result<()> + Send + Sync + 'static,
     ) -> Result<&mut Self> {
-        let func = HostFunc { ty, run: Run::Sync(Box::new(func)) };
+        let func = HostFunc {
+            ty,
+            run: Run::Sync(Box::new(func)),
+        };
         self.insert(module, name, Given::Host(Arc::new(func)))
     }
 
     /// Defines a function that may wait: the instance then waits, and no
     /// thread does.
-    pub fn func_new_async<F>(&mut self, module: &str, name: &str, ty: FuncType, func: F) -> Result<&mut Self>
+    pub fn func_new_async<F>(
+        &mut self,
+        module: &str,
+        name: &str,
+        ty: FuncType,
+        func: F,
+    ) -> Result<&mut Self>
     where
         F: for<'a> Fn(
                 Caller<'a, T>,
@@ -96,18 +108,29 @@ impl<T: 'static> Linker<T> {
             + Sync
             + 'static,
     {
-        let func = HostFunc { ty, run: Run::Async(Box::new(func)) };
+        let func = HostFunc {
+            ty,
+            run: Run::Async(Box::new(func)),
+        };
         self.insert(module, name, Given::Host(Arc::new(func)))
     }
 
     /// What a name is defined as.
-    pub fn get(&self, mut store: impl AsContextMut<Data = T>, module: &str, name: &str) -> Result<Extern> {
+    pub fn get(
+        &self,
+        mut store: impl AsContextMut<Data = T>,
+        module: &str,
+        name: &str,
+    ) -> Result<Extern> {
         match self.names.get(module).and_then(|names| names.get(name)) {
             Some(Given::Extern(value)) => Ok(value.clone()),
-            Some(Given::Host(func)) => {
-                Ok(Extern::Func(Func::of(store.as_context_mut().0, Arc::clone(func))))
-            }
-            None => Err(Error::msg(format!("`{module}::{name}` has not been defined"))),
+            Some(Given::Host(func)) => Ok(Extern::Func(Func::of(
+                store.as_context_mut().0,
+                Arc::clone(func),
+            ))),
+            None => Err(Error::msg(format!(
+                "`{module}::{name}` has not been defined"
+            ))),
         }
     }
 
@@ -115,18 +138,24 @@ impl<T: 'static> Linker<T> {
     pub fn instantiate_pre(&self, module: &Module) -> Result<InstancePre<T>> {
         let given = module.imports().map(|import| {
             let names = self.names.get(import.module());
-            names.and_then(|names| names.get(import.name())).cloned().ok_or_else(|| {
-                let (module, name) = (import.module(), import.name());
-                Error::msg(format!("unknown import: `{module}::{name}` has not been defined"))
-            })
+            names
+                .and_then(|names| names.get(import.name()))
+                .cloned()
+                .ok_or_else(|| {
+                    let (module, name) = (import.module(), import.name());
+                    Error::msg(format!(
+                        "unknown import: `{module}::{name}` has not been defined"
+                    ))
+                })
         });
-        Ok(InstancePre {
-            given: given.collect::<Result<_>>()?,
-            module: module.clone(),
-        })
+        InstancePre::of(module, given.collect::<Result<_>>()?)
     }
 
-    pub fn instantiate(&self, store: impl AsContextMut<Data = T>, module: &Module) -> Result<Instance> {
+    pub fn instantiate(
+        &self,
+        store: impl AsContextMut<Data = T>,
+        module: &Module,
+    ) -> Result<Instance> {
         self.instantiate_pre(module)?.instantiate(store)
     }
 
@@ -158,24 +187,40 @@ impl<T: 'static> Clone for InstancePre<T> {
 }
 
 impl<T: 'static> InstancePre<T> {
+    pub(crate) fn of(module: &Module, given: Arc<[Given<T>]>) -> Result<InstancePre<T>> {
+        let (takes, has) = (module.imports().len(), given.len());
+        if takes != has {
+            return Err(Error::msg(format!("expected {takes} imports, found {has}")));
+        }
+        Ok(InstancePre {
+            module: module.clone(),
+            given,
+        })
+    }
+
     #[must_use]
     pub fn module(&self) -> &Module {
         &self.module
     }
 
     pub fn instantiate(&self, mut store: impl AsContextMut<Data = T>) -> Result<Instance> {
-        let (instance, start) = Instance::make(store.as_context_mut().0, &self.module, &self.given)?;
+        let (instance, start) =
+            Instance::make(store.as_context_mut().0, &self.module, &self.given)?;
         if let Some(start) = start {
             start.call(store, &[], &mut [])?;
         }
         Ok(instance)
     }
 
-    pub async fn instantiate_async(&self, mut store: impl AsContextMut<Data = T>) -> Result<Instance>
+    pub async fn instantiate_async(
+        &self,
+        mut store: impl AsContextMut<Data = T>,
+    ) -> Result<Instance>
     where
         T: Send,
     {
-        let (instance, start) = Instance::make(store.as_context_mut().0, &self.module, &self.given)?;
+        let (instance, start) =
+            Instance::make(store.as_context_mut().0, &self.module, &self.given)?;
         if let Some(start) = start {
             start.call_async(store, &[], &mut []).await?;
         }

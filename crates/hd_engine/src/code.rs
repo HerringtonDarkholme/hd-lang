@@ -73,11 +73,13 @@ fn without_code(wasm: &[u8]) -> Result<Vec<u8>> {
         let bad = compile::meta::bad;
         let id = reader.read_u8().map_err(bad)?;
         let size = reader.read_var_u32().map_err(bad)? as usize;
-        let end = at + reader.current_position() as usize + size;
+        let end = at + reader.current_position() + size;
         // 10 is the code, and 0 a section that names things.
         if id == 10 {
             // As many bodies, of no bytes.
-            let count = wasmparser::BinaryReader::new(&wasm[end - size..end], 0).read_var_u32().map_err(bad)?;
+            let count = wasmparser::BinaryReader::new(&wasm[end - size..end], 0)
+                .read_var_u32()
+                .map_err(bad)?;
             let mut empty = Vec::new();
             let mut left = count;
             while left > 0x7F {
@@ -95,7 +97,10 @@ fn without_code(wasm: &[u8]) -> Result<Vec<u8>> {
             out.push(left as u8);
             out.extend(empty);
         } else if id != 0 {
-            out.extend(wasm.get(at..end).ok_or_else(|| Error::msg("a section is cut"))?);
+            out.extend(
+                wasm.get(at..end)
+                    .ok_or_else(|| Error::msg("a section is cut"))?,
+            );
         }
         at = end;
     }
@@ -127,13 +132,25 @@ const HEADER: usize = 10 * 8;
 impl Header {
     fn words(&self) -> [u64; 10] {
         [
-            self.magic, self.compatibility, self.end, self.rest, self.places, self.funcs, self.entries,
-            self.locs, self.image, self.text,
+            self.magic,
+            self.compatibility,
+            self.end,
+            self.rest,
+            self.places,
+            self.funcs,
+            self.entries,
+            self.locs,
+            self.image,
+            self.text,
         ]
     }
 
     fn read(bytes: &[u8]) -> Option<Header> {
-        let word = |k: usize| Some(u64::from_le_bytes(bytes.get(k * 8..k * 8 + 8)?.try_into().ok()?));
+        let word = |k: usize| {
+            Some(u64::from_le_bytes(
+                bytes.get(k * 8..k * 8 + 8)?.try_into().ok()?,
+            ))
+        };
         Some(Header {
             magic: word(0)?,
             compatibility: word(1)?,
@@ -150,23 +167,62 @@ impl Header {
 
     /// Where the numbers, the module and the code start, and where all ends.
     fn places(&self) -> Option<[usize; 4]> {
-        let numbers = self.places.checked_add(self.funcs)?.checked_add(self.entries)?.checked_add(self.locs.checked_mul(2)?)?;
-        let rest = usize::try_from(numbers.checked_mul(4)?).ok()?.checked_add(HEADER)?;
-        let image = rest.checked_add(usize::try_from(self.rest).ok()?)?.checked_next_multiple_of(PAGE)?;
-        Some([HEADER, rest, image, image.checked_add(usize::try_from(self.image).ok()?)?])
+        let numbers = self
+            .places
+            .checked_add(self.funcs)?
+            .checked_add(self.entries)?
+            .checked_add(self.locs.checked_mul(2)?)?;
+        let rest = usize::try_from(numbers.checked_mul(4)?)
+            .ok()?
+            .checked_add(HEADER)?;
+        let image = rest
+            .checked_add(usize::try_from(self.rest).ok()?)?
+            .checked_next_multiple_of(PAGE)?;
+        Some([
+            HEADER,
+            rest,
+            image,
+            image.checked_add(usize::try_from(self.image).ok()?)?,
+        ])
     }
 }
 
 impl Module {
-    /// Compiles `wasm`.
+    /// Compiles `wasm`, or loads what the engine's store has of it.
     pub fn new(engine: &Engine, wasm: impl AsRef<[u8]>) -> Result<Module> {
         let wasm = wasm.as_ref();
+        let Some(store) = &engine.0.config.store else {
+            return Module::compile(engine, wasm);
+        };
+        let mut key = engine.compatibility().to_le_bytes().to_vec();
+        key.extend(hd_base::hash128(wasm).0.to_le_bytes());
+        // SAFETY: the store keeps what it is given (`CacheStore`), and the
+        // key is of this engine's options and of the module.
+        if let Some(image) = store.get(&key)
+            && let Ok(module) = unsafe { Module::deserialize(engine, image) }
+        {
+            return Ok(module);
+        }
+        let module = Module::compile(engine, wasm)?;
+        // One that shares another's memory has its place in this process.
+        if !is_beside(module.0.layout.end) {
+            store.insert(&key, module.serialize()?);
+        }
+        Ok(module)
+    }
+
+    pub(crate) fn compile(engine: &Engine, wasm: &[u8]) -> Result<Module> {
         let rest = without_code(wasm)?;
         let meta = Meta::read(&rest)?;
         // The numbers of a function's type are its hash.
         for (k, a) in meta.types.iter().enumerate() {
-            if meta.types[..k].iter().any(|b| a != b && a.number() == b.number()) {
-                return Err(Error::msg("two function types of the module have one number"));
+            if meta.types[..k]
+                .iter()
+                .any(|b| a != b && a.number() == b.number())
+            {
+                return Err(Error::msg(
+                    "two function types of the module have one number",
+                ));
             }
         }
         let (layout, code) = compile::compile(wasm, &rest, &meta, engine.0.config.options)?;
@@ -175,16 +231,34 @@ impl Module {
 
     /// The module of the words that the translation made of it, and of its
     /// places.
-    pub(crate) fn of_words(engine: &Engine, wasm: &[u8], places: Box<[i32]>, parts: &[&[u8]]) -> Result<Module> {
+    pub(crate) fn of_words(
+        engine: &Engine,
+        wasm: &[u8],
+        places: Box<[i32]>,
+        parts: &[&[u8]],
+    ) -> Result<Module> {
         let rest = without_code(wasm)?;
         let meta = Meta::read(&rest)?;
-        let layout = Layout::new(&meta, places, 0).ok_or_else(|| Error::msg("the places are cut"))?;
+        let layout =
+            Layout::new(&meta, places, 0).ok_or_else(|| Error::msg("the places are cut"))?;
         let code = compile::of_words(&meta, parts)?;
         Module::of_code(engine, rest, meta, layout, code)
     }
 
-    fn of_code(engine: &Engine, rest: Vec<u8>, meta: Meta, layout: Layout, code: Code) -> Result<Module> {
-        let Code { image, text, funcs, entries, locs } = code;
+    fn of_code(
+        engine: &Engine,
+        rest: Vec<u8>,
+        meta: Meta,
+        layout: Layout,
+        code: Code,
+    ) -> Result<Module> {
+        let Code {
+            image,
+            text,
+            funcs,
+            entries,
+            locs,
+        } = code;
         let map = Map::reserve(image.len().max(1))?;
         map.open(0, image.len())?;
         // SAFETY: the mapping is as long as the image, and nothing else has it.
@@ -207,7 +281,9 @@ impl Module {
     /// Makes the code run and known.
     fn register(inner: Inner) -> Result<Module> {
         let access = MprotectFlags::READ | MprotectFlags::EXEC;
-        inner.map.protect(inner.code.start, inner.end - inner.code.start, access)?;
+        inner
+            .map
+            .protect(inner.code.start, inner.end - inner.code.start, access)?;
         let base = inner.map.first() as usize;
         let code = base + inner.code.start..base + inner.code.end;
         let module = Arc::new(inner);
@@ -232,17 +308,27 @@ impl Module {
             image: count(inner.end - inner.code.start),
             text: count(inner.code.len()),
         };
-        let starts = header.places().ok_or_else(|| Error::msg("the module is too large"))?;
+        let starts = header
+            .places()
+            .ok_or_else(|| Error::msg("the module is too large"))?;
         let mut out = Vec::with_capacity(starts[3]);
         out.extend(header.words().iter().flat_map(|word| word.to_le_bytes()));
         let locs = inner.locs.iter().flat_map(|loc| [loc.offset, loc.wasm]);
-        let places = inner.layout.places.iter().map(|place| place.cast_unsigned());
-        let numbers = places.chain(inner.funcs.iter().chain(&inner.entries).copied()).chain(locs);
+        let places = inner
+            .layout
+            .places
+            .iter()
+            .map(|place| place.cast_unsigned());
+        let numbers = places
+            .chain(inner.funcs.iter().chain(&inner.entries).copied())
+            .chain(locs);
         out.extend(numbers.flat_map(u32::to_le_bytes));
         out.extend(inner.rest());
         out.resize(starts[2], 0);
         // SAFETY: the code and its constants are mapped to read.
-        out.extend(unsafe { std::slice::from_raw_parts(inner.address(0), inner.end - inner.code.start) });
+        out.extend(unsafe {
+            std::slice::from_raw_parts(inner.address(0), inner.end - inner.code.start)
+        });
         Ok(out)
     }
 
@@ -265,6 +351,7 @@ impl Module {
     /// # Safety
     /// As [`Module::deserialize`], and nothing changes the file while the
     /// module lives.
+    #[expect(clippy::needless_pass_by_value, reason = "Wasmtime's")]
     pub unsafe fn deserialize_open_file(engine: &Engine, file: File) -> Result<Module> {
         let length = usize::try_from(file.metadata()?.len())?;
         if length < HEADER {
@@ -290,15 +377,26 @@ impl Module {
             return Err(refuse("of another version or other options"));
         }
         // Something else may follow the image.
-        let starts = header.places().filter(|starts| starts[3] <= length && header.text <= header.image);
+        let starts = header
+            .places()
+            .filter(|starts| starts[3] <= length && header.text <= header.image);
         let [numbers, rest, code, end] = starts.ok_or_else(|| refuse("cut"))?;
         let part_end = header.end.cast_signed();
         if is_beside(part_end) {
-            return Err(refuse("of a module that shares another's memory, whose place is this process's"));
+            return Err(refuse(
+                "of a module that shares another's memory, whose place is this process's",
+            ));
         }
-        let word = |bytes: &[u8]| u32::from_le_bytes(bytes.try_into().unwrap_or_default());
-        let mut words = bytes[numbers..rest].chunks_exact(4).map(word);
-        let places = words.by_ref().take(header.places as usize).map(u32::cast_signed).collect();
+        let mut words = bytes[numbers..rest]
+            .as_chunks()
+            .0
+            .iter()
+            .map(|word| u32::from_le_bytes(*word));
+        let places = words
+            .by_ref()
+            .take(header.places as usize)
+            .map(u32::cast_signed)
+            .collect();
         let funcs = words.by_ref().take(header.funcs as usize).collect();
         let entries = words.by_ref().take(header.entries as usize).collect();
         let mut locs = Vec::with_capacity(header.locs as usize);
@@ -342,11 +440,17 @@ impl Module {
 
     #[must_use]
     pub fn get_export(&self, name: &str) -> Option<ExternType> {
-        self.export(name).map(|place| self.0.meta.extern_type(place))
+        self.export(name)
+            .map(|place| self.0.meta.extern_type(place))
     }
 
     pub(crate) fn export(&self, name: &str) -> Option<Extern> {
-        self.0.meta.exports.iter().find(|(own, _)| own == name).map(|(_, place)| *place)
+        self.0
+            .meta
+            .exports
+            .iter()
+            .find(|(own, _)| own == name)
+            .map(|(_, place)| *place)
     }
 
     #[must_use]
@@ -354,11 +458,11 @@ impl Module {
         &self.0.engine
     }
 
-    /// Where the module's code is, constants included.
+    /// The memory of the module's image, with its code: whole pages.
     #[must_use]
     pub fn image_range(&self) -> Range<*const u8> {
-        let inner = &*self.0;
-        inner.address(0)..inner.address(inner.end - inner.code.start)
+        let first = self.0.map.first().cast_const();
+        first..first.wrapping_add(self.0.map.length())
     }
 }
 
@@ -419,6 +523,9 @@ impl Inner {
 impl Drop for Inner {
     fn drop(&mut self) {
         let end = self.map.first() as usize + self.code.end;
-        registry().write().unwrap_or_else(PoisonError::into_inner).remove(&end);
+        registry()
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&end);
     }
 }

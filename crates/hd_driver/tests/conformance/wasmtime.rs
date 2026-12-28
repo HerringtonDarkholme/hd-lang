@@ -1,14 +1,10 @@
 //! Runs a module on Wasmtime, in this process. The engine's options follow the
-//! build's level (`EngineConfig::pipeline`). With the feature `native`, it is
-//! hd's own engine that runs it, under the same names.
+//! build's level (`EngineConfig::pipeline`).
 
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::OnceLock;
-
-#[cfg(feature = "native")]
-use hd_run_native as hd_run_wasmtime;
 
 use hd_run::{Grants, HostSetup, Limits};
 use hd_run_wasmtime::scenario::{Scenario, drive_scenario};

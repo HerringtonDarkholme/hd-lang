@@ -21,7 +21,11 @@ pub const WASM_PAGE: u64 = 64 << 10;
 
 /// What a memory reserves from its first byte on.
 fn reach(ty: &MemoryType) -> usize {
-    let bytes = if ty.is_64() { REACH_64 + PAST_64 } else { 8 << 30 };
+    let bytes = if ty.is_64() {
+        REACH_64 + PAST_64
+    } else {
+        8 << 30
+    };
     // An access is of at most 16 bytes.
     (bytes + WASM_PAGE) as usize
 }
@@ -106,7 +110,9 @@ impl Heap {
     }
 
     fn cell(&self) -> &AtomicU64 {
-        self.shared.as_ref().map_or(&self.length, |memory| &memory.0.length)
+        self.shared
+            .as_ref()
+            .map_or(&self.length, |memory| &memory.0.length)
     }
 
     /// The address of the length.
@@ -125,9 +131,13 @@ impl Heap {
             return memory.grow_pages(pages);
         }
         let old = self.length() as u64 / WASM_PAGE;
-        let new = old.checked_add(pages).filter(|new| *new <= most(&self.ty))?;
+        let new = old
+            .checked_add(pages)
+            .filter(|new| *new <= most(&self.ty))?;
         let (from, to) = (old * WASM_PAGE, new * WASM_PAGE);
-        self.map.open(BELOW + from as usize, (to - from) as usize).ok()?;
+        self.map
+            .open(BELOW + from as usize, (to - from) as usize)
+            .ok()?;
         self.length.store(to, Ordering::SeqCst);
         Some(old)
     }
@@ -139,7 +149,10 @@ impl Heap {
         unsafe { std::slice::from_raw_parts(self.address(), self.length()) }
     }
 
-    #[expect(clippy::mut_from_ref, reason = "the store that lends it is borrowed mutably")]
+    #[expect(
+        clippy::mut_from_ref,
+        reason = "the store that lends it is borrowed mutably"
+    )]
     pub fn bytes_mut(&self) -> &mut [u8] {
         // SAFETY: as `bytes`, and the caller has the only reference.
         unsafe { std::slice::from_raw_parts_mut(self.address(), self.length()) }
@@ -147,7 +160,8 @@ impl Heap {
 
     /// Whether `length` bytes at `at` are in the memory.
     pub fn has(&self, at: u64, length: u64) -> bool {
-        at.checked_add(length).is_some_and(|end| end <= self.length() as u64)
+        at.checked_add(length)
+            .is_some_and(|end| end <= self.length() as u64)
     }
 
     /// Writes `bytes` at `at`, also beside other threads.
@@ -203,7 +217,9 @@ impl SharedMemory {
             map,
         }));
         if memory.grow_pages(minimum).is_none() {
-            return Err(Error::msg("not enough memory for a shared memory's first pages"));
+            return Err(Error::msg(
+                "not enough memory for a shared memory's first pages",
+            ));
         }
         Ok(memory)
     }
@@ -214,9 +230,15 @@ impl SharedMemory {
     }
 
     fn grow_pages(&self, pages: u64) -> Option<u64> {
-        let _one = self.0.growing.lock().unwrap_or_else(PoisonError::into_inner);
+        let _one = self
+            .0
+            .growing
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         let old = self.0.length.load(Ordering::SeqCst) / WASM_PAGE;
-        let new = old.checked_add(pages).filter(|new| *new <= most(&self.0.ty))?;
+        let new = old
+            .checked_add(pages)
+            .filter(|new| *new <= most(&self.0.ty))?;
         if pages > 0 {
             rustix::fs::ftruncate(&self.0.file, new * WASM_PAGE).ok()?;
             self.0.length.store(new * WASM_PAGE, Ordering::SeqCst);
@@ -226,7 +248,8 @@ impl SharedMemory {
 
     /// Adds pages, and says how many there were.
     pub fn grow(&self, pages: u64) -> Result<u64> {
-        self.grow_pages(pages).ok_or_else(|| Error::msg("failed to grow memory"))
+        self.grow_pages(pages)
+            .ok_or_else(|| Error::msg("failed to grow memory"))
     }
 
     #[must_use]
@@ -251,7 +274,10 @@ impl SharedMemory {
         if !address.is_multiple_of(4) {
             return Err(Trap::HeapMisaligned.into());
         }
-        if address.checked_add(4).is_none_or(|end| end > self.data_size() as u64) {
+        if address
+            .checked_add(4)
+            .is_none_or(|end| end > self.data_size() as u64)
+        {
             return Err(Trap::MemoryOutOfBounds.into());
         }
         // SAFETY: the word is in the memory and aligned.

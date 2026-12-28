@@ -755,7 +755,6 @@ dependencies = [
  "hd_host_abi",
  "hd_project",
  "hd_run",
- "hd_run_native",
  "hd_run_wasmtime",
  "hd_stages",
  "hd_stages_wasmtime",
@@ -784,7 +783,6 @@ dependencies = [
  "hd_host_abi",
  "hd_project",
  "hd_run",
- "hd_run_native",
  "hd_run_wasmtime",
  "hd_stages",
  "hd_stages_wasmtime",
@@ -803,6 +801,7 @@ version = "0.0.16"
 dependencies = [
  "cc",
  "fxprof-processed-profile",
+ "hd_base",
  "hd_stages",
  "hd_testkit",
  "libc",
@@ -883,42 +882,6 @@ dependencies = [
  "serde_json",
  "signal-hook",
  "tempfile",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "hd_run_native"
-version = "0.0.16"
-dependencies = [
- "cap-fs-ext",
- "cap-primitives",
- "cap-std",
- "cranelift-codegen",
- "cranelift-frontend",
- "cranelift-jit",
- "cranelift-module",
- "cranelift-native",
- "flate2",
- "getrandom 0.4.3",
- "hd_base",
- "hd_cache",
- "hd_engine",
- "hd_host_abi",
- "hd_run",
- "hostname",
- "hyper",
- "hyper-util",
- "libloading",
- "process-wrap",
- "rayon",
- "rustix",
- "rustls",
- "serde_json",
- "socket2",
- "tempfile",
- "tokio",
- "ureq",
- "webpki-roots",
  "windows-sys 0.61.2",
 ]
 

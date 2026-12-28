@@ -56,7 +56,12 @@ struct Obj {
 }
 
 unsafe extern "C" {
-    fn qbe_compile_words(target: *const c_char, il: *const u32, count: usize, obj: *mut Obj) -> c_int;
+    fn qbe_compile_words(
+        target: *const c_char,
+        il: *const u32,
+        count: usize,
+        obj: *mut Obj,
+    ) -> c_int;
     fn qbe_error() -> *const c_char;
     fn qbe_done();
 }
@@ -108,7 +113,13 @@ pub fn compile(il: &[u32]) -> Result<Object> {
     let mut obj = std::mem::MaybeUninit::<Obj>::uninit();
     // SAFETY: the words and their number are of one slice, and QBE fills `obj` if it returns 0.
     let obj = unsafe {
-        if qbe_compile_words(c"amd64_sysv".as_ptr(), il.as_ptr(), il.len(), obj.as_mut_ptr()) != 0 {
+        if qbe_compile_words(
+            c"amd64_sysv".as_ptr(),
+            il.as_ptr(),
+            il.len(),
+            obj.as_mut_ptr(),
+        ) != 0
+        {
             let why = CStr::from_ptr(qbe_error()).to_string_lossy();
             return Err(Error::msg(format!("QBE refused a function: {why}")));
         }
@@ -120,11 +131,19 @@ pub fn compile(il: &[u32]) -> Result<Object> {
         let section = |k: u32| slice(obj.section[k as usize], obj.size[k as usize] as usize);
         let small = |k: u64| u32::try_from(k).map_err(crate::compile::meta::bad);
         let symbols = slice(obj.sym, obj.syms).iter().map(|sym| {
-            Ok(Symbol { id: sym.id, global: sym.global != 0, section: sym.section, offset: small(sym.offset)? })
+            Ok(Symbol {
+                id: sym.id,
+                global: sym.global != 0,
+                section: sym.section,
+                offset: small(sym.offset)?,
+            })
         });
         let relocations = slice(obj.rel, obj.rels).iter().map(|rel| {
             if u32::from(rel.section) != TEXT || !matches!(rel.kind, PC32 | PLT32) {
-                return Err(Error::msg(format!("a relocation of kind {} in code", rel.kind)));
+                return Err(Error::msg(format!(
+                    "a relocation of kind {} in code",
+                    rel.kind
+                )));
             }
             Ok(Relocation {
                 offset: small(rel.offset)?,

@@ -18,6 +18,7 @@ use pkg.qbe.layout.{
     Layout,
     MEMORY_BOUNDS,
     PAST_64,
+    RAN,
     REACH_64,
     RESULTS,
     TRAPS,
@@ -31,6 +32,8 @@ pub struct Env:
     pub layout: Layout
     ## Whether loops and functions look if they should stop.
     pub epochs: bool
+    ## Whether code counts the instructions that it runs.
+    pub counts: bool
 
 @derive(Debug)
 pub struct Value:
@@ -133,6 +136,8 @@ pub struct Func:
     pub nested: usize
     ## Whether it calls a function.
     pub calls: bool
+    ## How many instructions came since code last counted some.
+    pub ran: i64
     ## Where the instruction is in the module.
     pub at: u32
     # The types of blocks with no parameters, by the result.
@@ -158,6 +163,7 @@ pub fn new_func(env: *Env) -> Func:
         dead: false,
         nested: 0,
         calls: false,
+        ran: 0,
         at: 0,
         plain,
     }
@@ -457,6 +463,14 @@ impl Func:
         self.mark()
         self.il.call(.None, .Request(GO_ON), &[])
         self.il.label(go)
+
+    ## Counts the instructions since the last time, which run together.
+    pub fn count(&mut self) -> void:
+        place := self.place(RAN)
+        before := self.one(I64, ops.LOAD, place)
+        after := self.two(I64, ops.ADD, before, .Const(self.ran))
+        self.il.store(ops.STOREL, after, place)
+        self.ran = 0
 
     ## The type of a block, from its instruction.
     pub fn block_type(&self, written: i64) -> *Signature:

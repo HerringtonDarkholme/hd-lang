@@ -23,7 +23,6 @@ pub struct GuestProfiler {
 
 impl GuestProfiler {
     /// Starts the profile of a program that is sampled each `interval`.
-    #[expect(clippy::unnecessary_wraps, reason = "Wasmtime's")]
     pub fn new(
         engine: &Engine,
         name: &str,
@@ -60,9 +59,16 @@ impl GuestProfiler {
         let mut frames: Vec<StringHandle> = Vec::with_capacity(trace.frames().len());
         for frame in trace.frames().iter().rev() {
             let module = frame.module();
-            if self.modules.iter().any(|own| std::sync::Arc::ptr_eq(&own.0, &module.0)) {
+            if self
+                .modules
+                .iter()
+                .any(|own| std::sync::Arc::ptr_eq(&own.0, &module.0))
+            {
                 let defined = frame.func_index() - module.0.meta.imported_funcs;
-                frames.push(self.profile.intern_string(&format!("<wasm function {defined}>")));
+                frames.push(
+                    self.profile
+                        .intern_string(&format!("<wasm function {defined}>")),
+                );
             }
         }
         let frames = frames.into_iter().map(|name| FrameInfo {
@@ -71,7 +77,8 @@ impl GuestProfiler {
             flags: FrameFlags::empty(),
         });
         let stack = self.profile.intern_stack_frames(self.thread, frames);
-        self.profile.add_sample(self.thread, now, stack, delta.into(), 1);
+        self.profile
+            .add_sample(self.thread, now, stack, delta.into(), 1);
     }
 
     /// Writes the profile as JSON.

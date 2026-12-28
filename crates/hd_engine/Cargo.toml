@@ -5,10 +5,11 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
-include = ["/src/**", "/build.rs", "/README.md"]
+publish = false
 description = "hd's own engine for WebAssembly: a module to machine code with QBE, and the runtime that runs it (hd compiler internals, no stable API; install `hd-lang`)"
 
 [dependencies]
+hd_base = { workspace = true }
 # The stage that makes QBE's input (`build.rs`).
 hd_stages = { workspace = true }
 fxprof-processed-profile = "0.8.1"

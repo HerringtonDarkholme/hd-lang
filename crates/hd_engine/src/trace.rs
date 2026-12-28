@@ -47,7 +47,12 @@ impl std::fmt::Display for WasmBacktrace {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "error while executing at wasm backtrace:")?;
         for (k, frame) in self.frames.iter().enumerate() {
-            write!(f, "\n  {k}: {:#x} - <wasm function {}>", frame.offset.unwrap_or(0), frame.func)?;
+            write!(
+                f,
+                "\n  {k}: {:#x} - <wasm function {}>",
+                frame.offset.unwrap_or(0),
+                frame.func
+            )?;
         }
         Ok(())
     }
@@ -84,16 +89,23 @@ impl Core {
         // What `call_host` has pushed: r15 to rbx, rbp and its return address.
         let code = self.activation.code;
         let stack = self.readable();
-        self.trace(stack.read(code + 48).zip(stack.read(code + 40)).map(|(pc, frame)| At {
-            pc: pc.wrapping_sub(1),
-            frame,
-            stack: code + 56,
-        }))
+        self.trace(
+            stack
+                .read(code + 48)
+                .zip(stack.read(code + 40))
+                .map(|(pc, frame)| At {
+                    pc: pc.wrapping_sub(1),
+                    frame,
+                    stack: code + 56,
+                }),
+        )
     }
 
     /// The frames of the code that trapped.
     pub(crate) fn trace_trap(&self) -> WasmBacktrace {
-        let Activation { pc, frame, stack, .. } = *self.activation;
+        let Activation {
+            pc, frame, stack, ..
+        } = *self.activation;
         self.trace(Some(At { pc, frame, stack }))
     }
 
@@ -113,21 +125,26 @@ impl Core {
             && frames.len() < most
         {
             let module = module_at(at.pc);
-            let place = module.as_ref().and_then(|module| Some((module.clone(), module.0.place(at.pc)?)));
+            let place = module
+                .as_ref()
+                .and_then(|module| Some((module.clone(), module.0.place(at.pc)?)));
             next = match (&place, top) {
                 (Some((_, (_, start, _))), true) => outside(&stack, at, *start as usize),
                 (None, true) if module.is_none() => from_c(&stack, at),
                 _ => framed(&stack, at),
             };
             if let Some((module, (func, _, offset))) = place {
-                frames.push(FrameInfo { module, func, offset });
+                frames.push(FrameInfo {
+                    module,
+                    func,
+                    offset,
+                });
             }
             top = false;
         }
         WasmBacktrace { frames }
     }
 }
-
 
 /// The caller of a function that has made its frame.
 fn framed(stack: &Stack, at: At) -> Option<At> {
@@ -146,7 +163,11 @@ fn from_c(stack: &Stack, at: At) -> Option<At> {
     (0..64).map(|k| at.stack + 8 * k).find_map(|place| {
         let pc = stack.read(place)?.wrapping_sub(1);
         module_at(pc)?;
-        Some(At { pc, frame: at.frame, stack: place + 8 })
+        Some(At {
+            pc,
+            frame: at.frame,
+            stack: place + 8,
+        })
     })
 }
 
@@ -166,7 +187,11 @@ fn outside(stack: &Stack, at: At, start: usize) -> Option<At> {
     };
     let returned = |stack_now: usize| {
         let pc = stack.read(stack_now)?;
-        Some(At { pc: pc.wrapping_sub(1), frame: at.frame, stack: stack_now + 8 })
+        Some(At {
+            pc: pc.wrapping_sub(1),
+            frame: at.frame,
+            stack: stack_now + 8,
+        })
     };
     // push rbp; mov rbp, rsp
     if take(&[0x55]) {

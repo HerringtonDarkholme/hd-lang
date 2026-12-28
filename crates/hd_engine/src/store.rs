@@ -54,6 +54,8 @@ pub(crate) struct Core {
     /// Where the next activation's frames start.
     pub top: usize,
     pub deadline: u64,
+    /// What the host gave, of which the heaps say how much code used.
+    pub fuel: u64,
     stack: Option<Map>,
     /// Last, as the code of the instances and what they hold are in them.
     pub heaps: Vec<Heap>,
@@ -108,7 +110,10 @@ impl TableData {
     pub fn new(ty: &TableType) -> Result<TableData> {
         // One that can grow without a limit can to as many as Wasmtime's
         // validator lets a table start with.
-        let room = ty.maximum().unwrap_or(10_000_000).clamp(ty.minimum(), u32::MAX.into());
+        let room = ty
+            .maximum()
+            .unwrap_or(10_000_000)
+            .clamp(ty.minimum(), u32::MAX.into());
         let map = Map::reserve((room as usize * size_of::<Entry>()).max(PAGE))?;
         map.open(0, map.length())?;
         Ok(TableData {
@@ -128,14 +133,19 @@ impl TableData {
             return Err(Trap::TableOutOfBounds.into());
         }
         // SAFETY: the entry is in the table's mapping, and no code runs.
-        unsafe { self.map.first().cast::<Entry>().add(index as usize).write(entry) };
+        unsafe {
+            let first = self.map.first().cast::<Entry>();
+            first.add(index as usize).write(entry);
+        }
         Ok(())
     }
 
     /// Adds `count` entries, and says how many there were.
     pub fn grow(&mut self, count: u64, entry: Entry) -> Option<u32> {
         let old = self.length;
-        let new = u64::from(old).checked_add(count).filter(|new| *new <= u64::from(self.room))?;
+        let new = u64::from(old)
+            .checked_add(count)
+            .filter(|new| *new <= u64::from(self.room))?;
         self.length = u32::try_from(new).ok()?;
         for index in old..self.length {
             self.set(index, entry).ok()?;
@@ -171,6 +181,7 @@ impl Core {
             }),
             top: 0,
             deadline: 0,
+            fuel: 0,
             stack: None,
             heaps: Vec::new(),
         }
@@ -193,9 +204,15 @@ impl Core {
 
     /// Takes a heap, and writes the store's part of it.
     pub fn add_heap(&mut self, heap: Heap) -> Result<u32> {
-        heap.set(layout::ACTIVATION, std::ptr::from_mut(&mut *self.activation) as u64);
+        heap.set(
+            layout::ACTIVATION,
+            std::ptr::from_mut(&mut *self.activation) as u64,
+        );
         heap.set(layout::HOST_CALL, call_host as *const () as u64);
-        heap.set(layout::EPOCH, std::ptr::from_ref(&self.engine.0.epoch) as u64);
+        heap.set(
+            layout::EPOCH,
+            std::ptr::from_ref(&self.engine.0.epoch) as u64,
+        );
         heap.set(layout::DEADLINE, self.deadline);
         heap.set(layout::COPY, libc::memmove as *const () as u64);
         heap.set(layout::FILL, libc::memset as *const () as u64);
@@ -209,6 +226,31 @@ impl Core {
         for heap in &self.heaps {
             heap.set(layout::DEADLINE, self.deadline);
         }
+    }
+
+    /// What is left of the fuel, one for each instruction. No code stops for
+    /// want of it: it is there to count.
+    fn fuel(&self) -> Result<u64> {
+        self.counts()?;
+        // SAFETY: the field is of an open part, and no code runs.
+        let ran = |heap: &Heap| unsafe { heap.field(layout::RAN).read() };
+        Ok(self.fuel.saturating_sub(self.heaps.iter().map(ran).sum()))
+    }
+
+    fn set_fuel(&mut self, fuel: u64) -> Result<()> {
+        self.counts()?;
+        self.fuel = fuel;
+        for heap in &self.heaps {
+            heap.set(layout::RAN, 0);
+        }
+        Ok(())
+    }
+
+    fn counts(&self) -> Result<()> {
+        if self.engine.0.config.options.counts {
+            return Ok(());
+        }
+        Err(crate::Error::msg("fuel is not configured in this store"))
     }
 
     /// Writes where `table` is and its length for every instance that has it.
@@ -241,10 +283,19 @@ impl Core {
 
     pub fn entry_of(&self, instance: u32, func: Option<u32>) -> Entry {
         match func {
-            None => Entry { code: 0, number: 0, unused: 0 },
+            None => Entry {
+                code: 0,
+                number: 0,
+                unused: 0,
+            },
             Some(func) => Entry {
                 code: self.code_of(instance, func),
-                number: self.instances[instance as usize].module.0.meta.signature(func).number(),
+                number: self.instances[instance as usize]
+                    .module
+                    .0
+                    .meta
+                    .signature(func)
+                    .number(),
                 unused: 0,
             },
         }
@@ -263,7 +314,6 @@ impl<T: 'static> Store<T> {
         }))
     }
 
-    #[expect(clippy::unnecessary_wraps, reason = "Wasmtime's")]
     pub fn try_new(engine: &Engine, data: T) -> Result<Store<T>> {
         Ok(Store::new(engine, data))
     }
@@ -326,11 +376,6 @@ pub struct StoreContext<'a, T: 'static>(pub(crate) &'a Inner<T>);
 /// A store that something changes.
 pub struct StoreContextMut<'a, T: 'static>(pub(crate) &'a mut Inner<T>);
 
-/// No code counts what it runs, so no store has fuel.
-fn no_fuel<R>() -> Result<R> {
-    Err(crate::Error::msg("fuel is not configured in this store"))
-}
-
 impl<'a, T: 'static> StoreContext<'a, T> {
     #[must_use]
     pub fn data(&self) -> &'a T {
@@ -343,7 +388,7 @@ impl<'a, T: 'static> StoreContext<'a, T> {
     }
 
     pub fn get_fuel(&self) -> Result<u64> {
-        no_fuel()
+        self.0.core.fuel()
     }
 }
 
@@ -366,12 +411,12 @@ impl<T: 'static> StoreContextMut<'_, T> {
         self.0.core.set_deadline(delta);
     }
 
-    pub fn set_fuel(&mut self, _fuel: u64) -> Result<()> {
-        no_fuel()
+    pub fn set_fuel(&mut self, fuel: u64) -> Result<()> {
+        self.0.core.set_fuel(fuel)
     }
 
     pub fn get_fuel(&self) -> Result<u64> {
-        no_fuel()
+        self.0.core.fuel()
     }
 }
 
@@ -398,15 +443,19 @@ impl<T: 'static> Caller<'_, T> {
 
     /// An export of the instance that calls.
     pub fn get_export(&mut self, name: &str) -> Option<crate::Extern> {
-        crate::Instance { store: self.store.0.core.id, index: self.instance }.get_export(&mut *self, name)
+        crate::Instance {
+            store: self.store.0.core.id,
+            index: self.instance,
+        }
+        .get_export(&mut *self, name)
     }
 
-    pub fn set_fuel(&mut self, _fuel: u64) -> Result<()> {
-        no_fuel()
+    pub fn set_fuel(&mut self, fuel: u64) -> Result<()> {
+        self.store.set_fuel(fuel)
     }
 
     pub fn get_fuel(&self) -> Result<u64> {
-        no_fuel()
+        self.store.0.core.fuel()
     }
 }
 

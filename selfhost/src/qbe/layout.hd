@@ -20,6 +20,8 @@ pub let HOST_CALL: i64 = STORE + 8
 ## The address of the engine's epoch, and the epoch at which code stops.
 pub let EPOCH: i64 = STORE + 16
 pub let DEADLINE: i64 = STORE + 24
+## How many instructions code that counts them ran.
+pub let RAN: i64 = STORE + 32
 ## The results of a function that no register holds, each at 16 bytes'
 ## alignment if it is a vector and at 8 if not.
 pub let RESULTS: i64 = STORE + 1024

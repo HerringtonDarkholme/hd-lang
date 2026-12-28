@@ -6,11 +6,15 @@ use std::ops::Range;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use wasmparser::{BinaryReader, FuncToValidate, FuncValidatorAllocations, FunctionBody, ValidatorResources};
+use wasmparser::{
+    BinaryReader, FuncToValidate, FuncValidatorAllocations, FunctionBody, ValidatorResources,
+};
 
 use super::meta::bad;
 use super::qbe::{self, Object};
-use crate::{Caller, Config, Engine, Error, Extern, InstancePre, Linker, Module, Result, Store, Val};
+use crate::{
+    Caller, Config, Engine, Error, Extern, InstancePre, Linker, Module, Result, Store, Val,
+};
 
 /// The bodies of some functions that follow one another.
 pub struct Part {
@@ -27,7 +31,8 @@ pub struct Work {
     pub wasm: Vec<u8>,
     /// The module without its functions' code.
     pub rest: Vec<u8>,
-    pub epochs: bool,
+    /// What the stage takes of the engine's options.
+    pub choices: u8,
     /// Where the instance's part of the heap ends.
     pub end: i64,
     pub parts: Vec<Mutex<Part>>,
@@ -52,28 +57,37 @@ struct Talk {
     allocations: Option<FuncValidatorAllocations>,
     /// What the instance is asked next.
     job: Vec<u8>,
-    /// Which text it makes now, or none before the first.
+    /// Which object it makes now, or none before the first.
     now: Option<usize>,
 }
 
 impl Work {
     /// The job that starts an instance.
     fn module(&self) -> Vec<u8> {
-        let mut job = vec![b'm', self.epochs.into()];
+        let mut job = vec![b'm', self.choices];
         job.extend(self.end.to_le_bytes());
         job.extend(&self.rest);
         job
     }
 
-    /// The job of a text, whose functions are valid.
-    fn job(&self, text: usize, allocations: &mut Option<FuncValidatorAllocations>) -> Result<Vec<u8>> {
-        let Some(part) = text.checked_sub(1) else {
+    /// The job of an object, whose functions are valid.
+    fn job(
+        &self,
+        object: usize,
+        allocations: &mut Option<FuncValidatorAllocations>,
+    ) -> Result<Vec<u8>> {
+        let Some(part) = object.checked_sub(1) else {
             return Ok(vec![b'g']);
         };
-        let part = &mut *self.parts[part].lock().unwrap_or_else(PoisonError::into_inner);
+        let part = &mut *self.parts[part]
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         for (check, body) in part.checks.drain(..) {
             let mut validator = check.into_validator(allocations.take().unwrap_or_default());
-            let body = FunctionBody::new(BinaryReader::new(&self.wasm[body.clone()], body.start as u64));
+            let body = FunctionBody::new(BinaryReader::new(
+                &self.wasm[body.clone()],
+                body.start as u64,
+            ));
             validator.validate(&body).map_err(bad)?;
             *allocations = Some(validator.into_allocations());
         }
@@ -99,11 +113,20 @@ impl Work {
 
     fn serve(self: &Arc<Work>) -> Result<()> {
         let stage = stage()?;
-        let talk = Talk { work: Arc::clone(self), allocations: None, job: self.module(), now: None };
+        let talk = Talk {
+            work: Arc::clone(self),
+            allocations: None,
+            job: self.module(),
+            now: None,
+        };
         let mut store = Store::new(stage.module().engine(), talk);
         let instance = stage.instantiate(&mut store)?;
-        instance.get_typed_func::<(), ()>(&mut store, "hd.init")?.call(&mut store, ())?;
-        instance.get_typed_func::<i32, i32>(&mut store, "hd.poll")?.call(&mut store, 0)?;
+        instance
+            .get_typed_func::<(), ()>(&mut store, "hd.init")?
+            .call(&mut store, ())?;
+        instance
+            .get_typed_func::<i32, i32>(&mut store, "hd.poll")?
+            .call(&mut store, 0)?;
         Ok(())
     }
 }
@@ -114,35 +137,47 @@ impl Talk {
         if !self.job.is_empty() {
             return Ok(std::mem::take(&mut self.job));
         }
-        let text = self.work.taken.fetch_add(1, Ordering::Relaxed);
-        self.now = Some(text);
-        if text > self.work.parts.len() {
+        let object = self.work.taken.fetch_add(1, Ordering::Relaxed);
+        self.now = Some(object);
+        if object > self.work.parts.len() {
             return Ok(Vec::new());
         }
-        self.work.job(text, &mut self.allocations)
+        self.work.job(object, &mut self.allocations)
     }
 
     /// Takes the answer to the last job, or in column 2 why there is none.
-    fn answer(&mut self, column: u8, bytes: Vec<u8>) -> Result<()> {
+    fn answer(&mut self, column: u8, bytes: &[u8]) -> Result<()> {
         if column != 1 {
-            return Err(Error::msg(String::from_utf8_lossy(&bytes)));
+            return Err(Error::msg(String::from_utf8_lossy(bytes)));
         }
-        let Some(text) = self.now else {
-            let places = words(&bytes).into_iter().map(u32::cast_signed).collect();
-            self.work.made.lock().unwrap_or_else(PoisonError::into_inner).places = places;
+        let Some(at) = self.now else {
+            let places = words(bytes).into_iter().map(u32::cast_signed).collect();
+            self.work
+                .made
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .places = places;
             return Ok(());
         };
-        let object = qbe::compile(&words(&bytes))?;
-        let made = &mut *self.work.made.lock().unwrap_or_else(PoisonError::into_inner);
-        made.objects[text] = Some(object);
+        let object = qbe::compile(&words(bytes))?;
+        let made = &mut *self
+            .work
+            .made
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        made.objects[at] = Some(object);
         Ok(())
     }
 }
 
 /// The 32-bit words of an answer.
 pub fn words(bytes: &[u8]) -> Vec<u32> {
-    let word = |bytes: &[u8]| u32::from_le_bytes(bytes.try_into().unwrap_or_default());
-    bytes.chunks_exact(4).map(word).collect()
+    bytes
+        .as_chunks()
+        .0
+        .iter()
+        .map(|word| u32::from_le_bytes(*word))
+        .collect()
 }
 
 /// The stage, compiled and with its imports. cost: about a tenth of a second,
@@ -168,14 +203,21 @@ fn load() -> Result<InstancePre<Talk>> {
     let mut config = Config::new();
     config.max_wasm_stack(4 << 20);
     let engine = Engine::new(&config)?;
-    let module = Module::of_words(&engine, wasm, places.into_iter().map(u32::cast_signed).collect(), functions)?;
+    let module = Module::of_words(
+        &engine,
+        wasm,
+        places.into_iter().map(u32::cast_signed).collect(),
+        functions,
+    )?;
     let mut linker = Linker::new(&engine);
     for import in module.imports() {
         let crate::ExternType::Func(ty) = import.ty() else {
             return Err(Error::msg("it imports more than functions"));
         };
         let name = import.name().to_owned();
-        let call = move |caller: Caller<'_, Talk>, args: &[Val], results: &mut [Val]| host(&name, caller, args, results);
+        let call = move |caller: Caller<'_, Talk>, args: &[Val], results: &mut [Val]| {
+            host(&name, caller, args, results)
+        };
         linker.func_new(import.module(), import.name(), ty, call)?;
     }
     linker.instantiate_pre(&module)
@@ -186,10 +228,17 @@ fn load() -> Result<InstancePre<Talk>> {
 /// its address and length, and other values cross in the exchange buffer, seven
 /// bits a byte.
 fn host(name: &str, mut caller: Caller<'_, Talk>, args: &[Val], results: &mut [Val]) -> Result<()> {
-    let number = |k: usize| args.get(k).and_then(Val::i32).map_or(0, |k| k.cast_unsigned() as usize);
-    let lent = number(0)..number(0) + number(1);
+    let number = |k: usize| {
+        args.get(k)
+            .and_then(Val::i32)
+            .map_or(0, |k| k.cast_unsigned() as usize)
+    };
+    let given = number(0)..number(0) + number(1);
     let memory = |caller: &mut Caller<'_, Talk>, name| {
-        caller.get_export(name).and_then(Extern::into_memory).ok_or_else(|| Error::msg("a memory is missing"))
+        caller
+            .get_export(name)
+            .and_then(Extern::into_memory)
+            .ok_or_else(|| Error::msg("a memory is missing"))
     };
     match name {
         "ask" => {
@@ -206,12 +255,12 @@ fn host(name: &str, mut caller: Caller<'_, Talk>, args: &[Val], results: &mut [V
         }
         "answer" => {
             let job = std::mem::take(&mut caller.data_mut().job);
-            memory(&mut caller, "hd.heap")?.write(&mut caller, lent.start, &job)?;
+            memory(&mut caller, "hd.heap")?.write(&mut caller, given.start, &job)?;
         }
         "bytes" => {
             let column = memory(&mut caller, "hd.x")?.data(&caller)[0];
-            let bytes = memory(&mut caller, "hd.heap")?.data(&caller)[lent].to_vec();
-            caller.data_mut().answer(column, bytes)?;
+            let bytes = memory(&mut caller, "hd.heap")?.data(&caller)[given].to_vec();
+            caller.data_mut().answer(column, &bytes)?;
         }
         "hash_seed" => results[0] = Val::I64(0),
         "panic" => {}

@@ -16,7 +16,7 @@ use std.path.Path
 use std.process.ExitCode
 use pkg.qbe.jobs.{Open, open}
 
-# About how many bytes of functions are in one text, as in the engine.
+# About how many bytes of functions one answer covers, as in the engine.
 let PART: usize = 24_576
 
 pub fn main!() -> ExitCode $ Args + Console + FsRead + FsWrite:
@@ -50,7 +50,7 @@ fn number(bytes: &List[u8], at: usize) -> (usize, usize):
     (value | usize(bytes[k]) << shift, k + 1)
 
 fn files_of(module: &List[u8]) -> Result[List[u8], string]:
-    # No check of the engine's epoch, and the part of the heap at its end.
+    # Code that never stops and counts nothing, and the part of the heap at its end.
     let mut job = List::filled(10, u8(0))
     job[0] = 0x6D
     job.extend(module.clone())
@@ -69,7 +69,7 @@ fn files_of(module: &List[u8]) -> Result[List[u8], string]:
             functions(&mut translation, module, start, &mut out)?
     .Ok(out)
 
-# The texts of the functions of the code section at `start`.
+# The answers for the functions of the code section at `start`.
 fn functions(
     translation: &mut Open,
     module: &List[u8],

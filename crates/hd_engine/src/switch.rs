@@ -42,7 +42,9 @@ macro_rules! leave {
     ($status:literal) => {
         concat!(
             "mov rsp, [rdi]\n",
-            "mov eax, ", $status, "\n",
+            "mov eax, ",
+            $status,
+            "\n",
             "pop r15\npop r14\npop r13\npop r12\npop rbx\npop rbp\n",
             "pop rcx\njmp rcx\n",
         )

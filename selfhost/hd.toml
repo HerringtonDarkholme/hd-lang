@@ -57,7 +57,19 @@ module = "bin.parse_check"
 name = "std-files"
 module = "bin.std_files"
 
-# The same for the Rust companions that the compiler's tests compile.
+# The stage that translates a module for hd's own engine
+# (`crates/hd_engine/src/compile`).
+[[executable]]
+name = "qbe-stage"
+module = "bin.qbe_stage"
+
+# Not a stage: writes what that stage answers for its own module, which
+# `scripts/build-stages.sh` runs.
+[[executable]]
+name = "qbe-files"
+module = "bin.qbe_files"
+
+# Not a stage: writes the Rust companions that the compiler's tests compile.
 [[executable]]
 name = "bindings-files"
 module = "bin.bindings_files"
