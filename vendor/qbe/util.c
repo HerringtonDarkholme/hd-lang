@@ -3,20 +3,7 @@
 #include <stdarg.h>
 
 typedef struct Bitset Bitset;
-typedef struct Vec Vec;
 typedef struct Bucket Bucket;
-
-struct Vec {
-	ulong mag;
-	Pool pool;
-	size_t esz;
-	ulong cap;
-	union {
-		long long ll;
-		long double ld;
-		void *ptr;
-	} align[];
-};
 
 struct Bucket {
 	uint nstr;
@@ -25,7 +12,6 @@ struct Bucket {
 
 enum {
 	VMin = 2,
-	VMag = 0xcabba9e,
 	NChunk = 32 * 1024 / 16, /* units of Align */
 	NSpare = 32,
 	IBits = 12,
@@ -199,15 +185,13 @@ vfree(void *p)
 }
 
 void
-vgrow(void *vp, ulong len)
+vgrow_slow(void *vp, ulong len)
 {
 	Vec *v;
 	void *v1;
 
 	v = *(Vec **)vp - 1;
 	assert(v+1 && v->mag == VMag);
-	if (v->cap >= len)
-		return;
 	v1 = vnew(len, v->esz, v->pool);
 	memcpy(v1, v+1, v->cap * v->esz);
 	vfree(v+1);
@@ -466,14 +450,14 @@ clsmerge(short *pk, short k)
 }
 
 int
-phicls(int t, Tmp *tmp)
+phicls_slow(int t, Tmp *tmp)
 {
 	int t1;
 
 	t1 = tmp[t].phi;
 	if (!t1)
 		return t;
-	t1 = phicls(t1, tmp);
+	t1 = phicls_slow(t1, tmp);
 	tmp[t].phi = t1;
 	return t1;
 }
@@ -634,138 +618,6 @@ bsinit(BSet *bs, uint n)
 	n = (n + NBit-1) / NBit;
 	bs->nt = n;
 	bs->t = alloc(n * sizeof bs->t[0]);
-}
-
-MAKESURE(NBit_is_64, NBit == 64);
-inline static uint
-popcnt(bits b)
-{
-	b = (b & 0x5555555555555555) + ((b>>1) & 0x5555555555555555);
-	b = (b & 0x3333333333333333) + ((b>>2) & 0x3333333333333333);
-	b = (b & 0x0f0f0f0f0f0f0f0f) + ((b>>4) & 0x0f0f0f0f0f0f0f0f);
-	b += (b>>8);
-	b += (b>>16);
-	b += (b>>32);
-	return b & 0xff;
-}
-
-inline static int
-firstbit(bits b)
-{
-	int n;
-
-	n = 0;
-	if (!(b & 0xffffffff)) {
-		n += 32;
-		b >>= 32;
-	}
-	if (!(b & 0xffff)) {
-		n += 16;
-		b >>= 16;
-	}
-	if (!(b & 0xff)) {
-		n += 8;
-		b >>= 8;
-	}
-	if (!(b & 0xf)) {
-		n += 4;
-		b >>= 4;
-	}
-	n += (char[16]){4,0,1,0,2,0,1,0,3,0,1,0,2,0,1,0}[b & 0xf];
-	return n;
-}
-
-uint
-bscount(BSet *bs)
-{
-	uint i, n;
-
-	n = 0;
-	for (i=0; i<bs->nt; i++)
-		n += popcnt(bs->t[i]);
-	return n;
-}
-
-static inline uint
-bsmax(BSet *bs)
-{
-	return bs->nt * NBit;
-}
-
-void
-bsset(BSet *bs, uint elt)
-{
-	assert(elt < bsmax(bs));
-	bs->t[elt/NBit] |= BIT(elt%NBit);
-}
-
-void
-bsclr(BSet *bs, uint elt)
-{
-	assert(elt < bsmax(bs));
-	bs->t[elt/NBit] &= ~BIT(elt%NBit);
-}
-
-#define BSOP(f, op)                           \
-	void                                  \
-	f(BSet *a, BSet *b)                   \
-	{                                     \
-		uint i;                       \
-		                              \
-		assert(a->nt == b->nt);       \
-		for (i=0; i<a->nt; i++)       \
-			a->t[i] op b->t[i];   \
-	}
-
-BSOP(bscopy, =)
-BSOP(bsunion, |=)
-BSOP(bsinter, &=)
-BSOP(bsdiff, &= ~)
-
-int
-bsequal(BSet *a, BSet *b)
-{
-	uint i;
-
-	assert(a->nt == b->nt);
-	for (i=0; i<a->nt; i++)
-		if (a->t[i] != b->t[i])
-			return 0;
-	return 1;
-}
-
-void
-bszero(BSet *bs)
-{
-	memset(bs->t, 0, bs->nt * sizeof bs->t[0]);
-}
-
-/* iterates on a bitset, use as follows
- *
- * 	for (i=0; bsiter(set, &i); i++)
- * 		use(i);
- *
- */
-int
-bsiter(BSet *bs, int *elt)
-{
-	bits b;
-	uint t, i;
-
-	i = *elt;
-	t = i/NBit;
-	if (t >= bs->nt)
-		return 0;
-	b = bs->t[t];
-	b &= ~(BIT(i%NBit) - 1);
-	while (!b) {
-		++t;
-		if (t >= bs->nt)
-			return 0;
-		b = bs->t[t];
-	}
-	*elt = NBit*t + firstbit(b);
-	return 1;
 }
 
 void
