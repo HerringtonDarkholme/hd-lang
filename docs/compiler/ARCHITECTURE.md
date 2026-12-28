@@ -136,8 +136,6 @@ Tools and front ends:
   the compiler.
 - `hd_testkit`: the determinism matrix, test scratch directories and the
   `KNOWN_FAILURES.tsv` reader (dev only).
-- `hd_node`: finds the pinned Node (`.node-version`) that tests run
-  (dev only).
 
 ## Invariants
 

@@ -1,0 +1,22 @@
+use std.ops.Disposable
+
+struct Guard:
+    id: i32
+
+impl Disposable for Guard:
+    fn dispose(&mut self) -> void:
+        pass
+
+fn open() -> Result[Guard, i32]:
+    .Ok(Guard { id: +1 })
+
+fn chain() -> Result[void, i32]:
+    using managed = open()?
+    alias_0 := managed
+# each
+    alias_NUMBER := alias_PREVIOUS
+    fresh_NUMBER := open()?
+    _ := fresh_NUMBER.id
+# last
+    _ := alias_PREVIOUS.id
+    .Ok(())

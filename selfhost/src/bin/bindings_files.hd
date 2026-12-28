@@ -1,0 +1,39 @@
+# Writes the Rust companions (`pkg.host_abi.native_rust`) that the tests compile
+# against, as one macro. A test compares each contract with
+# that of the module it runs, so no generated text is kept.
+#
+#     bindings-files OUT FILE...
+#
+# `scripts/build-stages.sh` runs it from the checkout, and `crates/hd_stages`
+# includes OUT in the builds of tests.
+#
+# Cost: one pass over each contract.
+use std.cli.{Args, args}
+use std.console.eprintln
+use std.fs.{FsRead, FsWrite, read_bytes, write_text}
+use std.path.Path
+use std.process.ExitCode
+use pkg.host_abi.native_rust.host_binding
+
+pub fn main!() -> ExitCode $ Args + Console + FsRead + FsWrite:
+    values := args()
+    if values.len() < 2:
+        eprintln("usage: bindings-files OUT FILE...")
+        return ExitCode(2)
+    let mut contracts: List[(string, List[u8])] = []
+    for path in values.slice(1, values.len()):
+        match read_bytes!(Path(path)):
+            .Ok(bytes) => contracts.push((path, bytes))
+            .Err(error) =>
+                eprintln("bindings-files: $path: $error")
+                return ExitCode(1)
+    out := match host_binding(contracts):
+        .Ok(out) => out
+        .Err(error) =>
+            eprintln("bindings-files: $error")
+            return ExitCode(1)
+    match write_text!(Path(values[0]), out):
+        .Ok(_) => ExitCode(0)
+        .Err(error) =>
+            eprintln("bindings-files: ${values[0]}: $error")
+            ExitCode(1)

@@ -1,0 +1,333 @@
+## What a program sees of the answers to its requests, and what a server sees of
+## the requests: codings, headers, redirects, grants and broken answers.
+use std.compress.{Format, compress}
+use std.http.{Http, HttpError, Method, Request, Response, get}
+use std.io.{BufReader, IoError, Read, read_exact}
+use std.net.{Net, TcpListener, TcpStream, connect, listen}
+use std.process.{Command, Process}
+use std.task.join
+use std.testing.assert
+use std.time.{Clock, s}
+use std.url.Url
+
+let HOST: string = "127.0.0.1"
+
+# A public key and certificate made for this test alone: EC P-256, for
+# 127.0.0.1. No server has them.
+let SELF_SIGNED: string = "const {Buffer:B}=require('node:buffer');const pem=(n,h)=>'-----BEGIN '+n+'-----\\n'+B.from(h,'hex').toString('base64').replace(/(.{64})/g,'\$1\\n')+'\\n-----END '+n+'-----\\n';const s=require('node:tls').createServer({cert:pem('CERTIFICATE','3082019030820136a00302010202143199ef33e647256cf55e945ed69ba6debf83b6f9300a06082a8648ce3d04030230143112301006035504030c096c6f63616c686f73743020170d3236313031303233353835395a180f32313236303931363233353835395a30143112301006035504030c096c6f63616c686f73743059301306072a8648ce3d020106082a8648ce3d03010703420004dfb3a55f6601d2592c1ec29b99f718d956ed44512a10d736869478d84d7856534552254b53db89755b164c06b5005926853395ff77004cc99b4a59de98de6fa6a3643062301d0603551d0e04160414ddb38d980596765afff0d3ac51f5f31dfc2050ea301f0603551d23041830168014ddb38d980596765afff0d3ac51f5f31dfc2050ea300f0603551d130101ff040530030101ff300f0603551d110408300687047f000001300a06082a8648ce3d0403020348003045022100be019ae4807e7e28a6e3d228219b2f675b47ce5ef3c80eca59fc018e1236967d022048cb9f8f17f58e9c9e7d17b956d35a181edee20b2138e697d9ebcf1c82766a05'),key:pem('PRIVATE KEY','308187020100301306072a8648ce3d020106082a8648ce3d030107046d306b0201010420dc5e5834838d5ab1047d232b4ef73a480e7833c16997bda3ddcb269f8c975220a14403420004dfb3a55f6601d2592c1ec29b99f718d956ed44512a10d736869478d84d7856534552254b53db89755b164c06b5005926853395ff77004cc99b4a59de98de6fa6')},()=>{});s.on('tlsClientError',()=>{});s.listen(0,'127.0.0.1',()=>console.log(s.address().port))"
+
+struct Socket:
+    stream: *mut dyn TcpStream
+
+impl Read for Socket:
+    fn read!(&mut self, max: usize) -> Result[List[u8], IoError]:
+        self.stream.read!(max).map_err(fn(error): IoError.Other("$error"))
+
+# What a server read of one request.
+struct Seen:
+    line: string
+    headers: List[(string, string)]
+    body: List[u8]
+
+impl Seen:
+    # The values of `name`.
+    fn values(&self, name: string) -> string:
+        debug([for (key, value) in &self.headers if key == name => value])
+
+# A server of answers that the test writes.
+struct Server:
+    listener: *mut dyn TcpListener
+    at: string
+
+fn server!() -> Server $ Net:
+    listener := listen!(HOST, 0).unwrap()
+    listener.set_timeout(.Some(s(20))).unwrap()
+    port := listener.local_address().unwrap()._1
+    Server { listener, at: "$HOST:$port" }
+
+impl Server:
+    fn url(&self, path: string) -> string:
+        "http://${self.at}$path"
+
+    # Reads one request, answers it with `reply` and closes.
+    fn one!(&self, reply: List[u8]) -> Seen:
+        stream := self.listener.accept!().unwrap()
+        let mut reader = BufReader::new(Socket { stream })
+        line := reader.read_line!().unwrap().unwrap_or("").trim_end().to_string()
+        let mut headers = []
+        # cost: linear in the request's headers.
+        while true:
+            header := reader.read_line!().unwrap().unwrap_or("").trim_end().to_string()
+            let .Some((name, value)) = header.split_once(": ") else:
+                break
+            headers.push((name.to_ascii_lowercase(), value))
+        let mut seen = Seen { line, headers, body: [] }
+        if seen.values("transfer-encoding") == "[\"chunked\"]":
+            # cost: linear in the body.
+            while true:
+                # Less than ten bytes: one digit in either base.
+                size := reader.read_line!().unwrap().unwrap().trim_end().to_string()
+                len := size.parse::[usize]().unwrap()
+                part := read_exact!(&mut reader, len + 2).unwrap()
+                seen.body = [seen.body..., part.slice(0, len)...]
+                if len == 0:
+                    break
+        else:
+            for (name, value) in &seen.headers:
+                if name == "content-length":
+                    seen.body = read_exact!(&mut reader, value.parse::[usize]().unwrap()).unwrap()
+        # A client that has seen enough may leave first.
+        _ := stream.write!(reply)
+        _ := stream.close()
+        seen
+
+    # Answers a request with each of `replies`.
+    fn all!(&self, replies: List[List[u8]]) -> List[Seen]:
+        let mut all = []
+        for reply in replies:
+            all.push(self.one!(reply))
+        all
+
+# An answer of `code` with the lines `headers`, its length and `body`.
+fn answer(code: i32, headers: List[string], body: List[u8]) -> List[u8]:
+    lines := [for header in headers => "$header\r\n"].join("")
+    head := "HTTP/1.1 $code Test\r\n${lines}Content-Length: ${body.len()}\r\n\r\n"
+    [head.to_utf8()..., body...]
+
+fn to(place: string) -> List[u8]:
+    answer(302, ["Location: $place"], [])
+
+fn request(url: string) -> Request:
+    Request::get(Url::parse(url).unwrap())
+
+fn said(result: Result[Response, HttpError]) -> string:
+    match result:
+        .Ok(got) =>
+            names := [for (name, value) in got.headers.entries() => "${name.wire_name()}=$value"]
+            body := match got.bytes():
+                .Ok(bytes) => debug(bytes)
+                .Err(error) => debug(error)
+            "${got.status.code()} ${names.join(" ")} $body"
+        # Its words are those of each engine's own TLS library.
+        .Err(.Tls(_)) => "no TLS"
+        .Err(error) => debug(error)
+
+fn sends!(request: Request, redirects: usize = 10) -> Result[Response, HttpError] $ Http:
+    request.send!(redirects)
+
+# Sends `request` to `server`, which answers with `replies`, and prints what
+# came of it, with `at` for the server's address, and the requests.
+fn asks!(
+    what: string,
+    server: &Server,
+    request: Request,
+    replies: List[List[u8]],
+    redirects: usize = 10,
+) -> List[Seen] $ Console + Http:
+    let (result, seen) = join!(sends(request, redirects), server.all(replies))
+    println("$what: ${said(result).replace(server.at, "at")}")
+    seen
+
+# A request that no server sees.
+fn alone!(what: string, request: Request, at: string) -> void $ Console + Http:
+    println("$what: ${said(sends!(request)).replace(at, "at")}")
+
+fn codings!() -> void $ Clock + Console + Http + Net:
+    server := server!()
+    gzip := fn(text: string) -> List[u8]: compress(text.to_utf8(), .Gzip)
+    cut := gzip("body").slice(0, gzip("body").len() - 3)
+    let zeros: List[u8] = List::filled(67108865, 0)
+    # cost: one request each.
+    for (what, coding, body) in [
+        ("gzip", "gzip", gzip("gzip body")),
+        ("members", "gzip", [gzip("first ")..., gzip("second")...]),
+        ("identity", "identity", "plain".to_utf8()),
+        ("stack", "gzip\r\nContent-Encoding: deflate", compress(gzip("stacked"), .Zlib)),
+        ("one unknown", "br, gzip", gzip("body")),
+        ("raw deflate", "deflate", compress("body".to_utf8(), .Deflate)),
+        ("cut short", "gzip", cut),
+        ("over 64 MiB", "gzip", compress(zeros, .Gzip)),
+    ]:
+        reply := answer(200, ["Content-Encoding: $coding", "X-Decoded: yes"], body)
+        _ := asks!(what, &server, request(server.url("/")), [reply])
+    head := Request::new(.Head, Url::parse(server.url("/")).unwrap())
+    _ := asks!("a head", &server, head, [answer(200, ["Content-Encoding: gzip"], [])])
+    # The body of a redirect is held to the same rule.
+    broken := answer(302, ["Location: /final", "Content-Encoding: gzip"], "no gzip".to_utf8())
+    _ := asks!("a broken redirect", &server, request(server.url("/")), [broken])
+
+fn headers!() -> void $ Clock + Console + Http + Net:
+    server := server!()
+    url := server.url("/")
+    let binary: List[u8] = [0, 255, 195, 169]
+    for code in [200, 404, 500]:
+        mixed := answer(
+            code,
+            ["x-Mixed: first", "Set-Cookie: a=1", "Set-Cookie: b=2"],
+            binary.clone(),
+        )
+        _ := asks!("$code", &server, request(url), [mixed])
+    for code in [204, 302, 304]:
+        _ := asks!("$code", &server, request(url), [answer(code, [], [])])
+    # The values of one name keep their order, whatever stands between them.
+    order := answer(200, ["X-A: 1", "Y: mid", "x-a: 2", "Z: end", "X-a: 3"], [])
+    _ := asks!("order", &server, request(url), [order])
+    cookies := [
+        "X-Repeat: one, two",
+        "Set-Cookie: a=1; Expires=Wed, 21 Oct 2030 07:28:00 GMT",
+        "Set-Cookie: b=2",
+    ]
+    _ := asks!("cookies", &server, request(url), [answer(200, cookies, [])])
+    hints := "HTTP/1.1 103 Early Hints\r\nLink: dropped\r\n\r\nHTTP/1.1 200 Test\r\nTransfer-Encoding: chunked\r\nX-Final: kept\r\n\r\n2\r\nab\r\n1\r\nc\r\n0\r\n\r\n"
+    _ := asks!("hints and chunks", &server, request(url), [hints.to_utf8()])
+
+# Node keeps any number of headers.
+fn many!() -> void $ Clock + Console + Http + Net:
+    server := server!()
+    lines := List::filled(1001, "X: a")
+    let (result, _) = join!(sends(request(server.url("/"))), server.one(answer(200, lines, [])))
+    println("1001 headers: ${result.map(fn(got): got.headers.entries().len()).unwrap_or(0)}")
+
+fn methods!() -> void $ Clock + Console + Http + Net:
+    server := server!()
+    url := Url::parse(server.url("/echo?query=yes#ignored")).unwrap()
+    let methods: List[Method] = [
+        .Get,
+        .Head,
+        .Post,
+        .Put,
+        .Patch,
+        .Delete,
+        .Options,
+        .Other("CUSTOM"),
+    ]
+    for method in methods:
+        sent := Request::new(method, url.clone())
+            .set_header(.Host, "custom.example:88")
+            .set_bytes([0, 255, 97])
+        seen := &asks!("a method", &server, sent, [answer(200, [], [])])[0]
+        println(
+            "  ${seen.line} ${seen.values("host")} ${seen.values("content-length")} ${debug(&seen.body)}",
+        )
+    chunked := Request::new(.Post, url).set_bytes([0, 255, 97])
+    seen := &asks!(
+        "chunked",
+        &server,
+        chunked.set_header(.Other("Transfer-Encoding"), "chunked"),
+        [answer(200, [], [])],
+    )[0]
+    println("  ${seen.values("content-length")} ${debug(&seen.body)}")
+
+fn redirects!() -> void $ Clock + Console + Http + Net:
+    server := server!()
+    url := server.url("/0")
+    last := answer(200, [], [])
+    let sent: List[(i32, Method)] = [
+        (301, .Post),
+        (302, .Post),
+        (303, .Put),
+        (307, .Post),
+        (308, .Post),
+        (301, .Put),
+    ]
+    for (code, method) in sent:
+        moved := answer(code, ["Location: /final"], [])
+        request := Request::new(method, Url::parse(url).unwrap()).set_text("payload")
+        seen := asks!("$code", &server, request, [moved, last.clone()])
+        println(
+            "  ${seen[0].line}, ${seen[1].line} ${debug(string::from_utf8_lossy(seen[1].body.clone()))}",
+        )
+    ten := [for hop in 1..11 => to("/$hop")]
+    _ := asks!("ten", &server, request(url), [ten.clone()..., last.clone()])
+    # The limit is looked at before the grant of the next place.
+    eleven := [ten..., to("http://192.0.2.1/")]
+    _ := asks!("eleven", &server, request(url), eleven)
+    _ := asks!("none allowed", &server, request(url), [to("/never")], 0)
+    _ := asks!("one allowed", &server, request(url), [to("/1"), to("/never")], 1)
+    _ := asks!("to no URL", &server, request(url), [to("http://[bad/")])
+    _ := asks!("to what is not granted", &server, request(url), [to("http://192.0.2.1/")])
+
+# A host is granted as it is written, in lowercase.
+fn hosts!() -> void $ Clock + Console + Http + Net:
+    server := server!()
+    let (_, port) = server.at.split_once(":").unwrap()
+    for host in ["0x7f.1", "2130706433", "127.0.0.1.", "EXAMPLE.test"]:
+        alone!(host, request("http://$host:$port/"), server.at)
+    # A short address is a name for the system's resolver, which may not know it.
+    for host in ["LocalHost", "127.1"]:
+        let (result, _) = join!(sends(request("http://$host:$port/")), answered(&server))
+        known := match result:
+            .Ok(got) => got.status.code() == 200
+            .Err(.Dns(name)) => name == "127.1"
+            .Err(_) => false
+        println("$host: $known")
+    for url in [
+        "",
+        "/relative",
+        "ftp://127.0.0.1/x",
+        "http://[bad/",
+        "http://127.0.0.1:99999/",
+        "http://b%C3%BCcher.example/",
+    ]:
+        println("${debug(url)}: ${debug(get!(url).map(fn(_got): ()))}")
+
+# Answers a request, or a connection of its own when none comes.
+fn answered!(server: &Server) -> void $ Clock:
+    server.listener.set_timeout(.Some(s(1))).unwrap()
+    match server.listener.accept!():
+        .Ok(stream) =>
+            _ := stream.read!(4096)
+            _ := stream.write!(answer(200, [], []))
+            _ := stream.close()
+        .Err(_) => ()
+
+fn failures!() -> void $ Clock + Console + Http + Net:
+    # One end of a connection holds its port, and nothing listens there.
+    server := server!()
+    let (host, port) = server.listener.local_address().unwrap()
+    let (client, held) = join!(connect(host, port), server.listener.accept())
+    server.listener.close().unwrap()
+    alone!("refused", request(server.url("/")), server.at)
+    _ := (client.unwrap().close(), held.unwrap().close())
+
+    url := "http://$HOST:9/"
+    let bad: List[(string, Request)] = [
+        ("a method", Request::new(.Other("bad method"), Url::parse(url).unwrap())),
+        ("a name", request(url).set_header(.Other("bad name"), "value")),
+        ("a value", request(url).set_header(.Other("X-Test"), "bad\nvalue")),
+    ]
+    for (what, request) in bad:
+        alone!(what, request, HOST)
+
+# A server that answers a handshake with a fatal alert, and one whose
+# certificate nobody signed but itself.
+fn handshakes!() -> void $ Clock + Console + Http + Net + Process:
+    server := server!()
+    let (result, _) = join!(sends(request("https://${server.at}/")), alerts(&server))
+    println("an alert: ${said(result)}")
+    let mut child = Command::new("node").args(["-e", SELF_SIGNED]).stdout(.Piped).spawn!().unwrap()
+    let mut out = BufReader::new(child.take_stdout().unwrap())
+    port := out.read_line!().unwrap().unwrap().trim_end().to_string()
+    alone!("its own certificate", request("https://$HOST:$port/"), HOST)
+    child.kill()
+    _ := child.wait!()
+
+fn alerts!(server: &Server) -> void:
+    stream := server.listener.accept!().unwrap()
+    assert(!stream.read!(5).unwrap().is_empty(), "a handshake")
+    stream.write!([21, 3, 3, 0, 2, 2, 48]).unwrap()
+    # What is left of the client's hello, and then its end.
+    # cost: linear in the hello.
+    while stream.read!(4096).is_ok_and(fn(bytes): !bytes.is_empty()):
+        pass
+    _ := stream.close()
+
+pub fn main!() -> void $ Clock + Console + Http + Net + Process:
+    codings!()
+    headers!()
+    many!()
+    methods!()
+    redirects!()
+    hosts!()
+    failures!()
+    handshakes!()

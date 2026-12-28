@@ -825,7 +825,6 @@ name = "hd_host_abi"
 version = "0.0.16"
 dependencies = [
  "hd_base",
- "hd_node",
  "hd_stages",
 ]
 
@@ -841,13 +840,6 @@ dependencies = [
  "wasmparser 0.261.0",
  "wasmtime-internal-fiber",
  "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "hd_node"
-version = "0.0.0"
-dependencies = [
- "hd_base",
 ]
 
 [[package]]
@@ -927,7 +919,6 @@ name = "hd_stages"
 version = "0.0.16"
 dependencies = [
  "hd_base",
- "hd_node",
  "hd_run",
  "hd_stages",
  "hd_stages_code",
@@ -962,7 +953,6 @@ dependencies = [
  "hd_cache",
  "hd_driver",
  "hd_features",
- "hd_node",
  "hd_project",
  "hd_stages",
  "serde",

@@ -1,0 +1,12 @@
+[package]
+name = "commands"
+
+[capabilities]
+Args = true
+Clock = true
+Console = true
+FsRead = true
+FsWrite = true
+Process = ["node", "sh", "head", "mkfifo", "absent-program-778811", "./locked", "./plain"]
+Random = true
+Sys = ["os"]

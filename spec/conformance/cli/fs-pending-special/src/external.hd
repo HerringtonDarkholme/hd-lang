@@ -1,5 +1,5 @@
-# The parity driver supplies a FIFO whose writer waits for "tick".
-# The ordinary CLI case uses a regular file for portability.
+# A regular file, for every system; the command test `commands` reads a pipe
+# whose writer waits for "tick".
 use std.fs.{FsError, FsRead, read_text}
 use std.path.Path
 use std.task.join

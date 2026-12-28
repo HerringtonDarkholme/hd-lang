@@ -25,7 +25,6 @@ use pkg.conformance.cli_release.Libraries
 use pkg.conformance.cli_report.{Comparison, counts, seconds, verdict}
 use pkg.conformance.cli_run.{Report, Runner, probe, run_case}
 use dep.selfhost.known_failures.{Build, KnownFailure, Outcome, judge, judge_selection, load}
-use pkg.conformance.pinned_node.{path_with, pinned_node}
 use pkg.doc_files.ToolError
 use pkg.metrics_temp.Directories
 use std.cmp.min
@@ -38,6 +37,17 @@ use std.path.Path
 use std.process.{Command, Process}
 use std.task.map_join
 use std.time.{Clock, elapsed, monotonic}
+
+# Fails once, and not in each case, where PATH has no Node that `hd` can use.
+fn needs_node!() -> Result[void, ToolError] $ Process:
+    # cost: one process for each run.
+    has := match Command::new("node").arg("--version").run!():
+        .Ok(ran) => ran.stdout.trim()
+        .Err(error) => "$error"
+    major := has.strip_prefix("v").unwrap_or(has).split(".").next().unwrap_or("")
+    if major.parse::[u32]().unwrap_or(0) >= 26:
+        return .Ok(())
+    .Err(.Host("the cases need Node.js 26 or later on PATH, which has: $has. Install it."))
 
 # The names in the first column of the index.
 fn names(index: string) -> List[string]:
@@ -93,20 +103,14 @@ pub fn run!(
     tested := probe!(hd, shared, jobs_of_hd).map_err(fn(why): ToolError.Host(why))?
     mode := Mode::named(env("HD_CONFORMANCE_ENGINE").unwrap_or(""), tested.wasmtime)?
     fallback := env("HD_ENGINE").filter(fn(name): !name.is_empty()).unwrap_or(tested.engine)
-    # An older Node fails here, once, and not in the cases that need a newer
-    # one. `wasmtime-only` runs few cases on Node, so it takes PATH's when the
-    # pinned one is absent.
-    path := match pinned_node!(root):
-        .Ok(node) => Option.Some(path_with(node)?)
-        .Err(_) if mode == .WasmtimeOnly => .None
-        .Err(error) => return .Err(error)
+    if mode != .WasmtimeOnly:
+        needs_node!()?
     runner := box(
         Runner {
             suite: suite.join("cli"),
             root: work,
             tested,
             fallback,
-            path,
             jobs: jobs_of_hd,
             git: Command::new("git").arg("--version").run!().is_ok(),
             windows: $.use(Sys).os().is_ok_and(fn(os): os == "windows"),

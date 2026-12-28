@@ -1,0 +1,35 @@
+## A program that waits for its input, on each engine: what it printed before is
+## there to read, and its other tasks go on (`std-console.input`).
+use pkg.session.engines
+use pkg.talk.talk
+use pkg.{checkout, place, program}
+use std.fs.{FsRead, FsWrite, read_text}
+use std.host.Env
+use std.process.Process
+use std.testing.TestRunner
+use std.time.minutes
+
+it("shows each prompt before it waits", timeout=2minutes):
+    # cost: one run for each engine.
+    for engine in engines():
+        let mut run = talk!(&place!(engine, [("main.hd", program!("prompts.hd"))]), engine)
+        assert_equal(run.line!(), "the first?", engine)
+        run.say!("Ada\r\n".to_utf8())
+        assert_equal(run.line!(), "the second?", engine)
+        run.say!("Grace".to_utf8())
+        said := "Option.Some(\"Ada\") Option.Some(\"Grace\") Option.None\n"
+        assert_equal(run.finish!(), said, engine)
+
+it("keeps a sibling running while it waits", timeout=4minutes):
+    cases := checkout!().join("spec/conformance/cli/console-pending")
+    # `read_all` keeps the ends of lines.
+    for (name, text) in [("line", "Ada"), ("all", "Ada\r\nlast")]:
+        source := read_text!(cases.join("$name.hd")).expect(name)
+        for engine in engines():
+            # With a limit, Node runs the program in a process that `hd` watches.
+            for flags in [[], ["--time-limit", "60s"]]:
+                at := place!("$name-$engine-${flags.len()}", [("main.hd", source.clone())])
+                let mut run = talk!(&at, engine, flags)
+                assert_equal(run.line!(), "sibling progressed", "$name on $engine")
+                run.say!("Ada\r\nlast".to_utf8())
+                assert_equal(run.finish!(), "input=$text\n", "$name on $engine")

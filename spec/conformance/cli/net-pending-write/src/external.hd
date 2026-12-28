@@ -1,4 +1,4 @@
-# The parity driver supplies main and a real peer withheld until "tick".
+# The write waits for its peer, and a sibling prints "tick" meanwhile.
 use std.net.{Net, NetError, TcpStream, connect}
 use std.task.join
 use std.testing.assert

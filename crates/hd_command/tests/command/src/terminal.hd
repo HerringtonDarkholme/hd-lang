@@ -16,7 +16,7 @@ pub struct Terminal:
     child: Child
     input: *mut dyn ChildStdin
     output: *mut dyn ChildOutput
-    # What moves the cursor or clears a line; a color stays.
+    # What moves the cursor or clears a line; a color stays, and the bell.
     escapes: Regex
     # What the screen got since the last text a test waited for.
     left: string = ""
@@ -40,7 +40,7 @@ pub fn terminal!(
     Terminal {
         input: child.take_stdin().expect("standard input"),
         output: child.take_stdout().expect("standard output"),
-        escapes: Regex::new(r"\x1b\[[0-9;?]*[A-Za-ln-z]|[\r\x07]").unwrap(),
+        escapes: Regex::new(r"\x1b\[[0-9;?]*[A-Za-ln-z]|\r").unwrap(),
         child,
     }
 
@@ -99,6 +99,10 @@ impl Terminal:
         if names.len() > 1:
             # After the last one comes the text again.
             _ := self.until!("hd> $text")
+        if names.is_empty():
+            # The bell says that there is none: a key that came with the Tab
+            # would be held back.
+            _ := self.until!("\u{7}")
         self.press!("!")
         assert_equal(self.until!("!"), "!", "$text: ${debug(&names)}")
         self.press!("\u{3}")

@@ -1,3 +1,0 @@
-use dep.util.value
-pub fn main() -> void:
-    _ := value()

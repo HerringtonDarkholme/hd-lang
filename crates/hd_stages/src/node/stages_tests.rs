@@ -31,7 +31,7 @@ fn runner(module: &Path, dir: &Path) -> NodeStages {
     NodeStages::new(
         &[(Program::Lex, module)],
         dir,
-        hd_node::binary().as_os_str(),
+        std::ffi::OsStr::new("node"),
         |_| (),
     )
 }
@@ -109,7 +109,7 @@ fn a_builds_stages_run_on_node() {
         (program, path)
     });
     let modules: Vec<_> = modules.iter().map(|(p, path)| (*p, &**path)).collect();
-    let stages = NodeStages::new(&modules, &dir, hd_node::binary().as_os_str(), |_| ());
+    let stages = NodeStages::new(&modules, &dir, std::ffi::OsStr::new("node"), |_| ());
     for program in programs {
         // Its end is the answer to its first request for a job, and only a
         // process whose stage ended well waits for the next.

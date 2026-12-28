@@ -5,6 +5,7 @@
 ## edit that keeps the size and the modification time, a file replaced the
 ## way `git checkout` replaces it, and a renamed folder are each seen.
 use pkg.{manifest, place, program, set_modified}
+use pkg.session.session
 use std.fs.{rename, stat}
 use std.time.{Duration, ms, sleep}
 
@@ -51,3 +52,21 @@ it("sees same-size edits, replacements and renames after the stamps settle"):
     rename!(shop.root.join("src/a"), shop.root.join("src/b")).unwrap()
     sleep!(SETTLED)
     assert_equal(shop.hd!(["check"]).status, 101, "`pkg.a.x` is gone after the rename")
+
+# `cli.repl.package.lib`, `cli.repl.uses.other`: the build of a REPL input leaves
+# the modules that it does not reach unread, and its record keeps nothing of
+# them. A later input that reaches one sees its declarations (#1616).
+it("reads a module that an earlier input of the REPL left unread"):
+    shop := place!(
+        "shop",
+        [
+            ("hd.toml", manifest("shop")),
+            ("src/lib.hd", "fn bonus() -> i32:\n    +7\n"),
+            ("src/util.hd", "pub fn double(x: i32) -> i32:\n    x * +2\n"),
+        ],
+    )
+    sleep!(SETTLED)
+    inputs := ["bonus()", "use self.util.{double}", "double(bonus())"]
+    # The second session starts from the record that the first left.
+    for _ in 0..2:
+        assert_equal(session!(&shop, inputs.clone()), ["7 : i32", "14 : i32"])

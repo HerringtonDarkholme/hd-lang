@@ -1,7 +1,9 @@
 //! Cost Model (.agents/skills/shared-rules.md): a warm `hd check` with
 //! nothing changed reads no source file through the source provider, at
 //! any package size, and one after editing k files reads those k
-//! (`crates/hd_cache/DESIGN.md` §5.5, #1503).
+//! (`crates/hd_cache/DESIGN.md` §5.5, #1503). The work report counts neither
+//! the reads of source files nor the bytes of entries, so these stay here;
+//! `stat_manifest.hd` of `hd_command` has what a warm check sees.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -141,21 +143,6 @@ fn a_check_after_editing_k_files_reads_those_k_at_ten_times_the_modules() {
 }
 
 #[test]
-fn a_signature_edit_checks_its_unit_again() {
-    let mut sources = package("signature", 3);
-    sources.files.insert(
-        "src/main.hd",
-        "use pkg.m1.{value1}\n\npub fn main() -> void:\n    let v: i32 = value1()\n",
-    );
-    reads(&sources);
-    sources
-        .files
-        .insert("src/m1.hd", "pub fn value1() -> i64: 1\n");
-    let out = check(&sources);
-    assert!(out.render().contains("src/main.hd"), "{}", out.render());
-}
-
-#[test]
 fn a_file_with_the_same_size_and_new_bytes_is_read_and_checked_again() {
     let mut sources = package("same-size", 3);
     reads(&sources);
@@ -168,62 +155,6 @@ fn a_file_with_the_same_size_and_new_bytes_is_read_and_checked_again() {
     let out = check(&sources);
     assert!(out.render().contains("src/m0.hd"), "{}", out.render());
     assert_eq!(sources.reads.load(Ordering::Relaxed), 1);
-}
-
-#[test]
-fn a_renamed_unit_is_read_under_its_new_paths() {
-    let mut sources = package("rename", 2);
-    sources
-        .files
-        .insert("src/a/mod.hd", "pub fn x() -> i32: 1\n");
-    sources.files.insert(
-        "src/main.hd",
-        "use pkg.a.{x}\n\npub fn main() -> void:\n    let v = x()\n",
-    );
-    reads(&sources);
-    sources.files.remove("src/a/mod.hd");
-    sources
-        .files
-        .insert("src/b/mod.hd", "pub fn x() -> i32: 1\n");
-    // `main` still uses `a`, now gone: the rename is seen, not a stale
-    // record of the old unit.
-    let out = check(&sources);
-    assert!(!out.diags.is_empty(), "the use of the moved module fails");
-}
-
-/// `cli.repl.package.lib`, `cli.repl.uses.other`: a REPL input's build
-/// leaves the modules it does not reach unread, and its record keeps no
-/// skim of their placeholder text. A later input that reaches one through
-/// `use self.util` sees its declarations (#1616). Stamps make this a
-/// last-run record test: a CLI case's files are too new to be stamped.
-#[test]
-fn a_module_an_earlier_repl_input_left_unread_is_read_when_a_later_one_reaches_it() {
-    let mut sources = Counted {
-        files: MemorySources::named("repl-unread"),
-        reads: AtomicUsize::new(0),
-    };
-    sources
-        .files
-        .insert("src/lib.hd", "fn bonus() -> i32:\n    +7\n");
-    sources
-        .files
-        .insert("src/util.hd", "pub fn double(x: i32) -> i32:\n    x * +2\n");
-    let input = |sources: &mut Counted, n: u32, text: &str| {
-        sources.files.insert(&hd_project::repl_file(n), text);
-        let session = hd_driver::Session::linked();
-        let store = crate::warm_store();
-        let host = hd_testkit::serial_host(&*sources, &store);
-        let packages = Packages {
-            session: Some(&session),
-            inputs_from: Some(1),
-            ..Packages::default()
-        };
-        build_packages(&host, "app", &packages, &Goal::ReplInput { input: n })
-    };
-    let first = input(&mut sources, 1, "bonus()\n");
-    assert!(!first.diags.has_errors(), "{}", first.render());
-    let second = input(&mut sources, 2, "use self.util.{double}\ndouble(bonus())\n");
-    assert!(!second.diags.has_errors(), "{}", second.render());
 }
 
 /// The lookups and bytes read of a check of `sources` through `store`.

@@ -17,19 +17,12 @@ pub enum Shape:
     ValueDispatch
     ## `n` functions of one line.
     SmallFunctions
-    ## `n` names that pass on one registered value, and `n - 1` fresh values
-    ## that nothing registers.
-    DisposableAliases
     ## A generic struct `n` deep in itself through a generic function.
     GenericNest
-    ## `n` functions, each with facts of every kind that a lint reads.
-    LintedBodies
 
 let GET: string = "trait Get:\n    fn get(&self) -> i32\n"
 let MAIN: string = "\npub fn main() -> void \$ Console:\n    println(\"0\")\n"
-let GUARD: string = "use std.ops.Disposable\n\nstruct Guard:\n    id: i32\n\nimpl Disposable for Guard:\n    fn dispose(&mut self) -> void:\n        pass\n\nfn open() -> Result[Guard, i32]:\n    .Ok(Guard { id: +1 })\n\nfn chain() -> Result[void, i32]:\n    using managed = open()?\n    alias_0 := managed\n"
 let WRAP: string = "struct W[T]:\n    v: T\n\nfn wrap[T](x: T) -> W[T]: W { v: x }\n\npub fn main() -> void \$ Console:\n    let t = +0\n"
-let PAIR: string = "enum Pair:\n    Values(left: i32, right: i32)\n\nfn inferred(a: u32):\n    extra := +1\n    a >= 0\n\n"
 
 ## The program of `shape` and size `n`.
 pub fn program(shape: Shape, n: usize) -> string:
@@ -52,24 +45,12 @@ pub fn program(shape: Shape, n: usize) -> string:
             )
         .SmallFunctions =>
             around("", n, "", fn(i): "pub fn add${i:04}(x: i32) -> i32: x + 1\n")
-        .DisposableAliases =>
-            around(
-                GUARD,
-                n - 1,
-                "    _ := alias_${n - 1}.id\n    .Ok(())\n",
-                fn(i):
-                    "    alias_${i + 1} := alias_$i\n    fresh_${i + 1} := open()?\n    _ := fresh_${i + 1}.id\n"
-            )
         .GenericNest =>
             wrapped := "wrap(".repeat(n) + "t" + ")".repeat(n)
             "$WRAP    w := $wrapped\n    t = w${".v".repeat(n)}\n    println(\"\$t\")\n"
-        .LintedBodies => around(PAIR, n, "", linted)
 
 fn around(start: string, n: usize, end: string, part: fn(usize) -> string) -> string:
     [start, [for i in 0..n => part(i)]..., end].join("")
-
-fn linted(i: usize) -> string:
-    "fn f_$i(value: Pair, a: u32) -> i32:\n    let mut count = +1\n    count += +1\n    unused := a >= 0\n    match value:\n        .Values(right, left) => count + left - right\n"
 
 tests:
     it("a program has as many parts as its size"):
@@ -81,14 +62,7 @@ tests:
             program(.GenericNest, 2)
                 .ends_with("    w := wrap(wrap(t))\n    t = w.v.v\n    println(\"\$t\")\n"),
         )
-        aliases := program(.DisposableAliases, 2)
-        assert(
-            aliases.ends_with(
-                "    alias_1 := alias_0\n    fresh_1 := open()?\n    _ := fresh_1.id\n    _ := alias_1.id\n    .Ok(())\n",
-            ),
-        )
         for shape in [Shape.BoundDispatch, .ValueDispatch]:
             text := program(shape, 3)
             assert_equal(text.match_indices("\nstruct W").count(), 3)
             assert(text.ends_with("    println(\"0\")\n"))
-        assert_equal(program(.LintedBodies, 3).match_indices("\nfn f_").count(), 3)

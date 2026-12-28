@@ -62,7 +62,7 @@ fn prime(shared: &Shared, counted: bool) {
     let cache = dir.cache();
     link(&cache, "obj", &shared.objects);
     link(&cache, "native/stages", &shared.images);
-    let mut command = hd_testkit::node::child(env!("CARGO_BIN_EXE_hd"));
+    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_hd"));
     if counted {
         command.env("HD_WORK", dir.join("work.json"));
     }
@@ -135,7 +135,7 @@ fn link(cache: &std::path::Path, name: &str, shared: &std::path::Path) {
 /// `hd` in `root` over the cache `cache`, whose object store all these tests
 /// share, with none of the caller's `HD_JOBS`, `HD_ENGINE` or `HD_WAT`.
 fn hd_cmd(root: &std::path::Path, cache: &std::path::Path) -> std::process::Command {
-    let mut command = hd_testkit::node::child(env!("CARGO_BIN_EXE_hd"));
+    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_hd"));
     command
         .env("HD_CACHE", shared_objects(cache))
         .env_remove("HD_JOBS")

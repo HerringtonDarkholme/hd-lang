@@ -516,13 +516,12 @@ pub(crate) fn exit_unusable(why: &str) {
     std::process::exit(crate::HD_FAILURE.into());
 }
 
-/// The Node every host process starts: `node` from PATH; in `hd_command`'s own
-/// unit tests, the version `.node-version` pins, so an older PATH Node
-/// fails them once at setup (`hd_testkit::node`, #2059).
+/// The Node every host process starts: `node` from PATH. `hd_command`'s own unit
+/// tests check its version first, so an older one fails them once.
 pub(crate) fn node_program() -> &'static std::ffi::OsStr {
     #[cfg(test)]
     {
-        hd_testkit::node::binary().as_os_str()
+        hd_testkit::node::binary()
     }
     #[cfg(not(test))]
     {

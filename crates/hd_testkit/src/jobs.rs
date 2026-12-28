@@ -64,9 +64,7 @@ pub enum Shape {
     BoundDispatch,
     ValueDispatch,
     SmallFunctions,
-    DisposableAliases,
     GenericNest,
-    LintedBodies,
 }
 
 /// The program of `shape` and size `n`.

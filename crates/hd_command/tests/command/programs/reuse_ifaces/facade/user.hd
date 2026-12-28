@@ -1,0 +1,4 @@
+use pkg.api.hidden.take
+
+pub fn probe() -> i32:
+    take()

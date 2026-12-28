@@ -128,19 +128,7 @@ fn snapshot(case: &str, contract: &Contract) {
     fixed
         .interfaces
         .sort_stable_by_key(|i| (i.identity.to_string(), i.handle));
-    let text = hd_testkit::native_companion(&fixed.encode()).expect("a companion");
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/all/native/parity")
-        .join(format!("{case}.host.rs"));
-    if std::env::var_os("HD_BLESS").is_some() {
-        std::fs::write(&path, &text).expect("bless");
-    }
-    assert_eq!(
-        std::fs::read_to_string(&path).expect("snapshot"),
-        text,
-        "{} is stale; rerun with HD_BLESS=1",
-        path.display()
-    );
+    hd_testkit::same_contract(case, &fixed.encode());
 }
 
 fn node(built: &Built) -> Run {
@@ -298,10 +286,10 @@ fn settled<T: 'static>(value: T) -> NativeCall<T> {
 }
 
 macro_rules! companion {
-    ($name:ident, $file:literal) => {
+    ($name:ident, $file:tt) => {
         #[allow(dead_code, clippy::all, clippy::pedantic)]
         mod $name {
-            include!(concat!("native/parity/", $file, ".host.rs"));
+            hd_testkit::host_binding!($file);
         }
     };
 }

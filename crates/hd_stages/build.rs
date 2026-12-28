@@ -169,7 +169,8 @@ fn built(root: &Path, name: &str, made: &str, inputs: [&str; 2]) -> Result<PathB
     let [sources, texts] = inputs;
     files.extend(listed(&selfhost, sources, |_| true)?);
     files.extend(listed(root, texts, |file| {
-        file.extension().is_some_and(|e| e == "hd" || e == "md")
+        file.extension()
+            .is_some_and(|e| e == "hd" || e == "md" || e == "contract")
     })?);
     let mut now = Vec::new();
     for (path, file) in files {

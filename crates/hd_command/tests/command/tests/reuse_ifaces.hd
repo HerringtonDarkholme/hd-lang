@@ -1,0 +1,265 @@
+## Which unit interfaces a command makes again (#1423): each once for all that
+## one command checks, none that an earlier command left, and those of a
+## dependency once for every package that uses it.
+use pkg.cached.{DEPFILES, Kept, stalls}
+use pkg.checked.{Package, clean, package}
+use pkg.report.{events, name}
+use pkg.{Place, exits, manifest, place, prints, program, reported}
+use std.fs.{FsRead, FsWrite, remove_file}
+use std.host.Env
+use std.path.Path
+use std.process.{Process, Stdio}
+use std.task.join
+use std.testing.TestRunner
+use std.time.{Duration, minutes, ms, sleep}
+
+let FILES: string = "reuse_ifaces/"
+# Longer than the settle window of `selfhost/src/disk/stamp.hd`: a record says
+# which files were settled when its run read them, and two records are compared.
+let SETTLED: Duration = 2_200ms
+let CONSOLE: string = "\n[capabilities]\nConsole = true\n"
+
+# The interfaces and the header checks that `hd ARGS` made in `at`, by the names
+# of their units but for std's, sorted.
+fn made!(at: &Place, args: List[string]) -> List[string] $ Env + FsRead + FsWrite + Process:
+    trace := at.root.join("trace.json")
+    ran := at.command!(args)
+        .env("HD_TRACE", trace.to_string())
+        .env("HD_JOBS", "1")
+        .run!()
+        .expect("hd")
+    exits(&ran, 0)
+    let mut found = [for event in events!(trace) if name(&event).starts_with("UnitIface ") || name(
+        &event,
+    )
+        .starts_with("HeaderCheck ") => name(&event)].filter(fn(job): !job.contains(" std"))
+    found.sort()
+    found
+
+# The checks of a member's library and of its tests need the interface of its
+# root, and what its headers report: the first builds both, the second neither.
+it("builds the interface and headers of each member once for both of its checks"):
+    reported()
+    all := place!("all", [("hd.toml", "[workspace]\nmembers = [\"m1\", \"m2\", \"m3\"]\n")])
+    all.own_objects!()
+    main := program!(FILES + "main.hd")
+    # The first member fills what the later ones start from.
+    for (member, ty) in [("m1", "i32"), ("m2", "i64"), ("m3", "i16")]:
+        all.write!(
+            [
+                ("$member/hd.toml", prints(member)),
+                ("$member/src/main.hd", main.replace("-> i32:", "-> $ty:")),
+            ],
+        )
+    args := ["check", "--tests"]
+    each := ["UnitIface m1.main", "UnitIface m2.main", "UnitIface m3.main"]
+    assert_equal(&made!(&all, args.clone()), &each)
+    for member in ["m1", "m2", "m3"]:
+        path := "$member/src/main.hd"
+        all.write!([(path, all.read!(path).replace("fn helper()", "fn helper(by: i32 = 0)"))])
+    assert_equal(&made!(&all, args), &each)
+
+# A crossing parameter whose marker names nothing keeps its function: a check
+# that reads the interface back reports the marker alone, as the check that
+# built it did.
+it("reads back a function with an unknown marker"):
+    user := program!(FILES + "unknown_marker_user.hd")
+    given := package!(
+        [("src/main.hd", user), ("src/low.hd", program!(FILES + "unknown_marker.hd"))],
+    )
+    cold := given.check!()
+    assert_equal(cold.reports.lines().count(), 1, cold.reports)
+    assert(cold.reports.contains("unknown-trait"), cold.reports)
+    # The user's body is checked again, over the stored interface.
+    given.at.write!([("src/main.hd", user.replace(": 1)", ": 2)"))])
+    warm := given.check!()
+    assert_equal((&warm.interfaces, warm.std), (&[], 0))
+    assert_equal(warm.reports, cold.reports)
+
+# A build reads anonymous sums and products from the interfaces and bodies that
+# an earlier one stored, and they keep their nested and rest parts.
+it("reads anonymous sums and products back", timeout=5minutes):
+    main := program!(FILES + "describes.hd")
+    given := package!(
+        [
+            ("src/main.hd", main),
+            ("src/products.hd", program!(FILES + "anonymous_products.hd")),
+            ("src/sums.hd", program!(FILES + "anonymous_sums.hd")),
+        ],
+        manifest=CONSOLE,
+    )
+    exits(&given.at.hd!(["build"]), 0)
+    given.at.write!([("src/main.hd", main + "    println(\"again\")\n")])
+    assert_equal(&made!(&given.at, ["build"]), &[])
+    warm := given.built!()
+    ran := given.at.hd!(["run"])
+    assert_equal(ran.stdout, "kept\nfixedkept\nagain\n", ran.stderr)
+    alone := given.over(given.at.root.join("alone"))
+    alone.at.own_objects!()
+    exits(&alone.at.hd!(["build"]), 0)
+    assert(alone.built!() == warm, "what a first build makes")
+
+# A facade's export target changes only what a diagnostic offers to repair: both
+# declarations and the importer stay byte-identical (#2376).
+it("offers the import that the facade has now, in both directions", timeout=5minutes):
+    user := program!(FILES + "facade/user.hd")
+    grouped := user.replace("use pkg.api.hidden.take", "use pkg.api.hidden.{take as grab}")
+        .replace("    take()", "    grab()")
+    namespace := user.replace("use pkg.api.hidden.take", "use pkg.api.hidden")
+        .replace("    take()", "    hidden.take()")
+    facade := program!(FILES + "facade/mod.hd")
+    shown := facade.replace("self.visible", "self.hidden")
+    assert(shown != facade)
+    # cost: three small packages, each with eight checks.
+    for (kind, main, fix) in [
+        ("single", user, "pkg.api.take"),
+        ("grouped", grouped, "pkg.api"),
+        ("namespace", namespace, ""),
+    ]:
+        files := fn!(facade: string) -> List[(string, string)] $ FsRead:
+            [
+                ("src/main.hd", main),
+                ("src/api/mod.hd", facade),
+                ("src/api/hidden.hd", program!(FILES + "facade/hidden.hd")),
+                ("src/api/visible.hd", program!(FILES + "facade/visible.hd")),
+            ]
+        before := clean!(files!(facade), "$kind-before")
+        after := clean!(files!(shown), "$kind-after")
+        assert(!before.contains("fixes"), before)
+        if fix == "":
+            assert(!after.contains("fixes"), after)
+        else:
+            assert_equal((after.count("\"message\""), after.count("\"start\"")), (2, 1), after)
+            assert(after.contains("\"guess\":false"), after)
+            assert(after.ends_with("\"text\":\"$fix\"}]}]}"), after)
+        # On one thread and on several, whose jobs end in another order.
+        for jobs in ["1", "4"]:
+            given := package!(files!(facade), name="$kind-$jobs")
+            _ := given.check!(jobs=jobs)
+            for (facade, reports) in [
+                (facade, before),
+                (shown, after),
+                (facade, before),
+                (shown, after),
+            ]:
+                given.at.write!([("src/api/mod.hd", facade)])
+                warm := given.check_again!(jobs=jobs)
+                assert_equal(given.anonymous(warm.reports), reports)
+                assert_equal(warm.std, 0)
+            assert_equal(&given.check_again!(jobs=jobs).interfaces, &[])
+
+# Two packages, `alpha` and `beta`, that use the package `place`, each by a name
+# of its own.
+fn consumers!() -> Place $ FsRead + FsWrite + TestRunner:
+    all := place!("all", library!())
+    consumer := program!(FILES + "consumer.hd")
+    for (name, alias) in [("alpha", "place"), ("beta", "other")]:
+        all.write!(
+            [
+                (
+                    "$name/hd.toml",
+                    "${prints(name)}\n[dependencies]\n$alias = { path = \"../place\" }\n",
+                ),
+                ("$name/src/main.hd", consumer.replace("dep.place", "dep.$alias")),
+            ],
+        )
+    all
+
+fn library!() -> List[(string, string)] $ FsRead:
+    [
+        ("place/hd.toml", manifest("place")),
+        ("place/src/lib.hd", program!(FILES + "library.hd")),
+        ("place/src/extra.hd", program!(FILES + "main.hd").replace("\npub fn main", "\nfn main")),
+    ]
+
+# The interfaces that `hd check ARGS` made in `member`, and what it printed.
+fn checks!(
+    all: &Place,
+    member: string,
+    args: List[string],
+) -> (List[string], string) $ Env + FsRead + FsWrite + Process:
+    at := all.at(member)
+    trace := at.root.join("trace.json")
+    ran := at.command!(["check", args...]).env("HD_TRACE", trace.to_string()).run!().expect("hd")
+    let mut made = [for event in events!(trace) if name(&event).starts_with("UnitIface ") => name(
+        &event,
+    )].filter(fn(job): !job.contains(" std"))
+    made.sort()
+    (made, ran.stdout + ran.stderr)
+
+# The record of a dependency's units follows its own identity across the
+# packages that use it, under any name and for both checks.
+it("shares the units of a dependency between the packages that use it", timeout=5minutes):
+    reported()
+    all := consumers!()
+    all.own_objects!()
+    sleep!(SETTLED)
+    let (first, _) = checks!(&all, "alpha", [])
+    assert_equal(&first, &["UnitIface alpha.main", "UnitIface place", "UnitIface place.extra"])
+    let mut kept = Kept {}
+    kept.take!(all.cache, DEPFILES)
+    let (warm, said) = checks!(&all, "beta", ["--tests"])
+    kept.take!(all.cache, DEPFILES)
+    assert_equal(&warm, &["UnitIface beta.main"])
+    fresh := Place { root: all.root, cache: all.root.join("fresh") }
+    fresh.own_objects!()
+    let (cold, cold_said) = checks!(&fresh, "beta", ["--tests"])
+    assert(cold.contains(&"UnitIface place"), debug(&cold))
+    assert_equal(said, cold_said)
+    let mut records = Kept {}
+    records.take!(fresh.cache, DEPFILES)
+    assert(!records.entries.is_empty())
+    for (key, entry) in records.entries:
+        assert(kept.entries.get(&key) == .Some(&entry), "the record $key differs")
+    # The library gets another root, and loses a file.
+    extra := all.root.join("place/src/extra.hd")
+    all.write!([("place/src/lib.hd", all.read!("place/src/extra.hd"))])
+    remove_file!(extra).unwrap()
+    let (changed, wrong) = checks!(&all, "beta", ["--tests"])
+    assert(changed.contains(&"UnitIface place"), debug(&changed))
+    assert(wrong.contains("error"), wrong)
+    all.write!(library!())
+    let (restored, right) = checks!(&all, "beta", ["--tests"])
+    assert_equal(right, said)
+    assert(!restored.contains(&"UnitIface place.extra"), debug(&restored))
+
+# Two commands at once make what both need once.
+it("builds the units of a dependency once for two commands at once", timeout=5minutes):
+    reported()
+    all := consumers!()
+    all.own_objects!()
+    let ((alpha, _), (beta, _)) = join!(
+        checks(&all, "alpha", []),
+        checks(&all, "beta", ["--tests"]),
+    )
+    # A run waits a second at most for another's entry, and then makes it too.
+    if stalls!(all.cache).is_none():
+        for unit in ["UnitIface place", "UnitIface place.extra"]:
+            assert(
+                alpha.contains(&unit) != beta.contains(&unit),
+                "${debug(&alpha)} ${debug(&beta)}",
+            )
+
+# A command that checks a library and its tests takes the library's interfaces
+# for both, and leaves the records that two commands do.
+it("leaves the records that a check for each role leaves"):
+    main := program!(FILES + "main.hd")
+    given := package!([("src/main.hd", main)], manifest=CONSOLE)
+    given.at.own_objects!()
+    apart := given.over(given.at.root.join("apart"))
+    apart.at.own_objects!()
+    edited := main.replace("-> i32:\n    41", "-> i64:\n    41")
+    assert(edited != main)
+    let mut ours = Kept {}
+    let mut theirs = Kept {}
+    for text in [main, edited, main]:
+        given.at.write!([("src/main.hd", text)])
+        sleep!(SETTLED)
+        both := given.check_again!(["--tests"])
+        library := apart.check_again!()
+        assert_equal(both.reports, library.reports + apart.check_again!(["--tests"]).reports)
+        ours.take!(given.at.cache, DEPFILES)
+        theirs.take!(apart.at.cache, DEPFILES)
+        assert_equal(ours.entries.len(), theirs.entries.len())
+        for (key, entry) in &ours.entries:
+            assert(theirs.entries.get(key) == .Some(entry), "the record $key differs")
