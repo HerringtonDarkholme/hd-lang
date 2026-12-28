@@ -63,14 +63,10 @@ it. In a run, code compares `DefId`s and never builds a path.
 
 **Layout: a hash-consed trie.** Every package, module segment and item
 segment is one node of `PathTable`. Equal paths are the same node, so
-path equality is one compare. Columns are `AppendVec`s: `parent`, `seg`
-(the segment text), `kind` (`Package | Module | Item | Member | Variant
-| Impl | Hidden`), `hash` and `def_module`. Each package has its own
-dedup index of 64 locked shards, mapping `(parent, kind, segment)` to
-the node, as rustc keeps one `DefPathTable` per crate; appends take one lock. A key's shard and read-through slot come from its content (the
-parent's stable hash, the kind, the segment's text hash), never from run
-IDs, so one package's index work is the same whatever other packages
-the run holds.
+path equality is one compare. The nodes are one `AppendVec`: each holds
+its parent, its segment, its kind (`Package | Module | Item | Member |
+Variant | Impl | Hidden`), its hash and the module around it. An index
+of 64 locked parts maps `(parent, kind, segment)` to the node.
 
 - **The path hash is incremental.** `hash(node) = H("path", hash(parent),
   kind, segment)`, computed once at intern time, so every `DefId` has its
@@ -93,50 +89,23 @@ Iteration is allowed; determinism tests vary the seed through
 
 ### 3.3 Interners
 
-| Interner | Holds | Concurrency | Lifetime |
-| --- | --- | --- | --- |
-| strings (`Symbol`) | identifiers, module and package names | `ShardedInterner`: 16 locked dedup shards, one append lock | run |
-| stable paths (`PathId`) | the trie of §3.2; segment spellings are `Symbol`s of the run's one string interner | the same scheme | run |
-| InternPool (`Ty`) | types with no inference variables, rows, lists | one set of columns, one append lock, 64 dedup shards, a per-thread read-through table | run |
-| body-local pool | types holding `InferVar`s | hash-consed through a body-local table; one pool per body | body |
+The driver keeps two for a run: strings (`Symbol`: identifiers, module and
+package names) and the stable paths of §3.2, whose segments are `Symbol`s.
+Each is a column of what it holds and an index of 64 locked parts, whose
+entries are a hash and a row: the column has the keys, and a part that
+grows hashes nothing.
 
-1. **Lookup** hashes the content, locks one shard and probes it.
-2. **Miss**: append under the append lock, publish the length, insert
-   into the shard.
+1. **Lookup** hashes the content, locks one part and probes it.
+2. **Miss**: append under that lock and insert into the part.
 3. **Read** of an existing ID takes no lock. `AppendVec` never moves an
    item (§3.9.4).
-4. **Pre-seeding.** `InternPool::default` interns the primitives in
-   `Prim::ALL` order, then `Never`, `Poison`, the empty list, the empty
-   row and `void` (the empty tuple), so `Ty::I32` and friends are
-   constants.
-5. **Per-thread read-through table (pool only).** The hottest keys
-   (`i32`, `string`, `Option[i32]`) land on fixed shards. So each thread
-   keeps a direct-mapped table of 4,096 slots in front of the shards. A
-   hit is checked against the item's content, with no lock. An interned
-   item never changes, so a slot is never stale.
 
-The string and path interners lock one shard per lookup. Per-thread
-columns with owner bits in the ID, a compiled table of pre-seeded names
-and a read-through table are not used: interning is off the hottest path.
+Each stage instance has a type pool of its own (§3.9.2), with no lock. A
+cache of lookups by thread is not used: a job reads each path of its
+entries once.
 
 Interning order depends on thread scheduling. Only content determines
-published hashes, cache keys, output order and diagnostics. String and
-path interners also use content to pick their shards and read-through
-slots, so scheduling cannot change which entries collide.
-
-A link can use a type ID or body address to choose a lock for a
-run-local lookup. The table compares the full key, retains all entries
-and never exposes shard order. The type memos for canonical digests,
-closure sets and declarations share computed answers through
-reader-writer locks (`hd_base::sharded`, after rustc's `Sharded`).
-Only a miss takes the underlying memo's lock. The owned-form map
-partitions its entries directly by body address.
-
-A single worker uses the underlying type memos directly and one
-owned-form shard, preserving repeatable serial work counts. With
-multiple map workers the count rounds four times the
-width up to a power of two, capped at 64. Shard growth can vary with
-scheduling. It must never change an answer or evict another key.
+published hashes, cache keys, output order and diagnostics.
 
 ### 3.4 Types
 
@@ -391,17 +360,11 @@ its fields stays one struct.
 **Building blocks** in `hd_base`:
 
 - `AppendVec<T>`: a growable column whose items never move. Chunk `k`
-  holds `2^(k+10)` items; 22 chunks. Readers index without a lock;
-  appends hold the column's writer lock.
+  holds `2^(k+10)` items; 22 chunks. A slot is a `OnceLock`, written once,
+  so readers take no lock; appends hold the column's lock.
 - `Col<T> = Box<[T]>`: an exact-size frozen column.
 - `Range32 { start, len }`: a range of `extra` words or of another
   column.
-
-`AppendVec` is the workspace's one audited unsafe exception in the
-compiler proper. Only its module in `hd_base` has `#[allow(unsafe_code)]`.
-A chunk pointer is stored with a release store before any item in it is
-published; slot `i` is written once, before `len` is raised past it with
-a release store; readers acquire `len` and read only slots below it.
 
 #### 3.9.5 Building: Scratch Buffer, Checkpoints, Truncation
 

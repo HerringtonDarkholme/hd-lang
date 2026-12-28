@@ -10,8 +10,6 @@ description = "IDs, spans, hashes, fuel, diagnostics, a file's syntax columns, t
 
 [dependencies]
 xxhash-rust = { version = "0.8", features = ["xxh3"] }
-
-[target.'cfg(target_arch = "wasm32")'.dependencies]
 hashbrown = { version = "0.17.1", default-features = false }
 
 [lints]

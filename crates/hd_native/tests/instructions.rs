@@ -7,6 +7,8 @@
 
 #[path = "../codegen/compile.rs"]
 mod compile;
+#[path = "../codegen/names.rs"]
+mod names;
 #[path = "../codegen/translate.rs"]
 mod translate;
 

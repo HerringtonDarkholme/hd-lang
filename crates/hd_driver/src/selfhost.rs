@@ -18,12 +18,12 @@
 //!
 //! The front stage always runs, and holds the parser, the resolver and the
 //! checker: an instance for each thread of a run of the driver
-//! ([`Session`]), which lives as long as the run. A unit is resolved in one
-//! of them, from the trees that instance parsed and the interfaces it
-//! built; a tree or an interface of another comes in once, in the bytes the
-//! driver holds. What crosses out is what the Rust stages after it read,
-//! once: a file's columns, a unit's interface entry and a module's items
-//! and scopes.
+//! ([`Session`]), which lives until the run has checked all and starts to
+//! build its program ([`Session::end`]). A unit is resolved in one of them,
+//! from the trees that instance parsed and the interfaces it built; a tree or
+//! an interface of another comes in once, in the bytes the driver holds. What
+//! crosses out is what the Rust stages after it read, once: a file's columns,
+//! a unit's interface entry and a module's items and scopes.
 //!
 //! A stage of [`Ported`] declines what it has no result for, and its Rust
 //! version takes it, so a stage can be ported, and switched on, one part at
@@ -40,6 +40,7 @@ use hd_base::syntax::columns::File;
 use hd_base::work::Counter;
 use hd_base::{Hash128, hash128};
 
+use crate::unit_bytes::UnitBytes;
 use crate::unit_stage::file_key;
 
 pub use hd_stages::{Front, StageRunner, UnitColumns};
@@ -412,6 +413,17 @@ impl Session {
         (failed.what == e.what).then(|| !std::mem::replace(&mut instances.told, true))
     }
 
+    /// Ends the instances that wait, once the run asks them nothing more: the
+    /// next step then has their memory. A job after this starts a new one.
+    pub(crate) fn end(&self) {
+        let fronts = |instances: &mut Instances| -> Vec<_> {
+            let all = instances.all.iter_mut();
+            all.filter_map(|instance| instance.front.take()).collect()
+        };
+        // Their heaps go after the lock does.
+        drop(fronts(&mut self.lock()));
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, Instances> {
         self.instances
             .lock()
@@ -590,7 +602,7 @@ impl<'a> Crew<'a> {
     ///
     /// cost: two copies of each job and each answer. What a job takes of the
     /// units is copied on its member's thread, as the jobs hold most of them.
-    pub(crate) fn run(&self, jobs: &[u8], kept: &[u8]) -> Result<Vec<u8>, String> {
+    pub(crate) fn run(&self, jobs: &[u8], kept: &UnitBytes) -> Result<Vec<u8>, String> {
         let mut r = hd_base::wire::Reader::new(jobs);
         let n = r.count();
         let jobs: Vec<_> = (self.members.iter().take(n))
@@ -623,14 +635,14 @@ impl<'a> Crew<'a> {
 
 /// `job` with its holes filled: at each place, so many bytes from so far on in
 /// `kept` (`Hole` of `selfhost/src/wasm_opt/stored.hd`).
-fn filled(job: &[u8], holes: &[[u32; 3]], kept: &[u8]) -> Option<Vec<u8>> {
+fn filled(job: &[u8], holes: &[[u32; 3]], kept: &UnitBytes) -> Option<Vec<u8>> {
     let whole = holes.iter().map(|&[_, _, len]| len as usize).sum::<usize>();
     let mut out = Vec::with_capacity(job.len() + whole + 1);
     let mut done = 0;
     for &[at, from, len] in holes {
         let (at, from) = (at as usize, from as usize);
         out.extend_from_slice(job.get(done..at)?);
-        out.extend_from_slice(kept.get(from..from.checked_add(len as usize)?)?);
+        out.extend_from_slice(kept.get(from, len as usize)?);
         done = at;
     }
     out.extend_from_slice(job.get(done..)?);
@@ -648,5 +660,7 @@ pub fn crew_answers(
     lists: &[Vec<u8>],
 ) -> Vec<Result<Vec<u8>, String>> {
     let crew = Crew::new(runner, members);
-    lists.iter().map(|jobs| crew.run(jobs, kept)).collect()
+    let mut units = UnitBytes::default();
+    units.made(kept.len(), kept.to_vec());
+    lists.iter().map(|jobs| crew.run(jobs, &units)).collect()
 }

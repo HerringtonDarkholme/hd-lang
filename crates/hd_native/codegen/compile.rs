@@ -27,12 +27,27 @@ pub struct Compiler {
 const USES: &str =
     "use hd_native_rt::*;\nuse std::mem::transmute;\nuse std::ptr::{copy, write_bytes};\n";
 const RT: &str = "native_rt";
+/// What makes a linker take LLVM's runtime for a stage that counts its
+/// branches, whose own code only fills the counters. `rustc` asks for it where
+/// the program itself counts, and `hd` may not.
+const COUNTED: &str = "unsafe extern \"C\" { static __llvm_profile_runtime: i32; }
+#[used] static COUNTED: Runtime = Runtime(&raw const __llvm_profile_runtime);
+struct Runtime(*const i32);
+unsafe impl Sync for Runtime {}
+";
 
 impl Compiler {
     /// Compiles each of `stages`, by its name, to the library
     /// `hd_NAME_root` and those below it.
     pub fn compile(&self, stages: &[(&str, Sources)]) {
-        self.library(RT, "rt.rs", include_str!("rt.rs"), &[]);
+        let counts = |flag: &String| flag.starts_with("-Cprofile-generate");
+        let runtime = if self.flags.iter().any(counts) {
+            COUNTED
+        } else {
+            ""
+        };
+        let runtime = format!("{}{runtime}", include_str!("rt.rs"));
+        self.library(RT, "rt.rs", &runtime, &[]);
         for (stage, sources) in stages {
             for (index, bytes) in sources.data.iter().enumerate() {
                 self.write(&format!("{stage}/data{index}"), bytes);

@@ -315,6 +315,9 @@ impl Run<'_> {
     fn is_owned(&self, p: &ProgramTables, n: Node) -> bool {
         if n.generic {
             lock(&self.instances).contains_key(&n)
+                || p.items
+                    .get(n.def)
+                    .is_some_and(crate::iface::Row::is_supplied)
         } else {
             self.lazy_body(p, n.def)
                 .is_none_or(|b| b.owned.get().is_some())

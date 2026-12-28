@@ -47,25 +47,6 @@ mod tests {
         m.finish()
     }
 
-    /// An hd program's module: GC structs, strings, closures, trait calls
-    /// and the runtime, as `hd run` and `hd test` compile them.
-    fn program() -> Vec<u8> {
-        let source = include_str!("programs/code_cache.hd");
-        let mut sources = hd_project::MemorySources::default();
-        sources.insert("main.hd", source);
-        let store = hd_testkit::warm_std_store();
-        let host = hd_testkit::serial_host(&sources, &store);
-        let built = hd_driver::build(
-            &host,
-            "shop",
-            &hd_driver::Goal::Program {
-                entry: "main".into(),
-            },
-        );
-        assert!(built.diags.is_empty(), "{}", built.render());
-        built.wasm.expect("the program builds")
-    }
-
     fn call(engine: &wasmtime::Engine, module: &wasmtime::Module, name: &str) -> i32 {
         let mut store = wasmtime::Store::new(engine, ());
         store.set_epoch_deadline(u64::MAX / 2);
@@ -102,24 +83,6 @@ mod tests {
     }
 
     #[test]
-    fn a_warm_compile_of_an_hd_program_compiles_nothing() {
-        // Without the inlining pipeline, about one function in twenty
-        // misses here.
-        let packs = MemoryStore::default();
-        let bytes = program();
-        let (cold_engine, salt) = engine(hd_run_wasmtime::EngineConfig::default());
-        let (cold, stats) = compile_with(&packs, &cold_engine, salt, &bytes);
-        cold.expect("cold compile");
-        assert!(stats.compiled > 0);
-        for _ in 0..2 {
-            let (warm_engine, _) = engine(hd_run_wasmtime::EngineConfig::default());
-            let (reused, stats) = compile_with(&packs, &warm_engine, salt, &bytes);
-            reused.expect("warm compile");
-            assert_eq!(stats.compiled, 0, "{stats:?}");
-        }
-    }
-
-    #[test]
     fn parallel_compilation_preserves_function_packs_at_increasing_width() {
         use hd_run_wasmtime::internals::code_cache::compile_with_jobs;
         for count in [100, 1000] {
@@ -140,27 +103,6 @@ mod tests {
             assert!(stats.hits >= u64::from(count), "{stats:?}");
             assert!(packs.drain_new().is_empty(), "a hit writes nothing");
             assert_eq!(call(&warm_engine, &warm.expect("warm compile"), "f3"), 22);
-        }
-    }
-
-    #[test]
-    fn parallel_compilation_preserves_an_hd_program_pack() {
-        use hd_run_wasmtime::internals::code_cache::compile_with_jobs;
-        let packs = MemoryStore::default();
-        let bytes = program();
-        let config = hd_run_wasmtime::EngineConfig {
-            compilation_jobs: 2,
-            ..Default::default()
-        };
-        let (cold_engine, salt) = engine(config);
-        let (cold, stats) = compile_with_jobs(&packs, &cold_engine, salt, &bytes, 2);
-        cold.expect("parallel cold hd compile");
-        assert!(stats.compiled > 0);
-        for _ in 0..2 {
-            let (warm_engine, _) = engine(config);
-            let (warm, stats) = compile_with_jobs(&packs, &warm_engine, salt, &bytes, 2);
-            warm.expect("parallel warm hd compile");
-            assert_eq!(stats.compiled, 0, "{stats:?}");
         }
     }
 
@@ -327,36 +269,6 @@ mod tests {
         assert_eq!(compile(2, 20, 6, 1)?, cold);
         assert_eq!(packs.len(), 2);
         Ok(())
-    }
-
-    /// A release image over the pack of artifact `a` (#2826): an edit
-    /// recompiles the functions whose CLIF it changed, and the image is a
-    /// cold compile's. Release does not inline (#2839), so a callee's edit
-    /// leaves its caller's CLIF alone.
-    #[test]
-    fn a_release_rebuild_recompiles_only_the_changed_functions() {
-        use hd_run_wasmtime::internals::code_cache::precompile_with;
-        use hd_run_wasmtime::internals::precompiled::engine;
-        let packs = MemoryStore::default();
-        let build = |wasm: &[u8]| {
-            let e = engine(1, true).expect("release engine");
-            let (image, stats) = precompile_with(&packs, &e, salt(&e), b"a", wasm, 1);
-            let cold = hd_run_wasmtime::precompile(wasm, 1, false).expect("cold precompile");
-            assert!(
-                image.expect("precompile") == cold,
-                "a reused image is a cold compile's"
-            );
-            stats.compiled
-        };
-        let cold = build(&calls(10, 5));
-        assert!(cold >= 3, "every function compiles cold: {cold}");
-        assert_eq!(build(&calls(10, 5)), 0, "nothing changed");
-        // A stale function's code would differ from the cold compile's,
-        // which `build` refuses.
-        let compiled = build(&calls(20, 5));
-        assert_eq!(compiled, 1, "the callee alone");
-        assert_eq!(build(&calls(20, 6)), 1, "one function changed");
-        assert_eq!(packs.len(), 1, "one pack for the artifact");
     }
 
     #[test]

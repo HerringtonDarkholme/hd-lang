@@ -9,7 +9,6 @@
 //! emission read, the types it names, the unit, and what the emission read of
 //! other bodies (`own::reads`). The stage reads the first three.
 
-use std::borrow::Cow;
 use std::cell::RefCell;
 
 use crate::tables::Told;
@@ -22,11 +21,12 @@ use super::collect_stage::Rows;
 use super::collected::Providers;
 use super::opt_answers::Question;
 use super::opt_stage::Message;
-use super::own::kept::{KeptBody, Named};
+use super::own::kept::KeptBody;
 use super::selfhost::{self, Asked, Crew, StageRunner};
 use super::table_stage::OfLink;
+use super::unit_bytes::UnitBytes;
 use super::unit_decls::Decls;
-use super::{CacheSection, CollectOut, Env, Goal, ProgramTables, Run, lock, own, work};
+use super::{CacheSection, CollectOut, Env, Goal, ProgramTables, Run, lock, own};
 
 impl Run<'_> {
     /// `link`: one linear-memory module from collection's output and every
@@ -131,7 +131,6 @@ impl Run<'_> {
                 };
                 own::test_hooks::observe_prices(env, bodies);
             }
-            work::emission();
             let link = Link::new(self, (p, env), (c, chunk), features);
             let made = self.stage(Stage::Link, link.and_then(|link| link.make()))?;
             // A session's build always links: a REPL input over earlier
@@ -291,7 +290,7 @@ impl<'r, 'a> Link<'r, 'a> {
             asks: Talk::new(self, &callee, told),
             inner: None,
             callee: &callee,
-            kept: (workers > 1 || self.on(flags::STORES)).then(Vec::new),
+            kept: UnitBytes::default(),
             crew: Crew::new(runner, workers),
             failed: None,
         };
@@ -361,7 +360,7 @@ impl<'r, 'a> Link<'r, 'a> {
     fn write_bodies(&self, w: &mut Writer) {
         let stores = self.on(flags::STORES);
         let hashes = if stores {
-            crate::sched::par_map(&self.bodies, |body| Self::body_hash(body))
+            crate::sched::par_map(&self.bodies, |body| body.as_named())
         } else {
             self.bodies.iter().map(|_| None).collect()
         };
@@ -397,22 +396,6 @@ impl<'r, 'a> Link<'r, 'a> {
             w.hash(path);
             w.hash(deep);
         }
-    }
-
-    /// The hash of everything `body` holds but its node indices
-    /// (`crate::tir::body::tir_hash`), and every declaration it names, with its
-    /// ancestors. An owned form's comes with the bytes the store holds or was
-    /// given (`own::kept::Named`); a body that the link generated has them made.
-    fn body_hash(body: &KeptBody) -> Option<Cow<'_, Named>> {
-        let encoded = |body: &Body| Named::of(&body.stored());
-        let Some(named) = &body.named else {
-            return encoded(body.ready()?).map(Cow::Owned);
-        };
-        debug_assert!(
-            (body.ready()).is_none_or(|b| encoded(b).as_ref() == Some(named)),
-            "an owned form's stored hash is not its encoding's"
-        );
-        Some(Cow::Borrowed(named))
     }
 
     /// The body of instance `row`; `None` for one with no body of
@@ -469,7 +452,7 @@ impl<'r, 'a> Link<'r, 'a> {
 
     /// The entries of the units keyed `keys` ([`GET`]), but one whose reads of
     /// other bodies have another answer now.
-    fn entries(&self, keys: &[u8]) -> Vec<u8> {
+    fn entries(&self, keys: &[u8], kept: &mut UnitBytes) -> Vec<u8> {
         let entries = crate::sched::par_map(keys.as_chunks::<16>().0, |key| {
             let key = Hash128(u128::from_le_bytes(*key));
             let sections = self.run.lookup(EntryKind::Unit, key)?;
@@ -478,28 +461,40 @@ impl<'r, 'a> Link<'r, 'a> {
             };
             self.env.unchanged_reads(reads).then_some(sections)
         });
+        let sections = entries.iter().flatten().flat_map(|sections| &sections[..3]);
+        let len = sections.map(|section| 4 + section.len()).sum::<usize>();
         let mut w = Writer::default();
+        w.bytes.reserve_exact(entries.len() + len);
         for entry in entries {
             w.u8(u8::from(entry.is_some()));
-            for section in entry.iter().flat_map(|sections| &sections[..3]) {
-                w.blob(section);
+            let sections = entry
+                .into_iter()
+                .flat_map(|sections| sections.into_iter().take(3));
+            for section in sections {
+                w.blob(&section);
+                kept.stored(w.bytes.len(), section);
             }
         }
+        kept.end(w.bytes.len());
         w.bytes
     }
 
     /// What the store has under each of `keys` of what an earlier link made of
     /// a unit ([`MADE`]). The stage checks what it was made from.
-    fn made(&self, keys: &[u8]) -> Vec<u8> {
+    fn made(&self, keys: &[u8], kept: &mut UnitBytes) -> Vec<u8> {
         let entries = crate::sched::par_map(keys.as_chunks::<16>().0, |key| {
             let key = Hash128(u128::from_le_bytes(*key));
             self.run.lookup(EntryKind::Linked, key)
         });
         let mut w = Writer::default();
-        for entry in &entries {
-            let held = entry.as_ref().and_then(|sections| sections.first());
-            w.blob(held.map_or(&[], |held| held));
+        for entry in entries {
+            let held = entry.and_then(|sections| sections.into_iter().next());
+            w.blob(held.as_deref().unwrap_or_default());
+            if let Some(held) = held {
+                kept.stored(w.bytes.len(), held);
+            }
         }
+        kept.end(w.bytes.len());
         w.bytes
     }
 
@@ -522,14 +517,14 @@ impl<'r, 'a> Link<'r, 'a> {
 
     /// Stores the units that `question` lists ([`PUT`]), whose bytes are among
     /// `kept`; `None` when it does not read.
-    fn store(&self, question: &[u8], kept: &[u8]) -> Option<()> {
+    fn store(&self, question: &[u8], kept: &UnitBytes) -> Option<()> {
         let mut r = Reader::new(question);
         let units: Vec<_> = (0..r.count())
             .map(|_| {
                 let (key, insts, types) = (r.hash(), r.blob(), r.blob());
                 let (from, len) = (r.u32() as usize, r.u32() as usize);
                 let rows: Vec<u32> = (0..r.count()).map(|_| r.u32()).collect();
-                let unit = kept.get(from..from.checked_add(len)?)?;
+                let unit = kept.get(from, len)?;
                 Some((key, [insts, types, unit], rows, r.blob()))
             })
             .collect::<Option<_>>()?;
@@ -624,7 +619,11 @@ impl<'r, 'a> Link<'r, 'a> {
             _ => return another_form(),
         };
         // An error of the whole link has no row.
-        let Some(at) = self.c.collected.instances.get(row as usize) else {
+        let program = &self.c.collected;
+        let again = (program.moved).then(|| self.env.collect_places(&self.c.starts));
+        let program = again.flatten();
+        let program = program.as_ref().unwrap_or(&self.c.collected);
+        let Some(at) = program.instances.get(row as usize) else {
             return error;
         };
         crate::wasm::locate_instance_layout_error(
@@ -682,8 +681,8 @@ struct Serves<'l, 'r, 'a> {
     inner: Option<Talk<'l>>,
     callee: Callee<'l>,
     /// All the units' bytes: the answers to [`GET`], [`EMIT`] and [`MADE`] and what
-    /// [`KEEP`] gave, in order. None where nothing is cut from them.
-    kept: Option<Vec<u8>>,
+    /// [`KEEP`] gave, in order.
+    kept: UnitBytes,
     crew: Crew<'l>,
     failed: Option<NotImplemented>,
 }
@@ -694,27 +693,19 @@ impl Serves<'_, '_, '_> {
             return Vec::new();
         };
         let made = match kind {
-            PARTS => {
-                let kept = self.kept.as_deref().unwrap_or_default();
-                self.crew.run(words, kept).map_err(|why| failed(&why))
-            }
+            PARTS => self.crew.run(words, &self.kept).map_err(|why| failed(&why)),
             GET => {
                 let _span = hd_base::trace::span("phase", || "link: stored units".to_owned());
-                let entries = self.link.entries(words);
-                self.keep(&entries);
-                Ok(entries)
+                Ok(self.link.entries(words, &mut self.kept))
             }
             PUT => {
                 let _span = hd_base::trace::span("phase", || "link: store units".to_owned());
-                let kept = self.kept.as_deref().unwrap_or_default();
-                let stored = self.link.store(words, kept);
+                let stored = self.link.store(words, &self.kept);
                 stored.map(|()| Vec::new()).ok_or_else(another_form)
             }
             MADE => {
                 let _span = hd_base::trace::span("phase", || "link: earlier passes".to_owned());
-                let entries = self.link.made(words);
-                self.keep(&entries);
-                Ok(entries)
+                Ok(self.link.made(words, &mut self.kept))
             }
             KEEP_MADE => {
                 let _span = hd_base::trace::span("phase", || "link: store passes".to_owned());
@@ -725,7 +716,8 @@ impl Serves<'_, '_, '_> {
             REQUEST => self.request(words),
             KEEP => {
                 self.inner = None;
-                self.keep(words);
+                self.kept.made(words.len(), words.to_vec());
+                self.kept.end(words.len());
                 Ok(Vec::new())
             }
             INNER => {
@@ -739,12 +731,6 @@ impl Serves<'_, '_, '_> {
             self.failed.get_or_insert(why);
             Vec::new()
         })
-    }
-
-    fn keep(&mut self, units: &[u8]) {
-        if let Some(kept) = &mut self.kept {
-            kept.extend_from_slice(units);
-        }
     }
 
     /// The answers of as many instances of the stage to the requests that
@@ -772,11 +758,15 @@ impl Serves<'_, '_, '_> {
             });
             units.map_err(|why| failed(&why))
         });
+        let answers = answers.into_iter().collect::<StageResult<Vec<_>>>()?;
         let mut w = Writer::default();
+        w.bytes
+            .reserve_exact(answers.iter().map(|units| 4 + units.len()).sum());
         for units in answers {
-            w.blob(&units?);
+            w.blob(&units);
+            self.kept.made(w.bytes.len(), units);
         }
-        self.keep(&w.bytes);
+        self.kept.end(w.bytes.len());
         Ok(w.bytes)
     }
 

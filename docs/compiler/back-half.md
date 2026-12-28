@@ -645,6 +645,20 @@ instance key before anything is emitted. Collection is serial per
 program; many programs (a test plan) collect in
 parallel.
 
+**Collecting again.** A collection is a function of its starts and of the
+answers to its questions, so the store keeps the last one of each program: its
+questions in their order, each with a hash of the answer, and the program. A
+build asks the questions again and takes the stored program where every answer
+is the same (`crates/hd_driver/src/recollect.rs`), as rustc's `try_mark_green`
+does with a query's reads. An edit of a constant, an operator or a text, or one
+that moves code in its file, leaves every answer: a body that comes with its
+trace is compared by the trace, and any other by its hash, neither with its
+syntax nodes. The first answer that differs ends this, and the build collects
+from the start. The origins of the instances are then those of an earlier build;
+only the report of a link's limit names them, and it collects once more for
+them. A build that checks its store compares the stored program with collecting
+it. Cost: each answer once, on the driver's side, with no work in the stage.
+
 ### 13.3 Instance Keys
 
 ```text

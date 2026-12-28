@@ -54,6 +54,11 @@ impl<'a> Reader<'a> {
             bad: false,
         }
     }
+    /// Every byte, read or not.
+    #[must_use]
+    pub fn whole(&self) -> &'a [u8] {
+        self.bytes
+    }
     /// The next `n` bytes; none, and a bad reader, when fewer are left.
     pub fn take(&mut self, n: usize) -> &'a [u8] {
         if let Some(s) = self.bytes.get(self.pos..self.pos.saturating_add(n)) {

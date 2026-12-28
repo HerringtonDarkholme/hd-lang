@@ -1,18 +1,18 @@
-//! The stable-path trie (`docs/compiler/data-structures.md` §3.2) and the sharded interner
-//! (§3.3).
+//! The stable-path trie (`docs/compiler/data-structures.md` §3.2) and the string
+//! interner under it (§3.3).
 //!
 //! Every package, module segment and item segment is one trie node, and a
 //! `DefId` is a `PathId` whose node is an item. Equal paths are the same
 //! node. Each node's 128-bit stable hash is computed once, at intern time:
 //! `hash(node) = H(hash(parent) ‖ kind ‖ segment bytes)`.
 
-use hd_base::HashMap;
-use std::cell::RefCell;
 use std::fmt::Write as _;
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::hash::{BuildHasher as _, Hash};
+use std::sync::{Mutex, MutexGuard};
 
-use hd_base::{AppendVec, DefId, Hash128, PathId, StableHasher, Symbol, UnitId};
+use hd_base::{
+    AppendVec, DefId, FixedState, Hash128, HashMap, HashTable, PathId, StableHasher, Symbol, UnitId,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u8)]
@@ -46,131 +46,86 @@ impl PathKind {
     }
 }
 
-const SHARDS: usize = 64;
-
-/// Slots of each thread's read-through table.
-const READ_THROUGH_SLOTS: usize = 4096;
-
-/// Numbers interners and path tables, so a read-through slot names its own.
-static NEXT_TABLE: AtomicU64 = AtomicU64::new(1);
-
-thread_local! {
-    /// This thread's read-through table, as the type pool's (§3.3 item 6):
-    /// direct-mapped `(table, hash << 32 | id + 1)` slots shared by every
-    /// interner and path table on the thread. A hit is checked against the
-    /// node's columns, which read without a lock, so it locks no shard. A
-    /// node never changes, so a slot is never stale. Lexing and resolving
-    /// `lib/std` at 8 threads made 250,000 symbol lookups, each locking a
-    /// shard whose line moved between cores (#2628).
-    static READ_THROUGH: RefCell<Vec<(u64, u64)>> = const { RefCell::new(Vec::new()) };
+/// Which row each key has, in parts behind a lock each, so that threads that
+/// ask about different keys rarely wait on each other, as rustc's `Sharded`.
+/// Which part has a key never reaches output. The rows hold the keys, and an
+/// entry its key's hash, so a part that grows hashes nothing.
+struct Index {
+    parts: Box<[Part]>,
+    /// Kept, as a test sets another seed for the tables made after it.
+    hashes: FixedState,
 }
 
-/// The read-through slot of `hash` in table `table`.
-fn slot(table: u64, hash: u64) -> usize {
-    let mixed =
-        (hash ^ table.wrapping_mul(0x9e37_79b9_7f4a_7c15)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-    usize::try_from(mixed >> 52).expect("slot") % READ_THROUGH_SLOTS
-}
-
-/// The id this thread last found for `hash` in `table`, if `is` confirms it.
-/// A hit counts its hash here, and a miss in its shard: which of the two a
-/// lookup is depends on what else the thread looked up, not on its work.
-fn read_through(table: u64, hash: u64, is: impl Fn(u32) -> bool) -> Option<u32> {
-    READ_THROUGH.with_borrow(|rt| {
-        let &(t, w) = rt.get(slot(table, hash))?;
-        let id = u32::try_from(w & 0xffff_ffff).expect("id").checked_sub(1)?;
-        (t == table && w >> 32 == hash >> 32 && is(id)).then(|| {
-            hd_base::work::add(hd_base::work::Counter::Hashes, 1);
-            id
-        })
-    })
-}
-
-/// Remembers that `hash` in `table` is node `id`.
-fn remember(table: u64, hash: u64, id: u32) {
-    READ_THROUGH.with_borrow_mut(|rt| {
-        if rt.is_empty() {
-            rt.resize(READ_THROUGH_SLOTS, (0, 0));
-        }
-        rt[slot(table, hash)] = (table, hash >> 32 << 32 | (u64::from(id) + 1));
-    });
-}
-
-/// One dedup shard on its own cache lines, as the type pool's are (#1802
-/// draft 92): 16 shards packed three to a line made each lock bounce its
-/// neighbors' line between the pool's threads.
+/// A part, on cache lines of its own: a hash and a row for each key.
 #[repr(align(128))]
-struct Shard<K, V>(Mutex<HashMap<K, V>>);
+#[derive(Default)]
+struct Part(Mutex<HashTable<(u64, u32)>>);
 
-impl<K, V> Default for Shard<K, V> {
+impl Default for Index {
     fn default() -> Self {
-        Shard(Mutex::new(HashMap::default()))
+        // On the heap: inline, 8 KiB overflowed a small thread's stack.
+        let parts = (0..64).map(|_| Part::default()).collect();
+        let hashes = FixedState::default();
+        Index { parts, hashes }
     }
 }
 
-impl<K, V> std::ops::Deref for Shard<K, V> {
-    type Target = Mutex<HashMap<K, V>>;
-    fn deref(&self) -> &Self::Target {
-        &self.0
+impl Index {
+    /// The hash of `key`, and the part of the keys like it.
+    fn part(&self, key: impl Hash) -> (u64, MutexGuard<'_, HashTable<(u64, u32)>>) {
+        let hash = self.hashes.hash_one(key);
+        // The table takes the hash's other bits.
+        let part = usize::from(hash.to_be_bytes()[1]);
+        let Part(part) = &self.parts[part % self.parts.len()];
+        // ruled out: a poisoned part; one whose holder panicked, which ends the run.
+        (hash, part.lock().expect("a part of an index"))
+    }
+
+    /// The row of `key`, which `is` knows.
+    fn find(&self, key: impl Hash, is: impl Fn(u32) -> bool) -> Option<u32> {
+        let (hash, part) = self.part(key);
+        let found = part.find(hash, |&(other, row)| other == hash && is(row));
+        found.map(|&(_, row)| row)
+    }
+
+    /// The same, or the row that `add` gives a new key.
+    fn find_or_add(
+        &self,
+        key: impl Hash,
+        is: impl Fn(u32) -> bool,
+        add: impl FnOnce() -> u32,
+    ) -> u32 {
+        let (hash, mut part) = self.part(key);
+        let is = |&(other, row): &(u64, u32)| other == hash && is(row);
+        let entry = part.entry(hash, is, |&(hash, _)| hash);
+        entry.or_insert_with(|| (hash, add())).get().1
     }
 }
 
-type PathIndex = Shard<(PathId, PathKind, Symbol), PathId>;
+/// A path: its last segment under its parent.
+struct Node {
+    parent: PathId,
+    seg: Symbol,
+    kind: PathKind,
+    /// The module or package that the parent is in, or is.
+    around: PathId,
+    hash: Hash128,
+}
 
-/// The trie. Columns are append-only, so a reader indexes without a lock;
-/// the shards guard only the dedup index.
+impl Node {
+    fn key(&self) -> (PathId, PathKind, Symbol) {
+        (self.parent, self.kind, self.seg)
+    }
+}
+
+/// The trie. Nodes are append-only, so a reader takes no lock.
 ///
-/// The dedup index is one per package, as rustc's `DefPathTable` is one
-/// per crate: a package's nodes are keyed in its own shards, picked by
-/// the node's content (its parent's stable hash, its kind and its
-/// segment's text), never by run IDs. So the work one package's paths
-/// do in the index, its hashes and its shards' growth, is the same
-/// whatever other packages the run holds and in whatever order their
-/// paths were numbered (#2852).
+/// cost: a lookup hashes its segment and its key once and locks two parts.
+#[derive(Default)]
 pub struct PathTable {
-    parent: AppendVec<PathId>,
-    seg: AppendVec<Symbol>,
-    pub symbols: ShardedInterner,
-    kind: AppendVec<PathKind>,
-    hash: AppendVec<Hash128>,
-    def_module: AppendVec<PathId>,
-    append: Mutex<()>,
-    /// This table's number in the read-through tables.
-    uid: u64,
-    /// Each node's package: the index in `index` of the shards that key
-    /// its children. A package root's is its own; another root's
-    /// (a text) is the roots', 0.
-    package: AppendVec<u32>,
-    /// By package, its dedup shards; 0 keys the roots. On the heap: 64
-    /// shards of 128 bytes inline made a table 8 KiB, and building one on
-    /// a small thread stack overflowed it.
-    index: AppendVec<Box<[PathIndex]>>,
-}
-
-/// One package's dedup shards.
-fn shards() -> Box<[PathIndex]> {
-    (0..SHARDS).map(|_| Shard::default()).collect()
-}
-
-impl Default for PathTable {
-    fn default() -> Self {
-        Self {
-            parent: AppendVec::new(),
-            seg: AppendVec::new(),
-            symbols: ShardedInterner::default(),
-            kind: AppendVec::new(),
-            hash: AppendVec::new(),
-            def_module: AppendVec::new(),
-            append: Mutex::new(()),
-            uid: NEXT_TABLE.fetch_add(1, Ordering::Relaxed),
-            package: AppendVec::new(),
-            index: {
-                let index = AppendVec::new();
-                index.push(shards());
-                index
-            },
-        }
-    }
+    nodes: AppendVec<Node>,
+    pub symbols: Interner,
+    index: Index,
 }
 
 impl PathTable {
@@ -179,96 +134,29 @@ impl PathTable {
         Self::default()
     }
 
-    /// A node key's content hash, from its parent's stable hash, its kind
-    /// and its segment's text hash (`ShardedInterner::hash`): it picks
-    /// the shard and the read-through slot, so neither depends on the
-    /// order the run numbered paths and symbols in.
-    fn key_hash(&self, parent: PathId, kind: PathKind, seg: u64) -> u64 {
-        let parent = parent.get().map_or(0, |p| {
-            let [a, b, c, d, e, f, g, h, ..] = self.hash[p.raw()].0.to_le_bytes();
-            u64::from_le_bytes([a, b, c, d, e, f, g, h])
-        });
-        (parent ^ seg.rotate_left(29))
-            .wrapping_add(kind as u64)
-            .wrapping_mul(0xf135_7aea_2e62_a9c5)
-    }
-
-    /// The shard of the key whose content hash is `hash`, in the index of
-    /// `parent`'s package.
-    fn shard(&self, parent: PathId, hash: u64) -> &PathIndex {
-        let package = parent.get().map_or(0, |p| self.package[p.raw()]);
-        // The top six bits: the read-through slot takes the next twelve.
-        &self.index[package][usize::from(hash.to_be_bytes()[0] >> 2) % SHARDS]
-    }
-
-    /// The node `(parent, kind, symbol)` this thread found before, if any.
-    fn read_through(&self, key: (PathId, PathKind, Symbol), hash: u64) -> Option<PathId> {
-        let (parent, kind, symbol) = key;
-        read_through(self.uid, hash, |id| {
-            self.parent[id] == parent && self.kind[id] == kind && self.seg[id] == symbol
-        })
-        .map(PathId::from_raw)
-    }
-
     /// Finds an existing node without adding a path or a segment symbol.
     #[must_use]
     pub fn find(&self, parent: PathId, kind: PathKind, seg: &str) -> Option<PathId> {
-        let (symbol, seg_hash) = self.symbols.find_hashed(seg)?;
-        let key = (parent, kind, symbol);
-        let hash = self.key_hash(parent, kind, seg_hash);
-        if let Some(id) = self.read_through(key, hash) {
-            return Some(id);
-        }
-        let id = self
-            .shard(parent, hash)
-            .lock()
-            .expect("path shard")
-            .get(&key)
-            .copied()?;
-        remember(self.uid, hash, id.raw());
-        Some(id)
+        let key = (parent, kind, self.symbols.find(seg)?);
+        let found = self.index.find(key, |row| self.nodes[row].key() == key);
+        found.map(PathId::from_raw)
     }
 
     /// Interns one node under `parent` (`PathId::NONE` for a package root).
     pub fn intern(&self, parent: PathId, kind: PathKind, seg: &str) -> PathId {
-        // No symbol lock remains held when acquiring a path shard.
-        let (symbol, seg_hash) = self.symbols.intern_hashed(seg);
-        let key = (parent, kind, symbol);
-        let key_hash = self.key_hash(parent, kind, seg_hash);
-        if let Some(id) = self.read_through(key, key_hash) {
-            return id;
-        }
-        let mut idx = self.shard(parent, key_hash).lock().expect("path shard");
-        if let Some(&id) = idx.get(&key) {
-            drop(idx);
-            remember(self.uid, key_hash, id.raw());
-            return id;
-        }
-        let hash = Self::child_hash(parent.get().map_or(Hash128(0), |p| self.hash(p)), kind, seg);
-        let append = self.append.lock().expect("path append");
-        let row = self.parent.push(parent);
-        let id = PathId::from_raw(row);
-        self.seg.push(symbol);
-        self.kind.push(kind);
-        self.hash.push(hash);
-        self.def_module
-            .push(if matches!(kind, PathKind::Package | PathKind::Module) {
-                id
-            } else {
-                self.def_module(parent)
-            });
-        self.package.push(match parent.get() {
-            Some(p) => self.package[p.raw()],
-            None if kind == PathKind::Package => self.index.push(shards()),
-            None => 0,
+        let key = (parent, kind, self.symbols.intern(seg));
+        let is = |row| self.nodes[row].key() == key;
+        let row = self.index.find_or_add(key, is, || {
+            let above = parent.get().map_or(Hash128(0), |p| self.hash(p));
+            self.nodes.push(Node {
+                parent,
+                seg: key.2,
+                kind,
+                around: self.def_module(parent),
+                hash: Self::child_hash(above, kind, seg),
+            })
         });
-        // Only column alignment needs the global lock. The shard still
-        // excludes another writer for this key during index growth.
-        drop(append);
-        idx.insert(key, id);
-        drop(idx);
-        remember(self.uid, key_hash, id.raw());
-        id
+        PathId::from_raw(row)
     }
 
     /// Interns a dotted module path under a package root, then an item.
@@ -282,15 +170,15 @@ impl PathTable {
 
     #[must_use]
     pub fn parent(&self, id: PathId) -> PathId {
-        self.parent[id.raw()]
+        self.nodes[id.raw()].parent
     }
     #[must_use]
     pub fn kind(&self, id: PathId) -> PathKind {
-        self.kind[id.raw()]
+        self.nodes[id.raw()].kind
     }
     #[must_use]
     pub fn hash(&self, id: PathId) -> Hash128 {
-        self.hash[id.raw()]
+        self.nodes[id.raw()].hash
     }
     /// The stable hash of the path `seg` of kind `kind` under the path
     /// whose hash is `parent` (`Hash128(0)` for a root), as [`Self::hash`]
@@ -306,20 +194,23 @@ impl PathTable {
     }
     #[must_use]
     pub fn segment(&self, id: PathId) -> &str {
-        self.symbols.resolve(self.seg[id.raw()])
+        self.symbols.resolve(self.nodes[id.raw()].seg)
     }
     #[must_use]
     pub fn def_module(&self, id: PathId) -> PathId {
-        id.get()
-            .map_or(PathId::NONE, |id| self.def_module[id.raw()])
+        match id.get().map(|id| &self.nodes[id.raw()]) {
+            None => PathId::NONE,
+            Some(node) if matches!(node.kind, PathKind::Package | PathKind::Module) => id,
+            Some(node) => node.around,
+        }
     }
     #[must_use]
     pub fn len(&self) -> u32 {
-        self.parent.len()
+        self.nodes.len()
     }
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.parent.is_empty()
+        self.nodes.is_empty()
     }
 
     /// Prints the path: `pkg/mod.sub/Item.member`.
@@ -366,89 +257,30 @@ impl core::fmt::Display for StablePath<'_> {
     }
 }
 
-/// The sharded string interner of §3.3: a lookup this thread made before
-/// is a read-through hit and takes no lock, other lookups lock one of 64
-/// shards; reads of an existing symbol take no lock.
-pub struct ShardedInterner {
+/// The string interner of §3.3: a symbol's text is read without a lock.
+///
+/// cost: a lookup hashes the text once and locks one part.
+#[derive(Default)]
+pub struct Interner {
     text: AppendVec<Box<str>>,
-    /// This interner's number in the read-through tables.
-    uid: u64,
-    /// On the heap, as the path table's shards.
-    index: Box<[Shard<Box<str>, u32>]>,
+    index: Index,
 }
 
-impl Default for ShardedInterner {
-    fn default() -> Self {
-        Self {
-            text: AppendVec::new(),
-            uid: NEXT_TABLE.fetch_add(1, Ordering::Relaxed),
-            index: (0..SHARDS).map(|_| Shard::default()).collect(),
-        }
-    }
-}
-
-impl ShardedInterner {
-    /// The text's hash: its low bits pick the shard, its high bits check
-    /// a read-through slot.
-    fn hash(s: &str) -> u64 {
-        u64::try_from(hd_base::hash128(s.as_bytes()).0 & u128::from(u64::MAX)).expect("low word")
-    }
-
-    fn shard(hash: u64) -> usize {
-        usize::try_from(hash % SHARDS as u64).expect("shard")
-    }
-
-    /// The symbol this thread found for `s` before, if any.
-    fn read_through(&self, s: &str, hash: u64) -> Option<u32> {
-        read_through(self.uid, hash, |id| &*self.text[id] == s)
-    }
-
+impl Interner {
     /// Finds an existing symbol without inserting text on a miss.
     #[must_use]
     pub fn find(&self, s: &str) -> Option<Symbol> {
-        self.find_hashed(s).map(|(symbol, _)| symbol)
+        let found = self.index.find(s, |row| *self.text[row] == *s);
+        found.map(Symbol::from_raw)
     }
 
-    /// [`Self::find`], with the text's hash ([`Self::hash`]).
-    fn find_hashed(&self, s: &str) -> Option<(Symbol, u64)> {
-        let hash = Self::hash(s);
-        if let Some(id) = self.read_through(s, hash) {
-            return Some((Symbol::from_raw(id), hash));
-        }
-        let id = *self.index[Self::shard(hash)]
-            .lock()
-            .expect("symbol shard")
-            .get(s)?;
-        remember(self.uid, hash, id);
-        Some((Symbol::from_raw(id), hash))
-    }
-
-    pub fn intern(&self, s: &str) -> hd_base::Symbol {
-        self.intern_hashed(s).0
-    }
-
-    /// [`Self::intern`], with the text's hash ([`Self::hash`]).
-    fn intern_hashed(&self, s: &str) -> (Symbol, u64) {
-        let hash = Self::hash(s);
-        if let Some(id) = self.read_through(s, hash) {
-            return (Symbol::from_raw(id), hash);
-        }
-        let mut idx = self.index[Self::shard(hash)].lock().expect("symbol shard");
-        let id = if let Some(&id) = idx.get(s) {
-            id
-        } else {
-            // One column: AppendVec serializes and publishes the row.
-            // Keep only the shard locked across allocation and indexing.
-            let id = self.text.push(s.into());
-            idx.insert(s.into(), id);
-            id
-        };
-        drop(idx);
-        remember(self.uid, hash, id);
-        (Symbol::from_raw(id), hash)
+    pub fn intern(&self, s: &str) -> Symbol {
+        let is = |row| *self.text[row] == *s;
+        let row = self.index.find_or_add(s, is, || self.text.push(s.into()));
+        Symbol::from_raw(row)
     }
     #[must_use]
-    pub fn resolve(&self, s: hd_base::Symbol) -> &str {
+    pub fn resolve(&self, s: Symbol) -> &str {
         &self.text[s.raw()]
     }
     #[must_use]
@@ -498,7 +330,7 @@ mod tests {
                 symbols.intern(&name);
             }
             let path = paths.intern(root, PathKind::Item, &name);
-            assert_eq!(paths.seg[path.raw()], symbols.intern(&name));
+            assert_eq!(paths.nodes[path.raw()].seg, symbols.intern(&name));
             assert_eq!(symbols.len(), i + 2);
         }
     }
@@ -596,7 +428,7 @@ mod tests {
 
     #[test]
     fn symbols_dedup() {
-        let i = super::ShardedInterner::default();
+        let i = super::Interner::default();
         let a = i.intern("x");
         assert_eq!(a, i.intern("x"));
         assert_eq!(i.resolve(a), "x");

@@ -1,6 +1,7 @@
 # Writes the Rust companions (`pkg.host_abi.native_rust`) that the tests compile
-# against, as one macro. A test compares each contract with
-# that of the module it runs, so no generated text is kept.
+# against, as one macro: those of `bindings_cases.hd`, and of the contract in each
+# FILE, which a test compares with that of the module it runs. No generated text
+# is kept.
 #
 #     bindings-files OUT FILE...
 #
@@ -13,6 +14,7 @@ use std.console.eprintln
 use std.fs.{FsRead, FsWrite, read_bytes, write_text}
 use std.path.Path
 use std.process.ExitCode
+use pkg.bin.bindings_cases.cases
 use pkg.host_abi.native_rust.host_binding
 
 pub fn main!() -> ExitCode $ Args + Console + FsRead + FsWrite:
@@ -20,7 +22,7 @@ pub fn main!() -> ExitCode $ Args + Console + FsRead + FsWrite:
     if values.len() < 2:
         eprintln("usage: bindings-files OUT FILE...")
         return ExitCode(2)
-    let mut contracts: List[(string, List[u8])] = []
+    let mut contracts = cases()
     for path in values.slice(1, values.len()):
         match read_bytes!(Path(path)):
             .Ok(bytes) => contracts.push((path, bytes))

@@ -109,6 +109,9 @@ pub use hashbrown::{hash_map, hash_set};
 #[cfg(not(target_arch = "wasm32"))]
 pub use std::collections::{hash_map, hash_set};
 
+/// A table whose user hashes, compares and holds the keys: `std` has none.
+pub use hashbrown::HashTable;
+
 /// An in-run hash map with a fixed seed.
 #[cfg(target_arch = "wasm32")]
 pub type HashMap<K, V> = hashbrown::HashMap<K, V, FixedState>;

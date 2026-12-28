@@ -72,6 +72,17 @@ pub(crate) struct Instances {
     pub(super) walkers: Mutex<Vec<Instance>>,
 }
 
+impl Instances {
+    /// Ends them all, once the program is collected: the instance that did it
+    /// holds what it read of every body, and the link starts others.
+    pub(super) fn end(&self) {
+        for instances in [&self.idle, &self.walkers] {
+            let ended = std::mem::take(&mut *super::lock(instances));
+            drop(ended);
+        }
+    }
+}
+
 pub(super) struct Instance {
     stage: Box<dyn Front>,
     told: Told,
@@ -417,17 +428,39 @@ impl Env<'_> {
         answer: &mut Answer<'_>,
         read: impl FnOnce(&mut Reader<'_>, &mut Told, Reads) -> Option<T>,
     ) -> Result<Made<T>, String> {
-        let runner = selfhost::opt()?;
-        let idle = || (among.lock()).unwrap_or_else(PoisonError::into_inner);
-        let taken = idle().pop();
-        let mut instance = if let Some(instance) = taken {
-            instance
-        } else {
-            Instance {
-                stage: runner.opt(self.opt_settings(self.p.copies.shared))?,
-                told: Told::default(),
-            }
-        };
+        let taken = (among.lock()).unwrap_or_else(PoisonError::into_inner).pop();
+        let instance = taken.map_or_else(|| self.new_instance(), Ok)?;
+        self.talk_with(instance, among, write, answer, read)
+    }
+
+    /// [`Env::talk`] with an instance that did no job yet, so that it asks for
+    /// all that this one reads.
+    pub(super) fn talk_anew<T>(
+        &self,
+        write: impl FnOnce(&mut Message<'_>),
+        answer: &mut Answer<'_>,
+        read: impl FnOnce(&mut Reader<'_>, &mut Told, Reads) -> Option<T>,
+    ) -> Result<Made<T>, String> {
+        let instance = self.new_instance()?;
+        self.talk_with(instance, &self.run.opt.idle, write, answer, read)
+    }
+
+    fn new_instance(&self) -> Result<Instance, String> {
+        Ok(Instance {
+            stage: selfhost::opt()?.opt(self.opt_settings(self.p.copies.shared))?,
+            told: Told::default(),
+        })
+    }
+
+    /// Runs the job in `instance`, which is one of `among` after it.
+    fn talk_with<T>(
+        &self,
+        mut instance: Instance,
+        among: &Mutex<Vec<Instance>>,
+        write: impl FnOnce(&mut Message<'_>),
+        answer: &mut Answer<'_>,
+        read: impl FnOnce(&mut Reader<'_>, &mut Told, Reads) -> Option<T>,
+    ) -> Result<Made<T>, String> {
         let Instance { stage, told } = &mut instance;
         let mut job = Message::new(told);
         write(&mut job);
@@ -451,7 +484,9 @@ impl Env<'_> {
         if !r.ok() || !r.at_end() {
             return Err("its result does not read".to_owned());
         }
-        idle().push(instance);
+        (among.lock())
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(instance);
         Ok(Made::Done(done))
     }
 

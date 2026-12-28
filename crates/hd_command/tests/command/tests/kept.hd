@@ -1,0 +1,27 @@
+## The tests' own reader of a cache (`pkg.cached.Kept`) tells the entries that a
+## command made from older ones, also when the command joined packs that hold those.
+use pkg.cached.{CHECK, Kept, packs}
+use pkg.checked.package
+use std.collections.Set
+use std.time.minutes
+
+it("gives only what a command made, though it joins older packs", timeout=5minutes):
+    given := package!([("src/main.hd", "pub fn main() -> void: pass\n"), ("src/a.hd", "")])
+    given.at.own_objects!()
+    _ := given.check!()
+    let joined = false
+    let round = 0
+    while !joined:
+        round += 1
+        assert(round < 200, "no pack joins another")
+        given.at.write!([("src/a.hd", "pub fn a() -> i32: +$round\n")])
+        before := packs!(given.at.cache).expect("a cache")
+        seen := Kept::after!(given.at.cache)
+        _ := given.check_again!()
+        assert_equal(given.kept!(seen, CHECK).len(), 1, "round $round")
+        after := packs!(given.at.cache)
+            .expect("a cache")
+            .into_iter()
+            .map(fn(pack): pack._0)
+            .collect::[Set[string]]()
+        joined = before.any(fn(pack): !after.contains(&pack._0))

@@ -5,7 +5,7 @@
 ## implementation, a re-export, a default argument, checks it again, as does a
 ## change of a module that a namespace path reaches. That the keys walk the
 ## graph once a run is a case of `selfhost/src/graph/run_test.hd`.
-use pkg.cached.{ANY, CHECK, Kept}
+use pkg.cached.{CHECK, Kept}
 use pkg.checked.{Checked, Package, clean, package}
 use pkg.{manifest, program}
 use std.collections.Set
@@ -163,11 +163,10 @@ it("checks only the module of a host trait whose provider changes", timeout=3min
         cold := given.check!()
         assert_equal(cold.status, 0, cold.reports)
         assert_equal(&cold.modules, &["disk", "main", "other"])
-        assert_equal(checks_of!(first.clone()), (3, 1))
+        assert_equal(checks_of!(first), (3, 1))
         _ := given.builds!()
         given.at.write!([("hd.toml", given.at.read!("hd.toml").replace(from, to))])
-        let mut seen = first
-        seen.take!(given.at.cache, ANY)
+        seen := Kept::after!(given.at.cache)
         did := given.check_again!()
         assert_equal((did.status, did.reports, did.count), (0, "", 1))
         # The one entry it leaves is of `disk`: no other module's has this method.

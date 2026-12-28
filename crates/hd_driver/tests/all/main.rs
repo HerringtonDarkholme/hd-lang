@@ -10,6 +10,7 @@
 mod c_tables;
 mod checker;
 mod claim_order;
+mod collect_again;
 mod columns;
 mod declaration_edit_work;
 mod emitted_unit_edit;

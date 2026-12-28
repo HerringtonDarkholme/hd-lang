@@ -26,7 +26,10 @@ fn compile_in(
     src.insert("main.hd", source);
     let store = crate::warm_store();
     let host = hd_testkit::serial_host(&src, &store);
-    build_packages(&host, "app", packages, goal)
+    // A package of its own: a build takes the last collection of a package's
+    // program again, and other tests that build beside it would be that last.
+    let package = format!("app{:x}", hd_base::hash128(source.as_bytes()).0);
+    build_packages(&host, &package, packages, goal)
 }
 
 /// Runs `run` on a thread with a test thread's default stack, 2 MiB.

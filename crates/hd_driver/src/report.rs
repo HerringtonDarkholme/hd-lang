@@ -58,6 +58,9 @@ pub struct Counters {
     /// a dev build, only those whose scans the job that owned them could not
     /// keep, and those the compiler writes.
     pub collected_bodies: usize,
+    /// How many collections gave the program that an earlier build kept, as
+    /// each of its questions had the same answer (#3384).
+    pub collected_again: usize,
     /// How many nodes the ownership walks probed the store for an owned
     /// form (#2106): none in release, which keys each component's owned
     /// form instead (#2826).

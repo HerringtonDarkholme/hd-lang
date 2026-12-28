@@ -16,7 +16,7 @@ const AT_ONCE: usize = 256;
 /// An instance's keys, where a build may store its forms.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Name {
-    pub(super) key: Option<Hash128>,
+    pub(crate) key: Option<Hash128>,
     /// In a release build, the key of its inlined body, once a walk that
     /// reached the instance asked for it ([`Run::name_all`]).
     pub(super) inlined: Option<Hash128>,
@@ -75,7 +75,7 @@ impl Run<'_> {
 
 impl Env<'_> {
     /// Instance `node`'s name. One that no walk reached is named alone.
-    pub(super) fn name(&self, node: Node) -> Name {
+    pub(crate) fn name(&self, node: Node) -> Name {
         if let Some(&name) = lock(&self.run.instance_names).get(&node) {
             return name;
         }

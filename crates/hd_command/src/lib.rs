@@ -69,16 +69,6 @@ pub(crate) fn fail(message: &str) -> ExitCode {
     ExitCode::from(HD_FAILURE)
 }
 
-/// Installs the stages, as `hd` does before a command that compiles, for a
-/// test that calls the driver itself.
-///
-/// # Errors
-/// Stages are already installed, or an engine cannot run them.
-#[cfg(feature = "testing")]
-pub fn install_stages() -> Result<(), String> {
-    selfhost::install()
-}
-
 /// Runs the command on a thread with a pool worker's stack
 /// (`hd_driver::sched::pool::WORKER_STACK`), so `hd fmt` and a one-thread build,
 /// which run on this thread, take the chains a worker takes

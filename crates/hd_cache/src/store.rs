@@ -37,10 +37,13 @@ pub enum EntryKind {
     /// The row of a deep type, by its hash, which the bodies of `Owned` entries
     /// name (`pkg.types.wire.Deep`).
     Deep,
+    /// What the last collection of a program asked and made, for the next one
+    /// of that program (`hd_driver`'s `recollect.rs`).
+    Collected,
 }
 
 impl EntryKind {
-    pub const ALL: [EntryKind; 15] = [
+    pub const ALL: [EntryKind; 16] = [
         EntryKind::Iface,
         EntryKind::Check,
         EntryKind::Graph,
@@ -56,6 +59,7 @@ impl EntryKind {
         EntryKind::Effects,
         EntryKind::Linked,
         EntryKind::Deep,
+        EntryKind::Collected,
     ];
     #[must_use]
     pub const fn as_str(self) -> &'static str {
@@ -75,6 +79,7 @@ impl EntryKind {
             EntryKind::Effects => "effects",
             EntryKind::Linked => "linked",
             EntryKind::Deep => "deep",
+            EntryKind::Collected => "collected",
         }
     }
 }

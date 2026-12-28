@@ -7,7 +7,6 @@ use std::cell::Cell;
 
 thread_local! {
     static ROOT_LOOKUPS: Cell<Option<u64>> = const { Cell::new(None) };
-    static EMISSIONS: Cell<Option<u64>> = const { Cell::new(None) };
     static STAGE_ASKS: Cell<Option<u64>> = const { Cell::new(None) };
 }
 
@@ -22,15 +21,6 @@ pub fn count_root_lookups<R>(run: impl FnOnce() -> R) -> (R, u64) {
 pub(crate) fn root_lookup() {
     hd_base::work::add(hd_base::work::Counter::RootLookups, 1);
     tally(&ROOT_LOOKUPS, 1);
-}
-
-/// Counts backend module emissions, including provider selection.
-pub fn count_emissions<R>(run: impl FnOnce() -> R) -> (R, u64) {
-    count(&EMISSIONS, run)
-}
-
-pub(crate) fn emission() {
-    tally(&EMISSIONS, 1);
 }
 
 /// Counts the questions the optimizer's stage asks on this thread.
