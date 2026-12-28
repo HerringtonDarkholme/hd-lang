@@ -91,7 +91,9 @@ Iteration is allowed; determinism tests vary the seed through
 
 The driver keeps two for a run: strings (`Symbol`: identifiers, module and
 package names) and the stable paths of §3.2, whose segments are `Symbol`s.
-Each is a column of what it holds and an index of 64 locked parts.
+Each is a column of what it holds and an index of 64 locked parts, whose
+entries are a hash and a row: the column has the keys, and a part that
+grows hashes nothing.
 
 1. **Lookup** hashes the content, locks one part and probes it.
 2. **Miss**: append under that lock and insert into the part.

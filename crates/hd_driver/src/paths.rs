@@ -11,7 +11,7 @@ use std::hash::{BuildHasher as _, Hash};
 use std::sync::{Mutex, MutexGuard};
 
 use hd_base::{
-    AppendVec, DefId, FixedState, Hash128, HashMap, PathId, StableHasher, Symbol, UnitId,
+    AppendVec, DefId, FixedState, Hash128, HashMap, HashTable, PathId, StableHasher, Symbol, UnitId,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -48,33 +48,56 @@ impl PathKind {
 
 /// Which row each key has, in parts behind a lock each, so that threads that
 /// ask about different keys rarely wait on each other, as rustc's `Sharded`.
-/// Which part has a key never reaches output.
-struct Index<K> {
-    parts: Box<[Part<K>]>,
+/// Which part has a key never reaches output. The rows hold the keys, and an
+/// entry its key's hash, so a part that grows hashes nothing.
+struct Index {
+    parts: Box<[Part]>,
     /// Kept, as a test sets another seed for the tables made after it.
     hashes: FixedState,
 }
 
-/// A part, on cache lines of its own.
+/// A part, on cache lines of its own: a hash and a row for each key.
 #[repr(align(128))]
-struct Part<K>(Mutex<HashMap<K, u32>>);
+#[derive(Default)]
+struct Part(Mutex<HashTable<(u64, u32)>>);
 
-impl<K> Default for Index<K> {
+impl Default for Index {
     fn default() -> Self {
         // On the heap: inline, 8 KiB overflowed a small thread's stack.
-        let parts = (0..64).map(|_| Part(Mutex::default())).collect();
+        let parts = (0..64).map(|_| Part::default()).collect();
         let hashes = FixedState::default();
         Index { parts, hashes }
     }
 }
 
-impl<K> Index<K> {
-    /// The part of the keys like `key`.
-    fn part(&self, key: &(impl Hash + ?Sized)) -> MutexGuard<'_, HashMap<K, u32>> {
-        // The map takes the hash's other bits.
-        let part = usize::from(self.hashes.hash_one(key).to_be_bytes()[1]);
+impl Index {
+    /// The hash of `key`, and the part of the keys like it.
+    fn part(&self, key: impl Hash) -> (u64, MutexGuard<'_, HashTable<(u64, u32)>>) {
+        let hash = self.hashes.hash_one(key);
+        // The table takes the hash's other bits.
+        let part = usize::from(hash.to_be_bytes()[1]);
         let Part(part) = &self.parts[part % self.parts.len()];
-        part.lock().expect("a part of an index")
+        (hash, part.lock().expect("a part of an index"))
+    }
+
+    /// The row of `key`, which `is` knows.
+    fn find(&self, key: impl Hash, is: impl Fn(u32) -> bool) -> Option<u32> {
+        let (hash, part) = self.part(key);
+        let found = part.find(hash, |&(other, row)| other == hash && is(row));
+        found.map(|&(_, row)| row)
+    }
+
+    /// The same, or the row that `add` gives a new key.
+    fn find_or_add(
+        &self,
+        key: impl Hash,
+        is: impl Fn(u32) -> bool,
+        add: impl FnOnce() -> u32,
+    ) -> u32 {
+        let (hash, mut part) = self.part(key);
+        let is = |&(other, row): &(u64, u32)| other == hash && is(row);
+        let entry = part.entry(hash, is, |&(hash, _)| hash);
+        entry.or_insert_with(|| (hash, add())).get().1
     }
 }
 
@@ -88,6 +111,12 @@ struct Node {
     hash: Hash128,
 }
 
+impl Node {
+    fn key(&self) -> (PathId, PathKind, Symbol) {
+        (self.parent, self.kind, self.seg)
+    }
+}
+
 /// The trie. Nodes are append-only, so a reader takes no lock.
 ///
 /// cost: a lookup hashes its segment and its key once and locks two parts.
@@ -95,7 +124,7 @@ struct Node {
 pub struct PathTable {
     nodes: AppendVec<Node>,
     pub symbols: Interner,
-    index: Index<(PathId, PathKind, Symbol)>,
+    index: Index,
 }
 
 impl PathTable {
@@ -108,15 +137,15 @@ impl PathTable {
     #[must_use]
     pub fn find(&self, parent: PathId, kind: PathKind, seg: &str) -> Option<PathId> {
         let key = (parent, kind, self.symbols.find(seg)?);
-        let found = self.index.part(&key).get(&key).copied();
+        let found = self.index.find(key, |row| self.nodes[row].key() == key);
         found.map(PathId::from_raw)
     }
 
     /// Interns one node under `parent` (`PathId::NONE` for a package root).
     pub fn intern(&self, parent: PathId, kind: PathKind, seg: &str) -> PathId {
         let key = (parent, kind, self.symbols.intern(seg));
-        let mut part = self.index.part(&key);
-        let row = *part.entry(key).or_insert_with(|| {
+        let is = |row| self.nodes[row].key() == key;
+        let row = self.index.find_or_add(key, is, || {
             let above = parent.get().map_or(Hash128(0), |p| self.hash(p));
             self.nodes.push(Node {
                 parent,
@@ -229,27 +258,24 @@ impl core::fmt::Display for StablePath<'_> {
 
 /// The string interner of §3.3: a symbol's text is read without a lock.
 ///
-/// cost: a lookup hashes the text twice and locks one part.
+/// cost: a lookup hashes the text once and locks one part.
 #[derive(Default)]
 pub struct Interner {
     text: AppendVec<Box<str>>,
-    index: Index<Box<str>>,
+    index: Index,
 }
 
 impl Interner {
     /// Finds an existing symbol without inserting text on a miss.
     #[must_use]
     pub fn find(&self, s: &str) -> Option<Symbol> {
-        self.index.part(s).get(s).copied().map(Symbol::from_raw)
+        let found = self.index.find(s, |row| *self.text[row] == *s);
+        found.map(Symbol::from_raw)
     }
 
     pub fn intern(&self, s: &str) -> Symbol {
-        let mut part = self.index.part(s);
-        if let Some(&row) = part.get(s) {
-            return Symbol::from_raw(row);
-        }
-        let row = self.text.push(s.into());
-        part.insert(s.into(), row);
+        let is = |row| *self.text[row] == *s;
+        let row = self.index.find_or_add(s, is, || self.text.push(s.into()));
         Symbol::from_raw(row)
     }
     #[must_use]
