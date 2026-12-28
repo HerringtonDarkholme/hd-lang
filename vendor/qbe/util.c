@@ -372,7 +372,16 @@ igroup(Blk *b, Ins *i, Ins **i0, Ins **i1)
 int
 argcls(Ins *i, int n)
 {
-	return optab[i->op].argcls[n][i->cls];
+	int k;
+
+	k = optab[i->op].argcls[n][i->cls];
+	if (k < Kx) {
+		/* a vector operation on scalars (amd64/vec.c) */
+		k = optab[i->op].argcls[n][Kv];
+		if (k == Kv)
+			k = i->cls;
+	}
+	return k;
 }
 
 void

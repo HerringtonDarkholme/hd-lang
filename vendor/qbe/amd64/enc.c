@@ -205,29 +205,25 @@ hole(char *s, TOpd *o, int k)
 }
 
 /* Read the line s for class k.  The templates are static objects and
- * all threads share them: the first one to need one builds it. */
+ * all threads share them: the first one that has read one keeps it. */
 void
 amd64_mktpl(Tpl *t0, char *s, int k)
 {
 	static char *clstoa[] = {"l", "q", "ss", "sd", "ups"};
 	static atomic_flag lock = ATOMIC_FLAG_INIT;
 	char name[32], *p;
+	Tpl t;
 	TIns *ti;
 	TOpd *o;
 	int n, sz;
 
-	while (atomic_flag_test_and_set_explicit(&lock, memory_order_acquire))
-		;
-	if (atomic_load_explicit(&t0->n, memory_order_relaxed)) {
-		atomic_flag_clear_explicit(&lock, memory_order_release);
-		return;
-	}
+	memset(&t, 0, sizeof t);
 	n = 0;
 	if (*s == '+' || *s == '-')
 		s++;
 	for (;;) {
 		assert(n < NTIns);
-		ti = &t0->ins[n++];
+		ti = &t.ins[n++];
 		p = name;
 		while (*s && *s != ' ' && *s != '\n') {
 			assert(p - name < (int)sizeof name - 3);
@@ -279,7 +275,13 @@ amd64_mktpl(Tpl *t0, char *s, int k)
 		assert(s[0] == '\n' && s[1] == '\t');
 		s += 2;
 	}
-	atomic_store_explicit(&t0->n, n, memory_order_release);
+	/* nothing dies from here on, which would leave the lock taken */
+	while (atomic_flag_test_and_set_explicit(&lock, memory_order_acquire))
+		;
+	if (!atomic_load_explicit(&t0->n, memory_order_relaxed)) {
+		memcpy(t0->ins, t.ins, sizeof t.ins);
+		atomic_store_explicit(&t0->n, n, memory_order_release);
+	}
 	atomic_flag_clear_explicit(&lock, memory_order_release);
 }
 
