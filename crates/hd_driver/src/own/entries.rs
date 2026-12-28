@@ -267,7 +267,6 @@ impl Env<'_> {
     /// that it reaches the body.
     pub(super) fn take_alone(&self, n: Node, sure: bool) -> Option<Facts> {
         let run = self.run;
-        lock(&run.counters).owned_probes += 1;
         let key = self.name(n).key?;
         let sections = run.fetch(EntryKind::Owned, key);
         let found = sections.is_some();
@@ -333,7 +332,6 @@ impl Env<'_> {
         run.count_owned(n);
         {
             let mut counters = lock(&run.counters);
-            counters.instances_built += usize::from(n.generic);
             if run.gates.runs(Step::VerifyElaborated) {
                 counters.elaborated_verified += usize::from(made.is_ok());
             }

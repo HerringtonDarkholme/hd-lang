@@ -35,7 +35,6 @@ impl Env<'_> {
         if !of_link && !asked.kind.starts_with("c_") {
             return self.stated_answer(asked, told);
         }
-        crate::work::stage_ask();
         // What it says of the link is no read: no kept result holds it.
         let answer = if of_link {
             self.table_answer(asked, told, link)

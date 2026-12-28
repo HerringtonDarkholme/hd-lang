@@ -2,6 +2,7 @@
 ## packs that hold its entries, the index beside them, and the names and sizes
 ## of its files.
 use pkg.{Place, printed, start, tested}
+use std.cmp.min
 use std.collections.Set
 use std.encoding.{Deserialize, Serialize}
 use std.fs.{
@@ -16,6 +17,7 @@ use std.fs.{
     open,
     read_bytes,
     read_text,
+    remove_dir_all,
     stat,
     walk,
     write_bytes,
@@ -25,6 +27,7 @@ use std.path.Path
 use std.process.Command
 use std.regex.Regex
 use std.text.r
+use std.time.Timestamp
 
 ## The folder of the entries of the cache `cache`.
 pub fn objects(cache: Path) -> Path:
@@ -34,6 +37,8 @@ pub fn objects(cache: Path) -> Path:
 ## share. In a new cache `hd` first compiles its own program there.
 pub fn alone!(at: &Place, args: List[string]) -> *mut Command $ Env + FsRead:
     start(tested!(), args).current_dir(at.root).env("HD_CACHE", at.cache.to_string())
+
+let INDEX: string = "pack-v3/index"
 
 ## Gives the cache of `at` a store of its own with what the store that the tests
 ## share holds now: std's code, and nothing of a package whose name no command has
@@ -46,25 +51,88 @@ pub fn copied_objects!(at: &Place) -> void $ Env + FsRead + FsWrite:
     from := canonicalize!(sharing.cache.join("obj")).expect("the shared store")
     own := at.cache.join("obj")
     create_dir_all!(own).expect("the store")
-    let mut folders = [(from, own)]
-    # Another command may delete a pack, an index page or its claims just then. An
-    # entry of one is made again, as after any collection of a cache.
-    while true:
-        let .Some((folder, to)) = folders.pop() else:
-            break
-        let .Ok(held) = list_dir!(folder) else:
+    # An index that names a pack which is not here has its entries made again, and
+    # another command may join packs at any time. It writes the index before it
+    # deletes one. So most packs come first, then the index, then the packs made
+    # since: only one that is deleted in that moment has the last two start over.
+    _ := copied!(from, own)
+    let whole = false
+    while !whole:
+        for part in 0..16:
+            name := u32(part).to_radix(16)
+            while !copied_part!(from.join(INDEX), own.join(INDEX), name):
+                pass
+        whole = copied!(from, own)
+
+# Copies the part `name` of the index `from`, its log and then its pages, and says
+# whether it is one that a command could read at some moment: a command that folds the
+# log into the pages meanwhile changes a page or the log's start. What another one
+# adds to the log changes neither.
+fn copied_part!(from: Path, to: Path, name: string) -> bool $ FsRead + FsWrite:
+    log := "$name.log"
+    before := (epoch!(from.join(log)), pages!(from.join(name)))
+    if stat!(to.join(name)).expect(name).is_some():
+        remove_dir_all!(to.join(name)).expect(name)
+    _ := copied_file!(from.join(log), to.join(log))
+    for (page, _, _) in &before._1:
+        _ := copied_file!(from.join(name).join(page), to.join(name).join(page))
+    before == (epoch!(from.join(log)), pages!(from.join(name)))
+
+# The start of the log `path`, which says the fold that its changes come after
+# (`LogHeader` of `selfhost/src/cache/format.hd`).
+fn epoch!(path: Path) -> List[u8] $ FsRead:
+    let .Ok(log) = read_bytes!(path) else:
+        return []
+    log.slice(0, min(log.len(), 16))
+
+# The files of a part of the index, by name: the size of each, and when it was written.
+fn pages!(folder: Path) -> List[(string, u64, Timestamp?)] $ FsRead:
+    let .Ok(held) = list_dir!(folder) else:
+        return []
+    let mut found = held.map(fn(page): (page.name, page.size, page.modified))
+    found.sort_by(fn(a, b): a._0.cmp(&b._0))
+    found
+
+# Copies the files of the store `from` that `to` does not have, but for the index and
+# the claims, which are of the commands that run now. Says whether each was still there.
+fn copied!(from: Path, to: Path) -> bool $ FsRead + FsWrite:
+    let whole = true
+    for (path, _) in below!(from):
+        if path.starts_with(INDEX) || path.contains("/claims/"):
             continue
-        create_dir_all!(to).expect("a folder")
+        if (
+            stat!(to.join(path)).expect(path).is_none()
+            && !copied_file!(from.join(path), to.join(path))
+        ):
+            whole = whole && !path.ends_with(".pack")
+    whole
+
+# Whether there was still a file at `from` to copy.
+fn copied_file!(from: Path, to: Path) -> bool $ FsRead + FsWrite:
+    create_dir_all!(to.parent().expect("a file's folder")).expect("a folder")
+    match copy!(from, to):
+        .Err(.NotFound(_)) => false
+        done =>
+            _ := done.expect("a file of the store")
+            true
+
+# The files below `folder` and their sizes. Those of a folder that is gone by now are
+# left out.
+fn below!(folder: Path) -> List[(string, u64)] $ FsRead:
+    let mut found: List[(string, u64)] = []
+    let mut folders = [""]
+    while true:
+        let .Some(at) = folders.pop() else:
+            break
+        let .Ok(held) = list_dir!(folder.join(at)) else:
+            continue
         for entry in held:
-            name := entry.path.file_name().expect("an entry's name")
-            # The claims are of the commands that run now, which make no entry here.
+            path := if at == "": entry.name else: "$at/${entry.name}"
             if entry.kind == .Directory:
-                if name != "claims":
-                    folders.push((entry.path, to.join(name)))
-                continue
-            match copy!(entry.path, to.join(name)):
-                .Err(.NotFound(_)) => pass
-                done => _ := done.expect("a file of the store")
+                folders.push(path)
+            else:
+                found.push((path, entry.size))
+    found
 
 ## Gives the cache of `at` a folder of images of its own, for a test of what
 ## commands leave or take there, with those of `programs` in it: commands make
@@ -100,12 +168,15 @@ pub fn packs!(cache: Path) -> Result[List[(string, u64)], FsError] $ FsRead:
 
 ## The kinds of an entry, as `EntryKind` of `crates/hd_cache/src/store.rs`
 ## numbers them: the bodies of a module, the records of a run, a linked program,
-## a module's findings, its index of references, and a program's last collection.
+## a module's findings, an emitted unit, a module's index of references, the row of a
+## deep type, and a program's last collection.
 pub let CHECK: u16 = 1
 pub let DEPFILES: u16 = 3
 pub let LINK: u16 = 5
 pub let LINT: u16 = 7
+pub let UNIT: u16 = 9
 pub let USES: u16 = 10
+pub let DEEP: u16 = 14
 pub let COLLECTED: u16 = 15
 ## Not a kind, but an entry of any.
 pub let ANY: u16 = 0xFFFF
@@ -145,8 +216,11 @@ fn overwrite!(cache: Path, kind: u16, from: usize, to: usize, byte: u8) -> usize
             count += found.len()
     count
 
+# The toolchain that [`forge`] has an entry name.
+let FORGED: List[u8] = List::filled(16, 1)
+
 ## Has every entry of the kind `kind` in `cache` say that another toolchain wrote
-## it, and gives their number.
+## it, and gives their number. No [`Kept`] has one of them.
 ##
 ## cost: one read and one write of each pack.
 pub fn forge!(cache: Path, kind: u16) -> usize $ FsRead + FsWrite:
@@ -197,13 +271,20 @@ impl Kept:
     ## cost: the rows of each pack, no entry.
     pub fn after!(cache: Path) -> Kept $ FsRead:
         let mut found: Map[string, List[u8]] = {}
-        for (pack, len) in packs!(cache).expect("a cache"):
-            # One that is gone by now had its entries go to another.
-            let .Ok(file) = open!(objects(cache).join(pack)) else:
-                continue
-            using! file = file
-            read := fn!(at: usize, max: usize): file.read_at!(u64(at), max).expect(pack)
-            found[pack] = rows!(usize(len), read)
+        let joined = true
+        while joined:
+            joined = false
+            for (pack, len) in packs!(cache).expect("a cache"):
+                if found.contains_key(&pack):
+                    continue
+                # One that is gone by now had its entries go to one that the next
+                # listing has.
+                let .Ok(file) = open!(objects(cache).join(pack)) else:
+                    joined = true
+                    continue
+                using! file = file
+                read := fn!(at: usize, max: usize): file.read_at!(u64(at), max).expect(pack)
+                found[pack] = rows!(usize(len), read)
         Kept { packs: found }
 
     ## Reads the entries of the kind `kind` that commands made in `cache` since the
@@ -216,18 +297,12 @@ impl Kept:
     ## cost: one read of each new pack.
     pub fn take!(&mut self, cache: Path, kind: u16) -> void $ FsRead:
         let mut fresh: Map[string, List[u8]] = {}
-        let mut old: Set[string] = Set::new()
         # One read here has its entries in `fresh`, wherever they go meanwhile.
         before := self.packs.clone()
         let joined = true
         while joined:
             joined = false
-            listed := packs!(cache).expect("a cache")
-            names := listed.iter().map(fn(pack): pack._0).collect::[Set[string]]()
-            for (pack, held) in before.iter():
-                if !names.contains(pack):
-                    old.extend(keys(held))
-            for (pack, _) in listed:
+            for (pack, _) in packs!(cache).expect("a cache"):
                 if self.packs.contains_key(&pack):
                     continue
                 bytes := match read_bytes!(objects(cache).join(pack)):
@@ -237,8 +312,20 @@ impl Kept:
                         continue
                     .Err(why) => panic("$pack: $why")
                 for (at, end) in frames(&bytes, kind):
+                    if bytes.slice(at + 24, at + 40) == FORGED.clone():
+                        continue
                     fresh[key(&bytes, at + 4, at + 8)] = bytes.slice(at, end)
                 self.packs[pack] = rows!(bytes.len(), fn!(at, max): bytes.slice(at, at + max))
+        # A join deletes its packs after it wrote the new one, so this comes last.
+        names := packs!(cache)
+            .expect("a cache")
+            .iter()
+            .map(fn(pack): pack._0)
+            .collect::[Set[string]]()
+        let mut old: Set[string] = Set::new()
+        for (pack, held) in before.iter():
+            if !names.contains(pack):
+                old.extend(keys(held))
         for (name, entry) in fresh:
             if !old.contains(&name) || self.entries.contains_key(&name):
                 self.entries[name] = entry

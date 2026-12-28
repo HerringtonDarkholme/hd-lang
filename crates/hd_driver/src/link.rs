@@ -431,7 +431,7 @@ impl<'r, 'a> Link<'r, 'a> {
         for body in &bodies {
             held.blob(body.bytes());
         }
-        crate::wasm::work::link_bodies(bodies.len());
+        lock(&self.run.counters).link_bodies += bodies.len();
         let mut w = Writer::default();
         w.u32(REQUEST_VERSION);
         w.blob(&settings);
@@ -554,7 +554,7 @@ impl<'r, 'a> Link<'r, 'a> {
             let (why, row, words) = (r.u8(), r.u32(), r.str());
             return Err(self.refused(why, row, words));
         }
-        let (steps, reused) = (r.u64(), r.count());
+        let reused = r.count();
         let emitted: Vec<u32> = (0..r.count()).map(|_| r.u32()).collect();
         let shims = r.count();
         let worked = r.u32() as usize;
@@ -564,7 +564,7 @@ impl<'r, 'a> Link<'r, 'a> {
             return Err(another_form());
         }
         let at = r.pos();
-        self.count(steps, reused, &emitted, shims);
+        self.count(reused, &emitted, shims);
         hd_base::work::add(hd_base::work::Counter::LinkedFunctions, worked as u64);
         lock(&self.run.counters).linked_functions += worked;
         Ok(Linked {
@@ -575,10 +575,8 @@ impl<'r, 'a> Link<'r, 'a> {
     }
 
     /// Says what the link did: `HD_WORK`, the trace and the run's counters.
-    fn count(&self, steps: u64, reused: usize, emitted: &[u32], shims: usize) {
+    fn count(&self, reused: usize, emitted: &[u32], shims: usize) {
         use hd_base::work::{Counter, add};
-        crate::wasm::work::emission(steps);
-        crate::wasm::work::shims_emitted(shims);
         add(Counter::UnitsReused, reused as u64);
         add(Counter::UnitsEmitted, emitted.len() as u64);
         add(Counter::StageUnits, (emitted.len() + shims) as u64);
@@ -598,6 +596,7 @@ impl<'r, 'a> Link<'r, 'a> {
                 .map(|&row| names.path(instances[row as usize].item)),
         );
         c.units_reused += reused;
+        c.shims_emitted += shims;
         c.decl_rows = c.decl_rows.max(self.p.decls.get().map_or(0, |d| d.rows));
     }
 
@@ -621,11 +620,19 @@ impl<'r, 'a> Link<'r, 'a> {
         let Some(at) = program.instances.get(row as usize) else {
             return error;
         };
-        crate::wasm::locate_instance_layout_error(
-            error,
-            || self.env.source_span(at.origin),
-            || self.env.source_span(SourceAt::decl(at.item)),
-        )
+        // A limit is at the place that asked for the instance, with the item
+        // beside it.
+        if error.limit.is_none() {
+            return error;
+        }
+        let item = self.env.source_span(SourceAt::decl(at.item));
+        let Some(span) = self.env.source_span(at.origin).or(item) else {
+            return error;
+        };
+        NotImplemented {
+            layout_span: item.filter(|item| *item != span),
+            ..error.at(span)
+        }
     }
 }
 

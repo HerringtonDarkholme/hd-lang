@@ -476,7 +476,6 @@ impl Env<'_> {
     /// The answer to `asked`, after what it read. One question may be about
     /// several items or callees, whose answers each state their own.
     pub(super) fn stated_answer(&self, asked: Question<'_>, told: &mut Told) -> Vec<u8> {
-        crate::work::stage_ask();
         if asked.kind == "deep_take" {
             return self.deep_answer(asked.bytes);
         }

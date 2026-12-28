@@ -31,7 +31,9 @@ it("follows a call cycle over two files through its edits", timeout=5minutes):
     given := package!(
         [("main.hd", program!("deep_types/cycle_main.hd")), ("a.hd", plain), ("b.hd", b)],
     )
+    # The joined summaries of the units say all: a check reads no body again.
     holds := fn(did: &Checked, checked: List[string]) -> void:
+        assert_equal(did.decoded, 0, debug(did))
         assert_equal(did.count, u64(checked.len()), debug(did))
         assert(checked.iter().all(fn(name): did.modules.contains(*name)), debug(did))
     # The same types go round the cycle, which has an end.

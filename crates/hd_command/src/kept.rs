@@ -472,10 +472,10 @@ enum Found {
 /// the bytes, decoding and checking, stays counted.
 impl CacheStore for Store {
     fn get(&self, kind: EntryKind, key: &Hash128) -> Option<Arc<[u8]>> {
-        hd_base::work::uncounted(|| self.read((kind, *key), false))
+        hd_base::work::uncounted(|| looked_up(self.read((kind, *key), false)))
     }
     fn get_claimed(&self, kind: EntryKind, key: &Hash128) -> Option<Arc<[u8]>> {
-        hd_base::work::uncounted(|| self.read((kind, *key), true))
+        hd_base::work::uncounted(|| looked_up(self.read((kind, *key), true)))
     }
     fn put(&self, kind: EntryKind, key: &Hash128, bytes: &[u8]) {
         hd_base::work::uncounted(|| self.keep((kind, *key), &bytes.into()));
@@ -502,6 +502,13 @@ impl CacheStore for Store {
             self.job(Job::Held, &about((kind, *key)).bytes, held) == Some(true)
         })
     }
+}
+
+/// Says in the trace what a lookup found, by its bytes.
+fn looked_up(found: Option<Arc<[u8]>>) -> Option<Arc<[u8]>> {
+    let len = || found.as_ref().map_or(0, |bytes| bytes.len());
+    drop(hd_base::trace::span("read", || format!("entry {}", len())));
+    found
 }
 
 impl Drop for Store {

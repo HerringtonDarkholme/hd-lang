@@ -482,7 +482,7 @@ and, where it builds, `hd build`. Each run is serial (`HD_JOBS=1`) from a
 copy of one warm std cache, with `HD_WORK=FILE`: `hd` then writes the
 totals of its work counters (`crates/hd_base/src/work.rs`) to FILE as
 JSON: the allocator's allocations and bytes, the in-run tables' hashes,
-and every opt-in `work::count_*` site of the compiler. A counter's work
+and what the compiler's stages and its link count (`crates/hd_base/src/work.rs`). A counter's work
 over k = 0 that grows more than 5x per 4x of the program's bytes is
 superlinear (an indentation nest's bytes grow faster than 4x), with one
 doubling more for allocated bytes, whose buffers round up. For `hd fmt`,

@@ -3,7 +3,7 @@
 ## stage cases (`crates/hd_driver/tests/cases/host-handles/`).
 use pkg.checked.{Package, package}
 use pkg.report.{counted, counter, names}
-use pkg.wasm.{imports, reaches}
+use pkg.wasm.{exports, imports, reaches}
 use pkg.{exits, prints, program, reported}
 use std.fs.{FsRead, FsWrite}
 use std.host.Env
@@ -75,3 +75,21 @@ it("checks no body of std for a package with a host trait of its own"):
         exits(&ran, 0)
         bodies.push(counter(work, "stage_bodies"))
     assert_equal(bodies[1], 1, "the bodies of each: ${debug(&bodies)}")
+
+# Each build has one import for each called method of a trait of a C library, or
+# for each part of one that suspends, whatever the inliner copies. The host reads
+# what an address names in the heap, so the module exports it.
+it("imports each called method of a C library once"):
+    given := package!(
+        [("src/main.hd", program!("host_imports/c_library.hd"))],
+        manifest="[host]\n\"main.Disk\" = { c = \"hd_disk\" }\n[capabilities]\n\"pkg.main.Disk\" = true\n",
+    )
+    for (args, folder) in [([], "debug"), (["--release", "--format", "wasm"], "release")]:
+        exits(&given.at.hd!(["build", args...]), 0)
+        wasm := given.built!(folder)
+        let mut taken = imports(&wasm)
+            .filter(fn(import): import._0.starts_with("hd:pkg:"))
+            .map(fn(import): import._1)
+        taken.sort()
+        assert_equal(taken, ["wait.finish", "wait.start", "write"], folder)
+        assert(exports(&wasm, kind=2).contains(&"hd.heap"), folder)

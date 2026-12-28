@@ -17,8 +17,8 @@ use std.testing.{TestRunner, assert_equal}
 ## there, and nothing of a package of this name, which is this test's alone.
 pub struct Package:
     pub at: Place
-    # The module name of the package's root.
-    root: string
+    ## The module name of the package's root.
+    pub root: string
 
 ## What one check did. A module is named by its path below the package, and the
 ## root module `lib`.
@@ -36,6 +36,8 @@ pub struct Checked:
     pub headers: List[string]
     ## How many interfaces of std it made: none, once a check left them.
     pub std: usize
+    ## How many bodies it read from the store, one at a time or a module's at once.
+    pub decoded: usize
 
 impl Checked:
     ## Its reports, in their order.
@@ -109,14 +111,15 @@ impl Package:
     pub fn built!(&self, folder: string = "debug") -> List[u8] $ FsRead:
         self.at.bytes!("build/$folder/${self.root}.wasm")
 
-    ## The module that `hd build ARGS` makes of the package on one thread, and how
-    ## many programs it linked for that.
+    ## The module that `hd build ARGS` makes of the package on `jobs` threads, and
+    ## how many programs it linked for that.
     pub fn builds!(
         &self,
         args: List[string] = [],
+        jobs: string = "1",
     ) -> (List[u8], usize) $ Env + FsRead + FsWrite + Process:
         folder := if args.contains(&"--release"): "release" else: "debug"
-        let (_, links) = self.links!(["build", args...])
+        let (_, links) = self.links!(["build", args...], jobs)
         (self.built!(folder), links)
 
     ## What the program of the package prints, once `hd run ARGS` has it, and how
@@ -128,11 +131,15 @@ impl Package:
         self.links!(["run", args...])
 
     # What a command that succeeds prints, and how many programs it linked.
-    fn links!(&self, args: List[string]) -> (string, usize) $ Env + FsRead + FsWrite + Process:
+    fn links!(
+        &self,
+        args: List[string],
+        jobs: string = "1",
+    ) -> (string, usize) $ Env + FsRead + FsWrite + Process:
         trace := self.at.root.join("trace.json")
         ran := self.at.command!(args)
             .env("HD_TRACE", trace.to_string())
-            .env("HD_JOBS", "1")
+            .env("HD_JOBS", jobs)
             .run!()
             .expect("hd")
         exits(&ran, 0)
@@ -220,6 +227,7 @@ impl Package:
             interfaces: [],
             headers: [],
             std: 0,
+            decoded: 0,
         }
         let mut jobs: Set[string] = Set::new()
         for event in events!(trace):
@@ -234,6 +242,10 @@ impl Package:
                 "UnitIface" if of.is_none() => checked.std += 1
                 "UnitIface" => checked.interfaces.extend(of)
                 "HeaderCheck" => checked.headers.extend(of)
+                "count" =>
+                    let (what, n) = path.rsplit_once(" ").expect(path)
+                    if what == "bodies_decoded" || what == "tir_decoded":
+                        checked.decoded += n.parse::[usize]().expect(path)
                 _ => pass
         # The build of an interface checks its headers too.
         checked.headers.extend(checked.interfaces.clone())

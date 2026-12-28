@@ -5,7 +5,8 @@ struct S:
     a: i32
 
 impl T for S:
-    fn m(&self) -> i32: self.a
+    fn m(&self) -> i32:
+        self.a
 
 pub fn main() -> void $ Console:
     s := S { a: +1 }

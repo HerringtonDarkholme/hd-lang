@@ -102,7 +102,6 @@ impl Run<'_> {
                     let changed = r.u8() != 0;
                     self.rows.write(at, index, changed, &mut r);
                 }
-                13 => lock(&self.counters).key_steps = at,
                 15 => {
                     let _ = self.init_runs[at].set(decode_runs(r.blob())?);
                 }

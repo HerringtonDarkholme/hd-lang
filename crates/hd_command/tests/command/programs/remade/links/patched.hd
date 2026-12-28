@@ -1,0 +1,47 @@
+use std.meta.inline
+
+trait Named:
+    fn name(&self) -> string
+    fn size(&self) -> i32
+
+struct First:
+    label: string
+
+struct Second:
+    count: i32
+
+impl Named for First:
+    fn name(&self) -> string:
+        self.label.clone()
+    fn size(&self) -> i32:
+        i32(self.label.len())
+
+impl Named for Second:
+    fn name(&self) -> string:
+        "second ${self.count}"
+    fn size(&self) -> i32:
+        self.count
+
+let GREETING: string = "hello there"
+
+@inline(.Never)
+fn rare(x: i32) -> i32:
+    let sum = x
+    for k in 0..x:
+        sum += k * x
+        if sum > 1000:
+            sum -= 999
+    sum
+
+fn work(x: i32) -> i32:
+    let sum = x + 40
+    let mut all: List[string] = ["one", "two"]
+    for k in 0..x:
+        sum += k * 2
+        all.push("number $k")
+    if sum > 1_000_000:
+        panic("too large a sum")
+    sum + i32(all.len())
+
+pub fn main() -> void $ Console:
+    let sum = work(5) + rare(3)

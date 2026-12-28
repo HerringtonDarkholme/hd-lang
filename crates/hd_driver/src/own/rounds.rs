@@ -55,7 +55,6 @@ impl Env<'_> {
             &self.run.opt.walkers,
             |w| w.bytes.extend(words.bytes),
             &mut |asked, _| {
-                crate::work::stage_ask();
                 let mut w = Writer::default();
                 // Nothing that it read is kept.
                 w.blob(&[]);

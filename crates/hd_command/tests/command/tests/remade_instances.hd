@@ -1,0 +1,95 @@
+## A generic instance is made once in a run, whatever calls it, and what one thread
+## makes serves the others. The walk that owns the bodies of a debug build takes the
+## independent ones together.
+use pkg.linear.MAIN
+use pkg.remade.edited
+use pkg.program
+use std.fs.{FsRead, FsWrite}
+use std.host.Env
+use std.process.Process
+use std.testing.{TestRunner, assert, assert_equal}
+use std.time.minutes
+
+let RELEASE: List[string] = ["--release", "--format", "wasm"]
+
+fn each(n: usize, text: fn(usize) -> string) -> string:
+    [for i in 0..n => text(i)].join("")
+
+fn times(names: &List[string], name: string) -> usize:
+    names.filter(fn(other): other == name).len()
+
+# `n` structs, and `main` with `head`, which calls `call(i)` twice for each.
+fn calls(n: usize, head: string, call: fn(usize) -> string) -> string:
+    each(n, fn(i): "struct S$i:\n    v: i32\n") + MAIN + head + each(n, fn(i): call(i).repeat(2))
+
+it("makes each generic instance once", timeout=10minutes):
+    depth := (
+        "use std.meta.inline\n\n@inline(.Never)\nfn depth[T](x: T, k: i32) -> i32:\n"
+        + "    if k == 0: 0 else: depth(x, k - 1) + 1\n\n"
+    )
+    for args in [[], RELEASE.clone()]:
+        for n in [10usize, 100]:
+            at := edited!(args.clone(), name="once-$n-${args.len()}")
+            text := calls(n, "", fn(i): "    println(depth(S$i { v: $i }, 2))\n")
+            made := at.build!([("main", depth + text)])
+            assert_equal(times(&made.instances, "main/depth"), n, "${debug(&args)}, $n types")
+
+# Each type makes one instance of the item around a generic local function
+# (`pkg.tir.lift`, #2180). A release copies each call instead: `local-instances` of
+# `stage_work.hd`.
+it("makes a generic local function once for each type", timeout=10minutes):
+    tag := "    fn tag[S](s: S, k: i32) -> i32:\n        k\n"
+    for n in [10usize, 100]:
+        at := edited!(name="local-$n")
+        text := calls(n, tag, fn(i): "    println(tag(S$i { v: $i }, $i))\n")
+        made := at.build!([("main", text)])
+        assert_equal(times(&made.instances, "main/main"), n, debug(&made.instances))
+
+# What a thread prepared for the inliner is taken by the others with what making it
+# read (`selfhost/src/program/copies.hd`).
+it("makes a copy again on every thread after an edit of what is in it", timeout=5minutes):
+    text := program!("remade/instances/shared_copies.hd")
+    let mut at = edited!(RELEASE.clone(), name="shared-copies")
+    at.jobs = "8"
+    cold := at.build!([("main", text)])
+    warm := at.edit!([("main", text.replace("x * 3 + 1", "x * 3 + 2"))])
+    assert(warm.wasm != cold.wasm)
+
+# `main`, which gives `seed` to `wide` functions that each call `wide` others.
+fn fan_out(wide: usize, seed: usize) -> string:
+    leaf := fn(b: usize, a: usize) -> string:
+        (
+            "fn a${b}_$a(x: i64) -> i64:\n    let s = x\n    for k in 0i64..${a + 3}:\n"
+            + "        s = s * ${b + 5} + k\n    s % 1000003\n\n"
+        )
+    sum := fn(call: fn(usize) -> string) -> string: [for i in 0..wide => call(i)].join(" + ")
+    branch := fn(b: usize) -> string:
+        "${each(wide, fn(a): leaf(b, a))}fn b$b(x: i64) -> i64:\n    ${sum(fn(a): "a${b}_$a(x)")}\n\n"
+    "${each(wide, branch)}$MAIN    println(${sum(fn(b): "b$b($seed)")})\n"
+
+it("owns the independent bodies of a debug build together", timeout=10minutes):
+    for wide in [8usize, 32]:
+        let mut found: List[usize] = []
+        for jobs in ["1", "8"]:
+            let mut at = edited!(name="fan-$wide-$jobs")
+            at.jobs = jobs
+            cold := at.build!([("main", fan_out(wide, 1))])
+            batched := cold.count("batched_inlines")
+            most := cold.count("miss owned") + cold.count("uncached_owned")
+            assert(batched >= wide * wide && batched <= most, "$wide on $jobs: $batched of $most")
+            # A new collection reads the stored bodies first, so `main` is alone.
+            warm := at.edit!([("main", fan_out(wide, 2))])
+            assert_equal((warm.count("miss owned"), warm.count("batched_inlines")), (1, 0))
+            found.push(cold.own_bodies().len())
+        assert_equal(found[0], found[1])
+
+# The callees of each body that the walk takes from the store are looked for when it
+# takes it, all at once.
+it("looks for no more bodies one at a time in a larger program", timeout=5minutes):
+    probes := fn!(wide: usize) -> usize $ Env + FsRead + FsWrite + Process + TestRunner:
+        at := edited!(name="ahead-$wide")
+        _ := at.build!([("main", fan_out(wide, 1))])
+        made := at.build!([("main", fan_out(wide, 2))])
+        assert_equal(made.count("miss owned"), 1)
+        made.count("owned_serial_probes")
+    assert_equal(probes!(4), probes!(8))
