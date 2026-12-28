@@ -379,12 +379,13 @@ it("sends the bodies of the units that it emits alone", timeout=5minutes):
 # bodies in the store has its link ask first.
 it("takes the units again where the linked program is gone", timeout=5minutes):
     at := edited!()
+    # Its store loses entries, which no other test may miss.
+    at.given.at.own_objects!()
     files := [("main", program!("remade/units/local_closure_input.hd"))]
     cold := at.build!(files.clone())
     assert(cold.own_units().contains(&"main/main"), debug(&cold.units))
-    apart := at.apart!()
-    assert(forge!(apart.given.at.cache, LINK) > 0)
-    again := apart.build!(files)
+    assert(forge!(at.given.at.cache, LINK) > 0)
+    again := at.build!(files)
     assert_equal(again.own_units(), [])
     assert(again.count("units_reused") >= cold.units.len(), again.missed())
     assert(again.wasm == cold.wasm)

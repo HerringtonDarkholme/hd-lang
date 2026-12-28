@@ -2,7 +2,6 @@
 ## packs that hold its entries, the index beside them, and the names and sizes
 ## of its files.
 use pkg.{Place, printed, start, tested}
-use std.cmp.min
 use std.collections.Set
 use std.encoding.{Deserialize, Serialize}
 use std.fs.{
@@ -10,14 +9,12 @@ use std.fs.{
     FsError,
     FsRead,
     FsWrite,
-    canonicalize,
     copy,
     create_dir_all,
     list_dir,
     open,
     read_bytes,
     read_text,
-    remove_dir_all,
     stat,
     walk,
     write_bytes,
@@ -27,7 +24,6 @@ use std.path.Path
 use std.process.Command
 use std.regex.Regex
 use std.text.r
-use std.time.Timestamp
 
 ## The folder of the entries of the cache `cache`.
 pub fn objects(cache: Path) -> Path:
@@ -37,119 +33,6 @@ pub fn objects(cache: Path) -> Path:
 ## share. In a new cache `hd` first compiles its own program there.
 pub fn alone!(at: &Place, args: List[string]) -> *mut Command $ Env + FsRead:
     start(tested!(), args).current_dir(at.root).env("HD_CACHE", at.cache.to_string())
-
-let INDEX: string = "pack-v3/index"
-
-## Gives the cache of `at` a store of its own with what the store that the tests
-## share holds now: std's code, and nothing of a package whose name no command has
-## seen. A command over it makes the rest again, as in a new cache, but not std.
-##
-## cost: a copy of each file of the shared store.
-pub fn copied_objects!(at: &Place) -> void $ Env + FsRead + FsWrite:
-    sharing := Place { root: at.root, cache: Path("${at.cache}.shared") }
-    _ := sharing.command!([])
-    from := canonicalize!(sharing.cache.join("obj")).expect("the shared store")
-    own := at.cache.join("obj")
-    create_dir_all!(own).expect("the store")
-    # An index that names a pack which is not here has its entries made again, and
-    # another command may join packs at any time. It writes the index before it
-    # deletes one. So the packs that are not here yet are copied after each part of
-    # the index: one that the part names is there then, unless it was made and deleted
-    # while that one part was copied. Those that grew meanwhile come last.
-    #
-    # cost: 16 lists of the packs and two of all files. A pack is copied once, and once
-    # more if it grew: on Linux each copy writes its bytes.
-    _ := copied!(from, own)
-    for part in 0..16:
-        name := u32(part).to_radix(16)
-        let whole = false
-        while !whole:
-            while !copied_part!(from.join(INDEX), own.join(INDEX), name):
-                pass
-            whole = copied_packs!(from, own)
-    _ := copied!(from, own)
-
-# Copies the part `name` of the index `from`, its log and then its pages, and says
-# whether it is one that a command could read at some moment: a command that folds the
-# log into the pages meanwhile changes a page or the log's start. What another one
-# adds to the log changes neither.
-fn copied_part!(from: Path, to: Path, name: string) -> bool $ FsRead + FsWrite:
-    log := "$name.log"
-    before := (epoch!(from.join(log)), pages!(from.join(name)))
-    if stat!(to.join(name)).expect(name).is_some():
-        remove_dir_all!(to.join(name)).expect(name)
-    _ := copied_file!(from.join(log), to.join(log))
-    for (page, _, _) in &before._1:
-        _ := copied_file!(from.join(name).join(page), to.join(name).join(page))
-    before == (epoch!(from.join(log)), pages!(from.join(name)))
-
-# The start of the log `path`, which says the fold that its changes come after
-# (`LogHeader` of `selfhost/src/cache/format.hd`).
-fn epoch!(path: Path) -> List[u8] $ FsRead:
-    let .Ok(log) = read_bytes!(path) else:
-        return []
-    log.slice(0, min(log.len(), 16))
-
-# The files of a part of the index, by name: the size of each, and when it was written.
-fn pages!(folder: Path) -> List[(string, u64, Timestamp?)] $ FsRead:
-    let .Ok(held) = list_dir!(folder) else:
-        return []
-    let mut found = held.map(fn(page): (page.name, page.size, page.modified))
-    found.sort_by(fn(a, b): a._0.cmp(&b._0))
-    found
-
-# Copies the files of the store `from` that `to` does not have whole, but for the
-# index and the claims, which are of the commands that run now. Says whether each was
-# still there. A pack that another command was writing when it was copied is longer now.
-fn copied!(from: Path, to: Path) -> bool $ FsRead + FsWrite:
-    let whole = true
-    for (path, size) in below!(from):
-        if path.starts_with(INDEX) || path.contains("/claims/"):
-            continue
-        if (
-            stat!(to.join(path)).expect(path).is_none_or(fn(held): held.size != size)
-            && !copied_file!(from.join(path), to.join(path))
-        ):
-            whole = whole && !path.ends_with(".pack")
-    whole
-
-# Copies the packs of the store `from` that `to` lacks. Says whether each was still
-# there.
-fn copied_packs!(from: Path, to: Path) -> bool $ FsRead + FsWrite:
-    let whole = true
-    for file in list_dir!(from.join("pack-v3")).expect("the packs"):
-        if file.name.ends_with(".pack"):
-            pack := "pack-v3/${file.name}"
-            if stat!(to.join(pack)).expect(file.name).is_none():
-                whole = copied_file!(from.join(pack), to.join(pack)) && whole
-    whole
-
-# Whether there was still a file at `from` to copy.
-fn copied_file!(from: Path, to: Path) -> bool $ FsRead + FsWrite:
-    create_dir_all!(to.parent().expect("a file's folder")).expect("a folder")
-    match copy!(from, to):
-        .Err(.NotFound(_)) => false
-        done =>
-            _ := done.expect("a file of the store")
-            true
-
-# The files below `folder` and their sizes. Those of a folder that is gone by now are
-# left out.
-fn below!(folder: Path) -> List[(string, u64)] $ FsRead:
-    let mut found: List[(string, u64)] = []
-    let mut folders = [""]
-    while true:
-        let .Some(at) = folders.pop() else:
-            break
-        let .Ok(held) = list_dir!(folder.join(at)) else:
-            continue
-        for entry in held:
-            path := if at == "": entry.name else: "$at/${entry.name}"
-            if entry.kind == .Directory:
-                folders.push(path)
-            else:
-                found.push((path, entry.size))
-    found
 
 ## Gives the cache of `at` a folder of images of its own, for a test of what
 ## commands leave or take there, with those of `programs` in it: commands make

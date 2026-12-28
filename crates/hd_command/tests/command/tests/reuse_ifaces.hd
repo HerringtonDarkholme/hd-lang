@@ -271,7 +271,7 @@ it("stores an interface once, and not again for an edit of a body", timeout=5min
         [("src/main.hd", "## A quartzite.\npub trait Holds:\n    fn held(self) -> i32\n\n$main")],
         manifest=CONSOLE,
     )
-    given := shared.elsewhere!("own")
+    given := shared.apart!("own")
     let stored = fn!(seen: Kept) -> usize:
         entries := given.kept!(seen, ANY)
         [for entry in entries.values() => string::from_utf8_lossy(entry.clone())
