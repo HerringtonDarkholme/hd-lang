@@ -41,7 +41,7 @@ pub(crate) struct Inner {
     locs: Vec<Loc>,
     sites: Vec<Site>,
     /// How often each part of the code ran, if it records that.
-    pub records: Box<[AtomicU64]>,
+    records: Option<Map>,
 }
 
 /// What an address in the code is of.
@@ -123,41 +123,24 @@ fn without_code(wasm: &[u8]) -> Result<Vec<u8>> {
     Ok(out)
 }
 
-/// `wasm` with the counts of a run of it ([`Module::recorded`]), or of several
-/// runs added up, by which the engine lays out its code. Each is a number of
-/// five bits and how far to shift it, and a zero comes with how many follow
-/// it, so those of a compiler's 416,000 parts take 380 KB.
-#[must_use]
-pub fn counted(wasm: &[u8], counts: &[u64]) -> Vec<u8> {
-    let number = |out: &mut Vec<u8>, mut value: u64| {
-        while value > 0x7F {
-            out.push(value.to_le_bytes()[0] | 0x80);
-            value >>= 7;
-        }
-        out.push(value.to_le_bytes()[0]);
-    };
-    let mut section = vec![9];
-    section.extend(b"hd.counts");
-    let mut left = counts;
-    while let Some(&count) = left.first() {
-        let zeros = left.iter().take_while(|count| **count == 0).count();
-        if zeros == 0 {
-            let shift = (64 - count.leading_zeros()).saturating_sub(5);
-            number(&mut section, (count >> shift) | u64::from(shift << 5));
-        } else {
-            number(&mut section, 0);
-            number(&mut section, zeros as u64 - 1);
-        }
-        left = &left[zeros.max(1)..];
-    }
-    // Before the code, as the stage reads no further.
-    let (head, rest) = wasm.split_at(8.min(wasm.len()));
-    let mut out = head.to_vec();
-    out.push(0);
-    number(&mut out, section.len() as u64);
-    out.extend(section);
-    out.extend(rest);
-    out
+/// A file in `dir` for how often each of `sites` parts of a module's code ran,
+/// a number of eight bytes each. The code itself counts there, so the numbers
+/// are whole however the process ends. Threads do not wait for each other, so
+/// a few runs of code that several run at once may be missing.
+fn record_in(dir: &Path, sites: usize) -> Result<Map> {
+    static MODULES: AtomicU64 = AtomicU64::new(0);
+    let number = MODULES.fetch_add(1, Ordering::Relaxed);
+    let name = format!("{sites}-{}-{number}.counts", std::process::id());
+    let file = File::options()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .open(dir.join(name))?;
+    let length = sites * size_of::<u64>();
+    file.set_len(length as u64)?;
+    let map = Map::reserve(length.max(1))?;
+    map.share(0, length, file.as_fd())?;
+    Ok(map)
 }
 
 /// The first bytes of an image, and its version.
@@ -339,17 +322,15 @@ impl Module {
             colds,
             locs,
             sites,
-            records: Box::default(),
+            records: None,
         };
         Module::register(inner)
     }
 
     /// Makes the code run and known.
     fn register(mut inner: Inner) -> Result<Module> {
-        if inner.engine.0.config.options.records {
-            inner.records = (0..inner.layout.counts())
-                .map(|_| AtomicU64::new(0))
-                .collect();
+        if let Some(dir) = &inner.engine.0.config.records {
+            inner.records = Some(record_in(dir, inner.layout.counts())?);
         }
         let access = MprotectFlags::READ | MprotectFlags::EXEC;
         inner
@@ -503,7 +484,7 @@ impl Module {
             colds,
             locs,
             sites,
-            records: Box::default(),
+            records: None,
         };
         Module::register(inner)
     }
@@ -540,20 +521,6 @@ impl Module {
             .map(|(_, place)| *place)
     }
 
-    /// How often each part of the code ran so far, in all instances: for each
-    /// function, how often it started, then how often what is after each
-    /// `loop`, `if`, `else`, `end` and `br_if` of it did. In a custom section
-    /// `hd.counts`, they are what the module's next code is laid out by
-    /// (`selfhost/src/qbe/wasm.hd`). Empty if the engine does not record.
-    ///
-    /// Threads count without waiting for each other, so a few runs of code
-    /// that several run at once may be missing.
-    #[must_use]
-    pub fn recorded(&self) -> Vec<u64> {
-        let records = self.0.records.iter();
-        records.map(|count| count.load(Ordering::Relaxed)).collect()
-    }
-
     #[must_use]
     pub fn engine(&self) -> &Engine {
         &self.0.engine
@@ -574,6 +541,11 @@ impl std::fmt::Debug for Module {
 }
 
 impl Inner {
+    /// Where code counts how often it runs, or 0 if it does not.
+    pub fn records(&self) -> u64 {
+        self.records.as_ref().map_or(0, |map| map.first() as u64)
+    }
+
     fn rest(&self) -> &[u8] {
         match &self.rest {
             Bytes::Own(bytes) => bytes,

@@ -49,6 +49,12 @@ impl Bytes:
     pub fn index(&mut self) -> usize:
         usize(self.number())
 
+    ## A name's bytes, which come after how many they are.
+    pub fn name(&mut self) -> List[u8]:
+        size := self.index()
+        self.at += size
+        self.bytes.slice(self.at - size, self.at)
+
     ## A signed number, whose last byte has the sign.
     pub fn signed(&mut self) -> i64:
         let value: u64 = 0
@@ -63,8 +69,8 @@ impl Bytes:
                 return i64(value)
         0
 
-# The name of the section of counts.
-let COUNTS: string = "hd.counts"
+## The name of the section of counts.
+pub let COUNTS: string = "hd.counts"
 
 ## A function's type.
 pub struct Signature:
@@ -219,9 +225,7 @@ impl Module:
     fn section(&mut self, id: u8, r: &mut Bytes, end: usize) -> void:
         match id:
             0 =>
-                n := r.index()
-                r.at += n
-                if r.bytes.slice(r.at - n, r.at) == COUNTS.to_utf8():
+                if r.name() == COUNTS.to_utf8():
                     self.read_counts(r, end)
             1 =>
                 for _ in 0..r.index():

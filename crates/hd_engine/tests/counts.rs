@@ -77,6 +77,25 @@ fn module() -> Vec<u8> {
     module.finish()
 }
 
+/// `wasm` with these counts, each below 32: such a number is its own byte, and
+/// a zero has how many more follow (`selfhost/src/qbe/counts.hd`).
+fn counted(wasm: &[u8], counts: &[u64]) -> Vec<u8> {
+    let numbers = counts.iter().flat_map(|count| match count {
+        0 => vec![0, 0],
+        count => vec![count.to_le_bytes()[0]],
+    });
+    let data: Vec<u8> = numbers.collect();
+    let section = wasm_encoder::CustomSection {
+        name: "hd.counts".into(),
+        data: data.into(),
+    };
+    let mut out = wasm[..8].to_vec();
+    out.push(wasm_encoder::Section::id(&section));
+    wasm_encoder::Encode::encode(&section, &mut out);
+    out.extend(&wasm[8..]);
+    out
+}
+
 fn run(engine: &hd_engine::Engine, module: &hd_engine::Module, n: i32) -> Result<i32> {
     let mut store = hd_engine::Store::new(engine, ());
     let instance = hd_engine::Linker::new(engine).instantiate(&mut store, module)?;
@@ -88,12 +107,17 @@ fn run(engine: &hd_engine::Engine, module: &hd_engine::Module, n: i32) -> Result
 fn code_records_its_runs_and_is_laid_out_by_them() -> Result<()> {
     let wasm = module();
     let mut config = hd_engine::Config::new();
-    config.record(true);
+    let dir = tempfile::tempdir()?;
+    config.record(dir.path());
     let engine = hd_engine::Engine::new(&config)?;
     let compiled = hd_engine::Module::new(&engine, &wasm)?;
     // 1 to 5 give 1, 1, 3, 2 and 5.
     assert_eq!(run(&engine, &compiled, 5)?, 12);
-    let counts = compiled.recorded();
+    let files: Vec<_> = std::fs::read_dir(dir.path())?.collect::<std::io::Result<_>>()?;
+    assert_eq!(files.len(), 1);
+    let record = std::fs::read(files[0].path())?;
+    let counts = record.as_chunks().0.iter().copied().map(u64::from_le_bytes);
+    let counts: Vec<u64> = counts.collect();
     // `run`: its start, the loop's rounds, the rounds not left at its head,
     // the `if` that never was, what follows that, the ends of the loop, of the
     // block, and of the function, which is not counted.
@@ -102,17 +126,16 @@ fn code_records_its_runs_and_is_laid_out_by_them() -> Result<()> {
 
     let plain = hd_engine::Engine::default();
     let same = hd_engine::Module::new(&plain, &wasm)?;
-    assert!(same.recorded().is_empty());
-    let counted = hd_engine::Module::new(&plain, hd_engine::counted(&wasm, &counts))?;
+    let laid = hd_engine::Module::new(&plain, counted(&wasm, &counts))?;
     for n in [0, 5, 9, 36] {
-        assert_eq!(run(&plain, &counted, n)?, run(&plain, &same, n)?);
+        assert_eq!(run(&plain, &laid, n)?, run(&plain, &same, n)?);
     }
     // Counts that are not this module's make it slower, and nothing else.
-    let other = hd_engine::Module::new(&plain, hd_engine::counted(&wasm, &[0, 0, 7]))?;
+    let other = hd_engine::Module::new(&plain, counted(&wasm, &[0, 0, 7]))?;
     assert_eq!(run(&plain, &other, 9)?, run(&plain, &same, 9)?);
     // The part that never ran still stops the program, for those `n` whose sum
     // is 1000 on the way.
-    let stops = (0..200).filter(|n| run(&plain, &counted, *n).is_err());
+    let stops = (0..200).filter(|n| run(&plain, &laid, *n).is_err());
     let same_stops = (0..200).filter(|n| run(&plain, &same, *n).is_err());
     let stops: Vec<i32> = stops.collect();
     assert!(!stops.is_empty());

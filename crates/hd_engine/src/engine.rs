@@ -3,6 +3,7 @@
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::num::NonZeroUsize;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -79,6 +80,7 @@ pub struct Config {
     pub(crate) stack: usize,
     pub(crate) frames: usize,
     pub(crate) store: Option<Arc<dyn CacheStore>>,
+    pub(crate) records: Option<PathBuf>,
 }
 
 impl Default for Config {
@@ -88,18 +90,22 @@ impl Default for Config {
 }
 
 impl Config {
+    /// An engine built with `HD_ENGINE_RECORDS=DIR` records in the folder DIR
+    /// ([`Config::record`]), as `scripts/engine-profile.sh` has one do.
     #[must_use]
     pub fn new() -> Config {
+        let records = option_env!("HD_ENGINE_RECORDS").map(PathBuf::from);
         Config {
             options: Options {
                 epochs: false,
                 counts: false,
-                records: false,
+                records: records.is_some(),
                 parallel: true,
             },
             stack: 512 << 10,
             frames: 20,
             store: None,
+            records,
         }
     }
 
@@ -113,10 +119,15 @@ impl Config {
         self
     }
 
-    /// Whether code records how often each part of it runs
-    /// ([`Module::recorded`]).
-    pub fn record(&mut self, on: bool) -> &mut Self {
-        self.options.records = on;
+    /// Has code record how often each part of it runs, in a file in the folder
+    /// `dir` for each module that this process loads: for each function, how
+    /// often it started, then how often what is after each `loop`, `if`,
+    /// `else`, `end` and `br_if` of it ran. In a section `hd.counts` of the
+    /// module, they are what its code is laid out by
+    /// (`selfhost/src/qbe/counts.hd`).
+    pub fn record(&mut self, dir: &Path) -> &mut Self {
+        self.options.records = true;
+        self.records = Some(dir.to_owned());
         self
     }
 

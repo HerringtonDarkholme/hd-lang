@@ -1,0 +1,100 @@
+## Writes how often a module's code ran into the module, in the section that
+## `pkg.qbe.wasm.Module.counts` is read from.
+##
+## Cost: one pass over the module's code, and one over each record.
+use std.testing.assert_equal
+use pkg.qbe.uses.uses_of
+use pkg.qbe.wasm.{COUNTS, bytes_of, read_module}
+
+## How many counts the code of `module` has.
+pub fn sites_of(module: &List[u8]) -> usize:
+    let mut r = bytes_of(module.clone())
+    read := read_module(&mut r)
+    uses_of(&read, &mut r).sites
+
+## Adds the numbers of a record, eight bytes each and the lowest first, to
+## `counts`.
+pub fn add_record(counts: &mut List[u64], record: &List[u8]) -> void:
+    for k in 0..counts.len():
+        let value: u64 = 0
+        for n in 0..8:
+            value |= u64(record[8 * k + n]) << u32(8 * n)
+        counts[k] = counts[k].saturating_add(value)
+
+fn number(out: &mut List[u8], value: u64) -> void:
+    let left = value
+    while left >= 0x80:
+        out.push(u8(left & 0x7F) | 0x80)
+        left >>= 7
+    out.push(u8(left))
+
+# The section's bytes after its length. Of each number the five highest bits
+# stay, and a zero says how many more follow.
+fn section(counts: &List[u64]) -> List[u8]:
+    let mut out: List[u8] = []
+    number(&mut out, u64(COUNTS.len()))
+    out.extend(COUNTS.to_utf8())
+    let k: usize = 0
+    while k < counts.len():
+        let (value, shift) = (counts[k], 0u64)
+        k += 1
+        if value == 0:
+            first := k
+            while k < counts.len() && counts[k] == 0:
+                k += 1
+            number(&mut out, 0)
+            number(&mut out, u64(k - first))
+            continue
+        while value >= 32:
+            value >>= 1
+            shift += 1
+        number(&mut out, value | (shift << 5))
+    out
+
+## `module` with these counts, in place of those that it had. They come first,
+## as the engine reads no further than the code.
+pub fn with_counts(module: &List[u8], counts: &List[u64]) -> List[u8]:
+    let mut out = module.slice(0, 8)
+    own := section(counts)
+    out.push(0)
+    number(&mut out, u64(own.len()))
+    out.extend(own)
+    let mut r = bytes_of(module.clone())
+    r.at = 8
+    while r.at < module.len():
+        start := r.at
+        id := r.u8()
+        size := r.index()
+        end := r.at + size
+        if id != 0 || r.name() != COUNTS.to_utf8():
+            out.extend(module.slice(start, end))
+        r.at = end
+    out
+
+tests:
+    # (func (param i32) local.get 0, if, end)
+    fn module() -> List[u8]:
+        [
+            0x00, 0x61, 0x73, 0x6D, 0x01, 0x00, 0x00, 0x00, 0x01, 0x05, 0x01, 0x60, 0x01, 0x7F,
+            0x00, 0x03, 0x02, 0x01, 0x00, 0x0A, 0x09, 0x01, 0x07, 0x00, 0x20, 0x00, 0x04, 0x40,
+            0x0B, 0x0B,
+        ]
+
+    fn read_back(module: List[u8]) -> List[f64]:
+        let mut r = bytes_of(module)
+        read_module(&mut r).counts
+
+    it("has one count for the start and each place where code can go apart"):
+        assert_equal(sites_of(&module()), 4)
+
+    it("writes counts that the stage reads, in place of older ones"):
+        once := with_counts(&module(), &[31, 0, 0, 1000])
+        assert_equal(read_back(once.clone()), [31.0, 0.0, 0.0, 992.0])
+        again := with_counts(&once, &[5, 5, 0, 5])
+        assert_equal(read_back(again.clone()), [5.0, 5.0, 0.0, 5.0])
+        assert_equal(again, with_counts(&module(), &[5, 5, 0, 5]))
+
+    it("adds up records"):
+        let mut counts: List[u64] = [1, 2]
+        add_record(&mut counts, &[3, 1, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0])
+        assert_equal(counts, [260, 6])
