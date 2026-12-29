@@ -183,6 +183,9 @@ pub struct Project:
     pub offset: usize
     ## Whether the root package has a public `main`.
     pub public_main: bool
+    ## A file outside a source root that would be the module, for an error that
+    ## says so (`Table.outside`).
+    pub outside: Map[string, string] = {}
     at: Map[string, usize]
     unit_at: Map[string, usize]
     reaches: Reaches
@@ -316,6 +319,10 @@ pub fn write_project(project: &Project) -> List[u8]:
         w.str(library)
     w.u8(project.asks)
     w.len(project.offset)
+    w.len(project.outside.len())
+    for (module, file) in &project.outside:
+        w.str(*module)
+        w.str(*file)
     w.bytes
 
 ## Reads what [`write_project`] wrote, `.None` when it is something else.
@@ -376,6 +383,10 @@ pub fn read_project(bytes: List[u8]) -> Project?:
         provided.push((module, name, r.str()))
     asks := r.u8()
     offset := usize(r.u32())
+    let mut outside: Map[string, string] = {}
+    for _ in 0..r.count():
+        module := r.str()
+        outside[module] = r.str()
     if !r.ok() || !r.at_end():
         return .None
     .Some(
@@ -392,6 +403,7 @@ pub fn read_project(bytes: List[u8]) -> Project?:
             provided,
             asks,
             offset,
+            outside,
         },
     )
 

@@ -15,7 +15,7 @@ mod together;
 use super::{
     Arc, BuildProfile, CacheSection, CheckOut, CheckOutput, EntryKind, Goal, Hash128, HashSet,
     InitRun, InputEntries, ModuleId, Mutex, NotImplemented, OnceLock, Plans, Reader, ReplInputs,
-    Run, SkimOut, Stage, UnitId, UnitJob, Writer, lock, rows, selfhost, skims, u32_of, unit_stage,
+    Run, Stage, UnitId, UnitJob, Writer, lock, rows, selfhost, skims, u32_of, unit_stage,
 };
 pub(crate) use entries::*;
 pub(crate) use graph::HeldIface;
@@ -23,7 +23,7 @@ pub(crate) use reported::{Found, Unplaced};
 pub(crate) use together::is;
 
 impl Run<'_> {
-    pub(crate) fn skim_of(&self, m: usize) -> &SkimOut {
+    pub(crate) fn skim_of(&self, m: usize) -> &skims::TextFacts {
         &self.skim[m]
     }
 

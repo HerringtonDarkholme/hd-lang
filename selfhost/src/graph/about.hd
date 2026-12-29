@@ -61,6 +61,7 @@ use pkg.host_abi.table.{BRIDGES, TABLE}
 use pkg.modules.paths.{Role, root_of}
 use pkg.modules.settings.package_key
 use pkg.modules.table.{Module as Placed, Package as Placing}
+use pkg.resolve.iface.{finish, tagged}
 use pkg.resolve.use_roots.DevDep
 use pkg.types.wire.{Reader, reader}
 
@@ -292,6 +293,8 @@ pub fn begun(bytes: List[u8], at: usize, opened: &Opened) -> (Project, Given)?:
     project.inputs = inputs
     project.asks = asks
     project.offset = offset
+    for (module, file) in &opened.table.outside:
+        _ := project.outside.get_or_insert(module, file)
     for m in 0..project.modules.len():
         if project.asks_of(m).any():
             project.modules[m].flags |= MORE
@@ -319,6 +322,7 @@ pub fn begun(bytes: List[u8], at: usize, opened: &Opened) -> (Project, Given)?:
         fuel,
         hosts: known.keys.entry,
         building,
+        build_id: build_id(opened, toolchain),
         packages: [for (p, package) in table.packages.iter().enumerate() => KeyedPackage {
             # Two packages of one name never share a row
             # (`module.dep.identity`).
@@ -382,3 +386,21 @@ fn keyed(project: &Project, opened: &Opened, m: usize) -> Keyed:
         words: skim.words,
         near: [for d in &links.deps if opened.linked[*d].unit == module.unit => *d],
     }
+
+# The build ID every remote frame carries (`module.remote.handle-call.build`):
+# the toolchain key and the path and source hash of each library and executable
+# module, which every executable of a build holds alike.
+# Cost: O(M log M) in the modules of the run, once per build.
+fn build_id(opened: &Opened, toolchain: Hash128) -> u64:
+    let mut modules: List[(string, Hash128)] = [for (m, module) in opened.table.modules.iter()
+        .enumerate() if module.role == .Lib || module.role == .Exe => (
+        module.path,
+        opened.skims.skim(m).source,
+    )]
+    modules.sort_by(fn(a, b): a._0.cmp(&b._0))
+    let mut h = tagged("remote-build-id")
+    h.hash(toolchain)
+    for (path, source) in &modules:
+        h.raw(&path.to_utf8())
+        h.hash(source)
+    finish(&h).lo

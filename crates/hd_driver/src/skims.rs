@@ -22,8 +22,6 @@ pub(crate) struct TextFacts {
     /// what a frame's line in a `check` entry is relative to, so positions read
     /// no text.
     pub code_line_numbers: Arc<[u8]>,
-    /// Whether it may declare a host trait.
-    pub host_marker: bool,
     /// Whether it has a `pub` entry point.
     pub public_main: bool,
     /// The offset of each newline, in a text that may register a test case.
@@ -36,7 +34,6 @@ impl TextFacts {
             source_hash: r.hash(),
             code_lines: r.blob().to_vec(),
             code_line_numbers: r.blob().into(),
-            host_marker: r.u8() != 0,
             public_main: r.u8() != 0,
             newlines: (r.u8() != 0).then(|| (0..r.count()).map(|_| r.u32()).collect()),
         }

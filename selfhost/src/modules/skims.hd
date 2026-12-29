@@ -76,7 +76,6 @@ impl Skim:
             numbers.u32(r.u32())
         w.blob(&starts.bytes)
         w.blob(&numbers.bytes)
-        w.u8(if self.host: 1 else: 0)
         w.u8(if self.main.is_some_and(fn(main): main._2): 1 else: 0)
         w.u8(if self.newlines.is_some(): 1 else: 0)
         for (at, n) in self.newlines:

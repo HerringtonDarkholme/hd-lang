@@ -53,14 +53,7 @@ impl Run<'_> {
     /// Cost: a look at each module; the job when a file may hold a marker or a
     /// table lists a trait.
     pub(crate) fn check_host_declarations(&self) {
-        let marked = |m: usize| {
-            let package = usize::from(self.table.modules[m].package);
-            // The compiler-owned standard library has no manifest.
-            self.skim_of(m).file.host_marker && self.table.identities[package] != "std"
-        };
-        if !self.host_packages.iter().any(HostPackage::lists)
-            && !(0..self.table.modules.len()).any(marked)
-        {
+        if !self.host_packages.iter().any(HostPackage::lists) && !self.decided.any_host_marker {
             return;
         }
         let found = self.package_job("hosts", b"hosts\n".to_vec());

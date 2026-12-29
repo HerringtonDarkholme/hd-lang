@@ -57,9 +57,9 @@ pub enum From:
 ## What the compiler does next.
 @derive(Clone)
 pub enum Do:
-    ## The run is about these modules, and the files of `parsed` are known to
-    ## parse.
-    About(modules: List[bool], parsed: List[bool])
+    ## The run is about these modules, the files of `parsed` are known to parse,
+    ## and `build_id` is the remote build ID of its library and executable code.
+    About(modules: List[bool], parsed: List[bool], build_id: u64)
     ## Parse module `m`'s file: a job. Each job has its rank.
     Parse(m: usize, rank: usize)
     ## Build the interface of unit `u`: a job.
@@ -288,7 +288,11 @@ impl Run:
         parses := self.parses(&building)
         self.out.insert(
             0,
-            .About(self.scope.modules.clone(), [for c in &self.clean => *c == .Some(true)]),
+            .About(
+                self.scope.modules.clone(),
+                [for c in &self.clean => *c == .Some(true)],
+                g.build_id,
+            ),
         )
         self.out.extend(parses)
         for u in self.scope.paths.clone():

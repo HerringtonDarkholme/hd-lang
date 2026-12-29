@@ -14,12 +14,13 @@ use std::sync::Arc;
 use hd_base::diag::DiagBuf;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{FileId, Hash128, ModuleId, NotImplemented, Span, Stage, UnitId};
-use hd_cache::{CacheStore, EntryKind};
+use hd_cache::CacheStore;
 use hd_project::{
     Module, ModuleTable, PackageIn, Role, Scope, ShownRoot, SourceEntry, SourceSet, Unit, role_of,
 };
 
 use crate::skims::{FileSkims, TextFacts};
+use crate::values::CachePlace;
 use crate::{Executor, HostPackage, Session, SourceFlags, TestProgram, Texts, par_files, selfhost};
 
 fn numbers(w: &mut Writer, of: impl ExactSizeIterator<Item = u32>) {
@@ -47,28 +48,18 @@ impl Records<'_> {
         Some(hd_cache::depfiles_key(self.toolchain, &name))
     }
 
+    fn place(self, key: Hash128) -> CachePlace {
+        CachePlace::new(self.toolchain, key, false)
+    }
+
     /// The rows of the record at `key`; none on a miss.
     fn read(self, key: Option<Hash128>) -> Vec<u8> {
-        let rows = || {
-            let key = key?;
-            let bytes = self.store.get(EntryKind::Depfiles, &key)?;
-            let (h, sections) = hd_cache::decode_entry(&bytes).ok()?;
-            let own = h.key == key && h.toolchain == self.toolchain;
-            (own && h.layout == crate::LAYOUT).then(|| Some(sections.first()?.1.to_vec()))?
-        };
-        rows().unwrap_or_default()
+        key.and_then(|key| self.place(key).read(self.store))
+            .unwrap_or_default()
     }
 
     fn write(self, key: Hash128, rows: &[u8]) {
-        let bytes = hd_cache::encode_entry(
-            EntryKind::Depfiles,
-            crate::LAYOUT,
-            key,
-            self.toolchain,
-            0,
-            &[(0, 0, rows)],
-        );
-        self.store.put(EntryKind::Depfiles, &key, &bytes);
+        self.place(key).write(self.store, rows);
     }
 }
 
@@ -117,22 +108,6 @@ fn write_packages(w: &mut Writer, packages: &[PackageIn<'_>], files: &[Vec<Sourc
     }
 }
 
-/// What the graph says of a module.
-#[derive(Clone, Debug, Default)]
-pub(crate) struct Named {
-    /// The modules its library code uses: its unit edges.
-    pub library: Vec<ModuleId>,
-    /// The modules only its `tests:` block uses, which make no unit edge
-    /// (`module.cycle.test-code`) and widen only the test role's closure.
-    pub tests: Vec<ModuleId>,
-    /// Whether code outside its package may name it, so its documentation
-    /// has a page.
-    pub open: bool,
-    /// The nearest module above it, whose `pub use` lines decide whether it
-    /// is visible (`module.vis.parent`).
-    pub above: Option<ModuleId>,
-}
-
 /// The span of a diagnostic about no file.
 pub(crate) const NOWHERE: Span = Span {
     file: FileId::from_raw(u32::MAX),
@@ -150,6 +125,10 @@ pub(crate) struct Decided {
     pub settings: Hash128,
     /// How a panic frame names each module (`cli.test.report.frame`).
     pub framed: Vec<String>,
+    /// Public modules of the package and dependencies (`Output::doc_pages`).
+    pub doc_pages: Vec<String>,
+    /// Whether any non-std module may declare a host trait.
+    pub any_host_marker: bool,
     /// The REPL inputs among the modules, by number: the module of each, and
     /// whether its session holds `src/lib.hd`.
     pub inputs: Vec<(u32, usize, bool)>,
@@ -161,10 +140,12 @@ pub(crate) struct Opened {
     pub table: ModuleTable,
     /// Per module: the modules it depends on, sorted, itself left out.
     pub deps: Vec<Vec<ModuleId>>,
-    /// Per module, what its text says, and what the graph does. A module that
-    /// the run reads nothing of has the skim of an empty file.
+    /// Per module: the files its `use`s reach, and the modules only its `tests:` block uses.
+    pub uses: Vec<Vec<usize>>,
+    pub test_uses: Vec<Vec<ModuleId>>,
+    /// Per module, what its text says. A module that the run reads nothing of
+    /// has the skim of an empty file.
     pub skims: Vec<TextFacts>,
-    pub named: Vec<Named>,
     /// What is wrong with the modules and the graph.
     pub wrong: DiagBuf,
     pub decided: Decided,
@@ -480,15 +461,11 @@ impl<'p> Opening<'_, 'p> {
                 2 => Role::Test,
                 _ => Role::Task,
             };
-            let open = r.u8() != 0;
             let unit = UnitId::from_raw(r.u32());
-            let above = Some(r.u32()).filter(|&m| m != u32::MAX);
-            found.named.push(Named {
-                library: module_ids(r),
-                tests: module_ids(r),
-                open,
-                above: above.map(ModuleId::from_raw),
-            });
+            found
+                .uses
+                .push((0..r.count()).map(|_| r.u32() as usize).collect());
+            found.test_uses.push(module_ids(r));
             found.deps.push(module_ids(r));
             found.decided.framed.push(r.str().to_owned());
             found.skims.push(TextFacts::read(r));
@@ -520,10 +497,6 @@ impl<'p> Opening<'_, 'p> {
         }
         found.wrong = DiagBuf::read(r);
         for _ in 0..r.count() {
-            let module = r.str().to_owned();
-            (table.outside.entry(module)).or_insert_with(|| r.str().to_owned());
-        }
-        for _ in 0..r.count() {
             table.shown_roots.push(ShownRoot {
                 root: r.str().to_owned(),
                 ident: r.str().to_owned(),
@@ -531,6 +504,8 @@ impl<'p> Opening<'_, 'p> {
             });
         }
         let decided = &mut found.decided;
+        decided.doc_pages = (0..r.count()).map(|_| r.str().to_owned()).collect();
+        decided.any_host_marker = r.u8() != 0;
         decided.package = r.hash();
         decided.settings = r.hash();
         decided.inputs = (0..r.count())

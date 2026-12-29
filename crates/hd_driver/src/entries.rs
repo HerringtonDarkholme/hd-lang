@@ -151,7 +151,7 @@ impl Run<'_> {
     /// registration function by its own name says so; only one that renames it
     /// is read.
     fn newlines(&self, m: usize) -> Cow<'_, [u32]> {
-        if let Some(lines) = &self.skim_of(m).file.newlines {
+        if let Some(lines) = &self.skim_of(m).newlines {
             return Cow::Borrowed(lines);
         }
         let ends = self.texts[m].bytes().enumerate();

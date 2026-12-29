@@ -50,7 +50,7 @@ impl Run<'_> {
         w.u32(flags(&[
             (INTERFACES, self.metadata_only),
             (VERIFY, self.verify_tir),
-            (LINTS, self.lints.is_some()),
+            (LINTS, self.lints),
             (WASM64, self.target == hd_base::WasmTarget::Wasm64),
         ]));
         let (goal, modules) = goal(&self.goal);

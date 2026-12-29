@@ -20,6 +20,8 @@ enum From {
 pub(crate) struct Loop {
     /// Per module, whether the run builds it.
     pub(crate) modules: OnceLock<Vec<bool>>,
+    /// The build ID every remote frame carries (`module.remote.handle-call.build`).
+    pub(crate) build_id: OnceLock<u64>,
     /// What the linked program is known by, when there is one to link.
     pub(crate) program: OnceLock<Hash128>,
     /// The units that no job is left of, in the order that the loop said so.
@@ -57,6 +59,7 @@ impl Run<'_> {
                         let _ = clean.set(true);
                     }
                 }
+                let _ = self.looping.build_id.set(r.u64());
                 continue;
             }
             if what == 12 {
@@ -233,5 +236,11 @@ fn from(r: &mut Reader<'_>) -> From {
     match r.u8() {
         0 => From::Stored(range(r)),
         _ => From::Built,
+    }
+}
+
+impl crate::Env<'_> {
+    pub(crate) fn build_id(&self) -> u64 {
+        self.run.looping.build_id.get().copied().unwrap_or(0)
     }
 }

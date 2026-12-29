@@ -35,7 +35,7 @@ impl Run<'_> {
             "flow" | "joint" => return self.part_of(question, key),
             "lines" => {
                 let module = key.parse::<usize>().ok().and_then(|m| self.skim.get(m));
-                return module.map_or_default(|skim| skim.file.code_lines.clone());
+                return module.map_or_default(|skim| skim.code_lines.clone());
             }
             "binds" => return self.session_binds(key),
             // The items that a unit's interface declares, and their anchors.
@@ -83,9 +83,6 @@ impl Run<'_> {
                     unit_stage::dependency(iface, &modules)
                 });
             }
-            // The rest of a file outside a source root that would be the
-            // module, for an error that says so.
-            "outside" => self.table.outside.get(key).cloned().unwrap_or_default(),
             // For a job of no unit, whose unit may not be there.
             "iface" => u8::from(held().is_some()).to_string(),
             // The units with an implementation that neither its trait nor its

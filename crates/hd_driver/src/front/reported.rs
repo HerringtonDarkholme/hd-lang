@@ -77,9 +77,9 @@ impl Run<'_> {
         let Some(placed) = self.stage(Stage::PackageResult, self.placed(&entries)) else {
             return;
         };
-        for ((what, at, _), rows) in entries.iter().zip(placed) {
+        for ((what, _, _), rows) in entries.iter().zip(placed) {
             if matches!(what, Found::Lint | Found::Fetched) {
-                self.keep_findings(*at, rows);
+                lock(&self.analysis_diags).append(&rows);
             } else {
                 lock(&self.diags).append(&rows);
             }
@@ -98,7 +98,7 @@ impl Run<'_> {
             (Reader::new(refs).count() > 0).then_some(())?;
             let package = usize::from(self.table.modules[m].package);
             let what = if self.fetched.get(package).copied().unwrap_or(false) {
-                self.lints.is_some().then_some(Found::Fetched)
+                self.lints.then_some(Found::Fetched)
             } else {
                 (released && package != std).then_some(Found::Released)
             };
