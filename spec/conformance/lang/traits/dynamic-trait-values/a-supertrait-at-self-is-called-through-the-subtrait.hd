@@ -19,25 +19,31 @@ struct A:
     n: i32
 
 impl Conv for A:
-    fn conv(&self) -> i32: self.n + 1
+    fn conv(&self) -> i32:
+        self.n + 1
 
 impl Mid for A:
-    fn mid(&self) -> i32: 5
+    fn mid(&self) -> i32:
+        5
 
 impl Sub for A:
-    fn name(&self) -> i32: 10
+    fn name(&self) -> i32:
+        10
 
 struct B:
     n: i32
 
 impl Conv for B:
-    fn conv(&self) -> i32: self.n * 2
+    fn conv(&self) -> i32:
+        self.n * 2
 
 impl Mid for B:
-    fn mid(&self) -> i32: 6
+    fn mid(&self) -> i32:
+        6
 
 impl Sub for B:
-    fn name(&self) -> i32: 20
+    fn name(&self) -> i32:
+        20
 
 fn total(x: &dyn Sub) -> i32:
     x.conv() + x.both(100) + x.mid() + x.name()
