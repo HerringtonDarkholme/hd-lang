@@ -264,15 +264,8 @@ pub fn hd!() -> Result[string, string] $ Launcher:
     asked!(job("hd"), fn(r): r.str())
 
 ## Writes a build of `unit`, as `selection` says. `wanted` is what
-## [`put_wanted`] wrote; `many` is whether the command tests other packages
-## too, whose builds share interfaces.
-fn put_asked(
-    w: &mut Writer,
-    unit: &Unit,
-    selection: &Selection,
-    many: bool,
-    wanted: &List[u8],
-) -> void:
+## [`put_wanted`] wrote.
+fn put_asked(w: &mut Writer, unit: &Unit, selection: &Selection, wanted: &List[u8]) -> void:
     w.u64(unit.number)
     w.str(unit.root)
     put_text(w, unit.file)
@@ -284,7 +277,6 @@ fn put_asked(
     # Wasmtime's instances cost the same in a program of any size, so there a
     # chunk would only collect, link and compile the shared code again.
     put_flag(w, selection.engine == .Node)
-    put_flag(w, many)
     w.blob(wanted)
 
 ## Has the compiler take the programs that an earlier run kept at `place`, which
@@ -292,12 +284,11 @@ fn put_asked(
 pub fn taken!(
     unit: &Unit,
     selection: &Selection,
-    many: bool,
     wanted: &List[u8],
     place: &Place,
 ) -> Result[bool, string] $ Launcher:
     let mut w = job("test kept")
-    put_asked(&mut w, unit, selection, many, wanted)
+    put_asked(&mut w, unit, selection, wanted)
     put_place(&mut w, place)
     asked!(w, flag)
 
@@ -305,11 +296,10 @@ pub fn taken!(
 pub fn make!(
     unit: &Unit,
     selection: &Selection,
-    many: bool,
     wanted: &List[u8],
 ) -> Result[Made, string] $ Launcher:
     let mut w = job("test programs")
-    put_asked(&mut w, unit, selection, many, wanted)
+    put_asked(&mut w, unit, selection, wanted)
     asked!(w, fn(r):
         files := [for _ in 0..r.count() => hashed(r)]
         Made { files, programs: [for _ in 0..r.count() => compiled(r)] }

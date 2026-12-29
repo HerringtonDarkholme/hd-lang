@@ -19,7 +19,6 @@ pub use pkg.graph.project.{
     HAS_TESTS,
     INTERFACES,
     Input,
-    LEAVES,
     MORE,
     NARROWED,
     NONE,
@@ -89,20 +88,6 @@ pub struct Kept:
     pub deep: Hash128
     pub digest: List[u8]
 
-## An interface that an earlier build of the same process left.
-pub struct Reused:
-    ## The key of the unit's own source, and that of what its build read.
-    pub own: Hash128
-    pub read: Hash128
-    ## How many bytes its row has.
-    pub len: usize
-    ## The key of what its uses reported, when it was kept too, and how many
-    ## bytes that has.
-    pub header: Hash128?
-    pub header_len: usize
-    ## The note of its row.
-    pub note: List[u8]
-
 pub struct Given:
     pub flags: u32
     pub toolchain: Hash128
@@ -132,7 +117,6 @@ pub struct Given:
     pub library: usize
     pub inputs: List[Input]
     pub kept: List[Kept]
-    pub reused: List[Reused]
 
 impl Given:
     pub fn has(&self, flag: u32) -> bool:

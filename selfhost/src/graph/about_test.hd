@@ -102,8 +102,7 @@ impl Case:
             w.hash(xxh3_128(&[u8(p)]))
         for m in &opened.table.modules:
             w.u32(if m.file == "src/shop.hd": QUERIED else: 0)
-        for _ in 0..2:
-            w.len(0)
+        w.len(0)
         begun(w.bytes, 0, &opened).expect("the start reads")
 
 # The paths of the modules with `flag`.

@@ -46,7 +46,10 @@ pub(crate) struct Rows<'a> {
 }
 
 /// The blobs that `bytes[range]` is made of.
-fn sections_in(bytes: &Arc<[u8]>, range: std::ops::Range<usize>) -> Option<Vec<CacheSection>> {
+pub(crate) fn sections_in(
+    bytes: &Arc<[u8]>,
+    range: std::ops::Range<usize>,
+) -> Option<Vec<CacheSection>> {
     let mut r = Reader::new(bytes.get(range.clone())?);
     let mut out = Vec::new();
     while !r.at_end() {
@@ -66,6 +69,20 @@ fn sections_in(bytes: &Arc<[u8]>, range: std::ops::Range<usize>) -> Option<Vec<C
 /// The blobs of a row of `bytes` alone.
 pub(crate) fn sections(bytes: &Arc<[u8]>) -> Option<Vec<CacheSection>> {
     sections_in(bytes, 0..bytes.len())
+}
+
+/// The sections of a `check` entry, those that a row `kept` in their places.
+fn spread(kept: Vec<CacheSection>) -> Option<Vec<CacheSection>> {
+    (kept.len() == KEPT.len()).then_some(())?;
+    let empty = CacheSection {
+        bytes: Arc::clone(&kept[0].bytes),
+        range: 0..0,
+    };
+    let mut sections = vec![empty; KEPT[KEPT.len() - 1] + 1];
+    for (index, section) in KEPT.into_iter().zip(kept) {
+        sections[index] = section;
+    }
+    Some(sections)
 }
 
 /// A row of the blobs `sections`.
@@ -130,27 +147,21 @@ impl<'a> Rows<'a> {
         at: usize,
         range: &std::ops::Range<usize>,
     ) -> Option<Vec<CacheSection>> {
-        let kept = self.stored(at, range)?;
-        let empty = CacheSection {
-            bytes: Arc::clone(&self.old(at)?.0),
-            range: 0..0,
-        };
-        let mut sections = vec![empty; KEPT[KEPT.len() - 1] + 1];
-        (kept.len() == KEPT.len()).then(|| {
-            for (index, section) in KEPT.into_iter().zip(kept) {
-                sections[index] = section;
-            }
-            sections
-        })
+        spread(self.stored(at, range)?)
     }
 
     /// Holds the row of `sections`, the `check` entry of module `m`, and gives
-    /// its length.
-    pub(crate) fn make_check(&self, m: usize, sections: &[impl AsRef<[u8]>]) -> usize {
-        let row = row(&KEPT.map(|i| sections.get(i).map_or(&[][..], AsRef::as_ref)));
+    /// its length and [`Rows::check`] of it.
+    pub(crate) fn make_check(
+        &self,
+        m: usize,
+        sections: &[CacheSection],
+    ) -> Option<(usize, Vec<CacheSection>)> {
+        let row = row(&KEPT.map(|i| sections.get(i).map_or(&[][..], |s| s)));
+        let kept = spread(self::sections(&row)?)?;
         let len = row.len();
         self.make(Kind::Check, m, row);
-        len
+        Some((len, kept))
     }
 
     pub(crate) fn make(&self, kind: Kind, of: usize, row: Arc<[u8]>) {

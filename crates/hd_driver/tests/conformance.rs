@@ -47,7 +47,7 @@ use hd_cache::{CacheStore, EntryKind, MemoryStore};
 use hd_driver::sched::SerialOrder;
 use hd_driver::{
     CacheVerification, Dependency, EngineTarget, Executor, Goal, Host, NoClock, OptLevel, Output,
-    Packages, Reuse, ScenarioHold, WasmTarget, build_packages,
+    Packages, ScenarioHold, WasmTarget, build_packages,
 };
 use hd_project::MemorySources;
 use hd_stages::testing::CONFORMANCE;
@@ -161,8 +161,6 @@ struct Job<'a> {
     suite: &'a Suite,
     started: Instant,
     modules: Vec<Arc<[u8]>>,
-    /// By the label of a build: the interfaces that its first one read.
-    reuse: BTreeMap<String, Reuse>,
 }
 
 fn root() -> PathBuf {
@@ -175,7 +173,6 @@ impl Job<'_> {
             suite,
             started: Instant::now(),
             modules: Vec::new(),
-            reuse: BTreeMap::new(),
         }
     }
 
@@ -230,17 +227,16 @@ impl Job<'_> {
     fn build(&mut self, build: &Build) -> Value {
         // A checked count report names each finding's case.
         hd_driver::copy_report_label(&build.label);
-        let reuse = self.reuse.entry(build.label.clone()).or_default();
         let started = Instant::now();
         let run = self.suite.store.run();
         // The build again reads each entry that this one hits, and those that it
         // makes. So it audits them all, and an audit here would be a second one.
         let audit = build.audit && build.again.is_none();
-        let out = built(build, &run, reuse, build.threads, audit);
+        let out = built(build, &run, build.threads, audit);
         let seconds = started.elapsed().as_secs_f64();
         if let Some(threads) = build.again {
             let run = self.suite.store.run();
-            let again = built(build, &Again(&run), reuse, threads, build.audit);
+            let again = built(build, &Again(&run), threads, build.audit);
             alike(&out, &again, [build.threads, threads]);
         }
         let said = described(&out, seconds, out.wasm.as_ref().map(|_| self.modules.len()));
@@ -310,13 +306,7 @@ fn sources(files: &Files, mut into: MemorySources) -> MemorySources {
 
 /// One build of `build` on `store`, which makes each cache hit again and
 /// compares it when `audit`.
-fn built(
-    build: &Build,
-    store: &dyn CacheStore,
-    reuse: &Reuse,
-    threads: usize,
-    audit: bool,
-) -> Output {
+fn built(build: &Build, store: &dyn CacheStore, threads: usize, audit: bool) -> Output {
     let std = build.package == "std";
     // Cases share one store and usually the same package and entry. The name
     // keeps each program's packs for its own build again.
@@ -388,7 +378,6 @@ fn built(
         verify_tir: build.verify_tir,
         // A file of std is a leaf of it, so the builds share the rest.
         std_leaf: std.then_some(build.primary.as_str()),
-        reuse: Some(reuse),
         ..Packages::default()
     };
     let goal = match &build.goal {

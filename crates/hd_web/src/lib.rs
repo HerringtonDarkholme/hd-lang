@@ -226,7 +226,7 @@ impl Session {
         at: lsp::Place<'_>,
     ) -> Result<Option<String>, String> {
         let (std, store) = (&self.std, &self.store);
-        let answer = self.lsp.hover(lsp::Compiler { std, store }, files, at);
+        let answer = lsp::Worker::hover(lsp::Compiler { std, store }, files, at);
         self.tidy_store();
         answer
     }

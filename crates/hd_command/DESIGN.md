@@ -460,8 +460,7 @@ one run of the driver per question
    (`hd_project::Overlay`) with the open documents as check roots and the
    request's position as the driver's query. What it
    computed is published on a thread after the run. The
-   project's `Reuse` lives across runs, so a request decodes no interface
-   whose key holds.
+   next request reads from memory what this one read or wrote (`Recent`).
 
 ## 20. Command Flows Completed
 

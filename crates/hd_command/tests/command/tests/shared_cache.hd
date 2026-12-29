@@ -90,7 +90,7 @@ it("keeps two dependencies of one name apart, cold and warm"):
     given.at.write!([("b/src/lib.hd", money(1000, 2).replace("n * 1000", "n + nothing"))])
     broken := given.at.hd!(["build"])
     exits(&broken, 101)
-    assert(broken.stderr.contains("/b>/src/lib.hd:"), broken.stderr)
+    assert(broken.stderr.replace("\\", "/").contains("/b>/src/lib.hd:"), broken.stderr)
 
 it("takes no entry of another package of the same name and text"):
     given := package!(

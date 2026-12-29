@@ -697,30 +697,16 @@ struct SkimOut {
     names: modules::Named,
 }
 
-/// Only a fetched or freshly stored entry can populate a check row.
-#[derive(Clone, Copy)]
-enum CheckInput {
-    Row,
-    Full,
-    Fetched,
-    Fresh,
-}
-
-/// A module's `check` entry, as far as the run needs it at once.
+/// A module's `check` entry, or its row, as the run holds it.
 struct CheckOut {
-    /// Absent when a compact row suffices for every remaining reader.
+    /// The entry ([`split_sections`]). Absent when a row suffices for every
+    /// remaining reader.
     entry: Option<Arc<[u8]>>,
-    /// The entry's section 5: the module's flow, by which a job orders the
-    /// statements of a module cycle and judges the crossing closures, and
-    /// what [`BodyFacts`] reads.
-    flow: Box<[u8]>,
+    /// The sections of the entry or of the row, which has some of them empty
+    /// (`selfhost/src/check/kept.hd`).
+    sections: Vec<CacheSection>,
     /// What the run asks of it at once, in bits ([`is`]).
     found: u8,
-    /// Its part of its unit's checks (the entry's section 8), which a job
-    /// reads.
-    joint: Box<[u8]>,
-    /// The C tables of its host traits (the entry's section 9, [`c_tables`]).
-    c_tables: Box<[u8]>,
 }
 
 /// The program as `Collect` decoded it.
@@ -1215,13 +1201,8 @@ struct Run<'a> {
     /// ([`Self::tuple_plan`]), made when a proof first goes through one.
     template_plans: Vec<OnceLock<Plans>>,
     check: Vec<OnceLock<Option<CheckOut>>>,
-    /// Per module: its test cases and other entry points, section 4 of its
-    /// `check` entry (`entries.rs`).
-    starts: Vec<OnceLock<Box<[u8]>>>,
     /// The test plan, its cases numbered as those of one program.
     plan: OnceLock<Vec<entries::Planned>>,
-    /// Each module's references to `dbg` (`module.dbg.release`).
-    dbg_refs: Vec<OnceLock<Box<[u8]>>>,
     /// Per unit: `InitOrder`'s runs, one list per module cycle of the
     /// unit whose statements sit in several modules.
     init_runs: Vec<OnceLock<Vec<Vec<InitRun>>>>,
@@ -1231,13 +1212,6 @@ struct Run<'a> {
     map_instructions: bool,
     /// The session this run links one more module of ([`Packages::session`]).
     session: Option<&'a Session>,
-    /// The interfaces an earlier build left in [`Packages::reuse`], which
-    /// this run takes where their keys still hold.
-    reused: Option<&'a Reused>,
-    /// Each of them by the key of its unit's source, a member's own last.
-    left: Vec<(Hash128, &'a ReusedIface)>,
-    /// What this run leaves in an empty [`Packages::reuse`], by such keys.
-    reusing: Option<Mutex<HashMap<Hash128, ReusedIface>>>,
     /// The REPL input modules of the root package.
     repl_inputs: ReplInputs,
     /// The files a check is narrowed to ([`Packages::check_roots`]).
@@ -1248,9 +1222,6 @@ struct Run<'a> {
     /// Per module, for a run with a query: what its check gave an editor
     /// ([`Run::asked_of`]), which only the front stage reads.
     told: Vec<OnceLock<Vec<u8>>>,
-    /// Per REPL input: its input interface's top-level bindings, read from
-    /// its `check` entry (`cli.repl.declarations.bindings`).
-    input_bindings: Vec<OnceLock<Vec<u8>>>,
     /// Per module: what its flow tells of its bodies, read once
     /// ([`Run::body_facts`]).
     body_facts: Vec<OnceLock<BodyFacts>>,
@@ -1534,9 +1505,6 @@ pub struct Packages<'a> {
     /// Cached source/check entries and the linking ABI of earlier REPL
     /// inputs: the build links as one more module of that session.
     pub session: Option<&'a Session>,
-    /// The unit interfaces an earlier build of the caller decoded or
-    /// built ([`Reuse`]); an empty one is filled by this build.
-    pub reuse: Option<&'a Reuse>,
     /// For a `Goal::ReplInput { input }` with a session: build every input
     /// from this number to `input` as one module, for a rebuild that holds
     /// many inputs in one instance (`docs/compiler/live-execution.md`
@@ -1614,68 +1582,6 @@ impl Packages<'_> {
         }
         targets
     }
-}
-
-/// The unit interfaces one build leaves for the caller's later builds
-/// over the same store, such as the check and program builds of one
-/// conformance case (#1423). The first build given an empty `Reuse` fills
-/// it with its interners and each interface it read or built. A later
-/// build adopts those interners and takes a unit's interface whenever
-/// its keys still hold, so it neither reads nor decodes the entry again.
-/// Later builds only read it.
-///
-/// Cost: one map insert and a copy of the encoded interface and header
-/// per unit in the filling build. Later builds share the interface bytes
-/// for publication and replay findings under the full header key. A reading build
-/// pays a key and a map probe per unit, in place of the entry read, its
-/// checksum and the decode. Its counters count no `iface` or `reads`
-/// lookup for a reused unit.
-#[derive(Default)]
-pub struct Reuse {
-    snapshot: OnceLock<Reused>,
-}
-
-impl Reuse {
-    /// Give a workspace member a private slot for its library → test pair.
-    /// The first member fills the shared snapshot directly. Later members
-    /// share its interners and interfaces, retaining only their own root
-    /// additions until the second role finishes.
-    #[must_use]
-    pub fn for_member(&self) -> Option<Self> {
-        let seed = self.snapshot.get()?;
-        Some(Self {
-            snapshot: OnceLock::from(Reused {
-                target: seed.target,
-                paths: Arc::clone(&seed.paths),
-                ifaces: Arc::clone(&seed.ifaces),
-                member: Some(OnceLock::new()),
-            }),
-        })
-    }
-}
-
-/// What [`Reuse`] holds: the filling build's interners, which the reused
-/// interfaces' items name, and the interfaces by the key of their unit's source.
-struct Reused {
-    target: WasmTarget,
-    paths: Arc<PathTable>,
-    ifaces: Arc<HashMap<Hash128, ReusedIface>>,
-    member: Option<OnceLock<HashMap<Hash128, ReusedIface>>>,
-}
-
-/// One reused interface, as its row has it, with what the loop reads to decide
-/// whether a later build may take it: the key of what its build read, and the
-/// note of its row. Its findings re-emit against the reading build's files, as
-/// on a cache hit.
-struct ReusedIface {
-    read: Hash128,
-    note: Vec<u8>,
-    row: Arc<[u8]>,
-    /// Shared by the builds that take it, and decoded once for all.
-    made: Arc<OnceLock<Option<Arc<Items>>>>,
-    /// The row of what its uses reported, by a stricter key than the
-    /// interface's (in particular, body-only uses can change).
-    header: Option<(Hash128, Arc<[u8]>)>,
 }
 
 /// A validated cache payload that retains the store's backing allocation.
@@ -2052,15 +1958,7 @@ fn run_setup<'r>(
     drop(graph_phase);
     let n = table.modules.len();
     let nf = table.units.len();
-    // A build that reads a filled `Reuse` names its items through the
-    // filling build's interners.
-    // An interface may hold what a `usize` is, so only a filling build of this
-    // build's target is reused.
-    let reused = packages
-        .reuse
-        .and_then(|r| r.snapshot.get())
-        .filter(|r| r.target == packages.wasm_target);
-    let paths = reused.map_or_else(|| Arc::new(PathTable::new()), |r| Arc::clone(&r.paths));
+    let paths = Arc::new(PathTable::new());
     let module_nodes = table
         .modules
         .iter()
@@ -2137,9 +2035,7 @@ fn run_setup<'r>(
         unsupported: Mutex::default(),
         template_plans: (0..n).map(|_| OnceLock::new()).collect(),
         check: (0..n).map(|_| OnceLock::new()).collect(),
-        starts: (0..n).map(|_| OnceLock::new()).collect(),
         plan: OnceLock::new(),
-        dbg_refs: (0..n).map(|_| OnceLock::new()).collect(),
         init_runs: (0..nf).map(|_| OnceLock::new()).collect(),
         // A mapped, session, or TIR-rendering build is one program.
         test_chunks: packages.test_chunks.filter(|_| {
@@ -2150,20 +2046,6 @@ fn run_setup<'r>(
         }),
         map_instructions: packages.instruction_origins,
         session: packages.session,
-        reused,
-        left: (reused.into_iter())
-            .flat_map(|r| {
-                let member = r.member.as_ref().and_then(OnceLock::get);
-                r.ifaces.iter().chain(member.into_iter().flatten())
-            })
-            .map(|(own, left)| (*own, left))
-            .collect(),
-        reusing: (packages.reuse.is_some()
-            && reused.is_none_or(|seed| {
-                matches!(goal, Goal::Analyze)
-                    && seed.member.as_ref().is_some_and(|m| m.get().is_none())
-            }))
-        .then(|| Mutex::new(HashMap::default())),
         repl_inputs,
         check_roots: packages.check_roots.clone(),
         check_output: packages.check_output,
@@ -2172,7 +2054,6 @@ fn run_setup<'r>(
             Some(_) => (0..n).map(|_| OnceLock::new()).collect(),
             None => Vec::new(),
         },
-        input_bindings: (0..n).map(|_| OnceLock::new()).collect(),
         body_facts: (0..n).map(|_| OnceLock::new()).collect(),
         own_text: Mutex::new(std::collections::BTreeMap::new()),
         #[cfg(feature = "testing")]
@@ -2203,19 +2084,6 @@ fn run_setup<'r>(
 #[inline(never)]
 fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -> Output {
     run.stop_source_error();
-    if let (Some(reuse), Some(left)) = (packages.reuse, &run.reusing) {
-        let ifaces = std::mem::take(&mut *lock(left));
-        if let Some(member) = run.reused.and_then(|r| r.member.as_ref()) {
-            let _ = member.set(ifaces);
-        } else {
-            let _ = reuse.snapshot.set(Reused {
-                target: run.target,
-                paths: Arc::clone(&run.paths),
-                ifaces: Arc::new(ifaces),
-                member: None,
-            });
-        }
-    }
     run.check_host_declarations();
     let (ungranted, case_needs) = run.needs(packages.grants.as_ref());
     let c_tables = if packages.c_tables {
@@ -2630,10 +2498,11 @@ impl Run<'_> {
     /// What the checker tells of module `m`'s bodies; none when it has
     /// errors.
     fn body_facts(&self, m: usize) -> Option<&BodyFacts> {
-        Some(self.body_facts.get(m)?.get_or_init(|| {
-            let flow = (self.check[m].get()).and_then(|c| c.as_ref().map(|c| &*c.flow));
-            BodyFacts::read(flow.unwrap_or_default(), &self.paths)
-        }))
+        Some(
+            self.body_facts
+                .get(m)?
+                .get_or_init(|| BodyFacts::read(self.check_part(m, CheckOut::FLOW), &self.paths)),
+        )
     }
 
     fn lookup(&self, kind: EntryKind, key: Hash128) -> Option<Vec<CacheSection>> {

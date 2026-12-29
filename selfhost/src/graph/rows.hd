@@ -28,32 +28,28 @@ pub let HEADER: u8 = 2
 pub let ORDER: u8 = 3
 pub let APART: u8 = 4
 
-## What the records of a run are apart by, beside their set: whether it takes
-## the modules' tests, and what the keys of the root package's modules hold of it.
-pub fn role_of(tested: bool, package: Hash128) -> Hash128:
-    let mut k = tagged("rows-v5")
-    k.u8(if tested: 1 else: 0)
-    k.hash(package)
-    finish(&k)
-
 ## The key of the record of the source set called `name` whose rows are of `kind`,
-## [`CHECK`] or [`INTERFACE`]. A dependency supplies only its library, so the
-## record of its units is of its set and its own identity, for every root and
-## role. Every row still has its own keys (#3214).
+## [`CHECK`] or [`INTERFACE`]. An interface holds nothing of tests, so the units
+## of a set have one record for every role, and those of a dependency, which has
+## its own identity, one for every root. Every row still has its own keys
+## (#3214).
 pub fn record_key(
     toolchain: Hash128,
     name: Hash128,
-    role: Hash128,
+    package: Hash128,
+    tested: bool,
     dependency: string?,
     kind: u8,
 ) -> Hash128:
-    let mut k = tagged("source-set-rows")
+    let mut k = tagged("source-set-rows-v2")
     k.hash(toolchain)
     k.hash(name)
     k.u8(kind)
     match dependency:
         .Some(identity) => k.str(identity)
-        .None => k.hash(role)
+        .None =>
+            k.hash(package)
+            k.u8(if tested && kind == CHECK: 1 else: 0)
     finish(&k)
 
 ## A row of a record.
@@ -228,14 +224,15 @@ tests:
         part := write_record(&old, &[row("c", 3, 1)], &listed(&["c"]), true)
         assert_equal([for r in &read_record(part.index).rows => r.path], ["a", "b", "c"])
 
-    it("a set has a record for each role, and a dependency one for all"):
-        let (lib, test) = (role_of(false, hash(1)), role_of(true, hash(1)))
-        key := fn(role: Hash128, of: string?, kind: u8) -> Hash128:
-            record_key(hash(2), hash(3), role, of, kind)
-        assert(key(lib, .None, CHECK) != key(test, .None, CHECK))
-        assert(key(lib, .None, CHECK) != key(lib, .None, INTERFACE))
-        assert_equal(key(lib, .Some("a"), INTERFACE), key(test, .Some("a"), INTERFACE))
-        assert(key(lib, .Some("a"), INTERFACE) != key(lib, .Some("b"), INTERFACE))
+    it("the checks of a set have a record for each role, and its units one for all"):
+        key := fn(root: usize, tested: bool, of: string?, kind: u8) -> Hash128:
+            record_key(hash(2), hash(3), hash(root), tested, of, kind)
+        assert(key(1, false, .None, CHECK) != key(1, true, .None, CHECK))
+        assert(key(1, false, .None, CHECK) != key(1, false, .None, INTERFACE))
+        assert_equal(key(1, false, .None, INTERFACE), key(1, true, .None, INTERFACE))
+        assert(key(1, false, .None, INTERFACE) != key(4, false, .None, INTERFACE))
+        assert_equal(key(1, false, .Some("a"), INTERFACE), key(4, true, .Some("a"), INTERFACE))
+        assert(key(1, false, .Some("a"), INTERFACE) != key(1, false, .Some("b"), INTERFACE))
 
     it("bytes that are no index are an empty record"):
         assert(read_record([1, 0, 0, 0, 9]).rows.is_empty())

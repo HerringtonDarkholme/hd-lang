@@ -148,7 +148,6 @@ fn given(sources: &List[Source]) -> Given:
         library: NONE,
         inputs: [],
         kept: [],
-        reused: [],
     }
 
 # The parts of `s`, the module `m`: what no name leads to, `T`, `run`, `f` and
@@ -267,7 +266,7 @@ fn play_given(
                         .Judged(k, if line.contains("9"): .None else: .Some("of $line".to_utf8()))
                     )
                 .Runs(u, runs) => did.runs.push("$u ${string::from_utf8_lossy(runs.clone())}")
-                .Report(u, _, _, _) => did.reported.push("$u")
+                .Report(u, _) => did.reported.push("$u")
                 .Write(set, index, _, changed) =>
                     if changed:
                         did.jobs.push("write $set")

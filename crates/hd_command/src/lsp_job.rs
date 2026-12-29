@@ -5,11 +5,10 @@
 use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
-use hd_base::HashMap;
 use hd_base::wire::Writer;
 use hd_cache::Recent;
+use hd_driver::Host;
 use hd_driver::ide::{Answered, Ask, Query, analyze};
-use hd_driver::{Host, Packages, Reuse};
 
 use crate::{Wall, disk, executor};
 
@@ -19,8 +18,6 @@ struct Session {
     /// The cache entries the last two requests read or wrote, so a request
     /// reads from memory what the one before read from disk.
     recent: Recent,
-    /// What the runs of each project with an open document decoded.
-    reuse: HashMap<String, Reuse>,
     /// The last completion's run, and the last other one, each with its
     /// project.
     completed: Option<(String, Answered)>,
@@ -67,10 +64,7 @@ pub(crate) fn run(
                 clock: &clock,
                 executor: executor(),
             };
-            let packages = Packages {
-                reuse: Some(session.reuse.entry(root.to_owned()).or_default()),
-                ..program.packages()
-            };
+            let packages = program.packages();
             let complete = query.ask == Ask::Complete;
             let ran = analyze(&host, &program.package, packages, open, query);
             let kept = if complete {
@@ -115,7 +109,6 @@ pub(crate) fn source(root: &str, module: &str, completed: bool) -> Vec<u8> {
 /// Forgets the project `root`, which has no open document.
 pub(crate) fn close(root: &str) {
     session(|session| {
-        session.reuse.remove(root);
         session.completed.take_if(|(of, _)| of == root);
         session.refers.take_if(|(of, _)| of == root);
     });

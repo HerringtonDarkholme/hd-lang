@@ -24,7 +24,7 @@ pub(crate) struct BodyFacts {
 }
 
 impl BodyFacts {
-    /// Reads them from a module's flow ([`crate::CheckOut::flow`]), `bytes`; none for
+    /// Reads them from a module's flow ([`crate::CheckOut::FLOW`]), `bytes`; none for
     /// one that does not read.
     ///
     /// cost: linear in what they tell.

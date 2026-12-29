@@ -4,22 +4,17 @@
 //! report (`selfhost/src/command/check_plan.hd`); `check_jobs.hd` there has
 //! what each job holds.
 
-use std::sync::{LazyLock, Mutex, PoisonError};
+use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
 use hd_base::wire::{Reader, Writer};
 use hd_cache::CacheStore;
 use hd_driver::sched::pool::{After, Jobs};
-use hd_driver::{Goal, Host, Output, Reuse};
+use hd_driver::{Goal, Host, Output};
 use hd_project::SourceSet as _;
 
 use crate::report::Diag;
 use crate::{Wall, asked, disk, doc_job, executor};
-
-/// What the builds of a command share: the interfaces of the first.
-///
-/// cost: each program still checks its own keys.
-pub(crate) static REUSE: LazyLock<Reuse> = LazyLock::new(Reuse::default);
 
 /// A program to check.
 struct Target {
@@ -142,7 +137,7 @@ pub(crate) fn check(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
     } else {
         1
     };
-    let found = ran(&targets, &works, threads, &store, &REUSE);
+    let found = ran(&targets, &works, threads, &store);
     // Print, then publish (`crates/hd_cache/DESIGN.md` §5.4).
     crate::publish_last(store);
     let mut out = Writer::default();
@@ -190,7 +185,7 @@ fn role(r: &mut Reader<'_>) -> Role {
 }
 
 /// Runs one role: what it found, as `Ran` of `check_jobs.hd` is read.
-fn run(target: &Target, role: &Role, store: &dyn CacheStore, reuse: Option<&Reuse>) -> Vec<u8> {
+fn run(target: &Target, role: &Role, store: &dyn CacheStore) -> Vec<u8> {
     let clock = Wall(Instant::now());
     let mut sources = std::borrow::Cow::Borrowed(&target.scopes[role.scope]);
     for (path, text) in &role.docs {
@@ -207,7 +202,6 @@ fn run(target: &Target, role: &Role, store: &dyn CacheStore, reuse: Option<&Reus
         executor: executor(),
     };
     let mut packages = program.packages();
-    packages.reuse = reuse;
     packages.check_output = hd_driver::CheckOutput::Diagnostics;
     packages.doc_scopes = role.links;
     packages.lints = role.lints;
@@ -278,16 +272,10 @@ fn found(role: &Role, sources: &disk::DiskSources, mut out: Output) -> Vec<u8> {
 }
 
 /// What each role of `works` found, in their order. The first work runs alone,
-/// on the whole job budget, and fills the snapshot that later ones validate
-/// their own keys in, such as a cold standard library. The others then run on
+/// on the whole job budget, and stores what the later ones share, such as a
+/// cold standard library. The others then run on
 /// `threads`.
-fn ran(
-    targets: &[Target],
-    works: &[Work],
-    threads: usize,
-    store: &dyn CacheStore,
-    shared: &Reuse,
-) -> Vec<Vec<u8>> {
+fn ran(targets: &[Target], works: &[Work], threads: usize, store: &dyn CacheStore) -> Vec<Vec<u8>> {
     if works.is_empty() {
         return Vec::new();
     }
@@ -295,17 +283,12 @@ fn ran(
     let run = |at: usize, ready: &dyn Fn()| {
         let work = &works[at];
         let target = &targets[work.target];
-        let member = (targets.len() > 1 && target.scopes.len() > 1)
-            .then(|| shared.for_member())
-            .flatten();
-        let alone = targets.len() == 1 && target.scopes.len() == 1;
-        let reuse = member.as_ref().or((!alone).then_some(shared));
         let found = work.roles.iter().map(|role| {
             // The library is checked, and no other work reads the test code.
             if role.tests {
                 ready();
             }
-            run(target, role, store, reuse)
+            run(target, role, store)
         });
         let found = found.collect();
         *results[at].lock().unwrap_or_else(PoisonError::into_inner) = found;
@@ -404,9 +387,8 @@ mod tests {
                 };
                 (0..targets.len()).map(work).collect::<Vec<_>>()
             };
-            let shared = Reuse::default();
-            let mut found = ran(&targets, &works(false), threads, store, &shared);
-            found.extend(ran(&targets, &works(true), threads, store, &shared));
+            let mut found = ran(&targets, &works(false), threads, store);
+            found.extend(ran(&targets, &works(true), threads, store));
             found
         };
         // The process keeps std's names once it has them, and only the check
