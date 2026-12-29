@@ -71,7 +71,7 @@
     call $outlined
   )
 )
-== @build: wasmtime release
+== @build: native release
 (module
   (import "fixture" "outlined" (func $outlined (param i32) (result i32)))
   (func $decisions (param $x i32) (result i32 i32 i32 i32)
@@ -161,7 +161,7 @@
     call $outlined
   )
 )
-== @build: std wasmtime release
+== @build: std native release
 (module
   (import "fixture" "outlined" (func $outlined (param i32) (result i32)))
   (func $decisions (param $x i32) (result i32 i32 i32 i32)

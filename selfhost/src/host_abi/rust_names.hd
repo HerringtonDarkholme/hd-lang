@@ -3,10 +3,10 @@
 ## Every runtime name is spelled in full, so the companion imports nothing
 ## that an unused trait form would leave unused, and no generated type name
 ## can shadow one.
-pub let NATIVE: string = "hd_run_wasmtime::native"
+pub let NATIVE: string = "hd_host::native"
 
 ## The codec steps a companion calls.
-pub let WIRE: string = "hd_run_wasmtime::native::wire"
+pub let WIRE: string = "hd_host::native::wire"
 
 ## Where a template puts the value it takes: never a character a name can
 ## hold.

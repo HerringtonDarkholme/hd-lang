@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # Release: a closure's call is priced by the Wasm the closure's body
 # lowers to, by the rule an item's call follows: `scale`'s one multiply
 # is under an ordinary site's threshold, and its call in `apply`'s loop

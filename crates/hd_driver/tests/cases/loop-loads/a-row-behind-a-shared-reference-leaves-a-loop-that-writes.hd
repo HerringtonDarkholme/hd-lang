@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # Borrowed formal parameters are disjoint, and what a `&T` parameter
 # refers to is frozen for the call (`ref.excl.shared`).
 # `mark` reads its row once before the loop: the check and the stores

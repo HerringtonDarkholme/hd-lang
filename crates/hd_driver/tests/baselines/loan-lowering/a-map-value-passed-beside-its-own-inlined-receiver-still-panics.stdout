@@ -15,7 +15,7 @@ panic: borrow-conflict: a `app.main.Cell` a live reference borrows was read thro
 exit: 3
 -- stderr
 panic: borrow-conflict: a `app.main.Cell` a live reference borrows was read through another `*T`
-== @build: wasmtime release
+== @build: native release
 exit: 3
 -- stderr
 panic: borrow-conflict: a `app.main.Cell` a live reference borrows was read through another `*T`

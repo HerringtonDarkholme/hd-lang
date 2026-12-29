@@ -13,8 +13,8 @@ use std.time.minutes
 let BUILDS: List[List[string]] = [
     ["--engine", "node"],
     ["--engine", "node", "--release"],
-    ["--engine", "wasmtime"],
-    ["--engine", "wasmtime", "--release", "--format", "wasm"],
+    ["--engine", "native"],
+    ["--engine", "native", "--release", "--format", "wasm"],
 ]
 
 # The program `text`, whose module is `app`.

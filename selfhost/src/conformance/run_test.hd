@@ -57,7 +57,7 @@ impl Suite for Fake:
         "code cache: none"
 
 # A build that checks, and has a module when its goal makes one: 1 for V8 and 2
-# for Wasmtime.
+# for `native`.
 fn linked(build: Build) -> Result[Built, string]:
     let number: usize = if build.engine == "v8": 1 else: 2
     case := TestCase { file: "main.hd", kind: "it", run: .Some((0, 0)) }
@@ -75,7 +75,7 @@ fn given(vars: Map[string, string] = {}) -> Given:
     let mut env: Map[string, string] = { "CI": "true" }
     for (name, value) in vars:
         env[name] = value
-    Given { env, wasmtime: true, jobs: 2 }
+    Given { env, native: true, jobs: 2 }
 
 fn case(path: string, expectation: string = "accept", phase: Phase = .Runtime) -> Case:
     Case { path, phase, expectation, specification: "lang/01-a.md#r-a.b" }
@@ -109,29 +109,29 @@ it("each engine runs a build made for it, and both are compared"):
     assert_equal(verdict(&ran!(node, main)), "pass")
     assert_equal((builds(node), runs(node)), ("v8/1/0 v8/1/0", "node:1"))
     both := box(Fake {})
-    let did = ran!(both, main, vars={ "HD_CONFORMANCE_ENGINE": "wasmtime" })
-    assert_equal(builds(both), "wasmtime/1/0 wasmtime/1/0 v8/1/0")
-    assert_equal(runs(both), "node:1 wasmtime:2")
+    let did = ran!(both, main, vars={ "HD_CONFORMANCE_ENGINE": "native" })
+    assert_equal(builds(both), "native/1/0 native/1/0 v8/1/0")
+    assert_equal(runs(both), "node:1 native:2")
     assert_equal((did.counts.node_entries, did.counts.matches, did.differences.len()), (1, 1, 0))
     only := box(Fake {})
-    did = ran!(only, main, vars={ "HD_CONFORMANCE_ENGINE": "wasmtime-only" })
-    assert_equal((builds(only), runs(only)), ("wasmtime/1/0 wasmtime/1/0", "wasmtime:2"))
+    did = ran!(only, main, vars={ "HD_CONFORMANCE_ENGINE": "native-only" })
+    assert_equal((builds(only), runs(only)), ("native/1/0 native/1/0", "native:2"))
     # The build again is of what the judge runs, and each build of its case
     # audits the cache.
     again := box(Fake {})
-    vars := { "HD_CONFORMANCE_ENGINE": "wasmtime", "HD_CONFORMANCE_DETERMINISM": "warm" }
+    vars := { "HD_CONFORMANCE_ENGINE": "native", "HD_CONFORMANCE_DETERMINISM": "warm" }
     _ := ran!(again, main, vars=vars)
-    assert_equal(builds(again), "wasmtime/1/0 wasmtime/1/1 v8/1/0")
+    assert_equal(builds(again), "native/1/0 native/1/1 v8/1/0")
     assert(again.builds.all(fn(b): b.audit))
 
 it("the engines must do the same, but for the time"):
-    vars := { "HD_CONFORMANCE_ENGINE": "wasmtime" }
+    vars := { "HD_CONFORMANCE_ENGINE": "native" }
     unlike := fn(run: Run) -> Result[Done, string]: .Ok(Done { digest: run.engine, stdout: "" })
     let did = ran!(box(Fake { did: unlike }), "", vars=vars.clone())
     assert_equal(verdict(&did), "pass")
     assert_equal(
         did.differences,
-        ["lang/a.hd\n  node     status 0 out \"\" err \"\"\n  wasmtime status 0 out \"\" err \"\""],
+        ["lang/a.hd\n  node   status 0 out \"\" err \"\"\n  native status 0 out \"\" err \"\""],
     )
     timed := fn(run: Run) -> Result[Done, string]:
         us := if run.engine == "node": "1,\"frames\":[[1,2]]" else: "2"
@@ -145,11 +145,11 @@ it("the engines must do the same, but for the time"):
     assert(did.differences[0].starts_with("lang/a.hd test outcomes (timing excluded)"))
 
 it("an engine or a compiler that fails is a crash, and never another run"):
-    vars := { "HD_CONFORMANCE_ENGINE": "wasmtime" }
+    vars := { "HD_CONFORMANCE_ENGINE": "native" }
     broken := fn(run: Run) -> Result[Done, string]:
-        if run.engine == "node": .Ok(Done {}) else: .Err("wasmtime: refused")
+        if run.engine == "node": .Ok(Done {}) else: .Err("native: refused")
     let did = ran!(box(Fake { did: broken }), "", vars=vars.clone())
-    assert_equal((verdict(&did), did.detail), ("crash:wasmtime: refused", "wasmtime: refused"))
+    assert_equal((verdict(&did), did.detail), ("crash:native: refused", "native: refused"))
     panicked := fn(_build: Build) -> Result[Built, string]: .Err("index out of range")
     assert_equal(verdict(&ran!(box(Fake { built: panicked }), "")), "crash:index out of range")
     # A V8 build that makes nothing is the compiler's fault, and not the case's.
@@ -356,7 +356,7 @@ it("a plan starts the programs first, the longest of them before"):
             plan!(.Cases, &given()).err(),
             .Some("lang/short.hd: unknown fixture target `wasm16`"),
         )
-        local := Given { env: {}, wasmtime: false }
+        local := Given { env: {}, native: false }
         assert(plan!(.Cases, &local).err().expect("refused").contains("runs on CI only"))
 
 it("a run passes when only the known failures fail"):
@@ -387,7 +387,7 @@ it("a run passes when only the known failures fail"):
     )
 
 it("only a known failure of one build hides a crash, and any an engines' difference"):
-    vars := { "HD_CONFORMANCE_ENGINE": "wasmtime" }
+    vars := { "HD_CONFORMANCE_ENGINE": "native" }
     crashing := fn(known: string) -> *mut Fake:
         let mut fake = indexed([("lang/a.hd", "runtime", "")], known)
         fake.built = fn(_build: Build) -> Result[Built, string]: .Err("boom")

@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: v8 release | wasmtime release
+# @build: v8 release | native release
 # @helper: std/io/seek_offset
 # @helper: std/io/impl Seek for Cursor.seek
 # expected: checked scalar offset arithmetic and a single Cursor position store; no byte scan or payload copy on a seek. Empty always returns zero, in its caller.

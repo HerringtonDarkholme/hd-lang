@@ -88,7 +88,7 @@ fn options(args: List[string]) -> Result[Options, string] $ Env + Launcher:
     # `cli.test.durable.engine`: the instances of steps are those of an
     # engine in this process.
     if out.durable && !out.selection.engine.in_process():
-        return .Err("a durable run runs on wasmtime or native; add `--engine wasmtime`")
+        return .Err("a durable run needs the native engine; add `--engine native`")
     out.json = flags.json
     out.selection.packages = flags.packages
     out.selection.builds = Builds { target: flags.target, jobs: flags.jobs }
@@ -728,7 +728,7 @@ tests:
         $.with(
             Clock=ManualClock::new(Timestamp::from_unix_milliseconds(100_000)),
             Console=console,
-            Env=ScriptedEnv::new({ "HD_CACHE": "/c", "HD_ENGINE": "wasmtime", "USER": "a" }),
+            Env=ScriptedEnv::new({ "HD_CACHE": "/c", "HD_ENGINE": "native", "USER": "a" }),
             FsRead=disk,
             FsWrite=disk,
             Launcher=box(FakeLauncher { compiled: compiler, native: true }),
@@ -762,10 +762,7 @@ tests:
         ("--seed x", "`--seed x`: N is a whole number"),
         ("--fast", "`hd test` has no option `--fast`"),
         ("a.hd b.hd", "`hd test` takes at most one FILE"),
-        (
-            "--durable --engine node",
-            "a durable run runs on wasmtime or native; add `--engine wasmtime`",
-        ),
+        ("--durable --engine node", "a durable run needs the native engine; add `--engine native`"),
         ("a.hd -p x", "`hd test` takes a FILE or `-p NAME`, not both"),
         ("/w/src", "`/w/src` is a directory, not a FILE; select a package member with `-p NAME`"),
         ("a.txt", "`a.txt` is not an .hd file"),
@@ -847,7 +844,7 @@ test result: FAILED. 2 passed; 1 failed; 1 ignored
         $.with(FsWrite=disk):
             create_dir_all!(Path("/w/tasks")).unwrap()
             write_text!(Path("/w/tasks/seed.hd"), "\n").unwrap()
-        # Its options: checked, not optimized, on Wasmtime, by its host traits.
+        # Its options: checked, not optimized, on `native`, by its host traits.
         built := ["0 -", "0 tasks/seed.hd 1 0 1 2", "seed is module 7"]
         assert_equal(ran!("", disk).units, built)
         # No case that runs can start one.

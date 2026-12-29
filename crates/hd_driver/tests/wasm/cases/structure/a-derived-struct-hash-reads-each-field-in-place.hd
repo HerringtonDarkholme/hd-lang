@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # @helper: app/main/derive Hash for P.hash
 # #3007: as derived equality, the derived `hash` reads each field through
 # its handle's getter, copied in, so no handle factory call or call

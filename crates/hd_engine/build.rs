@@ -1,37 +1,41 @@
-//! Builds the vendored QBE as a library (`vendor/qbe/README.md`) for every
-//! target listed in `targets`.
+//! Builds the vendored QBE as a library (`vendor/qbe/README.md`) for the
+//! systems that the engine runs on.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 fn main() {
-    println!("cargo::rustc-check-cfg=cfg(engine_supported)");
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let targets = manifest.join("targets");
-    println!("cargo::rerun-if-changed={}", targets.display());
     let arch = std::env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
     let os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
-    let key = format!("{arch}-{os}");
-    let list = std::fs::read_to_string(&targets).expect("crates/hd_engine/targets is readable");
-    let supported = list
-        .lines()
-        .map(|l| l.split('#').next().unwrap_or("").trim())
-        .any(|l| l == key);
-    if !supported {
-        return;
-    }
-    println!("cargo::rustc-cfg=engine_supported");
-
+    // The systems that the engine runs on, with QBE's name of each.
     let deftgt = match (arch.as_str(), os.as_str()) {
         ("x86_64", "linux") => "T_amd64_sysv",
         ("x86_64", "windows") => "T_amd64_win",
         ("aarch64", "macos") => "T_arm64_apple",
         ("aarch64", "linux") => "T_arm64",
-        _ => panic!("no QBE default target mapped for {key}"),
+        _ => {
+            println!(
+                "cargo::error=hd's engine makes no code for {arch} {os}; build hd without its feature `native`, to run programs on Node"
+            );
+            return;
+        }
     };
 
-    let qbe = manifest.join("../../vendor/qbe");
-    println!("cargo::rerun-if-changed={}", qbe.display());
+    // A published package holds QBE's sources and the stage that makes its
+    // input (`tools/src/publish_crates.hd`); a checkout has them outside of
+    // this crate.
+    let held = |name: &str, checkout: &str| {
+        let own = manifest.join(name);
+        let path = if own.exists() {
+            own
+        } else {
+            manifest.join(checkout)
+        };
+        println!("cargo::rerun-if-changed={}", path.display());
+        path
+    };
+    let qbe = held("qbe", "../../vendor/qbe");
     let mut build = cc::Build::new();
     // QBE compiles cleanly under GCC, Clang, clang-cl, and MSVC `/std:c11`
     // (TLS via `__declspec(thread)`, `<intrin.h>` atomics when not clang,
@@ -69,10 +73,8 @@ fn main() {
         let bad: Vec<_> = code.iter().filter(bad).collect();
         panic!("QBE does not compile: {bad:?}");
     }
-    // The stage that makes QBE's input, with that of itself. This crate is not
-    // published, so it is always built in a checkout.
-    let made = manifest.join("../../target/stages/qbe.files");
-    println!("cargo::rerun-if-changed={}", made.display());
+    // The stage that makes QBE's input, with that of itself.
+    let made = held("qbe.files", "../../target/stages/qbe.files");
     assert!(
         made.is_file(),
         "{} is missing; run: bash scripts/build-stages.sh",

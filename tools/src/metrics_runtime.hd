@@ -64,7 +64,7 @@ pub fn run!(
             "--only",
             names.join(","),
             "--engines",
-            "wasmtime",
+            "native",
             "--lang",
             "hd,go,rs",
             "--runs",
@@ -85,13 +85,13 @@ pub fn run!(
             item.get("name").and_then(fn(v): v.as_text()) == .Some(name)
         )
             .ok_or(ToolError.Host("missing result for $name"))?
-        elapsed := measured(&row, "wasmtime")?
+        elapsed := measured(&row, "native")?
         for key in ["go", "rust"]:
             reference := measured(&row, key)?
             rows.push(
                 judge(
                     "runtime",
-                    "$name: Wasmtime / $key",
+                    "$name: native / $key",
                     elapsed / reference,
                     1.5,
                     "x",

@@ -281,7 +281,7 @@ fn thread_jumps(f: &mut Func) -> bool:
     for i in 0..n:
         c := code(&b[i])
         # An explicit transfer on both arms has no fallthrough to shorten.
-        # Keep both targets ordered: Cranelift can otherwise initialize a
+        # Keep both targets ordered: a backend can otherwise initialize a
         # join's payload on the common path.
         if (
             (

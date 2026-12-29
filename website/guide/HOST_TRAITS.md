@@ -1,7 +1,7 @@
 # Host Traits: Calling JavaScript And C From hd
 
 A host trait lets hd code call code written in another language: a
-JavaScript library on Node, or a C library on Wasmtime. You declare the
+JavaScript library on Node, or a C library on the engine `native`. You declare the
 interface in hd, and a *provider* outside hd implements it. hd code calls
 it like any other trait, and tests swap in a fake.
 
@@ -150,7 +150,7 @@ ticks: 5
 
 ## 5. A C Provider (Wasmtime)
 
-A C provider is a shared library the package ships. `c = "hd_ticks"`
+A C provider is a shared library the package ships, for the engine `native`. `c = "hd_ticks"`
 names it.
 
 **Write the library against the generated header.** `hd build` writes
@@ -230,7 +230,7 @@ $ hd run
 ticks: 5
 ```
 
-`hd run` with no `--engine` picks Wasmtime when every host trait the
+`hd run` with no `--engine` picks `native` when every host trait the
 program needs has a C provider, and Node otherwise. `--engine` forces one;
 an engine with no provider for the trait refuses to start. It never falls
 back to the other.
@@ -258,7 +258,7 @@ access; `hd install` copies the same library.
 
 A committed `native/<target-triple>/` library takes precedence. Local and
 path packages, pseudo-versions, and repositories outside GitHub use only
-committed libraries. A build of hd without Wasmtime never downloads them.
+committed libraries. A build of hd without the engine `native` never downloads them.
 
 `hd release VERSION` creates only a local tag at HEAD. For a package in a
 subdirectory, it includes that directory's tag prefix. Push the tag to
@@ -319,10 +319,10 @@ the last reference.
 ## 6. In Your Own Rust Application
 
 To run the module inside your own program, not `hd run`, build it for
-Wasmtime:
+`native`:
 
 ```sh
-hd build --engine wasmtime
+hd build --engine native
 ```
 
 That also writes `greeter.host.rs`, one Rust trait per host trait. Your

@@ -1,5 +1,5 @@
 # @dump: stdout
-# @build: dev | checked | release | release checked | wasmtime release
+# @build: dev | checked | release | release checked | native release
 # The loan a map value's index result lends to a `&mut self` receiver is
 # its own only for accesses through that receiver: the same value passed
 # beside it is another pointer, and its read panics in every build.

@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # Release: `add` writes `self.cells[self.at]` through `&mut self` and
 # returns nothing. `grow` pushes, a change of the list itself, so it
 # stays a call.

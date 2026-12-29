@@ -1,8 +1,8 @@
 //! Native and Node providers of the same trait observe the same hd values
 //! (`module.host.package.native-parity`). Each `host-binding-*` CLI case
-//! that reaches a provider method is built once with `--engine wasmtime`;
+//! that reaches a provider method is built once with `--engine native`;
 //! Node runs that `.wasm` through `hd FILE.wasm --engine node` with the
-//! case's JS provider, and Wasmtime runs it in process with a Rust
+//! case's JS provider, and `native` runs it in process with a Rust
 //! provider that does what the JS one does. Their exit status, standard
 //! output and first line of standard error must be equal.
 //!
@@ -24,10 +24,10 @@ use std::path::Path;
 
 use crate::hd;
 use hd_base::SliceSort as _;
+use hd_host::native::{self, CallContext, HostError, HostResult, NativeCall};
+use hd_host::{EngineConfig, HostIo, NativeEngine};
 use hd_host_abi::schema::Contract;
 use hd_run::{Consent, Grants, HostSetup, Instance as _, Limits, RunEnd};
-use hd_run_wasmtime::native::{self, CallContext, HostError, HostResult, NativeCall};
-use hd_run_wasmtime::{EngineConfig, HostIo, WasmtimeEngine};
 use hd_testkit::Scratch;
 
 /// One run's exit status, standard output and first standard error line.
@@ -55,7 +55,7 @@ fn copy(from: &Path, to: &Path) {
     }
 }
 
-/// A case copied to a scratch directory and built for Wasmtime.
+/// A case copied to a scratch directory and built for `native`.
 struct Built {
     root: Scratch,
     stem: &'static str,
@@ -72,9 +72,9 @@ fn build(case: &str, stem: &'static str) -> Built {
     built(root, stem)
 }
 
-/// The package at `root`, built for Wasmtime.
+/// The package at `root`, built for `native`.
 fn built(root: Scratch, stem: &'static str) -> Built {
-    let out = hd(&root, &["build", "--engine", "wasmtime"]);
+    let out = hd(&root, &["build", "--engine", "native"]);
     assert_eq!(
         out.status.code(),
         Some(0),
@@ -205,8 +205,8 @@ fn consent(root: &Path) -> Consent {
         .collect()
 }
 
-fn wasmtime(built: &Built, providers: Vec<Provider>) -> Run {
-    let engine = WasmtimeEngine::new(EngineConfig::default()).expect("engine");
+fn native(built: &Built, providers: Vec<Provider>) -> Run {
+    let engine = NativeEngine::new(EngineConfig::default()).expect("engine");
     let module = engine
         .load(&built.wasm, &hd_cache::MemoryStore::default())
         .expect("the module loads");
@@ -242,22 +242,22 @@ fn wasmtime(built: &Built, providers: Vec<Provider>) -> Run {
 }
 
 /// Builds `case`, checks its companion snapshot, and asserts that its
-/// Wasmtime run with `providers` equals its Node run.
+/// `native` run with `providers` equals its Node run.
 fn parity(case: &str, stem: &'static str, providers: impl FnOnce() -> Vec<Provider>) -> Run {
     let built = build(case, stem);
     snapshot(case, &built.contract);
     same(&built, providers)
 }
 
-/// Asserts that the Wasmtime run of `built` with `providers` equals its
+/// Asserts that the `native` run of `built` with `providers` equals its
 /// Node run.
 fn same(built: &Built, providers: impl FnOnce() -> Vec<Provider>) -> Run {
     let case = built.stem;
     let node = node(built);
-    let native = wasmtime(built, providers());
+    let native = native(built, providers());
     assert_eq!(
         native, node,
-        "{case}: Wasmtime (left) and Node (right) differ"
+        "{case}: native (left) and Node (right) differ"
     );
     native
 }
@@ -921,7 +921,7 @@ impl bench::Surface for Renderer {
 }
 
 /// The hdru-shaped package with `ready` ready calls and `pending` pending
-/// ones, built for Wasmtime with `args`.
+/// ones, built for `native` with `args`.
 fn surface_package(name: &str, ready: u32, pending: u32) -> Scratch {
     let root = Scratch::new(env!("CARGO_TARGET_TMPDIR"), name);
     std::fs::create_dir_all(root.join("src")).expect("src");

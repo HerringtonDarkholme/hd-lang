@@ -1,8 +1,6 @@
 //! Code that records how often each part of it runs, and code that is laid out
 //! by such a record.
 
-#![cfg(engine_supported)]
-
 use wasm_encoder::{
     BlockType, CodeSection, ExportKind, ExportSection, Function, FunctionSection, Instruction as I,
     Module, TypeSection, ValType,
@@ -78,7 +76,7 @@ fn module() -> Vec<u8> {
 }
 
 /// `wasm` with these counts, each below 32: such a number is its own byte, and
-/// a zero has how many more follow (`selfhost/src/qbe/counts.hd`).
+/// a zero has how many more follow (`selfhost/src/qbe/wasm.hd`).
 fn counted(wasm: &[u8], counts: &[u64]) -> Vec<u8> {
     let numbers = counts.iter().flat_map(|count| match count {
         0 => vec![0, 0],

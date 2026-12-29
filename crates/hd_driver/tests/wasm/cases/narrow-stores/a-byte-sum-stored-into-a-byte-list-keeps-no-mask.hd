@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # `i32.store8` writes only the low 8 bits, so the `255 and` that ends a
 # `u8` sum goes when the sum only reaches byte stores (#2863). A sum that
 # is also returned keeps its mask; so does a mask narrower than the store.

@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # `n := xs.len()` through a reference, before a loop that stores its
 # index, decides `xs[i]` under `i < n` (#3015): the fact rests on `i`'s
 # read in the loop and on the length's read only for memory, which

@@ -58,7 +58,7 @@ it("builds modules that an engine takes"):
         files.push(("src/fixture$i.hd", text))
     at := place!("wide_addresses", files)
     for build in [[], ["--release"]]:
-        for engine in ["node", "wasmtime"]:
+        for engine in ["node", "native"]:
             wide := ["--target", "wasm64", "--engine", engine, build.clone()...]
             ran := at.hd!(["run", wide.clone()...])
             exits(&ran, 0)

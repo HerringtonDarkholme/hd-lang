@@ -28,7 +28,7 @@ impl WasmFeatures {
     #[must_use]
     pub const fn for_target(target: hd_base::EngineTarget) -> Self {
         Self {
-            wide_arithmetic: matches!(target, hd_base::EngineTarget::Wasmtime),
+            wide_arithmetic: matches!(target, hd_base::EngineTarget::Native),
         }
     }
 

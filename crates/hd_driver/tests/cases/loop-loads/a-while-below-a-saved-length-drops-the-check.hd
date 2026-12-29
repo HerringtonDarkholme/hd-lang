@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # #2368: `n` holds the length the index check loads again on each
 # iteration; nothing in the loop writes memory, so the check goes and the
 # buffer pointer loads once before the loop.

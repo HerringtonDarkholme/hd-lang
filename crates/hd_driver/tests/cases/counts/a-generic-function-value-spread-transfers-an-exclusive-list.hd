@@ -1,5 +1,5 @@
 # @dump: stdout own counts wat
-# @build: wasmtime dev | wasmtime checked | wasmtime release
+# @build: native dev | native checked | native release
 # expected: a Tuple-bounded generic spread transfers the exclusive list through an ordinary function value
 use std.meta.inline
 use std.ops.{Fn, Tuple}

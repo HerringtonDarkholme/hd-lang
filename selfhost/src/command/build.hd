@@ -1,7 +1,7 @@
 ## `hd build` (`cli.build.*`): each executable of a package, or the module of
 ## one FILE, to `build/debug` or `build/release` of the package, tuned for the
 ## engine that `hd run` would choose, with the texts that a host of its package
-## traits needs beside it. For Wasmtime a release is a native image
+## traits needs beside it. For the engine `native` a release is a native image
 ## (`cli.build.native.*`).
 ##
 ## Cost: the compiler's builds, and the texts that they make.
@@ -116,7 +116,7 @@ pub fn artifact!(
     }
     found := unless_failed(module!(&wanted.of, .Some(wanted.entry), &how), reporter)?
     let (reports, built) = match found:
-        (reports, .Some(built)) if built.image.is_some() =>
+        (reports, .Some(built)) if built.image =>
             if (
                 runs_here(wanted, options, &built)
                 && has_companions!(directory, wanted.name, &built)
@@ -131,8 +131,8 @@ pub fn artifact!(
     written := write_all!(directory, wanted.name, engine, &built)
     unless_failed(written, reporter)?
     if image:
-        unless_failed(native!(built.number, engine, wanted.epochs, out), reporter)?
-        built.image = .Some(engine)
+        unless_failed(native!(built.number, wanted.epochs, out), reporter)?
+        built.image = true
     else:
         unless_failed(write!(built.number, out), reporter)?
     .Ok(built)
@@ -364,26 +364,26 @@ tests:
             ],
         ),
         (
-            "--release --engine wasmtime",
+            "--release --engine native",
             [
                 "programs jobs=0 /work",
-                "module 0 entry=src/main.hd release wasmtime own image there=/work/build/release/shop.cwasm",
-                "native 7 wasmtime /work/build/release/shop.cwasm",
+                "module 0 entry=src/main.hd release native own image there=/work/build/release/shop.cwasm",
+                "native 7 /work/build/release/shop.cwasm",
             ],
         ),
         (
-            "--release --engine wasmtime --format wasm",
+            "--release --engine native --format wasm",
             [
                 "programs jobs=0 /work",
-                "module 0 entry=src/main.hd release wasmtime portable",
+                "module 0 entry=src/main.hd release native portable",
                 "write 7 /work/build/release/shop.wasm",
             ],
         ),
         (
-            "--engine wasmtime src/a.hd",
+            "--engine native src/a.hd",
             [
                 "programs jobs=0 /work",
-                "module 0 entry=src/a.hd wasmtime portable",
+                "module 0 entry=src/a.hd native portable",
                 "write 7 /work/build/debug/files/a.wasm",
             ],
         ),
@@ -408,15 +408,15 @@ tests:
         assert_equal(broken.run!(run, ""), (101, "", "error: oops\n"))
         assert_equal(broken.compiler.lines().len(), 2)
 
-    it("a release on Wasmtime takes the image that is there, with what goes beside it"):
+    it("a release on the native engine takes the image that is there, with what goes beside it"):
         world := shop!("")
         world.compiler.there = true
-        assert_equal(world.run!(run, "--release --engine wasmtime"), (0, "", ""))
+        assert_equal(world.run!(run, "--release --engine native"), (0, "", ""))
         assert_equal(world.compiler.lines().len(), 2)
         world.compiler.with_trait()
         for (jobs, before) in [(4, ""), (2, "shop.host.mjs shop.host.rs")]:
             # The first time the companions are missing.
-            assert_equal(world.run!(run, "--release --engine wasmtime"), (0, "", ""))
+            assert_equal(world.run!(run, "--release --engine native"), (0, "", ""))
             assert_equal((world.compiler.lines().len(), before), (jobs, before))
             for name in ["shop.host.mjs", "shop.host.rs"]:
                 assert(!world.text!("/work/build/release/$name").starts_with("no /"))
@@ -429,7 +429,7 @@ tests:
             assert_equal(world.run!(run, line), (0, "", ""))
             world.files!("/work/build/debug")
         at := "/work/build/debug/shop"
-        assert_equal(built!("--engine wasmtime"), "$at.host.mjs $at.host.rs $at.wasm $at.wat")
+        assert_equal(built!("--engine native"), "$at.host.mjs $at.host.rs $at.wasm $at.wat")
         assert_equal(built!("--engine node"), "$at.host.mjs $at.wasm $at.wat")
         world.compiler.contract = Contract {}
         assert_equal(built!(""), "$at.wasm $at.wat")
@@ -451,7 +451,7 @@ tests:
                 Table { module: "hd:pkg:disk", trait_name: "Disk", handle: false, methods: [] },
             ]
             world.compiler.there = there
-            assert_equal(world.run!(run, "--release --engine wasmtime"), (0, "", ""))
+            assert_equal(world.run!(run, "--release --engine native"), (0, "", ""))
             jobs := world.compiler.lines()
             assert_equal(jobs.iter().filter(fn(job): *job == "package 0 c-tables").count(), checks)
             headers = [headers..., world.text!("/work/native/include/shop.h")]

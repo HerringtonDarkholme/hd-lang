@@ -14,8 +14,8 @@ categories = ["compilers", "command-line-utilities"]
 
 # `cargo install hd-lang` builds this binary. A separate crate from
 # `hd_command`, which has the code, because `cargo install` takes a crate's
-# default features: here they are the shipped set (`dist`, so Wasmtime in
-# process), while `hd_command`'s stay Wasmtime-free for developer builds.
+# default features: here they are the shipped set (`dist`, so programs run
+# in process), while a developer build of `hd_command` has no engine.
 [[bin]]
 name = "hd"
 path = "src/main.rs"

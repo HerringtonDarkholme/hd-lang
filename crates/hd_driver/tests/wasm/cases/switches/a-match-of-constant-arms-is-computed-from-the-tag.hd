@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # A `match` on an enum whose arms are each a constant integer is its
 # value computed from the tag, with no branch (#3024), as LLVM's
 # `SimplifyCFG` folds a switch that only picks a constant: one variant

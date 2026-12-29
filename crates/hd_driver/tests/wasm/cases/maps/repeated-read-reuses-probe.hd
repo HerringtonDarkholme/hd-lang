@@ -1,6 +1,6 @@
 # expected: counted-result lookups keep their borrowed query keys out of heap boxes and forward nullable results without extra tag tests (#3069)
 # @dump: wat
-# @build: release | wasmtime release
+# @build: release | native release
 # Each get probes separately, even with the same builtin key. Indexed
 # reads call Index twice. Each counted result owns its own copy.
 # Writes and custom hash/equality calls must keep separate probes.

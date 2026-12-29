@@ -213,15 +213,6 @@ pub fn unix() -> void $ Sys + TestRunner:
     if $.use(Sys).os() == .Ok("windows"):
         skip("not on Windows")
 
-## Whether the command under test has Wasmtime.
-pub fn has_wasmtime() -> bool $ Env:
-    env("HD_TESTED_ENGINE") != .Some("node")
-
-## Skips a test of Wasmtime when the command under test has none.
-pub fn wasmtime() -> void $ Env + TestRunner:
-    if !has_wasmtime():
-        skip("this hd runs programs on Node")
-
 ## Whether the command under test has hd's own engine.
 pub fn has_native() -> bool $ Env:
     env("HD_TESTED_ENGINE") == .Some("native")
@@ -231,11 +222,11 @@ pub fn native() -> void $ Env + TestRunner:
     if !has_native():
         skip("this hd has no native engine")
 
-## Skips a test that reads `HD_TRACE` or `HD_WORK`. Without Wasmtime the
+## Skips a test that reads `HD_TRACE` or `HD_WORK`. Without that engine the
 ## compiler works in a process that `hd` starts through Node, and `hd` writes
 ## its own file over that one's.
 pub fn reported() -> void $ Env + TestRunner:
-    if !has_wasmtime():
+    if !has_native():
         skip("this hd's report is that of the process around it")
 
 ## `path` as `hd` prints it, with `/` on every system.

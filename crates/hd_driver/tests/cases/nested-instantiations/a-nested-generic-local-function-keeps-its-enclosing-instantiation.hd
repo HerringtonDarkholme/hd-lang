@@ -1,5 +1,5 @@
 # @dump: stdout
-# @build: wasmtime dev | wasmtime checked | wasmtime release
+# @build: native dev | native checked | native release
 # expected: every build binds both the enclosing B and inner C and prints 2:q
 fn siblings() -> string:
     fn second[B < Display & 'static](b: B) -> string:

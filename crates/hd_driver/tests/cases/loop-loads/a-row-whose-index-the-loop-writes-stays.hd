@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # #2935: the loop writes the row's index `r`, so `a[r]` loads and is
 # checked on every iteration.
 pub fn diagonal(a: &List[List[f64]], n: usize) -> f64:

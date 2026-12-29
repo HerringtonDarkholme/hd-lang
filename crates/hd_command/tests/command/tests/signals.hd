@@ -5,7 +5,7 @@
 ## waits on the host, computes, or waits for a child process, which dies with
 ## it (`cli.cancel.kill.children`). On the Node engine `hd` passes the signal
 ## on to the program's process and then ends by it (`cli.cancel.forward`).
-use pkg.{Ended, Place, native, place, program, unix, wasmtime}
+use pkg.{Ended, Place, native, place, program, unix}
 use std.encoding.json.decode
 use std.fs.{FsRead, FsWrite}
 use std.host.{Env, Sys}
@@ -67,10 +67,6 @@ it("handles each kind of signal on Node", timeout=3minutes):
 it("handles each kind of signal under a time limit on Node", timeout=3minutes):
     handles!("node", ["--time-limit", "30s"])
 
-it("handles each kind of signal on Wasmtime", timeout=3minutes):
-    wasmtime()
-    handles!("wasmtime", [])
-
 it("handles each kind of signal on hd's own engine", timeout=3minutes):
     native()
     handles!("native", [])
@@ -102,17 +98,13 @@ it("ends by an interrupt on Node", timeout=5minutes):
 it("ends by a termination on Node", timeout=5minutes):
     ends!("node", "TERM")
 
-it("ends by an interrupt on Wasmtime", timeout=5minutes):
-    wasmtime()
-    ends!("wasmtime", "INT")
-
-it("ends by a termination on Wasmtime", timeout=5minutes):
-    wasmtime()
-    ends!("wasmtime", "TERM")
-
-it("ends by an interrupt on hd's own engine", timeout=5minutes):
+it("ends by an interrupt on `native`", timeout=5minutes):
     native()
     ends!("native", "INT")
+
+it("ends by a termination on `native`", timeout=5minutes):
+    native()
+    ends!("native", "TERM")
 
 # `hd test` binds a granted `Signals` on every engine (#2611). A real signal
 # that a test's `signal` task sends to its own host completes only the live
@@ -137,15 +129,15 @@ fn waits!(engine: string) -> void $ Env + FsRead + FsWrite + Process + Sys + Tes
     released := signalled!(&at, ["-", "never", "-"], ["test", "tests/released.hd", options...])
     assert_equal(released.signal, .Some(number("TERM")), released.stdout)
 
-# A command without Wasmtime runs through Node itself, which hands no signal on
+# A command without the native engine runs through Node itself, which hands no signal on
 # (#3384).
 it("completes the waits of a signal's kind in a test on Node", timeout=2minutes):
-    wasmtime()
+    native()
     waits!("node")
 
-it("completes the waits of a signal's kind in a test on Wasmtime", timeout=2minutes):
-    wasmtime()
-    waits!("wasmtime")
+it("completes the waits of a signal's kind in a test on `native`", timeout=2minutes):
+    native()
+    waits!("native")
 
 # `hd test` passes a SIGINT sent to `hd` alone on to the host that runs the
 # tests, on every engine (`cli.cancel.test`, #2742). A test's wait of that kind
@@ -175,9 +167,9 @@ fn hears!(engine: string) -> void $ Env + FsRead + FsWrite + Process + Sys + Tes
             assert_equal(ended.signal, .Some(number("INT")), ended.stdout)
 
 it("hands a signal sent to hd to the tests on Node", timeout=5minutes):
-    wasmtime()
+    native()
     hears!("node")
 
-it("hands a signal sent to hd to the tests on Wasmtime", timeout=5minutes):
-    wasmtime()
-    hears!("wasmtime")
+it("hands a signal sent to hd to the tests on `native`", timeout=5minutes):
+    native()
+    hears!("native")

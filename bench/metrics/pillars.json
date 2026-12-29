@@ -146,7 +146,7 @@
   },
   "runtime": {
     "pillar": 3,
-    "summary": "rotating native workloads on Wasmtime vs Go and Rust, with output validation",
+    "summary": "rotating workloads on the engine `native` vs Go and Rust, with output validation",
     "task": "runtime"
   },
   "allocations": {

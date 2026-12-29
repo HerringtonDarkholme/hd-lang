@@ -1,9 +1,8 @@
 //! What happens when a stage reads outside its memory, or fills its stack:
 //! `hd` ends with an internal error that names the stage. Both are faults of
-//! the processor, at pages that nothing may touch, as on Wasmtime.
+//! the processor, at pages that nothing may touch.
 //!
-//! The process ends, as Wasmtime ends one whose fiber is full: a compiled
-//! function has no way back from a load.
+//! The process ends, since a compiled function has no way back from a load.
 
 use std::cell::Cell;
 #[cfg(unix)]

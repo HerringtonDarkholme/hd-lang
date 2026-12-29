@@ -199,7 +199,7 @@
     call $rt:release_drain
   )
 )
-== @build: std wasmtime release
+== @build: std native release
 (module
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "println[i64]" (func $"println[i64]" (param i64 i32 i32)))

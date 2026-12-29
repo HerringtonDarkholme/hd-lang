@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # @helper: std/collections.list/impl[T] List[T].truncate
 # Truncation drops its suffix's elements in one loop and copies nothing: a
 # list's buffer is its own. A point replacement drops the old element and

@@ -4,7 +4,7 @@ An index of how the linear-memory backend lowers each construct.
 
 Part of the [compiler design](ARCHITECTURE.md). The compiler emits scalar
 Wasm over linear memory with reference counting. Node, browsers and
-Wasmtime execute that representation. Layouts, ownership and runtime
+hd's own engine execute that representation. Layouts, ownership and runtime
 algorithms are documented in
 [Wasm Emission And Runtime](wasm.md);
 this catalog links those descriptions rather than maintaining a second copy.
@@ -290,7 +290,7 @@ name. Producing it allocates nothing. See
 
 The host boundary encodes handles as scalar IDs; providers validate their
 lifetime. See [host value codecs](wasm.md#2323-host-value-codecs)
-and [the host ABI](../../crates/hd_run_wasmtime/DESIGN.md#17-host-interface-and-embedding).
+and [the host ABI](../../crates/hd_host/DESIGN.md#17-host-interface-and-embedding).
 There is no universal slot/generation bit split for every provider.
 
 ### Suspension Frames

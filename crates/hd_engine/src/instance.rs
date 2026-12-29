@@ -99,7 +99,10 @@ impl std::fmt::Display for MemoryAccessError {
 impl std::error::Error for MemoryAccessError {}
 
 impl Memory {
-    #[expect(clippy::needless_pass_by_value, reason = "Wasmtime's")]
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "a caller has no use for it after"
+    )]
     pub fn new(mut store: impl AsContextMut, ty: MemoryType) -> Result<Memory> {
         let core = &mut store.as_context_mut().0.core;
         if ty.is_shared() {

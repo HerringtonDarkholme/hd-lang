@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # @helper: app/main/derive Eq for P.eq
 # #3007: each field's `get` calls through its handle's `hd_get`, a field
 # of a record the handle factory builds once. The load folds to the

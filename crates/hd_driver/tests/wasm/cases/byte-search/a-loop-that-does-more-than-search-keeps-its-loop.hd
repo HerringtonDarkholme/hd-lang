@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # Neighbours of a byte search that keep their loop and call no byte scan
 # (#2921): a body with another effect, a needle the loop changes, and a
 # stride other than 1.

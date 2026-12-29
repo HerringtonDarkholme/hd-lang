@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release program
+# @build: native release program
 # Release (#2948): `Shape.grow` is called through a `*mut dyn Shape`, and
 # also through a `&mut dyn Shape` parameter, which its caller loans no
 # object for. So its tables' slots keep `Pair.grow`'s plain body, which

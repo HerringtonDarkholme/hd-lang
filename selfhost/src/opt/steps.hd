@@ -447,7 +447,7 @@ tests:
                 )
 
     it("meets every phase requirement in each pipeline"):
-        for (wasmtime, optimized) in [(false, false), (true, false), (false, true), (true, true)]:
+        for (native, optimized) in [(false, false), (true, false), (false, true), (true, true)]:
             for release in [false, true]:
-                g := gates(&pipeline(wasmtime, optimized), release, false, true)
+                g := gates(&pipeline(native, optimized), release, false, true)
                 assert(g.phase_order().is_ok())

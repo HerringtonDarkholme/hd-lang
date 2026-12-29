@@ -455,13 +455,22 @@ tests:
         scope(fn(s: &mut Scope) -> void:
             s.spawn(fn() -> void: allocate(THEIRS, 0)).join()
         )
-        release(THEIRS)
-        before := pages()
-        scope(fn(s: &mut Scope) -> void:
-            s.spawn(fn() -> void: allocate(THEIRS, 0)).join()
-        )
-        assert_equal(pages(), before)
-        assert(intact(THEIRS, 0))
+        # `join` returns before the thread retires its heap, so one that starts
+        # at once may take a heap of its own. It cannot go on like that: each
+        # round leaves one more heap to adopt.
+        let grown = true
+        # cost: at most 100 threads, and most often one.
+        for _ in 0..100:
+            release(THEIRS)
+            before := pages()
+            scope(fn(s: &mut Scope) -> void:
+                s.spawn(fn() -> void: allocate(THEIRS, 0)).join()
+            )
+            assert(intact(THEIRS, 0))
+            grown = pages() != before
+            if !grown:
+                break
+        assert(!grown, "no thread adopted a heap")
 
     it("a crossing copies a shared list and its strings; each thread changes its own"):
         word := "ab".repeat(3)

@@ -44,7 +44,7 @@ fn run!(
 ) -> Outcome $ FsRead + FsWrite + Process:
     using! directory = temp_dir!("hd-ci-tests-").expect("fixture directory")
     root := directory.path
-    for path in ["target", "crates/hd_command", "crates/hd_run_wasmtime"]:
+    for path in ["target", "crates/hd_command", "crates/hd_host"]:
         create_dir_all!(root.join(path)).expect("fixture directories")
     for (name, contents) in [
         ("probe child", "#!/usr/bin/env bash\n${body}\n"),
@@ -55,7 +55,7 @@ fn run!(
         set_permissions!(path, 493u32).expect("executable permissions")
     write_text!(
         root.join("target/ci-tests.tsv"),
-        "crates/hd_command\tall\ttarget/probe child\ncrates/hd_run_wasmtime\tall\ttarget/next\n",
+        "crates/hd_command\tall\ttarget/probe child\ncrates/hd_host\tall\ttarget/next\n",
     )
         .expect("binary manifest")
     # cost: one bounded runner per fixture, over only its own fresh diagnostics.

@@ -78,7 +78,7 @@ enum Job {
     Held,
     Discard,
     Finish,
-    #[cfg(feature = "wasmtime")]
+    #[cfg(feature = "native")]
     Due,
     Places = 11,
     Saw = 12,
@@ -647,7 +647,7 @@ impl Store {
     }
 }
 
-#[cfg(feature = "wasmtime")]
+#[cfg(feature = "native")]
 /// Whether a collection of the cache at `root`, which may hold `cap`, is due:
 /// the last one does not count any more.
 pub(crate) fn is_due(

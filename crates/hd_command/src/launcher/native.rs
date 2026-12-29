@@ -1,13 +1,13 @@
 //! The launcher's trait as native bindings of the program `hd`, for
-//! Wasmtime in this process.
+//! hd's own engine in this process.
 
 use std::any::Any;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use crate::engine::stages::host::HostIo;
-use crate::engine::stages::host::native::wire::{self, Decoder, Encoder};
-use crate::engine::stages::host::native::{
+use hd_host::HostIo;
+use hd_host::native::wire::{self, Decoder, Encoder};
+use hd_host::native::{
     self, Bindings, Borrowed, Dispatched, Failure, Handles, HostError, HostResult, NativeCall,
     PendingCall, pending,
 };
@@ -122,7 +122,7 @@ fn run(
         }
         bindings
     };
-    let options = crate::engine::stages::host::RunOptions {
+    let options = hd_host::RunOptions {
         bindings: Some(&bindings),
         of_hd: true,
         ..Default::default()
@@ -130,7 +130,7 @@ fn run(
     let native = hd_run::artifact::Native::open(&program.file)?;
     // SAFETY: the image is this `hd`'s own, which it made in its cache and
     // no writer changes in place (`selfhost::program_image`).
-    unsafe { crate::engine::stages::host::run_native(&native, host, io, &options) }
+    unsafe { hd_host::run_native(&native, host, io, &options) }
 }
 
 /// What `send` and `next` give.
@@ -295,7 +295,7 @@ fn encode(answered: &Answered, out: &mut Encoder<'_>) -> HostResult<()> {
 mod tests {
     use super::*;
 
-    /// The lock files that Wasmtime gives a program: what
+    /// The lock files that the engine gives a program: what
     /// `tests/command/tests/launcher.hd` has a program on Node do.
     #[test]
     fn a_program_locks_files() -> Result<(), String> {
@@ -343,7 +343,7 @@ mod tests {
                 .collect(),
             Vec::new(),
         ]);
-        let engine = crate::engine::EngineKind::Wasmtime;
+        let engine = crate::engine::EngineKind::Native;
         let release = hd_driver::BuildProfile::Release;
         let settings = (release, crate::Pipeline::of(engine, true));
         let store = crate::disk_store();

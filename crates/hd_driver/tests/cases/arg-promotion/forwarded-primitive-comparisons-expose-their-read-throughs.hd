@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release | v8 release
+# @build: native release | v8 release
 # Each generic reader and concrete callback forwards references into a
 # primitive operation. The signature marks the shared inputs as reads:
 # the scalar entries need no heap cell or comparator call. Partial comparison

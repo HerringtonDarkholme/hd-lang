@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # Release: `mix` prices at about 50 Wasm instructions, inside an ordinary
 # site's threshold and over the threshold a `@cold` function holds its
 # own calls to, LLVM's `OptSizeThreshold`. `warm` copies it; `rare`,

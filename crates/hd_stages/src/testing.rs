@@ -1,8 +1,8 @@
 //! The stages in a test process, each in a Node process (`node` on PATH)
 //! which its first job starts: the `lex` stage for `hd_base::syntax::names`,
 //! the front, optimizer and code stages for the driver
-//! (`hd_driver::selfhost::embedded`, which runs them on Wasmtime when it is
-//! built with it), the host bindings' generators, the ABI model's program,
+//! (`hd_driver::selfhost::embedded`, which runs them in process when it is
+//! built with `native`), the host bindings' generators, the ABI model's program,
 //! the one that prints a body and the runners of the stage cases and of the
 //! conformance suite.
 //!

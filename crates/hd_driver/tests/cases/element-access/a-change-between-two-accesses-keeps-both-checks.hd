@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # #2882: a check covers a later access of the same list and index only
 # while neither changes and it runs on every path to it. A push, a pop,
 # an insert or a reassignment of the list between the two accesses, a

@@ -11,15 +11,15 @@ handles the Wasm ABI.
 
 There is no general embedding of exported functions. Loading
 a package's C provider library is the [native FFI](native-ffi.md)
-design. Native provider registration on Wasmtime is specified in
+design. Native provider registration on `native` is specified in
 [Native Package Providers](../../spec/cli/command-line.md#native-package-providers).
-`hd build --engine wasmtime` writes its Rust companion `NAME.host.rs`, and
-`hd_run_wasmtime::native` is the embedder surface it registers through.
+`hd build --engine native` writes its Rust companion `NAME.host.rs`, and
+`hd_host::native` is the embedder surface it registers through.
 Instantiation resolves each root trait to its registration by nominal identity
 and links its ready methods to the registration's dispatch. The
 companion generates that dispatch and one codec per contract type, in the JS
 host's exchange-buffer encoding, with private-field values as a typed Serde
-tree (`hd_run_wasmtime::native::wire`). The same preflight runs a
+tree (`hd_host::native::wire`). The same preflight runs a
 registered provider only with the app manifest's consent, which the embedder
 passes in `HostSetup::grants` (`hd_run::Consent`, the one index `hd`'s
 `denied-capability` refusal and Node's provider selection also ask).
@@ -29,7 +29,7 @@ instance alone; abort or close runs its hook at most once, and a late
 completion is dropped. A returned handle's trait object lives in
 the instance's handle registry, which checks each call's and release's
 number, trait and generation, and the last release drops it with no
-provider call. The host-binding cases run on Wasmtime with native
+provider call. The host-binding cases run on `native` with native
 providers and match Node.
 
 ## A Complete SDK And App
@@ -277,7 +277,7 @@ Those cannot be inferred from a successful local Request/Response call.
 | Add `@host` without a map entry, or map an unmarked trait | `invalid-manifest` identifies the disagreement; make source and map match. |
 | Export a class instance or inherit required root methods | Binding refuses; default-export a plain object with own methods. |
 | Import app-generated glue from SDK provider code | Remove that dependency; the invoker wraps the plain object with the app's generated glue. |
-| Run a required package capability on Wasmtime | Refusal before guest initialization names the capability and JavaScript-host requirement. |
+| Run a required package capability on `native` | Refusal before guest initialization names the capability and JavaScript-host requirement. |
 | Run prebuilt Wasm without an app manifest above it | Precise startup refusal; retain the artifact inside its app package. |
 
 ## The Surface
@@ -330,7 +330,7 @@ keeps this path separate from the CLI's asynchronous `host.run` loop.
 ## Generated Glue For JS Hosts
 
 `selfhost/src/host_abi/javascript.hd` generates `bind(runtime, implementations)` from checked signatures.
-It is part of the `host_abi` stage, which also writes a Wasmtime build's Rust companion and a package's C header.
+It is part of the `host_abi` stage, which also writes a native build's Rust companion and a package's C header.
 `implementations` is a `Map` from generated interface module keys to plain method objects.
 Generated wrappers pin nominal identity and the full checked schema; provider files import no application artifact.
 Returned handles may have prototype methods, while root provider methods must be own functions.
@@ -354,11 +354,11 @@ The builtin hosts keep their own boundary codecs.
 A handle's final HD release removes its instance-local registry binding through `$release`.
 Resource cleanup remains an explicit operation, such as `dispose!`; release does not call arbitrary resource methods.
 
-## Wasmtime Refusal
+## Refusal On `native`
 
 The native host refuses a required package capability with no registered native provider and no C provider before entering the guest.
 The `hd` command registers no Rust provider; it binds a trait's C provider from its package's `native/<target-triple>/` folder ([C Providers](../../spec/cli/command-line.md#c-providers)).
-Without `--engine`, `hd run` and `hd FILE.wasm` choose Wasmtime for a module whose every root trait has a C provider, and Node for any other module with one, whatever `HD_ENGINE` says: `for_module` in `selfhost/src/command/engine.hd` reads the contract and the C tables that the build gives, after the capability refusal and before the module loads, so there is still no engine fallback mid-run ([`cli.host.package.native-cli-choice`](../../spec/cli/command-line.md#r-cli.host.package.native-cli-choice)).
+Without `--engine`, `hd run` and `hd FILE.wasm` choose `native` for a module whose every root trait has a C provider, and Node for any other module with one, whatever `HD_ENGINE` says: `for_module` in `selfhost/src/command/engine.hd` reads the contract and the C tables that the build gives, after the capability refusal and before the module loads, so there is still no engine fallback mid-run ([`cli.host.package.native-cli-choice`](../../spec/cli/command-line.md#r-cli.host.package.native-cli-choice)).
 [Native Package Providers](../../spec/cli/command-line.md#native-package-providers) specifies embedder registration.
 
 

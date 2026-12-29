@@ -799,7 +799,7 @@
     i32.const 0
   )
 )
-== @build: wasmtime release
+== @build: native release
 (module
   (import "fixture" "impl DateTime.validate" (func $"impl DateTime.validate" (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))

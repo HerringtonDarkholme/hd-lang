@@ -1,5 +1,5 @@
 //! What every runner of a stage does with the columns it gives: Node's over
-//! pipes ([`crate::node`]), and `hd_command`'s in process on Wasmtime.
+//! pipes ([`crate::node`]), and `hd_command`'s in process on `hd_engine`.
 
 use crate::UnitColumns;
 

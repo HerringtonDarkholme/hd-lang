@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release program
+# @build: native release program
 # Release (#3180): `Node.walk` is called on a `*mut Node`, which its call
 # loans exclusively, and through a `&mut Node` parameter whose caller
 # lends a list element, which no loan holds. So `walk_first` calls the

@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # @helper: std/text/impl StringBuilder.truncate
 # @helper: std/text/impl StringBuilder.clear
 # @helper: std/text/impl StringBuilder.pop

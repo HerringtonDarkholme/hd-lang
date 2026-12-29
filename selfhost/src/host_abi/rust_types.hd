@@ -1,7 +1,7 @@
 ## Each contract type's Rust type and codec (`native-generated`): an encode
 ## statement over a borrowed value and a decode expression, in the
 ## exchange-buffer encoding of the JS host's codecs, through the scalar
-## steps of `hd_run_wasmtime::native::wire`. A record or an enum carries its
+## steps of `hd_host::native::wire`. A record or an enum carries its
 ## codec as two methods of its own type, except one inside a recursive
 ## group, which its group's codec reads and writes (`rust_group.hd`); every
 ## other form is written inline where it occurs.

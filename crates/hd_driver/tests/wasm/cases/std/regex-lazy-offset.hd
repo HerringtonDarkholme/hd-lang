@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release std
+# @build: native release std
 # @helpers: std/regex/search_start
 # The offset normalizer skips at most the remaining UTF-8 continuation
 # bytes, never copies the haystack, and checks bounds before searching.

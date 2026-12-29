@@ -15,61 +15,61 @@ pub const CONTRACT: &[u8] = &[
 
 /// `local:be58c27cf628288cdcba8c73c18ea997/main.Lend`.
 pub trait Lend {
-    fn read(&mut self, n: &i64) -> hd_run_wasmtime::native::HostResult<i64>;
-    fn bump(&mut self, n: &mut u16) -> hd_run_wasmtime::native::HostResult<()>;
-    fn sum(&mut self, data: &[u8]) -> hd_run_wasmtime::native::HostResult<i32>;
-    fn fill(&mut self, into: &mut [i32]) -> hd_run_wasmtime::native::HostResult<()>;
-    fn total(&mut self, words: &[u32]) -> hd_run_wasmtime::native::HostResult<u32>;
-    fn double(&mut self, words: &mut [f64]) -> hd_run_wasmtime::native::HostResult<()>;
+    fn read(&mut self, n: &i64) -> hd_host::native::HostResult<i64>;
+    fn bump(&mut self, n: &mut u16) -> hd_host::native::HostResult<()>;
+    fn sum(&mut self, data: &[u8]) -> hd_host::native::HostResult<i32>;
+    fn fill(&mut self, into: &mut [i32]) -> hd_host::native::HostResult<()>;
+    fn total(&mut self, words: &[u32]) -> hd_host::native::HostResult<u32>;
+    fn double(&mut self, words: &mut [f64]) -> hd_host::native::HostResult<()>;
 }
 
 /// Calls the method at index `method` of the registered `Lend` with its
 /// encoded arguments and returns its encoded result, or a suspending
 /// method's pending call.
 #[allow(non_snake_case)]
-pub fn dispatch_Lend(provider: &mut dyn std::any::Any, method: usize, _args: &[u8], borrowed: &mut hd_run_wasmtime::native::Borrowed<'_>, handles: &mut hd_run_wasmtime::native::Handles) -> hd_run_wasmtime::native::Dispatched {
-    let provider = hd_run_wasmtime::native::wire::provider::<Box<dyn Lend>>(provider)?;
+pub fn dispatch_Lend(provider: &mut dyn std::any::Any, method: usize, _args: &[u8], borrowed: &mut hd_host::native::Borrowed<'_>, handles: &mut hd_host::native::Handles) -> hd_host::native::Dispatched {
+    let provider = hd_host::native::wire::provider::<Box<dyn Lend>>(provider)?;
     match method {
         0 => {
             let arg0 = borrowed.one::<i64>(0)?;
-            let value = provider.read(arg0).map_err(hd_run_wasmtime::native::Failure::Threw)?;
-            let mut enc = hd_run_wasmtime::native::wire::Encoder::new(handles);
+            let value = provider.read(arg0).map_err(hd_host::native::Failure::Threw)?;
+            let mut enc = hd_host::native::wire::Encoder::new(handles);
             let e = &mut enc;
             e.signed(i64::from(value));
-            Ok(hd_run_wasmtime::native::Answer::Ready(enc.into_bytes()))
+            Ok(hd_host::native::Answer::Ready(enc.into_bytes()))
         }
         1 => {
             let arg0 = borrowed.one_mut::<u16>(0)?;
-            let () = provider.bump(arg0).map_err(hd_run_wasmtime::native::Failure::Threw)?;
-            Ok(hd_run_wasmtime::native::Answer::Ready(Vec::new()))
+            let () = provider.bump(arg0).map_err(hd_host::native::Failure::Threw)?;
+            Ok(hd_host::native::Answer::Ready(Vec::new()))
         }
         2 => {
             let arg0 = borrowed.slice::<u8>(0)?;
-            let value = provider.sum(arg0).map_err(hd_run_wasmtime::native::Failure::Threw)?;
-            let mut enc = hd_run_wasmtime::native::wire::Encoder::new(handles);
+            let value = provider.sum(arg0).map_err(hd_host::native::Failure::Threw)?;
+            let mut enc = hd_host::native::wire::Encoder::new(handles);
             let e = &mut enc;
             e.signed(i64::from(value));
-            Ok(hd_run_wasmtime::native::Answer::Ready(enc.into_bytes()))
+            Ok(hd_host::native::Answer::Ready(enc.into_bytes()))
         }
         3 => {
             let arg0 = borrowed.slice_mut::<i32>(0)?;
-            let () = provider.fill(arg0).map_err(hd_run_wasmtime::native::Failure::Threw)?;
-            Ok(hd_run_wasmtime::native::Answer::Ready(Vec::new()))
+            let () = provider.fill(arg0).map_err(hd_host::native::Failure::Threw)?;
+            Ok(hd_host::native::Answer::Ready(Vec::new()))
         }
         4 => {
             let arg0 = borrowed.slice::<u32>(0)?;
-            let value = provider.total(arg0).map_err(hd_run_wasmtime::native::Failure::Threw)?;
-            let mut enc = hd_run_wasmtime::native::wire::Encoder::new(handles);
+            let value = provider.total(arg0).map_err(hd_host::native::Failure::Threw)?;
+            let mut enc = hd_host::native::wire::Encoder::new(handles);
             let e = &mut enc;
             e.unsigned(u64::from(value));
-            Ok(hd_run_wasmtime::native::Answer::Ready(enc.into_bytes()))
+            Ok(hd_host::native::Answer::Ready(enc.into_bytes()))
         }
         5 => {
             let arg0 = borrowed.slice_mut::<f64>(0)?;
-            let () = provider.double(arg0).map_err(hd_run_wasmtime::native::Failure::Threw)?;
-            Ok(hd_run_wasmtime::native::Answer::Ready(Vec::new()))
+            let () = provider.double(arg0).map_err(hd_host::native::Failure::Threw)?;
+            Ok(hd_host::native::Answer::Ready(Vec::new()))
         }
-        _ => Err(hd_run_wasmtime::native::wire::unknown_method(method).into()),
+        _ => Err(hd_host::native::wire::unknown_method(method).into()),
     }
 }
 
@@ -97,10 +97,10 @@ impl BindingsBuilder {
     }
 
     /// The registry, or the first root trait left without a provider.
-    pub fn build(self) -> Result<hd_run_wasmtime::native::Bindings, hd_run_wasmtime::native::Unregistered> {
-        let mut bindings = hd_run_wasmtime::native::Bindings::new(CONTRACT);
+    pub fn build(self) -> Result<hd_host::native::Bindings, hd_host::native::Unregistered> {
+        let mut bindings = hd_host::native::Bindings::new(CONTRACT);
         let Some(provider) = self.lend else {
-            return Err(hd_run_wasmtime::native::Unregistered::new("local:be58c27cf628288cdcba8c73c18ea997/main.Lend"));
+            return Err(hd_host::native::Unregistered::new("local:be58c27cf628288cdcba8c73c18ea997/main.Lend"));
         };
         bindings.register_dispatch("local:be58c27cf628288cdcba8c73c18ea997/main.Lend", "hd:pkg:fb5cde84684f6b245e3bc1b3b78cbca8", Box::new(provider), dispatch_Lend);
         Ok(bindings)

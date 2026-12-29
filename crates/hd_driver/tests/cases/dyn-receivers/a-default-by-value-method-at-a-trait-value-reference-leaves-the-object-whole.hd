@@ -1,5 +1,5 @@
 # @dump: stdout
-# @build: dev | checked | release | release checked | wasmtime release
+# @build: dev | checked | release | release checked | native release
 # A by-value `self` method with a default body, called at a trait value
 # reference, runs its default at the reference, not the object's own
 # instance through the table (`trait.dyn.bound.reference`): the object

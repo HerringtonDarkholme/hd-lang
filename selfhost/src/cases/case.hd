@@ -36,7 +36,7 @@ use std.text.StringBuilder
 ## What a view shows a program as: `@build`'s words, in any order.
 @derive(Eq, Debug, Serialize)
 pub struct Build:
-    ## The engine, `v8`, `wasmtime` or `browser`.
+    ## The engine, `v8`, `native` or `browser`.
     pub target: string = "v8"
     ## `release`: the optimized pipeline and the release profile. `dev` is
     ## neither.
@@ -58,7 +58,7 @@ impl Build:
         for word in words.replace(",", " ").split_whitespace():
             match word:
                 "v8" => build.target = word
-                "wasmtime" => build.target = word
+                "native" => build.target = word
                 "browser" => build.target = word
                 "dev" => build.release = false
                 "release" => build.release = true
@@ -485,11 +485,11 @@ tests:
 
     it("a header selects dumps, builds and modules"):
         found := case(
-            "# @dump: tir wat\n# @build: wasmtime release\n# @file: main.hd\nfn one() -> i32: +1\n# @file: other.hd\npub fn two() -> i32: +2\n",
+            "# @dump: tir wat\n# @build: native release\n# @file: main.hd\nfn one() -> i32: +1\n# @file: other.hd\npub fn two() -> i32: +2\n",
         )
         assert_equal(found.dumps.clone(), ["tir", "wat"])
-        build := Build { target: "wasmtime", release: true }
-        assert_equal(specs(&found), [("wasmtime release", build)])
+        build := Build { target: "native", release: true }
+        assert_equal(specs(&found), [("native release", build)])
         assert(found.program.text.contains("fn one"))
         assert(!found.program.text.contains("fn two"))
         assert_equal(found.program.files.clone(), [("other.hd", "pub fn two() -> i32: +2\n")])

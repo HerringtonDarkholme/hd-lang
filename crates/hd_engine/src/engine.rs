@@ -1,5 +1,4 @@
-//! An engine and its options, named as Wasmtime names them. An option that
-//! chooses between Cranelift's ways of compiling has nothing to choose here.
+//! An engine and its options.
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::num::NonZeroUsize;
@@ -8,71 +7,33 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::compile::Options;
-use crate::{Error, Module, Result};
+use crate::{Module, Result};
 
+/// What registers the code of each module with a profiler of the system, which
+/// then names its functions (`symbols.rs`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum OptLevel {
-    None,
-    Speed,
-    SpeedAndSize,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ProfilingStrategy {
-    None,
+pub enum Profiler {
+    /// A line for each function in `/tmp/perf-PID.map`, which `perf` and
+    /// `samply` read, on Linux and macOS.
     PerfMap,
+    /// The code itself too, in `jit-PID.dump`, for `perf inject --jit`, on
+    /// Linux.
     JitDump,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Inlining {
-    No,
-    Yes,
-    IntraModule,
-}
-
-/// Where instances' memory comes from. Address space is reserved for each
-/// instance here, and kept for the next one, whichever is chosen.
-#[derive(Clone, Debug, Default)]
-pub enum InstanceAllocationStrategy {
-    #[default]
-    OnDemand,
-    Pooling(PoolingAllocationConfig),
-}
-
-/// The bounds of Wasmtime's pool, which nothing here has.
-#[derive(Clone, Debug, Default)]
-pub struct PoolingAllocationConfig {}
-
-macro_rules! no_choice {
-    ($($(#[$doc:meta])* $name:ident($($arg:ident: $ty:ty),*);)*) => {
-        $($(#[$doc])* pub fn $name(&mut self, $($arg: $ty),*) -> &mut Self {
-            $(let _ = $arg;)*
-            self
-        })*
-    };
-}
-
-impl PoolingAllocationConfig {
-    no_choice! {
-        total_core_instances(count: u32);
-        total_stacks(count: u32);
-        total_memories(count: u32);
-        max_memories_per_module(count: u32);
-        max_memory_size(bytes: usize);
-        total_tables(count: u32);
-        table_elements(count: usize);
-        max_core_instance_size(bytes: usize);
-    }
-}
-
-/// Machine code that outlives a process, by the hash of what it was made of:
-/// each function's, and which of them the last module had. The engine runs what
-/// `get` returns, so that must be what `insert` was given, as Cranelift asks of
-/// one too. Only the thread that asked for a module calls these.
-pub trait CacheStore: Send + Sync + std::fmt::Debug {
-    fn get(&self, key: &[u8]) -> Option<std::borrow::Cow<'_, [u8]>>;
-    fn insert(&self, key: &[u8], value: Vec<u8>) -> bool;
+/// Machine code that outlives a process, for the compiles of one module after
+/// another: each function's, by the hash of what it was made of, and which of
+/// them the last module had. The engine runs what `get` returns, so that must
+/// be what `insert` was given. Only the thread that asked for the module calls
+/// these.
+pub trait CodeStore {
+    fn get(&mut self, key: &[u8]) -> Option<&[u8]>;
+    fn insert(&mut self, key: &[u8], code: Vec<u8>);
+    /// What the last module was linked of, which [`CodeStore::get`] has the
+    /// code of.
+    fn last(&self) -> Option<&[u8]>;
+    /// Puts another in its place.
+    fn set_last(&mut self, module: Vec<u8>);
 }
 
 #[derive(Clone, Debug)]
@@ -80,7 +41,7 @@ pub struct Config {
     pub(crate) options: Options,
     pub(crate) stack: usize,
     pub(crate) frames: usize,
-    pub(crate) store: Option<Arc<dyn CacheStore>>,
+    pub(crate) profiler: Option<Profiler>,
     pub(crate) records: Option<PathBuf>,
 }
 
@@ -91,22 +52,19 @@ impl Default for Config {
 }
 
 impl Config {
-    /// An engine built with `HD_ENGINE_RECORDS=DIR` records in the folder DIR
-    /// ([`Config::record`]), as `scripts/engine-profile.sh` has one do.
     #[must_use]
     pub fn new() -> Config {
-        let records = option_env!("HD_ENGINE_RECORDS").map(PathBuf::from);
         Config {
             options: Options {
                 epochs: false,
                 counts: false,
-                records: records.is_some(),
-                parallel: true,
+                records: false,
+                threads: usize::MAX,
             },
             stack: 512 << 10,
             frames: 20,
-            store: None,
-            records,
+            profiler: None,
+            records: None,
         }
     }
 
@@ -125,15 +83,22 @@ impl Config {
     /// often it started, then how often what is after each `loop`, `if`,
     /// `else`, `end` and `br_if` of it ran. In a section `hd.counts` of the
     /// module, they are what its code is laid out by
-    /// (`selfhost/src/qbe/counts.hd`).
+    /// (`Module.counts` of `selfhost/src/qbe/wasm.hd`).
     pub fn record(&mut self, dir: &Path) -> &mut Self {
         self.options.records = true;
         self.records = Some(dir.to_owned());
         self
     }
 
-    pub fn parallel_compilation(&mut self, on: bool) -> &mut Self {
-        self.options.parallel = on;
+    /// How many threads compile a module, at most: as many as there are cores
+    /// unless this says fewer.
+    pub fn compile_threads(&mut self, count: usize) -> &mut Self {
+        self.options.threads = count.max(1);
+        self
+    }
+
+    pub fn profiler(&mut self, profiler: Option<Profiler>) -> &mut Self {
+        self.profiler = profiler;
         self
     }
 
@@ -144,65 +109,6 @@ impl Config {
 
     pub fn wasm_backtrace_max_frames(&mut self, count: Option<NonZeroUsize>) -> &mut Self {
         self.frames = count.map_or(0, NonZeroUsize::get);
-        self
-    }
-
-    /// Only this machine's supported target.
-    pub fn target(&mut self, triple: &str) -> Result<&mut Self> {
-        let host_arch = std::env::consts::ARCH;
-        let host_os = std::env::consts::OS;
-        let host_key = format!("{host_arch}-{host_os}");
-        let listed = include_str!("../targets")
-            .lines()
-            .map(|l| l.split('#').next().unwrap_or("").trim())
-            .any(|l| l == host_key);
-        let os_tag = if host_os == "macos" {
-            "darwin"
-        } else {
-            host_os
-        };
-        if listed && triple.starts_with(host_arch) && triple.contains(os_tag) {
-            return Ok(self);
-        }
-        Err(Error::msg(format!("no code for {triple}")))
-    }
-
-    pub fn enable_incremental_compilation(
-        &mut self,
-        store: Arc<dyn CacheStore>,
-    ) -> Result<&mut Self> {
-        self.store = Some(store);
-        Ok(self)
-    }
-
-    no_choice! {
-        wasm_gc(on: bool);
-        wasm_multi_value(on: bool);
-        wasm_bulk_memory(on: bool);
-        wasm_threads(on: bool);
-        shared_memory(on: bool);
-        wasm_extended_const(on: bool);
-        wasm_memory64(on: bool);
-        wasm_tail_call(on: bool);
-        wasm_wide_arithmetic(on: bool);
-        wasm_simd(on: bool);
-        wasm_multi_memory(on: bool);
-        memory_reservation(bytes: u64);
-        memory_reservation_for_growth(bytes: u64);
-        macos_use_mach_ports(on: bool);
-        async_stack_size(bytes: usize);
-        cranelift_opt_level(level: OptLevel);
-        profiler(strategy: ProfilingStrategy);
-        generate_address_map(on: bool);
-        compiler_inlining(inlining: Inlining);
-        allocation_strategy(strategy: InstanceAllocationStrategy);
-    }
-
-    /// # Safety
-    /// None is needed: no flag of Cranelift has an effect.
-    #[allow(unsafe_code)]
-    pub unsafe fn cranelift_flag_enable(&mut self, flag: &str) -> &mut Self {
-        let _ = flag;
         self
     }
 }
@@ -233,6 +139,12 @@ impl Engine {
             config: config.clone(),
             epoch: AtomicU64::new(0),
         })))
+    }
+
+    /// How many threads compile a module, at most.
+    #[must_use]
+    pub fn compile_threads(&self) -> usize {
+        self.0.config.options.threads
     }
 
     pub fn increment_epoch(&self) {

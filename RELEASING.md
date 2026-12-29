@@ -7,7 +7,7 @@ During 0.x, any minor release may break compatibility. Pin an exact
 ## Cut a version
 
 Start with a clean branch based on current main, with tags fetched, an
-existing Wasmtime-enabled hd (`HD`, or `hd` on PATH), the repository's
+existing hd with an in-process engine, as a released one has (`HD`, or `hd` on PATH), the repository's
 Rust toolchain, and an authenticated `gh` command.
 Run:
 
@@ -58,7 +58,7 @@ that counts its branches on `selfhost`, and the four builds use that profile
 `hd-std.manifest`, and in `lib/stages` the machine code of the compiler's own
 programs that the binary does not hold as its own code, which that binary
 writes (`hd --stage-images`). It unpacks into a fresh directory and runs
-`hd --version` and a hello-world program on Wasmtime, with an empty `PATH`, an
+`hd --version` and a hello-world program on `native`, with an empty `PATH`, an
 empty cache and no `HD_STD` override. This verifies the shipped SDK without
 Node or checkout sources, and that a first run compiles no stage.
 No cross-compilation is used. Branch host jobs reuse the same archive producer

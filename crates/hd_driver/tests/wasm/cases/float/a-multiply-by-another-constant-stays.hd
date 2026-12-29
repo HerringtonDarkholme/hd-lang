@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # Only 2.0 becomes an add (#2934): every other constant, 3.0, 2.5, -2.0 and
 # 0.5 among them, stays a multiply.
 fn three(x: f64) -> f64:

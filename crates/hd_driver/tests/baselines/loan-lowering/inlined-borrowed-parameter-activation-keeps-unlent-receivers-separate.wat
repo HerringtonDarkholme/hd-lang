@@ -662,7 +662,7 @@
     i32.add
   )
 )
-== @build: wasmtime release
+== @build: native release
 (module
   (import "fixture" "heap" (memory $heap 1))
   (func $advance (param $value i32) (param $holder i32) (param $rounds i32) (result i32) (local $t0 i32)

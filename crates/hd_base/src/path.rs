@@ -1,4 +1,4 @@
-//! Host paths as the user, Node and Wasmtime spell them: one
+//! Host paths as the user, Node and the native host spell them: one
 //! canonicalization for every path that is compared, keyed or shown.
 
 use std::path::{Path, PathBuf};
@@ -15,7 +15,7 @@ fn strip_verbatim(text: &str) -> Option<String> {
 }
 
 /// `path` without the verbatim prefix (see [`strip_verbatim`]). Node,
-/// Wasmtime and the user all write a path without it, so a path that
+/// the native host and the user all write a path without it, so a path that
 /// `std::fs::canonicalize` made must lose it before it is compared, shown
 /// or put in a URL.
 #[must_use]

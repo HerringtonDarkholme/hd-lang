@@ -3,7 +3,7 @@
 ##
 ## A list's element is at `b + i * size + 16`: the header's bytes are the
 ## access's offset. An AArch64 memory operand takes an index register or an
-## immediate, never both, so Cranelift adds an extended add to the path from
+## immediate, never both, so a backend adds an extended add to the path from
 ## the index to each such access. Here, in an innermost loop that never writes
 ## `b`, where every read of `b` is an operand of an addition whose sum is the
 ## address of a heap access at an offset `k >= c > 0`, `c` the least, `b + c`

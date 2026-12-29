@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release std
+# @build: native release std
 # #3172: keep the reload when another path can change the element,
 # the index changes, the store may not run, or the type differs.
 use std.rt.Ptr

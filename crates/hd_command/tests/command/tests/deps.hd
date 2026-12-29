@@ -1,7 +1,7 @@
 ## Remote dependencies end to end (`cli.dep.*`, `cli.sum.*`, `cli.cache.*`),
 ## with no network: `src/world.hd` makes the remotes.
 use pkg.world.{Files, World, manifest_line, needing, sum_lines, world}
-use pkg.{exits, has_wasmtime, prints, program, tested}
+use pkg.{exits, has_native, prints, program, tested}
 use std.fs.{FsRead, FsWrite, create_dir_all, remove_dir_all, remove_file, rename, stat, symlink}
 use std.host.Env
 use std.path.Path
@@ -73,7 +73,7 @@ it("records hashes in a fetch, and runs offline"):
     on.forget!("text")
     assert_equal(on.passes!("app", ["run"]).stdout, "hello from 1.0\n")
     empty := on.path("home").to_string()
-    if !has_wasmtime():
+    if !has_native():
         # Such a command needs Node, and nothing else.
         node := on.command!("sh", ".", ["-c", "command -v node"]).run!().unwrap().stdout
         symlink!(Path(node.trim()), on.path("home").join("node")).unwrap()

@@ -92,7 +92,7 @@ f64 x 8 zeros: 36 checks, all equal
 f64 x 16 zeros: 68 checks, all equal
 f64 x 32 zeros: 132 checks, all equal
 f64 x 64 zeros: 260 checks, all equal
-== @build: wasmtime dev
+== @build: native dev
 exit: 0
 -- stdout
 f32 x 1: 264 checks, all equal
@@ -123,7 +123,7 @@ f64 x 8 zeros: 36 checks, all equal
 f64 x 16 zeros: 68 checks, all equal
 f64 x 32 zeros: 132 checks, all equal
 f64 x 64 zeros: 260 checks, all equal
-== @build: wasmtime checked
+== @build: native checked
 exit: 0
 -- stdout
 f32 x 1: 264 checks, all equal
@@ -154,7 +154,7 @@ f64 x 8 zeros: 36 checks, all equal
 f64 x 16 zeros: 68 checks, all equal
 f64 x 32 zeros: 132 checks, all equal
 f64 x 64 zeros: 260 checks, all equal
-== @build: wasmtime release
+== @build: native release
 exit: 0
 -- stdout
 f32 x 1: 264 checks, all equal

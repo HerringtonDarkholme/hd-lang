@@ -21,7 +21,7 @@ else
   tools_compiler="$(command -v hd || true)"
 fi
 if [[ -z "$tools_compiler" || ! -x "$tools_compiler" ]]; then
-  printf '%s\n' 'tools: no existing hd found; set HD or PATH to a Wasmtime-enabled compiler' >&2
+  printf '%s\n' 'tools: no existing hd found; set HD or PATH to a compiler with an engine of its own' >&2
   exit 2
 fi
 case "$tools_compiler" in
@@ -34,13 +34,14 @@ export HD_TOOLS_JOBS="${HD_JOBS:-}"
 export HD_JOBS=2
 export HD_TOOLS_HD="$tools_compiler"
 # Preserve the invocation directory for driver tasks before entering the package.
-# Git Bash supplies the native Windows path to the native Wasmtime runner.
+# Git Bash supplies the native Windows path to the native runner.
 export HD_TOOLS_ROOT="$tools_root"
 if [[ "$OSTYPE" == msys* || "$OSTYPE" == cygwin* ]]; then
   export HD_TOOLS_CWD="$(pwd -W 2>/dev/null || pwd)"
 else
   export HD_TOOLS_CWD="$PWD"
 fi
+# The published hd may run this, whose name for its engine a later one takes too.
 tools_run_flags=(--release --engine wasmtime)
 tools_deadline="${HD_TOOLS_TIME_LIMIT:-10min}"
 # Two existing Cargo links may each take 15 minutes, plus Binaryen's 3.

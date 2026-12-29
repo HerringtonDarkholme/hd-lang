@@ -63,12 +63,6 @@ module = "bin.qbe_stage"
 name = "qbe-files"
 module = "bin.qbe_files"
 
-# Not a stage: writes how often a stage's code ran into its module, for
-# `scripts/engine-profile.sh`.
-[[executable]]
-name = "stage-counts"
-module = "bin.stage_counts"
-
 # Not a stage: writes the Rust companions that the compiler's tests compile.
 [[executable]]
 name = "bindings-files"
