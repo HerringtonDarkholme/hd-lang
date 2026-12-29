@@ -369,6 +369,10 @@ fn checked(machine: *mut dyn Machine, dir: string, id: Hash128) -> Result[Config
     .Ok(pins.config)
 
 impl Opened:
+    ## Releases the lock of an opened run that will not go on.
+    pub fn close(self) -> void:
+        self.machine.close(self.lock)
+
     ## Goes on with the run, whose program's package traits `providers` serve, or
     ## nothing does, for the reason that it gives. Reads the journal strictly, and
     ## cuts a torn tail. A run that is refused is closed.
@@ -401,8 +405,12 @@ impl Opened:
 ## does not read, which [`open`] then says.
 pub fn config_of(machine: *mut dyn Machine, root: string, id: Hash128) -> (Config, string)?:
     dir := join(runs_of(root), id.hex())
-    pins := pinned(&json_of(machine.read(join(dir, "run.json")).ok()?)?)?
-    .Some((pins.config, join(dir, "program.wasm")))
+    config := parse_config(machine.read(join(dir, "run.json")).ok()?)?
+    .Some((config, join(dir, "program.wasm")))
+
+## Parses a `run.json` file's bytes into its pinned [`Config`].
+pub fn parse_config(bytes: List[u8]) -> Config?:
+    pinned(&json_of(bytes)?).map(fn(pins): pins.config)
 
 ## Cancels the run `id` under `root` (`hd resume --cancel`): takes its lock and
 ## replaces `run.json` with one marked `"cancelled": true`, durably. Every other
@@ -418,15 +426,16 @@ pub fn cancel(machine: *mut dyn Machine, root: string, id: Hash128) -> Result[vo
     machine.close(held)
     done
 
-fn cancel_held(machine: *mut dyn Machine, dir: string, id: Hash128) -> Result[void, Refused]:
-    path := join(dir, "run.json")
-    let .Some(value) = json_of(machine.read(path).map_err(io)?) else:
+## Validates `run_json` and `journal` for cancellation, returning the updated
+## `run.json` bytes marked `"cancelled": true`, or why cancellation is refused.
+pub fn cancel_json(run_json: List[u8], journal: (u64, End?)?) -> Result[List[u8], Refused]:
+    let .Some(value) = json_of(run_json) else:
         return .Err(.Corrupt(UNREADABLE))
     if is_cancelled(&value):
         return .Err(.Cancelled)
     let .Object(fields) = value else:
         return .Err(.Corrupt("`run.json` is not an object"))
-    if tally(machine, dir, id)?.is_some_and(fn(t): t.end.is_some()):
+    if journal.is_some_and(fn(t): t._1.is_some()):
         return .Err(.Finished)
     # In its place among the keys, which are in order.
     let mut after: List[(string, Json)] = []
@@ -438,12 +447,81 @@ fn cancel_held(machine: *mut dyn Machine, dir: string, id: Hash128) -> Result[vo
             after.push((key, value))
     all.push(("cancelled", .Bool(true)))
     all.extend(after)
+    .Ok("${object(all).pretty()}\n".to_utf8())
+
+fn cancel_held(machine: *mut dyn Machine, dir: string, id: Hash128) -> Result[void, Refused]:
+    path := join(dir, "run.json")
+    run_json := machine.read(path).map_err(io)?
+    journal := tally(machine, dir, id)?.map(fn(t): (t.rows, t.end))
+    updated := cancel_json(run_json, journal)?
     # A crash may have left the new file of an earlier cancel: it is written
     # over.
     new := join(dir, "run.json.new")
-    machine.write(new, &"${object(all).pretty()}\n".to_utf8()).map_err(io)?
+    machine.write(new, &updated).map_err(io)?
     machine.rename(new, path).map_err(io)?
     machine.sync_dir(dir).map_err(io)
+
+# Read-only in-memory machine over one journal's bytes, for [`tally_bytes`].
+struct BytesMachine:
+    bytes: List[u8]
+
+impl Machine for BytesMachine:
+    fn exists(&mut self, _path: string) -> bool:
+        false
+
+    fn make_dir(&mut self, _path: string) -> Result[void, string]:
+        .Err("read-only")
+
+    fn write(&mut self, _path: string, _bytes: &List[u8]) -> Result[void, string]:
+        .Err("read-only")
+
+    fn write_program(&mut self, _path: string) -> Result[void, string]:
+        .Err("read-only")
+
+    fn read(&mut self, _path: string) -> Result[List[u8], string]:
+        .Err("read-only")
+
+    fn read_program(&mut self, _path: string) -> Result[Hash128, string]:
+        .Err("read-only")
+
+    fn list(&mut self, _path: string) -> Result[List[string], string]:
+        .Err("read-only")
+
+    fn rename(&mut self, _from: string, _to: string) -> Result[void, string]:
+        .Err("read-only")
+
+    fn sync_dir(&mut self, _path: string) -> Result[void, string]:
+        .Err("read-only")
+
+    fn open(&mut self, _path: string) -> Result[(u32, u64), string]:
+        .Err("read-only")
+
+    fn read_at(&mut self, _file: u32, at: u64, most: usize) -> Result[List[u8], string]:
+        start := usize(at)
+        if start >= self.bytes.len():
+            return .Ok([])
+        avail := self.bytes.len() - start
+        len := if most < avail: most else: avail
+        .Ok(self.bytes.slice(start, start + len))
+
+    fn append(&mut self, _file: u32, _bytes: &List[u8]) -> Result[void, string]:
+        .Err("read-only")
+
+    fn cut(&mut self, _file: u32, _len: u64) -> Result[void, string]:
+        .Err("read-only")
+
+    fn lock(&mut self, _path: string) -> Result[u32?, string]:
+        .Err("read-only")
+
+    fn close(&mut self, _number: u32) -> void:
+        pass
+
+## The row count and end of an in-memory journal's bytes, or none when it does
+## not read.
+pub fn tally_bytes(bytes: List[u8], id: Hash128) -> (u64, End?)?:
+    len := u64(bytes.len())
+    machine := box(BytesMachine { bytes })
+    counted(rows_of(machine, 0, len, id)).map(fn(t): (t.rows, t.end))
 
 # What the list shows of a journal.
 struct Tally:
@@ -513,17 +591,21 @@ pub fn list(machine: *mut dyn Machine, root: string) -> Result[List[Listed], Ref
     listed.sort_by_key(fn(run): (run.started_ns, run.id.hi, run.id.lo))
     .Ok(listed)
 
-fn shown(machine: *mut dyn Machine, dir: string, id: Hash128) -> Result[Listed, Refused]:
-    value := json_of(machine.read(join(dir, "run.json")).map_err(io)?)
+## Classifies one run directory from its `run.json` bytes, tallied journal
+## `(rows, end)`, and lock state (`Ok(())` if unlocked, `Err(pid)` if held).
+pub fn classify(
+    id: Hash128,
+    run_json: List[u8],
+    journal: (u64, End?)?,
+    locked: Result[void, u32?],
+) -> Listed:
+    value := json_of(run_json)
     pins := value.as_ref().and_then(pinned).filter(fn(pins): pins.id == id)
-    journal := tally(machine, dir, id)?
-    rows := journal.as_ref().map(fn(t): t.rows).unwrap_or(0)
-    end := journal.as_ref().and_then(fn(t): t.end.clone())
-    status := (match lock(machine, dir):
-        .Err(.Locked(pid)) => Status.Running(pid)
-        .Err(why) => return .Err(why)
-        .Ok(held) =>
-            machine.close(held)
+    rows := journal.as_ref().map(fn(t): t._0).unwrap_or(0)
+    end := journal.as_ref().and_then(fn(t): t._1.clone())
+    status := (match locked:
+        .Err(pid) => Status.Running(pid)
+        .Ok(()) =>
             if value.as_ref().is_some_and(is_cancelled):
                 .Cancelled
             else if end.is_some():
@@ -537,15 +619,25 @@ fn shown(machine: *mut dyn Machine, dir: string, id: Hash128) -> Result[Listed, 
                             .Ok(_) if journal.is_none() => .Corrupt("the journal does not read")
                             .Ok(_) => .Stopped
     )
-    .Ok(
-        Listed {
-            id,
-            program: pins.as_ref().map(fn(pins): pins.config.program).unwrap_or(""),
-            started_ns: pins.as_ref().map(fn(pins): pins.config.origin_ns).unwrap_or(0),
-            rows,
-            status,
-        }
+    Listed {
+        id,
+        program: pins.as_ref().map(fn(pins): pins.config.program).unwrap_or(""),
+        started_ns: pins.as_ref().map(fn(pins): pins.config.origin_ns).unwrap_or(0),
+        rows,
+        status,
+    }
+
+fn shown(machine: *mut dyn Machine, dir: string, id: Hash128) -> Result[Listed, Refused]:
+    run_json := machine.read(join(dir, "run.json")).map_err(io)?
+    journal := tally(machine, dir, id)?.map(fn(t): (t.rows, t.end))
+    let locked: Result[void, u32?] = (match lock(machine, dir):
+        .Err(.Locked(pid)) => .Err(pid)
+        .Err(why) => return .Err(why)
+        .Ok(held) =>
+            machine.close(held)
+            .Ok(())
     )
+    .Ok(classify(id, run_json, journal, locked))
 
 tests:
     use pkg.durable.engine.{Call, Part}

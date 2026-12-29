@@ -331,7 +331,7 @@ fn a_registered_provider_is_called_and_its_result_reaches_the_guest() {
 
 #[test]
 fn a_package_call_outside_a_step_is_journaled_like_a_std_call() {
-    use hd_stages::durable::Kind;
+    use super::journaled::Kind;
     let contract = server(sdk());
     let wasm = module(
         &contract,

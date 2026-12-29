@@ -207,9 +207,6 @@ pub(crate) fn answer(job: &[u8], desk: &Desk) -> Result<Vec<u8>, String> {
             out.bytes
         }),
         "exec" => run::exec(&mut r),
-        "runs" => durable::list(&mut r),
-        "cancel" => durable::cancel(&mut r),
-        "pinned" => durable::pinned(&mut r),
         "resume" => durable::resume(&mut r),
         kind => Err(format!("the compiler has no job `{kind}`")),
     };
