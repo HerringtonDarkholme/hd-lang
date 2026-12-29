@@ -5,22 +5,15 @@
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 4 funcref))
   (func $is_user (param $value.0 i32) (param $value.1 i32) (result i32)
     ;; 18 |     value.runtime_type() == TypeId::of::[User]()
-    local.get $value.0
-    local.get $value.1
-    i32.load $heap
-    call_indirect $table0 (param i32) (result i32)
+    call $rt:type_info
     call $rt:type_info
     i32.eq
   )
   (func $user_name (param $value.0 i32) (param $value.1 i32) (result i32 i32) (local $t0 i32)
     ;; 13 |     match value.downcast_ref::[User]():
-    local.get $value.0
-    local.get $value.1
-    i32.load $heap
-    call_indirect $table0 (param i32) (result i32)
+    call $rt:type_info
     call $rt:type_info
     i32.eq
     if
@@ -64,6 +57,6 @@
     local.get $u.name.1
     i32.store $heap offset=4
     local.get $t0
-    i32.const 264 ;; &vtable[rt:type_id]
+    i32.const 264 ;; &vtable[_]
   )
 )

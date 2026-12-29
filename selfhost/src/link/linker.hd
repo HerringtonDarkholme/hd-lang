@@ -36,7 +36,7 @@ use pkg.link.base.Base
 use pkg.link.data.{Data, no_data}
 use pkg.wasm_opt.constant.VTable
 use pkg.wasm_opt.ends.{Ended, lower_counts}
-use pkg.wasm_opt.ins.{ABSOLUTE, index_of, symbol}
+use pkg.wasm_opt.ins.{ABSOLUTE, NONE, index_of, symbol}
 use pkg.wasm_opt.module.Module
 use pkg.wasm_opt.object.Object
 use pkg.wasm_opt.stored.{Numbering, Numbers, moved}
@@ -353,8 +353,12 @@ impl Linker:
         work.extend(self.retained.clone())
         for k in 0..tables.len():
             if tables[k]:
-                work.extend(self.m.vtables[k].slots.clone())
-                work.extend(self.m.vtables[k].drives.clone())
+                for id in &self.m.vtables[k].slots:
+                    if *id != NONE:
+                        work.push(*id)
+                for id in &self.m.vtables[k].drives:
+                    if *id != NONE:
+                        work.push(*id)
         while true:
             let .Some(id) = work.pop() else:
                 break
@@ -391,8 +395,12 @@ impl Linker:
             .VTable(k) =>
                 if !tables[k]:
                     tables[k] = true
-                    work.extend(self.m.vtables[k].slots.clone())
-                    work.extend(self.m.vtables[k].drives.clone())
+                    for id in &self.m.vtables[k].slots:
+                        if *id != NONE:
+                            work.push(*id)
+                    for id in &self.m.vtables[k].drives:
+                        if *id != NONE:
+                            work.push(*id)
                 return
             _ =>
                 match symbol(i):

@@ -701,48 +701,17 @@
 )
 == @build: release
 (module
-  (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "stack" (global $stack (mut i32)))
-  (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
-  (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 4 funcref))
   (func $left (param $x.0 i32) (param $x.1 i32) (result i32)
     ;; 33 |     x.d()
-    local.get $x.0
-    local.get $x.1
-    i32.load $heap
-    i32.load $heap
-    return_call_indirect $table0 (param i32) (result i32)
+    i32.const 1
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $boxed.0 i32) (local $mutable.0 i32)
-    ;; (no span)
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 8
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 8
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    i32.const 8
-    i32.add
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $boxed.0 i32) (local $mutable.0 i32)
     ;; 42 |     println(read(&S {}))
-    i32.const 420 ;; &vtable[]
-    call $read
+    i32.const 5
     local.get $provider0
     local.get $provider0.vtable
     call $"println[i32]"
@@ -801,10 +770,6 @@
     ;; (no span)
     local.get $provider0
     local.get $provider0.vtable
-    local.get $t0
-    i32.const 8
-    i32.add
-    global.set $stack
     return_call $"println[i32]"
   )
   (func $"impl Tail for S.t" (param $self i32) (result i32)
@@ -813,44 +778,11 @@
   )
   (func $read (param $x.0 i32) (param $x.1 i32) (result i32)
     ;; 39 |     x.d() + x.t() + left(x) + right(x)
-    local.get $x.0
-    local.get $x.1
-    i32.load $heap
-    i32.load $heap
-    i32.load $heap
-    call_indirect $table0 (param i32) (result i32)
-    local.get $x.0
-    local.get $x.1
-    i32.load $heap offset=8
-    i32.load $heap
-    call_indirect $table0 (param i32) (result i32)
-    i32.add
-    local.get $x.0
-    local.get $x.1
-    i32.load $heap
-    i32.load $heap
-    i32.load $heap
-    call_indirect $table0 (param i32) (result i32)
-    i32.add
-    local.get $x.0
-    local.get $x.1
-    i32.load $heap offset=4
-    i32.load $heap
-    i32.load $heap
-    call_indirect $table0 (param i32) (result i32)
-    i32.add
+    i32.const 5
   )
   (func $"impl Base for S.d" (param $self i32) (result i32)
     ;; 20 |         1
     i32.const 1
-  )
-  (func $right (param $x.0 i32) (param $x.1 i32) (result i32)
-    ;; 36 |     x.d()
-    local.get $x.0
-    local.get $x.1
-    i32.load $heap
-    i32.load $heap
-    return_call_indirect $table0 (param i32) (result i32)
   )
 )
 == @build: release checked
@@ -864,14 +796,11 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 4 funcref))
   (func $left (param $x.0 i32) (param $x.1 i32) (result i32)
     ;; 33 |     x.d()
     local.get $x.0
-    local.get $x.1
-    i32.load $heap
-    i32.load $heap
-    return_call_indirect $table0 (param i32) (result i32)
+    drop
+    i32.const 1
   )
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $boxed.0 i32) (local $mutable.0 i32)
     ;; (no span)
@@ -973,16 +902,11 @@
   (func $read (param $x.0 i32) (param $x.1 i32) (result i32)
     ;; 39 |     x.d() + x.t() + left(x) + right(x)
     local.get $x.0
-    local.get $x.1
-    i32.load $heap
-    i32.load $heap
-    i32.load $heap
-    call_indirect $table0 (param i32) (result i32)
+    drop
+    i32.const 1
     local.get $x.0
-    local.get $x.1
-    i32.load $heap offset=8
-    i32.load $heap
-    call_indirect $table0 (param i32) (result i32)
+    drop
+    i32.const 2
     i32.add
     local.get $x.0
     local.get $x.1
@@ -992,19 +916,11 @@
     local.get $x.0
     local.get $x.1
     i32.load $heap offset=4
-    call $right
+    call $left
     i32.add
   )
   (func $"impl Base for S.d" (param $self i32) (result i32)
     ;; 20 |         1
     i32.const 1
-  )
-  (func $right (param $x.0 i32) (param $x.1 i32) (result i32)
-    ;; 36 |     x.d()
-    local.get $x.0
-    local.get $x.1
-    i32.load $heap
-    i32.load $heap
-    return_call_indirect $table0 (param i32) (result i32)
   )
 )

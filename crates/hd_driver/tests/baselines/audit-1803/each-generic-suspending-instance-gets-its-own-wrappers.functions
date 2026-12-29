@@ -44,7 +44,6 @@ app/main/main#0
 app/main/main#0
 app/main/main#0
 app/main/main#0
-rt:hd:Console/write_sync
 rt:dyn_trap
 rt:hd:Clock/sleep.drive
 rt:release_ref

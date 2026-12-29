@@ -154,7 +154,6 @@ std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
 app/main/main#0
 rt:type_id#0
 rt:type_id#1
-rt:hd:Console/write_sync
 rt:release_ref
 rt:panic#0
 rt:release_known

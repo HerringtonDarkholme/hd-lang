@@ -1,0 +1,27 @@
+# @dump: wat
+# @build: release
+# When two concrete types coerce to the same dyn trait family, the slot stays
+# an indirect call through the vtable even in release builds.
+trait Op:
+    fn apply(&self, x: i64) -> i64
+
+struct Add:
+    n: i64
+
+struct Mul:
+    n: i64
+
+impl Op for Add:
+    fn apply(&self, x: i64) -> i64:
+        x + self.n
+
+impl Op for Mul:
+    fn apply(&self, x: i64) -> i64:
+        x * self.n
+
+fn run(op: &dyn Op, x: i64) -> i64:
+    op.apply(x)
+    #^^^^^^^^^^
+
+fn both(a: &Add, m: &Mul, x: i64) -> i64:
+    run(a, x) + run(m, x)

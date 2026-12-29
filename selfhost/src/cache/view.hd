@@ -231,6 +231,21 @@ impl Reader:
                     self.window.close!(self.places.segment(shard, segment.id))
             .None => pass
 
+    ## Forgets every shard's view and vanished-pack notes: this command
+    ## published entries since.
+    pub fn forget_all!(*mut self) -> void:
+        for shard in 0..SHARDS:
+            self.forget!(shard)
+        self.lost = Set::new()
+
+    ## Notes that `pack` vanished from `shard` and forgets `shard`'s view once
+    ## per vanished pack so the caller can re-locate the entry.
+    pub fn lose!(*mut self, shard: usize, pack: Hash128) -> bool:
+        if !self.lost.insert((shard, pack)):
+            return false
+        self.forget!(shard)
+        true
+
     ## Closes a segment that is about to go.
     pub fn close_segment!(*mut self, shard: usize, view: *mut View, id: Hash128) -> void:
         _ := view.buckets.remove(&id)

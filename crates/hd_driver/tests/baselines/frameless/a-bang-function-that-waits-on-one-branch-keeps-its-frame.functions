@@ -150,7 +150,6 @@ std/rt.cycle/visit#0
 std/rt.cycle/collect#0
 std/rt.cycle/due#0
 std/rt.alloc/take#0
-rt:hd:Console/write_sync
 rt:dyn_trap
 rt:hd:Clock/sleep.drive
 rt:release_ref

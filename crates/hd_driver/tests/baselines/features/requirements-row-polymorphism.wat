@@ -5,7 +5,6 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 4 funcref))
   (func $closure (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32)
     ;; 29 |     with_tag(s, fn() -> usize $ Tag: $.use(Tag).name().len())
     i32.const 8
@@ -18,8 +17,7 @@
     local.get $s.1
     i32.store $heap offset=4
     local.get $t0
-    i32.const 1
-    call_indirect $table0 (param i32) (result i32 i32)
+    call $"impl Tag for Named.name"
     local.set $s.0
     local.tee $s.1
     global.get $heap_floor
@@ -49,8 +47,7 @@
     local.get $s.1
     i32.store $heap offset=4
     local.get $t0
-    i32.const 1
-    call_indirect $table0 (param i32) (result i32 i32)
+    call $"impl Tag for Named.name"
     local.set $s.0
     local.tee $s.1
     global.get $heap_floor
@@ -71,9 +68,7 @@
   (func $read_tag (param $provider0 i32) (param $provider0.vtable i32) (result i32)
     ;; 19 |     $.use(Tag).name().len()
     local.get $provider0
-    local.get $provider0.vtable
-    i32.load $heap
-    call_indirect $table0 (param i32) (result i32 i32)
+    call $"impl Tag for Named.name"
     local.set $provider0
     local.tee $provider0.vtable
     global.get $heap_floor

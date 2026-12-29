@@ -25,11 +25,19 @@ let PROGRAMS: List[(string, bool)] = [
     ("stored", true),
 ]
 
-# Holds the module of the program `name` to whether it `keeps` the cold value.
-fn holds(wasm: &List[u8], name: string, keeps: bool) -> void:
+# Holds the module of the program `name` to whether it `keeps` the cold value. An
+# `optimized` one calls the one host's method by name, or has it inline: then its
+# table has neither slot, and the functions of the wait are left.
+fn holds(wasm: &List[u8], name: string, keeps: bool, optimized: bool) -> void:
     table := tabled(wasm)
-    slots := [for (function, name) in named_functions(wasm) if table.contains(&function) => name]
-    assert_equal(slots.contains(&"rt:hd:Clock/sleep"), keeps, "$name: ${debug(&slots)}")
+    named := named_functions(wasm)
+    slots := [for (function, name) in &named if table.contains(&function) => name.clone()]
+    cold := slots.contains(&"rt:hd:Clock/sleep")
+    if optimized:
+        assert(keeps || !cold, "$name: ${debug(&slots)}")
+        assert(named.any(fn(f): f._1.starts_with("rt:hd:Clock/sleep")), "$name: ${debug(&named)}")
+        return
+    assert_equal(cold, keeps, "$name: ${debug(&slots)}")
     if !keeps:
         drives := fn(slot: &string):
             *slot == "rt:hd:Clock/sleep.drive" || *slot == "rt:hd:Clock/sleep.block_drive"
@@ -61,6 +69,7 @@ it("keeps the cold slot of a host's method only where a program needs it", timeo
                     &given.at.bytes!("build/$folder/$name.wasm"),
                     "$name, $engine, $folder",
                     keeps,
+                    folder == "release",
                 )
         # A test program is checked, and optimized here: no build of an executable is
         # both.
@@ -68,4 +77,9 @@ it("keeps the cold slot of a host's method only where a program needs it", timeo
             seen := Kept::after!(given.at.cache)
             ran := given.at.hd!(["test", "--release", "--engine", engine, "tests/$name.hd"])
             exits(&ran, 0)
-            holds(&given.linked!(seen, "/\$tests.$name/")[0], "$name, $engine, checked", keeps)
+            holds(
+                &given.linked!(seen, "/\$tests.$name/")[0],
+                "$name, $engine, checked",
+                keeps,
+                true,
+            )

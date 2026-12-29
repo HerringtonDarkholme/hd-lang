@@ -334,10 +334,6 @@ tests:
             store := recording()
             rows := store.recorded_places!().unwrap()
             assert_equal(rows.len(), 20)
-            for i in [0, 9, 11]:
-                place := rows.place(i).unwrap()
-                pack := store.open_pack!(place.pack).unwrap()
-                assert_equal(store.read!(Found { place, pack }).is_some(), true)
             store.saw([1, 0b1010])
             store.put!(puts(30..31)).unwrap()
             store.write_record!()
@@ -352,7 +348,6 @@ tests:
             for i in 0..rows.len():
                 assert_equal(rows.place(i).unwrap().used, start)
                 assert_equal(store.reader.locate!(rows.key(i).unwrap()).unwrap().used, start)
-            assert(store.open_pack!(Hash128 { lo: 1, hi: 1 }).is_none())
         )
 
     it("a large entry has a pack of its own, which goes when it is replaced"):

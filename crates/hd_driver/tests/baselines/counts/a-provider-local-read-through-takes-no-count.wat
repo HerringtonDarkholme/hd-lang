@@ -8,8 +8,7 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 3 funcref))
-  (func $go (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $sink.0 i32) (local $t4 i32)
+  (func $go (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $sink.0 i32) (local $t3 i32)
     ;; 28 |     first := box(Count { n: 0 })
     i32.const 4
     i32.const 0
@@ -38,18 +37,20 @@
       end
     end
     local.get $t2
-    local.tee $t3
     ;; 31 |         line("ab")
     local.tee $sink.0
-    i32.const 408 ;; &"ab"
+    local.tee $t3
+    local.get $t3
+    i32.load $heap
     i32.const 2
-    i32.const 0
-    call_indirect $table0 (param i32 i32 i32)
+    i32.add
+    i32.store $heap
     local.get $sink.0
-    i32.const 410 ;; &"!"
+    local.get $sink.0
+    i32.load $heap
     i32.const 1
-    i32.const 0
-    call_indirect $table0 (param i32 i32 i32)
+    i32.add
+    i32.store $heap
     ;; 32 |         swapped("c", second)
     local.get $t1
     i32.const 4
@@ -69,13 +70,15 @@
     i32.add
     i32.store $heap
     i32.const 2097152
-    local.set $t4
+    local.set $t3
     i32.const 411 ;; &"c"
     i32.const 1
     local.get $t1
-    i32.const 404 ;; &vtable[impl Sink for Count.put]
-    local.get $t3
-    i32.const 404 ;; &vtable[impl Sink for Count.put]
+    i32.const 404 ;; &vtable[_]
+    ;; 30 |     $.with(Sink = first):
+    local.get $t2
+    ;; 32 |         swapped("c", second)
+    i32.const 404 ;; &vtable[_]
     call $swapped
     local.get $sink.0
     if
@@ -86,7 +89,7 @@
       i32.sub
       i32.store $heap
       i32.const 0
-      local.set $t4
+      local.set $t3
     end
     ;; 30 |     $.with(Sink = first):
     local.get $t2
@@ -115,7 +118,7 @@
     i32.load $heap
     i32.const 2097152
     i32.and
-    local.get $t4
+    local.get $t3
     i32.const 2097152
     i32.and
     i32.ne
@@ -162,41 +165,37 @@
   (func $swapped (param $text.0 i32) (param $text.1 i32) (param $other.0 i32) (param $other.1 i32) (param $provider0 i32) (param $provider0.vtable i32)
     ;; 22 |     let mut sink: &mut dyn Sink = $.use(Sink)
     local.get $provider0
-    ;; 23 |     sink.put(text)
-    local.get $text.0
-    local.get $text.1
-    ;; 22 |     let mut sink: &mut dyn Sink = $.use(Sink)
-    local.get $provider0.vtable
+    local.get $provider0
     ;; 23 |     sink.put(text)
     i32.load $heap
-    call_indirect $table0 (param i32 i32 i32)
+    local.get $text.1
+    i32.add
+    i32.store $heap
     ;; 24 |     sink = other
     local.get $other.0
-    ;; 25 |     sink.put("!")
-    i32.const 410 ;; &"!"
-    i32.const 1
-    ;; 24 |     sink = other
-    local.get $other.1
+    local.get $other.0
     ;; 25 |     sink.put("!")
     i32.load $heap
-    call_indirect $table0 (param i32 i32 i32)
+    i32.const 1
+    i32.add
+    i32.store $heap
   )
   (func $line (param $text.0 i32) (param $text.1 i32) (param $provider0 i32) (param $provider0.vtable i32)
     ;; 17 |     let sink: &mut dyn Sink = $.use(Sink)
     local.get $provider0
+    local.get $provider0
     ;; 18 |     sink.put(text)
-    local.get $text.0
-    local.get $text.1
-    local.get $provider0.vtable
     i32.load $heap
-    call_indirect $table0 (param i32 i32 i32)
+    local.get $text.1
+    i32.add
+    i32.store $heap
     ;; 17 |     let sink: &mut dyn Sink = $.use(Sink)
     local.get $provider0
+    local.get $provider0
     ;; 19 |     sink.put("!")
-    i32.const 410 ;; &"!"
-    i32.const 1
-    local.get $provider0.vtable
     i32.load $heap
-    call_indirect $table0 (param i32 i32 i32)
+    i32.const 1
+    i32.add
+    i32.store $heap
   )
 )

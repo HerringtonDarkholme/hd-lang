@@ -65,7 +65,6 @@ std/rt.alloc/take#0
 app/main/main#0
 rt:dyn_trap
 rt:drive
-rt:hd:Console/write_sync
 rt:panic#0
 rt:release_known
 rt:panic#1
@@ -84,7 +83,6 @@ rt:dec#3
 rt:panic#5
 rt:panic_with
 rt:panic#6
-rt:dyn_slot
 rt:release_drain
 rt:new
 rt:panic#7

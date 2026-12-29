@@ -318,8 +318,12 @@ pub fn write(
             let mut held: List[u32] = [for (_, id) in &l.exports => id]
             for k in 0..l.m.vtables.len():
                 if objects_named[k]:
-                    held.extend(l.m.vtables[k].slots.clone())
-                    held.extend(l.m.vtables[k].drives.clone())
+                    for id in &l.m.vtables[k].slots:
+                        if *id != NONE:
+                            held.push(*id)
+                    for id in &l.m.vtables[k].drives:
+                        if *id != NONE:
+                            held.push(*id)
             for id in held:
                 match &l.m.names[id]:
                     .Import(_) if !named[id] =>
@@ -377,7 +381,8 @@ pub fn write(
             if objects_named[k]:
                 for of in [&l.m.vtables[k].slots, &l.m.vtables[k].drives]:
                     for s in of:
-                        _ := w.slot_of(*s)
+                        if *s != NONE:
+                            _ := w.slot_of(*s)
         for id in &defined:
             for r in &objects[*id].relocs:
                 match r.ins:
@@ -578,7 +583,8 @@ fn tables_of(l: &Linker) -> Rows:
     for v in &l.m.vtables:
         for ids in [&v.slots, &v.drives]:
             for id in ids:
-                out.words.push(slot_node(*id))
+                if *id != NONE:
+                    out.words.push(slot_node(*id))
         out.close()
     out
 
@@ -676,8 +682,12 @@ fn missing(
     let mut wanted: List[u32] = [for (_, id) in &l.exports => id]
     for k in 0..live.len():
         if live[k]:
-            wanted.extend(l.m.vtables[k].slots.clone())
-            wanted.extend(l.m.vtables[k].drives.clone())
+            for id in &l.m.vtables[k].slots:
+                if *id != NONE:
+                    wanted.push(*id)
+            for id in &l.m.vtables[k].drives:
+                if *id != NONE:
+                    wanted.push(*id)
     let mut lost = wanted.find(fn(id): w.index[*id] == NONE)
     for id in order:
         for r in &objects[*id].relocs:
@@ -712,7 +722,7 @@ fn spread_out(l: &Linker, w: &mut Writer, live: &List[bool]) -> Layout:
         of.u32(u32(v.slots.len()))
         for ids in [&v.slots, &v.drives]:
             for id in ids:
-                of.u64(key_of(&l.m.names[*id]))
+                of.u64(if *id == NONE: 0 else: key_of(&l.m.names[*id]))
         for p in &v.parents:
             of.u64(keys.get(usize(*p)).unwrap_or(0))
         keys.push(xxh3_128(&of.bytes).lo)
@@ -784,14 +794,14 @@ fn fill_tables(
         v := &l.m.vtables[k]
         let word = w.vtable[k] - STATIC_BASE
         for s in &v.slots:
-            layout.write(word, w.slot_of(*s))
+            layout.write(word, if *s == NONE: 0 else: w.slot_of(*s))
             word += 4
         for p in &v.parents:
             layout.write(word, w.vtable[*p])
             words.push(word)
             word += 4
         for s in &v.drives:
-            layout.write(word, w.slot_of(*s))
+            layout.write(word, if *s == NONE: 0 else: w.slot_of(*s))
             word += 4
 
 # The static addresses that the functions name.
