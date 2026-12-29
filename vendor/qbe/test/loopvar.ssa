@@ -1,0 +1,40 @@
+# the next value of a loop variable, read after the loop as the index of
+# an address
+export
+function w $next(l %p, w %n, w %x) {
+@start
+	%a0 =l add %p, 4
+	storew %x, %a0
+@loop
+	%i =w phi @start 0, @go %i1
+	%i1 =w add %i, 1
+	%o =l extuw %i
+	%o4 =l mul %o, 4
+	%q =l add %p, %o4
+	%v =w loadw %q
+	%c =w ceqw %v, %n
+	jnz %c, @found, @go
+@go
+	jmp @loop
+@found
+	%d =l extuw %i1
+	%d4 =l mul %d, 4
+	%r =l add %p, %d4
+	%w =w loadw %r
+	%s =w add %w, %i
+	ret %s
+}
+
+# >>> driver
+# #include <stdio.h>
+# extern int next(int *, int, int);
+# int main() {
+# 	int a[] = {7, 0, 9, 40, 5};
+# 	printf("%d\n", next(a, 9, 8));
+# 	return 0;
+# }
+# <<<
+
+# >>> output
+# 42
+# <<<
