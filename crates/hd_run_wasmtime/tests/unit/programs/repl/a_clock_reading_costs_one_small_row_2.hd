@@ -1,2 +1,0 @@
-fn mono() -> Instant $ Clock:
-    $.use(Clock).monotonic()

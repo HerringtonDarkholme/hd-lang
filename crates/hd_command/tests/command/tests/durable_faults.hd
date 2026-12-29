@@ -163,6 +163,25 @@ it("charges a ledger once whatever row a crash cut the run after", timeout=10min
                 if reached == 0:
                     rename!(aside, ledger).unwrap()
 
+# `cli.resume.resend.file`: a ledger that something else wrote to since the
+# append was on its way, or put another file in the place of, settles nothing:
+# the append fails, names its file and writes nothing.
+it("fails an append whose file another program changed", timeout=5minutes):
+    run := finished!("ledger", [])
+    ledger := run.at.root.join("ledger")
+    # The calls are an append, a sleep and an append.
+    calls := [for (i, row) in run.rows.iter().enumerate() if row.kind == CALL => i]
+    for (found, replaced) in [("charge\nother\n", false), ("charge\n", true)]:
+        run.cut!(calls[2] + 1)
+        if replaced:
+            # The old file stays, so the new one can't have its identity.
+            rename!(ledger, run.at.root.join("old")).unwrap()
+        run.at.write!([("ledger", found)])
+        ran := run.resume!([])
+        assert(ran.status != 0, ran.stdout)
+        assert(ran.stderr.contains("ledger changed while the durable run was stopped"), ran.stderr)
+        assert_equal(run.at.read!("ledger"), found)
+
 # `cli.resume.resend`: calls that overlapped, and one that was aborted. Each
 # ends once, by its result or its abort, in the record that a resume leaves.
 it("resumes overlapping calls and an abort once each", timeout=10minutes):
