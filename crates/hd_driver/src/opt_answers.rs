@@ -111,7 +111,7 @@ impl Env<'_> {
             "start" => self.rows(w, |rows| self.start(rows)),
             // The stored declarations of a module or a unit, by number.
             "section" => w.blob(self.p.items.section(r.u32())?),
-            "docs" => self.item_docs(t.def(r.u32())?, w),
+            "docs" => w.blob(self.p.items.docs(r.u32())?),
             "guards" => {
                 let guards = self.returns_guard(t.def(r.u32())?, &mut w.reads);
                 w.u8(u8::from(guards));
@@ -141,7 +141,12 @@ impl Env<'_> {
     /// items of many bodies at once, and each body reads its own alone.
     /// `None`, before the answer names a type, for a question that does not
     /// read.
-    pub(super) fn items_answer(&self, bytes: &[u8], told: &mut Told) -> Option<Vec<u8>> {
+    pub(super) fn items_answer(
+        &self,
+        kind: &str,
+        bytes: &[u8],
+        told: &mut Told,
+    ) -> Option<Vec<u8>> {
         let r = &mut Reader::new(bytes);
         let t = self.run.tables(r)?;
         let defs = (0..r.count()).map(|_| t.def(r.u32()));
@@ -154,7 +159,10 @@ impl Env<'_> {
         for def in defs {
             let mut reads = Reads::default();
             let mut item = Writer::default();
-            self.raw_item(def, &mut item, &mut reads)?;
+            match kind {
+                "item" => self.raw_item(def, &mut item)?,
+                _ => self.untyped_item(def, &mut item, &mut reads)?,
+            }
             out.blob(reads.rows());
             out.bytes.extend(item.bytes);
         }
@@ -162,39 +170,33 @@ impl Env<'_> {
         Some(w.stated())
     }
 
-    /// One item: a byte of what no declaration says, then the number of the
-    /// section that holds its declaration, and for want of a signature the
-    /// bytes of its body, whose types say what it takes and gives.
-    fn raw_item(&self, def: DefId, w: &mut Writer, reads: &mut Reads) -> Option<()> {
-        let item = self.p.items.get(def);
-        let unsigned = item.is_none_or(|row| !row.has_sig());
-        let body = unsigned.then(|| self.run.lazy_body(self.p, def)).flatten();
-        let code = body.and_then(|body| Some((body, body.code()?.1)));
+    /// One item (`pkg.program.items.read_raws`): a byte of what no declaration
+    /// says, then the number of its module's section.
+    fn raw_item(&self, def: DefId, w: &mut Writer) -> Option<()> {
+        let section = self.p.items.module_section(def);
         let held = self.run.scenario_hold_target();
-        w.u8(u8::try_from(flags(&[
-            item.is_some(),
-            self.has_body(def),
-            unsigned && self.init_suspends(def),
-            code.is_some(),
-            held.is_some_and(|(held, _)| held == def),
-        ]))
-        .ok()?);
-        if item.is_some() {
-            w.u32(self.p.items.section_of(def)?);
+        let held = held.is_some_and(|(held, _)| held == def);
+        let bits = [section.is_some(), self.has_body(def), false, false, held];
+        w.u8(u8::try_from(flags(&bits)).ok()?);
+        if let Some(number) = section {
+            w.u32(number);
         }
+        Some(())
+    }
+
+    /// One item with no signature: whether it is an init that suspends, and its
+    /// body, whose types say what it takes and gives.
+    fn untyped_item(&self, def: DefId, w: &mut Writer, reads: &mut Reads) -> Option<()> {
+        let body = self.run.lazy_body(self.p, def);
+        let code = body.and_then(|body| Some((body, body.code()?.1)));
+        let bits = [false, false, self.init_suspends(def), code.is_some()];
+        w.u8(u8::try_from(flags(&bits)).ok()?);
         if let Some((body, bytes)) = code {
             self.read_body(def, reads);
             self.run.count_read(body);
             w.blob(bytes);
         }
         Some(())
-    }
-
-    /// The documentation of `def` and its members
-    /// (`pkg.program.build.Build.record`): a count, then each one's path and
-    /// its text.
-    fn item_docs(&self, def: DefId, w: &mut Message<'_>) {
-        w.bytes.extend_from_slice(self.p.items.docs(def));
     }
 
     /// What the stages found of the instances' effects, which one stage

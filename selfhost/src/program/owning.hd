@@ -328,7 +328,10 @@ impl Owning:
         wanted := [for n in nodes if !settled.contains_key(&n) && !callees.contains_key(&n) => n]
         if wanted.is_empty():
             return
-        let .Some(mut r) = build.ask_of("own_summaries", &wanted, &[]) else:
+        # What the construction of a suspension writes is not what its poll does.
+        build.declare(&[for (def, _) in &wanted => def])
+        waits := [for (def, _) in &wanted => if build.item(def).suspends(): 1 else: 0]
+        let .Some(mut r) = build.ask_of("own_summaries", &wanted, &waits) else:
             build.decline("type arguments with no wire form")
             return
         for node in wanted:

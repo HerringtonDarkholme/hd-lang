@@ -14,7 +14,7 @@ use hd_base::wire::Reader;
 use hd_base::{Hash128, HashMap, NotImplemented, SliceSort as _, StableHasher, Stage, StageResult};
 use hd_cache::EntryKind;
 
-use super::{Env, ItemSource};
+use super::Env;
 
 /// The deep hash of each of the program's non-std declarations.
 #[derive(Default)]
@@ -53,22 +53,13 @@ impl Env<'_> {
     ///
     /// # Errors
     /// The stage failed, a compiler bug.
-    pub(super) fn declared<'s>(
-        &self,
-        sources: impl Iterator<Item = &'s ItemSource>,
-    ) -> StageResult<Decls> {
-        let sources: Vec<(bool, &[u8])> = sources
-            .map(|source| {
-                let replaces = matches!(source, ItemSource::Check(_));
-                (replaces, source.items().stored())
-            })
-            .collect();
+    pub(super) fn declared(&self, sources: &[(bool, &[u8])]) -> StageResult<Decls> {
         if sources.is_empty() {
             return Ok(Decls::default());
         }
         let mut key = StableHasher::new("program-declarations-v1");
         key.len(sources.len());
-        for (replaces, items) in &sources {
+        for (replaces, items) in sources {
             key.u8(u8::from(*replaces));
             key.hash(hd_base::hash128(items));
         }
@@ -82,7 +73,7 @@ impl Env<'_> {
             }
             Err(owed) => Some(owed),
         };
-        let parts = divided(&sources, crate::sched::task_threads());
+        let parts = divided(sources, crate::sched::task_threads());
         let read = crate::sched::par_map(&parts, |part| self.fingerprints(part));
         let read = read.into_iter().collect::<StageResult<Vec<_>>>()?;
         let (rows, made) = self.deep_hashes(&read)?;

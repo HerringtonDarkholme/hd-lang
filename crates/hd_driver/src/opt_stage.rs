@@ -475,7 +475,7 @@ impl Env<'_> {
         }
         let made = match asked.kind {
             "own_summaries" => self.summaries_answer(asked.bytes, told),
-            "item" => self.items_answer(asked.bytes, told),
+            "item" | "untyped" => self.items_answer(asked.kind, asked.bytes, told),
             _ => self.opt_answer(asked, told),
         };
         // One with no words does not read, which the stage says.

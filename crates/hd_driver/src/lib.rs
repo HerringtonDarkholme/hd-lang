@@ -731,198 +731,141 @@ struct ProgramTables {
     decls: OnceLock<unit_decls::Decls>,
 }
 
-/// The declarations of one program, by their sections' indexes. Declaration IDs share the run's path table, so holes
-/// include module paths and declarations outside this program.
-#[derive(Default)]
+/// The declarations of one program, in the sections that hold them: that of
+/// each checked module, and the interface of each unit with a module that has
+/// none, or that waits ([`Section::waits`]). A checked module's section has all
+/// that its unit's interface says of it. A program reaches a small part of its
+/// modules, so a section is indexed when something first asks for a declaration
+/// of it. Precedent: rustc decodes a crate's metadata item by item, as asked.
 struct ProgramItems {
-    sources: Vec<ItemSource>,
-    /// The source of each checked module, and of each unit's interface.
-    checked: HashMap<usize, u32>,
-    interfaces: HashMap<usize, u32>,
-    /// By declaration: its source and its position there.
-    slots: Vec<Option<(u32, u32)>>,
-    /// std's modules, whose entries are read on first use.
-    std: StdModules,
-}
-
-/// What reading a module's `check` entry needs of its run.
-struct EntryCx {
     paths: Arc<PathTable>,
     build_profile: BuildProfile,
-}
-
-/// std's modules in this program. A program reaches a small part of std, so a module's
-/// items and bodies are indexed when something first asks for one of them. Every item
-/// and body of a std module has a path under that module, and its impls are in the
-/// unit interface, so a lookup needs only its own module.
-#[derive(Default)]
-struct StdModules {
-    cx: Option<EntryCx>,
-    /// By the module's path node: its position in `modules`.
+    sections: Vec<Section>,
+    /// By a module's path node: the place of its section in `sections`.
     by_node: HashMap<PathId, u32>,
-    /// By the module's number in the run: the same.
-    by_module: HashMap<usize, u32>,
-    modules: Vec<StdModule>,
-    /// By declaration, for the paths known when the tables were built: 0 for not
-    /// looked up yet, 1 for no std module, else 2 plus its position in `modules`.
+    /// The same of each checked module, and of each unit's interface.
+    checked: HashMap<usize, u32>,
+    interfaces: HashMap<usize, u32>,
+    /// By declaration, for the paths known when the table was built: 0 for not
+    /// looked up yet, 1 for no section, else 2 plus its place in `sections`.
     /// Lookups are frequent, and most ask again for a declaration they asked for.
     known: Vec<std::sync::atomic::AtomicU32>,
 }
 
-struct StdModule {
+struct Section {
+    at: CacheSection,
+    /// The documentation of an interface.
+    docs: Option<CacheSection>,
+    /// The checked module whose `check` entry it is in, when the entry waits
+    /// until something asks for it ([`Run::reads_on_first_use`]).
+    waits: Option<usize>,
+    items: OnceLock<(Items, HashMap<DefId, u32>)>,
+    /// The bodies of an entry that waits. [`Bodies`] has the others.
+    bodies: OnceLock<HashMap<Hash128, LazyBody>>,
+}
+
+impl Section {
+    fn new(at: CacheSection, docs: Option<CacheSection>, waits: Option<usize>) -> Self {
+        Self {
+            at,
+            docs,
+            waits,
+            items: OnceLock::new(),
+            bodies: OnceLock::new(),
+        }
+    }
+}
+
+/// The bodies of the `check` entry `entry` of module `m`, by path hash.
+fn indexed(
     m: usize,
-    entry: Arc<[u8]>,
-    read: OnceLock<Option<StdEntry>>,
+    entry: &Arc<[u8]>,
+    profile: BuildProfile,
+) -> Option<impl Iterator<Item = (Hash128, LazyBody)>> {
+    let entry = Arc::clone(entry);
+    Some(
+        (body_index(&entry, profile)?.into_iter()).map(move |(item, at)| {
+            let lazy = LazyBody {
+                wire: Some((m, Arc::clone(&entry), at)),
+                step: None,
+                forms: OnceLock::new(),
+            };
+            (item, lazy)
+        }),
+    )
 }
 
-struct StdEntry {
-    items: Items,
-    positions: HashMap<DefId, u32>,
-    bodies: HashMap<Hash128, LazyBody>,
-}
-
-impl StdModules {
-    /// The entry of the std module that declares `def`, or `None` when no std module
-    /// does. A module whose entry does not decode reads as empty, and `Collect`
-    /// fails when a body it needs is missing.
-    fn entry_of(&self, def: DefId) -> Option<&StdEntry> {
-        let module = &self.modules[self.module_at(def)? as usize];
-        let cx = self.cx.as_ref()?;
-        module
-            .read
-            .get_or_init(|| StdEntry::read(cx, module.m, &module.entry))
-            .as_ref()
+impl ProgramItems {
+    /// The declarations of a section, and the place of each. One that does not
+    /// decode reads as empty, and `Collect` fails when a body it needs is
+    /// missing.
+    fn read<'s>(&self, section: &'s Section) -> &'s (Items, HashMap<DefId, u32>) {
+        section.items.get_or_init(|| {
+            let CacheSection { bytes, range } = section.at.clone();
+            let items = Items::read(&self.paths, bytes, range).unwrap_or_default();
+            let places = (items.rows().iter().enumerate())
+                .map(|(i, row)| (row.def, u32_of(i)))
+                .collect();
+            (items, places)
+        })
     }
 
-    /// The position in `modules` of the std module that declares `def`.
-    fn module_at(&self, def: DefId) -> Option<u32> {
+    /// The number of the section of the module that declares `def`.
+    fn module_section(&self, def: DefId) -> Option<u32> {
         use std::sync::atomic::Ordering::Relaxed;
-        let cx = self.cx.as_ref()?;
         let known = self.known.get(def.raw() as usize);
-        let at = match known.map_or(0, |k| k.load(Relaxed)) {
+        match known.map_or(0, |k| k.load(Relaxed)) {
             0 => {
-                if def.raw() >= cx.paths.len() {
+                if def.raw() >= self.paths.len() {
                     return None;
                 }
-                let node = cx.paths.def_module(PathId::from_raw(def.raw()));
+                let node = self.paths.def_module(PathId::from_raw(def.raw()));
                 let at = self.by_node.get(&node).copied();
                 if let Some(k) = known {
                     k.store(at.map_or(1, |at| at + 2), Relaxed);
                 }
-                at?
+                at
             }
-            1 => return None,
-            at => at - 2,
-        };
-        Some(at)
-    }
-}
-
-impl StdEntry {
-    fn read(cx: &EntryCx, m: usize, entry: &Arc<[u8]>) -> Option<StdEntry> {
-        let names = &cx.paths;
-        let range = item_section(entry)?;
-        let items = Items::read(names, entry.clone(), range)?;
-        let mut bodies = HashMap::default();
-        for (item, at) in body_index(entry, cx.build_profile)? {
-            let lazy = LazyBody {
-                wire: Some((m, entry.clone(), at)),
-                step: None,
-                forms: OnceLock::new(),
-            };
-            bodies.insert(item, lazy);
-        }
-        let positions = (items.rows().iter().enumerate())
-            .map(|(i, row)| (row.def, u32_of(i)))
-            .collect();
-        Some(StdEntry {
-            items,
-            positions,
-            bodies,
-        })
-    }
-}
-
-/// Where a program's items come from.
-enum ItemSource {
-    Check(Box<Items>),
-    Interface(Arc<Items>),
-}
-
-impl ItemSource {
-    fn items(&self) -> &Items {
-        match self {
-            ItemSource::Check(items) => items,
-            ItemSource::Interface(items) => items,
+            1 => None,
+            at => Some(at - 2),
         }
     }
-}
 
-impl ProgramItems {
-    /// The section that declares `def`, and its place there.
-    fn place(&self, def: DefId) -> Option<(&Items, usize)> {
-        if let Some(entry) = self.std.entry_of(def)
-            && let Some(at) = entry.positions.get(&def)
-        {
-            return Some((&entry.items, *at as usize));
-        }
-        let (source, at) = (*self.slots.get(def.raw() as usize)?)?;
-        Some((self.sources[source as usize].items(), at as usize))
+    /// The section that declares `def`, by its number, and its place there.
+    fn place(&self, def: DefId) -> Option<(u32, &Items, usize)> {
+        let number = self.module_section(def)?;
+        let (items, places) = self.read(&self.sections[number as usize]);
+        Some((number, items, *places.get(&def)? as usize))
     }
 
     fn get(&self, def: DefId) -> Option<&Row> {
-        let (items, at) = self.place(def)?;
+        let (_, items, at) = self.place(def)?;
         items.rows().get(at)
     }
 
-    /// The documentation of `def`, as its section has it.
-    fn docs(&self, def: DefId) -> &[u8] {
-        (self.place(def)).map_or(&[0; 4], |(items, at)| items.docs(at))
+    /// The documentation of section `number` (`pkg.resolve.item.read_docs`).
+    fn docs(&self, number: u32) -> Option<&[u8]> {
+        let docs = self.sections.get(number as usize)?.docs.as_ref();
+        Some(docs.map_or(&[0; 4], |docs| docs))
     }
 
-    /// The number of the section that holds the declaration `def`: a source's
-    /// place, or past them its std module's.
+    /// The number of the section that holds the declaration `def`.
     fn section_of(&self, def: DefId) -> Option<u32> {
-        let entry = self.std.entry_of(def);
-        if entry.is_some_and(|entry| entry.positions.contains_key(&def)) {
-            return Some(u32_of(self.sources.len()) + self.std.module_at(def)?);
-        }
-        Some((*self.slots.get(def.raw() as usize)?)?.0)
+        self.place(def).map(|(number, ..)| number)
     }
 
     /// The bytes of section `number`, which the stage decodes
     /// (`pkg.program.build.Build.stored`).
     fn section(&self, number: u32) -> Option<&[u8]> {
-        let at = number as usize;
-        match at.checked_sub(self.sources.len()) {
-            None => Some(self.sources[at].items().stored()),
-            Some(at) => {
-                let entry = &self.std.modules.get(at)?.entry;
-                entry.get(item_section(entry)?)
-            }
-        }
+        Some(&self.sections.get(number as usize)?.at)
     }
 
     /// The numbers of the sections that hold the declarations of unit `id`:
     /// its `modules`', or its interface's where one of them has none.
     fn sections_of(&self, id: UnitId, modules: &[ModuleId]) -> Vec<u32> {
-        let of_std = |m: usize| {
-            let at = self.std.by_module.get(&m)?;
-            Some(u32_of(self.sources.len()) + at)
-        };
-        let of = |m: &ModuleId| {
-            self.checked
-                .get(&m.idx())
-                .copied()
-                .or_else(|| of_std(m.idx()))
-        };
-        (modules.iter().map(of).collect::<Option<Vec<_>>>()).unwrap_or_else(|| {
-            self.interfaces
-                .get(&id.idx())
-                .copied()
-                .into_iter()
-                .collect()
-        })
+        let of = |m: &ModuleId| self.checked.get(&m.idx()).copied();
+        (modules.iter().map(of).collect::<Option<Vec<_>>>())
+            .unwrap_or_else(|| Vec::from_iter(self.interfaces.get(&id.idx()).copied()))
     }
 
     /// Whether section `number` has an implementation that no goal's trait or
@@ -931,55 +874,58 @@ impl ProgramItems {
         (self.section(number)).is_some_and(|section| section.last() == Some(&1))
     }
 
+    /// The sections that no entry waits in, each with its number and the declarations that it
+    /// gives the program: an interface gives none of a module whose own is
+    /// among them.
+    fn listed(&self) -> impl Iterator<Item = (u32, &Section, impl Iterator<Item = &Row>)> {
+        (0..)
+            .zip(&self.sections)
+            .filter(|(_, s)| s.waits.is_none())
+            .map(move |(n, section)| {
+                let rows = self.read(section).0.rows().iter().filter(move |row| {
+                    let own = self.module_section(row.def);
+                    own == Some(n)
+                        || own.is_none_or(|own| self.sections[own as usize].waits.is_some())
+                });
+                (n, section, rows)
+            })
+    }
+
     /// The declarations this program holds, each once.
     fn rows(&self) -> impl Iterator<Item = &Row> {
-        (self.sources.iter().enumerate()).flat_map(move |(s, source)| {
-            let rows = source.items().rows().iter().enumerate();
-            rows.filter(move |(i, row)| {
-                self.slots[row.def.raw() as usize] == Some((u32_of(s), u32_of(*i)))
+        self.listed().flat_map(|(.., rows)| rows)
+    }
+
+    /// The sections of a declaration that this program holds and `ours` takes,
+    /// each with whether it is a checked module's. Each is a unit's or a
+    /// module's, so its declarations are taken or left together.
+    fn declaring(&self, ours: impl Fn(DefId) -> bool) -> Vec<(bool, &[u8])> {
+        (self.listed())
+            .filter_map(|(_, section, mut rows)| {
+                (rows.any(|row| ours(row.def))).then_some((section.docs.is_none(), &*section.at))
             })
-            .map(|(_, row)| row)
-        })
+            .collect()
     }
 
-    /// The sources of a declaration that this program holds and `ours` takes.
-    /// Each is a unit's or a module's, so its declarations are taken or left
-    /// together.
-    fn declaring(&self, ours: impl Fn(DefId) -> bool) -> impl Iterator<Item = &ItemSource> {
-        (self.sources.iter().enumerate()).filter_map(move |(s, source)| {
-            let mut rows = source.items().rows().iter().enumerate();
-            rows.any(|(i, row)| {
-                self.slots[row.def.raw() as usize] == Some((u32_of(s), u32_of(i))) && ours(row.def)
-            })
-            .then_some(source)
-        })
-    }
-
-    /// A checked module's items replace earlier versions of those items.
-    fn add_checked(&mut self, m: usize, items: Items) {
-        self.checked.insert(m, u32_of(self.sources.len()));
-        self.add(ItemSource::Check(Box::new(items)), true);
-    }
-
-    /// A unit interface's items fill gaps without replacing checked declarations.
-    fn add_interface(&mut self, unit: usize, iface: Arc<Items>) {
-        self.interfaces.insert(unit, u32_of(self.sources.len()));
-        self.add(ItemSource::Interface(iface), false);
-    }
-
-    fn add(&mut self, source: ItemSource, replace: bool) {
-        let at = u32_of(self.sources.len());
-        for (i, row) in source.items().rows().iter().enumerate() {
-            assert!(row.def.get().is_some(), "program item has a declaration");
-            let def = row.def.raw() as usize;
-            if self.slots.len() <= def {
-                self.slots.resize(def + 1, None);
-            }
-            if replace || self.slots[def].is_none() {
-                self.slots[def] = Some((at, u32_of(i)));
-            }
+    /// Adds `section`, that of `modules`, and gives its number.
+    fn add(&mut self, section: Section, modules: impl Iterator<Item = PathId>) -> u32 {
+        let number = u32_of(self.sections.len());
+        for node in modules {
+            self.by_node.entry(node).or_insert(number);
         }
-        self.sources.push(source);
+        self.sections.push(section);
+        number
+    }
+
+    /// The body with the path hash `hash` of `def`, in an entry that waits.
+    fn waiting_body(&self, hash: Hash128, def: DefId) -> Option<&LazyBody> {
+        let section = &self.sections[self.module_section(def)? as usize];
+        let m = section.waits?;
+        let read = || {
+            let bodies = indexed(m, &section.at.bytes, self.build_profile);
+            bodies.map_or_default(Iterator::collect)
+        };
+        section.bodies.get_or_init(read).get(&hash)
     }
 }
 
@@ -2563,11 +2509,15 @@ impl Run<'_> {
             return Some(p);
         }
         let names = &self.paths;
-        let mut items = ProgramItems::default();
-        items.std.cx = Some(EntryCx {
+        let mut items = ProgramItems {
             paths: Arc::clone(&self.paths),
             build_profile: self.build_profile,
-        });
+            sections: Vec::new(),
+            by_node: HashMap::default(),
+            checked: HashMap::default(),
+            interfaces: HashMap::default(),
+            known: Vec::new(),
+        };
         let mut bodies: HashMap<Hash128, LazyBody> = HashMap::default();
         for m in 0..self.table.modules.len() {
             let Some(Some(c)) = self.check[m].get() else {
@@ -2581,27 +2531,20 @@ impl Run<'_> {
             }
             // A build takes no rows, so each checked module has its entry.
             let entry = c.entry.as_ref()?;
-            if self.reads_on_first_use(m) {
-                let at = u32_of(items.std.modules.len());
-                items.std.by_node.insert(self.module_node(m), at);
-                items.std.by_module.insert(m, at);
-                items.std.modules.push(StdModule {
-                    m,
-                    entry: Arc::clone(entry),
-                    read: OnceLock::new(),
-                });
+            let at = CacheSection {
+                bytes: Arc::clone(entry),
+                range: item_section(entry)?,
+            };
+            let waits = self.reads_on_first_use(m).then_some(m);
+            let node = std::iter::once(self.module_node(m));
+            let number = items.add(Section::new(at, None, waits), node);
+            items.checked.insert(m, number);
+            if waits.is_some() {
                 continue;
             }
-            let range = item_section(entry)?;
-            items.add_checked(m, Items::read(names, Arc::clone(entry), range)?);
             // An earlier REPL input's bodies yield to this build's.
             let kept = self.is_kept(m);
-            for (item, at) in body_index(entry, self.build_profile)? {
-                let lazy = LazyBody {
-                    wire: Some((m, Arc::clone(entry), at)),
-                    step: None,
-                    forms: OnceLock::new(),
-                };
+            for (item, lazy) in indexed(m, entry, self.build_profile)? {
                 if kept {
                     bodies.entry(item).or_insert(lazy);
                 } else {
@@ -2609,9 +2552,22 @@ impl Run<'_> {
                 }
             }
         }
-        for f in 0..self.table.units.len() {
-            if let Some(i) = self.iface_of(UnitId::from_raw(u32_of(f))) {
-                items.add_interface(f, Arc::clone(i));
+        for (u, unit) in self.table.units.iter().enumerate() {
+            let given = |m: &ModuleId| {
+                let number = items.checked.get(&m.idx());
+                number.is_some_and(|n| items.sections[*n as usize].waits.is_none())
+            };
+            if unit.modules.iter().all(given) {
+                continue;
+            }
+            if let Some(held) = self.held(unit.id) {
+                let [at, _, _, _, _, _, docs, _] = &held.sections[..] else {
+                    return None;
+                };
+                let nodes = unit.modules.iter().map(|m| self.module_node(m.idx()));
+                let section = Section::new(at.clone(), Some(docs.clone()), None);
+                let number = items.add(section, nodes);
+                items.interfaces.insert(u, number);
             }
         }
         // A module cycle's runs that split a module's init: one body per
@@ -2636,7 +2592,7 @@ impl Run<'_> {
                 }
             }
         }
-        items.std.known = (0..self.paths.len())
+        items.known = (0..self.paths.len())
             .map(|_| std::sync::atomic::AtomicU32::new(0))
             .collect();
         let _ = self.program.set(Box::new(ProgramTables {
@@ -3005,10 +2961,9 @@ impl Run<'_> {
         let paths = self.fixture_modules();
         let module_nodes: HashSet<PathId> = paths.iter().map(|m| names.module(m)).collect();
         self.with_env(p, |env| {
-            // Every declaration of the case, by its slot.
-            let declared: Vec<DefId> = (p.items.slots.iter().enumerate())
-                .filter(|(_, slot)| slot.is_some())
-                .map(|(def, _)| DefId::from_raw(u32_of(def)))
+            // Every declaration of the case.
+            let declared: Vec<DefId> = (p.items.rows())
+                .map(|row| row.def)
                 .filter(|def| module_nodes.contains(&names.module_node(*def)))
                 .collect();
             let structs = declared.iter().copied().filter(|def| {
@@ -3044,19 +2999,11 @@ impl Run<'_> {
             let Some(out) = self.collect_program(p, env, starts, pkey) else {
                 return false;
             };
-            // Which declaration slots have an instance: one pass over the
-            // instances, then one read per definition. A std instance, as the
-            // runtime's allocator, lies past the program's slots and is no
-            // definition of the case.
-            let mut present = vec![false; p.items.slots.len()];
-            for of in &out.collected.instances {
-                if let Some(x) = present.get_mut(of.item.raw() as usize) {
-                    *x = true;
-                }
-            }
+            let instances = out.collected.instances.iter();
+            let present: HashSet<DefId> = instances.map(|of| of.item).collect();
             let mut notes = Vec::new();
             for d in definitions {
-                if env.is_generic(d) && !present[d.raw() as usize] {
+                if env.is_generic(d) && !present.contains(&d) {
                     notes.push(format!(
                         "skipped {}: no concrete instantiation named by the case",
                         names.path(d)
@@ -3149,7 +3096,7 @@ impl Run<'_> {
         p.decls.get_or_init(|| {
             let _span = phase("declarations: deep hashes");
             let ours = |d| self.package == "std" || !self.is_std_def(d);
-            let made = self.with_env(p, |env| env.declared(p.items.declaring(ours)));
+            let made = self.with_env(p, |env| env.declared(&p.items.declaring(ours)));
             made.unwrap_or_else(|e| {
                 lock(&p.bodies.own_error).get_or_insert_with(|| e.to_string());
                 unit_decls::Decls::default()
@@ -3179,12 +3126,7 @@ struct Env<'r> {
 impl ProgramTables {
     /// The body table's entry for `def`, whose path hash is `hash`.
     fn body_entry(&self, hash: Hash128, def: DefId) -> Option<&LazyBody> {
-        if let Some(entry) = self.items.std.entry_of(def)
-            && let Some(body) = entry.bodies.get(&hash)
-        {
-            return Some(body);
-        }
-        self.bodies.all.get(&hash)
+        (self.items.waiting_body(hash, def)).or_else(|| self.bodies.all.get(&hash))
     }
 }
 
@@ -3279,13 +3221,6 @@ impl Env<'_> {
     fn has_body(&self, def: DefId) -> bool {
         let path = self.run.paths.hash(hd_base::PathId::from_raw(def.raw()));
         self.p.body_entry(path, def).is_some_and(LazyBody::present)
-    }
-    /// Whether the function suspends (`fn f!`).
-    fn suspends(&self, def: DefId) -> bool {
-        match self.p.items.get(def).filter(|row| row.has_sig()) {
-            Some(row) => row.suspends(),
-            None => self.init_suspends(def),
-        }
     }
 }
 

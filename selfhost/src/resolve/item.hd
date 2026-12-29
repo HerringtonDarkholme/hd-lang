@@ -366,26 +366,17 @@ impl Item:
             .Trait(_) => 0xFE
             _ => 0xFF
 
-    # What the driver reads of an item, without its record: whether it is a
-    # trait, whose `Self` is a parameter; has a signature; has parameters; is
-    # a function that suspends, that takes the place of its call, or whose body
-    # the compiler supplies; and is a struct.
-    fn index_flags(&self, names: &Names) -> u8:
-        let (site, supplied): (bool, u32?) = match &self.data:
-            .Fn(_, attrs) => (attrs.track_caller && attrs.reads_site, attrs.call.intrinsic)
-            .Method(_, _, _, call) => (false, call.intrinsic)
-            _ => (false, .None)
+    # What is read of an item without its record: whether it is a trait, whose
+    # first parameter is `Self` ([`decode_into`]); and, by the driver, whether it
+    # has a signature, has parameters, and is a struct.
+    fn index_flags(&self) -> u8:
         struct_ := match &self.data:
             .Struct(_, _) => true
             _ => false
-        sig := self.sig()
         (
             bit(self.is_trait(), 0)
-            | bit(sig.is_some(), 1)
+            | bit(self.sig().is_some(), 1)
             | bit(self.own_generic(0).is_some(), 2)
-            | bit(sig.is_some_and(fn(sig): sig.suspends), 3)
-            | bit(site, 4)
-            | bit(supplied.is_some_and(fn(key): !names.text(key).starts_with("simd_")), 5)
             | bit(struct_, 6)
         )
 
@@ -718,7 +709,7 @@ pub fn encode_items(
         index.u32(def)
         index.len(body.out.bytes.len())
         index.u8(it.index_tag())
-        index.u8(it.index_flags(&*names))
+        index.u8(it.index_flags())
         of := it.index_of()
         index.u32(if of == NONE: NONE else: body.tables.def(&names.paths, of))
         params := it.own_generics()
@@ -752,6 +743,41 @@ pub fn encode_items(
     # Last, where the driver reads it without the rest (`impls_of`).
     out.u8(bit(reaches_out, 0))
     out.bytes
+
+## The documentation of an item: of itself and of its members, each text after
+## its member's path.
+pub type Docs = List[(List[string], string)]
+
+## The documentation of those of `items` that have some, each after its path's
+## hash: a section of its own, which no hash covers.
+pub fn encode_docs(paths: &Paths, items: &List[*Item]) -> List[u8]:
+    let mut w = writer()
+    w.len(items.iter().filter(fn(it): !it.docs.is_empty()).count())
+    for it in items:
+        if it.docs.is_empty():
+            continue
+        w.hash(paths.hash(it.def))
+        w.len(it.docs.len())
+        for (path, text) in &it.docs:
+            w.len(path.len())
+            for name in path:
+                w.str(*name)
+            w.str(text)
+    w.bytes
+
+## What [`encode_docs`] wrote, by path hash; `.None` when it does not read.
+## cost: linear in `bytes`.
+pub fn read_docs(bytes: List[u8]) -> Map[Hash128, Docs]?:
+    let mut r = reader(bytes)
+    let mut out: Map[Hash128, Docs] = {}
+    for _ in 0..r.count():
+        of := r.hash()
+        let mut docs: Docs = []
+        for _ in 0..r.count():
+            path := [for _ in 0..r.count() => r.str()]
+            docs.push((path, r.str()))
+        out[of] = docs
+    if r.ok() && r.at_end(): .Some(out) else: .None
 
 ## The hash of `items`, in which the hash that `hashes` has for a type stands
 ## for it ([`hash_type`]), so that it costs what the records hold and not what
@@ -810,6 +836,10 @@ impl Records:
         at := self.offsets.get(&def).copied()?
         self.blob.seek(self.base + usize(at))
         get_item(&mut self.blob, &self.tables)
+
+    ## Whether the unit has a record of `def`.
+    pub fn has(&self, def: u32) -> bool:
+        self.offsets.contains_key(&def)
 
     ## The items the unit has records of.
     pub fn defs(&self) -> List[u32]:

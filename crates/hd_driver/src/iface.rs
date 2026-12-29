@@ -54,15 +54,6 @@ impl Row {
         self.flags & 4 != 0
     }
     #[must_use]
-    pub const fn suspends(&self) -> bool {
-        self.flags & 8 != 0
-    }
-    /// Whether it is an intrinsic other than a `std.simd` one.
-    #[must_use]
-    pub const fn is_supplied(&self) -> bool {
-        self.flags & 32 != 0
-    }
-    #[must_use]
     pub const fn is_struct(&self) -> bool {
         self.flags & 64 != 0
     }
@@ -78,9 +69,6 @@ pub struct Items {
     /// The modules that are deprecated (`annot.lifecycle.module`), each by its
     /// path.
     deprecated: Vec<DefId>,
-    /// The section of the documentation of each, and its part of that.
-    docs: Vec<u8>,
-    documented: Vec<Range<usize>>,
 }
 
 impl Items {
@@ -134,41 +122,7 @@ impl Items {
             range,
             rows,
             deprecated,
-            ..Items::default()
         })
-    }
-
-    /// Takes the section of the documentation, which has a row for each
-    /// declaration: a count, then each text after its member's path. `None`
-    /// when it is malformed.
-    pub fn attach_docs(&mut self, docs: &[u8]) -> Option<()> {
-        let mut r = Reader::new(docs);
-        if r.count() != self.rows.len() {
-            return None;
-        }
-        let mut documented = Vec::with_capacity(self.rows.len());
-        for _ in &self.rows {
-            let start = r.pos();
-            for _ in 0..r.count() {
-                for _ in 0..=r.count() {
-                    r.str();
-                }
-            }
-            documented.push(start..r.pos());
-        }
-        if !r.ok() || !r.at_end() {
-            return None;
-        }
-        (self.docs, self.documented) = (docs.to_vec(), documented);
-        Some(())
-    }
-
-    /// The documentation of declaration `i`, as its section has it: a count,
-    /// then each text after its member's path.
-    #[must_use]
-    pub fn docs(&self, i: usize) -> &[u8] {
-        let at = self.documented.get(i).cloned();
-        at.and_then(|at| self.docs.get(at)).unwrap_or(&[0; 4])
     }
 
     #[must_use]

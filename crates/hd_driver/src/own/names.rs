@@ -123,7 +123,6 @@ impl Env<'_> {
     pub(crate) fn write_source(&self, def: DefId, w: &mut Writer) {
         let run = self.run;
         let body = run.lazy_body(self.p, def);
-        let body = body.filter(|_| !self.collection_writes(def));
         let source = body.and_then(|b| Some((b.wire.as_ref()?, b.tir_hash()?)));
         let Some(((module, entry, at), hash)) = source else {
             w.u8(0);

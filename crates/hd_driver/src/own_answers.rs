@@ -148,11 +148,10 @@ impl Env<'_> {
     /// of it once the instance is owned; before, what holds for one job. A
     /// job asks before of its own component's members alone, whose own passes
     /// write the rest, so only what the walk found is a read.
-    fn summary_words(&self, node: Node, w: &mut Writer, reads: &mut Reads) {
+    fn summary_words(&self, (node, waits): (Node, bool), w: &mut Writer, reads: &mut Reads) {
         let settled = self.settled(node);
         w.u8(u8::from(settled));
-        // The construction of a suspension does not do what its poll does.
-        if !self.run.summarizes() || self.suspends(node.def) {
+        if !self.run.summarizes() || waits {
             w.u8(0);
         } else {
             self.write_memory(node, w, reads);
@@ -170,8 +169,9 @@ impl Env<'_> {
         let r = &mut Reader::new(bytes);
         self.run.tables(r)?;
         let nodes = self.run.learn_nodes(r, told)?;
+        let waits: Vec<bool> = nodes.iter().map(|_| r.u32() != 0).collect();
         let mut w = Message::new(told);
-        for node in nodes {
+        for node in nodes.into_iter().zip(waits) {
             let (mut words, mut reads) = (Writer::default(), Reads::default());
             self.summary_words(node, &mut words, &mut reads);
             w.blob(reads.rows());

@@ -5,8 +5,8 @@
 //! rows still hold.
 
 use super::{
-    Arc, CacheSection, EntryKind, Found, Hash128, Items, Mutex, OnceLock, Reader, Run, Stage,
-    decode_runs, lock, rows, selfhost, u32_of,
+    CacheSection, EntryKind, Found, Hash128, Mutex, OnceLock, Reader, Run, Stage, decode_runs,
+    lock, rows, selfhost, u32_of,
 };
 
 /// Where a row that the run takes is (`From` of `selfhost/src/graph/run.hd`).
@@ -133,8 +133,7 @@ impl Run<'_> {
         }
     }
 
-    /// Takes the interface of unit `u`: what it reports now, and the rest when
-    /// a reader asks ([`Self::iface_of`]).
+    /// Takes the interface of unit `u`, and what it reports.
     fn take_iface(&self, u: usize, from: &From, deep: Hash128, loose: bool) {
         let unit = &self.table.units[u];
         let bug = |what: &str| selfhost::resolve_bug(&unit.path, what);
@@ -156,7 +155,6 @@ impl Run<'_> {
             broken: broken.unwrap_or_else(|| NO_ROWS.to_vec()),
             deep,
             loose,
-            made: OnceLock::new(),
         };
         let m = unit.modules[0].idx();
         self.keep_input(m, |e| &mut e.iface, || held.clone());
@@ -198,7 +196,7 @@ const NO_ROWS: [u8; 4] = [0; 4];
 
 /// A unit's interface as its row holds it. A run that takes a row opens none
 /// of it: the keys need its digest alone, which the loop has, and a stage
-/// gets the bytes as they are. It decodes on the first use of an item.
+/// gets the bytes as they are.
 #[derive(Clone, Debug)]
 pub(crate) struct HeldIface {
     pub(crate) sections: Vec<CacheSection>,
@@ -209,7 +207,6 @@ pub(crate) struct HeldIface {
     /// Whether it holds an implementation that neither its trait nor its type
     /// leads to.
     pub(crate) loose: bool,
-    pub(crate) made: OnceLock<Option<Arc<Items>>>,
 }
 
 /// What a session compares: the same bytes read the same.
