@@ -54,7 +54,7 @@ mod entries;
 pub use entries::CaseNeed;
 mod front;
 use body_facts::BodyFacts;
-use front::{HeldIface, Unplaced, body_index, item_section, split_sections};
+use front::{HeldIface, Unplaced, body_index};
 mod host_declarations;
 pub mod ide;
 pub mod iface;
@@ -547,7 +547,7 @@ pub struct Output {
     pub modules: Vec<String>,
     /// Per file, its module's `check` entry, which [`Output::positions`]
     /// reads.
-    checks: Vec<Option<Arc<[u8]>>>,
+    checks: Vec<Option<Entry>>,
     /// Per file, the line of each of its code lines, from its skim, which the
     /// places in a `check` entry count from.
     code_lines: Vec<Arc<[u8]>>,
@@ -667,8 +667,7 @@ impl Output {
     #[must_use]
     pub fn bodies(&self, m: usize) -> Vec<(String, &[u8])> {
         let check = self.checks.get(m).and_then(Option::as_ref);
-        let sections = check.and_then(|check| split_sections(check));
-        match sections.as_deref() {
+        match check.map(|check| &check[..]) {
             Some([_, _, _, bodies, _, _, _, frames, ..]) => {
                 checked::bodies((bodies, frames), self.profile)
             }
@@ -692,12 +691,12 @@ struct SkimOut {
 
 /// A module's `check` entry, or its row, as the run holds it.
 struct CheckOut {
-    /// The entry ([`split_sections`]). Absent when a row suffices for every
-    /// remaining reader.
-    entry: Option<Arc<[u8]>>,
     /// The sections of the entry or of the row, which has some of them empty
-    /// (`selfhost/src/check/kept.hd`).
-    sections: Vec<CacheSection>,
+    /// (`selfhost/src/check/kept.hd`). One from the store is in the store's own
+    /// allocation, so a run copies nothing of the modules of std.
+    sections: Entry,
+    /// Whether they are the entry's. A row suffices for a check's readers.
+    whole: bool,
     /// What the run asks of it at once, in bits ([`is`]).
     found: u8,
 }
@@ -752,21 +751,18 @@ struct Section {
     module: PathId,
     /// The documentation of an interface.
     docs: Option<CacheSection>,
-    /// The checked module whose `check` entry it is in, when the entry waits
-    /// until something asks for it ([`Run::reads_on_first_use`]).
-    waits: Option<usize>,
+    /// The checked module whose `check` entry it is in, and the entry's bodies,
+    /// when these wait until something asks for one ([`Run::reads_on_first_use`]).
+    waits: Waits,
     items: OnceLock<(Items, HashMap<DefId, u32>)>,
     /// The bodies of an entry that waits. [`Bodies`] has the others.
     bodies: OnceLock<HashMap<Hash128, LazyBody>>,
 }
 
+type Waits = Option<(usize, CacheSection)>;
+
 impl Section {
-    fn new(
-        at: CacheSection,
-        module: PathId,
-        docs: Option<CacheSection>,
-        waits: Option<usize>,
-    ) -> Self {
+    fn new(at: CacheSection, module: PathId, docs: Option<CacheSection>, waits: Waits) -> Self {
         Self {
             at,
             module,
@@ -778,17 +774,18 @@ impl Section {
     }
 }
 
-/// The bodies of the `check` entry `entry` of module `m`, by path hash.
+/// The bodies of module `m`, by path hash, of which `section` is that of its
+/// `check` entry.
 fn indexed(
     m: usize,
-    entry: &Arc<[u8]>,
+    section: &CacheSection,
     profile: BuildProfile,
 ) -> Option<impl Iterator<Item = (Hash128, LazyBody)>> {
-    let entry = Arc::clone(entry);
+    let bytes = Arc::clone(&section.bytes);
     Some(
-        (body_index(&entry, profile)?.into_iter()).map(move |(item, at)| {
+        (body_index(section, profile)?.into_iter()).map(move |(item, at)| {
             let lazy = LazyBody {
-                wire: Some((m, Arc::clone(&entry), at)),
+                wire: Some((m, Arc::clone(&bytes), at)),
                 step: None,
                 forms: OnceLock::new(),
             };
@@ -921,9 +918,9 @@ impl ProgramItems {
     /// The body with the path hash `hash` of `def`, in an entry that waits.
     fn waiting_body(&self, hash: Hash128, def: DefId) -> Option<&LazyBody> {
         let section = &self.sections[self.module_section(def)? as usize];
-        let m = section.waits?;
+        let (m, bodies) = section.waits.as_ref()?;
         let read = || {
-            let bodies = indexed(m, &section.at.bytes, self.build_profile);
+            let bodies = indexed(*m, bodies, self.build_profile);
             bodies.map_or_default(Iterator::collect)
         };
         section.bodies.get_or_init(read).get(&hash)
@@ -1537,6 +1534,27 @@ pub struct CacheSection {
     range: std::ops::Range<usize>,
 }
 
+impl CacheSection {
+    fn whole(bytes: Arc<[u8]>) -> CacheSection {
+        let range = 0..bytes.len();
+        CacheSection { bytes, range }
+    }
+
+    /// The `part` of `bytes` that a reader of these gave.
+    fn part(bytes: &Arc<[u8]>, part: &[u8]) -> Option<CacheSection> {
+        let start = part.as_ptr().addr().checked_sub(bytes.as_ptr().addr())?;
+        let range = start..start.checked_add(part.len())?;
+        bytes.get(range.clone())?;
+        Some(CacheSection {
+            bytes: Arc::clone(bytes),
+            range,
+        })
+    }
+}
+
+/// The sections of a module's `check` entry.
+pub(crate) type Entry = Arc<[CacheSection]>;
+
 impl std::ops::Deref for CacheSection {
     type Target = [u8];
 
@@ -1575,17 +1593,8 @@ fn cache_sections(
     if header.key != key || header.toolchain != toolchain || header.layout != LAYOUT {
         return None;
     }
-    sections
-        .into_iter()
-        .map(|(_, payload)| {
-            let start = payload.as_ptr().addr().checked_sub(bytes.as_ptr().addr())?;
-            let end = start.checked_add(payload.len())?;
-            bytes.get(start..end)?;
-            Some(CacheSection {
-                bytes: Arc::clone(bytes),
-                range: start..end,
-            })
-        })
+    (sections.into_iter())
+        .map(|(_, payload)| CacheSection::part(bytes, payload))
         .collect()
 }
 
@@ -2130,7 +2139,8 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
             .map(|c| {
                 c.get()
                     .and_then(Option::as_ref)
-                    .and_then(|c| c.entry.clone())
+                    .filter(|c| c.whole)
+                    .map(|c| Arc::clone(&c.sections))
             })
             .collect(),
         code_lines: (run.skim.iter())
@@ -2530,22 +2540,21 @@ impl Run<'_> {
                 return None;
             }
             // A build takes no rows, so each checked module has its entry.
-            let entry = c.entry.as_ref()?;
-            let at = CacheSection {
-                bytes: Arc::clone(entry),
-                range: item_section(entry)?,
+            let [_, _, at, given, ..] = c.sections.get(..).filter(|_| c.whole)? else {
+                return None;
             };
-            let waits = self.reads_on_first_use(m).then_some(m);
+            let waits = (self.reads_on_first_use(m)).then(|| (m, given.clone()));
+            let first_use = waits.is_some();
             let node = self.module_node(m);
-            let section = Section::new(at, node, None, waits);
+            let section = Section::new(at.clone(), node, None, waits);
             let number = items.add(section, std::iter::once(node));
             items.checked.insert(m, number);
-            if waits.is_some() {
+            if first_use {
                 continue;
             }
             // An earlier REPL input's bodies yield to this build's.
             let kept = self.is_kept(m);
-            for (item, lazy) in indexed(m, entry, self.build_profile)? {
+            for (item, lazy) in indexed(m, given, self.build_profile)? {
                 if kept {
                     bodies.entry(item).or_insert(lazy);
                 } else {

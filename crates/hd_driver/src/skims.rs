@@ -11,8 +11,8 @@ use hd_base::{NotImplemented, Stage};
 use hd_base::Hash128;
 use hd_base::wire::Reader;
 
-/// What Rust reads of a module's text, which the front stage takes from the
-/// file's skim (`Skim.write` of `selfhost/src/modules/skims.hd`).
+/// What Rust reads of a module's text: what the file's skim starts with
+/// (`selfhost/src/syntax/file_skim.hd`), and no stage reads.
 pub(crate) struct TextFacts {
     pub source_hash: Hash128,
     /// The answer to `lines M`: the text's length, and the start of each code
@@ -30,16 +30,41 @@ pub(crate) struct TextFacts {
     pub newlines: Option<Vec<u32>>,
 }
 
-impl TextFacts {
-    pub(crate) fn read(r: &mut Reader<'_>) -> TextFacts {
+/// Those of an empty file.
+impl Default for TextFacts {
+    fn default() -> Self {
         TextFacts {
+            source_hash: Hash128(0),
+            code_lines: vec![0; 8],
+            code_line_numbers: [0; 4].into(),
+            host_marker: false,
+            public_main: false,
+            newlines: None,
+        }
+    }
+}
+
+impl TextFacts {
+    /// Those that `bytes` are, unless they are something else. Cost: one copy.
+    pub(crate) fn read(bytes: &[u8]) -> Option<TextFacts> {
+        let mut r = Reader::new(bytes);
+        let facts = TextFacts {
             source_hash: r.hash(),
             code_lines: r.blob().to_vec(),
             code_line_numbers: r.blob().into(),
             host_marker: r.u8() != 0,
             public_main: r.u8() != 0,
             newlines: (r.u8() != 0).then(|| (0..r.count()).map(|_| r.u32()).collect()),
-        }
+        };
+        (r.ok() && r.at_end()).then_some(facts)
+    }
+
+    /// The skim `skim` in two: the bytes that [`Self::read`] takes, and what
+    /// the front stage reads.
+    pub(crate) fn split(skim: &[u8]) -> (&[u8], &[u8]) {
+        let mut r = Reader::new(skim);
+        let told = r.blob();
+        (told, &skim[r.pos()..])
     }
 }
 

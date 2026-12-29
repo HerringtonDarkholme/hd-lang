@@ -142,8 +142,8 @@ mod main_capability_tests {
             let Some(m) = full.files.iter().position(|path| path == file) else {
                 return Err(format!("missing {file}"));
             };
-            assert!(checked_entry(&full, m).is_some());
-            assert!(checked_entry(&diagnostics, m).is_none());
+            assert!(checked_bodies(&full, m).is_some());
+            assert!(checked_bodies(&diagnostics, m).is_none());
         }
         let lines = hd_testkit::stages::spans::lines(&full, &[("app/value", 0)]);
         assert_eq!(lines, [Some(("src/lib.hd".to_owned(), 1))]);
