@@ -26,10 +26,11 @@ use windows_sys::Win32::System::Diagnostics::Debug::{
     EXCEPTION_POINTERS, FlushInstructionCache,
 };
 use windows_sys::Win32::System::Memory::{
-    CreateFileMappingW, MEM_COMMIT, MEM_PRESERVE_PLACEHOLDER, MEM_RELEASE, MEM_REPLACE_PLACEHOLDER,
-    MEM_RESERVE, MEM_RESERVE_PLACEHOLDER, MEMORY_MAPPED_VIEW_ADDRESS, MapViewOfFile3,
-    PAGE_EXECUTE_READ, PAGE_GUARD, PAGE_NOACCESS, PAGE_PROTECTION_FLAGS, PAGE_READWRITE,
-    SEC_RESERVE, UnmapViewOfFile, VirtualAlloc, VirtualAlloc2, VirtualFree, VirtualProtect,
+    CreateFileMappingW, FILE_MAP_READ, FILE_MAP_WRITE, MEM_COMMIT, MEM_PRESERVE_PLACEHOLDER,
+    MEM_RELEASE, MEM_REPLACE_PLACEHOLDER, MEM_RESERVE, MEM_RESERVE_PLACEHOLDER,
+    MEMORY_MAPPED_VIEW_ADDRESS, MapViewOfFile, MapViewOfFile3, PAGE_EXECUTE_READ, PAGE_GUARD,
+    PAGE_NOACCESS, PAGE_PROTECTION_FLAGS, PAGE_READWRITE, SEC_RESERVE, UnmapViewOfFile,
+    VirtualAlloc, VirtualAlloc2, VirtualFree, VirtualProtect,
 };
 use windows_sys::Win32::System::SystemInformation::{GetSystemInfo, SYSTEM_INFO};
 use windows_sys::Win32::System::Threading::{
@@ -276,7 +277,6 @@ impl Map {
         from: usize,
         span: usize,
         mapping: HANDLE,
-        view_len: usize,
         shared: Option<Arc<Mutex<SharedState>>>,
     ) -> Result<*mut u8> {
         let gran = alloc_granularity();
@@ -355,7 +355,7 @@ impl Map {
                 GetCurrentProcess(),
                 self.first.add(from).cast_const().cast(),
                 0,
-                view_len,
+                span,
                 MEM_REPLACE_PLACEHOLDER,
                 PAGE_READWRITE,
                 null_mut(),
@@ -370,35 +370,37 @@ impl Map {
         Ok(view.Value.cast())
     }
 
-    /// Maps `length` bytes of `file` shared at `from`.
-    pub fn share_file(&self, from: usize, length: usize, file: &File) -> Result<()> {
-        if length == 0 {
-            return Ok(());
-        }
-        let gran = alloc_granularity();
-        let span = length.next_multiple_of(gran);
-        let hi = (length as u64 >> 32) as u32;
-        let lo = length as u32;
-        // SAFETY: `file` is an open read/write file handle; `CreateFileMappingW`
-        // creates a file mapping of `length` bytes.
+    /// A file's `length` bytes, which are all of it, for reads and writes.
+    pub fn shared(file: &File, length: usize) -> Result<Map> {
+        // SAFETY: `file` is open for reads and writes, and the mapping is as long
+        // as it is.
         let mapping = unsafe {
-            CreateFileMappingW(file.as_raw_handle(), null(), PAGE_READWRITE, hi, lo, null())
+            CreateFileMappingW(file.as_raw_handle(), null(), PAGE_READWRITE, 0, 0, null())
         };
         if mapping.is_null() {
             return Err(io::Error::last_os_error().into());
         }
-        // Non-64 KiB files (such as `.counts`) pass `view_len = 0` so
-        // `MapViewOfFile3` maps to EOF while replacing the 64 KiB-rounded placeholder.
-        let view_len = if length.is_multiple_of(gran) {
-            length
-        } else {
-            0
-        };
-        let result = self.map_section_view(from, span, mapping, view_len, None);
-        // SAFETY: `mapping` is a valid handle; the mapped view holds its own reference.
+        // At a place that the system picks: a view that replaces a placeholder
+        // must be as long as it, and one of a file ends with the file's last page.
+        // SAFETY: a new view of all of the mapping.
+        let view = unsafe { MapViewOfFile(mapping, FILE_MAP_READ | FILE_MAP_WRITE, 0, 0, 0) };
+        let mapped = io::Error::last_os_error();
+        // SAFETY: `mapping` is a valid handle; the view holds its own reference.
         unsafe { CloseHandle(mapping) };
-        result?;
-        Ok(())
+        if view.Value.is_null() {
+            return Err(mapped.into());
+        }
+        let length = length.next_multiple_of(page_size());
+        Ok(Map {
+            first: view.Value.cast(),
+            length,
+            regions: Mutex::new(vec![Region {
+                offset: 0,
+                length,
+                kind: RegionKind::View,
+                shared: None,
+            }]),
+        })
     }
 
     /// Reads `length` bytes of a serialized image file into a committed mapping.
@@ -587,13 +589,8 @@ impl SharedBacking {
             return Err(Error::msg("cannot map a zero-sized shared memory backing"));
         }
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-        let base = map.map_section_view(
-            from,
-            length,
-            self.handle,
-            length,
-            Some(Arc::clone(&self.state)),
-        )?;
+        let base =
+            map.map_section_view(from, length, self.handle, Some(Arc::clone(&self.state)))?;
         if state.committed > 0 {
             // SAFETY: commits already-grown backing pages into this view's page tables.
             let ptr = unsafe {

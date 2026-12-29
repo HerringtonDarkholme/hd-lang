@@ -124,9 +124,11 @@ impl Map {
         Ok(())
     }
 
-    /// Maps `length` bytes of `file` shared at `from`.
-    pub fn share_file(&self, from: usize, length: usize, file: &File) -> Result<()> {
-        self.share_fd(from, length, file.as_fd())
+    /// A file's `length` bytes, which are all of it, for reads and writes.
+    pub fn shared(file: &File, length: usize) -> Result<Map> {
+        let map = Map::reserve(length)?;
+        map.share_fd(0, length, file.as_fd())?;
+        Ok(map)
     }
 
     /// A file's `length` bytes, mapped read-only (later made executable in part).
