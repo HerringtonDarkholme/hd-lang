@@ -1,0 +1,57 @@
+[package]
+name = "hd_run_native"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish = false
+build = "../hd_run_wasmtime/build.rs"
+description = "hd's host on its own engine: the sources of `hd_run_wasmtime` with `hd_engine` in Wasmtime's place"
+
+# `hd` has this crate beside `hd_run_wasmtime` until Wasmtime goes, which is why
+# it is a second package and not a feature: one build has both. Its tests are
+# those of `hd_run_wasmtime`, by `scripts/own-engine.sh`.
+[lib]
+path = "../hd_run_wasmtime/src/lib.rs"
+test = false
+
+[features]
+testing = []
+
+# Those of `hd_run_wasmtime`, whose manifest says what each is for, where the
+# engine runs; elsewhere the crate is empty.
+[target.'cfg(all(target_arch = "x86_64", target_os = "linux"))'.dependencies]
+tempfile = "=3.27.0"
+hd_base = { workspace = true }
+hd_cache = { workspace = true, features = ["disk"] }
+hd_host_abi = { workspace = true, features = ["wire"] }
+hd_run = { workspace = true }
+cap-fs-ext = { version = "=4.0.3", default-features = false, features = ["std"] }
+cap-std = "=4.0.3"
+flate2 = { version = "=1.1.10", default-features = false, features = ["rust_backend"] }
+getrandom = "0.4"
+socket2 = "0.6"
+hyper = { version = "=1.13.0", default-features = false, features = ["http1", "server"] }
+hyper-util = { version = "=0.1.21", default-features = false, features = ["tokio"] }
+ureq = { version = "=3.4.2", default-features = false, features = ["rustls"] }
+rustls = { version = "0.23", default-features = false, features = ["std"] }
+webpki-roots = "=1.0.9"
+serde_json = "1"
+libloading = "=0.9.1"
+rayon = "1"
+tokio = { version = "=1.53.2", default-features = false, features = [
+    "io-util",
+    "net",
+    "process",
+    "rt",
+    "sync",
+    "time",
+] }
+wasmtime = { package = "hd_engine", path = "../hd_engine" }
+rustix = { version = "=1.1.6", default-features = false, features = ["fs", "mm", "param", "process", "std", "system", "termios"] }
+
+# Clippy judges these sources in `hd_run_wasmtime`; some of its hints depend on
+# the types of the engine under them.
+[lints.clippy]
+all = "allow"

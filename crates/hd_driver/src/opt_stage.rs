@@ -338,6 +338,15 @@ impl Env<'_> {
     /// The settings an instance starts with (`selfhost/src/program/settings.hd`):
     /// with `shares`, it takes copies from others and gives them its own.
     pub(super) fn opt_settings(&self, shares: bool) -> Vec<u8> {
+        self.settings(self.run.gates.wasmtime_steps, shares)
+    }
+
+    /// Those of an instance that links.
+    pub(super) fn link_settings(&self) -> Vec<u8> {
+        self.settings(self.run.gates.wasmtime, false)
+    }
+
+    fn settings(&self, wasmtime: bool, shares: bool) -> Vec<u8> {
         let gates = &self.run.gates;
         let mut w = Writer::default();
         w.u8(u8::from(self.run.target == WasmTarget::Wasm64));
@@ -345,7 +354,7 @@ impl Env<'_> {
         w.u8(u8::from(gates.checked));
         w.u8(u8::from(self.run.report()));
         w.u8(u8::from(gates.verify));
-        w.u8(u8::from(gates.wasmtime));
+        w.u8(u8::from(wasmtime));
         w.u8(u8::from(gates.optimized));
         w.u8(u8::from(shares));
         w.bytes

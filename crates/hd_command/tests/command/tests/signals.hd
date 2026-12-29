@@ -5,7 +5,7 @@
 ## waits on the host, computes, or waits for a child process, which dies with
 ## it (`cli.cancel.kill.children`). On the Node engine `hd` passes the signal
 ## on to the program's process and then ends by it (`cli.cancel.forward`).
-use pkg.{Ended, Place, place, program, unix, wasmtime}
+use pkg.{Ended, Place, native, place, program, unix, wasmtime}
 use std.encoding.json.decode
 use std.fs.{FsRead, FsWrite}
 use std.host.{Env, Sys}
@@ -71,6 +71,10 @@ it("handles each kind of signal on Wasmtime", timeout=3minutes):
     wasmtime()
     handles!("wasmtime", [])
 
+it("handles each kind of signal on hd's own engine", timeout=3minutes):
+    native()
+    handles!("native", [])
+
 # `signal` ends `hd` with nothing on standard error, for a program that waits,
 # one that computes, and one that waits for a child, alike; the child is gone
 # within a second of `hd`'s end.
@@ -105,6 +109,10 @@ it("ends by an interrupt on Wasmtime", timeout=5minutes):
 it("ends by a termination on Wasmtime", timeout=5minutes):
     wasmtime()
     ends!("wasmtime", "TERM")
+
+it("ends by an interrupt on hd's own engine", timeout=5minutes):
+    native()
+    ends!("native", "INT")
 
 # `hd test` binds a granted `Signals` on every engine (#2611). A real signal
 # that a test's `signal` task sends to its own host completes only the live

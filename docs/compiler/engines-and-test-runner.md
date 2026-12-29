@@ -5,9 +5,12 @@ interface are in [crates/hd_run_wasmtime/DESIGN.md](../../crates/hd_run_wasmtime
 
 ## 18. Execution Engines And Tiers
 
-Two engines run a built program: V8 through Node (`hd_command::node`, the
-default) and wasmtime in-process (`hd_run_wasmtime`). `--engine NAME`, or
-else `HD_ENGINE`, picks one. wasmtime is the `wasmtime` cargo feature of
+Three engines run a built program: V8 through Node (`hd_command::node`, the
+default), wasmtime in-process (`hd_run_wasmtime`), and hd's own, `native`,
+in-process on x86-64 Linux
+([hd's Own Engine](../../crates/README.md#hds-own-engine)). `native` runs the
+modules made for wasmtime in the same host sources, so what this chapter says
+of that host holds for it. `--engine NAME`, or else `HD_ENGINE`, picks one. wasmtime is the `wasmtime` cargo feature of
 `hd_command`, off by default; the REPL runs on wasmtime only. Node stays the
 default (owner).
 
@@ -95,6 +98,11 @@ test profile's checks. `hd_run_wasmtime::wasmtime_config` and
   `hd install` still compiles whole.
 - **Wasm is still translated.** Only Cranelift's code generation is
   skipped; parsing, validation and the CLIF translation run every time.
+- **hd's own engine** uses the same packs. Its key is a hash of QBE's input for
+  the function (`hd_engine/src/compile/units.rs`). A pack also lists the code
+  that its last module was linked of, so the same module again is only linked.
+  The body of a small function is in its callers too, so its edit compiles
+  those again.
 - **Private entries.** A pack is machine code wasmtime runs, so it is
   published with mode 0600 and read only when the reader owns it, it has
   one link and no group or other permission, and the path is no symbolic

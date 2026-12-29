@@ -39,7 +39,8 @@ function run(changed: Record<string, string | null> = {}): Job[] {
     "Checks (scale)",
     "Website",
     "Crate packages",
-    "Rust tests (cli)",
+    "Rust tests (cli, 0/2)",
+    "Rust tests (cli, 1/2)",
     "Rust tests (workspace remainder)",
     "Rust tests (driver stages)",
     "Driver conformance (checked, 0/2)",
@@ -68,7 +69,7 @@ test("a run repeats only what was not green", posix, () => {
   // One red or unfinished job of a family runs all of it again.
   const red = run({
     "Driver conformance (checked, 1/2)": "failure",
-    "Rust tests (cli)": null,
+    "Rust tests (cli, 1/2)": null,
   });
   assert.deepEqual(todo("push", everything, red), ["build", "tests", "conformance"]);
 });

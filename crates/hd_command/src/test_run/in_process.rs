@@ -1,4 +1,5 @@
-//! Test cases on Wasmtime, in the threads of `hd`.
+//! Test cases on an engine in this process, in the threads of `hd`: a module for
+//! each, as `engine/in_process.rs` is.
 
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -6,31 +7,32 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use hd_base::wire::Reader;
-use hd_run::case::{CaseRun, Snapshot, TestCase};
-use hd_run::{Consent, Grants, HostSetup, Limit};
-use hd_run_wasmtime::testing::PropertyEngine;
-use hd_run_wasmtime::{
+use super::host::testing::PropertyEngine;
+use super::host::{
     EngineConfig, NamedProgram, NativeBodyRunner, PreparedTest, TestEngine, TestEnvironment,
     TestHostKind, TestPoolConfig,
 };
+use hd_base::wire::Reader;
+use hd_run::case::{CaseRun, Snapshot, TestCase};
+use hd_run::{Consent, Grants, HostSetup, Limit};
 
-use super::{CASE, Tell, module, property_engine};
+use super::super::{CASE, Tell, module, property_engine};
+use super::engine;
 use crate::asked::put_text;
 use crate::asked::run::{consent, grants, libraries, limits};
 use crate::engine::ProgramLimits;
 use crate::node::CLibrary;
-use crate::test_cmd::{Package, flag, package, put_texts, text};
+use crate::test_cmd::{Package, flag, put_texts, text};
 
 /// The cases of a package and what they are run with.
-pub(super) struct Run {
+pub(in crate::test_run) struct Run {
     package: Arc<Package>,
     /// `hd test --durable` (`cli.test.durable`).
     durable: bool,
     limits: ProgramLimits,
     consent: Consent,
     /// The programs that a case may start by name (`cli.test.process`):
-    /// those that run on Wasmtime too, and the words that start the others.
+    /// those that run on this engine too, and the words that start the others.
     native: Vec<Child>,
     commands: Vec<(String, Vec<String>)>,
     cases: Vec<Case>,
@@ -52,8 +54,10 @@ struct Case {
 }
 
 impl Run {
-    pub(super) fn read(r: &mut Reader<'_>) -> Result<Run, String> {
-        let package = package()?;
+    pub(in crate::test_run) fn read(
+        package: Arc<Package>,
+        r: &mut Reader<'_>,
+    ) -> Result<Run, String> {
         let durable = flag(r);
         let wall_ms = flag(r).then(|| r.u64());
         let consent = consent(r);
@@ -94,10 +98,10 @@ impl Run {
     ///
     /// cost: every test program is compiled once before any case runs, then
     /// one instance for each case.
-    pub(super) fn go(mut self, tell: &Tell) -> Result<(), String> {
+    pub(in crate::test_run) fn go(mut self, tell: &Tell) -> Result<(), String> {
         let level = crate::level_of(self.package.release());
         let jobs = crate::default_jobs();
-        let _code = crate::engine::code_cache();
+        let _code = engine::code_cache();
         let mut config = EngineConfig::pipeline(level);
         config.compilation_jobs = jobs;
         let workers = u32::try_from(jobs).map_err(|_| "too many test workers")?;
@@ -131,7 +135,7 @@ impl Run {
             for _ in 0..jobs.min(run.cases.len()).max(1) {
                 let tell = tell.clone();
                 let worker = std::thread::Builder::new()
-                    .stack_size(crate::engine::worker_stack(level))
+                    .stack_size(engine::worker_stack(level))
                     .spawn_scoped(scope, move || {
                         // One instance of the property engine for this worker's
                         // cases, made at its first property case.
@@ -207,7 +211,7 @@ impl Run {
         let mut children = std::mem::take(&mut self.native)
             .into_iter()
             .map(|child| {
-                let c = crate::engine::libraries(&child.c);
+                let c = engine::libraries(&child.c);
                 NamedProgram::compile_with_c(config, child.name, &child.wasm, child.grants, c)
             })
             .collect::<Result<Vec<_>, _>>()?;
@@ -256,7 +260,7 @@ impl Run {
         if self.durable {
             runner = runner.isolating_steps();
         }
-        hd_run_wasmtime::testing::execute_case(&case.test, &mut runner, property, &mut done)
+        super::host::testing::execute_case(&case.test, &mut runner, property, &mut done)
     }
 }
 

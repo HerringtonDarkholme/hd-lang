@@ -56,21 +56,22 @@ pub fn start!(
         .Some(found) => return reporter.stop(&[found.report("the program")])
         .None => ()
     # The run never changes its engine afterwards.
-    choice := if !ready.module.image:
-        options.engine
-    else if options.engine.engine == .Wasmtime:
-        Choice { engine: .Wasmtime, named: true }
-    else:
-        return reporter.fail(
-            "a .cwasm module requires wasmtime; build `--format wasm` for a portable module",
-        )
+    choice := match ready.module.image:
+        .None => options.engine
+        .Some(engine) if options.engine.engine == engine => Choice { engine, named: true }
+        .Some(engine) =>
+            return reporter.fail(
+                "a .cwasm module runs only on the engine it was built for; name it with `--engine ${engine.name()}`, or build `--format wasm` for a portable module",
+            )
     engine := match for_module(choice, contract, &ready.module.tables):
         .Ok(engine) => engine
         .Err(report) => return reporter.stop(&[report])
     if ready.durable.is_some():
-        if engine != .Wasmtime:
-            return reporter.fail("a durable run runs on wasmtime; add `--engine wasmtime`")
-        if ready.module.image:
+        if !engine.in_process():
+            return reporter.fail(
+                "a durable run runs on wasmtime or native; add `--engine wasmtime`",
+            )
+        if ready.module.image.is_some():
             return reporter.fail("a durable run runs a Wasm module, not a native artifact")
     consent := Consent::new(&ready.table, &options.caps)
     providers := match select!(engine, contract, &ready.module.tables, &ready.hosts, &consent):
@@ -182,7 +183,7 @@ fn named!(
     chosen := unless_failed(chosen_of(&found, name), reporter)?
     is_task := chosen.file.starts_with("tasks/")
     # A durable run keeps the module's bytes, so it makes no native image.
-    image := options.release && options.engine.engine == .Wasmtime && !options.durable
+    image := options.release && options.engine.engine.in_process() && !options.durable
     built := if image:
         wanted := Wanted {
             of: found.subject(),
@@ -452,7 +453,7 @@ tests:
             "--release --engine wasmtime --profile=p",
             [
                 "module 0 entry=src/main.hd release wasmtime own image epochs there=/work/build/release/shop.cwasm",
-                "native 7 epochs /work/build/release/shop.cwasm",
+                "native 7 wasmtime epochs /work/build/release/shop.cwasm",
                 "exec 7 shop() wasmtime optimized limits: FsRead:/work/a Net:deny consent: Clock:1 Net:0 profile=p 0/0",
             ],
         ),
@@ -537,7 +538,7 @@ tests:
             "a.hd",
             "`hd run` takes no FILE (`a.hd`); use `hd run` for the package's executable or `hd run NAME` for a named executable or task, and `hd FILE` to run one file",
         ),
-        ("--durable", "a durable run runs on wasmtime; add `--engine wasmtime`"),
+        ("--durable", "a durable run runs on wasmtime or native; add `--engine wasmtime`"),
         (
             "--cap Clock=false",
             "denied-capability: the program needs Clock, which `--cap Clock=false` denies, so it does not start",

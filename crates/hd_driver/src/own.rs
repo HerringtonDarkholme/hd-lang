@@ -245,7 +245,7 @@ impl Run<'_> {
     /// function no body names keeps every entry (#3342).
     pub(super) fn hash_run_settings(&self, k: &mut StableHasher) {
         k.hash(self.toolchain);
-        k.hash(self.gates.key);
+        k.hash(self.gates.steps);
         k.hash(self.decided.package);
         k.hash(self.decided.settings);
     }

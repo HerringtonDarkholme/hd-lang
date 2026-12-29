@@ -141,9 +141,12 @@ pub fn start(program: string, args: List[string]) -> *mut Command:
 pub fn tested!() -> string $ Env + FsRead:
     named!("HD_TESTED", "target/debug/hd")
 
-## The checkout that holds this package.
-pub fn checkout!() -> Path $ FsRead:
-    canonicalize!(Path("../../../..")).expect("the checkout")
+## The checkout that holds this package, or that a copy of it was made from
+## (`tests/all/in_hd.rs`): a test reaches a file outside the package from here, as
+## a path from the package leads elsewhere in a copy.
+pub fn checkout!() -> Path $ Env + FsRead:
+    named := env("HD_TESTED_CHECKOUT").unwrap_or("../../../..")
+    canonicalize!(Path(named)).expect("the checkout")
 
 # What the variable `name` says, or `path` of the checkout that holds this
 # package.
@@ -194,6 +197,15 @@ pub fn wasmtime() -> void $ Env + TestRunner:
     if !has_wasmtime():
         skip("this hd runs programs on Node")
 
+## Whether the command under test has hd's own engine.
+pub fn has_native() -> bool $ Env:
+    env("HD_TESTED_ENGINE") == .Some("native")
+
+## Skips a test of hd's own engine when the command under test has none.
+pub fn native() -> void $ Env + TestRunner:
+    if !has_native():
+        skip("this hd has no native engine")
+
 ## Skips a test that reads `HD_TRACE` or `HD_WORK`. Without Wasmtime the
 ## compiler works in a process that `hd` starts through Node, and `hd` writes
 ## its own file over that one's.
@@ -226,7 +238,7 @@ pub struct Ended:
     pub outlived: bool
 
 ## The version that the command under test prints.
-pub fn version!() -> string $ FsRead:
+pub fn version!() -> string $ Env + FsRead:
     text := read_text!(checkout!().join("Cargo.toml")).expect("Cargo.toml")
     let (_, after) = text.split_once("\nversion = \"").expect("a version")
     let (version, _) = after.split_once("\"").expect("a version")

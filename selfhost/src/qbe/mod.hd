@@ -1,0 +1,13 @@
+## A Wasm module to the input of QBE (`vendor/qbe`), which makes its machine
+## code.
+##
+## - `jobs.hd` is what the engine (`crates/hd_engine`) asks.
+## - `wasm.hd` reads the module, `layout.hd` says where code finds what is not
+##   in its memory, and `glue.hd` is the code between the two.
+## - `code.hd` goes over a function's instructions, with `func.hd` for its
+##   values and blocks, `rows.hd` for the instructions that are one operation,
+##   and `arithmetic.hd` for those that are more.
+## - `il.hd` writes it all.
+## - `counts.hd` writes how often a module's code ran into the module
+##   (`src/bin/stage_counts.hd`).
+pub use self.{counts, jobs}

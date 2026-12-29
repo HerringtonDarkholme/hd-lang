@@ -1,0 +1,11 @@
+# Targets (`<arch>-<os>`) supported by `hd_engine`.
+#
+# This is the single list read by:
+# - `crates/hd_engine/build.rs` and `crates/hd_engine/src/engine.rs`
+# - `crates/hd_run_wasmtime/build.rs` (also `crates/hd_run_native`)
+# - `crates/hd_command/build.rs`
+#
+# When adding a target here, also include it in the target-gated dependency
+# tables in `crates/hd_engine/Cargo.toml`, `crates/hd_run_native/Cargo.toml`,
+# and `crates/hd_command/Cargo.toml`.
+x86_64-linux

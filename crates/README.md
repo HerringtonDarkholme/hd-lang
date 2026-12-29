@@ -20,6 +20,8 @@ in each crate's `Cargo.toml`.
 | `hd_cache` | Cache keys, entry framing, memory and disk stores | [Cache](hd_cache/DESIGN.md#5-cache) |
 | `hd_run` | Engine-neutral program loading and run outcomes | [Runtime](hd_run_wasmtime/DESIGN.md#16-runtime), [execution engines](../docs/compiler/engines-and-test-runner.md#18-execution-engines-and-tiers) |
 | `hd_run_wasmtime` | The wasmtime engine and its host providers | [Runtime and host interface](hd_run_wasmtime/DESIGN.md) |
+| `hd_engine` | hd's own engine for Wasm modules: machine code by the vendored QBE, and the runtime that runs it, behind Wasmtime's API | [hd's Own Engine](#hds-own-engine) |
+| `hd_run_native` | No code: `hd_run_wasmtime` over `hd_engine`, the engine `native` | [hd's Own Engine](#hds-own-engine) |
 | `hd_driver` | The threads, bytes and store of a run, and what it reads of each stage's output: an interface's index (`iface`), typed bodies (`tir`), the pipelines (`opt`), the module (`wasm`) and the threads (`sched`) | [Pipeline and task graph](../docs/compiler/design-overview.md#1-overview), [resolution](../docs/compiler/resolution.md), [TIR](../docs/compiler/tir.md#41311-the-typed-ir-tir), [optimizer](../docs/compiler/optimizer.md), [Wasm](../docs/compiler/wasm.md#23-linear-memory-layout), [scheduler](../docs/compiler/scheduler.md) |
 | `hd_web` | Playground compile session over an in-memory store | [Playground on Wasm](hd_web/DESIGN.md) |
 | `hd_wat` | The playground's lazily loaded WAT printer; independent of the compiler | [Playground on Wasm](hd_web/DESIGN.md) |
@@ -53,8 +55,7 @@ The shipped binary defaults to Wasmtime in process. Build it with
 `cargo build --profile dist -p hd_command --features dist`; it is written to
 `target/dist/hd`. The `dist` feature enables the Wasmtime dependency and
 selects it as the optimized binary's default. Explicit `--engine node`
-still works. The measured macOS arm64 binary is 26,193,872 bytes
-(25.0 MiB), including Wasmtime and the embedded Node host. Package host
+still works. The binary holds Wasmtime and the Node host. Package host
 traits select Node before startup unless an
 explicit `--engine` names an engine, or every one has a C provider, which
 selects Wasmtime.
@@ -106,6 +107,63 @@ cargo test --features wasmtime             # default members plus wasmtime
 cargo test -p hd_run_wasmtime              # the wasmtime crate alone
 HD_CONFORMANCE_ENGINE=wasmtime cargo test --features wasmtime -p hd_driver --test conformance
 ```
+
+## hd's Own Engine
+
+`hd_engine` runs a Wasm module as Wasmtime does, but QBE
+([`vendor/qbe`](../vendor/qbe/README.md)) makes the machine code (#3384). It
+runs on x86-64 Linux so far, on a CPU with SSE4.2, `popcnt`, `lzcnt` and
+`tzcnt`. There it is the engine `native` of `hd`, beside Wasmtime, which stays
+the default until `native` runs on every system.
+
+1. The compiler stage `qbe` (`selfhost/src/qbe`), written in hd, translates the
+   module to QBE's input: words, which QBE takes without reading any text. The
+   stage runs on the engine itself. `target/stages/qbe.files` has what it
+   answers for its own module, so nothing else is needed to start it.
+   It writes the body of a small function, or of one with a single caller, in
+   place of a call (`selfhost/src/qbe/uses.hd`). A stack trace names those
+   functions all the same. A module can hold how often each part of its code
+   ran (`Config::record`). Then only the calls that ran most are replaced, and
+   code that never ran is apart from the rest.
+2. QBE compiles each function by itself, on as many threads as the build has,
+   and `hd_engine/src/compile` checks the module and links the code. A function's
+   words do not say where it is in the module, so a store that keeps its code
+   by their hash has it again after an edit elsewhere
+   (`hd_engine/src/compile/units.rs`). A release rebuild, a test program and a
+   run use the packs that Cranelift's functions are in
+   ([compile caches](../docs/compiler/engines-and-test-runner.md#182-compile-caches)).
+3. The rest of `hd_engine` is what running needs: memories, tables, traps,
+   calls both ways, epochs, counts of what ran, stack traces and profiles.
+
+It has the part of Wasmtime's API that `hd_run_wasmtime` uses, under the same
+names. So the host is one set of sources, and `hd_run_native` is a manifest that
+compiles them over `hd_engine`. `hd_command` has that crate with its feature
+`native`, which the released x86-64 Linux `hd` is built with; on another system
+the feature adds nothing. It needs a C compiler, for QBE, so the crates that
+`cargo install` builds lack it (`tools/src/publish_crates.hd`).
+
+```sh
+cargo build -p hd_command --features native
+./target/debug/hd --engine native examples/contracts.hd
+```
+
+`scripts/own-engine.sh` goes further, and is for tests. It runs cargo with it in the place of the
+`wasmtime` package, so programs, tests and the compiler's own stages all run
+on it, in the same crates and with the same options.
+
+```sh
+scripts/own-engine.sh build -p hd_command --features wasmtime
+./target/debug/hd --engine wasmtime examples/contracts.hd
+HD_CONFORMANCE_ENGINE=wasmtime HD_CONFORMANCE_ONLY=std/simd \
+  scripts/own-engine.sh test --features wasmtime -p hd_driver --test conformance
+scripts/own-engine.sh test -p hd_run_wasmtime
+cargo test -p hd_engine                    # each instruction against Node, and traces
+```
+
+`scripts/engine-profile.sh` records how often each part of the compiler's stages
+runs while it builds `selfhost/`, and writes the counts into the modules in
+`target/stages/`. An `hd` built after that with `scripts/own-engine.sh` checks
+`selfhost/` in a tenth less processor time.
 
 ## Publishing
 

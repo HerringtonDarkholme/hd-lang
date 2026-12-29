@@ -14,7 +14,7 @@ run=$(head -n 1 <<<"$runs")
 jobs=$(for id in $runs; do gh api "$api/runs/$id/jobs?filter=latest&per_page=100"; done |
   jq -cse --arg sha "$sha" '[.[].jobs[] | select(.head_sha == $sha and .status == "completed")
     | select(.conclusion == "success" or .conclusion == "failure")
-    | select(.name == "Rust tests (cli)" or (.name | startswith("Driver conformance (")))
+    | select(.name == "Rust tests (host)" or (.name | startswith("Driver conformance (")))
     | {name,id,conclusion}]
     | reduce .[] as $job ({}; if has($job.name) then . else .[$job.name] = $job end) | [.[]]')
 # The Wasmtime CLI binary excludes native fixtures that require a build

@@ -1,0 +1,100 @@
+# Writes what makes the first machine code of the backend's stage
+# (`qbe_stage.hd`): its own module, then what it answers about that module,
+# each after its length in bytes, a little-endian `u32`. The engine
+# (`crates/hd_engine`) has QBE make its code of these, and so needs no other
+# engine to start.
+#
+#     qbe-files OUT MODULE
+#
+# `scripts/build-stages.sh` runs it.
+#
+# Cost: one translation of the module.
+use std.cli.{Args, args}
+use std.console.eprintln
+use std.fs.{FsRead, FsWrite, read_bytes, write_bytes}
+use std.path.Path
+use std.process.ExitCode
+use pkg.qbe.jobs.{Open, open}
+
+# About how many bytes of functions one answer covers, as in the engine.
+let PART: usize = 24_576
+
+pub fn main!() -> ExitCode $ Args + Console + FsRead + FsWrite:
+    values := args()
+    if values.len() != 2:
+        eprintln("usage: qbe-files OUT MODULE")
+        return ExitCode(2)
+    module := match read_bytes!(Path(values[1])):
+        .Ok(module) => module
+        .Err(error) =>
+            eprintln("qbe-files: ${values[1]}: $error")
+            return ExitCode(1)
+    out := match files_of(&module):
+        .Ok(out) => out
+        .Err(error) =>
+            eprintln("qbe-files: ${values[1]}: $error")
+            return ExitCode(1)
+    match write_bytes!(Path(values[0]), out):
+        .Ok(_) => ExitCode(0)
+        .Err(error) =>
+            eprintln("qbe-files: ${values[0]}: $error")
+            ExitCode(1)
+
+# A number of seven bits a byte at `at`, and where the next byte is.
+fn number(bytes: &List[u8], at: usize) -> (usize, usize):
+    let (value, shift, k) = (0usize, 0u32, at)
+    while bytes[k] >= 0x80:
+        value |= usize(bytes[k] & 0x7F) << shift
+        shift += 7
+        k += 1
+    (value | usize(bytes[k]) << shift, k + 1)
+
+fn files_of(module: &List[u8]) -> Result[List[u8], string]:
+    # Code that never stops and counts nothing, and the part of the heap at its end.
+    let mut job = List::filled(10, u8(0))
+    job[0] = 0x6D
+    job.extend(module.clone())
+    let mut translation = open(job)
+    let mut out: List[u8] = []
+    add(&mut out, module)
+    add(&mut out, &translation.places())
+    add(&mut out, &translation.answer([0x67])?)
+    # The code section, which has the number 10.
+    let at: usize = 8
+    while at < module.len():
+        id := module[at]
+        let (size, start) = number(module, at + 1)
+        at = start + size
+        if id == 10:
+            functions(&mut translation, module, start, &mut out)?
+    .Ok(out)
+
+# The answers for the functions of the code section at `start`.
+fn functions(
+    translation: &mut Open,
+    module: &List[u8],
+    start: usize,
+    out: &mut List[u8],
+) -> Result[void, string]:
+    let (count, first) = number(module, start)
+    let at = first
+    # The first function's index: the imports are before it.
+    let index = translation.imported()
+    let left = count
+    while left > 0:
+        begin := at
+        first := index
+        while left > 0 && at - begin < PART:
+            let (size, body) = number(module, at)
+            at = body + size
+            left -= 1
+            index += 1
+        let mut job: List[u8] = [0x66]
+        job.extend(u32(first).to_le_bytes())
+        job.extend(u32(index - first).to_le_bytes())
+        add(out, &translation.answer(job)?)
+    .Ok(())
+
+fn add(out: &mut List[u8], part: &List[u8]) -> void:
+    out.extend(u32(part.len()).to_le_bytes())
+    out.extend(part.clone())

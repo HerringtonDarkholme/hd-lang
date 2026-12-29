@@ -1,0 +1,88 @@
+## The code between a module's functions and the engine: a stub for each
+## import, an entry for each type of function, and one for each request.
+##
+## The engine's own functions take the heap's address, a number that says what
+## is asked, and a buffer of the caller's, which has the arguments and then the
+## results, each in 16 bytes.
+use pkg.qbe.ops
+use pkg.qbe.func.{Func, Value}
+use pkg.qbe.il.{Arg, I32, I64}
+use pkg.qbe.layout.{HOST_CALL, REQUEST, REQUESTS}
+use std.cmp.max
+
+let SLOT: i64 = 16
+
+# A buffer in the function's frame, which its first block makes.
+fn buffer(f: &mut Func, slots: usize) -> Arg:
+    f.one(I64, ops.ALLOC16, .Const(SLOT * i64(max(slots, 1))))
+
+fn slot(f: &mut Func, buffer: Arg, k: usize) -> Arg:
+    if k == 0: buffer else: f.two(I64, ops.ADD, buffer, .Const(SLOT * i64(k)))
+
+# Leaves for the engine, which answers in `buffer`.
+fn ask(f: &mut Func, number: Arg, buffer: Arg) -> void:
+    callee := f.field(HOST_CALL)
+    f.il.call(.None, callee, &[(I64, f.heap), (I64, number), (I64, buffer)])
+
+## Writes all of it.
+pub fn glue(f: &mut Func) -> void:
+    env := f.env
+    (f.at, f.start) = (0, 0)
+    for k in 0..env.module.imported_functions:
+        import(f, k)
+    for k in 0..env.module.types.len():
+        if env.module.first_like(k) == k:
+            entry(f, k)
+    for k in 0..REQUESTS.len():
+        request(f, u32(k))
+
+# An import's stub. A direct call of the import goes to the address that its
+# instance has for it: this, or another instance's function.
+fn import(f: &mut Func, index: usize) -> void:
+    of := f.env.module.types[f.env.module.functions[index]]
+    f.open(.Func(u32(index)), &of.params, &of.results)
+    f.take_heap()
+    number := f.field(f.env.layout.functions[index] + 8)
+    values := buffer(f, max(of.params.len(), of.results.len()))
+    for k in 0..of.params.len():
+        to := slot(f, values, k)
+        f.put(Value { arg: .Tmp(u32(k)), ty: of.params[k] }, to)
+    ask(f, number, values)
+    for k in 0..of.results.len():
+        from := slot(f, values, k)
+        f.take(of.results[k], from)
+    f.give()
+    f.close()
+
+# The code that the host calls a function of the type `index` by: it takes the
+# function and a buffer like those above.
+fn entry(f: &mut Func, index: usize) -> void:
+    of := f.env.module.types[index]
+    f.open(.Entry(u32(index)), &[I64, I64], &[])
+    f.take_heap()
+    for k in 0..of.params.len():
+        from := slot(f, .Tmp(1), k)
+        f.take(of.params[k], from)
+    f.call(.Tmp(0), of)
+    for k in 0..of.results.len():
+        to := slot(f, .Tmp(1), k)
+        f.put(f.stack[k], to)
+    f.stack.clear()
+    f.give()
+    f.close()
+
+# The code that makes a request of the engine, which a function calls.
+fn request(f: &mut Func, index: u32) -> void:
+    count := usize(REQUESTS[usize(index)])
+    params := List::filled(count, I64)
+    f.open(.Request(index), &params, &[I64])
+    f.take_heap()
+    # The engine reads as many as the one with the most has.
+    values := buffer(f, 6)
+    for k in 0..count:
+        to := slot(f, values, k)
+        f.put(Value { arg: .Tmp(u32(k)), ty: I64 }, to)
+    ask(f, .Const(REQUEST + i64(index)), values)
+    f.take(I64, values)
+    f.give()
+    f.close()
