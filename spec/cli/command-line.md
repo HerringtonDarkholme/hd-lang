@@ -1783,12 +1783,12 @@ hd --durable report.hd  # save the run ID printed on standard error
 2. r[cli.durable.id] Before the program's first host call, `hd` writes the run's id to standard error: 32 lowercase hexadecimal digits.
 3. r[cli.durable.id.json] With `--format json`, it writes the id as one JSON line instead: an object with `kind` `"run"` and the field `id`.
 4. r[cli.durable.store] The run is kept under `.hd/runs/` of the package at or above the working directory, or of the working directory outside a package.
-5. r[cli.durable.pin] The run keeps the module it runs, the grant, the program's arguments, the working directory and the time limit.
+5. r[cli.durable.pin] The run keeps the module it runs, its engine, the grant, the program's arguments, the working directory and the time limit.
 6. r[cli.durable.pin.providers] It also keeps the identity, by [`module.host.package.identity`](../lang/10-modules.md#r-module.host.package.identity), of each package host provider the program binds.
 7. r[cli.durable.record] Each host call is recorded before it is made, and its result before the program receives it.
 8. r[cli.durable.fs.sync] An `FsWrite` call that writes a file's bytes, or adds, removes or renames a directory entry, syncs those to storage before its result is recorded. A write or `set_len!` through an open file syncs the file the same way. So a recorded write survives power loss. On Windows, a directory's entries are not synced, so power loss may lose a new or renamed name even when the file's bytes are kept.
 9. r[cli.durable.fs.temp] A `temp_dir!` call's directory name is drawn and recorded before the directory is made.
-10. r[cli.durable.engine] A durable run starts on Wasmtime or [`native`](#r-cli.engine.native), and `hd resume` goes on with it on Wasmtime. `--durable` with another engine, or with `FILE.wasm` or `FILE.cwasm`, is an error with status 101, and no program runs.
+10. r[cli.durable.engine] A durable run starts on Wasmtime or [`native`](#r-cli.engine.native), and `hd resume` goes on with it on the same engine. `--durable` with another engine, or with `FILE.wasm` or `FILE.cwasm`, is an error with status 101, and no program runs.
 11. r[cli.durable.ordinary] A run without `--durable` keeps nothing under `.hd/runs/`.
 12. r[cli.durable.clean] `hd clean` and `hd clean --cache` keep `.hd/runs/`.
 
@@ -1862,7 +1862,7 @@ exits with status 1, and the run stays as it was.
 
 1. r[cli.resume.refused] A resume is refused when no run has the id, or the run is running, finished or cancelled.
 2. r[cli.resume.refused.running] A refusal of a running run names the process that runs it.
-3. r[cli.resume.refused.identity] A resume is refused when this `hd` reads another journal format, or serves another host ABI, than the run needs.
+3. r[cli.resume.refused.identity] A resume is refused when this `hd` reads another journal format, serves another host ABI, or offers other engines, than the run needs.
 4. r[cli.resume.refused.damaged] A resume is refused when the run's kept files are damaged, or the kept module is not the one the run recorded.
 5. r[cli.resume.diverged] A program that makes another call than the record has at that point is refused there, with status 1. The record is kept unchanged.
 6. r[cli.resume.none] `hd resume` with no ID is refused when no run is stopped.

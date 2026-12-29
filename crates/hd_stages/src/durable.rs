@@ -148,6 +148,7 @@ fn put_config(w: &mut Writer, config: &RunConfig) {
     put_texts(w, &config.providers);
     w.str(&config.program);
     w.str(&config.profile);
+    w.str(&config.engine);
     let limits: Vec<_> = config.grants.limits().collect();
     w.len_of(&limits);
     for (key, limit) in limits {
@@ -180,6 +181,7 @@ fn config(r: &mut Reader<'_>) -> RunConfig {
     let providers = texts(r);
     let program = text(r);
     let profile = text(r);
+    let engine = text(r);
     let limits: Vec<_> = (0..r.count())
         .map(|_| (text(r), maybe(r, texts).map_or(Limit::Deny, Limit::Entries)))
         .collect();
@@ -191,6 +193,7 @@ fn config(r: &mut Reader<'_>) -> RunConfig {
         providers,
         program,
         profile,
+        engine,
         grants,
         time_limit_ms: maybe(r, Reader::u64),
         args: texts(r),
