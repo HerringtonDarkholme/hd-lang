@@ -451,11 +451,11 @@ mod tests {
         std::fs::copy(repo.join("scripts/build-stages.sh"), script).unwrap();
         std::fs::write(root.join("selfhost/STAGE0"), "0.0.16\n").unwrap();
         std::fs::write(root.join("selfhost/STAGES"), "lex: src/lex.hd\n").unwrap();
-        std::fs::write(root.join("selfhost/src/lex.hd"), "fn a() -> void: pass\n").unwrap();
+        std::fs::write(root.join("selfhost/src/lex.hd"), "one\n").unwrap();
         std::fs::write(root.join("target/stages/lex.wasm"), b"\0asm\x01\0\0\0").unwrap();
         std::fs::write(
             root.join("target/stages/lex.inputs"),
-            "== STAGE0\n0.0.16\n== src/lex.hd\nfn a() -> void: pass\n",
+            "== STAGE0\n0.0.16\n== src/lex.hd\none\n",
         )
         .unwrap();
         std::fs::write(
@@ -464,6 +464,7 @@ mod tests {
         )
         .unwrap();
 
+        // cost: two runs of the script, over one stage of one file.
         let check = || {
             std::process::Command::new("bash")
                 .args(["scripts/build-stages.sh", "--check"])
@@ -477,11 +478,7 @@ mod tests {
             "{}",
             String::from_utf8_lossy(&ok.stderr)
         );
-        std::fs::write(
-            root.join("selfhost/src/lex.hd"),
-            "fn a() -> void: pass # edited\n",
-        )
-        .unwrap();
+        std::fs::write(root.join("selfhost/src/lex.hd"), "two\n").unwrap();
         let stale = check();
         assert!(!stale.status.success());
         let stderr = String::from_utf8_lossy(&stale.stderr);
