@@ -258,15 +258,21 @@ fn found(role: &Role, sources: &disk::DiskSources, mut out: Output) -> Vec<u8> {
         w.u32(span.hi);
     }
     w.bytes.extend(hd_driver::diagnostics::encode(&out.reports));
-    let own: hd_base::HashSet<String> = if role.texts {
+    let own: hd_base::HashSet<String> = if role.texts && !failed {
         sources.list().into_iter().map(|entry| entry.path).collect()
     } else {
         hd_base::HashSet::default()
     };
+    // Only files mentioning `lint-allow:` can hold site suppressions
+    // (`selfhost/src/command/check_plan.hd`), so skip copying other files over
+    // the wire.
     let texts: Vec<_> = (0..)
         .zip(&out.files)
         .filter(|(_, file)| own.contains(*file))
-        .filter_map(|(at, _)| Some((at, out.texts.get(at)?)))
+        .filter_map(|(at, _)| {
+            let text = out.texts.get(at)?;
+            text.contains("lint-allow:").then_some((at, text))
+        })
         .collect();
     w.len_of(&texts);
     for (at, text) in texts {
@@ -308,9 +314,9 @@ fn ran(targets: &[Target], works: &[Work], threads: usize, store: &dyn CacheStor
     let run = |at: usize, ready: &dyn Fn()| {
         let work = &works[at];
         let target = &targets[work.target];
-        let found = work.roles.iter().map(|role| {
+        let found = work.roles.iter().enumerate().map(|(idx, role)| {
             // The library is checked, and no other work reads the test code.
-            if role.tests {
+            if role.tests && idx > 0 {
                 ready();
             }
             run(target, role, store)

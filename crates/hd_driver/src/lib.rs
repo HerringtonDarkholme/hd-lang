@@ -2054,7 +2054,7 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
     counters.trace();
     let editor = run.editor();
     // What fails here reports too, so the diagnostics are taken after it.
-    let scopes = if packages.doc_scopes {
+    let scopes = if packages.doc_scopes && !lock(&run.diags).has_errors() {
         run.doc_scopes()
     } else {
         Vec::new()

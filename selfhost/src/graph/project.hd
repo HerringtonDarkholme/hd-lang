@@ -79,6 +79,9 @@ pub let MARKED: u32 = 32768
 ## Its check gives more than its row has ([`Project.asks_of`]), so the run needs
 ## a job for it.
 pub let MORE: u32 = 65536
+## Its `tests:` block declares an `impl` (`names.tests.module-items`), so its
+## production view can differ from its test view.
+pub let TEST_IMPLS: u32 = 131072
 
 ## What an editor asks about its modules ([`Project.asks`]).
 pub let ASKS_NOTHING: u8 = 0
