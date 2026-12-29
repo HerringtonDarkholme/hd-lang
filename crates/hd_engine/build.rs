@@ -34,7 +34,7 @@ fn main() {
     println!("cargo::rerun-if-changed={}", qbe.display());
     let mut build = cc::Build::new();
     // QBE compiles cleanly under GCC, Clang, clang-cl, and MSVC `/std:c11`
-    // (TLS via `__declspec(thread)`, `<intrin.h>` atomics when not clang,
+    // (TLS via `__declspec(thread)`, atomics by intrinsics when not clang,
     // hoisted file-scope matcher arrays).
     build
         .std("c11")
@@ -54,12 +54,21 @@ fn main() {
     // always passes.
     std::fs::write(Path::new(&out).join("config.h"), "").expect("OUT_DIR is writable");
     build.include(&out);
+    let mut code = Vec::new();
     for part in ["", "amd64", "arm64", "rv64"] {
         // Without the command and its ELF writer.
         let files = files(&qbe.join(part), &["c"]).into_iter();
-        build.files(files.filter(|path| !path.ends_with("main.c") && !path.ends_with("elf.c")));
+        code.extend(files.filter(|path| !path.ends_with("main.c") && !path.ends_with("elf.c")));
     }
-    build.compile("qbe");
+    if build.clone().files(&code).try_compile("qbe").is_err() {
+        // That stopped at the first file with an error. Show those of each.
+        let bad = |path: &&PathBuf| {
+            let mut one = build.clone();
+            one.file(path).try_compile_intermediates().is_err()
+        };
+        let bad: Vec<_> = code.iter().filter(bad).collect();
+        panic!("QBE does not compile: {bad:?}");
+    }
     // The stage that makes QBE's input, with that of itself. This crate is not
     // published, so it is always built in a checkout.
     let made = manifest.join("../../target/stages/qbe.files");

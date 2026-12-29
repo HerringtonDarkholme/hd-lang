@@ -1,7 +1,11 @@
 #include "../all.h"
 
 #if defined(_MSC_VER) && !defined(__clang__)
-#include <intrin.h>
+void _ReadWriteBarrier(void);
+long _InterlockedExchange(long volatile *, long);
+long _InterlockedCompareExchange(long volatile *, long, long);
+#pragma intrinsic(_ReadWriteBarrier, _InterlockedExchange)
+#pragma intrinsic(_InterlockedCompareExchange)
 
 typedef volatile long qbe_atomic_int;
 typedef volatile long qbe_spinlock;

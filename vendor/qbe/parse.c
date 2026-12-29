@@ -810,7 +810,7 @@ parseline(PState ps)
 				err("column number too big");
 		} else
 			arg[1] = INT(0);
-		goto Ins;
+		goto Emit;
 	}
 	if (op == Oretval) {
 		if (r.val || rtype(r) != rtype(R))
@@ -820,7 +820,7 @@ parseline(PState ps)
 			err("size class must be w, l, s, d, or v");
 		arg[0] = parseref();
 		expect(Tnl);
-		goto Ins;
+		goto Emit;
 	}
 	if (op == Tcall) {
 		curf->leaf = 0;
@@ -843,7 +843,7 @@ parseline(PState ps)
 		}
 		if (k >= Ksb)
 			k = Kw;
-		goto Ins;
+		goto Emit;
 	}
 	if (op == Tloadw)
 		op = Oloadsw;
@@ -923,7 +923,7 @@ parseline(PState ps)
 			arg[1] = arg[2];
 		}
 		imm = parseimm(op, arg, i);
-	Ins:
+	Emit:
 		if (curi - insb >= NIns)
 			err("too many instructions");
 		curi->op = op;

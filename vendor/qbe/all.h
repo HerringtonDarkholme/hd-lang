@@ -6,7 +6,9 @@
 #include <stdlib.h>
 #include <string.h>
 #if defined(_MSC_VER)
-#include <intrin.h>
+/* not intrin.h, which has functions of plain names, such as inp */
+unsigned char _BitScanForward64(unsigned long *, unsigned __int64);
+#pragma intrinsic(_BitScanForward64)
 /* stdlib.h has them as macros */
 #undef min
 #undef max
