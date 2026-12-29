@@ -1,7 +1,7 @@
 //! Which functions had called which when code stopped.
 #![allow(unsafe_code)]
 
-use crate::code::{Module, module_at};
+use crate::code::{Module, Return, module_at};
 use crate::store::Core;
 use crate::switch::Activation;
 
@@ -60,11 +60,10 @@ impl std::fmt::Display for WasmBacktrace {
 
 impl std::error::Error for WasmBacktrace {}
 
-/// Where a frame is: its instruction, and the stack and frame registers.
+/// Where a frame is: its instruction, and the stack pointer there.
 #[derive(Clone, Copy)]
 struct At {
     pc: usize,
-    frame: usize,
     stack: usize,
 }
 
@@ -89,24 +88,16 @@ impl Core {
         // What `call_host` has pushed: r15 to rbx, rbp and its return address.
         let code = self.activation.code;
         let stack = self.readable();
-        self.trace(
-            stack
-                .read(code + 48)
-                .zip(stack.read(code + 40))
-                .map(|(pc, frame)| At {
-                    pc: pc.wrapping_sub(1),
-                    frame,
-                    stack: code + 56,
-                }),
-        )
+        self.trace(stack.read(code + 48).map(|pc| At {
+            pc: pc.wrapping_sub(1),
+            stack: code + 56,
+        }))
     }
 
     /// The frames of the code that trapped.
     pub(crate) fn trace_trap(&self) -> WasmBacktrace {
-        let Activation {
-            pc, frame, stack, ..
-        } = *self.activation;
-        self.trace(Some(At { pc, frame, stack }))
+        let Activation { pc, stack, .. } = *self.activation;
+        self.trace(Some(At { pc, stack }))
     }
 
     fn readable(&self) -> Stack {
@@ -128,12 +119,11 @@ impl Core {
             let place = module
                 .as_ref()
                 .and_then(|module| Some((module.clone(), module.0.place(at.pc)?)));
-            next = match (&place, top) {
-                (Some((_, place)), true) if !place.framed => {
-                    outside(&stack, at, place.start as usize)
-                }
-                (None, true) if module.is_none() => from_c(&stack, at),
-                _ => framed(&stack, at),
+            next = match &module {
+                Some(module) => caller(&stack, at, module),
+                None if top => from_c(&stack, at),
+                // What entered the code.
+                None => None,
             };
             if let Some((module, place)) = place {
                 let mut offset = place.offset;
@@ -159,77 +149,45 @@ impl Core {
     }
 }
 
-/// The caller of a function that has made its frame.
-fn framed(stack: &Stack, at: At) -> Option<At> {
-    // `enter` starts the chain with no frame.
-    let pc = stack.read(at.frame.checked_add(8)?)?;
+/// The caller of the code at `at`, whose return address is at `place`.
+fn returned(stack: &Stack, place: usize) -> Option<At> {
     Some(At {
-        pc: pc.wrapping_sub(1),
-        frame: stack.read(at.frame)?,
-        stack: at.frame + 16,
+        pc: stack.read(place)?.wrapping_sub(1),
+        stack: place + 8,
     })
+}
+
+/// The caller of a module's code.
+fn caller(stack: &Stack, at: At, module: &Module) -> Option<At> {
+    let mut code = match module.0.returns(at.pc)? {
+        Return::Framed(size) => return returned(stack, at.stack + size as usize),
+        Return::Unframed(from) => from,
+    };
+    // The stack may have ended while the function saved its registers: what
+    // it has done of `push register` and `sub rsp, n` counts.
+    let mut size = 0;
+    while (code as usize) < at.pc {
+        // SAFETY: code is mapped to read, and constants follow it.
+        let next = unsafe { std::slice::from_raw_parts(code, 7) };
+        let (length, more) = match *next {
+            [0x53 | 0x55, ..] => (1, 8),
+            [0x41, 0x54..=0x57, ..] => (2, 8),
+            [0x48, 0x83, 0xEC, n, ..] => (4, usize::from(n)),
+            [0x48, 0x81, 0xEC, a, b, c, d] => (7, u32::from_le_bytes([a, b, c, d]) as usize),
+            _ => break,
+        };
+        // SAFETY: as above.
+        code = unsafe { code.add(length) };
+        size += more;
+    }
+    returned(stack, at.stack + size)
 }
 
 /// The caller of the C function that a builtin is, which has no frame of ours:
 /// its return address is the first one of code on the stack.
 fn from_c(stack: &Stack, at: At) -> Option<At> {
     (0..64).map(|k| at.stack + 8 * k).find_map(|place| {
-        let pc = stack.read(place)?.wrapping_sub(1);
-        module_at(pc)?;
-        Some(At {
-            pc,
-            frame: at.frame,
-            stack: place + 8,
-        })
+        module_at(stack.read(place)?.wrapping_sub(1))?;
+        returned(stack, place)
     })
-}
-
-/// The caller of the innermost function, which may have no frame, or not yet:
-/// QBE makes none for a function that calls nothing, or for a path through one
-/// that ends before it calls (`QBE_FRAMED` in `vendor/qbe/qbe.h`).
-fn outside(stack: &Stack, at: At, start: usize) -> Option<At> {
-    let mut code = start as *const u8;
-    let mut take = |bytes: &[u8]| {
-        // SAFETY: a function's code is mapped to read, and is longer than
-        // its first instructions if they match.
-        let same = unsafe { std::slice::from_raw_parts(code, bytes.len()) } == bytes;
-        if same {
-            // SAFETY: as above.
-            code = unsafe { code.add(bytes.len()) };
-        }
-        same && (code as usize) <= at.pc
-    };
-    let returned = |stack_now: usize| {
-        let pc = stack.read(stack_now)?;
-        Some(At {
-            pc: pc.wrapping_sub(1),
-            frame: at.frame,
-            stack: stack_now + 8,
-        })
-    };
-    // push rbp; mov rbp, rsp
-    if take(&[0x55]) {
-        if at.pc >= start + 4 {
-            return framed(stack, at);
-        }
-        return returned(at.stack + 8);
-    }
-    // sub rsp, n; then a push of each register that the function saves.
-    let mut size = 0;
-    // SAFETY: as above; the bytes of a function are followed by constants.
-    let first = unsafe { std::slice::from_raw_parts(start as *const u8, 7) };
-    match *first {
-        [0x48, 0x83, 0xEC, n, ..] if take(&[0x48, 0x83, 0xEC, n]) => size += usize::from(n),
-        [0x48, 0x81, 0xEC, a, b, c, d] if take(&[0x48, 0x81, 0xEC, a, b, c, d]) => {
-            size += u32::from_le_bytes([a, b, c, d]) as usize;
-        }
-        _ => {}
-    }
-    loop {
-        let pushed = take(&[0x53]) || (0x54..0x58).any(|register| take(&[0x41, register]));
-        if !pushed {
-            return returned(at.stack + size);
-        }
-        size += 8;
-    }
 }

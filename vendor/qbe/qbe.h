@@ -42,6 +42,7 @@ struct QbeSym {
 	uint32_t id;      /* its number in IL in words */
 	uint32_t sec;
 	uint32_t global;
+	uint32_t frame;   /* of a function: see QBE_FRAMED */
 	uint64_t off;     /* in its section */
 	uint64_t size;
 };
@@ -55,10 +56,15 @@ struct QbeRel {
 };
 
 /* The code from off in the text on is of `dbgloc loc`, up to the next
- * one in the function.  A function that calls others starts by making its
- * frame, with `push %rbp`, unless a path through it needs none.  Then
- * QBE_FRAMED says of each part whether it has made it.  The number that is
- * left is QBE_NOLOC before the first dbgloc, whose own are less. */
+ * one in the function.  The number is QBE_NOLOC before the first dbgloc,
+ * whose own are less.
+ *
+ * QBE_FRAMED says that the function has made its frame.  Its return
+ * address is `frame` of its symbol above the stack pointer then, or, if
+ * that is 0, 8 above %rbp, where the caller's %rbp is.  Else the return
+ * address is at the stack pointer, but for the instructions that make the
+ * frame.  Those come first in what has one entry here, or in the function:
+ * any of `push`, `mov %rsp, %rbp` and `sub $n, %rsp`. */
 #define QBE_FRAMED 0x80000000u
 #define QBE_NOLOC 0x7fffffffu
 struct QbeLoc {
@@ -76,9 +82,8 @@ struct QbeObj {
 	size_t nsym;
 	size_t nrel;
 	size_t nloc;
-	/* The same for QBE_COLD.  There, one is at the start of what is of
-	 * a function, and QBE_FRAMED says of every function's code whether
-	 * the frame is made. */
+	/* The same for QBE_COLD, where one is at the start of what is of a
+	 * function. */
 	QbeLoc *cloc;
 	size_t ncloc;
 };

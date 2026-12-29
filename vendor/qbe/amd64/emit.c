@@ -197,7 +197,7 @@ amd64_slot(Ref r, E *e)
 			return 4*-s;
 	}
 	else if (e->fp == RSP)
-		return 4*s + e->nclob*8;
+		return 4*s + (e->fn->leaf ? e->nclob*8 : (int)e->fn->outargs);
 	else if (e->fn->vararg) {
 		if (T.windows)
 			return -4 * (e->fn->slot - s);
@@ -913,6 +913,15 @@ emitframe(E *e)
 	}
 }
 
+static void
+emitunframe(E *e)
+{
+	Ins i;
+
+	i = (Ins){.cls = Kl, .arg = {tmpcon(e->fsz, e)}};
+	emitf("addq %L0, %%rsp", &i, e);
+}
+
 /* save register r at off from %base */
 static void
 emitsave(int r, int base, int off, E *e)
@@ -956,8 +965,50 @@ emitpushes(int *rclob, int nclr, E *e)
 		if (e->fn->reg & BIT(*r)) {
 			i = (Ins){.cls = Kl, .arg = {TMP(*r)}};
 			emitf("pushq %L0", &i, e);
-			e->nclob++;
 		}
+}
+
+/* e->nclob is the number of registers in it */
+static void
+emitprologue(E *e, int *rclob, int nclr)
+{
+	if (e->fp == RBP)
+		emits("pushq %%rbp\n\tmovq %%rsp, %%rbp", e);
+	if (e->fn->nofp && !e->fn->leaf) {
+		/* slots are at the end, as they may need to be aligned */
+		emitpushes(rclob, nclr, e);
+		emitframe(e);
+	} else {
+		emitframe(e);
+		emitpushes(rclob, nclr, e);
+	}
+	if (objmode && (e->fp == RBP || e->fsz + e->nclob))
+		codeframed(1);
+}
+
+/* the frame of a block that calls and ends in a trap: it saves nothing */
+static void
+emittrapframe(E *e)
+{
+	Ins i;
+
+	if (e->fn->nofp) {
+		i = (Ins){.cls = Kl, .arg = {
+			tmpcon(e->fsz + 8*e->nclob, e)}};
+		emitf("subq %L0, %%rsp", &i, e);
+	} else
+		emits("pushq %%rbp\n\tmovq %%rsp, %%rbp", e);
+	if (objmode)
+		codeframed(1);
+}
+
+static void
+countclob(E *e, int *rclob, int nclr)
+{
+	int *r;
+
+	for (r=rclob; r<&rclob[nclr]; r++)
+		e->nclob += (e->fn->reg & BIT(*r)) != 0;
 }
 
 static void
@@ -970,15 +1021,13 @@ emitblks(E *e, int *rclob, int nclr)
 	uint p;
 
 	fn = e->fn;
-	if (!fn->late)
-		emitpushes(rclob, nclr, e);
-	framed = 0;
+	framed = !fn->late && (e->fp == RBP || e->fsz + e->nclob);
 	apart = 0;
 
 	for (lbl=0, b=fn->start; b; b=b->link) {
 		if (b->cold && !apart && b != fn->start && fn->apart) {
 			if (objmode)
-				codecold(fn->late ? framed : !fn->leaf);
+				codecold(framed);
 			else
 				emits(".section .text.unlikely,\"ax\",@progbits", e);
 			apart = 1;
@@ -1000,17 +1049,14 @@ emitblks(E *e, int *rclob, int nclr)
 			emitlbl(b, e);
 		}
 		if (fn->late) {
-			if (b->frame == FrMake || b->frame == FrTrap)
-				emits("pushq %%rbp\n\tmovq %%rsp, %%rbp", e);
-			if (framed != (b->frame != FrNone)) {
-				framed = !framed;
-				if (objmode)
-					codeframed(framed);
-			}
-			if (b->frame == FrMake) {
-				emitframe(e);
-				emitpushes(rclob, nclr, e);
-			}
+			if (objmode && (b->frame == FrMake || b->frame == FrTrap
+			|| framed != (b->frame == FrOwn)))
+				codeframed(b->frame == FrOwn);
+			framed = b->frame != FrNone;
+			if (b->frame == FrMake)
+				emitprologue(e, rclob, nclr);
+			else if (b->frame == FrTrap)
+				emittrapframe(e);
 		}
 		/* an add can be a lea, and a 0 an xor, if the flags
 		 * are not used */
@@ -1048,15 +1094,15 @@ emitblks(E *e, int *rclob, int nclr)
 				emitf("movq %%rbp, %%rsp\n\tsubq %L0, %%rsp",
 					&itmp, e);
 			}
+			if (e->fsz && fn->nofp && !fn->leaf)
+				emitunframe(e);
 			for (r=&rclob[nclr]; r>rclob;)
 				if (fn->reg & BIT(*--r)) {
 					itmp = (Ins){.cls = Kl, .arg = {TMP(*r)}};
 					emitf("popq %L0", &itmp, e);
 				}
-			if (e->fsz) {
-				itmp = (Ins){.cls = Kl, .arg = {tmpcon(e->fsz, e)}};
-				emitf("addq %L0, %%rsp", &itmp, e);
-			}
+			if (e->fsz && !(fn->nofp && !fn->leaf))
+				emitunframe(e);
 			if (e->fp == RBP)
 				/* leave is slower */
 				emits("popq %%rbp", e);
@@ -1112,11 +1158,14 @@ sysv_framesz(E *e)
 	if (!e->fn->leaf) {
 		for (i=0, o=0; i<NCLR_SYSV; i++)
 			o ^= e->fn->reg >> amd64_sysv_rclob[i];
-		o &= 1;
+		o = (o ^ e->fn->nofp) & 1;
 	}
 	f = e->fn->slot;
 	f = (f + 3) & -4;
+	if (e->fn->nofp)
+		f += e->fn->outargs / 4;
 	if (f > 0
+	&& e->fn->leaf
 	&& e->fp == RSP
 	&& e->fn->salign == 4)
 		f += 2;
@@ -1131,15 +1180,14 @@ amd64_sysv_emitfn(Fn *fn, FILE *f)
 
 	e = &(E){.f = f, .fn = fn};
 	emitstart(fn, e);
-	if (!fn->leaf || fn->vararg || fn->dynalloc) {
-		e->fp = RBP;
-		if (!fn->late)
-			emits("pushq %%rbp\n\tmovq %%rsp, %%rbp", e);
-	} else
-		e->fp = RSP;
+	e->fp = fn->nofp || (fn->leaf && !fn->vararg && !fn->dynalloc)
+		? RSP : RBP;
 	sysv_framesz(e);
+	countclob(e, amd64_sysv_rclob, NCLR_SYSV);
+	if (objmode)
+		codeframe(e->fp == RSP ? e->fsz + 8*e->nclob : 0);
 	if (!fn->late)
-		emitframe(e);
+		emitprologue(e, amd64_sysv_rclob, NCLR_SYSV);
 	if (fn->vararg) {
 		o = -176;
 		for (r=amd64_sysv_rsave; r<&amd64_sysv_rsave[6]; r++, o+=8)
@@ -1185,12 +1233,9 @@ amd64_winabi_emitfn(Fn *fn, FILE *f)
 	if (fn->vararg)
 		for (n=0; n<4; n++)
 			emitsave(par[n], RSP, 8+8*n, e);
-	if (!fn->leaf || fn->vararg || fn->dynalloc) {
-		e->fp = RBP;
-		emits("pushq %%rbp\n\tmovq %%rsp, %%rbp", e);
-	} else
-		e->fp = RSP;
+	e->fp = fn->leaf && !fn->vararg && !fn->dynalloc ? RSP : RBP;
 	winabi_framesz(e);
-	emitframe(e);
+	countclob(e, amd64_winabi_rclob, NCLR_WIN);
+	emitprologue(e, amd64_winabi_rclob, NCLR_WIN);
 	emitblks(e, amd64_winabi_rclob, NCLR_WIN);
 }

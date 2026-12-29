@@ -176,7 +176,6 @@ impl Core {
                 high: 0,
                 trap: 0,
                 pc: 0,
-                frame: 0,
                 stack: 0,
             }),
             top: 0,

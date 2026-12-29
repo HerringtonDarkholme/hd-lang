@@ -14,7 +14,7 @@ use rustix::mm::MprotectFlags;
 
 use crate::compile::meta::{Extern, Meta};
 use crate::compile::qbe::{FRAMED, INLINED, Loc, NO_LOC, Site};
-use crate::compile::{self, Code, Cold};
+use crate::compile::{self, Code, Cold, Frame};
 use crate::layout::{Layout, is_beside};
 use crate::map::{Map, PAGE};
 use crate::types::{ExportType, ExternType, ImportType};
@@ -40,6 +40,7 @@ pub(crate) struct Inner {
     colds: Vec<Cold>,
     locs: Vec<Loc>,
     sites: Vec<Site>,
+    frames: Vec<Frame>,
     /// How often each part of the code ran, if it records that.
     records: Option<Map>,
 }
@@ -47,12 +48,17 @@ pub(crate) struct Inner {
 /// What an address in the code is of.
 pub(crate) struct Place {
     pub func: u32,
-    /// Where the function starts.
-    pub start: *const u8,
     /// The location of the instruction that the code is of ([`Inner::inlined`]).
     pub offset: Option<u32>,
-    /// Whether the function has made its frame, though not at its start.
-    pub framed: bool,
+}
+
+/// Where the return address of some code is.
+pub(crate) enum Return {
+    /// As many bytes above the stack pointer.
+    Framed(u32),
+    /// At the stack pointer, but for the instructions from here on that make
+    /// a frame.
+    Unframed(*const u8),
 }
 
 /// Some bytes, of the module itself or of the mapping of its image.
@@ -144,7 +150,7 @@ fn record_in(dir: &Path, sites: usize) -> Result<Map> {
 }
 
 /// The first bytes of an image, and its version.
-const MAGIC: u64 = u64::from_le_bytes(*b"hdengin4");
+const MAGIC: u64 = u64::from_le_bytes(*b"hdengin5");
 
 /// What an image starts with, each a little-endian word: the parts' lengths
 /// say where they are, one after the other, and the code starts a page.
@@ -163,12 +169,13 @@ struct Header {
     sites: u64,
     image: u64,
     text: u64,
+    frames: u64,
 }
 
-const HEADER: usize = 12 * 8;
+const HEADER: usize = 13 * 8;
 
 impl Header {
-    fn words(&self) -> [u64; 12] {
+    fn words(&self) -> [u64; 13] {
         [
             self.magic,
             self.compatibility,
@@ -182,6 +189,7 @@ impl Header {
             self.sites,
             self.image,
             self.text,
+            self.frames,
         ]
     }
 
@@ -204,6 +212,7 @@ impl Header {
             sites: word(9)?,
             image: word(10)?,
             text: word(11)?,
+            frames: word(12)?,
         })
     }
 
@@ -215,7 +224,8 @@ impl Header {
             .checked_add(self.entries)?
             .checked_add(self.colds.checked_mul(2)?)?
             .checked_add(self.locs.checked_mul(2)?)?
-            .checked_add(self.sites.checked_mul(Site::WORDS as u64)?)?;
+            .checked_add(self.sites.checked_mul(Site::WORDS as u64)?)?
+            .checked_add(self.frames.checked_mul(2)?)?;
         let rest = usize::try_from(numbers.checked_mul(4)?)
             .ok()?
             .checked_add(HEADER)?;
@@ -304,6 +314,7 @@ impl Module {
             colds,
             locs,
             sites,
+            frames,
         } = code;
         let map = Map::reserve(image.len().max(1))?;
         map.open(0, image.len())?;
@@ -322,6 +333,7 @@ impl Module {
             colds,
             locs,
             sites,
+            frames,
             records: None,
         };
         Module::register(inner)
@@ -361,6 +373,7 @@ impl Module {
             sites: count(inner.sites.len()),
             image: count(inner.end - inner.code.start),
             text: count(inner.code.len()),
+            frames: count(inner.frames.len()),
         };
         let starts = header
             .places()
@@ -370,6 +383,7 @@ impl Module {
         let colds = inner.colds.iter().flat_map(|cold| [cold.offset, cold.func]);
         let locs = inner.locs.iter().flat_map(|loc| [loc.offset, loc.wasm]);
         let sites = inner.sites.iter().flat_map(|site| site.words());
+        let frames = inner.frames.iter().flat_map(|f| [f.offset, f.size]);
         let places = inner
             .layout
             .places
@@ -379,7 +393,8 @@ impl Module {
             .chain(inner.funcs.iter().chain(&inner.entries).copied())
             .chain(colds)
             .chain(locs)
-            .chain(sites);
+            .chain(sites)
+            .chain(frames);
         out.extend(numbers.flat_map(u32::to_le_bytes));
         out.extend(inner.rest());
         out.resize(starts[2], 0);
@@ -467,7 +482,13 @@ impl Module {
             .flatten()
             .map(|(offset, wasm)| Loc { offset, wasm })
             .collect();
-        let sites = Site::all(&words.collect::<Vec<_>>());
+        let sites = words.by_ref().take(header.sites as usize * Site::WORDS);
+        let sites = Site::all(&sites.collect::<Vec<_>>());
+        let frames = std::iter::repeat_with(|| Some((words.next()?, words.next()?)))
+            .take(header.frames as usize)
+            .flatten()
+            .map(|(offset, size)| Frame { offset, size })
+            .collect();
         let rest = rest..rest + header.rest as usize;
         let meta = Meta::read(&bytes[rest.clone()])?;
         let layout = Layout::new(&meta, places, part_end).ok_or_else(|| refuse("cut"))?;
@@ -484,6 +505,7 @@ impl Module {
             colds,
             locs,
             sites,
+            frames,
             records: None,
         };
         Module::register(inner)
@@ -598,11 +620,23 @@ impl Inner {
         let loc = loc.filter(|loc| loc.offset >= start);
         Some(Place {
             func: u32::try_from(func).ok()?,
-            start: self.function(u32::try_from(func).ok()?),
             offset: loc
                 .map(|loc| loc.wasm & !FRAMED)
                 .filter(|wasm| *wasm != NO_LOC),
-            framed: loc.is_some_and(|loc| loc.wasm & FRAMED != 0),
+        })
+    }
+
+    /// Where the return address of the code at `pc` is, which may be of a
+    /// function, an import or an entry.
+    pub fn returns(&self, pc: usize) -> Option<Return> {
+        let offset = u32::try_from(pc.checked_sub(self.address(0) as usize)?).ok()?;
+        let after = self.frames.partition_point(|frame| frame.offset <= offset);
+        let frame = self.frames[..after].last()?;
+        let loc = self.locs[..self.locs.partition_point(|loc| loc.offset <= offset)].last();
+        Some(match loc.filter(|loc| loc.offset >= frame.offset) {
+            Some(loc) if loc.wasm & FRAMED != 0 => Return::Framed(frame.size),
+            Some(loc) => Return::Unframed(self.address(loc.offset as usize)),
+            None => Return::Unframed(self.address(frame.offset as usize)),
         })
     }
 

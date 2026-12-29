@@ -161,6 +161,10 @@ compile(Fn *fn, FILE *outf)
 		filluse(fn);
 	if (hdopt(fn))
 		filluse(fn);
+	if (T.gpr0 == 1)
+		splitpaths(fn);
+	if (T.gpr0 == 1)
+		freefp(fn);
 	T.abi1(fn);
 	simpl(fn);
 	fillcfg(fn);

@@ -45,7 +45,7 @@ enum Amd64Reg {
 	NFPS = NFPR,
 
 	NGPS_SYSV = R11 - RAX + 1,
-	NCLR_SYSV = R14 - RBX + 1,
+	NCLR_SYSV = R14 - RBX + 1 + 1,  /* +1 for RBP */
 
 	NGPS_WIN = R11 - RAX + 1 - 2,  /* -2 for RDI/RDI */
 	NCLR_WIN = R14 - RBX + 1 + 2,  /* +2 for RDI/RDI */

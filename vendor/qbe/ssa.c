@@ -310,7 +310,8 @@ phiins(Fn *fn, Var *var, uint nvar)
 				if (m->livein != x)
 					continue;
 				p = alloc(sizeof *p);
-				p->cls = k;
+				p->cls = fn->tmp[v->t].wide ? Kl : k;
+				p->visit = 1;
 				p->to = TMP(v->t);
 				p->link = a->phi;
 				p->arg = vnew(a->npred, sizeof p->arg[0], PFn);
@@ -335,6 +336,7 @@ struct Undo {
 };
 
 static THREAD Ref *name; /* R if the variable has no definition yet */
+static THREAD int nname;
 static THREAD Undo *undo;
 static THREAD uint nundo;
 
@@ -349,6 +351,7 @@ rendef(Ref *r, Fn *fn)
 		return;
 	r1 = newtmp(fn->tmp[t].name, fn->tmp[t].cls, fn);
 	fn->tmp[r1.val].visit = t;
+	fn->tmp[r1.val].wide = fn->tmp[t].wide;
 	vgrow(&undo, ++nundo);
 	undo[nundo-1] = (Undo){t, name[t]};
 	name[t] = r1;
@@ -358,7 +361,7 @@ rendef(Ref *r, Fn *fn)
 static void
 renuse(Ref *r, Fn *fn)
 {
-	if (rtype(*r) != RTmp || !fn->tmp[r->val].visit)
+	if (rtype(*r) != RTmp || (int)r->val >= nname || !fn->tmp[r->val].visit)
 		return;
 	*r = name[r->val];
 	if (req(*r, R))
@@ -372,11 +375,16 @@ renphis(Blk *b, Blk *s, Fn *fn)
 {
 	Phi *p;
 	int t;
+	uint a;
 
 	for (p=s->phi; p; p=p->link) {
-		t = fn->tmp[p->to.val].visit;
-		if (!t)
+		if (!p->visit) {
+			for (a=0; a<p->narg; a++)
+				if (p->blk[a] == b)
+					renuse(&p->arg[a], fn);
 			continue;
+		}
+		t = fn->tmp[p->to.val].visit;
 		/* a table may name a block more than once */
 		if (p->narg && p->blk[p->narg-1] == b)
 			continue;
@@ -413,13 +421,125 @@ renblk(Blk *b, Fn *fn)
 				renphis(b, b->jtbl[n], fn);
 }
 
+/* adds phis for the variables, and gives each definition a name */
+static void
+renvars(Fn *fn, Var *var, uint nvar)
+{
+	Blk *b;
+	Phi *p;
+	Var *v;
+	uint *mark;
+
+	fillfron(fn);
+	phiins(fn, var, nvar);
+	for (v=&var[1]; v<&var[nvar]; v++)
+		fn->tmp[v->t].visit = v->t;
+	nname = fn->ntmp;
+	name = alloc(nname * sizeof name[0]);
+	mark = alloc(fn->nblk * sizeof mark[0]);
+	undo = vnew(0, sizeof undo[0], PFn);
+	nundo = 0;
+	for (b=fn->start; b;) {
+		mark[b->id] = nundo;
+		renblk(b, fn);
+		if (b->dom) {
+			b = b->dom;
+			continue;
+		}
+		for (; b; b=b->idom) {
+			while (nundo > mark[b->id]) {
+				nundo--;
+				name[undo[nundo].t] = undo[nundo].r;
+			}
+			if (b->dlink) {
+				b = b->dlink;
+				break;
+			}
+		}
+	}
+	for (b=fn->start; b; b=b->link)
+		for (p=b->phi; p; p=p->link)
+			p->visit = 0;
+}
+
+/* Gives values that a pass left with several definitions, among them phis,
+ * one each again.  requires rpo and use, breaks use */
+void
+redefine(Fn *fn)
+{
+	Blk *b, *s;
+	Phi *p;
+	Ins *i;
+	Var *var, *v;
+	Def *def;
+	Blk **use;
+	uint *index, nvar, ndef, nuse, a, k;
+	int t;
+
+	filldom(fn);
+	index = alloc(fn->ntmp * sizeof index[0]);
+	nvar = 1;
+	ndef = nuse = 0;
+	for (t=0; t<fn->ntmp; t++) {
+		fn->tmp[t].visit = 0;
+		if (t >= Tmp0 && fn->tmp[t].ndef > 1) {
+			index[t] = nvar++;
+			ndef += fn->tmp[t].ndef;
+			nuse += fn->tmp[t].nuse;
+		}
+	}
+	if (nvar == 1)
+		return;
+	var = alloc(nvar * sizeof var[0]);
+	def = alloc(ndef * sizeof def[0]);
+	use = alloc(nuse * sizeof use[0]);
+	for (t=Tmp0; t<fn->ntmp; t++)
+		if (index[t]) {
+			v = &var[index[t]];
+			v->t = t;
+			v->def = def;
+			v->use = use;
+			def += fn->tmp[t].ndef;
+			use += fn->tmp[t].nuse;
+		}
+	for (b=fn->start; b; b=b->link) {
+		for (p=b->phi; p; p=p->link) {
+			p->visit = 0;
+			if (index[p->to.val]) {
+				v = &var[index[p->to.val]];
+				v->in = b->id+1;
+				v->def[v->ndef++] = (Def){b, p->cls};
+			}
+		}
+		for (i=b->ins; i<&b->ins[b->nins]; i++) {
+			varuse(i->arg[0], b, index, var);
+			varuse(i->arg[1], b, index, var);
+			if (rtype(i->to) != RTmp || !index[i->to.val])
+				continue;
+			v = &var[index[i->to.val]];
+			assert(v->in != b->id+1);
+			v->in = b->id+1;
+			v->def[v->ndef++] = (Def){b, i->cls};
+		}
+		varuse(b->jmp.arg, b, index, var);
+		for (k=0; k<2+b->njtbl; k++) {
+			s = k == 0 ? b->s1 : k == 1 ? b->s2 : b->jtbl[k-2];
+			for (p=s ? s->phi : 0; p; p=p->link)
+				for (a=0; a<p->narg; a++)
+					if (p->blk[a] == b)
+						varuse(p->arg[a], b, index, var);
+		}
+	}
+	renvars(fn, var, nvar);
+}
+
 /* requires rpo and use, breaks use; returns 0 if it changed nothing */
 int
 ssa(Fn *fn)
 {
 	Blk *b, *b1;
-	Var *var, *v;
-	uint nvar, *mark;
+	Var *var;
+	uint nvar;
 
 	filldom(fn);
 	if (debug['N']) {
@@ -434,34 +554,8 @@ ssa(Fn *fn)
 		}
 	}
 	nvar = findvars(fn, &var);
-	if (nvar > 1) {
-		fillfron(fn);
-		phiins(fn, var, nvar);
-		for (v=&var[1]; v<&var[nvar]; v++)
-			fn->tmp[v->t].visit = v->t;
-		name = alloc(fn->ntmp * sizeof name[0]);
-		mark = alloc(fn->nblk * sizeof mark[0]);
-		undo = vnew(0, sizeof undo[0], PFn);
-		nundo = 0;
-		for (b=fn->start; b;) {
-			mark[b->id] = nundo;
-			renblk(b, fn);
-			if (b->dom) {
-				b = b->dom;
-				continue;
-			}
-			for (; b; b=b->idom) {
-				while (nundo > mark[b->id]) {
-					nundo--;
-					name[undo[nundo].t] = undo[nundo].r;
-				}
-				if (b->dlink) {
-					b = b->dlink;
-					break;
-				}
-			}
-		}
-	}
+	if (nvar > 1)
+		renvars(fn, var, nvar);
 	if (debug['N']) {
 		fprintf(stderr, "\n> After SSA construction:\n");
 		printfn(fn, stderr);

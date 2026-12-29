@@ -1045,7 +1045,7 @@ color_spill_slots(Fn *fn)
 		if (new_fn_slot >= (1 << 28))
 			return 0;
 
-		high_to_low = (!T.windows && (!fn->leaf || fn->dynalloc));
+		high_to_low = (!T.windows && !fn->nofp && (!fn->leaf || fn->dynalloc));
 		new_alloc_s = alloc((size_t)fn->nalloc * sizeof *new_alloc_s);
 		if (ncolors > 0)
 			color_off = alloc((size_t)ncolors * sizeof *color_off);
@@ -1137,7 +1137,7 @@ color_spill_slots(Fn *fn)
 	if (strncmp(T.name, "rv64", 4) == 0) {
 		high_to_low = 1;
 	} else if (!T.windows && strncmp(T.name, "amd64", 5) == 0) {
-		if (!fn->leaf || fn->vararg || fn->dynalloc)
+		if (!fn->nofp && (!fn->leaf || fn->vararg || fn->dynalloc))
 			high_to_low = 1;
 	}
 

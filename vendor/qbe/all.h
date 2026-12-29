@@ -531,6 +531,9 @@ struct Fn {
 	char dynalloc;
 	char leaf;
 	char late; /* amd64: a block after the first one makes the frame */
+	char nofp; /* amd64: %rbp holds values, not the frame's address */
+	uint outargs; /* amd64: with nofp, bytes for arguments of calls */
+	char split; /* amd64: splitpaths() found what runs without calls */
 	char apart; /* amd64: the cold blocks go to a section of their own */
 	char traps; /* unused loads and divisions stay */
 	char *name;
@@ -957,6 +960,7 @@ int loadopt(Fn *);
 void adduse(Tmp *, int, Blk *, ...);
 void filluse(Fn *);
 int ssa(Fn *);
+void redefine(Fn *);
 void ssacheck(Fn *);
 
 /* copy.c */
@@ -983,7 +987,9 @@ void gcm(Fn *);
 
 /* hd.c */
 int hdopt(Fn *);
+void splitpaths(Fn *);
 void hdlayout(Fn *);
+void freefp(Fn *);
 void sinkvalues(Fn *);
 
 /* ifopt.c */
@@ -1061,6 +1067,7 @@ void codejcc(int, uint);
 void codelbl(uint);
 void codeloc(uint);
 void codeframed(int);
+void codeframe(uint);
 void codecold(int);
 void codealign(void);
 void codejtbl(uint);

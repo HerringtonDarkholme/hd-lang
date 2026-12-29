@@ -12,6 +12,7 @@ struct Sym {
     id: u32,
     section: u32,
     global: u32,
+    frame: u32,
     offset: u64,
     size: u64,
 }
@@ -34,8 +35,7 @@ pub struct Loc {
     pub wasm: u32,
 }
 
-/// A bit of [`Loc::wasm`], for code of a function that has made its frame, in
-/// one that does not start by making it.
+/// A bit of [`Loc::wasm`], for code of a function that has made its frame.
 pub const FRAMED: u32 = 0x8000_0000;
 /// The rest of [`Loc::wasm`] of code that has no location.
 pub const NO_LOC: u32 = 0x7FFF_FFFF;
@@ -120,6 +120,9 @@ pub struct Symbol {
     pub global: bool,
     pub section: u32,
     pub offset: u32,
+    /// How far a function's return address is from its stack pointer in the
+    /// code that is [`FRAMED`].
+    pub frame: u32,
 }
 
 /// Four bytes of the text, or of [`COLD`], at `offset` that hold a symbol's
@@ -191,6 +194,7 @@ pub fn compile(il: &[u32]) -> Result<Object> {
                 global: sym.global != 0,
                 section: sym.section,
                 offset: small(sym.offset)?,
+                frame: sym.frame,
             })
         });
         let relocations = slice(obj.rel, obj.rels).iter().map(|rel| {

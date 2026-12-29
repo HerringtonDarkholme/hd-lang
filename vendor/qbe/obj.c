@@ -66,6 +66,7 @@ static THREAD size_t capadr;
 static THREAD size_t rel0; /* its first relocation */
 static THREAD size_t loc0; /* and location */
 static THREAD uint locframed; /* QBE_FRAMED or 0 */
+static THREAD uint framesz;
 
 static void *
 grow(void *p, size_t *cap, size_t n, size_t esz)
@@ -227,6 +228,14 @@ void
 codejmp(uint blk)
 {
 	addfrag((Frag){.type = FJmp, .blk = blk});
+}
+
+/* the bytes from the stack pointer to the return address, once the function
+ * has made its frame */
+void
+codeframe(uint size)
+{
+	framesz = size;
 }
 
 /* the code that follows is the function's cold part, and has its frame or
@@ -423,11 +432,13 @@ objfnend(Fn *fn)
 	p = p0 = t->p + off;
 	part[0] = named(fn->id);
 	define(part[0], QBE_TEXT, off, len[0], fn->lnk.export);
+	sym[part[0]].frame = framesz;
 	if (len[1]) {
 		part[1] = nsym;
 		sym = grow(sym, &capsym, nsym+1, sizeof *sym);
 		sym[nsym++] = (QbeSym){.id = fn->id, .sec = QBE_COLD,
-			.off = sec[QBE_COLD].n, .size = len[1]};
+			.off = sec[QBE_COLD].n, .size = len[1],
+			.frame = framesz};
 	}
 	s = QBE_TEXT;
 	pos = 0;

@@ -14,6 +14,7 @@ use wasmparser::{Parser, Payload, ValidPayload, Validator, WasmFeatures};
 
 use crate::Result;
 use crate::layout::{self, EVERY_REQUEST, Layout};
+use hd_base::SliceSort as _;
 use meta::{Meta, bad};
 use qbe::{FRAMED, INLINED, Loc, NO_LOC, Object, Site};
 use translate::{Made, Part, Work, words};
@@ -47,6 +48,16 @@ pub struct Code {
     pub locs: Vec<Loc>,
     /// The bodies in place of calls, by place.
     pub sites: Vec<Site>,
+    /// Of all code, in the order of the offsets.
+    pub frames: Vec<Frame>,
+}
+
+/// How far the return address is from the stack pointer in the code from
+/// `offset` on that is [`FRAMED`].
+#[derive(Clone, Copy, Debug)]
+pub struct Frame {
+    pub offset: u32,
+    pub size: u32,
 }
 
 /// Where the part of a function that seldom runs starts.
@@ -274,6 +285,17 @@ fn link(meta: &Meta, objects: &[Object]) -> Result<Code> {
             ..*site
         }));
         for symbol in &object.symbols {
+            let base = match symbol.section {
+                qbe::TEXT => Some(texts[part]),
+                qbe::COLD => Some(colds[part]),
+                _ => None,
+            };
+            if let Some(base) = base {
+                code.frames.push(Frame {
+                    offset: base + symbol.offset,
+                    size: symbol.frame,
+                });
+            }
             if symbol.global && symbol.section != qbe::UNDEFINED {
                 *places
                     .get_mut(symbol.id as usize)
@@ -311,6 +333,7 @@ fn link(meta: &Meta, objects: &[Object]) -> Result<Code> {
             code.image[at as usize..][..4].copy_from_slice(&value.to_le_bytes());
         }
     }
+    code.frames.sort_stable_by_key(|frame| frame.offset);
     let entries = &places[meta.funcs.len()..][..meta.types.len()];
     code.entries = (0..)
         .zip(entries)

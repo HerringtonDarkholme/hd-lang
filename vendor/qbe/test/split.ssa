@@ -1,0 +1,100 @@
+# splitpaths(): with weights, the runs that call nothing have blocks of their
+# own, without a frame.  $grow is reached from two places, the loop comes to
+# the call late, and $wide's sum is extended after the paths meet.
+
+data $n = { w 0 }
+
+function l $grow(l %a) {
+@start
+	%n =w loadw $n
+	%m =w add %n, 1
+	storew %m, $n
+	%b =l add %a, 1000
+	ret %b
+}
+
+export
+function l $bump(l %a, w %k, l %x, l %y) {
+@start
+	%s =l mul %x, 3
+	%c =w cultw %k, 8
+	jnz %c, @small, @big
+@small
+	%d =l add %a, %x
+	%c1 =w ceqw %k, 3
+	jnz %c1, @more, @join
+@big
+	%e =l call $grow(l %a)
+	jmp @join
+@more
+	%f =l call $grow(l %s)
+	jmp @join
+@join
+	%r =l phi @small %d, @big %e, @more %f
+	%t =l mul %r, %y
+	%u =l add %t, %s
+	%v =l xor %u, %x
+	ret %v
+}
+
+export
+function l $loop(l %a, w %n) {
+@start
+	%k =l mul %a, 7
+@head
+	%i =w phi @start 0, @next %i1
+	%r =l phi @start %a, @next %r2
+	%c =w cultw %i, %n
+	jnz %c, @body, @end
+@body
+	%r1 =l add %r, %k
+	%b =w and %i, 7
+	%c1 =w ceqw %b, 5
+	jnz %c1, @call, @next
+@call
+	%g =l call $grow(l %r1)
+	jmp @next
+@next
+	%r2 =l phi @body %r1, @call %g
+	%i1 =w add %i, 1
+	jmp @head
+@end
+	%q =l add %r, %k
+	ret %q
+}
+
+export
+function l $wide(w %a, w %b, l %p) {
+@start
+	%s =w add %a, %b
+	%c =w cultw %b, 10
+	jnz %c, @join, @call
+@call
+	%g =l call $grow(l %p)
+	jmp @join
+@join
+	%h =l phi @start %p, @call %g
+	%e =l extuw %s
+	%f =l add %e, %h
+	%t =l mul %f, %e
+	ret %t
+}
+
+# >>> driver
+# #include <stdio.h>
+# long bump(long, int, long, long), loop(long, int);
+# unsigned long wide(unsigned, unsigned, long);
+# extern int n;
+# int main(void) {
+# 	int i;
+# 	for (i=0; i<12; i+=3)
+# 		printf("%ld ", bump(100, i, 5, 7));
+# 	for (i=0; i<20; i+=5)
+# 		printf("%ld ", loop(2, i));
+# 	printf("%lu %lu\n", wide(0xffffffff, 3, 1), wide(0xfffffff0, 12, 1));
+# 	return 0;
+# }
+# <<<
+# >>> output
+# 747 7125 747 7718 16 86 1156 2226 6 4264902520940
+# <<<

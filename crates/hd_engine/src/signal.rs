@@ -131,7 +131,6 @@ unsafe extern "C" fn handle(
             };
             activation.trap = trap;
             activation.pc = of(libc::REG_RIP);
-            activation.frame = of(libc::REG_RBP);
             activation.stack = stack;
             registers[libc::REG_RDI as usize] = std::ptr::from_mut(activation) as i64;
             registers[libc::REG_RIP as usize] = leave_trapped as *const () as i64;

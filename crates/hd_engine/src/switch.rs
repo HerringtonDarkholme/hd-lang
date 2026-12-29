@@ -27,10 +27,9 @@ pub struct Activation {
     /// The addresses of the stack that code runs on, guard included.
     pub low: usize,
     pub high: usize,
-    /// Where a trap was: its code, and the registers that lead to its frames.
+    /// Where a trap was: its code, and its stack pointer.
     pub trap: u64,
     pub pc: usize,
-    pub frame: usize,
     pub stack: usize,
 }
 
@@ -72,8 +71,6 @@ pub unsafe extern "C" fn enter(
         "push rdi",
         "push rdi",
         "mov r15, r9",
-        // The frame that ends every walk.
-        "xor ebp, ebp",
         "mov rax, rdx",
         "mov rdi, rcx",
         "mov rsi, r8",

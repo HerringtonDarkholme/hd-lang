@@ -743,6 +743,361 @@ follows(Blk *b, Blk *s, char *st, int out)
 	return 1;
 }
 
+static void
+eachref(Fn *fn, Blk *b, void f(Ref, char *, int, Fn *), char *is, int v)
+{
+	Ins *i;
+
+	for (i=b->ins; i<&b->ins[b->nins]; i++) {
+		f(i->arg[0], is, v, fn);
+		f(i->arg[1], is, v, fn);
+	}
+	f(b->jmp.arg, is, v, fn);
+}
+
+static void
+markref(Ref r, char *is, int v, Fn *fn)
+{
+	Mem *m;
+
+	if (rtype(r) == RMem) {
+		m = &fn->mem[r.val];
+		markref(m->base, is, v, fn);
+		markref(m->index, is, v, fn);
+	} else if (rtype(r) == RTmp && r.val >= Tmp0)
+		is[r.val] |= v;
+}
+
+/* how often b goes on to s, and not to o */
+static float
+edgefreq(float *run, Blk *b, Blk *s, Blk *o)
+{
+	float w;
+
+	w = run[b->id];
+	if (o && o != s) {
+		if (s->npred == 1)
+			w = run[s->id];
+		else if (o->npred == 1)
+			w -= run[o->id];
+		else if (run[s->id] + run[o->id] > 0)
+			w *= run[s->id] / (run[s->id] + run[o->id]);
+	}
+	return w < 0 ? 0 : w > run[b->id] ? run[b->id] : w;
+}
+
+static int
+calls(Blk *b)
+{
+	Ins *i;
+
+	if (b->jmp.type != Jhlt)
+		for (i=b->ins; i<&b->ins[b->nins]; i++)
+			if (i->op == Ocall)
+				return 1;
+	return 0;
+}
+
+/* blocks that share a table go to the same blocks */
+static void
+goesto(Blk *b, Blk *from, Blk *to)
+{
+	uint k;
+
+	if (b->s1 == from)
+		b->s1 = to;
+	if (b->s2 == from)
+		b->s2 = to;
+	for (k=0; k<b->njtbl; k++)
+		if (b->jtbl[k] == from)
+			b->jtbl[k] = to;
+}
+
+static void
+tocopies(Blk *b, Blk **copy)
+{
+	uint k;
+
+	if (b->s1 && copy[b->s1->id])
+		b->s1 = copy[b->s1->id];
+	if (b->s2 && copy[b->s2->id])
+		b->s2 = copy[b->s2->id];
+	for (k=0; k<b->njtbl; k++)
+		if (copy[b->jtbl[k]->id])
+			b->jtbl[k] = copy[b->jtbl[k]->id];
+}
+
+/* marks v for what b leads to, and what that leads to, but not through or to
+ * a block with mark no */
+static void
+spread(Blk *b, char *st, int v, int no, Blk **stk)
+{
+	Blk *t;
+	uint k, n;
+
+	n = 0;
+	for (;;) {
+		for (k=0; k<2+b->njtbl; k++) {
+			t = k == 0 ? b->s1 : k == 1 ? b->s2 : b->jtbl[k-2];
+			if (!t || st[t->id] & (v | no))
+				continue;
+			st[t->id] |= v;
+			stk[n++] = t;
+		}
+		if (n == 0)
+			break;
+		b = stk[--n];
+	}
+}
+
+static void
+addphiarg(Phi *p, Blk *b, Ref r)
+{
+	vgrow(&p->arg, p->narg+1);
+	vgrow(&p->blk, p->narg+1);
+	p->arg[p->narg] = r;
+	p->blk[p->narg++] = b;
+}
+
+/* Gives a function two versions of the blocks that it reaches both with and
+ * without a call, when many of its runs end without one.  A value that lives
+ * across a call is in a register that the function saves, or on the stack,
+ * and to save registers and to make a frame is wasted on a run that calls
+ * nothing.  So those runs have blocks of their own, and on the way to a call
+ * the values go to copies, which the blocks behind it use.
+ *
+ * It is "shrink-wrapping" (Chow, "Minimizing Register Usage Penalty at
+ * Procedure Calls", 1988) for paths that come together again.  Only for a
+ * function with weights, as the copies cost space.
+ *
+ * requires rpo, pred, use, breaks them */
+void
+splitpaths(Fn *fn)
+{
+	enum { Call = 1, Free = 2, After = 4 };
+	enum { Rounds = 8, MaxCopy = 300, MaxMoves = 1000 };
+	Blk *b, *c, *s, *t, **stk, **copy;
+	Phi *p, *q, **pq;
+	Ins *i;
+	Tmp *v;
+	char *st, *is;
+	float *run, *part, in, w, e;
+	uint n, k, m, a, size, nblk, *above;
+	int x, ntmp, *of, *next;
+
+	nblk = fn->nblk;
+	if (fn->leaf || fn->vararg || fn->dynalloc || T.windows
+	|| fn->start->weight <= 0 || calls(fn->start))
+		return;
+	st = alloc(nblk);
+	stk = alloc(nblk * sizeof stk[0]);
+	run = alloc(nblk * sizeof run[0]);
+	for (n=0; n<nblk; n++) {
+		b = fn->rpo[n];
+		run[n] = b->weight < 0 ? 0 : b->weight;
+		if (calls(b))
+			st[n] |= Call;
+		for (i=b->ins; i<&b->ins[b->nins]; i++)
+			if (isalloc(i->op))
+				return;
+	}
+	st[0] |= Free;
+	spread(fn->start, st, Free, Call, stk);
+	for (n=0; n<nblk; n++)
+		if (st[n] & Call && !(st[n] & After)) {
+			st[n] |= After;
+			spread(fn->rpo[n], st, After, 0, stk);
+		}
+	/* what part of a block's runs come without a call before */
+	part = alloc(nblk * sizeof part[0]);
+	size = 0;
+	for (n=0; n<nblk; n++) {
+		part[n] = st[n] == Free;
+		if (st[n] == (Free | After))
+			size += fn->rpo[n]->nins + 1;
+	}
+	if (size > MaxCopy)
+		return;
+	for (m=0; m<Rounds; m++)
+		for (n=1; n<nblk; n++) {
+			if (st[n] != (Free | After))
+				continue;
+			b = fn->rpo[n];
+			in = w = 0;
+			for (a=0; a<b->npred; a++) {
+				s = b->pred[a];
+				e = s->njtbl ? run[s->id] / s->njtbl
+					: edgefreq(run, s, b, s->s1 == b ? s->s2 : s->s1);
+				in += e;
+				w += e * part[s->id];
+			}
+			part[n] = in > 0 ? w / in : 0;
+		}
+	w = 0;
+	for (n=0; n<nblk; n++) {
+		b = fn->rpo[n];
+		if (st[n] & Free && !b->s1)
+			w += run[n] * part[n];
+	}
+	if (w < run[0] / 4)
+		return;
+
+	/* the values from before a call that are used behind it */
+	filldom(fn);
+	ntmp = fn->ntmp;
+	is = alloc(ntmp);
+	for (n=0; n<nblk; n++)
+		if (st[n] & After) {
+			b = fn->rpo[n];
+			eachref(fn, b, markref, is, 1);
+			for (p=b->phi; p; p=p->link)
+				for (a=0; a<p->narg; a++)
+					markref(p->arg[a], is, 1, fn);
+		}
+
+	/* those of each block, and the nearest block above it with some */
+	of = alloc(nblk * sizeof of[0]);
+	next = alloc(ntmp * sizeof next[0]);
+	above = alloc(nblk * sizeof above[0]);
+	for (x=ntmp; x-->Tmp0;) {
+		v = &fn->tmp[x];
+		if (is[x] && v->ndef == 1 && st[v->bid] & Free) {
+			next[x] = of[v->bid];
+			of[v->bid] = x;
+		}
+	}
+	for (n=1; n<nblk; n++) {
+		k = fn->rpo[n]->idom->id;
+		above[n] = of[k] ? k : above[k];
+	}
+	m = 0;
+	for (n=0; n<nblk; n++) {
+		b = fn->rpo[n];
+		a = (b->s1 && st[b->s1->id] & Call)
+			+ (b->s2 && st[b->s2->id] & Call);
+		for (k=0; k<b->njtbl; k++)
+			a += (st[b->jtbl[k]->id] & Call) != 0;
+		if (!(st[n] & Free) || !a)
+			continue;
+		for (k=n;; k=above[k]) {
+			for (x=of[k]; x; x=next[x])
+				if ((m += a) > MaxMoves)
+					return;
+			if (k == 0)
+				break;
+		}
+	}
+
+	copy = alloc(nblk * sizeof copy[0]);
+	for (n=0; n<nblk; n++)
+		if (st[n] == (Free | After)) {
+			b = fn->rpo[n];
+			c = newblk();
+			copy[n] = c;
+			c->name = b->name;
+			c->loop = b->loop;
+			c->cold = b->cold;
+			c->weight = run[n] * (1 - part[n]);
+			b->weight = run[n] * part[n];
+			c->jmp = b->jmp;
+			c->s1 = b->s1;
+			c->s2 = b->s2;
+			c->njtbl = b->njtbl;
+			if (b->njtbl) {
+				c->jtbl = vnew(b->njtbl, sizeof c->jtbl[0], PFn);
+				memcpy(c->jtbl, b->jtbl, b->njtbl * sizeof c->jtbl[0]);
+			}
+			idup(c, b->ins, b->nins);
+			c->link = b->link;
+			b->link = c;
+		}
+	for (n=0; n<nblk; n++) {
+		b = fn->rpo[n];
+		if (!(st[n] & Free))
+			tocopies(b, copy);
+	}
+	for (n=0; n<nblk; n++) {
+		c = copy[n];
+		if (!c)
+			continue;
+		tocopies(c, copy);
+		pq = &c->phi;
+		for (p=fn->rpo[n]->phi; p; p=p->link) {
+			q = alloc(sizeof *q);
+			q->to = p->to;
+			q->cls = p->cls;
+			q->arg = vnew(0, sizeof q->arg[0], PFn);
+			q->blk = vnew(0, sizeof q->blk[0], PFn);
+			for (a=0; a<p->narg; a++) {
+				s = p->blk[a];
+				if (copy[s->id])
+					addphiarg(q, copy[s->id], p->arg[a]);
+				else if (!(st[s->id] & Free))
+					addphiarg(q, s, p->arg[a]);
+			}
+			*pq = q;
+			pq = &q->link;
+			for (a=0; a<p->narg;)
+				if (st[p->blk[a]->id] & Free)
+					a++;
+				else {
+					p->arg[a] = p->arg[--p->narg];
+					p->blk[a] = p->blk[p->narg];
+				}
+		}
+	}
+	for (n=0; n<nblk; n++) {
+		c = fn->rpo[n];
+		if (!(st[n] & Free))
+			for (p=c->phi; p; p=p->link)
+				for (a=p->narg; a-->0;)
+					if (copy[p->blk[a]->id])
+						addphiarg(p, copy[p->blk[a]->id], p->arg[a]);
+		if (!(st[n] & Call))
+			continue;
+		for (k=0; k<c->npred; k++) {
+			b = c->pred[k];
+			if (!(st[b->id] & Free) || (k > 0 && c->pred[k-1] == b))
+				continue;
+			t = newblk();
+			t->name = c->name;
+			t->loop = b->loop;
+			t->jmp.type = Jjmp;
+			t->s1 = c;
+			t->weight = part[b->id] * (b->njtbl ? run[b->id] / b->njtbl
+				: edgefreq(run, b, c, b->s1 == c ? b->s2 : b->s1));
+			t->link = b->link;
+			b->link = t;
+			goesto(b, c, t);
+			for (p=c->phi; p; p=p->link)
+				for (a=0; a<p->narg; a++)
+					if (p->blk[a] == b)
+						p->blk[a] = t;
+			for (a=b->id;; a=above[a]) {
+				for (x=of[a]; x; x=next[x])
+					addins(&t->ins, &t->nins, &(Ins){
+						.op = Ocopy, .cls = fn->tmp[x].cls,
+						.imm = ApartCopy, .to = TMP(x),
+						.arg = {TMP(x)}});
+				if (a == 0)
+					break;
+			}
+		}
+	}
+	fillcfg(fn);
+	filluse(fn);
+	redefine(fn);
+	fn->split = 1;
+	/* what is not used behind that call after all */
+	filluse(fn);
+	for (b=fn->start; b; b=b->link)
+		for (i=b->ins; i<&b->ins[b->nins]; i++)
+			if (i->op == Ocopy && i->imm == ApartCopy
+			&& fn->tmp[i->to.val].nuse == 0)
+				*i = (Ins){.op = Onop};
+	filluse(fn);
+}
+
 /* the nearest block that dominates two; an id is above those of the
  * dominators */
 static Blk *
@@ -800,31 +1155,6 @@ sunkref(Ref *r, int *sunk, char *is, Fn *fn)
 		*r = TMP(sunk[r->val]);
 }
 
-static void
-eachref(Fn *fn, Blk *b, void f(Ref, char *, int, Fn *), char *is, int v)
-{
-	Ins *i;
-
-	for (i=b->ins; i<&b->ins[b->nins]; i++) {
-		f(i->arg[0], is, v, fn);
-		f(i->arg[1], is, v, fn);
-	}
-	f(b->jmp.arg, is, v, fn);
-}
-
-static void
-markref(Ref r, char *is, int v, Fn *fn)
-{
-	Mem *m;
-
-	if (rtype(r) == RMem) {
-		m = &fn->mem[r.val];
-		markref(m->base, is, v, fn);
-		markref(m->index, is, v, fn);
-	} else if (rtype(r) == RTmp && r.val >= Tmp0)
-		is[r.val] |= v;
-}
-
 /* A value that lives across a call is in a register that the function saves,
  * or on the stack, from its definition on. On a path that ends before any
  * call that is wasted. So the block that all the calls come after copies the
@@ -841,7 +1171,7 @@ sinkvalues(Fn *fn)
 	int *sunk, t, ntmp, nsunk;
 	uint n, a;
 
-	if (fn->leaf || fn->vararg || fn->dynalloc || T.windows)
+	if (fn->leaf || fn->vararg || fn->dynalloc || T.windows || fn->split)
 		return;
 	for (i=fn->start->ins; i<&fn->start->ins[fn->start->nins]; i++)
 		if (i->op == Ocall && fn->start->jmp.type != Jhlt)
@@ -926,6 +1256,25 @@ sinkvalues(Fn *fn)
 	s->nins += nsunk;
 }
 
+/* Lets the function have values in %rbp, if its stack pointer stays where it
+ * is once the frame is made: its slots are at a distance from that then.
+ * selcall() puts arguments at the end of the frame. */
+void
+freefp(Fn *fn)
+{
+	Blk *b;
+	Ins *i;
+
+	fn->nofp = !fn->vararg && !fn->dynalloc && !T.windows && !T.apple;
+	for (b=fn->start; b && fn->nofp; b=b->link)
+		for (i=b->ins; i<&b->ins[b->nins]; i++)
+			if (isalloc(i->op) && (b != fn->start
+			|| rtype(i->arg[0]) != RCon))
+				fn->nofp = 0;
+	T.rglob = BIT(RSP) | BIT(R15) | (fn->nofp ? 0 : BIT(RBP));
+	T.nrglob = 3 - fn->nofp;
+}
+
 /* does the block use registers that the function saves, its slots or the
  * frame's registers? */
 static int
@@ -967,93 +1316,106 @@ framerefs(Fn *fn, Blk *b)
 	return 0;
 }
 
-/* Often a function ends early, before it calls another one.  Finds the block
- * that all the others that need the frame come after, and that no loop
- * repeats: the frame is made there, and a path around it has none.  What it
- * reaches is only reached through it.  A path to a trap doesn't count, as
+/* Often a function ends early, before it calls another one.  So the frame is
+ * made only on the way to the blocks that need it, and all blocks behind
+ * those have it: no path makes it twice.  A path to a trap doesn't count, as
  * its call can have a frame of its own. */
 static void
 lateframe(Fn *fn)
 {
-	enum { Trap = 1, Short = 2, MaxShort = 4 };
-	Blk *b, *c, *p, *s, **stk;
+	enum { Need = 1, Trap = 2, Short = 4, Framed = 8, MaxShort = 4 };
+	Blk *b, *c, *p, **stk;
 	Ins *i;
 	char *st;
-	uint n, k, m, call, split;
+	float *run;
+	uint n, m, nblk, in, call;
 
 	fn->late = 0;
 	if (fn->leaf || fn->vararg || fn->dynalloc || T.windows)
 		return;
 	if (framerefs(fn, fn->start) || fn->start->npred)
 		return;
-	filldom(fn);
-	st = alloc(fn->nblk);
-	s = 0;
-	for (n=0; n<fn->nblk; n++) {
+	nblk = fn->nblk;
+	st = alloc(nblk);
+	stk = alloc(nblk * sizeof stk[0]);
+	run = alloc(nblk * sizeof run[0]);
+	for (n=0; n<nblk; n++) {
 		b = fn->rpo[n];
+		run[n] = b->weight < 0 ? 0 : b->weight;
 		call = 0;
 		for (i=b->ins; i<&b->ins[b->nins]; i++)
 			call |= i->op == Ocall;
 		if (framerefs(fn, b) || (call && b->jmp.type != Jhlt))
-			s = above(s, b);
+			st[n] = Need;
 		else if (call)
 			st[n] = Trap;
 		else if (b->jmp.type == Jret0 && b->nins <= MaxShort)
 			st[n] = Short;
 	}
-	stk = alloc(fn->nblk * sizeof stk[0]);
-	for (; s; s=s->idom) {
-		if (s == fn->start)
-			return;
-		if (!reach(fn, s, st, stk))
-			continue;
-		for (n=0; n<fn->nblk; n++)
-			if (st[n] & Aside && !(st[n] & Short))
-				break;
-		if (n == fn->nblk)
-			break;
-	}
-	fn->late = 1;
-	for (n=0; n<fn->nblk; n++) {
+	for (n=0; n<nblk; n++)
+		if (st[n] & Need && !(st[n] & Framed)) {
+			st[n] |= Framed;
+			spread(fn->rpo[n], st, Framed, 0, stk);
+		}
+	/* the blocks that share a table, and so where they go to */
+	for (n=0; n<nblk; n++) {
 		b = fn->rpo[n];
-		b->frame = b == s ? FrMake : s && st[n] & Below ? FrOwn
-			: st[n] & Trap ? FrTrap : FrNone;
+		if (!b->jtbl_owner || !((st[n] ^ st[b->jtbl_owner->id]) & Framed))
+			continue;
+		if (st[n] & Framed)
+			b = b->jtbl_owner;
+		st[b->id] |= Framed;
+		spread(b, st, Framed, 0, stk);
+		n = -1;
 	}
-	if (!s)
+	if (st[0] & Framed)
 		return;
-	/* a short end that both kinds of paths come to is there twice */
-	st[s->id] |= Below;
-	split = 0;
-	for (n=0; n<fn->nblk; n++) {
-		if (!(st[n] & Aside))
-			continue;
+	fn->late = 1;
+	for (n=0; n<nblk; n++) {
 		b = fn->rpo[n];
+		b->frame = st[n] & Framed ? FrOwn : st[n] & Trap ? FrTrap : FrNone;
+		if (!(st[n] & Framed))
+			continue;
+		in = 0;
+		for (m=0; m<b->npred; m++)
+			in += st[b->pred[m]->id] & Framed ? 1 : 0;
+		if (in == b->npred)
+			continue;
+		if (in == 0) {
+			b->frame = FrMake;
+			continue;
+		}
+		/* A short end that both kinds of paths come to is there
+		 * twice; another block is entered by one that makes the
+		 * frame. */
 		c = newblk();
 		c->name = b->name;
 		c->loop = b->loop;
 		c->freq = b->freq;
+		c->weight = b->weight < 0 ? -1 : 0;
 		c->cold = b->cold;
-		c->jmp = b->jmp;
-		idup(c, b->ins, b->nins);
-		c->frame = FrOwn;
+		if (st[n] & Short) {
+			c->jmp = b->jmp;
+			idup(c, b->ins, b->nins);
+			c->frame = FrNone;
+		} else {
+			c->jmp.type = Jjmp;
+			c->s1 = b;
+			c->frame = FrMake;
+		}
 		c->link = b->link;
 		b->link = c;
 		for (m=0; m<b->npred; m++) {
 			p = b->pred[m];
-			if (!(st[p->id] & Below))
+			if (st[p->id] & Framed)
 				continue;
-			if (p->s1 == b)
-				p->s1 = c;
-			if (p->s2 == b)
-				p->s2 = c;
-			for (k=0; k<p->njtbl; k++)
-				if (p->jtbl[k] == b)
-					p->jtbl[k] = c;
+			if (b->weight >= 0 && p->njtbl == 0)
+				c->weight += edgefreq(run, p, b,
+					p->s1 == b ? p->s2 : p->s1);
+			goesto(p, b, c);
 		}
-		split = 1;
 	}
-	if (split)
-		fillcfg(fn);
+	fillcfg(fn);
 }
 
 typedef struct Edge Edge;
@@ -1075,24 +1437,6 @@ edgecmp(const void *a, const void *b)
 	if (x->from != y->from)
 		return x->from < y->from ? -1 : 1;
 	return x->to < y->to ? -1 : x->to > y->to;
-}
-
-/* how often b goes on to s, and not to o */
-static float
-edgefreq(float *run, Blk *b, Blk *s, Blk *o)
-{
-	float w;
-
-	w = run[b->id];
-	if (o && o != s) {
-		if (s->npred == 1)
-			w = run[s->id];
-		else if (o->npred == 1)
-			w -= run[o->id];
-		else if (run[s->id] + run[o->id] > 0)
-			w *= run[s->id] / (run[s->id] + run[o->id]);
-	}
-	return w < 0 ? 0 : w > run[b->id] ? run[b->id] : w;
 }
 
 /* Lays out the blocks of a function with weights, but for the cold ones.

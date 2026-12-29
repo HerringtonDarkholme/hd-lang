@@ -269,7 +269,7 @@ int amd64_sysv_rsave[] = {
 	XMM0, XMM1, XMM2, XMM3, XMM4, XMM5, XMM6, XMM7,
 	XMM8, XMM9, XMM10, XMM11, XMM12, XMM13, XMM14, -1
 };
-int amd64_sysv_rclob[] = {RBX, R12, R13, R14, -1};
+int amd64_sysv_rclob[] = {RBX, R12, R13, R14, RBP, -1};
 
 MAKESURE(sysv_arrays_ok,
 	sizeof amd64_sysv_rsave == (NGPS_SYSV+NFPS+1) * sizeof(int) &&
@@ -376,7 +376,10 @@ selcall(Fn *fn, Ins *i0, Ins *i1, Ins *ie, RAlloc **rap)
 				stk += stk & 15;
 		}
 	stk += stk & 15;
-	if (stk) {
+	if (stk && fn->nofp) {
+		if (fn->outargs < stk)
+			fn->outargs = stk;
+	} else if (stk) {
 		r = getcon(-(int64_t)stk, fn);
 		emit(Osalloc, Kl, R, r, R);
 	}
@@ -469,7 +472,7 @@ selcall(Fn *fn, Ins *i0, Ins *i1, Ins *ie, RAlloc **rap)
 	if (!stk)
 		return;
 
-	r = newtmp("abi", Kl, fn);
+	r = fn->nofp ? TMP(RSP) : newtmp("abi", Kl, fn);
 	for (i=i0, a=ac, off=0; i<i1; i++, a++) {
 		if (i->op >= Oarge || !a->inmem)
 			continue;
@@ -484,7 +487,8 @@ selcall(Fn *fn, Ins *i0, Ins *i1, Ins *ie, RAlloc **rap)
 		emit(Oadd, Kl, r1, r, getcon(off, fn));
 		off += a->size;
 	}
-	emit(Osalloc, Kl, r, getcon(stk, fn), R);
+	if (!fn->nofp)
+		emit(Osalloc, Kl, r, getcon(stk, fn), R);
 }
 
 static int
