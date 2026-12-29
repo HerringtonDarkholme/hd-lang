@@ -224,7 +224,7 @@
   (import "fixture" "impl[T] List[T].push[i32]" (func $"impl[T] List[T].push[i32]" (param i32 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
-  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
+  (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -314,10 +314,14 @@
     local.get $provider0
     local.get $provider0.vtable
     call $"println[i32]"
-    local.get $cells.buffer.ptr
     local.get $cells.buffer.capacity
-    local.get $block
-    call $rt:release_spilled
+    if
+      local.get $cells.buffer.ptr
+      local.get $cells.buffer.capacity
+      i32.const 4
+      i32.mul
+      call $free_room
+    end
     local.get $t0
     i32.const 24
     i32.add

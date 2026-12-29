@@ -94,7 +94,7 @@
       end
     end
   )
-  (func $must (param $s.0 i32) (param $s.1 i32) (param $n i32) (result i32) (local $t.1 i32) (local $t0 i32)
+  (func $must (param $s.0 i32) (param $s.1 i32) (param $n i32) (result i32) (local $t.1 i32)
     ;; 18 |     t := s + "!"
     local.get $s.1
     i32.const 1
@@ -129,10 +129,9 @@
         local.set $n
       end
       local.get $n
-      local.tee $t0
       i32.const 8250
       i32.store16 $heap offset=8 align=1
-      local.get $t0
+      local.get $n
       i64.const 7311146993653867886
       i64.store $heap align=1
       local.get $n
@@ -159,7 +158,7 @@
       call $rt:release_ref
     end
   )
-  (func $guarded (param $log i32) (param $s.0 i32) (param $s.1 i32) (param $n i32) (result i32) (local $r.name.1 i32) (local $t0 i32)
+  (func $guarded (param $log i32) (param $s.0 i32) (param $s.1 i32) (param $n i32) (result i32) (local $r.name.1 i32)
     ;; 24 |     using r = Res { name: s + "?", log: log }
     local.get $s.1
     i32.const 1
@@ -198,13 +197,7 @@
     i32.const -1
     i32.add
     global.set $forbid
-    i32.const 0
-    i32.const 0
     local.get $log
-    local.set $t0
-    drop
-    drop
-    local.get $t0
     call $rt:release_known
     ;; 27 |     r.name.len()
     local.get $r.name.1

@@ -54,42 +54,39 @@
       return
     end
   )
-  (func $derived_hash (param $value i32) (result i64) (local $t0 i32)
-    ;; 31 |     let mut state = Sink { total: 0 }
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 16
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 16
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=8
+  (func $derived_hash (param $value i32) (result i64) (local $t0 i64) (local $t1 i64)
     ;; 32 |     value.hash(&mut state)
+    block
+      block
+        br 1
+      end
+    end
     local.get $value
+    i64.load $heap
+    local.set $t0
+    local.get $t1
+    i64.const 31
+    i64.mul
     local.get $t0
+    i64.add
+    local.set $t1
+    local.get $value
     i32.const 8
     i32.add
-    call $"derive Hash for Pair.hash[Sink]"
+    local.set $value
+    block
+      local.get $value
+      i64.load $heap
+      local.set $t0
+      local.get $t1
+      i64.const 31
+      i64.mul
+      local.get $t0
+      i64.add
+      return
+    end
     ;; 33 |     state.total
-    local.get $t0
-    i64.load $heap offset=8
-    ;; 31 |     let mut state = Sink { total: 0 }
-    local.get $t0
-    i32.const 16
-    i32.add
-    global.set $stack
+    local.get $t1
   )
   (func $direct_hash'1 (param $value'1 i32) (result i64) (local $value'2 i64)
     ;; 38 |     value.first.hash(&mut state)

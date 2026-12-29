@@ -282,12 +282,20 @@
       local.set $t1
       local.set $t3
       local.set $t4
-      local.get $t4
-      local.get $t3
-      local.get $t1
-      call $rt:release_spilled
+      local.tee $t5
+      i32.const 1
+      i32.sub
+      i32.const 1
+      i32.lt_u
+      if
+        local.get $t5
+        local.get $t4
+        local.get $t3
+        local.get $t1
+        call $rt:release_spilled
+      end
       i32.const 0
-      local.set $t4
+      local.set $t5
       i32.const 0
       local.set $t4
       i32.const 0

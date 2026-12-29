@@ -11,7 +11,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $map_index (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i64) (param $t7 i32) (param $t8 i32) (result i32) (local $t0 i32) (local $t9 i32)
+  (func $map_index (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i64) (param $t7 i32) (param $t8 i32) (result i32) (local $t0 i32)
     ;; 7 |     m[&k].len()
     global.get $stack
     global.get $stack_limit
@@ -68,16 +68,17 @@
     local.get $t0
     i32.const 8
     i32.add
-    local.tee $t9
     call $"impl[K < Eq & Hash, V] Drop for Map[K, V].drop[string, string]"
-    local.get $t9
+    local.get $t0
+    i32.const 8
+    i32.add
     call $"impl[T] Drop for Buffer[T].drop[std.collections.map.MapSlot[string, string]]"
     local.get $t0
     i32.const 56
     i32.add
     global.set $stack
   )
-  (func $map_index_take (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i64) (param $t7 i32) (param $t8 i32) (result i32 i32) (local $t0 i32) (local $t9 i32)
+  (func $map_index_take (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i64) (param $t7 i32) (param $t8 i32) (result i32 i32) (local $t0 i32)
     ;; 10 |     m[&k]
     global.get $stack
     global.get $stack_limit
@@ -145,9 +146,10 @@
     local.get $t0
     i32.const 8
     i32.add
-    local.tee $t9
     call $"impl[K < Eq & Hash, V] Drop for Map[K, V].drop[string, string]"
-    local.get $t9
+    local.get $t0
+    i32.const 8
+    i32.add
     call $"impl[T] Drop for Buffer[T].drop[std.collections.map.MapSlot[string, string]]"
     local.get $t2
     local.get $t1

@@ -49,7 +49,7 @@ use hd_driver::{
     CacheVerification, Dependency, EngineTarget, Executor, Goal, Host, NoClock, OptLevel, Output,
     Packages, ScenarioHold, WasmTarget, build_packages,
 };
-use hd_project::MemorySources;
+use hd_project::{MemorySources, SourceSet};
 use hd_stages::testing::CONFORMANCE;
 use hd_testkit::SingleFlight;
 use hd_testkit::runner::{self, Answer};
@@ -310,12 +310,14 @@ fn built(build: &Build, store: &dyn CacheStore, threads: usize, audit: bool) -> 
     let std = build.package == "std";
     // Cases share one store and usually the same package and entry. The name
     // keeps each program's packs for its own build again.
-    let base = if std {
-        hd_testkit::std_sources()
+    let own: Box<dyn SourceSet> = if std {
+        let files = build.files.iter();
+        Box::new(hd_testkit::std_with(
+            files.map(|(path, text)| (&path[..], &text[..])),
+        ))
     } else {
-        MemorySources::named(&build.label)
+        Box::new(sources(&build.files, MemorySources::named(&build.label)))
     };
-    let own = sources(&build.files, base);
     let deps: Vec<(&String, MemorySources)> = build
         .deps
         .iter()
@@ -330,7 +332,7 @@ fn built(build: &Build, store: &dyn CacheStore, threads: usize, audit: bool) -> 
         } else {
             Executor::Pool(threads)
         },
-        ..hd_testkit::serial_host(&own, store)
+        ..hd_testkit::serial_host(&*own, store)
     };
     let packages = Packages {
         // A shipped library's manifest declares its host traits.

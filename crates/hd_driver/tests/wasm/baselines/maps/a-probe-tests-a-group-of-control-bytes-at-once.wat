@@ -2,7 +2,7 @@
 (module
   ;; @helper std/collections.map/impl[K, V] Map[K, V] #2.index_entry: inlined or removed by this build
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.grow[u32, u32]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.grow[u32, u32]" (param i32)))
-  (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "heap" (memory $heap 1))
   (func $put (param $m i32) (param $k i32) (param $v i32) (local $gmask i32) (local $index'1 i32) (local $hasher.accumulator i64) (local $lx i64) (local $ll i64) (local $hash i32) (local $g i32) (local $at i32) (local $index'2 i32) (local $current i32) (local $found i32) (local $t0 i32)
     ;; 11 |     m[k] = v
     local.get $m

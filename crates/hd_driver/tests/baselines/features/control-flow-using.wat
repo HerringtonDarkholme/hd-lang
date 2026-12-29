@@ -94,7 +94,7 @@
       end
     end
   )
-  (func $two (param $log i32) (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32) (local $t0 i32)
+  (func $two (param $log i32) (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32)
     ;; 19 |     using first = Res { name: a, log: log }
     local.get $log
     if
@@ -128,13 +128,7 @@
     i32.add
     global.set $forbid
     ;; 20 |     using second = Res { name: b, log: log }
-    i32.const 0
-    i32.const 0
     local.get $log
-    local.set $t0
-    drop
-    drop
-    local.get $t0
     call $rt:release_known
     ;; 19 |     using first = Res { name: a, log: log }
     global.get $forbid
@@ -149,13 +143,7 @@
     i32.const -1
     i32.add
     global.set $forbid
-    i32.const 0
-    i32.const 0
     local.get $log
-    local.set $t0
-    drop
-    drop
-    local.get $t0
     call $rt:release_known
   )
   (func $by_ref (param $r i32) (result i32) (local $self.1 i32) (local $t0 i32) (local $t1 i32)
@@ -216,7 +204,7 @@
     ;; 30 |     held.name.len()
     local.get $self.1
   )
-  (func $per_round (param $log i32) (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $per_round (param $log i32) (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (local $t0 i32) (local $t1 i32)
     ;; 24 |     for x in xs:
     global.get $stack
     global.get $stack_limit
@@ -254,8 +242,7 @@
         i32.add
         call $"impl[T] Iterator[T] for ListIntoIter[T].next[string]"
         local.set $xs.buffer.ptr
-        local.set $xs.buffer.capacity
-        local.get $xs.buffer.capacity
+        local.tee $xs.buffer.capacity
         i32.eqz
         br_if 1
         local.get $xs.buffer.capacity
@@ -320,13 +307,7 @@
         i32.const -1
         i32.add
         global.set $forbid
-        i32.const 0
-        i32.const 0
         local.get $log
-        local.set $t2
-        drop
-        drop
-        local.get $t2
         call $rt:release_known
     ;; 24 |     for x in xs:
         br 0
@@ -335,9 +316,9 @@
     local.get $t0
     i32.const 8
     i32.add
-    local.tee $t2
+    local.tee $xs.buffer.ptr
     call $"impl[T] Drop for ListIntoIter[T].drop[string]"
-    local.get $t2
+    local.get $xs.buffer.ptr
     call $"impl[T] Drop for Buffer[T].drop[string]"
     local.get $log
     if

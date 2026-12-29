@@ -223,7 +223,7 @@ impl Env<'_> {
     }
 
     /// Tables, then each unit that declares one of the words' definitions
-    /// (`pkg.program.choosing.Choosing.read_impls`): its number, the path of
+    /// (`pkg.program.choosing.Choosing.read_units`): its number, the path of
     /// each of its modules, and the numbers of the sections that hold its
     /// declarations. For no words, each unit with an implementation that no
     /// goal's trait or type leads to. Cost: a step for each of their modules,

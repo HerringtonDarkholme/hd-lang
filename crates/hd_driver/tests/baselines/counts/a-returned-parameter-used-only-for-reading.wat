@@ -9,7 +9,7 @@
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
-  (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 3 funcref))
   (func $generic_reads (param $s.0 i32) (param $s.1 i32) (result i32)
     ;; 22 |     generic(s).len() + s.len()
@@ -185,7 +185,7 @@
     drop
     local.get $value
   )
-  (func $takes_temporary (result i32 i32) (local $remaining i64) (local $at i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
+  (func $takes_temporary (result i32 i32) (local $remaining i64) (local $at i32) (local $t0 i32) (local $t1 i32)
     ;; 47 |     ident("a longer heap string ${41 + 1}")
     i64.const 42
     local.tee $remaining
@@ -204,20 +204,18 @@
       local.set $t1
     end
     local.get $t1
-    local.tee $t2
-    local.tee $t3
     i64.const 2334956330985747232
     i64.store $heap offset=13 align=1
-    local.get $t3
+    local.get $t1
     i64.const 8097865102884234599
     i64.store $heap offset=5 align=1
-    local.get $t3
+    local.get $t1
     i64.const 8391086197763827744
     i64.store $heap offset=8 align=1
-    local.get $t3
+    local.get $t1
     i64.const 8243108416984981601
     i64.store $heap align=1
-    local.get $t2
+    local.get $t1
     i32.const 21
     i32.add
     local.get $at

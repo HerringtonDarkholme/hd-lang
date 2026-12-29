@@ -32,7 +32,7 @@
     ;; 11 |     s.len()
     local.get $s.1
   )
-  (func $fn_mut (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32) (local $t0 i32) (local $t1 i32)
+  (func $fn_mut (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32) (local $t0 i32)
     ;; 24 |     let n: usize = 0
     global.get $stack
     global.get $stack_limit
@@ -77,8 +77,7 @@
         i32.add
         call $"impl[T] Iterator[T] for ListIntoIter[T].next[string]"
         local.set $xs.buffer.ptr
-        local.set $xs.buffer.capacity
-        local.get $xs.buffer.capacity
+        local.tee $xs.buffer.capacity
         i32.eqz
         br_if 1
         local.get $t0
@@ -100,9 +99,10 @@
     local.get $t0
     i32.const 24
     i32.add
-    local.tee $t1
     call $"impl[T] Drop for ListIntoIter[T].drop[string]"
-    local.get $t1
+    local.get $t0
+    i32.const 24
+    i32.add
     call $"impl[T] Drop for Buffer[T].drop[string]"
     ;; 26 |     n
     local.get $t0

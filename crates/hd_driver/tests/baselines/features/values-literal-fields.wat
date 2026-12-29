@@ -5,7 +5,7 @@
   (import "fixture" "impl[T] List[T].push[i64]" (func $"impl[T] List[T].push[i64]" (param i32 i64)))
   (import "fixture" "impl[T < Clone] List[T] #2.cloned[i64]" (func $"impl[T < Clone] List[T] #2.cloned[i64]" (param i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
+  (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
@@ -93,7 +93,7 @@
     local.get $t0
     call $"impl[T < Clone] List[T] #2.cloned[i64]"
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $h.buckets.buffer.ptr i32) (local $h.buckets.buffer.capacity i32) (local $h.buckets.len i32) (local $t0 i32) (local $value'1 i32) (local $s.items.buffer.ptr i32) (local $value'2 i64) (local $value'3 i64) (local $value'4 i64) (local $value'5 i64) (local $value'6 i64) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $destination i32) (local $at i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $h.buckets.buffer.ptr i32) (local $h.buckets.buffer.capacity i32) (local $h.buckets.len i32) (local $t0 i32) (local $value'1 i32) (local $s.items.buffer.ptr i32) (local $value'2 i64) (local $value'3 i64) (local $value'4 i64) (local $value'5 i64) (local $value'6 i64) (local $t1 i32) (local $t2 i32) (local $destination i32) (local $at i32)
     ;; 31 |     let mut h = histogram()
     call $histogram
     local.set $h.buckets.len
@@ -176,10 +176,14 @@
     local.get $h.buckets.buffer.ptr
     i64.load $heap offset=8
     local.tee $value'2
-    local.get $h.buckets.buffer.ptr
     local.get $h.buckets.buffer.capacity
-    local.get $h.buckets.len
-    call $rt:release_spilled
+    if
+      local.get $h.buckets.buffer.ptr
+      local.get $h.buckets.buffer.capacity
+      i32.const 8
+      i32.mul
+      call $free_room
+    end
     local.tee $value'3
     local.tee $value'4
     i64.const 0
@@ -213,8 +217,16 @@
     local.tee $value'3
     local.get $s.items.buffer.ptr
     local.get $value'1
-    local.get $t0
-    call $rt:release_spilled
+    local.set $h.buckets.buffer.capacity
+    local.set $h.buckets.buffer.ptr
+    local.get $h.buckets.buffer.capacity
+    if
+      local.get $h.buckets.buffer.ptr
+      local.get $h.buckets.buffer.capacity
+      i32.const 8
+      i32.mul
+      call $free_room
+    end
     local.tee $value'4
     local.tee $value'5
     i64.const 0
@@ -291,7 +303,6 @@
       local.set $t2
     end
     local.get $t2
-    local.tee $t3
     local.set $destination
     local.get $value'2
     i64.const 0
@@ -344,12 +355,12 @@
       i32.const 45
       i32.store8 $heap
     end
-    local.get $t3
+    local.get $t2
     local.get $h.buckets.len
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t3
+    local.get $t2
     local.get $h.buckets.buffer.ptr
     i32.add
     local.set $h.buckets.len
@@ -404,12 +415,12 @@
       i32.const 45
       i32.store8 $heap
     end
-    local.get $t3
+    local.get $t2
     local.get $value'1
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t3
+    local.get $t2
     local.get $s.items.buffer.ptr
     i32.add
     local.set $t0

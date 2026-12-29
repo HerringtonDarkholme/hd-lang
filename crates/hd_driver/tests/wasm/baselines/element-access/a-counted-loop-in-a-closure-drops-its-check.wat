@@ -4,13 +4,13 @@
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[List[i32]]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[List[i32]]" (param i32) (result i32 i32 i32 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl[T] List[T].reserve_for[i32]" (func $"impl[T] List[T].reserve_for[i32]" (param i32 i32)))
-  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
+  (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "impl[T] Drop for ListIntoIter[T].drop[List[i32]]" (func $"impl[T] Drop for ListIntoIter[T].drop[List[i32]]" (param i32)))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[List[i32]]" (func $"impl[T] Drop for Buffer[T].drop[List[i32]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $sums (param $rows.buffer.ptr i32) (param $rows.buffer.capacity i32) (param $rows.len i32) (result i32 i32 i32) (local $alignment i32) (local $out.buffer.capacity i32) (local $out.len i32) (local $t0 i32) (local $sum i32) (local $t1 i32) (local $value i32) (local $t2 i32)
+  (func $sums (param $rows.buffer.ptr i32) (param $rows.buffer.capacity i32) (param $rows.len i32) (result i32 i32 i32) (local $alignment i32) (local $out.buffer.capacity i32) (local $out.len i32) (local $t0 i32) (local $sum i32) (local $t1 i32) (local $value i32)
     ;; 10 |     total := fn(xs: List[i32]) -> i32:
     global.get $stack
     global.get $stack_limit
@@ -62,8 +62,6 @@
         local.set $rows.buffer.ptr
         local.set $rows.buffer.capacity
         local.set $rows.len
-        local.set $sum
-        local.get $sum
         i32.eqz
         br_if 1
     ;; 18 |         out.push(total(r))
@@ -143,19 +141,23 @@
         i32.add
         local.set $out.len
     ;; 17 |     for r in rows:
-        local.get $rows.len
         local.get $rows.buffer.capacity
-        local.get $rows.buffer.ptr
-        call $rt:release_spilled
+        if
+          local.get $rows.len
+          local.get $rows.buffer.capacity
+          i32.const 4
+          i32.mul
+          call $free_room
+        end
         br 0
       end
     end
     local.get $t0
     i32.const 8
     i32.add
-    local.tee $t2
+    local.tee $rows.buffer.capacity
     call $"impl[T] Drop for ListIntoIter[T].drop[List[i32]]"
-    local.get $t2
+    local.get $rows.buffer.capacity
     call $"impl[T] Drop for Buffer[T].drop[List[i32]]"
     ;; 19 |     out
     local.get $alignment

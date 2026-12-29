@@ -334,31 +334,14 @@
 )
 == @build: v8 release
 (module
-  (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
-  (import "fixture" "rt:panic'2" (func $rt:panic'2))
+  (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "stack" (global $stack (mut i32)))
-  (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $local (param $n i32) (result i32) (local $block i32) (local $t0 i32) (local $key i32) (local $tape.at i32) (local $total i32) (local $t2 i32) (local $t1 i32)
+  (func $local (param $n i32) (result i32) (local $block i32) (local $key i32) (local $tape.at i32) (local $total i32) (local $t1 i32) (local $t0 i32)
     ;; 25 |     let mut tape = Tape { names: ["a", "bc"] }
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 48
-    i32.lt_u
-    if
-      call $rt:panic'1
-      unreachable
-    end
-    global.get $stack
-    i32.const 48
-    i32.sub
-    local.tee $t0
-    global.set $stack
     i32.const 24
     call $alloc
     local.tee $block
@@ -391,17 +374,17 @@
       local.get $block
       i32.const 4
       i32.add
-      local.set $t1
+      local.set $t0
       loop
-        local.get $t2
+        local.get $t1
         local.get $n
         i32.ge_u
         br_if 1
-        local.get $t2
+        local.get $t1
         local.tee $tape.at
         i32.const 1
         i32.add
-        local.set $t2
+        local.set $t1
     ;; 28 |         tape.at = i % 2
         local.get $tape.at
         i32.const 1
@@ -412,11 +395,11 @@
         i32.const 2
         i32.ge_u
         if
-          call $rt:panic'2
+          call $rt:panic
           unreachable
         end
         local.get $total
-        local.get $t1
+        local.get $t0
         local.get $key
         i32.const 8
         i32.mul
@@ -435,11 +418,6 @@
     call $rt:release_spilled
     ;; 30 |     total
     local.get $total
-    ;; 25 |     let mut tape = Tape { names: ["a", "bc"] }
-    local.get $t0
-    i32.const 48
-    i32.add
-    global.set $stack
   )
   (func $far (param $tape i32) (param $n i32) (result i32) (local $total i32) (local $t0 i32) (local $value i32)
     ;; 34 |     for i in 0..n:
@@ -466,7 +444,7 @@
         i32.load $heap offset=12
         i32.ge_u
         if
-          call $rt:panic'2
+          call $rt:panic
           unreachable
         end
         local.get $total
@@ -495,7 +473,7 @@
     i32.load $heap offset=12
     i32.ge_u
     if
-      call $rt:panic'2
+      call $rt:panic
       unreachable
     end
     local.get $self
@@ -553,7 +531,7 @@
         local.get $t0
         i32.ge_u
         if
-          call $rt:panic'2
+          call $rt:panic
           unreachable
         end
         local.get $total

@@ -1033,7 +1033,7 @@ tests:
         let units: Map[u32, *UnitImpls] = {}
         box(
             ImplView {
-                module_of: fn(d: u32) -> u32: paths.def_module(d),
+                module_of: fn(trait_: u32, d: u32) -> u32: paths.def_module(d),
                 owners: owner_map(),
                 own: .None,
                 units,
