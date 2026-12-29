@@ -179,7 +179,10 @@ tests:
         w.len(1)
         w.u32(1)
         w.str("a.f")
-        assert_equal(names_job(w.bytes), name_section(&[(FUNCTIONS, [2, 0, 0])], &[(1, "a.f")]).unwrap())
+        assert_equal(
+            names_job(w.bytes),
+            name_section(&[(FUNCTIONS, [2, 0, 0])], &[(1, "a.f")]).unwrap(),
+        )
 
     it("words reports as text or JSON"):
         reports := [Report { code: .Some("unknown-name"), message: "not found" }]

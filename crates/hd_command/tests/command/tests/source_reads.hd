@@ -107,7 +107,9 @@ it("looks for as many entries at ten times the modules", timeout=10minutes):
             warm.push(reads!(&given, ["check"]))
         assert_equal(warm[0].entries, warm[1].entries, "100 and 1,000 modules")
         grown := warm[1].bytes - warm[0].bytes
-        assert(grown <= 900 * 1536, "$grown bytes for 900 modules")
+        # 1,513 bytes each, and 47 more once the files are old enough for a record of their
+        # times (`stat_manifest.hd`), which a slow run's larger package alone may have.
+        assert(grown <= 900 * 1600, "$grown bytes for 900 modules")
 
 # Its skim and its parse share the tokens (#2625).
 it("lexes a file once in a run"):

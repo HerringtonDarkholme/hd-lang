@@ -209,7 +209,10 @@ it("reports a trait that the manifest lists no more"):
 # Two local dependencies of the same package name keep separate host
 # declarations (under `../left` and `../right`) and neither dependency's
 # `[capabilities]` overrides the root's.
-it("keeps same-named local packages' host declarations apart without overriding grants", timeout=3minutes):
+it(
+    "keeps same-named local packages' host declarations apart without overriding grants",
+    timeout=3minutes,
+):
     on := world!()
     for name in ["left", "right"]:
         on.package!(
@@ -261,8 +264,14 @@ pub fn main!() -> void $ Console + Left + Right:
     host := on.read!("app/build/debug/app.host.mjs")
     interfaces := lines_of(host, ["trait_path: "])
     assert_equal(interfaces.len(), 2)
-    assert(interfaces.any(fn(l): l.contains("selectors: Object.freeze([\"dep.left.Server\"])")), host)
-    assert(interfaces.any(fn(l): l.contains("selectors: Object.freeze([\"dep.right.Server\"])")), host)
+    assert(
+        interfaces.any(fn(l): l.contains("selectors: Object.freeze([\"dep.left.Server\"])")),
+        host,
+    )
+    assert(
+        interfaces.any(fn(l): l.contains("selectors: Object.freeze([\"dep.right.Server\"])")),
+        host,
+    )
     let (_, a_pkg) = interfaces[0].split_once("package: \"").expect(interfaces[0])
     let (a_pkg, _) = a_pkg.split_once("\"").expect(a_pkg)
     let (_, b_pkg) = interfaces[1].split_once("package: \"").expect(interfaces[1])
