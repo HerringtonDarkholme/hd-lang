@@ -1,0 +1,49 @@
+# test: a supertrait at Self is called through the subtrait
+# Spec 09 Dynamic Dispatch: trait.dyn.supertrait-methods, trait.dyn.ref.share, trait.dyn.ref.counted.new.
+# expect-stdout: 119 142 14 6 20
+use std.console.{Console, println}
+
+trait Conv[T = Self]:
+    fn conv(&self) -> i32
+
+    fn both(&self, other: i32) -> i32:
+        self.conv() + other
+
+trait Mid < Conv:
+    fn mid(&self) -> i32
+
+trait Sub < Mid:
+    fn name(&self) -> i32
+
+struct A:
+    n: i32
+
+impl Conv for A:
+    fn conv(&self) -> i32: self.n + 1
+
+impl Mid for A:
+    fn mid(&self) -> i32: 5
+
+impl Sub for A:
+    fn name(&self) -> i32: 10
+
+struct B:
+    n: i32
+
+impl Conv for B:
+    fn conv(&self) -> i32: self.n * 2
+
+impl Mid for B:
+    fn mid(&self) -> i32: 6
+
+impl Sub for B:
+    fn name(&self) -> i32: 20
+
+fn total(x: &dyn Sub) -> i32:
+    x.conv() + x.both(100) + x.mid() + x.name()
+
+pub fn main() -> void $ Console:
+    a := A { n: 1 }
+    first := "${total(&a)} ${total(&B { n: 4 })}"
+    let shared: *dyn Sub = box(B { n: 7 })
+    println("$first ${shared.conv()} ${shared.mid()} ${shared.name()}")
