@@ -363,13 +363,6 @@ impl Stopper {
     pub fn clear(&self) {
         self.flag.store(false, Ordering::Relaxed);
     }
-
-    /// Whether the running input waits on the host now, so a stop cancels
-    /// it rather than stopping it.
-    #[must_use]
-    pub fn waiting(&self) -> bool {
-        self.waker.parked()
-    }
 }
 
 impl WasmtimeEngine {
@@ -1348,18 +1341,6 @@ impl WasmtimeSession {
         Ok(())
     }
 
-    /// Changes the journal's cap, `hd_run::journal::SESSION_CAP` until
-    /// then; a journal already past it stops at its next row.
-    pub fn set_journal_cap(&mut self, cap: usize) {
-        if let Some(linked) = &mut self.linked {
-            linked.cap = cap;
-            return;
-        }
-        if let Some(journal) = self.run.store.data_mut().journal.as_mut() {
-            journal.set_cap(cap);
-        }
-    }
-
     /// True once, after the input in which the journal passed its cap and
     /// recording stopped: the REPL then says that the session can run no
     /// further input.
@@ -1376,12 +1357,6 @@ impl WasmtimeSession {
     #[cfg(feature = "testing")]
     pub(crate) fn host_calls(&self) -> u64 {
         self.run.store.data().calls
-    }
-
-    /// Whether a host operation is pending in the session's reactor.
-    #[cfg(feature = "testing")]
-    pub(crate) fn pending(&self) -> bool {
-        self.run.store.data().waiting()
     }
 
     /// A handle that stops or cancels the running input from another

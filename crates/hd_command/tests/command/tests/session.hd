@@ -204,6 +204,73 @@ it("finds the keys of a map after a panic and a reload"):
             engine,
         )
 
+# `cli.repl.rebuild`, `cli.repl.host.once`: a cycle of shared objects, a closure
+# over one and a closure that an input made before it panicked stay what they
+# are. They do through a checkpoint, which the record of 64 MiB of random bytes
+# makes, and through a reload, from which the session goes on.
+it("keeps cycles and closures through a checkpoint and a reload"):
+    for engine in engines():
+        found := session!(
+            &outside!("cycles"),
+            [
+                "struct Node:",
+                "    children: List[*mut Node]",
+                "    value: usize",
+                "",
+                "let root: *mut Node = box(Node { children: [], value: 1 })",
+                "child := root",
+                "root.children.push(child)",
+                "fn reader(node: *Node) -> fn() -> usize:",
+                "    fn() -> usize: node.value",
+                "",
+                "saved := reader(root)",
+                "let mut kept: fn() -> usize = fn() -> usize: 1",
+                "fn make(value: usize) -> fn() -> usize:",
+                "    fn() -> usize: value",
+                "",
+                "fn fail() -> void:",
+                "    root.children[0].value += 1",
+                "    kept = make(root.value)",
+                "    panic(\"told\")",
+                "",
+                "use std.random.fill",
+                "drawn := fill(4)",
+                "fail()",
+                "(saved(), kept(), child.value)",
+                "_ := fill(64 * 1024 * 1024).len()",
+                "fail()",
+                "(saved(), kept(), child.value)",
+                "drawn",
+                ":reload",
+                "(saved(), kept(), child.value)",
+                "drawn",
+                "fail()",
+                "(saved(), kept(), child.value)",
+                "drawn",
+            ],
+            engine=engine,
+        )
+        assert_equal(found.len(), 11, debug(&found))
+        drawn := found[4]
+        assert(drawn.ends_with(" : List[u8]"), drawn)
+        assert_equal(
+            found,
+            [
+                "panic: explicit-panic: told",
+                "(2, 2, 2) : (usize, usize, usize)",
+                "panic: explicit-panic: told",
+                "(3, 3, 3) : (usize, usize, usize)",
+                drawn,
+                "reloaded: 17 inputs replayed",
+                "(3, 3, 3) : (usize, usize, usize)",
+                drawn,
+                "panic: explicit-panic: told",
+                "(4, 4, 4) : (usize, usize, usize)",
+                drawn,
+            ],
+            engine,
+        )
+
 # The session of the test below, while another program writes to its pipe.
 fn once!(at: Place, lines: List[string], engine: string) -> void:
     pipe := at.root.join("pipe").to_string()
@@ -344,6 +411,41 @@ fn cancelled!(at: Place, port: u16, seen: *Seen) -> void:
     child := read_text!(at.root.join("pid")).expect("its number").trim().parse().expect("a number")
     assert(ends!(child, 10s, ps=start("ps", ALL.clone())), "the child outlives the input")
     assert_equal(hd.finish!(), "")
+
+# `cli.repl.cancel`: an input that waited loses its changes and those of its
+# `defer`, also after a checkpoint, and the inputs before it keep theirs.
+it("takes back what a cancelled input changed after a checkpoint"):
+    unix()
+    wasmtime()
+    let mut hd = terminal!(&outside!("rollback"))
+    for line in [
+        "use std.time.{s, sleep}",
+        "use std.ops.defer",
+        "use std.random.fill",
+        "let mut values: List[usize] = []",
+        "values.push(1)",
+        "_ := fill(64 * 1024 * 1024).len()",
+    ]:
+        _ := hd.enter!(line)
+    _ := hd.enter!("fn nap!() -> void:")
+    for line in [
+        "defer(fn() -> void: values.push(3))",
+        "values.push(2)",
+        "println(\"runs\")",
+        "sleep!(s(60))",
+        "",
+    ]:
+        _ := hd.enter!(line, prompt="...     ")
+    _ := hd.enter!("nap!()")
+    _ := hd.until!("runs\n")
+    # It is past its line and waits: one that still computed would be stopped.
+    sleep!(200ms)
+    hd.press!("\u{3}")
+    ended := hd.until!("restored\n")
+    assert(ended.contains("cancelled\nnote: repl#8 was"), ended)
+    _ := hd.enter!("values.push(4)")
+    _ := hd.enter!("values")
+    assert_equal(hd.finish!(), "[1, 4] : List[usize]\n")
 
 # A timer goes with its input, cancelled or panicked: neither wakes the sleep of
 # a later one, which would be shorter then.

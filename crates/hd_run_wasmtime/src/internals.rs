@@ -91,8 +91,6 @@ pub trait SessionExt {
     ) -> Result<crate::Ran, String>;
     /// The host calls the session made, not served from a record.
     fn host_calls(&self) -> u64;
-    /// Whether a host operation is pending in the session's reactor.
-    fn pending(&self) -> bool;
     /// Current retained code, instances and checkpoint storage.
     ///
     /// # Errors
@@ -111,9 +109,6 @@ impl SessionExt for crate::WasmtimeSession {
     }
     fn host_calls(&self) -> u64 {
         crate::WasmtimeSession::host_calls(self)
-    }
-    fn pending(&self) -> bool {
-        crate::WasmtimeSession::pending(self)
     }
     fn retention(&mut self) -> Result<SessionRetention, String> {
         crate::WasmtimeSession::retention(self)
