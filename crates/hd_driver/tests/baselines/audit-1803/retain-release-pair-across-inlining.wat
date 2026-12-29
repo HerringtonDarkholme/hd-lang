@@ -16,10 +16,8 @@
     i32.const 25185
     i32.store16 $heap align=1
     local.get $t0
-    i32.const 2
-    i32.add
     i32.const 99
-    i32.store8 $heap
+    i32.store8 $heap offset=2
     local.get $at
     i32.const 3
     call $twice

@@ -6,9 +6,8 @@
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "impl[T] List[T].reserve_for[bool]" (func $"impl[T] List[T].reserve_for[bool]" (param i32 i32)))
   (import "fixture" "rt:panic'4" (func $rt:panic'4))
-  (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32 i32)))
+  (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "impl[T] List[T].reserve_for[usize]" (func $"impl[T] List[T].reserve_for[usize]" (param i32 i32)))
-  (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "impl[T] List[T].push[usize]" (func $"impl[T] List[T].push[usize]" (param i32 i32)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
@@ -118,8 +117,6 @@
       i32.sub
       i64.extend_i32_u
       i64.add
-      i64.const 1
-      i64.mul
       local.get $alignment
       i64.extend_i32_u
       i64.add
@@ -132,15 +129,11 @@
       if
         local.get $alignment
         local.get $t2
-        i32.const 1
-        i32.mul
         i32.add
         i32.const 1
         local.get $n
         local.get $t1
         i32.sub
-        i32.const 1
-        i32.mul
         memory.fill $heap
         local.get $t2
         local.get $n
@@ -148,8 +141,6 @@
         i32.sub
         i32.add
         local.set $t2
-        local.get $n
-        local.set $t1
         br 1
       end
       loop
@@ -336,11 +327,12 @@
         br 0
       end
     end
-    local.get $alignment
     local.get $capacity'1
-    local.get $t3
-    local.get $t2
-    call $rt:release_spilled'1
+    if
+      local.get $alignment
+      local.get $capacity'1
+      call $free_room
+    end
     ;; 27 |     count - 2
     local.get $count
     i32.const 2
@@ -545,10 +537,14 @@
     ;; 40 |     let mut xs: List[usize] = List::with_capacity(n)
     local.get $t0
     if
-      local.get $alignment
       local.get $capacity
-      local.get $xs.len
-      call $rt:release_spilled'2
+      if
+        local.get $alignment
+        local.get $capacity
+        i32.const 4
+        i32.mul
+        call $free_room
+      end
     end
     ;; 48 |     s
     local.get $s
@@ -808,15 +804,27 @@
         end
       end
     end
-    local.get $alignment
     local.get $capacity'1
-    local.get $t3
-    call $rt:release_spilled'2
+    if
+      local.get $alignment
+      local.get $capacity'1
+      i32.const 4
+      i32.mul
+      call $free_room
+    end
     ;; 30 |     n := posts.len()
     local.get $posts.buffer.ptr
     local.get $posts.buffer.capacity
-    local.get $posts.len
-    call $rt:release_spilled'2
+    local.set $capacity'1
+    local.set $alignment
+    local.get $capacity'1
+    if
+      local.get $alignment
+      local.get $capacity'1
+      i32.const 4
+      i32.mul
+      call $free_room
+    end
     ;; 37 |     s
     local.get $s
     ;; 30 |     n := posts.len()
@@ -825,7 +833,7 @@
     i32.add
     global.set $stack
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $remaining'1 i64) (local $at i32) (local $block i32) (local $t0 i32) (local $remaining'2 i64) (local $remaining'3 i64) (local $t1 i32) (local $remaining'4 i64) (local $t2 i32) (local $remaining'5 i64) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t13 i32) (local $t14 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $remaining'1 i64) (local $at i32) (local $block i32) (local $t0 i32) (local $remaining'2 i64) (local $remaining'3 i64) (local $t1 i32) (local $remaining'4 i64) (local $t2 i32) (local $remaining'5 i64) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t13 i32)
     ;; 70 |     println("${sieve(100)} ${drained([1, 2, 3])} ${squares(5)} ${constant()} ${literal()}")
     global.get $stack
     global.get $stack_limit
@@ -945,7 +953,6 @@
       local.set $t13
     end
     local.get $t13
-    local.tee $t14
     local.get $at
     i32.add
     local.set $at
@@ -973,12 +980,12 @@
         br 0
       end
     end
-    local.get $t14
+    local.get $t13
     local.get $t4
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t14
+    local.get $t13
     local.get $t5
     i32.add
     local.get $block
@@ -1008,12 +1015,12 @@
         br 0
       end
     end
-    local.get $t14
+    local.get $t13
     local.get $t6
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t14
+    local.get $t13
     local.get $t7
     i32.add
     local.get $t1
@@ -1043,12 +1050,12 @@
         br 0
       end
     end
-    local.get $t14
+    local.get $t13
     local.get $t8
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t14
+    local.get $t13
     local.get $t9
     i32.add
     local.get $t2
@@ -1078,12 +1085,12 @@
         br 0
       end
     end
-    local.get $t14
+    local.get $t13
     local.get $t10
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t14
+    local.get $t13
     local.get $t11
     i32.add
     local.get $t3
@@ -1300,10 +1307,14 @@
         end
       end
     end
-    local.get $size
     local.get $block
-    local.get $t1
-    call $rt:release_spilled'2
+    if
+      local.get $size
+      local.get $block
+      i32.const 4
+      i32.mul
+      call $free_room
+    end
     ;; 57 |     ys := [for k in 0..10 => k]
     i32.const 48
     call $alloc
@@ -1460,8 +1471,16 @@
     end
     local.get $t3
     local.get $t2
-    local.get $t1
-    call $rt:release_spilled'2
+    local.set $block
+    local.set $size
+    local.get $block
+    if
+      local.get $size
+      local.get $block
+      i32.const 4
+      i32.mul
+      call $free_room
+    end
     ;; 60 |     s + t
     local.get $s
     local.get $t
@@ -1598,10 +1617,14 @@
         end
       end
     end
-    local.get $xs.buffer.ptr
     local.get $xs.buffer.capacity
-    local.get $block
-    call $rt:release_spilled'2
+    if
+      local.get $xs.buffer.ptr
+      local.get $xs.buffer.capacity
+      i32.const 4
+      i32.mul
+      call $free_room
+    end
     ;; 67 |     s
     local.get $s
     ;; 63 |     xs := [3, 4, 5]

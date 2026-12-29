@@ -250,32 +250,8 @@
       local.get $x
     end
   )
-  (func $waste'1 (param $t1 i32) (param $x i32) (result i32) (local $t0 i32)
+  (func $waste'1 (param $t0 i32) (param $x i32) (result i32)
     ;; 19 |     if f.find::[Missing]().is_some(): x + 1 else: x
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 16
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 16
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    local.get $t1
-    i32.store $heap offset=8
     local.get $x
-    local.get $t0
-    i32.const 16
-    i32.add
-    global.set $stack
   )
 )

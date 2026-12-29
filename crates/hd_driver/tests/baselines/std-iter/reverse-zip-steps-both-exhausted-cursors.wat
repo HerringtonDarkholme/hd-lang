@@ -12,7 +12,7 @@
     i32.const 0
     i32.const 0
   )
-  (func $exhausted (param $calls i32) (local $pairs.rest i32) (local $left i32) (local $right i32) (local $t0 i32)
+  (func $exhausted (param $calls i32) (local $left i32) (local $right i32)
     ;; 28 |     let mut pairs = Cursor { calls: calls }.zip(Cursor { calls: calls })
     local.get $calls
     if
@@ -25,8 +25,6 @@
         call $retain_known
       end
     end
-    local.get $calls
-    local.set $pairs.rest
     ;; 29 |     _ := pairs.next_back()
     block
       loop
@@ -53,8 +51,8 @@
         i32.gt_u
         i32.eqz
         br_if 1
-        local.get $pairs.rest
-        local.get $pairs.rest
+        local.get $calls
+        local.get $calls
         i32.load $heap
         i32.const 1
         i32.add
@@ -72,8 +70,8 @@
     i32.const 1
     i32.add
     i32.store $heap
-    local.get $pairs.rest
-    local.get $pairs.rest
+    local.get $calls
+    local.get $calls
     i32.load $heap
     i32.const 1
     i32.add
@@ -85,10 +83,8 @@
     end
     ;; 28 |     let mut pairs = Cursor { calls: calls }.zip(Cursor { calls: calls })
     local.get $calls
-    local.get $pairs.rest
-    local.set $t0
     call $rt:release_known
-    local.get $t0
+    local.get $calls
     call $rt:release_known
   )
   (func $"impl Iterable[usize] for Cursor.into_iter" (param $self i32) (result i32)

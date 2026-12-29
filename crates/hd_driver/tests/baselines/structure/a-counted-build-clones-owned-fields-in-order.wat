@@ -7,7 +7,7 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "println[i64]" (func $"println[i64]" (param i64 i32 i32)))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[i64]" (func $"impl[T] Drop for Buffer[T].drop[i64]" (param i32)))
-  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i64 i64 i32 i32 i32 i64 i64)))
+  (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -62,7 +62,7 @@
     end
     unreachable
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t0 i32) (local $other.items.buffer.capacity i32) (local $other.a i64) (local $other.b i64) (local $other.items.buffer.ptr i32) (local $other.c i64) (local $other.d i64)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t0 i32) (local $other.items.buffer.capacity i32) (local $other.items.buffer.ptr i32) (local $other.c i64) (local $other.d i64)
     ;; 14 |     row := Row { a: 1, b: 2, items: [3], c: 4, d: 5 }
     global.get $stack
     global.get $stack_limit
@@ -145,9 +145,7 @@
     local.set $other.c
     local.set $block
     local.set $other.items.buffer.capacity
-    local.set $other.items.buffer.ptr
-    local.set $other.b
-    local.tee $other.a
+    local.tee $other.items.buffer.ptr
     ;; 16 |     other.items[0] += 10
     i32.const 0
     local.get $block
@@ -156,7 +154,6 @@
       call $rt:panic'2
       unreachable
     end
-    local.get $other.items.buffer.ptr
     local.get $other.items.buffer.ptr
     i64.load $heap
     i64.const 10
@@ -178,13 +175,10 @@
     local.get $provider0.vtable
     call $"println[i64]"
     local.get $t0
-    i32.const 32
-    i32.add
-    i32.const 32
+    i32.const 64
     i32.add
     call $"impl[T] Drop for Buffer[T].drop[i64]"
     ;; 18 |     println(other.a + other.b + other.items[0] + other.c + other.d)
-    local.get $other.b
     i64.add
     i32.const 0
     local.get $block
@@ -199,14 +193,14 @@
     local.get $other.c
     i64.add
     local.get $other.d
-    local.get $other.a
-    local.get $other.b
-    local.get $other.items.buffer.ptr
     local.get $other.items.buffer.capacity
-    local.get $block
-    local.get $other.c
-    local.get $other.d
-    call $rt:release_spilled
+    if
+      local.get $other.items.buffer.ptr
+      local.get $other.items.buffer.capacity
+      i32.const 8
+      i32.mul
+      call $free_room
+    end
     i64.add
     local.get $provider0
     local.get $provider0.vtable

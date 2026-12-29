@@ -33,7 +33,7 @@
     local.get $xs.len
     call $rt:release_spilled
   )
-  (func $local_capture (param $prefix.0 i32) (param $prefix.1 i32) (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32) (local $total i32) (local $t0 i32)
+  (func $local_capture (param $prefix.0 i32) (param $prefix.1 i32) (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32) (local $total i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -76,9 +76,8 @@
         i32.add
         call $"impl[T] Iterator[T] for ListIntoIter[T].next[string]"
         local.set $xs.buffer.ptr
-        local.set $xs.buffer.capacity
+        local.tee $xs.buffer.capacity
     ;; 11 |     for x in xs:
-        local.get $xs.buffer.capacity
         i32.eqz
         br_if 1
     ;; 12 |         total += width(x)
@@ -106,9 +105,9 @@
     local.get $prefix.0
     i32.const 8
     i32.add
-    local.tee $t0
+    local.tee $prefix.1
     call $"impl[T] Drop for ListIntoIter[T].drop[string]"
-    local.get $t0
+    local.get $prefix.1
     call $"impl[T] Drop for Buffer[T].drop[string]"
     ;; (no span)
     local.get $total

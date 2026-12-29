@@ -45,7 +45,7 @@ pub use jobs::{
 };
 pub use stdlib::{
     OverlayStore, copy_std_fixture, engine_file, engine_wasm, fresh_std_library, serial_host,
-    std_library, std_sources, warm_std_store,
+    std_library, std_sources, std_with, warm_std_store,
 };
 
 /// What the driver keeps of the file `text`.

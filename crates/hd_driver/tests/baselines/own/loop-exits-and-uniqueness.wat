@@ -2,8 +2,8 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T] List[T].reserve_for[usize]" (func $"impl[T] List[T].reserve_for[usize]" (param i32 i32)))
-  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
-  (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "free_room" (func $free_room (param i32 i32)))
+  (import "fixture" "heap" (memory $heap 1))
   (func $for_list (param $xs i32) (param $source.buffer.ptr i32) (param $source.buffer.capacity i32) (param $source.len i32) (local $t0 i32) (local $i i32) (local $size i32)
     ;; 19 |     for i in source:
     block
@@ -64,11 +64,14 @@
         br 0
       end
     end
-    local.get $source.buffer.ptr
     local.get $source.buffer.capacity
-    local.get $t0
-    local.get $source.len
-    call $rt:release_spilled
+    if
+      local.get $source.buffer.ptr
+      local.get $source.buffer.capacity
+      i32.const 4
+      i32.mul
+      call $free_room
+    end
   )
   (func $continues_from_exit_arm (param $xs i32) (param $n i32) (local $i i32) (local $again i32) (local $size i32)
     ;; 25 |     let i = n

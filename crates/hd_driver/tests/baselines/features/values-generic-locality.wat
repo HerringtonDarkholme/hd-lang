@@ -6,7 +6,7 @@
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 10 funcref))
-  (func $left_or_right (param $pair i32) (param $left i32) (result i32) (local $t0 i32) (local $t1 i32)
+  (func $left_or_right (param $pair i32) (param $left i32) (result i32)
     ;; 19 |     let o: (&User)? = if left: .Some(&pair.left) else: .None
     local.get $left
     if (result i32)
@@ -18,17 +18,17 @@
     local.get $pair
     i32.const 8
     i32.add
-    local.set $t0
-    local.set $t1
+    local.set $pair
+    local.set $left
     block (result i32)
       block
-        local.get $t1
+        local.get $left
         i32.eqz
         br_if 0
-        local.get $t1
+        local.get $left
         br 1
       end
-      local.get $t0
+      local.get $pair
     end
   )
   (func $"later#1[*User]" (param $env i32) (param $ctx i32) (result i32)

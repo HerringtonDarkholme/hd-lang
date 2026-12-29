@@ -8,12 +8,12 @@
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
-  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
+  (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t0 i32) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $t1 i32) (local $t2 i32) (local $destination i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t0 i32) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $t1 i32) (local $destination i32)
     ;; 20 |     println("${total([1, 2, 3], 10)}")
     global.get $stack
     global.get $stack_limit
@@ -99,15 +99,13 @@
     local.tee $block
     local.tee $t1
     i32.const 16
-    local.set $t2
+    local.set $destination
     if
       local.get $t1
       i32.const 0
       call $rt:new
-      local.set $t2
+      local.set $destination
     end
-    local.get $t2
-    local.set $destination
     local.get $value'1
     i64.const 0
     i64.lt_s
@@ -159,16 +157,16 @@
       i32.const 45
       i32.store8 $heap
     end
-    local.get $t2
+    local.get $destination
     local.get $t1
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
-    local.get $t2
+    local.get $destination
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t2
+      local.get $destination
       call $rt:release_known
     end
     local.get $t0
@@ -183,7 +181,7 @@
     local.get $env
     i32.load $heap offset=4
   )
-  (func $total (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $offset i32) (result i32) (local $f i32) (local $sum i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $total (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $offset i32) (result i32) (local $f i32) (local $sum i32) (local $t0 i32)
     ;; 12 |     let f = shift::[i32]
     i32.const 8
     i32.const 0
@@ -215,14 +213,8 @@
     ;; 16 |         sum += a + b
         local.get $sum
     ;; 15 |         let (a, b) = f(x)
-        local.get $f
         local.get $offset
-        i32.const 0
-        drop
-        local.set $t1
-        local.set $t2
-        local.get $t1
-        local.get $t2
+        local.get $f
         i32.load $heap offset=4
     ;; 16 |         sum += a + b
         i32.add
@@ -232,11 +224,14 @@
         br 0
       end
     end
-    local.get $xs.buffer.ptr
     local.get $xs.buffer.capacity
-    local.get $t0
-    local.get $xs.len
-    call $rt:release_spilled
+    if
+      local.get $xs.buffer.ptr
+      local.get $xs.buffer.capacity
+      i32.const 4
+      i32.mul
+      call $free_room
+    end
     local.get $f
     if
       local.get $f

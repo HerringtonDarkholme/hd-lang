@@ -4,9 +4,9 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
-  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
+  (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
-  (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "heap" (memory $heap 1))
   (func $eat (param $s.0 i32) (param $s.1 i32) (result i32)
     ;; 19 |     s.len()
     local.get $s.1
@@ -167,10 +167,9 @@
       local.set $t1
     end
     local.get $t1
-    local.tee $destination
     i32.const 115
     i32.store8 $heap
-    local.get $destination
+    local.get $t1
     i32.const 1
     i32.add
     local.set $destination
@@ -237,20 +236,28 @@
     ;; 39 |     if c:
     local.get $c
     if
-      local.get $u.buffer.ptr
       local.get $u.buffer.capacity
-      local.get $u.len
-      call $rt:release_spilled
+      if
+        local.get $u.buffer.ptr
+        local.get $u.buffer.capacity
+        i32.const 4
+        i32.mul
+        call $free_room
+      end
     ;; 40 |         return u.len()
       local.get $u.len
       return
     ;; 39 |     if c:
     end
     ;; 38 |     u := fresh()
-    local.get $u.buffer.ptr
     local.get $u.buffer.capacity
-    local.get $u.len
-    call $rt:release_spilled
+    if
+      local.get $u.buffer.ptr
+      local.get $u.buffer.capacity
+      i32.const 4
+      i32.mul
+      call $free_room
+    end
     i32.const 0
   )
 )

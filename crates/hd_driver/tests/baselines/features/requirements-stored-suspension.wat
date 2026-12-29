@@ -882,7 +882,7 @@
     i32.store $heap offset=28
     local.get $t0
   )
-  (func $later'1 (param $frame i32) (param $key.0 i32) (param $key.1 i32) (result i32 i32) (local $t4 i32) (local $t9 i32) (local $t8 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32)
+  (func $later'1 (param $frame i32) (param $key.0 i32) (param $key.1 i32) (result i32 i32) (local $t4 i32) (local $t5 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
     ;; 31 |     let mut pending = fetch(key)
     global.get $stack
     global.get $stack_limit
@@ -956,20 +956,20 @@
             local.get $t1
             i32.const 0
             i32.store $heap offset=4
-            local.set $t5
-            local.set $t6
-            call $rt:frame'2
-            local.tee $t7
-            local.get $t6
-            i32.store $heap offset=24
-            local.get $t7
-            local.get $t5
-            i32.store $heap offset=28
-            local.get $t7
+            local.set $key.0
             local.set $key.1
+            call $rt:frame'2
+            local.tee $t3
+            local.get $key.1
+            i32.store $heap offset=24
+            local.get $t3
+            local.get $key.0
+            i32.store $heap offset=28
     ;; 32 |     pending!().len()
             local.get $t1
-            local.get $key.1
+    ;; 31 |     let mut pending = fetch(key)
+            local.get $t3
+    ;; 32 |     pending!().len()
             i32.store $heap offset=8
     ;; 31 |     let mut pending = fetch(key)
           end
@@ -1007,7 +1007,7 @@
               i32.load $heap
               call_indirect $table0 (param i32) (result i32 i32 i32)
               local.set $key.1
-              local.set $t8
+              local.set $t3
               i32.eqz
               if
                 local.get $t4
@@ -1113,7 +1113,7 @@
             i32.const 0
             local.set $key.0
             i32.const 1
-            local.set $t9
+            local.set $t5
             br 1
           end
           local.get $t1
@@ -1134,14 +1134,14 @@
           local.get $t1
           i32.const 0
           i32.store $heap offset=8
-          local.get $t8
+          local.get $t3
           local.get $key.1
           local.set $key.0
     ;; 31 |     let mut pending = fetch(key)
           global.get $heap_floor
           i32.ge_u
           if
-            local.get $t8
+            local.get $t3
             call $rt:release_ref
           end
         end
@@ -1155,7 +1155,7 @@
           i32.or
           i32.store $heap offset=12
         end
-        local.get $t9
+        local.get $t5
         if (result i32)
           local.get $frame
           local.get $frame
@@ -2259,20 +2259,16 @@
     local.get $t0
     local.get $self
   )
-  (func $discard (param $key.0 i32) (param $key.1 i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $discard (param $key.0 i32) (param $key.1 i32) (result i32) (local $t0 i32)
     ;; 40 |     _ := fetch(key)
-    local.get $key.0
-    local.get $key.1
-    local.set $t0
-    local.set $t1
     call $rt:frame'2
-    local.tee $t2
-    local.get $t1
+    local.tee $t0
+    local.get $key.0
     i32.store $heap offset=24
-    local.get $t2
     local.get $t0
+    local.get $key.1
     i32.store $heap offset=28
-    local.get $t2
+    local.get $t0
     local.tee $key.0
     if
       local.get $key.0
@@ -2288,7 +2284,7 @@
     end
     i32.const 0
   )
-  (func $blocking (param $key.0 i32) (param $key.1 i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
+  (func $blocking (param $key.0 i32) (param $key.1 i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 35 |     match block_on(fetch(key)):
     i32.const 0
     local.get $key.0
@@ -2303,12 +2299,11 @@
     local.set $key.1
     local.set $t0
     local.get $key.0
-    local.tee $t1
     i32.eqz
-    local.set $t2
+    local.set $t1
     block
       loop
-        local.get $t2
+        local.get $t1
         br_if 1
         global.get $rewake
         if
@@ -2319,18 +2314,18 @@
           call $rt:wake_mark
         end
         i32.const 1
-        local.set $t3
-        local.get $t1
-        local.get $t1
+        local.set $t2
+        local.get $key.0
+        local.get $key.0
         i32.load $heap
         call_indirect $table0 (param i32) (result i32 i32 i32)
         local.set $key.1
         local.set $t0
-        local.set $t2
+        local.set $t1
         br 0
       end
     end
-    local.get $t3
+    local.get $t2
     global.get $rewake
     i32.or
     global.set $rewake
@@ -2353,13 +2348,9 @@
       end
     end
     i32.const 0
-    local.get $t0
-    local.get $key.1
-    drop
-    local.set $t4
     i32.eqz
     if
-      local.get $t4
+      local.get $t0
       call $rt:release_ref
     end
     local.get $key.1

@@ -6,7 +6,7 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
   (import "fixture" "forbid" (global $forbid (mut i32)))
-  (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 10 funcref))
   (func $"store.into[List[string]]" (param $value.buffer.ptr i32) (param $value.buffer.capacity i32) (param $value.len i32) (result i32)
     ;; 7 | fn store[T](value: T, into: &mut List[T] = &mut []) -> usize:

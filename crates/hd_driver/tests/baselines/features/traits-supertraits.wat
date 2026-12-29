@@ -52,7 +52,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 300 ;; &vtable[rt:dyn_slot]
+    i32.const 300 ;; &vtable[impl Dog for Pup.bark]
     call $widen
     local.get $t0
     i32.load $heap offset=8

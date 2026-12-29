@@ -4,7 +4,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
-  (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "heap" (memory $heap 1))
   (func $"impl Vec2.keep" (param $self i32) (result i32)
     ;; 25 |         self
     local.get $self
@@ -39,8 +39,6 @@
   )
   (func $counted (param $b i32) (result i32)
     ;; 49 |     b.keep().name.len()
-    local.get $b
-    drop
     local.get $b
     i32.load $heap offset=4
   )
@@ -109,11 +107,6 @@
     local.get $xs.buffer.capacity
     local.get $xs.len
     call $rt:release_spilled
-  )
-  (func $"impl Vec2.label_len" (param $self i32) (result i32)
-    ;; 15 |         self.name.len()
-    local.get $self
-    i32.load $heap offset=4
   )
   (func $"impl Vec2.shift" (param $self i32) (param $d i64)
     ;; 18 |         self.x += d

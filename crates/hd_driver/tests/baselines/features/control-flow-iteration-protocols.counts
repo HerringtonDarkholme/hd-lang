@@ -32,6 +32,7 @@ fn twice(xs: List[string]) -> usize:
     let n: usize = 0
 > app/main/twice
 >   release List[string] (last use)
+>   release string (last use)
     for x in &xs:
         n += x.len()
     for x in &xs:

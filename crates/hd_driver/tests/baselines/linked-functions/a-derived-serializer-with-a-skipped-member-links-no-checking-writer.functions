@@ -131,11 +131,8 @@ rt:new/class-3
 rt:fmt_i64
 rt:bytes_mismatch
 rt:type_info#0
-rt:release_spilled#0
 rt:panic#8
-rt:release_spilled#1
 rt:panic#9
-rt:release_spilled#2
 rt:bytes_index
 rt:type_info#1
 rt:panic_str

@@ -11,12 +11,9 @@ app/main/main#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [(usize, usize)]
 std/rt.memory/impl[T] Buffer[T].grow#0 [List[(usize, usize)]]
 std/rt.alloc/move_table#0
-std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [List[(usize, usize)]]
 std/collections.list/impl[T] List[T].push#0 [(usize, usize)]
-std/collections.list/impl[T] Drop for List[T].drop#0 [List[(usize, usize)]]
 std/rt.alloc/claim#0
 std/rt.alloc/alloc#0
-std/collections.list/impl[T] Drop for List[T].drop#0 [List[i32]]
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/collections.list/impl[T] List[T].push#0 [i32]
@@ -36,10 +33,8 @@ rt:panic#4
 rt:release_spilled#0
 rt:release_spilled#1
 rt:panic#5
-rt:release_spilled#2
 rt:release_ref
 rt:panic#6
-rt:release_spilled#3
 rt:fmt_i64
 rt:panic#7
 rt:release_known

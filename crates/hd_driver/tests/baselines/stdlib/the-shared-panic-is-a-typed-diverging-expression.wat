@@ -1088,7 +1088,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 12 funcref))
-  (func $main (local $actual i64) (local $actual.1 i32) (local $actual.0 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $main (local $actual i64) (local $actual.1 i32) (local $actual.0 i32) (local $t0 i32)
     ;; 41 |     assert_equal(scalar(.Some(7)), 7)
     global.get $stack
     global.get $stack_limit
@@ -1154,23 +1154,17 @@
       unreachable
     end
     ;; 43 |     assert_equal(variant(.Some(Choice::Text("variant"))), Choice::Text("variant"))
-    i64.const 7
-    local.set $actual
-    i32.const 0
-    i32.const 892 ;; &"variant"
-    local.set $actual.1
-    local.set $actual.0
     local.get $t0
     i64.const 0
     i64.store $heap offset=64
     local.get $t0
-    local.get $actual.0
+    i32.const 0
     i32.store $heap offset=72
     local.get $t0
-    local.get $actual.1
+    i32.const 892 ;; &"variant"
     i32.store $heap offset=76
     local.get $t0
-    local.get $actual
+    i64.const 7
     i64.store $heap offset=80
     local.get $t0
     i64.const 0
@@ -1239,25 +1233,13 @@
     local.get $t0
     i32.load $heap offset=100
     local.set $actual.0
-    local.get $t0
-    i32.load $heap offset=104
-    local.set $t1
-    local.get $t0
-    i64.load $heap offset=104
-    local.set $actual
     i32.const 1
     i32.lt_u
     if
       local.get $actual.1
-      local.get $actual.0
-      local.get $t1
-      local.get $actual
-      drop
-      drop
-      local.set $t2
       i32.eqz
       if
-        local.get $t2
+        local.get $actual.0
         call $rt:release_ref
       end
     end
@@ -1267,46 +1249,28 @@
     local.get $t0
     i32.load $heap offset=76
     local.set $actual.0
-    local.get $t0
-    i32.load $heap offset=80
-    local.set $t1
-    local.get $t0
-    i64.load $heap offset=80
-    local.set $actual
     i32.const 1
     i32.lt_u
     if
       local.get $actual.1
-      local.get $actual.0
-      local.get $t1
-      local.get $actual
-      drop
-      drop
-      local.set $t2
       i32.eqz
       if
-        local.get $t2
+        local.get $actual.0
         call $rt:release_ref
       end
     end
     ;; 44 |     assert_equal(pair(.Some((9, "pair"))), (9, "pair"))
-    i32.const 4
-    local.set $actual.1
-    i64.const 9
-    i32.const 899 ;; &"pair"
-    local.set $actual.0
-    local.set $actual
     local.get $t0
     i64.const 0
     i64.store $heap offset=16
     local.get $t0
-    local.get $actual
+    i64.const 9
     i64.store $heap offset=32
     local.get $t0
-    local.get $actual.0
+    i32.const 899 ;; &"pair"
     i32.store $heap offset=24
     local.get $t0
-    local.get $actual.1
+    i32.const 4
     i32.store $heap offset=28
     local.get $t0
     i64.const 0
@@ -1420,11 +1384,7 @@
     i64.store $heap offset=8
     ;; 47 |     assert_equal(*reference(.Some(&value)), 13)
     local.get $t0
-    i32.const 8
-    i32.add
-    local.set $t0
-    local.get $t0
-    i64.load $heap
+    i64.load $heap offset=8
     local.tee $actual
     i64.const 13
     i64.eq
@@ -1544,7 +1504,7 @@
     end
     unreachable
   )
-  (func $variant (param $value.0 i32) (param $value.1 i32) (param $value.2 i32) (param $value.3 i64) (result i32 i32 i32 i64) (local $t0 i32)
+  (func $variant (param $value.0 i32) (param $value.1 i32) (param $value.2 i32) (param $value.3 i64) (result i32 i32 i32 i64)
     ;; 29 |     stopped(value)
     block
       block
@@ -1558,15 +1518,9 @@
         i32.lt_u
         if
           local.get $value.0
-          local.get $value.1
-          local.get $value.2
-          local.get $value.3
-          drop
-          drop
-          local.set $t0
           i32.eqz
           if
-            local.get $t0
+            local.get $value.1
             call $retain
           end
         end

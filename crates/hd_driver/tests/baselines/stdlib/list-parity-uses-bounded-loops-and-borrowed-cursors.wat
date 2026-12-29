@@ -2243,7 +2243,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t0 i32) (local $alignment'1 i32) (local $t1 i32) (local $t3 i32) (local $range.start i32) (local $alignment'2 i32) (local $t4 i32) (local $t2 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t0 i32) (local $alignment'1 i32) (local $t1 i32) (local $t3 i32) (local $range.start i32) (local $alignment'2 i32) (local $t2 i32)
     ;; 25 |     let mut items = ["aa", "ab", "bbb", "cc"]
     global.get $stack
     global.get $stack_limit
@@ -2829,10 +2829,10 @@
                 local.get $alignment'1
                 i32.const 0
                 i32.sub
-                local.set $t4
+                local.set $t2
                 block
                   local.get $alignment'2
-                  local.get $t4
+                  local.get $t2
                   i32.gt_u
                   i32.eqz
                   if
@@ -2885,106 +2885,106 @@
             i32.const 88
             i32.const 1
             call $rt:new/class-6
-            local.tee $t4
+            local.tee $t2
             local.get $range.start
             i32.store $heap
-            local.get $t4
+            local.get $t2
             i32.const 0
             i32.store $heap offset=4
-            local.get $t4
+            local.get $t2
             i32.const 0
             i32.store $heap offset=8
-            local.get $t4
+            local.get $t2
             i32.const 0
             i32.store8 $heap offset=28
-            local.get $t4
+            local.get $t2
             i32.const 0
             i32.store8 $heap offset=29
-            local.get $t4
+            local.get $t2
             i32.const 0
             i32.store $heap offset=12
-            local.get $t4
+            local.get $t2
             local.get $alignment'2
             i32.store $heap offset=16
-            local.get $t4
+            local.get $t2
             i32.const 0
             i32.store $heap offset=20
-            local.get $t4
+            local.get $t2
             i32.const 0
             i32.store $heap offset=24
-            local.get $t4
+            local.get $t2
             i32.const 1
             i32.store $heap offset=32
-            local.get $t4
+            local.get $t2
             i32.const 1
             i32.store $heap offset=36
-            local.get $t4
+            local.get $t2
             i32.const 1
             i32.store $heap offset=40
-            local.get $t4
+            local.get $t2
             i32.const 1
             i32.store $heap offset=44
-            local.get $t4
+            local.get $t2
             i32.const 1
             i32.store $heap offset=48
-            local.get $t4
+            local.get $t2
             i32.const 1
             i32.store $heap offset=52
-            local.get $t4
+            local.get $t2
             i32.const 1
             i32.store $heap offset=56
-            local.get $t4
+            local.get $t2
             i32.const 1
             i32.store $heap offset=60
-            local.get $t4
+            local.get $t2
             i32.const 1
             i32.store $heap offset=64
-            local.get $t4
+            local.get $t2
             i32.const 1
             i32.store $heap offset=68
-            local.get $t4
+            local.get $t2
             i32.const 1
             i32.store $heap offset=72
-            local.get $t4
+            local.get $t2
             i32.const 1
             i32.store $heap offset=76
-            local.get $t4
+            local.get $t2
             i32.const 1
             i32.store $heap offset=80
-            local.get $t4
+            local.get $t2
             i32.const 1
             i32.store $heap offset=84
-            local.get $t4
+            local.get $t2
             if
-              local.get $t4
+              local.get $t2
               i32.const 8
               i32.sub
               i32.load $heap
               if
-                local.get $t4
+                local.get $t2
                 call $retain_known
               end
             end
             local.get $t0
             i32.const 128
             i32.add
-            local.get $t4
+            local.get $t2
             call $"impl[T < Debug] Debug for List[T].debug[string]"
-            local.get $t4
+            local.get $t2
             i32.const 16 ;; &""
             i32.const 0
             call $"impl[T < Display] List[T].join[string]"
             local.set $range.start
-            local.get $t4
+            local.get $t2
             if
-              local.get $t4
+              local.get $t2
               i32.const 8
               i32.sub
               i32.load $heap
               global.get $tracing
               i32.or
               if
-                local.get $t4
+                local.get $t2
                 call $rt:release_known
               end
             end

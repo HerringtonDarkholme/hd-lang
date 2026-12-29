@@ -105,7 +105,7 @@
       br 0
     end
   )
-  (func $run (param $root i32) (result i64) (local $t0 i32) (local $alignment i32) (local $t1 i32)
+  (func $run (param $root i32) (result i64) (local $t0 i32) (local $alignment i32)
     ;; 38 |     let mut total = Total { sum: 0 }
     global.get $stack
     global.get $stack_limit
@@ -132,7 +132,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 408 ;; &vtable[rt:dyn_slot]
+    i32.const 408 ;; &vtable[impl Sink for Total.emit]
     call $walk
     ;; 40 |     let mut keeper = Keeper { saved: [] }
     i32.const 4
@@ -172,9 +172,10 @@
     local.get $t0
     i32.const 24
     i32.add
-    local.tee $t1
     call $"impl[T] Drop for List[T].drop[*Node]"
-    local.get $t1
+    local.get $t0
+    i32.const 24
+    i32.add
     call $"impl[T] Drop for Buffer[T].drop[*Node]"
     i64.extend_i32_u
     i64.add

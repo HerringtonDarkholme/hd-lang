@@ -7,7 +7,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[usize]" (func $"impl[T] List[T].push[usize]" (param i32 i32)))
-  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
+  (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -69,7 +69,7 @@
       call $rt:release_known
     end
   )
-  (func $fresh (result i32) (local $block i32) (local $t0 i32)
+  (func $fresh (result i32) (local $block i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 11 |     xs := [1, 2, 3]
     global.get $stack
     global.get $stack_limit
@@ -128,8 +128,17 @@
     i32.load $heap offset=12
     local.get $t0
     i32.load $heap offset=16
-    local.tee $block
-    call $rt:release_spilled
+    local.set $block
+    local.set $t1
+    local.set $t2
+    local.get $t1
+    if
+      local.get $t2
+      local.get $t1
+      i32.const 4
+      i32.mul
+      call $free_room
+    end
     ;; 13 |     ys.len()
     local.get $block
     ;; 11 |     xs := [1, 2, 3]
