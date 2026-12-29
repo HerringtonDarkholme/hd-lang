@@ -1,10 +1,9 @@
 //! The files of the ABI model (#251), which `selfhost/src/host_abi/model.hd`
 //! writes from the host call table (`table.hd` beside it) and the source of
 //! `lib/std`: the model itself (`host/gen/abi.json`), both hosts' codecs,
-//! method descriptors and texts, and the table as this crate reads it. The
-//! test fails when the table or std changes and a file does not.
-//! `HD_BLESS=1` rewrites them, after `scripts/build-stages.sh` built the
-//! changed table.
+//! method descriptors and texts. The test fails when the table or std
+//! changes and a file does not. `HD_BLESS=1` rewrites them, after
+//! `scripts/build-stages.sh` built the changed table.
 
 use std::path::{Path, PathBuf};
 
@@ -43,7 +42,7 @@ fn sources() -> Vec<(String, String)> {
 #[test]
 fn the_checked_in_files_match_the_table_and_std() {
     let files = hd_stages::testing::abi_model(&sources()).unwrap_or_else(|why| panic!("{why}"));
-    assert_eq!(files.len(), 7);
+    assert_eq!(files.len(), 6);
     let bless = std::env::var_os("HD_BLESS").is_some();
     let mut stale = Vec::new();
     for (path, want) in files {

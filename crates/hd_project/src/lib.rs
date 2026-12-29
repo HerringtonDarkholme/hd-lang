@@ -112,11 +112,6 @@ impl MemorySources {
             .insert(path.to_owned(), (Arc::from(text.as_bytes()), stamp));
     }
 
-    /// Removes the file at `path`.
-    pub fn remove(&mut self, path: &str) {
-        self.files.remove(path);
-    }
-
     /// Keeps the files whose path `keep` accepts.
     pub fn retain(&mut self, keep: impl Fn(&str) -> bool) {
         self.files.retain(|p, _| keep(p));

@@ -18,6 +18,8 @@ const CODE: u8 = 2;
 /// The optimizer's settings follow.
 const OPT: u8 = 3;
 const TEXTS: u8 = 4;
+/// The last byte of a `TEXTS` job for the playground's wire/editor jobs.
+const WEB: u8 = b'w';
 
 /// What the page does for the compiler's stages.
 #[derive(Clone, Copy)]
@@ -36,9 +38,9 @@ pub struct Page {
 /// # Errors
 /// A stage is selected already.
 pub fn install(page: Page) -> Result<(), String> {
-    edit_with(move |job, serve| {
-        let job = [b"lsp ", &*job].concat();
-        answered("lsp", page.front()?.run(job, serve)?)
+    edit_with(move |mut job, serve| {
+        job.push(WEB);
+        answered("lsp", Texts(page).run(job, serve)?)
     });
     // One key for all: the frame holds them.
     let key = hd_base::hash128(packed::FRAME);

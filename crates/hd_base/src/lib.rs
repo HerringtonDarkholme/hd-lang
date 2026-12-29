@@ -22,7 +22,7 @@ pub mod unsupported;
 pub mod wire;
 pub mod work;
 
-pub use append::{AppendVec, Range32};
+pub use append::AppendVec;
 pub use hash::{FixedState, HashMap, HashSet, HashTable, set_hash_seed};
 pub use sort::{SliceSort, btree_map};
 pub use stable::StableHasher;
@@ -65,18 +65,11 @@ macro_rules! id {
 
 id!(Symbol);
 id!(FileId);
-id!(TokenIdx);
 id!(NodeIdx);
-id!(PackageId);
 id!(ModuleId);
 id!(UnitId);
 id!(PathId);
 id!(DefId);
-id!(ProgramId);
-id!(InferVar);
-id!(LocalId);
-id!(SubId);
-id!(LabelId);
 
 /// A build's profile (`cli.profile.*`): what integer overflow and an
 /// invalid shift count do. The debug and test profiles are both checked
@@ -116,11 +109,6 @@ pub enum EngineTarget {
     Wasmtime,
     /// A web browser's engine: the playground and the web compiler.
     Browser,
-}
-
-impl EngineTarget {
-    /// Every target, for tables that must cover them all.
-    pub const ALL: [Self; 3] = [Self::V8, Self::Wasmtime, Self::Browser];
 }
 
 /// The Wasm target a build emits (`types.usize.targets`):
@@ -189,26 +177,6 @@ pub struct Span {
 }
 
 const _: () = assert!(core::mem::size_of::<Span>() == 12);
-
-impl Span {
-    /// The empty span at the start of this one.
-    #[must_use]
-    pub fn before(self) -> Span {
-        Span {
-            hi: self.lo,
-            ..self
-        }
-    }
-
-    /// The empty span at the end of this one.
-    #[must_use]
-    pub fn after(self) -> Span {
-        Span {
-            lo: self.hi,
-            ..self
-        }
-    }
-}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Hash128(pub u128);

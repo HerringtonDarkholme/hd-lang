@@ -86,12 +86,8 @@ pub(crate) fn answer(
 }
 
 /// A length, seven bits a byte, low bits first.
-pub(crate) fn number(job: &mut Vec<u8>, mut value: usize) {
-    while value > 0x7f {
-        job.push(value.to_le_bytes()[0] | 0x80);
-        value >>= 7;
-    }
-    job.push(value.to_le_bytes()[0]);
+pub(crate) fn number(job: &mut Vec<u8>, value: usize) {
+    hd_base::leb::put(job, value as u64);
 }
 
 /// A length and that many bytes.

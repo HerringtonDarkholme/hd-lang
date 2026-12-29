@@ -268,9 +268,9 @@ pub(crate) fn preflight(
 ///
 /// Cost: one library open, one symbol probe and one `create` per C-bound
 /// root, and one slot probe per called method.
-pub(crate) fn c_preflight(
-    package: Option<&Package>,
-    libraries: &[Library],
+pub(crate) fn c_preflight<'a>(
+    package: Option<&'a Package>,
+    libraries: &'a [Library],
     consent: &Consent,
 ) -> Result<CBound, StartError> {
     let Some(package) = package.filter(|p| p.has_c()) else {
@@ -334,6 +334,25 @@ pub(crate) fn c_preflight(
         }
         Ok(())
     };
+    let mut load_table = |index: usize,
+                          c: &'a CInterface,
+                          lib: &libloading::Library,
+                          library: &'a Library,
+                          name: &str,
+                          todo: &mut Vec<(usize, &'a Library)>|
+     -> Result<Arc<CTable>, StartError> {
+        claim(&mut entries, library, &c.table.trait_name, name)?;
+        let table = crate::native::c::table(lib, library, name, &c.table).map_err(refused)?;
+        check_slots(index, &table, library, name)?;
+        for m in &c.table.methods {
+            if let Ret::Handle(handle) = &m.result
+                && let Some(&h) = package.c_handles.get(handle)
+            {
+                queue(&mut queued, todo, h, library, &interfaces[h])?;
+            }
+        }
+        Ok(table)
+    };
     // Roots first, in contract order, then their handle traits; every
     // check and refusal comes before any `create` runs.
     let mut checked = Vec::new();
@@ -355,17 +374,7 @@ pub(crate) fn c_preflight(
             let lib = crate::native::c::load(library, &name).map_err(refused)?;
             opened.insert(path, lib);
         }
-        let lib = &opened[path];
-        claim(&mut entries, library, &c.table.trait_name, &name)?;
-        let table = crate::native::c::table(lib, library, &name, &c.table).map_err(refused)?;
-        check_slots(index, &table, library, &name)?;
-        for m in &c.table.methods {
-            if let Ret::Handle(handle) = &m.result
-                && let Some(&h) = package.c_handles.get(handle)
-            {
-                queue(&mut queued, &mut todo, h, library, &interfaces[h])?;
-            }
-        }
+        let table = load_table(index, c, &opened[path], library, &name, &mut todo)?;
         checked.push((index, table, library, name));
     }
     // Then each handle trait a checked trait returns, once, over a
@@ -379,17 +388,7 @@ pub(crate) fn c_preflight(
         let Some(lib) = opened.get(library.path.as_path()) else {
             unreachable!("ruled out: a handle trait's library opened with its root")
         };
-        claim(&mut entries, library, &c.table.trait_name, &name)?;
-        let table = crate::native::c::table(lib, library, &name, &c.table).map_err(refused)?;
-        check_slots(index, &table, library, &name)?;
-        for m in &c.table.methods {
-            if let Ret::Handle(handle) = &m.result
-                && let Some(&h) = package.c_handles.get(handle)
-            {
-                queue(&mut queued, &mut todo, h, library, &interfaces[h])?;
-            }
-        }
-        bound.handles[index] = Some(table);
+        bound.handles[index] = Some(load_table(index, c, lib, library, &name, &mut todo)?);
     }
     // Every table checked: each root's provider is created
     // (`cli.host.c.create`).

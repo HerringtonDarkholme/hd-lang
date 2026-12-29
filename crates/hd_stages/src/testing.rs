@@ -201,16 +201,7 @@ impl Runner {
 
 /// The next length of the program's answer: seven bits a byte, low first.
 fn length(rest: &mut &[u8]) -> usize {
-    let (mut value, mut shift) = (0, 0);
-    loop {
-        let (&byte, after) = rest.split_first().expect("a whole length");
-        *rest = after;
-        value |= usize::from(byte & 0x7f) << shift;
-        shift += 7;
-        if byte < 0x80 {
-            return value;
-        }
-    }
+    usize::try_from(hd_base::leb::take(rest, 32).expect("a whole length")).expect("fits usize")
 }
 
 /// The answer to `job`, one of the page's editor's

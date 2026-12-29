@@ -299,7 +299,7 @@ fn std_with_case(p: &Program) -> Overlay<'static> {
         .chain(p.files.iter().map(|(path, text)| (path, text)))
         .map(|(path, added)| {
             let original = (std.text(path)).unwrap_or_else(|| panic!("no std module `{path}`"));
-            let original = crate::demote_module_doc(&original);
+            let original = crate::jobs::demote_module_doc(&original);
             (&path[..], format!("{added}\n{original}"))
         })
         .collect();

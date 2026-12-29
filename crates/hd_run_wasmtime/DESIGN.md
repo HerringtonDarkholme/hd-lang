@@ -284,7 +284,7 @@ the codecs generated from the ABI model (`host/gen/abi.ts`), built on
   every length against the buffer's size, a variant index against the
   variant count, an option's tag against 1, and a narrow integer against
   its range; a failure is the `host-contract` panic.
-- **Host handles.** A handle trait (`hd_host_abi::HANDLES`) becomes a
+- **Host handles.** A handle trait (`handles` in `selfhost/src/host_abi/table.hd`) becomes a
   trait value whose payload is a struct of the number and whose vtable's
   slots (`Helper::HandleSlot`) call `<Trait>.<method>` in the import
   module of the capability that made the handle, with the number first. The host keeps a closed handle's number, so every later
