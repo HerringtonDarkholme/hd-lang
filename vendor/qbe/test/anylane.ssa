@@ -1,0 +1,59 @@
+# "is a lane not 0?" asks for a bit of the vector, and nothing else does
+
+export
+function w $any8(l %p) {
+@start
+	%v =v loadv %p
+	%z =v vsplat8 0
+	%e =v veq8 %v, %z
+	%n =v vxor %e, v_-1_-1
+	%c =v copy %n
+	%r =w vany %c
+	ret %r
+}
+
+export
+function w $any64(l %p) {
+@start
+	%v =v loadv %p
+	%e =v veq64 v_0_0, %v
+	%n =v vxor v_-1_-1, %e
+	%r =w vany %n
+	jnz %r, @some, @none
+@some
+	ret 1
+@none
+	ret 0
+}
+
+# lanes that are not 1, and those that are 0
+export
+function w $not1(l %p) {
+@start
+	%v =v loadv %p
+	%o =v vsplat32 1
+	%e =v veq32 %v, %o
+	%n =v vxor %e, v_-1_-1
+	%r =w vany %n
+	ret %r
+}
+
+export
+function w $zero(l %p) {
+@start
+	%v =v loadv %p
+	%e =v veq32 %v, v_0_0
+	%r =w vany %e
+	ret %r
+}
+
+# >>> driver
+# extern int any8(void *), any64(void *), not1(void *), zero(void *);
+# int main() {
+# 	_Alignas(16) int a[4] = {0}, b[4] = {0, 0, 0x100, 0}, c[4] = {1, 1, 1, 1};
+# 	return !(!any8(a) && any8(b) && any8(c)
+# 		&& !any64(a) && any64(b) && any64(c)
+# 		&& not1(a) && not1(b) && !not1(c)
+# 		&& zero(a) && zero(b) && !zero(c));
+# }
+# <<<
