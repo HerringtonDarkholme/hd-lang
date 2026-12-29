@@ -14,7 +14,7 @@ use std.cli.{Args, args}
 use std.console.{ConsoleInput, read_line}
 use std.io.BufReader
 use std.process.{Command, Process, Stdio}
-use std.testing.assert_equal
+use std.testing.{assert, assert_equal}
 use std.time.{Clock, elapsed, minutes, monotonic, ms, sleep}
 
 # How many rows the run `id` has journaled.
@@ -51,5 +51,7 @@ pub fn main!() -> void $ Args + Clock + Console + ConsoleInput + Process:
     _ := read_line!().expect("the word to stop")
     run.terminate()
     ended := run.wait!().expect("its end")
-    assert_equal(ended.signal, .Some(15), "status ${ended.status}")
+    # Windows has no signals: it ends the process with status 1.
+    stopped := ended.signal == .Some(15) || ended.signal.is_none() && ended.status == 1
+    assert(stopped, "status ${ended.status}, signal ${debug(ended.signal)}")
     println("stopped")
