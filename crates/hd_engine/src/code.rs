@@ -53,6 +53,7 @@ pub(crate) struct Place {
 }
 
 /// Where the return address of some code is.
+#[allow(dead_code)] // Fields are inspected by x86-64; AArch64 uses x29/x30.
 pub(crate) enum Return<'a> {
     /// As many bytes above the stack pointer.
     Framed(u32),

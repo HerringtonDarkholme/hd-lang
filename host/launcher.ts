@@ -237,8 +237,7 @@ export function launcher(path: string, version: string, threads: number, flags: 
     send: (member: number, job: Uint8Array) => crew.send(member, job),
     next: async (answer: Uint8Array) => (jobs ? jobs.next(answer) : null),
     releases: () => "https://github.com/",
-    // A build that runs programs on Node loads no C library, so nothing asks
-    // which are granted.
+    // A build that runs programs on Node loads no C library.
     target: () => null,
     engines: () => "node",
     lock_file: (file: string) => host.open({ lock_file: file }),

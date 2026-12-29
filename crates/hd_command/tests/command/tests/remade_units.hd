@@ -113,7 +113,8 @@ it("emits the readers of an edited constant alone", timeout=10minutes):
             let mut at = edited!(args.clone(), name="of-$n-${args.len()}")
             assert(at.build!(bindings(n, "1", "[1, 2]")).own_units().len() > 2 * n, what)
             for (list, readers) in [("[1, 2]", ["main/step0"]), ("[1, 5]", [])]:
-                units := at.edit!(bindings(n, "3", list)).own_units()
+                made := at.edit!(bindings(n, "3", list))
+                units := made.own_units()
                 found := units.filter(
                     fn(unit):
                         (
@@ -122,7 +123,7 @@ it("emits the readers of an edited constant alone", timeout=10minutes):
                             || unit == "main/main"
                         )
                 )
-                assert_equal(found, readers, "$what: ${debug(&units)}")
+                assert_equal(found, readers, "$what: ${made.missed()}")
 
 # `n` functions `step0` .. and `note`, whose body is `note`, none of them inlined,
 # and a `main` that calls each.

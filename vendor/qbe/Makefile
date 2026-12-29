@@ -8,7 +8,7 @@ COMMOBJ  = main.o lib.o obj.o elf.o words.o util.o parse.o abi.o cfg.o mem.o ssa
            copy.o fold.o gvn.o gcm.o simpl.o div.o ifopt.o loop.o hd.o live.o split.o spill.o color.o rega.o \
            postopt.o emit.o
 AMD64OBJ = amd64/targ.o amd64/sysv.o amd64/isel.o amd64/vec.o amd64/emit.o amd64/enc.o amd64/winabi.o
-ARM64OBJ = arm64/targ.o arm64/abi.o arm64/isel.o arm64/emit.o
+ARM64OBJ = arm64/targ.o arm64/abi.o arm64/isel.o arm64/emit.o arm64/enc.o
 RV64OBJ  = rv64/targ.o rv64/abi.o rv64/isel.o rv64/emit.o
 OBJ      = $(COMMOBJ) $(AMD64OBJ) $(ARM64OBJ) $(RV64OBJ)
 

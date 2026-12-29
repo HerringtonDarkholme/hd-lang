@@ -670,6 +670,40 @@ mod tests {
     use std::path::Path;
 
     use super::HOST;
+    use hd_base::SliceSort as _;
+
+    /// The program `hd` finds each method of its host trait in the launcher of
+    /// a build without Wasmtime, and the launcher has no others.
+    #[test]
+    fn the_launcher_has_the_methods_of_its_trait() -> Result<(), String> {
+        let wasm = crate::selfhost::stages()?.read(hd_stages::Program::Hd)?;
+        let contract = hd_host_abi::schema::from_wasm(&wasm)?.unwrap_or_default();
+        let root = contract.interfaces.iter().find(|i| !i.handle);
+        let mut asked: Vec<&str> = root
+            .ok_or("the program `hd` has no host trait")?
+            .methods
+            .iter()
+            .map(|method| method.member.as_str())
+            .collect();
+        let (_, text) = HOST
+            .iter()
+            .find(|(name, _)| *name == "launcher.js")
+            .ok_or("no launcher is shipped")?;
+        let (_, made) = text
+            .split_once("export function launcher(")
+            .ok_or("the launcher is made by another function")?;
+        // The keys of the one object that it returns.
+        let mut has: Vec<&str> = made
+            .lines()
+            .filter_map(|line| line.strip_prefix("    ")?.split_once(": "))
+            .map(|(key, _)| key)
+            .filter(|key| key.bytes().all(|b| b.is_ascii_lowercase() || b == b'_'))
+            .collect();
+        asked.sort_stable();
+        has.sort_stable();
+        assert_eq!(has, asked);
+        Ok(())
+    }
 
     /// The embedded host is plain JavaScript (#1697): its entry points are
     /// shipped, and no shipped module names a relative `.ts` module, which

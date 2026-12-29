@@ -1784,6 +1784,14 @@ jobs:
           echo "CACHE_ON_FAILURE=true" >> "$GITHUB_ENV"
           echo "RUSTC_WRAPPER=" >> "$GITHUB_ENV"
 
+      # The one arm64 machine of a run, so the one place that runs what hd's
+      # own engine makes for arm64: each instruction against Node.
+      - name: Test hd's own engine
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        timeout-minutes: 10
+        shell: bash
+        run: cargo --config .github/cargo-host-tests.toml test --release --no-fail-fast -p hd_engine
+
       - *host-runtime
       - *host-command
       - *host-cli

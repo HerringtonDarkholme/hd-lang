@@ -40,25 +40,51 @@ struct Params {
 	uint vgp; /* gp argument registers the named parameters consumed */
 };
 
+enum { NRetGpr = 9, NRetFpr = 15 };
 static int gpreg[12] = {R0, R1, R2, R3, R4, R5, R6, R7};
 static int fpreg[12] = {V0, V1, V2, V3, V4, V5, V6, V7};
+static const int retreg[NRetGpr] = {R0, R1, R2, R3, R4, R5, R6, R7, R9};
+static const int fretreg[NRetFpr] = {
+	V0, V1, V2, V3, V4, V5, V6, V7,
+	V16, V17, V18, V19, V20, V21, V22
+};
 static int store[] = {
 	[Kw] = Ostorew, [Kl] = Ostorel,
-	[Ks] = Ostores, [Kd] = Ostored
+	[Ks] = Ostores, [Kd] = Ostored,
+	[Kv] = Ostorev
 };
 
 /* layout of call's second argument (RCall)
  *
- *         13
- *  29   14 |    9    5   2  0
- *  |0.00|x|x|xxxx|xxxx|xxx|xx|                  range
- *        | |    |    |   |  ` gp regs returned (0..2)
- *        | |    |    |   ` fp regs returned    (0..4)
- *        | |    |    ` gp regs passed          (0..8)
- *        | |     ` fp regs passed              (0..8)
- *        | ` indirect result register x8 used  (0..1)
- *        ` env pointer passed in x9            (0..1)
+ *  29  25    20    15 14 13    9    5   2  0
+ *  |0.0|xxxxx|xxxxx| x |x|xxxx|xxxx|xxx|xx|     range
+ *         |     |    |  |   |    |   |  ` gp regs returned (0..2)
+ *         |     |    |  |   |    |   ` fp regs returned    (0..4)
+ *         |     |    |  |   |    ` gp regs passed          (0..8)
+ *         |     |    |  |   ` fp regs passed               (0..8)
+ *         |     |    |  ` indirect result register x8 used (0..1)
+ *         |     |    ` env pointer passed in x9            (0..1)
+ *         |     ` extra integer results (Oretval/Oresult)  (0..23)
+ *         ` extra fp/vec results (Oretval/Oresult)         (0..14)
  */
+
+static Ref
+moreret(int *cty, int k)
+{
+	int ni, nf;
+
+	ni = (*cty & 3) + ((*cty >> 15) & 31);
+	nf = ((*cty >> 2) & 7) + ((*cty >> 20) & 31);
+	if (KBASE(k) == 0) {
+		*cty += 1 << 15;
+		if (ni < NRetGpr)
+			return TMP(retreg[ni]);
+		return TMP(fretreg[NRetFpr - 1 - (ni - NRetGpr)]);
+	}
+	*cty += 1 << 20;
+	assert(nf < NRetFpr);
+	return TMP(fretreg[nf]);
+}
 
 static int
 isfloatv(Typ *t, char *cls)
@@ -206,6 +232,7 @@ selret(Blk *b, Fn *fn)
 	int j, k, cty;
 	Ref r;
 	Class cr;
+	Ins *i;
 
 	j = b->jmp.type;
 
@@ -236,6 +263,26 @@ selret(Blk *b, Fn *fn)
 			cty = 1 << 2;
 		}
 	}
+	for (i=b->ins; i<&b->ins[b->nins]; i++)
+		if (i->op == Oretval) {
+			k = i->cls;
+			r = moreret(&cty, k);
+			if (KBASE(k) == 0 && r.val >= V0) {
+				k = KWIDE(k) ? Kd : Ks;
+				i->to = newtmp("abi", k, fn);
+				emit(Ocopy, k, r, i->to, R);
+			} else {
+				emit(Ocopy, k, r, i->arg[0], R);
+				i->op = Onop;
+			}
+		}
+	for (i=b->ins; i<&b->ins[b->nins]; i++)
+		if (i->op == Oretval) {
+			r = newtmp("abi", i->cls, fn);
+			emit(Ocast, KWIDE(i->cls) ? Kd : Ks, i->to, r, R);
+			emit(Ocopy, i->cls, r, i->arg[0], R);
+			*i = (Ins){.op = Onop};
+		}
 
 	b->jmp.arg = CALL(cty);
 }
@@ -284,9 +331,13 @@ argsclass(Ins *i0, Ins *i1, Class *carg)
 			goto Scalar;
 		case Opar:
 		case Oarg:
-			c->size = 8;
-			if (T.apple && !KWIDE(i->cls))
-				c->size = 4;
+			if (i->cls == Kv)
+				c->size = 16;
+			else {
+				c->size = 8;
+				if (T.apple && !KWIDE(i->cls))
+					c->size = 4;
+			}
 		Scalar:
 			c->align = c->size;
 			*c->cls = i->cls;
@@ -370,20 +421,22 @@ bits
 arm64_retregs(Ref r, int p[2])
 {
 	bits b;
-	int ngp, nfp;
+	int n, ni, nf;
 
 	assert(rtype(r) == RCall);
-	ngp = r.val & 3;
-	nfp = (r.val >> 2) & 7;
-	if (p) {
-		p[0] = ngp;
-		p[1] = nfp;
-	}
 	b = 0;
-	while (ngp--)
-		b |= BIT(R0+ngp);
-	while (nfp--)
-		b |= BIT(V0+nfp);
+	ni = (r.val & 3) + ((r.val >> 15) & 31);
+	nf = ((r.val >> 2) & 7) + ((r.val >> 20) & 31);
+	for (n=0; n<nf; n++)
+		b |= BIT(fretreg[n]);
+	for (; ni>NRetGpr; ni--, nf++)
+		b |= BIT(fretreg[NRetFpr - (ni - NRetGpr)]);
+	for (n=0; n<ni; n++)
+		b |= BIT(retreg[n]);
+	if (p) {
+		p[0] = ni;
+		p[1] = nf;
+	}
 	return b;
 }
 
@@ -434,12 +487,12 @@ align(uint x, uint al)
 }
 
 static void
-selcall(Fn *fn, Ins *i0, Ins *i1, Insl **ilp)
+selcall(Fn *fn, Ins *i0, Ins *i1, Ins *ie, Insl **ilp)
 {
 	Ins *i;
 	Class *ca, *c, cr;
-	int op, cty;
-	uint n, stk, off;;
+	int op, cty, k;
+	uint n, stk, off;
 	Ref r, rstk, tmp[4];
 
 	ca = alloc((i1-i0) * sizeof ca[0]);
@@ -490,6 +543,20 @@ selcall(Fn *fn, Ins *i0, Ins *i1, Insl **ilp)
 		}
 	}
 
+	for (i=i1+1; i<ie; i++)
+		if (i->op == Oresult) {
+			i->arg[0] = moreret(&cty, i->cls);
+			if (KBASE(i->cls) == 0 && i->arg[0].val >= V0) {
+				k = KWIDE(i->cls) ? Kd : Ks;
+				r = newtmp("abi", k, fn);
+				emit(Ocast, i->cls, i->to, r, R);
+				i->to = r;
+				i->cls = k;
+			}
+		}
+	for (i=i1+1; i<ie; i++)
+		if (i->op == Oresult)
+			emit(Ocopy, i->cls, i->to, i->arg[0], R);
 	emit(Ocall, 0, R, i1->arg[0], CALL(cty));
 
 	if (cty & (1 << 13))
@@ -521,7 +588,8 @@ selcall(Fn *fn, Ins *i0, Ins *i1, Insl **ilp)
 			case 1: op = Ostoreb; break;
 			case 2: op = Ostoreh; break;
 			case 4:
-			case 8: op = store[*c->cls]; break;
+			case 8:
+			case 16: op = store[*c->cls]; break;
 			default: die("unreachable");
 			}
 			emit(op, 0, R, i->arg[0], r);
@@ -886,18 +954,24 @@ arm64_abi(Fn *fn)
 			continue;
 		curi = &insb[NIns];
 		selret(b, fn);
-		for (i=&b->ins[b->nins]; i!=b->ins;)
+		for (i=&b->ins[b->nins]; i!=b->ins;) {
 			switch ((--i)->op) {
 			default:
 				emiti(*i);
 				break;
-			case Ocall:
+			case Oresult:
+				break;
+			case Ocall: {
+				Ins *ie;
+				for (ie=i+1; ie<&b->ins[b->nins] && ie->op==Oresult; ie++)
+					;
 				for (i0=i; i0>b->ins; i0--)
 					if (!isarg((i0-1)->op))
 						break;
-				selcall(fn, i0, i, &il);
+				selcall(fn, i0, i, ie, &il);
 				i = i0;
 				break;
+			}
 			case Ovastart:
 				if (T.windows)
 					win_selvastart(fn, p, i->arg[0]);
@@ -916,6 +990,7 @@ arm64_abi(Fn *fn)
 			case Oargc:
 				die("unreachable");
 			}
+		}
 		if (b == fn->start)
 			for (; il; il=il->link)
 				emiti(il->i);

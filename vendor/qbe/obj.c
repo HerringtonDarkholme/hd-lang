@@ -15,9 +15,11 @@ struct Buf {
 /* a place in a function where the length depends on the layout; the
  * bytes between two of them do not */
 struct Frag {
-	enum { FJmp, FJcc, FAlign, FLbl, FCold } type;
+	enum { FJmp, FJcc, FCbz, FTbz, FAlign, FLbl, FCold } type;
 	uchar cc;
-	uchar far; /* the jump takes a 32-bit offset */
+	uchar far; /* the jump takes a longer form */
+	uchar reg; /* for FCbz / FTbz: arm64 reg 0..30 */
+	uchar aux; /* FCbz: bit0=wide, bit1=nz; FTbz: bit0..5=bit, bit7=nz */
 	uint blk;
 	uint pos;  /* in code */
 	uint adr;  /* in the function, or Apart | in its cold part */
@@ -255,6 +257,18 @@ codejcc(int cc, uint blk)
 }
 
 void
+codecbz(int wide, int nz, int reg, uint blk)
+{
+	addfrag((Frag){.type = FCbz, .reg = reg, .aux = (wide ? 1 : 0) | (nz ? 2 : 0), .blk = blk});
+}
+
+void
+codetbz(int nz, int reg, uint bit, uint blk)
+{
+	addfrag((Frag){.type = FTbz, .reg = reg, .aux = (uchar)(bit | (nz ? 0x80 : 0)), .blk = blk});
+}
+
+void
 codelbl(uint blk)
 {
 	addfrag((Frag){.type = FLbl, .blk = blk});
@@ -267,13 +281,17 @@ codealign()
 	addfrag((Frag){.type = FAlign});
 }
 
-/* the last four bytes are those of the address of jump table n */
+/* the last 4 bytes (amd64) or 8 bytes (arm64: adrp+add) are those of the
+ * address of jump table n */
 void
 codejtbl(uint n)
 {
 	fix = grow(fix, &capfix, nfix+1, sizeof *fix);
-	fix[nfix++] = (Fix){.pos = code.n - 4, .jt = n};
+	fix[nfix++] = (Fix){.pos = code.n - (T.arm64 ? 8 : 4), .jt = n};
 }
+
+static uchar *
+put32(uchar *p, int32_t d);
 
 static uchar *
 nops(uchar *p, uint n)
@@ -291,6 +309,12 @@ nops(uchar *p, uint n)
 	};
 	uint k;
 
+	if (T.arm64) {
+		assert((n & 3) == 0);
+		for (; n; n -= 4)
+			p = put32(p, (int32_t)0xd503201fu); /* nop */
+		return p;
+	}
 	for (; n; n-=k, p+=k) {
 		k = n > 11 ? 11 : n;
 		if (k <= 8)
@@ -307,6 +331,20 @@ nops(uchar *p, uint n)
 static uint
 fraglen(Frag *f, uint a)
 {
+	if (T.arm64) {
+		switch (f->type) {
+		case FJmp:
+			return 4;
+		case FJcc:
+		case FCbz:
+		case FTbz:
+			return f->far ? 8 : 4;
+		case FAlign:
+			return -a & 15;
+		default:
+			return 0;
+		}
+	}
 	switch (f->type) {
 	case FJmp:
 		return f->far ? 5 : 2;
@@ -349,14 +387,31 @@ relax(uint len[2])
 			a += fraglen(f, a);
 		}
 		chg = 0;
-		for (f=frag; f<fe; f++)
-			if ((f->type == FJmp || f->type == FJcc) && !f->far) {
+		for (f=frag; f<fe; f++) {
+			if (f->far)
+				continue;
+			if (T.arm64) {
+				if (f->type != FJcc && f->type != FCbz && f->type != FTbz)
+					continue;
+				if ((adr[f->blk] ^ f->adr) & Apart) {
+					f->far = 1;
+					chg = 1;
+					continue;
+				}
+				d = (int64_t)(adr[f->blk] & ~Apart) - (int64_t)(f->adr & ~Apart);
+				int64_t lim = f->type == FTbz ? (1LL << 15) : (1LL << 20);
+				if (pass >= MaxPass || d < -lim || d >= lim) {
+					f->far = 1;
+					chg = 1;
+				}
+			} else if (f->type == FJmp || f->type == FJcc) {
 				d = (int64_t)adr[f->blk] - (f->adr + 2);
 				if (pass >= MaxPass || d != (int8_t)d) {
 					f->far = 1;
 					chg = 1;
 				}
 			}
+		}
 		if (!chg)
 			break;
 	}
@@ -467,7 +522,12 @@ objfnend(Fn *fn)
 		}
 		for (; x<fix+nfix && x->pos<pos+n; x++) {
 			a = (p - p0) + (x->pos - pos);
-			if (s == QBE_COLD)
+			if (T.arm64) {
+				addrel(s, off + a, QBE_AARCH64_ADRP21, part[0],
+					(int64_t)at[x->jt]);
+				addrel(s, off + a + 4, QBE_AARCH64_ADD12, part[0],
+					(int64_t)at[x->jt]);
+			} else if (s == QBE_COLD)
 				addrel(s, off + a, QBE_PC32, part[0],
 					(int64_t)at[x->jt] - 4);
 			else
@@ -492,6 +552,65 @@ objfnend(Fn *fn)
 			s = QBE_COLD;
 			break;
 		default:
+			if (T.arm64) {
+				int cross = ((adr[f->blk] ^ f->adr) & Apart) != 0;
+				if (f->type == FJmp) {
+					if (cross) {
+						addrel(s, off + (p - p0), QBE_AARCH64_CALL26,
+							part[s == QBE_TEXT],
+							(int64_t)(adr[f->blk] & ~Apart));
+						p = put32(p, (int32_t)0x14000000u);
+					} else {
+						d = (int32_t)((adr[f->blk] & ~Apart) - (f->adr & ~Apart));
+						p = put32(p, (int32_t)(0x14000000u | (((uint32_t)d >> 2) & 0x3ffffffu)));
+					}
+					break;
+				}
+				if (!f->far) {
+					d = (int32_t)((adr[f->blk] & ~Apart) - (f->adr & ~Apart));
+					uint32_t w;
+					if (f->type == FJcc)
+						w = 0x54000000u | ((((uint32_t)d >> 2) & 0x7ffffu) << 5) | f->cc;
+					else if (f->type == FCbz)
+						w = ((uint32_t)(f->aux & 1) << 31) | 0x34000000u
+							| ((uint32_t)((f->aux >> 1) & 1) << 24)
+							| ((((uint32_t)d >> 2) & 0x7ffffu) << 5) | f->reg;
+					else {
+						uint bit = f->aux & 63;
+						uint nz = (f->aux >> 7) & 1;
+						w = ((bit >> 5) << 31) | 0x36000000u | (nz << 24)
+							| ((bit & 31) << 19)
+							| ((((uint32_t)d >> 2) & 0x3fffu) << 5) | f->reg;
+					}
+					p = put32(p, (int32_t)w);
+					break;
+				}
+				/* Far branch: inverted short skip over +8, then unconditional b */
+				uint32_t skip;
+				if (f->type == FJcc)
+					skip = 0x54000000u | (2u << 5) | (f->cc ^ 1u);
+				else if (f->type == FCbz)
+					skip = ((uint32_t)(f->aux & 1) << 31) | 0x34000000u
+						| ((uint32_t)(((f->aux >> 1) & 1) ^ 1) << 24)
+						| (2u << 5) | f->reg;
+				else {
+					uint bit = f->aux & 63;
+					uint nz = ((f->aux >> 7) & 1) ^ 1;
+					skip = ((bit >> 5) << 31) | 0x36000000u | (nz << 24)
+						| ((bit & 31) << 19) | (2u << 5) | f->reg;
+				}
+				p = put32(p, (int32_t)skip);
+				if (cross) {
+					addrel(s, off + (p - p0), QBE_AARCH64_CALL26,
+						part[s == QBE_TEXT],
+						(int64_t)(adr[f->blk] & ~Apart));
+					p = put32(p, (int32_t)0x14000000u);
+				} else {
+					d = (int32_t)((adr[f->blk] & ~Apart) - ((f->adr & ~Apart) + 4));
+					p = put32(p, (int32_t)(0x14000000u | (((uint32_t)d >> 2) & 0x3ffffffu)));
+				}
+				break;
+			}
 			d = adr[f->blk] - (f->adr + fraglen(f, 0));
 			if (!f->far) {
 				*p++ = f->type == FJmp ? 0xeb : 0x70 | f->cc;
@@ -524,7 +643,7 @@ objfnend(Fn *fn)
 	for (b=fn->start; b; b=b->link)
 		if (b->jmp.type == Jjtbl && at[b->jt] >= p - p0) {
 			for (; p<p0+at[b->jt]; p++)
-				*p = 0xcc;
+				*p = T.arm64 ? 0 : 0xcc;
 			for (n=0; n<b->njtbl; n++) {
 				a = adr[b->jtbl[n]->id];
 				d = a - at[b->jt];

@@ -135,17 +135,43 @@ fixarg(Ref *pr, int k, int phi, Fn *fn)
 		if (KBASE(k) == 0 && phi)
 			return;
 		r1 = newtmp("isel", k, fn);
-		if (KBASE(k) == 0 || arm64_fpimm(c, k)) {
+		if (k == Kv) {
+			if (c->type == CVec
+			&& ((c->bits.i == 0 && c->hi == 0)
+			 || (c->bits.i == -1 && c->hi == -1))) {
+				emit(Ocopy, Kv, r1, r0, R);
+			} else {
+				assert(c->type == CVec);
+				n = stashvec(c->bits.i, c->hi);
+				vgrow(&fn->con, ++fn->ncon);
+				c = &fn->con[fn->ncon-1];
+				*c = (Con){.type = CAddr};
+				if (objmode) {
+					c->sym = (Sym){.type = SPool, .id = n};
+				} else {
+					sprintf(buf, "\"%sfp%d\"", T.asloc, n);
+					c->sym.id = intern(buf);
+					setalign(c->sym.id, 16u);
+				}
+				r2 = newtmp("isel", Kl, fn);
+				emit(Oload, Kv, r1, r2, R);
+				emit(Ocopy, Kl, r2, CON(c-fn->con), R);
+			}
+		} else if (KBASE(k) == 0 || arm64_fpimm(c, k)) {
 			emit(Ocopy, k, r1, r0, R);
 		} else {
 			n = stashbits(c->bits.i, KWIDE(k) ? 8 : 4);
 			vgrow(&fn->con, ++fn->ncon);
 			c = &fn->con[fn->ncon-1];
-			sprintf(buf, "\"%sfp%d\"", T.asloc, n);
 			*c = (Con){.type = CAddr};
-			c->sym.id = intern(buf);
-			/* stashbits only reuses slots at least this wide. */
-			setalign(c->sym.id, KWIDE(k) ? 8u : 4u);
+			if (objmode) {
+				c->sym = (Sym){.type = SPool, .id = n};
+			} else {
+				sprintf(buf, "\"%sfp%d\"", T.asloc, n);
+				c->sym.id = intern(buf);
+				/* stashbits only reuses slots at least this wide. */
+				setalign(c->sym.id, KWIDE(k) ? 8u : 4u);
+			}
 			r2 = newtmp("isel", Kl, fn);
 			emit(Oload, k, r1, r2, R);
 			emit(Ocopy, Kl, r2, CON(c-fn->con), R);
@@ -427,10 +453,10 @@ seladdr(Ref *pr, int sz, Blk *b, Ins *cur, Fn *fn, int *dead_xblk)
 	/* Mode A: unsigned scaled displacement, or a negative signed imm9. */
 	base = R;
 	c = 0;
-	if ((iskltmp(a0, fn) || req(a0, TMP(SP))) && rtype(a1) == RCon) {
+	if ((iskltmp(a0, fn) || req(a0, TMP(SP)) || req(a0, TMP(R28))) && rtype(a1) == RCon) {
 		base = a0;
 		c = &fn->con[a1.val];
-	} else if (def->op == Oadd && (iskltmp(a1, fn) || req(a1, TMP(SP))) && rtype(a0) == RCon) {
+	} else if (def->op == Oadd && (iskltmp(a1, fn) || req(a1, TMP(SP)) || req(a1, TMP(R28))) && rtype(a0) == RCon) {
 		base = a1;
 		c = &fn->con[a0.val];
 	}
@@ -473,7 +499,11 @@ seladdr(Ref *pr, int sz, Blk *b, Ins *cur, Fn *fn, int *dead_xblk)
 	}
 
 	/* Mode B: [base, idx, lsl #shift] or [base, idx] */
-	if (def->op != Oadd || !iskltmp(a0, fn) || !iskltmp(a1, fn))
+	if (def->op != Oadd
+	|| (!iskltmp(a0, fn) && !req(a0, TMP(R28)))
+	|| (!iskltmp(a1, fn) && !req(a1, TMP(R28))))
+		return 0;
+	if (req(a0, TMP(R28)) && req(a1, TMP(R28)))
 		return 0;
 
 	for (side = 0; side < 2; side++) {
@@ -523,6 +553,60 @@ seladdr(Ref *pr, int sz, Blk *b, Ins *cur, Fn *fn, int *dead_xblk)
 		dropdef(ext, b, fn, dead_xblk);
 	*pr = MEM(fn->nmem - 1);
 	return 1;
+}
+
+static void
+selatom(Ins *nw, Ins i, Fn *fn)
+{
+	int k, n;
+	Ref r, e;
+	Ins *i1;
+
+	n = (i.op - Oatload8) % 4;
+	if (INRANGE(i.op, Oatload8, Oatload64)) {
+		emiti(i);
+		fixarg(&curi->arg[0], Kl, 0, fn);
+		return;
+	}
+	if (INRANGE(i.op, Oatstore8, Oatstore64)) {
+		k = n == 3 ? Kl : Kw;
+		emiti(i);
+		i1 = curi;
+		fixarg(&i1->arg[0], k, 0, fn);
+		fixarg(&i1->arg[1], Kl, 0, fn);
+		return;
+	}
+	k = i.cls;
+	r = newtmp("isel", k, fn);
+	if (!req(i.to, R))
+		emit(Ocopy, k, i.to, r, R);
+	/* Keep R0 (old) and R1 (scratch/new) live across the LL/SC loop so
+	 * neither val/new nor addr can alias R0, R1, or IP1 (status). */
+	emit(Ocopy, k, r, TMP(R0), R);
+	emit(Ocopy, Kl, R, TMP(R1), R);
+	if (nw) {
+		emit(Oxcas8 + n, k, R, nw->arg[0], i.arg[1]);
+		i1 = curi;
+		fixarg(&i1->arg[0], k, 0, fn);
+		fixarg(&i1->arg[1], Kl, 0, fn);
+		emit(Ocopy, Kl, TMP(R1), CON_Z, R);
+		if (n == 0 || n == 1 || (n == 2 && k == Kl)) {
+			e = newtmp("isel", k, fn);
+			emit(Ocopy, k, TMP(R0), e, R);
+			emit(n == 0 ? Oextub : n == 1 ? Oextuh : Oextuw, k, e, i.arg[0], R);
+			fixarg(&curi->arg[0], Kw, 0, fn);
+		} else {
+			emit(Ocopy, k, TMP(R0), i.arg[0], R);
+			fixarg(&curi->arg[0], k, 0, fn);
+		}
+	} else {
+		emit(i.op, k, R, i.arg[0], i.arg[1]);
+		i1 = curi;
+		fixarg(&i1->arg[0], k, 0, fn);
+		fixarg(&i1->arg[1], Kl, 0, fn);
+		emit(Ocopy, Kl, TMP(R1), CON_Z, R);
+		emit(Ocopy, Kl, TMP(R0), CON_Z, R);
+	}
 }
 
 static void
@@ -624,6 +708,18 @@ sel(Ins i, Blk *b, Ins *cur, Fn *fn, int *dead_xblk)
 				c = &fn->con[i.arg[1].val];
 				if (c->type == CBits) {
 					n = c->bits.i & (KWIDE(i.cls) ? 63 : 31);
+					i.arg[1] = getcon(n, fn);
+					fix1 = 0;
+				}
+			}
+			break;
+		case Orotl:
+			if (rtype(i.arg[1]) == RCon) {
+				c = &fn->con[i.arg[1].val];
+				if (c->type == CBits) {
+					int m = KWIDE(i.cls) ? 63 : 31;
+					n = (-c->bits.i) & m;
+					i.op = Orotr;
 					i.arg[1] = getcon(n, fn);
 					fix1 = 0;
 				}
@@ -1170,6 +1266,12 @@ arm64_isel(Fn *fn)
 			assert(i->op != Osel0);
 			if (i->op == Osel1)
 				i = selsel(fn, b, i, &dead_xblk);
+			else if (INRANGE(i->op, Oatcas8, Oatcas64)) {
+				assert(i > b->ins && (i-1)->op == Oatnew);
+				selatom(i-1, *i, fn);
+				i--;
+			} else if (isatom(i->op))
+				selatom(0, *i, fn);
 			else
 				sel(*i, b, i, fn, &dead_xblk);
 		}
@@ -1328,7 +1430,7 @@ arm64_hoist_consts(Fn *fn)
 			if (fn->tmp[i->to.val].slot != -1 || fn->tmp[i->to.val].ndef != 1)
 				continue;
 			c = &fn->con[i->arg[0].val];
-			/* Hoist read-only FP constant-pool loads: Ocopy addr, CAddr(".LfpN") + Oload dst, addr */
+			/* Hoist read-only FP/vector constant-pool loads: Ocopy addr, CAddr(SPool/".LfpN") + Oload dst, addr */
 			if (pass == 0 && is_int && i->cls == Kl && c->type == CAddr && c->bits.i == 0
 			&& k + 1 < b->nins && b->ins[k + 1].op == Oload
 			&& KBASE(b->ins[k + 1].cls) == 1
@@ -1337,10 +1439,15 @@ arm64_hoist_consts(Fn *fn)
 			&& fn->tmp[i->to.val].nuse == 1
 			&& fn->tmp[b->ins[k + 1].to.val].slot == -1
 			&& fn->tmp[b->ins[k + 1].to.val].ndef == 1) {
-				char *sname = str(c->sym.id);
-				size_t alen = strlen(T.asloc);
-				if (sname[0] == '"' && strncmp(sname + 1, T.asloc, alen) == 0
-				&& strncmp(sname + 1 + alen, "fp", 2) == 0) {
+				int is_pool = (c->sym.type == SPool);
+				if (!is_pool && !objmode) {
+					char *sname = str(c->sym.id);
+					size_t alen = strlen(T.asloc);
+					is_pool = (sname[0] == '"'
+						&& strncmp(sname + 1, T.asloc, alen) == 0
+						&& strncmp(sname + 1 + alen, "fp", 2) == 0);
+				}
+				if (is_pool) {
 					d = 0;
 					bestloop = (uint)b->loop;
 					for (p = b->idom; p; p = p->idom) {
