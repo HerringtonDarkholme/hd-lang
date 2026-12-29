@@ -37,10 +37,10 @@ use hd_base::{DefId, Hash128, NotImplemented, Stage, StageResult, WasmTarget};
 
 use super::Env;
 use super::opt_answers::Question;
+use super::own::Node;
 use super::own::deep::tables_of;
 use super::own::nodes::Facts;
 use super::own::reads::Reads;
-use super::own::{Expanded, Node};
 use super::selfhost::{self, Front};
 
 /// What a job asks for (`pkg.program.job`).
@@ -56,7 +56,7 @@ const SITES: u8 = 9;
 pub(super) const LAYOUTS: u8 = 12;
 const FINGERPRINTS: u8 = 15;
 const DEEP: u8 = 16;
-pub(super) const NAMES: u8 = 17;
+pub(super) const REACH: u8 = 18;
 
 /// The instances of one run, each kept between jobs with what it was told.
 /// One is taken per running job, so there are as many as threads that
@@ -186,26 +186,6 @@ fn plain<T>(what: &str, made: Result<Made<T>, String>) -> StageResult<T> {
 }
 
 impl Env<'_> {
-    /// Instance `node`'s body before the ownership passes, folded and
-    /// inlined in the order `pkg.opt.stage` gives, and its hash: the fold is
-    /// a function of the bodies it reads, whose hashes go into it, and of the
-    /// pipeline, whose hash every code key carries. With it, what the walk
-    /// reads of the result. The stage finds what the instance starts from
-    /// (`pkg.program.start`); `None` for one with no body.
-    ///
-    /// # Errors
-    /// A pass refused the body, or the stage failed: each is a compiler bug.
-    pub(super) fn fold_and_inline(&self, node: Node) -> StageResult<Option<Expanded>> {
-        let made =
-            self.instance_job(node, false, |r, told| self.run.told_body(node.def, r, told))?;
-        Ok(made.map(|(body, hash, facts, reads)| Expanded {
-            body,
-            hash,
-            facts,
-            reads,
-        }))
-    }
-
     /// Instance `node`'s job: with `alone`, its body goes through the
     /// ownership passes in the same one, as a dev build's do, which read
     /// nothing of its callees'. `read` reads what the job made; its hash,
@@ -372,22 +352,33 @@ impl Env<'_> {
             .map_err(|why| self.failed(body.item, &why))
     }
 
-    fn run_job<T>(
+    /// Runs `write`/`read` on a body worker with custom `answer` interception,
+    /// enforcing the non-reentrant `RUNNING` guard.
+    pub(super) fn run_with<T>(
         &self,
         write: impl FnOnce(&mut Message<'_>),
+        answer: &mut Answer<'_>,
         read: impl FnOnce(&mut Reader<'_>, &mut Told, Reads) -> Option<T>,
     ) -> Result<Made<T>, String> {
         if RUNNING.get() {
             return Err("an answer to the stage started another job".to_owned());
         }
         RUNNING.set(true);
-        let made = self.talk(
+        let made = self.talk(write, answer, read);
+        RUNNING.set(false);
+        made
+    }
+
+    fn run_job<T>(
+        &self,
+        write: impl FnOnce(&mut Message<'_>),
+        read: impl FnOnce(&mut Reader<'_>, &mut Told, Reads) -> Option<T>,
+    ) -> Result<Made<T>, String> {
+        self.run_with(
             write,
             &mut |asked, told| self.stated_answer(asked, told),
             read,
-        );
-        RUNNING.set(false);
-        made
+        )
     }
 
     /// Runs the job `write` writes, whose questions `answer` answers, and

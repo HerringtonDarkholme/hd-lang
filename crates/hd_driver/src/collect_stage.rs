@@ -442,9 +442,9 @@ impl Env<'_> {
             }
             "c_inlined" => {
                 match self.inlined_instance(self.run.learn_node(r, w.told)?) {
-                    Ok(expanded) => {
-                        if let Some(expanded) = opt(expanded, w) {
-                            w.body(self.run, &expanded.body);
+                    Ok(body) => {
+                        if let Some(body) = opt(body, w) {
+                            w.body(self.run, &body);
                         }
                     }
                     Err(error) => Self::give_error(error, given, w),

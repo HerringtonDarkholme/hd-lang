@@ -155,10 +155,9 @@ impl Env<'_> {
         if self.run.summaries.is_some() {
             return;
         }
-        let mut named = named.unwrap_or_default();
-        self.probe_round(&named);
-        named.retain(|&node| self.name(node).key.is_none());
-        self.own_together(&named);
+        let named = named.unwrap_or_default();
+        let (_, unkeyed) = self.probe_batch(&named, 1);
+        self.own_together(&unkeyed);
     }
 
     /// Notes, for `Collect` to fail with, that `kept` is not the program that

@@ -55,12 +55,17 @@ pub struct Source:
 
 ## The next one of a job, or `.None` for an item with none.
 pub fn read_source(r: &mut Reader) -> Source?:
+    read_source_entry(r)._0
+
+## [`read_source`] alongside whether the item is a program entry root.
+pub fn read_source_entry(r: &mut Reader) -> (Source?, bool):
     flags := r.u8()
+    entry := flags & ENTRY != 0
     if flags & HAS == 0:
-        return .None
+        return (.None, entry)
     hash := r.hash()
     let bytes: Hash128? = if flags & WHOLE_BYTES != 0: .Some(r.hash()) else: .None
-    .Some(Source { flags, hash, bytes })
+    (.Some(Source { flags, hash, bytes }), entry)
 
 ## What keys hold of a build's settings.
 @derive(Clone)

@@ -33,7 +33,6 @@ use super::{CacheSection, Env, LazyBody, ProgramTables, Run, lock};
 pub(super) mod deep;
 pub(super) mod entries;
 pub(super) mod kept;
-pub(super) mod names;
 pub(super) mod nodes;
 pub(crate) mod reads;
 pub(crate) mod recorded;
@@ -67,16 +66,6 @@ pub(super) enum Form {
     Stored(CacheSection),
 }
 
-/// What inlining makes of an instance: its body, with a hash that covers all
-/// it read, and what the walk reads of it.
-pub(super) struct Expanded {
-    pub(super) body: Body,
-    pub(super) hash: Hash128,
-    pub(super) facts: Facts,
-    /// What inlining it read.
-    pub(super) reads: Reads,
-}
-
 /// The `own` view's line for the summary of `node`, an item's own body, in
 /// `all`, as the stage wrote it (`pkg.program.job`): empty for a body the
 /// passes did not own.
@@ -108,18 +97,13 @@ impl Env<'_> {
         }
     }
 
-    /// Instance `node`'s body before the passes: an item's own body, or a
-    /// generic item's at its type arguments (`pkg.mono.instance.instantiate`: its
-    /// types substituted, its bound calls chosen as impl or builtin
-    /// calls); then folded and inlined
-    /// ([`Env::fold_and_inline`]). A non-generic item's own body is its
-    /// one instance's. Dev and release run these stages in one order.
-    ///
-    /// # Errors
-    /// [`Env::fold_and_inline`]'s.
-    pub(super) fn inlined_instance(&self, node: Node) -> StageResult<Option<Expanded>> {
+    /// Instance `node`'s body before the passes (`pkg.program.start`), folded
+    /// and inlined.
+    pub(super) fn inlined_instance(&self, node: Node) -> StageResult<Option<Body>> {
         let _span = super::phase("collect: inline");
-        self.fold_and_inline(node)
+        let made =
+            self.instance_job(node, false, |r, told| self.run.told_body(node.def, r, told))?;
+        Ok(made.map(|(body, ..)| body))
     }
 
     /// Generic instance `node`'s body after the passes
@@ -132,7 +116,7 @@ impl Env<'_> {
             // past the limit too, and are asked for alone. It is not kept, as
             // each entry would hold its types whole, a level deeper than the
             // last one's.
-            self.make_alone(node, None);
+            self.make_alone(node);
             known()
         });
         let owned = owned.transpose()?.flatten();
@@ -365,44 +349,58 @@ impl Run<'_> {
         }
     }
 
-    /// Verifies `body`, taken from the store, in a build that verifies one:
-    /// `Collect` fails with what the verifier finds first.
-    fn verify_taken(&self, p: &ProgramTables, kept: &KeptBody) {
+    /// Checks whether a stored body taken from the store must be verified,
+    /// running the Rust metadata hook when armed and returning `true` when the
+    /// stage should run `verify_owned` on it.
+    pub(super) fn needs_stored_verify(&self, p: &ProgramTables, kept: &KeptBody) -> bool {
         #[cfg(feature = "testing")]
         let armed = test_hooks::verifies_stored(self);
         #[cfg(not(feature = "testing"))]
         let armed = false;
         if !armed && !self.verifies_cache_hits() && !self.verifies_own() {
-            return;
+            return false;
         }
         let Some(body) = self.kept_body(p, kept) else {
-            return;
+            return false;
         };
         #[cfg(feature = "testing")]
         if armed {
             test_hooks::check_stored(self, p, body);
         }
-        // A verifying build holds a stored body to the verifier its cold
-        // build passed, so a store or wire fault fails it as a cold one
-        // would (#2861).
         let verifies =
             self.verifies_cache_hits() || (self.verifies_own() && !self.is_std_def(body.item));
         if !armed && !verifies {
+            return false;
+        }
+        lock(&self.counters).stored_verified += 1;
+        true
+    }
+
+    /// Verifies `body`, taken from the store, in a build that verifies one:
+    /// `Collect` fails with what the verifier finds first.
+    fn verify_taken(&self, p: &ProgramTables, kept: &KeptBody) {
+        if !self.needs_stored_verify(p, kept) {
             return;
         }
+        let Some(body) = self.kept_body(p, kept) else {
+            return;
+        };
         let found = match self.with_env(p, |env| env.verify_elaborated(body)) {
             Ok(found) => found,
             Err(e) => Some(e.what),
         };
         if let Some(found) = found {
             let path = self.paths.path(body.item);
-            lock(&p.bodies.own_error).get_or_insert(format!("`{path}`: {found}"));
+            p.note_own_error(format!("`{path}`: {found}"));
         }
-        lock(&self.counters).stored_verified += 1;
     }
 }
 
 impl ProgramTables {
+    /// Notes an ownership/cache verification error for `Collect` to fail with.
+    pub(super) fn note_own_error(&self, text: String) {
+        lock(&self.bodies.own_error).get_or_insert(text);
+    }
     /// Keeps what the scans of node `n`'s owned form ask for, for the
     /// collection of this build; none where only the scan itself can say.
     pub(super) fn keep_scans(&self, n: Node, scans: &[u8]) {

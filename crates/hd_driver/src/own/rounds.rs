@@ -2,19 +2,24 @@
 //! each round on the task's threads. The stage names a body by its
 //! instance, and decides which bodies a round takes.
 //!
-//! The job reads no row of an instance, so its questions have none, and
-//! no answer of it is kept.
+//! Each reach/probe round dispatches chunks directly to `REACH` jobs in the
+//! optimizer stage (`pkg.program.job.Stage.reach`), which compute store keys,
+//! probe `EntryKind::Owned` in one batched `o_get` call, and inline/own misses
+//! in the same warm stage instance.
+
+use std::cell::RefCell;
 
 use hd_base::wire::{Reader, Writer};
-use hd_base::{Hash128, HashSet, NotImplemented, Stage, StageResult};
+use hd_base::{Hash128, HashSet, NotImplemented, StableHasher, Stage, StageResult};
 
 use super::super::opt_answers::{Question, opt};
-use super::super::opt_stage::{Made, WALK};
+use super::super::opt_stage::{Made, Message, REACH, WALK};
 use super::super::{Env, lock};
+use super::entries::ReachHit;
 use super::nodes::write_names;
 use super::reads::Kind;
 use super::recorded::Fact;
-use super::{Expanded, Facts, Form, Inlined, Node, Owned, Reads};
+use super::{Facts, Form, Inlined, Node, Owned, Reads};
 
 /// What a round finds of a body, as `pkg.program.walk` reads it.
 const ELSEWHERE: u8 = 0;
@@ -22,9 +27,25 @@ const STORED: u8 = 1;
 const MADE: u8 = 2;
 const OWNED: u8 = 3;
 
-/// The fewest bodies a walk probes on the task's threads. A probe is a
-/// store read and a body decode, about 10 µs; a map's round trip through
-/// the pool costs about one probe, so the rounds take fewer in order.
+/// Modes of a `REACH` job (`pkg.program.job`).
+const REACH_DEV: u8 = 0;
+const REACH_PROBE: u8 = 1;
+const REACH_RELEASE: u8 = 2;
+
+/// Per-node outcomes written by `Stage.reach`.
+const R_ELSEWHERE: u8 = 0;
+const R_HIT: u8 = 1;
+const R_HIT_AUDITED: u8 = 2;
+const R_PROBE_MISS: u8 = 3;
+const R_MADE_DEV: u8 = 4;
+const R_MADE_RELEASE: u8 = 5;
+const R_STALE: u8 = 6;
+const R_BODILESS: u8 = 7;
+
+/// The most instances one `REACH` chunk takes.
+const AT_ONCE: usize = 256;
+
+/// The fewest bodies a walk probes on the task's threads.
 const PROBE_BATCH: usize = 4;
 
 /// What a round finds of a body.
@@ -32,9 +53,11 @@ pub(super) enum Reached {
     Elsewhere,
     /// Taken from the store.
     Stored(Facts),
-    Made(Form, Hash128, Facts),
+    Made(Form, Hash128, Facts, Option<Hash128>),
     /// Made and owned, in a dev build.
     Owned(Facts),
+    /// Missed in `REACH_PROBE`; `true` when the node has no store key.
+    ProbeMiss(bool),
 }
 
 /// A component to own: its members, whether they are recursive, the key of its
@@ -44,7 +67,6 @@ type Component = std::sync::Mutex<Option<(Vec<Node>, bool, Option<Hash128>, Inli
 impl Env<'_> {
     /// Owns the bodies `roots` and all they reach (`pkg.program.walk`).
     pub(super) fn own_walk(&self, roots: &[Node]) -> StageResult<()> {
-        // The bodies made and not owned yet.
         let mut made = Inlined::default();
         let mut words = Writer::default();
         words.u8(WALK);
@@ -55,9 +77,7 @@ impl Env<'_> {
             |w| w.bytes.extend(words.bytes),
             &mut |asked, _| {
                 let mut w = Writer::default();
-                // Nothing that it read is kept.
                 w.blob(&[]);
-                // An empty answer does not read, which fails the job.
                 (self.work_round(asked, &mut made, &mut w)).map_or_default(|()| w.bytes)
             },
             |_, _, _| Some(()),
@@ -78,7 +98,7 @@ impl Env<'_> {
         match asked.kind {
             "w_reach" => self.reach_round(&nodes, made, w),
             "w_probe" => {
-                let found = self.probe_round(&nodes);
+                let (found, _) = self.probe_batch(&nodes, PROBE_BATCH);
                 w.len_of(&found);
                 for facts in &found {
                     facts.tell(w);
@@ -112,27 +132,20 @@ impl Env<'_> {
     fn reach_round(&self, nodes: &[Node], bodies: &mut Inlined, w: &mut Writer) {
         let (run, p) = (self.run, self.p);
         let whole = run.summaries.is_some();
-        run.name_all(p, nodes, whole);
-        let found = if let &[n] = nodes {
-            if !whole {
-                lock(&run.counters).owned_serial_probes += 1;
-            }
-            vec![self.reach(n)]
-        } else {
-            crate::sched::par_map(nodes, |&n| run.with_env(p, |env| env.reach(n)))
-        };
+        if !whole && nodes.len() == 1 {
+            lock(&run.counters).owned_serial_probes += 1;
+        }
+        let kind = if whole { REACH_RELEASE } else { REACH_DEV };
+        let found = self.reach_nodes(nodes, kind);
         if !whole {
-            // What this walk takes itself is not probed for a later one.
             let mut probed = lock(&p.probed);
             probed.extend(nodes);
-            let owned = found.iter().filter_map(|f| match f {
-                Reached::Owned(facts) => Some(facts),
-                _ => None,
-            });
             let mut made = 0;
-            for facts in owned {
-                probed.extend(facts.near());
-                made += 1;
+            for f in &found {
+                if let Reached::Owned(facts) = f {
+                    probed.extend(facts.near());
+                    made += 1;
+                }
             }
             if nodes.len() > 1 {
                 lock(&run.counters).batched_inlines += made;
@@ -140,7 +153,7 @@ impl Env<'_> {
         }
         for (&n, found) in nodes.iter().zip(found) {
             match found {
-                Reached::Elsewhere => {
+                Reached::Elsewhere | Reached::ProbeMiss(_) => {
                     w.u8(ELSEWHERE);
                     if whole {
                         self.write_memory(n, w, &mut Reads::default());
@@ -150,11 +163,10 @@ impl Env<'_> {
                     w.u8(STORED);
                     facts.tell(w);
                 }
-                Reached::Made(form, hash, facts) => {
+                Reached::Made(form, hash, facts, own_key) => {
                     w.u8(MADE);
                     facts.tell(w);
-                    // What the key of its component's entry holds of it.
-                    if let Some(key) = opt(self.name(n).key, w) {
+                    if let Some(key) = opt(own_key, w) {
                         w.hash(key);
                     }
                     w.hash(hash);
@@ -164,6 +176,176 @@ impl Env<'_> {
                     w.u8(OWNED);
                     facts.tell(w);
                 }
+            }
+        }
+    }
+
+    /// Runs `REACH` in parallel chunks over unowned entries of `nodes`.
+    fn reach_nodes(&self, nodes: &[Node], mode: u8) -> Vec<Reached> {
+        let (run, p) = (self.run, self.p);
+        let mut out: Vec<Option<Reached>> = (0..nodes.len()).map(|_| None).collect();
+        let mut todo: Vec<(usize, Node)> = Vec::new();
+        for (i, &n) in nodes.iter().enumerate() {
+            if run.is_owned(p, n) {
+                out[i] = Some(Reached::Elsewhere);
+            } else {
+                todo.push((i, n));
+            }
+        }
+        if todo.is_empty() {
+            return out.into_iter().flatten().collect();
+        }
+        let width = crate::sched::map_width();
+        let cap = if mode == REACH_PROBE {
+            todo.len().div_ceil(width).clamp(1, AT_ONCE)
+        } else {
+            todo.len().div_ceil(2 * width).clamp(1, AT_ONCE)
+        };
+        let chunks: Vec<&[(usize, Node)]> = todo.chunks(cap).collect();
+        let work = |chunk: &&[(usize, Node)]| {
+            let ns: Vec<Node> = chunk.iter().map(|&(_, n)| n).collect();
+            run.with_env(p, |env| env.reach_chunk(&ns, mode))
+        };
+        let results: Vec<Vec<Reached>> = if let [chunk] = &chunks[..] {
+            vec![work(chunk)]
+        } else {
+            crate::sched::par_map(&chunks, work)
+        };
+        for (chunk, res) in chunks.into_iter().zip(results) {
+            for (&(i, _), r) in chunk.iter().zip(res) {
+                out[i] = Some(r);
+            }
+        }
+        out.into_iter().map(Option::unwrap).collect()
+    }
+
+    /// Runs one `REACH` job over `chunk`.
+    fn reach_chunk(&self, chunk: &[Node], kind: u8) -> Vec<Reached> {
+        let (run, p) = (self.run, self.p);
+        let hits: RefCell<Vec<Option<ReachHit>>> =
+            RefCell::new((0..chunk.len()).map(|_| None).collect());
+        let write = |w: &mut Message<'_>| {
+            w.u8(REACH);
+            w.u8(kind);
+            w.u8(u8::from(run.package != "std"));
+            if run.package != "std" {
+                let mut shared = StableHasher::new("stored-toolchain-v1");
+                shared.hash(run.toolchain);
+                shared.hash(run.gates.key);
+                w.hash(shared.finish());
+            }
+            w.nodes(run, chunk);
+            for n in chunk {
+                self.write_source(n.def, w);
+            }
+        };
+        let mut answer = |asked: Question<'_>, told: &mut crate::tables::Told| {
+            if asked.kind != "o_get" {
+                return self.stated_answer(asked, told);
+            }
+            let mut r = Reader::new(asked.bytes);
+            let m = r.u8();
+            let count = r.count();
+            if count != chunk.len() || !r.ok() {
+                return Vec::new();
+            }
+            let mut w = Message::new(told);
+            let mut hits = hits.borrow_mut();
+            for (i, &n) in chunk.iter().enumerate() {
+                let key = (r.u8() != 0).then(|| r.hash());
+                hits[i] = self.o_get_one(m, n, key, &mut w);
+            }
+            if r.ok() { w.finish() } else { Vec::new() }
+        };
+        let read = |r: &mut Reader<'_>, told: &mut crate::tables::Told, _| {
+            let mut hits = hits.borrow_mut();
+            let mut res = Vec::with_capacity(chunk.len());
+            for (i, &n) in chunk.iter().enumerate() {
+                let outcome = r.u8();
+                let found = match outcome {
+                    R_ELSEWHERE => Reached::Elsewhere,
+                    R_BODILESS => {
+                        run.keep_bodiless(n);
+                        Reached::Elsewhere
+                    }
+                    R_PROBE_MISS => Reached::ProbeMiss(r.u8() != 0),
+                    R_STALE => {
+                        p.note_own_error(r.str().to_owned());
+                        match hits[i].take() {
+                            Some(ReachHit::Dev(facts)) => Reached::Stored(facts),
+                            Some(ReachHit::Rel(form, hash, facts)) => {
+                                Reached::Made(form, hash, facts, None)
+                            }
+                            None => Reached::Elsewhere,
+                        }
+                    }
+                    R_HIT => match hits[i].take()? {
+                        ReachHit::Dev(facts) => Reached::Stored(facts),
+                        ReachHit::Rel(form, hash, facts) => {
+                            let own_key = (r.u8() != 0).then(|| r.hash());
+                            Reached::Made(form, hash, facts, own_key)
+                        }
+                    },
+                    R_HIT_AUDITED => match hits[i].take()? {
+                        ReachHit::Dev(stored_facts) => {
+                            run.learn_deep(r, told)?;
+                            let again_facts = run.learn_facts(r, told)?;
+                            if run.write_facts(&again_facts) != run.write_facts(&stored_facts) {
+                                run.stale(p, "owned form", n);
+                            }
+                            Reached::Stored(stored_facts)
+                        }
+                        ReachHit::Rel(form, hash, facts) => {
+                            let own_key = (r.u8() != 0).then(|| r.hash());
+                            run.learn_deep(r, told)?;
+                            let _ = run.learn_facts(r, told)?;
+                            Reached::Made(form, hash, facts, own_key)
+                        }
+                    },
+                    R_MADE_DEV => {
+                        let own_key = (r.u8() != 0).then(|| r.hash());
+                        let reads = p.copies.reads(r.blob());
+                        let _hash = r.hash();
+                        let made = self.read_owned(n.def, r, told)?;
+                        let lifted: Vec<u32> = (0..r.count()).map(|_| r.u32()).collect();
+                        let facts = run.learn_facts(r, told)?;
+                        if !lifted.is_empty() && !run.host.render_tir.is_empty() {
+                            lock(&run.lifted).insert(n, lifted);
+                        }
+                        let ok = made.is_ok();
+                        let owned = self.finish_dev_made(n, own_key, reads, made, &facts);
+                        run.keep_owned(p, owned);
+                        if ok {
+                            Reached::Owned(facts)
+                        } else {
+                            Reached::Elsewhere
+                        }
+                    }
+                    R_MADE_RELEASE => {
+                        let own_key = (r.u8() != 0).then(|| r.hash());
+                        let inlined_key = (r.u8() != 0).then(|| r.hash());
+                        let reads = p.copies.reads(r.blob());
+                        let hash = r.hash();
+                        let body = run.told_body(n.def, r, told)?;
+                        let lifted: Vec<u32> = (0..r.count()).map(|_| r.u32()).collect();
+                        let facts = run.learn_facts(r, told)?;
+                        if !lifted.is_empty() && !run.host.render_tir.is_empty() {
+                            lock(&run.lifted).insert(n, lifted);
+                        }
+                        self.finish_release_made(n, inlined_key, reads, hash, &body, &facts);
+                        Reached::Made(Form::Body(Box::new(body)), hash, facts, own_key)
+                    }
+                    _ => return None,
+                };
+                res.push(found);
+            }
+            Some(res)
+        };
+        match self.run_with(write, &mut answer, read) {
+            Ok(Made::Done(res)) => res,
+            Ok(Made::Refused(why)) | Err(why) => {
+                p.note_own_error(format!("the `opt` stage failed while reaching: {why}"));
+                chunk.iter().map(|_| Reached::Elsewhere).collect()
             }
         }
     }
@@ -187,104 +369,65 @@ impl Env<'_> {
         }
     }
 
-    /// Makes node `n`'s inlined body, or takes it from the store: in a dev
-    /// build its owned form, while the bodies that was made from are
-    /// unchanged.
-    fn reach(&self, n: Node) -> Reached {
-        let run = self.run;
-        if run.is_owned(self.p, n) {
-            return Reached::Elsewhere;
-        }
-        let made = if run.summaries.is_some() {
-            // The inliner reads no summary the walk records, so a body is made
-            // when it is found.
-            self.inline_recorded(n)
-                .map(|made| made.map(|(form, hash, facts)| Reached::Made(form, hash, facts)))
-        } else if let Some(facts) = self.take_alone(n, true) {
-            return Reached::Stored(facts);
-        } else {
-            return self.make_alone(n, self.name(n).key);
-        };
-        self.reached(n, made)
-    }
-
-    /// Makes and owns node `n`'s body with no walk: in a dev build, kept at
-    /// `key`, or one that no walk reaches.
-    pub(super) fn make_alone(&self, n: Node, key: Option<Hash128>) -> Reached {
+    /// Makes and owns node `n`'s body with no walk (depth-limit fallback).
+    pub(super) fn make_alone(&self, n: Node) {
         let made = if self.run.summaries.is_some() {
             self.inlined_instance(n).map(|made| {
-                made.map(|Expanded { body, facts, .. }| {
+                made.map(|body| {
                     let body = Form::Body(Box::new(body));
-                    let owned = self.own_whole(&[n], false, None, Inlined::from_iter([(n, body)]));
-                    (owned, facts)
+                    self.own_whole(&[n], false, None, Inlined::from_iter([(n, body)]))
                 })
             })
         } else {
-            let made = self.own_alone(n, key);
-            made.map(|made| made.map(|(owned, facts)| (vec![owned], facts)))
+            self.instance_job(n, true, |r, told| self.read_owned(n.def, r, told))
+                .map(|made| {
+                    made.map(|(made, _, facts, reads)| {
+                        vec![self.finish_dev_made(n, None, reads, made, &facts)]
+                    })
+                })
         };
-        let made = made.map(|made| {
-            made.map(|(owned, facts)| {
+        match made {
+            Ok(Some(owned)) => {
                 for owned in owned {
                     self.run.keep_owned(self.p, owned);
                 }
-                Reached::Owned(facts)
-            })
-        });
-        self.reached(n, made)
-    }
-
-    /// Notes of node `n` that it has no body, or why it has none.
-    fn reached(&self, n: Node, made: StageResult<Option<Reached>>) -> Reached {
-        let run = self.run;
-        match made {
-            Ok(Some(made)) => made,
-            Ok(None) => {
-                run.keep_bodiless(n);
-                Reached::Elsewhere
             }
-            // Whoever asks for the body reports it.
-            Err(error) => {
-                run.keep_owned(
-                    self.p,
-                    Owned {
-                        node: n,
-                        made: Err(error),
-                    },
-                );
-                Reached::Elsewhere
-            }
+            Ok(None) => self.run.keep_bodiless(n),
+            Err(error) => self.run.keep_owned(
+                self.p,
+                Owned {
+                    node: n,
+                    made: Err(error),
+                },
+            ),
         }
     }
 
-    /// Probes the store for each of `nodes` that no walk has probed or
-    /// reached, and gives what those found there reach. A probe that finds
-    /// the stored owned form finishes that body's walk here; another waits
-    /// for the walk that reaches its body, which probes again.
-    ///
-    /// Collection asks for each body by its own call, and a body taken from
-    /// the store ends its walk at once, so without this it walked a stored
-    /// body's callees one after another (#2637): the probes are the walks'
-    /// serial cost, as a level of rustc's parallel query prefetch.
-    pub(crate) fn probe_round(&self, nodes: &[Node]) -> Vec<Facts> {
-        let (run, p) = (self.run, self.p);
+    /// Probes the store for each of `nodes` that no walk has probed or reached,
+    /// returning the `Facts` of hits and the unkeyed misses (for `recollect`).
+    pub(crate) fn probe_batch(&self, nodes: &[Node], min_batch: usize) -> (Vec<Facts>, Vec<Node>) {
         let fresh: Vec<Node> = {
-            let mut probed = lock(&p.probed);
+            let mut probed = lock(&self.p.probed);
             let mut named = HashSet::default();
             let fresh: Vec<Node> = (nodes.iter().copied())
                 .filter(|n| !probed.contains(n) && named.insert(*n))
                 .collect();
-            if fresh.len() < PROBE_BATCH {
-                return Vec::new();
+            if fresh.len() < min_batch {
+                return (Vec::new(), Vec::new());
             }
             probed.extend(&fresh);
             fresh
         };
-        run.name_all(p, &fresh, false);
-        let found = crate::sched::par_map(&fresh, |&n| {
-            let taken = |env: &Env<'_>| (!run.is_owned(p, n)).then(|| env.take_alone(n, false));
-            run.with_env(p, taken).flatten()
-        });
-        found.into_iter().flatten().collect()
+        let found = self.reach_nodes(&fresh, REACH_PROBE);
+        let mut facts = Vec::new();
+        let mut unkeyed = Vec::new();
+        for (n, r) in fresh.into_iter().zip(found) {
+            match r {
+                Reached::Stored(f) => facts.push(f),
+                Reached::ProbeMiss(true) => unkeyed.push(n),
+                _ => {}
+            }
+        }
+        (facts, unkeyed)
     }
 }

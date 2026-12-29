@@ -312,4 +312,28 @@ impl Env<'_> {
         self.write_def(init.unwrap_or(DefId::NONE), w);
         Some(())
     }
+
+    /// Where item `def`'s checked body is from (`pkg.program.stored.read_source_entry`):
+    /// a hash and flags (including `entry_root` even when bodiless).
+    pub(crate) fn write_source(&self, def: DefId, w: &mut Writer) {
+        let run = self.run;
+        let entry = self.entry_root(def);
+        let body = run.lazy_body(self.p, def);
+        let source = body.and_then(|b| Some((b.wire.as_ref()?, b.tir_hash()?)));
+        let Some(((module, entry_bytes, at), hash)) = source else {
+            w.u8(u8::from(entry) << 2);
+            return;
+        };
+        let package = usize::from(run.table.modules[*module].package);
+        let views = !run.host.render_tir.is_empty();
+        let std = package + 1 == run.table.packages.len();
+        let bits = [true, std, entry, run.fetched[package], views];
+        w.u8(u8::try_from(flags(&bits)).unwrap_or_default());
+        w.hash(hash);
+        if views {
+            let mut shown = hd_base::StableHasher::new("shown-body");
+            shown.bytes(entry_bytes.get(at.clone()).unwrap_or_default());
+            w.hash(shown.finish());
+        }
+    }
 }

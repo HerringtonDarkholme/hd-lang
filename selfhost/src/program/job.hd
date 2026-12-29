@@ -57,7 +57,7 @@ use pkg.program.env.Env
 use pkg.program.fact_folds.{Passes, folding}
 use pkg.program.made.{Code, chosen, code_of, list_starts}
 use pkg.program.start.start
-use pkg.program.stored.{Naming, Settings, inlined_key, naming, read_source}
+use pkg.program.stored.{Naming, Settings, inlined_key, naming, read_source_entry}
 use pkg.program.promoted.takes
 use pkg.program.passes.{Copies, Factories, Layouts, declared_facts}
 use pkg.program.settings.read_settings
@@ -85,7 +85,7 @@ use pkg.tir.builder.{TirBuilder, builder}
 use pkg.tir.root.root_places
 use pkg.tir.topo.topology
 use pkg.tir.tag.{LOAN_BEGIN, LOAN_CLOSE, CALL, READ, STORE}
-use pkg.tir.wire.{read_told_body, unwritable, write_body, write_sharing}
+use pkg.tir.wire.{read_told_body, tir_hash, unwritable, write_body, write_sharing}
 use pkg.program.items.HAS_ITEM
 use pkg.program.test_items.{declaring, section}
 use pkg.resolve.item.{CallAttrs, FnAttrs, FnSig, Generic, INLINE_ALWAYS, Item}
@@ -142,7 +142,57 @@ let SITES: u8 = 9
 let LAYOUTS: u8 = 12
 let FINGERPRINTS: u8 = 15
 let DEEP: u8 = 16
-let NAMES: u8 = 17
+let REACH: u8 = 18
+
+# Modes of a `REACH` job (`crates/hd_driver/src/own/rounds.rs`).
+let REACH_DEV: u8 = 0
+let REACH_PROBE: u8 = 1
+let REACH_RELEASE: u8 = 2
+
+# Per-node states returned by `o_get`.
+let O_MISS: u8 = 0
+let O_SKIP: u8 = 1
+let O_HIT: u8 = 2
+
+# Per-node outcomes written by `Stage.reach`.
+let R_ELSEWHERE: u8 = 0
+let R_HIT: u8 = 1
+let R_HIT_AUDITED: u8 = 2
+let R_PROBE_MISS: u8 = 3
+let R_MADE_DEV: u8 = 4
+let R_MADE_RELEASE: u8 = 5
+let R_STALE: u8 = 6
+let R_BODILESS: u8 = 7
+
+# Whether two encoded owned summaries agree, ignoring syntax nodes inside scans.
+fn summary_agrees(a: &List[u8], b: &List[u8]) -> bool:
+    let (mut ra, mut rb) = (reader(a.clone()), reader(b.clone()))
+    for _ in 0..5:
+        if ra.blob() != rb.blob():
+            return false
+    let (mut sa, mut sb) = (reader(ra.blob()), reader(rb.blob()))
+    while sa.ok() && !sa.at_end() && sb.ok() && !sb.at_end():
+        if sa.blob() != sb.blob():
+            return false
+        _ := sa.blob()
+        _ := sb.blob()
+    sa.at_end() && sb.at_end() && sa.ok() && sb.ok() && ra.ok() && rb.ok()
+
+fn write_opt_hash(key: Hash128?, out: &mut Writer) -> void:
+    match key:
+        .Some(k) =>
+            out.u8(1)
+            out.hash(k)
+        .None => out.u8(0)
+
+# Copies deep type rows from an in-memory buffer into `out` so the driver
+# stays synchronized with `deep.told`.
+fn copy_deep_rows(r: &mut Reader, out: &mut Writer) -> void:
+    n := r.count()
+    out.len(n)
+    for _ in 0..n:
+        out.hash(r.hash())
+        out.take_blob(r.blob())
 
 # The layouts of types, each asked about once.
 struct Sizing:
@@ -291,8 +341,8 @@ impl Stage:
             self.own(&mut r)
         else if kind == COLLECT:
             self.collected(&mut r)
-        else if kind == NAMES:
-            self.names(&mut r)
+        else if kind == REACH:
+            self.reach(&mut r)
         else if kind == WALK:
             self.walk(&mut r)
         else if kind == SITES:
@@ -349,61 +399,179 @@ impl Stage:
         folds.facts = declared_facts(&self.build)
         _ := self.build.take_notes()
 
-    # What each instance is stored under (`pkg.program.stored`): the settings
-    # of a body that the program says, whether every program shares std's, and
-    # what then keys those, whether the inlined bodies' keys are asked too, then
-    # the instances, and where the body of each is from
-    # (`pkg.program.stored.read_source`). The result has for each whether a
-    # build may store it, and then its key; and the same of its inlined body.
-    fn names(&self, r: &mut Reader) -> List[u8]:
-        program := r.hash()
+    # Batched reach/probe/inline/own for a chunk of instances: computes store
+    # keys (`pkg.program.stored`), probes the driver's Owned cache in one
+    # batched `o_get` question, verifies/audits hits in-process when armed, and
+    # inlines (and in dev owns) any misses in the same warm stage instance.
+    fn reach(&self, r: &mut Reader) -> List[u8]:
+        mode := r.u8()
         let shared: Hash128? = if r.u8() != 0: .Some(r.hash()) else: .None
-        settings := Settings { program, shared }
-        inlined := r.u8() != 0
+        settings := Settings { program: self.build.program, shared }
         build := &self.build
         let .Some(nodes) = build.named_nodes(r) else:
             return flagged(FAILED, "the job does not read")
-        sources := [for _ in &nodes => read_source(r)]
+        sources := [for _ in &nodes => read_source_entry(r)]
         if !r.ok():
             return flagged(FAILED, "the job does not read")
-        if inlined:
+        release := mode == REACH_RELEASE
+        if release:
             self.prepare()
             self.types.effects.keep_by(settings.clone(), self.naming)
         let mut naming = self.naming
-        let mut keys: List[Hash128?] = []
+        let mut own_keys: List[Hash128?] = []
         let mut keyed: List[(u32, u32)] = []
-        for ((def, args), source) in nodes.into_iter().zip(sources):
+        for ((def, args), (source, _)) in nodes.iter().zip(&sources):
             key := naming.key(build, &settings, def, args, &source)
-            if inlined && key.is_some():
+            if release && key.is_some():
                 keyed.push((def, args))
-            keys.push(key)
-        # One search for the calls below all of them.
+            own_keys.push(key)
         let mut below = self.types.effects.digests(&keyed).iter()
+        let mut lookup_keys: List[Hash128?] = []
+        for own in &own_keys:
+            lookup_keys.push(
+                match *own:
+                    .Some(key) if release =>
+                        # ruled out: each name with a key gave one of `keyed`.
+                        .Some(inlined_key(key, *below.next().unwrap()))
+                    other => other
+            )
+        unknown := build.take_declined()
+        if !unknown.is_empty():
+            return flagged(DECLINED, unknown)
+        let mut req = writer()
+        req.u8(mode)
+        req.len(lookup_keys.len())
+        for key in &lookup_keys:
+            write_opt_hash(*key, &mut req)
+        let mut asker = build.asker
+        let mut got = reader(asker.ask("o_get", &req.bytes))
         let mut out = writer()
         out.u8(MADE)
-        for own in keys:
-            let form: Hash128? = match own:
-                .Some(key) if inlined =>
-                    # ruled out: each name with a key gave one of `keyed`.
-                    .Some(inlined_key(key, *below.next().unwrap()))
-                _ => .None
-            for key in [own, form]:
-                match key:
-                    .Some(key) =>
-                        out.u8(1)
-                        out.hash(key)
-                    .None => out.u8(0)
-        unknown := build.take_declined()
-        if unknown.is_empty(): out.bytes else: flagged(DECLINED, unknown)
+        for i in 0..nodes.len():
+            let (def, args) = nodes[i]
+            entry := sources[i]._1
+            state := got.u8()
+            if !got.ok():
+                return flagged(FAILED, "the cache probe does not read")
+            if state == O_SKIP:
+                out.u8(R_ELSEWHERE)
+                continue
+            if state == O_HIT:
+                let verify_err: string? = if got.u8() != 0:
+                    self.prepare()
+                    let .Some(body) = build.read_body(&mut got) else:
+                        return flagged(FAILED, "a stored body to verify does not read")
+                    job := Job.of(build, body.item, entry)
+                    cx := box(owning(build, &self.types, job))
+                    finding("the stored form", &verify_owned(&body, cx, build.pool))
+                else:
+                    .None
+                needs_audit := got.u8() != 0
+                let (audit_hash, audit_summary) = if needs_audit:
+                    (got.hash(), if release: [] else: got.blob())
+                else:
+                    (ZERO, [])
+                match verify_err:
+                    .Some(why) =>
+                        out.u8(R_STALE)
+                        out.str("`${build.paths.display(def)}`: $why")
+                        continue
+                    .None => pass
+                if !needs_audit:
+                    out.u8(R_HIT)
+                    if release:
+                        write_opt_hash(own_keys[i], &mut out)
+                    continue
+                self.prepare()
+                let mut reads = build.reads
+                reads.begin()
+                let alone: bool? = if release: .None else: .Some(entry)
+                again := self.run_instance(def, args, alone)
+                reads.forget()
+                if again[0] == DECLINED:
+                    return again
+                if release:
+                    let mut ok = again[0] == MADE && again.len() > 1
+                    let mut ar = reader(again)
+                    _ := ar.u8()
+                    let mut deep_buf = writer()
+                    let mut again_facts: List[u8] = []
+                    if ok:
+                        ok = ar.hash() == audit_hash
+                        copy_deep_rows(&mut ar, &mut deep_buf)
+                        ar.skip_blob()
+                        for _ in 0..ar.count():
+                            _ := ar.u32()
+                        again_facts = ar.rest()
+                        ok = ok && ar.ok()
+                    if ok:
+                        out.u8(R_HIT_AUDITED)
+                        write_opt_hash(own_keys[i], &mut out)
+                        out.raw(&deep_buf.bytes)
+                        out.raw(&again_facts)
+                    else:
+                        out.u8(R_STALE)
+                        out.str(
+                            "the stored inlined form of `${build.paths.display(def)}` differs from making it again: a read it made is not in its record",
+                        )
+                else:
+                    let mut ok = again[0] == MADE && again.len() > 1
+                    let mut ar = reader(again)
+                    _ := ar.u8()
+                    let mut deep_buf = writer()
+                    let mut again_facts: List[u8] = []
+                    if ok:
+                        _ := ar.hash()
+                        ok = ar.u8() == DONE
+                    if ok:
+                        copy_deep_rows(&mut ar, &mut deep_buf)
+                        body_bytes := ar.blob()
+                        summary_bytes := ar.blob()
+                        for _ in 0..ar.count():
+                            _ := ar.u32()
+                        again_facts = ar.rest()
+                        ok = (
+                            ar.ok()
+                            && tir_hash(&body_bytes) == audit_hash
+                            && summary_agrees(&summary_bytes, &audit_summary)
+                        )
+                    if ok:
+                        out.u8(R_HIT_AUDITED)
+                        out.raw(&deep_buf.bytes)
+                        out.raw(&again_facts)
+                    else:
+                        out.u8(R_STALE)
+                        out.str(
+                            "the stored owned form of `${build.paths.display(def)}` differs from making it again: a read it made is not in its record",
+                        )
+                continue
+            if mode == REACH_PROBE:
+                out.u8(R_PROBE_MISS)
+                out.u8(if own_keys[i].is_none(): 1 else: 0)
+                continue
+            self.prepare()
+            let mut reads = build.reads
+            reads.begin()
+            let alone: bool? = if release: .None else: .Some(entry)
+            made := self.run_instance(def, args, alone)
+            frame := reads.end()
+            if made[0] != MADE:
+                return made
+            if made.len() == 1:
+                out.u8(R_BODILESS)
+                continue
+            out.u8(if release: R_MADE_RELEASE else: R_MADE_DEV)
+            write_opt_hash(own_keys[i], &mut out)
+            if release:
+                write_opt_hash(lookup_keys[i], &mut out)
+            build.write_reads(&reads.notes_of(frame), &mut out)
+            out.raw(&made.slice(1, made.len()))
+        _ := build.take_notes()
+        out.bytes
 
     # An instance's body before its ownership passes: the instance, and a byte, 1
     # where the job owns the body too, and
-    # then whether its item is an entry. The stage finds what it starts from
-    # (`pkg.program.start`), and keeps an item's body for the item's other
-    # instances. The result is empty for an instance with no body. After the
-    # result's body come the generic local functions it is the code
-    # of, and what the walk of the inlined bodies reads of it
-    # (`Effects.tell_walk`).
+    # then whether its item is an entry.
     fn instance(&self, r: &mut Reader) -> List[u8]:
         named := self.build.named_nodes(r)
         let .Some((def, args)) = named.and_then(fn(nodes): nodes.first()) else:
@@ -412,6 +580,11 @@ impl Stage:
         if !r.ok():
             return flagged(FAILED, "the job does not read")
         self.prepare()
+        self.run_instance(def, args, alone)
+
+    # Runs folds/inlining (and ownership passes when `alone` is `.Some(entry)`)
+    # for one instance, after `prepare`.
+    fn run_instance(&self, def: u32, args: u32, alone: bool?) -> List[u8]:
         generic := args != EMPTY_LIST
         let .Some(from) = start(&self.build, def, args) else:
             unknown := self.build.take_declined()
