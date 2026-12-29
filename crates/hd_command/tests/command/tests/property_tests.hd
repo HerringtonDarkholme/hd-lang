@@ -6,6 +6,7 @@
 ## with `Debug`, saves the shrunk choice stream and replays it on the next run;
 ## `it_prop_with` takes its generator and `cases`.
 use pkg.{Place, checkout, exits, manifest, place, program, std_lines}
+use pkg.session.engines
 use std.fs.{FsRead, FsWrite, read_text}
 use std.testing.TestRunner
 
@@ -163,3 +164,22 @@ it("keeps the category of a message that imitates a report"):
         + "{\"kind\":\"summary\",\"errors\":0,\"warnings\":0,\"passed\":1,\"failed\":2,\"ignored\":0,\"status\":1}\n",
         ran.stderr,
     )
+
+# `std-testing.prop.failure-input`: a property whose body runs past
+# `--time-limit` still prints its failing input on both engines, whether it
+# failed on the first case or after earlier cases passed in the same instance.
+it("reports the failing input when a property hits the time limit"):
+    shop := shop!(program!("property_tests/time_limit_reports_input.hd"))
+    for engine in engines():
+        for name in ["ends for a small number", "ends after a passing case"]:
+            ran := shop.hd!(["test", "--engine", engine, "--time-limit", "300ms", "--filter", name])
+            exits(&ran, 1)
+            assert(ran.stdout.contains("panic: time-limit:"), "$engine ($name): ${ran.stdout}")
+            let mut found: i32? = .None
+            for line in ran.stdout.lines():
+                match line.trim().strip_prefix("input: "):
+                    .Some(text) => found = text.parse::[i32]().ok()
+                    .None => pass
+            match found:
+                .Some(n) => assert(n >= 100, "$engine ($name): input $n < 100\n${ran.stdout}")
+                .None => panic("$engine ($name): expected integer input >= 100\n${ran.stdout}")
