@@ -34,7 +34,7 @@ impl Run<'_> {
             }
             let module = self.item_module(def)?;
             let unit = self.table.modules[module.idx()].unit;
-            Some(self.iface_of(unit)?.stored())
+            Some(&*self.held(unit)?.sections[0])
         };
         for (path, bytes) in bodies {
             // A checked body names no deep type by hash, so no rows come first.

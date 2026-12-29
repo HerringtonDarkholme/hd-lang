@@ -2,9 +2,9 @@
 //! holds, and what a REPL session keeps of its inputs.
 
 use super::{
-    Arc, CacheSection, CheckOut, EntryKind, Found, Goal, Hash128, HeldIface, InputEntries, Items,
-    ModuleId, Mutex, NotImplemented, OnceLock, ReplInputs, Run, Stage, UnitId, UnitJob, Writer,
-    lock, rows, selfhost, skims, u32_of, unit_stage,
+    Arc, CacheSection, CheckOut, EntryKind, Found, Goal, Hash128, HeldIface, InputEntries,
+    ModuleId, Mutex, NotImplemented, ReplInputs, Run, Stage, UnitId, UnitJob, Writer, lock, rows,
+    selfhost, skims, u32_of, unit_stage,
 };
 use crate::unit_stage::UnitGoal;
 
@@ -219,22 +219,6 @@ impl Run<'_> {
         self.iface.get(f.idx())?.get()?.as_ref()
     }
 
-    /// The interface of unit `f`, which the first ask decodes: its
-    /// index alone, as only hd reads its records (#213).
-    pub(crate) fn iface_of(&self, f: UnitId) -> Option<&Arc<Items>> {
-        let held = self.held(f)?;
-        let read = || {
-            let path = &self.table.units[f.idx()].path;
-            let read = read_iface(&self.paths, held);
-            if read.is_none() {
-                let bug = selfhost::resolve_bug(path, "its interface entry does not read");
-                self.stage::<()>(Stage::UnitIface, Err(bug));
-            }
-            read.map(Arc::new)
-        };
-        held.made.get_or_init(read).as_ref()
-    }
-
     /// Reads unit `fi` from the session when it is an earlier REPL
     /// input's ([`Session::inputs`]): its interface, its header findings,
     /// its init order (one module, so no cycle) and its module's check,
@@ -255,11 +239,7 @@ impl Run<'_> {
         if iface.loose {
             lock(&self.loose).push(u32_of(fi));
         }
-        // This run's names, not those of the run that built it.
-        let _ = self.iface[fi].set(Some(HeldIface {
-            made: OnceLock::new(),
-            ..iface.clone()
-        }));
+        let _ = self.iface[fi].set(Some(iface.clone()));
         self.found(Found::Unit, fi, uses, true);
         let m = self.table.units[fi].modules[0].idx();
         self.hold_entry(m, Arc::clone(check), None);
@@ -330,7 +310,7 @@ impl Run<'_> {
         let mut out = Vec::new();
         for (m, module) in self.table.modules.iter().enumerate() {
             let parses = self.clean[m].get() != Some(&false);
-            if module.package != 0 || !parses || self.iface_of(module.unit).is_none() {
+            if module.package != 0 || !parses || self.held(module.unit).is_none() {
                 continue;
             }
             let fi = module.unit.idx();
@@ -354,14 +334,4 @@ fn units_from(units: &Mutex<Vec<u32>>, key: &str) -> Vec<u8> {
     let mut w = Writer::default();
     units[from..].iter().for_each(|u| w.u32(*u));
     w.bytes
-}
-
-/// The declarations of the interface `held`, with their documentation.
-fn read_iface(paths: &crate::paths::PathTable, held: &HeldIface) -> Option<Items> {
-    let [blob, _, _, _, _, _, docs, _] = &held.sections[..] else {
-        return None;
-    };
-    let mut items = Items::read(paths, Arc::clone(&blob.bytes), blob.range.clone())?;
-    items.attach_docs(docs)?;
-    Some(items)
 }
