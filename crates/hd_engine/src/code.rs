@@ -53,12 +53,12 @@ pub(crate) struct Place {
 }
 
 /// Where the return address of some code is.
-pub(crate) enum Return {
+pub(crate) enum Return<'a> {
     /// As many bytes above the stack pointer.
     Framed(u32),
-    /// At the stack pointer, but for the instructions from here on that make
-    /// a frame.
-    Unframed(*const u8),
+    /// At the stack pointer, but for what the first of these instructions, all
+    /// that ran since there was no frame, have made of one.
+    Unframed(&'a [u8]),
 }
 
 /// Some bytes, of the module itself or of the mapping of its image.
@@ -628,16 +628,21 @@ impl Inner {
 
     /// Where the return address of the code at `pc` is, which may be of a
     /// function, an import or an entry.
-    pub fn returns(&self, pc: usize) -> Option<Return> {
+    pub fn returns(&self, pc: usize) -> Option<Return<'_>> {
         let offset = u32::try_from(pc.checked_sub(self.address(0) as usize)?).ok()?;
         let after = self.frames.partition_point(|frame| frame.offset <= offset);
         let frame = self.frames[..after].last()?;
         let loc = self.locs[..self.locs.partition_point(|loc| loc.offset <= offset)].last();
-        Some(match loc.filter(|loc| loc.offset >= frame.offset) {
-            Some(loc) if loc.wasm & FRAMED != 0 => Return::Framed(frame.size),
-            Some(loc) => Return::Unframed(self.address(loc.offset as usize)),
-            None => Return::Unframed(self.address(frame.offset as usize)),
-        })
+        let loc = loc.filter(|loc| loc.offset >= frame.offset);
+        if loc.is_some_and(|loc| loc.wasm & FRAMED != 0) {
+            return Some(Return::Framed(frame.size));
+        }
+        let from = loc.map_or(frame.offset, |loc| loc.offset);
+        // SAFETY: the code is mapped to read as long as `self`, and `offset` is
+        // in it: a frame is of code, and `pc` of the same.
+        Some(Return::Unframed(unsafe {
+            std::slice::from_raw_parts(self.address(from as usize), (offset - from) as usize)
+        }))
     }
 
     /// For a location in a body that is instead of a call: the function, where

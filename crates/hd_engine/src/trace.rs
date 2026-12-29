@@ -161,24 +161,21 @@ fn returned(stack: &Stack, place: usize) -> Option<At> {
 fn caller(stack: &Stack, at: At, module: &Module) -> Option<At> {
     let mut code = match module.0.returns(at.pc)? {
         Return::Framed(size) => return returned(stack, at.stack + size as usize),
-        Return::Unframed(from) => from,
+        Return::Unframed(code) => code,
     };
     // The stack may have ended while the function saved its registers: what
     // it has done of `push register` and `sub rsp, n` counts.
     let mut size = 0;
-    while (code as usize) < at.pc {
-        // SAFETY: code is mapped to read, and constants follow it.
-        let next = unsafe { std::slice::from_raw_parts(code, 7) };
-        let (length, more) = match *next {
-            [0x53 | 0x55, ..] => (1, 8),
-            [0x41, 0x54..=0x57, ..] => (2, 8),
-            [0x48, 0x83, 0xEC, n, ..] => (4, usize::from(n)),
-            [0x48, 0x81, 0xEC, a, b, c, d] => (7, u32::from_le_bytes([a, b, c, d]) as usize),
+    loop {
+        (code, size) = match *code {
+            [0x53 | 0x55, ref rest @ ..] => (rest, size + 8),
+            [0x41, 0x54..=0x57, ref rest @ ..] => (rest, size + 8),
+            [0x48, 0x83, 0xEC, n, ref rest @ ..] => (rest, size + usize::from(n)),
+            [0x48, 0x81, 0xEC, a, b, c, d, ref rest @ ..] => {
+                (rest, size + u32::from_le_bytes([a, b, c, d]) as usize)
+            }
             _ => break,
         };
-        // SAFETY: as above.
-        code = unsafe { code.add(length) };
-        size += more;
     }
     returned(stack, at.stack + size)
 }
