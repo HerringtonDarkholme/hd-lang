@@ -3,6 +3,8 @@
 
 use std::path::Path;
 
+use hd_base::SliceSort as _;
+
 /// Runs `hd test` in `tests/command`. The tests share the images and std's
 /// entries that the Rust tests share ([`crate::shared`]). `HD_COMMAND_TESTS`
 /// names the files to run, without their `.hd`; unset, all of them run.
@@ -87,7 +89,7 @@ fn part(whole: &Path) -> Option<hd_testkit::Scratch> {
             })
             .collect(),
     };
-    files.sort();
+    files.sort_stable();
     if let Some(shard) = shard {
         let parts = shard.split_once('/').map(|(k, n)| (k.parse(), n.parse()));
         let Some((Ok(k), Ok(n))) = parts else {
