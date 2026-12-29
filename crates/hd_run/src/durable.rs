@@ -383,8 +383,9 @@ impl Pipe {
         let reply = self.ask_timed(op::REPAIRS, |_| {}, probe)?;
         let (replaying, out) = read_exact(&reply, |r| {
             let (replaying, handle_end) = (r.u8() == 1, r.u32());
-            let mut plans = Vec::with_capacity(r.count());
-            for _ in 0..plans.capacity() {
+            let count = r.count();
+            let mut plans = Vec::with_capacity(count);
+            for _ in 0..count {
                 plans.push(match r.u8() {
                     tag::REPAIR_RESEND => (
                         Some((r.str().to_owned(), r.str().to_owned())),
@@ -492,5 +493,81 @@ mod tests {
         assert!(read_exact(&[0, 1], |r| Ok(r.u8())).is_err());
         assert!(unknown_tag("before", 99).to_string().contains("99"));
         assert!(guard.ask_op(255, |_| {}, &mut NoHost).is_err());
+    }
+
+    #[test]
+    fn opcodes_and_tags_match_selfhost_jobs_hd() {
+        let mut hd_consts = std::collections::BTreeMap::new();
+        for line in include_str!("../../../selfhost/src/durable/jobs.hd").lines() {
+            let trimmed = line.trim();
+            let rest = trimmed
+                .strip_prefix("pub let ")
+                .or_else(|| trimmed.strip_prefix("let "));
+            if let Some(rest) = rest
+                && let Some((name, val)) = rest.split_once(": u8 = ")
+            {
+                let value: u8 = val.trim().parse().expect("u8 constant");
+                assert!(
+                    hd_consts.insert(name.to_owned(), value).is_none(),
+                    "duplicate hd constant {name}"
+                );
+            }
+        }
+        let rust_consts: &[(&str, u8)] = &[
+            ("OP_START", op::START),
+            ("OP_RESUME", op::RESUME),
+            ("OP_REPAIRS", op::REPAIRS),
+            ("OP_SITE", op::SITE),
+            ("OP_BEFORE", op::BEFORE),
+            ("OP_AFTER", op::AFTER),
+            ("OP_PANICKED", op::PANICKED),
+            ("OP_WAKE", op::WAKE),
+            ("OP_CANCELLED", op::CANCELLED),
+            ("OP_END", op::END),
+            ("OP_WAITED", op::WAITED),
+            ("OP_ENDED_EARLY", op::ENDED_EARLY),
+            ("OP_STEP", op::STEP),
+            ("OP_ROWS", op::ROWS),
+            ("OP_SESSION_START", op::SESSION_START),
+            ("OP_SESSION_FLUSH", op::SESSION_FLUSH),
+            ("OP_SESSION_JOIN", op::SESSION_JOIN),
+            ("OP_SESSION_LOAD", op::SESSION_LOAD),
+            ("OP_SESSION_REPLAY_START", op::SESSION_REPLAY_START),
+            ("OP_SESSION_REPLAY_CALL", op::SESSION_REPLAY_CALL),
+            ("OP_SESSION_REPLAY_FINISH", op::SESSION_REPLAY_FINISH),
+            ("OP_SESSION_REPLAY_BLOCK", op::SESSION_REPLAY_BLOCK),
+            ("OP_SESSION_REPLAY_ABORT", op::SESSION_REPLAY_ABORT),
+            ("OP_SESSION_REPLAY_WAKE", op::SESSION_REPLAY_WAKE),
+            ("OP_SESSION_REPLAY_END", op::SESSION_REPLAY_END),
+            ("OP_SESSION_DECODE", op::SESSION_DECODE),
+            ("REFUSAL_OK", tag::REFUSAL_OK),
+            ("REFUSAL_MISSING", tag::REFUSAL_MISSING),
+            ("REFUSAL_BECAUSE", tag::REFUSAL_BECAUSE),
+            ("PART_CALL", tag::PART_CALL),
+            ("PART_START", tag::PART_START),
+            ("PART_FINISH", tag::PART_FINISH),
+            ("PART_ABORT", tag::PART_ABORT),
+            ("PART_WAIT", tag::PART_WAIT),
+            ("PART_RELEASE", tag::PART_RELEASE),
+            ("BEFORE_PASS", tag::BEFORE_PASS),
+            ("BEFORE_DISPATCH", tag::BEFORE_DISPATCH),
+            ("BEFORE_SERVE", tag::BEFORE_SERVE),
+            ("BEFORE_REFUSE", tag::BEFORE_REFUSE),
+            ("BEFORE_RESEND", tag::BEFORE_RESEND),
+            ("BEFORE_DIVERGED", tag::BEFORE_DIVERGED),
+            ("BEFORE_PANICKED", tag::BEFORE_PANICKED),
+            ("REPAIR_RESEND", tag::REPAIR_RESEND),
+            ("REPAIR_SETTLED", tag::REPAIR_SETTLED),
+            ("WAITED_WAKE", tag::WAITED_WAKE),
+            ("WAITED_CANCEL", tag::WAITED_CANCEL),
+            ("WAITED_DIVERGED", tag::WAITED_DIVERGED),
+            ("END_EXIT", tag::END_EXIT),
+            ("END_PANIC", tag::END_PANIC),
+        ];
+        let expected: std::collections::BTreeMap<String, u8> = rust_consts
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), *v))
+            .collect();
+        assert_eq!(hd_consts, expected);
     }
 }

@@ -41,6 +41,15 @@ use pkg.durable.rows.{End, Event, FORMAT, Names, Panic, Scope}
 use pkg.durable.runs.{Config, Refused, journal_of, open, parse_id, publish}
 use pkg.durable.session.{
     Event as SessionEvent,
+    KIND_ABORT,
+    KIND_BLOCK,
+    KIND_CALL,
+    KIND_CANCEL,
+    KIND_END,
+    KIND_FINISH,
+    KIND_HEADER,
+    KIND_INPUT,
+    KIND_WAKE,
     Request as SessionRequest,
     Session,
     decode_rows,
@@ -53,6 +62,59 @@ use pkg.durable.session.{
 use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.host_abi.table.RUNTIME_ABI_REVISION
 use pkg.types.wire.{Reader, Writer, reader, writer}
+
+# Named job opcodes shared with `crates/hd_run/src/durable.rs` (`op::*`).
+let OP_START: u8 = 1
+let OP_RESUME: u8 = 5
+let OP_REPAIRS: u8 = 7
+let OP_SITE: u8 = 8
+let OP_BEFORE: u8 = 9
+let OP_AFTER: u8 = 10
+let OP_PANICKED: u8 = 11
+let OP_WAKE: u8 = 12
+let OP_CANCELLED: u8 = 13
+let OP_END: u8 = 14
+let OP_WAITED: u8 = 15
+let OP_ENDED_EARLY: u8 = 16
+let OP_STEP: u8 = 17
+let OP_ROWS: u8 = 18
+let OP_SESSION_START: u8 = 19
+let OP_SESSION_FLUSH: u8 = 20
+let OP_SESSION_JOIN: u8 = 21
+let OP_SESSION_LOAD: u8 = 22
+let OP_SESSION_REPLAY_START: u8 = 23
+let OP_SESSION_REPLAY_CALL: u8 = 24
+let OP_SESSION_REPLAY_FINISH: u8 = 25
+let OP_SESSION_REPLAY_BLOCK: u8 = 26
+let OP_SESSION_REPLAY_ABORT: u8 = 27
+let OP_SESSION_REPLAY_WAKE: u8 = 28
+let OP_SESSION_REPLAY_END: u8 = 29
+let OP_SESSION_DECODE: u8 = 30
+
+# Named wire tags shared with `crates/hd_run/src/durable.rs` (`tag::*`).
+let REFUSAL_OK: u8 = 0
+let REFUSAL_MISSING: u8 = 1
+let REFUSAL_BECAUSE: u8 = 2
+let PART_CALL: u8 = 0
+let PART_START: u8 = 1
+let PART_FINISH: u8 = 2
+let PART_ABORT: u8 = 3
+let PART_WAIT: u8 = 4
+let PART_RELEASE: u8 = 5
+let BEFORE_PASS: u8 = 0
+let BEFORE_DISPATCH: u8 = 1
+let BEFORE_SERVE: u8 = 2
+let BEFORE_REFUSE: u8 = 3
+let BEFORE_RESEND: u8 = 4
+let BEFORE_DIVERGED: u8 = 5
+let BEFORE_PANICKED: u8 = 6
+let REPAIR_RESEND: u8 = 0
+let REPAIR_SETTLED: u8 = 1
+let WAITED_WAKE: u8 = 0
+let WAITED_CANCEL: u8 = 1
+let WAITED_DIVERGED: u8 = 2
+let END_EXIT: u8 = 0
+let END_PANIC: u8 = 1
 
 ## The state between the jobs of one instance.
 pub struct Jobs:
@@ -72,12 +134,14 @@ fn read_scope(r: &mut Reader) -> Scope:
     Scope { step, attempt: r.u32() }
 
 fn read_part(r: &mut Reader) -> Part:
-    match r.u8():
-        0 => .Call
-        1 => .Start
-        2 => .Finish(r.u32())
-        3 => .Abort(r.u32())
-        4 => .Wait
+    part := r.u8()
+    match part:
+        _ if part == PART_CALL => .Call
+        _ if part == PART_START => .Start
+        _ if part == PART_FINISH => .Finish(r.u32())
+        _ if part == PART_ABORT => .Abort(r.u32())
+        _ if part == PART_WAIT => .Wait
+        _ if part == PART_RELEASE => .Release
         _ => .Release
 
 fn read_call(r: &mut Reader) -> Call:
@@ -170,9 +234,9 @@ fn put_handles(w: &mut Writer, handles: &List[u32]) -> void:
 
 fn put_refusal(w: &mut Writer, why: Refused) -> void:
     match why:
-        .Missing => w.u8(1)
+        .Missing => w.u8(REFUSAL_MISSING)
         _ =>
-            w.u8(2)
+            w.u8(REFUSAL_BECAUSE)
             w.str(why.why())
 
 # The start and the process tell runs apart; a clash fails to publish, and never
@@ -192,37 +256,37 @@ fn read_run(r: &mut Reader) -> Result[(string, Hash128), string]:
 
 fn put_before(w: &mut Writer, before: Before) -> void:
     match before:
-        .Pass => w.u8(0)
+        .Pass => w.u8(BEFORE_PASS)
         .Dispatch(op) =>
-            w.u8(1)
+            w.u8(BEFORE_DISPATCH)
             w.u64(op)
         .Serve(reply) =>
-            w.u8(2)
+            w.u8(BEFORE_SERVE)
             w.append(reply)
         .Refuse(why) =>
-            w.u8(3)
+            w.u8(BEFORE_REFUSE)
             w.str(why)
         .Resend(op, request) =>
-            w.u8(4)
+            w.u8(BEFORE_RESEND)
             w.u64(op)
             w.append(request)
         .Diverged(why) =>
-            w.u8(5)
+            w.u8(BEFORE_DIVERGED)
             w.str(why)
         .Panicked(why) =>
-            w.u8(6)
+            w.u8(BEFORE_PANICKED)
             put_panic(w, &why)
 
 fn put_repair(w: &mut Writer, repair: &Repair) -> void:
     match repair:
         .Resend(names, handle, woken) =>
-            w.u8(0)
+            w.u8(REPAIR_RESEND)
             w.str(names.module)
             w.str(names.name)
             w.u32(handle)
             put_flag(w, woken)
         .Settled(handle, woken) =>
-            w.u8(1)
+            w.u8(REPAIR_SETTLED)
             w.u32(handle)
             put_flag(w, woken)
 
@@ -294,13 +358,14 @@ impl Jobs:
         let mut w = writer()
         kind := r.u8()
         match kind:
-            1 => self.start(&mut r, &mut w)
-            5 => self.resume(&mut r, &mut w)?
-            18 =>
+            _ if kind == OP_START => self.start(&mut r, &mut w)
+            _ if kind == OP_RESUME => self.resume(&mut r, &mut w)?
+            _ if kind == OP_ROWS =>
                 let (root, id) = read_run(&mut r)?
                 rows := journal_of(self.host, root, id).map_err(fn(why): why.why())?
                 put_rows(&mut w, rows)?
-            _ if kind >= 19 && kind <= 30 => session_job(&mut self.session, kind, &mut r, &mut w)?
+            _ if kind >= OP_SESSION_START && kind <= OP_SESSION_DECODE =>
+                session_job(&mut self.session, kind, &mut r, &mut w)?
             _ =>
                 let .Some(engine) = self.engine.as_mut() else:
                     return .Err("a durable job needs a run")
@@ -318,7 +383,7 @@ impl Jobs:
         id := id_of(now.wall, process, config.cwd)
         match publish(self.host, root, id, program, &config, &now):
             .Ok(engine) =>
-                w.u8(0)
+                w.u8(REFUSAL_OK)
                 w.str(id.hex())
                 self.engine = .Some(engine)
             .Err(why) => put_refusal(w, why)
@@ -346,7 +411,7 @@ impl Jobs:
             return .Ok(())
         match run.go_on(providers, &now):
             .Ok(engine) =>
-                w.u8(0)
+                w.u8(REFUSAL_OK)
                 put_flag(w, engine.replaying())
                 self.engine = .Some(engine)
             .Err(why) => put_refusal(w, why)
@@ -360,7 +425,7 @@ fn engine_job(
     w: &mut Writer,
 ) -> Result[void, string]:
     match kind:
-        7 =>
+        _ if kind == OP_REPAIRS =>
             now := read_now(r)
             repairs := engine.repairs(&now, host)?
             put_flag(w, engine.replaying())
@@ -372,49 +437,55 @@ fn engine_job(
             for (kind, handle) in &repairs.lost:
                 w.str(kind)
                 w.u64(handle)
-        8 =>
+        _ if kind == OP_SITE =>
             in_step := r.u8() == 1
             module := r.str()
             let (site, passes) = engine.site(Names { module, name: r.str() }, !in_step)
             w.u32(site)
             put_flag(w, passes)
-        9 =>
+        _ if kind == OP_BEFORE =>
             now := read_now(r)
             call := read_call(r)
             before := engine.before(&call, r.rest(), &now, host)?
             put_flag(w, engine.replaying())
             put_before(w, before)
-        10 =>
+        _ if kind == OP_AFTER =>
             call := read_call(r)
             op := r.u64()
             engine.after(&call, op, r.rest())?
-        11 =>
+        _ if kind == OP_PANICKED =>
             op := r.u64()
             engine.panicked(op, read_panic(r))?
-        12 =>
+        _ if kind == OP_WAKE =>
             scope := read_scope(r)
             polls := r.u64()
             engine.wake(scope, polls, r.words(r.left() / 4))?
-        13 =>
+        _ if kind == OP_CANCELLED =>
             scope := read_scope(r)
             engine.cancel(scope, r.u64())?
-        14 =>
-            let end: End = if r.u8() == 0: .Exit(r.u8()) else: .Panicked(read_panic(r))
+        _ if kind == OP_END =>
+            end_tag := r.u8()
+            let end: End = if end_tag == END_EXIT:
+                .Exit(r.u8())
+            else if end_tag == END_PANIC:
+                .Panicked(read_panic(r))
+            else:
+                return .Err("a durable job is malformed")
             put_maybe(w, engine.end(end)?)
-        15 =>
+        _ if kind == OP_WAITED =>
             waited := engine.waited(r.u64())
             put_flag(w, engine.replaying())
             match waited:
                 .Ok(.Wake(handles)) =>
-                    w.u8(0)
+                    w.u8(WAITED_WAKE)
                     w.words(&handles)
-                .Ok(.Cancel) => w.u8(1)
+                .Ok(.Cancel) => w.u8(WAITED_CANCEL)
                 .Err(.Diverged(why)) =>
-                    w.u8(2)
+                    w.u8(WAITED_DIVERGED)
                     w.str(why)
                 .Err(.Io(why)) => return .Err(why)
-        16 => put_maybe(w, engine.ended_early(r.str()))
-        17 =>
+        _ if kind == OP_ENDED_EARLY => put_maybe(w, engine.ended_early(r.str()))
+        _ if kind == OP_STEP =>
             step := engine.step(r.u64())
             put_flag(w, step.is_some())
             for (scope, key) in step:
@@ -426,16 +497,16 @@ fn engine_job(
 fn put_session_event(w: &mut Writer, event: &SessionEvent) -> void:
     match event:
         .Header(format, execution) =>
-            w.u8(0)
+            w.u8(KIND_HEADER)
             w.u64(format)
             w.hash(execution)
         .Input(number, source, module) =>
-            w.u8(1)
+            w.u8(KIND_INPUT)
             w.u32(number)
             w.hash(source)
             w.hash(module)
         .Call(module, name, req, val, res) =>
-            w.u8(2)
+            w.u8(KIND_CALL)
             w.str(module)
             w.str(name)
             match req:
@@ -448,24 +519,24 @@ fn put_session_event(w: &mut Writer, event: &SessionEvent) -> void:
                     w.u64(digest)
             put_wire_reply(w, val, res)
         .Finish(handle, val, res) =>
-            w.u8(3)
+            w.u8(KIND_FINISH)
             w.u32(handle)
             put_wire_reply(w, val, res)
         .Wake(poll, handles) =>
-            w.u8(4)
+            w.u8(KIND_WAKE)
             w.u64(poll)
             put_handles(w, handles)
         .Block(handles) =>
-            w.u8(5)
+            w.u8(KIND_BLOCK)
             put_handles(w, handles)
         .Abort(handle) =>
-            w.u8(6)
+            w.u8(KIND_ABORT)
             w.u32(handle)
         .Cancel(poll) =>
-            w.u8(7)
+            w.u8(KIND_CANCEL)
             w.u64(poll)
         .End(end) =>
-            w.u8(8)
+            w.u8(KIND_END)
             put_wire_end(w, end)
 
 fn session_job(
@@ -475,8 +546,8 @@ fn session_job(
     w: &mut Writer,
 ) -> Result[void, string]:
     match kind:
-        # 19: start(cap: u64, execution: Hash128) -> ok: u8, header_bytes: rest
-        19 =>
+        # start(cap: u64, execution: Hash128) -> ok: u8, header_bytes: rest
+        _ if kind == OP_SESSION_START =>
             cap := usize(r.u64())
             execution := r.hash()
             match session.recorder.start(cap, execution):
@@ -484,8 +555,8 @@ fn session_job(
                     w.u8(1)
                     w.append(bytes)
                 .None => w.u8(0)
-        # 20: flush(cap: u64, batch: rest) -> ok: u8, framed_bytes: rest
-        20 =>
+        # flush(cap: u64, batch: rest) -> ok: u8, framed_bytes: rest
+        _ if kind == OP_SESSION_FLUSH =>
             cap := usize(r.u64())
             batch := r.rest()
             match session.recorder.flush(batch, cap)?:
@@ -493,8 +564,8 @@ fn session_job(
                     w.u8(1)
                     w.append(bytes)
                 .None => w.u8(0)
-        # 21: join(count, chunk: blob...) -> ok: u8, bytes: rest | err: str
-        21 =>
+        # join(count, chunk: blob...) -> ok: u8, bytes: rest | err: str
+        _ if kind == OP_SESSION_JOIN =>
             chunks := [for _ in 0..r.count() => r.blob()]
             match join_journals(&chunks):
                 .Ok(bytes) =>
@@ -503,8 +574,8 @@ fn session_job(
                 .Err(why) =>
                     w.u8(0)
                     w.str(why)
-        # 22: load_record(bytes: rest) -> ok: u8, (execution, input metas) | err: str
-        22 =>
+        # load_record(bytes: rest) -> ok: u8, (execution, input metas) | err: str
+        _ if kind == OP_SESSION_LOAD =>
             bytes := r.rest()
             match session.replay.load(&bytes):
                 .Ok(rec) =>
@@ -521,12 +592,12 @@ fn session_job(
                 .Err(why) =>
                     w.u8(0)
                     w.str(why)
-        # 23: replay_start(index: u32) -> wake_next: u8
-        23 =>
+        # replay_start(index: u32) -> wake_next: u8
+        _ if kind == OP_SESSION_REPLAY_START =>
             wake_next := session.replay.start_input(usize(r.u32()))?
             put_flag(w, wake_next)
-        # 24: replay_call(module: str, name: str, args: rest) -> wake_next, ok, reply | err
-        24 =>
+        # replay_call(module: str, name: str, args: rest) -> wake_next, ok, reply | err
+        _ if kind == OP_SESSION_REPLAY_CALL =>
             module := r.str()
             name := r.str()
             args := r.rest()
@@ -539,8 +610,8 @@ fn session_job(
                 .Err(why) =>
                     w.u8(0)
                     w.str(why)
-        # 25: replay_finish(handle: u32) -> wake_next, ok, reply | err
-        25 =>
+        # replay_finish(handle: u32) -> wake_next, ok, reply | err
+        _ if kind == OP_SESSION_REPLAY_FINISH =>
             result := session.replay.finish(r.u32())
             put_flag(w, session.replay.wake_next())
             match result:
@@ -550,8 +621,8 @@ fn session_job(
                 .Err(why) =>
                     w.u8(0)
                     w.str(why)
-        # 26: replay_block() -> wake_next, ok, (some, handles?) | err
-        26 =>
+        # replay_block() -> wake_next, ok, (some, handles?) | err
+        _ if kind == OP_SESSION_REPLAY_BLOCK =>
             result := session.replay.block()
             put_flag(w, session.replay.wake_next())
             match result:
@@ -563,8 +634,8 @@ fn session_job(
                 .Err(why) =>
                     w.u8(0)
                     w.str(why)
-        # 27: replay_abort(handle: u32) -> wake_next, ok | err
-        27 =>
+        # replay_abort(handle: u32) -> wake_next, ok | err
+        _ if kind == OP_SESSION_REPLAY_ABORT =>
             result := session.replay.abort(r.u32())
             put_flag(w, session.replay.wake_next())
             match result:
@@ -572,8 +643,8 @@ fn session_job(
                 .Err(why) =>
                     w.u8(0)
                     w.str(why)
-        # 28: replay_wake(polls: u64) -> wake_next, ok, handles | err
-        28 =>
+        # replay_wake(polls: u64) -> wake_next, ok, handles | err
+        _ if kind == OP_SESSION_REPLAY_WAKE =>
             result := session.replay.wake(r.u64())
             put_flag(w, session.replay.wake_next())
             match result:
@@ -583,15 +654,15 @@ fn session_job(
                 .Err(why) =>
                     w.u8(0)
                     w.str(why)
-        # 29: replay_end(end) -> ok | err
-        29 =>
+        # replay_end(end) -> ok | err
+        _ if kind == OP_SESSION_REPLAY_END =>
             match session.replay.end(read_wire_end(r)):
                 .Ok(_) => w.u8(1)
                 .Err(why) =>
                     w.u8(0)
                     w.str(why)
-        # 30: decode(bytes: rest) -> ok, valid: u64, count, (framed_len: u32, event)... | err
-        30 =>
+        # decode(bytes: rest) -> ok, valid: u64, count, (framed_len: u32, event)... | err
+        _ if kind == OP_SESSION_DECODE =>
             bytes := r.rest()
             let (rows, valid) = read_rows(&bytes)
             match decode_rows(&rows):
@@ -735,7 +806,7 @@ tests:
 
     # A run that starts in `process`: its engine's jobs, and its id.
     fn started(process: *mut Process) -> (Jobs, string):
-        let mut w = job(1)
+        let mut w = job(OP_START)
         put_now(&mut w)
         w.str("/srv")
         w.u32(7)
@@ -743,13 +814,13 @@ tests:
         put_config(&mut w, &sample())
         let mut run = stage(process)
         let mut r = reader(run.answer(w.bytes).unwrap())
-        assert_equal(r.u8(), 0)
+        assert_equal(r.u8(), REFUSAL_OK)
         id := r.str()
         assert(r.ok() && r.at_end())
         (run, id)
 
     fn site() -> List[u8]:
-        let mut w = job(8)
+        let mut w = job(OP_SITE)
         w.u8(0)
         w.str("hd:Env")
         w.str("get")
@@ -758,14 +829,14 @@ tests:
     # The job for a call of site 0 in the first poll.
     fn call(kind: u8, rest: string) -> List[u8]:
         let mut w = job(kind)
-        if kind == 9:
+        if kind == OP_BEFORE:
             put_now(&mut w)
         w.u64(0)
         w.u32(0)
         w.u64(1)
         w.u32(0)
-        w.u8(0)
-        if kind == 10:
+        w.u8(PART_CALL)
+        if kind == OP_AFTER:
             w.u64(1)
         w.raw(&rest.to_utf8())
         w.bytes
@@ -777,7 +848,7 @@ tests:
         w.bytes
 
     fn resume_job(id: string, providers: List[string]) -> List[u8]:
-        let mut w = job(5)
+        let mut w = job(OP_RESUME)
         put_now(&mut w)
         w.str("/srv")
         w.str(id)
@@ -798,28 +869,31 @@ tests:
         let (run, id) = started(process)
         let mut run = run
         assert_equal(run.answer(site()), .Ok([0, 0, 0, 0, 0]))
-        assert_equal(run.answer(call(9, "HOST")), .Ok([0, 1, 1, 0, 0, 0, 0, 0, 0, 0]))
-        assert_equal(run.answer(call(10, "ok")), .Ok([]))
+        assert_equal(
+            run.answer(call(OP_BEFORE, "HOST")),
+            .Ok([0, BEFORE_DISPATCH, 1, 0, 0, 0, 0, 0, 0, 0]),
+        )
+        assert_equal(run.answer(call(OP_AFTER, "ok")), .Ok([]))
         assert_equal(
             stage(process).answer(resume_job(id, ["a.b"])),
-            .Ok(says(&[2], "the run is running in process 77")),
+            .Ok(says(&[REFUSAL_BECAUSE], "the run is running in process 77")),
         )
         process.files = process.files.crash(false)
         let mut again = stage(process)
-        assert_equal(again.answer(resume_job(id, ["a.b"])), .Ok([0, 1]))
+        assert_equal(again.answer(resume_job(id, ["a.b"])), .Ok([REFUSAL_OK, 1]))
         assert_equal(again.answer(site()), .Ok([0, 0, 0, 0, 0]))
-        assert_equal(again.answer(call(9, "HOST")), .Ok([0, 2, 111, 107]))
-        assert_equal(again.answer([14, 0, 3]), .Ok([0]))
-        let mut r = reader(again.answer(of_run(18, id)).unwrap())
+        assert_equal(again.answer(call(OP_BEFORE, "HOST")), .Ok([0, BEFORE_SERVE, 111, 107]))
+        assert_equal(again.answer([OP_END, END_EXIT, 3]), .Ok([0]))
+        let mut r = reader(again.answer(of_run(OP_ROWS, id)).unwrap())
         assert_equal(r.u8(), 0)
 
     it("answers why a run is refused"):
         process := process()
         let absent: string = "00000000000000000000000000000001"
         let mut jobs = stage(process)
-        assert_equal(jobs.answer(resume_job(absent, [])), .Ok([1]))
+        assert_equal(jobs.answer(resume_job(absent, [])), .Ok([REFUSAL_MISSING]))
         assert_equal(jobs.answer(resume_job("x", [])), .Err("a malformed run id"))
         assert_equal(jobs.answer(site()), .Err("a durable job needs a run"))
         let (run, _) = started(process)
         let mut run = run
-        assert_equal(run.answer([17, 0]), .Err("a durable job is malformed"))
+        assert_equal(run.answer([OP_STEP, 0]), .Err("a durable job is malformed"))

@@ -217,6 +217,8 @@ pub struct Compiler:
     ## Why a durable run is refused: 0 for one that is not, 1 for one that is
     ## missing, 2 for the text.
     pub refusal: (u8, string) = (0, "")
+    ## Error returned by `sync-dir`, when set.
+    pub sync_dir_error: string? = .None
     ## What the cache has.
     pub kept: Map[Hash128, List[u8]] = {}
 
@@ -532,6 +534,11 @@ impl Compiler:
                 return .Ok([])
             "paths" => return .Ok(taken(kind, &mut r).unwrap_or([]))
             "node" => return .Ok(taken(kind, &mut r).unwrap_or([]))
+            "sync-dir" =>
+                _ := r.str()
+                return match self.sync_dir_error:
+                    .Some(why) => .Err(why)
+                    .None => .Ok([])
             _ => ()
         said := match kind:
             "programs" =>

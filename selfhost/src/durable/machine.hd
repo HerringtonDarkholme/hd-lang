@@ -43,6 +43,30 @@ pub trait Machine:
     ## Closes a file, or gives a lock back.
     fn close(&mut self, number: u32) -> void
 
+## Suspending file-system operations for CLI run inspection and cancellation
+## (`pkg.durable.runs.{list!, cancel!, config_of!}`). Implemented by
+## `HostRunDisk` in `pkg.command.resume` over `std.fs` + `Launcher`, and by
+## `pkg.durable.model.Model` in fault-injection tests.
+pub trait RunDisk:
+    fn exists!(&mut self, path: string) -> Result[bool, string]
+    fn list!(&mut self, path: string) -> Result[List[string], string]
+    fn read!(&mut self, path: string) -> Result[List[u8], string]
+    ## Opens `path` for reading: `.Ok(.None)` only when the file does not exist;
+    ## any other I/O error returns `.Err`.
+    fn open_read!(&mut self, path: string) -> Result[(u32, u64)?, string]
+    fn read_at!(&mut self, file: u32, at: u64, most: usize) -> Result[List[u8], string]
+    ## Makes `path` hold `bytes` alone, durably (mode 0600 on Unix), and closes
+    ## it.
+    fn write!(&mut self, path: string, bytes: &List[u8]) -> Result[void, string]
+    fn rename!(&mut self, from: string, to: string) -> Result[void, string]
+    ## Makes a directory's entries durable (`fsync` on Unix, no-op on Windows).
+    fn sync_dir!(&mut self, path: string) -> Result[void, string]
+    ## Takes the exclusive lock of `path`, or `.Ok(.None)` while another
+    ## process holds it.
+    fn lock!(&mut self, path: string) -> Result[u32?, string]
+    ## Closes an open file, or releases a lock handle.
+    fn close!(&mut self, number: u32) -> void
+
 ## The ordinary imports of the program's host.
 pub trait Probe:
     ## Calls the import `module` `name` of the program's host with the bytes of

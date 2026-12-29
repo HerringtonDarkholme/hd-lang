@@ -591,4 +591,49 @@ mod tests {
         let mut r = Reader::new(&[99]);
         assert!(End::read(&mut r).is_err());
     }
+
+    #[test]
+    fn wire_tags_match_selfhost_session_hd() {
+        let mut hd_consts = std::collections::BTreeMap::new();
+        for line in include_str!("../../../selfhost/src/durable/session.hd").lines() {
+            let trimmed = line.trim();
+            let rest = trimmed
+                .strip_prefix("pub let ")
+                .or_else(|| trimmed.strip_prefix("let "));
+            if let Some(rest) = rest
+                && let Some((name, val)) = rest.split_once(": u8 = ")
+                && (name.starts_with("VAL_") || name.starts_with("END_") || name.starts_with("EV_"))
+            {
+                let value: u8 = val.trim().parse().expect("u8 constant");
+                assert!(
+                    hd_consts.insert(name.to_owned(), value).is_none(),
+                    "duplicate hd constant {name}"
+                );
+            }
+        }
+        let rust_consts: &[(&str, u8)] = &[
+            ("VAL_VOID", tag::VAL_VOID),
+            ("VAL_INT", tag::VAL_INT),
+            ("VAL_F64", tag::VAL_F64),
+            ("VAL_PAIR", tag::VAL_PAIR),
+            ("END_EXIT", tag::END_EXIT),
+            ("END_TRAPPED", tag::END_TRAPPED),
+            ("END_STOPPED", tag::END_STOPPED),
+            ("END_CANCELLED", tag::END_CANCELLED),
+            ("END_FAILED", tag::END_FAILED),
+            ("EV_INPUT", tag::EV_INPUT),
+            ("EV_CALL", tag::EV_CALL),
+            ("EV_FINISH", tag::EV_FINISH),
+            ("EV_BLOCK", tag::EV_BLOCK),
+            ("EV_ABORT", tag::EV_ABORT),
+            ("EV_WAKE", tag::EV_WAKE),
+            ("EV_CANCEL", tag::EV_CANCEL),
+            ("EV_END", tag::EV_END),
+        ];
+        let expected: std::collections::BTreeMap<String, u8> = rust_consts
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), *v))
+            .collect();
+        assert_eq!(hd_consts, expected);
+    }
 }

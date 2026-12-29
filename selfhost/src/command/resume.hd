@@ -8,9 +8,10 @@
 ## `durable` stage; only live execution of a resumed run hands off to the
 ## launcher.
 ##
-## Cost: a list reads each run's two small files; a cancel writes `run.json`
-## once and renames it into place.
-use pkg.command.compile.{Builds, Library, Refusal, resume, resume_setup}
+## Cost: a list reads each run's `run.json` and streams its journal in bounded
+## chunks; a cancel writes `run.json.new`, syncs it, renames it into place, and
+## syncs the run directory.
+use pkg.command.compile.{Builds, Library, Refusal, resume, resume_setup, sync_dir}
 use pkg.command.loaded.{alone, load, one}
 use pkg.command.places.here
 use pkg.command.providers.{Consent, Hosts, select}
@@ -19,7 +20,8 @@ use pkg.command.words.{Flag, Flags, Words}
 use pkg.deps.machine.Machine
 use pkg.deps.workspace.Manifests
 use pkg.diag.record.error
-use pkg.durable.runs.{Listed, Refused, cancel_json, classify, parse_config, parse_id, tally_bytes}
+use pkg.durable.machine.RunDisk
+use pkg.durable.runs.{Listed, Refused, cancel as cancel_run, config_of, list as list_runs, parse_id}
 use pkg.hash.xxh3.Hash128
 use pkg.host.{Launcher, LockFile}
 use pkg.host_abi.c.Table
@@ -29,11 +31,10 @@ use pkg.host_abi.sections.{EXPORTS, IMPORTS, sections_of}
 use pkg.project.manifest.Grant
 use std.console.{eprintln, println}
 use std.encoding.json.{Json, JsonObject, Number}
-use std.fs.{FsRead, FsWrite, OpenOptions, list_dir, read_bytes, rename, set_permissions, stat}
+use std.fs.{File, FsRead, FsWrite, OpenOptions, read_bytes}
 use std.host.{Env, Sys}
-use std.io.Write
+use std.io.{ReadAt, Write}
 use std.path.Path
-use std.text.Parse
 use std.time.{Clock, Timestamp}
 
 let FLAGS: List[Flag] = [.Format, .TimeLimit]
@@ -145,14 +146,14 @@ fn prepare_resume!(
     List[u8],
     List[Library],
 ) $ Clock + Env + FsRead + FsWrite + Launcher + Machine + Sys:
-    dir := Path(root).join(".hd/runs").join(id_text)
-    let .Ok(run_json) = read_bytes!(dir.join("run.json")) else:
+    let .Some(id) = parse_id(id_text) else:
         return (.Ok([]), "", [], [])
-    let .Some(config) = parse_config(run_json) else:
+    disk := read_disk()
+    let .Some((config, program_path)) = config_of!(disk, root, id) else:
         return (.Ok([]), "", [], [])
     setup := resume_setup(&config, options.time_limit, options.json)
     cwd := config.cwd
-    let .Ok(program) = read_bytes!(dir.join("program.wasm")) else:
+    let .Ok(program) = read_bytes!(Path(program_path)) else:
         return (.Ok([]), cwd, setup, [])
     let sections = match sections_of(
         program,
@@ -214,86 +215,129 @@ fn refusal_of(why: Refused) -> Refusal:
         .Missing => .Missing
         _ => .For(why.why())
 
-fn io_refused(why: string) -> Refused:
-    .Io(why)
+enum Held:
+    File(file: *mut dyn File)
+    Lock(file: *mut dyn LockFile)
 
-# Takes the exclusive lock of `dir/lock`, returning the open handle or why not.
-fn acquire_lock!(dir: Path) -> Result[*mut dyn LockFile, Refused] $ FsRead + Launcher:
-    lock_path := dir.join("lock")
-    let .Some(file) = $.use(Launcher).existing_lock_file!("$lock_path").map_err(io_refused)? else:
-        return .Err(.Io("cannot open `$lock_path`"))
-    match file.try_lock!(false):
-        .Ok(true) => .Ok(file)
-        .Ok(false) =>
-            file.dispose!()
-            holder := read_bytes!(lock_path).map_err(fn(e): Refused.Io("$e"))?
-            pid := string::from_utf8(holder).ok().and_then(fn(t): u32::parse(t.trim()).ok())
-            .Err(.Locked(pid))
-        .Err(why) =>
-            file.dispose!()
-            .Err(.Io(why))
+struct HostRunDisk:
+    read: *dyn FsRead
+    write: (*mut dyn FsWrite)?
+    launcher: *mut dyn Launcher
+    held: List[Held?] = []
+
+fn read_disk() -> *mut HostRunDisk $ FsRead + Launcher:
+    box(HostRunDisk { read: $.use(FsRead), write: .None, launcher: $.use(Launcher) })
+
+fn write_disk() -> *mut HostRunDisk $ FsRead + FsWrite + Launcher:
+    box(
+        HostRunDisk {
+            read: $.use(FsRead),
+            write: .Some($.use(FsWrite)),
+            launcher: $.use(Launcher),
+        },
+    )
+
+impl HostRunDisk:
+    fn hold(&mut self, item: Held) -> u32:
+        for k in 0..self.held.len():
+            if self.held[k].is_none():
+                self.held[k] = .Some(item)
+                return u32(k)
+        number := u32(self.held.len())
+        self.held.push(.Some(item))
+        number
+
+impl RunDisk for HostRunDisk:
+    fn exists!(&mut self, path: string) -> Result[bool, string]:
+        self.read.stat!(Path(path)).map(fn(e): e.is_some()).map_err(fn(e): "$e")
+
+    fn list!(&mut self, path: string) -> Result[List[string], string]:
+        entries := self.read.list_dir!(Path(path)).map_err(fn(e): "$e")?
+        .Ok([for entry in entries => entry.name])
+
+    fn read!(&mut self, path: string) -> Result[List[u8], string]:
+        self.read.read_bytes!(Path(path)).map_err(fn(e): "$e")
+
+    fn open_read!(&mut self, path: string) -> Result[(u32, u64)?, string]:
+        file := match self.read.open!(Path(path)):
+            .Ok(file) => file
+            .Err(.NotFound(_)) => return .Ok(.None)
+            .Err(e) => return .Err("$e")
+        size := match file.size!():
+            .Ok(size) => size
+            .Err(e) =>
+                file.dispose!()
+                return .Err("$e")
+        .Ok(.Some((self.hold(.File(file)), size)))
+
+    fn read_at!(&mut self, file: u32, at: u64, most: usize) -> Result[List[u8], string]:
+        match &self.held[usize(file)]:
+            .Some(.File(f)) =>
+                f.read_at!(at, most).map_err(fn(e): "$e")
+            _ => .Err("durable journal handle is closed")
+
+    fn write!(&mut self, path: string, bytes: &List[u8]) -> Result[void, string]:
+        let .Some(write) = self.write else:
+            return .Err("read-only run disk")
+        p := Path(path)
+        let mut file = $.with(FsWrite=write):
+            OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .open!(p)
+                .map_err(fn(e): "$e")?
+        _ := write.set_permissions!(p, 0o600)
+        written := file.write!(bytes.clone()).map_err(fn(e): "$e")
+        synced := match written:
+            .Ok(()) =>
+                file.sync_data!().map_err(fn(e): "$e")
+            .Err(why) => .Err(why)
+        file.dispose!()
+        synced
+
+    fn rename!(&mut self, from: string, to: string) -> Result[void, string]:
+        let .Some(write) = self.write else:
+            return .Err("read-only run disk")
+        write.rename!(Path(from), Path(to)).map_err(fn(e): "$e")
+
+    fn sync_dir!(&mut self, path: string) -> Result[void, string]:
+        $.with(Launcher=self.launcher):
+            sync_dir!(path)
+
+    fn lock!(&mut self, path: string) -> Result[u32?, string]:
+        let .Some(file) = self.launcher.existing_lock_file!(path)? else:
+            return .Err("cannot open `$path`")
+        match file.try_lock!(false):
+            .Ok(true) => .Ok(.Some(self.hold(.Lock(file))))
+            .Ok(false) =>
+                file.dispose!()
+                .Ok(.None)
+            .Err(why) =>
+                file.dispose!()
+                .Err(why)
+
+    fn close!(&mut self, number: u32) -> void:
+        at := usize(number)
+        if at < self.held.len():
+            item := self.held[at]
+            self.held[at] = .None
+            match item:
+                .Some(.File(file)) => file.dispose!()
+                .Some(.Lock(file)) =>
+                    _ := file.unlock!()
+                    file.dispose!()
+                .None => pass
 
 # The durable runs below `root`, oldest first, read directly from `.hd/runs`.
 fn runs!(root: string) -> Result[List[Listed], string] $ FsRead + Launcher:
-    runs_dir := Path(root).join(".hd/runs")
-    if stat!(runs_dir).map_err(fn(e): Refused.Io("$e").why())?.is_none():
-        return .Ok([])
-    entries := list_dir!(runs_dir).map_err(fn(e): Refused.Io("$e").why())?
-    let mut listed: List[Listed] = []
-    for entry in entries:
-        for id in parse_id(entry.name):
-            dir := runs_dir.join(entry.name)
-            run_json := read_bytes!(dir.join("run.json")).map_err(fn(e): Refused.Io("$e").why())?
-            journal := read_bytes!(dir.join("journal"))
-                .ok()
-                .and_then(fn(bytes): tally_bytes(bytes, id))
-            let locked: Result[void, u32?] = (match acquire_lock!(dir):
-                .Ok(file) =>
-                    _ := file.unlock!()
-                    file.dispose!()
-                    .Ok(())
-                .Err(.Locked(pid)) => .Err(pid)
-                .Err(why) => return .Err(why.why()))
-            listed.push(classify(id, run_json, journal, locked))
-    listed.sort_by_key(fn(run): (run.started_ns, run.id.hi, run.id.lo))
-    .Ok(listed)
+    list_runs!(read_disk(), root).map_err(fn(why): why.why())
 
 # Marks the run `id` below `root` cancelled, durably, unless refused.
 fn cancel!(root: string, id_text: string) -> Result[Refusal?, string] $ FsRead + FsWrite + Launcher:
     let .Some(id) = parse_id(id_text) else:
         return .Err("a malformed run id")
-    dir := Path(root).join(".hd/runs").join(id_text)
-    if stat!(dir).map_err(fn(e): Refused.Io("$e").why())?.is_none():
-        return .Ok(.Some(.Missing))
-    held := match acquire_lock!(dir):
-        .Ok(file) => file
-        .Err(why) => return .Ok(.Some(refusal_of(why)))
-    done := cancel_held!(dir, id)
-    _ := held.unlock!()
-    held.dispose!()
-    .Ok(done.err().map(refusal_of))
-
-fn cancel_held!(dir: Path, id: Hash128) -> Result[void, Refused] $ FsRead + FsWrite:
-    path := dir.join("run.json")
-    run_json := read_bytes!(path).map_err(fn(e): Refused.Io("$e"))?
-    journal := read_bytes!(dir.join("journal")).ok().and_then(fn(bytes): tally_bytes(bytes, id))
-    updated := cancel_json(run_json, journal)?
-    new := dir.join("run.json.new")
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .open!(new)
-        .map_err(fn(e): Refused.Io("$e"))?
-    written := file.write!(updated).map_err(fn(e): Refused.Io("$e"))
-    synced := match written:
-        .Ok(()) =>
-            file.sync_data!().map_err(fn(e): Refused.Io("$e"))
-        .Err(why) => .Err(why)
-    file.dispose!()
-    synced?
-    _ := set_permissions!(new, 0o600)
-    rename!(new, path).map_err(fn(e): Refused.Io("$e"))
+    .Ok(cancel_run!(write_disk(), root, id).err().map(refusal_of))
 
 # What selects a run's package host providers again.
 fn libraries_of!(
@@ -617,6 +661,19 @@ tests:
             (1, "", "error: durable run $id: the run was cancelled\n"),
         )
         assert_equal(world.compiler.lines(), [])
+
+    it("fails cancel when syncing the run directory fails"):
+        world := world!()
+        id := "0".repeat(32)
+        world.compiler.sync_dir_error = .Some("disk sync failed")
+        assert_equal(
+            world.run!(run, "--cancel $id"),
+            (
+                1,
+                "",
+                "error: durable run $id: the run directory cannot be written: disk sync failed\n",
+            ),
+        )
 
     it("a run that is refused is status 1"):
         world := world!()

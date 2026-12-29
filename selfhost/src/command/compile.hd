@@ -29,6 +29,7 @@
 ## | `node` | a directory, where the files of the JavaScript host are put | what starts a process for it, whether signals reach it, and the oldest Node that it runs on |
 ## | `exec` | a [`Start`] | why the program does not start, if so |
 ## | `resume` | a durable run's directory, id, and providers | why not, if refused |
+## | `sync-dir` | a directory path | nothing |
 ##
 ## The compiler keeps each program and each module until the command ends, and
 ## a module is written or run from there.
@@ -801,6 +802,12 @@ pub fn resume!(
     w.blob(&setup)
     put_libraries(&mut w, &libraries)
     asked!(w, read_refusal)
+
+## Syncs the directory `path` (`fsync` on Unix, no-op on Windows).
+pub fn sync_dir!(path: string) -> Result[void, string] $ Launcher:
+    let mut w = job("sync-dir")
+    w.str(path)
+    asked!(w, fn(_r): ())
 
 tests:
     use pkg.command.machine.FakeLauncher
