@@ -130,10 +130,17 @@ pub fn read_range!(file: &dyn File, offset: u64, len: usize) -> Result[List[u8],
         bytes.append(&mut more)
     .Ok(bytes)
 
-## Writes `bytes` at `offset` of `file`.
+## Writes `bytes` where `file` is, and has them on the disk before it returns:
+## the host holds back what it is told to write, and a reader, or the next
+## step of a commit, needs them there. A disk that is full says so here.
+pub fn write_now!(file: *mut dyn File, bytes: List[u8]) -> Done:
+    file.write!(bytes)?
+    .Ok(file.flush!()?)
+
+## As [`write_now`], at `offset` of `file`.
 pub fn write_at!(file: *mut dyn File, offset: u64, bytes: List[u8]) -> Done:
     _ := file.seek!(.Start(offset))?
-    .Ok(file.write!(bytes)?)
+    write_now!(file, bytes)
 
 ## Opens the file at `path` to write it.
 pub fn open_to_write!(path: string, how: How) -> Result[*mut dyn File, CacheError] $ Locks:
@@ -149,7 +156,7 @@ pub fn replace_file!(
 ) -> Result[*mut dyn File, CacheError] $ Disk:
     temporary := "$directory/$name.${unique().hex()}.tmp"
     file := open_to_write!(temporary, .New)?
-    let done: Done = file.write!(bytes).map_err(fn(e): CacheError.Io(e))
+    let done = write_now!(file, bytes)
     if done.is_ok():
         done = rename_in_use!(temporary, "$directory/$name")
     match done:

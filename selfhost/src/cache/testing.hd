@@ -14,6 +14,7 @@ use std.ops.Range
 use pkg.types.bytes_out.byte_slice
 use std.fs.{Entry, File, FileId, FileTimes, FsError, FsRead, FsWrite, MemoryFs, OpenOptions}
 use std.io.{IoError, Read, ReadAt, Seek, SeekFrom, Write}
+use std.mem
 use std.ops.AsyncDisposable
 use std.path.Path
 use std.random.{Random, SeededRandom}
@@ -85,6 +86,8 @@ struct Handle:
     file: *mut dyn File
     path: string
     closed: bool = false
+    # Written, and not on the disk yet.
+    waiting: List[u8] = []
 
 pub fn world() -> *mut World:
     box(
@@ -464,7 +467,9 @@ impl Lock for Locked:
     fn write!(*mut self, bytes: List[u8]) -> Result[void, string]:
         self.file.set_len!(0).map_err(fn(e): "$e")?
         _ := self.file.seek!(.Start(0)).map_err(fn(e): "$e")?
-        self.file.write!(bytes).map_err(fn(e): "$e")
+        self.file.write!(bytes).map_err(fn(e): "$e")?
+        # The host writes a lock's bytes at once.
+        self.file.flush!().map_err(fn(e): "$e")
 
 # A handle as the program has it.
 struct OpenFile:
@@ -481,43 +486,16 @@ impl OpenFile:
             return .Err(.Closed)
         if self.handle.process.change!(): .Ok(()) else: .Err(gone())
 
-    fn written!(&mut self) -> void:
+    fn written!(&self) -> void:
         _ := self.handle.file.set_modified!(self.handle.process.world.clock.now())
 
-impl AsyncDisposable for OpenFile:
-    # A crashed program closes nothing: the system does as it ends.
-    fn dispose!(&mut self) -> void:
-        if self.handle.closed || self.handle.process.dead:
-            return
-        self.handle.closed = true
-        self.handle.file.dispose!()
-        self.handle.process.world.closed!(self.handle.id, self.handle.path)
-
-impl Read for OpenFile:
-    fn read!(&mut self, max: usize) -> Result[List[u8], IoError]:
-        self.step!()?
-        bytes := self.handle.file.read!(max)?
-        self.handle.process.counts.read += bytes.len()
-        .Ok(bytes)
-
-impl ReadAt for OpenFile:
-    fn read_at!(&self, offset: u64, max: usize) -> Result[List[u8], IoError]:
-        self.step!()?
-        bytes := self.handle.file.read_at!(offset, max)?
-        self.handle.process.counts.read += bytes.len()
-        .Ok(bytes)
-
-    fn size!(&self) -> Result[u64, IoError]:
-        self.handle.file.size!()
-
-impl Seek for OpenFile:
-    fn seek!(&mut self, from: SeekFrom) -> Result[u64, IoError]:
-        self.handle.file.seek!(from)
-
-impl Write for OpenFile:
-    # A crash in the middle of a write leaves the first half of it.
-    fn write!(&mut self, bytes: List[u8]) -> Result[void, IoError]:
-        self.handle.process.counts.written += bytes.len()
+    # Writes what waits to the disk, as `Data` of
+    # `crates/hd_command/src/kept/machine.rs` does before each other operation on
+    # the file. A crash in the middle leaves the first half of it.
+    fn drain!(&self) -> Result[void, IoError]:
+        if self.handle.waiting.is_empty():
+            return .Ok(())
+        bytes := mem.take(&mut self.handle.waiting)
         alive := !self.handle.process.dead
         match self.change!():
             .Ok(_) =>
@@ -530,8 +508,60 @@ impl Write for OpenFile:
                     self.written!()
                 .Err(e)
 
+impl AsyncDisposable for OpenFile:
+    # A crashed program closes nothing: the system does as it ends.
+    fn dispose!(&mut self) -> void:
+        if self.handle.closed || self.handle.process.dead:
+            return
+        _ := self.drain!()
+        if self.handle.process.dead:
+            return
+        self.handle.closed = true
+        self.handle.file.dispose!()
+        self.handle.process.world.closed!(self.handle.id, self.handle.path)
+
+impl Read for OpenFile:
+    fn read!(&mut self, max: usize) -> Result[List[u8], IoError]:
+        self.step!()?
+        self.drain!()?
+        bytes := self.handle.file.read!(max)?
+        self.handle.process.counts.read += bytes.len()
+        .Ok(bytes)
+
+impl ReadAt for OpenFile:
+    fn read_at!(&self, offset: u64, max: usize) -> Result[List[u8], IoError]:
+        self.step!()?
+        self.drain!()?
+        bytes := self.handle.file.read_at!(offset, max)?
+        self.handle.process.counts.read += bytes.len()
+        .Ok(bytes)
+
+    fn size!(&self) -> Result[u64, IoError]:
+        self.drain!()?
+        self.handle.file.size!()
+
+impl Seek for OpenFile:
+    fn seek!(&mut self, from: SeekFrom) -> Result[u64, IoError]:
+        self.drain!()?
+        self.handle.file.seek!(from)
+
+impl Write for OpenFile:
+    fn write!(&mut self, bytes: List[u8]) -> Result[void, IoError]:
+        if self.handle.closed:
+            return .Err(.Closed)
+        if self.handle.process.dead:
+            return .Err(gone())
+        self.handle.process.counts.written += bytes.len()
+        let mut bytes = bytes
+        self.handle.waiting.append(&mut bytes)
+        .Ok(())
+
+    fn flush!(&mut self) -> Result[void, IoError]:
+        self.drain!()
+
 impl File for OpenFile:
     fn set_len!(&mut self, length: u64) -> Result[void, IoError]:
+        self.drain!()?
         self.change!()?
         self.handle.file.set_len!(length)?
         self.written!()
@@ -544,9 +574,11 @@ impl File for OpenFile:
         .Ok(())
 
     fn metadata!(&self) -> Result[Entry, IoError]:
+        self.drain!()?
         self.handle.file.metadata!()
 
     fn set_times!(&mut self, times: FileTimes) -> Result[void, IoError]:
+        self.drain!()?
         self.change!()?
         self.handle.file.set_times!(times)
 
