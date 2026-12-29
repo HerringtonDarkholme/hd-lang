@@ -57,6 +57,13 @@ const USES: usize = 1024;
 /// Upper bound on vanished-pack retries in one lookup.
 const MAX_RETRIES: usize = 16;
 
+/// How many index lookups justify starting one additional read-only `cache`
+/// stage instance (`1 + lookups / LOOKUPS_PER_READER` total instances,
+/// counting the writer as the first). Keeps small incremental edits (a handful
+/// of misses) from paying stage-startup cost for extra reader instances while
+/// scaling up to all worker threads on large builds.
+const LOOKUPS_PER_READER: usize = 1024;
+
 /// The jobs of the stage, by number.
 #[derive(Clone, Copy)]
 #[repr(u8)]
@@ -74,9 +81,9 @@ enum Job {
     #[cfg(feature = "wasmtime")]
     Due,
     Places = 11,
-    Saw = 13,
-    Reader = 14,
-    Lookup = 15,
+    Saw = 12,
+    Reader = 13,
+    Lookup = 14,
 }
 
 pub(crate) type Entry = (EntryKind, Hash128);
@@ -141,8 +148,13 @@ pub(crate) struct Store {
     settings: Settings,
     /// Single writer stage. The lock order is `stage`, then `waiting`.
     stage: Mutex<Option<Stage>>,
-    /// Idle read-only stage instances, at most one per concurrent reader thread.
+    /// Idle read-only stage instances, at most `lookups / LOOKUPS_PER_READER`
+    /// and at most one per concurrent reader thread.
     readers: Mutex<Vec<ReaderStage>>,
+    /// Index lookups (misses of `waiting` and `places`) seen by this store.
+    lookups: AtomicUsize,
+    /// Number of live reader stage instances started so far.
+    readers_started: AtomicUsize,
     /// Bumped after each [`Store::publish`] before draining `waiting`, so
     /// readers with an older generation drop their cached shard views.
     generation: AtomicU64,
@@ -279,6 +291,8 @@ impl Store {
             settings,
             stage: Mutex::new(None),
             readers: Mutex::default(),
+            lookups: AtomicUsize::new(0),
+            readers_started: AtomicUsize::new(0),
             generation: AtomicU64::new(0),
             waiting: Arc::default(),
             waiting_count: AtomicUsize::new(0),
@@ -358,21 +372,46 @@ impl Store {
         }
     }
 
+    /// Takes an idle reader stage, or starts a new one if the allowance
+    /// (`1 + lookups / LOOKUPS_PER_READER`, counting the writer as the first)
+    /// permits another instance. Returns `None` when the caller should ask the
+    /// writer instead.
+    fn take_reader(&self, current_gen: u64) -> Option<ReaderStage> {
+        if let Some(reader) = locked(&self.readers).pop() {
+            return Some(reader);
+        }
+        let allowed_readers = self.lookups.load(Ordering::Relaxed) / LOOKUPS_PER_READER;
+        let mut started = self.readers_started.load(Ordering::Relaxed);
+        while started < allowed_readers {
+            match self.readers_started.compare_exchange_weak(
+                started,
+                started + 1,
+                Ordering::Relaxed,
+                Ordering::Relaxed,
+            ) {
+                Ok(_) => {
+                    if let Some(reader) = ReaderStage::start(&self.settings, current_gen) {
+                        return Some(reader);
+                    }
+                    self.readers_started.fetch_sub(1, Ordering::Relaxed);
+                    return None;
+                }
+                Err(actual) => started = actual,
+            }
+        }
+        None
+    }
+
     /// Looks up `entry` in a pooled read-only `cache` stage instance without
     /// acquiring the writer mutex. Reads pack bytes directly through
     /// [`PackPool`], retrying once per vanished pack.
     fn lookup(&self, entry: Entry, claimed: bool) -> Lookup {
+        self.lookups.fetch_add(1, Ordering::Relaxed);
         let mut lost_pack: Option<Hash128> = None;
         for _ in 0..MAX_RETRIES {
             let current_gen = self.generation.load(Ordering::Acquire);
-            let popped = locked(&self.readers).pop();
-            let mut reader = if let Some(reader) = popped {
-                reader
-            } else {
-                let Some(started) = ReaderStage::start(&self.settings, current_gen) else {
-                    return Lookup::ClaimedMiss;
-                };
-                started
+            let Some(mut reader) = self.take_reader(current_gen) else {
+                return Lookup::ClaimedMiss;
             };
             let reset = reader.generation != current_gen;
             let mut out = about(entry);
@@ -383,10 +422,12 @@ impl Store {
                 out.hash(pack);
             }
             let Ok(bytes) = reader.running.send(Job::Lookup, &out.bytes) else {
+                self.readers_started.fetch_sub(1, Ordering::Relaxed);
                 return Lookup::ClaimedMiss;
             };
             let mut r = Reader::new(&bytes);
             if r.u8() != 1 || r.u8() != 0 {
+                self.readers_started.fetch_sub(1, Ordering::Relaxed);
                 return Lookup::ClaimedMiss;
             }
             reader.generation = current_gen;
@@ -572,6 +613,7 @@ impl Store {
         // any eviction or GC.
         self.packs.clear();
         locked(&self.readers).clear();
+        self.readers_started.store(0, Ordering::Relaxed);
         self.tell_uses(&std::mem::take(&mut *locked(&self.used)));
         if locked(&self.stage).is_none() {
             return;

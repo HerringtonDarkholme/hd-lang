@@ -252,13 +252,6 @@ impl Store:
         self.load!(record)
         record.before
 
-    ## The pack `id` that such a host reads from, or `.None` when it is gone.
-    ## The host gives it back to the window.
-    pub fn open_pack!(*mut self, id: Hash128) -> (*mut Shared)? $ FsRead + Locks + Clock:
-        let (pack, opened) = self.window.get!(self.places.pack(id)).ok()?
-        self.mark_pack!(id, opened)
-        .Some(pack)
-
     ## Notes the rows of [`Store.recorded_places`] that the host used, a bit
     ## for each. Cost: a look at each row.
     pub fn saw(*mut self, used: List[u8]) -> void $ Clock:

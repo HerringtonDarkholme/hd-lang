@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use hd_base::Hash128;
 use hd_cache::{CacheStore, EntryKind, encode_entry};
 
-use super::{Settings, Store, WAITING_BYTES, locked, read_locked};
+use super::{LOOKUPS_PER_READER, Settings, Store, WAITING_BYTES, locked, read_locked};
 
 fn scratch(name: &str) -> hd_testkit::Scratch {
     let target = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/kept-tests");
@@ -320,20 +320,40 @@ fn a_run_reads_where_the_last_one_did() {
     assert!(store.get(EntryKind::Unit, &key(1)).is_none());
 }
 
-/// Concurrent multi-threaded hits (with and without a run record, including
-/// folded pages and segments) and unclaimed misses run through pooled reader
-/// stages without acquiring the writer `Store.stage` mutex, and entries
-/// published mid-run invalidate reader views via generation bumps so concurrent
-/// readers see them at once.
+/// Few misses start no extra reader instances; once lookups cross the
+/// allowance (`1 + lookups / LOOKUPS_PER_READER`), concurrent multi-threaded
+/// hits (with and without a run record, including folded pages and segments)
+/// and unclaimed misses run through pooled reader stages without acquiring the
+/// writer `Store.stage` mutex, and entries published mid-run invalidate reader
+/// views via generation bumps so concurrent readers see them at once.
 #[test]
 fn concurrent_hits_and_unclaimed_misses_bypass_the_stage() {
     let dir = scratch("concurrent_hits_and_unclaimed_misses_bypass_the_stage");
-    // 1. Cold unclaimed misses run while the writer stage mutex is held.
+    // 0. Few misses (< LOOKUPS_PER_READER) start no extra reader instances,
+    // asking the writer instead; crossing the threshold starts one.
     {
         let store = Store::new(Settings {
             record: None,
             ..settings(&dir)
         });
+        for n in 0..9 {
+            assert!(store.get(EntryKind::Unit, &key(n)).is_none());
+        }
+        assert_eq!(store.readers_started.load(Ordering::Relaxed), 0);
+        store.lookups.store(LOOKUPS_PER_READER, Ordering::Relaxed);
+        assert!(store.get(EntryKind::Unit, &key(9)).is_none());
+        assert_eq!(store.readers_started.load(Ordering::Relaxed), 1);
+    }
+    // 1. Cold unclaimed misses run while the writer stage mutex is held once
+    // the lookup allowance permits all 4 reader instances.
+    {
+        let store = Store::new(Settings {
+            record: None,
+            ..settings(&dir)
+        });
+        store
+            .lookups
+            .store(4 * LOOKUPS_PER_READER, Ordering::Relaxed);
         let _writer_busy = locked(&store.stage);
         std::thread::scope(|scope| {
             for thread in 0..4 {
@@ -357,6 +377,9 @@ fn concurrent_hits_and_unclaimed_misses_bypass_the_stage() {
         let store = store(&dir);
         // Load empty places once before holding the writer mutex during reads.
         let _ = store.places();
+        store
+            .lookups
+            .store(4 * LOOKUPS_PER_READER, Ordering::Relaxed);
         for batch in 0..3 {
             let start = batch * 500;
             for n in start..start + 500 {
@@ -386,6 +409,9 @@ fn concurrent_hits_and_unclaimed_misses_bypass_the_stage() {
             record: None,
             ..settings(&dir)
         });
+        store
+            .lookups
+            .store(4 * LOOKUPS_PER_READER, Ordering::Relaxed);
         let _writer_busy = locked(&store.stage);
         std::thread::scope(|scope| {
             for thread in 0..4 {
