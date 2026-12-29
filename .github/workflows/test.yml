@@ -1831,9 +1831,12 @@ jobs:
         shell: bash
         env:
           CI_RUNTIME_DEADLINES: "1"
-        run: >-
-          bash scripts/own-engine.sh --config .github/cargo-host-tests.toml
-          test --release --no-fail-fast -p hd_run_wasmtime --features testing
+        # One test runs an hd task, with the pinned release: this job builds no
+        # `hd`, and Ubuntu's own `hd` is hexdump.
+        run: |
+          HD="$(bash scripts/stage0.sh)"
+          export HD
+          bash scripts/own-engine.sh --config .github/cargo-host-tests.toml test --release --no-fail-fast -p hd_run_wasmtime --features testing
 
   # Split from the tests so the longest suite overlaps with the rest. Each
   # mode runs the Build job's conformance binary.
