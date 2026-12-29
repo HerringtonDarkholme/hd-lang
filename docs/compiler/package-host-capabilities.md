@@ -14,12 +14,12 @@ a package's C provider library is the [native FFI](native-ffi.md)
 design. Native provider registration on `native` is specified in
 [Native Package Providers](../../spec/cli/command-line.md#native-package-providers).
 `hd build --engine native` writes its Rust companion `NAME.host.rs`, and
-`hd_run_wasmtime::native` is the embedder surface it registers through.
+`hd_host::native` is the embedder surface it registers through.
 Instantiation resolves each root trait to its registration by nominal identity
 and links its ready methods to the registration's dispatch. The
 companion generates that dispatch and one codec per contract type, in the JS
 host's exchange-buffer encoding, with private-field values as a typed Serde
-tree (`hd_run_wasmtime::native::wire`). The same preflight runs a
+tree (`hd_host::native::wire`). The same preflight runs a
 registered provider only with the app manifest's consent, which the embedder
 passes in `HostSetup::grants` (`hd_run::Consent`, the one index `hd`'s
 `denied-capability` refusal and Node's provider selection also ask).

@@ -16,10 +16,10 @@ in each crate's `Cargo.toml`.
 | --- | --- | --- |
 | `hd_base` | IDs, spans, hashes, fuel, build profile, engine target and level; diagnostic codes and records (`diag`); a parsed file's columns, diagnostics and skim (`syntax`); leaf crate | [Core data structures](../docs/compiler/data-structures.md#3-core-data-structures), [diagnostics](../docs/compiler/tir.md#414-diagnostics), [syntax](../docs/compiler/syntax.md#4-front-half-stages) |
 | `hd_project` | A manifest's data, and the modules, units and package graph as data; the packages that the program `hd` loaded (`selfhost/src/project`, `selfhost/src/deps`), as the driver takes them, and std on disk (`deps`) | [Discovery and units](../docs/compiler/resolution.md#47-discovery-module-identity-and-units), [dependencies](../spec/cli/command-line.md#dependencies) |
-| `hd_host_abi` | Host import and ABI descriptions | [Host interface](hd_run_wasmtime/DESIGN.md#17-host-interface-and-embedding) |
+| `hd_host_abi` | Host import and ABI descriptions | [Host interface](hd_host/DESIGN.md#17-host-interface-and-embedding) |
 | `hd_cache` | Cache keys, entry framing, memory and disk stores | [Cache](hd_cache/DESIGN.md#5-cache) |
-| `hd_run` | Engine-neutral program loading and run outcomes | [Runtime](hd_run_wasmtime/DESIGN.md#16-runtime), [execution engines](../docs/compiler/engines-and-test-runner.md#18-execution-engines-and-tiers) |
-| `hd_run_wasmtime` | The host of the native engine: its providers, and the runs of programs, tests and stages | [Runtime and host interface](hd_run_wasmtime/DESIGN.md) |
+| `hd_run` | Engine-neutral program loading and run outcomes | [Runtime](hd_host/DESIGN.md#16-runtime), [execution engines](../docs/compiler/engines-and-test-runner.md#18-execution-engines-and-tiers) |
+| `hd_host` | The host of the native engine: its providers, and the runs of programs, tests and stages | [Runtime and host interface](hd_host/DESIGN.md) |
 | `hd_engine` | hd's own engine for Wasm modules: machine code by the vendored QBE, and the runtime that runs it | [Native Engine](#native-engine) |
 | `hd_driver` | The threads, bytes and store of a run, and what it reads of each stage's output: an interface's index (`iface`), typed bodies (`tir`), the pipelines (`opt`), the module (`wasm`) and the threads (`sched`) | [Pipeline and task graph](../docs/compiler/design-overview.md#1-overview), [resolution](../docs/compiler/resolution.md), [TIR](../docs/compiler/tir.md#41311-the-typed-ir-tir), [optimizer](../docs/compiler/optimizer.md), [Wasm](../docs/compiler/wasm.md#23-linear-memory-layout), [scheduler](../docs/compiler/scheduler.md) |
 | `hd_web` | Playground compile session over an in-memory store | [Playground on Wasm](hd_web/DESIGN.md) |
@@ -29,7 +29,7 @@ in each crate's `Cargo.toml`.
 | `hd_stages` | The compiler stages written in hd, as the Wasm modules the last release built, and their runner on Node | [Stage0](#stage0) |
 | `hd_stages_code` | No code: the published package that holds two of the stages, as crates.io takes 10 MB at most | [Stage0](#stage0) |
 | `hd_native` | The stages of a build as machine code, which the shipped `hd` runs in place of their modules | [Stages As Machine Code](#stages-as-machine-code) |
-| `hd_stages_wasmtime` | The stages' runner on the native engine, in process | [What Runs In hd](#what-runs-in-hd) |
+| `hd_stages_native` | The stages' runner on the native engine, in process | [What Runs In hd](#what-runs-in-hd) |
 | `hd_command` | The `hd` command as a library and the developer `hd` binary: commands, disk sources and cache, Node engine, REPL | [Command flows](hd_command/DESIGN.md) |
 | `hd-lang` | The crate users install: the `hd` binary over `hd_command` with the shipped features, and std's sources in `~/.hd` | [Publishing](#publishing) |
 
@@ -62,7 +62,7 @@ Developer and test builds default to Node, also optimized builds with only the
 feature `native` and debug builds with all features. The cargo feature `native`
 of `hd_command` adds the engine (`--engine native`, `HD_ENGINE=native`). It is
 off by default, since a build of it compiles QBE and the compiler's stages.
-`hd_engine`, `hd_run_wasmtime` and `hd_stages_wasmtime` are outside the
+`hd_engine`, `hd_host` and `hd_stages_native` are outside the
 workspace's `default-members`, so plain `cargo build`, `cargo test` and
 `cargo clippy` never compile them.
 
@@ -103,7 +103,7 @@ run unchanged.
 cargo test --workspace --all-features    # everything, as CI runs it
 cargo test --features native             # default members plus the engine
 cargo test -p hd_engine                  # each instruction against Node, and traces
-cargo test -p hd_run_wasmtime            # the host alone
+cargo test -p hd_host            # the host alone
 HD_CONFORMANCE_ENGINE=native cargo test --features native -p hd_driver --test conformance
 ```
 
@@ -211,7 +211,7 @@ check keys, so it cannot reuse an unchecked result.
   instead, so a test build compiles the library once, not again in test
   mode: `[lib] test = false`, and a `testing` feature, which the crate's
   dev-dependency on itself turns on, exports what they reach
-  (`hd_driver/src/testing.rs`, and `hd_run_wasmtime/src/internals.rs`, whose
+  (`hd_driver/src/testing.rs`, and `hd_host/src/internals.rs`, whose
   crate already has a public `testing` module). Run them with
   `cargo test -p <crate> --test unit`.
 - Compiler output is tested with stage cases: a plain `.hd` file under
@@ -251,7 +251,7 @@ check keys, so it cannot reuse an unchecked result.
   count change on a freed block fails it.
 
 From the repository root, `cargo test` runs the default members, which
-leave out `hd_run_wasmtime` and the tests that need it. `cargo test --workspace
+leave out `hd_host` and the tests that need it. `cargo test --workspace
 --all-features` runs everything (see [Native Engine](#native-engine)).
 Only update checked-in output after reviewing the diff. `HD_BLESS=1` is the
 one variable that accepts new output: stage baselines, `.tree` snapshots

@@ -123,7 +123,7 @@ pub fn for_module(
             return .Err(
                 coded(
                     "native-provider-missing",
-                    "no native provider registered for package host trait \"${trait_.identity.text()}\": it has no C provider, so `--engine ${engine.name()}` cannot run this program; another native provider needs a Rust program that embeds `hd_run_wasmtime`, and without `--engine`, `hd` runs it on Node",
+                    "no native provider registered for package host trait \"${trait_.identity.text()}\": it has no C provider, so `--engine ${engine.name()}` cannot run this program; another native provider needs a Rust program that embeds `hd_host`, and without `--engine`, `hd` runs it on Node",
                 ),
             )
     .Ok(engine)

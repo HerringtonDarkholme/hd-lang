@@ -30,7 +30,7 @@ The host implements that trait as a *provider*:
   ```
 
   Your application implements those Rust traits and registers them when it
-  instantiates the module, through `hd_run_wasmtime::native`.
+  instantiates the module, through `hd_host::native`.
 
 **What the host controls.**
 

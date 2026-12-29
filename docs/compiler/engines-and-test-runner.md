@@ -1,13 +1,13 @@
 # Engines And Test Runner
 
 Part of the [compiler design](ARCHITECTURE.md). The runtime and host
-interface are in [crates/hd_run_wasmtime/DESIGN.md](../../crates/hd_run_wasmtime/DESIGN.md).
+interface are in [crates/hd_host/DESIGN.md](../../crates/hd_host/DESIGN.md).
 
 ## 18. Execution Engines And Tiers
 
 Two engines run a built program: V8 through Node (`hd_command::node`), and
 hd's own, `native`, in the process of `hd` (`hd_engine`, with the host in
-`hd_run_wasmtime`; [Native Engine](../../crates/README.md#native-engine)).
+`hd_host`; [Native Engine](../../crates/README.md#native-engine)).
 `--engine NAME`, or else `HD_ENGINE`, picks one. A released `hd` runs programs
 on `native` by default. It is the `native` cargo feature of `hd_command`, off
 by default, so a developer build runs them on Node. The REPL runs on `native`
@@ -17,7 +17,7 @@ only.
 
 The engine makes the same machine code in both pipelines of
 [docs/compiler/tiering.md](tiering.md), which differ in the module that they
-give it. `hd_run_wasmtime::EngineConfig` holds these settings.
+give it. `hd_host::EngineConfig` holds these settings.
 
 | Setting | Value |
 | --- | --- |
@@ -38,7 +38,7 @@ give it. `hd_run_wasmtime::EngineConfig` holds these settings.
 
 ### 18.2 Compile Caches
 
-- **Modules, in process only.** `hd_run_wasmtime::cache` keeps compiled
+- **Modules, in process only.** `hd_host::cache` keeps compiled
   modules for the life of the process: a 128-entry LRU per engine, keyed
   by the module bytes, for dev and test execution.
 - **Native release artifacts.** Builds and installs for `native` emit `.cwasm`
@@ -58,7 +58,7 @@ give it. `hd_run_wasmtime::EngineConfig` holds these settings.
   Source/manifest/toolchain and engine compatibility keys determine reuse;
   no accumulated cache-directory scan or native-image hash is needed for a
   direct run. Installed commands keep an artifact hash check.
-- **Per-function machine code** (`hd_run_wasmtime::code_cache`), kept as
+- **Per-function machine code** (`hd_host::code_cache`), kept as
   `clpack` entries of the compiled cache. The key is a hash of QBE's input for
   the function (`hd_engine/src/compile/units.rs`), which abstracts direct call
   targets but not global indices, type immediates or constants, so emitted
@@ -100,7 +100,7 @@ give it. `hd_run_wasmtime::EngineConfig` holds these settings.
   imports resolved once, so each instantiation skips name lookup. The
   host kinds are unit, integration and doc (with its runtime profile).
 - **A `Store` per run or per test case**, with its own epoch deadline.
-  The host sets no heap limit of its own (`hd_run_wasmtime::limits`).
+  The host sets no heap limit of its own (`hd_host::limits`).
   Dropping the store unmaps its memories.
 
 ### 18.4 The Browser Runner

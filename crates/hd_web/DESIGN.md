@@ -35,7 +35,7 @@ calls compile but fail at run time.
 | `Instant::now()` | **panics** | `hd_driver` takes a `Clock`; `hd_web` passes `NoClock` |
 | `thread::scope` | panics | tests only |
 | panics | abort (no unwinding) | an internal error kills the instance; the page restarts the worker |
-| the native engine | not built | `hd_run_wasmtime` is not a dependency |
+| the native engine | not built | `hd_host` is not a dependency |
 
 LTO with abort-on-panic deletes everything after a panicking call, so an
 `Instant::now()` that slips into the browser path produces a tiny wasm
@@ -182,7 +182,7 @@ files drive the REPL panel.
 
 ### 3.2 Running the Output
 
-The output follows `hd_host_abi` (crates/hd_run_wasmtime/DESIGN.md §17):
+The output follows `hd_host_abi` (crates/hd_host/DESIGN.md §17):
 each trait is its own `hd:<Trait>` import module, with `.start` and
 `.finish` pairs for methods that may wait; arguments cross the `hd.x`
 exchange buffer; the exports are `hd.init`, `hd.poll` and `hd.wake`, plus

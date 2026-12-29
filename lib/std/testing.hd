@@ -62,7 +62,7 @@ use std.path.Path
 # (spec/std/testing.md#runner-capabilities). `hd test` binds both host
 # capabilities for the body that the compiler gives an `it_each`, `it_prop`,
 # or `it_prop_with` test case or a `timeout` option, never for the test
-# body itself (crates/hd_run_wasmtime/src/test_engine/runner.rs).
+# body itself (crates/hd_host/src/test_engine/runner.rs).
 ## The capability the test runner provides to a test case.
 ##
 ## Most code uses it through [`temp_dir`], [`skip`] and [`snapshot_file`], not directly.
@@ -1528,7 +1528,7 @@ fn run_case![R, $ Q](body: fn!() -> R $ Q) -> R $ Q:
 
 # A test case's `timeout` option, which its test function evaluates first
 # (spec/std/testing.md#r-std-testing.option.timeout-at-run). The runner
-# fails a body that runs longer (crates/hd_run_wasmtime/src/test_engine/runner.rs).
+# fails a body that runs longer (crates/hd_host/src/test_engine/runner.rs).
 fn case_timeout(limit: Duration) -> void $ TestRunner:
     $.use(TestRunner).report_timeout(limit.as_milliseconds())
 

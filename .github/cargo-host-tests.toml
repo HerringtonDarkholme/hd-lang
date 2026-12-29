@@ -6,7 +6,7 @@
 [profile.release.package.hd_command]
 opt-level = 1
 
-[profile.release.package.hd_run_wasmtime]
+[profile.release.package.hd_host]
 opt-level = 1
 
 [profile.release.package.hd_cache]

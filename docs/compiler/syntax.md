@@ -286,7 +286,7 @@ crate, as an hd program on `native` or Node, one instance per run
 Every stage talks to the compiler through one `@host` trait,
 `selfhost/src/host.hd`'s `Compiler`, whose lists are lent to its native
 provider for the call (`module.host.package.native-references`; the provider
-is [`hd_stages_wasmtime`](../../crates/hd_stages_wasmtime/src/lib.rs)):
+is [`hd_stages_native`](../../crates/hd_stages_native/src/lib.rs)):
 
 ```text
 ask(request: &List[u8]) -> usize; answer(into: &mut List[u8])

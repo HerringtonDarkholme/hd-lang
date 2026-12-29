@@ -124,7 +124,7 @@ fn installed() -> Option<&'static Installed> {
 /// The stages of a process of tests: on Node, or, as in `hd`, in process
 /// when this crate has the feature `native`. Their images are then in
 /// `target/stages/native`, which every test process of the checkout shares
-/// (`hd_run_wasmtime::kept_stage`).
+/// (`hd_host::kept_stage`).
 ///
 /// # Panics
 /// A stage's file cannot be written.
@@ -137,7 +137,7 @@ pub fn embedded() -> &'static hd_stages::testing::Embedded {
         static STAGES: OnceLock<Embedded> = OnceLock::new();
         STAGES.get_or_init(|| {
             let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/stages/native");
-            let stages = hd_stages_wasmtime::Stages::kept_in(dir.as_ref());
+            let stages = hd_stages_native::Stages::kept_in(dir.as_ref());
             Embedded::on(Arc::new(stages))
         })
     }

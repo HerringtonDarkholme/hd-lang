@@ -143,7 +143,7 @@ fn done<T>(result: Result<T, String>) -> T {
 }
 
 /// The imports, by name. The arguments and results of a package's call cross
-/// in the exchange buffer as LEB128 (`crates/hd_run_wasmtime/DESIGN.md`
+/// in the exchange buffer as LEB128 (`crates/hd_host/DESIGN.md`
 /// §17.3), and a lent list as its address and length.
 pub unsafe fn import_ask(c: *mut Base, at: u32, length: u32) -> u32 {
     let base = unsafe { &mut *c };

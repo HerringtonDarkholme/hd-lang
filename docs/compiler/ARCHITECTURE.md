@@ -23,7 +23,7 @@ that `selfhost/src/opt/pipeline.hd` picks by engine target and level. The driver
 each instance's body and runs the folds, the inliner and the ownership
 passes on it, and `selfhost/src/emit` and `selfhost/src/link` emit and link one RC-managed Wasm module.
 The CLI runs it on V8 through Node (`host/*.ts`), or in process on
-hd's own engine (`hd_engine`, hosted by `hd_run_wasmtime`) when built with the `native` feature. Every stage boundary goes through the caller's cache store.
+hd's own engine (`hd_engine`, hosted by `hd_host`) when built with the `native` feature. Every stage boundary goes through the caller's cache store.
 
 ## Crates
 
@@ -89,9 +89,9 @@ Services, driver and runtime:
 - `hd_run`: the engine-neutral embedding API, the poll and wake driver, the
   test runner core, the live-execution journal, and what a host and the
   engine of a durable run say to each other.
-- `hd_run_wasmtime`: the host of hd's own engine and its providers; outside the
-  default members. [DESIGN.md](../../crates/hd_run_wasmtime/DESIGN.md)
-- `hd_stages_wasmtime`: the runner of `hd_stages`' programs on it, in
+- `hd_host`: the host of hd's own engine and its providers; outside the
+  default members. [DESIGN.md](../../crates/hd_host/DESIGN.md)
+- `hd_stages_native`: the runner of `hd_stages`' programs on it, in
   process, for `hd` and for the driver's tests.
 
 Tools and front ends:
@@ -153,7 +153,7 @@ Tools and front ends:
   that a running stage's questions are answered from; in `hd_run`, its run lock files, signal handlers and group slots; in `hd_command`, the counting
   allocator (`work.rs`), the load average and the run on `native`; in
   `hd_stages`, the Node process's owner (`node/job.rs`); in
-  `hd_stages_wasmtime`, mapping a stage's image and lending a job's answers; and in `hd_run_wasmtime`, running
+  `hd_stages_native`, mapping a stage's image and lending a job's answers; and in `hd_host`, running
   compiled code, host replies, the native C providers and the code cache.
 
 ## Cross-Cutting Design Docs

@@ -264,7 +264,7 @@ fn hd_stages_override_checks_version_and_runs_altered_stage() {
         "{}",
         String::from_utf8_lossy(&ok.stderr)
     );
-    let key = hd_run_wasmtime::stage_key(false).expect("stage key");
+    let key = hd_host::stage_key(false).expect("stage key");
     let (_, expected) = Program::Front.image_key(key, front_hash);
     assert!(
         cache.join("native/stages").join(&expected).is_file(),

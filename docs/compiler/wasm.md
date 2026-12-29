@@ -255,7 +255,7 @@ runtime can change its representation without breaking a program.
 | Memory | Holds | Exported as |
 | --- | --- | --- |
 | 0 | static data, the frame region, the page table, every counted object | not exported: the host reads and writes only `hd.x` (§23.23) |
-| 1 | the exchange buffer (crates/hd_run_wasmtime/DESIGN.md §17.3) | `hd.x` |
+| 1 | the exchange buffer (crates/hd_host/DESIGN.md §17.3) | `hd.x` |
 
 - **Why two memories.** The exchange buffer grows from address 0 as the
   host's results need, so it cannot share a memory with a heap that must
@@ -534,7 +534,7 @@ The allocator is hd in `std.rt.alloc`, the refcount study's §6
   candidate buffer are counted buffers in memory 0.
 - **Exports and imports** are `hd.init`, `hd.poll`, `hd.wake`,
   `hd.x` (memory 1), `hd.cancel` for a scenario, and the `hd:rt`,
-  `hd:prim` and capability imports of crates/hd_run_wasmtime/DESIGN.md
+  `hd:prim` and capability imports of crates/hd_host/DESIGN.md
   §17.2.
 - **Panics** call a stub that writes the report through `hd:rt` and
   traps (§15.5); a message literal is copied straight from static data to
@@ -1612,7 +1612,7 @@ handles and runtime-profile traits, so programs that use `fs`, `process`,
 (`emit/rt/boundary.hd`).
 
 - **One wire format, generated in the module.** The host contract stays
-  crates/hd_run_wasmtime/DESIGN.md §17: the exchange buffer is the memory exported as
+  crates/hd_host/DESIGN.md §17: the exchange buffer is the memory exported as
   `hd.x`, and every structured argument and result crosses in it in the
   §17.4 encoding. This backend generates the encoders and decoders over
   its own layouts, so `host/*.ts` and the native host share one

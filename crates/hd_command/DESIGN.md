@@ -191,7 +191,7 @@ makes none: making them was 8.5 of the 9.2 seconds of a first `hd FILE` (4 cores
 2026-12-26). The release's own `hd` writes them with `hd --stage-images DIR`,
 and the smoke test of the archive fails when a command made one. An image is for
 a level of processors, not for the machine that made it
-(`hd_run_wasmtime/src/precompiled.rs`, `FEATURES`), so its key is the same on a
+(`hd_host/src/precompiled.rs`, `FEATURES`), so its key is the same on a
 user's machine. One without that level and a run under `HD_WORK` find no image
 of their key and make their own, as above. `cargo install hd-lang` makes the
 images in its build script and keeps them in `$HD_HOME/stages/`
@@ -373,7 +373,7 @@ those of `hd --launcher` carry its answers.
    fixed types
    ([`cli.repl.input-types`](../../spec/cli/command-line.md#r-cli.repl.input-types)).
 3. A session thread with a guest-sized stack owns the engine's session
-   (`WasmtimeSession`, or the Node session). The main thread reads
+   (`NativeSession`, or the Node session). The main thread reads
    inputs and, on Ctrl-C, stops an input that computes or cancels one
    that waits on the host (`cli.repl.stop`, `cli.repl.cancel`).
 4. Each input builds a linked module importing the initialized storage

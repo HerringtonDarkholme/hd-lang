@@ -54,6 +54,11 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 - A `.cwasm` image that an earlier hd made does not run (#3384); hd says so.
   To migrate, build it again with `hd build --release`, and install an
   installed program again.
+- The companion `NAME.host.rs` that `hd build --engine native` writes names the
+  crate of hd's host `hd_host`, which was `hd_run_wasmtime`, and its engine and
+  instance `NativeEngine` and `NativeInstance`, which were `WasmtimeEngine` and
+  `WasmtimeInstance` (#3384). To migrate, depend on `hd_host`, build the program
+  again and copy the new companion, and use the new names.
 
 ## v0.0.16 — 2026-12-27
 

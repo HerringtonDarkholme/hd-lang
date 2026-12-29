@@ -1,6 +1,6 @@
 //! hd's own engine for WebAssembly on the systems that
 //! `build.rs` names: QBE makes machine code of a module (`compile`), and this
-//! runs it for the host (`crates/hd_run_wasmtime`).
+//! runs it for the host (`crates/hd_host`).
 //!
 //! - `layout.rs` says where code finds what is not in the guest's memory.
 //! - `arch` has what differs by processor, and `os` what differs by system:

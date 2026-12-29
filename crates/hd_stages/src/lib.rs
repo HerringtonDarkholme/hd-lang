@@ -5,7 +5,7 @@
 //! `hd-stages.manifest`, so editing `selfhost/` rebuilds no Rust. Only
 //! `hd_web` (`feature = "page"`) embeds its packed `page` stage.
 //!
-//! `hd_stages_wasmtime` runs them in process, as the shipped `hd` does.
+//! `hd_stages_native` runs them in process, as the shipped `hd` does.
 //! [`node`] runs them in a Node process: `hd_command`'s builds without
 //! `native` use it, and tests, by `hd_testkit`.
 //!

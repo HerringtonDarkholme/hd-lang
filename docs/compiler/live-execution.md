@@ -6,7 +6,7 @@ The code cites sections 2, 4, 5, 7, 8 and 9 by number; section 6 points at
 [durable runs](durable-runs.md). Journal
 checkpoints, an initialized base module with extension modules using a
 memory snapshot inside it, are `Checkpoint` in
-`hd_run_wasmtime/src/session.rs`.
+`hd_host/src/session.rs`.
 
 ## Summary
 
@@ -206,7 +206,7 @@ bytes per event; a typical session is under 1 MB. Each session has a cap
 session the cap is a checkpoint threshold: a completed input that takes
 the active journal past it captures the memories and numeric globals
 and archives the rows so far, and a restore loads that image and replays
-only the active tail (`Checkpoint`, `hd_run_wasmtime/src/session.rs`).
+only the active tail (`Checkpoint`, `hd_host/src/session.rs`).
 
 ## 5. Replay
 

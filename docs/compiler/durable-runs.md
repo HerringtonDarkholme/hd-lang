@@ -22,8 +22,8 @@ without running the step again.
 | Run directory | `selfhost/src/durable/runs.hd` |
 | What a host and the engine say to each other | `hd_run::durable` (`Engine`), the jobs of `selfhost/src/durable/jobs.hd`, and `hd_stages::durable` between them |
 | File system calls | `selfhost/src/durable/machine.hd`, `hd_run::durable::files` |
-| Interception in the native host | `hd_run_wasmtime::host::link::define` |
-| Step instances | `std.remote` `step_run!` and `step_serve`, the `hd.step` export, `hd_run_wasmtime::host::state` |
+| Interception in the native host | `hd_host::host::link::define` |
+| Step instances | `std.remote` `step_run!` and `step_serve`, the `hd.step` export, `hd_host::host::state` |
 | Command line | `selfhost/src/command/{run,resume}.hd`, and what they ask of Rust, `crates/hd_command/src/asked/durable.rs` |
 
 ## Why Replay Is Sound

@@ -5,13 +5,13 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::OnceLock;
 
-use hd_run::{Grants, HostSetup, Limits};
-use hd_run_wasmtime::scenario::{Scenario, drive_scenario};
-use hd_run_wasmtime::testing::{CaseRun, PropertyEngine, execute_case};
-use hd_run_wasmtime::{
+use hd_host::scenario::{Scenario, drive_scenario};
+use hd_host::testing::{CaseRun, PropertyEngine, execute_case};
+use hd_host::{
     EngineConfig, NativeBodyRunner, PreparedTest, RuntimeProfile, TestEngine, TestEnvironment,
     TestHostKind,
 };
+use hd_run::{Grants, HostSetup, Limits};
 
 use super::{Ran, Run, TestCase, Work};
 
@@ -33,8 +33,7 @@ pub fn run(wasm: &[u8], run: &Run) -> Result<Ran, String> {
     let failed = |why| format!("native: {why}");
     match &run.work {
         Work::Entry { scenario: None } => {
-            let ran =
-                hd_run_wasmtime::run_captured_with_profile(config, profile()?, wasm, &setup());
+            let ran = hd_host::run_captured_with_profile(config, profile()?, wasm, &setup());
             let ran = ran.map_err(failed)?;
             Ok(Ran {
                 status: i32::from(ran.status),
@@ -194,7 +193,7 @@ fn test_results(
         let Some((export, init)) = test.run else {
             continue;
         };
-        let case = hd_run_wasmtime::testing::TestCase {
+        let case = hd_host::testing::TestCase {
             test: export,
             init,
             kind: test.kind.clone(),
@@ -217,14 +216,14 @@ fn test_results(
 /// The code cache over `$HD_CACHE/obj` when `HD_CACHE` is set
 /// (`docs/compiler/engines-and-test-runner.md` §18.2): a later run with the
 /// same cache takes this run's machine code.
-pub fn code_cache() -> Option<hd_run_wasmtime::CodeCache> {
+pub fn code_cache() -> Option<hd_host::CodeCache> {
     let dir = PathBuf::from(std::env::var_os("HD_CACHE")?);
-    hd_run_wasmtime::install_code_cache(hd_cache::LooseStore::new(dir.join("obj")))
+    hd_host::install_code_cache(hd_cache::LooseStore::new(dir.join("obj")))
 }
 
 /// What the code cache did, for the runtime report.
 pub fn code_cache_line() -> String {
-    let stats = hd_run_wasmtime::code_cache_stats();
+    let stats = hd_host::code_cache_stats();
     format!(
         "code cache: {} functions reused, {} compiled",
         stats.hits, stats.compiled
@@ -233,5 +232,5 @@ pub fn code_cache_line() -> String {
 
 /// The stack that a thread needs to host a guest.
 pub fn worker_stack() -> usize {
-    hd_run_wasmtime::thread_stack(&EngineConfig::default())
+    hd_host::thread_stack(&EngineConfig::default())
 }

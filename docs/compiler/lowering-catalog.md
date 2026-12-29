@@ -290,7 +290,7 @@ name. Producing it allocates nothing. See
 
 The host boundary encodes handles as scalar IDs; providers validate their
 lifetime. See [host value codecs](wasm.md#2323-host-value-codecs)
-and [the host ABI](../../crates/hd_run_wasmtime/DESIGN.md#17-host-interface-and-embedding).
+and [the host ABI](../../crates/hd_host/DESIGN.md#17-host-interface-and-embedding).
 There is no universal slot/generation bit split for every provider.
 
 ### Suspension Frames

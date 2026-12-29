@@ -515,12 +515,12 @@ dependencies = [
  "hd_cache",
  "hd_command",
  "hd_driver",
+ "hd_host",
  "hd_host_abi",
  "hd_project",
  "hd_run",
- "hd_run_wasmtime",
  "hd_stages",
- "hd_stages_wasmtime",
+ "hd_stages_native",
  "hd_testkit",
  "libc",
  "mimalloc",
@@ -542,12 +542,12 @@ dependencies = [
  "hd_base",
  "hd_cache",
  "hd_driver",
+ "hd_host",
  "hd_host_abi",
  "hd_project",
  "hd_run",
- "hd_run_wasmtime",
  "hd_stages",
- "hd_stages_wasmtime",
+ "hd_stages_native",
  "hd_testkit",
  "rayon",
  "serde",
@@ -597,6 +597,44 @@ dependencies = [
  "serde",
  "syn 3.0.10",
  "wasmparser 0.261.0",
+]
+
+[[package]]
+name = "hd_host"
+version = "0.0.16"
+dependencies = [
+ "cap-fs-ext",
+ "cap-primitives",
+ "cap-std",
+ "flate2",
+ "getrandom 0.4.3",
+ "hd_base",
+ "hd_cache",
+ "hd_driver",
+ "hd_engine",
+ "hd_host",
+ "hd_host_abi",
+ "hd_project",
+ "hd_run",
+ "hd_stages",
+ "hd_stages_native",
+ "hd_testkit",
+ "hostname",
+ "hyper",
+ "hyper-util",
+ "libloading",
+ "nix",
+ "process-wrap",
+ "rayon",
+ "rustix",
+ "rustls",
+ "socket2",
+ "tempfile",
+ "tokio",
+ "ureq",
+ "wasm-encoder 0.258.3",
+ "webpki-roots",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -652,44 +690,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "hd_run_wasmtime"
-version = "0.0.16"
-dependencies = [
- "cap-fs-ext",
- "cap-primitives",
- "cap-std",
- "flate2",
- "getrandom 0.4.3",
- "hd_base",
- "hd_cache",
- "hd_driver",
- "hd_engine",
- "hd_host_abi",
- "hd_project",
- "hd_run",
- "hd_run_wasmtime",
- "hd_stages",
- "hd_stages_wasmtime",
- "hd_testkit",
- "hostname",
- "hyper",
- "hyper-util",
- "libloading",
- "nix",
- "process-wrap",
- "rayon",
- "rustix",
- "rustls",
- "socket2",
- "tempfile",
- "tokio",
- "ureq",
- "wasm-encoder 0.258.3",
- "webpki-roots",
- "windows-sys 0.61.2",
-]
-
-[[package]]
 name = "hd_stages"
 version = "0.0.16"
 dependencies = [
@@ -709,14 +709,14 @@ name = "hd_stages_code"
 version = "0.0.16"
 
 [[package]]
-name = "hd_stages_wasmtime"
+name = "hd_stages_native"
 version = "0.0.16"
 dependencies = [
  "hd_base",
+ "hd_host",
  "hd_host_abi",
  "hd_native",
  "hd_run",
- "hd_run_wasmtime",
  "hd_stages",
 ]
 

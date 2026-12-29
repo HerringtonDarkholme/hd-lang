@@ -7,13 +7,13 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use hd_base::wire::Reader;
-use hd_run::case::{CaseRun, Snapshot, TestCase};
-use hd_run::{Consent, Grants, HostSetup, Limit};
-use hd_run_wasmtime::testing::PropertyEngine;
-use hd_run_wasmtime::{
+use hd_host::testing::PropertyEngine;
+use hd_host::{
     EngineConfig, NamedProgram, NativeBodyRunner, PreparedTest, TestEngine, TestEnvironment,
     TestHostKind,
 };
+use hd_run::case::{CaseRun, Snapshot, TestCase};
+use hd_run::{Consent, Grants, HostSetup, Limit};
 
 use super::{CASE, Tell, module, property_engine};
 use crate::asked::put_text;
@@ -244,7 +244,7 @@ impl Run {
         if self.durable {
             runner = runner.isolating_steps();
         }
-        hd_run_wasmtime::testing::execute_case(&case.test, &mut runner, property, &mut done)
+        hd_host::testing::execute_case(&case.test, &mut runner, property, &mut done)
     }
 }
 

@@ -28,7 +28,7 @@ package edits and compares each warm `hd check` with a clean check over
 a cache containing std alone. It also checks a second checkout path.
 `same_size_edit.hd` covers an edit through `hd build`.
 
-A test of `hd_driver` or `hd_run_wasmtime` picks its store by what it checks:
+A test of `hd_driver` or `hd_host` picks its store by what it checks:
 
 | The test checks | Store |
 | --- | --- |

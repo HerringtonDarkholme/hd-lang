@@ -295,7 +295,7 @@ For the open literal variables of
   ([spec/std/http.md](../../spec/std/http.md)). The HTTP server is the
   server SDK package ([package host capabilities](package-host-capabilities.md)).
 - The native host resolves file operations relative to granted directory
-  handles (`hd_run_wasmtime/src/fs/sandbox.rs`). The Node host
+  handles (`hd_host/src/fs/sandbox.rs`). The Node host
   (`host/node-fs.ts`) checks `coversPath`, then opens the path by name;
   Node has no `openat`. A symlink swapped between the check and open
   can escape the grant.

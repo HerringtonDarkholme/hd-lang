@@ -1,5 +1,5 @@
 //! Which engine runs a program: V8 through Node (`node::run`, the
-//! developer default), or hd's own in this process (`hd_run_wasmtime`), `native`,
+//! developer default), or hd's own in this process (`hd_host`), `native`,
 //! chosen by `--engine NAME` or else `HD_ENGINE`. The one in this process runs the default profile's `Console`, `ConsoleInput`, `Clock`, `Args`, `Env`, `FsRead`,
 //! `FsWrite`, `Process`, `Random`, `Sys`, `Http`, `Net` and their handle traits; a
 //! package host trait selects Node before startup unless `--engine` names
@@ -28,7 +28,7 @@ pub(crate) mod in_process;
 pub(crate) mod in_process;
 
 /// A durable run's engine, as the host holds it
-/// (`hd_run_wasmtime::Wrapped`).
+/// (`hd_host::Wrapped`).
 pub(crate) type DurableEngine = std::sync::Arc<std::sync::Mutex<dyn hd_run::durable::Engine>>;
 
 /// The explicit program limit, which has no default (`cli.limit.none`).
@@ -156,7 +156,7 @@ pub(crate) fn run(
 }
 
 /// What stops the input that a session runs, or takes such a stop back
-/// (`hd_run_wasmtime::Stopper`).
+/// (`hd_host::Stopper`).
 #[cfg(feature = "native")]
 pub(crate) trait Stop: Send + Sync {
     fn stop(&self);
@@ -164,7 +164,7 @@ pub(crate) trait Stop: Send + Sync {
 }
 
 /// A session of the REPL on an engine in this process
-/// (`hd_run_wasmtime::WasmtimeSession`). One on Node is the program's own
+/// (`hd_host::NativeSession`). One on Node is the program's own
 /// (`selfhost/src/command/node_session.hd`).
 #[cfg(feature = "native")]
 pub(crate) trait Session {
@@ -175,7 +175,7 @@ pub(crate) trait Session {
         wasm: &[u8],
         sources: &[(u32, &str)],
         live: Option<u32>,
-    ) -> Result<hd_run_wasmtime::Ran, String>;
+    ) -> Result<hd_host::Ran, String>;
 
     fn clear(&mut self) -> Result<(), String>;
 

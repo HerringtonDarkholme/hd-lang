@@ -24,10 +24,10 @@ use std::path::Path;
 
 use crate::hd;
 use hd_base::SliceSort as _;
+use hd_host::native::{self, CallContext, HostError, HostResult, NativeCall};
+use hd_host::{EngineConfig, HostIo, NativeEngine};
 use hd_host_abi::schema::Contract;
 use hd_run::{Consent, Grants, HostSetup, Instance as _, Limits, RunEnd};
-use hd_run_wasmtime::native::{self, CallContext, HostError, HostResult, NativeCall};
-use hd_run_wasmtime::{EngineConfig, HostIo, WasmtimeEngine};
 use hd_testkit::Scratch;
 
 /// One run's exit status, standard output and first standard error line.
@@ -206,7 +206,7 @@ fn consent(root: &Path) -> Consent {
 }
 
 fn native(built: &Built, providers: Vec<Provider>) -> Run {
-    let engine = WasmtimeEngine::new(EngineConfig::default()).expect("engine");
+    let engine = NativeEngine::new(EngineConfig::default()).expect("engine");
     let module = engine
         .load(&built.wasm, &hd_cache::MemoryStore::default())
         .expect("the module loads");

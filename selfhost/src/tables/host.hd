@@ -3,7 +3,7 @@
 ## call for a method that returns at once, and a cold leaf frame for one that
 ## may wait; a method that no reachable code calls links no host method, and
 ## its slot traps (`docs/compiler/wasm.md` §23.23,
-## `crates/hd_run_wasmtime/DESIGN.md` §17.2).
+## `crates/hd_host/DESIGN.md` §17.2).
 ##
 ## A trait's methods come from the host ABI's table for std's own, from a C
 ## provider's table (`docs/compiler/native-ffi.md`, "Wasm"), or, for a runtime

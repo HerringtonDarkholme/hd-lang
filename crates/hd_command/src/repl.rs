@@ -7,7 +7,7 @@
 //!
 //! A session has a thread, with the stack a guest needs, that does one job at a
 //! time. On a terminal Ctrl-C interrupts the input that runs through the
-//! session's [`hd_run_wasmtime::Stopper`]: an input that computes is stopped
+//! session's [`hd_host::Stopper`]: an input that computes is stopped
 //! (`cli.repl.stop`), and one that waits on the host is cancelled at once,
 //! running its `defer` suites (`cli.repl.cancel`). The session picks which by
 //! the input's state.
@@ -399,11 +399,7 @@ impl Shell {
     /// Runs the last build: replays the inputs before `before`, or all, and
     /// then runs input `live`.
     #[cfg(feature = "native")]
-    fn run(
-        &mut self,
-        live: Option<u32>,
-        before: Option<u32>,
-    ) -> Result<hd_run_wasmtime::Ran, String> {
+    fn run(&mut self, live: Option<u32>, before: Option<u32>) -> Result<hd_host::Ran, String> {
         let (wasm, _) = self.built.as_ref().ok_or("nothing is built")?;
         let sources: Vec<(u32, &str)> = (self.inputs.iter())
             .filter(|(n, _)| before.is_none_or(|before| **n < before))
@@ -467,7 +463,7 @@ fn numbers(r: &mut Reader<'_>) -> Vec<u32> {
 
 /// What a run did, as `read_ran` of `session.hd` reads it.
 #[cfg(feature = "native")]
-fn put_ran(out: &mut Writer, ran: hd_run_wasmtime::Ran) {
+fn put_ran(out: &mut Writer, ran: hd_host::Ran) {
     out.u32(u32::try_from(ran.kept.len()).unwrap_or(u32::MAX));
     for list in [&ran.skipped, &ran.dropped] {
         out.len_of(list);

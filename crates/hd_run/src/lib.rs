@@ -1,9 +1,9 @@
-//! `hd_run`: the embedding API (`crates/hd_run_wasmtime/DESIGN.md` §17.9), the poll/wake
+//! `hd_run`: the embedding API (`crates/hd_host/DESIGN.md` §17.9), the poll/wake
 //! driver (`docs/compiler/wasm.md` §14.4), the test runner core
 //! (`docs/compiler/engines-and-test-runner.md` §19), the live-execution journal
 //! (`docs/compiler/live-execution.md` §4), and what a host and a durable run
 //! say to each other (`durable`; `docs/compiler/durable-runs.md`). No
-//! engine lives here: wasmtime is in `hd_run_wasmtime`, the browser's in `hd_web`.
+//! engine lives here: hd's own is in `hd_host`, the browser's in `hd_web`.
 
 // Only the signal actions are unsafe: their registration (`signals`) and
 // the leaked slots they read (`groups`); and on Windows, a run's

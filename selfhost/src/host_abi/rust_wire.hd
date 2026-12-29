@@ -1,6 +1,6 @@
 ## The Rust that comes from the ABI model: `crates/hd_host_abi/src/wire/types.rs`,
 ## every std type the host call table reaches as a Rust type with its `Wire`
-## codec, and `crates/hd_run_wasmtime/src/abi.rs`, every host method's
+## codec, and `crates/hd_host/src/abi.rs`, every host method's
 ## descriptor.
 use std.collections.Set
 use std.text.StringBuilder
@@ -164,7 +164,7 @@ pub enum Output {
     Pair,
 }
 
-/// A host method (`crates/hd_run_wasmtime/DESIGN.md` §17.2): `waits` is
+/// A host method (`crates/hd_host/DESIGN.md` §17.2): `waits` is
 /// false for one import or true for `.start` and `.finish`; `input` is
 /// the parameter holding the exchange buffer length, if any; `output` is
 /// the call or `.start` import's Wasm result shape.
@@ -227,7 +227,7 @@ fn matches_keys(keys: &List[string]) -> string:
     "        matches!(\n            self,\n            $joined\n        )\n"
 
 ## The text of `abi.rs`. Cost: linear in it.
-pub fn wasmtime_methods(table: &Table) -> string:
+pub fn native_methods(table: &Table) -> string:
     out := StringBuilder::new()
     out.push(METHODS_HEAD)
     # A trait and the handles it gives share its key.

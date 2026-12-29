@@ -1,6 +1,6 @@
 //! One test case's result as a runner reports it, the same for every
 //! engine: the Node test host's JSON line (`host/cases.ts`) and the
-//! wasmtime runner's record (`hd_run_wasmtime::testing`).
+//! native runner's record (`hd_host::testing`).
 
 use std::path::PathBuf;
 

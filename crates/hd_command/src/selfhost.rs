@@ -158,7 +158,7 @@ impl Image {
 
 /// The image of key `key` that the release's folder `dir` holds under the
 /// name that `path` has in the cache. One that this machine cannot run has
-/// another key (`hd_run_wasmtime::stage_key`), so it is not found.
+/// another key (`hd_host::stage_key`), so it is not found.
 fn shipped(dir: &Path, key: Hash128, path: &Path) -> Option<PathBuf> {
     let file = dir.join(path.file_name()?);
     crate::engine::has_stage_image(&file, key).then_some(file)
@@ -181,8 +181,8 @@ pub(crate) fn ship(dir: &Path) -> Result<(), String> {
     )?;
     let images = Program::RUN
         .into_iter()
-        .filter(|&p| !dest.hash(p).is_ok_and(|h| hd_stages_wasmtime::holds(p, h)));
-    hd_stages_wasmtime::write_images(&dest, dir, images, crate::default_jobs()).map(|_| ())
+        .filter(|&p| !dest.hash(p).is_ok_and(|h| hd_stages_native::holds(p, h)));
+    hd_stages_native::write_images(&dest, dir, images, crate::default_jobs()).map(|_| ())
 }
 
 /// cost: one manifest lookup, and the stage's image made once per module.

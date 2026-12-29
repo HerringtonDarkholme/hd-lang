@@ -7,10 +7,10 @@
 [features]
 default = ["images"]
 # The images of the compiler's own programs, made by `build.rs`.
-images = ["dep:hd_stages_wasmtime"]
+images = ["dep:hd_stages_native"]
 
 [build-dependencies]
-hd_stages_wasmtime = { workspace = true, optional = true }
+hd_stages_native = { workspace = true, optional = true }
 
 # `cargo install` builds with this package's profile. It is `dist`, but for
 # `strip`: with the value that cargo gives build scripts, and their

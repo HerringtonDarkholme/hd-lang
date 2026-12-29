@@ -5,7 +5,7 @@
 //! machine compiles it.
 //!
 //! An [`Instance`] is one run of a stage's `main`, as
-//! `hd_run_wasmtime::Resident` is on `hd_engine`: it has its own memory, and its
+//! `hd_host::Resident` is on `hd_engine`: it has its own memory, and its
 //! own stack on the thread that has the job, to which a fiber switches.
 //!
 //! Prior art: Zig's bootstrap and Firefox's `RLBox` run wasm2c's output. As

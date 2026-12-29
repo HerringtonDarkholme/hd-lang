@@ -40,7 +40,7 @@ interfaces and does not reach around them:
                                 run the link-time cleanup ═══════════════► [link entry] = Wasm bytes
                                   │
             ┌─────────────────────┴──────────────────────────┐
-            ▼ native (hd_run_wasmtime)                        ▼ browser (hd_web + generated JS glue)
+            ▼ native (hd_host)                        ▼ browser (hd_web + generated JS glue)
    in-process module cache, clpack entries          program worker: WebAssembly.compile
    InstancePre                                      imports from the JS host
    Store per run / per test case                    poll/wake loop on the worker's event loop
@@ -50,7 +50,7 @@ interfaces and does not reach around them:
 `═══►` marks a cache boundary. Every boundary goes through `CacheStore`,
 and every key follows crates/hd_cache/DESIGN.md §5.3's hygiene: no paths,
 no IDs, no thread counts. Link folds byte-identical functions (§13.7).
-`hd_run_wasmtime` compiles and runs outside the task graph.
+`hd_host` compiles and runs outside the task graph.
 
 `Link` emits every instance of the program in one task, on one thread
 (`selfhost/src/link`).
@@ -123,7 +123,7 @@ and `selfhost/src/link`'s.
 | `hd_driver` | the pipelines (`opt`, [optimizer.md](optimizer.md)), what tools read of a module (`wasm`), and the threads and store of a run |
 | `hd_host_abi` | the host ABI description: traits, methods, codecs, wait flags, host primitive imports |
 | `hd_run` | engine-independent runtime pieces: a module's sections, grants, import checks |
-| `hd_run_wasmtime` | the host of `hd_engine`, providers of the default profile, the in-process module cache and the `clpack` code cache |
+| `hd_host` | the host of `hd_engine`, providers of the default profile, the in-process module cache and the `clpack` code cache |
 | `hd_web` | the compiler in the playground's worker |
 
 The JS host's codecs and method descriptors (`host/gen/abi.ts`) are

@@ -1,8 +1,8 @@
 //! The engine in this process. `absent.rs` has the same items for a build
 //! without it.
 
+use hd_host as host;
 use hd_run::{HostSetup, RunEnd};
-use hd_run_wasmtime as host;
 
 /// The selected C libraries as the host takes them.
 pub(crate) fn libraries(c: &[crate::node::CLibrary]) -> Vec<host::native::c::Library> {
@@ -97,7 +97,7 @@ pub(crate) fn worker_stack() -> usize {
 /// A session, and the code cache its inputs share with earlier runs, which goes
 /// after it.
 struct Live {
-    session: host::WasmtimeSession,
+    session: host::NativeSession,
     _code: Option<host::CodeCache>,
 }
 
@@ -112,7 +112,7 @@ pub(super) fn session() -> Result<Box<dyn super::Session>, String> {
     };
     // Before the engine, so its inputs reuse earlier runs' functions.
     let code = code_cache();
-    let engine = host::WasmtimeEngine::new(host::EngineConfig::default())?;
+    let engine = host::NativeEngine::new(host::EngineConfig::default())?;
     let journal = hd_stages::durable::session::lazy(crate::selfhost::start_durable);
     let session = engine.session(&setup, host::HostIo::process(), journal);
     let session = session.map_err(|error| match error {

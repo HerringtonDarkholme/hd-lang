@@ -1,4 +1,4 @@
-## The contracts of `example.org/ui-tui@0.3.0` that `hd_run_wasmtime`'s tests
+## The contracts of `example.org/ui-tui@0.3.0` that `hd_host`'s tests
 ## write providers for, by the names that `host_binding!` takes
 ## (`bindings_files.hd`). They are here, as no program of hd makes some of their forms.
 use pkg.host_abi.schema.{Contract, Field, Identity, Interface, Method, Value, Variant}

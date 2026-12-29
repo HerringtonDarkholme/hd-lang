@@ -1,4 +1,4 @@
-## The default profile's host traits end to end (`crates/hd_run_wasmtime/DESIGN.md`
+## The default profile's host traits end to end (`crates/hd_host/DESIGN.md`
 ## §17, spec/cli/command-line.md "Host Capabilities"): each program runs under
 ## `hd`, its host calls crossing the exchange buffer with the codecs of §17.4,
 ## and each provider asks the grant first (`cli.host.default-profile.granted`).
@@ -117,7 +117,7 @@ it("fails a body past its timeout", timeout=3minutes):
     )
     assert_equal(ran.status, 1)
 
-# A host wait is cut at the timeout (`crates/hd_run_wasmtime/DESIGN.md` §17.8):
+# A host wait is cut at the timeout (`crates/hd_host/DESIGN.md` §17.8):
 # an integration test that sleeps past its timeout fails with `time-limit`,
 # while one within it passes.
 it("cuts a sleep past the timeout of its case", timeout=3minutes):

@@ -307,11 +307,11 @@ jobs:
         [
           {"shard": "cli", "part": "0/2", "invert": "", "pattern": "^crates/hd_command/all$", "filter": ""},
           {"shard": "cli", "part": "1/2", "invert": "", "pattern": "^crates/hd_command/all$", "filter": "in_hd::"},
-          {"shard": "host", "invert": "", "pattern": "^crates/hd_run_wasmtime/|^crates/hd_command/(hd|hd_command)$", "filter": ""},
+          {"shard": "host", "invert": "", "pattern": "^crates/hd_host/|^crates/hd_command/(hd|hd_command)$", "filter": ""},
           {"shard": "driver workloads and conformance", "invert": "", "pattern": "^crates/hd_driver/(all|conformance)$", "filter": "--skip pathological::"},
           {"shard": "driver pathological", "invert": "", "pattern": "^crates/hd_driver/all$", "filter": "pathological::"},
           {"shard": "driver stages", "invert": "", "pattern": "^crates/hd_driver/stages$", "filter": ""},
-          {"shard": "workspace remainder", "invert": "-v", "pattern": "^crates/(hd_command|hd_run_wasmtime)/|^crates/hd_driver/(all|stages|conformance)$", "filter": ""}
+          {"shard": "workspace remainder", "invert": "-v", "pattern": "^crates/(hd_command|hd_host)/|^crates/hd_driver/(all|stages|conformance)$", "filter": ""}
         ]
     steps:
       - name: Check out
@@ -1479,7 +1479,7 @@ jobs:
 
       - &host-lint
         name: Lint host crates
-        run: cargo clippy -p hd_run_wasmtime -p hd_command --features hd_command/dist,hd_driver/native --all-targets -- -D warnings
+        run: cargo clippy -p hd_host -p hd_command --features hd_command/dist,hd_driver/native --all-targets -- -D warnings
 
       - &host-build
         name: Build host test binaries and the matching std manifest
@@ -1488,7 +1488,7 @@ jobs:
           HD: hd
         run: |
           node -e "require('node:fs').mkdirSync('target', {recursive: true})"
-          cargo --config .github/cargo-host-tests.toml test --release --no-fail-fast --features hd_command/dist,hd_driver/native -p hd_cache -p hd_project -p hd_run -p hd_run_wasmtime -p hd_command --no-run --message-format=json-render-diagnostics > target/ci-host-build.json
+          cargo --config .github/cargo-host-tests.toml test --release --no-fail-fast --features hd_command/dist,hd_driver/native -p hd_cache -p hd_project -p hd_run -p hd_host -p hd_command --no-run --message-format=json-render-diagnostics > target/ci-host-build.json
           export PATH="$PWD/target/release:$PATH"
           node scripts/bootstrap-tools-std.ts target/ci-host-build.json
           export HD_STD="$PWD/target/tools-bootstrap/lib/std"
@@ -1507,7 +1507,7 @@ jobs:
       # Rustdoc still needs Cargo and the built dependencies.
       - &host-docs
         name: Test host documentation
-        run: cargo --config .github/cargo-host-tests.toml test --release --doc --no-fail-fast --features hd_command/dist,hd_driver/native -p hd_cache -p hd_project -p hd_run -p hd_run_wasmtime -p hd_command
+        run: cargo --config .github/cargo-host-tests.toml test --release --doc --no-fail-fast --features hd_command/dist,hd_driver/native -p hd_cache -p hd_project -p hd_run -p hd_host -p hd_command
 
       - &host-list
         name: List host tests
@@ -1582,7 +1582,7 @@ jobs:
       # schedule and a manual run still run everything here, so a shared test
       # that fails only on one OS shows within about 12 hours, as for
       # compiler and std changes. A push runs:
-      # - every test of hd_cache, hd_project, hd_run and hd_run_wasmtime;
+      # - every test of hd_cache, hd_project, hd_run and hd_host;
       # - hd_command's tests except the modules in SHARED, which check
       #   language and command logic through `hd` and take no OS branch.
       #   A new module runs on every OS until it is listed here. Of its tests

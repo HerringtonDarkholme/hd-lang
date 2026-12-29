@@ -97,15 +97,14 @@ fn emitted_pairs_on(wasm_target: WasmTarget) {
 /// The native host prints the checked report of `wasm` too.
 #[cfg(all(feature = "checked-report", feature = "native"))]
 fn reports_on_native(wasm_target: WasmTarget, wasm: &[u8]) {
-    let config = hd_run_wasmtime::EngineConfig::default();
+    let config = hd_host::EngineConfig::default();
     let setup = hd_run::HostSetup {
         grants: hd_run::Grants::default(),
         limits: hd_run::Limits::default(),
         args: Vec::new(),
         program: String::new(),
     };
-    let ran = hd_run_wasmtime::run_captured(config, wasm, &setup)
-        .unwrap_or_else(|error| panic!("{error}"));
+    let ran = hd_host::run_captured(config, wasm, &setup).unwrap_or_else(|error| panic!("{error}"));
     let report = String::from_utf8_lossy(&ran.stderr);
     assert!(
         ran.status == 0 && report.starts_with("cycles freed: "),
