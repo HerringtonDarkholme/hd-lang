@@ -205,8 +205,8 @@ impl Running:
             root,
             "${temporary.join("$place")}",
         )]
-        if run.engine == .Wasmtime:
-            return self.on_wasmtime!(&run, native, placed)
+        if run.engine.in_process():
+            return self.in_process!(&run, native, placed)
         shared := Shared {
             jobs: run.jobs,
             time_limit: run.time_limit,
@@ -226,7 +226,7 @@ impl Running:
         self.batch = .Some(batch)
         asked!(w, fn(_r): ())
 
-    fn on_wasmtime!(
+    fn in_process!(
         &self,
         run: &Run,
         native: List[Child],

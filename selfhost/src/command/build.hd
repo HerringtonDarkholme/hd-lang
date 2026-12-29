@@ -90,7 +90,7 @@ pub fn unless_reported[T](
     value.ok_or_else(fn(): reporter.finish(HD_FAILURE))
 
 ## The module of `wanted` below `build`, which is a native image for a release
-## on Wasmtime. With `runs`, a module whose host traits choose another engine
+## on an engine that has them. With `runs`, a module whose host traits choose another engine
 ## is not written.
 ##
 ## Cost: with nothing changed, one lookup, and the write of a module; an image
@@ -101,7 +101,7 @@ pub fn artifact!(
     reporter: &mut Reporter,
 ) -> Result[Module, u8] $ Console + FsRead + FsWrite + Launcher:
     engine := options.engine.engine
-    image := options.release && !options.portable && engine == .Wasmtime
+    image := options.release && !options.portable && engine.in_process()
     directory := Path(wanted.root)
         .join("build")
         .join(if options.release: "release" else: "debug")
@@ -116,7 +116,7 @@ pub fn artifact!(
     }
     found := unless_failed(module!(&wanted.of, .Some(wanted.entry), &how), reporter)?
     let (reports, built) = match found:
-        (reports, .Some(built)) if built.image =>
+        (reports, .Some(built)) if built.image.is_some() =>
             if (
                 runs_here(wanted, options, &built)
                 && has_companions!(directory, wanted.name, &built)
@@ -131,8 +131,8 @@ pub fn artifact!(
     written := write_all!(directory, wanted.name, engine, &built)
     unless_failed(written, reporter)?
     if image:
-        unless_failed(native!(built.number, wanted.epochs, out), reporter)?
-        built.image = true
+        unless_failed(native!(built.number, engine, wanted.epochs, out), reporter)?
+        built.image = .Some(engine)
     else:
         unless_failed(write!(built.number, out), reporter)?
     .Ok(built)
@@ -140,7 +140,10 @@ pub fn artifact!(
 ## Whether a native image of `built` can run: a build that nothing runs makes
 ## one all the same.
 fn runs_here(wanted: &Wanted, options: &Options, built: &Module) -> bool:
-    !wanted.runs || for_module(options.engine, &built.contract, &built.tables) == .Ok(.Wasmtime)
+    (
+        !wanted.runs
+        || for_module(options.engine, &built.contract, &built.tables) == .Ok(options.engine.engine)
+    )
 
 fn has_companions!(directory: Path, name: string, built: &Module) -> bool $ FsRead:
     if built.contract.interfaces.is_empty():
@@ -154,8 +157,8 @@ fn is_file!(path: Path) -> bool $ FsRead:
     stat!(path).ok().and_then(fn(found): found).is_some_and(fn(found): found.kind == .File)
 
 ## Writes what goes beside the module `name` in `directory`: with `HD_WAT` its
-## text, the JavaScript glue of its package host traits, and for Wasmtime their
-## Rust companion (`cli.host.package.native-artifact-companion`), without
+## text, the JavaScript glue of its package host traits, and for an engine in
+## this process their Rust companion (`cli.host.package.native-artifact-companion`), without
 ## changing the module (`native-portable-identity`). A stale one of a build
 ## that needs none goes.
 fn write_all!(
@@ -168,7 +171,7 @@ fn write_all!(
     for text in built.text:
         write_text!(directory.join("$name.wat"), text).map_err(told)?
     hosted := !built.contract.interfaces.is_empty()
-    let companion: string? = if hosted && engine == .Wasmtime:
+    let companion: string? = if hosted && engine.in_process():
         .Some(native_rust(&built.contract)?)
     else:
         .None
@@ -365,7 +368,7 @@ tests:
             [
                 "programs jobs=0 /work",
                 "module 0 entry=src/main.hd release wasmtime own image there=/work/build/release/shop.cwasm",
-                "native 7 /work/build/release/shop.cwasm",
+                "native 7 wasmtime /work/build/release/shop.cwasm",
             ],
         ),
         (

@@ -1,0 +1,43 @@
+# phis of the same constants, of which one is a float's bits
+
+export
+function d $test(w %c, l %p) {
+@start
+	jnz %c, @yes, @no
+@yes
+	%w =w copy 3
+	%d =d copy 3
+	jmp @end
+@no
+	%w =w copy 0
+	%d =d copy 0
+@end
+	storew %w, %p
+	ret %d
+}
+
+export
+function d $flag(w %a) {
+@start
+	%c =w cnew %a, 7
+	jnz %c, @yes, @no
+@yes
+	%d =d copy 1
+	jmp @end
+@no
+	%d =d copy 0
+@end
+	ret %d
+}
+
+# >>> driver
+# #include <string.h>
+# extern double test(int, int *), flag(int);
+# static long long bits(double d) { long long l; memcpy(&l, &d, 8); return l; }
+# int main(void) {
+# 	int n;
+# 	if (bits(test(1, &n)) != 3 || n != 3) return 1;
+# 	if (bits(test(0, &n)) != 0 || n != 0) return 2;
+# 	return bits(flag(1)) != 1 || bits(flag(7)) != 0;
+# }
+# <<<

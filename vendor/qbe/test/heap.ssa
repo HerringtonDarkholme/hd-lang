@@ -1,0 +1,107 @@
+# hd's globals, which are below its heap, stay loaded after a store into the
+# heap, and a word that is extended twice gives one address
+
+export
+function w $global(w %a, w %v) {
+@start
+	%h =l heap
+	%g =l add %h, -568
+	%x =w loadw %g
+	%e =l extuw %a
+	%p =l add %h, %e
+	storew %v, %p
+	%y =w loadw %g
+	%r =w add %x, %y
+	ret %r
+}
+
+# a store that starts below the heap may reach it, and one into the heap
+# may reach another word's
+export
+function w $edge(w %a, w %b, w %v) {
+@start
+	%h =l heap
+	%g =l add %h, -4
+	%n =w loadw %g
+	%m =w loadw %h
+	%e =l extuw %a
+	%p =l add %h, %e
+	%f =l extuw %b
+	%q =l add %f, %h
+	%p4 =l add %p, 4
+	%x =w loadw %p4
+	storew %v, %q
+	%e1 =l extuw %a
+	%p1 =l add %h, %e1
+	%p2 =l add %p1, 4
+	%y =w loadw %p2
+	%d =w sub %y, %x
+	%s =l extuw %d
+	%t =l shl %s, 32
+	storel %t, %g
+	%z =w loadw %h
+	%r =w sub %z, %m
+	%r1 =w add %r, %n
+	ret %r1
+}
+
+# the word's value, not its first address, is what counts in a loop
+export
+function w $chase(w %a, w %n) {
+@start
+	%h =l heap
+	%e0 =l extuw %a
+	%p0 =l add %h, %e0
+	storew %a, %p0
+@loop
+	%w =w phi @start %a, @next %y
+	%i =w phi @start %n, @next %j
+	%e =l extuw %w
+	%p =l add %h, %e
+	%x =w loadw %p
+	jnz %i, @next, @end
+@next
+	%f =l extuw %w
+	%q =l add %h, %f
+	%q4 =l add %q, 4
+	%y =w loadw %q4
+	%j =w sub %i, 1
+	jmp @loop
+@end
+	%k =w loadw %p0
+	%r =w add %x, %k
+	ret %r
+}
+
+# >>> driver
+# #include <assert.h>
+# #ifdef __x86_64__
+# extern unsigned global(unsigned, unsigned);
+# extern unsigned edge(unsigned, unsigned, unsigned);
+# extern unsigned chase(unsigned, unsigned);
+# static unsigned long at[200];
+# static unsigned run(void *f, unsigned a, unsigned b, unsigned c) {
+# 	unsigned r;
+# 	__asm__ volatile("push %%r15\n\tmov %5, %%r15\n\tcall *%4\n\tpop %%r15"
+# 		: "=a"(r), "+D"(a), "+S"(b), "+d"(c)
+# 		: "b"(f), "r"((long)(at + 100))
+# 		: "rcx", "r8", "r9", "r10", "r11", "memory", "cc");
+# 	return r;
+# }
+# int main(void) {
+# 	unsigned *h = (unsigned *)(at + 100);
+# 	h[-142] = 21;
+# 	assert(run(global, 40, 7, 0) == 42 && h[10] == 7);
+# 	h[-1] = 5, h[0] = 100, h[6] = 3, h[7] = 4;
+# 	assert(run(edge, 20, 24, 10) == -88u && h[0] == 7);
+# 	h[20] = 80, h[21] = 96, h[24] = 1, h[25] = 112, h[28] = 2, h[29] = 80;
+# 	assert(run(chase, 80, 0, 0) == 160);
+# 	assert(run(chase, 80, 1, 0) == 81);
+# 	assert(run(chase, 80, 2, 0) == 82);
+# 	assert(run(chase, 80, 3, 0) == 160);
+# 	return 0;
+# }
+# #else
+# int main(void) { return 0; }
+# #endif
+# <<<

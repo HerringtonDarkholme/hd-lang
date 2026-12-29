@@ -1,0 +1,82 @@
+## The instructions of a function's body
+## ([WebAssembly core, 5.4](https://webassembly.github.io/spec/core/binary/instructions.html)).
+##
+## An instruction is a number: its byte, or for one after a prefix byte its
+## number there, past the first of its kind (`MORE`, `VECTOR`, `ATOMIC`).
+##
+## Cost: O(1) for each instruction, and the length of a branch's table.
+use pkg.qbe.wasm.Bytes
+
+# The first numbers of the instructions after a prefix.
+let MORE: u32 = 0x100
+pub let VECTOR: u32 = 0x200
+pub let ATOMIC: u32 = 0x400
+
+## An instruction: its number, what follows it, and the memory of an access.
+pub struct Instruction:
+    pub number: u32
+    pub a: u64 = 0
+    pub b: u64 = 0
+    pub memory: usize = 0
+    ## Where what follows starts.
+    pub from: usize = 0
+
+## Whether code that runs as often as other code starts after an instruction:
+## `loop`, `if`, `else`, `end` and `br_if`. A module's counts
+## (`pkg.qbe.wasm.Module.counts`) have one number for each.
+pub fn starts(number: u32) -> bool:
+    (number >= 0x03 && number <= 0x05) || number == 0x0B || number == 0x0D
+
+## Reads the next instruction, all of it, so that one that never runs is
+## skipped by the same code.
+pub fn next(r: &mut Bytes) -> Instruction:
+    first := r.u8()
+    number := match first:
+        0xFC => MORE + u32(r.number())
+        0xFD => VECTOR + u32(r.number())
+        0xFE => ATOMIC + u32(r.number())
+        _ => u32(first)
+    let mut i = Instruction { number, from: r.at }
+    match number:
+        # A block's type, and the integers.
+        0x02..=0x04 => i.a = u64(r.signed())
+        0x41..=0x42 => i.a = u64(r.signed())
+        0x43 => i.a = r.fixed(4)
+        0x44 => i.a = r.fixed(8)
+        0x0C..=0x0D => i.a = r.number()
+        0x0E =>
+            for _ in 0..=r.index():
+                _ := r.number()
+        0x10 => i.a = r.number()
+        0x12 => i.a = r.number()
+        0x11 => (i.a, i.b) = (r.number(), r.number())
+        0x13 => (i.a, i.b) = (r.number(), r.number())
+        0x1C =>
+            n := r.index()
+            r.at += n
+        0x20..=0x26 => i.a = r.number()
+        0x28..=0x3E => access(&mut i, r)
+        0x3F..=0x40 => i.a = r.number()
+        0xD0..=0xD2 => i.a = r.number()
+        0x108 => (i.a, i.b) = (r.number(), r.number())
+        0x109 => i.a = r.number()
+        0x10A => (i.a, i.b) = (r.number(), r.number())
+        0x10B => i.a = r.number()
+        0x200..=0x20B => access(&mut i, r)
+        0x20C..=0x20D => (i.a, i.b) = (r.fixed(8), r.fixed(8))
+        0x215..=0x222 => i.b = u64(r.u8())
+        0x254..=0x25B =>
+            access(&mut i, r)
+            i.b = u64(r.u8())
+        0x25C..=0x25D => access(&mut i, r)
+        0x403 => r.at += 1
+        n if n >= ATOMIC => access(&mut i, r)
+        _ => pass
+    i
+
+# How an access is aligned, which says nothing here, its memory, and its
+# offset.
+fn access(i: &mut Instruction, r: &mut Bytes) -> void:
+    if r.number() & 0x40 != 0:
+        i.memory = r.index()
+    i.a = r.number()

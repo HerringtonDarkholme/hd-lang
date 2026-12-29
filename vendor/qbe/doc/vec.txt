@@ -1,0 +1,95 @@
+	Vectors, and what else hd needs of WebAssembly
+	==============================================
+
+The class v holds 16 bytes.  A temporary, a phi, a parameter, an argument
+and a result of a function can have it, and copies, calls and selects
+of blocks work as for the other classes.  A lane is counted from the
+lowest address, and its bytes are little endian.
+
+	v_LO_HI         a constant: two signed 64-bit integers in decimal,
+	                the low 8 bytes first (v_0_0 is zero)
+	%x =v loadv %p  16 bytes from any address, aligned or not
+	storev %x, %p
+
+  Operations
+  ----------
+
+ops.h lists them.  A name ends in the width of the lanes that go in, and
+has s or u before it where the sign of the lanes matters.  A comparison
+gives lanes of all ones or all zeros, and a shift takes a w and uses it
+modulo the width.  Where the arguments of an operation have no order in
+the list below, they are those of WebAssembly's instruction, first to
+first, and so is every result, NaNs, clamping and halves included.
+
+What WebAssembly has and is not an operation of its own:
+
+	lt, le (s, u)   vgts, vges, vgtu, vgeu with the arguments swapped
+	f gt, ge        vflt, vfle with the arguments swapped
+	i ne            veq, then vxor with v_-1_-1
+	not             vxor with v_-1_-1
+	i neg           vsub from v_0_0
+	bitselect a b c vor (vand a, c), (vandn b, c);  vandn is a & ~b
+	shuffle         vshuf a, b, LO, HI: the 16 indices, as two 64-bit
+	                integers like those of v_LO_HI
+	lanes           the lane is a constant after the arguments:
+	                =w vget8s %v, 3;  =v vins8 %v, %w, 3
+	                vget32 gives w or s, and vget64 l or d, by the class
+	                of the result; vinss and vinsd take the s and the d
+	load splat      the load as l, w, loadub or loaduh, then vsplatN
+	load zero       loaduw or loadl to an l, then vpack %l, 0
+	load NxM        loadl, vpack %l, 0, then vextls or vextlu
+	load, store lane  loadub.. then vinsN;  vgetN then storeb..
+	splat of floats vsplats, vsplatd
+
+The relaxed instructions can be the strict ones.
+
+  Scalars
+  -------
+
+	fabs, fcopysign, fmin, fmax     WebAssembly's, for s and d
+	sqrt, floor, ceil, ftrunc, rint ditto (rint is nearest)
+	stosis, stouis, dtosis, dtouis  float to w or l, clamped: trunc_sat
+	umulh, smulh                    the high 64 bits of a product
+
+Division, remainder and the plain conversions to integers do not check
+their arguments: what WebAssembly traps on, and the remainder by -1 of
+the least integer, needs a branch in the input.  A constant divisor
+becomes a multiplication (div.c), so the input need not do it.
+
+  Atomics
+  -------
+
+	%o =w atload32 %p               atstore32 %v, %p
+	%o =w atadd32 %v, %p            and atsub, atand, ator, atxor, atswap
+	%o =w atcas32 %expected, %new, %p
+
+They are sequentially consistent, take 8, 16, 32 or 64 bits of memory
+and the low bits of a value, and give what was there before with zeros
+above; the class of the value and the result is w or l, as in
+WebAssembly.  atcas compares the low bits of what it expects, as many
+as it takes of memory.  The address is aligned to the width.
+
+  Several results
+  ---------------
+
+	retval w %b             %a =w call $f(...)
+	retval d %c             %b =w result
+	ret %a                  %c =d result
+
+retval gives a further result before a ret, and each result after a call
+takes the next one; the classes and the order are the same on both sides.
+None may be left out before the last that is used.  Nine integers go in
+rax, rdx, rcx, rsi, rdi, r8, r9, r10 and r11, floats and vectors in xmm0
+and on, and integers past the ninth in xmm14 and down, the first result
+of the function included: up to 24 results, of which 15 are not integers.
+
+  How it is done
+  --------------
+
+amd64/vec.c takes an operation without an instruction of its own apart
+before GVN, which then shares and moves the parts and their constants,
+and amd64/vec.h has a row with name and encoding for each instruction
+that is left.  They need SSE4.2, and lzcnt, tzcnt and popcnt need BMI1
+and ABM.  Other targets have no vectors yet.
+
+tools/vectest.hd compares every operation with plain C.

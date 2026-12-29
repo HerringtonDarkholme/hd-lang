@@ -114,14 +114,32 @@ impl BytesOut:
 
     ## A length, then the bytes of `s`.
     pub fn str(&mut self, s: string) -> void:
+        self.u32(u32(s.len()))
+        self.str_raw(s)
+
+    ## The bytes of `s` alone.
+    pub fn str_raw(&mut self, s: string) -> void:
         n := s.len()
-        self.u32(u32(n))
         self.need(n)
         let k: usize = 0
         while k < n:
             Simd::[u8, 16]::load_str_or(s, k, 0).store(&mut self.bytes, self.at + k)
             k += 16
         self.at += n
+
+    ## `n` in decimal digits.
+    pub fn decimal(&mut self, n: u64) -> void:
+        let digits: usize = 1
+        let rest = n
+        while rest >= 10:
+            digits += 1
+            rest /= 10
+        self.need(digits)
+        self.at += digits
+        rest = n
+        for k in 1..=digits:
+            self.bytes[self.at - k] = u8(0x30 + rest % 10)
+            rest /= 10
 
     ## The bytes of `from` from `start` up to `end`.
     pub fn bytes(&mut self, from: &List[u8], start: usize, end: usize) -> void:
@@ -212,6 +230,13 @@ tests:
             let mut out = bytes_out(0)
             out.small_words(&words.slice(n, words.len()), 250, long)
             assert_equal(out.done(), want.slice(n, want.len()))
+
+    it("writes a number's digits"):
+        let mut out = bytes_out(0)
+        for n in [0u64, 9, 10, 12_345, 0xFFFFFFFFFFFFFFFF]:
+            out.decimal(n)
+            out.u8(0x20)
+        assert_equal(string::from_utf8_lossy(out.done()), "0 9 10 12345 18446744073709551615 ")
 
     it("changes a word that is written"):
         let mut out = bytes_out(8)

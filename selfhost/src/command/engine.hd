@@ -16,15 +16,31 @@ pub enum Engine:
     Node
     ## Wasmtime, in the process of `hd`.
     Wasmtime
+    ## hd's own, there too.
+    Native
+
+impl Engine:
+    ## Whether it runs programs in the process of `hd`: it has native images,
+    ## C providers and durable runs then.
+    pub fn in_process(&self) -> bool:
+        *self != .Node
+
+    pub fn name(&self) -> string:
+        match self:
+            .Node => "node"
+            .Wasmtime => "wasmtime"
+            .Native => "native"
 
 ## The engine that the word `name` names.
 pub fn named(name: string) -> Result[Engine, string]:
     match name:
         "node" => .Ok(.Node)
         "wasmtime" => .Ok(.Wasmtime)
-        _ => .Err("`$name` is no engine; the engines are `node` and `wasmtime`")
+        "native" => .Ok(.Native)
+        _ => .Err("`$name` is no engine; the engines are `node`, `wasmtime` and `native`")
 
-let MISSING: string = "this build of hd has no wasmtime engine; rebuild with `--features wasmtime`"
+let NO_WASMTIME: string = "this build of hd has no wasmtime engine; rebuild with `--features wasmtime`"
+let NO_NATIVE: string = "this build of hd has no native engine, which is for x86-64 Linux; use `wasmtime` or `node`"
 
 ## A command's engine, and whether `--engine` named it: only a named one is
 ## kept for a program that needs a package host trait
@@ -42,7 +58,9 @@ pub fn chosen(flag: Engine?) -> Result[Choice, string] $ Env + Launcher:
 
 fn from_environment() -> Result[Engine, string] $ Env + Launcher:
     match $.use(Env).get("HD_ENGINE").unwrap_or(""):
-        "" => named($.use(Launcher).default_engine())
+        "" =>
+            own := $.use(Launcher).engines()
+            named(own.split_once(" ").map_or(own, fn(parts): parts._0))
         name =>
             why := match named(name):
                 .Ok(engine) =>
@@ -53,10 +71,9 @@ fn from_environment() -> Result[Engine, string] $ Env + Launcher:
             .Err("HD_ENGINE: $why")
 
 fn built_in(engine: Engine) -> Result[Engine, string] $ Launcher:
-    # What loads C libraries is Wasmtime.
-    if engine == .Wasmtime && $.use(Launcher).target().is_none():
-        return .Err(MISSING)
-    .Ok(engine)
+    if $.use(Launcher).engines().split(" ").any(fn(name): name == engine.name()):
+        return .Ok(engine)
+    .Err(if engine == .Native: NO_NATIVE else: NO_WASMTIME)
 
 ## The engine that runs a program, by what provides its package host traits
 ## (`cli.host.package.native-cli-choice`).
@@ -71,15 +88,21 @@ pub struct ByHost:
 
 ## The engines of a command that names none, whose own is `engine`.
 pub fn by_host(engine: Engine) -> ByHost $ Launcher:
-    # What loads C libraries is Wasmtime.
-    native := if $.use(Launcher).target().is_some(): Engine.Wasmtime else: Engine.Node
+    # What loads C libraries is an engine in this process.
+    native := if engine.in_process():
+        engine
+    else if $.use(Launcher).target().is_some():
+        Engine.Wasmtime
+    else:
+        Engine.Node
     ByHost { none: engine, native, script: .Node }
 
 ## The engine that runs a module with the package host traits of `contract`, of
 ## which those with a table in `tables` have a C provider, decided once before
 ## the module loads (`cli.host.package.native-cli-startup`). A named engine is
-## final. Else a module whose every such trait has a C provider runs on
-## Wasmtime, if this build has it, and any other with one on Node
+## final. Else a module whose every such trait has a C provider runs on the
+## command's own engine if that is in this process, else on Wasmtime if this
+## build has it, and any other with one on Node
 ## (`cli.host.package.native-cli-choice`).
 ##
 ## Cost: one pass over the traits.
@@ -100,11 +123,11 @@ pub fn for_module(
             if !covered:
                 return .Ok(engines.script)
             engine = engines.native
-        else if engine == .Wasmtime && !covered:
+        else if engine.in_process() && !covered:
             return .Err(
                 coded(
                     "native-provider-missing",
-                    "no native provider registered for package host trait \"${trait_.identity.text()}\": it has no C provider, so `--engine wasmtime` cannot run this program; another native provider needs a Rust program that embeds `hd_run_wasmtime`, and without `--engine`, `hd` runs it on Node",
+                    "no native provider registered for package host trait \"${trait_.identity.text()}\": it has no C provider, so `--engine ${engine.name()}` cannot run this program; another native provider needs a Rust program that embeds `hd_run_wasmtime`, and without `--engine`, `hd` runs it on Node",
                 ),
             )
     .Ok(engine)
@@ -117,12 +140,20 @@ tests:
 
     it_each("the flag wins, then HD_ENGINE, then the default", [
         ("", "", true, "Engine.Node"),
+        ("native", "node", true, "Engine.Native, named"),
+        ("", "native", true, "Engine.Native"),
+        ("native", "", false, NO_NATIVE),
         ("", "wasmtime", true, "Engine.Wasmtime"),
         ("node", "wasmtime", true, "Engine.Node, named"),
         ("wasmtime", "v8", true, "Engine.Wasmtime, named"),
-        ("wasmtime", "", false, MISSING),
-        ("", "wasmtime", false, "HD_ENGINE: $MISSING"),
-        ("", "v8", true, "HD_ENGINE: `v8` is no engine; the engines are `node` and `wasmtime`"),
+        ("wasmtime", "", false, NO_WASMTIME),
+        ("", "wasmtime", false, "HD_ENGINE: $NO_WASMTIME"),
+        (
+            "",
+            "v8",
+            true,
+            "HD_ENGINE: `v8` is no engine; the engines are `node`, `wasmtime` and `native`",
+        ),
     ], body=fn!(row: (string, string, bool, string)):
         said := $.with(
             Env=ScriptedEnv::new({ "HD_ENGINE": row._1 }),
@@ -142,9 +173,12 @@ tests:
         (Engine.Wasmtime, false, "Server", "", "Engine.Node"),
         (Engine.Wasmtime, false, "Lamp Server", "Lamp", "Engine.Node"),
         (Engine.Node, false, "Lamp Server", "Lamp Server", "Engine.Wasmtime"),
+        (Engine.Native, false, "Lamp Server", "Lamp Server", "Engine.Native"),
+        (Engine.Native, false, "Server", "", "Engine.Node"),
         (Engine.Node, true, "Lamp", "Lamp", "Engine.Node"),
         (Engine.Wasmtime, true, "Lamp", "Lamp", "Engine.Wasmtime"),
         (Engine.Wasmtime, true, "Lamp Server", "Lamp", "\"sdk@1.2.0/Server\""),
+        (Engine.Native, true, "Server", "", "so `--engine native` cannot run"),
     ], body=fn!(row: (Engine, bool, string, string, string)):
         words := fn(text: string) -> List[string]:
             text.split(" ").filter(fn(word): word != "").collect()

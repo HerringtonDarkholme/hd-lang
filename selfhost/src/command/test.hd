@@ -85,9 +85,10 @@ fn options(args: List[string]) -> Result[Options, string] $ Env + Launcher:
             _ if out.selection.file.is_some() => return .Err("`hd test` takes at most one FILE")
             _ => out.selection.file = .Some(word)
     out.selection.engine = chosen_engine(flags.engine)?.engine
-    # `cli.test.durable.engine`: the instances of steps are Wasmtime's.
-    if out.durable && out.selection.engine != .Wasmtime:
-        return .Err("a durable run runs on wasmtime; add `--engine wasmtime`")
+    # `cli.test.durable.engine`: the instances of steps are those of an
+    # engine in this process.
+    if out.durable && !out.selection.engine.in_process():
+        return .Err("a durable run runs on wasmtime or native; add `--engine wasmtime`")
     out.json = flags.json
     out.selection.packages = flags.packages
     out.selection.builds = Builds { target: flags.target, jobs: flags.jobs }
@@ -761,7 +762,10 @@ tests:
         ("--seed x", "`--seed x`: N is a whole number"),
         ("--fast", "`hd test` has no option `--fast`"),
         ("a.hd b.hd", "`hd test` takes at most one FILE"),
-        ("--durable --engine node", "a durable run runs on wasmtime; add `--engine wasmtime`"),
+        (
+            "--durable --engine node",
+            "a durable run runs on wasmtime or native; add `--engine wasmtime`",
+        ),
         ("a.hd -p x", "`hd test` takes a FILE or `-p NAME`, not both"),
         ("/w/src", "`/w/src` is a directory, not a FILE; select a package member with `-p NAME`"),
         ("a.txt", "`a.txt` is not an .hd file"),

@@ -1,0 +1,97 @@
+# code that seldom runs, in a section of its own: `sel` and `loop` go there
+# for a branch and for a table's target, and `loop` comes back if its blocks
+# have weights (`qbe -r`)
+
+export
+function w $sel(w %n, w %m) {
+@start
+	jtbl %n, @def, @a, @trap, @b, @far, @c
+@a
+	%r1 =w add %m, 10
+	ret %r1
+@b
+	%r2 =w mul %m, 3
+	jnz %m, @some, @zero
+@some
+	ret %r2
+@zero
+	call $stop(w 2)
+	hlt
+@c
+	%r3 =w call $sel(w 0, w %m)
+	%r4 =w add %r3, %r3
+	ret %r4
+@far
+	call $stop(w 1)
+	hlt
+@trap
+	hlt
+@def
+	%d =w csltw %m, 0
+	jnz %d, @low, @high
+@low
+	ret %m
+@high
+	%r5 =w sub 0, %m
+	ret %r5
+}
+
+export
+function l $loop(l %p, w %n) {
+@start
+@head
+	%i =w phi @start 0, @next %i1
+	%s =l phi @start 0, @next %s1
+	%c =w csltw %i, %n
+	jnz %c, @body, @end
+@body
+	%x =l extsw %i
+	%o =l mul %x, 4
+	%q =l add %p, %o
+	%v =w loadw %q
+	%j =w and %v, 7
+	jtbl %j, @many, @one, @two, @bad, @one
+@one
+	%s2 =l extsw %v
+	%s3 =l add %s, %s2
+	jmp @next
+@two
+	%w =w call $note(w %v)
+	%s4 =l extsw %w
+	%s5 =l add %s, %s4
+	jmp @next
+@many
+	%s6 =l add %s, 100
+	jmp @next
+@bad
+	call $stop(w 3)
+	hlt
+@next
+	%s1 =l phi @one %s3, @two %s5, @many %s6
+	%i1 =w add %i, 1
+	jmp @head
+@end
+	ret %s
+}
+
+# >>> driver
+# #include <assert.h>
+# #include <setjmp.h>
+# extern int sel(unsigned, int);
+# extern long loop(int *, int);
+# static jmp_buf env;
+# void stop(int n) { longjmp(env, n); }
+# int note(int n) { return n * 1000; }
+# int main(void) {
+# 	int a[] = {8, 1, 3, 5, 2};
+# 	assert(sel(0, 4) == 14 && sel(2, 4) == 12 && sel(4, 4) == 28);
+# 	assert(sel(5, 4) == -4 && sel(-1, -6) == -6);
+# 	switch (setjmp(env)) {
+# 	case 0: sel(3, 1); return 1;
+# 	case 1: sel(2, 0); return 2;
+# 	case 2: loop(a, 5); return 3;
+# 	}
+# 	assert(loop(a, 4) == 1111 && loop(a, 0) == 0);
+# 	return 0;
+# }
+# <<<

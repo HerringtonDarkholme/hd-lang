@@ -1,0 +1,120 @@
+## Arithmetic that is more than one of QBE's operations: division, and floats
+## to integers.
+use std.num.Integer
+use pkg.qbe.ops
+use pkg.qbe.func.{Func, Value}
+use pkg.qbe.il.{Arg, F32, F64, I32, I64}
+use pkg.qbe.layout.{INTEGER_OVERFLOW, NOT_A_NUMBER}
+
+## A quotient or a remainder. The machine traps a zero divisor and an overflow,
+## and the engine tells the two apart.
+pub fn divide(f: &mut Func, ty: u8, signed: bool, remainder: bool) -> void:
+    b := f.pop()
+    a := f.pop().arg
+    op := if signed:
+        (if remainder: ops.REM else: ops.DIV)
+    else if remainder:
+        ops.UREM
+    else:
+        ops.UDIV
+    let by = b.arg
+    if signed && remainder:
+        # The machine divides, which overflows for the least value and -1,
+        # though the remainder is 0: that of 1 is 0 too.
+        by = match b.arg:
+            .Const(-1) => .Const(1)
+            .Const(k) => .Const(k)
+            _ =>
+                minus := f.two(I32, if ty == I32: ops.CEQW else: ops.CEQL, b.arg, .Const(-1))
+                f.choose(minus, ty, .Const(1), b.arg)
+    f.mark()
+    r := f.two(ty, op, a, by)
+    f.push(ty, r)
+
+## The 128-bit product of two i64, the low half below.
+pub fn multiply_wide(f: &mut Func, op: u32) -> void:
+    b := f.pop().arg
+    a := f.pop().arg
+    low := f.two(I64, ops.MUL, a, b)
+    f.push(I64, low)
+    high := f.two(I64, op, a, b)
+    f.push(I64, high)
+
+## The 128-bit sum or difference of two pairs of i64.
+pub fn add_wide(f: &mut Func, op: u32) -> void:
+    let (d, c) = (f.pop().arg, f.pop().arg)
+    let (b, a) = (f.pop().arg, f.pop().arg)
+    low := f.two(I64, op, a, c)
+    carry := if op == ops.SUB: f.two(I32, ops.CULTL, a, c) else: f.two(I32, ops.CULTL, low, a)
+    wide := f.one(I64, ops.EXTUW, carry)
+    sum := f.two(I64, op, b, d)
+    high := f.two(I64, op, sum, wide)
+    f.push(I64, low)
+    f.push(I64, high)
+
+# The bits of the f32 or the f64 that is a power of two or its negative.
+fn power(ty: u8, exponent: i64, negative: bool) -> Arg:
+    if ty == F32:
+        return .Const(((exponent + 127) << 23) | (if negative: 0x80000000 else: 0))
+    bits := (u64(exponent + 1023) << 52) | (if negative: u64(1) << 63 else: 0)
+    .Const(i64(bits))
+
+## A float to an integer, rounded to zero, which stops if it has none. The
+## machine converts to 64 bits, and gives the least value for what no 64 bits
+## hold, so one comparison finds every value that is not in range.
+pub fn truncate(f: &mut Func, to: u8, signed: bool) -> void:
+    a := f.pop()
+    narrow := a.ty == F32
+    x := f.one(I64, if narrow: ops.STOSI else: ops.DTOSI, a.arg)
+    let r = x
+    let good = x
+    if to == I32:
+        r = f.one(I32, ops.TRUNCL, x)
+        good = if signed:
+            again := f.one(I64, ops.EXTSW, r)
+            f.two(I32, ops.CEQL, again, x)
+        else:
+            high := f.two(I64, ops.SHR, x, .Const(32))
+            f.two(I32, ops.CEQL, high, .Const(0))
+    else if signed:
+        good = f.two(I32, ops.CNEL, x, .Const(i64::min_value()))
+    else:
+        good = f.two(I32, ops.CSGEL, x, .Const(0))
+    let (slow, fast) = (f.new_label(), f.new_label())
+    f.il.branch(good, fast, slow)
+    f.il.label(slow)
+    if to == I32:
+        no_integer(f, a)
+        f.il.label(fast)
+        return f.push(to, r)
+    wrong := f.new_label()
+    fine := f.new_label()
+    if signed:
+        # The least value is itself.
+        least := f.two(I32, if narrow: ops.CEQS else: ops.CEQD, a.arg, power(a.ty, 63, true))
+        f.il.branch(least, fast, wrong)
+        f.il.label(wrong)
+        no_integer(f, a)
+        f.il.label(fast)
+        return f.push(to, r)
+    # From 2^63 on, and below 2^64.
+    large := f.two(I32, if narrow: ops.CGES else: ops.CGED, a.arg, power(a.ty, 63, false))
+    small := f.two(I32, if narrow: ops.CLTS else: ops.CLTD, a.arg, power(a.ty, 64, false))
+    both := f.two(I32, ops.AND, large, small)
+    end := f.new_label()
+    f.il.branch(both, fine, wrong)
+    f.il.label(wrong)
+    no_integer(f, a)
+    f.il.label(fine)
+    far := f.one(I64, if narrow: ops.STOUIS else: ops.DTOUIS, a.arg)
+    f.il.jump(end)
+    f.il.label(fast)
+    f.il.label(end)
+    value := f.temporary()
+    f.il.phi(value, I64, (fine, far), (fast, x))
+    f.push(to, .Tmp(value))
+
+# Stops for the float `a`, which has no integer: it is too large, or no number.
+fn no_integer(f: &mut Func, a: Value) -> void:
+    nan := f.two(I32, if a.ty == F32: ops.CUOS else: ops.CUOD, a.arg, a.arg)
+    f.stop(INTEGER_OVERFLOW, .Some(nan))

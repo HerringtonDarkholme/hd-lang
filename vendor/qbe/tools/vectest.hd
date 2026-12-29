@@ -1,0 +1,614 @@
+## Tests the vector operations of ops.h, and the float ones beside them,
+## against plain C, lane by lane. From vendor/qbe, after `make`:
+##
+##     hd --release tools/vectest.hd [-- --object] [--target arm64] [--keep DIR]
+##
+## Each operation gets a function for every way its arguments can be placed
+## (two values, swapped, twice the same, a constant on either side), called on
+## all pairs of a list of vectors that has each type's corner cases.
+use std.cli.{Args, Cli}
+use std.console.{Console, eprintln}
+use std.fs.{FsRead, FsWrite, copy, temp_dir, write_text}
+use std.path.Path
+use std.process.{Command, ExitCode, Process}
+use std.random.Rng
+use std.task.join
+use std.text.{StringBuilder, r}
+
+## Test QBE's vector operations against C
+@derive(Cli)
+struct Options:
+    ## the QBE program to test
+    qbe: Path = Path("./qbe")
+    ## qbe's -t name; arm64 runs in qemu
+    target: string?
+    ## test the object that qbe writes instead of its assembly
+    object: bool
+    ## a directory to copy the generated files to
+    keep: Path?
+
+## The C type of a lane.
+struct Lane:
+    bits: usize
+    signed: string
+    unsigned: string
+
+LANES := [
+    Lane { bits: 8, signed: "int8_t", unsigned: "uint8_t" },
+    Lane { bits: 16, signed: "int16_t", unsigned: "uint16_t" },
+    Lane { bits: 32, signed: "int32_t", unsigned: "uint32_t" },
+    Lane { bits: 64, signed: "int64_t", unsigned: "uint64_t" },
+]
+
+## Two halves of a 128-bit value, the low one first. A narrower value is in
+## the low bits.
+type Bits = (u64, u64)
+
+struct Op:
+    name: string
+    ## A class letter for each argument, and the one of the result.
+    args: string
+    result: string
+    constants: List[u64] = []
+    ## C statements that compute Z from A and B, each a V (see PRELUDE).
+    body: string
+
+struct Ops:
+    list: List[Op] = []
+
+impl Ops:
+    fn add(&mut self, name: string, args: string, result: string, body: string) -> void:
+        self.list.push(Op { name, args, result, body })
+
+    fn indexed(
+        &mut self,
+        name: string,
+        args: string,
+        result: string,
+        index: usize,
+        body: string,
+    ) -> void:
+        self.list.push(Op { name, args, result, constants: [u64(index)], body })
+
+    ## Each lane of the result comes from the same lanes, x and y. The lanes
+    ## of the result have the type `to` when it is not `from`.
+    fn lanes(
+        &mut self,
+        name: string,
+        bits: usize,
+        from: string,
+        value: string,
+        args: string = "vv",
+        to: string = "",
+    ) -> void:
+        out := if to.is_empty(): from else: to
+        second := match args:
+            "vv" => "$from y=L(B,$from,i); "
+            "vw" => "unsigned y=B%$bits; "
+            _ => ""
+        self.add(
+            name,
+            args,
+            "v",
+            "${each(128 / bits)} { $from x=L(A,$from,i); ${second}L(Z,$out,i) = $value; }",
+        )
+
+fn each(count: usize) -> string:
+    "for (int i=0; i<$count; i++)"
+
+fn integers(ops: &mut Ops) -> void:
+    for (name, value) in [("vand", "x&y"), ("vor", "x|y"), ("vxor", "x^y"), ("vandn", "x&~y")]:
+        ops.lanes(name, 64, "uint64_t", value)
+    for (at, lane) in LANES.enumerate():
+        w := lane.bits
+        s := lane.signed
+        u := lane.unsigned
+        count := 128 / w
+        ops.lanes("vadd$w", w, u, "x+y")
+        ops.lanes("vsub$w", w, u, "x-y")
+        if w > 8:
+            ops.lanes("vmul$w", w, u, "($u)((uint64_t)x*y)")
+        if w <= 16:
+            low := "(-1LL<<${w - 1})"
+            high := "((1LL<<${w - 1})-1)"
+            most := "((1LL<<$w)-1)"
+            ops.lanes("vaddss$w", w, s, "CLAMP(x+y,$low,$high)")
+            ops.lanes("vsubss$w", w, s, "CLAMP(x-y,$low,$high)")
+            ops.lanes("vaddus$w", w, u, "CLAMP(x+y,0,$most)")
+            ops.lanes("vsubus$w", w, u, "CLAMP(x-y,0,$most)")
+            ops.lanes("vavgu$w", w, u, "(x+y+1)>>1")
+        if w <= 32:
+            ops.lanes("vmins$w", w, s, "x<y?x:y")
+            ops.lanes("vmaxs$w", w, s, "x>y?x:y")
+            ops.lanes("vminu$w", w, u, "x<y?x:y")
+            ops.lanes("vmaxu$w", w, u, "x>y?x:y")
+            ops.lanes("vgtu$w", w, u, "-(x>y)")
+            ops.lanes("vgeu$w", w, u, "-(x>=y)")
+            wide := &LANES[at + 1]
+            half := count / 2
+            for (sign, narrow, to) in [("s", s, wide.signed), ("u", u, wide.unsigned)]:
+                for (part, from) in [("l", 0), ("h", half)]:
+                    ops.add(
+                        "vext$part$sign$w",
+                        "v",
+                        "v",
+                        "${each(half)} L(Z,$to,i) = L(A,$narrow,i+$from);",
+                    )
+                    ops.add(
+                        "vmul$part$sign$w",
+                        "vv",
+                        "v",
+                        "${each(half)} L(Z,$to,i) = ($to)L(A,$narrow,i+$from)*($to)L(B,$narrow,i+$from);",
+                    )
+                if w <= 16:
+                    ops.add(
+                        "vpair$sign$w",
+                        "v",
+                        "v",
+                        "${each(half)} L(Z,$to,i) = L(A,$narrow,2*i)+L(A,$narrow,2*i+1);",
+                    )
+        if w == 16 || w == 32:
+            h := w / 2
+            half := &LANES[at - 1]
+            for (sign, to, low, high) in [
+                ("s", half.signed, "(-1<<${h - 1})", "((1<<${h - 1})-1)"),
+                ("u", half.unsigned, "0", "((1<<$h)-1)"),
+            ]:
+                ops.add(
+                    "vnar$sign$w",
+                    "vv",
+                    "v",
+                    "${each(count)} { L(Z,$to,i) = CLAMP(L(A,$s,i),$low,$high); L(Z,$to,i+$count) = CLAMP(L(B,$s,i),$low,$high); }",
+                )
+        ops.lanes("vabs$w", w, u, "($s)x<0?-x:x", args="v")
+        ops.lanes("vshl$w", w, u, "x<<y", args="vw")
+        ops.lanes("vshr$w", w, u, "x>>y", args="vw")
+        ops.lanes("vsar$w", w, s, "x>>y", args="vw")
+        ops.lanes("veq$w", w, s, "-(x==y)")
+        ops.lanes("vgts$w", w, s, "-(x>y)")
+        ops.lanes("vges$w", w, s, "-(x>=y)")
+        scalar := if w == 64: "l" else: "w"
+        ops.add("vsplat$w", scalar, "v", "${each(count)} L(Z,$u,i) = A;")
+        ops.add("vmask$w", "v", "w", "Z = 0; ${each(count)} Z |= (L(A,$s,i)<0)<<i;")
+        ops.add("vall$w", "v", "w", "Z = 1; ${each(count)} Z &= L(A,$s,i)!=0;")
+        for i in 0..count:
+            ops.indexed("vins$w", "v$scalar", "v", i, "Z = A; L(Z,$u,$i) = B;")
+            if w <= 16:
+                ops.indexed("vget${w}s", "v", "w", i, "Z = L(A,$s,$i);")
+                ops.indexed("vget${w}u", "v", "w", i, "Z = L(A,$u,$i);")
+            else:
+                ops.indexed("vget$w", "v", scalar, i, "Z = L(A,$u,$i);")
+    ops.lanes("vpopcnt8", 8, "uint8_t", "__builtin_popcount(x)", args="v")
+    ops.lanes("vmulq15", 16, "int16_t", "CLAMP((x*y+0x4000)>>15,-32768,32767)")
+    product := fn(at: string) -> string: "(uint32_t)(L(A,int16_t,$at)*L(B,int16_t,$at))"
+    ops.add(
+        "vdot16",
+        "vv",
+        "v",
+        "${each(4)} L(Z,uint32_t,i) = ${product("2*i")}+${product("2*i+1")};",
+    )
+    ops.add("vany", "v", "w", "Z = (L(A,uint64_t,0)|L(A,uint64_t,1))!=0;")
+    ops.add("vpack", "ll", "v", "L(Z,uint64_t,0) = A; L(Z,uint64_t,1) = B;")
+    ops.add(
+        "vswiz",
+        "vv",
+        "v",
+        "${each(16)} L(Z,uint8_t,i) = L(B,uint8_t,i)<16 ? L(A,uint8_t,L(B,uint8_t,i)) : 0;",
+    )
+
+## The saturating conversion of x to the C type `to`.
+fn saturated(x: string, to: string, low: string, high: string, most: string) -> string:
+    "$x!=$x ? 0 : $x>=$high ? ($to)$most : $x<=$low ? ($to)$low : ($to)$x"
+
+fn floats(ops: &mut Ops) -> void:
+    for (w, k, t) in [(32, "s", "float"), (64, "d", "double")]:
+        count := 128 / w
+        for (name, value) in [
+            ("add", "x+y"),
+            ("sub", "x-y"),
+            ("mul", "x*y"),
+            ("div", "x/y"),
+            ("min", "minm$k(x,y)"),
+            ("max", "maxm$k(x,y)"),
+            ("pmin", "y<x?y:x"),
+            ("pmax", "x<y?y:x"),
+        ]:
+            ops.lanes("vf$name$w", w, t, value)
+        for (name, compare) in [("eq", "=="), ("ne", "!="), ("lt", "<"), ("le", "<=")]:
+            ops.lanes("vf$name$w", w, t, "-(x${compare}y)", to="int${w}_t")
+        for (name, scalar) in [
+            ("sqrt", "sqrt"),
+            ("floor", "floor"),
+            ("ceil", "ceil"),
+            ("trunc", "ftrunc"),
+            ("rint", "rint"),
+        ]:
+            ops.lanes("vf$name$w", w, t, "$name(x)", args="v")
+            ops.add(scalar, k, k, "Z = $name(A);")
+        ops.lanes("vfabs$w", w, "uint${w}_t", "x<<1>>1", args="v")
+        ops.lanes("vfneg$w", w, "uint${w}_t", "x^((uint64_t)1<<${w - 1})", args="v")
+        ops.add("vsplat$k", k, "v", "${each(count)} L(Z,$t,i) = A;")
+        for i in 0..count:
+            ops.indexed("vins$k", "v$k", "v", i, "Z = A; L(Z,$t,$i) = B;")
+            ops.indexed("vget$w", "v", k, i, "Z = L(A,$t,$i);")
+        ops.add("fmin", "$k$k", k, "Z = minm$k(A,B);")
+        ops.add("fmax", "$k$k", k, "Z = maxm$k(A,B);")
+        ops.add("fabs", k, k, "Z = fabs(A);")
+        ops.add("fcopysign", "$k$k", k, "Z = copysign(A,B);")
+        for (class, bits) in [("w", 32), ("l", 64)]:
+            most := "(~((uint64_t)1<<${bits - 1}))"
+            ops.add(
+                "${k}tosis",
+                k,
+                class,
+                "Z = ${saturated("A", "int${bits}_t", "-0x1p${bits - 1}", "0x1p${bits - 1}", most)};",
+            )
+            ops.add(
+                "${k}touis",
+                k,
+                class,
+                "Z = ${saturated("A", "uint${bits}_t", "0", "0x1p$bits", "(-1)")};",
+            )
+    for (sign, t, low, high, most) in [
+        ("s", "int32_t", "-0x1p31", "0x1p31", "0x7fffffff"),
+        ("u", "uint32_t", "0", "0x1p32", "-1"),
+    ]:
+        value := saturated("x", t, low, high, most)
+        ops.lanes("v${sign}wtofs", 32, t, "x", args="v", to="float")
+        ops.add("v${sign}wtofd", "v", "v", "${each(2)} L(Z,double,i) = L(A,$t,i);")
+        ops.lanes("vsto${sign}is", 32, "float", value, args="v", to=t)
+        ops.add(
+            "vdto${sign}is",
+            "v",
+            "v",
+            "memset(&Z,0,16); ${each(2)} { double x=L(A,double,i); L(Z,$t,i) = $value; }",
+        )
+    ops.add("vexts", "v", "v", "${each(2)} L(Z,double,i) = L(A,float,i);")
+    ops.add("vtruncd", "v", "v", "memset(&Z,0,16); ${each(2)} L(Z,float,i) = L(A,double,i);")
+
+## The bytes of a shuffle of lanes.
+fn bytes(width: usize, lanes: List[usize]) -> List[usize]:
+    size := width / 8
+    [for lane in lanes for i in 0..size => lane * size + i]
+
+## Every pattern of a shuffle that the back end knows, and some it does not.
+fn shuffles(ops: &mut Ops, random: &mut Rng) -> void:
+    let mut masks: List[List[usize]] = [[for i in 0..16 => i], [for i in 0..16 => 16 + i]]
+    for w in [8, 16, 32, 64]:
+        n := 128 / w
+        for (a, b) in [(0, n), (n, 0), (0, 0)]:
+            for half in [0, n / 2]:
+                masks.push(bytes(w, [for i in 0..n / 2 for x in [a, b] => x + half + i]))
+        masks.push(bytes(w, [for i in 0..n => n - 1 - i]))
+        for lane in [0, 1, n - 1, n + 1]:
+            masks.push(bytes(w, [for _ in 0..n => lane]))
+        for _ in 0..12:
+            masks.push(bytes(w, [for _ in 0..n => random.int(0..2 * n)]))
+        for _ in 0..6:
+            masks.push(bytes(w, [for _ in 0..n => random.int(0..n)]))
+        for _ in 0..4:
+            masks.push(bytes(w, [for i in 0..n => i + n * random.int(0..2)]))
+    for size in [32, 16]:
+        for first in 0..size:
+            masks.push([for i in 0..16 => (first + i) % size])
+    masks.push(bytes(16, [3, 1, 0, 2, 4, 5, 6, 7]))
+    masks.push(bytes(16, [0, 1, 2, 3, 6, 6, 4, 5]))
+    for _ in 0..4:
+        masks.push(bytes(32, [for i in 0..4 => random.int(0..4) + i / 2 * 4]))
+    for mask in masks:
+        half := fn(from: usize) -> u64:
+            let value: u64 = 0
+            for i in 0..8:
+                value = value | u64(mask[from + i]) << u32(8 * i)
+            value
+        text := mask.map(fn(i): "$i").join(",")
+        ops.list.push(
+            Op {
+                name: "vshuf",
+                args: "vv",
+                result: "v",
+                constants: [half(0), half(8)],
+                body: "static const uint8_t m[16] = {$text}; ${each(16)} L(Z,uint8_t,i) = m[i]<16 ? L(A,uint8_t,m[i]) : L(B,uint8_t,m[i]-16);",
+            },
+        )
+
+fn inputs(random: &mut Rng) -> List[Bits]:
+    let ones: u64 = 0xffffffffffffffff
+    let mut out: List[Bits] = [
+        (0, 0),
+        (ones, ones),
+        (0, ones),
+        (0x0706050403020100, 0x0f0e0d0c0b0a0908),
+        (0xffffffff, 0xffffffff),
+        (0x8000000000000000, 0),
+        (0xdf5f4f3f801007ff, 0x8081017f00ff10e0),
+    ]
+    let one: u64 = 1
+    for w in [8, 16, 32, 64]:
+        top := one << u32(w - 1)
+        for lane in [one, top, top - 1, top + 1]:
+            let all: u64 = 0
+            for at in (0..64).step_by(w):
+                all = all | lane << u32(at)
+            out.push((all, all))
+    infinity := 1.0 / 0.0
+    numbers := [
+        0.0,
+        -0.0,
+        1.5,
+        -2.5,
+        0.5,
+        infinity,
+        -infinity,
+        infinity - infinity,
+        2147483648.0,
+        -2147483648.0,
+        4294967296.0,
+        9223372036854775808.0,
+        -9223372036854775808.0,
+        18446744073709551616.0,
+        4294967295.0,
+        2147483647.0,
+        16777217.0,
+        1e-40,
+        1e300,
+        -3.7,
+        4294967040.0,
+        1e10,
+    ]
+    for i in 0..numbers.len():
+        number := fn(after: usize) -> f64: numbers[(i + after) % numbers.len()]
+        single := fn(after: usize) -> u64: u64(f32(number(after)).to_bits())
+        out.push((single(0) | single(1) << 32, single(5) | single(9) << 32))
+        out.push((number(0).to_bits(), number(5).to_bits()))
+    for _ in 0..10:
+        out.push((random.next_u64(), random.next_u64()))
+    out
+
+fn c_type(class: string) -> string:
+    match class:
+        "v" => "V"
+        "w" => "uint32_t"
+        "l" => "uint64_t"
+        "s" => "float"
+        _ => "double"
+
+## A constant in QBE's input.
+fn constant(class: string, value: Bits) -> string:
+    match class:
+        "v" => "v_${i64(value._0)}_${i64(value._1)}"
+        "l" => "${i64(value._0)}"
+        "d" => "${i64(value._0)}"
+        _ => "${value._0 & 0xffffffff}"
+
+## The comparison of results: any NaN is as good as another where an
+## operation makes one.
+fn comparison(op: &Op) -> string:
+    float := (
+        op.name.starts_with("vf")
+        && !["eq", "ne", "lt", "le", "ab", "ne"].contains(&op.name.slice(2, 4))
+    )
+    match op.result:
+        "s" => "sames"
+        "d" => "samed"
+        "v" if op.name == "vtruncd" || float && op.name.ends_with("32") => "sames"
+        "v" if op.name == "vexts" || float && op.name.ends_with("64") => "samed"
+        _ => "samebits"
+
+## One way to place the arguments: a tag for the function's name, the
+## arguments in QBE's input and in C, and the constant that is K in C.
+struct Form:
+    tag: string
+    qbe: string
+    c: string
+    constant: (string, Bits)? = .None
+
+fn forms(op: &Op, constants: &List[Bits]) -> List[Form]:
+    first := op.args.slice(0, 1)
+    if op.args.len() == 1:
+        let mut out = [Form { tag: "", qbe: "%a", c: "A" }]
+        for (i, value) in constants.slice(0, 4).enumerate():
+            out.push(
+                Form {
+                    tag: "k$i",
+                    qbe: constant(first, *value),
+                    c: "K",
+                    constant: .Some((first, *value)),
+                },
+            )
+        return out
+    second := op.args.slice(1, 2)
+    let mut out = [Form { tag: "", qbe: "%a, %b", c: "A, B" }]
+    if first == second:
+        out.push(Form { tag: "s", qbe: "%b, %a", c: "B, A" })
+        out.push(Form { tag: "t", qbe: "%a, %a", c: "A, A" })
+    count := if op.name == "vshuf": 1 else if op.constants.is_empty(): constants.len() else: 0
+    for (i, value) in constants.slice(0, count).enumerate():
+        out.push(
+            Form {
+                tag: "k$i",
+                qbe: "%a, ${constant(second, *value)}",
+                c: "A, K",
+                constant: .Some((second, *value)),
+            },
+        )
+        out.push(
+            Form {
+                tag: "q$i",
+                qbe: "${constant(first, *value)}, %b",
+                c: "K, B",
+                constant: .Some((first, *value)),
+            },
+        )
+    out
+
+PRELUDE := r"""#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include <math.h>
+typedef uint64_t V __attribute__((vector_size(16)));
+#define L(v, t, i) (((t __attribute__((may_alias)) *)&(v))[i])
+#define CLAMP(x, l, h) ({ int64_t z=(x); z<(l) ? (l) : z>(h) ? (h) : z; })
+#define MINMAX(k, t) \
+ static t minm##k(t x, t y) { return x!=x||y!=y ? NAN : x==y ? (signbit(x)?x:y) : x<y?x:y; } \
+ static t maxm##k(t x, t y) { return x!=x||y!=y ? NAN : x==y ? (signbit(x)?y:x) : x>y?x:y; }
+MINMAX(s, float) MINMAX(d, double)
+static int samebits(void *a, void *b, int n) { return memcmp(a,b,n)==0; }
+#define SAME(name, t) static int name(void *a, void *b, int n) { t *x=a, *y=b; \
+ for (unsigned i=0; i<n/sizeof(t); i++) \
+  if (memcmp(&x[i],&y[i],sizeof(t)) && !(x[i]!=x[i] && y[i]!=y[i])) return 0; \
+ return 1; }
+SAME(sames, float) SAME(samed, double)
+static int nbad;
+static void hex(char *s, void *p, int n) { printf("  %s ", s); while (n--) printf("%02x", ((uint8_t*)p)[n]); puts(""); }
+static void bad(char *s, void *a, void *b, void *x, void *y, int n) {
+ if (nbad++ < 25) { puts(s); hex("a   ", a, 16); if (b) hex("b   ", b, 16); hex("got ", x, n); hex("want", y, n); } }
+"""
+
+## The input of QBE, and the C program that calls it.
+struct Part:
+    qbe: string
+    c: string
+    functions: usize
+
+fn generate(ops: &List[Op], values: &List[Bits], constants: &List[Bits]) -> Part:
+    qbe := StringBuilder::new()
+    c := StringBuilder::new()
+    calls := StringBuilder::new()
+    let functions: usize = 0
+    c.push(PRELUDE)
+    rows := values.iter().map(fn(v): "{${v._0}u,${v._1}u}").collect::[List[string]]().join(",")
+    c.push("static const V in[] = {$rows};\nenum { NV = sizeof in/sizeof in[0] };\n")
+    for (n, op) in ops.enumerate():
+        z := c_type(op.result)
+        a := c_type(op.args.slice(0, 1))
+        two := op.args.len() == 2
+        b := if two: c_type(op.args.slice(1, 2)) else: ""
+        params := if two: "$a A, $b B" else: "$a A"
+        c.push("static $z r$n($params) { $z Z; ${op.body} return Z; }\n")
+        tail := op.constants.iter().map(fn(v): ", ${i64(*v)}").collect::[List[string]]().join("")
+        same := comparison(op)
+        for form in forms(op, constants):
+            f := "f$n${form.tag}"
+            functions += 1
+            qbe_params := if two:
+                "${op.args.slice(0, 1)} %a, ${op.args.slice(1, 2)} %b"
+            else:
+                "${op.args} %a"
+            qbe.push("export function ${op.result} \$$f($qbe_params) {\n@s\n")
+            qbe.push("\t%r =${op.result} ${op.name} ${form.qbe}$tail\n\tret %r\n}\n")
+            c.push("$z $f($params);\nstatic void t$f(void) { ")
+            match form.constant:
+                .Some((class, value)) =>
+                    c.push(
+                        "V K0 = {${value._0}u,${value._1}u}; ${c_type(class)} K; memcpy(&K, &K0, sizeof K); ",
+                    )
+                .None => pass
+            c.push("for (int i=0; i<NV; i++) ")
+            if two:
+                c.push("for (int j=0; j<NV; j++) ")
+            c.push("{ $a A; memcpy(&A, &in[i], sizeof A); ")
+            if two:
+                c.push("$b B; memcpy(&B, &in[j], sizeof B); ")
+            args := if two: "A, B" else: "A"
+            other := if two: "&in[j]" else: "0"
+            c.push("$z x=$f($args), y=r$n(${form.c}); if (!$same(&x,&y,sizeof x)) ")
+            c.push(
+                "{ bad(\"${op.name} ${form.qbe}$tail\", &in[i], $other, &x, &y, sizeof x); return; } } }\n",
+            )
+            calls.push("t$f();\n")
+    c.push(
+        "int main(void) {\n${calls.build()}if (nbad) printf(\"%d failed\\n\", nbad); return nbad!=0; }\n",
+    )
+    Part { qbe: qbe.build(), c: c.build(), functions }
+
+## Runs one part, and returns what it printed when it failed.
+fn check!(
+    options: Options,
+    part: Part,
+    dir: Path,
+    name: string,
+) -> Result[void, string] $ Process + FsRead + FsWrite:
+    file := fn(extension: string) -> Path: dir.join("$name$extension")
+    write_text!(file(".ssa"), part.qbe).map_err(fn(e): "$e")?
+    write_text!(file(".c"), part.c).map_err(fn(e): "$e")?
+    arm := options.target == .Some("arm64")
+    let mut qbe = ["${options.qbe}"]
+    match options.target:
+        .Some(target) => qbe.extend(["-t", target])
+        .None => pass
+    if options.object:
+        qbe.push("-c")
+    qbe.push("-o")
+    output := if options.object: ".o" else: ".s"
+    let mut link = if arm: ["aarch64-linux-gnu-gcc", "-static"] else: ["cc"]
+    link.push("-w")
+    link.push("-O0")
+    link.push("-o")
+    let mut run = if arm: ["qemu-aarch64"] else: []
+    run.push("${file("")}")
+    for command in [
+        [qbe..., "${file(output)}", "${file(".ssa")}"],
+        [link..., "${file("")}", "${file(".c")}", "${file(output)}", "-lm"],
+        run,
+    ]:
+        # cost: a child for each of QBE, the C compiler and the test.
+        out := Command::new("timeout").arg("300").args(command.clone()).run!().map_err(fn(e): "$e")?
+        if out.status != 0:
+            return .Err("${command.join(" ")}: status ${out.status}\n${out.stdout}${out.stderr}")
+    match options.keep:
+        .Some(keep) =>
+            for extension in [".ssa", output, ".c"]:
+                copy!(file(extension), keep.join("$name$extension")).map_err(fn(e): "$e")?
+        .None => pass
+    .Ok(())
+
+PARTS := 4
+
+fn run!(options: Options) -> Result[void, string] $ Console + Process + FsRead + FsWrite:
+    random := Rng::new(1)
+    let mut ops = Ops {}
+    integers(&mut ops)
+    floats(&mut ops)
+    shuffles(&mut ops, random)
+    values := inputs(random)
+    constants := [for i in [
+        0,
+        1,
+        3,
+        6,
+        9,
+        12,
+        16,
+        21,
+        23,
+        29,
+        40,
+        41,
+        52,
+        63,
+        values.len() - 1,
+    ] => values[i]]
+    let mut lists: List[List[Op]] = [for _ in 0..PARTS => []]
+    total := ops.list.len()
+    for (i, op) in ops.list.into_iter().enumerate():
+        lists[i % PARTS].push(op)
+    parts := [for list in &lists => generate(list, &values, &constants)]
+    using! dir = temp_dir!("vectest").map_err(fn(e): "$e")?
+    # A part takes one processor, most of it in the C compiler.
+    checks := [for (i, part) in parts.enumerate() => check(options, *part, dir.path, "t$i")]
+    for result in join!(checks...):
+        result?
+    functions := parts.iter().map(fn(p): p.functions).sum::[usize]()
+    println("$total operations, $functions functions, ${values.len()} vectors: ok")
+    .Ok(())
+
+pub fn main!() -> ExitCode $ Args + Console + Process + FsRead + FsWrite:
+    options := match Options::parse_args():
+        .Ok(options) => options
+        .Err(error) => return error.exit()
+    match run!(options):
+        .Ok(_) => ExitCode(0)
+        .Err(error) =>
+            eprintln("vectest: $error")
+            ExitCode(1)

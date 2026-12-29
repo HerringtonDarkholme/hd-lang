@@ -1,0 +1,277 @@
+# more than one result: in registers, some unused, through phis, vectors,
+# and in a recursion
+
+function l $two(l %a, l %b) {
+@s
+	%q =l div %a, %b
+	%r =l rem %a, %b
+	retval l %r
+	ret %q
+}
+
+function w $many(w %a, d %x) {
+@s
+	%b =w add %a, 1
+	%c =w add %a, 2
+	%d =l extsw %a
+	%e =l mul %d, %d
+	%f =w add %a, 5
+	%g =w add %a, 6
+	%h =w add %a, 7
+	%i =w add %a, 8
+	%y =d add %x, d_1
+	%z =s truncd %x
+	%v =v vsplat32 %a
+	retval w %b
+	retval d %y
+	retval w %c
+	retval s %z
+	retval l %d
+	retval v %v
+	retval l %e
+	retval w %f
+	retval w %g
+	retval w %h
+	retval w %i
+	ret %a
+}
+
+# the bits, as l's
+export function l $sum(w %a, d %x) {
+@s
+	%r0 =w call $many(w %a, d %x)
+	%r1 =w result
+	%r2 =d result
+	%r3 =w result
+	%r4 =s result
+	%r5 =l result
+	%r6 =v result
+	%r7 =l result
+	%r8 =w result
+	%r9 =w result
+	%ra =w result
+	%rb =w result
+	%t =l extsw %r0
+	%u =l extsw %r1
+	%s =l add %t, %u
+	%u =l dtosi %r2
+	%s =l add %s, %u
+	%u =l extsw %r3
+	%s =l add %s, %u
+	%u =l stosi %r4
+	%s =l add %s, %u
+	%s =l add %s, %r5
+	%w =w vget32 %r6, 3
+	%u =l extsw %w
+	%s =l add %s, %u
+	%s =l add %s, %r7
+	%u =l extsw %r8
+	%s =l add %s, %u
+	%u =l extsw %r9
+	%s =l add %s, %u
+	%u =l extsw %ra
+	%s =l add %s, %u
+	%u =l extsw %rb
+	%s =l add %s, %u
+	ret %s
+}
+
+export function l $third(w %a) {
+@s
+	%r0 =w call $many(w %a, d d_0)
+	%r1 =w result
+	%r2 =d result
+	%r3 =w result
+	%r4 =s result
+	%r5 =l result
+	%r6 =v result
+	%r7 =l result
+	%x =w call $many(w %r3, d d_0)
+	%y =w result
+	%r =l extsw %y
+	ret %r
+}
+
+# fib(n) and fib(n-1), by a pair
+function l $fib(w %n) {
+@s
+	jnz %n, @rec, @end
+@rec
+	%m =w sub %n, 1
+	%a =l call $fib(w %m)
+	%b =l result
+	%c =l add %a, %b
+	jmp @out
+@end
+	%c =l copy 0
+	%a =l copy 1
+@out
+	retval l %a
+	ret %c
+}
+
+export function l $fib1(w %n) {
+@s
+	%a =l call $fib(w %n)
+	%b =l result
+	%a =l mul %a, 1000
+	%a =l add %a, %b
+	ret %a
+}
+
+export function l $euclid(l %a, l %b) {
+@s
+@l
+	jnz %b, @go, @end
+@go
+	%q =l call $two(l %a, l %b)
+	%r =l result
+	%a =l copy %b
+	%b =l copy %r
+	jmp @l
+@end
+	ret %a
+}
+
+function l $lots(l %a) {
+@s
+	%x1 =l mul %a, 1
+	%x2 =l mul %a, 2
+	%x3 =l mul %a, 3
+	%x4 =l mul %a, 4
+	%x5 =l mul %a, 5
+	%x6 =l mul %a, 6
+	%x7 =l mul %a, 7
+	%x8 =l mul %a, 8
+	%x9 =l mul %a, 9
+	%x10 =l mul %a, 10
+	%x11 =l mul %a, 11
+	%x12 =l mul %a, 12
+	%x13 =l mul %a, 13
+	%x14 =l mul %a, 14
+	%x15 =l mul %a, 15
+	%x16 =l mul %a, 16
+	%x17 =l mul %a, 17
+	%x18 =l mul %a, 18
+	%x19 =l mul %a, 19
+	%x20 =l mul %a, 20
+	%x21 =l mul %a, 21
+	%x22 =l mul %a, 22
+	%w =w copy %a
+	%f =d sltof %a
+	retval d %f
+	retval l %x1
+	retval l %x2
+	retval l %x3
+	retval l %x4
+	retval l %x5
+	retval l %x6
+	retval l %x7
+	retval l %x8
+	retval l %x9
+	retval l %x10
+	retval l %x11
+	retval l %x12
+	retval l %x13
+	retval l %x14
+	retval l %x15
+	retval l %x16
+	retval l %x17
+	retval l %x18
+	retval l %x19
+	retval l %x20
+	retval w 7
+	retval w %w
+	ret %a
+}
+
+export function l $lots1(l %a) {
+@s
+	%r =l call $lots(l %a)
+	%f =d result
+	%x1 =l result
+	%x2 =l result
+	%x3 =l result
+	%x4 =l result
+	%x5 =l result
+	%x6 =l result
+	%x7 =l result
+	%x8 =l result
+	%x9 =l result
+	%x10 =l result
+	%x11 =l result
+	%x12 =l result
+	%x13 =l result
+	%x14 =l result
+	%x15 =l result
+	%x16 =l result
+	%x17 =l result
+	%x18 =l result
+	%x19 =l result
+	%x20 =l result
+	%c =w result
+	%w =w result
+	%n =l dtosi %f
+	%r =l add %r, %n
+	%m =l mul %x1, 1
+	%r =l add %r, %m
+	%m =l mul %x2, 2
+	%r =l add %r, %m
+	%m =l mul %x3, 3
+	%r =l add %r, %m
+	%m =l mul %x4, 4
+	%r =l add %r, %m
+	%m =l mul %x5, 5
+	%r =l add %r, %m
+	%m =l mul %x6, 6
+	%r =l add %r, %m
+	%m =l mul %x7, 7
+	%r =l add %r, %m
+	%m =l mul %x8, 8
+	%r =l add %r, %m
+	%m =l mul %x9, 9
+	%r =l add %r, %m
+	%m =l mul %x10, 10
+	%r =l add %r, %m
+	%m =l mul %x11, 11
+	%r =l add %r, %m
+	%m =l mul %x12, 12
+	%r =l add %r, %m
+	%m =l mul %x13, 13
+	%r =l add %r, %m
+	%m =l mul %x14, 14
+	%r =l add %r, %m
+	%m =l mul %x15, 15
+	%r =l add %r, %m
+	%m =l mul %x16, 16
+	%r =l add %r, %m
+	%m =l mul %x17, 17
+	%r =l add %r, %m
+	%m =l mul %x18, 18
+	%r =l add %r, %m
+	%m =l mul %x19, 19
+	%r =l add %r, %m
+	%m =l mul %x20, 20
+	%r =l add %r, %m
+	%c1 =l extsw %c
+	%r =l add %r, %c1
+	%w1 =l extsw %w
+	%r =l add %r, %w1
+	ret %r
+}
+
+# >>> driver
+# extern long sum(int, double), third(int), fib1(int), euclid(long, long), lots1(long);
+# int main() {
+# 	long a, s;
+# 	for (a=-5; a<6; a++) {
+# 		s = a + a+1 + 8 + a+2 + 7 + a + a + a*a + a+5 + a+6 + a+7 + a+8;
+# 		if (sum(a, 7.5) != s) return 1;
+# 		if (third(a) != a+3) return 2;
+# 	}
+# 	if (fib1(10) != 55*1000 + 34) return 3;
+# 	if (euclid(1071, 462) != 21) return 4;
+# 	if (lots1(1000) != 1000*(1+1+1+2870) + 7) return 5;
+# 	return 0;
+# }
+# <<<

@@ -1,0 +1,346 @@
+## What the translation reads of a module before its functions' code
+## ([WebAssembly core, 5.5](https://webassembly.github.io/spec/core/binary/modules.html)).
+##
+## The engine has validated the module, so nothing is checked again, and what
+## is out of place stops the stage.
+##
+## Cost: one pass over the sections that a function's code can name.
+use std.cmp.min
+use std.num.Integer
+use std.testing.{assert, assert_equal}
+use pkg.qbe.il.{F32, F64, I32, I64, V128}
+
+## The bytes of a job, and the place of the next.
+pub struct Bytes:
+    pub bytes: List[u8]
+    pub at: usize
+
+pub fn bytes_of(bytes: List[u8]) -> Bytes:
+    Bytes { bytes, at: 0 }
+
+impl Bytes:
+    pub fn u8(&mut self) -> u8:
+        self.at += 1
+        self.bytes[self.at - 1]
+
+    ## A number of `n` bytes, the low ones first.
+    pub fn fixed(&mut self, n: usize) -> u64:
+        let value: u64 = 0
+        for k in 0..n:
+            value |= u64(self.bytes[self.at + k]) << u32(8 * k)
+        self.at += n
+        value
+
+    ## An unsigned number, seven bits a byte (LEB128).
+    pub fn number(&mut self) -> u64:
+        first := self.u8()
+        if first < 0x80:
+            return u64(first)
+        let value = u64(first & 0x7F)
+        let shift: u32 = 7
+        while true:
+            byte := self.u8()
+            value |= u64(byte & 0x7F) << shift
+            if byte < 0x80:
+                return value
+            shift += 7
+        value
+
+    pub fn index(&mut self) -> usize:
+        usize(self.number())
+
+    ## A name's bytes, which come after how many they are.
+    pub fn name(&mut self) -> List[u8]:
+        size := self.index()
+        self.at += size
+        self.bytes.slice(self.at - size, self.at)
+
+    ## A signed number, whose last byte has the sign.
+    pub fn signed(&mut self) -> i64:
+        let value: u64 = 0
+        let shift: u32 = 0
+        while true:
+            byte := self.u8()
+            value |= u64(byte & 0x7F) << shift
+            shift += 7
+            if byte < 0x80:
+                if shift < 64 && byte & 0x40 != 0:
+                    value |= u64(0xFFFFFFFFFFFFFFFF) << shift
+                return i64(value)
+        0
+
+## The name of the section of counts.
+pub let COUNTS: string = "hd.counts"
+
+## A function's type.
+pub struct Signature:
+    pub params: List[u8]
+    pub results: List[u8]
+    ## What a call through a table compares ([`number_of`]).
+    pub number: u32
+
+pub struct Table:
+    ## Its length if it keeps it.
+    pub fixed: u32?
+
+pub struct Global:
+    pub ty: u8
+    ## The bits of one that never changes and needs no instance.
+    pub value: i64?
+
+## A module, whose code stays where it is.
+pub struct Module:
+    pub types: List[*Signature]
+    ## The type of each function, the imports first, as for the others.
+    pub functions: List[usize]
+    pub tables: List[Table]
+    ## Whether each memory has 64-bit addresses.
+    pub memories: List[bool]
+    pub globals: List[Global]
+    ## Where the length of each body is, of the functions that it has.
+    pub bodies: List[usize]
+    ## The functions that more than calls name, in no order.
+    pub named: List[usize]
+    ## How often code ran when it was recorded, if it was: for each function
+    ## that it has, how often that started, then for each instruction that
+    ## `starts` code (`pkg.qbe.instruction`), how often what follows ran.
+    pub counts: List[f64]
+    pub imported_functions: usize
+    pub imported_globals: usize
+
+## The number that a call through a table compares, which the runtime gives the
+## functions of its own too (`crates/hd_engine/src/types.rs`): FNV-1a, below
+## 2^31 so that an instruction can hold it, and never 0, an empty place's.
+fn number_of(params: &List[u8], results: &List[u8]) -> u32:
+    let hash: u32 = 0x811C9DC5
+    for ty in params:
+        hash = (hash ^ (0x80 - u32(*ty))).wrapping_mul(0x01000193)
+    # A zero between the two.
+    hash = hash.wrapping_mul(0x01000193)
+    for ty in results:
+        hash = (hash ^ (0x80 - u32(*ty))).wrapping_mul(0x01000193)
+    if hash >> 1 == 0: 1 else: hash >> 1
+
+pub fn signature(params: List[u8], results: List[u8]) -> *Signature:
+    number := number_of(&params, &results)
+    box(Signature { params, results, number })
+
+fn value_types(r: &mut Bytes) -> List[u8]:
+    n := r.index()
+    r.at += n
+    r.bytes.slice(r.at - n, r.at)
+
+# The least and the most of a table or a memory, and its flags.
+fn limits(r: &mut Bytes) -> (u64, u64?, u8):
+    flags := r.u8()
+    least := r.number()
+    (least, if flags & 1 != 0: .Some(r.number()) else: .None, flags)
+
+fn table(r: &mut Bytes, imported: bool) -> Table:
+    _ := r.u8()
+    let (least, most, _) = limits(r)
+    kept := (!imported || most == .Some(least)) && least < 1 << 31
+    Table { fixed: if kept: .Some(u32(least)) else: .None }
+
+fn is_wide(r: &mut Bytes) -> bool:
+    limits(r)._2 & 4 != 0
+
+# A global that the module makes, by the expression of its first value.
+fn global(r: &mut Bytes, named: &mut List[usize]) -> Global:
+    ty := r.u8()
+    changes := r.u8() == 1
+    first := r.u8()
+    let value: i64? = match first:
+        0x41 => .Some(i64(i32(r.signed())))
+        0x42 => .Some(r.signed())
+        0x43 => .Some(i64(r.fixed(4)))
+        0x44 => .Some(i64(r.fixed(8)))
+        _ =>
+            r.at -= 1
+            .None
+    alone := value.is_some() && r.bytes[r.at] == 0x0B
+    skip_expression(r, named)
+    Global { ty, value: if alone && !changes: value else: .None }
+
+# Goes past the rest of a constant expression, and notes the functions in it.
+fn skip_expression(r: &mut Bytes, named: &mut List[usize]) -> void:
+    while true:
+        match r.u8():
+            0x0B => return
+            0x43 => r.at += 4
+            0x44 => r.at += 8
+            # The one vector instruction there, a constant.
+            0xFD => r.at += 17
+            0xD2 => named.push(r.index())
+            op =>
+                if op == 0x23 || op == 0x41 || op == 0x42 || op == 0xD0:
+                    _ := r.number()
+
+impl Module:
+    fn import(&mut self, r: &mut Bytes) -> void:
+        for _ in 0..2:
+            n := r.index()
+            r.at += n
+        match r.u8():
+            0 =>
+                self.functions.push(r.index())
+                self.imported_functions += 1
+            1 => self.tables.push(table(r, true))
+            2 => self.memories.push(is_wide(r))
+            3 =>
+                self.globals.push(Global { ty: r.u8(), value: .None })
+                r.at += 1
+                self.imported_globals += 1
+            kind => panic("an import of kind $kind")
+
+    # The functions of an element segment, whose flags say what it starts with.
+    fn element(&mut self, r: &mut Bytes) -> void:
+        flags := r.index()
+        # One that is copied as the module starts: its table and place there.
+        if flags & 1 == 0:
+            if flags & 2 != 0:
+                _ := r.index()
+            skip_expression(r, &mut self.named)
+        # The kind or the type of what it has.
+        if flags & 3 != 0:
+            _ := r.u8()
+        for _ in 0..r.index():
+            if flags & 4 != 0:
+                skip_expression(r, &mut self.named)
+            else:
+                self.named.push(r.index())
+
+    # The numbers of the section of counts. Each is a number of five bits and
+    # how far to shift it, and a zero comes with how many more follow.
+    fn read_counts(&mut self, r: &mut Bytes, end: usize) -> void:
+        # No more than a module has bytes, whatever the section says.
+        while r.at < end && self.counts.len() < r.bytes.len():
+            packed := r.number()
+            if packed == 0:
+                for _ in 0..=min(r.index(), r.bytes.len()):
+                    self.counts.push(0.0)
+            else:
+                self.counts.push(f64((packed & 31) << (u32(packed >> 5) & 63)))
+
+    fn section(&mut self, id: u8, r: &mut Bytes, end: usize) -> void:
+        match id:
+            0 =>
+                if r.name() == COUNTS.to_utf8():
+                    self.read_counts(r, end)
+            1 =>
+                for _ in 0..r.index():
+                    # Of a function: the engine refuses others.
+                    r.at += 1
+                    params := value_types(r)
+                    self.types.push(signature(params, value_types(r)))
+            2 =>
+                for _ in 0..r.index():
+                    self.import(r)
+            3 =>
+                for _ in 0..r.index():
+                    self.functions.push(r.index())
+            4 =>
+                for _ in 0..r.index():
+                    self.tables.push(table(r, false))
+            5 =>
+                for _ in 0..r.index():
+                    self.memories.push(is_wide(r))
+            6 =>
+                for _ in 0..r.index():
+                    self.globals.push(global(r, &mut self.named))
+            7 =>
+                for _ in 0..r.index():
+                    n := r.index()
+                    r.at += n
+                    kind := r.u8()
+                    index := r.index()
+                    # Whoever imports a table can make it longer.
+                    if kind == 0:
+                        self.named.push(index)
+                    if kind == 1 && self.tables[index].fixed.is_some():
+                        self.tables[index].fixed = .None
+            8 => self.named.push(r.index())
+            9 =>
+                for _ in 0..r.index():
+                    self.element(r)
+            10 =>
+                for _ in 0..r.index():
+                    self.bodies.push(r.at)
+                    n := r.index()
+                    r.at += n
+            _ => pass
+
+    ## How often the code of the count `site` ran, and 0 if there is none.
+    pub fn count_of(&self, site: usize) -> f64:
+        if site < self.counts.len(): self.counts[site] else: 0.0
+
+    ## The first type equal to `ty`, whose entry serves both.
+    pub fn first_like(&self, ty: usize) -> usize:
+        own := &self.types[ty]
+        for k in 0..ty:
+            other := &self.types[k]
+            if (
+                other.number == own.number
+                && other.params == own.params
+                && other.results == own.results
+            ):
+                return k
+        ty
+
+## Reads the module that starts at `r`'s place, to the end of its bytes.
+pub fn read_module(r: &mut Bytes) -> Module:
+    let mut module = Module {
+        types: [],
+        functions: [],
+        tables: [],
+        memories: [],
+        globals: [],
+        bodies: [],
+        named: [],
+        counts: [],
+        imported_functions: 0,
+        imported_globals: 0,
+    }
+    r.at += 8
+    while r.at < r.bytes.len():
+        id := r.u8()
+        size := r.index()
+        end := r.at + size
+        module.section(id, r, end)
+        r.at = end
+    module
+
+tests:
+    it("reads numbers of seven bits a byte"):
+        let mut r = bytes_of([0x05, 0xE5, 0x8E, 0x26, 0x7F, 0x80, 0x7F, 0xC0, 0x00])
+        assert_equal(r.number(), 5)
+        assert_equal(r.number(), 624485)
+        assert_equal(r.signed(), -1)
+        assert_equal(r.signed(), -128)
+        assert_equal(r.signed(), 64)
+        least := List::filled(9, u8(0x80))
+        r = bytes_of(least)
+        r.bytes.push(0x7F)
+        assert_equal(r.signed(), i64::min_value())
+
+    it("keeps what a module's code can name"):
+        # (type (func (param i32) (result i32))) twice, (import "" "" (func (type 1))),
+        # (func (type 0)), (table 3 funcref), (memory i64 1),
+        # (global i32 (i32.const -2)), (global (mut i32) (i32.const 0))
+        let mut r = bytes_of(
+            [
+                0x00, 0x61, 0x73, 0x6D, 0x01, 0x00, 0x00, 0x00, 0x01, 0x0B, 0x02, 0x60, 0x01, 0x7F,
+                0x01, 0x7F, 0x60, 0x01, 0x7F, 0x01, 0x7F, 0x02, 0x05, 0x01, 0x00, 0x00, 0x00, 0x01,
+                0x03, 0x02, 0x01, 0x00, 0x04, 0x04, 0x01, 0x70, 0x00, 0x03, 0x05, 0x03, 0x01, 0x04,
+                0x01, 0x06, 0x0B, 0x02, 0x7F, 0x00, 0x41, 0x7E, 0x0B, 0x7F, 0x01, 0x41, 0x00, 0x0B,
+            ],
+        )
+        module := read_module(&mut r)
+        assert_equal(module.first_like(1), 0)
+        assert_equal(module.types[0].params.clone(), [I32])
+        assert_equal(module.functions, [1, 0])
+        assert_equal(module.imported_functions, 1)
+        assert_equal(module.tables[0].fixed, .Some(3))
+        assert_equal(module.memories, [true])
+        assert_equal(module.globals[0].value, .Some(-2))
+        assert(module.globals[1].value.is_none())

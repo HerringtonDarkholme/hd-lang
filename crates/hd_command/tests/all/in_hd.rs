@@ -17,7 +17,9 @@ fn the_tests_of_the_command_pass() {
     let shared = crate::shared();
     // Some of them count the work of a command.
     crate::counted_images(&cache);
-    let engine = if cfg!(feature = "wasmtime") {
+    let engine = if cfg!(native_engine) {
+        "native"
+    } else if cfg!(feature = "wasmtime") {
         "wasmtime"
     } else {
         "node"
