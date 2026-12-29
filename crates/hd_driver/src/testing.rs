@@ -61,17 +61,14 @@ pub const fn verifies_tir(debug: bool, checked: bool, requested: bool) -> bool {
     crate::verifies_tir(debug, checked, requested)
 }
 
-/// The checked entry of module `m` in `out`, if it was checked.
+/// The bodies that the checked entry of module `m` in `out` has for a checked
+/// build, if the run held its entry.
 #[must_use]
-pub fn checked_entry(out: &crate::Output, m: usize) -> Option<&std::sync::Arc<[u8]>> {
-    out.checks[m].as_ref()
-}
-
-/// The bodies of a checked program entry, for a checked build: each body's key
-/// and byte range.
-#[must_use]
-pub fn body_index(entry: &[u8]) -> Option<Vec<(hd_base::Hash128, std::ops::Range<usize>)>> {
-    crate::body_index(entry, hd_base::BuildProfile::Checked)
+pub fn checked_bodies(out: &crate::Output, m: usize) -> Option<Vec<Vec<u8>>> {
+    let section = out.checks[m].as_ref()?.get(3)?;
+    let index = crate::body_index(section, hd_base::BuildProfile::Checked)?;
+    let bodies = index.into_iter();
+    Some(bodies.map(|(_, at)| section.bytes[at].to_vec()).collect())
 }
 
 pub use crate::own::test_hooks::{Price, arm_prices, take_prices};

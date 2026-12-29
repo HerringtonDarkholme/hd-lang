@@ -55,15 +55,21 @@ pub(crate) fn job(goal: UnitGoal, unit: usize, modules: &[ModuleId], tested: boo
 
 /// What the stage reads of the unit's dependency `iface`: the item blob,
 /// the names no export gives, the unit's modules and its deep hash.
-/// cost: O(the blob), copied once here and once into the stage.
+/// cost: O(the blob), copied once here, into one allocation, and once into the
+/// stage.
 pub(crate) fn dependency(iface: &HeldIface, modules: &[&str]) -> Vec<u8> {
     let [blob, _, _, private, looped, uses, ..] = &iface.sections[..] else {
         // ruled out: an interface is held with every section.
         return Vec::new();
     };
+    let rows = [&**private, &**looped, &*iface.broken, &**uses];
+    let names: usize = modules.iter().map(|m| size_of::<u32>() + m.len()).sum();
     let mut w = Writer::default();
+    // Beside them, the lengths of the blob and of the names, and the hash.
+    w.bytes
+        .reserve_exact(blob.len() + rows.iter().map(|rows| rows.len()).sum::<usize>() + names + 24);
     w.blob(blob);
-    for rows in [&**private, &**looped, &*iface.broken, &**uses] {
+    for rows in rows {
         w.bytes.extend_from_slice(rows);
     }
     w.len_of(modules);

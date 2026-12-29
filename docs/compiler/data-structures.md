@@ -448,7 +448,7 @@ diagnostic.
 | --- | --- | --- |
 | tokens and tree | tokens and comments in order inside the text; every subtree inside its parent's | `selfhost/tests/syntax.hd` |
 | TIR | operands precede users; every reserved slot is filled; the structural rules of §4.13.11 | `pkg.tir.verify`, on each body that the check stage gives, in builds that verify |
-| cache entries | magic, kind, length, checksum and section bounds on every read | `hd_cache::store::decode_entry` |
+| cache entries | magic, kind, length and checksum when the disk store reads one; section bounds on every read | `hd_cache::store::{is_whole, decode_entry}` |
 | Wasm | `wasmparser` validation of the linked module | driver tests |
 
 ### 3.11 Tokens And Line Tables
@@ -514,7 +514,8 @@ alone. `selfhost/src/syntax/file_skim.hd` makes it and
 `selfhost/src/modules/skims.hd` reads it, and Rust hands its bytes on. It
 holds the hashes of the source, the API text, the template text, the code
 lines without plain comments (so a comment edit keeps it) and the
-documentation; the code lines; the `use` lines with their paths and shapes; the paths of a `tests:` block's uses, and flags such as whether the
+documentation; the code lines, first and apart, since Rust alone reads them
+(`TextFacts`) and they grow with the text; the `use` lines with their paths and shapes; the paths of a `tests:` block's uses, and flags such as whether the
 file may declare a host trait.
 
 **The item index** comes from the full parse (`Parse.items`): the
@@ -726,7 +727,9 @@ checksum serve all of them (`hd_cache::store`).
 - **Section table**: 16 bytes per section, `kind u16, flags u16, rows
   u32, offset u64`. Each payload starts with its `u32` length.
 - **Validation on load:** magic, kind, length, checksum and section
-  bounds. Any failure is a miss (§5.4).
+  bounds. Any failure is a miss (§5.4). The store that reads an entry from
+  the disk checks its sum, once (`is_whole`); one in memory gives what was
+  put, and each build that reads it there checks the rest.
 - **Versioning.** `hd_cache::LAYOUT_VERSION` is part of every toolchain
   key, so a layout change misses instead of misreading. Old entries are
   never read, only evicted.

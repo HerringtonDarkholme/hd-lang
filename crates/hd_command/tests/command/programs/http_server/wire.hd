@@ -123,7 +123,7 @@ impl Client:
         self.stream.write!(text.to_utf8()).expect("a server that reads")
 
     fn get!(&mut self, path: string) -> Reply:
-        self.send!("GET $path HTTP/1.1\r\nHost: localhost\r\n\r\n")
+        self.send!(get(path))
         self.reply!()
 
     fn line!(&mut self) -> string:
@@ -162,13 +162,34 @@ impl Client:
 fn say(what: string, reply: &Reply) -> void $ Console:
     println("$what: ${reply.status}: ${reply.body}")
 
-# Asks until the server has room for the request.
-fn admitted!(client: &mut Client, path: string) -> Reply $ Clock:
+fn get(path: string) -> string:
+    "GET $path HTTP/1.1\r\nHost: localhost\r\n\r\n"
+
+# Asks until the server has room for the request. A client can have the whole
+# answer to a request before the server has ended it, and until then the server
+# refuses the next (`std-http.limits.admission`), on any connection.
+fn answered!(client: &mut Client, request: string, has_body: bool = true) -> Reply $ Clock:
     # cost: until the request before it has ended.
     while true:
-        reply := client.get!(path)
+        client.send!(request)
+        reply := client.reply!(has_body)
         if !reply.status.contains("503"):
             return reply
+        sleep!(ms(5))
+    panic("unreachable")
+
+fn admitted!(client: &mut Client, path: string) -> Reply $ Clock:
+    answered!(client, get(path))
+
+# [`answered!`] for a request with a body, whose refusal ends its connection.
+fn uploaded!(port: u16, request: string) -> (Client, Reply) $ Clock + Net:
+    # cost: until the request before it has ended.
+    while true:
+        let mut client = dial!(port)
+        client.send!(request)
+        reply := client.reply!()
+        if !reply.status.contains("503"):
+            return (client, reply)
         sleep!(ms(5))
     panic("unreachable")
 
@@ -188,7 +209,7 @@ fn ask!(port: u16) -> void $ Clock + Console + Net + Process:
     let mut client = dial!(port)
     # One connection carries many requests. The server frames the answer.
     for _ in 0..2:
-        reply := client.get!("/headers?q=1")
+        reply := admitted!(&mut client, "/headers?q=1")
         say("headers", &reply)
         println(
             "cookies ${reply.all("set-cookie").len()}, length ${debug(reply.all("content-length"))}",
@@ -199,8 +220,8 @@ fn ask!(port: u16) -> void $ Clock + Console + Net + Process:
 
     # A whole body has a length, so an HTTP/1.0 connection stays open.
     for _ in 0..2:
-        client.send!("GET / HTTP/1.0\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n")
-        reply := client.reply!()
+        request := "GET / HTTP/1.0\r\nHost: localhost\r\nConnection: keep-alive\r\n\r\n"
+        reply := answered!(&mut client, request)
         println(
             "1.0: ${reply.body}, ${debug(reply.all("content-length"))} ${debug(reply.all("transfer-encoding"))}",
         )
@@ -218,35 +239,32 @@ fn ask!(port: u16) -> void $ Clock + Console + Net + Process:
         ("chunked upload", "Transfer-Encoding: chunked", chunks),
         ("sized upload", "Content-Length: 9", "abcdefghi"),
     ]:
-        let mut client = dial!(port)
-        client.send!(upload("/read", "$header\r\n", body))
-        say(what, &client.reply!())
+        let (_, reply) = uploaded!(port, upload("/read", "$header\r\n", body))
+        say(what, &reply)
 
     # `Transfer-Encoding` wins over a length, and the connection ends.
     for headers in [
         "Content-Length: 99\r\nTransfer-Encoding: chunked\r\n",
         "Transfer-Encoding: chunked\r\nContent-Length: 99\r\n",
     ]:
-        let mut client = dial!(port)
-        client.send!(upload("/read", headers, chunks))
-        reply := client.reply!()
+        let (mut client, reply) = uploaded!(port, upload("/read", headers, chunks))
         # RFC 9112, 6.3: a server may refuse it instead.
         read := reply.status.contains("400") || reply.body == "abcdefghi, no length"
         println("two framings: $read, ${client.rest!()}")
 
     # The body that a handler leaves unread closes its connection.
-    let mut unread = dial!(port)
-    unread.send!(upload("/ignored", "Content-Length: 1000000\r\n", "abc"))
-    say("unread upload", &unread.reply!())
+    ignored := upload("/ignored", "Content-Length: 1000000\r\n", "abc")
+    let (mut unread, whole) = uploaded!(port, ignored)
+    say("unread upload", &whole)
     println(unread.rest!())
 
     say("stream", &admitted!(&mut client, "/stream"))
 
     # A response with no body sends none of the one it was given.
     for (method, path) in [("HEAD", "/"), ("GET", "/none"), ("GET", "/unchanged")]:
-        client.send!("$method $path HTTP/1.1\r\nHost: localhost\r\n\r\n")
-        say("$method $path", &client.reply!(has_body=false))
-    say("after them", &client.get!("/"))
+        request := "$method $path HTTP/1.1\r\nHost: localhost\r\n\r\n"
+        say("$method $path", &answered!(&mut client, request, has_body=false))
+    say("after them", &admitted!(&mut client, "/"))
 
     # A request head past its bound never reaches a handler, and its upload
     # may go on.
@@ -256,31 +274,26 @@ fn ask!(port: u16) -> void $ Clock + Console + Net + Process:
     say("large head", &Reply { ...large.reply!(), body: "" })
 
     # The deadline ends a handler, and an upload that never comes.
-    late := client.get!("/slow")
+    late := admitted!(&mut client, "/slow")
     say("deadline", &late)
     println("type ${debug(late.all("content-type"))}")
     _ := admitted!(&mut client, "/")
-    let mut stalled = dial!(port)
-    stalled.send!(upload("/read", "Content-Length: 1000\r\n", "a"))
-    say("stalled upload", &stalled.reply!())
+    let (_, stalled) = uploaded!(port, upload("/read", "Content-Length: 1000\r\n", "a"))
+    say("stalled upload", &stalled)
     _ := admitted!(&mut client, "/")
     let mut deaf = dial!(port)
-    # cost: until the request before it has ended.
-    while true:
-        deaf.send!("GET /flood HTTP/1.1\r\nHost: localhost\r\n\r\n")
-        if !deaf.reply!(has_body=false).status.contains("503"):
-            break
+    _ := answered!(&mut deaf, get("/flood"), has_body=false)
     let mut next = dial!(port)
     say("after a client that never reads", &admitted!(&mut next, "/"))
     _ := deaf.stream.close()
 
     # A client that leaves, and work past its bound, free their places.
     let mut gone = dial!(port)
-    gone.send!("GET /slow HTTP/1.1\r\nHost: localhost\r\n\r\n")
+    gone.send!(get("/slow"))
     sleep!(ms(20))
     _ := gone.stream.close()
     say("after a client that left", &admitted!(&mut next, "/"))
-    say("work", &next.get!("/work"))
+    say("work", &admitted!(&mut next, "/work"))
     say("after the work", &admitted!(&mut next, "/"))
 
     # A stop drains for its bound, then answers what still runs. The shell that
@@ -294,7 +307,7 @@ fn ask!(port: u16) -> void $ Clock + Console + Net + Process:
     let mut up = BufReader::new(stop.take_stdout().expect("its output"))
     _ := up.read_line!().expect("a shell that is up")
     let mut go = stop.take_stdin().expect("its input")
-    next.send!("GET /slow HTTP/1.1\r\nHost: localhost\r\n\r\n")
+    next.send!(get("/slow"))
     sleep!(ms(20))
     go.write!("\n".to_utf8()).expect("a shell that reads")
     say("stop", &Reply { ...next.reply!(), body: "" })

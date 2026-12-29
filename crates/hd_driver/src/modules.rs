@@ -9,6 +9,7 @@
 //! (`selfhost/src/modules/skims.hd`). A run whose files are as the last one's
 //! reads no text.
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use hd_base::diag::DiagBuf;
@@ -382,6 +383,9 @@ impl<'p> Opening<'_, 'p> {
         let texts = Texts::lazy(&sources, self.sets);
         let files = FileSkims::new(stages, sources.len());
         let front = looping.as_ref().unwrap_or(&files.stages);
+        // What the compiler alone reads of the skims that no record keeps,
+        // which the stage is not given.
+        let mut told: Vec<Option<TextFacts>> = sources.iter().map(|_| None).collect();
         let mut job = parsed_job(&[]);
         let given = loop {
             let step = job_in(front, job, &mut |asked| self.answer(asked, &texts))?;
@@ -393,17 +397,29 @@ impl<'p> Opening<'_, 'p> {
             if wanted.is_empty() || wanted.iter().any(|&m| m >= sources.len()) {
                 return Err(unread("files to parse"));
             }
-            job = parsed_job(&par_files(self.executor, &wanted, |m| {
+            let skims = par_files(self.executor, &wanted, |m| {
                 let (package, path) = &sources[m];
-                match self.sets[usize::from(*package)].precomputed_skim(path) {
-                    Some(known) => Some(known.to_vec()),
-                    None => Some(files.file(m, &texts[m], path).ok()?.skim().to_vec()),
+                if let Some(known) = self.sets[usize::from(*package)].precomputed_skim(path) {
+                    return Some(Cow::Borrowed(known));
                 }
-            }));
+                let file = files.file(m, &texts[m], path).ok()?;
+                Some(Cow::Owned(file.skim().to_vec()))
+            });
+            let parts = wanted.iter().zip(&skims).map(|(&m, skim)| {
+                let (facts, rest) = TextFacts::split(skim.as_ref()?);
+                if self.sets[usize::from(sources[m].0)].identity().is_some() {
+                    return Some((facts, rest));
+                }
+                told[m] = TextFacts::of_parts(facts, rest);
+                Some((&[][..], rest))
+            });
+            job = parsed_job(&parts.collect::<Vec<_>>());
         };
         let mut r = Reader::new(&given);
         r.u8();
-        let read = self.read(&mut r, sources).filter(|_| r.ok() && r.at_end());
+        let read = self
+            .read(&mut r, sources, told)
+            .filter(|_| r.ok() && r.at_end());
         let read = read.ok_or_else(|| unread("modules"))?;
         let modules = u64::try_from(read.table.modules.len()).unwrap_or(u64::MAX);
         hd_base::work::add(hd_base::work::Counter::DiscoveredFiles, modules);
@@ -453,8 +469,14 @@ impl<'p> Opening<'_, 'p> {
     }
 
     /// What `Opened.write` of `selfhost/src/graph/open.hd` gave of the modules
-    /// whose files are `sources`.
-    fn read(&self, r: &mut Reader<'_>, sources: Vec<(u16, String)>) -> Option<Opened> {
+    /// whose files are `sources`, and `told` what the stage was not given of
+    /// their skims.
+    fn read(
+        &self,
+        r: &mut Reader<'_>,
+        sources: Vec<(u16, String)>,
+        told: Vec<Option<TextFacts>>,
+    ) -> Option<Opened> {
         let mut found = Opened::default();
         let table = &mut found.table;
         table.packages = self.packages.iter().map(|p| p.name.to_owned()).collect();
@@ -470,7 +492,7 @@ impl<'p> Opening<'_, 'p> {
                 had => Some(had == 2),
             });
         }
-        for (m, (package, _)) in sources.iter().enumerate() {
+        for (m, ((package, _), told)) in sources.iter().zip(told).enumerate() {
             let id = ModuleId::from_raw(crate::u32_of(m));
             table.files.push(r.str().to_owned());
             let path = r.str().to_owned();
@@ -491,7 +513,11 @@ impl<'p> Opening<'_, 'p> {
             });
             found.deps.push(module_ids(r));
             found.decided.framed.push(r.str().to_owned());
-            found.skims.push(TextFacts::read(r));
+            let facts = match r.blob() {
+                [] => told,
+                facts => Some(TextFacts::read(facts)?),
+            };
+            found.skims.push(facts.unwrap_or_default());
             table.by_path.entry(path.clone()).or_insert(id);
             table.modules.push(Module {
                 id,
@@ -545,12 +571,16 @@ impl<'p> Opening<'_, 'p> {
     }
 }
 
-/// The job that gives the loop the skims it asked for, of a file whose own
-/// parse reports a stop none. Cost: one allocation of its size, since those of
-/// std are a megabyte.
-fn parsed_job(skims: &[Option<Vec<u8>>]) -> Vec<u8> {
+/// The job that gives the loop the skims it asked for, each in its two parts
+/// ([`TextFacts::split`]), of a file whose own parse reports a stop none. Cost:
+/// one allocation of its size.
+fn parsed_job(skims: &[Option<(&[u8], &[u8])>]) -> Vec<u8> {
     const HEAD: &[u8] = b"graph parsed\n";
-    let size: usize = skims.iter().flatten().map(|skim| 4 + skim.len()).sum();
+    let size: usize = skims
+        .iter()
+        .flatten()
+        .map(|(a, b)| 8 + a.len() + b.len())
+        .sum();
     let mut job = Writer {
         bytes: Vec::with_capacity(HEAD.len() + 4 + skims.len() + size),
     };
@@ -558,8 +588,10 @@ fn parsed_job(skims: &[Option<Vec<u8>>]) -> Vec<u8> {
     job.len_of(skims);
     for skim in skims {
         job.u8(u8::from(skim.is_some()));
-        if let Some(skim) = skim {
-            job.blob(skim);
+        if let Some((facts, rest)) = skim {
+            job.u32(crate::u32_of(4 + facts.len() + rest.len()));
+            job.blob(facts);
+            job.bytes.extend_from_slice(rest);
         }
     }
     job.bytes

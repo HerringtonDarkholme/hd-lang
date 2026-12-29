@@ -115,9 +115,10 @@ pub struct Linked:
     pub library: List[usize]
     pub test_uses: List[usize]
     pub deps: List[usize]
-    ## The hash of the publication facts that its uses read.
+    ## What keys read of its uses, which those of the toolchain's std do not
+    ## (`pkg.graph.keys`): the hash of the publication facts, the names that they
+    ## spell, and those that the uses of its `tests:` block do.
     pub publication: Hash128
-    ## The names that its uses spell, and that those of its `tests:` block do.
     pub spelled: List[Spelled]
     pub test_spelled: List[Spelled]
 
@@ -315,6 +316,11 @@ impl Opening:
             own := &refs[m]
             library := named(t, &own.refs, 2 * m + 1, &mut seen)
             test_uses := named(t, &own.test_refs, 2 * m + 2, &mut seen)
+            let publishes = Hash128 { lo: 0, hi: 0 }
+            let mut spells: (List[Spelled], List[Spelled]) = ([], [])
+            if !t.of_std(t.modules[m].package):
+                publishes = xxh3_128(&publication(t, &g, &tops, m, own))
+                spells = (spelled(t, &own.refs, &g.deps[m]), spelled(t, &own.test_refs, &test_uses))
             linked.push(
                 Linked {
                     reached: reached[m],
@@ -324,9 +330,9 @@ impl Opening:
                     unit: g.unit_of[m],
                     above: t.above(m),
                     deps: g.deps[m].clone(),
-                    publication: xxh3_128(&publication(t, &g, &tops, m, own)),
-                    spelled: spelled(t, &own.refs, &g.deps[m]),
-                    test_spelled: spelled(t, &own.test_refs, &test_uses),
+                    publication: publishes,
+                    spelled: spells._0,
+                    test_spelled: spells._1,
                     library,
                     test_uses,
                 }

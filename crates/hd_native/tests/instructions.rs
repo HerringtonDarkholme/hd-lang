@@ -785,6 +785,7 @@ fn main() {
     unsafe {
         c.write(Base {
             heap, exchange: exchange.as_mut_ptr(), pages: STAGE.pages,
+            used: [0; 2], fresh: true,
             host: Box::leak(Box::new(None_)), commit: |_, _| true, error: String::new(),
         });
         for (start, bytes) in STAGE.data {

@@ -22,11 +22,13 @@ use pkg.types.wire.{Writer, reader, writer}
 pub let CHECK: u8 = 0
 pub let INTERFACE: u8 = 1
 pub let HEADER: u8 = 2
-## The order of the statements in a unit's module cycles, and that no
-## implementations of units apart from each other overlap. Neither has bytes:
-## the note of an order is what its job gave.
+## The order of the statements in a unit's module cycles, that no
+## implementations of units apart from each other overlap, and that the modules
+## of a unit have no error together. None has bytes: the note of an order is
+## what its job gave.
 pub let ORDER: u8 = 3
 pub let APART: u8 = 4
+pub let JOINT: u8 = 5
 
 ## The key of the record of the source set called `name` whose rows are of `kind`,
 ## [`CHECK`] or [`INTERFACE`]. An interface holds nothing of tests, so the units
@@ -119,7 +121,7 @@ pub struct New:
 
 ## What a set's record becomes: its index, where the bytes of each row are, in
 ## the index's order, and whether it surely changed. When it did not, the
-## compiler writes it only if a row's bytes did.
+## compiler writes it only if the bytes of a row that was made did.
 pub struct Written:
     pub index: List[u8]
     pub bytes: List[Bytes]
@@ -127,19 +129,23 @@ pub struct Written:
 
 ## The record of a set: `old`, with the rows `made` in place of those of the
 ## same modules and units, and without the rows of what `listed` leaves out,
-## unless the set is `partial` and may hold more than this run saw.
+## unless the set is `partial` and may hold more than this run saw. `.None` when
+## it stays as it is: the run made no row and leaves none out. That costs one
+## lookup per listed row.
 pub fn write_record(
     old: &Record,
     made: &List[New],
     listed: &List[(u8, string)],
     partial: bool,
-) -> Written:
+) -> Written?:
     let mut keep = [for _ in &old.rows => partial]
     let changed = false
     for (kind, path) in listed:
         match old.place(kind, path):
             .Some(k) => keep[k] = true
             .None => pass
+    if made.is_empty() && keep.all(fn(kept): *kept):
+        return .None
     # Each row with where it stands in the order of the rows.
     let mut out: List[(u8, string, Hash128, Hash128, List[u8], Bytes)] = []
     for n in made:
@@ -197,7 +203,7 @@ pub fn write_record(
         at += len
         if len > 0:
             bytes.push(place)
-    Written { index: w.bytes, bytes, changed }
+    .Some(Written { index: w.bytes, bytes, changed })
 
 tests:
     fn hash(n: usize) -> Hash128:
@@ -211,17 +217,26 @@ tests:
 
     it("a record keeps what no run made again and drops what is not listed"):
         none := read_record([])
-        first := write_record(&none, &[row("b", 2, 5), row("a", 1, 7)], &listed(&["a", "b"]), false)
+        write := fn(
+            old: &Record,
+            made: &List[New],
+            names: &List[string],
+            partial: bool,
+        ) -> Written?:
+            write_record(old, made, &listed(names), partial)
+        first := write(&none, &[row("b", 2, 5), row("a", 1, 7)], &["a", "b"], false).unwrap()
         assert(first.changed)
         old := read_record(first.index)
         assert_equal([for r in &old.rows => (r.path, r.at, r.len)], [("a", 0, 7), ("b", 7, 5)])
-        again := write_record(&old, &[row("b", 2, 5)], &listed(&["a", "b"]), false)
+        again := write(&old, &[row("b", 2, 5)], &["a", "b"], false).unwrap()
         assert(!again.changed)
         assert_equal(read_record(again.index).rows.len(), 2)
-        gone := write_record(&old, &[], &listed(&["b"]), false)
+        assert(write(&old, &[], &["a", "b", "c"], false).is_none())
+        assert(write(&old, &[], &["b"], true).is_none())
+        gone := write(&old, &[], &["b"], false).unwrap()
         assert(gone.changed)
         assert_equal([for r in &read_record(gone.index).rows => (r.path, r.at)], [("b", 0)])
-        part := write_record(&old, &[row("c", 3, 1)], &listed(&["c"]), true)
+        part := write(&old, &[row("c", 3, 1)], &["c"], true).unwrap()
         assert_equal([for r in &read_record(part.index).rows => r.path], ["a", "b", "c"])
 
     it("the checks of a set have a record for each role, and its units one for all"):
