@@ -12,6 +12,7 @@
 ## depth (#2423).
 use std.mem.replace
 use std.simd.Simd
+use pkg.hash.le.{u32_at, u64_at}
 use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.types.bytes_out.{byte_slice, bytes_out}
 use pkg.types.ids.Ids
@@ -81,15 +82,13 @@ impl Reader:
 
     pub fn u32(&mut self) -> u32:
         match self.take(4):
-            .Some(at) =>
-                b := &self.bytes
-                u32(b[at]) | (u32(b[at + 1]) << 8) | (u32(b[at + 2]) << 16) | (u32(b[at + 3]) << 24)
+            .Some(at) => u32_at(&self.bytes, at)
             .None => 0
 
     pub fn u64(&mut self) -> u64:
-        lo := u64(self.u32())
-        hi := u64(self.u32())
-        lo | (hi << 32)
+        match self.take(8):
+            .Some(at) => u64_at(&self.bytes, at)
+            .None => 0
 
     ## A number that [`Writer.small`] wrote.
     pub fn small(&mut self) -> u64:

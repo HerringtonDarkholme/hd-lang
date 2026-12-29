@@ -330,6 +330,7 @@ lanewise! {
     i8x16_sub, |v: V| v.0, V, |a, b| a.wrapping_sub(b);
     i8x16_sub_sat_u, |v: V| v.0, V, |a, b| a.saturating_sub(b);
     i16x8_mul, u16s, of_u16s, |a, b| a.wrapping_mul(b);
+    i16x8_eq, u16s, of_u16s, |a, b| if a == b { u16::MAX } else { 0 };
     i32x4_eq, u32s, of_u32s, |a, b| if a == b { u32::MAX } else { 0 };
     i32x4_le_u, u32s, of_u32s, |a, b| if a <= b { u32::MAX } else { 0 };
     i64x2_eq, u64s, of_u64s, |a, b| if a == b { u64::MAX } else { 0 };
@@ -358,6 +359,17 @@ pub fn i32x4_splat(a: u32) -> V {
 #[inline(always)]
 pub fn i64x2_splat(a: u64) -> V {
     of_u64s([a; 2])
+}
+
+/// `a` in the first lane, and zero in the rest.
+#[inline(always)]
+pub fn low(a: impl Into<u128>) -> V {
+    V::of(a.into())
+}
+
+#[inline(always)]
+pub fn i32x4_lane(a: V, lane: usize) -> u32 {
+    u32s(a)[lane]
 }
 
 #[inline(always)]

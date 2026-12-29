@@ -9,9 +9,11 @@
 ## Cost: one read of each record that a run asks for, a map lookup per module,
 ## and one write of a record whose files changed.
 use std.collections.Set
+use pkg.hash.le.u32_at
 use pkg.hash.xxh3.Hash128
 use pkg.modules.refs.{Facts, UseLine}
 use pkg.modules.table.Table
+use pkg.types.bytes_out.bytes_out
 use pkg.types.wire.{Reader, Writer, reader, writer}
 
 ## What a file's text says of it (`pkg.syntax.file_skim`), as a build reads it.
@@ -65,17 +67,16 @@ impl Skim:
         w.hash(self.source)
         # The answers to `lines M`, and what a panic's place reads of the file.
         let (at, n) = self.code_lines
-        let mut r = reader(self.bytes.slice(at, at + 8 * n))
-        let mut starts = writer()
-        let mut numbers = writer()
+        let mut starts = bytes_out(8 + 4 * n)
+        let mut numbers = bytes_out(4 + 4 * n)
         starts.len(self.len)
         starts.len(n)
         numbers.len(n)
-        for _ in 0..n:
-            starts.u32(r.u32())
-            numbers.u32(r.u32())
-        w.blob(&starts.bytes)
-        w.blob(&numbers.bytes)
+        for k in 0..n:
+            starts.u32(u32_at(&self.bytes, at + 8 * k))
+            numbers.u32(u32_at(&self.bytes, at + 8 * k + 4))
+        w.take_blob(starts.done())
+        w.take_blob(numbers.done())
         w.u8(if self.host: 1 else: 0)
         w.u8(if self.main.is_some_and(fn(main): main._2): 1 else: 0)
         w.u8(if self.newlines.is_some(): 1 else: 0)
