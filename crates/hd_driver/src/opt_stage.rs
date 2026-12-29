@@ -33,20 +33,17 @@ use crate::tables::Told;
 use crate::tir::Body;
 use hd_base::wire::{Reader, Writer};
 use hd_base::work::Counter;
-use hd_base::{DefId, Hash128, NotImplemented, Stage, StageResult, WasmTarget};
+use hd_base::{DefId, NotImplemented, Stage, StageResult, WasmTarget};
 
 use super::Env;
 use super::opt_answers::Question;
+use super::own::Node;
 use super::own::deep::tables_of;
 use super::own::reads::Reads;
-use super::own::walk;
-use super::own::{Expanded, Node};
 use super::selfhost::{self, Front};
 
 /// What a job asks for (`pkg.program.job`).
-const INSTANCE: u8 = 0;
 pub(super) const OWN: u8 = 1;
-pub(super) const VERIFY: u8 = 3;
 #[cfg(feature = "testing")]
 pub(super) const PRICE: u8 = 4;
 pub(super) const COLLECT: u8 = 5;
@@ -56,7 +53,7 @@ const SITES: u8 = 9;
 pub(super) const LAYOUTS: u8 = 12;
 const FINGERPRINTS: u8 = 15;
 const DEEP: u8 = 16;
-pub(super) const NAMES: u8 = 17;
+pub(super) const REACH: u8 = 18;
 
 /// The instances of one run, each kept between jobs with what it was told.
 /// One is taken per running job, so there are as many as threads that
@@ -200,114 +197,55 @@ fn plain<T>(what: &str, made: Result<Made<T>, String>) -> StageResult<T> {
 }
 
 impl Env<'_> {
-    /// Instance `node`'s body before the ownership passes, folded and
-    /// inlined in the order `pkg.opt.stage` gives, and its hash: the fold is
-    /// a function of the bodies it reads, whose hashes go into it, and of the
-    /// pipeline, whose hash every code key carries. With it, what the walk
-    /// reads of the result. The stage finds what the instance starts from
-    /// (`pkg.program.start`); `None` for one with no body.
-    ///
-    /// # Errors
-    /// A pass refused the body, or the stage failed: each is a compiler bug.
-    pub(super) fn fold_and_inline(&self, node: Node) -> StageResult<Option<Expanded>> {
-        let made =
-            self.instance_job(node, false, |r, told| self.run.told_body(node.def, r, told))?;
-        Ok(made.map(|(body, hash, facts, reads)| Expanded {
-            body,
-            hash,
-            facts,
-            reads,
-        }))
-    }
-
-    /// Instance `node`'s job: with `alone`, its body goes through the
-    /// ownership passes in the same one, as a dev build's do, which read
-    /// nothing of its callees'. `read` reads what the job made; its hash,
-    /// what the walk reads of the inlined body and all that the job read
-    /// come with it.
-    pub(super) fn instance_job<T>(
-        &self,
-        node: Node,
-        alone: bool,
-        read: impl Fn(&mut Reader<'_>, &mut Told) -> Option<T>,
-    ) -> StageResult<Option<(T, Hash128, walk::Facts, Reads)>> {
-        let job = |w: &mut Message<'_>| {
-            w.u8(INSTANCE);
-            w.nodes(self.run, &[node]);
-            w.u8(u8::from(alone));
-            if alone {
-                w.u8(u8::from(self.entry_root(node.def)));
-            }
-        };
-        let read = |r: &mut Reader<'_>, told: &mut Told, reads| {
-            if r.at_end() {
-                return Some(None);
-            }
-            let hash = r.hash();
-            let made = read(r, told)?;
-            let lifted: Vec<u32> = (0..r.count()).map(|_| r.u32()).collect();
-            let facts = self.run.learn_facts(r, told)?;
-            Some(Some(((made, hash, facts, reads), lifted)))
-        };
-        let made = self.run_job(job, read);
-        let (made, lifted) = match made.map_err(|why| self.failed(node.def, &why))? {
-            Made::Done(Some(done)) => done,
-            Made::Done(None) => return Ok(None),
-            Made::Refused(why) => return Err(NotImplemented::bug(Stage::Collect, why)),
-        };
-        if !lifted.is_empty() && !self.run.host.render_tir.is_empty() {
-            super::lock(&self.run.lifted).insert(node, lifted);
-        }
-        Ok(Some(made))
-    }
-
     /// Each argument a call of finished `body` may keep past it, as (call,
     /// argument value): stored, captured or returned by the callee
     /// (`pkg.program.sites`). Any of a function value's call, whose callee is
     /// unknown. A constant argument is no value.
     pub(super) fn kept_args(&self, body: &Body) -> StageResult<Vec<(u32, u32)>> {
-        let write = |w: &mut Message<'_>| {
-            w.u8(SITES);
-            w.body(self.run, body);
-        };
-        self.plain_job("the calls of a body", write, |r| {
-            Some((0..r.count()).map(|_| (r.u32(), r.u32())).collect())
-        })
+        plain(
+            "the calls of a body",
+            self.run_job(
+                |w| {
+                    w.u8(SITES);
+                    w.body(self.run, body);
+                },
+                |r, _, _| Some((0..r.count()).map(|_| (r.u32(), r.u32())).collect()),
+            ),
+        )
     }
 
-    /// What each item of some modules names and is, for
-    /// [`Env::deep_hashes`]: `part` is each module's items, and whether
-    /// they replace an earlier one's.
+    /// What each item of some modules names and is, for [`Env::deep_hashes`].
     pub(super) fn fingerprints(&self, part: &[(bool, &[u8])]) -> StageResult<Vec<u8>> {
-        let ask = |w: &mut Message<'_>| {
-            w.u8(FINGERPRINTS);
-            w.len_of(part);
-            for (replaces, items) in part {
-                w.u8(u8::from(*replaces));
-                w.blob(items);
-            }
-        };
-        self.silent_job("a program's items", ask, |r| Some(r.blob().to_vec()))
+        self.silent_job(
+            "a program's items",
+            |w| {
+                w.u8(FINGERPRINTS);
+                w.len_of(part);
+                for (replaces, items) in part {
+                    w.u8(u8::from(*replaces));
+                    w.blob(items);
+                }
+            },
+            |r| Some(r.blob().to_vec()),
+        )
     }
 
-    /// The program's deep hashes, from what [`Env::fingerprints`] gave of
-    /// its modules, in their order; before them, how many type rows that
-    /// holds.
+    /// The program's deep hashes, from what [`Env::fingerprints`] gave.
     pub(super) fn deep_hashes(&self, read: &[Vec<u8>]) -> StageResult<(usize, Vec<u8>)> {
-        let ask = |w: &mut Message<'_>| {
-            w.u8(DEEP);
-            w.len_of(read);
-            for part in read {
-                w.bytes.extend_from_slice(part);
-            }
-        };
-        self.silent_job("a program's declarations", ask, |r| {
-            Some((r.u32() as usize, r.blob().to_vec()))
-        })
+        self.silent_job(
+            "a program's declarations",
+            |w| {
+                w.u8(DEEP);
+                w.len_of(read);
+                for part in read {
+                    w.bytes.extend_from_slice(part);
+                }
+            },
+            |r| Some((r.u32() as usize, r.blob().to_vec())),
+        )
     }
 
-    /// Runs a job of bytes alone, which asks nothing. So an answer to
-    /// another job may wait for it.
+    /// Runs a job of bytes alone, which asks nothing.
     fn silent_job<T>(
         &self,
         what: &str,
@@ -318,26 +256,6 @@ impl Env<'_> {
             what,
             self.talk(write, &mut |_, _| Vec::new(), |r, _, _| read(r)),
         )
-    }
-
-    /// Runs a job that is about no one body, whose result names no type.
-    pub(super) fn plain_job<T>(
-        &self,
-        what: &str,
-        write: impl FnOnce(&mut Message<'_>),
-        read: impl FnOnce(&mut Reader<'_>) -> Option<T>,
-    ) -> StageResult<T> {
-        self.told_job(what, write, |r, _| read(r))
-    }
-
-    /// Runs a job that is about no one body.
-    fn told_job<T>(
-        &self,
-        what: &str,
-        write: impl FnOnce(&mut Message<'_>),
-        read: impl FnOnce(&mut Reader<'_>, &mut Told) -> Option<T>,
-    ) -> StageResult<T> {
-        plain(what, self.run_job(write, |r, told, _| read(r, told)))
     }
 
     /// The build's internal error for a stage that failed on `item`.
@@ -352,16 +270,18 @@ impl Env<'_> {
     /// The settings an instance starts with (`selfhost/src/program/settings.hd`):
     /// with `shares`, it takes copies from others and gives them its own.
     pub(super) fn opt_settings(&self, shares: bool) -> Vec<u8> {
-        self.settings(self.run.gates.wasmtime_steps, shares)
+        self.settings(self.run.gates.wasmtime_steps, shares, false)
     }
 
     /// Those of an instance that links.
     pub(super) fn link_settings(&self) -> Vec<u8> {
-        self.settings(self.run.gates.wasmtime, false)
+        self.settings(self.run.gates.wasmtime, false, false)
     }
 
-    fn settings(&self, wasmtime: bool, shares: bool) -> Vec<u8> {
+    fn settings(&self, wasmtime: bool, shares: bool, verify_hits: bool) -> Vec<u8> {
         let gates = &self.run.gates;
+        let mut program = hd_base::StableHasher::new("stored-settings-v1");
+        self.run.hash_run_settings(&mut program);
         let mut w = Writer::default();
         w.u8(u8::from(self.run.target == WasmTarget::Wasm64));
         w.u8(u8::from(gates.release));
@@ -371,38 +291,38 @@ impl Env<'_> {
         w.u8(u8::from(wasmtime));
         w.u8(u8::from(gates.optimized));
         w.u8(u8::from(shares));
+        w.hash(program.finish());
+        w.u8(u8::from(verify_hits));
         w.bytes
     }
 
-    /// Runs the job `write` makes of `body`, and gives what `read` makes of
-    /// its result. Cost: the wire form written and read once each way, the
-    /// stage's passes, and the answers it has not had yet.
-    pub(super) fn staged<T>(
-        &self,
-        body: &Body,
-        write: impl FnOnce(&Body, &mut Message<'_>),
-        read: impl FnOnce(&mut Reader<'_>, &mut Told, Reads) -> Option<T>,
-    ) -> StageResult<Made<T>> {
-        self.run_job(|w| write(body, w), read)
-            .map_err(|why| self.failed(body.item, &why))
-    }
-
-    fn run_job<T>(
+    /// Runs `write`/`read` on a body worker with custom `answer` interception,
+    /// enforcing the non-reentrant `RUNNING` guard.
+    pub(super) fn run_with<T>(
         &self,
         write: impl FnOnce(&mut Message<'_>),
+        answer: &mut Answer<'_>,
         read: impl FnOnce(&mut Reader<'_>, &mut Told, Reads) -> Option<T>,
     ) -> Result<Made<T>, String> {
         if RUNNING.get() {
             return Err("an answer to the stage started another job".to_owned());
         }
         RUNNING.set(true);
-        let made = self.talk(
+        let made = self.talk(write, answer, read);
+        RUNNING.set(false);
+        made
+    }
+
+    pub(super) fn run_job<T>(
+        &self,
+        write: impl FnOnce(&mut Message<'_>),
+        read: impl FnOnce(&mut Reader<'_>, &mut Told, Reads) -> Option<T>,
+    ) -> Result<Made<T>, String> {
+        self.run_with(
             write,
             &mut |asked, told| self.stated_answer(asked, told),
             read,
-        );
-        RUNNING.set(false);
-        made
+        )
     }
 
     /// Runs the job `write` writes, whose questions `answer` answers, and
@@ -446,8 +366,13 @@ impl Env<'_> {
     }
 
     fn new_instance(&self) -> Result<Instance, String> {
+        let settings = self.settings(
+            self.run.gates.wasmtime_steps,
+            self.p.copies.shared,
+            self.run.verifies_cache_hits(),
+        );
         Ok(Instance {
-            stage: selfhost::opt()?.opt(self.opt_settings(self.p.copies.shared))?,
+            stage: selfhost::opt()?.opt(settings)?,
             told: Told::default(),
         })
     }

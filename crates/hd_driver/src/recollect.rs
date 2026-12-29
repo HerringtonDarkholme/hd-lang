@@ -106,6 +106,10 @@ impl Env<'_> {
     /// The program that an earlier build kept at `key`, where all that its
     /// collection asked still has the answer it had.
     pub(super) fn recollect(&self, key: Hash128, starts: &Starts) -> Option<Collected> {
+        #[cfg(feature = "testing")]
+        if super::own::test_hooks::verifies_stored(self.run) {
+            return None;
+        }
         let sections = self.run.lookup(EntryKind::Collected, key)?;
         let _span = super::phase("collect: again");
         let [nodes, steps, result] = <[_; 3]>::try_from(sections).ok()?;
@@ -155,10 +159,9 @@ impl Env<'_> {
         if self.run.summaries.is_some() {
             return;
         }
-        let mut named = named.unwrap_or_default();
-        self.probe_round(&named);
-        named.retain(|&node| self.name(node).key.is_none());
-        self.own_together(&named);
+        let named = named.unwrap_or_default();
+        let (_, unkeyed) = self.probe_batch(&named, 1);
+        self.own_together(&unkeyed);
     }
 
     /// Notes, for `Collect` to fail with, that `kept` is not the program that

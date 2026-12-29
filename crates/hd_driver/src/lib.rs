@@ -66,7 +66,6 @@ mod opt;
 mod opt_answers;
 pub mod opt_stage;
 mod own;
-mod own_answers;
 pub use own::copy_report_label;
 pub mod paths;
 use own::kept::KeptBody;
@@ -1195,8 +1194,6 @@ struct RunCaches {
     /// The roots only the entry calls (`Env::entry_root`): `main`, or the
     /// test cases. Collection sets them before it asks for a body.
     entry_roots: OnceLock<hd_base::HashSet<DefId>>,
-    /// What the store calls each instance ([`own::names`]).
-    instance_names: Mutex<own::names::NameMap>,
     program: OnceLock<Box<ProgramTables>>,
     collect: OnceLock<Box<CollectOut>>,
     fixture_notes: OnceLock<Vec<String>>,

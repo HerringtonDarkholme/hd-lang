@@ -14,30 +14,20 @@
 
 use std::sync::Mutex;
 
-use crate::tir::{Body, NONE};
+use crate::tir::NONE;
+use hd_base::HashMap;
 use hd_base::append::AppendVec;
 use hd_base::wire::Reader;
-use hd_base::{Hash128, HashMap};
 
 use super::opt_stage::Message;
 use super::own::Node;
 use super::own::reads::Reads;
 use super::{Env, lock};
 
-/// What a call of an instance copies, as the stage says it
-/// (`pkg.program.copies`): that there is no answer, that the call stays, a
-/// copy for any call, or one for a call whose constants are known.
-const NO_ANSWER: u8 = 0;
-const KEPT: u8 = 1;
-const READY: u8 = 2;
-const READER: u8 = 3;
-
 struct Copy {
     node: Node,
-    kind: u8,
-    /// The parameters that a [`READER`] only reads through.
-    refs: u64,
-    body: Option<(Body, Hash128)>,
+    /// Opaque encoded copy (`pkg.program.copies`), empty when unwritable.
+    payload: Box<[u8]>,
     /// What making it read, with a row for each other copy that it took
     /// ([`Reads::take`]).
     reads: Box<[u8]>,
@@ -78,28 +68,21 @@ impl Copies {
 
 impl Env<'_> {
     /// What a call of an instance copies, where an instance of the stage
-    /// said. Cost: a lookup, and the wire form of the body.
+    /// said. Cost: a lookup, and copying the opaque payload.
     pub(super) fn copy_answer(&self, r: &mut Reader<'_>, w: &mut Message<'_>) -> Option<()> {
         let node = self.run.learn_node(r, w.told)?;
         let copies = &self.p.copies;
-        let given = lock(&copies.made).get(&node).copied();
-        let Some(Given { place, cycle }) = given else {
-            w.u8(NO_ANSWER);
+        let Some(Given { place, cycle }) = lock(&copies.made).get(&node).copied() else {
+            w.u8(0);
             return Some(());
         };
         let copy = copies.told.get(place)?;
         if !copy.reads.is_empty() {
             w.reads.take(place);
         }
-        w.u8(copy.kind);
+        w.u8(1);
         w.u32(cycle);
-        if copy.kind == READER {
-            w.u64(copy.refs);
-        }
-        if let Some((body, hash)) = &copy.body {
-            w.hash(*hash);
-            w.body(self.run, body);
-        }
+        w.blob(&copy.payload);
         Some(())
     }
 
@@ -107,7 +90,7 @@ impl Env<'_> {
     /// what stands for its reads and its place. It says the places of the
     /// others on its cycle where that is known whole, and then all are given
     /// from here on, but for a cycle with a body that has no wire form.
-    /// Cost: one read of the body's wire form, and a step for each of those.
+    /// Cost: one copy of the opaque payload and a step for each cycle member.
     pub(super) fn copied_answer(&self, r: &mut Reader<'_>, w: &mut Message<'_>) -> Option<()> {
         let node = self.run.learn_node(r, w.told)?;
         let reads: Box<[u8]> = r.blob().into();
@@ -115,20 +98,8 @@ impl Env<'_> {
             0 => None,
             _ => Some((0..r.count()).map(|_| r.u32()).collect::<Vec<_>>()),
         };
-        let kind = r.u8();
-        let refs = if kind == READER { r.u64() } else { 0 };
-        let body = match kind {
-            NO_ANSWER => {
-                r.hash();
-                None
-            }
-            KEPT => None,
-            READY | READER => {
-                let hash = r.hash();
-                Some((self.run.told_body(node.def, r, w.told)?, hash))
-            }
-            _ => return None,
-        };
+        self.run.learn_deep(r, w.told)?;
+        let payload: Box<[u8]> = r.blob().into();
         if !r.ok() {
             return None;
         }
@@ -136,9 +107,7 @@ impl Env<'_> {
         let copies = &self.p.copies;
         let place = copies.told.push(Copy {
             node,
-            kind,
-            refs,
-            body,
+            payload,
             reads,
         });
         if let Some(mut whole) = whole {
@@ -146,7 +115,7 @@ impl Env<'_> {
             whole.push(place);
             let all = whole.iter().map(|place| copies.told.get(*place));
             let all = all.collect::<Option<Vec<_>>>()?;
-            if all.iter().all(|copy| copy.kind != NO_ANSWER) {
+            if all.iter().all(|copy| !copy.payload.is_empty()) {
                 let mut made = lock(&copies.made);
                 for (copy, place) in all.iter().zip(whole) {
                     made.entry(copy.node).or_insert(Given { place, cycle });

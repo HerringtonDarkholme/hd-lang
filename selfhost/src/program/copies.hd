@@ -22,13 +22,11 @@
 ## build with one worker asks and tells nothing.
 use pkg.inline.program.{Candidate, Hashed, Made}
 use pkg.program.build.Build
-use pkg.tir.wire.tell_body
+use pkg.tir.wire.{read_shared, write_sharing}
 use pkg.types.intern.NONE
-use pkg.types.wire.{Reader, reader, writer}
+use pkg.types.wire.{Reader, reader, tell_rows, writer}
 
-# What a call copies, as the wire says it: that there is no answer, then a
-# byte for each `Candidate`.
-let NO_ANSWER: u8 = 0
+# What a call copies, in the opaque payload the driver stores without reading.
 let KEPT: u8 = 1
 let READY: u8 = 2
 let READER: u8 = 3
@@ -40,7 +38,8 @@ fn read(build: &Build, r: &mut Reader, kind: u8) -> Candidate?:
         return .None
     refs := if kind == READER: r.u64() else: 0
     hash := r.hash()
-    copy := box(Hashed { body: build.read_body(r)?, hash })
+    let (mut pool, mut paths) = (build.pool, build.paths)
+    copy := box(Hashed { body: read_shared(r.blob(), build.deep, &mut *pool, &mut *paths)?, hash })
     if !r.ok():
         return .None
     if kind == READY: .Some(.Ready(copy)) else: .Some(.Reader(copy, refs))
@@ -52,11 +51,15 @@ pub fn taken(build: &Build, def: u32, args: u32) -> Made?:
         return .None
     # A worker tells no other of arguments that have no wire form.
     let mut r = build.ask_of("copy", &[(def, args)], &[])?
-    kind := r.u8()
-    if r.ok() && kind == NO_ANSWER:
+    if r.u8() == 0:
         return .None
     cycle := r.u32()
-    let .Some(found) = read(build, &mut r, kind) else:
+    let mut payload = reader(r.blob())
+    kind := payload.u8()
+    let .Some(found) = read(build, &mut payload, kind) else:
+        build.decline("a copy that another worker made")
+        return .None
+    if !r.ok() || !payload.at_end():
         build.decline("a copy that another worker made")
         return .None
     .Some(Made { found, cycle })
@@ -103,26 +106,32 @@ pub fn told(
             for k in others:
                 out.u32(k)
         _ => out.u8(0)
-    at := out.bytes.len()
+    let mut payload = writer()
     let copy: (*Hashed)? = match found:
         .Kept =>
-            out.u8(KEPT)
+            payload.u8(KEPT)
             .None
         .Ready(copy) =>
-            out.u8(READY)
+            payload.u8(READY)
             .Some(copy)
         .Reader(copy, refs) =>
-            out.u8(READER)
-            out.u64(refs)
+            payload.u8(READER)
+            payload.u64(refs)
             .Some(copy)
+    let unsaid = false
     match copy:
         .Some(copy) =>
-            out.hash(copy.hash)
+            payload.hash(copy.hash)
             # The driver keeps no body that has no wire form.
-            if !tell_body(&copy.body, build.deep, &*build.pool, &*build.paths, &mut out):
-                out.bytes[at] = NO_ANSWER
+            match write_sharing(&copy.body, build.deep, &*build.pool, &*build.paths):
+                .Some(bytes) => payload.take_blob(bytes)
+                .None => unsaid = true
         .None => pass
-    unsaid := out.bytes[at] == NO_ANSWER
+    tell_rows(build.deep, &mut out)
+    if unsaid:
+        out.len(0)
+    else:
+        out.take_blob(payload.bytes)
     let mut asker = build.asker
     let mut r = reader(asker.ask("copied", &out.bytes))
     note := build.note_of(&mut r)
@@ -141,19 +150,14 @@ tests:
     use pkg.program.build.new_build
     use pkg.program.instances.{Instances, instances}
     use pkg.program.settings.Settings
-    use pkg.tir.body.Body
     use pkg.tir.builder.builder
-    use pkg.tir.wire.read_told_body
     use pkg.types.intern.Paths
     use pkg.types.pool.{EMPTY_LIST, I32, Pool, new_pool}
-    use pkg.types.wire.{deep_alone, read_tables}
+    use pkg.types.wire.{deep_alone, learn_rows, read_tables}
 
     # What a worker told of one copy, as the driver has it.
     struct Copy:
-        kind: u8
-        refs: u64
-        hash: Hash128
-        body: Body?
+        payload: List[u8]
         reads: List[u8]
 
     # What the driver holds for every worker.
@@ -196,23 +200,13 @@ tests:
                 let whole: List[u32]? = .None
                 if r.u8() != 0:
                     whole = .Some([for _ in 0..r.u32() => r.u32()])
-                let mut copy = Copy {
-                    kind: r.u8(),
-                    refs: 0,
-                    hash: Hash128 { lo: 0, hi: 0 },
-                    reads,
-                    body: .None,
-                }
-                if copy.kind == READER:
-                    copy.refs = r.u64()
-                if copy.kind != KEPT:
-                    copy.hash = r.hash()
-                    copy.body = read_told_body(&mut r, deep_alone(), &mut *pool, &mut *paths)
+                learn_rows(deep_alone(), &mut r)
+                payload := r.blob()
                 assert(r.ok() && r.at_end())
                 # The number of the copy stands for its reads.
                 number := u32(held.copies.len())
                 w.blob(&[u8(100 + number)])
-                held.copies.push((key, copy))
+                held.copies.push((key, Copy { payload, reads }))
                 match whole:
                     .Some(others) =>
                         cycle := if others.is_empty(): NONE else: number
@@ -225,18 +219,12 @@ tests:
             for (k, (of, copy)) in held.copies.iter().enumerate():
                 if of == key && held.given.contains_key(&u32(k)):
                     w.blob(&[u8(100 + k)])
-                    w.u8(copy.kind)
+                    w.u8(1)
                     w.u32(held.given[&u32(k)])
-                    if copy.kind == READER:
-                        w.u64(copy.refs)
-                    match &copy.body:
-                        .Some(body) =>
-                            w.hash(copy.hash)
-                            assert(tell_body(body, deep_alone(), &*pool, &*paths, &mut w))
-                        .None => pass
+                    w.blob(&copy.payload)
                     return w.bytes
             w.len(0)
-            w.u8(NO_ANSWER)
+            w.u8(0)
             w.bytes
 
     fn worker(held: *mut Held, shares: bool) -> Build:

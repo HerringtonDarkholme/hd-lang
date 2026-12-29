@@ -14,11 +14,10 @@
 use std::sync::Arc;
 
 use crate::tables::Tables;
-use hd_base::wire::{Reader, Writer};
+use hd_base::wire::Reader;
 use hd_base::{DefId, Hash128, NodeIdx, hash128};
 
-use crate::tir::pack::{pack, start, unpack};
-use crate::tir::{NONE, u32_of};
+use crate::tir::NONE;
 
 /// A stored body starts with two words: how many bytes after them its hash
 /// covers, which is all but the locations, and after how many its block
@@ -58,16 +57,6 @@ pub struct SourceAt {
 }
 
 impl SourceAt {
-    /// Instruction `i` of `b`, a body of `item`.
-    #[must_use]
-    pub fn of(item: DefId, b: &Body, i: usize) -> Self {
-        Self {
-            item,
-            derived: b.kind == BodyKind::DeriveInstance,
-            node: b.node(i),
-        }
-    }
-
     /// The declaration of `item`.
     #[must_use]
     pub fn decl(item: DefId) -> Self {
@@ -129,12 +118,6 @@ const KINDS: [BodyKind; 7] = [
     BodyKind::Handle,
 ];
 
-/// A block's first byte: its columns are whole words, as a talk has them, or
-/// it is such a block without its zeros ([`Body::stored`]). A stage writes 0
-/// for the columns of a stored body (`Form` in `selfhost/src/tir/wire.hd`).
-const PLAIN: u8 = 1;
-const PACKED: u8 = 2;
-
 /// The word at byte `at`; `None` past the end.
 fn word(bytes: &[u8], at: usize) -> Option<u32> {
     let bytes = bytes.get(at..at.checked_add(4)?)?;
@@ -154,22 +137,12 @@ pub fn item(bytes: &[u8], paths: &crate::paths::PathTable) -> Option<DefId> {
 
 impl Body {
     /// The body of `item` that `bytes` hold, as a stage gave it or the store
-    /// keeps it ([`Self::stored`]); `None` when they are malformed. It reads
-    /// no table. Cost: one copy of them.
+    /// keeps it; `None` when they are malformed. It reads no table. Cost: one
+    /// copy of them.
     #[must_use]
     pub fn of(item: DefId, bytes: &[u8]) -> Option<Self> {
         let block = HEADER.checked_add(word(bytes, 4)? as usize)?;
-        let wire: Arc<[u8]> = if bytes.get(block)? == &PACKED {
-            let mut r = Reader::new(&bytes[block + 1..]);
-            let mut plain = bytes[..block].to_vec();
-            unpack(&mut r, &mut plain)?;
-            let nodes = plain.len();
-            unpack(&mut r, &mut plain)?;
-            plain[..4].copy_from_slice(&u32_of(nodes - HEADER).to_le_bytes());
-            r.at_end().then(|| plain.into())?
-        } else {
-            bytes.into()
-        };
+        let wire: Arc<[u8]> = bytes.into();
         let at = |at| word(&wire, block + at);
         let kind = *KINDS.get(usize::from(*wire.get(block + at::KIND)?))?;
         let words = at(at::OUTLINE)? as usize;
@@ -193,23 +166,11 @@ impl Body {
         &self.wire
     }
 
-    /// The body as the store keeps it, which hashes, writes and reads back
-    /// each byte.
+    /// The body as the store keeps it: the stage already emits packed wire
+    /// form (`pkg.tir.wire.write_sharing`).
     #[must_use]
     pub fn stored(&self) -> Vec<u8> {
-        if self.block().first() != Some(&PLAIN) {
-            return self.wire.to_vec();
-        }
-        // The syntax nodes apart, since the body's hash ends before them.
-        let (code, nodes) = self.block().split_at(self.nodes_at());
-        let mut w = Writer::default();
-        w.bytes.extend_from_slice(&self.wire[..self.block]);
-        w.u8(PACKED);
-        pack(code, &mut w);
-        let end = w.bytes.len();
-        pack(nodes, &mut w);
-        w.bytes[..4].copy_from_slice(&u32_of(end - HEADER).to_le_bytes());
-        w.bytes
+        self.wire.to_vec()
     }
 
     /// The body up to its columns: what a stage reads of one that it only names
@@ -282,18 +243,6 @@ impl Body {
         let mut r = Reader::new(self.block().get(self.nodes_at()..).unwrap_or_default());
         nodes(&mut r, packed).unwrap_or_default()
     }
-
-    /// The syntax node of instruction `i`; none past the last.
-    #[must_use]
-    pub fn node(&self, i: usize) -> NodeIdx {
-        if self.block().first() == Some(&0) {
-            return self.nodes().get(i).copied().unwrap_or(NodeIdx::NONE);
-        }
-        (i < self.len())
-            .then(|| word(self.block(), self.nodes_at() + 4 + 4 * i))
-            .flatten()
-            .map_or(NodeIdx::NONE, NodeIdx::from_raw)
-    }
 }
 
 /// A column of words as a stage packs a stored body: a byte length, a count,
@@ -363,20 +312,13 @@ pub fn path_hashes(bytes: &[u8]) -> Option<Vec<Hash128>> {
     Tables::read_path_hashes(&mut Reader::new(bytes.get(HEADER..)?))
 }
 
-/// The kind of the body that `bytes` hold, as [`Body::stored`] wrote them, and
-/// how many instructions it has; `None` when they are malformed. Cost: its
-/// first words.
+/// The kind of the body that `bytes` hold, and how many instructions it has;
+/// `None` when they are malformed. Cost: its first words.
 #[must_use]
 pub fn outline(bytes: &[u8]) -> Option<(BodyKind, usize)> {
     let block = bytes.get(HEADER.checked_add(word(bytes, 4)? as usize)?..)?;
-    let of = |block: &[u8]| {
-        let kind = *KINDS.get(usize::from(*block.get(at::KIND)?))?;
-        Some((kind, word(block, at::OUTLINE + 4 + 4 * seen::LEN)? as usize))
-    };
-    if block.first() != Some(&PACKED) {
-        return of(block);
-    }
-    of(&start::<3>(&mut Reader::new(&block[1..]))?.concat())
+    let kind = *KINDS.get(usize::from(*block.get(at::KIND)?))?;
+    Some((kind, word(block, at::OUTLINE + 4 + 4 * seen::LEN)? as usize))
 }
 
 /// What is read of a stored body without its tables: its kind, whether one
@@ -394,10 +336,6 @@ impl<'b> Stored<'b> {
     #[must_use]
     pub fn of(bytes: &'b [u8]) -> Option<Self> {
         let block = HEADER.checked_add(word(bytes, 4)? as usize)?;
-        // No stage packs a block.
-        if bytes.get(block)? == &PACKED {
-            return None;
-        }
         Some(Self {
             kind: *KINDS.get(usize::from(*bytes.get(block + at::KIND)?))?,
             poisoned: word(bytes, block + at::OUTLINE + 4 + 4 * seen::POISONED)? != 0,
@@ -412,64 +350,5 @@ impl<'b> Stored<'b> {
         let at = (self.block).checked_add(word(self.bytes, self.block + at::NODES)? as usize)?;
         let packed = *self.bytes.get(self.block)? == 0;
         nodes(&mut Reader::new(self.bytes.get(at..)?), packed)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{Body, BodyKind, HEADER, PLAIN, at, outline, seen, tir_hash, u32_of};
-    use hd_base::wire::Writer;
-    use hd_base::{DefId, hash128};
-
-    /// A body of no name, whose columns are `columns` whole words and whose
-    /// syntax nodes are `nodes`, as a stage gives it.
-    fn told(columns: u32, nodes: &[u32]) -> Vec<u8> {
-        let tables = [0; 32];
-        let mut w = Writer::default();
-        w.u32(0);
-        w.len_of(&tables);
-        w.bytes.extend_from_slice(&tables);
-        let block = w.bytes.len();
-        w.bytes.extend_from_slice(&[PLAIN, 0, 0, 0]);
-        w.u32(0);
-        w.u32(0);
-        w.len_of(&[0; seen::HEAD]);
-        for k in 0..seen::HEAD {
-            w.u32(if k == seen::LEN { columns } else { 0 });
-        }
-        for c in 0..columns {
-            w.u32(c % 200);
-        }
-        let end = w.bytes.len();
-        let places = [(0, end - HEADER), (block + at::NODES, end - block)];
-        for (at, n) in places {
-            w.bytes[at..at + 4].copy_from_slice(&u32_of(n).to_le_bytes());
-        }
-        for &n in nodes {
-            w.u32(n);
-        }
-        w.bytes
-    }
-
-    #[test]
-    fn the_store_keeps_a_body_without_its_zeros() {
-        let read = |bytes: &[u8]| Body::of(DefId::from_raw(1), bytes);
-        let whole = told(1000, &[5, 6]);
-        let body = read(&whole).expect("a stage's body");
-        let wire = body.stored();
-        assert!(wire.len() * 2 < whole.len());
-        for bytes in [&wire, &whole] {
-            assert_eq!(outline(bytes), Some((BodyKind::Fn, 1000)));
-            assert_eq!(outline(&bytes[..HEADER + 2]), None);
-        }
-        assert_eq!(read(&wire).expect("it reads back").bytes(), whole);
-        // Neither form's hash covers a syntax node.
-        let other = read(&told(1000, &[8, 9])).expect("a moved one").stored();
-        assert_ne!(other, wire);
-        assert_eq!(tir_hash(&other), tir_hash(&wire));
-        assert_ne!(tir_hash(&wire), hash128(&wire));
-        for end in 0..wire.len() {
-            assert!(read(&wire[..end]).is_none(), "{end}");
-        }
     }
 }
