@@ -29,7 +29,6 @@ use pkg.emit.unit.{Func, Ins}
 use pkg.wasm_opt.facts.{Env, stack as ins_stack}
 use pkg.wasm_opt.ins.{
     CALL,
-    COUNT,
     GLOBAL_GET,
     GLOBAL_SET,
     NONE,
@@ -165,7 +164,9 @@ fn closed(body: &List[Ins]) -> usize:
     n
 
 ## Whether `f` is a small frameless callee that may receive a frame address and
-## be speculatively inlined by `pkg.link.tiny.unframe`.
+## be speculatively inlined by `pkg.link.tiny.unframe`. A worker asks this
+## before the link lowers the counts and the link after it, so a count is here
+## the call that it becomes.
 pub fn is_callee(f: &Func) -> bool:
     if f.raw.is_none() && f.packed.is_none() && !f.params.is_empty():
         let ptr_class: u8 = if f.memory64: 1 else: 0
@@ -180,7 +181,7 @@ pub fn is_callee(f: &Func) -> bool:
             return false
         for i in f.body.iter().take(n):
             c := code(i)
-            if c == op.BR_TABLE || c == COUNT:
+            if c == op.BR_TABLE:
                 return false
         return true
     false
@@ -705,6 +706,11 @@ tests:
         locals.run(&mut f, &env)
         coalesce.run(&mut f)
         text(&f)
+
+    it("a callee with a count is one before the link lowers the count and after it"):
+        text := fn(call: string) -> string: "get 0; I32Load 0 2 0; $call"
+        assert(is_callee(&case(1, 0, text("release 1"))))
+        assert(is_callee(&case(1, 0, text("call 1"))))
 
     it("scalarizes a spilled Buffer.drop into locals with no stack frame"):
         body := (
