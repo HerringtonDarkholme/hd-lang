@@ -70,7 +70,7 @@ use std.mem.replace
 use pkg.check.entries.{needed, planned}
 use pkg.check.give.checked_bodies
 use pkg.check.hosts
-use pkg.check.job.{Checking, module_of, stored}
+use pkg.check.job.{Checking, module_of, prod_done, prod_of, prod_stored, stored}
 use pkg.check.kept.Given
 use pkg.check.reported.reported
 use pkg.check.together.{verdict, words as judges}
@@ -87,19 +87,23 @@ use pkg.graph.project.{
     ASKS_ANNOTATE,
     ASKS_NAMES,
     ASKS_USES,
+    BROKEN_USE,
+    ENTRY,
     LINTS,
     Project,
     QUERIED,
     RELEASE,
     TESTS,
+    WASM64,
 }
 use pkg.graph.rows.{HEADER, INTERFACE}
+use pkg.hash.xxh3.Hash128
 use pkg.host.Compiler
 use pkg.ide.answer.{answer as editor_answer, asked}
 use pkg.ide.context.context_at
 use pkg.resolve.anchor.encode_diags
 use pkg.resolve.diag.{Diag, Diags}
-use pkg.resolve.iface.{encode_names, unit_iface, write_iface}
+use pkg.resolve.iface.{encode_names, finish, tagged, unit_iface, write_iface}
 use pkg.resolve.resolver.{Exports, bind_scopes, use_paths}
 use pkg.resolve.scope.ITEM
 use pkg.resolve.src.{Span, Src}
@@ -427,23 +431,40 @@ impl Front:
             ask: fn(what: string) -> List[u8]: driver.raw(what),
             tell: fn(what: string, body: &List[u8]) -> List[u8]: driver.give_it(what, body)
         }
-        missing := match stored(line, &by):
-            .Held(held) => return held
-            .Missing(missing) => missing
-        module := &project.modules[m]
-        tested := project.tested(m)
-        # Two files of one path, an error of the package
-        # (`module.path.no-root-mod`), are one module to the check.
-        path := module.path
-        same := fn(k: usize) -> bool: project.modules[k].path == path && !project.tested(k)
-        modules := if tested:
-            [m]
-        else:
-            [for k in &project.units[module.unit].modules if same(*k) => *k]
-        at := modules.iter().position(fn(k): *k == m).expect("the unit has its module")
-        job := Job { goal: .Bodies, unit: module.unit, tested, modules }
-        self.begin(&job)
-        missing.done(self.bodies(&job).remove(at), &by)
+        answer := match stored(line, &by):
+            .Held(held) => held
+            .Missing(missing) =>
+                module := &project.modules[m]
+                tested := project.tested(m)
+                # Two files of one path, an error of the package
+                # (`module.path.no-root-mod`), are one module to the check.
+                path := module.path
+                same := fn(k: usize) -> bool: project.modules[k].path == path && !project.tested(k)
+                modules := if tested:
+                    [m]
+                else:
+                    [for k in &project.units[module.unit].modules if same(*k) => *k]
+                at := modules.iter().position(fn(k): *k == m).expect("the unit has its module")
+                job := Job { goal: .Bodies, unit: module.unit, tested, modules }
+                self.begin(&job)
+                missing.done(self.bodies(&job).remove(at), &by)
+        for (_, pk, ps, parses) in prod_of(line):
+            if !prod_stored(m, pk, ps, parses, &by):
+                module := &project.modules[m]
+                path := module.path
+                modules := [for k in &project.units[module.unit].modules if project.modules[*k]
+                    .path == path => *k]
+                at := modules.iter().position(fn(k): *k == m).expect("the unit has its module")
+                job := Job {
+                    goal: .Bodies,
+                    unit: module.unit,
+                    tested: false,
+                    modules,
+                    prod_entry: true,
+                }
+                self.begin(&job)
+                prod_done(m, pk, ps, parses, self.bodies(&job).remove(at), &by)
+        answer
 
     # The bodies of the modules of `job`, checked.
     fn bodies(&mut self, job: &Job) -> List[Given]:
@@ -507,20 +528,45 @@ impl Front:
         editor_answer(&lines, self.store, self.driver)
 
     # The scopes of all listed root modules (`scopes\n`), in one stage call.
+    # Cached per module under `EntryKind::Graph` (`doc-scope-v1`) so incremental
+    # `hd lint` / `hd doc` skips re-lexing and re-resolving unchanged modules.
+    # Cost: O(modules + uses) on cache hits; parses only changed modules.
     fn scopes(&mut self, asked: List[u8]) -> List[u8]:
         project := self.driver.project()
-        tested := project.has(TESTS)
         let mut r = reader(asked)
         modules := [for _ in 0..r.count() => usize(r.u32())]
+        let mut deeps: Map[usize, string] = {}
+        lang := lang_scope_hash(project, &mut deeps, self.driver)
         let mut w = writer()
         w.len(modules.len())
         for m in modules:
-            job := Job { goal: .Scope, unit: project.modules[m].unit, tested, modules: [m] }
-            # It writes the project, of which nothing is lent meanwhile.
-            self.begin(&job)
-            unit := unit_of_job(self.driver, &job)
+            key := match lang:
+                .Some(lh) => doc_scope_key(project, m, lh, &mut deeps, self.driver)
+                .None => .None
+            let cached: List[u8]? = match key:
+                .Some(k) =>
+                    let mut raw = reader(self.driver.raw("entry graph ${k.hex()}"))
+                    if !raw.at_end() && raw.u8() != 0: .Some(raw.rest()) else: .None
+                .None => .None
+            names := match cached:
+                .Some(hit) => hit
+                .None =>
+                    # Documentation links resolve in each module's non-test scope.
+                    job := Job {
+                        goal: .Scope,
+                        unit: project.modules[m].unit,
+                        tested: false,
+                        modules: [m],
+                    }
+                    # It writes the project, of which nothing is lent meanwhile.
+                    self.begin(&job)
+                    unit := unit_of_job(self.driver, &job)
+                    built := scope_names(self, unit)
+                    for k in key:
+                        _ := self.driver.give_it("put graph ${k.hex()}", &built)
+                    built
             w.str(project.modules[m].path)
-            w.take_blob(scope_names(self, unit))
+            w.take_blob(names)
         w.bytes
 
     # Host trait owners (`owners\n`), reading C tables (section 9) on demand.
@@ -709,3 +755,96 @@ fn held_module(front: &mut Front, asked: UnitIn) -> *mut Held:
             over := box(Held { unit: asked, built })
             front.over = .Some(over)
             over
+
+# Memoized deep interface hash of unit `u` from the driver; `.None` if absent.
+fn deep_of(
+    project: &Project,
+    u: usize,
+    deeps: &mut Map[usize, string],
+    driver: *mut Driver,
+) -> string?:
+    found := match deeps.get(&u):
+        .Some(v) => *v
+        .None =>
+            v := string::from_utf8_lossy(driver.raw("deep ${project.units[u].path}"))
+            deeps[u] = v
+            v
+    if found == "-" || found.is_empty(): .None else: .Some(found)
+
+# Hash of the language-prelude units' deep interfaces, shared by every module's
+# doc-scope key.
+fn lang_scope_hash(
+    project: &Project,
+    deeps: &mut Map[usize, string],
+    driver: *mut Driver,
+) -> Hash128?:
+    let mut h = tagged("doc-scope-lang-v1")
+    h.u8(if project.has(WASM64): 1 else: 0)
+    h.len(project.language.len())
+    for m in &project.language:
+        module := &project.modules[*m]
+        u := module.unit
+        deep := deep_of(project, u, deeps, driver)?
+        h.str(module.path)
+        h.str(project.units[u].path)
+        h.str(deep)
+    .Some(finish(&h))
+
+# Content-addressed cache key for `scope_names` of module `m` (non-test view).
+# Covers `m`'s own source, unit sources/deep hash, imported modules/units,
+# package dependency roots, and std prelude. Returns `.None` for REPL sessions,
+# broken uses, or unbuilt unit interfaces so those always compute fresh.
+fn doc_scope_key(
+    project: &Project,
+    m: usize,
+    lang: Hash128,
+    deeps: &mut Map[usize, string],
+    driver: *mut Driver,
+) -> Hash128?:
+    module := &project.modules[m]
+    if module.has(BROKEN_USE) || project.session(m).is_some():
+        return .None
+    own_deep := deep_of(project, module.unit, deeps, driver)?
+    let mut h = tagged("doc-scope-v1")
+    h.hash(lang)
+    h.str(module.path)
+    h.str(module.base)
+    h.str(module.floor)
+    h.u8(module.access)
+    h.u32(module.flags)
+    h.str(module.prints.unwrap_or(""))
+    h.hash(module.source)
+    pkg := &project.packages[module.package]
+    h.str(pkg.root)
+    h.len(pkg.deps.len())
+    for (name, root) in &pkg.deps:
+        h.str(name)
+        h.str(root)
+    h.len(pkg.dev.len())
+    for d in &pkg.dev:
+        h.str(d.name)
+        h.str(d.root)
+        h.u8(if d.cyclic: 1 else: 0)
+    if module.has(ENTRY):
+        h.len(project.host.len())
+        for (hm, hn) in &project.host:
+            h.str(hm)
+            h.str(hn)
+    unit := &project.units[module.unit]
+    h.str(unit.path)
+    h.str(own_deep)
+    h.len(unit.modules.len())
+    for k in &unit.modules:
+        km := &project.modules[*k]
+        h.str(km.path)
+        h.u32(km.flags)
+        h.hash(km.source)
+    h.len(module.uses.len())
+    for um in &module.uses:
+        used := &project.modules[*um]
+        deep := deep_of(project, used.unit, deeps, driver)?
+        h.str(used.path)
+        h.u32(used.flags)
+        h.str(project.units[used.unit].path)
+        h.str(deep)
+    .Some(finish(&h))

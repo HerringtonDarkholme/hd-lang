@@ -241,7 +241,7 @@ impl Loop:
                     self.jobs.push(next)
                 .Uses(u, rank) => self.add(next, rank, u)
                 .Paths(u, rank) => self.add(next, rank, u)
-                .Check(m, _, _, _, rank) => self.add(next, rank, self.run.given.modules[m].unit)
+                .Check(m, _, _, _, _, rank) => self.add(next, rank, self.run.given.modules[m].unit)
                 .Judge(_, _) =>
                     _ := self.turns.add(0, NONE)
                     self.jobs.push(next)
@@ -269,12 +269,14 @@ impl Loop:
             .Build(u, _) => "iface $u"
             .Uses(u, _) => "uses $u"
             .Paths(u, _) => "paths $u"
-            .Check(m, key, strict, row, _) =>
+            .Check(m, key, strict, row, prod, _) =>
                 parses := if self.run.is_clean(m): 1 else: 0
-                line := "check $m ${key.hex()} ${strict.hex()} $parses"
-                match row:
-                    .Some((at, len)) => "$line $at $len"
-                    .None => line
+                let line = "check $m ${key.hex()} ${strict.hex()} $parses"
+                for (at, len) in row:
+                    line = "$line $at $len"
+                for (pk, ps) in prod:
+                    line = "$line prod ${pk.hex()} ${ps.hex()}"
+                line
             .Judge(_, line) => line
             _ => panic("no job")
 
@@ -286,7 +288,7 @@ impl Loop:
             .Build(u, _) => "UnitIface ${given.units[u].path}"
             .Uses(u, _) => "HeaderCheck ${given.units[u].path}"
             .Paths(u, _) => "HeaderCheck ${given.units[u].path}"
-            .Check(m, _, _, _, _) => "ModulePrep ${given.modules[m].path}"
+            .Check(m, _, _, _, _, _) => "ModulePrep ${given.modules[m].path}"
             _ => "Together"
 
     # What the job `k` that ended says with `answer`.
@@ -300,7 +302,7 @@ impl Loop:
                 .Built(u, found, len, usize(r.u32()))
             .Uses(u, _) => .Used(u, usize(r.u32()))
             .Paths(u, _) => .Pathed(u)
-            .Check(m, _, _, _, _) =>
+            .Check(m, _, _, _, _, _) =>
                 found := r.u8()
                 holds := r.u8() != 0
                 len := usize(r.u32())

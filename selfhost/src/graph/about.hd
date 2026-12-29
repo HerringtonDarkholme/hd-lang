@@ -45,6 +45,7 @@ use pkg.graph.project.{
     SUPPLIED_STD,
     TASK,
     TEST,
+    TEST_IMPLS,
     TESTS,
     USABLE,
     Unit,
@@ -268,6 +269,7 @@ pub fn begun(bytes: List[u8], at: usize, opened: &Opened) -> (Project, Given)?:
                     flag(QUERIED, queried)
                     | flag(PRINTED, renders_module(module.path, &render_tir))
                     | flag(HAS_TESTS, skim.facts.tests_block)
+                    | flag(TEST_IMPLS, skim.test_impls)
                     | flag(DERIVES, skim.derives)
                     | flag(MARKED, skim.host)
                     | flag(ENTRY, is_entry(module, &goal))
@@ -331,6 +333,7 @@ pub fn begun(bytes: List[u8], at: usize, opened: &Opened) -> (Project, Given)?:
         hosts: known.keys.entry,
         building,
         build_id: build_id(opened, toolchain),
+        asks,
         packages: [for (p, package) in table.packages.iter().enumerate() => KeyedPackage {
             # Two packages of one name never share a row
             # (`module.dep.identity`).

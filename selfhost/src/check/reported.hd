@@ -13,6 +13,10 @@
 ## module in the project, and its bytes. The answer has for each entry its
 ## rows ([`write_rows`]).
 ##
+## A module checked with its `tests:` block and without it has two entries of its
+## check, in that order. Both views check the same source, so a place where both
+## report a code is one report ([`one_view`]).
+##
 ## Cost: linear in the entries; one read of the file of a module with an anchor
 ## or a `dbg` in a release build, and of the anchors of a unit that declares
 ## what a row names.
@@ -75,12 +79,53 @@ pub fn reported(asked: List[u8], live: *mut dyn Questions, store: *mut Store) ->
         declared: unit_places(store.names, live),
     }
     let mut r = reader(asked)
-    let mut w = writer()
+    let mut of: List[(u8, usize)] = []
+    let mut rows: List[List[Diag]] = []
     for _ in 0..r.count():
         kind := r.u8()
         at := usize(r.u32())
-        write_rows(&found.entry(kind, at, r.blob()), &mut w)
+        let mut placed = found.entry(kind, at, r.blob())
+        if kind == CHECKED && of.last() == .Some((kind, at)):
+            tested := rows.pop().unwrap_or([])
+            let (tested, plain) = one_view(tested, placed)
+            rows.push(tested)
+            placed = plain
+        of.push((kind, at))
+        rows.push(placed)
+    let mut w = writer()
+    for placed in &rows:
+        write_rows(placed, &mut w)
     w.bytes
+
+# What two diagnostics of the two views of one module share when they are one:
+# only their words and fix-its differ, by what each view sees.
+fn fault(d: &Diag) -> (string, bool, u32, u32):
+    (d.code, d.severity == .Error, d.span.lo, d.span.hi)
+
+# Whether some diagnostic of each fault has a fix-it.
+fn fixable(rows: &List[Diag]) -> Map[(string, bool, u32, u32), bool]:
+    let mut out: Map[(string, bool, u32, u32), bool] = {}
+    for d in rows:
+        known := out.get(&fault(d)).copied().unwrap_or(false)
+        out[fault(d)] = known || !d.fixes.is_empty()
+    out
+
+# The diagnostics of a module's view with its tests, `tested`, and of the one
+# without, `plain`, that stay. Of a fault that both report, all those of the
+# plain view stay, whose words name nothing of the tests, unless only the other
+# has a fix-it. Several of one view at one place all stay.
+fn one_view(tested: List[Diag], plain: List[Diag]) -> (List[Diag], List[Diag]):
+    let (in_tested, in_plain) = (fixable(&tested), fixable(&plain))
+    let mut kept: (List[Diag], List[Diag]) = ([], [])
+    for d in tested:
+        match in_plain.get(&fault(&d)).copied():
+            .Some(fixed) if fixed || !in_tested[&fault(&d)] => pass
+            _ => kept._0.push(d)
+    for d in plain:
+        match in_tested.get(&fault(&d)).copied():
+            .Some(true) if !in_plain[&fault(&d)] => pass
+            _ => kept._1.push(d)
+    kept
 
 impl Report:
     fn entry(&mut self, kind: u8, at: usize, bytes: List[u8]) -> List[Diag]:
@@ -390,6 +435,34 @@ tests:
             shown("struct A:\n\n    # A part.\n    b: c\n", [(UNIT, encode_diags(&[src], &diags))]),
             [("unknown-type", "c", ["b: c"])],
         )
+
+    it("tells a fault of both views of a module once, and each of one view"):
+        said := fn(code: string, lo: u32, message: string, fix: bool):
+            Diag {
+                code,
+                span: Span { file: 0, lo, hi: lo + 1 },
+                message,
+                fixes: if fix: [Fix { message: "use it", exact: true, edits: [] }] else: []
+            }
+        words := fn(rows: List[Diag]) -> List[string]: [for d in rows => d.message]
+        let (tested, plain) = one_view(
+            [
+                said("unknown-method", 4, "a trait of the tests", false),
+                said("missing-required-field", 8, "x", false),
+                said("missing-required-field", 8, "y", false),
+                said("unknown-name", 9, "with a fix-it", true),
+                said("unused", 12, "in the tests", false),
+            ],
+            [
+                said("unknown-method", 4, "no method", false),
+                said("missing-required-field", 8, "x", false),
+                said("missing-required-field", 8, "y", false),
+                said("unknown-name", 9, "without", false),
+                said("unsatisfied-trait-bound", 4, "only without the tests", false),
+            ],
+        )
+        assert_equal(words(tested), ["with a fix-it", "in the tests"])
+        assert_equal(words(plain), ["no method", "x", "y", "only without the tests"])
 
     it("tells an error of several modules once"):
         text := "a := 1\n"
