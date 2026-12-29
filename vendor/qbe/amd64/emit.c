@@ -359,7 +359,7 @@ Next:
 			);
 			break;
 		case RMem:
-		Addr:
+		MemOpnd:
 			m = &e->fn->mem[ref.val];
 			if (rtype(m->base) == RSlot) {
 				off.type = CBits;
@@ -408,7 +408,7 @@ Next:
 		ref = getarg(c, i);
 		switch (rtype(ref)) {
 		case RMem:
-			goto Addr;
+			goto MemOpnd;
 		case RSlot:
 			fprintf(e->f, "%d(%%%s)",
 				amd64_slot(ref, e),

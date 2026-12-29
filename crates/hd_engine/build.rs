@@ -34,7 +34,7 @@ fn main() {
     println!("cargo::rerun-if-changed={}", qbe.display());
     let mut build = cc::Build::new();
     // QBE compiles cleanly under GCC, Clang, clang-cl, and MSVC `/std:c11`
-    // (TLS via `__declspec(thread)`, atomics by intrinsics when not clang,
+    // (TLS via `__declspec(thread)`, `<intrin.h>` atomics when not clang,
     // hoisted file-scope matcher arrays).
     build
         .std("c11")
