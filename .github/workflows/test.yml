@@ -300,10 +300,13 @@ jobs:
       # recompiles a test.
       # hd_command's `all` starts `hd` some 2,500 times and has a shard of its
       # own; `host` has the crate's other binaries and the CLI cases too.
+      # Its tests that are hd programs take most of the time, by a `part` in
+      # each of two jobs (HD_COMMAND_SHARD); its Rust tests run in the first.
       # The inverted remainder also covers future workspace test targets.
       RUST_TEST_SHARDS: >-
         [
-          {"shard": "cli", "invert": "", "pattern": "^crates/hd_command/all$", "filter": ""},
+          {"shard": "cli", "part": "0/2", "invert": "", "pattern": "^crates/hd_command/all$", "filter": ""},
+          {"shard": "cli", "part": "1/2", "invert": "", "pattern": "^crates/hd_command/all$", "filter": "in_hd::"},
           {"shard": "host", "invert": "", "pattern": "^crates/hd_run_wasmtime/|^crates/hd_command/(hd|hd_command)$", "filter": ""},
           {"shard": "driver workloads and conformance", "invert": "", "pattern": "^crates/hd_driver/(all|conformance)$", "filter": "--skip pathological::"},
           {"shard": "driver pathological", "invert": "", "pattern": "^crates/hd_driver/all$", "filter": "pathological::"},
@@ -511,7 +514,7 @@ jobs:
           DRIVER_TESTS: ${{ needs.dedupe.outputs.driver-tests }}
         run: |
           set -euo pipefail
-          jq -r '.[] | [.shard, .invert, .pattern] | @tsv' <<< "$RUST_TEST_SHARDS" > target/ci-shards.tsv
+          jq -r 'unique_by(.shard)[] | [.shard, .invert, .pattern] | @tsv' <<< "$RUST_TEST_SHARDS" > target/ci-shards.tsv
           : > target/ci-packed.txt
           while IFS=$'\t' read -r shard invert pattern; do
             id=${shard// /-}
@@ -1294,7 +1297,7 @@ jobs:
   # The shards and their split are in Build's RUST_TEST_SHARDS.
   # Conformance's suite runs in its own jobs below.
   test:
-    name: Rust tests (${{ matrix.shard }})
+    name: Rust tests (${{ matrix.shard }}${{ matrix.part && format(', {0}', matrix.part) }})
     needs: [dedupe, build, lint]
     if: contains(fromJSON(needs.dedupe.outputs.todo), 'tests')
     runs-on: ubuntu-latest
@@ -1345,6 +1348,7 @@ jobs:
       - name: Test
         env:
           HD: hd
+          HD_COMMAND_SHARD: ${{ matrix.part }}
         run: scripts/ci-tests.sh ${{ matrix.invert }} '${{ matrix.pattern }}' ${{ matrix.filter }} --skip specification_conformance_passes_except_known_failures
 
       # The CLI cases of the specification's conformance suite, against the
@@ -1360,7 +1364,7 @@ jobs:
         if: always() && matrix.shard == 'cli'
         uses: actions/upload-artifact@v7
         with:
-          name: cli-resource-diagnostics-${{ github.run_attempt }}
+          name: cli-resource-diagnostics-${{ strategy.job-index }}-${{ github.run_attempt }}
           path: target/ci-resources
           if-no-files-found: ignore
 

@@ -9,7 +9,7 @@ use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
 use crate::layout::{EVERY_REQUEST, REQUEST, Request};
-use crate::signal::Running;
+use crate::os::Running;
 use crate::store::{AsContextMut, Caller, Core, Inner, Link, StoreContextMut, UpdateDeadline};
 use crate::switch::{Activation, CALLS, RETURNED, enter, resume};
 use crate::types::{FuncType, Val, ValType};

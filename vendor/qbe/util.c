@@ -496,14 +496,18 @@ clsmerge(short *pk, short k)
 int
 phicls_slow(int t, Tmp *tmp)
 {
-	int t1;
+	int r, x, next;
 
-	t1 = tmp[t].phi;
-	if (!t1)
-		return t;
-	t1 = phicls_slow(t1, tmp);
-	tmp[t].phi = t1;
-	return t1;
+	r = t;
+	while (tmp[r].phi)
+		r = tmp[r].phi;
+	x = t;
+	while (tmp[x].phi && tmp[x].phi != r) {
+		next = tmp[x].phi;
+		tmp[x].phi = r;
+		x = next;
+	}
+	return r;
 }
 
 uint

@@ -1,15 +1,36 @@
-//! Builds the vendored QBE as a library (`vendor/qbe/README.md`).
+//! Builds the vendored QBE as a library (`vendor/qbe/README.md`) for every
+//! target listed in `targets`.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 fn main() {
-    // `src/lib.rs` is empty for any other target.
-    let is = |name: &str, value: &str| std::env::var(name).is_ok_and(|v| v == value);
-    if !(is("CARGO_CFG_TARGET_ARCH", "x86_64") && is("CARGO_CFG_TARGET_OS", "linux")) {
+    println!("cargo::rustc-check-cfg=cfg(engine_supported)");
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let targets = manifest.join("targets");
+    println!("cargo::rerun-if-changed={}", targets.display());
+    let arch = std::env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
+    let os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+    let key = format!("{arch}-{os}");
+    let list = std::fs::read_to_string(&targets).expect("crates/hd_engine/targets is readable");
+    let supported = list
+        .lines()
+        .map(|l| l.split('#').next().unwrap_or("").trim())
+        .any(|l| l == key);
+    if !supported {
         return;
     }
-    let qbe = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vendor/qbe");
+    println!("cargo::rustc-cfg=engine_supported");
+
+    let deftgt = match (arch.as_str(), os.as_str()) {
+        ("x86_64", "linux") => "T_amd64_sysv",
+        ("x86_64", "windows") => "T_amd64_win",
+        ("aarch64", "macos") => "T_arm64_apple",
+        ("aarch64", "linux") => "T_arm64",
+        _ => panic!("no QBE default target mapped for {key}"),
+    };
+
+    let qbe = manifest.join("../../vendor/qbe");
     println!("cargo::rerun-if-changed={}", qbe.display());
     let mut build = cc::Build::new();
     build
@@ -18,7 +39,7 @@ fn main() {
         // QBE is most of a compile, so it is fast in a debug build too.
         .opt_level(2)
         .include(&qbe)
-        .define("Deftgt", "T_amd64_sysv");
+        .define("Deftgt", deftgt);
     if std::env::var_os("CARGO_CFG_DEBUG_ASSERTIONS").is_none() {
         build.define("NDEBUG", None);
     }
@@ -35,7 +56,7 @@ fn main() {
     build.compile("qbe");
     // The stage that makes QBE's input, with that of itself. This crate is not
     // published, so it is always built in a checkout.
-    let made = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/stages/qbe.files");
+    let made = manifest.join("../../target/stages/qbe.files");
     println!("cargo::rerun-if-changed={}", made.display());
     assert!(
         made.is_file(),
@@ -61,10 +82,16 @@ fn sources(qbe: &Path, stage: &Path) -> u64 {
     let parts = [
         qbe.to_path_buf(),
         qbe.join("amd64"),
+        qbe.join("arm64"),
         own.join("compile"),
+        own.join("arch"),
+        own.join("os"),
         own,
     ];
     for part in parts {
+        if !part.is_dir() {
+            continue;
+        }
         for file in files(&part, &["c", "h", "rs"]) {
             hash.write(&std::fs::read(file).expect("a readable source"));
         }

@@ -3,16 +3,21 @@
 
 use std::path::Path;
 
+use hd_base::SliceSort as _;
+
 /// Runs `hd test` in `tests/command`. The tests share the images and std's
 /// entries that the Rust tests share ([`crate::shared`]). `HD_COMMAND_TESTS`
 /// names the files to run, without their `.hd`; unset, all of them run.
+/// `HD_COMMAND_SHARD=k/n` takes the `k`th of `n` parts of those.
 ///
-/// cost: one `hd test`, whose workers run its test cases side by side, or one
-/// for each file that is named, one for every two cores at once: many cases
-/// wait for a time limit or another process, so a file alone leaves cores idle.
+/// cost: one `hd test`, whose workers run its test cases side by side. Files
+/// that are not all of them are the tests of a copy of the package, so they too
+/// are one program: a run for each file linked and compiled a program for each.
 #[test]
 fn the_tests_of_the_command_pass() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/command");
+    let whole = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/command");
+    let part = part(&whole);
+    let root = part.as_ref().map_or(&*whole, |part| part.path());
     let cache = hd_testkit::Scratch::new(env!("CARGO_TARGET_TMPDIR"), "command-tests-cache");
     let shared = crate::shared();
     // Some of them count the work of a command.
@@ -29,49 +34,95 @@ fn the_tests_of_the_command_pass() {
     hd_testkit::copy_std_fixture(&sdk).expect("a copy of std");
     let std_objects = crate::std_objects();
     let verifies = if cfg!(debug_assertions) { "yes" } else { "no" };
-    let named = std::env::var("HD_COMMAND_TESTS").unwrap_or_default();
-    let files: Vec<String> = named
-        .split_whitespace()
-        .map(|name| format!("tests/{name}.hd"))
-        .collect();
-    // What the run of a file, or of all of them, printed if it failed.
-    let run = |file: Option<&String>| {
-        let mut command = crate::hd_cmd(&root, &cache);
-        if cfg!(feature = "wasmtime") {
-            // Some of them build a C library.
-            command.env("HD_TESTED_RUSTC", hd_testkit::cdylib::rustc());
+    let mut command = crate::hd_cmd(root, &cache);
+    if cfg!(feature = "wasmtime") {
+        // Some of them build a C library.
+        command.env("HD_TESTED_RUSTC", hd_testkit::cdylib::rustc());
+    }
+    let out = command
+        // Unasked, it takes only the cores that the images' making left free.
+        .env("HD_JOBS", crate::cores())
+        .env("HD_TESTED", env!("CARGO_BIN_EXE_hd"))
+        .env(
+            "HD_TESTED_CHECKOUT",
+            concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
+        )
+        .env("HD_TESTED_ENGINE", engine)
+        .env("HD_TESTED_VERIFIES", verifies)
+        .env("HD_TESTED_OBJECTS", &shared.objects)
+        .env("HD_TESTED_IMAGES", &shared.images)
+        .env("HD_TESTED_STD_OBJECTS", &std_objects)
+        .env("HD_TESTED_STD", sdk.path())
+        .args(["test", "--engine", engine])
+        .output()
+        .expect("run hd test");
+    let printed = [out.stdout, out.stderr].concat();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&printed)
+    );
+}
+
+/// A copy of the package `whole` whose tests are the files that
+/// `HD_COMMAND_TESTS` and `HD_COMMAND_SHARD` choose, or `None` for all of them.
+///
+/// cost: a copy of the package, 600 small files.
+fn part(whole: &Path) -> Option<hd_testkit::Scratch> {
+    let given = |name| std::env::var(name).ok().filter(|v: &String| !v.is_empty());
+    let (named, shard) = (given("HD_COMMAND_TESTS"), given("HD_COMMAND_SHARD"));
+    if named.is_none() && shard.is_none() {
+        return None;
+    }
+    let mut files: Vec<String> = match named {
+        Some(named) => named
+            .split_whitespace()
+            .map(|n| format!("{n}.hd"))
+            .collect(),
+        None => std::fs::read_dir(whole.join("tests"))
+            .expect("the tests")
+            .map(|file| {
+                file.expect("a test")
+                    .file_name()
+                    .into_string()
+                    .expect("its name")
+            })
+            .collect(),
+    };
+    files.sort_stable();
+    if let Some(shard) = shard {
+        let parts = shard.split_once('/').map(|(k, n)| (k.parse(), n.parse()));
+        let Some((Ok(k), Ok(n))) = parts else {
+            panic!("HD_COMMAND_SHARD={shard} is not K/N");
+        };
+        let (k, n): (usize, usize) = (k, n);
+        assert!(k < n, "HD_COMMAND_SHARD={shard} names no part");
+        files = files.into_iter().skip(k).step_by(n).collect();
+    }
+    assert!(!files.is_empty(), "no test file is chosen");
+    let part = hd_testkit::Scratch::new(env!("CARGO_TARGET_TMPDIR"), "command-tests-part");
+    std::fs::copy(whole.join("hd.toml"), part.join("hd.toml")).expect("hd.toml");
+    for folder in ["src", "programs", "scripts"] {
+        copy(&whole.join(folder), &part.join(folder));
+    }
+    std::fs::create_dir(part.join("tests")).expect("tests");
+    for file in files {
+        let name = Path::new("tests").join(&file);
+        std::fs::copy(whole.join(&name), part.join(&name)).expect(&file);
+    }
+    Some(part)
+}
+
+/// Copies the folder `from` to `to`, which is not there yet.
+fn copy(from: &Path, to: &Path) {
+    std::fs::create_dir(to).expect("a folder");
+    for entry in std::fs::read_dir(from).expect("a folder") {
+        let entry = entry.expect("an entry");
+        let to = to.join(entry.file_name());
+        if entry.file_type().expect("a type").is_dir() {
+            copy(&entry.path(), &to);
+        } else {
+            std::fs::copy(entry.path(), to).expect("a copy");
         }
-        let out = command
-            // Unasked, it takes only the cores that the images' making left free.
-            .env("HD_JOBS", crate::cores())
-            .env("HD_TESTED", env!("CARGO_BIN_EXE_hd"))
-            .env("HD_TESTED_ENGINE", engine)
-            .env("HD_TESTED_VERIFIES", verifies)
-            .env("HD_TESTED_OBJECTS", &shared.objects)
-            .env("HD_TESTED_IMAGES", &shared.images)
-            .env("HD_TESTED_STD_OBJECTS", &std_objects)
-            .env("HD_TESTED_STD", sdk.path())
-            .args(["test", "--engine", engine])
-            .args(file)
-            .output()
-            .expect("run hd test");
-        let printed = [out.stdout, out.stderr].concat();
-        (!out.status.success()).then(|| String::from_utf8_lossy(&printed).into_owned())
-    };
-    let left = std::sync::Mutex::new(files.iter());
-    let next = || left.lock().expect("the files").next();
-    let failed: String = if files.is_empty() {
-        run(None).into_iter().collect()
-    } else {
-        let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
-        let worker = || std::iter::from_fn(next).filter_map(|file| run(Some(file)));
-        std::thread::scope(|scope| {
-            let workers: Vec<_> = (0..cores.div_ceil(2))
-                .map(|_| scope.spawn(|| worker().collect::<String>()))
-                .collect();
-            let printed = workers.into_iter().map(|w| w.join().expect("the runs"));
-            printed.collect()
-        })
-    };
-    assert!(failed.is_empty(), "{failed}");
+    }
 }

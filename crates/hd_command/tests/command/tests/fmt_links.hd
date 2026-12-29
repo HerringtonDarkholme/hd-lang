@@ -1,12 +1,13 @@
 ## Formatting a package must leave its source links in place (#3175).
-use pkg.{Place, exits, manifest, place, unix}
+use pkg.{Place, checkout, exits, manifest, place, unix}
 use std.fs.{FsRead, FsWrite, canonicalize, read_link, read_text, symlink}
+use std.host.Env
 use std.path.Path
 use std.testing.TestRunner
 
 # A file as its author left it, and as `hd fmt` leaves it.
-fn sample!(name: string) -> string $ FsRead:
-    read_text!(Path("../../../../spec/conformance/cli/fmt-files/want").join(name)).expect(name)
+fn sample!(name: string) -> string $ Env + FsRead:
+    read_text!(checkout!().join("spec/conformance/cli/fmt-files/want").join(name)).expect(name)
 
 # A directory with the package `pkg` beside the folder `shared`, to which
 # `link`, a path below the package's `src`, links.

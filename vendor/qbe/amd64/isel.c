@@ -465,33 +465,39 @@ emittimes(Ref to, int k, Ref r, int odd, Fn *fn)
 	emit(Oaddr, k, to, MEM(fn->nmem-1), R);
 }
 
-/* Adds r, of class k, to the sum. A part that has no other use is taken
- * apart. */
+/* Adds a constant v to s->a.offset, checking 32-bit displacement bounds. */
 static int
-addpart(Sum *s, Ref r, int k, Blk *b, Fn *fn)
+addoff(Sum *s, int64_t v, int k)
 {
-	Sum s0;
+	v = (uint64_t)s->a.offset.bits.i + (uint64_t)v;
+	if (k == Kw)
+		v = (int32_t)v;
+	if (v < INT32_MIN || v > INT32_MAX)
+		return 0;
+	s->a.offset.type = CBits;
+	s->a.offset.bits.i = v;
+	return 1;
+}
+
+/* Peels constant additions and one scaled index into s without splitting
+ * into two non-constant addends; returns 0 if no slot remains. */
+static int
+addpart1(Sum *s, Ref r, int k, Blk *b, Fn *fn, int allow_split)
+{
+	Sum s0, sc;
 	Ins *i;
 	int64_t v;
 	int c, odd, sh;
 
-	if (isconbits(fn, r, &v)) {
-		/* the sum of a w needs the low bits only */
-		v = (uint64_t)s->a.offset.bits.i + (uint64_t)v;
-		if (k == Kw)
-			v = (int32_t)v;
-		if (v < INT32_MIN || v > INT32_MAX)
-			return 0;
-		s->a.offset.type = CBits;
-		s->a.offset.bits.i = v;
-		return 1;
-	}
-	if (rtype(r) != RTmp || fn->tmp[r.val].slot != -1)
-		return 0;
-	i = soledef(r, b, fn);
-	if (i && i->cls == k) {
+	for (;;) {
+		if (isconbits(fn, r, &v))
+			return addoff(s, v, k);
+		if (rtype(r) != RTmp || fn->tmp[r.val].slot != -1)
+			break;
+		i = soledef(r, b, fn);
+		if (!i || i->cls != k)
+			break;
 		s0 = *s;
-		s->n++;
 		c = rtype(i->arg[0]) == RCon;
 		if ((i->op == Omul || (i->op == Oshl && !c)) && req(s->a.index, R)
 		&& rtype(i->arg[c]) == RTmp && fn->tmp[i->arg[c].val].slot == -1
@@ -500,17 +506,41 @@ addpart(Sum *s, Ref r, int k, Blk *b, Fn *fn)
 			sh = v;
 			if ((i->op == Oshl || leatimes(v, k, &odd, &sh))
 			&& (odd == 1 ? 1 : 0) <= sh && sh <= 3) {
+				s->n++;
 				s->a.index = i->arg[c];
 				s->a.scale = 1 << sh;
 				s->odd = odd;
 				return 1;
 			}
 		}
-		if (i->op == Oadd
-		&& addpart(s, i->arg[0], k, b, fn)
-		&& addpart(s, i->arg[1], k, b, fn))
-			return 1;
-		*s = s0;
+		if (i->op == Oadd) {
+			if (isconbits(fn, i->arg[0], &v)) {
+				if (addoff(s, v, k)) {
+					s->n++;
+					r = i->arg[1];
+					continue;
+				}
+				*s = s0;
+			} else if (isconbits(fn, i->arg[1], &v)) {
+				if (addoff(s, v, k)) {
+					s->n++;
+					r = i->arg[0];
+					continue;
+				}
+				*s = s0;
+			} else if (allow_split
+			&& req(s->a.base, R) && req(s->a.index, R)) {
+				sc = s0;
+				sc.n++;
+				if (addpart1(&sc, i->arg[0], k, b, fn, 0)
+				&& addpart1(&sc, i->arg[1], k, b, fn, 0)) {
+					*s = sc;
+					return 1;
+				}
+				*s = s0;
+			}
+		}
+		break;
 	}
 	if (req(s->a.base, R))
 		s->a.base = r;
@@ -520,6 +550,15 @@ addpart(Sum *s, Ref r, int k, Blk *b, Fn *fn)
 	} else
 		return 0;
 	return 1;
+}
+
+/* Adds r, of class k, to the sum. A part that has no other use is taken
+ * apart. Iterative over constant-add chains; at most one non-constant split
+ * (since a Sum holds at most two register slots). */
+static int
+addpart(Sum *s, Ref r, int k, Blk *b, Fn *fn)
+{
+	return addpart1(s, r, k, b, fn, 1);
 }
 
 /* Makes one lea of a sum that has a scaled index or three parts. The high

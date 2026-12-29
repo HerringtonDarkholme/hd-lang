@@ -47,13 +47,19 @@ canelim(Fn *fn, Ins *i)
 	|| (!fn->traps && (isload(i->op) || isdivwl(i)));
 }
 
-static uint earlyins(Fn *, Blk *, Ins *);
+typedef struct {
+	uint tid;
+	uchar stage;
+} EarlyFrame;
 
 static uint
-schedearly(Fn *fn, Ref r)
+schedearly(Fn *fn, Ref r, EarlyFrame *stk)
 {
-	Tmp *t;
+	Tmp *t, *ct;
 	Blk *b;
+	Ins *i;
+	Ref arg;
+	uint nstk, b0, b1;
 
 	if (rtype(r) != RTmp)
 		return 0;
@@ -62,37 +68,52 @@ schedearly(Fn *fn, Ref r)
 	if (t->gcmbid != NOBID)
 		return t->gcmbid;
 
-	b = fn->rpo[t->bid];
-	if (t->def) {
-		assert(b->ins <= t->def && t->def < &b->ins[b->nins]);
-		t->gcmbid = 0;  /* mark as visiting */
-		t->gcmbid = earlyins(fn, b, t->def);
-	} else {
+	if (!t->def) {
 		/* phis do not move */
 		t->gcmbid = t->bid;
+		return t->gcmbid;
 	}
 
-	return t->gcmbid;
-}
-
-static uint
-earlyins(Fn *fn, Blk *b, Ins *i)
-{
-	uint b0, b1;
-
-	b0 = schedearly(fn, i->arg[0]);
-	assert(b0 != NOBID);
-	b1 = schedearly(fn, i->arg[1]);
-	assert(b1 != NOBID);
-	if (fn->rpo[b0]->depth < fn->rpo[b1]->depth) {
-		assert(dom(fn->rpo[b0], fn->rpo[b1]));
-		b0 = b1;
+	t->gcmbid = 0; /* mark as visiting */
+	stk[0] = (EarlyFrame){r.val, 0};
+	nstk = 1;
+	while (nstk) {
+		EarlyFrame *f = &stk[nstk - 1];
+		t = &fn->tmp[f->tid];
+		i = t->def;
+		if (f->stage < 2) {
+			arg = i->arg[f->stage++];
+			if (rtype(arg) == RTmp) {
+				ct = &fn->tmp[arg.val];
+				if (ct->gcmbid == NOBID) {
+					if (!ct->def) {
+						ct->gcmbid = ct->bid;
+					} else {
+						ct->gcmbid = 0;
+						stk[nstk++] = (EarlyFrame){arg.val, 0};
+					}
+				}
+			}
+			continue;
+		}
+		b = fn->rpo[t->bid];
+		assert(b->ins <= i && i < &b->ins[b->nins]);
+		b0 = rtype(i->arg[0]) == RTmp ? fn->tmp[i->arg[0].val].gcmbid : 0;
+		assert(b0 != NOBID);
+		b1 = rtype(i->arg[1]) == RTmp ? fn->tmp[i->arg[1].val].gcmbid : 0;
+		assert(b1 != NOBID);
+		if (fn->rpo[b0]->depth < fn->rpo[b1]->depth) {
+			assert(dom(fn->rpo[b0], fn->rpo[b1]));
+			b0 = b1;
+		}
+		t->gcmbid = pinned_fn(fn, i) ? b->id : b0;
+		nstk--;
 	}
-	return pinned_fn(fn, i) ? b->id : b0;
+	return fn->tmp[r.val].gcmbid;
 }
 
 static void
-earlyblk(Fn *fn, uint bid)
+earlyblk(Fn *fn, uint bid, EarlyFrame *stk)
 {
 	Blk *b;
 	Phi *p;
@@ -102,13 +123,13 @@ earlyblk(Fn *fn, uint bid)
 	b = fn->rpo[bid];
 	for (p=b->phi; p; p=p->link)
 		for (n=0; n<p->narg; n++)
-			schedearly(fn, p->arg[n]);
+			schedearly(fn, p->arg[n], stk);
 	for (i=b->ins; i<&b->ins[b->nins]; i++)
 		if (pinned_fn(fn, i)) {
-			schedearly(fn, i->arg[0]);
-			schedearly(fn, i->arg[1]);
+			schedearly(fn, i->arg[0], stk);
+			schedearly(fn, i->arg[1], stk);
 		}
-	schedearly(fn, b->jmp.arg);
+	schedearly(fn, b->jmp.arg, stk);
 }
 
 /* The least common ancestor in the dominator tree of a set of blocks is
@@ -172,21 +193,25 @@ fillouter(Fn *fn)
 	}
 }
 
-static uint lateins(Fn *, Blk *, Ins *, Ref r);
 static uint latephi(Fn *, Phi *, Ref r);
 static uint latejmp(Blk *, Ref r);
 
+typedef struct {
+	uint tid;
+	uint u;
+	uint earlybid;
+	Span span;
+} LateFrame;
+
 /* return lca bid of ref uses */
 static uint
-schedlate(Fn *fn, Ref r)
+schedlate(Fn *fn, Ref r, LateFrame *stk)
 {
-	Tmp *t;
+	Tmp *t, *ct;
 	Blk *b;
 	Use *u;
-	uint earlybid;
-	uint latebid;
-	uint uselatebid;
-	Span span;
+	Ins *i;
+	uint nstk, latebid, uselatebid;
 
 	if (rtype(r) != RTmp)
 		return NOBID;
@@ -196,63 +221,71 @@ schedlate(Fn *fn, Ref r)
 		return t->gcmbid;
 
 	t->visit = 1;
-	earlybid = t->gcmbid;
-	if (earlybid == NOBID)
+	if (t->gcmbid == NOBID)
 		return NOBID; /* not used */
 
+	stk[0] = (LateFrame){r.val, 0, t->gcmbid, {0, 0}};
 	/* reuse gcmbid for late bid */
 	t->gcmbid = t->bid;
-	span = (Span){0};
-	for (u=t->use; u<&t->use[t->nuse]; u++) {
-		assert(u->bid < fn->nblk);
-		b = fn->rpo[u->bid];
-		switch (u->type) {
-		default:
-			die("unreachable");
-		case UPhi:
-			uselatebid = latephi(fn, u->u.phi, r);
-			break;
-		case UIns:
-			uselatebid = lateins(fn, b, u->u.ins, r);
-			break;
-		case UJmp:
-			uselatebid = latejmp(b, r);
-			break;
+	nstk = 1;
+	while (nstk) {
+		LateFrame *f = &stk[nstk - 1];
+		t = &fn->tmp[f->tid];
+		if (f->u < t->nuse) {
+			u = &t->use[f->u];
+			assert(u->bid < fn->nblk);
+			b = fn->rpo[u->bid];
+			switch (u->type) {
+			default:
+				die("unreachable");
+			case UPhi:
+				uselatebid = latephi(fn, u->u.phi, TMP(f->tid));
+				break;
+			case UIns:
+				i = u->u.ins;
+				assert(b->ins <= i && i < &b->ins[b->nins]);
+				assert(req(i->arg[0], TMP(f->tid)) || req(i->arg[1], TMP(f->tid)));
+				if (rtype(i->to) == RTmp) {
+					ct = &fn->tmp[i->to.val];
+					if (!ct->visit) {
+						ct->visit = 1;
+						if (ct->gcmbid != NOBID) {
+							uint eb = ct->gcmbid;
+							ct->gcmbid = ct->bid;
+							stk[nstk++] = (LateFrame){i->to.val, 0, eb, {0, 0}};
+							continue;
+						}
+					}
+					latebid = ct->gcmbid;
+				} else
+					latebid = NOBID;
+				if (pinned_fn(fn, i)) {
+					if (latebid == NOBID && canelim(fn, i))
+						uselatebid = NOBID;
+					else
+						uselatebid = b->id;
+				} else
+					uselatebid = latebid;
+				break;
+			case UJmp:
+				uselatebid = latejmp(b, TMP(f->tid));
+				break;
+			}
+			addbid(fn, &f->span, uselatebid);
+			f->u++;
+			continue;
 		}
-		addbid(fn, &span, uselatebid);
+		latebid = lcabid(&f->span);
+		/* latebid may be NOBID if the temp is used
+		 * in fixed instructions that may be eliminated
+		 * and are themselves unused transitively */
+		if (t->def && !pinned_fn(fn, t->def))
+			t->gcmbid = bestbid(fn, f->earlybid, latebid);
+		/* else, keep the early one */
+		nstk--;
 	}
-	latebid = lcabid(&span);
-	/* latebid may be NOBID if the temp is used
-	 * in fixed instructions that may be eliminated
-	 * and are themselves unused transitively */
-
-	if (t->def && !pinned_fn(fn, t->def))
-		t->gcmbid = bestbid(fn, earlybid, latebid);
-	/* else, keep the early one */
-
 	/* now, gcmbid is the best bid */
-	return t->gcmbid;
-}
-
-/* returns lca bid of uses or NOBID if
- * the definition can be eliminated */
-static uint
-lateins(Fn *fn, Blk *b, Ins *i, Ref r)
-{
-	uint latebid;
-
-	assert(b->ins <= i && i < &b->ins[b->nins]);
-	assert(req(i->arg[0], r) || req(i->arg[1], r));
-
-	latebid = schedlate(fn, i->to);
-	if (pinned_fn(fn, i)) {
-		if (latebid == NOBID)
-		if (canelim(fn, i))
-			return NOBID;
-		return b->id;
-	}
-
-	return latebid;
+	return fn->tmp[r.val].gcmbid;
 }
 
 static uint
@@ -285,7 +318,7 @@ latejmp(Blk *b, Ref r)
 }
 
 static int
-lateblk(Fn *fn, uint bid)
+lateblk(Fn *fn, uint bid, LateFrame *stk)
 {
 	Blk *b;
 	Phi **pp;
@@ -294,7 +327,7 @@ lateblk(Fn *fn, uint bid)
 
 	b = fn->rpo[bid];
 	for (pp=&b->phi; *(pp);)
-		if (schedlate(fn, (*pp)->to) == NOBID) {
+		if (schedlate(fn, (*pp)->to, stk) == NOBID) {
 			(*pp)->narg = 0; /* mark unused */
 			*pp = (*pp)->link; /* remove phi */
 			changed = 1;
@@ -303,7 +336,7 @@ lateblk(Fn *fn, uint bid)
 
 	for (i=b->ins; i<&b->ins[b->nins]; i++)
 		if (pinned_fn(fn, i))
-			schedlate(fn, i->to);
+			schedlate(fn, i->to, stk);
 	return changed;
 }
 
@@ -373,30 +406,52 @@ gcmmove(Fn *fn)
 	addgcmins(fn, vins, nins, 1);
 }
 
+typedef struct {
+	Ins *i0, *i1, *cur;
+	uint arg;
+} SchedFrame;
+
 /* dfs ordering */
 static Ins *
-schedins(Fn *fn, Blk *b, Ins *i, Ins **pvins, uint *pnins)
+schedins(Fn *fn, Blk *b, Ins *i, Ins **pvins, uint *pnins, SchedFrame **pstk)
 {
-	Ins *i0, *i1;
+	Ins *i0, *i1, *ret, *c0, *c1;
 	Tmp *t;
-	uint n;
+	uint nstk;
+	SchedFrame *f;
+	Ref arg;
 
 	igroup(b, i, &i0, &i1);
-	for (i=i0; i<i1; i++)
-		for (n=0; n<2; n++) {
-			if (rtype(i->arg[n]) != RTmp)
-				continue;
-			t = &fn->tmp[i->arg[n].val];
-			if (t->bid != b->id || !t->def)
-				continue;
-			schedins(fn, b, t->def, pvins, pnins);
+	ret = i1;
+	vgrow(pstk, 1);
+	(*pstk)[0] = (SchedFrame){i0, i1, i0, 0};
+	nstk = 1;
+	while (nstk) {
+		f = &(*pstk)[nstk - 1];
+		if (f->cur < f->i1) {
+			arg = f->cur->arg[f->arg++];
+			if (f->arg == 2) {
+				f->arg = 0;
+				f->cur++;
+			}
+			if (rtype(arg) == RTmp) {
+				t = &fn->tmp[arg.val];
+				if (t->bid == b->id && t->def && t->def->op != Onop) {
+					igroup(b, t->def, &c0, &c1);
+					vgrow(pstk, nstk + 1);
+					(*pstk)[nstk++] = (SchedFrame){c0, c1, c0, 0};
+				}
+			}
+			continue;
 		}
-	for (i=i0; i<i1; i++) {
-		if (i->op != Onop)
-			addins(pvins, pnins, i);
-		*i = (Ins){.op = Onop};
+		for (i = f->i0; i < f->i1; i++) {
+			if (i->op != Onop)
+				addins(pvins, pnins, i);
+			*i = (Ins){.op = Onop};
+		}
+		nstk--;
 	}
-	return i1;
+	return ret;
 }
 
 /* order ins within a block */
@@ -405,13 +460,15 @@ schedblk(Fn *fn)
 {
 	Blk *b;
 	Ins *i, *vins;
+	SchedFrame *stk;
 	uint nins;
 
 	vins = vnew(0, sizeof vins[0], PHeap);
+	stk = vnew(0, sizeof stk[0], PHeap);
 	for (b=fn->start; b; b=b->link) {
 		nins = 0;
 		for (i=b->ins; i<&b->ins[b->nins];)
-			i = schedins(fn, b, i, &vins, &nins);
+			i = schedins(fn, b, i, &vins, &nins, &stk);
 		if (b->jmp.type == Jjnz && rtype(b->jmp.arg) == RTmp
 		&& b->jmp.arg.val >= Tmp0 && nins >= 2
 		&& fn->tmp[b->jmp.arg.val].nuse == 1) {
@@ -448,6 +505,7 @@ schedblk(Fn *fn)
 		}
 		idup(b, vins, nins);
 	}
+	vfree(stk);
 	vfree(vins);
 }
 
@@ -535,15 +593,17 @@ groupconverts(Blk *b)
 }
 
 static void
-sinkref(Fn *fn, Blk *b, Ref *pr)
+sinkref(Fn *fn, Blk *b, Ref *pr, Ref **pstk)
 {
 	Ins i;
 	Tmp *t;
-	Ref r;
+	Ref r, cur;
+	uint nstk;
 
-	if (rtype(*pr) != RTmp)
+	cur = *pr;
+	if (rtype(cur) != RTmp)
 		return;
-	t = &fn->tmp[pr->val];
+	t = &fn->tmp[cur.val];
 	if (!t->def
 	|| t->bid == b->id
 	|| pinned_fn(fn, t->def)
@@ -558,8 +618,29 @@ sinkref(Fn *fn, Blk *b, Ref *pr)
 	i.to = r;
 	fn->tmp[r.val].gcmbid = b->id;
 	emiti(i);
-	sinkref(fn, b, &i.arg[0]);
-	sinkref(fn, b, &i.arg[1]);
+	vgrow(pstk, 2);
+	(*pstk)[0] = i.arg[1];
+	(*pstk)[1] = i.arg[0];
+	nstk = 2;
+	while (nstk) {
+		cur = (*pstk)[--nstk];
+		if (rtype(cur) != RTmp)
+			continue;
+		t = &fn->tmp[cur.val];
+		if (!t->def
+		|| t->bid == b->id
+		|| pinned_fn(fn, t->def)
+		|| !cheap(t->def))
+			continue;
+		i = *t->def;
+		r = newtmp("snk", t->cls, fn);
+		i.to = r;
+		fn->tmp[r.val].gcmbid = b->id;
+		emiti(i);
+		vgrow(pstk, nstk + 2);
+		(*pstk)[nstk++] = i.arg[1];
+		(*pstk)[nstk++] = i.arg[0];
+	}
 }
 
 /* redistribute trivial ops to point of
@@ -571,15 +652,18 @@ sink(Fn *fn)
 {
 	Blk *b;
 	Ins *i;
+	Ref *stk;
 
+	stk = vnew(0, sizeof stk[0], PHeap);
 	for (b=fn->start; b; b=b->link) {
 		for (i=b->ins; i<&b->ins[b->nins]; i++)
 			if (isload(i->op) || INRANGE(i->op, Oatload8, Oatload64))
-				sinkref(fn, b, &i->arg[0]);
+				sinkref(fn, b, &i->arg[0], &stk);
 			else if (isstore(i->op) || isatom(i->op))
-				sinkref(fn, b, &i->arg[1]);
-		sinkref(fn, b, &b->jmp.arg);
+				sinkref(fn, b, &i->arg[1], &stk);
+		sinkref(fn, b, &b->jmp.arg, &stk);
 	}
+	vfree(stk);
 	addgcmins(fn, curi, &insb[NIns] - curi, 0);
 }
 
@@ -663,6 +747,9 @@ gcm(Fn *fn)
 	Tmp *t;
 	uint bid;
 
+	EarlyFrame *estk;
+	LateFrame *lstk;
+
 	filldepth(fn);
 	fillloop(fn);
 	fillouter(fn);
@@ -671,10 +758,12 @@ gcm(Fn *fn)
 		t->visit = 0;
 		t->gcmbid = NOBID;
 	}
+	estk = alloc(fn->ntmp * sizeof estk[0]);
 	for (bid=0; bid<fn->nblk; bid++)
-		earlyblk(fn, bid);
+		earlyblk(fn, bid, estk);
+	lstk = alloc(fn->ntmp * sizeof lstk[0]);
 	for (bid=0; bid<fn->nblk; bid++)
-		lateblk(fn, bid);
+		lateblk(fn, bid, lstk);
 
 	gcmmove(fn);
 	curi = &insb[NIns];

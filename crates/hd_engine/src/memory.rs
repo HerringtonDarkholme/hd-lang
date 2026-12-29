@@ -5,15 +5,12 @@
 #![allow(unsafe_code)]
 
 use std::cell::UnsafeCell;
-use std::os::fd::{AsFd, OwnedFd};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use rustix::thread::futex;
-
 use crate::layout::{BELOW, PAST_64, REACH_64, STORE};
-use crate::map::{Map, PAGE};
+use crate::os::{Map, SharedBacking, futex_wait, futex_wake, page_size};
 use crate::{Engine, Error, MemoryType, Result, Trap};
 
 /// The bytes of a page of Wasm.
@@ -66,8 +63,11 @@ impl Heap {
     pub fn view(memory: &SharedMemory) -> Result<Heap> {
         let ty = &memory.0.ty;
         let map = Map::reserve(BELOW + reach(ty))?;
-        // The file's end is the memory's: an access past it faults.
-        map.share(BELOW, memory.0.most_bytes(), memory.0.file.as_fd())?;
+        // The backing's end is the memory's: an access past it faults.
+        memory
+            .0
+            .backing
+            .map_into(&map, BELOW, memory.0.most_bytes())?;
         let heap = Heap {
             map,
             ty: ty.clone(),
@@ -186,7 +186,7 @@ pub struct SharedMemory(Arc<Shared>);
 
 struct Shared {
     ty: MemoryType,
-    file: OwnedFd,
+    backing: SharedBacking,
     length: AtomicU64,
     growing: Mutex<()>,
     /// The host's own view.
@@ -204,14 +204,14 @@ impl SharedMemory {
         if !ty.is_shared() {
             return Err(Error::msg("the memory is not shared"));
         }
-        let file = rustix::fs::memfd_create("hd-heap", rustix::fs::MemfdFlags::CLOEXEC)?;
         let bytes = (most(&ty) * WASM_PAGE) as usize;
-        let map = Map::reserve(bytes.max(PAGE))?;
-        map.share(0, bytes, file.as_fd())?;
+        let backing = SharedBacking::new(bytes)?;
+        let map = Map::reserve(bytes.max(page_size()))?;
+        backing.map_into(&map, 0, bytes)?;
         let minimum = ty.minimum();
         let memory = SharedMemory(Arc::new(Shared {
             ty,
-            file,
+            backing,
             length: AtomicU64::new(0),
             growing: Mutex::new(()),
             map,
@@ -240,7 +240,7 @@ impl SharedMemory {
             .checked_add(pages)
             .filter(|new| *new <= most(&self.0.ty))?;
         if pages > 0 {
-            rustix::fs::ftruncate(&self.0.file, new * WASM_PAGE).ok()?;
+            self.0.backing.grow(new * WASM_PAGE)?;
             self.0.length.store(new * WASM_PAGE, Ordering::SeqCst);
         }
         Some(old)
@@ -285,13 +285,9 @@ impl SharedMemory {
     }
 
     /// Wakes up to `count` waits at `address`, and says how many there were.
-    ///
-    /// The kernel's futex of a shared mapping is of the file, so it is one for
-    /// every view.
     pub fn atomic_notify(&self, address: u64, count: u32) -> Result<u32> {
         let word = self.word(address)?;
-        let count = count.min(i32::MAX.cast_unsigned());
-        Ok(u32::try_from(futex::wake(word, futex::Flags::empty(), count)?).unwrap_or(u32::MAX))
+        futex_wake(word, count)
     }
 
     /// Waits while the word at `address` is `expected`, for at most `timeout`.
@@ -302,24 +298,7 @@ impl SharedMemory {
         timeout: Option<Duration>,
     ) -> Result<WaitResult> {
         let word = self.word(address)?;
-        let end = timeout.and_then(|timeout| std::time::Instant::now().checked_add(timeout));
-        loop {
-            if word.load(Ordering::SeqCst) != expected {
-                return Ok(WaitResult::Mismatch);
-            }
-            let left = end.map(|end| end.saturating_duration_since(std::time::Instant::now()));
-            let left = left.map(|left| futex::Timespec {
-                tv_sec: left.as_secs().try_into().unwrap_or(i64::MAX),
-                tv_nsec: left.subsec_nanos().into(),
-            });
-            match futex::wait(word, futex::Flags::empty(), expected, left.as_ref()) {
-                Ok(()) => return Ok(WaitResult::Ok),
-                Err(rustix::io::Errno::AGAIN) => return Ok(WaitResult::Mismatch),
-                Err(rustix::io::Errno::TIMEDOUT) => return Ok(WaitResult::TimedOut),
-                Err(rustix::io::Errno::INTR) => {}
-                Err(error) => return Err(error.into()),
-            }
-        }
+        futex_wait(word, expected, timeout)
     }
 }
 

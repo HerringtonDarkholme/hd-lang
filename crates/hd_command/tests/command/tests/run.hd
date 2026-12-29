@@ -28,10 +28,10 @@ fn offline(command: *mut Command) -> *mut Command $ Sys:
     command
 
 # A file of the checkout.
-fn source!(path: string) -> string $ FsRead:
+fn source!(path: string) -> string $ Env + FsRead:
     read_text!(checkout!().join(path)).expect(path)
 
-fn hello!() -> string $ FsRead:
+fn hello!() -> string $ Env + FsRead:
     source!("spec/conformance/cli/workspace-root-members/app/src/main.hd")
 
 # What each sample prints. A directory is a package, run as `hd run` from
@@ -270,7 +270,7 @@ it("cleans only a cache of hd"):
 let HASH: string = "h1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 
 # A package `name` that requires `money`, a package in its folder.
-fn moneyed!(name: string, own: string) -> Place $ FsRead + FsWrite + TestRunner:
+fn moneyed!(name: string, own: string) -> Place $ Env + FsRead + FsWrite + TestRunner:
     place!(
         name,
         [

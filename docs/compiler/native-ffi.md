@@ -98,10 +98,10 @@ Any miss refuses the run, naming the package, the triple and the trait.
 
 Per call, the binder adds the memory's base to each pointer and calls the
 slot with `self`, with no codec. Each distinct C signature gets one
-Cranelift trampoline, compiled once per process, after Deno's FFI
-turbocall (`native/c_trampoline.rs`). It takes the slot's address as its
+trampoline, written once per process for the system's own calling
+convention, after Deno's FFI turbocall (`native/c_trampoline.rs`). It takes the slot's address as its
 first argument, so one trampoline serves every slot of its signature.
-Trampolines are planned in preflight, so a host Cranelift cannot target
+Trampolines are planned in preflight, so a processor that has none
 refuses the run before any `create`. There is no limit on arguments.
 The base cannot move mid-call: a shared memory's never does, and only
 the calling instance grows its own.

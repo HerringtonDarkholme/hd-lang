@@ -1,7 +1,7 @@
 //! Code that records how often each part of it runs, and code that is laid out
 //! by such a record.
 
-#![cfg(all(target_arch = "x86_64", target_os = "linux"))]
+#![cfg(engine_supported)]
 
 use wasm_encoder::{
     BlockType, CodeSection, ExportKind, ExportSection, Function, FunctionSection, Instruction as I,

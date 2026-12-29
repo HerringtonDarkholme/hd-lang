@@ -103,8 +103,8 @@ const char *qbe_error(void);
  *
  * Both check the form of the IL, and not that every temporary is
  * defined where it is used: the IL is trusted, as an assembler's input
- * is.  Passes recurse over chains of values and blocks, so a thread
- * needs a stack of 8 MB or more for functions of some 10000 blocks. */
+ * is.  All passes over blocks and value chains are iterative, so stack
+ * usage does not grow with function size. */
 int qbe_compile_words(const char *target, const uint32_t *il, size_t n,
 	QbeObj *obj);
 
