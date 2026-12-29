@@ -15,18 +15,11 @@ use pkg.check.together.together
 use pkg.check.told.{Told, nothing_told}
 use pkg.diag.rows.write_row
 use pkg.front.protocol.{
-    CHECK_FRESH,
-    CHECK_HIT,
-    CHECK_STOPPED,
     KIND_CHECK,
     KIND_LINT,
     KIND_PARSE,
     KIND_USES,
     OP_PUBLISH_CHECK,
-    PEEK_CASES,
-    PEEK_C_TABLES,
-    PEEK_DEBUGS,
-    PEEK_ENTRIES,
     Peeked,
     Rpc,
     WORK_STAGE_BODIES,
@@ -47,6 +40,17 @@ use pkg.resolve.unit.{UnitOut, build_unit}
 use pkg.resolve.world.{Goal, Questions, Store, UnitIn, new_store}
 use pkg.syntax.parser.{Parse, parse}
 use pkg.types.wire.{Reader, Writer, reader, writer}
+
+# Peek flag bits returned by `peek_whole_check` and `peek_kept_row`.
+pub let PEEK_DEBUGS: u8 = 1
+pub let PEEK_ENTRIES: u8 = 2
+pub let PEEK_CASES: u8 = 4
+pub let PEEK_C_TABLES: u8 = 8
+
+# `JobOut` status tags for check jobs (internal to `pkg.front`).
+pub let CHECK_HIT: u8 = 0
+pub let CHECK_FRESH: u8 = 1
+pub let CHECK_STOPPED: u8 = 2
 
 # The 7 sections of a `check` entry kept in a source-set row.
 let KEPT_SECTIONS: List[usize] = [0, 1, 4, 5, 6, 8, 9]

@@ -9,7 +9,7 @@ use std::sync::Arc;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{HashSet, SliceSort as _};
 
-use crate::front::{Blobs, HeldIface, NO_ROWS, r_strs, w_u32s, write_sections};
+use crate::front::{Blobs, BuiltRepl, HeldIface, NO_ROWS, op, r_strs, w_u32s, write_sections};
 use crate::{CacheSection, CheckOut, Goal, Packages};
 
 /// The REPL inputs among a run's modules.
@@ -92,22 +92,23 @@ impl Session {
     }
 
     /// Answers binary `OP_SESSION` queries lazily so REPL sessions with many
-    /// inputs stay O(reached inputs).
+    /// inputs stay O(reached inputs). Returns `Err(sub)` for an unknown
+    /// sub-opcode so the host stops the run as a stage bug.
     pub(crate) fn serve(
         session: Option<&Session>,
         failed: &[u32],
         blobs: &Blobs,
         r: &mut Reader<'_>,
-    ) -> Vec<u8> {
+    ) -> Result<Vec<u8>, u8> {
         let mut w = Writer::default();
         match r.u8() {
-            0 => w_u32s(
+            op::SESS_BINDS => w_u32s(
                 &mut w,
                 session
                     .and_then(|s| s.names.get(r.str()))
                     .map_or(&[], Vec::as_slice),
             ),
-            1 => {
+            op::SESS_HELD => {
                 for _ in 0..r.count() {
                     let kept = session.and_then(|s| s.inputs.get(&r.u32()));
                     w.u8(u8::from(kept.is_some()));
@@ -120,7 +121,7 @@ impl Session {
                     }
                 }
             }
-            2 => {
+            op::SESS_BEFORE => {
                 let last = session.and_then(|s| s.inputs.range(..r.u32()).next_back());
                 w.u8(u8::from(last.is_some()));
                 if let Some((n, k)) = last {
@@ -128,11 +129,11 @@ impl Session {
                     w.u8(u8::from(k.lib));
                 }
             }
-            3 => {
+            op::SESS_IMPLEMENTS => {
                 let impls: Vec<u32> = session.iter().flat_map(|s| &s.impls).copied().collect();
                 w_u32s(&mut w, &impls);
             }
-            4 => {
+            op::SESS_NEEDS => {
                 for _ in 0..r.count() {
                     let deps = session
                         .and_then(|s| s.inputs.get(&r.u32()))
@@ -140,12 +141,12 @@ impl Session {
                     w_u32s(&mut w, deps);
                 }
             }
-            5 => {
+            op::SESS_KEPT_INPUT => {
                 let kept = session.and_then(|s| s.inputs.get(&r.u32()));
                 let Some((Some(iface), Some(header), Some(check))) =
                     kept.map(|k| (&k.iface, &k.header, &k.check))
                 else {
-                    return vec![0];
+                    return Ok(vec![0]);
                 };
                 w.u8(1);
                 w.hash(iface.deep);
@@ -166,7 +167,7 @@ impl Session {
                 );
                 write_sections(&mut w, blobs, check.iter().cloned(), 0x0053);
             }
-            6 => {
+            op::SESS_LINES => {
                 let n = r.u32();
                 let bad: HashSet<u32> = failed.iter().copied().collect();
                 let mut out = String::new();
@@ -180,17 +181,17 @@ impl Session {
                         out.push('\n');
                     }
                 }
-                return out.into_bytes();
+                return Ok(out.into_bytes());
             }
-            _ => {}
+            other => return Err(other),
         }
-        w.bytes
+        Ok(w.bytes)
     }
 
     /// Decodes precomputed REPL leaves (`selfhost/src/check/leaves.hd`).
     pub(crate) fn decode_leaves(
         bytes: &[u8],
-        built: &BTreeMap<u32, (Option<usize>, u32, Option<usize>)>,
+        built: &BTreeMap<u32, BuiltRepl>,
         ifaces: &[Option<HeldIface>],
         checks: &[Option<CheckOut>],
         blobs: &Blobs,
@@ -207,14 +208,15 @@ impl Session {
                 out.impls.insert(number);
             }
             let (iface, header, check) = match built.get(&number) {
-                Some(&(u, hb, m)) => (
-                    u.and_then(|u| ifaces.get(u)?.clone()),
-                    Some(if hb == 0 {
+                Some(&b) => (
+                    b.unit.and_then(|u| ifaces.get(u)?.clone()),
+                    Some(if b.header_blob == 0 {
                         NO_ROWS.to_vec()
                     } else {
-                        blobs.get(hb).to_vec()
+                        blobs.get(b.header_blob).to_vec()
                     }),
-                    m.and_then(|m| checks.get(m)?.as_ref().map(|c| Arc::clone(&c.sections))),
+                    b.module
+                        .and_then(|m| checks.get(m)?.as_ref().map(|c| Arc::clone(&c.sections))),
                 ),
                 None => (None, None, None),
             };

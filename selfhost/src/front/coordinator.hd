@@ -25,17 +25,19 @@ use pkg.check.reported.reported
 use pkg.check.together.words as judge_words
 use pkg.diag.rows.write_rows
 use pkg.driver.{Files, new_files}
-use pkg.front.jobs.{UnitCache, le_u32, peek_kept_row, peek_whole_check}
-use pkg.front.protocol.{
+use pkg.front.jobs.{
     CHECK_FRESH,
     CHECK_STOPPED,
-    FOUND_CHECK,
-    FOUND_FETCHED,
-    FOUND_LINT,
-    FOUND_PARSE,
-    FOUND_RELEASED,
-    FOUND_TOGETHER,
-    FOUND_UNIT,
+    PEEK_CASES,
+    PEEK_C_TABLES,
+    PEEK_DEBUGS,
+    PEEK_ENTRIES,
+    UnitCache,
+    le_u32,
+    peek_kept_row,
+    peek_whole_check,
+}
+use pkg.front.protocol.{
     FS_LEFT,
     FS_MANIFEST,
     FS_SOURCES,
@@ -64,10 +66,8 @@ use pkg.front.protocol.{
     PB_FOUND,
     PB_IFACE,
     PB_SETTLE,
-    PEEK_CASES,
-    PEEK_C_TABLES,
-    PEEK_DEBUGS,
-    PEEK_ENTRIES,
+    REC_MADE,
+    REC_STORED,
     Rpc,
     SESS_BEFORE,
     SESS_BINDS,
@@ -76,6 +76,9 @@ use pkg.front.protocol.{
     SESS_KEPT_INPUT,
     SESS_LINES,
     SESS_NEEDS,
+    SKIM_BYTES,
+    SKIM_MODE_PARALLEL,
+    SKIM_NONE,
     WORK_DISCOVERED_FILES,
     WORK_STAGE_IFACES,
     WORK_STAGE_INTERFACES,
@@ -117,6 +120,15 @@ use pkg.resolve.job.{Job, unit_of_job}
 use pkg.resolve.world.{Place, Questions}
 use pkg.syntax.file.File
 use pkg.types.wire.{Reader, Writer, reader, writer}
+
+# `Found` entry kinds for `reported` (`selfhost/src/check/reported.hd`).
+let FOUND_UNIT: u8 = 0
+let FOUND_CHECK: u8 = 1
+let FOUND_LINT: u8 = 2
+let FOUND_TOGETHER: u8 = 3
+let FOUND_RELEASED: u8 = 4
+let FOUND_FETCHED: u8 = 5
+let FOUND_PARSE: u8 = 8
 
 # Run configuration bits passed by Rust `FrontHost::encode_start`.
 let RUN_METADATA_ONLY: u32 = 1
@@ -728,18 +740,18 @@ pub fn run_coordinator(
         let mut sr = reader(rpc.call(&req.bytes))
         mode := sr.u8()
         given_skims = []
-        if mode == 1:
+        if mode == SKIM_MODE_PARALLEL:
             for _ in 0..opening_run.wanted.len():
-                if sr.u8() == 0:
+                if sr.u8() == SKIM_NONE:
                     given_skims.push(.None)
                 else:
                     given_skims.push(.Some(sr.blob()))
         else:
             for m in &opening_run.wanted:
                 tag := sr.u8()
-                if tag == 0:
+                if tag == SKIM_NONE:
                     given_skims.push(.None)
-                else if tag == 1:
+                else if tag == SKIM_BYTES:
                     given_skims.push(.Some(sr.blob()))
                 else:
                     text := sr.blob()
@@ -1248,7 +1260,7 @@ fn handle_step(
             for b in &bytes:
                 match b:
                     .Stored(at, len) =>
-                        w.u8(0)
+                        w.u8(REC_STORED)
                         w.len(at)
                         w.len(len)
                     .Made(kind, of, _, old) =>
@@ -1258,7 +1270,7 @@ fn handle_step(
                             state.made_iface_row[of]
                         else:
                             state.made_header_row[of]
-                        w.u8(1)
+                        w.u8(REC_MADE)
                         w.u32(made_blob)
                         match old:
                             .Some((at, len)) =>

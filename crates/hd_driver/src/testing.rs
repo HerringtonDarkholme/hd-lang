@@ -12,6 +12,8 @@
 //! read per build and one flag read per hook it passes
 //! (`own::test_hooks`).
 
+pub use crate::front::op as front_op;
+pub use crate::front::probe_front_request;
 pub use crate::own::test_hooks::{ReadKind, forget_reads, verify_stored_bodies};
 pub use crate::selfhost::crew_answers;
 

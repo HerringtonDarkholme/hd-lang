@@ -1,8 +1,12 @@
 ## Binary host protocol between the front stage (`pkg.front`) and the thin
-## Rust host (`crates/hd_driver/src/front.rs`).
+## Rust host (`crates/hd_driver/src/front/host.rs`).
 ##
-## Every request begins with a single opcode byte in `1..=35`, keeping it
+## Every request begins with a single opcode byte in `1..=29`, keeping it
 ## disjoint from ASCII text commands such as `"next"` (`0x6E`).
+##
+## Every `pub let` constant in this file is mirrored verbatim in Rust
+## (`hd_driver::front::op`) and verified by a unit test so both sides cannot
+## drift.
 ##
 ## Cost: O(1) dispatch per request, zero string formatting or parsing on hot
 ## paths, and zero copies of unchanged cache or record payloads across Wasm.
@@ -10,18 +14,43 @@ use pkg.hash.xxh3.Hash128
 use pkg.host.Compiler
 use pkg.types.wire.{Reader, Writer, reader, writer}
 
+# Request opcodes (`1..=29`).
+pub let OP_INIT_SOURCES: u8 = 1
+pub let OP_SKIM_READ: u8 = 2
+pub let OP_SKIM_WRITE: u8 = 3
+pub let OP_PAR_SKIMS: u8 = 4
+pub let OP_BLOB_READ: u8 = 5
+pub let OP_BLOB_PACK: u8 = 6
+pub let OP_PUT_SECTIONS: u8 = 7
+pub let OP_CACHE_GET: u8 = 8
+pub let OP_CACHE_PUT: u8 = 9
+pub let OP_SPLIT_ROW: u8 = 10
+pub let OP_RECORD_OPEN: u8 = 11
+pub let OP_RECORD_WRITE: u8 = 12
+pub let OP_FILE_TEXT: u8 = 13
+pub let OP_SOURCE: u8 = 14
+pub let OP_PARSED: u8 = 15
+pub let OP_INDEX_GET: u8 = 16
+pub let OP_INDEX_PUT: u8 = 17
+pub let OP_HOST_FS: u8 = 18
+pub let OP_SESSION: u8 = 19
+pub let OP_STOP_CHECK: u8 = 20
+pub let OP_WORK_ADD: u8 = 21
+pub let OP_PUBLISH_PROJECT: u8 = 22
+pub let OP_PUBLISH_BATCH: u8 = 23
+pub let OP_PUBLISH_CHECK: u8 = 24
+pub let OP_SET_ERRORS: u8 = 25
+pub let OP_START_JOB: u8 = 26
+pub let OP_WAIT_JOBS: u8 = 27
+pub let OP_WORKER_GET: u8 = 28
+pub let OP_END_JOB: u8 = 29
+
 # Entry kinds (`hd_cache::EntryKind`).
 pub let KIND_PARSE: u8 = 0
 pub let KIND_CHECK: u8 = 1
 pub let KIND_LINT: u8 = 2
 pub let KIND_USES: u8 = 3
 pub let KIND_GRAPH: u8 = 4
-
-# Peek flag bits returned by `OP_CHECK_STORED` and `OP_TAKE_CHECK_ROW`.
-pub let PEEK_DEBUGS: u8 = 1
-pub let PEEK_ENTRIES: u8 = 2
-pub let PEEK_CASES: u8 = 4
-pub let PEEK_C_TABLES: u8 = 8
 
 # `hd_base::work::Counter` tags for `OP_WORK_ADD`.
 pub let WORK_DISCOVERED_FILES: u8 = 0
@@ -31,44 +60,11 @@ pub let WORK_STAGE_IFACES: u8 = 3
 pub let WORK_STAGE_INTERFACES: u8 = 4
 pub let WORK_STAGE_BODIES: u8 = 5
 
-# Request opcodes (`1..=36`).
-pub let OP_INIT_SOURCES: u8 = 1
-pub let OP_SKIM_READ: u8 = 2
-pub let OP_SKIM_WRITE: u8 = 3
-pub let OP_PAR_SKIMS: u8 = 4
-pub let OP_BLOB_READ: u8 = 6
-pub let OP_BLOB_PACK: u8 = 7
-pub let OP_PUT_SECTIONS: u8 = 8
-pub let OP_CACHE_GET: u8 = 9
-pub let OP_CACHE_PUT: u8 = 10
-pub let OP_SPLIT_ROW: u8 = 11
-pub let OP_RECORD_OPEN: u8 = 15
-pub let OP_RECORD_WRITE: u8 = 16
-pub let OP_FILE_TEXT: u8 = 17
-pub let OP_SOURCE: u8 = 18
-pub let OP_PARSED: u8 = 19
-pub let OP_FOUND_FILE: u8 = 20
-pub let OP_SETTLE: u8 = 21
-pub let OP_INDEX_GET: u8 = 22
-pub let OP_INDEX_PUT: u8 = 23
-pub let OP_HOST_FS: u8 = 24
-pub let OP_SESSION: u8 = 25
-pub let OP_STOP_CHECK: u8 = 26
-pub let OP_WORK_ADD: u8 = 27
-pub let OP_PUBLISH_PROJECT: u8 = 29
-pub let OP_PUBLISH_BATCH: u8 = 30
-pub let OP_PUBLISH_CHECK: u8 = 31
-
 # Sub-tags inside `OP_PUBLISH_BATCH`.
 pub let PB_IFACE: u8 = 0
 pub let PB_CHECK: u8 = 1
 pub let PB_SETTLE: u8 = 2
 pub let PB_FOUND: u8 = 3
-pub let OP_SET_ERRORS: u8 = 32
-pub let OP_START_JOB: u8 = 33
-pub let OP_WAIT_JOBS: u8 = 34
-pub let OP_WORKER_GET: u8 = 35
-pub let OP_END_JOB: u8 = 36
 
 # Sub-opcodes for `OP_HOST_FS`.
 pub let FS_MANIFEST: u8 = 0
@@ -88,30 +84,31 @@ pub let SESS_LINES: u8 = 6
 pub let W_PROJECT: u8 = 0
 pub let W_INTERFACE: u8 = 1
 pub let W_ANCHORS: u8 = 2
-pub let W_DEEP: u8 = 4
-pub let W_LOOSE: u8 = 5
-pub let W_SETTLED: u8 = 6
-pub let W_CHECK_PART: u8 = 7
-pub let W_HAS_ERRORS: u8 = 8
+pub let W_DEEP: u8 = 3
+pub let W_LOOSE: u8 = 4
+pub let W_SETTLED: u8 = 5
+pub let W_CHECK_PART: u8 = 6
+pub let W_HAS_ERRORS: u8 = 7
 
 # `OP_WORKER_GET(W_CHECK_PART)` slot numbers.
 pub let PART_FLOW: u8 = 0
 pub let PART_JOINT: u8 = 1
 pub let PART_BINDINGS: u8 = 2
 
-# `Found` entry kinds for `reported`.
-pub let FOUND_UNIT: u8 = 0
-pub let FOUND_CHECK: u8 = 1
-pub let FOUND_LINT: u8 = 2
-pub let FOUND_TOGETHER: u8 = 3
-pub let FOUND_RELEASED: u8 = 4
-pub let FOUND_FETCHED: u8 = 5
-pub let FOUND_PARSE: u8 = 8
+# `OP_PAR_SKIMS` response mode and entry tags.
+pub let SKIM_MODE_PARALLEL: u8 = 1
+pub let SKIM_MODE_SERIAL: u8 = 2
+pub let SKIM_NONE: u8 = 0
+pub let SKIM_BYTES: u8 = 1
+pub let SKIM_TEXT: u8 = 2
 
-# `JobOut` status tags for check jobs.
-pub let CHECK_HIT: u8 = 0
-pub let CHECK_FRESH: u8 = 1
-pub let CHECK_STOPPED: u8 = 2
+# `OP_RECORD_WRITE` piece tags.
+pub let REC_STORED: u8 = 0
+pub let REC_MADE: u8 = 1
+
+# `Found` entry kinds sent by Rust's post-front `report` queries.
+pub let FOUND_DECLARATION: u8 = 6
+pub let FOUND_NODE: u8 = 7
 
 # Whole-blob read sentinel (`u32::MAX`).
 pub let READ_ALL: u32 = 0xFFFF_FFFF
