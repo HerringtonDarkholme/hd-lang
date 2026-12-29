@@ -17,7 +17,7 @@ fn shop!(main: string) -> Place $ FsWrite + TestRunner:
     place!("shop", [("hd.toml", prints("shop")), ("main.hd", main)])
 
 # A program with an error.
-fn broken!() -> string $ FsRead:
+fn broken!() -> string $ Env + FsRead:
     read_text!(checkout!().join("spec/conformance/cli/json-run/broken.hd")).unwrap()
 
 # The JSON lines of a report.

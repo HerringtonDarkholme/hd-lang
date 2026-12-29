@@ -416,7 +416,7 @@ it("cleans a cache that commands filled", timeout=5minutes):
     assert_equal(list_dir!(shop.cache).unwrap(), [])
 
 # The file `name` of the command-line conformance cases.
-fn case!(name: string) -> string $ FsRead:
+fn case!(name: string) -> string $ Env + FsRead:
     read_text!(checkout!().join("spec/conformance/cli").join(name)).expect(name)
 
 # Checks a package with `files`, which have `errors` errors, cold and warm, and

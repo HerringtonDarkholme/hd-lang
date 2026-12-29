@@ -4,7 +4,7 @@
 ## reads the edited body, and nothing else. Each module is a clean build's.
 use pkg.cached.{DEEP, LINK, UNIT, forge}
 use pkg.remade.{edited, modules, own}
-use pkg.{place, printed, program, manifest}
+use pkg.{place, printed, program, manifest, wasmtime}
 use std.testing.{assert, assert_equal}
 use std.time.minutes
 
@@ -48,6 +48,16 @@ fn generics(
 
 fn times(names: &List[string], name: string) -> usize:
     names.filter(fn(other): other == name).len()
+
+it("makes a dev build for a second engine from what the first one owned", timeout=5minutes):
+    wasmtime()
+    let mut at = edited!(args=["--engine", "node"])
+    cold := at.build!(generics(4))
+    assert(!cold.instances.is_empty())
+    at.args = ["--engine", "wasmtime"]
+    again := at.edit!(generics(4))
+    assert_equal(again.count("miss collected"), 0, again.missed())
+    assert_equal((again.bodies, again.instances), ([], []))
 
 it("owns the instances of an edited generic body alone", timeout=5minutes):
     let mut at = edited!()

@@ -28,7 +28,7 @@ fn check!(
     std := at.root.join("std").to_string()
     own.command!(["check", file, "--format", "json"]).env("HD_STD", std).run!().unwrap()
 
-fn contracts!() -> string $ FsRead:
+fn contracts!() -> string $ Env + FsRead:
     checkout!().join("examples/contracts.hd").to_string()
 
 # It never falls back to the checkout's sources.

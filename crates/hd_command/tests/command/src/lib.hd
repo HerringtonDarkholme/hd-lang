@@ -141,9 +141,12 @@ pub fn start(program: string, args: List[string]) -> *mut Command:
 pub fn tested!() -> string $ Env + FsRead:
     named!("HD_TESTED", "target/debug/hd")
 
-## The checkout that holds this package.
-pub fn checkout!() -> Path $ FsRead:
-    canonicalize!(Path("../../../..")).expect("the checkout")
+## The checkout that holds this package, or that a copy of it was made from
+## (`tests/all/in_hd.rs`): a test reaches a file outside the package from here, as
+## a path from the package leads elsewhere in a copy.
+pub fn checkout!() -> Path $ Env + FsRead:
+    named := env("HD_TESTED_CHECKOUT").unwrap_or("../../../..")
+    canonicalize!(Path(named)).expect("the checkout")
 
 # What the variable `name` says, or `path` of the checkout that holds this
 # package.
@@ -235,7 +238,7 @@ pub struct Ended:
     pub outlived: bool
 
 ## The version that the command under test prints.
-pub fn version!() -> string $ FsRead:
+pub fn version!() -> string $ Env + FsRead:
     text := read_text!(checkout!().join("Cargo.toml")).expect("Cargo.toml")
     let (_, after) = text.split_once("\nversion = \"").expect("a version")
     let (version, _) = after.split_once("\"").expect("a version")
