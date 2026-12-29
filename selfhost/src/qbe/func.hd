@@ -472,13 +472,7 @@ impl Func:
 
     ## Loads a value of any type.
     pub fn take(&mut self, ty: u8, from: Arg) -> void:
-        op := match ty:
-            0x7F => ops.LOAD
-            0x7E => ops.LOAD
-            0x7D => ops.LOAD
-            0x7C => ops.LOAD
-            _ => ops.LOAD
-        r := self.one(ty, op, from)
+        r := self.one(ty, ops.LOAD, from)
         self.push(ty, r)
 
     # The first byte of a memory.

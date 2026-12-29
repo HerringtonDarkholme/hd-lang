@@ -171,6 +171,7 @@ pub fn compile(wasm: &[u8], meta: &Meta, options: Options) -> Result<(Layout, Co
         }
     };
     let on_each = |run: &(dyn Fn() + Sync)| {
+        // cost: a task for each thread, at most one for each part.
         pool.scope(|scope| (0..threads).for_each(|_| scope.spawn(|_| run())));
     };
     on_each(&check);
