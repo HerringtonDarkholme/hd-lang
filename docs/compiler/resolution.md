@@ -449,10 +449,13 @@ declares the trait, the target's outer constructor, or a trait argument's
 outer constructor ([Implementation Modules](../../spec/lang/09-traits.md#implementation-modules)).
 So no global impl index is needed. A stage makes a unit's `ImplTable`
 (`selfhost/src/types/impls.hd`) from the implementations in its stored
-declarations (`table_of` of `selfhost/src/resolve/impl_table.hd`) when a goal
-first names the unit: the check from the unit's interface, the program stage
-from the sections that the driver names (`hd_driver`'s `impls_of`). A row
-holds the head, the bound plan, the associated types and where the
+declarations (`selfhost/src/resolve/impl_table.hd`) when a goal needs them. The
+check makes a whole table from the unit's interface when a goal first names the
+unit. The program stage adds the rows of one trait when a goal on that trait
+first names the unit (`selfhost/src/program/choosing.hd`), from the sections
+that the driver names (`hd_driver`'s `impls_of`): most programs reach few of
+std's implementations. rustc also decodes the implementations of another crate
+by their trait. A row holds the head, the bound plan, the associated types and where the
 implementation comes from.
 
 Rows of one trait come together, in the order of the declarations. A stage indexes the rows it reads by trait and head
@@ -476,8 +479,9 @@ unit's other rows into two lists that cover what owner lookup misses:
   is in its unit's `arg_impls` list.
 
 The last byte of an items section says whether it has a row of either list
-(`reaches_out`), so the program stage reads those units before it solves a
-goal, and no other unit until a goal names it.
+(`reaches_out`), so with the first goal on a trait the program stage reads that
+trait's implementations in those units, and in no other unit until a goal names
+it.
 
 An **impl universe** merges both lists over the units of a dependency
 closure that hold any (`UniverseImpls`): the synthetic unowned table and

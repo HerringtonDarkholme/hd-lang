@@ -301,12 +301,7 @@ impl Site {
 /// The error of an import that does not run on wasmtime yet.
 #[must_use]
 pub fn unsupported_message(module: &str, name: &str) -> String {
-    match capability(module).filter(|k| {
-        hd_host_abi::TABLE
-            .iter()
-            .chain(hd_host_abi::RUNNERS)
-            .any(|t| t.key == *k)
-    }) {
+    match capability(module).filter(|k| crate::abi::Trait::from_key(k).is_some()) {
         Some(key) => format!(
             "the program uses `{key}` (`{module}` `{name}`), which is not yet on wasmtime; run it on Node, without `--engine wasmtime`"
         ),

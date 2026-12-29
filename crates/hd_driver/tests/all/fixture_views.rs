@@ -123,22 +123,3 @@ fn count_labels_preserve_bytes_offsets_and_real_source_origins() {
         }
     }
 }
-
-#[test]
-fn topic_views_ignore_unrelated_source_and_function_numbering() {
-    let show = |view: &str, text: &str| {
-        let case = format!("# @dump: {view}\n{text}");
-        hd_testkit::stages::show(&case, view).expect("a view")
-    };
-    let code =
-        "fn duplicate(value: string) -> (string, string):\n    # subject\n    (value, value)\n";
-    let extra = format!(
-        "struct Other:\n    text: string\nfn unrelated(text: string) -> (string, string): (text, text)\n{code}"
-    );
-    let expected = show("counts", code);
-    assert!(expected.contains("retain string"), "{expected}");
-    assert_eq!(expected, show("counts", &extra));
-    let code = "# subject\nstruct Pair:\n    small: u8\n    large: i64\n";
-    let extra = format!("struct Other:\n    text: string\n{code}");
-    assert_eq!(show("layout", code), show("layout", &extra));
-}

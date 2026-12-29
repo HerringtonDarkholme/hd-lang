@@ -3,7 +3,7 @@
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "impl[T < Clone] List[T] #2.cloned[string]" (func $"impl[T < Clone] List[T] #2.cloned[string]" (param i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
-  (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "heap" (memory $heap 1))
   (func $clone_through_mut (param $xs i32) (result i32)
     ;; 31 |     xs.clone()
     local.get $xs

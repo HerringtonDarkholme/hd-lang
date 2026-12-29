@@ -308,7 +308,7 @@ impl<'r, 'a> Link<'r, 'a> {
     /// one copy of the program's file.
     fn job(&self, workers: usize) -> (Vec<u8>, Told) {
         let (run, c) = (self.run, &self.c.collected);
-        let settings = self.env.opt_settings(false);
+        let settings = self.env.link_settings();
         let mut told = Told::default();
         let mut w = Message::new(&mut told);
         w.u32(JOB);
@@ -326,20 +326,24 @@ impl<'r, 'a> Link<'r, 'a> {
 
     /// What every unit's key holds of the build: the toolchain, the pipeline,
     /// the profile and the root's settings. Not the program's declarations:
-    /// a unit is keyed on the ones it reaches.
+    /// a unit is keyed on the ones it reaches. Nor the engine of a dev build:
+    /// a unit whose code differs by it holds that itself (`pkg.link.keys`).
     fn fingerprint(&self) -> Hash128 {
-        let mut h = hd_base::StableHasher::new("emit-unit-run-v4");
+        let mut h = hd_base::StableHasher::new("emit-unit-run-v5");
         self.run.hash_run_settings(&mut h);
-        h.u32(self.flags & !flags::COMPARES);
+        h.u32(self.flags & !(flags::COMPARES | flags::WIDE));
         h.u8(u8::from(self.run.checked()));
         h.u8(u8::from(self.run.report()));
         h.finish()
     }
 
-    /// What a later build of the same program has too, whatever it changed: the
-    /// store keeps what a link made of each unit once for each program.
+    /// What a later build of the same program for the same engine has too,
+    /// whatever it changed: the store keeps what a link made of each unit once
+    /// for each program.
     fn program(&self) -> Hash128 {
-        let mut h = hd_base::StableHasher::new("link-program-v1");
+        let mut h = hd_base::StableHasher::new("link-program-v2");
+        h.hash(self.run.gates.key);
+        h.u32(self.flags & flags::WIDE);
         h.str(&self.run.package);
         h.str(&format!("{:?}", self.run.goal));
         h.u32(u32_of(self.chunk));
@@ -405,7 +409,7 @@ impl<'r, 'a> Link<'r, 'a> {
     /// The stage names a body that is not there.
     fn request(&self, bodies: &[u8], rest: &[u8]) -> StageResult<Vec<u8>> {
         let run = self.run;
-        let settings = self.env.opt_settings(false);
+        let settings = self.env.link_settings();
         let bodies = bodies.as_chunks::<4>().0;
         let mut held = Writer::default();
         let of = |number: &[u8; 4]| {

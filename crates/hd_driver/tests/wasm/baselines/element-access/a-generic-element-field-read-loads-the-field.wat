@@ -3,7 +3,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32)))
   (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32 i32)))
-  (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "heap" (memory $heap 1))
   (func $position_at (param $infos.buffer.ptr i32) (param $infos.buffer.capacity i32) (param $infos.len i32) (param $i i32) (result i32)
     ;; 20 |     infos[i].position
     local.get $i

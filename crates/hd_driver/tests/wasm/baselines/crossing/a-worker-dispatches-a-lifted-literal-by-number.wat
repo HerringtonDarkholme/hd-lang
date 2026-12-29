@@ -6,10 +6,10 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
   (import "fixture" "impl Workers for LoopbackWorkers.send" (func $"impl Workers for LoopbackWorkers.send" (param i32 i32 i32 i32) (result i32 i32 i32 i32 i32)))
-  (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32)))
+  (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_check" (func $rt:cancel_check (param i32) (result i32)))
-  (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32 i32 i32)))
+  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32 i32)))
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
@@ -36,7 +36,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "ab_seen" (global $ab_seen (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 57 funcref))
+  (import "fixture" "table0" (table $table0 56 funcref))
   (func $main#2 (param $env i32) (param $t2 i32) (param $ctx i32) (result i32 i32 i32 i32) (local $t0 i32) (local $t1 i64) (local $t4 i32) (local $t3 i32)
     ;; 31 |     a := workers.run!(fn() -> u32: side * 2)
     local.get $env
@@ -93,7 +93,7 @@
     local.get $t4
     local.get $t3
   )
-  (func $"impl Workers for PausingWorkers.send'1" (param $frame i32) (param $self i32) (param $frame.buffer.ptr i32) (param $frame.buffer.capacity i32) (param $frame.len i32) (result i32 i32 i32 i32 i32 i32) (local $t4 i32) (local $t5 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
+  (func $"impl Workers for PausingWorkers.send'1" (param $frame i32) (param $self i32) (param $frame.buffer.ptr i32) (param $frame.buffer.capacity i32) (param $frame.len i32) (result i32 i32 i32 i32 i32 i32) (local $t4 i32) (local $t5 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32) (local $t6 i32)
     ;; 20 |         pause!()
     global.get $stack
     global.get $stack_limit
@@ -318,9 +318,14 @@
             i32.load $heap offset=4
             local.get $t1
             i32.load $heap offset=8
-            local.get $t1
-            i32.load $heap offset=12
-            call $rt:release_spilled'1
+            local.set $t3
+            local.set $t6
+            local.get $t3
+            if
+              local.get $t6
+              local.get $t3
+              call $free_room
+            end
           end
         end
         local.get $t1
@@ -516,18 +521,23 @@
         i32.and
         i32.store $heap offset=12
         local.get $t7
-        local.get $t6
-        local.get $t5
-        local.get $t4
-        local.get $t3
-        call $rt:release_spilled'2
+        i32.const 1
+        i32.lt_u
+        if
+          local.get $t7
+          local.get $t6
+          local.get $t5
+          local.get $t4
+          local.get $t3
+          call $rt:release_spilled
+        end
       end
     end
     local.get $t1
     local.get $t0
     call $rt:cancel_leave
   )
-  (func $"impl Workers for PausingWorkers.send.drop" (param $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
+  (func $"impl Workers for PausingWorkers.send.drop" (param $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 20 |         pause!()
     local.get $t0
     i32.load $heap offset=12
@@ -542,15 +552,14 @@
       i32.load $heap offset=32
       local.set $t2
       local.get $t0
-      i32.load $heap offset=36
-      local.set $t3
-      local.get $t0
       i32.load $heap offset=44
       if
-        local.get $t1
         local.get $t2
-        local.get $t3
-        call $rt:release_spilled'1
+        if
+          local.get $t1
+          local.get $t2
+          call $free_room
+        end
       end
       local.get $t0
       i32.load $heap offset=40
@@ -626,7 +635,7 @@
     i32.store $heap offset=44
     local.get $t0
   )
-  (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $self.2 i32) (local $t4 i32) (local $b.1 i32) (local $self.1 i32) (local $t3 i64) (local $fallback i32) (local $self.0 i32) (local $t5 i32) (local $text.0 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t6 i32)
+  (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $self.2 i32) (local $t4 i32) (local $b.1 i32) (local $self.1 i32) (local $t3 i64) (local $fallback i32) (local $self.0 i32) (local $t5 i32) (local $text.0 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 28 |     let mut workers: *mut dyn Workers = box(PausingWorkers { inner: LoopbackWorkers {} })
     global.get $stack
     global.get $stack_limit
@@ -720,7 +729,7 @@
                   i32.const 5
                   i32.store $heap offset=20
                   local.get $t1
-                  i32.const 4612 ;; &"thumb"
+                  i32.const 4600 ;; &"thumb"
                   i32.store $heap offset=16
     ;; 31 |     a := workers.run!(fn() -> u32: side * 2)
                   local.get $t1
@@ -758,7 +767,7 @@
                   i32.const -2147450878
                   call $rt:new/class-2
                   local.tee $b.1
-                  i32.const 43
+                  i32.const 42
                   i32.store $heap
                   local.get $b.1
                   local.get $t1
@@ -982,7 +991,7 @@
                 i32.const -2147483646
                 call $rt:new/class-2
                 local.tee $b.1
-                i32.const 44
+                i32.const 43
                 i32.store $heap
                 local.get $b.1
                 local.get $t1
@@ -1046,7 +1055,7 @@
                   call $"impl dyn Workers.run[string]"
                   local.set $b.1
                   local.set $self.1
-                  local.set $self.0
+                  drop
                   local.set $fallback
                   local.get $t1
                   i32.const 0
@@ -1156,10 +1165,8 @@
               i32.const 0
               i32.store $heap offset=56
               local.get $fallback
-              local.get $self.0
               local.get $self.1
               local.set $provider0.vtable
-              local.set $b.1
               local.set $provider0
     ;; 33 |     println("${a.unwrap_or(0)} ${b.unwrap_or("")}")
               local.get $t1
@@ -1191,9 +1198,6 @@
                   br_if 0
                   local.get $provider0
                   local.get $provider0.vtable
-                  i32.const 0
-                  local.tee $b.1
-                  local.set $provider0.vtable
                   i32.const 2952
                   local.set $provider0
                   local.set $text.0
@@ -1213,13 +1217,8 @@
                 call $rt:release_ref
               end
               local.get $provider0
-              local.get $b.1
-              local.get $provider0.vtable
-              drop
-              drop
-              local.tee $t6
               if
-                local.get $t6
+                local.get $provider0
                 call $rt:release_ref
               end
               local.get $self.2
@@ -1862,7 +1861,7 @@
             i32.const 8
             i32.add
             local.tee $t5
-            i32.const 45
+            i32.const 44
             i32.store $heap
             local.get $t1
             local.get $t5
@@ -2277,7 +2276,7 @@
     local.get $env
     local.get $t4
   )
-  (func $crossing_run (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32 i32 i32 i32) (local $t4 i32)
+  (func $crossing_run (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32 i32 i32 i32)
     block
       block
         block
@@ -2297,13 +2296,7 @@
         call $"wire_decode[(u32)]"
         local.set $t1
         if (result i32)
-          i32.const 4536 ;; &vtable[std/remote/crossing_absent#adapter]
           local.get $t1
-          i32.const 0
-          drop
-          local.set $t4
-          drop
-          local.get $t4
           i32.const 2
           i32.mul
           call $"crossing_reply[u32]"
@@ -2313,10 +2306,10 @@
         else
           i32.const 0
           i32.const 0
-          i32.const 0
-          i32.const 0
           local.set $t1
+          i32.const 0
           local.set $t2
+          i32.const 0
           local.set $t3
         end
         local.get $t3
@@ -2331,7 +2324,7 @@
       local.set $t1
       local.tee $t2
       if (result i32)
-        i32.const 4548 ;; &vtable[std/remote/crossing_absent#adapter]
+        i32.const 4536 ;; &vtable[std/remote/crossing_absent#adapter]
         local.get $t2
         local.get $t1
         i32.const 0
@@ -2343,10 +2336,10 @@
       else
         i32.const 0
         i32.const 0
-        i32.const 0
-        i32.const 0
         local.set $t1
+        i32.const 0
         local.set $t3
+        i32.const 0
         local.set $t0
       end
       local.get $t2
@@ -2365,10 +2358,12 @@
     i32.const 0
     i32.const 0
     i32.const 0
-    local.get $t1
     local.get $t2
-    local.get $t3
-    call $rt:release_spilled'1
+    if
+      local.get $t1
+      local.get $t2
+      call $free_room
+    end
   )
   (func $main#1 (param $env i32) (param $t0 i32) (param $ctx i32) (result i32)
     ;; 31 |     a := workers.run!(fn() -> u32: side * 2)

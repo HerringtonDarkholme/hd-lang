@@ -3,7 +3,7 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "impl[T < Clone] List[T] #2.resize[bool]" (func $"impl[T < Clone] List[T] #2.resize[bool]" (param i32 i32 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
+  (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[bool]" (func $"impl[T] Drop for Buffer[T].drop[bool]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -67,9 +67,8 @@
         i32.mul
         i32.add
         i32.load $heap
-        local.set $n
+        local.tee $n
     ;; 12 |         if seen[pc]:
-        local.get $n
         local.get $t0
         i32.load $heap offset=16
         i32.ge_u
@@ -99,11 +98,14 @@
         br 0
       end
     end
-    local.get $order.buffer.ptr
     local.get $order.buffer.capacity
-    local.get $t1
-    local.get $order.len
-    call $rt:release_spilled
+    if
+      local.get $order.buffer.ptr
+      local.get $order.buffer.capacity
+      i32.const 4
+      i32.mul
+      call $free_room
+    end
     local.get $t0
     i32.const 8
     i32.add

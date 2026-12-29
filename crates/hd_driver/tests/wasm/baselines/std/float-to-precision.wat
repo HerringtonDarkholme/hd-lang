@@ -131,7 +131,7 @@
     i32.const 3
     return_call $precision_text
   )
-  (func $precision_text (param $t0 f64) (param $t7 i32) (result i32 i32) (local $t1 i64) (local $t2 i64) (local $t3 i64) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t8 i32) (local $t9 i64) (local $t10 i64) (local $t11 i32) (local $t12 i32) (local $t13 i64) (local $t14 i64) (local $t15 i64) (local $t17 i32) (local $t18 i32) (local $t16 i32)
+  (func $precision_text (param $t0 f64) (param $t7 i32) (result i32 i32) (local $t1 i64) (local $t2 i64) (local $t3 i64) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t8 i32) (local $t9 i64) (local $t10 i64) (local $t11 i32) (local $t12 i32) (local $t13 i64) (local $t14 i64) (local $t15 i64) (local $t17 i32) (local $t16 i32)
     ;; (no span)
     local.get $t0
     i64.reinterpret_f64
@@ -779,17 +779,17 @@
             i32.add
             local.tee $t12
             i32.const 16
-            local.set $t17
+            local.set $t16
             if
               local.get $t12
               i32.const 0
               call $rt:new
-              local.set $t17
+              local.set $t16
             end
-            local.get $t17
+            local.get $t16
             local.get $t5
             i32.add
-            local.tee $t18
+            local.tee $t17
             local.get $t8
             local.get $t6
             call $rt:memory_copy/0/0
@@ -797,12 +797,12 @@
             i32.const 1
             i32.eq
             if
-              local.get $t18
+              local.get $t17
               local.get $t6
               i32.add
               i32.const 46
               i32.store8 $heap
-              local.get $t18
+              local.get $t17
               local.get $t6
               i32.add
               i32.const 1
@@ -815,7 +815,7 @@
               i32.sub
               call $rt:memory_copy/0/0
             end
-            local.get $t17
+            local.get $t16
           else
             i64.const 0
             local.get $t9
@@ -841,14 +841,14 @@
             local.get $t11
             local.get $t5
             i32.add
-            local.tee $t17
+            local.tee $t16
             i32.const 48
             local.get $t6
             call $rt:memory_fill/0/0
-            local.get $t17
+            local.get $t16
             i32.const 46
             i32.store8 $heap offset=1
-            local.get $t17
+            local.get $t16
             local.get $t6
             i32.add
             local.get $t8
@@ -906,24 +906,24 @@
       i32.add
       local.tee $t12
       i32.const 16
-      local.set $t17
+      local.set $t16
       if
         local.get $t12
         i32.const 0
         call $rt:new
-        local.set $t17
+        local.set $t16
       end
-      local.get $t17
+      local.get $t16
       local.get $t5
       i32.add
-      local.tee $t18
+      local.tee $t17
       local.get $t8
       i32.load8_u $heap
       i32.store8 $heap
-      local.get $t18
+      local.get $t17
       i32.const 46
       i32.store8 $heap offset=1
-      local.get $t18
+      local.get $t17
       i32.const 1
       i32.add
       local.get $t11
@@ -935,7 +935,7 @@
       i32.const 1
       i32.sub
       call $rt:memory_copy/0/0
-      local.get $t18
+      local.get $t17
       local.get $t7
       i32.add
       local.get $t11
@@ -981,7 +981,7 @@
           br 0
         end
       end
-      local.get $t17
+      local.get $t16
     end
     local.set $t7
     local.get $t5

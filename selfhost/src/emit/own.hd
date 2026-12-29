@@ -713,6 +713,12 @@ pub fn drop(em: &mut Em, i: u32, w: u32, reason: u32) -> Result[void, string]:
         return drop_part(em, &p)
     let .Value(v) = p.root else:
         return .Err("a drop of no local or value")
+    match em.pointed_drops.remove(&v):
+        .Some(at) =>
+            t := em.ty_of(v)
+            leaves := place.memory(em, t)?.leaves.clone()
+            return count_value(em, &Lies.Mem(at, 0, leaves), t, false)
+        .None => pass
     # What a closure keeps in the frame counts nothing.
     if closure.in_frame(em, v):
         return .Ok(())

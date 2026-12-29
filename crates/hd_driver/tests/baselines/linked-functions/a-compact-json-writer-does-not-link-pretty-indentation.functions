@@ -412,6 +412,7 @@ std/rt.cycle/visit#0
 std/collections.list/impl[T] List[T].reserve_for#0 [std.encoding.json.Json]
 std/text/impl StringBuilder.new#0
 std/encoding.inline_keys/impl InlineCache.new#0
+std/collections.list/is_one_byte#0
 std/collections.list/impl[T, 'a] Iterator[&'a T] for ListIter[T, 'a].next#0 [std.encoding.json.ObjectEntry]
 std/core/impl[T < Tuple] Hash for T by Structure.hash#0 [(usize, usize?), std.rt.hash.FoldHasher]
 std/result/expect_failed#0
@@ -518,12 +519,10 @@ rt:release_spilled#9
 rt:fmt_u64
 rt:release_spilled#10
 rt:bytes_index
-rt:release_spilled#11
 rt:type_info#6
 rt:type_info#7
-rt:release_spilled#12
 rt:bytes_index_pair
-rt:release_spilled#13
+rt:release_spilled#11
 rt:entry_init
 rt:collect_poll
 rt:to_buf
@@ -754,26 +753,21 @@ rt:bytes_mismatch
 rt:panic#11
 rt:str_eq
 rt:release_spilled#0
-rt:release_spilled#1
 rt:new/class-3
-rt:release_spilled#2
+rt:release_spilled#1
 rt:fmt_i64
 rt:type_info#0
-rt:release_spilled#3
-rt:release_spilled#4
+rt:release_spilled#2
 rt:map_seed
 rt:panic#12
-rt:release_spilled#5
-rt:release_spilled#6
+rt:release_spilled#3
 rt:fmt_u64
 rt:panic#13
-rt:release_spilled#7
 rt:bytes_index
-rt:release_spilled#8
 rt:type_info#1
 rt:panic_str
 rt:bytes_index_pair
-rt:release_spilled#9
+rt:release_spilled#4
 rt:entry_init
 rt:collect_poll
 rt:to_buf

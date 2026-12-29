@@ -306,6 +306,12 @@ impl Table:
         _ := flagged.insert(m)
         self.problems.push(Problem { module: m, code: "duplicate-module-name", message })
 
+    ## Whether `package` is the std that the toolchain has, not one that the run
+    ## builds as a package of its own. The toolchain's hash holds each of its
+    ## files.
+    pub fn of_std(&self, package: usize) -> bool:
+        package > 0 && package + 1 == self.packages.len() && self.packages[0].name != "std"
+
     ## The module at `path`.
     pub fn module(&self, path: string) -> usize?:
         match self.at.get(&path):

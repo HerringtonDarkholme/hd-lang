@@ -225,7 +225,7 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
-  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32 i32)))
+  (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[i32]" (func $"impl[T] List[T].push[i32]" (param i32 i32)))
@@ -246,7 +246,7 @@
     i32.add
     global.set $forbid
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $machine.tape.cells.len i32) (local $machine.tape.position i32) (local $machine.tape.cells.buffer.ptr i32) (local $t1 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $machine.tape.cells.len i32) (local $machine.tape.position i32) (local $machine.tape.cells.buffer.ptr i32)
     ;; 19 |     let mut machine = Machine {}
     global.get $forbid
     i32.const 1
@@ -273,8 +273,8 @@
     i32.const 4
     i32.mul
     i32.add
-    local.tee $t1
-    local.get $t1
+    local.tee $machine.tape.position
+    local.get $machine.tape.position
     i32.load $heap
     i32.const 3
     i32.add
@@ -293,12 +293,14 @@
     local.get $provider0.vtable
     call $"println[i32]"
     ;; 19 |     let mut machine = Machine {}
-    i32.const 0
-    local.get $machine.tape.position
-    local.get $machine.tape.cells.buffer.ptr
     local.get $t0
-    local.get $machine.tape.cells.len
-    call $rt:release_spilled
+    if
+      local.get $machine.tape.cells.buffer.ptr
+      local.get $t0
+      i32.const 4
+      i32.mul
+      call $free_room
+    end
   )
   (func $Tape.cells (result i32 i32 i32) (local $block i32) (local $t0 i32)
     ;; 9 |     cells: List[i32] = [0]

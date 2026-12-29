@@ -74,6 +74,8 @@ pub let BODY: u8 = 2
 pub let INIT_SUSPENDS: u8 = 4
 pub let CODE: u8 = 8
 pub let HELD: u8 = 16
+pub let ENTRY_ROOT: u8 = 32
+pub let FETCHED_PKG: u8 = 64
 
 ## An item as the driver answers it.
 pub struct Raw:

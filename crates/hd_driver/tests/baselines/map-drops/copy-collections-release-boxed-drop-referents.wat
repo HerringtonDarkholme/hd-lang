@@ -26,8 +26,6 @@
             local.set $t2
             i32.load $heap
             call $rt:release_known
-            i32.const 0
-            local.set $t2
             local.get $t0
             i32.const -2
             i32.gt_u
@@ -47,7 +45,7 @@
       end
     end
   )
-  (func $"impl[K < Eq & Hash, V] Drop for Map[K, V].drop[std.rt_tests.stage_case.Key, *std.rt_tests.stage_case.Item]" (param $t1 i32) (local $t0 i32) (local $t2 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32)
+  (func $"impl[K < Eq & Hash, V] Drop for Map[K, V].drop[std.rt_tests.stage_case.Key, *std.rt_tests.stage_case.Item]" (param $t1 i32) (local $t0 i32) (local $t2 i32)
     block
     ;; (no span)
       i32.const 0
@@ -74,25 +72,7 @@
             i32.load $heap offset=12
             local.get $t2
             i32.load $heap offset=16
-            local.set $t2
-            local.set $t3
-            local.set $t4
-            local.set $t5
-            local.get $t5
-            local.get $t4
-            local.get $t3
-            local.get $t2
             call $"release_value[std.collections.map.MapSlot[std.rt_tests.stage_case.Key, *std.rt_tests.stage_case.Item]]"
-            i32.const 0
-            local.set $t5
-            i32.const 0
-            local.set $t5
-            i32.const 0
-            local.set $t4
-            i32.const 0
-            local.set $t3
-            i32.const 0
-            local.set $t2
             local.get $t0
             i32.const -2
             i32.gt_u

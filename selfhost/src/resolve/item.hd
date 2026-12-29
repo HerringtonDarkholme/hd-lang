@@ -12,12 +12,16 @@ use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.Pool
 use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.types.wire.{
+    LazyTables,
     Reader,
+    RowNames,
     TableWriter,
     Tables,
     Writer,
+    lazy_tables,
     read_tables,
     reader,
+    row_places,
     table_hashing,
     table_writer,
     writer,
@@ -395,13 +399,15 @@ fn bit(on: bool, at: u8) -> u8:
 ## Records the item's parameter names, for messages (`record_params`): a
 ## trait's `Self` is its parameter 0.
 pub fn record_params(names: *mut Names, item: &Item) -> void:
+    record_params_in(&mut names.paths, item)
+
+fn record_params_in(paths: &mut Paths, item: &Item) -> void:
     let index: u16 = 0
     if item.is_trait():
-        names.paths.set_param_name(item.def, 0, "Self")
+        paths.set_param_name(item.def, 0, "Self")
         index = 1
     for g in item.own_generics():
-        name := names.text(g.name)
-        names.paths.set_param_name(item.def, index, name)
+        paths.set_param_name(item.def, index, paths.symbols.resolve(g.name))
         index += 1
 
 # Writes records over the entry's tables. A header holds no inference
@@ -693,7 +699,8 @@ pub struct Export:
 ## marks (`encode_items`): entry-local tables, then the records at offsets
 ## their index names, so one decodes alone; and whether a goal may need an
 ## implementation among them that no name of it leads to (`reaches_out` of
-## `pkg.resolve.impl_table`).
+## `pkg.resolve.impl_table`). Before that, where each of all these lies
+## ([`put_places`]), which [`catalog`] reads one of them by.
 pub fn encode_items(
     names: *mut Names,
     items: &List[*Item],
@@ -703,10 +710,12 @@ pub fn encode_items(
 ) -> List[u8]:
     let mut body = ItemWriter::new(names)
     let mut index = writer()
+    let mut ats: List[u32] = []
     for it in items:
         body.at = it.def
         def := body.tables.def(&names.paths, it.def)
         index.u32(def)
+        ats.push(u32(body.out.bytes.len()))
         index.len(body.out.bytes.len())
         index.u8(it.index_tag())
         index.u8(it.index_flags())
@@ -738,11 +747,64 @@ pub fn encode_items(
     body.tables.write(&names.paths, &mut out)
     out.len(items.len())
     out.append(index.bytes)
+    base := out.bytes.len() + 4
     out.blob(&body.out.bytes)
     out.append(tail.bytes)
+    put_places(&names.paths, items, &ats, base, &mut out)
     # Last, where the driver reads it without the rest (`impls_of`).
     out.u8(bit(reaches_out, 0))
     out.bytes
+
+# The last bytes of a section: where the places start, and a flag.
+let TAIL: usize = 5
+
+# Appends where the parts of the section `out` lie: how many rows its tables
+# have of symbols and types, whose paths the section starts with the number of,
+# and how many implementations of a trait there are; the place of each table row;
+# that of the record of each item, `ats` after `base`, after the hash of its path,
+# by hash; and of each implementation after the hash of its trait's path, by hash
+# and then in order. After them, where they start. Half a word of a hash is
+# enough, since a record says whose it is.
+#
+# rustc finds a definition of a crate's metadata so, by the hash of its path
+# (`DefPathHashMap`), and the implementations of a trait by the trait
+# (`CrateRoot.impls`). Cost: a sort of the items, and a step for each row.
+fn put_places(
+    paths: &Paths,
+    items: &List[*Item],
+    ats: &List[u32],
+    base: usize,
+    out: &mut Writer,
+) -> void:
+    let mut r = reader(replace(&mut out.bytes, []))
+    let (path_rows, sym_rows, ty_rows) = row_places(&mut r)
+    out.bytes = r.give()
+    let mut by_path: List[(u32, u32)] = []
+    let mut by_trait: List[(u32, u32)] = []
+    for (k, it) in items.iter().enumerate():
+        at := u32(base) + ats[k]
+        by_path.push((short(paths.hash(it.def)), at))
+        match &it.data:
+            .Impl(data) if it.of_trait() => by_trait.push((short(paths.hash(data.trait_def)), at))
+            _ => pass
+    # Both sorts are stable, so the first record of a repeated declaration stays
+    # the first.
+    by_path.sort_by_key(fn(e): e._0)
+    by_trait.sort_by_key(fn(e): e._0)
+    start := out.bytes.len()
+    for n in [sym_rows.len(), ty_rows.len(), by_trait.len()]:
+        out.len(n)
+    for rows in [&path_rows, &sym_rows, &ty_rows]:
+        out.words(rows)
+    for entries in [&by_path, &by_trait]:
+        for (hash, at) in entries:
+            out.u32(hash)
+            out.u32(at)
+    out.len(start)
+
+# What of a path's hash [`put_places`] writes.
+fn short(hash: Hash128) -> u32:
+    u32(hash.lo & 0xFFFF_FFFF)
 
 ## The documentation of an item: of itself and of its members, each text after
 ## its member's path.
@@ -835,7 +897,7 @@ impl Records:
     pub fn item(&mut self, def: u32) -> Item?:
         at := self.offsets.get(&def).copied()?
         self.blob.seek(self.base + usize(at))
-        get_item(&mut self.blob, &self.tables)
+        get_item(&mut self.blob, &mut self.tables)
 
     ## Whether the unit has a record of `def`.
     pub fn has(&self, def: u32) -> bool:
@@ -876,7 +938,7 @@ pub fn decode_items(names: *mut Names, bytes: List[u8]) -> Decoded?:
 ## [`decode_items`], into the tables of a reader that has no `Names`.
 pub fn decode_into(pool: &mut Pool, paths: &mut Paths, bytes: List[u8]) -> Decoded?:
     let mut r = reader(bytes)
-    tables := read_tables(&mut r, pool, paths, &[])?
+    let mut tables = read_tables(&mut r, pool, paths, &[])?
     let mut offsets: Map[u32, u32] = {}
     let mut without_trait: List[u32] = []
     let mut of_traits: List[u32] = []
@@ -917,13 +979,127 @@ pub fn decode_into(pool: &mut Pool, paths: &mut Paths, bytes: List[u8]) -> Decod
     for _ in 0..r.count():
         module := tables.def(r.u32())?
         experimental := r.u8() & 1 != 0
-        message := opt_sym(&mut r, &tables)?
+        message := opt_sym(&mut r, &mut tables)?
         module_marks.push(ModuleMark { module, mark: Mark { experimental, message } })
-    _ := r.u8()
-    if !r.ok():
+    # What [`put_places`] wrote, and the flag after it.
+    places := r.pos()
+    if r.left() < TAIL:
+        return .None
+    r.seek(places + r.left() - TAIL)
+    if usize(r.u32()) != places || !r.ok():
         return .None
     records := Records { blob: r, tables, base, offsets }
     .Some(Decoded { records, exports, of_traits, templates, without_trait, module_marks })
+
+## A unit's items, of which a reader takes few: it reads the record of each on
+## its own, and of the tables what that names, so what it costs grows with what
+## is asked for and not with the unit. [`Decoded`] is for a reader of the whole
+## index.
+pub struct Catalog:
+    r: Reader
+    tables: LazyTables
+    # The entries of [`put_places`]: how many, and where the first is.
+    items: (usize, usize)
+    impls: (usize, usize)
+
+# The bytes of an entry: a hash, and the place of a record.
+let ENTRY: usize = 8
+
+## The items of the section `bytes`; `.None` when it is malformed. Cost: two
+## words for each table row.
+pub fn catalog(pool: *mut Pool, paths: *mut Paths, bytes: List[u8]) -> Catalog?:
+    let mut r = reader(bytes)
+    if r.left() < TAIL + 4:
+        return .None
+    end := r.left() - TAIL
+    paths_in := usize(r.u32())
+    r.seek(end)
+    r.seek(usize(r.u32()))
+    # Each count is as malformed as the bytes are, so they are added in 64 bits.
+    counts := [for _ in 0..3 => usize(r.u32())]
+    at := r.pos()
+    rows := u64(paths_in) + u64(counts[0]) + u64(counts[1])
+    taken := u64(at) + 4 * rows + u64(ENTRY) * u64(counts[2])
+    if !r.ok() || taken > u64(end) || (u64(end) - taken) % u64(ENTRY) != 0:
+        return .None
+    items := usize((u64(end) - taken) / u64(ENTRY))
+    first := at + 4 * usize(rows)
+    .Some(
+        Catalog {
+            r,
+            tables: lazy_tables(pool, paths, (paths_in, counts[0], counts[1]), at),
+            items: (items, first),
+            impls: (counts[2], first + ENTRY * items),
+        },
+    )
+
+impl Catalog:
+    # The hash of entry `k` of those from byte `first` on, and its record's place.
+    fn entry(&mut self, first: usize, k: usize) -> (u32, u32):
+        self.r.seek(first + ENTRY * k)
+        (self.r.u32(), self.r.u32())
+
+    # The places of the records in `among` under `hash`, in order. Cost: a binary
+    # search, and one step for each.
+    fn under(&mut self, among: (usize, usize), hash: u32) -> List[u32]:
+        let (count, first) = among
+        let (from, to) = (0usize, count)
+        while from < to:
+            mid := from + (to - from) / 2
+            if self.entry(first, mid)._0 < hash:
+                from = mid + 1
+            else:
+                to = mid
+        let mut out: List[u32] = []
+        while from < count:
+            let (found, at) = self.entry(first, from)
+            if found != hash:
+                break
+            out.push(at)
+            from += 1
+        out
+
+    ## The item `def`: `.None` inside when the unit has none, and `.None` when
+    ## its record is malformed. The names of its parameters are recorded, for
+    ## messages. Cost: a binary search, and the record's bytes.
+    pub fn item(&mut self, def: u32) -> ((*Item)?)?:
+        hash := self.tables.path_hash(def)
+        let none: (*Item)? = .None
+        for at in self.under(self.items, short(hash)):
+            self.r.seek(usize(at))
+            # A record starts with its item's path.
+            if next_def(&mut self.r, &mut self.tables)? == def:
+                return .Some(.Some(self.record(at)?))
+        .Some(none)
+
+    ## The implementations of `trait_`, in order; `.None` when one is malformed.
+    ## Cost: a binary search, and the bytes of their records.
+    pub fn of_trait(&mut self, trait_: u32) -> List[*Item]?:
+        hash := self.tables.path_hash(trait_)
+        let mut out: List[*Item] = []
+        for at in self.under(self.impls, short(hash)):
+            it := self.record(at)?
+            match &it.data:
+                .Impl(data) if data.trait_def == trait_ => out.push(it)
+                _ => pass
+        .Some(out)
+
+    ## Every implementation, by the hash of its trait. Cost: their records' bytes.
+    pub fn implementations(&mut self) -> List[*Item]?:
+        let (count, first) = self.impls
+        .Some([for k in 0..count => self.record(self.entry(first, k)._1)?])
+
+    ## How many table rows it read, for the tests that count its work.
+    pub fn work(&self) -> usize:
+        self.tables.work
+
+    fn record(&mut self, at: u32) -> (*Item)?:
+        self.r.seek(usize(at))
+        it := box(get_item(&mut self.r, &mut self.tables)?)
+        if !self.r.ok():
+            return .None
+        self.tables.record(fn(paths): record_params_in(paths, it))
+        .Some(it)
 
 fn count_u16(r: &mut Reader) -> u16?:
     v := r.u32()
@@ -937,40 +1113,53 @@ fn get_lifetimes(r: &mut Reader) -> List[u16]?:
 fn get_lifetime_lists(r: &mut Reader) -> List[List[u16]]?:
     .Some([for _ in 0..r.count() => get_lifetimes(r)?])
 
+# What the next word of `r` names. A list and a row of keys are rows of types.
+fn next_def[T < RowNames](r: &mut Reader, t: &mut T) -> u32?:
+    row := r.u32()
+    t.def_of(r, row)
+
+fn next_sym[T < RowNames](r: &mut Reader, t: &mut T) -> u32?:
+    row := r.u32()
+    t.sym_of(r, row)
+
+fn next_ty[T < RowNames](r: &mut Reader, t: &mut T) -> u32?:
+    row := r.u32()
+    t.ty_of(r, row)
+
 # A row, or `NONE` for its absence: `.Some(.None)` when absent, `.None`
 # when malformed.
-fn opt_sym(r: &mut Reader, t: &Tables) -> (u32?)?:
+fn opt_sym[T < RowNames](r: &mut Reader, t: &mut T) -> (u32?)?:
     row := r.u32()
     if row == NONE:
         let absent: u32? = .None
         return .Some(absent)
-    .Some(.Some(t.sym(row)?))
+    .Some(.Some(t.sym_of(r, row)?))
 
-fn opt_def(r: &mut Reader, t: &Tables) -> (u32?)?:
+fn opt_def[T < RowNames](r: &mut Reader, t: &mut T) -> (u32?)?:
     row := r.u32()
     if row == NONE:
         let absent: u32? = .None
         return .Some(absent)
-    .Some(.Some(t.def(row)?))
+    .Some(.Some(t.def_of(r, row)?))
 
-fn opt_ty(r: &mut Reader, t: &Tables) -> (u32?)?:
+fn opt_ty[T < RowNames](r: &mut Reader, t: &mut T) -> (u32?)?:
     row := r.u32()
     if row == NONE:
         let absent: u32? = .None
         return .Some(absent)
-    .Some(.Some(t.ty(row)?))
+    .Some(.Some(t.ty_of(r, row)?))
 
-fn get_tys(r: &mut Reader, t: &Tables) -> List[u32]?:
-    .Some([for _ in 0..r.count() => t.ty(r.u32())?])
+fn get_tys[T < RowNames](r: &mut Reader, t: &mut T) -> List[u32]?:
+    .Some([for _ in 0..r.count() => next_ty(r, t)?])
 
-fn get_pairs(r: &mut Reader, t: &Tables) -> List[(u32, u32)]?:
-    .Some([for _ in 0..r.count() => (t.sym(r.u32())?, t.def(r.u32())?)])
+fn get_pairs[T < RowNames](r: &mut Reader, t: &mut T) -> List[(u32, u32)]?:
+    .Some([for _ in 0..r.count() => (next_sym(r, t)?, next_def(r, t)?)])
 
-fn get_generics(r: &mut Reader, t: &Tables) -> List[Generic]?:
+fn get_generics[T < RowNames](r: &mut Reader, t: &mut T) -> List[Generic]?:
     .Some([for _ in 0..r.count() => get_generic(r, t)?])
 
-fn get_generic(r: &mut Reader, t: &Tables) -> Generic?:
-    name := t.sym(r.u32())?
+fn get_generic[T < RowNames](r: &mut Reader, t: &mut T) -> Generic?:
+    name := next_sym(r, t)?
     bound := opt_def(r, t)?
     bounds := get_tys(r, t)?
     default := opt_ty(r, t)?
@@ -999,33 +1188,33 @@ fn get_generic(r: &mut Reader, t: &Tables) -> Generic?:
         },
     )
 
-fn get_sig(r: &mut Reader, t: &Tables) -> FnSig?:
+fn get_sig[T < RowNames](r: &mut Reader, t: &mut T) -> FnSig?:
     generics := get_generics(r, t)?
     count := r.count()
     let mut params: List[(u32, u32)] = List::with_capacity(count)
     let mut defaults: List[bool] = List::with_capacity(count)
     let mut fresh: List[u16] = []
     for k in 0..count:
-        name := t.sym(r.u32())?
-        params.push((name, t.ty(r.u32())?))
+        name := next_sym(r, t)?
+        params.push((name, next_ty(r, t)?))
         given := r.u8()
         defaults.push(given != 0)
         if given & 2 != 0:
             fresh.push(u16(k))
-    ret := t.ty(r.u32())?
-    row := t.rows.get(usize(r.u32()))?
+    ret := next_ty(r, t)?
+    row := next_ty(r, t)?
     flags := r.u8()
     lifetimes := get_lifetimes(r)?
     fn_lifetimes := get_lifetime_lists(r)?
     paths := [for _ in 0..r.count() => ResultPath {
         slot: count_u16(r)?,
         param: count_u16(r)?,
-        fields: [for _ in 0..r.count() => t.sym(r.u32())?],
+        fields: [for _ in 0..r.count() => next_sym(r, t)?],
     }]
-    wheres := [for _ in 0..r.count() => (t.ty(r.u32())?, t.ty(r.u32())?)]
+    wheres := [for _ in 0..r.count() => (next_ty(r, t)?, next_ty(r, t)?)]
     crossing := [for _ in 0..r.count() => Crossing {
         param: count_u16(r)?,
-        marker: t.def_or_none(r.u32())?,
+        marker: opt_def(r, t)?.unwrap_or(NONE),
         lifetime: count_u16(r)?,
     }]
     .Some(
@@ -1048,12 +1237,12 @@ fn get_sig(r: &mut Reader, t: &Tables) -> FnSig?:
         },
     )
 
-fn get_fields(r: &mut Reader, t: &Tables) -> List[Field]?:
+fn get_fields[T < RowNames](r: &mut Reader, t: &mut T) -> List[Field]?:
     .Some([for _ in 0..r.count() => get_field(r, t)?])
 
-fn get_field(r: &mut Reader, t: &Tables) -> Field?:
-    name := t.sym(r.u32())?
-    ty := t.ty(r.u32())?
+fn get_field[T < RowNames](r: &mut Reader, t: &mut T) -> Field?:
+    name := next_sym(r, t)?
+    ty := next_ty(r, t)?
     flags := r.u8()
     lifetimes := get_lifetimes(r)?
     fn_lifetimes := get_lifetimes(r)?
@@ -1070,7 +1259,7 @@ fn get_field(r: &mut Reader, t: &Tables) -> Field?:
         },
     )
 
-fn get_call(r: &mut Reader, t: &Tables) -> (CallAttrs, u8)?:
+fn get_call[T < RowNames](r: &mut Reader, t: &mut T) -> (CallAttrs, u8)?:
     intrinsic := opt_sym(r, t)?
     builtin := r.u8()
     inline := r.u8()
@@ -1086,7 +1275,7 @@ fn get_call(r: &mut Reader, t: &Tables) -> (CallAttrs, u8)?:
     }
     .Some((call, flags))
 
-fn get_type_attrs(r: &mut Reader, t: &Tables) -> TypeAttrs?:
+fn get_type_attrs[T < RowNames](r: &mut Reader, t: &mut T) -> TypeAttrs?:
     flags := r.u8()
     let mut a = TypeAttrs {
         not_copy: flags & 1 != 0,
@@ -1096,15 +1285,15 @@ fn get_type_attrs(r: &mut Reader, t: &Tables) -> TypeAttrs?:
     if flags & 2 != 0:
         a.targets = .Some(count_u16(r)?)
     if flags & 4 != 0:
-        a.fact_pattern = .Some(t.ty(r.u32())?)
+        a.fact_pattern = .Some(next_ty(r, t)?)
     if flags & 8 != 0:
         a.must_use = .Some(MustUse { message: opt_sym(r, t)? })
     .Some(a)
 
 ## One item's record (`get_item`); `.None` when it is malformed.
-pub fn get_item(r: &mut Reader, t: &Tables) -> Item?:
-    def := t.def(r.u32())?
-    name := t.sym(r.u32())?
+pub fn get_item[T < RowNames](r: &mut Reader, t: &mut T) -> Item?:
+    def := next_def(r, t)?
+    name := next_sym(r, t)?
     public := r.u8() != 0
     generics := get_generics(r, t)?
     let mut alias_uses: List[AliasUse] = []
@@ -1113,14 +1302,14 @@ pub fn get_item(r: &mut Reader, t: &Tables) -> Item?:
         let mut goals: List[(u16, u32, u32)] = []
         for _ in 0..r.count():
             i := count_u16(r)?
-            arg := t.ty(r.u32())?
-            goals.push((i, arg, t.ty(r.u32())?))
+            arg := next_ty(r, t)?
+            goals.push((i, arg, next_ty(r, t)?))
         alias_uses.push(AliasUse { slot, goals })
     let mut marks: List[Mark] = []
     for _ in 0..r.count():
         let mut member: List[u32] = []
         for _ in 0..r.count():
-            member.push(t.sym(r.u32())?)
+            member.push(next_sym(r, t)?)
         kind := r.u8()
         if kind > 1:
             return .None
@@ -1128,7 +1317,7 @@ pub fn get_item(r: &mut Reader, t: &Tables) -> Item?:
     data := get_data(r, t)?
     .Some(Item { def, name, public, generics, data, alias_uses, marks })
 
-fn get_data(r: &mut Reader, t: &Tables) -> ItemData?:
+fn get_data[T < RowNames](r: &mut Reader, t: &mut T) -> ItemData?:
     match r.u8():
         0 =>
             sig := get_sig(r, t)?
@@ -1164,41 +1353,41 @@ fn get_data(r: &mut Reader, t: &Tables) -> ItemData?:
             .Some(.Trait(TraitData { methods, assoc, supers, super_lifetimes }))
         3 => get_impl(r, t)
         4 =>
-            owner := t.def(r.u32())?
+            owner := next_def(r, t)?
             sig := get_sig(r, t)?
             let (call, flags) = get_call(r, t)?
             .Some(.Method(owner, box(sig), flags & 4 != 0, call))
         5 =>
             shared := get_fields(r, t)?
             variants := [for _ in 0..r.count() => Variant {
-                name: t.sym(r.u32())?,
-                def: t.def(r.u32())?,
+                name: next_sym(r, t)?,
+                def: next_def(r, t)?,
                 fields: get_fields(r, t)?,
             }]
             .Some(.Enum(shared, variants, get_type_attrs(r, t)?))
         6 =>
-            owner := t.def(r.u32())?
+            owner := next_def(r, t)?
             bounds := get_tys(r, t)?
             .Some(.AssocType(owner, bounds, get_lifetime_lists(r)?))
         7 =>
-            body := t.ty(r.u32())?
+            body := next_ty(r, t)?
             .Some(.Alias(body, get_lifetimes(r)?, get_lifetimes(r)?))
         8 =>
-            inner := t.ty(r.u32())?
+            inner := next_ty(r, t)?
             .Some(.Newtype(inner, get_lifetimes(r)?, get_type_attrs(r, t)?))
         9 => .Some(.Builtin(get_type_attrs(r, t)?))
-        10 => .Some(.Binding(t.ty(r.u32())?))
+        10 => .Some(.Binding(next_ty(r, t)?))
         _ => .None
 
-fn get_impl(r: &mut Reader, t: &Tables) -> ItemData?:
+fn get_impl[T < RowNames](r: &mut Reader, t: &mut T) -> ItemData?:
     trait_def := opt_def(r, t)?.unwrap_or(NONE)
-    trait_args := t.list(r.u32())?
+    trait_args := next_ty(r, t)?
     trait_lifetimes := get_lifetimes(r)?
     self_lifetimes := get_lifetimes(r)?
     trait_slots := get_lifetimes(r)?
-    self_ty := t.ty(r.u32())?
+    self_ty := next_ty(r, t)?
     methods := get_pairs(r, t)?
-    assoc := [for _ in 0..r.count() => (t.def(r.u32())?, t.ty(r.u32())?)]
+    assoc := [for _ in 0..r.count() => (next_def(r, t)?, next_ty(r, t)?)]
     assoc_lifetimes := get_lifetime_lists(r)?
     by := opt_sym(r, t)?
     kind := r.u8()
@@ -1224,3 +1413,73 @@ fn get_impl(r: &mut Reader, t: &Tables) -> ItemData?:
             },
         ),
     )
+
+tests:
+    use pkg.resolve.names.new_names
+    use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, I32, new_pool}
+
+    # The section of a unit of `n` functions, each over a type of its own that is
+    # `depth` deep, and of `n` implementations, each of a trait of its own.
+    fn unit(n: usize, depth: usize) -> List[u8]:
+        let mut names = new_names()
+        let mut items: List[*Item] = []
+        name := names.paths.symbols.intern("x")
+        for k in 0..n:
+            own := names.item("unit.m", "T$k")
+            let t = names.pool.intern_ty(&.Adt(.Declared(own), EMPTY_LIST))
+            for _ in 0..depth:
+                t = names.pool.reference(t, false, true)
+            params := [(names.paths.symbols.intern("p$k"), t)]
+            sig := box(FnSig { params, ret: u32(I32), row: EMPTY_ROW })
+            data := ItemData.Fn(sig, FnAttrs {})
+            items.push(box(Item { def: names.item("unit.m", "f$k"), name, public: true, data }))
+            trait_def := names.item("unit.m", "Tr$k")
+            of_trait := ItemData.Impl(ImplData { trait_def, trait_args: EMPTY_LIST, self_ty: t })
+            items.push(
+                box(Item { def: names.item("unit.m", "i$k"), name, public: true, data: of_trait }),
+            )
+        encode_items(names, &items, &[], &[])
+
+    fn def_in(paths: *mut Paths, name: string) -> u32:
+        let mut paths = paths
+        paths.item("unit", "m", name)
+
+    it("reads an item, or a trait's implementations, at a cost no unit's size changes"):
+        let mut work: List[(usize, usize)] = []
+        for n in [5usize, 300]:
+            let (pool, paths) = (box(new_pool()), box(Paths::new()))
+            let mut unit = catalog(pool, paths, unit(n, 2)).unwrap()
+            assert_equal(unit.work(), 0)
+            f := unit.item(def_in(paths, "f3")).unwrap().unwrap()
+            one := unit.work()
+            again := unit.item(def_in(paths, "f3")).unwrap().unwrap()
+            assert(*f == *again)
+            assert_equal(unit.work(), one)
+            assert_equal(unit.of_trait(def_in(paths, "Tr4")).unwrap().len(), 1)
+            work.push((one, unit.work()))
+            # The unit has neither, though it names the trait.
+            assert(unit.item(def_in(paths, "Tr4")).unwrap().is_none())
+            assert(unit.of_trait(def_in(paths, "f3")).unwrap().is_empty())
+        assert_equal(work[0], work[1])
+
+    it("reads each item as the reader of the whole index does"):
+        let n: usize = 40
+        bytes := unit(n, 3000)
+        let (mut pool, mut paths) = (box(new_pool()), box(Paths::new()))
+        let mut whole = decode_into(&mut *pool, &mut *paths, bytes.clone()).unwrap()
+        let mut unit = catalog(pool, paths, bytes).unwrap()
+        for k in 0..n:
+            for name in ["f$k", "i$k"]:
+                def := def_in(paths, name)
+                found := unit.item(def).unwrap().unwrap()
+                assert(*found == whole.records.item(def).unwrap())
+        all := unit.implementations().unwrap()
+        assert_equal(all.len(), n)
+        for k in 0..n:
+            found := all[k]
+            assert(*found == whole.records.item(found.def).unwrap())
+
+    it("refuses a section that is cut short"):
+        bytes := unit(2, 1)
+        for end in 0..bytes.len():
+            assert(catalog(box(new_pool()), box(Paths::new()), bytes.slice(0, end)).is_none())

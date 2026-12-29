@@ -1,6 +1,8 @@
 //! An instance's ends, in a build that holds the stage:
 //! `cargo test -p hd_native --profile dist`.
 
+use std::sync::{Arc, Mutex};
+
 use hd_native::{Host, Instance};
 use hd_stages::Program;
 
@@ -71,6 +73,86 @@ fn a_failed_instance_says_why() -> Result<(), String> {
     // The rest is the stage's own words.
     let said = "the `front` stage ended with status 101: explicit-panic: ";
     assert!(why.len() > said.len() && why.starts_with(said), "{why}");
+    Ok(())
+}
+
+/// What an instance gave, each column after its tag.
+type Columns = Vec<(u32, Vec<u8>)>;
+
+/// A host that has the front stage parse `text`, and keeps what it gives.
+struct Parses {
+    jobs: Vec<Vec<u8>>,
+    text: &'static str,
+    held: Vec<u8>,
+    given: Arc<Mutex<Columns>>,
+}
+
+impl Host for Parses {
+    fn ask(&mut self, request: &[u8]) -> Result<Option<usize>, String> {
+        self.held = if request == b"next" {
+            let Some(job) = self.jobs.pop() else {
+                return Ok(None);
+            };
+            job
+        } else {
+            // `source`: the text, which no other instance wants the parse of.
+            [self.text.as_bytes(), &[0]].concat()
+        };
+        Ok(Some(self.held.len()))
+    }
+
+    fn answer(&mut self, into: &mut [u8]) -> Result<(), String> {
+        into.copy_from_slice(&self.held);
+        Ok(())
+    }
+
+    fn give(&mut self, tag: u32, column: &[u8]) -> Result<(), String> {
+        let mut given = self.given.lock().map_err(|why| why.to_string())?;
+        given.push((tag, column.to_vec()));
+        Ok(())
+    }
+}
+
+/// The columns of a small module's parse, from an instance of its own.
+fn parsed() -> Result<Columns, String> {
+    let text = "## Adds one.\npub fn next(x: i32) -> i32:\n    x + 1\n";
+    let key = format!("syntax {:032x}", hd_base::hash128(text.as_bytes()).0);
+    let given = Arc::default();
+    let host = Parses {
+        jobs: vec![key.into_bytes()],
+        text,
+        held: Vec::new(),
+        given: Arc::clone(&given),
+    };
+    // It waits for the next job once it did this one.
+    if !new(Box::new(host))?.resume()? {
+        return Err("it ended".to_owned());
+    }
+    let given = given.lock().map_err(|why| why.to_string())?;
+    Ok(given.clone())
+}
+
+/// An instance gets the memory of one that ended, with what that one wrote in
+/// it, and does with it what it does with new memory.
+#[test]
+fn an_instance_does_the_same_in_memory_that_another_filled() -> Result<(), String> {
+    if !hd_native::BUILT {
+        return Ok(());
+    }
+    let first = parsed()?;
+    assert!(!first.is_empty(), "the stage gave no column");
+    for (round, byte) in [0xFF, 0x01, 0x80, 0xFF].into_iter().enumerate() {
+        // No job, so it fails, after it read these bytes into its heap. The
+        // other tests' instances take from the same memories, so each round
+        // leaves more than one filled.
+        let mut filled = [const { None }; 4];
+        for one in &mut filled {
+            let one = one.insert(instance(Some(&vec![byte; 9 << 20]))?);
+            assert!(one.resume().is_err());
+        }
+        filled.fill_with(|| None);
+        assert_eq!(parsed()?, first, "round {round}");
+    }
     Ok(())
 }
 

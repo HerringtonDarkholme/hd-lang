@@ -125,8 +125,13 @@ the default until `native` runs on every system.
    functions all the same. A module can hold how often each part of its code
    ran (`Config::record`). Then only the calls that ran most are replaced, and
    code that never ran is apart from the rest.
-2. QBE compiles each part of about 24 KB of the module's functions on a thread
-   of its own, and `hd_engine/src/compile` checks the module and links the parts.
+2. QBE compiles each function by itself, on as many threads as the build has,
+   and `hd_engine/src/compile` checks the module and links the code. A function's
+   words do not say where it is in the module, so a store that keeps its code
+   by their hash has it again after an edit elsewhere
+   (`hd_engine/src/compile/units.rs`). A release rebuild, a test program and a
+   run use the packs that Cranelift's functions are in
+   ([compile caches](../docs/compiler/engines-and-test-runner.md#182-compile-caches)).
 3. The rest of `hd_engine` is what running needs: memories, tables, traps,
    calls both ways, epochs, counts of what ran, stack traces and profiles.
 
@@ -428,7 +433,9 @@ the scale check and the tests of `HD_WORK`, and by the Windows and macOS jobs.
 - **An instance** waits on a stack of its own (`src/instance.rs`), the same
   fiber as Wasmtime's. Its memory comes from the system in steps of 2 MB, where
   Wasmtime's comes 64 KB at a time, and Linux backs each step that the heap
-  grows by with a huge page. An access outside those steps, or a full stack,
+  grows by with a huge page. An instance that ends leaves its memory and stack
+  to the next one, up to a cap, and that one clears only what it must find
+  empty (`Kept`). An access outside those steps, or a full stack,
   ends `hd` with an internal error that names the stage (`src/fault.rs`).
 - **A release has a profile** (`scripts/hd-profile.sh`): `rustc` lays `hd` out
   by how often each branch ran while it checked and built `selfhost`. The cost

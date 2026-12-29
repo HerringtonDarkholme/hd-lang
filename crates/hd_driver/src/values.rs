@@ -8,7 +8,7 @@
 use hd_base::{Hash128, hash128};
 use hd_cache::{CacheStore, EntryKind, decode_entry, depfiles_key, encode_entry};
 
-use crate::LAYOUT;
+use crate::{CacheSection, LAYOUT};
 
 /// The most bytes of a value that one entry holds.
 const PART: usize = 32 * 1024 * 1024;
@@ -57,12 +57,17 @@ impl CachePlace {
     /// cost: one lookup, and one more per [`PART`] bytes of a larger value.
     #[must_use]
     pub fn read(self, store: &dyn CacheStore) -> Option<Vec<u8>> {
-        let (what, mut value) = self.entry(store)?;
+        self.held(store).map(|value| value.to_vec())
+    }
+
+    /// [`Self::read`], a value of one entry in the store's own allocation.
+    pub(crate) fn held(self, store: &dyn CacheStore) -> Option<CacheSection> {
+        let (what, value) = self.entry(store)?;
         match what {
             VALUE => Some(value),
             PARTS => {
-                let keys = std::mem::take(&mut value);
-                let (keys, rest) = keys.as_chunks::<16>();
+                let (keys, rest) = value.as_chunks::<16>();
+                let mut value = Vec::new();
                 for &key in keys {
                     let key = Hash128(u128::from_le_bytes(key));
                     let (what, part) = Self { key, ..self }.entry(store)?;
@@ -70,26 +75,24 @@ impl CachePlace {
                         return None;
                     }
                     if value.is_empty() {
-                        value = part;
-                        value.reserve_exact((keys.len() - 1) * value.len());
-                    } else {
-                        value.extend_from_slice(&part);
+                        value.reserve_exact(keys.len() * part.len());
                     }
+                    value.extend_from_slice(&part);
                 }
-                rest.is_empty().then_some(value)
+                rest.is_empty().then(|| CacheSection::whole(value.into()))
             }
             _ => None,
         }
     }
 
-    fn entry(self, store: &dyn CacheStore) -> Option<(u16, Vec<u8>)> {
+    fn entry(self, store: &dyn CacheStore) -> Option<(u16, CacheSection)> {
         let bytes = store.get(self.kind, &self.key)?;
         let (h, sections) = decode_entry(&bytes).ok()?;
-        let &[(section, bytes)] = &sections[..] else {
+        let &[(section, value)] = &sections[..] else {
             return None;
         };
-        (h.key == self.key && h.toolchain == self.toolchain && h.layout == LAYOUT)
-            .then(|| (section.kind, bytes.to_vec()))
+        (h.key == self.key && h.toolchain == self.toolchain && h.layout == LAYOUT).then_some(())?;
+        Some((section.kind, CacheSection::part(&bytes, value)?))
     }
 
     /// Stores `value` here.

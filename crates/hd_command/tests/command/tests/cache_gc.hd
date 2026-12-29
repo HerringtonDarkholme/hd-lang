@@ -73,6 +73,7 @@ it("collects outside a package, prints both sizes and makes no entries", timeout
 
 it("prints no size of a cache that it cannot list", timeout=3minutes):
     at := place!("unlisted", [])
+    own_images!(&at, ["hd"])
     part := at.cache.join("obj/clpack/00")
     create_dir_all!(part).unwrap()
     set_permissions!(part, 0o000).unwrap()
@@ -352,13 +353,15 @@ it("leaves the files of one check after eight at once", timeout=10minutes):
     shared := Place { root: shop.root, cache: shop.root.join("shared") }
     for at in [&alone, &shared]:
         at.own_objects!()
-        own_images!(at, ["front"])
-    exits(&alone.hd!(["check"]), 0)
+        # The commands make the lexer's image, which `--tests` needs, once
+        # together.
+        own_images!(at, ["front", "hd"])
+    exits(&alone.hd!(["check", "--tests"]), 0)
     for _ in 0..2:
         # cost: eight processes, run together.
         let mut runs = []
         for _ in 0..8:
-            command := shared.command!(["check"])
+            command := shared.command!(["check", "--tests"])
             runs.push(command.stdout(Stdio.Null).stderr(Stdio.Null).spawn!().expect("hd"))
         end_all!(runs)
     let mut files = shape!(shared.cache)
@@ -401,22 +404,22 @@ it("stays under its cap over a hundred edits", timeout=20minutes):
     names := [for entry in list_dir!(entries).unwrap() => entry.name]
     assert(!names.contains(&"gc"), "a check asked for a collection")
 
-# `hd clean --cache` takes a cache that commands filled: a check leaves the
-# image of the program `hd` there, and `hd doc --std` its pages
+# `hd clean --cache` takes a cache that commands filled: a check of tests
+# leaves the image of the lexer there, and `hd doc --std` its pages
 # (`cli.clean.cache.owned-entries`).
 it("cleans a cache that commands filled", timeout=5minutes):
     shop := shop!()
-    own_images!(&shop, ["front"])
+    own_images!(&shop, ["front", "hd"])
     images := shop.cache.join("native/stages")
     given := list_dir!(images).unwrap().len()
-    exits(&shop.hd!(["check"]), 0)
+    exits(&shop.hd!(["check", "--tests"]), 0)
     assert(list_dir!(images).unwrap().len() > given, "the check leaves an image")
     create_dir_all!(shop.cache.join("doc")).unwrap()
     exits(&shop.hd!(["clean", "--cache"]), 0)
     assert_equal(list_dir!(shop.cache).unwrap(), [])
 
 # The file `name` of the command-line conformance cases.
-fn case!(name: string) -> string $ FsRead:
+fn case!(name: string) -> string $ Env + FsRead:
     read_text!(checkout!().join("spec/conformance/cli").join(name)).expect(name)
 
 # Checks a package with `files`, which have `errors` errors, cold and warm, and

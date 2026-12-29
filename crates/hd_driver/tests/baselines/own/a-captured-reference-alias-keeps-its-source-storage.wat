@@ -50,34 +50,8 @@
   )
   (func $"invoke[read#closure1]" (param $callback.0 i32) (param $callback.1 i32) (result i32)
     ;; 13 |     callback()
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 16
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 16
-    i32.sub
-    local.tee $callback.0
-    global.set $stack
-    local.get $callback.0
     local.get $callback.1
-    i32.store $heap offset=12
-    local.get $callback.0
-    i32.const 8
-    i32.add
-    i32.const 0
-    drop
-    i32.load $heap offset=4
     i32.load $heap
-    local.get $callback.0
-    i32.const 16
-    i32.add
-    global.set $stack
   )
   (func $read#1 (param $env i32) (param $ctx i32) (result i32)
     ;; 18 |     invoke(fn(): reference.x)

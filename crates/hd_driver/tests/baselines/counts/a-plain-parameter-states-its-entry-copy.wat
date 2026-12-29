@@ -13,7 +13,7 @@
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "impl[T] List[T].reserve_for[i32]" (func $"impl[T] List[T].reserve_for[i32]" (param i32 i32)))
-  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
+  (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -425,8 +425,17 @@
     i32.const 1
     i32.const 16
     call_indirect $table0 (param i32 i32 i32) (result i32 i32 i32)
-    local.tee $t1
-    call $rt:release_spilled
+    local.set $t1
+    local.set $items.buffer.ptr
+    local.set $t2
+    local.get $items.buffer.ptr
+    if
+      local.get $t2
+      local.get $items.buffer.ptr
+      i32.const 4
+      i32.mul
+      call $free_room
+    end
     local.get $t1
     local.get $provider0
     local.get $provider0.vtable

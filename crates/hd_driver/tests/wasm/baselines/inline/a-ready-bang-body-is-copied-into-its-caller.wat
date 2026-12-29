@@ -75,25 +75,22 @@
       i32.store $heap offset=12
     end
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t2 i32) (local $t0 i32) (local $t1 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32)
     ;; 15 |     _ := ready(0)
-    i32.const 0
-    local.set $t0
     call $rt:frame
-    local.tee $t1
-    local.get $t0
+    local.tee $t0
+    i32.const 0
     i32.store $heap offset=24
-    local.get $t1
-    local.tee $t2
+    local.get $t0
     if
-      local.get $t2
+      local.get $t0
       i32.const 8
       i32.sub
       i32.load $heap
       global.get $tracing
       i32.or
       if
-        local.get $t2
+        local.get $t0
         call $rt:release_known
       end
     end

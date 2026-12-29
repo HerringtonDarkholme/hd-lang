@@ -38,7 +38,6 @@ pub mod wire;
 #[cfg(target_arch = "wasm32")]
 #[allow(unsafe_code)]
 mod exports;
-mod fields;
 pub mod stage;
 
 /// The playground package's name, which its declarations print under.
@@ -215,8 +214,7 @@ impl Session {
         }
     }
 
-    /// What the name at `at` refers to, over `files` ([`lsp::Worker::hover`]).
-    /// Its analysis shares the store with compiles.
+    /// What the name at `at` refers to, as `{"hover":...}` JSON over `files`.
     ///
     /// # Errors
     /// The page's stage failed.
@@ -224,15 +222,26 @@ impl Session {
         &mut self,
         files: &[(String, String)],
         at: lsp::Place<'_>,
-    ) -> Result<Option<String>, String> {
+    ) -> Result<String, String> {
         let (std, store) = (&self.std, &self.store);
         let answer = lsp::Worker::hover(lsp::Compiler { std, store }, files, at);
         self.tidy_store();
         answer
     }
 
-    /// The names that may be written at `at`, over `files`
-    /// ([`lsp::Worker::complete`]).
+    pub(crate) fn hover_at(
+        &mut self,
+        files: &[(String, String)],
+        file: &str,
+        placed: Option<(u32, &str)>,
+    ) -> Result<String, String> {
+        let (std, store) = (&self.std, &self.store);
+        let answer = lsp::Worker::hover_at(lsp::Compiler { std, store }, files, file, placed);
+        self.tidy_store();
+        answer
+    }
+
+    /// The names that may be written at `at`, as `{"completion":[...]}` JSON.
     ///
     /// # Errors
     /// The page's stage failed.
@@ -240,19 +249,31 @@ impl Session {
         &mut self,
         files: &[(String, String)],
         at: lsp::Place<'_>,
-    ) -> Result<Vec<lsp::Offered>, String> {
+    ) -> Result<String, String> {
         let (std, store) = (&self.std, &self.store);
         let answer = (self.lsp).complete(lsp::Compiler { std, store }, files, at);
         self.tidy_store();
         answer
     }
 
+    pub(crate) fn complete_at(
+        &mut self,
+        files: &[(String, String)],
+        file: &str,
+        placed: Option<(u32, &str)>,
+    ) -> Result<String, String> {
+        let (std, store) = (&self.std, &self.store);
+        let answer = (self.lsp).complete_at(lsp::Compiler { std, store }, files, file, placed);
+        self.tidy_store();
+        answer
+    }
+
     /// The documentation of a name that the last completion offered
-    /// ([`lsp::Worker::resolve`]).
+    /// ([`lsp::Worker::resolve`]), as `{"documentation":...}` JSON.
     ///
     /// # Errors
     /// The page's stage failed.
-    pub fn resolve(&self, key: lsp::Key) -> Result<Option<String>, String> {
+    pub fn resolve(&self, key: lsp::Key) -> Result<String, String> {
         self.lsp.resolve(key)
     }
 

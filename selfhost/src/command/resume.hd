@@ -132,8 +132,9 @@ fn allowed(id: string, refusal: Refusal?) -> Result[void, string]:
         .Some(.Missing) => .Err("no durable run has the id $id")
         .Some(.For(why)) => .Err("durable run $id: $why")
 
-## The C libraries that provide the host traits of `run`, which only Wasmtime
-## goes on with, chosen again as its start chose them.
+## The C libraries that provide the host traits of `run`, chosen again as its
+## start chose them. Each engine in this process takes the same, and no other
+## has durable runs.
 fn libraries_of!(
     run: &Pinned,
 ) -> Result[List[Library], string] $ Clock + Env + FsRead + FsWrite + Launcher + Machine + Sys:

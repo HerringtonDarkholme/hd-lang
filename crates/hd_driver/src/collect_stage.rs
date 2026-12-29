@@ -24,7 +24,7 @@ use super::collected::Collected;
 use super::opt_answers::{Question, opt};
 use super::opt_stage::{COLLECT, Made, Message};
 use super::own::Node;
-use super::own::entries::{Place, hash_asks};
+use super::own::entries::hash_asks;
 use super::own::kept::KeptBody;
 use super::own::reads::Kind;
 use super::own::recorded::Fact;
@@ -40,8 +40,9 @@ pub(super) struct Given {
     /// The numbers of those, by where each one is: two answers may give one.
     at: HashMap<usize, u32>,
     errors: Vec<NotImplemented>,
-    /// Each with the question that gave it.
-    places: Vec<(Place, Vec<u8>)>,
+    /// The question bytes of the last `c_written` miss/audit, paired with the
+    /// `c_store` that follows it so `recollect` replays `c_written`.
+    last_written: Vec<u8>,
     /// The instances whose bodies it asked for.
     nodes: Vec<Node>,
     /// What the last answer was, where that is not its words.
@@ -136,15 +137,6 @@ impl Rows<'_> {
             self.words.u32(word);
         }
     }
-}
-
-/// What the scans of one instance start with: its place in the question, the
-/// numbers of its body and of its exclusive copy, or [`NONE`], and what the
-/// scans ask for.
-struct Begun<'s> {
-    at: usize,
-    bodies: [u32; 2],
-    scans: &'s [u8],
 }
 
 /// The owned form `body` of one that the stage wrote, whose number is
@@ -354,7 +346,7 @@ impl Env<'_> {
     ) -> Option<Vec<u8>> {
         let r = &mut Reader::new(asked.bytes);
         let t = self.run.tables(r)?;
-        let mut w = Message::new(told);
+        let mut w = Message::answer(told);
         self.answer_collection(asked.kind, r, &t, given, &mut w)?;
         r.ok().then(|| w.stated())
     }
@@ -377,15 +369,42 @@ impl Env<'_> {
                 let scanned = r.u32() != 0;
                 let near = r.u32() as usize;
                 self.own_together(left.get(..near)?);
+                self.make_far(&left[near..]);
                 if !given.again {
                     given.nodes.extend(&left[..near]);
                 }
                 let mut noted = StableHasher::new("collected-nodes-v1");
                 if scanned {
                     let scans: Vec<_> = left.iter().map(|&n| self.scans(n)).collect();
-                    let begun = self.begun(&left, &scans, given, &mut noted)?;
+                    let mut begun = Writer::default();
+                    let mut count = 0u32;
+                    for (k, scan) in scans.iter().enumerate() {
+                        let Some(scan) = scan else {
+                            continue;
+                        };
+                        let bodies = [
+                            self.instance_body(left[k]).ok()?,
+                            self.exclusive_copy(left[k]),
+                        ]
+                        .map(|b| b.map_or(NONE, |b| given.hold(b)));
+                        noted.len(k);
+                        for number in bodies {
+                            noted.u32(number);
+                        }
+                        hash_asks(&mut noted, scan);
+                        if !given.again {
+                            begun.u32(u32_of(k));
+                            for number in bodies {
+                                begun.u32(number);
+                            }
+                            begun.blob(scan);
+                            count += 1;
+                        }
+                    }
                     if !given.again {
-                        self.give_begun(&begun, w);
+                        self.run.blank().write(w);
+                        w.u32(count);
+                        w.bytes.extend(begun.bytes);
                     }
                     let mut scans = scans.iter();
                     left.retain(|_| scans.next().is_none_or(Option::is_none));
@@ -432,21 +451,10 @@ impl Env<'_> {
             }
             // The sections that hold the program's declarations.
             "c_sections" => {
-                let numbers: Vec<u32> = self.p.items.listed().map(|(n, ..)| n).collect();
+                let numbers: Vec<u32> = self.p.items.listed().map(|(n, _)| n).collect();
                 w.len_of(&numbers);
                 for n in numbers {
                     w.u32(n);
-                }
-                Some(())
-            }
-            "c_inlined" => {
-                match self.inlined_instance(self.run.learn_node(r, w.told)?) {
-                    Ok(expanded) => {
-                        if let Some(expanded) = opt(expanded, w) {
-                            w.body(self.run, &expanded.body);
-                        }
-                    }
-                    Err(error) => Self::give_error(error, given, w),
                 }
                 Some(())
             }
@@ -457,23 +465,19 @@ impl Env<'_> {
             }
             "c_written" => {
                 let node = self.run.learn_node(r, w.told)?;
-                let reader = r.u8();
-                self.run.learn_deep(r, w.told)?;
-                let wire = r.blob();
-                self.give_written(node, reader, wire, given, w)?;
-                if let (Noted::Later, Some((_, asked))) = (&given.noted, given.places.last_mut()) {
-                    *asked = r.whole().to_vec();
-                }
+                let (key, reader) = (r.hash(), r.u8());
+                self.give_written(node, key, reader, r.whole(), given, w)?;
                 Some(())
             }
             "c_store" => {
-                let at = r.u32() as usize;
-                let (place, asked) = given.places.get_mut(at)?;
+                let node = self.run.learn_node(r, w.told)?;
+                let (key, audit) = (r.hash(), r.u8() != 0);
                 let reads = self.p.copies.reads(r.blob());
                 self.run.learn_deep(r, w.told)?;
-                let (wire, scans) = (r.blob(), r.blob());
-                let body = Arc::new(self.store_written(place, reads, wire, scans)?);
-                let asked = std::mem::take(asked);
+                let (wire, scans, tables) = (r.blob(), r.blob(), r.blob());
+                let body =
+                    Arc::new(self.store_written(node, key, audit, reads, wire, scans, tables)?);
+                let asked = std::mem::take(&mut given.last_written);
                 let number = given.hold(Arc::clone(&body));
                 given.noted = match written_hash(number, &body, Some(scans)) {
                     Noted::As(hash) => Noted::Instead(asked, hash),
@@ -490,46 +494,54 @@ impl Env<'_> {
         }
     }
 
-    /// The number of the owned form that an earlier build kept of a body the
-    /// stage wrote, after 1 where `reader` (`pkg.mono.env.Reads`) needs no
-    /// more: a call's body (0) is for the link, and so is that of an instance
-    /// (1) that came with its scans. After 2, its form follows.
-    /// After 0, the number is of the place to keep one at.
+    /// The owned form kept under `key` for a body the stage wrote: 0 on miss,
+    /// 1 when `reader` needs no body, 2 followed by the body, or 3 followed by
+    /// the stored bytes and scans for `verify_hits` auditing in the stage.
     fn give_written(
         &self,
         node: Node,
+        key: Hash128,
         reader: u8,
-        wire: &[u8],
+        asked: &[u8],
         given: &mut Given,
         w: &mut Message<'_>,
     ) -> Option<()> {
-        let body = match self.kept_written(node, wire)? {
-            Ok(body) => Arc::new(body),
-            Err(place) => {
-                if given.again {
-                    // What a build that checks its store has of one.
-                    let (body, scans) = place.kept_form()?;
-                    let number = given.hold(Arc::new(body));
-                    given.noted = written_hash(number, given.held.last()?, Some(&scans));
-                    return Some(());
-                }
-                given.places.push((place, Vec::new()));
-                given.noted = Noted::Later;
-                w.u8(0);
-                w.u32(u32_of(given.places.len() - 1));
+        let Some((body, owned, scans)) = self.fetch_written(node, key) else {
+            if given.again {
+                given.noted = Noted::Unknown;
                 return Some(());
             }
+            given.last_written = asked.to_vec();
+            given.noted = Noted::Later;
+            w.u8(0);
+            return Some(());
         };
-        let scans = self.scans(node);
-        let known = reader == 0 || reader == 1 && scans.is_some();
-        let number = given.hold(Arc::clone(&body));
-        given.noted = written_hash(number, &body, scans.as_deref());
-        w.u8(if known { 1 } else { 2 });
-        w.u32(number);
-        if known || given.again {
+        let verify = !given.again && self.run.needs_stored_verify(self.p, &body);
+        if !given.again && self.run.verifies_cache_hits() {
+            given.last_written = asked.to_vec();
+            given.noted = Noted::Later;
+            w.u8(3);
+            w.u8(u8::from(verify));
+            w.blob(&owned);
+            w.blob(&scans);
             return Some(());
         }
-        w.body(self.run, self.run.kept_body(self.p, &body)?);
+        if !scans.is_empty() {
+            self.p.keep_scans(node, &scans);
+        }
+        let body = Arc::new(body);
+        let known = reader == 0 || reader == 1 && !scans.is_empty();
+        let number = given.hold(Arc::clone(&body));
+        given.noted = written_hash(number, &body, Some(&scans));
+        w.u8(if known { 1 } else { 2 });
+        w.u32(number);
+        if given.again {
+            return Some(());
+        }
+        w.u8(u8::from(verify));
+        if !known || verify {
+            w.body(self.run, self.run.kept_body(self.p, &body)?);
+        }
         Some(())
     }
 
@@ -588,52 +600,6 @@ impl Env<'_> {
     /// The exclusive copy of an owned instance's body, where it has one.
     fn exclusive_copy(&self, node: Node) -> Option<Arc<KeptBody>> {
         (self.run.summaries.as_ref())?.copy(node)
-    }
-
-    /// What the scans of `nodes` start with, for those that have their `scans`,
-    /// and into `noted` all of it but the syntax nodes, which a body that only
-    /// moved in its file has others of.
-    fn begun<'s>(
-        &self,
-        nodes: &[Node],
-        scans: &'s [Option<Arc<[u8]>>],
-        given: &mut Given,
-        noted: &mut StableHasher,
-    ) -> Option<Vec<Begun<'s>>> {
-        let mut out = Vec::new();
-        for (k, scans) in scans.iter().enumerate() {
-            let Some(scans) = scans else {
-                continue;
-            };
-            // An item's own body is named by the item.
-            let body = self.instance_body(nodes[k]).ok()?;
-            let bodies = [body, self.exclusive_copy(nodes[k])]
-                .map(|body| body.map_or(NONE, |body| given.hold(body)));
-            noted.len(k);
-            for number in bodies {
-                noted.u32(number);
-            }
-            hash_asks(noted, scans);
-            out.push(Begun {
-                at: k,
-                bodies,
-                scans,
-            });
-        }
-        Some(out)
-    }
-
-    fn give_begun(&self, begun: &[Begun<'_>], w: &mut Message<'_>) {
-        self.rows(w, |rows| {
-            rows.count(begun.len());
-            for Begun { at, bodies, scans } in begun {
-                rows.count(*at);
-                for &number in bodies {
-                    rows.words.u32(number);
-                }
-                rows.words.blob(scans);
-            }
-        });
     }
 
     /// For each instance, 0 when its item's own body serves it, and that

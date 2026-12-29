@@ -118,6 +118,7 @@ fn read_config(r: &mut Reader, origin_ns: u64) -> Config:
     providers := read_texts(r)
     program := r.str()
     profile := r.str()
+    engine := r.str()
     limits := [for _ in 0..r.count() => (r.str(), read_maybe(r, read_texts))]
     consent := [for _ in 0..r.count() => (r.str(), r.u8() == 1)]
     time_limit_ms := read_maybe(r, fn(r): r.u64())
@@ -130,6 +131,7 @@ fn read_config(r: &mut Reader, origin_ns: u64) -> Config:
         providers,
         program,
         profile,
+        engine,
         limits,
         consent,
         time_limit_ms,
@@ -157,6 +159,7 @@ fn put_config(w: &mut Writer, config: &Config) -> void:
     put_texts(w, &config.providers)
     w.str(config.program)
     w.str(config.profile)
+    w.str(config.engine)
     w.len(config.limits.len())
     for (key, entries) in &config.limits:
         w.str(key)
@@ -773,6 +776,7 @@ tests:
             providers: ["a.b"],
             program: "main.hd",
             profile: "default",
+            engine: "wasmtime",
             limits: [("Env", .Some(["HOST"])), ("HttpClient", .None)],
             consent: [("a.B", true)],
             time_limit_ms: .Some(9),

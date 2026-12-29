@@ -12,7 +12,16 @@ const SOURCE: &str = include_str!("declarations.hd");
 /// Its interface, as a build stores it.
 fn stored() -> &'static [u8] {
     static BLOB: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
-    BLOB.get_or_init(|| super::resolved::stored(SOURCE))
+    BLOB.get_or_init(|| {
+        let mut sources = hd_project::MemorySources::default();
+        sources.insert("src/lib.hd", SOURCE);
+        let store = hd_testkit::warm_std_store();
+        let host = hd_testkit::serial_host(&sources, &store);
+        let out = hd_driver::build(&host, "app", &hd_driver::Goal::Analyze);
+        assert!(out.diags.is_empty(), "{SOURCE}: {}", out.render());
+        let unit = out.ifaces.iter().find(|(unit, _)| unit == "app");
+        unit.expect("the run builds the unit").1.to_vec()
+    })
 }
 
 struct Run {

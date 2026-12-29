@@ -103,7 +103,7 @@
     local.get $a.text.0
     local.get $t0
   )
-  (func $"sum[string]" (param $items.buffer.ptr i32) (param $items.buffer.capacity i32) (param $items.len i32) (param $zero.0 i32) (param $zero.1 i32) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $"sum[string]" (param $items.buffer.ptr i32) (param $items.buffer.capacity i32) (param $items.len i32) (param $zero.0 i32) (param $zero.1 i32) (result i32 i32) (local $t0 i32) (local $t1 i32)
     ;; 29 |     let total = zero
     global.get $stack
     global.get $stack_limit
@@ -193,9 +193,10 @@
     local.get $t0
     i32.const 8
     i32.add
-    local.tee $t2
     call $"impl[T] Drop for ListIntoIter[T].drop[string]"
-    local.get $t2
+    local.get $t0
+    i32.const 8
+    i32.add
     call $"impl[T] Drop for Buffer[T].drop[string]"
     ;; 32 |     total
     local.get $zero.0

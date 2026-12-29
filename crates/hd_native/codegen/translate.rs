@@ -933,6 +933,14 @@ impl Writer<'_> {
             Operator::F32Load { memarg } => self.load(memarg, "f32", F32)?,
             Operator::F64Load { memarg } => self.load(memarg, "f64", F64)?,
             Operator::V128Load { memarg } => self.load(memarg, "V", V128)?,
+            Operator::V128Load32Zero { memarg } => {
+                self.load(memarg, "u32", I32)?;
+                self.helper(V128, "low", 1, "")?;
+            }
+            Operator::V128Load64Zero { memarg } => {
+                self.load(memarg, "u64", I64)?;
+                self.helper(V128, "low", 1, "")?;
+            }
             Operator::I32Store { memarg } => self.store(memarg, "u32")?,
             Operator::I64Store { memarg } => self.store(memarg, "u64")?,
             Operator::F32Store { memarg } => self.store(memarg, "f32")?,
@@ -1047,6 +1055,10 @@ impl Writer<'_> {
                 self.helper(V128, "shuffle", 2, &format!(", {lanes:?}"))?;
                 return Ok(true);
             }
+            Operator::I32x4ExtractLane { lane } => {
+                self.helper(I32, "i32x4_lane", 1, &format!(", {lane}"))?;
+                return Ok(true);
+            }
             Operator::I64x2ExtractLane { lane } => {
                 self.helper(I64, "i64x2_lane", 1, &format!(", {lane}"))?;
                 return Ok(true);
@@ -1070,6 +1082,7 @@ impl Writer<'_> {
             Operator::I8x16SubSatU => ("i8x16_sub_sat_u", 2),
             Operator::I8x16ShrU => ("i8x16_shr_u", 2),
             Operator::I8x16Swizzle => ("swizzle", 2),
+            Operator::I16x8Eq => ("i16x8_eq", 2),
             Operator::I16x8Mul => ("i16x8_mul", 2),
             Operator::I16x8Shl => ("i16x8_shl", 2),
             Operator::I16x8ShrU => ("i16x8_shr_u", 2),

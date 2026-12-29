@@ -9,23 +9,20 @@
 //! (`selfhost/src/modules/skims.hd`). A run whose files are as the last one's
 //! reads no text.
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use hd_base::diag::DiagBuf;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{FileId, Hash128, ModuleId, NotImplemented, Span, Stage, UnitId};
-use hd_cache::{CacheStore, EntryKind};
+use hd_cache::CacheStore;
 use hd_project::{
     Module, ModuleTable, PackageIn, Role, Scope, ShownRoot, SourceEntry, SourceSet, Unit, role_of,
 };
 
 use crate::skims::{FileSkims, TextFacts};
+use crate::values::CachePlace;
 use crate::{Executor, HostPackage, Session, SourceFlags, TestProgram, Texts, par_files, selfhost};
-
-fn numbers(w: &mut Writer, of: impl ExactSizeIterator<Item = u32>) {
-    w.u32(crate::u32_of(of.len()));
-    of.for_each(|number| w.u32(number));
-}
 
 fn module_ids(r: &mut Reader<'_>) -> Vec<ModuleId> {
     (0..r.count())
@@ -47,28 +44,18 @@ impl Records<'_> {
         Some(hd_cache::depfiles_key(self.toolchain, &name))
     }
 
+    fn place(self, key: Hash128) -> CachePlace {
+        CachePlace::new(self.toolchain, key, false)
+    }
+
     /// The rows of the record at `key`; none on a miss.
     fn read(self, key: Option<Hash128>) -> Vec<u8> {
-        let rows = || {
-            let key = key?;
-            let bytes = self.store.get(EntryKind::Depfiles, &key)?;
-            let (h, sections) = hd_cache::decode_entry(&bytes).ok()?;
-            let own = h.key == key && h.toolchain == self.toolchain;
-            (own && h.layout == crate::LAYOUT).then(|| Some(sections.first()?.1.to_vec()))?
-        };
-        rows().unwrap_or_default()
+        key.and_then(|key| self.place(key).read(self.store))
+            .unwrap_or_default()
     }
 
     fn write(self, key: Hash128, rows: &[u8]) {
-        let bytes = hd_cache::encode_entry(
-            EntryKind::Depfiles,
-            crate::LAYOUT,
-            key,
-            self.toolchain,
-            0,
-            &[(0, 0, rows)],
-        );
-        self.store.put(EntryKind::Depfiles, &key, &bytes);
+        self.place(key).write(self.store, rows);
     }
 }
 
@@ -117,22 +104,6 @@ fn write_packages(w: &mut Writer, packages: &[PackageIn<'_>], files: &[Vec<Sourc
     }
 }
 
-/// What the graph says of a module.
-#[derive(Clone, Debug, Default)]
-pub(crate) struct Named {
-    /// The modules its library code uses: its unit edges.
-    pub library: Vec<ModuleId>,
-    /// The modules only its `tests:` block uses, which make no unit edge
-    /// (`module.cycle.test-code`) and widen only the test role's closure.
-    pub tests: Vec<ModuleId>,
-    /// Whether code outside its package may name it, so its documentation
-    /// has a page.
-    pub open: bool,
-    /// The nearest module above it, whose `pub use` lines decide whether it
-    /// is visible (`module.vis.parent`).
-    pub above: Option<ModuleId>,
-}
-
 /// The span of a diagnostic about no file.
 pub(crate) const NOWHERE: Span = Span {
     file: FileId::from_raw(u32::MAX),
@@ -150,6 +121,10 @@ pub(crate) struct Decided {
     pub settings: Hash128,
     /// How a panic frame names each module (`cli.test.report.frame`).
     pub framed: Vec<String>,
+    /// Public modules of the package and dependencies (`Output::doc_pages`).
+    pub doc_pages: Vec<String>,
+    /// Whether any non-std module may declare a host trait.
+    pub any_host_marker: bool,
     /// The REPL inputs among the modules, by number: the module of each, and
     /// whether its session holds `src/lib.hd`.
     pub inputs: Vec<(u32, usize, bool)>,
@@ -161,10 +136,12 @@ pub(crate) struct Opened {
     pub table: ModuleTable,
     /// Per module: the modules it depends on, sorted, itself left out.
     pub deps: Vec<Vec<ModuleId>>,
-    /// Per module, what its text says, and what the graph does. A module that
-    /// the run reads nothing of has the skim of an empty file.
+    /// Per module: the files its `use`s reach, and the modules only its `tests:` block uses.
+    pub uses: Vec<Vec<usize>>,
+    pub test_uses: Vec<Vec<ModuleId>>,
+    /// Per module, what its text says. A module that the run reads nothing of
+    /// has the skim of an empty file.
     pub skims: Vec<TextFacts>,
-    pub named: Vec<Named>,
     /// What is wrong with the modules and the graph.
     pub wrong: DiagBuf,
     pub decided: Decided,
@@ -225,64 +202,6 @@ impl ReplInput<'_> {
             w.u32(*number);
         }
         optional(w, self.text.as_deref());
-    }
-
-    /// What the session keeps of each of the inputs `of`: whether its session
-    /// holds the library, and its providers.
-    /// Cost: one lookup per number, one text per provider.
-    fn held(&self, of: &[u32]) -> Vec<u8> {
-        let mut w = Writer::default();
-        for number in of {
-            let kept = self.session.and_then(|s| s.inputs.get(number));
-            w.u8(u8::from(kept.is_some()));
-            let Some(kept) = kept else { continue };
-            w.u8(u8::from(kept.lib));
-            w.len_of(&kept.providers);
-            for provider in &kept.providers {
-                w.str(provider);
-            }
-        }
-        w.bytes
-    }
-
-    /// The last input below `number` that the session keeps, and whether its
-    /// session holds the library.
-    fn before(&self, number: u32) -> Vec<u8> {
-        let mut w = Writer::default();
-        let last = self
-            .session
-            .and_then(|s| s.inputs.range(..number).next_back());
-        w.u8(u8::from(last.is_some()));
-        if let Some((number, kept)) = last {
-            w.u32(*number);
-            w.u8(u8::from(kept.lib));
-        }
-        w.bytes
-    }
-
-    /// The answer to `what` about the inputs `of`, for which the session keeps
-    /// what each needs.
-    fn answer(&self, what: &str, of: &[u32]) -> Vec<u8> {
-        let mut w = Writer::default();
-        match (what, of) {
-            ("held", _) => return self.held(of),
-            ("before", [number]) => return self.before(*number),
-            ("implements", _) => {
-                let impls = self.session.iter().flat_map(|s| &s.impls);
-                let impls: Vec<u32> = impls.copied().collect();
-                numbers(&mut w, impls.into_iter());
-            }
-            ("needs", _) => {
-                for number in of {
-                    let kept = self.session.and_then(|s| s.inputs.get(number));
-                    let needs = kept.map_or(&[][..], |kept| &kept.deps);
-                    numbers(&mut w, needs.iter().copied());
-                }
-            }
-            // The stage asks for no more of a session.
-            _ => return Vec::new(),
-        }
-        w.bytes
     }
 }
 
@@ -382,6 +301,9 @@ impl<'p> Opening<'_, 'p> {
         let texts = Texts::lazy(&sources, self.sets);
         let files = FileSkims::new(stages, sources.len());
         let front = looping.as_ref().unwrap_or(&files.stages);
+        // What the compiler alone reads of the skims that no record keeps,
+        // which the stage is not given.
+        let mut told: Vec<Option<TextFacts>> = sources.iter().map(|_| None).collect();
         let mut job = parsed_job(&[]);
         let given = loop {
             let step = job_in(front, job, &mut |asked| self.answer(asked, &texts))?;
@@ -393,17 +315,29 @@ impl<'p> Opening<'_, 'p> {
             if wanted.is_empty() || wanted.iter().any(|&m| m >= sources.len()) {
                 return Err(unread("files to parse"));
             }
-            job = parsed_job(&par_files(self.executor, &wanted, |m| {
+            let skims = par_files(self.executor, &wanted, |m| {
                 let (package, path) = &sources[m];
-                match self.sets[usize::from(*package)].precomputed_skim(path) {
-                    Some(known) => Some(known.to_vec()),
-                    None => Some(files.file(m, &texts[m], path).ok()?.skim().to_vec()),
+                if let Some(known) = self.sets[usize::from(*package)].precomputed_skim(path) {
+                    return Some(Cow::Borrowed(known));
                 }
-            }));
+                let file = files.file(m, &texts[m], path).ok()?;
+                Some(Cow::Owned(file.skim().to_vec()))
+            });
+            let parts = wanted.iter().zip(&skims).map(|(&m, skim)| {
+                let (facts, rest) = TextFacts::split(skim.as_ref()?);
+                if self.sets[usize::from(sources[m].0)].identity().is_some() {
+                    return Some((facts, rest));
+                }
+                told[m] = TextFacts::of_parts(facts, rest);
+                Some((&[][..], rest))
+            });
+            job = parsed_job(&parts.collect::<Vec<_>>());
         };
         let mut r = Reader::new(&given);
         r.u8();
-        let read = self.read(&mut r, sources).filter(|_| r.ok() && r.at_end());
+        let read = self
+            .read(&mut r, &sources, told)
+            .filter(|_| r.ok() && r.at_end());
         let read = read.ok_or_else(|| unread("modules"))?;
         let modules = u64::try_from(read.table.modules.len()).unwrap_or(u64::MAX);
         hd_base::work::add(hd_base::work::Counter::DiscoveredFiles, modules);
@@ -431,38 +365,26 @@ impl<'p> Opening<'_, 'p> {
             "text" => (of.parse().ok())
                 .and_then(|m: usize| (m < texts.len()).then(|| texts[m].as_bytes()))
                 .map_or_default(<[u8]>::to_vec),
-            "binds" => {
-                let mut w = Writer::default();
-                let session = self.settings.repl.as_ref().and_then(|repl| repl.session);
-                let inputs = session.and_then(|s| s.names.get(of));
-                numbers(
-                    &mut w,
-                    inputs.map_or(&[][..], Vec::as_slice).iter().copied(),
-                );
-                w.bytes
-            }
-            _ => {
-                let of: Vec<u32> = of.split(' ').filter_map(|n| n.parse().ok()).collect();
-                match &self.settings.repl {
-                    Some(repl) => repl.answer(what, &of),
-                    // No session: nothing is kept of any input.
-                    None => vec![0; of.len()],
-                }
-            }
+            _ => Session::answer(
+                self.settings.repl.as_ref().and_then(|r| r.session),
+                what,
+                of,
+            ),
         }
     }
 
     /// What `Opened.write` of `selfhost/src/graph/open.hd` gave of the modules
-    /// whose files are `sources`.
-    fn read(&self, r: &mut Reader<'_>, sources: Vec<(u16, String)>) -> Option<Opened> {
+    /// whose files are `sources`, and `told` what the stage was not given of
+    /// their skims.
+    fn read(
+        &self,
+        r: &mut Reader<'_>,
+        sources: &[(u16, String)],
+        told: Vec<Option<TextFacts>>,
+    ) -> Option<Opened> {
         let mut found = Opened::default();
         let table = &mut found.table;
         table.packages = self.packages.iter().map(|p| p.name.to_owned()).collect();
-        table.identities = self
-            .packages
-            .iter()
-            .map(|p| p.identity.to_owned())
-            .collect();
         for _ in 0..r.count() {
             table.roots.push(r.str().to_owned());
             found.skimmed.recorded.push(match r.u8() {
@@ -470,39 +392,31 @@ impl<'p> Opening<'_, 'p> {
                 had => Some(had == 2),
             });
         }
-        for (m, (package, _)) in sources.iter().enumerate() {
+        for (m, ((package, _), told)) in sources.iter().zip(told).enumerate() {
             let id = ModuleId::from_raw(crate::u32_of(m));
             table.files.push(r.str().to_owned());
             let path = r.str().to_owned();
-            let role = match r.u8() {
-                0 => Role::Lib,
-                1 => Role::Exe,
-                2 => Role::Test,
-                _ => Role::Task,
-            };
-            let open = r.u8() != 0;
             let unit = UnitId::from_raw(r.u32());
-            let above = Some(r.u32()).filter(|&m| m != u32::MAX);
-            found.named.push(Named {
-                library: module_ids(r),
-                tests: module_ids(r),
-                open,
-                above: above.map(ModuleId::from_raw),
-            });
+            found
+                .uses
+                .push((0..r.count()).map(|_| r.u32() as usize).collect());
+            found.test_uses.push(module_ids(r));
             found.deps.push(module_ids(r));
             found.decided.framed.push(r.str().to_owned());
-            found.skims.push(TextFacts::read(r));
+            let facts = match r.blob() {
+                [] => told,
+                facts => Some(TextFacts::read(facts)?),
+            };
+            found.skims.push(facts.unwrap_or_default());
             table.by_path.entry(path.clone()).or_insert(id);
             table.modules.push(Module {
                 id,
                 file: FileId::from_raw(id.raw()),
                 package: *package,
                 path,
-                role,
                 unit,
             });
         }
-        table.sources = sources;
         for u in 0..r.count() {
             table.units.push(Unit {
                 id: UnitId::from_raw(crate::u32_of(u)),
@@ -520,10 +434,6 @@ impl<'p> Opening<'_, 'p> {
         }
         found.wrong = DiagBuf::read(r);
         for _ in 0..r.count() {
-            let module = r.str().to_owned();
-            (table.outside.entry(module)).or_insert_with(|| r.str().to_owned());
-        }
-        for _ in 0..r.count() {
             table.shown_roots.push(ShownRoot {
                 root: r.str().to_owned(),
                 ident: r.str().to_owned(),
@@ -531,6 +441,8 @@ impl<'p> Opening<'_, 'p> {
             });
         }
         let decided = &mut found.decided;
+        decided.doc_pages = (0..r.count()).map(|_| r.str().to_owned()).collect();
+        decided.any_host_marker = r.u8() != 0;
         decided.package = r.hash();
         decided.settings = r.hash();
         decided.inputs = (0..r.count())
@@ -545,12 +457,16 @@ impl<'p> Opening<'_, 'p> {
     }
 }
 
-/// The job that gives the loop the skims it asked for, of a file whose own
-/// parse reports a stop none. Cost: one allocation of its size, since those of
-/// std are a megabyte.
-fn parsed_job(skims: &[Option<Vec<u8>>]) -> Vec<u8> {
+/// The job that gives the loop the skims it asked for, each in its two parts
+/// ([`TextFacts::split`]), of a file whose own parse reports a stop none. Cost:
+/// one allocation of its size.
+fn parsed_job(skims: &[Option<(&[u8], &[u8])>]) -> Vec<u8> {
     const HEAD: &[u8] = b"graph parsed\n";
-    let size: usize = skims.iter().flatten().map(|skim| 4 + skim.len()).sum();
+    let size: usize = skims
+        .iter()
+        .flatten()
+        .map(|(a, b)| 8 + a.len() + b.len())
+        .sum();
     let mut job = Writer {
         bytes: Vec::with_capacity(HEAD.len() + 4 + skims.len() + size),
     };
@@ -558,8 +474,10 @@ fn parsed_job(skims: &[Option<Vec<u8>>]) -> Vec<u8> {
     job.len_of(skims);
     for skim in skims {
         job.u8(u8::from(skim.is_some()));
-        if let Some(skim) = skim {
-            job.blob(skim);
+        if let Some((facts, rest)) = skim {
+            job.u32(crate::u32_of(4 + facts.len() + rest.len()));
+            job.blob(facts);
+            job.bytes.extend_from_slice(rest);
         }
     }
     job.bytes
@@ -664,15 +582,16 @@ impl Tool<'_> {
     /// What each file says that a tool asks.
     pub(crate) fn flags(&self) -> Result<Vec<SourceFlags>, String> {
         self.answer(b'f', &[], |r, files| {
-            let flags = |r: &mut Reader<'_>| {
-                Some(SourceFlags {
-                    path: files.get(r.u32() as usize)?.path.clone(),
-                    tests_block: r.u8() != 0,
-                    fences: r.u8() != 0,
-                    doc_includes: r.u8() != 0,
+            (0..r.count())
+                .map(|_| {
+                    Some(SourceFlags {
+                        path: files.get(r.u32() as usize)?.path.clone(),
+                        tests_block: r.u8() != 0,
+                        fences: r.u8() != 0,
+                        doc_includes: r.u8() != 0,
+                    })
                 })
-            };
-            (0..r.count()).map(|_| flags(r)).collect()
+                .collect()
         })
     }
 
@@ -680,25 +599,25 @@ impl Tool<'_> {
     /// (`selfhost/src/modules/test_programs.hd`).
     pub(crate) fn test_programs(&self, wanted: &Writer) -> Result<Vec<TestProgram>, String> {
         self.answer(b'e', &wanted.bytes, |r, files| {
-            (0..r.count()).map(|_| test_program(r, files)).collect()
+            let name = |at: u32| Some(files.get(at as usize)?.path.clone());
+            (0..r.count())
+                .map(|_| {
+                    let own = r.u32();
+                    let keep: Vec<u32> = (0..r.count()).map(|_| r.u32()).collect();
+                    let named = r.u8() == 1;
+                    let module = r.str().to_owned();
+                    Some(TestProgram {
+                        file: if own == u32::MAX {
+                            None
+                        } else {
+                            Some(name(own)?)
+                        },
+                        keep: keep.into_iter().map(name).collect::<Option<_>>()?,
+                        module: named.then_some(module),
+                        here: r.u8() == 1,
+                    })
+                })
+                .collect()
         })
     }
-}
-
-fn test_program(r: &mut Reader<'_>, files: &[SourceEntry]) -> Option<TestProgram> {
-    let own = r.u32();
-    let keep: Vec<u32> = (0..r.count()).map(|_| r.u32()).collect();
-    let named = r.u8() == 1;
-    let module = r.str().to_owned();
-    let name = |at: u32| Some(files.get(at as usize)?.path.clone());
-    Some(TestProgram {
-        file: if own == u32::MAX {
-            None
-        } else {
-            Some(name(own)?)
-        },
-        keep: keep.into_iter().map(name).collect::<Option<_>>()?,
-        module: named.then_some(module),
-        here: r.u8() == 1,
-    })
 }

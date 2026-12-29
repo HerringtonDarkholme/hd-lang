@@ -1,7 +1,6 @@
 # Writes what makes the first machine code of the backend's stage
 # (`qbe_stage.hd`): its own module, then what it answers about that module,
-# each after its length in bytes, a little-endian `u32`. Which calls it wrote
-# bodies in place of is left out, as nobody sees a trace of the stage. The engine
+# each after its length in bytes, a little-endian `u32`. The engine
 # (`crates/hd_engine`) has QBE make its code of these, and so needs no other
 # engine to start.
 #
@@ -59,7 +58,7 @@ fn files_of(module: &List[u8]) -> Result[List[u8], string]:
     let mut out: List[u8] = []
     add(&mut out, module)
     add(&mut out, &translation.places())
-    add(&mut out, &translation.answer([0x67])?.words)
+    add(&mut out, &translation.answer([0x67])?)
     # The code section, which has the number 10.
     let at: usize = 8
     while at < module.len():
@@ -93,7 +92,7 @@ fn functions(
         let mut job: List[u8] = [0x66]
         job.extend(u32(first).to_le_bytes())
         job.extend(u32(index - first).to_le_bytes())
-        add(out, &translation.answer(job)?.words)
+        add(out, &translation.answer(job)?)
     .Ok(())
 
 fn add(out: &mut List[u8], part: &List[u8]) -> void:

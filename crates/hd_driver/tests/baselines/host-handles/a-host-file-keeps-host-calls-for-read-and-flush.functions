@@ -226,7 +226,6 @@ rt:cancel_check
 rt:cancel_leave
 rt:panic#0
 rt:panic#1
-rt:release_spilled#0
 rt:panic#2
 rt:frame_ensure#0
 rt:cancel_child
@@ -237,7 +236,6 @@ rt:frame_ensure#1
 rt:drop#0
 rt:new/class-2
 rt:drop#1
-rt:release_spilled#1
 rt:frame#1
 rt:panic#3
 rt:panic#4

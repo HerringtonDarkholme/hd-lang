@@ -126,7 +126,18 @@ impl Place:
     ##
     ## cost: a copy of the few packs of two small builds.
     pub fn std_objects!(&self) -> void $ Env + FsRead + FsWrite:
-        match env("HD_TESTED_STD_OBJECTS"):
+        self.objects_of!("HD_TESTED_STD_OBJECTS")
+
+    ## [`Place.std_objects`] for commands that verify what they build
+    ## (`HD_VERIFY`), whose entries of std are others (`verified_objects` of
+    ## `tests/all/main.rs`).
+    pub fn verified_objects!(&self) -> void $ Env + FsRead + FsWrite:
+        self.objects_of!("HD_TESTED_VERIFIED_OBJECTS")
+
+    # An object store of its own that starts as the one that the variable
+    # `made` names, or empty where no run made that.
+    fn objects_of!(&self, made: string) -> void $ Env + FsRead + FsWrite:
+        match env(made):
             .Some(made) =>
                 create_dir_all!(self.cache).expect("a cache")
                 copy_dir_all!(Path(made), self.cache.join("obj")).expect("std's entries")
@@ -141,9 +152,26 @@ pub fn start(program: string, args: List[string]) -> *mut Command:
 pub fn tested!() -> string $ Env + FsRead:
     named!("HD_TESTED", "target/debug/hd")
 
-## The checkout that holds this package.
-pub fn checkout!() -> Path $ FsRead:
-    canonicalize!(Path("../../../..")).expect("the checkout")
+## `command` with the compiler's programs as a release has them, for a test
+## whose cache has no image of the program `hd` and is not about that one: the
+## command does not compile it, which takes 5 s of processor time. The folder,
+## which `released` of `tests/all/main.rs` makes, lacks the lexer's image alone.
+## Without it the command makes what it needs.
+pub fn released(command: *mut Command) -> *mut Command $ Env:
+    match env("HD_TESTED_RELEASED"):
+        .Some(stages) => command.env("HD_STAGES", stages)
+        .None => command
+
+## Whether [`released`] has a folder to name.
+pub fn has_release() -> bool $ Env:
+    env("HD_TESTED_RELEASED").is_some()
+
+## The checkout that holds this package, or that a copy of it was made from
+## (`tests/all/in_hd.rs`): a test reaches a file outside the package from here, as
+## a path from the package leads elsewhere in a copy.
+pub fn checkout!() -> Path $ Env + FsRead:
+    named := env("HD_TESTED_CHECKOUT").unwrap_or("../../../..")
+    canonicalize!(Path(named)).expect("the checkout")
 
 # What the variable `name` says, or `path` of the checkout that holds this
 # package.
@@ -235,7 +263,7 @@ pub struct Ended:
     pub outlived: bool
 
 ## The version that the command under test prints.
-pub fn version!() -> string $ FsRead:
+pub fn version!() -> string $ Env + FsRead:
     text := read_text!(checkout!().join("Cargo.toml")).expect("Cargo.toml")
     let (_, after) = text.split_once("\nversion = \"").expect("a version")
     let (version, _) = after.split_once("\"").expect("a version")

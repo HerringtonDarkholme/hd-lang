@@ -4,7 +4,7 @@
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $bump (param $items i32) (param $index i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $value.quantity i64) (local $t3 i32) (local $t4 i32) (local $t5 i32)
+  (func $bump (param $items i32) (param $index i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $value.quantity i64) (local $t3 i32)
     ;; 17 |     previous := items[index]
     local.get $index
     local.get $items
@@ -71,23 +71,12 @@
     i32.mul
     i32.add
     local.tee $t3
-    i32.load $heap offset=8
-    local.get $t3
-    i64.load $heap
-    local.get $t3
     i32.load $heap offset=16
     local.get $t3
     i32.load $heap offset=20
-    local.get $t3
-    i32.load $heap offset=12
-    drop
-    local.set $t4
-    local.set $t5
-    drop
-    drop
-    local.get $t5
+    local.set $t3
     call $rt:release_known
-    local.get $t4
+    local.get $t3
     call $rt:release_known
     local.get $items
     i32.load $heap

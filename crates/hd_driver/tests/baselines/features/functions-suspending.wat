@@ -25,7 +25,7 @@
   (import "fixture" "ab_seen" (global $ab_seen (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 28 funcref))
-  (func $construct (param $key.0 i32) (param $key.1 i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $construct (param $key.0 i32) (param $key.1 i32) (result i32) (local $t0 i32)
     ;; 12 |     _ := fetch(key)
     local.get $key.0
     global.get $heap_floor
@@ -34,18 +34,14 @@
       local.get $key.0
       call $retain
     end
-    local.get $key.0
-    local.get $key.1
-    local.set $t0
-    local.set $t1
     call $rt:frame'1
-    local.tee $t2
-    local.get $t1
+    local.tee $t0
+    local.get $key.0
     i32.store $heap offset=24
-    local.get $t2
     local.get $t0
+    local.get $key.1
     i32.store $heap offset=28
-    local.get $t2
+    local.get $t0
     ;; 13 |     key.len()
     local.tee $key.0
     if

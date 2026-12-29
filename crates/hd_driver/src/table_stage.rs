@@ -58,7 +58,7 @@ impl Env<'_> {
             return None;
         }
         let callee = link.callee?;
-        let mut w = Message::new(told);
+        let mut w = Message::answer(told);
         while !r.at_end() {
             w.outline(self.run, callee(r.u32()));
         }

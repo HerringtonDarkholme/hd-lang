@@ -20,7 +20,13 @@ pub(crate) struct Gates {
     pub(crate) checked: bool,
     /// Whether the owned verifier runs.
     pub(crate) verify: bool,
-    /// The key of every output a step makes.
+    /// Whether the steps before the link are Wasmtime's own. Those of a dev
+    /// build are the same for each engine (`selfhost/src/opt/pipeline.hd`).
+    pub(crate) wasmtime_steps: bool,
+    /// The key of every output of the steps before the link. So what a dev
+    /// build for one engine makes serves one for another.
+    pub(crate) steps: Hash128,
+    /// The key of what a build links.
     pub(crate) key: Hash128,
 }
 
@@ -34,17 +40,23 @@ impl Gates {
         let wasmtime = target == EngineTarget::Wasmtime;
         let optimized = level == OptLevel::Optimized;
         let release = profile == BuildProfile::Release;
-        let mut h = StableHasher::new("body-steps");
-        for on in [wasmtime, optimized, release, checked, verify] {
-            h.u8(u8::from(on));
-        }
+        let wasmtime_steps = wasmtime && optimized;
+        let keyed = |engine| {
+            let mut h = StableHasher::new("body-steps");
+            for on in [engine, optimized, release, checked, verify] {
+                h.u8(u8::from(on));
+            }
+            h.finish()
+        };
         Self {
             wasmtime,
+            wasmtime_steps,
             optimized,
             release,
             checked,
             verify,
-            key: h.finish(),
+            steps: keyed(wasmtime_steps),
+            key: keyed(wasmtime),
         }
     }
 }

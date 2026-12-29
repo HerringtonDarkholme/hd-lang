@@ -134,6 +134,15 @@ fn fixtures!(script: Path) -> void $ FsWrite + Process:
     assert_equal((docs.run, docs.packages), ("false", "false"))
     host := change!(script, root, "crates/hd_command/src/main.rs")
     assert_equal((host.run, host.conformance, host.driver_tests), ("true", "false", "false"))
+    # What the host crates are built of, which differs from system to system.
+    for path in [
+        "vendor/qbe/util.c",
+        "crates/hd_native/src/fault.rs",
+        "crates/hd_engine/src/os.rs",
+    ]:
+        assert_equal(change!(script, root, path).run, "true", reason=path)
+    # The compiler's own sources are the same on each system.
+    assert_equal(change!(script, root, "selfhost/src/emit/body.hd").run, "false")
     # The runner of the CLI cases, which the host jobs run too.
     cases := change!(script, root, "tools/src/conformance/cli_run.hd")
     assert_equal((cases.run, cases.conformance, cases.driver_tests), ("true", "false", "false"))

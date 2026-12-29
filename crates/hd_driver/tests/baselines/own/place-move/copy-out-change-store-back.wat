@@ -6,7 +6,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $copy_out (param $xs i32) (param $i i32) (local $t0 i32) (local $t1 i64) (local $t2 i32) (local $t3 i32) (local $t4 i64) (local $t7 i32) (local $t5 i32) (local $t6 i32)
+  (func $copy_out (param $xs i32) (param $i i32) (local $t0 i32) (local $t1 i64) (local $t2 i32) (local $t3 i32) (local $t4 i64) (local $t5 i32)
     ;; 16 |     let mut c = xs[i]
     local.get $i
     local.get $xs
@@ -40,19 +40,10 @@
     i64.const 1
     i64.add
     ;; 18 |     xs[i] = c
-    local.tee $t4
-    local.get $t1
+    local.set $t4
     local.get $t2
-    local.get $t3
-    local.get $t0
-    local.set $t5
-    drop
-    local.set $t6
-    drop
-    drop
-    local.get $t6
     call $retain
-    local.get $t5
+    local.get $t0
     call $retain_known
     local.get $xs
     i32.load $heap
@@ -60,22 +51,11 @@
     i32.const 32
     i32.mul
     i32.add
-    local.tee $t7
-    i64.load $heap offset=8
-    local.get $t7
-    i64.load $heap offset=16
-    local.get $t7
+    local.tee $t5
     i32.load $heap
-    local.get $t7
-    i32.load $heap offset=4
-    local.get $t7
+    local.get $t5
     i32.load $heap offset=24
     local.set $t5
-    drop
-    local.set $t6
-    drop
-    drop
-    local.get $t6
     call $rt:release_ref
     local.get $t5
     call $rt:release_known

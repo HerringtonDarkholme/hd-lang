@@ -9,8 +9,11 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, PoisonError, RwLock, Weak};
 
+use sha2::{Digest as _, Sha256};
+
 use crate::compile::meta::{Extern, Meta};
 use crate::compile::qbe::{FRAMED, INLINED, Loc, NO_LOC, Site};
+use crate::compile::units::Units;
 use crate::compile::{self, Code, Cold, Frame};
 use crate::layout::{Layout, is_beside};
 use crate::os::{Map, page_size};
@@ -240,30 +243,9 @@ impl Header {
 }
 
 impl Module {
-    /// Compiles `wasm`, or loads what the engine's store has of it.
+    /// Compiles `wasm`, but for the functions that the engine's store has.
     pub fn new(engine: &Engine, wasm: impl AsRef<[u8]>) -> Result<Module> {
         let wasm = wasm.as_ref();
-        let Some(store) = &engine.0.config.store else {
-            return Module::compile(engine, wasm);
-        };
-        let mut key = engine.compatibility().to_le_bytes().to_vec();
-        key.extend(hd_base::hash128(wasm).0.to_le_bytes());
-        // SAFETY: the store keeps what it is given (`CacheStore`), and the
-        // key is of this engine's options and of the module.
-        if let Some(image) = store.get(&key)
-            && let Ok(module) = unsafe { Module::deserialize(engine, image) }
-        {
-            return Ok(module);
-        }
-        let module = Module::compile(engine, wasm)?;
-        // One that shares another's memory has its place in this process.
-        if !is_beside(module.0.layout.end) {
-            store.insert(&key, module.serialize()?);
-        }
-        Ok(module)
-    }
-
-    pub(crate) fn compile(engine: &Engine, wasm: &[u8]) -> Result<Module> {
         let rest = without_code(wasm)?;
         let meta = Meta::read(&rest)?;
         // The numbers of a function's type are its hash.
@@ -275,7 +257,13 @@ impl Module {
                 ));
             }
         }
-        let (layout, code) = compile::compile(wasm, &meta, engine.0.config.options)?;
+        let config = &engine.0.config;
+        let store = config.store.as_deref().map(|store| Units {
+            store,
+            engine: engine.compatibility(),
+            module: Sha256::digest(wasm).into(),
+        });
+        let (layout, code) = compile::compile(wasm, &meta, config.options, store.as_ref())?;
         Module::of_code(engine, rest, meta, layout, code)
     }
 

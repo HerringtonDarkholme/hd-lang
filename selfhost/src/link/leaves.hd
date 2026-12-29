@@ -32,13 +32,21 @@ use pkg.wasm_opt.ins.{
 ## Makes each such call what it runs, but in the functions that the workers
 ## keep; gives what stands for the calls there.
 pub fn run(l: &mut Linker) -> Calls:
+    let mut unused: List[bool] = []
+    run_into(l, &mut unused)
+
+## Like [`run`], and marks in `changed` each non-away function whose calls
+## became leaf code.
+pub fn run_into(l: &mut Linker, changed: &mut List[bool]) -> Calls:
     calls := found(l)
     for k in 0..l.m.funcs.len():
         if l.m.is_away(k):
             continue
         jumped := l.m.has_jumps(k)
         match &mut l.m.funcs[k]:
-            .Some(f) => calls.apply(f, jumped)
+            .Some(f) =>
+                if calls.apply(f, jumped) && k < changed.len():
+                    changed[k] = true
             .None => pass
     calls
 

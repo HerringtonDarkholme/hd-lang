@@ -17,6 +17,8 @@ use pkg.graph.given.{
 }
 use pkg.graph.project.{
     ANALYZE,
+    ASKS_ANNOTATE,
+    ASKS_NOTHING,
     BROKEN_USE,
     DERIVES,
     ENTERED,
@@ -61,6 +63,7 @@ use pkg.host_abi.table.{BRIDGES, TABLE}
 use pkg.modules.paths.{Role, root_of}
 use pkg.modules.settings.package_key
 use pkg.modules.table.{Module as Placed, Package as Placing}
+use pkg.resolve.iface.{finish, tagged}
 use pkg.resolve.use_roots.DevDep
 use pkg.types.wire.{Reader, reader}
 
@@ -168,6 +171,8 @@ pub fn begun(bytes: List[u8], at: usize, opened: &Opened) -> (Project, Given)?:
     roots := maybe_texts(&mut r)
     asks := r.u8()
     offset := usize(r.u32())
+    query_file := optional(&mut r)
+    render_tir := texts(&mut r)
     toolchain := r.hash()
     steps := r.hash()
     building := Building { steps, goal: r.str(), contract: opened.known.keys.contract }
@@ -176,8 +181,6 @@ pub fn begun(bytes: List[u8], at: usize, opened: &Opened) -> (Project, Given)?:
         partial: r.u8() != 0,
         set: r.hash(),
     }]
-    # What the run does with each module beside checking it.
-    let mut asked = [for _ in &opened.linked => r.u32()]
     kept := [for _ in 0..r.count() => Kept {
         unit: usize(r.u32()),
         deep: r.hash(),
@@ -199,6 +202,7 @@ pub fn begun(bytes: List[u8], at: usize, opened: &Opened) -> (Project, Given)?:
                 deps: uses.deps,
                 dev: uses.dev,
                 host: owners[p].take(),
+                fetched: records[p].fetched,
             },
         )
     let mut units = [for unit in &opened.graph.units => Unit {
@@ -249,6 +253,10 @@ pub fn begun(bytes: List[u8], at: usize, opened: &Opened) -> (Project, Given)?:
         below := module.path.strip_prefix("${packages[0].root}.").unwrap_or("")
         entered := sessions.contains(&m) || is_entered(module, &goal, skim.facts.tests_block, below)
         prints := known.printed[m]
+        queried := match query_file:
+            .Some(file) if asks == ASKS_ANNOTATE => module.shown.starts_with(file)
+            .Some(file) if asks != ASKS_NOTHING => module.shown == file
+            _ => false
         modules.push(
             Module {
                 path: module.path,
@@ -257,7 +265,8 @@ pub fn begun(bytes: List[u8], at: usize, opened: &Opened) -> (Project, Given)?:
                 package: module.package,
                 unit: links.unit,
                 flags: (
-                    asked[m]
+                    flag(QUERIED, queried)
+                    | flag(PRINTED, renders_module(module.path, &render_tir))
                     | flag(HAS_TESTS, skim.facts.tests_block)
                     | flag(DERIVES, skim.derives)
                     | flag(MARKED, skim.host)
@@ -292,6 +301,8 @@ pub fn begun(bytes: List[u8], at: usize, opened: &Opened) -> (Project, Given)?:
     project.inputs = inputs
     project.asks = asks
     project.offset = offset
+    for (module, file) in &opened.table.outside:
+        _ := project.outside.get_or_insert(module, file)
     for m in 0..project.modules.len():
         if project.asks_of(m).any():
             project.modules[m].flags |= MORE
@@ -319,6 +330,7 @@ pub fn begun(bytes: List[u8], at: usize, opened: &Opened) -> (Project, Given)?:
         fuel,
         hosts: known.keys.entry,
         building,
+        build_id: build_id(opened, toolchain),
         packages: [for (p, package) in table.packages.iter().enumerate() => KeyedPackage {
             # Two packages of one name never share a row
             # (`module.dep.identity`).
@@ -382,3 +394,33 @@ fn keyed(project: &Project, opened: &Opened, m: usize) -> Keyed:
         words: skim.words,
         near: [for d in &links.deps if opened.linked[*d].unit == module.unit => *d],
     }
+
+# The build ID every remote frame carries (`module.remote.handle-call.build`):
+# the toolchain key and the path and source hash of each library and executable
+# module, which every executable of a build holds alike.
+# Cost: O(M log M) in the modules of the run, once per build.
+fn build_id(opened: &Opened, toolchain: Hash128) -> u64:
+    let mut modules: List[(string, Hash128)] = [for (m, module) in opened.table.modules.iter()
+        .enumerate() if module.role == .Lib || module.role == .Exe => (
+        module.path,
+        opened.skims.skim(m).source,
+    )]
+    modules.sort_by(fn(a, b): a._0.cmp(&b._0))
+    let mut h = tagged("remote-build-id")
+    h.hash(toolchain)
+    for (path, source) in &modules:
+        h.raw(&path.to_utf8())
+        h.hash(source)
+    finish(&h).lo
+
+# Whether `patterns` (`Host::render_tir`) matches a body of the module at `path`.
+fn renders_module(path: string, patterns: &List[string]) -> bool:
+    if patterns.is_empty():
+        return false
+    dir := match path.split_once("."):
+        .Some((head, tail)) => "$head/$tail/"
+        .None => "$path/"
+    patterns.any(fn(p):
+        p := p.strip_suffix("*").unwrap_or(*p)
+        dir.starts_with(p) || p.starts_with(dir)
+    )

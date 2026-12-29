@@ -5,14 +5,10 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl Facts.find[i64]" (func $"impl Facts.find[i64]" (param i32) (result i32 i64)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $read'1 (param $t1 i32) (param $other.0 i32) (param $other.1 i32) (result i64) (local $t0 i32) (local $value i64)
-    ;; ...
+  (func $read'1 (param $t0 i32) (param $other.0 i32) (param $other.1 i32) (result i64) (local $value i64)
     ;; 10 |     value := facts.find::[i64]().unwrap()
-    local.get $t0
-    i32.load $heap offset=8
-    local.set $t1
     i32.const 0
-    local.get $t1
+    local.get $t0
     i32.load $heap offset=8
     i32.ge_u
     if
@@ -20,15 +16,15 @@
       unreachable
     end
     i32.const 1
-    local.get $t1
+    local.get $t0
     i32.load $heap
     i32.load $heap
     i64.load $heap
     local.set $value
-    local.set $t1
+    local.set $t0
     block
       block
-        local.get $t1
+        local.get $t0
         i32.eqz
         br_if 0
         br 1
@@ -63,14 +59,10 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl Facts.find[i64]" (func $"impl Facts.find[i64]" (param i32) (result i32 i64)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $read'1 (param $t1 i32) (param $other.0 i32) (param $other.1 i32) (result i64) (local $t0 i32) (local $value i64)
-    ;; ...
+  (func $read'1 (param $t0 i32) (param $other.0 i32) (param $other.1 i32) (result i64) (local $value i64)
     ;; 10 |     value := facts.find::[i64]().unwrap()
-    local.get $t0
-    i32.load $heap offset=8
-    local.set $t1
     i32.const 0
-    local.get $t1
+    local.get $t0
     i32.load $heap offset=8
     i32.ge_u
     if
@@ -78,15 +70,15 @@
       unreachable
     end
     i32.const 1
-    local.get $t1
+    local.get $t0
     i32.load $heap
     i32.load $heap
     i64.load $heap
     local.set $value
-    local.set $t1
+    local.set $t0
     block
       block
-        local.get $t1
+        local.get $t0
         i32.eqz
         br_if 0
         br 1

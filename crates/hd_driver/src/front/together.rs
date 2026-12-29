@@ -4,8 +4,9 @@
 //! verdict is kept under one module's key.
 
 use hd_base::Stage;
+use hd_base::wire::{Reader, Writer};
 
-use crate::{CheckOut, Run, lock};
+use crate::{CheckOut, Run, lock, u32_of};
 
 /// What a check found of a module, in bits
 /// (`selfhost/src/graph/together.hd`).
@@ -21,7 +22,6 @@ impl CheckOut {
     pub(crate) const STARTS: usize = 4;
     pub(crate) const DEBUGS: usize = 6;
     pub(crate) const JOINT: usize = 8;
-    pub(crate) const C_TABLES: usize = 9;
     pub(crate) const BINDINGS: usize = 10;
 
     pub(crate) fn has_errors(&self) -> bool {
@@ -45,6 +45,43 @@ impl Run<'_> {
             CheckOut::JOINT
         };
         (m.parse()).map_or_default(|m| self.check_part(m, section).to_vec())
+    }
+
+    /// The answer to `parts SECTION [root|sound]`: every module with a
+    /// non-empty section `SECTION` matching the optional filter, as `(m, bytes)`.
+    pub(super) fn parts_answer(&self, key: &str) -> Vec<u8> {
+        let mut words = key.split(' ');
+        let Some(section) = words.next().and_then(|s| s.parse::<usize>().ok()) else {
+            return Vec::new();
+        };
+        let filter = words.next();
+        let found: Vec<(usize, &[u8])> = (0..self.check.len())
+            .filter_map(|m| {
+                if matches!(filter, Some("root" | "sound")) && self.table.modules[m].package != 0 {
+                    return None;
+                }
+                if filter == Some("sound") {
+                    let c = self.check[m].get().and_then(Option::as_ref)?;
+                    if c.has_errors() {
+                        return None;
+                    }
+                }
+                let bytes = self.check_part(m, section);
+                let some = match section {
+                    CheckOut::STARTS => bytes.iter().any(|&b| b != 0),
+                    CheckOut::DEBUGS => Reader::new(bytes).count() > 0,
+                    _ => !bytes.is_empty(),
+                };
+                some.then_some((m, bytes))
+            })
+            .collect();
+        let mut w = Writer::default();
+        w.len_of(&found);
+        for (m, bytes) in found {
+            w.u32(u32_of(m));
+            w.blob(bytes);
+        }
+        w.bytes
     }
 
     /// The section `number` of what the run has of module `m`'s check; empty

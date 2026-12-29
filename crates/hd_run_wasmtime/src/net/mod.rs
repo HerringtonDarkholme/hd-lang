@@ -6,7 +6,6 @@
 
 use std::time::Duration;
 
-use hd_host_abi::Wait;
 use wasmtime::{Caller, Val};
 
 use crate::abi::HostMethod;
@@ -46,7 +45,7 @@ pub(crate) fn call(
     }
     // `set_timeout`, the options, `local_address` and `close` never wait: the reply is the
     // call's result.
-    let at_once = method.wait == Wait::Never;
+    let at_once = !method.waits;
     let args = (0..params.len())
         .map(|i| int_arg(params, i))
         .collect::<wasmtime::Result<Vec<_>>>()?;

@@ -10,7 +10,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $"impl[T < Display] List[T].join[i32]" (param $t2 i32) (param $t6 i32) (param $t5 i32) (result i32 i32) (local $t1 i32) (local $t0 i32) (local $t3 i32) (local $t4 i32) (local $t7 i32) (local $t8 i32)
+  (func $"impl[T < Display] List[T].join[i32]" (param $t2 i32) (param $t6 i32) (param $t5 i32) (result i32 i32) (local $t1 i32) (local $t0 i32) (local $t3 i32) (local $t4 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -111,14 +111,10 @@
         end
         i32.const 0
         local.set $t1
-        local.get $t4
         local.get $t0
         i32.const 8
         i32.add
-        local.set $t7
-        local.set $t8
-        local.get $t7
-        local.get $t8
+        local.get $t4
         i32.load $heap
         i64.extend_i32_s
         call $"impl TextSink for TextBuffer.append_signed"

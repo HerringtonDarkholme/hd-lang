@@ -141,7 +141,7 @@ pub struct Lent:
 pub struct Linked:
     pub decisions: Decisions
     pub rows: List[u32] = []
-    ## Per instance, what its accesses reach.
+    ## Per instance, what its accesses and its loans reach.
     pub lent: List[List[Lent]] = []
     ## The top-level bindings that some body writes; and those that need an
     ## address, each with its type, by instance.
@@ -273,15 +273,23 @@ pub fn link_loans(
             lent[usize(ids[row])] = reached(&decisions, &*instances[row].found, &wide[row].dyns)
     Linked { decisions, rows: ids, lent, written, addressed }
 
+# What the accesses and the loans of `found` reach of the types that `d` lends.
+# The emitter asks about no other, and an instance's unit is made from these
+# (`pkg.mono.unit_facts`).
 fn reached(d: &Decisions, found: &Found, dyns: &List[(u32, u32)]) -> List[Lent]:
     let mut out: List[Lent] = []
     let mut seen: Set[(u32, bool)] = Set::new()
-    for a in &found.accesses:
-        for (_, ty) in &a.crossed.steps:
-            match d.lent.get(&ty).copied():
-                .Some(exclusive) if seen.insert((ty, false)) =>
-                    out.push(Lent { ty, exclusive, dynamic: false })
-                _ => pass
+    # A loan's place is an access of its own, but not what its value points to.
+    let mut types = [for a in &found.accesses for (_, ty) in &a.crossed.steps => ty]
+    for l in &found.loans:
+        match l.whole:
+            .Some(.Of(ty)) => types.push(ty)
+            _ => pass
+    for ty in types:
+        match d.lent.get(&ty).copied():
+            .Some(exclusive) if seen.insert((ty, false)) =>
+                out.push(Lent { ty, exclusive, dynamic: false })
+            _ => pass
     for (trait_, ty) in dyns:
         let any: bool? = .None
         match d.dyn_types.get(&trait_):
@@ -584,6 +592,19 @@ tests:
         cell := c.types.cell
         lent := Lent { ty: cell, exclusive: false, dynamic: false }
         assert_equal(c.linked().lent, [[lent], [lent], []])
+
+    it("an instance is told the type of a pointer that it lends whole"):
+        let mut c = case()
+        let mut d = draft()
+        p := d.param(c.types.cell_ptr)
+        v := d.b.get(p, READ_COPY, c.types.cell_ptr, 1)
+        l := begin(&mut d, v, 0)
+        _ := d.call(1, [], NOTHING)
+        close(&mut d, l, NONE)
+        c.add(d.body(), {})
+        c.add(touching(&c.types, true), {})
+        lent := Lent { ty: c.types.cell, exclusive: false, dynamic: false }
+        assert_equal(c.linked().lent, [[lent], [lent]])
 
     it("shared vtables are visited once"):
         fn work(n: usize) -> usize:

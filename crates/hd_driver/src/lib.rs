@@ -35,7 +35,7 @@ use hd_base::{
     DefId, FileId, Hash128, ModuleId, NotImplemented, PathId, Span, StageResult, UnitId,
 };
 use hd_cache::{CacheStore, EntryKind, toolchain_key};
-use hd_project::{MemorySources, ModuleTable, PackageIn, Scope, SourceSet};
+use hd_project::{MemorySources, ModuleTable, Overlay, PackageIn, Scope, SourceSet};
 #[cfg(feature = "fixtures")]
 pub use layouts::{FieldLayout, Niche, Place, TypeLayout};
 use modules::NOWHERE;
@@ -54,26 +54,23 @@ mod entries;
 pub use entries::CaseNeed;
 mod front;
 use body_facts::BodyFacts;
-use front::{HeldIface, Unplaced, body_index, item_section, split_sections};
+use front::{HeldIface, Unplaced, body_index};
 mod host_declarations;
 pub mod ide;
 pub mod iface;
 #[cfg(feature = "fixtures")]
 mod layouts;
 mod link;
-mod lints;
 mod modules;
 mod opt;
 mod opt_answers;
 pub mod opt_stage;
 mod own;
-mod own_answers;
 pub use own::copy_report_label;
 pub mod paths;
 use own::kept::KeptBody;
 mod positions;
 mod recollect;
-mod remote;
 mod report;
 mod rows;
 pub mod sched;
@@ -120,32 +117,25 @@ pub const ENTRY_PATH: &str = "rt/entry/mod.hd";
 /// key of an entry row. It is compiler-supplied, like `std.core`.
 pub const RT_SOURCE: &str = include_str!("rt_entry.hd");
 
-/// A source set with the virtual [`ENTRY_PATH`] added when it is missing: a
-/// run whose root package is std itself.
-fn with_entry(sources: &dyn SourceSet) -> MemorySources {
-    let mut s = MemorySources::default();
-    for e in sources.list() {
-        if let Some(b) = sources.read(&e.path) {
-            s.insert(&e.path, &String::from_utf8_lossy(&b));
-        }
-    }
-    if sources.read(ENTRY_PATH).is_none() {
-        s.insert(ENTRY_PATH, RT_SOURCE);
-    }
-    s
+/// `sources` with the virtual [`ENTRY_PATH`] added when it is missing: a
+/// run whose root package is std itself. The set keeps its name and the facts
+/// that it holds of its files, so the run parses only the files that changed.
+///
+/// cost: one lookup, and one stamp of [`RT_SOURCE`] when it is missing.
+fn with_entry(sources: &dyn SourceSet) -> Overlay<'_> {
+    let missing = sources.read(ENTRY_PATH).is_none();
+    Overlay::new(sources, missing.then_some((ENTRY_PATH, RT_SOURCE)))
 }
 
-/// The hash of a source set's paths and texts (the std part of the
-/// toolchain key, `crates/hd_cache/DESIGN.md` §5.3).
+/// The hash of a source set's paths and stamps, which are its texts' hashes
+/// (the std part of the toolchain key, `crates/hd_cache/DESIGN.md` §5.3).
+/// cost: one listing. It reads no text.
 fn sources_hash(sources: &dyn SourceSet, leaf: Option<&str>) -> Hash128 {
     let mut h = hd_base::StableHasher::new("std-sources");
     for e in sources.list() {
-        if leaf == Some(e.path.as_str()) {
-            continue;
-        }
-        h.str(&e.path);
-        if let Some(b) = sources.read(&e.path) {
-            h.bytes(&b);
+        if leaf != Some(e.path.as_str()) {
+            h.str(&e.path);
+            h.hash(e.stamp);
         }
     }
     h.finish()
@@ -185,7 +175,6 @@ pub fn compiler() -> String {
         None => COMPILER.to_owned(),
     }
 }
-const ROLE: &str = "lib";
 const LAYOUT: u16 = hd_cache::LAYOUT_VERSION;
 
 /// The caller's clock, for stage times only (never in an output).
@@ -554,7 +543,7 @@ pub struct Output {
     pub modules: Vec<String>,
     /// Per file, its module's `check` entry, which [`Output::positions`]
     /// reads.
-    checks: Vec<Option<Arc<[u8]>>>,
+    checks: Vec<Option<Entry>>,
     /// Per file, the line of each of its code lines, from its skim, which the
     /// places in a `check` entry count from.
     code_lines: Vec<Arc<[u8]>>,
@@ -674,8 +663,7 @@ impl Output {
     #[must_use]
     pub fn bodies(&self, m: usize) -> Vec<(String, &[u8])> {
         let check = self.checks.get(m).and_then(Option::as_ref);
-        let sections = check.and_then(|check| split_sections(check));
-        match sections.as_deref() {
+        match check.map(|check| &check[..]) {
             Some([_, _, _, bodies, _, _, _, frames, ..]) => {
                 checked::bodies((bodies, frames), self.profile)
             }
@@ -691,20 +679,14 @@ impl Output {
     }
 }
 
-/// A module's file, and what its uses name.
-struct SkimOut {
-    file: skims::TextFacts,
-    names: modules::Named,
-}
-
 /// A module's `check` entry, or its row, as the run holds it.
 struct CheckOut {
-    /// The entry ([`split_sections`]). Absent when a row suffices for every
-    /// remaining reader.
-    entry: Option<Arc<[u8]>>,
     /// The sections of the entry or of the row, which has some of them empty
-    /// (`selfhost/src/check/kept.hd`).
-    sections: Vec<CacheSection>,
+    /// (`selfhost/src/check/kept.hd`). One from the store is in the store's own
+    /// allocation, so a run copies nothing of the modules of std.
+    sections: Entry,
+    /// Whether they are the entry's. A row suffices for a check's readers.
+    whole: bool,
     /// What the run asks of it at once, in bits ([`is`]).
     found: u8,
 }
@@ -712,8 +694,6 @@ struct CheckOut {
 /// The program as `Collect` decoded it.
 struct ProgramTables {
     items: ProgramItems,
-    /// The build ID (`Env::build_id`), made once per build.
-    build_id: OnceLock<u64>,
     bodies: Bodies,
     /// The template of each trait that has one, the first in item order.
     templates: OnceLock<HashMap<DefId, DefId>>,
@@ -754,20 +734,26 @@ struct ProgramItems {
 
 struct Section {
     at: CacheSection,
+    /// The path node of a module that it declares: of its one, or of the first of
+    /// its unit's.
+    module: PathId,
     /// The documentation of an interface.
     docs: Option<CacheSection>,
-    /// The checked module whose `check` entry it is in, when the entry waits
-    /// until something asks for it ([`Run::reads_on_first_use`]).
-    waits: Option<usize>,
+    /// The checked module whose `check` entry it is in, and the entry's bodies,
+    /// when these wait until something asks for one ([`Run::reads_on_first_use`]).
+    waits: Waits,
     items: OnceLock<(Items, HashMap<DefId, u32>)>,
     /// The bodies of an entry that waits. [`Bodies`] has the others.
     bodies: OnceLock<HashMap<Hash128, LazyBody>>,
 }
 
+type Waits = Option<(usize, CacheSection)>;
+
 impl Section {
-    fn new(at: CacheSection, docs: Option<CacheSection>, waits: Option<usize>) -> Self {
+    fn new(at: CacheSection, module: PathId, docs: Option<CacheSection>, waits: Waits) -> Self {
         Self {
             at,
+            module,
             docs,
             waits,
             items: OnceLock::new(),
@@ -776,17 +762,18 @@ impl Section {
     }
 }
 
-/// The bodies of the `check` entry `entry` of module `m`, by path hash.
+/// The bodies of module `m`, by path hash, of which `section` is that of its
+/// `check` entry.
 fn indexed(
     m: usize,
-    entry: &Arc<[u8]>,
+    section: &CacheSection,
     profile: BuildProfile,
 ) -> Option<impl Iterator<Item = (Hash128, LazyBody)>> {
-    let entry = Arc::clone(entry);
+    let bytes = Arc::clone(&section.bytes);
     Some(
-        (body_index(&entry, profile)?.into_iter()).map(move |(item, at)| {
+        (body_index(section, profile)?.into_iter()).map(move |(item, at)| {
             let lazy = LazyBody {
-                wire: Some((m, Arc::clone(&entry), at)),
+                wire: Some((m, Arc::clone(&bytes), at)),
                 step: None,
                 forms: OnceLock::new(),
             };
@@ -874,36 +861,35 @@ impl ProgramItems {
         (self.section(number)).is_some_and(|section| section.last() == Some(&1))
     }
 
-    /// The sections that no entry waits in, each with its number and the declarations that it
-    /// gives the program: an interface gives none of a module whose own is
-    /// among them.
-    fn listed(&self) -> impl Iterator<Item = (u32, &Section, impl Iterator<Item = &Row>)> {
-        (0..)
-            .zip(&self.sections)
-            .filter(|(_, s)| s.waits.is_none())
-            .map(move |(n, section)| {
-                let rows = self.read(section).0.rows().iter().filter(move |row| {
-                    let own = self.module_section(row.def);
-                    own == Some(n)
-                        || own.is_none_or(|own| self.sections[own as usize].waits.is_some())
-                });
-                (n, section, rows)
-            })
+    /// The sections that no entry waits in, each with its number.
+    fn listed(&self) -> impl Iterator<Item = (u32, &Section)> {
+        (0..).zip(&self.sections).filter(|(_, s)| s.waits.is_none())
+    }
+
+    /// The declarations that section `n` gives the program: an interface gives
+    /// none of a module whose own section is among those listed.
+    fn given<'s>(&'s self, n: u32, section: &'s Section) -> impl Iterator<Item = &'s Row> {
+        self.read(section).0.rows().iter().filter(move |row| {
+            let own = self.module_section(row.def);
+            own == Some(n) || own.is_none_or(|own| self.sections[own as usize].waits.is_some())
+        })
     }
 
     /// The declarations this program holds, each once.
     fn rows(&self) -> impl Iterator<Item = &Row> {
-        self.listed().flat_map(|(.., rows)| rows)
+        self.listed()
+            .flat_map(|(n, section)| self.given(n, section))
     }
 
     /// The sections of a declaration that this program holds and `ours` takes,
     /// each with whether it is a checked module's. Each is a unit's or a
-    /// module's, so its declarations are taken or left together.
+    /// module's, so its declarations are taken or left together, by its module:
+    /// a section that is left is not read, such as each of std.
     fn declaring(&self, ours: impl Fn(DefId) -> bool) -> Vec<(bool, &[u8])> {
         (self.listed())
-            .filter_map(|(_, section, mut rows)| {
-                (rows.any(|row| ours(row.def))).then_some((section.docs.is_none(), &*section.at))
-            })
+            .filter(|(_, section)| ours(DefId::from_raw(section.module.raw())))
+            .filter(|&(n, section)| self.given(n, section).next().is_some())
+            .map(|(_, section)| (section.docs.is_none(), &*section.at))
             .collect()
     }
 
@@ -920,9 +906,9 @@ impl ProgramItems {
     /// The body with the path hash `hash` of `def`, in an entry that waits.
     fn waiting_body(&self, hash: Hash128, def: DefId) -> Option<&LazyBody> {
         let section = &self.sections[self.module_section(def)? as usize];
-        let m = section.waits?;
+        let (m, bodies) = section.waits.as_ref()?;
         let read = || {
-            let bodies = indexed(m, &section.at.bytes, self.build_profile);
+            let bodies = indexed(*m, bodies, self.build_profile);
             bodies.map_or_default(Iterator::collect)
         };
         section.bodies.get_or_init(read).get(&hash)
@@ -1038,7 +1024,6 @@ impl LazyBody {
 struct InitRun {
     module: String,
     start: u32,
-    end: u32,
     insts: std::ops::Range<u32>,
 }
 
@@ -1068,8 +1053,8 @@ impl Drop for Owed<'_> {
 }
 
 struct Run<'a> {
-    /// What the linter found, of a run that asks ([`Packages::lints`]).
-    lints: Option<lints::Lints>,
+    /// Whether the linter runs on the root package's modules ([`Packages::lints`]).
+    lints: bool,
     host: &'a Host<'a>,
     package: String,
     /// Whether the root package is a single-file program
@@ -1126,7 +1111,10 @@ struct Run<'a> {
     /// The records of the skims, which the run writes when it ends.
     skimmed: modules::Skimmed,
     /// One completed skim per module.
-    skim: Vec<SkimOut>,
+    skim: Vec<skims::TextFacts>,
+    /// Per module: the files its `use`s reach, and the modules only its `tests:` block uses.
+    uses: Vec<Vec<usize>>,
+    test_uses: Vec<Vec<ModuleId>>,
     /// Whether each file parses, once known.
     clean: Vec<OnceLock<bool>>,
     /// Per module: the modules it depends on, sorted, itself left out.
@@ -1206,8 +1194,6 @@ struct RunCaches {
     /// The roots only the entry calls (`Env::entry_root`): `main`, or the
     /// test cases. Collection sets them before it asks for a body.
     entry_roots: OnceLock<hd_base::HashSet<DefId>>,
-    /// What the store calls each instance ([`own::names`]).
-    instance_names: Mutex<own::names::NameMap>,
     program: OnceLock<Box<ProgramTables>>,
     collect: OnceLock<Box<CollectOut>>,
     fixture_notes: OnceLock<Vec<String>>,
@@ -1240,8 +1226,13 @@ struct RunCaches {
     /// did.
     index_job: IndexJob,
     diags: Mutex<DiagBuf>,
+    /// What the linter found, placed in source table order.
+    analysis_diags: Mutex<DiagBuf>,
     /// What the jobs found and no job placed yet.
     unplaced: Mutex<Unplaced>,
+    any_debugs: std::sync::atomic::AtomicBool,
+    any_entries: std::sync::atomic::AtomicBool,
+    any_cases: std::sync::atomic::AtomicBool,
     source_error_reported: OnceLock<()>,
     counters: Mutex<Box<Counters>>,
     tir_text: Mutex<std::collections::BTreeMap<String, String>>,
@@ -1536,6 +1527,27 @@ pub struct CacheSection {
     range: std::ops::Range<usize>,
 }
 
+impl CacheSection {
+    fn whole(bytes: Arc<[u8]>) -> CacheSection {
+        let range = 0..bytes.len();
+        CacheSection { bytes, range }
+    }
+
+    /// The `part` of `bytes` that a reader of these gave.
+    fn part(bytes: &Arc<[u8]>, part: &[u8]) -> Option<CacheSection> {
+        let start = part.as_ptr().addr().checked_sub(bytes.as_ptr().addr())?;
+        let range = start..start.checked_add(part.len())?;
+        bytes.get(range.clone())?;
+        Some(CacheSection {
+            bytes: Arc::clone(bytes),
+            range,
+        })
+    }
+}
+
+/// The sections of a module's `check` entry.
+pub(crate) type Entry = Arc<[CacheSection]>;
+
 impl std::ops::Deref for CacheSection {
     type Target = [u8];
 
@@ -1574,17 +1586,8 @@ fn cache_sections(
     if header.key != key || header.toolchain != toolchain || header.layout != LAYOUT {
         return None;
     }
-    sections
-        .into_iter()
-        .map(|(_, payload)| {
-            let start = payload.as_ptr().addr().checked_sub(bytes.as_ptr().addr())?;
-            let end = start.checked_add(payload.len())?;
-            bytes.get(start..end)?;
-            Some(CacheSection {
-                bytes: Arc::clone(bytes),
-                range: start..end,
-            })
-        })
+    (sections.into_iter())
+        .map(|(_, payload)| CacheSection::part(bytes, payload))
         .collect()
 }
 
@@ -1887,8 +1890,9 @@ fn run_setup<'r>(
     let modules::Opened {
         table,
         deps,
+        uses,
+        test_uses,
         skims,
-        named,
         wrong,
         decided,
         skimmed,
@@ -1908,18 +1912,7 @@ fn run_setup<'r>(
         .modules
         .iter()
         .enumerate()
-        .map(|(i, module)| {
-            let mut segments = module.path.split('.');
-            let mut node = paths.intern(
-                PathId::NONE,
-                PathKind::Package,
-                segments.next().unwrap_or(""),
-            );
-            for segment in segments {
-                node = paths.intern(node, PathKind::Module, segment);
-            }
-            (node, ModuleId::from_raw(u32_of(i)))
-        })
+        .map(|(i, module)| (paths.module(&module.path), ModuleId::from_raw(u32_of(i))))
         .collect();
     let rows = rows::Rows::new(host.store, &table);
     // A `Run` holds about 3 KiB inline and its caches about 3 KiB more,
@@ -1928,7 +1921,7 @@ fn run_setup<'r>(
     let caches = hd_base::stack::on_heap(RunCaches::default);
     let run = hd_base::stack::on_heap(|| Run {
         caches,
-        lints: packages.lints.then(|| lints::Lints::new(n)),
+        lints: packages.lints,
         host,
         package: package.to_owned(),
         single_file: packages.single_file,
@@ -1962,11 +1955,9 @@ fn run_setup<'r>(
         skimmed,
         rows,
         source_sets,
-        skim: skims
-            .into_iter()
-            .zip(named)
-            .map(|(file, names)| SkimOut { file, names })
-            .collect(),
+        skim: skims,
+        uses,
+        test_uses,
         clean: (0..n).map(|_| OnceLock::new()).collect(),
         looping: front::graph::Loop {
             keeps: packages.doc_scopes,
@@ -2062,6 +2053,13 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
     counters.sort();
     counters.trace();
     let editor = run.editor();
+    // What fails here reports too, so the diagnostics are taken after it.
+    let scopes = if packages.doc_scopes {
+        run.doc_scopes()
+    } else {
+        Vec::new()
+    };
+    let plan = run.test_plan();
     let diags = std::mem::take(&mut *lock(&run.diags));
     let (wasm, chunks) = if diags.has_errors() {
         (None, Vec::new())
@@ -2075,12 +2073,6 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
         .iter()
         .filter_map(|f| Some((f.path.clone(), run.held(f.id)?.sections[0].clone())))
         .collect();
-    let scopes = if packages.doc_scopes {
-        run.doc_scopes()
-    } else {
-        Vec::new()
-    };
-    let plan = run.test_plan();
     // Each body by its stable item path, with its case's name: what a panic
     // frame in the body names.
     let test_bodies = (plan.iter())
@@ -2090,24 +2082,11 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
             (names.path(item), p.case.name.clone())
         })
         .collect();
-    // Each module's uses, and the module above each used one, whose
-    // `pub use` lines decide whether it is visible.
-    let uses = run
-        .skim
-        .iter()
-        .map(|s| {
-            (s.names.library.iter().chain(&s.names.tests))
-                .flat_map(|m| [Some(*m), run.skim[m.idx()].names.above])
-                .flatten()
-                .map(|m| run.table.modules[m.idx()].file.idx())
-                .collect()
-        })
-        .collect();
     let mut output = Output {
         analysis_diags: if diags.has_errors() {
             DiagBuf::default()
         } else {
-            run.lint_findings()
+            std::mem::take(&mut *lock(&run.analysis_diags))
         },
         ungranted,
         case_needs,
@@ -2120,8 +2099,8 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
         reports: Vec::new(),
         files: run.table.files.clone(),
         texts: run.texts.detach(),
-        uses,
-        source_hashes: run.skim.iter().map(|s| Some(s.file.source_hash)).collect(),
+        uses: std::mem::take(&mut run.uses),
+        source_hashes: run.skim.iter().map(|s| Some(s.source_hash)).collect(),
         modules: run.table.modules.iter().map(|m| m.path.clone()).collect(),
         checks: run
             .check
@@ -2129,11 +2108,12 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
             .map(|c| {
                 c.get()
                     .and_then(Option::as_ref)
-                    .and_then(|c| c.entry.clone())
+                    .filter(|c| c.whole)
+                    .map(|c| Arc::clone(&c.sections))
             })
             .collect(),
         code_lines: (run.skim.iter())
-            .map(|s| Arc::clone(&s.file.code_line_numbers))
+            .map(|s| Arc::clone(&s.code_line_numbers))
             .collect(),
         profile: run.build_profile,
         printed: std::mem::take(&mut run.decided.framed),
@@ -2142,11 +2122,7 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
         counters,
         ifaces,
         doc_pages: if packages.doc_scopes {
-            (run.table.modules.iter())
-                .filter(|m| m.package == 0 || run.table.packages[usize::from(m.package)] != "std")
-                .filter(|m| run.skim_of(m.id.idx()).names.open)
-                .map(|m| m.path.clone())
-                .collect()
+            std::mem::take(&mut run.decided.doc_pages)
         } else {
             Vec::new()
         },
@@ -2286,19 +2262,6 @@ impl Run<'_> {
                     Some(prefix) => path.starts_with(prefix),
                     None => *p == path,
                 })
-    }
-
-    /// Whether the output renders a body of module `m`. An item's path is its
-    /// module's, with `/` after the package, then `/` and the item.
-    fn renders_module(&self, m: usize) -> bool {
-        if !tir_view::PRINTS || self.host.render_tir.is_empty() {
-            return false;
-        }
-        let dir = format!("{}/", self.table.modules[m].path.replacen('.', "/", 1));
-        self.host.render_tir.iter().any(|p| {
-            let p = p.strip_suffix('*').unwrap_or(p);
-            dir.starts_with(p) || p.starts_with(&dir)
-        })
     }
 
     /// Whether `def` is declared in a std module, whose declarations the
@@ -2529,21 +2492,21 @@ impl Run<'_> {
                 return None;
             }
             // A build takes no rows, so each checked module has its entry.
-            let entry = c.entry.as_ref()?;
-            let at = CacheSection {
-                bytes: Arc::clone(entry),
-                range: item_section(entry)?,
+            let [_, _, at, given, ..] = c.sections.get(..).filter(|_| c.whole)? else {
+                return None;
             };
-            let waits = self.reads_on_first_use(m).then_some(m);
-            let node = std::iter::once(self.module_node(m));
-            let number = items.add(Section::new(at, None, waits), node);
+            let waits = (self.reads_on_first_use(m)).then(|| (m, given.clone()));
+            let first_use = waits.is_some();
+            let node = self.module_node(m);
+            let section = Section::new(at.clone(), node, None, waits);
+            let number = items.add(section, std::iter::once(node));
             items.checked.insert(m, number);
-            if waits.is_some() {
+            if first_use {
                 continue;
             }
             // An earlier REPL input's bodies yield to this build's.
             let kept = self.is_kept(m);
-            for (item, lazy) in indexed(m, entry, self.build_profile)? {
+            for (item, lazy) in indexed(m, given, self.build_profile)? {
                 if kept {
                     bodies.entry(item).or_insert(lazy);
                 } else {
@@ -2564,7 +2527,10 @@ impl Run<'_> {
                     return None;
                 };
                 let nodes = unit.modules.iter().map(|m| self.module_node(m.idx()));
-                let section = Section::new(at.clone(), Some(docs.clone()), None);
+                let Some(module) = nodes.clone().next() else {
+                    continue;
+                };
+                let section = Section::new(at.clone(), module, Some(docs.clone()), None);
                 let number = items.add(section, nodes);
                 items.interfaces.insert(u, number);
             }
@@ -2596,7 +2562,6 @@ impl Run<'_> {
             .collect();
         let _ = self.program.set(Box::new(ProgramTables {
             items,
-            build_id: OnceLock::new(),
             bodies: Bodies {
                 all: bodies,
                 bad: std::sync::atomic::AtomicBool::new(false),
@@ -2613,13 +2578,7 @@ impl Run<'_> {
 
     /// The path node of module `m`.
     fn module_node(&self, m: usize) -> PathId {
-        let mut segments = self.table.modules[m].path.split('.');
-        let package = segments.next().unwrap_or("");
-        let mut node = self.paths.intern(PathId::NONE, PathKind::Package, package);
-        for segment in segments {
-            node = self.paths.intern(node, PathKind::Module, segment);
-        }
-        node
+        self.paths.module(&self.table.modules[m].path)
     }
 
     /// Whether module `m`'s entry waits until something asks for it. A root module
@@ -3036,30 +2995,6 @@ impl Run<'_> {
             )),
         );
         false
-    }
-
-    /// The `check` role of module `m`: a test run, and `hd check --tests`,
-    /// check the package's modules with their `tests:` blocks, into
-    /// separate entries when a block is present.
-    fn role(&self, m: usize) -> &'static str {
-        if matches!(self.goal, Goal::Tests { .. } | Goal::CheckTests)
-            && self.table.modules[m].package == 0
-        {
-            "test"
-        } else {
-            ROLE
-        }
-    }
-
-    /// The modules whose initialization a test run of module `m` starts from
-    /// too, those that its `tests:` block uses (`module.init.tests`).
-    fn tests_use(&self, m: usize) -> Vec<usize> {
-        if !matches!(self.goal, Goal::Tests { .. }) || self.role(m) != "test" {
-            return Vec::new();
-        }
-        (self.skim_of(m).names.tests.iter())
-            .map(|t| t.idx())
-            .collect()
     }
 
     /// The body that runs each of a cycle's `runs`: its module's whole init

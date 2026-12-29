@@ -12,7 +12,7 @@ use std.time.minutes
 
 let JOBS: List[string] = ["1", "2", "4", "8"]
 
-fn sample!(path: string) -> string $ FsRead:
+fn sample!(path: string) -> string $ Env + FsRead:
     read_text!(checkout!().join("crates/hd_command/tests/cases/samples/$path")).expect(path)
 
 # `count` bindings, each written and read by a function of its own, which pushes to

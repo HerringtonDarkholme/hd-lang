@@ -320,10 +320,7 @@
     ;; 16 |     work := fn() -> i32: callback() + leaf(callback)
     local.get $env
     i32.load $heap offset=4
-    local.tee $env
-    i32.const 0
-    drop
-    drop
+    local.set $env
     i32.const 7
     local.get $env
     call $leaf
@@ -339,10 +336,6 @@
   )
   (func $outer'2 (param $callback i32) (result i32)
     ;; 21 |     callback() + middle(callback)
-    local.get $callback
-    i32.const 0
-    drop
-    drop
     i32.const 7
     local.get $callback
     call $middle'2

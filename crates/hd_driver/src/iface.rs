@@ -112,9 +112,13 @@ impl Items {
             }
             r.u32();
         }
-        // Whether a goal may need an implementation that no name of it leads to.
-        r.u8();
-        if !r.ok() {
+        // Where each part lies, which only the stage looks up.
+        // Where each part lies, which only the stage looks up; where that starts,
+        // which a section cut short does not say; and whether a goal may need an
+        // implementation that no name of it leads to.
+        let places = r.pos();
+        let (_, end) = r.rest().split_last_chunk::<5>()?;
+        if !r.ok() || Reader::new(end).u32() != crate::u32_of(places) {
             return None;
         }
         Some(Items {

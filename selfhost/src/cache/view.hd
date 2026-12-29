@@ -334,16 +334,29 @@ impl Reader:
     ## The place of `key` and its pack, open. The caller gives the pack back
     ## to the window. A merge removes a pack after the index stopped naming
     ## it, so a pack that is gone means that the view is old: it is read
-    ## again, once for each pack that a shard names.
+    ## again, once for each pack that a shard names, unless another task did so
+    ## since this one looked: then the place is of the view before.
     pub fn open!(*mut self, key: Key) -> (Location, *mut Shared, Entry?)? $ FsRead:
         while true:
+            # Before the look, during which another task may read the shard again.
+            seen := self.known(key.shard())
             place := self.locate!(key)?
             match self.window.get!(self.places.pack(place.pack)):
                 .Ok((file, entry)) => return .Some((place, file, entry))
-                .Err(e) if e.gone() && self.lost.insert((key.shard(), place.pack)) =>
+                .Err(e) if e.gone() =>
+                    if !same_view(seen, self.known(key.shard())):
+                        continue
+                    if !self.lost.insert((key.shard(), place.pack)):
+                        return .None
                     self.forget!(key.shard())
                 .Err(_) => return .None
         .None
+
+fn same_view(a: (*mut View)?, b: (*mut View)?) -> bool:
+    match (a, b):
+        (.Some(a), .Some(b)) => a is b
+        (.None, .None) => true
+        _ => false
 
 fn place_of(change: Change?) -> Location?:
     match change:

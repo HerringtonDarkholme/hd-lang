@@ -4,6 +4,7 @@
 ## journal's row number and a wake's poll count need 64.
 ##
 ## Cost: one pass; a read copies what it gives, sixteen bytes at a time.
+use pkg.hash.le.{u32_at, u64_at}
 use pkg.hash.xxh3.Hash128
 use pkg.types.bytes_out.byte_slice
 
@@ -139,8 +140,8 @@ impl Reader:
         .Some(u32_at(&self.bytes, at))
 
     pub fn u64(&mut self) -> u64?:
-        lo := u64(self.u32()?)
-        .Some(lo | (u64(self.u32()?) << 32))
+        at := self.pass_over(8)?
+        .Some(u64_at(&self.bytes, at))
 
     pub fn hash(&mut self) -> Hash128?:
         lo := self.u64()?
@@ -193,15 +194,6 @@ impl Reader:
         at := self.at
         self.at = self.bytes.len()
         byte_slice(&self.bytes, at, self.at)
-
-## The four bytes at `at`, the lowest first.
-pub fn u32_at(bytes: &List[u8], at: usize) -> u32:
-    (
-        u32(bytes[at])
-        | (u32(bytes[at + 1]) << 8)
-        | (u32(bytes[at + 2]) << 16)
-        | (u32(bytes[at + 3]) << 24)
-    )
 
 tests:
     fn written(put: fn(&mut Writer) -> void) -> List[u8]:

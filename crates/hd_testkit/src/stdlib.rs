@@ -2,7 +2,7 @@
 //! small std of a test's own.
 use hd_base::Hash128;
 use hd_cache::{CacheStore, EntryKind, MemoryStore};
-use hd_project::{MemorySources, SourceSet};
+use hd_project::{MemorySources, Overlay, SourceSet};
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
@@ -218,6 +218,17 @@ fn build_std() -> MemoryStore {
     store
 }
 
+/// The supplied std with `files` added to it or in place of its own: the
+/// sources of a build inside std. It keeps the facts that std's manifest holds
+/// of the other files, so a build parses only `files`.
+///
+/// cost: one copy and one stamp of each of `files`.
+#[must_use]
+pub fn std_with<'t>(files: impl IntoIterator<Item = (&'t str, &'t str)>) -> Overlay<'static> {
+    Overlay::new(std_library(), files)
+}
+
+/// A copy of every file of the supplied std, for a test that edits many.
 #[must_use]
 pub fn std_sources() -> MemorySources {
     let std = std_library();

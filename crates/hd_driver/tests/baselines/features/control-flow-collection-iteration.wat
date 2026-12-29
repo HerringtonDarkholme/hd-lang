@@ -12,7 +12,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $keys (param $m.slots.ptr i32) (param $m.slots.capacity i32) (param $m.entry_capacity i32) (param $m.size i32) (param $m.used i32) (param $m.seed i64) (result i32 i32 i32) (local $alignment i32) (local $out.buffer.capacity i32) (local $out.len i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $keys (param $m.slots.ptr i32) (param $m.slots.capacity i32) (param $m.entry_capacity i32) (param $m.size i32) (param $m.used i32) (param $m.seed i64) (result i32 i32 i32) (local $alignment i32) (local $out.buffer.capacity i32) (local $out.len i32) (local $t0 i32)
     ;; 19 |     let mut out: List[string] = []
     global.get $stack
     global.get $stack_limit
@@ -68,11 +68,10 @@
         i32.const 8
         i32.add
         call $"impl[K < Eq & Hash, V] Iterator[(K, V)] for MapIntoIter[K, V].next[string, string]"
-        local.set $m.slots.ptr
+        drop
         local.set $m.slots.capacity
         local.set $m.entry_capacity
-        local.set $m.size
-        local.get $m.size
+        local.tee $m.size
         i32.eqz
         br_if 1
     ;; 21 |         out.push(k)
@@ -138,17 +137,10 @@
         local.set $out.len
     ;; 20 |     for (k, _) in m:
         local.get $m.size
-        local.get $m.entry_capacity
-        local.get $m.slots.capacity
-        local.get $m.slots.ptr
-        drop
-        local.set $t1
-        drop
-        local.tee $t2
         if
-          local.get $t2
+          local.get $m.size
           call $rt:release_ref
-          local.get $t1
+          local.get $m.slots.capacity
           call $rt:release_ref
         end
         br 0
@@ -157,9 +149,9 @@
     local.get $t0
     i32.const 8
     i32.add
-    local.tee $t1
+    local.tee $m.slots.capacity
     call $"impl[K < Eq & Hash, V] Drop for Map[K, V].drop[string, string]"
-    local.get $t1
+    local.get $m.slots.capacity
     call $"impl[T] Drop for Buffer[T].drop[std.collections.map.MapSlot[string, string]]"
     ;; 22 |     out
     local.get $alignment
@@ -246,7 +238,7 @@
     ;; 16 |     n
     local.get $n
   )
-  (func $by_value (param $m.slots.ptr i32) (param $m.slots.capacity i32) (param $m.entry_capacity i32) (param $m.size i32) (param $m.used i32) (param $m.seed i64) (result i32) (local $n i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $by_value (param $m.slots.ptr i32) (param $m.slots.capacity i32) (param $m.entry_capacity i32) (param $m.size i32) (param $m.used i32) (param $m.seed i64) (result i32) (local $n i32) (local $t0 i32)
     ;; 7 |     let n: usize = 0
     global.get $stack
     global.get $stack_limit
@@ -298,8 +290,7 @@
         local.set $m.slots.ptr
         local.set $m.slots.capacity
         local.set $m.entry_capacity
-        local.set $m.size
-        local.get $m.size
+        local.tee $m.size
         i32.eqz
         br_if 1
     ;; 9 |         n += k.len() + v.len()
@@ -313,17 +304,10 @@
         local.set $n
     ;; 8 |     for (k, v) in m:
         local.get $m.size
-        local.get $m.entry_capacity
-        local.get $m.slots.capacity
-        local.get $m.slots.ptr
-        drop
-        local.set $t1
-        drop
-        local.tee $t2
         if
-          local.get $t2
+          local.get $m.size
           call $rt:release_ref
-          local.get $t1
+          local.get $m.slots.capacity
           call $rt:release_ref
         end
         br 0
@@ -332,9 +316,9 @@
     local.get $t0
     i32.const 8
     i32.add
-    local.tee $t1
+    local.tee $m.slots.capacity
     call $"impl[K < Eq & Hash, V] Drop for Map[K, V].drop[string, string]"
-    local.get $t1
+    local.get $m.slots.capacity
     call $"impl[T] Drop for Buffer[T].drop[std.collections.map.MapSlot[string, string]]"
     ;; 10 |     n
     local.get $n

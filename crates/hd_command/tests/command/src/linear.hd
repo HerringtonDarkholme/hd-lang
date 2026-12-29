@@ -83,8 +83,8 @@ fn fuel!(
 ## Holds each shape to its bound, in a dev and in an optimized build: `4n` more
 ## units add at most `Shape.most` times the work that `n` more do.
 ##
-## cost: four builds per shape and mode, about a second each, and std's own
-## bodies once per mode.
+## cost: four builds per shape and mode, a tenth of a second to a second each,
+## and a copy of the store that has std's own bodies.
 pub fn linear!(shapes: List[Shape]) -> void $ Env + FsRead + FsWrite + Process + TestRunner:
     wasmtime()
     at := place!(
@@ -97,14 +97,15 @@ pub fn linear!(shapes: List[Shape]) -> void $ Env + FsRead + FsWrite + Process +
         ],
     )
     # A link starts from what the last one of the same unit left, which in the
-    # cache that the tests share may be another program's.
-    at.own_objects!()
+    # cache that the tests share may be another program's. The copy that this
+    # starts from is the same for each run.
+    at.verified_objects!()
     let mut failed: List[string] = []
     for release in [false, true]:
         for shape in &shapes:
             let (from, n) = (shape.from, shape.n)
-            # The first build owns the std bodies the others take from the
-            # cache.
+            # The first build owns the std bodies that the cache had not, which
+            # the others take from it.
             _ := fuel!(&at, shape, from + 1, release, "4")
             base := fuel!(&at, shape, from, release)
             small := fuel!(&at, shape, from + n, release).saturating_sub(base)

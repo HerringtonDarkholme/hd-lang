@@ -26,7 +26,7 @@
     i32.load $heap
     call_indirect $table0 (param i32 i32) (result i32)
   )
-  (func $inherited'1 (param $frame i32) (param $command i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t4 i32) (local $t14 i32) (local $t5 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t13 i32) (local $t12 i32) (local $t11 i32) (local $t10 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
+  (func $inherited'1 (param $frame i32) (param $command i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t4 i32) (local $t13 i32) (local $t5 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t12 i32) (local $t11 i32) (local $t10 i32) (local $t9 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
     ;; 12 |     status!(command)
     global.get $stack
     global.get $stack_limit
@@ -169,15 +169,15 @@
               i32.load $heap offset=8
               call $status
               local.set $provider0.vtable
+              local.set $t3
               local.set $t6
               local.set $t7
               local.set $t8
-              local.set $t9
               local.set $t4
+              local.set $t9
               local.set $t10
               local.set $t11
               local.set $t12
-              local.set $t13
               local.get $t1
               i32.const 0
               i32.store $heap offset=16
@@ -257,18 +257,18 @@
             local.tee $t1
             local.tee $provider0
             local.tee $t4
-            local.tee $t9
             local.tee $t8
             local.tee $t7
-            local.set $t6
+            local.tee $t6
+            local.set $t3
             i32.const 1
-            local.set $t14
+            local.set $t13
             br 1
           end
-          local.get $t13
           local.get $t12
           local.get $t11
           local.get $t10
+          local.get $t9
           local.set $provider0
           local.set $t1
           local.set $provider0.vtable
@@ -279,10 +279,10 @@
         local.get $t1
         local.get $provider0
         local.get $t4
-        local.get $t9
         local.get $t8
         local.get $t7
         local.get $t6
+        local.get $t3
         local.get $frame
         if
           local.get $frame
@@ -292,7 +292,7 @@
           i32.or
           i32.store $heap offset=12
         end
-        local.get $t14
+        local.get $t13
         if (result i32)
           local.get $frame
           local.get $frame
@@ -635,7 +635,7 @@
     i32.load $heap
     call_indirect $table0 (param i32 i32) (result i32)
   )
-  (func $inherited'1 (param $frame i32) (param $command i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t4 i32) (local $t14 i32) (local $t5 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t13 i32) (local $t12 i32) (local $t11 i32) (local $t10 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
+  (func $inherited'1 (param $frame i32) (param $command i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t4 i32) (local $t13 i32) (local $t5 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t12 i32) (local $t11 i32) (local $t10 i32) (local $t9 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
     ;; 12 |     status!(command)
     global.get $stack
     global.get $stack_limit
@@ -778,15 +778,15 @@
               i32.load $heap offset=8
               call $status
               local.set $provider0.vtable
+              local.set $t3
               local.set $t6
               local.set $t7
               local.set $t8
-              local.set $t9
               local.set $t4
+              local.set $t9
               local.set $t10
               local.set $t11
               local.set $t12
-              local.set $t13
               local.get $t1
               i32.const 0
               i32.store $heap offset=16
@@ -866,18 +866,18 @@
             local.tee $t1
             local.tee $provider0
             local.tee $t4
-            local.tee $t9
             local.tee $t8
             local.tee $t7
-            local.set $t6
+            local.tee $t6
+            local.set $t3
             i32.const 1
-            local.set $t14
+            local.set $t13
             br 1
           end
-          local.get $t13
           local.get $t12
           local.get $t11
           local.get $t10
+          local.get $t9
           local.set $provider0
           local.set $t1
           local.set $provider0.vtable
@@ -888,10 +888,10 @@
         local.get $t1
         local.get $provider0
         local.get $t4
-        local.get $t9
         local.get $t8
         local.get $t7
         local.get $t6
+        local.get $t3
         local.get $frame
         if
           local.get $frame
@@ -901,7 +901,7 @@
           i32.or
           i32.store $heap offset=12
         end
-        local.get $t14
+        local.get $t13
         if (result i32)
           local.get $frame
           local.get $frame

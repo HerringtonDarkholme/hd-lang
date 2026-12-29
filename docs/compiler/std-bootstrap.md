@@ -138,11 +138,11 @@ calls a method compile none of its code.
 
 ## Host Capabilities
 
-`hd_host_abi::TABLE` mirrors std's capability traits (`Console`,
+`selfhost/src/host_abi/table.hd` mirrors std's capability traits (`Console`,
 `ConsoleInput`, `Clock`, `FsRead`, `FsWrite`, `Random`, `Http`,
 `HttpServer`, `Workers`, `Net`, `Process`, `Sys`, `Signals`, `Env`,
-`Args`, `WorkerPort`) with every host method; `RUNNERS` holds the test
-runner traits, and `HANDLES` the traits of the handles those capabilities
+`Args`, `WorkerPort`) with every host method; its `runners` are the test
+runner traits, and its `handles` the traits of the handles those capabilities
 give. The program that generates it checks it against std. It is not an intrinsic
 registry.
 
