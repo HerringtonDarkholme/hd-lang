@@ -99,11 +99,12 @@ fn listens!() -> void $ Clock + Console + Net:
     client.write!("ok".to_utf8()).unwrap()
     println("accepted ${text(server.read!(8))}")
     println("in use ${listen!(HOST, port).is_err()}")
-    # A write that its peer never reads waits, until its caller gives up.
+    # A write that its peer never reads waits, until its caller gives up. Windows
+    # takes one write whole, whatever its size, and has the next one wait.
     let payload: List[u8] = List::filled(16777216, 120)
-    wrote := apply!(
-        timeout(ms(50)),
-        fn!() -> Result[void, NetError]: client.write!(payload.clone())
+    wrote := apply!(timeout(ms(50)), fn!() -> Result[void, NetError]:
+        client.write!(payload.clone())?
+        client.write!(payload.clone())
     )
     println("a write no one reads ${debug(wrote)}")
 
