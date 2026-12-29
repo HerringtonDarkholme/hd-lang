@@ -93,7 +93,7 @@ build() {
   mv "$record" "$out/$name.inputs"
 }
 
-manifest_inputs="hd.toml provider.ts src/bin/stages_manifest.hd src/host.hd src/hash/mod.hd src/hash/xxh3.hd"
+manifest_inputs="hd.toml provider.ts src/bin/stages_manifest.hd src/host.hd src/hash/le.hd src/hash/mod.hd src/hash/xxh3.hd"
 tmp_check=
 if [[ "$mode" == check ]]; then
   tmp_check="$(mktemp)"

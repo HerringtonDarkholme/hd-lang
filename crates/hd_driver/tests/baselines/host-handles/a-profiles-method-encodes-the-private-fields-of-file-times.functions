@@ -358,6 +358,7 @@ std/rt.cycle/visit#0
 std/collections.list/impl[T] List[T].reserve_for#0 [std.encoding.json.Json]
 std/text/impl StringBuilder.new#0
 std/encoding.inline_keys/impl InlineCache.new#0
+std/collections.list/is_one_byte#0
 std/core/impl[T < Tuple] Hash for T by Structure.hash#0 [(usize, usize?), std.rt.hash.FoldHasher]
 std/encoding.json/impl JsonTree.close#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].fail_call#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]

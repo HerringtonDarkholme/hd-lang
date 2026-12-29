@@ -81,6 +81,17 @@ impl BytesOut:
             self.at += 4 * min(4, to - k)
             k += 4
 
+    ## Each of `halves` in two bytes, the low one first.
+    pub fn halves(&mut self, halves: &List[u16]) -> void:
+        n := halves.len()
+        self.need(2 * n)
+        let k: usize = 0
+        while k < n:
+            eight := Simd::[u16, 8]::load_or(halves, k, 0)
+            eight.bitcast::[u8, 16]().store(&mut self.bytes, self.at + 2 * k)
+            k += 8
+        self.at += 2 * n
+
     ## Each of `words` in one byte if it is at most `most`, else as `long`
     ## writes it, in at most five bytes.
     pub fn small_words(
@@ -230,6 +241,20 @@ tests:
             let mut out = bytes_out(0)
             out.small_words(&words.slice(n, words.len()), 250, long)
             assert_equal(out.done(), want.slice(n, want.len()))
+
+    it("writes halves, whatever their count"):
+        halves := [for k in 0u16..20 => k * 0x0D07]
+        for n in 0..=20:
+            part := halves.slice(0, n)
+            let mut out = bytes_out(0)
+            out.u8(9)
+            out.halves(&part)
+            out.u8(7)
+            let mut want: List[u8] = [9]
+            for h in part:
+                want.extend(h.to_le_bytes())
+            want.push(7)
+            assert_equal(out.done(), want)
 
     it("writes a number's digits"):
         let mut out = bytes_out(0)

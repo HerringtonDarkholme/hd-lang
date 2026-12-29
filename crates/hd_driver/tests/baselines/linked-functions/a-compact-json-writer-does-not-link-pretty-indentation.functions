@@ -412,6 +412,7 @@ std/rt.cycle/visit#0
 std/collections.list/impl[T] List[T].reserve_for#0 [std.encoding.json.Json]
 std/text/impl StringBuilder.new#0
 std/encoding.inline_keys/impl InlineCache.new#0
+std/collections.list/is_one_byte#0
 std/collections.list/impl[T, 'a] Iterator[&'a T] for ListIter[T, 'a].next#0 [std.encoding.json.ObjectEntry]
 std/core/impl[T < Tuple] Hash for T by Structure.hash#0 [(usize, usize?), std.rt.hash.FoldHasher]
 std/result/expect_failed#0
