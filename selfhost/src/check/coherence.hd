@@ -67,17 +67,13 @@ fn beside(u: *mut Unit, defs: &List[u32]) -> List[string]:
 fn members_of(u: *mut Unit, bound: u32) -> List[*Item]:
     let mut out: List[*Item] = []
     for unit in beside(u, &[u.names.known.copy, bound]):
-        for found in u.impls_in(unit):
-            out.extend(found.of(bound))
-    for home in u.impls_in(u.r.home):
-        out.extend(home.of(bound))
+        out.extend(u.impls_of(unit, bound))
+    out.extend(u.impls_of(u.r.home, bound))
     out
 
 # Adds the heads of the implementations of `trait_` in the unit `unit`.
 fn add_heads(u: *mut Unit, unit: string, trait_: u32, index: &mut HeadIndex) -> void:
-    let .Some(found) = u.impls_in(unit) else:
-        return
-    for it in found.of(trait_):
+    for it in u.impls_of(unit, trait_):
         match &it.data:
             .Impl(data) if data.kind == TUPLE_TEMPLATE || data.kind == UNION_TEMPLATE =>
                 index.templates.push((data.kind, it.def))
@@ -86,16 +82,14 @@ fn add_heads(u: *mut Unit, unit: string, trait_: u32, index: &mut HeadIndex) -> 
             index.add(u.names, h, 0)
 
 # The heads of the implementations of `trait_` in the unit `unit`. Cost: the
-# first ask reads each once.
+# first ask reads only `trait_`'s implementations in `unit`.
 fn heads_in(u: *mut Unit, unit: string, trait_: u32) -> *HeadIndex:
-    let .Some(found) = u.impls_in(unit) else:
-        return box(head_index())
-    for known in found.heads.get(&trait_):
-        return *known
+    for known in u.coherence_head(unit, trait_):
+        return known
     let mut index = head_index()
     add_heads(u, unit, trait_, &mut index)
     made := box(index)
-    found.heads[trait_] = made
+    u.keep_coherence_head(unit, trait_, made)
     made
 
 # The heads that the unit's own implementations of `trait_` may overlap with:
@@ -105,13 +99,11 @@ fn heads_in(u: *mut Unit, unit: string, trait_: u32) -> *HeadIndex:
 fn heads_beside(u: *mut Unit, trait_: u32) -> List[*HeadIndex]:
     shared := beside(u, &[u.names.known.copy, trait_])
     let mut out = [for unit in &shared => heads_in(u, *unit, trait_)]
-    let .Some(home) = u.impls_in(u.r.home) else:
-        return out
-    for known in home.beside.get(&trait_):
+    for known in u.own_beside.get(&trait_):
         out.push(*known)
         return out
     let mut near: List[u32] = []
-    for it in home.of(trait_):
+    for it in u.impls_of(u.r.home, trait_):
         match &it.data:
             .Impl(data) => near.extend(owners(u.names, data))
             _ => pass
@@ -120,7 +112,7 @@ fn heads_beside(u: *mut Unit, trait_: u32) -> List[*HeadIndex]:
         if !shared.contains(&unit):
             add_heads(u, unit, trait_, &mut index)
     made := box(index)
-    home.beside[trait_] = made
+    u.own_beside[trait_] = made
     out.push(made)
     out
 

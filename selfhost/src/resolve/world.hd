@@ -5,12 +5,13 @@
 ## answer. A run inside the compiler asks the driver instead
 ## ([`Questions`]).
 use std.collections.Set
+use std.mem.replace
 use pkg.graph.project.Project
 use pkg.hash.xxh3.Hash128
 use pkg.resolve.overlap.HeadIndex
 use pkg.resolve.hints.{Home, ImportHint, ImportIndex}
 use pkg.resolve.inherent.by_head
-use pkg.resolve.item.{Generic, Item, ModuleMark, Records, decode_items}
+use pkg.resolve.item.{Export, Generic, Item, LazyItems, ModuleMark, lazy_items_in, short}
 use pkg.resolve.names.{Names, new_names}
 use pkg.resolve.scope.{AMBIGUOUS, Binding, ITEM, MODULE, ModuleScope, NO_ROW, PRELUDE, poison}
 use pkg.resolve.src.Src
@@ -19,7 +20,6 @@ use pkg.resolve.uses.{ACCESS_ALL, ACCESS_NONE, ACCESS_UNIT, DevDep, UseRoots}
 use pkg.syntax.file.File
 use pkg.types.fuel.BODY_FUEL
 use pkg.types.impls.{HeadKey, MemberStep, UnitImpls}
-use pkg.types.pool.Pool
 use pkg.types.wire.{Reader, reader}
 
 ## One module of a unit.
@@ -370,7 +370,8 @@ impl Implemented:
 ## A frozen unit interface, as name resolution reads one
 ## (`UnitIface::export`, `is_private`, `loop_names`, `broken_names`).
 pub struct Iface:
-    ## (module, name) to the declaration and its head kind.
+    ## (module, name) to the declaration and its head kind. For a lazy
+    ## interface, populated on demand as exports are looked up.
     pub exports: Map[(string, string), (u32, u8)] = {}
     pub private: Map[(string, string), bool] = {}
     pub loops: Map[(string, string), bool] = {}
@@ -378,20 +379,28 @@ pub struct Iface:
     ## The unit's items by definition, and the declared parameters of each
     ## that has some.
     pub items: Map[u32, *Item] = {}
+    absent: Set[u32] = Set::new()
     pub generics: Map[u32, *List[Generic]] = {}
     pub no_generics: *List[Generic] = box([])
-    ## The records of an interface the driver gave, which `items` and
-    ## `generics` are filled from.
-    pub records: Records? = .None
+    ## Demand-driven reader over an encoded interface blob, and the tables it
+    ## interns into. `.None` for an interface built in memory in this run.
+    pub lazy: LazyItems? = .None
+    names: (*mut Names)? = .None
+    # Byte range of the `private`, `loops`, and `broken` sections in `lazy`'s
+    # backing buffer: decoded only if an export lookup misses (an error path).
+    miss_range: (usize, usize) = (0, 0)
     ## The implementations of a trait ([`Item.of_trait`]) and those without
-    ## one, in the unit's order: the same lists whether the driver gave the
-    ## interface or this run built it.
+    ## one, in the unit's order, for an in-memory interface.
     pub of_traits: List[u32] = []
     pub without_trait: List[u32] = []
-    ## The derive templates for declared types, in the unit's order.
+    ## The derive templates for declared types, in the unit's order, for an
+    ## in-memory interface.
     pub templates: List[u32] = []
     # Those by the trait each is for, once one is asked for.
     pub by_trait: Map[u32, u32]? = .None
+    by_template: Map[u32, u32?] = {}
+    of_traits_items: List[*Item]? = .None
+    trait_less_items: List[*Item]? = .None
     ## The modules the uses of a REPL input bind (`module_uses`): the
     ## input's module, the local name and the module it names.
     pub module_uses: List[(string, string, string)] = []
@@ -399,68 +408,280 @@ pub struct Iface:
     pub modules: List[string] = []
     ## The lifecycle lines of those modules.
     pub module_marks: List[ModuleMark] = []
+    marks_loaded: bool = true
     ## Its deep hash (`UnitIface::deep_hash`).
     pub deep: Hash128 = Hash128 { lo: 0, hi: 0 }
     ## Its implementations of traits, once a lookup read them all.
     pub implemented: (*mut Implemented)? = .None
+    ## Per-trait cached trait impls of this unit.
+    of_trait_cache: Map[u32, List[*Item]] = {}
+    ## Per-trait cached coherence head indices of this unit.
+    pub coherence_heads: Map[u32, *HeadIndex] = {}
     ## The answers of [`Iface.implementers`], by trait.
     pub heads_of: Map[u32, *Set[u32]] = {}
     ## The implementations without a trait, by the type they are of, once
     ## [`Iface.inherent_of`] was asked.
     pub inherent: Map[HeadKey, List[*Item]]? = .None
+    inherent_by_head: Map[HeadKey, List[*Item]] = {}
 
 impl Iface:
+    pub fn new() -> Iface:
+        Iface {}
+
+    fn cache(&mut self, it: *Item) -> *Item:
+        match self.items.get(&it.def).copied():
+            .Some(existing) => existing
+            .None =>
+                self.keep(it)
+                it
+
+    ## How many table rows this interface lazily decoded, for cost tests.
+    pub fn work(&self) -> usize:
+        match &self.lazy:
+            .Some(lazy) => lazy.work()
+            .None => 0
+
+    ## Looks up one exported `(module, name)` -> `(def, kind)`.
+    ## Cost: O(1) if cached/in-memory, else O(log E + collisions).
+    pub fn export(&mut self, module: string, name: string) -> (u32, u8)?:
+        key := (module, name)
+        match self.exports.get(&key).copied():
+            .Some(found) => return .Some(found)
+            .None => pass
+        let .Some(names) = self.names else:
+            return .None
+        let mut names = names
+        found := match &mut self.lazy:
+            .Some(lazy) => lazy.export(&mut names.paths, module, name).flatten()
+            .None => .None
+        for pair in found:
+            self.exports[key] = pair
+        found
+
+    ## All exports of `module`: `(name, def, kind)`.
+    ## Cost: O(log E + |module_exports|) for a lazy interface.
+    pub fn exports_of(&mut self, module: string) -> List[(string, u32, u8)]:
+        if self.lazy.is_none():
+            return [for ((m, name), (def, kind)) in &self.exports if m == module => (
+                name,
+                def,
+                kind,
+            )]
+        let .Some(names) = self.names else:
+            return []
+        let mut names = names
+        match &mut self.lazy:
+            .Some(lazy) => lazy.exports_of(&mut names.paths, module).unwrap_or([])
+            .None => []
+
+    ## Every export of the unit (for tests).
+    pub fn all_exports(&mut self) -> List[Export]:
+        if self.lazy.is_none():
+            return [for ((module, name), (def, kind)) in &self.exports => Export {
+                module,
+                name,
+                def,
+                kind,
+            }]
+        let .Some(names) = self.names else:
+            return []
+        let mut names = names
+        match &mut self.lazy:
+            .Some(lazy) => lazy.all_exports(&mut names.paths).unwrap_or([])
+            .None => []
+
+    ## Decodes the cold `private`, `loops`, and `broken` sections on demand.
+    pub fn ensure_miss_names(&mut self) -> void:
+        let (from, to) = replace(&mut self.miss_range, (0, 0))
+        if from == to:
+            return
+        bytes := match &self.lazy:
+            .Some(lazy) => lazy.slice(from, to)
+            .None => return
+        let mut r = reader(bytes)
+        read_names(&mut r, &mut self.private)
+        read_names(&mut r, &mut self.loops)
+        read_names(&mut r, &mut self.broken)
+
+    ## Why `(module, name)` was not exported by this interface.
+    pub fn miss_reason(&mut self, module: string, name: string) -> string:
+        self.ensure_miss_names()
+        key := (module, name)
+        if self.private.contains_key(&key):
+            "private-import"
+        else if self.loops.contains_key(&key):
+            "re-export-loop"
+        else if self.broken.contains_key(&key):
+            "syntax-error"
+        else:
+            "unknown-import"
+
+    ## The lifecycle lines of the unit's modules, decoded on demand.
+    pub fn get_module_marks(&mut self) -> List[ModuleMark]:
+        if !self.marks_loaded:
+            self.marks_loaded = true
+            for names in self.names:
+                let mut names = names
+                marks := match &mut self.lazy:
+                    .Some(lazy) => lazy.module_marks(&mut names.paths).unwrap_or([])
+                    .None => []
+                self.module_marks = marks
+        self.module_marks.clone()
+
+    ## Whether the unit declares any trait impl, inherent impl, or template.
+    ## Cost: O(1).
+    pub fn has_impls(&self) -> bool:
+        match &self.lazy:
+            .Some(lazy) => lazy.has_impls()
+            .None =>
+                (
+                    !self.of_traits.is_empty()
+                    || !self.without_trait.is_empty()
+                    || !self.templates.is_empty()
+                )
+
+    ## The unit's item `def` without interning: returns `(true, item)` when
+    ## already decoded or known absent, and `(false, .None)` when a lazy
+    ## interface has not yet decoded `def`.
+    pub fn held_item(&self, def: u32) -> (bool, (*Item)?):
+        match self.items.get(&def).copied():
+            .Some(it) => (true, .Some(it))
+            .None =>
+                if self.lazy.is_none() || self.absent.contains(&def):
+                    (true, .None)
+                else:
+                    (false, .None)
+
     ## The unit's item `def`.
     pub fn item(&mut self, def: u32) -> (*Item)?:
         match self.items.get(&def).copied():
             .Some(it) => return .Some(it)
             .None => pass
-        let .Some(records) = &mut self.records else:
+        if self.absent.contains(&def):
             return .None
-        it := box(records.item(def)?)
-        self.keep(it)
-        .Some(it)
+        let .Some(names) = self.names else:
+            return .None
+        let mut names = names
+        n := &mut *names
+        found := match &mut self.lazy:
+            .Some(lazy) => lazy.item(&mut n.pool, &mut n.paths, def).flatten()
+            .None => .None
+        match found:
+            .Some(it) =>
+                self.keep(it)
+                .Some(it)
+            .None =>
+                _ := self.absent.insert(def)
+                .None
+
+    ## Every item of the unit, in declaration order (for tests).
+    pub fn all_items(&mut self) -> List[*Item]:
+        if self.lazy.is_none():
+            return [for (_, it) in &self.items => *it]
+        let .Some(names) = self.names else:
+            return []
+        let mut names = names
+        n := &mut *names
+        raw := match &mut self.lazy:
+            .Some(lazy) => lazy.all_items(&mut n.pool, &mut n.paths).unwrap_or([])
+            .None => []
+        [for it in raw => self.cache(it)]
 
     ## Whether the unit has an item that is no binding.
     pub fn declares_code(&mut self) -> bool:
-        let mut defs: List[u32] = [for def in self.items.keys() => *def]
-        for records in self.records.as_ref():
-            defs.extend(records.defs())
-        for def in defs:
-            for it in self.item(def):
-                match &it.data:
-                    .Binding(_) => pass
-                    _ => return true
+        if self.lazy.is_some():
+            let .Some(names) = self.names else:
+                return false
+            let mut names = names
+            n := &mut *names
+            return match &mut self.lazy:
+                .Some(lazy) => lazy.has_non_binding(&mut n.pool, &mut n.paths).unwrap_or(false)
+                .None => false
+        for (_, it) in &self.items:
+            match &it.data:
+                .Binding(_) => pass
+                _ => return true
         false
 
+    ## The implementations of `trait_` in this unit, in declaration order.
+    ## Cost: O(log I + k) for a lazy interface, decoding only impls of `trait_`.
+    pub fn of_trait(&mut self, trait_: u32) -> List[*Item]:
+        match self.of_trait_cache.get(&trait_):
+            .Some(known) => return known.clone()
+            .None => pass
+        let found: List[*Item] = if self.lazy.is_some():
+            let .Some(names) = self.names else:
+                return []
+            let mut names = names
+            n := &mut *names
+            raw := match &mut self.lazy:
+                .Some(lazy) => lazy.of_trait(&mut n.pool, &mut n.paths, trait_).unwrap_or([])
+                .None => []
+            [for it in raw => self.cache(it)]
+        else:
+            let mut out: List[*Item] = []
+            for it in self.trait_impls():
+                match &it.data:
+                    .Impl(data) if data.trait_def == trait_ => out.push(it)
+                    _ => pass
+            out
+        self.of_trait_cache[trait_] = found.clone()
+        found
+
     ## The types the unit implements the trait `trait_def` for, each by its
-    ## head. Cost: the first ask reads each implementation once, and only
-    ## when a record names the trait.
-    pub fn implementers(&mut self, trait_def: u32, pool: &Pool) -> *Set[u32]:
+    ## head. Cost: O(log I + k) for a lazy interface, decoding only impls of
+    ## `trait_def`.
+    pub fn implementers(&mut self, trait_def: u32, names: *mut Names) -> *Set[u32]:
         match self.heads_of.get(&trait_def):
             .Some(known) => return *known
             .None => pass
         let mut heads: Set[u32] = Set::new()
-        named := match &self.records:
-            .Some(records) => records.names(trait_def)
-            .None => true
-        let impls: List[*Item] = if named: self.trait_impls() else: []
+        impls := self.of_trait(trait_def)
         for it in impls:
-            match it.implements(trait_def, pool):
+            match it.implements(trait_def, &names.pool):
                 .Some(head) => _ := heads.insert(head)
                 .None => pass
         found := box(heads)
         self.heads_of[trait_def] = found
         found
 
-    ## The implementations of a trait. Cost: the first ask reads each once.
+    ## The implementations of a trait, in declaration order. Cost: the first
+    ## ask reads each once.
     pub fn trait_impls(&mut self) -> List[*Item]:
-        self.items_of(self.of_traits.clone())
+        if self.lazy.is_none():
+            return self.items_of(self.of_traits.clone())
+        match &self.of_traits_items:
+            .Some(known) => return known.clone()
+            .None => pass
+        let .Some(names) = self.names else:
+            return []
+        let mut names = names
+        n := &mut *names
+        raw := match &mut self.lazy:
+            .Some(lazy) => lazy.implementations(&mut n.pool, &mut n.paths).unwrap_or([])
+            .None => []
+        out := [for it in raw => self.cache(it)]
+        self.of_traits_items = .Some(out.clone())
+        out
 
-    ## The implementations without a trait. Cost: the first ask reads each
-    ## once.
+    ## The implementations without a trait, in declaration order. Cost: the
+    ## first ask reads each once.
     pub fn trait_less(&mut self) -> List[*Item]:
-        self.items_of(self.without_trait.clone())
+        if self.lazy.is_none():
+            return self.items_of(self.without_trait.clone())
+        match &self.trait_less_items:
+            .Some(known) => return known.clone()
+            .None => pass
+        let .Some(names) = self.names else:
+            return []
+        let mut names = names
+        n := &mut *names
+        raw := match &mut self.lazy:
+            .Some(lazy) => lazy.all_inherent(&mut n.pool, &mut n.paths).unwrap_or([])
+            .None => []
+        out := [for it in raw => self.cache(it)]
+        self.trait_less_items = .Some(out.clone())
+        out
 
     fn items_of(&mut self, defs: List[u32]) -> List[*Item]:
         let mut out: List[*Item] = []
@@ -471,19 +692,51 @@ impl Iface:
         out
 
     ## The first derive template of `trait_def` for declared types
-    ## (`annot.template.form`). Cost: the first ask reads each template of the
-    ## unit once.
+    ## (`annot.template.form`). Cost: O(log T + collisions) for a lazy
+    ## interface.
     pub fn template_of(&mut self, trait_def: u32) -> u32?:
+        if self.lazy.is_some():
+            match self.by_template.get(&trait_def).copied():
+                .Some(known) => return known
+                .None => pass
+            let .Some(names) = self.names else:
+                return .None
+            let mut names = names
+            n := &mut *names
+            found := match &mut self.lazy:
+                .Some(lazy) => lazy.template_of(&mut n.pool, &mut n.paths, trait_def).flatten()
+                .None => .None
+            self.by_template[trait_def] = found
+            return found
         if self.by_trait.is_none():
             self.by_trait = .Some(templates_by_trait(&self.items_of(self.templates.clone())))
         self.by_trait.as_ref()?.get(&trait_def).copied()
 
-    ## The implementations without a trait of the types `head`. Cost: the
-    ## first ask reads each such implementation of the unit once.
-    pub fn inherent_of(&mut self, head: HeadKey, names: &Names) -> List[*Item]:
+    ## The implementations without a trait of the types `head`. Cost: O(log H +
+    ## k) for a lazy interface, decoding only the target head's bucket.
+    pub fn inherent_of(&mut self, head: HeadKey, names: *mut Names) -> List[*Item]:
+        if self.lazy.is_some():
+            match self.inherent_by_head.get(&head):
+                .Some(known) => return known.clone()
+                .None => pass
+            let mut names = names
+            hash := match head:
+                .Ctor(def) => short(names.paths.hash(def))
+                _ => 0u32
+            n := &mut *names
+            raw := match &mut self.lazy:
+                .Some(lazy) => lazy.inherent_of(&mut n.pool, &mut n.paths, hash).unwrap_or([])
+                .None => []
+            candidates := [for it in raw => self.cache(it)]
+            found := by_head(&candidates, &*names)
+                .get(&head)
+                .map(fn(l: &List[*Item]) -> List[*Item]: l.clone())
+                .unwrap_or([])
+            self.inherent_by_head[head] = found.clone()
+            return found
         if self.inherent.is_none():
             found := self.trait_less()
-            self.inherent = .Some(by_head(&found, names))
+            self.inherent = .Some(by_head(&found, &*names))
         match &self.inherent:
             .Some(index) =>
                 index.get(&head).map(fn(l: &List[*Item]) -> List[*Item]: l.clone()).unwrap_or([])
@@ -518,32 +771,54 @@ fn read_names(r: &mut Reader, rows: &mut Map[(string, string), bool]) -> void:
         module := r.str()
         rows[(module, r.str())] = true
 
+fn skip_names(r: &mut Reader) -> usize:
+    n := r.count()
+    for _ in 0..n:
+        r.skip_blob()
+        r.skip_blob()
+    n
+
 ## A unit's interface as the driver gives it (`encode_dependency`): the
 ## item blob, the private, looping and broken names and the module uses,
 ## each as its section holds them, the unit's modules and its deep hash.
+##
+## Opens the item blob lazily via [`lazy_items`] and defers decoding of
+## `private`, `loops`, and `broken` until an export lookup misses.
 pub fn decode_iface(names: *mut Names, bytes: List[u8]) -> Iface?:
     let mut r = reader(bytes)
-    decoded := decode_items(names, r.blob())?
-    let mut i = Iface {
-        records: .Some(decoded.records),
-        of_traits: decoded.of_traits,
-        without_trait: decoded.without_trait,
-        templates: decoded.templates,
-        module_marks: decoded.module_marks,
-    }
-    for e in &decoded.exports:
-        i.exports[(e.module, e.name)] = (e.def, e.kind)
-    read_names(&mut r, &mut i.private)
-    read_names(&mut r, &mut i.loops)
-    read_names(&mut r, &mut i.broken)
+    blob_len := usize(r.u32())
+    blob_start := r.pos()
+    r.skip(blob_len)
+    if !r.ok():
+        return .None
+    miss_start := r.pos()
+    n_miss := skip_names(&mut r) + skip_names(&mut r) + skip_names(&mut r)
+    miss_end := r.pos()
+    miss_range := if n_miss == 0: (0usize, 0usize) else: (miss_start, miss_end)
+    let mut module_uses: List[(string, string, string)] = []
     for _ in 0..r.count():
         module := r.str()
         local := r.str()
-        i.module_uses.push((module, local, r.str()))
+        module_uses.push((module, local, r.str()))
+    let mut modules: List[string] = []
     for _ in 0..r.count():
-        i.modules.push(r.str())
-    i.deep = r.hash()
-    if r.ok() && r.at_end(): .Some(i) else: .None
+        modules.push(r.str())
+    deep := r.hash()
+    if !r.ok() || !r.at_end():
+        return .None
+    lazy := lazy_items_in(r.give(), blob_start, blob_len)?
+    marks_loaded := !lazy.has_marks()
+    .Some(
+        Iface {
+            lazy: .Some(lazy),
+            names: .Some(names),
+            miss_range,
+            marks_loaded,
+            module_uses,
+            modules,
+            deep,
+        },
+    )
 
 ## The interfaces resolved so far, by unit path, and the run's tables.
 pub struct Store:

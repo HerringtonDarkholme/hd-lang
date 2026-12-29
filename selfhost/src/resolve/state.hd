@@ -28,6 +28,7 @@ use pkg.resolve.item.{
 }
 use pkg.resolve.locals.Locals
 use pkg.resolve.names.{MEMBER, Names}
+use pkg.resolve.overlap.HeadIndex
 use pkg.resolve.resolver.{Res, Resolver, Written}
 use pkg.resolve.scope.{ITEM, ModuleScope, POISON}
 use pkg.resolve.src.{Span, Src}
@@ -149,6 +150,9 @@ pub struct Unit:
     own_heads: Map[u32, *Set[u32]] = {}
     # The unit's own implementations of traits, once a check read them all.
     implemented: (*mut Implemented)? = .None
+    own_by_trait: Map[u32, List[*Item]]? = .None
+    own_coherence_heads: Map[u32, *HeadIndex] = {}
+    pub own_beside: Map[u32, *HeadIndex] = {}
     # The unit's own implementations without a trait, by their type.
     own_inherent: Map[HeadKey, List[*Item]]? = .None
     # The unit's own derivations, `@derive`d implementations and derivation
@@ -300,8 +304,8 @@ impl Unit:
             return (false, .None)
         if unit == self.r.unit:
             return (true, .None)
-        match self.store.units.get_mut(&unit):
-            .Some(i) => (true, i.item(d))
+        match self.store.units.get(&unit):
+            .Some(i) => i.held_item(d)
             .None => (false, .None)
 
     ## Whether the definitions `a` and `b` are in one module, as those of a REPL
@@ -328,6 +332,49 @@ impl Unit:
     ## Every unit of the closure.
     pub fn closure(&mut self) -> List[string]:
         self.r.world.closure(self.r.home)
+
+    ## The implementations of `trait_` in `unit`, decoding only `trait_`'s
+    ## records for a foreign unit. Cost: O(log I + k) per foreign unit.
+    pub fn impls_of(&mut self, unit: string, trait_: u32) -> List[*Item]:
+        mine := unit == self.r.home
+        let mut out: List[*Item] = []
+        if mine:
+            if self.own_by_trait.is_none():
+                let mut by: Map[u32, List[*Item]] = {}
+                for (_, it) in &self.own:
+                    if it.of_trait():
+                        match &it.data:
+                            .Impl(data) => by.get_or_insert(data.trait_def, []).push(*it)
+                            _ => pass
+                self.own_by_trait = .Some(by)
+            match &self.own_by_trait:
+                .Some(by) =>
+                    out = by.get(&trait_).map(fn(l): l.clone()).unwrap_or([])
+                .None => pass
+        if unit != self.r.unit:
+            if !self.store.open(&mut self.r.world, unit):
+                return out
+            match self.store.units.get_mut(&unit):
+                .Some(i) =>
+                    for it in i.of_trait(trait_):
+                        if !mine || !self.own.contains_key(&it.def):
+                            out.push(it)
+                .None => pass
+        out
+
+    ## Cached coherence heads of `trait_` in `unit`, if already computed.
+    pub fn coherence_head(&mut self, unit: string, trait_: u32) -> (*HeadIndex)?:
+        if unit == self.r.home:
+            return self.own_coherence_heads.get(&trait_).copied()
+        self.store.units.get(&unit)?.coherence_heads.get(&trait_).copied()
+
+    ## Caches coherence heads of `trait_` in `unit`.
+    pub fn keep_coherence_head(&mut self, unit: string, trait_: u32, index: *HeadIndex) -> void:
+        if unit == self.r.home:
+            self.own_coherence_heads[trait_] = index
+            return
+        for i in self.store.units.get_mut(&unit):
+            i.coherence_heads[trait_] = index
 
     ## The implementations of traits that the unit `unit` holds. Cost: the
     ## first ask of a unit reads each such implementation once, for every unit
@@ -455,7 +502,7 @@ impl Unit:
         lines := if unit == self.r.unit:
             self.module_marks.clone()
         else if self.store.open(&mut self.r.world, unit):
-            self.store.units.get(&unit).map(fn(i): i.module_marks.clone()).unwrap_or([])
+            self.store.units.get_mut(&unit).map(fn(i): i.get_module_marks()).unwrap_or([])
         else:
             []
         self.work += lines.len()
@@ -481,7 +528,7 @@ impl Unit:
         let .Some(unit) = found else:
             return false
         match self.store.units.get_mut(&unit):
-            .Some(i) => i.implementers(trait_def, &self.names.pool).contains(&d)
+            .Some(i) => i.implementers(trait_def, self.names).contains(&d)
             .None => false
 
     ## The implementations without a trait of the types `head`: this unit's,
