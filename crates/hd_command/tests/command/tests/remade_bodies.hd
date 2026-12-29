@@ -49,14 +49,17 @@ fn generics(
 fn times(names: &List[string], name: string) -> usize:
     names.filter(fn(other): other == name).len()
 
-it("makes a dev build for a second engine from what the first one owned", timeout=5minutes):
+# Only what multiplies by wide arithmetic is another unit there.
+it("makes a dev build for a second engine from what the first one made", timeout=5minutes):
     wasmtime()
     let mut at = edited!(args=["--engine", "node"])
     cold := at.build!(generics(4))
-    assert(!cold.instances.is_empty())
+    assert(!cold.instances.is_empty() && !cold.own_units().is_empty())
     at.args = ["--engine", "wasmtime"]
     again := at.edit!(generics(4))
     assert_equal(again.count("miss collected"), 0, again.missed())
+    assert_equal(again.own_units(), [])
+    assert(20 * again.units.len() < cold.units.len(), debug(&again.units))
     assert_equal((again.bodies, again.instances), ([], []))
 
 it("owns the instances of an edited generic body alone", timeout=5minutes):

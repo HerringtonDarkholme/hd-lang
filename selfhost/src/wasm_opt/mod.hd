@@ -125,7 +125,10 @@
 ##     outlives it (`pkg.wasm_opt.shrink_wrap`);
 ## 27. an invariant load that dominates the only backedge of an
 ##     innermost read-only loop runs on the first trip. Later trips
-##     reuse its value without speculating past exits (`pkg.wasm_opt.peel`).
+##     reuse its value without speculating past exits (`pkg.wasm_opt.peel`);
+## 28. a local-stack frame whose base never escapes scalar loads and stores
+##     of non-overlapping slots becomes Wasm locals, with its prologue and
+##     restores removed (`pkg.wasm_opt.frame_sroa`).
 ##
 ## Across functions, `pkg.wasm_opt.inits` reads a top-level binding that only
 ## its init writes, with a constant, as that constant.
@@ -153,6 +156,7 @@ pub use self.{
     fold,
     forward,
     frame,
+    frame_sroa,
     inits,
     last,
     ins,

@@ -4,7 +4,7 @@
   (import "fixture" "text_after" (func $text_after (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
-  (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "heap" (memory $heap 1))
   (func $guard (param $s.0 i32) (param $s.1 i32) (result i32)
     ;; 7 |     if (n := s.len()) > 0: n else: 0
     local.get $s.1

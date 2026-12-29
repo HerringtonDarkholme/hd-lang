@@ -338,22 +338,8 @@
     i32.add
     global.set $stack
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t1 i32) (local $self i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $item.cells.buffer.ptr i32) (local $t0 i32) (local $t5 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t0 i32) (local $self i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $item.cells.buffer.ptr i32) (local $t4 i32)
     ;; 14 |     let mut rows = [Row {}, Row {}]
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 48
-    i32.lt_u
-    if
-      call $rt:panic'1
-      unreachable
-    end
-    global.get $stack
-    i32.const 48
-    i32.sub
-    local.tee $t0
-    global.set $stack
     i32.const 32
     call $alloc
     local.tee $block
@@ -376,7 +362,7 @@
     i32.add
     global.set $forbid
     local.set $self
-    local.set $t1
+    local.set $t0
     global.get $forbid
     i32.const 1
     i32.add
@@ -386,30 +372,30 @@
     i32.const -1
     i32.add
     global.set $forbid
+    local.set $t1
     local.set $t2
     local.set $t3
-    local.set $t4
     local.set $item.cells.buffer.ptr
-    local.tee $t5
+    local.tee $t4
     local.get $item.cells.buffer.ptr
     i32.store $heap
-    local.get $t5
-    local.get $t1
+    local.get $t4
+    local.get $t0
     i32.store $heap offset=4
-    local.get $t5
+    local.get $t4
     local.get $self
     i32.store $heap offset=8
     local.get $block
     i32.const 12
     i32.add
     local.tee $self
-    local.get $t4
+    local.get $t3
     i32.store $heap
     local.get $self
-    local.get $t3
+    local.get $t2
     i32.store $heap offset=4
     local.get $self
-    local.get $t2
+    local.get $t1
     i32.store $heap offset=8
     local.get $block
     ;; 15 |     add(&mut rows, 1, 1, 3)
@@ -458,10 +444,6 @@
     i32.const 2
     i32.const 2
     call $rt:release_spilled
-    local.get $t0
-    i32.const 48
-    i32.add
-    global.set $stack
   )
   (func $add (param $rows i32) (param $row i32) (param $at i32) (param $amount i32)
     ;; 11 |     rows[row].cells[at] += amount

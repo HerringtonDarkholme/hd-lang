@@ -109,9 +109,10 @@ created. On Unix the directory is mode 0700 and its files 0600. It holds:
 
 - `program.wasm`, the exact bytes that run;
 - `run.json`: the journal format, the host ABI, the provider identities,
-  the profile, grant, limits, arguments, working directory and the run's
-  origin time. Any hd that reads that journal format and serves that ABI
-  can resume the run, so an upgrade does not strand it;
+  the profile, engine, grant, limits, arguments, working directory and the
+  run's origin time. Any hd that reads that journal format, serves that ABI and
+  has that engine can resume the run, so an upgrade does not strand it. A file
+  that names no engine is of a run on Wasmtime;
 - `journal`, append-only and never rewritten;
 - `lock`, held by the running process, with its pid.
 

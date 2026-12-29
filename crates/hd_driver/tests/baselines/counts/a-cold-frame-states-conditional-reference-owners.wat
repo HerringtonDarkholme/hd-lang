@@ -19,7 +19,7 @@
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 17 funcref))
-  (func $tagged'1 (param $frame i32) (param $value.0 i32) (param $value.1 i32) (param $value.2 i32) (result i32 i32) (local $t4 i32) (local $t6 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32) (local $t5 i32)
+  (func $tagged'1 (param $frame i32) (param $value.0 i32) (param $value.1 i32) (param $value.2 i32) (result i32 i32) (local $t4 i32) (local $t5 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
     ;; 15 |     pause!()
     global.get $stack
     global.get $stack_limit
@@ -186,20 +186,17 @@
               i32.load $heap
               local.get $t1
               i32.load $heap offset=4
-              local.get $t1
-              i32.load $heap offset=8
-              drop
-              local.set $t5
+              local.set $value.0
               i32.eqz
               if
-                local.get $t5
+                local.get $value.0
                 call $rt:release_ref
               end
             end
             i32.const 0
             local.set $value.1
             i32.const 1
-            local.set $t6
+            local.set $t5
             br 1
           end
     ;; 16 |     match value:
@@ -246,13 +243,9 @@
           i32.lt_u
           if
             local.get $t4
-            local.get $value.0
-            local.get $value.2
-            drop
-            local.set $t5
             i32.eqz
             if
-              local.get $t5
+              local.get $value.0
               call $rt:release_ref
             end
           end
@@ -280,7 +273,7 @@
           i32.or
           i32.store $heap offset=12
         end
-        local.get $t6
+        local.get $t5
         if (result i32)
           local.get $frame
           local.get $frame
@@ -429,7 +422,7 @@
     local.get $t0
     call $rt:cancel_leave
   )
-  (func $tagged.drop (param $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
+  (func $tagged.drop (param $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 15 |     pause!()
     local.get $t0
     i32.load $heap offset=12
@@ -443,20 +436,13 @@
       local.get $t0
       i32.load $heap offset=28
       local.set $t2
-      local.get $t0
-      i32.load $heap offset=32
-      local.set $t3
       i32.const 1
       i32.lt_u
       if
         local.get $t1
-        local.get $t2
-        local.get $t3
-        drop
-        local.set $t4
         i32.eqz
         if
-          local.get $t4
+          local.get $t2
           call $rt:release_ref
         end
       end

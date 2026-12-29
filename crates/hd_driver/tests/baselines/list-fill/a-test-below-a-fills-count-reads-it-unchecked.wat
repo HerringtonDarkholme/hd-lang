@@ -6,7 +6,7 @@
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "impl[T] List[T].reserve_for[bool]" (func $"impl[T] List[T].reserve_for[bool]" (param i32 i32)))
   (import "fixture" "rt:panic'4" (func $rt:panic'4))
-  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
+  (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
@@ -115,8 +115,6 @@
       i32.sub
       i64.extend_i32_u
       i64.add
-      i64.const 1
-      i64.mul
       local.get $alignment
       i64.extend_i32_u
       i64.add
@@ -129,15 +127,11 @@
       if
         local.get $alignment
         local.get $t2
-        i32.const 1
-        i32.mul
         i32.add
         i32.const 0
         local.get $n
         local.get $t1
         i32.sub
-        i32.const 1
-        i32.mul
         memory.fill $heap
         local.get $t2
         local.get $n
@@ -145,8 +139,6 @@
         i32.sub
         i32.add
         local.set $t2
-        local.get $n
-        local.set $t1
         br 1
       end
       loop
@@ -331,10 +323,12 @@
         end
       end
     end
-    local.get $alignment
     local.get $capacity'1
-    local.get $t2
-    call $rt:release_spilled
+    if
+      local.get $alignment
+      local.get $capacity'1
+      call $free_room
+    end
     ;; 20 |     count
     local.get $count
     ;; 9 |     let mut flags = [for _ in 0..n => false]
@@ -343,7 +337,7 @@
     i32.add
     global.set $stack
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $remaining'1 i64) (local $at i32) (local $remaining'2 i64) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $remaining'1 i64) (local $at i32) (local $remaining'2 i64) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
     ;; 23 |     println("${marks(10, 3)} ${marks(0, 1)}")
     i32.const 10
     i32.const 3
@@ -375,7 +369,6 @@
       local.set $t4
     end
     local.get $t4
-    local.tee $t5
     local.get $at
     i32.add
     local.set $at
@@ -403,12 +396,12 @@
         br 0
       end
     end
-    local.get $t5
+    local.get $t4
     local.get $t1
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t5
+    local.get $t4
     local.get $t2
     i32.add
     local.get $t0

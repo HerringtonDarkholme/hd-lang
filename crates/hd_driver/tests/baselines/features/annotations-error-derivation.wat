@@ -17,7 +17,7 @@
     i32.const 0
     i32.const 0
   )
-  (func $"error Display for LoadError.to_string" (param $self i32) (result i32 i32) (local $text.0 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $"error Display for LoadError.to_string" (param $self i32) (result i32 i32) (local $text.0 i32) (local $t0 i32) (local $t1 i32)
     ;; 27 |     @error("cannot read $path")
     local.get $self
     i32.load $heap
@@ -50,10 +50,9 @@
         local.set $t1
       end
       local.get $t1
-      local.tee $t2
       i32.const 543449445
       i32.store $heap offset=8 align=1
-      local.get $t2
+      local.get $t1
       i64.const 8223700941521445219
       i64.store $heap align=1
       local.get $t1
@@ -97,7 +96,7 @@
     ;; 25 | @error
     local.get $t0
   )
-  (func $"impl Display for YamlError.to_string" (param $self i32) (result i32 i32) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $t0 i32) (local $t1 i32) (local $destination i32) (local $t2 i32)
+  (func $"impl Display for YamlError.to_string" (param $self i32) (result i32 i32) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $t0 i32) (local $t1 i32) (local $destination i32)
     ;; 15 |         "bad yaml at line ${self.line}"
     local.get $self
     i64.load $heap
@@ -136,20 +135,18 @@
       local.set $t1
     end
     local.get $t1
-    local.tee $destination
-    local.tee $t2
     i64.const 2334393380926157921
     i64.store $heap offset=9 align=1
-    local.get $t2
+    local.get $t1
     i64.const 2336362572109866081
     i64.store $heap offset=1 align=1
-    local.get $t2
+    local.get $t1
     i64.const 7308895158390776096
     i64.store $heap offset=8 align=1
-    local.get $t2
+    local.get $t1
     i64.const 7813008101420065122
     i64.store $heap align=1
-    local.get $destination
+    local.get $t1
     i32.const 17
     i32.add
     local.set $destination
@@ -334,7 +331,7 @@
     i32.wrap_i64
     i32.const 0
   )
-  (func $"error Display for FsError.to_string" (param $self i32) (result i32 i32) (local $text.0 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $"error Display for FsError.to_string" (param $self i32) (result i32 i32) (local $text.0 i32) (local $t0 i32) (local $t1 i32)
     ;; 21 |     @error("not found: $path")
     local.get $self
     i32.load $heap
@@ -366,13 +363,12 @@
         local.set $t1
       end
       local.get $t1
-      local.tee $t2
       i32.const 32
       i32.store8 $heap offset=10
-      local.get $t2
+      local.get $t1
       i32.const 14948
       i32.store16 $heap offset=8 align=1
-      local.get $t2
+      local.get $t1
       i64.const 7959390400869068654
       i64.store $heap align=1
       local.get $t1

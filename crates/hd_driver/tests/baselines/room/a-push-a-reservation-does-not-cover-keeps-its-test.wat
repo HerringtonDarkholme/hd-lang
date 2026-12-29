@@ -5,7 +5,7 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl[T] List[T].reserve_for[usize]" (func $"impl[T] List[T].reserve_for[usize]" (param i32 i32)))
   (import "fixture" "impl[T < Clone] List[T] #2.cloned[usize]" (func $"impl[T < Clone] List[T] #2.cloned[usize]" (param i32 i32 i32) (result i32 i32 i32)))
-  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
+  (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[usize]" (func $"impl[T] Drop for Buffer[T].drop[usize]" (param i32)))
   (import "fixture" "impl[T] List[T].insert[usize]" (func $"impl[T] List[T].insert[usize]" (param i32 i32 i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
@@ -384,10 +384,14 @@
         br 0
       end
     end
-    local.get $snap.buffer.ptr
     local.get $snap.buffer.capacity
-    local.get $alignment
-    call $rt:release_spilled
+    if
+      local.get $snap.buffer.ptr
+      local.get $snap.buffer.capacity
+      i32.const 4
+      i32.mul
+      call $free_room
+    end
     ;; 32 |     out
     local.get $t0
     i32.load $heap offset=8

@@ -81,37 +81,50 @@ fillpreds(Fn *f)
 }
 
 static void
-porec(Blk *b, uint *npo)
-{
-	Blk *s1, *s2;
-	uint32_t k;
-
-	if (!b || b->id != -1u)
-		return;
-	b->id = 0; /* marker */
-	s1 = b->s1;
-	s2 = b->s2;
-	if (s1 && s2 && s1->loop > s2->loop) {
-		s1 = b->s2;
-		s2 = b->s1;
-	}
-	porec(s1, npo);
-	porec(s2, npo);
-	if (b->jmp.type == Jjtbl)
-		for (k = 0; k < b->njtbl; k++)
-			porec(b->jtbl[k], npo);
-	b->id = (*npo)++;
-}
-
-static void
 fillrpo(Fn *f)
 {
-	Blk *b, **p;
+	typedef struct { Blk *b; uint k; } PoFrame;
+	Blk *b, *s1, *s2, *child, **p;
+	PoFrame *stk, *top;
+	uint cap, nstk;
 
-	for (b=f->start; b; b=b->link)
+	cap = 0;
+	for (b=f->start; b; b=b->link) {
 		b->id = -1u;
+		cap++;
+	}
 	f->nblk = 0;
-	porec(f->start, &f->nblk);
+	if (f->start) {
+		stk = alloc(cap * sizeof stk[0]);
+		f->start->id = 0; /* marker */
+		stk[0] = (PoFrame){f->start, 0};
+		nstk = 1;
+		while (nstk) {
+			top = &stk[nstk - 1];
+			b = top->b;
+			if (top->k < 2) {
+				s1 = b->s1;
+				s2 = b->s2;
+				if (s1 && s2 && s1->loop > s2->loop) {
+					s1 = b->s2;
+					s2 = b->s1;
+				}
+				child = top->k == 0 ? s1 : s2;
+				top->k++;
+			} else if (b->jmp.type == Jjtbl && top->k - 2 < b->njtbl) {
+				child = b->jtbl[top->k - 2];
+				top->k++;
+			} else {
+				b->id = f->nblk++;
+				nstk--;
+				continue;
+			}
+			if (child && child->id == -1u) {
+				child->id = 0;
+				stk[nstk++] = (PoFrame){child, 0};
+			}
+		}
+	}
 	vgrow(&f->rpo, f->nblk);
 	for (p=&f->start; (b=*p);) {
 		if (b->id == -1u) {
@@ -247,31 +260,43 @@ fillfron(Fn *fn)
 }
 
 static void
-loopmark(Blk *hd, Blk *b, void f(Blk *, Blk *))
+loopmark(Blk *hd, Blk *b, void f(Blk *, Blk *), Blk **stk)
 {
-	uint p;
+	uint nstk, p;
+	Blk *cur, *pred;
 
 	if (b->id < hd->id || b->visit == hd->id)
 		return;
 	b->visit = hd->id;
-	f(hd, b);
-	for (p=0; p<b->npred; ++p)
-		loopmark(hd, b->pred[p], f);
+	stk[0] = b;
+	nstk = 1;
+	while (nstk) {
+		cur = stk[--nstk];
+		f(hd, cur);
+		for (p=cur->npred; p-- > 0;) {
+			pred = cur->pred[p];
+			if (pred->id < hd->id || pred->visit == hd->id)
+				continue;
+			pred->visit = hd->id;
+			stk[nstk++] = pred;
+		}
+	}
 }
 
 void
 loopiter(Fn *fn, void f(Blk *, Blk *))
 {
 	uint n, p;
-	Blk *b;
+	Blk *b, **stk;
 
+	stk = alloc(fn->nblk * sizeof stk[0]);
 	for (b=fn->start; b; b=b->link)
 		b->visit = -1u;
 	for (n=0; n<fn->nblk; ++n) {
 		b = fn->rpo[n];
 		for (p=0; p<b->npred; ++p)
 			if (b->pred[p]->id >= n)
-				loopmark(b, b->pred[p], f);
+				loopmark(b, b->pred[p], f, stk);
 	}
 }
 
@@ -345,13 +370,18 @@ fillloop(Fn *fn)
 static void
 uffind(Blk **pb, Blk **uf)
 {
-	Blk **pb1;
+	Blk *r, *x, *next;
 
-	pb1 = &uf[(*pb)->id];
-	if (*pb1) {
-		uffind(pb1, uf);
-		*pb = *pb1;
+	r = *pb;
+	while (uf[r->id])
+		r = uf[r->id];
+	x = *pb;
+	while (uf[x->id] && uf[x->id] != r) {
+		next = uf[x->id];
+		uf[x->id] = r;
+		x = next;
 	}
+	*pb = r;
 }
 
 /* requires rpo and no phis, breaks cfg */

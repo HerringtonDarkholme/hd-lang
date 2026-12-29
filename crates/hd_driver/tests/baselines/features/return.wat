@@ -2,10 +2,7 @@
 (module
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
-  (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "stack" (global $stack (mut i32)))
-  (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
-  (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "heap" (memory $heap 1))
   (func $ret_field (param $r.name.0 i32) (param $r.name.1 i32) (result i32 i32)
     ;; 13 |     r.name
     local.get $r.name.0
@@ -48,10 +45,9 @@
       local.set $t1
     end
     local.get $t1
-    local.tee $destination
     i32.const 15726
     i32.store16 $heap align=1
-    local.get $destination
+    local.get $t1
     i32.const 2
     i32.add
     local.set $destination
@@ -113,42 +109,12 @@
     ;; 19 |     &r.name
     local.get $r
   )
-  (func $use_rets (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
+  (func $use_rets (param $t1 i32) (param $t0 i32) (result i32)
     ;; 22 |     ret_param(r.name).len() + ret_field(r).len() + ret_ref_field(&r).len()
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 16
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 16
-    i32.sub
-    local.tee $t0
-    global.set $stack
     local.get $t0
-    i64.const 0
-    i64.store $heap
     local.get $t0
-    local.get $t1
-    i32.store $heap offset=8
-    local.get $t0
-    local.get $t2
-    i32.store $heap offset=12
-    local.get $t0
-    i32.load $heap offset=12
-    local.get $t0
-    i32.load $heap offset=12
     i32.add
     local.get $t0
-    i32.load $heap offset=12
     i32.add
-    local.get $t0
-    i32.const 16
-    i32.add
-    global.set $stack
   )
 )

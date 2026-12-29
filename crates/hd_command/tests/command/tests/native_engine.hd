@@ -2,7 +2,7 @@
 ## does there what it does on Node, its native images run on no other engine,
 ## and a build without it says so. The tests of `hd_engine` and the conformance
 ## suite judge what its machine code does.
-use pkg.durable.held
+use pkg.durable.{held, refused}
 use pkg.{Place, exits, has_native, native, place, prints, program}
 use std.fs.{FsRead, FsWrite}
 use std.host.Env
@@ -75,6 +75,14 @@ it("stops a durable run that goes on with hd resume", timeout=5minutes):
         rows=.Some(3),
     )
     run.stop!()
+    # Which engine goes on shows only here: both do the same.
+    config := ".hd/runs/${run.id}/run.json"
+    pinned := at.read!(config)
+    other := pinned.replace("\"engine\": \"native\"", "\"engine\": \"later\"")
+    assert(other != pinned, pinned)
+    at.write!([(config, other)])
+    refused(&at.hd!(["resume", run.id]), "the engine `later`, which this hd does not have")
+    at.write!([(config, pinned)])
     ran := at.hd!(["resume", run.id])
     assert_equal((ran.status, ran.stdout), (0, "after\n"), ran.stderr)
 

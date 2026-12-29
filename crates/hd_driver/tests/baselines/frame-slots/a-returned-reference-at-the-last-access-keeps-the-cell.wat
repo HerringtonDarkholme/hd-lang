@@ -12,8 +12,6 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    ;; 16 |     r := pass_on(tally)
-    local.tee $t0
     ;; 17 |     r.n
     i64.load $heap
     ;; 15 |     tally := box(Tally { n: 0 })

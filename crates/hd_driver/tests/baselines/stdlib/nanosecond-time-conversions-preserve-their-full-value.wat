@@ -3031,27 +3031,18 @@
     i64.const 0
     i64.store $heap
     block
-      block
-        block
-          local.get $t4
-          i32.eqz
-          if
-            br 1
-          else
-            local.get $t0
-            local.get $t3
-            i32.store $heap offset=8
-            local.get $t0
-            local.get $t2
-            i32.store $heap offset=12
-            local.get $t0
-            local.get $actual.nanos
-            i32.store $heap offset=16
-            br 2
-          end
-        end
-        br 1
-      end
+      local.get $t4
+      i32.eqz
+      br_if 0
+      local.get $t0
+      local.get $t3
+      i32.store $heap offset=8
+      local.get $t0
+      local.get $t2
+      i32.store $heap offset=12
+      local.get $t0
+      local.get $actual.nanos
+      i32.store $heap offset=16
       local.get $t0
       i32.const 8
       i32.add
@@ -3140,27 +3131,18 @@
     i64.const 0
     i64.store $heap
     block
-      block
-        block
-          local.get $t2
-          i32.eqz
-          if
-            br 1
-          else
-            local.get $t0
-            local.get $t1
-            i32.store $heap offset=8
-            local.get $t0
-            local.get $text.1
-            i32.store $heap offset=12
-            local.get $t0
-            local.get $text.0
-            i32.store $heap offset=16
-            br 2
-          end
-        end
-        br 1
-      end
+      local.get $t2
+      i32.eqz
+      br_if 0
+      local.get $t0
+      local.get $t1
+      i32.store $heap offset=8
+      local.get $t0
+      local.get $text.1
+      i32.store $heap offset=12
+      local.get $t0
+      local.get $text.0
+      i32.store $heap offset=16
       local.get $t0
       i32.const 8
       i32.add

@@ -12,7 +12,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $replace (param $held.len i32) (param $held.buffer.capacity i32) (param $held.buffer.ptr i32) (result i32 i32 i32) (local $t0 i32) (local $block i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
+  (func $replace (param $held.len i32) (param $held.buffer.capacity i32) (param $held.buffer.ptr i32) (result i32 i32 i32) (local $t0 i32) (local $block i32) (local $t1 i32) (local $t2 i32)
     ;; 12 |     let mut held = xs.clone()
     global.get $stack
     global.get $stack_limit
@@ -118,9 +118,10 @@
     local.get $t0
     i32.const 8
     i32.add
-    local.tee $t3
     call $"impl[T] Drop for List[T].drop[*Ring]"
-    local.get $t3
+    local.get $t0
+    i32.const 8
+    i32.add
     call $"impl[T] Drop for Buffer[T].drop[*Ring]"
     local.get $t0
     i32.load $heap offset=32

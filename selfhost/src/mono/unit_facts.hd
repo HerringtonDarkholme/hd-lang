@@ -1,8 +1,8 @@
 ## What an instance's unit key holds of the collected program
 ## (`docs/compiler/wasm.md` §23.41), hashed by content: where its calls go,
-## the closures its types reach, its loans, and what the link decided for the
-## whole program. The driver adds what it alone knows, as the body's hash and
-## those of the declarations it names.
+## the closures its types reach, its loans, and what it reads of the link's
+## decisions for the whole program. The driver adds what it alone knows, as the
+## body's hash and those of the declarations it names.
 ##
 ## Cost: one hash per distinct type and per distinct target, then one step per
 ## call and per loan.
@@ -112,9 +112,11 @@ impl UnitFacts:
             _ => .None
 
     ## Call target `c` by stable names: its arguments are in the callee's key.
-    pub fn target(&mut self, c: &CallTarget) -> Hash128:
-        let mut h = stable("emit-target-v2")
+    ## `marks` are what the link decided for the instance that it enters.
+    pub fn target(&mut self, c: &CallTarget, marks: u8) -> Hash128:
+        let mut h = stable("emit-target-v3")
         h.hash(c.key)
+        h.u8(marks)
         h.u64(c.lends)
         h.hash(self.paths.hash(c.item))
         h.hash(self.canon(c.ret))
@@ -146,20 +148,12 @@ impl UnitFacts:
             let e: u8 = if l.exclusive: 1 else: 0
             h.u8(e | (if l.dynamic: 2 else: 0))
 
-    ## What every unit's key holds of the program `found` and `f` tell of,
-    ## whose instances have `keys`.
-    pub fn link(&mut self, found: &Whole, f: &Linked, keys: &List[Hash128]) -> Hash128:
-        let mut h = stable("emit-link-v1")
+    ## What every unit's key holds of the program that `found` and `f` tell of.
+    ## What only some units read, these have in their own digests, so that
+    ## another program's unit is this one's where both read the same.
+    pub fn link(&mut self, found: &Whole, f: &Linked) -> Hash128:
+        let mut h = stable("emit-link-v2")
         h.u8(if f.decisions.returned: 1 else: 0)
-        for methods in [&found.ready_slots, &found.driven, &found.blocking, &found.drive_only]:
-            hash_set(&mut h, &[for m in methods => self.paths.hash(*m)])
-        let mut lent: List[Hash128] = []
-        for (t, exclusive) in &f.decisions.lent:
-            let mut one = stable("lent")
-            one.hash(self.canon(*t))
-            one.u8(if *exclusive: 1 else: 0)
-            lent.push(one.finish())
-        hash_set(&mut h, &lent)
         h.u8(if found.written.is_some(): 1 else: 0)
         match &found.written:
             .Some(types) =>
@@ -168,9 +162,28 @@ impl UnitFacts:
                     all.push(self.canon(*t))
                 hash_set(&mut h, &all)
             .None => pass
-        for rows in [&found.cyclic, &found.ready]:
-            hash_set(&mut h, &[for k in rows => keys[usize(*k)]])
         h.finish()
+
+    ## What the code that calls through a value of a trait reads of the
+    ## program's other calls through one, by trait: which of its methods they
+    ## drive, whose slots every table of it then has, and which complete at once
+    ## in every implementation. A trait with none is not here; `NONE` has all.
+    pub fn drives(&self, found: &Whole) -> Map[u32, Hash128]:
+        let mut by: Map[u32, List[Hash128]] = {}
+        for (bit, methods) in [(0u8, &found.driven), (1, &found.blocking), (2, &found.ready_slots)]:
+            for m in methods:
+                let mut one = stable("driven")
+                one.u8(bit)
+                one.hash(self.paths.hash(*m))
+                made := one.finish()
+                for at in [self.paths.parent(*m), NONE]:
+                    by.get_or_insert(at, []).push(made)
+        let mut out: Map[u32, Hash128] = {}
+        for (trait_, all) in &by:
+            let mut h = stable("drives")
+            hash_set(&mut h, all)
+            out[*trait_] = h.finish()
+        out
 
     ## What the code that names each of the program's bindings reads of it, by
     ## its path's hash: its place among `slots`, and its value, when it is of one

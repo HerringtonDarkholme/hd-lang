@@ -4,7 +4,7 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl[T] List[T].reserve_for[usize]" (func $"impl[T] List[T].reserve_for[usize]" (param i32 i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
-  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
+  (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -101,14 +101,13 @@
             local.get $t1
             i32.const 1
             i32.add
-            local.set $t1
+            local.tee $t1
     ;; 47 |             k += 1
             local.get $k
             i32.const 1
             i32.add
             local.set $k
     ;; 46 |         for _ in 0..2:
-            local.get $t1
             i32.const 2
             i32.lt_u
             br_if 0
@@ -186,10 +185,14 @@
     ;; 42 |     let mut xs: List[usize] = []
     local.get $t0
     if
-      local.get $alignment
       local.get $xs.buffer.capacity
-      local.get $xs.len
-      call $rt:release_spilled
+      if
+        local.get $alignment
+        local.get $xs.buffer.capacity
+        i32.const 4
+        i32.mul
+        call $free_room
+      end
     end
     ;; 51 |     s
     local.get $s
@@ -356,10 +359,14 @@
         end
       end
     end
-    local.get $alignment
     local.get $t2
-    local.get $t3
-    call $rt:release_spilled
+    if
+      local.get $alignment
+      local.get $t2
+      i32.const 4
+      i32.mul
+      call $free_room
+    end
     ;; 13 |     s
     local.get $s
     ;; 9 |     xs := [for k in 0..n if k % 2 == 0 => k]
@@ -531,10 +538,14 @@
     ;; 31 |     let mut xs: List[usize] = []
     local.get $t0
     if
-      local.get $alignment
       local.get $xs.buffer.capacity
-      local.get $xs.len
-      call $rt:release_spilled
+      if
+        local.get $alignment
+        local.get $xs.buffer.capacity
+        i32.const 4
+        i32.mul
+        call $free_room
+      end
     end
     ;; 39 |     s
     local.get $s
@@ -755,10 +766,14 @@
         end
       end
     end
-    local.get $alignment
     local.get $capacity'1
-    local.get $t2
-    call $rt:release_spilled
+    if
+      local.get $alignment
+      local.get $capacity'1
+      i32.const 4
+      i32.mul
+      call $free_room
+    end
     ;; 21 |     s
     local.get $s
     ;; 16 |     let mut xs = [for k in 0..n => k]
@@ -1001,10 +1016,14 @@
         end
       end
     end
-    local.get $alignment
     local.get $capacity'1
-    local.get $t2
-    call $rt:release_spilled
+    if
+      local.get $alignment
+      local.get $capacity'1
+      i32.const 4
+      i32.mul
+      call $free_room
+    end
     ;; 28 |     s
     local.get $s
     ;; 24 |     let mut xs = [for k in 0..n => k]
@@ -1216,10 +1235,14 @@
         end
       end
     end
-    local.get $alignment
     local.get $capacity'1
-    local.get $t2
-    call $rt:release_spilled
+    if
+      local.get $alignment
+      local.get $capacity'1
+      i32.const 4
+      i32.mul
+      call $free_room
+    end
     ;; 58 |     s
     local.get $s
     ;; 54 |     xs := [for k in 0..m => k]

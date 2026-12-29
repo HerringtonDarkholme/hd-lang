@@ -12,7 +12,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 16 funcref))
-  (func $entry (param $n.kids.buffer.ptr i32) (param $n.kids.buffer.capacity i32) (param $n.kids.len i32) (result i32 i32) (local $t0 i32) (local $t1 i32)
+  (func $entry (param $n.kids.buffer.ptr i32) (param $n.kids.buffer.capacity i32) (param $n.kids.len i32) (result i32 i32) (local $t0 i32)
     ;; 16 |     if Node::regular():
     global.get $stack
     global.get $stack_limit
@@ -72,9 +72,10 @@
     local.get $t0
     i32.const 40
     i32.add
-    local.tee $t1
     call $"impl[T] Drop for List[T].drop[Node]"
-    local.get $t1
+    local.get $t0
+    i32.const 40
+    i32.add
     call $"impl[T] Drop for Buffer[T].drop[Node]"
     local.get $t0
     i64.const 0
@@ -100,26 +101,23 @@
           local.get $n.kids.len
           i32.const 4
           i32.eq
-          if
-            br 1
-          else
-            local.get $t0
-            local.get $n.kids.len
-            i32.store $heap offset=8
-            local.get $t0
-            local.get $n.kids.buffer.capacity
-            i32.store $heap offset=12
-            local.get $t0
-            local.get $n.kids.buffer.ptr
-            i32.store $heap offset=16
-            local.get $t0
-            i32.const 0
-            i32.store $heap offset=20
-            local.get $t0
-            i32.const 0
-            i32.store $heap offset=24
-            br 2
-          end
+          br_if 0
+          local.get $t0
+          local.get $n.kids.len
+          i32.store $heap offset=8
+          local.get $t0
+          local.get $n.kids.buffer.capacity
+          i32.store $heap offset=12
+          local.get $t0
+          local.get $n.kids.buffer.ptr
+          i32.store $heap offset=16
+          local.get $t0
+          i32.const 0
+          i32.store $heap offset=20
+          local.get $t0
+          i32.const 0
+          i32.store $heap offset=24
+          br 1
         end
         br 1
       end

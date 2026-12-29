@@ -9,7 +9,7 @@
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
-  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
+  (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "impl[T] List[T].reserve[usize]" (func $"impl[T] List[T].reserve[usize]" (param i32 i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "impl[T] List[T].reserve_for[usize]" (func $"impl[T] List[T].reserve_for[usize]" (param i32 i32)))
@@ -261,7 +261,7 @@
     ;; 34 |     local := local_field(5)
     i32.const 5
     call $local_field
-    local.set $block
+    drop
     local.set $local.items.len
     local.set $local.items.buffer.capacity
     local.tee $local.items.buffer.ptr
@@ -294,11 +294,14 @@
     i32.load $heap offset=4
     i64.extend_i32_u
     local.tee $remaining'3
-    local.get $local.items.buffer.ptr
     local.get $local.items.buffer.capacity
-    local.get $local.items.len
-    local.get $block
-    call $rt:release_spilled
+    if
+      local.get $local.items.buffer.ptr
+      local.get $local.items.buffer.capacity
+      i32.const 4
+      i32.mul
+      call $free_room
+    end
     call $unsigned_width
     local.set $block
     local.get $t1

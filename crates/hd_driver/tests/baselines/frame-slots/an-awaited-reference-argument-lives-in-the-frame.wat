@@ -16,7 +16,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "ab_seen" (global $ab_seen (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $caller'1 (param $frame i32) (param $n i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32) (local $t4 i32) (local $t6 i32) (local $t5 i32) (local $repeated.0 i32) (local $repeated.1 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
+  (func $caller'1 (param $frame i32) (param $n i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32) (local $t3 i32) (local $t5 i32) (local $t4 i32) (local $repeated.1 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $repeated.0 i32)
     ;; 16 |     let text = "x".repeat(n)
     global.get $stack
     global.get $stack_limit
@@ -55,16 +55,16 @@
     else
       local.get $t0
       local.tee $t1
-      local.tee $t3
+      local.tee $repeated.0
       i64.const 0
       i64.store $heap offset=16 align=1
-      local.get $t3
+      local.get $repeated.0
       i64.const 0
       i64.store $heap offset=8 align=1
-      local.get $t3
+      local.get $repeated.0
       i64.const 0
       i64.store $heap offset=8 align=1
-      local.get $t3
+      local.get $repeated.0
       i64.const 0
       i64.store $heap align=1
       local.get $t1
@@ -83,10 +83,10 @@
         if
           local.get $frame
           i32.load $heap offset=8
-          local.set $t4
+          local.set $t3
         end
         block
-          local.get $t4
+          local.get $t3
           i32.eqz
           if
             local.get $t1
@@ -145,7 +145,7 @@
             i32.const 0
             i32.const 0
             call $rt:frame_ensure
-            local.set $t5
+            local.set $t4
             local.tee $frame
             i32.const 40
             i32.add
@@ -177,7 +177,7 @@
     ;; 17 |     size!(&text)
           block
             block
-              local.get $t4
+              local.get $t3
               i32.const 1
               i32.eq
               if
@@ -189,7 +189,7 @@
               end
               i32.const 0
               local.set $provider0.vtable
-              local.get $t4
+              local.get $t3
               i32.const 1
               i32.eq
               if
@@ -216,10 +216,10 @@
                 if
                   local.get $frame
                   local.get $t1
-                  local.get $t5
+                  local.get $t4
                   i32.const 1
                   call $rt:frame_ensure
-                  local.set $t5
+                  local.set $t4
                   local.tee $frame
                   i32.const 40
                   i32.add
@@ -297,7 +297,7 @@
             i32.const 0
             local.set $provider0
             i32.const 1
-            local.set $t6
+            local.set $t5
             br 1
           end
     ;; 16 |     let text = "x".repeat(n)
@@ -332,7 +332,7 @@
           i32.or
           i32.store $heap offset=12
         end
-        local.get $t6
+        local.get $t5
         if (result i32)
           local.get $frame
           local.get $frame
@@ -342,7 +342,7 @@
           i32.store $heap offset=12
           local.get $frame
         else
-          local.get $t5
+          local.get $t4
           if
             local.get $frame
             i32.const 8
@@ -373,7 +373,7 @@
     end
     local.get $frame
     local.get $t1
-    local.get $t5
+    local.get $t4
     i32.const 1
     call $rt:frame_ensure
     drop

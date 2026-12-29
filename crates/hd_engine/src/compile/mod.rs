@@ -5,6 +5,7 @@
 pub mod meta;
 pub mod qbe;
 mod translate;
+pub mod units;
 
 use std::ops::Range;
 use std::sync::atomic::AtomicUsize;
@@ -16,8 +17,9 @@ use crate::Result;
 use crate::layout::{self, EVERY_REQUEST, Layout};
 use hd_base::SliceSort as _;
 use meta::{Meta, bad};
-use qbe::{FRAMED, INLINED, Loc, NO_LOC, Object, Site};
+use qbe::{FRAMED, INLINED, Loc, NO_LOC, Site};
 use translate::{Made, Part, Work, words};
+use units::{Asks, Unit, Units};
 
 /// The choices that a module's code depends on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,8 +69,8 @@ pub struct Cold {
     pub func: u32,
 }
 
-/// How many bytes of functions go to QBE in one call: enough that starting
-/// one costs nothing beside it, and few enough that threads share a module.
+/// How many bytes of functions a thread takes at once: enough that asking for
+/// them costs nothing beside them, and few enough that threads share a module.
 const PART: usize = 24 << 10;
 
 /// The features of the Wasm that hd and its users' modules may use.
@@ -127,13 +129,45 @@ fn lock<T>(of: &Mutex<T>) -> MutexGuard<'_, T> {
     of.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Compiles `wasm`, which `meta` describes.
-pub fn compile(wasm: &[u8], meta: &Meta, options: Options) -> Result<(Layout, Code)> {
+/// Compiles `wasm`, which `meta` describes, but for the code that the store
+/// has.
+pub fn compile(
+    wasm: &[u8],
+    meta: &Meta,
+    options: Options,
+    store: Option<&Units<'_>>,
+) -> Result<(Layout, Code)> {
     let end = layout::end(meta).ok_or_else(|| bad("the module has too many globals and tables"))?;
+    // One that shares another's memory has its place in this process.
+    let store_of_all = store.filter(|_| !layout::is_beside(end));
+    let known = store_of_all.and_then(Units::module);
+    let (places, units) = if let Some(known) = known {
+        known
+    } else {
+        let made = translated(wasm, meta, options, end, store)?;
+        if let Some(store) = store_of_all {
+            store.keep(&made.0, &made.1);
+        }
+        made
+    };
+    let layout =
+        Layout::new(meta, places, end).ok_or_else(|| bad("the translation left a place out"))?;
+    Ok((layout, link(meta, &units)?))
+}
+
+/// Checks and translates `wasm`, whose instance's part of the heap ends at
+/// `end`: the places in that part, and the code of all functions.
+fn translated(
+    wasm: &[u8],
+    meta: &Meta,
+    options: Options,
+    end: i64,
+    store: Option<&Units<'_>>,
+) -> Result<(Box<[i32]>, Vec<Unit>)> {
     let (parts, code_end) = parts(wasm, meta.imported_funcs)?;
     let count = parts.len() + 1;
     let made = Made {
-        objects: std::iter::repeat_with(|| None).take(count).collect(),
+        parts: std::iter::repeat_with(|| None).take(count).collect(),
         ..Made::default()
     };
     let work = Arc::new(Work {
@@ -170,30 +204,34 @@ pub fn compile(wasm: &[u8], meta: &Meta, options: Options) -> Result<(Layout, Co
             }
         }
     };
-    let on_each = |run: &(dyn Fn() + Sync)| {
-        // cost: a task for each thread, at most one for each part.
-        pool.scope(|scope| (0..threads).for_each(|_| scope.spawn(|_| run())));
-    };
-    on_each(&check);
+    // cost: a task for each thread, at most one for each part.
+    pool.scope(|scope| (0..threads).for_each(|_| scope.spawn(|_| check())));
     if let Some(error) = lock(&error).take() {
         return Err(error);
     }
-    on_each(&|| work.run());
+    let (asks, asked) = store.map(Units::asks).unzip();
+    let asks = asks.unwrap_or_default();
+    pool.in_place_scope(|scope| {
+        // cost: as above, and the store is asked once for each part.
+        for asks in std::iter::repeat_n(asks, threads) {
+            scope.spawn(|_| work.run(asks));
+        }
+        if let (Some(store), Some(asked)) = (store, asked) {
+            store.serve(&asked);
+        }
+    });
     let made = std::mem::take(&mut *lock(&work.made));
     if let Some(error) = made.error {
         return Err(error);
     }
-    let layout = Layout::new(meta, made.places, end);
-    let objects = made.objects.into_iter().collect::<Option<Vec<_>>>();
-    let (Some(layout), Some(objects)) = (layout, objects) else {
-        return Err(bad("the translation left a part out"));
-    };
-    Ok((layout, link(meta, &objects)?))
+    let parts = made.parts.into_iter().collect::<Option<Vec<_>>>();
+    let parts = parts.ok_or_else(|| bad("the translation left a part out"))?;
+    Ok((made.places, parts.into_iter().flatten().collect()))
 }
 
-/// The stack of a thread that QBE runs on, which it uses for each block of a
-/// function (`vendor/qbe/qbe.h`). Only what is used takes memory.
-const STACK: usize = 64 << 20;
+/// Stack size for compiler worker threads. QBE's passes are iterative, so a
+/// modest stack suffices regardless of function size.
+const STACK: usize = 4 << 20;
 
 /// The threads that compile, as many as cores, of which a module may take
 /// fewer.
@@ -213,10 +251,10 @@ fn pool() -> Result<&'static rayon::ThreadPool> {
 /// Compiles the words of a module's glue and functions, which came with it.
 pub fn of_words(meta: &Meta, parts: &[&[u8]]) -> Result<Code> {
     // Threads of their own: those of the pool may wait for the outcome.
-    let objects = std::thread::scope(|scope| {
+    let units = std::thread::scope(|scope| {
         let start = |part| {
             let builder = std::thread::Builder::new().stack_size(STACK);
-            builder.spawn_scoped(scope, move || qbe::compile(&words(part)))
+            builder.spawn_scoped(scope, move || Asks::default().units(&words(part)))
         };
         let threads = parts
             .iter()
@@ -228,71 +266,73 @@ pub fn of_words(meta: &Meta, parts: &[&[u8]]) -> Result<Code> {
         threads
             .into_iter()
             .map(join)
-            .collect::<Result<Vec<Object>>>()
+            .collect::<Result<Vec<Vec<Unit>>>>()
     });
-    link(meta, &objects?)
+    link(meta, &units?.into_iter().flatten().collect::<Vec<_>>())
 }
 
 /// The place of a function whose body is in place of the one call of it.
 const NOWHERE: u32 = u32::MAX;
 
-/// Puts the parts after one another: all code, then all that seldom runs, so
-/// that code which runs shares its pages and cache lines with no other, then
+/// Puts the functions after one another: all code, then all that seldom runs,
+/// so that code which runs shares its pages and cache lines with no other, then
 /// all constants.
-fn link(meta: &Meta, objects: &[Object]) -> Result<Code> {
+fn link(meta: &Meta, units: &[Unit]) -> Result<Code> {
     let mut code = Code::default();
     // By symbol (`selfhost/src/qbe/il.hd`): the functions, the entries, then
     // the requests.
     let mut places = vec![NOWHERE; meta.funcs.len() + meta.types.len() + EVERY_REQUEST.len()];
     let add = |code: &mut Code, bytes: &[u8]| {
-        let at = align(&mut code.image, 0xCC)?;
+        let at = align(&mut code.image, crate::arch::CODE_PAD)?;
         code.image.extend(bytes);
         Ok::<_, crate::Error>(at)
     };
-    let texts: Vec<u32> = (objects.iter())
-        .map(|object| add(&mut code, &object.text))
+    let texts: Vec<u32> = (units.iter())
+        .map(|unit| add(&mut code, &unit.object.text))
         .collect::<Result<_>>()?;
-    let hot = align(&mut code.image, 0xCC)?;
-    let colds: Vec<u32> = (objects.iter())
-        .map(|object| add(&mut code, &object.cold))
+    let hot = align(&mut code.image, crate::arch::CODE_PAD)?;
+    let colds: Vec<u32> = (units.iter())
+        .map(|unit| add(&mut code, &unit.object.cold))
         .collect::<Result<_>>()?;
-    code.text = align(&mut code.image, 0xCC)?;
-    // Where the places of each part's bodies in place of calls start: after
-    // those of the parts before it.
-    let mut inlined = Vec::with_capacity(objects.len());
+    code.text = align(&mut code.image, crate::arch::CODE_PAD)?;
+    // Where the places of each function's bodies in place of calls start:
+    // after those of the functions before it.
+    let mut inlined = Vec::with_capacity(units.len());
     let mut next = 0u32;
-    for object in objects {
+    for unit in units {
         inlined.push(next);
-        next = (next.checked_add(object.places))
+        next = (next.checked_add(unit.place.inlined))
             .filter(|places| *places < NO_LOC - INLINED)
             .ok_or_else(|| bad("the module is too large"))?;
     }
-    let wasm = |part: usize, wasm: u32| match wasm & !FRAMED {
-        NO_LOC | 0..INLINED => wasm,
-        _ => wasm + inlined[part],
+    let wasm = |k: usize, wasm: u32| match wasm & !FRAMED {
+        NO_LOC => wasm,
+        0..INLINED => wasm + units[k].place.body,
+        _ => wasm + inlined[k],
     };
-    let mut locate = |part: usize, at: u32, locs: &[Loc]| {
+    let mut locate = |k: usize, at: u32, locs: &[Loc]| {
         code.locs.extend(locs.iter().map(|loc| Loc {
             offset: loc.offset + at,
-            wasm: wasm(part, loc.wasm),
+            wasm: wasm(k, loc.wasm),
         }));
     };
-    for (part, object) in objects.iter().enumerate() {
-        locate(part, texts[part], &object.locs);
+    for (k, unit) in units.iter().enumerate() {
+        locate(k, texts[k], &unit.object.locs);
     }
-    for (part, object) in objects.iter().enumerate() {
-        locate(part, colds[part], &object.cold_locs);
+    for (k, unit) in units.iter().enumerate() {
+        locate(k, colds[k], &unit.object.cold_locs);
     }
-    for (part, object) in objects.iter().enumerate() {
-        code.sites.extend(object.sites.iter().map(|site| Site {
-            place: wasm(part, site.place),
-            caller: wasm(part, site.caller),
+    let unknown = || bad("an unknown symbol");
+    for (k, Unit { object, place, .. }) in units.iter().enumerate() {
+        code.sites.extend(place.sites.iter().map(|site| Site {
+            place: wasm(k, site.place),
+            caller: wasm(k, site.caller),
             ..*site
         }));
         for symbol in &object.symbols {
             let base = match symbol.section {
-                qbe::TEXT => Some(texts[part]),
-                qbe::COLD => Some(colds[part]),
+                qbe::TEXT => Some(texts[k]),
+                qbe::COLD => Some(colds[k]),
                 _ => None,
             };
             if let Some(base) = base {
@@ -301,41 +341,46 @@ fn link(meta: &Meta, objects: &[Object]) -> Result<Code> {
                     size: symbol.frame,
                 });
             }
+            let of = || (place.symbols.get(symbol.id as usize)).ok_or_else(unknown);
             if symbol.global && symbol.section != qbe::UNDEFINED {
-                *places
-                    .get_mut(symbol.id as usize)
-                    .ok_or_else(|| bad("an unknown symbol"))? = texts[part] + symbol.offset;
+                let place = places.get_mut(*of()? as usize).ok_or_else(unknown)?;
+                *place = texts[k] + symbol.offset;
             } else if symbol.section == qbe::COLD {
                 code.colds.push(Cold {
-                    offset: colds[part] + symbol.offset,
-                    func: symbol.id,
+                    offset: colds[k] + symbol.offset,
+                    func: *of()?,
                 });
             }
         }
     }
-    for (part, object) in objects.iter().enumerate() {
+    for (k, Unit { object, place, .. }) in units.iter().enumerate() {
         let rodata = align(&mut code.image, 0)?;
         code.image.extend(&object.rodata);
         for relocation in &object.relocations {
             let symbol = &object.symbols[relocation.symbol as usize];
             let to = if symbol.global {
-                *places
-                    .get(symbol.id as usize)
+                (place.symbols.get(symbol.id as usize))
+                    .and_then(|symbol| places.get(*symbol as usize))
                     .filter(|place| **place != NOWHERE)
-                    .ok_or_else(|| bad("an unknown symbol"))?
+                    .copied()
+                    .ok_or_else(unknown)?
             } else {
                 symbol.offset
                     + match symbol.section {
                         qbe::RODATA => rodata,
-                        qbe::COLD => colds[part],
-                        _ => texts[part],
+                        qbe::COLD => colds[k],
+                        _ => texts[k],
                     }
             };
             let from = if relocation.cold { &colds } else { &texts };
-            let at = from[part] + relocation.offset;
-            let value = i64::from(to) + i64::from(relocation.add) - i64::from(at);
-            let value = i32::try_from(value).map_err(bad)?;
-            code.image[at as usize..][..4].copy_from_slice(&value.to_le_bytes());
+            let at = (from[k] + relocation.offset) as usize;
+            crate::arch::apply_relocation(
+                &mut code.image,
+                at,
+                to as usize,
+                relocation.add,
+                relocation.kind,
+            )?;
         }
     }
     code.frames.sort_stable_by_key(|frame| frame.offset);
@@ -358,7 +403,7 @@ fn link(meta: &Meta, objects: &[Object]) -> Result<Code> {
     Ok(code)
 }
 
-/// Pads `image` for a part, and says where that starts.
+/// Pads `image` for what comes next, and says where that starts.
 fn align(image: &mut Vec<u8>, with: u8) -> Result<u32> {
     image.resize(image.len().next_multiple_of(16), with);
     u32::try_from(image.len()).map_err(bad)
