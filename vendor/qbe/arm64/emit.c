@@ -1563,6 +1563,10 @@ arm64_emitfn(Fn *fn, FILE *out)
 	uchar *tbzp;
 	Ins *carry = 0;
 
+	if (objmode) {
+		arm64_encfn(fn);
+		return;
+	}
 	e = &(E){.f = out, .fn = fn};
 	uint64_t *gpr_out = arm64_compute_gpr_out(fn);
 	/* past this bound a conditional branch may not reach */

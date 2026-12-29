@@ -161,23 +161,24 @@ compile(Fn *fn, FILE *outf)
 		filluse(fn);
 	if (hdopt(fn))
 		filluse(fn);
-	if (T.gpr0 == 1)
+	if (T.gpr0 == 1 && !T.arm64) {
 		splitpaths(fn);
-	if (T.gpr0 == 1)
 		freefp(fn);
+	} else if (T.arm64)
+		splitpaths(fn);
 	T.abi1(fn);
 	simpl(fn);
 	fillcfg(fn);
 	filluse(fn);
 	T.isel(fn);
 	fillcfg(fn);
-	if (T.gpr0 == 1)
+	if (T.gpr0 == 1 || T.arm64)
 		sinkvalues(fn);
 	if (fillloop(fn)) {
 		filldom(fn);
-		if (T.gpr0 == 1)
+		if (T.gpr0 == 1 && !T.arm64)
 			amd64_hoist_consts(fn);
-		else if (strncmp(T.name, "arm64", 5) == 0)
+		else if (T.arm64)
 			arm64_hoist_consts(fn);
 	}
 	filllive(fn);
@@ -201,7 +202,7 @@ compile(Fn *fn, FILE *outf)
 		sort_slot_runs(fn);
 	replicatedispatch(fn);
 	assert(fn->rpo[0] == fn->start);
-	if (T.gpr0 == 1)
+	if (T.gpr0 == 1 || T.arm64)
 		hdlayout(fn);
 	for (n=0;; n++)
 		if (n == fn->nblk-1) {
@@ -209,7 +210,7 @@ compile(Fn *fn, FILE *outf)
 			break;
 		} else
 			fn->rpo[n]->link = fn->rpo[n+1];
-	if (T.gpr0 != 1)
+	if (T.gpr0 != 1 && !T.arm64)
 		layout_cold_blocks(fn);
 	if (!dbg) {
 		T.emitfn(fn, outf);

@@ -141,12 +141,24 @@ pub unsafe extern "C" fn leave_trapped() {
 // Stack unwinding
 // ---------------------------------------------------------------------------
 
+/// Address of C's `memmove`, called by compiled code on its own stack.
+pub fn copy_fn() -> u64 {
+    libc::memmove as *const () as u64
+}
+
+/// Address of C's `memset`, called by compiled code on its own stack.
+pub fn fill_fn() -> u64 {
+    libc::memset as *const () as u64
+}
+
 /// Where `call_host` left its caller's return address: above the 6 pushed
 /// callee-saved registers (`r15..rbx, rbp`).
 pub fn trace_call_at(code: usize, stack: &Stack) -> Option<At> {
     stack.read(code + 48).map(|pc| At {
         pc: pc.wrapping_sub(1),
         stack: code + 56,
+        fp: 0,
+        lr: 0,
     })
 }
 
@@ -154,6 +166,8 @@ fn returned(stack: &Stack, place: usize) -> Option<At> {
     Some(At {
         pc: stack.read(place)?.wrapping_sub(1),
         stack: place + 8,
+        fp: 0,
+        lr: 0,
     })
 }
 

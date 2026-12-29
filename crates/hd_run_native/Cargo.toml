@@ -21,7 +21,7 @@ testing = []
 
 # Those of `hd_run_wasmtime`, whose manifest says what each is for, where the
 # engine runs; elsewhere the crate is empty.
-[target.'cfg(all(target_arch = "x86_64", target_os = "linux"))'.dependencies]
+[target.'cfg(any(all(target_arch = "x86_64", target_os = "linux"), all(target_arch = "aarch64", target_os = "macos")))'.dependencies]
 tempfile = "=3.27.0"
 hd_base = { workspace = true }
 hd_cache = { workspace = true, features = ["disk"] }

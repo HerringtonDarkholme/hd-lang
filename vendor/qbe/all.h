@@ -64,10 +64,13 @@ struct Target {
 	int ngpr;
 	int fpr0;   /* first floating point reg */
 	int nfpr;
+	int hreg;   /* pinned heap register (0 if none) */
 	bits rglob; /* globally live regs (e.g., sp, fp) */
 	int nrglob;
 	int *rsave; /* caller-save */
 	int nrsave[2];
+	int *rclob; /* callee-save */
+	int nclr;
 	bits (*retregs)(Ref, int[2]);
 	bits (*argregs)(Ref, int[2]);
 	int (*memargs)(int);
@@ -84,6 +87,7 @@ struct Target {
 	uint cansel:1;
 	uint obj:1; /* writes machine code */
 	uint canfsel:1;
+	uint arm64:1;
 	bits jtblclob; /* scratch regs clobbered by jtbl */
 	int njtblclob;
 };
@@ -1064,6 +1068,8 @@ void codeput(uchar *);
 void coderel(int, int, uint32_t, int64_t);
 void codejmp(uint);
 void codejcc(int, uint);
+void codecbz(int, int, int, uint);
+void codetbz(int, int, uint, uint);
 void codelbl(uint);
 void codeloc(uint);
 void codeframed(int);
