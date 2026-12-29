@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use hd_base::Hash128;
 use hd_cache::{CacheStore, EntryKind, encode_entry};
 
-use super::{Settings, Store, WAITING_BYTES, locked};
+use super::{Settings, Store, WAITING_BYTES, locked, read_locked};
 
 fn scratch(name: &str) -> hd_testkit::Scratch {
     let target = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/kept-tests");
@@ -109,7 +109,7 @@ fn a_full_batch_goes_to_the_disk() {
     let count = 3 * WAITING_BYTES / body.len();
     for n in 0..count {
         store.put(EntryKind::Unit, &key(n), &body);
-        let waiting = locked(&store.waiting);
+        let waiting = read_locked(&store.waiting);
         let held: usize = waiting.entries.values().map(|p| p.bytes.len()).sum();
         assert!(held <= WAITING_BYTES + body.len(), "{held}");
     }
@@ -318,4 +318,100 @@ fn a_run_reads_where_the_last_one_did() {
             .is_none()
     );
     assert!(store.get(EntryKind::Unit, &key(1)).is_none());
+}
+
+/// Concurrent multi-threaded hits (with and without a run record, including
+/// folded pages and segments) and unclaimed misses never start `Store.stage`,
+/// and entries published mid-run become visible to concurrent readers at once.
+#[test]
+fn concurrent_hits_and_unclaimed_misses_bypass_the_stage() {
+    let dir = scratch("concurrent_hits_and_unclaimed_misses_bypass_the_stage");
+    // 1. Cold unclaimed misses never start the stage.
+    {
+        let store = Store::new(Settings {
+            start: || panic!("cold unclaimed misses must not start the cache stage"),
+            ..settings(&dir)
+        });
+        std::thread::scope(|scope| {
+            for thread in 0..4 {
+                let store = &store;
+                // cost: a fixed number of threads, for this test.
+                scope.spawn(move || {
+                    for n in (thread..400).step_by(4) {
+                        assert!(store.get(EntryKind::Unit, &key(n)).is_none());
+                        assert!(store.get(EntryKind::Owned, &key(n)).is_none());
+                    }
+                });
+            }
+        });
+    }
+    // 2. Populate enough entries across multiple batches to exercise logs,
+    // segments, and folded pages across shards, and verify mid-run publish
+    // visibility to concurrent readers.
+    let total = 1500;
+    {
+        let store = store(&dir);
+        for batch in 0..3 {
+            let start = batch * 500;
+            for n in start..start + 500 {
+                store.put(EntryKind::Unit, &key(n), &bytes(n));
+            }
+            store.publish();
+            std::thread::scope(|scope| {
+                for thread in 0..4 {
+                    let store = &store;
+                    // cost: a fixed number of threads, for this test.
+                    scope.spawn(move || {
+                        for n in (thread..start + 500).step_by(4) {
+                            let read = store.get(EntryKind::Unit, &key(n));
+                            assert_eq!(read.as_deref(), Some(&bytes(n)[..]), "{batch}:{n}");
+                        }
+                    });
+                }
+            });
+        }
+    }
+    // 3. Warm hits WITH NO run record (`record: None`) and warm unclaimed
+    // misses read every entry from the 16-shard index without starting the stage.
+    {
+        let store = Store::new(Settings {
+            record: None,
+            start: || panic!("warm index hits and unclaimed misses must not start the stage"),
+            ..settings(&dir)
+        });
+        std::thread::scope(|scope| {
+            for thread in 0..4 {
+                let store = &store;
+                // cost: a fixed number of threads, for this test.
+                scope.spawn(move || {
+                    for n in (thread..total).step_by(4) {
+                        let read = store.get(EntryKind::Unit, &key(n));
+                        assert_eq!(read.as_deref(), Some(&bytes(n)[..]), "index hit {n}");
+                    }
+                    for n in (total + thread..total + 200).step_by(4) {
+                        assert!(store.get(EntryKind::Unit, &key(n)).is_none(), "miss {n}");
+                    }
+                });
+            }
+        });
+    }
+    // 4. Warm hits WITH run record (`Places`) also never start the stage.
+    {
+        let store = Store::new(Settings {
+            start: || panic!("warm run-record hits must not start the stage"),
+            ..settings(&dir)
+        });
+        std::thread::scope(|scope| {
+            for thread in 0..4 {
+                let store = &store;
+                // cost: a fixed number of threads, for this test.
+                scope.spawn(move || {
+                    for n in (thread..total).step_by(4) {
+                        let read = store.get(EntryKind::Unit, &key(n));
+                        assert_eq!(read.as_deref(), Some(&bytes(n)[..]), "places hit {n}");
+                    }
+                });
+            }
+        });
+    }
 }

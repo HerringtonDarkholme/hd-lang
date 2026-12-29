@@ -1,40 +1,45 @@
 //! One command's use of the compile cache, as the driver's store of entries.
-//! The `cache` stage decides everything about it (`selfhost/src/cache/jobs.hd`,
-//! `crates/hd_cache/DESIGN.md` §5.4): where an entry lies, who computes one
-//! that several commands miss, and when it is published. This side does the
-//! file calls that the stage asks for ([`machine`]) and has the bytes: those
-//! of the entries that wait for their publication, and those that it reads
-//! from a pack where the stage says they lie, without the stage and by as many
-//! threads as ask at once. Where the last run found an entry ([`places`]) it is
-//! read without the stage at all.
+//! The `cache` stage decides writes, claims, compaction and collection
+//! (`selfhost/src/cache/jobs.hd`, `crates/hd_cache/DESIGN.md` §5.4). This side
+//! does the file calls that the stage asks for ([`machine`]), holds entries
+//! waiting for publication, and serves concurrent cache reads — both run-record
+//! hits ([`places`]), 16-shard index hits and unclaimed misses ([`index`]),
+//! and pooled pack reads ([`packs`]) — across all worker threads without
+//! serializing on the stage.
 //!
 //! A command's entries wait in memory, so that it prints its diagnostics
 //! before any reaches the disk, and a killed run loses only those. One that
 //! puts more than [`WAITING_BYTES`] publishes each time that many wait, and
 //! holds them no longer.
 //!
-//! cost: a hit where the last run had it is a search of its record and the
-//! read of the bytes. Any other hit, or a miss, is also one job of the stage, a
-//! few microseconds. The stage does one job at a time; one that waits for
-//! another command holds up nobody ([`Store::job`]).
+//! cost: a hit in the run record is an O(log(rows)) binary search and one pack
+//! read; any other hit is one per-shard read-lock index lookup and one pack
+//! read; an unclaimed miss on a cold shard is a single atomic load. Only
+//! claimed misses, writes and settlement enter the `cache` stage.
 
 use std::fs::File;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{
+    Arc, Mutex, MutexGuard, OnceLock, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard,
+};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use hd_base::wire::{Reader, Writer};
 use hd_base::{Hash128, HashMap};
 use hd_cache::{CacheStore, EntryKind};
 use hd_stages::Front;
 
+mod index;
 mod machine;
+mod packs;
 mod places;
 #[cfg(test)]
 mod tests;
 
+use index::Index;
 use machine::Machine;
+use packs::{PackPool, USE_MARK_AGE};
 use places::Places;
 
 /// How many bytes of entries wait in memory before they are published. Only a
@@ -63,8 +68,7 @@ enum Job {
     #[cfg(feature = "wasmtime")]
     Due,
     Places = 11,
-    Pack,
-    Saw,
+    Saw = 13,
 }
 
 pub(crate) type Entry = (EntryKind, Hash128);
@@ -122,9 +126,19 @@ pub(crate) struct Store {
     settings: Settings,
     /// The lock order is the stage's, then `waiting`'s.
     stage: Mutex<Option<Stage>>,
-    waiting: Arc<Mutex<Waiting>>,
-    /// Where the last run's entries lie, from the first read on.
+    waiting: Arc<RwLock<Waiting>>,
+    /// Number of uncommitted entries currently in `waiting`; 0 skips the read lock.
+    waiting_count: AtomicUsize,
+    /// Where the last run's entries lie, loaded directly on the first read.
     places: OnceLock<Places>,
+    /// 16-shard concurrent read-only index of `<root>/pack-v3/index/`.
+    index: Index,
+    /// 16-shard concurrent pool of open pack files.
+    packs: PackPool,
+    /// Unix seconds when this store opened, for checking stale `used` marks.
+    started_secs: u64,
+    /// Whether any read was attempted on this store.
+    read_any: AtomicBool,
     used: Mutex<Vec<Entry>>,
     /// The toolchains of the entries put.
     made: Mutex<Vec<Hash128>>,
@@ -136,6 +150,44 @@ pub(crate) struct Store {
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn read_locked<T>(lock: &RwLock<T>) -> RwLockReadGuard<'_, T> {
+    lock.read().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn write_locked<T>(lock: &RwLock<T>) -> RwLockWriteGuard<'_, T> {
+    lock.write().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Whether misses of `kind` participate in cross-process claim coordination
+/// (`Kind.claimed` in `selfhost/src/cache/key.hd`).
+const fn is_claimed_kind(kind: EntryKind) -> bool {
+    matches!(
+        kind,
+        EntryKind::Parse | EntryKind::Iface | EntryKind::Check | EntryKind::Graph
+    )
+}
+
+/// Whether the cache's collection record is aging (`is_aging!` in
+/// `selfhost/src/cache/collect.hd`): `gc` over a week old, or before the first
+/// collection `pack-v3/index` over 30 days old.
+fn is_aging(root: &Path) -> bool {
+    const RECORD_AGE: Duration = Duration::from_hours(168);
+    const RETENTION: Duration = Duration::from_hours(720);
+    let older = |path: PathBuf, age: Duration| {
+        std::fs::symlink_metadata(path)
+            .ok()
+            .and_then(|meta| meta.modified().ok())
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|elapsed| elapsed > age)
+    };
+    let gc = root.join("gc");
+    if std::fs::symlink_metadata(&gc).is_ok() {
+        older(gc, RECORD_AGE)
+    } else {
+        older(root.join("pack-v3").join("index"), RETENTION)
+    }
 }
 
 fn put_key(out: &mut Writer, (kind, key): Entry) {
@@ -159,7 +211,7 @@ fn thread() -> u64 {
 }
 
 impl Stage {
-    fn start(settings: &Settings, waiting: &Arc<Mutex<Waiting>>) -> Stage {
+    fn start(settings: &Settings, waiting: &Arc<RwLock<Waiting>>) -> Stage {
         match (settings.start)() {
             Ok(front) => Stage {
                 running: Some(Running {
@@ -201,11 +253,22 @@ impl Stage {
 
 impl Store {
     pub(crate) fn new(settings: Settings) -> Store {
+        let index = Index::new(&settings.root);
+        let packs = PackPool::new(&settings.root, settings.files);
+        let started_secs = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
         Store {
             settings,
             stage: Mutex::new(None),
             waiting: Arc::default(),
+            waiting_count: AtomicUsize::new(0),
             places: OnceLock::new(),
+            index,
+            packs,
+            started_secs,
+            read_any: AtomicBool::new(false),
             used: Mutex::default(),
             made: Mutex::default(),
             discarded: AtomicBool::new(false),
@@ -284,11 +347,25 @@ impl Store {
     /// `claimed` says that the caller computes a missing one at once, as it
     /// does for some kinds always (`Kind.claimed` of `cache/key.hd`).
     fn read(&self, entry: Entry, claimed: bool) -> Option<Arc<[u8]>> {
-        if let Some(pending) = locked(&self.waiting).entries.get(&entry) {
+        if !self.read_any.load(Ordering::Relaxed) {
+            self.read_any.store(true, Ordering::Relaxed);
+        }
+        if self.waiting_count.load(Ordering::Acquire) != 0
+            && let Some(pending) = read_locked(&self.waiting).entries.get(&entry)
+        {
             return Some(Arc::clone(&pending.bytes));
         }
         if let Some(bytes) = self.places().read(self, entry) {
             return Some(bytes);
+        }
+        if let Some((bytes, used)) = self.index.read(&self.packs, entry) {
+            self.touch_if_stale(entry, used);
+            return Some(bytes);
+        }
+        // Unclaimed misses need no cross-process claim coordination; return
+        // directly without acquiring `Store.stage` or entering Wasm.
+        if !claimed && !is_claimed_kind(entry.0) {
+            return None;
         }
         let mut out = about(entry);
         out.u8(claimed.into());
@@ -310,7 +387,7 @@ impl Store {
                 // Another thread put it since the look above. When it also
                 // published it since and let it go, the disk has it.
                 Found::Kept => {
-                    if let Some(pending) = locked(&self.waiting).entries.get(&entry) {
+                    if let Some(pending) = read_locked(&self.waiting).entries.get(&entry) {
                         return Some(Arc::clone(&pending.bytes));
                     }
                 }
@@ -318,12 +395,19 @@ impl Store {
         }
     }
 
-    /// Where the last run's entries lie; the first read asks for them.
+    /// Marks `entry` used if its recorded `used` timestamp is older than
+    /// [`USE_MARK_AGE`].
+    fn touch_if_stale(&self, entry: Entry, used: u64) {
+        if self.started_secs.saturating_sub(used) > USE_MARK_AGE.as_secs() {
+            self.touch(entry.0, &entry.1);
+        }
+    }
+
+    /// Where the last run's entries lie; the first read loads the record file
+    /// directly without starting the stage.
     fn places(&self) -> &Places {
-        self.places.get_or_init(|| {
-            let record = self.job(Job::Places, &[], |r, _| r.rest().to_vec());
-            Places::new(record.unwrap_or_default())
-        })
+        self.places
+            .get_or_init(|| Places::load(&self.settings.root, self.settings.record))
     }
 
     fn keep(&self, entry: Entry, bytes: &Arc<[u8]>) {
@@ -341,10 +425,15 @@ impl Store {
             waits: false,
         };
         // Before the job, which may have the stage write it at once.
-        locked(&self.waiting).entries.insert(entry, pending);
+        {
+            let mut waiting = write_locked(&self.waiting);
+            waiting.entries.insert(entry, pending);
+            self.waiting_count
+                .store(waiting.entries.len(), Ordering::Release);
+        }
         self.job(Job::Put, &out.bytes, |_, _| ());
         let full = {
-            let mut waiting = locked(&self.waiting);
+            let mut waiting = write_locked(&self.waiting);
             waiting.bytes += bytes.len();
             let put = waiting.entries.get_mut(&entry);
             if let Some(put) = put.filter(|put| Arc::ptr_eq(&put.bytes, bytes)) {
@@ -370,7 +459,7 @@ impl Store {
     pub(crate) fn publish(&self) {
         let _span = hd_base::trace::span("phase", || "publish".to_owned());
         let sent: Vec<(Entry, Arc<[u8]>)> = {
-            let mut waiting = locked(&self.waiting);
+            let mut waiting = write_locked(&self.waiting);
             waiting.bytes = 0;
             let entries = waiting.entries.iter_mut().filter(|(_, p)| p.waits);
             entries
@@ -380,18 +469,26 @@ impl Store {
         self.job(Job::Publish, &[], |_, _| ());
         if self.broken.load(Ordering::Relaxed) || self.discarded.load(Ordering::Relaxed) {
             // Only memory has them. They are not sent again.
-            for pending in locked(&self.waiting).entries.values_mut() {
+            for pending in write_locked(&self.waiting).entries.values_mut() {
                 pending.waits = false;
             }
             return;
         }
-        let mut waiting = locked(&self.waiting);
+        // Invalidate cached shard views BEFORE removing published entries from
+        // `waiting` so every concurrent reader sees them in either `waiting` or
+        // the freshly loaded shard index.
+        if !sent.is_empty() {
+            self.index.invalidate();
+        }
+        let mut waiting = write_locked(&self.waiting);
         for (entry, bytes) in sent {
             let same = waiting.entries.get(&entry);
             if same.is_some_and(|pending| Arc::ptr_eq(&pending.bytes, &bytes)) {
                 waiting.entries.remove(&entry);
             }
         }
+        self.waiting_count
+            .store(waiting.entries.len(), Ordering::Release);
     }
 
     fn tell_uses(&self, used: &[Entry]) {
@@ -408,15 +505,36 @@ impl Store {
 
     /// Publishes, and settles the cache.
     fn finish(&self) {
+        // Close all host-held pack handles before any eviction or GC.
+        self.packs.clear();
         self.tell_uses(&std::mem::take(&mut *locked(&self.used)));
+        let mut places_loaded_on_stage = None;
         if locked(&self.stage).is_none() {
-            return;
+            let needs_cap_or_gc = self.read_any.load(Ordering::Relaxed)
+                && (!self.settings.cap.is_empty() || is_aging(&self.settings.root));
+            if !needs_cap_or_gc {
+                return;
+            }
+            // Start the stage and mark `store.used = true` so `Job::Finish`
+            // runs `hold_cap!` and `is_aging!`.
+            places_loaded_on_stage = self.job(Job::Places, &[], |r, _| r.rest().to_vec());
         }
         self.check_valid();
         // On its own, so that a trace tells it from what settles the cache.
         self.publish();
-        if let Some(places) = self.places.get() {
-            self.job(Job::Saw, &places.end(), |_, _| ());
+        if let Some(places) = self.places.get()
+            && places.has_rows()
+        {
+            let stage_record = places_loaded_on_stage
+                .or_else(|| self.job(Job::Places, &[], |r, _| r.rest().to_vec()));
+            let same = stage_record
+                .as_deref()
+                .and_then(|bytes| bytes.get(16..32))
+                .and_then(|s| <[u8; 16]>::try_from(s).ok())
+                == places.header_checksum();
+            if same {
+                self.job(Job::Saw, &places.end(), |_, _| ());
+            }
         }
         let mut out = Writer::default();
         out.str(&self.settings.cap);
