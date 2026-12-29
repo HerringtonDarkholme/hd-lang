@@ -34,7 +34,7 @@ static int
 apart(Alias *a, int sa, Alias *b)
 {
 	return a->heap == HBase && b->heap == HIn
-		&& a->offset < 0 && a->offset + sa <= 0 && b->offset >= 0;
+		&& a->offset < 0 && a->offset <= -(int64_t)sa && b->offset >= 0;
 }
 
 /* makes a the sum of h and p if that is an address into the heap */
@@ -240,6 +240,14 @@ fillalias(Fn *fn)
 				}
 				else if (!heapsum(a, &a0, &a1))
 					heapsum(a, &a1, &a0);
+			}
+			if (i->op == Osub && i->cls == Kl) {
+				getalias(&a0, i->arg[0], fn);
+				getalias(&a1, i->arg[1], fn);
+				if (a1.type == ACon) {
+					*a = a0;
+					a->offset = offadd(a->offset, -(uint64_t)a1.offset);
+				}
 			}
 			if (req(i->to, R) || a->type == AUnk)
 			if (i->op != Oblit0) {

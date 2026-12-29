@@ -22,6 +22,7 @@ struct Slice {
 	int off;
 	short sz;
 	short cls; /* load class */
+	uchar imm; /* load flags (LoadNoTrap/LoadInvar) */
 };
 
 struct Insert {
@@ -195,6 +196,7 @@ load(Slice sl, bits msk, Loc *l)
 		}
 	}
 	r = iins(cls, ld, r, R, l);
+	ilog[nlog-1].new.ins.imm = sl.imm;
 	if (!all)
 		mask(cls, &r, msk, l);
 	return r;
@@ -306,16 +308,25 @@ def(Slice sl, bits msk, Blk *b, Ins *i, Loc *il)
 			goto Load;
 		steps--;
 		--i;
-		if (killsl(i->to, sl)
-		|| ((i->op == Ocall || isatom(i->op) || isvstore(i->op)
-		|| isvload(i->op)) && escapes(sl.ref, curf)))
+		if (killsl(i->to, sl))
+			goto Load;
+		if ((i->op == Ocall
+		|| (!(sl.imm & LoadInvar)
+		&& (isatom(i->op) || isvstore(i->op) || isvload(i->op))))
+		&& escapes(sl.ref, curf))
 			goto Load;
 		ld = isload(i->op);
 		if (ld) {
+			if ((i->imm & LoadVolatile) || mem_disjoint(sl.imm, i->imm))
+				continue;
 			sz = loadsz(i);
 			r1 = i->arg[0];
 			r = i->to;
+		} else if (sl.imm & LoadInvar) {
+			continue;
 		} else if (isstore(i->op)) {
+			if (mem_disjoint(sl.imm, i->imm))
+				continue;
 			sz = storesz(i);
 			r1 = i->arg[1];
 			r = i->arg[0];
@@ -340,6 +351,7 @@ def(Slice sl, bits msk, Blk *b, Ins *i, Loc *il)
 			if (i->op == Oblit0) {
 				sl1 = sl;
 				sl1.ref = i->arg[0];
+				sl1.imm = 0;
 				if (off >= 0) {
 					assert(off < sz);
 					sl1.off = off;
@@ -513,23 +525,48 @@ loadopt(Fn *fn)
 	Loc l;
 
 	curf = fn;
-	ilog = vnew(0, sizeof ilog[0], PHeap);
+	ilog = 0;
 	nlog = 0;
-	phis = alloc(fn->nblk * sizeof phis[0]);
-	heaps = alloc(fn->ntmp * sizeof heaps[0]);
+	phis = 0;
+	heaps = 0;
 	hit = 0;
-	for (b=fn->start; b; b=b->link)
+	for (b=fn->start; b; b=b->link) {
+		int prior_eff = 0;
 		for (i=b->ins; i<&b->ins[b->nins]; ++i) {
-			if (!isload(i->op))
+			if (!isload(i->op)) {
+				if (fn->traps && (i->op == Ocall || isstore(i->op)
+				|| isvstore(i->op) || isvload(i->op) || isatom(i->op)
+				|| i->op == Oblit0 || i->op == Odiv || i->op == Orem
+				|| i->op == Oudiv || i->op == Ourem))
+					prior_eff = 1;
 				continue;
+			}
+			if (i->imm & LoadVolatile) {
+				prior_eff = 1;
+				continue;
+			}
+			if (!ilog) {
+				ilog = vnew(0, sizeof ilog[0], PHeap);
+				phis = alloc(fn->nblk * sizeof phis[0]);
+				heaps = alloc(fn->ntmp * sizeof heaps[0]);
+			}
 			sz = loadsz(i);
-			sl = (Slice){i->arg[0], 0, sz, i->cls};
-			l = (Loc){LRoot, i-b->ins, b};
+			sl = (Slice){i->arg[0], 0, sz, i->cls, (uchar)i->imm};
+			l = (Loc){
+				(fn->traps && !(i->imm & LoadNoTrap) && prior_eff) ? LNoLoad : LRoot,
+				(uint)(i - b->ins),
+				b
+			};
 			rebase(&sl);
 			steps = MaxSteps;
 			i->arg[1] = def(sl, MASK(sz), b, i, &l);
 			hit |= !req(i->arg[1], R);
+			if (fn->traps && !(i->imm & LoadNoTrap))
+				prior_eff = 1;
 		}
+	}
+	if (!ilog)
+		return 0;
 	if (nlog == 0 && !hit) {
 		vfree(ilog);
 		/* def() may have grown fn->tmp before it gave up, and
@@ -580,6 +617,7 @@ loadopt(Fn *fn)
 					}
 					i->arg[0] = i->arg[1];
 					i->arg[1] = R;
+					i->imm = 0;
 				}
 			}
 			vgrow(&ib, ++nt);

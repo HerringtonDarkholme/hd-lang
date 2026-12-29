@@ -7,7 +7,7 @@ use pkg.qbe.ops
 use pkg.qbe.arithmetic.{add_wide, divide, multiply_wide, truncate}
 use pkg.qbe.instruction.{ATOMIC, Instruction, VECTOR, next, starts}
 use pkg.qbe.func.{Func, OWN, Value}
-use pkg.qbe.il.{Arg, F32, F64, I32, I64, V128}
+use pkg.qbe.il.{Arg, F32, F64, I32, I64, LOAD_INVAR, LOAD_NOTRAP, MEM_HEAP, MEM_META, V128}
 use pkg.qbe.layout.{
     BAD_SIGNATURE,
     CALL_OF_NULL,
@@ -229,16 +229,16 @@ fn instruction(f: &mut Func, i: &Instruction) -> Result[void, string]:
         0x24 =>
             value := f.pop()
             to := global(f, usize(i.a))
-            f.put(value, to)
+            f.put_flags(value, to, MEM_META)
         0x28..=0x35 =>
             let (ty, op) = LOADS[usize(number - 0x28)]
             from := f.address(i.memory, i.a)
-            r := f.one(ty, op, from)
+            r := f.load(ty, op, from, MEM_HEAP)
             f.push(ty, r)
         0x36..=0x3E =>
             value := f.pop().arg
             to := f.address(i.memory, i.a)
-            f.il.store(STORES[usize(number - 0x36)], value, to)
+            f.il.store_flags(STORES[usize(number - 0x36)], value, to, MEM_HEAP)
         0x3F =>
             length := f.length(usize(i.a))
             pages := f.two(I64, ops.SHR, length, .Const(16))
@@ -348,7 +348,7 @@ fn call(f: &mut Func, function: usize, tail: bool) -> Result[void, string]:
     env := f.env
     of := env.module.types[env.module.functions[function]]
     if function < env.module.imported_functions:
-        callee := f.field(env.layout.functions[function])
+        callee := f.field_invar(env.layout.functions[function])
         f.call(callee, of)
         return .Ok(())
     own := function - env.module.imported_functions
@@ -380,19 +380,20 @@ fn call_through(f: &mut Func, ty: usize, table: usize, tail: bool) -> void:
     of := f.env.module.types[ty]
     index := f.pop().arg
     place := f.env.layout.tables[table]
-    let length: Arg = match f.env.module.tables[table].fixed:
+    let fixed = f.env.module.tables[table].fixed
+    let length: Arg = match fixed:
         .Some(length) => .Const(i64(length))
         .None =>
-            length := f.field(place + 8)
+            length := f.field_notrap(place + 8)
             f.one(I32, ops.TRUNCL, length)
     past := f.two(I32, ops.CUGEW, index, length)
     f.trap_if(past, TABLE_BOUNDS)
-    first := f.field(place)
+    first := if fixed.is_some(): f.field_invar(place) else: f.field_notrap(place)
     wide := f.one(I64, ops.EXTUW, index)
     more := f.two(I64, ops.SHL, wide, .Const(4))
     entry := f.two(I64, ops.ADD, first, more)
     below := f.two(I64, ops.ADD, entry, .Const(8))
-    number := f.one(I32, ops.LOAD, below)
+    number := f.load(I32, ops.LOAD, below, MEM_META)
     other := f.two(I32, ops.CNEW, number, .Const(i64(of.number)))
     let (stop, go) = (f.new_label(), f.new_label())
     f.il.branch(other, stop, go)
@@ -401,25 +402,27 @@ fn call_through(f: &mut Func, ty: usize, table: usize, tail: bool) -> void:
     some := f.two(I32, ops.CNEW, number, .Const(0))
     f.stop(CALL_OF_NULL, .Some(some))
     f.label(go, f.ran)
-    callee := f.one(I64, ops.LOAD, entry)
+    callee := f.load(I64, ops.LOAD, entry, MEM_META)
     made(f, callee, of, tail)
 
 # The address of a global.
 fn global(f: &mut Func, index: usize) -> Arg:
     place := f.env.layout.globals[index]
-    if index < f.env.module.imported_globals: f.field(place) else: f.place(place)
+    if index < f.env.module.imported_globals: f.field_invar(place) else: f.place(place)
 
 fn global_get(f: &mut Func, index: usize) -> void:
     ty := f.env.module.globals[index].ty
+    mutable := f.env.module.globals[index].mutable
     match f.env.module.globals[index].value:
         .Some(value) => f.push(ty, .Const(value))
         .None =>
             from := global(f, index)
-            f.take(ty, from)
+            flags := if mutable: LOAD_NOTRAP | MEM_META else: LOAD_NOTRAP | LOAD_INVAR | MEM_META
+            f.take_flags(ty, from, flags)
 
 # Pushes a value of the type that a memory's addresses have.
 fn push_index(f: &mut Func, memory: usize, value: Arg) -> void:
-    if f.env.module.memories[memory]:
+    if f.env.module.memories[memory].wide:
         return f.push(I64, value)
     r := f.one(I32, ops.TRUNCL, value)
     f.push(I32, r)
@@ -575,23 +578,23 @@ fn vector(f: &mut Func, i: &Instruction) -> Result[void, string]:
     match k:
         0 =>
             from := f.address(i.memory, i.a)
-            f.take(V128, from)
+            f.take_flags(V128, from, MEM_HEAP)
         1..=6 =>
             from := f.address(i.memory, i.a)
-            half := f.one(I64, ops.LOAD, from)
+            half := f.load(I64, ops.LOAD, from, MEM_HEAP)
             whole := f.two(V128, ops.VPACK, half, .Const(0))
             r := f.one(V128, WIDENS[k - 1], whole)
             f.push(V128, r)
         7..=10 =>
             lane := &LANES[k - 7]
             from := f.address(i.memory, i.a)
-            one := f.one(lane.ty, lane.load, from)
+            one := f.load(lane.ty, lane.load, from, MEM_HEAP)
             r := f.one(V128, lane.splat, one)
             f.push(V128, r)
         11 =>
             value := f.pop()
             to := f.address(i.memory, i.a)
-            f.put(value, to)
+            f.put_flags(value, to, MEM_HEAP)
         12 =>
             r := f.vector(i.a, i.b)
             f.push(V128, r)
@@ -626,15 +629,15 @@ fn vector(f: &mut Func, i: &Instruction) -> Result[void, string]:
             a := f.pop().arg
             at := f.address(i.memory, i.a)
             if k < 88:
-                one := f.one(lane.ty, lane.load, at)
+                one := f.load(lane.ty, lane.load, at, MEM_HEAP)
                 put_lane(f, lane.put, a, one, u32(i.b))
             else:
                 one := f.temporary()
                 f.il.get_lane(one, lane.ty, lane.get, a, u32(i.b))
-                f.il.store(lane.store, .Tmp(one), at)
+                f.il.store_flags(lane.store, .Tmp(one), at, MEM_HEAP)
         92..=93 =>
             from := f.address(i.memory, i.a)
-            low := f.one(I64, if k == 92: ops.LOADUW else: ops.LOAD, from)
+            low := f.load(I64, if k == 92: ops.LOADUW else: ops.LOAD, from, MEM_HEAP)
             r := f.two(V128, ops.VPACK, low, .Const(0))
             f.push(V128, r)
         _ => return unknown(i)

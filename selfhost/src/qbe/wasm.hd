@@ -83,8 +83,17 @@ pub struct Table:
     ## Its length if it keeps it.
     pub fixed: u32?
 
+@derive(Eq, Debug)
+pub struct Memory:
+    ## Whether it has 64-bit addresses.
+    pub wide: bool
+    ## Whether threads share it (`memory.size` can change without a call).
+    pub shared: bool
+
 pub struct Global:
     pub ty: u8
+    ## Whether `global.set` can change it.
+    pub mutable: bool
     ## The bits of one that never changes and needs no instance.
     pub value: i64?
 
@@ -94,8 +103,7 @@ pub struct Module:
     ## The type of each function, the imports first, as for the others.
     pub functions: List[usize]
     pub tables: List[Table]
-    ## Whether each memory has 64-bit addresses.
-    pub memories: List[bool]
+    pub memories: List[Memory]
     pub globals: List[Global]
     ## Where the length of each body is, of the functions that it has.
     pub bodies: List[usize]
@@ -142,8 +150,9 @@ fn table(r: &mut Bytes, imported: bool) -> Table:
     kept := (!imported || most == .Some(least)) && least < 1 << 31
     Table { fixed: if kept: .Some(u32(least)) else: .None }
 
-fn is_wide(r: &mut Bytes) -> bool:
-    limits(r)._2 & 4 != 0
+fn memory(r: &mut Bytes) -> Memory:
+    flags := limits(r)._2
+    Memory { wide: flags & 4 != 0, shared: flags & 2 != 0 }
 
 # A global that the module makes, by the expression of its first value.
 fn global(r: &mut Bytes, named: &mut List[usize]) -> Global:
@@ -160,7 +169,7 @@ fn global(r: &mut Bytes, named: &mut List[usize]) -> Global:
             .None
     alone := value.is_some() && r.bytes[r.at] == 0x0B
     skip_expression(r, named)
-    Global { ty, value: if alone && !changes: value else: .None }
+    Global { ty, mutable: changes, value: if alone && !changes: value else: .None }
 
 # Goes past the rest of a constant expression, and notes the functions in it.
 fn skip_expression(r: &mut Bytes, named: &mut List[usize]) -> void:
@@ -186,10 +195,11 @@ impl Module:
                 self.functions.push(r.index())
                 self.imported_functions += 1
             1 => self.tables.push(table(r, true))
-            2 => self.memories.push(is_wide(r))
+            2 => self.memories.push(memory(r))
             3 =>
-                self.globals.push(Global { ty: r.u8(), value: .None })
-                r.at += 1
+                ty := r.u8()
+                mutable := r.u8() == 1
+                self.globals.push(Global { ty, mutable, value: .None })
                 self.imported_globals += 1
             kind => panic("an import of kind $kind")
 
@@ -244,7 +254,7 @@ impl Module:
                     self.tables.push(table(r, false))
             5 =>
                 for _ in 0..r.index():
-                    self.memories.push(is_wide(r))
+                    self.memories.push(memory(r))
             6 =>
                 for _ in 0..r.index():
                     self.globals.push(global(r, &mut self.named))
@@ -341,6 +351,8 @@ tests:
         assert_equal(module.functions, [1, 0])
         assert_equal(module.imported_functions, 1)
         assert_equal(module.tables[0].fixed, .Some(3))
-        assert_equal(module.memories, [true])
+        assert_equal(module.memories, [Memory { wide: true, shared: false }])
         assert_equal(module.globals[0].value, .Some(-2))
+        assert(!module.globals[0].mutable)
         assert(module.globals[1].value.is_none())
+        assert(module.globals[1].mutable)

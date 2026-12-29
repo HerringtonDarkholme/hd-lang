@@ -148,7 +148,13 @@ void qbe_done(void);
  *
  * An instruction is QBE_INS(op, class, kind, kind, result, lane), then
  * the temporary of its result if result is 1, then the words of its two
- * operands.  A shuffle has the 16 bytes of its mask after them, and
+ * operands.  For a load or store, lane holds memory flags: bits 3..4
+ * (8 = linear heap, 16 = VMctx/metadata) name disjoint alias regions;
+ * for a load, bit 0 (1) says the address is guaranteed dereferenceable
+ * (never traps), bit 1 (2) says the value is immutable for the lifetime
+ * of the function, and bit 2 (4) says the load is volatile (never
+ * hoisted or eliminated).  A shuffle has
+ * the 16 bytes of its mask after them, and
  * atcas the kind and the words of its third operand.  A kind says what an operand is, and thereby its words:
  */
 enum {

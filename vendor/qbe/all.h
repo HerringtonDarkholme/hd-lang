@@ -299,9 +299,22 @@ struct Phi {
 };
 
 enum {
-	ApartCopy = 1, /* imm of a copy whose ends should not share a register */
-	TailCall = 2,  /* in the imm of a call: see tailcall() */
+	ApartCopy = 1,    /* imm of a copy whose ends should not share a register */
+	TailCall = 2,     /* in the imm of a call: see tailcall() */
+	LoadNoTrap = 1,   /* in the imm of a load: guaranteed dereferenceable */
+	LoadInvar = 2,    /* in the imm of a load: immutable for the whole function */
+	LoadVolatile = 4, /* in the imm of a load: asynchronously mutable */
+	MemHeap = 8,      /* in load/store imm: linear memory (disjoint from MemMeta) */
+	MemMeta = 16,     /* in load/store imm: VMctx/metadata (disjoint from MemHeap) */
+	MemRegionMask = MemHeap | MemMeta,
 };
+
+static inline int
+mem_disjoint(uint f1, uint f2)
+{
+	uint r1 = f1 & MemRegionMask, r2 = f2 & MemRegionMask;
+	return r1 && r2 && (r1 & r2) == 0;
+}
 
 enum {
 	FrOwn,  /* runs in the function's frame */
@@ -1008,6 +1021,9 @@ void gvn(Fn *);
 /* gcm.c */
 int pinned(Ins *);
 int pinned_fn(Fn *, Ins *);
+int hoistloads(Fn *);
+void gcm_sched(Fn *);
+void gcm_finish(Fn *);
 void gcm(Fn *);
 
 /* hd.c */

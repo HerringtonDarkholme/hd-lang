@@ -1374,6 +1374,31 @@ arm64_only_used_by_mul(Blk *b, Fn *fn, Ref r)
 	return nuse == (uint)fn->tmp[r.val].nuse;
 }
 
+static THREAD int *arm64_call_loop;
+
+static void
+arm64_mark_loopcall(Blk *hd, Blk *b)
+{
+	if (!b->hascall || hd->loopcall)
+		return;
+	/* Only treat a call as clobbering the loop if it runs unconditionally on
+	 * the loop spine (dominates every backedge latch of hd), not inside a
+	 * rare cold grow/panic branch. */
+	for (uint p = 0; p < hd->npred; p++) {
+		Blk *pr = hd->pred[p];
+		if (pr->id >= hd->id && dom(hd, pr) && !dom(b, pr))
+			return;
+	}
+	hd->loopcall = 1;
+}
+
+static void
+arm64_prop_loopcall(Blk *hd, Blk *b)
+{
+	if (hd->loopcall && hd->loop > arm64_call_loop[b->id])
+		arm64_call_loop[b->id] = hd->loop;
+}
+
 void
 arm64_hoist_consts(Fn *fn)
 {
@@ -1381,16 +1406,19 @@ arm64_hoist_consts(Fn *fn)
 	Ins *i, ins;
 	Con *c;
 	uint *nhoist_fp, *nhoist_int;
+	int *call_loop;
 	uint k, n, j, pos, bestloop;
 
 	if (fn->nblk == 0)
 		return;
 	nhoist_fp = alloc(fn->nblk * sizeof *nhoist_fp);
 	nhoist_int = alloc(fn->nblk * sizeof *nhoist_int);
+	call_loop = alloc(fn->nblk * sizeof *call_loop);
 	order = alloc(fn->nblk * sizeof *order);
 	n = 0;
 	for (b = fn->start; b; b = b->link) {
 		b->hascall = 0;
+		b->loopcall = 0;
 		for (k = 0; k < b->nins; k++) {
 			if (b->ins[k].op == Ocall) {
 				b->hascall = 1;
@@ -1400,6 +1428,10 @@ arm64_hoist_consts(Fn *fn)
 		if (b->loop > 1)
 			order[n++] = b;
 	}
+	arm64_call_loop = call_loop;
+	loopiter(fn, arm64_mark_loopcall);
+	loopiter(fn, arm64_prop_loopcall);
+	arm64_call_loop = 0;
 	for (k = 1; k < n; k++) {
 		Blk *key = order[k];
 		j = k;
@@ -1412,7 +1444,7 @@ arm64_hoist_consts(Fn *fn)
 	for (int pass = 0; pass < 2; pass++)
 	for (j = 0; j < n; j++) {
 		b = order[j];
-		if (pass == 1 && (b->hascall || b->loop < 10))
+		if (pass == 1 && (b->hascall || call_loop[b->id] >= b->loop || b->loop < 10))
 			continue;
 		for (k = 0; k < b->nins; k++) {
 			int is_int;
@@ -1525,7 +1557,7 @@ arm64_hoist_consts(Fn *fn)
 				continue;
 			if (is_int) {
 				int single_insn;
-				if (b->hascall)
+				if (b->hascall || call_loop[b->id] >= b->loop)
 					continue;
 				if (i->cls == Kw) {
 					uint32_t u = (uint32_t)c->bits.i;
@@ -1552,6 +1584,8 @@ arm64_hoist_consts(Fn *fn)
 			d = 0;
 			bestloop = (uint)b->loop;
 			for (p = b->idom; p; p = p->idom) {
+				if (is_int && p->loop < call_loop[b->id])
+					break;
 				if ((uint)p->loop < bestloop) {
 					bestloop = (uint)p->loop;
 					d = p;

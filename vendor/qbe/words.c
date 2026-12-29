@@ -342,7 +342,13 @@ rdbody()
 				}
 				i->imm = getshuf(mask, fn);
 			} else if (n) {
-				if (n >= (uint)immlanes(op))
+				if (isload(op)) {
+					if (n & ~(LoadNoTrap | LoadInvar | LoadVolatile | MemRegionMask))
+						err("invalid load flags");
+				} else if (isstore(op)) {
+					if (n & ~MemRegionMask)
+						err("invalid store flags");
+				} else if (n >= (uint)immlanes(op))
 					err("invalid lane");
 				i->imm = n;
 			}

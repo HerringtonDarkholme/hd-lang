@@ -25,6 +25,15 @@ pub let F32: u8 = 0x7D
 pub let F64: u8 = 0x7C
 pub let V128: u8 = 0x7B
 
+## Memory annotation flags carried in a load or store's lane bits
+## (`vendor/qbe/qbe.h`): dereferenceable, immutable, volatile, and disjoint
+## linear-memory vs VMctx/metadata alias regions.
+pub let LOAD_NOTRAP: u32 = 1
+pub let LOAD_INVAR: u32 = 2
+pub let LOAD_VOLATILE: u32 = 4
+pub let MEM_HEAP: u32 = 8
+pub let MEM_META: u32 = 16
+
 ## An operand. A constant of a float's type is its bits.
 @derive(Eq, Debug)
 pub enum Arg:
@@ -213,6 +222,10 @@ impl Il:
         self.sets(to, ty, op, (kind(a) << 13) | (lane << LANE))
         self.arg(a)
 
+    ## `op` loads `to` from `from`, carrying `flags` in the lane bits.
+    pub fn load(&mut self, to: u32, ty: u8, op: u32, from: Arg, flags: u32) -> void:
+        self.get_lane(to, ty, op, from, flags)
+
     ## `to` is what is at `address`, where `new` goes if that is `expected`.
     pub fn exchange(
         &mut self,
@@ -242,7 +255,11 @@ impl Il:
 
     ## `op` stores `value` at `address`.
     pub fn store(&mut self, op: u32, value: Arg, address: Arg) -> void:
-        self.out.u32(op | (kind(value) << 13) | (kind(address) << 16))
+        self.store_flags(op, value, address, 0)
+
+    ## `op` stores `value` at `address`, carrying `flags` in the lane bits.
+    pub fn store_flags(&mut self, op: u32, value: Arg, address: Arg, flags: u32) -> void:
+        self.out.u32(op | (kind(value) << 13) | (kind(address) << 16) | (flags << LANE))
         self.arg(value)
         self.arg(address)
 

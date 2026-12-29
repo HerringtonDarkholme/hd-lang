@@ -247,6 +247,7 @@ promote_multislot(Fn *fn, Ins *ai, Ins **start_inits, uint *n_start_inits)
 			if (fields[fi].off == loads[j].off)
 				break;
 		l->arg[0] = fields[fi].tmp;
+		l->imm = 0;
 		if (l->op == Oload
 		|| ((l->op == Oloadsw || l->op == Oloaduw) && l->cls == Kw)) {
 			l->op = (KBASE(fields[fi].k) != KBASE(l->cls)) ? Ocast : Ocopy;
@@ -338,6 +339,7 @@ promote(Fn *fn)
 						fn->tmp[l->arg[0].val].name);
 				/* try to turn loads into copies so we
 				 * can eliminate them later */
+				l->imm = 0;
 				switch(l->op) {
 				case Oloadsw:
 				case Oloaduw:

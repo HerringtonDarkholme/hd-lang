@@ -722,6 +722,10 @@ gvn(Fn *fn)
 				dedupins(fn, b, i);
 			jmp_changed |= dedupjmp(fn, b);
 		}
+		/* Second quick pass over phis to collapse trivial self-phis
+		 * exposed by copy replacement in loop bodies (e.g., from loadopt). */
+		for (n=0; n<fn->nblk; n++)
+			dedupphi(fn, fn->rpo[n]);
 		if (jmp_changed)
 			rebuildcfg(fn);
 	}

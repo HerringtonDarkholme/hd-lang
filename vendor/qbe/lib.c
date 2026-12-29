@@ -122,6 +122,7 @@ compile(Fn *fn, FILE *outf)
 	if (ssa(fn))
 		filluse(fn);
 	check(fn);
+	fillloop(fn);
 	fillalias(fn);
 	if (loadopt(fn)) {
 		filluse(fn);
@@ -138,7 +139,36 @@ compile(Fn *fn, FILE *outf)
 	simplcfg(fn);
 	filluse(fn);
 	filldom(fn);
-	gcm(fn);
+	gcm_sched(fn);
+	filluse(fn);
+	check(fn);
+	{
+		int has_loop = fillloop(fn);
+		int changed = 0;
+		fillalias(fn);
+		if (has_loop) {
+			int h = hoistloads(fn);
+			if (h) {
+				changed = 1;
+				if (h == 2) {
+					fillcfg(fn);
+					filldom(fn);
+					fillloop(fn);
+				}
+				filluse(fn);
+				fillalias(fn);
+			}
+		}
+		if (loadopt(fn)) {
+			changed = 1;
+			filluse(fn);
+		}
+		if (changed) {
+			gcm_sched(fn);
+			filluse(fn);
+		}
+	}
+	gcm_finish(fn);
 	filluse(fn);
 	check(fn);
 	threadjmp(fn);
