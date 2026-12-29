@@ -107,35 +107,11 @@ retr(Ref reg[2], AClass *aret)
 	return ca;
 }
 
-/* of results */
-static const uchar retreg[] = {RAX, RDX, RCX, RSI, RDI, R8, R9, R10, R11};
-enum { NRetGpr = sizeof retreg };
-
-/* the register of one more result of class k, after those counted in
- * the RCall value ca; an integer past the general registers takes a
- * vector register, from the last one down */
-static Ref
-moreret(int *ca, int k)
-{
-	int ni, nf, over;
-
-	*ca += KBASE(k) == 0 ? 1 << 13 : 1 << 18;
-	ni = (*ca & 3) + (*ca >> 13 & 31);
-	nf = (*ca >> 2 & 3) + (*ca >> 18 & 31);
-	over = ni - NRetGpr;
-	if (nf + (over > 0 ? over : 0) > NFPR)
-		err("too many results");
-	if (KBASE(k) == 1)
-		return TMP(XMM0 + nf-1);
-	return TMP(over > 0 ? XMM0 + NFPR-over : retreg[ni-1]);
-}
-
 static void
 selret(Blk *b, Fn *fn)
 {
 	int j, k, ca;
 	Ref r, r0, reg[2];
-	Ins *i;
 	AClass aret;
 
 	j = b->jmp.type;
@@ -173,26 +149,7 @@ selret(Blk *b, Fn *fn)
 			ca = 1 << 2;
 		}
 	}
-	for (i=b->ins; i<&b->ins[b->nins]; i++)
-		if (i->op == Oretval) {
-			k = i->cls;
-			r = moreret(&ca, k);
-			if (KBASE(k) == 0 && r.val >= XMM0) {
-				k = KWIDE(k) ? Kd : Ks;
-				i->to = newtmp("abi", k, fn);
-				emit(Ocopy, k, r, i->to, R);
-			} else {
-				emit(Ocopy, k, r, i->arg[0], R);
-				i->op = Onop;
-			}
-		}
-	for (i=b->ins; i<&b->ins[b->nins]; i++)
-		if (i->op == Oretval) {
-			r = newtmp("abi", i->cls, fn);
-			emit(Ocast, KWIDE(i->cls) ? Kd : Ks, i->to, r, R);
-			emit(Ocopy, i->cls, r, i->arg[0], R);
-			*i = (Ins){.op = Onop};
-		}
+	amd64_selretvals(b, &ca, fn);
 
 	b->jmp.arg = CALL(ca);
 }
@@ -288,29 +245,6 @@ MAKESURE(sysv_arrays_ok,
  *          |    ` integers of result and retval       (0..23)
  *          ` floats and vectors of the same           (0..14)
  */
-
-bits
-amd64_sysv_retregs(Ref r, int p[2])
-{
-	bits b;
-	int n, ni, nf;
-
-	assert(rtype(r) == RCall);
-	b = 0;
-	ni = (r.val & 3) + (r.val >> 13 & 31);
-	nf = (r.val >> 2 & 3) + (r.val >> 18 & 31);
-	for (n=0; n<nf; n++)
-		b |= BIT(XMM0+n);
-	for (; ni>NRetGpr; ni--, nf++)
-		b |= BIT(XMM0+NFPR-(ni-NRetGpr));
-	for (n=0; n<ni; n++)
-		b |= BIT(retreg[n]);
-	if (p) {
-		p[0] = ni;
-		p[1] = nf;
-	}
-	return b;
-}
 
 bits
 amd64_sysv_argregs(Ref r, int p[2])
@@ -428,20 +362,7 @@ selcall(Fn *fn, Ins *i0, Ins *i1, Ins *ie, RAlloc **rap)
 		}
 	}
 
-	for (i=i1+1; i<ie; i++)
-		if (i->op == Oresult) {
-			i->arg[0] = moreret(&ca, i->cls);
-			if (KBASE(i->cls) == 0 && i->arg[0].val >= XMM0) {
-				k = KWIDE(i->cls) ? Kd : Ks;
-				r = newtmp("abi", k, fn);
-				emit(Ocast, i->cls, i->to, r, R);
-				i->to = r;
-				i->cls = k;
-			}
-		}
-	for (i=i1+1; i<ie; i++)
-		if (i->op == Oresult)
-			emit(Ocopy, i->cls, i->to, i->arg[0], R);
+	amd64_selresults(i1+1, ie, &ca, fn);
 	emit(Ocall, i1->cls, R, i1->arg[0], CALL(ca));
 
 	if (!req(R, env))

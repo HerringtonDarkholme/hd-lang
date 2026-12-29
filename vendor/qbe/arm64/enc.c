@@ -340,8 +340,6 @@ slot_off(Ref r, const Enc *e)
 	if (s == -1)
 		return 16 + e->frame;
 	if (s < 0) {
-		if (e->fn->vararg && !T.apple)
-			return 16 + e->frame + 192 - (s + 2);
 		return 16 + e->frame - (s + 2);
 	}
 	return 16 + e->padding + 4 * (uint64_t)s;
@@ -1801,6 +1799,9 @@ arm64_encfn(Fn *fn)
 	uint64_t *live_map;
 	int lbl, apart = 0, framed;
 
+	/* hd makes no function with variable arguments, whose registers
+	 * this prologue would have to save */
+	assert(!fn->vararg || T.apple);
 	fn->njt = 0;
 	for (b = fn->start; b; b = b->link)
 		if (b->jmp.type == Jjtbl && !b->jtbl_owner)

@@ -1,8 +1,12 @@
 mod timestamp_tests {
-    use hd_run_wasmtime::internals::fs::sandbox::{changed_time, modified_time};
+    #[cfg(unix)]
+    use hd_run_wasmtime::internals::fs::sandbox::changed_time;
+    use hd_run_wasmtime::internals::fs::sandbox::modified_time;
     use std::time::UNIX_EPOCH;
     use std::{io, time::Duration};
 
+    // Windows tells no change time of a file.
+    #[cfg(unix)]
     #[test]
     fn change_times_normalize_the_existing_millisecond_resolution() {
         for (seconds, nanos, expected) in [

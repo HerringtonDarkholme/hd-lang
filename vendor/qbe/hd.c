@@ -1263,7 +1263,7 @@ freefp(Fn *fn)
 	Blk *b;
 	Ins *i;
 
-	fn->nofp = !fn->vararg && !fn->dynalloc && !T.windows && !T.apple;
+	fn->nofp = !fn->vararg && !fn->dynalloc && !T.apple;
 	for (b=fn->start; b && fn->nofp; b=b->link)
 		for (i=b->ins; i<&b->ins[b->nins]; i++)
 			if (isalloc(i->op) && (b != fn->start

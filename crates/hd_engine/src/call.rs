@@ -385,6 +385,9 @@ async fn drive<T: 'static>(
             _ => {
                 let trap = Trap::from_code(store.core.activation.trap);
                 let trace = store.core.trace_trap();
+                if trap == Some(Trap::StackOverflow) {
+                    crate::os::reset_stack_guard(&store.core.activation);
+                }
                 return Err(
                     Error::new(trap.unwrap_or(Trap::MemoryOutOfBounds)).with_backtrace(trace)
                 );

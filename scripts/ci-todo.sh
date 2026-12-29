@@ -38,6 +38,7 @@ jq -rn --arg event "$event" --rawfile scope "$scope" --slurpfile jobs "$jobs" '
     ) as $built
   | ( wanted("windows"; $in.run == "true"; green("^Host tests on windows"))
     + wanted("macos"; $in.run == "true"; green("^Host tests on macos"))
+    + wanted("engine"; $in.run == "true"; green("^Engine tests on"))
     ) as $hosts
   # Every family but the host ones runs what Build made.
   | (if ($scheduled | not) and (($built | length) > 0 or (green("^Build$") | not))

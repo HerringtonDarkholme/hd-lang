@@ -2,7 +2,7 @@
 #![allow(unsafe_code)]
 
 use std::arch::naked_asm;
-use std::ffi::{CStr, c_void};
+use std::ffi::CStr;
 
 use crate::code::{Module, Return, module_at};
 use crate::compile::meta::bad;
@@ -42,7 +42,7 @@ pub unsafe fn flush_icache(start: *const u8, len: usize) {
     #[cfg(target_os = "macos")]
     {
         unsafe extern "C" {
-            fn sys_icache_invalidate(start: *const c_void, len: usize);
+            fn sys_icache_invalidate(start: *const std::ffi::c_void, len: usize);
         }
         // SAFETY: caller guarantees the range is mapped.
         unsafe { sys_icache_invalidate(start.cast(), len) };
@@ -50,10 +50,11 @@ pub unsafe fn flush_icache(start: *const u8, len: usize) {
     #[cfg(not(target_os = "macos"))]
     {
         unsafe extern "C" {
-            fn __clear_cache(start: *mut c_void, end: *mut c_void);
+            // Of the C compiler's runtime, which Rust links.
+            fn __clear_cache(start: *const std::ffi::c_void, end: *const std::ffi::c_void);
         }
         // SAFETY: caller guarantees the range is mapped.
-        unsafe { __clear_cache(start.cast_mut().cast(), start.add(len).cast_mut().cast()) };
+        unsafe { __clear_cache(start.cast(), start.add(len).cast()) };
     }
 }
 

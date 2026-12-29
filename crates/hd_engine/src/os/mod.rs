@@ -17,7 +17,16 @@ mod macos;
 #[cfg(target_os = "macos")]
 pub use macos::*;
 
+#[cfg(target_os = "windows")]
+mod windows;
+#[cfg(target_os = "windows")]
+pub use windows::*;
+
 /// Memory protection modes for [`Map::protect`].
+#[allow(
+    dead_code,
+    reason = "ReadWrite is used on Unix; Windows commits via VirtualAlloc"
+)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Protect {
     ReadWrite,

@@ -56,7 +56,7 @@ Target T_amd64_sysv = {
 	.nrsave = {NGPS_SYSV, NFPS},
 	.rclob = amd64_sysv_rclob,
 	.nclr = NCLR_SYSV,
-	.retregs = amd64_sysv_retregs,
+	.retregs = amd64_retregs,
 	.argregs = amd64_sysv_argregs,
 	.emitfn = amd64_sysv_emitfn,
 	AMD64_COMMON
@@ -73,7 +73,7 @@ Target T_amd64_apple = {
 	.nrsave = {NGPS_SYSV, NFPS},
 	.rclob = amd64_sysv_rclob,
 	.nclr = NCLR_SYSV,
-	.retregs = amd64_sysv_retregs,
+	.retregs = amd64_retregs,
 	.argregs = amd64_sysv_argregs,
 	.emitfn = amd64_sysv_emitfn,
 	AMD64_COMMON
@@ -89,7 +89,7 @@ Target T_amd64_win = {
 	.nrsave = {NGPS_WIN, NFPS},
 	.rclob = amd64_winabi_rclob,
 	.nclr = NCLR_WIN,
-	.retregs = amd64_winabi_retregs,
+	.retregs = amd64_retregs,
 	.argregs = amd64_winabi_argregs,
 	.emitfn = amd64_winabi_emitfn,
 	AMD64_COMMON
