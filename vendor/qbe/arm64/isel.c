@@ -660,6 +660,16 @@ sel(Ins i, Blk *b, Ins *cur, Fn *fn, int *dead_xblk)
 		return;
 	}
 	fix1 = 1;
+	if (INRANGE(i.op, Ovshl8, Ovshr64) && isconbits(fn, i.arg[1], &n)) {
+		/* the instruction holds the count, which wraps */
+		n &= (8 << (i.op - Ovshl8) % 4) - 1;
+		if (n == 0) {
+			i.op = Ocopy;
+			i.arg[1] = R;
+		} else
+			i.arg[1] = getcon(n, fn);
+		fix1 = 0;
+	}
 	if (KBASE(i.cls) == 0) {
 		switch (i.op) {
 		case Oadd:
@@ -1184,6 +1194,56 @@ sink_cold_extsw(Fn *fn, int *dead_xblk)
 		b->nins += n;
 		refreshdefs(fn, b->ins, &b->ins[b->nins]);
 	}
+}
+
+/* a division that becomes a multiplication; isel does those by a power of two
+ * with a sign, some of them as a test of bits */
+static int
+divides(Fn *fn, Ins *i)
+{
+	int64_t d;
+
+	if (!isdivcon(fn, i))
+		return 0;
+	if (i->op == Oudiv || i->op == Ourem)
+		return 1;
+	isconbits(fn, i->arg[1], &d);
+	if (i->cls == Kw)
+		d = (int32_t)d;
+	return ((uint64_t)d & (0 - (uint64_t)d)) != (uint64_t)(d < 0 ? 0 - (uint64_t)d : (uint64_t)d);
+}
+
+/* Expands divisions by constants before GVN and GCM, as amd64_legal() does, so
+ * that a quotient and a remainder share the division, and constants leave
+ * loops. */
+int
+arm64_legal(Fn *fn)
+{
+	Blk *b;
+	Ins *i, *ins;
+	uint n, nins, any;
+
+	any = 0;
+	for (n=0; n<fn->nblk; n++) {
+		b = fn->rpo[n];
+		for (i=b->ins; i<&b->ins[b->nins]; i++)
+			if (divides(fn, i))
+				break;
+		if (i == &b->ins[b->nins])
+			continue;
+		any = 1;
+		ins = vnew(0, sizeof ins[0], PHeap);
+		nins = 0;
+		for (i=b->ins; i<&b->ins[b->nins]; i++)
+			if (divides(fn, i)) {
+				divcon(fn, i, &ins, &nins);
+				ins[nins-1].to = i->to;
+			} else
+				addins(&ins, &nins, i);
+		idup(b, ins, nins);
+		vfree(ins);
+	}
+	return any;
 }
 
 void
