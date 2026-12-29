@@ -58,13 +58,17 @@ fn span(r: &mut Reader) -> (u32, u32)?:
     .Some((r.u32(), r.u32()))
 
 impl Skim:
-    ## What the compiler alone reads of it, as a blob, empty when it did not
-    ## give that. Cost: one copy.
+    ## What the compiler reads of it, as a blob (`TextFacts::read` of
+    ## `crates/hd_driver/src/skims.rs`), empty when it kept that. Cost: one copy.
     pub fn write(&self, w: &mut Writer) -> void:
         let (at, n) = self.told
-        w.len(n)
-        if n > 0:
-            w.append(self.bytes.slice(at, at + n))
+        if n == 0:
+            w.len(0)
+            return
+        w.len(20 + n)
+        w.hash(self.source)
+        w.len(self.len)
+        w.append(self.bytes.slice(at, at + n))
 
 ## The skim that `bytes` hold, `.None` for others.
 pub fn read_skim(bytes: List[u8]) -> Skim?:
@@ -73,18 +77,15 @@ pub fn read_skim(bytes: List[u8]) -> Skim?:
     told := (r.pos(), facts)
     r.skip(facts)
     source := r.hash()
+    len := usize(r.u32())
     api := r.hash()
     templates := r.hash()
     tokens := r.hash()
     docs := r.hash()
-    len := usize(r.u32())
     lines := [for _ in 0..r.count() => (usize(r.u32()), usize(r.u32()))]
     uses := use_lines(&mut r, lines.len())
     in_tests := r.count()
     test_uses := use_lines(&mut r, in_tests)
-    tests_block := r.u8() != 0
-    host := r.u8() != 0
-    derives := r.u8() != 0
     bits := r.u8()
     public := span(&mut r)
     private := span(&mut r)
@@ -107,9 +108,9 @@ pub fn read_skim(bytes: List[u8]) -> Skim?:
             len,
             told,
             lines,
-            facts: Facts { uses, test_uses, tests_block, only_uses: bits & 4 != 0 },
-            host,
-            derives,
+            facts: Facts { uses, test_uses, tests_block: bits & 8 != 0, only_uses: bits & 4 != 0 },
+            host: bits & 16 != 0,
+            derives: bits & 32 != 0,
             fences: bits & 1 != 0,
             includes: bits & 2 != 0,
             main,

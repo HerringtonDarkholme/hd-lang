@@ -410,7 +410,7 @@ impl<'p> Opening<'_, 'p> {
                 if self.sets[usize::from(sources[m].0)].identity().is_some() {
                     return Some((facts, rest));
                 }
-                told[m] = TextFacts::read(facts);
+                told[m] = TextFacts::of_parts(facts, rest);
                 Some((&[][..], rest))
             });
             job = parsed_job(&parts.collect::<Vec<_>>());
