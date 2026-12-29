@@ -18,6 +18,7 @@ hd's are:
 - Tail calls on each target (`tailcall` in `hd.c`, `Jtail`): a call that the IL marks, whose results its block returns, becomes the function's epilogue and a jump, where the arguments that go on the stack have room in the place of the function's own, as LLVM's sibling calls do. Others stay calls.
 - Comparisons of one value with constants, one after the other, become a jump table (`switches` in `hd.c`).
 - What `alias.c` knows of hd's heap: its globals, below the heap's address, are apart from what a word reaches above it, and one word gives one address, whoever extends it.
+- Constant hoisting (`arm64/isel.c`, `amd64/isel.c`): both targets precompute each block's outermost dominating block in one `O(V)` RPO pass (`outer[]`) and sort loop blocks with `qsort` (`O(V log V + I)`).
 - Jump tables on x86-64: `jtguard` makes the bounds test a branch of its own, so a table jump keeps no register from its targets.
 
 Left out of pion's copy, because hd has no use for it or it changed no program: its weak symbols, its reference counting stubs, the writers of Mach-O, COFF and arm64 ELF files, Windows unwinding, its own tail calls (of the text output alone), the unrolling of short counted loops, and the merging of equal ends of blocks, which would give two traps one place in the source.

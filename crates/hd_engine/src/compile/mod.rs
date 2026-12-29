@@ -415,3 +415,166 @@ fn align(image: &mut Vec<u8>, with: u8) -> Result<u32> {
     image.resize(image.len().next_multiple_of(16), with);
     u32::try_from(image.len()).map_err(bad)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wasm_encoder::{
+        BlockType, CodeSection, ExportKind, ExportSection, Function, FunctionSection,
+        Instruction as I, Module, TypeSection, ValType,
+    };
+
+    fn translate_il(wasm: &[u8]) -> Result<Vec<Vec<u32>>> {
+        let meta = Meta::read(wasm)?;
+        let end = layout::end(&meta).ok_or_else(|| bad("too many globals/tables"))?;
+        let (parts, code_end) = parts(wasm, meta.imported_funcs)?;
+        let part_ranges: Vec<(u32, u32)> = parts
+            .iter()
+            .map(|p| (p.first, p.checks.len() as u32))
+            .collect();
+        let count = part_ranges.len() + 1;
+        let made = Made {
+            parts: std::iter::repeat_with(|| None).take(count).collect(),
+            raw_il: Some(Vec::new()),
+            ..Made::default()
+        };
+        let work = Arc::new(Work {
+            wasm: wasm[..code_end].to_vec(),
+            choices: 0,
+            end,
+            parts: part_ranges,
+            taken: AtomicUsize::new(0),
+            made: Mutex::new(made),
+        });
+        std::thread::Builder::new()
+            .stack_size(STACK)
+            .spawn({
+                let work = Arc::clone(&work);
+                move || work.run(Asks::default())
+            })
+            .map_err(|e| crate::Error::msg(e.to_string()))?
+            .join()
+            .map_err(|_| bad("translate worker panicked"))?;
+        let mut made = lock(&work.made);
+        if let Some(err) = made.error.take() {
+            return Err(err);
+        }
+        let mut ils = Vec::new();
+        for chunk in made.raw_il.take().unwrap_or_default() {
+            let mut cursor = chunk.as_slice();
+            while !cursor.is_empty() {
+                let len = cursor[3] as usize + 2;
+                let (il, after) = cursor.split_at(len);
+                ils.push(il.to_vec());
+                let syms = after[2] as usize;
+                let sites = after[3] as usize;
+                cursor = &after[4 + syms + sites * Site::WORDS..];
+            }
+        }
+        Ok(ils)
+    }
+
+    /// Deep dominator chain of `depth` sequential `if` blocks followed by a
+    /// loop containing `depth` distinct large 64-bit constants, exercising
+    /// `outer[]` lookup in both `amd64_hoist_consts` and `arm64_hoist_consts`.
+    fn deep_nest_large_consts_module(depth: u32) -> Vec<u8> {
+        let mut types = TypeSection::new();
+        types
+            .ty()
+            .function([ValType::I32, ValType::I64], [ValType::I64]);
+        let mut funcs = FunctionSection::new();
+        funcs.function(0);
+        let mut exports = ExportSection::new();
+        exports.export("run", ExportKind::Func, 0);
+
+        let mut code = CodeSection::new();
+        let mut f = Function::new([(1, ValType::I32)]);
+        for k in 0..depth {
+            f.instruction(&I::LocalGet(0));
+            f.instruction(&I::I32Const((k & 7).cast_signed()));
+            f.instruction(&I::I32GeS);
+            f.instruction(&I::If(BlockType::Empty));
+            f.instruction(&I::LocalGet(1));
+            f.instruction(&I::I64Const(1));
+            f.instruction(&I::I64Add);
+            f.instruction(&I::LocalSet(1));
+            f.instruction(&I::End);
+        }
+        f.instruction(&I::Block(BlockType::Empty));
+        f.instruction(&I::Loop(BlockType::Empty));
+        f.instruction(&I::LocalGet(2));
+        f.instruction(&I::LocalGet(0));
+        f.instruction(&I::I32GeS);
+        f.instruction(&I::BrIf(1));
+        for k in 0..depth {
+            let big = 0x1234_5678_9abc_def0_u64
+                .wrapping_add(u64::from(k).wrapping_mul(0x0001_0001_0001_0003));
+            f.instruction(&I::LocalGet(1));
+            f.instruction(&I::I64Const(big.cast_signed()));
+            f.instruction(&I::I64Xor);
+            f.instruction(&I::LocalSet(1));
+        }
+        f.instruction(&I::LocalGet(2));
+        f.instruction(&I::I32Const(1));
+        f.instruction(&I::I32Add);
+        f.instruction(&I::LocalSet(2));
+        f.instruction(&I::Br(0));
+        f.instruction(&I::End);
+        f.instruction(&I::End);
+        f.instruction(&I::LocalGet(1));
+        f.instruction(&I::End);
+        code.function(&f);
+
+        let mut module = Module::new();
+        module
+            .section(&types)
+            .section(&funcs)
+            .section(&exports)
+            .section(&code);
+        module.finish()
+    }
+
+    fn count_const_hoist_for_target(target: &std::ffi::CStr, ils: &[Vec<u32>]) -> Result<u64> {
+        std::thread::Builder::new()
+            .stack_size(STACK)
+            .spawn({
+                let target = target.to_owned();
+                let ils = ils.to_vec();
+                move || -> Result<u64> {
+                    qbe::work_reset();
+                    for il in &ils {
+                        let _ = qbe::compile_for(&target, il)?;
+                    }
+                    Ok(qbe::const_hoist_steps())
+                }
+            })
+            .map_err(|e| crate::Error::msg(e.to_string()))?
+            .join()
+            .map_err(|_| bad("qbe worker panicked"))?
+    }
+
+    /// Counted scaling test for `arm64_hoist_consts` and `amd64_hoist_consts`
+    /// (`outer[]` RPO pass + `qsort`): deep dominator nest with large 64-bit
+    /// constants at `n` and `4n`. Asserts `steps(4n) <= 5 * steps(n)` (vs ~16x
+    /// for an `O(consts * depth)` walk) on both `arm64_apple` and `amd64_sysv`.
+    #[test]
+    fn deep_nest_large_consts_scaling_is_linear() -> Result<()> {
+        let small_il = translate_il(&deep_nest_large_consts_module(250))?;
+        let quad_il = translate_il(&deep_nest_large_consts_module(1_000))?;
+        for target in [c"arm64_apple", c"amd64_sysv"] {
+            let small_steps = count_const_hoist_for_target(target, &small_il)?;
+            let quad_steps = count_const_hoist_for_target(target, &quad_il)?;
+            assert!(
+                small_steps > 0 && quad_steps > small_steps,
+                "{}: expected positive const-hoist work (n={small_steps}, 4n={quad_steps})",
+                target.to_string_lossy()
+            );
+            assert!(
+                quad_steps <= small_steps * 5,
+                "{}: const-hoist work scaled super-linearly: n={small_steps}, 4n={quad_steps}",
+                target.to_string_lossy()
+            );
+        }
+        Ok(())
+    }
+}

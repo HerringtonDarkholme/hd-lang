@@ -115,6 +115,8 @@ int qbe_compile_words(const char *target, const uint32_t *il, size_t n,
 /* Free what this thread keeps between calls.  Call it before the
  * thread ends. */
 void qbe_done(void);
+void qbe_work_reset(void);
+uint64_t qbe_const_hoist_steps(void);
 
 /* IL in words of 32 bits, low byte first.
  *

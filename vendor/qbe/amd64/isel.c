@@ -2101,6 +2101,7 @@ amd64_hoist_consts(Fn *fn)
 		outer[n] = b;
 		if (b->idom && outer[b->idom->id]->loop < b->loop)
 			outer[n] = outer[b->idom->id];
+		qbe_tls_const_hoist_steps++;
 	}
 	n = 0;
 	for (b = fn->start; b; b = b->link) {
@@ -2136,6 +2137,7 @@ amd64_hoist_consts(Fn *fn)
 				continue;
 
 			d = outer[b->id];
+			qbe_tls_const_hoist_steps++;
 			if (d == b || nhoist[d->id] >= 3)
 				continue;
 

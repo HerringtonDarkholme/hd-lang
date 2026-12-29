@@ -6,6 +6,7 @@
 
 THREAD Target T;
 THREAD int objmode;
+THREAD uint64_t qbe_tls_const_hoist_steps;
 
 char debug['Z'+1] = {
 	['P'] = 0, /* parsing */
@@ -322,4 +323,16 @@ qbe_done()
 	regafree();
 	wordsreset();
 	objfree();
+}
+
+void
+qbe_work_reset(void)
+{
+	qbe_tls_const_hoist_steps = 0;
+}
+
+uint64_t
+qbe_const_hoist_steps(void)
+{
+	return qbe_tls_const_hoist_steps;
 }

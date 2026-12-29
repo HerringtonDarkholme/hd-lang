@@ -107,6 +107,10 @@ unsafe extern "C" {
     ) -> c_int;
     fn qbe_error() -> *const c_char;
     fn qbe_done();
+    #[cfg(test)]
+    fn qbe_work_reset();
+    #[cfg(test)]
+    fn qbe_const_hoist_steps() -> u64;
 }
 
 /// A symbol's number, and its place. One that is not global is a constant, or
@@ -164,7 +168,29 @@ pub fn compile(il: &[u32]) -> Result<Object> {
 }
 
 /// Compiles the functions of `il` for `target`.
+#[cfg(test)]
+pub(super) fn compile_for(target: &CStr, il: &[u32]) -> Result<Object> {
+    compile_for_impl(target, il)
+}
+
+#[cfg(not(test))]
 fn compile_for(target: &CStr, il: &[u32]) -> Result<Object> {
+    compile_for_impl(target, il)
+}
+
+#[cfg(test)]
+pub(super) fn work_reset() {
+    // SAFETY: resets thread-local work counter on the calling thread.
+    unsafe { qbe_work_reset() }
+}
+
+#[cfg(test)]
+pub(super) fn const_hoist_steps() -> u64 {
+    // SAFETY: reads thread-local work counter on the calling thread.
+    unsafe { qbe_const_hoist_steps() }
+}
+
+fn compile_for_impl(target: &CStr, il: &[u32]) -> Result<Object> {
     DONE.with(|_| ());
     let mut obj = std::mem::MaybeUninit::<Obj>::uninit();
     // SAFETY: the words and their number are of one slice, and QBE fills `obj` if it returns 0.

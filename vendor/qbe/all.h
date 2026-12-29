@@ -616,6 +616,7 @@ struct Dat {
 /* lib.c */
 extern THREAD Target T;
 extern THREAD int objmode; /* write an object, not assembly */
+extern THREAD uint64_t qbe_tls_const_hoist_steps;
 extern char debug['Z'+1];
 extern Target *targets[];
 void compile(Fn *, FILE *);
