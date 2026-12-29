@@ -16,13 +16,13 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "text_after" (func $text_after (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "impl StringBuilder.push" (func $"impl StringBuilder.push" (param i32 i32 i32)))
-  (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32 i32)))
+  (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[string]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[string]" (param i32) (result i32 i32)))
   (import "fixture" "impl[T] Drop for ListIntoIter[T].drop[string]" (func $"impl[T] Drop for ListIntoIter[T].drop[string]" (param i32)))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[string]" (func $"impl[T] Drop for Buffer[T].drop[string]" (param i32)))
   (import "fixture" "rt:panic'5" (func $rt:panic'5))
-  (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32)))
+  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -357,7 +357,7 @@
       end
     end
   )
-  (func $reused (param $out i32) (param $count i32) (local $t0 i32) (local $value i32) (local $remaining i64) (local $part.1 i32) (local $part.0 i32) (local $t1 i32)
+  (func $reused (param $out i32) (param $count i32) (local $t0 i32) (local $value i32) (local $remaining i64) (local $part.1 i32) (local $part.0 i32)
     ;; 26 |     for value in 0..count:
     loop
       block
@@ -390,10 +390,9 @@
             local.set $part.0
           end
           local.get $part.0
-          local.tee $t1
           i32.const 1031365995
           i32.store $heap align=1
-          local.get $t1
+          local.get $part.0
           i32.const 4
           i32.add
           local.get $value
@@ -710,7 +709,7 @@
       br 0
     end
   )
-  (func $observed (param $out i32) (param $count i32) (result i32) (local $total i32) (local $t0 i32) (local $value i32) (local $remaining i64) (local $part.1 i32) (local $part.0 i32) (local $t1 i32)
+  (func $observed (param $out i32) (param $count i32) (result i32) (local $total i32) (local $t0 i32) (local $value i32) (local $remaining i64) (local $part.1 i32) (local $part.0 i32)
     ;; 33 |     for value in 0..count:
     block
       loop
@@ -742,10 +741,9 @@
           local.set $part.0
         end
         local.get $part.0
-        local.tee $t1
         i32.const 1031365995
         i32.store $heap align=1
-        local.get $t1
+        local.get $part.0
         i32.const 4
         i32.add
         local.get $value
@@ -1291,13 +1289,16 @@
         br 0
       end
     end
-    local.get $values.buffer.ptr
     local.get $values.buffer.capacity
-    local.get $t0
-    local.get $values.len
-    call $rt:release_spilled'1
+    if
+      local.get $values.buffer.ptr
+      local.get $values.buffer.capacity
+      i32.const 4
+      i32.mul
+      call $free_room
+    end
   )
-  (func $bindings (param $out i32) (param $labels.buffer.ptr i32) (param $labels.buffer.capacity i32) (param $labels.len i32) (local $t0 i32) (local $text i32) (local $t1 i32) (local $t2 i32)
+  (func $bindings (param $out i32) (param $labels.buffer.ptr i32) (param $labels.buffer.capacity i32) (param $labels.len i32) (local $t0 i32) (local $text i32) (local $t1 i32)
     ;; 61 |     for label in labels:
     global.get $stack
     global.get $stack_limit
@@ -1441,9 +1442,10 @@
     local.get $t0
     i32.const 8
     i32.add
-    local.tee $t2
     call $"impl[T] Drop for ListIntoIter[T].drop[string]"
-    local.get $t2
+    local.get $t0
+    i32.const 8
+    i32.add
     call $"impl[T] Drop for Buffer[T].drop[string]"
     local.get $t0
     i32.const 24
@@ -1959,6 +1961,6 @@
     local.get $labels.buffer.ptr
     local.get $labels.buffer.capacity
     local.get $labels.len
-    call $rt:release_spilled'2
+    call $rt:release_spilled
   )
 )

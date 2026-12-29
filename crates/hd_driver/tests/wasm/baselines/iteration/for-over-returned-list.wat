@@ -10,7 +10,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $words (param $text.0 i32) (param $text.1 i32) (result i32) (local $count i32) (local $t0 i32) (local $t1 i32)
+  (func $words (param $text.0 i32) (param $text.1 i32) (result i32) (local $count i32) (local $t0 i32)
     ;; 6 |     let count: usize = 0
     global.get $stack
     global.get $stack_limit
@@ -70,8 +70,7 @@
         i32.add
         call $"impl[T] Iterator[T] for ListIntoIter[T].next[string]"
         local.set $text.0
-        local.set $text.1
-        local.get $text.1
+        local.tee $text.1
         i32.eqz
         br_if 1
     ;; 8 |         count = count + word.len()
@@ -95,9 +94,10 @@
     local.get $t0
     i32.const 8
     i32.add
-    local.tee $t1
     call $"impl[T] Drop for ListIntoIter[T].drop[string]"
-    local.get $t1
+    local.get $t0
+    i32.const 8
+    i32.add
     call $"impl[T] Drop for Buffer[T].drop[string]"
     ;; 9 |     count
     local.get $count

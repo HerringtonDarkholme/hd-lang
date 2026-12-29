@@ -2,10 +2,7 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "rt:panic'3" (func $rt:panic'3))
-  (import "fixture" "stack" (global $stack (mut i32)))
-  (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
-  (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 3 funcref))
   (func $scalar_value (param $slot i32) (result i32)
     ;; 58 |     match slot:
@@ -28,49 +25,21 @@
     end
     unreachable
   )
-  (func $repeated_scalar_read (result i32) (local $t0 i32) (local $v'1 i32) (local $v'2 i32)
+  (func $repeated_scalar_read (result i32) (local $v'2 i32) (local $v'1 i32)
     ;; 63 |     slot := Slot.Occupied(1, +3)
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 24
-    i32.lt_u
-    if
-      call $rt:panic'1
-      unreachable
-    end
-    global.get $stack
-    i32.const 24
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=8
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=12
-    local.get $t0
     i32.const 3
-    i32.store $heap offset=16
-    ;; 64 |     scalar_value(&slot) + scalar_value(&slot)
-    local.get $t0
-    i32.load $heap offset=16
     local.set $v'1
-    local.get $t0
-    i32.load $heap offset=16
-    local.set $v'2
+    ;; 64 |     scalar_value(&slot) + scalar_value(&slot)
     local.get $v'1
+    local.set $v'2
+    block
+      block
+        br 1
+      end
+    end
     local.get $v'2
+    local.get $v'1
     i32.add
-    ;; 63 |     slot := Slot.Occupied(1, +3)
-    local.get $t0
-    i32.const 24
-    i32.add
-    global.set $stack
   )
   (func $copied_sum (param $xs i32) (result f64) (local $total f64) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $value i32) (local $t3 f64)
     ;; 31 |     for i in 0..xs.len():
@@ -130,7 +99,7 @@
         local.get $value
         return
       end
-      call $rt:panic'2
+      call $rt:panic'1
       unreachable
     end
     unreachable
@@ -148,7 +117,7 @@
     ;; 43 |     match value:
       end
     ;; 45 |         .None => panic("value")
-      call $rt:panic'2
+      call $rt:panic'1
       unreachable
     ;; 43 |     match value:
     end
@@ -379,7 +348,7 @@
             local.set $t5
             br 1
           end
-          call $rt:panic'3
+          call $rt:panic'2
           unreachable
         end
         br 1

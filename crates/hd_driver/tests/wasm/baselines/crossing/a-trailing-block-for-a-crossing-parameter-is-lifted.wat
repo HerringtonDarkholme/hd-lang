@@ -572,7 +572,7 @@
     end
     local.get $env
   )
-  (func $"run_wire[i32]" (param $code i32) (result i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
+  (func $"run_wire[i32]" (param $code i32) (result i32) (local $t2 i32) (local $t3 i32) (local $t1 i32) (local $t0 i32)
     ;; 16 |     code()
     local.get $code
     i32.const 0
@@ -582,15 +582,22 @@
     call_indirect $table0 (param i32 i32 i32) (result i32 i32 i32 i32)
     local.set $t0
     local.set $t1
-    local.tee $t2
-    local.set $t3
-    local.get $t2
-    local.get $t1
-    local.get $t0
-    call $rt:release_spilled'2
+    local.set $t2
+    local.tee $t3
+    i32.const 1
+    i32.sub
+    i32.const 1
+    i32.lt_u
+    if
+      local.get $t3
+      local.get $t2
+      local.get $t1
+      local.get $t0
+      call $rt:release_spilled'2
+    end
     local.get $code
     call $rt:release_known
-    local.get $t3
+    local.get $t2
   )
   (func $send#1 (param $env i32) (param $ctx i32) (result i32) (local $shared.buffer.capacity i32) (local $shared.len i32) (local $t0 i32) (local $t1 i32)
     ;; 28 |         shared.len()
@@ -771,7 +778,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $send (param $shared.len i32) (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32) (local $t3 i32)
+  (func $send (param $shared.len i32) (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32)
     ;; 26 |     shared := words.clone()
     global.get $stack
     global.get $stack_limit
@@ -843,9 +850,10 @@
     local.get $t0
     i32.const 8
     i32.add
-    local.tee $t3
     call $"impl[T] Drop for List[T].drop[string]"
-    local.get $t3
+    local.get $t0
+    i32.const 8
+    i32.add
     call $"impl[T] Drop for Buffer[T].drop[string]"
     i32.add
     ;; 26 |     shared := words.clone()
@@ -854,7 +862,7 @@
     i32.add
     global.set $stack
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block'1 i32) (local $t0 i32) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $block'2 i32) (local $t1 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $destination i32) (local $t2 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block'1 i32) (local $t0 i32) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $block'2 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $destination i32)
     ;; 32 |     println("${wire(40, ["a", "b"])} ${send(["c"])}")
     global.get $stack
     global.get $stack_limit
@@ -1023,9 +1031,10 @@
     local.get $t0
     i32.const 56
     i32.add
-    local.tee $t2
     call $"impl[T] Drop for List[T].drop[string]"
-    local.get $t2
+    local.get $t0
+    i32.const 56
+    i32.add
     call $"impl[T] Drop for Buffer[T].drop[string]"
     i64.extend_i32_u
     local.tee $value'2
@@ -1034,20 +1043,19 @@
     local.tee $t1
     i32.const 1
     i32.add
-    local.tee $t3
+    local.tee $t2
     local.get $block'2
     i32.add
-    local.tee $t4
+    local.tee $t3
     i32.const 16
-    local.set $t5
+    local.set $t4
     if
-      local.get $t4
+      local.get $t3
       i32.const 0
       call $rt:new
-      local.set $t5
+      local.set $t4
     end
-    local.get $t5
-    local.tee $t6
+    local.get $t4
     local.set $destination
     local.get $value'1
     i64.const 0
@@ -1100,13 +1108,13 @@
       i32.const 45
       i32.store8 $heap
     end
-    local.get $t6
+    local.get $t4
     local.get $t1
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t6
-    local.get $t3
+    local.get $t4
+    local.get $t2
     i32.add
     local.get $block'2
     i32.add
@@ -1135,16 +1143,16 @@
         br 0
       end
     end
-    local.get $t5
     local.get $t4
+    local.get $t3
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
-    local.get $t5
+    local.get $t4
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t5
+      local.get $t4
       call $rt:release_known
     end
     local.get $t0
@@ -1214,6 +1222,7 @@
     call $"crossing_number[fn((i32, List[string])) -> i32]"
     drop
     ;; 22 |     run_wire():
+    i32.const 0
     i32.const 528 ;; &vtable[wire#1]
     ;; 23 |         base + i32(words.len())
     local.get $base
@@ -1223,11 +1232,19 @@
     ;; 22 |     run_wire():
     i32.const 0
     call $wire#1
-    local.tee $base
-    i32.const 0
+    local.set $base
+    local.tee $words.buffer.ptr
+    i32.const 1
+    i32.sub
+    i32.const 1
+    i32.lt_u
+    if
+      local.get $words.buffer.ptr
+      local.get $base
+      i32.const 0
+      i32.const 0
+      call $rt:release_spilled'2
+    end
     local.get $base
-    i32.const 0
-    i32.const 0
-    call $rt:release_spilled'2
   )
 )

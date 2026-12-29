@@ -17,7 +17,7 @@
     i64.const 1
     i64.store $heap
   )
-  (func $deferred (param $n i64) (result i64) (local $t0 i32) (local $t1 i32) (local $t2 i64)
+  (func $deferred (param $n i64) (result i64) (local $t0 i32) (local $t1 i32)
     ;; 13 |     let mut k = 0
     global.get $stack
     global.get $stack_limit
@@ -101,7 +101,7 @@
               call $rt:release_known
             end
           end
-          local.set $t2
+          local.set $n
           br 1
         end
         global.get $forbid
@@ -136,8 +136,6 @@
     ;; 13 |     let mut k = 0
         br 1
       end
-      local.get $t2
-      local.set $n
     end
     local.get $n
     local.get $t0
