@@ -187,7 +187,8 @@ function finishRun({ live, ran, dir, started, updates, files }: DynamicRecord): 
 //   stops a body running past its timeout: `case` (`ci`), `rows`
 //   (`rows`), `row` (`row`), `limit` (`at`, the end of a `--time-limit`
 //   for the case or row that began), `deadline` (`at`, `ms`), `fact`
-//   (`label`, of the facts body that runs, or null) and `done`.
+//   (`label`, of the facts body that runs, or null), `input` (`text`, of
+//   the property case whose body is about to run) and `done`.
 // - `emit(record)`: one result.
 // What the runner asks of the property engine: one step at a time.
 export interface EngineSteps {

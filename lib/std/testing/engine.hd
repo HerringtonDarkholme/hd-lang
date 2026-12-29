@@ -1603,7 +1603,7 @@ fn guided(s: *mut Shrinker) -> CaseRequest:
 # The validation of the improvement under validation came to `r`.
 fn validated(p: *mut Prop, s: *mut Shrinker, r: Run) -> EngineStep:
     p.replays = p.replays + 1
-    if r.request.is_none() || r.origin.category == .Some("time-limit"):
+    if r.request.is_none():
         return report(p, failure(p, s.chain[0], .Some(s)))
     if r.outcome == 4 && r.valid && same(r.origin, p.runs[s.chain[0]].origin):
         return report(p, failure(p, s.chain[s.validating], .Some(s)))
@@ -1905,13 +1905,9 @@ fn next(p: *mut Prop) -> EngineStep:
     report(p, verdict(p, false, .None, "", .None))
 
 # A failure found (`std-testing.prop.reproduce`). One found in a shared
-# instance replays exactly in a fresh one first, unless it already hit a
-# time limit: no time remains for replay or shrinking, and `judge` halts on
-# `time-limit` anyway.
+# instance replays exactly in a fresh one first.
 fn found(p: *mut Prop, r: Run) -> EngineStep:
     p.found = keep(p)
-    if r.origin.category == .Some("time-limit"):
-        return report(p, failure(p, p.found, .None))
     if r.reused && r.request.is_some():
         p.stage = 1
         return run(p, exact(r), true, .Some(failure(p, p.found, .None)))
@@ -1920,12 +1916,12 @@ fn found(p: *mut Prop, r: Run) -> EngineStep:
 # A fresh replay of the failure found. One that does not fail validly says
 # the failure depends on earlier cases' state; one that fails elsewhere
 # gets a second fresh replay, which decides between that state and
-# nondeterminism. The target is never retargeted silently. If the replay
-# traps before asking for its case or hits a time limit, report the failure
-# found with its input rather than replacing it with an empty replay.
+# nondeterminism. The target is never retargeted silently. A replay that never
+# asked for its case had none of the program's time left: the failure found is
+# the report, with its input.
 fn reproduced(p: *mut Prop, r: Run) -> EngineStep:
     p.replays = p.replays + 1
-    if r.request.is_none() || r.origin.category == .Some("time-limit"):
+    if r.request.is_none():
         return report(p, failure(p, p.found, .None))
     f := p.runs[p.found]
     seed := match &f.request:
@@ -2710,33 +2706,32 @@ tests:
         _ := batched(0, .Some(failing([4, 4])))
         assert_equal(after(rec([], .Some("time-limit"), 10, false)), "report 0 [4, 4]")
 
-    # r-std-testing.prop.failure-input: a time-limit failure in a reused
-    # instance reports its input immediately instead of replaying after the
-    # deadline has expired; and a reproduction that hits a time limit keeps
-    # the original failure's input.
-    it("keeps the failing input on time-limit in a reused instance and replay"):
+    # r-std-testing.prop.failure-input: a failure whose fresh replay finds none
+    # of the program's time left keeps its input, whatever it failed with.
+    it("keeps the failing input when no time is left to replay it"):
+        for category in ["time-limit", "assertion-failed"]:
+            _ := advance(.Start(spec(3, 10)))
+            _ := batched(1, .Some(rec([150], .Some(category), 10, true)))
+            let unstarted = CaseRecord {
+                request: .None,
+                buffer: .None,
+                failed: true,
+                ended: false,
+                category: .Some("time-limit"),
+                message: .Some("the program exceeded its time limit"),
+                frames: [],
+                shown: .None,
+                reused: false,
+            }
+            assert_equal(after(unstarted), "report 0 [150]")
+
+    # r-std-testing.prop.reproduce: a case that overruns its own `timeout` has
+    # that category too, and time left to be replayed and shrunk.
+    it("shrinks a case that overran its own timeout"):
         _ := advance(.Start(spec(3, 10)))
-        let mut timed_out = rec([150], .Some("time-limit"), -1, true)
-        timed_out.shown = .Some("150")
-        assert_equal(batched(1, .Some(timed_out)), "report 0 150")
-        # A non-time-limit failure whose fresh replay traps before `request`
-        # reports the found failure's input rather than an empty replay.
-        _ := advance(.Start(spec(3, 10)))
-        let mut first = rec([150], .Some("assertion-failed"), 10, true)
-        first.shown = .Some("150")
-        _ := batched(1, .Some(first))
-        let unstarted = CaseRecord {
-            request: .None,
-            buffer: .None,
-            failed: true,
-            ended: false,
-            category: .Some("time-limit"),
-            message: .Some("the program exceeded its time limit"),
-            frames: [],
-            shown: .None,
-            reused: false,
-        }
-        assert_equal(after(unstarted), "report 0 150")
+        _ := batched(1, .Some(rec([150], .Some("time-limit"), 10, true)))
+        replayed := after(rec([150], .Some("time-limit"), 10, false))
+        assert(replayed.starts_with("run "), replayed)
 
     it("runtime skip ends a batch with an empty reason"):
         _ := advance(.Start(spec(1, 0)))
