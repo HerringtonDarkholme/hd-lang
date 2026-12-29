@@ -124,7 +124,10 @@ fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
 /// On Windows, a no-op: NTFS logs a directory's changes in its metadata
 /// journal, and a directory handle opened to read cannot be flushed. SQLite
 /// skips the directory sync there too.
-fn sync_dir(path: &Path) -> io::Result<()> {
+///
+/// # Errors
+/// Opening or syncing the directory failed on Unix.
+pub fn sync_dir(path: &Path) -> io::Result<()> {
     if cfg!(windows) {
         return Ok(());
     }

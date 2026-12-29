@@ -3,19 +3,15 @@
 ## this directory, and with `--cancel` it cancels one. A run that is refused is
 ## status 1.
 ##
-## Cost: the compiler reads the run; a list reads each run's two small files.
-use pkg.command.compile.{
-    Builds,
-    Kept,
-    Library,
-    Pinned,
-    Refusal,
-    Status,
-    cancel,
-    pinned,
-    resume,
-    runs,
-}
+## Directory inspection (`--list`, `--cancel`, and reading pinned package host
+## providers) runs directly over `pkg.durable.runs` without spawning the
+## `durable` stage; only live execution of a resumed run hands off to the
+## launcher.
+##
+## Cost: a list reads each run's `run.json` and streams its journal in bounded
+## chunks; a cancel writes `run.json.new`, syncs it, renames it into place, and
+## syncs the run directory.
+use pkg.command.compile.{Builds, Library, Refusal, resume, resume_setup, sync_dir}
 use pkg.command.loaded.{alone, load, one}
 use pkg.command.places.here
 use pkg.command.providers.{Consent, Hosts, select}
@@ -24,11 +20,20 @@ use pkg.command.words.{Flag, Flags, Words}
 use pkg.deps.machine.Machine
 use pkg.deps.workspace.Manifests
 use pkg.diag.record.error
-use pkg.host.Launcher
+use pkg.durable.machine.RunDisk
+use pkg.durable.runs.{Listed, Refused, cancel as cancel_run, config_of, list as list_runs, parse_id}
+use pkg.hash.xxh3.Hash128
+use pkg.host.{Launcher, LockFile}
+use pkg.host_abi.c.Table
+use pkg.host_abi.module.said
+use pkg.host_abi.schema.Contract
+use pkg.host_abi.sections.{EXPORTS, IMPORTS, sections_of}
+use pkg.project.manifest.Grant
 use std.console.{eprintln, println}
 use std.encoding.json.{Json, JsonObject, Number}
-use std.fs.{FsRead, FsWrite}
+use std.fs.{File, FsRead, FsWrite, OpenOptions, read_bytes}
 use std.host.{Env, Sys}
+use std.io.{ReadAt, Write}
 use std.path.Path
 use std.time.{Clock, Timestamp}
 
@@ -45,6 +50,13 @@ struct Options:
     cap: bool = false
     json: bool = false
     time_limit: u64? = .None
+
+struct Pinned:
+    package: string?
+    file: string
+    contract: Contract
+    tables: List[Table]
+    grants: List[(string, Grant)]
 
 fn options(args: List[string]) -> Result[Options, string] $ Launcher:
     let mut words = Words::new(args)
@@ -121,10 +133,76 @@ fn resumed!(
         if !options.json:
             eprintln("cancelled durable run $id")
         return .Ok(())
-    let libraries: Result[List[Library], string]? = .None
-    for run in pinned!(root, id)?:
-        libraries = .Some(libraries_of!(&run))
-    allowed(id, resume!(root, id, options.time_limit, options.json, libraries)?)
+    let (providers, cwd, setup, libraries) = prepare_resume!(root, id, options)
+    allowed(id, resume!(root, id, providers, cwd, setup, libraries)?)
+
+fn prepare_resume!(
+    root: string,
+    id_text: string,
+    options: &Options,
+) -> (
+    Result[List[string], string],
+    string,
+    List[u8],
+    List[Library],
+) $ Clock + Env + FsRead + FsWrite + Launcher + Machine + Sys:
+    let .Some(id) = parse_id(id_text) else:
+        return (.Ok([]), "", [], [])
+    disk := read_disk()
+    let .Some((config, program_path)) = config_of!(disk, root, id) else:
+        return (.Ok([]), "", [], [])
+    setup := resume_setup(&config, options.time_limit, options.json)
+    cwd := config.cwd
+    let .Ok(program) = read_bytes!(Path(program_path)) else:
+        return (.Ok([]), cwd, setup, [])
+    let sections = match sections_of(
+        program,
+        &[IMPORTS, EXPORTS],
+        &["hd.capabilities", "hd.build", "hd.c"],
+    ):
+        .Ok(sections) => sections
+        .Err(why) => return (.Err("the run's program is damaged: $why"), cwd, setup, [])
+    let found = match said(&sections):
+        .Ok(found) => found
+        .Err(.Invalid(why)) => return (.Err("the run's program is damaged: $why"), cwd, setup, [])
+        .Err(.Metadata(why)) => return (.Err("the run's program is damaged: $why"), cwd, setup, [])
+    if found.contract.interfaces.is_empty():
+        return (.Ok([]), cwd, setup, [])
+    let provided: Result[List[Library], string]? = if config.providers.is_empty():
+        .None
+    else:
+        match config.entry:
+            .Some(file) =>
+                grants := [for (key, ok) in config.consent => (
+                    key,
+                    if ok: Grant.All else: Grant.Deny
+                )]
+                .Some(
+                    libraries_of!(
+                        &Pinned {
+                            package: config.package,
+                            file,
+                            contract: found.contract.clone(),
+                            tables: found.tables,
+                            grants,
+                        },
+                    ),
+                )
+            .None => .None
+    match provided:
+        .None =>
+            (
+                .Err("the run binds package host traits, and pins no entry to select them"),
+                cwd,
+                setup,
+                [],
+            )
+        .Some(.Err(why)) => (.Err(why), cwd, setup, [])
+        .Some(.Ok(libraries)) =>
+            identities := [for i in &found.contract.interfaces if libraries.iter()
+                .any(fn(l): l.module == i.module) =>
+            i.identity.text()]
+            (.Ok(identities), cwd, setup, libraries)
 
 fn allowed(id: string, refusal: Refusal?) -> Result[void, string]:
     match refusal:
@@ -132,8 +210,136 @@ fn allowed(id: string, refusal: Refusal?) -> Result[void, string]:
         .Some(.Missing) => .Err("no durable run has the id $id")
         .Some(.For(why)) => .Err("durable run $id: $why")
 
-## The C libraries that provide the host traits of `run`, chosen again as its
-## start chose them. Only the engine `native` has durable runs.
+fn refusal_of(why: Refused) -> Refusal:
+    match why:
+        .Missing => .Missing
+        _ => .For(why.why())
+
+enum Held:
+    File(file: *mut dyn File)
+    Lock(file: *mut dyn LockFile)
+
+struct HostRunDisk:
+    read: *dyn FsRead
+    write: (*mut dyn FsWrite)?
+    launcher: *mut dyn Launcher
+    held: List[Held?] = []
+
+fn read_disk() -> *mut HostRunDisk $ FsRead + Launcher:
+    box(HostRunDisk { read: $.use(FsRead), write: .None, launcher: $.use(Launcher) })
+
+fn write_disk() -> *mut HostRunDisk $ FsRead + FsWrite + Launcher:
+    box(
+        HostRunDisk {
+            read: $.use(FsRead),
+            write: .Some($.use(FsWrite)),
+            launcher: $.use(Launcher),
+        },
+    )
+
+impl HostRunDisk:
+    fn hold(&mut self, item: Held) -> u32:
+        for k in 0..self.held.len():
+            if self.held[k].is_none():
+                self.held[k] = .Some(item)
+                return u32(k)
+        number := u32(self.held.len())
+        self.held.push(.Some(item))
+        number
+
+impl RunDisk for HostRunDisk:
+    fn exists!(&mut self, path: string) -> Result[bool, string]:
+        self.read.stat!(Path(path)).map(fn(e): e.is_some()).map_err(fn(e): "$e")
+
+    fn list!(&mut self, path: string) -> Result[List[string], string]:
+        entries := self.read.list_dir!(Path(path)).map_err(fn(e): "$e")?
+        .Ok([for entry in entries => entry.name])
+
+    fn read!(&mut self, path: string) -> Result[List[u8], string]:
+        self.read.read_bytes!(Path(path)).map_err(fn(e): "$e")
+
+    fn open_read!(&mut self, path: string) -> Result[(u32, u64)?, string]:
+        file := match self.read.open!(Path(path)):
+            .Ok(file) => file
+            .Err(.NotFound(_)) => return .Ok(.None)
+            .Err(e) => return .Err("$e")
+        size := match file.size!():
+            .Ok(size) => size
+            .Err(e) =>
+                file.dispose!()
+                return .Err("$e")
+        .Ok(.Some((self.hold(.File(file)), size)))
+
+    fn read_at!(&mut self, file: u32, at: u64, most: usize) -> Result[List[u8], string]:
+        match &self.held[usize(file)]:
+            .Some(.File(f)) =>
+                f.read_at!(at, most).map_err(fn(e): "$e")
+            _ => .Err("durable journal handle is closed")
+
+    fn write!(&mut self, path: string, bytes: &List[u8]) -> Result[void, string]:
+        let .Some(write) = self.write else:
+            return .Err("read-only run disk")
+        p := Path(path)
+        let mut file = $.with(FsWrite=write):
+            OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .open!(p)
+                .map_err(fn(e): "$e")?
+        _ := write.set_permissions!(p, 0o600)
+        written := file.write!(bytes.clone()).map_err(fn(e): "$e")
+        synced := match written:
+            .Ok(()) =>
+                file.sync_data!().map_err(fn(e): "$e")
+            .Err(why) => .Err(why)
+        file.dispose!()
+        synced
+
+    fn rename!(&mut self, from: string, to: string) -> Result[void, string]:
+        let .Some(write) = self.write else:
+            return .Err("read-only run disk")
+        write.rename!(Path(from), Path(to)).map_err(fn(e): "$e")
+
+    fn sync_dir!(&mut self, path: string) -> Result[void, string]:
+        $.with(Launcher=self.launcher):
+            sync_dir!(path)
+
+    fn lock!(&mut self, path: string) -> Result[u32?, string]:
+        let .Some(file) = self.launcher.existing_lock_file!(path)? else:
+            return .Err("cannot open `$path`")
+        match file.try_lock!(false):
+            .Ok(true) => .Ok(.Some(self.hold(.Lock(file))))
+            .Ok(false) =>
+                file.dispose!()
+                .Ok(.None)
+            .Err(why) =>
+                file.dispose!()
+                .Err(why)
+
+    fn close!(&mut self, number: u32) -> void:
+        at := usize(number)
+        if at < self.held.len():
+            item := self.held[at]
+            self.held[at] = .None
+            match item:
+                .Some(.File(file)) => file.dispose!()
+                .Some(.Lock(file)) =>
+                    _ := file.unlock!()
+                    file.dispose!()
+                .None => pass
+
+# The durable runs below `root`, oldest first, read directly from `.hd/runs`.
+fn runs!(root: string) -> Result[List[Listed], string] $ FsRead + Launcher:
+    list_runs!(read_disk(), root).map_err(fn(why): why.why())
+
+# Marks the run `id` below `root` cancelled, durably, unless refused.
+fn cancel!(root: string, id_text: string) -> Result[Refusal?, string] $ FsRead + FsWrite + Launcher:
+    let .Some(id) = parse_id(id_text) else:
+        return .Err("a malformed run id")
+    .Ok(cancel_run!(write_disk(), root, id).err().map(refusal_of))
+
+# What selects a run's package host providers again.
 fn libraries_of!(
     run: &Pinned,
 ) -> Result[List[Library], string] $ Clock + Env + FsRead + FsWrite + Launcher + Machine + Sys:
@@ -147,7 +353,7 @@ fn libraries_of!(
         .map_err(fn(report): report.message)
 
 ## The run `id`, or without it the stopped run that started last.
-fn chosen!(root: string, id: string?) -> Result[string, string] $ Launcher:
+fn chosen!(root: string, id: string?) -> Result[string, string] $ FsRead + Launcher:
     match id:
         .Some(id) if is_id(id) => .Ok(id)
         .Some(id) => .Err("`$id` is no run id; `hd resume --list` lists the runs")
@@ -155,45 +361,45 @@ fn chosen!(root: string, id: string?) -> Result[string, string] $ Launcher:
             let last: string? = .None
             for run in runs!(root)?:
                 match run.status:
-                    .Stopped => last = .Some(run.id)
+                    .Stopped => last = .Some(run.id.hex())
                     _ => ()
             last.ok_or("no stopped durable run is in `${Path(root).join(".hd/runs")}`")
 
 fn is_id(id: string) -> bool:
-    id.len() == 32 && id.chars().all(fn(c): "0123456789abcdef".contains("$c"))
+    parse_id(id).is_some()
 
 ## When a run started, to the second.
-fn started(run: &Kept) -> string:
-    Timestamp::from_unix_milliseconds(i64(run.started / 1000000000) * 1000).to_rfc3339()
+fn started(run: &Listed) -> string:
+    Timestamp::from_unix_milliseconds(i64(run.started_ns / 1000000000) * 1000).to_rfc3339()
 
 ## A run in a list.
-fn line(run: &Kept) -> string:
+fn line(run: &Listed) -> string:
     status := match &run.status:
         .Stopped => "stopped"
         .Running(.Some(process)) => "running (process $process)"
         .Running(.None) => "running"
         .Cancelled => "cancelled"
-        .Exited(status) => "finished (status $status)"
-        .Panicked(category) => "finished (panic: $category)"
+        .Finished(.Exit(status)) => "finished (status $status)"
+        .Finished(.Panicked(why)) => "finished (panic: ${why.category})"
         .Incompatible(why) => "incompatible: $why"
         .Corrupt(why) => "corrupt: $why"
-    "${run.id}  ${run.program}  ${started(run)}  $status  ${run.rows} rows"
+    "${run.id.hex()}  ${run.program}  ${started(run)}  $status  ${run.rows} rows"
 
 ## A run in a list, as a JSON line (`cli.resume.list.json`).
-fn json_line(run: &Kept) -> string:
+fn json_line(run: &Listed) -> string:
     let mut o = JsonObject::new()
     o.set("kind", .Text("run"))
-    o.set("id", .Text(run.id))
+    o.set("id", .Text(run.id.hex()))
     o.set("program", .Text(run.program))
     o.set("started", .Text(started(run)))
     o.set("rows", number(run.rows))
     let (status, detail): (string, (string, Json)?) = match &run.status:
         .Stopped => ("stopped", .None)
         .Running(process) =>
-            ("running", process.map(fn(p): ("process", number(p))))
+            ("running", process.map(fn(p): ("process", number(u64(p)))))
         .Cancelled => ("cancelled", .None)
-        .Exited(status) => ("finished", .Some(("exit", number(status))))
-        .Panicked(category) => ("finished", .Some(("panic", .Text(category))))
+        .Finished(.Exit(status)) => ("finished", .Some(("exit", number(u64(status)))))
+        .Finished(.Panicked(why)) => ("finished", .Some(("panic", .Text(why.category))))
         .Incompatible(why) => ("incompatible", .Some(("reason", .Text(why))))
         .Corrupt(why) => ("corrupt", .Some(("reason", .Text(why))))
     o.set("status", .Text(status))
@@ -205,46 +411,197 @@ fn number(value: u64) -> Json:
     .Number(Number::from_u64(value))
 
 tests:
-    use pkg.command.testing.{DISK, KeptAs, LIBRARY, SHOP, World}
+    use pkg.command.testing.{DISK, LIBRARY, SHOP, World}
+    use pkg.durable.journal.{go_on, header_of, rows_of}
+    use pkg.durable.machine.Machine
+    use pkg.durable.model.model
+    use pkg.durable.rows.{End, FORMAT, Panic}
+    use pkg.host_abi.bytes.Writer as AbiWriter
     use pkg.host_abi.c.Table
+    use pkg.host_abi.table.RUNTIME_ABI_REVISION
     use std.testing.it_each
+
+    fn id_of(k: usize) -> Hash128:
+        parse_id("$k".repeat(32)).unwrap()
+
+    fn journal_with(id: Hash128, end: End?) -> List[u8]:
+        bytes := header_of(id).unwrap()
+        let .Some(end) = end else:
+            return bytes
+        disk := box(model())
+        disk.write("/j", &bytes).unwrap()
+        let (file, len) = disk.open("/j").unwrap()
+        let mut rows = rows_of(disk, file, len, id)
+        while rows.next().unwrap().is_some():
+            rows.commit(&.Header(FORMAT, id))
+        let mut journal = go_on(rows).unwrap()
+        _ := journal.append(&.End(end)).unwrap()
+        disk.bytes("/j")
+
+    fn run_json_text(
+        id: string,
+        program: string,
+        started_ns: u64,
+        cancelled: bool = false,
+        abi: u32 = RUNTIME_ABI_REVISION,
+        providers: List[string] = [],
+        package: string? = .None,
+        entry: string? = .Some("src/main.hd"),
+    ) -> string:
+        let mut o = JsonObject::new()
+        o.set("abi", number(u64(abi)))
+        o.set("args", .Array([]))
+        if cancelled:
+            o.set("cancelled", .Bool(true))
+        o.set("cwd", .Text("/work"))
+        o.set("engine", .Text("native"))
+        o.set("entry", entry.map(fn(e): Json.Text(e)).unwrap_or(.Null))
+        o.set("format", number(1))
+        let mut consent = JsonObject::new()
+        consent.set("pkg.disk.Disk", .Bool(true))
+        let mut grants = JsonObject::new()
+        grants.set("consent", .Object(consent))
+        grants.set("limits", .Object(JsonObject::new()))
+        o.set("grants", .Object(grants))
+        o.set("journal", number(FORMAT))
+        o.set("origin_ns", number(started_ns))
+        o.set("package", package.map(fn(p): Json.Text(p)).unwrap_or(.Null))
+        o.set("profile", .Text("default"))
+        o.set("program", .Text(program))
+        o.set("program_hash", .Text(id))
+        o.set("providers", .Array([for p in providers => Json.Text(p)]))
+        o.set("run", .Text(id))
+        o.set("time_limit_ms", .Null)
+        "${Json.Object(o)}\n"
+
+    fn wasm_of(sections: &List[(u8, List[u8])]) -> List[u8]:
+        let mut out: List[u8] = [0u8, 0x61, 0x73, 0x6D, 1, 0, 0, 0]
+        for (id, body) in sections:
+            let mut w = AbiWriter {}
+            w.byte(id)
+            w.len(body.len())
+            w.bytes.extend(body.clone())
+            out.extend(w.bytes)
+        out
+
+    fn put_run!(
+        world: &World,
+        k: usize,
+        run_json: string,
+        journal: List[u8],
+        lock_text: string = "",
+        locked: bool = false,
+    ) -> void:
+        id := "$k".repeat(32)
+        dir := "/work/.hd/runs/$id"
+        world.write!("$dir/run.json", run_json)
+        world.write!("$dir/lock", lock_text)
+        world.write_bytes!("$dir/journal", journal)
+        if locked:
+            world.locked.push("$dir/lock")
 
     fn world!() -> World:
         world := World::new!([("/work/hd.toml", SHOP), ("/work/a.hd", "pass\n")])
-        world.compiler.runs = [
-            (0, .Nothing),
-            (0, .Nothing),
-            (1, .Count(7)),
-            (1, .Count(0)),
-            (2, .Nothing),
-            (3, .Count(4)),
-            (4, .Why("overflow")),
-            (5, .Why("new")),
-            (6, .Why("torn")),
-        ]
+        let base: u64 = 951786123000000009
+        for k in 0usize..2:
+            put_run!(
+                &world,
+                k,
+                run_json_text("$k".repeat(32), "p$k", base + u64(k)),
+                journal_with(id_of(k), .None),
+            )
+        put_run!(
+            &world,
+            2,
+            run_json_text("2".repeat(32), "p2", base + 2),
+            journal_with(id_of(2), .None),
+            lock_text="7",
+            locked=true,
+        )
+        put_run!(
+            &world,
+            3,
+            run_json_text("3".repeat(32), "p3", base + 3),
+            journal_with(id_of(3), .None),
+            locked=true,
+        )
+        put_run!(
+            &world,
+            4,
+            run_json_text("4".repeat(32), "p4", base + 4, cancelled=true),
+            journal_with(id_of(4), .None),
+        )
+        put_run!(
+            &world,
+            5,
+            run_json_text("5".repeat(32), "p5", base + 5),
+            journal_with(id_of(5), .Some(.Exit(4))),
+        )
+        put_run!(
+            &world,
+            6,
+            run_json_text("6".repeat(32), "p6", base + 6),
+            journal_with(
+                id_of(6),
+                .Some(.Panicked(Panic { category: "overflow", message: "bad" })),
+            ),
+        )
+        put_run!(
+            &world,
+            7,
+            run_json_text("7".repeat(32), "p7", base + 7, abi=99),
+            journal_with(id_of(7), .None),
+        )
+        put_run!(&world, 8, "{bad", journal_with(id_of(8), .None))
         world
-
-    fn statuses() -> List[(string, string)]:
-        [
-            ("stopped", "\"stopped\""),
-            ("stopped", "\"stopped\""),
-            ("running (process 7)", "\"running\",\"process\":7"),
-            ("running", "\"running\""),
-            ("cancelled", "\"cancelled\""),
-            ("finished (status 4)", "\"finished\",\"exit\":4"),
-            ("finished (panic: overflow)", "\"finished\",\"panic\":\"overflow\""),
-            ("incompatible: new", "\"incompatible\",\"reason\":\"new\""),
-            ("corrupt: torn", "\"corrupt\",\"reason\":\"torn\""),
-        ]
 
     it("a list has a line for each run"):
         world := world!()
+        let expected: List[(usize, string, u64, string, string, string)] = [
+            (
+                8,
+                "",
+                1,
+                "1970-01-01T00:00:00Z",
+                "corrupt: `run.json` does not parse",
+                "\"corrupt\",\"reason\":\"`run.json` does not parse\"",
+            ),
+            (0, "p0", 1, "2000-02-29T01:02:03Z", "stopped", "\"stopped\""),
+            (1, "p1", 1, "2000-02-29T01:02:03Z", "stopped", "\"stopped\""),
+            (
+                2,
+                "p2",
+                1,
+                "2000-02-29T01:02:03Z",
+                "running (process 7)",
+                "\"running\",\"process\":7",
+            ),
+            (3, "p3", 1, "2000-02-29T01:02:03Z", "running", "\"running\""),
+            (4, "p4", 1, "2000-02-29T01:02:03Z", "cancelled", "\"cancelled\""),
+            (5, "p5", 2, "2000-02-29T01:02:03Z", "finished (status 4)", "\"finished\",\"exit\":4"),
+            (
+                6,
+                "p6",
+                2,
+                "2000-02-29T01:02:03Z",
+                "finished (panic: overflow)",
+                "\"finished\",\"panic\":\"overflow\"",
+            ),
+            (
+                7,
+                "p7",
+                1,
+                "2000-02-29T01:02:03Z",
+                "incompatible: the run needs host ABI 99; this hd serves ABI $RUNTIME_ABI_REVISION",
+                "\"incompatible\",\"reason\":\"the run needs host ABI 99; this hd serves ABI $RUNTIME_ABI_REVISION\"",
+            ),
+        ]
         let mut text = ""
         let mut json = ""
-        for (k, (status, fields)) in statuses().into_iter().enumerate():
+        for (k, program, rows, ts, status, fields) in expected:
             id := "$k".repeat(32)
-            text += "$id  p$k  2000-02-29T01:02:03Z  $status  3 rows\n"
-            json += "{\"kind\":\"run\",\"id\":\"$id\",\"program\":\"p$k\",\"started\":\"2000-02-29T01:02:03Z\",\"rows\":3,\"status\":$fields}\n"
+            text += "$id  $program  $ts  $status  $rows rows\n"
+            json += "{\"kind\":\"run\",\"id\":\"$id\",\"program\":\"$program\",\"started\":\"$ts\",\"rows\":$rows,\"status\":$fields}\n"
         assert_equal(world.run!(run, "--list"), (0, text, ""))
         assert_equal(world.run!(run, "--list --format json"), (0, json, ""))
 
@@ -253,11 +610,8 @@ tests:
         one := "1".repeat(32)
         two := "2".repeat(32)
         for (line, jobs) in [
-            ("", ["runs /work", "pinned /work $one", "resume /work $one"]),
-            (
-                "$two --time-limit 2s --format json",
-                ["pinned /work $two", "resume /work $two limit=2000 json"],
-            ),
+            ("", ["resume /work $one"]),
+            ("$two --time-limit 2s --format json", ["resume /work $two limit=2000 json"]),
         ]:
             assert_equal(world.run!(run, line), (0, "", ""))
             assert_equal(world.compiler.lines(), jobs)
@@ -271,32 +625,66 @@ tests:
             Table { module: "hd:pkg:disk", trait_name: "Disk", handle: false, methods: [] },
         ]
         id := "0".repeat(32)
+        dir := "/work/.hd/runs/$id"
+        world.write_bytes!("$dir/program.wasm", wasm_of(&world.compiler.sections()))
         library := "hd:pkg:disk,disk,shop,x86_64-unknown-linux-gnu,$LIBRARY"
         for (package, file, provided) in [
             (Option.Some("/work"), "src/main.hd", "library=$library"),
             (Option.None, "/work/a.hd", "unprovided=no selected package manifest"),
             (Option.Some("/none"), "src/main.hd", "unprovided="),
         ]:
-            world.compiler.providers = .Some((package, file))
+            world.write!(
+                "$dir/run.json",
+                run_json_text(
+                    id,
+                    "p0",
+                    951786123000000009,
+                    providers=["shop@0.1.0:disk.Disk"],
+                    package=package,
+                    entry=.Some(file),
+                ),
+            )
             assert_equal(world.run!(run, id), (0, "", ""))
             jobs := world.compiler.lines()
-            assert_equal(jobs.len(), 3, jobs.join("; "))
-            assert(jobs[2].starts_with("resume /work $id $provided"), jobs[2])
+            assert_equal(jobs.len(), 2, jobs.join("; "))
+            assert(jobs[1].starts_with("resume /work $id $provided"), jobs[1])
 
     it("a run is cancelled"):
         world := world!()
         id := "0".repeat(32)
+        one := "1".repeat(32)
         assert_equal(world.run!(run, "--cancel $id"), (0, "", "cancelled durable run $id\n"))
-        assert_equal(world.run!(run, "--cancel $id --format json"), (0, "", ""))
-        assert_equal(world.compiler.lines(), ["cancel /work $id", "cancel /work $id"])
+        assert_equal(world.run!(run, "--cancel $one --format json"), (0, "", ""))
+        # Already cancelled now.
+        assert_equal(
+            world.run!(run, "--cancel $id"),
+            (1, "", "error: durable run $id: the run was cancelled\n"),
+        )
+        assert_equal(world.compiler.lines(), [])
+
+    it("fails cancel when syncing the run directory fails"):
+        world := world!()
+        id := "0".repeat(32)
+        world.compiler.sync_dir_error = .Some("disk sync failed")
+        assert_equal(
+            world.run!(run, "--cancel $id"),
+            (
+                1,
+                "",
+                "error: durable run $id: the run directory cannot be written: disk sync failed\n",
+            ),
+        )
 
     it("a run that is refused is status 1"):
         world := world!()
         id := "0".repeat(32)
+        missing := "f".repeat(32)
+        finished := "5".repeat(32)
         for (refusal, line, why) in [
             ((1, ""), id, "no durable run has the id $id"),
             ((2, "it ended"), id, "durable run $id: it ended"),
-            ((2, "it ended"), "--cancel $id", "durable run $id: it ended"),
+            ((0, ""), "--cancel $missing", "no durable run has the id $missing"),
+            ((0, ""), "--cancel $finished", "durable run $finished: the run has finished"),
             ((0, ""), "12", "`12` is no run id; `hd resume --list` lists the runs"),
             (
                 (0, ""),
@@ -306,9 +694,9 @@ tests:
         ]:
             world.compiler.refusal = refusal
             assert_equal(world.run!(run, line), (1, "", "error: $why\n"))
-        world.compiler.runs = []
+        empty := World::new!([("/work/hd.toml", SHOP)])
         why := "no stopped durable run is in `/work/.hd/runs`"
-        assert_equal(world.run!(run, ""), (1, "", "error: $why\n"))
+        assert_equal(empty.run!(run, ""), (1, "", "error: $why\n"))
 
     it_each(
         "a wrong command line is status 101",

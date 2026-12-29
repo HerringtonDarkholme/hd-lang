@@ -38,9 +38,9 @@ use std.convert.TryFrom
 use std.encoding.json.{Json, JsonObject, Number, parse}
 use std.text.Parse
 use pkg.durable.engine.{Engine, Now, Past, read_past, resume, start}
-use pkg.durable.journal.{Fault, Rows, go_on, header_of, rows_of}
-use pkg.durable.machine.Machine
-use pkg.durable.rows.{End, Event, FORMAT}
+use pkg.durable.journal.{Fault, Need, RowParser, Rows, go_on, header_of, rows_of}
+use pkg.durable.machine.{Machine, RunDisk}
+use pkg.durable.rows.{End, Event, FORMAT, State}
 use pkg.hash.xxh3.Hash128
 use pkg.host_abi.table.RUNTIME_ABI_REVISION
 
@@ -369,6 +369,10 @@ fn checked(machine: *mut dyn Machine, dir: string, id: Hash128) -> Result[Config
     .Ok(pins.config)
 
 impl Opened:
+    ## Releases the lock of an opened run that will not go on.
+    pub fn close(self) -> void:
+        self.machine.close(self.lock)
+
     ## Goes on with the run, whose program's package traits `providers` serve, or
     ## nothing does, for the reason that it gives. Reads the journal strictly, and
     ## cuts a torn tail. A run that is refused is closed.
@@ -399,34 +403,44 @@ impl Opened:
 
 ## What the run `id` under `root` pins, and where its program is; none when that
 ## does not read, which [`open`] then says.
-pub fn config_of(machine: *mut dyn Machine, root: string, id: Hash128) -> (Config, string)?:
+pub fn config_of!(disk: *mut dyn RunDisk, root: string, id: Hash128) -> (Config, string)?:
     dir := join(runs_of(root), id.hex())
-    pins := pinned(&json_of(machine.read(join(dir, "run.json")).ok()?)?)?
-    .Some((pins.config, join(dir, "program.wasm")))
+    config := pinned(&json_of(disk.read!(join(dir, "run.json")).ok()?)?).map(fn(pins): pins.config)?
+    .Some((config, join(dir, "program.wasm")))
+
+# Takes the lock of the run directory `dir` on a suspending [`RunDisk`].
+fn lock_disk!(disk: *mut dyn RunDisk, dir: string) -> Result[u32, Refused]:
+    path := join(dir, "lock")
+    for held in disk.lock!(path).map_err(io)?:
+        return .Ok(held)
+    holder := disk.read!(path).map_err(io)?
+    pid := string::from_utf8(holder).ok().and_then(fn(t): u32::parse(t.trim()).ok())
+    .Err(.Locked(pid))
 
 ## Cancels the run `id` under `root` (`hd resume --cancel`): takes its lock and
 ## replaces `run.json` with one marked `"cancelled": true`, durably. Every other
 ## field is kept as it is, whatever format wrote it. A run that is running,
 ## finished or cancelled is refused, and nothing changes. A journal that this hd
-## cannot read does not stop the cancel.
-pub fn cancel(machine: *mut dyn Machine, root: string, id: Hash128) -> Result[void, Refused]:
+## cannot read does not stop the cancel, while an I/O error reading an existing
+## journal refuses it.
+pub fn cancel!(disk: *mut dyn RunDisk, root: string, id: Hash128) -> Result[void, Refused]:
     dir := join(runs_of(root), id.hex())
-    if !machine.exists(dir):
+    if !disk.exists!(dir).map_err(io)?:
         return .Err(.Missing)
-    held := lock(machine, dir)?
-    done := cancel_held(machine, dir, id)
-    machine.close(held)
+    held := lock_disk!(disk, dir)?
+    done := cancel_held!(disk, dir, id)
+    disk.close!(held)
     done
 
-fn cancel_held(machine: *mut dyn Machine, dir: string, id: Hash128) -> Result[void, Refused]:
+fn cancel_held!(disk: *mut dyn RunDisk, dir: string, id: Hash128) -> Result[void, Refused]:
     path := join(dir, "run.json")
-    let .Some(value) = json_of(machine.read(path).map_err(io)?) else:
+    let .Some(value) = json_of(disk.read!(path).map_err(io)?) else:
         return .Err(.Corrupt(UNREADABLE))
     if is_cancelled(&value):
         return .Err(.Cancelled)
     let .Object(fields) = value else:
         return .Err(.Corrupt("`run.json` is not an object"))
-    if tally(machine, dir, id)?.is_some_and(fn(t): t.end.is_some()):
+    if tally!(disk, dir, id)?.is_some_and(fn(t): t.end.is_some()):
         return .Err(.Finished)
     # In its place among the keys, which are in order.
     let mut after: List[(string, Json)] = []
@@ -441,36 +455,45 @@ fn cancel_held(machine: *mut dyn Machine, dir: string, id: Hash128) -> Result[vo
     # A crash may have left the new file of an earlier cancel: it is written
     # over.
     new := join(dir, "run.json.new")
-    machine.write(new, &"${object(all).pretty()}\n".to_utf8()).map_err(io)?
-    machine.rename(new, path).map_err(io)?
-    machine.sync_dir(dir).map_err(io)
+    disk.write!(new, &"${object(all).pretty()}\n".to_utf8()).map_err(io)?
+    disk.rename!(new, path).map_err(io)?
+    disk.sync_dir!(dir).map_err(io)
 
 # What the list shows of a journal.
 struct Tally:
     rows: u64
     end: End?
 
-# The rows of a journal and its end; none when it does not read.
-fn tally(machine: *mut dyn Machine, dir: string, id: Hash128) -> Result[Tally?, Refused]:
-    let (file, len) = (match machine.open(join(dir, "journal")):
-        .Ok(opened) => opened
-        .Err(_) => return .Ok(.None))
-    found := counted(rows_of(machine, file, len, id))
-    machine.close(file)
-    .Ok(found)
+# Streams the journal in bounded chunks (`RowParser`) to count its rows and find
+# its `End`. Returns `.Ok(.None)` when the journal file is missing or corrupt;
+# returns `.Err(.Io(_))` on any I/O failure opening or reading an existing file.
+fn tally!(disk: *mut dyn RunDisk, dir: string, id: Hash128) -> Result[Tally?, Refused]:
+    let .Some((file, len)) = disk.open_read!(join(dir, "journal")).map_err(io)? else:
+        return .Ok(.None)
+    found := counted!(disk, file, len, id)
+    disk.close!(file)
+    found
 
-fn counted(rows: Rows) -> Tally?:
-    let mut rows = rows
+fn counted!(disk: *mut dyn RunDisk, file: u32, len: u64, id: Hash128) -> Result[Tally?, Refused]:
+    let mut parser = RowParser::new(len, id)
+    let mut state = State::new()
     let end: End? = .None
     while true:
-        let .Some(row) = rows.next().ok()? else:
-            # One with no rows is no run's.
-            count := rows.state.next()
-            return if count == 0: .None else: .Some(Tally { rows: count, end })
-        rows.commit(&row)
-        match row:
-            .End(how) => end = .Some(how)
-            _ => pass
+        match parser.poll(&state):
+            .Ok(.Read(at, most)) =>
+                bytes := disk.read_at!(file, at, most).map_err(io)?
+                parser.feed(at, bytes, most).map_err(fault)?
+            .Ok(.Row(row)) =>
+                state.commit(&row)
+                parser.commit()
+                match row:
+                    .End(how) => end = .Some(how)
+                    _ => pass
+            .Ok(.Done) =>
+                count := state.next()
+                return .Ok(if count == 0: .None else: .Some(Tally { rows: count, end }))
+            .Err(.Corrupt(_)) => return .Ok(.None)
+            .Err(.Io(why)) => return .Err(.Io(why))
 
 ## Where a run stands, as `hd resume --list` shows it.
 @derive(Eq, Debug)
@@ -502,28 +525,28 @@ pub struct Listed:
 ## The runs under `root`, oldest first. A run's lock is taken a moment to tell
 ## whether it runs; a directory that names no run is skipped. No provider is
 ## checked: a resume selects them.
-pub fn list(machine: *mut dyn Machine, root: string) -> Result[List[Listed], Refused]:
+pub fn list!(disk: *mut dyn RunDisk, root: string) -> Result[List[Listed], Refused]:
     runs := runs_of(root)
     let mut listed: List[Listed] = []
-    if !machine.exists(runs):
+    if !disk.exists!(runs).map_err(io)?:
         return .Ok(listed)
-    for name in machine.list(runs).map_err(io)?:
+    for name in disk.list!(runs).map_err(io)?:
         for id in parse_id(name):
-            listed.push(shown(machine, join(runs, name), id)?)
+            listed.push(shown!(disk, join(runs, name), id)?)
     listed.sort_by_key(fn(run): (run.started_ns, run.id.hi, run.id.lo))
     .Ok(listed)
 
-fn shown(machine: *mut dyn Machine, dir: string, id: Hash128) -> Result[Listed, Refused]:
-    value := json_of(machine.read(join(dir, "run.json")).map_err(io)?)
+fn shown!(disk: *mut dyn RunDisk, dir: string, id: Hash128) -> Result[Listed, Refused]:
+    value := json_of(disk.read!(join(dir, "run.json")).map_err(io)?)
     pins := value.as_ref().and_then(pinned).filter(fn(pins): pins.id == id)
-    journal := tally(machine, dir, id)?
+    journal := tally!(disk, dir, id)?
     rows := journal.as_ref().map(fn(t): t.rows).unwrap_or(0)
     end := journal.as_ref().and_then(fn(t): t.end.clone())
-    status := (match lock(machine, dir):
+    status := (match lock_disk!(disk, dir):
         .Err(.Locked(pid)) => Status.Running(pid)
         .Err(why) => return .Err(why)
         .Ok(held) =>
-            machine.close(held)
+            disk.close!(held)
             if value.as_ref().is_some_and(is_cancelled):
                 .Cancelled
             else if end.is_some():
@@ -650,8 +673,8 @@ tests:
     fn file(name: string, n: u64 = 7) -> string:
         "/srv/.hd/runs/${id(n).hex()}/$name"
 
-    fn rows(disk: *mut Model) -> u64:
-        tally(disk, runs_of("/srv") + "/" + id().hex(), id()).unwrap().unwrap().rows
+    fn rows!(disk: *mut Model) -> u64:
+        tally!(disk.disk(), runs_of("/srv") + "/" + id().hex(), id()).unwrap().unwrap().rows
 
     # What a run is refused for.
     fn why(result: Result[Engine, Refused]) -> Refused:
@@ -665,7 +688,8 @@ tests:
         opened := open(disk, "/srv", id()).unwrap()
         assert_equal(opened.config, config())
         assert(disk.program == program())
-        assert_equal(rows(disk), 1)
+        assert_equal(rows!(disk), 1)
+        assert_equal(config_of!(disk.disk(), "/srv", id()), .Some((config(), file("program.wasm"))))
         assert_equal(parse_id(id().hex()), .Some(id()))
         assert_equal(parse_id(".tmp-${id().hex()}"), .None)
         assert_equal(parse_id(id().hex().to_ascii_uppercase()), .None)
@@ -695,7 +719,7 @@ tests:
                     .Ok(_) =>
                         assert(later.program == program())
                         # Unstarted.
-                        assert_equal(rows(later), 1)
+                        assert_equal(rows!(later), 1)
                     .Err(why) =>
                         assert_equal(why, .Missing)
                         assert(fail <= total)
@@ -733,19 +757,19 @@ tests:
             for all in [false, true]:
                 later := after_crash(disk, all)
                 _ := go_on_from(later).unwrap()
-                found := rows(later)
+                found := rows!(later)
                 assert(found == acknowledged || (all && found == acknowledged + 1))
                 # The cut is durable: a second resume finds the same rows.
                 again := after_crash(later)
                 _ := go_on_from(again).unwrap()
-                assert_equal(rows(again), found)
+                assert_equal(rows!(again), found)
                 assert_equal(again.bytes(file("journal")), later.bytes(file("journal")))
 
     it("refuses a run that a process holds, with its holder"):
         disk := box(model())
         _ := publish_on(disk).unwrap()
         assert_equal(why(go_on_from(disk)), .Locked(.Some(77)))
-        assert_equal(cancel(disk, "/srv", id()), .Err(.Locked(.Some(77))))
+        assert_equal(cancel!(disk.disk(), "/srv", id()), .Err(.Locked(.Some(77))))
         later := after_crash(disk)
         assert_equal(why(go_on_from(later, 8)), .Missing)
         # A refusal gives the lock back.
@@ -807,17 +831,27 @@ tests:
         later := after_crash(disk)
         assert_equal(why(go_on_from(later)), .Finished)
         text := later.bytes(file("run.json"))
-        assert_equal(cancel(later, "/srv", id()), .Err(.Finished))
+        assert_equal(cancel!(later.disk(), "/srv", id()), .Err(.Finished))
         assert_equal(later.bytes(file("run.json")), text)
+
+    it("refuses to cancel or list when an existing journal cannot be read"):
+        disk := box(model())
+        assert_equal(publish_on(disk).unwrap().end(.Exit(0)).unwrap(), .None)
+        later := after_crash(disk)
+        later.fail_open[file("journal")] = "permission denied"
+        text := later.bytes(file("run.json"))
+        assert_equal(cancel!(later.disk(), "/srv", id()), .Err(.Io("permission denied")))
+        assert_equal(later.bytes(file("run.json")), text)
+        assert_equal(list!(later.disk(), "/srv"), .Err(.Io("permission denied")))
 
     it("cancels a run wholly or not at all after a crash at any call"):
         whole := stopped()
-        cancel(whole, "/srv", id()).unwrap()
+        cancel!(whole.disk(), "/srv", id()).unwrap()
         total := whole.calls
         for fail in 1..=total + 1:
             disk := stopped()
             disk.fail_at = .Some(fail)
-            assert_equal(cancel(disk, "/srv", id()).is_ok(), fail > total)
+            assert_equal(cancel!(disk.disk(), "/srv", id()).is_ok(), fail > total)
             for all in [false, true]:
                 later := after_crash(disk, all)
                 match open(later, "/srv", id()):
@@ -827,7 +861,7 @@ tests:
                     .Err(why) => assert_equal(why, .Cancelled)
                 # A cancel after the crash finishes the job.
                 again := after_crash(later)
-                done := cancel(again, "/srv", id())
+                done := cancel!(again.disk(), "/srv", id())
                 assert(done.is_ok() || done == .Err(.Cancelled))
                 assert_equal(why(go_on_from(again)), .Cancelled)
 
@@ -835,16 +869,16 @@ tests:
         disk := stopped()
         # A later format, with a field that this hd does not know.
         disk.set(file("run.json"), "{\"aa\":1,\"format\":99,\"future\":\"kept\"}".to_utf8())
-        cancel(disk, "/srv", id()).unwrap()
+        cancel!(disk.disk(), "/srv", id()).unwrap()
         assert_equal(
             string::from_utf8(disk.bytes(file("run.json"))).unwrap(),
             "{\n  \"aa\": 1,\n  \"cancelled\": true,\n  \"format\": 99,\n  \"future\": \"kept\"\n}\n",
         )
-        assert_equal(cancel(disk, "/srv", id(8)), .Err(.Missing))
+        assert_equal(cancel!(disk.disk(), "/srv", id(8)), .Err(.Missing))
 
     it("lists each run and where it stands"):
         disk := box(model())
-        assert_equal(list(disk, "/srv"), .Ok([]))
+        assert_equal(list!(disk.disk(), "/srv"), .Ok([]))
         started := fn(n: u64) -> Config: Config { ...config(), origin_ns: config().origin_ns + n }
         # Started in the order of their numbers: stopped, finished, cancelled,
         # one that needs another hd, and one that is damaged; then a running one.
@@ -854,7 +888,7 @@ tests:
         _ := publish_on(disk, 4, Config { ...started(4), abi: 99 }).unwrap()
         _ := publish_on(disk, 5, started(5)).unwrap()
         later := after_crash(disk)
-        cancel(later, "/srv", id(3)).unwrap()
+        cancel!(later.disk(), "/srv", id(3)).unwrap()
         later.set(file("journal", 5), [])
         _ := publish_on(later, 6, started(6)).unwrap()
         # Not a run: skipped.
@@ -868,7 +902,7 @@ tests:
                 status,
             }
         assert_equal(
-            list(later, "/srv").unwrap(),
+            list!(later.disk(), "/srv").unwrap(),
             [
                 run(1, 1, .Stopped),
                 run(2, 2, .Finished(.Exit(4))),

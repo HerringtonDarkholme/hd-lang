@@ -16,10 +16,9 @@ use std::path::PathBuf;
 
 use hd_host::internals::fs::{Synced, trace};
 use hd_run::Outcome;
-use hd_stages::durable::Kind;
 
 use super::{build, fresh, run};
-use crate::engine::journaled::{Journal, of};
+use crate::engine::journaled::{Journal, Kind, of};
 
 /// The source of `effects.hd` under `root`, without the lines `drop`
 /// matches. Windows makes a symbolic link only with a privilege a test

@@ -10,11 +10,53 @@ use std::time::Duration;
 
 use hd_base::wire::{Reader, Writer};
 use hd_host::Wrapped;
-use hd_run::durable::RunConfig;
 use hd_run::durable::files::{self, Files, Machine};
-use hd_stages::durable::{Durable, Kind, Now, Row};
+use hd_run::durable::{NoHost, Now, Pipe, op, read_exact, tag};
 use hd_stages::{Program, StageRunner as _};
 use hd_stages_native::Stages;
+
+/// The kind of a journal's row, by its byte.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Kind {
+    Header,
+    Intent,
+    Result,
+    Abort,
+    Wake,
+    Cancel,
+    StepBegin,
+    StepEnd,
+    End,
+    Pending,
+}
+
+impl Kind {
+    const ALL: [Kind; 10] = [
+        Kind::Header,
+        Kind::Intent,
+        Kind::Result,
+        Kind::Abort,
+        Kind::Wake,
+        Kind::Cancel,
+        Kind::StepBegin,
+        Kind::StepEnd,
+        Kind::End,
+        Kind::Pending,
+    ];
+}
+
+/// One row of a journal, decoded from stage job `op::ROWS`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Row {
+    pub(crate) kind: Option<Kind>,
+    pub(crate) end: u64,
+    pub(crate) op: u64,
+    pub(crate) module: String,
+    pub(crate) name: String,
+    pub(crate) bytes: Vec<u8>,
+    pub(crate) probes: Option<Vec<u8>>,
+    pub(crate) handles: Vec<u32>,
+}
 
 /// The run's directory, on a disk that a test cuts off: appends past `left`
 /// fail, and with `torn` the failing one leaves half its row behind.
@@ -63,7 +105,7 @@ impl Machine for Disk {
 
 /// An instance of the durable stage on `machine`, whose wall clock is `ahead`
 /// of the system's.
-fn stage(machine: impl Machine + 'static, ahead: Duration) -> Durable {
+fn stage(machine: impl Machine + 'static, ahead: Duration) -> Pipe {
     static STAGES: OnceLock<Stages> = OnceLock::new();
     let stages = STAGES.get_or_init(|| {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/stages/native");
@@ -76,7 +118,10 @@ fn stage(machine: impl Machine + 'static, ahead: Duration) -> Durable {
         monotonic: nanos(start.elapsed()),
     };
     let front = stages.tool(Program::Durable).unwrap();
-    Durable::timed(front, Box::new(machine), Box::new(clocks))
+    Pipe::timed(
+        hd_stages::durable::stage(front, Box::new(machine)),
+        Box::new(clocks),
+    )
 }
 
 /// A run's directory, `.hd/runs/ID` below `root`.
@@ -105,18 +150,6 @@ impl Run {
     /// the one after them with `torn`.
     pub(crate) fn fresh(left: usize, torn: bool) -> Run {
         let root = tempfile::tempdir().unwrap();
-        let config = RunConfig {
-            providers: vec![],
-            program: "durable".into(),
-            profile: "default".into(),
-            engine: "native".into(),
-            grants: hd_run::Grants::default(),
-            time_limit_ms: None,
-            args: vec![],
-            cwd: String::new(),
-            package: None,
-            entry: None,
-        };
         let disk = Disk {
             files: Files::default(),
             left: left - 1,
@@ -124,11 +157,41 @@ impl Run {
             len: 0,
         };
         let path = root.path().to_str().unwrap();
-        let (id, engine) = stage(disk, Duration::ZERO)
-            .start(path, ANY_PROGRAM.to_vec(), &config)
+        let pipe = stage(disk, Duration::ZERO);
+        pipe.set_program(ANY_PROGRAM.to_vec());
+        let answer = pipe
+            .ask_timed(
+                op::START,
+                |w| {
+                    w.str(path);
+                    w.u32(std::process::id());
+                    w.hash(hd_base::hash128(ANY_PROGRAM));
+                    w.u32(0); // providers
+                    w.str("durable");
+                    w.str("default");
+                    w.str("native");
+                    w.u32(0); // limits
+                    w.u32(0); // consent
+                    w.u8(0); // time_limit_ms
+                    w.u32(0); // args
+                    w.str(""); // cwd
+                    w.u8(0); // package
+                    w.u8(0); // entry
+                },
+                &mut NoHost,
+            )
             .unwrap();
+        pipe.set_program(Vec::new());
+        let id = read_exact(&answer, |r| {
+            assert_eq!(r.u8(), tag::REFUSAL_OK);
+            Ok(r.str().to_owned())
+        })
+        .unwrap();
         let dir = Rc::new(Dir { root, id });
-        Run { engine, dir }
+        Run {
+            engine: pipe.into_shared(),
+            dir,
+        }
     }
 
     /// Ends the run as its process would, which gives its lock back, and gives
@@ -146,9 +209,7 @@ impl Run {
             bytes: std::fs::read(self.dir.journal()).unwrap(),
         }
     }
-}
 
-impl Run {
     /// Counts the calls that wait or did, as far as the journal has them, as the
     /// run goes on.
     pub(crate) fn waits(&self) -> impl Fn() -> usize + Send + use<> {
@@ -190,10 +251,28 @@ impl Journal {
             torn: false,
             len: 0,
         };
-        let mut stage = stage(disk, stopped);
-        stage.open(self.dir.root(), &self.dir.id).unwrap();
+        let mut pipe = stage(disk, stopped);
+        let answer = pipe
+            .ask_timed(
+                op::RESUME,
+                |w| {
+                    w.str(self.dir.root());
+                    w.str(&self.dir.id);
+                    w.u8(1); // has_native
+                    w.u8(0); // Ok providers
+                    w.u32(0); // empty providers
+                },
+                &mut NoHost,
+            )
+            .unwrap();
+        let replaying = read_exact(&answer, |r| {
+            assert_eq!(r.u8(), tag::REFUSAL_OK);
+            Ok(r.u8() == 1)
+        })
+        .unwrap();
+        pipe.set_replaying(replaying);
         Run {
-            engine: stage.go_on(Ok(vec![])).unwrap(),
+            engine: pipe.into_shared(),
             dir: Rc::clone(&self.dir),
         }
     }
@@ -236,8 +315,33 @@ impl Machine for Bytes {
 
 /// The whole rows of `journal`, the run `id`'s.
 fn rows(journal: Vec<u8>, id: &str) -> Vec<Row> {
-    let mut stage = stage(Bytes(journal), Duration::ZERO);
-    stage.rows("", id).unwrap()
+    let pipe = stage(Bytes(journal), Duration::ZERO);
+    let answer = pipe
+        .ask_op(
+            op::ROWS,
+            |w| {
+                w.str("");
+                w.str(id);
+            },
+            &mut NoHost,
+        )
+        .unwrap();
+    let mut r = Reader::new(&answer);
+    let mut rows = Vec::new();
+    while r.ok() && !r.at_end() {
+        rows.push(Row {
+            kind: Kind::ALL.get(usize::from(r.u8())).copied(),
+            end: r.u64(),
+            op: r.u64(),
+            module: r.str().to_owned(),
+            name: r.str().to_owned(),
+            bytes: r.blob().to_vec(),
+            probes: (r.u8() == 1).then(|| r.blob().to_vec()),
+            handles: (0..r.count()).map(|_| r.u32()).collect(),
+        });
+    }
+    assert!(r.ok());
+    rows
 }
 
 /// The rows of kind `kind`.
