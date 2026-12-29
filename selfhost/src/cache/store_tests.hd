@@ -146,6 +146,24 @@ tests:
             assert_equal((a, b), (120, 120))
         )
 
+    it("the tasks of one command all read what a merge moved meanwhile"):
+        full := filled!(0..240)
+        for seed in 0..20u64:
+            w := full.copy!()
+            process := w.process()
+            store := process.go!(fn!(): fresh())
+            # It knows the places of the entries, and has no pack open.
+            process.go!(fn!():
+                for n in 0..240usize:
+                    store.use_entry!(numbered(n))
+            )
+            w.run!(fn!(): fresh().consolidate!(0)).unwrap()
+            process.shuffle(seed)
+            let (a, b, c) = process.go!(
+                fn!(): join!(found(store, 0..240), found(store, 0..240), found(store, 0..240))
+            )
+            assert_equal((seed, a, b, c), (seed, 240, 240, 240))
+
     it("a damaged index file is a miss, never the wrong entry"):
         full := filled!(0..240)
         # A few more changes stay in the logs.
