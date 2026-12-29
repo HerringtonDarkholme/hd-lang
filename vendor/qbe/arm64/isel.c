@@ -1434,20 +1434,38 @@ arm64_only_used_by_mul(Blk *b, Fn *fn, Ref r)
 	return nuse == (uint)fn->tmp[r.val].nuse;
 }
 
+static int
+arm64_innerfirst(const void *a, const void *b)
+{
+	const Blk *x = *(Blk *const *)a, *y = *(Blk *const *)b;
+
+	if (x->loop != y->loop)
+		return x->loop < y->loop ? 1 : -1;
+	return x->id < y->id ? -1 : x->id > y->id;
+}
+
 void
 arm64_hoist_consts(Fn *fn)
 {
-	Blk *b, *d, *p, **order;
+	Blk *b, *d, **order, **outer;
 	Ins *i, ins;
 	Con *c;
 	uint *nhoist_fp, *nhoist_int;
-	uint k, n, j, pos, bestloop;
+	uint k, n, j, pos;
 
 	if (fn->nblk == 0)
 		return;
 	nhoist_fp = alloc(fn->nblk * sizeof *nhoist_fp);
 	nhoist_int = alloc(fn->nblk * sizeof *nhoist_int);
 	order = alloc(fn->nblk * sizeof *order);
+	/* Nearest block that dominates b, or is b, in the fewest loops (O(V) RPO). */
+	outer = alloc(fn->nblk * sizeof *outer);
+	for (k = 0; k < fn->nblk; k++) {
+		b = fn->rpo[k];
+		outer[k] = b;
+		if (b->idom && outer[b->idom->id]->loop < b->loop)
+			outer[k] = outer[b->idom->id];
+	}
 	n = 0;
 	for (b = fn->start; b; b = b->link) {
 		b->hascall = 0;
@@ -1460,15 +1478,7 @@ arm64_hoist_consts(Fn *fn)
 		if (b->loop > 1)
 			order[n++] = b;
 	}
-	for (k = 1; k < n; k++) {
-		Blk *key = order[k];
-		j = k;
-		while (j > 0 && order[j - 1]->loop < key->loop) {
-			order[j] = order[j - 1];
-			j--;
-		}
-		order[j] = key;
-	}
+	qsort(order, n, sizeof order[0], arm64_innerfirst);
 	for (int pass = 0; pass < 2; pass++)
 	for (j = 0; j < n; j++) {
 		b = order[j];
@@ -1509,16 +1519,9 @@ arm64_hoist_consts(Fn *fn)
 						&& strncmp(sname + 1 + alen, "fp", 2) == 0);
 				}
 				if (is_pool) {
-					d = 0;
-					bestloop = (uint)b->loop;
-					for (p = b->idom; p; p = p->idom) {
-						if ((uint)p->loop < bestloop) {
-							bestloop = (uint)p->loop;
-							d = p;
-							if (bestloop == 1)
-								break;
-						}
-					}
+					d = outer[b->id];
+					if (d == b)
+						d = 0;
 					if (d) {
 						/* Reuse an already-hoisted identical .Lfp load in preheader d */
 						Ref existing = R;
@@ -1609,17 +1612,8 @@ arm64_hoist_consts(Fn *fn)
 				}
 			}
 
-			d = 0;
-			bestloop = (uint)b->loop;
-			for (p = b->idom; p; p = p->idom) {
-				if ((uint)p->loop < bestloop) {
-					bestloop = (uint)p->loop;
-					d = p;
-					if (bestloop == 1)
-						break;
-				}
-			}
-			if (!d)
+			d = outer[b->id];
+			if (d == b)
 				continue;
 			/* Reuse an already-hoisted identical CBits constant in preheader d */
 			{
