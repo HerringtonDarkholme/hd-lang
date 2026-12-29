@@ -515,11 +515,11 @@ impl Front:
         let mut w = writer()
         w.len(modules.len())
         for m in modules:
-            module := &project.modules[m]
-            job := Job { goal: .Scope, unit: module.unit, tested, modules: [m] }
+            job := Job { goal: .Scope, unit: project.modules[m].unit, tested, modules: [m] }
+            # It writes the project, of which nothing is lent meanwhile.
             self.begin(&job)
             unit := unit_of_job(self.driver, &job)
-            w.str(module.path)
+            w.str(project.modules[m].path)
             w.take_blob(scope_names(self, unit))
         w.bytes
 

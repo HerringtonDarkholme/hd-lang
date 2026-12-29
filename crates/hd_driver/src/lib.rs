@@ -2053,6 +2053,13 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
     counters.sort();
     counters.trace();
     let editor = run.editor();
+    // What fails here reports too, so the diagnostics are taken after it.
+    let scopes = if packages.doc_scopes {
+        run.doc_scopes()
+    } else {
+        Vec::new()
+    };
+    let plan = run.test_plan();
     let diags = std::mem::take(&mut *lock(&run.diags));
     let (wasm, chunks) = if diags.has_errors() {
         (None, Vec::new())
@@ -2066,12 +2073,6 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
         .iter()
         .filter_map(|f| Some((f.path.clone(), run.held(f.id)?.sections[0].clone())))
         .collect();
-    let scopes = if packages.doc_scopes {
-        run.doc_scopes()
-    } else {
-        Vec::new()
-    };
-    let plan = run.test_plan();
     // Each body by its stable item path, with its case's name: what a panic
     // frame in the body names.
     let test_bodies = (plan.iter())
