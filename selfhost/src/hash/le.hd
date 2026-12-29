@@ -1,0 +1,30 @@
+## Numbers in a list of bytes, the lowest byte first. Each is one check of the
+## list's length and one load, where a number put together from its bytes has
+## a check, a load and a shift for each.
+use std.simd.Simd
+
+## The four bytes at `at`.
+pub fn u32_at(bytes: &List[u8], at: usize) -> u32:
+    Simd::[u8, 4]::load(bytes, at).bitcast::[u32, 1]().lane(0)
+
+## The eight bytes at `at`.
+pub fn u64_at(bytes: &List[u8], at: usize) -> u64:
+    Simd::[u8, 8]::load(bytes, at).bitcast::[u64, 1]().lane(0)
+
+tests:
+    use std.testing.assert_equal
+
+    it("reads the numbers that their bytes make, at any place"):
+        bytes := [for k in 0u32..24 => u8((k * 37 + 200) & 255)]
+        for at in 0..=16:
+            let mut wide: u64 = 0
+            for k in 0..8:
+                wide |= u64(bytes[at + k]) << u64(8 * k)
+            assert_equal(u64_at(&bytes, at), wide)
+            assert_equal(u32_at(&bytes, at), u32(wide & 0xFFFFFFFF))
+
+    it("reads no word past the end", expect_panic="index-out-of-bounds"):
+        _ := u32_at(&[1, 2, 3], 0)
+
+    it("reads no double word past the end", expect_panic="index-out-of-bounds"):
+        _ := u64_at(&[for k in 0u8..9 => k], 2)

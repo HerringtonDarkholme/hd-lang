@@ -1,15 +1,18 @@
 ## A parsed file as the compiler takes it from a stage and gives it to another
 ## instance: the token and tree columns (`docs/compiler/syntax.md` §4.7).
 use std.ops.Fn
+use pkg.hash.le.u32_at
 use pkg.syntax.green.GreenTree
 use pkg.syntax.lexer.{Diagnostic, Edit, Fix, TokenBuf}
 use pkg.syntax.parser.{Parse, build_item_index}
+use pkg.types.bytes_out.{BytesOut, byte_slice, bytes_out}
 
 ## Every column of a file whose text says `skim` (`pkg.syntax.file_skim`), in
 ## one list: each its length in bytes and its elements, little-endian
-## (`hd_base::syntax::columns::File::of`). Cost: one push per byte.
+## (`hd_base::syntax::columns::File::of`). Cost: one store per 16 bytes, and
+## the list moves once for each time that it doubles.
 pub fn file_columns(parsed: &Parse, skim: &List[u8]) -> List[u8]:
-    let mut out: List[u8] = []
+    let mut out = bytes_out(0)
     tokens := &parsed.tokens
     tree := &parsed.tree
     bytes_of(&mut out, &tokens.kind)
@@ -34,23 +37,19 @@ pub fn file_columns(parsed: &Parse, skim: &List[u8]) -> List[u8]:
     words_of(&mut out, &nodes(&parsed.broken))
     words_of(&mut out, &nodes(&parsed.whole))
     bytes_of(&mut out, skim)
-    out
+    out.done()
 
-fn bytes_of(out: &mut List[u8], column: &List[u8]) -> void:
-    word(out, u32(column.len()))
-    for value in column:
-        out.push(*value)
+fn bytes_of(out: &mut BytesOut, column: &List[u8]) -> void:
+    out.len(column.len())
+    out.bytes(column, 0, column.len())
 
-fn halves_of(out: &mut List[u8], column: &List[u16]) -> void:
-    word(out, u32(column.len() * 2))
-    for value in column:
-        out.push(u8(*value & 255))
-        out.push(u8(*value >> 8))
+fn halves_of(out: &mut BytesOut, column: &List[u16]) -> void:
+    out.len(2 * column.len())
+    out.halves(column)
 
-fn words_of(out: &mut List[u8], column: &List[u32]) -> void:
-    word(out, u32(column.len() * 4))
-    for value in column:
-        word(out, *value)
+fn words_of(out: &mut BytesOut, column: &List[u32]) -> void:
+    out.len(4 * column.len())
+    out.words(column, 0, column.len())
 
 ## The parse of a file that another instance parsed, from `bytes`: its text's
 ## length and bytes, then [`file_columns`] (`hd_base::syntax::columns::File::write`).
@@ -104,7 +103,7 @@ impl Cursor:
     pub fn word(&mut self) -> usize:
         at := self.at
         self.at += 4
-        usize(word_at(&self.bytes, at))
+        usize(u32_at(&self.bytes, at))
 
     # What [`encode`] writes.
     fn diagnostics(&mut self) -> List[Diagnostic]:
@@ -139,7 +138,7 @@ impl Cursor:
         n := self.word()
         at := self.at
         self.at += n
-        self.bytes.slice(at, at + n)
+        byte_slice(&self.bytes, at, at + n)
 
     pub fn text(&mut self) -> string:
         string::from_utf8_lossy(self.bytes_of())
@@ -160,12 +159,9 @@ impl Cursor:
         end := self.word() + self.at
         let mut out: List[u32] = List::with_capacity((end - self.at) / 4)
         while self.at < end:
-            out.push(word_at(&self.bytes, self.at))
+            out.push(u32_at(&self.bytes, self.at))
             self.at += 4
         out
-
-fn word_at(b: &List[u8], at: usize) -> u32:
-    u32(b[at]) | (u32(b[at + 1]) << 8) | (u32(b[at + 2]) << 16) | (u32(b[at + 3]) << 24)
 
 # Node indices as the tree columns hold them.
 fn nodes(at: &List[usize]) -> List[u32]:
@@ -220,10 +216,11 @@ tests:
     it("reads a file's columns back as its parse"):
         source := "use std.list\n# note\npub fn f(x: i32) -> i32:\n    x + 1\n\nfn (\n".to_utf8()
         parsed := parse(source.clone())
-        let mut sent: List[u8] = []
+        let mut sent = bytes_out(0)
         bytes_of(&mut sent, &source)
-        sent.extend(file_columns(&parsed, &[1, 2, 3]))
-        read := read_file(sent)
+        columns := file_columns(&parsed, &[1, 2, 3])
+        sent.bytes(&columns, 0, columns.len())
+        read := read_file(sent.done())
         assert_equal(&read.source, &parsed.source)
         assert_equal(encode(&read.diagnostics), encode(&parsed.diagnostics))
         assert(!parsed.diagnostics.is_empty())

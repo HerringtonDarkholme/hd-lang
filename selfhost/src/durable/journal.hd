@@ -56,7 +56,8 @@
 ## checked once as part of a row, and a position after a bad frame costs at
 ## most a 15-byte check.
 use std.hash.crc32
-use pkg.durable.bytes.{Writer, reader, u32_at}
+use pkg.durable.bytes.{Writer, reader}
+use pkg.hash.le.u32_at
 use pkg.durable.machine.Machine
 use pkg.durable.rows.{Event, FORMAT, Names, Scope, State, decode}
 use pkg.hash.xxh3.Hash128

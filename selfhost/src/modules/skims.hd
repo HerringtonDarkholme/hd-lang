@@ -12,6 +12,7 @@ use std.collections.Set
 use pkg.hash.xxh3.Hash128
 use pkg.modules.refs.{Facts, UseLine}
 use pkg.modules.table.Table
+use pkg.types.bytes_out.byte_slice
 use pkg.types.wire.{Reader, Writer, reader, writer}
 
 ## What a file's text says of it (`pkg.syntax.file_skim`), as a build reads it.
@@ -68,7 +69,7 @@ impl Skim:
         w.len(20 + n)
         w.hash(self.source)
         w.len(self.len)
-        w.append(self.bytes.slice(at, at + n))
+        w.append(byte_slice(&self.bytes, at, at + n))
 
 ## The skim that `bytes` hold, `.None` for others.
 pub fn read_skim(bytes: List[u8]) -> Skim?:
