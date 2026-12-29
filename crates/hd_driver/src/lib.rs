@@ -35,7 +35,7 @@ use hd_base::{
     DefId, FileId, Hash128, ModuleId, NotImplemented, PathId, Span, StageResult, UnitId,
 };
 use hd_cache::{CacheStore, EntryKind, toolchain_key};
-use hd_project::{MemorySources, ModuleTable, PackageIn, Scope, SourceSet};
+use hd_project::{MemorySources, ModuleTable, Overlay, PackageIn, Scope, SourceSet};
 #[cfg(feature = "fixtures")]
 pub use layouts::{FieldLayout, Niche, Place, TypeLayout};
 use modules::NOWHERE;
@@ -120,32 +120,25 @@ pub const ENTRY_PATH: &str = "rt/entry/mod.hd";
 /// key of an entry row. It is compiler-supplied, like `std.core`.
 pub const RT_SOURCE: &str = include_str!("rt_entry.hd");
 
-/// A source set with the virtual [`ENTRY_PATH`] added when it is missing: a
-/// run whose root package is std itself.
-fn with_entry(sources: &dyn SourceSet) -> MemorySources {
-    let mut s = MemorySources::default();
-    for e in sources.list() {
-        if let Some(b) = sources.read(&e.path) {
-            s.insert(&e.path, &String::from_utf8_lossy(&b));
-        }
-    }
-    if sources.read(ENTRY_PATH).is_none() {
-        s.insert(ENTRY_PATH, RT_SOURCE);
-    }
-    s
+/// `sources` with the virtual [`ENTRY_PATH`] added when it is missing: a
+/// run whose root package is std itself. The set keeps its name and the facts
+/// that it holds of its files, so the run parses only the files that changed.
+///
+/// cost: one lookup, and one stamp of [`RT_SOURCE`] when it is missing.
+fn with_entry(sources: &dyn SourceSet) -> Overlay<'_> {
+    let missing = sources.read(ENTRY_PATH).is_none();
+    Overlay::new(sources, missing.then_some((ENTRY_PATH, RT_SOURCE)))
 }
 
-/// The hash of a source set's paths and texts (the std part of the
-/// toolchain key, `crates/hd_cache/DESIGN.md` §5.3).
+/// The hash of a source set's paths and stamps, which are its texts' hashes
+/// (the std part of the toolchain key, `crates/hd_cache/DESIGN.md` §5.3).
+/// cost: one listing. It reads no text.
 fn sources_hash(sources: &dyn SourceSet, leaf: Option<&str>) -> Hash128 {
     let mut h = hd_base::StableHasher::new("std-sources");
     for e in sources.list() {
-        if leaf == Some(e.path.as_str()) {
-            continue;
-        }
-        h.str(&e.path);
-        if let Some(b) = sources.read(&e.path) {
-            h.bytes(&b);
+        if leaf != Some(e.path.as_str()) {
+            h.str(&e.path);
+            h.hash(e.stamp);
         }
     }
     h.finish()

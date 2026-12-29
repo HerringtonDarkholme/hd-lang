@@ -4,6 +4,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use hd_driver::{Host, Output, Packages, build_packages};
+use hd_project::{Overlay, SourceSet};
 use serde::Deserialize;
 
 use super::{Build, Program};
@@ -88,17 +89,17 @@ pub(super) fn make(goal: Goal, p: &Program, at: Build) -> Output {
 /// The build that `hd` would make of `p`. A `std` build is of the case as a
 /// module of std ([`STD_CASE`]).
 fn packaged(p: &Program, at: Build, origins: bool, goal: &hd_driver::Goal) -> Output {
-    let (sources, package) = if at.std {
-        (std_with_case(p), "std")
+    let (sources, package): (Box<dyn SourceSet>, _) = if at.std {
+        (Box::new(std_with_case(p)), "std")
     } else {
-        (p.sources(), &p.package[..])
+        (Box::new(p.sources()), &p.package[..])
     };
     let mut packages = packages(p, at);
     packages.instruction_origins = origins;
     if at.std {
         packages.std_leaf = Some(p.std_module.as_deref().unwrap_or(STD_CASE));
     }
-    let host = crate::serial_host(&sources, shared_store());
+    let host = crate::serial_host(&*sources, shared_store());
     build_packages(&host, package, &packages, goal)
 }
 
@@ -143,11 +144,11 @@ fn tests(filter: Option<String>) -> hd_driver::Goal {
 }
 
 fn emit(p: &Program, at: Build) -> Output {
-    let mut sources = p.sources();
-    if at.std {
-        sources = crate::std_sources();
-        sources.insert(STD_CASE, &p.text);
-    }
+    let sources: Box<dyn SourceSet> = if at.std {
+        Box::new(crate::std_with([(STD_CASE, &p.text[..])]))
+    } else {
+        Box::new(p.sources())
+    };
     let (package, render_tir): (_, &[&str]) = if at.std {
         ("std", &["std/rt_tests.stage_case/*"])
     } else {
@@ -155,7 +156,7 @@ fn emit(p: &Program, at: Build) -> Output {
     };
     let host = Host {
         render_tir,
-        ..crate::serial_host(&sources, shared_store())
+        ..crate::serial_host(&*sources, shared_store())
     };
     let host_packages = host_packages(p, package);
     let run = |session: Option<&hd_driver::Session>, goal: &hd_driver::Goal| {
@@ -270,28 +271,20 @@ fn packages(p: &Program, at: Build) -> Packages<'_> {
 /// The supplied std's sources with the case of `p` added as the std module
 /// [`STD_CASE`]: what a `std` build compiles, so the case may use the
 /// runtime modules (`module.rt.std-only`).
-fn std_with_case(p: &Program) -> hd_project::MemorySources {
-    let mut std = crate::std_sources();
-    if let Some(path) = &p.std_module {
-        // Cost: one copy of each selected module, only for this fixture.
-        // Keeping the case first preserves its diagnostic source offsets.
-        for (path, added) in std::iter::once((path.as_str(), p.text.as_str())).chain(
-            p.files
-                .iter()
-                .map(|(path, text)| (path.as_str(), text.as_str())),
-        ) {
-            let original = hd_project::SourceSet::read(&std, path)
-                .unwrap_or_else(|| panic!("no std module `{path}`"));
-            let mut text = String::with_capacity(added.len() + 1 + original.len());
-            text.push_str(added);
-            text.push('\n');
-            text.push_str(&crate::demote_module_doc(&String::from_utf8_lossy(
-                &original,
-            )));
-            std.insert(path, &text);
-        }
-    } else {
-        std.insert(STD_CASE, &p.text);
-    }
-    std
+fn std_with_case(p: &Program) -> Overlay<'static> {
+    let Some(path) = &p.std_module else {
+        return crate::std_with([(STD_CASE, &p.text[..])]);
+    };
+    let std = crate::std_library();
+    // Cost: one copy of each selected module, only for this fixture.
+    // Keeping the case first preserves its diagnostic source offsets.
+    let edited: Vec<(&str, String)> = std::iter::once((path, &p.text))
+        .chain(p.files.iter().map(|(path, text)| (path, text)))
+        .map(|(path, added)| {
+            let original = (std.text(path)).unwrap_or_else(|| panic!("no std module `{path}`"));
+            let original = crate::demote_module_doc(&original);
+            (&path[..], format!("{added}\n{original}"))
+        })
+        .collect();
+    crate::std_with(edited.iter().map(|(path, text)| (*path, &text[..])))
 }
