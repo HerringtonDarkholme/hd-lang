@@ -127,7 +127,9 @@ compile(Fn *fn, FILE *outf)
 		filluse(fn);
 		fillalias(fn);
 	}
-	n = coalesce(fn);
+	if (coalesce(fn))
+		filluse(fn);
+	n = anylane(fn);
 	if (T.legal && T.legal(fn))
 		n = 1;
 	if (n)

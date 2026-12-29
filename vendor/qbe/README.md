@@ -17,6 +17,9 @@ hd's are:
 - Weights: `words.c` takes how often each block ran, and `fillfreq` in `split.c` guesses it for the others. The choice of registers (`fillcost`, `color.c`) and the order of the blocks (`hdlayout`, with weights `chains`) follow it, and what seldom runs of a function goes to a section of its own (`codecold` in `obj.c`). `qbe -r SEED` gives each block a random weight, for `SEED=1 tools/test.sh all`.
 - Tail calls on each target (`tailcall` in `hd.c`, `Jtail`): a call that the IL marks, whose results its block returns, becomes the function's epilogue and a jump, where the arguments that go on the stack have room in the place of the function's own, as LLVM's sibling calls do. Others stay calls.
 - Comparisons of one value with constants, one after the other, become a jump table (`switches` in `hd.c`).
+- A jump that leaves for a cold block for one of several reasons, as a bounds check does, is a jump for each (`splitjumps` in `hd.c`).
+- "Is a lane not 0?" asks for a bit of the vector (`anylane` in `hd.c`).
+- On arm64, division by a constant multiplies (`arm64_legal`, by `div.c`), a vector shift holds a count that is constant, and a conditional jump to a cold block goes to a stub behind the function's hot part (`relax` in `obj.c`), so that it takes no jump when it stays.
 - What `alias.c` knows of hd's heap: its globals, below the heap's address, are apart from what a word reaches above it, and one word gives one address, whoever extends it.
 - Jump tables on x86-64: `jtguard` makes the bounds test a branch of its own, so a table jump keeps no register from its targets.
 
