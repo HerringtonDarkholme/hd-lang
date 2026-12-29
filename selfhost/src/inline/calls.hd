@@ -33,6 +33,7 @@ use pkg.tir.body.{
     L_ASSIGNED,
     L_CAPTURED,
     L_CAPTURED_ASSIGNED,
+    L_MUTATED,
     L_PARAM,
     Place,
     Proj,
@@ -74,6 +75,7 @@ use pkg.tir.tag.{
     LOAN_BEGIN,
     LOAN_CLOSE,
     LOAN_END,
+    LOOP,
     OPS_A,
     OPS_B,
     OP_PLACE,
@@ -491,7 +493,8 @@ fn prepare(b: &Body, site: Site, outer: &List[u32], sub: u32) -> Ready?:
     # Earlier default arguments are evaluated already for the enclosing
     # call: a default binds only the ones it reads or addresses.
     default := k.kind == KIND_DEFAULT
-    used := if default: named_locals(k) else: []
+    let (used, scalar_reads, scalar_ok) = param_uses(k)
+    has_loop := k.tags.contains(&LOOP)
     let mut bound: List[(u32, usize)] = []
     let mut refs: List[Bound] = []
     let count: usize = 0
@@ -505,6 +508,18 @@ fn prepare(b: &Body, site: Site, outer: &List[u32], sub: u32) -> Ready?:
                 else:
                     Target.Value
                 refs.push(Bound { local: word(l), argument: count, target })
+            else if (
+                !bit(site.by_value, count)
+                && count < args.len()
+                && scalar_ok[l]
+                && k.local_ty[l] < u32(STRING)
+                && b.value_ty(args[count]) == .Some(k.local_ty[l])
+                && (is_const(args[count]) || (!has_loop && scalar_reads[l] <= 1))
+            ):
+                # Immutable single-use or constant scalar parameter: forward
+                # the caller's value directly without a temp `Store`/`Read`,
+                # as LLVM's `InlineFunction` maps formal args to SSA values.
+                refs.push(Bound { local: word(l), argument: count, target: .Value })
             else:
                 bound.push((word(l), count))
         count += 1
@@ -527,17 +542,31 @@ fn prepare(b: &Body, site: Site, outer: &List[u32], sub: u32) -> Ready?:
         },
     )
 
-# Whether each local of `k` is the root of some place.
-fn named_locals(k: &Body) -> List[bool]:
-    let mut used: List[bool] = List::filled(k.local_ty.len(), false)
+# One linear scan over `k`: per local, whether any place names it, how many
+# whole `Read`s read it, and whether it is an immutable non-captured local
+# whose every place use is a whole `Read`. Cost: O(k.len() + k.local_ty.len()).
+fn param_uses(k: &Body) -> (List[bool], List[u32], List[bool]):
+    nl := k.local_ty.len()
+    let mut used: List[bool] = List::filled(nl, false)
+    let mut reads: List[u32] = List::filled(nl, 0)
+    let mut ok: List[bool] = List::with_capacity(nl)
+    let no_sub = k.sub_root.len() == 1
+    mut_mask := L_ASSIGNED | L_MUTATED | L_CAPTURED | L_CAPTURED_ASSIGNED
+    for l in 0..nl:
+        ok.push(no_sub && k.local_flags[l] & mut_mask == 0)
     for i in 0..k.len():
         tag := usize(k.tags[i])
         for (w, op) in [(k.a[i], OPS_A[tag]), (k.b[i], OPS_B[tag])]:
-            if op == OP_PLACE:
-                match view(k, w).local():
-                    .Some(l) => used[usize(l)] = true
-                    .None => pass
-    used
+            if op != OP_PLACE:
+                continue
+            v := view(k, w)
+            match v.local():
+                .Some(l) =>
+                    idx := usize(l)
+                    used[idx] = true
+                    if k.tags[i] == READ && v.whole(): reads[idx] += 1 else: ok[idx] = false
+                .None => pass
+    (used, reads, ok)
 
 fn argument_target(b: &Body, argument: u32, place: bool) -> Target:
     if place:
@@ -1180,8 +1209,8 @@ tests:
         let mut b = caller()
         c := returning()
         assert(copyable(&c) && leaf(&c) && !leaf(&b))
-        assert_equal(lowered_size(&c, c.len(), &EachRow), .Some(c.len()))
-        assert_equal(lowered_size(&c, c.len() - 1, &EachRow), .None)
+        assert_equal(lowered_size(&c, c.len(), &EachRow), .Some(c.len() - 2))
+        assert_equal(lowered_size(&c, c.len() - 3, &EachRow), .None)
         copy_one(&mut b, Site { call: 1, copy: unshared(c) })
         assert_valid(&b)
         let i: u32 = INLINED
@@ -1325,7 +1354,9 @@ tests:
                                     to[usize(l)] += 1
                             _ => pass
                     .None => panic("a store with no place")
-            assert_equal(to, [writes, 0, 1])
+            # Neither the in-place reference parameter (local 1) nor the
+            # immutable constant scalar parameter `v` (local 2) keeps a Store.
+            assert_equal(to, [writes, 0, 0])
             assert_valid(&b)
 
     it("reads through an evaluated reference with no binding"):

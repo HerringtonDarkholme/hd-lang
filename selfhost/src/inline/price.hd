@@ -3,8 +3,9 @@
 ## each instruction costs on the target; here the backend prices each
 ## instruction of the body ([`RowCost`]), and nothing in this module keeps
 ## a list of prices of its own.
-use pkg.tir.body.{Body, word}
+use pkg.tir.body.{Body, CONST_BIT, is_const, word}
 use pkg.tir.facts.{params, starts_deref}
+use pkg.tir.slots.for_blocks
 use pkg.tir.tag.{
     AWAIT,
     AWAIT_ALL,
@@ -26,7 +27,8 @@ use pkg.tir.tag.{
     STORE,
 }
 use pkg.tir.topo.view
-use pkg.types.pool.NEVER
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, NEVER}
 
 ## What one instruction costs once lowered, in the backend's units.
 pub trait RowCost:
@@ -147,6 +149,50 @@ fn cold_arms(b: &Body) -> List[u8]:
             cold[last] = ENDS
     cold
 
+# The boolean value of a constant condition `w`, or `.None` when `w` is not
+# a boolean literal.
+fn const_bool(b: &Body, w: u32) -> bool?:
+    if !is_const(w):
+        return .None
+    idx := usize(w & ~CONST_BIT)
+    let (ty, bits) = b.consts.get(idx)?
+    if ty == u32(BOOL): .Some(bits != 0) else: .None
+
+# Marks every `If` with a constant condition and every instruction inside
+# its untaken arm as `RUN` (cost 0): the emitter skips the branch and its
+# dead arm completely (`emit::emitter`), and `mono::folds::fold_arm` leaves
+# a folded `If` in this form. Cost: each row visited at most once, O(b.len()).
+fn mark_dead_ifs(b: &Body, cold: &mut List[u8]) -> void:
+    n := b.len()
+    let mut stack: List[usize] = []
+    let mut children: List[u32] = []
+    for i in 0..n:
+        if b.tags[i] != IF:
+            continue
+        let .Some(taken) = const_bool(b, b.a[i]) else:
+            continue
+        cold[i] = RUN
+        dead_k := if taken: 1 else: 0
+        at := usize(b.b[i]) + 1
+        if dead_k < b.record_len(b.b[i]):
+            dead := usize(b.extra[at + dead_k])
+            if dead < n && cold[dead] != RUN:
+                stack.push(dead)
+        while !stack.is_empty():
+            x := stack.pop().unwrap_or(0)
+            if x >= n || cold[x] == RUN:
+                continue
+            cold[x] = RUN
+            if b.tags[x] == BLOCK:
+                from := usize(b.a[x]) + 1
+                for m in from..from + b.record_len(b.a[x]):
+                    stack.push(usize(b.extra[m]))
+            else:
+                children.clear()
+                for_blocks(b, x, &mut children)
+                for child in &children:
+                    stack.push(usize(*child))
+
 ## Whether each instruction runs in a cold arm, its last call included.
 pub fn cold_rows(b: &Body) -> List[bool]:
     cold_arms(b).map(fn(c: &u8) -> bool: *c != WARM)
@@ -154,15 +200,25 @@ pub fn cold_rows(b: &Body) -> List[bool]:
 ## The price of `b`'s lowering if it is at most `limit`: the sum of its
 ## instructions' costs, stopped once it passes `limit`. An arm that ends
 ## in a call that never returns costs that call alone, as LLVM does not
-## charge the cold path that leads to `unreachable`.
+## charge the cold path that leads to `unreachable`. A constant `If` and
+## its untaken arm cost nothing, matching emission.
 pub fn lowered_size[C < RowCost](b: &Body, limit: usize, cost: &C) -> usize?:
     let mut cold = cold_arms(b)
+    mark_dead_ifs(b, &mut cold)
     for target in &b.label_inst:
         if cold.get(usize(*target)) == .Some(WARM):
             cold[usize(*target)] = LABELLED
     let size: usize = 0
     for i in 0..b.len():
-        if cold[i] == RUN:
+        if (
+            cold[i] == RUN
+            || (
+                b.tags[i] == BLOCK
+                && b.record_len(b.a[i]) == 0
+                && b.b[i] == NONE
+                && cold[i] != LABELLED
+            )
+        ):
             continue
         # The limit is far below `usize`'s: the sum cannot wrap before it
         # passes it, unless there is none.
@@ -175,6 +231,126 @@ pub fn lowered_size[C < RowCost](b: &Body, limit: usize, cost: &C) -> usize?:
 ## whose own simplification may still make it copyable.
 pub fn sized[C < RowCost](b: &Body, limit: usize, cost: &C) -> bool:
     lowered_size(b, limit, cost).is_some()
+
+## Whether `b` can fit `limit` if constant folding deletes every non-cheapest
+## arm of its `If`/`Match` branches (#3395): used only as an early pre-filter
+## before constant intrinsics are inlined and branches folded; `select` still
+## checks the exact `lowered_size` after simplification.
+##
+## Cost: zero extra work when `lowered_size <= limit` or no branch exists;
+## otherwise one iterative post-order pass over `b`, O(b.len()).
+pub fn optimistic_sized[C < RowCost](b: &Body, limit: usize, cost: &C) -> bool:
+    if lowered_size(b, limit, cost).is_some():
+        return true
+    if !b.tags.contains(&IF) && !b.tags.contains(&MATCH):
+        return false
+    n := b.len()
+    let mut cold = cold_arms(b)
+    mark_dead_ifs(b, &mut cold)
+    for target in &b.label_inst:
+        if cold.get(usize(*target)) == .Some(WARM):
+            cold[usize(*target)] = LABELLED
+    let mut own: List[usize] = List::with_capacity(n)
+    for i in 0..n:
+        dead := (
+            cold[i] == RUN
+            || (
+                b.tags[i] == BLOCK
+                && b.record_len(b.a[i]) == 0
+                && b.b[i] == NONE
+                && cold[i] != LABELLED
+            )
+        )
+        own.push(if dead: 0 else: cost.row(b, i, cold[i] == LABELLED))
+    # Iterative post-order over blocks/branches from every sub-body root.
+    let mut sub: List[usize] = List::filled(n, 0)
+    let mut state: List[u8] = List::filled(n, 0)
+    let mut stack: List[usize] = []
+    let mut children: List[u32] = []
+    for root in &b.sub_root:
+        r := usize(*root)
+        if r < n && state[r] == 0:
+            stack.push(r)
+    let total: usize = 0
+    while !stack.is_empty():
+        i := stack.pop().unwrap_or(0)
+        if state[i] == 2:
+            continue
+        if state[i] == 0:
+            state[i] = 1
+            stack.push(i)
+            tag := b.tags[i]
+            if tag == BLOCK:
+                from := usize(b.a[i]) + 1
+                for k in from..from + b.record_len(b.a[i]):
+                    m := usize(b.extra[k])
+                    if m < n && b.tags[m] != BLOCK && state[m] == 0:
+                        stack.push(m)
+            else:
+                children.clear()
+                for_blocks(b, i, &mut children)
+                for child in &children:
+                    c := usize(*child)
+                    if c < n && state[c] == 0:
+                        stack.push(c)
+        else:
+            state[i] = 2
+            tag := b.tags[i]
+            let acc = own[i]
+            if tag == BLOCK:
+                from := usize(b.a[i]) + 1
+                for k in from..from + b.record_len(b.a[i]):
+                    m := usize(b.extra[k])
+                    if m < n && b.tags[m] != BLOCK:
+                        acc += sub[m]
+            else if tag == IF:
+                at := usize(b.b[i]) + 1
+                len := b.record_len(b.b[i])
+                match const_bool(b, b.a[i]):
+                    .Some(taken) =>
+                        k := if taken: 0 else: 1
+                        if k < len:
+                            a := b.extra[at + k]
+                            if a != NONE && usize(a) < n:
+                                acc += sub[usize(a)]
+                    .None =>
+                        let mut best: usize? = .None
+                        for k in at..at + len:
+                            a := b.extra[k]
+                            arm := if a == NONE || usize(a) >= n: 0 else: sub[usize(a)]
+                            best = match best:
+                                .Some(prev) if prev <= arm => .Some(prev)
+                                _ => .Some(arm)
+                        # An `if` without an `else` arm has an implicit empty arm.
+                        if len < 2:
+                            best = .Some(0)
+                        acc += best.unwrap_or(0)
+            else if tag == MATCH:
+                at := usize(b.b[i]) + 1
+                end := at + b.record_len(b.b[i])
+                let mut best: usize? = .None
+                for k in at + 1..end:
+                    a := b.extra[k]
+                    arm := if a == NONE || usize(a) >= n: 0 else: sub[usize(a)]
+                    best = match best:
+                        .Some(prev) if prev <= arm => .Some(prev)
+                        _ => .Some(arm)
+                acc += best.unwrap_or(0)
+            else:
+                children.clear()
+                for_blocks(b, i, &mut children)
+                for child in &children:
+                    c := usize(*child)
+                    if c < n:
+                        acc += sub[c]
+            sub[i] = acc
+    for root in &b.sub_root:
+        r := usize(*root)
+        if r < n:
+            total += sub[r]
+            if total > limit:
+                return false
+    total <= limit
 
 ## Whether `b` calls nothing, not even a function value.
 pub fn leaf(b: &Body) -> bool:

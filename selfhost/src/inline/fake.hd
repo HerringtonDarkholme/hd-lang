@@ -3,6 +3,7 @@
 ## change nothing.
 use pkg.hash.xxh3.Hash128
 use pkg.inline.program.{Candidate, ClosureCode, Hashed, Hint, Made, Passes, Program, Signature}
+use pkg.mono.folds.fold
 use pkg.own.writes.{Writes, writes_at}
 use pkg.tir.body.{Body, Callee}
 use pkg.tir.rechoose.Chosen
@@ -32,6 +33,8 @@ pub struct Fake:
     pub release: bool = true
     pub local_readers: bool = false
     pub const_fold: bool = false
+    pub fold_copies: bool = false
+    pub usize_bits: u32 = 32
     pub hints: Map[u32, Hint] = {}
     pub bodies: Map[u32, *Hashed] = {}
     pub signatures: Map[u32, Signature] = {}
@@ -73,7 +76,7 @@ impl Program for Fake:
         self.local_readers
 
     fn usize_bits(&self) -> u32:
-        32
+        self.usize_bits
 
     fn inline_hint(&self, def: u32) -> Hint:
         match self.hints.get(&def):
@@ -243,7 +246,11 @@ impl Passes for Fake:
     fn thread_copy(&self, _pool: *mut Pool, _b: &mut Body) -> bool:
         true
 
-    fn simplify(&self, _pool: *mut Pool, _b: &mut Body, _inlined: bool, hash: Hash128) -> Hash128?:
+    fn simplify(&self, _pool: *mut Pool, b: &mut Body, _inlined: bool, hash: Hash128) -> Hash128?:
+        if self.fold_copies:
+            match fold(b, fn(_t): .None, false, self.usize_bits):
+                .Some(made) => *b = made
+                .None => pass
         .Some(hash)
 
     fn is_flag(&self, _pool: *mut Pool, _def: u32, _args: u32) -> bool:

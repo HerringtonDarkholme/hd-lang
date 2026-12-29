@@ -23,7 +23,10 @@ use pkg.tir.tag.{
     P_BIT_XOR,
     P_CONV,
     P_EQ,
+    P_MUL,
     P_NOT,
+    P_SHL,
+    P_SUB,
     REF,
     RETURN,
     SCOPE,
@@ -445,3 +448,48 @@ tests:
             assert_equal(out.const_of(out.a[usize(lane)]).unwrap(), (u32(U8), expected))
             assert(!out.tags.contains(&VECTOR) && !out.tags.contains(&PRIM))
             assert(valid(&out))
+
+    it("collapses a pure constant if and exact arithmetic"):
+        # `if 4 == 8: 0 else: 12` collapses to `12`; an effectful taken arm does not.
+        let cases: List[(u64, bool, u64?)] = [
+            (0u64, true, .Some(12u64)),
+            (1, false, .Some(0)),
+            (1, true, .None),
+        ]
+        for (cond_bits, effect_arm0, expected) in cases:
+            let mut b = builder(50, KIND_FN)
+            root := b.open_block()
+            cond := b.const_value(u32(BOOL), cond_bits)
+            yes := b.open_block()
+            if effect_arm0:
+                _ := call(&mut b, 51, &[], VOID)
+            z := b.const_value(u32(USIZE), 0)
+            yes_at := b.close_block(yes, z, u32(USIZE), NONE)
+            no := b.open_block()
+            twelve := b.const_value(u32(USIZE), 12)
+            no_at := b.close_block(no, twelve, u32(USIZE), NONE)
+            arms := b.record(&[yes_at, no_at])
+            branch := b.emit(IF, cond, arms, u32(USIZE), NONE)
+            at := b.close_block(root, branch, u32(USIZE), NONE)
+            match (collapse(&close(b, at), 32), expected):
+                (.Some(out), .Some(want)) =>
+                    assert_equal(out.len(), 1)
+                    assert_equal(out.const_of(out.b[0]).unwrap(), (u32(USIZE), want))
+                    assert(valid(&out))
+                (.None, .None) => pass
+                _ => panic("unexpected collapse result for constant if")
+        # `usize(1) << (8 * 4 - 2)` collapses to `0x4000_0000` on 32-bit.
+        let mut b = builder(52, KIND_FN)
+        root := b.open_block()
+        one := b.const_value(u32(USIZE), 1)
+        eight := b.const_value(u32(USIZE), 8)
+        four := b.const_value(u32(USIZE), 4)
+        two := b.const_value(u32(USIZE), 2)
+        prod := b.prim(P_MUL, &[eight, four], u32(USIZE), NONE)
+        shift := b.prim(P_SUB, &[prod, two], u32(USIZE), NONE)
+        res := b.prim(P_SHL, &[one, shift], u32(USIZE), NONE)
+        at := b.close_block(root, res, u32(USIZE), NONE)
+        out := collapse(&close(b, at), 32).unwrap()
+        assert_equal(out.len(), 1)
+        assert_equal(out.const_of(out.b[0]).unwrap(), (u32(USIZE), u64(0x4000_0000)))
+        assert(valid(&out))

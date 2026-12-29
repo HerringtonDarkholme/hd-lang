@@ -8,10 +8,10 @@ use pkg.inline.price.EachRow
 use pkg.inline.program.{Hashed, Hint, Signature}
 use pkg.tir.body.{Body, KIND_FN, L_PARAM, READ_COPY}
 use pkg.tir.builder.{TirBuilder, builder}
-use pkg.tir.tag.{CALL, P_ADD}
+use pkg.tir.tag.{CALL, IF, P_ADD, P_EQ}
 use pkg.tir.verify.verify_checked
 use pkg.types.intern.NONE
-use pkg.types.pool.{EMPTY_LIST, I32, new_pool, Pool}
+use pkg.types.pool.{BOOL, EMPTY_LIST, I32, USIZE, new_pool, Pool}
 
 let INT: u32 = u32(I32)
 
@@ -292,3 +292,54 @@ tests:
             assert(b.len() < 2000 && !called(&b).is_empty(), reason="${b.len()} rows")
             assert(work.work.preparations <= usize(levels))
             assert(work.work.rows <= 5000 * usize(levels), reason="${work.work.rows} rows read")
+
+    it("folds layout intrinsics and prices a size_of branch by its live arm"):
+        # Callee 2 branches on `size_of[usize]() == 8` with two 60-row arms:
+        # together (120+ rows) they exceed INLINE_THRESHOLD (90), but after
+        # constant folding only one arm (60+ rows) remains and caller 1 inlines it
+        # on both 32-bit and 64-bit targets.
+        for bits in [32u32, 64]:
+            let mut pool: *mut Pool = box(new_pool())
+            usize_args := pool.list(&[u32(USIZE)])
+            let mut world = Fake { const_fold: true, fold_copies: true, usize_bits: bits }
+            # Item 10: intrinsic `ptr_size_of`.
+            let mut stub = builder(10, KIND_FN)
+            sroot := stub.open_block()
+            sz := stub.const_value(u32(USIZE), 0)
+            sdone := stub.close_block(sroot, sz, u32(USIZE), NONE)
+            world.bodies[10] = box(
+                Hashed { body: stub.finish(sdone, &[], &[]).unwrap(), hash: NO_HASH },
+            )
+            world.results[10] = u32(USIZE)
+            world.signatures[10] = Signature { params: [], suspends: false, row: false }
+            world.intrinsics[10] = "ptr_size_of"
+            # Item 2: `fn helper(p: i32) -> i32: if size_of[usize]() == 8: <60 adds> else: <60 adds>`
+            let mut hb = builder(2, KIND_FN)
+            hroot := hb.open_block()
+            p := hb.local(INT, NONE, L_PARAM, NONE)
+            got_size := hb.call(&.Item(10, usize_args), &[], &.None, u32(USIZE), NONE)
+            eight := hb.const_value(u32(USIZE), 8)
+            cond := hb.prim(P_EQ, &[got_size, eight], u32(BOOL), NONE)
+            one := hb.const_value(INT, 1)
+            two := hb.const_value(INT, 2)
+            arm := fn(b: &mut TirBuilder, step: u32, count: usize) -> u32:
+                blk := b.open_block()
+                let v = b.get(p, READ_COPY, INT, NONE)
+                for _ in 0..count:
+                    v = b.prim(P_ADD, &[v, step], INT, NONE)
+                b.close_block(blk, v, INT, NONE)
+            arm64 := arm(&mut hb, two, 60)
+            arm32 := arm(&mut hb, one, 60)
+            arms := hb.record(&[arm64, arm32])
+            br := hb.emit(IF, cond, arms, INT, NONE)
+            hdone := hb.close_block(hroot, br, INT, NONE)
+            define(&mut world, 2, hb.finish(hdone, &[], &[]).unwrap())
+            # Item 1: `fn caller(p: i32) -> i32: helper(p)`
+            define(&mut world, 1, chain(1, 0, &[2]))
+            let mut work = inliner_of(world)
+            let mut b = work.policy.env.checked_body(1).unwrap().body.clone()
+            _ := work.inline_calls(pool, &mut b, EMPTY_LIST, NO_HASH)
+            assert_equal(called(&b), [])
+            let mut plain = b.clone()
+            plain.anchors.clear()
+            assert_equal(verify_checked(&plain).len(), 0)

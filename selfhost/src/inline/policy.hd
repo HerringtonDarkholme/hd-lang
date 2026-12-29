@@ -9,7 +9,7 @@ use pkg.inline.calls.{copyable, known_call, place_params}
 use pkg.inline.cells.{Cells}
 use pkg.inline.closures.writes_beyond_cells
 use pkg.inline.judged.{Price, Reader}
-use pkg.inline.price.{RowCost, cold_rows, lowered_size, sized}
+use pkg.inline.price.{RowCost, cold_rows, lowered_size, optimistic_sized, sized}
 use pkg.inline.program.{Hint, Passes, Program}
 use pkg.opt.static_data.statics.{Statics}
 use pkg.tir.body.{
@@ -382,6 +382,15 @@ impl[C < RowCost] Policy[C]:
             return false
         retained := self.entry_work(b)
         retained <= limit && (retained == 0 || sized(b, limit - retained, rows))
+
+    ## Like [`priced`], but counts only the cheapest arm of each `If`/`Match`
+    ## so a callee with a dead compile-time branch is not rejected before
+    ## constant folding removes the dead arm (#3395).
+    pub fn priced_optimistic[R < RowCost](&self, b: &Body, limit: usize, rows: &R) -> bool:
+        if !optimistic_sized(b, limit, rows):
+            return false
+        retained := self.entry_work(b)
+        retained <= limit && (retained == 0 || optimistic_sized(b, limit - retained, rows))
 
     # Non-removable work on the root's straight-line entry prefix. Nested
     # blocks and instructions past a control transfer have an unproved

@@ -2,6 +2,7 @@
 ## `inline_callee`, `lifted_call`, `closure_call`, `closure_code` and
 ## `constant_intrinsic` of `hd_driver::opt::inline`.
 use pkg.opt.builds.optimizes
+use pkg.emit.layout.{Mem, cx_over, new_env}
 use pkg.hash.xxh3.Hash128
 use pkg.inline.args.{in_frame, known_value}
 use pkg.inline.calls.{copyable, known_call}
@@ -184,9 +185,75 @@ fn closure_code[C < RowCost](p: &Policy[C], pool: *mut Pool, args: u32) -> Hashe
             return .None
     .Some(found.code)
 
+# Whether `ty`'s memory layout depends only on the type pool and pointer width
+# (no declared struct/enum/opaque whose fields live outside the pool).
+# Iterative with an explicit worklist: O(nodes in `ty`), no native recursion.
+fn pool_closed_layout(pool: &Pool, root: u32) -> bool:
+    let mut stack: List[u32] = [root]
+    while !stack.is_empty():
+        t := stack.pop().unwrap_or(0)
+        match pool.get(t):
+            .Prim(_) => pass
+            .Never => pass
+            .Fn(_, _, _, _, _, _) => pass
+            .Closure(_, _, _, _, _, _) => pass
+            .Context(_) => pass
+            .TraitValue(_, _, _) => pass
+            .Ref(inner, _, _) =>
+                # A ref to a declared/opaque type might strip to a TraitValue
+                # (fat pointer) if it is a newtype; require a non-declared inner.
+                match pool.get(inner):
+                    .Adt(.Declared(_), _) => return false
+                    .Opaque(_, _, _, _, _) => return false
+                    .Param(_, _) => return false
+                    .Assoc(_, _, _, _) => return false
+                    .Infer(_) => return false
+                    _ => pass
+            .Adt(.Product(_), args) =>
+                for elem in pool.list_items(args):
+                    stack.push(elem)
+            _ => return false
+    true
+
+# The layout of a closed type when the type pool alone determines it, reusing
+# `pkg.emit.layout` as the single source of truth (#3395).
+fn known_mem[C < RowCost](p: &Policy[C], pool: *mut Pool, ty: u32) -> (*Mem)?:
+    if !pool_closed_layout(&*pool, ty):
+        return .None
+    let mut lay = cx_over(pool, new_env(), p.env.usize_bits() == 64)
+    lay.mem(ty)
+
+# Whether `ptr_needs_drop[ty]()` (`holds(ty, COUNTED)` in `pkg.emit.layout`) is
+# statically known at closed `ty`. Iterative over tuples; O(nodes in `ty`).
+fn known_needs_drop[C < RowCost](p: &Policy[C], pool: *mut Pool, root: u32) -> bool?:
+    let mut stack: List[u32] = [root]
+    while !stack.is_empty():
+        t := stack.pop().unwrap_or(0)
+        match pool.get(t):
+            .Prim(prim) =>
+                if prim == STRING:
+                    return .Some(true)
+            .Never => pass
+            .Fn(_, _, _, _, _, _) => return .Some(true)
+            .Closure(_, _, _, _, _, _) => return .Some(true)
+            .TraitValue(_, _, _) => return .Some(true)
+            .Context(_) => return .Some(true)
+            .Ref(_, _, counted) =>
+                if counted:
+                    return .Some(true)
+            .Adt(.Product(_), args) =>
+                for elem in pool.list_items(args):
+                    stack.push(elem)
+            _ =>
+                # `counted_value` is a superset of `COUNTED` (it also marks
+                # local `&T` fields); when it is false, `COUNTED` is false.
+                if !p.env.counted_value(t): pass else: return .None
+    .Some(false)
+
 # An intrinsic that is a constant at concrete types, lowered before branch
-# folding: an integer type's bounds, and whether a type is `Copy`, as
-# collection selects the marker. Its placeholder body never runs.
+# folding: an integer type's bounds, `is_copy`, and layout / drop queries
+# (`size_of`, `align_of`, `needs_drop`) at closed types (#3395). Its
+# placeholder body never runs.
 fn constant_intrinsic[C < RowCost](
     p: &Policy[C],
     pool: *mut Pool,
@@ -205,6 +272,27 @@ fn constant_intrinsic[C < RowCost](
                 return .None
             copies := p.env.select_choice(p.env.copy_trait(), ty, EMPTY_LIST).is_some()
             if copies: 1u64 else: 0
+        "ptr_size_of" =>
+            if pool.list_len(key.args) != 1:
+                return .None
+            ty := pool.list_at(key.args, 0)
+            if p.is_open(pool, ty):
+                return .None
+            u64(known_mem(p, pool, ty)?.size)
+        "ptr_align_of" =>
+            if pool.list_len(key.args) != 1:
+                return .None
+            ty := pool.list_at(key.args, 0)
+            if p.is_open(pool, ty):
+                return .None
+            u64(known_mem(p, pool, ty)?.align)
+        "ptr_needs_drop" =>
+            if pool.list_len(key.args) != 1:
+                return .None
+            ty := pool.list_at(key.args, 0)
+            if p.is_open(pool, ty):
+                return .None
+            if known_needs_drop(p, pool, ty)?: 1u64 else: 0
         _ => return .None
     source := p.env.checked_body(key.def)?
     root := source.body.sub_root.get(0)?
@@ -269,8 +357,16 @@ fn inline_callee[C < RowCost](p: &Policy[C], pool: *mut Pool, def: u32) -> (*Has
         if needs_bracket(&checked.body) || (lends && !returns_new_object(&checked.body)):
             return .None
     fits := match hint:
-        .Default => p.priced(&checked.body, LOCALLY_HOT_THRESHOLD, &p.rows, false)
-        .Auto => p.priced(&checked.body, LOCALLY_HOT_THRESHOLD, &p.rows, false)
+        .Default =>
+            if optimizes() && p.env.const_fold():
+                p.priced_optimistic(&checked.body, LOCALLY_HOT_THRESHOLD, &p.rows)
+            else:
+                p.priced(&checked.body, LOCALLY_HOT_THRESHOLD, &p.rows, false)
+        .Auto =>
+            if optimizes() && p.env.const_fold():
+                p.priced_optimistic(&checked.body, LOCALLY_HOT_THRESHOLD, &p.rows)
+            else:
+                p.priced(&checked.body, LOCALLY_HOT_THRESHOLD, &p.rows, false)
         .Never => false
         _ => copyable(&checked.body)
     if !fits || calls_itself(p, &checked.body, def): .None else: .Some(checked)

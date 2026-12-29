@@ -728,6 +728,19 @@ impl Values:
             return if total_primitive(a) || self.known(i): self.pure_record(b, w) else: 0
         if tag == VECTOR:
             return if self.known(i): self.pure_record(b, w) else: 0
+        if tag == IF:
+            return match self.taken(b, i):
+                .Some(k) =>
+                    at := usize(w) + 1
+                    arm := if k < b.record_len(w): b.extra[at + k] else: NONE
+                    self.pure_word(a) & (if arm == NONE: BOTH else: self.pure_word(arm))
+                .None => 0
+        if tag == MATCH:
+            return match self.chosen(b, i):
+                .Some(arm) =>
+                    head := if b.record_len(w) > 0: self.pure_word(b.extra[usize(w) + 1]) else: 0
+                    self.pure_word(a) & head & self.pure_word(arm)
+                .None => 0
         if tag == AND || tag == OR: self.pure_word(a) & self.pure_word(w) else: 0
 
 # The stored value that reaches copy read `i`, where fields are tracked.

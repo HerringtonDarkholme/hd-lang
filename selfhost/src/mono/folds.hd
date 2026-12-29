@@ -493,7 +493,7 @@ pub fn collapse(b: &Body, usize_bits: u32) -> Body?:
     root := b.sub_root[0]
     if !may_only_make(b, usize(root)):
         return .None
-    found := values(b, &Facts { usize_bits })
+    found := values(b, &Facts { arithmetic: true, usize_bits })
     p := found.pure[usize(root)]
     if p & PURE != 0:
         match found.word(b, root):
@@ -512,7 +512,14 @@ fn may_only_make(b: &Body, root: usize) -> bool:
     at := usize(list) + 1
     for k in at..at + b.record_len(list):
         tag := b.tags[usize(b.extra[k])]
-        if tag != BLOCK && tag != BREAK && tag != SCOPE && !computes(tag):
+        if (
+            tag != BLOCK
+            && tag != BREAK
+            && tag != SCOPE
+            && tag != IF
+            && tag != MATCH
+            && !computes(tag)
+        ):
             return false
     true
 
