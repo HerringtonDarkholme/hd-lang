@@ -2,11 +2,9 @@
 //! holds, and what a REPL session keeps of its inputs.
 
 use super::{
-    Arc, CacheSection, CheckOut, EntryKind, Found, Goal, Hash128, HeldIface, InputEntries,
-    ModuleId, Mutex, NotImplemented, ReplInputs, Run, Stage, UnitId, UnitJob, Writer, lock, rows,
-    selfhost, skims, u32_of, unit_stage,
+    Arc, CheckOut, EntryKind, Found, Goal, Hash128, HeldIface, InputEntries, Mutex, NotImplemented,
+    Reader, Run, Stage, UnitId, UnitJob, Writer, lock, rows, selfhost, skims, u32_of,
 };
-use crate::unit_stage::UnitGoal;
 
 impl Run<'_> {
     /// The answer to a request of a job in the front stage
@@ -33,11 +31,24 @@ impl Run<'_> {
         let answer = match question {
             "project" => return self.project(),
             "flow" | "joint" => return self.part_of(question, key),
+            "parts" => return self.parts_answer(key),
+            "newlines" => {
+                let nl = key
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(|m| self.skim.get(m)?.newlines.as_deref());
+                return nl.map_or_default(|bytes| {
+                    let mut w = Writer::default();
+                    w.u8(1);
+                    w.blob(bytes);
+                    w.bytes
+                });
+            }
             "lines" => {
                 let module = key.parse::<usize>().ok().and_then(|m| self.skim.get(m));
-                return module.map_or_default(|skim| skim.file.code_lines.clone());
+                return module.map_or_default(|skim| skim.code_lines.clone());
             }
-            "binds" => return self.session_binds(key),
+            "binds" => return crate::Session::answer(self.session, "binds", key),
             // The items that a unit's interface declares, and their anchors.
             "anchors" => {
                 return held().map_or_default(|(_, iface)| {
@@ -77,15 +88,31 @@ impl Run<'_> {
             "interface" => {
                 hd_base::work::add(hd_base::work::Counter::StageInterfaces, 1);
                 return held().map_or_default(|(u, iface)| {
+                    let [blob, _, _, private, looped, uses, ..] = &iface.sections[..] else {
+                        return Vec::new();
+                    };
+                    let rows = [&**private, &**looped, &*iface.broken, &**uses];
                     let modules: Vec<&str> = (self.table.units[u.idx()].modules.iter())
                         .map(|m| self.table.modules[m.idx()].path.as_str())
                         .collect();
-                    unit_stage::dependency(iface, &modules)
+                    let names: usize = modules.iter().map(|m| size_of::<u32>() + m.len()).sum();
+                    let rest: usize = rows.iter().map(|rows| rows.len()).sum();
+                    // One allocation: beside them, the lengths of the blob and
+                    // of the names, and the hash.
+                    let mut w = Writer::default();
+                    w.bytes.reserve_exact(blob.len() + rest + names + 24);
+                    w.blob(blob);
+                    for rows in rows {
+                        w.bytes.extend_from_slice(rows);
+                    }
+                    w.len_of(&modules);
+                    for m in modules {
+                        w.str(m);
+                    }
+                    w.hash(iface.deep);
+                    w.bytes
                 });
             }
-            // The rest of a file outside a source root that would be the
-            // module, for an error that says so.
-            "outside" => self.table.outside.get(key).cloned().unwrap_or_default(),
             // For a job of no unit, whose unit may not be there.
             "iface" => u8::from(held().is_some()).to_string(),
             // The units with an implementation that neither its trait nor its
@@ -173,25 +200,20 @@ impl Run<'_> {
         key.finish()
     }
 
-    /// The rows of the import index that a run or the store holds. The front
-    /// stage asks while its own job runs, so this starts no job. The stage
-    /// builds a missing index itself.
+    /// The rows of the import index that a run or the store holds.
     fn held_index(&self) -> Option<&[u8]> {
         self.host.std.held_import_index().or_else(|| {
             self.index_entry
-                .get_or_init(|| self.stored_index())
+                .get_or_init(|| {
+                    let key = self.index_key();
+                    let Some(sections) = self.fetch(EntryKind::Graph, key) else {
+                        self.host.store.abandon(EntryKind::Graph, &key);
+                        return None;
+                    };
+                    sections.into_iter().next()
+                })
                 .as_deref()
         })
-    }
-
-    fn stored_index(&self) -> Option<CacheSection> {
-        let key = self.index_key();
-        let Some(sections) = self.fetch(EntryKind::Graph, key) else {
-            // No other build waits for this one's: each makes its own.
-            self.host.store.abandon(EntryKind::Graph, &key);
-            return None;
-        };
-        sections.into_iter().next()
     }
 
     /// Keeps the index the front stage built, for this run, later ones and
@@ -199,19 +221,6 @@ impl Run<'_> {
     fn keep_index(&self, rows: &[u8]) {
         self.host.std.keep_import_index(rows.into());
         self.put(EntryKind::Graph, self.index_key(), &[rows]);
-    }
-
-    /// Reports what the uses of unit `fi` were found to, `uses`.
-    pub(crate) fn report_uses(&self, fi: usize, uses: &CacheSection) {
-        self.found(Found::Unit, fi, uses, true);
-        let m = self.table.units[fi].modules[0].idx();
-        self.keep_input(m, |e| &mut e.header, || uses.to_vec());
-    }
-
-    pub(crate) fn no_uses(&self, fi: usize) {
-        let path = &self.table.units[fi].path;
-        let e = selfhost::resolve_bug(path, "its use diagnostics do not read");
-        self.stage::<()>(Stage::HeaderCheck, Err(e));
     }
 
     /// The interface of unit `f`, as this run holds it.
@@ -224,7 +233,19 @@ impl Run<'_> {
     /// its init order (one module, so no cycle) and its module's check,
     /// with no task, no key and no store read. Whether it did.
     pub(crate) fn read_kept(&self, fi: usize) -> bool {
-        let Some(kept) = self.kept_unit(fi) else {
+        let [m] = self.table.units[fi].modules.as_slice() else {
+            return false;
+        };
+        let Some(n) = self.repl_number(m.idx()) else {
+            return false;
+        };
+        let kept = match self.goal {
+            Goal::ReplInput { .. } if !self.repl_inputs.builds(n) => {
+                self.session.and_then(|s| s.inputs.get(&n))
+            }
+            _ => None,
+        };
+        let Some(kept) = kept else {
             return false;
         };
         let (Some(iface), Some(uses), Some(check)) =
@@ -241,46 +262,19 @@ impl Run<'_> {
         }
         let _ = self.iface[fi].set(Some(iface.clone()));
         self.found(Found::Unit, fi, uses, true);
-        let m = self.table.units[fi].modules[0].idx();
-        self.hold_entry(m, Arc::clone(check), None);
+        self.hold_entry(m.idx(), Arc::clone(check), None);
         true
     }
 
     /// The number of the REPL input module `m` is, if it is one
     /// ([`Goal::ReplInput`]).
     pub(crate) fn repl_number(&self, m: usize) -> Option<u32> {
-        self.repl_inputs().numbers[m]
+        self.repl_inputs.numbers[m]
     }
 
-    pub(crate) fn repl_inputs(&self) -> &ReplInputs {
-        &self.repl_inputs
-    }
-
-    /// Whether this run builds module `m`. A run of one entry, or a check of
-    /// some files, builds what they reach, and a REPL input's what the input
-    /// does (`cli.repl.uses.other`), so a broken module that it never reaches
-    /// does not stop it. A module of a unit it builds that it does not reach
-    /// is empty for the run, as are its items. Every other run builds them all.
+    /// Whether this run builds module `m`.
     pub(crate) fn builds_module(&self, m: usize) -> bool {
         (self.looping.modules.get()).is_some_and(|modules| modules[m])
-    }
-
-    /// The entries REPL input `m` left in the session, when it is an input
-    /// before the one this run builds ([`Session::inputs`]).
-    fn kept_input(&self, m: usize) -> Option<&InputEntries> {
-        let n = self.repl_number(m)?;
-        match self.goal {
-            Goal::ReplInput { .. } if !self.repl_inputs.builds(n) => self.session?.inputs.get(&n),
-            _ => None,
-        }
-    }
-
-    /// [`Run::kept_input`] for unit `fi`, which an input has to itself.
-    fn kept_unit(&self, fi: usize) -> Option<&InputEntries> {
-        match self.table.units[fi].modules.as_slice() {
-            [m] => self.kept_input(m.idx()),
-            _ => None,
-        }
     }
 
     /// Whether module `m` is an earlier REPL input read from the session
@@ -305,24 +299,39 @@ impl Run<'_> {
     }
 
     /// The scope of each module of the root package (`hd doc` links): the
-    /// module's own declarations and the names its `use`s bind.
+    /// module's own declarations and the names its `use`s bind, in one job.
     pub(crate) fn doc_scopes(&self) -> Vec<(String, Vec<u8>)> {
-        let mut out = Vec::new();
-        for (m, module) in self.table.modules.iter().enumerate() {
-            let parses = self.clean[m].get() != Some(&false);
-            if module.package != 0 || !parses || self.held(module.unit).is_none() {
-                continue;
-            }
-            let fi = module.unit.idx();
-            let mid = [ModuleId::from_raw(u32_of(m))];
-            let tests = self.role(m) == "test";
-            let job = unit_stage::job(UnitGoal::Scope, fi, &mid, tests);
-            let given = self.serving(|instance, serve| instance.resolve(&module.path, job, serve));
-            if let Some([Some(scope), ..]) = self.stage(Stage::ModulePrep, given) {
-                out.push((module.path.clone(), scope));
-            }
+        let modules: Vec<u32> = (self.table.modules.iter().enumerate())
+            .filter(|&(m, module)| {
+                module.package == 0
+                    && self.clean[m].get() != Some(&false)
+                    && self.held(module.unit).is_some()
+            })
+            .map(|(m, _)| u32_of(m))
+            .collect();
+        if modules.is_empty() {
+            return Vec::new();
         }
-        out
+        let mut job = Writer::default();
+        job.bytes.extend_from_slice(b"scopes\n");
+        job.len_of(&modules);
+        for m in modules {
+            job.u32(m);
+        }
+        let given = self.serving(|instance, serve| instance.resolve("scopes", job.bytes, serve));
+        let Some([Some(answer), ..]) = self.stage(Stage::ModulePrep, given) else {
+            return Vec::new();
+        };
+        let mut r = Reader::new(&answer);
+        let out = (0..r.count())
+            .map(|_| (r.str().to_owned(), r.blob().to_vec()))
+            .collect();
+        if r.ok() && r.at_end() {
+            return out;
+        }
+        let bug = NotImplemented::bug(Stage::ModulePrep, "the scopes of the modules do not read");
+        self.stage::<()>(Stage::ModulePrep, Err(bug));
+        Vec::new()
     }
 }
 

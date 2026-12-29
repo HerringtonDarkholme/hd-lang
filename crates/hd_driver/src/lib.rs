@@ -61,7 +61,6 @@ pub mod iface;
 #[cfg(feature = "fixtures")]
 mod layouts;
 mod link;
-mod lints;
 mod modules;
 mod opt;
 mod opt_answers;
@@ -73,7 +72,6 @@ pub mod paths;
 use own::kept::KeptBody;
 mod positions;
 mod recollect;
-mod remote;
 mod report;
 mod rows;
 pub mod sched;
@@ -178,7 +176,6 @@ pub fn compiler() -> String {
         None => COMPILER.to_owned(),
     }
 }
-const ROLE: &str = "lib";
 const LAYOUT: u16 = hd_cache::LAYOUT_VERSION;
 
 /// The caller's clock, for stage times only (never in an output).
@@ -683,12 +680,6 @@ impl Output {
     }
 }
 
-/// A module's file, and what its uses name.
-struct SkimOut {
-    file: skims::TextFacts,
-    names: modules::Named,
-}
-
 /// A module's `check` entry, or its row, as the run holds it.
 struct CheckOut {
     /// The sections of the entry or of the row, which has some of them empty
@@ -704,8 +695,6 @@ struct CheckOut {
 /// The program as `Collect` decoded it.
 struct ProgramTables {
     items: ProgramItems,
-    /// The build ID (`Env::build_id`), made once per build.
-    build_id: OnceLock<u64>,
     bodies: Bodies,
     /// The template of each trait that has one, the first in item order.
     templates: OnceLock<HashMap<DefId, DefId>>,
@@ -1036,7 +1025,6 @@ impl LazyBody {
 struct InitRun {
     module: String,
     start: u32,
-    end: u32,
     insts: std::ops::Range<u32>,
 }
 
@@ -1066,8 +1054,8 @@ impl Drop for Owed<'_> {
 }
 
 struct Run<'a> {
-    /// What the linter found, of a run that asks ([`Packages::lints`]).
-    lints: Option<lints::Lints>,
+    /// Whether the linter runs on the root package's modules ([`Packages::lints`]).
+    lints: bool,
     host: &'a Host<'a>,
     package: String,
     /// Whether the root package is a single-file program
@@ -1124,7 +1112,10 @@ struct Run<'a> {
     /// The records of the skims, which the run writes when it ends.
     skimmed: modules::Skimmed,
     /// One completed skim per module.
-    skim: Vec<SkimOut>,
+    skim: Vec<skims::TextFacts>,
+    /// Per module: the files its `use`s reach, and the modules only its `tests:` block uses.
+    uses: Vec<Vec<usize>>,
+    test_uses: Vec<Vec<ModuleId>>,
     /// Whether each file parses, once known.
     clean: Vec<OnceLock<bool>>,
     /// Per module: the modules it depends on, sorted, itself left out.
@@ -1238,8 +1229,13 @@ struct RunCaches {
     /// did.
     index_job: IndexJob,
     diags: Mutex<DiagBuf>,
+    /// What the linter found, placed in source table order.
+    analysis_diags: Mutex<DiagBuf>,
     /// What the jobs found and no job placed yet.
     unplaced: Mutex<Unplaced>,
+    any_debugs: std::sync::atomic::AtomicBool,
+    any_entries: std::sync::atomic::AtomicBool,
+    any_cases: std::sync::atomic::AtomicBool,
     source_error_reported: OnceLock<()>,
     counters: Mutex<Box<Counters>>,
     tir_text: Mutex<std::collections::BTreeMap<String, String>>,
@@ -1897,8 +1893,9 @@ fn run_setup<'r>(
     let modules::Opened {
         table,
         deps,
+        uses,
+        test_uses,
         skims,
-        named,
         wrong,
         decided,
         skimmed,
@@ -1918,18 +1915,7 @@ fn run_setup<'r>(
         .modules
         .iter()
         .enumerate()
-        .map(|(i, module)| {
-            let mut segments = module.path.split('.');
-            let mut node = paths.intern(
-                PathId::NONE,
-                PathKind::Package,
-                segments.next().unwrap_or(""),
-            );
-            for segment in segments {
-                node = paths.intern(node, PathKind::Module, segment);
-            }
-            (node, ModuleId::from_raw(u32_of(i)))
-        })
+        .map(|(i, module)| (paths.module(&module.path), ModuleId::from_raw(u32_of(i))))
         .collect();
     let rows = rows::Rows::new(host.store, &table);
     // A `Run` holds about 3 KiB inline and its caches about 3 KiB more,
@@ -1938,7 +1924,7 @@ fn run_setup<'r>(
     let caches = hd_base::stack::on_heap(RunCaches::default);
     let run = hd_base::stack::on_heap(|| Run {
         caches,
-        lints: packages.lints.then(|| lints::Lints::new(n)),
+        lints: packages.lints,
         host,
         package: package.to_owned(),
         single_file: packages.single_file,
@@ -1972,11 +1958,9 @@ fn run_setup<'r>(
         skimmed,
         rows,
         source_sets,
-        skim: skims
-            .into_iter()
-            .zip(named)
-            .map(|(file, names)| SkimOut { file, names })
-            .collect(),
+        skim: skims,
+        uses,
+        test_uses,
         clean: (0..n).map(|_| OnceLock::new()).collect(),
         looping: front::graph::Loop {
             keeps: packages.doc_scopes,
@@ -2100,24 +2084,11 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
             (names.path(item), p.case.name.clone())
         })
         .collect();
-    // Each module's uses, and the module above each used one, whose
-    // `pub use` lines decide whether it is visible.
-    let uses = run
-        .skim
-        .iter()
-        .map(|s| {
-            (s.names.library.iter().chain(&s.names.tests))
-                .flat_map(|m| [Some(*m), run.skim[m.idx()].names.above])
-                .flatten()
-                .map(|m| run.table.modules[m.idx()].file.idx())
-                .collect()
-        })
-        .collect();
     let mut output = Output {
         analysis_diags: if diags.has_errors() {
             DiagBuf::default()
         } else {
-            run.lint_findings()
+            std::mem::take(&mut *lock(&run.analysis_diags))
         },
         ungranted,
         case_needs,
@@ -2130,8 +2101,8 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
         reports: Vec::new(),
         files: run.table.files.clone(),
         texts: run.texts.detach(),
-        uses,
-        source_hashes: run.skim.iter().map(|s| Some(s.file.source_hash)).collect(),
+        uses: std::mem::take(&mut run.uses),
+        source_hashes: run.skim.iter().map(|s| Some(s.source_hash)).collect(),
         modules: run.table.modules.iter().map(|m| m.path.clone()).collect(),
         checks: run
             .check
@@ -2144,7 +2115,7 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
             })
             .collect(),
         code_lines: (run.skim.iter())
-            .map(|s| Arc::clone(&s.file.code_line_numbers))
+            .map(|s| Arc::clone(&s.code_line_numbers))
             .collect(),
         profile: run.build_profile,
         printed: std::mem::take(&mut run.decided.framed),
@@ -2153,11 +2124,7 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
         counters,
         ifaces,
         doc_pages: if packages.doc_scopes {
-            (run.table.modules.iter())
-                .filter(|m| m.package == 0 || run.table.packages[usize::from(m.package)] != "std")
-                .filter(|m| run.skim_of(m.id.idx()).names.open)
-                .map(|m| m.path.clone())
-                .collect()
+            std::mem::take(&mut run.decided.doc_pages)
         } else {
             Vec::new()
         },
@@ -2297,19 +2264,6 @@ impl Run<'_> {
                     Some(prefix) => path.starts_with(prefix),
                     None => *p == path,
                 })
-    }
-
-    /// Whether the output renders a body of module `m`. An item's path is its
-    /// module's, with `/` after the package, then `/` and the item.
-    fn renders_module(&self, m: usize) -> bool {
-        if !tir_view::PRINTS || self.host.render_tir.is_empty() {
-            return false;
-        }
-        let dir = format!("{}/", self.table.modules[m].path.replacen('.', "/", 1));
-        self.host.render_tir.iter().any(|p| {
-            let p = p.strip_suffix('*').unwrap_or(p);
-            dir.starts_with(p) || p.starts_with(&dir)
-        })
     }
 
     /// Whether `def` is declared in a std module, whose declarations the
@@ -2610,7 +2564,6 @@ impl Run<'_> {
             .collect();
         let _ = self.program.set(Box::new(ProgramTables {
             items,
-            build_id: OnceLock::new(),
             bodies: Bodies {
                 all: bodies,
                 bad: std::sync::atomic::AtomicBool::new(false),
@@ -2627,13 +2580,7 @@ impl Run<'_> {
 
     /// The path node of module `m`.
     fn module_node(&self, m: usize) -> PathId {
-        let mut segments = self.table.modules[m].path.split('.');
-        let package = segments.next().unwrap_or("");
-        let mut node = self.paths.intern(PathId::NONE, PathKind::Package, package);
-        for segment in segments {
-            node = self.paths.intern(node, PathKind::Module, segment);
-        }
-        node
+        self.paths.module(&self.table.modules[m].path)
     }
 
     /// Whether module `m`'s entry waits until something asks for it. A root module
@@ -3050,30 +2997,6 @@ impl Run<'_> {
             )),
         );
         false
-    }
-
-    /// The `check` role of module `m`: a test run, and `hd check --tests`,
-    /// check the package's modules with their `tests:` blocks, into
-    /// separate entries when a block is present.
-    fn role(&self, m: usize) -> &'static str {
-        if matches!(self.goal, Goal::Tests { .. } | Goal::CheckTests)
-            && self.table.modules[m].package == 0
-        {
-            "test"
-        } else {
-            ROLE
-        }
-    }
-
-    /// The modules whose initialization a test run of module `m` starts from
-    /// too, those that its `tests:` block uses (`module.init.tests`).
-    fn tests_use(&self, m: usize) -> Vec<usize> {
-        if !matches!(self.goal, Goal::Tests { .. }) || self.role(m) != "test" {
-            return Vec::new();
-        }
-        (self.skim_of(m).names.tests.iter())
-            .map(|t| t.idx())
-            .collect()
     }
 
     /// The body that runs each of a cycle's `runs`: its module's whole init

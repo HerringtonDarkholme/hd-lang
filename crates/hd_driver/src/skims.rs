@@ -23,12 +23,10 @@ pub(crate) struct TextFacts {
     /// what a frame's line in a `check` entry is relative to, so positions read
     /// no text.
     pub code_line_numbers: Arc<[u8]>,
-    /// Whether it may declare a host trait.
-    pub host_marker: bool,
     /// Whether it has a `pub` entry point.
     pub public_main: bool,
-    /// The offset of each newline, in a text that may register a test case.
-    pub newlines: Option<Vec<u32>>,
+    /// The little-endian `u32` newline offsets of a text that may register a test case.
+    pub newlines: Option<Vec<u8>>,
 }
 
 /// Those of an empty file.
@@ -38,7 +36,6 @@ impl Default for TextFacts {
             source_hash: Hash128(0),
             code_lines: vec![0; 8],
             code_line_numbers: [0; 4].into(),
-            host_marker: false,
             public_main: false,
             newlines: None,
         }
@@ -73,9 +70,11 @@ impl TextFacts {
             source_hash: Reader::new(hash).hash(),
             code_lines,
             code_line_numbers,
-            host_marker: flags & 1 != 0,
-            public_main: flags & 2 != 0,
-            newlines: (flags & 4 != 0).then(|| (0..r.count()).map(|_| r.u32()).collect()),
+            public_main: flags & 1 != 0,
+            newlines: (flags & 2 != 0).then(|| {
+                let count = r.u32() as usize;
+                r.take(4 * count).to_vec()
+            }),
         };
         (r.ok() && r.at_end()).then_some(facts)
     }

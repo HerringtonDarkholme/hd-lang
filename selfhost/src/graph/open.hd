@@ -358,10 +358,6 @@ fn places(w: &mut Writer, of: &List[usize]) -> void:
     for k in of:
         w.len(*k)
 
-# A module that may be missing.
-fn maybe(w: &mut Writer, m: usize?) -> void:
-    w.u32(m.map_or(0xFFFF_FFFF, fn(m): u32(m)))
-
 impl Opened:
     # What is wrong with the modules, their graph and that of the packages.
     fn wrong(&self) -> List[Diag]:
@@ -402,11 +398,17 @@ impl Opened:
             module := &t.modules[m]
             w.str(module.shown)
             w.str(module.path)
-            w.u8(module.role.number())
-            flag(w, linked.paged)
             w.len(linked.unit)
-            maybe(w, linked.above)
-            for modules in [&linked.library, &linked.test_uses, &linked.deps]:
+            let mut uses: List[usize] = []
+            for k in &linked.library:
+                uses.push(*k)
+                for above in self.linked[*k].above:
+                    uses.push(above)
+            for k in &linked.test_uses:
+                uses.push(*k)
+                for above in self.linked[*k].above:
+                    uses.push(above)
+            for modules in [&uses, &linked.test_uses, &linked.deps]:
                 places(w, modules)
             w.str(framed(self.known.printed[m]))
             self.skims.skim(m).write(w)
@@ -415,10 +417,6 @@ impl Opened:
             w.str(unit.path)
             w.len(unit.package)
         write_rows(&self.wrong(), w)
-        w.len(t.outside.len())
-        for (module, file) in &t.outside:
-            w.str(module)
-            w.str(file)
         shown := shown_roots(t)
         w.len(shown.len())
         for s in &shown:
@@ -427,6 +425,19 @@ impl Opened:
             flag(w, s.key.is_some())
             for key in s.key:
                 w.str(key)
+        doc_pages := [for (m, linked) in self.linked.iter().enumerate() if (
+            t.modules[m].package == 0
+            || t.packages[t.modules[m].package].name != "std"
+        ) && linked.paged => t.modules[m].path]
+        w.len(doc_pages.len())
+        for page in &doc_pages:
+            w.str(*page)
+        let any_host_marker = false
+        for (m, module) in t.modules.iter().enumerate():
+            if self.skims.skim(m).host && t.packages[module.package].identity != "std":
+                any_host_marker = true
+                break
+        flag(w, any_host_marker)
         keys := &self.known.keys
         w.hash(keys.package)
         w.hash(keys.dependencies)

@@ -11,11 +11,15 @@ pub(crate) fn decode_runs(b: &[u8]) -> Option<Vec<Vec<InitRun>>> {
     let cycles = (0..r.count())
         .map(|_| {
             (0..r.count())
-                .map(|_| InitRun {
-                    module: r.str().to_owned(),
-                    start: r.u32(),
-                    end: r.u32(),
-                    insts: r.u32()..r.u32(),
+                .map(|_| {
+                    let module = r.str().to_owned();
+                    let start = r.u32();
+                    let _end = r.u32();
+                    InitRun {
+                        module,
+                        start,
+                        insts: r.u32()..r.u32(),
+                    }
                 })
                 .collect()
         })

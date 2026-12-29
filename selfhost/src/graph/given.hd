@@ -101,6 +101,8 @@ pub struct Given:
     pub hosts: Hash128?
     ## What the program that the run links is known by, beside its modules.
     pub building: Building
+    ## The build ID every remote frame carries (`module.remote.handle-call.build`).
+    pub build_id: u64 = 0
     pub packages: List[Package]
     pub modules: List[Module]
     pub units: List[Unit]
