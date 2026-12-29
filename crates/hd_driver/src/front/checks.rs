@@ -5,11 +5,12 @@ use hd_base::work::{Counter, add};
 use hd_base::{FileId, Span};
 
 use super::{
-    Arc, CheckInput, CheckOut, CheckOutput, EntryKind, Found, Goal, Hash128, ModuleId,
+    Arc, CacheSection, CheckOut, CheckOutput, EntryKind, Found, Goal, Hash128, ModuleId,
     NotImplemented, OwnerMap, Plans, Reader, Run, Stage, UnitJob, Writer, is, join_sections, lock,
     u32_of, unit_stage,
 };
 use crate::Owed;
+use crate::rows::sections_in;
 use crate::unit_stage::UnitGoal;
 
 /// The kinds of the entries that a job names.
@@ -23,6 +24,11 @@ fn kind_of(name: &str) -> Option<EntryKind> {
     ]
     .into_iter()
     .find(|kind| kind.as_str() == name)
+}
+
+/// The sections of a `check` entry ([`join_sections`]), in its allocation.
+fn entry_sections(entry: &Arc<[u8]>) -> Option<Vec<CacheSection>> {
+    sections_in(entry, size_of::<u32>()..entry.len())
 }
 
 impl Run<'_> {
@@ -56,7 +62,9 @@ impl Run<'_> {
                 if sections.is_empty() {
                     return Some(vec![0]);
                 }
-                return Some(self.read_check(m, &sections, CheckInput::Fetched));
+                let row = self.record_row(m, &sections).map(|(len, _)| len);
+                // One allocation for the module, without the store's.
+                return Some(self.hold_entry(m, join_sections(&sections).into(), row));
             }
             ["held", m, key] => {
                 let key = (key != "-").then(|| hash(key));
@@ -144,7 +152,7 @@ impl Run<'_> {
         };
         self.key_of(m, key);
         let _ = self.clean[m].set(true);
-        self.read_check(m, &sections, CheckInput::Row)
+        self.hold_check(m, sections, None, None)
     }
 
     /// Takes what a check gave of module `m`, `given` (`Given.written` of
@@ -152,6 +160,7 @@ impl Run<'_> {
     fn keep_check(&self, m: usize, key: Option<Hash128>, given: &[u8]) -> Vec<u8> {
         let mut r = Reader::new(given);
         let sections: Vec<&[u8]> = (0..r.count()).map(|_| r.blob()).collect();
+        let entry = &given[..r.pos()];
         add(Counter::StageBodies, u64::from(r.u32()));
         let whole = (r.u8() != 0).then(|| (r.blob(), r.blob()));
         if self.renders_module(m) {
@@ -163,12 +172,20 @@ impl Run<'_> {
         lock(&self.counters)
             .modules_checked
             .push(self.table.modules[m].path.clone());
-        let input = if key.is_some() {
-            CheckInput::Fresh
-        } else {
-            CheckInput::Full
-        };
-        self.read_check(m, &sections, input)
+        let entry: Arc<[u8]> = entry.into();
+        // Like rustc's should_codegen, gate the work on the requested output.
+        // Fresh bodies recorded closure origins during checking, so a row is
+        // enough unless the run gives positions. A fetched entry still supplies
+        // those locations to other modules' diagnostics.
+        let row = (key.is_some())
+            .then(|| self.record_row(m, &entry_sections(&entry).unwrap_or_default()))
+            .flatten();
+        match row {
+            Some((len, kept)) if self.check_output != CheckOutput::DiagnosticsAndPositions => {
+                self.hold_check(m, kept, None, Some(len))
+            }
+            row => self.hold_entry(m, entry, row.map(|(len, _)| len)),
+        }
     }
 
     /// Which unit declares what: every module's path node.
@@ -198,69 +215,45 @@ impl Run<'_> {
         (self.stage(Stage::Body, given)).map_or_default(|plans| plans.into_iter().collect())
     }
 
-    /// Reads diagnostics and the meta section; the rest waits for `Collect`.
-    /// What the loop needs of it: what the check found, and the length of the
-    /// row that the run holds of it now, if it made one (`write_held` of
-    /// `selfhost/src/check/job.hd`), and the hash of what a link reads of it. Nothing when it does not read.
-    pub(crate) fn read_check(
+    /// Holds module `m`'s `entry`, and the row of length `row` that the run made
+    /// of it ([`Self::hold_check`]).
+    pub(crate) fn hold_entry(&self, m: usize, entry: Arc<[u8]>, row: Option<usize>) -> Vec<u8> {
+        self.keep_input(m, |e| &mut e.check, || Arc::clone(&entry));
+        let sections = entry_sections(&entry).unwrap_or_default();
+        self.hold_check(m, sections, Some(entry), row)
+    }
+
+    /// Holds what the check of module `m` gave, and reads its diagnostics and
+    /// its meta section. What the loop needs of it: what the check found, the
+    /// length of the `row` that the run holds of it now, if it made one
+    /// (`write_held` of `selfhost/src/check/job.hd`), and the hash of what a
+    /// link reads of it. Nothing when it does not read.
+    fn hold_check(
         &self,
         m: usize,
-        sections: &[impl AsRef<[u8]>],
-        input: CheckInput,
+        sections: Vec<CacheSection>,
+        entry: Option<Arc<[u8]>>,
+        row: Option<usize>,
     ) -> Vec<u8> {
-        self.keep_input(
-            m,
-            |e| &mut e.check,
-            || {
-                sections
-                    .iter()
-                    .map(|section| section.as_ref().to_vec())
-                    .collect()
-            },
-        );
-        let (Some(d), Some(meta)) = (sections.first(), sections.get(1)) else {
+        let [diags, meta, ..] = &sections[..] else {
             return Vec::new();
         };
-        let mut meta_reader = Reader::new(meta.as_ref());
-        let content = meta_reader.hash();
-        let mut found = meta_reader.u8();
-        self.found(Found::Check, m, d.as_ref(), found & is::ERRORS != 0);
+        let mut meta = Reader::new(meta);
+        let content = meta.hash();
+        let mut found = meta.u8();
+        self.found(Found::Check, m, diags, found & is::ERRORS != 0);
         // A module that does not parse has its parse errors besides.
         if self.clean[m].get() == Some(&false) {
             found |= is::ERRORS;
         }
-        let starts = sections.get(4).map_or(&[][..], AsRef::as_ref);
-        let _ = self.starts[m].set(starts.into());
-        let dbg = sections.get(6).map_or(&[][..], AsRef::as_ref);
-        if Reader::new(dbg).count() > 0 {
+        let _ = self.check[m].set(Some(CheckOut {
+            entry,
+            sections,
+            found,
+        }));
+        if Reader::new(self.check_part(m, CheckOut::DEBUGS)).count() > 0 {
             self.files.found(m);
         }
-        let _ = self.dbg_refs[m].set(dbg.into());
-        if let Some(b) = sections.get(10) {
-            let _ = self.input_bindings[m].set(b.as_ref().to_vec());
-        }
-        // Like rustc's should_codegen, gate the work on the requested output.
-        // Fresh bodies recorded closure origins during checking. A fetched
-        // entry still supplies those locations to other modules' diagnostics.
-        // Cost: skip joining and retaining all section bytes for a fresh row.
-        let (retain, row) = match input {
-            CheckInput::Row => (false, None),
-            CheckInput::Full => (true, None),
-            CheckInput::Fresh | CheckInput::Fetched => {
-                let row = self.record_row(m, sections);
-                let retain = row.is_none()
-                    || matches!(input, CheckInput::Fetched)
-                    || self.check_output == CheckOutput::DiagnosticsAndPositions;
-                (retain, row)
-            }
-        };
-        let _ = self.check[m].set(Some(CheckOut {
-            entry: retain.then(|| Arc::from(join_sections(sections))),
-            flow: sections.get(5).map_or(&[][..], AsRef::as_ref).into(),
-            c_tables: sections.get(9).map_or(&[][..], AsRef::as_ref).into(),
-            found,
-            joint: sections.get(8).map_or(&[][..], AsRef::as_ref).into(),
-        }));
         let mut held = Writer::default();
         held.u8(found);
         held.u8(u8::from(row.is_some()));
@@ -271,9 +264,15 @@ impl Run<'_> {
 
     /// Holds module `m`'s row of its stored entry's `sections` in a check run,
     /// which collects no program: a module whose key matches a row needs no
-    /// entry. The length of the row.
-    fn record_row(&self, m: usize, sections: &[impl AsRef<[u8]>]) -> Option<usize> {
-        (self.analyze()).then(|| self.rows.make_check(m, sections))
+    /// entry. The length of the row, and its sections.
+    fn record_row(
+        &self,
+        m: usize,
+        sections: &[CacheSection],
+    ) -> Option<(usize, Vec<CacheSection>)> {
+        (self.analyze())
+            .then(|| self.rows.make_check(m, sections))
+            .flatten()
     }
 
     #[inline(never)]

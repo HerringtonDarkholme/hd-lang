@@ -4,6 +4,7 @@
 //! `selfhost/src/check/leaves.hd`).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use crate::tir::u32_of;
 use hd_base::HashSet;
@@ -109,7 +110,7 @@ pub(crate) struct InputEntries {
     pub(crate) iface: Option<HeldIface>,
     /// What its uses report.
     pub(crate) header: Option<Vec<u8>>,
-    pub(crate) check: Option<Vec<Vec<u8>>>,
+    pub(crate) check: Option<Arc<[u8]>>,
 }
 
 impl Session {

@@ -697,30 +697,16 @@ struct SkimOut {
     names: modules::Named,
 }
 
-/// Only a fetched or freshly stored entry can populate a check row.
-#[derive(Clone, Copy)]
-enum CheckInput {
-    Row,
-    Full,
-    Fetched,
-    Fresh,
-}
-
-/// A module's `check` entry, as far as the run needs it at once.
+/// A module's `check` entry, or its row, as the run holds it.
 struct CheckOut {
-    /// Absent when a compact row suffices for every remaining reader.
+    /// The entry ([`split_sections`]). Absent when a row suffices for every
+    /// remaining reader.
     entry: Option<Arc<[u8]>>,
-    /// The entry's section 5: the module's flow, by which a job orders the
-    /// statements of a module cycle and judges the crossing closures, and
-    /// what [`BodyFacts`] reads.
-    flow: Box<[u8]>,
+    /// The sections of the entry or of the row, which has some of them empty
+    /// (`selfhost/src/check/kept.hd`).
+    sections: Vec<CacheSection>,
     /// What the run asks of it at once, in bits ([`is`]).
     found: u8,
-    /// Its part of its unit's checks (the entry's section 8), which a job
-    /// reads.
-    joint: Box<[u8]>,
-    /// The C tables of its host traits (the entry's section 9, [`c_tables`]).
-    c_tables: Box<[u8]>,
 }
 
 /// The program as `Collect` decoded it.
@@ -1215,13 +1201,8 @@ struct Run<'a> {
     /// ([`Self::tuple_plan`]), made when a proof first goes through one.
     template_plans: Vec<OnceLock<Plans>>,
     check: Vec<OnceLock<Option<CheckOut>>>,
-    /// Per module: its test cases and other entry points, section 4 of its
-    /// `check` entry (`entries.rs`).
-    starts: Vec<OnceLock<Box<[u8]>>>,
     /// The test plan, its cases numbered as those of one program.
     plan: OnceLock<Vec<entries::Planned>>,
-    /// Each module's references to `dbg` (`module.dbg.release`).
-    dbg_refs: Vec<OnceLock<Box<[u8]>>>,
     /// Per unit: `InitOrder`'s runs, one list per module cycle of the
     /// unit whose statements sit in several modules.
     init_runs: Vec<OnceLock<Vec<Vec<InitRun>>>>,
@@ -1248,9 +1229,6 @@ struct Run<'a> {
     /// Per module, for a run with a query: what its check gave an editor
     /// ([`Run::asked_of`]), which only the front stage reads.
     told: Vec<OnceLock<Vec<u8>>>,
-    /// Per REPL input: its input interface's top-level bindings, read from
-    /// its `check` entry (`cli.repl.declarations.bindings`).
-    input_bindings: Vec<OnceLock<Vec<u8>>>,
     /// Per module: what its flow tells of its bodies, read once
     /// ([`Run::body_facts`]).
     body_facts: Vec<OnceLock<BodyFacts>>,
@@ -2137,9 +2115,7 @@ fn run_setup<'r>(
         unsupported: Mutex::default(),
         template_plans: (0..n).map(|_| OnceLock::new()).collect(),
         check: (0..n).map(|_| OnceLock::new()).collect(),
-        starts: (0..n).map(|_| OnceLock::new()).collect(),
         plan: OnceLock::new(),
-        dbg_refs: (0..n).map(|_| OnceLock::new()).collect(),
         init_runs: (0..nf).map(|_| OnceLock::new()).collect(),
         // A mapped, session, or TIR-rendering build is one program.
         test_chunks: packages.test_chunks.filter(|_| {
@@ -2172,7 +2148,6 @@ fn run_setup<'r>(
             Some(_) => (0..n).map(|_| OnceLock::new()).collect(),
             None => Vec::new(),
         },
-        input_bindings: (0..n).map(|_| OnceLock::new()).collect(),
         body_facts: (0..n).map(|_| OnceLock::new()).collect(),
         own_text: Mutex::new(std::collections::BTreeMap::new()),
         #[cfg(feature = "testing")]
@@ -2630,10 +2605,11 @@ impl Run<'_> {
     /// What the checker tells of module `m`'s bodies; none when it has
     /// errors.
     fn body_facts(&self, m: usize) -> Option<&BodyFacts> {
-        Some(self.body_facts.get(m)?.get_or_init(|| {
-            let flow = (self.check[m].get()).and_then(|c| c.as_ref().map(|c| &*c.flow));
-            BodyFacts::read(flow.unwrap_or_default(), &self.paths)
-        }))
+        Some(
+            self.body_facts
+                .get(m)?
+                .get_or_init(|| BodyFacts::read(self.check_part(m, CheckOut::FLOW), &self.paths)),
+        )
     }
 
     fn lookup(&self, kind: EntryKind, key: Hash128) -> Option<Vec<CacheSection>> {

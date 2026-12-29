@@ -2,7 +2,7 @@
 //! holds, and what a REPL session keeps of its inputs.
 
 use super::{
-    Arc, CacheSection, CheckInput, EntryKind, Found, Goal, Hash128, HeldIface, InputEntries, Items,
+    Arc, CacheSection, CheckOut, EntryKind, Found, Goal, Hash128, HeldIface, InputEntries, Items,
     ModuleId, Mutex, NotImplemented, ReplInputs, Run, Stage, UnitId, UnitJob, Writer, lock, rows,
     selfhost, skims, u32_of, unit_stage,
 };
@@ -100,9 +100,7 @@ impl Run<'_> {
                 return self
                     .table
                     .module(key)
-                    .and_then(|m| self.input_bindings[m.idx()].get())
-                    .cloned()
-                    .unwrap_or_default();
+                    .map_or_default(|m| self.check_part(m.idx(), CheckOut::BINDINGS).to_vec());
             }
             _ => String::new(),
         };
@@ -259,7 +257,7 @@ impl Run<'_> {
             return false;
         };
         let (Some(iface), Some(uses), Some(check)) =
-            (&kept.iface, &kept.header, kept.check.as_deref())
+            (&kept.iface, &kept.header, kept.check.as_ref())
         else {
             return false;
         };
@@ -277,7 +275,7 @@ impl Run<'_> {
         }));
         self.found(Found::Unit, fi, uses, true);
         let m = self.table.units[fi].modules[0].idx();
-        self.read_check(m, check, CheckInput::Full);
+        self.hold_entry(m, Arc::clone(check), None);
         true
     }
 

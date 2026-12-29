@@ -9,7 +9,7 @@ use hd_base::wire::{Reader, Writer};
 use hd_base::{NotImplemented, Stage, StageResult};
 
 use crate::diagnostics::{Diag, decode};
-use crate::{Goal, Run, TestCase, u32_of};
+use crate::{CheckOut, Goal, Run, TestCase, u32_of};
 
 /// The file of a test case, and how a manifest names a capability that it
 /// needs.
@@ -37,10 +37,9 @@ fn text(w: &mut Writer, text: Option<&str>) {
 impl Run<'_> {
     /// The modules with an entry point that `of` takes, each with its section.
     fn with_entries(&self, of: impl Fn(usize) -> bool) -> Vec<(usize, &[u8])> {
-        let sections = self.starts.iter().enumerate();
-        sections
-            .filter_map(|(m, section)| {
-                let section = &**section.get()?;
+        (0..self.check.len())
+            .filter_map(|m| {
+                let section = self.check_part(m, CheckOut::STARTS);
                 // Two counts of zero are a module without one.
                 let some = section.iter().any(|byte| *byte != 0);
                 (some && self.table.modules[m].package == 0 && of(m)).then_some((m, section))

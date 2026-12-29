@@ -15,6 +15,15 @@ pub(crate) mod is {
 }
 
 impl CheckOut {
+    /// What orders the statements of a module cycle and judges the crossing
+    /// closures, and what [`crate::BodyFacts`] reads.
+    pub(crate) const FLOW: usize = 5;
+    pub(crate) const STARTS: usize = 4;
+    pub(crate) const DEBUGS: usize = 6;
+    pub(crate) const JOINT: usize = 8;
+    pub(crate) const C_TABLES: usize = 9;
+    pub(crate) const BINDINGS: usize = 10;
+
     pub(crate) fn has_errors(&self) -> bool {
         self.found & is::ERRORS != 0
     }
@@ -30,18 +39,21 @@ impl Run<'_> {
     /// The answer to `flow M` or `joint M`: the sections 5 and 8 of the entry
     /// of the module at the place `m`.
     pub(super) fn part_of(&self, question: &str, m: &str) -> Vec<u8> {
-        let checked = m
-            .parse()
-            .ok()
-            .and_then(|m: usize| self.check.get(m)?.get()?.as_ref());
-        checked.map_or_default(|c| {
-            if question == "flow" {
-                &c.flow
-            } else {
-                &c.joint
-            }
-            .to_vec()
-        })
+        let section = if question == "flow" {
+            CheckOut::FLOW
+        } else {
+            CheckOut::JOINT
+        };
+        (m.parse()).map_or_default(|m| self.check_part(m, section).to_vec())
+    }
+
+    /// The section `number` of what the run has of module `m`'s check; empty
+    /// when it has none.
+    pub(crate) fn check_part(&self, m: usize, number: usize) -> &[u8] {
+        let checked = self.check.get(m).and_then(|check| check.get()?.as_ref());
+        checked
+            .and_then(|c| c.sections.get(number))
+            .map_or(&[], |s| s)
     }
 
     /// Counts a part of the package's record that this run computed instead of
