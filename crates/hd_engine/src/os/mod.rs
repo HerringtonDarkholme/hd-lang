@@ -12,6 +12,11 @@ mod linux;
 #[cfg(target_os = "linux")]
 pub use linux::*;
 
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(target_os = "macos")]
+pub use macos::*;
+
 /// Memory protection modes for [`Map::protect`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Protect {
@@ -32,12 +37,12 @@ pub(crate) fn fault(address: usize, heap: usize, activation: &Activation) -> u64
     Trap::MemoryOutOfBounds as u64
 }
 
-/// Address of C's `memmove`, called by compiled code on its own stack.
+/// Address of the bulk memory copy helper called by compiled code.
 pub fn copy_fn() -> u64 {
-    libc::memmove as *const () as u64
+    crate::arch::copy_fn()
 }
 
-/// Address of C's `memset`, called by compiled code on its own stack.
+/// Address of the bulk memory fill helper called by compiled code.
 pub fn fill_fn() -> u64 {
-    libc::memset as *const () as u64
+    crate::arch::fill_fn()
 }

@@ -177,6 +177,8 @@ impl Core {
                 trap: 0,
                 pc: 0,
                 stack: 0,
+                fp: 0,
+                lr: 0,
                 host_stack_base: 0,
                 host_stack_limit: 0,
             }),

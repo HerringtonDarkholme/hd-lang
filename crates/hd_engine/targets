@@ -9,3 +9,4 @@
 # tables in `crates/hd_engine/Cargo.toml`, `crates/hd_run_native/Cargo.toml`,
 # and `crates/hd_command/Cargo.toml`.
 x86_64-linux
+aarch64-macos

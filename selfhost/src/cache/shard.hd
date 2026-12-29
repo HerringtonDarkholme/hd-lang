@@ -19,6 +19,7 @@ use pkg.cache.files.{
     replace_file,
     unique,
     write_at,
+    write_now,
 }
 use pkg.cache.format.{
     Change,
@@ -673,7 +674,7 @@ impl Shard:
             self.total = base.map(fn(t): plus(t, delta))
             write_at!(self.file, 0, self.header().encode())?
             file := open_to_write!("${self.directory}/${segment_name(segment.id)}", .New)?
-            let written: Done = file.write!(bytes).map_err(fn(e): CacheError.Io(e))
+            written := write_now!(file, bytes)
             file.dispose!()
             written?
             segments.push(segment)

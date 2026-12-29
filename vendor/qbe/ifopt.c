@@ -37,7 +37,8 @@ okjoin(Blk *b)
 
 	n = 0;
 	for (p=b->phi; p; p=p->link) {
-		if (KBASE(p->cls) != 0 && !T.canfsel)
+		/* no target chooses between vectors in one instruction */
+		if (p->cls == Kv || (KBASE(p->cls) != 0 && !T.canfsel))
 			return -1;
 		n++;
 	}

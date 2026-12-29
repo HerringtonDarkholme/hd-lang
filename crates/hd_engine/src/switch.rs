@@ -28,10 +28,13 @@ pub struct Activation {
     /// The addresses of the stack that code runs on, guard included.
     pub low: usize,
     pub high: usize,
-    /// Where a trap was: its code, instruction pointer, and stack pointer.
+    /// Where a trap was: its code, instruction pointer, stack pointer, and
+    /// architecture-specific unwind registers (`x29`/`x30` on ARM64).
     pub trap: u64,
     pub pc: usize,
     pub stack: usize,
+    pub fp: usize,
+    pub lr: usize,
     /// Saved host stack limits (used on Windows TIB; zero elsewhere).
     pub host_stack_base: usize,
     pub host_stack_limit: usize,
