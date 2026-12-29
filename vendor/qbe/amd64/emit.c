@@ -1093,13 +1093,74 @@ countclob(E *e, int *rclob, int nclr)
 		e->nclob += (e->fn->reg & BIT(*r)) != 0;
 }
 
+/* undoes the prologue; the return address is on top of the stack then */
+static void
+emitepilogue(E *e, int *rclob, int nclr)
+{
+	Fn *fn;
+	Ins i;
+	int *r;
+
+	fn = e->fn;
+	if (fn->dynalloc) {
+		i = (Ins){.cls = Kl, .arg = {
+			tmpcon(e->fsz + e->nclob * 8, e)}};
+		emitf("movq %%rbp, %%rsp\n\tsubq %L0, %%rsp", &i, e);
+	}
+	if (e->fsz && fn->nofp && !fn->leaf)
+		emitunframe(e);
+	for (r=&rclob[nclr]; r>rclob;)
+		if (fn->reg & BIT(*--r)) {
+			i = (Ins){.cls = Kl, .arg = {TMP(*r)}};
+			emitf("popq %L0", &i, e);
+		}
+	if (e->fsz && !(fn->nofp && !fn->leaf))
+		emitunframe(e);
+	if (e->fp == RBP)
+		/* leave is slower */
+		emits("popq %%rbp", e);
+}
+
+/* the jump of a Jtail, for its call i; %r11 holds no argument, and the
+ * epilogue may restore the register that the callee's address is in */
+static void
+emittail(Ins *i, int framed, E *e, int *rclob, int nclr)
+{
+	Ins to;
+	Con *con;
+
+	if (rtype(i->arg[0]) == RCon) {
+		if (framed)
+			emitepilogue(e, rclob, nclr);
+		con = &e->fn->con[i->arg[0].val];
+		if (objmode) {
+			amd64_encsym(0xe9, con);
+			return;
+		}
+		fprintf(e->f, "\tjmp ");
+		emitcon(con, e);
+		fprintf(e->f, "\n");
+		return;
+	}
+	if (framed) {
+		to = (Ins){.op = Ocopy, .cls = Kl, .to = TMP(R11),
+			.arg = {i->arg[0]}};
+		if (i->arg[0].val != R11)
+			emitf("movq %L0, %L=", &to, e);
+		emitepilogue(e, rclob, nclr);
+		to.arg[0] = TMP(R11);
+	} else
+		to = *i;
+	emitf("jmpq *%L0", &to, e);
+}
+
 static void
 emitblks(E *e, int *rclob, int nclr)
 {
 	Blk *b, *s, *next;
-	Ins *i, itmp;
+	Ins *i, *tail, itmp;
 	Fn *fn;
-	int *r, c, n, lbl, live, framed, apart;
+	int c, n, lbl, live, framed, apart;
 	uint p;
 
 	fn = e->fn;
@@ -1158,7 +1219,8 @@ emitblks(E *e, int *rclob, int nclr)
 			else if (amd64_op[i->op].zflag || i->op == Ocall)
 				live = 0;
 		}
-		for (i=b->ins; i!=&b->ins[b->nins]; i++)
+		tail = b->jmp.type == Jtail ? lastcall(b) : 0;
+		for (i=b->ins; i!=&b->ins[b->nins] && i!=tail; i++)
 			emitins(*i, e);
 		lbl = 1;
 		switch (b->jmp.type) {
@@ -1170,25 +1232,12 @@ emitblks(E *e, int *rclob, int nclr)
 				emits("ret", e);
 				break;
 			}
-			if (fn->dynalloc) {
-				itmp = (Ins){.cls = Kl, .arg = {
-					tmpcon(e->fsz + e->nclob * 8, e)}};
-				emitf("movq %%rbp, %%rsp\n\tsubq %L0, %%rsp",
-					&itmp, e);
-			}
-			if (e->fsz && fn->nofp && !fn->leaf)
-				emitunframe(e);
-			for (r=&rclob[nclr]; r>rclob;)
-				if (fn->reg & BIT(*--r)) {
-					itmp = (Ins){.cls = Kl, .arg = {TMP(*r)}};
-					emitf("popq %L0", &itmp, e);
-				}
-			if (e->fsz && !(fn->nofp && !fn->leaf))
-				emitunframe(e);
-			if (e->fp == RBP)
-				/* leave is slower */
-				emits("popq %%rbp", e);
+			emitepilogue(e, rclob, nclr);
 			emits("ret", e);
+			break;
+		case Jtail:
+			emittail(tail, !(fn->late && b->frame == FrNone),
+				e, rclob, nclr);
 			break;
 		case Jjmp:
 		Jump:

@@ -1056,6 +1056,9 @@ arm64_compute_gpr_out(Fn *fn)
 						live |= arm64_retregs(fn->retarg, 0) & all_reg;
 				} else
 					live |= BIT(R0) | BIT(R1) | BIT(V0) | BIT(V1) | BIT(V2) | BIT(V3);
+			} else if (b->jmp.type == Jtail) {
+				/* its call comes first */
+				live = call_pres;
 			} else if (b->jmp.type == Jhlt) {
 				live = 0;
 			} else if (b->jmp.type == Jjtbl) {
@@ -1931,6 +1934,8 @@ Body:
 					}
 				}
 			}
+			if (b->jmp.type == Jtail && i == lastcall(b))
+				break;
 			uint32_t next_w32 = arm64_w32_mask(i, w32_mask);
 			Ins tmp = *i;
 			emitins(&tmp, e);
@@ -1958,6 +1963,19 @@ Body:
 			}
 			epilogue(e);
 			fprintf(e->f, "\tret\n");
+			break;
+		case Jtail:
+			i = lastcall(b);
+			if (rtype(i->arg[0]) != RCon)
+				fprintf(e->f, "\tmov\tx17, %s\n",
+					rname(i->arg[0].val, Kl));
+			epilogue(e);
+			if (rtype(i->arg[0]) == RCon) {
+				char *l = str(fn->con[i->arg[0].val].sym.id);
+				fprintf(e->f, "\tb\t%s%s\n",
+					l[0] == '"' ? "" : T.assym, l);
+			} else
+				fprintf(e->f, "\tbr\tx17\n");
 			break;
 		case Jjmp: {
 			Blk *ht = !far ? qbe_threaded_jtbl_target(b, fn) : 0;

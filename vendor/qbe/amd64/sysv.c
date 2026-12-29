@@ -412,6 +412,50 @@ selcall(Fn *fn, Ins *i0, Ins *i1, Ins *ie, RAlloc **rap)
 		emit(Osalloc, Kl, r, getcon(stk, fn), R);
 }
 
+/* Lets the call i1 leave b as a jump, if its arguments on the stack have room
+ * where fn's own are.  Those are in temporaries since the start. */
+static int
+seltail(Fn *fn, Blk *b, Ins *i0, Ins *i1)
+{
+	Ins *i;
+	AClass *ac, *a;
+	Ref env;
+	int ca, ni, ns, s;
+
+	env = R;
+	ac = alloc((i1-i0) * sizeof ac[0]);
+	ca = argsclass(i0, i1, ac, Oarg, 0, &env);
+	if (ca >> 12)
+		return 0;
+	for (i=i0, a=ac, s=4; i<i1; i++, a++)
+		if (i->op != Oarg)
+			return 0;
+		else if (a->inmem) {
+			if (a->align == 4)
+				s = (s+3) & -4;
+			s += a->size / 4;
+		}
+	if (4 * (s - 4) > fn->inargs)
+		return 0;
+	b->jmp.type = Jtail;
+	b->jmp.arg = R;
+	/* spill() and rega() expect a copy after a call */
+	emit(Ocopy, Kw, R, TMP(RAX), R);
+	emit(Ocall, Kw, R, i1->arg[0], CALL(ca | 1));
+	ni = ns = 0;
+	for (i=i0, a=ac; i<i1; i++, a++)
+		if (!a->inmem)
+			emit(Ocopy, i->cls, rarg(i->cls, &ni, &ns), i->arg[0], R);
+	for (i=i0, a=ac, s=4; i<i1; i++, a++)
+		if (a->inmem) {
+			if (a->align == 4)
+				s = (s+3) & -4;
+			emit(i->cls == Kv ? Ostorev : Ostorel, 0, R, i->arg[0], SLOT(-s));
+			s += a->size / 4;
+		}
+	return 1;
+}
+
 static int
 selpar(Fn *fn, Ins *i0, Ins *i1)
 {
@@ -675,6 +719,7 @@ amd64_sysv_abi(Fn *fn)
 		if (!ispar(i->op))
 			break;
 	fa = selpar(fn, b->ins, i);
+	fn->inargs = hasalloc(fn) ? -1 : (fa >> 12) - 16;
 	n0 = &insb[NIns] - curi;
 	ioff = i - b->ins;
 	n1 = b->nins - ioff;
@@ -692,9 +737,18 @@ amd64_sysv_abi(Fn *fn)
 		if (b->visit)
 			continue;
 		curi = &insb[NIns];
-		selret(b, fn);
 		ie = 0; /* after the last result not seen the call of */
-		for (i=&b->ins[b->nins]; i!=b->ins;)
+		i = tailcall(b);
+		if (i) {
+			for (i0=i; i0>b->ins && isarg((i0-1)->op); i0--)
+				;
+			i = seltail(fn, b, i0, i) ? i0 : 0;
+		}
+		if (!i) {
+			selret(b, fn);
+			i = &b->ins[b->nins];
+		}
+		while (i!=b->ins)
 			switch ((--i)->op) {
 			default:
 				emiti(*i);

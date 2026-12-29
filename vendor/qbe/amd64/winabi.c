@@ -488,6 +488,60 @@ static Ins* lower_call(Fn* func,
   return instr_past_args;
 }
 
+// Lets the call leave the block as a jump, as in sysv.c. The callee's shadow
+// space is the function's own.
+static bool lower_tail_call(Fn* func, Blk* block, Ins* first, Ins* call) {
+  uint num_args = call - first;
+  ArgClass* arg_classes = num_args ? alloc(num_args * sizeof(ArgClass)) : NULL;
+  RegisterUsage reg_usage = {0};
+  Ref env = R;
+  for (Ins* instr = first; instr < call; ++instr) {
+    if (instr->op != Oarg) {
+      return false;
+    }
+  }
+  classify_arguments(&reg_usage, first, call, arg_classes, &env);
+  uint start = SHADOW_SPACE_SIZE / 4 + 4;
+  uint off = start;
+  for (uint i = 0; i < num_args; ++i) {
+    if (arg_classes[i].style == APS_InlineOnStack) {
+      if (arg_classes[i].align == 4) {
+        off = (off + 3) & ~3u;
+      }
+      off += arg_classes[i].size / 4;
+    }
+  }
+  if ((int)(4 * (off - start)) > func->inargs) {
+    return false;
+  }
+  block->jmp.type = Jtail;
+  block->jmp.arg = R;
+  // spill() and rega() expect a copy after a call.
+  emit(Ocopy, Kw, R, TMP(RAX), R);
+  reg_usage.rax_returned = true;
+  emit(Ocall, Kw, R, call->arg[0],
+       CALL(register_usage_to_call_arg_value(reg_usage)));
+  int reg_counter = 0;
+  for (uint i = 0; i < num_args; ++i) {
+    if (arg_classes[i].style == APS_Register) {
+      emit(Ocopy, first[i].cls,
+           register_for_arg(arg_classes[i].cls, reg_counter++), first[i].arg[0],
+           R);
+    }
+  }
+  off = start;
+  for (uint i = 0; i < num_args; ++i) {
+    if (arg_classes[i].style == APS_InlineOnStack) {
+      if (arg_classes[i].align == 4) {
+        off = (off + 3) & ~3u;
+      }
+      emit(store_op_for_cls(first[i].cls), 0, R, first[i].arg[0], SLOT(-off));
+      off += arg_classes[i].size / 4;
+    }
+  }
+  return true;
+}
+
 static void lower_block_return(Fn* func, Blk* block) {
   int jmp_type = block->jmp.type;
 
@@ -572,13 +626,29 @@ static void lower_args_for_block(Fn* func,
   // when adding to it.
   curi = &insb[NIns];
 
-  lower_block_return(func, block);
+  // What is before a tail call is lowered as in any other block.
+  uint nins = block->nins;
+  Ins* tail = tailcall(block);
+  if (tail) {
+    Ins* first = tail;
+    while (first > block->ins && isarg((first - 1)->op)) {
+      --first;
+    }
+    if (lower_tail_call(func, block, first, tail)) {
+      nins = first - block->ins;
+    } else {
+      tail = NULL;
+    }
+  }
+  if (!tail) {
+    lower_block_return(func, block);
+  }
 
-  if (block->nins) {
+  if (nins) {
     // Work backwards through the instructions, either copying them unchanged,
     // or modifying as necessary.
     Ins* results_end = NULL;
-    for (Ins* instr = &block->ins[block->nins - 1]; instr >= block->ins;) {
+    for (Ins* instr = &block->ins[nins - 1]; instr >= block->ins;) {
       switch (instr->op) {
         case Oresult:
           if (!results_end) {
@@ -721,6 +791,9 @@ static RegisterUsage lower_func_parameters(Fn* func) {
         die("unreachable");
     }
   }
+
+  func->inargs =
+      hasalloc(func) ? -1 : (int)(4 * (slot_offset - SHADOW_SPACE_SIZE / 4 - 4));
 
   // If there was an `env`, it was passed in RAX, so copy it into the env ref.
   if (!req(R, env)) {

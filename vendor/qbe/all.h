@@ -206,7 +206,8 @@ enum J {
 	X(jfisle) X(jfislt) X(jfiuge) X(jfiugt) \
 	X(jfiule) X(jfiult) X(jffeq)  X(jffge)  \
 	X(jffgt)  X(jffle)  X(jfflt)  X(jffne)  \
-	X(jffo)   X(jffuo)  X(hlt)    X(jtbl)
+	X(jffo)   X(jffuo)  X(hlt)    X(jtbl)   \
+	X(tail)
 #define X(j) J##j,
 	JMPS(X)
 #undef X
@@ -299,6 +300,7 @@ struct Phi {
 
 enum {
 	ApartCopy = 1, /* imm of a copy whose ends should not share a register */
+	TailCall = 2,  /* in the imm of a call: see tailcall() */
 };
 
 enum {
@@ -551,6 +553,7 @@ struct Fn {
 	char late; /* amd64: a block after the first one makes the frame */
 	char nofp; /* amd64: %rbp holds values, not the frame's address */
 	uint outargs; /* amd64: with nofp, bytes for arguments of calls */
+	int inargs; /* bytes of its own arguments on the stack; -1: no call may leave as a jump */
 	char split; /* amd64: splitpaths() found what runs without calls */
 	char apart; /* amd64: the cold blocks go to a section of their own */
 	char traps; /* unused loads and divisions stay */
@@ -1013,6 +1016,9 @@ void splitpaths(Fn *);
 void hdlayout(Fn *);
 void freefp(Fn *);
 void sinkvalues(Fn *);
+Ins *tailcall(Blk *);
+Ins *lastcall(Blk *);
+int hasalloc(Fn *);
 
 /* ifopt.c */
 int ifconvert(Fn *fn);
