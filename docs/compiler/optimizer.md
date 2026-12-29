@@ -16,7 +16,7 @@ Every build knows its target engine.
 | `selfhost/src/opt` | The pipelines (`pipeline.hd`: `Pipeline`, its flags and `Knobs`, and `pipeline`, which picks one). `pkg.opt.pipeline.plan`, which runs the body passes, and `ValueFlow` (`pkg.opt.value_flow`). The inliner's policy is `selfhost/src/inline/policy.hd` | Creating instances, emitting Wasm, choosing layouts |
 | `selfhost/src/emit`, `selfhost/src/link` | Emission and link with shared scalar lowering (§4). It reads `Collected` targets (`KnownClosure` and the rest) | Reading pass names or the pipeline |
 | `hd_run_wasmtime` | Engine options per level: `EngineConfig::pipeline(level)` gives Cranelift `None` or `Speed` | |
-| `hd_driver` | Wiring: it tells the stage the engine, the level and the profile, and keys bodies by them (`Gates`, `opt.rs`) | Policy |
+| `hd_driver` | Wiring: it tells the stage the engine, the level and the profile, and keys bodies by them (`Gates`, `opt.rs`), a dev build's without the engine, which changes only its link | Policy |
 | `hd_base` | `EngineTarget { V8, Wasmtime, Browser }` and `OptLevel { Dev, Optimized }`, next to `BuildProfile` | Tables |
 
 `EngineTarget` is not the output format (scalar Wasm), which stays in the

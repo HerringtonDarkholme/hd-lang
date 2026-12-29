@@ -62,7 +62,8 @@ pub fn own(names: &List[string]) -> List[string]:
 ## A package that a test builds, edits and builds again.
 pub struct Edited:
     pub given: Package
-    args: List[string]
+    ## What `hd build` gets.
+    pub args: List[string]
     ## The threads that its builds run on; those of a clean build are one.
     pub jobs: string
     # How many clean builds it was compared with.

@@ -67,7 +67,7 @@ impl Run<'_> {
         if self.package != "std" {
             let mut shared = StableHasher::new("stored-toolchain-v1");
             shared.hash(self.toolchain);
-            shared.hash(self.gates.key);
+            shared.hash(self.gates.steps);
             w.hash(shared.finish());
         }
     }
