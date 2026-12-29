@@ -66,6 +66,19 @@ pub fn packs!(cache: Path) -> Result[List[(string, u64)], FsError] $ FsRead:
     found.sort()
     .Ok(found)
 
+# The packs that `cache` has now, and maybe some that are gone since. While a
+# folder is listed, a command may join packs there: the listing then lacks both
+# a pack that was deleted before it came to it and the new one, which was added
+# behind it. A second listing has the new one.
+#
+# cost: two listings.
+fn seen_packs!(cache: Path) -> Map[string, u64] $ FsRead:
+    let mut found: Map[string, u64] = {}
+    for _ in 0..2:
+        for (pack, len) in packs!(cache).expect("a cache"):
+            found[pack] = len
+    found
+
 ## The kinds of an entry, as `EntryKind` of `crates/hd_cache/src/store.rs`
 ## numbers them: the bodies of a module, the records of a run, a linked program,
 ## a module's findings, an emitted unit, a module's index of references, the row of a
@@ -202,7 +215,7 @@ impl Kept:
         let joined = true
         while joined:
             joined = false
-            for (pack, len) in packs!(cache).expect("a cache"):
+            for (pack, len) in seen_packs!(cache):
                 if found.contains_key(&pack):
                     continue
                 # One that is gone by now had its entries go to one that the next
@@ -233,7 +246,7 @@ impl Kept:
         let joined = true
         while joined:
             joined = false
-            for (pack, _) in packs!(cache).expect("a cache"):
+            for (pack, _) in seen_packs!(cache):
                 if self.packs.contains_key(&pack):
                     continue
                 bytes := match read_bytes!(objects(cache).join(pack)):
@@ -248,15 +261,11 @@ impl Kept:
                     fresh[key(&bytes, at + 4, at + 8)] = bytes.slice(at, end)
                 self.packs[pack] = rows!(bytes.len(), fn!(at, max): bytes.slice(at, at + max))
         # A join deletes its packs after it wrote the new one, so this comes last.
-        names := packs!(cache)
-            .expect("a cache")
-            .iter()
-            .map(fn(pack): pack._0)
-            .collect::[Set[string]]()
+        names := seen_packs!(cache)
         let mut old: Set[string] = Set::new()
         for (pack, held) in before.iter():
             there := keys(held)
-            if !names.contains(pack):
+            if !names.contains_key(pack):
                 old.extend(there)
             else if there.any(fn(name): fresh.contains_key(name)):
                 let .Ok(bytes) = read_bytes!(objects(cache).join(*pack)) else:
