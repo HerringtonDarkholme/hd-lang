@@ -1,22 +1,21 @@
 //! The playground editor's hover and completion (issue #3265): what `hd lsp`
 //! shows, over the playground's files in memory and the session's std and
-//! store, inside the compiler Wasm the page already loads. The worker asks
-//! through the wire's hover and completion goals ([`crate::wire`]).
-//!
-//! The page's stage does the work (`selfhost/src/lsp/page.hd`), in a job
-//! before and a job after the compiler's run. The page speaks no JSON-RPC: the
-//! wire already carries the files and the position.
-//!
-//! The files are one package, analyzed as Check builds it, so a hover after a
-//! Run reads the Run's checked modules from the store.
+//! store, inside the compiler Wasm the page already loads. The page's stage
+//! (`selfhost/src/lsp/page.hd`) maps positions and formats the JSON answers.
 
-use crate::fields::{Answer, Job};
+use hd_base::wire::{Reader, Writer};
 use hd_cache::MemoryStore;
 use hd_driver::ide::{Answered, Ask, Query, analyze};
 use hd_driver::{Host, Packages, StandardLibrary};
 use hd_project::{MemorySources, Root};
 
 use crate::{PACKAGE, PIPELINE};
+
+/// Stage opcodes matching `selfhost/src/lsp/page.hd`.
+const OP_PLACE: u8 = 4;
+const OP_HOVER_JSON: u8 = 5;
+const OP_OFFERS_JSON: u8 = 6;
+const OP_DOCUMENT_JSON: u8 = 7;
 
 /// What the compiler's session gives a run.
 #[derive(Clone, Copy)]
@@ -33,18 +32,6 @@ pub struct Place<'a> {
     pub character: u32,
 }
 
-/// A name that a completion offers.
-#[derive(Debug, PartialEq, Eq)]
-pub struct Offered {
-    pub label: String,
-    /// `local`, `item`, `method`, `field` or `module`.
-    pub kind: String,
-    /// A field's type.
-    pub detail: Option<String>,
-    /// What [`Worker::resolve`] takes, for one with documentation.
-    pub key: Option<Key>,
-}
-
 /// An offered name: its completion's number, and its place in that.
 pub type Key = [u32; 2];
 
@@ -57,10 +44,7 @@ pub struct Worker {
 }
 
 impl Worker {
-    /// What the name at `at` refers to, as Markdown (`cli.lsp.hover`), with
-    /// `files` as the playground's files: `Ok(None)` at no name.
-    ///
-    /// Cost: one run of the checker, as one `hd lsp` hover's.
+    /// What the name at `at` refers to, as `{"hover":...}` JSON (`cli.lsp.hover`).
     ///
     /// # Errors
     /// The page's stage failed.
@@ -68,19 +52,29 @@ impl Worker {
         compiler: Compiler<'_>,
         files: &[(String, String)],
         at: Place<'_>,
-    ) -> Result<Option<String>, String> {
-        let Some(ran) = Self::ask(compiler, files, at, Ask::Refers)? else {
-            return Ok(None);
-        };
-        let mut job = Job::new("hover");
-        job.bytes(&ran.answer);
-        Ok(Answer::new(&answered(job, &ran)?).texts()?.pop())
+    ) -> Result<String, String> {
+        let placed = place(files, at, false)?;
+        let placed = placed.as_ref().map(|(o, t)| (*o, t.as_str()));
+        Self::hover_at(compiler, files, at.file, placed)
     }
 
-    /// The names that may be written at `at` (`cli.lsp.completion`), sorted by
-    /// label, with `files` as the playground's files.
-    ///
-    /// Cost: one run of the checker, as one `hd lsp` completion's.
+    pub(crate) fn hover_at(
+        compiler: Compiler<'_>,
+        files: &[(String, String)],
+        file: &str,
+        placed: Option<(u32, &str)>,
+    ) -> Result<String, String> {
+        let Some((offset, open)) = placed else {
+            return Ok("{\"hover\":null}".to_owned());
+        };
+        let ran = run_query(compiler, files, file, offset, open, Ask::Refers);
+        let mut w = Writer::default();
+        w.u8(OP_HOVER_JSON);
+        w.blob(&ran.answer);
+        utf8(answered(w.bytes, &ran)?)
+    }
+
+    /// The names that may be written at `at`, as `{"completion":[...]}` JSON.
     ///
     /// # Errors
     /// The page's stage failed.
@@ -89,98 +83,113 @@ impl Worker {
         compiler: Compiler<'_>,
         files: &[(String, String)],
         at: Place<'_>,
-    ) -> Result<Vec<Offered>, String> {
+    ) -> Result<String, String> {
+        let placed = place(files, at, true)?;
+        let placed = placed.as_ref().map(|(o, t)| (*o, t.as_str()));
+        self.complete_at(compiler, files, at.file, placed)
+    }
+
+    pub(crate) fn complete_at(
+        &mut self,
+        compiler: Compiler<'_>,
+        files: &[(String, String)],
+        file: &str,
+        placed: Option<(u32, &str)>,
+    ) -> Result<String, String> {
         self.completed = None;
         self.completions += 1;
-        let Some(ran) = Self::ask(compiler, files, at, Ask::Complete)? else {
-            return Ok(Vec::new());
+        let Some((offset, open)) = placed else {
+            return Ok("{\"completion\":[]}".to_owned());
         };
-        let mut job = Job::new("offers");
-        job.bytes(&ran.answer);
-        let answer = answered(job, &ran)?;
+        let ran = run_query(compiler, files, file, offset, open, Ask::Complete);
+        let mut w = Writer::default();
+        w.u8(OP_OFFERS_JSON);
+        w.u32(self.completions);
+        w.blob(&ran.answer);
+        let json = utf8(answered(w.bytes, &ran)?)?;
         self.completed = Some(ran);
-        let mut place = 0;
-        Answer::new(&answer).list(|a| {
-            let key = [self.completions, place];
-            place += 1;
-            Ok(Offered {
-                label: a.text()?.to_owned(),
-                kind: a.text()?.to_owned(),
-                detail: a.texts()?.pop(),
-                key: a.flag()?.then_some(key),
-            })
-        })
+        Ok(json)
     }
 
     /// The documentation of the name that the last completion offered with
-    /// `key`, as Markdown: what its hover shows. `None` when another completion
-    /// offered it, or its declaration is gone. Cost: one parse of the
-    /// declaration's file.
+    /// `key`, as `{"documentation":...}` JSON.
     ///
     /// # Errors
     /// The page's stage failed.
-    pub fn resolve(&self, [completion, place]: Key) -> Result<Option<String>, String> {
+    pub fn resolve(&self, [completion, place]: Key) -> Result<String, String> {
         let last = self.completed.as_ref();
         let Some(ran) = last.filter(|_| completion == self.completions) else {
-            return Ok(None);
+            return Ok("{\"documentation\":null}".to_owned());
         };
-        let mut job = Job::new("document");
-        job.number(place as usize);
-        job.bytes(&ran.answer);
-        Ok(Answer::new(&answered(job, ran)?).texts()?.pop())
-    }
-
-    /// The run that answers `ask` at a place, `Ok(None)` when its file is not
-    /// among `files`.
-    fn ask(
-        compiler: Compiler<'_>,
-        files: &[(String, String)],
-        at: Place<'_>,
-        ask: Ask,
-    ) -> Result<Option<Answered>, String> {
-        let mut sources = MemorySources::default();
-        for (path, text) in files {
-            sources.insert(path, text);
-        }
-        let Some((_, text)) = files.iter().find(|(path, _)| path == at.file) else {
-            return Ok(None);
-        };
-        let mut job = Job::new("place");
-        job.text(text);
-        job.number(at.line as usize);
-        job.number(at.character as usize);
-        job.flag(ask == Ask::Complete);
-        let placed = crate::stage::editor(job.finish(), &mut |_| Vec::new())?;
-        let mut placed = Answer::new(&placed);
-        let query = Query {
-            file: at.file.to_owned(),
-            offset: placed.number()?,
-            ask,
-        };
-        let packages = Packages {
-            // One file outside the `src` layout builds as a single-file
-            // program, as Check builds it.
-            single_file: files.len() == 1 && Root::of(at.file).0 == Root::Flat,
-            target: PIPELINE.0,
-            level: PIPELINE.1,
-            ..Packages::default()
-        };
-        let host = Host::serial(compiler.std, &sources, compiler.store);
-        let open = [(at.file, placed.text()?)];
-        Ok(Some(analyze(&host, PACKAGE, packages, &open, query)))
+        let mut w = Writer::default();
+        w.u8(OP_DOCUMENT_JSON);
+        w.u32(place);
+        w.blob(&ran.answer);
+        utf8(answered(w.bytes, ran)?)
     }
 }
 
+fn place(
+    files: &[(String, String)],
+    at: Place<'_>,
+    complete: bool,
+) -> Result<Option<(u32, String)>, String> {
+    let Some((_, text)) = files.iter().find(|(path, _)| path == at.file) else {
+        return Ok(None);
+    };
+    let mut w = Writer::default();
+    w.u8(OP_PLACE);
+    w.str(text);
+    w.u32(at.line);
+    w.u32(at.character);
+    w.u8(u8::from(complete));
+    let out = crate::stage::editor(w.bytes, &mut |_| Vec::new())?;
+    let mut r = Reader::new(&out);
+    let offset = r.u32();
+    let open = r.str().to_owned();
+    if !r.ok() {
+        return Err("the stage's place answer is cut short".to_owned());
+    }
+    Ok(Some((offset, open)))
+}
+
+fn run_query(
+    compiler: Compiler<'_>,
+    files: &[(String, String)],
+    file: &str,
+    offset: u32,
+    open: &str,
+    ask: Ask,
+) -> Answered {
+    let mut sources = MemorySources::default();
+    for (path, text) in files {
+        sources.insert(path, text);
+    }
+    let packages = Packages {
+        single_file: files.len() == 1 && Root::of(file).0 == Root::Flat,
+        target: PIPELINE.0,
+        level: PIPELINE.1,
+        ..Packages::default()
+    };
+    let host = Host::serial(compiler.std, &sources, compiler.store);
+    let query = Query {
+        file: file.to_owned(),
+        offset,
+        ask,
+    };
+    analyze(&host, PACKAGE, packages, &[(file, open)], query)
+}
+
 /// The stage's answer to `job`, which reads the texts of `ran`.
-fn answered(job: Job, ran: &Answered) -> Result<Vec<u8>, String> {
-    crate::stage::editor(job.finish(), &mut |asked| {
-        let mut asked = Answer::new(asked);
-        let module = match asked.text() {
-            Ok("text") => asked.text().ok(),
-            _ => None,
+fn answered(job: Vec<u8>, ran: &Answered) -> Result<Vec<u8>, String> {
+    crate::stage::editor(job, &mut |asked| {
+        let Some((_, text)) = std::str::from_utf8(asked).ok().and_then(|m| ran.file(m)) else {
+            return vec![0];
         };
-        let mut reply = Job::default();
-        reply.maybe(module.and_then(|m| ran.file(m)).map(|(_, text)| &**text));
-        reply.finish()
+        [&[1u8], text.as_bytes()].concat()
     })
+}
+
+fn utf8(bytes: Vec<u8>) -> Result<String, String> {
+    String::from_utf8(bytes).map_err(|e| format!("the stage's answer is not UTF-8: {e}"))
 }

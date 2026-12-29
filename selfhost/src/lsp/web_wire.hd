@@ -1,0 +1,509 @@
+## The playground's wire codec and JSON response encoder (`crates/hd_web/DESIGN.md` §3.1).
+##
+## Requests are LEB128 length-prefixed UTF-8: file count, (path, text) pairs,
+## entry path, one goal byte, and the goal's own fields. Responses are compact
+## JSON strings written directly to a `StringBuilder` in one O(N) pass, with no
+## intermediate DOM allocation.
+use std.text.StringBuilder
+use pkg.lsp.text.{Encoding, Lines, with_name}
+use pkg.types.wire.{Reader, Writer, reader, writer}
+
+## Goal bytes of the playground wire protocol (`crates/hd_web/DESIGN.md` §3.1).
+pub let GOAL_RUN: u8 = 0
+pub let GOAL_CHECK: u8 = 1
+pub let GOAL_TEST: u8 = 2
+pub let GOAL_REPL_START: u8 = 4
+pub let GOAL_REPL_INPUT: u8 = 5
+pub let GOAL_REPL_OUTCOME: u8 = 6
+pub let GOAL_REPL_REBUILD: u8 = 7
+pub let GOAL_HOVER: u8 = 8
+pub let GOAL_COMPLETE: u8 = 9
+pub let GOAL_RESOLVE: u8 = 10
+pub let GOAL_PARSE: u8 = 11
+
+# Reads LEB128-framed playground wire requests.
+struct WireReader:
+    bytes: List[u8]
+    at: usize
+
+impl WireReader:
+    fn byte(&mut self) -> Result[u8, string]:
+        if self.at >= self.bytes.len():
+            return .Err("request ends early")
+        b := self.bytes[self.at]
+        self.at += 1
+        .Ok(b)
+
+    # Unsigned LEB128 of at most 32 bits, matching `hd_base::leb::get(..., 32)`.
+    fn leb32(&mut self) -> Result[u32, string]:
+        let mut v: u64 = 0
+        let mut shift: u32 = 0
+        while true:
+            if self.at >= self.bytes.len():
+                return .Err("request ends early")
+            b := self.bytes[self.at]
+            self.at += 1
+            if shift + 7 > 32 && (u32(b) >> (32 - shift)) != 0:
+                return .Err("number does not fit 32 bits")
+            v |= u64(b & 0x7F) << shift
+            if (b & 0x80) == 0:
+                return .Ok(u32(v))
+            shift += 7
+        .Err("number does not fit 32 bits")
+
+    fn text(&mut self) -> Result[string, string]:
+        len := usize(self.leb32()?)
+        if len > self.bytes.len() - self.at:
+            return .Err("request ends early")
+        raw := self.bytes.slice(self.at, self.at + len)
+        self.at += len
+        match string::from_utf8(raw):
+            .Ok(s) => .Ok(s)
+            .Err(_) => .Err("string is not UTF-8")
+
+## Decodes a raw playground wire request into a tagged little-endian frame for
+## `crates/hd_web`, or `[0, error_json]` when the request is malformed.
+## For hover (8) and completion (9), also resolves the UTF-16 position to a byte
+## offset and prepares the analyzed file text (`with_name` for completion).
+##
+## Cost: one O(N) pass over the request bytes; for hover/completion, one O(M)
+## scan of the entry file to map UTF-16 line/character to byte offset.
+pub fn decode_request(bytes: List[u8]) -> List[u8]:
+    match decode_inner(bytes):
+        .Ok(out) => out
+        .Err(reason) =>
+            let mut w = writer()
+            w.u8(0)
+            w.str(error_json(reason))
+            w.bytes
+
+fn decode_inner(bytes: List[u8]) -> Result[List[u8], string]:
+    let mut r = WireReader { bytes, at: 0 }
+    count := usize(r.leb32()?)
+    let mut files: List[(string, string)] = []
+    for _ in 0..count:
+        path := r.text()?
+        text := r.text()?
+        files.push((path, text))
+    entry := r.text()?
+    goal := r.byte()?
+    let mut w = writer()
+    w.u8(1)
+    w.u8(goal)
+    w.len(files.len())
+    for (p, t) in &files:
+        w.str(p)
+        w.str(t)
+    w.str(entry)
+    match goal:
+        g if (
+            g == GOAL_RUN
+            || g == GOAL_CHECK
+            || g == GOAL_TEST
+            || g == GOAL_REPL_START
+            || g == GOAL_PARSE
+        ) =>
+            pass
+        g if g == GOAL_REPL_INPUT =>
+            text := r.text()?
+            w.str(text)
+            if r.at == r.bytes.len():
+                w.u8(0)
+            else:
+                number := r.leb32()?
+                w.u8(1)
+                w.u32(number)
+        g if g == GOAL_REPL_OUTCOME =>
+            input := r.leb32()?
+            outcome := r.byte()?
+            if outcome > 2:
+                return .Err("unknown outcome byte")
+            w.u32(input)
+            w.u8(outcome)
+        g if g == GOAL_REPL_REBUILD =>
+            text := r.text()?
+            number := r.leb32()?
+            w.str(text)
+            w.u32(number)
+        g if g == GOAL_HOVER || g == GOAL_COMPLETE =>
+            line := r.leb32()?
+            character := r.leb32()?
+            found := find_file(&files, entry)
+            match found:
+                .Some(text) =>
+                    offset := Lines.new(text).offset(usize(line), usize(character), &Encoding.Utf16)
+                    open := if g == GOAL_COMPLETE: with_name(text, offset) else: text
+                    w.u8(1)
+                    w.u32(u32(offset))
+                    w.str(open)
+                .None => w.u8(0)
+        g if g == GOAL_RESOLVE =>
+            k0 := r.leb32()?
+            k1 := r.leb32()?
+            w.u32(k0)
+            w.u32(k1)
+        _ => return .Err("unknown goal byte")
+    if r.at != r.bytes.len():
+        return .Err("bytes after the request's last field")
+    if goal >= GOAL_REPL_START && goal <= GOAL_REPL_REBUILD && !entry.is_empty():
+        return .Err("a REPL request has no entry")
+    if goal >= GOAL_REPL_INPUT && goal <= GOAL_REPL_REBUILD && !files.is_empty():
+        return .Err("a REPL input or outcome carries no files")
+    .Ok(w.bytes)
+
+fn find_file(files: &List[(string, string)], entry: string) -> string?:
+    for (path, text) in files:
+        if path == entry:
+            return .Some(text)
+    .None
+
+## Appends `text` as a JSON string literal (`hd_base::json::push_quoted`).
+pub fn push_quoted(out: *mut StringBuilder, text: string) -> void:
+    out.push("\"")
+    let from: usize = 0
+    bytes := text.to_utf8()
+    for (i, b) in bytes.iter().enumerate():
+        escaped := match *b:
+            0x22 => "\\\""
+            0x5C => "\\\\"
+            0x0A => "\\n"
+            0x0D => "\\r"
+            0x09 => "\\t"
+            b if b < 0x20 => "\\u${b:04x}"
+            _ => continue
+        if i > from:
+            out.push(text.slice(from, i))
+        out.push(escaped)
+        from = i + 1
+    if from < text.len():
+        out.push(text.slice(from, text.len()))
+    out.push("\"")
+
+## `{"error":"..."}` as compact JSON.
+pub fn error_json(reason: string) -> string:
+    out := StringBuilder.new()
+    out.push("{\"error\":")
+    push_quoted(out, reason)
+    out.push("}")
+    out.build()
+
+fn push_opt_str(out: *mut StringBuilder, value: string?) -> void:
+    match value:
+        .Some(s) => push_quoted(out, s)
+        .None => out.push("null")
+
+fn read_opt_str(r: &mut Reader) -> string?:
+    if r.u8() != 0: .Some(r.str()) else: .None
+
+fn read_opt_u32(r: &mut Reader) -> u32?:
+    if r.u8() != 0: .Some(r.u32()) else: .None
+
+fn push_opt_u32(out: *mut StringBuilder, value: u32?) -> void:
+    match value:
+        .Some(n) => out.push("$n")
+        .None => out.push("null")
+
+fn push_diagnostics(out: *mut StringBuilder, r: &mut Reader) -> void:
+    out.push("[")
+    count := r.count()
+    for i in 0..count:
+        if i > 0:
+            out.push(",")
+        file := read_opt_str(r)
+        code := read_opt_str(r)
+        severity := r.str()
+        message := r.str()
+        line := read_opt_u32(r)
+        column := read_opt_u32(r)
+        end_line := read_opt_u32(r)
+        end_column := read_opt_u32(r)
+        out.push("{\"path\":")
+        push_opt_str(out, file)
+        out.push(",\"code\":")
+        push_opt_str(out, code)
+        out.push(",\"severity\":")
+        push_quoted(out, severity)
+        out.push(",\"message\":")
+        push_quoted(out, message)
+        out.push(",\"line\":")
+        push_opt_u32(out, line)
+        out.push(",\"column\":")
+        push_opt_u32(out, column)
+        out.push(",\"endLine\":")
+        push_opt_u32(out, end_line)
+        out.push(",\"endColumn\":")
+        push_opt_u32(out, end_column)
+        out.push("}")
+    out.push("]")
+
+## Encodes a compile or parse result as JSON: `{"diagnostics":[...]}` plus
+## `"programs":[...],"tests":[...]` when `is_test != 0`.
+## Cost: O(output bytes).
+pub fn encode_compile_json(r: &mut Reader) -> string:
+    is_test := r.u8() != 0
+    out := StringBuilder.new()
+    out.push("{\"diagnostics\":")
+    push_diagnostics(out, r)
+    if is_test:
+        out.push(",\"programs\":[")
+        programs := r.count()
+        for i in 0..programs:
+            if i > 0:
+                out.push(",")
+            file := read_opt_str(r)
+            size := r.u32()
+            out.push("{\"file\":")
+            push_opt_str(out, file)
+            out.push(",\"size\":$size}")
+        out.push("],\"tests\":[")
+        cases := r.count()
+        for i in 0..cases:
+            if i > 0:
+                out.push(",")
+            program := r.u32()
+            name := r.str()
+            file := r.str()
+            line := r.u32()
+            kind := r.str()
+            ignore := read_opt_str(r)
+            expect_panic := read_opt_str(r)
+            has_seed := r.u8() != 0
+            let seed: i64? = if has_seed: .Some(i64(r.u64())) else: .None
+            has_run := r.u8() != 0
+            let run: (u32, u32)? = if has_run: .Some((r.u32(), r.u32())) else: .None
+            out.push("{\"program\":$program,\"name\":")
+            push_quoted(out, name)
+            out.push(",\"file\":")
+            push_quoted(out, file)
+            out.push(",\"line\":$line,\"kind\":")
+            push_quoted(out, kind)
+            out.push(",\"ignore\":")
+            push_opt_str(out, ignore)
+            out.push(",\"expectPanic\":")
+            push_opt_str(out, expect_panic)
+            out.push(",\"seed\":")
+            match seed:
+                .Some(s) => out.push("$s")
+                .None => out.push("null")
+            out.push(",\"run\":")
+            match run:
+                .Some((a, b)) => out.push("[$a,$b]")
+                .None => out.push("null")
+            out.push("}")
+        out.push("]")
+    out.push("}")
+    out.build()
+
+## Encodes a REPL start or input result as `{"diagnostics":[...],"input":N}`.
+## Cost: O(output bytes).
+pub fn encode_repl_json(r: &mut Reader) -> string:
+    input := r.u32()
+    out := StringBuilder.new()
+    out.push("{\"diagnostics\":")
+    push_diagnostics(out, r)
+    out.push(",\"input\":$input}")
+    out.build()
+
+## Encodes `{"hover":M}` or `{"documentation":M}`.
+pub fn encode_optional_field(field: string, value: string?) -> string:
+    out := StringBuilder.new()
+    out.push("{\"$field\":")
+    push_opt_str(out, value)
+    out.push("}")
+    out.build()
+
+tests:
+    use std.testing.{assert, assert_equal}
+
+    fn leb(out: &mut List[u8], value: usize) -> void:
+        let mut n = value
+        while n >= 0x80:
+            out.push(u8(n & 0x7F) | 0x80)
+            n >>= 7
+        out.push(u8(n))
+
+    fn put_str(out: &mut List[u8], text: string) -> void:
+        bytes := text.to_utf8()
+        leb(out, bytes.len())
+        out.extend(bytes)
+
+    fn make_req(files: List[(string, string)], entry: string, goal: u8) -> List[u8]:
+        let mut out: List[u8] = []
+        leb(&mut out, files.len())
+        for (p, t) in files:
+            put_str(&mut out, p)
+            put_str(&mut out, t)
+        put_str(&mut out, entry)
+        out.push(goal)
+        out
+
+    fn decode_err(bytes: List[u8]) -> string:
+        let mut r = reader(decode_request(bytes))
+        assert_equal(r.u8(), u8(0))
+        r.str()
+
+    it("decodes a multi-file request with multi-byte LEB128 length and UTF-8"):
+        long := "x".repeat(200)
+        raw := make_req([("src/main.hd", "println(\"λ\")\n"), ("src/a.hd", long)], "src/main.hd", 2)
+        let mut r = reader(decode_request(raw))
+        assert_equal(r.u8(), u8(1))
+        assert_equal(r.u8(), GOAL_TEST)
+        assert_equal(r.count(), 2)
+        assert_equal(r.str(), "src/main.hd")
+        assert_equal(r.str(), "println(\"λ\")\n")
+        assert_equal(r.str(), "src/a.hd")
+        assert_equal(r.str(), long)
+        assert_equal(r.str(), "src/main.hd")
+        assert(r.ok() && r.at_end())
+
+    it("rejects every truncation, trailing byte, unknown goal, overflow, and bad UTF-8"):
+        good := make_req([("a.hd", "x")], "a.hd", 0)
+        for end in 0..good.len():
+            let mut r = reader(decode_request(good.slice(0, end)))
+            assert_equal(r.u8(), u8(0), reason="truncation at $end")
+        let mut trailing = good.clone()
+        trailing.push(0)
+        assert_equal(decode_err(trailing), "{\"error\":\"bytes after the request's last field\"}")
+        let mut bad_goal = good.clone()
+        bad_goal[bad_goal.len() - 1] = 255
+        assert_equal(decode_err(bad_goal), "{\"error\":\"unknown goal byte\"}")
+        assert_equal(
+            decode_err([0xFF, 0xFF, 0xFF, 0xFF, 0x7F]),
+            "{\"error\":\"number does not fit 32 bits\"}",
+        )
+        assert_equal(
+            decode_err([1, 0xFF, 0xFF, 0xFF, 0xFF, 0x10]),
+            "{\"error\":\"number does not fit 32 bits\"}",
+        )
+        assert_equal(
+            decode_err([1, 0xFF, 0xFF, 0xFF, 0xFF, 0x0F]),
+            "{\"error\":\"request ends early\"}",
+        )
+        assert_equal(decode_err([1, 0xFF, 0xFF]), "{\"error\":\"request ends early\"}")
+        assert_equal(decode_err([1, 1, 0xFF, 0, 0, 0]), "{\"error\":\"string is not UTF-8\"}")
+
+    it("decodes and validates REPL requests"):
+        let mut start = make_req([("src/lib.hd", "x := 1\n")], "", GOAL_REPL_START)
+        let mut r = reader(decode_request(start))
+        assert_equal(r.u8(), u8(1))
+        assert_equal(r.u8(), GOAL_REPL_START)
+        assert_equal(r.count(), 1)
+        assert_equal(r.str(), "src/lib.hd")
+        assert_equal(r.str(), "x := 1\n")
+        assert_equal(r.str(), "")
+        assert(r.ok() && r.at_end())
+
+        let mut input = make_req([], "", GOAL_REPL_INPUT)
+        put_str(&mut input, "1 + 2\n")
+        let mut r = reader(decode_request(input.clone()))
+        assert_equal(r.u8(), u8(1))
+        assert_equal(r.u8(), GOAL_REPL_INPUT)
+        assert_equal(r.count(), 0)
+        assert_equal(r.str(), "")
+        assert_equal(r.str(), "1 + 2\n")
+        assert_equal(r.u8(), u8(0))
+        assert(r.ok() && r.at_end())
+
+        let mut numbered = input.clone()
+        leb(&mut numbered, 300)
+        let mut r = reader(decode_request(numbered.clone()))
+        assert_equal(r.u8(), u8(1))
+        assert_equal(r.u8(), GOAL_REPL_INPUT)
+        assert_equal(r.count(), 0)
+        assert_equal(r.str(), "")
+        assert_equal(r.str(), "1 + 2\n")
+        assert_equal(r.u8(), u8(1))
+        assert_equal(r.u32(), 300u32)
+        assert(r.ok() && r.at_end())
+
+        numbered.push(0)
+        assert_equal(decode_err(numbered), "{\"error\":\"bytes after the request's last field\"}")
+
+        let mut outcome = make_req([], "", GOAL_REPL_OUTCOME)
+        leb(&mut outcome, 300)
+        outcome.push(1)
+        let mut r = reader(decode_request(outcome.clone()))
+        assert_equal(r.u8(), u8(1))
+        assert_equal(r.u8(), GOAL_REPL_OUTCOME)
+        assert_equal(r.count(), 0)
+        assert_equal(r.str(), "")
+        assert_equal(r.u32(), 300u32)
+        assert_equal(r.u8(), u8(1))
+        assert(r.ok() && r.at_end())
+
+        for end in 0..outcome.len():
+            let mut r = reader(decode_request(outcome.slice(0, end)))
+            assert_equal(r.u8(), u8(0), reason="outcome truncation at $end")
+
+        let mut bad_outcome = make_req([], "", GOAL_REPL_OUTCOME)
+        leb(&mut bad_outcome, 1)
+        bad_outcome.push(3)
+        assert_equal(decode_err(bad_outcome), "{\"error\":\"unknown outcome byte\"}")
+
+        assert_equal(
+            decode_err(make_req([], "src/main.hd", GOAL_REPL_START)),
+            "{\"error\":\"a REPL request has no entry\"}",
+        )
+        let mut with_file = make_req([("a.hd", "x")], "", GOAL_REPL_INPUT)
+        put_str(&mut with_file, "1\n")
+        assert_equal(
+            decode_err(with_file),
+            "{\"error\":\"a REPL input or outcome carries no files\"}",
+        )
+
+        let mut rebuild = make_req([], "", GOAL_REPL_REBUILD)
+        put_str(&mut rebuild, "count = count + 1\n")
+        leb(&mut rebuild, 300)
+        let mut r = reader(decode_request(rebuild))
+        assert_equal(r.u8(), u8(1))
+        assert_equal(r.u8(), GOAL_REPL_REBUILD)
+        assert_equal(r.count(), 0)
+        assert_equal(r.str(), "")
+        assert_equal(r.str(), "count = count + 1\n")
+        assert_equal(r.u32(), 300u32)
+        assert(r.ok() && r.at_end())
+
+    it("encodes diagnostics, test programs, and REPL responses as JSON"):
+        let mut w = writer()
+        w.u8(1)
+        w.u32(1)
+        w.u8(1)
+        w.str("main.hd")
+        w.u8(1)
+        w.str("type-mismatch")
+        w.str("error")
+        w.str("bad \"quote\"\\line\n\u{01}")
+        w.u8(1)
+        w.u32(1)
+        w.u8(1)
+        w.u32(2)
+        w.u8(0)
+        w.u8(0)
+        w.u32(1)
+        w.u8(0)
+        w.u32(42)
+        w.u32(1)
+        w.u32(0)
+        w.str("adds")
+        w.str("main.hd")
+        w.u32(7)
+        w.str("it")
+        w.u8(0)
+        w.u8(1)
+        w.str("boom")
+        w.u8(1)
+        w.u64(99)
+        w.u8(1)
+        w.u32(1)
+        w.u32(2)
+        let mut r = reader(w.bytes)
+        assert_equal(
+            encode_compile_json(&mut r),
+            "{\"diagnostics\":[{\"path\":\"main.hd\",\"code\":\"type-mismatch\",\"severity\":\"error\",\"message\":\"bad \\\"quote\\\"\\\\line\\n\\u0001\",\"line\":1,\"column\":2,\"endLine\":null,\"endColumn\":null}],\"programs\":[{\"file\":null,\"size\":42}],\"tests\":[{\"program\":0,\"name\":\"adds\",\"file\":\"main.hd\",\"line\":7,\"kind\":\"it\",\"ignore\":null,\"expectPanic\":\"boom\",\"seed\":99,\"run\":[1,2]}]}",
+        )
+
+        let mut rw = writer()
+        rw.u32(3)
+        rw.u32(0)
+        let mut rr = reader(rw.bytes)
+        assert_equal(encode_repl_json(&mut rr), "{\"diagnostics\":[],\"input\":3}")
