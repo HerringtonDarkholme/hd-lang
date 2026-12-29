@@ -10,3 +10,4 @@
 # and `crates/hd_command/Cargo.toml`.
 x86_64-linux
 aarch64-macos
+aarch64-linux
