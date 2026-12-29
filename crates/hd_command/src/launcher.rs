@@ -58,8 +58,7 @@ fn run(args: Vec<String>) -> Result<(RunEnd, Option<Next>), String> {
     if args.first().is_some_and(|a| a == "clean") && args.iter().any(|a| a == "--cache") {
         crate::selfhost::keep_apart();
     }
-    let contract = hd_host_abi::schema::from_wasm(hd_stages::HD)?.unwrap_or_default();
-    run_on_engine(&contract, &setup(&contract, args))
+    run_on_engine(args)
 }
 
 /// The host of a program with `contract`. It is `hd`, whose own authority is
@@ -80,15 +79,21 @@ fn setup(contract: &Contract, args: Vec<String>) -> HostSetup {
 }
 
 #[cfg(feature = "wasmtime")]
-fn run_on_engine(contract: &Contract, host: &HostSetup) -> Result<(RunEnd, Option<Next>), String> {
+fn run_on_engine(args: Vec<String>) -> Result<(RunEnd, Option<Next>), String> {
     let image = crate::selfhost::program_image()?;
+    let native = hd_run::artifact::Native::open(&image)?;
+    let contract = hd_host_abi::schema::from_wasm(&native.metadata)?.unwrap_or_default();
+    let host = setup(&contract, args);
     let io = hd_run_wasmtime::HostIo::process();
-    let end = native::command(&image, contract, host, io, &Arc::default())?;
+    let end = native::command(&image, &contract, &host, io, &Arc::default())?;
     Ok((end, crate::asked::run::next()))
 }
 
 #[cfg(not(feature = "wasmtime"))]
-fn run_on_engine(contract: &Contract, host: &HostSetup) -> Result<(RunEnd, Option<Next>), String> {
+fn run_on_engine(args: Vec<String>) -> Result<(RunEnd, Option<Next>), String> {
+    let wasm = crate::selfhost::stages()?.read(hd_stages::Program::Hd)?;
+    let contract = hd_host_abi::schema::from_wasm(&wasm)?.unwrap_or_default();
+    let host = setup(&contract, args);
     let root = contract
         .interfaces
         .iter()
@@ -97,7 +102,7 @@ fn run_on_engine(contract: &Contract, host: &HostSetup) -> Result<(RunEnd, Optio
     let glue = crate::selfhost::program_glue()?;
     // What the user's program is, which `hd --launcher` writes.
     let handed = std::env::temp_dir().join(format!("hd-next-{}", std::process::id()));
-    let end = crate::node::run_program(hd_stages::HD, host, root, &glue, &handed)?;
+    let end = crate::node::run_program(&wasm, &host, root, &glue, &handed)?;
     Ok((end, crate::asked::run::Handed::next(&handed)?))
 }
 

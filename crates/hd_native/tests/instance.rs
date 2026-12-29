@@ -31,8 +31,9 @@ impl Host for Once {
 }
 
 fn new(host: Box<dyn Host>) -> Result<Instance, String> {
-    let none = || Err("this build runs the module".to_owned());
-    Instance::new(Program::Front, host).unwrap_or_else(none)
+    let none = || "this build runs the module".to_owned();
+    let expected = hd_native::hash(Program::Front).ok_or_else(none)?;
+    Instance::new(Program::Front, expected, host).unwrap_or_else(|| Err(none()))
 }
 
 fn instance(job: Option<&[u8]>) -> Result<Instance, String> {
@@ -112,6 +113,22 @@ impl Host for Harms {
 
 /// The variable that names the harm in a process of its own.
 const HARM: &str = "HD_NATIVE_TEST_HARM";
+
+#[test]
+fn a_mismatched_stage_hash_falls_back_to_files() {
+    if !hd_native::BUILT {
+        return;
+    }
+    let built = hd_native::hash(Program::Front).expect("built front hash");
+    let other = hd_base::Hash128(built.0 ^ 1);
+    assert!(hd_native::holds(Program::Front, built));
+    assert!(!hd_native::holds(Program::Front, other));
+    let host = Box::new(Once {
+        job: None,
+        held: Vec::new(),
+    });
+    assert!(Instance::new(Program::Front, other, host).is_none());
+}
 
 #[test]
 fn a_fault_of_the_stage_is_an_internal_error_that_names_it() -> std::io::Result<()> {

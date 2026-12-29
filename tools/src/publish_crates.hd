@@ -2,6 +2,7 @@ use pkg.doc_files.ToolError
 use pkg.metrics_capture.{Captured, run as capture}
 use pkg.metrics_process.HdCommand
 use pkg.metrics_temp.Directories
+use pkg.release_notes.Patterns
 use pkg.spec_rules.pattern
 use std.encoding.{Deserialize, Serialize}
 use std.encoding.json.{decode, encode}
@@ -50,7 +51,7 @@ let LARGEST: u64 = 10_485_760
 # has it: together they are above `LARGEST`. The other stages are the page's
 # and those that only tests run.
 let STAGED: List[(string, List[string])] = [
-    ("hd_stages", ["front", "hd", "lex", "diag", "durable", "host_abi", "cache", "std"]),
+    ("hd_stages", ["front", "hd", "lex", "diag", "durable", "host_abi", "cache"]),
     ("hd_stages_code", ["opt", "code"]),
 ]
 
@@ -359,22 +360,41 @@ pub fn run!(
     if !std_files.any(fn(file): file.ends_with(".hd")):
         return .Err(.Host("lib/std holds no .hd files"))
     copy_files!(root, std_files, stage.join("crates/hd_driver/std"), "lib/std/")?
-    # crates/hd_stages/build.rs checks these against the checkout; a package
-    # has no checkout, so it holds the modules themselves.
+    # Copy the built stage modules into hd_stages/hd_stages_code and std.files
+    # directly into hd_driver (so hd_stages never embeds or watches them).
     _ := command!(root, ["bash", "scripts/build-stages.sh"], seconds=1800)?
+    copy!(root.join("target/stages/std.files"), stage.join("crates/hd_driver/std.files"))
+        .map_err(fn(error): ToolError.Host("$error"))?
     listed := read_text!(root.join("selfhost/STAGES")).map_err(fn(error): ToolError.Host("$error"))?
     held := staged(listed)?
     for (crate, _) in &STAGED:
         create_dir_all!(stage.join("crates/$crate/stages"))
             .map_err(fn(error): ToolError.Host("$error"))?
+    let mut staged_files: List[string] = []
     for (_, crate, made) in &held:
         copy!(root.join("target/stages/$made"), stage.join("crates/$crate/stages/$made"))
             .map_err(fn(error): ToolError.Host("$error"))?
-    write_text!(
-        stage.join("crates/hd_stages/stages/STAGES"),
-        held.map(fn(item): item._0 + "\n").join("")
-    )
-        .map_err(fn(error): ToolError.Host("$error"))?
+        staged_files.push(made.clone())
+    staged_files.sort()
+    version := Patterns::new()?
+        .manifest_version(
+            read_text!(root.join("Cargo.toml")).map_err(fn(error): ToolError.Host("$error"))?
+        )?
+    _ := command!(
+        root,
+        [
+            env("HD").unwrap_or("hd"),
+            "--engine",
+            "wasmtime",
+            string(root.join("target/stages/build/stages_manifest.wasm")),
+            "--",
+            "--version",
+            version,
+            string(stage.join("crates/hd_stages/stages/hd-stages.manifest")),
+            string(root.join("target/stages")),
+            staged_files...,
+        ],
+    )?
     host := stage.join("crates/hd_stages/host")
     listing := command!(
         root,

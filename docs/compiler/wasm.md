@@ -3094,7 +3094,8 @@ Without a mask, a node of two pointers costs one glue call, the count calls and 
 The emitter is written in hd (`selfhost/src/emit`, #3384). There is no
 other: every unit of every link, a program's, a REPL session's, a test
 build's, a mapped build's or a checked one's, is made by the `code` stage,
-whose module `hd_stages` embeds in `hd` and in the web compiler. That
+whose module `hd` loads from files (`hd_stages::StageDir`) and the web compiler
+packs inside `page.wasm`. That
 program holds the linker too: the two share the stored form of a unit, the
 optimizer and the standard library, so one module is a sixth smaller than
 two. A request's last byte says what it asks.
@@ -3219,8 +3220,9 @@ renumbers them.
 ### 23.45 The Linker
 
 `selfhost/src/link` makes a program's module from its units, as wasm-ld
-makes one from object files. It is a stage that every build embeds
-(`selfhost/STAGES`), and the only linker. The call that chose the units
+makes one from object files. It is part of the `code` stage (`selfhost/STAGES`),
+loaded from files in `hd` and packed into `page.wasm` for the web compiler, and
+is the only linker. The call that chose the units
 (§23.44) gives it the `Input` of `input.hd` in place, and answers with the
 module's bytes or an error. A tool that reads origins and a
 REPL input also get each function's map and the session's new tables.
