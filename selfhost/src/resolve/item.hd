@@ -811,6 +811,10 @@ impl Records:
         self.blob.seek(self.base + usize(at))
         get_item(&mut self.blob, &self.tables)
 
+    ## Whether the unit has a record of `def`.
+    pub fn has(&self, def: u32) -> bool:
+        self.offsets.contains_key(&def)
+
     ## The items the unit has records of.
     pub fn defs(&self) -> List[u32]:
         self.offsets.keys().copied().collect()

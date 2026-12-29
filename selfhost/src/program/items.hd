@@ -57,7 +57,7 @@ use pkg.resolve.item.{
 }
 use pkg.types.intern.{HIDDEN, NONE, Paths}
 use pkg.types.pool.{EMPTY_ROW, Pool}
-use pkg.tir.body.{KIND_DEFAULT, KIND_FACT, KIND_INIT}
+use pkg.tir.body.{Body, KIND_DEFAULT, KIND_FACT, KIND_INIT}
 use pkg.tir.facts.params
 use pkg.tir.wire.read_body
 use pkg.types.wire.Reader
@@ -65,10 +65,10 @@ use pkg.types.wire.Reader
 # The hints of an `@inline` attribute's byte (`CallAttrs.inline`).
 let HINTS: List[Hint] = [.Default, .Auto, .Always, .Never, .Never]
 
-## What the driver says of an item in a byte: whether it has a declaration;
-## whether the program holds a body of it; whether an init suspends; whether
-## its body's types follow, for want of a signature; whether a scenario holds
-## it; and whether that body is a default.
+## What the driver says of an item in a byte: whether its module has a section,
+## which may declare it; whether the program holds a body of it; whether an init
+## suspends; whether its body's types follow, for want of a signature; and
+## whether a scenario holds it.
 pub let HAS_ITEM: u8 = 1
 pub let BODY: u8 = 2
 pub let INIT_SUSPENDS: u8 = 4
@@ -78,8 +78,7 @@ pub let HELD: u8 = 16
 ## An item as the driver answers it.
 pub struct Raw:
     pub item: (*Item)? = .None
-    ## The section that holds its declaration, by the driver's number, where
-    ## it has one.
+    ## The section of its module, by the driver's number, where it has one.
     pub section: u32 = NONE
     pub flags: u8 = 0
     ## Whether its body says what it takes and gives, for want of a signature;
@@ -106,46 +105,53 @@ impl Raw:
             .Method(of, _, _, _) => of
             _ => NONE
 
-## A record for each of `defs`: its byte, and for `HAS_ITEM`
-## the number of the section that holds its declaration, which the build reads
-## itself. For `CODE` follow the bytes of its body, which has no signature.
-## Before each is what its answer read: whoever uses one item depends on no
-## other that was asked for with it.
+## A record for each of `defs`: its byte, for `HAS_ITEM` the number of its
+## module's section, which the build reads itself, and for `CODE` the bytes of
+## its body. Before each is what its answer read: whoever uses one item depends
+## on no other that was asked for with it.
 pub fn read_raws(
     r: &mut Reader,
     pool: &mut Pool,
     paths: &mut Paths,
     reads: &mut Reads,
     defs: &List[u32],
-) -> List[(u32, Raw)]?:
-    let mut out: List[(u32, Raw)] = []
+) -> List[(u32, Raw, Body?)]?:
+    let mut out: List[(u32, Raw, Body?)] = []
     for def in defs:
         note := reads.learn(r)
-        out.push((note, read_raw(r, pool, paths, *def)?))
+        let mut raw = Raw { flags: r.u8(), owner: *def }
+        if raw.flags & HAS_ITEM != 0:
+            raw.section = r.u32()
+        let mut code: Body? = .None
+        if raw.flags & CODE != 0:
+            code = .Some(read_body(r.blob(), pool, paths)?)
+        out.push((note, raw, code))
     if r.ok(): .Some(out) else: .None
 
-fn read_raw(r: &mut Reader, pool: &mut Pool, paths: &mut Paths, def: u32) -> Raw?:
-    let mut out = Raw { flags: r.u8(), owner: def }
-    if out.flags & HAS_ITEM != 0:
-        out.section = r.u32()
-    if out.flags & CODE == 0:
-        return .Some(out)
-    b := read_body(r.blob(), pool, paths)?
-    # A declared item's own body is an init, whatever its kind says of the
-    # default it may be.
-    declared := out.flags & HAS_ITEM != 0
-    out.default = b.kind == KIND_DEFAULT && !declared
-    out.typed = b.kind == KIND_INIT || out.default || (b.kind == KIND_FACT && !declared)
-    if !out.typed:
-        return .Some(out)
-    if !declared:
-        # A default's body or a function's facts: its types use the parameters
-        # of the declaration it is a member of.
-        out.owner = paths.parent(def)
-    if !b.sub_root.is_empty():
-        out.result = b.ty[usize(b.sub_root[0])]
-    out.params = [for l in params(&b) => b.local_ty[usize(l)]]
-    .Some(out)
+impl Raw:
+    ## Whether its body alone says what it takes and gives.
+    pub fn untyped(&self) -> bool:
+        self.flags & BODY != 0 && self.sig().is_none()
+
+    ## Takes what `untyped` answered of `def`: the bits of `flags`, and what its
+    ## body `code` says.
+    pub fn learn(&mut self, def: u32, flags: u8, code: Body?, paths: &Paths) -> void:
+        self.flags |= flags
+        for b in code:
+            # A declared item's own body is an init, whatever its kind says of
+            # the default it may be.
+            declared := self.item.is_some()
+            self.default = b.kind == KIND_DEFAULT && !declared
+            self.typed = b.kind == KIND_INIT || self.default || (b.kind == KIND_FACT && !declared)
+            if !self.typed:
+                continue
+            if !declared:
+                # A default's body or a function's facts: its types use the
+                # parameters of the declaration it is a member of.
+                self.owner = paths.parent(def)
+            if !b.sub_root.is_empty():
+                self.result = b.ty[usize(b.sub_root[0])]
+            self.params = [for l in params(&b) => b.local_ty[usize(l)]]
 
 # Which of the parameters that an item's own path owns are rows, after
 # `rows`: a callable's are its signature's.

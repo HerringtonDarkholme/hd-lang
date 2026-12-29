@@ -327,12 +327,18 @@ impl Asker for Items:
         let mut w = writer()
         # Each of several items or summaries says what it read.
         read := self.read()
-        if kind == "own_summaries" || kind == "item":
+        if ["own_summaries", "item", "untyped"].contains(&kind):
             w.len(0)
         else:
             w.blob(&read)
         if kind == "item":
             self.records(&mut r, &t, &mut w)
+            return w.bytes
+        if kind == "untyped":
+            # No body of a test's says what it takes.
+            for _ in 0..r.u32():
+                w.blob(&read)
+                w.u8(0)
             return w.bytes
         if kind == "loan":
             def := t.def(r.u32()).unwrap()
