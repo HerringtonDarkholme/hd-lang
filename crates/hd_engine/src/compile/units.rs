@@ -1,0 +1,311 @@
+//! The code of each function by itself, and the store that keeps it.
+//!
+//! What QBE makes of a function depends on its words alone, which say nothing
+//! of where the function is (`selfhost/src/qbe/il.hd`). So the words' hash
+//! finds the code in a store, whatever an edit moved, and the link gives it
+//! its place each time. This is what Cranelift's incremental cache does with a
+//! function's stencil and its `FunctionParameters`.
+//!
+//! A store also has which code its last module was linked of: that module is
+//! neither checked nor translated again.
+//!
+//! cost: a hash of the words, which are some 20 bytes an instruction, and a
+//! copy of the code. QBE takes about twenty times as long as the rest.
+
+use std::sync::mpsc::{Receiver, Sender, channel};
+
+use hd_base::Hash128;
+use sha2::{Digest as _, Sha256};
+
+use super::qbe::{self, Loc, Object, Relocation, Site, Symbol};
+use super::translate::words;
+use crate::{CacheStore, Error, Result};
+
+/// The hash of a function's words and of what else its code depends on. A
+/// module may be a stranger's, so nobody may make two functions of one key.
+#[derive(Clone, Copy, Default)]
+pub struct Key([u32; 8]);
+
+/// What puts a function's code in its module (`Il.place` in
+/// `selfhost/src/qbe/il.hd`).
+pub struct Place {
+    /// Where the body is in the Wasm, which the code's locations count from.
+    pub body: u32,
+    /// How many locations are of bodies in place of calls, and those bodies.
+    pub inlined: u32,
+    pub sites: Vec<Site>,
+    /// The number in the module of each of the code's symbols.
+    pub symbols: Vec<u32>,
+}
+
+/// A function's code, and where it goes. The key is zeros without a store.
+pub struct Unit {
+    pub key: Key,
+    pub object: Object,
+    pub place: Place,
+}
+
+/// The first of some numbers, unless there are too few.
+fn first<'a>(words: &mut &'a [u32], count: u32) -> Option<&'a [u32]> {
+    words.split_off(..count as usize)
+}
+
+fn bytes(words: &[u32]) -> Vec<u8> {
+    words.iter().flat_map(|word| word.to_le_bytes()).collect()
+}
+
+/// A length as a word. All that is of one module is below 4 GiB.
+fn count(length: usize) -> u32 {
+    u32::try_from(length).expect("a module below 4 GiB")
+}
+
+impl Key {
+    /// `engine` stands for the engine's version and its options.
+    fn of(engine: u64, il: &[u32]) -> Key {
+        let mut hash = Sha256::new();
+        hash.update(engine.to_le_bytes());
+        hash.update(bytes(il));
+        let hash: [u8; 32] = hash.finalize().into();
+        let (hash, _) = hash.as_chunks();
+        Key(std::array::from_fn(|k| u32::from_le_bytes(hash[k])))
+    }
+}
+
+impl Place {
+    fn write(&self, out: &mut Vec<u32>) {
+        out.extend([self.body, self.inlined]);
+        out.extend([self.symbols.len(), self.sites.len()].map(count));
+        out.extend(&self.symbols);
+        out.extend(self.sites.iter().flat_map(|site| site.words()));
+    }
+
+    fn read(from: &mut &[u32]) -> Option<Place> {
+        let &[body, inlined, symbols, sites] = first(from, 4)?.as_array()?;
+        Some(Place {
+            body,
+            inlined,
+            symbols: first(from, symbols)?.to_vec(),
+            sites: Site::all(first(from, sites.checked_mul(Site::WORDS as u32)?)?),
+        })
+    }
+}
+
+/// Takes an answer of the translation apart: the words of each function, which
+/// are an input of QBE, and its place.
+fn functions(mut answer: &[u32]) -> Option<Vec<(&[u32], Place)>> {
+    let mut functions = Vec::new();
+    while !answer.is_empty() {
+        // Two words are before a function's record, whose second is its length
+        // (`vendor/qbe/qbe.h`).
+        let length = answer.get(3)?.checked_add(2)?;
+        let il = first(&mut answer, length)?;
+        functions.push((il, Place::read(&mut answer)?));
+    }
+    Some(functions)
+}
+
+impl Object {
+    fn write(&self) -> Vec<u8> {
+        let sections = [&self.text, &self.cold, &self.rodata];
+        let mut out: Vec<u32> = sections.iter().map(|bytes| count(bytes.len())).collect();
+        let locs = [&self.locs, &self.cold_locs];
+        out.extend([self.symbols.len(), self.relocations.len()].map(count));
+        out.extend(locs.map(|locs| count(locs.len())));
+        for symbol in &self.symbols {
+            let kind = (symbol.section << 1) | u32::from(symbol.global);
+            out.extend([symbol.id, kind, symbol.offset, symbol.frame]);
+        }
+        for relocation in &self.relocations {
+            let from = (relocation.symbol << 1) | u32::from(relocation.cold);
+            out.extend([from, relocation.offset, relocation.add.cast_unsigned()]);
+        }
+        for loc in locs.into_iter().flatten() {
+            out.extend([loc.offset, loc.wasm]);
+        }
+        let mut out = bytes(&out);
+        for section in sections {
+            out.extend(section);
+        }
+        out
+    }
+
+    fn read(mut from: &[u8]) -> Option<Object> {
+        fn all<const N: usize, T>(
+            from: &mut &[u8],
+            count: u32,
+            of: impl Fn(&[u32; N]) -> T,
+        ) -> Option<Vec<T>> {
+            let numbers = words(from.split_off(..(count as usize).checked_mul(4 * N)?)?);
+            Some(numbers.as_chunks().0.iter().map(of).collect())
+        }
+        let [text, cold, rodata, symbols, relocations, locs, cold_locs] =
+            *all(&mut from, 1, |head: &[u32; 7]| *head)?.first()?;
+        let symbols = all(&mut from, symbols, |&[id, kind, offset, frame]| Symbol {
+            id,
+            global: kind & 1 != 0,
+            section: kind >> 1,
+            offset,
+            frame,
+        })?;
+        let relocations = all(&mut from, relocations, |&[of, offset, add]| Relocation {
+            cold: of & 1 != 0,
+            offset,
+            add: add.cast_signed(),
+            symbol: of >> 1,
+        })?;
+        let loc = |&[offset, wasm]: &[u32; 2]| Loc { offset, wasm };
+        let [locs, cold_locs] = [all(&mut from, locs, loc)?, all(&mut from, cold_locs, loc)?];
+        let mut section = |size: u32| Some(from.split_off(..size as usize)?.to_vec());
+        Some(Object {
+            text: section(text)?,
+            cold: section(cold)?,
+            rodata: section(rodata)?,
+            symbols,
+            relocations,
+            locs,
+            cold_locs,
+        })
+    }
+}
+
+/// What a thread that compiles asks of the store.
+pub enum Ask {
+    /// The code of some functions.
+    Find(Vec<Key>, Sender<Vec<Option<Vec<u8>>>>),
+    Keep(Vec<(Key, Vec<u8>)>),
+}
+
+/// The way of a thread that compiles to the store, if there is one.
+#[derive(Clone, Default)]
+pub struct Asks(Option<(u64, Sender<Ask>)>);
+
+impl Asks {
+    /// The code of an answer's functions, which QBE makes where the store has
+    /// none.
+    pub fn units(&self, answer: &[u32]) -> Result<Vec<Unit>> {
+        let functions =
+            functions(answer).ok_or_else(|| Error::msg("the translation's answer is cut"))?;
+        let mut keys = vec![Key::default(); functions.len()];
+        let mut found = Vec::new();
+        if let Some((engine, store)) = &self.0 {
+            for (key, (il, _)) in keys.iter_mut().zip(&functions) {
+                *key = Key::of(*engine, il);
+            }
+            // cost: once for some 24 KiB of functions.
+            let (to, from) = channel();
+            // An end that is gone leaves all of it to QBE.
+            let _ = store.send(Ask::Find(keys.clone(), to));
+            found = from.recv().unwrap_or_default();
+        }
+        found.resize(keys.len(), None);
+        let mut new = Vec::new();
+        let mut units = Vec::with_capacity(keys.len());
+        for ((key, found), (il, place)) in keys.into_iter().zip(found).zip(functions) {
+            let object = if let Some(object) = found.and_then(|code| Object::read(&code)) {
+                object
+            } else {
+                let object = qbe::compile(il)?;
+                if self.0.is_some() {
+                    new.push((key, object.write()));
+                }
+                object
+            };
+            units.push(Unit { key, object, place });
+        }
+        if let Some((_, store)) = &self.0
+            && !new.is_empty()
+        {
+            let _ = store.send(Ask::Keep(new));
+        }
+        Ok(units)
+    }
+}
+
+/// An engine's store, for the compile of one module.
+pub struct Units<'a> {
+    pub store: &'a dyn CacheStore,
+    /// The engine's version and its options (`Engine::compatibility`).
+    pub engine: u64,
+    /// The module's hash.
+    pub module: Hash128,
+}
+
+impl Units<'_> {
+    /// The way to the store for the threads that compile, and its other end,
+    /// for [`Units::serve`].
+    pub fn asks(&self) -> (Asks, Receiver<Ask>) {
+        let (to, from) = channel();
+        (Asks(Some((self.engine, to))), from)
+    }
+
+    fn find(&self, key: &Key) -> Option<Vec<u8>> {
+        Some(self.store.get(&bytes(&key.0))?.into_owned())
+    }
+
+    /// Answers until no thread can ask any more. This is for the thread that
+    /// asked for the module: a store may be one for it alone, as that of
+    /// `hd_run_wasmtime` is.
+    pub fn serve(&self, asked: &Receiver<Ask>) {
+        for ask in asked {
+            match ask {
+                Ask::Find(keys, to) => {
+                    // A thread that stopped waits for no answer.
+                    let _ = to.send(keys.iter().map(|key| self.find(key)).collect());
+                }
+                Ask::Keep(new) => {
+                    for (key, code) in new {
+                        self.store.insert(&bytes(&key.0), code);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Where the store has the last module: a store keeps one of them, not one
+    /// for each edit.
+    fn last(&self) -> Vec<u8> {
+        let mut key = b"module".to_vec();
+        key.extend(self.engine.to_le_bytes());
+        key
+    }
+
+    /// The places of the instance's part of the heap and the functions, if
+    /// this is the module that the store saw last.
+    pub fn module(&self) -> Option<(Box<[i32]>, Vec<Unit>)> {
+        let last = self.store.get(&self.last())?;
+        let (hash, last) = last.split_first_chunk()?;
+        if u128::from_le_bytes(*hash) != self.module.0 {
+            return None;
+        }
+        let last = words(last);
+        let mut last = &last[..];
+        let [places] = *first(&mut last, 1)?.as_array()?;
+        let places = first(&mut last, places)?;
+        let mut units = Vec::new();
+        while !last.is_empty() {
+            let key = Key(*first(&mut last, 8)?.as_array()?);
+            units.push(Unit {
+                key,
+                object: Object::read(&self.find(&key)?)?,
+                place: Place::read(&mut last)?,
+            });
+        }
+        Some((
+            places.iter().map(|place| place.cast_signed()).collect(),
+            units,
+        ))
+    }
+
+    /// Keeps the module as the last.
+    pub fn keep(&self, places: &[i32], units: &[Unit]) {
+        let mut out = vec![count(places.len())];
+        out.extend(places.iter().map(|place| place.cast_unsigned()));
+        for unit in units {
+            out.extend(unit.key.0);
+            unit.place.write(&mut out);
+        }
+        let mut last = self.module.0.to_le_bytes().to_vec();
+        last.extend(bytes(&out));
+        self.store.insert(&self.last(), last);
+    }
+}

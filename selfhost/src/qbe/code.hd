@@ -51,9 +51,11 @@ pub fn function(f: &mut Func, index: usize) -> Result[void, string]:
     f.open(.Func(u32(index)), &of.params, &of.results)
     f.r.at = env.module.bodies[own]
     _ := f.r.index()
+    start := u32(f.r.at)
     f.open_locals(locals(&mut f.r, &of.params), of.params.len())
-    f.shift = OWN
-    f.at = f.shift.wrapping_add(u32(f.r.at))
+    f.at = u32(f.r.at) - start
+    f.shift = 0u32.wrapping_sub(start)
+    f.start = OWN.wrapping_add(start)
     # Whether code calls a function is known at its end, and one that calls
     # none can only run long in a loop. So the first block's check is written
     # last.

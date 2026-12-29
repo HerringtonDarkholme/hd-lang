@@ -11,7 +11,7 @@
 use std.cmp.max
 use std.mem.replace
 use pkg.qbe.ops
-use pkg.qbe.il.{Arg, F32, F64, I32, I64, Il, V128, il}
+use pkg.qbe.il.{Arg, F32, F64, I32, I64, Il, Site, V128, il}
 use pkg.qbe.layout.{
     DEADLINE,
     EPOCH,
@@ -137,17 +137,6 @@ pub struct Outer:
     ran: f64
     scale: f64
 
-## A place where a function's body is written instead of a call.
-pub struct Site:
-    ## The first of the numbers that its instructions have as their places,
-    ## which no other body's have.
-    pub place: u32
-    ## Where the body is in the module, and whose it is.
-    pub body: u32
-    pub function: u32
-    ## The place of the call.
-    pub caller: u32
-
 ## Where a job's first byte is in the module, which its letter, its choices and
 ## the end of the heap's part are before, so 2^32 - 10.
 pub let OWN: u32 = 0xFFFFFFF6
@@ -184,13 +173,14 @@ pub struct Func:
     pub calls: bool
     ## How many instructions came since code last counted some.
     pub passed: i64
-    ## Where the instruction is in the module, or for one in place of a call,
-    ## its number (`Site.place`), and that less where it is in `r`.
+    ## Where the instruction is in the function's body, or for one in place of a
+    ## call, its number (`Site.place`), and that less where it is in `r`.
     pub at: u32
     pub shift: u32
-    ## The bodies in place of calls since the last answer, and the next one's
-    ## place.
-    pub sites: List[Site]
+    ## Where the function's body is in the module, or 0 if it has none there.
+    pub start: u32
+    ## The bodies in place of its calls, and the next one's place.
+    sites: List[Site]
     next_place: u32
     ## The place in the module's counts of the code that the instruction is in,
     ## how often it ran, and how often what follows the instruction did.
@@ -237,6 +227,7 @@ pub fn new_func(env: *Env, r: Bytes) -> Func:
         first: 0,
         body: 0,
         shift: 0,
+        start: 0,
         sites: [],
         next_place: INLINED,
         il: il(env.module.functions.len(), env.module.types.len()),
@@ -321,6 +312,9 @@ impl Func:
     ## Ends the function.
     pub fn close(&mut self) -> void:
         self.il.end(self.defs.len(), self.labels)
+        places := replace(&mut self.next_place, INLINED) - INLINED
+        self.il.place(self.start, places, &self.sites)
+        self.sites.clear()
 
     pub fn push(&mut self, ty: u8, arg: Arg) -> void:
         self.stack.push(Value { arg, ty })
@@ -633,11 +627,6 @@ impl Func:
         }
         self.r.at = body
         outer
-
-    ## How many places the bodies in place of calls took since the last answer,
-    ## and which they are.
-    pub fn take_sites(&mut self) -> (u32, List[Site]):
-        (replace(&mut self.next_place, INLINED) - INLINED, replace(&mut self.sites, []))
 
     ## Starts a body of the type `of` in place of a call, whose arguments are on
     ## the stack. `types` are its locals', the parameters first.

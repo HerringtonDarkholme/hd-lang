@@ -146,9 +146,6 @@ pub struct Object {
     pub locs: Vec<Loc>,
     /// Of the code in `cold`.
     pub cold_locs: Vec<Loc>,
-    /// The bodies in place of calls, by place, and how many bytes they are.
-    pub sites: Vec<Site>,
-    pub places: u32,
 }
 
 /// Frees what QBE keeps for the thread that it is on, as the thread ends.
@@ -220,8 +217,6 @@ pub fn compile(il: &[u32]) -> Result<Object> {
             relocations: relocations.collect::<Result<_>>()?,
             locs: slice(obj.loc, obj.locs).to_vec(),
             cold_locs: slice(obj.cold_loc, obj.cold_locs).to_vec(),
-            sites: Vec::new(),
-            places: 0,
         })
     }
 }

@@ -809,6 +809,7 @@ dependencies = [
  "rayon",
  "rustix",
  "serde_json",
+ "sha2",
  "tempfile",
  "wasm-encoder 0.261.0",
  "wasmparser 0.261.0",

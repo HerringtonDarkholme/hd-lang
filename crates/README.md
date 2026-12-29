@@ -126,8 +126,13 @@ the default until `native` runs on every system.
    functions all the same. A module can hold how often each part of its code
    ran (`Config::record`). Then only the calls that ran most are replaced, and
    code that never ran is apart from the rest.
-2. QBE compiles each part of about 24 KB of the module's functions on a thread
-   of its own, and `hd_engine/src/compile` checks the module and links the parts.
+2. QBE compiles each function by itself, on as many threads as the build has,
+   and `hd_engine/src/compile` checks the module and links the code. A function's
+   words do not say where it is in the module, so a store that keeps its code
+   by their hash has it again after an edit elsewhere
+   (`hd_engine/src/compile/units.rs`). A release rebuild, a test program and a
+   run use the packs that Cranelift's functions are in
+   ([compile caches](../docs/compiler/engines-and-test-runner.md#182-compile-caches)).
 3. The rest of `hd_engine` is what running needs: memories, tables, traps,
    calls both ways, epochs, counts of what ran, stack traces and profiles.
 

@@ -11,7 +11,7 @@ use wasmparser::{
 };
 
 use super::meta::bad;
-use super::qbe::{self, Object, Site};
+use super::units::{Asks, Unit};
 use crate::{
     Caller, Config, Engine, Error, Extern, InstancePre, Linker, Module, Result, Store, Val,
 };
@@ -46,8 +46,8 @@ pub struct Work {
 pub struct Made {
     /// The instance's part of the heap (`Layout::places`).
     pub places: Box<[i32]>,
-    /// Of the glue, then of each part.
-    pub objects: Vec<Option<Object>>,
+    /// The code of the glue, then of each part.
+    pub parts: Vec<Option<Vec<Unit>>>,
     pub error: Option<Error>,
 }
 
@@ -56,11 +56,9 @@ struct Talk {
     work: Arc<Work>,
     /// What the instance is asked next.
     job: Vec<u8>,
-    /// Which object it makes now, or none before the first.
+    /// Which part it makes now, 0 the glue, or none before the first.
     now: Option<usize>,
-    /// The bodies in place of calls of the object that comes next, after how
-    /// many bytes they are.
-    sites: Vec<u32>,
+    asks: Asks,
 }
 
 impl Part {
@@ -87,9 +85,9 @@ impl Work {
         job
     }
 
-    /// The job of an object.
-    fn job(&self, object: usize) -> Vec<u8> {
-        let Some(part) = object.checked_sub(1) else {
+    /// The job of a part, 0 the glue.
+    fn job(&self, part: usize) -> Vec<u8> {
+        let Some(part) = part.checked_sub(1) else {
             return vec![b'g'];
         };
         let (first, count) = self.parts[part];
@@ -101,10 +99,10 @@ impl Work {
 
     /// Translates and compiles parts until none is left. Any number of threads
     /// may.
-    pub fn run(self: &Arc<Work>) {
+    pub fn run(self: &Arc<Work>, asks: Asks) {
         // Another thread may have taken the last one.
         if self.taken.load(Ordering::Relaxed) <= self.parts.len()
-            && let Err(error) = self.serve()
+            && let Err(error) = self.serve(asks)
         {
             self.taken.store(usize::MAX / 2, Ordering::Relaxed);
             let mut made = self.made.lock().unwrap_or_else(PoisonError::into_inner);
@@ -112,13 +110,13 @@ impl Work {
         }
     }
 
-    fn serve(self: &Arc<Work>) -> Result<()> {
+    fn serve(self: &Arc<Work>, asks: Asks) -> Result<()> {
         let stage = stage()?;
         let talk = Talk {
             work: Arc::clone(self),
             job: self.module(),
             now: None,
-            sites: Vec::new(),
+            asks,
         };
         let mut store = Store::new(stage.module().engine(), talk);
         let instance = stage.instantiate(&mut store)?;
@@ -138,21 +136,16 @@ impl Talk {
         if !self.job.is_empty() {
             return std::mem::take(&mut self.job);
         }
-        let object = self.work.taken.fetch_add(1, Ordering::Relaxed);
-        self.now = Some(object);
-        if object > self.work.parts.len() {
+        let part = self.work.taken.fetch_add(1, Ordering::Relaxed);
+        self.now = Some(part);
+        if part > self.work.parts.len() {
             return Vec::new();
         }
-        self.work.job(object)
+        self.work.job(part)
     }
 
-    /// Takes the answer to the last job, or in column 2 why there is none. Its
-    /// bodies in place of calls come before it, in column 3.
+    /// Takes the answer to the last job, or in column 2 why there is none.
     fn answer(&mut self, column: u8, bytes: &[u8]) -> Result<()> {
-        if column == 3 {
-            self.sites = words(bytes);
-            return Ok(());
-        }
         if column != 1 {
             return Err(Error::msg(String::from_utf8_lossy(bytes)));
         }
@@ -165,16 +158,13 @@ impl Talk {
                 .places = places;
             return Ok(());
         };
-        let mut object = qbe::compile(&words(bytes))?;
-        if let [places, sites @ ..] = &self.sites[..] {
-            (object.places, object.sites) = (*places, Site::all(sites));
-        }
+        let units = self.asks.units(&words(bytes))?;
         let made = &mut *self
             .work
             .made
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        made.objects[at] = Some(object);
+        made.parts[at] = Some(units);
         Ok(())
     }
 }

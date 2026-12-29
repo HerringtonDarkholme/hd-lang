@@ -98,6 +98,11 @@ test profile's checks. `hd_run_wasmtime::wasmtime_config` and
   `hd install` still compiles whole.
 - **Wasm is still translated.** Only Cranelift's code generation is
   skipped; parsing, validation and the CLIF translation run every time.
+- **hd's own engine** uses the same packs. Its key is a hash of QBE's input for
+  the function (`hd_engine/src/compile/units.rs`). A pack also lists the code
+  that its last module was linked of, so the same module again is only linked.
+  The body of a small function is in its callers too, so its edit compiles
+  those again.
 - **Private entries.** A pack is machine code wasmtime runs, so it is
   published with mode 0600 and read only when the reader owns it, it has
   one link and no group or other permission, and the path is no symbolic
