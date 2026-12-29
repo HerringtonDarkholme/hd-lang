@@ -148,7 +148,7 @@ measurement.
 
 ## Finding a hot spot without a profiler
 
-On wasmtime, `hd run --engine wasmtime --profile` records a sampling
+On `native`, `hd run --engine native --profile` records a sampling
 profile for the Firefox profiler. Elsewhere, time sections with the
 monotonic clock. Reading it needs `$ Clock`, so
 time in `main` or add `Clock` to the row:

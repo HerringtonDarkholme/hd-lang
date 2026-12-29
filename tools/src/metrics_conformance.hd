@@ -96,11 +96,11 @@ pub fn run!(
     data := if suite: evidence!(root) else: .None
     let mut results: List[Target] = []
     for (mode, label, expected) in [
-        ("node and wasmtime", "driver conformance on wasmtime, dev pipeline", cases.len() - 1),
+        ("node and native", "driver conformance on native, dev pipeline", cases.len() - 1),
         ("checked", "driver conformance on node, dev pipeline, checked", runtime),
         ("optimized", "driver conformance on node, optimized pipeline", runtime),
         ("checked optimized", "driver conformance on node, optimized pipeline, checked", runtime),
-        ("CLI", "CLI conformance on wasmtime", data.as_ref().map(fn(d): d.cli).unwrap_or(0))
+        ("CLI", "CLI conformance on native", data.as_ref().map(fn(d): d.cli).unwrap_or(0))
     ]:
         found := data.as_ref().and_then(fn(d): measured(d, mode, label, expected))
         results.push(

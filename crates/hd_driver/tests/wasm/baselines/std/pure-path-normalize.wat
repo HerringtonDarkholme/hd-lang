@@ -1022,7 +1022,7 @@
     return_call $std/path_windows_internal/normalize
   )
 )
-== @build: wasmtime release
+== @build: native release
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "prefix" (func $prefix (param i32 i32) (result i32 i32 i32 i32)))

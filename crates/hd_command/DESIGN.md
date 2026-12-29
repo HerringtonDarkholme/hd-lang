@@ -190,7 +190,7 @@ makes none: making them was 8.5 of the 9.2 seconds of a first `hd FILE` (4 cores
 2026-12-26). The release's own `hd` writes them with `hd --stage-images DIR`,
 and the smoke test of the archive fails when a command made one. An image is for
 a level of processors, not for the machine that made it
-(`hd_run_wasmtime/src/precompiled.rs`, `FEATURES`), so its key is the same on a
+(`hd_host/src/precompiled.rs`, `FEATURES`), so its key is the same on a
 user's machine. One without that level and a run under `HD_WORK` find no image
 of their key and make their own, as above. `cargo install hd-lang` makes the
 images in its build script and keeps them in `$HD_HOME/stages/`
@@ -203,7 +203,7 @@ have no image. The images of the others are 16 MB.
 **The program `hd`** (`launcher.rs`, #3384). The commands that are written in
 hd are one program, `selfhost/src/bin/hd.hd`, a module per command in
 `selfhost/src/command`. `hd` starts it as `hd run` starts a program, on
-Wasmtime in this process, or on Node where a build has no Wasmtime. Its files,
+`native` in this process, or on Node where a build has no native engine. Its files,
 processes, clock and terminal are std's traits. What std has no name for is the
 one host trait `host.Launcher`: this toolchain's version, lock files that an
 `hd` of another version sees too, and, until the compiler is one program with
@@ -268,7 +268,7 @@ and name its panics are for it.
 **The run of the test cases** (`test_run.rs`, `test_run/in_process.rs`,
 `selfhost/src/command/{test_run,node,limits}.hd`). The program says for each
 case what it may do, where its temporary directory and its snapshots are, and
-which programs it may start. For Wasmtime a job holds that, and the cases run
+which programs it may start. For `native` a job holds that, and the cases run
 on `cli.jobs` threads. For Node the program writes it as JSON in a directory of
 the run, a job adds the modules there and starts one process, whose lines come
 back as they are. Either job returns at once. After it, each `tested` job waits for a result
@@ -355,7 +355,7 @@ asks for it.
 
 `hd` with no arguments on a terminal opens the REPL
 (`selfhost/src/command/repl.hd`). The
-terminal REPL runs on wasmtime; a scripted session (`hd --repl FILE`)
+terminal REPL runs on `native`; a scripted session (`hd --repl FILE`)
 takes `--engine` and also runs on Node (`cli.repl.script.engine`). Its
 rules are `selfhost/src/lsp/repl.hd`, which says what to read, build and run
 next. `repl.rs` holds the session, on a thread of its own, and `prompt.rs` the
@@ -372,7 +372,7 @@ those of `hd --launcher` carry its answers.
    fixed types
    ([`cli.repl.input-types`](../../spec/cli/command-line.md#r-cli.repl.input-types)).
 3. A session thread with a guest-sized stack owns the engine's session
-   (`WasmtimeSession`, or the Node session). The main thread reads
+   (`NativeSession`, or the Node session). The main thread reads
    inputs and, on Ctrl-C, stops an input that computes or cancels one
    that waits on the host (`cli.repl.stop`, `cli.repl.cancel`).
 4. Each input builds a linked module importing the initialized storage
@@ -463,14 +463,13 @@ one run of the driver per question
 
 ## 20. Command Flows Completed
 
-Programs run on one of three engines (`engine.rs`): Node with the JS host
-(`host/*.ts`), or wasmtime or hd's own, `native`, in process. Those two have
-the same sources here (`engine/in_process.rs`, `test_run/in_process.rs`), a
-module for each host crate. `--engine NAME` picks one, else
-`HD_ENGINE`, else the compiler build's default. The shipped binary
-(`--profile dist --features dist`) defaults to Wasmtime in process;
+Programs run on one of two engines (`engine.rs`): Node with the JS host
+(`host/*.ts`), or hd's own, `native`, in process
+(`engine/in_process.rs`, `test_run/in_process.rs`). `--engine NAME` picks
+one, else `HD_ENGINE`, else the compiler build's default. The shipped binary
+(`--profile dist --features dist`) defaults to `native`;
 developer and test builds default to Node. A package host trait selects
-Node before startup unless the engine flag explicitly names one in process,
+Node before startup unless the engine flag explicitly names `native`,
 which needs an embedding Rust program with a native provider.
 
 ### 20.1 `hd test`
@@ -493,12 +492,12 @@ Continuing §7.3 at step 4:
 
 1. Check (§7.5), build the program in the dev pipeline, or with
    `--release` in the optimized pipeline and the release profile, and
-   compile it in process; Cranelift takes each function's machine code
+   compile it in process; the engine takes each function's machine code
    from the module's `clpack` entry when an earlier run compiled it
    (docs/compiler/engines-and-test-runner.md §18.2), so a warm run
-   translates the module and compiles no function. This describes the
+   of the same module translates and compiles none. This describes the
    portable-Wasm path. Built native release artifacts instead map the
-   precompiled image without translating Wasm (§20.3); their unsafe
+   precompiled image without reading Wasm (§20.3); their unsafe
    loading contract is confined to the native-artifact boundary.
 2. Read the import list; refuse a totally denied need with status 101.
 3. Instantiate with the default profile's providers and the grant.
@@ -514,7 +513,7 @@ the selected package providers with the entry whose loading selected
 them.
 `hd` prints the run's id and holds its lock while the durable
 stage (`hd_stages::durable`) journals each call, a package provider's included.
-A durable run needs wasmtime and the portable module. `hd resume` opens
+A durable run needs `native` and the portable module. `hd resume` opens
 a stopped run, selects its providers again from the pinned package and
 checks their identities, enters its pinned directory, and runs its
 pinned module with its pinned configuration; only `--time-limit`
@@ -524,8 +523,8 @@ replaces the pinned limit.
 
 - Dev, Node, and explicit `--format wasm` builds write portable Wasm to
   `build/{debug,release}/NAME.wasm`, or `files/STEM.wasm` for `hd build FILE`.
-  Wasmtime release builds instead write `.cwasm` native images at those
-  locations. Matching source, manifest, toolchain and Wasmtime compatibility
+  Release builds for `native` instead write `.cwasm` native images at those
+  locations. Matching source, manifest, toolchain and engine compatibility
   keys permit reuse without translation or compilation.
 - Native images include the metadata needed for imports, exports and source
   positions. Publication replaces the file atomically, preserving existing
@@ -544,7 +543,7 @@ replaces the pinned limit.
 
 ### 20.5 The REPL
 
-- A native session retains linked instances in one wasmtime `Store`;
+- A native session retains linked instances in one `Store` of the engine;
   a Node session retains the equivalent JS instances. Each checked input
   imports earlier initialized code and storage instead of rebuilding its
   values. Checkpoints retain the latest memory/global image and the

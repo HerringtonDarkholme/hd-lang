@@ -56,7 +56,7 @@ else
   hd="$(built hd)"
   # Small programs are most of what the tests compile: two samples of 5 % of
   # some areas, of all kinds of cases and of the optimized pipeline.
-  for mode in HD_CONFORMANCE_ENGINE=wasmtime "HD_CONFORMANCE_PHASE=runtime HD_CONFORMANCE_PIPELINE=optimized"; do
+  for mode in HD_CONFORMANCE_ENGINE=native "HD_CONFORMANCE_PHASE=runtime HD_CONFORMANCE_PIPELINE=optimized"; do
     # shellcheck disable=SC2086 # a mode is words
     (cd crates/hd_driver && env $mode HD_CONFORMANCE_ONLY=std/,lang/traits/,lang/functions/ HD_CONFORMANCE_SHARD=0/20 \
       "$(built conformance)" --exact specification_conformance_passes_except_known_failures)

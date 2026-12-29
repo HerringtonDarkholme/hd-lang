@@ -98,7 +98,7 @@ fn one_process_serves_every_text() {
 }
 
 /// The stages of a build start and end on V8, where the driver's tests do not
-/// run them when they have Wasmtime.
+/// run them with the feature `native`.
 #[test]
 fn a_builds_stages_run_on_node() {
     let dir = folder("build");

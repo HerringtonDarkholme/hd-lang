@@ -16,7 +16,7 @@
     f32.demote_f64
   )
 )
-== @build: wasmtime release
+== @build: native release
 (module
   (import "fixture" "libm_powf" (func $libm_powf (param f32 f32) (result f32)))
   (import "fixture" "float_rem_f64" (func $float_rem_f64 (param f64 f64) (result f64)))

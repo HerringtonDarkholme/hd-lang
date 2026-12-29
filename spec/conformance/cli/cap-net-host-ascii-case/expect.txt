@@ -6,12 +6,12 @@
 run: hd run --engine node --cap Net=Kiwi.invalid
 stdout: connect not granted: kiwi.invalid:80
 stdout: lookup not granted: kiwi.invalid
-run: hd run --engine wasmtime --cap Net=Kiwi.invalid
+run: hd run --engine native --cap Net=Kiwi.invalid
 stdout: connect not granted: kiwi.invalid:80
 stdout: lookup not granted: kiwi.invalid
 run: hd run --engine node --cap Net=*.INVALID
 stdout: connect granted
 stdout: lookup granted
-run: hd run --engine wasmtime --cap Net=*.INVALID
+run: hd run --engine native --cap Net=*.INVALID
 stdout: connect granted
 stdout: lookup granted

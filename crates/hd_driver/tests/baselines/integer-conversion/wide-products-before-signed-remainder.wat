@@ -59,7 +59,7 @@
     i32.rem_s
   )
 )
-== @build: wasmtime release
+== @build: native release
 (module
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))

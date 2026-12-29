@@ -40,9 +40,9 @@ interfaces and does not reach around them:
                                 run the link-time cleanup ═══════════════► [link entry] = Wasm bytes
                                   │
             ┌─────────────────────┴──────────────────────────┐
-            ▼ native (hd_run_wasmtime)                        ▼ browser (hd_web + generated JS glue)
+            ▼ native (hd_host)                        ▼ browser (hd_web + generated JS glue)
    in-process module cache, clpack entries          program worker: WebAssembly.compile
-   InstancePre + pooling allocator                  imports from the JS host
+   InstancePre                                      imports from the JS host
    Store per run / per test case                    poll/wake loop on the worker's event loop
    poll/wake driver + host reactor                  sync XHR for block_on        
 ```
@@ -50,7 +50,7 @@ interfaces and does not reach around them:
 `═══►` marks a cache boundary. Every boundary goes through `CacheStore`,
 and every key follows crates/hd_cache/DESIGN.md §5.3's hygiene: no paths,
 no IDs, no thread counts. Link folds byte-identical functions (§13.7).
-`hd_run_wasmtime` compiles and runs outside the task graph.
+`hd_host` compiles and runs outside the task graph.
 
 `Link` emits every instance of the program in one task, on one thread
 (`selfhost/src/link`).
@@ -61,7 +61,7 @@ no IDs, no thread counts. Link folds byte-identical functions (§13.7).
 | --- | --- | --- | --- | --- | --- | --- |
 | Collect | program roots, TIR of reachable modules, impl tables | the instance set, the import set, the type set | program | one task; in release the ownership passes run one call-graph level of components at a time on the task's threads | inside `link` | none |
 | Link | the instance set and its owned bodies | one Wasm module with its custom sections | program | one task: emission serial; the per-function cleanups of `Module::finish` on the task's threads | `link` | §13.10 |
-| Compile (outside the task graph) | Wasm bytes, engine config | wasmtime's module | program and pipeline | no: one thread per module | Cranelift's code per function, in `clpack` entries (docs/compiler/engines-and-test-runner.md §18.2) | the module bytes and wasmtime's compatibility hash |
+| Compile (outside the task graph) | Wasm bytes, engine config | the engine's module | program and pipeline | no: one thread per module | QBE's code per function, in `clpack` entries (docs/compiler/engines-and-test-runner.md §18.2) | the module bytes and the engine's compatibility hash |
 | Instantiate and run | precompiled module, host | outcome, output | run or test case | test cases in parallel | no | none |
 
 There is no MIR stage: the checker's TIR is the input of `Collect` and
@@ -123,7 +123,7 @@ and `selfhost/src/link`'s.
 | `hd_driver` | the pipelines (`opt`, [optimizer.md](optimizer.md)), what tools read of a module (`wasm`), and the threads and store of a run |
 | `hd_host_abi` | the host ABI description: traits, methods, codecs, wait flags, host primitive imports |
 | `hd_run` | engine-independent runtime pieces: a module's sections, grants, import checks |
-| `hd_run_wasmtime` | the wasmtime engine, providers of the default profile, the in-process module cache and the `clpack` code cache |
+| `hd_host` | the host of `hd_engine`, providers of the default profile, the in-process module cache and the `clpack` code cache |
 | `hd_web` | the compiler in the playground's worker |
 
 The JS host's codecs and method descriptors (`host/gen/abi.ts`) are
@@ -341,13 +341,13 @@ separate from the profile:
   `ProgramEnv::build_profile`. `prog_key` holds it, so a
   debug and a release build never share code.
 - The **pipeline** is not observable: dev or optimized. It decides which
-  optimization passes run and the Cranelift setting. A program's output,
+  optimization passes run. A program's output,
   panic categories and sites, effect order, `is` and type ids are the
   same in both (docs/compiler/tiering.md §4).
 - `hd run`, `hd test` and the REPL use the **dev pipeline**: structure
-  folds and std/`@inline` inlining, then Cranelift `None`.
+  folds and std/`@inline` inlining.
 - `--release` selects the **optimized pipeline**: the hd passes of
-  docs/compiler/optimizer.md §3.1, then Cranelift `Speed`. On `hd build`, `hd run` and `hd FILE` it also
+  docs/compiler/optimizer.md §3.1. On `hd build`, `hd run` and `hd FILE` it also
   selects the release profile; `hd test --release` keeps the test
   profile.
 - The optimized pipeline also inlines ordinary user functions and runs
@@ -424,7 +424,7 @@ pipeline runs the passes (§12.6).
 lowers to (`selfhost/src/program/cost.hd`) against LLVM's thresholds scaled to Wasm
 (`INLINE_THRESHOLD`, `HINT_THRESHOLD`, `LOCALLY_HOT_THRESHOLD`,
 `COLD_SITE_THRESHOLD`, `OPT_SIZE_THRESHOLD`), with at most four copy
-rounds; a wasmtime build's derived methods take `.Auto`, the hinted
+rounds; a `native` build's derived methods take `.Auto`, the hinted
 threshold. `closure_spec` uses the
 [optimizer defaults](optimizer.md#8-inline-budget).
 
@@ -927,12 +927,12 @@ the group and a member index.
 
 **Stable numbering.** An emitted body holds no
 program-wide dense number that changes when something is added
-elsewhere, apart from function indices in `call`, which wasmtime's
+elsewhere, apart from function indices in `call`, which the engine's
 per-function cache abstracts, and the exceptions of
 [docs/compiler/lowering-catalog.md](lowering-catalog.md#numbering) (type immediates,
 direct constant globals, `ref.func`). Context key ids are content hashes written as
 constants. An index space that leaves fewer than 95 percent of functions
-hitting wasmtime's cache after one addition moves behind a getter.
+hitting the engine's cache after one addition moves behind a getter.
 
 **Positions.** A site or a statement line is an **anchor**: the item's stable
 path and the index of a TIR instruction in its body. Instruction indices
@@ -967,7 +967,7 @@ that is compiled or cached.
 | number of instances | reachability; folding; rows are not type arguments |
 | emission time | one walk of each instance's owned body |
 | type section size | structural canonicalization and dedup at link (§15.3) |
-| Cranelift time | wasmtime's per-function cache |
+| machine code | the engine's per-function cache |
 
 No per-item instance budget exists: reachability and folding bound the
 count.
@@ -982,7 +982,7 @@ thread (`selfhost/src/link/program.hd`), and links them into one module.
   numbered in content order, so the bytes do not depend on threads or
   task order (docs/compiler/wasm.md §15.8). The order does not keep
   indices stable: inserting a function with a smaller key renumbers every
-  later one, which wasmtime's per-function cache abstracts for `call`.
+  later one, which the engine's per-function cache abstracts for `call`.
 - **Function table.** One active element segment fills the table with
   every function a closure value or a vtable slot names; `call_indirect`
   calls through it. A REPL session's table may grow; a program's has a

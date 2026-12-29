@@ -29,7 +29,7 @@ neighbour true
 global true
 pointer 2
 map true field true tuple true
-== @build: wasmtime dev
+== @build: native dev
 exit: 0
 -- stdout
 grid true true
@@ -39,7 +39,7 @@ neighbour true
 global true
 pointer 2
 map true field true tuple true
-== @build: wasmtime release
+== @build: native release
 exit: 0
 -- stdout
 grid true true

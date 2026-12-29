@@ -57,7 +57,7 @@ fn programs!() -> Package $ Env + FsRead + FsWrite + TestRunner:
 
 it("keeps the cold slot of a host's method only where a program needs it", timeout=5minutes):
     given := programs!()
-    for engine in ["node", "wasmtime"]:
+    for engine in ["node", "native"]:
         for (args, folder) in [([], "debug"), (["--release", "--format", "wasm"], "release")]:
             built := given.at.command!(["build", "--engine", engine, args...])
                 .env("HD_PROFILE", "perfmap")

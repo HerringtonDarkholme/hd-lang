@@ -13,7 +13,7 @@
 ## (trait.typeid.name.package, trait.typeid.name.single-file). Repeated frames
 ## print once, then how many more times they repeat.
 use pkg.wasm.{function_names, sections}
-use pkg.{Place, exits, place, prints, program, released, set_modified, std_lines, wasmtime}
+use pkg.{Place, exits, native, place, prints, program, released, set_modified, std_lines}
 use std.fs.{FsRead, FsWrite, rename}
 use std.host.Env
 use std.process.Process
@@ -334,22 +334,22 @@ it("prints the frames of a stored build's panics"):
         assert(tested.contains(said), "round $round: $tested")
         assert_equal(std_lines(root.hd!(["run"]).stderr), PICKED, "round $round")
 
-# #2385 accepts Wasmtime's omission of native-inlined frames. The trap's
+# #2385 accepts the omission of native-inlined frames. The trap's
 # category and status still survive inlining and serialization.
 it("reports a trap in an inlined function of an image"):
-    wasmtime()
+    native()
     root := shop!("main", "a_copy_inside_a_copy_reports_each_frame")
-    build!(&root, ["--engine", "wasmtime", "--release"])
-    ran := root.hd!(["--engine", "wasmtime", "build/release/shop.cwasm"])
+    build!(&root, ["--engine", "native", "--release"])
+    ran := root.hd!(["--engine", "native", "build/release/shop.cwasm"])
     exits(&ran, 3)
     assert(ran.stderr.contains("integer-division-by-zero"), ran.stderr)
 
 it("reports the frames that an image kept, without its sources"):
-    wasmtime()
+    native()
     root := shop!("main", "native_recursive")
-    build!(&root, ["--engine", "wasmtime", "--release"])
+    build!(&root, ["--engine", "native", "--release"])
     rename!(root.root.join("src"), root.root.join("hidden-sources")).unwrap()
-    ran := root.hd!(["--engine", "wasmtime", "build/release/shop.cwasm"])
+    ran := root.hd!(["--engine", "native", "build/release/shop.cwasm"])
     exits(&ran, 3)
     assert(ran.stderr.contains("integer-division-by-zero"), ran.stderr)
     assert(ran.stderr.contains("src/main.hd:4 shop.main.depth"), ran.stderr)

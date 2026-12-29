@@ -27,7 +27,7 @@
 ## among them, as for `FoldTwoEntryPHINode`. The backend lowers the
 ## scalar `select` of a 1 and a 0 to the condition itself, zero-extended
 ## (`InstCombine`'s `select c, 1, 0` to `zext c`), and any other to Wasm's
-## `select`, which Cranelift lowers to a conditional move.
+## `select`, which a backend lowers to a conditional move.
 ##
 ## - **A short-circuit operator with a cheap right side.** `a || r` and
 ##   `a && r` branch around `r`'s block. When that block only reads

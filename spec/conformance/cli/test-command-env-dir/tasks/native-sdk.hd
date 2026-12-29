@@ -7,7 +7,7 @@ pub fn main!() -> void $ Console + Env + Sys + Process:
     command := Command::new(string(executable))
         .arg("tasks/environment.hd")
         .arg("--engine")
-        .arg("wasmtime")
+        .arg("native")
         .env("PATH", "")
         .env("HD_STD", "deliberately-missing-std-override")
         .env_remove("HD_STD")

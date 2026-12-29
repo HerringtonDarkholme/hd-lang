@@ -393,10 +393,7 @@ fn install!(
     builds := Builds { target: line.flags.target, jobs: .None }
     word := line.operand.unwrap_or("")
     source := unless_failed(installed!(word, &builds), reporter)?
-    let image: Engine? = if choice.engine.in_process() && !line.portable:
-        .Some(choice.engine)
-    else:
-        .None
+    image := choice.engine.in_process() && !line.portable
     built := compiled!(&source, line, choice, reporter)?
     root := unless_failed(locked!(path), reporter)?
     put := root.put!(&source, &built, image)
@@ -437,7 +434,7 @@ fn compiled!(
             return .Err(reporter.fail(refusal))
         consent := Consent::new(&program.capabilities, &[])
         homes := Hosts.Packages(package.homes.clone())
-        found := match select!(.Wasmtime, &module.contract, &module.tables, &homes, &consent):
+        found := match select!(.Native, &module.contract, &module.tables, &homes, &consent):
             .Ok(found) => found
             .Err(report) => return .Err(reporter.stop(&[report]))
         grants := unless_failed(real!(&program.capabilities, package.files.directory), reporter)?
@@ -497,7 +494,7 @@ impl Root:
         &self,
         source: &Installed,
         built: &List[Built],
-        image: Engine?,
+        image: bool,
     ) -> Result[void, string] $ Clock + Console + FsRead + FsWrite + Launcher + Process:
         owner := match &source.fetched:
             .Some(fetched) => "host:${fetched.host}"
@@ -542,7 +539,7 @@ impl Root:
         source: &Installed,
         owner: string,
         built: &List[Built],
-        image: Engine?,
+        image: bool,
         generation: string,
         bare: &List[string],
         after: &mut Registry,
@@ -575,14 +572,15 @@ impl Root:
                 generation,
                 abi: RUNTIME_ABI_REVISION,
                 sha256: "",
-                format: if image.is_some(): "cwasm" else: "wasm",
+                format: if image: "cwasm" else: "wasm",
                 capabilities: json_of(&program.grants),
                 c,
             }
             artifact := "${self.path.join("installed").join(record.artifact())}"
-            match image:
-                .Some(engine) => native!(program.module.number, engine, false, artifact)?
-                .None => write!(program.module.number, artifact)?
+            if image:
+                native!(program.module.number, false, artifact)?
+            else:
+                write!(program.module.number, artifact)?
             record.sha256 = digest!(artifact)?
             after.commands[program.name] = record
         create_dir_all!(self.path.join("bin")).map_err(told)?
@@ -636,12 +634,12 @@ pub fn launched!(args: List[string]) -> u8 $ Console + Env + FsRead + FsWrite + 
     ready := match installed_program!(args[0], args[1]):
         .Ok(ready) => ready
         .Err(why) => return fail(why)
-    engine := match ready.module.image:
-        .Some(engine) => Choice { engine, named: true }
-        .None =>
-            match chosen(.None):
-                .Ok(engine) => engine
-                .Err(why) => return fail(why)
+    engine := if ready.module.image:
+        Choice { engine: .Native, named: true }
+    else:
+        match chosen(.None):
+            .Ok(engine) => engine
+            .Err(why) => return fail(why)
     start!(ready, Options { engine, args: args.slice(3, args.len()) }, &mut reporter)
 
 ## The program `name` of the root at `path`, once each file of it has the hash
@@ -683,18 +681,10 @@ fn installed_program!(
             },
         )
     module := match prebuilt!(artifact, record.format == "cwasm")?:
-        .Built(_, module) => module
+        .Built(module) => module
         _ => return .Err("installed artifact is not one of this hd; $again")
     root.lock.dispose!()
-    .Ok(
-        Ready {
-            module,
-            name,
-            hosts: .Copied(libraries),
-            table: grants_of(&record.capabilities)?,
-            optimized: true,
-        },
-    )
+    .Ok(Ready { module, name, hosts: .Copied(libraries), table: grants_of(&record.capabilities)? })
 
 tests:
     use pkg.command.machine.FakeLauncher
@@ -739,22 +729,22 @@ tests:
             [
                 "prebuilt $at",
                 "write 7 /tmp/hd-run-0/main.wasm",
-                "exec 7 shop(a,--release) node optimized limits: FsRead:/work/data consent: Clock:1 site=/tmp/hd-run-0 0/0",
+                "exec 7 shop(a,--release) node limits: FsRead:/work/data consent: Clock:1 site=/tmp/hd-run-0 0/0",
             ],
         )
 
     it("an engine with images keeps one, and its programs run on it"):
         world := shop!()
-        assert_equal(world.run!(run, ". --root=/r --engine wasmtime")._0, 0)
+        assert_equal(world.run!(run, ". --root=/r --engine native")._0, 0)
         record := &registry!(&world).commands[&"shop"]
         assert_equal(record.format, "cwasm")
         assert_equal(
             world.compiler.lines()[2],
-            "native 7 wasmtime /r/installed/${record.generation}/shop.cwasm",
+            "native 7 /r/installed/${record.generation}/shop.cwasm",
         )
         assert_equal(world.run!(launched, "/r shop --"), (0, "", ""))
-        assert(world.compiler.lines()[1].starts_with("exec 7 shop() wasmtime optimized "))
-        assert_equal(world.run!(run, ". --root=/r --engine wasmtime --format wasm")._0, 0)
+        assert(world.compiler.lines()[1].starts_with("exec 7 shop() native "))
+        assert_equal(world.run!(run, ". --root=/r --engine native --format wasm")._0, 0)
         assert_equal(registry!(&world).commands[&"shop"].format, "wasm")
 
     it("a new installation takes the place of the last one, and an uninstallation removes it"):

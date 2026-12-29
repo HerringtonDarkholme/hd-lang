@@ -1,5 +1,5 @@
 # @dump: stdout
-# @build: dev | release | wasmtime release
+# @build: dev | release | native release
 # The positive test protects the old value only. The wrapping predecessor
 # of the new value must still trip the bounds check.
 fn read(items: &mut List[i32]) -> i32:

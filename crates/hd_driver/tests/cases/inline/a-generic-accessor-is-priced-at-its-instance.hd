@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # Release: a generic accessor is priced at its instance, as its
 # instance's Wasm lowers: `first[T]` at `i64` is a length test and a
 # load, under an ordinary site's threshold, and is copied.

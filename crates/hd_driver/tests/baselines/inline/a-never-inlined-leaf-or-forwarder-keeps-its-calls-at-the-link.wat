@@ -23,7 +23,7 @@
     return_call $seven
   )
 )
-== @build: std wasmtime release
+== @build: std native release
 (module
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
   (func $main (param $provider0 i32) (param $provider0.vtable i32)

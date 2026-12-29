@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: v8 release | wasmtime release
+# @build: v8 release | native release
 # @helper: std/io/impl Read for Empty.read
 # @helper: std/io/impl Write for Sink.write
 # expected: the constructors and primitive endpoint bodies need no host call, allocation or byte scan; EOF uses the static empty buffer.

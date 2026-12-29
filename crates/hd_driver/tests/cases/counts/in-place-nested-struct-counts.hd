@@ -1,5 +1,5 @@
 # @dump: stdout
-# @build: checked | wasmtime checked | release checked | wasmtime release checked
+# @build: checked | native checked | release checked | native release checked
 # A lowered count must reach a nested enum borrowed in memory, even without Wasm locals (#2560).
 use std.testing.assert
 

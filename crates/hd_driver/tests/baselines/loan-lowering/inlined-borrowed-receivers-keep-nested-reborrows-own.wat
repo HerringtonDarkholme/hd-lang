@@ -76,7 +76,7 @@
     i32.store $heap
   )
 )
-== @build: wasmtime release
+== @build: native release
 (module
   (import "fixture" "heap" (memory $heap 1))
   (func $"impl Cell.tick" (param $self i32) (param $amount i32)

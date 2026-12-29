@@ -23,7 +23,7 @@ nested 1 list 1 calls 6
 read 2
 lend 1 1
 temporary 0
-== @build: wasmtime dev
+== @build: native dev
 exit: 0
 -- stdout
 field 2 tuple 1 index 1
@@ -31,7 +31,7 @@ nested 1 list 1 calls 6
 read 2
 lend 1 1
 temporary 0
-== @build: wasmtime release
+== @build: native release
 exit: 0
 -- stdout
 field 2 tuple 1 index 1

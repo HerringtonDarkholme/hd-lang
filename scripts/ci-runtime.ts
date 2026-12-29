@@ -13,7 +13,7 @@ if (!Number.isSafeInteger(jobs) || jobs < 1 || !Number.isSafeInteger(limit) || l
 function cases(): string[] {
   // This target owns the process signal mask (harness = false). Running
   // it with --list would execute the test outside its deadline.
-  if (target === "crates/hd_run_wasmtime/child_signals") {
+  if (target === "crates/hd_host/child_signals") {
     return [""];
   }
   // cost: one discovery process per binary, reading only its test names.

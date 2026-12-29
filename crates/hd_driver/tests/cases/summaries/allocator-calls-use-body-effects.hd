@@ -1,5 +1,5 @@
 # @dump: own
-# @build: v8 release std | wasmtime release std
+# @build: v8 release std | native release std
 # Ordinary allocator calls and ordinary wrappers get body-derived write
 # summaries. Their spelling cannot prove a fresh return or private writes.
 # A header read after the call is reloaded unless IR effects prove it safe.

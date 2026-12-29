@@ -147,7 +147,7 @@ pub fn run!(directory: Path) -> Result[string, ToolError] $ FsRead + FsWrite + P
         .parse::[u32]()
         .map_err(fn(error): ToolError.Host("$error"))?
     after := input!(directory, after_number)?
-    original := bytes!(directory, "wasmtime.journal")?
+    original := bytes!(directory, "native.journal")?
     let mut sources: List[(u32, string)] = []
     let mut actions = [Action { op: "open" }]
     for input in &inputs:

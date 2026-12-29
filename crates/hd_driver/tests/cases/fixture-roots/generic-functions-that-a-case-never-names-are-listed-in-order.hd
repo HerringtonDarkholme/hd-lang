@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: dev | wasmtime
+# @build: dev | native
 # A generic function has no code without a type. The second build finds the first
 # one's work in the store, and lists them too.
 fn z[T](x: T) -> T:

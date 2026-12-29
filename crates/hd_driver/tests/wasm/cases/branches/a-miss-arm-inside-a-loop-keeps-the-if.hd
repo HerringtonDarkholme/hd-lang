@@ -1,8 +1,8 @@
 # expected: copied Map results test the lookup condition once, and short query keys stay in registers rather than loop-address slots (#3069)
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # Inside a loop, an `if A else br N` whose `br` stays in the loop keeps
-# its `if` (#3040): Cranelift lays out an `if`'s `then` arm next to the
+# its `if` (#3040): a backend may lay out an `if`'s `then` arm next to the
 # join, so the hit arm falls through, where `i32.eqz; br_if` would put the
 # miss arm's code there and make the hit arm jump over it. The map probe's
 # tag test still threads (#2926). In `until_missing`, the miss arm leaves

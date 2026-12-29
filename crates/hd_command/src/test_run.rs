@@ -11,40 +11,18 @@ use std::sync::{Arc, Mutex, mpsc};
 use hd_base::wire::{Reader, Writer};
 
 use crate::asked::{flag, whole};
-use crate::engine::EngineKind;
 use crate::test_cmd::{Package, package};
 use crate::{lock, with_host};
 
-#[cfg(feature = "wasmtime")]
-#[allow(clippy::duplicate_mod, reason = "the same sources over two hosts")]
-#[path = "test_run"]
-mod on_wasmtime {
-    use crate::engine::on_wasmtime as engine;
-    use hd_run_wasmtime as host;
-    #[path = "in_process.rs"]
-    mod in_process;
-    pub(super) use in_process::Run;
-}
-#[cfg(not(feature = "wasmtime"))]
-use absent as on_wasmtime;
-#[cfg(native_engine)]
-#[allow(clippy::duplicate_mod, reason = "the same sources over two hosts")]
-#[path = "test_run"]
-mod on_native {
-    use crate::engine::on_native as engine;
-    use hd_run_native as host;
-    #[path = "in_process.rs"]
-    mod in_process;
-    pub(super) use in_process::Run;
-}
-#[cfg(not(native_engine))]
-use absent as on_native;
-#[cfg(not(native_engine))]
-mod absent;
+#[cfg(not(feature = "native"))]
+#[path = "test_run/absent.rs"]
+mod in_process;
+#[cfg(feature = "native")]
+mod in_process;
 
 /// The kinds of the events of a run.
 const END: u8 = 0;
-#[cfg(feature = "wasmtime")]
+#[cfg(feature = "native")]
 const CASE: u8 = 1;
 const FAILED: u8 = 2;
 const LINE: u8 = 3;
@@ -91,12 +69,7 @@ fn start(
 /// `test run`: runs cases on the package's engine, which is in this process.
 pub(crate) fn here(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let package = package()?;
-    if package.engine() == EngineKind::Native {
-        let run = on_native::Run::read(package, r)?;
-        whole(r)?;
-        return start(move |tell| run.go(tell));
-    }
-    let run = on_wasmtime::Run::read(package, r)?;
+    let run = in_process::Run::read(package, r)?;
     whole(r)?;
     start(move |tell| run.go(tell))
 }

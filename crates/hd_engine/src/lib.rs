@@ -1,7 +1,6 @@
-//! hd's own engine for WebAssembly on the systems in `targets`: QBE makes machine code of
-//! a module (`compile`), and this runs it, with the names and the shapes of
-//! Wasmtime's embedding API, so one host serves both engines
-//! (`crates/hd_run_wasmtime`). For any other target the crate is empty.
+//! hd's own engine for WebAssembly on the systems that
+//! `build.rs` names: QBE makes machine code of a module (`compile`), and this
+//! runs it for the host (`crates/hd_host`).
 //!
 //! - `layout.rs` says where code finds what is not in the guest's memory.
 //! - `arch` has what differs by processor, and `os` what differs by system:
@@ -11,7 +10,6 @@
 //! - `code.rs` is a compiled module and its image on disk, `memory.rs` a
 //!   memory, `store.rs`, `instance.rs` and `linker.rs` what runs.
 
-#![cfg(engine_supported)]
 #![allow(
     clippy::cast_possible_truncation,
     reason = "an address has 64 bits here, and a value's type is its low bits"
@@ -35,16 +33,14 @@ mod os;
 mod profile;
 mod store;
 mod switch;
+mod symbols;
 mod trace;
 mod trap;
 mod types;
 
 pub use call::{Func, TypedFunc, WasmParams, WasmResults};
 pub use code::Module;
-pub use engine::{
-    CacheStore, Config, Engine, Inlining, InstanceAllocationStrategy, OptLevel,
-    PoolingAllocationConfig, ProfilingStrategy,
-};
+pub use engine::{CodeStore, Config, Engine, Profiler};
 pub use error::{Error, OutOfMemory, Result};
 pub use instance::{Export, Extern, Global, Instance, Memory, MemoryAccessError, Table};
 pub use linker::{InstancePre, Linker};

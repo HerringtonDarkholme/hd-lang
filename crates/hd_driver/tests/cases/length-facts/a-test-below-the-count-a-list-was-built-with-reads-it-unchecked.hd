@@ -1,5 +1,5 @@
 # @dump: wat stdout
-# @build: wasmtime release
+# @build: native release
 # In release, a list built with a known count holds at least that many
 # elements, so a loop test against the count bounds an index below the
 # list's length (`pkg.opt.prove`'s lengths): a comprehension over `0..n`

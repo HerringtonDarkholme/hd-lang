@@ -11,7 +11,7 @@ set keys preserved
 exit: 0
 -- stdout
 set keys preserved
-== @build: wasmtime release
+== @build: native release
 exit: 0
 -- stdout
 set keys preserved

@@ -7,7 +7,7 @@
 //! This process runs its jobs beside each other, an instance of the runner per
 //! case, and answers what each asks: the repository's files, a build of a
 //! program, and a run of a built one on Node (`conformance/node.rs`) or
-//! Wasmtime (`conformance/wasmtime.rs`).
+//! hd's own engine (`conformance/native.rs`).
 //!
 //! Every indexed case must pass, except a case listed in the root
 //! `KNOWN_FAILURES.tsv` for the judging engine. A listed case that passes
@@ -17,7 +17,7 @@
 //! | Variable | What it does |
 //! | --- | --- |
 //! | `HD_CONFORMANCE_ONLY=a,b` | takes the cases whose path or rule contains a part, and prints why each other than a pass is none. Only CI (`CI=true`) runs the suite without it, or with it more than half of the suite. It also names std's modules (`std/`, `std-doc/`) and the places of the examples |
-//! | `HD_CONFORMANCE_ENGINE` | `node`, the default; `wasmtime`, which runs each program on both engines, fails when they differ, and judges by Wasmtime; `wasmtime-only`. Each engine runs a build made for it (`docs/compiler/optimizer.md` §5, Q3). Both need `--features wasmtime` |
+//! | `HD_CONFORMANCE_ENGINE` | `node`, the default; `native`, which runs each program on both engines, fails when they differ, and judges by `native`; `native-only`. Each engine runs a build made for it (`docs/compiler/optimizer.md` §5, Q3). Both need `--features native` |
 //! | `HD_CONFORMANCE_PIPELINE` | `dev`, the default, or `optimized` |
 //! | `HD_CONFORMANCE_CHECKED=1` | builds with the checked runtime (`docs/compiler/wasm.md` §23.24): a leak, a double free or a count change on a freed block panics `count-audit` |
 //! | `HD_CONFORMANCE_TARGET` | `wasm32`, the default, or `wasm64`, for the cases whose `# fixture-target:` allows it |
@@ -29,7 +29,7 @@
 //! | `HD_VERIFY` | verifies each body between the stages |
 //! | `HD_TEST_TIMINGS=1` | logs each case's time, that of each of its builds by kind of task, and that in Node |
 //! | `HD_TEST_JOBS` | the threads, by default one per core up to eight |
-//! | `HD_CACHE` | keeps Wasmtime's machine code below it for a later run |
+//! | `HD_CACHE` | keeps the native engine's machine code below it for a later run |
 //!
 //! Every build verifies the output of the ownership passes
 //! (`Packages::verify_own`), in a release build of the tests too, so a pass
@@ -59,9 +59,9 @@ use serde_json::{Value, json};
 #[path = "conformance/node.rs"]
 mod node;
 
-#[cfg(feature = "wasmtime")]
-#[path = "conformance/wasmtime.rs"]
-mod wasmtime;
+#[cfg(feature = "native")]
+#[path = "conformance/native.rs"]
+mod native;
 
 /// What the runner asks beside files (`selfhost/src/conformance/suite.hd` says
 /// what each holds).
@@ -117,8 +117,6 @@ struct Held {
 struct Run {
     module: usize,
     engine: String,
-    #[cfg_attr(not(feature = "wasmtime"), allow(dead_code))]
-    optimized: bool,
     profile: Option<String>,
     work: Work,
 }
@@ -205,9 +203,9 @@ impl Job<'_> {
                 Value::Null
             }
             Ask::Clock => json!(self.started.elapsed().as_secs_f64()),
-            #[cfg(feature = "wasmtime")]
-            Ask::CodeCache => return Ok(Some(wasmtime::code_cache_line().into_bytes())),
-            #[cfg(not(feature = "wasmtime"))]
+            #[cfg(feature = "native")]
+            Ask::CodeCache => return Ok(Some(native::code_cache_line().into_bytes())),
+            #[cfg(not(feature = "native"))]
             Ask::CodeCache => Value::Null,
         };
         Ok(Some(given.to_string().into_bytes()))
@@ -217,8 +215,8 @@ impl Job<'_> {
         let wasm = &self.modules[run.module];
         match run.engine.as_str() {
             "node" => node::run(wasm, run.profile.as_deref(), &run.work),
-            #[cfg(feature = "wasmtime")]
-            "wasmtime" => wasmtime::run(wasm, run),
+            #[cfg(feature = "native")]
+            "native" => native::run(wasm, run),
             other => Err(format!("this build of the tests has no engine {other}")),
         }
     }
@@ -364,7 +362,7 @@ fn built(build: &Build, store: &dyn CacheStore, threads: usize, audit: bool) -> 
             .collect(),
         profile: build.profile.clone(),
         target: match build.engine.as_str() {
-            "wasmtime" => EngineTarget::Wasmtime,
+            "native" => EngineTarget::Native,
             _ => EngineTarget::V8,
         },
         wasm_target: WasmTarget::parse(&build.target).expect("the runner names a target"),
@@ -493,7 +491,7 @@ fn given(threads: usize) -> Value {
             (name, value)
         })
         .collect();
-    json!({ "env": env, "wasmtime": cfg!(feature = "wasmtime"), "jobs": threads })
+    json!({ "env": env, "native": cfg!(feature = "native"), "jobs": threads })
 }
 
 #[derive(Deserialize)]
@@ -535,10 +533,10 @@ fn run(part: &Value) {
     // The stack that `hd` gives its command thread, under which the compiler
     // takes a chain of `grammar.limit.chain`'s 10,000 links.
     let stack = hd_driver::sched::pool::WORKER_STACK;
-    // The drop of Wasmtime's code cache, after the run, writes its sizes.
-    #[cfg(feature = "wasmtime")]
-    let (stack, _code) = if plan["wasmtime"] == true {
-        (stack.max(wasmtime::worker_stack()), wasmtime::code_cache())
+    // The drop of the native engine's code cache, after the run, writes its sizes.
+    #[cfg(feature = "native")]
+    let (stack, _code) = if plan["native"] == true {
+        (stack.max(native::worker_stack()), native::code_cache())
     } else {
         (stack, None)
     };

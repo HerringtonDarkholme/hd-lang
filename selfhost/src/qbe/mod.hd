@@ -8,6 +8,4 @@
 ##   values and blocks, `rows.hd` for the instructions that are one operation,
 ##   and `arithmetic.hd` for those that are more.
 ## - `il.hd` writes it all.
-## - `counts.hd` writes how often a module's code ran into the module
-##   (`src/bin/stage_counts.hd`).
-pub use self.{counts, jobs}
+pub use self.{jobs}

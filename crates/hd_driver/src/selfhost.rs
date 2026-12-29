@@ -3,8 +3,8 @@
 //! parser and the resolver are the only ones there are.
 //!
 //! The driver calls a stage through a [`StageRunner`], which the client
-//! supplies (`hd_command`'s runs a release image on Wasmtime or a module on
-//! Node; the page runs a module beside the compiler's). The stage reads its input and gives its
+//! supplies (`hd_command`'s runs a release image on `hd_engine` or a module
+//! on Node; the page runs a module beside the compiler's). The stage reads its input and gives its
 //! output through its package host trait, which the runner provides: the
 //! source in, and the answer out, lent for one call, with one copy.
 //!
@@ -121,27 +121,27 @@ fn installed() -> Option<&'static Installed> {
     INSTALLED.get()
 }
 
-/// The stages of a process of tests: on Node, or, as in `hd`, on Wasmtime
-/// when this crate has the `wasmtime` feature. Their images are then in
+/// The stages of a process of tests: on Node, or, as in `hd`, in process
+/// when this crate has the feature `native`. Their images are then in
 /// `target/stages/native`, which every test process of the checkout shares
-/// (`hd_run_wasmtime::kept_stage`).
+/// (`hd_host::kept_stage`).
 ///
 /// # Panics
 /// A stage's file cannot be written.
 #[cfg(feature = "testing")]
 #[must_use]
 pub fn embedded() -> &'static hd_stages::testing::Embedded {
-    #[cfg(feature = "wasmtime")]
+    #[cfg(feature = "native")]
     {
         use hd_stages::testing::Embedded;
         static STAGES: OnceLock<Embedded> = OnceLock::new();
         STAGES.get_or_init(|| {
             let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/stages/native");
-            let stages = hd_stages_wasmtime::Stages::kept_in(dir.as_ref());
+            let stages = hd_stages_native::Stages::kept_in(dir.as_ref());
             Embedded::on(Arc::new(stages))
         })
     }
-    #[cfg(not(feature = "wasmtime"))]
+    #[cfg(not(feature = "native"))]
     hd_stages::testing::embedded()
 }
 

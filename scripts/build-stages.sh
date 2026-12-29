@@ -8,7 +8,7 @@
 # (`hd_stages`'s `page` feature).
 #
 # For each stage it writes to target/stages/:
-#   NAME.wasm           the module, which runs on V8 and on Wasmtime
+#   NAME.wasm           the module, which runs on V8 and on hd's own engine
 #   NAME.inputs         stage0's pin and the inputs it was built from, which
 #                       `build-stages.sh --check` compares with the checkout
 #   hd-stages.manifest  text manifest of runtime/test `.wasm` digests, renamed
@@ -67,7 +67,7 @@ build() {
   local files="src/bin/$1_files.hd" built="$package/build/release/files" module
   if [[ -f "$package/$files" ]]; then made="$name.files"; fi
   echo "build-stages.sh: building $made" >&2
-  # V8's build: a module for Wasmtime may use wide arithmetic, which V8 lacks.
+  # V8's build: a module for `native` may use wide arithmetic, which V8 lacks.
   if [[ ! -f "$package.texts" ]]; then
     (cd "$package" && "$hd" build --release --engine node --format wasm "$entry")
     module="$built/$(basename "$entry" .hd).wasm"

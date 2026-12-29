@@ -1,4 +1,4 @@
-//! The exchange-buffer encoding of `crates/hd_run_wasmtime/DESIGN.md` §17.4, as the
+//! The exchange-buffer encoding of `crates/hd_host/DESIGN.md` §17.4, as the
 //! JS host's `Enc` writes it (`host/wire.ts`): integers as
 //! LEB128 (zigzag when signed), strings and byte lists as their length
 //! then their bytes, lists as their count then their elements, an
@@ -8,7 +8,7 @@
 //! `Wire` is a value's codec. This file holds the codecs of the language's
 //! own types (`Result`, `T?`, lists, tuples, integers, strings, handles);
 //! `wire/types.rs`, generated from the ABI model, holds every std type a
-//! host method crosses with its codec. The Wasmtime host decodes its
+//! host method crosses with its codec. The native host decodes its
 //! calls with them.
 //! Only the feature `wire` builds it: the web compiler leaves it off.
 

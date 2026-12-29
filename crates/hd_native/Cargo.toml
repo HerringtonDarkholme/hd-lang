@@ -15,7 +15,7 @@ hd_base = { workspace = true }
 # Its build script gives this one the stages' directory in published packages.
 hd_stages = { workspace = true }
 hd_stages_code = { workspace = true }
-# The stack that an instance waits on, as a stage on Wasmtime has.
+# The stack that an instance waits on. It has no engine in it.
 wasmtime-internal-fiber = { version = "=52.0.0-rc.1", default-features = false, features = ["std"] }
 
 [target.'cfg(unix)'.dependencies]

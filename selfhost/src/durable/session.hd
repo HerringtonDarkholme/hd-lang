@@ -1,6 +1,6 @@
 ## The execution journal and replay of a REPL session
 ## (`docs/compiler/live-execution.md` §4 and §5), byte for byte as `host/journal.ts`
-## writes and reads it so Wasmtime and JS sessions replay each other's journals.
+## writes and reads it so native and JS sessions replay each other's journals.
 ##
 ## `journal = Header Row*`; `Row = kind: u8, index: uleb, len: uleb, payload, crc32: u32 LE`.
 ##

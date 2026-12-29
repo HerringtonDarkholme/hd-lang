@@ -5,7 +5,7 @@
   ;; @helper std/io/impl Write for Sink.write: inlined or removed by this build
   ;; no code from the subject
 )
-== @build: wasmtime release
+== @build: native release
 (module
   ;; @helper std/io/impl Read for Empty.read: inlined or removed by this build
   ;; @helper std/io/impl Write for Sink.write: inlined or removed by this build

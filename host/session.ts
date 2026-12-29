@@ -22,7 +22,7 @@ type DynamicFunction = (...args: Dynamic[]) => Dynamic;
 // --- REPL sessions ------------------------------------------------------
 
 // Which journal row a call of an import writes (`Kind::record` in
-// hd_run_wasmtime): none for `hd:prim`, which answers from its arguments
+// hd_host): none for `hd:prim`, which answers from its arguments
 // alone, or `hd:rt` `fact`, which only marks where a facts body runs, so a
 // replay makes them again.
 function recordOf(module: string, name: string): "skip" | "block" | "abort" | "finish" | "call" {

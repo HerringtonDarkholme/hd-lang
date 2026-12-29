@@ -1,4 +1,4 @@
-//! The Rust companion `NAME.host.rs` that `hd build --engine wasmtime` writes
+//! The Rust companion `NAME.host.rs` that `hd build --engine native` writes
 //! (`cli.host.package.native-artifact-companion`), compiled here and run with a
 //! Rust provider in this process. What a build writes and when is tested in
 //! `tests/command/tests/native_companion.hd`.
@@ -59,20 +59,17 @@ mod probe {
 struct Seven;
 
 impl probe::Server for Seven {
-    fn read(&mut self) -> hd_run_wasmtime::native::HostResult<i32> {
+    fn read(&mut self) -> hd_host::native::HostResult<i32> {
         Ok(7)
     }
 
-    fn wait(
-        &mut self,
-        _cx: hd_run_wasmtime::native::CallContext<'_>,
-    ) -> hd_run_wasmtime::native::NativeCall<i32> {
-        let (call, completion) = hd_run_wasmtime::native::pending(|| {});
+    fn wait(&mut self, _cx: hd_host::native::CallContext<'_>) -> hd_host::native::NativeCall<i32> {
+        let (call, completion) = hd_host::native::pending(|| {});
         std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_millis(10));
             completion.complete(Ok(8));
         });
-        hd_run_wasmtime::native::NativeCall::Pending(call)
+        hd_host::native::NativeCall::Pending(call)
     }
 }
 
@@ -96,12 +93,12 @@ fn leak(text: String) -> &'static str {
 }
 
 #[test]
-fn the_companion_of_a_wasmtime_build_answers_its_guest() {
+fn the_companion_of_a_native_build_answers_its_guest() {
+    use hd_host::{EngineConfig, HostIo, NativeEngine, native};
     use hd_run::{Grants, HostSetup, Instance as _, Limits, Outcome};
-    use hd_run_wasmtime::{EngineConfig, HostIo, WasmtimeEngine, native};
 
     let root = package("native-companion-run", MANIFEST, MAIN);
-    build(&root, &["--engine", "wasmtime"]);
+    build(&root, &["--engine", "native"]);
     let out = root.join("build/debug");
     let wasm = std::fs::read(out.join("probe.wasm")).expect("wasm");
     let written = std::fs::read_to_string(out.join("probe.host.rs")).expect("companion");
@@ -140,7 +137,7 @@ fn the_companion_of_a_wasmtime_build_answers_its_guest() {
         Box::new(provider),
         probe::dispatch_Server,
     );
-    let engine = WasmtimeEngine::new(EngineConfig::default()).expect("engine");
+    let engine = NativeEngine::new(EngineConfig::default()).expect("engine");
     let module = engine
         .load(&wasm, &hd_cache::MemoryStore::default())
         .expect("the module loads");

@@ -96,9 +96,9 @@ fn std_objects() -> std::path::PathBuf {
 }
 
 /// [`std_objects`] for the commands that verify what they build, whose entries
-/// have other keys. The runs that make it count their work, so with Wasmtime
+/// have other keys. The runs that make it count their work, so with the native engine
 /// they leave the images that count their instructions, which every test that
-/// counts a command's work takes. Without Wasmtime no test counts any.
+/// counts a command's work takes. Without that engine no test counts any.
 ///
 /// cost: two runs of a small program, and a native compile of each stage, about
 /// 25 s of processor time.
@@ -107,7 +107,7 @@ fn verified_objects() -> std::path::PathBuf {
         objects: shared_folder("hd-verified-objects"),
         images: shared().images.clone(),
     };
-    if cfg!(feature = "wasmtime") {
+    if cfg!(feature = "native") {
         for args in [&["run"][..], &["run", "--release"]] {
             prime(&of, true, args);
         }
@@ -121,7 +121,7 @@ fn verified_objects() -> std::path::PathBuf {
 ///
 /// cost: a copy of each program, 32 MB in all, and of the images.
 fn released() -> Option<hd_testkit::Scratch> {
-    if cfg!(not(feature = "wasmtime")) {
+    if cfg!(not(feature = "native")) {
         return None;
     }
     let dir = hd_testkit::Scratch::new(env!("CARGO_TARGET_TMPDIR"), "released-stages");
@@ -164,7 +164,7 @@ fn shared_objects<P: AsRef<std::path::Path>>(cache: P) -> P {
 }
 
 /// Gives a test's cache the images that all these tests share, and returns
-/// it. With Wasmtime each is a native compile: 15 s of processor time for a
+/// it. With the native engine each is a native compile: 15 s of processor time for a
 /// check in a cache that has none, and 35 s for a build.
 fn shared_images<P: AsRef<std::path::Path>>(cache: P) -> P {
     link(cache.as_ref(), "native/stages", &shared().images);
@@ -207,7 +207,7 @@ fn hd_cmd(root: &std::path::Path, cache: &std::path::Path) -> std::process::Comm
 }
 
 /// `hd ARGS` in `root`, over the cache beside it (`root.cache`).
-#[cfg(feature = "wasmtime")]
+#[cfg(feature = "native")]
 fn hd(root: &std::path::Path, args: &[&str]) -> std::process::Output {
     hd_cmd(root, &root.with_extension("cache"))
         .args(args)
@@ -215,7 +215,7 @@ fn hd(root: &std::path::Path, args: &[&str]) -> std::process::Output {
         .expect("run hd")
 }
 
-#[cfg(feature = "wasmtime")]
+#[cfg(feature = "native")]
 #[test]
 fn hd_stages_override_checks_version_and_runs_altered_stage() {
     use hd_stages::{MANIFEST, Program, StageDir, format_manifest};
@@ -264,7 +264,7 @@ fn hd_stages_override_checks_version_and_runs_altered_stage() {
         "{}",
         String::from_utf8_lossy(&ok.stderr)
     );
-    let key = hd_stages_wasmtime::host::stage_key(false).expect("stage key");
+    let key = hd_host::stage_key(false).expect("stage key");
     let (_, expected) = Program::Front.image_key(key, front_hash);
     assert!(
         cache.join("native/stages").join(&expected).is_file(),
@@ -273,7 +273,7 @@ fn hd_stages_override_checks_version_and_runs_altered_stage() {
 }
 
 mod in_hd;
-#[cfg(feature = "wasmtime")]
+#[cfg(feature = "native")]
 mod native_companion;
-#[cfg(feature = "wasmtime")]
+#[cfg(feature = "native")]
 mod native_parity;

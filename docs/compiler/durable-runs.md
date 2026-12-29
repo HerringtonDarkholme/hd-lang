@@ -22,8 +22,8 @@ without running the step again.
 | Run directory | `selfhost/src/durable/runs.hd` |
 | What a host and the engine say to each other | `hd_run::durable` (`Engine`), the jobs of `selfhost/src/durable/jobs.hd`, and `hd_stages::durable` between them |
 | File system calls | `selfhost/src/durable/machine.hd`, `hd_run::durable::files` |
-| Interception in Wasmtime | `hd_run_wasmtime::host::link::define` |
-| Step instances | `std.remote` `step_run!` and `step_serve`, the `hd.step` export, `hd_run_wasmtime::host::state` |
+| Interception in the native host | `hd_host::host::link::define` |
+| Step instances | `std.remote` `step_run!` and `step_serve`, the `hd.step` export, `hd_host::host::state` |
 | Command line | `selfhost/src/command/{run,resume}.hd`, and what they ask of Rust, `crates/hd_command/src/asked/durable.rs` |
 
 ## Why Replay Is Sound
@@ -112,7 +112,7 @@ created. On Unix the directory is mode 0700 and its files 0600. It holds:
   the profile, engine, grant, limits, arguments, working directory and the
   run's origin time. Any hd that reads that journal format, serves that ABI and
   has that engine can resume the run, so an upgrade does not strand it. A file
-  that names no engine is of a run on Wasmtime;
+  that names no engine is of a run on `native`;
 - `journal`, append-only and never rewritten;
 - `lock`, held by the running process, with its pid.
 

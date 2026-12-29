@@ -63,7 +63,7 @@ impl LooseStore {
     }
 
     /// The store's directory. The Windows code cache checks its owner and
-    /// DACL (`hd_run_wasmtime::code_cache`, `cfg(windows)`).
+    /// DACL (`hd_host::code_cache`, `cfg(windows)`).
     #[must_use]
     pub fn root(&self) -> &Path {
         &self.root

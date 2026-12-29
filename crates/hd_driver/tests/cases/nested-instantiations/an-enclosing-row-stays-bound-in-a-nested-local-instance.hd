@@ -1,5 +1,5 @@
 # @dump: stdout
-# @build: wasmtime dev | wasmtime checked | wasmtime release
+# @build: native dev | native checked | native release
 # expected: nested local instances preserve the enclosing requirement row and callable capture
 fn outer[$ R](body: fn() -> string $ R) -> string $ R:
     fn second[B < Display & 'static](b: B) -> string $ R:

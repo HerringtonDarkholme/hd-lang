@@ -2,8 +2,6 @@
 //! function with >15,000 basic blocks and a 7,500-step SSA phi/value chain
 //! without overflowing the compiler worker's 4 MiB stack.
 
-#![cfg(engine_supported)]
-
 use wasm_encoder::{
     BlockType, CodeSection, ExportKind, ExportSection, Function, FunctionSection, Instruction as I,
     Module, TypeSection, ValType,

@@ -17,7 +17,7 @@ exit: 3
 7 2
 -- stderr
 panic: borrow-conflict: a `app.main.Node` a live reference borrows was read through another `*T`
-== @build: wasmtime release
+== @build: native release
 exit: 3
 -- stdout
 7 2

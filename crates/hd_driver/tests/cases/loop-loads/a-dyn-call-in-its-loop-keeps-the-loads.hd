@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # #2374: a call through `dyn Step` may run any implementation, so no
 # write summary covers it, and `xs` is `&mut`, whose referent is not
 # frozen: the buffer pointer loads on every iteration and the check

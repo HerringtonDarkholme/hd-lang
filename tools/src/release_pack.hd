@@ -39,7 +39,7 @@ fn smoke!(
     args: List[string],
 ) -> Result[string, ToolError] $ Process + Clock + Console:
     # Inherit ordinary environment values, but remove the caller's SDK override
-    # and empty PATH: the archive must find its own std and Wasmtime runtime.
+    # and empty PATH: the archive must find its own std and runtime.
     # Its cache is its own too, so each command is a user's first one.
     let result: Result[ProcessOutput, SmokeError] = apply!(timeout(60s, cleanup=2s)):
         Command::new(string(executable))
@@ -149,7 +149,7 @@ pub fn pack!(
     output := smoke!(
         unpacked,
         executable,
-        ["--engine", "wasmtime", "--time-limit", "15s", string(source)],
+        ["--engine", "native", "--time-limit", "15s", string(source)],
     )?
     if output.replace("\r\n", "\n") != "hello from hd\n":
         return .Err(.Host("archive did not run hello-world: ${debug(output)}"))

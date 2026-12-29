@@ -4,7 +4,7 @@
 ## reads the edited body, and nothing else. Each module is a clean build's.
 use pkg.cached.{DEEP, LINK, UNIT, forge}
 use pkg.remade.{edited, modules, own}
-use pkg.{place, printed, program, manifest, wasmtime}
+use pkg.{manifest, native, place, printed, program}
 use std.testing.{assert, assert_equal}
 use std.time.minutes
 
@@ -51,11 +51,11 @@ fn times(names: &List[string], name: string) -> usize:
 
 # Only what multiplies by wide arithmetic is another unit there.
 it("makes a dev build for a second engine from what the first one made", timeout=5minutes):
-    wasmtime()
+    native()
     let mut at = edited!(args=["--engine", "node"])
     cold := at.build!(generics(4))
     assert(!cold.instances.is_empty() && !cold.own_units().is_empty())
-    at.args = ["--engine", "wasmtime"]
+    at.args = ["--engine", "native"]
     again := at.edit!(generics(4))
     assert_equal(again.count("miss collected"), 0, again.missed())
     assert_equal(again.own_units(), [])

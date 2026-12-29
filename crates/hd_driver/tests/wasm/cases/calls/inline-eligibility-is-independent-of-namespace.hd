@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: dev | checked | release | release checked | wasmtime release | std dev | std checked | std release | std release checked | std wasmtime release
+# @build: dev | checked | release | release checked | native release | std dev | std checked | std release | std release checked | std native release
 # expected: each hint/profile makes the same decision in user and std builds.
 # Default dev calls and Never calls stay; Auto/Always and release copies inline.
 use std.meta.inline

@@ -133,8 +133,7 @@ fn allowed(id: string, refusal: Refusal?) -> Result[void, string]:
         .Some(.For(why)) => .Err("durable run $id: $why")
 
 ## The C libraries that provide the host traits of `run`, chosen again as its
-## start chose them. Each engine in this process takes the same, and no other
-## has durable runs.
+## start chose them. Only the engine `native` has durable runs.
 fn libraries_of!(
     run: &Pinned,
 ) -> Result[List[Library], string] $ Clock + Env + FsRead + FsWrite + Launcher + Machine + Sys:
@@ -143,7 +142,7 @@ fn libraries_of!(
         .None => _ := alone!(run.file, .None, &Builds {})?
         .Some(directory) => hosts = .Packages(one(load!([directory], &Builds {})?)?.homes)
     consent := Consent::new(&run.grants, &[])
-    select!(.Wasmtime, &run.contract, &run.tables, &hosts, &consent)
+    select!(.Native, &run.contract, &run.tables, &hosts, &consent)
         .map(fn(found): found.libraries)
         .map_err(fn(report): report.message)
 

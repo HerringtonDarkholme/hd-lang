@@ -304,7 +304,7 @@
     return_call $"impl DateTime.to_offset"
   )
 )
-== @build: wasmtime release
+== @build: native release
 (module
   (import "fixture" "impl DateTime.validate" (func $"impl DateTime.validate" (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "civil_from_days" (func $civil_from_days (param i64) (result i32 i32 i32)))

@@ -22,8 +22,8 @@ use pkg.tir.tag
 use pkg.types.intern.NONE
 
 ## The most entries one `br_table` holds: V8's
-## `kV8MaxWasmFunctionBrTableSize`. V8 rejects a module with a longer table;
-## Wasmtime's validator allows 7,654,321. A wider span is cut into windows of
+## `kV8MaxWasmFunctionBrTableSize`. V8 rejects a module with a longer table.
+## A wider span is cut into windows of
 ## that many entries, tried in turn.
 let MAX_TABLE: usize = 65520
 ## The fewest entries of a lone window that a table serves, as LLVM's

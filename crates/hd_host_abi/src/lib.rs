@@ -1,14 +1,14 @@
 #![forbid(unsafe_code)]
 //! `hd_host_abi`: the host ABI's wire codecs, package host contract schema,
 //! C provider tables, shared host messages, and operation handles
-//! (`crates/hd_run_wasmtime/DESIGN.md` §16.4, §17.1, §17.2).
+//! (`crates/hd_host/DESIGN.md` §16.4, §17.1, §17.2).
 //!
 //! The host call table is `selfhost/src/host_abi/table.hd`, and mirrors std's
 //! capability traits in `lib/std`. `tests/abi_model.rs` runs the hd program
 //! that writes every file of the ABI model: `host/gen/abi.json`, the JS
 //! host's `host/gen/abi.ts` and `host/gen/messages.ts`, the shared Rust
 //! texts `src/messages.rs`, the Rust wire types `src/wire/types.rs` (feature
-//! `wire`), and the wasmtime host's `hd_run_wasmtime/src/abi.rs`.
+//! `wire`), and the native host's `hd_host/src/abi.rs`.
 //!
 //! The generators of a package's JavaScript glue, Rust companion and C
 //! header are hd too (`selfhost/src/host_abi`), and `hd_stages::host_abi`

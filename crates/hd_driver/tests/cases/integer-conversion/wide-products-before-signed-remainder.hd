@@ -1,5 +1,5 @@
 # @dump: stdout wat
-# @build: release | wasmtime release
+# @build: release | native release
 # The u64 parameter ranges have products wider than signed i128.
 # Narrowing can leave a negative dividend even when both factors are positive.
 use std.meta.inline

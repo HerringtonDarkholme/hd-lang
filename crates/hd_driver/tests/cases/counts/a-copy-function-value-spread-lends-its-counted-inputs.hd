@@ -1,5 +1,5 @@
 # @dump: stdout own counts wat
-# @build: wasmtime dev | wasmtime checked | wasmtime release
+# @build: native dev | native checked | native release
 # expected: a Copy tuple spread lends its inputs and preserves the caller's counted values
 use std.meta.inline
 use std.ops.{Fn, Tuple}

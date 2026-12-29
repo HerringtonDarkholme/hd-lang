@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # #2368: a user struct's list field: the load of `bag.items`'s buffer
 # pointer leaves the loop, and its bounds check goes.
 

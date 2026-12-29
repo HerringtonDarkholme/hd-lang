@@ -1,9 +1,9 @@
-## The default profile's host traits end to end (`crates/hd_run_wasmtime/DESIGN.md`
+## The default profile's host traits end to end (`crates/hd_host/DESIGN.md`
 ## §17, spec/cli/command-line.md "Host Capabilities"): each program runs under
 ## `hd`, its host calls crossing the exchange buffer with the codecs of §17.4,
 ## and each provider asks the grant first (`cli.host.default-profile.granted`).
 use pkg.site.serving
-use pkg.{Place, checkout, exits, has_wasmtime, place, program, start, tested, unix}
+use pkg.{Place, checkout, exits, has_native, place, program, start, tested, unix}
 use std.fs.{FsRead, FsWrite, canonicalize, read_text}
 use std.host.{Env, Sys}
 use std.net.{Net, bind_udp, listen}
@@ -18,7 +18,7 @@ fn single!(name: string) -> Place $ FsRead + FsWrite + TestRunner:
 
 # The engines of the command under test.
 fn engines() -> List[string] $ Env:
-    if has_wasmtime(): ["node", "wasmtime"] else: ["node"]
+    if has_native(): ["node", "native"] else: ["node"]
 
 # The Node that `hd` finds.
 fn node!() -> string $ Process:
@@ -117,7 +117,7 @@ it("fails a body past its timeout", timeout=3minutes):
     )
     assert_equal(ran.status, 1)
 
-# A host wait is cut at the timeout (`crates/hd_run_wasmtime/DESIGN.md` §17.8):
+# A host wait is cut at the timeout (`crates/hd_host/DESIGN.md` §17.8):
 # an integration test that sleeps past its timeout fails with `time-limit`,
 # while one within it passes.
 it("cuts a sleep past the timeout of its case", timeout=3minutes):
