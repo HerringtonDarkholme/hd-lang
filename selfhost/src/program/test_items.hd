@@ -233,7 +233,13 @@ impl Items:
         let mut items: List[(List[u8], u8, Item)] = []
         for d in defs:
             if !self.decls.contains_key(&d):
-                items.push(([], 0, Item { def: d, name: 0, public: true, data: .Struct([], TypeAttrs {}) }))
+                items.push(
+                    (
+                        [],
+                        0,
+                        Item { def: d, name: 0, public: true, data: .Struct([], TypeAttrs {}) },
+                    ),
+                )
             else:
                 items.push((self.read(), self.byte(d), self.item(d)))
         self.declaring.write(self.pool, self.paths, &items, out)

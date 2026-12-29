@@ -98,7 +98,6 @@ impl Env<'_> {
             "cache_get" => return self.cache_get(bytes),
             "cache_put" => return self.cache_put(bytes),
             "cache_count" => return self.cache_count(bytes),
-            "decls" => return Some(self.decls_answer()),
             "raw_facts" => return self.raw_facts_answer(bytes),
             "summary_hashes" => return self.summary_hashes_answer(bytes),
             "effects_get" => return self.effects_get(bytes),
@@ -465,7 +464,11 @@ impl Env<'_> {
     fn cache_get(&self, bytes: &[u8]) -> Option<Vec<u8>> {
         let mut r = Reader::new(bytes);
         let kind_tag = r.u8();
-        let counted_par = r.u8() != 0;
+        let flags = r.u8();
+        let counted_par = flags & 1 != 0;
+        let dev_summary_blob = flags & 2 != 0;
+        let omit_facts = flags & 4 != 0;
+        let rel_scans_blob = flags & 8 != 0;
         let kind = entry_kind(kind_tag)?;
         let keys: Vec<Hash128> = (0..r.count()).map(|_| r.hash()).collect();
         if !r.ok() {
@@ -507,9 +510,75 @@ impl Env<'_> {
                         w.u8(0);
                         continue;
                     }
-                    w.u8(1);
-                    w.blob(&sections[0]);
-                    w.blob(&sections[1]);
+                    if dev_summary_blob {
+                        // Dev entry `told` is `[facts_blob][summary_blob]`; keep
+                        // `summary_blob` in Rust's `Blobs` arena so scans bytes
+                        // never cross Worker Wasm or `par_opt_batch`.
+                        let mut tr = Reader::new(&sections[0]);
+                        let facts = tr.blob();
+                        let summary = tr.blob();
+                        if !tr.ok() || !tr.at_end() {
+                            w.u8(0);
+                            continue;
+                        }
+                        let has_copy = summary
+                            .get(..4)
+                            .is_some_and(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) != 0);
+                        let summary_id = self.run.blobs.put_made(summary.into());
+                        w.u8(1);
+                        w.blob(if omit_facts { &[] } else { facts });
+                        w.u32(summary_id);
+                        w.u8(u8::from(has_copy));
+                        w.blob(&sections[1]);
+                    } else if rel_scans_blob {
+                        // Release component `told` is a sequence of encoded
+                        // `Summary` blobs (`[excl, fields, lent, view, takes,
+                        // scans]`). Keep `scans` in Rust's `Blobs` arena so
+                        // `own_round` never copies scans bytes into Coordinator.
+                        let mut tr = Reader::new(&sections[0]);
+                        let mut compact = Writer::default();
+                        let mut ok = true;
+                        while tr.ok() && !tr.at_end() {
+                            let sum = tr.blob();
+                            let mut sr = Reader::new(sum);
+                            let excl = sr.blob();
+                            let fields = sr.blob();
+                            let lent = sr.blob();
+                            let view = sr.blob();
+                            let takes = sr.blob();
+                            let scans = sr.blob();
+                            if !sr.ok() || !sr.at_end() {
+                                ok = false;
+                                break;
+                            }
+                            let scans_id = if scans.is_empty() {
+                                NONE
+                            } else {
+                                self.run.blobs.put_made(scans.into())
+                            };
+                            let start = compact.bytes.len();
+                            compact.u32(0);
+                            compact.blob(excl);
+                            compact.blob(fields);
+                            compact.blob(lent);
+                            compact.blob(view);
+                            compact.blob(takes);
+                            compact.u32(scans_id);
+                            let len = u32_of(compact.bytes.len() - start - 4);
+                            compact.bytes[start..start + 4].copy_from_slice(&len.to_le_bytes());
+                        }
+                        if !ok || !tr.ok() {
+                            w.u8(0);
+                            continue;
+                        }
+                        w.u8(1);
+                        w.blob(&compact.bytes);
+                        w.blob(&sections[1]);
+                    } else {
+                        w.u8(1);
+                        w.blob(&sections[0]);
+                        w.blob(&sections[1]);
+                    }
                     w.len_of(&bodies);
                     for (blob_id, th, bkind, inst_len, deep_ok) in bodies {
                         w.u32(blob_id);
@@ -519,7 +588,7 @@ impl Env<'_> {
                         w.u8(u8::from(deep_ok));
                     }
                 }
-                KIND_EFFECTS | KIND_COLLECTED => {
+                KIND_EFFECTS => {
                     let Some(sections) = sections.filter(|s| s.len() == 3) else {
                         w.u8(0);
                         continue;
@@ -528,6 +597,29 @@ impl Env<'_> {
                     for sec in sections {
                         w.blob(&sec);
                     }
+                }
+                KIND_COLLECTED => {
+                    let Some(sections) = sections.filter(|s| s.len() == 3) else {
+                        w.u8(0);
+                        continue;
+                    };
+                    // Keep `result` and full `steps` in Rust's `Blobs` arena:
+                    // send only the first 4 KiB of `steps` inline so an edit
+                    // that misses on step 0 never copies megabytes of `steps`.
+                    let steps = &sections[1];
+                    let head_len = steps.len().min(4096);
+                    let steps_blob = if head_len < steps.len() {
+                        self.run.blobs.put_stored(steps.clone())
+                    } else {
+                        NONE
+                    };
+                    let result_blob = self.run.blobs.put_stored(sections[2].clone());
+                    w.u8(1);
+                    w.blob(if dev_summary_blob { &[] } else { &sections[0] });
+                    w.blob(&steps[..head_len]);
+                    w.u32(u32_of(steps.len()));
+                    w.u32(steps_blob);
+                    w.u32(result_blob);
                 }
                 _ => w.u8(0),
             }
@@ -585,9 +677,14 @@ impl Env<'_> {
                 if !r.ok() {
                     return None;
                 }
+                let mut out = Writer::default();
                 for (key, secs) in &entries {
                     self.run.put(kind, *key, secs);
+                    if kind_tag == KIND_COLLECTED && secs.len() == 3 {
+                        out.u32(self.run.blobs.put_made(secs[2].into()));
+                    }
                 }
+                return Some(out.bytes);
             }
             _ => return None,
         }
@@ -611,20 +708,10 @@ impl Env<'_> {
         Some(Vec::new())
     }
 
-    fn decls_answer(&self) -> Vec<u8> {
-        let decls = self.run.decls(self.p).deep();
-        let mut w = Writer::default();
-        w.u32(u32_of(decls.len()));
-        for (&path, &deep) in decls {
-            w.hash(path);
-            w.hash(deep);
-        }
-        w.bytes
-    }
-
     fn raw_facts_answer(&self, bytes: &[u8]) -> Option<Vec<u8>> {
         let mut r = Reader::new(bytes);
         let mut w = Writer::default();
+        let mut decls_map = None;
         for _ in 0..r.count() {
             let kind = r.u8();
             let id = r.hash();
@@ -668,6 +755,17 @@ impl Env<'_> {
                     let ans = self.unique_caller(id).map_or_default(|c| self.path_of(c));
                     w.u8(1);
                     w.hash(ans);
+                }
+                // R_DECL
+                8 => {
+                    let decls = *decls_map.get_or_insert_with(|| self.run.decls(self.p).deep());
+                    match decls.get(&id) {
+                        Some(&h) => {
+                            w.u8(1);
+                            w.hash(h);
+                        }
+                        None => w.u8(0),
+                    }
                 }
                 // R_BODY_DECLS
                 9 => match self.p.bodies.all.get(&id).filter(|b| b.wire.is_some()) {

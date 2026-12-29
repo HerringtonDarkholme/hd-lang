@@ -18,14 +18,7 @@ use pkg.link.host.{EMIT, GET, Host, KEEP, MADE, PUT, REQUEST}
 use pkg.link.keys.{BodyFacts, Keys}
 use pkg.hash.stable.hash_order
 use pkg.program.asker.Asker
-use pkg.program.red_green.{
-    R_BODY,
-    Verifier,
-    expand_shared_host,
-    kept_reads,
-    row,
-    verifier,
-}
+use pkg.program.red_green.{R_BODY, Verifier, prefetch, verifier}
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.Pool
 use pkg.types.wire.{Reader, reader, read_tables, table_writer, with_parts, writer}
@@ -232,25 +225,33 @@ impl Units:
             return out
         let mut host = self.host
         let mut i = new_in(host.ask(GET, &mut question.bytes), [])
-        let mut hits: List[(usize, (usize, usize), (usize, usize), (usize, usize), List[u8])] = []
-        let mut all_reads: List[List[u8]] = []
+        let mut hits: List[
+            (usize, (usize, usize), (usize, usize), (usize, usize), (usize, usize)),
+        ] = []
+        let mut batch = prefetch()
         for k in at:
             if i.r.u8() != 0:
                 insts := next_blob(&mut i.r)
                 types := next_blob(&mut i.r)
                 unit := next_blob(&mut i.r)
-                reads := i.r.blob()
-                if !reads.is_empty():
-                    all_reads.push(reads.clone())
+                reads := next_blob(&mut i.r)
+                if reads._1 > 0 && self.asker.is_some():
+                    self.verifier.scan_span(
+                        i.r.bytes_ref(),
+                        reads._0,
+                        reads._1,
+                        true,
+                        false,
+                        &mut batch,
+                    )
                 hits.push((k, insts, types, unit, reads))
-        if !all_reads.is_empty():
-            match self.asker:
-                .Some(asker) =>
-                    let mut asker = asker
-                    self.verifier.prefetch_batch(&mut *asker, &all_reads, false)
-                .None => pass
+        match self.asker:
+            .Some(asker) =>
+                let mut asker = asker
+                self.verifier.flush(&mut *asker, batch)
+            .None => pass
         for (k, insts, types, unit, reads) in hits:
-            out[k] = self.entry(&mut i, &asked[k], insts, types, unit, &reads)
+            out[k] = self.entry(&mut i, &asked[k], insts, types, unit, reads)
         self.hold(i.r.give())
         out
 
@@ -263,19 +264,15 @@ impl Units:
         insts: (usize, usize),
         types: (usize, usize),
         unit: (usize, usize),
-        reads: &List[u8],
+        reads: (usize, usize),
     ) -> Got?:
         let mut keys = self.keys?
         i.r.seek(insts._0)
         let mut fresh = true
         for _ in 0..insts._1 / 32:
             fresh = fresh && keys.fresh(&i.r.hash(), i.r.hash())
-        if fresh && !reads.is_empty():
-            match self.asker:
-                .Some(asker) =>
-                    let mut asker = asker
-                    fresh = self.verifier.unchanged(&mut *asker, reads, true, false)
-                .None => pass
+        if fresh && reads._1 > 0 && self.asker.is_some():
+            fresh = self.verifier.unchanged_span(i.r.bytes_ref(), reads._0, reads._1, true, false)
         if !fresh:
             return .None
         i.r.seek(types._0)
@@ -325,7 +322,9 @@ impl Units:
             return
         # First prepare each candidate unit and collect all own-body paths so
         # `R_BODY` digests are prefetched in a single batched host call.
-        let mut pending: List[(Hash128, List[(Hash128, Hash128)], List[u8], usize, usize, List[Hash128], List[u8])] = []
+        let mut pending: List[
+            (Hash128, List[(Hash128, Hash128)], List[u8], usize, usize, List[Hash128], List[u8]),
+        ] = []
         let mut body_paths: List[(u8, Hash128)] = []
         for k in made:
             let (.Some(key), .Some(got)) = (keys[*k], &units[*k]) else:
@@ -365,12 +364,11 @@ impl Units:
             let kept: List[u8] = match self.asker:
                 .Some(asker) =>
                     let mut asker = asker
-                    let mut expanded = expand_shared_host(&calls, &mut *asker)
-                    for path_hash in &own_paths:
-                        match self.verifier.raw_fact_hash(R_BODY, *path_hash):
-                            .Some(digest) => expanded.extend(row(R_BODY, *path_hash, digest))
-                            .None => pass
-                    let .Some(finalized) = kept_reads(&expanded, self.verifier.forget_mask) else:
+                    let .Some(finalized) = self.verifier.finalize_unit_reads(
+                        &mut *asker,
+                        &calls,
+                        &own_paths,
+                    ) else:
                         continue
                     finalized
                 .None => calls

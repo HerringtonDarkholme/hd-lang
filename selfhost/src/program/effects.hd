@@ -33,7 +33,7 @@ use pkg.program.facts.ItemFacts
 use pkg.program.freshness.Addresses
 use pkg.program.intrinsics.{action_of, lends_all, measures, reads_only}
 use pkg.program.memory.{write_transfer, write_writes}
-use pkg.program.red_green.{Verifier, fetch_copy_reads, is_std_path, verifier}
+use pkg.program.red_green.{Verifier, is_std_path, prefetch, verifier}
 use pkg.program.removal.{Calls, Removal, early_return}
 use pkg.program.stored.{Naming, Settings, effects_key, read_source}
 use pkg.program.summaries.{Instances, Kept, Summary, View, summaries}
@@ -496,7 +496,7 @@ impl Effects:
         let mut defs: List[u32] = [u32(missing.len())]
         for k in &missing:
             defs.push(tables.def(&*self.build.paths, found.nodes[*k]._0))
-        let (mut sr, _) = self.build.ask("sources", &tables, &defs)
+        let mut sr = self.build.ask("sources", &tables, &defs)
         let mut keyed: List[usize] = []
         let mut keys: List[Hash128] = []
         let mut naming = naming
@@ -522,32 +522,30 @@ impl Effects:
         for key in &keys:
             creq.hash(*key)
         let mut cr = self.build.ask_body("cache_get", &creq.bytes)
-        let mut hits: List[(usize, List[u8], List[u8], List[u8])] = []
-        let mut all_reads: List[List[u8]] = []
+        let mut hits: List[(usize, (usize, usize), (usize, usize), (usize, usize))] = []
         for k in &keyed:
             if cr.u8() == 0:
                 continue
-            calls := cr.blob()
-            reads := cr.blob()
-            does := cr.blob()
-            all_reads.push(reads.clone())
+            calls := cr.blob_span()
+            reads := cr.blob_span()
+            does := cr.blob_span()
             hits.push((*k, calls, reads, does))
         if !cr.ok():
             self.build.decline("kept summaries that do not read")
             return
         if hits.is_empty() || self.build.verify_hits:
             return
-        let mut asker = self.build.asker
+        let mut batch = prefetch()
         let mut v = found.verifier
-        v.prefetch_batch(&mut *asker, &all_reads, false)
+        for (_, _, reads, _) in &hits:
+            v.scan_span(cr.bytes_ref(), reads._0, reads._1, false, false, &mut batch)
+        let mut asker = self.build.asker
+        v.flush(&mut *asker, batch)
         let mut read: List[(usize, KeptRows)] = []
         for (k, calls, reads, does) in hits:
-            if !v.unchanged(&mut *asker, &reads, false, false):
+            if !v.unchanged_span(cr.bytes_ref(), reads._0, reads._1, false, false):
                 continue
-            let mut combined = writer()
-            combined.raw(&calls)
-            combined.raw(&does)
-            match self.read_kept(&mut reader(combined.bytes)):
+            match self.read_kept(&mut cr, calls._0, does._0):
                 .Some(kept) => read.push((k, kept))
                 .None =>
                     self.build.decline("a kept summary that does not read")
@@ -558,9 +556,10 @@ impl Effects:
             calls := [for (def, args, digest) in kept.calls => (self.node(def, args), digest)]
             found.kept[k] = box(Kept { summary: kept.summary, calls })
 
-    # One entry: tables, each callee's rows and the digest of what it did, and
-    # the instance's own summary.
-    fn read_kept(&self, r: &mut Reader) -> KeptRows?:
+    # One entry: tables, each callee's rows and the digest of what it did at
+    # `calls_at`, and the instance's own summary at `does_at` (zero copy).
+    fn read_kept(&self, r: &mut Reader, calls_at: usize, does_at: usize) -> KeptRows?:
+        r.seek(calls_at)
         let mut pool = self.build.pool
         let mut paths = self.build.paths
         let .Some(t) = read_tables(r, &mut *pool, &mut *paths, &[]) else:
@@ -570,6 +569,9 @@ impl Effects:
             let (.Some(def), .Some(args)) = (t.def(r.u32()), t.list(r.u32())) else:
                 return .None
             calls.push((def, args, r.hash()))
+        if !r.ok():
+            return .None
+        r.seek(does_at)
         summary := box(read_summary(r))
         if r.ok(): .Some(KeptRows { summary, calls }) else: .None
 
@@ -609,7 +611,10 @@ impl Effects:
             does.words(&summary)
             read_frame := reads.join(NONE, made.reads)
             raw_reads := self.build.raw_reads(&reads.notes_of(read_frame))
-            let own_paths = if self.build.settings.package_is_std || !is_std_path(&*self.build.paths, def):
+            let own_paths = if (
+                self.build.settings.package_is_std
+                || !is_std_path(&*self.build.paths, def)
+            ):
                 [self.build.paths.hash(def)]
             else:
                 []
@@ -633,28 +638,28 @@ impl Effects:
             for (_, key, _, _, _) in &entries:
                 f_req.hash(key)
             let mut fr = reader(asker.ask("cache_get", &f_req.bytes))
-            let mut prevs: List[(usize, List[u8], List[u8], List[u8])] = []
-            let mut prev_reads_batch: List[List[u8]] = []
+            let mut prevs: List[(usize, (usize, usize), (usize, usize), (usize, usize))] = []
+            let mut batch = prefetch()
             for (idx, _) in entries.iter().enumerate():
                 if fr.u8() == 0:
                     continue
-                prev_calls := fr.blob()
-                prev_reads := fr.blob()
-                prev_does := fr.blob()
-                prev_reads_batch.push(prev_reads.clone())
+                prev_calls := fr.blob_span()
+                prev_reads := fr.blob_span()
+                prev_does := fr.blob_span()
+                v.scan_span(fr.bytes_ref(), prev_reads._0, prev_reads._1, false, false, &mut batch)
                 prevs.push((idx, prev_calls, prev_reads, prev_does))
-            if !prev_reads_batch.is_empty():
-                v.prefetch_batch(&mut *asker, &prev_reads_batch, false)
+            v.flush(&mut *asker, batch)
             for (idx, prev_calls, prev_reads, prev_does) in prevs:
                 let (def, _, calls, _, does) = &entries[idx]
-                if (
-                    v.unchanged(&mut *asker, &prev_reads, false, false)
-                    && prev_calls == *calls
-                    && prev_does != *does
-                ):
-                    name := self.build.paths.display(def)
-                    msg := "the stored effects of `$name` differs from making it again: a read it made is not in its record"
-                    _ := asker.ask("note_error", &msg.to_utf8())
+                if v.unchanged_span(fr.bytes_ref(), prev_reads._0, prev_reads._1, false, false):
+                    fr.seek(prev_calls._0)
+                    p_calls := fr.raw(prev_calls._1)
+                    fr.seek(prev_does._0)
+                    p_does := fr.raw(prev_does._1)
+                    if p_calls == *calls && p_does != *does:
+                        name := self.build.paths.display(def)
+                        msg := "the stored effects of `$name` differs from making it again: a read it made is not in its record"
+                        _ := asker.ask("note_error", &msg.to_utf8())
         put.len(entries.len())
         for (_, key, calls, r_bytes, does) in entries:
             put.hash(key)

@@ -21,6 +21,7 @@ use pkg.mono.instances.{SourceAt, source_of}
 use pkg.mono.links.links
 use pkg.mono.naming.{refused_lanes, shown_type}
 use pkg.mono.program.Collected
+use pkg.hash.le.u32_at
 use pkg.hash.stable.ZERO
 use pkg.mono.starts.{Plan, read_plan}
 use pkg.mono.std_items.dotted
@@ -48,6 +49,7 @@ use pkg.program.coordinator.{
     REACH_ALONE_DEV,
     REACH_ALONE_REL,
     REACH_DEV,
+    REACH_PREWARM,
     REACH_PROBE,
     REACH_RELEASE,
     R_BODILESS,
@@ -60,13 +62,7 @@ use pkg.program.coordinator.{
     new_coordinator,
 }
 use pkg.program.declared.{Section, deep_hashes, fingerprints}
-use pkg.program.red_green.{
-    Verifier,
-    fetch_copy_reads,
-    is_std_path,
-    path_hashes_of_wire,
-    verifier,
-}
+use pkg.program.red_green.{Verifier, is_std_path, path_hashes_of_wire, prefetch, verifier}
 use pkg.program.component.{Input, Output, Passing, Settling}
 use pkg.program.sites.kept_args
 use pkg.mono.scanning.{Scanning, scanning}
@@ -467,7 +463,13 @@ impl Stage:
         match *slot:
             .Some(c) => return c
             .None => pass
-        c := box(new_coordinator(self.build.asker, (*self.build.settings).clone(), self.settings_bytes.clone()))
+        c := box(
+            new_coordinator(
+                self.build.asker,
+                (*self.build.settings).clone(),
+                self.settings_bytes.clone(),
+            ),
+        )
         *slot = .Some(c)
         c
 
@@ -492,17 +494,8 @@ impl Stage:
 
     fn coord_own_roots(&self, r: &mut Reader) -> List[u8]:
         c := self.get_coordinator()
-        let (mut pool, mut paths) = (c.pool, c.paths)
-        let .Some(t) = read_tables(r, &mut *pool, &mut *paths, &[]) else:
+        if !Coordinator::own_roots_from(c, r):
             return flagged(FAILED, "the coordinator roots job does not read")
-        let mut defs: List[u32] = []
-        for _ in 0..r.count():
-            let .Some(def) = t.def(r.u32()) else:
-                return flagged(FAILED, "a root def does not read")
-            defs.push(def)
-        if !r.ok():
-            return flagged(FAILED, "the coordinator roots job does not read")
-        Coordinator::own_roots(c, &defs)
         let mut out = writer()
         out.u8(MADE)
         out.str(c.own_error.clone())
@@ -554,8 +547,9 @@ impl Stage:
         if !r.ok():
             return flagged(FAILED, "the job does not read")
         alone_mode := mode >= REACH_ALONE_DEV
+        prewarm := mode == REACH_PREWARM
         release := mode == REACH_RELEASE || mode == REACH_ALONE_REL
-        sure := mode != REACH_PROBE
+        sure := mode != REACH_PROBE && !prewarm
         if release && !alone_mode:
             self.prepare()
             self.types.effects.keep_by(settings.clone(), self.naming)
@@ -586,8 +580,15 @@ impl Stage:
             return flagged(DECLINED, unknown)
         let mut asker = build.asker
         # 1. Batch-fetch all keyed entries from EntryKind::Owned.
-        let mut raw_hits: Map[usize, (List[u8], List[u8], List[BlobRef], bool)] = {}
-        let mut all_reads: List[List[u8]] = []
+        #    Dev modes keep `summary` (scans) in Rust's `Blobs` arena (`flags & 2`)
+        #    and `REACH_PREWARM` omits `facts` (`flags & 4`).
+        let mut cr = reader([])
+        let mut raw_hits: Map[
+            usize,
+            ((usize, usize), u32, bool, (usize, usize), List[BlobRef], bool),
+        ] = {}
+        let mut v = self.verifier
+        let mut batch = prefetch()
         if !alone_mode:
             let mut key_idx: List[usize] = []
             let mut fetch_keys: List[Hash128] = []
@@ -600,16 +601,21 @@ impl Stage:
             if !fetch_keys.is_empty():
                 let mut creq = writer()
                 creq.u8(KIND_OWNED)
-                creq.u8(0)
+                creq.u8(if release: 0u8 else if prewarm: 6u8 else: 2u8)
                 creq.len(fetch_keys.len())
                 for k in &fetch_keys:
                     creq.hash(*k)
-                let mut cr = reader(asker.ask("cache_get", &creq.bytes))
+                cr = reader(asker.ask("cache_get", &creq.bytes))
                 for idx in &key_idx:
                     if cr.u8() == 0:
                         continue
-                    told := cr.blob()
-                    reads := cr.blob()
+                    told_span := cr.blob_span()
+                    let mut summary_blob = NONE
+                    let mut has_copy = false
+                    if !release:
+                        summary_blob = cr.u32()
+                        has_copy = cr.u8() != 0
+                    reads_span := cr.blob_span()
                     let mut bodies: List[BlobRef] = []
                     let mut deep_ok = true
                     for _ in 0..cr.count():
@@ -620,13 +626,26 @@ impl Stage:
                         if cr.u8() == 0:
                             deep_ok = false
                         bodies.push(BlobRef { blob, tir_hash: th, kind, inst_len })
-                    all_reads.push(reads.clone())
-                    raw_hits[*idx] = (told, reads, bodies, deep_ok)
+                    raw_hits[*idx] = (
+                        told_span,
+                        summary_blob,
+                        has_copy,
+                        reads_span,
+                        bodies,
+                        deep_ok,
+                    )
                 if !cr.ok():
                     return flagged(FAILED, "the cache probe does not read")
-        let mut v = self.verifier
-        if !all_reads.is_empty():
-            v.prefetch_batch(&mut *asker, &all_reads, false)
+                for (_, (_, _, _, reads_span, _, _)) in &raw_hits:
+                    v.scan_span(
+                        cr.bytes_ref(),
+                        reads_span._0,
+                        reads_span._1,
+                        false,
+                        false,
+                        &mut batch,
+                    )
+        v.flush(&mut *asker, batch)
         let mut out = writer()
         out.u8(MADE)
         let mut counters = Counters {}
@@ -640,28 +659,34 @@ impl Stage:
             let has_key = lookup_keys[i].is_some()
             let found_entry = raw_hits.remove(&i)
             let found = found_entry.is_some()
-            let mut valid_rel: (BlobRef, Hash128, List[u8])? = .None
-            let mut valid_dev: (BlobRef, BlobRef?, List[u8], List[u8])? = .None
+            let mut valid_rel: (BlobRef, Hash128, (usize, usize))? = .None
+            let mut valid_dev: (BlobRef, BlobRef?, u32, (usize, usize))? = .None
             match found_entry:
-                .Some((told, reads, bodies, deep_ok)) if deep_ok =>
-                    if v.unchanged(&mut *asker, &reads, false, false):
+                .Some(
+                    (told_span, summary_blob, has_copy, reads_span, bodies, deep_ok),
+                ) if deep_ok =>
+                    if v.unchanged_span(cr.bytes_ref(), reads_span._0, reads_span._1, false, false):
                         if release:
-                            if bodies.len() == 1 && told.len() >= 16:
-                                let mut tr = reader(told)
-                                h := tr.hash()
-                                facts := tr.rest()
-                                valid_rel = .Some((bodies[0].clone(), h, facts))
+                            if bodies.len() == 1 && told_span._1 >= 16:
+                                cr.seek(told_span._0)
+                                h := cr.hash()
+                                valid_rel = .Some(
+                                    (bodies[0].clone(), h, (told_span._0 + 16, told_span._1 - 16)),
+                                )
                         else:
-                            let mut tr = reader(told)
-                            facts := tr.blob()
-                            summary := tr.blob()
-                            if tr.ok() && tr.at_end() && !bodies.is_empty():
-                                let mut sr = reader(summary.clone())
-                                has_copy := !sr.blob().is_empty()
-                                if has_copy && bodies.len() == 2:
-                                    valid_dev = .Some((bodies[0].clone(), .Some(bodies[1].clone()), summary, facts))
-                                else if !has_copy && bodies.len() == 1:
-                                    valid_dev = .Some((bodies[0].clone(), .None, summary, facts))
+                            if has_copy && bodies.len() == 2:
+                                valid_dev = .Some(
+                                    (
+                                        bodies[0].clone(),
+                                        .Some(bodies[1].clone()),
+                                        summary_blob,
+                                        told_span,
+                                    ),
+                                )
+                            else if !has_copy && bodies.len() == 1:
+                                valid_dev = .Some(
+                                    (bodies[0].clone(), .None, summary_blob, told_span),
+                                )
                 _ => pass
             if !alone_mode && has_key:
                 let decoded = valid_rel.is_some() || valid_dev.is_some()
@@ -671,9 +696,11 @@ impl Stage:
                     else:
                         cache_misses += 1
             match valid_rel:
-                .Some((body, hash, facts)) =>
+                .Some((body, hash, facts_span)) =>
                     if build.verify_hits:
-                        match self.audited(nodes[i], entry, true, hash, &[], &facts):
+                        cr.seek(facts_span._0)
+                        facts_copy := cr.raw(facts_span._1)
+                        match self.audited(nodes[i], entry, true, hash, &[], &facts_copy):
                             .Err(declined) => return declined
                             .Ok(true) => pass
                             .Ok(false) =>
@@ -685,18 +712,19 @@ impl Stage:
                                 out.u8(1)
                                 out.u32(body.blob)
                                 out.hash(hash)
-                                out.take_blob(facts)
+                                out.take_blob(facts_copy)
                                 continue
                     out.u8(R_HIT)
                     out.u8(1)
                     out.u32(body.blob)
                     out.hash(hash)
                     write_opt_hash(own_keys[i], &mut out)
-                    out.take_blob(facts)
+                    out.len(facts_span._1)
+                    out.raw_span(cr.bytes_ref(), facts_span._0, facts_span._0 + facts_span._1)
                     continue
                 .None => pass
             match valid_dev:
-                .Some((body, excl, summary, facts)) =>
+                .Some((body, excl, summary_blob, facts_span)) =>
                     let mut verify_err: string? = .None
                     armed := build.settings.verify_stored
                     if armed:
@@ -707,14 +735,22 @@ impl Stage:
                         chk.u32(d_row)
                         chk.u32(body.blob)
                         _ := asker.ask("check_stored", &chk.bytes)
-                    verifies_now := build.verify_hits || (build.settings.verify && !is_std_path(&*build.paths, def))
+                    verifies_now := (
+                        build.verify_hits
+                        || (build.settings.verify && !is_std_path(&*build.paths, def))
+                    )
                     if armed || verifies_now:
                         counters.stored_verified += 1
                         self.prepare()
                         let .Some(wires) = get_blobs(&mut *asker, &[body.blob]) else:
                             return flagged(FAILED, "a stored body to verify does not read")
                         let (mut pool, mut paths) = (build.pool, build.paths)
-                        let .Some(vb) = read_shared(wires[0].clone(), build.deep, &mut *pool, &mut *paths) else:
+                        let .Some(vb) = read_shared(
+                            wires[0].clone(),
+                            build.deep,
+                            &mut *pool,
+                            &mut *paths,
+                        ) else:
                             return flagged(FAILED, "a stored body to verify does not read")
                         job := Job.of(build, vb.item, entry)
                         cx := box(owning(build, &self.types, job))
@@ -725,11 +761,27 @@ impl Stage:
                             out.str("`${build.paths.display(def)}`: $why")
                             out.u8(1)
                             out.u8(0)
-                            out.take_blob(facts)
+                            out.len(facts_span._1)
+                            out.raw_span(
+                                cr.bytes_ref(),
+                                facts_span._0,
+                                facts_span._0 + facts_span._1,
+                            )
                             continue
                         .None => pass
                     if sure && build.verify_hits:
-                        match self.audited(nodes[i], entry, false, body.tir_hash, &summary, &facts):
+                        let .Some(sum_wires) = get_blobs(&mut *asker, &[summary_blob]) else:
+                            return flagged(FAILED, "a stored summary to audit does not read")
+                        cr.seek(facts_span._0)
+                        facts_copy := cr.raw(facts_span._1)
+                        match self.audited(
+                            nodes[i],
+                            entry,
+                            false,
+                            body.tir_hash,
+                            &sum_wires[0],
+                            &facts_copy,
+                        ):
                             .Err(declined) => return declined
                             .Ok(true) => pass
                             .Ok(false) =>
@@ -739,7 +791,7 @@ impl Stage:
                                 )
                                 out.u8(1)
                                 out.u8(0)
-                                out.take_blob(facts)
+                                out.take_blob(facts_copy)
                                 continue
                     out.u8(R_HIT)
                     out.u8(0)
@@ -749,11 +801,12 @@ impl Stage:
                             out.u8(1)
                             write_blob_ref(&ex, &mut out)
                         .None => out.u8(0)
-                    out.take_blob(summary)
-                    out.take_blob(facts)
+                    out.u32(summary_blob)
+                    out.len(facts_span._1)
+                    out.raw_span(cr.bytes_ref(), facts_span._0, facts_span._0 + facts_span._1)
                     continue
                 .None => pass
-            if mode == REACH_PROBE:
+            if mode == REACH_PROBE || prewarm:
                 out.u8(R_PROBE_MISS)
                 out.u8(if own_keys[i].is_none(): 1 else: 0)
                 continue
@@ -787,16 +840,14 @@ impl Stage:
                         let mut insts = build.instances
                         let mut named = insts.argument_paths(&[(def, args)]).unwrap_or([])
                         named.extend(path_hashes_of_wire(&body_wire).unwrap_or([]))
-                        let own_paths = if build.settings.package_is_std || !is_std_path(&*build.paths, def):
+                        let own_paths = if (
+                            build.settings.package_is_std
+                            || !is_std_path(&*build.paths, def)
+                        ):
                             [build.paths.hash(def)]
                         else:
                             []
-                        match v.reads_with_decls(
-                            &mut *asker,
-                            &own_paths,
-                            &named,
-                            &raw_reads,
-                        ):
+                        match v.reads_with_decls(&mut *asker, &own_paths, &named, &raw_reads):
                             .Some(kept) =>
                                 let mut told = writer()
                                 told.hash(hash)
@@ -832,8 +883,7 @@ impl Stage:
             flush_deep_from(&mut *asker, &mut mr)
             body_wire := mr.blob()
             summary := mr.blob()
-            let mut sr = reader(summary.clone())
-            has_copy := !sr.blob().is_empty()
+            has_copy := summary.len() >= 4 && u32_at(&summary, 0) != 0
             let excl_wire: List[u8]? = if has_copy:
                 flush_deep_from(&mut *asker, &mut mr)
                 .Some(mr.blob())
@@ -861,16 +911,14 @@ impl Stage:
                     match &excl_wire:
                         .Some(ew) => named.extend(path_hashes_of_wire(ew).unwrap_or([]))
                         .None => pass
-                    let own_paths = if build.settings.package_is_std || !is_std_path(&*build.paths, def):
+                    let own_paths = if (
+                        build.settings.package_is_std
+                        || !is_std_path(&*build.paths, def)
+                    ):
                         [build.paths.hash(def)]
                     else:
                         []
-                    match v.reads_with_decls(
-                        &mut *asker,
-                        &own_paths,
-                        &named,
-                        &raw_reads,
-                    ):
+                    match v.reads_with_decls(&mut *asker, &own_paths, &named, &raw_reads):
                         .Some(kept) =>
                             let mut told = writer()
                             told.blob(&facts)
@@ -948,8 +996,7 @@ impl Stage:
             whole == hash
         else:
             again_summary := r.blob()
-            let mut sr = reader(again_summary.clone())
-            if !sr.blob().is_empty():
+            if again_summary.len() >= 4 && u32_at(&again_summary, 0) != 0:
                 flush_deep_from(&mut *asker, &mut r)
                 _ := r.blob()
             tir_hash(&body) == hash && summary_agrees(&again_summary, summary)
@@ -1138,8 +1185,7 @@ impl Stage:
             b_idx := member_wires.len()
             member_wires.push(b_wire)
             summary := br.blob()
-            let mut sr = reader(summary.clone())
-            has_copy := !sr.blob().is_empty()
+            has_copy := summary.len() >= 4 && u32_at(&summary, 0) != 0
             let excl_idx: usize? = if has_copy:
                 copied_count += 1
                 flush_deep_from(&mut *asker, &mut br)
@@ -1189,14 +1235,14 @@ impl Stage:
                             .Some(ps) => named.extend(ps)
                             .None => all_paths_ok = false
                     if all_paths_ok:
-                        let own_paths = [for (def, _) in &nodes if self.build.settings.package_is_std || !is_std_path(&*self.build.paths, def) => self.build.paths.hash(def)]
+                        let own_paths = [for (def, _) in &nodes if self.build
+                            .settings
+                            .package_is_std || !is_std_path(
+                            &*self.build.paths,
+                            def,
+                        ) => self.build.paths.hash(def)]
                         let mut v = self.verifier
-                        match v.reads_with_decls(
-                            &mut *asker,
-                            &own_paths,
-                            &named,
-                            &raw_reads,
-                        ):
+                        match v.reads_with_decls(&mut *asker, &own_paths, &named, &raw_reads):
                             .Some(kept) =>
                                 let mut told = writer()
                                 let mut store_blobs: List[u32] = []
@@ -2222,7 +2268,7 @@ tests:
                     "body": fn(t): coded(t, &copied),
                     "lends": no_mask,
                     "summaries": writing,
-                },
+                }
             }
         )
         stage := new_stage(table, plain_settings())

@@ -158,6 +158,18 @@ impl Reader:
         at := self.take(n)?
         .Some((&self.bytes, at))
 
+    ## A length-prefixed blob's `(offset, len)` inside the backing bytes,
+    ## moved past without copying.
+    pub fn blob_span(&mut self) -> (usize, usize):
+        n := usize(self.u32())
+        match self.take(n):
+            .Some(at) => (at, n)
+            .None => (0, 0)
+
+    ## The backing byte buffer of this reader, for zero-copy span inspection.
+    pub fn bytes_ref(&self) -> &List[u8]:
+        &self.bytes
+
     ## Gives the bytes away, for a reader that keeps places in them.
     pub fn give(&mut self) -> List[u8]:
         replace(&mut self.bytes, [])
@@ -254,9 +266,27 @@ impl Writer:
         self.u32(u32(b.len()))
         self.raw(b)
 
-    ## `b` with no length before it, sixteen bytes at a time.
+    ## `b` with no length before it, sixteen bytes at a time, directly into
+    ## `self.bytes` with no temporary allocation.
     pub fn raw(&mut self, b: &List[u8]) -> void:
-        self.append(byte_slice(b, 0, b.len()))
+        self.raw_span(b, 0, b.len())
+
+    ## `b[start..end]` with no length before it, sixteen bytes at a time,
+    ## directly into `self.bytes` with no temporary allocation.
+    pub fn raw_span(&mut self, b: &List[u8], start: usize, end: usize) -> void:
+        if end <= start:
+            return
+        n := end - start
+        old := self.bytes.len()
+        make_room(&mut self.bytes, n)
+        self.bytes.resize(old + n, 0)
+        let mut k: usize = 0
+        while k + 16 <= n:
+            Simd::[u8, 16]::load(b, start + k).store(&mut self.bytes, old + k)
+            k += 16
+        while k < n:
+            self.bytes[old + k] = b[start + k]
+            k += 1
 
     ## `bytes` as they are, in one copy.
     pub fn append(&mut self, bytes: List[u8]) -> void:

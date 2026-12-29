@@ -443,13 +443,13 @@ impl Build:
         .Some(bytes)
 
     ## The answer to a `kind` question about what `tables` names, by `words`.
-    pub fn ask(&self, kind: string, tables: &TableWriter, words: &List[u32]) -> (Reader, u32):
+    pub fn ask(&self, kind: string, tables: &TableWriter, words: &List[u32]) -> Reader:
         let mut out = writer()
         tables.write(&*self.paths, &mut out)
         for w in words:
             out.u32(*w)
         let mut asker = self.asker
-        (reader(asker.ask(kind, &out.bytes)), NONE)
+        reader(asker.ask(kind, &out.bytes))
 
     ## The answer to a `kind` question about the instances `nodes`, by `words`;
     ## `.None` where the arguments of one have no wire form.
@@ -476,7 +476,7 @@ impl Build:
         let mut owned = self.owned
         for known in *owned:
             return known
-        let (mut r, _) = self.ask("c_hosts", &table_writer(), &[])
+        let mut r = self.ask("c_hosts", &table_writer(), &[])
         kept := box(
             match read_owners(r.blob()):
                 .Some(found) if r.ok() => found
@@ -725,7 +725,7 @@ impl Build:
         for d in defs:
             words.push(tables.def(&*self.paths, *d))
         # Each item says what it read, so the answer does not.
-        let (mut r, _) = self.ask(kind, &tables, &words)
+        let mut r = self.ask(kind, &tables, &words)
         let mut pool = self.pool
         let mut paths = self.paths
         let mut reads = self.reads
@@ -737,7 +737,7 @@ impl Build:
         match sections.get(&number):
             .Some(known) => return .Some(*known)
             .None => pass
-        let (mut r, _) = self.ask("section", &table_writer(), &[number])
+        let mut r = self.ask("section", &table_writer(), &[number])
         let section: *mut Catalog = box(catalog(self.pool, self.paths, r.blob())?)
         sections[number] = section
         .Some(section)
@@ -797,7 +797,7 @@ impl Build:
     fn docs_of(&self, def: u32, number: u32) -> Docs?:
         let mut docs = self.docs
         if !docs.contains_key(&number):
-            let (mut r, _) = self.ask("docs", &table_writer(), &[number])
+            let mut r = self.ask("docs", &table_writer(), &[number])
             match read_docs(r.blob()):
                 .Some(read) => docs[number] = read
                 .None =>
@@ -981,16 +981,10 @@ impl Build:
         has_code := flags & 1 != 0
         record := flags & 2 != 0
         if !has_code:
-            note := if record:
-                self.record_read(row(R_BODY, self.paths.hash(def), ZERO))
-            else:
-                NONE
+            note := if record: self.record_read(row(R_BODY, self.paths.hash(def), ZERO)) else: NONE
             return (.None, note)
         hash := r.hash()
-        note := if record:
-            self.record_read(row(R_BODY, self.paths.hash(def), hash))
-        else:
-            NONE
+        note := if record: self.record_read(row(R_BODY, self.paths.hash(def), hash)) else: NONE
         bits := r.u8()
         let mut edits = Edits { foreign: bits & FOREIGN != 0, checked: bits & CHECKED != 0 }
         if edits.checked:
@@ -1019,7 +1013,7 @@ impl Build:
             .None => pass
         let mut tables = table_writer()
         row := tables.def(&*self.paths, def)
-        let (mut r, _) = self.ask("body", &tables, &[row])
+        let mut r = self.ask("body", &tables, &[row])
         let (code, note) = self.hashed(def, &mut r)
         let found: (*Hashed)? = match code:
             .Some(b) => .Some(box(b))
@@ -1036,7 +1030,7 @@ impl Build:
             .None => pass
         let mut tables = table_writer()
         row := tables.def(&*self.paths, def)
-        let (mut r, _) = self.ask("body", &tables, &[row])
+        let mut r = self.ask("body", &tables, &[row])
         let (found, _) = self.hashed(def, &mut r)
         if !r.ok():
             self.decline("a body the driver does not know")
@@ -1100,7 +1094,7 @@ impl Build:
             .None => pass
         let mut tables = table_writer()
         r_row := tables.def(&*self.paths, def)
-        let (mut r, _) = self.ask("loan", &tables, &[r_row])
+        let mut r = self.ask("loan", &tables, &[r_row])
         record := r.u8() != 0
         found := r.u32()
         note := if record:
@@ -1190,7 +1184,7 @@ impl Build:
             .None => pass
         let mut tables = table_writer()
         r_row := tables.def(&*self.paths, def)
-        let (mut r, _) = self.ask("guards", &tables, &[r_row])
+        let mut r = self.ask("guards", &tables, &[r_row])
         bits := r.u8()
         found := bits & 1 != 0
         note := if bits & 2 != 0:
@@ -1206,7 +1200,7 @@ impl Build:
             .None => pass
         let mut tables = table_writer()
         r_row := tables.def(&*self.paths, def)
-        let (mut r, _) = self.ask("sole_caller", &tables, &[r_row])
+        let mut r = self.ask("sole_caller", &tables, &[r_row])
         found := self.named_item(&mut r)
         ans := if found == NONE: ZERO else: self.paths.hash(found)
         note := self.record_read(row(R_CALLER, self.paths.hash(def), ans))
@@ -1399,7 +1393,7 @@ impl Build:
             .None =>
                 let mut tables = table_writer()
                 r_row := tables.def(&*self.paths, def)
-                let (mut r, _) = self.ask("constant", &tables, &[r_row])
+                let mut r = self.ask("constant", &tables, &[r_row])
                 flags := r.u8()
                 init_mod := self.named_item(&mut r)
                 let mut rows: List[u8] = []

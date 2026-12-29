@@ -167,7 +167,13 @@ impl Env<'_> {
         if !own_error.is_empty() {
             self.p.note_own_error(own_error.to_owned());
         }
-        let result_bytes = r.blob();
+        let result_arc;
+        let result_bytes: &[u8] = if r.u8() != 0 {
+            result_arc = self.run.blobs.get(r.u32())?;
+            &result_arc
+        } else {
+            r.blob()
+        };
         if result_bytes.is_empty() && !own_error.is_empty() {
             return Some(Err(NotImplemented::bug(
                 Stage::Collect,

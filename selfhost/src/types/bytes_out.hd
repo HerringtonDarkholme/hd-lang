@@ -39,6 +39,24 @@ impl BytesOut:
     pub fn written(&self) -> usize:
         self.at
 
+    ## Resets the write cursor to 0, keeping allocated capacity for reuse.
+    pub fn reset(&mut self) -> void:
+        self.at = 0
+
+    ## The backing buffer (valid up to `self.written()`), for hashing without
+    ## consuming the builder.
+    pub fn raw_bytes(&self) -> &List[u8]:
+        &self.bytes
+
+    ## Ensures room for at least `more` additional bytes without reallocating.
+    pub fn reserve(&mut self, more: usize) -> void:
+        self.need(more)
+
+    ## A length-prefixed byte slice.
+    pub fn blob(&mut self, data: &List[u8]) -> void:
+        self.len(data.len())
+        self.bytes(data, 0, data.len())
+
     # Makes room for `more` bytes and the end of the last store. Cost: a list
     # that is too short grows to twice its length, so n bytes cost n steps.
     fn need(&mut self, more: usize) -> void:
