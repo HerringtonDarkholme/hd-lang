@@ -27,7 +27,9 @@ pub use pkg.graph.project.{
     READ,
     ROOT,
     SUPPLIED_STD,
+    TASK,
     TEST,
+    TEST_IMPLS,
     TESTS,
     USABLE,
     Unit,
@@ -103,6 +105,8 @@ pub struct Given:
     pub building: Building
     ## The build ID every remote frame carries (`module.remote.handle-call.build`).
     pub build_id: u64 = 0
+    ## What an editor asks of the run ([`pkg.graph.project.ASKS_NOTHING`]).
+    pub asks: u8 = 0
     pub packages: List[Package]
     pub modules: List[Module]
     pub units: List[Unit]

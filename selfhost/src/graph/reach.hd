@@ -20,8 +20,12 @@ pub struct Scope:
 ## the modules that its `tests:` block uses when it is checked with it. Such a
 ## use makes no edge of the graph (`module.cycle.test-code`).
 pub fn units_read(g: &Given, m: usize) -> List[usize]:
+    units_read_role(g, m, g.has(TESTS))
+
+## [`units_read`] for either the test role or the production role.
+pub fn units_read_role(g: &Given, m: usize, include_tests: bool) -> List[usize]:
     let mut units = [g.modules[m].unit]
-    if g.has(TESTS) && g.modules[m].package == 0:
+    if include_tests && g.modules[m].package == 0:
         units.extend([for t in &g.modules[m].test_uses => g.modules[*t].unit])
     units.sort()
     units.dedup()

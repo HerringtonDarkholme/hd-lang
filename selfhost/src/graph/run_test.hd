@@ -238,7 +238,7 @@ fn play_given(
                 .Build(u, _) => .Some(u)
                 .Uses(u, _) => .Some(u)
                 .Parse(m, _) => .Some(unit_of[m])
-                .Check(m, _, _, _, _) => .Some(unit_of[m])
+                .Check(m, _, _, _, _, _) => .Some(unit_of[m])
                 _ => .None
             for u in job:
                 assert(!did.settled.contains(&u), "a job of unit $u after it was settled")
@@ -254,7 +254,7 @@ fn play_given(
                 .Uses(u, _) =>
                     asked.push(.Used(u, sources[u].uses_len()))
                     did.jobs.push("uses $u")
-                .Check(m, _, _, row, _) =>
+                .Check(m, _, _, row, _, _) =>
                     if row.is_none():
                         did.jobs.push("check $m")
                     len := if row.is_none() && !sources[m].broken: Option.Some(20usize) else: .None
