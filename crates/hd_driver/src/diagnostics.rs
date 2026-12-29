@@ -125,7 +125,7 @@ impl Files<'_> {
                 reports
             }
             Err(why) => {
-                diags.internal_error(crate::modules::NOWHERE, &why);
+                diags.internal_error(crate::front::NOWHERE, &why);
                 (diags.rows())
                     .map(|row| Diag::new(Some(Code::named(row.code)), row.severity, row.message))
                     .collect()

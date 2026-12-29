@@ -192,8 +192,6 @@ struct Instances {
     /// The run's first failure of an instance, which ends the others'
     /// work too: no job starts after it.
     failed: Option<NotImplemented>,
-    /// Whether the run reported it.
-    told: bool,
 }
 
 #[derive(Default)]
@@ -283,27 +281,8 @@ impl Held<'_> {
         .map_err(|e| bug(&e.0))
     }
 
-    /// The columns the front stage gives for `job`, a job of the unit at
-    /// `path`. `serve` answers its requests.
-    ///
-    /// # Errors
-    /// As [`Self::file`]'s.
-    pub(crate) fn resolve(
-        &mut self,
-        path: &str,
-        job: Vec<u8>,
-        serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
-    ) -> Result<UnitColumns, NotImplemented> {
-        let bug = |why: &str| resolve_bug(path, why);
-        let columns = self.run(job, serve, bug)?;
-        if columns.iter().all(Option::is_none) {
-            return Err(bug(NOTHING));
-        }
-        Ok(columns)
-    }
-
     /// What `job` answers, a job of the run's loop or the loop itself
-    /// (`selfhost/src/graph/job.hd`), whose failure `bug` words.
+    /// (`selfhost/src/front/coordinator.hd`), whose failure `bug` words.
     ///
     /// # Errors
     /// As [`Self::file`]'s.
@@ -337,61 +316,6 @@ impl Held<'_> {
         let answer = self.does(job, serve, bug)?;
         crate::unit_stage::plans(paths, &answer).ok_or_else(|| bug("its answer does not read"))
     }
-
-    /// The answer to `job` about a run's packages: `report`
-    /// (`selfhost/src/check/reported.hd`), `plan` and `needs`
-    /// (`selfhost/src/check/entries.hd`), `hosts`
-    /// (`selfhost/src/check/hosts.hd`), and `owners`
-    /// (`selfhost/src/graph/hosts.hd`). A trace names it `what`.
-    ///
-    /// # Errors
-    /// As [`Self::file`]'s.
-    pub(crate) fn package(
-        &mut self,
-        what: &str,
-        job: Vec<u8>,
-        serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
-    ) -> Result<Vec<u8>, NotImplemented> {
-        self.answer(what, Stage::PackageResult, job, serve, |r| {
-            Some(r.rest().to_vec())
-        })
-    }
-
-    /// The answer to an editor's question `job` (`selfhost/src/ide/answer.hd`).
-    ///
-    /// # Errors
-    /// As [`Self::file`]'s.
-    pub(crate) fn editor(
-        &mut self,
-        job: Vec<u8>,
-        serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
-    ) -> Result<Vec<u8>, NotImplemented> {
-        self.answer("editor", Stage::Body, job, serve, |r| {
-            Some(r.rest().to_vec())
-        })
-    }
-
-    /// The answer to `job`, which `read` reads: the job `ask`, of the stage
-    /// `stage`.
-    fn answer<T>(
-        &mut self,
-        ask: &str,
-        stage: Stage,
-        job: Vec<u8>,
-        serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
-        read: impl FnOnce(&mut hd_base::wire::Reader<'_>) -> Option<T>,
-    ) -> Result<T, NotImplemented> {
-        let bug = |why: &str| {
-            let what = format!("the front stage failed on the job `{ask}`: {why}");
-            NotImplemented::bug(stage, what)
-        };
-        let [answer, ..] = self.run(job, serve, bug)?;
-        let bytes = answer.ok_or_else(|| bug(NOTHING))?;
-        let mut r = hd_base::wire::Reader::new(&bytes);
-        read(&mut r)
-            .filter(|_| r.ok() && r.at_end())
-            .ok_or_else(|| bug("its answer does not read"))
-    }
 }
 
 impl Session {
@@ -402,15 +326,6 @@ impl Session {
             freed: Condvar::new(),
             most: most.max(1),
         }
-    }
-
-    /// When `e` is the failure that ended the run's work, which every later
-    /// job gives its caller too: whether this is the first call about it,
-    /// to report it once.
-    pub(crate) fn ended_by(&self, e: &NotImplemented) -> Option<bool> {
-        let mut instances = self.lock();
-        let failed = instances.failed.as_ref()?;
-        (failed.what == e.what).then(|| !std::mem::replace(&mut instances.told, true))
     }
 
     /// Ends the instances that wait, once the run asks them nothing more: the
@@ -529,14 +444,6 @@ pub(crate) fn parsed(write: impl FnOnce(&mut Vec<u8>)) -> Vec<u8> {
     write(&mut answer);
     answer.push(2);
     answer
-}
-
-/// The stop of a front stage that failed on the unit at `path`.
-pub(crate) fn resolve_bug(path: &str, why: &str) -> NotImplemented {
-    NotImplemented::bug(
-        Stage::UnitIface,
-        format!("the front stage failed on unit {path}: {why}"),
-    )
 }
 
 /// What a job asks of the code stage, its last byte

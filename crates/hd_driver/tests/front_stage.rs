@@ -123,7 +123,7 @@ impl Front for BuggyFront {
                 let ran = self.0.run(job, &mut |request| {
                     let answer = serve(request);
                     done.asked(request, &answer);
-                    trapped |= request.starts_with(b"parsed ");
+                    trapped |= request.first() == Some(&19);
                     answer
                 });
                 locked(&DONE).push(done);
@@ -151,11 +151,11 @@ impl Front for BuggyFront {
 impl Done {
     /// Counts what the job asked for.
     fn asked(&mut self, request: &[u8], answer: &[u8]) {
-        if request.starts_with(b"source ") {
+        if request.first() == Some(&18) || request.starts_with(b"source ") {
             self.parses += usize::from(answer.last().is_some_and(|form| *form < 2));
         }
-        self.interfaces += usize::from(request.starts_with(b"interface "));
-        self.project |= request == b"project";
+        self.interfaces += usize::from(request.starts_with(&[35, 1]));
+        self.project |= request == [35, 0];
     }
 }
 
@@ -184,7 +184,11 @@ impl BuggyFront {
         job: Vec<u8>,
         serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
     ) -> Result<UnitColumns, String> {
-        let mut alone = false;
+        let mut jr = Reader::new(job.get(10..).unwrap_or_default());
+        jr.blob();
+        jr.blob();
+        jr.u32();
+        let alone = jr.u32() == 0;
         let mut trapped = false;
         let mut done = None::<Done>;
         let mut inner = std::mem::replace(&mut self.0, Box::new(Gone));
@@ -194,14 +198,34 @@ impl BuggyFront {
                 return Vec::new();
             }
             let answer = serve(request);
-            if request == b"workers" {
-                alone = answer.starts_with(&[0; 4]);
-            } else if alone && request.starts_with(b"start ") {
-                let line = request.rsplit(|b| *b == b'\n').next();
-                let begun = self.begins(line.unwrap_or_default());
+            if alone && request.first() == Some(&4) && answer.first() == Some(&2) {
+                // Serial opening parses uncached files in-process.
+                let mut r = Reader::new(&answer[1..]);
+                let mut parsed = 0;
+                while !r.at_end() {
+                    let tag = r.u8();
+                    if tag != 0 {
+                        r.blob();
+                    }
+                    if tag == 2 {
+                        parsed += 1;
+                    }
+                }
+                if parsed > 0 {
+                    locked(&DONE).push(Done {
+                        instance: self.1,
+                        job: "syntax".to_owned(),
+                        parses: parsed,
+                        ..Done::default()
+                    });
+                }
+            } else if alone && request.first() == Some(&33) {
+                let mut rr = Reader::new(&request[1..]);
+                let (_w, _k, _name, payload) = (rr.u32(), rr.u32(), rr.str(), rr.blob());
+                let begun = self.begins(payload);
                 trapped = traps(bug, &begun);
                 done = Some(begun);
-            } else if request.starts_with(b"end ") {
+            } else if alone && request.first() == Some(&36) {
                 locked(&DONE).extend(done.take());
             } else if let Some(done) = &mut done {
                 done.asked(request, &answer);
