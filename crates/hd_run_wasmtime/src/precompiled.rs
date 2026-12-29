@@ -173,6 +173,13 @@ pub fn precompile_key(epochs: bool) -> Result<Hash128, String> {
     engine(1, epochs).map(|engine| crate::code_cache::salt(&engine.engine))
 }
 
+/// Whose machine code this engine's images hold.
+pub const MAKER: hd_run::artifact::Maker = if cfg!(own_engine) {
+    hd_run::artifact::Maker::Hd
+} else {
+    hd_run::artifact::Maker::Wasmtime
+};
+
 /// [`precompile_key`] of a compiler stage's image ([`precompile_stage`]).
 pub fn stage_key(metered: bool) -> Result<Hash128, String> {
     stage_engine(1, metered).map(|engine| crate::code_cache::salt(&engine.engine))
@@ -232,7 +239,7 @@ pub fn kept_stage(dir: &Path, name: &str, wasm: &[u8]) -> Result<PathBuf, String
     } else {
         precompile_on(&engine, wasm, jobs)?
     };
-    let image = hd_run::artifact::encode(image, wasm, key, hd_run::artifact::Maker::Wasmtime)?;
+    let image = hd_run::artifact::encode(image, wasm, key, MAKER)?;
     // Under its name only when it is whole.
     let mut new = tempfile::NamedTempFile::new_in(dir).map_err(io)?;
     std::io::Write::write_all(&mut new, &image).map_err(io)?;

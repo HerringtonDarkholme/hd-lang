@@ -943,6 +943,7 @@ dependencies = [
  "hd_host_abi",
  "hd_native",
  "hd_run",
+ "hd_run_native",
  "hd_run_wasmtime",
  "hd_stages",
 ]

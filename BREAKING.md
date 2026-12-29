@@ -41,6 +41,11 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 - On Node, `read_text!` keeps a byte order mark at the start of a file, as
   `std-fs.read.text` says and as Wasmtime does (#3384). Code that does not
   want it removes a leading `"\u{feff}"`.
+- On x86-64 Linux, `hd` needs a processor with SSE4.2, `popcnt`, `lzcnt` and
+  `tzcnt`, as Intel's have had since 2013 (Haswell) and AMD's since 2012
+  (Piledriver) (#3384). The compiler now runs on hd's own engine there, whose
+  code uses them. On an older one, `hd` stops with `the processor is too old`.
+  Use the crates.io build (`cargo install hd-lang`), which runs on Wasmtime.
 
 ## v0.0.16 — 2026-12-27
 

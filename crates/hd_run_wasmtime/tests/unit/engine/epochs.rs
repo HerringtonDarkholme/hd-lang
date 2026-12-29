@@ -73,11 +73,13 @@ fn a_time_limit_or_sampling_checks_at_the_entry_and_each_round() {
     for (wall_ms, sampling) in [(Some(1000), false), (None, true)] {
         let config = EngineConfig::run(OptLevel::Optimized, wall_ms, sampling);
         let (engine, module) = compiled(config);
-        // One at the entry, then one at the loop's head per round.
-        assert_eq!(
-            checks(&engine, &module, 1000),
-            1001,
-            "{wall_ms:?} {sampling}"
+        // One at the loop's head per round, and Wasmtime's at the entry. hd's
+        // own engine has none at the entry of a function that calls none: only
+        // its loops can run long.
+        let checks = checks(&engine, &module, 1000);
+        assert!(
+            (1000..=1001).contains(&checks),
+            "{checks} {wall_ms:?} {sampling}"
         );
     }
 }

@@ -91,8 +91,9 @@ Services, driver and runtime:
   engine of a durable run say to each other.
 - `hd_run_wasmtime`: the wasmtime engine and its host providers; outside the
   default members. [DESIGN.md](../../crates/hd_run_wasmtime/DESIGN.md)
-- `hd_stages_wasmtime`: the runner of `hd_stages`' programs on it, in
-  process, for `hd` and for the driver's tests.
+- `hd_stages_wasmtime`: the runner of `hd_stages`' programs on it, or on hd's
+  own engine where `hd` has that on x86-64 Linux, in process, for `hd` and for
+  the driver's tests.
 
 Tools and front ends:
 
