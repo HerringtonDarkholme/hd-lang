@@ -46,7 +46,6 @@ use super::selfhost::{self, Front};
 /// What a job asks for (`pkg.program.job`).
 const INSTANCE: u8 = 0;
 pub(super) const OWN: u8 = 1;
-pub(super) const VERIFY: u8 = 3;
 #[cfg(feature = "testing")]
 pub(super) const PRICE: u8 = 4;
 pub(super) const COLLECT: u8 = 5;
@@ -293,17 +292,7 @@ impl Env<'_> {
         write: impl FnOnce(&mut Message<'_>),
         read: impl FnOnce(&mut Reader<'_>) -> Option<T>,
     ) -> StageResult<T> {
-        self.told_job(what, write, |r, _| read(r))
-    }
-
-    /// Runs a job that is about no one body.
-    fn told_job<T>(
-        &self,
-        what: &str,
-        write: impl FnOnce(&mut Message<'_>),
-        read: impl FnOnce(&mut Reader<'_>, &mut Told) -> Option<T>,
-    ) -> StageResult<T> {
-        plain(what, self.run_job(write, |r, told, _| read(r, told)))
+        plain(what, self.run_job(write, |r, _, _| read(r)))
     }
 
     /// The build's internal error for a stage that failed on `item`.
@@ -339,19 +328,6 @@ impl Env<'_> {
         w.bytes
     }
 
-    /// Runs the job `write` makes of `body`, and gives what `read` makes of
-    /// its result. Cost: the wire form written and read once each way, the
-    /// stage's passes, and the answers it has not had yet.
-    pub(super) fn staged<T>(
-        &self,
-        body: &Body,
-        write: impl FnOnce(&Body, &mut Message<'_>),
-        read: impl FnOnce(&mut Reader<'_>, &mut Told, Reads) -> Option<T>,
-    ) -> StageResult<Made<T>> {
-        self.run_job(|w| write(body, w), read)
-            .map_err(|why| self.failed(body.item, &why))
-    }
-
     /// Runs `write`/`read` on a body worker with custom `answer` interception,
     /// enforcing the non-reentrant `RUNNING` guard.
     pub(super) fn run_with<T>(
@@ -369,7 +345,7 @@ impl Env<'_> {
         made
     }
 
-    fn run_job<T>(
+    pub(super) fn run_job<T>(
         &self,
         write: impl FnOnce(&mut Message<'_>),
         read: impl FnOnce(&mut Reader<'_>, &mut Told, Reads) -> Option<T>,

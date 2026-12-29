@@ -122,7 +122,6 @@ let FAILED: u8 = 2
 let INSTANCE: u8 = 0
 
 let OWN: u8 = 1
-let VERIFY: u8 = 3
 let PRICE: u8 = 4
 let COLLECT: u8 = 5
 
@@ -353,8 +352,6 @@ impl Stage:
             deep(&mut r)
         else if kind == LAYOUTS:
             self.layouts(&mut r)
-        else if verifies() && kind == VERIFY:
-            self.verify(&mut r)
         else if verifies() && kind == PRICE:
             self.price(&mut r)
         else:
@@ -474,6 +471,7 @@ impl Stage:
                 match verify_err:
                     .Some(why) =>
                         out.u8(R_STALE)
+                        out.len(0)
                         out.str("`${build.paths.display(def)}`: $why")
                         continue
                     .None => pass
@@ -511,6 +509,10 @@ impl Stage:
                         out.raw(&again_facts)
                     else:
                         out.u8(R_STALE)
+                        if deep_buf.bytes.is_empty():
+                            out.len(0)
+                        else:
+                            out.raw(&deep_buf.bytes)
                         out.str(
                             "the stored inlined form of `${build.paths.display(def)}` differs from making it again: a read it made is not in its record",
                         )
@@ -541,6 +543,10 @@ impl Stage:
                         out.raw(&again_facts)
                     else:
                         out.u8(R_STALE)
+                        if deep_buf.bytes.is_empty():
+                            out.len(0)
+                        else:
+                            out.raw(&deep_buf.bytes)
                         out.str(
                             "the stored owned form of `${build.paths.display(def)}` differs from making it again: a read it made is not in its record",
                         )
@@ -652,9 +658,8 @@ impl Stage:
     # The ownership passes over the bodies of one component
     # (`pkg.program.component`). The job says whether they are recursive, the
     # instances, then of each whether its item is an entry, whether it must stay
-    # without a write that a caller reaches, and its wire form. The result has for each why there is no owned body
-    # (`Stage.stopped`), or its body and what the passes tell of it
-    # (`Stage.written`).
+    # without a write that a caller reaches, and its wire form; optionally
+    # followed by stored hashes/summaries to audit when `verify_hits` is set.
     fn own(&self, r: &mut Reader) -> List[u8]:
         recursive := r.u8() != 0
         let mut given: List[(Body, u32, bool, bool)] = []
@@ -666,6 +671,13 @@ impl Stage:
             let .Some(body) = self.build.read_body(r) else:
                 return flagged(FAILED, "a body of the job does not read")
             given.push((body, args, entry, silent))
+        let mut audit: List[(Hash128, List[u8], Hash128?)] = []
+        if !r.at_end() && r.u8() != 0:
+            for _ in 0..given.len():
+                body_hash := r.hash()
+                summary := r.blob()
+                let excl: Hash128? = if r.u8() != 0: .Some(r.hash()) else: .None
+                audit.push((body_hash, summary, excl))
         if !r.ok():
             return flagged(FAILED, "the job does not read")
         # Its facts are asked for once the whole job is read (`prepare`).
@@ -676,11 +688,49 @@ impl Stage:
             entry,
             silent,
         )]
+        items := [for input in &inputs => input.node._0]
         codes := inputs.map(fn(input): code_of(&self.build, input.node._0, input.node._1))
+        let mut body_out = writer()
+        why := self.component(inputs, recursive, codes, &mut body_out)
+        if !why.is_empty():
+            return flagged(DECLINED, why)
+        let mut stale = ""
+        if !audit.is_empty():
+            let mut ar = reader(body_out.bytes.clone())
+            for (k, (stored_hash, stored_summary, stored_excl)) in audit.iter().enumerate():
+                let mut ok = ar.u8() == DONE
+                if ok:
+                    for _ in 0..ar.count():
+                        _ := ar.hash()
+                        _ := ar.blob()
+                    made_body := ar.blob()
+                    made_summary := ar.blob()
+                    let mut sr = reader(made_summary.clone())
+                    has_copy := !sr.blob().is_empty()
+                    let excl_ok = match (has_copy, stored_excl):
+                        (true, .Some(eh)) =>
+                            for _ in 0..ar.count():
+                                _ := ar.hash()
+                                _ := ar.blob()
+                            tir_hash(&ar.blob()) == eh
+                        (false, .None) => true
+                        _ => false
+                    ok = (
+                        ar.ok()
+                        && tir_hash(&made_body) == stored_hash
+                        && summary_agrees(&made_summary, stored_summary)
+                        && excl_ok
+                    )
+                if !ok:
+                    name := self.build.paths.display(items[k])
+                    stale = "the stored owned form of `$name` differs from making it again: a read it made is not in its record"
+                    break
         let mut out = writer()
         out.u8(MADE)
-        why := self.component(inputs, recursive, codes, &mut out)
-        if why.is_empty(): out.bytes else: flagged(DECLINED, why)
+        out.append(body_out.bytes)
+        if !audit.is_empty():
+            out.str(stale)
+        out.bytes
 
     # `body`, the instance of its item at `args`, for the passes.
     fn input(&self, body: Body, args: u32, entry: bool, silent: bool) -> Input:
@@ -1120,23 +1170,6 @@ impl Stage:
         unknown := self.build.take_declined()
         if unknown.is_empty(): out.bytes else: flagged(DECLINED, unknown)
 
-    # The owned verifier alone, on a body read back from the store, after a
-    # byte, whether its item is an entry; no words when it holds.
-    fn verify(&self, r: &mut Reader) -> List[u8]:
-        entry := r.u8() != 0
-        let (.Some(body), true) = (self.build.read_body(r), r.ok()) else:
-            return flagged(FAILED, "the job does not read")
-        self.prepare()
-        job := Job.of(&self.build, body.item, entry)
-        cx := box(owning(&self.build, &self.types, job))
-        match finding("the stored form", &verify_owned(&body, cx, self.build.pool)):
-            .Some(why) => self.refused(why)
-            .None =>
-                unknown := self.build.take_declined()
-                if !unknown.is_empty():
-                    return flagged(DECLINED, unknown)
-                [MADE]
-
     # What every row of a body costs, as the inliner prices a copy's: the
     # sum. A test holds it to the code the body becomes
     # (`crates/hd_driver/tests/unit/lowered_cost.rs`).
@@ -1253,6 +1286,11 @@ impl Passes for Stage:
 
     fn ctor_payload(&self) -> u32:
         self.folds.cleaner.ask.ctor_payload()
+
+    fn verify(&self, body: &Body, entry: bool) -> string?:
+        job := Job.of(&self.build, body.item, entry)
+        cx := box(owning(&self.build, &self.types, job))
+        finding("the stored form", &verify_owned(body, cx, self.build.pool))
 
 # The driver's side of a talk: its own types and paths.
 @derive(Clone)

@@ -45,13 +45,43 @@
 use crate::tables::Told;
 use crate::tir::Body;
 use hd_base::wire::{Reader, Writer};
-use hd_base::{Hash128, StableHasher, StageResult};
+use hd_base::{DefId, Hash128, NotImplemented, StableHasher, Stage, StageResult};
 use hd_cache::EntryKind;
 
+use super::super::collect_stage::DONE;
 use super::super::opt_answers::opt;
-use super::super::own_answers::Decided;
+use super::super::opt_stage::{self, Made, Message};
 use super::super::{CacheSection, ProgramTables, Run, lock};
-use super::{Env, Facts, Form, Inlined, KeptBody, Named, Node, Owned, Reads};
+use super::reads::Kind;
+use super::recorded::Summary;
+use super::{Env, Facts, Form, Inlined, KeptBody, Named, Node, Owned, Reads, no_body};
+
+/// The body the stage's passes made, or an entry holds, and what they tell of it.
+pub(super) struct Decided<B = Body> {
+    body: B,
+    summary: Summary,
+    exclusive: Option<B>,
+}
+
+impl<B> Decided<B> {
+    fn read<'r>(
+        r: &mut Reader<'r>,
+        mut next: impl FnMut(&mut Reader<'r>) -> Option<B>,
+    ) -> Option<Self> {
+        let body = next(r)?;
+        let summary = Summary::read(r);
+        let exclusive = if summary.has_copy() {
+            Some(next(r)?)
+        } else {
+            None
+        };
+        Some(Self {
+            body,
+            summary,
+            exclusive,
+        })
+    }
+}
 
 /// What `"o_get"` kept in Rust for a cache hit inside a `REACH` chunk so body
 /// bytes and `Facts` never cross the pipe on warm hits.
@@ -77,22 +107,6 @@ struct Keeping<'a> {
     reads: Reads,
     /// The paths that the bodies which these were made from name.
     names: Vec<Hash128>,
-}
-
-/// Whether the passes made `again` what an entry has: a body's form, without its
-/// syntax nodes, and what they tell of it.
-fn agrees(again: &Decided, kept: &Decided<KeptBody>) -> bool {
-    let same = |again: &Body, kept: &KeptBody| {
-        (kept.named.as_ref())
-            .is_some_and(|named| named.hash == crate::tir::body::tir_hash(again.bytes()))
-    };
-    same(&again.body, &kept.body)
-        && again.summary.agrees(&kept.summary)
-        && match (&again.exclusive, &kept.exclusive) {
-            (Some(again), Some(kept)) => same(again, kept),
-            (None, None) => true,
-            _ => false,
-        }
 }
 
 /// `made`, each body carrying what its wire bytes say to the keys of its units.
@@ -338,6 +352,20 @@ impl Env<'_> {
         );
     }
 
+    /// What a job made of one owned body, or why no instance has it.
+    pub(super) fn read_owned(
+        &self,
+        item: DefId,
+        r: &mut Reader<'_>,
+        told: &mut Told,
+    ) -> Option<StageResult<Decided>> {
+        let status = r.u8();
+        if status != DONE {
+            return Some(Err(self.read_stop(status, r, &[])?));
+        }
+        Decided::read(r, |r| self.run.told_body(item, r, told)).map(Ok)
+    }
+
     /// Owns release component `members`, whose inlined bodies are `bodies`:
     /// from the store at `key` while every query its passes made has its
     /// answer, else with the passes, all members in one job.
@@ -346,9 +374,9 @@ impl Env<'_> {
         members: &[Node],
         recursive: bool,
         key: Option<Hash128>,
-        bodies: Inlined,
+        mut bodies: Inlined,
     ) -> Vec<Owned> {
-        let (run, p) = (self.run, self.p);
+        let run = self.run;
         let kept = key
             .and_then(|key| run.lookup(EntryKind::Owned, key))
             .and_then(|sections| self.entry(sections))
@@ -361,21 +389,19 @@ impl Env<'_> {
             }
             kept => kept,
         };
-        // What the inlined bodies name, for the record.
-        let names = bodies.values().map(Run::inlined_paths);
-        let names: Option<Vec<_>> = names.collect();
+        let names: Option<Vec<_>> = bodies.values().map(Run::inlined_paths).collect();
+        let counted = kept.is_none();
         let mut reads = Reads::default();
-        let made = self.own_members(members, recursive, bodies, kept.is_none(), &mut reads);
+        let made = self.run_own_component(
+            members,
+            recursive,
+            &mut bodies,
+            kept.as_deref(),
+            counted,
+            &mut reads,
+        );
         let made = made.unwrap_or_else(|e| members.iter().map(|_| Err(e.clone())).collect());
-        if let Some(kept) = &kept {
-            for ((&n, stored), again) in members.iter().zip(kept).zip(&made) {
-                if !again.as_ref().is_ok_and(|again| agrees(again, stored)) {
-                    run.stale(p, "owned form", n);
-                }
-            }
-        }
         if let (Some(key), Some(names), None) = (key, names, &kept) {
-            // One that a pass refused is the build's error.
             let made: Option<Vec<_>> = made.iter().map(|m| m.as_ref().ok()).collect();
             if let Some(made) = made {
                 let _ = self.keep_made(
@@ -391,6 +417,88 @@ impl Env<'_> {
         (members.iter().zip(kept_forms(made)))
             .map(|(&n, made)| self.passed(n, made))
             .collect()
+    }
+
+    fn run_own_component(
+        &self,
+        members: &[Node],
+        recursive: bool,
+        bodies: &mut Inlined,
+        audit: Option<&[Decided<KeptBody>]>,
+        counted: bool,
+        reads: &mut Reads,
+    ) -> StageResult<Vec<StageResult<Decided>>> {
+        let _span = super::super::phase("collect: own passes");
+        let run = self.run;
+        if members.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut given = Vec::with_capacity(members.len());
+        for &n in members {
+            let form = bodies.remove(&n).ok_or_else(no_body)?;
+            let body = self.inlined_body(n, form, counted).ok_or_else(no_body)?;
+            if counted {
+                run.count_owned(n);
+            }
+            let writes = self
+                .told_of(n, Kind::Memory, reads)
+                .is_none_or(|w| !w.is_empty());
+            given.push((n, run.summarizes() && !writes, body));
+        }
+        let write = |w: &mut Message<'_>| {
+            w.u8(opt_stage::OWN);
+            w.u8(u8::from(recursive));
+            w.nodes(run, members);
+            for (_, silent, body) in &given {
+                w.u8(u8::from(self.entry_root(body.item)));
+                w.u8(u8::from(*silent));
+                w.body(run, body);
+            }
+            w.u8(u8::from(audit.is_some()));
+            if let Some(kept) = audit {
+                for k in kept {
+                    w.hash(k.body.named.as_ref().map_or_default(|n| n.hash));
+                    k.summary.write(w);
+                    w.u8(u8::from(k.exclusive.is_some()));
+                    if let Some(ex) = &k.exclusive {
+                        w.hash(ex.named.as_ref().map_or_default(|n| n.hash));
+                    }
+                }
+            }
+        };
+        let read = |r: &mut Reader<'_>, told: &mut Told, read| {
+            reads.extend(&read);
+            let owned: Option<Vec<_>> = given
+                .iter()
+                .map(|(_, _, b)| self.read_owned(b.item, r, told))
+                .collect();
+            let owned = owned?;
+            if audit.is_some() {
+                let stale = r.str();
+                if !stale.is_empty() {
+                    self.p.note_own_error(stale.to_owned());
+                }
+            }
+            Some(owned)
+        };
+        let first = given[0].2.item;
+        let made = match self
+            .run_job(write, read)
+            .map_err(|why| self.failed(first, &why))?
+        {
+            Made::Done(made) => made,
+            Made::Refused(why) => return Err(NotImplemented::bug(Stage::Collect, why)),
+        };
+        let owned = made.iter().filter_map(|d| d.as_ref().ok());
+        let copied = owned.clone().filter(|d| d.exclusive.is_some()).count();
+        let mut counters = lock(&run.counters);
+        if counted {
+            counters.uncached_owned += copied;
+        }
+        if run.gates.verify {
+            counters.elaborated_verified += copied + owned.count();
+        }
+        Ok(made)
     }
 
     /// Records what the passes tell of member `n`.
@@ -459,22 +567,19 @@ impl Env<'_> {
     }
 
     /// Fetches the stored owned form of a written body keyed by `key`, counting
-    /// the lookup and verifying it when armed.
+    /// the lookup. Verification happens in `pkg.program.fact_folds` on the stage.
     pub(crate) fn fetch_written(
         &self,
         node: Node,
         key: Hash128,
     ) -> Option<(KeptBody, CacheSection, CacheSection)> {
-        let (run, p) = (self.run, self.p);
+        let run = self.run;
         let kept = run.fetch(EntryKind::Owned, key).and_then(|sections| {
             let Entry { told, bodies, .. } = self.entry(sections)?;
             let [owned] = <[_; 1]>::try_from(bodies).ok()?;
             Some((KeptBody::stored(node.def, &owned)?, owned, told))
         });
         run.count_lookup(EntryKind::Owned, kept.is_some());
-        if let Some((body, ..)) = &kept {
-            run.verify_taken(p, body);
-        }
         kept
     }
 

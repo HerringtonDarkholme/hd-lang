@@ -67,7 +67,6 @@ mod opt;
 mod opt_answers;
 pub mod opt_stage;
 mod own;
-mod own_answers;
 pub use own::copy_report_label;
 pub mod paths;
 use own::kept::KeptBody;

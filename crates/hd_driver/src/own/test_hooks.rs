@@ -124,7 +124,18 @@ pub fn take_prices() -> Vec<Price> {
 
 /// What hd prices `body`, whose job no stage refuses.
 fn price(env: &super::Env<'_>, body: &Body) -> usize {
-    let price = (env.price(body).ok().flatten()).expect("hd prices a body it made");
+    let made = env
+        .run_job(
+            |w| {
+                w.u8(crate::opt_stage::PRICE);
+                w.body(env.run, body);
+            },
+            |r, _, _| Some(r.u64()),
+        )
+        .ok();
+    let Some(crate::opt_stage::Made::Done(price)) = made else {
+        panic!("hd prices a body it made");
+    };
     usize::try_from(price).expect("a price is a count of instructions")
 }
 

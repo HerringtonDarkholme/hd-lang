@@ -155,8 +155,11 @@ impl Env<'_> {
             match found {
                 Reached::Elsewhere | Reached::ProbeMiss(_) => {
                     w.u8(ELSEWHERE);
-                    if whole {
-                        self.write_memory(n, w, &mut Reads::default());
+                    if whole
+                        && let Some(k) =
+                            opt(self.told_of(n, Kind::Memory, &mut Reads::default()), w)
+                    {
+                        w.blob(&k);
                     }
                 }
                 Reached::Stored(facts) => {
@@ -270,6 +273,7 @@ impl Env<'_> {
                     }
                     R_PROBE_MISS => Reached::ProbeMiss(r.u8() != 0),
                     R_STALE => {
+                        run.learn_deep(r, told)?;
                         p.note_own_error(r.str().to_owned());
                         match hits[i].take() {
                             Some(ReachHit::Dev(facts)) => Reached::Stored(facts),
@@ -279,61 +283,60 @@ impl Env<'_> {
                             None => Reached::Elsewhere,
                         }
                     }
-                    R_HIT => match hits[i].take()? {
-                        ReachHit::Dev(facts) => Reached::Stored(facts),
-                        ReachHit::Rel(form, hash, facts) => {
-                            let own_key = (r.u8() != 0).then(|| r.hash());
-                            Reached::Made(form, hash, facts, own_key)
-                        }
-                    },
-                    R_HIT_AUDITED => match hits[i].take()? {
-                        ReachHit::Dev(stored_facts) => {
-                            run.learn_deep(r, told)?;
-                            let again_facts = run.learn_facts(r, told)?;
-                            if run.write_facts(&again_facts) != run.write_facts(&stored_facts) {
-                                run.stale(p, "owned form", n);
+                    R_HIT | R_HIT_AUDITED => {
+                        let audited = outcome == R_HIT_AUDITED;
+                        match hits[i].take()? {
+                            ReachHit::Dev(stored_facts) => {
+                                if audited {
+                                    run.learn_deep(r, told)?;
+                                    let again_facts = run.learn_facts(r, told)?;
+                                    if run.write_facts(&again_facts)
+                                        != run.write_facts(&stored_facts)
+                                    {
+                                        run.stale(p, "owned form", n);
+                                    }
+                                }
+                                Reached::Stored(stored_facts)
                             }
-                            Reached::Stored(stored_facts)
-                        }
-                        ReachHit::Rel(form, hash, facts) => {
-                            let own_key = (r.u8() != 0).then(|| r.hash());
-                            run.learn_deep(r, told)?;
-                            let _ = run.learn_facts(r, told)?;
-                            Reached::Made(form, hash, facts, own_key)
-                        }
-                    },
-                    R_MADE_DEV => {
-                        let own_key = (r.u8() != 0).then(|| r.hash());
-                        let reads = p.copies.reads(r.blob());
-                        let _hash = r.hash();
-                        let made = self.read_owned(n.def, r, told)?;
-                        let lifted: Vec<u32> = (0..r.count()).map(|_| r.u32()).collect();
-                        let facts = run.learn_facts(r, told)?;
-                        if !lifted.is_empty() && !run.host.render_tir.is_empty() {
-                            lock(&run.lifted).insert(n, lifted);
-                        }
-                        let ok = made.is_ok();
-                        let owned = self.finish_dev_made(n, own_key, reads, made, &facts);
-                        run.keep_owned(p, owned);
-                        if ok {
-                            Reached::Owned(facts)
-                        } else {
-                            Reached::Elsewhere
+                            ReachHit::Rel(form, hash, facts) => {
+                                let own_key = (r.u8() != 0).then(|| r.hash());
+                                if audited {
+                                    run.learn_deep(r, told)?;
+                                    let _ = run.learn_facts(r, told)?;
+                                }
+                                Reached::Made(form, hash, facts, own_key)
+                            }
                         }
                     }
-                    R_MADE_RELEASE => {
+                    R_MADE_DEV | R_MADE_RELEASE => {
+                        let release = outcome == R_MADE_RELEASE;
                         let own_key = (r.u8() != 0).then(|| r.hash());
-                        let inlined_key = (r.u8() != 0).then(|| r.hash());
+                        let inlined_key =
+                            release.then(|| (r.u8() != 0).then(|| r.hash())).flatten();
                         let reads = p.copies.reads(r.blob());
                         let hash = r.hash();
-                        let body = run.told_body(n.def, r, told)?;
+                        let dev_made = (!release).then(|| self.read_owned(n.def, r, told));
+                        let rel_body = release.then(|| run.told_body(n.def, r, told));
                         let lifted: Vec<u32> = (0..r.count()).map(|_| r.u32()).collect();
                         let facts = run.learn_facts(r, told)?;
                         if !lifted.is_empty() && !run.host.render_tir.is_empty() {
                             lock(&run.lifted).insert(n, lifted);
                         }
-                        self.finish_release_made(n, inlined_key, reads, hash, &body, &facts);
-                        Reached::Made(Form::Body(Box::new(body)), hash, facts, own_key)
+                        if let Some(body) = rel_body {
+                            let body = body?;
+                            self.finish_release_made(n, inlined_key, reads, hash, &body, &facts);
+                            Reached::Made(Form::Body(Box::new(body)), hash, facts, own_key)
+                        } else {
+                            let made = dev_made??;
+                            let ok = made.is_ok();
+                            let owned = self.finish_dev_made(n, own_key, reads, made, &facts);
+                            run.keep_owned(p, owned);
+                            if ok {
+                                Reached::Owned(facts)
+                            } else {
+                                Reached::Elsewhere
+                            }
+                        }
                     }
                     _ => return None,
                 };

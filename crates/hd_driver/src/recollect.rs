@@ -106,6 +106,10 @@ impl Env<'_> {
     /// The program that an earlier build kept at `key`, where all that its
     /// collection asked still has the answer it had.
     pub(super) fn recollect(&self, key: Hash128, starts: &Starts) -> Option<Collected> {
+        #[cfg(feature = "testing")]
+        if super::own::test_hooks::verifies_stored(self.run) {
+            return None;
+        }
         let sections = self.run.lookup(EntryKind::Collected, key)?;
         let _span = super::phase("collect: again");
         let [nodes, steps, result] = <[_; 3]>::try_from(sections).ok()?;

@@ -509,10 +509,12 @@ impl Env<'_> {
             w.u8(0);
             return Some(());
         };
+        let verify = !given.again && self.run.needs_stored_verify(self.p, &body);
         if !given.again && self.run.verifies_cache_hits() {
             given.last_written = asked.to_vec();
             given.noted = Noted::Later;
             w.u8(3);
+            w.u8(u8::from(verify));
             w.blob(&owned);
             w.blob(&scans);
             return Some(());
@@ -526,10 +528,13 @@ impl Env<'_> {
         given.noted = written_hash(number, &body, Some(&scans));
         w.u8(if known { 1 } else { 2 });
         w.u32(number);
-        if known || given.again {
+        if given.again {
             return Some(());
         }
-        w.body(self.run, self.run.kept_body(self.p, &body)?);
+        w.u8(u8::from(verify));
+        if !known || verify {
+            w.body(self.run, self.run.kept_body(self.p, &body)?);
+        }
         Some(())
     }
 

@@ -25,9 +25,8 @@ use hd_base::HashMap;
 use hd_base::{DefId, Hash128, NotImplemented, StableHasher, Stage, StageResult};
 
 use self::kept::{KeptBody, Named};
-use self::reads::{Kind, Reads};
+use self::reads::Reads;
 use self::recorded::{Fact, Summaries};
-use super::own_answers::{Decided, Member};
 use super::{CacheSection, Env, LazyBody, ProgramTables, Run, lock};
 
 pub(super) mod deep;
@@ -126,62 +125,6 @@ impl Env<'_> {
             self.render_lifted(node, owned);
         }
         Ok(owned)
-    }
-
-    /// What a call of instance `node` writes, where a walk recorded that: a
-    /// byte, whether one did, first (`pkg.program.memory.read_known`).
-    pub(super) fn write_memory(
-        &self,
-        node: Node,
-        w: &mut hd_base::wire::Writer,
-        reads: &mut Reads,
-    ) {
-        if let Some(known) = super::opt_answers::opt(self.told_of(node, Kind::Memory, reads), w) {
-            w.blob(&known);
-        }
-    }
-
-    /// What the ownership passes make of `members`, whose inlined bodies are
-    /// `bodies`; or why they refused it.
-    /// `recursive` when they call each other or one calls itself; `counted`
-    /// unless a stored component is made again to be compared, which is no
-    /// work the build needed. `reads` takes in what the passes read.
-    fn own_members(
-        &self,
-        members: &[Node],
-        recursive: bool,
-        mut bodies: Inlined,
-        counted: bool,
-        reads: &mut Reads,
-    ) -> StageResult<Vec<StageResult<Decided>>> {
-        let _span = super::phase("collect: own passes");
-        let run = self.run;
-        let mut given = Vec::with_capacity(members.len());
-        for &n in members {
-            let form = bodies.remove(&n).ok_or_else(no_body)?;
-            let body = self.inlined_body(n, form, counted).ok_or_else(no_body)?;
-            if counted {
-                run.count_owned(n);
-            }
-            let writes = (self.told_of(n, Kind::Memory, reads)).is_none_or(|w| !w.is_empty());
-            given.push(Member {
-                silent: run.summarizes() && !writes,
-                body,
-                node: n,
-            });
-        }
-        let made = self.own_in_stage(&given, recursive, reads)?;
-        let owned = made.iter().filter_map(|d| d.as_ref().ok());
-        let copied = owned.clone().filter(|d| d.exclusive.is_some()).count();
-        let mut counters = lock(&run.counters);
-        if counted {
-            counters.uncached_owned += copied;
-        }
-        if run.gates.verify {
-            counters.elaborated_verified += copied + owned.count();
-        }
-        drop(counters);
-        Ok(made)
     }
 
     /// Whether what the summary of instance `node` says is final: it has none,
@@ -374,25 +317,6 @@ impl Run<'_> {
         }
         lock(&self.counters).stored_verified += 1;
         true
-    }
-
-    /// Verifies `body`, taken from the store, in a build that verifies one:
-    /// `Collect` fails with what the verifier finds first.
-    fn verify_taken(&self, p: &ProgramTables, kept: &KeptBody) {
-        if !self.needs_stored_verify(p, kept) {
-            return;
-        }
-        let Some(body) = self.kept_body(p, kept) else {
-            return;
-        };
-        let found = match self.with_env(p, |env| env.verify_elaborated(body)) {
-            Ok(found) => found,
-            Err(e) => Some(e.what),
-        };
-        if let Some(found) = found {
-            let path = self.paths.path(body.item);
-            p.note_own_error(format!("`{path}`: {found}"));
-        }
     }
 }
 

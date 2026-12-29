@@ -31,6 +31,7 @@ use pkg.program.passes.{Factories, choose}
 use pkg.program.stored.written_key
 use pkg.tir.body.{Body, INLINED, KIND_FACT, S_EXCLUSIVE, word}
 use pkg.tir.facts.params as params_of
+use pkg.tir.wire.read_shared
 use pkg.types.intern.NONE
 use pkg.types.pool.{EMPTY_LIST, Pool}
 use pkg.types.wire.{Reader, reader, tell_rows}
@@ -47,6 +48,8 @@ pub trait Passes:
     fn cx(&self) -> Cx
     ## The name of the local that holds a constructor's payload.
     fn ctor_payload(&self) -> u32
+    ## Runs the owned verifier on a stored body taken from the cache.
+    fn verify(&self, body: &Body, entry: bool) -> string?
 
 pub struct Folding:
     pub build: Build
@@ -276,6 +279,8 @@ impl Folding:
         )
         let mut r = build.ask_body("c_written", &out.bytes)
         form := r.u8()
+        entry := flags & ENTRY_ROOT != 0
+        let mut verify_err: string? = .None
         let found: Stored? = match form:
             0 =>
                 let mut hdr = reader(bytes.slice(0, 8))
@@ -284,15 +289,34 @@ impl Folding:
                 .Some(.Miss(key, bytes.slice(0, block)))
             1 =>
                 number := r.u32()
+                if r.u8() != 0:
+                    match build.read_body(&mut r):
+                        .Some(vb) => verify_err = self.passes.verify(&vb, entry)
+                        .None => return bug("a stored body to verify does not read")
                 .Some(.Held(Held { body: box(unsent()), held: number }))
             2 =>
                 number := r.u32()
-                build.read_body(&mut r).map(fn(b): .Held(Held { body: box(b), held: number }))
+                verify := r.u8() != 0
+                build.read_body(&mut r)
+                    .map(fn(b) -> Stored:
+                        if verify:
+                            verify_err = self.passes.verify(&b, entry)
+                        .Held(Held { body: box(b), held: number })
+                    )
             3 =>
+                verify := r.u8() != 0
                 owned := r.blob()
                 scans := r.blob()
+                if verify:
+                    let (mut pool, mut paths) = (build.pool, build.paths)
+                    match read_shared(owned.clone(), build.deep, &mut *pool, &mut *paths):
+                        .Some(vb) => verify_err = self.passes.verify(&vb, entry)
+                        .None => return bug("a stored body to verify does not read")
                 .Some(.Audit(key, owned, scans))
             _ => .None
+        match verify_err:
+            .Some(why) => return bug("`${build.paths.display(body.item)}`: $why")
+            .None => pass
         match found:
             .Some(found) if r.ok() => .Ok(found)
             _ =>
