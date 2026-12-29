@@ -142,7 +142,7 @@ calls a method compile none of its code.
 `ConsoleInput`, `Clock`, `FsRead`, `FsWrite`, `Random`, `Http`,
 `HttpServer`, `Workers`, `Net`, `Process`, `Sys`, `Signals`, `Env`,
 `Args`, `WorkerPort`) with every host method; its `runners` are the test
-runner traits, and `HANDLES` the traits of the handles those capabilities
+runner traits, and its `handles` the traits of the handles those capabilities
 give. The program that generates it checks it against std. It is not an intrinsic
 registry.
 
