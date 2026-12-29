@@ -1,25 +1,21 @@
 
 # What `tools/src/publish_crates.hd` adds to this crate's published manifest.
 # A checkout has none of it: cargo reads a profile from the workspace's
-# manifest alone, and the build script's Wasmtime would be a second one in
+# manifest alone, and the build script's engine would be a second one in
 # every build of the workspace.
 
 [features]
 default = ["images"]
 # The images of the compiler's own programs, made by `build.rs`.
-images = ["dep:hd_stages_wasmtime", "dep:indexmap", "dep:memchr"]
+images = ["dep:hd_stages_wasmtime"]
 
 [build-dependencies]
 hd_stages_wasmtime = { workspace = true, optional = true }
-# For their default features, which `hd` has of them and Wasmtime alone does
-# not: cargo builds a crate once for `build.rs` and `hd` only where its features
-# are the same, and Wasmtime and Cranelift depend on these.
-indexmap = { version = "2", optional = true }
-memchr = { version = "2", optional = true }
 
 # `cargo install` builds with this package's profile. It is `dist`, but for
 # `strip`: with the value that cargo gives build scripts, and their
-# optimization the same, `build.rs` and `hd` share one build of Wasmtime.
+# optimization the same, `build.rs` and `hd` share the crates that both have
+# with the same features.
 [profile.release]
 lto = "thin"
 codegen-units = 1

@@ -32,6 +32,8 @@ hd_base = { path = "crates/hd_base", version = "=0.0.16" }
 hd_project = { path = "crates/hd_project", version = "=0.0.16" }
 hd_host_abi = { path = "crates/hd_host_abi", version = "=0.0.16" }
 hd_run = { path = "crates/hd_run", version = "=0.0.16" }
+# The host's name for the engine.
+wasmtime = { package = "hd_engine", path = "crates/hd_engine", version = "=0.0.16" }
 hd_run_wasmtime = { path = "crates/hd_run_wasmtime", version = "=0.0.16" }
 hd_cache = { path = "crates/hd_cache", version = "=0.0.16" }
 hd_driver = { path = "crates/hd_driver", version = "=0.0.16" }

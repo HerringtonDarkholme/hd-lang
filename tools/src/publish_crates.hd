@@ -55,6 +55,15 @@ let STAGED: List[(string, List[string])] = [
     ("hd_stages_code", ["opt", "code"]),
 ]
 
+# What `crates/hd_engine/build.rs` compiles of `vendor/qbe`, and the licenses
+# that its copies need.
+fn is_built_of_qbe(file: string) -> bool:
+    let .Some(name) = file.strip_prefix("vendor/qbe/") else:
+        return false
+    part := name.split_once("/").map_or("", fn(found): found._0)
+    source := name.ends_with(".c") || name.ends_with(".h")
+    name.starts_with("LICENSE") || source && ["", "amd64", "arm64", "rv64"].contains(&part)
+
 # The lines of `listed`, the text of selfhost/STAGES, whose stages `STAGED`
 # names, each with that crate and the file made for it.
 #
@@ -365,6 +374,12 @@ pub fn run!(
     _ := command!(root, ["bash", "scripts/build-stages.sh"], seconds=1800)?
     copy!(root.join("target/stages/std.files"), stage.join("crates/hd_driver/std.files"))
         .map_err(fn(error): ToolError.Host("$error"))?
+    # The engine's package holds QBE and the stage that makes QBE's input.
+    engine := stage.join("crates/hd_engine")
+    qbe := [for file in files!(root, ["vendor/qbe"])? if is_built_of_qbe(file) => file]
+    copy_files!(root, qbe, engine.join("qbe"), "vendor/qbe/")?
+    copy!(root.join("target/stages/qbe.files"), engine.join("qbe.files"))
+        .map_err(fn(error): ToolError.Host("$error"))?
     listed := read_text!(root.join("selfhost/STAGES")).map_err(fn(error): ToolError.Host("$error"))?
     held := staged(listed)?
     for (crate, _) in &STAGED:
@@ -609,6 +624,12 @@ tests:
         assert_equal(got[0], ("front: src", "hd_stages", "front.wasm"))
         assert_equal(got.last(), .Some(("code: src of lib", "hd_stages_code", "code.files")))
         assert(staged("front: src\n").is_err())
+
+    it("the engine's package has what its build reads of QBE, and QBE's licenses"):
+        for file in ["LICENSE-pion", "all.h", "words.c", "amd64/isel.c", "rv64/all.h"]:
+            assert(is_built_of_qbe("vendor/qbe/$file"), file)
+        for file in ["vendor/qbe/test/abi8.c", "vendor/qbe/tools/log2.c", "vendor/qbe/doc/il.txt"]:
+            assert(!is_built_of_qbe(file), file)
 
     it("a package that crates.io refuses is an error before any upload"):
         assert_equal(too_large("a", LARGEST), .None)

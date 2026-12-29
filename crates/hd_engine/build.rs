@@ -22,8 +22,20 @@ fn main() {
         }
     };
 
-    let qbe = manifest.join("../../vendor/qbe");
-    println!("cargo::rerun-if-changed={}", qbe.display());
+    // A published package holds QBE's sources and the stage that makes its
+    // input (`tools/src/publish_crates.hd`); a checkout has them outside of
+    // this crate.
+    let held = |name: &str, checkout: &str| {
+        let own = manifest.join(name);
+        let path = if own.exists() {
+            own
+        } else {
+            manifest.join(checkout)
+        };
+        println!("cargo::rerun-if-changed={}", path.display());
+        path
+    };
+    let qbe = held("qbe", "../../vendor/qbe");
     let mut build = cc::Build::new();
     // QBE compiles cleanly under GCC, Clang, clang-cl, and MSVC `/std:c11`
     // (TLS via `__declspec(thread)`, `<intrin.h>` atomics when not clang,
@@ -52,10 +64,8 @@ fn main() {
         build.files(files.filter(|path| !path.ends_with("main.c") && !path.ends_with("elf.c")));
     }
     build.compile("qbe");
-    // The stage that makes QBE's input, with that of itself. This crate is not
-    // published, so it is always built in a checkout.
-    let made = manifest.join("../../target/stages/qbe.files");
-    println!("cargo::rerun-if-changed={}", made.display());
+    // The stage that makes QBE's input, with that of itself.
+    let made = held("qbe.files", "../../target/stages/qbe.files");
     assert!(
         made.is_file(),
         "{} is missing; run: bash scripts/build-stages.sh",
