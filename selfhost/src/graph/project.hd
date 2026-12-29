@@ -39,6 +39,8 @@ pub let SUPPLIED_STD: u32 = 128
 pub let LINTS: u32 = 512
 ## `usize` has 64 bits (`types.usize.behavior`).
 pub let WASM64: u32 = 1024
+## The build profile is release (`BuildProfile::Release`).
+pub let RELEASE: u32 = 2048
 
 ## What is true of a module, in the bits of [`Module.flags`].
 ##
@@ -99,6 +101,8 @@ pub struct Package:
     pub dev: List[DevDep] = []
     ## What its manifest says as the owner of host traits.
     pub host: Owner? = .None
+    ## Its sources are a fetched dependency (`module.dbg.own-code`).
+    pub fetched: bool = false
 
 ## A package that may own host traits (`module.host.package`).
 pub struct Owner:
@@ -274,6 +278,7 @@ pub fn write_project(project: &Project) -> List[u8]:
                 w.str(path)
                 w.u32(line)
                 put_optional(&mut w, library)
+        put_flag(&mut w, p.fetched)
     w.len(project.modules.len())
     for m in &project.modules:
         w.str(m.path)
@@ -342,6 +347,7 @@ pub fn read_project(bytes: List[u8]) -> Project?:
             cyclic: r.u8() != 0,
         }],
         host: owner(&mut r),
+        fetched: r.u8() != 0,
     }]
     modules := [for _ in 0..r.count() => Module {
         path: r.str(),

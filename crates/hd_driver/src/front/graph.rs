@@ -181,9 +181,14 @@ impl Run<'_> {
         if matches!(from, From::Built) {
             self.computed(Stage::HeaderCheck);
         }
-        match sections.as_deref() {
-            Some([uses]) => self.report_uses(u, uses),
-            _ => self.no_uses(u),
+        if let Some([uses]) = sections.as_deref() {
+            self.found(Found::Unit, u, uses, true);
+            let m = self.table.units[u].modules[0].idx();
+            self.keep_input(m, |e| &mut e.header, || uses.to_vec());
+        } else {
+            let path = &self.table.units[u].path;
+            let e = selfhost::resolve_bug(path, "its use diagnostics do not read");
+            self.stage::<()>(Stage::HeaderCheck, Err(e));
         }
     }
 }

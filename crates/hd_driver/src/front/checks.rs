@@ -237,6 +237,19 @@ impl Run<'_> {
         }));
         if Reader::new(self.check_part(m, CheckOut::DEBUGS)).count() > 0 {
             self.files.found(m);
+            self.any_debugs
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        if self.table.modules[m].package == 0 {
+            let starts = self.check_part(m, CheckOut::STARTS);
+            if starts.iter().any(|&b| b != 0) {
+                self.any_entries
+                    .store(true, std::sync::atomic::Ordering::Relaxed);
+                if Reader::new(starts).u32() != 0 {
+                    self.any_cases
+                        .store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+            }
         }
         let mut held = Writer::default();
         held.u8(found);

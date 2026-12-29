@@ -83,7 +83,16 @@ use pkg.driver.{Driver, new_driver}
 use pkg.graph.hosts.owners
 use pkg.graph.job.{By, Opens, new_loop, of_graph, of_opening, open_graph}
 use pkg.check.leaves.left
-use pkg.graph.project.{ASKS_ANNOTATE, ASKS_NAMES, ASKS_USES, Project, QUERIED, TESTS}
+use pkg.graph.project.{
+    ASKS_ANNOTATE,
+    ASKS_NAMES,
+    ASKS_USES,
+    LINTS,
+    Project,
+    QUERIED,
+    RELEASE,
+    TESTS,
+}
 use pkg.graph.rows.{HEADER, INTERFACE}
 use pkg.host.Compiler
 use pkg.ide.answer.{answer as editor_answer, asked}
@@ -248,17 +257,20 @@ impl Front:
         if after("hosts\n", &job).is_some():
             self.compiler.bytes(1, &hosts.answer(self.driver))
             return
-        for asked in after("owners\n", &job):
-            self.compiler.bytes(1, &owners(asked, self.driver, self.store))
+        if after("owners\n", &job).is_some():
+            self.compiler.bytes(1, &self.owners())
             return
         for asked in after("leaves\n", &job):
             self.compiler.bytes(1, &left(asked, self.driver, self.store))
             return
         for asked in after("plan\n", &job):
-            self.compiler.bytes(1, &planned(plan_with_newlines(asked, self.driver), self.driver))
+            self.compiler.bytes(1, &self.plan(asked))
             return
         for asked in after("needs\n", &job):
-            self.compiler.bytes(1, &needed(asked, self.driver, self.store))
+            self.compiler.bytes(1, &self.needs(asked))
+            return
+        for asked in after("report_all\n", &job):
+            self.compiler.bytes(1, &self.report_all(asked))
             return
         for asked in after("report\n", &job):
             self.compiler.bytes(1, &reported(asked, self.driver, self.store))
@@ -511,6 +523,124 @@ impl Front:
             w.take_blob(scope_names(self, unit))
         w.bytes
 
+    # Host trait owners (`owners\n`), reading C tables (section 9) on demand.
+    fn owners(&mut self) -> List[u8]:
+        let mut r = reader(self.driver.raw("parts 9"))
+        let mut w = writer()
+        n := r.count()
+        w.len(n)
+        for _ in 0..n:
+            _ := r.u32()
+            w.take_blob(r.blob())
+        owners(w.bytes, self.driver, self.store)
+
+    # Test plan (`plan\n`), reading root starts (section 4) and newlines on demand.
+    fn plan(&mut self, asked: List[u8]) -> List[u8]:
+        let mut src = reader(self.driver.raw("parts 4 root"))
+        let mut modules: List[(u32, List[u8])] = []
+        for _ in 0..src.count():
+            m := src.u32()
+            section := src.blob()
+            if reader(section.clone()).u32() != 0:
+                modules.push((m, section))
+        if modules.is_empty():
+            let mut empty = writer()
+            empty.len(0)
+            return empty.bytes
+        let mut w = writer()
+        w.raw(&asked)
+        w.len(modules.len())
+        for (m, _) in &modules:
+            let mut nl = reader(self.driver.raw("newlines $m"))
+            if !nl.at_end() && nl.u8() != 0:
+                blob := nl.blob()
+                w.len(blob.len() / 4)
+                w.raw(&blob)
+            else:
+                text := self.driver.raw("text $m")
+                let mut ends: List[u32] = []
+                for (at, byte) in text.iter().enumerate():
+                    if *byte == 10:
+                        ends.push(u32(at))
+                w.len(ends.len())
+                for at in &ends:
+                    w.u32(*at)
+        w.len(modules.len())
+        for (m, section) in &modules:
+            w.u32(m)
+            w.blob(section)
+        planned(w.bytes, self.driver)
+
+    # Capability needs (`needs\n`), reading sound root starts (section 4) on demand.
+    fn needs(&mut self, asked: List[u8]) -> List[u8]:
+        sections := self.driver.raw("parts 4 sound")
+        if reader(sections.clone()).count() == 0:
+            let mut empty = writer()
+            empty.blob(&[0, 0, 0, 0])
+            empty.len(0)
+            return empty.bytes
+        let mut w = writer()
+        w.raw(&asked)
+        w.raw(&sections)
+        needed(w.bytes, self.driver, self.store)
+
+    # Places all unplaced findings and `dbg` references (`report_all\n`),
+    # returning two DiagBufs: diagnostics and lint/fetched findings.
+    fn report_all(&mut self, asked: List[u8]) -> List[u8]:
+        project := self.driver.project()
+        let mut r = reader(asked)
+        let mut entries: List[(u8, usize, List[u8])] = [for _ in 0..r.count() => (
+            r.u8(),
+            usize(r.u32()),
+            r.blob(),
+        )]
+        std := project.packages.len() - 1
+        released := project.has(RELEASE)
+        lints := project.has(LINTS)
+        let mut debugs = reader(self.driver.raw("parts 6"))
+        for _ in 0..debugs.count():
+            m := usize(debugs.u32())
+            refs := debugs.blob()
+            package := project.modules[m].package
+            if project.packages[package].fetched:
+                if lints:
+                    entries.push((5, m, refs))
+            else if released && package != std:
+                entries.push((4, m, refs))
+        if entries.is_empty():
+            let mut empty = writer()
+            empty.len(0)
+            empty.len(0)
+            return empty.bytes
+        entries.sort_by_key(fn(e): (e._0, e._1))
+        let mut packed = writer()
+        packed.len(entries.len())
+        for (what, at, bytes) in &entries:
+            packed.u8(what)
+            packed.len(at)
+            packed.blob(bytes)
+        let mut placed = reader(reported(packed.bytes, self.driver, self.store))
+        let mut diag_count: usize = 0
+        let mut diag_rows = writer()
+        let mut lint_count: usize = 0
+        let mut lint_rows = writer()
+        for (what, _, _) in &entries:
+            is_lint := what == 2 || what == 5
+            for _ in 0..placed.count():
+                row := placed.blob()
+                if is_lint:
+                    lint_count += 1
+                    lint_rows.blob(&row)
+                else:
+                    diag_count += 1
+                    diag_rows.blob(&row)
+        let mut out = writer()
+        out.len(diag_count)
+        out.append(diag_rows.bytes)
+        out.len(lint_count)
+        out.append(lint_rows.bytes)
+        out.bytes
+
     # The answer to the job `line`, a question about one module.
     fn asked(&mut self, line: string) -> List[u8]:
         job := read_line(line)
@@ -521,40 +651,6 @@ impl Front:
         unit.over = true
         built := build_unit(&mut unit, self.store)
         encode_plans(&unit, &built, self.store)
-
-# Expands any absent skim newlines in a `plan\n` job by scanning the module's
-# text on demand, producing the exact wire form `pkg.check.entries.planned` reads.
-fn plan_with_newlines(asked: List[u8], driver: *mut Driver) -> List[u8]:
-    let mut r = reader(asked)
-    let mut w = writer()
-    for _ in 0..2:
-        has := r.u8()
-        w.u8(has)
-        if has != 0:
-            w.str(r.str())
-    counts := r.count()
-    w.len(counts)
-    for _ in 0..counts:
-        w.u32(r.u32())
-    n := r.count()
-    w.len(n)
-    for _ in 0..n:
-        m := usize(r.u32())
-        if r.u8() != 0:
-            blob := r.blob()
-            w.len(blob.len() / 4)
-            w.raw(&blob)
-        else:
-            text := driver.raw("text $m")
-            let mut ends: List[u32] = []
-            for (at, byte) in text.iter().enumerate():
-                if *byte == 10:
-                    ends.push(u32(at))
-            w.len(ends.len())
-            for at in &ends:
-                w.u32(*at)
-    w.raw(&r.rest())
-    w.bytes
 
 # What follows `head` in a job that starts with it.
 fn after(head: string, job: &List[u8]) -> List[u8]?:

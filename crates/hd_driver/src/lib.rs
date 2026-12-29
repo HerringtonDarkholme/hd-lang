@@ -1027,7 +1027,6 @@ impl LazyBody {
 struct InitRun {
     module: String,
     start: u32,
-    end: u32,
     insts: std::ops::Range<u32>,
 }
 
@@ -1236,6 +1235,9 @@ struct RunCaches {
     analysis_diags: Mutex<DiagBuf>,
     /// What the jobs found and no job placed yet.
     unplaced: Mutex<Unplaced>,
+    any_debugs: std::sync::atomic::AtomicBool,
+    any_entries: std::sync::atomic::AtomicBool,
+    any_cases: std::sync::atomic::AtomicBool,
     source_error_reported: OnceLock<()>,
     counters: Mutex<Box<Counters>>,
     tir_text: Mutex<std::collections::BTreeMap<String, String>>,
@@ -1903,18 +1905,7 @@ fn run_setup<'r>(
         .modules
         .iter()
         .enumerate()
-        .map(|(i, module)| {
-            let mut segments = module.path.split('.');
-            let mut node = paths.intern(
-                PathId::NONE,
-                PathKind::Package,
-                segments.next().unwrap_or(""),
-            );
-            for segment in segments {
-                node = paths.intern(node, PathKind::Module, segment);
-            }
-            (node, ModuleId::from_raw(u32_of(i)))
-        })
+        .map(|(i, module)| (paths.module(&module.path), ModuleId::from_raw(u32_of(i))))
         .collect();
     let rows = rows::Rows::new(host.store, &table);
     // A `Run` holds about 3 KiB inline and its caches about 3 KiB more,
@@ -2575,13 +2566,7 @@ impl Run<'_> {
 
     /// The path node of module `m`.
     fn module_node(&self, m: usize) -> PathId {
-        let mut segments = self.table.modules[m].path.split('.');
-        let package = segments.next().unwrap_or("");
-        let mut node = self.paths.intern(PathId::NONE, PathKind::Package, package);
-        for segment in segments {
-            node = self.paths.intern(node, PathKind::Module, segment);
-        }
-        node
+        self.paths.module(&self.table.modules[m].path)
     }
 
     /// Whether module `m`'s entry waits until something asks for it. A root module

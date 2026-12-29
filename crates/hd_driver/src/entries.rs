@@ -4,11 +4,11 @@
 //! modules, section 4 of their `check` entries.
 
 use hd_base::wire::{Reader, Writer};
-use hd_base::{NotImplemented, Stage, StageResult};
+use hd_base::{NotImplemented, Stage};
 
 use crate::diagnostics::{Diag, decode};
 use crate::modules::optional as text;
-use crate::{CheckOut, Goal, Run, TestCase, u32_of};
+use crate::{Goal, Run, TestCase};
 
 /// The file of a test case, and how a manifest names a capability that it
 /// needs.
@@ -27,47 +27,24 @@ fn optional(r: &mut Reader<'_>) -> Option<String> {
 }
 
 impl Run<'_> {
-    /// The modules with an entry point that `of` takes, each with its section.
-    fn with_entries(&self, of: impl Fn(usize) -> bool) -> Vec<(usize, &[u8])> {
-        (0..self.check.len())
-            .filter_map(|m| {
-                let section = self.check_part(m, CheckOut::STARTS);
-                // Two counts of zero are a module without one.
-                let some = section.iter().any(|byte| *byte != 0);
-                (some && self.table.modules[m].package == 0 && of(m)).then_some((m, section))
-            })
-            .collect()
-    }
-
-    /// Runs the job `head` about the entry points of `modules`, whose answer
-    /// is what `first` reads, and then a list that `read` reads one of at a
-    /// time.
-    fn entries_job<T>(
+    fn entries_list<T>(
         &self,
-        head: Writer,
-        modules: &[(usize, &[u8])],
+        job: Vec<u8>,
         first: impl FnOnce(&mut Reader<'_>),
-        read: impl FnMut(&mut Reader<'_>) -> T,
-    ) -> StageResult<Vec<T>> {
-        let mut job = head;
-        job.len_of(modules);
-        for (m, section) in modules {
-            job.u32(u32_of(*m));
-            job.blob(section);
-        }
-        let mut instance = self.files.stages.hold()?;
-        let answer = self.answering(&mut instance, |instance, serve| {
-            instance.package("entries", job.bytes, serve)
-        })?;
+        mut read: impl FnMut(&mut Reader<'_>) -> T,
+    ) -> Option<Vec<T>> {
+        let answer = self.stage(Stage::PackageResult, self.package_job("entries", job))?;
         let mut r = Reader::new(&answer);
         first(&mut r);
-        let mut read = read;
         let all = (0..r.count()).map(|_| read(&mut r)).collect();
         if r.ok() && r.at_end() {
-            return Ok(all);
+            return Some(all);
         }
-        let what = "what the entry points are does not read";
-        Err(NotImplemented::bug(Stage::PackageResult, what))
+        let bug = NotImplemented::bug(
+            Stage::PackageResult,
+            "what the entry points are does not read",
+        );
+        self.stage(Stage::PackageResult, Err(bug))
     }
 
     /// The test plan (§19.2): every registration of the modules the goal
@@ -87,34 +64,19 @@ impl Run<'_> {
         let Goal::Tests { module, filter } = &self.goal else {
             return None;
         };
-        let mut modules = self.with_entries(|_| true);
-        // A section starts with the count of its test cases.
-        modules.retain(|(_, section)| Reader::new(section).u32() != 0);
-        if modules.is_empty() {
+        if !self.any_cases.load(std::sync::atomic::Ordering::Relaxed) {
             return None;
         }
-        let mut head = Writer::default();
-        head.bytes.extend_from_slice(b"plan\n");
-        text(&mut head, module.as_deref());
-        text(&mut head, filter.as_deref());
-        head.len_of(counts);
+        let mut job = Writer::default();
+        job.bytes.extend_from_slice(b"plan\n");
+        text(&mut job, module.as_deref());
+        text(&mut job, filter.as_deref());
+        job.len_of(counts);
         for count in counts {
-            head.u32(*count);
+            job.u32(*count);
         }
-        head.len_of(&modules);
-        for (m, _) in &modules {
-            head.u32(u32_of(*m));
-            match &self.skim_of(*m).newlines {
-                Some(bytes) => {
-                    head.u8(1);
-                    head.blob(bytes);
-                }
-                None => head.u8(0),
-            }
-        }
-        let plan = self.entries_job(
-            head,
-            &modules,
+        self.entries_list(
+            job.bytes,
             |_| (),
             |r| {
                 let module = r.u32() as usize;
@@ -124,9 +86,12 @@ impl Run<'_> {
                 let (ignore, expect_panic) = (optional(r), optional(r));
                 let run = (r.u8() == 1).then(|| (r.u32(), r.u32()));
                 let chunk = r.u32();
-                let path = self.table.modules.get(module).map(|m| m.path.clone());
                 let case = TestCase {
-                    module: path.unwrap_or_default(),
+                    module: self
+                        .table
+                        .modules
+                        .get(module)
+                        .map_or_default(|m| m.path.clone()),
                     file: self.table.files.get(module).cloned().unwrap_or_default(),
                     line,
                     name,
@@ -138,8 +103,7 @@ impl Run<'_> {
                 };
                 Planned { module, item, case }
             },
-        );
-        self.stage(Stage::PackageResult, plan)
+        )
     }
 
     /// What the root package's entry points need of the host, on cold and warm
@@ -150,32 +114,31 @@ impl Run<'_> {
         let Some(tables) = grants else {
             return Default::default();
         };
-        let sound = |m: usize| {
-            let checked = self.check[m].get().and_then(Option::as_ref);
-            checked.is_some_and(|checked| !checked.has_errors())
-        };
-        let modules = self.with_entries(sound);
-        if modules.is_empty() {
+        if !self.any_entries.load(std::sync::atomic::Ordering::Relaxed) {
             return Default::default();
         }
-        let mut head = Writer::default();
-        head.bytes.extend_from_slice(b"needs\n");
-        head.u8(1);
+        let mut job = Writer::default();
+        job.bytes.extend_from_slice(b"needs\n");
+        job.u8(1);
         for keys in tables {
-            head.len_of(keys);
+            job.len_of(keys);
             for key in keys {
-                head.str(key);
+                job.str(key);
             }
         }
         let mut reports = None;
-        let first = |r: &mut Reader<'_>| reports = decode(r.blob());
-        let found = self.entries_job(head, &modules, first, |r| {
-            let module = r.u32() as usize;
-            let names = (0..r.count()).map(|_| r.str().to_owned()).collect();
-            let file = self.table.files.get(module).cloned();
-            (file.unwrap_or_default(), names)
-        });
-        let found = self.stage(Stage::PackageResult, found).unwrap_or_default();
+        let found = self
+            .entries_list(
+                job.bytes,
+                |r| reports = decode(r.blob()),
+                |r| {
+                    let module = r.u32() as usize;
+                    let names = (0..r.count()).map(|_| r.str().to_owned()).collect();
+                    let file = self.table.files.get(module).cloned().unwrap_or_default();
+                    (file, names)
+                },
+            )
+            .unwrap_or_default();
         (reports.unwrap_or_default(), found)
     }
 }

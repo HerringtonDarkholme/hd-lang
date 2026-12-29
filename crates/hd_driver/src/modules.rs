@@ -23,11 +23,6 @@ use crate::skims::{FileSkims, TextFacts};
 use crate::values::CachePlace;
 use crate::{Executor, HostPackage, Session, SourceFlags, TestProgram, Texts, par_files, selfhost};
 
-fn numbers(w: &mut Writer, of: impl ExactSizeIterator<Item = u32>) {
-    w.u32(crate::u32_of(of.len()));
-    of.for_each(|number| w.u32(number));
-}
-
 fn module_ids(r: &mut Reader<'_>) -> Vec<ModuleId> {
     (0..r.count())
         .map(|_| ModuleId::from_raw(r.u32()))
@@ -207,64 +202,6 @@ impl ReplInput<'_> {
         }
         optional(w, self.text.as_deref());
     }
-
-    /// What the session keeps of each of the inputs `of`: whether its session
-    /// holds the library, and its providers.
-    /// Cost: one lookup per number, one text per provider.
-    fn held(&self, of: &[u32]) -> Vec<u8> {
-        let mut w = Writer::default();
-        for number in of {
-            let kept = self.session.and_then(|s| s.inputs.get(number));
-            w.u8(u8::from(kept.is_some()));
-            let Some(kept) = kept else { continue };
-            w.u8(u8::from(kept.lib));
-            w.len_of(&kept.providers);
-            for provider in &kept.providers {
-                w.str(provider);
-            }
-        }
-        w.bytes
-    }
-
-    /// The last input below `number` that the session keeps, and whether its
-    /// session holds the library.
-    fn before(&self, number: u32) -> Vec<u8> {
-        let mut w = Writer::default();
-        let last = self
-            .session
-            .and_then(|s| s.inputs.range(..number).next_back());
-        w.u8(u8::from(last.is_some()));
-        if let Some((number, kept)) = last {
-            w.u32(*number);
-            w.u8(u8::from(kept.lib));
-        }
-        w.bytes
-    }
-
-    /// The answer to `what` about the inputs `of`, for which the session keeps
-    /// what each needs.
-    fn answer(&self, what: &str, of: &[u32]) -> Vec<u8> {
-        let mut w = Writer::default();
-        match (what, of) {
-            ("held", _) => return self.held(of),
-            ("before", [number]) => return self.before(*number),
-            ("implements", _) => {
-                let impls = self.session.iter().flat_map(|s| &s.impls);
-                let impls: Vec<u32> = impls.copied().collect();
-                numbers(&mut w, impls.into_iter());
-            }
-            ("needs", _) => {
-                for number in of {
-                    let kept = self.session.and_then(|s| s.inputs.get(number));
-                    let needs = kept.map_or(&[][..], |kept| &kept.deps);
-                    numbers(&mut w, needs.iter().copied());
-                }
-            }
-            // The stage asks for no more of a session.
-            _ => return Vec::new(),
-        }
-        w.bytes
-    }
 }
 
 /// The settings that a run's keys hold.
@@ -384,7 +321,7 @@ impl<'p> Opening<'_, 'p> {
         };
         let mut r = Reader::new(&given);
         r.u8();
-        let read = self.read(&mut r, sources).filter(|_| r.ok() && r.at_end());
+        let read = self.read(&mut r, &sources).filter(|_| r.ok() && r.at_end());
         let read = read.ok_or_else(|| unread("modules"))?;
         let modules = u64::try_from(read.table.modules.len()).unwrap_or(u64::MAX);
         hd_base::work::add(hd_base::work::Counter::DiscoveredFiles, modules);
@@ -412,38 +349,20 @@ impl<'p> Opening<'_, 'p> {
             "text" => (of.parse().ok())
                 .and_then(|m: usize| (m < texts.len()).then(|| texts[m].as_bytes()))
                 .map_or_default(<[u8]>::to_vec),
-            "binds" => {
-                let mut w = Writer::default();
-                let session = self.settings.repl.as_ref().and_then(|repl| repl.session);
-                let inputs = session.and_then(|s| s.names.get(of));
-                numbers(
-                    &mut w,
-                    inputs.map_or(&[][..], Vec::as_slice).iter().copied(),
-                );
-                w.bytes
-            }
-            _ => {
-                let of: Vec<u32> = of.split(' ').filter_map(|n| n.parse().ok()).collect();
-                match &self.settings.repl {
-                    Some(repl) => repl.answer(what, &of),
-                    // No session: nothing is kept of any input.
-                    None => vec![0; of.len()],
-                }
-            }
+            _ => Session::answer(
+                self.settings.repl.as_ref().and_then(|r| r.session),
+                what,
+                of,
+            ),
         }
     }
 
     /// What `Opened.write` of `selfhost/src/graph/open.hd` gave of the modules
     /// whose files are `sources`.
-    fn read(&self, r: &mut Reader<'_>, sources: Vec<(u16, String)>) -> Option<Opened> {
+    fn read(&self, r: &mut Reader<'_>, sources: &[(u16, String)]) -> Option<Opened> {
         let mut found = Opened::default();
         let table = &mut found.table;
         table.packages = self.packages.iter().map(|p| p.name.to_owned()).collect();
-        table.identities = self
-            .packages
-            .iter()
-            .map(|p| p.identity.to_owned())
-            .collect();
         for _ in 0..r.count() {
             table.roots.push(r.str().to_owned());
             found.skimmed.recorded.push(match r.u8() {
@@ -479,7 +398,6 @@ impl<'p> Opening<'_, 'p> {
                 unit,
             });
         }
-        table.sources = sources;
         for u in 0..r.count() {
             table.units.push(Unit {
                 id: UnitId::from_raw(crate::u32_of(u)),

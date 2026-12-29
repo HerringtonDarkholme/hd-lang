@@ -3,8 +3,8 @@
 
 use super::{
     Arc, CacheSection, CheckOut, EntryKind, Found, Goal, Hash128, HeldIface, InputEntries, Mutex,
-    NotImplemented, Reader, ReplInputs, Run, Stage, UnitId, UnitJob, Writer, lock, rows, selfhost,
-    skims, u32_of, unit_stage,
+    NotImplemented, Reader, Run, Stage, UnitId, UnitJob, Writer, lock, rows, selfhost, skims,
+    u32_of, unit_stage,
 };
 
 impl Run<'_> {
@@ -32,11 +32,24 @@ impl Run<'_> {
         let answer = match question {
             "project" => return self.project(),
             "flow" | "joint" => return self.part_of(question, key),
+            "parts" => return self.parts_answer(key),
+            "newlines" => {
+                let nl = key
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(|m| self.skim.get(m)?.newlines.as_deref());
+                return nl.map_or_default(|bytes| {
+                    let mut w = Writer::default();
+                    w.u8(1);
+                    w.blob(bytes);
+                    w.bytes
+                });
+            }
             "lines" => {
                 let module = key.parse::<usize>().ok().and_then(|m| self.skim.get(m));
                 return module.map_or_default(|skim| skim.code_lines.clone());
             }
-            "binds" => return self.session_binds(key),
+            "binds" => return crate::Session::answer(self.session, "binds", key),
             // The items that a unit's interface declares, and their anchors.
             "anchors" => {
                 return held().map_or_default(|(_, iface)| {
@@ -197,19 +210,6 @@ impl Run<'_> {
         self.put(EntryKind::Graph, self.index_key(), &[rows]);
     }
 
-    /// Reports what the uses of unit `fi` were found to, `uses`.
-    pub(crate) fn report_uses(&self, fi: usize, uses: &CacheSection) {
-        self.found(Found::Unit, fi, uses, true);
-        let m = self.table.units[fi].modules[0].idx();
-        self.keep_input(m, |e| &mut e.header, || uses.to_vec());
-    }
-
-    pub(crate) fn no_uses(&self, fi: usize) {
-        let path = &self.table.units[fi].path;
-        let e = selfhost::resolve_bug(path, "its use diagnostics do not read");
-        self.stage::<()>(Stage::HeaderCheck, Err(e));
-    }
-
     /// The interface of unit `f`, as this run holds it.
     pub(crate) fn held(&self, f: UnitId) -> Option<&HeldIface> {
         self.iface.get(f.idx())?.get()?.as_ref()
@@ -220,7 +220,19 @@ impl Run<'_> {
     /// its init order (one module, so no cycle) and its module's check,
     /// with no task, no key and no store read. Whether it did.
     pub(crate) fn read_kept(&self, fi: usize) -> bool {
-        let Some(kept) = self.kept_unit(fi) else {
+        let [m] = self.table.units[fi].modules.as_slice() else {
+            return false;
+        };
+        let Some(n) = self.repl_number(m.idx()) else {
+            return false;
+        };
+        let kept = match self.goal {
+            Goal::ReplInput { .. } if !self.repl_inputs.builds(n) => {
+                self.session.and_then(|s| s.inputs.get(&n))
+            }
+            _ => None,
+        };
+        let Some(kept) = kept else {
             return false;
         };
         let (Some(iface), Some(uses), Some(check)) =
@@ -237,46 +249,19 @@ impl Run<'_> {
         }
         let _ = self.iface[fi].set(Some(iface.clone()));
         self.found(Found::Unit, fi, uses, true);
-        let m = self.table.units[fi].modules[0].idx();
-        self.hold_entry(m, Arc::clone(check), None);
+        self.hold_entry(m.idx(), Arc::clone(check), None);
         true
     }
 
     /// The number of the REPL input module `m` is, if it is one
     /// ([`Goal::ReplInput`]).
     pub(crate) fn repl_number(&self, m: usize) -> Option<u32> {
-        self.repl_inputs().numbers[m]
+        self.repl_inputs.numbers[m]
     }
 
-    pub(crate) fn repl_inputs(&self) -> &ReplInputs {
-        &self.repl_inputs
-    }
-
-    /// Whether this run builds module `m`. A run of one entry, or a check of
-    /// some files, builds what they reach, and a REPL input's what the input
-    /// does (`cli.repl.uses.other`), so a broken module that it never reaches
-    /// does not stop it. A module of a unit it builds that it does not reach
-    /// is empty for the run, as are its items. Every other run builds them all.
+    /// Whether this run builds module `m`.
     pub(crate) fn builds_module(&self, m: usize) -> bool {
         (self.looping.modules.get()).is_some_and(|modules| modules[m])
-    }
-
-    /// The entries REPL input `m` left in the session, when it is an input
-    /// before the one this run builds ([`Session::inputs`]).
-    fn kept_input(&self, m: usize) -> Option<&InputEntries> {
-        let n = self.repl_number(m)?;
-        match self.goal {
-            Goal::ReplInput { .. } if !self.repl_inputs.builds(n) => self.session?.inputs.get(&n),
-            _ => None,
-        }
-    }
-
-    /// [`Run::kept_input`] for unit `fi`, which an input has to itself.
-    fn kept_unit(&self, fi: usize) -> Option<&InputEntries> {
-        match self.table.units[fi].modules.as_slice() {
-            [m] => self.kept_input(m.idx()),
-            _ => None,
-        }
     }
 
     /// Whether module `m` is an earlier REPL input read from the session

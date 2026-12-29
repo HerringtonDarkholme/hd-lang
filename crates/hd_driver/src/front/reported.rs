@@ -4,9 +4,9 @@
 
 use hd_base::diag::DiagBuf;
 use hd_base::wire::{Reader, Writer};
-use hd_base::{DefId, NodeIdx, NotImplemented, SliceSort as _, Span, Stage, StageResult};
+use hd_base::{DefId, NodeIdx, NotImplemented, Span, Stage, StageResult};
 
-use crate::{BuildProfile, CheckOut, Run, lock, u32_of};
+use crate::{Run, lock, u32_of};
 
 /// What an entry of the job holds, in the order that the job takes them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -19,16 +19,12 @@ pub(crate) enum Found {
     Lint,
     /// An error of several modules together.
     Together,
-    /// Where a module names `dbg`, in a release build.
-    Released,
-    /// Where a module of a fetched package does.
-    Fetched,
     /// The slot of a declaration.
-    Declared,
+    Declared = 6,
     /// A node of a module's syntax.
-    Node,
+    Node = 7,
     /// What the parse of a file reports.
-    Parse,
+    Parse = 8,
 }
 
 type Entry = (Found, usize, Vec<u8>);
@@ -67,43 +63,27 @@ impl Run<'_> {
     /// Reports what the run found. Cost: one job, none for a run that found
     /// nothing.
     pub(crate) fn report_found(&self) {
-        let mut entries = std::mem::take(&mut *lock(&self.unplaced)).entries;
-        entries.extend(self.debugs());
-        if entries.is_empty() {
+        let entries = std::mem::take(&mut *lock(&self.unplaced)).entries;
+        let has_debugs = self.any_debugs.load(std::sync::atomic::Ordering::Relaxed);
+        if entries.is_empty() && !has_debugs {
             return;
         }
-        // The jobs end in any order.
-        entries.sort_stable_by_key(|(what, at, _)| (*what, *at));
-        let Some(placed) = self.stage(Stage::PackageResult, self.placed(&entries)) else {
+        let mut job = Writer::default();
+        job.bytes.extend_from_slice(b"report_all\n");
+        write_entries(&mut job, &entries);
+        let Some(answer) = self.stage(Stage::PackageResult, self.package_job("report", job.bytes))
+        else {
             return;
         };
-        for ((what, _, _), rows) in entries.iter().zip(placed) {
-            if matches!(what, Found::Lint | Found::Fetched) {
-                lock(&self.analysis_diags).append(&rows);
-            } else {
-                lock(&self.diags).append(&rows);
-            }
+        let mut r = Reader::new(&answer);
+        let (diags, lints) = (DiagBuf::read(&mut r), DiagBuf::read(&mut r));
+        if !(r.ok() && r.at_end()) {
+            let bug = NotImplemented::bug(Stage::PackageResult, "the placed rows do not read");
+            self.stage::<()>(Stage::PackageResult, Err(bug));
+            return;
         }
-    }
-
-    /// The references to `dbg` that the run reports: those of the user's own
-    /// code in a release build (`module.dbg.release`), and those of a fetched
-    /// package when the run lints. Only a program goal builds in release; a
-    /// test run keeps the test profile.
-    fn debugs(&self) -> impl Iterator<Item = Entry> {
-        let std = self.table.packages.len() - 1;
-        let released = self.build_profile == BuildProfile::Release;
-        (0..self.check.len()).filter_map(move |m| {
-            let refs = self.check_part(m, CheckOut::DEBUGS);
-            (Reader::new(refs).count() > 0).then_some(())?;
-            let package = usize::from(self.table.modules[m].package);
-            let what = if self.fetched.get(package).copied().unwrap_or(false) {
-                self.lints.then_some(Found::Fetched)
-            } else {
-                (released && package != std).then_some(Found::Released)
-            };
-            Some((what?, m, refs.to_vec()))
-        })
+        lock(&self.diags).append(&diags);
+        lock(&self.analysis_diags).append(&lints);
     }
 
     /// Where the declaration `def` is.
@@ -126,31 +106,30 @@ impl Run<'_> {
 
     /// The place of what the one entry `what` of `at` holds.
     fn place(&self, what: Found, at: usize, bytes: Vec<u8>) -> Option<Span> {
-        let placed = self.placed(&[(what, at, bytes)]);
-        let placed = self.stage(Stage::PackageResult, placed)?.pop()?;
-        placed.rows().next().map(|row| row.primary)
-    }
-
-    /// The rows of each of `entries`, placed.
-    fn placed(&self, entries: &[Entry]) -> StageResult<Vec<DiagBuf>> {
         let mut job = Writer::default();
         job.bytes.extend_from_slice(b"report\n");
-        job.len_of(entries);
-        for (what, at, bytes) in entries {
-            job.u8(*what as u8);
-            job.u32(u32_of(*at));
-            job.blob(bytes);
-        }
-        let mut instance = self.files.stages.hold()?;
-        let answer = self.answering(&mut instance, |instance, serve| {
-            instance.package("report", job.bytes, serve)
-        })?;
+        write_entries(&mut job, &[(what, at, bytes)]);
+        let answer = self.stage(Stage::PackageResult, self.package_job("report", job.bytes))?;
         let mut r = Reader::new(&answer);
-        let all = entries.iter().map(|_| DiagBuf::read(&mut r)).collect();
-        if r.ok() && r.at_end() {
-            return Ok(all);
-        }
-        let why = "the placed rows do not read";
-        Err(NotImplemented::bug(Stage::PackageResult, why))
+        let placed = DiagBuf::read(&mut r);
+        let ok: StageResult<()> = if r.ok() && r.at_end() {
+            Ok(())
+        } else {
+            Err(NotImplemented::bug(
+                Stage::PackageResult,
+                "the placed rows do not read",
+            ))
+        };
+        self.stage(Stage::PackageResult, ok)?;
+        placed.rows().next().map(|row| row.primary)
+    }
+}
+
+fn write_entries(w: &mut Writer, entries: &[Entry]) {
+    w.len_of(entries);
+    for (what, at, bytes) in entries {
+        w.u8(*what as u8);
+        w.u32(u32_of(*at));
+        w.blob(bytes);
     }
 }

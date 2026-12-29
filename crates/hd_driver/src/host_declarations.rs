@@ -6,7 +6,7 @@ use hd_base::diag::DiagBuf;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{NotImplemented, Stage, StageResult};
 
-use crate::{CheckOut, Run, lock};
+use crate::{Run, lock};
 
 /// Package metadata needed to validate paired host declarations and form
 /// nominal provider identities. It neither installs nor grants a provider.
@@ -118,17 +118,7 @@ impl Run<'_> {
             if !self.host_packages.iter().any(HostPackage::lists) {
                 return Vec::new();
             }
-            let sections: Vec<_> = (0..self.check.len())
-                .map(|m| self.check_part(m, CheckOut::C_TABLES))
-                .filter(|section| !section.is_empty())
-                .collect();
-            let mut job = Writer::default();
-            job.bytes.extend_from_slice(b"owners\n");
-            job.len_of(&sections);
-            for section in &sections {
-                job.blob(section);
-            }
-            let made = self.package_job("owners", job.bytes);
+            let made = self.package_job("owners", b"owners\n".to_vec());
             self.stage(Stage::PackageResult, made).unwrap_or_default()
         })
     }

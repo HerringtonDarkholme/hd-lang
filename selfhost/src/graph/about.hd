@@ -202,6 +202,7 @@ pub fn begun(bytes: List[u8], at: usize, opened: &Opened) -> (Project, Given)?:
                 deps: uses.deps,
                 dev: uses.dev,
                 host: owners[p].take(),
+                fetched: records[p].fetched,
             },
         )
     let mut units = [for unit in &opened.graph.units => Unit {

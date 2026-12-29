@@ -14,8 +14,8 @@ mod together;
 
 use super::{
     Arc, BuildProfile, CacheSection, CheckOut, CheckOutput, EntryKind, Goal, Hash128, HashSet,
-    InitRun, InputEntries, Mutex, NotImplemented, OnceLock, Plans, Reader, ReplInputs, Run, Stage,
-    UnitId, UnitJob, Writer, lock, rows, selfhost, skims, u32_of, unit_stage,
+    InitRun, InputEntries, Mutex, NotImplemented, OnceLock, Plans, Reader, Run, Stage, UnitId,
+    UnitJob, Writer, lock, rows, selfhost, skims, u32_of, unit_stage,
 };
 pub(crate) use entries::*;
 pub(crate) use graph::HeldIface;

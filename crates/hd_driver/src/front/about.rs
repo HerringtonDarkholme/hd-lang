@@ -15,6 +15,7 @@ const INTERFACES: u32 = 2;
 const VERIFY: u32 = 4;
 const LINTS: u32 = 512;
 const WASM64: u32 = 1024;
+const RELEASE: u32 = 2048;
 
 fn flags(of: &[(u32, bool)]) -> u32 {
     of.iter().filter(|(_, on)| *on).map(|(flag, _)| flag).sum()
@@ -50,6 +51,7 @@ impl Run<'_> {
             (VERIFY, self.verify_tir),
             (LINTS, self.lints),
             (WASM64, self.target == hd_base::WasmTarget::Wasm64),
+            (RELEASE, self.build_profile == crate::BuildProfile::Release),
         ]));
         let (goal, modules) = goal(&self.goal);
         w.u8(goal);
