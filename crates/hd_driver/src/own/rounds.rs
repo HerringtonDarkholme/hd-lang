@@ -202,8 +202,13 @@ impl Env<'_> {
         }
         let width = crate::sched::map_width();
         // A lookup costs the same for each. Bodies to make differ in size, so
-        // their chunks are small, for an idle thread to take the next.
-        let each = if mode == REACH_PROBE { 1 } else { 8 };
+        // their chunks are small, for an idle thread to take the next. One
+        // thread has none, and takes a round in as few jobs as it can.
+        let each = if mode == REACH_PROBE || width == 1 {
+            1
+        } else {
+            8
+        };
         let cap = todo.len().div_ceil(each * width).clamp(1, AT_ONCE);
         let chunks: Vec<&[(usize, Node)]> = todo.chunks(cap).collect();
         let work = |chunk: &&[(usize, Node)]| {

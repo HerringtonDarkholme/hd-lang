@@ -818,7 +818,9 @@ pub fn builds() -> List[Program]:
         build("moved-fields-of-a-local", 100, 400, fn(n): moved_fields(n, true)),
         build("doubled-value", 4, 16, fn(n): doubled_value(n, part)),
         build("doubled-value-returned", 4, 16, fn(n): doubled_value(n, "return $part")),
-        main_file("doubled-value", 4, 16, .NoError, .Release, fn(n): doubled_value(n, part)),
+        # A release build inlines the functions of four levels away, so what a
+        # level costs is only the same from there on.
+        main_file("doubled-value", 8, 16, .NoError, .Release, fn(n): doubled_value(n, part)),
         build("list-of-a-doubled-byte", 5, 20, doubled_byte),
         main_file("list-of-a-doubled-byte", 5, 20, .NoError, .Release, doubled_byte),
         main_file("structs-of-lists", 2500, 10000, .NoError, .Release, structs_of_lists),
