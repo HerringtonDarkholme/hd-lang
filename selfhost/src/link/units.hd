@@ -17,6 +17,8 @@ use pkg.link.batch.{SHIM, batches}
 use pkg.link.host.{EMIT, GET, Host, KEEP, MADE, PUT, REQUEST}
 use pkg.link.keys.{BodyFacts, Keys}
 use pkg.hash.stable.hash_order
+use pkg.program.asker.Asker
+use pkg.program.red_green.{R_BODY, Verifier, prefetch, verifier}
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.Pool
 use pkg.types.wire.{Reader, reader, read_tables, table_writer, with_parts, writer}
@@ -100,6 +102,10 @@ fn next_blob(r: &mut Reader) -> (usize, usize):
 
 pub struct Units:
     host: *mut dyn Host
+    # Answers red-green verification queries (`decls`, `raw_facts`,
+    # `summary_hashes`, `copies_reads`); `.None` in standalone unit tests.
+    asker: (*mut dyn Asker)?
+    verifier: Verifier
     # Answers a request to the emitter in this instance.
     emits: fn(List[u8]) -> List[u8]
     pool: *mut Pool
@@ -126,6 +132,8 @@ pub struct Units:
 
 pub fn units(
     host: *mut dyn Host,
+    asker: (*mut dyn Asker)?,
+    forget_reads: u16,
     emits: fn(List[u8]) -> List[u8],
     pool: *mut Pool,
     paths: *mut Paths,
@@ -142,6 +150,8 @@ pub fn units(
     held.put(&mut form)
     Units {
         host,
+        asker,
+        verifier: verifier(forget_reads),
         emits,
         pool,
         paths,
@@ -215,36 +225,65 @@ impl Units:
             return out
         let mut host = self.host
         let mut i = new_in(host.ask(GET, &mut question.bytes), [])
+        let mut hits: List[
+            (usize, (usize, usize), (usize, usize), (usize, usize), (usize, usize)),
+        ] = []
+        let mut batch = prefetch()
         for k in at:
             if i.r.u8() != 0:
-                out[k] = self.entry(&mut i, &asked[k])
+                insts := next_blob(&mut i.r)
+                types := next_blob(&mut i.r)
+                unit := next_blob(&mut i.r)
+                reads := next_blob(&mut i.r)
+                if reads._1 > 0 && self.asker.is_some():
+                    self.verifier.scan_span(
+                        i.r.bytes_ref(),
+                        reads._0,
+                        reads._1,
+                        true,
+                        false,
+                        &mut batch,
+                    )
+                hits.push((k, insts, types, unit, reads))
+        match self.asker:
+            .Some(asker) =>
+                let mut asker = asker
+                self.verifier.flush(&mut *asker, batch)
+            .None => pass
+        for (k, insts, types, unit, reads) in hits:
+            out[k] = self.entry(&mut i, &asked[k], insts, types, unit, reads)
         self.hold(i.r.give())
         out
 
-    # The entry of `of` that is next in `i`, while what it read is unchanged.
-    fn entry(&self, i: &mut In, of: &Asked) -> Got?:
-        let (reads, reads_len) = next_blob(&mut i.r)
-        let (types, types_len) = next_blob(&mut i.r)
-        let (at, len) = next_blob(&mut i.r)
-        end := i.r.pos()
-        i.r.seek(reads)
+    # The entry of `of` at the spans in `i`, while both its instance reads and
+    # its red-green `reads` are unchanged.
+    fn entry(
+        &mut self,
+        i: &mut In,
+        of: &Asked,
+        insts: (usize, usize),
+        types: (usize, usize),
+        unit: (usize, usize),
+        reads: (usize, usize),
+    ) -> Got?:
         let mut keys = self.keys?
-        let fresh = true
-        for _ in 0..reads_len / 32:
+        i.r.seek(insts._0)
+        let mut fresh = true
+        for _ in 0..insts._1 / 32:
             fresh = fresh && keys.fresh(&i.r.hash(), i.r.hash())
-        let mut found: Got? = .None
-        if fresh:
-            i.r.seek(types)
-            let tys: List[u32]? = if types_len == 0:
-                .Some([])
-            else:
-                self.types(&mut i.r, &self.known(of))
-            i.r.seek(at)
-            match tys:
-                .Some(tys) => found = self.unit(i, len, tys, of.is_shim())
-                .None => pass
-        i.r.seek(end)
-        found
+        if fresh && reads._1 > 0 && self.asker.is_some():
+            fresh = self.verifier.unchanged_span(i.r.bytes_ref(), reads._0, reads._1, true, false)
+        if !fresh:
+            return .None
+        i.r.seek(types._0)
+        let tys: List[u32]? = if types._1 == 0:
+            .Some([])
+        else:
+            self.types(&mut i.r, &self.known(of))
+        i.r.seek(unit._0)
+        match tys:
+            .Some(tys) => self.unit(i, unit._1, tys, of.is_shim())
+            .None => .None
 
     # The types of a stored unit: the tables that they are rows of, then these.
     fn types(&self, r: &mut Reader, known: &List[u32]) -> List[u32]?:
@@ -281,8 +320,12 @@ impl Units:
     ) -> void:
         let .Some(mut own_keys) = self.keys else:
             return
-        let mut out = writer()
-        let count: usize = 0
+        # First prepare each candidate unit and collect all own-body paths so
+        # `R_BODY` digests are prefetched in a single batched host call.
+        let mut pending: List[
+            (Hash128, List[(Hash128, Hash128)], List[u8], usize, usize, List[Hash128], List[u8]),
+        ] = []
+        let mut body_paths: List[(u8, Hash128)] = []
         for k in made:
             let (.Some(key), .Some(got)) = (keys[*k], &units[*k]) else:
                 continue
@@ -294,22 +337,51 @@ impl Units:
                 continue
             let .Some(tys) = self.type_rows(&got.tys, &self.known(of)) else:
                 continue
+            let mut own_paths: List[Hash128] = []
+            for (read, _) in &reads:
+                match own_keys.row(&read):
+                    .Some(inst_row) =>
+                        b := self.body_of[usize(inst_row)]
+                        if b != NONE:
+                            match self.bodies[usize(b)].own_body:
+                                .Some(path_hash) =>
+                                    own_paths.push(path_hash)
+                                    body_paths.push((R_BODY, path_hash))
+                                .None => pass
+                    .None => pass
+            pending.push((key, reads, tys, got.from, got.len, own_paths, got.calls.clone()))
+        if pending.is_empty():
+            return
+        if !body_paths.is_empty():
+            match self.asker:
+                .Some(asker) =>
+                    let mut asker = asker
+                    self.verifier.prefetch_raw(&mut *asker, &body_paths)
+                .None => pass
+        let mut out = writer()
+        let count: usize = 0
+        for (key, reads, tys, from, len, own_paths, calls) in pending:
+            let kept: List[u8] = match self.asker:
+                .Some(asker) =>
+                    let mut asker = asker
+                    let .Some(finalized) = self.verifier.finalize_unit_reads(
+                        &mut *asker,
+                        &calls,
+                        &own_paths,
+                    ) else:
+                        continue
+                    finalized
+                .None => calls
             count += 1
             out.hash(key)
             out.len(32 * reads.len())
-            let mut rows: List[u32] = []
             for (read, content) in &reads:
                 out.hash(read)
                 out.hash(content)
-                match own_keys.row(&read):
-                    .Some(row) => rows.push(row)
-                    .None => pass
             out.take_blob(tys)
-            out.len(got.from)
-            out.len(got.len)
-            out.len(rows.len())
-            out.words(&rows)
-            out.blob(&got.calls)
+            out.len(from)
+            out.len(len)
+            out.take_blob(kept)
         if count == 0:
             return
         let mut question = writer()
@@ -801,7 +873,7 @@ tests:
                     match self.store.get(&r.hash()):
                         .Some(held) =>
                             out.u8(1)
-                            for part in [&held.reads, &held.types, &held.unit]:
+                            for part in [&held.reads, &held.types, &held.unit, &held.calls]:
                                 out.blob(part)
                         .None => out.u8(0)
                 self.kept.extend(out.bytes.clone())
@@ -810,8 +882,6 @@ tests:
                 for _ in 0..count:
                     let (of, reads, types) = (r.hash(), r.blob(), r.blob())
                     let (from, len) = (usize(r.u32()), usize(r.u32()))
-                    n := r.count()
-                    _ := r.words(n)
                     unit := self.kept.slice(from, from + len)
                     self.store[of] = Entry { reads, types, unit, calls: r.blob() }
             else if kind == EMIT:
@@ -852,6 +922,8 @@ tests:
         emits := fn(request: List[u8]) -> List[u8]: fake.emitted(request)._0
         units(
             fake,
+            .None,
+            0,
             emits,
             pool,
             paths,

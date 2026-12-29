@@ -35,6 +35,9 @@ pub struct BodyFacts:
     ## The declarations it names and what these are in, by place in
     ## [`Keys.paths_named`].
     pub names: List[u32] = []
+    ## The path hash of its item when this is an item's own body that should
+    ## record `R_BODY` on unit reads; `.None` for std or generated/held bodies.
+    pub own_body: Hash128? = .None
 
 pub struct Keys:
     pool: *mut Pool
