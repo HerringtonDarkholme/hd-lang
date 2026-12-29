@@ -5,14 +5,14 @@
 ## its `##` line (`cli.test.doc.source`), and judges a compile-fail one
 ## by its code; `hd check --tests` leaves that one out
 ## (`cli.check.tests.doc`).
-use pkg.{Place, exits, std_lines}
-use std.fs.{FsRead, canonicalize}
-use std.path.Path
+use pkg.{Place, checkout, exits, std_lines}
+use std.fs.FsRead
+use std.host.Env
 use std.testing.{TestRunner, temp_dir}
 
 # The sample package itself, with this test's cache.
-fn slugs!() -> Place $ FsRead + TestRunner:
-    root := canonicalize!(Path("../cases/samples/doctests")).unwrap()
+fn slugs!() -> Place $ Env + FsRead + TestRunner:
+    root := checkout!().join("crates/hd_command/tests/cases/samples/doctests")
     Place { root: root, cache: temp_dir().join("cache") }
 
 it("runs doc tests with the integration tests"):

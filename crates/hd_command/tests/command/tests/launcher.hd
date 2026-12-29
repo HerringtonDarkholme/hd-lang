@@ -1,15 +1,13 @@
 ## What the program `hd` gets of the process that runs it
 ## (`crates/hd_command/src/launcher.rs`).
-use pkg.{place, program, tested}
-use std.fs.{canonicalize, read_text}
-use std.path.Path
+use pkg.{checkout, place, program, tested}
+use std.fs.read_text
 
 # The lock files that a build of `hd` without Wasmtime gives the program:
 # `host/launcher.ts`, and `hd --launcher` behind it.
 it("locks files for a program on Node"):
-    checkout := canonicalize!(Path("../../../..")).unwrap()
     # Node imports a Windows path only as a `file:` URL.
-    launcher := debug(checkout.join("host/launcher.ts").to_string())
+    launcher := debug(checkout!().join("host/launcher.ts").to_string())
     provider := [
         "import { pathToFileURL } from \"node:url\";",
         "const { launcher } = await import(pathToFileURL($launcher).href);",
@@ -21,7 +19,7 @@ it("locks files for a program on Node"):
         [
             ("hd.toml", program!("launcher/hd.toml")),
             ("src/main.hd", program!("launcher/locks.hd")),
-            ("src/host.hd", read_text!(checkout.join("selfhost/src/host.hd")).unwrap()),
+            ("src/host.hd", read_text!(checkout!().join("selfhost/src/host.hd")).unwrap()),
             ("provider.mjs", provider),
         ],
     )

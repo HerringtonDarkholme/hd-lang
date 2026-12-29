@@ -8,6 +8,7 @@
 use pkg.{Place, checkout, exits, manifest, place, program, std_lines, wasmtime}
 use pkg.session.engines
 use std.fs.{FsRead, FsWrite, read_text}
+use std.host.Env
 use std.testing.TestRunner
 
 let DROPPED: string = "past the draw limits: 256 draws or 16,384 draw-buffer bytes"
@@ -16,7 +17,7 @@ fn shop!(lib: string) -> Place $ FsWrite + TestRunner:
     place!("shop", [("hd.toml", manifest("shop")), ("src/lib.hd", lib)])
 
 # A program of the conformance case for properties that draw too much.
-fn overruns!(name: string) -> string $ FsRead:
+fn overruns!(name: string) -> string $ Env + FsRead:
     read_text!(checkout!().join("spec/conformance/cli/test-property-draw-overruns").join(name))
         .unwrap()
 
