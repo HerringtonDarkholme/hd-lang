@@ -90,8 +90,13 @@ pub fn main() -> ExitCode {
     status
 }
 
+/// The threads publishing a build's cache entries while its program
+/// runs ([`publish_behind`]).
 static PUBLISHING: std::sync::Mutex<Vec<std::thread::JoinHandle<()>>> =
     std::sync::Mutex::new(Vec::new());
+
+/// The stores of builds whose entries wait for the report to be printed
+/// ([`publish_last`]).
 static LAST: std::sync::Mutex<Vec<kept::Store>> = std::sync::Mutex::new(Vec::new());
 
 pub(crate) fn lock<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -118,33 +123,52 @@ pub(crate) fn with_host<T>(
     f(&host)
 }
 
-/// Publishes `store` on a background thread so a program can run concurrently (#2629).
+/// Publishes `store`'s waiting entries on a thread of their own, so the
+/// program runs while they reach the disk (#2629), as cargo's job queue
+/// writes a unit's fingerprint beside the next job instead of before it.
+/// Diagnostics printed before the build returned, so no entry reaches
+/// the store before them; a killed run loses only entries not yet
+/// published. Where no thread starts, the store publishes here.
 fn publish_behind(store: kept::Store) {
     if let Ok(thread) = std::thread::Builder::new()
         .name("publish".to_owned())
+        // cost: one thread per build that runs a program; it writes the
+        // entries this build made, no more.
         .spawn(move || drop(store))
     {
         lock(&PUBLISHING).push(thread);
     }
 }
 
+/// Publishes `store`'s waiting entries when the program `hd` has printed the
+/// report of the build that made them: beside the user's program, before the
+/// next build, or at the command's end.
 fn publish_last(store: kept::Store) {
     lock(&LAST).push(store);
 }
 
+/// The store of the command, which its jobs hand on to each other through
+/// [`publish_last`]: each reads what those before it made, before it is
+/// published. A command opens the cache once, unless what it made reached the
+/// disk beside the user's program ([`publish_beside`]).
 fn last_store() -> kept::Store {
     let last = lock(&LAST).pop();
     last.unwrap_or_else(|| {
+        // What a job before made, this one reads from the disk.
         join_publishing();
         disk_store()
     })
 }
 
+/// Publishes what [`publish_last`] holds while the user's program runs.
 fn publish_beside() {
     let last = std::mem::take(&mut *lock(&LAST));
     last.into_iter().for_each(publish_behind);
 }
 
+/// Publishes what [`publish_last`] holds, and waits for every
+/// [`publish_behind`] thread: before the process exits, and before another
+/// build reads the store.
 fn join_publishing() {
     let last = std::mem::take(&mut *lock(&LAST));
     drop(last);
@@ -367,8 +391,13 @@ fn warn_cache_write(root: &Path, error: &dyn std::fmt::Display) {
 static EDITING: std::sync::Mutex<Option<std::sync::mpsc::Sender<String>>> =
     std::sync::Mutex::new(None);
 
+/// Prints a warning line on standard error. While the REPL edits a line,
+/// which Tab's completion may build beside, it goes to the line editor
+/// instead ([`route_warnings`]), which prints it above the prompt and draws
+/// the line again, never into the line being edited.
 pub(crate) fn warn(line: String) {
     let editing = lock(&EDITING);
+    // A sink whose receiver is gone falls back to standard error.
     let line = match editing.as_ref() {
         Some(to) => match to.send(line) {
             Ok(()) => return,
@@ -380,6 +409,9 @@ pub(crate) fn warn(line: String) {
     eprintln!("{line}");
 }
 
+/// Sends [`warn`]'s lines to `to` from now on, or with `None` to standard
+/// error again. The REPL routes them to its line editor while it reads a
+/// line.
 #[cfg(any(test, feature = "wasmtime"))]
 pub(crate) fn route_warnings(to: Option<std::sync::mpsc::Sender<String>>) {
     *lock(&EDITING) = to;
@@ -511,6 +543,8 @@ pub(crate) fn take_built() -> Vec<Pipeline> {
     BUILT.take()
 }
 
+/// What a build of `goal` reports, and what it gives; none when one of them is
+/// an error.
 fn output_of(
     program: &disk::Program,
     goal: &Goal,
@@ -547,20 +581,21 @@ mod stored_artifact_tests {
 
     /// A package `shop` of `n` modules besides `src/main.hd`, whose `main`
     /// panics in `pick`, which `src/f0/mod.hd` declares.
-    fn panicking(name: &str, n: usize) -> Scratch {
+    fn panicking(name: &str, n: usize) -> (Scratch, Vec<String>) {
         let dir = Scratch::new(
             concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tmp"),
             name,
         );
         std::fs::create_dir_all(dir.join("src")).expect("src");
-        std::fs::write(dir.join("hd.toml"), "[package]\nname = \"shop\"\n").expect("toml");
         std::fs::write(
             dir.join("src/main.hd"),
             include_str!("tests/programs/lib/panicking.hd"),
         )
         .expect("main");
+        let mut files = vec!["src/main.hd".to_owned()];
         for i in 0..n {
-            let path = dir.join(format!("src/f{i}/mod.hd"));
+            let rel = format!("src/f{i}/mod.hd");
+            let path = dir.join(&rel);
             std::fs::create_dir_all(path.parent().expect("dir")).expect("dir");
             let text = if i == 0 {
                 include_str!("tests/programs/lib/panicking_2.hd").to_owned()
@@ -569,8 +604,9 @@ mod stored_artifact_tests {
                     .replace("{{VALUE}}", &i.to_string())
             };
             std::fs::write(path, text).expect("module");
+            files.push(rel);
         }
-        dir
+        (dir, files)
     }
 
     /// What the build of `program` gives, its module, and the lookups that
@@ -605,8 +641,8 @@ mod stored_artifact_tests {
             .collect()
     }
 
-    fn load(root: &Path) -> disk::Program {
-        let mut program = disk::load_package(root).expect("package");
+    fn load(root: &Path, name: &str, files: &[String]) -> disk::Program {
+        let mut program = disk::test_package(root, name, files).expect("package");
         program.only_program("main");
         program
     }
@@ -615,7 +651,21 @@ mod stored_artifact_tests {
     fn host_selection_builds_once() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../spec/conformance/cli/widening-product-portable-host");
-        let program = load(&root);
+        let mut program = load(&root, "host_probe", &["src/main.hd".to_owned()]);
+        program.host_packages[0].declarations = Some(hd_project::HostDeclarations {
+            line: 4,
+            providers: Some(vec![hd_project::HostProvider {
+                trait_path: "main.Server".to_owned(),
+                path: Some("provider.ts".to_owned()),
+                c: None,
+                malformed: None,
+                line: 5,
+            }]),
+        });
+        program.grants = Some([
+            vec!["Console".to_owned(), "pkg.main.Server".to_owned()],
+            Vec::new(),
+        ]);
         let store = CountingStore::default();
         let features = |target| hd_driver::WasmFeatures::for_target(target);
         let pipeline = Pipeline {
@@ -671,9 +721,9 @@ mod stored_artifact_tests {
     #[test]
     fn a_warm_run_takes_the_stored_module_and_its_panic_names_its_lines() {
         for n in [1, 40] {
-            let dir = panicking(&format!("run-stored-module-{n}"), n);
+            let (dir, files) = panicking(&format!("run-stored-module-{n}"), n);
             let store = CountingStore::default();
-            let program = load(&dir);
+            let program = load(&dir, "shop", &files);
             let (cold, gets) = compiled(&program, 1, &store);
             assert!(gets > n, "{n}: cold, {gets} lookups");
             let (warm, gets) = compiled(&program, 1, &store);
@@ -695,7 +745,7 @@ mod stored_artifact_tests {
                 include_str!("tests/programs/lib/a_warm_run_takes_the_stored_module_and_its_panic_names_its_lines.hd"),
             )
             .expect("edit");
-            let program = load(&dir);
+            let program = load(&dir, "shop", &files);
             let (_, gets) = compiled(&program, 2, &store);
             assert!(gets > 1, "{n}: an edit builds again");
             let (warm, gets) = compiled(&program, 2, &store);

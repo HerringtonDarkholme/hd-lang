@@ -1,6 +1,9 @@
-//! Driver bridge for `selfhost/src/bin/hd.hd` (`selfhost/src/command/compile.hd`):
-//! dispatches compiler jobs, manages cache lookups/stores, IDE/LSP & doc-example
-//! analysis, embedded doc assets, and host-grant queries.
+//! What a command of the program `hd` asks of the driver, which is in Rust
+//! until pieces 15 to 17 of #3384 are done (`selfhost/src/command/compile.hd`
+//! says what each job holds). Each job is a command's whole compile. The
+//! program reads the command line and words the report.
+//!
+//! cost: a job's bytes and its answer's, once each way.
 
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -18,6 +21,8 @@ pub(crate) mod build;
 mod durable;
 pub(crate) mod run;
 
+/// The files beside the doc pages, by path below the output directory. The
+/// same bundle and fonts work over file: and HTTP.
 const DOC_ASSETS: &[(&str, &[u8])] = &[
     (
         "style.css",
@@ -56,25 +61,32 @@ macro_rules! doc_templates {
     };
 }
 
+/// The fragments of the HTML doc pages, by name.
 const DOC_TEMPLATES: [(&str, &str); 30] = doc_templates!(
     "allcode" "arrow" "block" "declaration" "detail" "directory" "enum" "example" "fn" "folder"
     "github" "group" "heading" "intro" "item" "kinds" "member" "methods" "module" "nav" "outline"
     "page" "reading" "repository" "separator" "split" "struct" "symbol" "trait" "type"
 );
 
+/// What the runs of an `hd lsp` session leave for the next ones.
 #[derive(Default)]
 struct IdeSession {
+    /// The cache entries the last two requests read or wrote, so a request
+    /// reads from memory what the one before read from disk.
     recent: Recent,
+    /// The last completion's run, and the last other one, each with its
+    /// project.
     completed: Option<(String, Answered)>,
     refers: Option<(String, Answered)>,
 }
 
 static IDE: Mutex<Option<IdeSession>> = Mutex::new(None);
 
-fn ide<T>(f: impl FnOnce(&mut IdeSession) -> T) -> T {
-    f(lock(&IDE).get_or_insert_with(IdeSession::default))
+fn ide<T>(run: impl FnOnce(&mut IdeSession) -> T) -> T {
+    run(lock(&IDE).get_or_insert_with(IdeSession::default))
 }
 
+/// The kind of a question about a name, as `compile.hd` numbers it.
 pub(crate) fn ask_of(kind: u8) -> Result<Ask, String> {
     match kind {
         0 => Ok(Ask::Refers),
@@ -84,15 +96,17 @@ pub(crate) fn ask_of(kind: u8) -> Result<Ask, String> {
     }
 }
 
+/// The answer to `job`, or why it has none. `desk` has the program's session
+/// of a REPL.
 pub(crate) fn answer(job: &[u8], desk: &Desk) -> Result<Vec<u8>, String> {
     static READY: OnceLock<Result<(), String>> = OnceLock::new();
     READY
         .get_or_init(|| {
+            // A unit test's driver has the embedded stages already.
             if cfg!(test) {
-                Ok(())
-            } else {
-                crate::selfhost::install()
+                return Ok(());
             }
+            crate::selfhost::install()
         })
         .clone()?;
     let mut r = Reader::new(job);
@@ -108,6 +122,7 @@ pub(crate) fn answer(job: &[u8], desk: &Desk) -> Result<Vec<u8>, String> {
         "test node" => test_run::on_node(&mut r),
         "tested" => test_run::tested(&mut r),
         "test source" => test_cmd::source(&mut r),
+        // Where std is, which hd reads itself.
         "std" => whole(&r).and_then(|()| {
             let place = stdlib::place()?;
             let mut out = Writer::default();
@@ -122,6 +137,7 @@ pub(crate) fn answer(job: &[u8], desk: &Desk) -> Result<Vec<u8>, String> {
             r.rest(),
         ),
         "examples" => ide_examples(&mut r),
+        // The files that this `hd` holds for the doc pages: the templates and `DOC_ASSETS`.
         "page-files" => whole(&r).map(|()| {
             let mut out = Writer::default();
             out.len_of(&DOC_TEMPLATES);
@@ -138,6 +154,7 @@ pub(crate) fn answer(job: &[u8], desk: &Desk) -> Result<Vec<u8>, String> {
         }),
         "analyze" => ide_analyze(&mut r),
         "source" => ide_source(&mut r),
+        // Forgets the project `root`, which has no open document.
         "close" => {
             let root = r.str();
             whole(&r).map(|()| {
@@ -154,16 +171,20 @@ pub(crate) fn answer(job: &[u8], desk: &Desk) -> Result<Vec<u8>, String> {
             whole(&r).and_then(|()| desk.open(engine, terminal, program))
         }
         "repl" => desk.answer(r.rest().to_vec()),
+        // `compiler`: the parts of this toolchain that a cached result depends
+        // on, and whether results are kept. `HD_VERIFY` asks for the checks of
+        // a build, `HD_WAT` for its text and `HD_PROFILE` for the names of its
+        // functions.
         "compiler" => whole(&r).and_then(|()| {
             let std = stdlib::library()?;
             let mut out = Writer::default();
             out.str(&hd_driver::compiler());
             out.hash(std.hash);
             out.hash(crate::selfhost::stage_hash(hd_stages::Program::Hd)?);
-            let uncached = std::env::var_os("HD_VERIFY").is_some()
+            let asked = std::env::var_os("HD_VERIFY").is_some()
                 || build::writes_text()
                 || hd_run::NativeProfiler::from_env().is_some();
-            out.u8(u8::from(!uncached));
+            out.u8(u8::from(!asked));
             Ok(out.bytes)
         }),
         "found" => cache_found(&mut r),
@@ -178,14 +199,12 @@ pub(crate) fn answer(job: &[u8], desk: &Desk) -> Result<Vec<u8>, String> {
         "prebuilt" => build::prebuilt(&mut r),
         "paths" => build::paths(&mut r),
         "node" => crate::node::site(&mut r),
+        // `hd`: the path of this program, which hashes it: it is the runner too.
         "hd" => whole(&r).map(|()| {
-            let mut w = Writer::default();
-            w.str(
-                &std::env::current_exe()
-                    .unwrap_or_default()
-                    .to_string_lossy(),
-            );
-            w.bytes
+            let hd = std::env::current_exe().unwrap_or_default();
+            let mut out = Writer::default();
+            out.str(&hd.to_string_lossy());
+            out.bytes
         }),
         "exec" => run::exec(&mut r),
         "runs" => durable::list(&mut r),
@@ -194,6 +213,7 @@ pub(crate) fn answer(job: &[u8], desk: &Desk) -> Result<Vec<u8>, String> {
         "resume" => durable::resume(&mut r),
         kind => Err(format!("the compiler has no job `{kind}`")),
     };
+    // A std that cannot be read fails the command, whatever it found.
     let unread = stdlib::errors();
     if unread.is_empty() {
         answer
@@ -202,14 +222,17 @@ pub(crate) fn answer(job: &[u8], desk: &Desk) -> Result<Vec<u8>, String> {
     }
 }
 
+/// `found`: what the cache has at each of the places that the job names (#1510).
+///
+/// cost: one lookup for each result.
 fn cache_found(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let places: Vec<_> = (0..r.count()).map(|_| place(r)).collect();
     whole(r)?;
     let store = crate::last_store();
     let mut out = Writer::default();
     out.len_of(&places);
-    for p in places {
-        let bytes = p.read(&store);
+    for place in places {
+        let bytes = place.read(&store);
         out.u8(bytes.is_some().into());
         if let Some(bytes) = bytes {
             out.blob(&bytes);
@@ -219,23 +242,39 @@ fn cache_found(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     Ok(out.bytes)
 }
 
+/// `keep`: keeps each result (#1510), unless a file of the program that it is
+/// made of changed since it was loaded.
+///
+/// cost: one entry for each result.
 fn cache_keep(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let results: Vec<_> = (0..r.count())
-        .map(|_| (place(r), flag(r).then(|| number(r)), r.blob()))
+        .map(|_| {
+            let place = place(r);
+            let of = flag(r).then(|| number(r));
+            (place, of, r.blob())
+        })
         .collect();
     whole(r)?;
     let store = crate::last_store();
-    for (p, of, bytes) in results {
-        if !of.map_or(Ok(false), |id| {
-            Ok::<_, String>(build::kept().program(id)?.changed())
-        })? {
-            p.write(&store, bytes);
+    for (place, of, bytes) in results {
+        let changed = match of {
+            Some(of) => build::kept().program(of)?.changed(),
+            None => false,
+        };
+        if !changed {
+            place.write(&store, bytes);
         }
     }
     crate::publish_last(store);
     Ok(Vec::new())
 }
 
+/// What the packages of each program that is loaded say of their host traits
+/// (`selfhost/src/graph/owners.hd`), by which `hd` knows the C libraries that
+/// an application grants and fetches only those (`cli.host.c.asset.*`), or the
+/// reports that stop the check.
+///
+/// cost: one check of each package's interfaces.
 fn granted(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let programs = disk::read_programs(r)?;
     whole(r)?;
@@ -265,9 +304,12 @@ fn granted(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     Ok(out.bytes)
 }
 
+/// The front stage's answer to an `hd lsp` query about the project `root`,
+/// which is `program` with the texts of its open documents.
 fn ide_analyze(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let program = program(r)?;
-    let (root, kind, file, offset) = (r.str(), r.u8(), r.str().to_owned(), r.u32());
+    let (root, kind) = (r.str(), r.u8());
+    let (file, offset) = (r.str().to_owned(), r.u32());
     let open: Vec<_> = (0..r.count()).map(|_| (r.str(), r.str())).collect();
     whole(r)?;
     let query = Query {
@@ -275,44 +317,60 @@ fn ide_analyze(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
         offset,
         ask: ask_of(kind)?,
     };
-    let answer = ide(|s| {
+    let answer = ide(|session| {
+        // Answer first, then publish (`crates/hd_cache/DESIGN.md` §5.4): the
+        // entries reach the disk on a thread of their own.
         let store = crate::disk_store();
-        let answer = {
-            let recent = s.recent.over(&store);
+        let ran = {
+            let recent = session.recent.over(&store);
             let complete = query.ask == Ask::Complete;
             let ran = with_host(program.std, &program.sources, &recent, executor(), |host| {
                 analyze(host, &program.package, program.packages(), &open, query)
             });
-            let slot = if complete {
-                &mut s.completed
+            let kept = if complete {
+                &mut session.completed
             } else {
-                &mut s.refers
+                &mut session.refers
             };
-            slot.insert((root.to_owned(), ran)).1.answer.clone()
+            kept.insert((root.to_owned(), ran)).1.answer.clone()
         };
-        s.recent.turn();
+        session.recent.turn();
+        // One run publishes at a time; this run read the last one's entries
+        // from `recent`, so it waits for that publication only now, after its
+        // work.
         crate::join_publishing();
         crate::publish_behind(store);
-        answer
+        ran
     });
     let mut out = Writer::default();
     out.blob(&answer);
     Ok(out.bytes)
 }
 
+/// What the names of the doc examples mean: `texts`, their programs by path,
+/// are checked with `program`, or std, and the front stage says what each name
+/// in them refers to. It gives the module of each program, and that answer
+/// (`selfhost/src/ide/wire.hd`).
 fn ide_examples(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let mut program = taken(r)?;
     let texts: Vec<_> = (0..r.count()).map(|_| (r.str(), r.str())).collect();
     whole(r)?;
     let mut alone = MemorySources::default();
     let (std, sources, name, packages): (_, &dyn hd_project::SourceSet, _, _) =
-        if let Some(p) = &mut program {
-            p.only_program("");
+        if let Some(program) = &mut program {
+            // No test is documented, and no task.
+            program.only_program("");
             for (path, text) in &texts {
-                p.sources.add_synthetic(path, text);
+                program.sources.add_synthetic(path, text);
             }
-            (p.std, &p.sources, &*p.package, p.packages())
+            (
+                program.std,
+                &program.sources,
+                &*program.package,
+                program.packages(),
+            )
         } else {
+            // std's are the tests of a package that holds nothing else.
             alone.insert("src/lib.hd", "");
             for (path, text) in &texts {
                 alone.insert(path, text);
@@ -338,36 +396,42 @@ fn ide_examples(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     Ok(out.bytes)
 }
 
+/// The file of the module `module` in the last run of `root` that asked for a
+/// completion, or for something else: a byte that says whether there is one,
+/// its name, and its text.
 fn ide_source(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let (root, module, completed) = (r.str(), r.str(), flag(r));
     whole(r)?;
     let mut out = Writer::default();
-    ide(|s| {
-        let ran = if completed { &s.completed } else { &s.refers };
-        match ran
-            .as_ref()
-            .filter(|(of, _)| of == root)
-            .and_then(|(_, ran)| ran.file(module))
-        {
-            Some((file, text)) => {
-                out.u8(1);
-                out.str(file);
-                out.str(text);
-            }
-            None => out.u8(0),
-        }
+    ide(|session| {
+        let ran = if completed {
+            &session.completed
+        } else {
+            &session.refers
+        };
+        let ran = ran.as_ref().filter(|(of, _)| of == root);
+        let Some((file, text)) = ran.and_then(|(_, ran)| ran.file(module)) else {
+            return out.u8(0);
+        };
+        out.u8(1);
+        out.str(file);
+        out.str(text);
     });
     Ok(out.bytes)
 }
 
+/// Where the cache has a result.
 pub(crate) fn place(r: &mut Reader<'_>) -> CachePlace {
-    CachePlace::new(r.hash(), r.hash(), flag(r))
+    let (toolchain, key) = (r.hash(), r.hash());
+    CachePlace::new(toolchain, key, flag(r))
 }
 
+/// Where to keep what a job makes, if anywhere.
 pub(crate) fn maybe_place(r: &mut Reader<'_>) -> Option<CachePlace> {
     flag(r).then(|| place(r))
 }
 
+/// Keeps `bytes`, which a job made of `program`, unless a file of it changed.
 pub(crate) fn cache_put(
     place: Option<CachePlace>,
     program: &disk::Program,
@@ -379,52 +443,64 @@ pub(crate) fn cache_put(
     }
 }
 
+/// The program and this side are of one build, so a job that does not read
+/// whole is a bug of `hd`.
 pub(crate) fn whole(r: &Reader<'_>) -> Result<(), String> {
     if r.ok() && r.at_end() {
-        Ok(())
-    } else {
-        Err("a malformed job for the compiler".to_owned())
+        return Ok(());
     }
+    Err("a malformed job for the compiler".to_owned())
 }
 
+/// The module that a job names, which nothing names after it.
 #[cfg(feature = "wasmtime")]
 pub(crate) fn module(r: &mut Reader<'_>) -> Result<build::Module, String> {
     build::kept().take(number(r))
 }
 
+/// The number of a program that later jobs name too.
 pub(crate) fn number(r: &mut Reader<'_>) -> usize {
     usize::try_from(r.u64()).unwrap_or(usize::MAX)
 }
 
+/// The program of a number.
 pub(crate) fn loaded(at: usize) -> Result<disk::Program, String> {
-    Ok(Arc::unwrap_or_clone(build::kept().program(at)?))
+    let program = build::kept().program(at)?;
+    Ok(Arc::unwrap_or_clone(program))
 }
 
+/// Forgets a program, whose number then names nothing.
 pub(crate) fn forget(at: usize) {
     drop(build::kept().take_program(at));
 }
 
+/// The program that a job names, which nothing names after it.
 pub(crate) fn program(r: &mut Reader<'_>) -> Result<disk::Program, String> {
     build::kept().take_program(number(r))
 }
 
+/// The same, or none.
 pub(crate) fn taken(r: &mut Reader<'_>) -> Result<Option<disk::Program>, String> {
     flag(r).then(|| program(r)).transpose()
 }
 
+/// Runs `job` on the fields of a job, `holds`, on a stack that a build needs.
 fn deep(
     job: impl FnOnce(Reader<'_>) -> Result<Vec<u8>, String> + Send,
     holds: &[u8],
 ) -> Result<Vec<u8>, String> {
     std::thread::scope(|scope| {
+        // cost: one thread for each such job.
         let ran = std::thread::Builder::new()
             .stack_size(hd_driver::sched::pool::WORKER_STACK)
             .spawn_scoped(scope, || job(Reader::new(holds)))
             .map_err(|e| e.to_string())?;
-        hd_base::work::uncounted(|| ran.join()).map_err(|_| "the compiler failed".to_owned())?
+        let answer = hd_base::work::uncounted(|| ran.join());
+        answer.map_err(|_| "the compiler failed".to_owned())?
     })
 }
 
+/// The `--jobs` of a command line, which is this process's from now on.
 pub(crate) fn set_jobs(r: &mut Reader<'_>) {
     let jobs = r.u64();
     if jobs > 0 {
@@ -432,6 +508,7 @@ pub(crate) fn set_jobs(r: &mut Reader<'_>) {
     }
 }
 
+/// A Wasm target by its name.
 pub(crate) fn target(name: &str) -> Result<hd_driver::WasmTarget, String> {
     hd_driver::WasmTarget::parse(name).ok_or_else(|| format!("internal: no target {name}"))
 }

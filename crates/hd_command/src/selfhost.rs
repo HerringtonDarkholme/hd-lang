@@ -206,6 +206,63 @@ pub(crate) fn line_table(wasm: &[u8], beside: &[u8]) -> Result<Vec<u8>, String> 
     Ok(table.bytes)
 }
 
+/// The text of `job` on the lexer stage. `hd` that cannot run the stage still
+/// says what is wrong, on standard error and in `plain` words, and why they
+/// are plain.
+///
+/// cost: the text, once each way; the first job loads the stage image.
+fn told(kind: u8, bytes: &[u8], plain: impl FnOnce() -> String) -> String {
+    let text = TEXTS
+        .run_job(kind, bytes)
+        .and_then(|text| String::from_utf8(text).map_err(|e| e.to_string()));
+    text.unwrap_or_else(|why| {
+        eprintln!("{}error: {why}", plain());
+        String::new()
+    })
+}
+
+/// The messages of `diags`, for a report that cannot be worded.
+fn messages(diags: &[hd_driver::diagnostics::Diag]) -> String {
+    let mut out = String::new();
+    for d in diags {
+        out.push_str(&d.message);
+        out.push('\n');
+    }
+    out
+}
+
+/// The JSON lines of `diags`, or their text lines, each with its end
+/// (`selfhost/src/diag/render.hd`).
+///
+/// cost: nothing for no diagnostic; else their text, once each way.
+pub(crate) fn diag_lines(diags: &[hd_driver::diagnostics::Diag], json: bool) -> String {
+    if diags.is_empty() {
+        return String::new();
+    }
+    let mut job = hd_base::wire::Writer::default();
+    job.u8(json.into());
+    job.bytes.extend(hd_driver::diagnostics::encode(diags));
+    told(b'l', &job.bytes, || messages(diags))
+}
+
+/// The JSON summary line for a command's end (`cli.json.summary.common-fields`,
+/// `selfhost/src/diag/render.hd`).
+pub(crate) fn summary_line(
+    errors: usize,
+    warnings: usize,
+    tests: [usize; 3],
+    status: u8,
+) -> String {
+    let mut job = hd_base::wire::Writer::default();
+    job.u64(errors as u64);
+    job.u64(warnings as u64);
+    for n in tests {
+        job.u64(n as u64);
+    }
+    job.u8(status);
+    told(b'u', &job.bytes, String::new)
+}
+
 /// The lines of a program's panic, from the positions in its module; none for
 /// a module without them.
 pub(crate) fn frame_lines(wasm: &[u8], trap: &[hd_run::RawFrame]) -> String {
@@ -221,19 +278,20 @@ pub(crate) fn frame_lines(wasm: &[u8], trap: &[hd_run::RawFrame]) -> String {
         job.u32(*function);
         job.u32(*offset);
     }
-    TEXTS
-        .run_job(b'f', &job.bytes)
-        .and_then(|bytes| String::from_utf8(bytes).map_err(|e| e.to_string()))
-        .unwrap_or_default()
+    told(b'f', &job.bytes, String::new)
 }
 
 /// Names each function of `wasm` in its `name` section
-/// (`selfhost/src/diag/function_names.hd`).
+/// (`selfhost/src/diag/function_names.hd`), one of `names` by that, and
+/// another by the module's sections `naming`.
+///
+/// cost: the names, and those sections, once each way.
 pub(crate) fn name_functions(
     wasm: &mut Vec<u8>,
     naming: &[&str],
     names: &[(u32, &str)],
 ) -> Result<(), String> {
+    // Its imports and its functions' types.
     let sections = hd_run::sections_of(wasm, &[2, 3], naming)?;
     let mut job = hd_base::wire::Writer::default();
     crate::asked::build::put_sections(&mut job, &sections);
@@ -248,7 +306,10 @@ pub(crate) fn name_functions(
     Ok(())
 }
 
-/// An engine's `profile` of `wasm` with the names of its functions.
+/// An engine's `profile` of `wasm`, or of the native image with that metadata,
+/// with the names of its functions.
+///
+/// cost: the sections that name functions and the profile, once each way.
 #[cfg(feature = "wasmtime")]
 pub(crate) fn name_profile(wasm: &[u8], profile: &[u8]) -> Result<Vec<u8>, String> {
     let mut job = hd_base::wire::Writer::default();

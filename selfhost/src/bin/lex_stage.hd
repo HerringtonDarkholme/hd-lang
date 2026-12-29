@@ -3,28 +3,35 @@
 # lexing a short text.
 #
 # It asks for its next job: a text, then one byte that says what to give of
-# it. `m` is about the files of one package
-# (`pkg.modules.job`): the text is a job of its own, during which the stage
-# asks more, and column 1 the answer. `r` is the diagnostics of a run
-# (`pkg.diag.settled`), whose order and reports are column 1. `p` is a linked
-# module, of which the stage says where its code stands in the sources
-# (`pkg.diag.frames`). An empty job ends it.
+# it. `m` is about the files of one package (`pkg.modules.job`): the text is a
+# job of its own, during which the stage asks more, and column 1 the answer.
+# `r` is the diagnostics of a run (`pkg.diag.settled`), whose order and reports
+# are column 1. `p` is a linked module, of which the stage says where its code
+# stands in the sources (`pkg.diag.frames`). `l` words reports as text or JSON
+# lines (`pkg.diag.render.lines`), `u` words a JSON summary
+# (`pkg.diag.render.summary_line`), `f` words panic frames, `n` builds a
+# module's `name` section, and `s` names a profile's functions. An empty job
+# ends it.
 #
-# Cost: one lex of each text, one pass over the
-# files of a package, and one call per answer. Nothing stays between jobs.
+# Cost: one lex of each text, one pass over the files of a package, and one
+# call per answer. Nothing stays between jobs.
 use pkg.diag.frames.placed
 use pkg.diag.function_names.{name_profile, name_section}
 use pkg.diag.line_table.{RawFrame, defined_names, line_table}
+use pkg.diag.record.read_reports
+use pkg.diag.render.{Summary, Tests, lines, summary_line}
 use pkg.diag.settled.settled
 use pkg.host.Compiler
 use pkg.host_abi.sections.{Section, read_section}
 use pkg.modules.job.answer_modules
 use pkg.types.wire.{Reader, reader}
 
-# The bytes `m`, `r`, `p`, `f`, `n`, `s`.
+# The bytes `m`, `r`, `p`, `l`, `u`, `f`, `n`, `s`.
 let MODULES: u8 = 0x6D
 let REPORTS: u8 = 0x72
 let PLACES: u8 = 0x70
+let LINES: u8 = 0x6C
+let SUMMARY: u8 = 0x75
 let FRAMES: u8 = 0x66
 let NAMES: u8 = 0x6E
 let PROFILE: u8 = 0x73
@@ -40,6 +47,8 @@ pub fn main() -> void $ Compiler:
                 answer_modules(job, fn(request): asked(compiler, &request.to_utf8()))
             .Some(what) if what == REPORTS => settled(job, ask)
             .Some(what) if what == PLACES => placed(job, ask)
+            .Some(what) if what == LINES => lines_job(job)
+            .Some(what) if what == SUMMARY => summary_job(job)
             .Some(what) if what == FRAMES => frames_job(job)
             .Some(what) if what == NAMES => names_job(job)
             .Some(what) if what == PROFILE => profile_job(job)
@@ -58,6 +67,24 @@ fn sections(r: &mut Reader) -> List[Section]:
 fn whole(r: &Reader) -> void:
     if !r.ok() || !r.at_end():
         panic("a malformed diagnostics job")
+
+fn lines_job(job: List[u8]) -> List[u8]:
+    let mut r = reader(job)
+    json := r.u8() != 0
+    reports := read_reports(&mut r)
+    whole(&r)
+    lines(&reports, json).to_utf8()
+
+fn summary_job(job: List[u8]) -> List[u8]:
+    let mut r = reader(job)
+    errors := r.u64()
+    warnings := r.u64()
+    passed := r.u64()
+    failed := r.u64()
+    counts := Tests { passed, failed, ignored: r.u64() }
+    summary := Summary { errors, warnings, counts: .Some(counts), status: r.u8() }
+    whole(&r)
+    summary_line(&summary).to_utf8()
 
 fn frames_job(job: List[u8]) -> List[u8]:
     let mut r = reader(job)
@@ -93,6 +120,7 @@ fn profile_job(job: List[u8]) -> List[u8]:
     name_profile(told, &defined_names(&secs).unwrap_or({})).to_utf8()
 
 tests:
+    use pkg.diag.record.{Report, write_reports}
     use pkg.host_abi.sections.{CUSTOM, FUNCTIONS}
     use pkg.types.wire.{Writer, writer}
 
@@ -152,3 +180,21 @@ tests:
         w.u32(1)
         w.str("a.f")
         assert_equal(names_job(w.bytes), name_section(&[(FUNCTIONS, [2, 0, 0])], &[(1, "a.f")]).unwrap())
+
+    it("words reports as text or JSON"):
+        reports := [Report { code: .Some("unknown-name"), message: "not found" }]
+        for json in [false, true]:
+            let mut w = writer()
+            w.u8(if json: 1 else: 0)
+            write_reports(&mut w, &reports)
+            assert_equal(string::from_utf8_lossy(lines_job(w.bytes)), lines(&reports, json))
+
+    it("words a command summary"):
+        let mut w = writer()
+        for n in [1u64, 2, 3, 4, 5]:
+            w.u64(n)
+        w.u8(101)
+        assert_equal(
+            string::from_utf8_lossy(summary_job(w.bytes)),
+            "{\"kind\":\"summary\",\"errors\":1,\"warnings\":2,\"passed\":3,\"failed\":4,\"ignored\":5,\"status\":101}\n",
+        )

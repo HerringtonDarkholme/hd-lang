@@ -303,10 +303,6 @@ mod tests {
         let dir = hd_testkit::Scratch::new(&root.to_string_lossy(), "hd-launcher-native");
         for (file, text) in [
             (
-                "hd.toml",
-                include_str!("../../tests/command/programs/launcher/hd.toml"),
-            ),
-            (
                 "src/main.hd",
                 include_str!("../../tests/command/programs/launcher/locks.hd"),
             ),
@@ -320,7 +316,33 @@ mod tests {
             std::fs::create_dir_all(path.parent().expect("a folder")).expect("folder");
             std::fs::write(path, text).expect("write");
         }
-        let program = crate::disk::load_package(&dir)?;
+        let mut program = crate::disk::test_package(
+            &dir,
+            "locks",
+            &["src/host.hd".to_owned(), "src/main.hd".to_owned()],
+        )?;
+        let provider = |trait_path: &str, line| hd_project::HostProvider {
+            trait_path: trait_path.to_owned(),
+            path: Some("provider.mjs".to_owned()),
+            c: None,
+            malformed: None,
+            line,
+        };
+        program.host_packages[0].declarations = Some(hd_project::HostDeclarations {
+            line: 4,
+            providers: Some(vec![
+                provider("host.Compiler", 5),
+                provider("host.Launcher", 6),
+                provider("host.Page", 7),
+            ]),
+        });
+        program.grants = Some([
+            ["Args", "Clock", "Console", "pkg.host.Launcher"]
+                .into_iter()
+                .map(str::to_owned)
+                .collect(),
+            Vec::new(),
+        ]);
         let engine = crate::engine::EngineKind::Wasmtime;
         let release = hd_driver::BuildProfile::Release;
         let settings = (release, crate::Pipeline::of(engine, true));

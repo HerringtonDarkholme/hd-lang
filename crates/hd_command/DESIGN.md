@@ -162,12 +162,15 @@ A module costs its text and its own items, and one lookup per name it asks
 about; the unit's derives are indexed once per unit. The modules are linted
 in parallel, as they are checked.
 
-**Reporting** (`selfhost/src/command/report.hd`). Commands format diagnostics
-and JSON summaries directly in `hd` (`selfhost/src/diag/render.hd`). After
-`hd` hands off a user program to the engine (`asked/run.rs`), `EndReport`
-writes any final error or JSON summary directly with no stage call; cold-path
-binary-section naming (`frame_lines`, `name_functions`, `name_profile`) runs
-on the shared `lex` stage (`selfhost/src/bin/lex_stage.hd`).
+**Reporting** (`selfhost/src/command/report.hd`, `selfhost.rs`). Commands
+format diagnostics and JSON summaries directly in `hd`
+(`selfhost/src/diag/render.hd`). After `hd` hands off a user program to the
+engine (`asked/run.rs`), `Reporter` formats any final error or `--format json`
+summary through the shared `lex` stage (`selfhost/src/bin/lex_stage.hd`, which
+also serves `frame_lines`, `name_functions`, and `name_profile`), so a normal
+text run with no error never starts it, and every diagnostic and summary shares
+one wording. When the stage cannot run, the messages go to standard error
+without their places, and then why.
 
 **Where the programs' images are** (`selfhost.rs`). `hd` keeps the image of
 each hd program it runs in `selfhost/` of the cache directory, one file per

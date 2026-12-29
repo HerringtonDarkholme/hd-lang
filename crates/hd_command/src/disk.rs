@@ -1,6 +1,6 @@
-//! Disk `SourceSet` and loaded packages as `hd_driver` takes them.
-//! `selfhost/src/deps/program.hd` loads packages and sends them over the binary
-//! wire (`selfhost/src/command/compile.hd:put_loaded`).
+//! The disk `SourceSet`, and a command's packages as the driver takes them.
+//! The program `hd` finds and lists them (`selfhost/src/deps/program.hd`) and
+//! sends them over the binary wire (`selfhost/src/command/compile.hd`).
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -14,30 +14,48 @@ use hd_project::{
 
 use crate::asked::{flag, strings, text_owned};
 
+/// This toolchain's version, which a manifest's `[package] hd` minimum is
+/// compared with (`module.toolchain.graph-minimum`).
 pub(crate) const TOOLCHAIN: &str = env!("CARGO_PKG_VERSION");
 
-/// The `.hd` files under a root, read on demand. A custom `[source] root` is
-/// listed under `src/` and mapped back to disk by `display` / `disk_path`.
+/// The `.hd` files under a root, read on demand. Discovery knows the
+/// source root as `src`; a package whose `[source] root` names another
+/// directory (`module.manifest.source-root`) has its files listed under
+/// `src/`, and `display` and `disk_path` name them as they are on disk.
 #[derive(Clone, Default)]
 pub struct DiskSources {
     root: PathBuf,
     files: Vec<SourceEntry>,
+    /// The source root on disk, when it is not `src`.
     src: Option<String>,
+    /// Files no disk holds, such as the program of a doc test, by path.
     synthetic: Vec<(String, Arc<[u8]>)>,
+    /// The set's name across runs (`SourceSet::identity`): a hash of the
+    /// package directory's real path, of a single file's, or standard
+    /// input's one name; `None` for a REPL session or a broken manifest.
     identity: Option<Hash128>,
+    /// Whether `retain` left files out (`SourceSet::partial`).
     partial: bool,
+    /// By path, what the program `hd` found in each file that a disk holds.
     held: Arc<HashMap<String, Hash128>>,
+    /// The bytes read so far, by path.
     read: Arc<std::sync::Mutex<HashMap<String, Arc<[u8]>>>>,
+    /// The first file that held something else when it was read here.
     changed: Arc<OnceLock<String>>,
 }
 
 impl DiskSources {
+    /// Keeps the files whose package-relative path `keep` accepts.
     pub fn retain(&mut self, keep: impl Fn(&str) -> bool) {
         let before = self.files.len();
         self.files.retain(|e| keep(&e.path));
         self.partial |= self.files.len() < before;
     }
 
+    /// A joined test program normally keeps the entire sorted listing.
+    /// Borrow it in that case. For a subset or a file's traversal order,
+    /// keep the listing order and the same partial flag as `retain`.
+    /// Cost: linear in the listed and selected paths.
     pub(crate) fn for_test(&self, paths: &[String]) -> std::borrow::Cow<'_, Self> {
         if paths.iter().eq(self.files.iter().map(|e| &e.path)) {
             return std::borrow::Cow::Borrowed(self);
@@ -48,6 +66,8 @@ impl DiskSources {
         std::borrow::Cow::Owned(sources)
     }
 
+    /// Adds a file no disk holds, listed at `path` (a doc test's program,
+    /// `docs/compiler/tir.md` §4.13.9).
     pub fn add_synthetic(&mut self, path: &str, text: impl AsRef<[u8]>) {
         let text = text.as_ref();
         self.files.push(SourceEntry {
@@ -58,6 +78,9 @@ impl DiskSources {
         self.synthetic.push((path.to_owned(), Arc::from(text)));
     }
 
+    /// Reads the listed file at `path` as `text` instead of from disk, as
+    /// `hd check --fix` checks an edit before it writes it
+    /// (`cli.check.fix.safe`).
     pub fn set_text(&mut self, path: &str, text: &str) {
         if let Some(e) = self.files.iter_mut().find(|e| e.path == path) {
             e.stamp = content_stamp(text.as_bytes());
@@ -67,11 +90,14 @@ impl DiskSources {
             .push((path.to_owned(), Arc::from(text.as_bytes())));
     }
 
+    /// Removes a file that `add_synthetic` added, such as a REPL input
+    /// that did not join its session.
     pub fn remove_synthetic(&mut self, path: &str) {
         self.files.retain(|e| e.path != path);
         self.synthetic.retain(|(p, _)| p != path);
     }
 
+    /// A listed path as it is on disk, relative to the package directory.
     pub fn display(&self, path: &str) -> String {
         match (&self.src, path.strip_prefix("src/")) {
             (Some(dir), Some(rest)) => format!("{dir}/{rest}"),
@@ -79,10 +105,8 @@ impl DiskSources {
         }
     }
 
-    pub fn disk_path(&self, path: &str) -> PathBuf {
-        self.root.join(self.display(path))
-    }
-
+    /// The files of a package under `directory`, which hold what has the
+    /// hashes `held`.
     fn of(directory: &str, src: &str, paths: &[String], held: Option<&[Hash128]>) -> DiskSources {
         let mut identity = StableHasher::new("disk-sources");
         identity.str(directory);
@@ -93,24 +117,24 @@ impl DiskSources {
             identity: Some(identity.finish()),
             ..DiskSources::default()
         };
-        sources.files = paths
-            .iter()
-            .enumerate()
+        sources.files = (0..)
+            .zip(paths)
             .map(|(i, path)| SourceEntry {
                 path: path.clone(),
-                stamp: held
-                    .and_then(|h| h.get(i).copied())
-                    .unwrap_or_else(|| content_stamp(&sources.read(path).unwrap_or_default())),
+                stamp: match held {
+                    Some(held) => held.get(i).copied().unwrap_or_default(),
+                    None => content_stamp(&sources.read(path).unwrap_or_default()),
+                },
             })
             .collect();
-        sources.held = Arc::new(
-            sources
-                .files
-                .iter()
-                .map(|e| (e.path.clone(), e.stamp))
-                .collect(),
-        );
+        let held = sources.files.iter().map(|e| (e.path.clone(), e.stamp));
+        sources.held = Arc::new(held.collect());
         sources
+    }
+
+    /// Where a listed path is on disk.
+    pub fn disk_path(&self, path: &str) -> PathBuf {
+        self.root.join(self.display(path))
     }
 }
 
@@ -127,11 +151,7 @@ impl SourceSet for DiskSources {
             return Some(bytes);
         }
         let bytes: Arc<[u8]> = Arc::from(read_regular(&self.disk_path(path))?);
-        if self
-            .held
-            .get(path)
-            .is_some_and(|h| *h != content_stamp(&bytes))
-        {
+        if (self.held.get(path)).is_some_and(|held| *held != content_stamp(&bytes)) {
             let _ = self.changed.set(self.display(path));
         }
         if let Ok(mut m) = self.read.lock() {
@@ -139,6 +159,8 @@ impl SourceSet for DiskSources {
         }
         Some(bytes)
     }
+    /// The bytes kept of a file that is UTF-8 are its text's from here on, so
+    /// the process holds each file once.
     fn text(&self, path: &str) -> Option<Arc<str>> {
         let bytes = self.read(path)?;
         let text: Arc<str> = Arc::from(String::from_utf8_lossy(&bytes));
@@ -171,42 +193,64 @@ impl SourceSet for DiskSources {
     }
 }
 
+/// The bytes of `path` if it is a regular file (after links), else `None`
+/// without opening it.
 pub(crate) fn read_regular(path: &Path) -> Option<Vec<u8>> {
-    std::fs::metadata(path)
-        .is_ok_and(|m| m.is_file())
-        .then(|| std::fs::read(path).ok())
-        .flatten()
+    if !std::fs::metadata(path).is_ok_and(|m| m.is_file()) {
+        return None;
+    }
+    std::fs::read(path).ok()
 }
 
+/// A package's requirements: each dependency key, as `hd.toml` spells it,
+/// and its package index, 0 for the root and `i + 1` for `Program::deps[i]`.
 pub type Requires = Vec<(String, u16)>;
 
 #[derive(Clone)]
 pub struct Program {
     pub std: &'static hd_driver::StandardLibrary,
     pub host_packages: Vec<hd_driver::HostPackage>,
+    /// Whether its build gives the C tables of the root's C-bound host
+    /// traits (`Output::c_tables`), for the header `hd build` writes
+    /// (`cli.host.c.header`).
     pub c_tables: bool,
     pub sources: DiskSources,
     pub package: String,
+    /// The entry module below the package, as `main`.
     pub entry: String,
+    /// The root's requirements, as `Packages::requires` indexes them.
     pub requires: Requires,
+    /// The root's dev requirements, in the same form.
     pub dev_requires: Requires,
+    /// The packages its path requirements reach.
     pub deps: Vec<DiskPackage>,
+    /// Whether it is a single-file program, alone without an `hd.toml`
+    /// (`trait.typeid.name.single-file`).
     pub single_file: bool,
+    /// The keys of its manifest's `[capabilities]` and `[dev-capabilities]`;
+    /// none for a program that no manifest is about.
     pub grants: Option<[Vec<String>; 2]>,
+    /// The modules of its executables.
     pub entries: Vec<String>,
+    /// The Wasm target of its builds.
     pub target: hd_driver::WasmTarget,
 }
 
+/// A package that a path requirement reaches.
 #[derive(Clone)]
 pub struct DiskPackage {
     pub name: String,
+    /// Its identity (`module.dep.identity`).
     pub identity: String,
     pub sources: DiskSources,
     pub requires: Requires,
+    /// Selected for a version requirement, rather than a local path.
     pub fetched: bool,
 }
 
 impl Program {
+    /// A program of `std` with every other field empty: callers set what
+    /// differs and take the rest with `..Program::base(std)`.
     fn base(std: &'static hd_driver::StandardLibrary) -> Program {
         Program {
             std,
@@ -225,6 +269,7 @@ impl Program {
         }
     }
 
+    /// The program whose entry module is the package's file `file`.
     #[must_use]
     pub fn with_entry(self, file: &str) -> Program {
         Program {
@@ -233,17 +278,19 @@ impl Program {
         }
     }
 
+    /// Whether a file of it held something else than when it was loaded.
     pub(crate) fn changed(&self) -> bool {
-        std::iter::once(&self.sources)
-            .chain(self.deps.iter().map(|d| &d.sources))
-            .any(SourceSet::has_read_errors)
+        let sources = std::iter::once(&self.sources).chain(self.deps.iter().map(|d| &d.sources));
+        sources.into_iter().any(SourceSet::has_read_errors)
     }
 
+    /// Narrows the sources to one program's (`hd_project::in_program`).
     pub fn only_program(&mut self, entry_file: &str) {
         self.sources
             .retain(|path| hd_project::in_program(entry_file, path));
     }
 
+    /// The packages around the root, as the driver takes them.
     pub fn packages(&self) -> Packages<'_> {
         Packages {
             host_packages: self.host_packages.clone(),
@@ -251,7 +298,9 @@ impl Program {
                 .chain(self.deps.iter().map(|d| &d.sources as &dyn SourceSet))
                 .collect(),
             grants: self.grants.clone(),
+            // Only `hd build` of a package with a C provider asks for them.
             c_tables: self.c_tables,
+            // `HD_WAT` names every function of the module's text.
             instruction_origins: crate::asked::build::writes_text(),
             cache_verification: CacheVerification::Always,
             verify_tir: std::env::var_os("HD_VERIFY").is_some(),
@@ -287,8 +336,10 @@ fn read_requires(r: &mut Reader<'_>) -> Requires {
         .collect()
 }
 
-/// Decodes binary `Loaded` (with optional inline content hashes) directly into
-/// `Program`s in one pass.
+/// The programs of what the program `hd` loaded over the binary wire
+/// (`selfhost/src/command/compile.hd:put_loaded`), with optional inline file
+/// content hashes (`selfhost/src/command/contents.hd`). Without hashes each
+/// file is read now.
 pub(crate) fn read_programs(r: &mut Reader<'_>) -> Result<Vec<Result<Program, String>>, String> {
     let _span = hd_base::trace::span("phase", || "load package".to_owned());
     let raw_files: Vec<_> = (0..r.count())
@@ -307,16 +358,16 @@ pub(crate) fn read_programs(r: &mut Reader<'_>) -> Result<Vec<Result<Program, St
             .collect()
     });
     let std = crate::stdlib::library()?;
-    let files: Vec<(String, DiskSources)> = raw_files
-        .iter()
-        .enumerate()
+    let files: Vec<(String, DiskSources)> = (0..)
+        .zip(&raw_files)
         .map(|(i, (dir, name, src, paths))| {
             let held = hashes.as_ref().and_then(|c| c.get(i)).map(Vec::as_slice);
             (name.clone(), DiskSources::of(dir, src, paths, held))
         })
         .collect();
-    let mut programs = Vec::with_capacity(r.count());
-    for _ in 0..programs.capacity() {
+    let count = r.count();
+    let mut programs = Vec::with_capacity(count);
+    for _ in 0..count {
         if r.u8() != 0 {
             programs.push(Err(r.str().to_owned()));
             continue;
@@ -335,6 +386,8 @@ pub(crate) fn read_programs(r: &mut Reader<'_>) -> Result<Vec<Result<Program, St
                     .get(di)
                     .cloned()
                     .ok_or_else(|| format!("malformed dep index {di}"))?;
+                // A dependency is used through its library alone, so its
+                // listing leaves out its tests and tasks (`cli.task.no-path`).
                 sources.partial = true;
                 Ok(DiskPackage {
                     name,
@@ -396,7 +449,10 @@ pub(crate) fn read_programs(r: &mut Reader<'_>) -> Result<Vec<Result<Program, St
     Ok(programs)
 }
 
-/// A single-file program (on disk when `target` is `Some`, or stdin when `None`).
+/// A single-file program that holds `bytes`: FILE on disk (`cli.file.run`)
+/// when `target` is `Some`, or standard input (`cli.stdin.program`) as a
+/// synthetic `main.hd` when `None`. Only that file is a source, and it may use
+/// only std (`module.single-file.definition`).
 pub(crate) fn load_single(
     target: Option<&Path>,
     bytes: &[u8],
@@ -413,6 +469,9 @@ pub(crate) fn load_single(
                 .ok_or("not a file")?
                 .to_string_lossy()
                 .into_owned();
+            // The set's name across runs is the file's real path, in a domain
+            // of its own: a package whose directory holds the file is another
+            // set.
             let identity = hd_run::canonicalize(target).ok().map(|real| {
                 let mut h = StableHasher::new("disk-file");
                 h.str(&real.to_string_lossy());
@@ -423,6 +482,8 @@ pub(crate) fn load_single(
         None => (
             std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
             "main.hd".to_owned(),
+            // One name for every standard input: a new text replaces its
+            // last-run record instead of adding one.
             Some(StableHasher::new("disk-stdin").finish()),
         ),
     };
@@ -441,221 +502,80 @@ pub(crate) fn load_single(
     })
 }
 
+/// The scope of a REPL session outside any package, and at a workspace's root:
+/// no sources, so the session uses only `std` (`cli.repl.outside`,
+/// `cli.workspace.repl`). The session's inputs are added as synthetic
+/// `repl#N` files.
 pub(crate) fn no_package(cwd: &Path) -> Result<Program, String> {
     Ok(Program {
         sources: DiskSources {
             root: cwd.to_path_buf(),
             ..DiskSources::default()
         },
-        package: "repl".to_owned(),
+        package: SESSION_PACKAGE.to_owned(),
         ..Program::base(crate::stdlib::library()?)
     })
 }
 
-/// Lightweight local-package loader for Rust unit tests.
+/// The package name of a REPL session outside any package. Its inputs are
+/// files of no folder, so the name never meets a directory's.
+const SESSION_PACKAGE: &str = "repl";
+
+/// Builds a package [`Program`] directly from values for unit tests that
+/// exercise the driver/store without running the `hd` launcher.
 #[cfg(test)]
-pub(crate) fn load_package(root: &Path) -> Result<Program, String> {
-    fn walk(base: &Path, sub: &str, out: &mut Vec<String>) {
-        for e in std::fs::read_dir(base.join(sub))
-            .into_iter()
-            .flatten()
-            .flatten()
-        {
-            let rel = format!("{sub}/{}", e.file_name().to_string_lossy());
-            if e.path().is_dir() {
-                walk(base, &rel, out);
-            } else if Path::new(&rel)
-                .extension()
-                .is_some_and(|e| e.eq_ignore_ascii_case("hd"))
-            {
-                out.push(rel);
-            }
-        }
-    }
-    type Parsed = (
-        String,
-        Vec<(String, PathBuf)>,
-        Option<HostDeclarations>,
-        Vec<String>,
-    );
-    fn parse(dir: &Path) -> Result<Parsed, String> {
-        let text = std::fs::read_to_string(dir.join("hd.toml")).map_err(|e| e.to_string())?;
-        let (mut name, mut sec, mut deps, mut caps) = (String::new(), "", Vec::new(), Vec::new());
-        let mut host: Option<(u32, Vec<HostProvider>)> = None;
-        for (i, raw) in text.lines().enumerate() {
-            let (line, n) = (raw.trim(), u32::try_from(i + 1).unwrap_or(u32::MAX));
-            if let Some(s) = line.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
-                sec = s.trim();
-                if sec == "host" {
-                    host = Some((n, Vec::new()));
-                }
-            } else if let Some((k, v)) = line.split_once('=').filter(|_| !line.starts_with('#')) {
-                let (k, v) = (k.trim().trim_matches('"'), v.trim());
-                match sec {
-                    "package" if k == "name" => name = v.trim_matches('"').to_owned(),
-                    "dependencies" => {
-                        if let Some(p) = v.split("path").nth(1).and_then(|s| s.split('"').nth(1)) {
-                            deps.push((k.to_owned(), dir.join(p)));
-                        }
-                    }
-                    "host" => {
-                        if let Some((_, list)) = &mut host {
-                            list.push(HostProvider {
-                                trait_path: k.to_owned(),
-                                path: Some(v.trim_matches('"').to_owned()),
-                                c: None,
-                                malformed: None,
-                                line: n,
-                            });
-                        }
-                    }
-                    "capabilities" => caps.push(k.to_owned()),
-                    _ => {}
-                }
-            }
-        }
-        Ok((
-            name,
-            deps,
-            host.map(|(line, p)| HostDeclarations {
-                providers: Some(p),
-                line,
-            }),
-            caps,
-        ))
-    }
-    let std = crate::stdlib::library()?;
-    let (package, dep_specs, root_host, caps) = parse(root)?;
-    let mut files = Vec::new();
-    for sub in ["src", "tests", "tasks"] {
-        walk(root, sub, &mut files);
-    }
-    files.sort_stable();
-    let sources = DiskSources::of(&root.to_string_lossy(), "src", &files, None);
-    let (mut requires, mut deps) = (Vec::new(), Vec::new());
-    let mut host_packages = vec![hd_driver::HostPackage {
-        package: 0,
-        identity: ".".to_owned(),
-        versioned_source: None,
-        declarations: root_host,
-        manifest: "hd.toml".to_owned(),
-    }];
-    for (i, (key, dir)) in dep_specs.into_iter().enumerate() {
-        let idx = u16::try_from(i + 1).unwrap_or(u16::MAX);
-        let (dep_name, _, dep_host, _) = parse(&dir)?;
-        let mut dep_files = Vec::new();
-        walk(&dir, "src", &mut dep_files);
-        dep_files.sort_stable();
-        let mut dep_sources = DiskSources::of(&dir.to_string_lossy(), "src", &dep_files, None);
-        dep_sources.partial = true;
-        let rel = format!(
-            "../{}",
-            dir.file_name().unwrap_or_default().to_string_lossy()
-        );
-        requires.push((key, idx));
-        deps.push(DiskPackage {
-            name: dep_name,
-            identity: rel.clone(),
-            sources: dep_sources,
-            requires: Vec::new(),
-            fetched: false,
-        });
-        host_packages.push(hd_driver::HostPackage {
-            package: idx,
-            identity: rel.clone(),
-            versioned_source: None,
-            declarations: dep_host,
-            manifest: format!("{rel}/hd.toml"),
-        });
-    }
+pub(crate) fn test_package(root: &Path, name: &str, files: &[String]) -> Result<Program, String> {
+    let mut sorted = files.to_vec();
+    sorted.sort_stable();
     Ok(Program {
-        package,
-        sources,
-        host_packages,
+        package: name.to_owned(),
+        sources: DiskSources::of(&root.to_string_lossy(), "src", &sorted, None),
+        host_packages: vec![hd_driver::HostPackage {
+            package: 0,
+            identity: ".".to_owned(),
+            versioned_source: None,
+            declarations: None,
+            manifest: "hd.toml".to_owned(),
+        }],
         entry: "main".to_owned(),
-        requires,
-        deps,
-        grants: Some([caps, Vec::new()]),
-        ..Program::base(std)
+        grants: Some([Vec::new(), Vec::new()]),
+        ..Program::base(crate::stdlib::library()?)
     })
 }
 
+/// Builds a local dependency [`DiskPackage`] directly from values for unit
+/// tests.
 #[cfg(all(test, unix))]
-pub(crate) fn load_file(target: &Path) -> Result<Program, String> {
-    load_single(
-        Some(target),
-        &std::fs::read(target).map_err(|e| e.to_string())?,
-        "alone",
-    )
-}
-
-#[cfg(test)]
-mod host_declaration_tests {
-    use super::*;
-
-    #[test]
-    fn same_named_packages_keep_separate_host_declarations_without_overriding_grants() {
-        let root =
-            hd_testkit::Scratch::new(&std::env::temp_dir().to_string_lossy(), "hd-host-metadata");
-        for name in ["app", "left", "right"] {
-            std::fs::create_dir_all(root.join(name).join("src")).unwrap();
-        }
-        let app = root.join("app");
-        std::fs::write(
-            app.join("hd.toml"),
-            "[package]\nname = \"app\"\n[dependencies]\nleft = { path = \"../left\" }\nright = { path = \"../right\" }\n[capabilities]\nProcess = false\n",
-        ).unwrap();
-        std::fs::write(
-            app.join("src/main.hd"),
-            include_str!("tests/programs/disk/same_named_packages_keep_separate_host_declarations_without_overriding_grants.hd"),
-        )
-        .unwrap();
-        for name in ["left", "right"] {
-            std::fs::write(root.join(name).join("hd.toml"),
-                "[package]\nname = \"same-sdk\"\n[host]\nServer = \"provider.mjs\"\n[capabilities]\nProcess = true\n").unwrap();
-            std::fs::write(
-                root.join(name).join("src/lib.hd"),
-                include_str!("tests/programs/disk/same_named_packages_keep_separate_host_declarations_without_overriding_grants_2.hd"),
-            )
-            .unwrap();
-        }
-        let program = load_package(&app).unwrap();
-        assert_eq!(
-            program.grants,
-            Some([vec!["Process".to_owned()], Vec::new()]),
-            "a dependency's grants are not the root's"
-        );
-        let hosts = program.packages().host_packages;
-        assert_eq!(hosts.len(), 3);
-        assert!(hosts[0].declarations.is_none());
-        assert_eq!(hosts[0].identity, ".");
-        assert_ne!(hosts[1].identity, hosts[2].identity);
-        for (i, name) in [(1, "left"), (2, "right")] {
-            assert_eq!(hosts[i].package, u16::try_from(i).unwrap());
-            assert_eq!(hosts[i].identity, format!("../{name}"));
-            assert!(hosts[i].versioned_source.is_none());
-            assert!(
-                hosts[i].manifest.ends_with(&format!("{name}/hd.toml"))
-                    || hosts[i].manifest.ends_with(&format!("{name}\\hd.toml"))
-            );
-            let declarations = hosts[i].declarations.as_ref().unwrap();
-            assert_eq!(declarations.line, 3);
-            let [provider] = &declarations.providers.as_ref().unwrap()[..] else {
-                panic!("one provider");
-            };
-            assert_eq!(provider.trait_path, "Server");
-            assert_eq!(provider.line, 4);
-            assert_eq!(provider.path.as_deref(), Some("provider.mjs"));
-        }
+pub(crate) fn test_dep(root: &Path, name: &str, identity: &str, files: &[String]) -> DiskPackage {
+    let mut sorted = files.to_vec();
+    sorted.sort_stable();
+    let mut sources = DiskSources::of(&root.to_string_lossy(), "src", &sorted, None);
+    sources.partial = true;
+    DiskPackage {
+        name: name.to_owned(),
+        identity: identity.to_owned(),
+        sources,
+        requires: Vec::new(),
+        fetched: false,
     }
 }
 
+/// The file `target` alone, for unit tests.
+#[cfg(all(test, unix))]
+pub(crate) fn load_file(target: &Path) -> Result<Program, String> {
+    let bytes = std::fs::read(target).map_err(|e| e.to_string())?;
+    load_single(Some(target), &bytes, "alone")
+}
+
+// Stamps exist only on Unix; elsewhere every file is read, as before.
 #[cfg(all(test, unix))]
 mod stamp_tests {
     use super::*;
     use hd_driver::{Goal, build_packages};
     use hd_testkit::Scratch;
 
+    /// A file that holds something else than the program `hd` found stops the
+    /// run, and nothing is kept of it.
     #[test]
     fn a_file_that_changed_since_the_load_is_an_error() {
         let dir = Scratch::new(
@@ -663,10 +583,10 @@ mod stamp_tests {
             "disk-changed",
         );
         std::fs::create_dir_all(dir.join("src")).expect("src");
-        std::fs::write(dir.join("hd.toml"), "[package]\nname = \"shop\"\n").expect("toml");
         let file = dir.join("src/lib.hd");
         std::fs::write(&file, "pub fn f() -> i32: 1\n").expect("write");
-        let mut program = load_package(&dir).expect("package");
+        let mut program = test_package(&dir, "shop", &["src/lib.hd".to_owned()]).expect("package");
+        // The program `hd` hands over no bytes of a package's files.
         program.sources.read = Arc::default();
         std::fs::write(&file, "pub fn f() -> i32: 2\n").expect("write");
         assert!(!program.changed());
