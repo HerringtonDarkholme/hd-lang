@@ -270,6 +270,8 @@ pub struct Em:
     pub taken: Map[u32, *Map[u32, List[Taken]]]
     ## The enums read in place (`place.Lazy`).
     pub lazies: Dense[Lazy]
+    ## `Read [ptr %p]` instructions whose value is immediately dropped in place.
+    pub pointed_drops: Dense[u32]
     ## The function's pointer loans (`loan.hd`).
     pub borrows: Borrows
     ## The counts the function's boundary states (`own.boundary_counts`).
@@ -523,6 +525,7 @@ pub fn new_em(link: Link) -> Em:
         pre_retained: new_dense(),
         taken: {},
         lazies: new_dense(),
+        pointed_drops: new_dense(),
         borrows: Borrows::none(),
         stated: {},
         susp: Susp::none(),
@@ -783,6 +786,7 @@ impl Em:
         self.pre_retained.clear()
         self.taken = {}
         self.lazies.clear()
+        self.pointed_drops.clear()
         self.entered = []
         self.ret = []
         # What a suspended body holds in memory lies in its own frame.

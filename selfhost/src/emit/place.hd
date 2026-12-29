@@ -711,6 +711,30 @@ pub fn constants(em: &mut Em, consts: &List[(Hash128, u32, u64)]) -> Result[void
             .None => pass
     .Ok(())
 
+## Whether `Read` `i` of a raw pointer is used only by an immediately following
+## whole `Drop` in the same block, so its value can be dropped in place
+## (rustc's `drop_in_place`) without loading fields into locals and spilling
+## them back to a stack frame.
+fn immediate_drop(em: &mut Em, i: u32) -> bool:
+    if em.susp.on || !em.needs_drop(em.ty_of(i)) || em.facts.uses(&*em.b, i) != 1:
+        return false
+    blk := em.facts.blk[usize(i)]
+    if blk == NONE || em.b.b[usize(blk)] == i:
+        return false
+    members := em.b.a[usize(blk)]
+    next := usize(em.facts.pos[usize(i)]) + 1
+    if next >= em.b.record_len(members):
+        return false
+    drop := usize(em.b.record_at(members, next))
+    if em.b.tags[drop] != tag.DROP:
+        return false
+    match em.b.decode_place(em.b.a[drop]):
+        .Some(p) if p.proj.is_empty() =>
+            match p.root:
+                .Value(v) => v == i
+                _ => false
+        _ => false
+
 ## `Read` or `Store` `i` of place `[ptr %p]`, the value at the address of
 ## pointer `p`. A store writes over what lies there and drops nothing
 ## (`module.rt.ptr.write.over`).
@@ -722,6 +746,9 @@ pub fn pointed(em: &mut Em, i: u32, p: u32) -> Result[void, string]:
     em.comp(p, 0)?
     em.code.set(at)
     if !store:
+        if immediate_drop(em, i):
+            em.pointed_drops[i] = at
+            return .Ok(())
         from := Place { root: .Ptr(p), proj: [] }
         return found(em, i, &from, &.Mem(at, 0), em.ty_of(i))
     consume(em, v, i)?

@@ -1,0 +1,796 @@
+## Rule 28: scalar replacement of non-escaping local-stack frames.
+##
+## A function's frame on the local stack is reserved at entry, its address in
+## one local, the frame base, and given back at every way out (`pkg.emit.frame`).
+## When every address derived from the frame base stays within scalar loads and
+## stores of memory 0 at constant offsets inside the frame (never passed to a
+## call, stored to memory, written to a global, returned, or joined across
+## differing paths), and no read slot overlaps another access of a different
+## offset or width, each read slot becomes a Wasm local, write-only slots
+## (such as a spilled value's 8-byte header) are dropped, and the frame
+## prologue, stack check, and restores are removed.
+##
+## This is LLVM's `SROA` (`SROA.cpp`: `AllocaSlices` + `promoteAllocas`)
+## adapted to Wasm's structured control flow and linear-memory shadow stack.
+## Paired with SROA-driven speculative inlining in `pkg.link.tiny.unframe`
+## (LLVM's `CallAnalyzer::visitAlloca`), it eliminates the shadow-stack spill
+## frames of `rt:release_spilled` and small framed helpers whose only frame
+## escapes are calls to small frameless callees (`Buffer.drop`, `List.drop`,
+## `Map.drop`, `release_value`).
+##
+## Cost: O(instructions + locals + accesses * log(accesses)): one pass to locate
+## the frame, one abstract-interpretation pass over the body with strictly local
+## undo lists (no per-block cloning), one sort and sweep over frame accesses,
+## and one linear rebuild.
+use std.cmp.max
+
+use pkg.emit.op
+use pkg.emit.unit.{Func, Ins}
+use pkg.wasm_opt.facts.{Env, stack as ins_stack}
+use pkg.wasm_opt.ins.{
+    CALL,
+    COUNT,
+    GLOBAL_GET,
+    GLOBAL_SET,
+    NONE,
+    arg,
+    block_results,
+    code,
+    code_at,
+    edit,
+    get,
+    i32c,
+    ins,
+    is_void,
+    names_local,
+    new_local,
+    opens,
+    set,
+    word,
+    word2,
+    writes_local,
+}
+
+# The prologue's length: the stack check, then the reservation.
+let ENTER: usize = 14
+
+## The most instructions of a frameless callee that `pkg.link.tiny.unframe` may
+## speculatively inline to eliminate a caller's frame.
+pub let UNFRAME_CALLEE: usize = 64
+
+## The most instructions of a framed function that `pkg.link.tiny.unframe`
+## considers for speculative callee inlining.
+pub let UNFRAME_CALLER: usize = 128
+
+## The most instructions a speculative trial may reach before giving up.
+pub let UNFRAME_EXPANDED: usize = 256
+
+# Abstract value kinds for forward frame-pointer tracking.
+let V_UNKNOWN: u8 = 0
+let V_CONST: u8 = 1
+let V_PTR: u8 = 2
+let V_POISON: u8 = 3
+
+@derive(Clone, Eq)
+struct Val:
+    kind: u8
+    val: u64
+
+fn unknown() -> Val:
+    Val { kind: V_UNKNOWN, val: 0 }
+
+fn konst(v: u64) -> Val:
+    Val { kind: V_CONST, val: v }
+
+fn ptr(off: u64) -> Val:
+    Val { kind: V_PTR, val: off }
+
+fn poison() -> Val:
+    Val { kind: V_POISON, val: 0 }
+
+fn is_bad(v: Val) -> bool:
+    v.kind == V_PTR || v.kind == V_POISON
+
+struct Frame:
+    base: u32
+    size: u64
+    wide: bool
+    enter: usize
+    restores: List[bool]
+
+fn on_global(b: &List[Ins], at: usize, c: u8, global: u32) -> bool:
+    code_at(b, at) == c && arg(&b[at]) == global
+
+# Whether `b[enter..enter + ENTER]` matches the standard frame prologue for
+# stack global `top`, with `limit` optional (`NONE` accepts any global).
+fn prologue_at(b: &List[Ins], enter: usize, wide: bool, top: u32, limit: u32) -> u64?:
+    constant := if wide: op.I64_CONST else: op.I32_CONST
+    minus := if wide: op.I64_SUB else: op.I32_SUB
+    lt_u := if wide: op.I64_LT_U else: op.I32_LT_U
+    if enter + ENTER > b.len():
+        return .None
+    if (
+        !on_global(b, enter, GLOBAL_GET, top)
+        || code(&b[enter + 1]) != GLOBAL_GET
+        || (limit != NONE && arg(&b[enter + 1]) != limit)
+        || code(&b[enter + 2]) != minus
+        || code(&b[enter + 3]) != constant
+        || code(&b[enter + 4]) != lt_u
+        || code(&b[enter + 5]) != op.IF
+        || !is_void(&b[enter + 5])
+        || code(&b[enter + 6]) != CALL
+        || code(&b[enter + 7]) != op.UNREACHABLE
+        || code(&b[enter + 8]) != op.END
+        || !on_global(b, enter + 9, GLOBAL_GET, top)
+        || code(&b[enter + 10]) != constant
+        || code(&b[enter + 11]) != minus
+        || code(&b[enter + 12]) != op.LOCAL_TEE
+        || !on_global(b, enter + 13, GLOBAL_SET, top)
+    ):
+        return .None
+    size := word(&b[enter + 3])
+    if size == 0 || size >= 0x8000_0000 || word(&b[enter + 10]) != size:
+        return .None
+    .Some(size)
+
+## Whether `b` contains a standard local-stack frame prologue at top level.
+pub fn has_prologue(b: &List[Ins], wide: bool) -> bool:
+    let depth: usize = 0
+    for k in 0..b.len():
+        c := code(&b[k])
+        if opens(c):
+            depth += 1
+        else if c == op.END:
+            depth = depth.saturating_sub(1)
+        else if c == op.LOCAL_TEE && depth == 0 && code_at(b, k + 1) == GLOBAL_SET:
+            if k + 2 >= ENTER:
+                top := arg(&b[k + 1])
+                if prologue_at(b, k + 2 - ENTER, wide, top, NONE).is_some():
+                    return true
+    false
+
+## Whether `f` is a small framed function eligible for speculative unframing.
+pub fn is_caller(f: &Func) -> bool:
+    (
+        f.raw.is_none()
+        && f.packed.is_none()
+        && f.body.len() <= UNFRAME_CALLER
+        && has_prologue(&f.body, f.memory64)
+    )
+
+fn closed(body: &List[Ins]) -> usize:
+    let n = body.len()
+    while n > 0 && code(&body[n - 1]) == op.RETURN:
+        n -= 1
+    n
+
+## Whether `f` is a small frameless callee that may receive a frame address and
+## be speculatively inlined by `pkg.link.tiny.unframe`.
+pub fn is_callee(f: &Func) -> bool:
+    if f.raw.is_none() && f.packed.is_none() && !f.params.is_empty():
+        let ptr_class: u8 = if f.memory64: 1 else: 0
+        if !f.params.any(fn(v): *v == ptr_class):
+            return false
+        n := closed(&f.body)
+        if n > UNFRAME_CALLEE:
+            return false
+        if n > 0 && code(&f.body[n - 1]) == op.UNREACHABLE:
+            return false
+        if has_prologue(&f.body, f.memory64):
+            return false
+        for i in f.body.iter().take(n):
+            c := code(i)
+            if c == op.BR_TABLE || c == COUNT:
+                return false
+        return true
+    false
+
+# Locates `f`'s standard frame when nothing else writes `base` or touches `stack`.
+# Unlike `shrink_wrap`, `base` may alias an unused parameter (coalesced by `coalesce`)
+# as long as nothing before `enter` reads or writes it.
+fn find_frame(f: &Func, env: &Env) -> Frame?:
+    if env.stack == NONE || env.limit == NONE:
+        return .None
+    b := &f.body
+    top := env.stack
+    wide := f.memory64
+    constant := if wide: op.I64_CONST else: op.I32_CONST
+    plus := if wide: op.I64_ADD else: op.I32_ADD
+    let depth: usize = 0
+    let found: usize? = .None
+    for k in 0..b.len():
+        c := code(&b[k])
+        if opens(c):
+            depth += 1
+        else if c == op.END:
+            depth = depth.saturating_sub(1)
+        else if c == op.LOCAL_TEE && depth == 0 && on_global(b, k + 1, GLOBAL_SET, top):
+            found = .Some(k)
+            break
+    k := found?
+    if k + 2 < ENTER:
+        return .None
+    enter := k + 2 - ENTER
+    size := prologue_at(b, enter, wide, top, env.limit)?
+    base := arg(&b[k])
+    for j in 0..enter:
+        if names_local(code(&b[j])) && arg(&b[j]) == base:
+            return .None
+    let mut restores: List[bool] = List::filled(b.len(), false)
+    let at = enter + ENTER
+    while at < b.len():
+        c := code(&b[at])
+        if c == op.LOCAL_GET && arg(&b[at]) == base:
+            gives_back := (
+                code_at(b, at + 1) == constant
+                && word(&b[at + 1]) == size
+                && code_at(b, at + 2) == plus
+                && on_global(b, at + 3, GLOBAL_SET, top)
+            )
+            if gives_back:
+                restores[at] = true
+                at += 4
+                continue
+        else if writes_local(c) && arg(&b[at]) == base:
+            return .None
+        else if (c == GLOBAL_GET || c == GLOBAL_SET) && arg(&b[at]) == top:
+            return .None
+        at += 1
+    .Some(Frame { base, size, wide, enter, restores })
+
+# Scalar memory-0 load metadata: `(width, value_class, sign_extend)`.
+fn load_info(i: &Ins) -> (u64, u8, bool)?:
+    match i:
+        .Op(o) if o.b >> 32 == 0 =>
+            if o.code == op.I32_LOAD:
+                .Some((4, 0, false))
+            else if o.code == op.I32_LOAD8_U:
+                .Some((1, 0, false))
+            else if o.code == op.I32_LOAD8_S:
+                .Some((1, 0, true))
+            else if o.code == op.I32_LOAD16_U:
+                .Some((2, 0, false))
+            else if o.code == op.I32_LOAD16_S:
+                .Some((2, 0, true))
+            else if o.code == op.I64_LOAD:
+                .Some((8, 1, false))
+            else if o.code == op.F32_LOAD:
+                .Some((4, 2, false))
+            else if o.code == op.F64_LOAD:
+                .Some((8, 3, false))
+            else:
+                .None
+        _ => .None
+
+# Scalar memory-0 store metadata: `(width, value_class)`.
+fn store_info(i: &Ins) -> (u64, u8)?:
+    match i:
+        .Op(o) if o.b >> 32 == 0 =>
+            if o.code == op.I32_STORE:
+                .Some((4, 0))
+            else if o.code == op.I32_STORE8:
+                .Some((1, 0))
+            else if o.code == op.I32_STORE16:
+                .Some((2, 0))
+            else if o.code == op.I64_STORE:
+                .Some((8, 1))
+            else if o.code == op.F32_STORE:
+                .Some((4, 2))
+            else if o.code == op.F64_STORE:
+                .Some((8, 3))
+            else:
+                .None
+        _ => .None
+
+struct Access:
+    at: usize
+    off: u64
+    width: u64
+    class: u8
+    load: bool
+    signed: bool
+
+struct Open:
+    kind: u8
+    height: usize
+    results: usize
+    born: List[u32] = []
+    unpoisoned: List[u32] = []
+    dead_before: bool = false
+
+struct Analysis:
+    accesses: List[Access]
+    calls: List[usize]
+
+fn pop_val(stack: &mut List[Val], floor: usize) -> Val:
+    if stack.len() > floor: stack.pop().unwrap_or(unknown()) else: unknown()
+
+fn flush_multi(vals: &mut List[Val], multi_ptrs: &mut List[u32]) -> void:
+    for l in &*multi_ptrs:
+        if vals[*l].kind == V_PTR:
+            vals[*l] = poison()
+    multi_ptrs.clear()
+
+fn close_arm(vals: &mut List[Val], open: &mut Open) -> void:
+    for l in &open.born:
+        if vals[*l].kind == V_PTR:
+            vals[*l] = poison()
+    open.born.clear()
+    for l in &open.unpoisoned:
+        vals[*l] = poison()
+    open.unpoisoned.clear()
+
+# How many stack values a branch to `depth` carries.
+fn branch_arity(open: &List[Open], depth: u32) -> usize?:
+    d := usize(depth)
+    if d >= open.len():
+        return .None
+    target := &open[open.len() - 1 - d]
+    .Some(if target.kind == op.LOOP: 0 else: target.results)
+
+# Verifies that the top `count` stack items contain no frame pointer or poison.
+fn check_top(stack: &List[Val], floor: usize, count: usize) -> bool:
+    for k in 0..count:
+        if stack.len() <= floor + k:
+            break
+        if is_bad(stack[stack.len() - 1 - k]):
+            return false
+    true
+
+# Forward O(instructions + locals) analysis of `frame`'s uses.
+# When `collect_calls` is true, direct `.Call` sites receiving a `Ptr` are
+# recorded in `Analysis.calls` instead of rejecting immediately.
+fn analyze(f: &Func, env: &Env, frame: &Frame, collect_calls: bool) -> Analysis?:
+    b := &f.body
+    n := b.len()
+    n_locals := f.params.len() + f.locals.len()
+    let mut writes: List[u32] = List::filled(n_locals, 0)
+    for i in b:
+        if writes_local(code(i)):
+            writes[arg(i)] += 1
+    let mut vals: List[Val] = List::filled(n_locals, unknown())
+    vals[frame.base] = ptr(0)
+    let mut read_seen: List[bool] = List::filled(n_locals, false)
+    let mut multi_ptrs: List[u32] = []
+    let mut stack: List[Val] = []
+    let mut open: List[Open] = [Open { kind: 0, height: 0, results: f.results.len() }]
+    let mut accesses: List[Access] = []
+    let mut calls: List[usize] = []
+    let loop_depth: usize = 0
+    let dead = false
+    let ptr_const = if frame.wide: op.I64_CONST else: op.I32_CONST
+    let ptr_add = if frame.wide: op.I64_ADD else: op.I32_ADD
+    let at = frame.enter + ENTER
+    while at < n:
+        if frame.restores[at]:
+            if dead:
+                return .None
+            at += 4
+            continue
+        i := &b[at]
+        c := code(i)
+        if dead:
+            if opens(c):
+                open.push(Open { kind: c, height: stack.len(), results: 0, dead_before: true })
+            else if c == op.ELSE:
+                top := &mut open[open.len() - 1]
+                if !top.dead_before:
+                    flush_multi(&mut vals, &mut multi_ptrs)
+                    close_arm(&mut vals, top)
+                    stack.truncate(top.height)
+                    dead = false
+            else if c == op.END:
+                let .Some(mut top) = open.pop() else:
+                    return .None
+                if open.is_empty():
+                    return .None
+                if !top.dead_before:
+                    flush_multi(&mut vals, &mut multi_ptrs)
+                    close_arm(&mut vals, &mut top)
+                    if top.kind == op.LOOP:
+                        loop_depth -= 1
+                    stack.truncate(top.height)
+                    for _ in 0..top.results:
+                        stack.push(unknown())
+                    dead = false
+            else if names_local(c) && arg(i) == frame.base:
+                return .None
+            at += 1
+            continue
+        floor := open[open.len() - 1].height
+        if opens(c):
+            let .Some(res) = block_results(i) else:
+                return .None
+            if c == op.IF:
+                if is_bad(pop_val(&mut stack, floor)):
+                    return .None
+            flush_multi(&mut vals, &mut multi_ptrs)
+            if c == op.LOOP:
+                loop_depth += 1
+            open.push(Open { kind: c, height: stack.len(), results: res })
+        else if c == op.ELSE:
+            top := &mut open[open.len() - 1]
+            if top.results == 1 && is_bad(pop_val(&mut stack, top.height)):
+                return .None
+            flush_multi(&mut vals, &mut multi_ptrs)
+            close_arm(&mut vals, top)
+            stack.truncate(top.height)
+        else if c == op.END:
+            let .Some(mut top) = open.pop() else:
+                return .None
+            if open.is_empty():
+                return .None
+            if top.results == 1 && is_bad(pop_val(&mut stack, top.height)):
+                return .None
+            flush_multi(&mut vals, &mut multi_ptrs)
+            close_arm(&mut vals, &mut top)
+            if top.kind == op.LOOP:
+                loop_depth -= 1
+            stack.truncate(top.height)
+            for _ in 0..top.results:
+                stack.push(unknown())
+        else if c == op.BR || c == op.BR_IF || c == op.BR_TABLE:
+            if c == op.BR_IF || c == op.BR_TABLE:
+                if is_bad(pop_val(&mut stack, floor)):
+                    return .None
+            flush_multi(&mut vals, &mut multi_ptrs)
+            if c == op.BR_TABLE:
+                let mut need: usize = branch_arity(&open, u32(word2(i)))?
+                for d in &f.labels[arg(i)]:
+                    need = max(need, branch_arity(&open, *d)?)
+                if !check_top(&stack, floor, need):
+                    return .None
+            else:
+                need := branch_arity(&open, arg(i))?
+                if !check_top(&stack, floor, need):
+                    return .None
+            if c == op.BR || c == op.BR_TABLE:
+                stack.truncate(floor)
+                dead = true
+        else if c == op.RETURN:
+            if !check_top(&stack, floor, f.results.len()):
+                return .None
+            stack.truncate(floor)
+            dead = true
+        else if c == op.UNREACHABLE:
+            stack.truncate(floor)
+            dead = true
+        else if c == op.DROP:
+            _ := pop_val(&mut stack, floor)
+        else if c == op.LOCAL_GET:
+            l := arg(i)
+            read_seen[l] = true
+            v := vals[l]
+            if v.kind == V_POISON:
+                return .None
+            stack.push(v)
+        else if writes_local(c):
+            l := arg(i)
+            v := pop_val(&mut stack, floor)
+            if v.kind == V_POISON:
+                return .None
+            was_poison := vals[l].kind == V_POISON
+            if was_poison && open.len() > 1:
+                open[open.len() - 1].unpoisoned.push(l)
+            if v.kind == V_PTR:
+                if loop_depth > 0 && read_seen[l]:
+                    return .None
+                vals[l] = v
+                open[open.len() - 1].born.push(l)
+                if writes[l] > 1:
+                    multi_ptrs.push(l)
+            else:
+                vals[l] = unknown()
+            if c == op.LOCAL_TEE:
+                stack.push(v)
+        else if c == ptr_const:
+            stack.push(konst(word(i)))
+        else if c == ptr_add:
+            rhs := pop_val(&mut stack, floor)
+            lhs := pop_val(&mut stack, floor)
+            if lhs.kind == V_PTR && rhs.kind == V_CONST:
+                if rhs.val > frame.size || lhs.val > frame.size - rhs.val:
+                    return .None
+                stack.push(ptr(lhs.val + rhs.val))
+            else if rhs.kind == V_PTR && lhs.kind == V_CONST:
+                if lhs.val > frame.size || rhs.val > frame.size - lhs.val:
+                    return .None
+                stack.push(ptr(rhs.val + lhs.val))
+            else if is_bad(lhs) || is_bad(rhs):
+                return .None
+            else:
+                stack.push(unknown())
+        else:
+            match load_info(i):
+                .Some((width, class, signed)) =>
+                    addr := pop_val(&mut stack, floor)
+                    if addr.kind == V_POISON:
+                        return .None
+                    if addr.kind == V_PTR:
+                        off := word(i)
+                        if (
+                            off > frame.size
+                            || width > frame.size
+                            || addr.val > frame.size - off
+                            || addr.val + off > frame.size - width
+                        ):
+                            return .None
+                        accesses.push(
+                            Access { at, off: addr.val + off, width, class, load: true, signed },
+                        )
+                    stack.push(unknown())
+                .None =>
+                    match store_info(i):
+                        .Some((width, class)) =>
+                            v := pop_val(&mut stack, floor)
+                            addr := pop_val(&mut stack, floor)
+                            if is_bad(v) || addr.kind == V_POISON:
+                                return .None
+                            if addr.kind == V_PTR:
+                                off := word(i)
+                                if (
+                                    off > frame.size
+                                    || width > frame.size
+                                    || addr.val > frame.size - off
+                                    || addr.val + off > frame.size - width
+                                ):
+                                    return .None
+                                accesses.push(
+                                    Access {
+                                        at,
+                                        off: addr.val + off,
+                                        width,
+                                        class,
+                                        load: false,
+                                        signed: false,
+                                    },
+                                )
+                        .None =>
+                            let .Some((pops, pushes)) = ins_stack(i, env) else:
+                                return .None
+                            let any_ptr = false
+                            for _ in 0..pops:
+                                v := pop_val(&mut stack, floor)
+                                if v.kind == V_POISON:
+                                    return .None
+                                if v.kind == V_PTR:
+                                    any_ptr = true
+                            if any_ptr:
+                                if !collect_calls || c != CALL:
+                                    return .None
+                                calls.push(at)
+                            for _ in 0..pushes:
+                                stack.push(unknown())
+        at += 1
+    if !dead:
+        for v in &stack:
+            if is_bad(*v):
+                return .None
+    .Some(Analysis { accesses, calls })
+
+# A distinct frame slot `(off, width)` after grouping accesses.
+struct Slot:
+    off: u64
+    width: u64
+    class: u8
+    read: bool
+    local: u32 = NONE
+
+# Groups `accesses` into disjoint slots, allocating a local for each read slot.
+# Returns `.None` if any read slot overlaps another access of a different
+# `(off, width)` or mixes Wasm value classes.
+fn plan_slots(f: &mut Func, accesses: &List[Access]) -> List[u32]?:
+    if accesses.is_empty():
+        return .Some([])
+    # Sort indices into `accesses` by `(off, width)`.
+    let mut order: List[(u64, u64, usize)] = [for k in 0..accesses.len() => (
+        accesses[k].off,
+        accesses[k].width,
+        k,
+    )]
+    order.sort()
+    let mut slots: List[Slot] = []
+    let mut slot_of: List[usize] = List::filled(accesses.len(), 0)
+    for (off, width, idx) in &order:
+        acc := &accesses[idx]
+        same := (
+            !slots.is_empty()
+            && slots[slots.len() - 1].off == off
+            && slots[slots.len() - 1].width == width
+        )
+        if same:
+            last := &mut slots[slots.len() - 1]
+            if last.class != acc.class:
+                if last.read || acc.load:
+                    return .None
+            if acc.load:
+                last.read = true
+                last.class = acc.class
+        else:
+            slots.push(Slot { off, width, class: acc.class, read: acc.load })
+        slot_of[idx] = slots.len() - 1
+    # Sweep-line overlap check: no read slot may overlap any other slot.
+    let max_any_end: u64 = 0
+    let max_read_end: u64 = 0
+    for s in &slots:
+        end := s.off + s.width
+        if s.off < max_read_end:
+            return .None
+        if s.read && s.off < max_any_end:
+            return .None
+        max_any_end = max(max_any_end, end)
+        if s.read:
+            max_read_end = max(max_read_end, end)
+    # Allocate one local per read slot.
+    for k in 0..slots.len():
+        if slots[k].read:
+            slots[k].local = new_local(f, slots[k].class)
+    .Some([for k in 0..accesses.len() => slots[slot_of[k]].local])
+
+## The direct `.Call` sites in `f` that receive a frame address, when those
+## calls are the only barrier to eliminating `f`'s frame. Returns `.None` if
+## `f` has no standard frame or its frame escapes in another way.
+pub fn escaping_calls(f: &Func, env: &Env) -> List[usize]?:
+    frame := find_frame(f, env)?
+    analysis := analyze(f, env, &frame, true)?
+    .Some(analysis.calls)
+
+## Eliminates `f`'s local-stack frame when no frame address escapes and every
+## read slot is non-overlapping and uniformly typed.
+pub fn run(f: &mut Func, env: &Env) -> bool:
+    let .Some(frame) = find_frame(f, env) else:
+        return false
+    let .Some(analysis) = analyze(f, env, &frame, false) else:
+        return false
+    let .Some(locals) = plan_slots(f, &analysis.accesses) else:
+        return false
+    accesses := &analysis.accesses
+    let mut e = edit(f, 3 * accesses.len())
+    e.upto(frame.enter)
+    e.skip(frame.enter + ENTER)
+    let acc_idx: usize = 0
+    let at = frame.enter + ENTER
+    while at < e.body.len():
+        if frame.restores[at]:
+            e.upto(at)
+            e.skip(at + 4)
+            at += 4
+            continue
+        if acc_idx < accesses.len() && accesses[acc_idx].at == at:
+            acc := &accesses[acc_idx]
+            slot := locals[acc_idx]
+            acc_idx += 1
+            e.upto(at)
+            if acc.load:
+                if acc.signed && acc.width == 1:
+                    e.put(&[ins(op.DROP), get(slot), ins(op.I32_EXTEND8_S)], at, at + 1)
+                else if acc.signed && acc.width == 2:
+                    e.put(&[ins(op.DROP), get(slot), ins(op.I32_EXTEND16_S)], at, at + 1)
+                else:
+                    e.put(&[ins(op.DROP), get(slot)], at, at + 1)
+            else if slot == NONE:
+                e.put(&[ins(op.DROP), ins(op.DROP)], at, at + 1)
+            else if acc.width == 1:
+                e.put(&[i32c(0xFF), ins(op.I32_AND), set(slot), ins(op.DROP)], at, at + 1)
+            else if acc.width == 2:
+                e.put(&[i32c(0xFFFF), ins(op.I32_AND), set(slot), ins(op.DROP)], at, at + 1)
+            else:
+                e.put(&[set(slot), ins(op.DROP)], at, at + 1)
+            e.skip(at + 1)
+        at += 1
+    e.finish(f)
+    true
+
+tests:
+    use pkg.wasm_opt.buried
+    use pkg.wasm_opt.case.{case, text}
+    use pkg.wasm_opt.coalesce
+    use pkg.wasm_opt.locals
+    use std.testing.{assert, assert_equal}
+
+    fn enter(size: u32, base: u32) -> string:
+        "global.get 0; global.get 1; I32Sub; i32 $size; I32LtU; If; call 0; Unreachable; End; global.get 0; i32 $size; I32Sub; tee $base; global.set 0"
+
+    fn leave(size: u32, base: u32) -> string:
+        "get $base; i32 $size; I32Add; global.set 0"
+
+    fn ran(params: usize, locs: usize, body: string) -> string:
+        let mut f = case(params, locs, body)
+        env := Env { arity: [.Some((0, 0)), .Some((2, 0)), .Some((1, 0))], stack: 0, limit: 1 }
+        if !run(&mut f, &env):
+            return "stays"
+        _ := buried.run(&mut f, &env)
+        locals.run(&mut f, &env)
+        _ := buried.run(&mut f, &env)
+        locals.run(&mut f, &env)
+        coalesce.run(&mut f)
+        text(&f)
+
+    it("scalarizes a spilled Buffer.drop into locals with no stack frame"):
+        body := (
+            "${enter(24, 3)}; "
+            + "get 3; i64 0; I64Store 0 3 0; "
+            + "get 3; get 0; I32Store 8 2 0; "
+            + "get 3; get 1; I32Store 12 2 0; "
+            + "get 3; get 2; I32Store 16 2 0; "
+            + "get 3; i32 8; I32Add; tee 4; I32Load 4 2 0; tee 5; "
+            + "If; get 4; I32Load 0 2 0; get 5; i32 4; I32Mul; call 1; End; "
+            + "${leave(24, 3)}"
+        )
+        assert_equal(ran(3, 3, body), "get 1; If; get 0; get 1; i32 4; I32Mul; call 1; End")
+
+    it("handles base aliased to an unused parameter and narrow byte loads/stores"):
+        body := (
+            "${enter(16, 1)}; "
+            + "get 1; get 0; I32Store8 8 0 0; "
+            + "get 1; i32 8; I32Add; I32Load8U 0 0 0; call 2; "
+            + "${leave(16, 1)}"
+        )
+        assert_equal(ran(2, 0, body), "get 0; i32 255; I32And; call 2")
+
+    it("handles a multi-write local overwritten with a heap pointer before a loop"):
+        body := (
+            "${enter(24, 2)}; "
+            + "get 2; get 0; I32Store 8 2 0; "
+            + "get 2; get 1; I32Store 12 2 0; "
+            + "get 2; i32 8; I32Add; set 3; "
+            + "get 3; I32Load 4 2 0; set 4; "
+            + "get 3; I32Load 0 2 0; set 3; "
+            + "Loop; get 3; get 4; call 1; End; "
+            + "${leave(24, 2)}"
+        )
+        assert_equal(ran(2, 3, body), "Loop; get 0; get 1; call 1; End")
+
+    it("rejects escaping frame addresses, overlapping slots, and mixed classes"):
+        for body in [
+            # Frame address passed to a call.
+            "${enter(16, 1)}; get 1; i32 8; I32Add; call 2; ${leave(16, 1)}",
+            # Frame address stored into memory.
+            "${enter(16, 1)}; get 0; get 1; I32Store 0 2 0; ${leave(16, 1)}",
+            # Overlapping write (8 bytes) and read (4 bytes).
+            "${enter(16, 1)}; get 1; i64 0; I64Store 8 3 0; get 1; I32Load 8 2 0; call 2; ${leave(16, 1)}",
+            # Frame pointer born in an if arm and read after it.
+            "${enter(16, 1)}; get 0; If; get 1; i32 8; I32Add; set 2; End; get 2; I32Load 0 2 0; call 2; ${leave(16, 1)}",
+            # Poisoned local cleared in then arm must stay poisoned in else arm.
+            "${enter(16, 1)}; get 0; If; get 1; set 2; End; get 0; If; i32 0; set 2; Else; get 2; call 2; End; ${leave(16, 1)}",
+            # Loop-carried frame pointer.
+            "${enter(16, 1)}; Loop; get 2; call 2; get 1; set 2; End; ${leave(16, 1)}",
+        ]:
+            assert_equal(ran(1, 2, body), "stays")
+
+    it("handles DROP of a frame pointer (as from an inlined empty drop)"):
+        body := (
+            "${enter(16, 1)}; "
+            + "get 1; get 0; I32Store 8 2 0; "
+            + "get 1; i32 8; I32Add; Drop; "
+            + "get 1; i32 8; I32Add; I32Load 0 2 0; call 2; "
+            + "${leave(16, 1)}"
+        )
+        assert_equal(ran(1, 1, body), "get 0; call 2")
+
+    it("reports escaping direct calls when calls are the only frame escape"):
+        let mut f = case(
+            1,
+            1,
+            "${enter(16, 1)}; get 1; get 0; I32Store 8 2 0; get 1; i32 8; I32Add; call 2; ${leave(16, 1)}",
+        )
+        env := Env { arity: [.Some((0, 0)), .Some((2, 0)), .Some((1, 0))], stack: 0, limit: 1 }
+        assert_equal(escaping_calls(&f, &env), .Some([20]))
+
+    it("scalarizes a 64-bit frame on wasm64"):
+        let mut f = case(
+            0,
+            0,
+            "global.get 0; global.get 1; I64Sub; i64 24; I64LtU; If; call 0; Unreachable; End; global.get 0; i64 24; I64Sub; tee 2; global.set 0; get 2; get 0; I64Store 8 3 0; get 2; get 1; I32Store 16 2 0; get 2; i64 8; I64Add; tee 3; I32Load 8 2 0; If; get 3; I64Load 0 3 0; Drop; End; get 2; i64 24; I64Add; global.set 0",
+        )
+        f.memory64 = true
+        f.params = [1, 0]
+        f.locals = [1, 1]
+        env := Env { arity: [.Some((0, 0))], stack: 0, limit: 1 }
+        assert(run(&mut f, &env))
+        _ := buried.run(&mut f, &env)
+        locals.run(&mut f, &env)
+        _ := buried.run(&mut f, &env)
+        locals.run(&mut f, &env)
+        coalesce.run(&mut f)
+        assert_equal(text(&f), "")
