@@ -2897,9 +2897,9 @@ object files.
   The collected table's number is the link's, so no unit or key holds it.
   Cost: O(1) in the unit, and one table per representation in the link.
 - Key (`selfhost/src/link/keys.hd`): the run's fingerprint (toolchain, pipeline, profile,
-  settings; not the program's declarations), the link's
-  program-wide facts (flags, runtime, driven methods, loan types,
-  coinductive flags), the instance's key and its content: its
+  settings; not the program's declarations), the few
+  program-wide facts that any unit may read (threads, the runtime, the types
+  whose objects the program writes), the instance's key and its content: its
   body without node indices (`hd_driver::tir::body::tir_hash`), entry root, what
   it and its callees receive lent, and what collection found of it, which it
   hashes itself (`selfhost/src/mono/unit_facts.hd`): its call targets by
@@ -2909,6 +2909,21 @@ object files.
   builds. A vtable keeps only the slots some trait-value call names,
   so a dyn call's slot index and a widening's parent
   offset depend on the whole program's calls.
+- Decisions of the whole program: a unit's key holds what its own code reads
+  of them, so the units of std that one program made serve the next, whose
+  tests, loans and awaits are others. An instance's digest says whether it
+  and each target it names complete at once or are coinductive flags; for
+  each trait through whose values it calls, which methods the program drives
+  or completes at once; and which of the types that its accesses and loans
+  reach a loan may hold. The emitter gets the loan types from that list
+  alone (`Inst.lent`), so it cannot read one that the key lacks. An init's digest
+  holds the list of a test program's units. Cost: one hash per decision and
+  one step per target, per trait an instance calls through and per loan. As
+  rustc's `try_mark_green` stops at a query whose result is the same, not at
+  the crate that asked.
+- Wide arithmetic: only the key of a unit that multiplies by
+  `int_widening_mul` holds whether the engine has it. So a dev build for
+  a second engine emits those units alone, and links the others as they are.
 - Bindings: a unit's key holds the place in static data and the constant of
   each top-level binding that its body names, by the paths of the body's
   wire form, and an init's holds all of them. So another value of a constant

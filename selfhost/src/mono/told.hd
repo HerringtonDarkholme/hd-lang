@@ -16,7 +16,7 @@ use pkg.mono.loans.Linked
 use pkg.mono.merging.Merging
 use pkg.mono.order.{Order, order_of}
 use pkg.mono.program.{BoundaryCodecs, CallTarget, Collected, Target}
-use pkg.hash.stable.{Stable, ZERO, hash_order, stable}
+use pkg.hash.stable.{Stable, ZERO, hash_order, hash_set, stable}
 use pkg.mono.starts.Starts
 use pkg.mono.unit_facts.{UnitFacts, unit_facts}
 use pkg.mono.value.promoted_mask
@@ -32,6 +32,11 @@ let OF_ITEM: u8 = 0
 let MADE_HERE: u8 = 1
 let HELD: u8 = 2
 
+# What the link decided for an instance: it completes at once, or it is a flag
+# method on a call cycle.
+let READY: u8 = 1
+let CYCLIC: u8 = 2
+
 struct Teller:
     pool: *mut Pool
     paths: *mut Paths
@@ -44,8 +49,12 @@ struct Teller:
     namers: List[u32] = []
     calls: Writer = writer()
     calls_at: List[u32] = []
-    # Each instance's row, by its key.
+    # Each instance's row, by its key; and by that row what the link decided for
+    # it.
     at: Map[Hash128, u32] = {}
+    decided: List[u8] = []
+    # What `UnitFacts.drives` gives.
+    drives: Map[u32, Hash128] = {}
     # The words after them.
     out: Writer = writer()
     # Of each instance, what its unit's key holds (`pkg.link.keys`).
@@ -89,9 +98,10 @@ impl Teller:
             .None => pass
         row := u32(self.targets.len())
         self.targets[*c] = row
-        self.digests.push(self.facts.target(c))
-        self.namers.push(NONE)
         callee := self.at.get(&c.key).copied().unwrap_or(NONE)
+        decided := if callee == NONE: 0 else: self.decided[usize(callee)]
+        self.digests.push(self.facts.target(c, decided))
+        self.namers.push(NONE)
         words := [callee, self.def(c.item), self.list(c.args), self.ty(c.ret)]
         self.calls_at.push(word(self.calls.bytes.len()))
         self.calls.hash(c.key)
@@ -218,7 +228,14 @@ impl Teller:
     # Instance `k`, whose kept loans are `kept`; and into `self.units` its
     # digest, the calls it names, each once in the order of its
     # instructions, and the instructions that make a table.
-    fn instance(&mut self, out: &Collected, k: usize, kept: &List[(u32, u32)], f: &Linked) -> void:
+    fn instance(
+        &mut self,
+        out: &Collected,
+        k: usize,
+        kept: &List[(u32, u32)],
+        f: &Linked,
+        found: &Whole,
+    ) -> void:
         t := &out.table
         self.out.hash(t.key[k])
         self.def_of(t.item[k])
@@ -227,8 +244,16 @@ impl Teller:
         self.out.u32(args)
         self.out.u64(t.lent[k])
         self.out.u64(promoted_mask(&t.defaults[k]))
-        let mut h = stable("unit-program-v2")
+        let mut h = stable("unit-program-v3")
         h.hash(t.key[k])
+        h.u8(self.decided[k])
+        match found.through.get_ref(&word(k)):
+            .Some(traits) =>
+                let mut all: List[Hash128] = []
+                for d in traits:
+                    all.push(self.drives.get(d).copied().unwrap_or(ZERO))
+                hash_set(&mut h, &all)
+            .None => h.len(0)
         h.u64(t.lent[k])
         h.u8(if self.hosted.contains(&t.item[k]): 1 else: 0)
         h.u8(
@@ -284,10 +309,6 @@ impl Teller:
     fn link(&mut self, out: &Collected, found: &Whole, f: &Linked) -> void:
         for on in [out.all_slots, out.threads, f.decisions.returned]:
             self.flag(on)
-        self.out.len(f.decisions.lent.len())
-        for (t, exclusive) in &f.decisions.lent:
-            self.ty_of(*t)
-            self.flag(*exclusive)
         self.flag(found.written.is_some())
         match &found.written:
             .Some(types) =>
@@ -459,27 +480,11 @@ impl Teller:
 
     # What the keys of the instances' units hold: a hash of what each one's
     # emission reads of the whole program, then each instance's part.
-    fn keyed(
-        &mut self,
-        out: &Collected,
-        found: &Whole,
-        f: &Linked,
-        merging: &Merging,
-        starts: &Starts,
-    ) -> void:
-        let mut h = stable("emit-program-v2")
-        h.hash(self.facts.link(found, f, &out.table.key))
+    fn keyed(&mut self, out: &Collected, found: &Whole, f: &Linked, merging: &Merging) -> void:
+        let mut h = stable("emit-program-v3")
+        h.hash(self.facts.link(found, f))
         h.u8(if out.threads: 1 else: 0)
         h.hash(xxh3_128(&called(merging)))
-        # A test program's units say which init gives a binding its constant.
-        match &starts.entry:
-            .Tests(suite) =>
-                h.len(suite.units.len())
-                for unit in &suite.units:
-                    h.len(unit.len())
-                    for key in unit:
-                        h.hash(*key)
-            _ => pass
         self.out.hash(h.finish())
         self.out.append(replace(&mut self.units, writer()).bytes)
 
@@ -512,16 +517,30 @@ impl Teller:
             kept_of[usize(f.rows[usize(row)])].push((site, step))
         for k in 0..n:
             self.at[out.table.key[k]] = word(k)
+        self.decided = List::filled(n, 0)
+        for (bit, rows) in [(READY, &found.ready), (CYCLIC, &found.cyclic)]:
+            for row in rows:
+                self.decided[usize(*row)] = self.decided[usize(*row)] | bit
+        self.drives = self.facts.drives(found)
         places := self.facts.bindings(slots, &out.constants, &f.written)
         self.inits.extend(out.inits.clone())
-        let mut h = stable("unit-starting")
+        let mut h = stable("unit-starting-v2")
         h.hash(self.first(out, &merging.marks).unwrap_or(ZERO))
         h.hash(self.facts.starting(&places, &out.constants, &f.written, &out.table.key))
+        # A test program's units say which init gives a binding its constant.
+        match &starts.entry:
+            .Tests(suite) =>
+                h.len(suite.units.len())
+                for unit in &suite.units:
+                    h.len(unit.len())
+                    for key in unit:
+                        h.hash(*key)
+            _ => pass
         self.starting = h.finish()
         let mut rows: List[u32] = List::with_capacity(n)
         for k in 0..n:
             rows.push(word(self.out.bytes.len()))
-            self.instance(out, k, &kept_of[k], f)
+            self.instance(out, k, &kept_of[k], f, found)
         instances := self.part()
         self.link(out, found, f)
         self.runtime(merging)
@@ -536,7 +555,7 @@ impl Teller:
         parts.push(self.part())
         self.starts(starts)
         parts.push(self.part())
-        self.keyed(out, found, f, merging, starts)
+        self.keyed(out, found, f, merging)
         parts.push(self.part())
         self.out.len(places.len())
         for (key, of) in &places:

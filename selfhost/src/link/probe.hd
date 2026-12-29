@@ -118,8 +118,17 @@ pub fn packed(input: Input) -> Input:
 
 ## The file of a program of `n` functions `app/main/f$k`, each at a type that
 ## holds the one of the function before, which calls the next one. The last is
-## an adapter, and has no body.
-pub fn chain(n: usize, pool: *mut Pool, paths: *mut Paths) -> ProgramFile:
+## an adapter, and has no body. Function `widening` calls `int_widening_mul` too.
+## The link decided `found` for the program, which runs `entry`: that of a test
+## program has function 0 as an init.
+pub fn chain(
+    n: usize,
+    pool: *mut Pool,
+    paths: *mut Paths,
+    widening: usize? = .None,
+    found: Whole = Whole {},
+    entry: Entry = .Fixture([key(0)]),
+) -> ProgramFile:
     let (mut pool, mut paths) = (pool, paths)
     items := [for k in 0..n => paths.item("app", "main", "f$k")]
     let mut args: List[u32] = []
@@ -129,6 +138,9 @@ pub fn chain(n: usize, pool: *mut Pool, paths: *mut Paths) -> ProgramFile:
         around = [pool.intern_ty(&.Adt(.Declared(holder), pool.list(&around)))]
         args.push(pool.list(&around))
     let mut all = Collected {}
+    match &entry:
+        .Tests(_) => all.inits = [key(0)]
+        _ => pass
     for k in 0..n:
         sub := if k + 1 == n: Sub.Adapter else: .Body(0)
         _ := all.table.push(items[k], sub, args[k], &[], &[], FRESH, NONE, key(u64(k)))
@@ -142,6 +154,16 @@ pub fn chain(n: usize, pool: *mut Pool, paths: *mut Paths) -> ProgramFile:
                     args: args[k + 1],
                     ret: u32(I32_TYPE),
                     kind: .Instance,
+                },
+            )
+        if widening == .Some(k):
+            calls[7] = .Call(
+                CallTarget {
+                    key: key(1000),
+                    item: paths.item("std", "num", "widening_mul"),
+                    args: pool.list(&[]),
+                    ret: u32(I32_TYPE),
+                    kind: .Intrinsic("int_widening_mul"),
                 },
             )
         all.calls.push(calls)
@@ -158,11 +180,11 @@ pub fn chain(n: usize, pool: *mut Pool, paths: *mut Paths) -> ProgramFile:
     assert(
         tell(
             &mut all,
-            &Whole {},
+            &found,
             &loans,
             &[],
             &merging,
-            &Starts { entry: .Fixture([key(0)]) },
+            &Starts { entry },
             pool,
             paths,
             deep_alone(),
