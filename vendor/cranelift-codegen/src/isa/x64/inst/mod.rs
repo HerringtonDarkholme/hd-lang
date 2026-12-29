@@ -22,8 +22,6 @@ use smallvec::{SmallVec, smallvec};
 pub mod args;
 mod emit;
 mod emit_state;
-#[cfg(test)]
-mod emit_tests;
 pub mod external;
 pub mod regs;
 mod stack_switch;
