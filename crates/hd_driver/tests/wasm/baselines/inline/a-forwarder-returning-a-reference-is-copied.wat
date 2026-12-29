@@ -13,7 +13,7 @@
 == @build: release
 (module
   (import "fixture" "heap" (memory $heap 1))
-  (func $use_get (param $values i32) (result i64) (local $t0 i32) (local $front i32) (local $t1 i32)
+  (func $use_get (param $values i32) (result i64) (local $t0 i32) (local $t3 i32) (local $front i32) (local $t1 i32) (local $t2 v128)
     ;; 16 |     found := get(values, 3)
     block
       local.get $values
@@ -23,6 +23,82 @@
       local.set $values
       local.set $t0
       block
+        block
+          local.get $values
+          i32.const 4
+          i32.lt_u
+          br_if 0
+          local.get $values
+          i32.const -2
+          i32.and
+          local.tee $front
+          i32.const 536870911
+          i32.gt_u
+          br_if 0
+          local.get $front
+          i32.const 3
+          i32.shl
+          local.set $front
+          memory.size $heap
+          local.set $t1
+          local.get $t0
+          local.get $front
+          i32.add
+          local.tee $front
+          local.get $t0
+          i32.lt_u
+          local.get $front
+          i32.const 1
+          i32.sub
+          i32.const 16
+          i32.shr_u
+          local.get $t1
+          i32.ge_u
+          i32.or
+          br_if 0
+          i64.const 3
+          i64x2.splat
+          local.set $t2
+          local.get $t0
+          local.set $t1
+          block
+            loop
+              local.get $t1
+              v128.load $heap align=1
+              local.get $t2
+              i64x2.eq
+              v128.any_true
+              br_if 1
+              local.get $t1
+              i32.const 16
+              i32.add
+              local.tee $t1
+              local.get $front
+              i32.ne
+              br_if 0
+            end
+          end
+          local.get $t1
+          local.get $t0
+          i32.eq
+          br_if 0
+          local.get $t1
+          local.get $t0
+          i32.sub
+          i32.const 3
+          i32.shr_u
+          local.set $front
+          local.get $values
+          local.get $front
+          i32.sub
+          local.set $values
+          local.get $t0
+          local.get $front
+          i32.const 8
+          i32.mul
+          i32.add
+          local.set $t0
+        end
         loop
           block
             block
@@ -44,7 +120,7 @@
               i64.eq
               if
                 local.get $front
-                local.set $t1
+                local.set $t3
                 br 5
               end
               br 1

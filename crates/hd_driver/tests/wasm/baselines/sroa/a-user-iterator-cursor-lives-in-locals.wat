@@ -34,7 +34,7 @@
     i32.add
     i32.store $heap offset=4
   )
-  (func $total (param $xs i32) (result i64) (local $s i64) (local $t1 i32) (local $t0 i32) (local $x i64)
+  (func $total (param $xs i32) (result i64) (local $s i64) (local $t6 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 v128)
     ;; 23 |     for x in Cursor { list: xs, at: 0 }:
     local.get $xs
     i32.load $heap offset=8
@@ -43,25 +43,86 @@
     i32.load $heap
     local.set $xs
     block
-      loop
+      block
+        local.get $t0
+        i32.const 4
+        i32.lt_u
+        br_if 0
+        local.get $t0
+        i32.const -2
+        i32.and
+        local.tee $t1
+        i32.const 536870911
+        i32.gt_u
+        br_if 0
         local.get $t1
+        i32.const 3
+        i32.shl
+        local.set $t2
+        memory.size $heap
+        local.set $t3
+        local.get $xs
+        local.tee $t4
+        local.get $t2
+        i32.add
+        local.tee $t2
+        local.get $t4
+        i32.lt_u
+        local.get $t2
+        i32.const 1
+        i32.sub
+        i32.const 16
+        i32.shr_u
+        local.get $t3
+        i32.ge_u
+        i32.or
+        br_if 0
+        v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
+        local.set $t5
+        loop
+          local.get $t5
+          local.get $t4
+          v128.load $heap align=1
+          i64x2.add
+          local.set $t5
+          local.get $t4
+          i32.const 16
+          i32.add
+          local.tee $t4
+          local.get $t2
+          i32.ne
+          br_if 0
+        end
+        local.get $s
+        local.get $t5
+        i64x2.extract_lane 0
+        i64.add
+        local.get $t5
+        i64x2.extract_lane 1
+        i64.add
+        local.set $s
+        local.get $t1
+        local.set $t6
+      end
+      loop
+        local.get $t6
         local.get $t0
         i32.ge_u
         br_if 1
+    ;; 24 |         s += x
+        local.get $s
+    ;; 23 |     for x in Cursor { list: xs, at: 0 }:
         local.get $xs
-        local.get $t1
+        local.get $t6
         i32.const 8
         i32.mul
         i32.add
         i64.load $heap
-        local.get $t1
+        local.get $t6
         i32.const 1
         i32.add
-        local.set $t1
-        local.set $x
+        local.set $t6
     ;; 24 |         s += x
-        local.get $s
-        local.get $x
         i64.add
         local.set $s
     ;; 23 |     for x in Cursor { list: xs, at: 0 }:

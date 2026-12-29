@@ -617,6 +617,7 @@
     ;; 29 |     for i in 0..n:
             i32.add
             local.set $sum
+            ;; ...
             loop
     ;; 30 |         sum += xs[i]
               local.get $t1

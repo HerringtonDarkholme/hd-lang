@@ -12,12 +12,15 @@ use pkg.emit.op
 use pkg.emit.unit.Func
 use pkg.wasm_opt.bases
 use pkg.wasm_opt.blocks
+use pkg.wasm_opt.coalesce
 use pkg.wasm_opt.facts.Env
 use pkg.wasm_opt.fill
 use pkg.wasm_opt.ins.{code, symbol}
+use pkg.wasm_opt.locals
 use pkg.wasm_opt.minmax
 use pkg.wasm_opt.rotate
 use pkg.wasm_opt.strides
+use pkg.wasm_opt.vectorize
 use pkg.wasm_opt.verify.Check
 
 ## What an engine takes: a function past one of these is lowered
@@ -49,6 +52,10 @@ pub fn run(f: &mut Func, env: &Env, check: &mut Check) -> void:
         return
     _ := fill.run(f)
     check.after(&"fills", f, env)
+    if vectorize.run(f):
+        locals.run(f, env)
+        coalesce.run(f)
+        check.after(&"loop vectorization", f, env)
     _ := rotate.run(f)
     check.after(&"loop rotation", f, env)
     _ := minmax.run(f)

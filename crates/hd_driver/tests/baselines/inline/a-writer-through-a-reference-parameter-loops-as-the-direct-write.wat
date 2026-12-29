@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (func $direct (param $buf i32) (local $i i32) (local $t0 i32) (local $t1 f64)
+  (func $direct (param $buf i32) (local $i i32) (local $t0 i32) (local $t8 f64) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 v128) (local $t6 v128) (local $t7 v128)
     ;; 17 |     while i < buf.len():
     local.get $buf
     i32.load $heap offset=8
@@ -11,6 +11,68 @@
     i32.load $heap
     local.set $buf
     block
+      block
+        local.get $t0
+        i32.const 4
+        i32.lt_u
+        br_if 0
+        local.get $t0
+        i32.const -2
+        i32.and
+        local.tee $t1
+        i32.const 536870911
+        i32.gt_u
+        br_if 0
+        local.get $t1
+        i32.const 3
+        i32.shl
+        local.set $t2
+        memory.size $heap
+        local.set $t3
+        local.get $buf
+        local.tee $t4
+        local.get $t2
+        i32.add
+        local.tee $t2
+        local.get $t4
+        i32.lt_u
+        local.get $t2
+        i32.const 1
+        i32.sub
+        i32.const 16
+        i32.shr_u
+        local.get $t3
+        i32.ge_u
+        i32.or
+        br_if 0
+        f64.const 0x1p-1
+        f64x2.splat
+        local.set $t5
+        f64.const 0x1p+0
+        f64x2.splat
+        local.set $t6
+        loop
+          local.get $t4
+          v128.load $heap align=1
+          local.set $t7
+          local.get $t4
+          local.get $t7
+          local.get $t5
+          f64x2.mul
+          local.get $t6
+          f64x2.add
+          v128.store $heap align=1
+          local.get $t4
+          i32.const 16
+          i32.add
+          local.tee $t4
+          local.get $t2
+          i32.ne
+          br_if 0
+        end
+        local.get $t1
+        local.set $i
+      end
       loop
         local.get $i
         local.get $t0
@@ -28,13 +90,13 @@
         f64.mul
         f64.const 0x1p+0
         f64.add
-        local.set $t1
+        local.set $t8
         local.get $buf
         local.get $i
         i32.const 8
         i32.mul
         i32.add
-        local.get $t1
+        local.get $t8
         f64.store $heap
     ;; 19 |         i += 1
         local.get $i

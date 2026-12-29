@@ -1,0 +1,44 @@
+# @dump: wat
+# @build: release
+# Unit-stride fill, copy, elementwise f64 map, byte-sum reduction, direct-exit
+# search, and two-array compare each gain a SIMD128 vector pre-loop with exact
+# bounds/alias guards and scalar epilogue.
+fn fill_i32(xs: &mut List[i32], v: i32) -> void:
+    n := xs.len()
+    for i in 0..n:
+        xs[i] = v
+
+fn copy_i32(dst: &mut List[i32], src: &List[i32]) -> void:
+    n := dst.len()
+    if src.len() < n:
+        return
+    for i in 0..n:
+        dst[i] = src[i]
+
+fn add_f64(dst: &mut List[f64], a: &List[f64], b: &List[f64]) -> void:
+    n := dst.len()
+    if a.len() < n || b.len() < n:
+        return
+    for i in 0..n:
+        dst[i] = a[i] + b[i]
+
+fn sum_u8(xs: &List[u8]) -> usize:
+    let total: usize = 0
+    for x in xs:
+        total += usize(*x)
+    total
+
+fn has_i32(xs: &List[i32], target: i32) -> bool:
+    for x in xs:
+        if *x == target:
+            return true
+    false
+
+fn eq_i32(a: &List[i32], b: &List[i32]) -> bool:
+    n := a.len()
+    if b.len() != n:
+        return false
+    for i in 0..n:
+        if a[i] != b[i]:
+            return false
+    true

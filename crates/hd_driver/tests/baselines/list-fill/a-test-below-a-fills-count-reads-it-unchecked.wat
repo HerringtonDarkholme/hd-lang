@@ -15,7 +15,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $marks (param $n i32) (param $step i32) (result i32) (local $t1 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $t2 i32) (local $t0 i32) (local $j i32) (local $count i32) (local $k i32)
+  (func $marks (param $n i32) (param $step i32) (result i32) (local $t1 i32) (local $capacity'1 i32) (local $jumps i64) (local $capacity'2 i32) (local $alignment i32) (local $t2 i32) (local $t0 i32) (local $j i32) (local $count i32) (local $k i32) (local $t3 v128)
     ;; 9 |     let mut flags = [for _ in 0..n => false]
     global.get $stack
     global.get $stack_limit
@@ -262,6 +262,80 @@
     i32.le_u
     if
       block
+        block
+          local.get $n
+          local.get $k
+          i32.sub
+          local.tee $step
+          i32.const 16
+          i32.lt_u
+          local.get $n
+          local.get $k
+          i32.lt_u
+          i32.or
+          br_if 0
+          local.get $step
+          i32.const -16
+          i32.and
+          local.tee $step
+          local.set $t1
+          memory.size $heap
+          local.set $j
+          local.get $alignment
+          local.get $k
+          i32.add
+          local.tee $capacity'2
+          local.get $t1
+          i32.add
+          local.tee $t1
+          local.get $capacity'2
+          i32.lt_u
+          local.get $t1
+          i32.const 1
+          i32.sub
+          i32.const 16
+          i32.shr_u
+          local.get $j
+          i32.ge_u
+          i32.or
+          br_if 0
+          v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
+          local.set $t3
+          loop
+            local.get $t3
+            local.get $capacity'2
+            v128.load $heap align=1
+            i16x8.extadd_pairwise_i8x16_u
+            i32x4.extadd_pairwise_i16x8_u
+            i32x4.add
+            local.set $t3
+            local.get $capacity'2
+            i32.const 16
+            i32.add
+            local.tee $capacity'2
+            local.get $t1
+            i32.ne
+            br_if 0
+          end
+          local.get $count
+          local.get $t3
+          i32x4.extract_lane 0
+          i32.add
+          local.get $t3
+          i32x4.extract_lane 1
+          i32.add
+          local.get $t3
+          i32x4.extract_lane 2
+          i32.add
+          local.get $t3
+          i32x4.extract_lane 3
+          i32.add
+          local.set $count
+          local.get $k
+          local.get $step
+          i32.add
+          local.set $k
+        end
         loop
           local.get $k
           local.get $n

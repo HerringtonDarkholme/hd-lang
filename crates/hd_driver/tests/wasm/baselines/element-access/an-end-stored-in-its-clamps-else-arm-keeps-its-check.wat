@@ -3,7 +3,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $otherwise (param $n i32) (param $wide i32) (result i32) (local $t0 i32) (local $capacity i32) (local $alignment i32) (local $t1 i32) (local $found i32) (local $t2 i32)
+  (func $otherwise (param $n i32) (param $wide i32) (result i32) (local $t0 i32) (local $capacity'2 i32) (local $capacity'1 i32) (local $alignment i32) (local $t1 i32) (local $found i32) (local $t2 i32) (local $t3 v128)
     ;; ...
     ;; 14 |     for x in 0..e:
     local.get $t0
@@ -11,6 +11,80 @@
     i32.le_u
     if
       block
+        block
+          local.get $t0
+          local.get $t2
+          i32.sub
+          local.tee $n
+          i32.const 16
+          i32.lt_u
+          local.get $t0
+          local.get $t2
+          i32.lt_u
+          i32.or
+          br_if 0
+          local.get $n
+          i32.const -16
+          i32.and
+          local.tee $n
+          local.set $wide
+          memory.size $heap
+          local.set $capacity'1
+          local.get $alignment
+          local.get $t2
+          i32.add
+          local.tee $t1
+          local.get $wide
+          i32.add
+          local.tee $wide
+          local.get $t1
+          i32.lt_u
+          local.get $wide
+          i32.const 1
+          i32.sub
+          i32.const 16
+          i32.shr_u
+          local.get $capacity'1
+          i32.ge_u
+          i32.or
+          br_if 0
+          v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
+          local.set $t3
+          loop
+            local.get $t3
+            local.get $t1
+            v128.load $heap align=1
+            i16x8.extadd_pairwise_i8x16_u
+            i32x4.extadd_pairwise_i16x8_u
+            i32x4.add
+            local.set $t3
+            local.get $t1
+            i32.const 16
+            i32.add
+            local.tee $t1
+            local.get $wide
+            i32.ne
+            br_if 0
+          end
+          local.get $found
+          local.get $t3
+          i32x4.extract_lane 0
+          i32.add
+          local.get $t3
+          i32x4.extract_lane 1
+          i32.add
+          local.get $t3
+          i32x4.extract_lane 2
+          i32.add
+          local.get $t3
+          i32x4.extract_lane 3
+          i32.add
+          local.set $found
+          local.get $t2
+          local.get $n
+          i32.add
+          local.set $t2
+        end
         loop
           local.get $t2
           local.get $t0
@@ -65,10 +139,10 @@
         end
       end
     end
-    local.get $capacity
+    local.get $capacity'2
     if
       local.get $alignment
-      local.get $capacity
+      local.get $capacity'2
       call $free_room
     end
     ;; ...

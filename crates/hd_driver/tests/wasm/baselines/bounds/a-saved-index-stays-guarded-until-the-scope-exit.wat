@@ -117,7 +117,7 @@
     ;; 28 |         old := self.current
     local.get $t0
   )
-  (func $sum (param $xs i32) (result i32) (local $total i32) (local $t0 i32) (local $t1 i32) (local $old i32)
+  (func $sum (param $xs i32) (result i32) (local $total i32) (local $t0 i32) (local $t5 i32) (local $old i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 v128)
     ;; 34 |     for index in Window { start: 0, limit: xs.len() }:
     local.get $xs
     i32.load $heap offset=8
@@ -126,16 +126,83 @@
     i32.load $heap
     local.set $xs
     block
-      loop
+      block
+        local.get $t0
+        i32.const 4
+        i32.lt_u
+        br_if 0
+        local.get $t0
+        i32.const -4
+        i32.and
+        local.tee $old
+        i32.const 1073741823
+        i32.gt_u
+        br_if 0
+        local.get $old
+        i32.const 2
+        i32.shl
+        local.set $t1
+        memory.size $heap
+        local.set $t2
+        local.get $xs
+        local.tee $t3
         local.get $t1
+        i32.add
+        local.tee $t1
+        local.get $t3
+        i32.lt_u
+        local.get $t1
+        i32.const 1
+        i32.sub
+        i32.const 16
+        i32.shr_u
+        local.get $t2
+        i32.ge_u
+        i32.or
+        br_if 0
+        v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
+        local.set $t4
+        loop
+          local.get $t4
+          local.get $t3
+          v128.load $heap align=1
+          i32x4.add
+          local.set $t4
+          local.get $t3
+          i32.const 16
+          i32.add
+          local.tee $t3
+          local.get $t1
+          i32.ne
+          br_if 0
+        end
+        local.get $total
+        local.get $t4
+        i32x4.extract_lane 0
+        i32.add
+        local.get $t4
+        i32x4.extract_lane 1
+        i32.add
+        local.get $t4
+        i32x4.extract_lane 2
+        i32.add
+        local.get $t4
+        i32x4.extract_lane 3
+        i32.add
+        local.set $total
+        local.get $old
+        local.set $t5
+      end
+      loop
+        local.get $t5
         local.get $t0
         i32.ge_u
         br_if 1
-        local.get $t1
+        local.get $t5
         local.tee $old
         i32.const 1
         i32.add
-        local.set $t1
+        local.set $t5
     ;; 35 |         total += xs[index]
         local.get $total
         local.get $xs

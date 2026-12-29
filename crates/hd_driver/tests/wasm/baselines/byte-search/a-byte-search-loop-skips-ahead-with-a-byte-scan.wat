@@ -148,7 +148,7 @@
     i32.const 0
     i32.const 0
   )
-  (func $for_search (param $xs i32) (param $a i32) (param $b i32) (result i32 i32) (local $t0 i32) (local $value i32)
+  (func $for_search (param $xs i32) (param $a i32) (param $b i32) (result i32 i32) (local $t0 i32) (local $value i32) (local $t1 i32) (local $t2 v128)
     ;; 19 |     for i in a..b:
     local.get $xs
     i32.load $heap offset=8
@@ -161,6 +161,75 @@
     i32.le_u
     if
       block
+        block
+          local.get $b
+          local.get $a
+          i32.sub
+          local.tee $t0
+          i32.const 16
+          i32.lt_u
+          local.get $b
+          local.get $a
+          i32.lt_u
+          i32.or
+          br_if 0
+          local.get $t0
+          i32.const -16
+          i32.and
+          local.set $t0
+          memory.size $heap
+          local.set $value
+          local.get $xs
+          local.get $a
+          i32.add
+          local.tee $t1
+          local.get $t0
+          i32.add
+          local.tee $t0
+          local.get $t1
+          i32.lt_u
+          local.get $t0
+          i32.const 1
+          i32.sub
+          i32.const 16
+          i32.shr_u
+          local.get $value
+          i32.ge_u
+          i32.or
+          br_if 0
+          i32.const 10
+          i8x16.splat
+          local.set $t2
+          local.get $t1
+          local.set $value
+          block
+            loop
+              local.get $value
+              v128.load $heap align=1
+              local.get $t2
+              i8x16.eq
+              v128.any_true
+              br_if 1
+              local.get $value
+              i32.const 16
+              i32.add
+              local.tee $value
+              local.get $t0
+              i32.ne
+              br_if 0
+            end
+          end
+          local.get $value
+          local.get $t1
+          i32.eq
+          br_if 0
+          local.get $a
+          local.get $value
+          local.get $t1
+          i32.sub
+          i32.add
+          local.set $a
+        end
         loop
           block
             block

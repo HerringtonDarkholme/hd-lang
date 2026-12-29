@@ -10,7 +10,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $sums (param $rows.buffer.ptr i32) (param $rows.buffer.capacity i32) (param $rows.len i32) (result i32 i32 i32) (local $alignment i32) (local $out.buffer.capacity i32) (local $out.len i32) (local $t0 i32) (local $sum i32) (local $t1 i32) (local $value i32)
+  (func $sums (param $rows.buffer.ptr i32) (param $rows.buffer.capacity i32) (param $rows.len i32) (result i32 i32 i32) (local $alignment i32) (local $out.buffer.capacity i32) (local $out.len i32) (local $t0 i32) (local $sum i32) (local $t1 i32) (local $value i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 v128)
     ;; 10 |     total := fn(xs: List[i32]) -> i32:
     global.get $stack
     global.get $stack_limit
@@ -69,6 +69,86 @@
         local.tee $sum
         local.set $t1
         block
+          block
+            local.get $rows.buffer.ptr
+            local.get $t1
+            i32.sub
+            local.tee $value
+            i32.const 4
+            i32.lt_u
+            local.get $rows.buffer.ptr
+            local.get $t1
+            i32.lt_u
+            i32.or
+            br_if 0
+            local.get $value
+            i32.const -4
+            i32.and
+            local.tee $value
+            i32.const 1073741823
+            i32.gt_u
+            br_if 0
+            local.get $value
+            i32.const 2
+            i32.shl
+            local.set $t2
+            memory.size $heap
+            local.set $t3
+            local.get $rows.len
+            local.get $t1
+            i32.const 2
+            i32.shl
+            i32.add
+            local.tee $t4
+            local.get $t2
+            i32.add
+            local.tee $t2
+            local.get $t4
+            i32.lt_u
+            local.get $t2
+            i32.const 1
+            i32.sub
+            i32.const 16
+            i32.shr_u
+            local.get $t3
+            i32.ge_u
+            i32.or
+            br_if 0
+            v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
+            local.set $t5
+            loop
+              local.get $t5
+              local.get $t4
+              v128.load $heap align=1
+              i32x4.add
+              local.set $t5
+              local.get $t4
+              i32.const 16
+              i32.add
+              local.tee $t4
+              local.get $t2
+              i32.ne
+              br_if 0
+            end
+            local.get $sum
+            local.get $t5
+            i32x4.extract_lane 0
+            i32.add
+            local.get $t5
+            i32x4.extract_lane 1
+            i32.add
+            local.get $t5
+            i32x4.extract_lane 2
+            i32.add
+            local.get $t5
+            i32x4.extract_lane 3
+            i32.add
+            local.set $sum
+            local.get $t1
+            local.get $value
+            i32.add
+            local.set $t1
+          end
           loop
             local.get $t1
             local.get $rows.buffer.ptr

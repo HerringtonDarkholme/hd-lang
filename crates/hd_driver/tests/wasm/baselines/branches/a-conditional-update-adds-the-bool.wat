@@ -53,7 +53,7 @@
     ;; 63 |     n
     local.get $n
   )
-  (func $count_flags (param $flags i32) (result i32) (local $n i32) (local $t0 i32) (local $front i32)
+  (func $count_flags (param $flags i32) (result i32) (local $n i32) (local $t0 i32) (local $front i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 v128)
     ;; 12 |     for flag in flags:
     local.get $flags
     i32.load $heap
@@ -62,6 +62,75 @@
     local.set $flags
     local.set $t0
     block
+      block
+        local.get $flags
+        i32.const 16
+        i32.lt_u
+        br_if 0
+        local.get $flags
+        i32.const -16
+        i32.and
+        local.tee $front
+        local.set $t1
+        memory.size $heap
+        local.set $t2
+        local.get $t0
+        local.tee $t3
+        local.get $t1
+        i32.add
+        local.tee $t1
+        local.get $t3
+        i32.lt_u
+        local.get $t1
+        i32.const 1
+        i32.sub
+        i32.const 16
+        i32.shr_u
+        local.get $t2
+        i32.ge_u
+        i32.or
+        br_if 0
+        v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
+        local.set $t4
+        loop
+          local.get $t4
+          local.get $t3
+          v128.load $heap align=1
+          i16x8.extadd_pairwise_i8x16_u
+          i32x4.extadd_pairwise_i16x8_u
+          i32x4.add
+          local.set $t4
+          local.get $t3
+          i32.const 16
+          i32.add
+          local.tee $t3
+          local.get $t1
+          i32.ne
+          br_if 0
+        end
+        local.get $n
+        local.get $t4
+        i32x4.extract_lane 0
+        i32.add
+        local.get $t4
+        i32x4.extract_lane 1
+        i32.add
+        local.get $t4
+        i32x4.extract_lane 2
+        i32.add
+        local.get $t4
+        i32x4.extract_lane 3
+        i32.add
+        local.set $n
+        local.get $flags
+        local.get $front
+        i32.sub
+        local.set $flags
+        local.get $t0
+        local.get $front
+        i32.add
+        local.set $t0
+      end
       loop
         local.get $flags
         i32.eqz

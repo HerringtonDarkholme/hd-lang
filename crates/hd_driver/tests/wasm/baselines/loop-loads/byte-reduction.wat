@@ -2,7 +2,7 @@
 == @build: native release
 (module
   (import "fixture" "heap" (memory $heap 1))
-  (func $sum (param $rows i32) (result i64) (local $total i64) (local $t0 i32) (local $front'1 i32) (local $t1 i32) (local $front'2 i32)
+  (func $sum (param $rows i32) (result i64) (local $total i64) (local $t0 i32) (local $front'1 i32) (local $t1 i32) (local $front'2 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 v128)
     ;; 7 |     for row in rows:
     local.get $rows
     i32.load $heap
@@ -34,6 +34,74 @@
             local.set $front'1
             local.set $t1
             block
+              block
+                local.get $front'1
+                i32.const 16
+                i32.lt_u
+                br_if 0
+                local.get $front'1
+                i32.const -16
+                i32.and
+                local.tee $front'2
+                local.set $t2
+                memory.size $heap
+                local.set $t3
+                local.get $t1
+                local.tee $t4
+                local.get $t2
+                i32.add
+                local.tee $t2
+                local.get $t4
+                i32.lt_u
+                local.get $t2
+                i32.const 1
+                i32.sub
+                i32.const 16
+                i32.shr_u
+                local.get $t3
+                i32.ge_u
+                i32.or
+                br_if 0
+                v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
+                local.set $t5
+                loop
+                  local.get $t5
+                  local.get $t4
+                  v128.load $heap align=1
+                  i16x8.extadd_pairwise_i8x16_u
+                  i32x4.extadd_pairwise_i16x8_u
+                  local.tee $t5
+                  i64x2.extend_low_i32x4_u
+                  local.get $t5
+                  i64x2.extend_high_i32x4_u
+                  i64x2.add
+                  i64x2.add
+                  local.set $t5
+                  local.get $t4
+                  i32.const 16
+                  i32.add
+                  local.tee $t4
+                  local.get $t2
+                  i32.ne
+                  br_if 0
+                end
+                local.get $total
+                local.get $t5
+                i64x2.extract_lane 0
+                i64.add
+                local.get $t5
+                i64x2.extract_lane 1
+                i64.add
+                local.set $total
+                local.get $front'1
+                local.get $front'2
+                i32.sub
+                local.set $front'1
+                local.get $t1
+                local.get $front'2
+                i32.add
+                local.set $t1
+              end
               loop
                 local.get $front'1
                 i32.eqz
@@ -72,7 +140,7 @@
 == @build: v8 release
 (module
   (import "fixture" "heap" (memory $heap 1))
-  (func $sum (param $rows i32) (result i64) (local $total i64) (local $t0 i32) (local $front'1 i32) (local $t1 i32) (local $front'2 i32)
+  (func $sum (param $rows i32) (result i64) (local $total i64) (local $t0 i32) (local $front'1 i32) (local $t1 i32) (local $front'2 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 v128)
     ;; 7 |     for row in rows:
     local.get $rows
     i32.load $heap
@@ -104,6 +172,74 @@
             local.set $front'1
             local.set $t1
             block
+              block
+                local.get $front'1
+                i32.const 16
+                i32.lt_u
+                br_if 0
+                local.get $front'1
+                i32.const -16
+                i32.and
+                local.tee $front'2
+                local.set $t2
+                memory.size $heap
+                local.set $t3
+                local.get $t1
+                local.tee $t4
+                local.get $t2
+                i32.add
+                local.tee $t2
+                local.get $t4
+                i32.lt_u
+                local.get $t2
+                i32.const 1
+                i32.sub
+                i32.const 16
+                i32.shr_u
+                local.get $t3
+                i32.ge_u
+                i32.or
+                br_if 0
+                v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
+                local.set $t5
+                loop
+                  local.get $t5
+                  local.get $t4
+                  v128.load $heap align=1
+                  i16x8.extadd_pairwise_i8x16_u
+                  i32x4.extadd_pairwise_i16x8_u
+                  local.tee $t5
+                  i64x2.extend_low_i32x4_u
+                  local.get $t5
+                  i64x2.extend_high_i32x4_u
+                  i64x2.add
+                  i64x2.add
+                  local.set $t5
+                  local.get $t4
+                  i32.const 16
+                  i32.add
+                  local.tee $t4
+                  local.get $t2
+                  i32.ne
+                  br_if 0
+                end
+                local.get $total
+                local.get $t5
+                i64x2.extract_lane 0
+                i64.add
+                local.get $t5
+                i64x2.extract_lane 1
+                i64.add
+                local.set $total
+                local.get $front'1
+                local.get $front'2
+                i32.sub
+                local.set $front'1
+                local.get $t1
+                local.get $front'2
+                i32.add
+                local.set $t1
+              end
               loop
                 local.get $front'1
                 i32.eqz

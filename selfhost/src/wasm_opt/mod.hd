@@ -186,6 +186,7 @@ pub use self.{
     tables,
     tail,
     threads,
+    vectorize,
     verify,
     wide,
     zeros,

@@ -1,0 +1,2925 @@
+## Unit-stride loop auto-vectorization in SIMD128: runs after `bounds` and
+## `peel` have removed in-loop range checks and hoisted invariant header loads,
+## and accelerates tight counted loops over contiguous 8-, 16-, 32- and 64-bit
+## elements on both `hd_engine` (ARM64 NEON / x86-64 SSE4.2) and V8.
+##
+## Five general unit-stride loop idioms share one symbolic single-iteration
+## analyzer and one vector-pre-loop + scalar-epilogue lowering (after LLVM's
+## `LoopVectorize`, `LoopIdiomRecognize` and `LoopAccessAnalysis`):
+##
+## 1. **Fill** (`dst[t] = inv`): splats any loop-invariant 8/16/32/64-bit
+##    integer or float value and stores 16 bytes per step;
+## 2. **Copy & elementwise map/zip** (`dst[t] = expr(src_k[t], inv)`): copies,
+##    in-place updates, shifts (`dst[i] = src[i + 1]`, backward `a[i] = a[i-1]`),
+##    and pure lane-wise integer, bitwise and IEEE-754 floating-point
+##    transforms, guarded by an exact runtime dependence distance check
+##    (`dst <= src || dst - src >= 16` forward; `dst >= src || src - dst >= 16`
+##    backward) whenever destination and source may alias;
+## 3. **Integer / bitwise reduction** (`acc = acc op src[t]`): exact modular
+##    sum (`+`), bitwise `|`, `&`, `^` over 8/16/32/64-bit elements (widening
+##    8/16-bit sums via `extadd_pairwise`), strictly refusing floating-point
+##    reductions so IEEE-754 rounding never reassociates;
+## 4. **Element search** (`if src[t] == needle: exit` / `!=`): scans 16 bytes
+##    per step with `eq` + `v128.any_true` (or `all_true; eqz`) and breaks to
+##    the original scalar loop on a hit, avoiding `i8x16.bitmask` in the hot
+##    loop (which costs ~15 instructions on ARM64 NEON);
+## 5. **Two-array compare / `memeq`** (`if a[t] != b[t]: exit` / `==`):
+##    compares 16 bytes per step with `eq` + `all_true; eqz` (or `any_true`)
+##    and falls back to the scalar loop on mismatch for the exact exit.
+##
+## Soundness:
+## - The original scalar loop stays intact immediately after a self-contained
+##   void `block` pre-loop, so no branch inside the loop is relabeled and short
+##   trips (`< VL`), odd tails (`trips % VL`), failed alias/range guards, and
+##   early exits execute the exact original scalar code.
+## - Every vector stream is guarded against address wrap and out-of-bounds
+##   traps (`start + mem_offset + vec_bytes <= memory.size << 16`), so the
+##   vector loop never traps where the scalar loop would not.
+## - Escaping non-carried temporaries are rejected using exact backward
+##   liveness (`pkg.wasm_opt.live.Live.entering`) lazily when a candidate writes
+##   a local also read elsewhere in the function.
+##
+## Cost: O(instructions + locals + branch targets). Innermost loops are
+## disjoint; each is analyzed in one linear walk with flat arenas and no
+## recursion on input depth; liveness runs at most once per function only when
+## a candidate needs it; one rebuild edits the body.
+use pkg.emit.op
+use pkg.emit.op.Op
+use pkg.emit.unit.{Func, Ins}
+use pkg.wasm_opt.facts.facts
+use pkg.wasm_opt.ins.{
+    GLOBAL_GET,
+    GLOBAL_SET,
+    NONE,
+    NOWHERE,
+    arg,
+    class_of,
+    code,
+    counts,
+    edit,
+    get,
+    i32c,
+    i64c,
+    ins,
+    ins1,
+    is_void,
+    leaves,
+    new_local,
+    opens,
+    set,
+    tee,
+    void_of,
+    word,
+    word2,
+    writes_local,
+}
+use pkg.wasm_opt.live.live
+use pkg.wasm_opt.structure.{FUNC, Structure, structure}
+use pkg.wasm_opt.wide.{form, number, ones, signed, sized, sized_ins}
+
+# Value classes (`pkg.emit.code`).
+let I32: u8 = 0
+let I64: u8 = 1
+let F32: u8 = 2
+let F64: u8 = 3
+let V128: u8 = 4
+
+# SIMD128 opcodes (after `0xfd`).
+let V_LOAD: u32 = 0x00
+let V_STORE: u32 = 0x0B
+
+let I8X16_SPLAT: u32 = 0x0F
+let I16X8_SPLAT: u32 = 0x10
+let I32X4_SPLAT: u32 = 0x11
+let I64X2_SPLAT: u32 = 0x12
+let F32X4_SPLAT: u32 = 0x13
+let F64X2_SPLAT: u32 = 0x14
+
+let I32X4_EXTRACT: u32 = 0x1B
+let I64X2_EXTRACT: u32 = 0x1D
+
+let I8X16_EQ: u32 = 0x23
+let I8X16_LT_S: u32 = 0x25
+let I8X16_LT_U: u32 = 0x26
+let I8X16_GT_S: u32 = 0x27
+let I8X16_GT_U: u32 = 0x28
+let I8X16_LE_S: u32 = 0x29
+let I8X16_LE_U: u32 = 0x2A
+let I8X16_GE_S: u32 = 0x2B
+let I8X16_GE_U: u32 = 0x2C
+
+let I16X8_EQ: u32 = 0x2D
+let I16X8_LT_S: u32 = 0x2F
+let I16X8_LT_U: u32 = 0x30
+let I16X8_GT_S: u32 = 0x31
+let I16X8_GT_U: u32 = 0x32
+let I16X8_LE_S: u32 = 0x33
+let I16X8_LE_U: u32 = 0x34
+let I16X8_GE_S: u32 = 0x35
+let I16X8_GE_U: u32 = 0x36
+
+let I32X4_EQ: u32 = 0x37
+let I32X4_LT_S: u32 = 0x39
+let I32X4_LT_U: u32 = 0x3A
+let I32X4_GT_S: u32 = 0x3B
+let I32X4_GT_U: u32 = 0x3C
+let I32X4_LE_S: u32 = 0x3D
+let I32X4_LE_U: u32 = 0x3E
+let I32X4_GE_S: u32 = 0x3F
+let I32X4_GE_U: u32 = 0x40
+
+let I64X2_EQ: u32 = 0xD6
+let I64X2_LT_S: u32 = 0xD8
+let I64X2_GT_S: u32 = 0xD9
+let I64X2_LE_S: u32 = 0xDA
+let I64X2_GE_S: u32 = 0xDB
+
+let V128_AND: u32 = 0x4E
+let V128_OR: u32 = 0x50
+let V128_XOR: u32 = 0x51
+let V128_ANY_TRUE: u32 = 0x53
+
+let I8X16_ALL_TRUE: u32 = 0x63
+let I16X8_ALL_TRUE: u32 = 0x83
+let I32X4_ALL_TRUE: u32 = 0xA3
+let I64X2_ALL_TRUE: u32 = 0xC3
+
+let I16X8_EXTADD_PAIRWISE_I8X16_S: u32 = 0x7C
+let I16X8_EXTADD_PAIRWISE_I8X16_U: u32 = 0x7D
+let I32X4_EXTADD_PAIRWISE_I16X8_S: u32 = 0x7E
+let I32X4_EXTADD_PAIRWISE_I16X8_U: u32 = 0x7F
+
+let I64X2_EXTEND_LOW_I32X4_S: u32 = 0xC7
+let I64X2_EXTEND_HIGH_I32X4_S: u32 = 0xC8
+let I64X2_EXTEND_LOW_I32X4_U: u32 = 0xC9
+let I64X2_EXTEND_HIGH_I32X4_U: u32 = 0xCA
+
+let I8X16_SHL: u32 = 0x6B
+let I8X16_SHR_S: u32 = 0x6C
+let I8X16_SHR_U: u32 = 0x6D
+let I8X16_ADD: u32 = 0x6E
+let I8X16_SUB: u32 = 0x71
+
+let I16X8_SHL: u32 = 0x8B
+let I16X8_SHR_S: u32 = 0x8C
+let I16X8_SHR_U: u32 = 0x8D
+let I16X8_ADD: u32 = 0x8E
+let I16X8_SUB: u32 = 0x91
+let I16X8_MUL: u32 = 0x95
+
+let I32X4_SHL: u32 = 0xAB
+let I32X4_SHR_S: u32 = 0xAC
+let I32X4_SHR_U: u32 = 0xAD
+let I32X4_ADD: u32 = 0xAE
+let I32X4_SUB: u32 = 0xB1
+let I32X4_MUL: u32 = 0xB5
+
+let I64X2_SHL: u32 = 0xCB
+let I64X2_SHR_S: u32 = 0xCC
+let I64X2_SHR_U: u32 = 0xCD
+let I64X2_ADD: u32 = 0xCE
+let I64X2_SUB: u32 = 0xD1
+
+let F32X4_ABS: u32 = 0xE0
+let F32X4_NEG: u32 = 0xE1
+let F32X4_SQRT: u32 = 0xE3
+let F32X4_ADD: u32 = 0xE4
+let F32X4_SUB: u32 = 0xE5
+let F32X4_MUL: u32 = 0xE6
+let F32X4_DIV: u32 = 0xE7
+
+let F64X2_ABS: u32 = 0xEC
+let F64X2_NEG: u32 = 0xED
+let F64X2_SQRT: u32 = 0xEF
+let F64X2_ADD: u32 = 0xF0
+let F64X2_SUB: u32 = 0xF1
+let F64X2_MUL: u32 = 0xF2
+let F64X2_DIV: u32 = 0xF3
+
+fn simd(opcode: u32) -> Ins:
+    ins1(op.SIMD, opcode)
+
+fn simd_lane(opcode: u32, lane: u32) -> Ins:
+    .Op(Op { code: op.SIMD, a: u64(opcode), b: u64(lane), simd: 0 })
+
+fn simd_mem(opcode: u32, offset: u64) -> Ins:
+    .Op(Op { code: op.SIMD_MEM, a: offset, b: 0, simd: opcode })
+
+fn vconst(lo: u64, hi: u64) -> Ins:
+    .Op(Op { code: op.V128_CONST, a: lo, b: hi, simd: 0 })
+
+# Loop-invariant expression DAG node.
+@derive(Eq, Hash)
+enum Inv:
+    Local(l: u32, cls: u8)
+    Global(g: u32, cls: u8)
+    Const(bits: u64, cls: u8)
+    Unary(code: u8, a: u32, cls: u8)
+    Binary(code: u8, a: u32, b: u32, cls: u8)
+    Load(load: Op, addr: u32, cls: u8)
+
+# A unit-stride memory stream: `base_inv + iv * scale + offset` plus Wasm
+# memarg `mem_offset`, accessing `width` bytes per trip.
+@derive(Eq, Hash)
+struct Stream:
+    base_inv: u32
+    iv: u32
+    scale: i64
+    offset: i64
+    mem_offset: u64
+    width: u8
+    load_op: u8
+
+# Elementwise lane expression DAG node for Map/Copy.
+@derive(Eq, Hash)
+enum Lane:
+    Load(stream: u32, load_op: u8)
+    Inv(inv: u32, cls: u8)
+    Unary(code: u8, a: u32)
+    Binary(code: u8, a: u32, b: u32)
+
+# How the header trip-count exit tests the counter.
+@derive(Eq)
+enum TripKind:
+    # `iv >=u limit` (step +1)
+    GeU
+    # `iv >=s limit` (step +1)
+    GeS
+    # `iv <=u limit` (step -1, backward)
+    LeU
+    # `iv == limit` (`while iv != limit`; resolved to GeU or LeU by step sign)
+    Eq
+    # `iv == 0` (step -1, countdown)
+    Eqz
+
+# Element comparison for Search (`elem <cmp> needle`).
+@derive(Eq)
+enum Cmp:
+    Eq
+    Ne
+    LtU
+    LeU
+    GtU
+    GeU
+    LtS
+    LeS
+    GtS
+    GeS
+
+impl Cmp:
+    fn negate(self) -> Cmp:
+        match self:
+            .Eq => .Ne
+            .Ne => .Eq
+            .LtU => .GeU
+            .LeU => .GtU
+            .GtU => .LeU
+            .GeU => .LtU
+            .LtS => .GeS
+            .LeS => .GtS
+            .GtS => .LeS
+            .GeS => .LtS
+
+    fn swap(self) -> Cmp:
+        match self:
+            .Eq => .Eq
+            .Ne => .Ne
+            .LtU => .GtU
+            .LeU => .GeU
+            .GtU => .LtU
+            .GeU => .LeU
+            .LtS => .GtS
+            .LeS => .GeS
+            .GtS => .LtS
+            .GeS => .LeS
+
+# How a Search/Compare2 hit leaves the vector loop: either fall back to the
+# scalar loop to find the exact lane, or exit directly when no loop-varying
+# local is needed on the exit path.
+enum Direct:
+    None
+    Branch(depth: u32)
+    Arm(insns: List[Ins])
+
+# Symbolic value during the single-iteration walk.
+enum Sym:
+    Inv(id: u32, cls: u8)
+    # `base_inv + iv * scale + offset` (`base_inv == NONE` for 0).
+    Affine(base_inv: u32, iv: u32, scale: i64, offset: i64, wide: bool)
+    Lane(id: u32, width: u8, cls: u8, direct_load: u8)
+    TripExit(iv: u32, limit: u32, kind: TripKind, negated: bool)
+    Search(stream: u32, load_op: u8, needle: u32, cmp: Cmp)
+    Compare2(s1: u32, s2: u32, load_op: u8, on_eq: bool)
+    Reduce(acc: u32, op: u8, stream: u32, load_op: u8, acc_wide: bool, signed_ext: bool)
+    Unknown
+
+enum Kind:
+    Fill(dst: Stream, val: u32, val_cls: u8, store_op: u8)
+    Map(dst: Stream, expr: u32, store_op: u8, backward: bool)
+    Reduce(acc: u32, op: u8, stream: u32, load_op: u8, acc_wide: bool, signed_ext: bool)
+    Search(stream: u32, load_op: u8, needle: u32, cmp: Cmp, direct: Direct)
+    Compare2(s1: u32, s2: u32, load_op: u8, on_eq: bool, direct: Direct)
+
+struct Plan:
+    loop_at: usize
+    trip_iv: u32
+    trip_limit: u32
+    trip_kind: TripKind
+    iv_wide: bool
+    iv_zero: bool
+    width: u8
+    steps: List[(u32, i64)]
+    invs: List[Inv]
+    streams: List[Stream]
+    lanes: List[Lane]
+    kind: Kind
+    # Non-carried locals written on the continuing path that also have reads
+    # outside the loop: checked lazily against `Live.entering`.
+    check_live: List[u32]
+
+struct Walk:
+    invs: List[Inv] = []
+    inv_ids: Map[Inv, u32] = {}
+    streams: List[Stream] = []
+    stream_ids: Map[Stream, u32] = {}
+    lanes: List[Lane] = []
+    lane_ids: Map[Lane, u32] = {}
+    # Locals written on the continuing path (outside exit arms).
+    path_written: Map[u32, bool] = {}
+    # Current symbolic value of written locals.
+    now: Map[u32, Sym] = {}
+    # Locals read before being written on the continuing path.
+    carried: Map[u32, bool] = {}
+    # Reads of each local inside the loop (main path + exit arms).
+    reads: Map[u32, u32] = {}
+    # Trip exit discovered.
+    trip_iv: u32 = NONE
+    trip_limit: u32 = NONE
+    trip_kind: TripKind = .GeU
+    has_trip: bool = false
+    # Early exit discovered (Search / Compare2).
+    early_exit: Sym = .Unknown
+    has_early: bool = false
+    early_br_at: usize = NOWHERE
+    early_arm_start: usize = NOWHERE
+    early_arm_end: usize = NOWHERE
+    early_arm_pure: bool = false
+    early_arm_returns: bool = false
+    # Single store discovered.
+    has_store: bool = false
+    store_dst: Stream = Stream {
+        base_inv: NONE,
+        iv: NONE,
+        scale: 0,
+        offset: 0,
+        mem_offset: 0,
+        width: 0,
+        load_op: 0,
+    }
+    store_val: Sym = .Unknown
+    store_op: u8 = 0
+    writes_mem: bool = false
+
+fn load_info(c: u8) -> (u8, u8)?:
+    if c == op.I32_LOAD8_U || c == op.I32_LOAD8_S:
+        .Some((1, I32))
+    else if c == op.I32_LOAD16_U || c == op.I32_LOAD16_S:
+        .Some((2, I32))
+    else if c == op.I32_LOAD:
+        .Some((4, I32))
+    else if c == op.I64_LOAD:
+        .Some((8, I64))
+    else if c == op.F32_LOAD:
+        .Some((4, F32))
+    else if c == op.F64_LOAD:
+        .Some((8, F64))
+    else:
+        .None
+
+fn store_info(c: u8) -> (u8, u8)?:
+    if c == op.I32_STORE8:
+        .Some((1, I32))
+    else if c == op.I32_STORE16:
+        .Some((2, I32))
+    else if c == op.I32_STORE:
+        .Some((4, I32))
+    else if c == op.I64_STORE:
+        .Some((8, I64))
+    else if c == op.F32_STORE:
+        .Some((4, F32))
+    else if c == op.F64_STORE:
+        .Some((8, F64))
+    else:
+        .None
+
+fn lanes_of(width: u8) -> u32:
+    16 / u32(width)
+
+fn log2_width(width: u8) -> u32:
+    if width == 1: 0 else if width == 2: 1 else if width == 4: 2 else: 3
+
+fn inv_class(inv: &Inv) -> u8:
+    match inv:
+        .Local(_, cls) => cls
+        .Global(_, cls) => cls
+        .Const(_, cls) => cls
+        .Unary(_, _, cls) => cls
+        .Binary(_, _, _, cls) => cls
+        .Load(_, _, cls) => cls
+
+fn is_pure_lane_unary(c: u8) -> bool:
+    (
+        c == op.F32_ABS
+        || c == op.F32_NEG
+        || c == op.F32_SQRT
+        || c == op.F64_ABS
+        || c == op.F64_NEG
+        || c == op.F64_SQRT
+    )
+
+fn is_pure_lane_binary(c: u8, width: u8) -> bool:
+    if c == op.F32_ADD || c == op.F32_SUB || c == op.F32_MUL || c == op.F32_DIV:
+        return width == 4
+    if c == op.F64_ADD || c == op.F64_SUB || c == op.F64_MUL || c == op.F64_DIV:
+        return width == 8
+    let (n, wide) = form(c)
+    if wide && width != 8:
+        return false
+    if !wide && width == 8:
+        return false
+    if n == op.I32_ADD || n == op.I32_SUB || n == op.I32_AND || n == op.I32_OR || n == op.I32_XOR:
+        return true
+    if n == op.I32_MUL:
+        # i8x16 has no mul; i64x2.mul is expensive (10 insns on ARM64 NEON).
+        return width == 2 || width == 4
+    false
+
+fn is_reduce_op(c: u8) -> bool:
+    let (n, _) = form(c)
+    n == op.I32_ADD || n == op.I32_AND || n == op.I32_OR || n == op.I32_XOR
+
+fn is_inv_unary(c: u8) -> bool:
+    (
+        c == op.I64_EXTEND_I32_U
+        || c == op.I64_EXTEND_I32_S
+        || c == op.I32_WRAP_I64
+        || is_pure_lane_unary(c)
+    )
+
+fn inv_unary_class(c: u8, a_cls: u8) -> u8:
+    if c == op.I64_EXTEND_I32_U || c == op.I64_EXTEND_I32_S:
+        I64
+    else if c == op.I32_WRAP_I64:
+        I32
+    else:
+        a_cls
+
+fn is_inv_binary(c: u8) -> bool:
+    let (n, _) = form(c)
+    (
+        n == op.I32_ADD
+        || n == op.I32_SUB
+        || n == op.I32_MUL
+        || n == op.I32_AND
+        || n == op.I32_OR
+        || n == op.I32_XOR
+        || n == op.I32_SHL
+        || n == op.I32_SHR_S
+        || n == op.I32_SHR_U
+        || c == op.F32_ADD
+        || c == op.F32_SUB
+        || c == op.F32_MUL
+        || c == op.F32_DIV
+        || c == op.F64_ADD
+        || c == op.F64_SUB
+        || c == op.F64_MUL
+        || c == op.F64_DIV
+    )
+
+## Vectorizes eligible unit-stride innermost loops of `f`; returns whether any
+## loop was transformed.
+pub fn run(f: &mut Func) -> bool:
+    let has_loop = false
+    for i in &f.body:
+        if code(i) == op.LOOP:
+            has_loop = true
+            break
+    if !has_loop:
+        return false
+    s := structure(f)
+    if !s.valid:
+        return false
+    let (func_reads, func_writes) = counts(f)
+    # Mark top-level innermost loops (not nested inside any outer loop) in one
+    # linear walk over control rows so `iv_starts_zero` is strictly O(1).
+    let mut top_loops: Map[usize, bool] = {}
+    let loop_nest: usize = 0
+    let mut loop_stack: List[u8] = []
+    for r in &s.rows:
+        if opens(r.code):
+            if r.code == op.LOOP && loop_nest == 0:
+                top_loops[usize(r.at)] = true
+            if r.code == op.LOOP:
+                loop_nest += 1
+            loop_stack.push(r.code)
+        else if r.code == op.END:
+            if loop_stack.pop() == .Some(op.LOOP):
+                loop_nest -= 1
+    let mut candidates: List[Plan] = []
+    for loop_at in s.innermost():
+        if is_void(&f.body[loop_at]):
+            is_top := top_loops.contains_key(&loop_at)
+            match analyze(f, &s, loop_at, is_top, &func_reads, &func_writes):
+                .Some(p) => candidates.push(p)
+                .None => pass
+    if candidates.is_empty():
+        return false
+    # Lazy exact liveness filter for candidates that write a non-carried local
+    # also read elsewhere in `f` (common after local coalescing).
+    let mut need_live: List[usize] = []
+    for k in 0..candidates.len():
+        if !candidates[k].check_live.is_empty():
+            need_live.push(k)
+    let mut keep: List[bool] = List::filled(candidates.len(), true)
+    if !need_live.is_empty():
+        let .Some(lv) = live(f, .None) else:
+            return false
+        loop_ats := [for k in &need_live => candidates[*k].loop_at]
+        live_ins := lv.entering(f, &loop_ats)
+        for idx in 0..need_live.len():
+            k := need_live[idx]
+            ins_set := &live_ins[idx]
+            for l in &candidates[k].check_live:
+                if ins_set.contains(l):
+                    keep[k] = false
+                    break
+    let mut plans: List[Plan] = []
+    for (k, p) in candidates.into_iter().enumerate():
+        if keep[k]:
+            plans.push(p)
+    if plans.is_empty():
+        return false
+    let mut e = edit(f, 80 * plans.len())
+    for p in &plans:
+        e.upto(p.loop_at)
+        pre := emit_preloop(f, p)
+        e.put(&pre, p.loop_at, p.loop_at + 1)
+    e.finish(f)
+    true
+
+# Checks if an innermost loop at `start` is a clean unit-stride candidate.
+fn analyze(
+    f: &Func,
+    s: &Structure,
+    start: usize,
+    is_top: bool,
+    func_reads: &List[u32],
+    func_writes: &List[u32],
+) -> Plan?:
+    b := &f.body
+    end := s.end(start)
+    if end < start + 3 || code(&b[end - 1]) != op.BR || arg(&b[end - 1]) != 0:
+        return .None
+    back := end - 1
+    loop_depth := s.depth(start) + 1
+    let mut w = Walk {}
+    let mut in_writes: Map[u32, u32] = {}
+    let writes_mem = false
+    let reads_mem = false
+    let store_count: usize = 0
+    # Pre-scan: reject unsupported ops, collect written locals on continuing path.
+    let at = start + 1
+    while at < back:
+        i := &b[at]
+        c := code(i)
+        ft := facts(i)
+        if ft.calls() || ft.traps() || ft.syncs() || ft.opaque():
+            return .None
+        if (
+            c == op.BR_TABLE
+            || c == op.MEMORY_COPY
+            || c == op.MEMORY_FILL
+            || c == op.MEMORY_GROW
+            || c == GLOBAL_SET
+        ):
+            return .None
+        if (c == op.BR || c == op.BR_IF) && arg(i) == s.depth(at) - loop_depth:
+            # Mid-loop `continue` targeting loop header.
+            return .None
+        if c == op.IF:
+            # Only void `if` without `else` (exit arm) is allowed.
+            if !is_void(i) || s.otherwise(at).is_some():
+                return .None
+            arm_end := s.end(at)
+            # Check exit arm contains no memory writes / unsupported ops, and
+            # leaves the loop on every path.
+            for k in at + 1..arm_end:
+                ac := code(&b[k])
+                aft := facts(&b[k])
+                if aft.writes_memory() || aft.syncs() || aft.calls() || ac == op.BR_TABLE:
+                    return .None
+                if writes_local(ac):
+                    l := arg(&b[k])
+                    in_writes[l] = in_writes.get(&l).copied().unwrap_or(0) + 1
+            at = arm_end + 1
+            continue
+        if ft.writes_memory():
+            writes_mem = true
+            store_count += 1
+            if store_count > 1:
+                return .None
+        if ft.loads():
+            reads_mem = true
+        if writes_local(c):
+            l := arg(i)
+            w.path_written[l] = true
+            in_writes[l] = in_writes.get(&l).copied().unwrap_or(0) + 1
+        at += 1
+    if !writes_mem && !reads_mem:
+        return .None
+    w.writes_mem = writes_mem
+    w.iterate(f, s, start + 1, back)?
+    if !w.has_trip:
+        return .None
+    # Verify trip counter is a carried induction variable with unit step.
+    if !w.carried.contains_key(&w.trip_iv):
+        return .None
+    trip_step := w.step_of(w.trip_iv)?
+    let backward = false
+    let mut trip_kind = w.trip_kind
+    match trip_kind:
+        .GeU =>
+            if trip_step != 1:
+                return .None
+        .GeS =>
+            if trip_step != 1:
+                return .None
+        .LeU =>
+            if trip_step != -1:
+                return .None
+            backward = true
+        .Eq =>
+            if trip_step == 1:
+                trip_kind = .GeU
+            else if trip_step == -1:
+                trip_kind = .LeU
+                backward = true
+            else:
+                return .None
+        .Eqz =>
+            if trip_step != -1:
+                return .None
+    # Check constant trip count < VL isn't wasted (checked once width is known).
+    iv_wide := class_of(f, usize(w.trip_iv)) == I64
+    if iv_wide != f.memory64:
+        return .None
+    # Collect all carried locals: each must be an IV (constant step) or a
+    # single reduction accumulator.
+    let mut steps: List[(u32, i64)] = []
+    let mut red_acc: u32 = NONE
+    let mut red_op: u8 = 0
+    let mut red_stream: u32 = NONE
+    let mut red_load: u8 = 0
+    let mut red_wide: bool = false
+    let mut red_signed: bool = false
+    for (l, _) in &w.carried:
+        match w.now.get(l):
+            .Some(.Affine(base, iv, scale, off, _)) if base == NONE && iv == *l && scale == 1 =>
+                if off != 0:
+                    steps.push((*l, off))
+            .Some(.Reduce(acc, rop, st, lop, aw, se)) if acc == *l && red_acc == NONE =>
+                red_acc = acc
+                red_op = rop
+                red_stream = st
+                red_load = lop
+                red_wide = aw
+                red_signed = se
+            _ => return .None
+    steps.sort()
+    # Non-carried locals written on the continuing path: collect any that have
+    # reads outside this loop so we can check `Live.entering`.
+    let mut check_live: List[u32] = []
+    for (l, _) in &w.path_written:
+        if !w.carried.contains_key(l):
+            in_reads := w.reads.get(l).copied().unwrap_or(0)
+            if in_reads != func_reads[*l]:
+                check_live.push(*l)
+    # Classify the loop idiom and validate every stream's unit stride.
+    let mut kind: Kind = .Search(0, 0, 0, .Eq, .None)
+    let mut elem_width: u8 = 0
+    if w.has_store:
+        if w.has_early || red_acc != NONE:
+            return .None
+        dst := w.store_dst
+        elem_width = dst.width
+        dst_stride := w.stream_stride(&dst)?
+        want_stride := if backward: -i64(elem_width) else: i64(elem_width)
+        if dst_stride != want_stride:
+            return .None
+        match w.store_val:
+            .Inv(vid, vcls) =>
+                if !w.streams.is_empty() || backward:
+                    return .None
+                kind = .Fill(dst, vid, vcls, w.store_op)
+            .Lane(expr_id, lwidth, _, _) =>
+                if lwidth != elem_width || w.streams.is_empty():
+                    return .None
+                # For backward copy, allow only pure copy (direct load).
+                if backward:
+                    match w.lanes[expr_id]:
+                        .Load(_, _) => pass
+                        _ => return .None
+                for st in &w.streams:
+                    if st.width != elem_width || w.stream_stride(st)? != want_stride:
+                        return .None
+                kind = .Map(dst, expr_id, w.store_op, backward)
+            _ => return .None
+    else if red_acc != NONE:
+        if w.has_early || backward || w.streams.len() != 1:
+            return .None
+        st := &w.streams[red_stream]
+        elem_width = st.width
+        if w.stream_stride(st)? != i64(elem_width):
+            return .None
+        # Reject if accumulator was read anywhere else in the loop.
+        if w.reads.get(&red_acc).copied().unwrap_or(0) != 1:
+            return .None
+        kind = .Reduce(red_acc, red_op, red_stream, red_load, red_wide, red_signed)
+    else if w.has_early:
+        if backward:
+            return .None
+        direct := build_direct(f, s, start, &w, func_reads)
+        match w.early_exit:
+            .Search(st_id, lop, needle, cmp) =>
+                st := &w.streams[st_id]
+                elem_width = st.width
+                if w.stream_stride(st)? != i64(elem_width):
+                    return .None
+                if !valid_search_cmp(lop, elem_width, cmp):
+                    return .None
+                kind = .Search(st_id, lop, needle, cmp, direct)
+            .Compare2(s1, s2, lop, on_eq) =>
+                st1 := &w.streams[s1]
+                st2 := &w.streams[s2]
+                if st1.width != st2.width:
+                    return .None
+                elem_width = st1.width
+                if (
+                    w.stream_stride(st1)? != i64(elem_width)
+                    || w.stream_stride(st2)? != i64(elem_width)
+                ):
+                    return .None
+                kind = .Compare2(s1, s2, lop, on_eq, direct)
+            _ => return .None
+    else:
+        return .None
+    if elem_width == 0:
+        return .None
+    # Skip compile-time constant trip counts strictly below min_trips.
+    if w.trip_limit != NONE:
+        match w.invs[w.trip_limit]:
+            .Const(bits, _) if trip_kind == .GeU && bits < u64(min_trips_of(elem_width, &kind)) =>
+                return .None
+            _ => pass
+    iv_zero := iv_starts_zero(
+        f,
+        start,
+        is_top,
+        w.trip_iv,
+        in_writes.get(&w.trip_iv).copied().unwrap_or(0),
+        func_writes[w.trip_iv],
+    )
+    .Some(
+        Plan {
+            loop_at: start,
+            trip_iv: w.trip_iv,
+            trip_limit: w.trip_limit,
+            trip_kind,
+            iv_wide,
+            iv_zero,
+            width: elem_width,
+            steps,
+            invs: w.invs,
+            streams: w.streams,
+            lanes: w.lanes,
+            kind,
+            check_live,
+        },
+    )
+
+# Proves `iv == 0` on entry to `loop_at` either because it is a default-zero
+# non-parameter local written nowhere outside this top-level loop, or because
+# a dominating straight-line `const 0; set/tee iv` precedes `loop_at`.
+fn iv_starts_zero(
+    f: &Func,
+    loop_at: usize,
+    is_top: bool,
+    iv: u32,
+    loop_writes: u32,
+    total_writes: u32,
+) -> bool:
+    if is_top && iv >= u32(f.params.len()) && loop_writes == total_writes:
+        return true
+    b := &f.body
+    let k = loop_at
+    while k > 0:
+        k -= 1
+        c := code(&b[k])
+        if writes_local(c) && arg(&b[k]) == iv:
+            if k > 0:
+                pc := code(&b[k - 1])
+                if (pc == op.I32_CONST || pc == op.I64_CONST) && word(&b[k - 1]) == 0:
+                    return true
+            return false
+        if (
+            c == op.END
+            || c == op.ELSE
+            || c == op.LOOP
+            || leaves(c)
+            || c == op.BR_IF
+            || facts(&b[k]).calls()
+        ):
+            return false
+    false
+
+impl Walk:
+    fn step_of(&self, l: u32) -> i64?:
+        match self.now.get(&l):
+            .Some(.Affine(base, iv, scale, off, _)) if base == NONE && iv == l && scale == 1 =>
+                .Some(off)
+            _ => .None
+
+    fn stream_stride(&self, st: &Stream) -> i64?:
+        iv_step := self.step_of(st.iv)?
+        iv_step.checked_mul(st.scale)
+
+    fn inv(&mut self, n: Inv) -> u32:
+        match self.inv_ids.get(&n):
+            .Some(id) => return *id
+            .None => pass
+        id := u32(self.invs.len())
+        self.invs.push(n)
+        self.inv_ids[n] = id
+        id
+
+    fn stream(&mut self, st: Stream) -> u32:
+        match self.stream_ids.get(&st):
+            .Some(id) => return *id
+            .None => pass
+        id := u32(self.streams.len())
+        self.streams.push(st)
+        self.stream_ids[st] = id
+        id
+
+    fn lane(&mut self, l: Lane) -> u32:
+        match self.lane_ids.get(&l):
+            .Some(id) => return *id
+            .None => pass
+        id := u32(self.lanes.len())
+        self.lanes.push(l)
+        self.lane_ids[l] = id
+        id
+
+    fn inv_const(&mut self, bits: u64, cls: u8) -> Sym:
+        .Inv(self.inv(.Const(bits, cls)), cls)
+
+    fn literal_u64(&self, v: Sym) -> u64?:
+        match v:
+            .Inv(id, cls) if cls == I32 || cls == I64 =>
+                match self.invs[id]:
+                    .Const(bits, _) => .Some(bits)
+                    _ => .None
+            _ => .None
+
+    fn literal_i64(&self, v: Sym, wide: bool) -> i64?:
+        bits := self.literal_u64(v)?
+        .Some(signed(bits, wide))
+
+    fn read_local(&mut self, f: &Func, l: u32) -> Sym:
+        self.reads[l] = self.reads.get(&l).copied().unwrap_or(0) + 1
+        match self.now.get(&l):
+            .Some(v) => return *v
+            .None => pass
+        cls := class_of(f, usize(l))
+        if self.path_written.contains_key(&l):
+            self.carried[l] = true
+            if cls == I32 || cls == I64:
+                return .Affine(NONE, l, 1, 0, cls == I64)
+            return .Unknown
+        .Inv(self.inv(.Local(l, cls)), cls)
+
+    fn iterate(&mut self, f: &Func, s: &Structure, start: usize, back: usize) -> bool?:
+        b := &f.body
+        let mut stack: List[Sym] = []
+        let mut blocks: List[usize] = []
+        let at = start
+        while at < back:
+            i := &b[at]
+            c := code(i)
+            if c == op.I32_CONST:
+                stack.push(self.inv_const(word(i), I32))
+            else if c == op.I64_CONST:
+                stack.push(self.inv_const(word(i), I64))
+            else if c == op.F32_CONST:
+                stack.push(self.inv_const(word(i), F32))
+            else if c == op.F64_CONST:
+                stack.push(self.inv_const(word(i), F64))
+            else if c == op.LOCAL_GET:
+                stack.push(self.read_local(f, arg(i)))
+            else if writes_local(c):
+                l := arg(i)
+                v := stack.pop()?
+                if c == op.LOCAL_TEE:
+                    stack.push(v)
+                self.now[l] = v
+            else if c == GLOBAL_GET:
+                # Globals are invariant (no calls or global.set in loop).
+                # Class inferred as I32 unless memory64; skip unknown class.
+                if !f.memory64:
+                    stack.push(.Inv(self.inv(.Global(arg(i), I32)), I32))
+                else:
+                    stack.push(.Unknown)
+            else if c == op.DROP:
+                _ := stack.pop()?
+            else if c == op.I32_EQZ || c == op.I64_EQZ:
+                v := stack.pop()?
+                stack.push(self.eval_eqz(v, c == op.I64_EQZ))
+            else if is_inv_unary(c):
+                v := stack.pop()?
+                stack.push(self.eval_unary(c, v))
+            else if c == op.BLOCK && is_void(i):
+                blocks.push(s.end(at))
+            else if c == op.END && blocks.last() == .Some(at):
+                _ := blocks.pop()
+            else if c == op.BR && usize(arg(i)) < blocks.len():
+                target := blocks.len() - 1 - usize(arg(i))
+                at = blocks[target]
+                blocks.truncate(target + 1)
+                continue
+            else if c == op.BR_IF && usize(arg(i)) > blocks.len():
+                cond := stack.pop()?
+                self.record_exit(cond, at, NOWHERE, NOWHERE, false, false)?
+            else if c == op.IF && is_void(i) && s.otherwise(at).is_none():
+                cond := stack.pop()?
+                arm_end := s.end(at)
+                let (pure_arm, ret_arm) = self.check_exit_arm(
+                    f,
+                    at + 1,
+                    arm_end,
+                    u32(blocks.len()),
+                )?
+                self.record_exit(cond, NOWHERE, at + 1, arm_end, pure_arm, ret_arm)?
+                at = arm_end
+            else if load_info(c).is_some():
+                let .Op(o) = i else:
+                    return .None
+                addr := stack.pop()?
+                stack.push(self.eval_load(o, addr, f.memory64)?)
+            else if store_info(c).is_some():
+                let .Op(o) = i else:
+                    return .None
+                val := stack.pop()?
+                addr := stack.pop()?
+                self.eval_store(o, addr, val, f.memory64)?
+            else if self.is_binary_op(c):
+                y := stack.pop()?
+                x := stack.pop()?
+                stack.push(self.eval_binary(c, x, y))
+            else:
+                return .None
+            at += 1
+        if blocks.is_empty(): .Some(true) else: .None
+
+    fn is_binary_op(&self, c: u8) -> bool:
+        let (n, _) = form(c)
+        (
+            is_inv_binary(c)
+            || n == op.I32_EQ
+            || n == op.I32_NE
+            || n == op.I32_LT_S
+            || n == op.I32_LT_U
+            || n == op.I32_GT_S
+            || n == op.I32_GT_U
+            || n == op.I32_LE_S
+            || n == op.I32_LE_U
+            || n == op.I32_GE_S
+            || n == op.I32_GE_U
+        )
+
+    fn eval_eqz(&mut self, v: Sym, wide: bool) -> Sym:
+        match v:
+            .Affine(base, iv, scale, off, aw) if (
+                base == NONE
+                && scale == 1
+                && off == 0
+                && aw == wide
+            ) =>
+                .TripExit(iv, NONE, .Eqz, false)
+            .TripExit(iv, lim, kind, neg) => .TripExit(iv, lim, kind, !neg)
+            .Search(st, lop, needle, cmp) => .Search(st, lop, needle, cmp.negate())
+            .Compare2(s1, s2, lop, on_eq) => .Compare2(s1, s2, lop, !on_eq)
+            _ => .Unknown
+
+    fn eval_unary(&mut self, c: u8, v: Sym) -> Sym:
+        match v:
+            .Inv(id, cls) =>
+                out_cls := inv_unary_class(c, cls)
+                .Inv(self.inv(.Unary(c, id, out_cls)), out_cls)
+            .Lane(id, width, cls, direct) =>
+                if is_pure_lane_unary(c):
+                    .Lane(self.lane(.Unary(c, id)), width, cls, 0)
+                else if (c == op.I64_EXTEND_I32_U || c == op.I64_EXTEND_I32_S) && direct != 0:
+                    # Widening a direct load for an i64 reduction (`acc_i64 += i64(load)`).
+                    .Lane(id, width, I64, if c == op.I64_EXTEND_I32_S: direct | 0x80 else: direct)
+                else:
+                    .Unknown
+            _ => .Unknown
+
+    fn eval_load(&mut self, o: Op, addr: Sym, wide_heap: bool) -> Sym?:
+        if o.b >> 32 != 0:
+            return .None
+        let (width, cls) = load_info(o.code)?
+        match addr:
+            .Inv(id, _) =>
+                # Invariant load: only allowed in read-only loops before any early exit.
+                if self.writes_mem || self.has_early:
+                    return .Some(.Unknown)
+                .Some(.Inv(self.inv(.Load(o, id, cls)), cls))
+            .Affine(base_inv, iv, scale, offset, aw) =>
+                if aw != wide_heap || scale == 0:
+                    return .Some(.Unknown)
+                st := Stream {
+                    base_inv,
+                    iv,
+                    scale,
+                    offset,
+                    mem_offset: o.a,
+                    width,
+                    load_op: o.code,
+                }
+                sid := self.stream(st)
+                lid := self.lane(.Load(sid, o.code))
+                .Some(.Lane(lid, width, cls, o.code))
+            _ => .Some(.Unknown)
+
+    fn eval_store(&mut self, o: Op, addr: Sym, val: Sym, wide_heap: bool) -> bool?:
+        if o.b >> 32 != 0 || self.has_store || !self.has_trip:
+            return .None
+        let (width, cls) = store_info(o.code)?
+        let .Affine(base_inv, iv, scale, offset, aw) = addr else:
+            return .None
+        if aw != wide_heap || scale == 0:
+            return .None
+        match val:
+            .Inv(_, vcls) if vcls == cls => pass
+            .Lane(_, lwidth, lcls, _) if lwidth == width && lcls == cls => pass
+            _ => return .None
+        self.has_store = true
+        self.store_dst = Stream { base_inv, iv, scale, offset, mem_offset: o.a, width, load_op: 0 }
+        self.store_val = val
+        self.store_op = o.code
+        .Some(true)
+
+    fn eval_binary(&mut self, c: u8, x: Sym, y: Sym) -> Sym:
+        # Both invariant -> invariant.
+        match (x, y):
+            (.Inv(a, ac), .Inv(b, _)) if is_inv_binary(c) =>
+                return .Inv(self.inv(.Binary(c, a, b, ac)), ac)
+            _ => pass
+        let (n, wide) = form(c)
+        # Check for reduction: `acc_local <op> direct_load`.
+        if is_reduce_op(c):
+            match (x, y):
+                (.Affine(base, acc, scale, off, aw), .Lane(lid, width, lcls, direct)) =>
+                    if base == NONE && scale == 1 && off == 0 && aw == wide && direct != 0:
+                        match self.lanes[lid]:
+                            .Load(sid, lop) =>
+                                signed_ext := direct & 0x80 != 0
+                                if (lcls == I64) == wide:
+                                    return .Reduce(acc, c, sid, lop, wide, signed_ext)
+                            _ => pass
+                (.Lane(lid, width, lcls, direct), .Affine(base, acc, scale, off, aw)) =>
+                    if base == NONE && scale == 1 && off == 0 && aw == wide && direct != 0:
+                        match self.lanes[lid]:
+                            .Load(sid, lop) =>
+                                signed_ext := direct & 0x80 != 0
+                                if (lcls == I64) == wide:
+                                    return .Reduce(acc, c, sid, lop, wide, signed_ext)
+                            _ => pass
+                _ => pass
+        # Check for Search / Compare2: comparisons on direct loads.
+        match cmp_of(n):
+            .Some(cmp) =>
+                match (x, y):
+                    (.Lane(lid, _, lcls, direct), .Inv(nid, ncls)) =>
+                        if direct != 0 && lcls == ncls && (lcls == I64) == wide:
+                            match self.lanes[lid]:
+                                .Load(sid, lop) => return .Search(sid, lop, nid, cmp)
+                                _ => pass
+                    (.Inv(nid, ncls), .Lane(lid, _, lcls, direct)) =>
+                        if direct != 0 && lcls == ncls && (lcls == I64) == wide:
+                            match self.lanes[lid]:
+                                .Load(sid, lop) => return .Search(sid, lop, nid, cmp.swap())
+                                _ => pass
+                    (.Lane(l1, w1, c1, d1), .Lane(l2, w2, c2, d2)) if cmp == .Eq || cmp == .Ne =>
+                        if d1 != 0 && d2 != 0 && w1 == w2 && c1 == c2 && (c1 == I64) == wide:
+                            match (self.lanes[l1], self.lanes[l2]):
+                                (.Load(s1, op1), .Load(s2, op2)) if op1 == op2 =>
+                                    return .Compare2(s1, s2, op1, cmp == .Eq)
+                                _ => pass
+                    _ => pass
+            .None => pass
+        # Elementwise lane operations (for Map).
+        match (x, y):
+            (.Lane(a, w1, c1, _), .Lane(b, w2, c2, _)) if w1 == w2 && c1 == c2 =>
+                if is_pure_lane_binary(c, w1):
+                    return .Lane(self.lane(.Binary(c, a, b)), w1, c1, 0)
+            (.Lane(a, w1, c1, d1), .Inv(bid, bc)) if c1 == bc =>
+                # Identity mask `& 0xFF` on u8 or `& 0xFFFF` on u16.
+                if n == op.I32_AND && !wide:
+                    match self.literal_u64(y):
+                        .Some(mask) if (w1 == 1 && mask == 0xFF) || (w1 == 2 && mask == 0xFFFF) =>
+                            return x
+                        _ => pass
+                if is_pure_lane_binary(c, w1):
+                    b := self.lane(.Inv(bid, bc))
+                    return .Lane(self.lane(.Binary(c, a, b)), w1, c1, 0)
+                if self.valid_lane_shift(n, w1, d1, y):
+                    b := self.lane(.Inv(bid, bc))
+                    return .Lane(self.lane(.Binary(c, a, b)), w1, c1, 0)
+            (.Inv(aid, ac), .Lane(b, w2, c2, _)) if ac == c2 =>
+                if is_pure_lane_binary(c, w2):
+                    a := self.lane(.Inv(aid, ac))
+                    return .Lane(self.lane(.Binary(c, a, b)), w2, c2, 0)
+            _ => pass
+        # Affine arithmetic & trip-count comparisons.
+        self.eval_affine(n, wide, x, y)
+
+    fn valid_lane_shift(&self, n: u8, width: u8, direct: u8, count: Sym) -> bool:
+        if n != op.I32_SHL && n != op.I32_SHR_U && n != op.I32_SHR_S:
+            return false
+        if width == 4 || width == 8:
+            return true
+        let .Some(k) = self.literal_u64(count) else:
+            return false
+        if k >= u64(width) * 8:
+            return false
+        if n == op.I32_SHL:
+            return true
+        if n == op.I32_SHR_U:
+            return direct == op.I32_LOAD8_U || direct == op.I32_LOAD16_U
+        direct == op.I32_LOAD8_S || direct == op.I32_LOAD16_S
+
+    fn eval_affine(&mut self, n: u8, wide: bool, x: Sym, y: Sym) -> Sym:
+        # Comparisons for TripExit.
+        if (
+            n == op.I32_GE_U
+            || n == op.I32_LT_U
+            || n == op.I32_GE_S
+            || n == op.I32_LT_S
+            || n == op.I32_LE_U
+            || n == op.I32_GT_U
+            || n == op.I32_EQ
+            || n == op.I32_NE
+        ):
+            match (x, y):
+                (.Affine(base, iv, scale, off, aw), .Inv(lim, _)) =>
+                    if base == NONE && scale == 1 && off == 0 && aw == wide:
+                        if n == op.I32_EQ || n == op.I32_NE:
+                            return .TripExit(iv, lim, .Eq, n == op.I32_NE)
+                        if n == op.I32_GE_U || n == op.I32_LT_U:
+                            return .TripExit(iv, lim, .GeU, n == op.I32_LT_U)
+                        if n == op.I32_GE_S || n == op.I32_LT_S:
+                            return .TripExit(iv, lim, .GeS, n == op.I32_LT_S)
+                        return .TripExit(iv, lim, .LeU, n == op.I32_GT_U)
+                    return .Unknown
+                (.Inv(lim, _), .Affine(base, iv, scale, off, aw)) =>
+                    if base == NONE && scale == 1 && off == 0 && aw == wide:
+                        if n == op.I32_EQ || n == op.I32_NE:
+                            return .TripExit(iv, lim, .Eq, n == op.I32_NE)
+                        if n == op.I32_LE_U || n == op.I32_GT_U:
+                            return .TripExit(iv, lim, .GeU, n == op.I32_GT_U)
+                        if n == op.I32_LE_S || n == op.I32_GT_S:
+                            return .TripExit(iv, lim, .GeS, n == op.I32_GT_S)
+                        return .TripExit(iv, lim, .LeU, n == op.I32_LT_U)
+                    return .Unknown
+                _ => return .Unknown
+        # Affine add/sub/mul/shl.
+        if n == op.I32_ADD:
+            return match (x, y):
+                (.Affine(b, iv, sc, off, aw), .Inv(id, _)) if aw == wide =>
+                    match self.literal_i64(y, wide):
+                        .Some(k) =>
+                            match off.checked_add(k):
+                                .Some(no) => .Affine(b, iv, sc, no, aw)
+                                .None => .Unknown
+                        .None =>
+                            if b == NONE:
+                                .Affine(id, iv, sc, off, aw)
+                            else:
+                                nb := self.inv(
+                                    .Binary(sized(op.I32_ADD, wide), b, id, if wide: I64 else: I32)
+                                )
+                                .Affine(nb, iv, sc, off, aw)
+                (.Inv(id, _), .Affine(b, iv, sc, off, aw)) if aw == wide =>
+                    match self.literal_i64(x, wide):
+                        .Some(k) =>
+                            match off.checked_add(k):
+                                .Some(no) => .Affine(b, iv, sc, no, aw)
+                                .None => .Unknown
+                        .None =>
+                            if b == NONE:
+                                .Affine(id, iv, sc, off, aw)
+                            else:
+                                nb := self.inv(
+                                    .Binary(sized(op.I32_ADD, wide), id, b, if wide: I64 else: I32)
+                                )
+                                .Affine(nb, iv, sc, off, aw)
+                _ => .Unknown
+        if n == op.I32_SUB:
+            return match (x, self.literal_i64(y, wide)):
+                (.Affine(b, iv, sc, off, aw), .Some(k)) if aw == wide =>
+                    match off.checked_sub(k):
+                        .Some(no) => .Affine(b, iv, sc, no, aw)
+                        .None => .Unknown
+                _ => .Unknown
+        if n == op.I32_MUL || n == op.I32_SHL:
+            let factor: i64? = if n == op.I32_MUL:
+                self.literal_i64(y, wide)
+            else:
+                match self.literal_u64(y):
+                    .Some(sh) if sh < 4 => .Some(1i64 << u32(sh))
+                    _ => .None
+            match (x, factor):
+                (.Affine(b, iv, sc, off, aw), .Some(f)) if b == NONE && aw == wide =>
+                    let (.Some(nsc), .Some(noff)) = (sc.checked_mul(f), off.checked_mul(f)) else:
+                        return .Unknown
+                    return .Affine(NONE, iv, nsc, noff, aw)
+                _ => pass
+            if n == op.I32_MUL:
+                match (self.literal_i64(x, wide), y):
+                    (.Some(f), .Affine(b, iv, sc, off, aw)) if b == NONE && aw == wide =>
+                        let (.Some(nsc), .Some(noff)) = (
+                            sc.checked_mul(f),
+                            off.checked_mul(f),
+                        ) else:
+                            return .Unknown
+                        return .Affine(NONE, iv, nsc, noff, aw)
+                    _ => pass
+        .Unknown
+
+    fn record_exit(
+        &mut self,
+        cond: Sym,
+        br_at: usize,
+        arm_start: usize,
+        arm_end: usize,
+        arm_pure: bool,
+        arm_returns: bool,
+    ) -> bool?:
+        match cond:
+            .TripExit(iv, lim, kind, neg) if (
+                !neg
+                && !self.has_trip
+                && !self.has_store
+                && !self.has_early
+            ) =>
+                self.has_trip = true
+                self.trip_iv = iv
+                self.trip_limit = lim
+                self.trip_kind = kind
+                .Some(true)
+            .Search(_, _, _, _) if self.has_trip && !self.has_early && !self.writes_mem =>
+                self.has_early = true
+                self.early_exit = cond
+                self.early_br_at = br_at
+                self.early_arm_start = arm_start
+                self.early_arm_end = arm_end
+                self.early_arm_pure = arm_pure
+                self.early_arm_returns = arm_returns
+                .Some(true)
+            .Compare2(_, _, _, _) if self.has_trip && !self.has_early && !self.writes_mem =>
+                self.has_early = true
+                self.early_exit = cond
+                self.early_br_at = br_at
+                self.early_arm_start = arm_start
+                self.early_arm_end = arm_end
+                self.early_arm_pure = arm_pure
+                self.early_arm_returns = arm_returns
+                .Some(true)
+            _ => .None
+
+    # Verifies an exit `if` arm leaves the loop on every path, records its
+    # local reads, and reports `(no_loop_written_reads, returns_only)`.
+    fn check_exit_arm(&mut self, f: &Func, start: usize, end: usize, open: u32) -> (bool, bool)?:
+        b := &f.body
+        if end <= start:
+            return .None
+        let nest: u32 = 0
+        let pure = true
+        let returns_only = true
+        stays := fn(d: u32, nest: u32): d < nest || d > nest + open + 1
+        for at in start..end:
+            i := &b[at]
+            c := code(i)
+            if opens(c):
+                nest += 1
+            else if c == op.END:
+                nest -= 1
+            else if c == op.BR || c == op.BR_IF:
+                d := arg(i)
+                if !stays(d, nest):
+                    return .None
+                if d >= nest:
+                    returns_only = false
+            else if c == op.LOCAL_GET:
+                l := arg(i)
+                self.reads[l] = self.reads.get(&l).copied().unwrap_or(0) + 1
+                if self.path_written.contains_key(&l):
+                    pure = false
+        last := &b[end - 1]
+        lc := code(last)
+        out := leaves(lc) && lc != op.BR_TABLE && (lc != op.BR || arg(last) > open + 1)
+        if !out:
+            return .None
+        if lc != op.RETURN:
+            returns_only = false
+        .Some((pure, returns_only))
+
+# Emits the self-contained vector pre-loop block before `p.loop_at`.
+struct Emit:
+    out: List[Ins] = []
+    held: Map[u32, u32] = {}
+
+impl Emit:
+    fn all(&mut self, xs: List[Ins]) -> void:
+        self.out.extend(xs)
+
+    # Computes invariant `id` iteratively (post-order, no recursion) and pushes it.
+    fn eval_inv(&mut self, f: &mut Func, invs: &List[Inv], id: u32) -> void:
+        let mut work = [(id, false)]
+        while true:
+            let .Some((n, ready)) = work.pop() else:
+                break
+            if self.held.contains_key(&n):
+                continue
+            let mut deps: List[u32] = []
+            match invs[n]:
+                .Local(l, _) =>
+                    self.held[n] = l
+                    continue
+                .Global(_, _) => continue
+                .Const(_, _) => continue
+                .Unary(_, a, _) => deps = [a]
+                .Binary(_, a, b, _) => deps = [b, a]
+                .Load(_, addr, _) => deps = [addr]
+            if !ready:
+                work.push((n, true))
+                for d in &deps:
+                    work.push((*d, false))
+                continue
+            self.push_inv_node(f, invs, n)
+            loc := new_local(f, inv_class(&invs[n]))
+            self.out.push(set(loc))
+            self.held[n] = loc
+        self.push_inv_ref(invs, id)
+
+    fn push_inv_ref(&mut self, invs: &List[Inv], id: u32) -> void:
+        match self.held.get(&id):
+            .Some(l) => self.out.push(get(*l))
+            .None =>
+                match invs[id]:
+                    .Local(l, _) => self.out.push(get(l))
+                    .Global(g, _) => self.out.push(.GlobalGet(g))
+                    .Const(bits, cls) =>
+                        if cls == I32:
+                            self.out.push(i32c(u32(bits)))
+                        else if cls == I64:
+                            self.out.push(i64c(bits))
+                        else if cls == F32:
+                            self.out.push(.Op(Op { code: op.F32_CONST, a: bits, b: 0, simd: 0 }))
+                        else:
+                            self.out.push(.Op(Op { code: op.F64_CONST, a: bits, b: 0, simd: 0 }))
+                    _ => panic("vectorize: invariant node not evaluated")
+
+    fn push_inv_node(&mut self, f: &Func, invs: &List[Inv], id: u32) -> void:
+        match invs[id]:
+            .Unary(c, a, _) =>
+                self.push_inv_ref(invs, a)
+                self.out.push(ins(c))
+            .Binary(c, a, b, _) =>
+                self.push_inv_ref(invs, a)
+                self.push_inv_ref(invs, b)
+                self.out.push(ins(c))
+            .Load(o, addr, _) =>
+                self.push_inv_ref(invs, addr)
+                self.out.push(.Op(o))
+            _ => self.push_inv_ref(invs, id)
+
+    # Computes stream starting address `base_inv + iv * scale + offset` (before
+    # `mem_offset`) into a new local and returns that local.
+    fn stream_addr(&mut self, f: &mut Func, p: &Plan, st: &Stream, wide: bool) -> u32:
+        add := sized_ins(op.I32_ADD, wide)
+        mul := sized_ins(op.I32_MUL, wide)
+        shl := sized_ins(op.I32_SHL, wide)
+        zero_iv := p.iv_zero && st.iv == p.trip_iv
+        let has_base = st.base_inv != NONE
+        if has_base:
+            self.eval_inv(f, &p.invs, st.base_inv)
+        if !zero_iv:
+            self.out.push(get(st.iv))
+            if st.scale == 2:
+                self.all([number(1, wide), shl])
+            else if st.scale == 4:
+                self.all([number(2, wide), shl])
+            else if st.scale == 8:
+                self.all([number(3, wide), shl])
+            else if st.scale != 1:
+                self.all([number(bits_i64(st.scale), wide), mul])
+            if has_base:
+                self.out.push(add)
+        else if !has_base:
+            self.out.push(number(0, wide))
+        if st.offset != 0:
+            self.all([number(bits_i64(st.offset), wide), add])
+        loc := new_local(f, if wide: I64 else: I32)
+        self.out.push(set(loc))
+        loc
+
+    # Pure 32-bit wrap-free forward bounds guard for wasm32 with `mem_offset == 0`:
+    # computes `end = start + vec_bytes` and aborts (`br_if 0`) if
+    # `end <u start || ((end - 1) >> 16) >=u mem_pages`. Returns `end`.
+    fn guard_forward_32(
+        &mut self,
+        f: &mut Func,
+        start_loc: u32,
+        vec_bytes: u32,
+        mem_pages: u32,
+    ) -> u32:
+        end_loc := new_local(f, I32)
+        self.all(
+            [
+                get(start_loc),
+                get(vec_bytes),
+                ins(op.I32_ADD),
+                tee(end_loc),
+                get(start_loc),
+                ins(op.I32_LT_U),
+                get(end_loc),
+                i32c(1),
+                ins(op.I32_SUB),
+                i32c(16),
+                ins(op.I32_SHR_U),
+                get(mem_pages),
+                ins(op.I32_GE_U),
+                ins(op.I32_OR),
+                ins1(op.BR_IF, 0),
+            ],
+        )
+        end_loc
+
+    # Emits `br_if 0` (aborting vector pre-loop) if the stream's `vec_bytes`
+    # could wrap or exceed linear memory size.
+    fn guard_stream(
+        &mut self,
+        start_loc: u32,
+        mem_offset: u64,
+        vec_bytes_i64: u32,
+        mem_size_i64: u32,
+        wide: bool,
+        backward: bool,
+        width: u8,
+    ) -> void:
+        if !backward:
+            # Forward: `u64(start) + mem_offset + vec_bytes <= mem_size`
+            # (and on wasm64, guard against u64 overflow first).
+            if !wide:
+                self.all([get(start_loc), ins(op.I64_EXTEND_I32_U)])
+                if mem_offset != 0:
+                    self.all([i64c(mem_offset), ins(op.I64_ADD)])
+                self.all(
+                    [
+                        get(vec_bytes_i64),
+                        ins(op.I64_ADD),
+                        get(mem_size_i64),
+                        ins(op.I64_GT_U),
+                        ins1(op.BR_IF, 0),
+                    ],
+                )
+            else:
+                # wasm64: start <= mem_size && mem_offset <= mem_size - start &&
+                #         vec_bytes <= mem_size - start - mem_offset.
+                self.all([get(start_loc), get(mem_size_i64), ins(op.I64_GT_U), ins1(op.BR_IF, 0)])
+                if mem_offset != 0:
+                    self.all(
+                        [
+                            i64c(mem_offset),
+                            get(mem_size_i64),
+                            get(start_loc),
+                            ins(op.I64_SUB),
+                            ins(op.I64_GT_U),
+                            ins1(op.BR_IF, 0),
+                        ],
+                    )
+                self.all([get(vec_bytes_i64), get(mem_size_i64), get(start_loc), ins(op.I64_SUB)])
+                if mem_offset != 0:
+                    self.all([i64c(mem_offset), ins(op.I64_SUB)])
+                self.all([ins(op.I64_GT_U), ins1(op.BR_IF, 0)])
+        else:
+            # Backward: trips access `[start + mem_offset + W - vec_bytes, start + mem_offset + W)`.
+            # Require `start + mem_offset + W <= mem_size` AND `vec_bytes <= start + mem_offset + W`
+            # (and on wasm32, `start + W >= vec_bytes` so effective pointer doesn't wrap below 0).
+            if !wide:
+                self.all(
+                    [get(start_loc), ins(op.I64_EXTEND_I32_U), i64c(u64(width)), ins(op.I64_ADD)],
+                )
+                if mem_offset != 0:
+                    self.all([i64c(mem_offset), ins(op.I64_ADD)])
+                self.all([get(mem_size_i64), ins(op.I64_GT_U), ins1(op.BR_IF, 0)])
+                self.all(
+                    [
+                        get(vec_bytes_i64),
+                        get(start_loc),
+                        ins(op.I64_EXTEND_I32_U),
+                        i64c(u64(width)),
+                        ins(op.I64_ADD),
+                        ins(op.I64_GT_U),
+                        ins1(op.BR_IF, 0),
+                    ],
+                )
+            else:
+                self.all(
+                    [
+                        get(start_loc),
+                        get(mem_size_i64),
+                        ins(op.I64_GT_U),
+                        ins1(op.BR_IF, 0),
+                        i64c(mem_offset + u64(width)),
+                        get(mem_size_i64),
+                        get(start_loc),
+                        ins(op.I64_SUB),
+                        ins(op.I64_GT_U),
+                        ins1(op.BR_IF, 0),
+                        get(vec_bytes_i64),
+                        get(start_loc),
+                        i64c(u64(width)),
+                        ins(op.I64_ADD),
+                        ins(op.I64_GT_U),
+                        ins1(op.BR_IF, 0),
+                    ],
+                )
+
+    # Emits a lane expression DAG iteratively using pre-loaded stream vectors
+    # and splatted invariants.
+    fn eval_lane(
+        &mut self,
+        f: &mut Func,
+        p: &Plan,
+        expr: u32,
+        stream_vecs: &List[u32],
+        splats: &Map[u32, u32],
+    ) -> void:
+        # Iterative post-order evaluation into temp V128 locals for shared nodes,
+        # or direct stack emit for tree nodes.
+        let mut ref_count: List[u32] = List::filled(p.lanes.len(), 0)
+        let mut work = [expr]
+        let mut visited: List[bool] = List::filled(p.lanes.len(), false)
+        while true:
+            let .Some(n) = work.pop() else:
+                break
+            ref_count[n] += 1
+            if visited[n]:
+                continue
+            visited[n] = true
+            match p.lanes[n]:
+                .Unary(_, a) => work.push(a)
+                .Binary(_, a, b) =>
+                    work.push(b)
+                    work.push(a)
+                _ => pass
+        let mut held: Map[u32, u32] = {}
+        let mut stack_work = [(expr, false)]
+        while true:
+            let .Some((n, ready)) = stack_work.pop() else:
+                break
+            match held.get(&n):
+                .Some(loc) =>
+                    self.out.push(get(*loc))
+                    continue
+                .None => pass
+            if !ready:
+                match p.lanes[n]:
+                    .Load(sid, _) =>
+                        self.out.push(get(stream_vecs[sid]))
+                        continue
+                    .Inv(iid, _) =>
+                        self.out.push(get(splats[&iid]))
+                        continue
+                    .Unary(_, a) =>
+                        stack_work.push((n, true))
+                        stack_work.push((a, false))
+                    .Binary(bc, a, b) =>
+                        if is_shift_op(bc):
+                            # Shift count is scalar i32, not a splatted vector!
+                            stack_work.push((n, true))
+                            stack_work.push((a, false))
+                        else:
+                            stack_work.push((n, true))
+                            stack_work.push((b, false))
+                            stack_work.push((a, false))
+                continue
+            match p.lanes[n]:
+                .Unary(uc, _) => self.out.push(simd(simd_unary_op(uc)))
+                .Binary(bc, _, b) =>
+                    if is_shift_op(bc):
+                        match p.lanes[b]:
+                            .Inv(iid, _) => self.push_inv_ref(&p.invs, iid)
+                            _ => panic("vectorize: shift count must be invariant")
+                        if p.width == 8:
+                            self.out.push(ins(op.I32_WRAP_I64))
+                    self.out.push(simd(simd_binary_op(bc, p.width)))
+                _ => pass
+            if ref_count[n] > 1 && n != expr:
+                loc := new_local(f, V128)
+                self.out.push(tee(loc))
+                held[n] = loc
+
+    fn advance_ivs(&mut self, f: &Func, p: &Plan, done_loc: u32) -> void:
+        wide := p.iv_wide
+        for (iv, step) in &p.steps:
+            iv_wide := class_of(f, usize(iv)) == I64
+            iv_add := sized_ins(op.I32_ADD, iv_wide)
+            iv_sub := sized_ins(op.I32_SUB, iv_wide)
+            iv_mul := sized_ins(op.I32_MUL, iv_wide)
+            if p.iv_zero && iv == p.trip_iv && step == 1 && iv_wide == wide:
+                self.all([get(done_loc), set(iv)])
+                continue
+            self.out.push(get(iv))
+            self.out.push(get(done_loc))
+            if iv_wide && !wide:
+                self.out.push(ins(op.I64_EXTEND_I32_U))
+            else if wide && !iv_wide:
+                self.out.push(ins(op.I32_WRAP_I64))
+            if step == 1:
+                self.out.push(iv_add)
+            else if step == -1:
+                self.out.push(iv_sub)
+            else:
+                self.all([number(bits_i64(step), iv_wide), iv_mul, iv_add])
+            self.out.push(set(iv))
+
+fn bits_i64(k: i64) -> u64:
+    if k >= 0: u64(k) else: (0u64).wrapping_sub(u64(-k))
+
+fn is_shift_op(c: u8) -> bool:
+    let (n, _) = form(c)
+    n == op.I32_SHL || n == op.I32_SHR_U || n == op.I32_SHR_S
+
+fn splat_op(width: u8, cls: u8) -> u32:
+    if cls == F32:
+        F32X4_SPLAT
+    else if cls == F64:
+        F64X2_SPLAT
+    else if width == 1:
+        I8X16_SPLAT
+    else if width == 2:
+        I16X8_SPLAT
+    else if width == 4:
+        I32X4_SPLAT
+    else:
+        I64X2_SPLAT
+
+fn eq_op(width: u8) -> u32:
+    if width == 1: I8X16_EQ else if width == 2: I16X8_EQ else if width == 4: I32X4_EQ else: I64X2_EQ
+
+fn all_true_op(width: u8) -> u32:
+    if width == 1:
+        I8X16_ALL_TRUE
+    else if width == 2:
+        I16X8_ALL_TRUE
+    else if width == 4:
+        I32X4_ALL_TRUE
+    else:
+        I64X2_ALL_TRUE
+
+fn simd_unary_op(c: u8) -> u32:
+    if c == op.F32_ABS:
+        F32X4_ABS
+    else if c == op.F32_NEG:
+        F32X4_NEG
+    else if c == op.F32_SQRT:
+        F32X4_SQRT
+    else if c == op.F64_ABS:
+        F64X2_ABS
+    else if c == op.F64_NEG:
+        F64X2_NEG
+    else:
+        F64X2_SQRT
+
+fn simd_binary_op(c: u8, width: u8) -> u32:
+    if c == op.F32_ADD:
+        return F32X4_ADD
+    if c == op.F32_SUB:
+        return F32X4_SUB
+    if c == op.F32_MUL:
+        return F32X4_MUL
+    if c == op.F32_DIV:
+        return F32X4_DIV
+    if c == op.F64_ADD:
+        return F64X2_ADD
+    if c == op.F64_SUB:
+        return F64X2_SUB
+    if c == op.F64_MUL:
+        return F64X2_MUL
+    if c == op.F64_DIV:
+        return F64X2_DIV
+    let (n, _) = form(c)
+    if n == op.I32_AND:
+        return V128_AND
+    if n == op.I32_OR:
+        return V128_OR
+    if n == op.I32_XOR:
+        return V128_XOR
+    if width == 1:
+        if n == op.I32_ADD:
+            I8X16_ADD
+        else if n == op.I32_SUB:
+            I8X16_SUB
+        else if n == op.I32_SHL:
+            I8X16_SHL
+        else if n == op.I32_SHR_S:
+            I8X16_SHR_S
+        else:
+            I8X16_SHR_U
+    else if width == 2:
+        if n == op.I32_ADD:
+            I16X8_ADD
+        else if n == op.I32_SUB:
+            I16X8_SUB
+        else if n == op.I32_MUL:
+            I16X8_MUL
+        else if n == op.I32_SHL:
+            I16X8_SHL
+        else if n == op.I32_SHR_S:
+            I16X8_SHR_S
+        else:
+            I16X8_SHR_U
+    else if width == 4:
+        if n == op.I32_ADD:
+            I32X4_ADD
+        else if n == op.I32_SUB:
+            I32X4_SUB
+        else if n == op.I32_MUL:
+            I32X4_MUL
+        else if n == op.I32_SHL:
+            I32X4_SHL
+        else if n == op.I32_SHR_S:
+            I32X4_SHR_S
+        else:
+            I32X4_SHR_U
+    else:
+        if n == op.I32_ADD:
+            I64X2_ADD
+        else if n == op.I32_SUB:
+            I64X2_SUB
+        else if n == op.I32_SHL:
+            I64X2_SHL
+        else if n == op.I32_SHR_S:
+            I64X2_SHR_S
+        else:
+            I64X2_SHR_U
+
+fn cmp_of(n: u8) -> Cmp?:
+    if n == op.I32_EQ:
+        .Some(.Eq)
+    else if n == op.I32_NE:
+        .Some(.Ne)
+    else if n == op.I32_LT_U:
+        .Some(.LtU)
+    else if n == op.I32_LE_U:
+        .Some(.LeU)
+    else if n == op.I32_GT_U:
+        .Some(.GtU)
+    else if n == op.I32_GE_U:
+        .Some(.GeU)
+    else if n == op.I32_LT_S:
+        .Some(.LtS)
+    else if n == op.I32_LE_S:
+        .Some(.LeS)
+    else if n == op.I32_GT_S:
+        .Some(.GtS)
+    else if n == op.I32_GE_S:
+        .Some(.GeS)
+    else:
+        .None
+
+fn valid_search_cmp(lop: u8, width: u8, cmp: Cmp) -> bool:
+    match cmp:
+        .Eq => true
+        .Ne => true
+        .LtU => lop == op.I32_LOAD8_U || lop == op.I32_LOAD16_U || lop == op.I32_LOAD
+        .LeU => lop == op.I32_LOAD8_U || lop == op.I32_LOAD16_U || lop == op.I32_LOAD
+        .GtU => lop == op.I32_LOAD8_U || lop == op.I32_LOAD16_U || lop == op.I32_LOAD
+        .GeU => lop == op.I32_LOAD8_U || lop == op.I32_LOAD16_U || lop == op.I32_LOAD
+        _ => width == 1 || width == 2 || width == 4 || width == 8
+
+fn search_cmp_op(width: u8, lop: u8, cmp: Cmp) -> u32:
+    # For unsigned narrow loads (`LOAD8_U`/`LOAD16_U`), a signed compare against
+    # a guarded `0..=255` / `0..=65535` needle is identical to an unsigned compare.
+    u_narrow := lop == op.I32_LOAD8_U || lop == op.I32_LOAD16_U
+    if width == 1:
+        match cmp:
+            .Eq => I8X16_EQ
+            .Ne => I8X16_EQ
+            .LtU => I8X16_LT_U
+            .LeU => I8X16_LE_U
+            .GtU => I8X16_GT_U
+            .GeU => I8X16_GE_U
+            .LtS =>
+                if u_narrow: I8X16_LT_U else: I8X16_LT_S
+            .LeS =>
+                if u_narrow: I8X16_LE_U else: I8X16_LE_S
+            .GtS =>
+                if u_narrow: I8X16_GT_U else: I8X16_GT_S
+            .GeS =>
+                if u_narrow: I8X16_GE_U else: I8X16_GE_S
+    else if width == 2:
+        match cmp:
+            .Eq => I16X8_EQ
+            .Ne => I16X8_EQ
+            .LtU => I16X8_LT_U
+            .LeU => I16X8_LE_U
+            .GtU => I16X8_GT_U
+            .GeU => I16X8_GE_U
+            .LtS =>
+                if u_narrow: I16X8_LT_U else: I16X8_LT_S
+            .LeS =>
+                if u_narrow: I16X8_LE_U else: I16X8_LE_S
+            .GtS =>
+                if u_narrow: I16X8_GT_U else: I16X8_GT_S
+            .GeS =>
+                if u_narrow: I16X8_GE_U else: I16X8_GE_S
+    else if width == 4:
+        match cmp:
+            .Eq => I32X4_EQ
+            .Ne => I32X4_EQ
+            .LtU => I32X4_LT_U
+            .LeU => I32X4_LE_U
+            .GtU => I32X4_GT_U
+            .GeU => I32X4_GE_U
+            .LtS => I32X4_LT_S
+            .LeS => I32X4_LE_S
+            .GtS => I32X4_GT_S
+            .GeS => I32X4_GE_S
+    else:
+        match cmp:
+            .Eq => I64X2_EQ
+            .Ne => I64X2_EQ
+            .LtS => I64X2_LT_S
+            .LeS => I64X2_LE_S
+            .GtS => I64X2_GT_S
+            .GeS => I64X2_GE_S
+            _ => I64X2_EQ
+
+# Builds a direct exit from the vector loop for Search/Compare2 when no
+# loop-written local is read inside the exit arm or outside the loop.
+fn build_direct(
+    f: &Func,
+    s: &Structure,
+    loop_at: usize,
+    w: &Walk,
+    func_reads: &List[u32],
+) -> Direct:
+    let all_dead_outside = true
+    for (l, _) in &w.path_written:
+        in_reads := w.reads.get(l).copied().unwrap_or(0)
+        if in_reads != func_reads[*l]:
+            all_dead_outside = false
+            break
+    base_depth := s.depth(loop_at)
+    if w.early_br_at != NOWHERE:
+        if !all_dead_outside:
+            return .None
+        tgt := s.of(w.early_br_at)
+        new_d := if tgt == FUNC: base_depth + 2 else: base_depth - s.depth(usize(tgt)) + 1
+        return .Branch(new_d)
+    if w.early_arm_start != NOWHERE && w.early_arm_pure:
+        if !all_dead_outside && !w.early_arm_returns:
+            return .None
+        b := &f.body
+        let mut insns: List[Ins] = []
+        let nest: u32 = 0
+        for k in w.early_arm_start..w.early_arm_end:
+            i := &b[k]
+            c := code(i)
+            if opens(c):
+                nest += 1
+                insns.push(*i)
+            else if c == op.END:
+                nest -= 1
+                insns.push(*i)
+            else if c == op.BR || c == op.BR_IF:
+                d := arg(i)
+                if d < nest:
+                    insns.push(*i)
+                else:
+                    tgt := s.of(k)
+                    new_d := if tgt == FUNC:
+                        base_depth + 3 + nest
+                    else:
+                        base_depth - s.depth(usize(tgt)) + 2 + nest
+                    insns.push(ins1(c, new_d))
+            else:
+                insns.push(*i)
+        return .Arm(insns)
+    .None
+
+fn has_direct(direct: &Direct) -> bool:
+    match direct:
+        .None => false
+        _ => true
+
+# Minimum profitable trip count to enter the vector pre-loop.
+fn min_trips_of(width: u8, kind: &Kind) -> u32:
+    vl := lanes_of(width)
+    if width == 8:
+        return 4
+    match kind:
+        .Search(_, _, _, _, direct) if !has_direct(direct) && width == 4 => 8
+        .Compare2(_, _, _, _, direct) if !has_direct(direct) && width == 4 => 8
+        _ => vl
+
+# Checks statically whether `dst` and `src` have a known safe dependence
+# distance (same base, same IV, same scale, and safe offset order).
+fn statically_alias_safe(dst: &Stream, src: &Stream, backward: bool) -> bool:
+    if dst.base_inv != src.base_inv || dst.iv != src.iv || dst.scale != src.scale:
+        return false
+    d_off := dst.offset + i64(dst.mem_offset)
+    s_off := src.offset + i64(src.mem_offset)
+    if !backward: d_off <= s_off || d_off - s_off >= 16 else: d_off >= s_off || s_off - d_off >= 16
+
+fn needs_wide_guard(p: &Plan) -> bool:
+    if p.iv_wide:
+        return true
+    match &p.kind:
+        .Fill(dst, _, _, _) => dst.mem_offset != 0
+        .Map(dst, _, _, backward) =>
+            if backward || dst.mem_offset != 0:
+                return true
+            for st in &p.streams:
+                if st.mem_offset != 0:
+                    return true
+            false
+        .Reduce(_, _, sid, _, _, _) => p.streams[sid].mem_offset != 0
+        .Search(sid, _, _, _, _) => p.streams[sid].mem_offset != 0
+        .Compare2(s1, s2, _, _, _) => p.streams[s1].mem_offset != 0 || p.streams[s2].mem_offset != 0
+
+fn emit_preloop(f: &mut Func, p: &Plan) -> List[Ins]:
+    let mut o = Emit {}
+    wide := p.iv_wide
+    word_cls := if wide: I64 else: I32
+    at := fn(c: u8) -> Ins: sized_ins(c, wide)
+    vl := lanes_of(p.width)
+    min_trips := min_trips_of(p.width, &p.kind)
+    w_shift := log2_width(p.width)
+    wide_guard := needs_wide_guard(p)
+    o.out.push(void_of(op.BLOCK))
+    # 1. Compute exact unsigned trip count; abort if `< min_trips`.
+    trips := new_local(f, word_cls)
+    match p.trip_kind:
+        .GeU =>
+            o.eval_inv(f, &p.invs, p.trip_limit)
+            if p.iv_zero:
+                o.all(
+                    [tee(trips), number(u64(min_trips), wide), at(op.I32_LT_U), ins1(op.BR_IF, 0)],
+                )
+            else:
+                lim := new_local(f, word_cls)
+                o.all(
+                    [
+                        tee(lim),
+                        get(p.trip_iv),
+                        at(op.I32_SUB),
+                        tee(trips),
+                        number(u64(min_trips), wide),
+                        at(op.I32_LT_U),
+                        get(lim),
+                        get(p.trip_iv),
+                        at(op.I32_LT_U),
+                        ins(op.I32_OR),
+                        ins1(op.BR_IF, 0),
+                    ],
+                )
+        .GeS =>
+            o.eval_inv(f, &p.invs, p.trip_limit)
+            if p.iv_zero:
+                o.all(
+                    [tee(trips), number(u64(min_trips), wide), at(op.I32_LT_S), ins1(op.BR_IF, 0)],
+                )
+            else:
+                lim := new_local(f, word_cls)
+                o.all(
+                    [
+                        tee(lim),
+                        get(p.trip_iv),
+                        at(op.I32_SUB),
+                        tee(trips),
+                        number(u64(min_trips), wide),
+                        at(op.I32_LT_U),
+                        get(lim),
+                        get(p.trip_iv),
+                        at(op.I32_LT_S),
+                        ins(op.I32_OR),
+                        ins1(op.BR_IF, 0),
+                    ],
+                )
+        .LeU =>
+            o.eval_inv(f, &p.invs, p.trip_limit)
+            lim := new_local(f, word_cls)
+            o.all(
+                [
+                    set(lim),
+                    get(p.trip_iv),
+                    get(lim),
+                    at(op.I32_SUB),
+                    tee(trips),
+                    number(u64(min_trips), wide),
+                    at(op.I32_LT_U),
+                    get(p.trip_iv),
+                    get(lim),
+                    at(op.I32_LT_U),
+                    ins(op.I32_OR),
+                    ins1(op.BR_IF, 0),
+                ],
+            )
+        .Eqz =>
+            o.all(
+                [
+                    get(p.trip_iv),
+                    tee(trips),
+                    number(u64(min_trips), wide),
+                    at(op.I32_LT_U),
+                    ins1(op.BR_IF, 0),
+                ],
+            )
+        .Eq => panic("vectorize: unresolved TripKind.Eq")
+    # 2. `vec_trips = trips & ~(VL - 1)` and `vec_bytes = vec_trips * width`.
+    vec_trips := new_local(f, word_cls)
+    mask := ones(wide) & ~u64(vl - 1)
+    o.all([get(trips), number(mask, wide), at(op.I32_AND), set(vec_trips)])
+    let mut mem_pages: u32 = NONE
+    let mut mem_size: u32 = NONE
+    let mut vec_bytes_i64: u32 = NONE
+    vec_bytes := new_local(f, word_cls)
+    if !wide_guard:
+        # Pure 32-bit wasm32 forward path (zero i64 locals or ops).
+        if w_shift != 0:
+            o.all(
+                [
+                    get(vec_trips),
+                    i32c(0xFFFF_FFFF >> w_shift),
+                    ins(op.I32_GT_U),
+                    ins1(op.BR_IF, 0),
+                    get(vec_trips),
+                    i32c(w_shift),
+                    ins(op.I32_SHL),
+                    set(vec_bytes),
+                ],
+            )
+        else:
+            o.all([get(vec_trips), set(vec_bytes)])
+        mem_pages = new_local(f, I32)
+        o.all([ins(op.MEMORY_SIZE), set(mem_pages)])
+    else:
+        mem_size = new_local(f, I64)
+        vec_bytes_i64 = new_local(f, I64)
+        o.out.push(ins(op.MEMORY_SIZE))
+        if !wide:
+            o.out.push(ins(op.I64_EXTEND_I32_U))
+        o.all([i64c(16), ins(op.I64_SHL), set(mem_size)])
+        if !wide:
+            o.all([get(vec_trips), ins(op.I64_EXTEND_I32_U)])
+            if w_shift != 0:
+                o.all([i64c(u64(w_shift)), ins(op.I64_SHL)])
+            o.out.push(set(vec_bytes_i64))
+            if p.width > 1:
+                o.all(
+                    [get(vec_bytes_i64), i64c(0x1_0000_0000), ins(op.I64_GE_U), ins1(op.BR_IF, 0)],
+                )
+        else:
+            if w_shift != 0:
+                o.all(
+                    [
+                        get(vec_trips),
+                        i64c(0xFFFF_FFFF_FFFF_FFFF >> u64(w_shift)),
+                        ins(op.I64_GT_U),
+                        ins1(op.BR_IF, 0),
+                    ],
+                )
+            o.out.push(get(vec_trips))
+            if w_shift != 0:
+                o.all([i64c(u64(w_shift)), ins(op.I64_SHL)])
+            o.out.push(set(vec_bytes_i64))
+        o.out.push(get(vec_bytes_i64))
+        if !wide:
+            o.out.push(ins(op.I32_WRAP_I64))
+        o.out.push(set(vec_bytes))
+    # 3. Emit per-idiom body.
+    match &p.kind:
+        .Fill(dst, val_inv, val_cls, _) =>
+            dst_ptr := o.stream_addr(f, p, &dst, wide)
+            dst_end := if !wide_guard:
+                o.guard_forward_32(f, dst_ptr, vec_bytes, mem_pages)
+            else:
+                o.guard_stream(
+                    dst_ptr,
+                    dst.mem_offset,
+                    vec_bytes_i64,
+                    mem_size,
+                    wide,
+                    false,
+                    p.width,
+                )
+                loc := new_local(f, word_cls)
+                o.all([get(dst_ptr), get(vec_bytes), at(op.I32_ADD), set(loc)])
+                loc
+            o.eval_inv(f, &p.invs, val_inv)
+            v_val := new_local(f, V128)
+            o.all([simd(splat_op(p.width, val_cls)), set(v_val)])
+            o.all(
+                [
+                    void_of(op.LOOP),
+                    get(dst_ptr),
+                    get(v_val),
+                    simd_mem(V_STORE, dst.mem_offset),
+                    get(dst_ptr),
+                    number(16, wide),
+                    at(op.I32_ADD),
+                    tee(dst_ptr),
+                    get(dst_end),
+                    at(op.I32_NE),
+                    ins1(op.BR_IF, 0),
+                    ins(op.END),
+                ],
+            )
+            o.advance_ivs(f, p, vec_trips)
+        .Map(dst, expr, _, backward) =>
+            dst_ptr := o.stream_addr(f, p, &dst, wide)
+            let mut dst_end: u32 = NONE
+            if !wide_guard:
+                dst_end = o.guard_forward_32(f, dst_ptr, vec_bytes, mem_pages)
+            else:
+                o.guard_stream(
+                    dst_ptr,
+                    dst.mem_offset,
+                    vec_bytes_i64,
+                    mem_size,
+                    wide,
+                    backward,
+                    p.width,
+                )
+            let mut src_ptrs: List[u32] = []
+            let mut src_same: List[bool] = []
+            for st in &p.streams:
+                if (
+                    st.base_inv == dst.base_inv
+                    && st.iv == dst.iv
+                    && st.scale == dst.scale
+                    && st.offset == dst.offset
+                    && st.mem_offset == dst.mem_offset
+                ):
+                    src_ptrs.push(dst_ptr)
+                    src_same.push(true)
+                else:
+                    sp := o.stream_addr(f, p, st, wide)
+                    if !wide_guard:
+                        _ := o.guard_forward_32(f, sp, vec_bytes, mem_pages)
+                    else:
+                        o.guard_stream(
+                            sp,
+                            st.mem_offset,
+                            vec_bytes_i64,
+                            mem_size,
+                            wide,
+                            backward,
+                            p.width,
+                        )
+                    src_ptrs.push(sp)
+                    src_same.push(false)
+            # Runtime dependence check for every source stream that may alias dst.
+            for k in 0..p.streams.len():
+                if !src_same[k] && !statically_alias_safe(&dst, &p.streams[k], backward):
+                    sp := src_ptrs[k]
+                    st := &p.streams[k]
+                    # Compare effective addresses `dst_eff = dst_ptr + dst.mem_offset`
+                    # and `src_eff = sp + st.mem_offset`.
+                    d_eff := if dst.mem_offset == 0:
+                        dst_ptr
+                    else:
+                        loc := new_local(f, word_cls)
+                        o.all(
+                            [get(dst_ptr), number(dst.mem_offset, wide), at(op.I32_ADD), set(loc)],
+                        )
+                        loc
+                    s_eff := if st.mem_offset == 0:
+                        sp
+                    else:
+                        loc := new_local(f, word_cls)
+                        o.all([get(sp), number(st.mem_offset, wide), at(op.I32_ADD), set(loc)])
+                        loc
+                    if !backward:
+                        # Safe iff `d_eff <= s_eff || d_eff - s_eff >= 16`, i.e.,
+                        # abort if `d_eff > s_eff && d_eff - s_eff < 16`.
+                        o.all(
+                            [
+                                get(d_eff),
+                                get(s_eff),
+                                at(op.I32_GT_U),
+                                get(d_eff),
+                                get(s_eff),
+                                at(op.I32_SUB),
+                                number(16, wide),
+                                at(op.I32_LT_U),
+                                ins(op.I32_AND),
+                                ins1(op.BR_IF, 0),
+                            ],
+                        )
+                    else:
+                        # Backward safe iff `d_eff >= s_eff || s_eff - d_eff >= 16`,
+                        # i.e., abort if `d_eff < s_eff && s_eff - d_eff < 16`.
+                        o.all(
+                            [
+                                get(d_eff),
+                                get(s_eff),
+                                at(op.I32_LT_U),
+                                get(s_eff),
+                                get(d_eff),
+                                at(op.I32_SUB),
+                                number(16, wide),
+                                at(op.I32_LT_U),
+                                ins(op.I32_AND),
+                                ins1(op.BR_IF, 0),
+                            ],
+                        )
+            # Pre-splat invariant operands used by lane expressions (excluding shift counts).
+            let mut shift_invs: Map[u32, bool] = {}
+            for l in &p.lanes:
+                match l:
+                    .Binary(bc, _, b) if is_shift_op(bc) =>
+                        match p.lanes[b]:
+                            .Inv(iid, _) => shift_invs[iid] = true
+                            _ => pass
+                    _ => pass
+            let mut splats: Map[u32, u32] = {}
+            for l in &p.lanes:
+                match l:
+                    .Inv(iid, icls) =>
+                        if shift_invs.contains_key(&iid):
+                            o.eval_inv(f, &p.invs, iid)
+                            o.out.push(ins(op.DROP))
+                        else if !splats.contains_key(&iid):
+                            o.eval_inv(f, &p.invs, iid)
+                            v := new_local(f, V128)
+                            o.all([simd(splat_op(p.width, icls)), set(v)])
+                            splats[iid] = v
+                    _ => pass
+            # For backward copy, shift pointers to the first 16-byte chunk start:
+            # element `t = 0..VL-1` lives at `[ptr + W - 16, ptr + W)`.
+            if backward:
+                adj := 16 - u64(p.width)
+                if adj != 0:
+                    o.all([get(dst_ptr), number(adj, wide), at(op.I32_SUB), set(dst_ptr)])
+                    for k in 0..src_ptrs.len():
+                        if !src_same[k]:
+                            o.all(
+                                [
+                                    get(src_ptrs[k]),
+                                    number(adj, wide),
+                                    at(op.I32_SUB),
+                                    set(src_ptrs[k]),
+                                ],
+                            )
+            if dst_end == NONE:
+                dst_end = new_local(f, word_cls)
+                o.all(
+                    [
+                        get(dst_ptr),
+                        get(vec_bytes),
+                        at(if backward: op.I32_SUB else: op.I32_ADD),
+                        set(dst_end),
+                    ]
+                )
+            let mut stream_vecs: List[u32] = []
+            for _ in 0..p.streams.len():
+                stream_vecs.push(new_local(f, V128))
+            o.out.push(void_of(op.LOOP))
+            # Load ALL source vectors before writing destination (essential for
+            # aliasing/overlapping copies!).
+            for k in 0..p.streams.len():
+                o.all(
+                    [
+                        get(src_ptrs[k]),
+                        simd_mem(V_LOAD, p.streams[k].mem_offset),
+                        set(stream_vecs[k]),
+                    ],
+                )
+            o.out.push(get(dst_ptr))
+            o.eval_lane(f, p, expr, &stream_vecs, &splats)
+            o.out.push(simd_mem(V_STORE, dst.mem_offset))
+            step_op := at(if backward: op.I32_SUB else: op.I32_ADD)
+            for k in 0..src_ptrs.len():
+                if !src_same[k]:
+                    o.all([get(src_ptrs[k]), number(16, wide), step_op, set(src_ptrs[k])])
+            o.all(
+                [
+                    get(dst_ptr),
+                    number(16, wide),
+                    step_op,
+                    tee(dst_ptr),
+                    get(dst_end),
+                    at(op.I32_NE),
+                    ins1(op.BR_IF, 0),
+                    ins(op.END),
+                ],
+            )
+            o.advance_ivs(f, p, vec_trips)
+        .Reduce(acc, rop, sid, lop, acc_wide, signed_ext) =>
+            st := &p.streams[sid]
+            src_ptr := o.stream_addr(f, p, st, wide)
+            src_end := if !wide_guard:
+                o.guard_forward_32(f, src_ptr, vec_bytes, mem_pages)
+            else:
+                o.guard_stream(
+                    src_ptr,
+                    st.mem_offset,
+                    vec_bytes_i64,
+                    mem_size,
+                    wide,
+                    false,
+                    p.width,
+                )
+                loc := new_local(f, word_cls)
+                o.all([get(src_ptr), get(vec_bytes), at(op.I32_ADD), set(loc)])
+                loc
+            let (rn, _) = form(rop)
+            v_acc := new_local(f, V128)
+            init_bits := if rn == op.I32_AND: 0xFFFF_FFFF_FFFF_FFFF else: 0u64
+            o.all([vconst(init_bits, init_bits), set(v_acc)])
+            let tmp_v = NONE
+            if rn == op.I32_ADD && acc_wide && p.width < 8:
+                tmp_v = new_local(f, V128)
+            o.out.push(void_of(op.LOOP))
+            o.all([get(v_acc), get(src_ptr), simd_mem(V_LOAD, st.mem_offset)])
+            if rn == op.I32_ADD:
+                is_signed := lop == op.I32_LOAD8_S || lop == op.I32_LOAD16_S || signed_ext
+                if p.width == 1:
+                    o.all(
+                        [
+                            simd(
+                                if lop == op.I32_LOAD8_S:
+                                    I16X8_EXTADD_PAIRWISE_I8X16_S
+                                else:
+                                    I16X8_EXTADD_PAIRWISE_I8X16_U
+                            ),
+                            simd(
+                                if lop == op.I32_LOAD8_S:
+                                    I32X4_EXTADD_PAIRWISE_I16X8_S
+                                else:
+                                    I32X4_EXTADD_PAIRWISE_I16X8_U
+                            )
+                        ]
+                    )
+                else if p.width == 2:
+                    o.out.push(
+                        simd(
+                            if lop == op.I32_LOAD16_S:
+                                I32X4_EXTADD_PAIRWISE_I16X8_S
+                            else:
+                                I32X4_EXTADD_PAIRWISE_I16X8_U
+                        )
+                    )
+                if !acc_wide:
+                    o.out.push(simd(I32X4_ADD))
+                else if p.width == 8:
+                    o.out.push(simd(I64X2_ADD))
+                else:
+                    # Widen 4 i32 partial sums to 2 i64 sums and add to v_acc.
+                    ext_lo := if is_signed: I64X2_EXTEND_LOW_I32X4_S else: I64X2_EXTEND_LOW_I32X4_U
+                    ext_hi := if is_signed:
+                        I64X2_EXTEND_HIGH_I32X4_S
+                    else:
+                        I64X2_EXTEND_HIGH_I32X4_U
+                    o.all(
+                        [
+                            tee(tmp_v),
+                            simd(ext_lo),
+                            get(tmp_v),
+                            simd(ext_hi),
+                            simd(I64X2_ADD),
+                            simd(I64X2_ADD),
+                        ],
+                    )
+            else:
+                o.out.push(
+                    simd(
+                        if rn == op.I32_AND:
+                            V128_AND
+                        else if rn == op.I32_OR:
+                            V128_OR
+                        else:
+                            V128_XOR
+                    )
+                )
+            o.all(
+                [
+                    set(v_acc),
+                    get(src_ptr),
+                    number(16, wide),
+                    at(op.I32_ADD),
+                    tee(src_ptr),
+                    get(src_end),
+                    at(op.I32_NE),
+                    ins1(op.BR_IF, 0),
+                    ins(op.END),
+                ],
+            )
+            # Horizontal combine of `v_acc` into scalar `acc`.
+            emit_reduce_combine(&mut o, f, acc, rn, acc_wide, p.width, lop, v_acc)
+            o.advance_ivs(f, p, vec_trips)
+        .Search(sid, lop, needle_inv, cmp, direct) =>
+            st := &p.streams[sid]
+            # Evaluate needle & narrow range check (skipped for in-range constants).
+            n_cls := inv_class(&p.invs[needle_inv])
+            const_in_range := match p.invs[needle_inv]:
+                .Const(bits, _) =>
+                    u := u32(bits)
+                    if lop == op.I32_LOAD8_U:
+                        u <= 255
+                    else if lop == op.I32_LOAD8_S:
+                        u.wrapping_add(128) <= 255
+                    else if lop == op.I32_LOAD16_U:
+                        u <= 65535
+                    else if lop == op.I32_LOAD16_S:
+                        u.wrapping_add(32768) <= 65535
+                    else:
+                        true
+                _ => false
+            let mut n_loc: u32 = NONE
+            if !const_in_range:
+                o.eval_inv(f, &p.invs, needle_inv)
+                n_loc = new_local(f, n_cls)
+                o.out.push(set(n_loc))
+                if lop == op.I32_LOAD8_U:
+                    o.all([get(n_loc), i32c(255), ins(op.I32_GT_U), ins1(op.BR_IF, 0)])
+                else if lop == op.I32_LOAD8_S:
+                    o.all(
+                        [
+                            get(n_loc),
+                            i32c(128),
+                            ins(op.I32_ADD),
+                            i32c(255),
+                            ins(op.I32_GT_U),
+                            ins1(op.BR_IF, 0),
+                        ],
+                    )
+                else if lop == op.I32_LOAD16_U:
+                    o.all([get(n_loc), i32c(65535), ins(op.I32_GT_U), ins1(op.BR_IF, 0)])
+                else if lop == op.I32_LOAD16_S:
+                    o.all(
+                        [
+                            get(n_loc),
+                            i32c(32768),
+                            ins(op.I32_ADD),
+                            i32c(65535),
+                            ins(op.I32_GT_U),
+                            ins1(op.BR_IF, 0),
+                        ],
+                    )
+            src_start := o.stream_addr(f, p, st, wide)
+            src_end := if !wide_guard:
+                o.guard_forward_32(f, src_start, vec_bytes, mem_pages)
+            else:
+                o.guard_stream(
+                    src_start,
+                    st.mem_offset,
+                    vec_bytes_i64,
+                    mem_size,
+                    wide,
+                    false,
+                    p.width,
+                )
+                loc := new_local(f, word_cls)
+                o.all([get(src_start), get(vec_bytes), at(op.I32_ADD), set(loc)])
+                loc
+            v_needle := new_local(f, V128)
+            if const_in_range:
+                o.eval_inv(f, &p.invs, needle_inv)
+            else:
+                o.out.push(get(n_loc))
+            o.all([simd(splat_op(p.width, n_cls)), set(v_needle)])
+            is_direct := has_direct(direct)
+            src_ptr := if is_direct:
+                src_start
+            else:
+                loc := new_local(f, word_cls)
+                o.all([get(src_start), set(loc)])
+                loc
+            if !is_direct:
+                o.out.push(void_of(op.BLOCK))
+            o.all(
+                [
+                    void_of(op.LOOP),
+                    get(src_ptr),
+                    simd_mem(V_LOAD, st.mem_offset),
+                    get(v_needle),
+                    simd(search_cmp_op(p.width, lop, cmp)),
+                ],
+            )
+            if cmp == .Ne:
+                o.all([simd(all_true_op(p.width)), ins(op.I32_EQZ)])
+            else:
+                o.out.push(simd(V128_ANY_TRUE))
+            match direct:
+                .None => o.out.push(ins1(op.BR_IF, 1))
+                .Branch(d) => o.out.push(ins1(op.BR_IF, d))
+                .Arm(insns) =>
+                    o.out.push(void_of(op.IF))
+                    o.out.extend(insns.clone())
+                    o.out.push(ins(op.END))
+            o.all(
+                [
+                    get(src_ptr),
+                    number(16, wide),
+                    at(op.I32_ADD),
+                    tee(src_ptr),
+                    get(src_end),
+                    at(op.I32_NE),
+                    ins1(op.BR_IF, 0),
+                    ins(op.END),
+                ],
+            )
+            if is_direct:
+                o.advance_ivs(f, p, vec_trips)
+            else:
+                o.out.push(ins(op.END))
+                # Skip IV update when chunk 0 hit (`src_ptr == src_start`).
+                o.all([get(src_ptr), get(src_start), at(op.I32_EQ), ins1(op.BR_IF, 0)])
+                done := new_local(f, word_cls)
+                o.all([get(src_ptr), get(src_start), at(op.I32_SUB)])
+                if w_shift != 0:
+                    o.all([number(u64(w_shift), wide), at(op.I32_SHR_U)])
+                o.out.push(set(done))
+                o.advance_ivs(f, p, done)
+        .Compare2(s1, s2, _, on_eq, direct) =>
+            st1 := &p.streams[s1]
+            st2 := &p.streams[s2]
+            p1_start := o.stream_addr(f, p, st1, wide)
+            p1_end := if !wide_guard:
+                o.guard_forward_32(f, p1_start, vec_bytes, mem_pages)
+            else:
+                o.guard_stream(
+                    p1_start,
+                    st1.mem_offset,
+                    vec_bytes_i64,
+                    mem_size,
+                    wide,
+                    false,
+                    p.width,
+                )
+                loc := new_local(f, word_cls)
+                o.all([get(p1_start), get(vec_bytes), at(op.I32_ADD), set(loc)])
+                loc
+            p2 := o.stream_addr(f, p, st2, wide)
+            if !wide_guard:
+                _ := o.guard_forward_32(f, p2, vec_bytes, mem_pages)
+            else:
+                o.guard_stream(p2, st2.mem_offset, vec_bytes_i64, mem_size, wide, false, p.width)
+            is_direct := has_direct(direct)
+            p1 := if is_direct:
+                p1_start
+            else:
+                loc := new_local(f, word_cls)
+                o.all([get(p1_start), set(loc)])
+                loc
+            if !is_direct:
+                o.out.push(void_of(op.BLOCK))
+            o.all(
+                [
+                    void_of(op.LOOP),
+                    get(p1),
+                    simd_mem(V_LOAD, st1.mem_offset),
+                    get(p2),
+                    simd_mem(V_LOAD, st2.mem_offset),
+                    simd(eq_op(p.width)),
+                ],
+            )
+            if on_eq:
+                o.out.push(simd(V128_ANY_TRUE))
+            else:
+                o.all([simd(all_true_op(p.width)), ins(op.I32_EQZ)])
+            match direct:
+                .None => o.out.push(ins1(op.BR_IF, 1))
+                .Branch(d) => o.out.push(ins1(op.BR_IF, d))
+                .Arm(insns) =>
+                    o.out.push(void_of(op.IF))
+                    o.out.extend(insns.clone())
+                    o.out.push(ins(op.END))
+            o.all(
+                [
+                    get(p2),
+                    number(16, wide),
+                    at(op.I32_ADD),
+                    set(p2),
+                    get(p1),
+                    number(16, wide),
+                    at(op.I32_ADD),
+                    tee(p1),
+                    get(p1_end),
+                    at(op.I32_NE),
+                    ins1(op.BR_IF, 0),
+                    ins(op.END),
+                ],
+            )
+            if is_direct:
+                o.advance_ivs(f, p, vec_trips)
+            else:
+                o.out.push(ins(op.END))
+                o.all([get(p1), get(p1_start), at(op.I32_EQ), ins1(op.BR_IF, 0)])
+                done := new_local(f, word_cls)
+                o.all([get(p1), get(p1_start), at(op.I32_SUB)])
+                if w_shift != 0:
+                    o.all([number(u64(w_shift), wide), at(op.I32_SHR_U)])
+                o.out.push(set(done))
+                o.advance_ivs(f, p, done)
+    o.out.push(ins(op.END))
+    o.out
+
+# Combines the lanes of `v_acc` into scalar `acc` using `rn` (`I32_ADD/AND/OR/XOR`).
+fn emit_reduce_combine(
+    o: &mut Emit,
+    f: &mut Func,
+    acc: u32,
+    rn: u8,
+    acc_wide: bool,
+    width: u8,
+    lop: u8,
+    v_acc: u32,
+) -> void:
+    comb := sized_ins(rn, acc_wide)
+    if acc_wide:
+        if rn == op.I32_ADD || width == 8:
+            o.all(
+                [
+                    get(acc),
+                    get(v_acc),
+                    simd_lane(I64X2_EXTRACT, 0),
+                    comb,
+                    get(v_acc),
+                    simd_lane(I64X2_EXTRACT, 1),
+                    comb,
+                    set(acc),
+                ],
+            )
+        else:
+            # Bitwise AND/OR/XOR of narrow unsigned/signed loads into i64:
+            # fold 128 bits -> 64 -> 32 -> 16 -> 8 as needed.
+            tmp := new_local(f, I64)
+            o.all(
+                [
+                    get(v_acc),
+                    simd_lane(I64X2_EXTRACT, 0),
+                    get(v_acc),
+                    simd_lane(I64X2_EXTRACT, 1),
+                    comb,
+                    set(tmp),
+                ],
+            )
+            fold_narrow_scalar(o, tmp, rn, true, width, lop)
+            o.all([get(acc), get(tmp), comb, set(acc)])
+    else:
+        if rn == op.I32_ADD || width == 4:
+            o.all(
+                [
+                    get(acc),
+                    get(v_acc),
+                    simd_lane(I32X4_EXTRACT, 0),
+                    comb,
+                    get(v_acc),
+                    simd_lane(I32X4_EXTRACT, 1),
+                    comb,
+                    get(v_acc),
+                    simd_lane(I32X4_EXTRACT, 2),
+                    comb,
+                    get(v_acc),
+                    simd_lane(I32X4_EXTRACT, 3),
+                    comb,
+                    set(acc),
+                ],
+            )
+        else:
+            tmp := new_local(f, I32)
+            o.all(
+                [
+                    get(v_acc),
+                    simd_lane(I32X4_EXTRACT, 0),
+                    get(v_acc),
+                    simd_lane(I32X4_EXTRACT, 1),
+                    comb,
+                    get(v_acc),
+                    simd_lane(I32X4_EXTRACT, 2),
+                    comb,
+                    get(v_acc),
+                    simd_lane(I32X4_EXTRACT, 3),
+                    comb,
+                    set(tmp),
+                ],
+            )
+            fold_narrow_scalar(o, tmp, rn, false, width, lop)
+            o.all([get(acc), get(tmp), comb, set(acc)])
+
+fn fold_narrow_scalar(o: &mut Emit, tmp: u32, rn: u8, wide: bool, width: u8, lop: u8) -> void:
+    comb := sized_ins(rn, wide)
+    shr := sized_ins(op.I32_SHR_U, wide)
+    if wide && width <= 4:
+        o.all([get(tmp), get(tmp), i64c(32), shr, comb, set(tmp)])
+    if width <= 2:
+        o.all([get(tmp), get(tmp), number(16, wide), shr, comb, set(tmp)])
+    if width == 1:
+        o.all([get(tmp), get(tmp), number(8, wide), shr, comb, set(tmp)])
+    # Sign-extend or mask to element width.
+    if !wide:
+        if lop == op.I32_LOAD8_S:
+            o.all([get(tmp), ins(op.I32_EXTEND8_S), set(tmp)])
+        else if lop == op.I32_LOAD16_S:
+            o.all([get(tmp), ins(op.I32_EXTEND16_S), set(tmp)])
+        else if width == 1:
+            o.all([get(tmp), i32c(0xFF), ins(op.I32_AND), set(tmp)])
+        else if width == 2:
+            o.all([get(tmp), i32c(0xFFFF), ins(op.I32_AND), set(tmp)])
+    else:
+        mask := if width == 1: u64(0xFF) else if width == 2: u64(0xFFFF) else: u64(0xFFFF_FFFF)
+        o.all([get(tmp), i64c(mask), ins(op.I64_AND), set(tmp)])
+
+tests:
+    use pkg.wasm_opt.case.{case, classes, text}
+    use pkg.wasm_opt.facts.Env
+    use pkg.wasm_opt.verify.Check
+
+    fn verify_run(params: string, locals: string, body: string) -> (bool, string):
+        let mut f = case(0, 0, body)
+        f.params = classes(params)
+        f.locals = classes(locals)
+        changed := run(&mut f)
+        let mut chk = Check { on: true }
+        chk.after(&"vectorize", &f, &Env {})
+        assert_equal(chk.failed, .None)
+        (changed, text(&f))
+
+    it("vectorizes unit-stride fill of arbitrary i32 value"):
+        # for i in 0..n: dst[i] = val
+        let (changed, out) = verify_run(
+            "iii",
+            "i",
+            "Block; Loop; get 3; get 1; I32GeU; BrIf 1; get 0; get 3; i32 4; I32Mul; I32Add; get 2; I32Store 0 2 0; get 3; i32 1; I32Add; set 3; Br 0; End; End",
+        )
+        assert(changed)
+        assert(out.contains("Simd 17")) # i32x4.splat
+        assert(out.contains("SimdMem 11")) # v128.store
+
+    it("vectorizes unit-stride copy with runtime alias guard"):
+        # for i in 0..n: dst[i] = src[i]
+        let (changed, out) = verify_run(
+            "iii",
+            "i",
+            "Block; Loop; get 3; get 2; I32GeU; BrIf 1; get 0; get 3; i32 4; I32Mul; I32Add; get 1; get 3; i32 4; I32Mul; I32Add; I32Load 0 2 0; I32Store 0 2 0; get 3; i32 1; I32Add; set 3; Br 0; End; End",
+        )
+        assert(changed)
+        assert(out.contains("SimdMem 0")) # v128.load
+        assert(out.contains("SimdMem 11")) # v128.store
+        assert(out.contains("I32GtU")) # runtime alias guard
+
+    it("omits runtime alias guard for statically safe shift dst[i] = dst[i+1]"):
+        let (changed, out) = verify_run(
+            "ii",
+            "ii",
+            "Block; Loop; get 2; get 1; I32GeU; BrIf 1; get 2; tee 3; i32 1; I32Add; set 2; get 0; get 3; i32 4; I32Mul; I32Add; get 0; get 3; i32 1; I32Add; i32 4; I32Mul; I32Add; I32Load 0 2 0; I32Store 0 2 0; Br 0; End; End",
+        )
+        assert(changed)
+        assert(out.contains("SimdMem 0"))
+        # No alias-distance `i32 16; I32LtU; I32And` guard.
+        assert(!out.contains("i32 16; I32LtU; I32And"))
+
+    it("vectorizes backward shift a[i] = a[i-1] with static alias safety"):
+        let (changed, out) = verify_run(
+            "ii",
+            "i",
+            "Block; Loop; get 2; get 1; I32LeU; BrIf 1; get 0; get 2; i32 4; I32Mul; I32Add; get 0; get 2; i32 1; I32Sub; i32 4; I32Mul; I32Add; I32Load 0 2 0; I32Store 0 2 0; get 2; i32 1; I32Sub; set 2; Br 0; End; End",
+        )
+        assert(changed)
+        assert(out.contains("SimdMem 0"))
+        assert(out.contains("SimdMem 11"))
+        assert(!out.contains("i32 16; I32LtU; I32And"))
+
+    it("uses direct exit for Search when exit arm reads no loop local"):
+        let (changed, out) = verify_run(
+            "ii",
+            "iii",
+            "Block; Block; Loop; get 2; get 1; I32GeU; BrIf 1; get 0; get 2; i32 4; I32Mul; I32Add; I32Load 0 2 0; get 3; I32Eq; If; i32 1; set 4; Br 3; End; get 2; i32 1; I32Add; set 2; Br 0; End; End; End; get 4; Drop",
+        )
+        assert(changed)
+        assert(out.contains("Simd 83"))
+        assert(out.contains("If; i32 1; set 4; Br 4; End"))
+
+    it("falls back to scalar exit when Search exit arm reads loop index"):
+        let (changed, out) = verify_run(
+            "ii",
+            "iii",
+            "Block; Block; Loop; get 2; get 1; I32GeU; BrIf 1; get 0; get 2; i32 4; I32Mul; I32Add; I32Load 0 2 0; get 3; I32Eq; If; get 2; set 4; Br 3; End; get 2; i32 1; I32Add; set 2; Br 0; End; End; End; get 4; Drop",
+        )
+        assert(changed)
+        assert(out.contains("Simd 83"))
+        assert(!out.contains("Br 4"))
+
+    it("vectorizes ordered byte search (is_ascii: b >= 128)"):
+        let (changed, out) = verify_run(
+            "ii",
+            "ii",
+            "Block; Block; Loop; get 2; get 1; I32GeU; BrIf 1; get 0; get 2; I32Add; I32Load8U 0 0 0; i32 128; I32GeU; If; i32 1; set 3; Br 3; End; get 2; i32 1; I32Add; set 2; Br 0; End; End; End; get 3; Drop",
+        )
+        assert(changed)
+        assert(out.contains("Simd 44")) # i8x16.ge_u
+        assert(out.contains("If; i32 1; set 3; Br 4; End"))
+
+    it("vectorizes while i != limit counted loop"):
+        let (changed, out) = verify_run(
+            "iii",
+            "i",
+            "Block; Loop; get 3; get 1; I32Ne; I32Eqz; BrIf 1; get 0; get 3; i32 4; I32Mul; I32Add; get 2; I32Store 0 2 0; get 3; i32 1; I32Add; set 3; Br 0; End; End",
+        )
+        assert(changed)
+        assert(out.contains("SimdMem 11"))
+
+    it("vectorizes byte sum reduction (sieve pattern)"):
+        let (changed, out) = verify_run(
+            "ii",
+            "ii",
+            "Block; Loop; get 2; get 1; I32GeU; BrIf 1; get 0; get 2; get 2; i32 1; I32Add; set 2; I32Add; I32Load8U 0 0 0; get 3; I32Add; set 3; Br 0; End; End; get 3; Drop",
+        )
+        assert(changed)
+        assert(out.contains("Simd 125")) # i16x8.extadd_pairwise_i8x16_u
+        assert(out.contains("Simd 127")) # i32x4.extadd_pairwise_i16x8_u
+        assert(out.contains("Simd 174")) # i32x4.add
+
+    it("vectorizes pointer+countdown i32 search without bitmask"):
+        let (changed, out) = verify_run(
+            "iii",
+            "i",
+            "Block; Loop; Block; Block; get 0; I32Eqz; BrIf 3; get 2; tee 3; i32 4; I32Add; set 2; get 0; i32 1; I32Sub; set 0; get 3; I32Load 0 2 0; get 1; I32Eq; If; i32 1; Return; End; Br 1; End; End; Br 0; End; End",
+        )
+        assert(changed)
+        assert(out.contains("Simd 55")) # i32x4.eq
+        assert(out.contains("Simd 83")) # v128.any_true
+        assert(!out.contains("Simd 100")) # NO i8x16.bitmask!
+
+    it("vectorizes two-array memeq with all_true"):
+        let (changed, out) = verify_run(
+            "iii",
+            "ii",
+            "Block; Loop; get 3; get 2; I32LtU; I32Eqz; BrIf 1; get 0; get 3; I32Add; get 1; get 3; I32Add; set 4; I32Load8U 0 0 0; get 4; I32Load8U 0 0 0; I32Eq; I32Eqz; BrIf 1; get 3; i32 1; I32Add; set 3; Br 0; End; End",
+        )
+        assert(changed)
+        assert(out.contains("Simd 35")) # i8x16.eq
+        assert(out.contains("Simd 99")) # i8x16.all_true
+
+    it("vectorizes elementwise f64 add without reassociation"):
+        let (changed, out) = verify_run(
+            "iii",
+            "i",
+            "Block; Loop; get 3; get 2; I32GeU; BrIf 1; get 0; get 3; i32 8; I32Mul; I32Add; get 0; get 3; i32 8; I32Mul; I32Add; F64Load 0 3 0; get 1; get 3; i32 8; I32Mul; I32Add; F64Load 0 3 0; F64Add; F64Store 0 3 0; get 3; i32 1; I32Add; set 3; Br 0; End; End",
+        )
+        assert(changed)
+        assert(out.contains("Simd 240")) # f64x2.add
+
+    it("refuses floating-point reductions to preserve exact IEEE-754 rounding"):
+        let (changed, _) = verify_run(
+            "ii",
+            "iF",
+            "Block; Loop; get 2; get 1; I32GeU; BrIf 1; get 3; get 0; get 2; i32 8; I32Mul; I32Add; F64Load 0 3 0; F64Add; set 3; get 2; i32 1; I32Add; set 2; Br 0; End; End",
+        )
+        assert(!changed)
+
+    it("refuses escaping non-carried temporaries"):
+        let (changed, _) = verify_run(
+            "iii",
+            "ii",
+            "Block; Loop; get 3; get 2; I32GeU; BrIf 1; get 1; get 3; i32 4; I32Mul; I32Add; I32Load 0 2 0; set 4; get 0; get 3; i32 4; I32Mul; I32Add; get 4; I32Store 0 2 0; get 3; i32 1; I32Add; set 3; Br 0; End; End; get 4; Drop",
+        )
+        assert(!changed)
+
+    it("refuses short constant trip counts below VL"):
+        let (changed, _) = verify_run(
+            "ii",
+            "i",
+            "Block; Loop; get 2; i32 3; I32GeU; BrIf 1; get 0; get 2; i32 4; I32Mul; I32Add; get 1; get 2; i32 4; I32Mul; I32Add; I32Load 0 2 0; I32Store 0 2 0; get 2; i32 1; I32Add; set 2; Br 0; End; End",
+        )
+        assert(!changed)

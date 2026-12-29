@@ -27,7 +27,7 @@
     i32.const 0
     i32.const 0
   )
-  (func $"drift_insertion_sort[i32, std.collections.sort.DriftByOrd]" (param $t0 i32) (param $t2 i32) (param $t1 i32) (param $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32)
+  (func $"drift_insertion_sort[i32, std.collections.sort.DriftByOrd]" (param $t0 i32) (param $t2 i32) (param $t1 i32) (param $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t10 i32) (local $t8 i64) (local $t9 i64) (local $t11 i32) (local $t12 i32) (local $t13 v128)
     ;; (no span)
     local.get $t0
     i32.load $heap
@@ -97,6 +97,112 @@
           local.get $t2
           local.set $t6
           block
+            block
+              local.get $t6
+              local.get $t5
+              i32.sub
+              local.tee $t7
+              i32.const 4
+              i32.lt_u
+              local.get $t6
+              local.get $t5
+              i32.lt_u
+              i32.or
+              br_if 0
+              local.get $t7
+              i32.const -4
+              i32.and
+              local.tee $t7
+              memory.size $heap
+              i64.extend_i32_u
+              i64.const 16
+              i64.shl
+              local.set $t8
+              i64.extend_i32_u
+              i64.const 2
+              i64.shl
+              local.tee $t9
+              i64.const 4294967296
+              i64.ge_u
+              br_if 0
+              local.get $t9
+              i32.wrap_i64
+              local.set $t10
+              local.get $t0
+              local.get $t6
+              i32.const 2
+              i32.shl
+              i32.add
+              local.tee $t11
+              i64.extend_i32_u
+              i64.const 4
+              i64.add
+              local.get $t8
+              i64.gt_u
+              br_if 0
+              local.get $t9
+              local.get $t11
+              i64.extend_i32_u
+              i64.const 4
+              i64.add
+              i64.gt_u
+              br_if 0
+              local.get $t0
+              local.get $t6
+              i32.const 2
+              i32.shl
+              i32.add
+              i32.const -4
+              i32.add
+              local.tee $t12
+              i64.extend_i32_u
+              i64.const 4
+              i64.add
+              local.get $t8
+              i64.gt_u
+              br_if 0
+              local.get $t9
+              local.get $t12
+              i64.extend_i32_u
+              i64.const 4
+              i64.add
+              i64.gt_u
+              br_if 0
+              local.get $t11
+              i32.const 12
+              i32.sub
+              local.tee $t11
+              local.get $t12
+              i32.const 12
+              i32.sub
+              local.set $t12
+              local.get $t10
+              i32.sub
+              local.set $t10
+              loop
+                local.get $t12
+                v128.load $heap align=1
+                local.set $t13
+                local.get $t11
+                local.get $t13
+                v128.store $heap align=1
+                local.get $t12
+                i32.const 16
+                i32.sub
+                local.set $t12
+                local.get $t11
+                i32.const 16
+                i32.sub
+                local.tee $t11
+                local.get $t10
+                i32.ne
+                br_if 0
+              end
+              local.get $t6
+              local.get $t7
+              i32.sub
+              local.set $t6
+            end
             loop
               local.get $t6
               local.get $t5
@@ -186,7 +292,7 @@
     local.get $env
     i32.eq
   )
-  (func $any (param $values i32) (param $target i32) (result i32) (local $index i32) (local $t0 i32)
+  (func $any (param $values i32) (param $target i32) (result i32) (local $index i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 v128)
     ;; 8 |     values.any(fn(value: &i32) -> bool: *value == target)
     local.get $values
     i32.load $heap offset=8
@@ -195,6 +301,64 @@
     i32.load $heap
     local.set $values
     block
+      block
+        local.get $t0
+        i32.const 4
+        i32.lt_u
+        br_if 0
+        local.get $t0
+        i32.const -4
+        i32.and
+        local.tee $t1
+        i32.const 1073741823
+        i32.gt_u
+        br_if 0
+        local.get $t1
+        i32.const 2
+        i32.shl
+        local.set $t2
+        memory.size $heap
+        local.set $t3
+        local.get $values
+        local.tee $t4
+        local.get $t2
+        i32.add
+        local.tee $t2
+        local.get $t4
+        i32.lt_u
+        local.get $t2
+        i32.const 1
+        i32.sub
+        i32.const 16
+        i32.shr_u
+        local.get $t3
+        i32.ge_u
+        i32.or
+        br_if 0
+        local.get $target
+        i32x4.splat
+        local.set $t5
+        loop
+          local.get $t4
+          v128.load $heap align=1
+          local.get $t5
+          i32x4.eq
+          v128.any_true
+          if
+            i32.const 1
+            return
+          end
+          local.get $t4
+          i32.const 16
+          i32.add
+          local.tee $t4
+          local.get $t2
+          i32.ne
+          br_if 0
+        end
+        local.get $t1
+        local.set $index
+      end
       loop
         local.get $index
         local.get $t0

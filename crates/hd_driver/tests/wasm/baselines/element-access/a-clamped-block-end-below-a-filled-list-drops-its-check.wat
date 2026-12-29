@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 129))
-  (func $scan (param $n i32) (result i32) (local $t0 i32) (local $capacity'1 i32) (local $capacity'2 i32) (local $alignment i32) (local $t1 i32) (local $t2 i32) (local $found i32)
+  (func $scan (param $n i32) (result i32) (local $t0 i32) (local $capacity'1 i32) (local $capacity'2 i32) (local $alignment i32) (local $t1 i32) (local $t2 i32) (local $found i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 v128)
     ;; ...
     block
       loop
@@ -50,6 +50,80 @@
                         i32.add
                         local.set $found
     ;; 22 |             for x in j..e:
+                        block
+                          local.get $capacity'1
+                          local.get $t1
+                          i32.sub
+                          local.tee $capacity'2
+                          i32.const 16
+                          i32.lt_u
+                          local.get $capacity'1
+                          local.get $t1
+                          i32.lt_u
+                          i32.or
+                          br_if 0
+                          local.get $capacity'2
+                          i32.const -16
+                          i32.and
+                          local.tee $capacity'2
+                          local.set $t3
+                          memory.size $heap
+                          local.set $t4
+                          local.get $alignment
+                          local.get $t1
+                          i32.add
+                          local.tee $t5
+                          local.get $t3
+                          i32.add
+                          local.tee $t3
+                          local.get $t5
+                          i32.lt_u
+                          local.get $t3
+                          i32.const 1
+                          i32.sub
+                          i32.const 16
+                          i32.shr_u
+                          local.get $t4
+                          i32.ge_u
+                          i32.or
+                          br_if 0
+                          v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
+                          local.set $t6
+                          loop
+                            local.get $t6
+                            local.get $t5
+                            v128.load $heap align=1
+                            i16x8.extadd_pairwise_i8x16_u
+                            i32x4.extadd_pairwise_i16x8_u
+                            i32x4.add
+                            local.set $t6
+                            local.get $t5
+                            i32.const 16
+                            i32.add
+                            local.tee $t5
+                            local.get $t3
+                            i32.ne
+                            br_if 0
+                          end
+                          local.get $found
+                          local.get $t6
+                          i32x4.extract_lane 0
+                          i32.add
+                          local.get $t6
+                          i32x4.extract_lane 1
+                          i32.add
+                          local.get $t6
+                          i32x4.extract_lane 2
+                          i32.add
+                          local.get $t6
+                          i32x4.extract_lane 3
+                          i32.add
+                          local.set $found
+                          local.get $t1
+                          local.get $capacity'2
+                          i32.add
+                          local.set $t1
+                        end
                         loop
                           local.get $t1
                           local.get $capacity'1

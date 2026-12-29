@@ -1,0 +1,15 @@
+# @dump: wat
+# @build: release
+# Floating-point reductions must never be reassociated into multi-lane vector
+# accumulators so exact IEEE-754 left-to-right rounding is preserved.
+fn sum_f64(xs: &List[f64]) -> f64:
+    let total = 0.0
+    for x in xs:
+        total += x
+    total
+
+fn sum_f32(xs: &List[f32]) -> f32:
+    let total = 0.0f32
+    for x in xs:
+        total += x
+    total

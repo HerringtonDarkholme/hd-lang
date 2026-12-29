@@ -122,9 +122,80 @@
     i32.add
     i32.store $heap
   )
-  (func $matching (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (result i32 i32) (local $cursor.at i32) (local $index i32) (local $t1 i32) (local $t0 i32)
+  (func $matching (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (result i32 i32) (local $cursor.at i32) (local $index i32) (local $t4 i32) (local $t3 i32) (local $t0 i32) (local $t1 i32) (local $t2 v128)
     ;; 6 |     cursor.position(fn(value: i32) -> bool: value > 0)
     block
+      block
+        local.get $values.len
+        i32.const 8
+        i32.lt_u
+        br_if 0
+        local.get $values.len
+        i32.const -4
+        i32.and
+        local.tee $t0
+        i32.const 1073741823
+        i32.gt_u
+        br_if 0
+        local.get $t0
+        i32.const 2
+        i32.shl
+        local.set $t0
+        memory.size $heap
+        local.set $t1
+        local.get $values.buffer.ptr
+        local.get $t0
+        i32.add
+        local.tee $t0
+        local.get $values.buffer.ptr
+        i32.lt_u
+        local.get $t0
+        i32.const 1
+        i32.sub
+        i32.const 16
+        i32.shr_u
+        local.get $t1
+        i32.ge_u
+        i32.or
+        br_if 0
+        i32.const 0
+        i32x4.splat
+        local.set $t2
+        local.get $values.buffer.ptr
+        local.set $t1
+        block
+          loop
+            local.get $t1
+            v128.load $heap align=1
+            local.get $t2
+            i32x4.gt_s
+            v128.any_true
+            br_if 1
+            local.get $t1
+            i32.const 16
+            i32.add
+            local.tee $t1
+            local.get $t0
+            i32.ne
+            br_if 0
+          end
+        end
+        local.get $t1
+        local.get $values.buffer.ptr
+        i32.eq
+        br_if 0
+        local.get $t1
+        local.get $values.buffer.ptr
+        i32.sub
+        i32.const 2
+        i32.shr_u
+        local.tee $t0
+        local.set $cursor.at
+        local.get $index
+        local.get $t0
+        i32.add
+        local.set $index
+      end
       loop
         local.get $cursor.at
         local.get $values.len
@@ -145,8 +216,8 @@
         if
           i32.const 1
           local.get $index
-          local.set $t0
-          local.set $t1
+          local.set $t3
+          local.set $t4
           br 2
         end
         local.get $index
@@ -166,8 +237,8 @@
       call $free_room
     end
     ;; 6 |     cursor.position(fn(value: i32) -> bool: value > 0)
-    local.get $t1
-    local.get $t0
+    local.get $t4
+    local.get $t3
   )
 )
 == @build: release checked
@@ -290,9 +361,80 @@
     i32.add
     i32.store $heap
   )
-  (func $matching (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (result i32 i32) (local $cursor.at i32) (local $index i32) (local $item i32) (local $t1 i32) (local $t0 i32)
+  (func $matching (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (result i32 i32) (local $cursor.at i32) (local $index i32) (local $t4 i32) (local $t3 i32) (local $t0 i32) (local $t1 i32) (local $t2 v128)
     ;; 6 |     cursor.position(fn(value: i32) -> bool: value > 0)
     block
+      block
+        local.get $values.len
+        i32.const 8
+        i32.lt_u
+        br_if 0
+        local.get $values.len
+        i32.const -4
+        i32.and
+        local.tee $t0
+        i32.const 1073741823
+        i32.gt_u
+        br_if 0
+        local.get $t0
+        i32.const 2
+        i32.shl
+        local.set $t0
+        memory.size $heap
+        local.set $t1
+        local.get $values.buffer.ptr
+        local.get $t0
+        i32.add
+        local.tee $t0
+        local.get $values.buffer.ptr
+        i32.lt_u
+        local.get $t0
+        i32.const 1
+        i32.sub
+        i32.const 16
+        i32.shr_u
+        local.get $t1
+        i32.ge_u
+        i32.or
+        br_if 0
+        i32.const 0
+        i32x4.splat
+        local.set $t2
+        local.get $values.buffer.ptr
+        local.set $t1
+        block
+          loop
+            local.get $t1
+            v128.load $heap align=1
+            local.get $t2
+            i32x4.gt_s
+            v128.any_true
+            br_if 1
+            local.get $t1
+            i32.const 16
+            i32.add
+            local.tee $t1
+            local.get $t0
+            i32.ne
+            br_if 0
+          end
+        end
+        local.get $t1
+        local.get $values.buffer.ptr
+        i32.eq
+        br_if 0
+        local.get $t1
+        local.get $values.buffer.ptr
+        i32.sub
+        i32.const 2
+        i32.shr_u
+        local.tee $t0
+        local.set $cursor.at
+        local.get $index
+        local.get $t0
+        i32.add
+        local.set $index
+      end
       loop
         local.get $cursor.at
         local.get $values.len
@@ -308,15 +450,13 @@
         i32.mul
         i32.add
         i32.load $heap
-        local.set $item
-        local.get $item
         i32.const 0
         i32.gt_s
         if
           i32.const 1
           local.get $index
-          local.set $t0
-          local.set $t1
+          local.set $t3
+          local.set $t4
           br 2
         end
         local.get $index
@@ -333,7 +473,7 @@
     local.get $values.len
     call $rt:release_spilled
     ;; 6 |     cursor.position(fn(value: i32) -> bool: value > 0)
-    local.get $t1
-    local.get $t0
+    local.get $t4
+    local.get $t3
   )
 )

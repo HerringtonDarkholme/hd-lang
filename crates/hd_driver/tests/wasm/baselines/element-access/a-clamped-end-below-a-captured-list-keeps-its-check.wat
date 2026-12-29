@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 129))
-  (func $captured (param $n i32) (result i32) (local $capacity i32) (local $alignment i32) (local $t0 i32) (local $found i32) (local $t1 i32)
+  (func $captured (param $n i32) (result i32) (local $capacity i32) (local $alignment i32) (local $t0 i32) (local $found i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 v128)
     ;; ...
     ;; 17 |     for x in 0..e:
     local.get $capacity
@@ -10,6 +10,80 @@
     i32.le_u
     if
       block
+        block
+          local.get $capacity
+          local.get $t1
+          i32.sub
+          local.tee $n
+          i32.const 16
+          i32.lt_u
+          local.get $capacity
+          local.get $t1
+          i32.lt_u
+          i32.or
+          br_if 0
+          local.get $n
+          i32.const -16
+          i32.and
+          local.tee $n
+          local.set $t0
+          memory.size $heap
+          local.set $t2
+          local.get $alignment
+          local.get $t1
+          i32.add
+          local.tee $t3
+          local.get $t0
+          i32.add
+          local.tee $t0
+          local.get $t3
+          i32.lt_u
+          local.get $t0
+          i32.const 1
+          i32.sub
+          i32.const 16
+          i32.shr_u
+          local.get $t2
+          i32.ge_u
+          i32.or
+          br_if 0
+          v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
+          local.set $t4
+          loop
+            local.get $t4
+            local.get $t3
+            v128.load $heap align=1
+            i16x8.extadd_pairwise_i8x16_u
+            i32x4.extadd_pairwise_i16x8_u
+            i32x4.add
+            local.set $t4
+            local.get $t3
+            i32.const 16
+            i32.add
+            local.tee $t3
+            local.get $t0
+            i32.ne
+            br_if 0
+          end
+          local.get $found
+          local.get $t4
+          i32x4.extract_lane 0
+          i32.add
+          local.get $t4
+          i32x4.extract_lane 1
+          i32.add
+          local.get $t4
+          i32x4.extract_lane 2
+          i32.add
+          local.get $t4
+          i32x4.extract_lane 3
+          i32.add
+          local.set $found
+          local.get $t1
+          local.get $n
+          i32.add
+          local.set $t1
+        end
         loop
           local.get $t1
           local.get $capacity

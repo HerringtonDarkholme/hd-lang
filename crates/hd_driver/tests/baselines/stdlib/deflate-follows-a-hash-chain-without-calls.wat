@@ -105,7 +105,7 @@
     global.set $stack
     return_call $"println[usize]"
   )
-  (func $"impl Deflater.longest_match" (param $t0 i32) (param $t13 i32) (param $t4 i32) (result i32 i32) (local $t19 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t14 i32) (local $t15 i32) (local $t16 i32) (local $t17 i32) (local $t18 i64)
+  (func $"impl Deflater.longest_match" (param $t0 i32) (param $t13 i32) (param $t4 i32) (result i32 i32) (local $t24 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t14 i32) (local $t15 i32) (local $t16 i32) (local $t17 i32) (local $t18 i64) (local $t19 i32) (local $t20 i32) (local $t21 i32) (local $t22 i32) (local $t23 i32)
     block
     ;; (no span)
       local.get $t0
@@ -161,9 +161,7 @@
       local.get $t4
       local.get $t3
       i32.ge_u
-      if
-        br 1
-      end
+      br_if 0
       local.get $t0
       i32.load8_u $heap offset=204
       i32.const 7
@@ -310,6 +308,96 @@
                   end
                 end
                 block
+                  block
+                    local.get $t15
+                    local.get $t17
+                    i32.sub
+                    local.tee $t19
+                    i32.const 16
+                    i32.lt_u
+                    local.get $t15
+                    local.get $t17
+                    i32.lt_u
+                    i32.or
+                    br_if 0
+                    local.get $t19
+                    i32.const -16
+                    i32.and
+                    local.set $t19
+                    memory.size $heap
+                    local.set $t20
+                    local.get $t16
+                    local.get $t17
+                    i32.add
+                    local.tee $t21
+                    local.get $t19
+                    i32.add
+                    local.tee $t22
+                    local.get $t21
+                    i32.lt_u
+                    local.get $t22
+                    i32.const 1
+                    i32.sub
+                    i32.const 16
+                    i32.shr_u
+                    local.get $t20
+                    i32.ge_u
+                    i32.or
+                    br_if 0
+                    local.get $t14
+                    local.get $t17
+                    i32.add
+                    local.tee $t23
+                    local.get $t19
+                    i32.add
+                    local.tee $t19
+                    local.get $t23
+                    i32.lt_u
+                    local.get $t19
+                    i32.const 1
+                    i32.sub
+                    i32.const 16
+                    i32.shr_u
+                    local.get $t20
+                    i32.ge_u
+                    i32.or
+                    br_if 0
+                    local.get $t21
+                    local.set $t19
+                    block
+                      loop
+                        local.get $t19
+                        v128.load $heap align=1
+                        local.get $t23
+                        v128.load $heap align=1
+                        i8x16.eq
+                        i8x16.all_true
+                        i32.eqz
+                        br_if 1
+                        local.get $t23
+                        i32.const 16
+                        i32.add
+                        local.set $t23
+                        local.get $t19
+                        i32.const 16
+                        i32.add
+                        local.tee $t19
+                        local.get $t22
+                        i32.ne
+                        br_if 0
+                      end
+                    end
+                    local.get $t19
+                    local.get $t21
+                    i32.eq
+                    br_if 0
+                    local.get $t17
+                    local.get $t19
+                    local.get $t21
+                    i32.sub
+                    i32.add
+                    local.set $t17
+                  end
                   loop
                     local.get $t17
                     local.get $t15
@@ -363,7 +451,7 @@
                   local.get $t14
                   local.set $t4
                   local.get $t13
-                  local.set $t19
+                  local.set $t24
                   local.get $t14
                   local.get $t6
                   i32.ge_u
@@ -411,6 +499,6 @@
       global.set $stack
     end
     local.get $t4
-    local.get $t19
+    local.get $t24
   )
 )
