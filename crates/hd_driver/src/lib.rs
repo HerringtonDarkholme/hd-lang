@@ -2985,15 +2985,6 @@ impl Run<'_> {
         false
     }
 
-    /// The modules whose initialization a test run of module `m` starts from
-    /// too, those that its `tests:` block uses (`module.init.tests`).
-    fn tests_use(&self, m: usize) -> Vec<usize> {
-        if !matches!(self.goal, Goal::Tests { .. }) || self.table.modules[m].package != 0 {
-            return Vec::new();
-        }
-        self.test_uses[m].iter().map(|t| t.idx()).collect()
-    }
-
     /// The body that runs each of a cycle's `runs`: its module's whole init
     /// when it is the module's one run, else the run's own body.
     fn run_defs(&self, runs: &[InitRun]) -> Vec<DefId> {

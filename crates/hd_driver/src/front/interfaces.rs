@@ -2,9 +2,8 @@
 //! holds, and what a REPL session keeps of its inputs.
 
 use super::{
-    Arc, CacheSection, CheckOut, EntryKind, Found, Goal, Hash128, HeldIface, InputEntries, Mutex,
-    NotImplemented, Reader, Run, Stage, UnitId, UnitJob, Writer, lock, rows, selfhost, skims,
-    u32_of, unit_stage,
+    Arc, CheckOut, EntryKind, Found, Goal, Hash128, HeldIface, InputEntries, Mutex, NotImplemented,
+    Reader, Run, Stage, UnitId, UnitJob, Writer, lock, rows, selfhost, skims, u32_of,
 };
 
 impl Run<'_> {
@@ -89,10 +88,21 @@ impl Run<'_> {
             "interface" => {
                 hd_base::work::add(hd_base::work::Counter::StageInterfaces, 1);
                 return held().map_or_default(|(u, iface)| {
-                    let modules: Vec<&str> = (self.table.units[u.idx()].modules.iter())
-                        .map(|m| self.table.modules[m.idx()].path.as_str())
-                        .collect();
-                    unit_stage::dependency(iface, &modules)
+                    let [blob, _, _, private, looped, uses, ..] = &iface.sections[..] else {
+                        return Vec::new();
+                    };
+                    let mut w = Writer::default();
+                    w.blob(blob);
+                    for rows in [&**private, &**looped, &*iface.broken, &**uses] {
+                        w.bytes.extend_from_slice(rows);
+                    }
+                    let modules = &self.table.units[u.idx()].modules;
+                    w.len_of(modules);
+                    for m in modules {
+                        w.str(&self.table.modules[m.idx()].path);
+                    }
+                    w.hash(iface.deep);
+                    w.bytes
                 });
             }
             // For a job of no unit, whose unit may not be there.
@@ -182,25 +192,20 @@ impl Run<'_> {
         key.finish()
     }
 
-    /// The rows of the import index that a run or the store holds. The front
-    /// stage asks while its own job runs, so this starts no job. The stage
-    /// builds a missing index itself.
+    /// The rows of the import index that a run or the store holds.
     fn held_index(&self) -> Option<&[u8]> {
         self.host.std.held_import_index().or_else(|| {
             self.index_entry
-                .get_or_init(|| self.stored_index())
+                .get_or_init(|| {
+                    let key = self.index_key();
+                    let Some(sections) = self.fetch(EntryKind::Graph, key) else {
+                        self.host.store.abandon(EntryKind::Graph, &key);
+                        return None;
+                    };
+                    sections.into_iter().next()
+                })
                 .as_deref()
         })
-    }
-
-    fn stored_index(&self) -> Option<CacheSection> {
-        let key = self.index_key();
-        let Some(sections) = self.fetch(EntryKind::Graph, key) else {
-            // No other build waits for this one's: each makes its own.
-            self.host.store.abandon(EntryKind::Graph, &key);
-            return None;
-        };
-        sections.into_iter().next()
     }
 
     /// Keeps the index the front stage built, for this run, later ones and

@@ -6,7 +6,7 @@ use hd_base::{FileId, Span};
 
 use super::{
     Arc, CacheSection, CheckOut, CheckOutput, EntryKind, Found, Goal, Hash128, NotImplemented,
-    Plans, Reader, Run, Stage, UnitJob, Writer, is, join_sections, lock, u32_of, unit_stage,
+    Plans, Reader, Run, Stage, UnitJob, Writer, is, join_sections, lock, u32_of,
 };
 use crate::Owed;
 use crate::rows::sections_in;
@@ -193,7 +193,7 @@ impl Run<'_> {
     /// module reports, has no plan.
     pub(crate) fn template_plans(&self, m: usize) -> Plans {
         let module = &self.table.modules[m];
-        let job = unit_stage::plans_job(module.unit.idx(), m);
+        let job = format!("goal plans {} 0 {m}", module.unit.idx()).into_bytes();
         let given =
             self.serving(|instance, serve| instance.plans(&self.paths, &module.path, job, serve));
         (self.stage(Stage::Body, given)).map_or_default(|plans| plans.into_iter().collect())

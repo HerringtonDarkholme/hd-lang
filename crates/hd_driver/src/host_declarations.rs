@@ -41,10 +41,7 @@ impl HostPackage {
 impl Run<'_> {
     /// Runs the front stage's job `what` about the run as a whole.
     pub(crate) fn package_job(&self, what: &str, job: Vec<u8>) -> StageResult<Vec<u8>> {
-        let mut instance = self.files.stages.hold()?;
-        self.answering(&mut instance, |instance, serve| {
-            instance.package(what, job, serve)
-        })
+        self.serving(|instance, serve| instance.package(what, job, serve))
     }
 
     /// Checks that sources and manifests agree, on every build, cache hits

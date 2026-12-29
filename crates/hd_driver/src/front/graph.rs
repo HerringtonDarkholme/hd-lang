@@ -35,13 +35,6 @@ pub(crate) struct Loop {
 }
 
 impl Run<'_> {
-    /// The modules that module `m` depends on, itself left out: the module
-    /// graph's dependency edges, which order initialization
-    /// (`module.init.use-graph`).
-    pub(crate) fn use_edges(&self, m: usize) -> Vec<usize> {
-        self.deps[m].iter().map(|d| d.idx()).collect()
-    }
-
     /// Does what the loop says, in its order: what a job reads is there before
     /// the job starts. `None` when the list does not read.
     pub(super) fn follow(&self, mut r: Reader<'_>) -> Option<()> {

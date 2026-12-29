@@ -374,12 +374,6 @@ impl<'p> Opening<'_, 'p> {
             let id = ModuleId::from_raw(crate::u32_of(m));
             table.files.push(r.str().to_owned());
             let path = r.str().to_owned();
-            let role = match r.u8() {
-                0 => Role::Lib,
-                1 => Role::Exe,
-                2 => Role::Test,
-                _ => Role::Task,
-            };
             let unit = UnitId::from_raw(r.u32());
             found
                 .uses
@@ -394,7 +388,7 @@ impl<'p> Opening<'_, 'p> {
                 file: FileId::from_raw(id.raw()),
                 package: *package,
                 path,
-                role,
+                role: Role::Lib,
                 unit,
             });
         }
@@ -557,15 +551,16 @@ impl Tool<'_> {
     /// What each file says that a tool asks.
     pub(crate) fn flags(&self) -> Result<Vec<SourceFlags>, String> {
         self.answer(b'f', &[], |r, files| {
-            let flags = |r: &mut Reader<'_>| {
-                Some(SourceFlags {
-                    path: files.get(r.u32() as usize)?.path.clone(),
-                    tests_block: r.u8() != 0,
-                    fences: r.u8() != 0,
-                    doc_includes: r.u8() != 0,
+            (0..r.count())
+                .map(|_| {
+                    Some(SourceFlags {
+                        path: files.get(r.u32() as usize)?.path.clone(),
+                        tests_block: r.u8() != 0,
+                        fences: r.u8() != 0,
+                        doc_includes: r.u8() != 0,
+                    })
                 })
-            };
-            (0..r.count()).map(|_| flags(r)).collect()
+                .collect()
         })
     }
 
@@ -573,25 +568,25 @@ impl Tool<'_> {
     /// (`selfhost/src/modules/test_programs.hd`).
     pub(crate) fn test_programs(&self, wanted: &Writer) -> Result<Vec<TestProgram>, String> {
         self.answer(b'e', &wanted.bytes, |r, files| {
-            (0..r.count()).map(|_| test_program(r, files)).collect()
+            let name = |at: u32| Some(files.get(at as usize)?.path.clone());
+            (0..r.count())
+                .map(|_| {
+                    let own = r.u32();
+                    let keep: Vec<u32> = (0..r.count()).map(|_| r.u32()).collect();
+                    let named = r.u8() == 1;
+                    let module = r.str().to_owned();
+                    Some(TestProgram {
+                        file: if own == u32::MAX {
+                            None
+                        } else {
+                            Some(name(own)?)
+                        },
+                        keep: keep.into_iter().map(name).collect::<Option<_>>()?,
+                        module: named.then_some(module),
+                        here: r.u8() == 1,
+                    })
+                })
+                .collect()
         })
     }
-}
-
-fn test_program(r: &mut Reader<'_>, files: &[SourceEntry]) -> Option<TestProgram> {
-    let own = r.u32();
-    let keep: Vec<u32> = (0..r.count()).map(|_| r.u32()).collect();
-    let named = r.u8() == 1;
-    let module = r.str().to_owned();
-    let name = |at: u32| Some(files.get(at as usize)?.path.clone());
-    Some(TestProgram {
-        file: if own == u32::MAX {
-            None
-        } else {
-            Some(name(own)?)
-        },
-        keep: keep.into_iter().map(name).collect::<Option<_>>()?,
-        module: named.then_some(module),
-        here: r.u8() == 1,
-    })
 }

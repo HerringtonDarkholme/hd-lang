@@ -392,7 +392,6 @@ impl Opened:
             module := &t.modules[m]
             w.str(module.shown)
             w.str(module.path)
-            w.u8(module.role.number())
             w.len(linked.unit)
             let mut uses: List[usize] = []
             for k in &linked.library:
