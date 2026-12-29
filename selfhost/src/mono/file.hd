@@ -26,6 +26,7 @@ use pkg.mono.program.{
 }
 use pkg.mono.starts.Starts
 use pkg.mono.whole.Driven
+use pkg.program.intrinsics.widens
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.Pool
 use pkg.types.sought.{Sought, sought}
@@ -77,6 +78,9 @@ pub struct Reach:
     pub ret: u32
     ## A builtin operation's operand type, else `NONE`.
     pub receiver: u32
+    ## Whether wide arithmetic makes its code another
+    ## (`pkg.program.intrinsics.widens`).
+    pub widens: bool
 
 ## What the link reads of a whole program (`pkg.mono.whole.Whole`), an
 ## instance by its row.
@@ -388,10 +392,11 @@ impl ProgramFile:
     ## What a caller's code names of call target `row`.
     pub fn reached(&mut self, row: u32) -> Reach?:
         let (to, _) = self.target(row)?
-        receiver := match to.kind:
-            .Builtin(self_ty, _) => self_ty
-            _ => NONE
-        .Some(Reach { item: to.item, args: to.args, ret: to.ret, receiver })
+        let (receiver, widening) = match &to.kind:
+            .Builtin(self_ty, _) => (self_ty, false)
+            .Intrinsic(name) => (NONE, widens(name))
+            .Instance => (NONE, false)
+        .Some(Reach { item: to.item, args: to.args, ret: to.ret, receiver, widens: widening })
 
     fn methods(&mut self) -> Set[u32]?:
         let mut out: Set[u32] = Set::new()

@@ -91,7 +91,7 @@ struct Job:
     # What the store's keys hold of the build's settings, the paths that the
     # bodies name, and the declarations' fingerprints.
     run: Hash128
-    # What a later build of the program is known by.
+    # What a later build of the program for the same engine is known by.
     program: Hash128
     named: List[Hash128]
     decls: Map[Hash128, Hash128]
@@ -490,6 +490,7 @@ impl Job:
                         build.paths,
                         file,
                         self.run,
+                        self.on(WIDE),
                         decls,
                         &self.named,
                         bodies,
