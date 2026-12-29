@@ -64,12 +64,13 @@ struct QbeRel {
  *
  * QBE_FRAMED says that the function has made its frame.  Its return
  * address is `frame` of its symbol above the stack pointer then, or, if
- * that is 0, 8 above %rbp, where the caller's %rbp is.  Else the return
+ * that is QBE_RBPFRAME, 8 above %rbp, where the caller's %rbp is.  Else the return
  * address is at the stack pointer, but for the instructions that make the
  * frame.  Those come first in what has one entry here, or in the function:
  * any of `push`, `mov %rsp, %rbp` and `sub $n, %rsp`. */
 #define QBE_FRAMED 0x80000000u
 #define QBE_NOLOC 0x7fffffffu
+#define QBE_RBPFRAME 0xffffffffu
 struct QbeLoc {
 	uint32_t off;
 	uint32_t loc;
