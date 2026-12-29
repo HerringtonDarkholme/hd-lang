@@ -7,11 +7,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use crate::call::HostFunc;
 use crate::code::Module;
 use crate::layout;
-use crate::map::{Map, PAGE};
 use crate::memory::Heap;
+use crate::os::{Map, copy_fn, fill_fn, page_size, prepare_traps};
 use crate::switch::{Activation, call_host};
 use crate::types::{GlobalType, TableType};
-use crate::{Engine, Func, Result, Trap, signal};
+use crate::{Engine, Func, Result, Trap};
 
 /// What an epoch's callback says to go on with.
 pub enum UpdateDeadline {
@@ -114,7 +114,7 @@ impl TableData {
             .maximum()
             .unwrap_or(10_000_000)
             .clamp(ty.minimum(), u32::MAX.into());
-        let map = Map::reserve((room as usize * size_of::<Entry>()).max(PAGE))?;
+        let map = Map::reserve((room as usize * size_of::<Entry>()).max(page_size()))?;
         map.open(0, map.length())?;
         Ok(TableData {
             ty: ty.clone(),
@@ -177,6 +177,8 @@ impl Core {
                 trap: 0,
                 pc: 0,
                 stack: 0,
+                host_stack_base: 0,
+                host_stack_limit: 0,
             }),
             top: 0,
             deadline: 0,
@@ -188,9 +190,9 @@ impl Core {
 
     /// Makes the stack before the store's code first runs.
     pub fn prepare(&mut self) -> Result<()> {
-        signal::prepare();
+        prepare_traps();
         if self.stack.is_none() {
-            let size = self.engine.0.config.stack.next_multiple_of(PAGE);
+            let size = self.engine.0.config.stack.next_multiple_of(page_size());
             let map = Map::reserve(GUARD + size)?;
             map.open(GUARD, size)?;
             self.activation.low = map.first() as usize;
@@ -213,8 +215,8 @@ impl Core {
             std::ptr::from_ref(&self.engine.0.epoch) as u64,
         );
         heap.set(layout::DEADLINE, self.deadline);
-        heap.set(layout::COPY, libc::memmove as *const () as u64);
-        heap.set(layout::FILL, libc::memset as *const () as u64);
+        heap.set(layout::COPY, copy_fn());
+        heap.set(layout::FILL, fill_fn());
         self.heaps.push(heap);
         Ok(u32::try_from(self.heaps.len() - 1)?)
     }

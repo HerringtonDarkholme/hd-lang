@@ -191,9 +191,9 @@ pub fn compile(wasm: &[u8], meta: &Meta, options: Options) -> Result<(Layout, Co
     Ok((layout, link(meta, &objects)?))
 }
 
-/// The stack of a thread that QBE runs on, which it uses for each block of a
-/// function (`vendor/qbe/qbe.h`). Only what is used takes memory.
-const STACK: usize = 64 << 20;
+/// Stack size for compiler worker threads. QBE's passes are iterative, so a
+/// modest stack suffices regardless of function size.
+const STACK: usize = 4 << 20;
 
 /// The threads that compile, as many as cores, of which a module may take
 /// fewer.
@@ -245,18 +245,18 @@ fn link(meta: &Meta, objects: &[Object]) -> Result<Code> {
     // the requests.
     let mut places = vec![NOWHERE; meta.funcs.len() + meta.types.len() + EVERY_REQUEST.len()];
     let add = |code: &mut Code, bytes: &[u8]| {
-        let at = align(&mut code.image, 0xCC)?;
+        let at = align(&mut code.image, crate::arch::CODE_PAD)?;
         code.image.extend(bytes);
         Ok::<_, crate::Error>(at)
     };
     let texts: Vec<u32> = (objects.iter())
         .map(|object| add(&mut code, &object.text))
         .collect::<Result<_>>()?;
-    let hot = align(&mut code.image, 0xCC)?;
+    let hot = align(&mut code.image, crate::arch::CODE_PAD)?;
     let colds: Vec<u32> = (objects.iter())
         .map(|object| add(&mut code, &object.cold))
         .collect::<Result<_>>()?;
-    code.text = align(&mut code.image, 0xCC)?;
+    code.text = align(&mut code.image, crate::arch::CODE_PAD)?;
     // Where the places of each part's bodies in place of calls start: after
     // those of the parts before it.
     let mut inlined = Vec::with_capacity(objects.len());
@@ -332,10 +332,14 @@ fn link(meta: &Meta, objects: &[Object]) -> Result<Code> {
                     }
             };
             let from = if relocation.cold { &colds } else { &texts };
-            let at = from[part] + relocation.offset;
-            let value = i64::from(to) + i64::from(relocation.add) - i64::from(at);
-            let value = i32::try_from(value).map_err(bad)?;
-            code.image[at as usize..][..4].copy_from_slice(&value.to_le_bytes());
+            let at = (from[part] + relocation.offset) as usize;
+            crate::arch::apply_relocation(
+                &mut code.image,
+                at,
+                to as usize,
+                relocation.add,
+                relocation.kind,
+            )?;
         }
     }
     code.frames.sort_stable_by_key(|frame| frame.offset);
