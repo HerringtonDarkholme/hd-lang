@@ -21,7 +21,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::iface::{Items, Row};
-use crate::paths::{ENGINE_MODULE, OwnerMap, PathKind, PathTable};
+use crate::paths::{ENGINE_MODULE, PathKind, PathTable};
 use crate::sched::SerialOrder;
 use crate::tables::{TableWriter, Tables};
 use crate::tir::{Body, u32_of};
@@ -1191,7 +1191,6 @@ struct RunCaches {
     /// What the packages say of their host traits ([`Run::host_owners`]).
     host_owners: OnceLock<Vec<u8>>,
     /// Which unit declares what (`docs/compiler/type-checking.md` (trait solver) §3.2), built on first use.
-    owners: OnceLock<OwnerMap>,
     /// Each generic instance's body after the passes
     /// (`Env::instance_body`), owned once by the bottom-up walk
     /// (`own::Run::owned_bottom_up`); or that it has none, or why the passes

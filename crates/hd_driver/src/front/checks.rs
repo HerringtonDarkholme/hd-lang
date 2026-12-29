@@ -6,8 +6,8 @@ use hd_base::{FileId, Span};
 
 use super::{
     Arc, CacheSection, CheckOut, CheckOutput, EntryKind, Found, Goal, Hash128, ModuleId,
-    NotImplemented, OwnerMap, Plans, Reader, Run, Stage, UnitJob, Writer, is, join_sections, lock,
-    u32_of, unit_stage,
+    NotImplemented, Plans, Reader, Run, Stage, UnitJob, Writer, is, join_sections, lock, u32_of,
+    unit_stage,
 };
 use crate::Owed;
 use crate::rows::sections_in;
@@ -186,18 +186,6 @@ impl Run<'_> {
             }
             row => self.hold_entry(m, entry, row.map(|(len, _)| len)),
         }
-    }
-
-    /// Which unit declares what: every module's path node.
-    pub(crate) fn owners(&self) -> &OwnerMap {
-        self.owners.get_or_init(|| {
-            let names = &self.paths;
-            let mut o = OwnerMap::default();
-            for m in &self.table.modules {
-                o.insert(names.module(&m.path), m.unit);
-            }
-            o
-        })
     }
 
     /// The member steps of the templates that module `m` declares

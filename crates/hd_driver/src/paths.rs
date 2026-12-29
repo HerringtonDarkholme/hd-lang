@@ -6,13 +6,10 @@
 //! node. Each node's 128-bit stable hash is computed once, at intern time:
 //! `hash(node) = H(hash(parent) ‖ kind ‖ segment bytes)`.
 
-use std::fmt::Write as _;
 use std::hash::{BuildHasher as _, Hash};
 use std::sync::{Mutex, MutexGuard};
 
-use hd_base::{
-    AppendVec, DefId, FixedState, Hash128, HashMap, HashTable, PathId, StableHasher, Symbol, UnitId,
-};
+use hd_base::{AppendVec, DefId, FixedState, Hash128, HashTable, PathId, StableHasher, Symbol};
 
 /// The module of the property engine ([`crate::Goal::Engine`]).
 pub(crate) const ENGINE_MODULE: &str = "std.testing.engine";
@@ -189,9 +186,29 @@ impl PathTable {
         self.def_module(PathId::from_raw(d.raw()))
     }
 
-    /// The stable path of an item, for messages and relocations.
+    /// The stable path of an item, for messages and relocations:
+    /// `pkg/mod.sub/Item.member`.
     pub fn path(&self, d: DefId) -> String {
-        self.display(PathId::from_raw(d.raw())).to_string()
+        let mut chain = Vec::new();
+        let mut above = PathId::from_raw(d.raw());
+        while let Some(id) = above.get() {
+            chain.push(id);
+            above = self.parent(id);
+        }
+        let mut out = String::new();
+        let mut before = None;
+        for id in chain.into_iter().rev() {
+            use PathKind::{Hidden, Impl, Item, Module, Package};
+            let kind = self.kind(id);
+            match (before, kind) {
+                (None, _) => {}
+                (Some(Package), _) | (Some(Module), Item | Impl | Hidden) => out.push('/'),
+                _ => out.push('.'),
+            }
+            out.push_str(self.segment(id));
+            before = Some(kind);
+        }
+        out
     }
 
     pub fn path_hash(&self, d: DefId) -> Hash128 {
@@ -242,49 +259,6 @@ impl PathTable {
     pub fn is_empty(&self) -> bool {
         self.nodes.is_empty()
     }
-
-    /// Prints the path: `pkg/mod.sub/Item.member`.
-    pub fn print(&self, id: PathId, out: &mut String) {
-        let mut chain = Vec::new();
-        let mut p = id;
-        while let Some(q) = p.get() {
-            chain.push(q);
-            p = self.parent(q);
-        }
-        let mut prev: Option<PathKind> = None;
-        for q in chain.into_iter().rev() {
-            let k = self.kind(q);
-            match (prev, k) {
-                (None, _) => {}
-                (Some(PathKind::Package), _) => out.push('/'),
-                (Some(PathKind::Module), PathKind::Item | PathKind::Impl | PathKind::Hidden) => {
-                    out.push('/');
-                }
-                _ => out.push('.'),
-            }
-            let _ = write!(out, "{}", self.segment(q));
-            prev = Some(k);
-        }
-    }
-
-    #[must_use]
-    pub fn display(&self, id: PathId) -> StablePath<'_> {
-        StablePath { table: self, id }
-    }
-}
-
-/// A view that prints a stable path.
-pub struct StablePath<'a> {
-    pub table: &'a PathTable,
-    pub id: PathId,
-}
-
-impl core::fmt::Display for StablePath<'_> {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        let mut s = String::new();
-        self.table.print(self.id, &mut s);
-        f.write_str(&s)
-    }
 }
 
 /// The string interner of §3.3: a symbol's text is read without a lock.
@@ -323,27 +297,6 @@ impl Interner {
     }
 }
 
-/// Which unit declares what: module path node to unit, built once per
-/// run from the module table.
-#[derive(Debug, Default)]
-pub struct OwnerMap {
-    by_module: HashMap<PathId, UnitId>,
-}
-
-impl OwnerMap {
-    pub fn insert(&mut self, module: PathId, unit: UnitId) {
-        self.by_module.insert(module, unit);
-    }
-
-    /// The unit of the module that declares `d`.
-    #[must_use]
-    pub fn owner(&self, paths: &PathTable, d: DefId) -> Option<UnitId> {
-        self.by_module
-            .get(&paths.def_module(PathId::from_raw(d.raw())))
-            .copied()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::{PathKind, PathTable};
@@ -374,7 +327,7 @@ mod tests {
         let c = t.item("std.collections.map", "List");
         assert_ne!(a, c);
         let p = PathId::from_raw(a.raw());
-        assert_eq!(t.display(p).to_string(), "std/collections.list/List");
+        assert_eq!(t.path(a), "std/collections.list/List");
         let t2 = PathTable::new();
         t2.intern(PathId::NONE, PathKind::Package, "other");
         let a2 = t2.item("std.collections.list", "List");
@@ -441,7 +394,7 @@ mod tests {
                         let name = format!("item{}", (i + worker * 1024) % 2048);
                         let id = table.item("app.data", &name);
                         let path = PathId::from_raw(id.raw());
-                        assert_eq!(table.display(path).to_string(), format!("app/data/{name}"));
+                        assert_eq!(table.path(id), format!("app/data/{name}"));
                         assert_eq!(
                             table.find(table.def_module(path), PathKind::Item, &name),
                             Some(path)

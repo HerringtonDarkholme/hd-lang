@@ -232,8 +232,8 @@ impl Env<'_> {
         let mut units = Vec::new();
         let start = r.at_end();
         while !r.at_end() {
-            let owner = self.run.owners().owner(&self.run.paths, t.def(r.u32())?);
-            units.extend(owner);
+            let module = self.run.item_module(t.def(r.u32())?);
+            units.extend(module.map(|m| self.run.table.modules[m.idx()].unit));
         }
         let table = &self.run.table;
         let sections =
