@@ -7,7 +7,7 @@
   (import "fixture" "derive Hash for Key.hash[std.rt.hash.FoldHasher]" (func $"derive Hash for Key.hash[std.rt.hash.FoldHasher]" (param i32 i32)))
   (import "fixture" "derive Eq for Key.eq" (func $"derive Eq for Key.eq" (param i32 i32) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32 i32 i64)))
+  (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
@@ -17,7 +17,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
-  (func $"impl Fast for Tree.regular" (result i32) (local $seen.slots.ptr i32) (local $seen.slots.capacity i32) (local $seen.entry_capacity i32) (local $seen.size i32) (local $seen.used i32) (local $seen.seed i64) (local $t1 i32) (local $t0 i32) (local $gmask i32) (local $base i32) (local $hash i32) (local $self.accumulator i64) (local $self.low i64) (local $self.high i64) (local $ly i64) (local $ll i64) (local $g i32) (local $at i32) (local $found_hash i32) (local $current i32) (local $found i32) (local $t5 i32) (local $t4 i32) (local $t6 i32) (local $t8 i32) (local $t7 i32) (local $t9 i32) (local $t2 i32) (local $t3 i32)
+  (func $"impl Fast for Tree.regular" (result i32) (local $seen.slots.ptr i32) (local $seen.slots.capacity i32) (local $seen.entry_capacity i32) (local $seen.size i32) (local $seen.used i32) (local $seen.seed i64) (local $t1 i32) (local $t0 i32) (local $gmask i32) (local $base i32) (local $hash i32) (local $self.accumulator i64) (local $self.low i64) (local $self.high i64) (local $ly i64) (local $ll i64) (local $g i32) (local $at i32) (local $found_hash i32) (local $current i32) (local $found i32) (local $t4 i32) (local $t3 i32) (local $t5 i32) (local $t7 i32) (local $t6 i32) (local $t8 i32) (local $t2 i32)
     ;; 40 |         let mut seen: Map[Key, i32] = {}
     global.get $stack
     global.get $stack_limit
@@ -355,10 +355,6 @@
           local.get $g
           i32.const 2
           i32.store $heap offset=12
-          local.get $base
-          i32.const 1
-          i32.add
-          local.set $seen.used
           local.get $at
           local.get $gmask
           i32.add
@@ -558,7 +554,7 @@
           local.get $at
           i32.const 8
           i32.add
-          local.set $t3
+          local.set $seen.used
           loop
             local.get $self.accumulator
             i64.const 0
@@ -566,7 +562,7 @@
             i32.eqz
             br_if 1
             local.get $seen.slots.ptr
-            local.get $t3
+            local.get $seen.used
             local.get $self.accumulator
             i64.ctz
             i32.wrap_i64
@@ -605,8 +601,8 @@
                 if
                   i32.const 1
                   local.get $found_hash
+                  local.set $t3
                   local.set $t4
-                  local.set $t5
                   br 6
                 end
               end
@@ -637,25 +633,25 @@
     end
     block
       block
-        local.get $t5
+        local.get $t4
         i32.eqz
         br_if 0
         local.get $seen.slots.ptr
-        local.get $t4
+        local.get $t3
         i32.const 16
         i32.mul
         i32.add
-        local.set $t6
+        local.set $t5
         block
           block
-            local.get $t6
+            local.get $t5
             i32.load $heap
             i32.eqz
             br_if 0
-            local.get $t6
+            local.get $t5
             i32.const 12
             i32.add
-            local.set $t6
+            local.set $t5
             br 1
           end
           call $rt:panic'2
@@ -666,43 +662,44 @@
     end
     block
       block
-        local.get $t6
+        local.get $t5
         i32.eqz
         br_if 0
         i32.const 1
-        local.get $t6
+        local.get $t5
         i32.load $heap
+        local.set $t6
         local.set $t7
-        local.set $t8
         br 1
       end
     end
     ;; 40 |         let mut seen: Map[Key, i32] = {}
     local.get $t1
     if
-      local.get $seen.slots.ptr
       local.get $seen.slots.capacity
-      local.get $seen.entry_capacity
-      local.get $seen.size
-      local.get $seen.used
-      local.get $seen.seed
-      call $rt:release_spilled
+      if
+        local.get $seen.slots.ptr
+        local.get $seen.slots.capacity
+        i32.const 16
+        i32.mul
+        call $free_room
+      end
     end
     ;; 52 |         apply(bump, seen.get(&Key { id: +1 }).copied().unwrap_or(0)) + sized().size() > 0 && Tree::regular()
     block
       block
-        local.get $t8
+        local.get $t7
         i32.eqz
         br_if 0
-        local.get $t7
-        local.set $t9
+        local.get $t6
+        local.set $t8
         br 1
       end
     end
     local.get $t0
     i32.const 160
     i32.add
-    local.get $t9
+    local.get $t8
     i32.const 0
     local.get $t0
     i32.load $heap offset=160
@@ -723,17 +720,17 @@
     i32.const 4
     i32.const 0
     call $rt:new/class-1
-    local.tee $t5
+    local.tee $t4
     i32.const 1
     i32.store $heap
-    local.get $t5
+    local.get $t4
     i32.const 0
     call_indirect $table0 (param i32) (result i32)
-    local.get $t5
+    local.get $t4
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t5
+      local.get $t4
       call $rt:release_ref
     end
     i32.add

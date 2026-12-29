@@ -20,7 +20,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $block i32) (local $t0 i32) (local $t4 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $block i32) (local $t0 i32)
     ;; 30 |     a := box(Cell { alive: true, name: "a" })
     global.get $stack
     global.get $stack_limit
@@ -224,9 +224,9 @@
     local.get $t0
     i32.const 56
     i32.add
-    local.tee $t4
+    local.tee $t3
     call $"impl[T] Drop for List[T].drop[List[*Cell]]"
-    local.get $t4
+    local.get $t3
     call $"impl[T] Drop for Buffer[T].drop[List[*Cell]]"
     local.get $provider0
     local.get $provider0.vtable
@@ -339,9 +339,9 @@
     local.get $t0
     i32.const 128
     i32.add
-    local.tee $t4
+    local.tee $t3
     call $"impl[T] Drop for List[T].drop[List[Cell]]"
-    local.get $t4
+    local.get $t3
     call $"impl[T] Drop for Buffer[T].drop[List[*Cell]]"
     local.get $provider0
     local.get $provider0.vtable

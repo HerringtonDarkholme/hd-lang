@@ -4,7 +4,7 @@
   (import "fixture" "impl[T < Clone] List[T] #2.cloned[usize]" (func $"impl[T < Clone] List[T] #2.cloned[usize]" (param i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl[T] List[T].reserve_for[usize]" (func $"impl[T] List[T].reserve_for[usize]" (param i32 i32)))
-  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
+  (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[usize]" (func $"impl[T] Drop for Buffer[T].drop[usize]" (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:str_append" (func $rt:str_append (param i32 i32 i32 i32) (result i32 i32)))
@@ -13,7 +13,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $list_copy (param $t.len i32) (param $t.buffer.capacity i32) (param $t.buffer.ptr i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $list_copy (param $t.len i32) (param $t.buffer.capacity i32) (param $t.buffer.ptr i32) (result i32) (local $t0 i32) (local $t1 i32)
     ;; 22 |     let mut t = a.clone()
     global.get $stack
     global.get $stack_limit
@@ -109,19 +109,22 @@
     local.get $t.len
     i32.const 1
     i32.add
-    local.tee $t.len
     ;; 24 |     t.len() + a.len()
-    local.set $t2
+    local.set $t.len
     ;; 22 |     let mut t = a.clone()
     local.get $t1
     if
-      local.get $t.buffer.ptr
       local.get $t.buffer.capacity
-      local.get $t.len
-      call $rt:release_spilled
+      if
+        local.get $t.buffer.ptr
+        local.get $t.buffer.capacity
+        i32.const 4
+        i32.mul
+        call $free_room
+      end
     end
     ;; 24 |     t.len() + a.len()
-    local.get $t2
+    local.get $t.len
     local.get $t0
     i32.load $heap offset=16
     local.get $t0
@@ -295,10 +298,14 @@
     ;; 35 |     let mut t = a.clone()
     local.get $t1
     if
-      local.get $t.buffer.ptr
       local.get $t.buffer.capacity
-      local.get $t.len
-      call $rt:release_spilled
+      if
+        local.get $t.buffer.ptr
+        local.get $t.buffer.capacity
+        i32.const 4
+        i32.mul
+        call $free_room
+      end
     end
     ;; 38 |     n + t.len()
     local.get $n

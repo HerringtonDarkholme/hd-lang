@@ -1,7 +1,8 @@
 ## `HD_WAT=1 hd build` writes hd's text of each module beside its `.wasm`
 ## (#1973): every function and every call by its hd name, runtime helpers
 ## included, so `scripts/ir-audit.py` reads it. Without `HD_WAT` it writes
-## none, and the module is the same either way.
+## none, and the module is the same either way, on each engine.
+use pkg.session.engines
 use pkg.{Place, exits, place, prints, program}
 use std.fs.{FsRead, FsWrite}
 use std.host.Env
@@ -14,23 +15,25 @@ fn build!(shop: &Place, wat: bool, args: List[string]) -> void $ Env + FsRead + 
     exits(&command.run!().expect("hd"), 0)
 
 it("writes the named text beside the module"):
-    shop := place!(
-        "shop",
-        [("hd.toml", prints("shop")), ("src/main.hd", program!("build_wat/main.hd"))],
-    )
-    # cost: two builds of each profile.
-    for (args, dir) in [(["--release"], "release"), ([], "debug")]:
-        build!(&shop, false, args.clone())
-        plain := shop.bytes!("build/$dir/shop.wasm")
-        assert(!shop.has!("build/$dir/shop.wat"), dir)
-        build!(&shop, true, args)
-        assert(shop.bytes!("build/$dir/shop.wasm") == plain, dir)
-        text := shop.read!("build/$dir/shop.wat")
-        assert(text.contains("(func \$shop/main/main"), text)
-        assert(text.contains("call \$rt:"), text)
-        for line in text.lines():
-            if numbered(line.trim_start()):
-                panic("$dir: a call without a name: $line")
+    # cost: two builds of each profile for each engine.
+    for engine in engines():
+        shop := place!(
+            "shop-$engine",
+            [("hd.toml", prints("shop")), ("src/main.hd", program!("build_wat/main.hd"))],
+        )
+        for (args, dir) in [(["--release"], "release"), ([], "debug")]:
+            args := ["--engine", engine, args...]
+            build!(&shop, false, args.clone())
+            plain := shop.bytes!("build/$dir/shop.wasm")
+            assert(!shop.has!("build/$dir/shop.wat"), dir)
+            build!(&shop, true, args)
+            assert(shop.bytes!("build/$dir/shop.wasm") == plain, "$engine $dir")
+            text := shop.read!("build/$dir/shop.wat")
+            assert(text.contains("(func \$shop/main/main"), text)
+            assert(text.contains("call \$rt:"), text)
+            for line in text.lines():
+                if numbered(line.trim_start()):
+                    panic("$engine $dir: a call without a name: $line")
 
 # Whether `line` calls a function by its number.
 fn numbered(line: string) -> bool:

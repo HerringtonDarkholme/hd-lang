@@ -24,7 +24,7 @@
 ## the number of calls ([`Keys`], [`Reaches`]).
 use std.cmp.max
 use std.mem.replace
-use pkg.graph.given.{ANALYZE, Given, INTERFACES, MORE, NONE, SUPPLIED_STD}
+use pkg.graph.given.{ANALYZE, Given, INTERFACES, MORE, NONE}
 use pkg.graph.keys.{Keys, new_keys}
 use pkg.graph.program.program_key
 use pkg.graph.reach.{Scope, scope, units_read}
@@ -34,6 +34,7 @@ use pkg.graph.rows.{
     CHECK,
     HEADER,
     INTERFACE,
+    JOINT,
     New,
     ORDER,
     Record,
@@ -419,8 +420,7 @@ impl Run:
         let mut out: List[Do] = []
         for m in 0..g.modules.len():
             module := &g.modules[m]
-            std := g.has(SUPPLIED_STD) && module.package + 1 == g.packages.len()
-            if !building[module.unit] && (!g.has(ANALYZE) || std):
+            if !building[module.unit] && (!g.has(ANALYZE) || g.of_std(module.package)):
                 continue
             if self.vouched(m, building[module.unit]):
                 self.clean[m] = .Some(true)
@@ -720,6 +720,7 @@ impl Run:
             self.out.push(.NoCheck(m))
             self.check_done(m, 0, .None)
             return
+        self.checking[m] = .Some((key, strict))
         g := self.given
         module := &g.modules[m]
         let row: (usize, usize)? = .None
@@ -739,12 +740,12 @@ impl Run:
                         row = .Some((stored.at, stored.len))
                 _ => pass
         self.out.push(.Check(m, key, strict, row, work(10 * module.len)))
-        self.checking[m] = .Some((key, strict))
 
     fn check_done(&mut self, m: usize, found: u8, len: usize?) -> void:
         self.did(self.given.modules[m].unit)
         store := self.store
-        for judge in self.together.checked(m, found, fn(at: usize) -> List[u8]: store.flow(at)):
+        flow := fn(at: usize) -> List[u8]: store.flow(at)
+        for judge in self.together.checked(m, found, flow, &self.checking):
             self.judge(judge)
         module := &self.given.modules[m]
         match (len, self.checking[m]):
@@ -772,6 +773,7 @@ impl Run:
     fn row_of(&self, judge: &Judge) -> (usize, u8, string)?:
         match judge.what:
             .Order(u) => .Some((self.given.units[u].package, ORDER, self.given.units[u].path))
+            .Unit(u) => .Some((self.given.units[u].package, JOINT, self.given.units[u].path))
             .Apart => .Some((0, APART, ""))
             _ => .None
 
@@ -825,15 +827,17 @@ impl Run:
             listed = self.files[p].clone()
             listed.push((APART, ""))
             for u in &self.package_units[p]:
-                listed.push((ORDER, g.units[*u].path))
+                if g.units[*u].modules.len() > 1:
+                    listed.push((ORDER, g.units[*u].path))
+                    listed.push((JOINT, g.units[*u].path))
         else:
             for u in &self.package_units[p]:
                 listed.push((INTERFACE, g.units[*u].path))
                 listed.push((HEADER, g.units[*u].path))
         made := replace(&mut self.made[set], [])
         old := self.record(set)
-        w := write_record(old, &made, &listed, g.packages[p].partial)
-        self.out.push(.Write(set, w.index, w.bytes, w.changed))
+        for w in write_record(old, &made, &listed, g.packages[p].partial):
+            self.out.push(.Write(set, w.index, w.bytes, w.changed))
 
     # Claims the units of each package that the run builds, so that runs which
     # build them side by side build each once. The key is what the package's

@@ -15,6 +15,10 @@
 ## does. So what reported something also has a strict key, over every name that
 ## could be read ([`Keys.strict`]).
 ##
+## The toolchain's own std is known by the toolchain, whose hash holds each of its
+## files, and uses no other package. So the key of a unit or a module of it is
+## the toolchain and its path, and for a check what the run asks of it.
+##
 ## Precedent: rustc's red-green marking, where a query stays green when each
 ## query it read gave the same fingerprint; GHC's fingerprint per declaration,
 ## over those that it names; the name hashing of Scala's Zinc, for methods.
@@ -156,9 +160,15 @@ impl Keys:
             .None => pass
         g := self.given
         unit := &g.units[u]
-        self.steps += 1 + unit.modules.len()
+        self.steps += 1
         let mut k = tagged("unit")
         k.hash(g.toolchain)
+        if g.of_std(unit.package):
+            k.str(unit.path)
+            key := finish(&k)
+            self.own[u] = .Some(key)
+            return key
+        self.steps += unit.modules.len()
         k.hash(g.packages[unit.package].key)
         k.hash(g.packages[unit.package].roots)
         k.str(unit.path)
@@ -177,6 +187,8 @@ impl Keys:
     ## The hash of the files of unit `u`.
     pub fn files(&mut self, u: usize) -> Hash128:
         g := self.given
+        if g.of_std(g.units[u].package):
+            return self.own(u)
         self.steps += g.units[u].modules.len()
         let mut k = tagged("files")
         for m in &g.units[u].modules:
@@ -190,6 +202,8 @@ impl Keys:
     ## `reports` also read the names that no use reaches, and may have named
     ## any other.
     pub fn read(&mut self, u: usize, own: Hash128, read: &List[u8], reports: bool) -> Hash128?:
+        if self.given.of_std(self.given.units[u].package):
+            return .Some(own)
         let mut r = reader(read.clone())
         let mut opened_units: Set[usize] = Set::new()
         let mut k = tagged("interface")
@@ -495,6 +509,8 @@ impl Keys:
         g := self.given
         let mut k = tagged("header")
         k.hash(self.own(u))
+        if g.of_std(g.units[u].package):
+            return .Some(finish(&k))
         k.hash(c.digest.heads)
         k.hash(self.open(u)?)
         for m in &g.units[u].modules:
@@ -509,6 +525,8 @@ impl Keys:
         c := self.closed[u]?
         let mut k = tagged("strict-header")
         k.hash(self.own(u))
+        if self.given.of_std(self.given.units[u].package):
+            return .Some(finish(&k))
         k.hash(c.deep)
         k.hash(c.digest.heads)
         k.hash(c.names)
@@ -558,6 +576,11 @@ impl Keys:
                     k.hash(h)
                 .None => k.u8(0)
         units := units_read(g, m)
+        if g.of_std(module.package):
+            _ := self.providers()?
+            for u in &units:
+                _ := self.closed[*u]?
+            return .Some(finish(&k))
         if g.inputs.any(fn(i): i.module == m):
             # An input reads what the inputs before it bound.
             for u in &units:
@@ -603,6 +626,8 @@ impl Keys:
     ## that it reads is not there.
     pub fn strict(&mut self, m: usize, key: Hash128) -> Hash128?:
         g := self.given
+        if g.of_std(g.modules[m].package):
+            return .Some(key)
         let mut k = tagged("strict-check")
         k.hash(key)
         for u in units_read(g, m):

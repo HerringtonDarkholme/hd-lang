@@ -11,7 +11,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $increment_or_insert (param $counts i32) (param $word.0 i32) (param $word.1 i32) (local $self i32) (local $t0 i32) (local $hasher.accumulator i64) (local $hasher.low i64) (local $hasher.high i64) (local $hasher.bits i32) (local $text.0 i32) (local $text.1 i32) (local $low i64) (local $lx i64) (local $ly i64) (local $ll i64) (local $t1 i32) (local $entry i32) (local $found_hash i32) (local $found i32) (local $other.0 i32) (local $t2 i32) (local $t3 i32)
+  (func $increment_or_insert (param $counts i32) (param $word.0 i32) (param $word.1 i32) (local $t0 i32) (local $hasher.accumulator i64) (local $hasher.low i64) (local $hasher.high i64) (local $hasher.bits i32) (local $text.0 i32) (local $text.1 i32) (local $low i64) (local $lx i64) (local $ly i64) (local $ll i64) (local $t1 i32) (local $entry i32) (local $found_hash i32) (local $found i32) (local $other.0 i32) (local $t2 i32)
     ;; 6 |     *counts.get_or_insert(word, 0) += 1
     global.get $stack
     global.get $stack_limit
@@ -27,8 +27,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $counts
-    local.set $self
     local.get $t0
     i64.const 0
     i64.store $heap
@@ -39,33 +37,33 @@
     local.get $word.1
     i32.store $heap offset=12
     block
-      local.get $self
+      local.get $counts
       i32.load $heap offset=24
-      local.get $self
+      local.get $counts
       i32.load $heap offset=16
       i32.eq
       if
-        local.get $self
+        local.get $counts
         call $"impl[K < Eq & Hash, V] Map[K, V] #2.grow[string, i64]"
       end
-      local.get $self
+      local.get $counts
       i32.load $heap offset=16
       i32.const 2
       i32.shr_u
       i32.const 1
       i32.sub
       local.set $word.0
-      local.get $self
+      local.get $counts
       i32.load $heap offset=16
       local.set $word.1
-      local.get $self
+      local.get $counts
       i32.load $heap
       local.get $word.1
       i32.const 24
       i32.mul
       i32.add
       local.set $word.1
-      local.get $self
+      local.get $counts
       i64.load $heap offset=8
       i64.const 0
       local.get $t0
@@ -487,11 +485,11 @@
           i32.const 3
           i32.shr_u
           local.set $word.0
-          local.get $self
+          local.get $counts
           i32.load $heap offset=24
           local.tee $entry
           local.set $word.1
-          local.get $self
+          local.get $counts
           i32.load $heap
           local.get $word.1
           i32.const 24
@@ -524,7 +522,7 @@
           local.get $t1
           local.get $text.1
           i32.store $heap offset=20
-          local.get $self
+          local.get $counts
           local.get $entry
           i32.const 1
           i32.add
@@ -543,8 +541,8 @@
           i32.add
           local.get $entry
           i32.store $heap offset=8
-          local.get $self
-          local.get $self
+          local.get $counts
+          local.get $counts
           i32.load $heap offset=20
           i32.const 1
           i32.add
@@ -570,10 +568,8 @@
       call $rt:release_ref
     end
     local.get $counts
-    local.get $entry
-    local.set $t3
     i32.load $heap
-    local.get $t3
+    local.get $entry
     i32.const 24
     i32.mul
     i32.add

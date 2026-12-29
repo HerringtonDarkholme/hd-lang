@@ -349,9 +349,9 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "inspect" (func $inspect (param i32) (result i64)))
-  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
+  (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $reference_then_store (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (param $at i32) (result i64) (local $t0 i32)
+  (func $reference_then_store (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (param $at i32) (result i64)
     ;; 20 |     before := inspect(&items[at])
     local.get $at
     local.get $values.len
@@ -372,10 +372,10 @@
     i32.const 16
     i32.mul
     i32.add
-    local.tee $t0
+    local.tee $values.len
     i64.const 7
     i64.store $heap
-    local.get $t0
+    local.get $values.len
     i64.const 9
     i64.store $heap offset=8
     ;; 22 |     before + inspect(&items[at])
@@ -387,19 +387,23 @@
     call $inspect
     i64.add
     ;; 19 |     let mut items = values
-    local.get $values.buffer.ptr
     local.get $values.buffer.capacity
-    local.get $values.len
-    call $rt:release_spilled
+    if
+      local.get $values.buffer.ptr
+      local.get $values.buffer.capacity
+      i32.const 16
+      i32.mul
+      call $free_room
+    end
   )
 )
 == @build: wasmtime release
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "inspect" (func $inspect (param i32) (result i64)))
-  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
+  (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $reference_then_store (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (param $at i32) (result i64) (local $t0 i32)
+  (func $reference_then_store (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (param $at i32) (result i64)
     ;; 20 |     before := inspect(&items[at])
     local.get $at
     local.get $values.len
@@ -420,10 +424,10 @@
     i32.const 16
     i32.mul
     i32.add
-    local.tee $t0
+    local.tee $values.len
     i64.const 7
     i64.store $heap
-    local.get $t0
+    local.get $values.len
     i64.const 9
     i64.store $heap offset=8
     ;; 22 |     before + inspect(&items[at])
@@ -435,9 +439,13 @@
     call $inspect
     i64.add
     ;; 19 |     let mut items = values
-    local.get $values.buffer.ptr
     local.get $values.buffer.capacity
-    local.get $values.len
-    call $rt:release_spilled
+    if
+      local.get $values.buffer.ptr
+      local.get $values.buffer.capacity
+      i32.const 16
+      i32.mul
+      call $free_room
+    end
   )
 )

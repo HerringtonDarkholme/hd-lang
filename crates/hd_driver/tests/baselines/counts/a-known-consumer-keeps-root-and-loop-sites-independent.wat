@@ -4,10 +4,11 @@
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
-  (import "fixture" "impl[T] Drop for List[T].drop[string]" (func $"impl[T] Drop for List[T].drop[string]" (param i32)))
-  (import "fixture" "impl[T] Drop for Buffer[T].drop[string]" (func $"impl[T] Drop for Buffer[T].drop[string]" (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (func $mixed#2 (param $env i32) (param $x.0 i32) (param $x.1 i32) (param $ctx i32)
     ;; 15 |     each(&xs, fn(x: string) -> void: total += x.len())
@@ -85,63 +86,35 @@
     global.set $stack
     return_call $"println[usize]"
   )
-  (func $mixed (param $t1 i32) (param $t2 i32) (param $front i32) (result i32) (local $t0 i32) (local $t3 i32) (local $t4 i32)
+  (func $mixed (param $t0 i32) (param $t2 i32) (param $front i32) (result i32) (local $t5 i32) (local $t7 i32) (local $t3 i32) (local $t1 i32) (local $t4 i32) (local $t6 i32)
     ;; 12 |     let total: usize = 0
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 40
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 40
-    i32.sub
-    local.tee $t0
-    global.set $stack
     local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    local.get $t1
-    i32.store $heap offset=8
-    local.get $t0
+    local.set $t1
     local.get $t2
-    i32.store $heap offset=12
-    local.get $t0
+    local.set $t3
     local.get $front
-    i32.store $heap offset=16
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=24
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=32
+    local.set $t4
     ;; 13 |     for _ in 0..3:
     block
       loop
         block
           block
-            local.get $t3
+            local.get $t5
             i32.const 3
             i32.ge_u
             br_if 3
-            local.get $t3
+            local.get $t5
             i32.const 1
             i32.add
-            local.set $t3
+            local.set $t5
     ;; 14 |         each(&xs, fn(x: string) -> void: total += x.len())
-            local.get $t0
-            i32.load $heap offset=8
-            local.get $t0
-            i32.load $heap offset=16
-            local.set $t1
+            local.get $t1
+            local.get $t4
+            local.set $t0
             local.set $t2
             block
               loop
-                local.get $t1
+                local.get $t0
                 i32.eqz
                 br_if 1
                 local.get $t2
@@ -149,19 +122,17 @@
                 i32.const 8
                 i32.add
                 local.set $t2
-                local.get $t1
+                local.get $t0
                 i32.const 1
                 i32.sub
-                local.set $t1
+                local.set $t0
                 local.get $front
                 i32.load $heap offset=4
                 local.set $front
-                local.get $t0
-                local.get $t0
-                i32.load $heap offset=32
+                local.get $t6
                 local.get $front
                 i32.add
-                i32.store $heap offset=32
+                local.set $t6
                 br 0
               end
             end
@@ -173,15 +144,13 @@
       end
     end
     ;; 15 |     each(&xs, fn(x: string) -> void: total += x.len())
-    local.get $t0
-    i32.load $heap offset=8
-    local.get $t0
-    i32.load $heap offset=16
-    local.set $t1
+    local.get $t1
+    local.get $t4
+    local.set $t0
     local.set $t2
     block
       loop
-        local.get $t1
+        local.get $t0
         i32.eqz
         br_if 1
         local.get $t2
@@ -189,36 +158,56 @@
         i32.const 8
         i32.add
         local.set $t2
-        local.get $t1
+        local.get $t0
         i32.const 1
         i32.sub
-        local.set $t1
+        local.set $t0
         local.get $front
         i32.load $heap offset=4
         local.set $front
-        local.get $t0
-        local.get $t0
-        i32.load $heap offset=32
+        local.get $t6
         local.get $front
         i32.add
-        i32.store $heap offset=32
+        local.set $t6
         br 0
       end
     end
-    local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $t4
-    call $"impl[T] Drop for List[T].drop[string]"
-    local.get $t4
-    call $"impl[T] Drop for Buffer[T].drop[string]"
+    block
+      loop
+        local.get $t7
+        local.get $t4
+        i32.lt_u
+        i32.eqz
+        br_if 1
+        local.get $t1
+        local.get $t7
+        i32.const 8
+        i32.mul
+        i32.add
+        i32.load $heap
+        local.tee $t0
+        global.get $heap_floor
+        i32.ge_u
+        if
+          local.get $t0
+          call $rt:release_ref
+        end
+        local.get $t7
+        i32.const 1
+        i32.add
+        local.set $t7
+        br 0
+      end
+    end
+    local.get $t3
+    if
+      local.get $t1
+      local.get $t3
+      i32.const 8
+      i32.mul
+      call $free_room
+    end
     ;; 16 |     total
-    local.get $t0
-    i32.load $heap offset=32
-    ;; 12 |     let total: usize = 0
-    local.get $t0
-    i32.const 40
-    i32.add
-    global.set $stack
+    local.get $t6
   )
 )

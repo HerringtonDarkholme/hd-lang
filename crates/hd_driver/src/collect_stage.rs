@@ -354,7 +354,7 @@ impl Env<'_> {
     ) -> Option<Vec<u8>> {
         let r = &mut Reader::new(asked.bytes);
         let t = self.run.tables(r)?;
-        let mut w = Message::new(told);
+        let mut w = Message::answer(told);
         self.answer_collection(asked.kind, r, &t, given, &mut w)?;
         r.ok().then(|| w.stated())
     }
@@ -432,7 +432,7 @@ impl Env<'_> {
             }
             // The sections that hold the program's declarations.
             "c_sections" => {
-                let numbers: Vec<u32> = self.p.items.listed().map(|(n, ..)| n).collect();
+                let numbers: Vec<u32> = self.p.items.listed().map(|(n, _)| n).collect();
                 w.len_of(&numbers);
                 for n in numbers {
                     w.u32(n);

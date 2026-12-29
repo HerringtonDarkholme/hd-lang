@@ -455,19 +455,7 @@
   )
   (func $middle#2'2 (param $env i32) (param $ctx i32) (result i32)
     ;; 13 |         nested := fn() -> i32: callback() + callback()
-    local.get $env
-    i32.load $heap offset=4
-    local.tee $env
-    i32.const 0
-    drop
-    drop
-    i32.const 7
-    local.get $env
-    i32.const 0
-    drop
-    drop
-    i32.const 7
-    i32.add
+    i32.const 14
   )
   (func $invoke (param $callback i32) (result i32)
     ;; 8 |     callback()

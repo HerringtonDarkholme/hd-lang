@@ -6,7 +6,7 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $remaining i64) (local $destination i32) (local $value'1 i64) (local $value'2 i64) (local $width i32) (local $value'3 i64) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $at i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $remaining i64) (local $destination i32) (local $value'1 i64) (local $value'2 i64) (local $width i32) (local $value'3 i64) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $at i32)
     ;; 18 |     println("${f(2)} ${apply(f, 4)}")
     i64.const 5
     local.tee $remaining
@@ -55,7 +55,6 @@
       local.set $t2
     end
     local.get $t2
-    local.tee $t3
     local.get $destination
     i32.add
     local.set $at
@@ -83,12 +82,12 @@
         br 0
       end
     end
-    local.get $t3
+    local.get $t2
     local.get $destination
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t3
+    local.get $t2
     local.get $t0
     i32.add
     local.set $destination

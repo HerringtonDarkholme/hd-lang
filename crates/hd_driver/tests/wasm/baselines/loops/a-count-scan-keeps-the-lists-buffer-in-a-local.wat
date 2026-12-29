@@ -111,8 +111,6 @@
       i32.sub
       i64.extend_i32_u
       i64.add
-      i64.const 1
-      i64.mul
       local.get $alignment
       i64.extend_i32_u
       i64.add
@@ -125,15 +123,11 @@
       if
         local.get $alignment
         local.get $t2
-        i32.const 1
-        i32.mul
         i32.add
         i32.const 0
         local.get $n
         local.get $t1
         i32.sub
-        i32.const 1
-        i32.mul
         memory.fill $heap
         local.get $t2
         local.get $n
@@ -141,8 +135,6 @@
         i32.sub
         i32.add
         local.set $t2
-        local.get $n
-        local.set $t1
         br 1
       end
       loop

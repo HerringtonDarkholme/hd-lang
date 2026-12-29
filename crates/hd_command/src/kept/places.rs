@@ -10,7 +10,7 @@ use std::sync::{Arc, PoisonError, RwLock};
 
 use hd_base::{Hash128, HashMap};
 
-use super::{Entry, Job, Store, machine};
+use super::{Entry, Job, Store, stored};
 
 /// The bytes before the first row, and those of a row: a kind, a key, a pack,
 /// an offset, a length and a time (`selfhost/src/cache/format.hd`).
@@ -83,7 +83,7 @@ impl Places {
         if offset.checked_add(len)? > size {
             return None;
         }
-        let bytes = machine::read_exact_at(&file, usize::try_from(len).ok()?, offset).ok()?;
+        let bytes = stored(&file, offset, len)?;
         self.used[at / 8].fetch_or(1 << (at % 8), atomic::Ordering::Relaxed);
         Some(bytes)
     }

@@ -292,9 +292,7 @@
       local.set $t6
     end
     local.get $t0
-    i32.const 8
-    i32.add
-    i32.const 8
+    i32.const 16
     i32.add
     call $"impl[T] Drop for Buffer[T].drop[u8]"
     local.get $t6

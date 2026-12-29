@@ -122,6 +122,10 @@ impl Given:
     pub fn has(&self, flag: u32) -> bool:
         self.flags & flag != 0
 
+    ## Whether `package` is the toolchain's std ([`Table.of_std`]).
+    pub fn of_std(&self, package: usize) -> bool:
+        self.has(SUPPLIED_STD) && package > 0 && package + 1 == self.packages.len()
+
 impl Module:
     pub fn has(&self, flag: u32) -> bool:
         self.flags & flag != 0

@@ -98,8 +98,15 @@ fn line(what: string, modules: &List[usize]) -> string:
 
 impl Together:
     ## What can be judged now that the check of module `m` ended and `found`
-    ## that. `flow` gives the bytes of a module's flow.
-    pub fn checked(&mut self, m: usize, found: u8, flow: fn(usize) -> List[u8]) -> List[Judge]:
+    ## that. `flow` gives the bytes of a module's flow. The first of the keys that
+    ## its check has in `keys` decides its part.
+    pub fn checked(
+        &mut self,
+        m: usize,
+        found: u8,
+        flow: fn(usize) -> List[u8],
+        keys: &List[(Hash128, Hash128)?],
+    ) -> List[Judge]:
         g := self.given
         module := &g.modules[m]
         u := module.unit
@@ -110,7 +117,15 @@ impl Together:
             modules := &g.units[u].modules
             parts := [for k in modules if self.found[*k] & PART != 0 => *k]
             if parts.any(fn(k): self.found[*k] & PLACES != 0):
-                out.push(Judge { what: .Unit(u), line: line("unit", &parts) })
+                let mut k = tagged("joint")
+                k.hash(g.toolchain)
+                k.len(parts.len())
+                for part in &parts:
+                    k.str(g.modules[*part].path)
+                    k.hash(keys[*part].expect("a check that found a part has its keys")._0)
+                out.push(
+                    Judge { what: .Unit(u), line: line("unit", &parts), key: .Some(finish(&k)) },
+                )
             for order in self.order(u, flow):
                 out.push(order)
         if module.package == 0:

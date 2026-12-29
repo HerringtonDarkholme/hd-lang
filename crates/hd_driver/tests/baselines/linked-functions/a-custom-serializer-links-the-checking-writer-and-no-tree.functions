@@ -104,10 +104,8 @@ rt:new/class-3
 rt:panic#6
 rt:bytes_index_set
 rt:panic#7
-rt:release_spilled#0
 rt:fmt_i64
 rt:panic#8
-rt:release_spilled#1
 rt:panic_str
 rt:entry_init
 rt:collect_poll

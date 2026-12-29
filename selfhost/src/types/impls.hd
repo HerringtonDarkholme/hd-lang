@@ -250,35 +250,34 @@ impl ImplTable:
         self.origin.push(row.origin)
         self.rank.push(row.rank)
 
-    ## Builds the head index once the rows are in place. The traits are
-    ## visited in id order, as the Rust table's ordered map gives them.
+    ## Builds the head index of the rows pushed since the last call, whose
+    ## traits have none before them. They are visited in id order, as the Rust
+    ## table's ordered map gives them. Cost: a sort of those rows.
     pub fn index(&mut self) -> void:
         n := self.def.len()
-        self.by_trait = {}
-        let s: usize = 0
+        let mut traits: List[u32] = []
+        let s: usize = self.by_key.len()
         while s < n:
             let e = s + 1
             while e < n && self.trait_[e] == self.trait_[s]:
                 e += 1
             self.by_trait[self.trait_[s]] = (s, e)
+            traits.push(self.trait_[s])
             s = e
-        let mut traits: List[u32] = self.by_trait.keys().map(fn(t): *t).collect()
         traits.sort()
-        codes := [for k in &self.head_key => k.code()]
-        let mut by_key: List[u32] = [for r in 0..n => u32(r)]
-        let mut traits_by_key: Map[u64, List[u32]] = {}
+        for r in self.by_key.len()..n:
+            self.by_key.push(u32(r))
         for t in &traits:
             let (from, to) = self.by_trait[t]
-            rows := by_key.slice(from, to).sorted_by_key(fn(r): (codes[usize(*r)], *r))
+            let mut rows = [for r in from..to => (self.head_key[r].code(), u32(r))]
+            rows.sort()
             let last: u64 = 0
             for k in 0..rows.len():
-                by_key[from + k] = rows[k]
-                code := codes[usize(rows[k])]
+                let (code, row) = rows[k]
+                self.by_key[from + k] = row
                 if code != last:
                     last = code
-                    traits_by_key.get_or_insert(code, []).push(*t)
-        self.by_key = by_key
-        self.traits_by_key = traits_by_key
+                    self.traits_by_key.get_or_insert(code, []).push(*t)
 
     ## Whether the table has a row a goal of head key `k` may take: one
     ## probe per key code; every row for `Any` and `Param`.
@@ -421,24 +420,35 @@ pub fn unit_impls(
     paths: &Paths,
     owners: &OwnerMap,
 ) -> UnitImpls:
-    let mut arg_impls: List[u32] = []
-    let mut unowned: List[u32] = []
-    for r in 0..table.len():
-        by_trait := owners.owner(paths, table.trait_[r]) == .Some(unit)
-        if by_trait || owners.owner_of_ty(paths, pool, table.head_self[r]) == .Some(unit):
-            continue
-        let mine = false
-        for a in &pool.list_items(table.head_args[r]):
-            if owners.owner_of_ty(paths, pool, *a) == .Some(unit):
-                mine = true
-                break
-        if mine:
-            arg_impls.push(u32(r))
-        else:
-            unowned.push(u32(r))
-    UnitImpls { table, arg_impls, unowned }
+    let mut out = UnitImpls { table, arg_impls: [], unowned: [] }
+    out.sort_rows(unit, 0, pool, paths, owners)
+    out
 
 impl UnitImpls:
+    ## Sorts the rows of unit `unit` from `from` on so, which its table took last.
+    pub fn sort_rows(
+        &mut self,
+        unit: u32,
+        from: usize,
+        pool: &Pool,
+        paths: &Paths,
+        owners: &OwnerMap,
+    ) -> void:
+        table := self.table
+        for r in from..table.len():
+            by_trait := owners.owner(paths, table.trait_[r]) == .Some(unit)
+            if by_trait || owners.owner_of_ty(paths, pool, table.head_self[r]) == .Some(unit):
+                continue
+            let mine = false
+            for a in &pool.list_items(table.head_args[r]):
+                if owners.owner_of_ty(paths, pool, *a) == .Some(unit):
+                    mine = true
+                    break
+            if mine:
+                self.arg_impls.push(u32(r))
+            else:
+                self.unowned.push(u32(r))
+
     ## Whether the unit joins the impl universe of a closure holding it.
     pub fn in_universe(&self) -> bool:
         !self.arg_impls.is_empty() || !self.unowned.is_empty()
@@ -488,22 +498,30 @@ pub fn universe_impls() -> UniverseImpls:
     UniverseImpls { unowned: ref_table(), directory: ref_table() }
 
 impl UniverseImpls:
-    ## Adds unit `unit`'s contribution.
-    pub fn add(&mut self, unit: u32, u: &UnitImpls) -> void:
-        for r in &u.unowned:
-            i := usize(*r)
+    ## Adds unit `unit`'s contribution: that of its rows from `from` on, where
+    ## those before are added. Cost: a step for each of them.
+    pub fn add(&mut self, unit: u32, u: &UnitImpls, from: usize = 0) -> void:
+        for r in rows_from(&u.unowned, from):
+            i := usize(r)
             self.unowned.insert(
                 u.table.trait_[i],
                 u.table.head_key[i].code(),
-                ImplRef { module: unit, row: *r },
+                ImplRef { module: unit, row: r },
             )
-        for r in &u.arg_impls:
-            i := usize(*r)
+        for r in rows_from(&u.arg_impls, from):
+            i := usize(r)
             self.directory.insert(
                 u.table.trait_[i],
                 u.table.head_key[i].code(),
-                ImplRef { module: unit, row: *r },
+                ImplRef { module: unit, row: r },
             )
+
+# Those of `rows`, which ascend, that are `from` or later.
+fn rows_from(rows: &List[u32], from: usize) -> List[u32]:
+    let k = rows.len()
+    while k > 0 && usize(rows[k - 1]) >= from:
+        k -= 1
+    rows.slice(k, rows.len())
 
 ## The rows a probe read whose visibility the impl universe decides
 ## (§3.2): an answer that read neither is the same in every universe.
@@ -547,8 +565,9 @@ impl Row:
 ## its closure's unit tables, read by owner, and its universe's unowned
 ## rows and directory.
 pub struct ImplView:
-    ## The module node that declares a definition (`Paths.def_module`).
-    pub module_of: fn(u32) -> u32
+    ## The module node that declares a definition (`Paths.def_module`), which a
+    ## goal on the trait of the first argument names: that trait is named first.
+    pub module_of: fn(u32, u32) -> u32
     pub owners: OwnerMap
     pub own: (*ImplTable)?
     ## The units of the closure, by unit id.
@@ -571,13 +590,13 @@ fn position(m: u32) -> u64:
     if m == OWN_TABLE: 0 else: u64(m) + 1
 
 impl ImplView:
-    # The unit that declares `d` ([`OwnerMap.owner`]).
-    fn owner(&self, d: u32) -> u32?:
-        if d == NONE: .None else: self.owners.owner_in((self.module_of)(d))
+    # The unit that declares `d` ([`OwnerMap.owner`]), for a goal on `trait_`.
+    fn owner(&self, trait_: u32, d: u32) -> u32?:
+        if d == NONE: .None else: self.owners.owner_in((self.module_of)(trait_, d))
 
-    fn owner_of_ty(&self, pool: &Pool, t: u32) -> u32?:
+    fn owner_of_ty(&self, pool: &Pool, trait_: u32, t: u32) -> u32?:
         match head_key(pool, t):
-            .Ctor(def) => self.owner(def)
+            .Ctor(def) => self.owner(trait_, def)
             _ => .None
 
     ## The table an impl row lives in.
@@ -625,14 +644,14 @@ impl ImplView:
     ) -> List[Row]:
         k := head_key(pool, self_ty)
         let mut owners: List[u32] = List::with_capacity(2 + args.len())
-        match self.owner(trait_):
+        match self.owner(trait_, trait_):
             .Some(u) => owners.push(u)
             .None => pass
-        match self.owner_of_ty(pool, self_ty):
+        match self.owner_of_ty(pool, trait_, self_ty):
             .Some(u) => owners.push(u)
             .None => pass
         for a in args:
-            match self.owner_of_ty(pool, *a):
+            match self.owner_of_ty(pool, trait_, *a):
                 .Some(u) => owners.push(u)
                 .None => pass
         owners.sort()
@@ -761,7 +780,7 @@ tests:
         units[1] = ub
         units[2] = uc
         view := ImplView {
-            module_of: fn(d: u32) -> u32: paths.def_module(d),
+            module_of: fn(trait_: u32, d: u32) -> u32: paths.def_module(d),
             owners,
             own: .Some(box(own)),
             units,

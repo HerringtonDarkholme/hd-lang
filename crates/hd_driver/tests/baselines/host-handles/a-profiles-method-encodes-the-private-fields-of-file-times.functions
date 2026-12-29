@@ -457,12 +457,10 @@ rt:release_spilled#9
 rt:type_info#5
 rt:release_spilled#10
 rt:bytes_index
-rt:release_spilled#11
 rt:type_info#6
 rt:type_info#7
-rt:release_spilled#12
 rt:bytes_index_pair
-rt:release_spilled#13
+rt:release_spilled#11
 rt:entry_init
 rt:collect_poll
 rt:enc

@@ -12,7 +12,7 @@
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 16 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $value'1 i64) (local $value'2 i64) (local $width i32) (local $value'3 i64) (local $t0 i32) (local $t1 i32) (local $destination i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $value'1 i64) (local $value'2 i64) (local $width i32) (local $value'3 i64) (local $t0 i32) (local $destination i32)
     ;; 60 |     println("${Marked::count()}")
     call $"derive Probe for Marked.count"
     local.tee $value'1
@@ -39,15 +39,13 @@
     local.tee $width
     local.tee $t0
     i32.const 16
-    local.set $t1
+    local.set $destination
     if
       local.get $t0
       i32.const 0
       call $rt:new
-      local.set $t1
+      local.set $destination
     end
-    local.get $t1
-    local.set $destination
     local.get $value'1
     i64.const 0
     i64.lt_s
@@ -99,16 +97,16 @@
       i32.const 45
       i32.store8 $heap
     end
-    local.get $t1
+    local.get $destination
     local.get $t0
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
-    local.get $t1
+    local.get $destination
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t1
+      local.get $destination
       call $rt:release_known
     end
   )

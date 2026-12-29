@@ -35,7 +35,7 @@
       call $rt:release_ref
     end
   )
-  (func $adapter (param $us.buffer.ptr i32) (param $us.buffer.capacity i32) (param $us.len i32) (result i32) (local $n i32) (local $t0 i32) (local $t1 i32)
+  (func $adapter (param $us.buffer.ptr i32) (param $us.buffer.capacity i32) (param $us.len i32) (result i32) (local $n i32) (local $t0 i32)
     ;; 31 |     g := fn(u: User) -> usize: u.name_len()
     global.get $stack
     global.get $stack_limit
@@ -76,8 +76,7 @@
         i32.add
         call $"impl[T] Iterator[T] for ListIntoIter[T].next[User]"
         local.set $us.buffer.ptr
-        local.set $us.buffer.capacity
-        local.get $us.buffer.capacity
+        local.tee $us.buffer.capacity
         i32.eqz
         br_if 1
     ;; 34 |         n += g(u)
@@ -101,9 +100,10 @@
     local.get $t0
     i32.const 8
     i32.add
-    local.tee $t1
     call $"impl[T] Drop for ListIntoIter[T].drop[User]"
-    local.get $t1
+    local.get $t0
+    i32.const 8
+    i32.add
     call $"impl[T] Drop for Buffer[T].drop[User]"
     ;; 35 |     n
     local.get $n

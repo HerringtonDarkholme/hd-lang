@@ -8,11 +8,10 @@
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32)))
+  (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:memory_fill/0/0" (func $rt:memory_fill/0/0 (param i32 i32 i32)))
-  (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
@@ -202,28 +201,19 @@
     i64.const 0
     i64.store $heap offset=24
     block
-      block
-        block
-          local.get $t1
-          i32.const 6
-          i32.eq
-          if
-            br 1
-          else
-            local.get $text.0
-            local.get $t1
-            i32.store $heap offset=32
-            local.get $text.0
-            local.get $value.buffer.ptr
-            i32.store $heap offset=36
-            local.get $text.0
-            local.get $t0
-            i64.store $heap offset=40
-            br 2
-          end
-        end
-        br 1
-      end
+      local.get $t1
+      i32.const 6
+      i32.eq
+      br_if 0
+      local.get $text.0
+      local.get $t1
+      i32.store $heap offset=32
+      local.get $text.0
+      local.get $value.buffer.ptr
+      i32.store $heap offset=36
+      local.get $text.0
+      local.get $t0
+      i64.store $heap offset=40
       local.get $text.0
       i32.const 32
       i32.add
@@ -266,10 +256,12 @@
       unreachable
     end
     local.get $block
-    local.get $value.buffer.ptr
     local.get $value.buffer.capacity
-    local.get $block
-    call $rt:release_spilled'1
+    if
+      local.get $value.buffer.ptr
+      local.get $value.buffer.capacity
+      call $free_room
+    end
     local.get $provider0
     local.get $provider0.vtable
     local.get $text.0
@@ -460,9 +452,7 @@
           i32.and
           i32.const 4
           i32.ne
-          if
-            br 1
-          end
+          br_if 0
           local.get $t17
           i32.const 16
           i32.shr_u
@@ -640,9 +630,7 @@
           i32.and
           i32.const 4
           i32.ne
-          if
-            br 1
-          end
+          br_if 0
           local.get $t18
           i32.const 16
           i32.shr_u
@@ -871,8 +859,6 @@
     local.get $t0
     i32.load $heap offset=64
     local.get $t0
-    i32.load $heap offset=68
-    local.get $t0
     local.get $t5
     i32.store $heap offset=60
     local.get $t0
@@ -881,13 +867,20 @@
     local.get $t0
     local.get $t3
     i32.store $heap offset=68
-    call $rt:release_spilled'2
+    local.set $t15
+    local.set $t1
+    local.get $t15
+    if
+      local.get $t1
+      local.get $t15
+      i32.const 4
+      i32.mul
+      call $free_room
+    end
     local.get $t0
     i32.load $heap offset=72
     local.get $t0
     i32.load $heap offset=76
-    local.get $t0
-    i32.load $heap offset=80
     local.get $t0
     local.get $t8
     i32.store $heap offset=72
@@ -897,7 +890,16 @@
     local.get $t0
     local.get $t6
     i32.store $heap offset=80
-    call $rt:release_spilled'2
+    local.set $t15
+    local.set $t1
+    local.get $t15
+    if
+      local.get $t1
+      local.get $t15
+      i32.const 4
+      i32.mul
+      call $free_room
+    end
     local.get $t19
     if
       local.get $t0

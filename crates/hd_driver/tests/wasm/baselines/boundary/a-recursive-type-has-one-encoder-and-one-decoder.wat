@@ -105,12 +105,20 @@
       local.set $provider0
       local.set $provider0.vtable
       local.set $t1
-      local.get $t1
-      local.get $provider0.vtable
-      local.get $provider0
-      call $rt:release_spilled
+      local.tee $t4
+      i32.const 1
+      i32.sub
+      i32.const 1
+      i32.lt_u
+      if
+        local.get $t4
+        local.get $t1
+        local.get $provider0.vtable
+        local.get $provider0
+        call $rt:release_spilled
+      end
       i32.const 0
-      local.set $t1
+      local.set $t4
       i32.const 0
       local.set $t1
       i32.const 0
@@ -131,16 +139,25 @@
     local.get $t3
     local.get $t4
     call $rt:enc'1
+    local.set $t0
+    local.get $t0
     call $hd:Vault/keep
     drop
     i32.const 0
     call $rt:dec'1
     drop
     local.get $t1
-    local.get $t2
-    local.get $t3
-    local.get $t4
-    call $rt:release_spilled
+    i32.const 1
+    i32.sub
+    i32.const 1
+    i32.lt_u
+    if
+      local.get $t1
+      local.get $t2
+      local.get $t3
+      local.get $t4
+      call $rt:release_spilled
+    end
   )
   (func $rt:enc'1 (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t4 i32) (param $t5 i32) (result i32) (local $t3 i64)
     ;; (no span)

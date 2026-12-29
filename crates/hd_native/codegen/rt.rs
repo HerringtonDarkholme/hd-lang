@@ -50,6 +50,11 @@ pub struct Base {
     pub exchange: *mut u8,
     /// How many pages each memory has, by its index.
     pub pages: [u32; 2],
+    /// How many bytes each memory has from its start that an instance before
+    /// this one may have written.
+    pub used: [usize; 2],
+    /// Whether the heap has not grown yet.
+    pub fresh: bool,
     pub host: *mut dyn Host,
     /// Makes `length` bytes at an address usable, or says that it cannot.
     pub commit: fn(*mut u8, usize) -> bool,
@@ -63,16 +68,32 @@ const MOST: u32 = 1 << 16;
 
 impl Base {
     /// `memory.grow`: the pages there were, or `u32::MAX` for no room.
+    ///
+    /// The heap's first new page is zeroed, and later ones may hold what an
+    /// earlier instance wrote. Only the allocator grows the heap
+    /// (`lib/std/rt/alloc.hd`): it reads its table's page before it writes it,
+    /// that first one, and of no other what it has not written. Its blocks
+    /// are never zeroed, as they may have been other blocks before.
     pub fn grow(&mut self, more: u32, memory: usize) -> u32 {
         let had = self.pages[memory];
         let Some(now) = had.checked_add(more).filter(|now| *now <= MOST) else {
             return u32::MAX;
         };
+        if more == 0 {
+            return had;
+        }
         let base = if memory == 0 { self.heap } else { self.exchange };
+        let (at, end) = (had as usize * PAGE, now as usize * PAGE);
         // SAFETY: the reservation behind each memory holds `MOST` pages.
-        let from = unsafe { base.add(had as usize * PAGE) };
-        if more != 0 && !(self.commit)(from, more as usize * PAGE) {
+        let from = unsafe { base.add(at) };
+        if !(self.commit)(from, end - at) {
             return u32::MAX;
+        }
+        if memory == 1 || self.fresh {
+            let old = end.min(self.used[memory]).saturating_sub(at);
+            // SAFETY: the pages are usable now, and nothing reads them yet.
+            unsafe { from.write_bytes(0, old) };
+            self.fresh &= memory == 1;
         }
         self.pages[memory] = now;
         had

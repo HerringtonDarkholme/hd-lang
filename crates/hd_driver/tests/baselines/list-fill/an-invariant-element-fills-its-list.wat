@@ -8,24 +8,21 @@
   (import "fixture" "impl[T] List[T].reserve_for[bool]" (func $"impl[T] List[T].reserve_for[bool]" (param i32 i32)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[string]" (func $"impl[T] List[T].push[string]" (param i32 i32 i32)))
-  (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32)))
+  (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "impl[T < Clone] List[T] #2.cloned[string]" (func $"impl[T < Clone] List[T] #2.cloned[string]" (param i32 i32 i32) (result i32 i32 i32)))
-  (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32)))
-  (import "fixture" "rt:release_spilled'3" (func $rt:release_spilled'3 (param i32 i32 i32)))
   (import "fixture" "impl[T] List[T].push[i64]" (func $"impl[T] List[T].push[i64]" (param i32 i64)))
-  (import "fixture" "rt:release_spilled'4" (func $rt:release_spilled'4 (param i32 i32 i32)))
+  (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
-  (import "fixture" "rt:release_spilled'5" (func $rt:release_spilled'5 (param i32 i32 i32)))
+  (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "rt:release_spilled'6" (func $rt:release_spilled'6 (param i32 i32 i32 i32)))
   (import "fixture" "impl[T] List[T].reserve_for[Point]" (func $"impl[T] List[T].reserve_for[Point]" (param i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[string]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[string]" (param i32) (result i32 i32)))
   (import "fixture" "impl[T] List[T].reserve_for[i32]" (func $"impl[T] List[T].reserve_for[i32]" (param i32 i32)))
   (import "fixture" "impl[T] Drop for ListIntoIter[T].drop[string]" (func $"impl[T] Drop for ListIntoIter[T].drop[string]" (param i32)))
-  (import "fixture" "impl[T] Drop for Buffer[T].drop[f64]" (func $"impl[T] Drop for Buffer[T].drop[f64]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[string]" (func $"impl[T] Drop for Buffer[T].drop[string]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
@@ -460,10 +457,8 @@
     i32.const 25704
     i32.store16 $heap align=1
     local.get $block
-    i32.const 2
-    i32.add
     i32.const 33
-    i32.store8 $heap
+    i32.store8 $heap offset=2
     ;; 52 |     words := ["a", "b", "c"]
     i32.const 32
     call $alloc
@@ -535,8 +530,15 @@
     ;; 53 |     n := flags(3).len() + bytes(2).len() + ones(words.clone()).len() + sevens(words).len()
     i32.const 3
     call $flags
-    local.tee $block
-    call $rt:release_spilled'1
+    local.set $block
+    local.set $t1
+    local.set $t2
+    local.get $t1
+    if
+      local.get $t2
+      local.get $t1
+      call $free_room
+    end
     i32.const 2
     call $bytes
     local.set $t1
@@ -546,8 +548,14 @@
     local.get $t1
     local.get $t3
     local.get $t2
+    local.set $t1
+    local.set $t2
     local.get $t1
-    call $rt:release_spilled'1
+    if
+      local.get $t2
+      local.get $t1
+      call $free_room
+    end
     i32.add
     local.get $t0
     i32.load $heap offset=40
@@ -563,10 +571,14 @@
     local.set $t1
     local.set $t2
     local.get $block
-    local.get $t2
     local.get $t1
-    local.get $block
-    call $rt:release_spilled'2
+    if
+      local.get $t2
+      local.get $t1
+      i32.const 4
+      i32.mul
+      call $free_room
+    end
     i32.add
     local.get $t0
     i32.load $heap offset=32
@@ -579,16 +591,29 @@
     local.set $t1
     local.set $t2
     local.get $block
-    local.get $t2
     local.get $t1
-    local.get $block
-    call $rt:release_spilled'2
+    if
+      local.get $t2
+      local.get $t1
+      i32.const 4
+      i32.mul
+      call $free_room
+    end
     i32.add
     ;; 54 |     m := wide(2).len() + zeros(3).len() + halves([1, 2]).len() + names(3, s).len()
     i32.const 2
     call $wide
-    local.tee $block
-    call $rt:release_spilled'3
+    local.set $block
+    local.set $t1
+    local.set $t2
+    local.get $t1
+    if
+      local.get $t2
+      local.get $t1
+      i32.const 8
+      i32.mul
+      call $free_room
+    end
     i32.const 3
     call $zeros
     local.set $t1
@@ -598,8 +623,16 @@
     local.get $t1
     local.get $t3
     local.get $t2
+    local.set $t1
+    local.set $t2
     local.get $t1
-    call $rt:release_spilled'3
+    if
+      local.get $t2
+      local.get $t1
+      i32.const 8
+      i32.mul
+      call $free_room
+    end
     i32.add
     i32.const 24
     call $alloc
@@ -648,10 +681,14 @@
     local.set $t1
     local.set $t2
     local.get $block
-    local.get $t2
     local.get $t1
-    local.get $block
-    call $rt:release_spilled'3
+    if
+      local.get $t2
+      local.get $t1
+      i32.const 8
+      i32.mul
+      call $free_room
+    end
     i32.add
     i32.const 3
     local.get $s.0
@@ -664,7 +701,7 @@
     local.get $t2
     local.get $t1
     local.get $block
-    call $rt:release_spilled'4
+    call $rt:release_spilled'1
     i32.add
     ;; 55 |     println(n + m + points([1], s).len() + shades(2, s).len() + plains(2).len())
     i32.add
@@ -726,7 +763,7 @@
     local.get $t2
     local.get $t1
     local.get $block
-    call $rt:release_spilled'5
+    call $rt:release_spilled'2
     i32.add
     i32.const 2
     local.get $s.0
@@ -746,7 +783,7 @@
     local.get $s.0
     local.get $t1
     local.get $block
-    call $rt:release_spilled'4
+    call $rt:release_spilled'1
     i32.add
     i32.const 2
     call $plains
@@ -757,7 +794,7 @@
     local.get $t1
     local.get $block
     local.get $s.0
-    call $rt:release_spilled'4
+    call $rt:release_spilled'1
     i32.add
     local.get $provider0
     local.get $provider0.vtable
@@ -958,9 +995,7 @@
       i64.mul
       local.tee $bytes
       i64.eqz
-      if
-        br 1
-      end
+      br_if 0
       local.get $bytes
       i64.const 4294836224
       i64.gt_u
@@ -1044,11 +1079,14 @@
         br 0
       end
     end
-    local.get $xs.buffer.ptr
     local.get $xs.buffer.capacity
-    local.get $t1
-    local.get $xs.len
-    call $rt:release_spilled'6
+    if
+      local.get $xs.buffer.ptr
+      local.get $xs.buffer.capacity
+      i32.const 8
+      i32.mul
+      call $free_room
+    end
     local.get $alignment
     local.get $capacity'1
     local.get $t2
@@ -1755,9 +1793,7 @@
       i64.mul
       local.tee $bytes
       i64.eqz
-      if
-        br 1
-      end
+      br_if 0
       local.get $bytes
       i64.const 4294836224
       i64.gt_u
@@ -1855,11 +1891,14 @@
         br 0
       end
     end
-    local.get $xs.buffer.ptr
     local.get $xs.buffer.capacity
-    local.get $t1
-    local.get $xs.len
-    call $rt:release_spilled'6
+    if
+      local.get $xs.buffer.ptr
+      local.get $xs.buffer.capacity
+      i32.const 8
+      i32.mul
+      call $free_room
+    end
     local.get $s.0
     global.get $heap_floor
     i32.ge_u
@@ -1875,7 +1914,7 @@
     i32.add
     global.set $stack
   )
-  (func $sevens (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32 i32 i32) (local $t0 i32) (local $bytes i64) (local $t1 i32) (local $t2 i32) (local $t3 i32)
+  (func $sevens (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32 i32 i32) (local $t0 i32) (local $bytes i64) (local $t1 i32) (local $t2 i32)
     ;; 27 |     [for _ in xs => 7]
     global.get $stack
     global.get $stack_limit
@@ -1922,9 +1961,7 @@
       i64.mul
       local.tee $bytes
       i64.eqz
-      if
-        br 1
-      end
+      br_if 0
       local.get $bytes
       i64.const 4294836224
       i64.gt_u
@@ -2029,10 +2066,11 @@
     local.get $t0
     i32.const 8
     i32.add
-    local.tee $t3
     call $"impl[T] Drop for ListIntoIter[T].drop[string]"
-    local.get $t3
-    call $"impl[T] Drop for Buffer[T].drop[f64]"
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $"impl[T] Drop for Buffer[T].drop[string]"
     local.get $xs.len
     local.get $xs.buffer.ptr
     local.get $t1
@@ -2242,7 +2280,7 @@
     local.get $xs.buffer.ptr
     local.get $xs.buffer.capacity
     local.get $xs.len
-    call $rt:release_spilled'4
+    call $rt:release_spilled'1
     local.get $capacity'1
     local.get $t2
     local.get $t0

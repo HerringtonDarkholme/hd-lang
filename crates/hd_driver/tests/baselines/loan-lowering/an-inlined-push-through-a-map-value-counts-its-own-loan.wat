@@ -15,7 +15,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (local $hash i32) (local $base i32) (local $t1 i32) (local $alignment i32) (local $x i64) (local $t0 i32) (local $lx i64) (local $ll i64) (local $g i32) (local $at i32) (local $index i32) (local $found_hash i32) (local $found i32) (local $t3 i32) (local $t2 i32) (local $t4 i32)
+  (func $main (local $hash i32) (local $base i32) (local $t1 i32) (local $alignment i32) (local $x i64) (local $t0 i32) (local $lx i64) (local $ll i64) (local $g i32) (local $at i32) (local $index i32) (local $found_hash i32) (local $found i32) (local $t3 i32) (local $t2 i32)
     ;; 11 |     let mut children: Map[u32, *mut List[u32]] = {}
     global.get $stack
     global.get $stack_limit
@@ -360,9 +360,10 @@
     local.get $t0
     i32.const 8
     i32.add
-    local.tee $t4
     call $"impl[K < Eq & Hash, V] Drop for Map[K, V].drop[u32, *List[u32]]"
-    local.get $t4
+    local.get $t0
+    i32.const 8
+    i32.add
     call $"impl[T] Drop for Buffer[T].drop[std.collections.map.MapSlot[u32, *List[u32]]]"
     local.get $t0
     i32.const 40

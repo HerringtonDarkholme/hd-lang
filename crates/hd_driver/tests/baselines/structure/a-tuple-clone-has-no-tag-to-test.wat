@@ -6,12 +6,12 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[usize]" (func $"impl[T] Drop for Buffer[T].drop[usize]" (param i32)))
-  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
+  (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "impl[T < Clone] List[T] #2.cloned[usize]" (func $"impl[T < Clone] List[T] #2.cloned[usize]" (param i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t0 i32) (local $other.0.len i32) (local $other.0.buffer.ptr i32) (local $other.0.buffer.capacity i32) (local $t1 i32) (local $t2 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t0 i32) (local $other.0.len i32) (local $other.0.buffer.ptr i32) (local $other.0.buffer.capacity i32) (local $t1 i32)
     ;; 6 |     pair := ([3, 4], 5)
     global.get $stack
     global.get $stack_limit
@@ -102,9 +102,9 @@
     i32.load $heap
     local.get $block
     i32.add
-    local.set $t2
+    local.set $block
     local.get $t1
-    local.get $t2
+    local.get $block
     i32.store $heap
     ;; 9 |     println(pair._0[0])
     i32.const 0
@@ -139,11 +139,14 @@
     local.get $provider0.vtable
     call $"println[usize]"
     ;; 6 |     pair := ([3, 4], 5)
-    local.get $other.0.buffer.ptr
     local.get $other.0.buffer.capacity
-    local.get $other.0.len
-    local.get $block
-    call $rt:release_spilled
+    if
+      local.get $other.0.buffer.ptr
+      local.get $other.0.buffer.capacity
+      i32.const 4
+      i32.mul
+      call $free_room
+    end
     local.get $t0
     i32.const 48
     i32.add

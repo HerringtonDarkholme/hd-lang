@@ -6,7 +6,7 @@
   (import "fixture" "impl[T] List[T].push[u8]" (func $"impl[T] List[T].push[u8]" (param i32 i32)))
   (import "fixture" "println[u32]" (func $"println[u32]" (param i32 i32 i32)))
   (import "fixture" "crossing_number[fn((u32, Image)) -> Image]" (func $"crossing_number[fn((u32, Image)) -> Image]" (param i64 i32) (result i64)))
-  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
+  (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -87,38 +87,18 @@
     local.get $t2
     local.get $t3
   )
-  (func $demo (param $photo.width i32) (param $photo.pixels.buffer.ptr i32) (param $photo.pixels.buffer.capacity i32) (param $photo.pixels.len i32) (param $side i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
+  (func $demo (param $photo.width i32) (param $photo.pixels.buffer.ptr i32) (param $photo.pixels.buffer.capacity i32) (param $photo.pixels.len i32) (param $side i32) (result i32)
     ;; 22 |     small := run(fn() -> Image: Image { width: side, pixels: photo.pixels })
     i64.const 0
     i32.const 528 ;; &vtable[demo#1]
     call $"crossing_number[fn((u32, Image)) -> Image]"
     drop
-    i32.const 528 ;; &vtable[demo#1]
     local.get $side
-    local.get $photo.width
-    local.get $photo.pixels.buffer.ptr
     local.get $photo.pixels.buffer.capacity
-    local.get $photo.pixels.len
-    i32.const 0
-    drop
-    local.set $t0
-    local.set $t1
-    local.set $t2
-    drop
-    local.set $t3
-    drop
-    local.get $t3
-    local.get $t2
-    local.get $t1
-    local.get $t0
-    local.set $photo.width
-    local.set $photo.pixels.buffer.ptr
-    local.set $photo.pixels.buffer.capacity
-    local.tee $photo.pixels.len
-    local.get $photo.pixels.len
-    local.get $photo.pixels.buffer.capacity
-    local.get $photo.pixels.buffer.ptr
-    local.get $photo.width
-    call $rt:release_spilled
+    if
+      local.get $photo.pixels.buffer.ptr
+      local.get $photo.pixels.buffer.capacity
+      call $free_room
+    end
   )
 )

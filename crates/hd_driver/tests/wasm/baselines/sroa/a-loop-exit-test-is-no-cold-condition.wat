@@ -4,8 +4,8 @@
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[string]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[string]" (param i32) (result i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl[T] Drop for ListIntoIter[T].drop[string]" (func $"impl[T] Drop for ListIntoIter[T].drop[string]" (param i32)))
-  (import "fixture" "impl[T] Drop for Buffer[T].drop[i64]" (func $"impl[T] Drop for Buffer[T].drop[i64]" (param i32)))
-  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[string]" (func $"impl[T] Drop for Buffer[T].drop[string]" (param i32)))
+  (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
@@ -102,7 +102,7 @@
     i64.add
     i64.store $heap
   )
-  (func $over_list (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i64) (local $t0 i32) (local $t1 i32)
+  (func $over_list (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i64) (local $t0 i32)
     ;; 30 |     let mut c = Counter { hits: 0, misses: 0 }
     global.get $stack
     global.get $stack_limit
@@ -152,8 +152,7 @@
         i32.add
         call $"impl[T] Iterator[T] for ListIntoIter[T].next[string]"
         local.set $xs.buffer.ptr
-        local.set $xs.buffer.capacity
-        local.get $xs.buffer.capacity
+        local.tee $xs.buffer.capacity
         i32.eqz
         br_if 1
     ;; 32 |         note(&mut c, s)
@@ -187,10 +186,11 @@
     local.get $t0
     i32.const 32
     i32.add
-    local.tee $t1
     call $"impl[T] Drop for ListIntoIter[T].drop[string]"
-    local.get $t1
-    call $"impl[T] Drop for Buffer[T].drop[i64]"
+    local.get $t0
+    i32.const 32
+    i32.add
+    call $"impl[T] Drop for Buffer[T].drop[string]"
     local.get $t0
     i64.load $heap offset=8
     local.get $t0
@@ -264,11 +264,14 @@
       end
     end
     ;; 52 |     c.total()
-    local.get $xs.buffer.ptr
     local.get $xs.buffer.capacity
-    local.get $it.at
-    local.get $xs.len
-    call $rt:release_spilled
+    if
+      local.get $xs.buffer.ptr
+      local.get $xs.buffer.capacity
+      i32.const 8
+      i32.mul
+      call $free_room
+    end
     local.get $t0
     i64.load $heap offset=8
     local.get $t0

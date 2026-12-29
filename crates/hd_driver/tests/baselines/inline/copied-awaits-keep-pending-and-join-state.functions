@@ -600,9 +600,8 @@ rt:panic#7
 rt:new/class-3
 rt:race_cold
 rt:frame_ensure#6
-rt:release_spilled#0
+rt:release_spilled
 rt:frame#6
-rt:release_spilled#1
 rt:fmt_i64
 rt:frame_ensure#7
 rt:frame#7

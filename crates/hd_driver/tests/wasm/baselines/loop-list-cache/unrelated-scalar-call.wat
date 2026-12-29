@@ -2,7 +2,7 @@
 (module
   (import "fixture" "ten" (func $ten (param i32) (result i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "heap" (memory $heap 1))
   (func $write (param $n i32) (result i32 i32 i32) (local $block i32) (local $t0 i32) (local $value'1 i32) (local $value'2 i32)
     ;; ...
     ;; 14 |     for i in 0..n:

@@ -38,7 +38,7 @@
       end
     end
   )
-  (func $clone_count (param $arc i32) (result i32) (local $t0 i32) (local $t1 i32)
+  (func $clone_count (param $arc i32) (result i32) (local $t0 i32)
     ;; 13 |     copy := arc.clone()
     global.get $stack
     global.get $stack_limit
@@ -56,22 +56,19 @@
     global.set $stack
     local.get $t0
     local.get $arc
-    local.tee $t1
     i32.load $heap
-    local.tee $t1
+    local.tee $arc
     i32.const 1
     i32.atomic.rmw.add
     drop
-    local.get $t1
+    local.get $arc
     local.get $t0
     i64.const 0
     i64.store $heap
     i32.store $heap offset=8
     ;; 14 |     count := Arc::strong_count(&copy)
     local.get $t0
-    i32.const 8
-    i32.add
-    i32.load $heap
+    i32.load $heap offset=8
     i32.atomic.load $heap
     ;; 13 |     copy := arc.clone()
     local.get $t0

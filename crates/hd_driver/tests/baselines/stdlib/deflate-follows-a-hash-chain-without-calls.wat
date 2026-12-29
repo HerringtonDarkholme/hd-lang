@@ -7,7 +7,7 @@
   (import "fixture" "impl Compressor.finish" (func $"impl Compressor.finish" (param i32) (result i32 i32 i32)))
   (import "fixture" "release_value[std.compress.deflate.Deflater]" (func $"release_value[std.compress.deflate.Deflater]" (param i32)))
   (import "fixture" "impl[T] List[T].extend[u8, List[u8]]" (func $"impl[T] List[T].extend[u8, List[u8]]" (param i32 i32 i32 i32)))
-  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
+  (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
   (import "fixture" "impl Deflater.gains" (func $"impl Deflater.gains" (param i32 i32 i32 i32 i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -87,8 +87,15 @@
     i32.load $heap offset=244
     local.get $t0
     i32.load $heap offset=248
-    local.tee $t1
-    call $rt:release_spilled
+    local.set $t1
+    local.set $t2
+    local.set $text.buffer.ptr
+    local.get $t2
+    if
+      local.get $text.buffer.ptr
+      local.get $t2
+      call $free_room
+    end
     local.get $t1
     local.get $provider0
     local.get $provider0.vtable

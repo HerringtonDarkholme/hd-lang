@@ -13,7 +13,7 @@
 ## (trait.typeid.name.package, trait.typeid.name.single-file). Repeated frames
 ## print once, then how many more times they repeat.
 use pkg.wasm.{function_names, sections}
-use pkg.{Place, exits, place, prints, program, set_modified, std_lines, wasmtime}
+use pkg.{Place, exits, place, prints, program, released, set_modified, std_lines, wasmtime}
 use std.fs.{FsRead, FsWrite, rename}
 use std.host.Env
 use std.process.Process
@@ -312,7 +312,8 @@ it("prints the frames of a built module without the cache"):
     root := shop!("main", "built")
     build!(&root, [])
     empty := root.root.join("empty-cache").to_string()
-    ran := root.command!(["build/debug/shop.wasm"]).env("HD_CACHE", empty).run!().unwrap()
+    command := released(root.command!(["build/debug/shop.wasm"]))
+    ran := command.env("HD_CACHE", empty).run!().unwrap()
     assert_equal((ran.status, ran.stdout, std_lines(ran.stderr)), (3, "start\n", PICKED))
 
 # Cost Model (#1510): a warm `hd test` or `hd run` with nothing changed takes

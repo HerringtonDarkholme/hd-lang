@@ -149,11 +149,8 @@ rt:bytes_mismatch
 rt:type_info#0
 rt:str_append
 rt:panic#8
-rt:release_spilled#0
 rt:panic#9
-rt:release_spilled#1
 rt:panic#10
-rt:release_spilled#2
 rt:bytes_index
 rt:type_info#1
 rt:panic_str

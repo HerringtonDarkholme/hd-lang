@@ -14,7 +14,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $use_first (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32) (local $t0 i32) (local $t4 i32) (local $t5 i32)
+  (func $use_first (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32) (local $t0 i32) (local $t4 i32)
     ;; 28 |     first_len(&xs) + checksum(&xs)
     global.get $stack
     global.get $stack_limit
@@ -69,9 +69,10 @@
     local.get $t0
     i32.const 8
     i32.add
-    local.tee $t5
     call $"impl[T] Drop for List[T].drop[string]"
-    local.get $t5
+    local.get $t0
+    i32.const 8
+    i32.add
     call $"impl[T] Drop for Buffer[T].drop[string]"
     local.get $t0
     i32.const 24
@@ -102,7 +103,7 @@
     i32.load $heap
     i32.load $heap offset=4
   )
-  (func $unexpected (param $at i32) (result i32 i32) (local $t0 i64) (local $t1 i32) (local $t2 i32) (local $t3 i32)
+  (func $unexpected (param $at i32) (result i32 i32) (local $t0 i64) (local $t1 i32) (local $t2 i32)
     ;; 12 |     "unexpected byte at $at"
     local.get $at
     i64.extend_i32_u
@@ -122,16 +123,15 @@
       local.set $t2
     end
     local.get $t2
-    local.tee $t3
     i64.const 2338600898281109858
     i64.store $heap offset=11 align=1
-    local.get $t3
+    local.get $t2
     i64.const 2334102057442963576
     i64.store $heap offset=3 align=1
-    local.get $t3
+    local.get $t2
     i64.const 2334400046547625061
     i64.store $heap offset=8 align=1
-    local.get $t3
+    local.get $t2
     i64.const 8386658464824651381
     i64.store $heap align=1
     local.get $t2

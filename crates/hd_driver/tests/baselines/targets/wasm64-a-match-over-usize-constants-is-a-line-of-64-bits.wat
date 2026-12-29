@@ -7,7 +7,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "alloc" (func $alloc (param i64) (result i64)))
   (import "fixture" "impl[T] List[T].push[Size]" (func $"impl[T] List[T].push[Size]" (param i64 i32)))
-  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i64 i64 i64 i64)))
+  (import "fixture" "free_room" (func $free_room (param i64 i64)))
   (import "fixture" "heap_floor" (global $heap_floor i64))
   (import "fixture" "stack" (global $stack (mut i64)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i64)))
@@ -80,7 +80,7 @@
     i64.const 7
     i64.add
   )
-  (func $total (result i64) (local $total i64) (local $block i64) (local $t0 i64) (local $t2 i64) (local $t1 i64) (local $t3 i64) (local $s i32)
+  (func $total (result i64) (local $total i64) (local $block i64) (local $t0 i64) (local $t2 i64) (local $t1 i64) (local $t3 i64)
     ;; 23 |     let total: usize = 0
     global.get $stack
     global.get $stack_limit
@@ -158,6 +158,9 @@
         local.get $block
         i64.ge_u
         br_if 1
+    ;; 25 |         total += falling(s)
+        local.get $total
+    ;; 24 |     for s in [Size.Small, .Mid, .Large, .Huge]:
         local.get $t2
         local.get $t3
         local.get $t3
@@ -166,10 +169,7 @@
         local.set $t3
         i64.add
         i32.load8_u $heap
-        local.set $s
     ;; 25 |         total += falling(s)
-        local.get $total
-        local.get $s
         call $falling
         i64.add
         local.set $total
@@ -177,11 +177,14 @@
         br 0
       end
     end
-    local.get $t2
     local.get $t1
-    local.get $t3
-    local.get $block
-    call $rt:release_spilled
+    i64.const 0
+    i64.gt_u
+    if
+      local.get $t2
+      local.get $t1
+      call $free_room
+    end
     ;; 26 |     total
     local.get $total
     ;; 23 |     let total: usize = 0

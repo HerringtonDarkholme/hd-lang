@@ -68,7 +68,7 @@ it("links the same module on any number of threads", timeout=10minutes):
     at := package!("long", [("src/main.hd", long)])
     build := fn!(threads: string) -> (List[u8], usize, usize):
         one := Place { root: at.root, cache: at.root.join("cache-$threads") }
-        one.own_objects!()
+        one.std_objects!()
         trace := at.root.join("trace.json").to_string()
         ran := one.command!(["build", "--release", "--engine=node", "--format=wasm"])
             .env("HD_JOBS", threads)
@@ -111,12 +111,16 @@ fn rebuilds!(
     build := fn!(at: Place) -> (List[u8], string):
         work := report!(&at, ["build", "--engine=node", "--format=wasm", profile.clone()...])
         (at.bytes!("build/$output/steps.wasm"), work)
-    # The same with an empty store.
+    # The same with an empty store, the first time, and then with one that has
+    # std's entries alone.
     let builds = 0
     let mut clean = fn!() -> (List[u8], string):
         builds += 1
         fresh := Place { root: at.root, cache: at.root.join("clean-$builds") }
-        fresh.own_objects!()
+        if builds == 1:
+            fresh.own_objects!()
+        else:
+            fresh.std_objects!()
         build!(fresh)
     warm := fn!(main: string, util: string) -> (List[u8], string):
         at.write!([("src/main.hd", main), ("src/util.hd", util)])
@@ -396,10 +400,18 @@ fn optimized!(
     work := report!(at, ["build", "--release", "--format", "wasm"], jobs)
     (at.bytes!("build/release/out.wasm"), work)
 
-# A package whose release module is `out.wasm`.
-fn optimizing!(name: string) -> Place $ Env + FsWrite + TestRunner:
+# A package whose release module is `out.wasm`, over a store with std's entries,
+# or an `empty` one.
+fn optimizing!(name: string, empty: bool = false) -> Place $ Env + FsRead + FsWrite + TestRunner:
+    wasmtime()
     out := "[[executable]]\nname = \"out\"\nmodule = \"main\"\n"
-    package!(name, [("hd.toml", "${manifest("empty")}\n$out\n[capabilities]\nConsole = true\n")])
+    text := "${manifest("empty")}\n$out\n[capabilities]\nConsole = true\n"
+    at := place!(name, [("hd.toml", text)])
+    if empty:
+        at.own_objects!()
+    else:
+        at.std_objects!()
+    at
 
 # An edit to a callee's body changes what the ownership passes know of it:
 # `keep` first reads its row, then holds it, and `down` and `up`, which call
@@ -410,10 +422,10 @@ it("rebuilds after a callee's edit as a clean build does", timeout=5minutes):
     reads := program!("selfhost/shelf.hd")
     holds := reads.replace("shelf.seen += row.len()", "shelf.rows.push(row)")
     assert(reads != holds)
-    at := optimizing!("opt-edit")
+    at := optimizing!("opt-edit", empty=true)
     let (before, _) = optimized!(&at, reads)
     let (after, warm) = optimized!(&at, holds)
-    let (clean, cold) = optimized!(&optimizing!("opt-edit-clean"), holds)
+    let (clean, cold) = optimized!(&optimizing!("opt-edit-clean", empty=true), holds)
     assert(before != after, "the edit is not seen")
     assert(after == clean, "the rebuild differs from a clean build")
     assert_equal(counter(cold, "units_reused"), 0, cold)

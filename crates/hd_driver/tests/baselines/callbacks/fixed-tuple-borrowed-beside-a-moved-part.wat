@@ -295,15 +295,17 @@
 )
 == @build: release
 (module
-  (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32)))
-  (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32 i32)))
+  (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (func $total (param $moved.0.buffer.ptr i32) (param $moved.0.buffer.capacity i32) (param $moved.0.len i32) (param $moved.1 i32) (param $read.0.buffer.ptr i32) (param $read.0.buffer.capacity i32) (param $read.0.len i32) (param $read.1 i32) (result i32)
-    ;; 9 |     let taken = moved._0
-    local.get $moved.0.buffer.ptr
-    local.get $moved.0.buffer.capacity
-    local.get $moved.0.len
     ;; 10 |     taken.len() + read._0.len() + read._1
-    call $rt:release_spilled'1
+    local.get $moved.0.buffer.capacity
+    if
+      local.get $moved.0.buffer.ptr
+      local.get $moved.0.buffer.capacity
+      i32.const 4
+      i32.mul
+      call $free_room
+    end
     ;; 9 |     let taken = moved._0
     local.get $moved.0.len
     ;; 10 |     taken.len() + read._0.len() + read._1
@@ -314,8 +316,15 @@
     ;; 9 |     let taken = moved._0
     local.get $read.0.buffer.ptr
     local.get $read.0.buffer.capacity
-    local.get $read.0.len
-    local.get $read.1
-    call $rt:release_spilled'2
+    local.set $moved.0.buffer.capacity
+    local.set $moved.0.buffer.ptr
+    local.get $moved.0.buffer.capacity
+    if
+      local.get $moved.0.buffer.ptr
+      local.get $moved.0.buffer.capacity
+      i32.const 4
+      i32.mul
+      call $free_room
+    end
   )
 )

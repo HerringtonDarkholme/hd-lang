@@ -9,8 +9,8 @@
   (import "fixture" "rt:panic'5" (func $rt:panic'5))
   (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
-  (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32)))
-  (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32)))
+  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32)))
+  (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -43,7 +43,7 @@
     ;; 41 |     h.a + n
     i64.add
   )
-  (func $"impl Held.share" (param $self i32) (result i64) (local $t0 i32) (local $t1 i32)
+  (func $"impl Held.share" (param $self i32) (result i64) (local $t0 i32)
     ;; 25 |         c := self.count.clone()
     global.get $stack
     global.get $stack_limit
@@ -61,24 +61,19 @@
     global.set $stack
     local.get $t0
     local.get $self
-    i32.const 8
-    i32.add
-    local.tee $t1
-    i32.load $heap
-    local.tee $t1
+    i32.load $heap offset=8
+    local.tee $self
     i32.const 1
     i32.atomic.rmw.add
     drop
-    local.get $t1
+    local.get $self
     local.get $t0
     i64.const 0
     i64.store $heap
     i32.store $heap offset=8
     ;; 26 |         i64(Arc::strong_count(&c))
     local.get $t0
-    i32.const 8
-    i32.add
-    i32.load $heap
+    i32.load $heap offset=8
     i32.atomic.load $heap
     local.get $t0
     i32.const 8
@@ -416,7 +411,7 @@
     i64.extend_i32_u
     i64.add
   )
-  (func $released (param $h i32) (result i64) (local $t0 i64) (local $x i64) (local $t1 i32)
+  (func $released (param $h i32) (result i64) (local $t0 i64) (local $x i64)
     ;; 61 |     x := h.a
     local.get $h
     i64.load $heap
@@ -424,16 +419,13 @@
     local.set $x
     ;; 62 |     c := h.count.clone()
     local.get $h
-    i32.const 8
-    i32.add
-    local.tee $t1
-    i32.load $heap
-    local.tee $t1
+    i32.load $heap offset=8
+    local.tee $h
     i32.const 1
     i32.atomic.rmw.add
     drop
-    local.get $t1
-    call $rt:release_spilled'1
+    local.get $h
+    call $rt:release_spilled
     ;; 64 |     h.a + x
     local.get $t0
     local.get $x
@@ -514,10 +506,14 @@
     local.get $n
     i64.store $heap
     ;; 30 |     let mut xs: List[i64] = []
-    local.get $xs.buffer.ptr
     local.get $alignment
-    i32.const 1
-    call $rt:release_spilled'2
+    if
+      local.get $xs.buffer.ptr
+      local.get $alignment
+      i32.const 8
+      i32.mul
+      call $free_room
+    end
     ;; 32 |     i64(xs.len())
     i64.const 1
     ;; 30 |     let mut xs: List[i64] = []

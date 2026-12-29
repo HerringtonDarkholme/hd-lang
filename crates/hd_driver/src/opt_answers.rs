@@ -94,7 +94,7 @@ impl Env<'_> {
     pub(super) fn opt_answer(&self, asked: Question<'_>, told: &mut Told) -> Option<Vec<u8>> {
         let r = &mut Reader::new(asked.bytes);
         let t = self.run.tables(r)?;
-        let mut w = Message::new(told);
+        let mut w = Message::answer(told);
         self.answer(asked.kind, r, &t, &mut w)?;
         r.ok().then(|| w.stated())
     }
@@ -154,7 +154,7 @@ impl Env<'_> {
         if !r.ok() {
             return None;
         }
-        let mut w = Message::new(told);
+        let mut w = Message::answer(told);
         let mut out = Writer::default();
         for def in defs {
             let mut reads = Reads::default();
@@ -223,7 +223,7 @@ impl Env<'_> {
     }
 
     /// Tables, then each unit that declares one of the words' definitions
-    /// (`pkg.program.choosing.Choosing.read_impls`): its number, the path of
+    /// (`pkg.program.choosing.Choosing.read_units`): its number, the path of
     /// each of its modules, and the numbers of the sections that hold its
     /// declarations. For no words, each unit with an implementation that no
     /// goal's trait or type leads to. Cost: a step for each of their modules,
