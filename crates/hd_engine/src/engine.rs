@@ -52,22 +52,19 @@ impl Default for Config {
 }
 
 impl Config {
-    /// An engine built with `HD_ENGINE_RECORDS=DIR` records in the folder DIR
-    /// ([`Config::record`]), as `scripts/engine-profile.sh` has one do.
     #[must_use]
     pub fn new() -> Config {
-        let records = option_env!("HD_ENGINE_RECORDS").map(PathBuf::from);
         Config {
             options: Options {
                 epochs: false,
                 counts: false,
-                records: records.is_some(),
+                records: false,
                 threads: usize::MAX,
             },
             stack: 512 << 10,
             frames: 20,
             profiler: None,
-            records,
+            records: None,
         }
     }
 
@@ -86,7 +83,7 @@ impl Config {
     /// often it started, then how often what is after each `loop`, `if`,
     /// `else`, `end` and `br_if` of it ran. In a section `hd.counts` of the
     /// module, they are what its code is laid out by
-    /// (`selfhost/src/qbe/counts.hd`).
+    /// (`Module.counts` of `selfhost/src/qbe/wasm.hd`).
     pub fn record(&mut self, dir: &Path) -> &mut Self {
         self.options.records = true;
         self.records = Some(dir.to_owned());

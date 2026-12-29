@@ -329,9 +329,8 @@ jobs:
       # and Cargo.lock's third-party packages (the blocks with a `source`).
       # Hashing every manifest and the whole lockfile started a new entry on
       # any workspace dependency edit, 32 times from 2026-11-27 to 12-04
-      # (this key: 5), and the next run of each job built wasmtime and
-      # cranelift again (Windows build 410-538 s, runs 47463987936 and
-      # 47450067011). A feature edit rebuilds only the crates it changes.
+      # (this key: 5), and the next run of each job built them all again.
+      # A feature edit rebuilds only the crates it changes.
       - name: Name the dependency build
         id: deps
         shell: bash
@@ -353,49 +352,6 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/lane/batch' }}
           add-rust-environment-hash-key: false
           key: ${{ steps.deps.outputs.key }}
-
-      # rust-cache excludes paths inside the checkout, including our
-      # patched cranelift-codegen, and all that is compiled against it. Each
-      # run of this job compiled them again, 50 to 105 s before any crate
-      # that uses Wasmtime could start (52007174006, 52014414196), unless
-      # sccache held them all. Keep Cranelift and its dependents together so
-      # Cargo sees their original build order (#3217), in an entry named by
-      # the build they go with (scripts/ci-vendored.sh).
-      # Remove these steps and the save below when the upstream release
-      # lets us delete vendor/cranelift-codegen.
-      - &name-cranelift
-        name: Name the vendored Cranelift build
-        id: vendor
-        if: hashFiles('vendor/cranelift-codegen/Cargo.toml') != ''
-        shell: bash
-        env: &cranelift-key
-          PREFIX: cranelift-v2-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ needs.dedupe.outputs.deps }}
-        run: echo "key=$PREFIX-$(bash scripts/ci-vendored.sh)" >> "$GITHUB_OUTPUT"
-
-      - &restore-cranelift
-        name: Restore the vendored Cranelift build
-        id: cranelift
-        if: steps.vendor.outputs.key != ''
-        uses: actions/cache/restore@v6
-        with:
-          key: ${{ steps.vendor.outputs.key }}
-          path: &cranelift-paths |
-            target/*/build/cranelift-codegen
-            target/*/build/cranelift-native
-            target/*/build/cranelift-frontend
-            target/*/build/cranelift-module
-            target/*/build/cranelift-jit
-            target/*/build/wasmtime-internal-cranelift
-            target/*/build/wasmtime-internal-unwinder
-            target/*/build/wasmtime
-
-      # A checkout gives the local path dependency newer timestamps
-      # than the restored build. Only an exact content hit can reuse it.
-      - &keep-cranelift
-        name: Preserve unchanged Cranelift inputs
-        if: steps.cranelift.outputs.cache-hit == 'true'
-        shell: bash
-        run: find vendor/cranelift-codegen -type f -exec touch -t 200001010000 {} +
 
       - &fetch-stages
         name: Fetch the compiler's stages
@@ -472,24 +428,6 @@ jobs:
                (.executable | ltrimstr($root)), .profile.test] | @tsv' target/ci-build.json > target/ci-build.tsv
           awk -F'\t' -v OFS='\t' '$4 == "true" { print $1, $2, $3 }' target/ci-build.tsv > target/ci-tests.tsv
           cut -f3 target/ci-tests.tsv | sort -u > target/ci-test-files.txt
-
-      # Named again, since a build without a cache has made the crates that
-      # Cranelift goes with.
-      - &name-built-cranelift
-        name: Name the built Cranelift
-        id: built
-        if: steps.vendor.outputs.key != '' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/lane/batch')
-        shell: bash
-        env: *cranelift-key
-        run: echo "key=$PREFIX-$(bash scripts/ci-vendored.sh)" >> "$GITHUB_OUTPUT"
-
-      - &save-cranelift
-        name: Save the vendored Cranelift build
-        if: steps.built.outputs.key != '' && steps.built.outputs.key != steps.cranelift.outputs.cache-matched-key
-        uses: actions/cache/save@v6
-        with:
-          key: ${{ steps.built.outputs.key }}
-          path: *cranelift-paths
 
       # std beside hd, the shared archive's file list, and the smoke test of
       # the release archive, which ran one after another before the uploads
@@ -1525,10 +1463,6 @@ jobs:
           add-rust-environment-hash-key: false
           key: ${{ needs.dedupe.outputs.base-deps }}
 
-      - *name-cranelift
-      - *restore-cranelift
-      - *keep-cranelift
-
       - *fetch-stages
 
       # sccache caches each workspace crate's compiled output, so a run
@@ -1615,9 +1549,6 @@ jobs:
           retention-days: 3
           compression-level: 1
           if-no-files-found: error
-
-      - *name-built-cranelift
-      - *save-cranelift
 
   host-tests:
     name: Host tests on ${{ matrix.os }} (${{ matrix.shard }})
@@ -1761,9 +1692,6 @@ jobs:
       - *host-node
       - *host-rust-cache
       - *host-base-cache
-      - *name-cranelift
-      - *restore-cranelift
-      - *keep-cranelift
       - *fetch-stages
       - *host-sccache
       - *use-sccache
@@ -1771,8 +1699,6 @@ jobs:
       - *host-build
       - *host-smoke
       - *host-docs
-      - *name-built-cranelift
-      - *save-cranelift
       - *host-list
 
       # A failed test must not lose the build that the next run starts from.
