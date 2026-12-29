@@ -1,5 +1,5 @@
 # @dump: wat stdout
-# @build: wasmtime release
+# @build: native release
 # @helpers: std/iter/Iterator.fold
 # expected: `fold`'s loop over the std `map`/`filter` chain calls neither
 # adapter's `next` nor either closure: std marks its adapters' `next`

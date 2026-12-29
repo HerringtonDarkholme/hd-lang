@@ -28,7 +28,7 @@ package edits and compares each warm `hd check` with a clean check over
 a cache containing std alone. It also checks a second checkout path.
 `same_size_edit.hd` covers an edit through `hd build`.
 
-A test of `hd_driver` or `hd_run_wasmtime` picks its store by what it checks:
+A test of `hd_driver` or `hd_host` picks its store by what it checks:
 
 | The test checks | Store |
 | --- | --- |
@@ -78,7 +78,7 @@ Header comments select the dumps and build:
 
 ```hd
 # @dump: tir wat counts
-# @build: wasmtime release
+# @build: native release
 fn duplicate(text: string) -> (string, string):
     (text, text)
 ```
@@ -95,7 +95,7 @@ edited source and its diagnostics. `tests` builds the `tests:` blocks as
 builds the program from `pub fn main` on the dev pipeline, runs it on the
 Node host, and shows its exit status, standard output and standard error,
 or its diagnostics when it does not build. `@build` is optional: engine targets are `v8`
-(the default), `wasmtime`, and `browser`; levels are `dev` (the default)
+(the default), `native`, and `browser`; levels are `dev` (the default)
 and `release` (the optimized pipeline and release profile). A separate
 case file chooses a different build, so each baseline has one unambiguous
 build. Unknown directives/options and duplicate dumps are errors.
@@ -150,7 +150,7 @@ The views keep their stage's evidence:
   Functions, globals, static data, local names/field paths and signatures
   print by name; unrelated module numbering and labels are removed.
 - `counts`: surviving retain/release/free sites, with counted type/value
-  labels; a Wasmtime inline fast path and fallback are one static site.
+  labels; a `native` inline fast path and fallback are one static site.
 - `layout`: concrete struct fields, offsets, sizes/alignment, counted
   leaves (including conditional variant payloads), and cycle capability.
 
@@ -181,12 +181,12 @@ The cache needs this internally too: equal keys must give equal bytes.
 ### 21.2 Cross-Engine Conformance
 
 The runtime cases run on Node (V8) and, with
-`HD_CONFORMANCE_ENGINE=wasmtime`, on wasmtime too, each with a build
+`HD_CONFORMANCE_ENGINE=native`, on `native` too, each with a build
 tuned for its own engine target. There is **one** `KNOWN_FAILURES.tsv`.
 A case that passes on one engine and fails on the other is a bug with
 its own issue, and its row names that engine.
 
-CI runs the runtime conformance cases on Node and Wasmtime. It does not
+CI runs the runtime conformance cases on Node and `native`. It does not
 run that suite in Firefox or a browser JSPI configuration.
 
 ### 21.3 Module Checks

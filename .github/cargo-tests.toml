@@ -1,6 +1,6 @@
 # CI's Linux test build runs the compiler stages as the machine code that a
 # shipped `hd` holds (crates/README.md, "Stages As Machine Code"), not as
-# Wasmtime compiles their modules. Over 60 % of the processor time of a
+# `hd_engine` compiles their modules. Over 60 % of the processor time of a
 # conformance run is the stages', and three samples of 168 cases took 23 to
 # 33 % less with it (2026-12-27, #3384). Building it takes up to ten processor
 # minutes, for the stages that changed, so other builds go without. Level 2 and

@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # `OPS` is bound with `:=`, so only its init stores it and nothing
 # changes it in place: `run` calls `plus` and copies the closure's code
 # directly, as it does for a record in a local, and reads no field.

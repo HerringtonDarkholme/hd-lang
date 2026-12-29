@@ -11,7 +11,7 @@ r[+++]d[aprivate]e[aprivate]
 exit: 0
 -- stdout
 r[+++]d[aprivate]e[aprivate]
-== @build: wasmtime release
+== @build: native release
 exit: 0
 -- stdout
 r[+++]d[aprivate]e[aprivate]

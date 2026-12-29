@@ -80,8 +80,8 @@ pub struct Config:
     committed_path: string? = .None
     ## Whether `hd.sum` pins the package's source before the first step.
     pin_source: bool = false
-    ## Whether the case is for an `hd` without Wasmtime.
-    pub without_wasmtime: bool = false
+    ## Whether the case is for an `hd` without the native engine.
+    pub without_native: bool = false
 
 pub fn config!(source: Path) -> Result[Config?, string] $ FsRead:
     match read_text!(source.join("native-release.json")):

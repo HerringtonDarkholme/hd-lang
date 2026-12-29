@@ -1,16 +1,13 @@
 [workspace]
-members = ["crates/hd_base", "crates/hd_project", "crates/hd_host_abi", "crates/hd_run", "crates/hd_run_wasmtime", "crates/hd_cache", "crates/hd_driver", "crates/hd_web", "crates/hd_wat", "crates/hd_features", "crates/hd_testkit", "crates/hd_stages", "crates/hd_stages_code", "crates/hd_native", "crates/hd_engine", "crates/hd_run_native", "crates/hd_stages_wasmtime", "crates/hd_command", "crates/hd-lang"]
-# wasmtime and cranelift are most of a cold build, so plain `cargo build`,
-# `cargo test` and `cargo clippy` leave `hd_run_wasmtime` and
-# `hd_stages_wasmtime` out. `--workspace` or `--features wasmtime` brings
-# them in (see crates/README.md, "Wasmtime Engine").
-# `hd-lang`, the crate `cargo install hd-lang` builds, turns Wasmtime on, so
+members = ["crates/hd_base", "crates/hd_project", "crates/hd_host_abi", "crates/hd_run", "crates/hd_host", "crates/hd_cache", "crates/hd_driver", "crates/hd_web", "crates/hd_wat", "crates/hd_features", "crates/hd_testkit", "crates/hd_stages", "crates/hd_stages_code", "crates/hd_native", "crates/hd_engine", "crates/hd_stages_native", "crates/hd_command", "crates/hd-lang"]
+# hd's own engine compiles QBE and needs the stage that makes QBE's input, so
+# plain `cargo build`, `cargo test` and `cargo clippy` leave `hd_engine`,
+# `hd_host` and `hd_stages_native` out. `--workspace` or
+# `--features native` brings them in (see crates/README.md, "Native Engine").
+# `hd-lang`, the crate `cargo install hd-lang` builds, turns the engine on, so
 # it is left out too (crates/README.md, "Publishing").
 default-members = ["crates/hd_base", "crates/hd_project", "crates/hd_host_abi", "crates/hd_run", "crates/hd_cache", "crates/hd_driver", "crates/hd_web", "crates/hd_wat", "crates/hd_features", "crates/hd_testkit", "crates/hd_stages", "crates/hd_stages_code", "crates/hd_command"]
 resolver = "2"
-# The patched cranelift-codegen copy is a [patch.crates-io] path, not a member,
-# and so is hd's own engine as `wasmtime` (scripts/own-engine.sh).
-exclude = ["vendor/cranelift-codegen", "crates/hd_engine/wasmtime"]
 
 [workspace.package]
 # One version for every published crate (crates/README.md, "Publishing").
@@ -25,21 +22,22 @@ homepage = "https://herringtondarkholme.github.io/hd-lang/"
 include = ["/src/**", "/build.rs", "/README.md"]
 
 # The crates `hd-lang` is built from, which crates.io needs by version as
-# well as by path. The pins are exact, as Wasmtime's are between its own
-# crates: one version then names one set of compiler sources, which is what
+# well as by path. The pins are exact:
+# one version then names one set of compiler sources, which is what
 # a published build's id records (crates/hd_driver/build.rs).
 [workspace.dependencies]
 hd_base = { path = "crates/hd_base", version = "=0.0.16" }
 hd_project = { path = "crates/hd_project", version = "=0.0.16" }
 hd_host_abi = { path = "crates/hd_host_abi", version = "=0.0.16" }
 hd_run = { path = "crates/hd_run", version = "=0.0.16" }
-hd_run_wasmtime = { path = "crates/hd_run_wasmtime", version = "=0.0.16" }
+hd_engine = { path = "crates/hd_engine", version = "=0.0.16" }
+hd_host = { path = "crates/hd_host", version = "=0.0.16" }
 hd_cache = { path = "crates/hd_cache", version = "=0.0.16" }
 hd_driver = { path = "crates/hd_driver", version = "=0.0.16" }
 hd_stages = { path = "crates/hd_stages", version = "=0.0.16" }
 hd_stages_code = { path = "crates/hd_stages_code", version = "=0.0.16" }
 hd_native = { path = "crates/hd_native", version = "=0.0.16" }
-hd_stages_wasmtime = { path = "crates/hd_stages_wasmtime", version = "=0.0.16" }
+hd_stages_native = { path = "crates/hd_stages_native", version = "=0.0.16" }
 hd_command = { path = "crates/hd_command", version = "=0.0.16" }
 
 [workspace.lints.rust]
@@ -92,8 +90,7 @@ strip = "symbols"
 # default, was 40 % of that: without it the workspace takes 121 s and 449 CPU
 # seconds, not 187 s and 687 (4 cores, 2026-12-26). The crates of others are
 # built once and then cached, so each is one codegen unit, which needs no such
-# LTO: Cranelift is as fast as before, where 16 units without it took 27 % more
-# time. The Rust of `hd` itself takes 1 to 5 % more.
+# LTO. The Rust of `hd` itself takes 1 to 5 % more.
 [profile.release]
 lto = "off"
 
@@ -121,7 +118,3 @@ codegen-units = 1
 opt-level = "z"
 panic = "abort"
 strip = true
-
-# vendor/cranelift-codegen/README.md: the hd patches and when to drop each.
-[patch.crates-io]
-cranelift-codegen = { path = "vendor/cranelift-codegen" }

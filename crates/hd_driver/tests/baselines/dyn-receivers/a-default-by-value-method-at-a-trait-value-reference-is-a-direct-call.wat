@@ -14,13 +14,11 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 3 funcref))
   (func $"Steps.count[&mut Steps]" (param $self.0 i32) (param $self.1 i32) (result i32) (local $found i32)
     ;; 15 |         while cursor.step():
     block
       loop
         local.get $self.0
-        local.get $self.1
         local.get $self.0
         global.get $heap_floor
         i32.ge_u
@@ -28,8 +26,7 @@
           local.get $self.0
           call $retain
         end
-        i32.load $heap
-        call_indirect $table0 (param i32) (result i32)
+        call $"impl Steps for Down.step"
         local.get $self.0
         global.get $heap_floor
         i32.ge_u
@@ -191,7 +188,7 @@
     local.get $t0
     i32.const 32
     i32.add
-    i32.const 520 ;; &vtable[rt:dyn_slot]
+    i32.const 520 ;; &vtable[_]
     call $counted
     local.get $t0
     i32.load $heap offset=44

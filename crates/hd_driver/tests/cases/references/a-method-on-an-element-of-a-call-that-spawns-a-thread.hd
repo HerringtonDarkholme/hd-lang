@@ -1,5 +1,5 @@
 # @dump: stdout
-# @build: dev | checked | release | wasmtime dev | wasmtime release
+# @build: dev | checked | release | native dev | native release
 # A method on an element of a call's result, where the call spawns a
 # thread with a closure literal (`fn.crossing.literal`): the receiver's
 # root is checked once, and a trial that resolves the element's index

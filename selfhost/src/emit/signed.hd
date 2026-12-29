@@ -8,9 +8,11 @@
 ## Cost: each trait that a call goes through once, one walk of the traits
 ## above it, and a lookup a call.
 use pkg.emit.layout.Cx
-use pkg.mono.dyn_graph.{DynPaths, dyn_paths}
+use pkg.hash.xxh3.Hash128
+use pkg.mono.dyn_graph.{DynPaths, dyn_paths, trait_family, trait_family_alone}
 use pkg.mono.env.ProgramEnv
 use pkg.mono.file.Linking
+use pkg.mono.keys.{Canons, canons}
 use pkg.mono.rows.{arg_is_open, at_trait_value, drivable, slot_context, slot_methods}
 use pkg.mono.subst.subst
 use pkg.program.build.Build
@@ -42,6 +44,8 @@ impl Row:
 ## What a call of a trait method through a trait value reaches: words of
 ## the method's trait's vtable, which the program's calls lay out.
 pub struct DynCall:
+    ## Canonical RTA trait-family key for the vtable reached by `steps`.
+    pub family: Hash128
     pub slot: u32
     ## The slot an await steps through, and `block_on`'s.
     pub drive: u32?
@@ -91,6 +95,7 @@ pub struct Signed:
     slots: Map[u32, *Slots] = {}
     # The walks from the table of each trait value type.
     walks: Map[u32, DynPaths] = {}
+    canons: Canons = canons()
 
 pub fn signed(build: &Build, env: *dyn ProgramEnv, calls: *Linking, open: bool) -> Signed:
     Signed { build: build.clone(), env, calls, open }
@@ -158,6 +163,12 @@ impl Signed:
     pub fn walk(&mut self, from: u32, trait_: u32, args: u32) -> List[u32]?:
         self.walks(from).path(trait_, args)
 
+    ## Like [`walk`], and also returns the trait arguments of the target table
+    ## and whether the call must use the broad trait-alone RTA family.
+    pub fn walk_args(&mut self, from: u32, trait_: u32, args: u32) -> (List[u32], u32, bool)?:
+        pool := self.build.pool
+        self.walks(from).path_with_args(&*pool, trait_, args)
+
     ## Those to the table that serves key `key`.
     pub fn key_walk(&mut self, from: u32, key: u32) -> List[u32]?:
         if from == key:
@@ -183,6 +194,10 @@ impl Signed:
         match self.build.pool.get(t):
             .TraitValue(_, _, _) => self.walk(t, self.env.sealed().inspectable, EMPTY_LIST)
             _ => .None
+
+    ## Canonical RTA trait-family key for `Inspectable`.
+    pub fn inspectable_family(&mut self) -> Hash128:
+        trait_family_alone(&*self.build.paths, self.env.sealed().inspectable)
 
     ## What call or await `i` of `b` reaches; `.None` when it goes through no
     ## trait value, as a function value's.
@@ -214,8 +229,14 @@ impl Signed:
             .None
         n := env.trait_arity(trait_)
         of := pool.list(&given.slice(0, if n < given.len(): n else: given.len()))
+        let (steps, actual_args, broad) = self.walk_args(value, trait_, of)?
+        family := if broad:
+            trait_family_alone(&*self.build.paths, trait_)
+        else:
+            trait_family(&*pool, &*self.build.paths, &mut self.canons, trait_, actual_args)
         .Some(
             DynCall {
+                family,
                 slot: word(k),
                 drive: if can && says & AWAITED != 0: .Some(slots.drive(k, false)) else: .None,
                 blocking: if can && says & BLOCKING != 0: .Some(slots.drive(k, true)) else: .None,
@@ -224,7 +245,7 @@ impl Signed:
                 owned,
                 transfers: self.transfers(lay, method, args),
                 row,
-                steps: self.walk(value, trait_, of)?,
+                steps,
             }
         )
 

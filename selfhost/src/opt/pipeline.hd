@@ -25,7 +25,7 @@ pub let F_KNOWN_CTOR: u32 = 8
 pub let F_SUMMARIES: u32 = 16
 ## Small read-only `&T` arguments passed by value.
 pub let F_ARG_PROMOTE: u32 = 32
-## The link inlines the count fast paths, which Cranelift does not.
+## The link inlines the count fast paths, which `native` runs faster than calls.
 pub let F_INLINE_COUNTS: u32 = 64
 ## Conditional updates and two-way values as selects.
 pub let F_SELECT: u32 = 128
@@ -33,10 +33,10 @@ pub let F_SELECT: u32 = 128
 ## and shift.
 pub let F_MUL_DIVIDE: u32 = 256
 ## The inliner admits a release reader of local references whose result
-## holds a count where each argument lends a local place. Only Cranelift
-## gains.
+## holds a count where each argument lends a local place. Only `native`
+## has it.
 pub let F_LOCAL_READERS: u32 = 512
-## A float times 2.0 as the value plus itself. Only Cranelift gains.
+## A float times 2.0 as the value plus itself. Only `native` has it.
 pub let F_DOUBLE_ADD: u32 = 2048
 ## The bounds proofs that hold only where overflow wraps.
 pub let F_RELEASE_PROOFS: u32 = 4096
@@ -96,16 +96,16 @@ impl Pipeline:
         self.flags & OPTIMIZED_FLAGS != 0
 
 ## The pipeline of an engine and level: V8 and browsers run the same one.
-pub fn pipeline(wasmtime: bool, optimized: bool) -> Pipeline:
+pub fn pipeline(native: bool, optimized: bool) -> Pipeline:
     if !optimized:
-        return Pipeline { name: "dev", flags: if wasmtime: F_INLINE_COUNTS else: 0 }
-    if !wasmtime:
+        return Pipeline { name: "dev", flags: if native: F_INLINE_COUNTS else: 0 }
+    if !native:
         return Pipeline {
             name: "optimized",
             flags: OPTIMIZED_FLAGS | F_REENTER,
             knobs: Knobs { max_insts: 64, max_depth: 2, cold_spill: .On },
         }
-    # On Wasmtime the epoch check already competes for registers at the back
+    # On `native` the epoch check competes for registers at the back
     # edge, so an aggregate stays in memory if the hot path also carries its
     # fields across a call.
     Pipeline {
@@ -197,12 +197,12 @@ fn closure_spec(
 
 tests:
     it("specializes only in the optimized pipelines"):
-        for wasmtime in [false, true]:
-            assert_equal(pipeline(wasmtime, false).spec_depth(), 0)
-            assert_equal(pipeline(wasmtime, true).spec_depth(), 2)
-            assert_equal(pipeline(wasmtime, true).has(F_LOCAL_READERS), wasmtime)
-            assert_equal(pipeline(wasmtime, false).has(F_INLINE_COUNTS), wasmtime)
-            assert_equal(pipeline(wasmtime, true).has(F_REENTER), !wasmtime)
+        for native in [false, true]:
+            assert_equal(pipeline(native, false).spec_depth(), 0)
+            assert_equal(pipeline(native, true).spec_depth(), 2)
+            assert_equal(pipeline(native, true).has(F_LOCAL_READERS), native)
+            assert_equal(pipeline(native, false).has(F_INLINE_COUNTS), native)
+            assert_equal(pipeline(native, true).has(F_REENTER), !native)
 
     it("plans a callee by the parameters its closures call"):
         b := closures(2)

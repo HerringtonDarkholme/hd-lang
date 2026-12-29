@@ -7,7 +7,7 @@ use pkg.checked.{Package, package}
 use pkg.exits
 use pkg.linear.MAIN
 use pkg.report.{counted, counter, names}
-use pkg.wasmtime
+use pkg.native
 use std.collections.Set
 use std.fs.{FsRead, FsWrite, remove}
 use std.host.Env
@@ -113,7 +113,7 @@ it("looks for as many entries at ten times the modules", timeout=10minutes):
 
 # Its skim and its parse share the tokens (#2625).
 it("lexes a file once in a run"):
-    wasmtime()
+    native()
     lexed := fn!(lines: usize) -> (usize, u64) $ Env + FsRead + FsWrite + Process + TestRunner:
         text := MAIN + "    let a = +1\n" + "    a = a + 3 - 3\n".repeat(lines) + "    println(a)\n"
         console := "\n[capabilities]\nConsole = true\n"

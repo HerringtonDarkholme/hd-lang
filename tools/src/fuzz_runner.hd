@@ -7,7 +7,7 @@ use std.time.{Clock, elapsed, monotonic, s}
 use std.text.StringBuilder
 use pkg.fuzz_generate.{Program, generate}
 
-## Compare deterministic random programs across compiler profiles on Wasmtime.
+## Compare deterministic random programs across compiler profiles on the native engine.
 @derive(Cli)
 pub struct Options:
     ## Compiler under test; relative paths use tools/; prefer absolute paths.
@@ -86,7 +86,9 @@ tests:
         assert_equal(console.output().join(""), ${debug(expected)})
 """
 
-# The engines every profile runs on; outputs and exit status must agree.
+# The engines every profile runs on; outputs and exit status must agree. The
+# published hd 0.0.16, which this may test, calls its own engine `wasmtime`,
+# and a later one takes that name too.
 let ENGINES: List[string] = ["wasmtime", "node"]
 
 # Runs `args` with `--engine` set to each of [`ENGINES`], in order.
@@ -349,7 +351,7 @@ pub fn main() -> void \$ Console:
     if preflight.rejected || preflight.difference:
         return .Err(
             RunError.Setup(
-                "three-profile preflight on Wasmtime and Node failed:\n${preflight.details}",
+                "three-profile preflight on the native engine and Node failed:\n${preflight.details}",
             ),
         )
     started := monotonic()

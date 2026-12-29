@@ -3676,7 +3676,7 @@ pub struct RequestProviders:
     pub clock: *mut dyn Clock
     pub console: *mut dyn Console
 
-## The server capability that [`serve!`] drives. Node and Wasmtime provide it; [`ScriptedServer`] is the fake.
+## The server capability that [`serve!`] drives. The Node and native hosts provide it; [`ScriptedServer`] is the fake.
 pub trait HttpServer:
     ## Starts listening and returns the limits in force.
     fn start!(&mut self) -> Result[ServerLimits, ServerError]
@@ -4101,7 +4101,7 @@ pub struct WireIncoming:
     ## The host binds request-scoped [`WireServer.client`], `clock` and [`WireServer.console`] handles.
     pub scoped: bool = false
 
-## What a host implements so [`serve!`] runs on it. Node and Wasmtime implement it in hd's hosts; hd-server-sdk implements it for Vercel and Cloudflare.
+## What a host implements so [`serve!`] runs on it. hd's Node and native hosts implement it; hd-server-sdk implements it for Vercel and Cloudflare.
 @host
 pub trait WireServer:
     fn start!(&mut self, limits: ServerLimits) -> Result[ServerLimits, ServerError]

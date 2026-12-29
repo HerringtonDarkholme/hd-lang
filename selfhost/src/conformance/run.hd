@@ -51,8 +51,8 @@ pub struct Plan:
     ## What is wrong before one ran.
     pub failures: List[string] = []
     pub notes: List[string] = []
-    ## Whether the run needs Wasmtime.
-    pub wasmtime: bool = false
+    ## Whether the run needs `native`.
+    pub native: bool = false
 
 ## What a run comes to.
 @derive(Debug, Serialize)
@@ -80,7 +80,7 @@ pub fn plan!(part: Part, given: &Given) -> Result[Plan, string] $ Suite:
                 failures: found.failures,
             }
         .Probe(probe) => in_turn([Item.Probe(probe)])
-    plan.wasmtime = settings.engines.wasmtime()
+    plan.native = settings.engines.native()
     .Ok(plan)
 
 fn in_turn(items: List[Item]) -> Plan:
@@ -214,7 +214,7 @@ fn finish_cases!(
     engine := settings.engines.judge()
     traits := settings.traits()
     # A case whose engines disagree fails the comparison (#2610), unless a known
-    # failure lists it: a run that Wasmtime judges alone must not pass a failure
+    # failure lists it: a run that `native` judges alone must not pass a failure
     # on Node.
     let mut listed: Set[string] = Set::new()
     # Only a row for one build may list a crash.
@@ -334,7 +334,7 @@ fn runtime!(
     let differing: usize = 0
     for did in ran:
         for difference in &did.differences:
-            report.notes.push("wasmtime differs: $difference")
+            report.notes.push("native differs: $difference")
             differing += 1
     report.notes.push(
         "conformance ${settings.engines.name()}, ${settings.pipeline()} pipeline: selected suite wall ${seconds:.3}s (including compilation; ${settings.jobs} workers), $differing output/status differences",
@@ -353,7 +353,7 @@ fn runtime!(
         if chosen == 0:
             continue
         report.notes.push(
-            "$tier: $chosen runtime cases; ${tally.text()}; ${all.wasmtime_entries} wasmtime entries, ${all.node_entries} Node entries, ${all.matches} exact entry matches; ${all.wasmtime_fixtures} wasmtime test fixtures (${all.wasmtime_programs} invocations), ${all.node_fixtures} Node test fixtures (${all.node_programs} invocations); ${all.same_outcomes} / ${all.outcomes} test outcome matches (timing excluded); aggregate execution wall Node ${all.node_seconds:.3}s, wasmtime ${all.wasmtime_seconds:.3}s",
+            "$tier: $chosen runtime cases; ${tally.text()}; ${all.native_entries} native entries, ${all.node_entries} Node entries, ${all.matches} exact entry matches; ${all.native_fixtures} native test fixtures (${all.native_programs} invocations), ${all.node_fixtures} Node test fixtures (${all.node_programs} invocations); ${all.same_outcomes} / ${all.outcomes} test outcome matches (timing excluded); aggregate execution wall Node ${all.node_seconds:.3}s, native ${all.native_seconds:.3}s",
         )
 
 # What a run of named cases prints: each that does not pass with its reason, how

@@ -621,7 +621,7 @@
     i64.add
   )
 )
-== @build: wasmtime dev
+== @build: native dev
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (func $size_product (param $a i32) (param $b i32) (result i32 i32) (local $low i64) (local $high i64)
@@ -794,7 +794,7 @@
     local.get $a
   )
 )
-== @build: wasmtime release
+== @build: native release
 (module
   (func $size_product (param $a i32) (param $b i32) (result i32 i32) (local $product i64)
     ;; 15 |     a.widening_mul(b)

@@ -143,11 +143,11 @@ so the Rust crates are its hosts and its driver: `hd_base` is the leaf,
 
 ### 2.2 Rules
 
-1. **Leaf crates off the hot path.** `wasmtime` and Cranelift sit only in
-   `hd_run_wasmtime`; `rayon` only behind `hd_driver`'s `threads` feature.
+1. **Leaf crates off the hot path.** The engine and QBE sit only in
+   `hd_engine`, below `hd_host`; `rayon` only behind `hd_driver`'s `threads` feature.
    File-system access is in `hd_cache`'s `disk` feature, `hd_command`,
-   `hd_project::deps`, `hd_run_wasmtime` and `hd_base::path`'s canonicalizing
-   helpers. A front-half edit never rebuilds `hd_run_wasmtime`.
+   `hd_project::deps`, `hd_host` and `hd_base::path`'s canonicalizing
+   helpers. A front-half edit never rebuilds `hd_host`.
 2. **Generated code is checked in.** The list of diagnostic codes
    (`selfhost/src/syntax/codes.hd`) is generated from the spec's code list
    by `tools/tasks/diagnostic-codes.hd`. `hd_driver`'s `build.rs` generates
@@ -161,6 +161,6 @@ so the Rust crates are its hosts and its driver: `hd_base` is the leaf,
 4. **No `serde` in the compiler.** Blob and entry formats are
    hand-written over `hd_base::wire`. `hd_project`'s manifest types
    derive `serde` just for what the program `hd` says of packages;
-   `serde_json` is used only by tools and runtimes: `hd_command`, `hd_project::deps`, `hd_run` and `hd_run_wasmtime`.
+   `serde_json` is used only by tools and runtimes: `hd_command`, `hd_project::deps`, `hd_run` and `hd_host`.
 5. **The browser build compiles in CI:**
    `cargo build -p hd_base -p hd_web --target wasm32-unknown-unknown`.

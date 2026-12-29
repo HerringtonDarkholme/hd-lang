@@ -1,58 +1,34 @@
 //! Which engine runs a program: V8 through Node (`node::run`, the
-//! developer default), or one in this process, Wasmtime (`hd_run_wasmtime`) or
-//! hd's own, `native` (`hd_run_native`), chosen by `--engine NAME` or else
-//! `HD_ENGINE`. Those in this process run the default profile's `Console`, `ConsoleInput`, `Clock`, `Args`, `Env`, `FsRead`,
+//! developer default), or hd's own in this process (`hd_host`), `native`,
+//! chosen by `--engine NAME` or else `HD_ENGINE`. The one in this process runs the default profile's `Console`, `ConsoleInput`, `Clock`, `Args`, `Env`, `FsRead`,
 //! `FsWrite`, `Process`, `Random`, `Sys`, `Http`, `Net` and their handle traits; a
 //! package host trait selects Node before startup unless `--engine` names
-//! an engine in this process, or every one has a C provider, which selects one. `test_run.rs`
+//! the engine in this process, or every one has a C provider, which selects it. `test_run.rs`
 //! runs the cases of `hd test`.
 //!
-//! The wasmtime engine is the `wasmtime` cargo feature, off by default.
-//! The `dist` feature enables it for the optimized shipped compiler; developer
-//! and test builds with debug assertions keep Node as their default.
-//! `in_process.rs` and `wasmtime.rs` have it; a build without the feature
-//! has `absent.rs` in place of the first, and naming the engine is an error.
-//! The feature `native` adds hd's own engine, on x86-64 Linux, where `build.rs`
-//! sets `native_engine`.
+//! It is the `native` cargo feature, off by default. The `dist` feature
+//! enables it for the optimized shipped compiler; developer and test builds
+//! with debug assertions keep Node as their default. `in_process.rs` and
+//! `stages.rs` have it; a build without the feature has `absent.rs` in place
+//! of the first, and naming the engine is an error.
 
 use std::path::Path;
 
-use hd_driver::{EngineTarget, OptLevel};
+use hd_driver::EngineTarget;
 use hd_run::{HostSetup, Limits, RunEnd};
 
-#[cfg(feature = "wasmtime")]
+#[cfg(feature = "native")]
 pub(crate) mod stages;
 
-/// The engines in this process, each a module of the same items.
-#[cfg(feature = "wasmtime")]
-#[allow(clippy::duplicate_mod, reason = "the same sources over two hosts")]
-#[path = "engine"]
-pub(crate) mod on_wasmtime {
-    use hd_run_wasmtime as host;
-    const NAME: &str = "wasmtime";
-    #[path = "in_process.rs"]
-    mod in_process;
-    pub(crate) use in_process::*;
-}
-#[cfg(not(feature = "wasmtime"))]
-use absent as on_wasmtime;
-#[cfg(native_engine)]
-#[allow(clippy::duplicate_mod, reason = "the same sources over two hosts")]
-#[path = "engine"]
-pub(crate) mod on_native {
-    use hd_run_native as host;
-    const NAME: &str = "native";
-    #[path = "in_process.rs"]
-    mod in_process;
-    pub(crate) use in_process::*;
-}
-#[cfg(not(native_engine))]
-use absent as on_native;
-#[cfg(not(native_engine))]
-mod absent;
+#[cfg(not(feature = "native"))]
+#[path = "engine/absent.rs"]
+pub(crate) mod in_process;
+/// The engine in this process.
+#[cfg(feature = "native")]
+pub(crate) mod in_process;
 
 /// A durable run's engine, as the host holds it
-/// (`hd_run_wasmtime::Wrapped`).
+/// (`hd_host::Wrapped`).
 pub(crate) type DurableEngine = std::sync::Arc<std::sync::Mutex<dyn hd_run::durable::Engine>>;
 
 /// The explicit program limit, which has no default (`cli.limit.none`).
@@ -73,7 +49,6 @@ impl From<ProgramLimits> for Limits {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum EngineKind {
     Node,
-    Wasmtime,
     /// hd's own engine, whose machine code QBE makes.
     Native,
 }
@@ -81,7 +56,7 @@ pub(crate) enum EngineKind {
 impl Default for EngineKind {
     fn default() -> Self {
         if cfg!(all(feature = "dist", not(debug_assertions))) {
-            Self::Wasmtime
+            Self::Native
         } else {
             Self::Node
         }
@@ -90,22 +65,19 @@ impl Default for EngineKind {
 
 impl EngineKind {
     /// The stack a test worker thread needs, when the engine asks for one.
-    pub(crate) fn worker_stack(self, level: OptLevel) -> Option<usize> {
+    pub(crate) fn worker_stack(self) -> Option<usize> {
         match self {
             Self::Node => None,
-            Self::Wasmtime => Some(on_wasmtime::worker_stack(level)),
-            Self::Native => Some(on_native::worker_stack(level)),
+            Self::Native => Some(in_process::worker_stack()),
         }
     }
 
     /// The target a build that this engine runs is tuned for
-    /// (`docs/compiler/optimizer.md` (optimization pipelines) §5). hd's own
-    /// engine takes the modules made for Wasmtime: both compile a whole
-    /// function ahead of time, with the same Wasm features.
+    /// (`docs/compiler/optimizer.md` (optimization pipelines) §5).
     pub(crate) const fn target(self) -> EngineTarget {
         match self {
             Self::Node => EngineTarget::V8,
-            Self::Wasmtime | Self::Native => EngineTarget::Wasmtime,
+            Self::Native => EngineTarget::Native,
         }
     }
 
@@ -113,7 +85,6 @@ impl EngineKind {
     pub(crate) const fn name(self) -> &'static str {
         match self {
             Self::Node => "node",
-            Self::Wasmtime => "wasmtime",
             Self::Native => "native",
         }
     }
@@ -121,13 +92,10 @@ impl EngineKind {
     /// The engines that this build has, its default first.
     fn all() -> Vec<EngineKind> {
         let mut all = vec![Self::Node];
-        if NO_WASMTIME.is_none() {
-            all.push(Self::Wasmtime);
-        }
-        if cfg!(native_engine) {
+        if NO_NATIVE.is_none() {
             all.push(Self::Native);
         }
-        if Self::default() == Self::Wasmtime {
+        if Self::default() == Self::Native {
             all.swap(0, 1);
         }
         all
@@ -139,26 +107,27 @@ impl EngineKind {
         names.join(" ")
     }
 
-    /// The engine `name`, if this build has it.
+    /// The engine `name`, if this build has it. As for `--engine`
+    /// (`named` of `selfhost/src/command/engine.hd`), `wasmtime` is `native`:
+    /// hd 0.0.16 wrote that name of its engine into a durable run.
     pub(crate) fn named(name: &str) -> Option<EngineKind> {
+        let name = if name == "wasmtime" { "native" } else { name };
         Self::all().into_iter().find(|engine| engine.name() == name)
     }
 }
 
 /// Runs a built program to its end on `kind`, with the process's standard
 /// streams, with the Wasm frames of the trap it ended in, innermost first
-/// (empty when it ended any other way). `level` selects wasmtime's engine
-/// options. On Node the program and its configuration are in the directory
+/// (empty when it ended any other way). On Node the program and its configuration are in the directory
 /// `site`, which the run removes.
 ///
 /// An unhandled Ctrl-C ends `hd` by the signal (`cli.cancel.kill`): on
-/// wasmtime at once, the children's groups first (`hd_run::groups`); on
+/// `native` at once, the children's groups first (`hd_run::groups`); on
 /// Node `hd` passes each signal on to the program's process
 /// (`cli.cancel.forward`), which takes it by its own `Signals` wait or
 /// ends by it, and then `hd` ends by it too.
 pub(crate) fn run(
     kind: EngineKind,
-    level: OptLevel,
     image: hd_run::artifact::Image<'_>,
     host: &HostSetup,
     site: Option<crate::node::Scratch>,
@@ -169,12 +138,10 @@ pub(crate) fn run(
     match kind {
         EngineKind::Node => {
             if durable.is_some() {
-                return Err(
-                    "a durable run runs on wasmtime or native; add `--engine wasmtime`".into(),
-                );
+                return Err("a durable run needs the native engine; add `--engine native`".into());
             }
             if sampling.is_some() {
-                return Err("guest profiling requires `--engine wasmtime`".into());
+                return Err("guest profiling requires `--engine native`".into());
             }
             let hd_run::artifact::Image::Wasm(_) = image else {
                 return Err("a .cwasm module does not run on Node; build `--format wasm` for a portable module".into());
@@ -182,25 +149,24 @@ pub(crate) fn run(
             let site = site.ok_or("internal: the program has no directory to run in")?;
             Ok(crate::node::run(site, &host.args))
         }
-        // Both bind the C providers `c` and refuse any other reachable package
+        // It binds the C providers `c` and refuses any other reachable package
         // trait before guest start.
-        EngineKind::Wasmtime => on_wasmtime::run(level, image, host, c, sampling, durable),
-        EngineKind::Native => on_native::run(level, image, host, c, sampling, durable),
+        EngineKind::Native => in_process::run(image, host, c, sampling, durable),
     }
 }
 
 /// What stops the input that a session runs, or takes such a stop back
-/// (`hd_run_wasmtime::Stopper`).
-#[cfg(feature = "wasmtime")]
+/// (`hd_host::Stopper`).
+#[cfg(feature = "native")]
 pub(crate) trait Stop: Send + Sync {
     fn stop(&self);
     fn clear(&self);
 }
 
 /// A session of the REPL on an engine in this process
-/// (`hd_run_wasmtime::WasmtimeSession`). One on Node is the program's own
+/// (`hd_host::NativeSession`). One on Node is the program's own
 /// (`selfhost/src/command/node_session.hd`).
-#[cfg(feature = "wasmtime")]
+#[cfg(feature = "native")]
 pub(crate) trait Session {
     fn stopper(&self) -> std::sync::Arc<dyn Stop>;
 
@@ -209,7 +175,7 @@ pub(crate) trait Session {
         wasm: &[u8],
         sources: &[(u32, &str)],
         live: Option<u32>,
-    ) -> Result<hd_run_wasmtime::Ran, String>;
+    ) -> Result<hd_host::Ran, String>;
 
     fn clear(&mut self) -> Result<(), String>;
 
@@ -221,38 +187,24 @@ pub(crate) trait Session {
 
 /// A session on `kind` over this process's own streams, which the program `hd`
 /// shares; none on Node.
-#[cfg(feature = "wasmtime")]
+#[cfg(feature = "native")]
 pub(crate) fn session(kind: EngineKind) -> Result<Option<Box<dyn Session>>, String> {
     match kind {
         EngineKind::Node => Ok(None),
-        EngineKind::Wasmtime => on_wasmtime::session().map(Some),
-        EngineKind::Native => on_native::session().map(Some),
+        EngineKind::Native => in_process::session().map(Some),
     }
 }
-
-/// The key of a release image, with epoch checks when `epochs`
-/// (`hd_run_wasmtime::EngineConfig::epochs`).
-pub(crate) fn native_key(kind: EngineKind, epochs: bool) -> Result<hd_base::Hash128, String> {
-    match kind {
-        EngineKind::Node => Err(NO_IMAGE.into()),
-        EngineKind::Wasmtime => on_wasmtime::native_key(epochs),
-        EngineKind::Native => on_native::native_key(epochs),
-    }
-}
-
-/// ruled out: `cli.native.engine`, which the program `hd` keeps.
-const NO_IMAGE: &str = "internal: an image for Node";
 
 /// Whether ported stages run in a Node process: this build has no
-/// Wasmtime. Their images are then immutable hash-named copies of their
+/// engine of its own. Their images are then immutable hash-named copies of their
 /// verified Wasm modules in the images folder.
-pub(crate) const STAGES_ON_NODE: bool = NO_WASMTIME.is_some();
+pub(crate) const STAGES_ON_NODE: bool = NO_NATIVE.is_some();
 
-/// Why this build runs nothing on Wasmtime, if so.
-pub(crate) const NO_WASMTIME: Option<&str> = if cfg!(feature = "wasmtime") {
+/// Why this build runs nothing in its own process, if so.
+pub(crate) const NO_NATIVE: Option<&str> = if cfg!(feature = "native") {
     None
 } else {
-    Some("this build of hd has no wasmtime engine; rebuild with `--features wasmtime`")
+    Some("this build of hd has no native engine; rebuild with `--features native`")
 };
 
 /// The runner of the ported stages' programs. On Node each verified module is
@@ -268,7 +220,7 @@ pub(crate) fn stage_runner(
         .iter()
         .map(|&p| Ok((p, crate::selfhost::stage_image(p)?)))
         .collect::<Result<Vec<_>, String>>()?;
-    #[cfg(not(feature = "wasmtime"))]
+    #[cfg(not(feature = "native"))]
     {
         let mut files = Vec::with_capacity(images.len());
         for (program, image) in &images {
@@ -283,44 +235,44 @@ pub(crate) fn stage_runner(
             unusable,
         )))
     }
-    #[cfg(feature = "wasmtime")]
+    #[cfg(feature = "native")]
     Ok(stages::stage_runner(images, unusable))
 }
 
 /// The key of what makes a stage's image from its Wasm.
-#[cfg_attr(not(feature = "wasmtime"), allow(clippy::unnecessary_wraps))]
+#[cfg_attr(not(feature = "native"), allow(clippy::unnecessary_wraps))]
 pub(crate) fn stage_image_key() -> Result<hd_base::Hash128, String> {
-    #[cfg(not(feature = "wasmtime"))]
+    #[cfg(not(feature = "native"))]
     return Ok(hd_base::hash128(b"stage-wasm-v1"));
-    #[cfg(feature = "wasmtime")]
+    #[cfg(feature = "native")]
     stages::stage_key(hd_base::work::on())
 }
 
 /// The image of a stage's module, of key `key`: under `HD_WORK`, one whose
 /// code counts the instructions it runs. cost: one native compile,
 /// or on Node one copy.
-#[cfg_attr(not(feature = "wasmtime"), allow(clippy::unnecessary_wraps))]
+#[cfg_attr(not(feature = "native"), allow(clippy::unnecessary_wraps))]
 pub(crate) fn stage_image(wasm: &[u8], key: hd_base::Hash128) -> Result<Vec<u8>, String> {
-    #[cfg(not(feature = "wasmtime"))]
+    #[cfg(not(feature = "native"))]
     {
         let _ = key;
         Ok(wasm.to_vec())
     }
-    #[cfg(feature = "wasmtime")]
+    #[cfg(feature = "native")]
     stages::precompile_stage(wasm, hd_base::work::on())
-        .and_then(|native| hd_run::artifact::encode(native, wasm, key, stages::host::MAKER))
+        .and_then(|native| hd_run::artifact::encode(native, wasm, key))
 }
 
 /// The image of the program `hd`, of key `key`, which the ordinary runner
 /// maps ([`stage_image`] is a stage's).
-#[cfg(feature = "wasmtime")]
+#[cfg(feature = "native")]
 pub(crate) fn program_image(wasm: &[u8], key: hd_base::Hash128) -> Result<Vec<u8>, String> {
     stages::precompile_stage(wasm, false)
-        .and_then(|native| hd_run::artifact::encode(native, wasm, key, stages::host::MAKER))
+        .and_then(|native| hd_run::artifact::encode(native, wasm, key))
 }
 
 /// The key of the native compiler that makes [`program_image`].
-#[cfg(feature = "wasmtime")]
+#[cfg(feature = "native")]
 pub(crate) fn program_key() -> Result<hd_base::Hash128, String> {
     stages::stage_key(false)
 }
@@ -329,28 +281,13 @@ pub(crate) fn program_key() -> Result<hd_base::Hash128, String> {
 /// module has no key inside: it is written elsewhere and renamed atomically,
 /// so one that is there under its hash-named path is whole.
 pub(crate) fn has_stage_image(path: &Path, key: hd_base::Hash128) -> bool {
-    #[cfg(not(feature = "wasmtime"))]
+    #[cfg(not(feature = "native"))]
     {
         let _ = key;
         path.is_file()
     }
-    #[cfg(feature = "wasmtime")]
+    #[cfg(feature = "native")]
     hd_run::artifact::Native::open(path).is_ok_and(|image| image.key == key)
-}
-
-/// A release image for `kind`, with epoch checks when `epochs`, reusing the
-/// machine code of the last build of `out`.
-pub(crate) fn precompile_reusing(
-    kind: EngineKind,
-    wasm: &[u8],
-    out: &Path,
-    epochs: bool,
-) -> Result<Vec<u8>, String> {
-    match kind {
-        EngineKind::Node => Err(NO_IMAGE.into()),
-        EngineKind::Wasmtime => on_wasmtime::precompile_reusing(wasm, out, epochs),
-        EngineKind::Native => on_native::precompile_reusing(wasm, out, epochs),
-    }
 }
 
 #[cfg(test)]
@@ -360,9 +297,9 @@ mod tests {
 
     #[cfg(all(feature = "dist", not(debug_assertions)))]
     #[test]
-    fn shipped_build_defaults_to_wasmtime() {
-        assert_eq!(EngineKind::default(), EngineKind::Wasmtime);
-        assert!(super::NO_WASMTIME.is_none());
+    fn shipped_build_defaults_to_native() {
+        assert_eq!(EngineKind::default(), EngineKind::Native);
+        assert!(super::NO_NATIVE.is_none());
     }
 
     #[cfg(not(all(feature = "dist", not(debug_assertions))))]

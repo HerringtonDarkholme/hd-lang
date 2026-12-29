@@ -1,5 +1,5 @@
 # @dump: stdout
-# @build: wasmtime release
+# @build: native release
 # The length a comprehension gave a list bounds no index once a truncate
 # shortens it: the read past the new end panics.
 pub fn main() -> void $ Console:

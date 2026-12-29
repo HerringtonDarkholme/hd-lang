@@ -80,7 +80,7 @@
     end
   )
 )
-== @build: wasmtime release
+== @build: native release
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
@@ -116,7 +116,7 @@
     i32.store $heap offset=4
   )
 )
-== @build: wasmtime release checked
+== @build: native release checked
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))

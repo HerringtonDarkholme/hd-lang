@@ -7,7 +7,7 @@ static and owning releases preserved
 exit: 0
 -- stdout
 static and owning releases preserved
-== @build: std wasmtime release
+== @build: std native release
 exit: 0
 -- stdout
 static and owning releases preserved
@@ -15,7 +15,7 @@ static and owning releases preserved
 exit: 0
 -- stdout
 static and owning releases preserved
-== @build: std wasmtime release checked
+== @build: std native release checked
 exit: 0
 -- stdout
 static and owning releases preserved

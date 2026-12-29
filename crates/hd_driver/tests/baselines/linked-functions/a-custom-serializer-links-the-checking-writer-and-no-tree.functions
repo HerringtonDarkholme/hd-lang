@@ -90,8 +90,6 @@ std/collections.list/impl[T] Drop for List[T].drop#0 [std.encoding.json.CheckedF
 std/collections.list/impl[T] Drop for List[T].drop#0 [string]
 std/collections.list/impl[T] Drop for List[T].drop#0 [std.meta.Facts]
 std/collections.list/impl[T] Drop for List[T].drop#0 [List[usize]]
-rt:dyn_slot
-rt:hd:Console/write_sync
 rt:release_ref
 rt:panic#0
 rt:release_known

@@ -30,15 +30,15 @@ enum Lines:
 
 ## `hd` on a terminal (`cli.repl.open.terminal`): a session in the package
 ## around the working directory, or outside any package, until Ctrl-D or
-## `:quit`. Only Wasmtime can stop an input that runs.
+## `:quit`. Only the engine `native` can stop an input that runs.
 pub fn terminal!(
 ) -> u8 $ Clock + Console + ConsoleInput + Env + FsRead + FsWrite + Launcher + Machine + Process + Sys:
     if $.use(Launcher).target().is_none():
         return fail(
-            "the REPL runs on wasmtime, and this build of hd has none; rebuild with `--features wasmtime`",
+            "the REPL runs on the native engine, and this build of hd has none; rebuild with `--features native`",
         )
     color := is_terminal(ConsoleStream.Stdout) && $.use(Env).get("NO_COLOR").is_none()
-    session!(.Wasmtime, .Terminal(color))
+    session!(.Native, .Terminal(color))
 
 ## `hd --repl [--engine NAME] FILE` (`cli.repl.script`). Each line is written
 ## after its prompt, as a terminal shows what a user types, so standard output
@@ -59,9 +59,9 @@ pub fn run!(
                 if named.is_some() || word.starts_with("-"):
                     return usage()
                 named = .Some(word)
-    # The REPL's own engine is Wasmtime (`cli.repl.script.engine`).
+    # The REPL's own engine is `native` (`cli.repl.script.engine`).
     if flags.engine.is_none() && $.use(Env).get("HD_ENGINE").unwrap_or("").is_empty():
-        flags.engine = .Some(.Wasmtime)
+        flags.engine = .Some(.Native)
     engine := match chosen(flags.engine):
         .Ok(choice) => choice.engine
         .Err(why) => return fail(why)

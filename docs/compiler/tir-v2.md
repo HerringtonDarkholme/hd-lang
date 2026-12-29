@@ -911,19 +911,19 @@ left.eq(right)` in `T?`'s `eq`). The copy then lends the caller's place
 itself, as LLVM's inline cost credits a pointer argument whose uses are
 loads and calls that keep nothing (`SROAArgValues`). It may read on through their elements (`self.cells[self.at]`)
 where its result holds no count (and is no open type, which may), or
-in a wasmtime build, at a call whose argument lends a place no counted
+in a `native` build, at a call whose argument lends a place no counted
 pointer leads to: a local reference, or a local's own place. Through a counted pointer the
 copy's element read would make the caller count that pointer as well
 as the result (awfy-cd's `Vector.at` in a closure: +216,912 count
 operations), so that call stays. There a call in a loop may copy such a
 reader of local references up to its site's threshold, as LLVM's
 inline cost model credits a call whose pointer argument is a caller's
-own alloca. This is the wasmtime pipeline's `local_readers` flag, a
+own alloca. This is the `native` pipeline's `local_readers` flag, a
 cost policy as LLVM's inliner asks TargetTransformInfo: V8 inlines
 small Wasm calls itself and ran the larger loops 2 to 5% slower, so a V8
 build keeps the call.
 
-On wasmtime, `local_readers` also covers a function whose inputs
+On `native`, `local_readers` also covers a function whose inputs
 are all shared local references, with at least two inputs. It must
 have no loop in the declaration and no reference in its declared
 result. Calls in suspending functions keep their boundary because a

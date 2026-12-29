@@ -105,8 +105,8 @@ pub enum EngineTarget {
     /// V8, as Node runs it: the default engine's target.
     #[default]
     V8,
-    /// Wasmtime (Cranelift).
-    Wasmtime,
+    /// hd's own engine (`crates/hd_engine`).
+    Native,
     /// A web browser's engine: the playground and the web compiler.
     Browser,
 }

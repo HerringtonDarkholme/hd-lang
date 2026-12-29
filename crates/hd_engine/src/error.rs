@@ -1,5 +1,4 @@
-//! Errors, which name Wasmtime's own trait surface: a message, or any error,
-//! with what it is wrapped in.
+//! Errors: a message, or any error, with what it is wrapped in.
 
 use std::any::Any;
 use std::fmt;

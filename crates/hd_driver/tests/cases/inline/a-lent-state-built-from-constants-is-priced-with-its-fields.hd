@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # Release: `run` builds a `Meter` from constants and lends it once to
 # `feed`. The site gives the copy the slot's constant fields, as LLVM's
 # argument promotion passes a local struct's fields as scalars and IPSCCP

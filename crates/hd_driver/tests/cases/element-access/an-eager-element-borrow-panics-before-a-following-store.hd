@@ -1,5 +1,5 @@
 # @dump: stdout wat
-# @build: dev | checked | release | wasmtime release
+# @build: dev | checked | release | native release
 # expected: the first eager borrow checks the element before the write.
 # An invalid index panics there, preserving the preceding output.
 use std.meta.inline

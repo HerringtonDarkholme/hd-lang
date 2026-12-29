@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # The loop writes only elements of `bodies`, through pointers offset
 # from the room pointer `bodies` holds. A room never holds its own
 # header (`module.rt.ptr.offset.in-room`), so `bodies`' `ptr` and `len`

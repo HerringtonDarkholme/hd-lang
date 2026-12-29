@@ -160,7 +160,7 @@ touch.
 
 When hd code must call a library written in another language, declare
 the interface as a public trait marked `@host`. A *provider* outside hd
-implements it: a JavaScript file on Node, a C library on Wasmtime, or
+implements it: a JavaScript file on Node, a C library on the engine `native`, or
 both. hd code uses it like any capability, and tests swap in a fake.
 The [Host Traits guide](https://github.com/HerringtonDarkholme/hd-lang/blob/main/website/guide/HOST_TRAITS.md)
 walks through a full package.
@@ -266,11 +266,11 @@ const hd_Ticks *hd_ticks_Ticks(void) { return &TABLE; }
 - **A changed trait needs a rebuilt library.** The host checks the
   contract hash and refuses a stale library, naming the trait.
 
-**Which engine runs it.** `hd run` picks Wasmtime when every host trait
+**Which engine runs it.** `hd run` picks `native` when every host trait
 the program needs has a C provider, and Node otherwise. `--engine node`
-or `--engine wasmtime` forces one, and an engine with no provider for the
+or `--engine native` forces one, and an engine with no provider for the
 trait refuses to start: it never falls back. To embed the module in your
-own Rust program instead, `hd build --engine wasmtime` also writes
+own Rust program instead, `hd build --engine native` also writes
 `NAME.host.rs`, one Rust trait per host trait, for the program to
 implement and register.
 

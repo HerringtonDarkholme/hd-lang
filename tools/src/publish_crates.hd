@@ -55,6 +55,15 @@ let STAGED: List[(string, List[string])] = [
     ("hd_stages_code", ["opt", "code"]),
 ]
 
+# What `crates/hd_engine/build.rs` compiles of `vendor/qbe`, and the licenses
+# that its copies need.
+fn is_built_of_qbe(file: string) -> bool:
+    let .Some(name) = file.strip_prefix("vendor/qbe/") else:
+        return false
+    part := name.split_once("/").map_or("", fn(found): found._0)
+    source := name.ends_with(".c") || name.ends_with(".h")
+    name.starts_with("LICENSE") || source && ["", "amd64", "arm64", "rv64"].contains(&part)
+
 # The lines of `listed`, the text of selfhost/STAGES, whose stages `STAGED`
 # names, each with that crate and the file made for it.
 #
@@ -86,27 +95,6 @@ fn too_large(name: string, size: u64) -> string?:
         .Some("the package of $name has $size bytes, and crates.io takes $LARGEST")
     else:
         .None
-
-# `manifest` without its `[patch.crates-io]` table. crates.io ignores a
-# published manifest's `[patch]`, so the staged workspace drops it too:
-# the packages build against the dependencies their users get. One pass
-# over the lines.
-pub fn without_registry_patches(manifest: string) -> string:
-    let mut kept: List[string] = []
-    let mut patched = false
-    for line in manifest.split("\n"):
-        header := line.trim()
-        if header.starts_with("["):
-            patched = header == "[patch.crates-io]"
-        if !patched:
-            kept.push(line)
-    kept.join("\n")
-
-# `manifest` without hd's own engine, which two crates have as an optional
-# dependency and a feature, each in one line. That crate is not published, as
-# it needs a C compiler to build.
-pub fn without_native(manifest: string) -> string:
-    [for line in manifest.split("\n") if !line.contains("hd_run_native") => line].join("\n")
 
 # Iterative postorder DFS with adjacency computed once: O(crates + edges).
 pub fn order(packages: List[Crate]) -> Result[List[Crate], ToolError]:
@@ -357,15 +345,6 @@ pub fn run!(
         files!(root, ["Cargo.toml", "Cargo.lock", "README.md", "rust-toolchain.toml", "crates"])?,
         stage,
     )?
-    write_text!(
-        manifest,
-        without_registry_patches(read_text!(manifest).map_err(fn(error): ToolError.Host("$error"))?)
-    )
-        .map_err(fn(error): ToolError.Host("$error"))?
-    for name in ["hd_command", "hd_stages_wasmtime"]:
-        own := stage.join("crates/$name/Cargo.toml")
-        text := read_text!(own).map_err(fn(error): ToolError.Host("$error"))?
-        write_text!(own, without_native(text)).map_err(fn(error): ToolError.Host("$error"))?
     std_files := files!(root, ["lib/std"])?
     if !std_files.any(fn(file): file.ends_with(".hd")):
         return .Err(.Host("lib/std holds no .hd files"))
@@ -374,6 +353,12 @@ pub fn run!(
     # directly into hd_driver (so hd_stages never embeds or watches them).
     _ := command!(root, ["bash", "scripts/build-stages.sh"], seconds=1800)?
     copy!(root.join("target/stages/std.files"), stage.join("crates/hd_driver/std.files"))
+        .map_err(fn(error): ToolError.Host("$error"))?
+    # The engine's package holds QBE and the stage that makes QBE's input.
+    engine := stage.join("crates/hd_engine")
+    qbe := [for file in files!(root, ["vendor/qbe"])? if is_built_of_qbe(file) => file]
+    copy_files!(root, qbe, engine.join("qbe"), "vendor/qbe/")?
+    copy!(root.join("target/stages/qbe.files"), engine.join("qbe.files"))
         .map_err(fn(error): ToolError.Host("$error"))?
     listed := read_text!(root.join("selfhost/STAGES")).map_err(fn(error): ToolError.Host("$error"))?
     held := staged(listed)?
@@ -620,6 +605,12 @@ tests:
         assert_equal(got.last(), .Some(("code: src of lib", "hd_stages_code", "code.files")))
         assert(staged("front: src\n").is_err())
 
+    it("the engine's package has what its build reads of QBE, and QBE's licenses"):
+        for file in ["LICENSE-pion", "all.h", "words.c", "amd64/isel.c", "rv64/all.h"]:
+            assert(is_built_of_qbe("vendor/qbe/$file"), file)
+        for file in ["vendor/qbe/test/abi8.c", "vendor/qbe/tools/log2.c", "vendor/qbe/doc/il.txt"]:
+            assert(!is_built_of_qbe(file), file)
+
     it("a package that crates.io refuses is an error before any upload"):
         assert_equal(too_large("a", LARGEST), .None)
         assert(too_large("a", LARGEST + 1).is_some())
@@ -637,14 +628,3 @@ tests:
         )
         ran.timed_out = false
         assert_equal(failure("build", &ran, 120), "build failed: building page.wasm\n")
-
-    it("the staged manifest drops only its crates.io patches"):
-        manifest := "[workspace]\nresolver = \"2\"\n\n[patch.crates-io]\ncranelift-codegen = { path = \"vendor\" }\n\n[profile.web]\nlto = true\n"
-        assert_equal(
-            without_registry_patches(manifest),
-            "[workspace]\nresolver = \"2\"\n\n[profile.web]\nlto = true\n",
-        )
-
-    it("the staged hd_command lacks hd's own engine"):
-        manifest := "[features]\nnative = [\"wasmtime\", \"dep:hd_run_native\"]\ndist = []\n\n[target.x.dependencies]\nhd_run_native = { path = \"../hd_run_native\" }\n"
-        assert_equal(without_native(manifest), "[features]\ndist = []\n\n[target.x.dependencies]\n")

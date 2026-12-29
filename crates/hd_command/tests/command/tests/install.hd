@@ -1,5 +1,5 @@
 ## Installed commands use this exact compiler through a fresh shell and `PATH`.
-use pkg.{Place, exits, has_wasmtime, place, program, tested, wasmtime}
+use pkg.{Place, exits, has_native, native, place, program, tested}
 use std.encoding.json.{Json, Number, encode, parse}
 use std.fs.{FsRead, FsWrite, copy, read_bytes, remove_dir_all, remove_file, symlink, write_bytes}
 use std.host.{Env, Sys, env}
@@ -144,8 +144,8 @@ it("runs from a fresh shell without its checkout"):
     remove_dir_all!(Path(c.path("app"))).unwrap()
     after := c.invoke!(args.clone(), input)
     assert_equal((after.status, after.stdout, after.stderr), (7, said, ""))
-    if has_wasmtime():
-        native := c.invoke!(args, input, engine="wasmtime")
+    if has_native():
+        native := c.invoke!(args, input, engine="native")
         assert_equal((native.status, native.stdout, native.stderr), (7, said, ""))
     payload := c.payload!(NAME)
     exits(&c.hd!(["uninstall", NAME]), 0)
@@ -261,21 +261,21 @@ it("keeps a module that another command needs, and owns its launchers"):
     assert(!list.stdout.contains("side-tool"), list.stdout)
 
 it("installs an image, which needs no checkout"):
-    wasmtime()
+    native()
     c := case!()
-    exits(&c.install!(["--engine", "wasmtime"]), 0)
+    exits(&c.install!(["--engine", "native"]), 0)
     assert_equal(c.record!(NAME).get("format"), .Some(Json.Text("cwasm")))
     assert(c.at.has!("${c.payload!(NAME)}/$NAME.cwasm"), "no image")
     remove_dir_all!(Path(c.path("app"))).unwrap()
-    ran := c.invoke!(["native"], "input\n", engine="wasmtime")
+    ran := c.invoke!(["native"], "input\n", engine="native")
     said := expected(&["native"], "input\n")
     assert_equal((ran.status, ran.stdout, ran.stderr), (7, said, ""))
 
-it("installs portable Wasm for Wasmtime when asked"):
-    wasmtime()
+it("installs portable Wasm for `native` when asked"):
+    native()
     c := case!()
-    exits(&c.install!(["--engine=wasmtime", "--format=wasm"]), 0)
+    exits(&c.install!(["--engine=native", "--format=wasm"]), 0)
     assert_equal(c.record!(NAME).get("format"), .Some(Json.Text("wasm")))
     assert(c.at.has!("${c.payload!(NAME)}/$NAME.wasm"), "no module")
-    ran := c.invoke!([], "portable\n", engine="wasmtime")
+    ran := c.invoke!([], "portable\n", engine="native")
     assert_equal((ran.status, ran.stdout), (7, expected(&[], "portable\n")), ran.stderr)

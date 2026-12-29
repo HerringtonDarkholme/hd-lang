@@ -7,7 +7,7 @@ use std.testing.{assert, assert_equal}
 fn command(name: string) -> *mut Command $ Sys:
     executable := current_exe().expect("native hd path")
     Command::new(string(executable))
-        .args(["run", name, "--engine", "wasmtime", "--time-limit", "5s"])
+        .args(["run", name, "--engine", "native", "--time-limit", "5s"])
 
 fn started!(command: *mut Command) -> Child $ Process:
     match command.spawn!():

@@ -5,7 +5,7 @@
 use pkg.host_abi.agrees.agrees
 use pkg.host_abi.model_json.model_json
 use pkg.host_abi.reach.Reach
-use pkg.host_abi.rust_wire.{wasmtime_methods, wire_types}
+use pkg.host_abi.rust_wire.{native_methods, wire_types}
 use pkg.host_abi.std_decls.Std
 use pkg.host_abi.table.TABLE
 use pkg.host_abi.texts.{check_categories, messages}
@@ -38,6 +38,6 @@ pub fn generated(sources: &List[(string, string)]) -> Result[List[(string, strin
             ("host/gen/messages.ts", ts),
             ("crates/hd_host_abi/src/messages.rs", rust),
             ("crates/hd_host_abi/src/wire/types.rs", wire_types(&reach)?),
-            ("crates/hd_run_wasmtime/src/abi.rs", wasmtime_methods(&TABLE)),
+            ("crates/hd_host/src/abi.rs", native_methods(&TABLE)),
         ],
     )

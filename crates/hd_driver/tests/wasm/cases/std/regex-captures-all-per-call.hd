@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release std
+# @build: native release std
 # @helper: std/regex/impl Regex.captures_all
 # Constructing the lazy cursor retains its regex and haystack but does not
 # scan, check out a VM, or construct capture results. The consuming count

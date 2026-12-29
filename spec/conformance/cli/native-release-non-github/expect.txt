@@ -1,7 +1,7 @@
 run: hd fetch
 exit: 0
 file: hd.sum
-run: hd run --engine wasmtime --format json
+run: hd run --engine native --format json
 exit: 101
 stdout-json: []
 stderr-json: [{"kind":"diagnostic","code":"native-provider-missing","message":null},{"kind":"summary","errors":1,"status":101}]

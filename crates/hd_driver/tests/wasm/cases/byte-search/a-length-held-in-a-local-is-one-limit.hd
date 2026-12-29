@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # `size := text.len()` before a loop is the length `text[end]` checks
 # against (#3042): the loop's `end < size` decides that check, though the
 # loop stores `end`, since only its initializer writes `size` and nothing

@@ -391,7 +391,7 @@ export const WireIncoming = data({
 });
 export const Write = handle;
 
-// Each host method by import module and name (crates/hd_run_wasmtime/DESIGN.md
+// Each host method by import module and name (crates/hd_host/DESIGN.md
 // §17.2): `wait` is "never" for one import or "may" for `.start` and
 // `.finish`; `resource` names the argument a grant checks; a scalar
 // parameter or result is its Wasm type, any other a codec over the

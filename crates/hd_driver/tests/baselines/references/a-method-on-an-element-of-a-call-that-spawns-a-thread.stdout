@@ -17,13 +17,13 @@ exit: 0
 index 2 method 3 nested 4
 trait index 6
 closure 5
-== @build: wasmtime dev
+== @build: native dev
 exit: 0
 -- stdout
 index 2 method 3 nested 4
 trait index 6
 closure 5
-== @build: wasmtime release
+== @build: native release
 exit: 0
 -- stdout
 index 2 method 3 nested 4

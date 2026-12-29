@@ -39,19 +39,19 @@ use std.text.StringBuilder
 pub struct Counts:
     ## The cases whose entry each engine ran.
     pub node_entries: usize = 0
-    pub wasmtime_entries: usize = 0
+    pub native_entries: usize = 0
     ## The cases whose test programs each engine ran, and how many it ran.
     pub node_fixtures: usize = 0
-    pub wasmtime_fixtures: usize = 0
+    pub native_fixtures: usize = 0
     pub node_programs: usize = 0
-    pub wasmtime_programs: usize = 0
+    pub native_programs: usize = 0
     ## The entries that did the same on both.
     pub matches: usize = 0
     ## The test outcomes that both engines have, and those that are the same.
     pub outcomes: usize = 0
     pub same_outcomes: usize = 0
     pub node_seconds: f64 = 0.0
-    pub wasmtime_seconds: f64 = 0.0
+    pub native_seconds: f64 = 0.0
 
 # The host traits that the manifest of a package of `files` declares.
 fn declared(files: &Files) -> HostDeclarations?:
@@ -62,18 +62,18 @@ fn declared(files: &Files) -> HostDeclarations?:
 impl Counts:
     pub fn add(&mut self, more: &Counts) -> void:
         self.node_entries += more.node_entries
-        self.wasmtime_entries += more.wasmtime_entries
+        self.native_entries += more.native_entries
         self.node_fixtures += more.node_fixtures
-        self.wasmtime_fixtures += more.wasmtime_fixtures
+        self.native_fixtures += more.native_fixtures
         self.node_programs += more.node_programs
-        self.wasmtime_programs += more.wasmtime_programs
+        self.native_programs += more.native_programs
         self.matches += more.matches
         self.outcomes += more.outcomes
         self.same_outcomes += more.same_outcomes
         self.node_seconds += more.node_seconds
-        self.wasmtime_seconds += more.wasmtime_seconds
+        self.native_seconds += more.native_seconds
 
-## A module that a case ran: `v8` or `wasmtime`, what it was run as, which is a
+## A module that a case ran: `v8` or `native`, what it was run as, which is a
 ## runtime profile (`-` for none), `tests`, `docN` or `scenario`, and its hash.
 @derive(Eq, Debug, Serialize, Deserialize)
 pub struct Digest:
@@ -215,7 +215,7 @@ impl Judge:
 
     # The target of the engine that judges.
     fn judged(&self) -> string:
-        if self.settings.engines.wasmtime(): "wasmtime" else: "v8"
+        if self.settings.engines.native(): "native" else: "v8"
 
     # A build whose module the engines run: for the one that judges, and in a
     # comparison one more for Node.
@@ -328,7 +328,7 @@ impl Judge:
         .Ok(runnable)
 
     # Runs `work` on each engine of the run, and gives what Node and what
-    # Wasmtime did.
+    # `native` did.
     fn both!(
         &mut self,
         runnable: &Runnable,
@@ -342,14 +342,14 @@ impl Judge:
         let node: Done? = .None
         if engines.node():
             let .Some(module) = &runnable.node else:
-                return .Err(crash("the V8 build made no module where the Wasmtime build did"))
+                return .Err(crash("the V8 build made no module where the native build did"))
             self.note("v8", name, &module)
             node = .Some(self.on!("node", module.number, profile, work.clone())?)
-        let wasmtime: Done? = .None
-        if engines.wasmtime():
-            self.note("wasmtime", name, &judged)
-            wasmtime = .Some(self.on!("wasmtime", judged.number, profile, work)?)
-        .Ok((node, wasmtime))
+        let native: Done? = .None
+        if engines.native():
+            self.note("native", name, &judged)
+            native = .Some(self.on!("native", judged.number, profile, work)?)
+        .Ok((node, native))
 
     fn on!(
         &mut self,
@@ -361,7 +361,7 @@ impl Judge:
         programs := match &work:
             .Tests(_) => 1
             .Entry(_) => 0
-        run := Run { module, engine, optimized: self.settings.optimized, profile, work }
+        run := Run { module, engine, profile, work }
         done := $.use(Suite).run!(run).map_err(crash)?
         counts := &mut self.ran.counts
         if engine == "node":
@@ -369,9 +369,9 @@ impl Judge:
             counts.node_programs += programs
             counts.node_seconds += done.seconds
         else:
-            counts.wasmtime_entries = max(counts.wasmtime_entries, 1 - programs)
-            counts.wasmtime_programs += programs
-            counts.wasmtime_seconds += done.seconds
+            counts.native_entries = max(counts.native_entries, 1 - programs)
+            counts.native_programs += programs
+            counts.native_seconds += done.seconds
         .Ok(done)
 
     # Keeps the hash of a module that is run as `run`, when the run compares
@@ -398,16 +398,16 @@ impl Judge:
         ran: (Done?, Done?),
     ) -> Result[void, string]:
         let done = match &ran:
-            (.Some(node), .Some(wasmtime)) =>
-                if node.status == wasmtime.status && node.digest == wasmtime.digest:
+            (.Some(node), .Some(native)) =>
+                if node.status == native.status && node.digest == native.digest:
                     self.ran.counts.matches += 1
                 else:
                     self.ran.differences.push(
-                        "${self.label}\n  node     ${shown(&node)}\n  wasmtime ${shown(&wasmtime)}",
+                        "${self.label}\n  node   ${shown(&node)}\n  native ${shown(&native)}",
                     )
-                wasmtime
+                native
             (.Some(node), .None) => node
-            (.None, .Some(wasmtime)) => wasmtime
+            (.None, .Some(native)) => native
             _ => return unsupported("Engine")
         self.judge_run(f, expectation, &done)
 
@@ -527,16 +527,16 @@ impl Judge:
         # Every case is ignored, so there is no program.
         if runs.is_empty():
             return .Ok(())
-        let (node, wasmtime) = self.both!(runnable, program, profile, .Tests(runs))?
+        let (node, native) = self.both!(runnable, program, profile, .Tests(runs))?
         match &node:
             .Some(done) if done.status != 0 => self.exited(done.stderr)
             _ => pass
         let lines = ""
-        match (&node, &wasmtime):
-            (.Some(node), .Some(wasmtime)) =>
-                self.compare(node.stdout, wasmtime.stdout)?
-                lines = wasmtime.stdout
-            (_, .Some(wasmtime)) => lines = wasmtime.stdout
+        match (&node, &native):
+            (.Some(node), .Some(native)) =>
+                self.compare(node.stdout, native.stdout)?
+                lines = native.stdout
+            (_, .Some(native)) => lines = native.stdout
             (.Some(node), _) => lines = node.stdout
             _ => pass
         # A line for each case, or for each row of an `it_each`. A table with
@@ -566,10 +566,10 @@ impl Judge:
         .Ok(())
 
     # Compares the outcomes of the same cases on both engines.
-    fn compare(&mut self, node: string, wasmtime: string) -> Result[void, string]:
-        ours := match outcomes(wasmtime):
+    fn compare(&mut self, node: string, native: string) -> Result[void, string]:
+        ours := match outcomes(native):
             .Ok(ours) => ours
-            .Err(why) => return .Err(crash("Wasmtime test protocol: $why"))
+            .Err(why) => return .Err(crash("native test protocol: $why"))
         theirs := match outcomes(node):
             .Ok(theirs) => theirs
             .Err(why) => return .Err(crash("Node test protocol: $why"))
@@ -579,7 +579,7 @@ impl Judge:
         self.ran.counts.same_outcomes += same
         if same != all:
             self.ran.differences.push(
-                "${self.label} test outcomes (timing excluded)\n  node     ${node.trim_end()}\n  wasmtime ${wasmtime.trim_end()}",
+                "${self.label} test outcomes (timing excluded)\n  node   ${node.trim_end()}\n  native ${native.trim_end()}",
             )
         .Ok(())
 
@@ -609,7 +609,7 @@ impl Judge:
     pub fn done!(&self, verdict: Result[void, string]) -> Ran $ Suite:
         let mut ran = self.ran.clone()
         ran.counts.node_fixtures = if ran.counts.node_programs > 0: 1 else: 0
-        ran.counts.wasmtime_fixtures = if ran.counts.wasmtime_programs > 0: 1 else: 0
+        ran.counts.native_fixtures = if ran.counts.native_programs > 0: 1 else: 0
         ran.seconds = $.use(Suite).clock!()
         match verdict:
             .Ok(_) => pass

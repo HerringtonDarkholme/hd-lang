@@ -94,7 +94,7 @@
     i32.const 0
   )
 )
-== @build: wasmtime release
+== @build: native release
 (module
   (import "fixture" "opaque" (func $opaque (param i32 i32) (result i32)))
   (func $mixed_constant (param $a i32) (param $b i32) (param $choose i32) (result i32)

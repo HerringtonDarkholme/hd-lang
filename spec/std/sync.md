@@ -224,7 +224,7 @@ fn send!(frame: u32) -> u32 $ Clock:
 >
 > An uncontended `lock!` adds one compare-exchange on entry and one on exit, without allocating.
 > Each waiter needs one 16-byte node and one wait on its word.
-> Node uses `Atomics.waitAsync` and Wasmtime uses a waiter thread ([`module.rt.thread.running`](../lang/10-modules.md#r-module.rt.thread.running)).
+> Node uses `Atomics.waitAsync` and the native host uses a waiter thread ([`module.rt.thread.running`](../lang/10-modules.md#r-module.rt.thread.running)).
 > A program with no thread uses a wait cell. Each hand-off wakes one waiter.
 
 ## OnceLock

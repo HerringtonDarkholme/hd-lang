@@ -3,7 +3,7 @@
 ## returns an error (`module.testing.err-runner-source-report`), `--filter`, a
 ## warm second run, and the same output on one thread and on several
 ## (`cli.jobs.result`).
-use pkg.{Place, checkout, exits, has_wasmtime, manifest, place, std_lines, unix, wasmtime}
+use pkg.{Place, checkout, exits, has_native, manifest, native, place, std_lines, unix}
 use pkg.cached.{Kept, linked}
 use pkg.checked.own_name
 use pkg.report.names
@@ -157,7 +157,7 @@ fn split_suite() -> List[(string, string)]:
 # (`docs/compiler/engines-and-test-runner.md` §19.1) reports as one program
 # does: its cases in content order, each failure with its frames and `repro:`
 # line, the same on each engine. Only Node, whose instances cost work per
-# defined function, runs the chunks: wasmtime links and compiles one program.
+# defined function, runs the chunks: `native` links and compiles one program.
 fn split!(engine: string) -> void $ Env + FsRead + FsWrite + Process + TestRunner:
     at := place!("split", split_suite())
     name := own_name(&at)
@@ -175,7 +175,7 @@ fn split!(engine: string) -> void $ Env + FsRead + FsWrite + Process + TestRunne
         ran.stderr,
     )
     exits(&ran, 1)
-    if has_wasmtime():
+    if has_native():
         links := fn!():
             names!(trace).filter(fn(name): name == "link: program").len()
         first := links!()
@@ -195,6 +195,6 @@ fn split!(engine: string) -> void $ Env + FsRead + FsWrite + Process + TestRunne
 it("reports a suite split into chunks as one program on Node"):
     split!("node")
 
-it("reports the same suite as one program on Wasmtime"):
-    wasmtime()
-    split!("wasmtime")
+it("reports the same suite as one program on `native`"):
+    native()
+    split!("native")

@@ -8,8 +8,9 @@
 ## Cost: a fixed number of walks of the program, each linear in it.
 use std.collections.Set
 
-use pkg.emit.code.{I32, I64}
+use pkg.emit.code.{HEAP, I32, I64}
 use pkg.emit.op
+use pkg.emit.op.mem
 use pkg.emit.rt.object.drop_mask
 use pkg.emit.rt.program.{CYCLIC, MASKED, Masks}
 use pkg.emit.sym.{Helper, Sym, with_parts}
@@ -17,7 +18,7 @@ use pkg.emit.unit.{Ins, Site}
 use pkg.hash.xxh3.Hash128
 use pkg.link.linker.{Linker, key_of}
 use pkg.link.wide.{lowered, wide}
-use pkg.wasm_opt.ins.{arg, code_at, i32c}
+use pkg.wasm_opt.ins.{NONE, arg, code_at, i32c, ins}
 use pkg.wasm_opt.stored.{Edits, flags}
 
 ## How many recursive release glues the drain calls directly.
@@ -264,12 +265,88 @@ pub fn settle(l: &mut Linker, cold: &Set[Hash128]) -> void:
 fn through_table(id: u32, sig: u32) -> List[Ins]:
     [.TableSlot(id), .CallIndirect(sig, Site { at: .None, tail: false })]
 
+## Lowers every symbolic `DynDispatch` helper using closed-world RTA
+## single-target devirtualization (LLVM `WholeProgramDevirt` / Swift
+## existential devirtualization): a `(family, slot)` with a single target
+## helper across all vtables in the program becomes `[drop, call target]`,
+## and its now-unread vtable slot is cleared to `NONE`; any polymorphic or
+## open-world dispatch expands to its vtable walk + `i32.load` + `call_indirect`.
+##
+## Cost: one scan of the module's symbols and vtables, plus one `Edits` pass
+## over the functions.
+pub fn settle_dyn(
+    l: &mut Linker,
+    devirt: &List[(Hash128, u32, Sym)],
+    table_families: &List[List[Hash128]],
+    open: bool,
+) -> void:
+    let mut index: Map[(Hash128, u32), usize] = {}
+    if !open && l.p.optimized:
+        for at in 0..devirt.len():
+            index[(devirt[at]._0, devirt[at]._1)] = at
+    let mut ways: Map[u32, List[Ins]] = {}
+    let mut indirect_reads: Set[(Hash128, u32)] = Set::new()
+    n := l.m.names.len()
+    for id in 0..n:
+        let .Helper(.Shaped(of)) = l.m.names[id].clone() else:
+            continue
+        let .DynDispatch(family, slot, steps, params, results) = &*of else:
+            continue
+        if !open && l.p.optimized:
+            match index.get(&(family, slot)).copied():
+                .Some(at) =>
+                    target_id := l.name(&devirt[at]._2)
+                    ways[u32(id)] = [
+                        ins(op.DROP),
+                        .Call(target_id, Site { at: .None, tail: false }),
+                    ]
+                    continue
+                .None => pass
+        _ := indirect_reads.insert((family, slot))
+        let mut code: List[Ins] = []
+        for off in steps:
+            code.push(.Op(mem(op.I32_LOAD, u64(*off), 2, HEAP)))
+            if l.p.memory64:
+                code.push(ins(op.I64_EXTEND_I32_U))
+        code.push(.Op(mem(op.I32_LOAD, 4 * u64(slot), 2, HEAP)))
+        sig := l.signature(&(params.clone(), results.clone()))
+        code.push(.CallIndirect(sig, Site { at: .None, tail: false }))
+        ways[u32(id)] = code
+    changed := !ways.is_empty()
+    if changed:
+        change(l, Edits { ways })
+    if !open && l.p.optimized && !index.is_empty():
+        for k in 0..table_families.len():
+            if k >= l.m.vtables.len():
+                break
+            families := &table_families[k]
+            if families.is_empty():
+                continue
+            for s in 0..l.m.vtables[k].slots.len():
+                w := u32(s)
+                if (
+                    families.any(fn(fam): index.contains_key(&(*fam, w)))
+                    && families.all(fn(fam): !indirect_reads.contains(&(*fam, w)))
+                ):
+                    l.m.vtables[k].slots[s] = NONE
+            drive_base := u32(l.m.vtables[k].slots.len() + l.m.vtables[k].parents.len())
+            for d in 0..l.m.vtables[k].drives.len():
+                w := drive_base + u32(d)
+                if (
+                    families.any(fn(fam): index.contains_key(&(*fam, w)))
+                    && families.all(fn(fam): !indirect_reads.contains(&(*fam, w)))
+                ):
+                    l.m.vtables[k].drives[d] = NONE
+    if changed || (!open && l.p.optimized && !index.is_empty()):
+        l.reach()
+
 tests:
     use pkg.emit.layout.Leaf
     use pkg.emit.rt.probe.key
     use pkg.link.probe.{body, empty, made}
     use pkg.link.wide.WIDTH
     use pkg.wasm_opt.case.case
+    use pkg.wasm_opt.constant.VTable
     use pkg.wasm_opt.object
     use pkg.emit.tables.TOOLCHAIN
     use std.testing.{assert, assert_equal}
@@ -345,3 +422,59 @@ tests:
             .CallIndirect(sig, _) => l.m.signatures[sig]._0.len()
             _ => 0]
         assert_equal(given, [WIDTH + 1, 1])
+
+    it("single-target DynDispatch becomes a direct call and clears the vtable slot"):
+        let mut l = made(&[(0, 0, ""), (1, 0, "get 0; Drop"), (1, 0, "get 0; Drop")])
+        l.p.optimized = true
+        fam_one := key(100)
+        fam_two := key(200)
+        d1 := l.name(&.Helper(with_parts(.DynDispatch(fam_one, 0, [4], [I32], []))))
+        d2 := l.name(&.Helper(with_parts(.DynDispatch(fam_two, 0, [8], [I32], []))))
+        l.define(0, case(0, 0, "i32 1; i32 2; call $d1; i32 3; i32 4; call $d2"), TOOLCHAIN)
+        l.m.vtables = [VTable { slots: [1] }, VTable { slots: [2] }]
+        devirt := [(fam_one, 0u32, Sym.Inst(key(1)))]
+        families := [[fam_one], [fam_two]]
+        settle_dyn(&mut l, &devirt, &families, false)
+        assert_equal(
+            body(&l, 0),
+            "i32 1; i32 2; Drop; call 1; i32 3; i32 4; I32Load 8 2 0; I32Load 0 2 0; call_indirect 0",
+        )
+        assert_equal(&l.m.vtables[0].slots, &[NONE])
+        assert_equal(&l.m.vtables[1].slots, &[2])
+        assert(l.func(d1).is_none() && l.func(d2).is_none())
+
+    it("open-world builds keep DynDispatch indirect even with one target"):
+        let mut l = made(&[(0, 0, ""), (1, 0, "get 0; Drop")])
+        l.p.optimized = true
+        fam := key(100)
+        d := l.name(&.Helper(with_parts(.DynDispatch(fam, 0, [], [I32], []))))
+        l.define(0, case(0, 0, "i32 1; i32 2; call $d"), TOOLCHAIN)
+        l.m.vtables = [VTable { slots: [1] }]
+        devirt := [(fam, 0u32, Sym.Inst(key(1)))]
+        settle_dyn(&mut l, &devirt, &[[fam]], true)
+        assert_equal(body(&l, 0), "i32 1; i32 2; I32Load 0 2 0; call_indirect 0")
+        assert_equal(&l.m.vtables[0].slots, &[1])
+
+    it("a vtable slot stays populated while any indirect DynDispatch can still read it"):
+        let mut l = made(&[(0, 0, ""), (1, 0, "get 0; Drop"), (1, 0, "get 0; Drop")])
+        l.p.optimized = true
+        fam_a := key(101)
+        fam_b := key(102)
+        fam_broad := key(100)
+        d_direct := l.name(&.Helper(with_parts(.DynDispatch(fam_a, 0, [], [I32], []))))
+        d_broad := l.name(&.Helper(with_parts(.DynDispatch(fam_broad, 0, [4], [I32], []))))
+        l.define(
+            0,
+            case(0, 0, "i32 1; i32 2; call $d_direct; i32 3; i32 4; call $d_broad"),
+            TOOLCHAIN,
+        )
+        l.m.vtables = [VTable { slots: [1] }, VTable { slots: [2] }]
+        devirt := [(fam_a, 0u32, Sym.Inst(key(1))), (fam_b, 0u32, Sym.Inst(key(2)))]
+        families := [[fam_broad, fam_a], [fam_broad, fam_b]]
+        settle_dyn(&mut l, &devirt, &families, false)
+        assert_equal(
+            body(&l, 0),
+            "i32 1; i32 2; Drop; call 1; i32 3; i32 4; I32Load 4 2 0; I32Load 0 2 0; call_indirect 0",
+        )
+        assert_equal(&l.m.vtables[0].slots, &[1])
+        assert_equal(&l.m.vtables[1].slots, &[2])

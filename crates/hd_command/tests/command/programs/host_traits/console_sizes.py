@@ -30,7 +30,7 @@ try:
         assert ready, "no console size report"
         return child.stderr.readline()
     assert line() == b"prefixsizes=50,10|100,30|none\n"
-    # Wasmtime sees live size changes; Node answers best effort through its
+    # `native` sees live size changes; Node answers best effort through its
     # public TTY API and may keep the first size (std-console.terminal.size-host).
     # Either way, queued stdin survives the first query.
     live = sys.argv[3] != "node"

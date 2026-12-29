@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # `swap` reassigns `OPS`, so a read of it may give another record than
 # its statement stored: `run` loads each field and calls through it.
 struct Ops:

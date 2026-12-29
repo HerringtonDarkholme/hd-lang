@@ -1,4 +1,4 @@
-## The host ABI's one table (`crates/hd_run_wasmtime/DESIGN.md` §16.4, §17.1,
+## The host ABI's one table (`crates/hd_host/DESIGN.md` §16.4, §17.1,
 ## §17.2): std's capability traits, the test runner's traits and the host
 ## handles, method by method, with each value's codec and whether the
 ## method waits; the runtime's own imports; and the texts both hosts print.

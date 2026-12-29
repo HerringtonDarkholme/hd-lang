@@ -52,7 +52,7 @@ fn compile_goal(
 fn instruction_origins_survive_nbody_advance_and_leave_bytes_unchanged() {
     let source = include_str!("../../../../bench/programs/nbody/main.hd");
     let store = hd_testkit::warm_std_store();
-    for target in [EngineTarget::V8, EngineTarget::Wasmtime] {
+    for target in [EngineTarget::V8, EngineTarget::Native] {
         for level in [OptLevel::Dev, OptLevel::Optimized] {
             let plain = compile(&store, source, target, level, false);
             let mapped = compile(&store, source, target, level, true);

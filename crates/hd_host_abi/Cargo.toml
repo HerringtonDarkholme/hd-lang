@@ -20,7 +20,7 @@ workspace = true
 
 [features]
 # The exchange-buffer codec and the std types it crosses (`wire`): the
-# Wasmtime host and the durable engine enable it; `hd_web` leaves it off.
+# native host and the durable engine enable it; `hd_web` leaves it off.
 wire = []
 
 [dependencies]

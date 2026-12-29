@@ -284,7 +284,7 @@ pub trait ChildOutput < Read
 11. r[std-process.child.provider] A provider's `spawn!` returns the handle trait `ChildProcess`, which `Child` owns. Its `wait!` ends the handle, so the `Child` releases nothing after it.
 12. r[std-process.pipe.stdin] A `ChildStdin` is a `Write` sink. `close` ends the child's input; after it, a write is `IoError.Closed`.
 13. r[std-process.pipe.output] A `ChildOutput` is a `Read` source whose end is the child's end of that stream. A read waits for bytes and lets other tasks run.
-14. r[std-process.spawn.windows] On Windows, the Wasmtime host kills the child's Job, and the Node host kills the child itself.
+14. r[std-process.spawn.windows] On Windows, the native host kills the child's Job, and the Node host kills the child itself.
 15. r[std-process.scripted.spawn] `ScriptedProcess.reply_spawn(&mut self, program: string, child: ScriptedChild)` queues a child for `spawn!` of `program`, repeating the last. An unscripted program is `NotFound`.
 16. r[std-process.scripted.child] A scripted child's pipes hold its `stdout` and `stderr` text, then end. `wait!` of one with `runs_until_killed` that was not killed is `Other`; a killed one reports status 137 and signal 9.
 17. r[std-process.scripted.spawned] `spawned(&self) -> List[SpawnRecord]` returns each child's command, the text written to its input, and its `ChildEnd`: `Running`, `Waited`, `Killed`, or `Dropped`.

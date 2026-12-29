@@ -715,7 +715,7 @@ const ops: Record<string, (request: NetRequest) => unknown | Promise<unknown>> =
   },
   // std-net.option.keepalive: `idle` milliseconds before the first probe,
   // or `null` for off. The system counts whole seconds, so a shorter idle
-  // rounds up to one second, as on wasmtime.
+  // rounds up to one second, as on the native host.
   set_keepalive: ({ h, idle }) => {
     const handle = h as StreamHandle;
     try {

@@ -6,16 +6,12 @@
   (import "fixture" "rt:ctx_new" (func $rt:ctx_new (param i32 i32) (result i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 10 funcref))
   (func $run (param $ctx i32) (result i32) (local $t0 i32)
     ;; 24 |     $.with(ctx...):
     local.get $ctx
     i32.load $heap offset=24
-    local.get $ctx
-    i32.load $heap offset=28
     ;; 25 |         read_tag()
-    i32.load $heap
-    call_indirect $table0 (param i32) (result i32 i32)
+    call $"impl Tag for Named.name"
     local.set $ctx
     local.tee $t0
     global.get $heap_floor
@@ -29,9 +25,7 @@
   (func $read_tag (param $provider0 i32) (param $provider0.vtable i32) (result i32)
     ;; 18 |     $.use(Tag).name().len()
     local.get $provider0
-    local.get $provider0.vtable
-    i32.load $heap
-    call_indirect $table0 (param i32) (result i32 i32)
+    call $"impl Tag for Named.name"
     local.set $provider0
     local.tee $provider0.vtable
     global.get $heap_floor
@@ -80,7 +74,7 @@
     local.get $t0
     i32.store $heap offset=24
     local.get $s.0
-    i32.const 312 ;; &vtable[rt:dyn_slot]
+    i32.const 312 ;; &vtable[_]
     i32.store $heap offset=28
     local.get $s.0
   )

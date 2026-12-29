@@ -55,7 +55,7 @@ fn place(bodies: &mut List[Body], i: usize, x: f64) -> void:
 
 - **Header comments** at the top:
   - `# @dump: VIEW...` names the views to generate;
-  - `# @build: wasmtime release` picks the engine target and profile
+  - `# @build: native release` picks the engine target and profile
     (defaults `v8`, `dev`); `|` lists several builds
     (`# @build: dev | checked | release | release checked`), and each
     view then shows every build's output under a `== @build: ...`
@@ -175,7 +175,7 @@ be 0. Use `nice` and `-j 2`, with the dev profile.
   snapshot targets before push: `cargo test -j 2 -p hd_driver --test stages`
   and `HD_CONFORMANCE_ONLY=<parts of the cases' names> bash scripts/hd-tools.sh
   cli-conformance --hd target/debug/hd`, after `cargo build -p hd_command
-  --features wasmtime,testing`. Review every diff;
+  --features native,testing`. Review every diff;
   keep `RUST_TEST_THREADS=2`, `HD_TEST_JOBS=2`, and a scratch `HD_CACHE`.
 - Bench byte-identity only when codegen could change.
 - No workspace-wide `cargo test`, no `--all-features`, no unfocused
@@ -257,8 +257,8 @@ Every perf change reports the same table, so results compare across jobs.
 - **Reference languages** (Rust, Go and MoonBit native, with MoonBit's
   cycle collector on; hand-written JS) are not part of a per-commit report.
   The orchestrator runs them once after a round of merges (owner rule):
-  `bash scripts/hd-tools.sh bench --engines wasmtime --lang hd,rs,go,mbt --work DIR`.
-- **Goal:** every program within 1.5x Rust on Wasmtime. Against MoonBit,
+  `bash scripts/hd-tools.sh bench --engines native --lang hd,rs,go,mbt --work DIR`.
+- **Goal:** every program within 1.5x Rust on `native`. Against MoonBit,
   each program wins its runtime or its build time.
 - Report integer milliseconds. Release builds wrap integer overflow, as
   Rust does.

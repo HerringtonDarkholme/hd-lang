@@ -3,7 +3,7 @@
 //! What QBE makes of a function depends on its words alone, which say nothing
 //! of where the function is (`selfhost/src/qbe/il.hd`). So the words' hash
 //! finds the code in a store, whatever an edit moved, and the link gives it
-//! its place each time. This is what Cranelift's incremental cache does with a
+//! its place each time. Cranelift's incremental cache does the same with a
 //! function's stencil and its `FunctionParameters`.
 //!
 //! A store also has which code its last module was linked of: that module is
@@ -18,7 +18,7 @@ use sha2::{Digest as _, Sha256};
 
 use super::qbe::{self, Loc, Object, Relocation, Site, Symbol};
 use super::translate::words;
-use crate::{CacheStore, Error, Result};
+use crate::{CodeStore, Error, Result};
 
 /// The hash of a function's words and of what else its code depends on. A
 /// module may be a stranger's, so nobody may make two functions of one key.
@@ -225,9 +225,9 @@ impl Asks {
     }
 }
 
-/// An engine's store, for the compile of one module.
+/// A store, for the compile of one module.
 pub struct Units<'a> {
-    pub store: &'a dyn CacheStore,
+    pub store: &'a mut dyn CodeStore,
     /// The engine's version and its options (`Engine::compatibility`).
     pub engine: u64,
     /// The module's hash, of the same strength as a [`Key`]: the code of one
@@ -243,19 +243,18 @@ impl Units<'_> {
         (Asks(Some((self.engine, to))), from)
     }
 
-    fn find(&self, key: &Key) -> Option<Vec<u8>> {
-        Some(self.store.get(&bytes(&key.0))?.into_owned())
+    fn find(&mut self, key: &Key) -> Option<&[u8]> {
+        self.store.get(&bytes(&key.0))
     }
 
-    /// Answers until no thread can ask any more. This is for the thread that
-    /// asked for the module: a store may be one for it alone, as that of
-    /// `hd_run_wasmtime` is.
-    pub fn serve(&self, asked: &Receiver<Ask>) {
+    /// Answers until no thread can ask any more.
+    pub fn serve(&mut self, asked: &Receiver<Ask>) {
         for ask in asked {
             match ask {
                 Ask::Find(keys, to) => {
                     // A thread that stopped waits for no answer.
-                    let _ = to.send(keys.iter().map(|key| self.find(key)).collect());
+                    let found = keys.iter().map(|key| self.find(key).map(<[u8]>::to_vec));
+                    let _ = to.send(found.collect());
                 }
                 Ask::Keep(new) => {
                     for (key, code) in new {
@@ -266,20 +265,12 @@ impl Units<'_> {
         }
     }
 
-    /// Where the store has the last module: a store keeps one of them, not one
-    /// for each edit.
-    fn last(&self) -> Vec<u8> {
-        let mut key = b"module".to_vec();
-        key.extend(self.engine.to_le_bytes());
-        key
-    }
-
     /// The places of the instance's part of the heap and the functions, if
     /// this is the module that the store saw last.
-    pub fn module(&self) -> Option<(Box<[i32]>, Vec<Unit>)> {
-        let last = self.store.get(&self.last())?;
-        let (hash, last) = last.split_first_chunk()?;
-        if *hash != self.module {
+    pub fn module(&mut self) -> Option<(Box<[i32]>, Vec<Unit>)> {
+        let (hash, last) = self.store.last()?.split_first_chunk()?;
+        let (engine, last) = last.split_first_chunk()?;
+        if *hash != self.module || *engine != self.engine.to_le_bytes() {
             return None;
         }
         let last = words(last);
@@ -291,7 +282,7 @@ impl Units<'_> {
             let key = Key(*first(&mut last, 8)?.as_array()?);
             units.push(Unit {
                 key,
-                object: Object::read(&self.find(&key)?)?,
+                object: Object::read(self.find(&key)?)?,
                 place: Place::read(&mut last)?,
             });
         }
@@ -302,7 +293,7 @@ impl Units<'_> {
     }
 
     /// Keeps the module as the last.
-    pub fn keep(&self, places: &[i32], units: &[Unit]) {
+    pub fn keep(self, places: &[i32], units: &[Unit]) {
         let mut out = vec![count(places.len())];
         out.extend(places.iter().map(|place| place.cast_unsigned()));
         for unit in units {
@@ -310,7 +301,8 @@ impl Units<'_> {
             unit.place.write(&mut out);
         }
         let mut last = self.module.to_vec();
+        last.extend(self.engine.to_le_bytes());
         last.extend(bytes(&out));
-        self.store.insert(&self.last(), last);
+        self.store.set_last(last);
     }
 }

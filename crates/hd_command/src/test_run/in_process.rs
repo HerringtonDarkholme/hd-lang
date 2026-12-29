@@ -1,5 +1,4 @@
-//! Test cases on an engine in this process, in the threads of `hd`: a module for
-//! each, as `engine/in_process.rs` is.
+//! Test cases on the engine in this process, in the threads of `hd`.
 
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -7,25 +6,24 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use super::host::testing::PropertyEngine;
-use super::host::{
-    EngineConfig, NamedProgram, NativeBodyRunner, PreparedTest, TestEngine, TestEnvironment,
-    TestHostKind, TestPoolConfig,
-};
 use hd_base::wire::Reader;
+use hd_host::testing::PropertyEngine;
+use hd_host::{
+    EngineConfig, NamedProgram, NativeBodyRunner, PreparedTest, TestEngine, TestEnvironment,
+    TestHostKind,
+};
 use hd_run::case::{CaseRun, Snapshot, TestCase};
 use hd_run::{Consent, Grants, HostSetup, Limit};
 
-use super::super::{CASE, Tell, module, property_engine};
-use super::engine;
+use super::{CASE, Tell, module, property_engine};
 use crate::asked::run::{consent, grants, libraries, limits};
 use crate::asked::{flag, put_text, put_texts, text_owned as text};
-use crate::engine::ProgramLimits;
+use crate::engine::{ProgramLimits, in_process as engine};
 use crate::node::CLibrary;
 use crate::test_cmd::Package;
 
 /// The cases of a package and what they are run with.
-pub(in crate::test_run) struct Run {
+pub(super) struct Run {
     package: Arc<Package>,
     /// `hd test --durable` (`cli.test.durable`).
     durable: bool,
@@ -54,10 +52,7 @@ struct Case {
 }
 
 impl Run {
-    pub(in crate::test_run) fn read(
-        package: Arc<Package>,
-        r: &mut Reader<'_>,
-    ) -> Result<Run, String> {
+    pub(super) fn read(package: Arc<Package>, r: &mut Reader<'_>) -> Result<Run, String> {
         let durable = flag(r);
         let wall_ms = flag(r).then(|| r.u64());
         let consent = consent(r);
@@ -98,30 +93,19 @@ impl Run {
     ///
     /// cost: every test program is compiled once before any case runs, then
     /// one instance for each case.
-    pub(in crate::test_run) fn go(mut self, tell: &Tell) -> Result<(), String> {
-        let level = crate::level_of(self.package.release());
+    pub(super) fn go(mut self, tell: &Tell) -> Result<(), String> {
         let jobs = crate::default_jobs();
         let _code = engine::code_cache();
-        let mut config = EngineConfig::pipeline(level);
-        config.compilation_jobs = jobs;
-        let workers = u32::try_from(jobs).map_err(|_| "too many test workers")?;
-        let pool = |shrink_spares| {
-            TestEngine::new(
-                config,
-                TestPoolConfig {
-                    workers,
-                    shrink_spares,
-                },
-            )
+        let config = EngineConfig {
+            compilation_jobs: jobs,
+            ..EngineConfig::default()
         };
-        let engine = pool(workers)?;
+        let engine = TestEngine::new(config)?;
         let programs = self.prepared(&engine)?;
-        // The property engine has a pool of its own: one instance for each
-        // worker, outside that of the tests.
+        // One instance of the property engine for each worker.
         let property = if self.cases.iter().any(|case| case.test.seed.is_some()) {
-            let pool = pool(0)?;
-            let module = pool.compile_image(&property_engine(&self.package)?)?;
-            Some(pool.prepare(&module, TestHostKind::Unit)?)
+            let module = engine.compile_image(&property_engine(&self.package)?)?;
+            Some(engine.prepare(&module, TestHostKind::Unit)?)
         } else {
             None
         };
@@ -135,7 +119,7 @@ impl Run {
             for _ in 0..jobs.min(run.cases.len()).max(1) {
                 let tell = tell.clone();
                 let worker = std::thread::Builder::new()
-                    .stack_size(engine::worker_stack(level))
+                    .stack_size(engine::worker_stack())
                     .spawn_scoped(scope, move || {
                         // One instance of the property engine for this worker's
                         // cases, made at its first property case.
@@ -184,7 +168,7 @@ impl Run {
                 .ok_or("internal: a case of no program")? = true;
         }
         // Stable across body edits. A chunk move can change which pack
-        // we search, never which native code Cranelift accepts.
+        // we search, never which code is a function's.
         let mut stable = hd_base::StableHasher::new("test-package");
         stable.bytes(self.package.root().as_os_str().as_encoded_bytes());
         let stable = stable.finish();
@@ -260,7 +244,7 @@ impl Run {
         if self.durable {
             runner = runner.isolating_steps();
         }
-        super::host::testing::execute_case(&case.test, &mut runner, property, &mut done)
+        hd_host::testing::execute_case(&case.test, &mut runner, property, &mut done)
     }
 }
 

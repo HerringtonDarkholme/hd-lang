@@ -2,7 +2,7 @@
 # Runs rebar's curated set and regex-redux on std.regex (bench/external/rebar) and on
 # Rust regex, PCRE2, Go and V8, then prints the table (the hd rebar-report task).
 # usage: bash bench/external/rebar/run.sh [REBAR_DIR] [CSV]
-# HD names a compiler built with `--features wasmtime` whose adjacent
+# HD names a compiler built with `--features native` whose adjacent
 # lib/std is today's (default target/release/hd); HD_CACHE is passed through.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../../.." && pwd)
@@ -21,9 +21,9 @@ fi
 
 # hd's regex behaves like Go's, so hd runs every benchmark Go runs, with
 # Go's count; the runner refuses the multi-pattern ones, as Go does.
-if ! grep -q "name = \"hd/wasmtime\"" "$rebar/benchmarks/engines.toml"; then
-    for engine in wasmtime node; do
-        artifact=$([ $engine = wasmtime ] && echo cwasm || echo wasm)
+if ! grep -q "name = \"hd/native\"" "$rebar/benchmarks/engines.toml"; then
+    for engine in native node; do
+        artifact=$([ $engine = native ] && echo cwasm || echo wasm)
         cat >> "$rebar/benchmarks/engines.toml" <<EOF
 
 [[engine]]
@@ -42,11 +42,11 @@ if ! grep -q "name = \"hd/wasmtime\"" "$rebar/benchmarks/engines.toml"; then
 EOF
     done
     for file in "$rebar"/benchmarks/definitions/curated/*.toml "$rebar/benchmarks/definitions/imported/regex-redux.toml"; do
-        perl -pi -e "s|^  'go/regexp',\$|  'go/regexp',\n  'hd/wasmtime',\n  'hd/node',|" "$file"
+        perl -pi -e "s|^  'go/regexp',\$|  'go/regexp',\n  'hd/native',\n  'hd/node',|" "$file"
     done
 fi
 
-engines='^(rust/regex|pcre2|go/regexp|javascript/v8|hd/wasmtime|hd/node)$'
+engines='^(rust/regex|pcre2|go/regexp|javascript/v8|hd/native|hd/node)$'
 benches='^(curated/|imported/regex-redux)'
 (cd "$rebar" && cargo build --release --quiet)
 "$rebar/target/release/rebar" build --dir "$rebar/benchmarks" -e "$engines"

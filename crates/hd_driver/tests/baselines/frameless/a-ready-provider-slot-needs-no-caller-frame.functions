@@ -154,8 +154,6 @@ rt:dec#2
 rt:dec#3
 rt:panic#4
 rt:panic#5
-rt:dyn_slot#0
-rt:dyn_slot#1
 rt:entry_poll
 rt:release_drain
 rt:panic#6
@@ -181,7 +179,6 @@ std/rt.alloc/take#0
 rt:dyn_trap
 rt:drive#0
 rt:drive#1
-rt:hd:Console/write_sync
 rt:panic#0
 rt:panic#1
 rt:new/class-1
@@ -278,8 +275,6 @@ rt:dec#2
 rt:dec#3
 rt:panic#6
 rt:panic#7
-rt:dyn_slot#0
-rt:dyn_slot#1
 rt:entry_poll
 rt:release_drain
 rt:panic#8

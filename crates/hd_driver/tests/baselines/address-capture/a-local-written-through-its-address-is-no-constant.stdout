@@ -17,7 +17,7 @@ exit: 0
 4 3
 1 2
 7 0
-== @build: wasmtime release
+== @build: native release
 exit: 0
 -- stdout
 4 3

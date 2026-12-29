@@ -1,5 +1,5 @@
 ## The providers of a program's package host traits: a JavaScript module of the
-## declaring package on Node, and a C library of it on Wasmtime
+## declaring package on Node, and a C library of it on the engine `native`
 ## (`cli.host.package.*`, `cli.host.c.*`). They are chosen once the engine is
 ## and before the program starts, and nothing is loaded here.
 ##
@@ -297,16 +297,16 @@ tests:
     it_each("a trait gets the provider that its engine loads", [
         (Engine.Node, "Js", "hd:Js lamp.Js /lamp/js.mjs"),
         (Engine.Node, "Both", "hd:Both lamp.Both /lamp/js.mjs"),
-        (Engine.Wasmtime, "Both", "hd:Both bulb lamp /lamp/libbulb.so"),
-        (Engine.Wasmtime, "C", "hd:C bulb lamp /lamp/libbulb.so"),
+        (Engine.Native, "Both", "hd:Both bulb lamp /lamp/libbulb.so"),
+        (Engine.Native, "C", "hd:C bulb lamp /lamp/libbulb.so"),
         # The engine refuses it.
-        (Engine.Wasmtime, "Js", ""),
+        (Engine.Native, "Js", ""),
         (
             Engine.Node,
             "C",
             "native-provider-missing: lamp/hd.toml:7: h/lamp@1.0.0/C has only the C provider `bulb`, which a JavaScript host cannot load; add a `js` provider to its `[host]` entry",
         ),
-        (Engine.Wasmtime, "Gone", "sum-mismatch: no gone; trait `h/lamp@1.0.0/Gone`"),
+        (Engine.Native, "Gone", "sum-mismatch: no gone; trait `h/lamp@1.0.0/Gone`"),
         (
             Engine.Node,
             "Out",
@@ -357,7 +357,7 @@ tests:
                 },
             ],
         )
-        assert_equal(chosen!(.Wasmtime, interface("C"), &copied, &[]), "hd:C bulb lamp /r/bulb")
+        assert_equal(chosen!(.Native, interface("C"), &copied, &[]), "hd:C bulb lamp /r/bulb")
         assert_equal(
             chosen!(.Node, interface("C"), &copied, &[]),
             "native-provider-missing: the installed command binds h/lamp@1.0.0/C through a C provider, which a JavaScript host cannot load",

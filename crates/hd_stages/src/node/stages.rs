@@ -1,4 +1,4 @@
-//! Runs the ported stages in a Node process, for an `hd` without Wasmtime
+//! Runs the ported stages in a Node process, for an `hd` without `native`
 //! (`hd_driver::selfhost::StageRunner`). `host/stage-node.ts` is the other
 //! side, and says what the frames are.
 //!

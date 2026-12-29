@@ -176,6 +176,9 @@ impl Edits:
                     let returns = site.tail && f.packed.is_some()
                     for i in way:
                         let one: Ins = match i:
+                            .Call(target, _) =>
+                                returns = false
+                                .Call(target, site)
                             .CallIndirect(sig, _) =>
                                 returns = false
                                 .CallIndirect(sig, site)

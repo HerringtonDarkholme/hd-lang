@@ -394,6 +394,12 @@ fn beside(program: &Tabled, insts: &List[Inst], o: &mut Out) -> void:
         t.slots.put(o)
         t.parents.put(o)
         t.drives.put(o)
+    of.table_families.put(o)
+    o.w.len(of.devirt.len())
+    for (fam, word, sym) in &of.devirt:
+        fam.put(o)
+        word.put(o)
+        sym.put(o)
     of.asked.put(o)
     of.named.put(o)
     debug((&of.roots, &of.keys)).put(o)

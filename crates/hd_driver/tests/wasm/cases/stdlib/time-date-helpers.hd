@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: v8 release | wasmtime release
+# @build: v8 release | native release
 # @helper: std/time/impl Date.from_ordinal
 # @helper: std/time/impl Date.iso_week
 # @helper: std/time/impl Date.valid_day

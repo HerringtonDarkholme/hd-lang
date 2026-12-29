@@ -15,9 +15,8 @@ Every build knows its target engine.
 | `selfhost/src/mono` | Collection: the worklist, instance keys (`known_key` included), selection, vtables, witnesses, `Collected`. `pkg.mono.plan` holds what collection reads: `BodyPlan`, `Source` and the `Planner` trait (§2.2). Applying a plan is generic | Deciding *whether* to specialize or devirtualize; pass names; size or depth policy beyond its own instantiation limits |
 | `selfhost/src/opt` | The pipelines (`pipeline.hd`: `Pipeline`, its flags and `Knobs`, and `pipeline`, which picks one). `pkg.opt.pipeline.plan`, which runs the body passes, and `ValueFlow` (`pkg.opt.value_flow`). The inliner's policy is `selfhost/src/inline/policy.hd` | Creating instances, emitting Wasm, choosing layouts |
 | `selfhost/src/emit`, `selfhost/src/link` | Emission and link with shared scalar lowering (§4). It reads `Collected` targets (`KnownClosure` and the rest) | Reading pass names or the pipeline |
-| `hd_run_wasmtime` | Engine options per level: `EngineConfig::pipeline(level)` gives Cranelift `None` or `Speed` | |
 | `hd_driver` | Wiring: it tells the stage the engine, the level and the profile, and keys bodies by them (`Gates`, `opt.rs`), a dev build's without the engine, which changes only its link | Policy |
-| `hd_base` | `EngineTarget { V8, Wasmtime, Browser }` and `OptLevel { Dev, Optimized }`, next to `BuildProfile` | Tables |
+| `hd_base` | `EngineTarget { V8, Native, Browser }` and `OptLevel { Dev, Optimized }`, next to `BuildProfile` | Tables |
 
 `EngineTarget` is not the output format (scalar Wasm), which stays in the
 toolchain key. Every target emits standard scalar Wasm that every engine runs;
@@ -135,39 +134,39 @@ of things reuses these rules; a new kind becomes a new generic rule in
 
 ### 3.1 The table
 
-`pipeline(wasmtime, optimized)` of `selfhost/src/opt/pipeline.hd` picks the row.
-V8 and the browser use the two rows below; wasmtime uses the same rows with the
+`pipeline(native, optimized)` of `selfhost/src/opt/pipeline.hd` picks the row.
+V8 and the browser use the two rows below; `native` uses the same rows with the
 `INLINE_COUNTS` flag, which emits the count fast paths inline (`docs/compiler/wasm.md` §23.30).
-Wasmtime limits `cold_spill` to an unconditional loop with one
+The engine `native` limits `cold_spill` to an unconditional loop with one
 candidate root among sibling loops. It keeps the address if a loop
 using that root makes another returning call, excluding intrinsics.
 The fields would compete for callee-saved registers across the call
 and the epoch check on the back edge. Siblings can leave their results
 live together. A conditional loop could skip the work that would repay
-the frame setup. The optimized wasmtime row
+the frame setup. The optimized `native` row
 also inlines readers
 of lent local places and functions taking shared inputs with `LOCAL_READERS` (`docs/compiler/tir-v2.md`,
 "The inliner"), and writes a float times 2.0 of a
 local's value as an add with `DOUBLE_ADD`, all of which V8 runs
 slower. The optimized V8 row has `REENTER`, which moves a loop that would
 stay in Liftoff's code into a function that V8 can enter again
-(`docs/compiler/wasm.md` §23.45); Cranelift compiles once.
+(`docs/compiler/wasm.md` §23.45); `native` compiles once.
 
 | Level | Flags | Knobs | Engine |
 | --- | --- | --- | --- |
-| dev | none (wasmtime: `INLINE_COUNTS`) | none | V8 tiers by itself; Cranelift `None` |
-| optimized | `PLAN`, `CONST_FOLD`, `SROA`, `KNOWN_CTOR`, `SUMMARIES`, `ARG_PROMOTE`, `SELECT` (§10), `MUL_DIVIDE`, `RELEASE_PROOFS`, `TAIL_CALLS`, `FACT_PROOFS`, `EMIT_OPTIMIZED` (V8: and `REENTER`; wasmtime: and `INLINE_COUNTS`, `LOCAL_READERS`, `DOUBLE_ADD`) | `max_insts` 64, `max_depth` 2 (§8), `cold_spill` | Cranelift `Speed` |
+| dev | none (`native`: `INLINE_COUNTS`) | none | V8 tiers by itself; QBE |
+| optimized | `PLAN`, `CONST_FOLD`, `SROA`, `KNOWN_CTOR`, `SUMMARIES`, `ARG_PROMOTE`, `SELECT` (§10), `MUL_DIVIDE`, `RELEASE_PROOFS`, `TAIL_CALLS`, `FACT_PROOFS`, `EMIT_OPTIMIZED` (V8: and `REENTER`; `native`: and `INLINE_COUNTS`, `LOCAL_READERS`, `DOUBLE_ADD`) | `max_insts` 64, `max_depth` 2 (§8), `cold_spill` | the same |
 
 Code generation is shared by every target (§4), except that inlining:
-Cranelift does not inline the small count helpers, while V8 inlines them
-itself and runs the inline form slower. Dev runs no A1 or A2 on any
+`native` runs the inline form of the count helpers faster than a call of
+them, while V8 inlines them itself and runs the inline form slower. Dev runs no A1 or A2 on any
 target: specialization and devirtualization run in the optimized pipeline
 only (docs/compiler/tiering.md §3.1 and §7.1).
 
 ### 3.2 The key
 
 The gates' key (`crates/hd_driver/src/opt.rs`) holds what picks the row: whether
-the engine is wasmtime, and the level; then the profile, a checked build and the
+the engine is `native`, and the level; then the profile, a checked build and the
 owned verifier. V8 and the browser share every cache entry.
 
 The steps from checked TIR to emitted code are one ordered table in hd,
@@ -212,12 +211,12 @@ different things). `Output` reports the target and level a build used.
 
 | Path | Target | Level |
 | --- | --- | --- |
-| `hd run`, `hd FILE`, standard input, `hd test`, `hd build` | the run's engine (`--engine`, else `HD_ENGINE`, else the build's default): Node builds for `V8`, wasmtime for `Wasmtime`. `hd build --engine wasmtime` without the feature is refused with `hd run`'s message | `--release` |
+| `hd run`, `hd FILE`, standard input, `hd test`, `hd build` | the run's engine (`--engine`, else `HD_ENGINE`, else the build's default): Node builds for `V8`, `native` for `Native`. `hd build --engine native` without the feature is refused with `hd run`'s message | `--release` |
 | `hd FILE.wasm` | none: runs a prebuilt module | none |
-| REPL | the session's engine: `Wasmtime` for the terminal REPL; for `hd --repl`, the selected engine's target | dev |
+| REPL | the session's engine: `Native` for the terminal REPL; for `hd --repl`, the selected engine's target | dev |
 | playground, web compiler (`hd_web`) | `Browser` | dev |
 | `hd check`, `hd doc` | never emitted | none |
-| conformance | per engine: Node builds for `V8`, wasmtime for `Wasmtime`; compare mode builds each runnable program once per target | `HD_CONFORMANCE_PIPELINE` |
+| conformance | per engine: Node builds for `V8`, `native` for `Native`; compare mode builds each runnable program once per target | `HD_CONFORMANCE_PIPELINE` |
 
 `HD_CONFORMANCE_WASM_DIGEST=record|check` writes or checks the hash of
 every module a runtime case runs, one file per target and pipeline, so a
@@ -232,7 +231,7 @@ refactor can prove its output byte-identical.
    targets can select different pass content. Every artifact still
    runs on every engine.
 4. A knob or pass list may differ per target when the E8 rule says so
-   (docs/compiler/back-half.md §12.8); only V8's `REENTER` and wasmtime's
+   (docs/compiler/back-half.md §12.8); only V8's `REENTER` and `native`'s
    `INLINE_COUNTS`, `LOCAL_READERS`, `DOUBLE_ADD` and
    `cold_spill` differ.
 
@@ -286,7 +285,7 @@ for frame slots measured no gain.
 ## 10. Conditional Updates As Selects
 
 `if c: n += k` in a counting loop branches on every iteration, and
-Cranelift keeps the branch, which mispredicts on irregular data.
+the branch mispredicts on irregular data.
 `pkg.opt.select` (the `SELECT` flag) rewrites each owned body after the
 bounds proofs, which read a conditional step as written:
 
@@ -315,7 +314,7 @@ may be anything, a call or a checked element read among them
 
 The backend only lowers: a scalar `select` of an integer's 1 and 0 is
 the condition zero-extended, of 0 and 1 its negation, anything else
-Wasm's `select`, which Cranelift lowers to a conditional move.
+Wasm's `select`, which QBE lowers to a conditional move.
 
 Cost: one pass over the tags; per `If`, its arms' members, each
 instruction in at most one arm; a binary search of the storage rows per

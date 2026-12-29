@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release std
+# @build: native release std
 # @helper: std/regex/impl Regex.replacing
 # A literal replacement chooses two VM slots; a callback chooses all groups.
 # The same generic replacement value is lent on every iteration; results

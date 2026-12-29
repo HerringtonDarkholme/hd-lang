@@ -596,7 +596,6 @@ std/rt.alloc/release_value#0 [std.io.IoError]
 std/rt.alloc/release_value#0 [Result[string, std.io.IoError]]
 rt:dyn_slot#0
 rt:dyn_slot#1
-rt:hd:Console/write_sync
 rt:dyn_trap#0
 rt:hd:FsRead/open.drive
 rt:dyn_trap#1

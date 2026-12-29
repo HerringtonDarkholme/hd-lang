@@ -3,7 +3,7 @@
 use pkg.{checkout, place, program, tested}
 use std.fs.read_text
 
-# The lock files that a build of `hd` without Wasmtime gives the program:
+# The lock files that a build of `hd` without the native engine gives the program:
 # `host/launcher.ts`, and `hd --launcher` behind it.
 it("locks files for a program on Node"):
     # Node imports a Windows path only as a `file:` URL.

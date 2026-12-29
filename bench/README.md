@@ -26,17 +26,17 @@ selects representative smoke workloads and keeps their inputs identical to full,
 use the same checked stdout. No language gets a smaller workload.
 
 The harness requires Python 3.11+ for standard-library TOML parsing, Node,
-and a prebuilt Wasmtime-enabled hd (`--hd PATH`; default `target/release/hd`).
+and a prebuilt hd with the feature `native` (`--hd PATH`; default `target/release/hd`).
 Selected reference languages require their toolchains: `rustc`/Cargo, Go,
 or MoonBit (`MOON` overrides `moon`). `--lang hd,rs,go,js,mbt` selects
 languages; `--no-refs` runs hd alone. Missing selected tools fail the run.
 
-`--quick` uses V8 and three samples; full defaults to V8 and Wasmtime with five.
+`--quick` uses V8 and three samples; full defaults to V8 and `native` with five.
 Each sample starts a fresh process. A discarded preflight validates stdout
 before timing, and every measured execution must match `expected.out` too.
 Reports retain medians, spreads, peak RSS, raw stdout/stderr, artifact bytes/formats and build wall time,
 Node/V8 versions and `results.json` under `target/bench` (`--work DIR`).
-`--runs N`, `--engines node,wasmtime`, `--warm-module`, `--checked DIR`,
+`--runs N`, `--engines node,native`, `--warm-module`, `--checked DIR`,
 and `--backend NAME` retain focused study modes. Warm-module
 activation is reported separately from process wall time. MoonBit builds its native backend, alongside native Go and Rust.
 MoonBit ports use moonbitlang/core only, except regex-scan, which uses moonbitlang/regexp at the version `bench/programs/moon.mod` pins.
@@ -46,10 +46,10 @@ Its executable path comes from MoonBit's JSON artifact protocol. All native
 reference build times remain outside process execution samples.
 
 With `HD_WAT=1`, builds emit named WAT beside raw Wasm. V8 builds request
-portable `.wasm`; Wasmtime builds produce native `.cwasm` before timing,
+portable `.wasm`; `native` builds produce `.cwasm` before timing,
 so its process samples include loading and deserialization, not compilation. `scripts/ir-audit.py WORKDIR` inspects those modules.
 
-For named native samples on macOS, build with `HD_PROFILE=perfmap hd build --release --engine wasmtime`, then run `HD_PROFILE=perfmap samply record -- hd build/release/NAME.cwasm --engine wasmtime -- ARGS`; the pinned Wasmtime supports perf maps on macOS and Linux, while `HD_PROFILE=jitdump` requires Linux.
+For named native samples on macOS, build with `HD_PROFILE=perfmap hd build --release --engine native`, then run `HD_PROFILE=perfmap samply record -- hd build/release/NAME.cwasm --engine native -- ARGS`; perf maps work on macOS and Linux, while `HD_PROFILE=jitdump` requires Linux.
 
 The LRU and Merkle reference sources are unchanged Hanabi files pinned in their
 `SOURCE.md` records. Kostya programs preserve raw sources beside input/output

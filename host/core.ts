@@ -1,6 +1,6 @@
 /* oxlint-disable max-lines -- descriptive ABI identifiers push this legacy host past the limit. */
 // The platform-neutral core of the JS host (V8 in Node, and browsers): the
-// import object of the ABI in `hd_host_abi` (crates/hd_run_wasmtime/DESIGN.md §17.2,
+// import object of the ABI in `hd_host_abi` (crates/hd_host/DESIGN.md §17.2,
 // §17.10), built from the method descriptors and codecs generated from the
 // ABI model (gen/abi.ts, over wire.ts's encoding of §17.4); the providers
 // that need nothing from the platform (`Console`, `Clock`, `Random`,
@@ -42,7 +42,7 @@
 // - A REPL session (`createSession`) runs each input's module as an entry
 //   in one growing set of instances, records a journal of its host calls
 //   at the import call sites, and rebuilds itself from a journal
-//   (journal.ts), as `hd_run_wasmtime`'s session does.
+//   (journal.ts), as `hd_host`'s session does.
 import { runStatus } from "./gen/run-status.ts";
 import * as messages from "./gen/messages.ts";
 import { millisecondsNanos, timePoint, timerMilliseconds } from "./time.ts";
@@ -1745,7 +1745,7 @@ export function createCoreHost(sink: Sink, env: CoreEnv = {}, layer: Dynamic = n
     return delivered === undefined ? options.value : delivered;
   };
   // Waits at most until `d`, and never past the timeout: a pending host
-  // wait is cut at the deadline (crates/hd_run_wasmtime/DESIGN.md §17.8).
+  // wait is cut at the deadline (crates/hd_host/DESIGN.md §17.8).
   const until = (ms: number): number => (st.deadline === null ? ms : Math.min(ms, st.deadline));
   const overran = (): boolean => st.deadline !== null && performance.now() > st.deadline;
   // The milliseconds left before the deadline. A provider that waits

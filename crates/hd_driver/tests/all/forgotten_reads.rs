@@ -23,7 +23,7 @@ struct Edit {
     reader: &'static str,
     inlined: bool,
     instance: bool,
-    /// Built as the release profile for Wasmtime, which gives a sole
+    /// Built as the release profile for `native`, which gives a sole
     /// caller its bonus.
     release: bool,
 }
@@ -177,7 +177,7 @@ fn build(store: &dyn CacheStore, files: &[(&str, &str)], release: bool) -> Outpu
         ..Packages::default()
     };
     if release {
-        packages.target = EngineTarget::Wasmtime;
+        packages.target = EngineTarget::Native;
         packages.build_profile = BuildProfile::Release;
     }
     let goal = Goal::Program {

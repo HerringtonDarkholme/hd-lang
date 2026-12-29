@@ -486,9 +486,11 @@ fn reached[N < Names](m: &Module, settings: &Settings, names: &N) -> List[bool]:
             let .Some(k) = to.reached.pop() else:
                 break
             for callee in &m.vtables[k].slots:
-                to.symbol(*callee)
+                if *callee != NONE:
+                    to.symbol(*callee)
             for callee in &m.vtables[k].drives:
-                to.symbol(*callee)
+                if *callee != NONE:
+                    to.symbol(*callee)
         let .Some(k) = to.work.pop() else:
             break
         names.name(k, &mut to)
@@ -517,8 +519,12 @@ fn init_constants(m: &mut Module, is_init: &List[bool], checked: bool, env: &Env
 fn fixed(m: &Module, settings: &Settings, facts: &mut List[Values?]) -> List[List[bool]]:
     let mut open: List[u32] = m.roots.clone()
     for v in &m.vtables:
-        open.extend(v.slots.clone())
-        open.extend(v.drives.clone())
+        for id in &v.slots:
+            if *id != NONE:
+                open.push(*id)
+        for id in &v.drives:
+            if *id != NONE:
+                open.push(*id)
     if settings.open:
         open.extend(0..u32(m.names.len()))
     else:

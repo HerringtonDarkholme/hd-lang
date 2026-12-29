@@ -7,7 +7,7 @@
 //!
 //! A session has a thread, with the stack a guest needs, that does one job at a
 //! time. On a terminal Ctrl-C interrupts the input that runs through the
-//! session's [`hd_run_wasmtime::Stopper`]: an input that computes is stopped
+//! session's [`hd_host::Stopper`]: an input that computes is stopped
 //! (`cli.repl.stop`), and one that waits on the host is cancelled at once,
 //! running its `defer` suites (`cli.repl.cancel`). The session picks which by
 //! the input's state.
@@ -19,10 +19,10 @@
 //! for `:reload`.
 
 use std::collections::BTreeMap;
-#[cfg(feature = "wasmtime")]
+#[cfg(feature = "native")]
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-#[cfg(feature = "wasmtime")]
+#[cfg(feature = "native")]
 use std::sync::Arc;
 use std::sync::{Mutex, mpsc};
 use std::thread::JoinHandle;
@@ -31,14 +31,14 @@ use hd_base::wire::{Reader, Writer};
 use hd_driver::diagnostics::{Diag, encode};
 use hd_driver::ide::{Answered, Ask, Query, analyze};
 use hd_driver::{Goal, OptLevel};
-#[cfg(feature = "wasmtime")]
+#[cfg(feature = "native")]
 use hd_run::{RunEnd, journal::End};
 
 use crate::asked::ask_of;
 use crate::engine::EngineKind;
-#[cfg(feature = "wasmtime")]
+#[cfg(feature = "native")]
 use crate::engine::{Session, Stop};
-#[cfg(feature = "wasmtime")]
+#[cfg(feature = "native")]
 use crate::prompt::Prompt;
 use crate::{disk, lock, with_host};
 
@@ -46,7 +46,7 @@ use crate::{disk, lock, with_host};
 /// at the prompt the line editor reads it as a key. The handler stops or
 /// cancels the input and never ends the process; any stale stop is cleared
 /// when the session takes the next line at the prompt (#3413).
-#[cfg(feature = "wasmtime")]
+#[cfg(feature = "native")]
 fn on_interrupt(stopper: Arc<dyn Stop>) -> Box<dyn std::any::Any + Send> {
     let kinds = [hd_run::signals::Kind::Interrupt];
     match hd_run::signals::fallback(&kinds, move |_| stopper.stop()) {
@@ -62,7 +62,7 @@ fn on_interrupt(stopper: Arc<dyn Stop>) -> Box<dyn std::any::Any + Send> {
 #[derive(Default)]
 pub(crate) struct Desk {
     running: Mutex<Option<Running>>,
-    #[cfg(feature = "wasmtime")]
+    #[cfg(feature = "native")]
     prompt: Prompt,
 }
 
@@ -72,13 +72,13 @@ type Asked = (Vec<u8>, mpsc::Sender<Result<Option<Vec<u8>>, String>>);
 struct Running {
     jobs: mpsc::Sender<Asked>,
     thread: JoinHandle<()>,
-    #[cfg(feature = "wasmtime")]
+    #[cfg(feature = "native")]
     stopper: Option<Arc<dyn Stop>>,
 }
 
 impl Desk {
     /// Has the terminal's editor go on (`Launcher.prompt!`).
-    #[cfg(feature = "wasmtime")]
+    #[cfg(feature = "native")]
     pub(crate) fn prompt(&self, said: Vec<u8>) -> Result<Vec<u8>, String> {
         // Clear any stop left over while idle or from a failed compile before
         // taking a new line; once Enter leaves raw mode, a Ctrl-C pressed
@@ -95,7 +95,7 @@ impl Desk {
     /// Starts a session on `kind` over the package `program`, or none
     /// ([`scope`]).
     #[cfg_attr(
-        not(feature = "wasmtime"),
+        not(feature = "native"),
         expect(
             unused_variables,
             reason = "only an engine in this process has a terminal's session"
@@ -110,20 +110,20 @@ impl Desk {
         let cwd = std::env::current_dir().map_err(|e| format!("the working directory: {e}"))?;
         let program = scope(program, &cwd)?;
         let (jobs, asked) = mpsc::channel::<Asked>();
-        #[cfg(feature = "wasmtime")]
+        #[cfg(feature = "native")]
         let (start, started) = mpsc::channel::<Result<Option<Arc<dyn Stop>>, String>>();
-        #[cfg(not(feature = "wasmtime"))]
+        #[cfg(not(feature = "native"))]
         let (start, started) = mpsc::channel::<Result<(), String>>();
         // The session has a store of its own, and one of them at a time writes
         // the record of the run.
         crate::join_publishing();
         let thread = std::thread::Builder::new()
             .name("hd-repl".into())
-            .stack_size(kind.worker_stack(OptLevel::Dev).unwrap_or(8 * 1024 * 1024))
+            .stack_size(kind.worker_stack().unwrap_or(8 * 1024 * 1024))
             // cost: one thread for each session.
             .spawn(move || {
                 let mut shell = Shell::new(kind, cwd, program);
-                #[cfg(feature = "wasmtime")]
+                #[cfg(feature = "native")]
                 match crate::engine::session(kind) {
                     Ok(session) => shell.session = session,
                     Err(e) => {
@@ -131,16 +131,16 @@ impl Desk {
                         return;
                     }
                 }
-                #[cfg(feature = "wasmtime")]
+                #[cfg(feature = "native")]
                 let stopper = shell.session.as_ref().map(|session| session.stopper());
-                #[cfg(feature = "wasmtime")]
+                #[cfg(feature = "native")]
                 let _stops = stopper
                     .as_ref()
                     .filter(|_| terminal)
                     .map(|stopper| on_interrupt(stopper.clone()));
-                #[cfg(feature = "wasmtime")]
+                #[cfg(feature = "native")]
                 let _ = start.send(Ok(stopper));
-                #[cfg(not(feature = "wasmtime"))]
+                #[cfg(not(feature = "native"))]
                 let _ = start.send(Ok(()));
                 for (job, answer) in asked {
                     if answer.send(shell.answer(&job)).is_err() {
@@ -149,14 +149,14 @@ impl Desk {
                 }
             })
             .map_err(|e| format!("the session thread: {e}"))?;
-        #[cfg(feature = "wasmtime")]
+        #[cfg(feature = "native")]
         let stopper = (started.recv()).map_err(|_| "the session thread ended".to_owned())??;
-        #[cfg(not(feature = "wasmtime"))]
+        #[cfg(not(feature = "native"))]
         (started.recv()).map_err(|_| "the session thread ended".to_owned())??;
         *lock(&self.running) = Some(Running {
             jobs,
             thread,
-            #[cfg(feature = "wasmtime")]
+            #[cfg(feature = "native")]
             stopper,
         });
         Ok(Vec::new())
@@ -199,7 +199,7 @@ struct Shell {
     kind: EngineKind,
     /// None on Node, whose session is the program's
     /// (`selfhost/src/command/node_session.hd`).
-    #[cfg(feature = "wasmtime")]
+    #[cfg(feature = "native")]
     session: Option<Box<dyn Session>>,
     /// Where the session started, which `:reload` loads its scope from.
     cwd: PathBuf,
@@ -220,7 +220,7 @@ impl Shell {
     fn new(kind: EngineKind, cwd: PathBuf, program: disk::Program) -> Shell {
         Shell {
             kind,
-            #[cfg(feature = "wasmtime")]
+            #[cfg(feature = "native")]
             session: None,
             cwd,
             program,
@@ -263,7 +263,7 @@ impl Shell {
                 // cost: the program's bytes, once.
                 std::fs::write(path, wasm).map_err(|e| format!("{path}: {e}"))?;
             }
-            #[cfg(feature = "wasmtime")]
+            #[cfg(feature = "native")]
             "run" => {
                 let (live, before) = (numbers(&mut r).pop(), numbers(&mut r).pop());
                 match self.run(live, before) {
@@ -281,7 +281,7 @@ impl Shell {
                 // before the next prompt.
                 let _ = std::io::stdout().flush();
             }
-            #[cfg(feature = "wasmtime")]
+            #[cfg(feature = "native")]
             "clear" => {
                 self.session()?.clear()?;
                 self.put_state(&mut out)?;
@@ -309,7 +309,7 @@ impl Shell {
         Err("a malformed job for the session".to_owned())
     }
 
-    #[cfg(feature = "wasmtime")]
+    #[cfg(feature = "native")]
     fn session(&mut self) -> Result<&mut dyn Session, String> {
         let session = self.session.as_mut();
         session
@@ -319,7 +319,7 @@ impl Shell {
 
     /// Whether the record of host calls has room, and whether it became full
     /// since this was asked last.
-    #[cfg(feature = "wasmtime")]
+    #[cfg(feature = "native")]
     fn put_state(&mut self, out: &mut Writer) -> Result<(), String> {
         let session = self.session()?;
         out.u8(session.recording().into());
@@ -390,12 +390,8 @@ impl Shell {
 
     /// Runs the last build: replays the inputs before `before`, or all, and
     /// then runs input `live`.
-    #[cfg(feature = "wasmtime")]
-    fn run(
-        &mut self,
-        live: Option<u32>,
-        before: Option<u32>,
-    ) -> Result<hd_run_wasmtime::Ran, String> {
+    #[cfg(feature = "native")]
+    fn run(&mut self, live: Option<u32>, before: Option<u32>) -> Result<hd_host::Ran, String> {
         let (wasm, _) = self.built.as_ref().ok_or("nothing is built")?;
         let sources: Vec<(u32, &str)> = (self.inputs.iter())
             .filter(|(n, _)| before.is_none_or(|before| **n < before))
@@ -457,8 +453,8 @@ fn numbers(r: &mut Reader<'_>) -> Vec<u32> {
 }
 
 /// What a run did, as `read_ran` of `session.hd` reads it.
-#[cfg(feature = "wasmtime")]
-fn put_ran(out: &mut Writer, ran: hd_run_wasmtime::Ran) {
+#[cfg(feature = "native")]
+fn put_ran(out: &mut Writer, ran: hd_host::Ran) {
     out.u32(u32::try_from(ran.kept.len()).unwrap_or(u32::MAX));
     for list in [&ran.skipped, &ran.dropped] {
         out.len_of(list);

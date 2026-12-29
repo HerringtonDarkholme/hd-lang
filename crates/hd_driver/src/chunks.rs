@@ -21,9 +21,9 @@ impl ChunkPrice {
     /// collecting its arrays. A chunk costs about 80 ms: 25 ms to collect
     /// and link it cold, 50 ms for its worker thread, 1 ms of V8 compile.
     /// A function a chunk links again costs about 30 µs: 5 µs to collect,
-    /// 25 µs to emit in a build that stores no emitted unit. Wasmtime's
-    /// instantiate does no work per function (50 µs a case at 2,600
-    /// functions, 55 µs at 25,000), so `hd test` splits no program there.
+    /// 25 µs to emit in a build that stores no emitted unit. On `native` an
+    /// instance does no work per function, so `hd test` splits no program
+    /// there.
     pub const MEASURED: Self = Self {
         page: 80_000_000 / 4,
         relink: 30_000 / 4,

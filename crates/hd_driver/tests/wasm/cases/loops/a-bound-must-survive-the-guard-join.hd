@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # The saved index is in bounds on the passing edge when the bound
 # stays fixed. Extending the bound on exhaustion invalidates that proof.
 use std.meta.inline

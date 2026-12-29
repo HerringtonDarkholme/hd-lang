@@ -12,6 +12,7 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:new/class-8" (func $rt:new/class-8 (param i32 i32) (result i32)))
   (import "fixture" "wire_read_from[(i64)]" (func $"wire_read_from[(i64)]" (param i32) (result i32 i64)))
+  (import "fixture" "rt:drive" (func $rt:drive (param i32 i64) (result i32 i32 i32 i32 i32 i64)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "serve_ran[Result[i64, string | std.remote.CrossError]]" (func $"serve_ran[Result[i64, string | std.remote.CrossError]]" (param i32 i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32 i32 i32 i32 i64) (result i32 i32 i32)))
   (import "fixture" "serve_wrong_home" (func $serve_wrong_home (result i32 i32 i32)))
@@ -25,7 +26,7 @@
   (import "fixture" "ab_seen" (global $ab_seen (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 52 funcref))
+  (import "fixture" "table0" (table $table0 50 funcref))
   (func $answer'1 (param $frame i32) (param $home i32) (param $rooted i32) (param $frame.buffer.ptr i32) (param $frame.buffer.capacity i32) (param $frame.len i32) (result i32 i32 i32 i32) (local $t3 i32) (local $t4 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 39 |     handle_call!(home, rooted, frame)
     global.get $stack
@@ -916,10 +917,7 @@
                       i32.load $heap offset=40
                       local.get $t1
                       i64.load $heap offset=48
-                      local.get $t1
-                      i32.load $heap offset=44
-                      i32.load $heap offset=8
-                      call_indirect $table0 (param i32 i64) (result i32 i32 i32 i32 i32 i64)
+                      call $rt:drive
                       local.set $t12
                       local.set $t3
                       local.set $t6

@@ -1,0 +1,22 @@
+# @dump: wat
+# @build: dev | release
+# Closed-world RTA single-target devirtualization: in release, a dyn call whose
+# trait family has only one reachable vtable lowers directly to the target
+# helper (no vtable load, no call_indirect) and inlines when small. Dev keeps
+# the indirect call.
+trait Adder:
+    fn add(&self, x: i64) -> i64
+
+struct Plus:
+    by: i64
+
+impl Adder for Plus:
+    fn add(&self, x: i64) -> i64:
+        self.by + x
+
+fn use_adder(a: &dyn Adder, x: i64) -> i64:
+    a.add(x)
+    #^^^^^^^
+
+fn make(p: &Plus, x: i64) -> i64:
+    use_adder(p, x)

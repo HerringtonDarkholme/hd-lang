@@ -69,8 +69,8 @@ impl Bytes:
                 return i64(value)
         0
 
-## The name of the section of counts.
-pub let COUNTS: string = "hd.counts"
+# The name of the section of counts.
+let COUNTS: string = "hd.counts"
 
 ## A function's type.
 pub struct Signature:
