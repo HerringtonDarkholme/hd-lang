@@ -5,7 +5,7 @@ pub fn main!() -> void $ Console + Clock:
     println("outside ${step_key().is_some()}")
     first := step_do!("charge", fn!() -> string: step_key().unwrap_or("none"))
     second := step_do!("charge", fn!() -> string:
-        sleep!(ms(1500))
+        sleep!(ms(6000))
         step_key().unwrap_or("none")
     )
     println(first)

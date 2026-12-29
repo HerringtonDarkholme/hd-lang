@@ -5,7 +5,7 @@ use std.time.{Clock, ms, sleep}
 
 pub fn main!() -> void $ Console + Clock + Args + FsRead:
     println("ready")
-    sleep!(ms(1500))
+    sleep!(ms(6000))
     println(args().join(" "))
     match read_text!(Path("note.txt")):
         .Ok(text) => println(text)

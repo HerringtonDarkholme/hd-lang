@@ -3,6 +3,6 @@ use std.time.{Clock, ms, sleep}
 
 pub fn main!() -> ExitCode $ Console + Clock:
     println("charge")
-    sleep!(ms(1500))
+    sleep!(ms(6000))
     println("remind")
     ExitCode(7)
