@@ -1,7 +1,7 @@
 # @dump: stdout
-# @build: release | wasmtime release
+# @build: release | native release
 # Release builds make these calls tail calls (#2422), so each chain runs
-# 1,000,000 calls deep in one frame on Node and on Wasmtime. Dev keeps
+# 1,000,000 calls deep: in one frame on Node, and on the 16 MiB of stack of `native`. Dev keeps
 # every frame and runs out of stack.
 use std.meta.inline
 

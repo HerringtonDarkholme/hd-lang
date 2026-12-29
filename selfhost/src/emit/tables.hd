@@ -74,6 +74,13 @@ pub struct ProgramTables:
     ## Custom sections, by name: the contract of the packages' hosts, and the
     ## tables of its C providers.
     pub sections: List[(string, List[u8])] = []
+    ## Closed-world RTA single-target devirtualization: sorted `(family, word,
+    ## target)` entries where every constructed vtable of `family` maps `word`
+    ## to the same target helper. Empty in open-world (REPL) builds.
+    pub devirt: List[(Hash128, u32, Sym)] = []
+    ## For each vtable in `tables`, the trait families that produced it, so
+    ## link-time settlement can clear devirtualized slots to `NONE`.
+    pub table_families: List[List[Hash128]] = []
 
 ## A constant-initialized binding in a Wasm global: its class, its first
 ## bits, and whether a checked teardown gives it them back.

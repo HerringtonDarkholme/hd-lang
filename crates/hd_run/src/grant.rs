@@ -39,7 +39,7 @@ pub struct Grants {
 /// (`cli.host.package.manifest-consent`, `no-flag-consent`,
 /// `cli.cap.order.deny`), indexed once by key: `false` for a key that the
 /// table or any flag denies, `true` for one whose table value is an
-/// explicit `true` and that nothing denies. Wasmtime's native preflight asks
+/// explicit `true` and that nothing denies. The native host's preflight asks
 /// it; the program `hd` makes it (`Consent` of
 /// `selfhost/src/command/providers.hd`), and asks the same before it selects a
 /// provider.

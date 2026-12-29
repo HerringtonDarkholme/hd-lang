@@ -11,11 +11,11 @@
 ##
 ## - `HD_CONFORMANCE_ONLY=a,b` runs the cases whose name contains one of the
 ##   parts, and prints each verdict.
-## - `HD_CONFORMANCE_ENGINE=wasmtime-only` runs programs and tests on
-##   Wasmtime, except the steps that name an engine. `wasmtime` runs each case
-##   on Node and then on Wasmtime, at the same paths and with no compiled
+## - `HD_CONFORMANCE_ENGINE=native-only` runs programs and tests on
+##   `native`, except the steps that name an engine. `native` runs each case
+##   on Node and then on `native`, at the same paths and with no compiled
 ##   program from before, compares what the programs and tests returned, and judges
-##   the case by Wasmtime.
+##   the case by `native`.
 ## - `HD_TEST_JOBS` sets how many cases run at once: by default the number of
 ##   processors, and at most 8.
 ## - `HD_TEST_TIMINGS=1` writes the seconds of each step to standard error.
@@ -101,9 +101,9 @@ pub fn run!(
     if env("HD_CACHE").is_some():
         share_images!(Path(env("HD_CACHE").expect("a cache")), shared)
     tested := probe!(hd, shared, jobs_of_hd).map_err(fn(why): ToolError.Host(why))?
-    mode := Mode::named(env("HD_CONFORMANCE_ENGINE").unwrap_or(""), tested.wasmtime)?
+    mode := Mode::named(env("HD_CONFORMANCE_ENGINE").unwrap_or(""), tested.native)?
     fallback := env("HD_ENGINE").filter(fn(name): !name.is_empty()).unwrap_or(tested.engine)
-    if mode != .WasmtimeOnly:
+    if mode != .NativeOnly:
         needs_node!()?
     runner := box(
         Runner {
@@ -125,7 +125,7 @@ pub fn run!(
         # The two runs of a comparison use the same paths one after the
         # other, and never each other's files.
         first := if compared: Option.Some(run_case!(runner, name, .NodeBaseline, true)) else: .None
-        own := if compared: Mode.WasmtimeOnly else: mode
+        own := if compared: Mode.NativeOnly else: mode
         report := run_case!(runner, name, own, compared)
         if timed:
             for step in &report.steps:

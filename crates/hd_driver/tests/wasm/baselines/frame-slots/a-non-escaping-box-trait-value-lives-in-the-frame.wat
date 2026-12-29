@@ -9,7 +9,6 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 3 funcref))
   (func $promoted (param $x i64) (result i64) (local $t0 i32)
     ;; 29 |     let m: *dyn Meter = box(Gauge { n: x })
     global.get $stack
@@ -36,7 +35,7 @@
     i32.const 8
     i32.add
     ;; 30 |     measure(m)
-    i32.const 408 ;; &vtable[impl Meter for Gauge.read]
+    i32.const 408 ;; &vtable[_]
     call $measure
     ;; 29 |     let m: *dyn Meter = box(Gauge { n: x })
     local.get $t0
@@ -54,16 +53,14 @@
     i64.store $heap
     local.get $t0
     ;; 45 |     keep_meter(m, out)
-    i32.const 408 ;; &vtable[impl Meter for Gauge.read]
+    i32.const 408 ;; &vtable[_]
     local.get $out
     return_call $keep_meter
   )
   (func $measure (param $m.0 i32) (param $m.1 i32) (result i64)
     ;; 22 |     m.read() + 1
     local.get $m.0
-    local.get $m.1
-    i32.load $heap
-    call_indirect $table0 (param i32) (result i64)
+    i64.load $heap
     i64.const 1
     i64.add
   )
@@ -153,7 +150,7 @@
         i32.const 8
         i32.add
     ;; 36 |         sum += measure(m)
-        i32.const 408 ;; &vtable[impl Meter for Gauge.read]
+        i32.const 408 ;; &vtable[_]
         call $measure
         i64.add
         local.set $sum
@@ -192,7 +189,7 @@
         local.get $fallback.0
         call $rt:release_ref
       end
-      i32.const 408 ;; &vtable[impl Meter for Gauge.read]
+      i32.const 408 ;; &vtable[_]
       local.set $cond
     else
       local.get $fallback.0

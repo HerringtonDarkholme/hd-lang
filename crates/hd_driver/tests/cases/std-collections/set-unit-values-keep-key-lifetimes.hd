@@ -1,5 +1,5 @@
 # @dump: stdout
-# @build: dev | checked | release | wasmtime release
+# @build: dev | checked | release | native release
 # expected: zero-sized and counted keys preserve duplicates, snapshots,
 # retain, insertion order and drain ownership with a zero-sized map value.
 use std.collections.Set

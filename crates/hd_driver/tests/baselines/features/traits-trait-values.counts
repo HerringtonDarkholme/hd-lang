@@ -33,6 +33,8 @@ fn boxed(u: User) -> *dyn Greet:
 
 fn through_mut(g: &mut dyn Greet, n: string) -> usize:
     g.rename(n)
+> app/main/through_mut
+>   retain counted reference (conservative: source call)
     g.twice()
 
 fn local_mut(u: User, n: string) -> usize:
@@ -40,3 +42,6 @@ fn local_mut(u: User, n: string) -> usize:
 > app/main/local_mut
 >   release app.main.User [name.0] (last use)
     through_mut(&mut v, n)
+>   retain counted reference (conservative: source call)
+>   release counted reference (overwritten)
+>   release string (last use)

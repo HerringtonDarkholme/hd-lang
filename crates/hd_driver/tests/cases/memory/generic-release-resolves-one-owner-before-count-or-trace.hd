@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: std release | std wasmtime release
+# @build: std release | std native release
 # @helpers: std/rt.cycle/release
 # expected: one block_of lookup, then count or trace using that owner.
 use std.meta.inline

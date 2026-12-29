@@ -108,13 +108,6 @@ std/rt.alloc/release_value#0 [std.encoding.json.JsonWriteError]
 std/rt.alloc/release_value#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout]]
 std/collections.list/impl[T] Drop for List[T].drop#0 [string]
 std/collections.list/impl[T] Drop for List[T].drop#0 [std.meta.Facts]
-rt:dyn_slot#0
-rt:dyn_slot#1
-rt:dyn_slot#2
-rt:dyn_slot#3
-rt:dyn_slot#4
-rt:type_id
-rt:hd:Console/write_sync
 rt:release_ref
 rt:panic#0
 rt:release_known

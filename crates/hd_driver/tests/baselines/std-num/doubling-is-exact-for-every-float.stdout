@@ -91,7 +91,7 @@ nan nan
 2 2
 2147483650 2147483650
 1077936128 1077936128
-== @build: wasmtime release
+== @build: native release
 exit: 0
 -- stdout
 nan nan nan
@@ -114,7 +114,7 @@ nan nan
 2 2
 2147483650 2147483650
 1077936128 1077936128
-== @build: wasmtime release checked
+== @build: native release checked
 exit: 0
 -- stdout
 nan nan nan

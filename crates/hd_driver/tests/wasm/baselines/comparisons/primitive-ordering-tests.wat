@@ -173,7 +173,7 @@
     i32.eq
   )
 )
-== @build: wasmtime release
+== @build: native release
 (module
   (func $policy (param $a i32) (param $b i32) (param $equal i32) (result i32)
     ;; 23 |     match a.cmp(&b):

@@ -1,5 +1,5 @@
 # @dump: stdout
-# @build: std dev | std release | std wasmtime release | std release checked | std wasmtime release checked
+# @build: std dev | std release | std native release | std release checked | std native release checked
 # Generic release shares its owner lookup with collector dispatch.
 # Interior owned strings keep their owner; checked builds observe both
 # static and owning count operations through their original path.

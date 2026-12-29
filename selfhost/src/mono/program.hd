@@ -32,7 +32,7 @@ use pkg.tir.tag.{
 }
 use pkg.tir.topo.{step, view}
 use pkg.types.intern.NONE
-use pkg.types.pool.{Pool, STRING, VOID}
+use pkg.types.pool.{EMPTY_LIST, Pool, STRING, VOID}
 
 ## What names the body that an instance runs.
 @derive(Eq, Hash, Debug)
@@ -149,6 +149,8 @@ pub enum SlotRecv:
 ## One concrete instantiated trait's table (§13.5, §13.16).
 pub struct VTable:
     pub trait_: u32
+    ## The trait's own arguments (without `Self`), for RTA family grouping.
+    pub trait_args: u32
     ## Per method of `slot_methods`, its target, or `.None` for one that
     ## keeps no slot.
     pub slots: List[CallTarget?]
@@ -721,7 +723,16 @@ tests:
             },
         ]
         let slots: List[CallTarget?] = [.Some(at(6)), .None]
-        c.vtables = [VTable { trait_: 0, slots, recv: [], parents: [], digest: ZERO }]
+        c.vtables = [
+            VTable {
+                trait_: 0,
+                trait_args: EMPTY_LIST,
+                slots,
+                recv: [],
+                parents: [],
+                digest: ZERO,
+            },
+        ]
         c.host_defaults[(0, u32(VOID))] = at(7)
         c.boundary[u32(VOID)] = BoundaryCodecs {
             seq: .Some(

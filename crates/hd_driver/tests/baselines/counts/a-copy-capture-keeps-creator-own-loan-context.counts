@@ -13,7 +13,7 @@ fn run_plain(f: fn() -> void) -> void:
 fn probe() -> (string, string):
     p := box(Cell { value: "a", other: "o" })
 > app/main/probe
->   release app.main.Cell [value.0, other.0] (last use)
+>   release *mut app.main.Cell (last use)
     r := &p.other
     run_plain(fn() -> void: p.value = "b")
 >   release counted reference (overwritten)

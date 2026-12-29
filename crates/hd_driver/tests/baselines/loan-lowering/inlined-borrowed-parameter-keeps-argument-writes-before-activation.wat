@@ -435,7 +435,7 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
-  (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "heap" (memory $heap 1))
   (func $probe (param $target i32) (param $alias i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 23 |     target.set(argument(alias))
     local.get $target
@@ -558,7 +558,7 @@
     end
   )
 )
-== @build: wasmtime release
+== @build: native release
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "loan_share" (func $loan_share (param i32)))
@@ -566,7 +566,7 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
-  (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "heap" (memory $heap 1))
   (func $probe (param $target i32) (param $alias i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 23 |     target.set(argument(alias))
     local.get $target

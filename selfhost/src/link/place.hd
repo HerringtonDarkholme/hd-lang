@@ -1,5 +1,5 @@
 ## The order of a program's functions in its module, which is their order in
-## memory: Wasmtime lays out the machine code by function number.
+## memory: `native` lays out the machine code by function number.
 ##
 ## The pages of a large program's hot code do not fit the table of recent
 ## addresses (the TLB), so a call of a far function waits for its page's.
@@ -37,7 +37,7 @@ let HOTTEST: u64 = 1 << 42
 let HEAVIEST: u64 = 1 << 20
 
 # The bytes of Wasm whose machine code 128 pages of 4 KB hold, the first-level
-# table of an x64 core: Cranelift makes some two bytes of each.
+# table of an x64 core: some two bytes for each.
 let REACH: usize = 1 << 18
 # The most code of a cluster, in bytes of Wasm: some 8 pages of machine code.
 let CLUSTER: u64 = 16384

@@ -125,14 +125,14 @@ pub fn count(n: i64) -> i64:
 >   local $6 x: i64 [read assigned]
 >   %0 = Read copy [$0] : i64
 >   %1 = NewStruct [0:i64 %0] : Counter
->   %2 = Box #1 #0 : ()
+>   %2 = Box #1 #1 : ()
 >   %3 = Store [$1] %1 : ()
->   %4 = Ref mut frame [$1] : *mut Counter
+>   %4 = Ref take mut [$1] : *mut Counter
 >   %5 = Store [$2] %4 : ()
 >   %6 = Read move [$2] : *mut Counter
 >   %7 = Intrinsic Empty [] : ()
->   %8 = Coerce %6 [RefToTraitValue %1] : Step
->   %9 = Drop [%6] : ()
+>   %8 = Coerce %6 [RefToTraitValue -] : Step
+>   %9 = LoanEnd [%6] : ()
 >   %10 = Block %8 : Step
 >   %11 = RefDyn %10 : *mut dyn Step
 >   %12 = NewStruct [%11] : Erased
@@ -169,7 +169,6 @@ pub fn count(n: i64) -> i64:
 >   %46 = Break L1 %45 : never
 >   %47 = Block - : i64
 >   %48 = Scope %47 [] : i64
->   %49 = Drop [$1] : ()
->   %50 = Block %48 : i64
->   storage sub 0: $1 slot, $4 slot
+>   %49 = Block %48 : i64
+>   storage sub 0: $1 cell, $4 slot
 >   summary kept [] writes

@@ -109,7 +109,7 @@
     global.set $stack
   )
 )
-== @build: wasmtime release
+== @build: native release
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "impl StringBuilder.push" (func $"impl StringBuilder.push" (param i32 i32 i32)))

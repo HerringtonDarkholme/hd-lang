@@ -213,7 +213,6 @@ std/rt.alloc/release_value#0 [std.fs.FsError]
 std/rt.alloc/release_value#0 [Result[*mut std.fs.File, std.fs.FsError]]
 rt:dyn_slot#0
 rt:dyn_slot#1
-rt:hd:Console/write_sync
 rt:dyn_trap#0
 rt:hd:FsWrite/open_options.drive
 rt:dyn_trap#1

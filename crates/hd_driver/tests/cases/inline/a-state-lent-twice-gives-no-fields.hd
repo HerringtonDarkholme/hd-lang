@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # Release: `run` lends its `Meter` to two calls. The second lend's fields
 # are whatever the first call left, so neither site gets the slot's
 # fields: each prices `feed` as written, over an ordinary site's

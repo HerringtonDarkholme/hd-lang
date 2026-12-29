@@ -124,8 +124,8 @@
 == @build: release
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 3 funcref))
+  (import "fixture" "heap" (memory $heap 1))
+  (import "fixture" "table0" (table $table0 9 funcref))
   (func $"impl Node.child_value" (param $self i32) (result i32)
     ;; 15 |         self.value += 1
     local.get $self
@@ -145,9 +145,9 @@
         br_if 0
         br 1
       end
-      i32.const 678 ;; &"child"
+      i32.const 640 ;; &"child"
       i32.const 5
-      i32.const 0
+      i32.const 3
       call_indirect $table0 (param i32 i32)
       unreachable
     end
@@ -165,11 +165,11 @@
     i32.load $heap
   )
 )
-== @build: wasmtime release
+== @build: native release
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 3 funcref))
+  (import "fixture" "heap" (memory $heap 1))
+  (import "fixture" "table0" (table $table0 9 funcref))
   (func $"impl Node.child_value" (param $self i32) (result i32)
     ;; 15 |         self.value += 1
     local.get $self
@@ -189,9 +189,9 @@
         br_if 0
         br 1
       end
-      i32.const 678 ;; &"child"
+      i32.const 640 ;; &"child"
       i32.const 5
-      i32.const 0
+      i32.const 3
       call_indirect $table0 (param i32 i32)
       unreachable
     end

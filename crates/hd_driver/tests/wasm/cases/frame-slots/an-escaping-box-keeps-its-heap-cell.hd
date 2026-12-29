@@ -37,6 +37,30 @@ fn outlives_loop(n: i64) -> i64:
         .Some(c) => c.n
         .None => 0
 
+@inline(.Never)
+fn steal_chain(dst: &mut *mut Counter, c: *mut Counter) -> void:
+    x := c
+    y := x
+    *dst = y
+
+@inline(.Never)
+fn mid_stash(c: *mut Counter, out: &mut List[*mut Counter]) -> i64:
+    stash_and_read(c, out)
+
 fn copied_by_lent_callee(x: i64, out: &mut List[*mut Counter]) -> i64:
     c := box(Counter { n: x })
     stash_and_read(c, out)
+
+fn stolen_through_borrowing_chain(x: i64, dst: &mut *mut Counter) -> void:
+    c := box(Counter { n: x })
+    steal_chain(dst, c)
+
+fn stolen_through_lent_mid_call(x: i64, out: &mut List[*mut Counter]) -> i64:
+    c := box(Counter { n: x })
+    mid_stash(c, out)
+
+fn returned_via_ref_join(cond: bool, x: i64, y: i64) -> *mut Counter:
+    a := box(Counter { n: x })
+    b := box(Counter { n: y })
+    r := if cond: &a else: &b
+    *r

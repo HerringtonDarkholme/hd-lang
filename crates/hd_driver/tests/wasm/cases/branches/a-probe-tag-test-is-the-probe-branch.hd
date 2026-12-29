@@ -1,7 +1,7 @@
 # expected: Map.get(...).copied() feeds the returned pointer condition directly into unwrap/match/let-else without a second tag test (#3069)
 # expected: Copy Clone wrapper remains a call rather than a copy (#3069)
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # A map probe or a checked list read sets an optional's tag from its
 # condition, and a consumer that only tests the tag branches on that
 # condition instead (#2926): one branch, no tag local, no second test.

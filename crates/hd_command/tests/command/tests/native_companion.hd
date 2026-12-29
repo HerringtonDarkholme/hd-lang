@@ -1,10 +1,10 @@
-## `hd build --engine wasmtime` writes the Rust companion `NAME.host.rs`
+## `hd build --engine native` writes the Rust companion `NAME.host.rs`
 ## beside `NAME.wasm` (`cli.host.package.native-artifact-companion`): the same
 ## text on every build (`native-deterministic`), and a `.wasm` byte-identical
 ## to the Node build's (`native-wasm-identity`). A build that needs no
 ## companion leaves none behind. What the companion does in a Rust program is
 ## tested in `tests/all/native_companion.rs`.
-use pkg.{Place, exits, place, prints, program, wasmtime}
+use pkg.{Place, exits, native, place, prints, program}
 use std.fs.{FsRead, FsWrite, create_dir_all, remove_file}
 use std.host.Env
 use std.process.Process
@@ -13,7 +13,7 @@ use std.time.minutes
 
 # A package whose program calls a `@host` trait of its own.
 fn hosted!() -> Place $ Env + FsRead + FsWrite + TestRunner:
-    wasmtime()
+    native()
     place!(
         "probe",
         [
@@ -31,7 +31,7 @@ fn hosted!() -> Place $ Env + FsRead + FsWrite + TestRunner:
 
 # A package that calls none.
 fn plain!() -> Place $ Env + FsRead + FsWrite + TestRunner:
-    wasmtime()
+    native()
     place!(
         "plain",
         [("hd.toml", prints("probe")), ("src/main.hd", program!("native_companion/plain.hd"))],
@@ -55,14 +55,14 @@ it("writes the same companion and the module of Node", timeout=5minutes):
     at := hosted!()
     # cost: three builds of each form.
     for (how, out) in forms():
-        build!(&at, "wasmtime", how.clone())
+        build!(&at, "native", how.clone())
         text := at.read!("$out.host.rs")
         module := at.bytes!("$out.wasm")
         assert(at.has!("$out.host.mjs"), out)
         assert(text.contains("pub trait Server {"), "$out:\n$text")
         assert(text.contains("pub fn server(mut self"), "$out:\n$text")
 
-        build!(&at, "wasmtime", how.clone())
+        build!(&at, "native", how.clone())
         assert_equal(at.read!("$out.host.rs"), text, "$out: deterministic")
 
         build!(&at, "node", how)
@@ -72,15 +72,15 @@ it("writes the same companion and the module of Node", timeout=5minutes):
 it("writes no companion for a module without package host traits", timeout=5minutes):
     at := plain!()
     for (how, out) in forms():
-        build!(&at, "wasmtime", how)
+        build!(&at, "native", how)
         assert(at.has!("$out.wasm"), out)
         assert(!at.has!("$out.host.rs"), out)
         assert(!at.has!("$out.host.mjs"), out)
 
-# `cli.host.package.native-cli-no-node`: with `HD_ENGINE=wasmtime` and no
+# `cli.host.package.native-cli-no-node`: with `HD_ENGINE=native` and no
 # `node` on PATH, `hd run` and `hd FILE.wasm` of a module needing a package
 # host trait choose Node and fail before the guest starts, naming Node. A plain
-# module still runs on Wasmtime, which needs no Node.
+# module still runs on `native`, which needs no Node.
 it("names Node when a package host trait has none", timeout=5minutes):
     at := hosted!()
     exits(&at.hd!(["build"]), 0)
@@ -90,7 +90,7 @@ it("names Node when a package host trait has none", timeout=5minutes):
     for args in [["run"], ["run", "--release"], ["build/debug/probe.wasm"]]:
         ran := at.command!(args)
             .env("PATH", empty.to_string())
-            .env("HD_ENGINE", "wasmtime")
+            .env("HD_ENGINE", "native")
             .run!()
             .unwrap()
         exits(&ran, 101)
@@ -99,18 +99,18 @@ it("names Node when a package host trait has none", timeout=5minutes):
     ran := plain!()
         .command!(["run"])
         .env("PATH", empty.to_string())
-        .env("HD_ENGINE", "wasmtime")
+        .env("HD_ENGINE", "native")
         .run!()
         .unwrap()
     assert_equal(ran.stdout, "plain\n", ran.stderr)
 
 it("keeps and repairs the companions of a native release", timeout=5minutes):
     at := hosted!()
-    build!(&at, "wasmtime", ["--release"])
+    build!(&at, "native", ["--release"])
     assert(at.has!("build/release/probe.cwasm"))
     assert(!at.has!("build/release/probe.wasm"))
     assert(at.has!("build/release/probe.host.mjs"))
     text := at.read!("build/release/probe.host.rs")
     remove_file!(at.root.join("build/release/probe.host.rs")).unwrap()
-    build!(&at, "wasmtime", ["--release"])
+    build!(&at, "native", ["--release"])
     assert_equal(at.read!("build/release/probe.host.rs"), text)

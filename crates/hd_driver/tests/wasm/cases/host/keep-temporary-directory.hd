@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: v8 release | wasmtime release
+# @build: v8 release | native release
 # Keeping a directory only updates the shared cleanup flag and returns its path.
 use std.fs.TempDir
 use std.path.Path

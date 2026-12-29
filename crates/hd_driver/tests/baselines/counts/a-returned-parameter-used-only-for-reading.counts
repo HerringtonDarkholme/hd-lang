@@ -54,7 +54,6 @@ fn temporary_reference() -> usize:
 > app/main/temporary_reference
 >   release *app.main.Point (last use)
     result := weaken(point)
->   retain *app.main.Point (stored)
     result.n
 
 struct Named:

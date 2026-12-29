@@ -6,10 +6,10 @@
 //! Where the program `hd` runs on Node, `hd --launcher` answered it, so the
 //! `hd` that started Node reads from a file what to run ([`Handed`]).
 //!
-//! cost: on Wasmtime nothing beside the run itself; on Node the module once
+//! cost: on `native` nothing beside the run itself; on Node the module once
 //! to a file and back.
 
-#[cfg(not(feature = "wasmtime"))]
+#[cfg(not(feature = "native"))]
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -23,7 +23,6 @@ use super::build::{Module, engine, kept};
 use super::durable;
 use super::{flag, strings, text, whole};
 use crate::engine::{EngineKind, ProgramLimits};
-use crate::level_of;
 use crate::node::CLibrary;
 
 /// Where a program that ran writes how it ended, on standard error, whose
@@ -87,8 +86,6 @@ impl Reporter {
 pub(crate) struct Next {
     pub(crate) host: HostSetup,
     pub(crate) engine: EngineKind,
-    /// Whether its module is optimized (`cli.profile.pipeline.one`).
-    pub(crate) optimized: bool,
     /// Where `--profile` writes.
     pub(crate) profile: Option<PathBuf>,
     pub(crate) reporter: Reporter,
@@ -150,7 +147,6 @@ fn read_next(r: &mut Reader<'_>, module: Module, c: Vec<CLibrary>) -> Result<Nex
     let program = r.str().to_owned();
     let args = strings(r);
     let engine = engine(r)?;
-    let optimized = flag(r);
     let grants = grants(r);
     let limits = ProgramLimits {
         wall_ms: flag(r).then(|| r.u64()),
@@ -168,7 +164,6 @@ fn read_next(r: &mut Reader<'_>, module: Module, c: Vec<CLibrary>) -> Result<Nex
             program,
         },
         engine,
-        optimized,
         profile,
         site,
         reporter,
@@ -231,14 +226,14 @@ pub(crate) fn hand_over(file: PathBuf) {
 }
 
 /// What the command runs last, if it runs a program.
-#[cfg(feature = "wasmtime")]
+#[cfg(feature = "native")]
 pub(crate) fn next() -> Option<Next> {
     crate::lock(&NEXT).take()
 }
 
 /// What [`HANDED`] holds: the directory, how to run the program and its
-/// module. No build that needs it has Wasmtime, so there is no image, no C
-/// library and no durable run.
+/// module. No build that needs it has hd's own engine, so there is no image,
+/// no C library and no durable run.
 fn handed_bytes(asked: &[u8], next: &Next) -> Vec<u8> {
     let mut out = Writer::default();
     let here = std::env::current_dir().unwrap_or_default();
@@ -248,10 +243,10 @@ fn handed_bytes(asked: &[u8], next: &Next) -> Vec<u8> {
     out.bytes
 }
 
-#[cfg(not(feature = "wasmtime"))]
+#[cfg(not(feature = "native"))]
 pub(crate) struct Handed;
 
-#[cfg(not(feature = "wasmtime"))]
+#[cfg(not(feature = "native"))]
 impl Handed {
     /// What `file` holds, which is then removed; none for a command that runs
     /// no program.
@@ -286,7 +281,6 @@ impl Next {
         let mut reporter = self.reporter;
         let ended = crate::engine::run(
             self.engine,
-            level_of(self.optimized),
             match &self.module.native {
                 Some(native) => hd_run::artifact::Image::Native(native),
                 None => hd_run::artifact::Image::Wasm(&self.module.wasm),

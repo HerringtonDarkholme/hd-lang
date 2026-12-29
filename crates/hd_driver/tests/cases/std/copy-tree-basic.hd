@@ -1,5 +1,5 @@
 # @dump: stdout wat
-# @build: wasmtime dev | wasmtime checked | wasmtime release
+# @build: native dev | native checked | native release
 # expected: copy files, empty directories and symbolic links with the shared helper, without traversing links
 use std.fs.{FsRead, FsWrite, MemoryFs, copy_dir_all}
 use std.path.Path

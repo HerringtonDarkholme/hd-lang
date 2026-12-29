@@ -3,7 +3,7 @@
 ## call for a method that returns at once, and a cold leaf frame for one that
 ## may wait; a method that no reachable code calls links no host method, and
 ## its slot traps (`docs/compiler/wasm.md` §23.23,
-## `crates/hd_run_wasmtime/DESIGN.md` §17.2).
+## `crates/hd_host/DESIGN.md` §17.2).
 ##
 ## A trait's methods come from the host ABI's table for std's own, from a C
 ## provider's table (`docs/compiler/native-ffi.md`, "Wasm"), or, for a runtime
@@ -22,7 +22,7 @@ use pkg.mono.rows.has_row_params
 use pkg.tables.boundary.{Way, crossing, handle_of, is_tags, span}
 use pkg.tables.contract.{Methods, is_never, lent, new_methods, wire_name}
 use pkg.tables.cx.{Cx, Made}
-use pkg.tables.slots.{Payload, built, slot, table}
+use pkg.tables.slots.{Payload, built, slot, table, table_at}
 use pkg.types.pool.{EMPTY_LIST, I32, STRING, TyData, USIZE}
 
 ## The slot of `method`, whose trait is at `args`, when no reachable code calls
@@ -168,7 +168,7 @@ fn handle_table(cx: &mut Cx, def: u32, package: bool, k: u64) -> Made[void]:
         || cx.env.trait_methods(def).any(fn(m): cx.out.dyn_methods.contains(m))
     )
     handle := bridge.map(fn(b): b.wire).unwrap_or(key)
-    let .TraitValue(target, _, _) = cx.pool.get(handle) else:
+    let .TraitValue(target, target_args, _) = cx.pool.get(handle) else:
         return .Err(.Bug("a host handle's wire is no trait value"))
     tree := match &found:
         .Some(t) =>
@@ -190,6 +190,7 @@ fn handle_table(cx: &mut Cx, def: u32, package: bool, k: u64) -> Made[void]:
         .Some(identity) => methods.record(cx, identity, [], true)
         .None => pass
     t := built(cx, target, slots, parents)?
+    cx.record_table_slots(k, target, target_args, &t)
     cx.fill(k, t)
     .Ok(())
 
@@ -221,11 +222,16 @@ fn walk(cx: &mut Cx, tree: &Tree, methods: &mut Methods) -> Made[(List[*Helper],
             continue
         let .Some(under) = stack.pop() else:
             break
-        k := table(cx, at.owner, at.slots, at.parents)?
+        k := table_at(cx, at.owner, trait_args_of(cx, at.args), at.slots, at.parents)?
         made[(at.owner, at.args)] = k
         at = under
         at.parents.push(k)
     .Ok((at.slots, at.parents))
+
+# The trait arguments of `args` after `Self`.
+fn trait_args_of(cx: &mut Cx, args: u32) -> u32:
+    items := cx.pool.list_items(args)
+    if items.len() <= 1: EMPTY_LIST else: cx.pool.list(&items.slice(1, items.len()))
 
 fn frame(cx: &mut Cx, tree: &Tree, owner: u32, args: u32, methods: &mut Methods) -> Made[Frame]:
     let mut slots: List[*Helper] = []

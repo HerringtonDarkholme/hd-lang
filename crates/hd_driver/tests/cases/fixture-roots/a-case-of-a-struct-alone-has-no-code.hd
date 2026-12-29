@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: dev | wasmtime
+# @build: dev | native
 # A module of declarations builds, and lists nothing as skipped.
 struct Point:
     x: i32

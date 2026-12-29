@@ -13,7 +13,7 @@
     return_call_indirect $table0 (param i32 i32 i32) (result i32 i32 i32 i32 i32)
   )
 )
-== @build: wasmtime release
+== @build: native release
 (module
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 0 funcref))

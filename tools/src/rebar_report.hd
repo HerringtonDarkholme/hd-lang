@@ -5,7 +5,7 @@ use std.num.Integer
 use std.text.StringBuilder
 use std.time.ms
 
-ENGINES := ["rust/regex", "hd/wasmtime", "hd/node", "go/regexp", "pcre2", "javascript/v8"]
+ENGINES := ["rust/regex", "hd/native", "hd/node", "go/regexp", "pcre2", "javascript/v8"]
 
 # The reference splits records before decoding quoted fields; keep that grammar.
 pub fn fields(line: string) -> List[string]:
@@ -195,15 +195,15 @@ pub fn report(csv: string) -> Result[string, ToolError]:
                 (
                     bench.times.contains_key(&"rust/regex")
                     && (
-                        bench.times.contains_key(&"hd/wasmtime")
+                        bench.times.contains_key(&"hd/native")
                         || bench.times.contains_key(&"hd/node")
                     )
                 )
         )
         .collect::[List[Bench]]()
     ranked.sort_by(fn(left, right):
-        l := ratio(left, "hd/wasmtime")
-        r := ratio(right, "hd/wasmtime")
+        l := ratio(left, "hd/native")
+        r := ratio(right, "hd/native")
         difference := (
             (if r.is_nan() || r == 0.0: 0.0 else: r)
             - (if l.is_nan() || l == 0.0: 0.0 else: l)
@@ -274,18 +274,18 @@ tests:
     it("rebar report: reference-derived CSV preserves overwrite, ranking, ties and errors"):
         csv := """name,engine,err,median
 "quoted,bench",rust/regex,,1.125us
-"quoted,bench",hd/wasmtime,,2.675us
+"quoted,bench",hd/native,,2.675us
 "quoted,bench",hd/node,,3.375us
 "quoted,bench",go/regexp,,.001s
 tied,rust/regex,,1.125us
-tied,hd/wasmtime,,2.675us
+tied,hd/native,,2.675us
 node-only,rust/regex,,1005ns
 node-only,hd/node,,12345ns
 unranked,javascript/v8,,1ms
 failed,hd/node,"wrong ""count"", expected 2",
 "quoted,bench",hd/node,,4.5us
 """
-        expected := """| benchmark | Rust regex | hd/wasmtime | hd/node | go/regexp | pcre2 | javascript/v8 |
+        expected := """| benchmark | Rust regex | hd/native | hd/node | go/regexp | pcre2 | javascript/v8 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | quoted,bench | 1.13 us | 2.38× | 4.00× | 888.89× | - | - |
 | tied | 1.13 us | 2.38× | - | - | - | - |
@@ -293,7 +293,7 @@ failed,hd/node,"wrong ""count"", expected 2",
 
 Geometric mean of the ratio to Rust regex, over the benchmarks each engine ran:
 
-- hd/wasmtime: 2.38× over 2
+- hd/native: 2.38× over 2
 - hd/node: 7.01× over 2
 - go/regexp: 888.89× over 1
 

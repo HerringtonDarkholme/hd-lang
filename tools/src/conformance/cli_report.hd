@@ -13,7 +13,7 @@ pub fn seconds(took: Duration) -> string:
 
 # The steps of one kind: programs, or `hd test`.
 struct Steps:
-    wasmtime: usize = 0
+    native: usize = 0
     node: usize = 0
     # Steps whose `--engine` names no engine.
     other: usize = 0
@@ -23,7 +23,7 @@ struct Totals:
     programs: Steps = Steps {}
     test_commands: Steps = Steps {}
     node_time: Duration = 0s
-    wasmtime_time: Duration = 0s
+    native_time: Duration = 0s
 
 fn totals(reports: &List[Report]) -> Totals:
     let mut found = Totals {}
@@ -33,9 +33,9 @@ fn totals(reports: &List[Report]) -> Totals:
                 continue
             steps := if route.test: &mut found.test_commands else: &mut found.programs
             match route.engine:
-                "wasmtime" =>
-                    steps.wasmtime += 1
-                    found.wasmtime_time += step.took
+                "native" =>
+                    steps.native += 1
+                    found.native_time += step.took
                 "node" =>
                     steps.node += 1
                     steps.node_cases.insert(report.name)
@@ -47,10 +47,10 @@ fn mode_name(mode: &Mode) -> string:
     match mode:
         .Default => "Default"
         .NodeBaseline => "NodeBaseline"
-        .WasmtimeOnly => "WasmtimeOnly"
+        .NativeOnly => "NativeOnly"
         .Compare => "Compare"
 
-## The counts of a run in `mode` that took `wall`. The Wasmtime modes name the
+## The counts of a run in `mode` that took `wall`. The native modes name the
 ## cases that still run on Node.
 pub fn counts(mode: &Mode, reports: &List[Report], wall: Duration) -> string:
     let passed = 0
@@ -66,9 +66,9 @@ pub fn counts(mode: &Mode, reports: &List[Report], wall: Duration) -> string:
         "CLI tier ${mode_name(mode)}: ${reports.len()} cases, $passed pass, $failed fail, ${reports.len() - passed - failed} unsupported; wall ${seconds(wall)}s\n",
     )
     out.push(
-        "CLI runtime-command steps attempted: Wasmtime programs ${found.programs.wasmtime}, Node programs ${found.programs.node}, other/invalid engine ${found.programs.other + found.test_commands.other}, Wasmtime test commands ${found.test_commands.wasmtime}, Node test commands ${found.test_commands.node} (not a count of guest executions)\n",
+        "CLI runtime-command steps attempted: native programs ${found.programs.native}, Node programs ${found.programs.node}, other/invalid engine ${found.programs.other + found.test_commands.other}, native test commands ${found.test_commands.native}, Node test commands ${found.test_commands.node} (not a count of guest executions)\n",
     )
-    if *mode == .WasmtimeOnly || *mode == .Compare:
+    if *mode == .NativeOnly || *mode == .Compare:
         for (label, cases) in [
             ("program", &found.programs.node_cases),
             ("test", &found.test_commands.node_cases),
@@ -87,7 +87,7 @@ struct Pairs:
     # Steps that name their own engine.
     excluded: usize = 0
 
-## The steps of the cases on Node beside the same steps on Wasmtime.
+## The steps of the cases on Node beside the same steps on `native`.
 @derive(Eq, Debug)
 pub struct Comparison:
     programs: Pairs = Pairs {}
@@ -106,13 +106,13 @@ impl Comparison:
 
     ## Adds one case, by the exact bytes of both runs, and returns a line for
     ## each step where they differ.
-    pub fn add(&mut self, node: &Report, wasmtime: &Report) -> List[string]:
+    pub fn add(&mut self, node: &Report, native: &Report) -> List[string]:
         let mut lines: List[string] = []
-        steps := max(node.steps.len(), wasmtime.steps.len())
+        steps := max(node.steps.len(), native.steps.len())
         for index in 0..steps:
             on_node := returned(node, index)
-            on_wasmtime := returned(wasmtime, index)
-            let .Some(either) = on_node.or(on_wasmtime) else:
+            on_native := returned(native, index)
+            let .Some(either) = on_node.or(on_native) else:
                 continue
             test := either._0.route.as_ref().is_some_and(fn(route): route.test)
             pairs := if test: &mut self.test_commands else: &mut self.programs
@@ -120,33 +120,33 @@ impl Comparison:
             if either._0.explicit:
                 pairs.excluded += 1
                 continue
-            match (on_node, on_wasmtime):
+            match (on_node, on_native):
                 (.Some(first), .Some(second)) =>
                     if first._1 == second._1:
                         pairs.matched += 1
                     else:
                         pairs.different += 1
                         lines.push(
-                            "CLI engine difference $step: Node ${shown(first._1)}; Wasmtime ${shown(second._1)}",
+                            "CLI engine difference $step: Node ${shown(first._1)}; native ${shown(second._1)}",
                         )
                 _ =>
                     pairs.missing += 1
                     lines.push(
-                        "CLI engine comparison missing $step: Node ${on_node.is_some()}, Wasmtime ${on_wasmtime.is_some()}",
+                        "CLI engine comparison missing $step: Node ${on_node.is_some()}, native ${on_native.is_some()}",
                     )
         lines
 
     ## The counts, with the time that the commands took on each engine.
-    pub fn counts(&self, node: &List[Report], wasmtime: &List[Report]) -> string:
+    pub fn counts(&self, node: &List[Report], native: &List[Report]) -> string:
         let mut out = StringBuilder::new()
         for (label, pairs) in [("program", &self.programs), ("test", &self.test_commands)]:
             out.push(
-                "CLI Node/Wasmtime $label-command comparison: ${pairs.matched} raw status/stdout/stderr matches, ${pairs.different} differences, ${pairs.missing} missing pairs, ${pairs.excluded} explicit-engine exclusions (not a count of guest executions)\n",
+                "CLI Node/native $label-command comparison: ${pairs.matched} raw status/stdout/stderr matches, ${pairs.different} differences, ${pairs.missing} missing pairs, ${pairs.excluded} explicit-engine exclusions (not a count of guest executions)\n",
             )
         on_node := seconds(totals(node).node_time)
-        on_wasmtime := seconds(totals(wasmtime).wasmtime_time)
+        on_native := seconds(totals(native).native_time)
         out.push(
-            "CLI comparison aggregate runtime-command wall (including compilation and startup): Node ${on_node}s, Wasmtime ${on_wasmtime}s\n",
+            "CLI comparison aggregate runtime-command wall (including compilation and startup): Node ${on_node}s, native ${on_native}s\n",
         )
         out.build()
 
@@ -195,8 +195,8 @@ tests:
                     [
                         step(0, "node", took=2ms),
                         step(1, "node", test=true, took=3ms),
-                        step(2, "wasmtime", took=7ms),
-                        step(3, "wasmtime", test=true, took=11ms),
+                        step(2, "native", took=7ms),
+                        step(3, "native", test=true, took=11ms),
                         step(4, "", took=100ms),
                         step(5, "custom", took=100ms),
                         step(6, "custom", test=true, took=100ms),
@@ -205,22 +205,22 @@ tests:
             ],
         )
         assert_equal(found.node_time, 5ms)
-        assert_equal(found.wasmtime_time, 18ms)
+        assert_equal(found.native_time, 18ms)
         assert_equal((found.programs.other, found.test_commands.other), (1, 1))
 
-    it("the counts name the cases that a Wasmtime mode leaves on Node"):
+    it("the counts name the cases that a native mode leaves on Node"):
         failed := Report { name: "b", verdict: .Fail("why"), steps: [step(0, "node")] }
         absent := Report { name: "c", verdict: .UnsupportedOptionalEngine("why") }
-        reports := [report("a", [step(0, "wasmtime"), step(1, "node", test=true)]), failed, absent]
-        said := counts(&Mode.WasmtimeOnly, &reports, 1500ms)
+        reports := [report("a", [step(0, "native"), step(1, "node", test=true)]), failed, absent]
+        said := counts(&Mode.NativeOnly, &reports, 1500ms)
         assert(
             said.starts_with(
-                "CLI tier WasmtimeOnly: 3 cases, 1 pass, 1 fail, 1 unsupported; wall 1.500000s\n",
+                "CLI tier NativeOnly: 3 cases, 1 pass, 1 fail, 1 unsupported; wall 1.500000s\n",
             ),
             reason=said,
         )
         assert(
-            said.contains("Wasmtime programs 1, Node programs 1, other/invalid engine 0, "),
+            said.contains("native programs 1, Node programs 1, other/invalid engine 0, "),
             reason=said,
         )
         assert(
@@ -242,18 +242,18 @@ tests:
                 step(4, "", ran=wrote([1])),
             ],
         )
-        wasmtime := report(
+        native := report(
             "synthetic",
             [
-                step(0, "wasmtime", ran=wrote([1])),
-                step(1, "wasmtime", ran=wrote([0xfe])),
-                step(2, "wasmtime"),
-                step(3, "wasmtime", explicit=true, ran=wrote([2])),
+                step(0, "native", ran=wrote([1])),
+                step(1, "native", ran=wrote([0xfe])),
+                step(2, "native"),
+                step(3, "native", explicit=true, ran=wrote([2])),
                 step(4, "", ran=wrote([2])),
             ],
         )
         let mut found = Comparison {}
-        lines := found.add(&node, &wasmtime)
+        lines := found.add(&node, &native)
         want := Pairs { matched: 1, different: 1, missing: 1, excluded: 1 }
         assert_equal(found.programs, want)
         assert_equal(found.test_commands, Pairs {})
@@ -261,7 +261,7 @@ tests:
         assert(lines[0].starts_with("CLI engine difference cli/synthetic step 2: Node status 0"))
         assert_equal(
             lines[1],
-            "CLI engine comparison missing cli/synthetic step 3: Node true, Wasmtime false",
+            "CLI engine comparison missing cli/synthetic step 3: Node true, native false",
         )
         tested := fn(engine: string):
             report(
@@ -271,6 +271,6 @@ tests:
                     step(1, engine, test=true, explicit=true, ran=wrote([])),
                 ],
             )
-        assert(found.add(&tested("node"), &tested("wasmtime")).is_empty())
+        assert(found.add(&tested("node"), &tested("native")).is_empty())
         assert_equal(found.test_commands, Pairs { matched: 1, excluded: 1 })
         assert_equal(found.programs, want)

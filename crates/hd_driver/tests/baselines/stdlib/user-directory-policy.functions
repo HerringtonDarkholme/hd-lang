@@ -236,9 +236,6 @@ std/rt.alloc/release_value#0 [Map[string, string]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.collections.map.MapSlot[string, string]]]
 std/rt.alloc/release_value#0 [std.host.HostError]
 std/rt.alloc/release_value#0 [std.host.ScriptedSys]
-rt:dyn_slot#0
-rt:dyn_slot#1
-rt:dyn_slot#2
 rt:hd:Console/write_sync
 rt:release_known
 rt:panic#0

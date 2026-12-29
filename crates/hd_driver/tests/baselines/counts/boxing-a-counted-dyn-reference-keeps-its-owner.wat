@@ -103,28 +103,16 @@
 )
 == @build: release
 (module
-  (import "fixture" "heap" (memory $heap 129))
-  (func $"recorded[*Score]" (param $value.0 i32) (param $value.1 i32) (result i32) (local $t0 i32)
+  (func $"recorded[*Score]" (param $value.0 i32) (param $value.1 i32) (result i32)
     ;; ...
     ;; 18 |     let erased: *dyn Inspectable = box(value)
     local.get $value.0
     ;; ...
-    local.get $t0
-    local.get $value.1
-    i32.store $heap offset=12
-    local.get $t0
-    i32.const 8
-    i32.add
-    ;; ...
   )
-  (func $"recorded[*Item]" (param $value i32) (result i32) (local $t0 i32)
+  (func $"recorded[*Item]" (param $value i32) (result i32)
     ;; ...
     ;; 18 |     let erased: *dyn Inspectable = box(value)
     local.get $value
-    ;; ...
-    local.get $t0
-    i32.const 8
-    i32.add
     ;; ...
   )
 )

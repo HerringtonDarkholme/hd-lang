@@ -3,6 +3,7 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:ctx_new" (func $rt:ctx_new (param i32 i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
+  (import "fixture" "rt:drive" (func $rt:drive (param i32 i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
@@ -28,7 +29,7 @@
   (import "fixture" "rewake" (global $rewake (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 19 funcref))
+  (import "fixture" "table0" (table $table0 18 funcref))
   (func $dynamic'1 (param $frame i32) (param $reader.0 i32) (param $reader.1 i32) (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32) (local $t3 i32) (local $t4 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 22 |     reader.measure!(values)
     global.get $stack
@@ -210,10 +211,7 @@
                   call $retain
                 end
                 local.get $values.buffer.ptr
-                local.get $t1
-                i32.load $heap offset=36
-                i32.load $heap offset=4
-                call_indirect $table0 (param i32 i32 i32 i32 i32) (result i32 i32)
+                call $rt:drive
                 local.get $values.buffer.ptr
                 global.get $heap_floor
                 i32.ge_u
@@ -790,7 +788,7 @@
     end
     i32.const 0
     local.get $block'1
-    i32.const 696 ;; &vtable[rt:dyn_trap, rt:drive]
+    i32.const 696 ;; &vtable[rt:dyn_trap, _]
     local.get $block'2
     local.get $t1
     local.get $t2

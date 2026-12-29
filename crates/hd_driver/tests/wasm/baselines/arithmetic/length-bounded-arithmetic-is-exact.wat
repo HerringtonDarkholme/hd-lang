@@ -8,7 +8,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 4 funcref))
+  (import "fixture" "table0" (table $table0 5 funcref))
   (func $widened'1 (param $xs i32) (result i64) (local $h i64) (local $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 23 |     for i in 0..xs.len():
     local.get $xs
@@ -169,7 +169,7 @@
       i32.const 31
       i32.const 16 ;; &""
       i32.const 0
-      i32.const 1
+      i32.const 2
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -238,7 +238,7 @@
       i32.const 2
       i32.const 16 ;; &""
       i32.const 0
-      i32.const 1
+      i32.const 2
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -307,7 +307,7 @@
       i64.const 31
       i32.const 16 ;; &""
       i32.const 0
-      i32.const 2
+      i32.const 3
       call_indirect $table0 (param i64 i64 i32 i32)
       unreachable
     end
@@ -379,7 +379,7 @@
       i64.const 6
       i32.const 16 ;; &""
       i32.const 0
-      i32.const 2
+      i32.const 3
       call_indirect $table0 (param i64 i64 i32 i32)
       unreachable
     end

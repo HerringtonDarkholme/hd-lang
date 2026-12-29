@@ -20,17 +20,17 @@ The host implements that trait as a *provider*:
 - **On Node,** the provider is a JavaScript module the package names in its
   `hd.toml`. Generated glue handles the Wasm ABI, so the provider exports
   plain methods.
-- **On Wasmtime,** `hd build --engine wasmtime` writes the module and a
+- **On `native`,** `hd build --engine native` writes the module and a
   generated Rust companion beside it:
 
   ```sh
-  hd build --engine wasmtime
+  hd build --engine native
   # main.wasm       the plugin
   # main.host.rs    one Rust trait per host interface, with its codecs
   ```
 
   Your application implements those Rust traits and registers them when it
-  instantiates the module, through `hd_run_wasmtime::native`.
+  instantiates the module, through `hd_host::native`.
 
 **What the host controls.**
 
@@ -111,7 +111,7 @@ What keeps the sandbox closed:
 - **Refusal comes first.** A missing capability stops the run before the
   module starts, not halfway through.
 - **WebAssembly isolation.** The module has its own linear memory, and it
-  reaches the host only through the capabilities it was granted. On Wasmtime
+  reaches the host only through the capabilities it was granted. On `native`
   it runs in process; on Node it runs on V8.
 - **Fakes for tests.** Each standard capability has a fake, so a test can fix
   the clock, the random source or the files a program sees.
@@ -160,7 +160,7 @@ hd resume --cancel ID       # ends a stopped run without running it
 
 `hd run --durable [NAME]` starts a package's executable the same way, and
 `--format json` gives the id and the list as JSON lines. Durable runs need
-the Wasmtime engine
+the `native` engine
 ([Durable Runs](../../spec/cli/command-line.md#durable-runs)).
 
 **What a run keeps.** Each run is a directory under `.hd/runs/` of the

@@ -1,7 +1,7 @@
 # @dump: wat
-# @build: wasmtime release | v8 release
+# @build: native release | v8 release
 # The same policy covers a handwritten comparison and a derived one.
-# On wasmtime the two local references can bind directly. The inliner
+# On `native` the two local references can bind directly. The inliner
 # prices each prepared body after simplification. Entry's string
 # comparisons are expensive. The V8 build retains its ordinary policy.
 @derive(Eq, PartialOrd, Ord)

@@ -49,4 +49,6 @@ pub fn main() -> void $ Console:
 >   release string (last use)
     t.nodes.push(.Some(box(Node { key: 5 })))
     println("${t.key(0)} ${kept(2)}")
+>   retain *mut app.main.Node? (stored)
+>   release *mut app.main.Node (last use)
 >   release string (last use)

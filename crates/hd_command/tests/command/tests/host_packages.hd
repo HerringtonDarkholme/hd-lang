@@ -7,7 +7,7 @@ use pkg.cached.{CHECK, Kept, linked}
 use pkg.checked.{own_name, package}
 use pkg.wasm.each_op
 use pkg.world.{Files, World, needing, world}
-use pkg.{checkout, exits, program, wasmtime}
+use pkg.{checkout, exits, native, program}
 use std.fs.{FsRead, FsWrite, canonicalize, read_text}
 use std.host.Env
 use std.process.Process
@@ -137,11 +137,11 @@ it("names a trait by the package that owns it, and its version", timeout=3minute
     assert(made[0]._0 != made[1]._0 && made[0]._1 != made[1]._1, debug(&made[1]._1))
 
 # `hd run` starts a program on the engine of its providers: Node for JavaScript, which
-# takes the instructions that every engine has, and Wasmtime for C. A module that
+# takes the instructions that every engine has, and `native` for C. A module that
 # `hd build` leaves is for any engine, and has the bytes of the first. Nothing is checked
 # again but for another provider, and nothing linked for a program that is stored.
 it("chooses the instructions by the engine of the provider", timeout=3minutes):
-    wasmtime()
+    native()
     cases := checkout!().join("spec/conformance/cli/widening-product-portable-host")
     given := package!(
         [

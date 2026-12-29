@@ -145,9 +145,7 @@ fn session!(hd: &HdCommand, cache: Path) -> Result[Session, ToolError] $ Clock +
     write_text!(inputs, script()).map_err(fn(error): ToolError.Host("$inputs: $error"))?
     named := hd.display
     let mut child = Command::new(hd.argv[0])
-        .args(
-            [hd.argv.slice(1, hd.argv.len())..., "--repl", "--engine", "wasmtime", string(inputs)],
-        )
+        .args([hd.argv.slice(1, hd.argv.len())..., "--repl", "--engine", "native", string(inputs)])
         .current_dir(cache)
         .env("HD_CACHE", string(cache))
         .stdout(.Piped)

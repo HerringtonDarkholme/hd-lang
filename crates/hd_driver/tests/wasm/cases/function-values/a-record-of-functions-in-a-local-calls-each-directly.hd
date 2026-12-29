@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # #3007: `ops` holds a struct literal of an item and a closure literal
 # with no captures, and `apply`, copied into `run`, calls through both
 # fields. A read of a field of a local stored once with a literal is the

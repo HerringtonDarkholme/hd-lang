@@ -25,7 +25,7 @@
     local.get $dir.path.0
   )
 )
-== @build: wasmtime release
+== @build: native release
 (module
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))

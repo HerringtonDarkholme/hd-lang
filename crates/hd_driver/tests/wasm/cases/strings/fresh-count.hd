@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # After a literal, a concatenation owns a new buffer. After a string it may lie
 # in that one's, so it keeps the generic count, as the mixed join's view does.
 fn fresh(name: string) -> usize:

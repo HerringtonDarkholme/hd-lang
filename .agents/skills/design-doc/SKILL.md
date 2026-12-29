@@ -128,7 +128,7 @@ not:
   commands, text and JSON output, exit statuses, `hd.toml` keys, platforms,
   security, CLI conformance cases.
 - **Runtime and host:** object layout and counting, host ABI parity (Node,
-  wasmtime), suspension and cancellation, failure and cleanup, footprint,
+  native), suspension and cancellation, failure and cleanup, footprint,
   benchmarks, sandbox and grants.
 
 ## Style

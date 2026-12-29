@@ -3,7 +3,7 @@
 ## (`crates/hd_command/src/repl.rs`). The rules of the REPL say what to do with
 ## it ([`pkg.lsp.repl`]).
 ##
-## The job `session` starts one. It holds the engine, 1 for Wasmtime, whether the
+## The job `session` starts one. It holds the engine, 1 for `native`, whether the
 ## session is a terminal's, where Ctrl-C stops the input that runs, and the
 ## program of its package, or none for a session outside any package.
 ##
@@ -21,7 +21,7 @@
 ## | `close` | | |
 ##
 ## On Node the driver only builds: this program runs what `program` gives
-## ([`pkg.command.node_session`]), and `run` and `clear` are Wasmtime's.
+## ([`pkg.command.node_session`]), and `run` and `clear` are the engine `native`'s.
 ##
 ## Cost: two jobs for each input, its build and its run.
 use pkg.command.compile.{Subject, asked, job, number_of, put_engine, whole}

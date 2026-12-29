@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # A length held in a local the loop never stores still changes when the
 # list does (#3042): a fact about `size` and `xs.len()` rests on memory as
 # well as on the local. Each loop here can shorten the list behind its

@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release std
+# @build: native release std
 # The constant range enters immediately. Skipping a value must still
 # check the next index, even when the last value is skipped.
 pub fn count(xs: &List[List[i32]], n: usize) -> usize:

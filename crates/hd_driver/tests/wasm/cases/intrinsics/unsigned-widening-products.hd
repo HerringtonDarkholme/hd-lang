@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: dev | release | wasmtime dev | wasmtime release
+# @build: dev | release | native dev | native release
 # expected: one next-width multiply for narrow types; four limb products or one wide operation for u64, with low/high projections (#3023).
 
 fn byte_product(a: u8, b: u8) -> (u8, u8):

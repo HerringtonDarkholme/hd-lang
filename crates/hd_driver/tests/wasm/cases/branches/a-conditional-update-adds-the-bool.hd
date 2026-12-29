@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # A conditional update of an integer local adds the condition, or a
 # `select` of its operand and 0, with no branch (#2936): `n += 1`,
 # `n -= 1` on `i64` (the bool zero-extended), `n += k`, and

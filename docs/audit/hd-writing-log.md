@@ -3074,3 +3074,6 @@ Append one row per mistake. Kind is `syntax`, `type`, `api` or `semantic`; Helpe
 | 2026-12-29 | numbers read whole (#3384) | syntax | `it("...", expect_panic: "..."):`, a named argument with a colon. | `trailing-block-position`: a trailing callback block is not valid inside brackets | No: it does not name `=` | `expect_panic="..."`. | Opus 5.6 |
 | 2026-12-29 | numbers read whole (#3384) | syntax | `0x0707u16`. | a radix literal uses a conversion, not a suffix: write `u16(value)` | Yes | `u16(0x0707)`. | Opus 5.6 |
 | 2026-12-29 | numbers read whole (#3384) | types | `!value` of a `u64`. | `type-mismatch`: in operand: expected bool, found u64 | Partly: it does not name `~` | `~value`. | Opus 5.6 |
+| 2026-12-29 | the engine `native` alone (#3384) | syntax | `"native" \| "wasmtime" => ..`, two patterns in one arm. | `syntax-error`: match patterns do not use '\|'; write a separate arm for each pattern | Yes | An arm for each. | Opus 5.6 |
+| 2026-12-29 | the engine `native` alone (#3384) | syntax | `[...a, ...b]` for the values of two lists. | `syntax-error`: a spread is written after its value: write 'value...' | Yes | `[a..., b...]`. | Opus 5.6 |
+| 2026-12-29 | the engine `native` alone (#3384) | names | A second `ran :=` in one block. | `duplicate-binding` | Yes | Another name. | Opus 5.6 |

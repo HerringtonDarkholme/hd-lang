@@ -116,11 +116,11 @@ pub fn main() -> void $ Console:
 >   %85 = LoanEnd [%83] : ()
 >   %86 = Read move [$0] : Map[string, List[*mut Item]]
 >   %87 = Intrinsic Empty [] : ()
->   %88 = Box #5 #0 : ()
+>   %88 = Box #5 #1 : ()
 >   %89 = Store [$5] %86 : ()
->   %90 = Ref mut frame [$5] : *mut Map[string, List[*mut Item]]
+>   %90 = Ref take mut [$5] : *mut Map[string, List[*mut Item]]
 >   %91 = Store [$6] %90 : ()
->   %144 = Block - : ()
+>   %143 = Block - : ()
     println(m[&"b"][0].n)
 >   %92 = Read borrow [$6] : *mut Map[string, List[*mut Item]]
 >   %93 = LoanBegin %92 #0 : ()
@@ -172,7 +172,6 @@ pub fn main() -> void $ Console:
 >   %139 = Drop [$6] : ()
 >   %140 = Read copy [*%134 .n] : i32
 >   %141 = Drop [%134] : ()
->   %142 = Call std/console/println[i32] (%140) : ()
->   %143 = Drop [$5] : ()
->   storage sub 0: $0 slot, $1 slot, $2 cell, $3 slot, $4 cell, $5 slot
+>   %142 = Call std/console/println[i32] (%140) tail : ()
+>   storage sub 0: $0 slot, $1 slot, $2 cell, $3 slot, $4 cell, $5 cell
 >   summary kept [] writes

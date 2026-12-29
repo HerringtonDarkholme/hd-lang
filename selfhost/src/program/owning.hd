@@ -362,12 +362,11 @@ impl Owning:
     fn lends_of(&self, c: &Callee) -> (u64, u64):
         let .Some(node) = self.node(c) else:
             return (0, 0)
-        let (lends, noescape) = match self.component.known.get(&node):
+        match self.component.known.get(&node):
             .Some(member) => (member.lends, member.noescape)
             .None =>
                 s := self.summary(node)
                 (s.lends, s.noescape)
-        (lends, noescape | self.build.lends(node._0, node._1))
 
     # The parameters that the instance `c` runs only borrows (zero retains,
     # zero releases, zero escapes), excluding `build.lends` and `lets_go`.
@@ -846,10 +845,12 @@ tests:
         job := owning_member(&build, &kept, &members, Job {})
         how := fn() -> List[(Pass, bool)]:
             [for k in 0..3 => (job.passes(&callee, k, 3), job.keeps(&callee, k, 3))]
-        assert(how() == [(.Lent, false), (.Lent, false), (.Lent, false)])
+        # Parameter 2's loan is returned, so its ABI passes `.Lent`, but
+        # `returned_loan` alone does not prove the body never stashes it.
+        assert(how() == [(.Lent, false), (.Lent, false), (.Lent, true)])
         members.lend(node, 2, 2)
         members.rely(node, 1)
-        assert(how() == [(.Owned, true), (.Lent, false), (.Lent, false)])
+        assert(how() == [(.Owned, true), (.Lent, false), (.Lent, true)])
         assert_equal((job.relies(&callee), members.lends(node)), (1, .Some(2)))
         # No walk found the fields it reaches yet, and none is asked.
         assert_equal(job.param_fields(&callee, 0), .None)

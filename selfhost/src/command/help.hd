@@ -38,11 +38,11 @@ let TIME_LIMIT: (string, string) = (
 )
 let DURABLE: (string, string) = (
     "--durable",
-    "run on wasmtime or native as a durable run, which hd resume continues after Ctrl-C, its time limit or a crash",
+    "run on the native engine as a durable run, which hd resume continues after Ctrl-C, its time limit or a crash",
 )
 let SAMPLING: (string, string) = (
     "--profile[=FILE]",
-    "record samples of the program on wasmtime or native as Firefox profiler JSON; default profile.json",
+    "record samples of the program on the native engine as Firefox profiler JSON; default profile.json",
 )
 let ENGINE: (string, string) = (
     "--engine NAME",
@@ -113,7 +113,7 @@ let COMMANDS: List[Command] = [
             "Build each executable NAME of the package to build/debug/NAME.wasm, or to",
             "build/release/ with --release. With FILE, a file of the package, build its module",
             "to build/debug/files/STEM.wasm, or to build/release/files/ with --release.",
-            "Release builds for wasmtime and native use .cwasm; --format wasm requests portable output.",
+            "Release builds for the native engine use .cwasm; --format wasm requests portable output.",
             "Dev and Node builds use .wasm. A package without an executable is only checked.",
             "Outside a package, hd build is an error.",
         ],
@@ -124,7 +124,10 @@ let COMMANDS: List[Command] = [
             PACKAGE,
             FORMAT,
             JOBS,
-            ("--format wasm", "write portable Wasm, including for release Wasmtime builds"),
+            (
+                "--format wasm",
+                "write portable Wasm, including for release builds for the native engine",
+            ),
         ],
     },
     Command {
@@ -176,7 +179,7 @@ let COMMANDS: List[Command] = [
             ("--shrink-fresh", "run every shrink attempt in a fresh instance"),
             (
                 "--durable",
-                "run each step in its own instance, as a durable run does; needs wasmtime or native",
+                "run each step in its own instance, as a durable run does; needs the native engine",
             ),
             (
                 "--affected",
@@ -327,7 +330,7 @@ let COMMANDS: List[Command] = [
         usage: "hd install [--root DIR] [--engine NAME] [--target NAME] [--format wasm] [--deny CAP]... SOURCE | hd install [--root DIR] --list",
         about: [
             "Build each executable for release and install a launcher using hd from PATH.",
-            "The engines wasmtime and native use .cwasm; node or --format wasm uses portable .wasm.",
+            "The native engine uses .cwasm; node or --format wasm uses portable .wasm.",
             "SOURCE uses hd add's path, git and version-query syntax; repeating it updates the same source.",
             "Use ~/.hd/bin, or --root then HD_INSTALL_ROOT. Print PATH guidance without editing shell files.",
         ],

@@ -240,7 +240,7 @@ impl Launcher for FakeLauncher:
         if self.native: .Some("x86_64-unknown-linux-gnu") else: .None
 
     fn engines(&self) -> string:
-        if self.native: "node wasmtime native" else: "node"
+        if self.native: "node native" else: "node"
 
     fn lock_file!(&mut self, path: string) -> Result[*mut dyn LockFile, string]:
         .Ok(box(FakeLock { path, said: self.locks }))

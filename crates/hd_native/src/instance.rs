@@ -27,9 +27,9 @@ enum Turn {
 
 type Switch = Suspend<Turn, (), Result<(), String>>;
 
-/// The stage's stack, as large as on Wasmtime: that of its Wasm code, and
+/// The stage's stack, as large as on `hd_engine`: that of its Wasm code, and
 /// what a thread that compiles has, for the driver's answers
-/// (`hd_run_wasmtime`'s `engine.rs`).
+/// (`hd_host`'s `engine.rs`).
 const STACK: usize = (16 << 20) + (32 << 20);
 
 /// What a memory gets from the system at once, and where it starts: a huge
@@ -183,7 +183,7 @@ impl rt::Host for Calls {
     }
 
     fn hash_seed(&mut self) -> u64 {
-        // The seed of a work report's instances (`hd_run_wasmtime`'s
+        // The seed of a work report's instances (`hd_host`'s
         // `host/rt.rs`): no answer of the stage depends on it.
         0x5EED
     }

@@ -212,6 +212,18 @@ fn shaped(h: &Shaped, p: &Program) -> Unit:
             }
             slot.dyn_read(p, target, read, &call)
         .DynTrap(params, results) => slot.dyn_trap(p, params, results)
+        .DynDispatch(_, word, steps, params, results) =>
+            let mut all = params.clone()
+            all.push(ptr)
+            let mut f = p.func("rt:dyn_dispatch", all, results.clone())
+            for k in 0..params.len():
+                f.get(u32(k))
+            f.get(u32(params.len()))
+            for off in steps:
+                f.vtable_step(*off)
+            f.load32(4 * word)
+            f.Code.call_indirect(params.clone(), results.clone())
+            f.finish()
         .TypeIdOf(parts) => slot.type_id(p, &parts, [])
         .RuntimeType(parts) => slot.type_id(p, &parts, [ptr])
         .TypeInfo(parts) => slot.type_info(p, &parts)

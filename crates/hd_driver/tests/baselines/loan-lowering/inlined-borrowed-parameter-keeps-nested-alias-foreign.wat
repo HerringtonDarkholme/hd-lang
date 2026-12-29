@@ -126,7 +126,7 @@
 == @build: release
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "heap" (memory $heap 1))
   (func $"impl Cell.outer" (param $self i32) (param $alias i32) (result i32)
     ;; 18 |         self.value += 1
     local.get $self
@@ -150,10 +150,10 @@
     i32.load $heap
   )
 )
-== @build: wasmtime release
+== @build: native release
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "heap" (memory $heap 1))
   (func $"impl Cell.outer" (param $self i32) (param $alias i32) (result i32)
     ;; 18 |         self.value += 1
     local.get $self

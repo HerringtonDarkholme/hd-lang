@@ -147,8 +147,8 @@ pub fn main() -> void $ Console:
 >   %111 = Box #5 #0 : ()
 >   %114 = Box #6 #1 : ()
 >   %118 = Box #7 #1 : ()
->   %129 = Box #8 #0 : ()
->   %137 = Block - : ()
+>   %129 = Box #8 #1 : ()
+>   %136 = Block - : ()
     println(xs[1].n)
 >   %44 = Read move [$4] : *mut List[*mut Item]
 >   %45 = Intrinsic Empty [] : ()
@@ -234,11 +234,10 @@ pub fn main() -> void $ Console:
 >   %127 = Read move [$5] : List[*mut Item]
 >   %128 = Intrinsic Empty [] : ()
 >   %130 = Store [$8] %127 : ()
->   %131 = Ref mut frame [$8] : *mut List[*mut Item]
+>   %131 = Ref take mut [$8] : *mut List[*mut Item]
 >   %132 = Call app/main/kept[] (%131) : i32
 >   %133 = Retain %132 Operation operand 0 #0 : ()
 >   %134 = Drop [%131] : ()
->   %135 = Drop [$8] : ()
->   %136 = Call std/console/println[i32] (%132) tail : ()
->   storage sub 0: $0 slot, $1 cell, $2 cell, $3 slot, $5 slot, $6 cell, $7 cell, $8 slot
+>   %135 = Call std/console/println[i32] (%132) tail : ()
+>   storage sub 0: $0 slot, $1 cell, $2 cell, $3 slot, $5 slot, $6 cell, $7 cell, $8 cell
 >   summary kept [] writes

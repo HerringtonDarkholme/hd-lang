@@ -16,7 +16,6 @@ std/rt.alloc/free_block#0
 std/rt.bytes/impl TextBuffer #2.grow_bytes#0
 std/console/eprintln#0 [string]
 std/rt.alloc/take#0
-rt:hd:Console/write_error_sync
 rt:panic#0
 rt:panic#1
 rt:release_ref

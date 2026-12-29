@@ -321,7 +321,7 @@
     end
   )
 )
-== @build: wasmtime release
+== @build: native release
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "inspect" (func $inspect (param i32) (result i64)))

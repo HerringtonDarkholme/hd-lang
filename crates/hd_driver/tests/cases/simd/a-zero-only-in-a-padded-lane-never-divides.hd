@@ -1,5 +1,5 @@
 # @dump: stdout
-# @build: dev | checked | release | wasmtime dev | wasmtime checked | wasmtime release
+# @build: dev | checked | release | native dev | native checked | native release
 # SIMD stage 4: a vector narrower than 16 bytes is one `v128` whose lanes
 # past its own are dead (types.simd.layout). A load fills them with zero,
 # so each divisor below holds zeros in its padded lanes. SIMD128 has no

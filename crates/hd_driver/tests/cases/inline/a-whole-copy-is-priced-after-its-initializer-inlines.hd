@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # The constructor and the borrower are considered in the same batch.
 # After the constructor inlines, the whole copy carries the constant
 # selector into the price. A runtime selector must retain the choice.

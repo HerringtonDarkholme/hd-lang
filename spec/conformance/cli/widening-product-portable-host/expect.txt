@@ -3,12 +3,12 @@ run: hd run
 stdout: 18446744073709551609 6
 run: hd run --release
 stdout: 18446744073709551609 6
-# Both raw Wasm profiles built for Wasmtime must load on Node.
-run: hd build --engine wasmtime
+# Both raw Wasm profiles built for the native engine must load on Node.
+run: hd build --engine native
 file: build/debug/host_probe.wasm
 run: hd build/debug/host_probe.wasm --engine node
 stdout: 18446744073709551609 6
-run: hd build --engine wasmtime --release --format wasm
+run: hd build --engine native --release --format wasm
 file: build/release/host_probe.wasm
 run: hd build/release/host_probe.wasm --engine node
 stdout: 18446744073709551609 6

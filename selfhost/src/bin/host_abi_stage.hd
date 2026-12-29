@@ -1,6 +1,6 @@
 # The host bindings' stage (#3384), which `hd build` and `hd run` ask for the
 # text beside a program whose package has host traits: its JavaScript glue,
-# its Rust companion and its C header (`crates/hd_run_wasmtime/DESIGN.md`
+# its Rust companion and its C header (`crates/hd_host/DESIGN.md`
 # §17).
 #
 # One instance answers every job of a command. It asks for its next job

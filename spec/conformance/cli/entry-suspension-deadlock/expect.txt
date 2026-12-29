@@ -5,7 +5,7 @@ run: hd --engine node main.hd
 exit: 3
 stdout: waiting
 stderr: panic: suspension-deadlock: the program waits, but no host operation is pending
-run: hd --engine wasmtime main.hd
+run: hd --engine native main.hd
 exit: 3
 stdout: waiting
 stderr: panic: suspension-deadlock: the program waits, but no host operation is pending

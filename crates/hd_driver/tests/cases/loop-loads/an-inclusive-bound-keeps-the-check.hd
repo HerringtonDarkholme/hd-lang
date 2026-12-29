@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # #2368: `i <= n` lets `i` reach the length, so the index keeps its
 # bounds check.
 

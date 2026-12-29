@@ -1,0 +1,436 @@
+//! What `tests/unit` reaches inside the engine: the feature `testing`,
+//! which only the crate's own dev-dependency turns on, so a normal build
+//! neither compiles nor exports it. The unit tests live outside `src` so
+//! that a test build compiles this library once, not again in test mode
+//! (`[lib] test = false`). It is not named `testing` because the crate
+//! already has a public `testing` module (the test providers).
+//!
+//! One module per source module the tests reach, at the same path. A
+//! private module's items the tests call are `pub` there and re-exported
+//! here. An item of a public module (`native`) or of a type the
+//! crate root exports stays `pub(crate)` and is reached through a wrapper
+//! here, so the crate's public API is the same with or without the
+//! feature, except for this module. The extension traits keep the
+//! method names, so a test calls `handles.insert(..)` as the engine does.
+//!
+//! Cost: nothing in a normal build; with the feature, the wrappers only
+//! forward.
+
+use std::sync::Arc;
+
+use crate::host::Host;
+use crate::{Module, NativeInstance, TestEngine, TestModule};
+
+/// A loaded [`Module`]'s compiled code.
+pub trait ModuleExt {
+    /// The code this module shares with every load of the same bytes and
+    /// engine config (`Arc::ptr_eq` tells one compilation from two).
+    fn code(&self) -> &Arc<hd_engine::Module>;
+}
+
+impl ModuleExt for Module {
+    fn code(&self) -> &Arc<hd_engine::Module> {
+        &self.0
+    }
+}
+
+/// A [`TestEngine`]'s engine.
+pub trait TestEngineExt {
+    /// The engine the pool runs on.
+    fn engine(&self) -> &hd_engine::Engine;
+}
+
+impl TestEngineExt for TestEngine {
+    fn engine(&self) -> &hd_engine::Engine {
+        &self.0.engine
+    }
+}
+
+/// A [`TestModule`]'s compiled code.
+pub trait TestModuleExt {
+    /// The code, shared by every compile of the same bytes.
+    fn code(&self) -> &Arc<hd_engine::Module>;
+}
+
+impl TestModuleExt for TestModule {
+    fn code(&self) -> &Arc<hd_engine::Module> {
+        &self.0.module
+    }
+}
+
+/// A [`NativeInstance`]'s host state.
+pub trait NativeInstanceExt {
+    /// The host state of the instance's store.
+    fn host(&self) -> &Host;
+}
+
+impl NativeInstanceExt for NativeInstance {
+    fn host(&self) -> &Host {
+        self.store.data()
+    }
+}
+
+pub use crate::engine::engine_config;
+pub use crate::precompiled::load_image;
+pub use crate::run::Shared;
+
+pub use crate::session::SessionRetention;
+
+/// `NativeSession`'s test hooks, which it keeps `pub(crate)`.
+pub trait SessionExt {
+    /// Rebuilds the session in linked base `wasm` from another session's
+    /// `journal`.
+    ///
+    /// # Errors
+    /// `wasm` is not a linked session's module, or the replay failed.
+    fn run_from(
+        &mut self,
+        journal: &[u8],
+        wasm: &[u8],
+        sources: &[(u32, &str)],
+    ) -> Result<crate::Ran, String>;
+    /// The host calls the session made, not served from a record.
+    fn host_calls(&self) -> u64;
+    /// Current retained code, instances and checkpoint storage.
+    ///
+    /// # Errors
+    /// The linked session no longer has its memory provider.
+    fn retention(&mut self) -> Result<SessionRetention, String>;
+}
+
+impl SessionExt for crate::NativeSession {
+    fn run_from(
+        &mut self,
+        journal: &[u8],
+        wasm: &[u8],
+        sources: &[(u32, &str)],
+    ) -> Result<crate::Ran, String> {
+        crate::NativeSession::run_from(self, journal, wasm, sources)
+    }
+    fn host_calls(&self) -> u64 {
+        crate::NativeSession::host_calls(self)
+    }
+    fn retention(&mut self) -> Result<SessionRetention, String> {
+        crate::NativeSession::retention(self)
+    }
+}
+pub mod abi {
+    pub use crate::abi::*;
+}
+pub mod cache {
+    pub use crate::cache::*;
+}
+pub mod cancel {
+    pub use crate::cancel::*;
+}
+pub mod checked_report {
+    pub use crate::checked_report::*;
+}
+pub mod code_cache {
+    pub use crate::code_cache::*;
+}
+pub mod codec {
+    pub use crate::codec::*;
+}
+pub mod fs {
+    pub use crate::fs::durable::{Synced, mark, trace};
+    pub use crate::fs::sandbox::Sandbox;
+    pub mod api {
+        pub use crate::fs::api::*;
+        pub use crate::fs::file::Access;
+        pub use crate::fs::sandbox::Sandbox;
+    }
+    #[cfg(windows)]
+    pub mod io {
+        pub use crate::fs::io::device_path;
+    }
+    pub mod ops {
+        pub use crate::fs::ops::*;
+    }
+    pub mod sandbox {
+        pub use crate::fs::sandbox::*;
+    }
+}
+pub mod host {
+    pub use crate::host::*;
+    pub mod output {
+        pub use crate::host::output::*;
+        pub use crate::runtime::reactor::Stream;
+    }
+}
+pub mod http {
+    pub mod connector {
+        pub use crate::http::connector::*;
+    }
+    pub mod request {
+        pub use crate::http::request::*;
+    }
+    pub mod target {
+        pub use crate::http::target::*;
+    }
+}
+pub mod limits {
+    pub use crate::limits::*;
+}
+
+/// `native`'s engine-only parts, which its public types keep
+/// `pub(crate)`.
+pub mod native {
+    pub use crate::native::*;
+
+    /// `Suspension::finish`, which only the engine calls.
+    pub trait SuspensionExt {
+        /// The delivered value, encoded, with any handle it holds issued
+        /// in `handles`; `None` while pending.
+        fn finish(&mut self, handles: &mut Handles) -> Option<Result<Vec<u8>, Failure>>;
+    }
+
+    impl SuspensionExt for Suspension {
+        fn finish(&mut self, handles: &mut Handles) -> Option<Result<Vec<u8>, Failure>> {
+            Suspension::finish(self, handles)
+        }
+    }
+
+    /// A C provider's suspending calls (`native::c_token`), started on
+    /// slots a test defines with the C ABI.
+    pub mod c_token {
+        use std::ffi::c_void;
+
+        use crate::native::Suspension;
+        use crate::native::c_token as token;
+        use crate::native::c_trampoline::{CType, Sig, Trampoline};
+
+        /// How many tokens are alive.
+        #[must_use]
+        pub fn live() -> usize {
+            token::live()
+        }
+
+        /// Starts a call of the `!` slot `call`,
+        /// `void (*)(void *self, hd_token, int64_t…)`, with `args`, whose
+        /// abort slot is `abort` and whose C result row is `result`, as the
+        /// engine's `.start` does.
+        ///
+        /// # Safety
+        ///
+        /// `call` and `abort` have those C signatures, and `this` lives
+        /// until the call is taken or aborted.
+        #[allow(unsafe_code)]
+        #[must_use]
+        pub unsafe fn start(
+            this: *mut c_void,
+            call: *const c_void,
+            abort: *const c_void,
+            args: &[i64],
+            result: &hd_host_abi::c::Ret,
+        ) -> Suspension {
+            let mut params = vec![CType::Ptr, CType::Ptr];
+            params.extend(args.iter().map(|_| CType::I64));
+            let trampoline = Trampoline::of(&Sig {
+                params,
+                result: None,
+            })
+            .expect("a Cranelift host");
+            let abort_trampoline = Trampoline::of(&Sig {
+                params: vec![CType::Ptr, CType::Ptr, CType::Bool],
+                result: None,
+            })
+            .expect("a Cranelift host");
+            let mut values = vec![this as u64];
+            values.extend(args.iter().map(|a| a.cast_unsigned()));
+            let expect = token::Expect::of(result).expect("a completion row");
+            let slots = token::Slots {
+                this,
+                call,
+                abort,
+                abort_trampoline,
+            };
+            // SAFETY: the caller's contract, passed on.
+            unsafe { token::start(slots, &trampoline, values, expect) }
+        }
+    }
+
+    /// The C call trampolines (`native::c_trampoline`).
+    pub mod c_trampoline {
+        pub use crate::native::c_trampoline::{CType, Sig, Trampoline, compiles, refuse};
+    }
+
+    /// The handle table's engine-side operations and its bounds.
+    pub mod handles {
+        use std::any::Any;
+
+        use crate::native::handles as table;
+        pub use crate::native::handles::*;
+        use crate::native::{Dispatch, HostError};
+
+        /// Slots per table.
+        pub const SLOTS: u32 = table::SLOTS;
+        /// Generations per slot.
+        pub const GENERATIONS: u32 = table::GENERATIONS;
+
+        /// The table's failure text for `message`.
+        #[must_use]
+        pub fn fail(message: &str) -> HostError {
+            table::fail(message)
+        }
+
+        /// A handle's trait object, out of its slot for one method call.
+        pub struct Lent(table::Lent);
+
+        impl Lent {
+            /// The trait object.
+            #[must_use]
+            pub fn value(&self) -> &dyn Any {
+                &*self.0.value
+            }
+        }
+
+        /// The engine's calls on a [`Handles`] table.
+        pub trait HandlesExt {
+            /// Issues a number for `value` of the handle trait at contract
+            /// interface `interface`.
+            ///
+            /// # Errors
+            /// The table is full.
+            fn insert(
+                &mut self,
+                interface: u32,
+                dispatch: Dispatch,
+                value: Box<dyn Any>,
+            ) -> Result<u32, HostError>;
+            /// Takes `number`'s trait object out for one call.
+            ///
+            /// # Errors
+            /// `number` is not a live handle of `interface`, or is lent.
+            fn lend(&mut self, number: u32, interface: u32) -> Result<Lent, HostError>;
+            /// Puts a lent trait object back.
+            fn restore(&mut self, lent: Lent);
+            /// Drops `number`'s trait object and retires its number.
+            ///
+            /// # Errors
+            /// `number` is not a live handle of `interface`.
+            fn release(&mut self, number: u32, interface: u32) -> Result<(), HostError>;
+            /// The live entries.
+            fn live(&self) -> usize;
+            /// The slots issued so far, live or not.
+            fn slot_count(&self) -> usize;
+            /// Fills the table to `count` vacant slots at `generation`,
+            /// none of them free.
+            fn fill_vacant(&mut self, count: usize, generation: u32);
+            /// Marks `slot` free for reuse.
+            fn free_slot(&mut self, slot: u32);
+            /// Takes a durable resume's numbers into an empty table.
+            ///
+            /// # Errors
+            /// The table is in use, or a number is no handle number.
+            fn reserve(&mut self, numbers: Vec<Reserved>) -> Result<(), HostError>;
+        }
+
+        impl HandlesExt for Handles {
+            fn insert(
+                &mut self,
+                interface: u32,
+                dispatch: Dispatch,
+                value: Box<dyn Any>,
+            ) -> Result<u32, HostError> {
+                Handles::insert(self, interface, dispatch, value)
+            }
+            fn lend(&mut self, number: u32, interface: u32) -> Result<Lent, HostError> {
+                Handles::lend(self, number, interface).map(Lent)
+            }
+            fn restore(&mut self, lent: Lent) {
+                Handles::restore(self, lent.0);
+            }
+            fn release(&mut self, number: u32, interface: u32) -> Result<(), HostError> {
+                Handles::release(self, number, interface)
+            }
+            fn live(&self) -> usize {
+                Handles::len(self)
+            }
+            fn slot_count(&self) -> usize {
+                Handles::slot_count(self)
+            }
+            fn fill_vacant(&mut self, count: usize, generation: u32) {
+                Handles::fill_vacant(self, count, generation);
+            }
+            fn free_slot(&mut self, slot: u32) {
+                Handles::free_slot(self, slot);
+            }
+            fn reserve(&mut self, numbers: Vec<Reserved>) -> Result<(), HostError> {
+                Handles::reserve(self, numbers)
+            }
+        }
+    }
+
+    pub mod wire {
+        pub use crate::native::Serde;
+        pub use crate::native::wire::*;
+
+        /// The JS host's failure text for `message`.
+        #[must_use]
+        pub fn fail(message: &str) -> super::HostError {
+            crate::native::wire::fail(message)
+        }
+    }
+}
+pub mod net {
+    pub mod ops {
+        pub use crate::abi::NetError;
+        pub use crate::net::ops::*;
+        pub use crate::net::socket::Udp;
+    }
+    pub mod socket {
+        pub use crate::abi::NetError;
+        pub use crate::net::CONNECT_ATTEMPT_TIMEOUT;
+        pub use crate::net::socket::*;
+    }
+    pub mod validate {
+        pub use crate::net::validate::*;
+    }
+}
+
+pub mod process {
+    pub use crate::process::environment::Environment;
+    pub mod native {
+        pub use crate::process::native::*;
+    }
+}
+pub mod runtime {
+    pub mod io {
+        pub use crate::runtime::io::*;
+    }
+    pub mod native_io {
+        pub use crate::runtime::native_io::*;
+    }
+    pub mod reactor {
+        pub use crate::runtime::reactor::*;
+    }
+}
+
+/// The test engine's pool, which `TestEngine` and `TestModule` keep
+/// `pub(crate)`.
+pub mod sys {
+    pub mod platform {
+        pub use crate::sys::platform::*;
+    }
+    pub use crate::sys::random::random;
+}
+
+pub mod test_engine {
+    pub use crate::test_engine::*;
+    pub mod engine {
+        pub use crate::test_engine::engine::*;
+    }
+}
+pub mod testing {
+    pub use crate::testing::*;
+    pub mod files {
+        pub use crate::testing::files::*;
+    }
+}
+pub mod workers {
+    pub use crate::workers::*;
+}
+pub mod steps {
+    pub use crate::steps::{Ended, Stepped, ran};
+}

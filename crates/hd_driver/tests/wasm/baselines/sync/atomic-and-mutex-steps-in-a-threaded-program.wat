@@ -10,7 +10,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "held_locks" (global $held_locks (mut i32)))
   (import "fixture" "heap" (memory $heap 1 65536 shared))
-  (import "fixture" "table0" (table $table0 8 funcref))
+  (import "fixture" "table0" (table $table0 7 funcref))
   (func $main#2 (param $env i32) (param $ctx i32) (result i64)
     ;; 37 |     total := scope(fn(s: &mut Scope) -> u64: s.spawn(fn() -> u64: bump() + u64(seen()) + add(2)).join())
     i32.const 40 ;; &HITS
@@ -28,7 +28,7 @@
   )
   (func $main'1 (param $provider0 i32) (param $provider0.vtable i32) (local $remaining i64) (local $at i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 37 |     total := scope(fn(s: &mut Scope) -> u64: s.spawn(fn() -> u64: bump() + u64(seen()) + add(2)).join())
-    i32.const 4
+    i32.const 3
     call $"scope[u64, main#closure1]"
     ;; 38 |     println("$total")
     local.tee $remaining
@@ -108,7 +108,7 @@
     i32.atomic.rmw.cmpxchg
     if
       i32.const 32
-      i32.const 5
+      i32.const 4
       call_indirect $table0 (param i32)
     end
     global.get $held_locks

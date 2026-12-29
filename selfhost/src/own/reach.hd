@@ -321,7 +321,12 @@ impl Reach:
             # Through a reference: where it points, and what is there.
             if !held.is_empty():
                 lies = held
-                held = self.holdings(&held)
+                # Under `self.cells`, `Ref` merges non-candidate storage into
+                # `held` (`found._0.with(found._1)`), so a dereference may
+                # peel off a non-candidate indirection (`&*T`, `&Holder`,
+                # `**T`) and still yield the candidate itself, or enter the
+                # candidate's own fields.
+                held = if self.cells: held.with(self.holdings(&held)) else: self.holdings(&held)
             else if self.targeted:
                 return .Some((lies, held))
             else:
@@ -608,8 +613,12 @@ impl Reach:
             typed := holders.without(&self.inert)
             kept := if direct != NONE || !typed.is_empty(): typed else: holders
             let changed = if m.is_empty(): false else: self.stored(direct, kept, m)
-            if addr_w && direct == NONE && kept.is_empty():
-                if self.escapes(self.addressed(w).within(&self.box_bits)):
+            # Storing a promoted box through a dereference (`direct == NONE`)
+            # may write into a non-candidate local (`&mut h`) or heap memory.
+            if direct == NONE && !self.box_bits.is_empty():
+                if !m.is_empty() && self.escapes(m.within(&self.box_bits)):
+                    changed = true
+                if addr_w && self.escapes(self.addressed(w).within(&self.box_bits)):
                     changed = true
             return changed
         if tag == CLOSURE:
@@ -732,19 +741,9 @@ impl Reach:
         # receives only a borrowed local ref to the referent payload, never
         # a counted `*dyn Trait` wrapper: only counted fields held inside
         # the payload can escape.
-        if k == 0 && b.tags[i] == CALL && cx.trait_value(b.ty[v]):
-            match b.callee(i):
-                .Some(.TraitMethod(_, method, _, _, _, _)) if (
-                    !cx.suspending(method)
-                    && cx.local_ref_param(method, 0, arg_count(b, i))
-                ) =>
-                    if b.tags[v] == READ:
-                        return match self.place(b, b.a[v]):
-                            .Some(found) => found._1
-                            .None => NOWHERE
-                    o := self.of(op.value)
-                    return self.holdings(&o)
-                _ => pass
+        if borrowed_trait_receiver(b, cx, i, op.value, k):
+            o := self.of(op.value)
+            return self.holdings(&o)
         if !cx.plain_reference(b.ty[v]):
             return self.of(op.value)
         if b.tags[i] == CALL:
@@ -760,6 +759,9 @@ impl Reach:
                     if raw:
                         return self.of(op.value)
                 .None => return self.of(op.value)
+        match cx.reference_target(b.ty[v]):
+            .Some(t) if !self.carries_origin(cx, t) => return NOWHERE
+            _ => pass
         tag := b.tags[v]
         if tag == REF && b.b[v] & REF_LOCAL != 0:
             return match self.place(b, b.a[v]):
@@ -773,9 +775,7 @@ impl Reach:
         ):
             o := self.of(b.a[v])
             return self.holdings(&o)
-        match cx.reference_target(b.ty[v]):
-            .Some(t) if !self.carries_origin(cx, t) => NOWHERE
-            _ => self.of(op.value)
+        self.of(op.value)
 
     # What a frame cell's closure is passed to may keep it.
     fn kept_by(&mut self, b: &Body, cx: *dyn OwnCx, i: usize, ops: &OperandTable) -> bool:
@@ -805,6 +805,16 @@ impl Reach:
                             ):
                                 box_esc = box_esc.with(self.addressed(op.value))
                             full.without(&self.box_bits).with(box_esc.within(&self.box_bits))
+                    .Some(_) if (
+                        !self.box_bits.is_empty()
+                        && !is_const(op.value)
+                        && is_counted_dyn(cx, b.ty[usize(op.value)])
+                    ) =>
+                        # A `noescape` callee taking `*dyn Trait` may still
+                        # dispatch `&self` methods that escape counted fields
+                        # held inside the concrete struct (e.g. via `*mut`).
+                        v := self.of(op.value)
+                        o = self.holdings(&v).within(&self.box_bits)
                     _ => pass
             if !o.is_empty() && self.escapes(o):
                 changed = true
@@ -836,15 +846,16 @@ impl Reach:
             if others.is_empty():
                 continue
             for k in self.of(op.value).bits():
-                l := usize(self.cands[k])
-                if self.carries_origin(cx, b.local_ty[l]) && self.grow_fact(F_HELD, l, others):
+                c := self.cands[k]
+                l := usize(c)
+                if self.carries_origin(cx, b.local_ty[l]) && self.hold(c, others):
                     changed = true
             if !made:
                 continue
             match local_in_place(b, b.a[v]):
                 .Some(local) =>
                     l := usize(local)
-                    if self.carries_origin(cx, b.local_ty[l]) && self.grow_fact(F_HELD, l, others):
+                    if self.carries_origin(cx, b.local_ty[l]) && self.hold(local, others):
                         changed = true
                 .None => pass
         changed
@@ -975,6 +986,29 @@ impl Reach:
         if raw.is_empty():
             return (access, raw)
         (access.with(raw), raw.without(&access))
+
+## Whether `ty` is a counted trait value (`dyn Trait`, `*dyn Trait`,
+## `*mut dyn Trait`), whose runtime RC uses `known = false` (`block_of`).
+pub fn is_counted_dyn(cx: *dyn OwnCx, ty: u32) -> bool:
+    if !cx.counted(ty):
+        return false
+    cx.trait_value(ty) || cx.reference(ty).is_some_and(fn(r): r._1)
+
+## Whether argument `k` (`v`) of call `i` is the borrowed `&self` / `&mut self`
+## receiver of a non-suspending trait-value method dispatch (never counted).
+pub fn borrowed_trait_receiver(b: &Body, cx: *dyn OwnCx, i: usize, v: u32, k: u32) -> bool:
+    if (
+        k != 0
+        || b.tags[i] != CALL
+        || is_const(v)
+        || cx.holds_suspension(b.ty[i])
+        || !cx.trait_value(b.ty[usize(v)])
+    ):
+        return false
+    match b.callee(i):
+        .Some(.TraitMethod(_, method, _, _, _, _)) =>
+            !cx.suspending(method) && cx.local_ref_param(method, 0, arg_count(b, i))
+        _ => false
 
 # Whether an instruction of `tag` neither keeps an operand nor hands one on,
 # but in its value.

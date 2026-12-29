@@ -23,6 +23,8 @@ impl Recorder for Log:
 fn tick(s: string) -> usize $ Recorder:
     rec := $.use(Recorder)
     rec.note(s)
+> app/main/tick
+>   retain counted reference (conservative: source call)
     rec.total()
 
 fn demo(a: string, b: string) -> usize:
@@ -33,5 +35,7 @@ fn demo(a: string, b: string) -> usize:
 >   retain *mut app.main.Log (stored)
 >   release app.main.Recorder (last use)
         _ := tick(a)
+>   retain counted reference (conservative: source call)
         _ := tick(b)
+>   retain counted reference (conservative: source call)
     tally.lines.len()

@@ -459,6 +459,7 @@ impl ProgramFile:
 
     fn vtable(&mut self) -> VTable?:
         trait_ := self.def()?
+        trait_args := self.ty()?
         digest := self.s.r.hash()
         parents := [for _ in 0..self.s.r.count() => self.s.r.u32()]
         let mut slots: List[CallTarget?] = []
@@ -469,7 +470,7 @@ impl ProgramFile:
             SlotRecv.ReadThrough
         else:
             .Payload]
-        .Some(VTable { trait_, slots, recv, parents, digest })
+        .Some(VTable { trait_, trait_args, slots, recv, parents, digest })
 
     fn codecs(&mut self) -> BoundaryCodecs?:
         let mut out = BoundaryCodecs {

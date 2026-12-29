@@ -1,5 +1,5 @@
 # @dump: stdout counts
-# @build: wasmtime release
+# @build: native release
 # A call's operand that reads a local moves to just before the call when
 # a later operand only lends that local through a shared reference:
 # nothing writes a place through a `&`. The key's read is then the

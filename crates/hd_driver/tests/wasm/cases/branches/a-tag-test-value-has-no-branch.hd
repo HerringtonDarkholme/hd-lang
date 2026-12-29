@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # A value that only a comparison decides computes with no branch (#3030):
 # a two-way value whose arm reads a parameter under the checker's
 # identity coercion is a `select`, and `a < b` on a generic `T`, a tag

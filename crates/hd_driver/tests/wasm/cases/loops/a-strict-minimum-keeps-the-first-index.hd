@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release std
+# @build: native release std
 # The minimum and its index use the same strict comparison. A tie
 # preserves the old index. The non-strict version takes the last tie.
 pub fn first(xs: &List[i32], seed: i32, n: usize) -> usize:

@@ -168,6 +168,16 @@ impl Code:
             .Some(.Inst(_)) => true
             _ => false
 
+    ## Whether `id` may be marked as a tail call (`Inst` or `DynDispatch`).
+    pub fn is_tail_callable(&self, id: u32) -> bool:
+        match self.name(id):
+            .Some(.Inst(_)) => true
+            .Some(.Helper(.Shaped(of))) =>
+                match &*of:
+                    .DynDispatch(_, _, _, _, _) => true
+                    _ => false
+            _ => false
+
     ## Appends `ins`. With origins, a call of a count helper is a count of
     ## its own, unless the code around it is noted as one.
     pub fn push(&mut self, ins: Ins) -> void:

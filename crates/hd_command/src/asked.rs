@@ -453,7 +453,7 @@ pub(crate) fn whole(r: &Reader<'_>) -> Result<(), String> {
 }
 
 /// The module that a job names, which nothing names after it.
-#[cfg(feature = "wasmtime")]
+#[cfg(feature = "native")]
 pub(crate) fn module(r: &mut Reader<'_>) -> Result<build::Module, String> {
     build::kept().take(number(r))
 }

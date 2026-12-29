@@ -203,7 +203,7 @@
     local.get $t0
   )
 )
-== @build: std wasmtime release
+== @build: std native release
 (module
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))

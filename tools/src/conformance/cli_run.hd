@@ -40,8 +40,8 @@ REMOTES := "remotes"
 ## The `hd` that the cases test, and what it can do.
 pub struct Tested:
     pub hd: Path
-    ## Whether it was built with Wasmtime.
-    pub wasmtime: bool
+    ## Whether it was built with the native engine.
+    pub native: bool
     ## The engine it takes when nothing names one.
     pub engine: string
 
@@ -98,7 +98,7 @@ enum Stopped:
 # cost: one or two runs of a one-line program, which also build the images
 # that every later command shares, in `cache`.
 ## Asks `hd` which engines it has: it runs a program without Node on PATH only
-## when Wasmtime is its own choice.
+## when `native` is its own choice.
 pub fn probe!(hd: Path, cache: Path, jobs: string?) -> Result[Tested, string] $ Process + FsWrite:
     create_dir_all!(cache).map_err(fn(error): "$error")?
     program := cache.join("probe.hd")
@@ -114,13 +114,13 @@ pub fn probe!(hd: Path, cache: Path, jobs: string?) -> Result[Tested, string] $ 
         set_jobs(command, jobs)
         command.run!().map_err(fn(error): "the tested hd does not start: $error")
     if ask!([])?.stdout.trim() == "ran":
-        return .Ok(Tested { hd, wasmtime: true, engine: "wasmtime" })
-    named := ask!(["--engine", "wasmtime"])?
+        return .Ok(Tested { hd, native: true, engine: "native" })
+    named := ask!(["--engine", "native"])?
     if named.stdout.trim() == "ran":
-        return .Ok(Tested { hd, wasmtime: true, engine: "node" })
-    if !named.stderr.contains("wasmtime"):
+        return .Ok(Tested { hd, native: true, engine: "node" })
+    if !named.stderr.contains("native"):
         return .Err("the tested hd runs no program: ${named.stderr.trim()}")
-    .Ok(Tested { hd, wasmtime: false, engine: "node" })
+    .Ok(Tested { hd, native: false, engine: "node" })
 
 # Gives `hd` the caller's `HD_JOBS`: the task that runs this has its own.
 fn set_jobs(command: *mut Command, jobs: string?) -> void:
@@ -129,10 +129,10 @@ fn set_jobs(command: *mut Command, jobs: string?) -> void:
     else:
         command.env_remove("HD_JOBS")
 
-# A step that names `--engine wasmtime` needs the engine whatever its
+# A step that names `--engine native` needs the engine whatever its
 # command: `hd` refuses the name when it reads it, also for `hd build`.
-fn needs_wasmtime(steps: &List[Step]) -> bool:
-    steps.any(fn(step): explicit_engine(&step.words) == .Some("wasmtime"))
+fn needs_native(steps: &List[Step]) -> bool:
+    steps.any(fn(step): explicit_engine(&step.words) == .Some("native"))
 
 # A git command of the runner itself, with no configuration of the machine.
 fn git(windows: bool, args: List[string]) -> *mut Command:
@@ -260,19 +260,19 @@ impl Case:
         text := read_text!(self.source.join("expect.txt")).map_err(fn(error): "expect.txt: $error")?
         steps := parse(text).map_err(fn(error): "$error")?
         release := config!(self.source)?
-        if release.as_ref().is_some_and(fn(found): found.without_wasmtime == tested.wasmtime):
+        if release.as_ref().is_some_and(fn(found): found.without_native == tested.native):
             return .Ok(
                 .UnsupportedOptionalEngine(
-                    if tested.wasmtime:
-                        "this case checks a build without Wasmtime"
+                    if tested.native:
+                        "this case checks a build without the native engine"
                     else:
-                        "native release delivery needs a Wasmtime-enabled build"
+                        "native release delivery needs a build with the native engine"
                 )
             )
-        if !tested.wasmtime && needs_wasmtime(&steps):
+        if !tested.native && needs_native(&steps):
             return .Ok(
                 .UnsupportedOptionalEngine(
-                    "explicit --engine wasmtime needs an hd built with --features wasmtime",
+                    "explicit --engine native needs an hd built with --features native",
                 ),
             )
         if !self.runner.git && self.needs_git!(&steps)?:
@@ -488,26 +488,26 @@ tests:
             process.reply("/bin/hd", .Ok(answer))
         $.with(FsWrite=fs, Process=process):
             probe!(Path("/bin/hd"), Path("/work"), .None)
-                .map(fn(found): (found.wasmtime, found.engine))
+                .map(fn(found): (found.native, found.engine))
 
-    it("an hd that runs a program without Node on PATH takes Wasmtime by itself"):
-        assert_equal(probed!([said("ran\n")]), .Ok((true, "wasmtime")))
+    it("an hd that runs a program without Node on PATH takes `native` by itself"):
+        assert_equal(probed!([said("ran\n")]), .Ok((true, "native")))
         no_node := said("", stderr="error: no `node` program is on PATH")
         assert_equal(probed!([no_node, said("ran\n")]), .Ok((true, "node")))
-        refused := said("", stderr="error: this hd has no engine `wasmtime`")
+        refused := said("", stderr="error: this hd has no engine `native`")
         assert_equal(probed!([no_node, refused]), .Ok((false, "node")))
         assert(probed!([no_node, said("", stderr="error: broken")]).is_err())
 
-    it("a step needs Wasmtime when hd itself reads its name"):
+    it("a step needs `native` when hd itself reads its name"):
         for (line, needed) in [
-            ("hd main.hd --engine wasmtime", true),
-            ("hd other.hd -- --engine wasmtime", false),
-            ("hd build --engine wasmtime", true),
-            ("hd build --engine=wasmtime --release", true),
+            ("hd main.hd --engine native", true),
+            ("hd other.hd -- --engine native", false),
+            ("hd build --engine native", true),
+            ("hd build --engine=native --release", true),
             ("hd build --engine node", false),
         ]:
             steps := parse("run: hd fmt\nrun: $line\n").expect("steps")
-            assert_equal(needs_wasmtime(&steps), needed, reason=line)
+            assert_equal(needs_native(&steps), needed, reason=line)
 
     it("every remote URL leads to the case's own remotes"):
         for (remotes, local) in [("/w/r", "file:///w/r/"), ("C:\\w\\r", "file:///C:/w/r/")]:

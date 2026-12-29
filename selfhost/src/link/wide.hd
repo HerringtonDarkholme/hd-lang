@@ -41,13 +41,12 @@ use pkg.wasm_opt.ins.{
     writes_local,
 }
 
-## The most parameters, and the most results, that pass as Wasm values. V8 and
-## wasmtime both refuse a type of more than 1,000 of either, and any bound up to
+## The most parameters, and the most results, that pass as Wasm values. V8
+## refuses a type of more than 1,000 of either, and any bound up to
 ## that is right.
 pub let WIDTH: usize = 64
 
-## The most locals that a function keeps as Wasm's: V8 refuses more, as
-## wasmtime does.
+## The most locals that a function keeps as Wasm's: V8 refuses more.
 pub let MAX_LOCALS: usize = 50_000
 
 ## The pages of the local stack (`module::STACK_PAGES`), and what a frame that

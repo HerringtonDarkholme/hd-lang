@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # #2368: the loop stores to `r`, the local the loads go through, so the
 # buffer pointer and length load on every iteration and the check stays.
 

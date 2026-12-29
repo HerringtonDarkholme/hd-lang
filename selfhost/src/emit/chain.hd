@@ -23,7 +23,7 @@ use pkg.types.pool
 
 ## The fewest cases a chain branches once on. Measured on chains of 4 to 128
 ## dense cases, on random, cyclic and skewed (7 in 8 the first case) input,
-## against the compares. On Wasmtime the table is slower through 32 cases
+## against the compares. In Cranelift's machine code the table is slower through 32 cases
 ## (+1.5% at 32 on random input, +21% at 16 on a cycle) and faster from 40
 ## (-2% random, -26% cyclic, -4% skewed) to 128 (-40% random, -72% cyclic).
 ## V8 crosses at about 32; at 40 it is -3% random, -16% cyclic and +3% skewed.
@@ -31,7 +31,7 @@ let TABLE_MIN: usize = 40
 
 ## The least share, in percent, of a table's entries that are cases. A
 ## compare costs about eight bytes of Wasm and of machine code per case, an
-## entry one byte of Wasm and four of Cranelift's table, so a table of at
+## entry one byte of Wasm and four of a table of machine code, so a table of at
 ## least 40% cases is no larger than the chain on either side: LLVM's
 ## optimize-for-size density. Speed does not depend on it: 64 cases at 14%
 ## ran as fast as 64 dense ones.

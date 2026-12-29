@@ -284,7 +284,7 @@ tests:
         passes := compiler_passes(
             "path\tphase\texpectation\tspecification\r\nparse/pass.hd\tparse\taccept\tx\r\ntyping/fail.hd\ttype\taccept\tx\r\n\r\n",
             "case\trules\nbuild-ok\tx\n",
-            "path\tissue\tengine\treason\ntyping/fail.hd\t#1\twasmtime\tknown\n",
+            "path\tissue\tengine\treason\ntyping/fail.hd\t#1\tnative\tknown\n",
         )
             .expect("passes")
         assert_equal(

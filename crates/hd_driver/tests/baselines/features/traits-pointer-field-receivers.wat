@@ -3,34 +3,29 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
+  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 3 funcref))
-  (func $"impl Step for Erased.step'1" (param $self i32) (result i32 i64) (local $t0 i32)
+  (func $"impl Step for Erased.step'1" (param $self i32) (result i32 i64)
     ;; 32 |         self.source.step()
     local.get $self
     i32.load $heap
-    local.get $self
-    i32.load $heap offset=4
-    local.set $self
-    local.tee $t0
+    local.tee $self
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t0
+      local.get $self
       call $retain
     end
-    local.get $t0
     local.get $self
-    i32.load $heap
-    call_indirect $table0 (param i32) (result i32 i64)
-    local.get $t0
+    call $"impl Step for Counter.step"
+    local.get $self
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t0
+      local.get $self
       call $rt:release_ref
     end
   )
@@ -66,51 +61,46 @@
     ;; 32 |         self.source.step()
     local.get $self
     i32.load $heap
-    local.get $self
-    i32.load $heap offset=4
-    i32.load $heap
-    return_call_indirect $table0 (param i32) (result i32 i64)
+    return_call $"impl Step for Counter.step"
   )
-  (func $count (param $n i64) (result i64) (local $t0 i32) (local $sum i64) (local $t1 i32)
+  (func $count (param $n i64) (result i64) (local $t1 i32) (local $t0 i32) (local $sum i64)
     ;; 44 |     total(Erased { source: box(Counter { at: 0, end: n }) })
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 40
+    i32.const 16
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 40
+    i32.const 16
     i32.sub
     local.tee $t0
     global.set $stack
+    i32.const 16
+    i32.const 0
+    call $rt:new/class-2
+    local.tee $t1
+    i64.const 0
+    i64.store $heap
+    local.get $t1
+    local.get $n
+    i64.store $heap offset=8
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
-    i64.const 0
-    i64.store $heap offset=8
+    local.get $t1
+    i32.store $heap offset=8
     local.get $t0
-    local.get $n
-    i64.store $heap offset=16
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=24
-    local.get $t0
-    local.get $t0
-    i32.const 8
-    i32.add
-    i32.store $heap offset=32
-    local.get $t0
-    i32.const 296 ;; &vtable[rt:dyn_slot]
-    i32.store $heap offset=36
+    i32.const 296 ;; &vtable[_]
+    i32.store $heap offset=12
     block
       loop
         local.get $t0
-        i32.const 32
+        i32.const 8
         i32.add
         call $"impl Step for Erased.step'2"
         local.set $n
@@ -126,7 +116,7 @@
       end
     end
     local.get $t0
-    i32.load $heap offset=32
+    i32.load $heap offset=8
     local.tee $t1
     global.get $heap_floor
     i32.ge_u
@@ -136,7 +126,7 @@
     end
     local.get $sum
     local.get $t0
-    i32.const 40
+    i32.const 16
     i32.add
     global.set $stack
   )

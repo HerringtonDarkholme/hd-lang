@@ -83,11 +83,19 @@ impl Drop for DropHolder:
             .Some(p) => self.log.add("holder:${p.text}")
             .None => pass
 
+fn churn(n: u32) -> u32:
+    let mut all: List[List[u32]] = []
+    for i in 0..n:
+        all.push([77 + i, 88, 99, 1000, 2000, 3000, 4000, 5000])
+    u32(all.len())
+
 @inline(.Never)
 fn drop_holder_order(log: *mut Log) -> void:
     let mut h = DropHolder { inner: .None, log }
     let a = box(Inner { text: "alive-" + "still" })
     h.inner = .Some(a)
+    if churn(200) != 200:
+        return
 
 pub fn main() -> void $ Console:
     log := box(Log { entries: [] })
@@ -97,5 +105,7 @@ pub fn main() -> void $ Console:
     loop_exit(log)
     _ := dyn_exit(log)
     drop_holder_order(log)
+    if churn(200) != 200:
+        return
     for entry in &log.entries:
         println(*entry)

@@ -65,6 +65,7 @@ fn difference(reverse: bool, left: &i32, right: &i32) -> i32:
 >   %25 = Read borrow [$1] : &i32
 >   %26 = Read borrow [$2] : &i32
 >   %27 = Call app/main/apply[] (%23, %25, %26) : i32
+>   %27 keeps %23
 >   %28 = Retain %27 Operation operand 0 #0 : ()
 >   %29 = Drop [%23] : ()
 >   exit sub 1 drops [$3 $4]

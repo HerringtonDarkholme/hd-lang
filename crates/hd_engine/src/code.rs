@@ -18,7 +18,7 @@ use crate::compile::{self, Code, Cold, Frame};
 use crate::layout::{Layout, is_beside};
 use crate::os::{Map, page_size};
 use crate::types::{ExportType, ExternType, ImportType};
-use crate::{Engine, Error, Result};
+use crate::{CodeStore, Engine, Error, Result};
 
 /// A compiled module.
 #[derive(Clone)]
@@ -35,9 +35,9 @@ pub(crate) struct Inner {
     code: Range<usize>,
     /// Where the constants after it end.
     end: usize,
-    funcs: Vec<u32>,
-    entries: Vec<u32>,
-    colds: Vec<Cold>,
+    pub funcs: Vec<u32>,
+    pub entries: Vec<u32>,
+    pub colds: Vec<Cold>,
     locs: Vec<Loc>,
     sites: Vec<Site>,
     frames: Vec<Frame>,
@@ -87,7 +87,9 @@ pub(crate) fn module_at(pc: usize) -> Option<Module> {
 }
 
 /// The bytes of a module but those of its code section, whose place the
-/// offsets of its frames keep.
+/// offsets of its frames keep, and of the sections that only tools read. Its
+/// functions' names stay, which a profiler of the system may ask for: a module
+/// has them if it was built for one.
 fn without_code(wasm: &[u8]) -> Result<Vec<u8>> {
     let mut out = wasm.get(..8).unwrap_or_default().to_vec();
     let mut at = 8;
@@ -97,7 +99,8 @@ fn without_code(wasm: &[u8]) -> Result<Vec<u8>> {
         let id = reader.read_u8().map_err(bad)?;
         let size = reader.read_var_u32().map_err(bad)? as usize;
         let end = at + reader.current_position() + size;
-        // 10 is the code, and 0 a section that names things.
+        let name = |wasm| wasmparser::BinaryReader::new(wasm, 0).read_string().ok();
+        // 10 is the code, and 0 a section with a name of its own.
         if id == 10 {
             // As many bodies, of no bytes.
             let count = wasmparser::BinaryReader::new(&wasm[end - size..end], 0)
@@ -119,7 +122,7 @@ fn without_code(wasm: &[u8]) -> Result<Vec<u8>> {
             }
             out.push(left as u8);
             out.extend(empty);
-        } else if id != 0 {
+        } else if id != 0 || wasm.get(end - size..end).and_then(name) == Some("name") {
             out.extend(
                 wasm.get(at..end)
                     .ok_or_else(|| Error::msg("a section is cut"))?,
@@ -245,9 +248,17 @@ impl Header {
 }
 
 impl Module {
-    /// Compiles `wasm`, but for the functions that the engine's store has.
+    /// Compiles `wasm`.
     pub fn new(engine: &Engine, wasm: impl AsRef<[u8]>) -> Result<Module> {
-        let wasm = wasm.as_ref();
+        Module::compile(engine, wasm.as_ref(), None)
+    }
+
+    /// Compiles `wasm`, but for the functions that `store` has.
+    pub fn with_store(engine: &Engine, wasm: &[u8], store: &mut dyn CodeStore) -> Result<Module> {
+        Module::compile(engine, wasm, Some(store))
+    }
+
+    fn compile(engine: &Engine, wasm: &[u8], store: Option<&mut dyn CodeStore>) -> Result<Module> {
         let rest = without_code(wasm)?;
         let meta = Meta::read(&rest)?;
         // The numbers of a function's type are its hash.
@@ -259,13 +270,12 @@ impl Module {
                 ));
             }
         }
-        let config = &engine.0.config;
-        let store = config.store.as_deref().map(|store| Units {
+        let store = store.map(|store| Units {
             store,
             engine: engine.compatibility(),
             module: Sha256::digest(wasm).into(),
         });
-        let (layout, code) = compile::compile(wasm, &meta, config.options, store.as_ref())?;
+        let (layout, code) = compile::compile(wasm, &meta, engine.0.config.options, store)?;
         Module::of_code(engine, rest, meta, layout, code)
     }
 
@@ -330,6 +340,9 @@ impl Module {
         inner
             .map
             .make_executable(inner.code.start, inner.end - inner.code.start)?;
+        if let Some(profiler) = inner.engine.0.config.profiler {
+            crate::symbols::register(profiler, &inner)?;
+        }
         let base = inner.map.first() as usize;
         let code = base + inner.code.start..base + inner.code.end;
         let module = Arc::new(inner);
@@ -403,7 +416,7 @@ impl Module {
     /// # Safety
     /// As [`Module::deserialize`], and nothing changes the file while the
     /// module lives.
-    #[expect(clippy::needless_pass_by_value, reason = "Wasmtime's")]
+    #[expect(clippy::needless_pass_by_value, reason = "the module maps it")]
     pub unsafe fn deserialize_open_file(engine: &Engine, file: File) -> Result<Module> {
         let length = usize::try_from(file.metadata()?.len())?;
         if length < HEADER {
@@ -547,7 +560,7 @@ impl Inner {
         self.records.as_ref().map_or(0, |map| map.first() as u64)
     }
 
-    fn rest(&self) -> &[u8] {
+    pub fn rest(&self) -> &[u8] {
         match &self.rest {
             Bytes::Own(bytes) => bytes,
             // SAFETY: the mapping holds the range, to read, as long as `self`.
@@ -560,6 +573,12 @@ impl Inner {
     /// The bytes of a data segment.
     pub fn data(&self, segment: usize) -> &[u8] {
         &self.rest()[self.meta.data[segment].bytes.clone()]
+    }
+
+    /// All functions' code, which the numbers of their places count from.
+    pub fn machine_code(&self) -> &[u8] {
+        // SAFETY: the mapping holds the range, to read, as long as `self`.
+        unsafe { std::slice::from_raw_parts(self.address(0), self.code.len()) }
     }
 
     fn address(&self, offset: usize) -> *const u8 {

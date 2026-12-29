@@ -227,3 +227,46 @@ mod native_release_metadata_tests {
         }
     }
 }
+
+mod rta_devirt_cache_tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn adding_second_impl_invalidates_devirtualized_cache() {
+        let store = hd_testkit::warm_std_store();
+        let packages = Packages {
+            level: hd_base::OptLevel::Optimized,
+            ..Packages::default()
+        };
+        let goal = Goal::Program {
+            entry: "main".into(),
+        };
+        let lib = include_str!("programs/one-impl-then-two/ops.hd");
+        let one_impl = include_str!("programs/one-impl-then-two/one.hd");
+        let two_impls = include_str!("programs/one-impl-then-two/two.hd");
+        let mut files = MemorySources::default();
+        files.insert("src/ops.hd", lib);
+        files.insert("src/main.hd", one_impl);
+        let host = hd_testkit::serial_host(&files, &store);
+        let first = build_packages(&host, "app", &packages, &goal);
+        assert!(!first.diags.has_errors(), "{}", first.render());
+        let first_wasm = first.wasm.expect("first program builds");
+        let ran1 = hd_testkit::stages::node_host::run(&first_wasm, &[], Duration::from_secs(30))
+            .expect("first program runs");
+        assert_eq!(ran1.exit, 0);
+        assert_eq!(String::from_utf8_lossy(&ran1.stdout), "15\n");
+
+        // Edit only `main.hd` to add a second `Op` impl while keeping `ops.hd`
+        // untouched and reusing the exact same `MemoryStore`.
+        files.insert("src/main.hd", two_impls);
+        let host = hd_testkit::serial_host(&files, &store);
+        let second = build_packages(&host, "app", &packages, &goal);
+        assert!(!second.diags.has_errors(), "{}", second.render());
+        let second_wasm = second.wasm.expect("second program builds");
+        let ran2 = hd_testkit::stages::node_host::run(&second_wasm, &[], Duration::from_secs(30))
+            .expect("second program runs");
+        assert_eq!(ran2.exit, 0);
+        assert_eq!(String::from_utf8_lossy(&ran2.stdout), "15\n21\n");
+    }
+}

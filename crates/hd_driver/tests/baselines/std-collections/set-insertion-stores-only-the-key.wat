@@ -266,7 +266,7 @@
     return_call $"impl[T < Eq & Hash] Set[T].insert[usize]"
   )
 )
-== @build: wasmtime release
+== @build: native release
 (module
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.grow[usize, ()]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.grow[usize, ()]" (param i32)))
   (import "fixture" "heap" (memory $heap 1))

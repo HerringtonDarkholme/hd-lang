@@ -1,4 +1,4 @@
-// The exchange-buffer encoding of crates/hd_run_wasmtime/DESIGN.md §17.4:
+// The exchange-buffer encoding of crates/hd_host/DESIGN.md §17.4:
 // the byte writer and reader (`Enc`, `Dec`), and the codecs of the
 // language's own types, from which host/gen/abi.ts, generated from the ABI
 // model, builds the codec of every std type a host method crosses.

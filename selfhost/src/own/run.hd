@@ -29,6 +29,7 @@ use pkg.own.cx.OwnCx
 use pkg.own.derive
 use pkg.own.derive.Derived
 use pkg.own.drop_flags
+use pkg.own.frame_cells.parameter_escapes
 use pkg.own.insert
 use pkg.own.joins
 use pkg.own.known
@@ -127,7 +128,7 @@ pub fn run(b: &mut Body, cx: *dyn OwnCx, pool: *mut Pool) -> Result[Owned, strin
     let mut empty = moved.empty_stores.clone()
     let mut derived = derive_modes(b, cx, pool, &mut empty)?
     self_store.run(b, cx, &mut empty)?
-    kept_escape := derived.kept(b, cx).map(fn(k: (u64, u64)): k._0)
+    kept_escape := derived.kept(b, cx).map(fn(k: (u64, u64)): parameter_escapes(b, cx, k._0))
     # What the body lends, the summary says it does not keep for the ABI.
     for l in lend_parameters.run(b, cx, &derived.unlendable(), &mut empty)?:
         derived.facts.l[usize(l)].unowned = true

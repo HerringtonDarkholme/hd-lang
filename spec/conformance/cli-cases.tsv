@@ -361,7 +361,7 @@ host-binding-event-handle	cli.host.package.generated,cli.host.package.completion
 host-binding-missing	cli.cap.table.required-package,cli.cap.table.required-flags,cli.cap.table.required-entry-message,cli.host.package.missing,cli.host.package.consent-preflight,cli.host.package.no-fallback
 host-binding-missing-file	cli.host.package.provider-containment
 host-binding-node	cli.host.package.entry,cli.host.package.provider-hosts,cli.host.package.manifest-consent,cli.host.package.no-flag-consent,cli.host.package.generated,cli.host.package.artifact-companion,cli.host.package.completion-forms
-host-binding-wasmtime-refused	cli.host.package.native-provider-missing,cli.host.package.native-cli-binds-c,cli.host.package.native-cli-named,cli.host.package.no-fallback,cli.host.package.provider-hosts,cli.cap.order.deny
+host-binding-native-refused	cli.host.package.native-provider-missing,cli.host.package.native-cli-binds-c,cli.host.package.native-cli-named,cli.host.package.no-fallback,cli.host.package.provider-hosts,cli.cap.order.deny
 host-binding-default-node	cli.host.package.native-cli-choice,cli.host.package.native-cli-startup,cli.host.package.no-fallback,cli.engine.select,cli.cap.order.deny
 host-binding-native-companion	cli.host.package.native-artifact-companion,cli.host.package.artifact-companion
 host-binding-native-references	cli.host.package.generated,cli.host.package.provider-hosts,cli.host.package.native-artifact-companion
@@ -509,7 +509,7 @@ native-release-ungranted	cli.host.c.asset.target
 native-release-non-github	cli.host.c.asset.github
 native-release-subdirectory	cli.host.c.asset.url
 native-release-pseudo	cli.host.c.asset.tagged
-native-release-no-wasmtime	cli.host.c.asset.engine
+native-release-no-engine	cli.host.c.asset.engine
 native-release-install	cli.install.c-provider-copy,cli.install.no-checkout,cli.host.c.asset.offline
 release-tag-root	cli.release.package,cli.release.version,cli.release.tag,cli.release.no-push,cli.release.no-build,cli.release.no-native-check,cli.release.tag-error
 release-tag-subdirectory	cli.release.package,cli.release.version,cli.release.tag,cli.release.no-push,cli.release.no-build,cli.release.no-native-check,cli.release.tag-error

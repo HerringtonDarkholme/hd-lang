@@ -9,7 +9,6 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 3 funcref))
   (func $"impl Sink for Total.emit" (param $self i32) (param $value i64)
     ;; 25 |         self.sum += value
     local.get $self
@@ -132,7 +131,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 408 ;; &vtable[impl Sink for Total.emit]
+    i32.const 408 ;; &vtable[_]
     call $walk
     ;; 40 |     let mut keeper = Keeper { saved: [] }
     i32.const 4
@@ -185,14 +184,17 @@
     i32.add
     global.set $stack
   )
-  (func $walk (param $node i32) (param $sink.0 i32) (param $sink.1 i32) (local $t0 i32) (local $front i32)
+  (func $walk (param $node i32) (param $sink.0 i32) (param $sink.1 i32) (local $t1 i32) (local $front i32) (local $t0 i64)
     ;; 16 |     sink.emit(node.value)
     local.get $sink.0
     local.get $node
     i64.load $heap
-    local.get $sink.1
-    i32.load $heap
-    call_indirect $table0 (param i32 i64)
+    local.set $t0
+    local.get $sink.0
+    i64.load $heap
+    local.get $t0
+    i64.add
+    i64.store $heap
     ;; 17 |     for child in &node.children:
     local.get $node
     i32.const 8
@@ -202,18 +204,18 @@
     local.get $node
     i32.load $heap offset=8
     local.set $node
-    local.set $t0
+    local.set $t1
     loop
       block
         block
           local.get $node
           i32.eqz
           br_if 0
-          local.get $t0
+          local.get $t1
           local.tee $front
           i32.const 4
           i32.add
-          local.set $t0
+          local.set $t1
           local.get $node
           i32.const 1
           i32.sub

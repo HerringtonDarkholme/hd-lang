@@ -60,7 +60,6 @@ std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
 std/rt.alloc/take#0
 app/main/main#0
-rt:hd:Console/write_sync
 rt:panic#0
 rt:release_known
 rt:panic#1

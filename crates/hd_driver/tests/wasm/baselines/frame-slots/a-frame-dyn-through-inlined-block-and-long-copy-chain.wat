@@ -4,7 +4,6 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 3 funcref))
   (func $pass_block (param $m.0 i32) (param $m.1 i32) (result i32 i32)
     ;; 25 |     let a = m
     local.get $m.0
@@ -35,7 +34,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 144 ;; &vtable[impl Meter for Gauge.read]
+    i32.const 144 ;; &vtable[_]
     ;; 55 |     m20 := pass_scope(m19, flag)
     local.set $m.1
     local.set $m.0
@@ -52,7 +51,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 144 ;; &vtable[impl Meter for Gauge.read]
+    i32.const 144 ;; &vtable[_]
     call $measure
     i64.add
     ;; 35 |     let m00: *dyn Meter = box(Gauge { n: x })
@@ -64,9 +63,7 @@
   (func $measure (param $m.0 i32) (param $m.1 i32) (result i64)
     ;; 21 |     m.read() + 1
     local.get $m.0
-    local.get $m.1
-    i32.load $heap
-    call_indirect $table0 (param i32) (result i64)
+    i64.load $heap
     i64.const 1
     i64.add
   )

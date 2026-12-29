@@ -1,12 +1,12 @@
 ## The run of a package's test cases, which `hd` chose and planned: each in an
 ## instance of its own, in one process of Node for all of them
-## ([`pkg.command.node`]) or on the threads of `hd`, which are Wasmtime's. The
+## ([`pkg.command.node`]) or on the threads of `hd`, which are the engine `native`'s. The
 ## cases run while this program goes on, by these jobs:
 ##
 ## | kind | holds | answer |
 ## | --- | --- | --- |
 ## | `test classes` | a package's number | what a property's failure finds its origin by, of each of its test programs |
-## | `test run` | that, a [`Run`] and its cases | nothing: they run on Wasmtime |
+## | `test run` | that, a [`Run`] and its cases | nothing: they run on `native` |
 ## | `test node` | that, whether a property runs, and the directory and the programs of a [`Batch`] | nothing: they run on Node |
 ## | `tested` | | what happened since the last one, at least one thing |
 ##

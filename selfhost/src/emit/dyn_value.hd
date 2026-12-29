@@ -28,6 +28,7 @@ use pkg.emit.own.{
 }
 use pkg.emit.place.{memory, store_src}
 use pkg.emit.provider
+use pkg.emit.request.{OPEN_WORLD, OPTIMIZED}
 use pkg.emit.signed.{DynCall, referent}
 use pkg.emit.sym.{Helper, TypeIdParts, with_parts}
 use pkg.emit.value.{From, new_variant, variant_from}
@@ -129,9 +130,12 @@ pub fn through(
     match &found:
         .Some(v) => em.code.get(v.ls[1])
         .None => em.comp(receiver, 1)?
-    walk(&mut em.code, &to.steps)
-    em.code.put(mem(op.I32_LOAD, 4 * u64(slot), 2, HEAP))
-    em.code.call_indirect(params, results)
+    if em.link.on(OPTIMIZED) && !em.link.on(OPEN_WORLD):
+        em.code.helper(with_parts(.DynDispatch(to.family, slot, to.steps.clone(), params, results)))
+    else:
+        walk(&mut em.code, &to.steps)
+        em.code.put(mem(op.I32_LOAD, 4 * u64(slot), 2, HEAP))
+        em.code.call_indirect(params, results)
     loaded := match &found:
         .Some(v) => v.loaded
         .None => false
@@ -291,9 +295,13 @@ fn parts(em: &Em, t: u32) -> Result[TypeIdParts, string]:
 fn recorded(em: &mut Em, t: u32) -> Result[void, string]:
     let .Some(steps) = em.link.signed.as_mut().and_then(fn(s): s.inspectable(t)) else:
         return .Err("a trait value of no recorded type")
+    ptr := em.code.ptr()
+    if em.link.on(OPTIMIZED) && !em.link.on(OPEN_WORLD):
+        family := em.link.signed.as_mut().unwrap().inspectable_family()
+        em.code.helper(with_parts(.DynDispatch(family, 0, steps, [ptr], [ptr])))
+        return .Ok(())
     walk(&mut em.code, &steps)
     em.code.put(mem(op.I32_LOAD, 0, 2, HEAP))
-    ptr := em.code.ptr()
     em.code.call_indirect([ptr], [ptr])
     .Ok(())
 

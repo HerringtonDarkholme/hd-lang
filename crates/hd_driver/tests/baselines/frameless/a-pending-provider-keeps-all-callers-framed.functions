@@ -280,7 +280,6 @@ rt:cycle_free
 rt:opaque
 rt:panic#7
 rt:panic#8
-rt:dyn_slot#2
 rt:entry_poll
 rt:panic#9
 rt:pending_cancel
@@ -337,7 +336,6 @@ rt:dyn_slot#0
 rt:drive#0
 rt:dyn_slot#1
 rt:drive#1
-rt:hd:Console/write_sync
 rt:frame#0
 rt:poll_check
 rt:cancel_check
@@ -525,7 +523,6 @@ rt:cycle_free
 rt:opaque
 rt:panic#10
 rt:panic#11
-rt:dyn_slot#2
 rt:entry_poll
 rt:panic#12
 rt:pending_cancel

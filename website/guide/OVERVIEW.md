@@ -94,7 +94,7 @@ derivation.
 ### WebAssembly execution
 
 hd-lang has one code generator: values live in WebAssembly linear memory, and
-counted objects use reference counting and cycle collection. Node and wasmtime
+counted objects use reference counting and cycle collection. Node and `native`
 are execution engines for the same module, not separate language backends. A
 WASI-compatible host boundary supplies authority-bearing providers, allowing
 runtimes to sandbox code and record meaningful operations. Durable execution

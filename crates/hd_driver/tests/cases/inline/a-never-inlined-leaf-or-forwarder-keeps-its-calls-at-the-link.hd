@@ -1,5 +1,5 @@
 # @dump: wat stdout
-# @build: std release | std wasmtime release
+# @build: std release | std native release
 # A function marked `@inline(.Never)` keeps its calls at the link too
 # (`annot.inline.never`): `seven` gives a constant whatever its argument
 # and `forward` only passes its argument on, which the link otherwise

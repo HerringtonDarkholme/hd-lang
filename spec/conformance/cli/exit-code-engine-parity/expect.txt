@@ -4,7 +4,7 @@ run: hd main.hd --engine node
 exit: 7
 stdout: bye
 stderr-json: []
-run: hd main.hd --engine wasmtime
+run: hd main.hd --engine native
 exit: 7
 stdout: bye
 stderr-json: []

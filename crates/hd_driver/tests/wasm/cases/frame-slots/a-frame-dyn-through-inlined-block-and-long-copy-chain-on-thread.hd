@@ -32,6 +32,12 @@ fn pass_scope(m: *dyn Meter, flag: bool) -> *dyn Meter:
         return m
     m
 
+fn churn(n: u32) -> u32:
+    let mut all: List[List[u32]] = []
+    for i in 0..n:
+        all.push([77 + i, 88, 99, 1000, 2000, 3000, 4000, 5000])
+    u32(all.len())
+
 @inline(.Never)
 fn through_block_and_chain(x: i64, flag: bool) -> i64:
     let m00: *dyn Meter = box(Gauge { n: x })
@@ -55,6 +61,8 @@ fn through_block_and_chain(x: i64, flag: bool) -> i64:
     m18 := m17
     m19 := m18
     m20 := pass_scope(m19, flag)
+    if churn(200) != 200:
+        return 0
     measure(m20) + measure(m01)
 
 pub fn main() -> void $ Console:

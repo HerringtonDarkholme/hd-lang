@@ -41,7 +41,6 @@ fn field() -> string:
     let mut h = Holder { p: box(P { name: "e" }) }
 > app/main/field
 >   release app.main.Holder (last use)
->   release app.main.P [name.0] (last use)
 >   release app.main.Holder (last use)
     change := fn() -> void: h.p = box(P { name: "f" })
 > app/main/field

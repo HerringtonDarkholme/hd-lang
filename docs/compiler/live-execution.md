@@ -6,7 +6,7 @@ The code cites sections 2, 4, 5, 7, 8 and 9 by number; section 6 points at
 [durable runs](durable-runs.md). Journal
 checkpoints, an initialized base module with extension modules using a
 memory snapshot inside it, are `Checkpoint` in
-`hd_run_wasmtime/src/session.rs`.
+`hd_host/src/session.rs`.
 
 ## Summary
 
@@ -49,7 +49,7 @@ Session
 ├─ base         package snapshot: lib.hd's scope, interface hashes, toolchain, profile, grant
 ├─ inputs[i]    source text, kind, input interface, module hash, outcome
 ├─ symbols      instance key → (input module, export name)    the session linker
-├─ live         one Store (wasmtime) or one program worker (browser): instances, heap
+├─ live         one Store (native) or one program worker (browser): instances, heap
 └─ journal      rows keyed by (session id, event index)
 ```
 
@@ -202,11 +202,11 @@ is saved across a page reload, and Clear ends the session (owner).
 
 The journal grows with the bytes the host delivers plus about 10 to 20
 bytes per event; a typical session is under 1 MB. Each session has a cap
-(64 MiB on the CLI, `hd_run::journal::SESSION_CAP`). In a linked wasmtime
+(64 MiB on the CLI, `hd_run::journal::SESSION_CAP`). In a linked `native`
 session the cap is a checkpoint threshold: a completed input that takes
 the active journal past it captures the memories and numeric globals
 and archives the rows so far, and a restore loads that image and replays
-only the active tail (`Checkpoint`, `hd_run_wasmtime/src/session.rs`).
+only the active tail (`Checkpoint`, `hd_host/src/session.rs`).
 
 ## 5. Replay
 
@@ -288,7 +288,7 @@ run, but not its code.
 The REPL reports the panic and continues
 ([`cli.repl.panic`](../../spec/cli/command-line.md#r-cli.repl.panic)); the
 input adds no binding or declaration; its changes to earlier values and its
-host calls remain. wasmtime leaves the `Store` usable after a trap. The
+host calls remain. `native` leaves the `Store` usable after a trap. The
 input's own instance is poisoned
 ([`flow.panic.poison`](../../spec/lang/06-control-flow.md#r-flow.panic.poison)),
 so its exports never enter `symbols`. Its journal rows stay, with
@@ -303,7 +303,7 @@ describes. A `Cancel` row records it, and the input ends like a panic.
 
 ### 7.3 Stops: Ctrl-C While Running
 
-A busy input is stopped by an epoch deadline on wasmtime (the `Store`
+A busy input is stopped by an epoch deadline on `native` (the `Store`
 survives) or by terminating the worker in the browser after 250 ms (the
 session is rebuilt). A stop happens at an arbitrary instruction that no row
 marks, so a rebuild skips stopped inputs and says so; their changes are not
@@ -365,10 +365,9 @@ browser host still enforces its own grants.
 ## 9. Performance
 
 A one-line input in a warm CLI session targets 30 ms or less: checking
-against frozen interfaces, emitting a small module, Cranelift at
-`OptLevel::None`, and instantiating with pre-resolved imports.
+against frozen interfaces, emitting a small module, machine code of it by QBE, and instantiating with pre-resolved imports.
 
-wasmtime frees no instance before its `Store`, so each kept input costs
+`native` frees no instance before its `Store`, so each kept input costs
 memory. `long-session`'s bound is 100 KiB per input on 16 KiB pages,
 scaled by the page size. Replay costs only the program's CPU; a row
 append costs tens of nanoseconds.
@@ -380,7 +379,7 @@ The owner's REPL decisions:
 - Bare `hd` on a terminal opens the REPL; piped text runs a program; no `hd repl`.
 - An input's top level may make bang calls (a driver context, like `main!`'s body).
 - A kept input is accepted under 100 KiB; `long-session`'s bound is 100 KiB on 16 KiB pages, scaled by the page size.
-- The CLI REPL runs on wasmtime only.
+- The CLI REPL runs on `native` only.
 - `rustyline` (Ctrl-C at the prompt) and `ctrlc` (SIGINT while an input runs, for Stop and Cancel).
 - Inputs live outside every package folder. The recorder sits at the host call sites. The playground keeps one worker; Stop rebuilds from the journal.
 - **No redefinition.** An input must not redeclare a name an earlier input declared: `duplicate-type` for types, traits and aliases, `duplicate-binding` for functions and bindings (`cli.repl.redeclare.*`).
@@ -392,7 +391,7 @@ The owner's REPL decisions:
 
 ## Sources
 
-- wasmtime `Store` (instances freed only with the store): <https://docs.wasmtime.dev/api/wasmtime/struct.Store.html>
+- wasmtime `Store` (instances freed only with the store), which `hd_engine`'s follows: <https://docs.wasmtime.dev/api/wasmtime/struct.Store.html>
 - GHCi user's guide: <https://downloads.haskell.org/ghc/latest/docs/users_guide/ghci.html>
 - Julia 1.12 binding partitions: <https://julialang.org/blog/2025/10/julia-1.12-highlights/index.html>
 - Jupyter reproducibility study: <https://leomurta.github.io/papers/pimentel2019a.pdf>

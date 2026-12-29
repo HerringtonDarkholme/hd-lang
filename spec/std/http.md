@@ -548,7 +548,7 @@ fn request(url: Url) -> Request:
 26. r[std-http.request.send-query-error] A pending query encoding failure returns `HttpError.Body(BodyError.Form(error))` before calling the provider.
 27. r[std-http.request.send-body-claim] Sending claims the body once, so another send or reader through any message copy returns `BodyError.Used`.
 28. r[std-http.request.send-validation-first] Header and URL validation failures leave the body unread.
-29. r[std-http.send.zero-redirects-supported] With `redirects` zero, Node and Wasmtime providers return the first response without following or validating its `Location`.
+29. r[std-http.send.zero-redirects-supported] With `redirects` zero, Node and native providers return the first response without following or validating its `Location`.
 
 > **Why.** Local borrows permit reading messages without copying fields.
 > Copies share consumption, while a value writer detaches its replacement body.
@@ -995,14 +995,14 @@ match transport.send!(&request, 10):
 | Host | DNS | Roots | Identity | Connect | TLS handshake | Headers | Body read |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Node | Reject | Support | Support | Support | Support | Support | Support |
-| Wasmtime CLI | Reject | Support | Support | Support | Support | Support | Support |
+| Native CLI | Reject | Support | Support | Support | Support | Support | Support |
 | Browser | Reject | Reject | Reject | Reject | Reject | Reject | Reject |
 | Cloudflare SDK | Reject | Reject | Reject | Reject | Reject | Reject | Reject |
 | Vercel and Node server SDK | Reject | Reject | Reject | Reject | Reject | Reject | Reject |
 
 5. r[std-http.scripted.settings-unsupported] `ScriptedHttp` keeps the default setting methods, so a provider derived from it answers with `UnsupportedSetting`.
 
-> **Note.** Node and the Wasmtime CLI reject `resolver` until a grant can
+> **Note.** Node and the native CLI reject `resolver` until a grant can
 > allow-list resolver endpoints. Browser XHR and the Fetch adapters expose
 > no resolver, TLS identity, or phase timer.
 
@@ -1029,9 +1029,9 @@ fn decoded_text!(url: string) -> Result[string, HttpError] $ Http:
     .Ok(response.text()?)
 ```
 
-1. r[std-http.decode.raw-transport-advertise-default] Before sending a request that has neither `Accept-Encoding` nor `Range`, the Node and native Wasmtime transports add `Accept-Encoding: gzip, deflate` to the wire request.
+1. r[std-http.decode.raw-transport-advertise-default] Before sending a request that has neither `Accept-Encoding` nor `Range`, the Node and native transports add `Accept-Encoding: gzip, deflate` to the wire request.
 2. r[std-http.decode.explicit-accept-encoding] An explicit `Accept-Encoding` value is preserved and does not change the decoded-response contract.
-3. r[std-http.decode.raw-transport-range-identity] Before sending a request with `Range` and without `Accept-Encoding`, the Node and native Wasmtime transports add `Accept-Encoding: identity` to the wire request.
+3. r[std-http.decode.raw-transport-range-identity] Before sending a request with `Range` and without `Accept-Encoding`, the Node and native transports add `Accept-Encoding: identity` to the wire request.
 4. r[std-http.decode.platform-advertise] A Fetch- or XHR-based provider adds no `Accept-Encoding` field because the platform controls compression negotiation.
 5. r[std-http.decode.provider-request-headers] An `Http` provider, including `ScriptedHttp`, receives exactly the request headers the caller wrote.
 6. r[std-http.decode.portable-codings] A raw-transport host recognizes the response content codings `gzip`, zlib-wrapped `deflate`, and `identity`; raw DEFLATE is not `deflate`.
@@ -1583,9 +1583,9 @@ fn start!() -> Result[ServerLimits, ServerError] $ HttpServer:
     $.use(HttpServer).start!()
 ```
 
-`HttpServer` is the capability `serve!` drives. Node and Wasmtime provide
+`HttpServer` is the capability `serve!` drives. The Node and native hosts provide
 it; `ScriptedServer` is its deterministic fake, and any hd value that
-implements it is a provider too. Where Node and Wasmtime listen, and when
+implements it is a provider too. Where these hosts listen, and when
 they refuse, is CLI tier ([Server Address](../cli/command-line.md#server-address)).
 
 1. r[std-http.server.trait] `std.http` declares the trait `HttpServer` with the methods in the following table.
@@ -1812,7 +1812,7 @@ pub fn check_disconnect!(host: *mut dyn WireServer) -> Result[void, string]:
 14. r[std-http.wire-server.adapter-clock] The adapter's `clock(id)` is the host's `clock(id)`.
 15. r[std-http.wire-server.adapter-scoped] The adapter's `providers(id)` returns the host's `client`, `clock` and `console` for a `scoped` request, and `.None` otherwise.
 16. r[std-http.wire-server.adapter-with-limits] The adapter's `with_limits` returns an adapter over the same host that starts it with other limits.
-17. r[std-http.wire-server.whole-length] Node and Wasmtime send a response that `respond!` gives with `more` unset with a `Content-Length` of its body, except where HTTP forbids a body. So an HTTP/1.0 keep-alive client keeps its connection.
+17. r[std-http.wire-server.whole-length] Node and `native` send a response that `respond!` gives with `more` unset with a `Content-Length` of its body, except where HTTP forbids a body. So an HTTP/1.0 keep-alive client keeps its connection.
 
 > **Why.** hd-server-sdk's Vercel and Cloudflare adapters implement the same trait.
 > Every host therefore shares the hd request loop, limits and pipes.

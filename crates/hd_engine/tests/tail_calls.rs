@@ -1,8 +1,6 @@
 //! A call whose results a function returns at once leaves as a jump, where its
 //! arguments have room, and gives what a call would have given everywhere.
 
-#![cfg(engine_supported)]
-
 use wasm_encoder::{
     CodeSection, ConstExpr, ElementSection, Elements, ExportKind, ExportSection, Function,
     FunctionSection, Ieee32, Ieee64, Instruction as I, Module, RefType, TableSection, TableType,

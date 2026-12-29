@@ -1,13 +1,12 @@
 //! The stages that a build runs as machine code, in the `hd` that users get
 //! (`hd_command`'s feature `dist`). `codegen/translate.rs` writes a
 //! stage's Wasm module as Rust, and `rustc` compiles it with the rest of `hd`,
-//! so it runs faster than Cranelift's code for the module and no user's
+//! so it runs faster than `hd_engine`'s code for the module and no user's
 //! machine compiles it.
 //!
 //! An [`Instance`] is one run of a stage's `main`, as
-//! `hd_run_wasmtime::Resident` is on Wasmtime: it has its own memory, and its
-//! own stack on the thread that has the job. The same fiber as Wasmtime's
-//! switches to it.
+//! `hd_host::Resident` is on `hd_engine`: it has its own memory, and its
+//! own stack on the thread that has the job, to which a fiber switches.
 //!
 //! Prior art: Zig's bootstrap and Firefox's `RLBox` run wasm2c's output. As
 //! they do, it reserves the addresses that a 32-bit address and its offset

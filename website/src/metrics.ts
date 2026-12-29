@@ -81,7 +81,7 @@ function loadSeries(dir: string) {
         current.add(metric);
         series.push({
           metric,
-          name: metric === "allocations" ? "Guest allocator events" : "Wasmtime vs Rust and Go",
+          name: metric === "allocations" ? "Guest allocator events" : "hd vs Rust and Go",
           value: "unknown",
           status: "n/a",
           target: "—",
@@ -136,7 +136,7 @@ export const PILLARS: readonly Pillar[] = [
     title: "Artifact quality",
     question: "How good is the program the agents produced?",
     explain:
-      "Compare Wasmtime runtime with native Rust and Go, and track guest allocations, binary size, host calls, serialization and memory growth.",
+      "Compare the run time on hd's own engine with native Rust and Go, and track guest allocations, binary size, host calls, serialization and memory growth.",
   },
   {
     key: "gate",

@@ -1,6 +1,6 @@
 ## What a run does while it waits or computes: a time limit ends either one, and
 ## the output so far is out.
-use pkg.{Place, exits, place, wasmtime}
+use pkg.{Place, exits, native, place}
 use pkg.session.engines
 use std.fs.{FsRead, FsWrite}
 use std.host.Env
@@ -25,7 +25,7 @@ fn started!(
 # A program that reads one line, whose standard input stays open and empty, and
 # others that wait or compute, in `main` or before it.
 it("passes a time limit"):
-    wasmtime()
+    native()
     # cost: a run of 100 ms for each of five programs.
     for (name, text) in [
         ("computing", "pub fn main() -> void:\n    while true: pass\n"),
@@ -47,7 +47,7 @@ it("passes a time limit"):
         ),
     ]:
         at := file!(text)
-        let mut child = started!(&at, "wasmtime", ["--time-limit=100ms"])
+        let mut child = started!(&at, "native", ["--time-limit=100ms"])
         input := child.take_stdin().expect("standard input")
         errors := child.take_stderr().expect("standard error")
         # `wait!` closes the input, so the program has to end before.
@@ -83,11 +83,11 @@ it("shows its output before it waits"):
 
 # What is held is bounded: a program that computes on has shown some of it.
 it("shows some of a long output before it ends"):
-    wasmtime()
+    native()
     at := file!(
         "pub fn main() -> void $ Console:\n    line := \"x\".repeat(1000)\n    for _ in 0..80: println(line)\n    while true: pass\n",
     )
-    let mut child = started!(&at, "wasmtime", [])
+    let mut child = started!(&at, "native", [])
     output := child.take_stdout().expect("standard output")
     assert(!output.read!(100).expect("the output").is_empty(), "nothing")
     child.kill()

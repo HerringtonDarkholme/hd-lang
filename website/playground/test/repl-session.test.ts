@@ -4,8 +4,8 @@ import { readCompilerStd } from "../../src/std-assets.ts";
 // goals: each input runs after the kept ones replay from the journal, a
 // panic resets the runtime state, a stop cancels a waiting input, which
 // the next input's replay skips, and a rebuild from the journal repeats no
-// host call and drops from the first divergence. The wasmtime side of the
-// same journal format is hd_run_wasmtime's
+// host call and drops from the first divergence. The native side of the
+// same journal format is hd_host's
 // `a_session_runs_and_replays_the_same_on_node`.
 
 import { instantiateCompiler } from "../src/compiler-host.ts";

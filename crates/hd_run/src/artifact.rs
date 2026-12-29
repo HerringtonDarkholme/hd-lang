@@ -7,25 +7,13 @@ use std::path::Path;
 
 use hd_base::Hash128;
 
-/// The engine whose machine code an image holds; no other runs it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Maker {
-    Wasmtime,
-    /// hd's own engine (`crates/hd_engine`).
-    Hd,
-}
+/// The last bytes of an image: machine code of hd's own engine
+/// (`crates/hd_engine`).
+const MAGIC: &[u8; 8] = b"HDNATIV1";
 
-impl Maker {
-    const ALL: [Maker; 2] = [Maker::Wasmtime, Maker::Hd];
-
-    /// The last bytes of an image.
-    const fn magic(self) -> &'static [u8; 8] {
-        match self {
-            Maker::Wasmtime => b"HDCWASM1",
-            Maker::Hd => b"HDNATIV1",
-        }
-    }
-}
+/// The last bytes of an image that hd 0.0.16 or an older one made, whose
+/// machine code no engine here runs.
+const OLD_MAGIC: &[u8; 8] = b"HDCWASM1";
 
 const TAIL: usize = 32;
 
@@ -35,7 +23,6 @@ pub struct Native {
     file: File,
     pub metadata: Vec<u8>,
     pub key: Hash128,
-    pub maker: Maker,
 }
 
 impl Native {
@@ -57,10 +44,12 @@ impl Native {
             .map_err(|_| "not an hd native artifact")?;
         let mut tail = [0; TAIL];
         file.read_exact(&mut tail).map_err(|e| e.to_string())?;
-        let mut makers = Maker::ALL.into_iter();
-        let maker = makers
-            .find(|maker| tail[24..] == *maker.magic())
-            .ok_or("not an hd native artifact")?;
+        if tail[24..] == *OLD_MAGIC {
+            return Err("an older hd made this native artifact".into());
+        }
+        if tail[24..] != *MAGIC {
+            return Err("not an hd native artifact".into());
+        }
         let key = Hash128(u128::from_le_bytes(
             tail[..16].try_into().map_err(|_| "invalid native key")?,
         ));
@@ -88,7 +77,6 @@ impl Native {
             file,
             metadata,
             key,
-            maker,
         })
     }
 
@@ -98,14 +86,8 @@ impl Native {
     }
 }
 
-/// Adds the existing Wasm metadata projection, its build-input key and the
-/// image's `maker`.
-pub fn encode(
-    mut native: Vec<u8>,
-    wasm: &[u8],
-    key: Hash128,
-    maker: Maker,
-) -> Result<Vec<u8>, String> {
+/// Adds the existing Wasm metadata projection and its build-input key.
+pub fn encode(mut native: Vec<u8>, wasm: &[u8], key: Hash128) -> Result<Vec<u8>, String> {
     let metadata = crate::metadata_projection(wasm)?;
     native.extend_from_slice(&metadata);
     native.extend_from_slice(&key.0.to_le_bytes());
@@ -114,7 +96,7 @@ pub fn encode(
             .map_err(|e| e.to_string())?
             .to_le_bytes(),
     );
-    native.extend_from_slice(maker.magic());
+    native.extend_from_slice(MAGIC);
     Ok(native)
 }
 

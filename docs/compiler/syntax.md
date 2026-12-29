@@ -281,12 +281,12 @@ for a binary search.
 ### 4.7 The Stage Frame
 
 The front stage (#3384, `hd_driver::selfhost`) runs outside this
-crate, as an hd program under Wasmtime or Node, one instance per run
+crate, as an hd program on `native` or Node, one instance per run
 ([docs/compiler/resolution.md §4.13](resolution.md#413-the-stage-frame)).
 Every stage talks to the compiler through one `@host` trait,
 `selfhost/src/host.hd`'s `Compiler`, whose lists are lent to its native
 provider for the call (`module.host.package.native-references`; the provider
-is [`hd_stages_wasmtime`](../../crates/hd_stages_wasmtime/src/lib.rs)):
+is [`hd_stages_native`](../../crates/hd_stages_native/src/lib.rs)):
 
 ```text
 ask(request: &List[u8]) -> usize; answer(into: &mut List[u8])

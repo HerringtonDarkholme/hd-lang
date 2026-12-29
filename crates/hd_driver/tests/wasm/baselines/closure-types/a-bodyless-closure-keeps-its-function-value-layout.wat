@@ -6,7 +6,7 @@
     local.get $callback
   )
 )
-== @build: wasmtime release
+== @build: native release
 (module
   (func $erase (param $callback i32) (result i32)
     ;; 7 |     callback

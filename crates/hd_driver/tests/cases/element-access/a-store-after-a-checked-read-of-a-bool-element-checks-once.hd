@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # `seen[pc] = true` after `if seen[pc]` checks `pc` once. The store moves
 # the old element out through a pointer (`Read move [ptr ...]`, as
 # `ptr.read()` takes the value), which writes no byte: the list's length,

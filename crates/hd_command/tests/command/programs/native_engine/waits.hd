@@ -2,5 +2,5 @@ use std.time.{Clock, s, sleep}
 
 pub fn main!() -> void $ Clock + Console:
     println("before")
-    sleep!(2s)
+    sleep!(6s)
     println("after")
