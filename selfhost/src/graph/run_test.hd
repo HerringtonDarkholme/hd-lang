@@ -504,6 +504,14 @@ it("the loop is linear in a project's units and uses"):
     let (small, large) = (cost(200), cost(800))
     assert(large < small * 5, "$small steps grew to $large")
 
+it("std's modules cost a run the same whatever they write"):
+    steps := fn(of: usize, words: usize) -> usize:
+        let mut g = given(&chain())
+        g.modules[of].words = box([for k in 0..words => u32(k)])
+        play_given(g, &chain(), disk(), false, false).steps
+    assert_equal(steps(0, 1000), steps(0, 1))
+    assert(steps(4, 1000) >= steps(4, 1) + 999)
+
 # Units and uses grow by a constant with each module, so twice the modules add
 # twice the steps.
 it("the keys walk the units and uses once"):
@@ -574,6 +582,19 @@ it("the parts of a unit and of the root package are judged when one may err"):
     assert_equal(judged([CHECKED | PART, CHECKED]), [])
     assert_equal(judged([CHECKED | PART, CHECKED | PART | PLACES, CHECKED]), ["unit 1 2"])
     assert_equal(judged([CHECKED, CHECKED | CROSSING, 0]), ["reach 1 2"])
+
+it("a unit's parts are judged again only when a check of one is"):
+    kept := disk()
+    asked := fn(edited: bool) -> List[string]:
+        let (g, sources) = cycle(&[CHECKED | PART, CHECKED | PART | PLACES, CHECKED])
+        let mut g = g
+        if edited:
+            g.modules[1].source = hash("edited")
+            g.modules[1].tokens = hash("edited")
+        [for j in play_given(g, &sources, kept, true, false).jobs if j.starts_with("unit") => j]
+    assert_equal(asked(false), ["unit 1 2"])
+    assert_equal(asked(false), [])
+    assert_equal(asked(true), ["unit 1 2"])
 
 it("implementations that no owner leads to are compared across units"):
     # Units 1, 3 and 4 implement a trait of another unit for a type of one.

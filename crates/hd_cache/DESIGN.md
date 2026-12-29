@@ -50,13 +50,15 @@ smaller one: a module's diagnostics, items and TIR are sections of one
 sections it needs.
 
 - **What was judged of several modules.** The order of a unit's module
-  cycles and that no units overlap are rows of the package's module record
-  (`ORDER` and `APART` of `selfhost/src/graph/rows.hd`), without bytes of
-  their own: the row of an order holds its runs in the index. The first is
-  keyed by the flow of each module of a cycle, so an edit of a body that
-  reads the same keeps it; the second by the hashes of every interface. One
-  with an error has no row, so every run reports it again. The errors of a
-  unit's modules together and those of the crossing closures have none
+  cycles, that no units overlap, and that a unit's modules have no error
+  together are rows of the package's module record (`ORDER`, `APART` and
+  `JOINT` of `selfhost/src/graph/rows.hd`), without bytes of their own: the
+  row of an order holds its runs in the index. The first is keyed by the flow
+  of each module of a cycle, so an edit of a body that reads the same keeps
+  it; the second by the hashes of every interface; the third by the
+  `check_key` of each module that has a part, so a program judges std's units
+  in the first build of a toolchain alone. One with an error has no row, so
+  every run reports it again. The errors of the crossing closures have none
   either: a look at what each check found says that most programs need no
   such job.
 
@@ -111,6 +113,13 @@ prog_key      = H("prog", toolchain_key, steps, goal and link settings, host con
                   [(module, content hash, whether its package is fetched)])
 ```
 
+- **Std.** The toolchain key holds the hash of std's sources, and std uses no
+  other package. So where a run has the toolchain's std (`Given.of_std`),
+  `reads_key`, `iface_key`, `hdr_key` and `check_key` of its units and modules
+  hold the toolchain key, the path and what the run asks of a check, and no
+  answer, spelled name or called method: a run hashes a few words for each,
+  whatever std's modules hold. A std that is built as a package of its own keys
+  as any package.
 - **A module's content hash.** `prog_key` holds, per module, a hash of
   everything in its `check` entry that linking reads: each body's TIR
   hash, the init summary, the encoded items, and the test registrations
