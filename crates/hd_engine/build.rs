@@ -33,6 +33,9 @@ fn main() {
     let qbe = manifest.join("../../vendor/qbe");
     println!("cargo::rerun-if-changed={}", qbe.display());
     let mut build = cc::Build::new();
+    // QBE compiles cleanly under GCC, Clang, clang-cl, and MSVC `/std:c11`
+    // (TLS via `__declspec(thread)`, `<intrin.h>` atomics when not clang,
+    // hoisted file-scope matcher arrays).
     build
         .std("c11")
         .warnings(false)
@@ -40,6 +43,9 @@ fn main() {
         .opt_level(2)
         .include(&qbe)
         .define("Deftgt", deftgt);
+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        build.define("_CRT_SECURE_NO_WARNINGS", None);
+    }
     if std::env::var_os("CARGO_CFG_DEBUG_ASSERTIONS").is_none() {
         build.define("NDEBUG", None);
     }

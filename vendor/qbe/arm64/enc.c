@@ -556,6 +556,14 @@ e_prologue(const Enc *e)
 {
 	uint64_t o = e->frame + 16;
 
+	if (e->fn->vararg && !T.apple) {
+		int n;
+		e_sp_adj(1, 192);
+		for (n = 0; n < 8; n += 2)
+			e_pair(0, Kl, (uint32_t)n, (uint32_t)(n + 1), REG_SP, (int64_t)(n * 8));
+		for (n = 0; n < 8; n += 2)
+			e_pair(0, Kv, (uint32_t)n, (uint32_t)(n + 1), REG_SP, (int64_t)(64 + n * 16));
+	}
 	if (o <= 512) {
 		/* stp x29, x30, [sp, #-o]! */
 		int64_t imm7 = -(int64_t)(o >> 3);
@@ -583,6 +591,7 @@ e_trapframe(void)
 static void
 e_epilogue(const Enc *e)
 {
+	uint64_t extra = (e->fn->vararg && !T.apple) ? 192 : 0;
 	uint64_t o;
 
 	if (e->frameless)
@@ -590,7 +599,7 @@ e_epilogue(const Enc *e)
 	e_save_restore_regs(e, 1);
 	if (e->fn->dynalloc)
 		e_mov_reg(1, REG_SP, REG_FP);
-	o = e->frame + 16;
+	o = e->frame + 16 + extra;
 	if (o <= 504) {
 		/* ldp x29, x30, [sp], #o */
 		uint32_t imm7 = (uint32_t)(o >> 3);
@@ -598,7 +607,7 @@ e_epilogue(const Enc *e)
 	} else {
 		/* ldp x29, x30, [sp], #16 */
 		w32(0xa8c17bfdu);
-		e_sp_adj(0, e->frame);
+		e_sp_adj(0, e->frame + extra);
 	}
 }
 

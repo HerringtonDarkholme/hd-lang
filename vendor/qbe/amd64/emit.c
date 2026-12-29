@@ -315,7 +315,7 @@ emitt(char *s, Tpl *tpl, Ins *i, E *e)
 
 	if (objmode) {
 		tpl += i->cls;
-		if (!atomic_load_explicit(&tpl->n, memory_order_acquire))
+		if (!qbe_load_acquire(&tpl->n))
 			amd64_mktpl(tpl, s, i->cls);
 		amd64_enc(tpl, i, e);
 		return;
@@ -503,12 +503,11 @@ static int
 findomap(int op, int k)
 {
 	static uchar row[NOp][NCls]; /* 1 + the row */
-	static atomic_int state;
-	int o, c, s;
+	static qbe_atomic_int state;
+	int o, c;
 
-	if (atomic_load_explicit(&state, memory_order_acquire) != 2) {
-		s = 0;
-		if (atomic_compare_exchange_strong(&state, &s, 1)) {
+	if (qbe_load_acquire(&state) != 2) {
+		if (qbe_cas_int(&state, 0, 1)) {
 			for (o=0; omap[o].op != NOp; o++)
 				for (c=0; c<NCls; c++)
 					if (omap[o].cls == c
@@ -516,16 +515,52 @@ findomap(int op, int k)
 					|| omap[o].cls == Ka)
 					if (!row[omap[o].op][c])
 						row[omap[o].op][c] = o+1;
-			atomic_store_explicit(&state, 2, memory_order_release);
+			qbe_store_release(&state, 2);
 		} else
-			while (atomic_load_explicit(&state,
-			memory_order_acquire) != 2)
+			while (qbe_load_acquire(&state) != 2)
 				;
 	}
 	o = row[op][k];
 	if (!o)
 		die("no match for %s(%c)", optab[op].name, "wlsdv"[k]);
 	return o-1;
+}
+
+static void
+emitprobeloop(E *e)
+{
+	static THREAD uint probeid;
+	uint id;
+
+	if (objmode) {
+		amd64_encprobeloop();
+		return;
+	}
+	id = ++probeid;
+	fprintf(e->f,
+		"%sprobe%u:\n"
+		"\tsubq $4096, %%r11\n"
+		"\tcmpq %%r10, %%r11\n"
+		"\tjbe %sprobed%u\n"
+		"\ttestb %%r11b, (%%r11)\n"
+		"\tjmp %sprobe%u\n"
+		"%sprobed%u:\n"
+		"\ttestb %%r10b, (%%r10)\n",
+		T.asloc, id, T.asloc, id, T.asloc, id, T.asloc, id);
+}
+
+static void
+emitprobe(uint64_t n, E *e)
+{
+	if (objmode) {
+		amd64_encprobe(n);
+		return;
+	}
+	fprintf(e->f,
+		"\tleaq -%"PRIu64"(%%rsp), %%r10\n"
+		"\tmovq %%rsp, %%r11\n",
+		n);
+	emitprobeloop(e);
 }
 
 static void
@@ -809,6 +844,46 @@ Nolea:
 		 * instructions depending on the result
 		 */
 		assert(e->fp == RBP);
+		if (T.windows) {
+			Ins p;
+			if (rtype(i.arg[0]) == RCon
+			&& e->fn->con[i.arg[0].val].type == CBits) {
+				val = e->fn->con[i.arg[0].val].bits.i;
+				if (val >= 4096) {
+					p = (Ins){.cls = Kl, .arg = {TMP(R10)}};
+					emitf("pushq %L0", &p, e);
+					p = (Ins){.cls = Kl, .arg = {TMP(R11)}};
+					emitf("pushq %L0", &p, e);
+					emitprobe((uint64_t)val - 16, e);
+					p = (Ins){.cls = Kl, .arg = {TMP(R11)}};
+					emitf("popq %L0", &p, e);
+					p = (Ins){.cls = Kl, .arg = {TMP(R10)}};
+					emitf("popq %L0", &p, e);
+				}
+			} else {
+				p = (Ins){.cls = Kl, .arg = {TMP(R10)}};
+				emitf("pushq %L0", &p, e);
+				p = (Ins){.cls = Kl, .arg = {TMP(R11)}};
+				emitf("pushq %L0", &p, e);
+				p = (Ins){.cls = Kl, .to = TMP(R10), .arg = {i.arg[0]}};
+				emitf("movq %L0, %L=", &p, e);
+				p = (Ins){.cls = Kl, .to = TMP(R11),
+					.arg = {tmpmem(TMP(RSP), 16, e)}};
+				emitf("leaq %M0, %L=", &p, e);
+				p = (Ins){.cls = Kl, .to = TMP(R11),
+					.arg = {TMP(R11), TMP(R10)}};
+				emitf("subq %L1, %L=", &p, e);
+				p = (Ins){.cls = Kl, .to = TMP(R10), .arg = {TMP(R11)}};
+				emitf("movq %L0, %L=", &p, e);
+				p = (Ins){.cls = Kl, .to = TMP(R11), .arg = {TMP(RSP)}};
+				emitf("movq %L0, %L=", &p, e);
+				emitprobeloop(e);
+				p = (Ins){.cls = Kl, .arg = {TMP(R11)}};
+				emitf("popq %L0", &p, e);
+				p = (Ins){.cls = Kl, .arg = {TMP(R10)}};
+				emitf("popq %L0", &p, e);
+			}
+		}
 		emitf("subq %L0, %%rsp", &i, e);
 		if (!req(i.to, R))
 			emitcopy(i.to, TMP(RSP), Kl, e);
@@ -906,8 +981,15 @@ static void
 emitframe(E *e)
 {
 	Ins i;
+	uint64_t probe;
 
 	if (e->fsz) {
+		if (T.windows) {
+			probe = e->fsz + (!(e->fn->nofp && !e->fn->leaf)
+				? 8 * (uint64_t)e->nclob : 0);
+			if (probe >= 4096)
+				emitprobe(probe, e);
+		}
 		i = (Ins){.cls = Kl, .arg = {tmpcon(e->fsz, e)}};
 		emitf("subq %L0, %%rsp", &i, e);
 	}
@@ -1210,11 +1292,14 @@ winabi_framesz(E *e)
 	if (!e->fn->leaf) {
 		for (i=0, o=0; i<NCLR_WIN; i++)
 			o ^= e->fn->reg >> amd64_winabi_rclob[i];
-		o &= 1;
+		o = (o ^ e->fn->nofp) & 1;
 	}
 	f = e->fn->slot;
 	f = (f + 3) & -4;
+	if (e->fn->nofp)
+		f += e->fn->outargs / 4;
 	if (f > 0
+	&& e->fn->leaf
 	&& e->fp == RSP
 	&& e->fn->salign == 4)
 		f += 2;
@@ -1233,9 +1318,12 @@ amd64_winabi_emitfn(Fn *fn, FILE *f)
 	if (fn->vararg)
 		for (n=0; n<4; n++)
 			emitsave(par[n], RSP, 8+8*n, e);
-	e->fp = fn->leaf && !fn->vararg && !fn->dynalloc ? RSP : RBP;
+	e->fp = fn->nofp || (fn->leaf && !fn->vararg && !fn->dynalloc)
+		? RSP : RBP;
 	winabi_framesz(e);
 	countclob(e, amd64_winabi_rclob, NCLR_WIN);
+	if (objmode)
+		codeframe(e->fp == RSP ? e->fsz + 8*e->nclob : ~0u);
 	emitprologue(e, amd64_winabi_rclob, NCLR_WIN);
 	emitblks(e, amd64_winabi_rclob, NCLR_WIN);
 }

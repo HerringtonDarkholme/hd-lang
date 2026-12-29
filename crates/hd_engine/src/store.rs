@@ -115,7 +115,10 @@ impl TableData {
             .unwrap_or(10_000_000)
             .clamp(ty.minimum(), u32::MAX.into());
         let map = Map::reserve((room as usize * size_of::<Entry>()).max(page_size()))?;
-        map.open(0, map.length())?;
+        let initial = usize::try_from(ty.minimum())?
+            .checked_mul(size_of::<Entry>())
+            .ok_or_else(|| crate::Error::msg("table size overflow"))?;
+        map.open(0, initial)?;
         Ok(TableData {
             ty: ty.clone(),
             length: u32::try_from(ty.minimum())?,
@@ -146,7 +149,13 @@ impl TableData {
         let new = u64::from(old)
             .checked_add(count)
             .filter(|new| *new <= u64::from(self.room))?;
-        self.length = u32::try_from(new).ok()?;
+        let new_len = u32::try_from(new).ok()?;
+        let from = (old as usize).checked_mul(size_of::<Entry>())?;
+        let added = ((new_len - old) as usize).checked_mul(size_of::<Entry>())?;
+        if added > 0 {
+            self.map.open(from, added).ok()?;
+        }
+        self.length = new_len;
         for index in old..self.length {
             self.set(index, entry).ok()?;
         }
@@ -181,6 +190,7 @@ impl Core {
                 lr: 0,
                 host_stack_base: 0,
                 host_stack_limit: 0,
+                host_dealloc_stack: 0,
             }),
             top: 0,
             deadline: 0,
@@ -196,7 +206,7 @@ impl Core {
         if self.stack.is_none() {
             let size = self.engine.0.config.stack.next_multiple_of(page_size());
             let map = Map::reserve(GUARD + size)?;
-            map.open(GUARD, size)?;
+            crate::os::prepare_stack(&map, GUARD, size)?;
             self.activation.low = map.first() as usize;
             self.activation.high = self.activation.low + map.length();
             self.top = self.activation.high;

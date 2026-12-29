@@ -249,6 +249,7 @@ pub fn modified_time(time: io::Result<SystemTime>) -> Option<(i64, u32)> {
 }
 
 /// Unix metadata-change time from the same stat result. Cost: O(1), no syscall.
+#[cfg(unix)]
 #[must_use]
 pub fn changed_time(seconds: i64, nanos: i64) -> Option<(i64, u32)> {
     let total = i128::from(seconds) * 1_000_000_000 + i128::from(nanos);

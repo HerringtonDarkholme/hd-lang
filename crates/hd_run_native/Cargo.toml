@@ -21,7 +21,7 @@ testing = []
 
 # Those of `hd_run_wasmtime`, whose manifest says what each is for, where the
 # engine runs; elsewhere the crate is empty.
-[target.'cfg(any(all(target_arch = "x86_64", target_os = "linux"), all(target_arch = "aarch64", target_os = "macos")))'.dependencies]
+[target.'cfg(any(all(target_arch = "x86_64", target_os = "linux"), all(target_arch = "aarch64", target_os = "macos"), all(target_arch = "aarch64", target_os = "linux"), all(target_arch = "x86_64", target_os = "windows")))'.dependencies]
 tempfile = "=3.27.0"
 hd_base = { workspace = true }
 hd_cache = { workspace = true, features = ["disk"] }
@@ -49,7 +49,16 @@ tokio = { version = "=1.53.2", default-features = false, features = [
     "time",
 ] }
 wasmtime = { package = "hd_engine", path = "../hd_engine" }
+
+[target.'cfg(any(all(target_arch = "x86_64", target_os = "linux"), all(target_arch = "aarch64", target_os = "macos"), all(target_arch = "aarch64", target_os = "linux")))'.dependencies]
 rustix = { version = "=1.1.6", default-features = false, features = ["fs", "mm", "param", "process", "std", "system", "termios"] }
+
+[target.'cfg(all(target_arch = "x86_64", target_os = "windows"))'.dependencies]
+tokio = { version = "=1.53.2", default-features = false, features = ["fs"] }
+cap-primitives = "=4.0.3"
+process-wrap = { version = "=10.0.1", default-features = false, features = ["tokio1", "job-object"] }
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_Security", "Win32_Security_Authorization", "Win32_System_Threading"] }
+hostname = "0.4"
 
 # Clippy judges these sources in `hd_run_wasmtime`; some of its hints depend on
 # the types of the engine under them.

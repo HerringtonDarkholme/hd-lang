@@ -5,6 +5,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(_MSC_VER)
+#include <intrin.h>
+#endif
 
 #include "qbe.h"
 
@@ -13,11 +16,19 @@
 
 /* The library compiles functions on several threads at once
  * (lib.c), so every mutable global belongs to one thread. */
-#if defined(__ELF__) && defined(__GNUC__)
+#if defined(_MSC_VER)
+	#define THREAD __declspec(thread)
+#elif defined(__ELF__) && defined(__GNUC__)
 	/* no call to __tls_get_addr() in position independent code */
 	#define THREAD _Thread_local __attribute__((tls_model("initial-exec")))
 #else
 	#define THREAD _Thread_local
+#endif
+
+#ifdef _MSC_VER
+	#define NORETURN __declspec(noreturn)
+#else
+	#define NORETURN _Noreturn
 #endif
 
 typedef unsigned char uchar;
@@ -602,8 +613,8 @@ extern THREAD int objmode; /* write an object, not assembly */
 extern char debug['Z'+1];
 extern Target *targets[];
 void compile(Fn *, FILE *);
-void die_(char *, char *, ...) __attribute__((noreturn));
-void err(char *, ...) __attribute__((noreturn));
+NORETURN void die_(char *, char *, ...);
+NORETURN void err(char *, ...);
 
 /* util.c */
 typedef enum {
@@ -778,6 +789,10 @@ bs_firstbit(bits b)
 #if defined(__GNUC__) || defined(__clang__)
 	/* bsiter only calls bs_firstbit on a nonzero word. */
 	return __builtin_ctzll(b);
+#elif defined(_MSC_VER) && defined(_M_X64)
+	unsigned long idx;
+	_BitScanForward64(&idx, b);
+	return (int)idx;
 #else
 	int n = 0;
 	if (!(b & 0xffffffff)) {
