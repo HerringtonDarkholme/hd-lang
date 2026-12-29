@@ -1,8 +1,6 @@
 //! Soundness and optimization tests for QBE loop-invariant load hoisting
 //! (`hoistloads`), disjoint linear-memory/VMctx alias regions, volatile epoch
-//! loads, and static C³ function layout.
-
-#![cfg(engine_supported)]
+//! loads, and large-CFG iterative compilation.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -468,71 +466,157 @@ fn epoch_interruption_is_not_hoisted_out_of_loop() -> Result<()> {
     Ok(())
 }
 
-/// Static C³ function layout on a large module (> 256 KiB hot `.text`, with a
-/// hot call chain and cold-only trap helpers) preserves exact execution results
-/// and stack-trace PC-to-function resolution after `.cwasm` serialization.
+/// End-to-end execution check for the ~15k-block `deep_cfg` sibling-loops shape:
+/// 2,000 sequential sibling loops in one function, each with an if/else entry
+/// requiring preheader insertion and a hoistable `memory.size` + `global.get`
+/// load beside a linear-memory store.
 #[test]
-fn c3_layout_preserves_execution_and_stack_traces() -> Result<()> {
-    const N: u32 = 160;
+fn fifteen_thousand_block_sibling_loops_compile_and_run() -> Result<()> {
+    const N_LOOPS: u32 = 2_000;
     let mut types = TypeSection::new();
     types.ty().function([ValType::I32], [ValType::I32]);
     let mut funcs = FunctionSection::new();
-    let mut code = CodeSection::new();
-
-    // Functions 0..N-1 (padded so total hot `.text` exceeds 256 KiB and triggers C³):
-    // - 0: exported entry calling a hot chain 1 -> 2 -> 3 -> 4
-    // - 1..4: non-inlined hot chain functions; func 4 traps when arg < 0
-    // - 5..N-1: extra functions and cold-only helpers called only from trap branches
-    for idx in 0..N {
-        funcs.function(0);
-        let mut f = Function::new([(1, ValType::I32)]);
-        // Pad every function (~2 KiB each -> > 300 KiB total `.text`) so C³ activates.
-        f.instruction(&I::LocalGet(0));
-        for k in 0..160 {
-            f.instruction(&I::I32Const(k * 7 + 3));
-            f.instruction(&I::I32Xor);
-            f.instruction(&I::I32Const(3));
-            f.instruction(&I::I32Mul);
-        }
-        f.instruction(&I::LocalSet(1));
-        match idx {
-            0..=3 => {
-                // Keep `local 1` live across a cold branch so padding isn't DCE'd.
-                f.instruction(&I::LocalGet(0));
-                f.instruction(&I::I32Const(999_999));
-                f.instruction(&I::I32Eq);
-                f.instruction(&I::If(BlockType::Empty));
-                f.instruction(&I::LocalGet(1));
-                f.instruction(&I::Call(50 + idx));
-                f.instruction(&I::Drop);
-                f.instruction(&I::Unreachable);
-                f.instruction(&I::End);
-                f.instruction(&I::LocalGet(0));
-                f.instruction(&I::I32Const(1));
-                f.instruction(&I::I32Add);
-                f.instruction(&I::Call(idx + 1));
-            }
-            4 => {
-                f.instruction(&I::LocalGet(0));
-                f.instruction(&I::I32Const(0));
-                f.instruction(&I::I32LtS);
-                f.instruction(&I::If(BlockType::Empty));
-                f.instruction(&I::Unreachable);
-                f.instruction(&I::End);
-                f.instruction(&I::LocalGet(0));
-            }
-            _ => {
-                f.instruction(&I::LocalGet(1));
-                f.instruction(&I::I32Const(idx.cast_signed()));
-                f.instruction(&I::I32Add);
-            }
-        }
-        f.instruction(&I::End);
-        code.function(&f);
-    }
-
+    funcs.function(0);
+    let mut memories = MemorySection::new();
+    memories.memory(MemoryType {
+        minimum: 2,
+        maximum: None,
+        memory64: false,
+        shared: false,
+        page_size_log2: None,
+    });
+    let mut globals = GlobalSection::new();
+    globals.global(
+        GlobalType {
+            val_type: ValType::I32,
+            mutable: true,
+            shared: false,
+        },
+        &ConstExpr::i32_const(3),
+    );
     let mut exports = ExportSection::new();
     exports.export("run", ExportKind::Func, 0);
+
+    let mut code = CodeSection::new();
+    let mut f = Function::new([(2, ValType::I32)]);
+    for k in 0..N_LOOPS {
+        f.instruction(&I::LocalGet(0));
+        f.instruction(&I::I32Const(0));
+        f.instruction(&I::I32GtS);
+        f.instruction(&I::If(BlockType::Empty));
+        f.instruction(&I::I32Const(0));
+        f.instruction(&I::LocalSet(1));
+        f.instruction(&I::Else);
+        f.instruction(&I::LocalGet(0));
+        f.instruction(&I::LocalSet(1));
+        f.instruction(&I::End);
+
+        f.instruction(&I::Block(BlockType::Empty));
+        f.instruction(&I::Loop(BlockType::Empty));
+        f.instruction(&I::LocalGet(1));
+        f.instruction(&I::LocalGet(0));
+        f.instruction(&I::I32GeS);
+        f.instruction(&I::BrIf(1));
+        f.instruction(&I::I32Const(((k % 256) * 4).cast_signed()));
+        f.instruction(&I::LocalGet(1));
+        f.instruction(&I::I32Store(MemArg {
+            offset: 0,
+            align: 2,
+            memory_index: 0,
+        }));
+        f.instruction(&I::LocalGet(2));
+        f.instruction(&I::MemorySize(0));
+        f.instruction(&I::I32Add);
+        f.instruction(&I::GlobalGet(0));
+        f.instruction(&I::I32Add);
+        f.instruction(&I::LocalSet(2));
+        f.instruction(&I::LocalGet(1));
+        f.instruction(&I::I32Const(1));
+        f.instruction(&I::I32Add);
+        f.instruction(&I::LocalSet(1));
+        f.instruction(&I::Br(0));
+        f.instruction(&I::End);
+        f.instruction(&I::End);
+    }
+    f.instruction(&I::LocalGet(2));
+    f.instruction(&I::End);
+    code.function(&f);
+
+    let mut module = Module::new();
+    module
+        .section(&types)
+        .section(&funcs)
+        .section(&memories)
+        .section(&globals)
+        .section(&exports)
+        .section(&code);
+    let wasm = module.finish();
+
+    let engine = hd_engine::Engine::default();
+    let compiled = hd_engine::Module::new(&engine, &wasm)?;
+    let mut store = hd_engine::Store::new(&engine, ());
+    let inst = hd_engine::Linker::new(&engine).instantiate(&mut store, &compiled)?;
+    let run = inst.get_typed_func::<i32, i32>(&mut store, "run")?;
+    // Each of 2,000 loops runs 3 times adding memory.size (2) + global (3) = 5.
+    assert_eq!(run.call(&mut store, 3)?, N_LOOPS.cast_signed() * 3 * 5);
+    assert_eq!(run.call(&mut store, 0)?, 0);
+    Ok(())
+}
+
+/// End-to-end execution check for a deep dominator chain (1,000 sequential `if`
+/// blocks) followed by a loop containing 1,000 distinct large 64-bit constants.
+#[test]
+fn deep_nest_large_constants_compile_and_run() -> Result<()> {
+    const DEPTH: u32 = 1_000;
+    let mut types = TypeSection::new();
+    types
+        .ty()
+        .function([ValType::I32, ValType::I64], [ValType::I64]);
+    let mut funcs = FunctionSection::new();
+    funcs.function(0);
+    let mut exports = ExportSection::new();
+    exports.export("run", ExportKind::Func, 0);
+
+    let mut code = CodeSection::new();
+    let mut f = Function::new([(1, ValType::I32)]);
+    for k in 0..DEPTH {
+        f.instruction(&I::LocalGet(0));
+        f.instruction(&I::I32Const((k & 7).cast_signed()));
+        f.instruction(&I::I32GeS);
+        f.instruction(&I::If(BlockType::Empty));
+        f.instruction(&I::LocalGet(1));
+        f.instruction(&I::I64Const(1));
+        f.instruction(&I::I64Add);
+        f.instruction(&I::LocalSet(1));
+        f.instruction(&I::End);
+    }
+    f.instruction(&I::Block(BlockType::Empty));
+    f.instruction(&I::Loop(BlockType::Empty));
+    f.instruction(&I::LocalGet(2));
+    f.instruction(&I::LocalGet(0));
+    f.instruction(&I::I32GeS);
+    f.instruction(&I::BrIf(1));
+    let mut xor_all = 0u64;
+    for k in 0..DEPTH {
+        let big = 0x1234_5678_9abc_def0_u64
+            .wrapping_add(u64::from(k).wrapping_mul(0x0001_0001_0001_0003));
+        xor_all ^= big;
+        f.instruction(&I::LocalGet(1));
+        f.instruction(&I::I64Const(big.cast_signed()));
+        f.instruction(&I::I64Xor);
+        f.instruction(&I::LocalSet(1));
+    }
+    f.instruction(&I::LocalGet(2));
+    f.instruction(&I::I32Const(1));
+    f.instruction(&I::I32Add);
+    f.instruction(&I::LocalSet(2));
+    f.instruction(&I::Br(0));
+    f.instruction(&I::End);
+    f.instruction(&I::End);
+    f.instruction(&I::LocalGet(1));
+    f.instruction(&I::End);
+    code.function(&f);
+
     let mut module = Module::new();
     module
         .section(&types)
@@ -543,33 +627,11 @@ fn c3_layout_preserves_execution_and_stack_traces() -> Result<()> {
 
     let engine = hd_engine::Engine::default();
     let compiled = hd_engine::Module::new(&engine, &wasm)?;
-    let bytes = compiled.serialize()?;
-    // Verify C³ layout actually activated (text > 256 KiB => colds records all N own funcs).
-    let ncolds = u64::from_le_bytes(bytes[7 * 8..8 * 8].try_into().expect("8 bytes"));
-    assert!(
-        ncolds >= u64::from(N),
-        "expected C³ layout to activate and record >= {N} entries in colds, got {ncolds}"
-    );
-    // Round-trip through serialized `.cwasm` image.
-    #[expect(unsafe_code, reason = "the engine's own serialized bytes")]
-    let compiled = unsafe { hd_engine::Module::deserialize(&engine, bytes) }?;
     let mut store = hd_engine::Store::new(&engine, ());
     let inst = hd_engine::Linker::new(&engine).instantiate(&mut store, &compiled)?;
-    let run = inst.get_typed_func::<i32, i32>(&mut store, "run")?;
-
-    // Normal call: 0 -> 1 -> 2 -> 3 -> 4 adds 4.
-    assert_eq!(run.call(&mut store, 10)?, 14);
-
-    // Trap in func 4: stack trace must report exact function indices [4, 3, 2, 1, 0].
-    let err = run.call(&mut store, -10).err().ok_or("expected trap")?;
-    let trace = err
-        .downcast_ref::<hd_engine::WasmBacktrace>()
-        .ok_or("missing WasmBacktrace")?;
-    let frame_funcs: Vec<u32> = trace
-        .frames()
-        .iter()
-        .map(hd_engine::FrameInfo::func_index)
-        .collect();
-    assert_eq!(frame_funcs, [4, 3, 2, 1, 0]);
+    let run = inst.get_typed_func::<(i32, i64), i64>(&mut store, "run")?;
+    // For n = 7: every `k & 7 <= 7` adds 1 (total +1000), and odd iteration count 7 xors `xor_all` once.
+    let expected = (42i64 + i64::from(DEPTH)) ^ xor_all.cast_signed();
+    assert_eq!(run.call(&mut store, (7, 42))?, expected);
     Ok(())
 }

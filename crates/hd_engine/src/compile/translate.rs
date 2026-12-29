@@ -49,6 +49,8 @@ pub struct Made {
     /// The code of the glue, then of each part.
     pub parts: Vec<Option<Vec<Unit>>>,
     pub error: Option<Error>,
+    #[cfg(test)]
+    pub raw_il: Option<Vec<Vec<u32>>>,
 }
 
 /// An instance's thread.
@@ -158,7 +160,22 @@ impl Talk {
                 .places = places;
             return Ok(());
         };
-        let units = self.asks.units(&words(bytes))?;
+        let raw = words(bytes);
+        #[cfg(test)]
+        {
+            let mut made = self
+                .work
+                .made
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            if let Some(buf) = made.raw_il.as_mut() {
+                if at > 0 {
+                    buf.push(raw);
+                }
+                return Ok(());
+            }
+        }
+        let units = self.asks.units(&raw)?;
         let made = &mut *self
             .work
             .made

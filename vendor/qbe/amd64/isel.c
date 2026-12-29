@@ -2081,47 +2081,31 @@ innerfirst(const void *a, const void *b)
 	return x->id < y->id ? -1 : x->id > y->id;
 }
 
-static THREAD int *amd64_call_loop;
-
-static void
-amd64_mark_loopcall(Blk *hd, Blk *b)
-{
-	if (!b->hascall || hd->loopcall)
-		return;
-	for (uint p = 0; p < hd->npred; p++) {
-		Blk *pr = hd->pred[p];
-		if (pr->id >= hd->id && dom(hd, pr) && !dom(b, pr))
-			return;
-	}
-	hd->loopcall = 1;
-}
-
-static void
-amd64_prop_loopcall(Blk *hd, Blk *b)
-{
-	if (hd->loopcall && hd->loop > amd64_call_loop[b->id])
-		amd64_call_loop[b->id] = hd->loop;
-}
-
 void
 amd64_hoist_consts(Fn *fn)
 {
-	Blk *b, *p, *d, **order;
+	Blk *b, *d, **order, **outer;
 	Ins *i, ins;
 	Con *c;
 	uint *nhoist;
-	int *call_loop;
 	uint k, n, j, pos;
 
 	if (fn->nblk == 0)
 		return;
 	nhoist = alloc(fn->nblk * sizeof *nhoist);
-	call_loop = alloc(fn->nblk * sizeof *call_loop);
 	order = alloc(fn->nblk * sizeof *order);
+	/* the nearest block that dominates b, or is b, in the fewest loops */
+	outer = alloc(fn->nblk * sizeof *outer);
+	for (n = 0; n < fn->nblk; n++) {
+		b = fn->rpo[n];
+		outer[n] = b;
+		if (b->idom && outer[b->idom->id]->loop < b->loop)
+			outer[n] = outer[b->idom->id];
+		qbe_tls_const_hoist_steps++;
+	}
 	n = 0;
 	for (b = fn->start; b; b = b->link) {
 		b->hascall = 0;
-		b->loopcall = 0;
 		for (k = 0; k < b->nins; k++) {
 			if (b->ins[k].op == Ocall) {
 				b->hascall = 1;
@@ -2131,14 +2115,10 @@ amd64_hoist_consts(Fn *fn)
 		if (b->loop > 1)
 			order[n++] = b;
 	}
-	amd64_call_loop = call_loop;
-	loopiter(fn, amd64_mark_loopcall);
-	loopiter(fn, amd64_prop_loopcall);
-	amd64_call_loop = 0;
 	qsort(order, n, sizeof order[0], innerfirst);
 	for (j = 0; j < n; j++) {
 		b = order[j];
-		if (b->hascall || call_loop[b->id] >= b->loop)
+		if (b->hascall)
 			continue;
 		for (k = 0; k < b->nins; k++) {
 			i = &b->ins[k];
@@ -2156,19 +2136,9 @@ amd64_hoist_consts(Fn *fn)
 			if (c->bits.i >= INT32_MIN && c->bits.i <= INT32_MAX)
 				continue;
 
-			d = 0;
-			uint bestloop = (uint)b->loop;
-			for (p = b->idom; p; p = p->idom) {
-				if (p->loop < call_loop[b->id])
-					break;
-				if ((uint)p->loop < bestloop) {
-					bestloop = (uint)p->loop;
-					d = p;
-					if (bestloop == 1)
-						break;
-				}
-			}
-			if (!d || nhoist[d->id] >= 3)
+			d = outer[b->id];
+			qbe_tls_const_hoist_steps++;
+			if (d == b || nhoist[d->id] >= 3)
 				continue;
 
 			ins = *i;

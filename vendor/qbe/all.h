@@ -629,6 +629,8 @@ struct Dat {
 /* lib.c */
 extern THREAD Target T;
 extern THREAD int objmode; /* write an object, not assembly */
+extern THREAD uint64_t qbe_tls_preheader_steps;
+extern THREAD uint64_t qbe_tls_const_hoist_steps;
 extern char debug['Z'+1];
 extern Target *targets[];
 void compile(Fn *, FILE *);
@@ -1022,7 +1024,7 @@ void gvn(Fn *);
 int pinned(Ins *);
 int pinned_fn(Fn *, Ins *);
 int hoistloads(Fn *);
-void gcm_sched(Fn *);
+int gcm_sched(Fn *);
 void gcm_finish(Fn *);
 void gcm(Fn *);
 

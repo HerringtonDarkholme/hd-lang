@@ -6,6 +6,8 @@
 
 THREAD Target T;
 THREAD int objmode;
+THREAD uint64_t qbe_tls_preheader_steps;
+THREAD uint64_t qbe_tls_const_hoist_steps;
 
 char debug['Z'+1] = {
 	['P'] = 0, /* parsing */
@@ -139,17 +141,14 @@ compile(Fn *fn, FILE *outf)
 	simplcfg(fn);
 	filluse(fn);
 	filldom(fn);
-	gcm_sched(fn);
-	filluse(fn);
-	check(fn);
 	{
-		int has_loop = fillloop(fn);
-		int changed = 0;
-		fillalias(fn);
+		int has_loop = gcm_sched(fn);
+		filluse(fn);
+		check(fn);
 		if (has_loop) {
+			fillalias(fn);
 			int h = hoistloads(fn);
 			if (h) {
-				changed = 1;
 				if (h == 2) {
 					fillcfg(fn);
 					filldom(fn);
@@ -157,15 +156,11 @@ compile(Fn *fn, FILE *outf)
 				}
 				filluse(fn);
 				fillalias(fn);
+				if (loadopt(fn))
+					filluse(fn);
+				gcm_sched(fn);
+				filluse(fn);
 			}
-		}
-		if (loadopt(fn)) {
-			changed = 1;
-			filluse(fn);
-		}
-		if (changed) {
-			gcm_sched(fn);
-			filluse(fn);
 		}
 	}
 	gcm_finish(fn);
@@ -352,4 +347,20 @@ qbe_done()
 	regafree();
 	wordsreset();
 	objfree();
+}
+
+void
+qbe_work_reset(void)
+{
+	qbe_tls_preheader_steps = 0;
+	qbe_tls_const_hoist_steps = 0;
+}
+
+void
+qbe_work_get(uint64_t *preheader_steps, uint64_t *const_hoist_steps)
+{
+	if (preheader_steps)
+		*preheader_steps = qbe_tls_preheader_steps;
+	if (const_hoist_steps)
+		*const_hoist_steps = qbe_tls_const_hoist_steps;
 }

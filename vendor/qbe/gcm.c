@@ -1031,7 +1031,7 @@ fail:
  * Sets *cfg_changed = 1 when a new block is inserted. */
 static Blk *
 get_preheader(Fn *fn, LoopInfo *li, int lidx, int *bloop, Blk **allblks,
-	uint *pnext_bid, int *cfg_changed)
+	Blk **prev_link, uint *pnext_bid, int *cfg_changed)
 {
 	LoopInfo *L = &li[lidx];
 	Blk *H = allblks[L->hdr];
@@ -1061,7 +1061,7 @@ get_preheader(Fn *fn, LoopInfo *li, int lidx, int *bloop, Blk **allblks,
 	}
 
 	/* Create a dedicated guaranteed-entry preheader P right before H so it
-	 * naturally falls through into the loop header. */
+	 * naturally falls through into the loop header. O(1) via prev_link[]. */
 	P = newblk();
 	P->name = objmode ? H->name : strf(PFn, "%s_ph", H->name);
 	P->id = (*pnext_bid)++;
@@ -1069,15 +1069,20 @@ get_preheader(Fn *fn, LoopInfo *li, int lidx, int *bloop, Blk **allblks,
 	P->s1 = H;
 	P->loop = L->parent >= 0 ? allblks[li[L->parent].hdr]->loop : 1;
 	{
-		Blk *prev = fn->start;
-		while (prev && prev->link != H)
-			prev = prev->link;
+		Blk *prev = prev_link[H->id];
+		qbe_tls_preheader_steps++;
 		if (prev) {
 			P->link = H;
 			prev->link = P;
+			prev_link[P->id] = prev;
+			prev_link[H->id] = P;
 		} else {
-			P->link = fn->start->link;
+			Blk *after = fn->start->link;
+			P->link = after;
 			fn->start->link = P;
+			prev_link[P->id] = fn->start;
+			if (after)
+				prev_link[after->id] = P;
 		}
 	}
 	fn->nblk++;
@@ -1240,9 +1245,10 @@ hoistloads(Fn *fn)
 		hdr_to_loop[n] = -1;
 	}
 
-	/* bloop sized for nblk + at most nblk preheaders. */
+	/* bloop, allblks, and prev_link sized for nblk + at most nblk preheaders. */
 	bloop = alloc(2 * nblk * sizeof bloop[0]);
 	allblks = alloc(2 * nblk * sizeof allblks[0]);
+	Blk **prev_link = alloc(2 * nblk * sizeof prev_link[0]);
 	for (n = 0; n < nblk; n++) {
 		bloop[n] = -1;
 		allblks[n] = fn->rpo[n];
@@ -1250,6 +1256,10 @@ hoistloads(Fn *fn)
 	for (n = nblk; n < 2 * nblk; n++) {
 		bloop[n] = -1;
 		allblks[n] = 0;
+	}
+	for (Blk *b = fn->start; b && b->link; b = b->link) {
+		prev_link[b->link->id] = b;
+		qbe_tls_preheader_steps++;
 	}
 
 	for (n = nblk; n-- > 0;) {
@@ -1480,7 +1490,7 @@ hoistloads(Fn *fn)
 							no_prior_eff = 0;
 						continue;
 					}
-					Blk *P = get_preheader(fn, li, (int)lidx, bloop, allblks, &next_bid, &cfg_changed);
+					Blk *P = get_preheader(fn, li, (int)lidx, bloop, allblks, prev_link, &next_bid, &cfg_changed);
 					if (!P) {
 						if (!notrap)
 							no_prior_eff = 0;
@@ -1534,7 +1544,6 @@ hoistloads(Fn *fn)
 typedef struct {
 	int op, cls;
 	uint imm;
-	uint bid;
 	Ref a0, a1;
 	Ref res;
 	uint bucket;
@@ -1627,6 +1636,16 @@ gcm_cse(Fn *fn)
 							continue;
 						}
 					}
+					if (i->op == Ocall) {
+						/* Never CSE across a call in the same block: extending a
+						 * temp's live range across a call forces a callee-saved reg
+						 * or spill/reload. */
+						while (npool > f->undo) {
+							npool--;
+							head[pool[npool].bucket] = pool[npool].next;
+						}
+						continue;
+					}
 					if (pinned_fn(fn, i) || i->op == Ocopy
 					|| req(i->to, R) || rtype(i->to) != RTmp || i->to.val < Tmp0
 					|| isreg(i->arg[0]) || isreg(i->arg[1]))
@@ -1678,11 +1697,6 @@ gcm_cse(Fn *fn)
 						&& req(pool[e].a1, a1))
 							break;
 					}
-					/* Do not extend a trivial cheap op's live range across blocks
-					 * (avoids register-pressure spills across calls in large functions
-					 * while still merging all same-block hoisted duplicates). */
-					if (e != -1 && cheap(i) && pool[e].bid != b->id)
-						e = -1;
 					if (e != -1) {
 						sub[i->to.val] = pool[e].res;
 						fn->tmp[i->to.val].def = 0;
@@ -1694,7 +1708,6 @@ gcm_cse(Fn *fn)
 							.op = (int)i->op,
 							.cls = (int)i->cls,
 							.imm = i->imm,
-							.bid = b->id,
 							.a0 = a0,
 							.a1 = a1,
 							.res = i->to,
@@ -1703,6 +1716,13 @@ gcm_cse(Fn *fn)
 						};
 						head[bkt] = idx;
 					}
+				}
+				/* Flush local CSE table before descending into child blocks:
+				 * only same-block duplicates (between calls) are merged, while
+				 * sub[]/cval[] propagate across the dominator tree. */
+				while (npool > f->undo) {
+					npool--;
+					head[pool[npool].bucket] = pool[npool].next;
 				}
 				b->jmp.arg = cse_subst(sub, ntmp, b->jmp.arg);
 				entering = 0;
@@ -1956,17 +1976,18 @@ elimsunk(Fn *fn)
  * maintains rpo pred dom
  * breaks use
  */
-void
+int
 gcm_sched(Fn *fn)
 {
 	Tmp *t;
 	uint bid;
+	int has_loop;
 
 	EarlyFrame *estk;
 	LateFrame *lstk;
 
 	filldepth(fn);
-	fillloop(fn);
+	has_loop = fillloop(fn);
 	fillouter(fn);
 
 	for (t=fn->tmp; t<&fn->tmp[fn->ntmp]; t++) {
@@ -1983,6 +2004,7 @@ gcm_sched(Fn *fn)
 	gcmmove(fn);
 	schedblk(fn);
 	gcm_cse(fn);
+	return has_loop;
 }
 
 void

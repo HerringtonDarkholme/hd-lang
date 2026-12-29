@@ -281,291 +281,9 @@ pub fn of_words(meta: &Meta, parts: &[&[u8]]) -> Result<Code> {
 /// The place of a function whose body is in place of the one call of it.
 const NOWHERE: u32 = u32::MAX;
 
-/// Minimum hot `.text` size before C³ call-graph function layout runs:
-/// modules whose entire hot code fits within 256 KiB (~L1i/code working set)
-/// do not suffer iTLB/i-cache thrashing and avoid `code.colds` index overhead.
-const C3_MIN_TEXT_BYTES: usize = 256 * 1024;
-
-/// Maximum bytes in a single C³ cluster (Ottoni & Maher, CGO'17): 16 x 16 KiB
-/// pages keeps hot call chains tightly packed within L1i/L2i and iTLB sets.
-const C3_MAX_CLUSTER_BYTES: u32 = 256 * 1024;
-
-/// Maximum density degradation ratio permitted when merging two C³ clusters.
-const C3_MAX_DENSITY_DEGRADE: u64 = 8;
-
-fn uf_find(uf: &mut [u32], mut x: u32) -> u32 {
-    let mut r = x;
-    while uf[r as usize] != r {
-        r = uf[r as usize];
-    }
-    while uf[x as usize] != r {
-        let nx = uf[x as usize];
-        uf[x as usize] = r;
-        x = nx;
-    }
-    r
-}
-
-struct UnitOrder {
-    glue: Vec<usize>,
-    /// Own-function units in C³ layout order: `(unit_index, func_index)`.
-    own: Vec<(usize, u32)>,
-}
-
-/// Orders module-defined functions using static C³ (Call-Chain Clustering,
-/// Ottoni & Maher CGO'17 / HHVM / BOLT / LLD `--call-graph-sort`) built
-/// directly from `object.relocations`:
-/// 1. Hot reachability BFS from exports, `start`, and table elements over
-///    non-cold call relocations segregates cold-only error/panic helpers to
-///    the end of `.text`.
-/// 2. Bottom-up union-find + singly-linked-list cluster merging (`O((V+E) log V)`,
-///    strictly iterative) colocates callers with their primary callees.
-/// 3. Clusters are emitted in descending call-density order so the hottest
-///    call chains share the fewest i-cache lines and iTLB pages.
-fn order_units(meta: &Meta, units: &[Unit]) -> Option<UnitOrder> {
-    let own_start = meta.imported_funcs;
-    let total_funcs = meta.funcs.len() as u32;
-    let n_own = total_funcs.saturating_sub(own_start) as usize;
-    if n_own < 2 {
-        return None;
-    }
-
-    let mut glue = Vec::new();
-    let mut func_to_unit: Vec<Option<usize>> = vec![None; n_own];
-    let mut own_present = 0usize;
-    let mut own_text_bytes = 0usize;
-
-    for (k, Unit { object, place, .. }) in units.iter().enumerate() {
-        let mut defined_own: Option<u32> = None;
-        let mut multiple = false;
-        for sym in &object.symbols {
-            if sym.global
-                && sym.section == qbe::TEXT
-                && let Some(&global_id) = place.symbols.get(sym.id as usize)
-                && global_id >= own_start
-                && global_id < total_funcs
-            {
-                if defined_own.is_some() {
-                    multiple = true;
-                } else {
-                    defined_own = Some(global_id);
-                }
-            }
-        }
-        match defined_own {
-            Some(f) if !multiple && !object.text.is_empty() => {
-                let idx = (f - own_start) as usize;
-                if func_to_unit[idx].is_none() {
-                    func_to_unit[idx] = Some(k);
-                    own_present += 1;
-                    own_text_bytes += object.text.len().next_multiple_of(16);
-                } else {
-                    glue.push(k);
-                }
-            }
-            _ => glue.push(k),
-        }
-    }
-    if own_present < 2 || own_text_bytes < C3_MIN_TEXT_BYTES {
-        return None;
-    }
-
-    // Build directed hot call graph and incoming edges from relocations.
-    let mut hot_out: Vec<Vec<(u32, u32)>> = vec![Vec::new(); n_own];
-    let mut hot_in_edges: Vec<Vec<(u32, u32)>> = vec![Vec::new(); n_own];
-    let mut hot_in_deg = vec![0u32; n_own];
-    let mut hot_out_deg = vec![0u32; n_own];
-
-    for u in 0..n_own {
-        let Some(k) = func_to_unit[u] else { continue };
-        let Unit { object, place, .. } = &units[k];
-        let mut targets: Vec<u32> = Vec::new();
-        for rel in &object.relocations {
-            if rel.cold {
-                continue;
-            }
-            let sym = &object.symbols[rel.symbol as usize];
-            if !sym.global {
-                continue;
-            }
-            let Some(&gid) = place.symbols.get(sym.id as usize) else {
-                continue;
-            };
-            if gid < own_start || gid >= total_funcs {
-                continue;
-            }
-            let v = (gid - own_start) as usize;
-            if v != u && func_to_unit[v].is_some() {
-                targets.push(v as u32);
-            }
-        }
-        if targets.is_empty() {
-            continue;
-        }
-        targets.sort_stable();
-        let mut i = 0;
-        while i < targets.len() {
-            let v = targets[i];
-            let mut j = i + 1;
-            while j < targets.len() && targets[j] == v {
-                j += 1;
-            }
-            let w = (j - i) as u32;
-            hot_out[u].push((v, w));
-            hot_in_edges[v as usize].push((u as u32, w));
-            hot_out_deg[u] = hot_out_deg[u].saturating_add(w);
-            hot_in_deg[v as usize] = hot_in_deg[v as usize].saturating_add(w);
-            i = j;
-        }
-    }
-
-    // Iterative BFS from externally visible roots over non-cold edges to
-    // identify functions reachable on non-trap paths vs cold-only helpers.
-    let mut is_hot = vec![false; n_own];
-    let mut queue: Vec<usize> = Vec::new();
-    let mut mark_root = |f: u32| {
-        if f >= own_start && f < total_funcs {
-            let idx = (f - own_start) as usize;
-            if func_to_unit[idx].is_some() && !is_hot[idx] {
-                is_hot[idx] = true;
-                queue.push(idx);
-            }
-        }
-    };
-    for (_, ext) in &meta.exports {
-        if let meta::Extern::Func(f) = *ext {
-            mark_root(f);
-        }
-    }
-    if let Some(f) = meta.start {
-        mark_root(f);
-    }
-    for elem in &meta.elements {
-        for item in &elem.items {
-            if let Some(f) = *item {
-                mark_root(f);
-            }
-        }
-    }
-    for expr in &meta.starts {
-        for step in expr {
-            if let meta::Step::Func(f) = *step {
-                mark_root(f);
-            }
-        }
-    }
-    let mut qhead = 0;
-    while qhead < queue.len() {
-        let u = queue[qhead];
-        qhead += 1;
-        for &(v, _) in &hot_out[u] {
-            let vi = v as usize;
-            if !is_hot[vi] {
-                is_hot[vi] = true;
-                queue.push(vi);
-            }
-        }
-    }
-
-    // C³ cluster structures using union-find + singly-linked lists (O(1) merge).
-    let mut uf: Vec<u32> = (0..n_own as u32).collect();
-    let head: Vec<u32> = (0..n_own as u32).collect();
-    let mut tail: Vec<u32> = (0..n_own as u32).collect();
-    let mut next: Vec<u32> = vec![u32::MAX; n_own];
-    let mut csize: Vec<u32> = vec![0; n_own];
-    let mut cweight: Vec<u64> = vec![0; n_own];
-    let mut alive: Vec<bool> = vec![false; n_own];
-    let mut hot_funcs: Vec<usize> = Vec::with_capacity(queue.len());
-    let mut cold_funcs: Vec<usize> = Vec::new();
-
-    for idx in 0..n_own {
-        let Some(k) = func_to_unit[idx] else { continue };
-        let sz = (units[k].object.text.len().next_multiple_of(16) as u32).max(16);
-        csize[idx] = sz;
-        if is_hot[idx] {
-            cweight[idx] = 1 + u64::from(hot_in_deg[idx]) + u64::from(hot_out_deg[idx]);
-            alive[idx] = true;
-            hot_funcs.push(idx);
-        } else {
-            cold_funcs.push(idx);
-        }
-    }
-
-    // Process hot functions in descending weight order (smaller size breaks ties).
-    hot_funcs.sort_stable_by(|&a, &b| {
-        cweight[b]
-            .cmp(&cweight[a])
-            .then_with(|| csize[a].cmp(&csize[b]))
-            .then_with(|| a.cmp(&b))
-    });
-
-    for &v in &hot_funcs {
-        let mut best_pred: Option<(u32, u32, u64)> = None;
-        for &(u, w) in &hot_in_edges[v] {
-            if !is_hot[u as usize] {
-                continue;
-            }
-            let cand = (w, cweight[u as usize]);
-            if best_pred.is_none_or(|(_, bw, bwu)| (w, cand.1) > (bw, bwu)) {
-                best_pred = Some((u, w, cand.1));
-            }
-        }
-        let Some((u, _, _)) = best_pred else { continue };
-        let cu = uf_find(&mut uf, u) as usize;
-        let cv = uf_find(&mut uf, v as u32) as usize;
-        if cu == cv {
-            continue;
-        }
-        let merged_sz = csize[cu].saturating_add(csize[cv]);
-        if merged_sz > C3_MAX_CLUSTER_BYTES {
-            continue;
-        }
-        let merged_w = cweight[cu].saturating_add(cweight[cv]);
-        let degrade = u128::from(C3_MAX_DENSITY_DEGRADE);
-        let lhs = u128::from(merged_w) * degrade;
-        let msz = u128::from(merged_sz);
-        if lhs * u128::from(csize[cu]) < u128::from(cweight[cu]) * msz
-            || lhs * u128::from(csize[cv]) < u128::from(cweight[cv]) * msz
-        {
-            continue;
-        }
-        // Append cv's list onto the end of cu's list in O(1).
-        next[tail[cu] as usize] = head[cv];
-        tail[cu] = tail[cv];
-        csize[cu] = merged_sz;
-        cweight[cu] = merged_w;
-        uf[cv] = cu as u32;
-        alive[cv] = false;
-    }
-
-    let mut clusters: Vec<usize> = (0..n_own).filter(|&i| alive[i]).collect();
-    clusters.sort_stable_by(|&a, &b| {
-        let lhs = u128::from(cweight[b]) * u128::from(csize[a]);
-        let rhs = u128::from(cweight[a]) * u128::from(csize[b]);
-        lhs.cmp(&rhs)
-            .then_with(|| cweight[b].cmp(&cweight[a]))
-            .then_with(|| a.cmp(&b))
-    });
-
-    let mut own = Vec::with_capacity(own_present);
-    for c in clusters {
-        let mut cur = head[c];
-        while cur != u32::MAX {
-            let idx = cur as usize;
-            own.push((func_to_unit[idx].expect("present"), own_start + cur));
-            cur = next[idx];
-        }
-    }
-    for idx in cold_funcs {
-        own.push((func_to_unit[idx].expect("present"), own_start + idx as u32));
-    }
-    debug_assert_eq!(own.len(), own_present);
-    Some(UnitOrder { glue, own })
-}
-
 /// Puts the functions after one another: all code, then all that seldom runs,
 /// so that code which runs shares its pages and cache lines with no other, then
-/// all constants. Large modules use static C³ call-graph layout (`order_units`).
+/// all constants.
 fn link(meta: &Meta, units: &[Unit]) -> Result<Code> {
     let mut code = Code::default();
     // By symbol (`selfhost/src/qbe/il.hd`): the functions, the entries, then
@@ -576,25 +294,9 @@ fn link(meta: &Meta, units: &[Unit]) -> Result<Code> {
         code.image.extend(bytes);
         Ok::<_, crate::Error>(at)
     };
-    let ordered = order_units(meta, units);
-    let mut texts = vec![0u32; units.len()];
-    if let Some(order) = &ordered {
-        for &k in &order.glue {
-            texts[k] = add(&mut code, &units[k].object.text)?;
-        }
-        for &(k, func) in &order.own {
-            let at = add(&mut code, &units[k].object.text)?;
-            texts[k] = at;
-            // Record every reordered own function in `code.colds` (sorted by
-            // offset) so `Inner::place(pc)` resolves any pc >= first own func
-            // in O(log N) without requiring monotonic `funcs` offsets.
-            code.colds.push(Cold { offset: at, func });
-        }
-    } else {
-        for (k, unit) in units.iter().enumerate() {
-            texts[k] = add(&mut code, &unit.object.text)?;
-        }
-    }
+    let texts: Vec<u32> = (units.iter())
+        .map(|unit| add(&mut code, &unit.object.text))
+        .collect::<Result<_>>()?;
     let hot = align(&mut code.image, crate::arch::CODE_PAD)?;
     let colds: Vec<u32> = (units.iter())
         .map(|unit| add(&mut code, &unit.object.cold))
@@ -621,17 +323,8 @@ fn link(meta: &Meta, units: &[Unit]) -> Result<Code> {
             wasm: wasm(k, loc.wasm),
         }));
     };
-    if let Some(order) = &ordered {
-        for &k in &order.glue {
-            locate(k, texts[k], &units[k].object.locs);
-        }
-        for &(k, _) in &order.own {
-            locate(k, texts[k], &units[k].object.locs);
-        }
-    } else {
-        for (k, unit) in units.iter().enumerate() {
-            locate(k, texts[k], &unit.object.locs);
-        }
+    for (k, unit) in units.iter().enumerate() {
+        locate(k, texts[k], &unit.object.locs);
     }
     for (k, unit) in units.iter().enumerate() {
         locate(k, colds[k], &unit.object.cold_locs);
@@ -705,23 +398,13 @@ fn link(meta: &Meta, units: &[Unit]) -> Result<Code> {
         .collect();
     places.truncate(meta.funcs.len());
     // An address is of the last function that starts at it or before it, which
-    // is none of these. When C³ reorders own functions, every own entry is at
-    // least the first own offset so glue lookups fall through to None while
-    // own/cold lookups resolve via `code.colds`.
-    if ordered.is_some() {
-        for place in &mut places {
-            if *place == NOWHERE {
-                *place = hot;
-            }
+    // is none of these.
+    let mut next = hot;
+    for place in places.iter_mut().rev() {
+        if *place == NOWHERE {
+            *place = next;
         }
-    } else {
-        let mut next = hot;
-        for place in places.iter_mut().rev() {
-            if *place == NOWHERE {
-                *place = next;
-            }
-            next = *place;
-        }
+        next = *place;
     }
     code.funcs = places;
     Ok(code)
@@ -731,4 +414,295 @@ fn link(meta: &Meta, units: &[Unit]) -> Result<Code> {
 fn align(image: &mut Vec<u8>, with: u8) -> Result<u32> {
     image.resize(image.len().next_multiple_of(16), with);
     u32::try_from(image.len()).map_err(bad)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wasm_encoder::{
+        BlockType, CodeSection, ConstExpr, ExportKind, ExportSection, Function, FunctionSection,
+        GlobalSection, GlobalType, Instruction as I, MemArg, MemorySection, MemoryType, Module,
+        TypeSection, ValType,
+    };
+
+    /// Translates `wasm` via the real `selfhost/src/qbe` stage and returns the
+    /// raw QBE IL word streams for each function (without compiling them yet),
+    /// so we can compile the identical IL on both `arm64_apple` and `amd64_sysv`.
+    fn translate_il(wasm: &[u8]) -> Result<Vec<Vec<u32>>> {
+        let meta = Meta::read(wasm)?;
+        let end = layout::end(&meta).ok_or_else(|| bad("too many globals/tables"))?;
+        let (parts, code_end) = parts(wasm, meta.imported_funcs)?;
+        let part_ranges: Vec<(u32, u32)> = parts
+            .iter()
+            .map(|p| (p.first, p.checks.len() as u32))
+            .collect();
+        let count = part_ranges.len() + 1;
+        let made = Made {
+            parts: std::iter::repeat_with(|| None).take(count).collect(),
+            raw_il: Some(Vec::new()),
+            ..Made::default()
+        };
+        let work = Arc::new(Work {
+            wasm: wasm[..code_end].to_vec(),
+            choices: 0,
+            end,
+            parts: part_ranges,
+            taken: AtomicUsize::new(0),
+            made: Mutex::new(made),
+        });
+        // Run on a thread with a 4 MiB stack matching production workers.
+        std::thread::Builder::new()
+            .stack_size(STACK)
+            .spawn({
+                let work = Arc::clone(&work);
+                move || work.run(Asks::default())
+            })
+            .map_err(|e| crate::Error::msg(e.to_string()))?
+            .join()
+            .map_err(|_| bad("translate worker panicked"))?;
+        let mut made = lock(&work.made);
+        if let Some(err) = made.error.take() {
+            return Err(err);
+        }
+        let mut ils = Vec::new();
+        for chunk in made.raw_il.take().unwrap_or_default() {
+            let mut cursor = chunk.as_slice();
+            while !cursor.is_empty() {
+                let len = cursor[3] as usize + 2;
+                let (il, after) = cursor.split_at(len);
+                ils.push(il.to_vec());
+                let syms = after[2] as usize;
+                let sites = after[3] as usize;
+                cursor = &after[4 + syms + sites * Site::WORDS..];
+            }
+        }
+        Ok(ils)
+    }
+
+    /// Generates a `deep_cfg`-shaped module with `n_loops` sequential sibling
+    /// loops in one function (~6 blocks per loop), each guarded by a branch
+    /// (requiring preheader insertion) and containing a linear-memory store plus
+    /// a hoistable `memory.size` + `global.get` load.
+    fn sibling_loops_module(n_loops: u32) -> Vec<u8> {
+        let mut types = TypeSection::new();
+        types.ty().function([ValType::I32], [ValType::I32]);
+        let mut funcs = FunctionSection::new();
+        funcs.function(0);
+        let mut memories = MemorySection::new();
+        memories.memory(MemoryType {
+            minimum: 2,
+            maximum: None,
+            memory64: false,
+            shared: false,
+            page_size_log2: None,
+        });
+        let mut globals = GlobalSection::new();
+        globals.global(
+            GlobalType {
+                val_type: ValType::I32,
+                mutable: true,
+                shared: false,
+            },
+            &ConstExpr::i32_const(3),
+        );
+        let mut exports = ExportSection::new();
+        exports.export("run", ExportKind::Func, 0);
+
+        let mut code = CodeSection::new();
+        // param 0 = iters, local 1 = i, local 2 = acc
+        let mut f = Function::new([(2, ValType::I32)]);
+        for k in 0..n_loops {
+            // Two outside entries into each loop header via an if/else guard so
+            // `get_preheader` must insert a fresh preheader block for every loop.
+            f.instruction(&I::LocalGet(0));
+            f.instruction(&I::I32Const(0));
+            f.instruction(&I::I32GtS);
+            f.instruction(&I::If(BlockType::Empty));
+            f.instruction(&I::I32Const(0));
+            f.instruction(&I::LocalSet(1));
+            f.instruction(&I::Else);
+            f.instruction(&I::LocalGet(0));
+            f.instruction(&I::LocalSet(1));
+            f.instruction(&I::End);
+
+            f.instruction(&I::Block(BlockType::Empty));
+            f.instruction(&I::Loop(BlockType::Empty));
+            f.instruction(&I::LocalGet(1));
+            f.instruction(&I::LocalGet(0));
+            f.instruction(&I::I32GeS);
+            f.instruction(&I::BrIf(1));
+            // Store to linear memory (MemHeap)
+            f.instruction(&I::I32Const(((k % 256) * 4).cast_signed()));
+            f.instruction(&I::LocalGet(1));
+            f.instruction(&I::I32Store(MemArg {
+                offset: 0,
+                align: 2,
+                memory_index: 0,
+            }));
+            // Hoistable MemMeta loads (memory.size + global.get)
+            f.instruction(&I::LocalGet(2));
+            f.instruction(&I::MemorySize(0));
+            f.instruction(&I::I32Add);
+            f.instruction(&I::GlobalGet(0));
+            f.instruction(&I::I32Add);
+            f.instruction(&I::LocalSet(2));
+            f.instruction(&I::LocalGet(1));
+            f.instruction(&I::I32Const(1));
+            f.instruction(&I::I32Add);
+            f.instruction(&I::LocalSet(1));
+            f.instruction(&I::Br(0));
+            f.instruction(&I::End);
+            f.instruction(&I::End);
+        }
+        f.instruction(&I::LocalGet(2));
+        f.instruction(&I::End);
+        code.function(&f);
+
+        let mut module = Module::new();
+        module
+            .section(&types)
+            .section(&funcs)
+            .section(&memories)
+            .section(&globals)
+            .section(&exports)
+            .section(&code);
+        module.finish()
+    }
+
+    /// Generates a module with a deep dominator chain of `depth` sequential `if`
+    /// blocks followed by a loop containing `depth` distinct large 64-bit
+    /// constants (non-32-bit, non-ARM64-immediate), exercising `outer[]` lookup
+    /// in both `amd64_hoist_consts` and `arm64_hoist_consts`.
+    fn deep_nest_large_consts_module(depth: u32) -> Vec<u8> {
+        let mut types = TypeSection::new();
+        types
+            .ty()
+            .function([ValType::I32, ValType::I64], [ValType::I64]);
+        let mut funcs = FunctionSection::new();
+        funcs.function(0);
+        let mut exports = ExportSection::new();
+        exports.export("run", ExportKind::Func, 0);
+
+        let mut code = CodeSection::new();
+        // param 0 = n, param 1 = acc, local 2 = i
+        let mut f = Function::new([(1, ValType::I32)]);
+        // Deep dominator chain of `depth` sequential `if` diamonds.
+        for k in 0..depth {
+            f.instruction(&I::LocalGet(0));
+            f.instruction(&I::I32Const((k & 7).cast_signed()));
+            f.instruction(&I::I32GeS);
+            f.instruction(&I::If(BlockType::Empty));
+            f.instruction(&I::LocalGet(1));
+            f.instruction(&I::I64Const(1));
+            f.instruction(&I::I64Add);
+            f.instruction(&I::LocalSet(1));
+            f.instruction(&I::End);
+        }
+        // Loop at the bottom of the deep dominator chain with `depth` large
+        // 64-bit constants that both amd64_hoist_consts and arm64_hoist_consts
+        // inspect for hoisting.
+        f.instruction(&I::Block(BlockType::Empty));
+        f.instruction(&I::Loop(BlockType::Empty));
+        f.instruction(&I::LocalGet(2));
+        f.instruction(&I::LocalGet(0));
+        f.instruction(&I::I32GeS);
+        f.instruction(&I::BrIf(1));
+        for k in 0..depth {
+            let big = 0x1234_5678_9abc_def0_u64
+                .wrapping_add(u64::from(k).wrapping_mul(0x0001_0001_0001_0003));
+            f.instruction(&I::LocalGet(1));
+            f.instruction(&I::I64Const(big.cast_signed()));
+            f.instruction(&I::I64Xor);
+            f.instruction(&I::LocalSet(1));
+        }
+        f.instruction(&I::LocalGet(2));
+        f.instruction(&I::I32Const(1));
+        f.instruction(&I::I32Add);
+        f.instruction(&I::LocalSet(2));
+        f.instruction(&I::Br(0));
+        f.instruction(&I::End);
+        f.instruction(&I::End);
+        f.instruction(&I::LocalGet(1));
+        f.instruction(&I::End);
+        code.function(&f);
+
+        let mut module = Module::new();
+        module
+            .section(&types)
+            .section(&funcs)
+            .section(&exports)
+            .section(&code);
+        module.finish()
+    }
+
+    fn count_work_for_target(target: &std::ffi::CStr, ils: &[Vec<u32>]) -> Result<(u64, u64)> {
+        std::thread::Builder::new()
+            .stack_size(STACK)
+            .spawn({
+                let target = target.to_owned();
+                let ils = ils.to_vec();
+                move || -> Result<(u64, u64)> {
+                    qbe::work_reset();
+                    for il in &ils {
+                        let _ = qbe::compile_for(&target, il)?;
+                    }
+                    Ok(qbe::work_get())
+                }
+            })
+            .map_err(|e| crate::Error::msg(e.to_string()))?
+            .join()
+            .map_err(|_| bad("qbe worker panicked"))?
+    }
+
+    /// Counted scaling test for `get_preheader` (`prev_link[]`): 15k-block
+    /// `deep_cfg` shape with `n` and `4n` sibling loops, each requiring a fresh
+    /// preheader and hoisting a `MemMeta` load. Verifies `O(N)` work scaling
+    /// (`steps(4n) <= 5 * steps(n)`, vs `~16x` for an `O(loops * blocks)` walk)
+    /// on both `arm64_apple` and `amd64_sysv`.
+    #[test]
+    fn sibling_loops_preheader_scaling_is_linear() -> Result<()> {
+        let small_il = translate_il(&sibling_loops_module(500))?;
+        let quad_il = translate_il(&sibling_loops_module(2_000))?;
+        for target in [c"arm64_apple", c"amd64_sysv"] {
+            let (small_steps, _) = count_work_for_target(target, &small_il)?;
+            let (quad_steps, _) = count_work_for_target(target, &quad_il)?;
+            assert!(
+                small_steps > 0 && quad_steps > small_steps,
+                "{}: expected positive preheader work (n={small_steps}, 4n={quad_steps})",
+                target.to_string_lossy()
+            );
+            assert!(
+                quad_steps <= small_steps * 5,
+                "{}: preheader work scaled super-linearly: n={small_steps}, 4n={quad_steps}",
+                target.to_string_lossy()
+            );
+        }
+        Ok(())
+    }
+
+    /// Counted scaling test for `amd64_hoist_consts` and `arm64_hoist_consts`
+    /// (`outer[]` RPO pass): deep dominator nest with many large 64-bit
+    /// constants at `n` and `4n`. Verifies `O(V + C)` work scaling
+    /// (`steps(4n) <= 5 * steps(n)`, vs `~16x` for an `O(consts * depth)` walk)
+    /// on both `arm64_apple` and `amd64_sysv`.
+    #[test]
+    fn deep_nest_large_consts_scaling_is_linear() -> Result<()> {
+        let small_il = translate_il(&deep_nest_large_consts_module(250))?;
+        let quad_il = translate_il(&deep_nest_large_consts_module(1_000))?;
+        for target in [c"arm64_apple", c"amd64_sysv"] {
+            let (_, small_steps) = count_work_for_target(target, &small_il)?;
+            let (_, quad_steps) = count_work_for_target(target, &quad_il)?;
+            assert!(
+                small_steps > 0 && quad_steps > small_steps,
+                "{}: expected positive const-hoist work (n={small_steps}, 4n={quad_steps})",
+                target.to_string_lossy()
+            );
+            assert!(
+                quad_steps <= small_steps * 5,
+                "{}: const-hoist work scaled super-linearly: n={small_steps}, 4n={quad_steps}",
+                target.to_string_lossy()
+            );
+        }
+        Ok(())
+    }
 }
