@@ -26,12 +26,14 @@ use pkg.opt.types.Types
 use pkg.own.promote.promote
 use pkg.program.build.Build
 use pkg.program.component.Settling
+use pkg.program.items.{ENTRY_ROOT, FETCHED_PKG}
 use pkg.program.passes.{Factories, choose}
+use pkg.program.stored.written_key
 use pkg.tir.body.{Body, INLINED, KIND_FACT, S_EXCLUSIVE, word}
 use pkg.tir.facts.params as params_of
 use pkg.types.intern.NONE
 use pkg.types.pool.{EMPTY_LIST, Pool}
-use pkg.types.wire.{Reader, table_writer, tell_rows, writer}
+use pkg.types.wire.{Reader, reader, tell_rows}
 
 ## The stage's passes over one instance.
 pub trait Passes:
@@ -51,11 +53,12 @@ pub struct Folding:
     pub passes: *dyn Passes
     names: *mut (*Lookups?)
 
-# What the store has of a written body: its owned form, or the place that the
-# driver keeps one at.
+# What the store has of a written body: its owned form, a miss to store at
+# `key`, or a hit to audit against recomputation (`verify_hits`).
 enum Stored:
     Held(held: Held)
-    At(place: u32)
+    Miss(key: Hash128, tables: List[u8])
+    Audit(key: Hash128, owned: List[u8], scans: List[u8])
 
 # The declarations a lookup's body names, and the lookups.
 struct Lookups:
@@ -190,15 +193,15 @@ impl FactFolds for Folding:
     ) -> Outcome[Held]:
         # A release build's passes read what the callees' summaries say, so
         # their forms are for that program alone.
-        let place = NONE
+        let mut pending: Stored? = .None
         if !self.build.whole:
             match self.stored(&b, args, reader)?:
                 .Held(held) => return .Ok(held)
-                .At(at) => place = at
+                other => pending = .Some(other)
         let mut reads = self.build.reads
         reads.begin()
         scanned := match reader:
-            .Scan => place != NONE
+            .Scan => pending.is_some()
             _ => false
         owned := self.owned(b, args, args == EMPTY_LIST, false)
             .map(fn(made: Body) -> (*Body, List[u8]):
@@ -207,7 +210,18 @@ impl FactFolds for Folding:
             )
         frame := reads.end()
         let (made, scans) = owned?
-        held := if place == NONE: NONE else: self.store(place, made, frame, scans)?
+        held := match pending:
+            .Some(.Miss(key, tables)) => self.store(key, args, made, .None, frame, scans, tables)?
+            .Some(.Audit(key, prev_owned, prev_scans)) =>
+                let .Some(bytes) = self.build.write_body(&*made) else:
+                    return bug("an owned body with no wire form")
+                if bytes != prev_owned || scans != prev_scans:
+                    name := self.build.paths.display(made.item)
+                    return bug(
+                        "the stored owned form of `$name` differs from making it again: a read it made is not in its record",
+                    )
+                self.store(key, args, made, .Some(bytes), frame, scans, [])?
+            _ => NONE
         .Ok(Held { body: made, held })
 
 impl Folding:
@@ -236,49 +250,86 @@ impl Folding:
         kept
 
     # What an earlier build kept of the owned form of `body`: its form, for
-    # who needs it, with the driver's number, or the place to keep it at.
-    fn stored(&self, body: &Body, args: u32, reader: Reads) -> Outcome[Stored]:
+    # who needs it, with the driver's number, or a miss/audit to store under `key`.
+    fn stored(&self, body: &Body, args: u32, mode: Reads) -> Outcome[Stored]:
         build := &self.build
         let .Some(bytes) = build.write_body(body) else:
             return bug("a written body with no wire form")
+        let mut instances = build.instances
+        id := instances.id(body.item, args)
+        flags := build.raw(body.item).flags
+        key := written_key(
+            build.program,
+            flags & ENTRY_ROOT != 0,
+            flags & FETCHED_PKG != 0,
+            &bytes,
+            id,
+        )
         let .Some(mut out) = build.about(&[(body.item, args)]) else:
             return bug("a written body at arguments with no wire form")
+        out.hash(key)
         out.u8(
-            match reader:
+            match mode:
                 .Link => 0
                 .Scan => 1
                 .Always => 2
         )
-        tell_rows(build.deep, &mut out)
-        out.blob(&bytes)
         let mut r = build.ask_body("c_written", &out.bytes)
         form := r.u8()
-        number := r.u32()
         let found: Stored? = match form:
-            0 => .Some(.At(number))
-            1 => .Some(.Held(Held { body: box(unsent()), held: number }))
-            _ =>
+            0 =>
+                let mut hdr = reader(bytes.slice(0, 8))
+                _ := hdr.u32()
+                block := 8 + usize(hdr.u32())
+                .Some(.Miss(key, bytes.slice(0, block)))
+            1 =>
+                number := r.u32()
+                .Some(.Held(Held { body: box(unsent()), held: number }))
+            2 =>
+                number := r.u32()
                 build.read_body(&mut r).map(fn(b): .Held(Held { body: box(b), held: number }))
+            3 =>
+                owned := r.blob()
+                scans := r.blob()
+                .Some(.Audit(key, owned, scans))
+            _ => .None
         match found:
             .Some(found) if r.ok() => .Ok(found)
             _ =>
                 build.decline("a written body's owned form")
                 bug("a written body does not read")
 
-    # Keeps `made` at `place`, with the answers that frame `frame` read and
-    # what its scans ask for: its number.
-    fn store(&self, place: u32, made: *Body, frame: u32, scans: List[u8]) -> Outcome[u32]:
+    # Keeps `made` under `key`, with the answers that frame `frame` read, what
+    # its scans ask for, and the unowned body's table prefix for declaration
+    # reads: returns its driver number.
+    fn store(
+        &self,
+        key: Hash128,
+        args: u32,
+        made: *Body,
+        audited: List[u8]?,
+        frame: u32,
+        scans: List[u8],
+        tables: List[u8],
+    ) -> Outcome[u32]:
         build := &self.build
-        let .Some(bytes) = build.write_body(&*made) else:
-            return bug("an owned body with no wire form")
-        let mut out = writer()
-        table_writer().write(&*build.paths, &mut out)
-        out.u32(place)
+        audit := audited.is_some()
+        bytes := match audited:
+            .Some(bytes) => bytes
+            .None =>
+                let .Some(bytes) = build.write_body(&*made) else:
+                    return bug("an owned body with no wire form")
+                bytes
+        let .Some(mut out) = build.about(&[(made.item, args)]) else:
+            return bug("a written body at arguments with no wire form")
+        out.hash(key)
+        out.u8(if audit: 1 else: 0)
         let mut reads = build.reads
         build.write_reads(&reads.notes_of(frame), &mut out)
         tell_rows(build.deep, &mut out)
         out.blob(&bytes)
         out.take_blob(scans)
+        out.take_blob(tables)
         let mut r = build.ask_body("c_store", &out.bytes)
         number := r.u32()
         if r.ok(): .Ok(number) else: bug("the driver kept no owned form")

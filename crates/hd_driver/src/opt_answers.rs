@@ -176,7 +176,20 @@ impl Env<'_> {
         let section = self.p.items.module_section(def);
         let held = self.run.scenario_hold_target();
         let held = held.is_some_and(|(held, _)| held == def);
-        let bits = [section.is_some(), self.has_body(def), false, false, held];
+        let fetched = (self.run.lazy_body(self.p, def))
+            .and_then(|b| b.wire.as_ref())
+            .is_some_and(|(m, ..)| {
+                self.run.fetched[usize::from(self.run.table.modules[*m].package)]
+            });
+        let bits = [
+            section.is_some(),
+            self.has_body(def),
+            false,
+            false,
+            held,
+            self.entry_root(def),
+            fetched,
+        ];
         w.u8(u8::try_from(flags(&bits)).ok()?);
         if let Some(number) = section {
             w.u32(number);

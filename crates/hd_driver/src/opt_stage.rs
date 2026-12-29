@@ -38,8 +38,8 @@ use hd_base::{DefId, Hash128, NotImplemented, Stage, StageResult, WasmTarget};
 use super::Env;
 use super::opt_answers::Question;
 use super::own::deep::tables_of;
+use super::own::nodes::Facts;
 use super::own::reads::Reads;
-use super::own::walk;
 use super::own::{Expanded, Node};
 use super::selfhost::{self, Front};
 
@@ -216,7 +216,7 @@ impl Env<'_> {
         node: Node,
         alone: bool,
         read: impl Fn(&mut Reader<'_>, &mut Told) -> Option<T>,
-    ) -> StageResult<Option<(T, Hash128, walk::Facts, Reads)>> {
+    ) -> StageResult<Option<(T, Hash128, Facts, Reads)>> {
         let job = |w: &mut Message<'_>| {
             w.u8(INSTANCE);
             w.nodes(self.run, &[node]);
@@ -338,7 +338,13 @@ impl Env<'_> {
     /// The settings an instance starts with (`selfhost/src/program/settings.hd`):
     /// with `shares`, it takes copies from others and gives them its own.
     pub(super) fn opt_settings(&self, shares: bool) -> Vec<u8> {
+        self.opt_settings_with(shares, false)
+    }
+
+    fn opt_settings_with(&self, shares: bool, verify_hits: bool) -> Vec<u8> {
         let gates = &self.run.gates;
+        let mut program = hd_base::StableHasher::new("stored-settings-v1");
+        self.run.hash_run_settings(&mut program);
         let mut w = Writer::default();
         w.u8(u8::from(self.run.target == WasmTarget::Wasm64));
         w.u8(u8::from(gates.release));
@@ -348,6 +354,8 @@ impl Env<'_> {
         w.u8(u8::from(gates.wasmtime));
         w.u8(u8::from(gates.optimized));
         w.u8(u8::from(shares));
+        w.hash(program.finish());
+        w.u8(u8::from(verify_hits));
         w.bytes
     }
 
@@ -423,8 +431,9 @@ impl Env<'_> {
     }
 
     fn new_instance(&self) -> Result<Instance, String> {
+        let settings = self.opt_settings_with(self.p.copies.shared, self.run.verifies_cache_hits());
         Ok(Instance {
-            stage: selfhost::opt()?.opt(self.opt_settings(self.p.copies.shared))?,
+            stage: selfhost::opt()?.opt(settings)?,
             told: Told::default(),
         })
     }

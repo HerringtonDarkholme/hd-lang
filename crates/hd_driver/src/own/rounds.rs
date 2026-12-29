@@ -14,8 +14,7 @@ use super::super::{Env, lock};
 use super::nodes::write_names;
 use super::reads::Kind;
 use super::recorded::Fact;
-use super::walk::{Facts, Form};
-use super::{Expanded, Inlined, Node, Owned, Reads};
+use super::{Expanded, Facts, Form, Inlined, Node, Owned, Reads};
 
 /// What a round finds of a body, as `pkg.program.walk` reads it.
 const ELSEWHERE: u8 = 0;

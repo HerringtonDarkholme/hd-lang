@@ -87,6 +87,23 @@ pub fn effects_key(own: Hash128) -> Hash128:
     h.hash(own)
     h.finish()
 
+## The key of the owned form of `wire`, a body the compiler wrote for `id`.
+pub fn written_key(
+    program: Hash128,
+    entry: bool,
+    fetched: bool,
+    wire: &List[u8],
+    id: Hash128,
+) -> Hash128:
+    let mut h = stable("owned-written-body-v6")
+    h.hash(program)
+    h.u8(if entry: 1 else: 0)
+    h.u8(if fetched: 1 else: 0)
+    h.len(wire.len())
+    h.bytes(wire, 0, wire.len())
+    h.hash(id)
+    h.finish()
+
 ## The key of the owned forms of one component of a release build's calls,
 ## `recursive` where they call each other or one itself: of each member, in the
 ## walk's order, its own key and the hash of its inlined body, which covers all

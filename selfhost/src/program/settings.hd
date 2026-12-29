@@ -1,6 +1,8 @@
 ## What the driver says of a build when it starts a stage
 ## (`crates/hd_driver/src/opt_stage.rs` writes it): its target, and its
 ## profile, overflow mode, engine and level, which pick its pipeline.
+use pkg.hash.stable.ZERO
+use pkg.hash.xxh3.Hash128
 use pkg.opt.pipeline.{F_SUMMARIES, Pipeline, pipeline}
 use pkg.types.wire.Reader
 
@@ -14,6 +16,10 @@ pub struct Settings:
     pub verify: bool = false
     ## Whether the build has more than one worker.
     pub shares: bool = false
+    ## Run settings digest for program-scoped cache keys (`pkg.program.stored`).
+    pub program: Hash128 = ZERO
+    ## Whether the build audits cache hits by recomputing and comparing.
+    pub verify_hits: bool = false
     pub pipeline: *Pipeline = box(Pipeline { name: "stage", flags: 0 })
 
 impl Settings:
@@ -31,6 +37,19 @@ pub fn read_settings(r: &mut Reader) -> Settings:
     wasmtime := r.u8() != 0
     optimized := r.u8() != 0
     shares := r.u8() != 0
+    program := if !r.at_end(): r.hash() else: ZERO
+    verify_hits := !r.at_end() && r.u8() != 0
     chosen := box(pipeline(wasmtime, optimized))
     whole := chosen.has(F_SUMMARIES)
-    Settings { wasm64, whole, release, checked, report, verify, shares, pipeline: chosen }
+    Settings {
+        wasm64,
+        whole,
+        release,
+        checked,
+        report,
+        verify,
+        shares,
+        program,
+        verify_hits,
+        pipeline: chosen,
+    }

@@ -51,8 +51,7 @@ use hd_cache::EntryKind;
 use super::super::opt_answers::opt;
 use super::super::own_answers::Decided;
 use super::super::{CacheSection, ProgramTables, Run, lock};
-use super::walk::{Facts, Form};
-use super::{Env, Expanded, Inlined, KeptBody, Named, Node, Owned, Reads};
+use super::{Env, Expanded, Facts, Form, Inlined, KeptBody, Named, Node, Owned, Reads};
 
 /// What the store holds of some bodies.
 struct Entry {
@@ -118,25 +117,6 @@ pub(crate) fn hash_asks(h: &mut StableHasher, scans: &[u8]) {
     }
 }
 
-/// Where the owned form of a body that the compiler wrote is kept.
-pub(crate) struct Place {
-    node: Node,
-    key: Hash128,
-    /// The paths that the body names.
-    names: Vec<Hash128>,
-    /// The form that an earlier build kept and its scans, where this one makes
-    /// each form again to compare the two.
-    kept: Option<[CacheSection; 2]>,
-}
-
-impl Place {
-    /// That form, and what its scans ask for.
-    pub(crate) fn kept_form(&self) -> Option<(KeptBody, CacheSection)> {
-        let [owned, scans] = self.kept.as_ref()?;
-        Some((KeptBody::stored(self.node.def, owned)?, scans.clone()))
-    }
-}
-
 impl Run<'_> {
     /// Writes an entry, whose reads are those of its job and the declarations
     /// that the bodies and `names` name. `None` where a body or a read has no
@@ -176,22 +156,6 @@ impl Run<'_> {
             self.paths.path(n.def)
         );
         lock(&p.bodies.own_error).get_or_insert(text);
-    }
-
-    /// The key of the owned form of `wire`, a body written for `n`: the body
-    /// itself, and what the passes are told of its item.
-    fn written_key(&self, env: &Env<'_>, n: Node, wire: &[u8]) -> Hash128 {
-        let mut k = StableHasher::new("owned-written-body-v5");
-        self.hash_run_settings(&mut k);
-        k.u8(u8::from(env.entry_root(n.def)));
-        let source = self.lazy_body(env.p, n.def);
-        let package = (source.and_then(|b| b.wire.as_ref()))
-            .map(|(m, ..)| usize::from(self.table.modules[*m].package));
-        k.u8(u8::from(package.is_some_and(|at| self.fetched[at])));
-        k.len(wire.len());
-        k.bytes(wire);
-        k.hash(n.id);
-        k.finish()
     }
 }
 
@@ -511,70 +475,55 @@ impl Env<'_> {
         Body::of(n.def, &wire).or_else(|| Some(self.inlined_instance(n).ok()??.body))
     }
 
-    /// The owned form that an earlier build kept of `wire`, a body written
-    /// for `node`, while what its passes read is unchanged, or else where to
-    /// keep it. `None` for bytes that do not read.
-    pub(crate) fn kept_written(&self, node: Node, wire: &[u8]) -> Option<Result<KeptBody, Place>> {
+    /// Fetches the stored owned form of a written body keyed by `key`, counting
+    /// the lookup and verifying it when armed.
+    pub(crate) fn fetch_written(
+        &self,
+        node: Node,
+        key: Hash128,
+    ) -> Option<(KeptBody, CacheSection, CacheSection)> {
         let (run, p) = (self.run, self.p);
-        let key = run.written_key(self, node, wire);
         let kept = run.fetch(EntryKind::Owned, key).and_then(|sections| {
             let Entry { told, bodies, .. } = self.entry(sections)?;
             let [owned] = <[_; 1]>::try_from(bodies).ok()?;
-            Some((KeptBody::stored(node.def, &owned)?, [owned, told]))
+            Some((KeptBody::stored(node.def, &owned)?, owned, told))
         });
         run.count_lookup(EntryKind::Owned, kept.is_some());
-        if let Some((body, _)) = &kept {
+        if let Some((body, ..)) = &kept {
             run.verify_taken(p, body);
         }
-        let kept = match kept {
-            Some((body, [_, scans])) if !run.verifies_cache_hits() => {
-                p.keep_scans(node, &scans);
-                return Some(Ok(body));
-            }
-            kept => kept.map(|(_, kept)| kept),
-        };
-        Some(Err(Place {
-            node,
-            key,
-            names: crate::tir::body::path_hashes(wire)?,
-            kept,
-        }))
+        kept
     }
 
-    /// Keeps `wire`, the owned form of the body that `at` is the place of,
-    /// and `scans`, what the scans of it ask for, with the bodies its passes
-    /// read and the declarations that they, the body and the form name; gives
-    /// it as it reads.
+    /// Stores `wire` and `scans` under `key` (unless `audit`, which only holds
+    /// the recomputed body after the stage compared it against the cache hit).
     pub(crate) fn store_written(
         &self,
-        at: &Place,
+        node: Node,
+        key: Hash128,
+        audit: bool,
         reads: Reads,
         wire: &[u8],
         scans: &[u8],
+        tables: &[u8],
     ) -> Option<KeptBody> {
         let (run, p) = (self.run, self.p);
-        p.keep_scans(at.node, scans);
-        let body = Body::of(at.node.def, wire)?;
-        if let Some(kept) = &at.kept {
-            // A form made again to be compared is no work the build needed,
-            // so it is not counted.
-            let [owned, asked] = kept;
-            if **owned != *body.bytes() || **asked != *scans {
-                run.stale(p, "owned form", at.node);
-            }
-            let named = Named::of(owned);
+        p.keep_scans(node, scans);
+        let body = Body::of(node.def, wire)?;
+        if audit {
+            let named = Named::of(body.bytes());
             return Some(KeptBody::made(body, named));
         }
         if run.gates.verify {
             lock(&run.counters).elaborated_verified += 1;
         }
         let made = Keeping {
-            key: at.key,
-            nodes: &[at.node],
+            key,
+            nodes: &[node],
             told: scans,
             bodies: &[&body],
             reads,
-            names: at.names.clone(),
+            names: crate::tir::body::path_hashes(tables)?,
         };
         let named = run.keep(p, made).and_then(|()| Named::of(body.bytes()));
         Some(KeptBody::made(body, named))

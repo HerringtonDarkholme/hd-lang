@@ -28,7 +28,7 @@ use self::kept::{KeptBody, Named};
 use self::reads::{Kind, Reads};
 use self::recorded::{Fact, Summaries};
 use super::own_answers::{Decided, Member};
-use super::{Env, LazyBody, ProgramTables, Run, lock};
+use super::{CacheSection, Env, LazyBody, ProgramTables, Run, lock};
 
 pub(super) mod deep;
 pub(super) mod entries;
@@ -38,7 +38,6 @@ pub(super) mod nodes;
 pub(crate) mod reads;
 pub(crate) mod recorded;
 mod rounds;
-pub(super) mod walk;
 
 thread_local! {
     /// What a checked count report names the program being built by: a
@@ -59,14 +58,21 @@ pub(super) fn count_report_label() -> String {
     COPY_LABEL.with(|l| l.borrow().clone())
 }
 
-pub(super) use nodes::Node;
+pub(super) use nodes::{Facts, Node};
+
+/// A walked node's inlined body: made in this walk, or the store's bytes,
+/// decoded when its component's passes run ([`Env::inlined_body`]).
+pub(super) enum Form {
+    Body(Box<Body>),
+    Stored(CacheSection),
+}
 
 /// What inlining makes of an instance: its body, with a hash that covers all
 /// it read, and what the walk reads of it.
 pub(super) struct Expanded {
     pub(super) body: Body,
     pub(super) hash: Hash128,
-    pub(super) facts: walk::Facts,
+    pub(super) facts: Facts,
     /// What inlining it read.
     pub(super) reads: Reads,
 }
@@ -215,7 +221,7 @@ fn no_body() -> NotImplemented {
 }
 
 /// Each inlined body of a release walk ([`Run::owned_bottom_up`]).
-type Inlined = HashMap<Node, walk::Form>;
+type Inlined = HashMap<Node, Form>;
 
 /// What a component's owning gave of one member.
 struct Owned {
@@ -253,10 +259,10 @@ impl Run<'_> {
     /// The stable hashes of the paths inlined body `form` names: its
     /// stored bytes' tables, or those its encoding writes. `None` when the
     /// bytes do not read.
-    fn inlined_paths(form: &walk::Form) -> Option<Vec<Hash128>> {
+    fn inlined_paths(form: &Form) -> Option<Vec<Hash128>> {
         match form {
-            walk::Form::Stored(wire) => crate::tir::body::path_hashes(wire),
-            walk::Form::Body(body) => crate::tir::body::path_hashes(body.bytes()),
+            Form::Stored(wire) => crate::tir::body::path_hashes(wire),
+            Form::Body(body) => crate::tir::body::path_hashes(body.bytes()),
         }
     }
 
@@ -399,7 +405,7 @@ impl Run<'_> {
 impl ProgramTables {
     /// Keeps what the scans of node `n`'s owned form ask for, for the
     /// collection of this build; none where only the scan itself can say.
-    fn keep_scans(&self, n: Node, scans: &[u8]) {
+    pub(super) fn keep_scans(&self, n: Node, scans: &[u8]) {
         if !scans.is_empty() {
             lock(&self.scans).insert(n, scans.into());
         }
