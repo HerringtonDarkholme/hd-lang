@@ -183,6 +183,10 @@ pub struct Build:
     ## Whether other workers of the build take the copies this one makes
     ## (`pkg.program.copies`).
     pub shares: bool
+    ## Run settings digest for program-scoped cache keys (`pkg.program.stored`).
+    pub program: Hash128
+    ## Whether the build audits cache hits by recomputing and comparing.
+    pub verify_hits: bool
     pub usize_bits: u32
     ## Whether the build proves facts from the metadata factories' bodies.
     pub proves: bool
@@ -242,6 +246,8 @@ pub fn new_build(asker: *mut dyn Asker, given: &Settings, proves: bool) -> Build
         known,
         whole: given.whole,
         shares: given.shares,
+        program: given.program,
+        verify_hits: given.verify_hits,
         usize_bits: given.usize_bits(),
         proves,
         wraps: given.release,

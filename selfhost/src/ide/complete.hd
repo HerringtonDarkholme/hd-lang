@@ -20,7 +20,7 @@ use pkg.resolve.names.Names
 use pkg.resolve.resolver.ModScopes
 use pkg.resolve.src.Src
 use pkg.resolve.uses.tests_block
-use pkg.resolve.world.Questions
+use pkg.resolve.world.{Questions, decode_iface}
 use pkg.syntax.kind.{BLOCK, CLOSURE_EXPR, FN_DECL, FOR_EXPR, MATCH_ARM, NAME_EXPR}
 
 ## The bytes of what is offered at the byte `offset` of the module `m`, whose
@@ -38,7 +38,7 @@ pub fn complete(
         if row.slot == 0:
             c.own[row.def] = row.at.clone()
     offered := match context_at(m.src, offset):
-        .UsePath(prefix) => module_paths(live, prefix)
+        .UsePath(prefix) => c.module_paths(prefix)
         .Member(receiver) =>
             match c.module_at(receiver):
                 .Some(path) => c.module_names(path)
@@ -148,6 +148,55 @@ impl['a] Completion['a]:
         let (module, owner, at) = self.places.of(def)?
         .Some(source_of(module, &at, owner != def))
 
+    # The modules that a `use` path names after `prefix`, each by its next name.
+    # Checks `@deprecated` only for exact matching module candidates.
+    fn module_paths(&mut self, prefix: string) -> List[Candidate]:
+        lead := if prefix.is_empty(): "" else: "$prefix."
+        project := self.live.project()
+        root := project.packages[0].root
+        let mut marked: Map[string, bool] = {}
+        let mut exact: Map[string, (usize, string)] = {}
+        for m in &project.modules:
+            let mut paths: List[string] = []
+            if m.package == 0:
+                for tail in m.path.strip_prefix(root):
+                    paths.push("pkg$tail")
+                if project.packages[0].name == "std":
+                    paths.push(m.path)
+            else:
+                paths.push(m.path)
+            for path in paths:
+                for rest in path.strip_prefix(lead):
+                    for name in rest.split(".").take(1):
+                        if !name.is_empty():
+                            if !marked.contains_key(&name):
+                                marked[name] = false
+                            if name == rest:
+                                exact[name] = (m.unit, m.path)
+        for (name, (unit, path)) in exact:
+            if self.is_deprecated_module(project.units[unit].path, path):
+                marked[name] = true
+        [for (name, deprecated) in &marked => Candidate {
+            name: *name,
+            kind: MODULE,
+            deprecated: *deprecated,
+        }]
+
+    # Whether the module `path` of `unit` carries `@deprecated`, opening its
+    # interface if built even outside this module's current `use` reach.
+    fn is_deprecated_module(&mut self, unit: string, path: string) -> bool:
+        u := self.m.u
+        def := u.names.module(path)
+        if unit == u.r.unit:
+            return retired(&u.module_marks, def)
+        if !u.store.units.contains_key(&unit):
+            bytes := self.live.interface(unit)
+            if bytes.is_empty():
+                return false
+            for iface in decode_iface(u.names, bytes):
+                u.store.add(unit, iface)
+        u.store.units.get(&unit).is_some_and(fn(i): retired(&i.module_marks, def))
+
 # Whether a `@deprecated` line of `marks` is the module `def`'s.
 fn retired(marks: &List[ModuleMark], def: u32) -> bool:
     marks.iter().any(fn(m): m.module == def && !m.mark.experimental)
@@ -165,25 +214,6 @@ fn seen(src: &Src, n: usize, offset: usize) -> bool:
             s := src.span(up)
             return usize(s.lo) <= offset && offset <= usize(s.hi)
     false
-
-# The modules that a `use` path names after `prefix`, each by its next name. The
-# driver gives each module's path, the root package's from `pkg`, after a word
-# that says whether it is deprecated.
-fn module_paths(live: *mut dyn Questions, prefix: string) -> List[Candidate]:
-    lead := if prefix.is_empty(): "" else: "$prefix."
-    let mut marked: Map[string, bool] = {}
-    for line in string::from_utf8_lossy(live.give("modules", "-")).lines():
-        let (mark, path) = line.split_once(" ").unwrap_or(("-", line))
-        for rest in path.strip_prefix(lead):
-            for name in rest.split(".").take(1):
-                if !name.is_empty():
-                    was := marked.get(&name).copied().unwrap_or(false)
-                    marked[name] = was || (mark == "deprecated" && name == rest)
-    [for (name, deprecated) in &marked => Candidate {
-        name: *name,
-        kind: MODULE,
-        deprecated: *deprecated,
-    }]
 
 # Each name once, in order, a local before the item that it shadows. A field and
 # a method may share a name (`names.member.shared-name`).

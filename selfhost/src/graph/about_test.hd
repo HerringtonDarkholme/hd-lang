@@ -94,14 +94,14 @@ impl Case:
             texts(&mut w, roots)
         w.u8(self.asks)
         w.u32(0)
+        optional(&mut w, .Some("src/shop.hd"))
+        w.len(0)
         w.hash(xxh3_128(&[]))
         w.hash(xxh3_128(&[]))
         w.str("the goal")
         for p in 0..3u32:
             w.raw(&[0, 0])
             w.hash(xxh3_128(&[u8(p)]))
-        for m in &opened.table.modules:
-            w.u32(if m.file == "src/shop.hd": QUERIED else: 0)
         w.len(0)
         begun(w.bytes, 0, &opened).expect("the start reads")
 
@@ -145,7 +145,8 @@ it("the modules have the units, the uses and the names that the run opened with"
     assert_equal(project.units[shown.unit].modules.clone(), [shop])
     assert_equal(given.modules[shop].source, xxh3_128(&SHOP.to_utf8()))
     assert_equal(having(&project, HAS_TESTS), ["my_app.shop"])
-    assert_equal(having(&project, QUERIED), ["my_app.shop"])
+    assert_equal(having(&project, QUERIED), [])
+    assert_equal(having(&Case { what: 5, asks: 2 }.start()._0, QUERIED), ["my_app.shop"])
     assert_equal(given.packages[0].requires.clone(), [1])
     assert(given.language.contains(&project.module("std.core").expect("std's root")))
     runtime := [for m in &given.runtime => project.modules[*m].path]

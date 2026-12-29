@@ -137,10 +137,57 @@ impl Session {
         }
     }
 
-    /// The inputs that bring `name` in.
-    fn binds(&self, w: &mut Writer, name: &str) {
-        let inputs = self.names.get(name).map_or(&[][..], Vec::as_slice);
-        numbers(w, inputs.iter().copied());
+    /// Answers `what` (`binds`, `held`, `before`, `implements`, `needs`) about
+    /// `of` from `session` (or an empty session when `None`).
+    /// Cost: one lookup per requested input/name.
+    pub(crate) fn answer(session: Option<&Session>, what: &str, of: &str) -> Vec<u8> {
+        let mut w = Writer::default();
+        let ids = || of.split(' ').filter_map(|n| n.parse::<u32>().ok());
+        match what {
+            "binds" => {
+                let list = session
+                    .and_then(|s| s.names.get(of))
+                    .map_or(&[][..], Vec::as_slice);
+                numbers(&mut w, list.iter().copied());
+            }
+            "held" => {
+                for n in ids() {
+                    let kept = session.and_then(|s| s.inputs.get(&n));
+                    w.u8(u8::from(kept.is_some()));
+                    if let Some(kept) = kept {
+                        w.u8(u8::from(kept.lib));
+                        w.len_of(&kept.providers);
+                        for p in &kept.providers {
+                            w.str(p);
+                        }
+                    }
+                }
+            }
+            "before" => {
+                let last = ids()
+                    .next()
+                    .and_then(|n| session?.inputs.range(..n).next_back());
+                w.u8(u8::from(last.is_some()));
+                if let Some((n, kept)) = last {
+                    w.u32(*n);
+                    w.u8(u8::from(kept.lib));
+                }
+            }
+            "implements" => {
+                let impls: Vec<u32> = session.iter().flat_map(|s| &s.impls).copied().collect();
+                numbers(&mut w, impls.into_iter());
+            }
+            "needs" => {
+                for n in ids() {
+                    let needs = session
+                        .and_then(|s| s.inputs.get(&n))
+                        .map_or(&[][..], |k| &k.deps);
+                    numbers(&mut w, needs.iter().copied());
+                }
+            }
+            _ => return Vec::new(),
+        }
+        w.bytes
     }
 }
 
@@ -150,17 +197,6 @@ fn numbers(w: &mut Writer, of: impl ExactSizeIterator<Item = u32>) {
 }
 
 impl Run<'_> {
-    /// The answer to `binds NAME` of [`Run::leaves`]: the inputs that the
-    /// session keeps and that bring the name in.
-    pub(crate) fn session_binds(&self, name: &str) -> Vec<u8> {
-        let mut w = Writer::default();
-        match self.session {
-            Some(session) => session.binds(&mut w, name),
-            None => w.u32(0),
-        }
-        w.bytes
-    }
-
     /// What the inputs that this run built bring into the session, with
     /// `linked`, the session's module (`selfhost/src/check/leaves.hd`).
     pub(crate) fn leaves(&self, linked: crate::wasm::Session) -> Option<Session> {

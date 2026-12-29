@@ -32,8 +32,7 @@ pub fn file_skim(lexed: &Lexed, text: string) -> List[u8]:
     code_lines(&mut out, lexed, &skeleton.code_lines)
     # The newlines place a test case on its line without the text.
     cases := text.contains("it(") || text.contains("it_")
-    # The driver parses a file that may declare a host trait for it.
-    out.push(bit(host) | (bit(public.is_some()) << 1) | (bit(cases) << 2))
+    out.push(bit(public.is_some()) | (bit(cases) << 1))
     if cases:
         newlines(&mut out, lexed)
     told := u32(out.len() - 4)

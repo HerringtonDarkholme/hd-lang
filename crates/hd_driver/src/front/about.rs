@@ -7,16 +7,15 @@
 
 use super::{Goal, Run, Writer, u32_of};
 use crate::ide::Ask;
-use crate::modules::texts;
+use crate::modules::{optional, texts};
 
-/// The settings and the facts of a module that the project has as flags
+/// The settings of a run that the project has as flags
 /// (`selfhost/src/graph/project.hd`).
 const INTERFACES: u32 = 2;
 const VERIFY: u32 = 4;
 const LINTS: u32 = 512;
 const WASM64: u32 = 1024;
-const QUERIED: u32 = 1024;
-const PRINTED: u32 = 16384;
+const RELEASE: u32 = 2048;
 
 fn flags(of: &[(u32, bool)]) -> u32 {
     of.iter().filter(|(_, on)| *on).map(|(flag, _)| flag).sum()
@@ -50,8 +49,9 @@ impl Run<'_> {
         w.u32(flags(&[
             (INTERFACES, self.metadata_only),
             (VERIFY, self.verify_tir),
-            (LINTS, self.lints.is_some()),
+            (LINTS, self.lints),
             (WASM64, self.target == hd_base::WasmTarget::Wasm64),
+            (RELEASE, self.build_profile == crate::BuildProfile::Release),
         ]));
         let (goal, modules) = goal(&self.goal);
         w.u8(goal);
@@ -64,16 +64,30 @@ impl Run<'_> {
             w.u64(steps);
         }
         texts(&mut w, self.check_roots.as_deref());
-        let (asks, offset) = match &self.query {
-            None => (0, 0),
-            Some(q) => match q.ask {
-                Ask::Complete => (1, q.offset),
-                Ask::Refers | Ask::Annotate => (2, 0),
-                Ask::Uses => (3, 0),
-            },
+        let (asks, offset, file) = match &self.query {
+            None => (0, 0, None),
+            Some(q) => {
+                let asks = match q.ask {
+                    Ask::Complete => 1,
+                    Ask::Refers => 2,
+                    Ask::Uses => 3,
+                    Ask::Annotate => 4,
+                };
+                (asks, q.offset, Some(q.file.as_str()))
+            }
         };
         w.u8(asks);
         w.u32(offset);
+        optional(&mut w, file);
+        let render = if crate::tir_view::PRINTS {
+            self.host.render_tir
+        } else {
+            &[]
+        };
+        w.len_of(render);
+        for pattern in render {
+            w.str(pattern);
+        }
         w.hash(self.toolchain);
         // What a linked program is known by beside its modules: every field of
         // the goal, and one added to it later too.
@@ -91,12 +105,6 @@ impl Run<'_> {
             w.u8(u8::from(self.fetched[p]));
             w.u8(u8::from(partial));
             w.hash(set);
-        }
-        for m in 0..self.table.modules.len() {
-            w.u32(flags(&[
-                (QUERIED, self.queried(m)),
-                (PRINTED, self.renders_module(m)),
-            ]));
         }
         self.write_kept(&mut w);
         w.bytes

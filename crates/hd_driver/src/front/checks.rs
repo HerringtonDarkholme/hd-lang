@@ -5,11 +5,10 @@ use hd_base::work::{Counter, add};
 use hd_base::{FileId, Span};
 
 use super::{
-    Arc, CacheSection, CheckOut, CheckOutput, EntryKind, Found, Goal, Hash128, ModuleId,
-    NotImplemented, Plans, Reader, Run, Stage, UnitJob, Writer, is, lock, u32_of, unit_stage,
+    Arc, CacheSection, CheckOut, CheckOutput, EntryKind, Found, Goal, Hash128, NotImplemented,
+    Plans, Reader, Run, Stage, UnitJob, Writer, is, lock, u32_of,
 };
 use crate::rows::sections as sections_in;
-use crate::unit_stage::UnitGoal;
 use crate::{Entry, Owed};
 
 /// The kinds of the entries that a job names.
@@ -156,7 +155,7 @@ impl Run<'_> {
         let entry = size_of::<u32>()..r.pos();
         add(Counter::StageBodies, u64::from(r.u32()));
         let whole = (r.u8() != 0).then(|| (r.blob(), r.blob()));
-        if self.renders_module(m) {
+        if crate::tir_view::PRINTS && !self.host.render_tir.is_empty() {
             self.note_tir(&sections, whole);
         }
         if let Some(key) = key {
@@ -189,9 +188,7 @@ impl Run<'_> {
     /// module reports, has no plan.
     pub(crate) fn template_plans(&self, m: usize) -> Plans {
         let module = &self.table.modules[m];
-        let fi = module.unit.idx();
-        let only = [ModuleId::from_raw(u32_of(m))];
-        let job = unit_stage::job(UnitGoal::Plans, fi, &only, false);
+        let job = format!("goal plans {} 0 {m}", module.unit.idx()).into_bytes();
         let given =
             self.serving(|instance, serve| instance.plans(&self.paths, &module.path, job, serve));
         (self.stage(Stage::Body, given)).map_or_default(|plans| plans.into_iter().collect())
@@ -229,6 +226,19 @@ impl Run<'_> {
         }));
         if Reader::new(self.check_part(m, CheckOut::DEBUGS)).count() > 0 {
             self.files.found(m);
+            self.any_debugs
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        if self.table.modules[m].package == 0 {
+            let starts = self.check_part(m, CheckOut::STARTS);
+            if starts.iter().any(|&b| b != 0) {
+                self.any_entries
+                    .store(true, std::sync::atomic::Ordering::Relaxed);
+                if Reader::new(starts).u32() != 0 {
+                    self.any_cases
+                        .store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+            }
         }
         let mut held = Writer::default();
         held.u8(found);

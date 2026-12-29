@@ -20,6 +20,8 @@ enum From {
 pub(crate) struct Loop {
     /// Per module, whether the run builds it.
     pub(crate) modules: OnceLock<Vec<bool>>,
+    /// The build ID every remote frame carries (`module.remote.handle-call.build`).
+    pub(crate) build_id: OnceLock<u64>,
     /// What the linked program is known by, when there is one to link.
     pub(crate) program: OnceLock<Hash128>,
     /// The units that no job is left of, in the order that the loop said so.
@@ -33,13 +35,6 @@ pub(crate) struct Loop {
 }
 
 impl Run<'_> {
-    /// The modules that module `m` depends on, itself left out: the module
-    /// graph's dependency edges, which order initialization
-    /// (`module.init.use-graph`).
-    pub(crate) fn use_edges(&self, m: usize) -> Vec<usize> {
-        self.deps[m].iter().map(|d| d.idx()).collect()
-    }
-
     /// Does what the loop says, in its order: what a job reads is there before
     /// the job starts. `None` when the list does not read.
     pub(super) fn follow(&self, mut r: Reader<'_>) -> Option<()> {
@@ -57,6 +52,7 @@ impl Run<'_> {
                         let _ = clean.set(true);
                     }
                 }
+                let _ = self.looping.build_id.set(r.u64());
                 continue;
             }
             if what == 12 {
@@ -178,9 +174,14 @@ impl Run<'_> {
         if matches!(from, From::Built) {
             self.computed(Stage::HeaderCheck);
         }
-        match sections.as_deref() {
-            Some([uses]) => self.report_uses(u, uses),
-            _ => self.no_uses(u),
+        if let Some([uses]) = sections.as_deref() {
+            self.found(Found::Unit, u, uses, true);
+            let m = self.table.units[u].modules[0].idx();
+            self.keep_input(m, |e| &mut e.header, || uses.to_vec());
+        } else {
+            let path = &self.table.units[u].path;
+            let e = selfhost::resolve_bug(path, "its use diagnostics do not read");
+            self.stage::<()>(Stage::HeaderCheck, Err(e));
         }
     }
 }
@@ -233,5 +234,11 @@ fn from(r: &mut Reader<'_>) -> From {
     match r.u8() {
         0 => From::Stored(range(r)),
         _ => From::Built,
+    }
+}
+
+impl crate::Env<'_> {
+    pub(crate) fn build_id(&self) -> u64 {
+        self.run.looping.build_id.get().copied().unwrap_or(0)
     }
 }

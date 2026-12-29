@@ -154,7 +154,7 @@ linted. Then:
    the types and the declarations it already holds
    (`selfhost/src/check/linted.hd`). Nothing is checked twice and no facts
    leave the instance. The findings, before any level, are cached under the
-   module's Check key (`hd_driver`'s `src/lints.rs`).
+   module's Check key.
 3. The program judges all findings at once (`selfhost/src/lint/policy.hd`): the
    levels, then the `# lint-allow:` comments of the selected files.
 

@@ -39,6 +39,8 @@ pub let SUPPLIED_STD: u32 = 128
 pub let LINTS: u32 = 512
 ## `usize` has 64 bits (`types.usize.behavior`).
 pub let WASM64: u32 = 1024
+## The build profile is release (`BuildProfile::Release`).
+pub let RELEASE: u32 = 2048
 
 ## What is true of a module, in the bits of [`Module.flags`].
 ##
@@ -86,6 +88,8 @@ pub let ASKS_COMPLETION: u8 = 1
 pub let ASKS_NAMES: u8 = 2
 ## Those, and the names that each module of the root package writes.
 pub let ASKS_USES: u8 = 3
+## What every identifier of every queried module refers to (`hd doc` examples).
+pub let ASKS_ANNOTATE: u8 = 4
 
 pub struct Package:
     ## The module that its root is.
@@ -97,6 +101,8 @@ pub struct Package:
     pub dev: List[DevDep] = []
     ## What its manifest says as the owner of host traits.
     pub host: Owner? = .None
+    ## Its sources are a fetched dependency (`module.dbg.own-code`).
+    pub fetched: bool = false
 
 ## A package that may own host traits (`module.host.package`).
 pub struct Owner:
@@ -183,6 +189,9 @@ pub struct Project:
     pub offset: usize
     ## Whether the root package has a public `main`.
     pub public_main: bool
+    ## A file outside a source root that would be the module, for an error that
+    ## says so (`Table.outside`).
+    pub outside: Map[string, string] = {}
     at: Map[string, usize]
     unit_at: Map[string, usize]
     reaches: Reaches
@@ -269,6 +278,7 @@ pub fn write_project(project: &Project) -> List[u8]:
                 w.str(path)
                 w.u32(line)
                 put_optional(&mut w, library)
+        put_flag(&mut w, p.fetched)
     w.len(project.modules.len())
     for m in &project.modules:
         w.str(m.path)
@@ -316,6 +326,10 @@ pub fn write_project(project: &Project) -> List[u8]:
         w.str(library)
     w.u8(project.asks)
     w.len(project.offset)
+    w.len(project.outside.len())
+    for (module, file) in &project.outside:
+        w.str(*module)
+        w.str(*file)
     w.bytes
 
 ## Reads what [`write_project`] wrote, `.None` when it is something else.
@@ -333,6 +347,7 @@ pub fn read_project(bytes: List[u8]) -> Project?:
             cyclic: r.u8() != 0,
         }],
         host: owner(&mut r),
+        fetched: r.u8() != 0,
     }]
     modules := [for _ in 0..r.count() => Module {
         path: r.str(),
@@ -376,6 +391,10 @@ pub fn read_project(bytes: List[u8]) -> Project?:
         provided.push((module, name, r.str()))
     asks := r.u8()
     offset := usize(r.u32())
+    let mut outside: Map[string, string] = {}
+    for _ in 0..r.count():
+        module := r.str()
+        outside[module] = r.str()
     if !r.ok() || !r.at_end():
         return .None
     .Some(
@@ -392,6 +411,7 @@ pub fn read_project(bytes: List[u8]) -> Project?:
             provided,
             asks,
             offset,
+            outside,
         },
     )
 
@@ -443,7 +463,7 @@ impl Project:
         queried := module.has(QUERIED)
         Asked {
             complete: self.asks == ASKS_COMPLETION && queried,
-            names: self.asks == ASKS_NAMES && queried
+            names: (self.asks == ASKS_NAMES || self.asks == ASKS_ANNOTATE) && queried
             || self.asks == ASKS_USES && (queried || root),
             lints: self.has(LINTS) && root,
             printed: module.has(PRINTED),

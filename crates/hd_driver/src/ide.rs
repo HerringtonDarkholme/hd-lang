@@ -120,43 +120,16 @@ pub fn analyze(
 }
 
 impl Run<'_> {
-    /// Whether module `m` is one the query is about.
-    pub(crate) fn queried(&self, m: usize) -> bool {
-        self.query.as_ref().is_some_and(|q| {
-            let file = self.table.modules[m].file;
-            let file = self.table.files.get(file.idx());
-            if q.ask == Ask::Annotate {
-                file.is_some_and(|f| f.starts_with(&q.file))
-            } else {
-                file == Some(&q.file)
-            }
-        })
-    }
-
     /// The front stage's answer to the run's query, once the modules it is
     /// about are checked; `None` for a run with none, and when the stage
     /// fails, which the run reports.
     pub(crate) fn editor(&self) -> Option<Vec<u8>> {
         let q = self.query.as_ref()?;
-        let path = |m: usize| self.table.modules[m].path.as_str();
-        let count = self.table.modules.len();
-        let first = (0..count).find(|&m| self.queried(m))?;
-        let mut job = match q.ask {
-            Ask::Complete => return self.told[first].get().cloned(),
-            Ask::Refers => format!("editor refers {} {}\n", path(first), q.offset),
-            Ask::Uses => format!("editor uses {} {}\n", path(first), q.offset),
-            Ask::Annotate => "editor facts\n".to_owned(),
-        };
-        let listed = (0..count).filter(|&m| match q.ask {
-            Ask::Uses => self.told[m].get().is_some(),
-            Ask::Annotate => self.queried(m),
-            Ask::Complete | Ask::Refers => false,
-        });
-        for m in listed {
-            job.push_str(path(m));
-            job.push('\n');
+        if q.ask == Ask::Complete {
+            let first = self.table.files.iter().position(|f| f == &q.file)?;
+            return self.told[first].get().cloned();
         }
-        let given = self.serving(|instance, serve| instance.editor(job.into_bytes(), serve));
+        let given = self.serving(|instance, serve| instance.editor(b"editor\n".to_vec(), serve));
         self.stage(Stage::Body, given)
     }
 
@@ -171,53 +144,9 @@ impl Run<'_> {
                     .and_then(|m| self.told[m.idx()].get());
                 Some(map.cloned().unwrap_or_default())
             }
-            "modules" => Some(self.module_lines().into_bytes()),
             "session" => Some(self.session_lines(key).unwrap_or_default().into_bytes()),
             _ => None,
         }
-    }
-
-    /// The path of each module that a `use` may name, on a line after
-    /// `deprecated` or `-`: the root package's from `pkg`, and each of std's
-    /// sources, read by this run or not. Cost: the modules, and the marks of
-    /// the interfaces the run has.
-    fn module_lines(&self) -> String {
-        let names = &self.paths;
-        let marked: hd_base::HashSet<_> = (self.table.units.iter())
-            .filter_map(|unit| {
-                let crate::CacheSection { bytes, range } = self.held(unit.id)?.sections[0].clone();
-                crate::iface::Items::read(names, bytes, range)
-            })
-            .flat_map(|iface| iface.deprecated().to_vec())
-            .map(|module| names.path(module).replace('/', "."))
-            .collect();
-        let modules = &self.table.modules;
-        let root = (modules.iter().find(|x| x.package == 0))
-            .map(|x| x.path.split('.').next().unwrap_or_default());
-        let mut paths: Vec<(bool, String)> = (modules.iter())
-            .filter_map(|x| {
-                let shown = match root {
-                    Some(root) if x.package == 0 => {
-                        format!("pkg{}", x.path.strip_prefix(root)?)
-                    }
-                    _ => x.path.clone(),
-                };
-                Some((marked.contains(&x.path), shown))
-            })
-            .collect();
-        paths.extend(
-            hd_project::SourceSet::list(self.host.std)
-                .iter()
-                .filter_map(|e| {
-                    let stem = e.path.strip_suffix(".hd")?;
-                    Some((false, format!("std.{}", stem.replace('/', "."))))
-                }),
-        );
-        let line = |(marked, path): (bool, String)| {
-            let mark = if marked { "deprecated" } else { "-" };
-            format!("{mark} {path}\n")
-        };
-        paths.into_iter().map(line).collect()
     }
 
     /// The names that the REPL input at `module` may name beyond its own
