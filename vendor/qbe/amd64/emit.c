@@ -1267,7 +1267,7 @@ amd64_sysv_emitfn(Fn *fn, FILE *f)
 	sysv_framesz(e);
 	countclob(e, amd64_sysv_rclob, NCLR_SYSV);
 	if (objmode)
-		codeframe(e->fp == RSP ? e->fsz + 8*e->nclob : 0);
+		codeframe(e->fp == RSP ? e->fsz + 8*e->nclob : QBE_RBPFRAME);
 	if (!fn->late)
 		emitprologue(e, amd64_sysv_rclob, NCLR_SYSV);
 	if (fn->vararg) {
@@ -1323,7 +1323,7 @@ amd64_winabi_emitfn(Fn *fn, FILE *f)
 	winabi_framesz(e);
 	countclob(e, amd64_winabi_rclob, NCLR_WIN);
 	if (objmode)
-		codeframe(e->fp == RSP ? e->fsz + 8*e->nclob : ~0u);
+		codeframe(e->fp == RSP ? e->fsz + 8*e->nclob : QBE_RBPFRAME);
 	emitprologue(e, amd64_winabi_rclob, NCLR_WIN);
 	emitblks(e, amd64_winabi_rclob, NCLR_WIN);
 }

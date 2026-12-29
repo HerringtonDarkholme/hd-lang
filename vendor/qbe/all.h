@@ -7,6 +7,9 @@
 #include <string.h>
 #if defined(_MSC_VER)
 #include <intrin.h>
+/* stdlib.h has them as macros */
+#undef min
+#undef max
 #endif
 
 #include "qbe.h"
