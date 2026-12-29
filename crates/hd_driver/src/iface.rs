@@ -54,15 +54,6 @@ impl Row {
         self.flags & 4 != 0
     }
     #[must_use]
-    pub const fn suspends(&self) -> bool {
-        self.flags & 8 != 0
-    }
-    /// Whether it is an intrinsic other than a `std.simd` one.
-    #[must_use]
-    pub const fn is_supplied(&self) -> bool {
-        self.flags & 32 != 0
-    }
-    #[must_use]
     pub const fn is_struct(&self) -> bool {
         self.flags & 64 != 0
     }

@@ -476,6 +476,12 @@ impl Asked:
             .Some(_) => true
             .None => at._1 == EMPTY_LIST && self.checked.contains_key(&at._0)
 
+    # Whether collection writes and owns the body of an instance of `def`, so
+    # that the driver has none: an intrinsic other than a `std.simd` one, whose
+    # source body is a placeholder.
+    fn writes(&self, def: u32) -> bool:
+        self.intrinsic(def).is_some_and(fn(key): !key.starts_with("simd_"))
+
     # Asks for `next`'s bodies together, those no earlier question took, and
     # when they are `scanned` next, what a scan starts with: the types that
     # each one's item's source body writes. An instance of `made`, whose body
@@ -487,9 +493,15 @@ impl Asked:
         # Those that the walk enters come first.
         let mut far: List[Item] = []
         let mut depths = self.depths
+        let (mut nodes, mut begun) = (self.nodes, self.begun)
+        self.build.declare(&[for (def, _) in next => def])
         for at in next:
             if !self.took(at, scanned) && seen.insert(*at):
-                if depths.near(&*self.build.pool, at._1):
+                if at._1 != EMPTY_LIST && self.writes(at._0):
+                    nodes[*at] = .Checked
+                    if scanned:
+                        _ := begun.insert(*at)
+                else if depths.near(&*self.build.pool, at._1):
                     wanted.push(*at)
                 else:
                     far.push(*at)
@@ -498,7 +510,6 @@ impl Asked:
         if wanted.is_empty():
             return
         let mut r = self.ask_of("c_nodes", &wanted, &[if scanned: 1 else: 0, u32(near)])
-        let mut nodes = self.nodes
         let mut called = Called {}
         # The defaults of omitted arguments, which are read where they are
         # omitted.
@@ -508,7 +519,6 @@ impl Asked:
             if self.build.read(&mut r).is_none():
                 self.failed("what a scan starts with")
                 return
-            let mut begun = self.begun
             for at in &wanted:
                 begun.insert(*at)
             let mut sent_copies = self.sent_copies

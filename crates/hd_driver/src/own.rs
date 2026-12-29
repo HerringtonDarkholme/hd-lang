@@ -113,18 +113,7 @@ impl Env<'_> {
     /// [`Env::fold_and_inline`]'s.
     pub(super) fn inlined_instance(&self, node: Node) -> StageResult<Option<Expanded>> {
         let _span = super::phase("collect: inline");
-        if self.collection_writes(node.def) {
-            return Ok(None);
-        }
         self.fold_and_inline(node)
-    }
-
-    /// Whether `def` is an intrinsic other than a `std.simd` one, whose
-    /// instances have no body here: its source body is a placeholder, and
-    /// collection writes and owns any body one runs (a `dbg` body,
-    /// `Env::dbg_body`). So none is stored or looked up.
-    pub(super) fn collection_writes(&self, def: DefId) -> bool {
-        (self.p.items.get(def)).is_some_and(crate::iface::Row::is_supplied)
     }
 
     /// Generic instance `node`'s body after the passes
@@ -308,9 +297,6 @@ impl Run<'_> {
     fn is_owned(&self, p: &ProgramTables, n: Node) -> bool {
         if n.generic {
             lock(&self.instances).contains_key(&n)
-                || p.items
-                    .get(n.def)
-                    .is_some_and(crate::iface::Row::is_supplied)
         } else {
             self.lazy_body(p, n.def)
                 .is_none_or(|b| b.owned.get().is_some())

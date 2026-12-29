@@ -44,7 +44,7 @@ fn a_row_says_what_the_driver_asks_of_a_declaration() {
         })
     };
     let first = row("app/first");
-    assert!(first.has_sig() && first.has_params() && !first.suspends());
+    assert!(first.has_sig() && first.has_params());
     let record = row("app/Record");
     assert!(record.is_struct() && record.has_params() && !record.has_sig());
     assert!(!row("app/Shape").is_struct());

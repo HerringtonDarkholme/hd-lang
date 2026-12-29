@@ -3228,13 +3228,6 @@ impl Env<'_> {
         let path = self.run.paths.hash(hd_base::PathId::from_raw(def.raw()));
         self.p.body_entry(path, def).is_some_and(LazyBody::present)
     }
-    /// Whether the function suspends (`fn f!`).
-    fn suspends(&self, def: DefId) -> bool {
-        match self.p.items.get(def).filter(|row| row.has_sig()) {
-            Some(row) => row.suspends(),
-            None => self.init_suspends(def),
-        }
-    }
 }
 
 /// Diagnostics of a run by stable module order, for tests.

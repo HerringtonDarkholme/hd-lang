@@ -366,28 +366,13 @@ impl Item:
             .Trait(_) => 0xFE
             _ => 0xFF
 
-    # What the driver reads of an item, without its record: whether it is a
-    # trait, whose `Self` is a parameter; has a signature; has parameters; is
-    # a function that suspends, that takes the place of its call, or whose body
-    # the compiler supplies; and is a struct.
-    fn index_flags(&self, names: &Names) -> u8:
-        let (site, supplied): (bool, u32?) = match &self.data:
-            .Fn(_, attrs) => (attrs.track_caller && attrs.reads_site, attrs.call.intrinsic)
-            .Method(_, _, _, call) => (false, call.intrinsic)
-            _ => (false, .None)
+    # What the driver reads of an item, without its record: whether it has a
+    # signature, has parameters, and is a struct.
+    fn index_flags(&self) -> u8:
         struct_ := match &self.data:
             .Struct(_, _) => true
             _ => false
-        sig := self.sig()
-        (
-            bit(self.is_trait(), 0)
-            | bit(sig.is_some(), 1)
-            | bit(self.own_generic(0).is_some(), 2)
-            | bit(sig.is_some_and(fn(sig): sig.suspends), 3)
-            | bit(site, 4)
-            | bit(supplied.is_some_and(fn(key): !names.text(key).starts_with("simd_")), 5)
-            | bit(struct_, 6)
-        )
+        bit(self.sig().is_some(), 1) | bit(self.own_generic(0).is_some(), 2) | bit(struct_, 6)
 
     # The declaration that the driver reads this one with: a member's owner, and
     # the trait of an implementation.
@@ -718,7 +703,7 @@ pub fn encode_items(
         index.u32(def)
         index.len(body.out.bytes.len())
         index.u8(it.index_tag())
-        index.u8(it.index_flags(&*names))
+        index.u8(it.index_flags())
         of := it.index_of()
         index.u32(if of == NONE: NONE else: body.tables.def(&names.paths, of))
         params := it.own_generics()
