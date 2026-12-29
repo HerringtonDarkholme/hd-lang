@@ -35,4 +35,6 @@ fn read(source: &dyn Supplier[Item = string]) -> usize:
 fn read_const(c: Constant) -> usize:
     read(&c)
 > app/main/read_const
+>   retain string (stored)
+>   release string (last use)
 >   release app.main.Constant [value.0] (last use)

@@ -10,7 +10,6 @@ std/console/println#0 [bool]
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.alloc/take#0
-rt:hd:Console/write_sync
 rt:panic#0
 rt:panic#1
 rt:panic#2

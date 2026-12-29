@@ -2149,7 +2149,7 @@ impl Em:
             k -= 1
             match self.code.f.body[k].clone():
                 .Call(to, site) =>
-                    if self.code.is_instance(to):
+                    if self.code.is_tail_callable(to):
                         self.code.f.body[k] = .Call(to, Site { at: site.at, tail: true })
                     return
                 .CallIndirect(sig, site) =>

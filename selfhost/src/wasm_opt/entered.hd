@@ -8,6 +8,7 @@
 ##
 ## Cost: each call edge twice.
 use pkg.wasm_opt.constant.VTable
+use pkg.wasm_opt.ins.NONE
 use pkg.wasm_opt.kept.Edges
 
 ## Which functions of a program whose functions name `edges`, by symbol, are such
@@ -24,8 +25,12 @@ pub fn entered(
     let mut again: List[bool] = List::filled(n, false)
     let mut work = others.clone()
     for v in vtables:
-        work.extend(v.slots.clone())
-        work.extend(v.drives.clone())
+        for id in &v.slots:
+            if *id != NONE:
+                work.push(*id)
+        for id in &v.drives:
+            if *id != NONE:
+                work.push(*id)
     for k in 0..n:
         match &edges[k]:
             .Some(e) if reached[k] => work.extend(e.again.clone())

@@ -14,7 +14,6 @@ std/rt.alloc/free_block#0
 std/rt.tail/text_after#0
 std/rt.alloc/take#0
 app/main/main#0
-rt:hd:Console/write_sync
 rt:release_ref
 rt:panic#0
 rt:release_known

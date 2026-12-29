@@ -84,7 +84,6 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 5 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32)
     ;; 22 |     $.with(Read=box(Ready { value: 7 })):
     i32.const 4
@@ -95,7 +94,7 @@
     i32.store $heap
     local.get $t0
     ;; 23 |         println(read!())
-    i32.const 420 ;; &vtable[rt:dyn_trap, rt:drive]
+    i32.const 420 ;; &vtable[rt:dyn_trap, _]
     call $read
     local.get $provider0
     local.get $provider0.vtable
@@ -119,11 +118,8 @@
       call $retain
     end
     local.get $provider0
-    local.get $provider0.vtable
-    i32.load $heap offset=4
-    call_indirect $table0 (param i32) (result i32 i32)
+    i32.load $heap
     local.set $provider0.vtable
-    drop
     local.get $provider0
     global.get $heap_floor
     i32.ge_u

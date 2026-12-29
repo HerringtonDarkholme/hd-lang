@@ -27,7 +27,7 @@
   (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "rewake" (global $rewake (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 23 funcref))
+  (import "fixture" "table0" (table $table0 22 funcref))
   (func $bound'1 (param $frame i32) (param $s.0 i32) (param $s.1 i32) (result i32 i32) (local $t4 i32) (local $t6 i32) (local $t5 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
     ;; 44 |     let mut pending: Suspend[usize] = $.with(Tag=Named { label: s }):
     global.get $stack
@@ -115,7 +115,7 @@
             i32.store $heap offset=4
             local.get $s.0
     ;; 45 |         tagged()
-            i32.const 540 ;; &vtable[rt:dyn_slot]
+            i32.const 540 ;; &vtable[_]
             call $tagged'1
     ;; 44 |     let mut pending: Suspend[usize] = $.with(Tag=Named { label: s }):
             local.get $s.0
@@ -1473,10 +1473,7 @@
     ;; 28 |     $.use(Tag).name().len()
           local.get $t1
           i32.load $heap
-          local.get $t1
-          i32.load $heap offset=4
-          i32.load $heap
-          call_indirect $table0 (param i32) (result i32 i32)
+          call $"impl Tag for Named.name"
           local.set $provider0.vtable
     ;; 27 |     pause!()
           local.tee $t1
@@ -1908,7 +1905,7 @@
             i32.const 8
             i32.add
             local.tee $t5
-            i32.const 11
+            i32.const 10
             i32.store $heap
             local.get $t1
             local.get $t5

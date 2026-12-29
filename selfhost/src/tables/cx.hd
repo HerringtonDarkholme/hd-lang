@@ -19,7 +19,7 @@ use pkg.emit.layout.{
     cx_over,
     new_env,
 }
-use pkg.emit.sym.{Counted, LHeld, LTy, RefLayout}
+use pkg.emit.sym.{Counted, LHeld, LTy, RefLayout, Sym}
 use pkg.emit.tables.{ProgramTables, Table}
 use pkg.emit.unit.ShimRequest
 use pkg.hash.xxh3.Hash128
@@ -27,6 +27,7 @@ use pkg.host_abi.c.Table as CTable
 use pkg.host_abi.schema.{Contract, Identity}
 use pkg.layout.answers.{Answered, answered}
 use pkg.layout.cycles.{cycles as cycles_of, Cycles as Graph, RECURSIVE, VALUE}
+use pkg.mono.dyn_graph.trait_family
 use pkg.mono.env.ProgramEnv
 use pkg.mono.keys.{Canons, canons}
 use pkg.mono.naming.shown_type
@@ -112,6 +113,13 @@ pub struct Cx:
     pub made: ProgramTables = ProgramTables {}
     # The number of each of its tables.
     at: Map[Table, u64] = {}
+    ## Closed-world RTA single-target map: per `(family, word)`, index into
+    ## `single_syms` while all vtables built for `family` agree, or `NONE` once
+    ## two disagree.
+    pub single_slot: Map[(Hash128, u32), u32] = {}
+    pub single_syms: List[Sym] = []
+    ## Per vtable index in `made.tables`, the trait families that produced it.
+    pub table_families: List[List[Hash128]] = []
     ## The steps the coercions' walk of their tables took.
     pub work: usize = 0
     ## The numbered recursive types: one's definition is `.None` until it is
@@ -327,10 +335,40 @@ impl Cx:
     ## it.
     pub fn reserve(&mut self) -> u64:
         self.made.tables.push(Table {})
+        self.table_families.push([])
         u64(self.made.tables.len() - 1)
 
     pub fn fill(&mut self, k: u64, table: Table) -> void:
         self.made.tables[usize(k)] = table
+
+    ## Canonical RTA trait-family key for `trait_` at `trait_args` (without `Self`).
+    pub fn family(&mut self, trait_: u32, trait_args: u32) -> Hash128:
+        trait_family(&*self.pool, &*self.build.paths, &mut self.canons, trait_, trait_args)
+
+    ## Records every slot and drive word of vtable `k` under `family` for
+    ## closed-world single-target devirtualization.
+    pub fn record_table_slots(&mut self, k: u64, family: Hash128, table: &Table) -> void:
+        idx := usize(k)
+        while self.table_families.len() <= idx:
+            self.table_families.push([])
+        if !self.table_families[idx].contains(&family):
+            self.table_families[idx].push(family)
+        for s in 0..table.slots.len():
+            self.note_slot(family, u32(s), &table.slots[s])
+        drive_base := u32(table.slots.len() + table.parents.len())
+        for d in 0..table.drives.len():
+            self.note_slot(family, drive_base + u32(d), &table.drives[d])
+
+    fn note_slot(&mut self, family: Hash128, word: u32, sym: &Sym) -> void:
+        key := (family, word)
+        match self.single_slot.get(&key).copied():
+            .None =>
+                idx := u32(self.single_syms.len())
+                self.single_syms.push(sym.clone())
+                self.single_slot[key] = idx
+            .Some(prev) =>
+                if prev != NONE && self.single_syms[usize(prev)] != *sym:
+                    self.single_slot[key] = NONE
 
     pub fn package(&mut self, def: u32) -> *Package:
         match self.packages.get(&def):

@@ -599,6 +599,8 @@
 )
 == @build: release program
 (module
+  (import "fixture" "hd:pkg:e2c5daab06e2dbdd16f35ae1ffe8fdbc/open" (func $hd:pkg:e2c5daab06e2dbdd16f35ae1ffe8fdbc/open (result i32)))
+  (import "fixture" "rt:dec" (func $rt:dec (param i32) (result i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "retain" (func $retain (param i32)))
@@ -609,13 +611,13 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 10 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
     ;; 13 |     _ := $.use(TransportFactory).open()
-    local.get $provider0
-    local.get $provider0.vtable
-    i32.load $heap
-    call_indirect $table0 (param i32) (result i32 i32)
+    call $hd:pkg:e2c5daab06e2dbdd16f35ae1ffe8fdbc/open
+    drop
+    i32.const 0
+    call $rt:dec
+    drop
     drop
     local.tee $provider0
     global.get $heap_floor
@@ -826,6 +828,7 @@
 )
 == @build: release checked program
 (module
+  (import "fixture" "rt:hd:pkg:e2c5daab06e2dbdd16f35ae1ffe8fdbc/open" (func $rt:hd:pkg:e2c5daab06e2dbdd16f35ae1ffe8fdbc/open (param i32) (result i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "skipped_test" (func $skipped_test))
   (import "fixture" "rt:panic" (func $rt:panic))
@@ -837,13 +840,10 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 10 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
     ;; 13 |     _ := $.use(TransportFactory).open()
     local.get $provider0
-    local.get $provider0.vtable
-    i32.load $heap
-    call_indirect $table0 (param i32) (result i32 i32)
+    call $rt:hd:pkg:e2c5daab06e2dbdd16f35ae1ffe8fdbc/open
     drop
     local.tee $provider0
     global.get $heap_floor

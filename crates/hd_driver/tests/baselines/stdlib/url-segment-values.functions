@@ -431,7 +431,6 @@ std/rt.alloc/release_value#0 [std.text.Split]
 std/rt.alloc/release_value#0 [std.text.SplitSearcher]
 std/rt.alloc/release_value#0 [(string, string)]
 std/rt.alloc/release_value#0 [List[string]]
-rt:dyn_slot
 rt:hd:Console/write_sync
 rt:str
 rt:release_ref

@@ -6,7 +6,7 @@
 ## that cross, with one question for each package, name and cyclic type.
 use std.collections.Set
 use pkg.emit.entry.Entry
-use pkg.emit.sym.LTy
+use pkg.emit.sym.{LTy, Sym}
 use pkg.emit.tables.{ConstInit, Key, ProgramTables, Root, Settled}
 use pkg.emit.unit.ShimRequest
 use pkg.hash.xxh3.Hash128
@@ -141,6 +141,16 @@ fn whole(cx: &mut Cx, asked: &List[(u32, u32)], roots: &List[u32]) -> Made[void]
         room := cx.room(ret)?
         cx.made.roots.push(Root { row, results, room })
     handle_tables(cx)?
+    if !cx.open:
+        let mut entries: List[(Hash128, u32, Sym)] = []
+        for ((family, word), idx) in &cx.single_slot:
+            if *idx != NONE:
+                sym := &cx.single_syms[usize(*idx)]
+                if !is_dyn_trap(sym):
+                    entries.push((family, word, sym.clone()))
+        entries.sort_by_key(fn(e): (e._0.hi, e._0.lo, e._1))
+        cx.made.devirt = entries
+        cx.made.table_families = cx.table_families.clone()
     if cx.steps:
         cx.made.names = .Some(key_names(cx))
     let mut named: List[LTy] = []
@@ -187,3 +197,11 @@ fn key_names(cx: &mut Cx) -> List[(u64, string)]:
     let mut ids = [for id in at.keys() => *id]
     ids.sort()
     [for id in &ids => (*id, at[id])]
+
+fn is_dyn_trap(sym: &Sym) -> bool:
+    match sym:
+        .Helper(.Shaped(of)) =>
+            match &*of:
+                .DynTrap(_, _) => true
+                _ => false
+        _ => false

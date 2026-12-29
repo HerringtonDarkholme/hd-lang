@@ -23,7 +23,7 @@
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "ab_seen" (global $ab_seen (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 25 funcref))
+  (import "fixture" "table0" (table $table0 24 funcref))
   (func $main (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t3 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 13 |     read := make("kept")
     global.get $stack
@@ -1247,7 +1247,7 @@
     i32.const 1
     call $rt:new/class-2
     local.tee $t0
-    i32.const 9
+    i32.const 8
     i32.store $heap
     local.get $t0
     local.get $value.0
@@ -1263,7 +1263,7 @@
     i32.const 0
     call $rt:new/class-1
     local.tee $t0
-    i32.const 11
+    i32.const 10
     i32.store $heap
     local.get $t0
     local.get $t1
@@ -1276,7 +1276,7 @@
     i32.const 1
     call $rt:new/class-2
     local.tee $t0
-    i32.const 12
+    i32.const 11
     i32.store $heap
     local.get $t0
     local.get $t1

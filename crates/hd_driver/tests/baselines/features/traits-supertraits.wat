@@ -7,13 +7,10 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 4 funcref))
   (func $name_of (param $a.0 i32) (param $a.1 i32) (result i32)
     ;; 26 |     a.name().len()
     local.get $a.0
-    local.get $a.1
-    i32.load $heap
-    call_indirect $table0 (param i32) (result i32 i32)
+    call $"impl Animal for Pup.name"
     local.set $a.0
     local.tee $a.1
     global.get $heap_floor
@@ -52,7 +49,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 300 ;; &vtable[impl Dog for Pup.bark]
+    i32.const 300 ;; &vtable[_]
     call $widen
     local.get $t0
     i32.load $heap offset=8
@@ -110,13 +107,9 @@
     local.get $d.1
     i32.load $heap offset=4
     call $name_of
-    local.get $d.0
-    local.get $d.1
-    i32.load $heap
-    call_indirect $table0 (param i32) (result i32 i32)
-    local.set $d.0
+    i32.const 308 ;; &"woof"
     local.set $d.1
-    local.get $d.0
+    i32.const 4
     local.get $d.1
     global.get $heap_floor
     i32.ge_u
