@@ -27,6 +27,7 @@ fn ask(f: &mut Func, number: Arg, buffer: Arg) -> void:
 ## Writes all of it.
 pub fn glue(f: &mut Func) -> void:
     env := f.env
+    (f.at, f.start) = (0, 0)
     for k in 0..env.module.imported_functions:
         import(f, k)
     for k in 0..env.module.types.len():

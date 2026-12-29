@@ -60,6 +60,8 @@ pub struct Config:
     pub program: string
     ## The runtime profile's name.
     pub profile: string
+    ## The name of the engine that it runs on.
+    pub engine: string
     ## The resolved grant: each limited trait's key, with its entries, or none
     ## for one that is denied. Its paths are absolute, so it does not depend on
     ## the directory that a resume starts in.
@@ -166,6 +168,7 @@ fn config_text(id: Hash128, program: Hash128, config: &Config) -> string:
             ("abi", number(u64(config.abi))),
             ("args", texts(&config.args)),
             ("cwd", text(config.cwd)),
+            ("engine", text(config.engine)),
             ("entry", maybe(config.entry)),
             ("format", number(CONFIG_FORMAT)),
             ("grants", object([("consent", consent), ("limits", limits)])),
@@ -228,7 +231,11 @@ fn pinned(value: &Json) -> Pinned?:
         providers: texts_of(&value.get("providers")?)?,
         program: text_of(value, "program")?,
         profile: text_of(value, "profile")?,
-        limits,
+        # The first durable runs were all on Wasmtime, and did not say so.
+        engine: match value.get("engine"):
+            .Some(name) => name.as_text()?
+            .None => "wasmtime"
+        , limits,
         consent,
         time_limit_ms: if limit.is_null(): .None else: .Some(limit.as_u64()?),
         args: texts_of(&value.get("args")?)?,
@@ -567,6 +574,7 @@ tests:
             providers: ["pkg.Thumbs@1"],
             program: "resize.hd",
             profile: "default",
+            engine: "native",
             limits: [("Fs", .Some(["/srv/data"])), ("Net", .None)],
             consent: [("pkg.Other", false), ("pkg.Thumbs", true)],
             time_limit_ms: .Some(30_000),
@@ -577,7 +585,8 @@ tests:
             origin_ns: 1_765_000_000_000_000_000,
         }
 
-    # What the first hd with durable runs, in Rust, wrote for that.
+    # What the first hd with durable runs, in Rust, wrote for that, and the
+    # engine.
     fn written() -> string:
         """{
   "abi": 2,
@@ -586,6 +595,7 @@ tests:
     "64\\u001fé\\\""
   ],
   "cwd": "/srv",
+  "engine": "native",
   "entry": "src/bin/resize.hd",
   "format": 1,
   "grants": {
@@ -659,10 +669,16 @@ tests:
         assert_equal(parse_id(".tmp-${id().hex()}"), .None)
         assert_equal(parse_id(id().hex().to_ascii_uppercase()), .None)
 
-    it("writes `run.json` as hd 0.0.16 did, in Rust"):
+    it("writes `run.json` as hd 0.0.16 did, in Rust, and the engine"):
         disk := stopped()
         text := string::from_utf8(disk.bytes(file("run.json"))).unwrap()
         assert_equal(text, written())
+        # Without it, the run is on the engine of hd 0.0.16.
+        old := text.replace("  \"engine\": \"native\",\n", "")
+        let mut without = config()
+        without.engine = "wasmtime"
+        read := json_of(old.to_utf8()).and_then(fn(value): pinned(&value))
+        assert_equal(read.map(fn(run): run.config), .Some(without))
 
     it("leaves no run or a whole one after a crash at any call of a publication"):
         whole := box(model())

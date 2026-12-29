@@ -66,9 +66,10 @@ impl PoolingAllocationConfig {
     }
 }
 
-/// Machine code that outlives a process. This engine keeps a whole module's
-/// image by the hash of the module. It runs what `get` returns, so that must
-/// be what `insert` was given, as Cranelift asks of one too.
+/// Machine code that outlives a process, by the hash of what it was made of:
+/// each function's, and which of them the last module had. The engine runs what
+/// `get` returns, so that must be what `insert` was given, as Cranelift asks of
+/// one too. Only the thread that asked for a module calls these.
 pub trait CacheStore: Send + Sync + std::fmt::Debug {
     fn get(&self, key: &[u8]) -> Option<std::borrow::Cow<'_, [u8]>>;
     fn insert(&self, key: &[u8], value: Vec<u8>) -> bool;
@@ -245,7 +246,7 @@ impl Engine {
 
     /// The image of a module, for [`Module::deserialize`].
     pub fn precompile_module(&self, wasm: &[u8]) -> Result<Vec<u8>> {
-        Module::compile(self, wasm)?.serialize()
+        Module::new(self, wasm)?.serialize()
     }
 
     /// What two engines have in common if one takes the other's images.

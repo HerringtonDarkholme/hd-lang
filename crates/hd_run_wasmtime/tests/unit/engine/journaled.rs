@@ -118,6 +118,7 @@ impl Run {
             providers: vec![],
             program: "durable".into(),
             profile: "default".into(),
+            engine: "wasmtime".into(),
             grants: hd_run::Grants::default(),
             time_limit_ms: None,
             args: vec![],

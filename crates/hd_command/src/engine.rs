@@ -109,19 +109,39 @@ impl EngineKind {
         }
     }
 
-    /// The names of the engines that this build has, its default first.
-    pub(crate) fn offered() -> String {
-        let mut names = vec!["node"];
+    /// Its name, as `--engine` takes it.
+    pub(crate) const fn name(self) -> &'static str {
+        match self {
+            Self::Node => "node",
+            Self::Wasmtime => "wasmtime",
+            Self::Native => "native",
+        }
+    }
+
+    /// The engines that this build has, its default first.
+    fn all() -> Vec<EngineKind> {
+        let mut all = vec![Self::Node];
         if NO_WASMTIME.is_none() {
-            names.push("wasmtime");
+            all.push(Self::Wasmtime);
         }
         if cfg!(native_engine) {
-            names.push("native");
+            all.push(Self::Native);
         }
         if Self::default() == Self::Wasmtime {
-            names.swap(0, 1);
+            all.swap(0, 1);
         }
+        all
+    }
+
+    /// Their names.
+    pub(crate) fn offered() -> String {
+        let names: Vec<_> = Self::all().into_iter().map(Self::name).collect();
         names.join(" ")
+    }
+
+    /// The engine `name`, if this build has it.
+    pub(crate) fn named(name: &str) -> Option<EngineKind> {
+        Self::all().into_iter().find(|engine| engine.name() == name)
     }
 }
 
