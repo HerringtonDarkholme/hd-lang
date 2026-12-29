@@ -1579,7 +1579,12 @@ fn attempt(p: *mut Prop, s: *mut Shrinker, judged: bool?) -> EngineStep:
     if s.improvements > 0:
         p.stage = 4
         s.validating = s.improvements
-        return run(p, exact(p.runs[s.chain[s.validating]]), true, .None)
+        return run(
+            p,
+            exact(p.runs[s.chain[s.validating]]),
+            true,
+            .Some(failure(p, s.chain[0], .Some(s))),
+        )
     report(p, failure(p, s.chain[0], .Some(s)))
 
 # The report of a worker stopped in the attempt about to run: the best
@@ -1598,11 +1603,18 @@ fn guided(s: *mut Shrinker) -> CaseRequest:
 # The validation of the improvement under validation came to `r`.
 fn validated(p: *mut Prop, s: *mut Shrinker, r: Run) -> EngineStep:
     p.replays = p.replays + 1
+    if r.request.is_none():
+        return report(p, failure(p, s.chain[0], .Some(s)))
     if r.outcome == 4 && r.valid && same(r.origin, p.runs[s.chain[0]].origin):
         return report(p, failure(p, s.chain[s.validating], .Some(s)))
     s.validating = s.validating - 1
     if s.validating > 0:
-        return run(p, exact(p.runs[s.chain[s.validating]]), true, .None)
+        return run(
+            p,
+            exact(p.runs[s.chain[s.validating]]),
+            true,
+            .Some(failure(p, s.chain[0], .Some(s))),
+        )
     report(p, failure(p, s.chain[0], .Some(s)))
 
 # An exact replay of a run's nodes (`std-testing.replay.uses`).
@@ -1898,15 +1910,19 @@ fn found(p: *mut Prop, r: Run) -> EngineStep:
     p.found = keep(p)
     if r.reused && r.request.is_some():
         p.stage = 1
-        return run(p, exact(r), true, .None)
+        return run(p, exact(r), true, .Some(failure(p, p.found, .None)))
     begin(p, p.found)
 
 # A fresh replay of the failure found. One that does not fail validly says
 # the failure depends on earlier cases' state; one that fails elsewhere
 # gets a second fresh replay, which decides between that state and
-# nondeterminism. The target is never retargeted silently.
+# nondeterminism. The target is never retargeted silently. A replay that never
+# asked for its case had none of the program's time left: the failure found is
+# the report, with its input.
 fn reproduced(p: *mut Prop, r: Run) -> EngineStep:
     p.replays = p.replays + 1
+    if r.request.is_none():
+        return report(p, failure(p, p.found, .None))
     f := p.runs[p.found]
     seed := match &f.request:
         .Some(q) => q.seed
@@ -1926,7 +1942,7 @@ fn reproduced(p: *mut Prop, r: Run) -> EngineStep:
             return begin(p, keep(p))
         p.replayed = keep(p)
         p.stage = 2
-        return run(p, exact(f), true, .None)
+        return run(p, exact(f), true, .Some(failure(p, p.found, .None)))
     first := p.runs[p.replayed]
     if r.outcome != 4 || !same(r.origin, first.origin):
         text := "$input failed elsewhere when replayed in a fresh instance, and replayed again it did not fail there; the property is nondeterministic"
@@ -2689,6 +2705,33 @@ tests:
         _ := advance(.Start(spec(1, 50)))
         _ := batched(0, .Some(failing([4, 4])))
         assert_equal(after(rec([], .Some("time-limit"), 10, false)), "report 0 [4, 4]")
+
+    # r-std-testing.prop.failure-input: a failure whose fresh replay finds none
+    # of the program's time left keeps its input, whatever it failed with.
+    it("keeps the failing input when no time is left to replay it"):
+        for category in ["time-limit", "assertion-failed"]:
+            _ := advance(.Start(spec(3, 10)))
+            _ := batched(1, .Some(rec([150], .Some(category), 10, true)))
+            let unstarted = CaseRecord {
+                request: .None,
+                buffer: .None,
+                failed: true,
+                ended: false,
+                category: .Some("time-limit"),
+                message: .Some("the program exceeded its time limit"),
+                frames: [],
+                shown: .None,
+                reused: false,
+            }
+            assert_equal(after(unstarted), "report 0 [150]")
+
+    # r-std-testing.prop.reproduce: a case that overruns its own `timeout` has
+    # that category too, and time left to be replayed and shrunk.
+    it("shrinks a case that overran its own timeout"):
+        _ := advance(.Start(spec(3, 10)))
+        _ := batched(1, .Some(rec([150], .Some("time-limit"), 10, true)))
+        replayed := after(rec([150], .Some("time-limit"), 10, false))
+        assert(replayed.starts_with("run "), replayed)
 
     it("runtime skip ends a batch with an empty reason"):
         _ := advance(.Start(spec(1, 0)))

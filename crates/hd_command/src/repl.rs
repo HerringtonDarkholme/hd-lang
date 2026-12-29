@@ -38,10 +38,10 @@ use crate::lsp_job::ask_of;
 use crate::prompt::Prompt;
 use crate::{Wall, disk, report};
 
-/// Ctrl-C reaches the process as SIGINT only while an input runs: at the
-/// prompt the line editor reads it as a key. The handler stops or cancels the
-/// input that runs and never ends the process; a stop while none runs is
-/// dropped when the next input starts.
+/// Ctrl-C reaches the process as SIGINT only while an input compiles or runs:
+/// at the prompt the line editor reads it as a key. The handler stops or
+/// cancels the input and never ends the process; any stale stop is cleared
+/// when the session takes the next line at the prompt (#3413).
 #[cfg(feature = "wasmtime")]
 fn on_interrupt(stopper: hd_run_wasmtime::Stopper) -> Box<dyn std::any::Any + Send> {
     let kinds = [hd_run::signals::Kind::Interrupt];
@@ -68,6 +68,8 @@ type Asked = (Vec<u8>, mpsc::Sender<Result<Option<Vec<u8>>, String>>);
 struct Running {
     jobs: mpsc::Sender<Asked>,
     thread: JoinHandle<()>,
+    #[cfg(feature = "wasmtime")]
+    stopper: Option<hd_run_wasmtime::Stopper>,
 }
 
 fn lock<T>(shared: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -78,6 +80,15 @@ impl Desk {
     /// Has the terminal's editor go on (`Launcher.prompt!`).
     #[cfg(feature = "wasmtime")]
     pub(crate) fn prompt(&self, said: Vec<u8>) -> Result<Vec<u8>, String> {
+        // Clear any stop left over while idle or from a failed compile before
+        // taking a new line; once Enter leaves raw mode, a Ctrl-C pressed
+        // while the line compiles stays set until the input runs (#3413).
+        if said.first() == Some(&0)
+            && let Some(running) = lock(&self.running).as_ref()
+            && let Some(stopper) = &running.stopper
+        {
+            stopper.clear();
+        }
         self.prompt.answer(said)
     }
 
@@ -96,6 +107,9 @@ impl Desk {
         let cwd = std::env::current_dir().map_err(|e| format!("the working directory: {e}"))?;
         let program = scope(program, &cwd)?;
         let (jobs, asked) = mpsc::channel::<Asked>();
+        #[cfg(feature = "wasmtime")]
+        let (start, started) = mpsc::channel::<Result<Option<hd_run_wasmtime::Stopper>, String>>();
+        #[cfg(not(feature = "wasmtime"))]
         let (start, started) = mpsc::channel::<Result<(), String>>();
         // The session has a store of its own, and one of them at a time writes
         // the record of the run.
@@ -120,9 +134,15 @@ impl Desk {
                     }
                 }
                 #[cfg(feature = "wasmtime")]
-                let _stops = (shell.session.as_ref())
+                let stopper = shell.session.as_ref().map(|session| session.stopper());
+                #[cfg(feature = "wasmtime")]
+                let _stops = stopper
+                    .as_ref()
                     .filter(|_| terminal)
-                    .map(|session| on_interrupt(session.stopper()));
+                    .map(|stopper| on_interrupt(stopper.clone()));
+                #[cfg(feature = "wasmtime")]
+                let _ = start.send(Ok(stopper));
+                #[cfg(not(feature = "wasmtime"))]
                 let _ = start.send(Ok(()));
                 for (job, answer) in asked {
                     if answer.send(shell.answer(&job)).is_err() {
@@ -131,8 +151,16 @@ impl Desk {
                 }
             })
             .map_err(|e| format!("the session thread: {e}"))?;
+        #[cfg(feature = "wasmtime")]
+        let stopper = (started.recv()).map_err(|_| "the session thread ended".to_owned())??;
+        #[cfg(not(feature = "wasmtime"))]
         (started.recv()).map_err(|_| "the session thread ended".to_owned())??;
-        *lock(&self.running) = Some(Running { jobs, thread });
+        *lock(&self.running) = Some(Running {
+            jobs,
+            thread,
+            #[cfg(feature = "wasmtime")]
+            stopper,
+        });
         Ok(Vec::new())
     }
 

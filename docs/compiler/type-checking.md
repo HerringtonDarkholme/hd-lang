@@ -1930,8 +1930,8 @@ the outer constructor of `Target`, or the outer constructor of one of
 Each unit's interface holds one impl table, and lookup reads the tables
 of the owner units
 ([§4.12.1](resolution.md#4121-owner-module-impl-tables)).
-`Impls::candidates` finds the owners through an `OwnerMap` (module path
-to unit) and reads the asking module's own table first.
+Lookup finds an owner's unit by the module that declares it, and reads the
+asking module's own table first.
 
 **Rows no owner reaches.** `UnitImpls::new` splits each unit's rows
 once per run:

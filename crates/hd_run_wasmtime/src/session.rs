@@ -344,8 +344,9 @@ pub struct Ran {
 /// milliseconds) or host call, reported as `stopped` (`cli.repl.stop`).
 /// An input that waits on the host is cancelled at once, its `defer`
 /// suites run, reported as `cancelled` (`cli.repl.cancel`). Either way it
-/// ends as a panicking input does. A stop while no input runs does
-/// nothing: the flag clears when the next input starts.
+/// ends as a panicking input does. Call [`Stopper::clear`] when the REPL
+/// takes a new line before compiling it, so a stop pressed while compiling
+/// still reaches the input (#3413).
 #[derive(Clone)]
 pub struct Stopper {
     flag: Arc<AtomicBool>,
@@ -356,6 +357,11 @@ impl Stopper {
     pub fn stop(&self) {
         self.flag.store(true, Ordering::Relaxed);
         self.waker.wake();
+    }
+
+    /// Drops any stop recorded before a new input is taken.
+    pub fn clear(&self) {
+        self.flag.store(false, Ordering::Relaxed);
     }
 
     /// Whether the running input waits on the host now, so a stop cancels
@@ -579,7 +585,6 @@ impl WasmtimeSession {
         sources: &[(u32, &str)],
         live: Option<u32>,
     ) -> Result<Ran, String> {
-        self.flag.store(false, Ordering::Relaxed);
         let mut linked = if let Some(linked) = self.linked.take() {
             linked
         } else {
@@ -625,11 +630,20 @@ impl WasmtimeSession {
                 if linked.last_code != Some(code) {
                     return Err("changed session code needs a historical rebuild".into());
                 }
-                self.restore_linked(&mut linked)?;
+                let interrupt = self.run.store.data_mut().interrupt.take();
+                let restored = self.restore_linked(&mut linked);
+                self.run.store.data_mut().interrupt = interrupt;
+                self.flag.store(false, Ordering::Relaxed);
+                restored?;
                 return Ok(ran);
             }
             if linked.cancelled.is_some() {
-                self.restore_linked(&mut linked)?;
+                // Keep a stop pressed while compiling the new input from
+                // aborting rollback of the previous cancelled one (#3413).
+                let interrupt = self.run.store.data_mut().interrupt.take();
+                let restored = self.restore_linked(&mut linked);
+                self.run.store.data_mut().interrupt = interrupt;
+                restored?;
             }
             let number = live.expect("live input");
             let source = supplied
@@ -659,11 +673,12 @@ impl WasmtimeSession {
             // A stop is for the input, not the linked module setup before
             // it. In particular, `hd.session.alloc` may call `rt:alloc`;
             // an interrupt there used to escape as an input setup error.
+            // Preserve `self.flag` so a Ctrl-C pressed while compiling or
+            // instantiating the input still ends it (#3413).
             let interrupt = self.run.store.data_mut().interrupt.take();
             let instantiated =
                 self.instantiate_linked(&part, &mut linked.instances, &linked.globals, None);
             self.run.store.data_mut().interrupt = interrupt;
-            self.flag.store(false, Ordering::Relaxed);
             part.data = instantiated?;
             linked.history.take();
             let instance = *linked
@@ -1086,8 +1101,6 @@ impl WasmtimeSession {
         sources: &[(u32, &str)],
     ) -> Result<(Ran, wasmtime::Instance), String> {
         let supplied = source_index(sources);
-        // A stop that came while no input ran is dropped.
-        self.flag.store(false, Ordering::Relaxed);
         let mut ran = Ran::default();
         let recorder = self.new_recorder(usize::MAX, record.execution);
         self.restart(recorder)?;
@@ -1249,6 +1262,19 @@ impl WasmtimeSession {
         self.run.enter(instance, init, poll).map_err(|e| match e {
             StartError::Refused(m) | StartError::Engine(m) => m,
         })?;
+        // A Ctrl-C pressed while the input compiled or instantiated (#3413)
+        // ends it before any guest code runs; replayed inputs take `interrupt`
+        // out of the host first so they are unaffected.
+        if self
+            .run
+            .store
+            .data()
+            .interrupt
+            .as_ref()
+            .is_some_and(|flag| flag.load(Ordering::Relaxed))
+        {
+            return Ok(self.run.interrupt_before_start());
+        }
         let outcome = match self.run.init() {
             RunEnd::Exit(0) => hd_run::drive(&mut self.run, usize::MAX),
             other => other,
