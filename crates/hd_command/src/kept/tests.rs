@@ -104,7 +104,8 @@ fn the_next_command_reads_what_one_put() {
 fn a_full_batch_goes_to_the_disk() {
     let dir = scratch("a_full_batch_goes_to_the_disk");
     let store = store(&dir);
-    let body = vec![5; 1 << 20];
+    let body = [(1, 1, &vec![5; 1 << 20][..])];
+    let body = encode_entry(EntryKind::Unit, 1, key(0), Hash128(7), 0, &body);
     let count = 3 * WAITING_BYTES / body.len();
     for n in 0..count {
         store.put(EntryKind::Unit, &key(n), &body);

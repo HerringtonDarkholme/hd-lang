@@ -85,6 +85,10 @@ impl EntryKind {
 }
 
 /// The store interface (§5.8). The core never awaits storage.
+///
+/// What a store gives is what was put, so its readers check no sum: one that
+/// reads entries which another process may have written, or a disk may have
+/// harmed, gives those that [`is_whole`] alone.
 pub trait CacheStore: Sync {
     fn get(&self, kind: EntryKind, key: &Hash128) -> Option<Arc<[u8]>>;
     fn put(&self, kind: EntryKind, key: &Hash128, bytes: &[u8]);
@@ -353,7 +357,6 @@ pub enum EntryError {
     Short,
     Magic,
     Kind,
-    Checksum,
     Section,
 }
 
@@ -366,8 +369,19 @@ fn le<const N: usize>(b: &[u8], at: usize) -> Result<[u8; N], EntryError> {
 /// Checks and splits an entry into its header and section payloads.
 pub type Sections<'a> = Vec<(SectionEntry, &'a [u8])>;
 
+/// Whether `bytes` are one entry as it was made: its length and its sum. What
+/// reads an entry from outside its process asks this once, when it reads it.
+/// cost: one hash of the bytes.
+#[must_use]
+pub fn is_whole(bytes: &[u8]) -> bool {
+    decode_header(bytes).is_ok_and(|header| {
+        let body = &bytes[HEADER_LEN..];
+        body.len() as u64 == header.payload_len && checksum(body) == header.checksum
+    })
+}
+
 /// Reads only the fixed-size header for storage decisions. Consumers
-/// of the payload still validate the entire entry through `decode_entry`.
+/// of the payload still check its sections through `decode_entry`.
 fn decode_header(bytes: &[u8]) -> Result<EntryHeader, EntryError> {
     if bytes.len() < HEADER_LEN {
         return Err(EntryError::Short);
@@ -397,12 +411,12 @@ pub fn entry_toolchain(bytes: &[u8]) -> Option<Hash128> {
     decode_header(bytes).ok().map(|header| header.toolchain)
 }
 
-/// Checks and splits an entry.
+/// Splits an entry, which its store gave whole ([`CacheStore`]).
+/// cost: one step for each section; it reads no payload.
 pub fn decode_entry(bytes: &[u8]) -> Result<(EntryHeader, Sections<'_>), EntryError> {
     let h = decode_header(bytes)?;
-    let body = &bytes[HEADER_LEN..];
-    if body.len() as u64 != h.payload_len || checksum(body) != h.checksum {
-        return Err(EntryError::Checksum);
+    if (bytes.len() - HEADER_LEN) as u64 != h.payload_len {
+        return Err(EntryError::Short);
     }
     let mut out = Vec::new();
     for i in 0..h.nsections as usize {
@@ -425,7 +439,7 @@ pub fn decode_entry(bytes: &[u8]) -> Result<(EntryHeader, Sections<'_>), EntryEr
 
 #[cfg(test)]
 mod tests {
-    use super::{CacheStore, EntryKind, MemoryStore, Recent, decode_entry, encode_entry};
+    use super::{CacheStore, EntryKind, MemoryStore, Recent, decode_entry, encode_entry, is_whole};
     use hd_base::Hash128;
 
     #[test]
@@ -443,9 +457,14 @@ mod tests {
         assert_eq!(h.key, Hash128(9));
         assert_eq!(secs.len(), 2);
         assert_eq!(secs[0].1, b"ab");
-        let mut bad = e.clone();
-        *bad.last_mut().expect("byte") ^= 1;
-        assert!(decode_entry(&bad).is_err());
+        assert!(is_whole(&e));
+        for at in [40, 48, super::HEADER_LEN, e.len() - 1] {
+            let mut bad = e.clone();
+            bad[at] ^= 1;
+            assert!(!is_whole(&bad), "{at}");
+        }
+        assert!(!is_whole(&e[..e.len() - 1]) && !is_whole(&e[..9]) && !is_whole(b""));
+        assert!(decode_entry(&e[..e.len() - 1]).is_err());
     }
 
     #[test]

@@ -1,6 +1,8 @@
 //! One run of a stage.
 #![allow(unsafe_code)]
 
+use std::sync::{Mutex, PoisonError};
+
 use hd_stages::Program;
 // `codegen/main.rs` compiled these, and no manifest names them.
 extern crate hd_cache_root as cache;
@@ -33,8 +35,8 @@ const STACK: usize = (16 << 20) + (32 << 20);
 /// What a memory gets from the system at once, and where it starts: a huge
 /// page of x86-64 and of ARM64 with pages of 4 KB. Three quarters of the page
 /// faults of a build were those of the stages' heaps, a fault for each 4 KB.
-/// So an access past the memory's end and in its last step is not caught, but
-/// it reaches nothing else.
+/// So an access past the memory's end is not caught in its last step, nor where
+/// an earlier instance had memory, but it reaches nothing else.
 const STEP: usize = 2 << 20;
 
 /// The bytes that an address and its offset reach, each below 4 GB, and a
@@ -47,22 +49,69 @@ const FRONT: usize = 64 << 10;
 /// The front, up to where a step starts, and both memories.
 const RESERVED: usize = FRONT + STEP + 2 * REACH;
 
+/// The most bytes of one instance's memories that the next one gets, and of
+/// all those that wait for one. A small program's stages use 16 to 32 MB each,
+/// so those of eight threads fit.
+const KEPT: usize = 64 << 20;
+const ALL_KEPT: usize = 256 << 20;
+
+/// The part of a stack that the next instance gets as it is. Few go deeper.
+#[cfg(unix)]
+const STACK_KEPT: usize = 256 << 10;
+
+/// What instances that ended leave to those that start: a build of a small
+/// program starts one for every few milliseconds of work, and half of the
+/// kernel's time went to pages for them. Wasmtime's pooling allocator keeps an
+/// instance's memory so (`linear_memory_keep_resident`), and clears what it
+/// kept. That costs as much as the new pages did, so here only what a stage
+/// reads before it writes it is cleared (`rt::Base::grow`, [`run`]).
+///
+/// cost: a lock for each start and end, and up to `ALL_KEPT` bytes that wait.
+struct Kept {
+    memories: Vec<Reserved>,
+    stacks: Vec<FiberStack>,
+}
+
+fn kept() -> std::sync::MutexGuard<'static, Kept> {
+    static KEPT: Mutex<Kept> = Mutex::new(Kept {
+        memories: Vec::new(),
+        stacks: Vec::new(),
+    });
+    KEPT.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// The memories behind one reservation: the context, the heap, then the
 /// buffer.
-struct Reserved(*mut u8);
+struct Reserved {
+    base: *mut u8,
+    /// How many bytes of the heap and of the buffer an instance may have
+    /// written.
+    used: [usize; 2],
+}
 
 // SAFETY: it is addresses, which any thread may use, and one owner's.
 unsafe impl Send for Reserved {}
 
 impl Reserved {
+    /// The memory that an instance left last, whose pages are the likeliest to
+    /// be in the processor's cache, or a new one.
     fn new() -> Result<Reserved, String> {
+        let left = kept().memories.pop();
+        if let Some(memory) = left {
+            return Ok(memory);
+        }
         let base = reserve(RESERVED).ok_or("no addresses for a stage's memory")?;
-        Ok(Reserved(base))
+        let used = [0; 2];
+        Ok(Reserved { base, used })
+    }
+
+    fn size(&self) -> usize {
+        self.used.iter().sum()
     }
 
     /// The heap, at the first step after the front.
     fn heap(&self) -> *mut u8 {
-        let front = self.0.wrapping_add(FRONT);
+        let front = self.base.wrapping_add(FRONT);
         front.wrapping_add(front.addr().wrapping_neg() % STEP)
     }
 
@@ -77,16 +126,31 @@ impl Reserved {
         assert!(size <= FRONT, "a stage's context has no room");
         // SAFETY: the front ends where the heap starts.
         let front = unsafe { self.heap().sub(FRONT) };
-        // SAFETY: it is in the front.
-        commit(front, FRONT).then(|| unsafe { self.heap().sub(size) }.cast())
+        commit(front, FRONT).then(|| {
+            // SAFETY: it is in the front, which is usable now.
+            unsafe {
+                let context = self.heap().sub(size);
+                context.write_bytes(0, size);
+                context.cast()
+            }
+        })
     }
 }
 
 impl Drop for Reserved {
     fn drop(&mut self) {
+        let Reserved { base, used } = *self;
+        if self.size() <= KEPT {
+            let mut kept = kept();
+            let waiting: usize = kept.memories.iter().map(Reserved::size).sum();
+            if waiting + self.size() <= ALL_KEPT {
+                kept.memories.push(Reserved { base, used });
+                return;
+            }
+        }
         // SAFETY: `reserve` made it with this length, and the instance that
         // used it is gone.
-        unsafe { release(self.0, RESERVED) };
+        unsafe { release(base, RESERVED) };
     }
 }
 
@@ -138,7 +202,8 @@ fn stage(made: Made) -> &'static Stage {
 
 /// An instance that waits for its next job, until it ends.
 pub struct Instance {
-    fiber: Fiber<'static, Turn, (), Result<(), String>>,
+    /// None once it is dropped.
+    fiber: Option<Fiber<'static, Turn, (), Result<(), String>>>,
     watched: Watched,
 }
 
@@ -163,11 +228,13 @@ impl Instance {
     }
 
     fn of(stage: &'static Stage, host: Box<dyn Host>) -> Result<Instance, String> {
-        let memory = Reserved::new()?;
-        let start = memory.0.addr();
-        let stack = FiberStack::new(STACK, false).map_err(|why| format!("{why}"))?;
+        let mut memory = Reserved::new()?;
+        let start = memory.base.addr();
+        let left = kept().stacks.pop();
+        let stack = left.map_or_else(|| FiberStack::new(STACK, false), Ok);
+        let stack = stack.map_err(|why| format!("{why}"))?;
         let fiber = Fiber::new(stack, move |turn, switch: &mut Switch| match turn {
-            Turn::Run => run(stage, host, &memory, switch),
+            Turn::Run => run(stage, host, &mut memory, switch),
             Turn::End => Ok(()),
         });
         let fiber = fiber.map_err(|(why, _)| format!("{why}"))?;
@@ -177,6 +244,7 @@ impl Instance {
             #[cfg(unix)]
             guard: bounds(fiber.stack().guard_range()),
         };
+        let fiber = Some(fiber);
         Ok(Instance { fiber, watched })
     }
 
@@ -185,10 +253,10 @@ impl Instance {
     /// # Errors
     /// Why the stage stopped, with what it wrote to standard error.
     pub fn resume(&mut self) -> Result<bool, String> {
-        if self.fiber.done() {
+        let Some(fiber) = self.fiber.as_ref().filter(|fiber| !fiber.done()) else {
             return Err(format!("the `{}` stage has ended", self.watched.stage));
-        }
-        match watch(self.watched, || self.fiber.resume(Turn::Run)) {
+        };
+        match watch(self.watched, || fiber.resume(Turn::Run)) {
             Err(()) => Ok(true),
             Ok(ended) => ended.map(|()| false),
         }
@@ -197,26 +265,48 @@ impl Instance {
 
 impl Drop for Instance {
     fn drop(&mut self) {
-        // What waits on the fiber's stack is dropped there.
-        if !self.fiber.done() {
-            let _ = self.fiber.resume(Turn::End);
+        let Some(fiber) = self.fiber.take() else {
+            return;
+        };
+        // What waits on the fiber's stack is dropped there, and its memory is
+        // left to the next instance.
+        if !fiber.done() {
+            let _ = fiber.resume(Turn::End);
+        }
+        let stack = fiber.into_stack();
+        // Nothing reads a stack before it writes it.
+        #[cfg(unix)]
+        if let Some(range) = stack.range() {
+            let deep = range.len().saturating_sub(STACK_KEPT);
+            if !renew(std::ptr::with_exposed_provenance_mut(range.start), deep) {
+                return;
+            }
+        }
+        let mut kept = kept();
+        // Each instance that waited had one of each.
+        if kept.stacks.len() < kept.memories.len() {
+            kept.stacks.push(stack);
         }
     }
 }
 
 /// The stage's `main`, on the fiber.
 ///
-/// cost: the stage's work, and a copy of its data segments.
+/// cost: the stage's work, a copy of its data segments, and new pages for what
+/// it uses of the memory it starts with: its own stack, of which most jobs use
+/// little.
 fn run(
     stage: &'static Stage,
     host: Box<dyn Host>,
-    memory: &Reserved,
+    memory: &mut Reserved,
     switch: &mut Switch,
 ) -> Result<(), String> {
     let mut calls = Calls { host, switch };
     let context = memory.context(stage.context);
     let c = context.ok_or_else(|| format!("no memory for the `{}` stage", stage.name))?;
     let heap = memory.heap();
+    let used = memory.used;
+    let starts = stage.pages.map(|pages| (pages as usize) << 16);
     // SAFETY: the context's globals are numbers, and its first part is written
     // before anything reads it. `calls` and `memory` outlive the stage's run
     // below, which alone uses the pointers. The reservation covers
@@ -227,18 +317,22 @@ fn run(
             heap,
             exchange: memory.exchange(),
             pages: stage.pages,
+            used,
+            fresh: true,
             host: &raw mut calls,
             commit: extend,
             error: String::new(),
         });
-        for (base, pages) in [heap, memory.exchange()].into_iter().zip(stage.pages) {
-            if !extend(base, (pages as usize) << 16) {
-                return Err(format!("no memory for the `{}` stage", stage.name));
-            }
+        let usable = extend(heap, starts[0]) && extend(memory.exchange(), starts[1]);
+        if !usable || used[0] != 0 && !renew(heap, starts[0]) {
+            // Too large for another instance.
+            memory.used = [KEPT; 2];
+            return Err(format!("no memory for the `{}` stage", stage.name));
         }
+        memory.exchange().write_bytes(0, starts[1].min(used[1]));
         // A short job fills little of what the heap starts with, and a longer
         // one all that it grows by.
-        let start = ((stage.pages[0] as usize) << 16).next_multiple_of(STEP);
+        let start = starts[0].next_multiple_of(STEP);
         huge(heap.add(start), REACH - start);
         for (at, bytes) in stage.data {
             let to = heap.add(*at as usize);
@@ -254,7 +348,8 @@ fn run(
         }
     }));
     // SAFETY: `base` was written above, and nothing holds the text.
-    let error = unsafe { std::ptr::read(&raw const (*c).error) };
+    let (error, pages) = unsafe { (std::ptr::read(&raw const (*c).error), (*c).pages) };
+    memory.used = [0, 1].map(|at| used[at].max((pages[at] as usize) << 16));
     let (status, why) = match ran {
         Ok(0) => return Ok(()),
         Ok(status) => (status, String::new()),
@@ -323,6 +418,17 @@ fn commit(at: *mut u8, length: usize) -> bool {
     .is_ok()
 }
 
+/// Puts usable zeroed pages in place of the `length` usable bytes at `at`, which
+/// cost nothing before they are used.
+#[cfg(unix)]
+fn renew(at: *mut u8, length: usize) -> bool {
+    use rustix::mm::{MapFlags, ProtFlags, mmap_anonymous};
+    let flags = MapFlags::PRIVATE | MapFlags::NORESERVE | MapFlags::FIXED;
+    let access = ProtFlags::READ | ProtFlags::WRITE;
+    // SAFETY: the pages are a memory's or a stack's that no instance uses.
+    unsafe { mmap_anonymous(at.cast(), length, access, flags) }.is_ok()
+}
+
 #[cfg(unix)]
 unsafe fn release(at: *mut u8, length: usize) {
     // SAFETY: the caller's.
@@ -344,9 +450,56 @@ fn commit(at: *mut u8, length: usize) -> bool {
     !unsafe { VirtualAlloc(at.cast(), length, MEM_COMMIT, PAGE_READWRITE) }.is_null()
 }
 
+/// Puts usable zeroed pages in place of the `length` usable bytes at `at`, which
+/// cost nothing before they are used.
+#[cfg(windows)]
+fn renew(at: *mut u8, length: usize) -> bool {
+    use windows_sys::Win32::System::Memory::{MEM_DECOMMIT, VirtualFree};
+    // SAFETY: the pages are a memory's that no instance uses.
+    let gone = unsafe { VirtualFree(at.cast(), length, MEM_DECOMMIT) };
+    gone != 0 && commit(at, length)
+}
+
 #[cfg(windows)]
 unsafe fn release(at: *mut u8, _: usize) {
     use windows_sys::Win32::System::Memory::{MEM_RELEASE, VirtualFree};
     // SAFETY: the caller's.
     unsafe { VirtualFree(at.cast(), 0, MEM_RELEASE) };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ALL_KEPT, KEPT, Reserved, STEP};
+
+    /// How many of `count` memories that are used at once, and of whose heap
+    /// `used` bytes are written, the next `count` instances get.
+    fn taken_again(count: usize, used: usize) -> Result<usize, String> {
+        let take = || {
+            (0..count)
+                .map(|_| Reserved::new())
+                .collect::<Result<Vec<_>, _>>()
+        };
+        let mut first = take()?;
+        for memory in &mut first {
+            memory.used = [used, 0];
+        }
+        drop(first);
+        let mut next = take()?;
+        let again = next.iter().filter(|memory| memory.size() > 0).count();
+        for memory in &mut next {
+            // Nothing is left to the next count.
+            memory.used = [KEPT + 1, 0];
+        }
+        Ok(again)
+    }
+
+    #[test]
+    fn a_memory_is_reserved_once_for_all_the_instances_that_follow() -> Result<(), String> {
+        assert_eq!(taken_again(1, STEP)?, 1);
+        assert_eq!(taken_again(8, 16 << 20)?, 8);
+        // What waits has a bound, for one and for all.
+        assert_eq!(taken_again(8, KEPT)?, ALL_KEPT / KEPT);
+        assert_eq!(taken_again(1, KEPT + 1)?, 0);
+        Ok(())
+    }
 }

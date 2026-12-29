@@ -14,7 +14,7 @@ pub mod store;
 pub use loose::{LockFile, LooseStore};
 pub use store::{
     CacheStore, EntryKind, MAX_ENTRY, MemoryStore, Recent, RecentRun, decode_entry, encode_entry,
-    entry_toolchain,
+    entry_toolchain, is_whole,
 };
 
 /// The entry layout version (`docs/compiler/data-structures.md` §3.20): part of every
