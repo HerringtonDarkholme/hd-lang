@@ -90,9 +90,6 @@ pub struct Linking:
     pub threads: bool
     ## Whether a kept loan can cross a return.
     pub returned: bool
-    ## The types whose objects a loan may hold, true where one may be
-    ## exclusive.
-    pub lent: Map[u32, bool]
     ## The types whose existing objects the program writes, where that is known.
     pub written: Set[u32]?
     pub ready_slots: Set[u32]
@@ -418,12 +415,6 @@ impl ProgramFile:
         all_slots := self.flag()
         threads := self.flag()
         returned := self.flag()
-        let mut lent: Map[u32, bool] = {}
-        for _ in 0..self.s.r.count():
-            t := self.ty()?
-            exclusive := self.flag()
-            lent[t] = exclusive
-            lent[pool.erase_fn_deps(t)] = exclusive
         let mut written: Set[u32]? = .None
         if self.flag():
             let mut all: Set[u32] = Set::new()
@@ -436,7 +427,6 @@ impl ProgramFile:
             all_slots,
             threads,
             returned,
-            lent,
             written,
             ready_slots: self.methods()?,
             awaited: self.methods()?,
@@ -763,7 +753,6 @@ tests:
 
         link := file.linking().unwrap()
         text_there := into.reference(u32(STRING), true, true)
-        assert_equal(link.lent.get(&text_there).copied(), .Some(true))
         assert_equal(link.hooks, [(text_there, key(1), 1)])
         assert(link.cyclic.contains(&1) && link.ready.contains(&0) && link.borrowing.contains(&2))
         assert(link.inits.contains(&key(0)) && link.written.is_none())

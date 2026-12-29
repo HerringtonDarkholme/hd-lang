@@ -55,7 +55,6 @@ pub let PROMOTE_ARGS: u32 = 32
 pub let MUL_DIVIDE: u32 = 64
 pub let OPEN_WORLD: u32 = 128
 pub let WIDE_ARITHMETIC: u32 = 256
-pub let LENDS: u32 = 512
 pub let RETURNED_LOANS: u32 = 1024
 ## Development tools ask for each instruction's place in the source and for
 ## the names of counts and locals.
@@ -174,6 +173,10 @@ pub struct Inst:
     ## The pointer loans elision keeps: the instruction that takes one, and
     ## the step it lies at.
     pub kept: List[(u32, u32)]
+    ## The types that its accesses and its loans reach and whose objects a loan
+    ## may hold, each with whether one may be exclusive, and whether it is a
+    ## trait value's.
+    pub lent: List[(u32, bool, bool)]
     ## The constant bindings in memory that an initializer starts, with
     ## each one's bits; and those of several values.
     pub consts: List[(Hash128, u32, u64)]
@@ -209,10 +212,6 @@ pub struct Link:
     pub constants: Map[Hash128, u64] = {}
     ## Those of them that hold a loan state (`ref.excl.alias.global`).
     pub objects: Set[Hash128] = Set::new()
-    ## The types whose objects a pointer loan may hold, and whether one may
-    ## be exclusive; and the same of the trait values a call lends.
-    pub lent: Map[u32, bool]
-    pub dyn_lent: Map[u32, bool]
     ## What the program's signatures say; `.None` in a link that a test makes.
     pub signed: Signed?
     # The content hash of each key a context holds, and the keys of each row in
@@ -259,6 +258,7 @@ impl Inst:
             transfers: [],
             calls: {},
             kept: [],
+            lent: [],
             consts: [],
             aggregates: [],
         }
@@ -278,8 +278,6 @@ impl Link:
             sites: no_sites(),
             callees: [],
             addressed: {},
-            lent: {},
-            dyn_lent: {},
             signed: .None,
             canons: canons(),
             rows: {},
@@ -589,6 +587,7 @@ impl Reached:
             transfers: [],
             calls,
             kept: of.kept,
+            lent: of.reached,
             consts: [],
             aggregates: [],
         }
@@ -842,14 +841,10 @@ pub fn read_link(asker: *mut dyn Asker, bytes: List[u8]) -> Link?:
         options = options | CHECKED
     if facts.threads:
         options = options | THREADS
-    if !facts.lent.is_empty():
-        options = options | LENDS
     if facts.returned:
         options = options | RETURNED_LOANS
     let mut asks = asking
     asks.written = replace(&mut facts.written, .None)
-    # A shim's code checks no loan.
-    lent := if parts.is_empty(): {} else: replace(&mut facts.lent, {})
     linking := box(facts)
     let mut held: List[Instance] = List::with_capacity(parts.len())
     for p in &parts:
@@ -881,15 +876,11 @@ pub fn read_link(asker: *mut dyn Asker, bytes: List[u8]) -> Link?:
     env.declare(&names)
     let mut callees = reached.callees(&mut program)?
 
-    let mut dyn_lent: Map[u32, bool] = {}
     let mut insts: List[Inst] = List::with_capacity(held.len())
     let mut adapts: Map[usize, Adapts] = {}
     let mut reads: List[List[u32]] = List::with_capacity(held.len())
     let k: usize = 0
     for of in held:
-        for (ty, exclusive, dynamic) in &of.reached:
-            if dynamic && !dyn_lent.contains_key(&ty):
-                dyn_lent[ty] = exclusive
         reads.push(reached.named(&of))
         p := replace(&mut parts[k], nothing())
         borrows := linking.borrowing.contains(&p.row)
@@ -935,8 +926,6 @@ pub fn read_link(asker: *mut dyn Asker, bytes: List[u8]) -> Link?:
             addressed: replace(&mut starting.addressed, {}),
             constants: replace(&mut starting.constants, {}),
             objects,
-            lent,
-            dyn_lent,
             signed: .Some(signed),
             canons: canons(),
             rows: {},

@@ -336,8 +336,10 @@ impl Keys:
 
 tests:
     use std.testing.{assert, assert_equal}
+    use pkg.emit.entry.{Entry, Tests}
     use pkg.emit.rt.probe.key
     use pkg.link.probe.chain
+    use pkg.mono.whole.Whole
     use pkg.types.pool.new_pool
 
     fn hash(n: u64) -> Hash128:
@@ -355,9 +357,12 @@ tests:
         bodies: List[Hash128?],
         widening: usize? = .None,
         wide: bool = false,
+        decided: fn(*mut Paths) -> Whole = fn(_p): Whole {},
+        entry: Entry = .Fixture([key(0)]),
     ) -> Keys:
         let (pool, paths) = (box(new_pool()), box(Paths::new()))
-        file := box(chain(n, pool, paths, widening))
+        found := decided(paths)
+        file := box(chain(n, pool, paths, widening, found, entry))
         let mut decls: Map[Hash128, Hash128] = {}
         let mut names = paths
         let mut fresh: u64 = 1000
@@ -407,6 +412,61 @@ tests:
         assert_equal(changed(&before, &[for row in 0u32..6 => of.unit(row)]), [1, 3])
         let mut other = of_chain(6, &[], 2, [.Some(hash(1)), .Some(hash(2))])
         assert_equal(changed(&before, &[for row in 0u32..6 => other.unit(row)]).len(), 6)
+
+    # The keys of a program for which the link decided what `decided` says.
+    fn under(decided: fn(*mut Paths) -> Whole) -> List[Hash128?]:
+        let bodies: List[Hash128?] = [.Some(hash(1)), .Some(hash(2))]
+        let mut of = of_chain(6, &[], 1, bodies, decided=decided)
+        [for row in 0u32..6 => of.unit(row)]
+
+    it("what the link decides for an instance changes its key and its callers'"):
+        before := plain(&[])
+        for k in [0u32, 3]:
+            of := [for at in [k.wrapping_sub(1), k] if at < 6 => usize(at)]
+            assert_equal(changed(&before, &under(fn(_p): Whole { ready: [k] })), of.clone())
+            assert_equal(changed(&before, &under(fn(_p): Whole { cyclic: [k] })), of)
+        both := under(fn(_p): Whole { ready: [3], cyclic: [3] })
+        assert_equal(changed(&under(fn(_p): Whole { ready: [3] }), &both), [2, 3])
+
+    it("how the program drives a trait's methods changes what calls through it alone"):
+        # Function 2 calls through `T`, and what 4 calls through is not known.
+        drives := fn(driven: List[string], blocking: List[string], ready: List[string]):
+            under(fn(p: *mut Paths):
+                let mut names = p
+                let mut method = fn(name: string) -> u32:
+                    trait_ := names.item("app", "main", name)
+                    names.intern(trait_, names.kind(trait_), "run")
+                Whole {
+                    through: { 2: [names.item("app", "main", "T")], 4: [NONE] },
+                    driven: [for name in &driven => method(*name)],
+                    blocking: [for name in &blocking => method(*name)],
+                    ready_slots: [for name in &ready => method(*name)],
+                }
+            )
+        before := drives([], [], [])
+        assert_equal(changed(&before, &drives(["U"], ["U"], ["U"])), [4])
+        for one in [drives(["T"], [], []), drives([], ["T"], []), drives([], [], ["T"])]:
+            assert_equal(changed(&before, &one), [2, 4])
+        assert(drives(["T"], [], [])[2] != drives([], ["T"], [])[2])
+
+    it("another list of tests changes the keys of the inits alone"):
+        tests_of := fn(units: List[List[Hash128]]) -> List[Hash128?]:
+            entry := Entry.Tests(
+                box(
+                    Tests {
+                        cases: [],
+                        step: .None,
+                        units,
+                        graph: [],
+                        unit_offsets: 0,
+                        runtime_inits: [],
+                    },
+                ),
+            )
+            let bodies: List[Hash128?] = [.Some(hash(1)), .Some(hash(2))]
+            let mut of = of_chain(6, &[], 1, bodies, entry=entry)
+            [for row in 0u32..6 => of.unit(row)]
+        assert_equal(changed(&tests_of([[key(0)]]), &tests_of([[key(0)], [key(4), key(5)]])), [0])
 
     it("another engine changes the key of what multiplies by wide arithmetic alone"):
         let bodies: List[Hash128?] = [.Some(hash(1)), .Some(hash(2))]

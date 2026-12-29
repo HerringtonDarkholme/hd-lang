@@ -794,7 +794,7 @@ impl Em:
         indirect.open(self, &arrivals)?
         if suspending:
             susp.keep_arrivals(self, &arrivals)?
-        loan.open(self, inst.kept)?
+        loan.open(self, inst.kept, inst.lent)?
         self.captured = {}
         self.spill = .None
         self.pinned = false
