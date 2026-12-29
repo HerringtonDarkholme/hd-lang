@@ -263,9 +263,9 @@ it("prints the same for a cold check at one job and at eight", timeout=5minutes)
     assert(runs[0]._0 != 0, runs[0]._2)
     assert_equal(&runs[1], &runs[0])
 
-# The counter `hashes` of a build of the scale check's `list-type-nest`, `n`
+# The counter `name` of a build of the scale check's `list-type-nest`, `n`
 # levels deep, over the cache that a build of another program left.
-fn nested_hashes!(n: usize) -> u64 $ Env + FsRead + FsWrite + Process + TestRunner:
+fn nested!(n: usize, name: string) -> u64 $ Env + FsRead + FsWrite + Process + TestRunner:
     root := shop!("nest-$n").root
     shop := Place { root, cache: root.join("cache") }
     shop.std_objects!()
@@ -276,13 +276,20 @@ fn nested_hashes!(n: usize) -> u64 $ Env + FsRead + FsWrite + Process + TestRunn
         .replace("{{rep [}}", "[".repeat(n))
         .replace("{{rep ]}}", "]".repeat(n))
     shop.write!([("src/main.hd", source)])
-    counter(report!(&shop, ["build"]), "hashes")
+    counter(report!(&shop, ["build"]), name)
 
 # #3359. Beyond the owned-entry depth, the reach and link fingerprints must
 # still stop at the types in the instance key. Measure the actual compiler with
 # the fixed program cost subtracted, as in metrics scale.
 it("does linear work on the fingerprints of nested types", timeout=5minutes):
-    fixed := nested_hashes!(0)
-    small := nested_hashes!(16) - fixed
-    large := nested_hashes!(64) - fixed
+    fixed := nested!(0, "hashes")
+    small := nested!(16, "hashes") - fixed
+    large := nested!(64, "hashes") - fixed
     assert(large * 2 <= small * 9, "16 levels: $small, 64 levels: $large")
+
+# No walk enters a body whose types nest past the depth limit of 32. The nest
+# has eleven a level, which one thread makes in the jobs of their round.
+it("makes the bodies past the depth limit together", timeout=5minutes):
+    within := nested!(32, "stage_opt_jobs")
+    past := nested!(64, "stage_opt_jobs")
+    assert(past <= within + 8, "32 levels: $within, 64 levels: $past")
