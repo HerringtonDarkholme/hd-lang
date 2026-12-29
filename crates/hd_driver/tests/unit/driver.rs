@@ -242,50 +242,9 @@ mod rta_devirt_cache_tests {
         let goal = Goal::Program {
             entry: "main".into(),
         };
-        let lib = "\
-pub trait Op:
-    fn apply(&self, x: i64) -> i64
-
-pub fn run(op: &dyn Op, x: i64) -> i64:
-    op.apply(x)
-";
-        let one_impl = "\
-use pkg.ops.{Op, run}
-
-struct Add:
-    n: i64
-
-impl Op for Add:
-    fn apply(&self, x: i64) -> i64:
-        x + self.n
-
-pub fn main() -> void $ Console:
-    a := Add { n: 10 }
-    println(\"${run(&a, 5)}\")
-";
-        let two_impls = "\
-use pkg.ops.{Op, run}
-
-struct Add:
-    n: i64
-
-struct Mul:
-    n: i64
-
-impl Op for Add:
-    fn apply(&self, x: i64) -> i64:
-        x + self.n
-
-impl Op for Mul:
-    fn apply(&self, x: i64) -> i64:
-        x * self.n
-
-pub fn main() -> void $ Console:
-    a := Add { n: 10 }
-    m := Mul { n: 3 }
-    println(\"${run(&a, 5)}\")
-    println(\"${run(&m, 7)}\")
-";
+        let lib = include_str!("programs/one-impl-then-two/ops.hd");
+        let one_impl = include_str!("programs/one-impl-then-two/one.hd");
+        let two_impls = include_str!("programs/one-impl-then-two/two.hd");
         let mut files = MemorySources::default();
         files.insert("src/ops.hd", lib);
         files.insert("src/main.hd", one_impl);

@@ -1,0 +1,5 @@
+pub trait Op:
+    fn apply(&self, x: i64) -> i64
+
+pub fn run(op: &dyn Op, x: i64) -> i64:
+    op.apply(x)
