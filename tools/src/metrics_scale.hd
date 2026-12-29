@@ -246,7 +246,6 @@ fn known_issue(label: string) -> Known?:
         "aliases-that-do-not-copy check" => ["stage_copied_bytes"]
         # A value of `2 ** n` parts takes a few allocations more for each
         # doubling, 12,716 of them for 65,536 numbers.
-        "doubled-value build --release" => ["allocs"]
         "list-of-a-doubled-byte build --release" => ["allocs"]
         _ => return .None
     .Some(Known { issue: "#3384", counters })

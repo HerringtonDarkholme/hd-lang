@@ -445,8 +445,10 @@ it("optimizes to the same module on any number of threads", timeout=5minutes):
         + each(40, fn(k): "    println(link$k(&items))\n")
     )
     let (one, work) = optimized!(&optimizing!("opt-one"), main)
-    assert(counter(work, "stage_calls") > 40, work)
-    let (eight, _) = optimized!(&optimizing!("opt-eight"), main, "8")
+    let (eight, shared) = optimized!(&optimizing!("opt-eight"), main, "8")
+    # One thread takes the bodies in a few jobs, and eight in many.
+    let (few, many) = (counter(work, "stage_opt_jobs"), counter(shared, "stage_opt_jobs"))
+    assert(few > 0 && many >= few + 20, "$few and $many jobs")
     assert(one == eight, "the module depends on the threads")
 
 # The stage calls of a release build of a chain of `depth` calls.
