@@ -27,7 +27,7 @@ use pkg.host_abi.c.Table as CTable
 use pkg.host_abi.schema.{Contract, Identity}
 use pkg.layout.answers.{Answered, answered}
 use pkg.layout.cycles.{cycles as cycles_of, Cycles as Graph, RECURSIVE, VALUE}
-use pkg.mono.dyn_graph.trait_family
+use pkg.mono.dyn_graph.{has_open_arg, trait_family, trait_family_alone}
 use pkg.mono.env.ProgramEnv
 use pkg.mono.keys.{Canons, canons}
 use pkg.mono.naming.shown_type
@@ -118,6 +118,12 @@ pub struct Cx:
     ## two disagree.
     pub single_slot: Map[(Hash128, u32), u32] = {}
     pub single_syms: List[Sym] = []
+    ## Maps each closed-arg family key back to its trait-alone broad key.
+    pub closed_parent: Map[Hash128, Hash128] = {}
+    ## Trait-alone broad keys that saw at least one table with open arguments.
+    pub open_arg_traits: Set[Hash128] = Set::new()
+    ## Trait-alone broad keys that saw at least one table with closed arguments.
+    pub closed_traits: Set[Hash128] = Set::new()
     ## Per vtable index in `made.tables`, the trait families that produced it.
     pub table_families: List[List[Hash128]] = []
     ## The steps the coercions' walk of their tables took.
@@ -345,9 +351,28 @@ impl Cx:
     pub fn family(&mut self, trait_: u32, trait_args: u32) -> Hash128:
         trait_family(&*self.pool, &*self.build.paths, &mut self.canons, trait_, trait_args)
 
-    ## Records every slot and drive word of vtable `k` under `family` for
-    ## closed-world single-target devirtualization.
-    pub fn record_table_slots(&mut self, k: u64, family: Hash128, table: &Table) -> void:
+    ## Records every slot and drive word of vtable `k` under `trait_` alone and
+    ## (when `trait_args` is non-empty and closed) under its closed family key.
+    pub fn record_table_slots(
+        &mut self,
+        k: u64,
+        trait_: u32,
+        trait_args: u32,
+        table: &Table,
+    ) -> void:
+        broad := trait_family_alone(&*self.build.paths, trait_)
+        self.record_under_family(k, broad, table)
+        if self.pool.list_len(trait_args) == 0:
+            return
+        if has_open_arg(&*self.pool, trait_args):
+            _ := self.open_arg_traits.insert(broad)
+            return
+        closed := self.family(trait_, trait_args)
+        self.closed_parent[closed] = broad
+        _ := self.closed_traits.insert(broad)
+        self.record_under_family(k, closed, table)
+
+    fn record_under_family(&mut self, k: u64, family: Hash128, table: &Table) -> void:
         idx := usize(k)
         while self.table_families.len() <= idx:
             self.table_families.push([])

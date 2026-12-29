@@ -24,6 +24,13 @@ struct Frame:
     supers: List[u32]
     parents: List[u32]
 
+# The `Self` type for trait substitution on payload `from`: a reference payload
+# implements non-sealed traits through its referent, as `vtable_node` does.
+fn table_self(cx: &Cx, trait_: u32, from: u32) -> u32:
+    match cx.pool.get(from):
+        .Ref(to, _, _) if !cx.env.sealed().supplies(trait_) => to
+        _ => from
+
 ## The table of `trait_` at `args` for the concrete type `from`, which a
 ## coercion of instance `parent` builds.
 pub fn vtable(cx: &mut Cx, trait_: u32, args: u32, from: u32, parent: u32) -> Outcome[u32]:
@@ -32,7 +39,7 @@ pub fn vtable(cx: &mut Cx, trait_: u32, args: u32, from: u32, parent: u32) -> Ou
         return .Ok(0)
     let mut stack: List[Frame] = []
     if !cx.tables.contains_key(&(from, trait_, args)):
-        supers := direct_supers(cx.pool, cx.env, trait_, args, from)
+        supers := direct_supers(cx.pool, cx.env, trait_, args, table_self(cx, trait_, from))
         stack.push(Frame { trait_, args, supers, parents: [] })
     while true:
         let .Some(top) = stack.pop() else:
@@ -48,7 +55,13 @@ pub fn vtable(cx: &mut Cx, trait_: u32, args: u32, from: u32, parent: u32) -> Ou
                         stack.push(top)
                     .None =>
                         # ruled out: a cycle, by `trait.super.acyclic`.
-                        supers := direct_supers(cx.pool, cx.env, def, targs, from)
+                        supers := direct_supers(
+                            cx.pool,
+                            cx.env,
+                            def,
+                            targs,
+                            table_self(cx, def, from),
+                        )
                         stack.push(top)
                         stack.push(Frame { trait_: def, args: targs, supers, parents: [] })
                 continue

@@ -9,7 +9,7 @@
 ## above it, and a lookup a call.
 use pkg.emit.layout.Cx
 use pkg.hash.xxh3.Hash128
-use pkg.mono.dyn_graph.{DynPaths, dyn_paths, trait_family}
+use pkg.mono.dyn_graph.{DynPaths, dyn_paths, trait_family, trait_family_alone}
 use pkg.mono.env.ProgramEnv
 use pkg.mono.file.Linking
 use pkg.mono.keys.{Canons, canons}
@@ -163,8 +163,9 @@ impl Signed:
     pub fn walk(&mut self, from: u32, trait_: u32, args: u32) -> List[u32]?:
         self.walks(from).path(trait_, args)
 
-    ## Like [`walk`], and also returns the trait arguments of the target table.
-    pub fn walk_args(&mut self, from: u32, trait_: u32, args: u32) -> (List[u32], u32)?:
+    ## Like [`walk`], and also returns the trait arguments of the target table
+    ## and whether the call must use the broad trait-alone RTA family.
+    pub fn walk_args(&mut self, from: u32, trait_: u32, args: u32) -> (List[u32], u32, bool)?:
         pool := self.build.pool
         self.walks(from).path_with_args(&*pool, trait_, args)
 
@@ -196,13 +197,7 @@ impl Signed:
 
     ## Canonical RTA trait-family key for `Inspectable`.
     pub fn inspectable_family(&mut self) -> Hash128:
-        trait_family(
-            &*self.build.pool,
-            &*self.build.paths,
-            &mut self.canons,
-            self.env.sealed().inspectable,
-            EMPTY_LIST,
-        )
+        trait_family_alone(&*self.build.paths, self.env.sealed().inspectable)
 
     ## What call or await `i` of `b` reaches; `.None` when it goes through no
     ## trait value, as a function value's.
@@ -234,8 +229,11 @@ impl Signed:
             .None
         n := env.trait_arity(trait_)
         of := pool.list(&given.slice(0, if n < given.len(): n else: given.len()))
-        let (steps, actual_args) = self.walk_args(value, trait_, of)?
-        family := trait_family(&*pool, &*self.build.paths, &mut self.canons, trait_, actual_args)
+        let (steps, actual_args, broad) = self.walk_args(value, trait_, of)?
+        family := if broad:
+            trait_family_alone(&*self.build.paths, trait_)
+        else:
+            trait_family(&*pool, &*self.build.paths, &mut self.canons, trait_, actual_args)
         .Some(
             DynCall {
                 family,

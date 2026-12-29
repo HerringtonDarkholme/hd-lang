@@ -1912,9 +1912,13 @@ pub fn unavailable(ck: &mut Ck, sym: u32, sig: &FnSig, n: usize) -> bool:
 # `sym`, with its arguments and the method.
 fn members(ck: &mut Ck, t: u32, sym: u32) -> Result[List[(u32, u32, u32)], Declined]:
     let mut found: List[(u32, u32, u32)] = []
-    supers := ck.m.keys.supers_of(&mut *ck.m.u, t)
-    for k in 0..=supers.len():
-        of := if k == 0: t else: supers[k - 1]
+    let mut seen: Set[u32] = Set::new()
+    let mut stack = [t]
+    while true:
+        let .Some(of) = stack.pop() else:
+            break
+        if !seen.insert(of):
+            continue
         let .Some((def, args)) = ck.names.pool.trait_value(of) else:
             continue
         let .Some(item) = ck.m.u.item(def) else:
@@ -1926,6 +1930,9 @@ fn members(ck: &mut Ck, t: u32, sym: u32) -> Result[List[(u32, u32, u32)], Decli
         for (name, method) in &data.methods:
             if name == sym:
                 found.push((def, args, method))
+        known := ck.names.pool.list_items(args)
+        for s in data.supers.iter().rev():
+            stack.push(ck.names.pool.subst_trait_params(*s, def, .Some(of), &known))
     .Ok(found)
 
 ## What the receiver of the method `sym` of the trait value `t` is, as

@@ -190,8 +190,7 @@ fn handle_table(cx: &mut Cx, def: u32, package: bool, k: u64) -> Made[void]:
         .Some(identity) => methods.record(cx, identity, [], true)
         .None => pass
     t := built(cx, target, slots, parents)?
-    family := cx.family(target, target_args)
-    cx.record_table_slots(k, family, &t)
+    cx.record_table_slots(k, target, target_args, &t)
     cx.fill(k, t)
     .Ok(())
 

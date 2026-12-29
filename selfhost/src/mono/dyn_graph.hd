@@ -133,16 +133,27 @@ impl DynPaths:
         .Some(self.path_from(index))
 
     ## Like [`path`], and also returns the trait arguments of the target
-    ## table reached at runtime.
-    pub fn path_with_args(&mut self, pool: &Pool, def: u32, args: u32) -> (List[u32], u32)?:
+    ## table reached at runtime and whether the call must use the broad
+    ## trait-alone RTA family (when `fallback` matched, or any argument is
+    ## open or holds a trait value substituted for `Self` along the walk).
+    pub fn path_with_args(&mut self, pool: &Pool, def: u32, args: u32) -> (List[u32], u32, bool)?:
         let index = NONE
+        let exact_hit = false
         match self.exact.get(&(def, args)):
-            .Some(supplier) => index = supplier.index
+            .Some(supplier) =>
+                index = supplier.index
+                exact_hit = true
             .None => index = self.fallback.get(&def).copied()?
         actual := match pool.get(self.at[usize(index)]):
             .TraitValue(_, targs, _) => targs
             _ => EMPTY_LIST
-        .Some((self.path_from(index), actual))
+        broad := (
+            !exact_hit
+            || pool.list_len(actual) == 0
+            || arg_is_broad(pool, actual, .Some(&self.whole))
+            || has_open_arg(pool, args)
+        )
+        .Some((self.path_from(index), actual, broad))
 
     fn path_from(&mut self, index: u32) -> List[u32]:
         let mut path: List[u32] = []
@@ -157,10 +168,11 @@ impl DynPaths:
         path.reverse()
         path
 
-# Whether any reachable type node in `list` can vary across row-polymorphic or
-# open instantiations, in which case RTA falls back to keying by trait alone.
+# Whether any reachable type node in `list` is open/row-varying or (when
+# `self_values` is given) a trait value substituted for `Self` along a
+# supertrait walk.
 # Cost: each distinct type node in `list` once, on an explicit stack.
-fn has_open_arg(pool: &Pool, list: u32) -> bool:
+fn arg_is_broad(pool: &Pool, list: u32, self_values: (&Map[u32, u32])?) -> bool:
     let mut stack = pool.list_items(list)
     let mut seen: Set[u32] = Set::new()
     let mut kids: List[u32] = []
@@ -169,6 +181,9 @@ fn has_open_arg(pool: &Pool, list: u32) -> bool:
             return false
         if !seen.insert(t):
             continue
+        match self_values:
+            .Some(values) if values.contains_key(&t) => return true
+            _ => pass
         match pool.get(t):
             .Row(_) => return true
             .Canon(_) => return true
@@ -185,6 +200,18 @@ fn has_open_arg(pool: &Pool, list: u32) -> bool:
             stack.push(*k)
     false
 
+## Whether any reachable type node in `list` can vary across row-polymorphic or
+## open instantiations, in which case RTA falls back to keying by trait alone.
+pub fn has_open_arg(pool: &Pool, list: u32) -> bool:
+    arg_is_broad(pool, list, .None)
+
+## Broad vtable-family digest for `trait_` alone (ignoring trait arguments).
+pub fn trait_family_alone(paths: &Paths, trait_: u32) -> Hash128:
+    let mut h = stable("dyn-trait-family-v1")
+    h.hash(paths.hash(trait_))
+    h.u8(0)
+    h.finish()
+
 ## Canonical vtable-family digest for trait `trait_` at trait arguments `args`
 ## (without `Self`). Closed non-row arguments (e.g. `Iterator[i64]` vs
 ## `Iterator[string]`) partition families cleanly; row-carrying or open
@@ -196,13 +223,12 @@ pub fn trait_family(
     trait_: u32,
     args: u32,
 ) -> Hash128:
+    if pool.list_len(args) == 0 || has_open_arg(pool, args):
+        return trait_family_alone(paths, trait_)
     let mut h = stable("dyn-trait-family-v1")
     h.hash(paths.hash(trait_))
-    if pool.list_len(args) == 0 || has_open_arg(pool, args):
-        h.u8(0)
-    else:
-        h.u8(1)
-        h.hash(canons.of_list(pool, paths, args))
+    h.u8(1)
+    h.hash(canons.of_list(pool, paths, args))
     h.finish()
 
 tests:

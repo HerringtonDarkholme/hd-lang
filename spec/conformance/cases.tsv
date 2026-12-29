@@ -9028,3 +9028,5 @@ lang/references/pointer-loans/same-root/pointer-loan-same-root-dependent-call.hd
 lang/references/pointer-loans/same-root/pointer-loan-same-root-dependent-method.hd	type	reject	lang/13-values-and-references.md#r-ref.dep.call.pointer
 lang/references/pointer-loans/same-root/pointer-loan-same-root-observer-notify.hd	type	reject	lang/13-values-and-references.md#r-ref.excl.place
 lang/references/pointer-loans/same-root/pointer-loan-same-root-dependent-outlives-root.hd	type	reject	lang/13-values-and-references.md#r-ref.dep.call.pointer
+lang/traits/dynamic-trait-values/supertrait-at-self-single-impl.hd	runtime	accept	lang/09-traits.md#r-trait.dyn.value-methods
+lang/traits/dynamic-trait-values/supertrait-at-self-two-impls.hd	runtime	accept	lang/09-traits.md#r-trait.dyn.value-methods

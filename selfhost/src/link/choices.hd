@@ -285,6 +285,7 @@ pub fn settle_dyn(
         for at in 0..devirt.len():
             index[(devirt[at]._0, devirt[at]._1)] = at
     let mut ways: Map[u32, List[Ins]] = {}
+    let mut indirect_reads: Set[(Hash128, u32)] = Set::new()
     n := l.m.names.len()
     for id in 0..n:
         let .Helper(.Shaped(of)) = l.m.names[id].clone() else:
@@ -301,6 +302,7 @@ pub fn settle_dyn(
                     ]
                     continue
                 .None => pass
+        _ := indirect_reads.insert((family, slot))
         let mut code: List[Ins] = []
         for off in steps:
             code.push(.Op(mem(op.I32_LOAD, u64(*off), 2, HEAP)))
@@ -321,11 +323,19 @@ pub fn settle_dyn(
             if families.is_empty():
                 continue
             for s in 0..l.m.vtables[k].slots.len():
-                if families.all(fn(fam): index.contains_key(&(*fam, u32(s)))):
+                w := u32(s)
+                if (
+                    families.any(fn(fam): index.contains_key(&(*fam, w)))
+                    && families.all(fn(fam): !indirect_reads.contains(&(*fam, w)))
+                ):
                     l.m.vtables[k].slots[s] = NONE
             drive_base := u32(l.m.vtables[k].slots.len() + l.m.vtables[k].parents.len())
             for d in 0..l.m.vtables[k].drives.len():
-                if families.all(fn(fam): index.contains_key(&(*fam, drive_base + u32(d)))):
+                w := drive_base + u32(d)
+                if (
+                    families.any(fn(fam): index.contains_key(&(*fam, w)))
+                    && families.all(fn(fam): !indirect_reads.contains(&(*fam, w)))
+                ):
                     l.m.vtables[k].drives[d] = NONE
     if changed || (!open && l.p.optimized && !index.is_empty()):
         l.reach()
@@ -444,3 +454,27 @@ tests:
         settle_dyn(&mut l, &devirt, &[[fam]], true)
         assert_equal(body(&l, 0), "i32 1; i32 2; I32Load 0 2 0; call_indirect 0")
         assert_equal(&l.m.vtables[0].slots, &[1])
+
+    it("a vtable slot stays populated while any indirect DynDispatch can still read it"):
+        let mut l = made(&[(0, 0, ""), (1, 0, "get 0; Drop"), (1, 0, "get 0; Drop")])
+        l.p.optimized = true
+        fam_a := key(101)
+        fam_b := key(102)
+        fam_broad := key(100)
+        d_direct := l.name(&.Helper(with_parts(.DynDispatch(fam_a, 0, [], [I32], []))))
+        d_broad := l.name(&.Helper(with_parts(.DynDispatch(fam_broad, 0, [4], [I32], []))))
+        l.define(
+            0,
+            case(0, 0, "i32 1; i32 2; call $d_direct; i32 3; i32 4; call $d_broad"),
+            TOOLCHAIN,
+        )
+        l.m.vtables = [VTable { slots: [1] }, VTable { slots: [2] }]
+        devirt := [(fam_a, 0u32, Sym.Inst(key(1))), (fam_b, 0u32, Sym.Inst(key(2)))]
+        families := [[fam_broad, fam_a], [fam_broad, fam_b]]
+        settle_dyn(&mut l, &devirt, &families, false)
+        assert_equal(
+            body(&l, 0),
+            "i32 1; i32 2; Drop; call 1; i32 3; i32 4; I32Load 4 2 0; I32Load 0 2 0; call_indirect 0",
+        )
+        assert_equal(&l.m.vtables[0].slots, &[1])
+        assert_equal(&l.m.vtables[1].slots, &[2])

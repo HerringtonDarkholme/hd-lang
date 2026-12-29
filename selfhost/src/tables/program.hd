@@ -145,9 +145,14 @@ fn whole(cx: &mut Cx, asked: &List[(u32, u32)], roots: &List[u32]) -> Made[void]
         let mut entries: List[(Hash128, u32, Sym)] = []
         for ((family, word), idx) in &cx.single_slot:
             if *idx != NONE:
-                sym := &cx.single_syms[usize(*idx)]
-                if !is_dyn_trap(sym):
-                    entries.push((family, word, sym.clone()))
+                blocked := match cx.closed_parent.get(&family):
+                    .Some(broad) => cx.open_arg_traits.contains(broad)
+                    .None =>
+                        cx.open_arg_traits.contains(&family) && cx.closed_traits.contains(&family)
+                if !blocked:
+                    sym := &cx.single_syms[usize(*idx)]
+                    if !is_dyn_trap(sym):
+                        entries.push((family, word, sym.clone()))
         entries.sort_by_key(fn(e): (e._0.hi, e._0.lo, e._1))
         cx.made.devirt = entries
         cx.made.table_families = cx.table_families.clone()
