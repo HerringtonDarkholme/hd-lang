@@ -49,15 +49,9 @@ pub enum Program {
     Opt,
     /// The emitter and the linker, an instance per request of a link.
     Code,
-    /// What reads and lists the packages of Rust tests, which have no program
-    /// `hd` to do it ([`testing`]).
-    Packages,
     /// What finds a build's modules and reads names and documentation, an
     /// instance per process ([`Texts`]).
     Lex,
-    /// The words of a command's report, and its fixes, an instance per
-    /// command.
-    Diag,
     /// The program that does the page's editor's jobs for the tests of
     /// `hd_web` ([`testing`]).
     Edit,
@@ -89,10 +83,9 @@ pub enum Program {
 
 impl Program {
     /// The programs that a command may run: all but those for tests.
-    pub const RUN: [Program; 9] = [
+    pub const RUN: [Program; 8] = [
         Program::Cache,
         Program::Code,
-        Program::Diag,
         Program::Durable,
         Program::Front,
         Program::Hd,
@@ -140,9 +133,7 @@ impl Program {
             Program::Front => "front",
             Program::Opt => "opt",
             Program::Code => "code",
-            Program::Packages => "packages",
             Program::Lex => "lex",
-            Program::Diag => "diag",
             Program::Edit => "edit",
             Program::HostAbi => "host_abi",
             Program::Cache => "cache",

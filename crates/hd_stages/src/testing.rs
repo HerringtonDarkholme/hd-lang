@@ -99,15 +99,6 @@ pub fn embedded() -> &'static Embedded {
     })
 }
 
-/// Starts the package stage.
-///
-/// # Errors
-/// As [`embedded`] panics, and as the stage's start.
-pub fn packages() -> Result<Box<dyn Front>, String> {
-    static STAGE: Runner = Runner(Program::Packages, OnceLock::new());
-    STAGE.tool()
-}
-
 /// The generators of the host bindings, on a Node process of their own.
 ///
 /// # Panics

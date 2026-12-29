@@ -14,7 +14,7 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 #[cfg(not(feature = "wasmtime"))]
-use crate::report::quote;
+use hd_driver::diagnostics::quote;
 
 use hd_stages::node::{HOST, NODE_ENGINE, NodeChild, no_node, spawn};
 
@@ -58,7 +58,7 @@ pub(crate) fn site(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     crate::asked::put_text(&mut out, launcher().as_deref());
     out.u8(cfg!(unix).into());
     out.str(NODE_ENGINE);
-    crate::test_cmd::put_texts(&mut out, hd_stages::node::flags());
+    crate::asked::put_texts(&mut out, hd_stages::node::flags());
     Ok(out.bytes)
 }
 

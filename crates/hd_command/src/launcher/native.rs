@@ -325,7 +325,7 @@ mod tests {
         let release = hd_driver::BuildProfile::Release;
         let settings = (release, crate::Pipeline::of(engine, true));
         let store = crate::disk_store();
-        let (diags, artifact) = crate::built::artifact(&program, settings, None, &store)?;
+        let (diags, artifact) = crate::asked::build::artifact(&program, settings, None, &store)?;
         let wasm = artifact.ok_or_else(|| format!("{diags:?}"))?.wasm;
         let contract = hd_host_abi::schema::from_wasm(&wasm)?.ok_or("no contract")?;
         let image = dir.join("locks.cwasm");

@@ -43,6 +43,7 @@ use pkg.command.basis.{Basis, Place as Where, put_place}
 use pkg.command.engine.{Engine, by_host}
 use pkg.command.limits.Limits
 use pkg.command.material.{Exported, Std, read_exported}
+use pkg.deps.program.Loaded
 use pkg.deps.sources.Sources
 use pkg.command.providers.Consent
 use pkg.diag.record.{Report, read_reports}
@@ -245,26 +246,96 @@ impl Subject:
 pub fn as_written(written: string, listed: string) -> string:
     if Path(written).file_name() == .Some(listed): written else: listed
 
-## Has the compiler take the packages that the `pkg.deps.program.Loaded` with the
-## JSON text `loaded` holds, whose files hold `contents`, as
-## [`pkg.command.contents.Contents`] writes it. Gives each program's number, or
-## why it has none.
+fn put_strings(w: &mut Writer, items: &List[string]) -> void:
+    w.len(items.len())
+    for item in items:
+        w.str(*item)
+
+fn put_requires(w: &mut Writer, items: &List[(string, usize)]) -> void:
+    w.len(items.len())
+    for (key, at) in items:
+        w.str(key)
+        w.u32(u32(at))
+
+## Encodes `loaded` (and optional per-file content hashes right after `files` so
+## the Rust side decodes programs in one pass) on the binary wire.
+pub fn put_loaded(w: &mut Writer, loaded: &Loaded, contents: List[u8]?) -> void:
+    w.len(loaded.files.len())
+    for f in &loaded.files:
+        w.str(f.directory)
+        w.str(f.name)
+        w.str(f.source_directory)
+        put_strings(w, &f.files)
+    match contents:
+        .Some(bytes) =>
+            w.u8(1)
+            w.append(bytes)
+        .None => w.u8(0)
+    w.len(loaded.programs.len())
+    for program in &loaded.programs:
+        match program:
+            .Ok(p) =>
+                w.u8(0)
+                w.u32(u32(p.files))
+                put_strings(w, &p.entries)
+                put_requires(w, &p.requires)
+                put_requires(w, &p.dev_requires)
+                w.len(p.dependencies.len())
+                for d in &p.dependencies:
+                    w.u32(u32(d.files))
+                    w.str(d.identity)
+                    w.u8(if d.fetched: 1 else: 0)
+                    put_requires(w, &d.requires)
+                w.len(p.host_packages.len())
+                for hp in &p.host_packages:
+                    w.str(hp.identity)
+                    put_text(w, hp.versioned_source)
+                    match &hp.declarations:
+                        .None => w.u8(0)
+                        .Some(decl) =>
+                            w.u8(1)
+                            w.u32(decl.line)
+                            match &decl.providers:
+                                .None => w.u8(0)
+                                .Some(list) =>
+                                    w.u8(1)
+                                    w.len(list.len())
+                                    for item in list:
+                                        w.str(item.trait_path)
+                                        put_text(w, item.path)
+                                        put_text(w, item.c)
+                                        put_text(w, item.malformed)
+                                        w.u32(item.line)
+                    w.str(hp.manifest)
+                w.len(p.capabilities.len())
+                for (key, _) in &p.capabilities:
+                    w.str(key)
+                w.len(p.dev_capabilities.len())
+                for (key, _) in &p.dev_capabilities:
+                    w.str(key)
+                put_text(w, p.target)
+            .Err(why) =>
+                w.u8(1)
+                w.str(why)
+
+## Has the compiler take the packages that `loaded` holds, whose files hold
+## `contents`, as [`pkg.command.contents.Contents`] writes it. Gives each
+## program's number, or why it has none.
 pub fn programs!(
     builds: &Builds,
-    loaded: string,
+    loaded: &Loaded,
     contents: List[u8],
 ) -> Result[List[Result[u64, string]], string] $ Launcher:
     let mut w = job("programs")
     put_jobs(&mut w, builds)
-    w.str(loaded)
-    w.append(contents)
+    put_loaded(&mut w, loaded, .Some(contents))
     asked!(w, fn(r): [for _ in 0..r.count() => numbered(r)])
 
 ## What the packages of each program of `loaded`, as [`programs!`] has it, say of
 ## their host traits, or the reports that stop the compiler before it knows.
-pub fn owned!(loaded: string) -> Result[Result[List[Owners], List[Report]], string] $ Launcher:
+pub fn owned!(loaded: &Loaded) -> Result[Result[List[Owners], List[Report]], string] $ Launcher:
     let mut w = job("granted")
-    w.str(loaded)
+    put_loaded(&mut w, loaded, .None)
     asked!(w, fn(r):
         reports := read_reports(r)
         let mut owned: Result[List[Owners], List[Report]] = .Err([])

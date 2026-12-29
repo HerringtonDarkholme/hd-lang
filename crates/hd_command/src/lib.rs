@@ -8,22 +8,17 @@
 //! `dist`. The retired `hd-lang` registry crate contains no binary.
 
 mod asked;
-mod built;
 mod check_cmd;
 mod disk;
-mod doc_job;
 mod engine;
-#[cfg(not(feature = "wasmtime"))]
-mod host_text;
 mod kept;
 mod launcher;
-#[cfg(any(unix, windows))]
-mod lsp_job;
+#[cfg(all(test, feature = "wasmtime"))]
+mod lsp_job_tests;
 mod node;
 #[cfg(test)]
 mod pipeline_tests;
 mod selfhost;
-mod stage_jobs;
 #[cfg(test)]
 mod jobs_tests {
     /// `cli.jobs.default`: the cores less the load, rounded, in 1..=8.
@@ -48,7 +43,6 @@ mod process_job;
 #[cfg(feature = "wasmtime")]
 mod prompt;
 mod repl;
-mod report;
 mod test_cmd;
 mod test_run;
 mod work;
@@ -96,87 +90,65 @@ pub fn main() -> ExitCode {
     status
 }
 
-/// The threads publishing a build's cache entries while its program
-/// runs ([`publish_behind`]).
 static PUBLISHING: std::sync::Mutex<Vec<std::thread::JoinHandle<()>>> =
     std::sync::Mutex::new(Vec::new());
+static LAST: std::sync::Mutex<Vec<kept::Store>> = std::sync::Mutex::new(Vec::new());
 
-/// Publishes `store`'s waiting entries on a thread of their own, so the
-/// program runs while they reach the disk (#2629), as cargo's job queue
-/// writes a unit's fingerprint beside the next job instead of before it.
-/// Diagnostics printed before the build returned, so no entry reaches
-/// the store before them; a killed run loses only entries not yet
-/// published. Where no thread starts, the store publishes here.
+pub(crate) fn lock<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Runs `f` with a driver [`Host`] backed by a fresh wall clock.
+pub(crate) fn with_host<T>(
+    std: &hd_driver::StandardLibrary,
+    sources: &dyn hd_project::SourceSet,
+    store: &dyn hd_cache::CacheStore,
+    executor: Executor,
+    f: impl FnOnce(&Host<'_>) -> T,
+) -> T {
+    let clock = Wall(Instant::now());
+    let host = Host {
+        std,
+        render_tir: &[],
+        sources,
+        store,
+        clock: &clock,
+        executor,
+    };
+    f(&host)
+}
+
+/// Publishes `store` on a background thread so a program can run concurrently (#2629).
 fn publish_behind(store: kept::Store) {
     if let Ok(thread) = std::thread::Builder::new()
         .name("publish".to_owned())
-        // cost: one thread per build that runs a program; it writes the
-        // entries this build made, no more.
         .spawn(move || drop(store))
     {
-        PUBLISHING
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .push(thread);
+        lock(&PUBLISHING).push(thread);
     }
 }
 
-/// The stores of builds whose entries wait for the report to be printed.
-type Waiting = std::sync::Mutex<Vec<kept::Store>>;
-
-/// What [`publish_last`] holds.
-static LAST: Waiting = Waiting::new(Vec::new());
-
-/// Publishes `store`'s waiting entries when the program `hd` has printed the
-/// report of the build that made them: beside the user's program, before the
-/// next build, or at the command's end.
 fn publish_last(store: kept::Store) {
-    let mut last = LAST
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    last.push(store);
+    lock(&LAST).push(store);
 }
 
-/// The store of the command, which its jobs hand on to each other through
-/// [`publish_last`]: each reads what those before it made, before it is
-/// published. A command opens the cache once, unless what it made reached the
-/// disk beside the user's program ([`publish_beside`]).
 fn last_store() -> kept::Store {
-    let last = LAST
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .pop();
+    let last = lock(&LAST).pop();
     last.unwrap_or_else(|| {
-        // What a job before made, this one reads from the disk.
         join_publishing();
         disk_store()
     })
 }
 
-/// Publishes what [`publish_last`] holds while the user's program runs.
 fn publish_beside() {
-    let last = std::mem::take(
-        &mut *LAST
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner),
-    );
+    let last = std::mem::take(&mut *lock(&LAST));
     last.into_iter().for_each(publish_behind);
 }
 
-/// Publishes what [`publish_last`] holds, and waits for every
-/// [`publish_behind`] thread: before the process exits, and before another
-/// build reads the store.
 fn join_publishing() {
-    drop(std::mem::take(
-        &mut *LAST
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner),
-    ));
-    let threads = std::mem::take(
-        &mut *PUBLISHING
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner),
-    );
+    let last = std::mem::take(&mut *lock(&LAST));
+    drop(last);
+    let threads = std::mem::take(&mut *lock(&PUBLISHING));
     for thread in threads {
         if let Err(panic) = thread.join() {
             std::panic::resume_unwind(panic);
@@ -395,15 +367,8 @@ fn warn_cache_write(root: &Path, error: &dyn std::fmt::Display) {
 static EDITING: std::sync::Mutex<Option<std::sync::mpsc::Sender<String>>> =
     std::sync::Mutex::new(None);
 
-/// Prints a warning line on standard error. While the REPL edits a line,
-/// which Tab's completion may build beside, it goes to the line editor
-/// instead ([`route_warnings`]), which prints it above the prompt and draws
-/// the line again, never into the line being edited.
 pub(crate) fn warn(line: String) {
-    let editing = EDITING
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    // A sink whose receiver is gone falls back to standard error.
+    let editing = lock(&EDITING);
     let line = match editing.as_ref() {
         Some(to) => match to.send(line) {
             Ok(()) => return,
@@ -415,14 +380,9 @@ pub(crate) fn warn(line: String) {
     eprintln!("{line}");
 }
 
-/// Sends [`warn`]'s lines to `to` from now on, or with `None` to standard
-/// error again. The REPL routes them to its line editor while it reads a
-/// line.
 #[cfg(any(test, feature = "wasmtime"))]
 pub(crate) fn route_warnings(to: Option<std::sync::mpsc::Sender<String>>) {
-    *EDITING
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = to;
+    *lock(&EDITING) = to;
 }
 
 /// The `--jobs N` the command line gave (`cli.jobs`); 0 when none did.
@@ -551,38 +511,12 @@ pub(crate) fn take_built() -> Vec<Pipeline> {
     BUILT.take()
 }
 
-/// What a build of `goal` reports, and what it gives; none when one of them is
-/// an error.
 fn output_of(
-    program: &disk::Program,
-    goal: &Goal,
-    settings: (BuildProfile, Pipeline),
-    store: &dyn hd_cache::CacheStore,
-) -> (Vec<report::Diag>, Option<Output>) {
-    let out = build_output(program, goal, settings, store);
-    let mut diags = out.reports.clone();
-    diags.extend(out.ungranted.iter().cloned());
-    let failed = diags.iter().any(report::Diag::is_error);
-    (diags, (!failed).then_some(out))
-}
-
-/// The driver's output for `goal` over `program` through `store`,
-/// reporting nothing.
-fn build_output(
     program: &disk::Program,
     goal: &Goal,
     (profile, pipeline): (BuildProfile, Pipeline),
     store: &dyn hd_cache::CacheStore,
-) -> Output {
-    let clock = Wall(Instant::now());
-    let host = Host {
-        std: program.std,
-        render_tir: &[],
-        sources: &program.sources,
-        store,
-        clock: &clock,
-        executor: executor(),
-    };
+) -> (Vec<hd_driver::diagnostics::Diag>, Option<Output>) {
     let packages = hd_driver::Packages {
         build_profile: profile,
         target: pipeline.target,
@@ -590,9 +524,14 @@ fn build_output(
         features: pipeline.features,
         ..program.packages()
     };
-    let out: Output = hd_driver::build_packages(&host, &program.package, &packages, goal);
+    let out = with_host(program.std, &program.sources, store, executor(), |host| {
+        hd_driver::build_packages(host, &program.package, &packages, goal)
+    });
     note_built(&out);
-    out
+    let mut diags = out.reports.clone();
+    diags.extend(out.ungranted.iter().cloned());
+    let failed = diags.iter().any(hd_driver::diagnostics::Diag::is_error);
+    (diags, (!failed).then_some(out))
 }
 
 pub(crate) use hd_stages::node::publish;
@@ -641,10 +580,11 @@ mod stored_artifact_tests {
         pipeline: Pipeline,
         place: Option<hd_driver::CachePlace>,
         store: &CountingStore,
-    ) -> (Vec<report::Diag>, Vec<u8>, usize) {
+    ) -> (Vec<hd_driver::diagnostics::Diag>, Vec<u8>, usize) {
         store.reset();
         let settings = (BuildProfile::Checked, pipeline);
-        let (diags, artifact) = built::artifact(program, settings, place, store).expect("a build");
+        let (diags, artifact) =
+            asked::build::artifact(program, settings, place, store).expect("a build");
         (diags, artifact.expect("built").wasm, store.gets())
     }
 
@@ -660,7 +600,7 @@ mod stored_artifact_tests {
 
     /// The lines that a panic of `wasm` prints, from the module alone.
     fn panic_lines(wasm: &[u8]) -> Vec<String> {
-        (report::frame_lines(wasm, &trap_of(wasm)).lines())
+        (selfhost::frame_lines(wasm, &trap_of(wasm)).lines())
             .map(|line| std_frame_lines::normalize_std_lines(line.trim_start()))
             .collect()
     }

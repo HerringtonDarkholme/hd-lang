@@ -54,6 +54,15 @@ impl Texts {
         self.one(job, b'p', ask)
     }
 
+    /// Runs a self-contained job of `kind` (`f` frames, `n` function names,
+    /// `s` profile names) on the shared `lex` stage.
+    ///
+    /// # Errors
+    /// The stage failed.
+    pub fn run_job(&self, kind: u8, job: &[u8]) -> Result<Vec<u8>, String> {
+        self.one(job, kind, &mut |_| Vec::new())
+    }
+
     /// The answer to the job `text` of the kind `what`.
     fn one(
         &self,

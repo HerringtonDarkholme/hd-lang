@@ -162,16 +162,12 @@ A module costs its text and its own items, and one lookup per name it asks
 about; the unit's derives are indexed once per unit. The modules are linted
 in parallel, as they are checked.
 
-**Reporting** (`report.rs`). What a command says of a program, as text or
-as JSON lines, is worded by an hd program, `selfhost/src/diag`
-(`src/bin/diag_stage.hd`). `report.rs` sends it diagnostic records in the
-bytes of `hd_driver::diagnostics::encode`, prints what comes back, and
-picks the stream. One instance serves a command, and the first thing to
-report starts it, so a run with nothing to report does not pay for it.
-When it cannot run at all, as in a build that needs Node and finds none, the
-messages go to standard error without their places, and then why. rustc and Go link their printers
-into the compiler; here the printer is a program beside it until the
-compiler that calls it is one too.
+**Reporting** (`selfhost/src/command/report.hd`). Commands format diagnostics
+and JSON summaries directly in `hd` (`selfhost/src/diag/render.hd`). After
+`hd` hands off a user program to the engine (`asked/run.rs`), `EndReport`
+writes any final error or JSON summary directly with no stage call; cold-path
+binary-section naming (`frame_lines`, `name_functions`, `name_profile`) runs
+on the shared `lex` stage (`selfhost/src/bin/lex_stage.hd`).
 
 **Where the programs' images are** (`selfhost.rs`). `hd` keeps the image of
 each hd program it runs in `selfhost/` of the cache directory, one file per

@@ -169,7 +169,7 @@ fn shipped(dir: &Path, key: Hash128, path: &Path) -> Option<PathBuf> {
 /// [`Program::RUN`] that this `hd` does not hold as its own machine code, for
 /// a release to hold as `lib/stages/`. A build that is not optimized holds none.
 ///
-/// cost: a copy of the 9 runtime `.wasm` files plus a native compile of each
+/// cost: a copy of the 8 runtime `.wasm` files plus a native compile of each
 /// module not held by `hd_native`, on `cli.jobs` threads, about 5 CPU seconds.
 #[cfg(feature = "wasmtime")]
 pub(crate) fn ship(dir: &Path) -> Result<(), String> {
@@ -190,10 +190,71 @@ fn load_tool(program: Program, unusable: fn(&str)) -> Result<Box<dyn Front>, Str
     crate::engine::stage_runner(&[program], unusable)?.tool(program)
 }
 
-/// Starts the program that words a command's report. Without a Node to run
-/// it on the command goes on.
-pub(crate) fn start_reporter() -> Result<Box<dyn Front>, String> {
-    load_tool(Program::Diag, |_| ())
+/// The sections that name a panic's frames.
+const LINE_TABLE: [&str; 2] = ["hd.lines", "hd.positions"];
+/// The sections that name functions.
+pub(crate) const FUNCTION_NAMES: [&str; 3] = ["name", "hd.names", "hd.positions"];
+
+/// What names the frames of a panic in `wasm`, whose line table is in it or,
+/// in part, in the section `beside` it. cost: those sections, once.
+pub(crate) fn line_table(wasm: &[u8], beside: &[u8]) -> Result<Vec<u8>, String> {
+    let mut sections = hd_run::line_sections(wasm, &LINE_TABLE)?;
+    let beside = [b"\0asm\x01\0\0\0", beside].concat();
+    sections.extend(hd_run::line_sections(&beside, &LINE_TABLE)?);
+    let mut table = hd_base::wire::Writer::default();
+    crate::asked::build::put_sections(&mut table, &sections);
+    Ok(table.bytes)
+}
+
+/// The lines of a program's panic, from the positions in its module; none for
+/// a module without them.
+pub(crate) fn frame_lines(wasm: &[u8], trap: &[hd_run::RawFrame]) -> String {
+    let Ok(table) = line_table(wasm, &[]) else {
+        return String::new();
+    };
+    if trap.is_empty() {
+        return String::new();
+    }
+    let mut job = hd_base::wire::Writer { bytes: table };
+    job.len_of(trap);
+    for (function, offset) in trap {
+        job.u32(*function);
+        job.u32(*offset);
+    }
+    TEXTS
+        .run_job(b'f', &job.bytes)
+        .and_then(|bytes| String::from_utf8(bytes).map_err(|e| e.to_string()))
+        .unwrap_or_default()
+}
+
+/// Names each function of `wasm` in its `name` section
+/// (`selfhost/src/diag/function_names.hd`).
+pub(crate) fn name_functions(
+    wasm: &mut Vec<u8>,
+    naming: &[&str],
+    names: &[(u32, &str)],
+) -> Result<(), String> {
+    let sections = hd_run::sections_of(wasm, &[2, 3], naming)?;
+    let mut job = hd_base::wire::Writer::default();
+    crate::asked::build::put_sections(&mut job, &sections);
+    job.len_of(names);
+    for (index, name) in names {
+        job.u32(*index);
+        job.str(name);
+    }
+    let section = TEXTS.run_job(b'n', &job.bytes)?;
+    hd_run::cut_section(wasm, "name");
+    wasm.extend(section);
+    Ok(())
+}
+
+/// An engine's `profile` of `wasm` with the names of its functions.
+#[cfg(feature = "wasmtime")]
+pub(crate) fn name_profile(wasm: &[u8], profile: &[u8]) -> Result<Vec<u8>, String> {
+    let mut job = hd_base::wire::Writer::default();
+    crate::asked::build::put_sections(&mut job, &hd_run::sections_of(wasm, &[2], &FUNCTION_NAMES)?);
+    job.blob(profile);
+    TEXTS.run_job(b's', &job.bytes)
 }
 
 /// Starts the host bindings' generators (`selfhost/src/host_abi`).
@@ -297,7 +358,11 @@ pub(crate) fn program_glue() -> Result<String, String> {
         mark_used(&path);
         return Ok(glue);
     }
-    let glue = crate::host_text::javascript(&dir.read(Program::Hd)?)?;
+    let wasm = dir.read(Program::Hd)?;
+    let said = hd_host_abi::schema::module_metadata(&wasm)?;
+    let contract = said.contract.unwrap_or_default().encode();
+    let tables = hd_host_abi::c::encode(&said.c_tables);
+    let glue = start_host_abi()?.javascript(&contract, &tables)?;
     let dir = keep(|dir| crate::publish(&dir.join(&name), glue.as_bytes()))?;
     remove_unused(&dir);
     Ok(glue)
@@ -501,7 +566,6 @@ mod tests {
                 "cases",
                 "conformance",
                 "edit",
-                "packages",
                 "page",
                 "syntax",
                 "tir_view",

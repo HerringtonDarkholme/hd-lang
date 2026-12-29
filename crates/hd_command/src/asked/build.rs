@@ -1,30 +1,23 @@
-//! The jobs of `asked.rs` that load packages and compile programs, for
-//! `hd build` and `hd run`. A package and a module stay here, by number, until
-//! the command ends: a module goes to a file or to an engine, and the program
-//! `hd` needs only what it says of itself.
-//!
-//! cost: a module's bytes go to its file, never through the program.
+//! Program/module store and compilation jobs for `hd build` and `hd run`.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use hd_base::Hash128;
 use hd_base::wire::{Reader, Writer};
-use hd_driver::diagnostics::encode;
-use hd_driver::{BuildProfile, Goal, HostTargets, OptLevel, WasmFeatures};
+use hd_cache::CacheStore;
+use hd_driver::diagnostics::{Diag, encode};
+use hd_driver::{BuildProfile, CachePlace, Goal, HostTargets, OptLevel, WasmFeatures};
 use hd_run::artifact::{Maker, Native};
 
-use super::{cache, put_text, text, whole};
-use crate::disk::{Contents, Program};
+use super::{cache_put, flag, maybe_place, number, put_text, text, whole};
+use crate::disk::Program;
 use crate::engine::EngineKind;
-use crate::{Pipeline, built, disk, engine};
+use crate::{Pipeline, disk, engine};
 
-/// A module, or a native image with its metadata.
 pub(crate) struct Module {
-    /// The module, or of an image the sections that say what it is.
     pub(crate) wasm: Vec<u8>,
     pub(crate) native: Option<Native>,
-    /// The key that its native image gets.
     key: Hash128,
 }
 
@@ -46,7 +39,6 @@ impl Module {
     }
 }
 
-/// What this command has loaded and compiled.
 pub(super) struct Kept {
     programs: Vec<Option<Arc<Program>>>,
     modules: Vec<Option<Module>>,
@@ -57,51 +49,129 @@ pub(super) fn kept() -> MutexGuard<'static, Kept> {
         programs: Vec::new(),
         modules: Vec::new(),
     });
-    KEPT.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-pub(super) fn number(r: &mut Reader<'_>) -> usize {
-    usize::try_from(r.u64()).unwrap_or(usize::MAX)
+    crate::lock(&KEPT)
 }
 
 impl Kept {
     pub(super) fn program(&self, at: usize) -> Result<Arc<Program>, String> {
-        let program = self.programs.get(at).cloned().flatten();
-        program.ok_or_else(|| format!("there is no program {at}"))
+        self.programs
+            .get(at)
+            .cloned()
+            .flatten()
+            .ok_or_else(|| format!("there is no program {at}"))
     }
 
-    /// Takes the program `at`, whose number then names nothing.
     pub(super) fn take_program(&mut self, at: usize) -> Result<Program, String> {
-        let program = self.programs.get_mut(at).and_then(Option::take);
-        let program = program.ok_or_else(|| format!("there is no program {at}"))?;
-        Ok(Arc::unwrap_or_clone(program))
+        let p = self
+            .programs
+            .get_mut(at)
+            .and_then(Option::take)
+            .ok_or_else(|| format!("there is no program {at}"))?;
+        Ok(Arc::unwrap_or_clone(p))
     }
 
-    pub(super) fn keep(&mut self, program: Program) -> u64 {
+    fn keep(&mut self, program: Program) -> u64 {
         self.programs.push(Some(Arc::new(program)));
         self.programs.len() as u64 - 1
     }
 
-    pub(super) fn add(&mut self, module: Module) -> u64 {
+    fn add(&mut self, module: Module) -> u64 {
         self.modules.push(Some(module));
         self.modules.len() as u64 - 1
     }
 
-    /// Takes the module `at`, whose number then names nothing.
     pub(super) fn take(&mut self, at: usize) -> Result<Module, String> {
-        let module = self.modules.get_mut(at).and_then(Option::take);
-        module.ok_or_else(|| format!("there is no module {at}"))
+        self.modules
+            .get_mut(at)
+            .and_then(Option::take)
+            .ok_or_else(|| format!("there is no module {at}"))
     }
 }
 
-/// The packages that the program has loaded.
+/// Whether `HD_WAT` asks `hd build` to emit `NAME.wat` beside each module.
+pub(crate) fn writes_text() -> bool {
+    std::env::var_os("HD_WAT").is_some()
+}
+
+pub(crate) struct Artifact {
+    pub(crate) wasm: Vec<u8>,
+    pub(crate) text: Option<String>,
+    pub(crate) c_tables: Option<Vec<u8>>,
+}
+
+/// Builds (or retrieves from `store` at `place`) a standalone program module
+/// with its positions section embedded.
+pub(crate) fn artifact(
+    program: &Program,
+    settings: (BuildProfile, Pipeline),
+    place: Option<CachePlace>,
+    store: &dyn CacheStore,
+) -> Result<(Vec<Diag>, Option<Artifact>), String> {
+    if let Some(wasm) = place.and_then(|p| p.read(store)) {
+        return Ok((
+            Vec::new(),
+            Some(Artifact {
+                wasm,
+                text: None,
+                c_tables: None,
+            }),
+        ));
+    }
+    let goal = Goal::Program {
+        entry: program.entry.clone(),
+    };
+    let (diags, out) = crate::output_of(program, &goal, settings, store);
+    let Some(out) = out else {
+        return Ok((diags, None));
+    };
+    let positions = out.positions(&mut hd_driver::PositionPool::default());
+    let mut wasm = out.wasm.ok_or("no Wasm produced")?;
+    let text = if out.instruction_origins.is_empty() {
+        None
+    } else {
+        let names: Vec<_> = out
+            .instruction_origins
+            .iter()
+            .map(|f| (f.index, f.name.as_str()))
+            .collect();
+        let mut module = wasm.clone();
+        crate::selfhost::name_functions(&mut module, &["name"], &names)
+            .and_then(|()| wasmprinter::print_bytes(module).map_err(|e| e.to_string()))
+            .map_err(|e| format!("HD_WAT: {e}"))
+            .map(Some)?
+    };
+    let native_profile = hd_run::NativeProfiler::from_env().is_some();
+    let section = {
+        let _span = hd_base::trace::span("phase", || "positions section".to_owned());
+        positions.section(&wasm, &|file| program.sources.display(file))?
+    };
+    hd_run::cut_section(&mut wasm, "hd.inlined");
+    if native_profile {
+        wasm.extend(section);
+        crate::selfhost::name_functions(&mut wasm, &crate::selfhost::FUNCTION_NAMES, &[])?;
+        hd_run::cut_section(&mut wasm, "hd.names");
+    } else {
+        hd_run::cut_section(&mut wasm, "hd.names");
+        wasm.extend(section);
+    }
+    if diags.is_empty() {
+        cache_put(place, program, store, &wasm);
+    }
+    Ok((
+        diags,
+        Some(Artifact {
+            wasm,
+            text,
+            c_tables: program.c_tables.then_some(out.c_tables),
+        }),
+    ))
+}
+
 pub(super) fn programs(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     super::set_jobs(r);
-    let loaded = serde_json::from_str(r.str()).map_err(|e| e.to_string())?;
-    let contents = Contents::read(r);
+    let programs = disk::read_programs(r)?;
     whole(r)?;
     let mut out = Writer::default();
-    let programs = disk::programs(loaded, Some(&contents))?;
     out.len_of(&programs);
     for program in programs {
         match program {
@@ -118,23 +188,18 @@ pub(super) fn programs(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     Ok(out.bytes)
 }
 
-/// A file that is a program of its own, or the text of one that no file has.
 pub(super) fn single(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     super::set_jobs(r);
     let target = super::target(r.str())?;
     let (path, bytes, package) = (text(r), r.blob(), r.str());
     whole(r)?;
-    let mut program = match path {
-        Some(path) => disk::load_alone(Path::new(path), bytes, package)?,
-        None => disk::load_text(bytes, package)?,
-    };
+    let mut program = disk::load_single(path.map(Path::new), bytes, package)?;
     program.target = target;
     let mut out = Writer::default();
     out.u64(kept().keep(program));
     Ok(out.bytes)
 }
 
-/// The engine that `put_engine` of `selfhost/src/command/compile.hd` writes.
 pub(crate) fn engine(r: &mut Reader<'_>) -> Result<EngineKind, String> {
     match r.u8() {
         0 => Ok(EngineKind::Node),
@@ -144,22 +209,17 @@ pub(crate) fn engine(r: &mut Reader<'_>) -> Result<EngineKind, String> {
     }
 }
 
-/// The settings of a build, which `put_settings` of
-/// `selfhost/src/command/compile.hd` writes.
 fn settings(r: &mut Reader<'_>) -> Result<(BuildProfile, Pipeline, EngineKind), String> {
-    let profile = if r.u8() == 1 {
+    let profile = if flag(r) {
         BuildProfile::Checked
     } else {
         BuildProfile::Release
     };
-    let optimized = r.u8() == 1;
+    let optimized = flag(r);
     let tuned = engine(r)?;
     let features = match r.u8() {
-        // Those of the engine.
         0 => None,
-        // Those that every engine has.
         1 => Some(HostTargets::fixed(WasmFeatures::default())),
-        // Those of the engine for each kind of package host contract.
         2 => {
             let mut of = || engine(r).map(|e| WasmFeatures::for_target(e.target()));
             Some(HostTargets {
@@ -170,86 +230,83 @@ fn settings(r: &mut Reader<'_>) -> Result<(BuildProfile, Pipeline, EngineKind), 
         }
         _ => return Err("malformed features".to_owned()),
     };
-    let pipeline = Pipeline {
-        features,
-        ..Pipeline::of(tuned, optimized)
-    };
-    Ok((profile, pipeline, tuned))
+    Ok((
+        profile,
+        Pipeline {
+            features,
+            ..Pipeline::of(tuned, optimized)
+        },
+        tuned,
+    ))
 }
 
-/// The module of one program: what its build says, and what it is.
 pub(super) fn module(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
     let r = &mut r;
     let (program, entry) = (number(r), text(r));
     let (profile, pipeline, tuned) = settings(r)?;
-    let settings = (profile, pipeline);
-    let c_tables = r.u8() == 1;
-    // A native image: whether with epoch checks, and one that is there.
-    let native = (r.u8() == 1).then(|| r.u8() == 1);
+    let c_tables = flag(r);
+    let native = flag(r).then(|| flag(r));
     let image = text(r).map(PathBuf::from);
-    let place = cache::maybe(r);
+    let place = maybe_place(r);
     whole(r)?;
-    let program = kept().program(program)?;
-    let mut program = Program::clone(&program);
+    let mut program = Arc::unwrap_or_clone(kept().program(program)?);
     if let Some(entry) = entry {
         program = program.with_entry(entry);
         program.only_program(entry);
     }
     program.c_tables = c_tables;
-    // The key of the image: the module's, and the native compiler's settings.
     let key = match native.zip(place) {
-        Some((epochs, place)) => {
-            let mut key = hd_base::StableHasher::new("native-image");
-            key.hash(place.key());
-            key.hash(engine::native_key(tuned, epochs)?);
-            Some(key.finish())
+        Some((epochs, p)) => {
+            let mut h = hd_base::StableHasher::new("native-image");
+            h.hash(p.key());
+            h.hash(engine::native_key(tuned, epochs)?);
+            Some(h.finish())
         }
         None => None,
     };
-    let there = image
-        .zip(key)
-        .and_then(|(path, key)| Native::open(&path).ok().filter(|image| image.key == key));
     let mut out = Writer::default();
-    if let Some(there) = there {
+    if let Some(there) = image
+        .zip(key)
+        .and_then(|(path, key)| Native::open(&path).ok().filter(|img| img.key == key))
+    {
         out.bytes.extend(encode(&[]));
         out.u8(1);
         describe(&mut out, Module::native(there), None, None);
         return Ok(out.bytes);
     }
     let store = crate::last_store();
-    let (diags, artifact) = built::artifact(&program, settings, place, &store)?;
+    let (diags, built) = artifact(&program, (profile, pipeline), place, &store)?;
     out.bytes.extend(encode(&diags));
-    out.u8(artifact.is_some().into());
-    if let Some(built::Artifact {
+    out.u8(built.is_some().into());
+    if let Some(Artifact {
         wasm,
         text,
         c_tables,
-    }) = artifact
+    }) = built
     {
-        // An image is taken again only when its build reported nothing.
-        let key = key.filter(|_| diags.is_empty());
-        let module = Module {
-            key: key.unwrap_or(Hash128(0)),
-            ..Module::wasm(wasm)
-        };
-        describe(&mut out, module, text.as_deref(), c_tables);
+        let key = key.filter(|_| diags.is_empty()).unwrap_or(Hash128(0));
+        describe(
+            &mut out,
+            Module {
+                key,
+                ..Module::wasm(wasm)
+            },
+            text.as_deref(),
+            c_tables,
+        );
     }
     crate::publish_last(store);
     Ok(out.bytes)
 }
 
-/// The engine that `module` is an image for, or 0, as `read_maker` of
-/// `selfhost/src/command/compile.hd` reads it.
 fn put_maker(out: &mut Writer, module: &Module) {
-    out.u8(match module.native.as_ref().map(|image| image.maker) {
+    out.u8(match module.native.as_ref().map(|img| img.maker) {
         None => 0,
         Some(Maker::Wasmtime) => 1,
         Some(Maker::Hd) => 2,
     });
 }
 
-/// Keeps `module` and says its number, the engine it is an image for, and what
-/// it says of itself.
 fn describe(out: &mut Writer, module: Module, text: Option<&str>, c_tables: Option<Vec<u8>>) {
     put_maker(out, &module);
     put_said(out, &module.wasm);
@@ -258,15 +315,13 @@ fn describe(out: &mut Writer, module: Module, text: Option<&str>, c_tables: Opti
     out.u64(kept().add(module));
 }
 
-/// What `wasm` says of itself, in the sections that `read_said` of
-/// `selfhost/src/command/compile.hd` reads, or why it has none.
-///
-/// cost: those sections, once.
 pub(crate) fn put_said(out: &mut Writer, wasm: &[u8]) {
     use hd_host_abi::{c, schema};
-    let named = [schema::SECTION, schema::BUILD_SECTION, c::SECTION];
-    // Its imports and its exports.
-    let sections = hd_run::sections_of(wasm, &[2, 7], &named);
+    let sections = hd_run::sections_of(
+        wasm,
+        &[2, 7],
+        &[schema::SECTION, schema::BUILD_SECTION, c::SECTION],
+    );
     out.u8(sections.is_ok().into());
     match sections {
         Ok(sections) => put_sections(out, &sections),
@@ -274,8 +329,6 @@ pub(crate) fn put_said(out: &mut Writer, wasm: &[u8]) {
     }
 }
 
-/// Sections as `read_section` of `selfhost/src/host_abi/sections.hd` reads
-/// each.
 pub(crate) fn put_sections<B: AsRef<[u8]>>(out: &mut Writer, sections: &[(u8, B)]) {
     out.len_of(sections);
     for (id, body) in sections {
@@ -291,14 +344,10 @@ fn put_c_tables(out: &mut Writer, c_tables: Option<Vec<u8>>) {
     }
 }
 
-/// The check of a package with no executable, or for its C-bound traits.
 pub(super) fn package(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
-    let r = &mut r;
-    let program = number(r);
-    let c_tables = r.u8() == 1;
-    whole(r)?;
-    let program = kept().program(program)?;
-    let mut program = Program::clone(&program);
+    let (program, c_tables) = (number(&mut r), flag(&mut r));
+    whole(&r)?;
+    let mut program = Arc::unwrap_or_clone(kept().program(program)?);
     program.only_program("");
     program.c_tables = c_tables;
     let store = crate::last_store();
@@ -314,39 +363,37 @@ pub(super) fn package(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
     let mut out = Writer {
         bytes: encode(&diags),
     };
-    let tables = checked.filter(|_| c_tables).map(|out| out.c_tables);
-    put_c_tables(&mut out, tables);
+    put_c_tables(&mut out, checked.filter(|_| c_tables).map(|o| o.c_tables));
     crate::publish_last(store);
     Ok(out.bytes)
 }
 
-/// Writes a module to a file.
 pub(super) fn write(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
-    let module = number(r);
-    let path = r.str();
+    let (module, path) = (number(r), r.str());
     whole(r)?;
     let kept = kept();
-    let module = kept.modules.get(module).and_then(Option::as_ref);
-    let module = module.ok_or("there is no such module")?;
+    let module = kept
+        .modules
+        .get(module)
+        .and_then(Option::as_ref)
+        .ok_or("there is no such module")?;
     std::fs::write(path, &module.wasm).map_err(|e| format!("{path}: {e}"))?;
     Ok(Vec::new())
 }
 
-/// Compiles a module to a native image at a path, with the machine code of
-/// the image that is there where it still fits; the module's number then
-/// names the image.
 pub(super) fn native(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
-    let (at, engine, epochs) = (number(r), engine(r)?, r.u8() == 1);
-    let path = PathBuf::from(r.str());
+    let (at, engine, epochs, path) = (number(r), engine(r)?, flag(r), PathBuf::from(r.str()));
     whole(r)?;
     let module = kept().take(at)?;
-    // The pack of this output's last build, wherever it was run from.
-    let real = path.parent().zip(path.file_name());
-    let real = real.and_then(|(dir, name)| Some(hd_run::canonicalize(dir).ok()?.join(name)));
+    let real = path
+        .parent()
+        .zip(path.file_name())
+        .and_then(|(dir, name)| Some(hd_run::canonicalize(dir).ok()?.join(name)));
     let artifact = real.as_deref().unwrap_or(&path);
-    let maker = match engine {
-        EngineKind::Native => Maker::Hd,
-        _ => Maker::Wasmtime,
+    let maker = if engine == EngineKind::Native {
+        Maker::Hd
+    } else {
+        Maker::Wasmtime
     };
     let bytes = engine::precompile_reusing(engine, &module.wasm, artifact, epochs)
         .and_then(|bytes| hd_run::artifact::encode(bytes, &module.wasm, module.key, maker))?;
@@ -358,11 +405,8 @@ pub(super) fn native(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     Ok(Vec::new())
 }
 
-/// The module or image that a file has (Prebuilt Modules, `cli.wasm.*`):
-/// what it says of itself, or why it cannot be read. The program judges that.
 pub(super) fn prebuilt(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
-    let path = PathBuf::from(r.str());
-    let image = r.u8() == 1;
+    let (path, image) = (PathBuf::from(r.str()), flag(r));
     whole(r)?;
     let module = if image {
         Native::open(&path).map(Module::native)
@@ -384,10 +428,6 @@ pub(super) fn prebuilt(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     Ok(out.bytes)
 }
 
-/// The real path of each path, as far as it exists
-/// (`cli.cap.scope.path.resolved`).
-///
-/// cost: one resolution for each path.
 pub(super) fn paths(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let paths: Vec<_> = (0..r.count()).map(|_| Path::new(r.str())).collect();
     whole(r)?;
