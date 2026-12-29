@@ -361,7 +361,7 @@ impl Judge:
         programs := match &work:
             .Tests(_) => 1
             .Entry(_) => 0
-        run := Run { module, engine, optimized: self.settings.optimized, profile, work }
+        run := Run { module, engine, profile, work }
         done := $.use(Suite).run!(run).map_err(crash)?
         counts := &mut self.ran.counts
         if engine == "node":

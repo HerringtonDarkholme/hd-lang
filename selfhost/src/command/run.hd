@@ -37,7 +37,6 @@ pub struct Ready:
     pub directory: string? = .None
     pub here: string? = .None
     pub durable: Durable? = .None
-    pub optimized: bool
 
 ## Has `ready` run last, unless something keeps it from starting: a total deny
 ## (`cli.cap.total.refuse`, `cli.cap.order.deny`), before the choice of its
@@ -93,7 +92,6 @@ pub fn start!(
             name: ready.name,
             args: options.args,
             engine,
-            optimized: ready.optimized,
             limits,
             consent,
             libraries: providers.libraries,
@@ -209,7 +207,6 @@ fn named!(
         directory: .Some(found.files.directory),
         here: if is_task: .Some(found.files.directory) else: .None,
         durable: if options.durable: .Some(Durable { root: kept_in!(unless_failed(here(), reporter)?), package: .Some(found.files.directory), file: chosen.file }) else: .None,
-        optimized: options.release,
     }
     .Ok(start!(ready, options, reporter))
 
@@ -338,7 +335,6 @@ fn source!(
             from := unless_failed(here(), reporter)?
             .Some(Durable { root: kept_in!(from), file: "${from.join(file)}" })
         else: .None,
-        optimized: options.release,
     }
     .Ok(start!(ready, options, reporter))
 
@@ -365,8 +361,8 @@ fn written!(
             ),
         )
     rebuild := "it was not written by this `hd build`; rebuild it with `hd build`"
-    let (optimized, module) = match unless_failed(prebuilt!(file, image), reporter)?:
-        .Built(optimized, module) => (optimized, module)
+    module := match unless_failed(prebuilt!(file, image), reporter)?:
+        .Built(module) => module
         .Unreadable(why) if image =>
             return .Err(
                 reporter.fail(
@@ -382,7 +378,7 @@ fn written!(
             return .Err(
                 reporter.fail("`$file` imports $import, which `hd` does not provide: $rebuild"),
             )
-    let mut ready = Ready { module, name: file, optimized }
+    let mut ready = Ready { module, name: file }
     if !ready.module.contract.interfaces.is_empty():
         found := unless_failed(around!(file, &options), reporter)?
         if reporter.reports(&found.program.problems):
@@ -446,7 +442,7 @@ tests:
             [
                 "module 0 entry=tasks/seed.hd release node by host: node wasmtime node",
                 "write 7 /tmp/hd-run-0/main.wasm",
-                "exec 7 seed() node optimized here=/work limits: FsRead:/work/a,/work/b Net:deny consent: Clock:1 Net:0 Env:1 site=/tmp/hd-run-0 0/0",
+                "exec 7 seed() node here=/work limits: FsRead:/work/a,/work/b Net:deny consent: Clock:1 Net:0 Env:1 site=/tmp/hd-run-0 0/0",
             ],
         ),
         (
@@ -454,14 +450,14 @@ tests:
             [
                 "module 0 entry=src/main.hd release wasmtime own image epochs there=/work/build/release/shop.cwasm",
                 "native 7 wasmtime epochs /work/build/release/shop.cwasm",
-                "exec 7 shop() wasmtime optimized limits: FsRead:/work/a Net:deny consent: Clock:1 Net:0 profile=p 0/0",
+                "exec 7 shop() wasmtime limits: FsRead:/work/a Net:deny consent: Clock:1 Net:0 profile=p 0/0",
             ],
         ),
         (
             "--release --engine wasmtime --durable",
             [
                 "module 0 entry=src/main.hd release wasmtime own",
-                "exec 7 shop() wasmtime optimized durable=/work of=/work:src/main.hd limits: FsRead:/work/a Net:deny consent: Clock:1 Net:0 0/0",
+                "exec 7 shop() wasmtime durable=/work of=/work:src/main.hd limits: FsRead:/work/a Net:deny consent: Clock:1 Net:0 0/0",
             ],
         ),
     ], body=fn!(row: (string, List[string])):
@@ -498,7 +494,7 @@ tests:
             [
                 "single jobs=0 file=a.hd holds=",
                 "module 0 release wasmtime own",
-                "exec 7 a.hd() wasmtime optimized durable=/work:/work/a.hd limits: consent: 0/0",
+                "exec 7 a.hd() wasmtime durable=/work:/work/a.hd limits: consent: 0/0",
             ],
         ),
         (
@@ -506,7 +502,7 @@ tests:
             [
                 "prebuilt /tmp/none/x.wasm",
                 "write 7 /tmp/hd-run-0/main.wasm",
-                "exec 7 /tmp/none/x.wasm() node optimized limits: consent: site=/tmp/hd-run-0 0/0",
+                "exec 7 /tmp/none/x.wasm() node limits: consent: site=/tmp/hd-run-0 0/0",
             ],
         ),
     ], body=fn!(row: (string, List[string])):
@@ -578,7 +574,7 @@ tests:
         start := world.compiler.lines()[3]
         assert_equal(
             start,
-            "exec 7 x.wasm() node optimized limits: consent: pkg.disk.Disk:1 site=/tmp/hd-run-0 0/0",
+            "exec 7 x.wasm() node limits: consent: pkg.disk.Disk:1 site=/tmp/hd-run-0 0/0",
         )
         config := world.text!("/tmp/hd-run-0/config.json")
         provider := "{\"module\":\"hd:pkg:disk\",\"grantPath\":\"pkg.disk.Disk\",\"path\":\"/work/disk.mjs\"}"

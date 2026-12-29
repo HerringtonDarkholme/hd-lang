@@ -547,7 +547,6 @@ impl WasmtimeInstance {
     fn interrupted(&mut self, error: &wasmtime::Error) -> RunEnd {
         let Some(cancel) = self
             .cancel
-            .clone()
             .filter(|_| matches!(error.downcast_ref::<Stop>(), Some(Stop::Interrupted)))
         else {
             return self.trapped(error);
@@ -629,9 +628,9 @@ impl WasmtimeInstance {
         let func = match step {
             Some(CancelStep::Cancel) => {
                 with_engine(self.store.data(), |engine| engine.cancel())?;
-                self.cancel.clone()
+                self.cancel
             }
-            Some(CancelStep::Abandon) => self.abandon.clone(),
+            Some(CancelStep::Abandon) => self.abandon,
             None => return Ok(()),
         };
         match func {
@@ -774,7 +773,7 @@ impl Instance for WasmtimeInstance {
         if std::mem::take(&mut self.repoll) {
             return;
         }
-        let Some(wake) = self.wake.clone().filter(|_| self.done.is_none()) else {
+        let Some(wake) = self.wake.filter(|_| self.done.is_none()) else {
             return;
         };
         if let Some(journal) = self.store.data_mut().journal.as_mut() {

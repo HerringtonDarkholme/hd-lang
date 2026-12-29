@@ -11,158 +11,35 @@ use hd_run::{LoadError, artifact::Native};
 
 use crate::{EngineConfig, Module, RuntimeProfile, WasmtimeEngine};
 
-pub(crate) fn engine(jobs: usize, epochs: bool) -> Result<WasmtimeEngine, String> {
-    engine_with(jobs, false, epochs)
+/// The engine of release images: a plain run's has no epoch checks, one with
+/// a time limit or sampling needs them. The choice is in the image's key
+/// ([`precompile_key`]): an image of one choice never loads into the other's
+/// engine.
+fn engine(jobs: usize, epochs: bool) -> Result<WasmtimeEngine, String> {
+    engine_of(EngineConfig {
+        compilation_jobs: jobs,
+        epochs,
+        ..EngineConfig::default()
+    })
 }
 
 /// The engine of the compiler's own stages: a plain run's, without the
-/// program's profiler (`EngineConfig::profiler`), for the processors of
-/// [`FEATURES`].
+/// program's profiler (`EngineConfig::profiler`).
 pub(crate) fn stage_engine(jobs: usize, metered: bool) -> Result<WasmtimeEngine, String> {
-    stage_engine_with(jobs, metered, false)
-}
-
-fn stage_engine_with(jobs: usize, metered: bool, reuse: bool) -> Result<WasmtimeEngine, String> {
-    let config = stage_config(jobs, metered);
-    let mut options = crate::engine::wasmtime_config(config);
-    portable(&mut options).map_err(|e| format!("{e:#}"))?;
-    // Nothing asks where in its module a stage's machine code is from, and the
-    // map is a fifth of a release's image. An engine that has maps loads it.
-    options.generate_address_map(false);
-    engine_from(config, options, reuse)
-}
-
-/// The processor features that a stage's image uses, by the names of
-/// Cranelift and of the standard library: those of a level that nearly every
-/// machine of the target has, and no other that this one has. So a release
-/// makes the images on its own machine, their keys are the same on a user's,
-/// and that machine compiles none (`hd_command`'s `selfhost.rs`). Go
-/// (`GOAMD64`) and the Linux distributions pick a level the same way.
-///
-/// x86-64-v3, which processors have since 2013 (Intel) and 2015 (AMD).
-#[cfg(target_arch = "x86_64")]
-const FEATURES: &[(&str, &str)] = &[
-    ("has_cmpxchg16b", "cmpxchg16b"),
-    ("has_sse3", "sse3"),
-    ("has_ssse3", "ssse3"),
-    ("has_sse41", "sse4.1"),
-    ("has_sse42", "sse4.2"),
-    ("has_popcnt", "popcnt"),
-    ("has_avx", "avx"),
-    ("has_avx2", "avx2"),
-    ("has_fma", "fma"),
-    ("has_bmi1", "bmi1"),
-    ("has_bmi2", "bmi2"),
-    ("has_lzcnt", "lzcnt"),
-];
-/// Every Mac with an Apple processor has the atomic instructions.
-#[cfg(all(target_arch = "aarch64", target_os = "macos"))]
-const FEATURES: &[(&str, &str)] = &[("has_lse", "lse")];
-#[cfg(not(any(
-    target_arch = "x86_64",
-    all(target_arch = "aarch64", target_os = "macos")
-)))]
-const FEATURES: &[(&str, &str)] = &[];
-
-/// Has `options` compile for [`FEATURES`], or on a machine without one of
-/// them for that machine alone, as every other engine does: its images have
-/// other keys.
-fn portable(options: &mut wasmtime::Config) -> wasmtime::Result<()> {
-    if !FEATURES.iter().all(|(_, name)| here(name)) {
-        return Ok(());
-    }
-    // A named target takes nothing from the machine.
-    options.target(env!("HD_TARGET_TRIPLE"))?;
-    for (flag, _) in FEATURES {
-        // SAFETY: the flag lets Cranelift use instructions that this machine
-        // has, and wasmtime asks that of any machine that loads the image.
-        #[allow(unsafe_code)]
-        unsafe {
-            options.cranelift_flag_enable(flag);
-        }
-    }
-    Ok(())
-}
-
-/// Whether this machine has the processor feature `name` of [`FEATURES`].
-#[cfg(target_arch = "x86_64")]
-fn here(name: &str) -> bool {
-    match name {
-        "cmpxchg16b" => std::is_x86_feature_detected!("cmpxchg16b"),
-        "sse3" => std::is_x86_feature_detected!("sse3"),
-        "ssse3" => std::is_x86_feature_detected!("ssse3"),
-        "sse4.1" => std::is_x86_feature_detected!("sse4.1"),
-        "sse4.2" => std::is_x86_feature_detected!("sse4.2"),
-        "popcnt" => std::is_x86_feature_detected!("popcnt"),
-        "avx" => std::is_x86_feature_detected!("avx"),
-        "avx2" => std::is_x86_feature_detected!("avx2"),
-        "fma" => std::is_x86_feature_detected!("fma"),
-        "bmi1" => std::is_x86_feature_detected!("bmi1"),
-        "bmi2" => std::is_x86_feature_detected!("bmi2"),
-        "lzcnt" => std::is_x86_feature_detected!("lzcnt"),
-        _ => false,
-    }
-}
-/// The others are in every machine of the target.
-#[cfg(not(target_arch = "x86_64"))]
-fn here(_: &str) -> bool {
-    true
-}
-
-fn stage_config(jobs: usize, metered: bool) -> EngineConfig {
-    EngineConfig {
+    engine_of(EngineConfig {
+        compilation_jobs: jobs,
+        epochs: false,
         profiler: None,
         metered,
-        ..release(jobs, false)
-    }
+        ..EngineConfig::default()
+    })
 }
 
-fn release(jobs: usize, epochs: bool) -> EngineConfig {
-    EngineConfig {
-        compilation_jobs: jobs,
-        epochs,
-        ..EngineConfig::pipeline(hd_base::OptLevel::Optimized)
-    }
-}
-
-/// The release engine; `reuse` turns Cranelift's function cache on, which
-/// leaves its compatibility hash, and so the image, unchanged.
-///
-/// An image has epoch checks when `epochs` (`EngineConfig::epochs`): a
-/// plain run's has none, a run with a time limit or sampling needs them.
-/// The choice is in wasmtime's compatibility hash, and so in the image's
-/// key ([`precompile_key`]): an image of one choice never loads into the
-/// other's engine.
-///
-/// Without Wasmtime's inliner (#2839), which holds every function's CLIF
-/// and compiler context until the module is linked: 3.6 GB for a 6 MB
-/// module. Wasmtime then compiles each function as it translates it, so a
-/// precompile holds the module's output and one function per thread.
-pub(crate) fn engine_with(
-    jobs: usize,
-    reuse: bool,
-    epochs: bool,
-) -> Result<WasmtimeEngine, String> {
-    engine_of(release(jobs, epochs), reuse)
-}
-
-fn engine_of(config: EngineConfig, reuse: bool) -> Result<WasmtimeEngine, String> {
-    engine_from(config, crate::engine::wasmtime_config(config), reuse)
-}
-
-fn engine_from(
-    config: EngineConfig,
-    mut options: wasmtime::Config,
-    reuse: bool,
-) -> Result<WasmtimeEngine, String> {
-    options.compiler_inlining(wasmtime::Inlining::No);
-    if reuse {
-        crate::code_cache::configure_with(&mut options).map_err(|e| format!("{e:#}"))?;
-    }
-    let engine = wasmtime::Engine::new(&options).map_err(|e| format!("{e:#}"))?;
+fn engine_of(config: EngineConfig) -> Result<WasmtimeEngine, String> {
+    let engine = wasmtime::Engine::new(&crate::engine::wasmtime_config(config));
     Ok(WasmtimeEngine {
         config,
-        engine: Arc::new(engine),
+        engine: Arc::new(engine.map_err(|e| format!("{e:#}"))?),
         profile: RuntimeProfile::Default,
     })
 }
@@ -178,16 +55,16 @@ pub fn stage_key(metered: bool) -> Result<Hash128, String> {
     stage_engine(1, metered).map(|engine| crate::code_cache::salt(&engine.engine))
 }
 
-/// Compiles a release image, without the function cache.
+/// Compiles a release image, without the code cache.
 pub fn precompile(wasm: &[u8], jobs: usize, epochs: bool) -> Result<Vec<u8>, String> {
-    precompile_on(&engine(jobs, epochs)?, wasm, jobs)
+    precompile_on(&engine(jobs, epochs)?, wasm)
 }
 
 /// Compiles the image of a compiler stage, which [`crate::Stage::load`]
 /// loads. Its code counts the instructions it runs when `metered`
 /// (`EngineConfig::metered`).
 pub fn precompile_stage(wasm: &[u8], jobs: usize, metered: bool) -> Result<Vec<u8>, String> {
-    precompile_on(&stage_engine(jobs, metered)?, wasm, jobs)
+    precompile_on(&stage_engine(jobs, metered)?, wasm)
 }
 
 /// The image of stage `name` that folder `dir` keeps, of `wasm`, for the
@@ -197,13 +74,12 @@ pub fn precompile_stage(wasm: &[u8], jobs: usize, metered: bool) -> Result<Vec<u
 /// last image of `name` there, as [`precompile_reusing`] does, and replaces
 /// that image.
 ///
-/// cost: one engine and one look at the file; for a new module, 46 s of
-/// processor time for the three stages of a build, and after an edit of one
-/// function 3 s on 4 cores, the translation of each function and the hash of
-/// it (dev profile, 2026-12-26).
+/// cost: one engine and one look at the file; a compile of a new module, and
+/// after an edit of one function the translation of each function and the hash
+/// of it.
 pub fn kept_stage(dir: &Path, name: &str, wasm: &[u8]) -> Result<PathBuf, String> {
     let jobs = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
-    let engine = stage_engine_with(jobs, false, true)?;
+    let engine = stage_engine(jobs, false)?;
     let salt = crate::code_cache::salt(&engine.engine);
     let mut key = hd_base::StableHasher::new("kept-stage-v1");
     key.hash(salt);
@@ -225,14 +101,13 @@ pub fn kept_stage(dir: &Path, name: &str, wasm: &[u8]) -> Result<PathBuf, String
     }
     let packs = crate::code_cache::owned(hd_cache::LooseStore::new(dir.join("functions")));
     let image = if let Some(packs) = packs {
-        let (packs, engine, name) = (&*packs, &engine.engine, name.as_bytes());
-        crate::code_cache::precompile_with(packs, engine, salt, name, wasm, jobs)
+        crate::code_cache::precompile_with(&*packs, &engine.engine, name.as_bytes(), wasm)
             .0
             .map_err(|e| format!("{e:#}"))?
     } else {
-        precompile_on(&engine, wasm, jobs)?
+        precompile_on(&engine, wasm)?
     };
-    let image = hd_run::artifact::encode(image, wasm, key, hd_run::artifact::Maker::Wasmtime)?;
+    let image = hd_run::artifact::encode(image, wasm, key, hd_run::artifact::Maker::Hd)?;
     // Under its name only when it is whole.
     let mut new = tempfile::NamedTempFile::new_in(dir).map_err(io)?;
     std::io::Write::write_all(&mut new, &image).map_err(io)?;
@@ -250,38 +125,37 @@ pub fn kept_stage(dir: &Path, name: &str, wasm: &[u8]) -> Result<PathBuf, String
     Ok(path)
 }
 
-fn precompile_on(engine: &WasmtimeEngine, wasm: &[u8], jobs: usize) -> Result<Vec<u8>, String> {
-    let _trace = hd_base::trace::span("phase", || {
-        format!("wasmtime precompile Speed Yes jobs={jobs}")
-    });
-    crate::code_cache::with_compiler_pool(jobs, || engine.engine.precompile_module(wasm))
-        .map_err(|e| format!("{e:#}"))
+fn precompile_on(engine: &WasmtimeEngine, wasm: &[u8]) -> Result<Vec<u8>, String> {
+    let _trace = precompile_span(engine.config.compilation_jobs);
+    let image = engine.engine.precompile_module(wasm);
+    image.map_err(|e| format!("{e:#}"))
 }
 
-/// [`precompile`] that reuses the machine code of each function whose
-/// CLIF the last build of `artifact` (its output path) compiled too, from
-/// the installed code cache (#2826); without one, [`precompile`]. The
-/// image is the same either way.
+fn precompile_span(jobs: usize) -> hd_base::trace::Span {
+    hd_base::trace::span("phase", || format!("native precompile jobs={jobs}"))
+}
+
+/// [`precompile`] that reuses the machine code of each function that the last
+/// build of `artifact` (its output path) had too, from the installed code
+/// cache (#2826); without one, [`precompile`]. The image is the same either
+/// way.
 pub fn precompile_reusing(
     wasm: &[u8],
     jobs: usize,
     artifact: &[u8],
     epochs: bool,
 ) -> Result<Vec<u8>, String> {
+    let engine = engine(jobs, epochs)?;
     let Some(packs) = crate::code_cache::installed() else {
-        return precompile(wasm, jobs, epochs);
+        return precompile_on(&engine, wasm);
     };
-    let engine = engine_with(jobs, true, epochs)?;
-    let salt = crate::code_cache::salt(&engine.engine);
-    let span = hd_base::trace::span("phase", || {
-        format!("wasmtime precompile Speed Yes jobs={jobs}")
-    });
+    let span = precompile_span(jobs);
     let (image, stats) =
-        crate::code_cache::precompile_with(&*packs, &engine.engine, salt, artifact, wasm, jobs);
+        crate::code_cache::precompile_with(&*packs, &engine.engine, artifact, wasm);
     drop(span);
     drop(hd_base::trace::span("phase", || {
         format!(
-            "wasmtime precompile: compiled {}, reused {}",
+            "native precompile: compiled {}, reused {}",
             stats.compiled, stats.hits
         )
     }));
@@ -294,8 +168,8 @@ pub fn precompile_reusing(
 /// The image must be produced by a compatible native compiler and remain
 /// unchanged while its code is mapped.
 pub unsafe fn load(native: &Native) -> Result<(WasmtimeEngine, Module), String> {
-    // An image is a plain run's, or has epoch checks; wasmtime refuses it
-    // in the other's engine, so the second engine is made only for an
+    // An image is a plain run's, or has epoch checks; the engine refuses it
+    // in the other's, so the second engine is made only for an
     // image with them.
     // SAFETY: the caller's contract.
     unsafe { load_on(native, &[|| engine(1, false), || engine(1, true)]) }
@@ -324,7 +198,7 @@ unsafe fn load_on(
     engines: &[fn() -> Result<WasmtimeEngine, String>],
 ) -> Result<(WasmtimeEngine, Module), String> {
     crate::host::start_clock();
-    let _trace = hd_base::trace::span("phase", || "wasmtime deserialize native image".into());
+    let _trace = hd_base::trace::span("phase", || "native map image".into());
     let mut first = None;
     let mut loaded = None;
     for engine in engines {
@@ -360,15 +234,15 @@ unsafe fn load_on(
 }
 
 /// The module `image` holds, or `None` when this engine cannot run it
-/// (another wasmtime, target or setting), which is a miss.
+/// (another version, target or setting), which is a miss.
 #[must_use]
 pub fn load_image(engine: &wasmtime::Engine, image: &[u8]) -> Option<wasmtime::Module> {
-    let _trace = hd_base::trace::span("phase", || "wasmtime load image".into());
+    let _trace = hd_base::trace::span("phase", || "native load image".into());
     // SAFETY: `image` is `Module::serialize` output that hd wrote to a
     // private entry of its compiled cache: owner-only, read only when the
     // reader owns it alone, with its key in the header and a checksum over
     // its bytes (`code_cache::Packs`), the rules its function packs of
-    // native code already follow. wasmtime checks that the image fits
-    // `engine` before it maps any code.
+    // native code already follow. The engine checks that the image is of its
+    // own version and settings before it maps any code.
     unsafe { wasmtime::Module::deserialize(engine, image) }.ok()
 }

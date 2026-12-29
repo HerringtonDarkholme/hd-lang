@@ -1,18 +1,11 @@
 mod wide_memory_tests {
     use hd_run_wasmtime::EngineConfig;
-    use hd_run_wasmtime::internals::test_engine::engine::{TestEngine, TestPoolConfig};
+    use hd_run_wasmtime::internals::test_engine::engine::TestEngine;
     use hd_run_wasmtime::internals::{TestEngineExt, TestModuleExt};
 
     #[test]
-    fn pool_holds_three_memories_for_every_worker() {
-        let engine = TestEngine::new(
-            EngineConfig::default(),
-            TestPoolConfig {
-                workers: 2,
-                shrink_spares: 0,
-            },
-        )
-        .expect("create pool");
+    fn every_worker_has_its_three_memories() {
+        let engine = TestEngine::new(EngineConfig::default()).expect("create the engine");
         let mut memories = wasm_encoder::MemorySection::new();
         for _ in 0..3 {
             memories.memory(wasm_encoder::MemoryType {
@@ -32,7 +25,7 @@ mod wide_memory_tests {
         for _ in 0..2 {
             let mut store = wasmtime::Store::new(engine.wasmtime(), ());
             let _instance = wasmtime::Instance::new(&mut store, module.code(), &[])
-                .expect("each worker has three pool memory slots");
+                .expect("each worker has three memories");
             stores.push(store);
         }
         assert_eq!(stores.len(), 2);

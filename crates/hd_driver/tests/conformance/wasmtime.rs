@@ -1,5 +1,4 @@
-//! Runs a module on Wasmtime, in this process. The engine's options follow the
-//! build's level (`EngineConfig::pipeline`).
+//! Runs a module on hd's own engine, in this process.
 
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -11,10 +10,10 @@ use hd_run_wasmtime::scenario::{Scenario, drive_scenario};
 use hd_run_wasmtime::testing::{CaseRun, PropertyEngine, execute_case};
 use hd_run_wasmtime::{
     EngineConfig, NativeBodyRunner, PreparedTest, RuntimeProfile, TestEngine, TestEnvironment,
-    TestHostKind, TestPoolConfig,
+    TestHostKind,
 };
 
-use super::{OptLevel, Ran, Run, TestCase, Work, level};
+use super::{Ran, Run, TestCase, Work};
 
 fn setup() -> HostSetup {
     HostSetup {
@@ -28,7 +27,7 @@ fn setup() -> HostSetup {
 /// Does what `run` says on `wasm`. A failure of the engine is an error, never a
 /// run on Node.
 pub fn run(wasm: &[u8], run: &Run) -> Result<Ran, String> {
-    let config = EngineConfig::pipeline(level(run.optimized));
+    let config = EngineConfig::default();
     let named = run.profile.as_deref();
     let profile = || RuntimeProfile::from_name(named.unwrap_or("default"));
     let failed = |why| format!("wasmtime: {why}");
@@ -144,19 +143,6 @@ fn json_line(ran: &CaseRun) -> String {
     line
 }
 
-fn pool(config: EngineConfig, spares: bool) -> Result<TestEngine, String> {
-    let threads = hd_testkit::runner::threads(8);
-    let workers = u32::try_from(threads).map_err(|_| "too many test workers")?;
-    let shrink_spares = if spares { workers } else { 0 };
-    TestEngine::new(
-        config,
-        TestPoolConfig {
-            workers,
-            shrink_spares,
-        },
-    )
-}
-
 /// The host that a case's kind has. A fixture's profile binds its integration
 /// tests' rows as it binds a doc test's, the one kind that the engine takes a
 /// profile for.
@@ -178,10 +164,9 @@ fn test_results(
     profile: Option<RuntimeProfile>,
     cases: &[TestCase],
 ) -> Result<Vec<CaseRun>, String> {
-    // A test process has one level.
     static ENGINE: OnceLock<Result<TestEngine, String>> = OnceLock::new();
     static PROPERTY: OnceLock<Result<PreparedTest, String>> = OnceLock::new();
-    let engine = (ENGINE.get_or_init(|| pool(config, true)))
+    let engine = (ENGINE.get_or_init(|| TestEngine::new(config)))
         .as_ref()
         .map_err(Clone::clone)?;
     let module = engine.compile(wasm)?;
@@ -195,12 +180,11 @@ fn test_results(
         program: String::new(),
         children: Vec::new(),
     };
-    // One property engine for the program's property cases, on a pool of its
-    // own (`std.testing.engine`).
+    // One property engine for the program's property cases
+    // (`std.testing.engine`).
     let property = (PROPERTY.get_or_init(|| {
-        let pool = pool(config, false)?;
-        let module = pool.compile_image(hd_testkit::engine_wasm())?;
-        pool.prepare(&module, TestHostKind::Unit)
+        let module = engine.compile_image(hd_testkit::engine_wasm())?;
+        engine.prepare(&module, TestHostKind::Unit)
     }))
     .as_ref()
     .map_err(Clone::clone)?;
@@ -247,11 +231,7 @@ pub fn code_cache_line() -> String {
     )
 }
 
-/// The stack that a thread needs to host a guest of either level.
+/// The stack that a thread needs to host a guest.
 pub fn worker_stack() -> usize {
-    OptLevel::ALL
-        .map(|level| hd_run_wasmtime::thread_stack(&EngineConfig::pipeline(level)))
-        .into_iter()
-        .max()
-        .expect("a level")
+    hd_run_wasmtime::thread_stack(&EngineConfig::default())
 }

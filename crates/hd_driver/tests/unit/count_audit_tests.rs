@@ -97,7 +97,7 @@ fn emitted_pairs_on(wasm_target: WasmTarget) {
 /// Wasmtime prints the checked report of `wasm` too.
 #[cfg(all(feature = "checked-report", feature = "wasmtime"))]
 fn reports_on_wasmtime(wasm_target: WasmTarget, wasm: &[u8]) {
-    let config = hd_run_wasmtime::EngineConfig::pipeline(OptLevel::Dev);
+    let config = hd_run_wasmtime::EngineConfig::default();
     let setup = hd_run::HostSetup {
         grants: hd_run::Grants::default(),
         limits: hd_run::Limits::default(),

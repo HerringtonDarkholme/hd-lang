@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/hd_base", "crates/hd_project", "crates/hd_host_abi", "crates/hd_run", "crates/hd_run_wasmtime", "crates/hd_cache", "crates/hd_driver", "crates/hd_web", "crates/hd_wat", "crates/hd_features", "crates/hd_testkit", "crates/hd_stages", "crates/hd_stages_code", "crates/hd_native", "crates/hd_engine", "crates/hd_run_native", "crates/hd_stages_wasmtime", "crates/hd_command", "crates/hd-lang"]
+members = ["crates/hd_base", "crates/hd_project", "crates/hd_host_abi", "crates/hd_run", "crates/hd_run_wasmtime", "crates/hd_cache", "crates/hd_driver", "crates/hd_web", "crates/hd_wat", "crates/hd_features", "crates/hd_testkit", "crates/hd_stages", "crates/hd_stages_code", "crates/hd_native", "crates/hd_engine", "crates/hd_stages_wasmtime", "crates/hd_command", "crates/hd-lang"]
 # wasmtime and cranelift are most of a cold build, so plain `cargo build`,
 # `cargo test` and `cargo clippy` leave `hd_run_wasmtime` and
 # `hd_stages_wasmtime` out. `--workspace` or `--features wasmtime` brings
@@ -8,9 +8,8 @@ members = ["crates/hd_base", "crates/hd_project", "crates/hd_host_abi", "crates/
 # it is left out too (crates/README.md, "Publishing").
 default-members = ["crates/hd_base", "crates/hd_project", "crates/hd_host_abi", "crates/hd_run", "crates/hd_cache", "crates/hd_driver", "crates/hd_web", "crates/hd_wat", "crates/hd_features", "crates/hd_testkit", "crates/hd_stages", "crates/hd_stages_code", "crates/hd_command"]
 resolver = "2"
-# The patched cranelift-codegen copy is a [patch.crates-io] path, not a member,
-# and so is hd's own engine as `wasmtime` (scripts/own-engine.sh).
-exclude = ["vendor/cranelift-codegen", "crates/hd_engine/wasmtime"]
+# The patched cranelift-codegen copy is a [patch.crates-io] path, not a member.
+exclude = ["vendor/cranelift-codegen"]
 
 [workspace.package]
 # One version for every published crate (crates/README.md, "Publishing").

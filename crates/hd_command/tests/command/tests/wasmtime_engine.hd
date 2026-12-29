@@ -4,7 +4,6 @@
 ## (`HD_ENGINE=wasmtime` or `--engine wasmtime`), and both runs print the same
 ## standard output and error and end with the same status. The rest is what
 ## Wasmtime alone has: its compiled images, and the panics of its limits.
-use pkg.elf.section
 use pkg.report.names
 use pkg.talk.{Talk, talk}
 use pkg.{Place, checkout, exits, place, prints, program, start, std_lines, unix, wasmtime}
@@ -13,7 +12,6 @@ use std.fs.{
     FsRead,
     FsWrite,
     OpenOptions,
-    copy,
     create_dir_all,
     list_dir,
     read_bytes,
@@ -88,7 +86,7 @@ it("compiles one module on the threads that it was given", timeout=10minutes):
     test := read_text!(checkout!().join("spec/conformance/cli/release-test-checked/main.hd"))
     # cost: three commands for each number of threads.
     for jobs in ["1", "2"]:
-        compiled := "wasmtime compile jobs=$jobs"
+        compiled := "native compile jobs=$jobs"
         for args in [["run"], ["build/debug/greeter.wasm"]]:
             let (ran, events) = traced!(&at, args, [("HD_JOBS", jobs)])
             assert_equal((ran.status, ran.stdout), (0, "hello\n"), ran.stderr)
@@ -114,7 +112,7 @@ it("loads the image of the property engine in a warm run", timeout=5minutes):
         exits(&ran, 0)
         count := fn(prefix: string) -> usize:
             events.filter(fn(event): event.starts_with(prefix)).len()
-        (count("wasmtime compile"), count("wasmtime load image"))
+        (count("native compile"), count("native load image"))
     assert_equal(phases!(), (2, 0), "the test module and the engine compile")
     assert_equal(phases!(), (1, 1), "a warm run's compiles and image loads")
 
@@ -128,13 +126,13 @@ it("runs a native artifact without translating and reuses it", timeout=10minutes
     for args in [["build/release/profile.cwasm"], ["run", "--release"]]:
         let (ran, events) = traced!(&at, args)
         assert_equal((ran.status, ran.stdout), (0, "module profile\n"), ran.stderr)
-        assert(events.contains(&"wasmtime deserialize native image"), "${debug(&events)}")
+        assert(events.contains(&"native map image"), "${debug(&events)}")
         assert(
             !events.any(
                 fn(event):
                     (
-                        event.starts_with("wasmtime compile")
-                        || event.starts_with("wasmtime precompile")
+                        event.starts_with("native compile")
+                        || event.starts_with("native precompile")
                     )
             ),
             "${debug(&events)}",
@@ -146,15 +144,15 @@ it("runs a native artifact without translating and reuses it", timeout=10minutes
     at.write!([("src/main.hd", at.read!("src/main.hd") + "\n# changed source\n")])
     let (ran, events) = traced!(&at, ["run", "--release"])
     exits(&ran, 0)
-    assert(events.any(fn(event): event.starts_with("wasmtime precompile")), "${debug(&events)}")
-    # Keep code intact and change only Wasmtime's documented version field.
+    assert(events.any(fn(event): event.starts_with("native precompile")), "${debug(&events)}")
+    # Keep code intact and change only what says of which engine it is, the
+    # second word of the image (`Header` in `crates/hd_engine/src/code.rs`).
     let mut foreign = read_bytes!(image).unwrap()
-    version := section(&foreign, ".wasmtime.engine").expect("the engine's section")
-    foreign[version + 2] = 0x21
+    foreign[8] = foreign[8] ^ 1
     write_bytes!(at.root.join("foreign.cwasm"), foreign).unwrap()
     refused := on!(&at, "wasmtime", ["foreign.cwasm"])
     assert(refused.status != 0, refused.stdout)
-    for part in ["incompatible version", "rebuild with `hd build --release`", "--format wasm"]:
+    for part in ["of another version", "rebuild with `hd build --release`", "--format wasm"]:
         assert(refused.stderr.contains(part), refused.stderr)
     # A standalone artifact runs with the sources absent.
     rename!(at.root.join("src"), at.root.join("hidden-src")).unwrap()
@@ -174,7 +172,7 @@ it("compiles only the edited function in a release rebuild", timeout=10minutes):
         let (ran, events) = traced!(at, ["build", "--release"], [("HD_JOBS", "2")])
         exits(&ran, 0)
         let mut counts = events.iter()
-            .filter_map(fn(event): event.strip_prefix("wasmtime precompile: compiled "))
+            .filter_map(fn(event): event.strip_prefix("native precompile: compiled "))
         let (compiled, reused) = counts.next()
             .and_then(fn(rest): rest.split_once(", reused "))
             .expect("no counts of a precompile")
@@ -186,7 +184,7 @@ it("compiles only the edited function in a release rebuild", timeout=10minutes):
     let (cold, _, _) = build!(&at)
     at.write!([("src/main.hd", source.replace("x * 7", "x * 9"))])
     let (compiled, reused, image) = build!(&at)
-    # One Wasm body changes, and release does not inline it (#2839).
+    # One Wasm body changes, and none has it in it.
     assert_equal(compiled, 1, "the edited body alone")
     assert(compiled + reused >= cold, "$compiled + $reused < $cold")
     fresh := Place { root: at.root, cache: at.root.join("../fresh.cache") }
@@ -621,7 +619,7 @@ it("compiles no function in a warm run", timeout=10minutes):
     exits(&edited, 1)
     assert(edited.stdout.contains("1 failed"), edited.stdout)
     assert(
-        events.any(fn(event): event.starts_with("wasmtime test: compiled 1, reused ")),
+        events.any(fn(event): event.starts_with("native test: compiled 1, reused ")),
         "${debug(&events)}",
     )
     assert_equal(code_packs!(&at).len(), last)
@@ -684,34 +682,6 @@ it("reaches one socket through each reference to it", timeout=5minutes):
             "",
         ),
     )
-
-# Read the configuration selected by the CLI, rather than measuring runtime.
-it("compiles a built module at the level that it records", timeout=10minutes):
-    at := case!("wasm-build-profile", "levels")
-    at.own_objects!()
-    check := fn!(module: string, level: string) -> void:
-        let (ran, events) = traced!(&at, ["--engine=wasmtime", module])
-        assert_equal((ran.status, ran.stdout), (0, "module profile\n"), ran.stderr)
-        assert(events.contains(&"wasmtime OptLevel::$level"), "$module: ${debug(&events)}")
-    exits(&at.hd!(["build", "--engine=node"]), 0)
-    check!("build/debug/profile.wasm", "None")
-    exits(&at.hd!(["build", "--engine=node", "--release"]), 0)
-    check!("build/release/profile.wasm", "Speed")
-    release := at.root.join("build/release/profile.wasm")
-    copy!(release, at.root.join("renamed.wasm")).unwrap()
-    check!("renamed.wasm", "Speed")
-    # An unknown custom name is equivalent to an older module without hd.build.
-    # Keep all byte offsets and payloads unchanged, including debug metadata.
-    let mut legacy = read_bytes!(release).unwrap()
-    named := wasm_name("hd.build")
-    let mut places: List[usize] = []
-    for i in 0..legacy.len() - named.len():
-        if legacy[i] == named[0] && legacy.slice(i, i + named.len()) == named:
-            places.push(i)
-    assert_equal(places.len(), 1, "the module names its build section once")
-    legacy[places[0] + 1] = 0x78
-    write_bytes!(at.root.join("legacy.wasm"), legacy).unwrap()
-    check!("legacy.wasm", "None")
 
 # The stage case that looks a program up, given one to find: `which!`, `run!`,
 # `status!` and `spawn!` search the command's own `PATH`, in order, and never

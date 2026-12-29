@@ -49,7 +49,7 @@ else
   else
     echo "packages=false"
   fi
-  if grep -qE '^(vendor/|crates/hd_engine/|crates/hd_native/|crates/hd_host_abi/|crates/hd_run_native/|crates/hd_cache/|crates/hd_run_wasmtime/|crates/hd_run/|crates/hd_command/|crates/hd_stages/|crates/hd_stages_code/|crates/hd_stages_wasmtime/|selfhost/src/durable/|tools/(src/conformance/|tasks/cli-conformance)|host/|\.github/|Cargo\.lock$|Cargo\.toml$|rust-toolchain)' <<< "$changed"; then
+  if grep -qE '^(vendor/|crates/hd_engine/|crates/hd_native/|crates/hd_host_abi/|crates/hd_cache/|crates/hd_run_wasmtime/|crates/hd_run/|crates/hd_command/|crates/hd_stages/|crates/hd_stages_code/|crates/hd_stages_wasmtime/|selfhost/src/durable/|tools/(src/conformance/|tasks/cli-conformance)|host/|\.github/|Cargo\.lock$|Cargo\.toml$|rust-toolchain)' <<< "$changed"; then
     echo "run=true"
   else
     echo "run=false"

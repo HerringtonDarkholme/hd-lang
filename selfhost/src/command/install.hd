@@ -683,7 +683,7 @@ fn installed_program!(
             },
         )
     module := match prebuilt!(artifact, record.format == "cwasm")?:
-        .Built(_, module) => module
+        .Built(module) => module
         _ => return .Err("installed artifact is not one of this hd; $again")
     root.lock.dispose!()
     .Ok(
@@ -692,7 +692,6 @@ fn installed_program!(
             name,
             hosts: .Copied(libraries),
             table: grants_of(&record.capabilities)?,
-            optimized: true,
         },
     )
 
@@ -739,7 +738,7 @@ tests:
             [
                 "prebuilt $at",
                 "write 7 /tmp/hd-run-0/main.wasm",
-                "exec 7 shop(a,--release) node optimized limits: FsRead:/work/data consent: Clock:1 site=/tmp/hd-run-0 0/0",
+                "exec 7 shop(a,--release) node limits: FsRead:/work/data consent: Clock:1 site=/tmp/hd-run-0 0/0",
             ],
         )
 
@@ -753,7 +752,7 @@ tests:
             "native 7 wasmtime /r/installed/${record.generation}/shop.cwasm",
         )
         assert_equal(world.run!(launched, "/r shop --"), (0, "", ""))
-        assert(world.compiler.lines()[1].starts_with("exec 7 shop() wasmtime optimized "))
+        assert(world.compiler.lines()[1].starts_with("exec 7 shop() wasmtime "))
         assert_equal(world.run!(run, ". --root=/r --engine wasmtime --format wasm")._0, 0)
         assert_equal(registry!(&world).commands[&"shop"].format, "wasm")
 

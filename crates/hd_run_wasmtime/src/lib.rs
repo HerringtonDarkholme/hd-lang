@@ -1,4 +1,3 @@
-#![cfg(not(no_engine))]
 #![deny(unsafe_code)]
 //! `hd_run_wasmtime`: the wasmtime engine and the default profile's host
 //! (`docs/compiler/back-half.md` §11.4; `docs/compiler/engines-and-test-runner.md` §18; `crates/hd_run_wasmtime/DESIGN.md`
@@ -69,7 +68,7 @@ mod workers;
 
 pub use cancel::HostInterrupt;
 pub use code_cache::{CodeCache, CodeCacheStats, code_cache_stats, install_code_cache};
-pub use engine::{EngineConfig, Module, OptLevel, WasmtimeEngine, thread_stack};
+pub use engine::{EngineConfig, Module, WasmtimeEngine, thread_stack};
 pub(crate) use engine::{new_store, wasmtime_config};
 pub use host::{HostIo, Wrapped};
 pub use instance::WasmtimeInstance;
@@ -83,7 +82,7 @@ pub use session::{Ran, Stopper, WasmtimeSession};
 pub use stage::{Resident, SendBindings, Stage};
 pub use test_engine::{
     NamedProgram, NativeBodyRunner, PreparedTest, TestEngine, TestEnvironment, TestHostKind,
-    TestModule, TestPoolConfig,
+    TestModule,
 };
 
 pub use precompiled::{

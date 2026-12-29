@@ -7,7 +7,6 @@ pub(crate) mod runner;
 pub(crate) use engine::Pre;
 pub use engine::{
     NamedProgram, PreparedTest, TestEngine, TestEnvironment, TestHostKind, TestModule,
-    TestPoolConfig,
 };
 pub use runner::NativeBodyRunner;
 pub(crate) use runner::TestSteps;

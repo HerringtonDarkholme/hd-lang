@@ -142,11 +142,11 @@ fn define_with<'m>(
                 }
                 match (value, out) {
                     (Value::Void, []) => {}
-                    (Value::Int(v), [one]) => *one = int_val(&results[0], v),
+                    (Value::Int(v), [one]) => *one = int_val(results[0], v),
                     (Value::F64(v), [one]) => *one = Val::F64(v.to_bits()),
                     (Value::Pair(s, v), [a, b]) => {
-                        *a = int_val(&results[0], i64::from(s));
-                        *b = int_val(&results[1], i64::from(v));
+                        *a = int_val(results[0], i64::from(s));
+                        *b = int_val(results[1], i64::from(v));
                     }
                     _ => return Err(site.unexpected_signature()),
                 }
@@ -207,7 +207,7 @@ impl Site {
                 Val::I64(v) => journal::put_int_arg(&mut args, *v),
                 Val::F32(bits) => journal::put_float_arg(&mut args, u64::from(*bits)),
                 Val::F64(bits) => journal::put_float_arg(&mut args, *bits),
-                _ => {}
+                Val::V128(_) => {}
             }
         }
         if let Some(i) = self.input {

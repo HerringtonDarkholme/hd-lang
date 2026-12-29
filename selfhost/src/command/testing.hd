@@ -677,7 +677,7 @@ fn libraries(r: &mut Reader) -> string:
 fn exec(setup: &mut Reader, r: &mut Reader) -> (string, bool):
     name := setup.str()
     args := [for _ in 0..setup.count() => setup.str()]
-    how := "${engine(setup)}${flag(setup, "optimized")}"
+    how := engine(setup)
     limits := limits(setup)
     let limit = ""
     if setup.u8() == 1:

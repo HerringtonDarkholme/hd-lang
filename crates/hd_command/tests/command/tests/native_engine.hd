@@ -39,15 +39,13 @@ it("runs its native image, and no other engine does", timeout=5minutes):
     image := "build/release/shop.cwasm"
     run := fn!(engine: string) -> ProcessOutput $ Env + FsRead + FsWrite + Process:
         at.hd!(["--engine", engine, image])
-    # Each builds over the other's image.
-    for (engine, other) in [("native", "wasmtime"), ("wasmtime", "native")]:
-        exits(&at.hd!(["build", "--release", "--engine", engine]), 0)
-        ran := run!(engine)
-        assert_equal((ran.status, ran.stdout), (0, "shop\n"), ran.stderr)
-        for not in [other, "node"]:
-            ran := run!(not)
-            assert_equal((ran.status, ran.stdout), (101, ""))
-            assert(ran.stderr.contains("name it with `--engine $engine`"), ran.stderr)
+    exits(&at.hd!(["build", "--release", "--engine", "native"]), 0)
+    own := run!("native")
+    assert_equal((own.status, own.stdout), (0, "shop\n"), own.stderr)
+    for not in ["wasmtime", "node"]:
+        ran := run!(not)
+        assert_equal((ran.status, ran.stdout), (101, ""))
+        assert(ran.stderr.contains("name it with `--engine native`"), ran.stderr)
     # What `hd run --release` left is current.
     ran := at.hd!(["run", "--release", "--engine", "native"])
     assert_equal((ran.status, ran.stdout), (0, "shop\n"), ran.stderr)

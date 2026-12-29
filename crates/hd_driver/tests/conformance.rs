@@ -117,8 +117,6 @@ struct Held {
 struct Run {
     module: usize,
     engine: String,
-    #[cfg_attr(not(feature = "wasmtime"), allow(dead_code))]
-    optimized: bool,
     profile: Option<String>,
     work: Work,
 }

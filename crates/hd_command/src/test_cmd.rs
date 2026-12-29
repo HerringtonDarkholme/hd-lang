@@ -109,16 +109,6 @@ impl Package {
         self.program.std
     }
 
-    #[cfg(feature = "wasmtime")]
-    pub(crate) fn release(&self) -> bool {
-        self.asked.release
-    }
-
-    /// The engine that runs its cases.
-    pub(crate) fn engine(&self) -> EngineKind {
-        self.asked.engine
-    }
-
     /// What names the panics of program `p`. A program whose module differs
     /// when it is built again names none.
     fn frames(&self, p: usize) -> Option<&Frames> {

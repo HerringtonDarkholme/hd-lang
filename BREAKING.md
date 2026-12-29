@@ -41,6 +41,15 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 - On Node, `read_text!` keeps a byte order mark at the start of a file, as
   `std-fs.read.text` says and as Wasmtime does (#3384). Code that does not
   want it removes a leading `"\u{feff}"`.
+- hd's own engine runs a program in the process of `hd`, in the place of
+  Wasmtime (#3384). It makes code for x86-64 Linux and Windows, and for arm64
+  Linux and macOS, which are the systems hd is released for. On any other,
+  `cargo install hd-lang` stops with an error. On x86-64 the processor needs
+  SSE4.2, POPCNT, LZCNT and BMI1, which Intel's have since 2013 and AMD's
+  since 2012, and building hd needs a C compiler.
+- A `.cwasm` image that an earlier hd made does not run (#3384); hd says so.
+  To migrate, build it again with `hd build --release`, and install an
+  installed program again.
 
 ## v0.0.16 — 2026-12-27
 

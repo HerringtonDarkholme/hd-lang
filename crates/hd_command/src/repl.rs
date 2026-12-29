@@ -124,7 +124,7 @@ impl Desk {
         crate::join_publishing();
         let thread = std::thread::Builder::new()
             .name("hd-repl".into())
-            .stack_size(kind.worker_stack(OptLevel::Dev).unwrap_or(8 * 1024 * 1024))
+            .stack_size(kind.worker_stack().unwrap_or(8 * 1024 * 1024))
             // cost: one thread for each session.
             .spawn(move || {
                 let mut shell = Shell::new(kind, cwd, program);

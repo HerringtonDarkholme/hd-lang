@@ -389,13 +389,6 @@ pub mod net {
     }
 }
 
-pub mod precompiled {
-    /// The release engine's wasmtime engine, with Cranelift's function
-    /// cache on when `reuse`.
-    pub fn engine(jobs: usize, reuse: bool) -> Result<std::sync::Arc<wasmtime::Engine>, String> {
-        crate::precompiled::engine_with(jobs, reuse, false).map(|e| e.engine)
-    }
-}
 pub mod process {
     pub use crate::process::environment::Environment;
     pub mod native {

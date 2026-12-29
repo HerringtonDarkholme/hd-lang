@@ -518,8 +518,7 @@ pub fn native!(
 
 ## What a file that should hold a module of `hd build` holds.
 pub enum Prebuilt:
-    ## The module, and whether it is optimized.
-    Built(optimized: bool, module: Module)
+    Built(module: Module)
     Unreadable(why: string)
     Invalid(why: string)
     ## It lacks this export.
@@ -552,8 +551,7 @@ fn whether(number: u64, image: Engine?, said: Result[Said, Fault]) -> Prebuilt:
             return .NoEntry(entry)
     for (module, name) in said.unknown():
         return .Unknown("`$module` `$name`")
-    # No image is made of a module that is not optimized.
-    .Built(image.is_some() || said.optimized, module_of(number, image, said))
+    .Built(module_of(number, image, said))
 
 ## Where a durable run is kept, and what it starts from again
 ## (`cli.resume.*`).
@@ -605,7 +603,6 @@ pub struct Start:
     pub name: string
     pub args: List[string]
     pub engine: Engine
-    pub optimized: bool
     pub limits: Limits
     pub consent: Consent
     pub libraries: List[Library] = []
@@ -637,7 +634,6 @@ pub fn exec!(start: &Start) -> Result[string?, string] $ Launcher:
     for arg in &start.args:
         setup.str(*arg)
     put_engine(&mut setup, start.engine)
-    setup.u8(if start.optimized: 1 else: 0)
     start.limits.write(&mut setup)
     start.consent.write(&mut setup)
     setup.u8(if start.time_limit.is_some(): 1 else: 0)

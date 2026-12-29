@@ -15,14 +15,12 @@ path = "src/main.rs"
 [features]
 # Local release-server hook; enabled by this crate's test-only self dependency.
 testing = []
-# The in-process wasmtime engine (`--engine wasmtime`). Off by default:
-# wasmtime is most of a cold build. Only it can stop an input that runs, so the
-# REPL's line editor and Ctrl-C handler come with it.
+# The engine in this process (`--engine wasmtime`). Off by default: its machine
+# code is QBE's, which needs a C compiler to build. Only it can stop an input
+# that runs, so the REPL's line editor and Ctrl-C handler come with it.
 wasmtime = ["dep:hd_run_wasmtime", "dep:hd_stages_wasmtime", "dep:rustyline"]
-# hd's own engine beside it (`--engine native`), on the systems of
-# `crates/hd_engine/targets`; on others it adds nothing. Its machine code is QBE's, which needs a C compiler to build.
-# What `cargo publish` uploads lacks it (`tools/src/publish_crates.hd`).
-native = ["wasmtime", "dep:hd_run_native"]
+# The engine's own name (`--engine native`).
+native = ["wasmtime"]
 # The shipped binary (`--profile dist --features dist`). Developer and
 # test builds, including optimized ones with only `wasmtime`, keep Node.
 # Debug builds keep Node even when tooling enables every feature.
@@ -53,9 +51,6 @@ serde_json = "1"
 wasmprinter = { version = "0.261.0", default-features = false }
 # The REPL prompt uses the shared process signal broker.
 rustyline = { version = "=18.0.1", default-features = false, optional = true }
-
-[target.'cfg(any(all(target_arch = "x86_64", target_os = "linux"), all(target_arch = "aarch64", target_os = "macos"), all(target_arch = "aarch64", target_os = "linux"), all(target_arch = "x86_64", target_os = "windows")))'.dependencies]
-hd_run_native = { path = "../hd_run_native", optional = true }
 
 # Unix: a signal that `hd` hears (SIGINT, SIGTERM or SIGHUP) is passed on to the
 # Node engine's child as SIGUSR2 (`cli.cancel.forward`). Both crates have

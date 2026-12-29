@@ -1,11 +1,8 @@
-//! An engine in this process, over the host `host`: Wasmtime's or that of hd's
-//! own engine, which are the same sources (`crates/hd_run_native`). So
-//! `engine.rs` has this file as a module for each. `absent.rs` has the same
-//! items for a build without one.
+//! The engine in this process. `absent.rs` has the same items for a build
+//! without it.
 
 use hd_run::{HostSetup, RunEnd};
-
-use super::{NAME, host};
+use hd_run_wasmtime as host;
 
 /// The selected C libraries as the host takes them.
 pub(crate) fn libraries(c: &[crate::node::CLibrary]) -> Vec<host::native::c::Library> {
@@ -34,23 +31,19 @@ pub(crate) fn code_cache() -> Option<host::CodeCache> {
 /// time limit or sampling needs them. The C providers `c` are bound before
 /// the guest starts (`host::RunOptions::c`).
 #[allow(unsafe_code)]
-pub(in crate::engine) fn run(
-    level: hd_driver::OptLevel,
+pub(super) fn run(
     image: hd_run::artifact::Image<'_>,
     host: &HostSetup,
     c: &[crate::node::CLibrary],
     sampling: Option<&std::path::Path>,
-    durable: Option<&crate::engine::DurableEngine>,
+    durable: Option<&super::DurableEngine>,
 ) -> Result<RunEnd, String> {
     let _code = match image {
         hd_run::artifact::Image::Wasm(_) => code_cache(),
         hd_run::artifact::Image::Native(_) => None,
     };
-    let mut config = host::EngineConfig::run(level, host.limits.wall_ms, sampling.is_some());
+    let mut config = host::EngineConfig::run(host.limits.wall_ms, sampling.is_some());
     config.compilation_jobs = crate::default_jobs();
-    let _configured = hd_base::trace::span("engine", || {
-        format!("{NAME} OptLevel::{:?}", config.cranelift_opt)
-    });
     let io = host::HostIo::process();
     let libraries = libraries(c);
     let module = match image {
@@ -79,14 +72,14 @@ pub(in crate::engine) fn run(
     }
 }
 
-pub(in crate::engine) fn native_key(epochs: bool) -> Result<hd_base::Hash128, String> {
+pub(super) fn native_key(epochs: bool) -> Result<hd_base::Hash128, String> {
     host::precompile_key(epochs)
 }
 
-/// A build's release image (#2826): each function whose CLIF the last
-/// build of `out` compiled too takes that build's machine code from the
-/// code cache, so an edit recompiles only the functions it changed.
-pub(in crate::engine) fn precompile_reusing(
+/// A build's release image (#2826): each function that the last build of
+/// `out` compiled too takes that build's machine code from the code cache, so
+/// an edit recompiles only the functions it changed.
+pub(super) fn precompile_reusing(
     wasm: &[u8],
     out: &std::path::Path,
     epochs: bool,
@@ -97,8 +90,8 @@ pub(in crate::engine) fn precompile_reusing(
 }
 
 /// The stack a test worker thread needs to host a guest.
-pub(crate) fn worker_stack(level: hd_driver::OptLevel) -> usize {
-    host::thread_stack(&host::EngineConfig::pipeline(level))
+pub(crate) fn worker_stack() -> usize {
+    host::thread_stack(&host::EngineConfig::default())
 }
 
 /// A session, and the code cache its inputs share with earlier runs, which goes
@@ -110,7 +103,7 @@ struct Live {
 
 /// A session of a REPL on this process's own streams, which the program `hd`
 /// shares.
-pub(in crate::engine) fn session() -> Result<Box<dyn crate::engine::Session>, String> {
+pub(super) fn session() -> Result<Box<dyn super::Session>, String> {
     let setup = HostSetup {
         grants: hd_run::Grants::default(),
         limits: hd_run::Limits::default(),
@@ -119,8 +112,7 @@ pub(in crate::engine) fn session() -> Result<Box<dyn crate::engine::Session>, St
     };
     // Before the engine, so its inputs reuse earlier runs' functions.
     let code = code_cache();
-    let config = host::EngineConfig::pipeline(hd_driver::OptLevel::Dev);
-    let engine = host::WasmtimeEngine::new(config)?;
+    let engine = host::WasmtimeEngine::new(host::EngineConfig::default())?;
     let journal = hd_stages::durable::session::lazy(crate::selfhost::start_durable);
     let session = engine.session(&setup, host::HostIo::process(), journal);
     let session = session.map_err(|error| match error {
@@ -132,7 +124,7 @@ pub(in crate::engine) fn session() -> Result<Box<dyn crate::engine::Session>, St
     }))
 }
 
-impl crate::engine::Stop for host::Stopper {
+impl super::Stop for host::Stopper {
     fn stop(&self) {
         self.stop();
     }
@@ -142,8 +134,8 @@ impl crate::engine::Stop for host::Stopper {
     }
 }
 
-impl crate::engine::Session for Live {
-    fn stopper(&self) -> std::sync::Arc<dyn crate::engine::Stop> {
+impl super::Session for Live {
+    fn stopper(&self) -> std::sync::Arc<dyn super::Stop> {
         std::sync::Arc::new(self.session.stopper())
     }
 
@@ -152,15 +144,8 @@ impl crate::engine::Session for Live {
         wasm: &[u8],
         sources: &[(u32, &str)],
         live: Option<u32>,
-    ) -> Result<hd_run_wasmtime::Ran, String> {
-        let ran = self.session.run(wasm, sources, live)?;
-        Ok(hd_run_wasmtime::Ran {
-            kept: ran.kept,
-            skipped: ran.skipped,
-            dropped: ran.dropped,
-            reason: ran.reason,
-            live: ran.live,
-        })
+    ) -> Result<host::Ran, String> {
+        self.session.run(wasm, sources, live)
     }
 
     fn clear(&mut self) -> Result<(), String> {

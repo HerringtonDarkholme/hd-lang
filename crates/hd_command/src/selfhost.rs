@@ -469,12 +469,8 @@ mod tests {
         let dir = hd_testkit::Scratch::new(&root.to_string_lossy(), "hd-shipped-images");
         let key = |text: &str| hd_base::hash128(text.as_bytes());
         let wasm = b"\0asm\x01\0\0\0";
-        let image = hd_run::artifact::encode(
-            vec![1],
-            wasm,
-            key("ours"),
-            hd_run::artifact::Maker::Wasmtime,
-        )?;
+        let image =
+            hd_run::artifact::encode(vec![1], wasm, key("ours"), hd_run::artifact::Maker::Hd)?;
         let in_cache = Path::new("/cache/native/stages/hd-1.cwasm");
         assert_eq!(shipped(&dir, key("ours"), in_cache), None);
         std::fs::write(dir.join("hd-1.cwasm"), image).map_err(|e| e.to_string())?;

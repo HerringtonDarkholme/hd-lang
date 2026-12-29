@@ -227,7 +227,7 @@ fn put_scalars(out: &mut Vec<u8>, vals: &[Val]) {
             Val::I64(v) => put_int_arg(out, *v),
             Val::F32(bits) => put_float_arg(out, u64::from(*bits)),
             Val::F64(bits) => put_float_arg(out, *bits),
-            _ => {}
+            Val::V128(_) => {}
         }
     }
 }
@@ -336,7 +336,7 @@ impl Site {
                 ValType::I64 => Val::I64(hd_base::leb::get(request, &mut at, 64)?.cast_signed()),
                 ValType::F32 => Val::F32(u32::try_from(float(&mut at)?).ok()?),
                 ValType::F64 => Val::F64(float(&mut at)?),
-                _ => return None,
+                ValType::V128 => return None,
             });
         }
         let bytes = request.get(at..)?.to_vec();
@@ -524,7 +524,7 @@ impl Site {
                         Val::F64(bits)
                     }
                 }
-                _ => return Err(bad()),
+                ValType::V128 => return Err(bad()),
             };
         }
         let rest = &reply[at..];

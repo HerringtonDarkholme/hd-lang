@@ -2,11 +2,11 @@
 # Records how often each part of the compiler's stages runs, for the machine
 # code that hd's own engine makes of them (crates/README.md, "hd's Own Engine").
 # It writes the counts into the modules in target/stages/, which `hd` loads
-# until an input of a stage changes; other engines skip them. What `hd` writes
+# until an input of a stage changes; Node skips them. What `hd` writes
 # stays the same. Run scripts/build-stages.sh before it.
 #
 #   bash scripts/engine-profile.sh
-#   scripts/own-engine.sh build --release -p hd_command --features wasmtime
+#   cargo build --release -p hd_command --features wasmtime
 #
 # With counts, `hd check` of selfhost/ takes a tenth less processor time.
 #
@@ -19,7 +19,7 @@ cd "$root"
 out="$root/target/engine-profile"
 rm -rf "$out"
 mkdir -p "$out/records" "$out/work"
-HD_ENGINE_RECORDS="$out/records" scripts/own-engine.sh build --release \
+HD_ENGINE_RECORDS="$out/records" cargo build --release \
   -p hd_command --features wasmtime
 # A later build takes its place in target/.
 cp target/release/hd "$out/hd"

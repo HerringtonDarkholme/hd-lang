@@ -231,7 +231,7 @@ pub(crate) fn usize_arg(params: &[Val], i: usize) -> wasmtime::Result<usize> {
 }
 
 /// The value of result type `ty` for the integer `v`.
-pub(crate) fn int_val(ty: &ValType, v: i64) -> Val {
+pub(crate) fn int_val(ty: ValType, v: i64) -> Val {
     match ty {
         ValType::I64 => Val::I64(v),
         // A narrower result keeps its low bits, as a JS number crossing to

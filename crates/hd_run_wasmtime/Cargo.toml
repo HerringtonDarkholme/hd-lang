@@ -6,7 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 include.workspace = true
-description = "The in-process wasmtime engine and its host providers (hd compiler internals, no stable API; install `hd-lang`)"
+description = "The host of hd's own engine and its providers (hd compiler internals, no stable API; install `hd-lang`)"
 
 # The unit tests are `tests/unit`, over the `internals` facade
 # (src/internals.rs): a test build then compiles this library once, not
@@ -21,7 +21,6 @@ testing = []
 
 [dependencies]
 tempfile = "=3.27.0"
-# `OptLevel`, which selects the engine options (`EngineConfig::pipeline`).
 hd_base = { workspace = true }
 # The compiled cache's private `clpack` entries (`code_cache.rs`).
 hd_cache = { workspace = true, features = ["disk"] }
@@ -46,8 +45,6 @@ webpki-roots = "=1.0.9"
 # C providers (#2388): opens a package's `native/<target-triple>/` library
 # and takes its entry symbol, on every platform `hd` ships for.
 libloading = "=0.9.1"
-# Scoped compiler workers inherit the current module's function-cache session.
-rayon = "1"
 # The `hd-io` runtime that offloaded host operations run on
 # one current-thread runtime, so no `rt-multi-thread`; no `macros`,
 # `signal` or `fs`.
@@ -59,21 +56,7 @@ tokio = { version = "=1.53.2", default-features = false, features = [
     "sync",
     "time",
 ] }
-# The engine of docs/compiler/engines-and-test-runner.md §18.1: Cranelift and linear memory, with nothing the CLI does not use (no component
-# model, no async, no WASI). Pooling is selected only by the test engine.
-# `incremental-cache` keeps compiled functions across runs (`code_cache.rs`).
-# `threads` validates the atomic instructions of `std.rt.memory` (`module.rt.memory.atomic`).
-wasmtime = { version = "=52.0.0-rc.1", default-features = false, features = [
-    "async",
-    "cranelift",
-    "incremental-cache",
-    "parallel-compilation",
-    "pooling-allocator",
-    "profiling",
-    "runtime",
-    "std",
-    "threads",
-] }
+wasmtime = { package = "hd_engine", path = "../hd_engine" }
 
 [lints]
 workspace = true
@@ -88,7 +71,8 @@ harness = false
 hd_run_wasmtime = { path = ".", features = ["testing"] }
 # Makes a bound socket that does not listen, for the connector's tests.
 socket2 = { version = "0.6", features = ["all"] }
-# Errno constants in tests.
+# A test whose compile waits on a worker of a pool.
+rayon = "1"
 wasm-encoder = "=0.258.3"
 # Whole-history REPL session tests build with hd_driver and run here;
 # session-collection tests (C2) build them with hd_driver.
@@ -117,8 +101,7 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage
 hostname = "0.4"
 
 [target.'cfg(unix)'.dependencies]
-# Wasmtime's initial Unix mmap allocation reports this concrete errno type;
-# `process` kills a child's process group (`process/native.rs`); `system`
+# The engine's first mapping reports this concrete errno type; `process` kills a child's process group (`process/native.rs`); `system`
 # reads the host name for `Sys.hostname` (`sys/platform.rs`); `fs` makes FIFOs
 # and reads descriptor flags in tests.
 rustix = { version = "=1.1.6", default-features = false, features = ["fs", "mm", "param", "process", "std", "system", "termios"] }

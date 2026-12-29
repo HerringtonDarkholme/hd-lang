@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use hd_cache::MemoryStore;
-use wasmtime::{InstanceAllocationStrategy, InstancePre, Linker, PoolingAllocationConfig};
+use wasmtime::{InstancePre, Linker};
 
 use crate::host::{Host, define_test};
 use crate::{EngineConfig, Module, RuntimeProfile, WasmtimeEngine};
@@ -24,13 +24,6 @@ impl TestHostKind {
             Self::Unit | Self::Integration => RuntimeProfile::Default,
         }
     }
-}
-
-/// Slots bound simultaneous stores, not the amount of committed memory.
-#[derive(Clone, Copy, Debug)]
-pub struct TestPoolConfig {
-    pub workers: u32,
-    pub shrink_spares: u32,
 }
 
 pub(crate) struct Inner {
@@ -70,56 +63,19 @@ pub struct PreparedTest {
 }
 
 impl TestEngine {
-    pub fn new(config: EngineConfig, pool: TestPoolConfig) -> Result<Self, String> {
+    pub fn new(config: EngineConfig) -> Result<Self, String> {
         // Every case has a time limit the host enforces while it computes
         // (`report_timeout`, `--time-limit`): its code has epoch checks.
         let config = EngineConfig {
             epochs: true,
             ..config
         };
-        if pool.workers == 0 {
-            return Err("the test pool needs at least one worker".into());
-        }
-        let slots = pool
-            .workers
-            .checked_add(pool.shrink_spares)
-            .ok_or_else(|| "the test pool slot count overflows".to_owned())?;
-        let memories = slots
-            .checked_mul(3)
-            .ok_or_else(|| "the test memory slot count overflows".to_owned())?;
-        // The engine stays per `TestEngine`: pool slots bound simultaneous
-        // stores, so sharing the pool would merge independent capacity
-        // contracts. Only compiled modules are shared, per engine below.
-        let mut base = crate::wasmtime_config(config);
-        let mut allocator = PoolingAllocationConfig::default();
-        allocator
-            .total_core_instances(slots)
-            // Exchange and heap, plus the optional wide-value shadow stack.
-            // No case runs on a stack of its own.
-            .total_stacks(0)
-            .total_memories(memories)
-            // See `docs/compiler/wasm.md` §23.2.
-            .max_memories_per_module(3)
-            // As far as the reservation goes, so that a Wasm64 case's heap
-            // passes 4 GiB, which is wasmtime's default here.
-            .max_memory_size(
-                usize::try_from(crate::engine::MEMORY_RESERVATION)
-                    .map_err(|error| error.to_string())?,
-            )
-            .total_tables(slots)
-            // The function table has no limit of its own (#1568, DESIGN.md
-            // §23.8); wasmtime's defaults (20,000 table elements, 1 MiB of
-            // instance metadata, about 32 bytes per function) refused a
-            // program with 32,786 functions. Both now allow 2^17 functions.
-            .table_elements(1 << 17)
-            .max_core_instance_size(1 << 22);
-        base.memory_reservation_for_growth(0)
-            .allocation_strategy(InstanceAllocationStrategy::Pooling(allocator));
-        let code = crate::code_cache::configure(&mut base);
-        let engine = Arc::new(wasmtime::Engine::new(&base).map_err(|error| error.to_string())?);
+        // The engine stays per `TestEngine`, so its modules go with it.
+        let engine = wasmtime::Engine::new(&crate::wasmtime_config(config));
+        let engine = Arc::new(engine.map_err(|error| error.to_string())?);
         crate::runtime::epochs::register(&engine)?;
         Ok(Self(Arc::new(Inner {
-            cache: crate::cache::ModuleCache::new(&engine, code, config.compilation_jobs),
+            cache: crate::cache::ModuleCache::default(),
             config,
             engine,
         })))
@@ -133,7 +89,7 @@ impl TestEngine {
         })
     }
 
-    /// Compile a test program whose Cranelift pack can span source edits.
+    /// Compile a test program whose pack can span source edits.
     /// In-process module reuse still requires identical Wasm bytes.
     pub fn compile_test(
         &self,
@@ -150,7 +106,7 @@ impl TestEngine {
     /// translates no function (`code_cache::compile_image`).
     pub fn compile_image(&self, wasm: &[u8]) -> Result<TestModule, String> {
         self.module(wasm, |inner| {
-            inner.cache.compile_image(&inner.engine, wasm).map(Arc::new)
+            crate::code_cache::compile_image(&inner.engine, wasm).map(Arc::new)
         })
     }
 
@@ -208,7 +164,6 @@ impl TestEngine {
 }
 
 /// A package executable compiled once, on an ordinary on-demand engine.
-/// Running it cannot exhaust a parent's test-pool slot while that case waits.
 #[derive(Clone)]
 pub struct NamedProgram {
     pub(crate) name: String,

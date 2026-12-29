@@ -22,7 +22,6 @@ use super::build::{Module, engine, kept};
 use super::durable;
 use super::{text, whole};
 use crate::engine::{EngineKind, ProgramLimits};
-use crate::level_of;
 use crate::node::CLibrary;
 use crate::report::{self, Reporter};
 
@@ -32,8 +31,6 @@ pub(crate) struct Setup {
     pub(crate) program: String,
     pub(crate) args: Vec<String>,
     pub(crate) engine: EngineKind,
-    /// Whether its module is optimized (`cli.profile.pipeline.one`).
-    pub(crate) optimized: bool,
     pub(crate) grants: Grants,
     pub(crate) limits: ProgramLimits,
     /// Where `--profile` writes.
@@ -48,7 +45,6 @@ pub(crate) struct Setup {
 pub(crate) struct Next {
     pub(crate) host: HostSetup,
     pub(crate) engine: EngineKind,
-    pub(crate) optimized: bool,
     pub(crate) profile: Option<PathBuf>,
     pub(crate) reporter: Reporter,
     pub(crate) module: Module,
@@ -106,7 +102,6 @@ impl Setup {
         let program = r.str().to_owned();
         let args = (0..r.count()).map(|_| r.str().to_owned()).collect();
         let engine = engine(r)?;
-        let optimized = r.u8() == 1;
         let grants = grants(r);
         let limits = ProgramLimits {
             wall_ms: (r.u8() == 1).then(|| r.u64()),
@@ -120,7 +115,6 @@ impl Setup {
             program,
             args,
             engine,
-            optimized,
             grants,
             limits,
             profile,
@@ -139,7 +133,6 @@ impl Setup {
                 program: self.program,
             },
             engine: self.engine,
-            optimized: self.optimized,
             profile: self.profile,
             site: self.site,
             reporter: self.reporter,
@@ -255,7 +248,6 @@ impl Next {
         let mut reporter = self.reporter;
         let ended = crate::engine::run(
             self.engine,
-            level_of(self.optimized),
             match &self.module.native {
                 Some(native) => hd_run::artifact::Image::Native(native),
                 None => hd_run::artifact::Image::Wasm(&self.module.wasm),

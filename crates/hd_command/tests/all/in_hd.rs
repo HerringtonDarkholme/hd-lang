@@ -21,7 +21,7 @@ fn the_tests_of_the_command_pass() {
     let cache = hd_testkit::Scratch::new(env!("CARGO_TARGET_TMPDIR"), "command-tests-cache");
     let shared = crate::shared();
     let released = crate::released();
-    let engine = if cfg!(native_engine) {
+    let engine = if cfg!(feature = "native") {
         "native"
     } else if cfg!(feature = "wasmtime") {
         "wasmtime"

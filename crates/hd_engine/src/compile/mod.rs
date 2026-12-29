@@ -30,8 +30,8 @@ pub struct Options {
     pub counts: bool,
     /// Whether code records how often each part of it runs.
     pub records: bool,
-    /// Whether more than one thread compiles.
-    pub parallel: bool,
+    /// How many threads compile, at most.
+    pub threads: usize,
 }
 
 /// The code of a module, which runs at any address.
@@ -135,17 +135,17 @@ pub fn compile(
     wasm: &[u8],
     meta: &Meta,
     options: Options,
-    store: Option<&Units<'_>>,
+    mut store: Option<Units<'_>>,
 ) -> Result<(Layout, Code)> {
     let end = layout::end(meta).ok_or_else(|| bad("the module has too many globals and tables"))?;
     // One that shares another's memory has its place in this process.
-    let store_of_all = store.filter(|_| !layout::is_beside(end));
-    let known = store_of_all.and_then(Units::module);
+    let of_all = !layout::is_beside(end);
+    let known = store.as_mut().filter(|_| of_all).and_then(Units::module);
     let (places, units) = if let Some(known) = known {
         known
     } else {
-        let made = translated(wasm, meta, options, end, store)?;
-        if let Some(store) = store_of_all {
+        let made = translated(wasm, meta, options, end, store.as_mut())?;
+        if let Some(store) = store.filter(|_| of_all) {
             store.keep(&made.0, &made.1);
         }
         made
@@ -162,7 +162,7 @@ fn translated(
     meta: &Meta,
     options: Options,
     end: i64,
-    store: Option<&Units<'_>>,
+    store: Option<&mut Units<'_>>,
 ) -> Result<(Box<[i32]>, Vec<Unit>)> {
     let (parts, code_end) = parts(wasm, meta.imported_funcs)?;
     let count = parts.len() + 1;
@@ -184,12 +184,7 @@ fn translated(
         made: Mutex::new(made),
     });
     let pool = pool()?;
-    // The pool that the caller is on says how many it wants.
-    let threads = if options.parallel {
-        rayon::current_num_threads().min(count)
-    } else {
-        1
-    };
+    let threads = options.threads.min(pool.current_num_threads()).min(count);
     // All before the first is translated, which reads others' bodies too.
     let left = Mutex::new(parts.into_iter());
     let error = Mutex::new(None);
@@ -204,22 +199,32 @@ fn translated(
             }
         }
     };
-    // cost: a task for each thread, at most one for each part.
-    pool.scope(|scope| (0..threads).for_each(|_| scope.spawn(|_| check())));
-    if let Some(error) = lock(&error).take() {
-        return Err(error);
-    }
-    let (asks, asked) = store.map(Units::asks).unzip();
+    let (asks, asked) = store.as_deref().map(Units::asks).unzip();
     let asks = asks.unwrap_or_default();
-    pool.in_place_scope(|scope| {
-        // cost: as above, and the store is asked once for each part.
-        for asks in std::iter::repeat_n(asks, threads) {
-            scope.spawn(|_| work.run(asks));
+    // cost: a task for each thread, at most one for each part, twice, and the
+    // store is asked once for each part. A thread waits for them, which no
+    // caller may do that is a worker of another pool: it would run that pool's
+    // other tasks meanwhile, above the locks that it holds.
+    let compile = |asks: Asks| {
+        pool.scope(|scope| (0..threads).for_each(|_| scope.spawn(|_| check())));
+        if lock(&error).is_some() {
+            return;
         }
+        pool.scope(|scope| {
+            for asks in std::iter::repeat_n(asks, threads) {
+                scope.spawn(|_| work.run(asks));
+            }
+        });
+    };
+    std::thread::scope(|scope| {
+        scope.spawn(|| compile(asks));
         if let (Some(store), Some(asked)) = (store, asked) {
             store.serve(&asked);
         }
     });
+    if let Some(error) = lock(&error).take() {
+        return Err(error);
+    }
     let made = std::mem::take(&mut *lock(&work.made));
     if let Some(error) = made.error {
         return Err(error);

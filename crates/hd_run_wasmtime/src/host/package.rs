@@ -1097,10 +1097,10 @@ pub(crate) fn define(
                 // length. The signature check above fixed the counts.
                 let reply = |out: &mut [wasmtime::Val], status: i64, value: i64| {
                     if let [s, v] = &results[..] {
-                        out[0] = int_val(s, status);
-                        out[1] = int_val(v, value);
+                        out[0] = int_val(*s, status);
+                        out[1] = int_val(*v, value);
                     } else if let [one] = &results[..] {
-                        out[0] = int_val(one, value);
+                        out[0] = int_val(*one, value);
                     }
                 };
                 let value = match part {

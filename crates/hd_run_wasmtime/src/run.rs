@@ -155,7 +155,7 @@ pub unsafe fn run_native(
     options: &RunOptions<'_>,
 ) -> Result<RunEnd, String> {
     run_image(
-        EngineConfig::pipeline(hd_base::OptLevel::Optimized),
+        EngineConfig::default(),
         hd_run::artifact::Image::Native(native),
         setup,
         io,
@@ -175,7 +175,7 @@ fn run_image(
     let traced = crate::fs::durable::inherit();
     std::thread::scope(|scope| {
         std::thread::Builder::new()
-            .name("hd-wasmtime".into())
+            .name("hd-program".into())
             .stack_size(thread_stack(&config))
             .spawn_scoped(scope, move || {
                 traced();

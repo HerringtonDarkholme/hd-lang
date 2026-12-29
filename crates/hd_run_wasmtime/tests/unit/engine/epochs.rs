@@ -1,8 +1,8 @@
 //! Epoch checks (#2881): a plain run's code, and a release image, have
-//! none; a run with a time limit or sampling has one at the function's
-//! entry and one at the head of each loop, which runs every round.
+//! none; a run with a time limit or sampling has one at the head of each loop,
+//! which runs every round. A function that calls no other and has no loop ends
+//! by itself, so its entry has none.
 
-use hd_base::OptLevel;
 use hd_run_wasmtime::EngineConfig;
 use hd_run_wasmtime::internals::{load_image, wasmtime_config};
 
@@ -64,19 +64,18 @@ fn compiled(config: EngineConfig) -> (wasmtime::Engine, wasmtime::Module) {
 
 #[test]
 fn a_plain_release_run_has_no_epoch_check() {
-    let (engine, module) = compiled(EngineConfig::run(OptLevel::Optimized, None, false));
+    let (engine, module) = compiled(EngineConfig::run(None, false));
     assert_eq!(checks(&engine, &module, 1000), 0);
 }
 
 #[test]
-fn a_time_limit_or_sampling_checks_at_the_entry_and_each_round() {
+fn a_time_limit_or_sampling_checks_each_round() {
     for (wall_ms, sampling) in [(Some(1000), false), (None, true)] {
-        let config = EngineConfig::run(OptLevel::Optimized, wall_ms, sampling);
+        let config = EngineConfig::run(wall_ms, sampling);
         let (engine, module) = compiled(config);
-        // One at the entry, then one at the loop's head per round.
         assert_eq!(
             checks(&engine, &module, 1000),
-            1001,
+            1000,
             "{wall_ms:?} {sampling}"
         );
     }
@@ -85,19 +84,11 @@ fn a_time_limit_or_sampling_checks_at_the_entry_and_each_round() {
 #[test]
 fn the_release_image_has_no_epoch_check_and_loads_into_no_engine_with_them() {
     let image = hd_run_wasmtime::precompile(&counting_loop(), 1, false).expect("precompile");
-    let plain = wasmtime::Engine::new(&wasmtime_config(EngineConfig::run(
-        OptLevel::Optimized,
-        None,
-        false,
-    )))
-    .expect("engine");
+    let plain =
+        wasmtime::Engine::new(&wasmtime_config(EngineConfig::run(None, false))).expect("engine");
     let module = load_image(&plain, &image).expect("the plain engine loads the image");
     assert_eq!(checks(&plain, &module, 1000), 0);
-    let checked = wasmtime::Engine::new(&wasmtime_config(EngineConfig::run(
-        OptLevel::Optimized,
-        Some(1000),
-        false,
-    )))
-    .expect("engine");
+    let checked = wasmtime::Engine::new(&wasmtime_config(EngineConfig::run(Some(1000), false)))
+        .expect("engine");
     assert!(load_image(&checked, &image).is_none());
 }

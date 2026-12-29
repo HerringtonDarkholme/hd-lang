@@ -309,7 +309,7 @@ fn a_registered_provider_is_called_and_its_result_reaches_the_guest() {
                 image,
                 &wasm,
                 hd_base::Hash128(0),
-                hd_run::artifact::Maker::Wasmtime,
+                hd_run::artifact::Maker::Hd,
             )
             .expect("native metadata");
             let path = directory.join("provider.cwasm");

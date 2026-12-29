@@ -12,11 +12,11 @@ use crate::host::{
 use crate::runtime::epochs;
 use crate::{cache, limits};
 
-/// The wasmtime configuration of §18.1, as data.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The engine's options, as data.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct EngineConfig {
-    pub cranelift_opt: OptLevel,
-    /// Compiler workers for one module; fixture pools leave this at one.
+    /// The threads that compile one module; fixture pools, which compile
+    /// modules side by side, leave this at one.
     pub compilation_jobs: usize,
     /// `Config::max_wasm_stack`: the profile's stack limit.
     pub max_wasm_stack: usize,
@@ -27,8 +27,7 @@ pub struct EngineConfig {
     /// (`--profile`), a REPL stop, an embedder's [`crate::HostInterrupt`].
     /// A plain `hd run` needs none: an unhandled Ctrl-C ends the process
     /// (`cli.cancel.kill`). A module compiled either way loads only into
-    /// an engine of the same choice: it is part of the engine's key and of
-    /// wasmtime's compatibility hash, which keys every image.
+    /// an engine of the same choice, which is in every image's key.
     pub epochs: bool,
     /// What native symbols the program's code is registered with. A stage
     /// of the compiler registers none ([`crate::Stage`]): `HD_PROFILE` asks
@@ -36,30 +35,27 @@ pub struct EngineConfig {
     pub profiler: Option<hd_run::NativeProfiler>,
     /// Whether compiled code counts the instructions it runs
     /// (`Config::consume_fuel`), so that a stage's work can be reported
-    /// (`HD_WORK`'s `stage_fuel`). It is part of the same hash.
+    /// (`HD_WORK`'s `stage_fuel`). It is in the same key.
     pub metered: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum OptLevel {
-    /// The dev pipeline: no optimization, backtracking register allocator
-    /// (§18.1).
-    None,
-    /// The optimized pipeline, `--release`.
-    Speed,
+impl EngineConfig {
+    /// The engine options of a program's run: epoch checks only when what
+    /// stops Wasm that computes from outside is in use, its time limit
+    /// (`wall_ms`) or guest sampling. A Ctrl-C needs none
+    /// (`cli.cancel.kill`).
+    #[must_use]
+    pub fn run(wall_ms: Option<u64>, sampling: bool) -> EngineConfig {
+        EngineConfig {
+            epochs: wall_ms.is_some() || sampling,
+            ..EngineConfig::default()
+        }
+    }
 }
 
-impl EngineConfig {
-    /// The engine options of a build's optimization level
-    /// (`docs/compiler/optimizer.md` (optimization pipelines) §3.1): Cranelift `None` for the dev pipeline
-    /// (`hd run`), `Speed` for the optimized one (`--release`).
-    #[must_use]
-    pub fn pipeline(level: hd_base::OptLevel) -> EngineConfig {
+impl Default for EngineConfig {
+    fn default() -> Self {
         EngineConfig {
-            cranelift_opt: match level {
-                hd_base::OptLevel::Dev => OptLevel::None,
-                hd_base::OptLevel::Optimized => OptLevel::Speed,
-            },
             compilation_jobs: 1,
             // 16 MiB (#2396): reserved address space, touched only as
             // frames grow, so deep recursion costs nothing until it runs.
@@ -70,30 +66,6 @@ impl EngineConfig {
         }
     }
 }
-
-impl EngineConfig {
-    /// The engine options of a program run at `level`: epoch checks only
-    /// when what stops Wasm that computes from outside is in use, its time
-    /// limit (`wall_ms`) or guest sampling. A Ctrl-C needs none
-    /// (`cli.cancel.kill`).
-    #[must_use]
-    pub fn run(level: hd_base::OptLevel, wall_ms: Option<u64>, sampling: bool) -> EngineConfig {
-        EngineConfig {
-            epochs: wall_ms.is_some() || sampling,
-            ..EngineConfig::pipeline(level)
-        }
-    }
-}
-
-impl Default for EngineConfig {
-    fn default() -> Self {
-        EngineConfig::pipeline(hd_base::OptLevel::Dev)
-    }
-}
-
-/// The room for the compiler's own work on a stage's stack: what a thread
-/// that compiles has.
-const ANSWER_STACK: usize = 32 << 20;
 
 /// The native stack of the thread a program runs on: its Wasm stack limit
 /// and room for the host and the compiler. A caller runs `run` (or the
@@ -110,7 +82,7 @@ pub struct WasmtimeEngine {
 }
 
 impl WasmtimeEngine {
-    /// The engine of `config`, or the reason wasmtime refused it.
+    /// The engine of `config`, or the reason the engine refused it.
     pub fn new(config: EngineConfig) -> Result<WasmtimeEngine, String> {
         Self::new_with_profile(config, crate::profiles::RuntimeProfile::Default)
     }
@@ -345,70 +317,24 @@ fn host_of(setup: &HostSetup, io: HostIo) -> Host {
     )
 }
 
-/// The address space each linear memory reserves. A heap that threads share
-/// never moves, so it can't grow past its reservation, and neither can a
-/// memory of the test pool: this is what such a Wasm64 heap declares
-/// (`hd_driver::wasm::shared_heap_pages`), 16 GiB. Any other heap moves once
-/// it outgrows this. A Wasm32 heap needs 4 GiB of it for its loads to go
-/// without bounds checks.
-///
-/// cost: address space alone, until a page is touched.
-pub const MEMORY_RESERVATION: u64 = 16 << 30;
-
-/// Wasmtime settings, plus the native symbol registration `config` selects.
+/// The engine's own form of `config`.
 #[must_use]
 pub fn wasmtime_config(config: EngineConfig) -> wasmtime::Config {
     let mut c = wasmtime::Config::new();
-    c.wasm_gc(false)
-        .wasm_multi_value(true)
-        .wasm_bulk_memory(true)
-        // The atomics of `std.rt.memory`, and the shared heap of a program
-        // that starts threads (`module.rt.thread.heap`, a tier 2 feature).
-        .wasm_threads(true)
-        .shared_memory(true)
-        .wasm_extended_const(true)
-        // A Wasm64 program's heap is a 64-bit memory (`types.usize.targets`,
-        // `module.rt.memory.pages.wasm64`); the exchange buffer stays 32-bit.
-        .wasm_memory64(true)
-        .memory_reservation(MEMORY_RESERVATION)
-        // Release builds lower marked calls to `return_call` (#2422).
-        // Wasmtime's Cranelift code uses its `tail` convention whether or
-        // not the proposal is on, so this changes no machine code.
-        .wasm_tail_call(true)
-        .epoch_interruption(config.epochs)
+    c.epoch_interruption(config.epochs)
         .consume_fuel(config.metered)
-        // Guest faults use signal handlers on macOS too, as on Linux. The
-        // Mach-port handler thread aborts the process when any handled
-        // signal (tokio's SIGCHLD for `Process.run!`, Ctrl-C) lands on it
-        // (#160, `tests/child_signals.rs`). The trap handler is
-        // process-wide: every engine in the process must agree.
-        .macos_use_mach_ports(false)
-        // A panic report lists every frame (cli.test.report.frame), not
-        // wasmtime's default twenty. A frame takes at least 16 bytes of the
-        // Wasm stack (a return address and a frame pointer), so this bound
-        // drops none. A backtrace is taken only on a trap, into a vector of
-        // this capacity.
+        // A panic report lists every frame (cli.test.report.frame). A frame
+        // takes at least 16 bytes of the Wasm stack, so this bound drops none.
+        // A backtrace is taken only on a trap, into a vector of this capacity.
         .wasm_backtrace_max_frames(std::num::NonZeroUsize::new(
             (config.max_wasm_stack / 16).max(1),
         ))
         .max_wasm_stack(config.max_wasm_stack)
-        // A stage runs on a stack of its own (`stage.rs`), and what the
-        // compiler answers it runs there too, above the stage's frames.
-        // cost: address space alone, until a page is touched.
-        .async_stack_size(config.max_wasm_stack + ANSWER_STACK)
-        // Single-program callers opt in within their job budget; fixture
-        // pools already parallelize across modules and stay serial here.
-        .parallel_compilation(config.compilation_jobs > 1)
-        .cranelift_opt_level(match config.cranelift_opt {
-            OptLevel::None => wasmtime::OptLevel::None,
-            OptLevel::Speed => wasmtime::OptLevel::Speed,
-        });
-    if let Some(profiler) = config.profiler {
-        c.profiler(match profiler {
-            hd_run::NativeProfiler::PerfMap => wasmtime::ProfilingStrategy::PerfMap,
-            hd_run::NativeProfiler::JitDump => wasmtime::ProfilingStrategy::JitDump,
-        });
-    }
+        .compile_threads(config.compilation_jobs)
+        .profiler(config.profiler.map(|profiler| match profiler {
+            hd_run::NativeProfiler::PerfMap => wasmtime::Profiler::PerfMap,
+            hd_run::NativeProfiler::JitDump => wasmtime::Profiler::JitDump,
+        }));
     c
 }
 

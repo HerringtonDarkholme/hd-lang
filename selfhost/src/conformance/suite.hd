@@ -126,7 +126,6 @@ pub struct Run:
     pub module: usize
     ## `node` or `wasmtime`.
     pub engine: string
-    pub optimized: bool
     pub profile: string?
     pub work: Work
 

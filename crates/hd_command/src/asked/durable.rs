@@ -197,16 +197,14 @@ pub(super) fn resume(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
 }
 
 /// The package host providers of `program`, among them `provided`, by their
-/// identities, and whether it is optimized. Puts the C libraries in `c`.
+/// identities. Puts the C libraries in `c`.
 fn served(
     program: &[u8],
     provided: Option<Result<Vec<CLibrary>, String>>,
     c: &mut Vec<CLibrary>,
-    optimized: &mut bool,
 ) -> Result<Vec<String>, String> {
     let metadata = hd_host_abi::schema::module_metadata(program)
         .map_err(|e| format!("the run's program is damaged: {e}"))?;
-    *optimized = metadata.opt_level == hd_driver::OptLevel::Optimized;
     let contract = metadata.contract.filter(|c| !c.interfaces.is_empty());
     if contract.is_some() {
         *c = provided
@@ -231,8 +229,8 @@ fn resumed(
         ))
     })?;
     let program = std::mem::take(stage.program());
-    let (mut c, mut optimized) = (Vec::new(), false);
-    let engine = stage.go_on(served(&program, provided, &mut c, &mut optimized))?;
+    let mut c = Vec::new();
+    let engine = stage.go_on(served(&program, provided, &mut c))?;
     if let Err(e) = std::env::set_current_dir(&config.cwd) {
         let cwd = config.cwd;
         return Err(Refused::Because(format!(
@@ -250,7 +248,6 @@ fn resumed(
             program: config.program,
         },
         engine: on,
-        optimized,
         profile: None,
         reporter: Reporter::stderr(json),
         module: Module::wasm(program),

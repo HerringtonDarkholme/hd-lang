@@ -1,25 +1,6 @@
 use hd_cache::MemoryStore;
 use hd_run_wasmtime::internals::WasmtimeInstanceExt;
-use hd_run_wasmtime::{EngineConfig, OptLevel, WasmtimeEngine};
-
-/// M41: the build profile selects the Cranelift pipeline. Dev stays
-/// unoptimized (`hd test`, conformance); release optimizes
-/// (`hd run --release`).
-#[test]
-fn profile_selects_cranelift_pipeline() {
-    assert_eq!(
-        EngineConfig::pipeline(hd_base::OptLevel::Dev).cranelift_opt,
-        OptLevel::None
-    );
-    assert_eq!(
-        EngineConfig::pipeline(hd_base::OptLevel::Optimized).cranelift_opt,
-        OptLevel::Speed
-    );
-    assert_eq!(
-        EngineConfig::default(),
-        EngineConfig::pipeline(hd_base::OptLevel::Dev)
-    );
-}
+use hd_run_wasmtime::{EngineConfig, WasmtimeEngine};
 
 fn malformed_reply_module(
     module: &str,
