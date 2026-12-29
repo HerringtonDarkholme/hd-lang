@@ -241,15 +241,15 @@ fn field() -> string:
 >   local $3 $ref: P [read assigned captured captured-assigned]
 >   local $4 d: &string [:= read assigned]
 >   %0 = NewStruct ["e"] : P
->   %1 = Box #0 #1 : ()
+>   %1 = Box #0 #0 : ()
 >   %2 = Store [$0] %0 : ()
->   %3 = Ref take mut [$0] : *mut P
+>   %3 = Ref mut frame [$0] : *mut P
 >   %4 = Coerce %3 [Weaken -] : *P
 >   %5 = NewStruct [%4] : Holder
 >   %6 = Box #1 #0 : ()
 >   %7 = Store [$1] %5 : ()
->   %35 = Drop [$1] : ()
->   %36 = Block %30 : string
+>   %36 = Drop [$1] : ()
+>   %37 = Block %30 : string
     change := fn() -> void: h.p = box(P { name: "f" })
 >   %8 = Retain %18 Entry captures #0 : ()
 >   %9 = NewStruct ["f"] : P
@@ -281,9 +281,10 @@ fn field() -> string:
 >   %32 = LoanClose %23 : ()
 >   %33 = Drop [$4] : ()
 >   %34 = Drop [$1] : ()
+>   %35 = Drop [$0] : ()
 >   exit sub 0 drops [$1]
 >   exit sub 1 drops [$1]
->   storage sub 0: $0 cell, $1 slot
+>   storage sub 0: $0 slot, $1 slot
 >   storage sub 1: $1 cell, $3 cell
 
 pub fn main() -> void $ Console:

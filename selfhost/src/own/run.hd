@@ -64,6 +64,9 @@ pub struct Owned:
     pub uncopied: List[Uncopied]
     ## The kept and the borrows bits of the summary.
     pub kept: (u64, u64)?
+    ## The kept bits before `lend_parameters` lends copied parameters, for
+    ## escape summaries (`noescape`).
+    pub kept_escape: u64?
 
 ## The batch of the borrow derivation. `empty` names the stores known to
 ## find their places empty, and gains those the batch finds.
@@ -124,7 +127,8 @@ pub fn run(b: &mut Body, cx: *dyn OwnCx, pool: *mut Pool) -> Result[Owned, strin
     let mut empty = moved.empty_stores.clone()
     let mut derived = derive_modes(b, cx, pool, &mut empty)?
     self_store.run(b, cx, &mut empty)?
-    # What the body lends, the summary says it does not keep.
+    kept_escape := derived.kept(b, cx).map(fn(k: (u64, u64)): k._0)
+    # What the body lends, the summary says it does not keep for the ABI.
     for l in lend_parameters.run(b, cx, &derived.unlendable(), &mut empty)?:
         derived.facts.l[usize(l)].unowned = true
         derived.facts.l[usize(l)].kept = 0
@@ -137,5 +141,6 @@ pub fn run(b: &mut Body, cx: *dyn OwnCx, pool: *mut Pool) -> Result[Owned, strin
             param_fields: moved.param_fields,
             uncopied: uncopied(b, cx, pool),
             kept: derived.kept(b, cx),
+            kept_escape,
         },
     )

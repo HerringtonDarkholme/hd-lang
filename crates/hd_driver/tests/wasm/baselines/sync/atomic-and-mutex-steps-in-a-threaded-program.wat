@@ -5,15 +5,12 @@
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
-  (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl['s] Scope['s].spawn[u64]" (func $"impl['s] Scope['s].spawn[u64]" (param i32 i32) (result i32)))
   (import "fixture" "impl[T < Send] Handle[T].join[u64]" (func $"impl[T < Send] Handle[T].join[u64]" (param i32) (result i64)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
-  (import "fixture" "stack" (global $stack (mut i32)))
-  (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "held_locks" (global $held_locks (mut i32)))
   (import "fixture" "heap" (memory $heap 1 65536 shared))
-  (import "fixture" "table0" (table $table0 9 funcref))
+  (import "fixture" "table0" (table $table0 8 funcref))
   (func $main#2 (param $env i32) (param $ctx i32) (result i64)
     ;; 37 |     total := scope(fn(s: &mut Scope) -> u64: s.spawn(fn() -> u64: bump() + u64(seen()) + add(2)).join())
     i32.const 40 ;; &HITS
@@ -105,48 +102,28 @@
   )
   (func $add (param $n i64) (result i64) (local $t0 i32)
     ;; 31 |     TOTAL.lock(fn(t: &mut u64) -> u64:
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 24 ;; &TOTAL
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 24 ;; &TOTAL
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
-    i32.const 5
-    i32.store $heap offset=8
-    local.get $t0
-    local.get $n
-    i64.store $heap offset=16
     i32.const 32
     i32.const 0
     i32.const 1
     i32.atomic.rmw.cmpxchg
     if
       i32.const 32
-      i32.const 6
+      i32.const 5
       call_indirect $table0 (param i32)
     end
     global.get $held_locks
     i32.const 1
     i32.add
     global.set $held_locks
-    local.get $t0
-    i32.const 8
-    i32.add
     i32.const 24 ;; &TOTAL
-    i32.const 0
-    call $add#1
+    local.tee $t0
+    local.get $t0
+    i64.load $heap
+    local.get $n
+    i64.add
+    i64.store $heap
+    local.get $t0
+    i64.load $heap
     local.set $n
     i32.const 32
     global.get $held_locks
@@ -163,40 +140,7 @@
       memory.atomic.notify $heap
       drop
     end
-    local.get $t0
-    i32.const 8
-    i32.add
-    if
-      local.get $t0
-      i32.load $heap
-      if
-        local.get $t0
-        i32.const 8
-        i32.add
-        call $rt:release_known
-      end
-    end
     local.get $n
-    local.get $t0
-    i32.const 24 ;; &TOTAL
-    i32.add
-    global.set $stack
-  )
-  (func $add#1 (param $env i32) (param $t i32) (param $ctx i32) (result i64) (local $n i64)
-    ;; 31 |     TOTAL.lock(fn(t: &mut u64) -> u64:
-    local.get $env
-    i64.load $heap offset=8
-    local.set $n
-    ;; 32 |         *t += n
-    local.get $t
-    local.get $t
-    i64.load $heap
-    local.get $n
-    i64.add
-    i64.store $heap
-    ;; 33 |         *t
-    local.get $t
-    i64.load $heap
   )
   (func $main#1 (param $env i32) (param $s i32) (param $ctx i32) (result i64)
     ;; 37 |     total := scope(fn(s: &mut Scope) -> u64: s.spawn(fn() -> u64: bump() + u64(seen()) + add(2)).join())

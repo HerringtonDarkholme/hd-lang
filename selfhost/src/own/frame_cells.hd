@@ -9,14 +9,18 @@ use pkg.own.cx.OwnCx
 use pkg.own.frame.{FrameUse, Mark}
 use pkg.own.origins.{NOWHERE, Origins, origins_below}
 use pkg.own.reach.{Reach, new_reach}
-use pkg.own.shape.{closure_to_frame_fn, is_loan_value}
+use pkg.own.shape.{arg_count, arg_of, closure_to_frame_fn, dyn_view, is_loan_value}
 use pkg.own.shared.Shared
 use pkg.tir.body.{
     Body,
     CAP_COPY,
     CAP_MOVE,
     CAP_SHARED,
+    KIND_HANDLE,
+    KIND_INIT,
     L_PARAM,
+    L_VIEW,
+    REF_FRAME,
     REF_LOCAL,
     S_FRAME_ENV,
     S_GENERIC,
@@ -26,7 +30,25 @@ use pkg.tir.body.{
 }
 use pkg.tir.facts.{local_in_place, recursive_bindings, shares}
 use pkg.tir.slots.{Operand, Use, operands}
-use pkg.tir.tag.{CLOSURE, COPY_STRUCT, NEW_STRUCT, NEW_TUPLE, NEW_VARIANT, READ, REF, STORE}
+use pkg.tir.tag.{
+    BLOCK,
+    CALL,
+    CALL_VALUE,
+    CLOSURE,
+    COERCE,
+    CONTEXT_NEW,
+    COPY_STRUCT,
+    C_REF_AS_PROVIDER,
+    C_REF_TO_TRAIT_VALUE,
+    C_SUPERTRAIT,
+    NEW_STRUCT,
+    NEW_TUPLE,
+    NEW_VARIANT,
+    READ,
+    REF,
+    REF_DYN,
+    STORE,
+}
 use pkg.tir.topo.{Topology, view}
 use pkg.types.intern.NONE
 
@@ -244,10 +266,219 @@ fn number(b: &Body, topo: &Topology, t: &mut Reach, p: &Plan, coerces: &List[(u3
                 if sub == 0:
                     propose(t, p, b.cap_local[usize(capture)])
 
+# Whether `b` has any closure capture or root counted `Ref` for rules 6 and 8.
+fn has_candidates(b: &Body, topo: &Topology) -> bool:
+    if !b.cap_local.is_empty():
+        return true
+    if b.kind == KIND_HANDLE || b.kind == KIND_INIT:
+        return false
+    for i in 0..b.len():
+        if b.tags[i] == REF && b.b[i] & REF_LOCAL == 0 && topo.sub[i] == 0:
+            return true
+    false
+
+# Root locals whose counted `Ref` (`box(e)`) may live in a frame slot instead
+# of a heap cell: owned, uncaptured, declared in sub-body 0, with every `Ref`
+# in sub-body 0 and every counted `Ref` a whole thin counted reference in the
+# same loop round as the declaration. Returns `(candidates, already_framed)`.
+fn box_locals(
+    b: &Body,
+    topo: &Topology,
+    cx: *dyn OwnCx,
+    t: &Reach,
+    undecided: bool,
+) -> (List[u32], List[bool]):
+    locals := b.local_ty.len()
+    let mut already: List[bool] = List::filled(locals, false)
+    if b.kind == KIND_HANDLE || b.kind == KIND_INIT:
+        return ([], already)
+    let mut bad: List[bool] = [for l in 0..locals => (
+        b.local_flags[l] & (L_PARAM | L_VIEW) != 0
+        || t.decl[l] == NONE
+    )]
+    for c in &b.cap_local:
+        bad[usize(*c)] = true
+    for (_, c) in &b.inlined.shared:
+        bad[usize(b.cap_local[usize(c)])] = true
+    let mut has_counted: List[bool] = List::filled(locals, false)
+    for i in 0..b.len():
+        tag := b.tags[i]
+        if tag == STORE:
+            match local_in_place(b, b.a[i]):
+                .Some(l) =>
+                    if topo.sub[i] != 0 || is_loan_value(b, b.b[i]):
+                        bad[usize(l)] = true
+                .None => pass
+        else if tag == REF:
+            match local_in_place(b, b.a[i]):
+                .Some(l) =>
+                    u := usize(l)
+                    if topo.sub[i] != 0:
+                        bad[u] = true
+                    else if b.b[i] & REF_LOCAL == 0:
+                        ok := (
+                            view(b, b.a[i]).whole()
+                            && cx.thin_counted_reference(b.ty[i])
+                            && loop_round(topo, i) == t.round[u]
+                        )
+                        if !ok:
+                            bad[u] = true
+                        else:
+                            has_counted[u] = true
+                            if b.b[i] & REF_FRAME != 0:
+                                already[u] = true
+                .None => pass
+    let mut cands: List[u32] = []
+    for l in 0..locals:
+        if has_counted[l] && !bad[l] && (undecided || already[l]):
+            cands.push(word(l))
+    (cands, already)
+
+# Whether `ty` is a counted trait value (`dyn Trait`, `*dyn Trait`,
+# `*mut dyn Trait`), whose runtime RC uses `known = false` (`block_of`).
+fn is_counted_dyn(cx: *dyn OwnCx, ty: u32) -> bool:
+    if !cx.counted(ty):
+        return false
+    cx.trait_value(ty) || cx.reference(ty).is_some_and(fn(r): r._1)
+
+# Checks box-stack candidates against `Context` / provider installation and
+# counted `*dyn Trait` (`known = false`) safety. A counted `*dyn Trait` may
+# only carry a promoted box when it is exclusively a promoted box (never joined
+# with a heap `*dyn` or stored in a multi-store/addressed local) and every
+# callee receiving it has a pure `noescape_arg` summary (zero retains/releases).
+# Returns `(disqualified_origins, pure_frame_values)`.
+fn check_boxes(
+    b: &Body,
+    topo: &Topology,
+    cx: *dyn OwnCx,
+    t: &Reach,
+    box_bits: &Origins,
+) -> (Origins, List[bool]):
+    n := b.len()
+    locals := b.local_ty.len()
+    let mut pure: List[bool] = List::filled(n, false)
+    if box_bits.is_empty():
+        return (NOWHERE, pure)
+    # Single-store, unaddressed, uncaptured, non-param locals in sub-body 0.
+    let mut store_val: List[u32] = List::filled(locals, NONE)
+    let mut store_inst: List[u32] = List::filled(locals, NONE)
+    let mut store_count: List[u32] = [for f in &b.local_flags => if *f & (L_PARAM | L_VIEW) != 0:
+        2
+    else:
+        0]
+    for c in &b.cap_local:
+        store_count[usize(*c)] = 2
+    for (_, c) in &b.inlined.shared:
+        store_count[usize(b.cap_local[usize(c)])] = 2
+    for i in 0..n:
+        tag := b.tags[i]
+        if tag == REF:
+            match local_in_place(b, b.a[i]):
+                .Some(l) => store_count[usize(l)] = 2
+                .None => pass
+        else if tag == STORE:
+            p := view(b, b.a[i])
+            match p.local():
+                .Some(l) =>
+                    u := usize(l)
+                    if topo.sub[i] != 0 || !p.whole():
+                        store_count[u] = 2
+                    else:
+                        store_count[u] += 1
+                        if store_count[u] == 1:
+                            store_val[u] = b.b[i]
+                            store_inst[u] = word(i)
+                .None => pass
+    let mut bad = NOWHERE
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    for i in 0..n:
+        tag := b.tags[i]
+        if tag == REF && b.b[i] & REF_LOCAL == 0:
+            match local_in_place(b, b.a[i]):
+                .Some(l) if t.bit[usize(l)].meets(box_bits) => pure[i] = true
+                _ => pass
+        else if tag == COERCE && !is_const(b.a[i]):
+            a := usize(b.a[i])
+            k := b.coercion(i)
+            if b.same_value_coercion(i):
+                pure[i] = a < n && pure[a]
+            else if (
+                (k == C_REF_TO_TRAIT_VALUE || k == C_SUPERTRAIT)
+                && dyn_view(b, cx, i).is_none()
+            ):
+                pure[i] = a < n && pure[a]
+        else if tag == BLOCK && b.b[i] != NONE && !is_const(b.b[i]):
+            pure[i] = usize(b.b[i]) < n && pure[usize(b.b[i])]
+        else if tag == REF_DYN && b.a[i] != NONE && !is_const(b.a[i]):
+            pure[i] = usize(b.a[i]) < n && pure[usize(b.a[i])]
+        else if tag == READ:
+            p := view(b, b.a[i])
+            if p.whole():
+                match p.local():
+                    .Some(l) =>
+                        u := usize(l)
+                        if store_count[u] == 1 && store_inst[u] < word(i):
+                            v := store_val[u]
+                            if v != NONE && !is_const(v) && usize(v) < n:
+                                pure[i] = pure[usize(v)]
+                    .None => pass
+        if tag == CONTEXT_NEW || (tag == COERCE && b.coercion(i) == C_REF_AS_PROVIDER):
+            operands(b, i, &mut scratch, &mut ops)
+            for op in &ops:
+                bad = bad.with(t.of(op.value).within(box_bits))
+        if is_counted_dyn(cx, b.ty[i]):
+            o := t.of(word(i)).within(box_bits)
+            if !o.is_empty() && !pure[i]:
+                bad = bad.with(o)
+        if tag == STORE:
+            v := b.b[i]
+            if !is_const(v) && usize(v) < n && is_counted_dyn(cx, b.ty[usize(v)]):
+                o := t.of(v).within(box_bits)
+                if !o.is_empty():
+                    p := view(b, b.a[i])
+                    ok := (
+                        p.whole()
+                        && p.local()
+                            .is_some_and(
+                                fn(l): store_count[usize(l)] == 1 && store_val[usize(l)] == v
+                            )
+                        && pure[usize(v)]
+                    )
+                    if !ok:
+                        bad = bad.with(o)
+        if tag == CALL || tag == CALL_VALUE:
+            operands(b, i, &mut scratch, &mut ops)
+            for op in &ops:
+                v := op.value
+                if !is_const(v) && usize(v) < n && is_counted_dyn(cx, b.ty[usize(v)]):
+                    o := t.of(v).within(box_bits)
+                    if !o.is_empty():
+                        ok := match arg_of(op):
+                            .Some(k) =>
+                                (
+                                    tag == CALL
+                                    && b.callee(i)
+                                        .is_some_and(
+                                            fn(c): cx.noescape_arg(&c, usize(k), arg_count(b, i))
+                                        )
+                                )
+                            .None => false
+                        if !ok:
+                            bad = bad.with(o)
+        # A value with a `Drop` hook may run after an eagerly dropped box
+        # (or in a mutual/self cycle) and dereference the pointer it holds.
+        if cx.holds_drop(b.ty[i]) != .No:
+            bad = bad.with(t.of(word(i)).within(box_bits))
+    for l in 0..locals:
+        if cx.holds_drop(b.local_ty[l]) != .No:
+            bad = bad.with(t.held_of(l).within(box_bits))
+    (bad, pure)
+
 ## Rules 6 and 8 in a body with no suspension point in its root: marks the
-## captures of each frame cell, the environments and the objects kept in
-## the frame, and gives each use of what may point into one of those
-## locals.
+## captures of each frame cell, the environments, objects, and non-escaping
+## boxes/trait coercions kept in the frame, and gives each use of what may
+## point into one of those locals.
 pub fn cell_uses(
     b: &Body,
     topo: &Topology,
@@ -257,7 +488,7 @@ pub fn cell_uses(
     uses: &mut List[FrameUse],
     marks: &mut List[Mark],
 ) -> void:
-    if b.cap_local.is_empty():
+    if !has_candidates(b, topo):
         return
     let mut t = new_reach()
     t.cells = true
@@ -271,8 +502,15 @@ pub fn cell_uses(
         t.coerce_src[usize(i)] = l
     plan := classify(b, topo, &envs, &coerces)
     number(b, topo, &mut t, &plan, &coerces)
+    let (boxes, already_framed) = box_locals(b, topo, cx, &t, undecided)
+    let mut box_bits = NOWHERE
+    for l in &boxes:
+        if t.bit[usize(*l)].is_empty():
+            t.candidate(*l)
+            box_bits = box_bits.with(t.bit[usize(*l)])
     if t.cands.is_empty():
         return
+    t.box_bits = box_bits
     # A copied local's slot is its closure's environment.
     let mut lent_bits = NOWHERE
     for l in &t.cands:
@@ -288,6 +526,14 @@ pub fn cell_uses(
     kept := origins_below(t.cands.len()).without(&t.out)
     # A frame environment is a function value only locals and calls hold.
     kept_env := kept.without(&aggregated(b, &t))
+    let (bad_boxes, pure_boxes) = check_boxes(b, topo, cx, &t, &box_bits)
+    # A promoted thin `*T`/`*mut T` box always counts via `known = true`
+    # (`retain_known`/`release_known`), including inside non-escaping aggregates;
+    # `check_boxes` still forbids non-pure counted `*dyn Trait` and `Context`.
+    let mut kept_box = kept.without(&bad_boxes).within(&box_bits)
+    for l in &boxes:
+        if already_framed[usize(*l)]:
+            kept_box = kept_box.with(t.bit[usize(*l)])
     let mut staying = NOWHERE
     # A closure keeps its environment in the frame when every local it
     # captures stays there; one a pass already moved there stays.
@@ -312,9 +558,10 @@ pub fn cell_uses(
         if closure_to_frame_fn(b, usize(i)) || t.bit[usize(l)].meets(&kept_env):
             objects.push(i)
             staying = staying.with(t.bit[usize(l)])
-    frame := kept.without(&lent_bits).with(staying)
+    frame := kept.without(&lent_bits).without(&box_bits).with(staying).with(kept_box)
     if frame.is_empty():
         return
+    let mut dyns: List[u32] = []
     for i in 0..b.len():
         let (used, raw) = t.used_at(b, cx, i)
         for k in used.within(&frame).bits():
@@ -331,6 +578,18 @@ pub fn cell_uses(
             for c in start..end:
                 if b.cap_mode[c] == CAP_SHARED && t.bit[usize(b.cap_local[c])].meets(&frame):
                     marks.push(.Capture(word(c)))
+        else if b.tags[i] == REF && !kept_box.is_empty():
+            match local_in_place(b, b.a[i]):
+                .Some(l) if t.bit[usize(l)].meets(&kept_box) => marks.push(.Reference(word(i)))
+                _ => pass
+        else if b.tags[i] == COERCE && !kept_box.is_empty():
+            k := b.coercion(i)
+            if (
+                (k == C_REF_TO_TRAIT_VALUE || k == C_SUPERTRAIT)
+                && dyn_view(b, cx, i).is_none()
+                && (b.dyn_in_frame(i) || pure_boxes[i] && t.of(word(i)).meets(&kept_box))
+            ):
+                dyns.push(word(i))
     for (_, c) in &b.inlined.shared:
         if t.bit[usize(b.cap_local[usize(c)])].meets(&frame):
             marks.push(.Capture(c))
@@ -338,3 +597,5 @@ pub fn cell_uses(
         marks.push(.Env(b.a[usize(*i)]))
     for i in &objects:
         marks.push(.Object(*i))
+    for i in &dyns:
+        marks.push(.Dyn(*i))

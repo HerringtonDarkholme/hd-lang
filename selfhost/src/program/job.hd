@@ -39,7 +39,7 @@ use pkg.opt.structures.specialize.{specialize_shared_build, specialize_shared_wa
 use pkg.own.copy_modes.copy_captures
 use pkg.own.return_loan.prepare
 use pkg.own.uncopied.Uncopied
-use pkg.program.memory.{read_mask, write_fields, write_mask, write_takes}
+use pkg.program.memory.{read_lends, write_fields, write_lends, write_mask, write_takes}
 use pkg.program.declared.{Section, deep_hashes, fingerprints}
 use pkg.program.component.{Input, Output, Passing, Settling}
 use pkg.program.sites.kept_args
@@ -858,7 +858,7 @@ impl Stage:
             told.len(0)
         else:
             write_fields(&made.owned.param_fields, &mut told)
-        write_mask(made.lends, &mut told)
+        write_lends(made.lends, made.noescape, &mut told)
         told.str(view)
         write_takes(plain, exclusive, &mut told)
         told.blob(scans)
@@ -1061,7 +1061,7 @@ impl Stage:
             let .Some(mut r) = build.ask_of("c_lent", &nodes, &[]) else:
                 build.decline("type arguments with no wire form")
                 return declared
-            masks := declared.map(fn(mask): *mask | read_mask(&mut r))
+            masks := declared.map(fn(mask): *mask | read_lends(&mut r)._0)
             if !r.ok():
                 build.decline("what an instance receives lent")
             masks

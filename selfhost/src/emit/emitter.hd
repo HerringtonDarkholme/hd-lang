@@ -256,6 +256,9 @@ pub struct Em:
     pub appended: Dense[bool]
     pub loans: Dense[bool]
     pub loan_locals: Dense[u32]
+    ## Unaddressed single-store locals holding a frame-promoted pointer or
+    ## trait value, whose count is zero and needs no release.
+    pub frame_locals: Dense[bool]
     ## The arguments that a call through a value ends.
     pub ended: Dense[Ended]
     ## The short loans' own instructions, and the values that hold one: a
@@ -517,6 +520,7 @@ pub fn new_em(link: Link) -> Em:
         appended: new_dense(),
         loans: new_dense(),
         loan_locals: new_dense(),
+        frame_locals: new_dense(),
         ended: new_dense(),
         short_origins: new_dense(),
         short_holders: new_dense(),
@@ -778,6 +782,7 @@ impl Em:
         self.appended.clear()
         self.loans.clear()
         self.loan_locals.clear()
+        self.frame_locals.clear()
         self.ended.clear()
         self.short_origins.clear()
         self.short_holders.clear()

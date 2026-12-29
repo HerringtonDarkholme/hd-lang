@@ -144,6 +144,8 @@ pub enum Mark:
     Env(sub: u32)
     ## A `ClosureToFn` coercion that makes its object in the frame.
     Object(inst: u32)
+    ## A trait-value coercion whose referent lives in the frame with no count.
+    Dyn(inst: u32)
 
 ## Which uses a pass reads.
 @derive(Eq)
@@ -328,7 +330,9 @@ pub fn run(
     t := analyze(b, topo, cx, query, at, uses, &mut marks)
     for m in &marks:
         match m:
-            .Reference(i) => b.b[usize(i)] |= REF_FRAME
+            .Reference(i) =>
+                if b.b[usize(i)] & REF_LOCAL != 0 || query == .Insertion:
+                    b.b[usize(i)] |= REF_FRAME
             .Capture(c) => b.cap_mode[usize(c)] = CAP_FRAME
             .Env(sub) =>
                 if query == .Insertion:
@@ -337,6 +341,10 @@ pub fn run(
                 if query == .Insertion && !closure_in_frame(b, usize(i)):
                     set_closure_in_frame(b, usize(i))
                     # It lends the value it is made from now.
+                    at.forget()
+            .Dyn(i) =>
+                if query == .Insertion && !b.dyn_in_frame(usize(i)):
+                    set_dyn_in_frame(b, usize(i))
                     at.forget()
     t
 
@@ -347,6 +355,14 @@ fn set_closure_in_frame(b: &mut Body, i: usize) -> void:
     at := word(b.extra.len())
     b.extra.push(2)
     b.extra.push(C_CLOSURE_TO_FN)
+    b.extra.push(1)
+    b.b[i] = at
+
+fn set_dyn_in_frame(b: &mut Body, i: usize) -> void:
+    kind := b.coercion(i)
+    at := word(b.extra.len())
+    b.extra.push(2)
+    b.extra.push(kind)
     b.extra.push(1)
     b.b[i] = at
 

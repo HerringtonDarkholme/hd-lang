@@ -8,7 +8,6 @@
   (import "fixture" "derive Eq for Key.eq" (func $"derive Eq for Key.eq" (param i32 i32) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "free_room" (func $free_room (param i32 i32)))
-  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -704,19 +703,6 @@
     local.get $t0
     i32.load $heap offset=160
     call_indirect $table0 (param i32 i32 i32) (result i32)
-    local.get $t0
-    i32.const 160
-    i32.add
-    if
-      local.get $t0
-      i32.load $heap offset=152
-      if
-        local.get $t0
-        i32.const 160
-        i32.add
-        call $rt:release_known
-      end
-    end
     i32.const 4
     i32.const 0
     call $rt:new/class-1

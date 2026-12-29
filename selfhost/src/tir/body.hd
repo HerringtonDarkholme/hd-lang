@@ -23,8 +23,10 @@ use pkg.tir.tag.{
     C_CLOSURE_TO_FN,
     C_IDENTITY,
     C_PROVIDER_AS_REF,
+    C_REF_TO_TRAIT_VALUE,
     C_ROW_ADAPT,
     C_ROW_SUBSUME,
+    C_SUPERTRAIT,
     C_SUSPEND_FN_TO_CTOR,
     C_VARIANCE,
     C_WEAKEN,
@@ -543,6 +545,15 @@ impl Body:
     ## (`Body::closure_to_frame_fn`).
     pub fn closure_in_frame(&self, i: usize) -> bool:
         self.closure_to_fn(i) && self.at(usize(self.b[i]) + 2) == .Some(1)
+
+    ## Whether the passes kept trait-value coercion `i` in a frame slot with
+    ## no runtime count (`pkg.own.frame`).
+    pub fn dyn_in_frame(&self, i: usize) -> bool:
+        k := self.coercion(i)
+        (
+            (k == C_REF_TO_TRAIT_VALUE || k == C_SUPERTRAIT)
+            && self.at(usize(self.b[i]) + 2) == .Some(1)
+        )
 
     ## A row adapter's `(required key, supplier)` type list.
     pub fn row_adaptation(&self, i: usize) -> u32?:

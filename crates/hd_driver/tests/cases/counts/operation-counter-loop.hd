@@ -6,6 +6,10 @@ use std.meta.cold
 EXTRA := true
 
 @cold
+fn make(value: string) -> *string:
+    box(value)
+
+@cold
 fn duplicate(value: *string) -> *string:
     value
 
@@ -14,7 +18,7 @@ fn length(value: &string) -> usize:
     value.len()
 
 pub fn main() -> void $ Console:
-    root := box("owned counter value")
+    root := make("owned counter value")
     let total: usize = 0
     for _ in 0..1000:
         if EXTRA:

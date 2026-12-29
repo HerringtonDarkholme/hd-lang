@@ -70,7 +70,7 @@
 == @build: wasmtime release
 (module
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 8 funcref))
+  (import "fixture" "table0" (table $table0 7 funcref))
   (func $"spread[(List[string], usize)]" (param $callback i32) (param $arguments.0.buffer.ptr i32) (param $arguments.0.buffer.capacity i32) (param $arguments.0.len i32) (param $arguments.1 i32) (result i32)
     ;; 15 |     callback(arguments...)
     local.get $callback

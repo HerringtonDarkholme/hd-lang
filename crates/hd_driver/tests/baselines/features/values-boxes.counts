@@ -20,7 +20,7 @@ fn copy_box(s: string, t: string) -> usize:
     p.name = t
 >   release string (overwritten)
     copy.name.len() + p.name.len()
->   release *mut app.main.Point (last use)
+>   release app.main.Point [name.0] (last use)
 >   release string (last use)
 
 fn move_box(s: string) -> *mut Point:
@@ -31,6 +31,7 @@ fn shared(s: string, t: string) -> usize:
     b := box(Point { name: s })
 > app/main/shared
 >   release app.main.Holder (last use)
+>   release app.main.Point [name.0] (last use)
     h := Holder { point: b }
 >   retain *mut app.main.Point (stored)
     b.name = t

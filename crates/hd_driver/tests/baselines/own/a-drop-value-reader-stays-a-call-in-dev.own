@@ -30,11 +30,11 @@ fn through_owned_box() -> usize:
 >   local $1 bag: *mut Bag [:= read assigned]
 >   %0 = Call std/rt.memory/impl[T] Buffer[T].new[i32] (4:usize) : Buffer[i32]
 >   %1 = NewStruct [%0] : Bag
->   %2 = Box #0 #1 : ()
+>   %2 = Box #0 #0 : ()
 >   %3 = Store [$0] %1 : ()
->   %4 = Ref take mut [$0] : *mut Bag
+>   %4 = Ref mut frame [$0] : *mut Bag
 >   %5 = Store [$1] %4 : ()
->   %12 = Block %8 : usize
+>   %13 = Block %8 : usize
     bag.buffer.capacity()
 >   %6 = Ref local [*$1 .buffer] : &Buffer[i32]
 >   %7 = LoanBegin %6 #0 : ()
@@ -42,4 +42,5 @@ fn through_owned_box() -> usize:
 >   %9 = LoanClose %7 : ()
 >   %10 = LoanEnd [%6] : ()
 >   %11 = Drop [$1] : ()
->   storage sub 0: $0 cell
+>   %12 = Drop [$0] : ()
+>   storage sub 0: $0 slot

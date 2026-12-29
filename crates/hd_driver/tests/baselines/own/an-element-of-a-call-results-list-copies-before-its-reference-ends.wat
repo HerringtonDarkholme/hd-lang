@@ -13,23 +13,23 @@
   (import "fixture" "skipped_test" (func $skipped_test))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
+  (import "fixture" "release_value[Map[string, List[*mut Item]]]" (func $"release_value[Map[string, List[*mut Item]]]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
-  (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $t1 i64) (local $t0 i32) (local $t6 i32) (local $t7 i32)
     ;; 12 |     m := box({ "a": [box(Item { n: 1 })], "b": [box(Item { n: 42 })] })
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 88
+    i32.const 128
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 88
+    i32.const 128
     i32.sub
     local.tee $t0
     global.set $stack
@@ -134,7 +134,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 1308 ;; &"a"
+    i32.const 1272 ;; &"a"
     i32.const 1
     local.get $t2
     local.get $t3
@@ -143,78 +143,54 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 1309 ;; &"b"
+    i32.const 1273 ;; &"b"
     i32.const 1
     local.get $t5
     local.get $t6
     local.get $t7
     call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, List[*mut Item]]"
     local.get $t0
+    local.get $t0
     i32.load $heap offset=8
-    local.set $t2
     local.get $t0
     i32.load $heap offset=12
-    local.set $t3
+    local.set $t2
     local.get $t0
     i32.load $heap offset=24
-    local.set $t4
+    local.set $t3
     local.get $t0
     i32.load $heap offset=28
-    local.set $t5
+    local.set $t4
     local.get $t0
     i32.load $heap offset=32
-    local.set $t6
+    local.set $t5
     local.get $t0
     i64.load $heap offset=16
     local.set $t1
-    i32.const 64
-    i32.const -2147483647
-    call $rt:new
-    local.tee $t7
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=88
+    i32.store $heap offset=96
+    local.get $t0
     local.get $t2
-    i32.store $heap
-    local.get $t7
+    i32.store $heap offset=100
+    local.get $t0
     local.get $t3
-    i32.store $heap offset=4
-    local.get $t7
+    i32.store $heap offset=112
+    local.get $t0
     local.get $t4
-    i32.store $heap offset=16
-    local.get $t7
+    i32.store $heap offset=116
+    local.get $t0
     local.get $t5
-    i32.store $heap offset=20
-    local.get $t7
-    local.get $t6
-    i32.store $heap offset=24
-    local.get $t7
+    i32.store $heap offset=120
+    local.get $t0
     local.get $t1
-    i64.store $heap offset=8
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=40
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=44
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=48
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=52
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=56
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=60
-    local.get $t7
+    i64.store $heap offset=104
+    local.get $t0
+    i32.const 96
+    i32.add
     ;; 13 |     println(m[&"b"][0].n)
-    i32.const 1300 ;; &bytes[8]
+    i32.const 1264 ;; &bytes[8]
     call $"impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, List[*mut Item]]"
     local.set $t2
     i32.const 0
@@ -243,25 +219,6 @@
     else
       call $skipped_test
     end
-    ;; 12 |     m := box({ "a": [box(Item { n: 1 })], "b": [box(Item { n: 42 })] })
-    local.get $t7
-    ;; 13 |     println(m[&"b"][0].n)
-    if
-      local.get $t7
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      global.get $tracing
-      i32.or
-      if
-        local.get $t7
-        call $rt:release_known
-      else
-        call $skipped_test
-      end
-    else
-      call $skipped_test
-    end
     local.get $t2
     i32.load $heap
     local.get $t2
@@ -270,8 +227,6 @@
       i32.const 8
       i32.sub
       i32.load $heap
-      global.get $tracing
-      i32.or
       if
         local.get $t2
         call $rt:release_known
@@ -283,10 +238,15 @@
     end
     local.get $provider0
     local.get $provider0.vtable
+    call $"println[i32]"
+    ;; 12 |     m := box({ "a": [box(Item { n: 1 })], "b": [box(Item { n: 42 })] })
     local.get $t0
-    i32.const 88
+    i32.const 96
+    i32.add
+    call $"release_value[Map[string, List[*mut Item]]]"
+    local.get $t0
+    i32.const 128
     i32.add
     global.set $stack
-    return_call $"println[i32]"
   )
 )

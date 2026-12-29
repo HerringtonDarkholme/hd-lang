@@ -43,6 +43,7 @@ use pkg.tir.body.{
     PROJ_KIND,
     PROJ_VARIANT,
     READ_MOVE,
+    REF_FRAME,
     REF_LOCAL,
     REF_TAKES,
     S_BORROWED_RESULT,
@@ -1070,8 +1071,11 @@ impl['a] Machine['a]:
         if self.raw(a):
             return .Ok(self.fresh(ty, 1))
         at := self.spot(a)?
-        # A local reference is an address, which counts nothing.
-        if !self.cx.counted(ty) || (w & REF_LOCAL != 0 && w & REF_TAKES == 0):
+        # A local reference or frame-promoted box is an address, which counts nothing.
+        if (
+            !self.cx.counted(ty)
+            || ((w & REF_LOCAL != 0 || w & REF_FRAME != 0) && w & REF_TAKES == 0)
+        ):
             return .Ok(.At(at.room, at.path))
         match self.cx.reference_target(ty):
             .Some(t) =>

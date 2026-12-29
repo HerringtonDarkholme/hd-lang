@@ -1,0 +1,42 @@
+# @dump: wat
+# @build: v8 release
+# Any `box(e)` that escapes — returned, stored in a collection, stolen
+# through a `&mut` struct wrapper, carried past its loop round, or copied
+# and stored by a callee whose parameter was lent for ABI — keeps its
+# heap cell (`rt:new`).
+use std.meta.inline
+
+struct Counter:
+    n: i64
+
+struct Walker:
+    counter: *mut Counter
+
+@inline(.Never)
+fn steal_from_walker(w: &mut Walker, out: &mut List[*mut Counter]) -> void:
+    out.push(w.counter)
+
+@inline(.Never)
+fn stash_and_read(c: *mut Counter, out: &mut List[*mut Counter]) -> i64:
+    out.push(c)
+    c.n
+
+fn returned(x: i64) -> *mut Counter:
+    box(Counter { n: x })
+
+fn stolen_via_mut_struct(x: i64, out: &mut List[*mut Counter]) -> void:
+    c := box(Counter { n: x })
+    let mut w = Walker { counter: c }
+    steal_from_walker(&mut w, out)
+
+fn outlives_loop(n: i64) -> i64:
+    let mut saved: *mut Counter? = .None
+    for i in 0..n:
+        saved = .Some(box(Counter { n: i }))
+    match saved:
+        .Some(c) => c.n
+        .None => 0
+
+fn copied_by_lent_callee(x: i64, out: &mut List[*mut Counter]) -> i64:
+    c := box(Counter { n: x })
+    stash_and_read(c, out)

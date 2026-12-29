@@ -5,28 +5,28 @@
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[*std.meta.Inspectable]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[*std.meta.Inspectable]" (param i32 i32 i32)))
-  (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
+  (import "fixture" "impl[T] Drop for List[T].drop[*std.meta.Inspectable]" (func $"impl[T] Drop for List[T].drop[*std.meta.Inspectable]" (param i32)))
+  (import "fixture" "impl[T] Drop for Buffer[T].drop[*std.meta.Inspectable]" (func $"impl[T] Drop for Buffer[T].drop[*std.meta.Inspectable]" (param i32)))
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
   (import "fixture" "impl Facts.find[Missing]" (func $"impl Facts.find[Missing]" (param i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
-  (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 11 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
+  (import "fixture" "table0" (table $table0 4 funcref))
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (local $t0 i32) (local $t1 i32)
     ;; 22 |     x := args().len()
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 48
+    i32.const 96
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 48
+    i32.const 96
     i32.sub
     local.tee $t0
     global.set $stack
@@ -73,62 +73,56 @@
     i32.const 8
     i32.add
     local.get $provider1.vtable
-    i32.const 652 ;; &vtable[rt:type_id]
+    i32.const 700 ;; &vtable[rt:type_id]
     call $"impl[T] FromListLiteral[T] for List[T].literal_push[*std.meta.Inspectable]"
+    ;; 22 |     x := args().len()
+    local.get $t0
+    ;; 24 |     total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(T0 {})]) }, x)
     local.get $t0
     i32.load $heap offset=8
-    local.set $provider1.vtable
     local.get $t0
     i32.load $heap offset=12
-    local.set $t1
+    local.set $provider1.vtable
     local.get $t0
     i32.load $heap offset=16
-    local.set $t2
+    local.set $t1
     ;; 22 |     x := args().len()
-    i32.const 32
-    i32.const -2147483647
-    call $rt:new/class-3
-    local.tee $t3
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=24
+    i32.store $heap offset=32
     ;; 24 |     total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(T0 {})]) }, x)
+    local.get $t0
     local.get $provider1.vtable
-    i32.store $heap
-    local.get $t3
+    i32.store $heap offset=36
+    local.get $t0
     local.get $t1
-    i32.store $heap offset=4
-    local.get $t3
-    local.get $t2
-    i32.store $heap offset=8
-    local.get $t3
-    i32.const 1
-    i32.store $heap offset=12
-    local.get $t3
-    i32.const 1
-    i32.store $heap offset=16
-    local.get $t3
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t3
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t3
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t3
+    i32.store $heap offset=40
+    local.get $t0
+    i32.const 32
+    i32.add
     local.get $provider1
     call $waste'1
-    local.get $t3
+    local.get $t0
+    i32.const 32
+    i32.add
     if
-      local.get $t3
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      global.get $tracing
-      i32.or
+      local.get $t0
+      i32.load $heap offset=24
       if
-        local.get $t3
+        local.get $t0
+        i32.const 32
+        i32.add
         call $rt:release_known
       end
     end
+    local.get $t0
+    i32.const 32
+    i32.add
+    local.tee $t1
+    call $"impl[T] Drop for List[T].drop[*std.meta.Inspectable]"
+    local.get $t1
+    call $"impl[T] Drop for Buffer[T].drop[*std.meta.Inspectable]"
     ;; 25 |     total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(T1 {})]) }, x)
     i32.const 16
     call $alloc
@@ -147,15 +141,15 @@
     ;; 22 |     x := args().len()
     local.get $t0
     i64.const 0
-    i64.store $heap offset=24
-    i32.store $heap offset=32
+    i64.store $heap offset=48
+    i32.store $heap offset=56
     ;; 25 |     total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(T1 {})]) }, x)
     local.get $t0
     i32.const 1
-    i32.store $heap offset=36
+    i32.store $heap offset=60
     local.get $t0
     i32.const 0
-    i32.store $heap offset=40
+    i32.store $heap offset=64
     ;; 22 |     x := args().len()
     i32.const 0
     i32.const 0
@@ -163,71 +157,65 @@
     ;; 25 |     total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(T1 {})]) }, x)
     local.set $provider1.vtable
     local.get $t0
-    i32.const 32
+    i32.const 56
     i32.add
     local.get $provider1.vtable
-    i32.const 656 ;; &vtable[rt:type_id]
+    i32.const 704 ;; &vtable[rt:type_id]
     call $"impl[T] FromListLiteral[T] for List[T].literal_push[*std.meta.Inspectable]"
+    ;; 22 |     x := args().len()
     local.get $t0
-    i32.load $heap offset=32
+    ;; 25 |     total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(T1 {})]) }, x)
+    local.get $t0
+    i32.load $heap offset=56
+    local.get $t0
+    i32.load $heap offset=60
     local.set $provider1.vtable
     local.get $t0
-    i32.load $heap offset=36
+    i32.load $heap offset=64
     local.set $t1
-    local.get $t0
-    i32.load $heap offset=40
-    local.set $t2
     ;; 22 |     x := args().len()
-    i32.const 32
-    i32.const -2147483647
-    call $rt:new/class-3
-    local.tee $t3
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=72
+    i32.store $heap offset=80
     ;; 25 |     total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(T1 {})]) }, x)
+    local.get $t0
     local.get $provider1.vtable
-    i32.store $heap
-    local.get $t3
+    i32.store $heap offset=84
+    local.get $t0
     local.get $t1
-    i32.store $heap offset=4
-    local.get $t3
-    local.get $t2
-    i32.store $heap offset=8
-    local.get $t3
-    i32.const 1
-    i32.store $heap offset=12
-    local.get $t3
-    i32.const 1
-    i32.store $heap offset=16
-    local.get $t3
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t3
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t3
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t3
+    i32.store $heap offset=88
+    local.get $t0
+    i32.const 80
+    i32.add
     local.get $provider1
     call $waste'1
-    local.get $t3
+    local.get $t0
+    i32.const 80
+    i32.add
     if
-      local.get $t3
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      global.get $tracing
-      i32.or
+      local.get $t0
+      i32.load $heap offset=72
       if
-        local.get $t3
+        local.get $t0
+        i32.const 80
+        i32.add
         call $rt:release_known
       end
     end
+    local.get $t0
+    i32.const 80
+    i32.add
+    local.tee $t1
+    call $"impl[T] Drop for List[T].drop[*std.meta.Inspectable]"
+    local.get $t1
+    call $"impl[T] Drop for Buffer[T].drop[*std.meta.Inspectable]"
     i32.add
     ;; 26 |     println(total)
     local.get $provider0
     local.get $provider0.vtable
     local.get $t0
-    i32.const 48
+    i32.const 96
     i32.add
     global.set $stack
     return_call $"println[usize]"

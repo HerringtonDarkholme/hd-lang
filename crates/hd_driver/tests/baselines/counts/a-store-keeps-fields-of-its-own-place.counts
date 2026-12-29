@@ -33,9 +33,11 @@ fn field(o: &mut Outer) -> void:
 
 fn local_part() -> usize:
     let mut o = Outer { item: Item { batches: box([0]), depots: box({ "a": 1 }), r: 0 }, tag: "t" }
+> app/main/local_part
+>   release Map[string, i64] (last use)
+>   release List[i64] (last use)
     o.item = Item { ...o.item, r: o.item.r + 1 }
     o.item.r + o.item.batches.len()
-> app/main/local_part
 >   release app.main.Outer [item.batches, item.depots, tag.0] (last use)
 
 fn replaced(p: &mut Item) -> void:
@@ -78,4 +80,6 @@ pub fn main() -> void $ Console:
 > app/main/main
 >   release List[app.main.Item] (last use)
 >   release app.main.Outer [item.batches, item.depots, tag.0] (last use)
+>   release Map[string, i64] (last use)
+>   release List[i64] (last use)
 >   release List[app.main.Item] (last use)

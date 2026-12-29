@@ -623,7 +623,7 @@
 )
 == @build: release
 (module
-  (import "fixture" "heap" (memory $heap 1))
+  (import "fixture" "heap" (memory $heap 129))
   (func $advance (param $value i32) (param $holder i32) (param $rounds i32) (result i32) (local $t0 i32)
     ;; 38 |     for i in 0..rounds:
     block
@@ -664,7 +664,7 @@
 )
 == @build: wasmtime release
 (module
-  (import "fixture" "heap" (memory $heap 1))
+  (import "fixture" "heap" (memory $heap 129))
   (func $advance (param $value i32) (param $holder i32) (param $rounds i32) (result i32) (local $t0 i32)
     ;; 38 |     for i in 0..rounds:
     block

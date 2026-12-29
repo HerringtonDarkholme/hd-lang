@@ -319,7 +319,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "maybe_change" (func $maybe_change (param i32 i32)))
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
-  (import "fixture" "heap" (memory $heap 1))
+  (import "fixture" "heap" (memory $heap 129))
   (func $probe (param $holder i32) (result i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 28 |     held := &holder.other
     local.get $holder
@@ -403,7 +403,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "maybe_change" (func $maybe_change (param i32 i32)))
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
-  (import "fixture" "heap" (memory $heap 1))
+  (import "fixture" "heap" (memory $heap 129))
   (func $probe (param $holder i32) (result i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 28 |     held := &holder.other
     local.get $holder
