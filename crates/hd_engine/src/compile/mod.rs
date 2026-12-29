@@ -201,22 +201,24 @@ fn translated(
     };
     let (asks, asked) = store.as_deref().map(Units::asks).unzip();
     let asks = asks.unwrap_or_default();
-    // cost: a task for each thread, at most one for each part, twice, and the
-    // store is asked once for each part. A thread waits for them, which no
-    // caller may do that is a worker of another pool: it would run that pool's
-    // other tasks meanwhile, above the locks that it holds.
+    // A thread waits for the tasks, which no caller may do that is a worker of
+    // another pool: it would run that pool's other tasks meanwhile, above the
+    // locks that it holds.
     let compile = |asks: Asks| {
+        // cost: a task for each thread, at most one for each part.
         pool.scope(|scope| (0..threads).for_each(|_| scope.spawn(|_| check())));
         if lock(&error).is_some() {
             return;
         }
         pool.scope(|scope| {
             for asks in std::iter::repeat_n(asks, threads) {
+                // cost: a task for each thread, at most one for each part.
                 scope.spawn(|_| work.run(asks));
             }
         });
     };
     std::thread::scope(|scope| {
+        // cost: one thread; the store is asked once for each part.
         scope.spawn(|| compile(asks));
         if let (Some(store), Some(asked)) = (store, asked) {
             store.serve(&asked);
