@@ -1212,13 +1212,6 @@ struct Run<'a> {
     map_instructions: bool,
     /// The session this run links one more module of ([`Packages::session`]).
     session: Option<&'a Session>,
-    /// The interfaces an earlier build left in [`Packages::reuse`], which
-    /// this run takes where their keys still hold.
-    reused: Option<&'a Reused>,
-    /// Each of them by the key of its unit's source, a member's own last.
-    left: Vec<(Hash128, &'a ReusedIface)>,
-    /// What this run leaves in an empty [`Packages::reuse`], by such keys.
-    reusing: Option<Mutex<HashMap<Hash128, ReusedIface>>>,
     /// The REPL input modules of the root package.
     repl_inputs: ReplInputs,
     /// The files a check is narrowed to ([`Packages::check_roots`]).
@@ -1512,9 +1505,6 @@ pub struct Packages<'a> {
     /// Cached source/check entries and the linking ABI of earlier REPL
     /// inputs: the build links as one more module of that session.
     pub session: Option<&'a Session>,
-    /// The unit interfaces an earlier build of the caller decoded or
-    /// built ([`Reuse`]); an empty one is filled by this build.
-    pub reuse: Option<&'a Reuse>,
     /// For a `Goal::ReplInput { input }` with a session: build every input
     /// from this number to `input` as one module, for a rebuild that holds
     /// many inputs in one instance (`docs/compiler/live-execution.md`
@@ -1592,68 +1582,6 @@ impl Packages<'_> {
         }
         targets
     }
-}
-
-/// The unit interfaces one build leaves for the caller's later builds
-/// over the same store, such as the check and program builds of one
-/// conformance case (#1423). The first build given an empty `Reuse` fills
-/// it with its interners and each interface it read or built. A later
-/// build adopts those interners and takes a unit's interface whenever
-/// its keys still hold, so it neither reads nor decodes the entry again.
-/// Later builds only read it.
-///
-/// Cost: one map insert and a copy of the encoded interface and header
-/// per unit in the filling build. Later builds share the interface bytes
-/// for publication and replay findings under the full header key. A reading build
-/// pays a key and a map probe per unit, in place of the entry read, its
-/// checksum and the decode. Its counters count no `iface` or `reads`
-/// lookup for a reused unit.
-#[derive(Default)]
-pub struct Reuse {
-    snapshot: OnceLock<Reused>,
-}
-
-impl Reuse {
-    /// Give a workspace member a private slot for its library → test pair.
-    /// The first member fills the shared snapshot directly. Later members
-    /// share its interners and interfaces, retaining only their own root
-    /// additions until the second role finishes.
-    #[must_use]
-    pub fn for_member(&self) -> Option<Self> {
-        let seed = self.snapshot.get()?;
-        Some(Self {
-            snapshot: OnceLock::from(Reused {
-                target: seed.target,
-                paths: Arc::clone(&seed.paths),
-                ifaces: Arc::clone(&seed.ifaces),
-                member: Some(OnceLock::new()),
-            }),
-        })
-    }
-}
-
-/// What [`Reuse`] holds: the filling build's interners, which the reused
-/// interfaces' items name, and the interfaces by the key of their unit's source.
-struct Reused {
-    target: WasmTarget,
-    paths: Arc<PathTable>,
-    ifaces: Arc<HashMap<Hash128, ReusedIface>>,
-    member: Option<OnceLock<HashMap<Hash128, ReusedIface>>>,
-}
-
-/// One reused interface, as its row has it, with what the loop reads to decide
-/// whether a later build may take it: the key of what its build read, and the
-/// note of its row. Its findings re-emit against the reading build's files, as
-/// on a cache hit.
-struct ReusedIface {
-    read: Hash128,
-    note: Vec<u8>,
-    row: Arc<[u8]>,
-    /// Shared by the builds that take it, and decoded once for all.
-    made: Arc<OnceLock<Option<Arc<Items>>>>,
-    /// The row of what its uses reported, by a stricter key than the
-    /// interface's (in particular, body-only uses can change).
-    header: Option<(Hash128, Arc<[u8]>)>,
 }
 
 /// A validated cache payload that retains the store's backing allocation.
@@ -2030,15 +1958,7 @@ fn run_setup<'r>(
     drop(graph_phase);
     let n = table.modules.len();
     let nf = table.units.len();
-    // A build that reads a filled `Reuse` names its items through the
-    // filling build's interners.
-    // An interface may hold what a `usize` is, so only a filling build of this
-    // build's target is reused.
-    let reused = packages
-        .reuse
-        .and_then(|r| r.snapshot.get())
-        .filter(|r| r.target == packages.wasm_target);
-    let paths = reused.map_or_else(|| Arc::new(PathTable::new()), |r| Arc::clone(&r.paths));
+    let paths = Arc::new(PathTable::new());
     let module_nodes = table
         .modules
         .iter()
@@ -2126,20 +2046,6 @@ fn run_setup<'r>(
         }),
         map_instructions: packages.instruction_origins,
         session: packages.session,
-        reused,
-        left: (reused.into_iter())
-            .flat_map(|r| {
-                let member = r.member.as_ref().and_then(OnceLock::get);
-                r.ifaces.iter().chain(member.into_iter().flatten())
-            })
-            .map(|(own, left)| (*own, left))
-            .collect(),
-        reusing: (packages.reuse.is_some()
-            && reused.is_none_or(|seed| {
-                matches!(goal, Goal::Analyze)
-                    && seed.member.as_ref().is_some_and(|m| m.get().is_none())
-            }))
-        .then(|| Mutex::new(HashMap::default())),
         repl_inputs,
         check_roots: packages.check_roots.clone(),
         check_output: packages.check_output,
@@ -2178,19 +2084,6 @@ fn run_setup<'r>(
 #[inline(never)]
 fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -> Output {
     run.stop_source_error();
-    if let (Some(reuse), Some(left)) = (packages.reuse, &run.reusing) {
-        let ifaces = std::mem::take(&mut *lock(left));
-        if let Some(member) = run.reused.and_then(|r| r.member.as_ref()) {
-            let _ = member.set(ifaces);
-        } else {
-            let _ = reuse.snapshot.set(Reused {
-                target: run.target,
-                paths: Arc::clone(&run.paths),
-                ifaces: Arc::new(ifaces),
-                member: None,
-            });
-        }
-    }
     run.check_host_declarations();
     let (ungranted, case_needs) = run.needs(packages.grants.as_ref());
     let c_tables = if packages.c_tables {

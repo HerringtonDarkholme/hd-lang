@@ -335,9 +335,6 @@ fn from(w: &mut Writer, f: &From) -> void:
             w.len(at)
             w.len(len)
         .Built => w.u8(1)
-        .Kept(k) =>
-            w.u8(2)
-            w.len(k)
 
 fn head(w: &mut Writer, what: u8, at: usize) -> void:
     w.u8(what)
@@ -349,22 +346,17 @@ fn step(next: &Do, w: &mut Writer) -> void:
             w.u8(0)
             mask(w, modules)
             mask(w, parsed)
-        .Take(u, of, own, read, deep, loose, note) =>
+        .Take(u, of, deep, loose) =>
             head(w, 3, u)
             from(w, &of)
-            w.hash(own)
-            w.hash(read)
             w.hash(deep)
             w.u8(if loose: 1 else: 0)
-            w.blob(note)
         .NoInterface(u, named) =>
             head(w, 4, u)
             w.str(named)
-        .Report(u, of, own, key) =>
+        .Report(u, of) =>
             head(w, 6, u)
             from(w, &of)
-            w.hash(own)
-            w.hash(key)
         .NoCheck(m) => head(w, 10, m)
         .Runs(u, runs) =>
             head(w, 15, u)

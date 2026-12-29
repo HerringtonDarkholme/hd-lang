@@ -116,7 +116,7 @@ pub fn run!(
         .Ok(hd) => hd
         .Err(why) => return report.reporter.fail(why)
     for unit in &units:
-        match test_unit!(unit, units.len() > 1, &options, hd, &mut report):
+        match test_unit!(unit, &options, hd, &mut report):
             .Ok(()) => ()
             .Err(status) => return status
     report.finish()
@@ -197,12 +197,11 @@ fn unit_of!(
 ## cases; or ends the command with a status.
 fn test_unit!(
     of: &Unit,
-    many: bool,
     options: &Options,
     hd: string,
     report: &mut TestReport,
 ) -> Result[void, u8] $ Clock + Console + Env + FsRead + FsWrite + Launcher + Sys:
-    let (reports, built) = match planned!(of, &options.selection, many, hd):
+    let (reports, built) = match planned!(of, &options.selection, hd):
         .Ok(built) => built
         .Err(why) => return .Err(report.reporter.fail(why))
     _ := report.reporter.reports(&reports)

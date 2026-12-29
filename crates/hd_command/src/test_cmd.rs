@@ -35,8 +35,6 @@ struct Asked {
     release: bool,
     /// Whether the unit tests' program is split into chunks (§19.1).
     chunks: bool,
-    /// Whether the command tests other packages too.
-    many: bool,
     wanted: Wanted,
 }
 
@@ -50,7 +48,6 @@ impl Asked {
             engine: crate::asked::build::engine(r)?,
             release: flag(r),
             chunks: flag(r),
-            many: flag(r),
             wanted: Wanted::read(r.blob()),
         })
     }
@@ -334,13 +331,7 @@ fn make(
     let executor = crate::executor_of(crate::default_jobs());
     let pipeline = crate::Pipeline::of(asked.engine, asked.release);
     // On Node, each case runs in its chunk's program (§19.1).
-    let local = hd_driver::Reuse::default();
     let mut packages = hd_driver::Packages {
-        reuse: if asked.many {
-            Some(&*crate::check_cmd::REUSE)
-        } else {
-            (specs.len() > 1).then_some(&local)
-        },
         target: pipeline.target,
         level: pipeline.level,
         features: pipeline.features,
@@ -552,7 +543,6 @@ fn asked_of(root: &Path, file: Option<&str>, engine: EngineKind) -> Asked {
         engine,
         release: false,
         chunks: engine == EngineKind::Node,
-        many: false,
         // Nothing is left out, and there is no doc test.
         wanted: Wanted::read(&[0; 8]),
     }

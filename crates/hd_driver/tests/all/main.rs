@@ -20,7 +20,6 @@ mod instruction_origins;
 mod pathological;
 mod release_profile_run;
 mod resolved;
-mod reuse_ifaces;
 mod std_interfaces;
 mod struct_chain_size;
 mod task_orders;

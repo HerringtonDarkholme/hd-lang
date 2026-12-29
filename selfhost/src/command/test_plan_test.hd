@@ -231,7 +231,7 @@ fn ran!(
             "test programs" =>
                 _ := (r.u64(), r.str(), text(&mut r), text(&mut r))
                 # The engine, and the three flags of the build.
-                _ := (r.u8(), r.u8(), r.u8(), r.u8())
+                _ := (r.u8(), r.u8(), r.u8())
                 let mut r = reader(r.blob())
                 for _ in 0..r.count():
                     wanted.push("without ${r.str()}")
@@ -252,7 +252,7 @@ fn ran!(
         FsRead=files,
         Launcher=box(FakeLauncher { compiled: compiler }),
     ):
-        let (reports, plan) = plan!(&of, &Selection { filter }, false, "/bin/hd").unwrap()
+        let (reports, plan) = plan!(&of, &Selection { filter }, "/bin/hd").unwrap()
         Did { reports, plan, jobs: jobs.clone(), wanted: wanted.clone() }
 
 fn shown(case: &Case) -> string:

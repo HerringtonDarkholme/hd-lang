@@ -3,8 +3,8 @@
 
 use super::{
     Arc, CacheSection, CheckOut, EntryKind, Found, Goal, Hash128, HeldIface, InputEntries, Items,
-    ModuleId, Mutex, NotImplemented, ReplInputs, Run, Stage, UnitId, UnitJob, Writer, lock, rows,
-    selfhost, skims, u32_of, unit_stage,
+    ModuleId, Mutex, NotImplemented, OnceLock, ReplInputs, Run, Stage, UnitId, UnitJob, Writer,
+    lock, rows, selfhost, skims, u32_of, unit_stage,
 };
 use crate::unit_stage::UnitGoal;
 
@@ -201,22 +201,9 @@ impl Run<'_> {
         self.put(EntryKind::Graph, self.index_key(), &[rows]);
     }
 
-    /// Reports what the uses of unit `fi` were found to, `uses`, found under
-    /// `key`, and leaves it for later builds beside the interface of the key
-    /// `own`.
-    pub(crate) fn report_uses(
-        &self,
-        fi: usize,
-        uses: &CacheSection,
-        (own, key): (Hash128, Hash128),
-    ) {
+    /// Reports what the uses of unit `fi` were found to, `uses`.
+    pub(crate) fn report_uses(&self, fi: usize, uses: &CacheSection) {
         self.found(Found::Unit, fi, uses, true);
-        // The bytes alone, without the record they are in.
-        if let Some(left) = &self.reusing
-            && let Some(left) = lock(left).get_mut(&own)
-        {
-            left.header = Some((key, rows::row(&[uses])));
-        }
         let m = self.table.units[fi].modules[0].idx();
         self.keep_input(m, |e| &mut e.header, || uses.to_vec());
     }
@@ -270,7 +257,7 @@ impl Run<'_> {
         }
         // This run's names, not those of the run that built it.
         let _ = self.iface[fi].set(Some(HeldIface {
-            made: Arc::default(),
+            made: OnceLock::new(),
             ..iface.clone()
         }));
         self.found(Found::Unit, fi, uses, true);

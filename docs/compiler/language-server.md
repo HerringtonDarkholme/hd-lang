@@ -73,9 +73,9 @@ program `hd` unread (`selfhost/src/ide/wire.hd`).
 - **Formatting** runs the formatter over the open text in the program
   (`pkg.fmt`), and answers one edit of the whole document.
 
-A project's runs share its `Reuse` while it has an open document, so a
-request decodes no interface whose key holds. A run's cache entries are
-published on a thread after the response.
+A request takes the interfaces whose keys hold from the store's records, and
+reads from memory what the last request read or wrote. A run's cache entries
+are published on a thread after the response.
 
 ## 3. The REPL
 

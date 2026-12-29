@@ -6,14 +6,13 @@ use std::fmt::Write as _;
 
 use hd_cache::{CacheStore, EntryKind, MemoryStore};
 use hd_driver::ide::{Answered, Ask, Query, analyze};
-use hd_driver::{Host, Packages, Reuse};
+use hd_driver::{Host, Packages};
 use hd_project::MemorySources;
 
 /// One package, `app`, with what its runs decoded.
 struct App {
     sources: MemorySources,
     store: MemoryStore,
-    reuse: Reuse,
 }
 
 impl App {
@@ -25,7 +24,6 @@ impl App {
         App {
             sources,
             store: MemoryStore::default(),
-            reuse: Reuse::default(),
         }
     }
 
@@ -39,7 +37,6 @@ impl App {
             ask,
         };
         let packages = Packages {
-            reuse: Some(&self.reuse),
             ..Packages::default()
         };
         let host = Host::serial(hd_testkit::std_library(), &self.sources, &self.store);

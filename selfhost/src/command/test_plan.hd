@@ -27,12 +27,11 @@ use std.host.Env
 use std.path.{Path, main_separator}
 
 ## Builds the tests of `unit`, or takes what an earlier run kept: the reports,
-## and without an error among them the plan. `many` is whether the command tests
-## other packages too, and `hd` the path of this program.
+## and without an error among them the plan. `hd` is the path of this
+## program.
 pub fn plan!(
     unit: &Unit,
     selection: &Selection,
-    many: bool,
     hd: string,
 ) -> Result[(List[Report], Plan?), string] $ Env + FsRead + Launcher:
     let mut reports = unit.problems.clone()
@@ -45,10 +44,7 @@ pub fn plan!(
     let mut kept: Tested? = .None
     for (plan, programs) in plan_place.as_ref().zip(programs_place.as_ref()):
         for there in one!(plan)?.and_then(tested):
-            if (
-                hold!(&there.reads, unit.root)
-                && taken!(unit, selection, many, &there.wanted, programs)?
-            ):
+            if hold!(&there.reads, unit.root) && taken!(unit, selection, &there.wanted, programs)?:
                 kept = .Some(there)
     let (wanted, planned) = match kept:
         .Some(kept) =>
@@ -70,7 +66,7 @@ pub fn plan!(
             wanted := Wanted { without, docs: documented.docs }
             let mut w = writer()
             put_wanted(&mut w, &wanted)
-            made := make!(unit, selection, many, &w.bytes)?
+            made := make!(unit, selection, &w.bytes)?
             let (found, planned) = planned(unit, &wanted.docs, &made)
             reports.extend(found.clone())
             if found.any(fn(report): report.is_error()):

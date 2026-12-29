@@ -35,9 +35,6 @@ pub let PROGRAM: u32 = 32
 pub let NARROWED: u32 = 64
 ## The std in the last package is the toolchain's, which always parses.
 pub let SUPPLIED_STD: u32 = 128
-## The run leaves its interfaces for later builds of the process, which take
-## the notes of their rows too.
-pub let LEAVES: u32 = 256
 ## The modules of the root package are linted.
 pub let LINTS: u32 = 512
 ## `usize` has 64 bits (`types.usize.behavior`).

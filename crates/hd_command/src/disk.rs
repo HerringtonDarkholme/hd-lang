@@ -338,7 +338,6 @@ impl Program {
             query: None,
             check_output: hd_driver::CheckOutput::default(),
             session: None,
-            reuse: None,
             inputs_from: None,
             failed_inputs: &[],
             body_fuel: None,

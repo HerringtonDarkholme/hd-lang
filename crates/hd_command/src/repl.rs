@@ -179,8 +179,6 @@ struct Shell {
     cwd: PathBuf,
     program: disk::Program,
     store: crate::kept::Store,
-    /// Validated interfaces of the package, kept until `:reload`.
-    reuse: hd_driver::Reuse,
     /// Source/check entries and initialized code ABI of completed inputs.
     metadata: hd_driver::Session,
     /// The text of each input that the program keeps, by number; each one's file
@@ -201,7 +199,6 @@ impl Shell {
             cwd,
             program,
             store: crate::disk_store(),
-            reuse: hd_driver::Reuse::default(),
             metadata: hd_driver::Session::linked(),
             inputs: BTreeMap::new(),
             built: None,
@@ -345,7 +342,6 @@ impl Shell {
             target: self.kind.target(),
             level: OptLevel::Dev,
             session: Some(metadata),
-            reuse: Some(&self.reuse),
             inputs_from: Some(if afresh { 1 } else { number }),
             failed_inputs: failed,
             ..self.program.packages()
@@ -392,7 +388,6 @@ impl Shell {
             (program.sources).add_synthetic(&hd_project::repl_file(*n), text);
         }
         self.program = program;
-        self.reuse = hd_driver::Reuse::default();
         Ok(())
     }
 
@@ -413,7 +408,6 @@ impl Shell {
             target: self.kind.target(),
             level: OptLevel::Dev,
             session: Some(&self.metadata),
-            reuse: Some(&self.reuse),
             inputs_from: Some(number),
             failed_inputs: failed,
             ..self.program.packages()
