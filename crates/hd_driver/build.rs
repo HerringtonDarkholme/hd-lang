@@ -79,8 +79,8 @@ fn main() {
     let browser_hash = std_bundle::decode(browser_bundle)
         .unwrap_or_else(|error| stop(&format!("cannot read browser std bundle: {error}")))
         .hash;
-    // A skim begins with the hash of its file's text.
-    let entry = Reader::new(entry_skim).hash();
+    // A skim's first part begins with the hash of its file's text.
+    let entry = Reader::new(Reader::new(entry_skim).blob()).hash();
     if entry != hd_base::hash128(include_bytes!("src/rt_entry.hd")) {
         stop("rt_entry.hd is not the file whose skim this build has");
     }

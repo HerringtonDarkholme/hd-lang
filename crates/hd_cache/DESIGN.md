@@ -834,7 +834,8 @@ It works as follows.
   `depfiles_key(toolchain, "src:" + identity)` holds, per stamped file,
   its path, stamp and skim, which `selfhost/src/modules/skims.hd`
   reads and writes: the hashes the keys read (source, API
-  text, template text, tokens, docs), the length and code lines, the
+  text, template text, tokens, docs), the length, the code lines, which no
+  stage is given of a set without a record, the
   written `use` paths, the flags the driver otherwise scans the text for
   (`tests:` block, `main`, a host marker, `derive`, a fence), the
   newlines of a text that may register a test case. A module whose
