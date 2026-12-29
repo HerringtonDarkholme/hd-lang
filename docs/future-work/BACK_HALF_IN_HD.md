@@ -86,11 +86,11 @@ A step that makes the compiler build itself slower is fixed before it lands.
 - Bazel's remote execution names each input by its digest, and a worker
   fetches those that it does not have.
 
-## Alternatives
+## Not To Implement
 
-- **One instance that holds the program and answers all.** Every worker would
+- One instance that holds the program and answers all: every worker would
   wait for it, so parallel work becomes serial.
-- **Tables with every body, whole.** A deep type is written again in each body
-  that names it: quadratic in a nest.
-- **Every name by hash.** A question for each new name of ordinary code, to save
+- Tables with every body, whole: a deep type is written again in each body
+  that names it, quadratic in a nest.
+- Every name by hash: a question for each new name of ordinary code, to save
   bytes that only a nest repeats.

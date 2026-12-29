@@ -102,6 +102,12 @@ pub fn without_registry_patches(manifest: string) -> string:
             kept.push(line)
     kept.join("\n")
 
+# `manifest` without hd's own engine, which `hd_command` has as an optional
+# dependency and a feature, each in one line. That crate is not published, as
+# it needs a C compiler to build.
+pub fn without_native(manifest: string) -> string:
+    [for line in manifest.split("\n") if !line.contains("hd_run_native") => line].join("\n")
+
 # Iterative postorder DFS with adjacency computed once: O(crates + edges).
 pub fn order(packages: List[Crate]) -> Result[List[Crate], ToolError]:
     let mut by_name: Map[string, &Crate] = {}
@@ -354,6 +360,12 @@ pub fn run!(
     write_text!(
         manifest,
         without_registry_patches(read_text!(manifest).map_err(fn(error): ToolError.Host("$error"))?)
+    )
+        .map_err(fn(error): ToolError.Host("$error"))?
+    command_manifest := stage.join("crates/hd_command/Cargo.toml")
+    write_text!(
+        command_manifest,
+        without_native(read_text!(command_manifest).map_err(fn(error): ToolError.Host("$error"))?)
     )
         .map_err(fn(error): ToolError.Host("$error"))?
     std_files := files!(root, ["lib/std"])?
@@ -634,3 +646,7 @@ tests:
             without_registry_patches(manifest),
             "[workspace]\nresolver = \"2\"\n\n[profile.web]\nlto = true\n",
         )
+
+    it("the staged hd_command lacks hd's own engine"):
+        manifest := "[features]\nnative = [\"wasmtime\", \"dep:hd_run_native\"]\ndist = []\n\n[target.x.dependencies]\nhd_run_native = { path = \"../hd_run_native\" }\n"
+        assert_equal(without_native(manifest), "[features]\ndist = []\n\n[target.x.dependencies]\n")

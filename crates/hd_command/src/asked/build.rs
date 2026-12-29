@@ -12,7 +12,7 @@ use hd_base::Hash128;
 use hd_base::wire::{Reader, Writer};
 use hd_driver::diagnostics::encode;
 use hd_driver::{BuildProfile, Goal, HostTargets, OptLevel, WasmFeatures};
-use hd_run::artifact::Native;
+use hd_run::artifact::{Maker, Native};
 
 use super::{cache, put_text, text, whole};
 use crate::disk::{Contents, Program};
@@ -134,21 +134,19 @@ pub(super) fn single(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     Ok(out.bytes)
 }
 
-fn engine_of(tag: u8) -> Result<EngineKind, String> {
-    match tag {
+/// The engine that `put_engine` of `selfhost/src/command/compile.hd` writes.
+pub(crate) fn engine(r: &mut Reader<'_>) -> Result<EngineKind, String> {
+    match r.u8() {
         0 => Ok(EngineKind::Node),
         1 => Ok(EngineKind::Wasmtime),
+        2 => Ok(EngineKind::Native),
         _ => Err("a malformed engine".to_owned()),
     }
 }
 
-pub(crate) fn engine(r: &mut Reader<'_>) -> Result<EngineKind, String> {
-    engine_of(r.u8())
-}
-
 /// The settings of a build, which `put_settings` of
 /// `selfhost/src/command/compile.hd` writes.
-fn settings(r: &mut Reader<'_>) -> Result<(BuildProfile, Pipeline), String> {
+fn settings(r: &mut Reader<'_>) -> Result<(BuildProfile, Pipeline, EngineKind), String> {
     let profile = if r.u8() == 1 {
         BuildProfile::Checked
     } else {
@@ -176,14 +174,15 @@ fn settings(r: &mut Reader<'_>) -> Result<(BuildProfile, Pipeline), String> {
         features,
         ..Pipeline::of(tuned, optimized)
     };
-    Ok((profile, pipeline))
+    Ok((profile, pipeline, tuned))
 }
 
 /// The module of one program: what its build says, and what it is.
 pub(super) fn module(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
     let r = &mut r;
     let (program, entry) = (number(r), text(r));
-    let settings = settings(r)?;
+    let (profile, pipeline, tuned) = settings(r)?;
+    let settings = (profile, pipeline);
     let c_tables = r.u8() == 1;
     // A native image: whether with epoch checks, and one that is there.
     let native = (r.u8() == 1).then(|| r.u8() == 1);
@@ -202,7 +201,7 @@ pub(super) fn module(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
         Some((epochs, place)) => {
             let mut key = hd_base::StableHasher::new("native-image");
             key.hash(place.key());
-            key.hash(engine::native_key(epochs)?);
+            key.hash(engine::native_key(tuned, epochs)?);
             Some(key.finish())
         }
         None => None,
@@ -239,10 +238,20 @@ pub(super) fn module(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
     Ok(out.bytes)
 }
 
-/// Keeps `module` and says its number, whether it is an image, and what it
-/// says of itself.
+/// The engine that `module` is an image for, or 0, as `read_maker` of
+/// `selfhost/src/command/compile.hd` reads it.
+fn put_maker(out: &mut Writer, module: &Module) {
+    out.u8(match module.native.as_ref().map(|image| image.maker) {
+        None => 0,
+        Some(Maker::Wasmtime) => 1,
+        Some(Maker::Hd) => 2,
+    });
+}
+
+/// Keeps `module` and says its number, the engine it is an image for, and what
+/// it says of itself.
 fn describe(out: &mut Writer, module: Module, text: Option<&str>, c_tables: Option<Vec<u8>>) {
-    out.u8(module.native.is_some().into());
+    put_maker(out, &module);
     put_said(out, &module.wasm);
     put_text(out, text);
     put_c_tables(out, c_tables);
@@ -327,15 +336,20 @@ pub(super) fn write(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
 /// the image that is there where it still fits; the module's number then
 /// names the image.
 pub(super) fn native(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
-    let (at, epochs, path) = (number(r), r.u8() == 1, PathBuf::from(r.str()));
+    let (at, engine, epochs) = (number(r), engine(r)?, r.u8() == 1);
+    let path = PathBuf::from(r.str());
     whole(r)?;
     let module = kept().take(at)?;
     // The pack of this output's last build, wherever it was run from.
     let real = path.parent().zip(path.file_name());
     let real = real.and_then(|(dir, name)| Some(hd_run::canonicalize(dir).ok()?.join(name)));
     let artifact = real.as_deref().unwrap_or(&path);
-    let bytes = engine::precompile_reusing(&module.wasm, artifact, epochs)
-        .and_then(|bytes| hd_run::artifact::encode(bytes, &module.wasm, module.key))?;
+    let maker = match engine {
+        EngineKind::Native => Maker::Hd,
+        _ => Maker::Wasmtime,
+    };
+    let bytes = engine::precompile_reusing(engine, &module.wasm, artifact, epochs)
+        .and_then(|bytes| hd_run::artifact::encode(bytes, &module.wasm, module.key, maker))?;
     crate::publish(&path, &bytes)?;
     let native = Native::open(&path)?;
     if let Some(slot) = kept().modules.get_mut(at) {
@@ -361,6 +375,7 @@ pub(super) fn prebuilt(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     out.u8(module.is_ok().into());
     match module {
         Ok(module) => {
+            put_maker(&mut out, &module);
             put_said(&mut out, &module.wasm);
             out.u64(kept().add(module));
         }

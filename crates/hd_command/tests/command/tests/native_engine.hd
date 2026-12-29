@@ -1,0 +1,87 @@
+## hd's own engine (`--engine native`), which is for x86-64 Linux: a program
+## does there what it does on Node, its native images run on no other engine,
+## and a build without it says so. The tests of `hd_engine` and the conformance
+## suite judge what its machine code does.
+use pkg.durable.held
+use pkg.{Place, exits, has_native, native, place, prints, program}
+use std.fs.{FsRead, FsWrite}
+use std.host.Env
+use std.process.{Process, ProcessOutput}
+use std.testing.{TestRunner, skip}
+use std.time.minutes
+
+fn shop!(source: string) -> Place $ FsWrite + TestRunner:
+    place!("shop", [("hd.toml", prints("shop")), ("src/main.hd", source)])
+
+# How a program ended on `engine`, and what it printed.
+fn ended!(
+    at: &Place,
+    engine: string,
+    args: List[string],
+) -> (i32, string, string) $ Env + FsRead + FsWrite + Process:
+    ran := at.command!(args).env("HD_ENGINE", engine).run!().expect("hd")
+    (ran.status, ran.stdout, ran.stderr)
+
+it("does what Node does in each profile and for each target", timeout=5minutes):
+    native()
+    at := shop!(program!("native_engine/mean.hd"))
+    # cost: six runs.
+    for how in [[], ["--release"], ["--target", "wasm64"]]:
+        args := ["run", how...]
+        node := ended!(&at, "node", args.clone())
+        assert_equal((node._0, node._1), (3, "mean 249.75\n"), node._2)
+        assert_equal(ended!(&at, "native", args.clone()), node, args.join(" "))
+
+it("runs its native image, and no other engine does", timeout=5minutes):
+    native()
+    at := shop!("pub fn main() -> void $ Console:\n    println(\"shop\")\n")
+    image := "build/release/shop.cwasm"
+    run := fn!(engine: string) -> ProcessOutput $ Env + FsRead + FsWrite + Process:
+        at.hd!(["--engine", engine, image])
+    # Each builds over the other's image.
+    for (engine, other) in [("native", "wasmtime"), ("wasmtime", "native")]:
+        exits(&at.hd!(["build", "--release", "--engine", engine]), 0)
+        ran := run!(engine)
+        assert_equal((ran.status, ran.stdout), (0, "shop\n"), ran.stderr)
+        for not in [other, "node"]:
+            ran := run!(not)
+            assert_equal((ran.status, ran.stdout), (101, ""))
+            assert(ran.stderr.contains("name it with `--engine $engine`"), ran.stderr)
+    # What `hd run --release` left is current.
+    ran := at.hd!(["run", "--release", "--engine", "native"])
+    assert_equal((ran.status, ran.stdout), (0, "shop\n"), ran.stderr)
+    # An installed program runs on the engine of its image.
+    exits(&at.hd!(["install", ".", "--root", "root", "--engine", "native"]), 0)
+    installed := at.hd!(["--installed", "root", "shop", "--"])
+    assert_equal((installed.status, installed.stdout), (0, "shop\n"), installed.stderr)
+
+it("runs tests and durable steps", timeout=5minutes):
+    native()
+    text := "tests:\n    it(\"adds\"):\n        assert_equal(1 + 1, 2)\n\n    it(\"fails\"):\n        assert_equal(1, 2)\n"
+    at := place!("tests", [("main.hd", text)])
+    # cost: three runs of two cases.
+    for how in [[], ["--release"], ["--durable"]]:
+        ran := at.hd!(["test", "--engine", "native", how..., "main.hd"])
+        exits(&ran, 1)
+        assert(ran.stdout.contains("1 passed; 1 failed"), ran.stdout)
+
+it("stops a durable run that goes on with hd resume", timeout=5minutes):
+    native()
+    at := place!("waits", [("main.hd", program!("native_engine/waits.hd"))])
+    let mut run = held!(
+        &at,
+        ["--engine", "native", "--durable", "main.hd"],
+        ["before"],
+        rows=.Some(3),
+    )
+    run.stop!()
+    ran := at.hd!(["resume", run.id])
+    assert_equal((ran.status, ran.stdout), (0, "after\n"), ran.stderr)
+
+it("is an error in a build without it"):
+    if has_native():
+        skip("this hd has it")
+    at := place!("none", [("main.hd", program!("native_engine/waits.hd"))])
+    ran := at.hd!(["--engine", "native", "main.hd"])
+    assert_equal((ran.status, ran.stdout), (101, ""))
+    assert(ran.stderr.contains("this build of hd has no native engine"), ran.stderr)

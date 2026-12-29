@@ -241,9 +241,7 @@ refactor can prove its output byte-identical.
 Every target uses `max_insts` 64 and `max_depth` 2, from the shared
 `OPTIMIZED` knobs; the values pass the E8 rule
 (docs/compiler/back-half.md §12.8). A larger budget emits the same Wasm,
-and a smaller one loses most of A2's gain. `passes`' tests check that
-the key covers the flags and knobs but not the name
-(`the_key_covers_flags_and_knobs_not_the_name`).
+and a smaller one loses most of A2's gain.
 
 ## 9. Release Summaries
 

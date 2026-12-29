@@ -197,6 +197,15 @@ pub fn wasmtime() -> void $ Env + TestRunner:
     if !has_wasmtime():
         skip("this hd runs programs on Node")
 
+## Whether the command under test has hd's own engine.
+pub fn has_native() -> bool $ Env:
+    env("HD_TESTED_ENGINE") == .Some("native")
+
+## Skips a test of hd's own engine when the command under test has none.
+pub fn native() -> void $ Env + TestRunner:
+    if !has_native():
+        skip("this hd has no native engine")
+
 ## Skips a test that reads `HD_TRACE` or `HD_WORK`. Without Wasmtime the
 ## compiler works in a process that `hd` starts through Node, and `hd` writes
 ## its own file over that one's.

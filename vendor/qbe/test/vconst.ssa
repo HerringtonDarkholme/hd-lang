@@ -1,0 +1,39 @@
+# scalar constants that GVN finds for the operations that vectors do
+
+export
+function d $sign(d %a) {
+@start
+	%i =d cast 9218868437227405312
+	%c =d fcopysign %i, %a
+	ret %c
+}
+
+export
+function w $splat(w %n) {
+@start
+	%s =s cast 1073741824
+	%v =v vsplats %s
+	%w =v vfadd32 %v, %v
+	%b =s vget32 %w, 3
+	%r =w cast %b
+	ret %r
+}
+
+export
+function $store(l %p) {
+@start
+	storev v_-7_9, %p
+	ret
+}
+
+# >>> driver
+# extern double sign(double);
+# extern int splat(int);
+# extern void store(long long *);
+# int main() {
+# 	long long a[2];
+# 	store(a);
+# 	return !(sign(-1.0) < -1e308 && sign(2.0) > 1e308
+# 		&& splat(0) == 0x40800000 && a[0] == -7 && a[1] == 9);
+# }
+# <<<

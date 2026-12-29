@@ -1,0 +1,154 @@
+# sums and products that one lea computes, whose w parts wrap
+
+dbgfile "lea.ssa"
+
+export
+function w $base(l %p, w %i) {
+@start
+	# %i + 132 wraps at 32 bits, and %p + %i + 132 does not
+	%a =w add %i, 132
+	%x =l extuw %a
+	%q =l add %p, %x
+	%r =w loadub %q
+	ret %r
+}
+
+export
+function w $scaled(l %p, w %i) {
+@start
+	%a =w shl %i, 2
+	%x =l extuw %a
+	%q =l add %p, %x
+	%r =w loadub %q
+	ret %r
+}
+
+export
+function w $sumw(w %a, w %i) {
+@start
+	%b =w add %a, 7
+	%m =w mul %i, 24
+	%c =w add %b, %m
+	%d =w sub %c, 9
+	ret %d
+}
+
+export
+function l $suml(l %a, l %i) {
+@start
+	%m =l mul %i, 8
+	%b =l add %a, 2147483647
+	%c =l add %b, %m
+	%d =l add %c, 2147483647
+	ret %d
+}
+
+export
+function l $mixed(l %a, w %i) {
+@start
+	# the shift is of 32 bits, and the sum of 64
+	%m =w shl %i, 3
+	%x =l extuw %m
+	%c =l add %a, %x
+	%d =l add %c, 5
+	ret %d
+}
+
+export
+function w $used(w %a, w %i) {
+@start
+	%m =w mul %i, 12
+	%b =w add %a, %m
+	%c =w mul %b, %m
+	ret %c
+}
+
+export
+function w $flags(w %a, w %i) {
+@start
+	%m =w shl %i, 2
+	%b =w add %a, %m
+	jnz %b, @one, @zero
+@one
+	ret %b
+@zero
+	ret 77
+}
+
+# the location comes between the sum and its test
+export
+function w $located(w %a, w %i) {
+@start
+	jnz %i, @sum, @test
+@sum
+	%m =w shl %i, 2
+	%b =w add %a, %m
+@test
+	%c =w phi @start 0, @sum %b
+	dbgloc 7
+	jnz %c, @one, @zero
+@one
+	ret %c
+@zero
+	ret 77
+}
+
+export
+function w $twice(w %i) {
+@start
+	%a =w mul %i, 9
+	%b =w mul %i, 40
+	%c =w mul %i, 65536
+	%d =w mul %i, 1
+	%e =w mul %i, 28
+	%f =w xor %a, %b
+	%g =w xor %f, %c
+	%h =w xor %g, %d
+	%j =w xor %h, %e
+	ret %j
+}
+
+export
+function l $most(l %i) {
+@start
+	%a =l mul %i, 9223372036854775808
+	%b =l mul %i, 13835058055282163712
+	%c =l xor %a, %b
+	ret %c
+}
+
+# >>> driver
+# #include <assert.h>
+# #include <stdint.h>
+# extern unsigned base(char *, unsigned), scaled(char *, unsigned);
+# extern unsigned sumw(unsigned, unsigned), used(unsigned, unsigned);
+# extern unsigned flags(unsigned, unsigned), twice(unsigned);
+# extern unsigned located(unsigned, unsigned);
+# extern long suml(long, long), mixed(long, unsigned);
+# extern uint64_t most(uint64_t);
+# static unsigned v[] = {0, 1, 2, 3, 100, 0x7fffffff, 0x80000000, 0xfffffffc, 0xffffffff};
+# int main(void) {
+# 	static char p[200];
+# 	unsigned m, n, a, i;
+# 	for (n=0; n<200; n++)
+# 		p[n] = n;
+# 	assert(base(p, 3) == 135);
+# 	assert(base(p, -4u) == 128);
+# 	assert(scaled(p, 5) == 20);
+# 	assert(scaled(p, 0x40000003) == 12);
+# 	for (m=0; m<9; m++)
+# 		for (n=0; n<9; n++) {
+# 			a = v[m];
+# 			i = v[n];
+# 			assert(sumw(a, i) == a + 24*i - 2);
+# 			assert(suml(a, i) == (long)a + 8l*i + 4294967294);
+# 			assert(mixed(a, i) == (long)a + (unsigned)(i << 3) + 5);
+# 			assert(used(a, i) == (a + 12*i) * (12*i));
+# 			assert(flags(a, i) == (a + 4*i ? a + 4*i : 77));
+# 			assert(located(a, i) == (i ? flags(a, i) : 77));
+# 			assert(twice(i) == (9*i ^ 40*i ^ 65536*i ^ i ^ 28*i));
+# 			assert(most(i) == ((uint64_t)i << 63 ^ (uint64_t)i * 3 << 62));
+# 		}
+# 	return 0;
+# }
+# <<<

@@ -5,9 +5,12 @@ interface are in [crates/hd_run_wasmtime/DESIGN.md](../../crates/hd_run_wasmtime
 
 ## 18. Execution Engines And Tiers
 
-Two engines run a built program: V8 through Node (`hd_command::node`, the
-default) and wasmtime in-process (`hd_run_wasmtime`). `--engine NAME`, or
-else `HD_ENGINE`, picks one. wasmtime is the `wasmtime` cargo feature of
+Three engines run a built program: V8 through Node (`hd_command::node`, the
+default), wasmtime in-process (`hd_run_wasmtime`), and hd's own, `native`,
+in-process on x86-64 Linux
+([hd's Own Engine](../../crates/README.md#hds-own-engine)). `native` runs the
+modules made for wasmtime in the same host sources, so what this chapter says
+of that host holds for it. `--engine NAME`, or else `HD_ENGINE`, picks one. wasmtime is the `wasmtime` cargo feature of
 `hd_command`, off by default; the REPL runs on wasmtime only. Node stays the
 default (owner).
 

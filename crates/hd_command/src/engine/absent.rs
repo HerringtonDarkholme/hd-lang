@@ -1,17 +1,12 @@
-//! The wasmtime engine's place in a build without the `wasmtime` feature.
-//! `--engine wasmtime` and `HD_ENGINE=wasmtime` are refused when the engine
-//! name is read (`UNAVAILABLE`), so nothing below runs. Each item still
-//! says the same thing, in case a caller gets past the check.
+//! The place of an engine in this process that this build lacks. `--engine NAME`
+//! and `HD_ENGINE=NAME` are refused when the name is read, so nothing below
+//! runs. Each item still says the same thing, in case a caller gets past the
+//! check.
 
 use hd_run::{HostSetup, RunEnd};
 
-const MISSING: &str = "this build of hd has no wasmtime engine; rebuild with `--features wasmtime`";
-
-/// Why this build lacks the engine.
-pub(crate) const UNAVAILABLE: Option<&str> = Some(MISSING);
-
 fn missing<T>() -> Result<T, String> {
-    Err(MISSING.to_owned())
+    Err("this build of hd lacks that engine".to_owned())
 }
 
 pub(crate) fn run(
@@ -38,5 +33,10 @@ pub(crate) fn precompile_reusing(
     _out: &std::path::Path,
     _epochs: bool,
 ) -> Result<Vec<u8>, String> {
+    missing()
+}
+
+#[cfg(feature = "wasmtime")]
+pub(crate) fn session() -> Result<Box<dyn super::Session>, String> {
     missing()
 }
