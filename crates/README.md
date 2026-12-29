@@ -53,8 +53,7 @@ The shipped binary defaults to Wasmtime in process. Build it with
 `cargo build --profile dist -p hd_command --features dist`; it is written to
 `target/dist/hd`. The `dist` feature enables the Wasmtime dependency and
 selects it as the optimized binary's default. Explicit `--engine node`
-still works. The measured macOS arm64 binary is 26,193,872 bytes
-(25.0 MiB), including Wasmtime and the embedded Node host. Package host
+still works. The binary holds Wasmtime and the Node host. Package host
 traits select Node before startup unless an
 explicit `--engine` names an engine, or every one has a C provider, which
 selects Wasmtime.
