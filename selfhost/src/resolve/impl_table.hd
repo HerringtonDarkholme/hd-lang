@@ -26,6 +26,12 @@ pub struct Callables:
 ## together; their order within one would decide only between heads that
 ## overlap, and no two of a closure do.
 pub fn table_of(pool: &Pool, known: &Callables, items: &List[*Item]) -> ImplTable:
+    let mut table = impl_table()
+    add_rows(&mut table, pool, known, items)
+    table
+
+## Adds the implementations `items` to `table`, which has none of their traits.
+pub fn add_rows(table: &mut ImplTable, pool: &Pool, known: &Callables, items: &List[*Item]) -> void:
     let mut by_trait: Map[u32, List[*Item]] = {}
     for it in items:
         match &it.data:
@@ -34,7 +40,6 @@ pub fn table_of(pool: &Pool, known: &Callables, items: &List[*Item]) -> ImplTabl
                     .Some(list) => list.push(*it)
                     .None => by_trait[data.trait_def] = [*it]
             _ => pass
-    let mut table = impl_table()
     for (trait_, list) in &by_trait:
         for it in list:
             let .Impl(data) = &it.data else:
@@ -85,7 +90,6 @@ pub fn table_of(pool: &Pool, known: &Callables, items: &List[*Item]) -> ImplTabl
                 },
             )
     table.index()
-    table
 
 ## Whether a goal may need one of `items` that names neither a trait nor a type
 ## of a module that `mine` takes. The program reads such a unit's

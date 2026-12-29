@@ -112,6 +112,9 @@ impl Items {
             }
             r.u32();
         }
+        // Where each part lies, which only the stage looks up.
+        r.blob();
+        r.u32();
         // Whether a goal may need an implementation that no name of it leads to.
         r.u8();
         if !r.ok() {

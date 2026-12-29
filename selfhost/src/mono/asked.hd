@@ -1171,7 +1171,7 @@ impl Asked:
         let mut seen: Set[u32] = Set::new()
         let mut out: List[u32] = []
         for _ in 0..r.count():
-            let .Some(found) = self.build.implementations(r.u32()) else:
+            let .Some(found) = self.build.all_implementations(r.u32()) else:
                 self.failed("the implementations of a module")
                 return out
             for item in &found:

@@ -432,7 +432,7 @@ impl Env<'_> {
             }
             // The sections that hold the program's declarations.
             "c_sections" => {
-                let numbers: Vec<u32> = self.p.items.listed().map(|(n, ..)| n).collect();
+                let numbers: Vec<u32> = self.p.items.listed().map(|(n, _)| n).collect();
                 w.len_of(&numbers);
                 for n in numbers {
                     w.u32(n);
