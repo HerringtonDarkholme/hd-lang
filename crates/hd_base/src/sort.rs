@@ -40,8 +40,6 @@ pub trait SliceSort<T> {
     fn sort_stable_by<F: FnMut(&T, &T) -> Ordering>(&mut self, cmp: F);
     /// Sorts by the key `f` gives, which it computes at every comparison.
     fn sort_stable_by_key<K: Ord, F: FnMut(&T) -> K>(&mut self, f: F);
-    /// Sorts by the key `f` gives, computing it once per element.
-    fn sort_stable_by_cached_key<K: Ord, F: FnMut(&T) -> K>(&mut self, f: F);
 }
 
 impl<T> SliceSort<T> for [T] {
@@ -58,15 +56,6 @@ impl<T> SliceSort<T> for [T] {
 
     fn sort_stable_by_key<K: Ord, F: FnMut(&T) -> K>(&mut self, mut f: F) {
         sort_by_less(self, |a, b| f(a) < f(b));
-    }
-
-    fn sort_stable_by_cached_key<K: Ord, F: FnMut(&T) -> K>(&mut self, f: F) {
-        if self.len() < 2 {
-            return;
-        }
-        let keys: Vec<K> = self.iter().map(f).collect();
-        let mut order = positions(self.len(), |a, b| keys[a as usize] < keys[b as usize]);
-        permute(self, &mut order);
     }
 }
 
@@ -172,9 +161,6 @@ mod tests {
                 let mut by_key = items.clone();
                 by_key.sort_stable_by_key(|p| p.0);
                 assert_eq!(by_key, expected, "by_key n={n} range={range}");
-                let mut cached = items.clone();
-                cached.sort_stable_by_cached_key(|p| p.0);
-                assert_eq!(cached, expected, "cached n={n} range={range}");
                 let mut by = items.clone();
                 by.sort_stable_by(|a, b| a.0.cmp(&b.0));
                 assert_eq!(by, expected, "by n={n} range={range}");

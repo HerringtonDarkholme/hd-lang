@@ -76,7 +76,7 @@ pub fn std_archive(files: &[(&str, &str)], version: Option<&str>) -> Vec<u8> {
 /// # Panics
 /// The compiler's stage fails.
 #[must_use]
-pub fn demote_module_doc(text: &str) -> String {
+pub(crate) fn demote_module_doc(text: &str) -> String {
     sure(&Job::Undocumented { text })
 }
 
@@ -110,7 +110,7 @@ pub fn benchmark_cases(root: &Path) -> std::io::Result<Vec<BenchmarkCase>> {
 ///
 /// # Errors
 /// A file cannot be read.
-pub fn benchmark_files(path: &Path) -> std::io::Result<Vec<(String, String)>> {
+pub(crate) fn benchmark_files(path: &Path) -> std::io::Result<Vec<(String, String)>> {
     let folder = path.parent();
     let name = path.file_name().and_then(|name| name.to_str());
     let (Some(folder), Some(name)) = (folder, name) else {

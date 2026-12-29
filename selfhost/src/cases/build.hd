@@ -1,8 +1,10 @@
 ## What the suite says of a program that it builds: the data that the views
-## read. `hd_testkit::stages::answers` writes the same fields, and chooses none
-## of them.
+## read. `hd_testkit::stages::answers` writes the same fields, but for the
+## reports, which it sends as the compiler has them ([`joined`]).
 use pkg.cases.case.{Build, Program}
 use pkg.cases.dump.Dump
+use pkg.diag.record.{Place as Placed, Report as Record}
+use pkg.resolve.diag.Diag
 use std.encoding.{Deserialize, Serialize}
 
 ## What a program is built for.
@@ -29,6 +31,8 @@ pub enum Goal:
 pub struct Built:
     ## In content order.
     pub reports: List[Report] = []
+    ## The build's files, as a diagnostic numbers them.
+    pub files: List[string] = []
     ## The path and the text of each file that a span of them is in, in the
     ## order of the build's files.
     pub texts: List[(string, string)] = []
@@ -40,6 +44,49 @@ pub struct Built:
     pub functions: List[Function] = []
     pub layouts: List[Layout] = []
     pub `tests`: List[Test] = []
+
+## The diagnostics of a build: `reports` as `hd` says them, and `rows` the same
+## ones with their bytes, of the files `files`.
+##
+## Cost: O(their text).
+pub fn joined(reports: List[Record], rows: List[Diag], files: &List[string]) -> List[Report]:
+    if reports.len() != rows.len():
+        panic("${reports.len()} reports have ${rows.len()} rows")
+    [for (report, row) in reports.into_iter().zip(rows) => join(report, row, files)]
+
+fn join(report: Record, row: Diag, files: &List[string]) -> Report:
+    severity := if report.is_error(): "error" else: "warning"
+    file := files.get(row.span.file).unwrap_or("")
+    let mut labels: List[Label] = []
+    for (label, at) in report.labels.into_iter().zip(row.labels):
+        span := Span {
+            file: files.get(at.span.file).unwrap_or(""),
+            lo: usize(at.span.lo),
+            hi: usize(at.span.hi),
+        }
+        labels.push(Label { message: label.message, at: at_place(label.place), span })
+    let mut fixes: List[Fix] = []
+    for fix in row.fixes:
+        # The edits of a fix are of the file of its diagnostic.
+        edits := [for e in fix.edits => Edit {
+            span: Span { file, lo: usize(e.lo), hi: usize(e.hi) },
+            text: e.text,
+        }]
+        fixes.push(Fix { title: fix.message, exact: fix.exact, edits })
+    Report {
+        severity,
+        code: report.code,
+        message: report.message,
+        at: at_place(report.place),
+        span: Span { file, lo: usize(row.span.lo), hi: usize(row.span.hi) },
+        labels,
+        fixes,
+    }
+
+fn at_place(place: Placed) -> At:
+    number := fn(n: u64?) -> usize?:
+        n.map(fn(n): usize(n))
+    At { file: place.file, line: number(place.line), column: number(place.column) }
 
 ## A diagnostic.
 @derive(Deserialize)

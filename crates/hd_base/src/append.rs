@@ -1,29 +1,10 @@
-//! `AppendVec` and the ranges of a frozen column
+//! `AppendVec`: growable column whose items never move
 //! (`docs/compiler/data-structures.md` §3.9.4).
 
 use std::sync::{Mutex, OnceLock, PoisonError};
 
 const CHUNKS: usize = 22;
 const BASE_BITS: u32 = 10;
-
-/// A range of `extra` words or of another column.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-#[repr(C)]
-pub struct Range32 {
-    pub start: u32,
-    pub len: u32,
-}
-
-impl Range32 {
-    #[must_use]
-    pub const fn new(start: u32, len: u32) -> Self {
-        Self { start, len }
-    }
-    #[must_use]
-    pub fn range(self) -> core::ops::Range<usize> {
-        self.start as usize..(self.start + self.len) as usize
-    }
-}
 
 /// Growable column whose items never move (`docs/compiler/data-structures.md` §3.9.4):
 /// `T` slots in doubling chunks, each written once, so a read takes no lock.

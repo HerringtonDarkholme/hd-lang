@@ -2,22 +2,21 @@
 # that `hd` runs (`front_stage.hd`), with the chain limit of a browser's
 # stack, the optimizer (`opt_stage.hd`), and the emitter with the linker
 # (`code_stage.hd`), for dev builds alone, and of the `lex` stage
-# (`lex_stage.hd`) what puts a run's reports in order and what finds the
-# programs of a test run. One module holds them, since the page downloads
-# them all, and they share the parser, the types, the TIR and std. The first
-# job of an instance names the one it does for the rest of its life.
+# (`lex_stage.hd`) what puts a run's reports in order, what finds the
+# programs of a test run, and the playground's wire/editor jobs (`pkg.lsp.page`).
+# One module holds them, since the page downloads them all, and they share the
+# parser, the types, the TIR and std. The first job of an instance names the
+# one it does for the rest of its life.
 #
 # A page's Wasm cannot wait inside a call for a job that its caller has yet
 # to make, so the stage suspends for it: the compiler finishes the call and
 # polls the instance, which does the job and suspends for the next. What a
 # job asks is answered in its call, as in `hd`.
 use pkg.diag.settled.settled
-use pkg.doc.fields.{Answer, Fields}
 use pkg.front.new_front
 use pkg.host.{Compiler, Page}
 use pkg.link.host.{ASKED, INNER, Outside}
 use pkg.link.program
-use pkg.lsp.ask.new_asker
 use pkg.lsp.page.answer_page
 use pkg.modules.job.answer_modules
 use pkg.program.asker.Host
@@ -29,12 +28,14 @@ let FRONT: u8 = 1
 let CODE: u8 = 2
 ## The optimizer's settings follow.
 let OPT: u8 = 3
-## What the `lex` stage does for a page.
+## What the `lex` and web/editor stages do for a page.
 let TEXTS: u8 = 4
 
-## The last byte of its job, which says what the job is (`lex_stage.hd`).
+## The last byte of a `TEXTS` job, which says what the job is (`lex_stage.hd`,
+## `crates/hd_web/src/stage.rs`).
 let MODULES: u8 = 0x6D
 let REPORTS: u8 = 0x72
+let WEB: u8 = 0x77
 
 ## What a job of the code stage asks for here, its last byte
 ## (`hd_driver::selfhost`).
@@ -51,8 +52,6 @@ pub fn main!() -> void $ Compiler + Page:
         .Some(kind) => panic("the page asks for stage $kind")
         .None => pass
 
-# It also does the editor's jobs: `lsp `, then the job (`pkg.lsp.page`), whose
-# answer is column 1.
 fn front_jobs!(compiler: *mut dyn Compiler) -> void $ Page:
     let mut front = new_front(compiler)
     front.driver.chain_limit = PAGE_CHAIN_LINKS
@@ -60,18 +59,7 @@ fn front_jobs!(compiler: *mut dyn Compiler) -> void $ Page:
         job := $.use(Page).next!()
         if job.is_empty():
             return
-        if job.len() > 4 && job.slice(0, 4) == "lsp ".to_utf8():
-            compiler.bytes(1, &edited(compiler, job.slice(4, job.len())))
-        else:
-            front.run(job)
-
-fn edited(compiler: *mut dyn Compiler, job: List[u8]) -> List[u8]:
-    let mut fields = Fields.new(job)
-    let mut out = Answer {}
-    kind := fields.text()
-    if !answer_page(kind, &mut fields, box(new_asker(compiler)), &mut out):
-        panic("the job asks for `$kind`")
-    out.bytes
+        front.run(job)
 
 # Each link is done here whole: a page has one thread, so the compiler asks for
 # no other instance.
@@ -95,8 +83,8 @@ fn opt_jobs!(compiler: *mut dyn Compiler, settings: List[u8]) -> void $ Page:
             return
         compiler.bytes(1, &stage.run(job))
 
-# The orders and the reports of runs' diagnostics, and the programs of test
-# runs.
+# The orders and the reports of runs' diagnostics, the programs of test runs,
+# and the playground's wire/editor jobs.
 fn text_jobs!(compiler: *mut dyn Compiler) -> void $ Page:
     while true:
         let mut job = $.use(Page).next!()
@@ -106,10 +94,19 @@ fn text_jobs!(compiler: *mut dyn Compiler) -> void $ Page:
                 answer_modules(job, fn(request): asked(compiler, &request.to_utf8()))
             .Some(what) if what == REPORTS =>
                 settled(job, fn(request): asked(compiler, request))
+            .Some(what) if what == WEB =>
+                answer_page(job, fn(module): asked_text(compiler, module))
             what => panic("the page asks for ${debug(what)} of a text")
         compiler.bytes(1, &answer)
 
 fn asked(compiler: *mut dyn Compiler, request: &List[u8]) -> List[u8]:
     let mut found = List::filled(compiler.ask(request), u8(0))
-    compiler.answer(&mut found)
+    if !found.is_empty():
+        compiler.answer(&mut found)
     found
+
+fn asked_text(compiler: *mut dyn Compiler, module: string) -> string?:
+    reply := asked(compiler, &module.to_utf8())
+    if reply.is_empty() || reply[0] == 0:
+        return .None
+    string::from_utf8(reply.slice(1, reply.len())).ok()
