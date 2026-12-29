@@ -16,7 +16,7 @@ enum Arm64Reg {
 	NGPR = SP - R0 + 1,
 	NGPS = IP0 - R0 + 1 /* LR */ + 1,
 	NFPS = (V7 - V0 + 1) + (V30 - V16 + 1),
-	NCLR = (R28 - R19 + 1) + (V15 - V8 + 1),
+	NCLR = (R27 - R19 + 1) + (V15 - V8 + 1),
 };
 MAKESURE(reg_not_tmp, V30 < (int)Tmp0);
 
@@ -29,6 +29,12 @@ bits arm64_retregs(Ref, int[2]);
 bits arm64_argregs(Ref, int[2]);
 void arm64_abi(Fn *);
 void apple_extsb(Fn *);
+
+/* vec.c */
+int arm64_legal(Fn *);
+
+/* enc.c */
+void arm64_encfn(Fn *);
 
 /* isel.c */
 int arm64_logimm(uint64_t, int);

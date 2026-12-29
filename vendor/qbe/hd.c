@@ -5,8 +5,6 @@
 #include <ctype.h>
 #include <float.h>
 
-#define HREG ((int)T.gpr0 + 13) /* R15, experiment: amd64 only */
-
 static THREAD Ref *sub;
 static THREAD uint nsub;
 
@@ -291,7 +289,7 @@ bitops(Fn *fn)
 				} else
 					x = 0;
 			}
-			if (i->op == Oand)
+			if (i->op == Oand && T.gpr0 == 1 && !T.arm64)
 			for (n=0; n<2 && !x; n++) {
 				a = i->arg[n];
 				c = i->arg[!n];
@@ -358,11 +356,11 @@ heap(Fn *fn)
 				any = 1;
 				*i = (Ins){.op = Onop};
 			}
-	if (!any) {
+	if (!any || !T.hreg) {
 		free(is);
 		return;
 	}
-	h = TMP(HREG);
+	h = TMP(T.hreg);
 	x = R;
 	nsub = fn->ntmp;
 #define ISH(r) (rtype(r) == RTmp && r.val < nsub && is[r.val])
@@ -1286,9 +1284,13 @@ framerefs(Fn *fn, Blk *b)
 	int n, k;
 	bits saved;
 
-	saved = BIT(RBP) | BIT(RSP);
-	for (n=0; n<NCLR_SYSV; n++)
-		saved |= BIT(amd64_sysv_rclob[n]);
+	saved = T.rglob;
+	if (T.hreg)
+		saved &= ~BIT(T.hreg);
+	if (T.arm64)
+		saved = (saved & ~BIT(T.gpr0 + 17)) | BIT(T.gpr0 + 30); /* excl IP1, incl LR */
+	for (n=0; n<T.nclr; n++)
+		saved |= BIT(T.rclob[n]);
 	for (i=b->ins; i<=&b->ins[b->nins]; i++) {
 		if (i == &b->ins[b->nins]) {
 			r[0] = b->jmp.arg;

@@ -60,11 +60,15 @@ impl std::fmt::Display for WasmBacktrace {
 
 impl std::error::Error for WasmBacktrace {}
 
-/// Where a frame is: its instruction, and the stack pointer there.
+/// Where a frame is: its instruction, stack pointer, and architecture unwind
+/// state (`fp`/`lr` on ARM64; zero on x86-64).
 #[derive(Clone, Copy)]
+#[allow(dead_code)] // `fp` and `lr` are read by ARM64 unwinding; x86-64 unwinds via `stack`.
 pub(crate) struct At {
     pub pc: usize,
     pub stack: usize,
+    pub fp: usize,
+    pub lr: usize,
 }
 
 /// The stack of code that stopped, to read frames from.
@@ -92,8 +96,10 @@ impl Core {
 
     /// The frames of the code that trapped.
     pub(crate) fn trace_trap(&self) -> WasmBacktrace {
-        let Activation { pc, stack, .. } = *self.activation;
-        self.trace(Some(At { pc, stack }))
+        let Activation {
+            pc, stack, fp, lr, ..
+        } = *self.activation;
+        self.trace(Some(At { pc, stack, fp, lr }))
     }
 
     fn readable(&self) -> Stack {

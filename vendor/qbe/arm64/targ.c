@@ -11,12 +11,12 @@ int arm64_rsave[] = {
 };
 int arm64_rclob[] = {
 	R19, R20, R21, R22, R23, R24, R25, R26,
-	R27, R28,
+	R27,
 	V8,  V9,  V10, V11, V12, V13, V14, V15,
 	-1
 };
 
-#define RGLOB (BIT(FP) | BIT(SP) | BIT(IP1) | BIT(R18))
+#define RGLOB (BIT(FP) | BIT(SP) | BIT(IP1) | BIT(R18) | BIT(R28))
 
 static int
 arm64_memargs(int op)
@@ -30,18 +30,24 @@ arm64_memargs(int op)
 	.ngpr = NGPR, \
 	.fpr0 = V0, \
 	.nfpr = NFPR, \
+	.hreg = R28, \
 	.rglob = RGLOB, \
-	.nrglob = 4, \
+	.nrglob = 5, \
 	.rsave = arm64_rsave, \
 	.nrsave = {NGPS, NFPS}, \
+	.rclob = arm64_rclob, \
+	.nclr = NCLR, \
 	.retregs = arm64_retregs, \
 	.argregs = arm64_argregs, \
 	.memargs = arm64_memargs, \
+	.legal = arm64_legal, \
 	.isel = arm64_isel, \
 	.abi1 = arm64_abi, \
 	.emitfn = arm64_emitfn, \
 	.cansel = 1, \
+	.obj = 1, \
 	.canfsel = 1, \
+	.arm64 = 1, \
 	.jtblclob = BIT(IP0), \
 	.njtblclob = 1, \
 
