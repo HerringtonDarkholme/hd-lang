@@ -1,0 +1,6 @@
+use std.time.{Clock, s, sleep}
+
+pub fn main!() -> void $ Clock + Console:
+    println("before")
+    sleep!(2s)
+    println("after")

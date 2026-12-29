@@ -10,7 +10,6 @@ use std::sync::{Arc, OnceLock};
 use hd_base::wire::{Reader, Writer};
 use hd_driver::ide::Query;
 
-use crate::engine::EngineKind;
 use crate::repl::Desk;
 use crate::{check_cmd, disk, doc_job, lsp_job, stdlib, test_cmd, test_run};
 
@@ -42,7 +41,7 @@ pub(crate) fn answer(job: &[u8], desk: &Desk) -> Result<Vec<u8>, String> {
         "test keep" => test_cmd::keep(&mut r),
         "test classes" => test_cmd::classes(&mut r),
         "test frames" => deep(test_cmd::frames, r.rest()),
-        "test run" => test_run::on_wasmtime(&mut r),
+        "test run" => test_run::here(&mut r),
         "test node" => test_run::on_node(&mut r),
         "tested" => test_run::tested(&mut r),
         "test source" => test_cmd::source(&mut r),
@@ -82,12 +81,7 @@ pub(crate) fn answer(job: &[u8], desk: &Desk) -> Result<Vec<u8>, String> {
             })
         }
         "session" => {
-            let (engine, terminal) = (r.u8(), r.u8() == 1);
-            let engine = if engine == 1 {
-                EngineKind::Wasmtime
-            } else {
-                EngineKind::Node
-            };
+            let (engine, terminal) = (build::engine(&mut r)?, r.u8() == 1);
             let program = taken(&mut r)?;
             whole(&r).and_then(|()| desk.open(engine, terminal, program))
         }

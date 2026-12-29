@@ -152,10 +152,10 @@ hd build/debug/greeter.wasm --cap Console=false   # refused before it starts: 10
 15. r[cli.wasm.legacy-level] A module without a recorded optimization level runs with the dev pipeline.
 16. r[cli.wasm.release-flag] `hd FILE.wasm` rejects `--release`, because the module determines its optimization level.
 17. r[cli.native.run] When FILE ends in `.cwasm`, `hd FILE` loads and runs the native artifact without translating its Wasm program.
-18. r[cli.native.engine] A `.cwasm` artifact requires Wasmtime; selecting Node is an error suggesting `--format wasm` for portable output.
+18. r[cli.native.engine] A `.cwasm` artifact runs only on the engine it was built for, Wasmtime or [`native`](#r-cli.engine.native). Selecting another engine is an error that names the artifact's engine and suggests `--format wasm` for portable output.
 19. r[cli.native.host] Native artifacts use the same host imports, capability checks, arguments and exit-status protocol as prebuilt Wasm modules.
 20. r[cli.native.standalone] A native artifact contains its host and source-position metadata and requires no original source checkout to run.
-21. r[cli.native.compatibility] An unloadable native artifact, including a Wasmtime-version or CPU-target mismatch, fails with a rebuild error suggesting `hd build --release` or portable `--format wasm` output.
+21. r[cli.native.compatibility] An unloadable native artifact, including an engine-version or CPU-target mismatch, fails with a rebuild error suggesting `hd build --release` or portable `--format wasm` output.
 22. r[cli.native.release-flag] `hd FILE.cwasm` rejects `--release`, because the native artifact already determines its release behavior.
 23. r[cli.native.no-checks] A `.cwasm` artifact that `hd build --release` wrote has no checks for a time limit or a profile's samples. `hd FILE.cwasm` with `--time-limit` or `--profile` is then an error, with status 101, before the program starts. Its message says the image was built without the checks that `--time-limit` and `--profile` need. It suggests `hd run --release` from the package, or a `--format wasm` build.
 
@@ -1117,11 +1117,13 @@ hd run --engine no-such-name  # a usage error: exits 101 and runs no program
 5. r[cli.engine.env-empty] An empty `HD_ENGINE` counts as unset.
 6. r[cli.engine.default.shipped] The released `hd` binary defaults to Wasmtime, running programs and tests in process.
 7. r[cli.engine.default.development] Developer and test builds of `hd` default to Node.
-8. r[cli.engine.build.target] `hd build --engine NAME` builds for that engine; portable `.wasm` output runs on every engine, while `.cwasm` requires Wasmtime.
+8. r[cli.engine.build.target] `hd build --engine NAME` builds for that engine; portable `.wasm` output runs on every engine, while `.cwasm` output runs on that engine alone.
 9. r[cli.engine.same-behavior] A program's output, exit status, panic categories, and panic sites are the same on every engine, as [`cli.profile.pipeline.unobservable`](#r-cli.profile.pipeline.unobservable) says of pipelines.
 10. r[cli.engine.differences] Between engines, only what [`cli.profile.pipeline.limits`](#r-cli.profile.pipeline.limits) lists may differ.
 11. r[cli.engine.unknown] A NAME that the implementation does not offer is a usage error, by [`cli.exit.hd-failure`](#r-cli.exit.hd-failure). That includes an engine that this build lacks.
 12. r[cli.engine.unknown.no-run] A command that rejects its engine name runs no program, and never falls back to another engine.
+13. r[cli.engine.native] The engine `native` is hd's own. It runs programs and tests in process, and `hd` offers it on x86-64 Linux.
+14. r[cli.engine.native.rules] Each rule of this chapter about a program on Wasmtime holds for a program on `native` too, except where a rule names both engines.
 
 > **Note.** Without the flag, a module requiring a package host trait runs
 > on Node, by
@@ -1786,7 +1788,7 @@ hd --durable report.hd  # save the run ID printed on standard error
 7. r[cli.durable.record] Each host call is recorded before it is made, and its result before the program receives it.
 8. r[cli.durable.fs.sync] An `FsWrite` call that writes a file's bytes, or adds, removes or renames a directory entry, syncs those to storage before its result is recorded. A write or `set_len!` through an open file syncs the file the same way. So a recorded write survives power loss. On Windows, a directory's entries are not synced, so power loss may lose a new or renamed name even when the file's bytes are kept.
 9. r[cli.durable.fs.temp] A `temp_dir!` call's directory name is drawn and recorded before the directory is made.
-10. r[cli.durable.engine] A durable run runs on the Wasmtime engine. `--durable` with another engine, or with `FILE.wasm` or `FILE.cwasm`, is an error with status 101, and no program runs.
+10. r[cli.durable.engine] A durable run starts on Wasmtime or [`native`](#r-cli.engine.native), and `hd resume` goes on with it on Wasmtime. `--durable` with another engine, or with `FILE.wasm` or `FILE.cwasm`, is an error with status 101, and no program runs.
 11. r[cli.durable.ordinary] A run without `--durable` keeps nothing under `.hd/runs/`.
 12. r[cli.durable.clean] `hd clean` and `hd clean --cache` keep `.hd/runs/`.
 
@@ -1813,7 +1815,7 @@ what changes when a step leaves its caller's instance.
 
 23. r[cli.test.durable] `hd test --durable` runs each step that a test case starts in a step instance of its own, as [`cli.durable.step`](#r-cli.durable.step) runs a durable run's, and records nothing. Without `--durable`, a test case's step runs in place.
 24. r[cli.test.durable.providers] The step instance runs the initializers that the test case's own instance runs. Its providers are the ones `hd test` binds for the test case's row.
-25. r[cli.test.durable.engine] `hd test --durable` runs on the Wasmtime engine. With another engine, it is an error with status 101, and no test case runs.
+25. r[cli.test.durable.engine] `hd test --durable` runs on Wasmtime or [`native`](#r-cli.engine.native). With another engine, it is an error with status 101, and no test case runs.
 
 ### Stopping And Resuming
 
@@ -2886,7 +2888,7 @@ hd build --engine wasmtime
 5. r[cli.host.package.native-registration] An embedder passes its native providers, by value, in one registry when it instantiates the module.
 6. r[cli.host.package.native-library-or-cache] An implementation loads only declared C providers, from their package's committed target library or its [verified release-asset cache](#release-assets).
 7. r[cli.host.package.native-cli-binds-c] On Wasmtime, `hd` binds C providers, and refuses a required trait that has neither a C provider nor an embedder's registration, by [`cli.host.package.native-provider-missing`](#r-cli.host.package.native-provider-missing). Its message says that another native provider needs a Rust program that embeds the Wasmtime host.
-8. r[cli.host.package.native-cli-choice] For a module requiring package host traits, omit `--engine` to select the engine automatically. Then `hd run` and `hd FILE.wasm` run on Wasmtime when every required package host trait has a C provider, and on Node otherwise. `HD_ENGINE` and the default engine do not change this choice.
+8. r[cli.host.package.native-cli-choice] For a module requiring package host traits, omit `--engine` to select the engine automatically. Then `hd run` and `hd FILE.wasm` run on Wasmtime when every required package host trait has a C provider, and on Node otherwise. `HD_ENGINE` and the default engine do not change this choice, except that `HD_ENGINE=native` selects [`native`](#r-cli.engine.native) in place of Wasmtime.
 9. r[cli.host.package.native-cli-startup] That choice is made from the module's package host contract before the module loads, and the run never changes engine afterwards, by [`cli.host.package.no-fallback`](#r-cli.host.package.no-fallback).
 10. r[cli.host.package.native-cli-named] `hd --engine wasmtime` still refuses a module with a required trait that no C provider serves, by [`cli.host.package.native-cli-binds-c`](#r-cli.host.package.native-cli-binds-c).
 11. r[cli.host.package.native-cli-no-node] When Node cannot be started, a run that chose it this way fails before the guest starts, with a message naming the Node engine.

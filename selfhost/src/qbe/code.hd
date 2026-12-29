@@ -1,0 +1,630 @@
+## The instructions of a function, one after the other, to QBE's input.
+##
+## Cost: one pass over a function's bytes, and O(1) for each instruction, but
+## for what a branch and a call take along.
+use std.cmp.max
+use pkg.qbe.ops
+use pkg.qbe.arithmetic.{add_wide, divide, multiply_wide, truncate}
+use pkg.qbe.instruction.{ATOMIC, Instruction, VECTOR, next, starts}
+use pkg.qbe.func.{Func, OWN, Value}
+use pkg.qbe.il.{Arg, F32, F64, I32, I64, V128}
+use pkg.qbe.layout.{
+    BAD_SIGNATURE,
+    CALL_OF_NULL,
+    COPY,
+    DATA_DROP,
+    FILL,
+    MEMORY_GROW,
+    MEMORY_INIT,
+    MISALIGNED,
+    NOTIFY,
+    RESULTS,
+    TABLE_BOUNDS,
+    WAIT,
+}
+use pkg.qbe.rows.{CLAMPS, FIRST_SCALAR, NEGATE, NOT, ONE, SCALARS, SHIFT, SWAP, TWO, VECTORS}
+use pkg.qbe.uses.{MOST, is_last}
+use pkg.qbe.wasm.{Bytes, Signature}
+
+# The locals of the body at `r`'s place, after `params`.
+fn locals(r: &mut Bytes, params: &List[u8]) -> List[u8]:
+    let mut types = params.clone()
+    for _ in 0..r.index():
+        count := r.index()
+        ty := r.u8()
+        for _ in 0..count:
+            types.push(ty)
+    types
+
+## Writes the function `index`, which the module has a body of. The error names
+## an instruction that has no translation.
+pub fn function(f: &mut Func, index: usize) -> Result[void, string]:
+    env := f.env
+    of := env.module.types[env.module.functions[index]]
+    own := index - env.module.imported_functions
+    f.site = env.uses.site(own)
+    f.scale = 1.0
+    f.ran = f.count_of(f.site)
+    f.path = [own]
+    f.hot = env.uses.hot(own)
+    f.weigh(f.ran)
+    f.open(.Func(u32(index)), &of.params, &of.results)
+    f.r.at = env.module.bodies[own]
+    _ := f.r.index()
+    f.open_locals(locals(&mut f.r, &of.params), of.params.len())
+    f.shift = OWN
+    f.at = f.shift.wrapping_add(u32(f.r.at))
+    # Whether code calls a function is known at its end, and one that calls
+    # none can only run long in a loop. So the first block's check is written
+    # last.
+    let (check, start) = (f.new_label(), f.new_label())
+    if env.epochs:
+        f.il.jump(check)
+        f.label(start, f.ran)
+    f.enter_body(of)
+    let (first, ran) = (f.at, f.ran)
+    if env.records:
+        f.record()
+    body(f)?
+    if env.epochs:
+        f.label(check, ran)
+        f.ran = ran
+        f.at = first
+        if f.calls:
+            f.check_epoch()
+        f.il.jump(start)
+    f.close()
+    .Ok(())
+
+# Writes the instructions of a function up to its end.
+fn body(f: &mut Func) -> Result[void, string]:
+    counts := f.env.counts
+    while true:
+        f.at = f.shift.wrapping_add(u32(f.r.at))
+        i := next(&mut f.r)
+        if starts(i.number):
+            f.site += 1
+            f.next = f.count_of(f.site)
+        if f.dead && !lives(f, i.number):
+            continue
+        if counts && !f.dead:
+            f.passed += 1
+            # The instructions up to here go on to one place or to another.
+            if i.number <= 0x13:
+                f.count()
+        if i.number == 0x0B:
+            if f.end():
+                return .Ok(())
+        else:
+            instruction(f, &i)?
+        if starts(i.number):
+            f.ran = f.next
+            if f.env.records && !f.dead:
+                f.record()
+    .Ok(())
+
+# Writes the body of `function` in place of a call of it.
+#
+# LLVM and Binaryen go bottom-up and weigh a body after its own calls are gone.
+# This goes from the outermost call in, and all the small bodies in one's place
+# may cost no more than one may, so each part of a module is translated alone,
+# and to the same words on any thread.
+fn inline(f: &mut Func, function: usize, of: *Signature) -> Result[void, string]:
+    own := function - f.env.module.imported_functions
+    outer := f.leave_for(f.env.module.bodies[own])
+    f.path.push(own)
+    f.hot += f.env.uses.hot(own)
+    f.site = f.env.uses.site(own)
+    f.scale = 1.0
+    f.scale = f.ran / f.count_of(f.site).max(1.0)
+    size := f.r.index()
+    start := f.r.at
+    f.enter_inlined(of, locals(&mut f.r, &of.params))
+    f.apart(function, start, size)
+    if f.env.records:
+        f.record()
+    done := body(f)
+    f.leave_inlined(outer)
+    _ := f.path.pop()
+    done
+
+# Whether an instruction after code that ends its block is where code runs
+# again: the block's own `else` or `end`.
+fn lives(f: &mut Func, number: u32) -> bool:
+    if number >= 0x02 && number <= 0x04:
+        f.nested += 1
+        return false
+    if number == 0x05:
+        return f.nested == 0
+    if number == 0x0B:
+        if f.nested == 0:
+            return true
+        f.nested -= 1
+    false
+
+fn dies(f: &mut Func) -> void:
+    f.dead = true
+    f.nested = 0
+
+# The type and the operation of each load, and the operation of each store, in
+# the order of their instructions.
+let LOADS: List[(u8, u32)] = [
+    (I32, ops.LOAD),
+    (I64, ops.LOAD),
+    (F32, ops.LOAD),
+    (F64, ops.LOAD),
+    (I32, ops.LOADSB),
+    (I32, ops.LOADUB),
+    (I32, ops.LOADSH),
+    (I32, ops.LOADUH),
+    (I64, ops.LOADSB),
+    (I64, ops.LOADUB),
+    (I64, ops.LOADSH),
+    (I64, ops.LOADUH),
+    (I64, ops.LOADSW),
+    (I64, ops.LOADUW),
+]
+let STORES: List[u32] = [
+    ops.STOREW,
+    ops.STOREL,
+    ops.STORES,
+    ops.STORED,
+    ops.STOREB,
+    ops.STOREH,
+    ops.STOREB,
+    ops.STOREH,
+    ops.STOREW,
+]
+
+fn instruction(f: &mut Func, i: &Instruction) -> Result[void, string]:
+    number := i.number
+    match number:
+        0x00 =>
+            f.mark()
+            f.il.stop()
+            dies(f)
+        0x01 => pass
+        0x02 => f.enter_block(f.block_type(i64(i.a)))
+        0x03 => f.enter_loop(f.block_type(i64(i.a)))
+        0x04 => f.enter_if(f.block_type(i64(i.a)))
+        0x05 => f.otherwise(f.next)
+        0x0C =>
+            f.jump(usize(i.a))
+            dies(f)
+        0x0D => f.jump_if(usize(i.a))
+        0x0E =>
+            jump_by(f, i.from)
+            dies(f)
+        0x0F =>
+            f.leave_body()
+            dies(f)
+        0x10 => call(f, usize(i.a))?
+        0x11 => call_through(f, usize(i.a), usize(i.b))
+        # The language promises no tail call (docs/compiler/wasm.md §23.42), so
+        # a call and a return do.
+        0x12 =>
+            call(f, usize(i.a))?
+            if !f.dead:
+                f.leave_body()
+            dies(f)
+        0x13 =>
+            call_through(f, usize(i.a), usize(i.b))
+            f.leave_body()
+            dies(f)
+        0x1A => _ := f.pop()
+        0x1B..=0x1C =>
+            condition := f.pop().arg
+            b := f.pop()
+            a := f.pop()
+            r := f.choose(condition, a.ty, a.arg, b.arg)
+            f.push(a.ty, r)
+        0x20 => f.local_get(usize(i.a))
+        0x21 => f.local_set(usize(i.a), false)
+        0x22 => f.local_set(usize(i.a), true)
+        0x23 => global_get(f, usize(i.a))
+        0x24 =>
+            value := f.pop()
+            to := global(f, usize(i.a))
+            f.put(value, to)
+        0x28..=0x35 =>
+            let (ty, op) = LOADS[usize(number - 0x28)]
+            from := f.address(i.memory, i.a)
+            r := f.one(ty, op, from)
+            f.push(ty, r)
+        0x36..=0x3E =>
+            value := f.pop().arg
+            to := f.address(i.memory, i.a)
+            f.il.store(STORES[usize(number - 0x36)], value, to)
+        0x3F =>
+            length := f.length(usize(i.a))
+            pages := f.two(I64, ops.SHR, length, .Const(16))
+            push_index(f, usize(i.a), pages)
+        0x40 =>
+            pages := f.pop()
+            more := f.wide(pages)
+            old := f.request(MEMORY_GROW, [.Const(i64(i.a)), more])
+            push_index(f, usize(i.a), old)
+        0x41 => f.push(I32, .Const(i64(i.a)))
+        0x42 => f.push(I64, .Const(i64(i.a)))
+        0x43 => f.push(F32, .Const(i64(i.a)))
+        0x44 => f.push(F64, .Const(i64(i.a)))
+        0x45 => f.is_zero()
+        0x46..=0x4F => f.compare(usize(number - 0x46))
+        0x50 => f.is_zero()
+        0x51..=0x5A => f.compare(usize(number - 0x51 + 10))
+        0x6D..=0x70 => divide(f, I32, number & 1 != 0, number >= 0x6F)
+        0x7F..=0x82 => divide(f, I64, number & 1 != 0, number >= 0x81)
+        0xA8..=0xAB => truncate(f, I32, number & 1 == 0)
+        0xAE..=0xB1 => truncate(f, I64, number & 1 == 0)
+        0x5B..=0xC4 =>
+            let (how, ty, op) = SCALARS[usize(number - FIRST_SCALAR)]
+            simple(f, how, ty, op)
+        0x100..=0x107 =>
+            simple(f, ONE, if number < 0x104: I32 else: I64, CLAMPS[usize(number & 3)])
+        0x108 => memory_init(f, i64(i.a), i64(i.b))
+        0x109 => _ := f.request(DATA_DROP, [.Const(i64(i.a))])
+        0x10A => memory_copy(f, usize(i.a), usize(i.b))
+        0x10B => memory_fill(f, usize(i.a))
+        0x113 => add_wide(f, ops.ADD)
+        0x114 => add_wide(f, ops.SUB)
+        0x115 => multiply_wide(f, ops.SMULH)
+        0x116 => multiply_wide(f, ops.UMULH)
+        0x400 =>
+            count := f.pop()
+            at := f.pop()
+            wait_or_wake(f, NOTIFY, i, at, [count])
+        0x401 =>
+            timeout := f.pop()
+            expected := f.pop()
+            at := f.pop()
+            wait_or_wake(f, WAIT, i, at, [expected, timeout])
+        0x403 =>
+            # Any locked operation is a fence. Nothing reads this one's place.
+            at := f.place(RESULTS)
+            _ := f.two(I64, ops.ATADD64, .Const(0), at)
+        0x410..=0x44E => atomic(f, i)
+        0x200..=0x2FF => vector(f, i)?
+        _ => return unknown(i)
+    .Ok(())
+
+fn unknown(i: &Instruction) -> Result[void, string]:
+    .Err("no translation of the instruction ${i.number:#x}")
+
+# An instruction that is one operation (`pkg.qbe.rows`).
+fn simple(f: &mut Func, how: u8, ty: u8, op: u32) -> void:
+    if how == TWO:
+        return f.binary(ty, op)
+    if how == SHIFT:
+        return f.shift(ty, op)
+    b := f.pop().arg
+    if how == ONE:
+        r := f.one(ty, op, b)
+        return f.push(ty, r)
+    if how == NEGATE:
+        zero := f.vector(0, 0)
+        r := f.two(ty, op, zero, b)
+        return f.push(ty, r)
+    a := f.pop().arg
+    if how == SWAP:
+        r := f.two(ty, op, b, a)
+        return f.push(ty, r)
+    r := f.two(ty, op, a, b)
+    f.push(ty, r)
+    turn(f)
+
+# Turns every bit of a vector.
+fn turn(f: &mut Func) -> void:
+    a := f.pop().arg
+    let all: u64 = 0xFFFFFFFFFFFFFFFF
+    ones := f.vector(all, all)
+    r := f.two(V128, ops.VXOR, a, ones)
+    f.push(V128, r)
+
+# Goes to one of the blocks of the table at `from` by the index on the stack.
+fn jump_by(f: &mut Func, from: usize) -> void:
+    index := f.pop().arg
+    after := f.r.at
+    f.r.at = from
+    let mut runs: List[(u32, usize)] = []
+    for k in 0..=f.r.index():
+        depth := f.r.index()
+        if runs.is_empty() || runs[runs.len() - 1]._1 != depth:
+            runs.push((u32(k), depth))
+    f.r.at = after
+    f.jump_table(index, &runs, 0, runs.len())
+
+fn call(f: &mut Func, function: usize) -> Result[void, string]:
+    env := f.env
+    of := env.module.types[env.module.functions[function]]
+    if function < env.module.imported_functions:
+        callee := f.field(env.layout.functions[function])
+        f.call(callee, of)
+        return .Ok(())
+    own := function - env.module.imported_functions
+    if env.uses.is_moved(own):
+        return inline(f, function, of)
+    if !env.module.counts.is_empty():
+        if env.uses.pays(own, f.ran, f.hot) && !f.path.contains(&own):
+            return inline(f, function, of)
+        f.call(.Func(u32(function)), of)
+        return .Ok(())
+    cost := env.uses.cost(own)
+    if cost > MOST || is_last(&f.r):
+        f.call(.Func(u32(function)), of)
+        return .Ok(())
+    # The outermost call has all of `MOST`, and those in its place share it.
+    match f.left:
+        .None =>
+            f.left = .Some(MOST - cost)
+            inline(f, function, of)?
+            f.left = .None
+        .Some(left) if cost <= left =>
+            f.left = .Some(left - cost)
+            inline(f, function, of)?
+        .Some(_) => f.call(.Func(u32(function)), of)
+    .Ok(())
+
+# Calls the function at an index of a table, if it is of the type `ty`.
+fn call_through(f: &mut Func, ty: usize, table: usize) -> void:
+    of := f.env.module.types[ty]
+    index := f.pop().arg
+    place := f.env.layout.tables[table]
+    let length: Arg = match f.env.module.tables[table].fixed:
+        .Some(length) => .Const(i64(length))
+        .None =>
+            length := f.field(place + 8)
+            f.one(I32, ops.TRUNCL, length)
+    past := f.two(I32, ops.CUGEW, index, length)
+    f.trap_if(past, TABLE_BOUNDS)
+    first := f.field(place)
+    wide := f.one(I64, ops.EXTUW, index)
+    more := f.two(I64, ops.SHL, wide, .Const(4))
+    entry := f.two(I64, ops.ADD, first, more)
+    below := f.two(I64, ops.ADD, entry, .Const(8))
+    number := f.one(I32, ops.LOAD, below)
+    other := f.two(I32, ops.CNEW, number, .Const(i64(of.number)))
+    let (stop, go) = (f.new_label(), f.new_label())
+    f.il.branch(other, stop, go)
+    f.label(stop, 0.0)
+    # An empty entry's number is 0.
+    some := f.two(I32, ops.CNEW, number, .Const(0))
+    f.stop(CALL_OF_NULL, .Some(some))
+    f.label(go, f.ran)
+    callee := f.one(I64, ops.LOAD, entry)
+    f.call(callee, of)
+
+# The address of a global.
+fn global(f: &mut Func, index: usize) -> Arg:
+    place := f.env.layout.globals[index]
+    if index < f.env.module.imported_globals: f.field(place) else: f.place(place)
+
+fn global_get(f: &mut Func, index: usize) -> void:
+    ty := f.env.module.globals[index].ty
+    match f.env.module.globals[index].value:
+        .Some(value) => f.push(ty, .Const(value))
+        .None =>
+            from := global(f, index)
+            f.take(ty, from)
+
+# Pushes a value of the type that a memory's addresses have.
+fn push_index(f: &mut Func, memory: usize, value: Arg) -> void:
+    if f.env.module.memories[memory]:
+        return f.push(I64, value)
+    r := f.one(I32, ops.TRUNCL, value)
+    f.push(I32, r)
+
+fn memory_init(f: &mut Func, data: i64, memory: i64) -> void:
+    let (a, b, c) = (f.pop(), f.pop(), f.pop())
+    let (length, from, to) = (f.wide(a), f.wide(b), f.wide(c))
+    _ := f.request(MEMORY_INIT, [.Const(memory), .Const(data), to, from, length])
+
+fn memory_copy(f: &mut Func, to_memory: usize, from_memory: usize) -> void:
+    let (a, b, c) = (f.pop(), f.pop(), f.pop())
+    length := f.wide(a)
+    from := f.range(from_memory, b, length)
+    to := f.range(to_memory, c, length)
+    _ := f.builtin(COPY, &[(I64, to), (I64, from), (I64, length)], false)
+
+fn memory_fill(f: &mut Func, memory: usize) -> void:
+    let (a, byte, c) = (f.pop(), f.pop().arg, f.pop())
+    length := f.wide(a)
+    to := f.range(memory, c, length)
+    _ := f.builtin(FILL, &[(I64, to), (I32, byte), (I64, length)], false)
+
+# Asks the engine to wait at an address, or to wake those that do.
+fn wait_or_wake(f: &mut Func, request: u32, i: &Instruction, at: Value, given: List[Value]) -> void:
+    index := f.wide(at)
+    place := f.two(I64, ops.ADD, index, .Const(i64(i.a)))
+    let mut args: List[Arg] = [.Const(i64(i.memory)), place]
+    for value in given:
+        args.push(f.wide(value))
+    r := f.request(request, args)
+    low := f.one(I32, ops.TRUNCL, r)
+    f.push(I32, low)
+
+# The atomic operations on a byte, which those on 2, 4 and 8 follow, and the
+# types and the widths that each has, in the order of their instructions.
+let ATOMICS: List[u32] = [
+    ops.ATLOAD8,
+    ops.ATSTORE8,
+    ops.ATADD8,
+    ops.ATSUB8,
+    ops.ATAND8,
+    ops.ATOR8,
+    ops.ATXOR8,
+    ops.ATSWAP8,
+    ops.ATCAS8,
+]
+let WIDTHS: List[(u8, u32)] = [(I32, 2), (I64, 3), (I32, 0), (I32, 1), (I64, 0), (I64, 1), (I64, 2)]
+
+fn atomic(f: &mut Func, i: &Instruction) -> void:
+    k := usize(i.number - ATOMIC - 0x10)
+    let (ty, log) = WIDTHS[k % 7]
+    op := ATOMICS[k / 7] + log
+    new := if k / 7 == 8: f.pop().arg else: Arg.Const(0)
+    given := if k / 7 > 0: f.pop().arg else: Arg.Const(0)
+    f.mark()
+    at := f.address(i.memory, i.a)
+    if log > 0:
+        low := f.two(I64, ops.AND, at, .Const((1 << log) - 1))
+        wrong := f.two(I32, ops.CNEL, low, .Const(0))
+        f.trap_if(wrong, MISALIGNED)
+    if k / 7 == 1:
+        return f.il.store(op, given, at)
+    to := f.temporary()
+    match k / 7:
+        0 => f.il.one(to, ty, op, at)
+        8 => f.il.exchange(to, ty, op, given, new, at)
+        _ => f.il.two(to, ty, op, given, at)
+    f.push(ty, .Tmp(to))
+
+# The lanes of vectors: the type of one, and the operations that take it out,
+# put one in, load one, store one, and make all of one.
+struct Lane:
+    ty: u8
+    get: u32
+    put: u32
+    load: u32
+    store: u32
+    splat: u32
+
+let LANES: List[Lane] = [
+    Lane {
+        ty: I32,
+        get: ops.VGET8U,
+        put: ops.VINS8,
+        load: ops.LOADUB,
+        store: ops.STOREB,
+        splat: ops.VSPLAT8,
+    },
+    Lane {
+        ty: I32,
+        get: ops.VGET16U,
+        put: ops.VINS16,
+        load: ops.LOADUH,
+        store: ops.STOREH,
+        splat: ops.VSPLAT16,
+    },
+    Lane {
+        ty: I32,
+        get: ops.VGET32,
+        put: ops.VINS32,
+        load: ops.LOAD,
+        store: ops.STOREW,
+        splat: ops.VSPLAT32,
+    },
+    Lane {
+        ty: I64,
+        get: ops.VGET64,
+        put: ops.VINS64,
+        load: ops.LOAD,
+        store: ops.STOREL,
+        splat: ops.VSPLAT64,
+    },
+]
+# The instructions that take a lane out or put one in, from
+# `i8x16.extract_lane_s` on: the lane's type and the operation, of which those that
+# take one out have the higher numbers.
+let TAKES: List[(u8, u32)] = [
+    (I32, ops.VGET8S),
+    (I32, ops.VGET8U),
+    (I32, ops.VINS8),
+    (I32, ops.VGET16S),
+    (I32, ops.VGET16U),
+    (I32, ops.VINS16),
+    (I32, ops.VGET32),
+    (I32, ops.VINS32),
+    (I64, ops.VGET64),
+    (I64, ops.VINS64),
+    (F32, ops.VGET32),
+    (F32, ops.VINSS),
+    (F64, ops.VGET64),
+    (F64, ops.VINSD),
+]
+let WIDENS: List[u32] = [
+    ops.VEXTLS8,
+    ops.VEXTLU8,
+    ops.VEXTLS16,
+    ops.VEXTLU16,
+    ops.VEXTLS32,
+    ops.VEXTLU32,
+]
+
+fn put_lane(f: &mut Func, op: u32, a: Arg, value: Arg, lane: u32) -> void:
+    to := f.temporary()
+    f.il.lane(to, V128, op, a, value, lane)
+    f.push(V128, .Tmp(to))
+
+fn vector(f: &mut Func, i: &Instruction) -> Result[void, string]:
+    k := usize(i.number - VECTOR)
+    let (how, ty, op) = VECTORS[k]
+    if op != ops.NONE:
+        simple(f, how, ty, op)
+        return .Ok(())
+    match k:
+        0 =>
+            from := f.address(i.memory, i.a)
+            f.take(V128, from)
+        1..=6 =>
+            from := f.address(i.memory, i.a)
+            half := f.one(I64, ops.LOAD, from)
+            whole := f.two(V128, ops.VPACK, half, .Const(0))
+            r := f.one(V128, WIDENS[k - 1], whole)
+            f.push(V128, r)
+        7..=10 =>
+            lane := &LANES[k - 7]
+            from := f.address(i.memory, i.a)
+            one := f.one(lane.ty, lane.load, from)
+            r := f.one(V128, lane.splat, one)
+            f.push(V128, r)
+        11 =>
+            value := f.pop()
+            to := f.address(i.memory, i.a)
+            f.put(value, to)
+        12 =>
+            r := f.vector(i.a, i.b)
+            f.push(V128, r)
+        13 =>
+            b := f.pop().arg
+            a := f.pop().arg
+            to := f.temporary()
+            f.il.shuffle(to, a, b, i.a, i.b)
+            f.push(V128, .Tmp(to))
+        21..=34 =>
+            let (ty, op) = TAKES[k - 21]
+            if op >= ops.VGET8S:
+                a := f.pop().arg
+                to := f.temporary()
+                f.il.get_lane(to, ty, op, a, u32(i.b))
+                f.push(ty, .Tmp(to))
+            else:
+                value := f.pop().arg
+                a := f.pop().arg
+                put_lane(f, op, a, value, u32(i.b))
+        77 => turn(f)
+        82 =>
+            c := f.pop().arg
+            b := f.pop().arg
+            a := f.pop().arg
+            ones := f.two(V128, ops.VAND, a, c)
+            zeros := f.two(V128, ops.VANDN, b, c)
+            r := f.two(V128, ops.VOR, ones, zeros)
+            f.push(V128, r)
+        84..=91 =>
+            lane := &LANES[(k - 84) % 4]
+            a := f.pop().arg
+            at := f.address(i.memory, i.a)
+            if k < 88:
+                one := f.one(lane.ty, lane.load, at)
+                put_lane(f, lane.put, a, one, u32(i.b))
+            else:
+                one := f.temporary()
+                f.il.get_lane(one, lane.ty, lane.get, a, u32(i.b))
+                f.il.store(lane.store, .Tmp(one), at)
+        92..=93 =>
+            from := f.address(i.memory, i.a)
+            low := f.one(I64, if k == 92: ops.LOADUW else: ops.LOAD, from)
+            r := f.two(V128, ops.VPACK, low, .Const(0))
+            f.push(V128, r)
+        _ => return unknown(i)
+    .Ok(())

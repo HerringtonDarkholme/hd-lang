@@ -1,0 +1,1618 @@
+/* hd's own passes: the pinned heap register, dropping zero extensions
+ * of 32-bit values whose register is already clean, and bit operations
+ * that x86-64 has an instruction for */
+#include "amd64/all.h"
+#include <ctype.h>
+#include <float.h>
+
+#define HREG ((int)T.gpr0 + 13) /* R15, experiment: amd64 only */
+
+static THREAD Ref *sub;
+static THREAD uint nsub;
+
+static Ref
+subst(Ref r)
+{
+	while (rtype(r) == RTmp && r.val < nsub && !req(sub[r.val], R))
+		r = sub[r.val];
+	return r;
+}
+
+/* the register holds the zero-extended value after instruction i */
+static int
+insclean(Ins *i, char *cl)
+{
+	switch (i->op) {
+	case Ocopy:
+		return rtype(i->arg[0]) != RTmp || cl[i->arg[0].val];
+	case Ocast:
+	case Ostoui:
+	case Odtoui:
+		return 0;
+	case Ocall:
+		return i->imm;
+	default:
+		return 1;
+	}
+}
+
+/* the upper half of an l is 0 */
+static int
+lclean(Fn *fn, Ref r)
+{
+	Ins *i;
+	int64_t v;
+	int n;
+
+	if (rtype(r) != RTmp || !(i = fn->tmp[r.val].def))
+		return 0;
+	switch (i->op) {
+	case Oextub:
+	case Oextuh:
+	case Oextuw:
+	case Oloadub:
+	case Oloaduh:
+	case Oloaduw:
+	case Olzcnt:
+	case Otzcnt:
+	case Opopcnt:
+		return 1;
+	case Oshr:
+		return isconbits(fn, i->arg[1], &v) && (v & 63) >= 32;
+	case Oand:
+		for (n=0; n<2; n++)
+			if (isconbits(fn, i->arg[n], &v) && !(v >> 32))
+				return 1;
+	}
+	return 0;
+}
+
+/* truncl is a move only where a zero extension relies on what it
+ * clears: the other uses of a w read the low half of the l */
+static void
+droptrunc(Fn *fn, char *cl)
+{
+	Blk *b;
+	Phi *p;
+	Ins *i;
+	char *need;
+	int chg;
+	uint a;
+
+	need = emalloc(fn->ntmp);
+	do {
+		chg = 0;
+		for (b=fn->start; b; b=b->link) {
+			for (i=b->ins; i<&b->ins[b->nins]; i++)
+				if ((i->op == Oextuw && i->cls == Kl)
+				|| (i->op == Ocopy && need[i->to.val]))
+				if (rtype(i->arg[0]) == RTmp && !need[i->arg[0].val])
+					need[i->arg[0].val] = chg = 1;
+			for (p=b->phi; p; p=p->link)
+				if (need[p->to.val])
+				for (a=0; a<p->narg; a++)
+					if (rtype(p->arg[a]) == RTmp && !need[p->arg[a].val])
+						need[p->arg[a].val] = chg = 1;
+		}
+	} while (chg);
+	for (b=fn->start; b; b=b->link)
+		for (i=b->ins; i<&b->ins[b->nins]; i++) {
+			if (i->op != Otruncl || rtype(i->arg[0]) != RTmp
+			|| isreg(i->arg[0]) || i->arg[0].val >= nsub)
+				continue;
+			a = lclean(fn, i->arg[0]);
+			if (!a && need[i->to.val])
+				continue;
+			cl[i->arg[0].val] = cl[i->to.val] = a;
+			sub[i->to.val] = i->arg[0];
+			*i = (Ins){.op = Onop};
+		}
+	free(need);
+}
+
+static void
+zext(Fn *fn)
+{
+	Blk *b;
+	Phi *p;
+	Ins *i, *ni, t;
+	char *cl, *wide;
+	int chg, n;
+	uint a, nins;
+	int64_t v;
+
+	cl = emalloc(fn->ntmp);
+	wide = emalloc(fn->ntmp);
+	for (n=0; n<fn->ntmp; n++)
+		cl[n] = fn->tmp[n].cls == Kw;
+	nsub = fn->ntmp;
+	sub = emalloc(nsub * sizeof sub[0]);
+	droptrunc(fn, cl);
+	do {
+		chg = 0;
+		for (b=fn->start; b; b=b->link) {
+			for (p=b->phi; p; p=p->link)
+				if (p->cls == Kw && cl[p->to.val])
+				for (a=0; a<p->narg; a++)
+					if (rtype(p->arg[a]) == RTmp && !cl[p->arg[a].val]) {
+						cl[p->to.val] = 0;
+						chg = 1;
+						break;
+					}
+			for (i=b->ins; i<&b->ins[b->nins]; i++)
+				if (rtype(i->to) == RTmp && cl[i->to.val])
+				if (!insclean(i, cl)) {
+					cl[i->to.val] = 0;
+					chg = 1;
+				}
+		}
+	} while (chg);
+
+	/* drop the extensions */
+	for (b=fn->start; b; b=b->link)
+		for (i=b->ins; i<&b->ins[b->nins]; i++)
+			if (i->op == Oextuw && i->cls == Kl)
+			if (rtype(i->arg[0]) == RTmp && cl[i->arg[0].val]) {
+				wide[i->arg[0].val] = 1;
+				sub[i->to.val] = i->arg[0];
+				*i = (Ins){.op = Onop};
+			}
+	do {
+		chg = 0;
+		for (b=fn->start; b; b=b->link) {
+			for (p=b->phi; p; p=p->link)
+				if (p->cls == Kw && wide[p->to.val]) {
+					p->cls = Kl;
+					chg = 1;
+					for (a=0; a<p->narg; a++)
+						if (rtype(p->arg[a]) == RTmp)
+							wide[p->arg[a].val] = 1;
+						else if (isconbits(fn, p->arg[a], &v))
+							p->arg[a] = getcon(v & 0xffffffff, fn);
+				}
+			for (i=b->ins; i<&b->ins[b->nins]; i++)
+				if (i->op == Ocopy && i->cls == Kw && wide[i->to.val]) {
+					i->cls = Kl;
+					chg = 1;
+					if (rtype(i->arg[0]) == RTmp)
+						wide[i->arg[0].val] = 1;
+					else if (isconbits(fn, i->arg[0], &v))
+						i->arg[0] = getcon(v & 0xffffffff, fn);
+				}
+		}
+	} while (chg);
+	for (n=0; n<(int)nsub; n++)
+		if (wide[n])
+			fn->tmp[n].cls = Kl, fn->tmp[n].wide = 1;
+
+	/* substitute, and clean what crosses a call */
+	for (b=fn->start; b; b=b->link) {
+		for (p=b->phi; p; p=p->link)
+			for (a=0; a<p->narg; a++)
+				p->arg[a] = subst(p->arg[a]);
+		nins = 0;
+		for (i=b->ins; i<&b->ins[b->nins]; i++) {
+			i->arg[0] = subst(i->arg[0]);
+			i->arg[1] = subst(i->arg[1]);
+			if ((i->op == Oarg || i->op == Oretval) && i->cls == Kw)
+			if (rtype(i->arg[0]) == RTmp && !cl[i->arg[0].val])
+				nins++;
+		}
+		b->jmp.arg = subst(b->jmp.arg);
+		if (b->jmp.type == Jretw && rtype(b->jmp.arg) == RTmp
+		&& !cl[b->jmp.arg.val])
+			nins++;
+		if (!nins)
+			continue;
+		ni = vnew(0, sizeof ni[0], PHeap);
+		nins = 0;
+		/* keep the args of one call together */
+		for (i=b->ins; i<&b->ins[b->nins]; i++) {
+			if (isarg(i->op) && (i == b->ins || !isarg((i-1)->op))) {
+				Ins *j;
+				for (j=i; isarg(j->op); j++)
+					if (j->op == Oarg && j->cls == Kw)
+					if (rtype(j->arg[0]) == RTmp
+					&& j->arg[0].val < nsub
+					&& !cl[j->arg[0].val]) {
+						t = (Ins){.op = Otruncl, .cls = Kw,
+							.to = newtmp("tr", Kw, fn),
+							.arg = {j->arg[0]}};
+						j->arg[0] = t.to;
+						addins(&ni, &nins, &t);
+					}
+			}
+			if (i->op == Oretval && i->cls == Kw
+			&& rtype(i->arg[0]) == RTmp && !cl[i->arg[0].val]) {
+				t = (Ins){.op = Otruncl, .cls = Kw,
+					.to = newtmp("tr", Kw, fn),
+					.arg = {i->arg[0]}};
+				i->arg[0] = t.to;
+				addins(&ni, &nins, &t);
+			}
+			addins(&ni, &nins, i);
+		}
+		if (b->jmp.type == Jretw && rtype(b->jmp.arg) == RTmp
+		&& !cl[b->jmp.arg.val]) {
+			t = (Ins){.op = Otruncl, .cls = Kw,
+				.to = newtmp("tr", Kw, fn), .arg = {b->jmp.arg}};
+			b->jmp.arg = t.to;
+			addins(&ni, &nins, &t);
+		}
+		idup(b, ni, nins);
+		vfree(ni);
+	}
+	free(sub);
+	free(wide);
+	free(cl);
+}
+
+/* the definition of r if it has op o, class k and no other use */
+static Ins *
+only(Fn *fn, Ref r, int o, int k)
+{
+	Ins *i;
+
+	if (rtype(r) != RTmp || fn->tmp[r.val].nuse != 1)
+		return 0;
+	i = fn->tmp[r.val].def;
+	return i && i->op == o && (int)i->cls == k ? i : 0;
+}
+
+/* patterns of several bit operations that are one instruction: a
+ * rotation, ~a & b, and a & (a-1), which clears the lowest bit */
+static void
+bitops(Fn *fn)
+{
+	Blk *b;
+	Ins *i, *x, *y;
+	int64_t v, w;
+	int k, n, sz;
+	Ref a, c;
+
+	for (b=fn->start; b; b=b->link)
+		for (i=b->ins; i<&b->ins[b->nins]; i++) {
+			k = i->cls;
+			if (k != Kw && k != Kl)
+				continue;
+			sz = k == Kl ? 64 : 32;
+			x = y = 0;
+			if (i->op == Oor || i->op == Oxor || i->op == Oadd)
+			for (n=0; n<2 && !x; n++) {
+				x = only(fn, i->arg[n], Oshl, k);
+				y = only(fn, i->arg[!n], Oshr, k);
+				if (x && y && req(x->arg[0], y->arg[0])
+				&& isconbits(fn, x->arg[1], &v)
+				&& isconbits(fn, y->arg[1], &w)
+				&& v > 0 && w > 0 && v + w == sz) {
+					*i = (Ins){.op = Orotl, .cls = k, .to = i->to,
+						.arg = {x->arg[0], x->arg[1]}};
+					*y = (Ins){.op = Onop};
+				} else
+					x = 0;
+			}
+			if (i->op == Oand)
+			for (n=0; n<2 && !x; n++) {
+				a = i->arg[n];
+				c = i->arg[!n];
+				if (rtype(a) != RTmp)
+					continue;
+				if ((x = only(fn, c, Oadd, k)))
+					w = -1;
+				else if ((x = only(fn, c, Osub, k)))
+					w = 1;
+				else if ((x = only(fn, c, Oxor, k)))
+					w = -1;
+				if (!x || !isconbits(fn, x->arg[1], &v)
+				|| (k == Kw ? (int32_t)v : v) != w
+				|| (x->op != Oxor && !req(x->arg[0], a))) {
+					x = 0;
+					continue;
+				}
+				if (x->op == Oxor)
+					*i = (Ins){.op = Oxandn, .cls = k, .to = i->to,
+						.arg = {x->arg[0], a}};
+				else
+					*i = (Ins){.op = Oxblsr, .cls = k, .to = i->to,
+						.arg = {a}};
+			}
+			if (x)
+				*x = (Ins){.op = Onop};
+		}
+}
+
+static int
+grp(int op)
+{
+	return isarg(op) ? 1 : op == Osel0 || op == Osel1 ? 2 : 0;
+}
+
+/* ops that take the heap register as an operand as it is */
+static int
+direct(Ins *i, int n)
+{
+	if (isload(i->op) || (isstore(i->op) && n == 1))
+		return 1;
+	if (isatom(i->op) && (n == 1 || i->op <= Oatload64))
+		return 1;
+	return i->op == Oadd || i->op == Osub;
+}
+
+static void
+heap(Fn *fn)
+{
+	Blk *b;
+	Phi *p;
+	Ins *i, *ni, t;
+	char *is;
+	int any, n;
+	uint a, nins;
+	Ref h, x;
+
+	any = 0;
+	is = emalloc(fn->ntmp);
+	for (b=fn->start; b; b=b->link)
+		for (i=b->ins; i<&b->ins[b->nins]; i++)
+			if (i->op == Oheap) {
+				is[i->to.val] = 1;
+				any = 1;
+				*i = (Ins){.op = Onop};
+			}
+	if (!any) {
+		free(is);
+		return;
+	}
+	h = TMP(HREG);
+	x = R;
+	nsub = fn->ntmp;
+#define ISH(r) (rtype(r) == RTmp && r.val < nsub && is[r.val])
+	for (b=fn->start; b; b=b->link) {
+		for (p=b->phi; p; p=p->link)
+			for (a=0; a<p->narg; a++)
+				if (ISH(p->arg[a])) {
+					if (req(x, R))
+						x = newtmp("hp", Kl, fn);
+					p->arg[a] = x;
+				}
+		ni = vnew(0, sizeof ni[0], PHeap);
+		nins = 0;
+		for (i=b->ins; i<&b->ins[b->nins]; i++) {
+			if (grp(i->op)) {
+				Ins *j;
+				if (i == b->ins || grp((i-1)->op) != grp(i->op))
+				for (j=i; j<&b->ins[b->nins] && grp(j->op) == grp(i->op); j++)
+					for (n=0; n<2; n++)
+						if (ISH(j->arg[n])) {
+							t = (Ins){.op = Oaddr, .cls = Kl,
+								.to = newtmp("ha", Kl, fn), .arg = {h}};
+							j->arg[n] = t.to;
+							addins(&ni, &nins, &t);
+						}
+			} else
+				for (n=0; n<2; n++)
+					if (ISH(i->arg[n])) {
+						if (direct(i, n)) {
+							i->arg[n] = h;
+							continue;
+						}
+						t = (Ins){.op = Oaddr, .cls = Kl,
+							.to = newtmp("ha", Kl, fn), .arg = {h}};
+						i->arg[n] = t.to;
+						addins(&ni, &nins, &t);
+					}
+			addins(&ni, &nins, i);
+		}
+		if (ISH(b->jmp.arg)) {
+			t = (Ins){.op = Oaddr, .cls = Kl,
+				.to = newtmp("ha", Kl, fn), .arg = {h}};
+			b->jmp.arg = t.to;
+			addins(&ni, &nins, &t);
+		}
+		idup(b, ni, nins);
+		vfree(ni);
+	}
+	if (!req(x, R)) {
+		b = fn->start;
+		ni = vnew(0, sizeof ni[0], PHeap);
+		nins = 0;
+		for (i=b->ins; i<&b->ins[b->nins] && ispar(i->op); i++)
+			addins(&ni, &nins, i);
+		t = (Ins){.op = Oaddr, .cls = Kl, .to = x, .arg = {h}};
+		addins(&ni, &nins, &t);
+		for (; i<&b->ins[b->nins]; i++)
+			addins(&ni, &nins, i);
+		idup(b, ni, nins);
+		vfree(ni);
+	}
+	free(is);
+}
+
+enum {
+	MinCase = 4,   /* comparisons that a table replaces, at least */
+	LoneCase = 7,  /* the same when no weights are known */
+	MaxSparse = 4, /* entries of the table for each of them, at most */
+};
+
+/* If b ends in a comparison of a value with a constant, *x is the value and
+ * *k the constant. It returns the target for the constant, or 0, and sets
+ * *other to the other target and *cmp to the comparison, if there is one. */
+static Blk *
+constcase(Blk *b, Fn *fn, Ref *x, int32_t *k, Blk **other, Ins **cmp)
+{
+	Ins *i;
+	int eq;
+
+	*cmp = 0;
+	if (b->jmp.type != Jjnz || b->s1 == b->s2
+	|| rtype(b->jmp.arg) != RTmp || b->jmp.arg.val < Tmp0)
+		return 0;
+	*x = b->jmp.arg;
+	*k = 0;
+	eq = 0;
+	for (i=&b->ins[b->nins]; i-->b->ins;)
+		if (req(i->to, b->jmp.arg)) {
+			if ((i->op != Oceqw && i->op != Ocnew)
+			|| rtype(i->arg[0]) != RTmp
+			|| rtype(i->arg[1]) != RCon
+			|| fn->con[i->arg[1].val].type != CBits
+			|| fn->tmp[i->to.val].nuse != 1)
+				break;
+			*x = i->arg[0];
+			*k = fn->con[i->arg[1].val].bits.i;
+			*cmp = i;
+			eq = i->op == Oceqw;
+			break;
+		}
+	*other = eq ? b->s2 : b->s1;
+	return eq ? b->s1 : b->s2;
+}
+
+/* does b nothing but compare for its jump? */
+static int
+onlycmp(Blk *b, Ins *cmp)
+{
+	Ins *i;
+
+	for (i=b->ins; i<&b->ins[b->nins]; i++)
+		if (i != cmp && i->op != Onop && i->op != Odbgloc)
+			return 0;
+	return 1;
+}
+
+static Blk *
+jumpblk(Blk *after, Blk *to, Fn *fn)
+{
+	Blk *b;
+
+	b = newblk();
+	b->name = after->name;
+	b->jmp.type = Jjmp;
+	b->s1 = to;
+	b->link = after->link;
+	after->link = b;
+	fn->nblk++;
+	return b;
+}
+
+/* what is left of weight a without b */
+static float
+without(float a, float b)
+{
+	return a < 0 || b < 0 ? -1 : a < b ? 0 : a - b;
+}
+
+static void
+phifrom(Blk *s, Blk *from, Blk *to)
+{
+	Phi *p;
+	uint a;
+
+	for (p=s->phi; p; p=p->link)
+		for (a=0; a<p->narg; a++)
+			if (p->blk[a] == from)
+				p->blk[a] = to;
+}
+
+/* Blocks that compare one value with constants, one after the other, become
+ * a table: hd writes a `match` in this way if its arms are few or sparse. The
+ * blocks stay as the edges to the targets, and simpljmp() drops them.
+ *
+ * With weights, the table must save more than it costs, 7 instructions
+ * against 2 for each comparison; without them, it takes LoneCase of them. */
+static int
+switches(Fn *fn)
+{
+	Blk *b, *c, *n, *d, *t, **blk;
+	Ins *cmp, *cmp1;
+	Ref x, y, r;
+	Con con;
+	int32_t k, k1, lo, hi, *val;
+	uint m, j, size, nblk;
+	double steps;
+	int any;
+
+	any = 0;
+	blk = vnew(0, sizeof blk[0], PFn);
+	val = vnew(0, sizeof val[0], PFn);
+	nblk = fn->nblk;
+	for (j=0; j<nblk; j++)
+		fn->rpo[j]->visit = 0;
+	for (j=0; j<nblk; j++) {
+		b = fn->rpo[j];
+		if (b->visit || !constcase(b, fn, &x, &k, &d, &cmp)
+		|| fn->tmp[x.val].cls != Kw)
+			continue;
+		lo = hi = k;
+		steps = 0;
+		m = 1;
+		vgrow(&blk, 1);
+		vgrow(&val, 1);
+		blk[0] = b;
+		val[0] = k;
+		for (c=d; c->npred == 1 && !c->phi && c != b; c=n) {
+			if (!constcase(c, fn, &y, &k1, &n, &cmp1)
+			|| !req(x, y) || !onlycmp(c, cmp1))
+				break;
+			c->visit = 1;
+			d = n;
+			if (k1 < lo)
+				lo = k1;
+			if (k1 > hi)
+				hi = k1;
+			steps += c->weight;
+			vgrow(&blk, m+1);
+			vgrow(&val, m+1);
+			blk[m] = c;
+			val[m++] = k1;
+		}
+		if (m < MinCase || (int64_t)hi - lo >= MaxSparse * m)
+			continue;
+		if (b->weight < 0 ? m < LoneCase : steps * 2 <= b->weight * 7)
+			continue;
+
+		/* the edges: a new block for that of b, the others' own */
+		n = constcase(b, fn, &y, &k1, &d, &cmp);
+		if (cmp)
+			*cmp = (Ins){.op = Onop};
+		c = jumpblk(b, n, fn);
+		c->weight = without(b->weight, blk[1]->weight);
+		phifrom(n, b, c);
+		blk[0] = c;
+		for (size=1; size<m; size++) {
+			c = blk[size];
+			n = constcase(c, fn, &y, &k1, &d, &cmp);
+			if (cmp)
+				*cmp = (Ins){.op = Onop};
+			if (size == m-1) {
+				t = jumpblk(c, d, fn);
+				t->weight = c->weight;
+				if (n->npred == 1)
+					t->weight = without(c->weight, n->weight);
+				phifrom(d, c, t);
+				d = t;
+			}
+			c->jmp.type = Jjmp;
+			c->jmp.arg = R;
+			c->s1 = n;
+			c->s2 = 0;
+			if (size < m-1)
+				c->weight = without(c->weight, blk[size+1]->weight);
+			else
+				c->weight = without(c->weight, d->weight);
+		}
+
+		size = hi - lo + 1;
+		t = jumpblk(b, 0, fn);
+		t->weight = without(b->weight, d->weight);
+		t->jmp.type = Jjtbl;
+		t->jtbl = alloc(size * sizeof t->jtbl[0]);
+		t->njtbl = size;
+		for (; m-->0;)
+			t->jtbl[(uint32_t)val[m] - lo] = blk[m];
+		for (m=0; m<size; m++)
+			if (!t->jtbl[m])
+				t->jtbl[m] = d;
+		t->s1 = t->jtbl[0];
+		if (lo) {
+			con = (Con){.type = CBits, .bits.i = lo};
+			r = newtmp("sw", Kw, fn);
+			curi = insb + NIns;
+			emit(Osub, Kw, r, x, newcon(&con, fn));
+			addins(&b->ins, &b->nins, curi);
+			x = r;
+		}
+		t->jmp.arg = x;
+		con = (Con){.type = CBits, .bits.i = size};
+		r = newtmp("sw", Kw, fn);
+		curi = insb + NIns;
+		emit(Ocultw, Kw, r, x, newcon(&con, fn));
+		addins(&b->ins, &b->nins, curi);
+		b->jmp.arg = r;
+		b->s1 = t;
+		b->s2 = d;
+		any = 1;
+	}
+	vfree(blk);
+	vfree(val);
+	return any;
+}
+
+static int cmplast(Fn *);
+
+/* returns 0 if fn and its uses are as they were */
+int
+hdopt(Fn *fn)
+{
+	if (T.gpr0 != 1)
+		return 0;
+	if (switches(fn)) {
+		fillcfg(fn);
+		filluse(fn);
+	}
+	bitops(fn);
+	zext(fn);
+	heap(fn);
+	filluse(fn);
+	return cmplast(fn);
+}
+
+/* a compare, or other operation that leaves flags, whose only use is the
+ * block's jump goes last, so that
+ * isel can fuse the two */
+static int
+cmplast(Fn *fn)
+{
+	Blk *b;
+	Ins *i, *e, t;
+	int x, moved;
+
+	moved = 0;
+	for (b=fn->start; b; b=b->link) {
+		if (b->jmp.type != Jjnz || rtype(b->jmp.arg) != RTmp)
+			continue;
+		if (fn->tmp[b->jmp.arg.val].nuse != 1)
+			continue;
+		e = &b->ins[b->nins];
+		for (i=b->ins; i<e-1; i++)
+			if (req(i->to, b->jmp.arg) && (iscmp(i->op, &x, &x)
+			|| (KBASE(i->cls) == 0 && (i->op == Oand || i->op == Oor
+			 || i->op == Oxor || i->op == Oadd || i->op == Osub)))) {
+				t = *i;
+				memmove(i, i+1, (e-i-1) * sizeof *i);
+				e[-1] = t;
+				moved = 1;
+				break;
+			}
+	}
+	return moved;
+}
+
+/* Block order.
+ *
+ * A block is followed by the successor it reaches most often, if all ways
+ * into that one from above are placed already, or else by the next block in
+ * reverse postorder. A loop that starts with a test and ends in a jump to it
+ * has the test moved to its end, which saves the jump in each iteration, and
+ * the block after the loop follows the test. When the loop has other ways
+ * out it stays as it is: it may end before it gets back to the test, and the
+ * jump into the loop would come on top. What traps goes last. These are
+ * the rules of LLVM's block placement, with the loop depth as the only
+ * estimate of frequency. Linear in the size of the function times the depth
+ * of its loops.
+ */
+enum { Placed = 1, Test = 2, Back = 4, Cold = 8, Head = 16 };
+
+/* does the loop from h to block n end only at h? */
+static int
+oneexit(Fn *fn, Blk *h, uint n, char *st)
+{
+	Blk *b;
+	uint k;
+
+	for (; n>h->id; n--) {
+		b = fn->rpo[n];
+		if (b->loop < h->loop)
+			continue;
+		if (b->s1 && b->s1->loop < h->loop && !(st[b->s1->id] & Cold))
+			return 0;
+		if (b->s2 && b->s2->loop < h->loop && !(st[b->s2->id] & Cold))
+			return 0;
+		if (!b->s1 && !(st[n] & Cold))
+			return 0;
+		for (k=0; k<b->njtbl; k++)
+			if (b->jtbl[k]->loop < h->loop
+			&& !(st[b->jtbl[k]->id] & Cold))
+				return 0;
+	}
+	return 1;
+}
+
+/* can s follow b? */
+static int
+follows(Blk *b, Blk *s, char *st, int out)
+{
+	uint p;
+
+	if (!s || st[s->id] & (Placed | Test | Cold))
+		return 0;
+	if (s->loop < b->loop && !out)
+		return 0;
+	for (p=0; p<s->npred; p++)
+		if (s->pred[p]->id < s->id && !(st[s->pred[p]->id] & Placed))
+			return 0;
+	return 1;
+}
+
+static void
+eachref(Fn *fn, Blk *b, void f(Ref, char *, int, Fn *), char *is, int v)
+{
+	Ins *i;
+
+	for (i=b->ins; i<&b->ins[b->nins]; i++) {
+		f(i->arg[0], is, v, fn);
+		f(i->arg[1], is, v, fn);
+	}
+	f(b->jmp.arg, is, v, fn);
+}
+
+static void
+markref(Ref r, char *is, int v, Fn *fn)
+{
+	Mem *m;
+
+	if (rtype(r) == RMem) {
+		m = &fn->mem[r.val];
+		markref(m->base, is, v, fn);
+		markref(m->index, is, v, fn);
+	} else if (rtype(r) == RTmp && r.val >= Tmp0)
+		is[r.val] |= v;
+}
+
+/* how often b goes on to s, and not to o */
+static float
+edgefreq(float *run, Blk *b, Blk *s, Blk *o)
+{
+	float w;
+
+	w = run[b->id];
+	if (o && o != s) {
+		if (s->npred == 1)
+			w = run[s->id];
+		else if (o->npred == 1)
+			w -= run[o->id];
+		else if (run[s->id] + run[o->id] > 0)
+			w *= run[s->id] / (run[s->id] + run[o->id]);
+	}
+	return w < 0 ? 0 : w > run[b->id] ? run[b->id] : w;
+}
+
+static int
+calls(Blk *b)
+{
+	Ins *i;
+
+	if (b->jmp.type != Jhlt)
+		for (i=b->ins; i<&b->ins[b->nins]; i++)
+			if (i->op == Ocall)
+				return 1;
+	return 0;
+}
+
+/* blocks that share a table go to the same blocks */
+static void
+goesto(Blk *b, Blk *from, Blk *to)
+{
+	uint k;
+
+	if (b->s1 == from)
+		b->s1 = to;
+	if (b->s2 == from)
+		b->s2 = to;
+	for (k=0; k<b->njtbl; k++)
+		if (b->jtbl[k] == from)
+			b->jtbl[k] = to;
+}
+
+static void
+tocopies(Blk *b, Blk **copy)
+{
+	uint k;
+
+	if (b->s1 && copy[b->s1->id])
+		b->s1 = copy[b->s1->id];
+	if (b->s2 && copy[b->s2->id])
+		b->s2 = copy[b->s2->id];
+	for (k=0; k<b->njtbl; k++)
+		if (copy[b->jtbl[k]->id])
+			b->jtbl[k] = copy[b->jtbl[k]->id];
+}
+
+/* marks v for what b leads to, and what that leads to, but not through or to
+ * a block with mark no */
+static void
+spread(Blk *b, char *st, int v, int no, Blk **stk)
+{
+	Blk *t;
+	uint k, n;
+
+	n = 0;
+	for (;;) {
+		for (k=0; k<2+b->njtbl; k++) {
+			t = k == 0 ? b->s1 : k == 1 ? b->s2 : b->jtbl[k-2];
+			if (!t || st[t->id] & (v | no))
+				continue;
+			st[t->id] |= v;
+			stk[n++] = t;
+		}
+		if (n == 0)
+			break;
+		b = stk[--n];
+	}
+}
+
+static void
+addphiarg(Phi *p, Blk *b, Ref r)
+{
+	vgrow(&p->arg, p->narg+1);
+	vgrow(&p->blk, p->narg+1);
+	p->arg[p->narg] = r;
+	p->blk[p->narg++] = b;
+}
+
+/* Gives a function two versions of the blocks that it reaches both with and
+ * without a call, when many of its runs end without one.  A value that lives
+ * across a call is in a register that the function saves, or on the stack,
+ * and to save registers and to make a frame is wasted on a run that calls
+ * nothing.  So those runs have blocks of their own, and on the way to a call
+ * the values go to copies, which the blocks behind it use.
+ *
+ * It is "shrink-wrapping" (Chow, "Minimizing Register Usage Penalty at
+ * Procedure Calls", 1988) for paths that come together again.  Only for a
+ * function with weights, as the copies cost space.
+ *
+ * requires rpo, pred, use, breaks them */
+void
+splitpaths(Fn *fn)
+{
+	enum { Call = 1, Free = 2, After = 4 };
+	enum { Rounds = 8, MaxCopy = 300, MaxMoves = 1000 };
+	Blk *b, *c, *s, *t, **stk, **copy;
+	Phi *p, *q, **pq;
+	Ins *i;
+	Tmp *v;
+	char *st, *is;
+	float *run, *part, in, w, e;
+	uint n, k, m, a, size, nblk, *above;
+	int x, ntmp, *of, *next;
+
+	nblk = fn->nblk;
+	if (fn->leaf || fn->vararg || fn->dynalloc || T.windows
+	|| fn->start->weight <= 0 || calls(fn->start))
+		return;
+	st = alloc(nblk);
+	stk = alloc(nblk * sizeof stk[0]);
+	run = alloc(nblk * sizeof run[0]);
+	for (n=0; n<nblk; n++) {
+		b = fn->rpo[n];
+		run[n] = b->weight < 0 ? 0 : b->weight;
+		if (calls(b))
+			st[n] |= Call;
+		for (i=b->ins; i<&b->ins[b->nins]; i++)
+			if (isalloc(i->op))
+				return;
+	}
+	st[0] |= Free;
+	spread(fn->start, st, Free, Call, stk);
+	for (n=0; n<nblk; n++)
+		if (st[n] & Call && !(st[n] & After)) {
+			st[n] |= After;
+			spread(fn->rpo[n], st, After, 0, stk);
+		}
+	/* what part of a block's runs come without a call before */
+	part = alloc(nblk * sizeof part[0]);
+	size = 0;
+	for (n=0; n<nblk; n++) {
+		part[n] = st[n] == Free;
+		if (st[n] == (Free | After))
+			size += fn->rpo[n]->nins + 1;
+	}
+	if (size > MaxCopy)
+		return;
+	for (m=0; m<Rounds; m++)
+		for (n=1; n<nblk; n++) {
+			if (st[n] != (Free | After))
+				continue;
+			b = fn->rpo[n];
+			in = w = 0;
+			for (a=0; a<b->npred; a++) {
+				s = b->pred[a];
+				e = s->njtbl ? run[s->id] / s->njtbl
+					: edgefreq(run, s, b, s->s1 == b ? s->s2 : s->s1);
+				in += e;
+				w += e * part[s->id];
+			}
+			part[n] = in > 0 ? w / in : 0;
+		}
+	w = 0;
+	for (n=0; n<nblk; n++) {
+		b = fn->rpo[n];
+		if (st[n] & Free && !b->s1)
+			w += run[n] * part[n];
+	}
+	if (w < run[0] / 4)
+		return;
+
+	/* the values from before a call that are used behind it */
+	filldom(fn);
+	ntmp = fn->ntmp;
+	is = alloc(ntmp);
+	for (n=0; n<nblk; n++)
+		if (st[n] & After) {
+			b = fn->rpo[n];
+			eachref(fn, b, markref, is, 1);
+			for (p=b->phi; p; p=p->link)
+				for (a=0; a<p->narg; a++)
+					markref(p->arg[a], is, 1, fn);
+		}
+
+	/* those of each block, and the nearest block above it with some */
+	of = alloc(nblk * sizeof of[0]);
+	next = alloc(ntmp * sizeof next[0]);
+	above = alloc(nblk * sizeof above[0]);
+	for (x=ntmp; x-->Tmp0;) {
+		v = &fn->tmp[x];
+		if (is[x] && v->ndef == 1 && st[v->bid] & Free) {
+			next[x] = of[v->bid];
+			of[v->bid] = x;
+		}
+	}
+	for (n=1; n<nblk; n++) {
+		k = fn->rpo[n]->idom->id;
+		above[n] = of[k] ? k : above[k];
+	}
+	m = 0;
+	for (n=0; n<nblk; n++) {
+		b = fn->rpo[n];
+		a = (b->s1 && st[b->s1->id] & Call)
+			+ (b->s2 && st[b->s2->id] & Call);
+		for (k=0; k<b->njtbl; k++)
+			a += (st[b->jtbl[k]->id] & Call) != 0;
+		if (!(st[n] & Free) || !a)
+			continue;
+		for (k=n;; k=above[k]) {
+			for (x=of[k]; x; x=next[x])
+				if ((m += a) > MaxMoves)
+					return;
+			if (k == 0)
+				break;
+		}
+	}
+
+	copy = alloc(nblk * sizeof copy[0]);
+	for (n=0; n<nblk; n++)
+		if (st[n] == (Free | After)) {
+			b = fn->rpo[n];
+			c = newblk();
+			copy[n] = c;
+			c->name = b->name;
+			c->loop = b->loop;
+			c->cold = b->cold;
+			c->weight = run[n] * (1 - part[n]);
+			b->weight = run[n] * part[n];
+			c->jmp = b->jmp;
+			c->s1 = b->s1;
+			c->s2 = b->s2;
+			c->njtbl = b->njtbl;
+			if (b->njtbl) {
+				c->jtbl = vnew(b->njtbl, sizeof c->jtbl[0], PFn);
+				memcpy(c->jtbl, b->jtbl, b->njtbl * sizeof c->jtbl[0]);
+			}
+			idup(c, b->ins, b->nins);
+			c->link = b->link;
+			b->link = c;
+		}
+	for (n=0; n<nblk; n++) {
+		b = fn->rpo[n];
+		if (!(st[n] & Free))
+			tocopies(b, copy);
+	}
+	for (n=0; n<nblk; n++) {
+		c = copy[n];
+		if (!c)
+			continue;
+		tocopies(c, copy);
+		pq = &c->phi;
+		for (p=fn->rpo[n]->phi; p; p=p->link) {
+			q = alloc(sizeof *q);
+			q->to = p->to;
+			q->cls = p->cls;
+			q->arg = vnew(0, sizeof q->arg[0], PFn);
+			q->blk = vnew(0, sizeof q->blk[0], PFn);
+			for (a=0; a<p->narg; a++) {
+				s = p->blk[a];
+				if (copy[s->id])
+					addphiarg(q, copy[s->id], p->arg[a]);
+				else if (!(st[s->id] & Free))
+					addphiarg(q, s, p->arg[a]);
+			}
+			*pq = q;
+			pq = &q->link;
+			for (a=0; a<p->narg;)
+				if (st[p->blk[a]->id] & Free)
+					a++;
+				else {
+					p->arg[a] = p->arg[--p->narg];
+					p->blk[a] = p->blk[p->narg];
+				}
+		}
+	}
+	for (n=0; n<nblk; n++) {
+		c = fn->rpo[n];
+		if (!(st[n] & Free))
+			for (p=c->phi; p; p=p->link)
+				for (a=p->narg; a-->0;)
+					if (copy[p->blk[a]->id])
+						addphiarg(p, copy[p->blk[a]->id], p->arg[a]);
+		if (!(st[n] & Call))
+			continue;
+		for (k=0; k<c->npred; k++) {
+			b = c->pred[k];
+			if (!(st[b->id] & Free) || (k > 0 && c->pred[k-1] == b))
+				continue;
+			t = newblk();
+			t->name = c->name;
+			t->loop = b->loop;
+			t->jmp.type = Jjmp;
+			t->s1 = c;
+			t->weight = part[b->id] * (b->njtbl ? run[b->id] / b->njtbl
+				: edgefreq(run, b, c, b->s1 == c ? b->s2 : b->s1));
+			t->link = b->link;
+			b->link = t;
+			goesto(b, c, t);
+			for (p=c->phi; p; p=p->link)
+				for (a=0; a<p->narg; a++)
+					if (p->blk[a] == b)
+						p->blk[a] = t;
+			for (a=b->id;; a=above[a]) {
+				for (x=of[a]; x; x=next[x])
+					addins(&t->ins, &t->nins, &(Ins){
+						.op = Ocopy, .cls = fn->tmp[x].cls,
+						.imm = ApartCopy, .to = TMP(x),
+						.arg = {TMP(x)}});
+				if (a == 0)
+					break;
+			}
+		}
+	}
+	fillcfg(fn);
+	filluse(fn);
+	redefine(fn);
+	fn->split = 1;
+	/* what is not used behind that call after all */
+	filluse(fn);
+	for (b=fn->start; b; b=b->link)
+		for (i=b->ins; i<&b->ins[b->nins]; i++)
+			if (i->op == Ocopy && i->imm == ApartCopy
+			&& fn->tmp[i->to.val].nuse == 0)
+				*i = (Ins){.op = Onop};
+	filluse(fn);
+}
+
+/* the nearest block that dominates two; an id is above those of the
+ * dominators */
+static Blk *
+above(Blk *a, Blk *b)
+{
+	if (!a)
+		return b;
+	while (a != b)
+		if (a->id > b->id)
+			a = a->idom;
+		else
+			b = b->idom;
+	return a;
+}
+
+/* Marks what s reaches in st, which has a char for each block: Below if s
+ * dominates it, or else Aside. Returns 0 if s reaches itself. */
+enum { Below = 8, Aside = 16 };
+
+static int
+reach(Fn *fn, Blk *s, char *st, Blk **stk)
+{
+	Blk *b, *t;
+	uint n, k, nstk;
+
+	for (n=0; n<fn->nblk; n++)
+		st[n] &= ~(Below | Aside);
+	nstk = 0;
+	stk[nstk++] = s;
+	while (nstk) {
+		b = stk[--nstk];
+		for (k=0; k<2+b->njtbl; k++) {
+			t = k == 0 ? b->s1 : k == 1 ? b->s2 : b->jtbl[k-2];
+			if (t == s)
+				return 0;
+			if (!t || st[t->id] & (Below | Aside))
+				continue;
+			st[t->id] |= dom(s, t) ? Below : Aside;
+			stk[nstk++] = t;
+		}
+	}
+	return 1;
+}
+
+static void
+sunkref(Ref *r, int *sunk, char *is, Fn *fn)
+{
+	Mem *m;
+
+	if (rtype(*r) == RMem) {
+		m = &fn->mem[r->val];
+		sunkref(&m->base, sunk, is, fn);
+		sunkref(&m->index, sunk, is, fn);
+	} else if (rtype(*r) == RTmp && r->val >= Tmp0 && is[r->val])
+		*r = TMP(sunk[r->val]);
+}
+
+/* A value that lives across a call is in a register that the function saves,
+ * or on the stack, from its definition on. On a path that ends before any
+ * call that is wasted. So the block that all the calls come after copies the
+ * values that it and the blocks below use, for the calls to find them in the
+ * copies; those that die before it stay where they came. */
+void
+sinkvalues(Fn *fn)
+{
+	enum { Own = 1, Out = 2, Used = 4 };
+	Blk *b, *s, **stk;
+	Phi *p;
+	Ins *i, *ni;
+	char *st, *is;
+	int *sunk, t, ntmp, nsunk;
+	uint n, a;
+
+	if (fn->leaf || fn->vararg || fn->dynalloc || T.windows || fn->split)
+		return;
+	for (i=fn->start->ins; i<&fn->start->ins[fn->start->nins]; i++)
+		if (i->op == Ocall && fn->start->jmp.type != Jhlt)
+			return;
+	filldom(fn);
+	s = 0;
+	for (n=0; n<fn->nblk; n++) {
+		b = fn->rpo[n];
+		if (b->jmp.type == Jhlt)
+			continue;
+		for (i=b->ins; i<&b->ins[b->nins]; i++)
+			if (i->op == Ocall) {
+				s = above(s, b);
+				break;
+			}
+	}
+	if (!s)
+		return;
+	st = alloc(fn->nblk);
+	stk = alloc(fn->nblk * sizeof stk[0]);
+	while (s != fn->start && !reach(fn, s, st, stk))
+		s = s->idom;
+	if (s == fn->start)
+		return;
+
+	st[s->id] |= Below;
+	ntmp = fn->ntmp;
+	is = alloc(ntmp);
+	for (n=0; n<fn->nblk; n++) {
+		b = fn->rpo[n];
+		if (st[n] & Below) {
+			eachref(fn, b, markref, is, Used);
+			for (i=b->ins; i<&b->ins[b->nins]; i++)
+				if (rtype(i->to) == RTmp && i->to.val >= Tmp0)
+					is[i->to.val] |= Own;
+		} else if (st[n] & Aside)
+			eachref(fn, b, markref, is, Out);
+		for (p=b->phi; p; p=p->link) {
+			if (st[n] & Below)
+				is[p->to.val] |= Own;
+			for (a=0; a<p->narg; a++)
+				if (st[p->blk[a]->id] & Below)
+					markref(p->arg[a], is, Used, fn);
+				else if (st[p->blk[a]->id] & Aside)
+					markref(p->arg[a], is, Out, fn);
+		}
+	}
+	sunk = alloc(ntmp * sizeof sunk[0]);
+	nsunk = 0;
+	for (t=Tmp0; t<ntmp; t++)
+		if (is[t] == Used && fn->tmp[t].slot == -1) {
+			sunk[t] = newtmp("sink", fn->tmp[t].cls, fn).val;
+			fn->tmp[sunk[t]].wide = fn->tmp[t].wide;
+			nsunk++;
+		} else
+			is[t] = 0;
+	if (!nsunk)
+		return;
+	for (n=0; n<fn->nblk; n++) {
+		b = fn->rpo[n];
+		if (st[n] & Below) {
+			for (i=b->ins; i<&b->ins[b->nins]; i++) {
+				sunkref(&i->arg[0], sunk, is, fn);
+				sunkref(&i->arg[1], sunk, is, fn);
+			}
+			sunkref(&b->jmp.arg, sunk, is, fn);
+		}
+		for (p=b->phi; p; p=p->link)
+			for (a=0; a<p->narg; a++)
+				if (st[p->blk[a]->id] & Below)
+					sunkref(&p->arg[a], sunk, is, fn);
+	}
+	ni = vnew(s->nins + nsunk, sizeof ni[0], PFn);
+	i = ni;
+	for (t=Tmp0; t<ntmp; t++)
+		if (is[t])
+			*i++ = (Ins){.op = Ocopy, .cls = fn->tmp[t].cls,
+				.imm = ApartCopy,
+				.to = TMP(sunk[t]), .arg = {TMP(t)}};
+	icpy(i, s->ins, s->nins);
+	s->ins = ni;
+	s->nins += nsunk;
+}
+
+/* Lets the function have values in %rbp, if its stack pointer stays where it
+ * is once the frame is made: its slots are at a distance from that then.
+ * selcall() puts arguments at the end of the frame. */
+void
+freefp(Fn *fn)
+{
+	Blk *b;
+	Ins *i;
+
+	fn->nofp = !fn->vararg && !fn->dynalloc && !T.windows && !T.apple;
+	for (b=fn->start; b && fn->nofp; b=b->link)
+		for (i=b->ins; i<&b->ins[b->nins]; i++)
+			if (isalloc(i->op) && (b != fn->start
+			|| rtype(i->arg[0]) != RCon))
+				fn->nofp = 0;
+	T.rglob = BIT(RSP) | BIT(R15) | (fn->nofp ? 0 : BIT(RBP));
+	T.nrglob = 3 - fn->nofp;
+}
+
+/* does the block use registers that the function saves, its slots or the
+ * frame's registers? */
+static int
+framerefs(Fn *fn, Blk *b)
+{
+	Ins *i;
+	Mem *m;
+	Ref r[6];
+	int n, k;
+	bits saved;
+
+	saved = BIT(RBP) | BIT(RSP);
+	for (n=0; n<NCLR_SYSV; n++)
+		saved |= BIT(amd64_sysv_rclob[n]);
+	for (i=b->ins; i<=&b->ins[b->nins]; i++) {
+		if (i == &b->ins[b->nins]) {
+			r[0] = b->jmp.arg;
+			n = 1;
+		} else {
+			if (i->op == Osalloc)
+				return 1;
+			r[0] = i->to;
+			r[1] = i->arg[0];
+			r[2] = i->arg[1];
+			n = 3;
+		}
+		for (k=0; k<n; k++) {
+			if (rtype(r[k]) == RMem) {
+				m = &fn->mem[r[k].val];
+				r[k] = m->base;
+				if (!req(m->index, R) && n < 6)
+					r[n++] = m->index;
+			}
+			if (rtype(r[k]) == RSlot
+			|| (isreg(r[k]) && saved & BIT(r[k].val)))
+				return 1;
+		}
+	}
+	return 0;
+}
+
+/* Often a function ends early, before it calls another one.  So the frame is
+ * made only on the way to the blocks that need it, and all blocks behind
+ * those have it: no path makes it twice.  A path to a trap doesn't count, as
+ * its call can have a frame of its own. */
+static void
+lateframe(Fn *fn)
+{
+	enum { Need = 1, Trap = 2, Short = 4, Framed = 8, MaxShort = 4 };
+	Blk *b, *c, *p, **stk;
+	Ins *i;
+	char *st;
+	float *run;
+	uint n, m, nblk, in, call;
+
+	fn->late = 0;
+	if (fn->leaf || fn->vararg || fn->dynalloc || T.windows)
+		return;
+	if (framerefs(fn, fn->start) || fn->start->npred)
+		return;
+	nblk = fn->nblk;
+	st = alloc(nblk);
+	stk = alloc(nblk * sizeof stk[0]);
+	run = alloc(nblk * sizeof run[0]);
+	for (n=0; n<nblk; n++) {
+		b = fn->rpo[n];
+		run[n] = b->weight < 0 ? 0 : b->weight;
+		call = 0;
+		for (i=b->ins; i<&b->ins[b->nins]; i++)
+			call |= i->op == Ocall;
+		if (framerefs(fn, b) || (call && b->jmp.type != Jhlt))
+			st[n] = Need;
+		else if (call)
+			st[n] = Trap;
+		else if (b->jmp.type == Jret0 && b->nins <= MaxShort)
+			st[n] = Short;
+	}
+	for (n=0; n<nblk; n++)
+		if (st[n] & Need && !(st[n] & Framed)) {
+			st[n] |= Framed;
+			spread(fn->rpo[n], st, Framed, 0, stk);
+		}
+	/* the blocks that share a table, and so where they go to */
+	for (n=0; n<nblk; n++) {
+		b = fn->rpo[n];
+		if (!b->jtbl_owner || !((st[n] ^ st[b->jtbl_owner->id]) & Framed))
+			continue;
+		if (st[n] & Framed)
+			b = b->jtbl_owner;
+		st[b->id] |= Framed;
+		spread(b, st, Framed, 0, stk);
+		n = -1;
+	}
+	if (st[0] & Framed)
+		return;
+	fn->late = 1;
+	for (n=0; n<nblk; n++) {
+		b = fn->rpo[n];
+		b->frame = st[n] & Framed ? FrOwn : st[n] & Trap ? FrTrap : FrNone;
+		if (!(st[n] & Framed))
+			continue;
+		in = 0;
+		for (m=0; m<b->npred; m++)
+			in += st[b->pred[m]->id] & Framed ? 1 : 0;
+		if (in == b->npred)
+			continue;
+		if (in == 0) {
+			b->frame = FrMake;
+			continue;
+		}
+		/* A short end that both kinds of paths come to is there
+		 * twice; another block is entered by one that makes the
+		 * frame. */
+		c = newblk();
+		c->name = b->name;
+		c->loop = b->loop;
+		c->freq = b->freq;
+		c->weight = b->weight < 0 ? -1 : 0;
+		c->cold = b->cold;
+		if (st[n] & Short) {
+			c->jmp = b->jmp;
+			idup(c, b->ins, b->nins);
+			c->frame = FrNone;
+		} else {
+			c->jmp.type = Jjmp;
+			c->s1 = b;
+			c->frame = FrMake;
+		}
+		c->link = b->link;
+		b->link = c;
+		for (m=0; m<b->npred; m++) {
+			p = b->pred[m];
+			if (st[p->id] & Framed)
+				continue;
+			if (b->weight >= 0 && p->njtbl == 0)
+				c->weight += edgefreq(run, p, b,
+					p->s1 == b ? p->s2 : p->s1);
+			goesto(p, b, c);
+		}
+	}
+	fillcfg(fn);
+}
+
+typedef struct Edge Edge;
+struct Edge {
+	float gain;
+	uint from, to;
+};
+
+/* the most first, and else in the order of the blocks */
+static int
+edgecmp(const void *a, const void *b)
+{
+	const Edge *x, *y;
+
+	x = a;
+	y = b;
+	if (x->gain != y->gain)
+		return x->gain < y->gain ? 1 : -1;
+	if (x->from != y->from)
+		return x->from < y->from ? -1 : 1;
+	return x->to < y->to ? -1 : x->to > y->to;
+}
+
+/* Lays out the blocks of a function with weights, but for the cold ones.
+ * Joins blocks to chains, one after the other where the code goes on most
+ * often, the most frequent ways first; then come the chains, those that run
+ * most first (Pettis and Hansen, "Profile Guided Code Positioning", 1990,
+ * bottom-up).  To save a jump counts for more than to have a branch go on
+ * instead of being taken, which puts a loop's test at its end.  Sorts the
+ * edges, and is linear apart from that. */
+static uint
+chains(Fn *fn, Blk **o, char *st)
+{
+	Blk *b, *s, *t;
+	Edge *e, *c;
+	float *run, most, w;
+	uint *end, *next, n, m, k, ne;
+
+	n = fn->nblk;
+	run = alloc(n * sizeof run[0]);
+	end = alloc(n * sizeof end[0]); /* of a chain, at both its ends */
+	next = alloc(n * sizeof next[0]);
+	e = alloc(2 * n * sizeof e[0]);
+	for (m=0; m<n; m++) {
+		b = fn->rpo[m];
+		run[m] = b->weight;
+		end[m] = m;
+		next[m] = n;
+		if (b->weight >= 0)
+			continue;
+		/* made after the weights, on the way from one block to one */
+		if (b->npred == 1 && b->s1 && !b->s2) {
+			s = b->pred[0];
+			t = s->s1 == b ? s->s2 : s->s1;
+			w = b->s1->weight;
+			run[m] = s->weight;
+			if (t && t->weight >= 0 && t->npred == 1)
+				run[m] -= t->weight;
+			else if (t && t->weight < 0 && t->s1)
+				t = t->s1;
+			if (t && t->npred > 1 && w + t->weight > 0)
+				run[m] *= w / (w + t->weight);
+			if (run[m] > w)
+				run[m] = w;
+		}
+		if (run[m] < 0)
+			run[m] = 0;
+		b->weight = run[m];
+	}
+	ne = 0;
+	for (m=0; m<n; m++) {
+		b = fn->rpo[m];
+		if (st[m] & Cold || !b->s1)
+			continue;
+		for (k=0; k<2; k++) {
+			s = k ? b->s2 : b->s1;
+			t = k ? b->s1 : b->s2;
+			if (!s || s->id == 0 || s == b || st[s->id] & Cold)
+				continue;
+			e[ne++] = (Edge){edgefreq(run, b, s, t)
+				* (t ? 1 : 1.5f), m, s->id};
+		}
+	}
+	qsort(e, ne, sizeof e[0], edgecmp);
+	st[0] |= Head;
+	for (m=1; m<n; m++)
+		if (!(st[m] & Cold))
+			st[m] |= Head;
+	for (c=e; c<&e[ne]; c++)
+		if (next[c->from] == n && st[c->to] & Head
+		&& end[c->from] != c->to) {
+			next[c->from] = c->to;
+			st[c->to] &= ~Head;
+			k = end[c->from];
+			m = end[c->to];
+			end[k] = m;
+			end[m] = k;
+		}
+	ne = 0;
+	for (m=0; m<n; m++)
+		if (st[m] & Head) {
+			most = 0;
+			for (k=m; k<n; k=next[k])
+				if (run[k] > most)
+					most = run[k];
+			e[ne++] = (Edge){m ? most : FLT_MAX, m, 0};
+		}
+	qsort(e, ne, sizeof e[0], edgecmp);
+	m = 0;
+	for (c=e; c<&e[ne]; c++)
+		for (k=c->from; k<n; k=next[k]) {
+			o[m++] = fn->rpo[k];
+			st[k] |= Placed;
+		}
+	return m;
+}
+
+void
+hdlayout(Fn *fn)
+{
+	Blk **o, *b, *h;
+	char *st;
+	uint n, k, m, next, hot;
+	int f1, f2;
+
+	lateframe(fn);
+	fillloop(fn);
+	o = emalloc(fn->nblk * sizeof o[0]);
+	st = emalloc(fn->nblk);
+	/* rpo[n]->id == n here */
+	for (n=fn->nblk; n-->0;) {
+		b = fn->rpo[n];
+		if (b->jmp.type == Jhlt || b->cold || b->weight == 0)
+			st[n] |= Cold;
+		else if (b->s1 && b->s1->id > n && st[b->s1->id] & Cold
+		&& (!b->s2 || (b->s2->id > n && st[b->s2->id] & Cold))) {
+			st[n] |= Cold;
+			for (k=0; k<b->njtbl; k++)
+				if (b->jtbl[k]->id <= n
+				|| !(st[b->jtbl[k]->id] & Cold))
+					st[n] &= ~Cold;
+		}
+	}
+	st[0] &= ~Cold;
+	k = 0;
+	if (fn->start->weight > 0)
+		k = chains(fn, o, st);
+	for (n=1; n<fn->nblk && !k; n++) {
+		b = fn->rpo[n];
+		h = b->s1;
+		if (b->jmp.type == Jjmp && h->id <= n && h->id > 0
+		&& h->s2 && h != b && !(st[h->id] & (Test | Cold))
+		&& (h->s1->loop < h->loop || h->s2->loop < h->loop)
+		&& oneexit(fn, h, n, st)) {
+			st[h->id] |= Test;
+			st[n] |= Back;
+		}
+	}
+	hot = 0;
+	for (m=k!=0; m<2; m++) {
+		hot = k;
+		for (next=0; next<fn->nblk;) {
+			if (st[next] & (Placed | Test)
+			|| (m == 0 && st[next] & Cold)) {
+				next++;
+				continue;
+			}
+			for (b=fn->rpo[next]; b;) {
+				o[k++] = b;
+				st[b->id] |= Placed;
+				if (st[b->id] & Back && st[b->s1->id] & Test) {
+					b = b->s1;
+					st[b->id] &= ~Test;
+					continue;
+				}
+				while (next < fn->nblk && (st[next] & (Placed | Test)
+				|| (m == 0 && st[next] & Cold)))
+					next++;
+				/* leave the loop when it is all placed */
+				n = next == fn->nblk || fn->rpo[next]->loop < b->loop;
+				f1 = follows(b, b->s1, st, n);
+				f2 = follows(b, b->s2, st, n);
+				if (f1 && f2)
+					f1 = b->s1->loop > b->s2->loop
+						|| (b->s1->loop == b->s2->loop
+						 && b->s1->id < b->s2->id);
+				b = f1 ? b->s1 : f2 ? b->s2 : 0;
+			}
+		}
+	}
+	if (k != fn->nblk)
+		die("layout");
+	for (n=0; n<k; n++) {
+		fn->rpo[n] = o[n];
+		o[n]->cold = n >= hot;
+		o[n]->id = n;
+	}
+	free(o);
+	free(st);
+}

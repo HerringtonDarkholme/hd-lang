@@ -13,8 +13,9 @@
 #                       `build-stages.sh --check` compares with the checkout
 #   hd-stages.manifest  text manifest of runtime/test `.wasm` digests, renamed
 #                       atomically last after every `.wasm` is in place
-# and for a line with `of`, NAME.files in place of the module: what
-# src/bin/NAME_files.hd writes of the files after `of`.
+# and for a line with src/bin/NAME_files.hd, NAME.files in place of the module:
+# what that program writes of the files after `of`, or of the module if the
+# line has none.
 #
 # Up to four stages build at once, and no more than HD_JOBS or the cores. Each
 # gets half of those as its threads: the end of a build runs on one. Unasked,
@@ -63,16 +64,20 @@ build() {
   local name="$1" package="$out/build/$2" record="$out/$3" entry="src/bin/$1_stage.hd" made="$1.wasm"
   # The program `hd` is no stage.
   if [[ "$name" == hd ]]; then entry=src/bin/hd.hd; fi
-  if [[ -f "$package.texts" ]]; then entry="src/bin/$1_files.hd" made="$name.files"; fi
+  local files="src/bin/$1_files.hd" built="$package/build/release/files" module
+  if [[ -f "$package/$files" ]]; then made="$name.files"; fi
   echo "build-stages.sh: building $made" >&2
   # V8's build: a module for Wasmtime may use wide arithmetic, which V8 lacks.
-  (cd "$package" && "$hd" build --release --engine node --format wasm "$entry")
-  local module
-  module="$package/build/release/files/$(basename "$entry" .hd).wasm"
-  if [[ -f "$package.texts" ]]; then
+  if [[ ! -f "$package.texts" ]]; then
+    (cd "$package" && "$hd" build --release --engine node --format wasm "$entry")
+    module="$built/$(basename "$entry" .hd).wasm"
+  fi
+  if [[ -f "$package/$files" ]]; then
+    (cd "$package" && "$hd" build --release --engine node --format wasm "$files")
     # From the root, so each path is the one its reader looks for.
     # shellcheck disable=SC2046 # the paths are words
-    (cd "$root" && "$hd" --engine wasmtime "$module" -- "target/stages/.$made" $(cat "$package.texts"))
+    (cd "$root" && "$hd" --engine wasmtime "$built/$(basename "$files" .hd).wasm" -- \
+      "target/stages/.$made" $(if [[ -f "$package.texts" ]]; then cat "$package.texts"; else echo "${module#"$root/"}"; fi))
     module="$out/.$made"
   fi
   # Unchanged `.files` outputs keep their mtime so `hd_driver` and `hd_testkit`
@@ -101,13 +106,13 @@ manifest_files=
 while read -r name inputs; do
   [[ "$name" == *: ]] || continue
   name="${name%:}"
-  if [[ "$inputs" != *" of "* && "$name" != page ]]; then
+  if [[ "$inputs" != *" src/bin/${name}_files.hd"* && "$name" != page ]]; then
     manifest_files+="$name.wasm"$'\n'
   fi
   [[ "$name" != "$without" ]] || continue
   made="$name.wasm" texts=
+  if [[ "$inputs" == *" src/bin/${name}_files.hd "* ]]; then made="$name.files"; fi
   if [[ "$inputs" == *" of "* ]]; then
-    made="$name.files"
     # shellcheck disable=SC2086 # the folders are words
     texts="$(cd "$root" && find ${inputs##* of } -type f \( -name '*.hd' -o -name '*.md' -o -name '*.contract' \) | LC_ALL=C sort)"
     inputs="${inputs%% of *}"

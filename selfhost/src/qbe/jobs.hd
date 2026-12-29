@@ -1,0 +1,150 @@
+## What the engine asks of the translation, as bytes. The first job is the
+## module, and those after it are about it. Each starts with a letter:
+##
+## `m`: the module. Then come a byte, 1 if loops look whether they should stop,
+## plus 2 if code counts its instructions, plus 4 if it records how often each
+## part of it runs; where its part of the heap ends,
+## eight bytes; and the module, up to the end of its code. Column 1 is where its part has what
+## (`pkg.qbe.layout.Layout`), each a word of 32 bits and signed: the globals,
+## the memories, the tables, the imported functions, and the start.
+## After them is how many counts the module's code has (`pkg.qbe.wasm`).
+##
+## `g`: the code between the functions and the engine (`pkg.qbe.glue`).
+##
+## `f`: some functions of the module. Then come the first one's index and how
+## many they are, four bytes each.
+##
+## The answer to the last two is their words (without a function whose body is
+## in place of the one call of it, `pkg.qbe.uses`) (`pkg.qbe.il`), and where they have
+## a function's body in place of a call: how many places those have, then four
+## words for each (`pkg.qbe.func.Site`).
+##
+## Cost: one pass over the functions of a job, and one over the module for each
+## thread that compiles, which has a copy of it.
+use std.testing.assert_equal
+use pkg.qbe.code.function
+use pkg.qbe.func.{Env, Func, new_func}
+use pkg.qbe.glue.glue
+use pkg.qbe.layout.layout_of
+use pkg.qbe.uses.uses_of
+use pkg.qbe.wasm.{bytes_of, read_module}
+use pkg.types.bytes_out.bytes_out
+
+let GLUE: u8 = 0x67
+
+## A module that waits for its functions.
+pub struct Open:
+    f: Func
+
+pub fn open(job: List[u8]) -> Open:
+    let mut r = bytes_of(job)
+    r.at = 1
+    choices := r.u8()
+    let (epochs, counts, records) = (choices & 1 != 0, choices & 2 != 0, choices & 4 != 0)
+    end := i64(r.fixed(8))
+    module := read_module(&mut r)
+    layout := layout_of(&module, end)
+    uses := uses_of(&module, &mut r)
+    Open { f: new_func(box(Env { module, layout, uses, epochs, counts, records }), r) }
+
+pub struct Answer:
+    pub words: List[u8]
+    pub sites: List[u8]
+
+impl Open:
+    ## The answer to the first job.
+    pub fn places(&self) -> List[u8]:
+        layout := &self.f.env.layout
+        let mut out = bytes_out(0)
+        for part in [&layout.globals, &layout.memories, &layout.tables, &layout.functions]:
+            for place in part:
+                out.u32(u32(*place))
+        out.u32(u32(layout.start))
+        out.len(self.f.env.uses.sites)
+        out.done()
+
+    ## How many functions the module imports, which are its first.
+    pub fn imported(&self) -> usize:
+        self.f.env.module.imported_functions
+
+    ## The answer to `job`, or why there is none.
+    pub fn answer(&mut self, job: List[u8]) -> Result[Answer, string]:
+        let mut r = bytes_of(job)
+        if r.u8() == GLUE:
+            glue(&mut self.f)
+        else:
+            env := self.f.env
+            imported := self.imported()
+            first := usize(r.fixed(4))
+            for index in first..first + usize(r.fixed(4)):
+                if !env.uses.is_moved(index - imported):
+                    function(&mut self.f, index)?
+        let (places, bodies) = self.f.take_sites()
+        let mut sites = bytes_out(0)
+        sites.u32(places)
+        for site in &bodies:
+            for word in [site.place, site.body, site.function, site.caller]:
+                sites.u32(word)
+        .Ok(Answer { words: self.f.il.take(), sites: sites.done() })
+
+tests:
+    # The words and the bodies in place of calls of the first `count`
+    # functions of a module, which starts with `head`.
+    fn translate(head: List[u8], first: u8, count: u8) -> Result[Answer, string]:
+        let mut job: List[u8] = [
+            0x6D, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x00, 0x61, 0x73, 0x6D, 0x01, 0x00, 0x00, 0x00,
+        ]
+        job.extend(head)
+        open(job).answer([0x66, first, 0, 0, 0, count, 0, 0, 0])
+
+    it("answers with a function's words"):
+        # (func (param i32) (result i32) local.get 0, i32.const 5, i32.add)
+        answer := translate(
+            [
+                0x01, 0x06, 0x01, 0x60, 0x01, 0x7F, 0x01, 0x7F, 0x03, 0x02, 0x01, 0x00, 0x0A, 0x09,
+                0x01, 0x07, 0x00, 0x20, 0x00, 0x41, 0x05, 0x6A, 0x0B,
+            ],
+            0,
+            1,
+        )
+            .unwrap()
+        words := answer.words
+        # The two words before every record, then the function's: it is
+        # number 0, and has a parameter.
+        assert_equal(
+            words.slice(8, 24),
+            [1, 5, 0, 0, u8(words.len() / 4 - 2), 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0],
+        )
+        # Its last is what it returns, a temporary.
+        assert_equal(words.slice(words.len() - 8, words.len() - 4), [0xEF, 0x23, 0, 0])
+        assert_equal(answer.sites, [0, 0, 0, 0])
+
+    it("writes a small function in place of its calls"):
+        # (func (result i32) call 1), (func (result i32) i32.const 5)
+        answer := translate(
+            [
+                0x01, 0x05, 0x01, 0x60, 0x00, 0x01, 0x7F, 0x03, 0x03, 0x02, 0x00, 0x00, 0x0A, 0x0B,
+                0x02, 0x04, 0x00, 0x10, 0x01, 0x0B, 0x04, 0x00, 0x41, 0x05, 0x0B,
+            ],
+            0,
+            1,
+        )
+            .unwrap()
+        # Four places, the first for the byte at 28 of the module, which is of
+        # function 1, called at 25.
+        assert_equal(
+            answer.sites,
+            [4, 0, 0, 0, 0, 0, 0, 0x10, 29, 0, 0, 0, 1, 0, 0, 0, 25, 0, 0, 0],
+        )
+
+    it("names an instruction that has no translation"):
+        # ref.null func, drop
+        answer := translate(
+            [
+                0x01, 0x04, 0x01, 0x60, 0x00, 0x00, 0x03, 0x02, 0x01, 0x00, 0x0A, 0x07, 0x01, 0x05,
+                0x00, 0xD0, 0x70, 0x1A, 0x0B,
+            ],
+            0,
+            1,
+        )
+        assert_equal(answer.map(fn(a): a.words), .Err("no translation of the instruction 0xd0"))

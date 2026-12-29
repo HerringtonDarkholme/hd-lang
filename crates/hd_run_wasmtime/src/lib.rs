@@ -1,3 +1,4 @@
+#![cfg(not(no_engine))]
 #![deny(unsafe_code)]
 //! `hd_run_wasmtime`: the wasmtime engine and the default profile's host
 //! (`docs/compiler/back-half.md` §11.4; `docs/compiler/engines-and-test-runner.md` §18; `crates/hd_run_wasmtime/DESIGN.md`
