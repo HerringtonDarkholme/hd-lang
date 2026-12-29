@@ -380,7 +380,7 @@ impl['a] Plan['a]:
 
     ## Takes what the role of `scope` found.
     fn judge!(&mut self, scope: usize, ran: &Ran, std: &(Std?)) -> void $ FsRead:
-        let mut reports = merged([], &self.shown(ran))
+        let mut reports = self.shown(ran)
         if self.policy.is_some() && !reports.any(fn(report): report.is_error()):
             reports.extend(self.lints!(ran, std))
         unit := &self.target.unit

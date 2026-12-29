@@ -248,6 +248,25 @@ it("reports a header again next to an item that does not parse, and not its own"
         assert_equal(found, said, did.reports)
         assert_equal(did.reports, given.apart!(name).check_again!().reports)
 
+# Two errors of one code at one place are two reports; a fault that the check
+# with the tests and the one without both find is one.
+it("reports each error at one place, and once what both views of a module find"):
+    text := (
+        "struct S:\n    x: i32\n    y: i32\n\n"
+        + "pub fn main() -> void:\n    s := S {}\n    _ := s.shown()\n\n"
+        + "tests:\n    trait Shown:\n        fn shown(&self) -> i32\n\n"
+        + "    impl Shown for S:\n        fn shown(&self) -> i32: self.x\n\n"
+        + "    it(\"runs\"):\n        assert_equal(1, 1)\n"
+    )
+    given := package!([("src/main.hd", text)])
+    fields := ["missing-required-field", "missing-required-field", "unknown-method"]
+    for args in [["check"], ["check", "--tests"], ["lint", "--tests"], ["check", "--tests"]]:
+        ran := given.at.hd!([args..., "--format", "json"])
+        exits(&ran, 101)
+        for code in &fields:
+            count := fields.iter().filter(fn(c): *c == *code).count()
+            assert_equal(ran.stdout.count("\"code\":\"$code\""), count, ran.stdout)
+
 # `hd check --tests` and `hd lint --tests` run in one driver session, report
 # production-only errors from `tests:` block impls without polluting `hd test`,
 # and emit no duplicate diagnostics across library and test views.

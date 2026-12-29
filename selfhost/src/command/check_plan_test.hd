@@ -6,7 +6,7 @@ use pkg.command.machine.FakeLauncher
 use pkg.command.test_jobs.Unit
 use pkg.command.testing.{Compiler, write_exported}
 use pkg.deps.program.{Files, Program}
-use pkg.diag.record.{Edit, Fix, Place, Report, error}
+use pkg.diag.record.{Place, Report, error}
 use pkg.host.Launcher
 use pkg.lint.rules.Level
 use pkg.hash.stable.ZERO
@@ -235,18 +235,9 @@ it("hd lint reports each link of the documentation that leads to nothing"):
             lines,
         )
 
-it("single-session lint --tests runs one compiler check and deduplicates reports"):
+it("lint --tests asks the compiler for one check"):
     compiler := compiler()
-    plain := at("src/b.hd", 2)
-    let mut with_fix = at("src/b.hd", 2)
-    with_fix.fixes = [
-        Fix {
-            message: "add import",
-            exact: true,
-            edits: [Edit { file: "src/b.hd", start: 0, end: 0, text: "use x\n" }],
-        },
-    ]
-    compiler.reports = [plain, with_fix]
+    compiler.reports = [at("src/b.hd", 2)]
     check := Check { targets: [target()], test_code: true, levels: .Some([]) }
     let (lines, jobs) = said!(compiler, check)
     assert_equal(lines, ["lib/b.hd:2 unknown-name"])
