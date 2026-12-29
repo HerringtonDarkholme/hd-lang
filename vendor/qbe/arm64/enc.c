@@ -634,8 +634,8 @@ e_atom(Ins *i)
 		w32((sz << 30) | 0x085ffc00u | (addr << 5) | 1u);
 		/* cmp r1, r0 */
 		w32((sf << 31) | 0x6b00001fu | (0u << 16) | (1u << 5));
-		/* b.ne +12 (to clrex) */
-		w32(0x54000061u);
+		/* b.ne +16 (to clrex) */
+		w32(0x54000081u);
 		/* stlxr{b,h,w,x} w17, val, [addr] */
 		w32((sz << 30) | 0x0800fc00u | (REG_IP1 << 16) | (addr << 5) | val);
 		/* cbnz w17, L (-4 words) */
@@ -953,7 +953,17 @@ e_vec(Ins *i, const Enc *e)
 			memcpy(&hi1, m1 + 8, 8);
 			int p0 = stashvec(lo0, hi0);
 			int p1 = stashvec(lo1, hi1);
-			if (vd == vb && va != vb) {
+			if (va == vb) {
+				/* one table: the first tbl may write over it */
+				for (int k = 0; k < 8; k++) {
+					m0[k] = sh->b[k] & 15;
+					m1[k] = sh->b[k+8] & 15;
+				}
+				memcpy(&lo0, m0, 8);
+				memcpy(&hi0, m1, 8);
+				e_loadpool(REG_V31, stashvec(lo0, hi0));
+				w32(0x4e000000u | (REG_V31 << 16) | (va << 5) | vd); /* tbl */
+			} else if (vd == vb) {
 				e_loadpool(REG_V31, p1);
 				w32(0x4e000000u | (REG_V31 << 16) | (vb << 5) | vd); /* tbl */
 				e_loadpool(REG_V31, p0);
@@ -1782,97 +1792,6 @@ e_jtbl(Blk *b, const Enc *e)
 	w32(0xd61f0000u | (REG_IP1 << 5));                             /* br x17 */
 }
 
-/* Compute per-block live-out register bitmask (for peephole dead-after checks). */
-static uint64_t *
-compute_live_out(Fn *fn)
-{
-	uint64_t *in, *out;
-	uint64_t call_pres = 0, all_reg = 0;
-	int r, changed;
-	Blk *b;
-	Ins *ins;
-
-	in = alloc(fn->nblk * sizeof *in);
-	out = alloc(fn->nblk * sizeof *out);
-	for (r = R19; r <= LR; r++)
-		call_pres |= BIT(r);
-	call_pres |= BIT(SP);
-	for (r = V8; r <= V15; r++)
-		call_pres |= BIT(r);
-	for (r = R0; r <= LR; r++)
-		all_reg |= BIT(r);
-	all_reg |= BIT(SP);
-	for (r = V0; r <= V30; r++)
-		all_reg |= BIT(r);
-
-	do {
-		changed = 0;
-		for (b = fn->start; b; b = b->link) {
-			uint64_t live = 0;
-			if (b->jmp.type == Jret0) {
-				live = call_pres;
-				if (rtype(b->jmp.arg) == RCall)
-					live |= arm64_retregs(b->jmp.arg, 0) & all_reg;
-				else if (fn->retok == 1 && rtype(fn->retarg) == RCall)
-					live |= arm64_retregs(fn->retarg, 0) & all_reg;
-				else
-					live |= BIT(R0) | BIT(R1) | BIT(V0) | BIT(V1) | BIT(V2) | BIT(V3);
-			} else if (b->jmp.type == Jhlt) {
-				live = 0;
-			} else if (b->jmp.type == Jjtbl) {
-				if (b->s1)
-					live |= in[b->s1->id];
-				for (uint32_t j = 0; j < b->njtbl; j++)
-					live |= in[b->jtbl[j]->id];
-			} else {
-				if (b->s1)
-					live |= in[b->s1->id];
-				if (b->s2)
-					live |= in[b->s2->id];
-			}
-			if (isreg(b->jmp.arg) && (all_reg & BIT(b->jmp.arg.val)))
-				live |= BIT(b->jmp.arg.val);
-			out[b->id] = live;
-			for (ins = &b->ins[b->nins]; ins > b->ins; ) {
-				--ins;
-				if (ins->op == Ocall) {
-					live &= call_pres;
-					if (rtype(ins->arg[1]) == RCall)
-						live |= arm64_argregs(ins->arg[1], 0) & all_reg;
-					else
-						live |= BIT(R0) | BIT(R1) | BIT(R2) | BIT(R3)
-							| BIT(R4) | BIT(R5) | BIT(R6) | BIT(R7) | BIT(R8)
-							| BIT(V0) | BIT(V1) | BIT(V2) | BIT(V3)
-							| BIT(V4) | BIT(V5) | BIT(V6) | BIT(V7);
-					if (isreg(ins->arg[0]) && (all_reg & BIT(ins->arg[0].val)))
-						live |= BIT(ins->arg[0].val);
-					continue;
-				}
-				if (isreg(ins->to) && (all_reg & BIT(ins->to.val))
-				&& ins->op != Osel0 && !isxsel(ins->op))
-					live &= ~BIT(ins->to.val);
-				for (int j = 0; j < 2; j++) {
-					Ref a = ins->arg[j];
-					if (isreg(a) && (all_reg & BIT(a.val)))
-						live |= BIT(a.val);
-					else if (rtype(a) == RMem) {
-						Mem *m = &fn->mem[a.val];
-						if (isreg(m->base) && (all_reg & BIT(m->base.val)))
-							live |= BIT(m->base.val);
-						if (isreg(m->index) && (all_reg & BIT(m->index.val)))
-							live |= BIT(m->index.val);
-					}
-				}
-			}
-			if (live != in[b->id]) {
-				in[b->id] = live;
-				changed = 1;
-			}
-		}
-	} while (changed);
-	return out;
-}
-
 void
 arm64_encfn(Fn *fn)
 {
@@ -1892,7 +1811,7 @@ arm64_encfn(Fn *fn)
 
 	objfnstart(fn);
 	framelayout(&e);
-	live_map = compute_live_out(fn);
+	live_map = arm64_compute_gpr_out(fn);
 	codeframe(e.frameless ? 0 : (uint)(e.frame + 16));
 	framed = !fn->late && !e.frameless;
 	if (!fn->late && !e.frameless)

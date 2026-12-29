@@ -40,7 +40,6 @@ arm64_memargs(int op)
 	.retregs = arm64_retregs, \
 	.argregs = arm64_argregs, \
 	.memargs = arm64_memargs, \
-	.legal = arm64_legal, \
 	.isel = arm64_isel, \
 	.abi1 = arm64_abi, \
 	.emitfn = arm64_emitfn, \

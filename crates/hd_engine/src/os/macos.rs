@@ -11,7 +11,6 @@ use std::fs::File;
 use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::FileExt;
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
@@ -126,13 +125,15 @@ impl Map {
         Ok(map)
     }
 
-    /// Makes `[from..from + length]` executable (flushes icache).
+    /// Makes `[from..from + length]` executable. Only code that this process
+    /// wrote needs its instruction cache flushed: flushing a file's pages would
+    /// read all of them.
     pub fn make_executable(&self, from: usize, length: usize) -> Result<()> {
+        if !self.jit {
+            return self.protect(from, length, Protect::ReadExec);
+        }
         // SAFETY: range is within the mapping.
         unsafe { crate::arch::flush_icache(self.first.add(from), length) };
-        if !self.jit {
-            self.protect(from, length, Protect::ReadExec)?;
-        }
         Ok(())
     }
 
@@ -162,11 +163,28 @@ impl Map {
         self.share_fd(from, length, file.as_raw_fd())
     }
 
-    /// Reads `length` bytes of a serialized image file into a `MAP_JIT` mapping.
+    /// A file's `length` bytes, mapped read-only (later made executable in part).
     pub fn file(file: &File, length: usize) -> Result<Map> {
-        let mut buf = vec![0u8; length];
-        file.read_exact_at(&mut buf, 0)?;
-        Map::from_bytes(&buf)
+        let flags = libc::MAP_PRIVATE;
+        // SAFETY: a new mapping at a free place.
+        let first = unsafe {
+            libc::mmap(
+                null_mut(),
+                length,
+                libc::PROT_READ,
+                flags,
+                file.as_raw_fd(),
+                0,
+            )
+        };
+        if first == libc::MAP_FAILED {
+            return Err(io::Error::last_os_error().into());
+        }
+        Ok(Map {
+            first: first.cast(),
+            length: length.next_multiple_of(page_size()),
+            jit: false,
+        })
     }
 }
 
@@ -199,11 +217,13 @@ impl SharedBacking {
             let cpath = CString::new(path.as_os_str().as_bytes())
                 .map_err(|_| Error::msg("temp path contains NUL"))?;
             let flags = libc::O_RDWR | libc::O_CREAT | libc::O_EXCL | libc::O_CLOEXEC;
-            // SAFETY: valid C string; mode 0600; immediately unlinked so no file
-            // remains on disk even on abrupt termination.
+            // SAFETY: a valid C string, and a mode for the file it makes.
             let fd = unsafe { libc::open(cpath.as_ptr(), flags, 0o600 as libc::c_uint) };
             if fd >= 0 {
+                // SAFETY: a valid C string. The file goes from its folder at
+                // once, so that a process that is killed leaves none.
                 unsafe { libc::unlink(cpath.as_ptr()) };
+                // SAFETY: `open` gave this descriptor, and nothing else has it.
                 let file = unsafe { OwnedFd::from_raw_fd(fd) };
                 return Ok(SharedBacking { file });
             }

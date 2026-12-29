@@ -417,6 +417,7 @@ fn cases() -> Vec<(String, Body, Option<ValType>)> {
         out.push((name, [&address[..], &[load, I::Drop]].concat(), None));
     }
     out.extend(shapes());
+    out.extend(shared());
     out.extend(atomics());
     out
 }
@@ -643,6 +644,69 @@ fn shapes() -> Vec<(String, Body, Option<ValType>)> {
     ];
     tail.extend([value(0), operand(), I::Call(2), I::Drop]);
     out.push(("return_call", tail));
+    out.into_iter()
+        .map(|(name, body)| (name.to_owned(), body, None))
+        .collect()
+}
+
+/// Cases where what one instruction reads is also in a register that another
+/// one next to it reads or writes.
+fn shared() -> Vec<(String, Body, Option<ValType>)> {
+    use Instruction as I;
+    use ValType::{I32, I64, V128};
+    let zero = || I::I32Const(0);
+    let atomic = |align| MemArg {
+        align,
+        ..at(RESULT + 16, 0)
+    };
+    let mut out = Vec::new();
+    // Bytes of both operands, which are one vector.
+    let lanes = [31, 0, 16, 1, 17, 2, 18, 3, 19, 4, 20, 5, 21, 6, 22, 15];
+    let twice = [zero(), load(V128, OPERANDS), zero(), load(V128, OPERANDS)];
+    let mut shuffle = vec![zero()];
+    shuffle.extend(twice);
+    shuffle.extend([I::I8x16Shuffle(lanes), store(V128, RESULT)]);
+    out.push(("a shuffle of one vector", shuffle));
+    // What was there goes to 16 bytes past the result. The value that the
+    // exchange expects is it when the first operand is 1, and the new value
+    // is made of it by the next instruction.
+    for (name, ty, multiply, add, exchange) in [
+        (
+            "an i32 exchange whose new value is of the expected one",
+            I32,
+            I::I32Mul,
+            I::I32Add,
+            I::I32AtomicRmwCmpxchg(atomic(2)),
+        ),
+        (
+            "an i64 exchange whose new value is of the expected one",
+            I64,
+            I::I64Mul,
+            I::I64Add,
+            I::I64AtomicRmwCmpxchg(atomic(3)),
+        ),
+    ] {
+        let expected = [
+            zero(),
+            load(ty, OPERANDS),
+            zero(),
+            load(ty, OPERANDS + 16),
+            multiply,
+        ];
+        let mut body = vec![zero(), zero(), load(I64, OPERANDS + 16)];
+        body.extend([store(I64, RESULT + 16), zero()]);
+        body.extend(expected.clone());
+        body.extend(expected);
+        body.extend([zero(), load(ty, OPERANDS + 32), add, exchange, I::Drop]);
+        out.push((name, body));
+    }
+    // The exchange gives 64 bits where it was told 32.
+    let mut wide = vec![zero(), zero(), load(I64, OPERANDS + 16)];
+    wide.extend([store(I64, RESULT + 16), zero(), zero()]);
+    wide.extend([zero(), I::I64Load32U(at(OPERANDS, 0)), I::I64Const(5)]);
+    wide.extend([I::I64AtomicRmwCmpxchg(atomic(3)), I::I32WrapI64]);
+    wide.extend([I::I64ExtendI32U, store(I64, RESULT)]);
+    out.push(("the low half of an i64 exchange", wide));
     out.into_iter()
         .map(|(name, body)| (name.to_owned(), body, None))
         .collect()

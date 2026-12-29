@@ -30,9 +30,6 @@ bits arm64_argregs(Ref, int[2]);
 void arm64_abi(Fn *);
 void apple_extsb(Fn *);
 
-/* vec.c */
-int arm64_legal(Fn *);
-
 /* enc.c */
 void arm64_encfn(Fn *);
 
@@ -49,10 +46,18 @@ arm64_is_zcon(const Fn *fn, Ref r)
 	return rtype(r) == RCon && fn->con[r.val].type == CBits && fn->con[r.val].bits.i == 0;
 }
 
+/* Does op read and write R0 and R1 besides its operands (selatom)? */
+static inline int
+arm64_llsc(int op)
+{
+	return INRANGE(op, Oatadd8, Oatcas64) || INRANGE(op, Oxcas8, Oxcas64);
+}
+
 /* emit.c */
 typedef struct { uint lsb, width; } ArmUbfx;
 int arm64_ubfx(Fn *, Ins *, Ins *, Ins *, uint64_t, ArmUbfx *);
 uint32_t arm64_w32_mask(const Ins *, uint32_t);
+uint64_t *arm64_compute_gpr_out(Fn *);
 #define W32BIT(r) (INRANGE((r), IP0, R18) ? 0u : 1u << ((r) - R0))
 typedef struct ArmPageoffLs ArmPageoffLs;
 struct ArmPageoffLs {

@@ -19,8 +19,8 @@ testing = []
 # wasmtime is most of a cold build. Only it can stop an input that runs, so the
 # REPL's line editor and Ctrl-C handler come with it.
 wasmtime = ["dep:hd_run_wasmtime", "dep:hd_stages_wasmtime", "dep:rustyline"]
-# hd's own engine beside it (`--engine native`), on x86-64 Linux; on others it
-# adds nothing. Its machine code is QBE's, which needs a C compiler to build.
+# hd's own engine beside it (`--engine native`), on the systems of
+# `crates/hd_engine/targets`; on others it adds nothing. Its machine code is QBE's, which needs a C compiler to build.
 # What `cargo publish` uploads lacks it (`tools/src/publish_crates.hd`).
 native = ["wasmtime", "dep:hd_run_native"]
 # The shipped binary (`--profile dist --features dist`). Developer and

@@ -353,8 +353,9 @@ pub fn from_c(stack: &Stack, at: At) -> Option<At> {
             lr: 0,
         });
     }
+    // It ends: each frame is above the last one, and the stack has an end.
     let mut fp = at.fp;
-    for _ in 0..16 {
+    loop {
         let next_fp = stack.read(fp)?;
         let lr = stack.read(fp + 8)?;
         if module_at(lr.wrapping_sub(1)).is_some() {
@@ -366,11 +367,10 @@ pub fn from_c(stack: &Stack, at: At) -> Option<At> {
             });
         }
         if next_fp <= fp {
-            break;
+            return None;
         }
         fp = next_fp;
     }
-    None
 }
 
 // ---------------------------------------------------------------------------

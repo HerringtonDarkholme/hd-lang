@@ -112,8 +112,8 @@ HD_CONFORMANCE_ENGINE=wasmtime cargo test --features wasmtime -p hd_driver --tes
 
 `hd_engine` runs a Wasm module as Wasmtime does, but QBE
 ([`vendor/qbe`](../vendor/qbe/README.md)) makes the machine code (#3384). It
-runs on x86-64 Linux so far, on a CPU with SSE4.2, `popcnt`, `lzcnt` and
-`tzcnt`. There it is the engine `native` of `hd`, beside Wasmtime, which stays
+runs on x86-64 Linux, on a CPU with SSE4.2, `popcnt`, `lzcnt` and `tzcnt`, and
+on arm64 macOS so far (`hd_engine/targets`). There it is the engine `native` of `hd`, beside Wasmtime, which stays
 the default until `native` runs on every system.
 
 1. The compiler stage `qbe` (`selfhost/src/qbe`), written in hd, translates the
@@ -138,7 +138,7 @@ the default until `native` runs on every system.
 It has the part of Wasmtime's API that `hd_run_wasmtime` uses, under the same
 names. So the host is one set of sources, and `hd_run_native` is a manifest that
 compiles them over `hd_engine`. `hd_command` has that crate with its feature
-`native`, which the released x86-64 Linux `hd` is built with; on another system
+`native`, which the released `hd` is built with; on a system not in that list
 the feature adds nothing. It needs a C compiler, for QBE, so the crates that
 `cargo install` builds lack it (`tools/src/publish_crates.hd`).
 

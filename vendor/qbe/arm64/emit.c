@@ -1001,6 +1001,8 @@ arm64_w32_mask(const Ins *i, uint32_t mask)
 
 	if (i->op == Ocall || i->op == Oswap)
 		return 0;
+	if (arm64_llsc(i->op))
+		return mask & ~(W32BIT(R0) | W32BIT(R1));
 	if (!isreg(i->to) || i->to.val < R0 || i->to.val > LR
 	|| (i->op == Ocopy && req(i->to, i->arg[0])))
 		return mask;
@@ -1014,12 +1016,15 @@ arm64_w32_mask(const Ins *i, uint32_t mask)
 	return mask & ~bit;
 }
 
-static uint64_t *
+/* The registers live after each block. Blocks go last to first, so that
+ * one pass does all but the loops. */
+uint64_t *
 arm64_compute_gpr_out(Fn *fn)
 {
 	uint64_t *in, *out;
 	uint64_t call_pres = 0, all_reg = 0;
 	int r, changed;
+	uint n;
 	Blk *b;
 	Ins *ins;
 
@@ -1038,8 +1043,9 @@ arm64_compute_gpr_out(Fn *fn)
 
 	do {
 		changed = 0;
-		for (b = fn->start; b; b = b->link) {
+		for (n = fn->nblk; n-- > 0;) {
 			uint64_t live = 0;
+			b = fn->rpo[n];
 			if (b->jmp.type == Jret0) {
 				live = call_pres;
 				if (rtype(b->jmp.arg) == RCall)
@@ -1081,6 +1087,8 @@ arm64_compute_gpr_out(Fn *fn)
 						live |= BIT(ins->arg[0].val);
 					continue;
 				}
+				if (arm64_llsc(ins->op))
+					live |= BIT(R0) | BIT(R1);
 				if (isreg(ins->to) && (all_reg & BIT(ins->to.val))
 				&& ins->op != Osel0 && !isxsel(ins->op))
 					live &= ~BIT(ins->to.val);
@@ -1114,6 +1122,8 @@ arm64_reg_dead_after(Fn *fn, Ins *start, Ins *end, Ref reg, uint64_t live_out)
 
 	for (ins = start; ins < end; ins++) {
 		if (ins->op == Ocall)
+			return 0;
+		if (arm64_llsc(ins->op) && (reg.val == R0 || reg.val == R1))
 			return 0;
 		for (j = 0; j < 2; j++) {
 			Ref a = ins->arg[j];
