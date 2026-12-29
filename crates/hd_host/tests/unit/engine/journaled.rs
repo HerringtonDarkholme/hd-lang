@@ -67,16 +67,7 @@ fn stage(machine: impl Machine + 'static, ahead: Duration) -> Durable {
     static STAGES: OnceLock<Stages> = OnceLock::new();
     let stages = STAGES.get_or_init(|| {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/stages/native");
-        let stage_dir = hd_stages::StageDir::dev().unwrap();
-        let program = Program::Durable;
-        let hash = stage_dir.hash(program).unwrap();
-        let image = move || {
-            let wasm = stage_dir.read(program)?;
-            hd_host::kept_stage(dir.as_ref(), program.name(), &wasm)
-        };
-        Stages::new(vec![(program, hash, Box::new(image))], |why| {
-            panic!("{why}")
-        })
+        Stages::kept(dir.as_ref(), &[Program::Durable], |why| panic!("{why}"))
     });
     let start = std::time::Instant::now();
     let nanos = |d: Duration| u64::try_from(d.as_nanos()).unwrap();

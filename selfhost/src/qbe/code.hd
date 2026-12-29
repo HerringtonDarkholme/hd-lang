@@ -111,7 +111,7 @@ fn body(f: &mut Func) -> Result[void, string]:
 # This goes from the outermost call in, and all the small bodies in one's place
 # may cost no more than one may, so each part of a module is translated alone,
 # and to the same words on any thread.
-fn inline(f: &mut Func, function: usize, of: *Signature) -> Result[void, string]:
+fn inline(f: &mut Func, function: usize, of: *Signature, tail: bool) -> Result[void, string]:
     own := function - f.env.module.imported_functions
     outer := f.leave_for(f.env.module.bodies[own])
     f.path.push(own)
@@ -121,7 +121,7 @@ fn inline(f: &mut Func, function: usize, of: *Signature) -> Result[void, string]
     f.scale = f.ran / f.count_of(f.site).max(1.0)
     size := f.r.index()
     start := f.r.at
-    f.enter_inlined(of, locals(&mut f.r, &of.params))
+    f.enter_inlined(of, locals(&mut f.r, &of.params), tail)
     f.apart(function, start, size)
     if f.env.records:
         f.record()
@@ -200,18 +200,20 @@ fn instruction(f: &mut Func, i: &Instruction) -> Result[void, string]:
         0x0F =>
             f.leave_body()
             dies(f)
-        0x10 => call(f, usize(i.a))?
-        0x11 => call_through(f, usize(i.a), usize(i.b))
+        0x10 => call(f, usize(i.a), false)?
+        0x11 => call_through(f, usize(i.a), usize(i.b), false)
         # The language promises no tail call (docs/compiler/wasm.md §23.42), so
-        # a call and a return do.
+        # one in place of a call, or with more arguments on the stack than the
+        # function has, is a call and a return.
         0x12 =>
-            call(f, usize(i.a))?
+            call(f, usize(i.a), true)?
             if !f.dead:
                 f.leave_body()
             dies(f)
         0x13 =>
-            call_through(f, usize(i.a), usize(i.b))
-            f.leave_body()
+            call_through(f, usize(i.a), usize(i.b), true)
+            if !f.dead:
+                f.leave_body()
             dies(f)
         0x1A => _ := f.pop()
         0x1B..=0x1C =>
@@ -335,7 +337,14 @@ fn jump_by(f: &mut Func, from: usize) -> void:
     f.r.at = after
     f.jump_table(index, &runs, 0, runs.len())
 
-fn call(f: &mut Func, function: usize) -> Result[void, string]:
+# Makes a call, of a function that `tail` says the results are returned of.
+fn made(f: &mut Func, callee: Arg, of: *Signature, tail: bool) -> void:
+    if tail:
+        f.tail_call(callee, of)
+    else:
+        f.call(callee, of)
+
+fn call(f: &mut Func, function: usize, tail: bool) -> Result[void, string]:
     env := f.env
     of := env.module.types[env.module.functions[function]]
     if function < env.module.imported_functions:
@@ -344,30 +353,30 @@ fn call(f: &mut Func, function: usize) -> Result[void, string]:
         return .Ok(())
     own := function - env.module.imported_functions
     if env.uses.is_moved(own):
-        return inline(f, function, of)
+        return inline(f, function, of, tail)
     if !env.module.counts.is_empty():
         if env.uses.pays(own, f.ran, f.hot) && !f.path.contains(&own):
-            return inline(f, function, of)
-        f.call(.Func(u32(function)), of)
+            return inline(f, function, of, tail)
+        made(f, .Func(u32(function)), of, tail)
         return .Ok(())
     cost := env.uses.cost(own)
     if cost > MOST || is_last(&f.r):
-        f.call(.Func(u32(function)), of)
+        made(f, .Func(u32(function)), of, tail)
         return .Ok(())
     # The outermost call has all of `MOST`, and those in its place share it.
     match f.left:
         .None =>
             f.left = .Some(MOST - cost)
-            inline(f, function, of)?
+            inline(f, function, of, tail)?
             f.left = .None
         .Some(left) if cost <= left =>
             f.left = .Some(left - cost)
-            inline(f, function, of)?
-        .Some(_) => f.call(.Func(u32(function)), of)
+            inline(f, function, of, tail)?
+        .Some(_) => made(f, .Func(u32(function)), of, tail)
     .Ok(())
 
 # Calls the function at an index of a table, if it is of the type `ty`.
-fn call_through(f: &mut Func, ty: usize, table: usize) -> void:
+fn call_through(f: &mut Func, ty: usize, table: usize, tail: bool) -> void:
     of := f.env.module.types[ty]
     index := f.pop().arg
     place := f.env.layout.tables[table]
@@ -393,7 +402,7 @@ fn call_through(f: &mut Func, ty: usize, table: usize) -> void:
     f.stop(CALL_OF_NULL, .Some(some))
     f.label(go, f.ran)
     callee := f.one(I64, ops.LOAD, entry)
-    f.call(callee, of)
+    made(f, callee, of, tail)
 
 # The address of a global.
 fn global(f: &mut Func, index: usize) -> Arg:

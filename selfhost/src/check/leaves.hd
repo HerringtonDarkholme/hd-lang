@@ -124,9 +124,7 @@ impl Leaving:
         out.names = sorted(&names)
         let code = false
         for iface in self.store.units.get_mut(&unit):
-            out.implements = [&iface.of_traits, &iface.without_trait, &iface.templates].any(
-                fn(list): !list.is_empty()
-            )
+            out.implements = iface.has_impls()
             if iface.declares_code():
                 code = true
         if code:
@@ -172,8 +170,8 @@ impl Leaving:
     fn exported(&mut self, unit: string, path: string) -> List[string]:
         let mut out: List[string] = []
         let mut traits: List[u32] = []
-        for ((module, name), (def, kind)) in &self.store.units[&unit].exports:
-            if module == path:
+        for iface in self.store.units.get_mut(&unit):
+            for (name, def, kind) in iface.exports_of(path):
                 out.push(name)
                 if kind == TRAIT:
                     traits.push(def)

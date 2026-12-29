@@ -6,15 +6,13 @@
 //! what each job holds).
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, PoisonError, mpsc};
-use std::time::Instant;
+use std::sync::{Arc, Mutex, mpsc};
 
 use hd_base::wire::{Reader, Writer};
-use hd_driver::Host;
 
-use crate::Wall;
-use crate::asked::whole;
-use crate::test_cmd::{Package, flag, package};
+use crate::asked::{flag, whole};
+use crate::test_cmd::{Package, package};
+use crate::{lock, with_host};
 
 #[cfg(not(feature = "native"))]
 #[path = "test_run/absent.rs"]
@@ -52,7 +50,7 @@ fn start(
     run: impl FnOnce(&Tell) -> Result<(), String> + Send + 'static,
 ) -> Result<Vec<u8>, String> {
     let (tell, events) = mpsc::channel();
-    *EVENTS.lock().unwrap_or_else(PoisonError::into_inner) = Some(events);
+    *lock(&EVENTS) = Some(events);
     // cost: one thread for each run of test cases.
     std::thread::Builder::new()
         .stack_size(hd_driver::sched::pool::WORKER_STACK)
@@ -114,7 +112,7 @@ pub(crate) fn on_node(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
 /// something has.
 pub(crate) fn tested(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     whole(r)?;
-    let mut held = EVENTS.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut held = lock(&EVENTS);
     let events = held.take().ok_or("internal: no cases run")?;
     let mut out = Vec::new();
     let mut last = events.recv();
@@ -144,16 +142,9 @@ fn module(package: &Package, program: usize) -> Result<&[u8], String> {
 /// The property engine (`std.testing.engine`), built once per toolchain and
 /// kept in the cache.
 fn property_engine(package: &Package) -> Result<Arc<[u8]>, String> {
-    let clock = Wall(Instant::now());
     let none = hd_project::MemorySources::default();
     let store = crate::disk_store();
-    let host = Host {
-        std: package.std(),
-        render_tir: &[],
-        sources: &none,
-        store: &store,
-        clock: &clock,
-        executor: crate::executor(),
-    };
-    hd_driver::engine_wasm(&host, hd_driver::OptLevel::Optimized)
+    with_host(package.std(), &none, &store, crate::executor(), |host| {
+        hd_driver::engine_wasm(host, hd_driver::OptLevel::Optimized)
+    })
 }

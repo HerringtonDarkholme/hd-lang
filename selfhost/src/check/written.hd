@@ -77,7 +77,7 @@ pub fn fails(h: &mut Heads, t: u32, bound: u32, slot: u32) -> bool:
 
 # The field that keeps the type `t` from the thread marker `bound`.
 fn marker_note(h: &mut Heads, t: u32, bound: u32, slot: u32) -> string:
-    for (name, of) in marked_fields(&mut *h.u, &mut *h.names, t, bound):
+    for (name, of) in marked_fields(&mut *h.u, t, bound):
         if fails(h, of, bound, slot):
             marker := h.names.pool.trait_value(bound).map(fn(b): b._0).unwrap_or(NONE)
             return field_note(name, h.show(of), h.names.display_name(marker))

@@ -50,7 +50,7 @@ pub(super) fn run(
         hd_run::artifact::Image::Wasm(wasm) => wasm,
         hd_run::artifact::Image::Native(native) => &native.metadata,
     };
-    let named = |profile: Vec<u8>| crate::report::name_profile(module, &profile);
+    let named = |profile: Vec<u8>| crate::selfhost::name_profile(module, &profile);
     let options = host::RunOptions {
         sample: sampling.map(|path| host::Sample {
             path,

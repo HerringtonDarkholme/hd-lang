@@ -232,9 +232,15 @@ impl Stages {
     /// folder `dir`, which the processes of a checkout's tests share.
     #[must_use]
     pub fn kept_in(dir: &'static Path) -> Stages {
+        Stages::kept(dir, &[Program::Front, Program::Opt, Program::Code], |_| ())
+    }
+
+    /// The checkout's `programs`, with their images kept in the folder `dir`
+    /// as `hd_engine` makes them. `unusable` is that of [`Stages::new`].
+    #[must_use]
+    pub fn kept(dir: &'static Path, programs: &[Program], unusable: fn(&str)) -> Stages {
         let stages = StageDir::dev().unwrap_or_else(|why| panic!("{why}"));
-        let programs = [Program::Front, Program::Opt, Program::Code];
-        let images = programs.map(|program| {
+        let images = programs.iter().map(|&program| {
             let hash = stages.hash(program).unwrap_or_else(|why| panic!("{why}"));
             let file = move || {
                 let wasm = stages.read(program)?;
@@ -242,7 +248,7 @@ impl Stages {
             };
             (program, hash, Box::new(file) as File)
         });
-        Stages::new(images.into(), |_| ())
+        Stages::new(images.collect(), unusable)
     }
 
     /// What `held` holds, made of `program`'s image by the first call.

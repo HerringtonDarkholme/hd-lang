@@ -10,7 +10,6 @@ use std.testing.TestRunner
 let STAGES: List[string] = [
     "cache.wasm",
     "code.wasm",
-    "diag.wasm",
     "durable.wasm",
     "front.wasm",
     "hd.wasm",

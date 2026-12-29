@@ -84,16 +84,7 @@ pub(crate) fn durable_stage() -> Box<dyn hd_stages::Front> {
     static STAGES: OnceLock<Stages> = OnceLock::new();
     let stages = STAGES.get_or_init(|| {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/stages/native");
-        let stages = hd_stages::StageDir::dev().expect("checkout stages");
-        let program = Program::Durable;
-        let hash = stages.hash(program).expect("durable hash");
-        let image = move || {
-            let wasm = stages.read(program)?;
-            hd_host::kept_stage(dir.as_ref(), program.name(), &wasm)
-        };
-        Stages::new(vec![(program, hash, Box::new(image))], |why| {
-            panic!("{why}")
-        })
+        Stages::kept(dir.as_ref(), &[Program::Durable], |why| panic!("{why}"))
     });
     stages.tool(Program::Durable).expect("durable stage")
 }

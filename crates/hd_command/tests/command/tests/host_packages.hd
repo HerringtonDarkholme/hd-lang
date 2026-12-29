@@ -205,3 +205,93 @@ it("reports a trait that the manifest lists no more"):
     assert_equal(did.codes(), ["invalid-manifest"])
     assert_equal(did.files(), ["src/server.hd"])
     assert(did.reports.contains("server.Server"), did.reports)
+
+# Two local dependencies of the same package name keep separate host
+# declarations (under `../left` and `../right`) and neither dependency's
+# `[capabilities]` overrides the root's.
+it(
+    "keeps same-named local packages' host declarations apart without overriding grants",
+    timeout=3minutes,
+):
+    on := world!()
+    for name in ["left", "right"]:
+        on.package!(
+            name,
+            [
+                (
+                    "hd.toml",
+                    "[package]\nname = \"same-sdk\"\n\n[host]\n\"Server\" = \"provider.mjs\"\n\n[capabilities]\nProcess = true\n",
+                ),
+                ("provider.mjs", "export default { next: () => \"$name\" };\n"),
+                ("src/lib.hd", "@host\npub trait Server:\n    fn next!(&mut self) -> string\n"),
+            ],
+        )
+    on.package!(
+        "app",
+        [
+            (
+                "hd.toml",
+                """[package]
+name = "app"
+
+[dependencies]
+left = { path = "../left" }
+right = { path = "../right" }
+
+[capabilities]
+Console = true
+Process = false
+"dep.left.Server" = true
+"dep.right.Server" = true
+""",
+            ),
+            (
+                "src/main.hd",
+                """use dep.left.{Server as Left}
+use dep.right.{Server as Right}
+
+pub fn main!() -> void $ Console + Left + Right:
+    a := $.use(Left).next!()
+    b := $.use(Right).next!()
+    println(a + " " + b)
+""",
+            ),
+        ],
+    )
+    ran := on.passes!("app", ["run"])
+    assert_equal(ran.stdout, "left right\n")
+    _ := on.passes!("app", ["build", "--engine", "node"])
+    host := on.read!("app/build/debug/app.host.mjs")
+    interfaces := lines_of(host, ["trait_path: "])
+    assert_equal(interfaces.len(), 2)
+    assert(
+        interfaces.any(fn(l): l.contains("selectors: Object.freeze([\"dep.left.Server\"])")),
+        host,
+    )
+    assert(
+        interfaces.any(fn(l): l.contains("selectors: Object.freeze([\"dep.right.Server\"])")),
+        host,
+    )
+    let (_, a_pkg) = interfaces[0].split_once("package: \"").expect(interfaces[0])
+    let (a_pkg, _) = a_pkg.split_once("\"").expect(a_pkg)
+    let (_, b_pkg) = interfaces[1].split_once("package: \"").expect(interfaces[1])
+    let (b_pkg, _) = b_pkg.split_once("\"").expect(b_pkg)
+    assert(a_pkg.starts_with("local:") && b_pkg.starts_with("local:") && a_pkg != b_pkg, host)
+    # A dependency's `Process = true` does not override the root's `Process = false`.
+    on.package!(
+        "app",
+        [
+            (
+                "src/main.hd",
+                """use std.process.{Command, Process}
+
+pub fn main!() -> void $ Console + Process:
+    match Command::new("true").run!():
+        .Ok(_) => println("allowed")
+        .Err(_) => println("denied")
+""",
+            ),
+        ],
+    )
+    denied := on.fails!("app", ["run"])
+    assert(denied.contains("denied-capability"), denied)

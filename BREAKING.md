@@ -46,7 +46,8 @@ anything says so with a `Breaking: none (<reason>)` trailer.
   Linux and macOS, which are the systems hd is released for. On any other,
   `cargo install hd-lang` stops with an error. On x86-64 the processor needs
   SSE4.2, POPCNT, LZCNT and BMI1, which Intel's have since 2013 and AMD's
-  since 2012, and building hd needs a C compiler.
+  since 2012; on an older one `hd` stops with `the processor is too old`.
+  Building hd needs a C compiler.
 - That engine is called `native`, and is what a released hd runs a program on
   without `--engine` (#3384). `--engine wasmtime` and `HD_ENGINE=wasmtime` still
   name it in this release, and the next one refuses them. To migrate, write

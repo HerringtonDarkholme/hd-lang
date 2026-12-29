@@ -1733,7 +1733,7 @@ jobs:
       matrix:
         os: [ubuntu-24.04-arm, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - *checkout
       - *host-node
@@ -1749,6 +1749,19 @@ jobs:
       - name: Test the engine
         if: ${{ !cancelled() }}
         run: cargo --config .github/cargo-host-tests.toml test --release --no-fail-fast -p hd_engine
+
+      # hd's host functions, sessions and threads, on this engine.
+      - name: Test the host on the engine
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          CI_RUNTIME_DEADLINES: "1"
+        # One test runs an hd task, with the pinned release: this job builds no
+        # `hd`, and Ubuntu's own `hd` is hexdump.
+        run: |
+          HD="$(bash scripts/stage0.sh)"
+          export HD
+          cargo --config .github/cargo-host-tests.toml test --release --no-fail-fast -p hd_host --features testing
 
   # Split from the tests so the longest suite overlaps with the rest. Each
   # mode runs the Build job's conformance binary.

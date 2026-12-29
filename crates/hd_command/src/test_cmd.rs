@@ -1,26 +1,23 @@
 //! The compiler's and the engines' half of `hd test`
 //! (`docs/compiler/engines-and-test-runner.md` §19): what the program `hd`
-//! asks for while its driver and engines are in Rust. One job
-//! builds the test programs that the program wants, two keep them for the next run and take them, and two say what names their
-//! panics.
-//! `test_run.rs` runs their cases. All else is hd's
-//! (`selfhost/src/command/{test_plan,test,test_run}.hd`); `test_jobs.hd` and
-//! `test_run.hd` there say what each job holds.
+//! asks for while its driver and engines are in Rust. One job builds the test
+//! programs that the program wants, two keep them for the next run and take
+//! them, and two say what names their panics. `test_run.rs` runs their cases.
+//! All else is hd's (`selfhost/src/command/{test_plan,test,test_run}.hd`);
+//! `test_jobs.hd` and `test_run.hd` there say what each job holds.
 
 #[cfg(test)]
 use std::path::Path;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
-use std::time::Instant;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use hd_base::wire::{Reader, Writer};
-use hd_driver::{Goal, Host, TestCase};
+use hd_driver::{Goal, TestCase};
 use hd_project::SourceSet as _;
 
-use crate::asked::put_text;
+use crate::asked::{self, flag, put_text, put_texts, text_owned};
 use crate::engine::EngineKind;
-use crate::report;
-use crate::{Wall, disk};
+use crate::{disk, lock, with_host};
 
 /// A package whose tests are built, and how (`put_asked` of `test_jobs.hd`).
 struct Asked {
@@ -41,11 +38,11 @@ struct Asked {
 impl Asked {
     fn read(r: &mut Reader<'_>) -> Result<Asked, String> {
         Ok(Asked {
-            number: crate::asked::number(r),
+            number: asked::number(r),
             root: PathBuf::from(r.str()),
-            file: text(r),
-            filter: text(r),
-            engine: crate::asked::build::engine(r)?,
+            file: text_owned(r),
+            filter: text_owned(r),
+            engine: asked::build::engine(r)?,
             release: flag(r),
             chunks: flag(r),
             wanted: Wanted::read(r.blob()),
@@ -53,35 +50,8 @@ impl Asked {
     }
 }
 
-/// `hd`: the path of this program, which hashes it: it is the runner too.
-pub(crate) fn hd() -> Vec<u8> {
-    let hd = std::env::current_exe().unwrap_or_default();
-    let mut out = Writer::default();
-    out.str(&hd.to_string_lossy());
-    out.bytes
-}
-
 /// The package that was built last, whose cases run.
 static PACKAGE: Mutex<Option<Arc<Package>>> = Mutex::new(None);
-
-fn held() -> MutexGuard<'static, Option<Arc<Package>>> {
-    PACKAGE.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-pub(crate) fn flag(r: &mut Reader<'_>) -> bool {
-    r.u8() == 1
-}
-
-pub(crate) fn text(r: &mut Reader<'_>) -> Option<String> {
-    flag(r).then(|| r.str().to_owned())
-}
-
-pub(crate) fn put_texts<T: AsRef<str>>(w: &mut Writer, texts: &[T]) {
-    w.len_of(texts);
-    for text in texts {
-        w.str(text.as_ref());
-    }
-}
 
 fn small(n: usize) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
@@ -90,9 +60,8 @@ fn small(n: usize) -> u32 {
 /// A package with its test programs built.
 pub(crate) struct Package {
     asked: Asked,
-    program: disk::Program,
-    /// The package as it was loaded: a build gives `program` the files of
-    /// its tests.
+    /// The package as it was loaded: rebuilt when a stored build's panic asks
+    /// for its frames.
     loaded: disk::Program,
     pub(crate) built: Vec<Built>,
     /// The frames of a stored build's programs, built again on the first
@@ -106,7 +75,7 @@ impl Package {
     }
 
     pub(crate) fn std(&self) -> &'static hd_driver::StandardLibrary {
-        self.program.std
+        self.loaded.std
     }
 
     /// What names the panics of program `p`. A program whose module differs
@@ -129,10 +98,9 @@ impl Package {
 }
 
 /// Holds a package that was built, or takes one that an earlier run kept.
-fn hold(asked: Asked, program: disk::Program, loaded: disk::Program, built: Vec<Built>) {
-    *held() = Some(Arc::new(Package {
+fn hold(asked: Asked, loaded: disk::Program, built: Vec<Built>) {
+    *lock(&PACKAGE) = Some(Arc::new(Package {
         asked,
-        program,
         loaded,
         built,
         again: OnceLock::new(),
@@ -141,25 +109,26 @@ fn hold(asked: Asked, program: disk::Program, loaded: disk::Program, built: Vec<
 
 /// The program of `asked`; the package before it has ended.
 fn begin(asked: &Asked) -> Result<disk::Program, String> {
-    if let Some(last) = held().take() {
-        crate::asked::forget(last.asked.number);
+    let last = lock(&PACKAGE).take();
+    if let Some(last) = last {
+        asked::forget(last.asked.number);
     }
-    crate::asked::loaded(asked.number)
+    asked::loaded(asked.number)
 }
 
 /// `test kept`: takes the programs of a package that an earlier run built and
 /// kept, as the program `hd` wanted them, and says whether they are there.
 pub(crate) fn kept(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let asked = Asked::read(r)?;
-    let place = crate::asked::cache::place(r);
-    crate::asked::whole(r)?;
+    let place = asked::place(r);
+    asked::whole(r)?;
     let store = crate::last_store();
     let built = place.read(&store).and_then(|bytes| read_built(&bytes));
     crate::publish_last(store);
     let there = built.is_some();
     if let Some(built) = built {
         let loaded = begin(&asked)?;
-        hold(asked, loaded.clone(), loaded, built);
+        hold(asked, loaded, built);
     }
     Ok(vec![there.into()])
 }
@@ -169,7 +138,7 @@ pub(crate) fn kept(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
 /// (`Made` of `test_jobs.hd`).
 pub(crate) fn programs(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
     let asked = Asked::read(&mut r)?;
-    crate::asked::whole(&r)?;
+    asked::whole(&r)?;
     let loaded = begin(&asked)?;
     let store = crate::last_store();
     let mut program = loaded.clone();
@@ -177,19 +146,19 @@ pub(crate) fn programs(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
     // Print, then publish (`crates/hd_cache/DESIGN.md` §5.4): the program
     // `hd` prints the reports before it asks for a run or ends.
     crate::publish_last(store);
-    hold(asked, program, loaded, built);
+    hold(asked, loaded, built);
     Ok(answer)
 }
 
 /// `test keep`: keeps the programs that `test programs` built for the next
 /// run.
 pub(crate) fn keep(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
-    let place = crate::asked::cache::place(r);
-    crate::asked::whole(r)?;
+    let place = asked::place(r);
+    asked::whole(r)?;
     let package = package()?;
     let store = crate::last_store();
     let bytes = built_bytes(&package.built);
-    crate::asked::cache::put(Some(place), &package.loaded, &store, &bytes);
+    asked::cache_put(Some(place), &package.loaded, &store, &bytes);
     crate::publish_last(store);
     Ok(Vec::new())
 }
@@ -244,8 +213,8 @@ fn read_built(bytes: &[u8]) -> Option<Vec<Built>> {
     (r.ok() && r.at_end()).then_some(built)
 }
 
-/// One program of a test run (`docs/compiler/engines-and-test-runner.md` §19.1): the
-/// unit-test program, an integration test file (`module.test.integration`)
+/// One program of a test run (`docs/compiler/engines-and-test-runner.md` §19.1):
+/// the unit-test program, an integration test file (`module.test.integration`)
 /// or a doc test (`module.test.doc.program`), each built on its own.
 pub(crate) struct Built {
     pub(crate) wasm: Option<Vec<u8>>,
@@ -322,7 +291,6 @@ fn make(
         joined: asked.file.is_none(),
     };
     let specs = hd_driver::test_programs(&program.package, &program.sources, &tested, store);
-    let clock = Wall(Instant::now());
     let executor = crate::executor_of(crate::default_jobs());
     let pipeline = crate::Pipeline::of(asked.engine, asked.release);
     // On Node, each case runs in its chunk's program (§19.1).
@@ -342,19 +310,13 @@ fn make(
     let mut positions = hd_driver::PositionPool::default();
     for spec in specs {
         let sources = program.sources.for_test(&spec.keep);
-        let host = Host {
-            std: program.std,
-            render_tir: &[],
-            sources: sources.as_ref(),
-            store,
-            clock: &clock,
-            executor,
-        };
         let goal = Goal::Tests {
             module: spec.module,
             filter: asked.filter.clone(),
         };
-        let mut out = hd_driver::build_packages(&host, &program.package, &packages, &goal);
+        let mut out = with_host(program.std, sources.as_ref(), store, executor, |host| {
+            hd_driver::build_packages(host, &program.package, &packages, &goal)
+        });
         crate::note_built(&out);
         put_made(&mut answer, &mut files, &mut out, spec.file.as_deref());
         // Only a property case reads the classes, once per program.
@@ -373,7 +335,7 @@ fn make(
             let hosted = wasm.as_deref().filter(|_| spec.here);
             answer.u8(hosted.is_some().into());
             if let Some(wasm) = hosted {
-                crate::asked::build::put_said(&mut answer, wasm);
+                asked::build::put_said(&mut answer, wasm);
             }
             let frames = Frames(Arc::clone(&positions));
             let classes = match &wasm {
@@ -462,14 +424,14 @@ fn put_case(w: &mut Writer, case: &TestCase) {
 
 /// The package whose cases run.
 pub(crate) fn package() -> Result<Arc<Package>, String> {
-    let package = held().clone();
+    let package = lock(&PACKAGE).clone();
     package.ok_or_else(|| "internal: no package is built".to_owned())
 }
 
 /// `test classes`: the frame classes of each program of a package.
 pub(crate) fn classes(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let package = package()?;
-    crate::asked::whole(r)?;
+    asked::whole(r)?;
     let mut out = Writer::default();
     let classes: Vec<_> = package.built.iter().map(|b| &*b.classes).collect();
     put_texts(&mut out, &classes);
@@ -482,13 +444,13 @@ pub(crate) fn classes(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
 pub(crate) fn frames(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
     let package = package()?;
     let program = r.u32() as usize;
-    crate::asked::whole(&r)?;
+    asked::whole(&r)?;
     let wasm = package.built.get(program).and_then(|b| b.wasm.as_deref());
     let mut out = Writer::default();
     let table = if let (Some(wasm), Some(Frames(positions))) = (wasm, package.frames(program)) {
-        let sources = &package.program.sources;
+        let sources = &package.loaded.sources;
         (positions.section(wasm, &|file| sources.display(file)))
-            .and_then(|placed| report::line_table(wasm, &placed))
+            .and_then(|placed| crate::selfhost::line_table(wasm, &placed))
     } else {
         // No sections.
         Ok(0u32.to_le_bytes().to_vec())
@@ -502,9 +464,9 @@ pub(crate) fn frames(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
 /// it, and where it is, for a snapshot update.
 pub(crate) fn source(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let file = r.str().to_owned();
-    crate::asked::whole(r)?;
+    asked::whole(r)?;
     let package = package()?;
-    let sources = &package.program.sources;
+    let sources = &package.loaded.sources;
     let mut out = Writer::default();
     let text = sources.read(&file);
     put_text(
@@ -519,7 +481,7 @@ pub(crate) fn source(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
 /// `root`, on this thread, which counts the builds (`crate::take_built`).
 #[cfg(test)]
 pub(crate) fn build_tests(root: &Path, file: &str, engine: EngineKind, release: bool) {
-    let mut program = disk::load_package(root).expect("package");
+    let mut program = disk::test_package(root, "shop", &[file.to_owned()]).expect("package");
     let asked = Asked {
         release,
         ..asked_of(root, Some(file), engine)
@@ -549,23 +511,25 @@ mod stored_build_tests {
     use hd_testkit::{CountingStore, Scratch};
 
     /// A package `shop` of `n` modules, each with a `tests:` block.
-    fn package(name: &str, n: usize) -> Scratch {
+    fn package(name: &str, n: usize) -> (Scratch, Vec<String>) {
         let dir = Scratch::new(
             concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tmp"),
             name,
         );
         std::fs::create_dir_all(dir.join("src")).expect("src");
-        std::fs::write(dir.join("hd.toml"), "[package]\nname = \"shop\"\n").expect("toml");
+        let mut files = Vec::with_capacity(n);
         for i in 0..n {
-            let path = dir.join(format!("src/f{i}/m.hd"));
+            let rel = format!("src/f{i}/m.hd");
+            let path = dir.join(&rel);
             std::fs::create_dir_all(path.parent().expect("dir")).expect("dir");
             std::fs::write(
                 path,
                 format!("pub fn v() -> i32: {i}\n\ntests:\n    it(\"v is {i}\"):\n        assert(v() == {i}, \"v\")\n"),
             )
             .expect("module");
+            files.push(rel);
         }
-        dir
+        (dir, files)
     }
 
     /// Cost Model (#1510): a warm `hd test` with nothing changed takes its
@@ -573,8 +537,8 @@ mod stored_build_tests {
     #[test]
     fn a_warm_test_build_has_constant_lookups_at_any_size() {
         for n in [1, 40] {
-            let dir = package(&format!("test-stored-build-{n}"), n);
-            let load = || disk::load_package(&dir).expect("package");
+            let (dir, files) = package(&format!("test-stored-build-{n}"), n);
+            let load = || disk::test_package(&dir, "shop", &files).expect("package");
             let cold = stored_and_read_back(&load, &asked_of(&dir, None, EngineKind::Node));
             assert!(cold > n, "{n}: the build looks up");
         }
@@ -609,7 +573,7 @@ mod stored_build_tests {
         let cold = store.gets();
         assert!(built.iter().all(|b| b.frames.is_some()));
         let bytes = built_bytes(&built);
-        crate::asked::cache::put(Some(place), &program, &store, &bytes);
+        asked::cache_put(Some(place), &program, &store, &bytes);
         store.reset();
         let read = place.read(&store).and_then(|kept| read_built(&kept));
         let read = read.expect("kept");

@@ -148,9 +148,11 @@ fn record_in(dir: &Path, sites: usize) -> Result<Map> {
         .open(dir.join(name))?;
     let length = sites * size_of::<u64>();
     file.set_len(length as u64)?;
-    let map = Map::reserve(length.max(1))?;
-    map.share_file(0, length, &file)?;
-    Ok(map)
+    if length == 0 {
+        // No code counts there, and no system maps an empty file.
+        return Map::reserve(1);
+    }
+    Map::shared(&file, length)
 }
 
 /// The first bytes of an image, and its version.

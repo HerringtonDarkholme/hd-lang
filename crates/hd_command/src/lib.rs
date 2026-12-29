@@ -8,22 +8,17 @@
 //! `dist`. The retired `hd-lang` registry crate contains no binary.
 
 mod asked;
-mod built;
 mod check_cmd;
 mod disk;
-mod doc_job;
 mod engine;
-#[cfg(not(feature = "native"))]
-mod host_text;
 mod kept;
 mod launcher;
-#[cfg(any(unix, windows))]
-mod lsp_job;
+#[cfg(all(test, feature = "native"))]
+mod lsp_job_tests;
 mod node;
 #[cfg(test)]
 mod pipeline_tests;
 mod selfhost;
-mod stage_jobs;
 #[cfg(test)]
 mod jobs_tests {
     /// `cli.jobs.default`: the cores less the load, rounded, in 1..=8.
@@ -48,7 +43,6 @@ mod process_job;
 #[cfg(feature = "native")]
 mod prompt;
 mod repl;
-mod report;
 mod test_cmd;
 mod test_run;
 mod work;
@@ -101,6 +95,34 @@ pub fn main() -> ExitCode {
 static PUBLISHING: std::sync::Mutex<Vec<std::thread::JoinHandle<()>>> =
     std::sync::Mutex::new(Vec::new());
 
+/// The stores of builds whose entries wait for the report to be printed
+/// ([`publish_last`]).
+static LAST: std::sync::Mutex<Vec<kept::Store>> = std::sync::Mutex::new(Vec::new());
+
+pub(crate) fn lock<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Runs `f` with a driver [`Host`] backed by a fresh wall clock.
+pub(crate) fn with_host<T>(
+    std: &hd_driver::StandardLibrary,
+    sources: &dyn hd_project::SourceSet,
+    store: &dyn hd_cache::CacheStore,
+    executor: Executor,
+    f: impl FnOnce(&Host<'_>) -> T,
+) -> T {
+    let clock = Wall(Instant::now());
+    let host = Host {
+        std,
+        render_tir: &[],
+        sources,
+        store,
+        clock: &clock,
+        executor,
+    };
+    f(&host)
+}
+
 /// Publishes `store`'s waiting entries on a thread of their own, so the
 /// program runs while they reach the disk (#2629), as cargo's job queue
 /// writes a unit's fingerprint beside the next job instead of before it.
@@ -114,27 +136,15 @@ fn publish_behind(store: kept::Store) {
         // entries this build made, no more.
         .spawn(move || drop(store))
     {
-        PUBLISHING
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .push(thread);
+        lock(&PUBLISHING).push(thread);
     }
 }
-
-/// The stores of builds whose entries wait for the report to be printed.
-type Waiting = std::sync::Mutex<Vec<kept::Store>>;
-
-/// What [`publish_last`] holds.
-static LAST: Waiting = Waiting::new(Vec::new());
 
 /// Publishes `store`'s waiting entries when the program `hd` has printed the
 /// report of the build that made them: beside the user's program, before the
 /// next build, or at the command's end.
 fn publish_last(store: kept::Store) {
-    let mut last = LAST
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    last.push(store);
+    lock(&LAST).push(store);
 }
 
 /// The store of the command, which its jobs hand on to each other through
@@ -142,10 +152,7 @@ fn publish_last(store: kept::Store) {
 /// published. A command opens the cache once, unless what it made reached the
 /// disk beside the user's program ([`publish_beside`]).
 fn last_store() -> kept::Store {
-    let last = LAST
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .pop();
+    let last = lock(&LAST).pop();
     last.unwrap_or_else(|| {
         // What a job before made, this one reads from the disk.
         join_publishing();
@@ -155,11 +162,7 @@ fn last_store() -> kept::Store {
 
 /// Publishes what [`publish_last`] holds while the user's program runs.
 fn publish_beside() {
-    let last = std::mem::take(
-        &mut *LAST
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner),
-    );
+    let last = std::mem::take(&mut *lock(&LAST));
     last.into_iter().for_each(publish_behind);
 }
 
@@ -167,16 +170,9 @@ fn publish_beside() {
 /// [`publish_behind`] thread: before the process exits, and before another
 /// build reads the store.
 fn join_publishing() {
-    drop(std::mem::take(
-        &mut *LAST
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner),
-    ));
-    let threads = std::mem::take(
-        &mut *PUBLISHING
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner),
-    );
+    let last = std::mem::take(&mut *lock(&LAST));
+    drop(last);
+    let threads = std::mem::take(&mut *lock(&PUBLISHING));
     for thread in threads {
         if let Err(panic) = thread.join() {
             std::panic::resume_unwind(panic);
@@ -400,9 +396,7 @@ static EDITING: std::sync::Mutex<Option<std::sync::mpsc::Sender<String>>> =
 /// instead ([`route_warnings`]), which prints it above the prompt and draws
 /// the line again, never into the line being edited.
 pub(crate) fn warn(line: String) {
-    let editing = EDITING
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let editing = lock(&EDITING);
     // A sink whose receiver is gone falls back to standard error.
     let line = match editing.as_ref() {
         Some(to) => match to.send(line) {
@@ -420,9 +414,7 @@ pub(crate) fn warn(line: String) {
 /// line.
 #[cfg(any(test, feature = "native"))]
 pub(crate) fn route_warnings(to: Option<std::sync::mpsc::Sender<String>>) {
-    *EDITING
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = to;
+    *lock(&EDITING) = to;
 }
 
 /// The `--jobs N` the command line gave (`cli.jobs`); 0 when none did.
@@ -556,33 +548,9 @@ pub(crate) fn take_built() -> Vec<Pipeline> {
 fn output_of(
     program: &disk::Program,
     goal: &Goal,
-    settings: (BuildProfile, Pipeline),
-    store: &dyn hd_cache::CacheStore,
-) -> (Vec<report::Diag>, Option<Output>) {
-    let out = build_output(program, goal, settings, store);
-    let mut diags = out.reports.clone();
-    diags.extend(out.ungranted.iter().cloned());
-    let failed = diags.iter().any(report::Diag::is_error);
-    (diags, (!failed).then_some(out))
-}
-
-/// The driver's output for `goal` over `program` through `store`,
-/// reporting nothing.
-fn build_output(
-    program: &disk::Program,
-    goal: &Goal,
     (profile, pipeline): (BuildProfile, Pipeline),
     store: &dyn hd_cache::CacheStore,
-) -> Output {
-    let clock = Wall(Instant::now());
-    let host = Host {
-        std: program.std,
-        render_tir: &[],
-        sources: &program.sources,
-        store,
-        clock: &clock,
-        executor: executor(),
-    };
+) -> (Vec<hd_driver::diagnostics::Diag>, Option<Output>) {
     let packages = hd_driver::Packages {
         build_profile: profile,
         target: pipeline.target,
@@ -590,9 +558,14 @@ fn build_output(
         features: pipeline.features,
         ..program.packages()
     };
-    let out: Output = hd_driver::build_packages(&host, &program.package, &packages, goal);
+    let out = with_host(program.std, &program.sources, store, executor(), |host| {
+        hd_driver::build_packages(host, &program.package, &packages, goal)
+    });
     note_built(&out);
-    out
+    let mut diags = out.reports.clone();
+    diags.extend(out.ungranted.iter().cloned());
+    let failed = diags.iter().any(hd_driver::diagnostics::Diag::is_error);
+    (diags, (!failed).then_some(out))
 }
 
 pub(crate) use hd_stages::node::publish;
@@ -608,20 +581,21 @@ mod stored_artifact_tests {
 
     /// A package `shop` of `n` modules besides `src/main.hd`, whose `main`
     /// panics in `pick`, which `src/f0/mod.hd` declares.
-    fn panicking(name: &str, n: usize) -> Scratch {
+    fn panicking(name: &str, n: usize) -> (Scratch, Vec<String>) {
         let dir = Scratch::new(
             concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tmp"),
             name,
         );
         std::fs::create_dir_all(dir.join("src")).expect("src");
-        std::fs::write(dir.join("hd.toml"), "[package]\nname = \"shop\"\n").expect("toml");
         std::fs::write(
             dir.join("src/main.hd"),
             include_str!("tests/programs/lib/panicking.hd"),
         )
         .expect("main");
+        let mut files = vec!["src/main.hd".to_owned()];
         for i in 0..n {
-            let path = dir.join(format!("src/f{i}/mod.hd"));
+            let rel = format!("src/f{i}/mod.hd");
+            let path = dir.join(&rel);
             std::fs::create_dir_all(path.parent().expect("dir")).expect("dir");
             let text = if i == 0 {
                 include_str!("tests/programs/lib/panicking_2.hd").to_owned()
@@ -630,8 +604,9 @@ mod stored_artifact_tests {
                     .replace("{{VALUE}}", &i.to_string())
             };
             std::fs::write(path, text).expect("module");
+            files.push(rel);
         }
-        dir
+        (dir, files)
     }
 
     /// What the build of `program` gives, its module, and the lookups that
@@ -641,10 +616,11 @@ mod stored_artifact_tests {
         pipeline: Pipeline,
         place: Option<hd_driver::CachePlace>,
         store: &CountingStore,
-    ) -> (Vec<report::Diag>, Vec<u8>, usize) {
+    ) -> (Vec<hd_driver::diagnostics::Diag>, Vec<u8>, usize) {
         store.reset();
         let settings = (BuildProfile::Checked, pipeline);
-        let (diags, artifact) = built::artifact(program, settings, place, store).expect("a build");
+        let (diags, artifact) =
+            asked::build::artifact(program, settings, place, store).expect("a build");
         (diags, artifact.expect("built").wasm, store.gets())
     }
 
@@ -660,13 +636,13 @@ mod stored_artifact_tests {
 
     /// The lines that a panic of `wasm` prints, from the module alone.
     fn panic_lines(wasm: &[u8]) -> Vec<String> {
-        (report::frame_lines(wasm, &trap_of(wasm)).lines())
+        (selfhost::frame_lines(wasm, &trap_of(wasm)).lines())
             .map(|line| std_frame_lines::normalize_std_lines(line.trim_start()))
             .collect()
     }
 
-    fn load(root: &Path) -> disk::Program {
-        let mut program = disk::load_package(root).expect("package");
+    fn load(root: &Path, name: &str, files: &[String]) -> disk::Program {
+        let mut program = disk::test_package(root, name, files).expect("package");
         program.only_program("main");
         program
     }
@@ -675,7 +651,21 @@ mod stored_artifact_tests {
     fn host_selection_builds_once() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../spec/conformance/cli/widening-product-portable-host");
-        let program = load(&root);
+        let mut program = load(&root, "host_probe", &["src/main.hd".to_owned()]);
+        program.host_packages[0].declarations = Some(hd_project::HostDeclarations {
+            line: 4,
+            providers: Some(vec![hd_project::HostProvider {
+                trait_path: "main.Server".to_owned(),
+                path: Some("provider.ts".to_owned()),
+                c: None,
+                malformed: None,
+                line: 5,
+            }]),
+        });
+        program.grants = Some([
+            vec!["Console".to_owned(), "pkg.main.Server".to_owned()],
+            Vec::new(),
+        ]);
         let store = CountingStore::default();
         let features = |target| hd_driver::WasmFeatures::for_target(target);
         let pipeline = Pipeline {
@@ -730,9 +720,9 @@ mod stored_artifact_tests {
     #[test]
     fn a_warm_run_takes_the_stored_module_and_its_panic_names_its_lines() {
         for n in [1, 40] {
-            let dir = panicking(&format!("run-stored-module-{n}"), n);
+            let (dir, files) = panicking(&format!("run-stored-module-{n}"), n);
             let store = CountingStore::default();
-            let program = load(&dir);
+            let program = load(&dir, "shop", &files);
             let (cold, gets) = compiled(&program, 1, &store);
             assert!(gets > n, "{n}: cold, {gets} lookups");
             let (warm, gets) = compiled(&program, 1, &store);
@@ -754,7 +744,7 @@ mod stored_artifact_tests {
                 include_str!("tests/programs/lib/a_warm_run_takes_the_stored_module_and_its_panic_names_its_lines.hd"),
             )
             .expect("edit");
-            let program = load(&dir);
+            let program = load(&dir, "shop", &files);
             let (_, gets) = compiled(&program, 2, &store);
             assert!(gets > 1, "{n}: an edit builds again");
             let (warm, gets) = compiled(&program, 2, &store);

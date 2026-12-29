@@ -1215,7 +1215,7 @@ pub fn lacks(ck: &mut Ck, goal: TraitRef, leaf: TraitRef) -> string:
 # failed for them.
 fn since(ck: &mut Ck, goal: (u32, u32), leaf: TraitRef) -> string:
     let mut out = float_note(ck.names, goal._0, goal._1)
-    for (name, of) in marked_fields(ck.m.u, ck.names, goal._0, goal._1):
+    for (name, of) in marked_fields(ck.m.u, goal._0, goal._1):
         let .Some((trait_, args)) = ck.names.pool.trait_value(goal._1) else:
             break
         if surely_fails(ck, TraitRef { trait_, self_ty: of, args }):

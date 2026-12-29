@@ -58,12 +58,21 @@ fn main() {
     // always passes.
     std::fs::write(Path::new(&out).join("config.h"), "").expect("OUT_DIR is writable");
     build.include(&out);
+    let mut code = Vec::new();
     for part in ["", "amd64", "arm64", "rv64"] {
         // Without the command and its ELF writer.
         let files = files(&qbe.join(part), &["c"]).into_iter();
-        build.files(files.filter(|path| !path.ends_with("main.c") && !path.ends_with("elf.c")));
+        code.extend(files.filter(|path| !path.ends_with("main.c") && !path.ends_with("elf.c")));
     }
-    build.compile("qbe");
+    if build.clone().files(&code).try_compile("qbe").is_err() {
+        // That stopped at the first file with an error. Show those of each.
+        let bad = |path: &&PathBuf| {
+            let mut one = build.clone();
+            one.file(path).try_compile_intermediates().is_err()
+        };
+        let bad: Vec<_> = code.iter().filter(bad).collect();
+        panic!("QBE does not compile: {bad:?}");
+    }
     // The stage that makes QBE's input, with that of itself.
     let made = held("qbe.files", "../../target/stages/qbe.files");
     assert!(

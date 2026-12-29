@@ -351,7 +351,7 @@ rdbody()
 			fn->leaf = 0;
 			{
 				Ins call = {.op = Ocall, .cls = k};
-				call.imm = w >> 20 & 1;
+				call.imm = w >> 20 & 3;
 				if (w >> 19 & 1)
 					call.to = rdtmp();
 				call.arg[0] = rdref(w >> 13 & 7);

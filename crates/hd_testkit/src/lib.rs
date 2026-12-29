@@ -56,12 +56,6 @@ pub fn file_skim(text: &str) -> Vec<u8> {
     file(text).skim().to_vec()
 }
 
-/// Gives `hd_project::deps` the embedded packages stage, on Node, in a test that calls
-/// it.
-pub fn install_packages() {
-    hd_project::deps::install(hd_stages::testing::packages);
-}
-
 /// The Rust companion (`cli.host.package.native-artifact-companion`) of the
 /// encoded package host `contract`, as `hd build` writes it.
 ///

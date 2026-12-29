@@ -24,24 +24,23 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 #[cfg(feature = "native")]
 use std::sync::Arc;
-use std::sync::{Mutex, PoisonError, mpsc};
+use std::sync::{Mutex, mpsc};
 use std::thread::JoinHandle;
-use std::time::Instant;
 
 use hd_base::wire::{Reader, Writer};
-use hd_driver::diagnostics::encode;
+use hd_driver::diagnostics::{Diag, encode};
 use hd_driver::ide::{Answered, Ask, Query, analyze};
-use hd_driver::{Goal, Host, OptLevel};
+use hd_driver::{Goal, OptLevel};
 #[cfg(feature = "native")]
 use hd_run::{RunEnd, journal::End};
 
+use crate::asked::ask_of;
 use crate::engine::EngineKind;
 #[cfg(feature = "native")]
 use crate::engine::{Session, Stop};
-use crate::lsp_job::ask_of;
 #[cfg(feature = "native")]
 use crate::prompt::Prompt;
-use crate::{Wall, disk, report};
+use crate::{disk, lock, with_host};
 
 /// Ctrl-C reaches the process as SIGINT only while an input compiles or runs:
 /// at the prompt the line editor reads it as a key. The handler stops or
@@ -75,10 +74,6 @@ struct Running {
     thread: JoinHandle<()>,
     #[cfg(feature = "native")]
     stopper: Option<Arc<dyn Stop>>,
-}
-
-fn lock<T>(shared: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    shared.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl Desk {
@@ -354,16 +349,7 @@ impl Shell {
     /// (`hd_driver::Packages::failed_inputs`). It builds over `metadata`, which
     /// has the earlier inputs, or `afresh` all of them from the first. What it
     /// reports is named `repl#N:LINE:COL`.
-    fn build(&mut self, number: u32, failed: &[u32], afresh: bool) -> Vec<report::Diag> {
-        let clock = Wall(Instant::now());
-        let host = Host {
-            std: self.program.std,
-            render_tir: &[],
-            sources: &self.program.sources,
-            store: &self.store,
-            clock: &clock,
-            executor: crate::executor(),
-        };
+    fn build(&mut self, number: u32, failed: &[u32], afresh: bool) -> Vec<Diag> {
         let empty;
         let metadata = if afresh {
             empty = hd_driver::Session::linked();
@@ -380,17 +366,23 @@ impl Shell {
             ..self.program.packages()
         };
         let goal = Goal::ReplInput { input: number };
-        let out = hd_driver::build_packages(&host, &self.program.package, &packages, &goal);
+        let out = with_host(
+            self.program.std,
+            &self.program.sources,
+            &self.store,
+            crate::executor(),
+            |host| hd_driver::build_packages(host, &self.program.package, &packages, &goal),
+        );
         // A session that is killed leaves what its inputs took to compile.
         self.store.publish();
         let mut found = out.reports.clone();
         self.built = None;
-        if !found.iter().any(report::Diag::is_error) {
+        if !found.iter().any(Diag::is_error) {
             if let Some(wasm) = out.wasm {
                 self.built = Some((wasm, out.session_added));
             } else {
                 let file = hd_project::repl_file(number);
-                found.push(report::Diag::error(None, "no Wasm produced").at(&file, None));
+                found.push(Diag::error(None, "no Wasm produced").at(&file, None));
             }
         }
         found
@@ -424,15 +416,6 @@ impl Shell {
     /// `number`. Cost: one run that checks that input alone.
     fn ask(&mut self, number: u32, failed: &[u32], line: &str, ask: Ask, offset: u32) -> &[u8] {
         let file = hd_project::repl_file(number);
-        let clock = Wall(Instant::now());
-        let host = Host {
-            std: self.program.std,
-            render_tir: &[],
-            sources: &self.program.sources,
-            store: &self.store,
-            clock: &clock,
-            executor: crate::executor(),
-        };
         let packages = hd_driver::Packages {
             target: self.kind.target(),
             level: OptLevel::Dev,
@@ -446,12 +429,20 @@ impl Shell {
             offset,
             ask,
         };
-        let ran = analyze(
-            &host,
-            &self.program.package,
-            packages,
-            &[(&file, line)],
-            query,
+        let ran = with_host(
+            self.program.std,
+            &self.program.sources,
+            &self.store,
+            crate::executor(),
+            |host| {
+                analyze(
+                    host,
+                    &self.program.package,
+                    packages,
+                    &[(&file, line)],
+                    query,
+                )
+            },
         );
         &self.asked.insert(ran).answer
     }

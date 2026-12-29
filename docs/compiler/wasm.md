@@ -3047,8 +3047,10 @@ frame, so a panic's backtrace stays whole.
   result, and nothing that runs can trap. Where LLVM rewrites in its IR,
   hd marks in TIR and rewrites the final Wasm, so the run's code and the
   frame's restores are final.
-- **Engines**: V8 jumps. `native` makes a call and a return of it
-  (`selfhost/src/qbe/code.hd`), so there each keeps its frame.
+- **Engines**: V8 jumps. On `native` QBE makes the jump (`Jtail` in
+  `vendor/qbe`, LLVM's sibling calls); a call with more arguments on the
+  stack than its caller has stays a call, as making room would move the
+  caller's return address.
 
 ### 23.43 Owned-Address Masks
 

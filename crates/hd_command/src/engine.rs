@@ -18,7 +18,7 @@ use hd_driver::EngineTarget;
 use hd_run::{HostSetup, Limits, RunEnd};
 
 #[cfg(feature = "native")]
-mod stages;
+pub(crate) mod stages;
 
 #[cfg(not(feature = "native"))]
 #[path = "engine/absent.rs"]

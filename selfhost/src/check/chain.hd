@@ -68,10 +68,11 @@ fn exponent_of(ck: &mut Ck, t0: u32) -> Exponent?:
     let .Param(_, _) = ck.names.pool.get(t) else:
         return .None
     ck.assume()
-    known := &ck.names.known
-    if ck.m.bounds.bounded(t, known.integer):
+    integer := ck.names.known.integer
+    float := ck.names.known.float
+    if ck.m.bounds.bounded(t, integer):
         return .Some(.Count)
-    if ck.m.bounds.bounded(t, known.float): .Some(.Same) else: .None
+    if ck.m.bounds.bounded(t, float): .Some(.Same) else: .None
 
 ## Whether `kind` is an operator before its operand, the `?` after it, or a
 ## power, whose exponent is one of its own.

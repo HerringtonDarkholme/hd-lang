@@ -1,13 +1,4 @@
-//! `hd_project::deps`: what the driver gets of the packages that the program `hd`
-//! selected, fetched and listed (`selfhost/src/project`, `selfhost/src/deps`),
-//! the std tree on disk, and the removal of a tree with read-only files.
+//! `hd_project::deps`: the std tree on disk, and removal of a read-only tree.
 
 pub mod cache;
-#[cfg(feature = "testing")]
-pub mod stage;
 pub mod stdlib;
-mod wire;
-
-#[cfg(feature = "testing")]
-pub use stage::{install, load};
-pub use wire::{Files, Loaded, Program};
