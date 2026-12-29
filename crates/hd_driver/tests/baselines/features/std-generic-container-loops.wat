@@ -7,16 +7,15 @@
   (import "fixture" "impl[T < Clone] List[T] #2.cloned[string]" (func $"impl[T < Clone] List[T] #2.cloned[string]" (param i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "impl[T] Drop for List[T].drop[string]" (func $"impl[T] Drop for List[T].drop[string]" (param i32)))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[i64]" (func $"impl[T] Drop for Buffer[T].drop[i64]" (param i32)))
-  (import "fixture" "rt:release_spilled'1" (func $rt:release_spilled'1 (param i32 i32 i32)))
+  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "string_order" (func $string_order (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl[T] List[T].push[i64]" (func $"impl[T] List[T].push[i64]" (param i32 i64)))
   (import "fixture" "impl[T < Clone] List[T] #2.cloned[i64]" (func $"impl[T < Clone] List[T] #2.cloned[i64]" (param i32 i32 i32) (result i32 i32 i32)))
-  (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32)))
+  (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "impl[T] List[T].push[(i64, usize)]" (func $"impl[T] List[T].push[(i64, usize)]" (param i32 i64 i32)))
   (import "fixture" "impl[T < Clone] List[T] #2.cloned[(i64, usize)]" (func $"impl[T < Clone] List[T] #2.cloned[(i64, usize)]" (param i32 i32 i32) (result i32 i32 i32)))
-  (import "fixture" "rt:release_spilled'3" (func $rt:release_spilled'3 (param i32 i32 i32)))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[(i64, usize)]" (func $"impl[T] Drop for Buffer[T].drop[(i64, usize)]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -424,7 +423,7 @@
     local.get $value
     i64.store $heap
   )
-  (func $names (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32) (local $alignment i32) (local $t0 i32) (local $t1 i32)
+  (func $names (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32) (local $alignment i32) (local $t0 i32)
     ;; 45 |     let mut q = Queue::[string].new()
     global.get $stack
     global.get $stack_limit
@@ -509,9 +508,10 @@
     local.get $t0
     i32.const 8
     i32.add
-    local.tee $t1
     call $"impl[T] Drop for List[T].drop[string]"
-    local.get $t1
+    local.get $t0
+    i32.const 8
+    i32.add
     call $"impl[T] Drop for Buffer[T].drop[i64]"
     i32.const 0
     local.get $a.0
@@ -525,7 +525,7 @@
     local.get $b.0
     local.get $a.1
     local.get $a.0
-    call $rt:release_spilled'1
+    call $rt:release_spilled
     i32.add
     ;; 45 |     let mut q = Queue::[string].new()
     local.get $t0
@@ -861,12 +861,14 @@
     i64.load $heap
     i64.add
     ;; 36 |     let mut q = Queue::[i64].new()
-    local.get $saved.buffer.ptr
-    ;; 40 |     saved := q.items.clone()
     local.get $t1
-    ;; 36 |     let mut q = Queue::[i64].new()
-    local.get $alignment
-    call $rt:release_spilled'2
+    if
+      local.get $saved.buffer.ptr
+      local.get $t1
+      i32.const 8
+      i32.mul
+      call $free_room
+    end
     local.get $t0
     i32.const 8
     i32.add
@@ -969,12 +971,14 @@
     i64.load $heap
     i64.add
     ;; 53 |     let mut q = Queue::[(i64, usize)].new()
-    local.get $saved.buffer.ptr
-    ;; 56 |     saved := q.items.clone()
     local.get $t1
-    ;; 53 |     let mut q = Queue::[(i64, usize)].new()
-    local.get $alignment
-    call $rt:release_spilled'3
+    if
+      local.get $saved.buffer.ptr
+      local.get $t1
+      i32.const 16
+      i32.mul
+      call $free_room
+    end
     local.get $t0
     i32.const 8
     i32.add

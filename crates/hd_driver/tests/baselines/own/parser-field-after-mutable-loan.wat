@@ -7,7 +7,7 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl[T] List[T].reserve_for[char]" (func $"impl[T] List[T].reserve_for[char]" (param i32 i32)))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[char]" (func $"impl[T] Drop for Buffer[T].drop[char]" (param i32)))
-  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
+  (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -285,10 +285,14 @@
     call $"impl[T] Drop for Buffer[T].drop[char]"
     local.get $text.0
     ;; 36 |     let mut parser = Parser { chars: text.chars().collect(), at: 0 }
-    local.get $chars.buffer.ptr
     local.get $text.1
-    local.get $text.0
-    call $rt:release_spilled
+    if
+      local.get $chars.buffer.ptr
+      local.get $text.1
+      i32.const 4
+      i32.mul
+      call $free_room
+    end
     local.get $t0
     i32.const 24
     i32.add
@@ -344,11 +348,7 @@
           call $"impl Parser.expression"
           local.set $text.0
           local.tee $text.1
-          i32.eqz
-          if
-          else
-            br 2
-          end
+          br_if 1
           local.get $text.0
           local.set $root
     ;; 30 |     parser.whitespace()

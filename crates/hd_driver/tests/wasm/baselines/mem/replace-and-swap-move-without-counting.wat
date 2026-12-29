@@ -3,7 +3,7 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[i32]" (func $"impl[T] List[T].push[i32]" (param i32 i32)))
-  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
+  (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[i32]" (func $"impl[T] Drop for Buffer[T].drop[i32]" (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -53,7 +53,7 @@
     local.get $held.len
     i32.store $heap offset=8
   )
-  (func $main (local $block'1 i32) (local $t0 i32) (local $t1 i32) (local $block'2 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
+  (func $main (local $block'1 i32) (local $t0 i32) (local $t1 i32) (local $block'2 i32) (local $t2 i32) (local $t3 i32)
     ;; 22 |     let mut table = Table { rows: [1], spare: [2] }
     global.get $stack
     global.get $stack_limit
@@ -207,13 +207,18 @@
     local.get $t0
     i32.load $heap offset=96
     call $rebuild
-    local.tee $block'1
     ;; 25 |     if old.len() + table.rows.len() + table.spare.len() != 3:
     local.set $t1
-    ;; 24 |     old := rebuild(&mut table, [3])
+    local.set $block'1
+    local.set $block'2
     local.get $block'1
-    ;; 25 |     if old.len() + table.rows.len() + table.spare.len() != 3:
-    call $rt:release_spilled
+    if
+      local.get $block'2
+      local.get $block'1
+      i32.const 4
+      i32.mul
+      call $free_room
+    end
     local.get $t1
     local.get $t0
     i32.load $heap offset=64
@@ -223,9 +228,9 @@
     local.get $t0
     i32.const 56
     i32.add
-    local.tee $t4
+    local.tee $block'1
     call $"impl[T] Drop for Buffer[T].drop[i32]"
-    local.get $t4
+    local.get $block'1
     i32.const 12
     i32.add
     call $"impl[T] Drop for Buffer[T].drop[i32]"

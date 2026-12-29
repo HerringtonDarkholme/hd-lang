@@ -99,7 +99,7 @@
       return
     end
   )
-  (func $lines (param $level.0 i32) (param $level.1 i32) (result i32 i32) (local $alignment'1 i32) (local $names.buffer.ptr i32) (local $t1 i32) (local $t0 i32) (local $alignment'2 i32) (local $t2 i32) (local $t3 i32) (local $remaining i64) (local $at i32) (local $text.0'1 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $text.1 i32) (local $text.0'2 i32) (local $t9 i32)
+  (func $lines (param $level.0 i32) (param $level.1 i32) (result i32 i32) (local $alignment'1 i32) (local $names.buffer.ptr i32) (local $t1 i32) (local $t0 i32) (local $alignment'2 i32) (local $t2 i32) (local $t3 i32) (local $remaining i64) (local $at i32) (local $text.0'1 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $text.1 i32) (local $text.0'2 i32)
     ;; 12 |     let mut names: List[string] = []
     global.get $stack
     global.get $stack_limit
@@ -308,7 +308,6 @@
               local.set $text.0'2
             end
             local.get $text.0'2
-            local.tee $t9
             local.get $at
             i32.add
             local.set $at
@@ -336,12 +335,12 @@
                 br 0
               end
             end
-            local.get $t9
+            local.get $text.0'2
             local.get $t4
             i32.add
             i32.const 32
             i32.store8 $heap
-            local.get $t9
+            local.get $text.0'2
             local.get $t5
             i32.add
             local.get $text.0'1
@@ -354,18 +353,18 @@
               local.get $text.0'1
               call $rt:release_ref
             end
-            local.get $t9
+            local.get $text.0'2
             local.get $t6
             i32.add
             i32.const 32
             i32.store8 $heap
-            local.get $t9
+            local.get $text.0'2
             local.get $t7
             i32.add
             local.get $level.0
             local.get $level.1
             call $rt:memory_copy/0/0
-            local.get $t9
+            local.get $text.0'2
             local.get $t8
             i32.add
             i32.const 10

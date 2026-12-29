@@ -176,21 +176,56 @@ impl Copies:
     ## Makes each call in `f` of a small function a copy of it. `had` is how many
     ## frames and paths the function has beside those that `f` lists. A
     ## `wrapper` does the counts of its callers. `jumped` says that each marked
-    ## call of `f` is a jump already.
-    pub fn apply(&self, f: &mut Func, had: (u32, u32), wrapper: bool, jumped: bool) -> void:
+    ## call of `f` is a jump already. Gives whether any call became a copy.
+    pub fn apply(&self, f: &mut Func, had: (u32, u32), wrapper: bool, jumped: bool) -> bool:
+        let (done, _) = self.apply_filtered(f, &[], had, wrapper, jumped)
+        done > 0
+
+    ## Like [`apply`], but replaces only direct calls at positions marked in
+    ## `only`, returning whether every marked call was replaced.
+    pub fn apply_at(
+        &self,
+        f: &mut Func,
+        only: &List[bool],
+        had: (u32, u32),
+        wrapper: bool,
+        jumped: bool,
+    ) -> bool:
+        let (done, want) = self.apply_filtered(f, only, had, wrapper, jumped)
+        want > 0 && done == want
+
+    fn apply_filtered(
+        &self,
+        f: &mut Func,
+        only: &List[bool],
+        had: (u32, u32),
+        wrapper: bool,
+        jumped: bool,
+    ) -> (usize, usize):
         if self.of.is_empty():
-            return
-        # How many instructions the copies have.
+            return (0, 0)
+        filtered := !only.is_empty()
+        # How many instructions the copies have, and the most scratch locals one
+        # copy needs.
         let more: usize = 0
-        for i in &f.body:
-            match i:
+        let max_classes: usize = 0
+        let want: usize = 0
+        for k in 0..f.body.len():
+            if filtered && !only[k]:
+                continue
+            match f.body[k]:
                 .Call(to, _) =>
                     match &self.of[to]:
-                        .Some(t) => more += t.enter.len() + t.code.len() + AROUND
+                        .Some(t) =>
+                            more += t.enter.len() + t.code.len() + AROUND
+                            if t.classes.len() > max_classes:
+                                max_classes = t.classes.len()
+                            want += 1
                         .None => pass
                 _ => pass
-        if more == 0 || f.locals.len() + SMALL * CLASSES > self.locals:
-            return
+        need := if filtered: max_classes else: SMALL * CLASSES
+        if more == 0 || f.locals.len() + need > self.locals:
+            return (0, want)
         let mut scratch = Scratch {}
         let mut frames = Frames { had }
         let mut e = edit(f, more)
@@ -200,6 +235,7 @@ impl Copies:
         # The one that the last call written shows.
         let mut shown = NOWHERE
         let mut out: List[Ins] = []
+        let done: usize = 0
         for k in 0..e.body.len():
             i := e.body[k]
             if !is_call(code(&i)):
@@ -208,13 +244,15 @@ impl Copies:
             # The copy of a call that is a jump returns.
             jumps := jumped && is_tail(&i)
             let small: (&Tiny)? = match i:
-                .Call(to, _) if !traps_after(f, &e.body, k) => self.of[to].as_ref()
+                .Call(to, _) if (!filtered || only[k]) && !traps_after(f, &e.body, k) =>
+                    self.of[to].as_ref()
                 _ => .None
             # What such a copy jumps to would keep this function's frame.
             found := small.filter(fn(t): !jumps || !t.code.any(is_tail))
             let .Some(t) = found else:
                 e.body[k] = anchored(&i, own, &mut shown, is_tail(&i))
                 continue
+            done += 1
             locals := scratch.take(f, &t.classes)
             out.clear()
             for i in &t.enter:
@@ -249,6 +287,7 @@ impl Copies:
                 .Some(statics) => statics.extend(t.refs.clone())
                 .None => pass
         e.finish(f)
+        (done, want)
 
 # The byte of an `unreachable`.
 let TRAP: u8 = 0

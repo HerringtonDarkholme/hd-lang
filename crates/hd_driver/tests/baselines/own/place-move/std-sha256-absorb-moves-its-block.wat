@@ -9,11 +9,11 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl[T] List[T].reserve_for[u8]" (func $"impl[T] List[T].reserve_for[u8]" (param i32 i32)))
   (import "fixture" "impl BlockState for Sha256State.compress" (func $"impl BlockState for Sha256State.compress" (param i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (result i32 i32 i32 i32 i32 i32 i32 i32)))
-  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
+  (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (local $alignment'1 i32) (local $alignment'2 i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32)
+  (func $main (local $alignment'1 i32) (local $alignment'2 i32) (local $t1 i32) (local $t0 i32)
     ;; 11 |     h := sha256.Sha256.new()
     global.get $stack
     global.get $stack_limit
@@ -203,12 +203,9 @@
     local.get $t0
     i32.const 32
     i32.add
-    local.set $t2
-    local.tee $t3
-    local.get $t2
     call $"impl[S < Copy & BlockState] BlockHash[S].absorb[std.crypto.sha256.Sha256State]"
-    local.get $t3
     ;; 11 |     h := sha256.Sha256.new()
+    local.get $t1
     local.tee $alignment'1
     if
       local.get $alignment'1
@@ -547,8 +544,6 @@
     local.get $t1
     i32.load $heap offset=52
     local.get $t1
-    i32.load $heap offset=56
-    local.get $t1
     local.get $t14
     i32.store $heap offset=48
     local.get $t1
@@ -557,7 +552,14 @@
     local.get $t1
     local.get $t10
     i32.store $heap offset=56
-    call $rt:release_spilled
+    local.set $t14
+    local.set $t15
+    local.get $t14
+    if
+      local.get $t15
+      local.get $t14
+      call $free_room
+    end
     local.get $t1
     local.get $t9
     i32.store $heap

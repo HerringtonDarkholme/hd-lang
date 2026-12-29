@@ -73,9 +73,9 @@
     i32.const 411 ;; &"c"
     i32.const 1
     local.get $t1
-    i32.const 404 ;; &vtable[rt:dyn_slot]
+    i32.const 404 ;; &vtable[impl Sink for Count.put]
     local.get $t3
-    i32.const 404 ;; &vtable[rt:dyn_slot]
+    i32.const 404 ;; &vtable[impl Sink for Count.put]
     call $swapped
     local.get $sink.0
     if

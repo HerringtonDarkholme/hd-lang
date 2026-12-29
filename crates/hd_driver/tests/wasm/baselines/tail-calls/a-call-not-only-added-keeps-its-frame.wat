@@ -29,7 +29,7 @@
     call $tick
     i64.add
   )
-  (func $tick (param $n i64) (param $provider0 i32) (param $provider0.vtable i32) (result i64) (local $value'1 i64) (local $width i32) (local $value'2 i64) (local $t0 i32) (local $t1 i32) (local $destination i32) (local $t2 i32)
+  (func $tick (param $n i64) (param $provider0 i32) (param $provider0.vtable i32) (result i64) (local $value'1 i64) (local $width i32) (local $value'2 i64) (local $t0 i32) (local $t1 i32) (local $destination i32)
     ;; 27 |     println("tick $n")
     local.get $n
     local.tee $value'1
@@ -66,14 +66,12 @@
       local.set $t1
     end
     local.get $t1
-    local.tee $destination
-    local.tee $t2
     i32.const 32
     i32.store8 $heap offset=4
-    local.get $t2
+    local.get $t1
     i32.const 1801677172
     i32.store $heap align=1
-    local.get $destination
+    local.get $t1
     i32.const 5
     i32.add
     local.set $destination

@@ -47,7 +47,7 @@
       call $rt:release_ref
     end
   )
-  (func $ascii_case (param $t1 i32) (param $t0 i32) (param $t4 i32) (result i32 i32) (local $t3 i32) (local $t2 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32)
+  (func $ascii_case (param $t1 i32) (param $t0 i32) (param $t4 i32) (result i32 i32) (local $t3 i32) (local $t2 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32)
     block
     ;; (no span)
       local.get $t0
@@ -269,7 +269,6 @@
       local.set $t6
     end
     local.get $t6
-    local.tee $t7
     local.get $t1
     local.get $t0
     call $rt:memory_copy/0/0
@@ -284,33 +283,33 @@
         local.get $t5
         i32.add
         i32.load8_u $heap
-        local.tee $t8
+        local.tee $t7
         local.get $t3
         i32.ge_u
         if
-          local.get $t8
+          local.get $t7
           local.get $t2
           i32.le_u
           if
             local.get $t4
             if (result i32)
-              local.get $t8
+              local.get $t7
               i32.const 32
               i32.sub
               i32.const 255
               i32.and
             else
-              local.get $t8
+              local.get $t7
               i32.const 32
               i32.add
               i32.const 255
               i32.and
             end
-            local.set $t8
-            local.get $t7
+            local.set $t7
+            local.get $t6
             local.get $t5
             i32.add
-            local.get $t8
+            local.get $t7
             i32.store8 $heap
           end
         end

@@ -12,11 +12,11 @@
   (import "fixture" "impl[T] Drop for ListIntoIter[T].drop[Choice]" (func $"impl[T] Drop for ListIntoIter[T].drop[Choice]" (param i32)))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[Choice]" (func $"impl[T] Drop for Buffer[T].drop[Choice]" (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
+  (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 26 |     row := Row { items: [7] }
     global.get $stack
     global.get $stack_limit
@@ -180,8 +180,7 @@
         local.set $block
         local.set $t1
         local.set $t2
-        local.set $t3
-        local.get $t3
+        local.tee $t3
         i32.const 3
         i32.ne
         i32.eqz
@@ -214,10 +213,24 @@
         i32.add
         call $"impl[T] Clone for T by Structure.clone[Wrap]"
         local.set $block
+        local.set $t1
+        local.set $t2
+        local.set $t3
         local.get $t0
-        i32.const 104
-        i32.add
-        call $"release_value[Choice]"
+        i32.load $heap offset=104
+        i32.const 1
+        i32.sub
+        i32.const 2
+        i32.lt_u
+        if
+          local.get $t0
+          i32.const 104
+          i32.add
+          call $"release_value[Choice]"
+        end
+        local.get $t3
+        local.get $t2
+        local.get $t1
         local.get $block
         call $read
         local.get $provider0
@@ -231,9 +244,10 @@
     local.get $t0
     i32.const 80
     i32.add
-    local.tee $t4
     call $"impl[T] Drop for ListIntoIter[T].drop[Choice]"
-    local.get $t4
+    local.get $t0
+    i32.const 80
+    i32.add
     call $"impl[T] Drop for Buffer[T].drop[Choice]"
     local.get $t0
     i32.const 120
@@ -278,10 +292,14 @@
       local.get $w.item.1
       i64.load $heap
     ;; 20 |     match w.item:
-      local.get $w.item.1
       local.get $w.item.2
-      local.get $w.item.3
-      call $rt:release_spilled
+      if
+        local.get $w.item.1
+        local.get $w.item.2
+        i32.const 8
+        i32.mul
+        call $free_room
+      end
       return
     end
     ;; 23 |         .Right(row) => -row.items[0]
@@ -297,10 +315,14 @@
     i64.load $heap
     i64.sub
     ;; 20 |     match w.item:
-    local.get $w.item.1
     local.get $w.item.2
-    local.get $w.item.3
-    call $rt:release_spilled
+    if
+      local.get $w.item.1
+      local.get $w.item.2
+      i32.const 8
+      i32.mul
+      call $free_room
+    end
   )
   (func $copy (param $w i32) (result i32 i32 i32 i32)
     ;; 17 |     w.clone()

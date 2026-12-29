@@ -9,7 +9,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $sum_row (param $t.buffer.ptr i32) (param $t.buffer.capacity i32) (param $t.len i32) (param $j i32) (param $n i32) (result f64) (local $t0 i32) (local $total f64) (local $t1 i32) (local $t2 i32)
+  (func $sum_row (param $t.buffer.ptr i32) (param $t.buffer.capacity i32) (param $t.len i32) (param $j i32) (param $n i32) (result f64) (local $t0 i32) (local $total f64) (local $t1 i32)
     ;; 12 |     let mut t = t
     global.get $stack
     global.get $stack_limit
@@ -95,9 +95,10 @@
     local.get $t0
     i32.const 8
     i32.add
-    local.tee $t2
     call $"impl[T] Drop for List[T].drop[List[f64]]"
-    local.get $t2
+    local.get $t0
+    i32.const 8
+    i32.add
     call $"impl[T] Drop for Buffer[T].drop[List[f64]]"
     ;; 17 |     total
     local.get $total

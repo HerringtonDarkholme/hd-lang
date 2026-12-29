@@ -53,7 +53,7 @@
     ;; 21 |     cell.alive
     i32.load8_u $heap
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block'1 i32) (local $block'2 i32) (local $t0 i32) (local $value.buffer.ptr i32) (local $value.buffer.capacity i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block'1 i32) (local $block'2 i32) (local $t0 i32) (local $value.buffer.ptr i32) (local $value.buffer.capacity i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32)
     ;; 37 |     grid := Grid { cells: [[box(Cell { alive: true }), box(Cell {})]] }
     global.get $stack
     global.get $stack_limit
@@ -238,27 +238,26 @@
       local.set $t7
     end
     local.get $t7
-    local.tee $t8
     local.get $block'2
     local.get $value.buffer.capacity
     call $rt:memory_copy/0/0
-    local.get $t8
+    local.get $t7
     local.get $value.buffer.capacity
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t8
+    local.get $t7
     local.get $t3
     i32.add
     local.get $value.buffer.ptr
     local.get $t1
     call $rt:memory_copy/0/0
-    local.get $t8
+    local.get $t7
     local.get $t4
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t8
+    local.get $t7
     local.get $t5
     i32.add
     local.get $block'1
@@ -367,9 +366,10 @@
     local.get $t0
     i32.const 56
     i32.add
-    local.tee $t9
     call $"impl[T] Drop for List[T].drop[*Cell]"
-    local.get $t9
+    local.get $t0
+    i32.const 56
+    i32.add
     call $"impl[T] Drop for Buffer[T].drop[*Cell]"
     local.set $block'1
     ;; 44 |     println("$before_swap $before_store")

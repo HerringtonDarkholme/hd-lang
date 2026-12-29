@@ -41,15 +41,13 @@
 )
 == @build: release
 (module
-  (import "fixture" "length#adapter" (func $length#adapter (param i32 i32 i32 i32 i32 i32) (result i32)))
+  (import "fixture" "length" (func $length (param i32 i32 i32 i32) (result i32)))
   (func $"spread[fn(List[i32], usize) -> usize]" (param $callback i32) (param $arguments.0.buffer.ptr i32) (param $arguments.0.buffer.capacity i32) (param $arguments.0.len i32) (param $arguments.1 i32) (result i32)
     ;; 13 |     callback(arguments...)
-    local.get $callback
     local.get $arguments.0.buffer.ptr
     local.get $arguments.0.buffer.capacity
     local.get $arguments.0.len
     local.get $arguments.1
-    i32.const 0
-    return_call $length#adapter
+    call $length
   )
 )

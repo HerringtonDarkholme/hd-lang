@@ -40,7 +40,7 @@ use pkg.link.wide
 use pkg.link.write.{Linked, Options, write}
 use pkg.opt.builds.optimizes
 use pkg.wasm_opt.constant.VTable
-use pkg.wasm_opt.ends.Calls
+use pkg.wasm_opt.ends.{Calls, tidy_inlined}
 use pkg.wasm_opt.inits.{Inits, init_symbols}
 use pkg.wasm_opt.ins.{ABSOLUTE, NONE}
 use pkg.wasm_opt.last.Limits
@@ -370,15 +370,29 @@ fn lower(l: &mut Linker, copied: bool) -> Result[Calls, string]:
     # A frame for many locals is filled with zeros.
     bulk_operations(l)
     l.reach()
-    small := if copied: tiny.small(l) else: []
+    let mut small = if copied: tiny.small(l) else: []
+    plan := if copied && l.p.optimized: tiny.unframe_plan(l) else: tiny.UnframePlan {}
     # The emitter made the jumps of a function that it packed, and a tool's link
     # has the instructions of the same one.
     if !l.p.optimized:
         module.first_jumps(&mut l.m, &small)
-    let mut calls = leaves.run(l)
+    let mut changed: List[bool] = List::filled(l.m.funcs.len(), false)
+    let mut calls = leaves.run_into(l, &mut changed)
     calls.jumps_first = !l.p.optimized
+    calls.tidy = copied && l.p.optimized
     if copied:
-        tiny.run(l, &small, &mut calls)
+        if l.p.optimized:
+            tiny.unframe(l, &plan, &mut small)
+            module.verify(&mut l.m, &"unframed calls")
+        tiny.run_marked(l, &small, &mut calls, &mut changed)
+    if calls.tidy:
+        env := module.environment(&mut l.m)
+        for id in 0..l.m.funcs.len():
+            if !changed[id] || l.m.is_away(id):
+                continue
+            match &mut l.m.funcs[id]:
+                .Some(f) if f.raw.is_none() && f.packed.is_none() => tidy_inlined(f, &env)
+                _ => pass
     .Ok(calls)
 
 fn bulk_operations(l: &mut Linker) -> void:

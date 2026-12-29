@@ -19,7 +19,7 @@ use pkg.emit.facts.whole_local
 use pkg.emit.op
 use pkg.emit.op.mem
 use pkg.emit.place
-use pkg.emit.request.{LENDS, RETURNED_LOANS}
+use pkg.emit.request.RETURNED_LOANS
 use pkg.emit.sym.{Helper, Reason, Sym}
 use pkg.emit.layout.HEADER
 use pkg.own.pointer.facts.{Crossed, Origin, READ_STEP, ROOT_STEP}
@@ -125,6 +125,12 @@ pub struct Borrows:
     counter_at: Map[u32, u32?] = {}
     ## The headers that are zero for a trait value of no object.
     nullable: Map[u32, bool] = {}
+    ## The types that the function reaches and whose objects a loan may hold,
+    ## and whether one may be exclusive; the same of the trait values a call
+    ## lends; and whether its code asks about loans at all.
+    may: Map[u32, bool] = {}
+    may_dyn: Map[u32, bool] = {}
+    on: bool = false
     ## The request's answers for the instance.
     kept: Map[(u32, u32), bool] = {}
     kept_sites: Map[u32, bool] = {}
@@ -259,7 +265,7 @@ fn lent_params(em: &mut Em) -> List[(u32, Pointer)]:
 ## Whether local `l` holds a pointer whose object a loan may hold.
 fn own_pointer(em: &Em, l: u32) -> bool:
     match em.link.cx.counted_ref(em.b.local_ty[usize(l)]):
-        .Some((target, false)) => em.link.lent.contains_key(&target)
+        .Some((target, false)) => em.borrows.may.contains_key(&target)
         _ => false
 
 ## Which locals stand for another pointer (`CaptureOrigins::new`): a
@@ -349,13 +355,26 @@ fn through(p: &Place) -> u32:
         _ => NONE
 
 ## Finds the function's loan sites and the pointers its loans go through, then
-## makes the locals of its loans.
-pub fn open(em: &mut Em, kept: List[(u32, u32)]) -> Result[void, string]:
+## makes the locals of its loans. `kept` and `lent` are its instance's
+## (`pkg.emit.request.Inst`).
+pub fn open(
+    em: &mut Em,
+    kept: List[(u32, u32)],
+    lent: List[(u32, bool, bool)],
+) -> Result[void, string]:
     em.borrows = Borrows {}
     for (site, step) in &kept:
         em.borrows.kept[(site, step)] = true
         em.borrows.kept_sites[site] = true
-    if !em.link.on(LENDS):
+    for (ty, exclusive, dynamic) in &lent:
+        if dynamic:
+            em.borrows.may_dyn[ty] = exclusive
+        else:
+            # The code names a type without its functions' dependency maps too.
+            em.borrows.may[ty] = exclusive
+            em.borrows.may[em.link.cx.pool.erase_fn_deps(ty)] = exclusive
+    em.borrows.on = !lent.is_empty() || !kept.is_empty() || em.link.on(RETURNED_LOANS)
+    if !em.borrows.on:
         return .Ok(())
     b := em.b
     facts := shared(em)
@@ -617,10 +636,10 @@ fn lend(em: &mut Em, i: u32) -> Lend?:
     dyn_ := dyn_receiver(em, i)
     let (target, exclusive) = if dyn_:
         target := em.link.cx.strip(t)
-        (target, em.link.dyn_lent.get(&target).copied())
+        (target, em.borrows.may_dyn.get(&target).copied())
     else:
         let (target, _) = em.link.cx.reference(t)?
-        (target, em.link.lent.get(&target).copied())
+        (target, em.borrows.may.get(&target).copied())
     upto := p.proj.len() - (if dyn_: 1 else: 0)
     # A value root keys its lend only for an inlined parameter that takes
     # the pointer: no other access has that key.
@@ -638,7 +657,7 @@ fn lend(em: &mut Em, i: u32) -> Lend?:
 ## mutability says and a `Read` reads it.
 pub fn access(em: &mut Em, i: u32) -> Result[void, string]:
     # An append checked its store before it took the string there.
-    if !em.link.on(LENDS) || em.appended.contains_key(&i):
+    if !em.borrows.on || em.appended.contains_key(&i):
         return .Ok(())
     let whole: Crossing? = match em.borrows.lent.get(&i).copied():
         .Some((mutable, phased)) => lend_pointer(em, i, mutable, phased)?
@@ -664,7 +683,7 @@ pub fn access(em: &mut Em, i: u32) -> Result[void, string]:
         last := n + 1 == found.steps.len()
         reserved := last && elided_receiver(em, i)
         writes := write && last && whole.is_none() && !reserved
-        let mask: u32 = match em.link.lent.get(&s.object).copied():
+        let mask: u32 = match em.borrows.may.get(&s.object).copied():
             .Some(exclusive) =>
                 if writes && !reserved: STATE else if reserved || exclusive: EXCLUSIVE else: 0
             .None => 0
@@ -827,7 +846,7 @@ fn lend_value(em: &mut Em, site: u32) -> Result[void, string]:
         return .Ok(())
     let .Some((target, false)) = em.link.cx.counted_ref(em.ty_of(site)) else:
         return .Ok(())
-    let .Some(exclusive) = em.link.lent.get(&target).copied() else:
+    let .Some(exclusive) = em.borrows.may.get(&target).copied() else:
         return .Ok(())
     let word: u32 = 0
     let phased = false

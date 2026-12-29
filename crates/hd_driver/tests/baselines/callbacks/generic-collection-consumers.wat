@@ -2,7 +2,7 @@
 (module
   ;; @helper std/collections.list/impl[T < Clone] List[T].any: inlined or removed by this build
   ;; @helper std/iter/Iterator.fold: inlined or removed by this build
-  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
+  (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "impl[T < Ord] List[T].sort[i32]" (func $"impl[T < Ord] List[T].sort[i32]" (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $folded#1 (param $env i32) (param $total i32) (param $value i32) (param $ctx i32) (result i32)
@@ -140,7 +140,7 @@
       end
     end
   )
-  (func $folded (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (param $scale i32) (result i32) (local $cursor.at i32) (local $total i32) (local $item i32)
+  (func $folded (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (param $scale i32) (result i32) (local $cursor.at i32) (local $total i32)
     ;; 11 |     values.into_iter().fold(+0, fn(total: i32, value: i32) -> i32: total + value * scale)
     block
       loop
@@ -148,6 +148,7 @@
         local.get $values.len
         i32.ge_u
         br_if 1
+        local.get $total
         local.get $values.buffer.ptr
         local.get $cursor.at
         local.get $cursor.at
@@ -158,9 +159,6 @@
         i32.mul
         i32.add
         i32.load $heap
-        local.set $item
-        local.get $total
-        local.get $item
         local.get $scale
         i32.mul
         i32.add
@@ -168,11 +166,14 @@
         br 0
       end
     end
-    local.get $values.buffer.ptr
     local.get $values.buffer.capacity
-    local.get $cursor.at
-    local.get $values.len
-    call $rt:release_spilled
+    if
+      local.get $values.buffer.ptr
+      local.get $values.buffer.capacity
+      i32.const 4
+      i32.mul
+      call $free_room
+    end
     local.get $total
   )
   (func $any#1 (param $env i32) (param $value i32) (param $ctx i32) (result i32)

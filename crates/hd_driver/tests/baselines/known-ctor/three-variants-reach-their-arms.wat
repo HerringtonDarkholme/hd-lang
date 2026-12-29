@@ -3,7 +3,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[i64]" (func $"impl[T] List[T].push[i64]" (param i32 i64)))
-  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
+  (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
@@ -51,7 +51,7 @@
     local.get $h
     i64.mul
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $s i64) (local $block i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32) (local $k i64) (local $h i64) (local $value'1 i64) (local $value'2 i64) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $remaining i64) (local $at i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $s i64) (local $block i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32) (local $k i64) (local $h i64) (local $value'1 i64) (local $value'2 i64) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $remaining i64) (local $at i32)
     ;; 29 |     let mut s: i64 = 0
     global.get $stack
     global.get $stack_limit
@@ -197,11 +197,14 @@
         br 0
       end
     end
-    local.get $t2
     local.get $t1
-    local.get $t3
-    local.get $block
-    call $rt:release_spilled
+    if
+      local.get $t2
+      local.get $t1
+      i32.const 8
+      i32.mul
+      call $free_room
+    end
     ;; 36 |     println("${area(0)} ${area(5)} ${area(20)} $s")
     block
       block
@@ -299,7 +302,6 @@
       local.set $t10
     end
     local.get $t10
-    local.tee $t11
     local.get $t3
     i32.add
     local.set $at
@@ -327,12 +329,12 @@
         br 0
       end
     end
-    local.get $t11
+    local.get $t10
     local.get $t3
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t11
+    local.get $t10
     local.get $t4
     i32.add
     local.set $t3
@@ -387,12 +389,12 @@
       i32.const 45
       i32.store8 $heap
     end
-    local.get $t11
+    local.get $t10
     local.get $t5
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t11
+    local.get $t10
     local.get $t6
     i32.add
     local.get $t1
@@ -422,12 +424,12 @@
         br 0
       end
     end
-    local.get $t11
+    local.get $t10
     local.get $t7
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t11
+    local.get $t10
     local.get $t8
     i32.add
     local.set $t3

@@ -42,6 +42,9 @@ pub struct Whole:
     pub driven: List[u32] = []
     pub blocking: List[u32] = []
     pub drive_only: List[u32] = []
+    ## By instance, the traits through whose values it calls: `NONE` stands for
+    ## each one, where what it calls is not known.
+    pub through: Map[u32, List[u32]] = {}
 
 ## What of them the program's tables are made from, kept apart from its
 ## instances: the methods by whose drives a table has slots, and the instances
@@ -108,6 +111,10 @@ impl Scan:
     # Whether instance `i` is an item's own code.
     fn is_own(&self, i: usize) -> bool:
         self.c.table.sub[i] == .Body(0)
+
+    # Whether it has a body of its item's.
+    fn is_body(&self, i: usize) -> bool:
+        self.c.table.sub[i] != .Adapter
 
     # The instance that `call` enters, if it is one.
     fn callee(&self, call: CallTarget?) -> u32?:
@@ -306,11 +313,18 @@ impl Scan:
         # A call that no method names may use any slot.
         let known = !self.c.all_slots
         for i in 0..self.c.table.len():
+            # An adapter's target is told at no row of its body.
+            if self.links.of[i].is_none() || !self.is_body(i):
+                if self.c.calls[i].values().any(fn(t): *t == .Dyn):
+                    out.through[word(i)] = [NONE]
             let .Some(link) = self.links.of[i] else:
-                known = known && !self.c.calls[i].values().any(fn(t): *t == .Dyn)
+                known = known && !out.through.contains_key(&word(i))
                 continue
             known = known && !link.cold
             for d in &link.dynamics:
+                traits := out.through.get_or_insert(word(i), [])
+                if !traits.contains(&d.trait_):
+                    traits.push(d.trait_)
                 if !drives_trait(self.env, d.trait_) || !drives_method(self.env, d.method):
                     continue
                 into := if d.how == AWAITED:
@@ -481,6 +495,7 @@ tests:
         found := w.answers(false)
         assert_equal((found.ready, found.ready_slots), ([0u32, 1], [51u32]))
         assert_equal((found.driven, found.blocking, found.drive_only), ([51u32], [], [51u32]))
+        assert_equal(found.through, { 1: [50u32] })
         # A host's table may hold another.
         let mut w = world()
         waiter(&mut w, [])

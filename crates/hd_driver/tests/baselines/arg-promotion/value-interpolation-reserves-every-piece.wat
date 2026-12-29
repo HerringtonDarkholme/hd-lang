@@ -3,7 +3,7 @@
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $render (param $n i64) (result i32 i32) (local $at i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $render (param $n i64) (result i32 i32) (local $at i32) (local $t0 i32) (local $t1 i32)
     ;; 7 |     "w${n}"
     local.get $n
     call $unsigned_width
@@ -21,10 +21,9 @@
       local.set $t1
     end
     local.get $t1
-    local.tee $t2
     i32.const 119
     i32.store8 $heap
-    local.get $t2
+    local.get $t1
     i32.const 1
     i32.add
     local.get $at

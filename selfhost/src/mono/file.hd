@@ -26,6 +26,7 @@ use pkg.mono.program.{
 }
 use pkg.mono.starts.Starts
 use pkg.mono.whole.Driven
+use pkg.program.intrinsics.widens
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.Pool
 use pkg.types.sought.{Sought, sought}
@@ -77,6 +78,9 @@ pub struct Reach:
     pub ret: u32
     ## A builtin operation's operand type, else `NONE`.
     pub receiver: u32
+    ## Whether wide arithmetic makes its code another
+    ## (`pkg.program.intrinsics.widens`).
+    pub widens: bool
 
 ## What the link reads of a whole program (`pkg.mono.whole.Whole`), an
 ## instance by its row.
@@ -86,9 +90,6 @@ pub struct Linking:
     pub threads: bool
     ## Whether a kept loan can cross a return.
     pub returned: bool
-    ## The types whose objects a loan may hold, true where one may be
-    ## exclusive.
-    pub lent: Map[u32, bool]
     ## The types whose existing objects the program writes, where that is known.
     pub written: Set[u32]?
     pub ready_slots: Set[u32]
@@ -388,10 +389,11 @@ impl ProgramFile:
     ## What a caller's code names of call target `row`.
     pub fn reached(&mut self, row: u32) -> Reach?:
         let (to, _) = self.target(row)?
-        receiver := match to.kind:
-            .Builtin(self_ty, _) => self_ty
-            _ => NONE
-        .Some(Reach { item: to.item, args: to.args, ret: to.ret, receiver })
+        let (receiver, widening) = match &to.kind:
+            .Builtin(self_ty, _) => (self_ty, false)
+            .Intrinsic(name) => (NONE, widens(name))
+            .Instance => (NONE, false)
+        .Some(Reach { item: to.item, args: to.args, ret: to.ret, receiver, widens: widening })
 
     fn methods(&mut self) -> Set[u32]?:
         let mut out: Set[u32] = Set::new()
@@ -413,12 +415,6 @@ impl ProgramFile:
         all_slots := self.flag()
         threads := self.flag()
         returned := self.flag()
-        let mut lent: Map[u32, bool] = {}
-        for _ in 0..self.s.r.count():
-            t := self.ty()?
-            exclusive := self.flag()
-            lent[t] = exclusive
-            lent[pool.erase_fn_deps(t)] = exclusive
         let mut written: Set[u32]? = .None
         if self.flag():
             let mut all: Set[u32] = Set::new()
@@ -431,7 +427,6 @@ impl ProgramFile:
             all_slots,
             threads,
             returned,
-            lent,
             written,
             ready_slots: self.methods()?,
             awaited: self.methods()?,
@@ -758,7 +753,6 @@ tests:
 
         link := file.linking().unwrap()
         text_there := into.reference(u32(STRING), true, true)
-        assert_equal(link.lent.get(&text_there).copied(), .Some(true))
         assert_equal(link.hooks, [(text_there, key(1), 1)])
         assert(link.cyclic.contains(&1) && link.ready.contains(&0) && link.borrowing.contains(&2))
         assert(link.inits.contains(&key(0)) && link.written.is_none())

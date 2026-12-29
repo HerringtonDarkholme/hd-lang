@@ -4,7 +4,7 @@
   (import "fixture" "sleep" (func $sleep (param i32 i64 i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
-  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
+  (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_check" (func $rt:cancel_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
@@ -199,9 +199,16 @@
               i32.load $heap
               local.get $t1
               i32.load $heap offset=4
-              local.get $t1
-              i32.load $heap offset=8
-              call $rt:release_spilled
+              local.set $provider0.vtable
+              local.set $t3
+              local.get $provider0.vtable
+              if
+                local.get $t3
+                local.get $provider0.vtable
+                i32.const 4
+                i32.mul
+                call $free_room
+              end
             end
             i32.const 0
             local.set $xs.buffer.capacity
@@ -276,9 +283,16 @@
             i32.load $heap
             local.get $t1
             i32.load $heap offset=4
-            local.get $t1
-            i32.load $heap offset=8
-            call $rt:release_spilled
+            local.set $provider0.vtable
+            local.set $t3
+            local.get $provider0.vtable
+            if
+              local.get $t3
+              local.get $provider0.vtable
+              i32.const 4
+              i32.mul
+              call $free_room
+            end
             local.get $t1
             i32.const 0
             i32.store $heap
@@ -458,7 +472,7 @@
     local.get $t0
     call $rt:cancel_leave
   )
-  (func $waits.drop (param $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
+  (func $waits.drop (param $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 9 |     sleep!(ms(1))
     local.get $t0
     i32.load $heap offset=12
@@ -473,15 +487,16 @@
       i32.load $heap offset=28
       local.set $t2
       local.get $t0
-      i32.load $heap offset=32
-      local.set $t3
-      local.get $t0
       i32.load $heap offset=44
       if
-        local.get $t1
         local.get $t2
-        local.get $t3
-        call $rt:release_spilled
+        if
+          local.get $t1
+          local.get $t2
+          i32.const 4
+          i32.mul
+          call $free_room
+        end
       end
     end
     local.get $t0

@@ -7,7 +7,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (func $observe (param $k i64) (param $provider0 i32) (param $provider0.vtable i32) (local $value'1 i64) (local $width i32) (local $value'2 i64) (local $t0 i32) (local $t1 i32) (local $destination i32)
+  (func $observe (param $k i64) (param $provider0 i32) (param $provider0.vtable i32) (local $value'1 i64) (local $width i32) (local $value'2 i64) (local $t0 i32) (local $destination i32)
     ;; 10 |     println("${k}")
     local.get $k
     local.tee $value'1
@@ -33,15 +33,13 @@
     local.tee $width
     local.tee $t0
     i32.const 16
-    local.set $t1
+    local.set $destination
     if
       local.get $t0
       i32.const 0
       call $rt:new
-      local.set $t1
+      local.set $destination
     end
-    local.get $t1
-    local.set $destination
     local.get $k
     i64.const 0
     i64.lt_s
@@ -93,16 +91,16 @@
       i32.const 45
       i32.store8 $heap
     end
-    local.get $t1
+    local.get $destination
     local.get $t0
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
-    local.get $t1
+    local.get $destination
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t1
+      local.get $destination
       call $rt:release_known
     end
   )

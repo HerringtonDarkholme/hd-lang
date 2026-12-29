@@ -63,6 +63,11 @@ pub fn reads_only(key: string) -> bool:
 pub fn measures(key: string) -> bool:
     key == "ptr_size_of" || key == "ptr_align_of" || key == "ptr_needs_drop"
 
+## Whether the code of intrinsic `key` is another where the engine has wide
+## arithmetic (`pkg.emit.kernel`), which the key of a unit that calls it holds.
+pub fn widens(key: string) -> bool:
+    key == "int_widening_mul"
+
 ## What intrinsic `key` does to raw memory. A write reaches only the block
 ## that the argument it names addresses.
 pub fn memory_of(key: string) -> CallMemory:

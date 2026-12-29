@@ -6,7 +6,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $hours (param $count i64) (result i64) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
+  (func $hours (param $count i64) (result i64) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 14 |     h(count).as_milliseconds()
     local.get $count
     i64.const 0
@@ -28,16 +28,15 @@
         local.set $t2
       end
       local.get $t2
-      local.tee $t3
       i64.const 2322296575628370720
       i64.store $heap offset=17 align=1
-      local.get $t3
+      local.get $t2
       i64.const 7311146993653867886
       i64.store $heap offset=9 align=1
-      local.get $t3
+      local.get $t2
       i64.const 8532478930725465632
       i64.store $heap offset=8 align=1
-      local.get $t3
+      local.get $t2
       i64.const 6998708670128660584
       i64.store $heap align=1
       local.get $t2

@@ -1565,7 +1565,7 @@
 (module
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
+  (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
@@ -1577,7 +1577,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $bytes.buffer.capacity i32) (local $decoded.len i32) (local $decoded.buffer.ptr i32) (local $remaining'1 i64) (local $t0 i32) (local $remaining'2 i64) (local $t1 i32) (local $t2 i32) (local $at'1 i32) (local $at'2 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $bytes.buffer.capacity i32) (local $decoded.len i32) (local $decoded.buffer.ptr i32) (local $remaining'1 i64) (local $t0 i32) (local $remaining'2 i64) (local $t1 i32) (local $at'1 i32) (local $at'2 i32)
     ;; 36 |     decoded := decode(&escaped)
     i32.const 562 ;; &"ab%01"
     i32.const 5
@@ -1601,12 +1601,12 @@
     i32.load8_u $heap offset=2
     i64.extend_i32_u
     local.tee $remaining'2
-    local.get $decoded.buffer.ptr
-    ;; 36 |     decoded := decode(&escaped)
     local.get $bytes.buffer.capacity
-    ;; 37 |     println("${decoded.len()} ${decoded[2]}")
-    local.get $decoded.len
-    call $rt:release_spilled
+    if
+      local.get $decoded.buffer.ptr
+      local.get $bytes.buffer.capacity
+      call $free_room
+    end
     call $unsigned_width
     local.set $decoded.len
     local.get $t0
@@ -1625,7 +1625,6 @@
       local.set $t1
     end
     local.get $t1
-    local.tee $t2
     local.get $t0
     i32.add
     local.set $at'1
@@ -1653,12 +1652,12 @@
         br 0
       end
     end
-    local.get $t2
+    local.get $t1
     local.get $t0
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t2
+    local.get $t1
     local.get $bytes.buffer.capacity
     i32.add
     local.get $decoded.len
@@ -1717,10 +1716,12 @@
     i32.load8_u $heap offset=1
     i64.extend_i32_u
     local.tee $remaining'1
-    local.get $decoded.buffer.ptr
     local.get $bytes.buffer.capacity
-    local.get $decoded.len
-    call $rt:release_spilled
+    if
+      local.get $decoded.buffer.ptr
+      local.get $bytes.buffer.capacity
+      call $free_room
+    end
     call $unsigned_width
     local.tee $decoded.len
     local.tee $bytes.buffer.capacity
@@ -1804,10 +1805,12 @@
     local.get $at'2
     i32.add
     i32.load8_u $heap
-    local.get $decoded.buffer.ptr
     local.get $bytes.buffer.capacity
-    local.get $decoded.len
-    call $rt:release_spilled
+    if
+      local.get $decoded.buffer.ptr
+      local.get $bytes.buffer.capacity
+      call $free_room
+    end
     i64.extend_i32_u
     local.tee $remaining'1
     call $unsigned_width
@@ -1903,10 +1906,12 @@
     i32.add
     i32.load8_u $heap
     ;; 26 |     bytes := text.to_utf8()
-    local.get $bytes.buffer.ptr
     local.get $bytes.buffer.capacity
-    local.get $text
-    call $rt:release_spilled
+    if
+      local.get $bytes.buffer.ptr
+      local.get $bytes.buffer.capacity
+      call $free_room
+    end
   )
   (func $decode'1 (param $text.0 i32) (param $text.1 i32) (result i32 i32 i32) (local $bytes.buffer.ptr i32) (local $capacity i32) (local $alignment i32) (local $out.len i32) (local $at i32) (local $byte i32) (local $t0 i32) (local $out i32)
     ;; 12 |     bytes := text.to_utf8()
@@ -2111,10 +2116,12 @@
         br 0
       end
     end
-    local.get $bytes.buffer.ptr
     local.get $text.1
-    local.get $text.0
-    call $rt:release_spilled
+    if
+      local.get $bytes.buffer.ptr
+      local.get $text.1
+      call $free_room
+    end
     ;; 23 |     out
     local.get $alignment
     local.get $capacity
@@ -2330,10 +2337,12 @@
         br 0
       end
     end
-    local.get $bytes.buffer.ptr
     local.get $bytes.buffer.capacity
-    local.get $text
-    call $rt:release_spilled
+    if
+      local.get $bytes.buffer.ptr
+      local.get $bytes.buffer.capacity
+      call $free_room
+    end
     ;; 23 |     out
     local.get $alignment
     local.get $capacity

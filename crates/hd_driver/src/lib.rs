@@ -35,7 +35,7 @@ use hd_base::{
     DefId, FileId, Hash128, ModuleId, NotImplemented, PathId, Span, StageResult, UnitId,
 };
 use hd_cache::{CacheStore, EntryKind, toolchain_key};
-use hd_project::{MemorySources, ModuleTable, PackageIn, Scope, SourceSet};
+use hd_project::{MemorySources, ModuleTable, Overlay, PackageIn, Scope, SourceSet};
 #[cfg(feature = "fixtures")]
 pub use layouts::{FieldLayout, Niche, Place, TypeLayout};
 use modules::NOWHERE;
@@ -120,32 +120,25 @@ pub const ENTRY_PATH: &str = "rt/entry/mod.hd";
 /// key of an entry row. It is compiler-supplied, like `std.core`.
 pub const RT_SOURCE: &str = include_str!("rt_entry.hd");
 
-/// A source set with the virtual [`ENTRY_PATH`] added when it is missing: a
-/// run whose root package is std itself.
-fn with_entry(sources: &dyn SourceSet) -> MemorySources {
-    let mut s = MemorySources::default();
-    for e in sources.list() {
-        if let Some(b) = sources.read(&e.path) {
-            s.insert(&e.path, &String::from_utf8_lossy(&b));
-        }
-    }
-    if sources.read(ENTRY_PATH).is_none() {
-        s.insert(ENTRY_PATH, RT_SOURCE);
-    }
-    s
+/// `sources` with the virtual [`ENTRY_PATH`] added when it is missing: a
+/// run whose root package is std itself. The set keeps its name and the facts
+/// that it holds of its files, so the run parses only the files that changed.
+///
+/// cost: one lookup, and one stamp of [`RT_SOURCE`] when it is missing.
+fn with_entry(sources: &dyn SourceSet) -> Overlay<'_> {
+    let missing = sources.read(ENTRY_PATH).is_none();
+    Overlay::new(sources, missing.then_some((ENTRY_PATH, RT_SOURCE)))
 }
 
-/// The hash of a source set's paths and texts (the std part of the
-/// toolchain key, `crates/hd_cache/DESIGN.md` §5.3).
+/// The hash of a source set's paths and stamps, which are its texts' hashes
+/// (the std part of the toolchain key, `crates/hd_cache/DESIGN.md` §5.3).
+/// cost: one listing. It reads no text.
 fn sources_hash(sources: &dyn SourceSet, leaf: Option<&str>) -> Hash128 {
     let mut h = hd_base::StableHasher::new("std-sources");
     for e in sources.list() {
-        if leaf == Some(e.path.as_str()) {
-            continue;
-        }
-        h.str(&e.path);
-        if let Some(b) = sources.read(&e.path) {
-            h.bytes(&b);
+        if leaf != Some(e.path.as_str()) {
+            h.str(&e.path);
+            h.hash(e.stamp);
         }
     }
     h.finish()
@@ -753,6 +746,9 @@ struct ProgramItems {
 
 struct Section {
     at: CacheSection,
+    /// The path node of a module that it declares: of its one, or of the first of
+    /// its unit's.
+    module: PathId,
     /// The documentation of an interface.
     docs: Option<CacheSection>,
     /// The checked module whose `check` entry it is in, and the entry's bodies,
@@ -766,9 +762,10 @@ struct Section {
 type Waits = Option<(usize, CacheSection)>;
 
 impl Section {
-    fn new(at: CacheSection, docs: Option<CacheSection>, waits: Waits) -> Self {
+    fn new(at: CacheSection, module: PathId, docs: Option<CacheSection>, waits: Waits) -> Self {
         Self {
             at,
+            module,
             docs,
             waits,
             items: OnceLock::new(),
@@ -876,36 +873,35 @@ impl ProgramItems {
         (self.section(number)).is_some_and(|section| section.last() == Some(&1))
     }
 
-    /// The sections that no entry waits in, each with its number and the declarations that it
-    /// gives the program: an interface gives none of a module whose own is
-    /// among them.
-    fn listed(&self) -> impl Iterator<Item = (u32, &Section, impl Iterator<Item = &Row>)> {
-        (0..)
-            .zip(&self.sections)
-            .filter(|(_, s)| s.waits.is_none())
-            .map(move |(n, section)| {
-                let rows = self.read(section).0.rows().iter().filter(move |row| {
-                    let own = self.module_section(row.def);
-                    own == Some(n)
-                        || own.is_none_or(|own| self.sections[own as usize].waits.is_some())
-                });
-                (n, section, rows)
-            })
+    /// The sections that no entry waits in, each with its number.
+    fn listed(&self) -> impl Iterator<Item = (u32, &Section)> {
+        (0..).zip(&self.sections).filter(|(_, s)| s.waits.is_none())
+    }
+
+    /// The declarations that section `n` gives the program: an interface gives
+    /// none of a module whose own section is among those listed.
+    fn given<'s>(&'s self, n: u32, section: &'s Section) -> impl Iterator<Item = &'s Row> {
+        self.read(section).0.rows().iter().filter(move |row| {
+            let own = self.module_section(row.def);
+            own == Some(n) || own.is_none_or(|own| self.sections[own as usize].waits.is_some())
+        })
     }
 
     /// The declarations this program holds, each once.
     fn rows(&self) -> impl Iterator<Item = &Row> {
-        self.listed().flat_map(|(.., rows)| rows)
+        self.listed()
+            .flat_map(|(n, section)| self.given(n, section))
     }
 
     /// The sections of a declaration that this program holds and `ours` takes,
     /// each with whether it is a checked module's. Each is a unit's or a
-    /// module's, so its declarations are taken or left together.
+    /// module's, so its declarations are taken or left together, by its module:
+    /// a section that is left is not read, such as each of std.
     fn declaring(&self, ours: impl Fn(DefId) -> bool) -> Vec<(bool, &[u8])> {
         (self.listed())
-            .filter_map(|(_, section, mut rows)| {
-                (rows.any(|row| ours(row.def))).then_some((section.docs.is_none(), &*section.at))
-            })
+            .filter(|(_, section)| ours(DefId::from_raw(section.module.raw())))
+            .filter(|&(n, section)| self.given(n, section).next().is_some())
+            .map(|(_, section)| (section.docs.is_none(), &*section.at))
             .collect()
     }
 
@@ -2549,8 +2545,9 @@ impl Run<'_> {
             };
             let waits = (self.reads_on_first_use(m)).then(|| (m, given.clone()));
             let first_use = waits.is_some();
-            let node = std::iter::once(self.module_node(m));
-            let number = items.add(Section::new(at.clone(), None, waits), node);
+            let node = self.module_node(m);
+            let section = Section::new(at.clone(), node, None, waits);
+            let number = items.add(section, std::iter::once(node));
             items.checked.insert(m, number);
             if first_use {
                 continue;
@@ -2578,7 +2575,10 @@ impl Run<'_> {
                     return None;
                 };
                 let nodes = unit.modules.iter().map(|m| self.module_node(m.idx()));
-                let section = Section::new(at.clone(), Some(docs.clone()), None);
+                let Some(module) = nodes.clone().next() else {
+                    continue;
+                };
+                let section = Section::new(at.clone(), module, Some(docs.clone()), None);
                 let number = items.add(section, nodes);
                 items.interfaces.insert(u, number);
             }

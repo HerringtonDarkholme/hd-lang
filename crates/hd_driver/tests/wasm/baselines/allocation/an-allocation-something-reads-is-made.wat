@@ -4,7 +4,7 @@
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[i64]" (func $"impl[T] List[T].push[i64]" (param i32 i64)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
+  (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -20,8 +20,6 @@
   (func $holds'1 (param $f i32) (result i32)
     ;; 11 |     f()
     local.get $f
-    i32.const 0
-    drop
     i64.load $heap offset=8
     i64.const 0
     i64.gt_s
@@ -107,10 +105,14 @@
     i64.load $heap offset=8
     i64.add
     ;; 20 |     xs := [x, x + 1]
-    local.get $xs.buffer.ptr
     local.get $xs.buffer.capacity
-    local.get $block
-    call $rt:release_spilled
+    if
+      local.get $xs.buffer.ptr
+      local.get $xs.buffer.capacity
+      i32.const 8
+      i32.mul
+      call $free_room
+    end
     local.get $t0
     i32.const 24
     i32.add

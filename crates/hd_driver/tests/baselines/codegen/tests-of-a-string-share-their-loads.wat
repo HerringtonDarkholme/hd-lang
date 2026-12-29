@@ -16,7 +16,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 6 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t0 i32) (local $key.0 i32) (local $value'1 i64) (local $value'2 i64) (local $width'1 i32) (local $value'3 i64) (local $width'2 i32) (local $value'4 i64) (local $width'3 i32) (local $value'5 i64) (local $value'6 i64) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $destination i32) (local $at i32) (local $t9 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t0 i32) (local $key.0 i32) (local $value'1 i64) (local $value'2 i64) (local $width'1 i32) (local $value'3 i64) (local $width'2 i32) (local $value'4 i64) (local $width'3 i32) (local $value'5 i64) (local $value'6 i64) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $destination i32) (local $at i32)
     ;; 87 |     for key in ["key00", "key03", "key15", "other", "x", ""]:
     global.get $stack
     global.get $stack_limit
@@ -258,7 +258,6 @@
               local.set $t7
             end
             local.get $t7
-            local.tee $t8
             local.set $destination
             local.get $value'1
             i64.const 0
@@ -311,12 +310,12 @@
               i32.const 45
               i32.store8 $heap
             end
-            local.get $t8
+            local.get $t7
             local.get $width'1
             i32.add
             i32.const 32
             i32.store8 $heap
-            local.get $t8
+            local.get $t7
             local.get $t1
             i32.add
             local.set $width'1
@@ -371,12 +370,12 @@
               i32.const 45
               i32.store8 $heap
             end
-            local.get $t8
+            local.get $t7
             local.get $t2
             i32.add
             i32.const 32
             i32.store8 $heap
-            local.get $t8
+            local.get $t7
             local.get $t3
             i32.add
             local.set $width'1
@@ -431,12 +430,12 @@
               i32.const 45
               i32.store8 $heap
             end
-            local.get $t8
+            local.get $t7
             local.get $t4
             i32.add
             i32.const 32
             i32.store8 $heap
-            local.get $t8
+            local.get $t7
             local.get $t5
             i32.add
             local.set $width'1
@@ -520,9 +519,10 @@
     local.get $t0
     i32.const 32
     i32.add
-    local.tee $t9
     call $"impl[T] Drop for ListIntoIter[T].drop[string]"
-    local.get $t9
+    local.get $t0
+    i32.const 32
+    i32.add
     call $"impl[T] Drop for Buffer[T].drop[string]"
     local.get $t0
     i32.const 48

@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "borders[u8]" (func $"borders[u8]" (param i32 i32 i32) (result i32 i32 i32)))
-  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
+  (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $find (param $hay i32) (param $needle.items i32) (param $needle.start i32) (param $needle.end i32) (result i32 i32)
     ;; 12 |     hay.index_of_span(needle)
@@ -12,7 +12,7 @@
     local.get $needle.end
     return_call $"impl[T < Eq, 'a] Span[T, 'a].index_of_span[u8]"
   )
-  (func $"impl[T < Eq, 'a] Span[T, 'a].index_of_span[u8]" (param $t0 i32) (param $t6 i32) (param $t4 i32) (param $t3 i32) (result i32 i32) (local $t19 i32) (local $t18 i32) (local $t1 i32) (local $t2 i32) (local $t5 i32) (local $t7 i32) (local $t8 i32) (local $t17 i32) (local $t15 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t16 i32) (local $t12 i32) (local $t13 v128) (local $t14 i32)
+  (func $"impl[T < Eq, 'a] Span[T, 'a].index_of_span[u8]" (param $t0 i32) (param $t6 i32) (param $t4 i32) (param $t3 i32) (result i32 i32) (local $t18 i32) (local $t17 i32) (local $t1 i32) (local $t2 i32) (local $t5 i32) (local $t7 i32) (local $t8 i32) (local $t16 i32) (local $t15 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32) (local $t12 i32) (local $t13 v128) (local $t14 i32)
     block
     ;; (no span)
       local.get $t0
@@ -469,19 +469,23 @@
                 call $"borders[u8]"
                 local.set $t12
                 local.set $t14
-                local.set $t16
+                local.set $t15
                 local.get $t9
                 if
-                  local.get $t8
-                  local.get $t17
-                  local.get $t15
-                  call $rt:release_spilled
+                  local.get $t16
+                  if
+                    local.get $t8
+                    local.get $t16
+                    i32.const 4
+                    i32.mul
+                    call $free_room
+                  end
                 end
-                local.get $t16
+                local.get $t15
                 local.get $t14
                 local.get $t12
                 local.set $t15
-                local.set $t17
+                local.set $t16
                 local.set $t8
                 i32.const 1
                 local.set $t9
@@ -517,8 +521,8 @@
           i32.sub
           local.get $t1
           i32.sub
+          local.set $t17
           local.set $t18
-          local.set $t19
           br 2
         end
         br 0
@@ -526,12 +530,16 @@
     end
     local.get $t9
     if
-      local.get $t8
-      local.get $t17
-      local.get $t15
-      call $rt:release_spilled
+      local.get $t16
+      if
+        local.get $t8
+        local.get $t16
+        i32.const 4
+        i32.mul
+        call $free_room
+      end
     end
-    local.get $t19
     local.get $t18
+    local.get $t17
   )
 )

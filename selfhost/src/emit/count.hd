@@ -11,7 +11,7 @@
 ## on an explicit stack, from its own parts' facts, so a chain of types
 ## held by value costs its length and no native depth.
 use pkg.emit.code.{Code, I32}
-use pkg.emit.layout.{Cx, Disc, Flat, Leaf}
+use pkg.emit.layout.{Cx, DROP, Disc, Flat, Leaf}
 use pkg.emit.op.{
     END,
     I32_AND,
@@ -26,6 +26,7 @@ use pkg.emit.op.{
 use pkg.emit.sym.{Counted, Helper, ShimSyms, Skip, Sym, with_parts}
 use pkg.emit.unit.{Of, ShimRequest}
 use pkg.hash.xxh3.{Hash128, xxh3_128}
+use pkg.layout.facts.newtype_layers
 use pkg.mono.keys.{Canons, canons}
 use pkg.types.intern.Paths
 use pkg.types.wire.{Writer, writer}
@@ -293,7 +294,9 @@ impl Counts:
                 return .None
         .Some(out)
 
-    ## The test at a count of a `t` value.
+    ## The test at a count of a `t` value. Only a type that itself (or a
+    ## newtype layer around it) implements `Drop` must run on every variant;
+    ## an enum holding a `Drop` payload in some variants skips the rest.
     fn skip(
         &self,
         cx: &mut Cx,
@@ -303,7 +306,7 @@ impl Counts:
         firsts: &List[(u32, u32)],
         flat: &((*Flat)?),
     ) -> List[Test]:
-        if cx.holds_drop(t):
+        if runs_hooks(portion) && own_drop(cx, t):
             return []
         let .Some(f) = flat else:
             let mut only: usize? = .None
@@ -709,9 +712,21 @@ fn at_home(s: &ShimSyms, lies: &Lies, retain: bool) -> (u32, u32)?:
         .Mem(at, base, leaves) => (at, base, leaves)
     if !(if retain: s.retain_at else: s.release_at):
         return .None
+    if leaves.is_empty():
+        return .Some((at, base))
     first := leaves.first_ref()?
     own := s.in_place.as_ref()?._1.first_ref()?
     .Some((at, base + first.offset - own.offset))
+
+## Whether `t` itself, or any newtype layer around it, declares a `Drop` hook.
+fn own_drop(cx: &mut Cx, t: u32) -> bool:
+    let mut layers = newtype_layers(cx, t)
+    layers.push(cx.strip(t))
+    for u in &layers:
+        match cx.pool.get(*u):
+            .Adt(.Declared(_), _) if cx.flag(*u, DROP) => return true
+            _ => pass
+    false
 
 fn push_address(code: &mut Code, at: u32, off: u32) -> void:
     code.get(at)

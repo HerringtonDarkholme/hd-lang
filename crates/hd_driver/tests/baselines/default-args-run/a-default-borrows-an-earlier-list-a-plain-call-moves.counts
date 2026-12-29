@@ -57,6 +57,7 @@ fn total(rows: List[string], extra: usize = rows.len(), tag: string? = .None) ->
     let mut sum = extra
 > app/main/total
 >   release List[string] (last use)
+>   release string (last use)
     for row in &rows:
         sum += row.len()
     sum

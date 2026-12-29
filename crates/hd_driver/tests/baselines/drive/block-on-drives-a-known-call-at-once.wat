@@ -143,7 +143,7 @@
     i32.store $heap offset=28
     local.get $t0
   )
-  (func $direct (param $key.0 i32) (param $key.1 i32) (result i32) (local $t0 i32) (local $t1 i32)
+  (func $direct (param $key.0 i32) (param $key.1 i32) (result i32) (local $t0 i32)
     ;; 14 |     match block_on(fetch(key)):
     global.get $forbid
     if
@@ -163,31 +163,23 @@
       end
     end
     local.get $t0
-    local.get $key.1
-    local.get $key.0
-    drop
-    local.set $t1
     i32.eqz
     if
-      local.get $t1
+      local.get $key.1
       call $rt:release_ref
     end
     local.get $key.0
   )
-  (func $deferred (param $key.0 i32) (param $key.1 i32) (param $log i32) (result i32) (local $t3 i32) (local $t4 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $deferred (param $key.0 i32) (param $key.1 i32) (param $log i32) (result i32) (local $t1 i32) (local $t0 i32)
     ;; 25 |     let pending: Suspend[string] = fetch(key)
-    local.get $key.0
-    local.get $key.1
-    local.set $t0
-    local.set $t1
     call $rt:frame
-    local.tee $t2
-    local.get $t1
+    local.tee $t0
+    local.get $key.0
     i32.store $heap offset=24
-    local.get $t2
     local.get $t0
+    local.get $key.1
     i32.store $heap offset=28
-    local.get $t2
+    local.get $t0
     local.set $key.0
     ;; 26 |     log.push("constructed")
     local.get $log
@@ -219,10 +211,10 @@
     i32.const 8
     i32.mul
     i32.add
-    local.tee $t3
+    local.tee $t0
     i32.const 565 ;; &"constructed"
     i32.store $heap
-    local.get $t3
+    local.get $t0
     i32.const 11
     i32.store $heap offset=4
     local.get $log
@@ -250,17 +242,17 @@
           i32.const 0
           global.set $rewake
           i32.const 1
-          local.set $t4
+          local.set $t1
           br 1
         end
         call $hd:rt/block
         call $rt:wake_mark
         i32.const 1
-        local.set $t4
+        local.set $t1
         br 0
       end
     end
-    local.get $t4
+    local.get $t1
     global.get $rewake
     i32.or
     global.set $rewake
@@ -284,18 +276,14 @@
     end
     ;; 25 |     let pending: Suspend[string] = fetch(key)
     i32.const 0
-    local.get $log
-    local.get $key.1
-    drop
-    local.set $t0
     i32.eqz
     if
-      local.get $t0
+      local.get $log
       call $rt:release_ref
     end
     local.get $key.1
   )
-  (func $stored (param $key.0 i32) (param $key.1 i32) (result i32) (local $t0 i32) (local $t1 i32)
+  (func $stored (param $key.0 i32) (param $key.1 i32) (result i32) (local $t0 i32)
     ;; 20 |     match block_on(pending):
     global.get $forbid
     if
@@ -318,13 +306,9 @@
     end
     ;; 19 |     let pending: Suspend[string] = fetch(key)
     local.get $t0
-    local.get $key.1
-    local.get $key.0
-    drop
-    local.set $t1
     i32.eqz
     if
-      local.get $t1
+      local.get $key.1
       call $rt:release_ref
     end
     local.get $key.0

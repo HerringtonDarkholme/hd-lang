@@ -2372,7 +2372,7 @@
     i32.store $heap offset=184
     local.get $t0
   )
-  (func $"impl Process for ScriptedProcess.run" (param $t9 i32) (param $t2 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t0 i32) (local $t1 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i64) (local $t8 i32) (local $t23 i32) (local $t22 i32) (local $t21 i32) (local $t10 i64) (local $t12 i64) (local $t11 i64) (local $t13 i64) (local $t14 i64) (local $t15 i64) (local $t17 i32) (local $t18 i32) (local $t19 i32) (local $t20 i32) (local $t32 i32) (local $t28 i32) (local $t27 i32) (local $t26 i32) (local $t25 i32) (local $t24 i32) (local $t34 i32) (local $t33 i32) (local $t30 i64) (local $t29 i64) (local $t35 i32) (local $t37 i32) (local $t36 i32) (local $t38 i32) (local $t40 i64) (local $t39 i64) (local $t42 i32) (local $t43 i32) (local $t16 i32) (local $t31 i32) (local $t41 i32)
+  (func $"impl Process for ScriptedProcess.run" (param $t9 i32) (param $t2 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t0 i32) (local $t1 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i64) (local $t8 i32) (local $t23 i32) (local $t22 i32) (local $t21 i32) (local $t10 i64) (local $t12 i64) (local $t11 i64) (local $t13 i64) (local $t14 i64) (local $t15 i64) (local $t17 i32) (local $t18 i32) (local $t19 i32) (local $t20 i32) (local $t32 i32) (local $t28 i32) (local $t27 i32) (local $t26 i32) (local $t25 i32) (local $t24 i32) (local $t34 i32) (local $t33 i32) (local $t30 i64) (local $t29 i64) (local $t35 i32) (local $t37 i32) (local $t36 i32) (local $t38 i32) (local $t40 i64) (local $t39 i64) (local $t16 i32) (local $t31 i32) (local $t41 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -4586,26 +4586,10 @@
             local.get $t23
             br_if 0
             local.get $t9
-            local.get $t32
+            call $retain
             local.get $t28
-            local.get $t27
-            local.get $t24
-            local.get $t21
-            local.get $t22
+            call $retain
             local.get $t26
-            local.get $t25
-            drop
-            local.set $t42
-            drop
-            drop
-            drop
-            drop
-            local.set $t43
-            drop
-            call $retain
-            local.get $t43
-            call $retain
-            local.get $t42
             call $retain
             local.get $t4
             i32.load $heap
@@ -7957,7 +7941,7 @@
     i32.store $heap offset=184
     local.get $t0
   )
-  (func $"impl Process for ScriptedProcess.run" (param $t9 i32) (param $t2 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t0 i32) (local $t1 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i64) (local $t8 i32) (local $t23 i32) (local $t22 i32) (local $t21 i32) (local $t10 i64) (local $t11 i64) (local $t12 i64) (local $t13 i32) (local $t14 i64) (local $t15 i64) (local $t16 i64) (local $t18 i32) (local $t19 i32) (local $t20 i32) (local $t31 i32) (local $t30 i32) (local $t29 i32) (local $t26 i32) (local $t25 i32) (local $t24 i32) (local $t33 i32) (local $t32 i32) (local $t27 i64) (local $t34 i32) (local $t36 i32) (local $t35 i32) (local $t37 i32) (local $t38 i64) (local $t40 i32) (local $t41 i32) (local $t17 i32) (local $t28 i32) (local $t39 i32)
+  (func $"impl Process for ScriptedProcess.run" (param $t9 i32) (param $t2 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t0 i32) (local $t1 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i64) (local $t8 i32) (local $t23 i32) (local $t22 i32) (local $t21 i32) (local $t10 i64) (local $t11 i64) (local $t12 i64) (local $t13 i32) (local $t14 i64) (local $t15 i64) (local $t16 i64) (local $t18 i32) (local $t19 i32) (local $t20 i32) (local $t31 i32) (local $t30 i32) (local $t29 i32) (local $t26 i32) (local $t25 i32) (local $t24 i32) (local $t33 i32) (local $t32 i32) (local $t27 i64) (local $t34 i32) (local $t36 i32) (local $t35 i32) (local $t37 i32) (local $t38 i64) (local $t17 i32) (local $t28 i32) (local $t39 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -10965,26 +10949,10 @@
             local.get $t1
             br_if 0
             local.get $t9
-            local.get $t31
+            call $retain
             local.get $t30
-            local.get $t29
-            local.get $t24
-            local.get $t21
-            local.get $t22
+            call $retain
             local.get $t26
-            local.get $t25
-            drop
-            local.set $t40
-            drop
-            drop
-            drop
-            drop
-            local.set $t41
-            drop
-            call $retain
-            local.get $t41
-            call $retain
-            local.get $t40
             call $retain
             local.get $t4
             i32.load $heap
