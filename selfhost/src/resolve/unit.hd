@@ -475,7 +475,7 @@ fn module_decorators(u: *mut Unit, m: &mut Mods) -> List[ModuleMark]:
 
 tests:
     use pkg.resolve.iface.{encode_dependency, unit_iface, write_iface}
-    use pkg.resolve.item.{Generic, encode_items}
+    use pkg.resolve.item.{Generic, encode_items, read_docs}
     use pkg.resolve.names.Names
     use pkg.resolve.scope.item
     use pkg.resolve.texts.unit_of
@@ -827,6 +827,29 @@ pub fn main() -> void:
         bytes := interface_bytes(signatures())
         for end in 0..bytes.len():
             assert(decode_iface(new_store().names, bytes.slice(0, end)).is_none(), reason="$end")
+
+    it("an interface has the documentation of the items that have some, by their paths"):
+        store := new_store()
+        source := """## A box.
+pub struct Crate:
+    ## How wide.
+    pub wide: i32
+    pub deep: i32
+pub struct Plain:
+    pub a: i32
+"""
+        let mut unit = unit_of("app", "app", &[("app", source)])
+        built := build_unit(&mut unit, store)
+        r := built.unit.r
+        docs := write_iface(&unit, &built, &mut r.world, store).docs
+        found := read_docs(docs.clone()).unwrap()
+        let mut names = store.names
+        crate := names.item("app", "Crate")
+        of := &found[&names.paths.hash(crate)]
+        assert_equal(of, &[([], "A box."), (["wide"], "How wide.")])
+        assert_equal(found.len(), 1)
+        for end in 0..docs.len():
+            assert(read_docs(docs.slice(0, end)).is_none(), reason="the first $end bytes")
 
     it("an interface this run built and the same one read from bytes have the same tables"):
         store := new_store()

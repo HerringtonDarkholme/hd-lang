@@ -28,7 +28,7 @@ use pkg.program.intrinsics.memory_of
 use pkg.program.made.{Made, made}
 use pkg.program.reads.{Reads, reads}
 use pkg.program.written.{Family, factory_result, family, generator_names}
-use pkg.resolve.item.{Decoded, Item, decode_into, get_item}
+use pkg.resolve.item.{Decoded, Docs, Item, decode_into, get_item, read_docs}
 use pkg.resolve.names.Names as Generated
 use pkg.program.facts.{
     CallFacts,
@@ -150,6 +150,8 @@ pub struct Build:
     # The stored declarations of each module or unit that one was read of, by
     # the driver's number.
     sections: *mut Map[u32, *mut Decoded]
+    # The documentation in each, by its item's path hash, once one is written.
+    docs: *mut Map[u32, Map[Hash128, Docs]]
     calls: *mut Map[((u32, u32, u32), (u32, u32, u32, u32)), Worked[CallFacts]]
     bodies: *mut Map[u32, Kept[(*Hashed)?]]
     loans: *mut Map[u32, Kept[u32]]
@@ -220,6 +222,7 @@ pub fn new_build(asker: *mut dyn Asker, given: &Settings, proves: bool) -> Build
         items: box({}),
         raws: box({}),
         sections: box({}),
+        docs: box({}),
         calls: box({}),
         bodies: box({}),
         loans: box({}),
@@ -736,35 +739,38 @@ impl Build:
 
     ## The whole declaration `def`, for a body written from it; `.None` for an
     ## item with none, and for `NONE`, the owner of a tuple's members. Its
-    ## documentation is a question of its own, which only this asks: tables,
-    ## then a count of texts, each after its member's path.
+    ## documentation is a section of its own, which only this asks for.
     pub fn record(&self, def: u32) -> (*Item)?:
         if def == NONE:
             return .None
         match self.kept(self.records, &def):
             .Some(known) => return known
             .None => pass
-        plain := self.raw(def).item?
-        let mut tables = table_writer()
-        row := tables.def(&*self.paths, def)
-        let (mut r, note) = self.ask("docs", &tables, &[row])
-        let mut docs: List[(List[string], string)] = []
-        for _ in 0..r.count():
-            path := [for _ in 0..r.count() => r.str()]
-            docs.push((path, r.str()))
-        let mut item = plain
-        if !docs.is_empty():
-            let mut documented = plain.clone()
+        raw := self.raw(def)
+        let mut item = raw.item?
+        for docs in self.docs_of(def, raw.section):
+            let mut documented = item.clone()
             documented.docs = docs
             item = box(documented)
-        self.keep(
-            self.records,
-            def,
-            .Some(item),
-            &r,
-            note,
-            "a declaration the driver does not know",
-        )
+        let mut records = self.records
+        # Documentation is no part of what a job depends on.
+        records[def] = Kept { value: .Some(item), note: NONE }
+        .Some(item)
+
+    # The documentation of `def`, which section `number` declares.
+    # cost: the documentation of a section once, then a lookup.
+    fn docs_of(&self, def: u32, number: u32) -> Docs?:
+        let mut docs = self.docs
+        if !docs.contains_key(&number):
+            let (mut r, _) = self.ask("docs", &table_writer(), &[number])
+            match read_docs(r.blob()):
+                .Some(read) => docs[number] = read
+                .None =>
+                    self.decline("documentation that does not read")
+                    return .None
+        match docs[&number].get(&self.paths.hash(def)):
+            .Some(found) => .Some(found.clone())
+            .None => .None
 
     ## The names that a body's generator reads.
     pub fn generator(&self) -> *mut Generated:

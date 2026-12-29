@@ -1,5 +1,5 @@
 //! The index of a section of declarations that hd wrote, as the driver reads
-//! it: its rows, its documentation, and damaged bytes.
+//! it: its rows, and damaged bytes.
 
 use std::sync::Arc;
 
@@ -55,41 +55,6 @@ fn a_row_says_what_the_driver_asks_of_a_declaration() {
     let written: Vec<_> = items.rows().iter().filter(|r| r.is_written()).collect();
     assert!(written.iter().any(|row| row.of == area.def));
     assert!(items.deprecated().is_empty(), "an experimental module");
-}
-
-/// The section of the documentation of `count` declarations.
-fn docs_of(count: usize, text: &str) -> Vec<u8> {
-    let mut w = hd_base::wire::Writer::default();
-    w.u32(u32::try_from(count).expect("few"));
-    for _ in 0..count {
-        w.u32(2);
-        w.u32(0);
-        w.str(text);
-        w.u32(1);
-        w.str("member");
-        w.str("member docs");
-    }
-    w.bytes
-}
-
-#[test]
-fn docs_attach_by_place_and_damaged_ones_change_nothing() {
-    let run = Run::new();
-    let mut items = run.read(stored()).expect("the index reads");
-    assert_eq!(items.docs(0), [0; 4]);
-    let count = items.rows().len();
-    let docs = docs_of(count, "docs");
-    items.attach_docs(&docs).expect("the docs read");
-    let each = (docs.len() - 4) / count;
-    assert_eq!(items.docs(count - 1), &docs[docs.len() - each..]);
-    assert!(items.attach_docs(&docs_of(1, "docs")).is_none());
-    for end in 0..docs.len() {
-        assert!(items.attach_docs(&docs[..end]).is_none(), "prefix {end}");
-    }
-    let trailing = [&docs[..], &[0]].concat();
-    assert!(items.attach_docs(&trailing).is_none());
-    assert_eq!(items.docs(0), &docs[4..4 + each]);
-    assert_eq!(items.docs(count), [0; 4]);
 }
 
 #[test]

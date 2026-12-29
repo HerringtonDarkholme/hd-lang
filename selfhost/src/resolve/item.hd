@@ -738,6 +738,41 @@ pub fn encode_items(
     out.u8(bit(reaches_out, 0))
     out.bytes
 
+## The documentation of an item: of itself and of its members, each text after
+## its member's path.
+pub type Docs = List[(List[string], string)]
+
+## The documentation of those of `items` that have some, each after its path's
+## hash: a section of its own, which no hash covers.
+pub fn encode_docs(paths: &Paths, items: &List[*Item]) -> List[u8]:
+    let mut w = writer()
+    w.len(items.iter().filter(fn(it): !it.docs.is_empty()).count())
+    for it in items:
+        if it.docs.is_empty():
+            continue
+        w.hash(paths.hash(it.def))
+        w.len(it.docs.len())
+        for (path, text) in &it.docs:
+            w.len(path.len())
+            for name in path:
+                w.str(*name)
+            w.str(text)
+    w.bytes
+
+## What [`encode_docs`] wrote, by path hash; `.None` when it does not read.
+## cost: linear in `bytes`.
+pub fn read_docs(bytes: List[u8]) -> Map[Hash128, Docs]?:
+    let mut r = reader(bytes)
+    let mut out: Map[Hash128, Docs] = {}
+    for _ in 0..r.count():
+        of := r.hash()
+        let mut docs: Docs = []
+        for _ in 0..r.count():
+            path := [for _ in 0..r.count() => r.str()]
+            docs.push((path, r.str()))
+        out[of] = docs
+    if r.ok() && r.at_end(): .Some(out) else: .None
+
 ## The hash of `items`, in which the hash that `hashes` has for a type stands
 ## for it ([`hash_type`]), so that it costs what the records hold and not what
 ## their types are made of.

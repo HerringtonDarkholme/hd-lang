@@ -802,14 +802,7 @@ impl ProgramItems {
     fn read<'s>(&self, section: &'s Section) -> &'s (Items, HashMap<DefId, u32>) {
         section.items.get_or_init(|| {
             let CacheSection { bytes, range } = section.at.clone();
-            let items = Items::read(&self.paths, bytes, range).and_then(|mut items| {
-                section
-                    .docs
-                    .as_ref()
-                    .map_or(Some(()), |docs| items.attach_docs(docs))?;
-                Some(items)
-            });
-            let items = items.unwrap_or_default();
+            let items = Items::read(&self.paths, bytes, range).unwrap_or_default();
             let places = (items.rows().iter().enumerate())
                 .map(|(i, row)| (row.def, u32_of(i)))
                 .collect();
@@ -850,9 +843,10 @@ impl ProgramItems {
         items.rows().get(at)
     }
 
-    /// The documentation of `def`, as its section has it.
-    fn docs(&self, def: DefId) -> &[u8] {
-        (self.place(def)).map_or(&[0; 4], |(_, items, at)| items.docs(at))
+    /// The documentation of section `number` (`pkg.resolve.item.read_docs`).
+    fn docs(&self, number: u32) -> Option<&[u8]> {
+        let docs = self.sections.get(number as usize)?.docs.as_ref();
+        Some(docs.map_or(&[0; 4], |docs| docs))
     }
 
     /// The number of the section that holds the declaration `def`.
@@ -880,10 +874,10 @@ impl ProgramItems {
         (self.section(number)).is_some_and(|section| section.last() == Some(&1))
     }
 
-    /// The sections that no entry waits in, each with the declarations that it
+    /// The sections that no entry waits in, each with its number and the declarations that it
     /// gives the program: an interface gives none of a module whose own is
     /// among them.
-    fn listed(&self) -> impl Iterator<Item = (&Section, impl Iterator<Item = &Row>)> {
+    fn listed(&self) -> impl Iterator<Item = (u32, &Section, impl Iterator<Item = &Row>)> {
         (0..)
             .zip(&self.sections)
             .filter(|(_, s)| s.waits.is_none())
@@ -893,13 +887,13 @@ impl ProgramItems {
                     own == Some(n)
                         || own.is_none_or(|own| self.sections[own as usize].waits.is_some())
                 });
-                (section, rows)
+                (n, section, rows)
             })
     }
 
     /// The declarations this program holds, each once.
     fn rows(&self) -> impl Iterator<Item = &Row> {
-        self.listed().flat_map(|(_, rows)| rows)
+        self.listed().flat_map(|(.., rows)| rows)
     }
 
     /// The sections of a declaration that this program holds and `ours` takes,
@@ -907,7 +901,7 @@ impl ProgramItems {
     /// module's, so its declarations are taken or left together.
     fn declaring(&self, ours: impl Fn(DefId) -> bool) -> Vec<(bool, &[u8])> {
         (self.listed())
-            .filter_map(|(section, mut rows)| {
+            .filter_map(|(_, section, mut rows)| {
                 (rows.any(|row| ours(row.def))).then_some((section.docs.is_none(), &*section.at))
             })
             .collect()

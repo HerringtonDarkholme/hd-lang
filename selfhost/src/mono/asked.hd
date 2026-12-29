@@ -64,6 +64,7 @@ use pkg.program.context_keys.context_keys
 use pkg.program.facts.ItemFacts
 use pkg.program.memory.{read_mask, read_takes}
 use pkg.program.written.{Says, dispatcher, family, written}
+use pkg.resolve.item.WRITTEN
 use pkg.structure.remote.Served
 use pkg.tir.body.{Body, CAP_FRAME, CAP_SHARED, CHOICE_IMPL, is_call}
 use pkg.tir.body_ids.Outline
@@ -1163,14 +1164,23 @@ impl ProgramEnv for Asked:
 
 impl Asked:
     # The traits that the program writes an implementation of, each once.
+    # cost: the record of each implementation in the program, for each type that
+    # crosses to another worker by what it implements.
     fn implemented(&self) -> List[u32]:
-        let mut r = self.question().ask("c_implemented")
+        let mut r = self.question().ask("c_sections")
+        let mut seen: Set[u32] = Set::new()
         let mut out: List[u32] = []
-        match self.build.read(&mut r):
-            .Some(t) => out = [for _ in 0..r.count() => def_at(&mut r, &t)]
-            .None => pass
+        for _ in 0..r.count():
+            let .Some(found) = self.build.implementations(r.u32()) else:
+                self.failed("the implementations of a module")
+                return out
+            for item in &found:
+                match &item.data:
+                    .Impl(by) if by.kind == WRITTEN && seen.insert(by.trait_def) =>
+                        out.push(by.trait_def)
+                    _ => pass
         if !r.ok():
-            self.failed("the traits of a program")
+            self.failed("the modules of a program")
         out
 
     # `b`, which the compiler wrote for its item at `args`, owned.
@@ -1229,4 +1239,7 @@ impl Says for Asked:
                 NONE
 
     fn served(&self, ty: u32) -> List[Served]:
-        served(&self.build, &self.implemented(), ty)
+        implemented := match self.build.pool.get(ty):
+            .TraitValue(_, _, _) => []
+            _ => self.implemented()
+        served(&self.build, &implemented, ty)

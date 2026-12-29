@@ -111,7 +111,7 @@ impl Env<'_> {
             "start" => self.rows(w, |rows| self.start(rows)),
             // The stored declarations of a module or a unit, by number.
             "section" => w.blob(self.p.items.section(r.u32())?),
-            "docs" => self.item_docs(t.def(r.u32())?, w),
+            "docs" => w.blob(self.p.items.docs(r.u32())?),
             "guards" => {
                 let guards = self.returns_guard(t.def(r.u32())?, &mut w.reads);
                 w.u8(u8::from(guards));
@@ -197,13 +197,6 @@ impl Env<'_> {
             w.blob(bytes);
         }
         Some(())
-    }
-
-    /// The documentation of `def` and its members
-    /// (`pkg.program.build.Build.record`): a count, then each one's path and
-    /// its text.
-    fn item_docs(&self, def: DefId, w: &mut Message<'_>) {
-        w.bytes.extend_from_slice(self.p.items.docs(def));
     }
 
     /// What the stages found of the instances' effects, which one stage

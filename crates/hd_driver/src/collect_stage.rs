@@ -17,9 +17,7 @@ use crate::tables::{TableWriter, Tables, Told};
 use crate::tir::{NONE, SourceAt, u32_of};
 use hd_base::diag::Code;
 use hd_base::wire::{Reader, Writer};
-use hd_base::{
-    DefId, Hash128, HashMap, HashSet, NotImplemented, Span, StableHasher, Stage, StageResult,
-};
+use hd_base::{DefId, Hash128, HashMap, NotImplemented, Span, StableHasher, Stage, StageResult};
 use hd_cache::EntryKind;
 
 use super::collected::Collected;
@@ -432,14 +430,13 @@ impl Env<'_> {
                 w.u64(self.build_id());
                 Some(())
             }
-            // The traits of the implementations that the program writes.
-            "c_implemented" => {
-                let mut seen = HashSet::default();
-                let written = self.p.items.rows().filter(|row| row.is_written());
-                let traits: Vec<DefId> = (written.map(|row| row.of))
-                    .filter(|&trait_| seen.insert(trait_))
-                    .collect();
-                self.rows(w, |rows| rows.defs(&traits));
+            // The sections that hold the program's declarations.
+            "c_sections" => {
+                let numbers: Vec<u32> = self.p.items.listed().map(|(n, ..)| n).collect();
+                w.len_of(&numbers);
+                for n in numbers {
+                    w.u32(n);
+                }
                 Some(())
             }
             "c_inlined" => {
