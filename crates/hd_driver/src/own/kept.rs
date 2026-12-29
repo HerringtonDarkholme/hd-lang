@@ -83,7 +83,7 @@ impl KeptBody {
     /// ancestors. An owned form's comes with the bytes the store holds or was
     /// given; a body that the link generated has them made.
     pub(crate) fn as_named(&self) -> Option<Cow<'_, Named>> {
-        let encoded = |body: &Body| Named::of(&body.stored());
+        let encoded = |body: &Body| Named::of(body.bytes());
         let Some(named) = &self.named else {
             return encoded(self.ready()?).map(Cow::Owned);
         };

@@ -85,7 +85,7 @@ use pkg.tir.builder.{TirBuilder, builder}
 use pkg.tir.root.root_places
 use pkg.tir.topo.topology
 use pkg.tir.tag.{LOAN_BEGIN, LOAN_CLOSE, CALL, READ, STORE}
-use pkg.tir.wire.{read_told_body, tell_body, unwritable, write_body}
+use pkg.tir.wire.{read_told_body, unwritable, write_body, write_sharing}
 use pkg.program.items.HAS_ITEM
 use pkg.program.test_items.{declaring, section}
 use pkg.resolve.item.{CallAttrs, FnAttrs, FnSig, Generic, INLINE_ALWAYS, Item}
@@ -100,9 +100,18 @@ use pkg.types.wire.{
     read_tables,
     reader,
     table_writer,
-    table_writer,
+    tell_rows,
     writer,
 }
+
+# Writes a body in its packed wire form (`write_sharing`), after any deep type
+# rows it names, so the driver stores and forwards the bytes without repacking.
+fn tell_packed(b: &Body, deep: *mut Deep, pool: &Pool, paths: &Paths, out: &mut Writer) -> bool:
+    let .Some(bytes) = write_sharing(b, deep, pool, paths) else:
+        return false
+    tell_rows(deep, out)
+    out.blob(&bytes)
+    true
 
 # What a result begins with.
 let DECLINED: u8 = 0
@@ -607,7 +616,7 @@ impl Stage:
             (takes(&self.build, &made.body), copy)
         pool := &*self.build.pool
         paths := &*self.build.paths
-        if !tell_body(&made.body, self.build.deep, pool, paths, out):
+        if !tell_packed(&made.body, self.build.deep, pool, paths, out):
             return .Some(unwritable(&made.body, pool, paths))
         relies := match &made.exclusive:
             .Some((relies, _)) => relies
@@ -624,7 +633,7 @@ impl Stage:
         told.blob(scans)
         out.blob(&told.bytes)
         match &made.exclusive:
-            .Some((_, copy)) if !tell_body(copy, self.build.deep, pool, paths, out) =>
+            .Some((_, copy)) if !tell_packed(copy, self.build.deep, pool, paths, out) =>
                 .Some(unwritable(copy, pool, paths))
             _ => .None
 
@@ -1039,7 +1048,7 @@ impl Stage:
                         why := self.component([input], false, [alone.code], &mut out)
                         return if why.is_empty(): out.bytes else: flagged(DECLINED, why)
                     .None => pass
-                if !tell_body(&body, self.build.deep, pool, paths, &mut out):
+                if !tell_packed(&body, self.build.deep, pool, paths, &mut out):
                     what := unwritable(&body, pool, paths)
                     return flagged(DECLINED, "a body with no wire form: $what")
                 out.bytes
@@ -1094,7 +1103,7 @@ impl Talk:
         read_told_body(r, self.deep, &mut *pool, &mut *paths).unwrap()
 
     fn body(&self, body: &Body, w: &mut Writer) -> void:
-        assert(tell_body(body, self.deep, &*self.pool, &*self.paths, w))
+        assert(tell_packed(body, self.deep, &*self.pool, &*self.paths, w))
 
 fn talk() -> Talk:
     pool := box(new_pool())

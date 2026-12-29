@@ -83,7 +83,7 @@ type Alone = (StageResult<Decided>, Facts, Reads);
 fn agrees(again: &Decided, kept: &Decided<KeptBody>) -> bool {
     let same = |again: &Body, kept: &KeptBody| {
         (kept.named.as_ref())
-            .is_some_and(|named| named.hash == crate::tir::body::tir_hash(&again.stored()))
+            .is_some_and(|named| named.hash == crate::tir::body::tir_hash(again.bytes()))
     };
     same(&again.body, &kept.body)
         && again.summary.agrees(&kept.summary)
@@ -94,23 +94,18 @@ fn agrees(again: &Decided, kept: &Decided<KeptBody>) -> bool {
         }
 }
 
-/// `made`, with what the bytes `wires` of its bodies, in their order, say to the
-/// keys of their units.
-fn kept_forms(
-    made: Vec<StageResult<Decided>>,
-    wires: Option<Vec<Vec<u8>>>,
-) -> Vec<StageResult<Decided<KeptBody>>> {
-    let mut wires = wires.into_iter().flatten();
-    let mut kept = |body| {
-        let named = wires.next().and_then(|wire| Named::of(&wire));
+/// `made`, each body carrying what its wire bytes say to the keys of its units.
+fn kept_forms(made: Vec<StageResult<Decided>>) -> Vec<StageResult<Decided<KeptBody>>> {
+    let kept = |body: Body| {
+        let named = Named::of(body.bytes());
         KeptBody::made(body, named)
     };
-    let mut form = |made: Decided| Decided {
+    let form = |made: Decided| Decided {
         body: kept(made.body),
         summary: made.summary,
-        exclusive: made.exclusive.map(&mut kept),
+        exclusive: made.exclusive.map(kept),
     };
-    made.into_iter().map(|made| made.map(&mut form)).collect()
+    made.into_iter().map(|made| made.map(form)).collect()
 }
 
 /// Adds what [`asks`] gives to `h`.
@@ -147,19 +142,16 @@ impl Run<'_> {
     /// that the bodies and `names` name. `None` where a body or a read has no
     /// wire form (an instance whose types hold a variable), and nothing is
     /// kept: its passes run in every build.
-    fn keep(&self, p: &ProgramTables, made: Keeping<'_>) -> Option<Vec<Vec<u8>>> {
-        let bodies = (made.bodies.iter())
-            .map(|body| body.stored())
-            .collect::<Vec<_>>();
+    fn keep(&self, p: &ProgramTables, made: Keeping<'_>) -> Option<()> {
         let mut names = made.names;
-        for wire in &bodies {
-            names.extend(crate::tir::body::path_hashes(wire)?);
+        for body in made.bodies {
+            names.extend(crate::tir::body::path_hashes(body.bytes())?);
         }
         let reads = self.reads_with_decls(p, made.nodes, made.reads, &names)?;
         let mut sections: Vec<&[u8]> = vec![made.told, &reads];
-        sections.extend(bodies.iter().map(Vec::as_slice));
+        sections.extend(made.bodies.iter().map(|body| body.bytes()));
         self.put(EntryKind::Owned, made.key, &sections);
-        Some(bodies)
+        Some(())
     }
 
     /// What an entry tells of one inlined body: its hash, and what the walk reads
@@ -335,14 +327,12 @@ impl Env<'_> {
                 counters.elaborated_verified += usize::from(made.is_ok());
             }
         }
-        let wires = (made.as_ref().ok()).zip(key).and_then(|(made, key)| {
+        if let (Ok(made), Some(key)) = (&made, key) {
             let mut told = Writer::default();
             told.blob(&run.write_facts(&facts));
-            self.keep_made(key, &[n], &[made], told, reads, Vec::new())
-        });
-        let made = kept_forms(vec![made], wires)
-            .pop()
-            .ok_or_else(super::no_body)?;
+            let _ = self.keep_made(key, &[n], &[made], told, reads, Vec::new());
+        }
+        let made = kept_forms(vec![made]).pop().ok_or_else(super::no_body)?;
         Ok(Some((self.passed(n, made), facts)))
     }
 
@@ -437,22 +427,21 @@ impl Env<'_> {
                 }
             }
         }
-        let mut wires = None;
         if let (Some(key), Some(names), None) = (key, names, &kept) {
             // One that a pass refused is the build's error.
             let made: Option<Vec<_>> = made.iter().map(|m| m.as_ref().ok()).collect();
-            wires = made.and_then(|made| {
-                self.keep_made(
+            if let Some(made) = made {
+                let _ = self.keep_made(
                     key,
                     members,
                     &made,
                     Writer::default(),
                     reads,
                     names.concat(),
-                )
-            });
+                );
+            }
         }
-        (members.iter().zip(kept_forms(made, wires)))
+        (members.iter().zip(kept_forms(made)))
             .map(|(&n, made)| self.passed(n, made))
             .collect()
     }
@@ -471,7 +460,6 @@ impl Env<'_> {
 
     /// Keeps what the passes `made` of `members`: after `told`, what they tell of
     /// each; and of each its body, and its exclusive copy where it has one.
-    /// Gives the bytes of these, or `None` where nothing is kept.
     fn keep_made(
         &self,
         key: Hash128,
@@ -480,7 +468,7 @@ impl Env<'_> {
         mut told: Writer,
         reads: Reads,
         names: Vec<Hash128>,
-    ) -> Option<Vec<Vec<u8>>> {
+    ) -> Option<()> {
         let mut bodies = Vec::with_capacity(made.len());
         for made in made {
             made.summary.write(&mut told);
@@ -571,7 +559,7 @@ impl Env<'_> {
             // A form made again to be compared is no work the build needed,
             // so it is not counted.
             let [owned, asked] = kept;
-            if **owned != *body.stored() || **asked != *scans {
+            if **owned != *body.bytes() || **asked != *scans {
                 run.stale(p, "owned form", at.node);
             }
             let named = Named::of(owned);
@@ -588,8 +576,7 @@ impl Env<'_> {
             reads,
             names: at.names.clone(),
         };
-        let kept = run.keep(p, made);
-        let named = kept.and_then(|kept| Named::of(kept.first()?));
+        let named = run.keep(p, made).and_then(|()| Named::of(body.bytes()));
         Some(KeptBody::made(body, named))
     }
 }
