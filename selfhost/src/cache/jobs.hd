@@ -21,6 +21,8 @@
 ## | [`PLACES`] | | the record of the last run of this command, or nothing |
 ## | [`PACK`] | a pack | 0 for one that is gone, or 1, the open pack and its length |
 ## | [`SAW`] | a bit for each row of the record that the host used, in bytes | |
+## | [`READER`] | the cache's directory and how many files stay open | |
+## | [`LOOKUP`] | a key, whether claimed, whether to drop views, and an optional vanished pack | 0 for an unclaimed miss, 1 with pack, offset, length and whether stale, or 2 for a claimed miss |
 ##
 ## A warm run reads tens of thousands of entries, nearly all where the last
 ## one found them. So the host has the record ([`PLACES`]) and finds and reads
@@ -47,7 +49,8 @@ use pkg.cache.locks.Locks
 use pkg.cache.retire.Maker
 use pkg.cache.run.{Owner, Run, start}
 use pkg.cache.size.{DEFAULT_CAP, parse}
-use pkg.cache.store.open_store
+use pkg.cache.store.{is_old, open_store}
+use pkg.cache.view.{Places, Reader as ViewReader, reader as view_reader}
 use pkg.hash.xxh3.Hash128
 use pkg.host.Compiler
 use pkg.types.wire.{Reader, Writer, reader, writer}
@@ -70,6 +73,8 @@ pub let DUE: u8 = 10
 pub let PLACES: u8 = 11
 pub let PACK: u8 = 12
 pub let SAW: u8 = 13
+pub let READER: u8 = 14
+pub let LOOKUP: u8 = 15
 
 # How many jobs may wait at once while another is done. One more sleeps with
 # the whole stage.
@@ -86,6 +91,8 @@ struct Server:
     count: u32 = 0
     root: string = ""
     run: (*mut Run)? = .None
+    # Read-only index reader for concurrent lookup instances ([`READER`]).
+    view: (*mut ViewReader)? = .None
     # Whether the host was told why nothing is written any more.
     told: bool = false
 
@@ -179,6 +186,32 @@ impl Server:
         if kind == DUE:
             self.root = job.str()
             out.u8(if self.is_due!(cap_of(job.str())): 1 else: 0)
+            return out
+        if kind == READER:
+            self.root = job.str()
+            window := Window::new(usize(job.u32()))
+            self.view = .Some(view_reader(Places { root: "${self.root}/pack-v3" }, window))
+            return out
+        if kind == LOOKUP:
+            # ruled out: a reader starts with [`READER`].
+            view := self.view.unwrap()
+            wanted := key(job)
+            claimed := flag(job) || wanted.kind.claimed()
+            if flag(job):
+                view.forget_all!()
+            if flag(job):
+                if !view.lose!(wanted.shard(), job.hash()):
+                    out.u8(0)
+                    return out
+            match view.locate!(wanted):
+                .Some(place) =>
+                    out.u8(1)
+                    out.hash(place.pack)
+                    out.u64(place.offset)
+                    out.u64(place.len)
+                    out.u8(if is_old(unix_seconds(), place): 1 else: 0)
+                .None =>
+                    out.u8(if claimed: 2 else: 0)
             return out
         # ruled out: a host starts with [`START`].
         run := self.run.unwrap()

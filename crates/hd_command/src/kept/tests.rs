@@ -321,17 +321,20 @@ fn a_run_reads_where_the_last_one_did() {
 }
 
 /// Concurrent multi-threaded hits (with and without a run record, including
-/// folded pages and segments) and unclaimed misses never start `Store.stage`,
-/// and entries published mid-run become visible to concurrent readers at once.
+/// folded pages and segments) and unclaimed misses run through pooled reader
+/// stages without acquiring the writer `Store.stage` mutex, and entries
+/// published mid-run invalidate reader views via generation bumps so concurrent
+/// readers see them at once.
 #[test]
 fn concurrent_hits_and_unclaimed_misses_bypass_the_stage() {
     let dir = scratch("concurrent_hits_and_unclaimed_misses_bypass_the_stage");
-    // 1. Cold unclaimed misses never start the stage.
+    // 1. Cold unclaimed misses run while the writer stage mutex is held.
     {
         let store = Store::new(Settings {
-            start: || panic!("cold unclaimed misses must not start the cache stage"),
+            record: None,
             ..settings(&dir)
         });
+        let _writer_busy = locked(&store.stage);
         std::thread::scope(|scope| {
             for thread in 0..4 {
                 let store = &store;
@@ -344,19 +347,23 @@ fn concurrent_hits_and_unclaimed_misses_bypass_the_stage() {
                 });
             }
         });
+        assert!(locked(&store.readers).len() <= 4);
     }
-    // 2. Populate enough entries across multiple batches to exercise logs,
-    // segments, and folded pages across shards, and verify mid-run publish
-    // visibility to concurrent readers.
+    // 2. Populate entries across multiple batches to exercise logs, segments,
+    // and folded pages across shards; verify mid-run publish generation bumps
+    // make every published entry visible while the writer mutex is held.
     let total = 1500;
     {
         let store = store(&dir);
+        // Load empty places once before holding the writer mutex during reads.
+        let _ = store.places();
         for batch in 0..3 {
             let start = batch * 500;
             for n in start..start + 500 {
                 store.put(EntryKind::Unit, &key(n), &bytes(n));
             }
             store.publish();
+            let _writer_busy = locked(&store.stage);
             std::thread::scope(|scope| {
                 for thread in 0..4 {
                     let store = &store;
@@ -372,13 +379,14 @@ fn concurrent_hits_and_unclaimed_misses_bypass_the_stage() {
         }
     }
     // 3. Warm hits WITH NO run record (`record: None`) and warm unclaimed
-    // misses read every entry from the 16-shard index without starting the stage.
+    // misses read every entry through the reader pool while the writer mutex
+    // is held.
     {
         let store = Store::new(Settings {
             record: None,
-            start: || panic!("warm index hits and unclaimed misses must not start the stage"),
             ..settings(&dir)
         });
+        let _writer_busy = locked(&store.stage);
         std::thread::scope(|scope| {
             for thread in 0..4 {
                 let store = &store;
@@ -395,12 +403,12 @@ fn concurrent_hits_and_unclaimed_misses_bypass_the_stage() {
             }
         });
     }
-    // 4. Warm hits WITH run record (`Places`) also never start the stage.
+    // 4. Warm hits WITH run record (`Places`) also never touch the writer mutex
+    // once the record is loaded.
     {
-        let store = Store::new(Settings {
-            start: || panic!("warm run-record hits must not start the stage"),
-            ..settings(&dir)
-        });
+        let store = store(&dir);
+        let _ = store.places();
+        let _writer_busy = locked(&store.stage);
         std::thread::scope(|scope| {
             for thread in 0..4 {
                 let store = &store;

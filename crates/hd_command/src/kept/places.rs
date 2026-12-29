@@ -1,86 +1,86 @@
-//! The places that the last run of a command recorded (`pack-v3/runs/<name>`),
-//! which any thread searches and reads from without the stage. Loaded directly
-//! on the host with checksum verification, reading packs through the shared
-//! [`super::packs::PackPool`], and reported back to the stage at settlement
-//! ([`super::Job::Saw`]) when the stage ran.
+//! The places that the last run of a command recorded, which any thread
+//! searches and reads from without the stage. The stage gives the verified
+//! record ([`super::Job::Places`]), [`super::packs::PackPool`] reads the packs
+//! concurrently without the stage, and the stage is told at the end which rows
+//! were used ([`super::Job::Saw`]).
 
-use std::path::Path;
+use std::cmp::Ordering;
 use std::sync::Arc;
 use std::sync::atomic::{self, AtomicU8};
 
 use hd_base::Hash128;
-use hd_cache::EntryKind;
 
-use super::index::{MAX_INDEX, Rows, decode_record, read_small};
-use super::packs::{PackRead, USE_MARK_AGE, mark_used};
+use super::packs::PackRead;
 use super::{Entry, Store};
 
+/// The bytes before the first row, and those of a row: a kind, a key, a pack,
+/// an offset, a length and a time (`selfhost/src/cache/format.hd`).
+const HEADER: usize = 32;
+const ROW: usize = 58;
+
 pub(super) struct Places {
-    /// Verified run-record rows, sorted by kind and key.
-    rows: Rows,
+    /// The record as its file holds it, sorted by kind and key.
+    record: Vec<u8>,
+    count: usize,
     /// A bit for each row that was used.
     used: Vec<AtomicU8>,
 }
 
+fn number<const N: usize>(bytes: &[u8], at: usize) -> [u8; N] {
+    // ruled out: every caller stays in a row.
+    bytes[at..at + N].try_into().expect("bytes of a row")
+}
+
+fn hash(row: &[u8], at: usize) -> Hash128 {
+    Hash128(u128::from_le_bytes(number(row, at)))
+}
+
 impl Places {
-    /// Reads and verifies `<root>/pack-v3/runs/<name>` directly without
-    /// starting the `cache` stage. Missing or corrupt records yield an empty
-    /// table.
-    pub(super) fn load(root: &Path, record: Option<Hash128>) -> Places {
-        let Some(name) = record else {
-            return Places::empty();
-        };
-        let path = root
-            .join("pack-v3")
-            .join("runs")
-            .join(format!("{:032x}", name.0));
-        if let Ok(meta) = std::fs::symlink_metadata(&path)
-            && meta.file_type().is_file()
-            && meta
-                .modified()
-                .ok()
-                .and_then(|t| t.elapsed().ok())
-                .is_some_and(|age| age > USE_MARK_AGE)
-        {
-            mark_used(&path);
-        }
-        let rows = read_small(&path, MAX_INDEX)
-            .ok()
-            .flatten()
-            .and_then(decode_record)
-            .unwrap_or_else(Rows::empty);
-        let count = rows.len();
+    pub(super) fn new(record: Vec<u8>) -> Places {
+        let count = record.len().saturating_sub(HEADER) / ROW;
         Places {
             used: (0..count.div_ceil(8)).map(|_| AtomicU8::new(0)).collect(),
-            rows,
-        }
-    }
-
-    const fn empty() -> Places {
-        Places {
-            rows: Rows::empty(),
-            used: Vec::new(),
+            record,
+            count,
         }
     }
 
     pub(super) const fn has_rows(&self) -> bool {
-        !self.rows.is_empty()
+        self.count > 0
     }
 
-    pub(super) fn header_checksum(&self) -> Option<[u8; 16]> {
-        self.rows.header_checksum()
+    fn row(&self, i: usize) -> &[u8] {
+        &self.record[HEADER + i * ROW..][..ROW]
+    }
+
+    /// The row of `entry`. cost: O(log(rows)).
+    fn find(&self, (kind, key): Entry) -> Option<usize> {
+        let (mut low, mut high) = (0, self.count);
+        while low < high {
+            let middle = usize::midpoint(low, high);
+            let row = self.row(middle);
+            let there = (u16::from_le_bytes(number(row, 0)), hash(row, 2));
+            match there.cmp(&(kind as u16, key)) {
+                Ordering::Less => low = middle + 1,
+                Ordering::Greater => high = middle,
+                Ordering::Equal => return Some(middle),
+            }
+        }
+        None
     }
 
     /// The bytes of `entry` where the last run found them. None when the
-    /// index has to say. cost: O(log(rows)) binary search + one lock-free/pooled
-    /// pack read.
+    /// index has to say. cost: O(log(rows)) binary search + one pooled pack
+    /// read.
     pub(super) fn read(&self, store: &Store, entry: Entry) -> Option<Arc<[u8]>> {
-        if self.rows.is_empty() || matches!(entry.0, EntryKind::Clpack | EntryKind::Iface) {
-            return None;
-        }
-        let at = self.rows.find_index(entry)?;
-        let loc = self.rows.location_at(at)?;
-        let PackRead::Hit(bytes) = store.packs.read(loc.pack, loc.offset, loc.len) else {
+        let at = self.find(entry)?;
+        let row = self.row(at);
+        let (pack, offset, len) = (
+            hash(row, 18),
+            u64::from_le_bytes(number(row, 34)),
+            u64::from_le_bytes(number(row, 42)),
+        );
+        let PackRead::Hit(bytes) = store.packs.read(pack, offset, len) else {
             return None;
         };
         let mask = 1 << (at % 8);
@@ -88,15 +88,12 @@ impl Places {
         if slot.load(atomic::Ordering::Relaxed) & mask == 0 {
             slot.fetch_or(mask, atomic::Ordering::Relaxed);
         }
-        store.touch_if_stale(entry, loc.used);
         Some(bytes)
     }
 
     /// Gives the bits of the rows that were used.
     pub(super) fn end(&self) -> Vec<u8> {
-        self.used
-            .iter()
-            .map(|b| b.load(atomic::Ordering::Relaxed))
-            .collect()
+        let bits = self.used.iter();
+        bits.map(|b| b.load(atomic::Ordering::Relaxed)).collect()
     }
 }

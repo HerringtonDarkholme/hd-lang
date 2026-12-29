@@ -929,6 +929,6 @@ fn later(a: Timestamp?, b: Timestamp?) -> Timestamp?:
         (.None, b) => b
         (a, .None) => a
 
-# Whether the last mark of an entry's use is old.
-fn is_old(now: u64, place: Location) -> bool:
+## Whether the last mark of an entry's use is old.
+pub fn is_old(now: u64, place: Location) -> bool:
     now.saturating_sub(place.used) > USE_MARK_AGE

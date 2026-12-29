@@ -1,6 +1,6 @@
 //! Concurrent 16-way sharded pool of open compile-cache pack files
-//! (`pack-v3/<id>.pack`), shared by [`super::places::Places`] and
-//! [`super::index::Index`].
+//! (`pack-v3/<id>.pack`), shared by [`super::places::Places`] and the pool of
+//! read-only lookup stages in [`super::Store`].
 //!
 //! Packs are immutable once named (or append-only while a peer run leases one)
 //! and are read concurrently by position (`pread` / `seek_read`) without moving
@@ -25,7 +25,7 @@ use super::machine;
 
 /// An entry or pack used again within this age keeps its mtime
 /// (`USE_MARK_AGE` in `selfhost/src/cache/store.hd`).
-pub(super) const USE_MARK_AGE: Duration = Duration::from_hours(1);
+const USE_MARK_AGE: Duration = Duration::from_hours(1);
 
 const SHARDS: usize = 16;
 
@@ -66,7 +66,7 @@ pub(super) struct PackPool {
     clock_hand: AtomicUsize,
 }
 
-pub(super) fn is_gone(error: &std::io::Error) -> bool {
+fn is_gone(error: &std::io::Error) -> bool {
     matches!(
         error.kind(),
         ErrorKind::NotFound | ErrorKind::PermissionDenied
@@ -74,7 +74,7 @@ pub(super) fn is_gone(error: &std::io::Error) -> bool {
 }
 
 /// Sets an existing file's mtime to now; ignores errors on read-only caches.
-pub(super) fn mark_used(path: &Path) {
+fn mark_used(path: &Path) {
     if let Ok(file) = File::options().write(true).open(path) {
         let _ = file.set_modified(SystemTime::now());
     }
