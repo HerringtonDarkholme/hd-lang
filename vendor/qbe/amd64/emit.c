@@ -340,11 +340,11 @@ Next:
 	case '=':
 		sz = KWIDE(i->cls) ? SLong : SWord;
 		s--;
-		goto Ref;
+		goto Opnd;
 	case 'D':
 	case 'S':
 		sz = SLong; /* does not matter for floats */
-	Ref:
+	Opnd:
 		c = *s++;
 		ref = getarg(c, i);
 		switch (rtype(ref)) {
@@ -359,7 +359,7 @@ Next:
 			);
 			break;
 		case RMem:
-		Mem:
+		Addr:
 			m = &e->fn->mem[ref.val];
 			if (rtype(m->base) == RSlot) {
 				off.type = CBits;
@@ -393,22 +393,22 @@ Next:
 		break;
 	case 'L':
 		sz = SLong;
-		goto Ref;
+		goto Opnd;
 	case 'W':
 		sz = SWord;
-		goto Ref;
+		goto Opnd;
 	case 'H':
 		sz = SShort;
-		goto Ref;
+		goto Opnd;
 	case 'B':
 		sz = SByte;
-		goto Ref;
+		goto Opnd;
 	case 'M':
 		c = *s++;
 		ref = getarg(c, i);
 		switch (rtype(ref)) {
 		case RMem:
-			goto Mem;
+			goto Addr;
 		case RSlot:
 			fprintf(e->f, "%d(%%%s)",
 				amd64_slot(ref, e),
@@ -1191,7 +1191,7 @@ emitblks(E *e, int *rclob, int nclr)
 			emits("ret", e);
 			break;
 		case Jjmp:
-		Jmp:
+		Jump:
 			if (b->s1 != next)
 				emitjmp(-1, b->s1, e);
 			else
@@ -1214,7 +1214,7 @@ emitblks(E *e, int *rclob, int nclr)
 				if (!ccno[c])
 					die("unhandled jump %d", b->jmp.type);
 				emitjmp(ccno[c] ^ n, b->s2, e);
-				goto Jmp;
+				goto Jump;
 			}
 			die("unhandled jump %d", b->jmp.type);
 		}
