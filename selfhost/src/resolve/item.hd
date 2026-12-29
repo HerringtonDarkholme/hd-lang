@@ -366,13 +366,19 @@ impl Item:
             .Trait(_) => 0xFE
             _ => 0xFF
 
-    # What the driver reads of an item, without its record: whether it has a
-    # signature, has parameters, and is a struct.
+    # What is read of an item without its record: whether it is a trait, whose
+    # first parameter is `Self` ([`decode_into`]); and, by the driver, whether it
+    # has a signature, has parameters, and is a struct.
     fn index_flags(&self) -> u8:
         struct_ := match &self.data:
             .Struct(_, _) => true
             _ => false
-        bit(self.sig().is_some(), 1) | bit(self.own_generic(0).is_some(), 2) | bit(struct_, 6)
+        (
+            bit(self.is_trait(), 0)
+            | bit(self.sig().is_some(), 1)
+            | bit(self.own_generic(0).is_some(), 2)
+            | bit(struct_, 6)
+        )
 
     # The declaration that the driver reads this one with: a member's owner, and
     # the trait of an implementation.
