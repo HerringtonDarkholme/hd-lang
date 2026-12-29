@@ -27,7 +27,7 @@ pub(crate) fn build(source: &str) -> Vec<u8> {
         &host,
         "app",
         &Packages {
-            target: hd_base::EngineTarget::Wasmtime,
+            target: hd_base::EngineTarget::Native,
             level: OptLevel::Dev,
             checked: true,
             build_profile: BuildProfile::Checked,

@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # Release: a user-written accessor shaped like `List.index`, over the
 # user's own buffer type, is priced by the Wasm it lowers to
 # (`selfhost/src/program/cost.hd`): its fields' loads, the bounds test and the element's

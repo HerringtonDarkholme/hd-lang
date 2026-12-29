@@ -208,7 +208,7 @@
     i32.const 28
   )
 )
-== @build: wasmtime release
+== @build: native release
 (module
   (import "fixture" "heap" (memory $heap 1))
   (func $"impl Seek for Cursor.seek" (param $t1 i32) (param $t0 i32) (param $t2 i64) (result i32 i32 i32 i64 i32) (local $t4 i32) (local $t3 i32)

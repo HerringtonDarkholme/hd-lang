@@ -1,6 +1,6 @@
 # @dump: wat
 # @helper: app/main/erase
-# @build: v8 release | wasmtime release
+# @build: v8 release | native release
 # A function value passed on as it is (#2441): no image is allocated. A closure
 # without a body is in selfhost/src/emit/by_hand.hd: no source gives one.
 fn erase(callback: fn(i32) -> i32) -> fn(i32) -> i32:

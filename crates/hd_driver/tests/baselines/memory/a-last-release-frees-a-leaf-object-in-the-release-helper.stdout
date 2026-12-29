@@ -3,7 +3,7 @@
 exit: 0
 -- stdout
 1501500
-== @build: std wasmtime release
+== @build: std native release
 exit: 0
 -- stdout
 1501500

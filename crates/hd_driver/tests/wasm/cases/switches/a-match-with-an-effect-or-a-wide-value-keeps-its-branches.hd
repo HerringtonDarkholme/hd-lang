@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # A `match` keeps its branches when an arm does more than give a
 # constant (#3024): an arm that prints (`noisy`), one that reads a
 # parameter (`pick`), or one that binds a payload (`width`). Two tests dispatch on its tag.

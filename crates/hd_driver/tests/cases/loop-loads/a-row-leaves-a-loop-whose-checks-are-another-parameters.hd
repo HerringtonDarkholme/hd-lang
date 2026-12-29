@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # `ref.excl.params.disjoint`: `marks` and `counts` lend places apart from
 # `self`'s, so their checks and element stores leave `self.rows[column]`
 # and `self.rows[hit]` invariant. Each row is read once before its loop,

@@ -20,7 +20,7 @@ exit: 3
 before invalid first access
 -- stderr
 panic: index-out-of-bounds: list index out of bounds
-== @build: wasmtime release
+== @build: native release
 exit: 3
 -- stdout
 3

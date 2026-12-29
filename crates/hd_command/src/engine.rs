@@ -77,7 +77,7 @@ impl EngineKind {
     pub(crate) const fn target(self) -> EngineTarget {
         match self {
             Self::Node => EngineTarget::V8,
-            Self::Native => EngineTarget::Wasmtime,
+            Self::Native => EngineTarget::Native,
         }
     }
 

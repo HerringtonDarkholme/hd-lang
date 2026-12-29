@@ -6,7 +6,7 @@ true
 true
 384118
 7
-== @build: wasmtime release
+== @build: native release
 exit: 0
 -- stdout
 true

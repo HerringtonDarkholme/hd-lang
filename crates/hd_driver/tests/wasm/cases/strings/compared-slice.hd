@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: dev | release | wasmtime release
+# @build: dev | release | native release
 # Slicing follows the ordinary method call and ownership path before equality.
 struct Holder:
     text: string

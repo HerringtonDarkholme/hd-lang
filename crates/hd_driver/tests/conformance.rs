@@ -362,7 +362,7 @@ fn built(build: &Build, store: &dyn CacheStore, threads: usize, audit: bool) -> 
             .collect(),
         profile: build.profile.clone(),
         target: match build.engine.as_str() {
-            "native" => EngineTarget::Wasmtime,
+            "native" => EngineTarget::Native,
             _ => EngineTarget::V8,
         },
         wasm_target: WasmTarget::parse(&build.target).expect("the runner names a target"),

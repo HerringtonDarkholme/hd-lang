@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # #3159: the loop has one builder and no other returning call.
 # Keep the fields in locals across its back edge. Only the growth
 # path materializes the address for the cold call to reserve_for.

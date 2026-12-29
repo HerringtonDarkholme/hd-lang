@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # Release: `Map.get` and a string's byte access are priced by the Wasm
 # they lower to, by the rule every call follows. A string's byte is a
 # bounds test and a load, under an ordinary site's threshold, and is

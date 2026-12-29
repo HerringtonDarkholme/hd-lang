@@ -1,5 +1,5 @@
 # @dump: counts
-# @build: wasmtime
+# @build: native
 # Only surviving count/free operations inside the subject; source type labels.
 struct Text:
     value: string

@@ -39,7 +39,7 @@ fn package(name: &str, files: &[(&str, &str)]) -> Scratch {
 fn engines() -> Vec<(EngineKind, EngineTarget)> {
     let mut engines = vec![(EngineKind::Node, EngineTarget::V8)];
     if cfg!(feature = "native") {
-        engines.push((EngineKind::Native, EngineTarget::Wasmtime));
+        engines.push((EngineKind::Native, EngineTarget::Native));
     }
     engines
 }

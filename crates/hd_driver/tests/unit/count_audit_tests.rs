@@ -70,7 +70,7 @@ fn emitted_pairs_on(wasm_target: WasmTarget) {
     assert!(!out.diags.has_errors(), "{}", out.render());
     let wasm = out.wasm.expect("checked program builds");
     #[cfg(feature = "native")]
-    reports_on_wasmtime(wasm_target, &wasm);
+    reports_on_native(wasm_target, &wasm);
     run_detector(
         &wasm,
         r"
@@ -94,9 +94,9 @@ fn emitted_pairs_on(wasm_target: WasmTarget) {
     );
 }
 
-/// Wasmtime prints the checked report of `wasm` too.
+/// The native host prints the checked report of `wasm` too.
 #[cfg(all(feature = "checked-report", feature = "native"))]
-fn reports_on_wasmtime(wasm_target: WasmTarget, wasm: &[u8]) {
+fn reports_on_native(wasm_target: WasmTarget, wasm: &[u8]) {
     let config = hd_run_wasmtime::EngineConfig::default();
     let setup = hd_run::HostSetup {
         grants: hd_run::Grants::default(),
@@ -109,7 +109,7 @@ fn reports_on_wasmtime(wasm_target: WasmTarget, wasm: &[u8]) {
     let report = String::from_utf8_lossy(&ran.stderr);
     assert!(
         ran.status == 0 && report.starts_with("cycles freed: "),
-        "Wasmtime on {wasm_target:?} reports what it freed: {report}"
+        "the native host on {wasm_target:?} reports what it freed: {report}"
     );
 }
 

@@ -565,7 +565,7 @@ fn build_linked_host(
         "app",
         &hd_driver::Packages {
             build_profile: hd_driver::BuildProfile::Checked,
-            target: hd_base::EngineTarget::Wasmtime,
+            target: hd_base::EngineTarget::Native,
             session: Some(metadata),
             failed_inputs: failed,
             inputs_from: Some(from),

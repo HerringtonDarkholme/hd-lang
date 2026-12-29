@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # A list lent `&mut` lives in a slot of the function's frame. Its address
 # is the frame base plus a constant, folded into each load's and store's
 # offset, so no local holds it across the calls (#2863).

@@ -435,7 +435,7 @@
     i32.const 0
   )
 )
-== @build: wasmtime release
+== @build: native release
 (module
   (import "fixture" "impl Choices.bool" (func $"impl Choices.bool" (param i32) (result i32)))
   (func $oversized (param $c i32) (result i32) (local $t0 i32)

@@ -1,5 +1,5 @@
 # @dump: stdout
-# @build: dev | checked | release | wasmtime release
+# @build: dev | checked | release | native release
 # expected: an interpolated `&T` whose `T` came from an unsuffixed literal
 # writes with the defaulted type's `Display` (#3362), as the suffixed
 # list does: through `enumerate`, `iter`, a further reference, a float and

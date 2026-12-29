@@ -4705,7 +4705,7 @@
     global.set $stack
   )
 )
-== @build: wasmtime release
+== @build: native release
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "loan_share" (func $loan_share (param i32)))

@@ -1,5 +1,5 @@
 # @dump: stdout
-# @build: dev | checked | release | wasmtime release
+# @build: dev | checked | release | native release
 # A user-defined sink uses the ordinary method path. Each interpolated
 # value is captured at its source position and prior results remain values.
 

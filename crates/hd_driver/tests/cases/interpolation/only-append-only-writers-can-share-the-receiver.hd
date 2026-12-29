@@ -1,5 +1,5 @@
 # @dump: stdout
-# @build: dev | checked | release | wasmtime release
+# @build: dev | checked | release | native release
 # A recursive writer only appends. Both a direct observer and an erased
 # writer need their own builder, independent of the caller's reserved room.
 use std.text.StringBuilder

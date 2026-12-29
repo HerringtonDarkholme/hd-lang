@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # expected: an index the enclosing `if` already tested below the length
 # reads with no bounds check in `user`, `looped` and `chars`; `grown`
 # pushes between the test and the read, so its read keeps its check.

@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: v8 release | wasmtime release
+# @build: v8 release | native release
 # Terminal queries return a bool; inherited child calls keep the existing
 # i32/ProcessError result and the existing Process suspension machinery.
 use std.console.{ConsoleStream, is_terminal}

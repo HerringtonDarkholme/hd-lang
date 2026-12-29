@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # Both counters are fields. The pre-increment snapshot reaches the
 # consumer outside next's scope, but the failure edge skips that use.
 # The dynamic limit can exceed the lane count and keeps its check.

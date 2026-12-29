@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # A number read from its bytes through a vector: the list's length is compared
 # once and the bytes are loaded once, where putting it together from the bytes
 # takes a check, a load and a shift for each. `selfhost/src/hash/le.hd` reads

@@ -1,5 +1,5 @@
 # @dump: stdout wat
-# @build: wasmtime release
+# @build: native release
 # #3187: the predecessor and current index share one address recurrence.
 # Both are in bounds. At loop exit only the current index is in bounds.
 use std.meta.inline

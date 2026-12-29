@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # #2935: the loop writes the rows' list, so `rows[i]` loads and is
 # checked on every iteration.
 pub fn smear(rows: &mut List[List[f64]], i: usize, n: usize) -> f64:

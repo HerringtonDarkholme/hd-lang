@@ -96,10 +96,10 @@ impl Pipeline:
         self.flags & OPTIMIZED_FLAGS != 0
 
 ## The pipeline of an engine and level: V8 and browsers run the same one.
-pub fn pipeline(wasmtime: bool, optimized: bool) -> Pipeline:
+pub fn pipeline(native: bool, optimized: bool) -> Pipeline:
     if !optimized:
-        return Pipeline { name: "dev", flags: if wasmtime: F_INLINE_COUNTS else: 0 }
-    if !wasmtime:
+        return Pipeline { name: "dev", flags: if native: F_INLINE_COUNTS else: 0 }
+    if !native:
         return Pipeline {
             name: "optimized",
             flags: OPTIMIZED_FLAGS | F_REENTER,
@@ -197,12 +197,12 @@ fn closure_spec(
 
 tests:
     it("specializes only in the optimized pipelines"):
-        for wasmtime in [false, true]:
-            assert_equal(pipeline(wasmtime, false).spec_depth(), 0)
-            assert_equal(pipeline(wasmtime, true).spec_depth(), 2)
-            assert_equal(pipeline(wasmtime, true).has(F_LOCAL_READERS), wasmtime)
-            assert_equal(pipeline(wasmtime, false).has(F_INLINE_COUNTS), wasmtime)
-            assert_equal(pipeline(wasmtime, true).has(F_REENTER), !wasmtime)
+        for native in [false, true]:
+            assert_equal(pipeline(native, false).spec_depth(), 0)
+            assert_equal(pipeline(native, true).spec_depth(), 2)
+            assert_equal(pipeline(native, true).has(F_LOCAL_READERS), native)
+            assert_equal(pipeline(native, false).has(F_INLINE_COUNTS), native)
+            assert_equal(pipeline(native, true).has(F_REENTER), !native)
 
     it("plans a callee by the parameters its closures call"):
         b := closures(2)

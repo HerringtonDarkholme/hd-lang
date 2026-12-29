@@ -1,5 +1,5 @@
 # @dump: stdout
-# @build: wasmtime release
+# @build: native release
 # `fill` keeps the length a comprehension gave a list, so the first scan
 # below the clamped `e` reads unchecked; once `shorten` pops through a
 # reference, the length bounds no index, and the second scan's read past

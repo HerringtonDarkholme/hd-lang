@@ -681,7 +681,7 @@ mod stored_artifact_tests {
         let pipeline = Pipeline {
             features: Some(hd_driver::HostTargets {
                 external: features(EngineTarget::V8),
-                ..hd_driver::HostTargets::fixed(features(EngineTarget::Wasmtime))
+                ..hd_driver::HostTargets::fixed(features(EngineTarget::Native))
             }),
             ..Pipeline::of(engine::EngineKind::Native, false)
         };

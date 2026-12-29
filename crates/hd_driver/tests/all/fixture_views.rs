@@ -14,7 +14,7 @@ fn count_labels_preserve_bytes_offsets_and_real_source_origins() {
         modules: vec!["main".into()],
     };
     let mut by_level = [None, None];
-    for target in [EngineTarget::V8, EngineTarget::Wasmtime] {
+    for target in [EngineTarget::V8, EngineTarget::Native] {
         for level in [OptLevel::Dev, OptLevel::Optimized] {
             let plain = build_packages(
                 &host,

@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 use std.meta.inline
 
 @inline(.Always)

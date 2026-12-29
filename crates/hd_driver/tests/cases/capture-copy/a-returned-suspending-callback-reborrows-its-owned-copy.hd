@@ -1,5 +1,5 @@
 # @dump: stdout
-# @build: wasmtime dev | wasmtime checked | wasmtime release
+# @build: native dev | native checked | native release
 # expected: 4 after the factory returns; the stored callback owns the copied value
 fn make(point: &i32) -> fn!() -> i32:
     copied := *point

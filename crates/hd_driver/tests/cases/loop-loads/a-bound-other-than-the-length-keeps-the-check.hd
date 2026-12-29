@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # #2368: `n` is not the list's length, so the index keeps its bounds
 # check; the buffer pointer still loads once before the loop.
 

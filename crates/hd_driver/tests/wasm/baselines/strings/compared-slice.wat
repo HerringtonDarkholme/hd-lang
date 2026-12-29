@@ -940,7 +940,7 @@
     i32.and
   )
 )
-== @build: wasmtime release
+== @build: native release
 (module
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))

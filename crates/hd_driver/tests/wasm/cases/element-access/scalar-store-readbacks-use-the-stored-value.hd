@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: release | wasmtime release
+# @build: release | native release
 # Each store into a narrow or float element keeps its bounds check.
 # expected: the readback after the store uses the stored value, including
 # signed and unsigned narrow ones; today it calls `Index.index` and

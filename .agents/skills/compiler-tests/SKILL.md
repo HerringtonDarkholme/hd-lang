@@ -55,7 +55,7 @@ fn place(bodies: &mut List[Body], i: usize, x: f64) -> void:
 
 - **Header comments** at the top:
   - `# @dump: VIEW...` names the views to generate;
-  - `# @build: wasmtime release` picks the engine target and profile
+  - `# @build: native release` picks the engine target and profile
     (defaults `v8`, `dev`); `|` lists several builds
     (`# @build: dev | checked | release | release checked`), and each
     view then shows every build's output under a `== @build: ...`

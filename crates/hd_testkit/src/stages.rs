@@ -66,7 +66,7 @@ fn engine<'de, D: Deserializer<'de>>(from: D) -> Result<hd_driver::EngineTarget,
     let name = String::deserialize(from)?;
     match &name[..] {
         "v8" => Ok(hd_driver::EngineTarget::V8),
-        "wasmtime" => Ok(hd_driver::EngineTarget::Wasmtime),
+        "native" => Ok(hd_driver::EngineTarget::Native),
         "browser" => Ok(hd_driver::EngineTarget::Browser),
         _ => Err(D::Error::custom(format!("unknown engine `{name}`"))),
     }
@@ -116,7 +116,7 @@ pub fn program_wasm(p: &Program, at: Build) -> Result<Vec<u8>, String> {
 }
 
 /// The build a view shows: its engine target (`v8`, the default,
-/// `wasmtime` or `browser`) and its level (`dev`, the default, or
+/// `native` or `browser`) and its level (`dev`, the default, or
 /// `release`: the optimized pipeline and the release profile, as
 /// `--release` builds). `std` builds the case as module `std.rt_tests.stage_case`
 /// of the standard library, which may use the runtime modules
