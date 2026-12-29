@@ -15,9 +15,13 @@ use pkg.emit.codec.{Coded, In, Out, read}
 use pkg.emit.op
 use pkg.emit.sym.DataAddr
 use pkg.emit.unit.{Func, Ins}
+use pkg.wasm_opt.buried
+use pkg.wasm_opt.coalesce
 use pkg.wasm_opt.copies.{Copies, LONGEST, SMALL, is_tail}
 use pkg.wasm_opt.facts.Env
+use pkg.wasm_opt.frame_sroa
 use pkg.wasm_opt.ins.{GLOBAL_GET, STATIC, arg, code, edit, ins, is_void, names_local, number_const}
+use pkg.wasm_opt.locals
 use pkg.wasm_opt.object.{Object, encode}
 use pkg.wasm_opt.tail
 use pkg.wasm_opt.tail.Results
@@ -48,6 +52,10 @@ pub struct Calls:
     ## are where one is packed: a build that is not optimized gives the same
     ## bytes for a tool, which gets instructions.
     pub jumps_first: bool = false
+    ## Whether a function whose calls became leaves or copies gets local cleanup
+    ## afterward (eliminating dead drops, buried loads, and redundant set/get
+    ## pairs left by inlined call sites).
+    pub tidy: bool = false
 
 ## What the last steps read of the program.
 pub struct Ends:
@@ -122,6 +130,8 @@ fn cost(body: &List[Ins], n: usize) -> usize:
 pub fn read_whole(f: &Func, optimized: bool) -> bool:
     if is_small(f, optimized):
         return true
+    if optimized && (frame_sroa.is_callee(f) || frame_sroa.is_caller(f)):
+        return true
     if !f.locals.is_empty():
         return false
     for i in f.body.iter().take(closed(&f.body)):
@@ -150,12 +160,21 @@ pub fn lower_counts(f: &mut Func) -> void:
             .CallCount(count, site) => f.body[k] = .Call(count.to, site)
             _ => pass
 
+## Cleans up dead drops, buried loads/pushes, and local set/get pairs left
+## after leaf or small-function inlining in an optimized function.
+pub fn tidy_inlined(f: &mut Func, env: &Env) -> void:
+    _ := buried.run(f, env)
+    locals.run(f, env)
+    if buried.run(f, env):
+        locals.run(f, env)
+    coalesce.run(f)
+
 impl Calls:
     ## Makes each call in `f` what it runs. `jumped` says that each marked call
-    ## is a jump already.
-    pub fn apply(&self, f: &mut Func, jumped: bool) -> void:
+    ## is a jump already. Gives whether any call was replaced by a leaf's code.
+    pub fn apply(&self, f: &mut Func, jumped: bool) -> bool:
         if self.to.is_empty():
-            return
+            return false
         let mut at: List[usize] = []
         for k in 0..f.body.len():
             match f.body[k]:
@@ -169,7 +188,7 @@ impl Calls:
                         at.push(k)
                 _ => pass
         if at.is_empty():
-            return
+            return false
         let mut refs: List[DataAddr] = []
         let mut e = edit(f, 2 * at.len())
         for k in at:
@@ -188,6 +207,7 @@ impl Calls:
             .Some(statics) => statics.extend(refs.clone())
             .None => pass
         f.data_refs.extend(refs)
+        true
 
 impl Ends:
     ## The last steps of `f`, function `at`, whose static data the link has.
@@ -195,11 +215,14 @@ impl Ends:
         lower_counts(f)
         jumped := self.calls.jumps_first && tail.run_all(f, at, &self.results, &self.env)
         check.jumps = jumped
-        self.calls.apply(f, jumped)
+        did_leaf := self.calls.apply(f, jumped)
         check.after(&"the last calls in place", f, &self.env)
         had := self.calls.frames.get_ref(usize(at)).and_then(fn(x): *x).unwrap_or((0, 0))
-        self.calls.copies.apply(f, had, false, jumped)
+        did_copy := self.calls.copies.apply(f, had, false, jumped)
         check.after(&"copies of small functions", f, &self.env)
+        if self.calls.tidy && (did_leaf || did_copy):
+            tidy_inlined(f, &self.env)
+            check.after(&"tidied copies", f, &self.env)
         _ := tail.run(f, at, &self.results, &self.env)
         check.jumps = true
         check.after(&"tail calls", f, &self.env)
@@ -264,6 +287,7 @@ impl Coded for Calls:
         o.w.len(self.copies.locals)
         put_few(&self.frames, o)
         self.jumps_first.put(o)
+        self.tidy.put(o)
 
     fn get(i: &mut In) -> Calls?:
         .Some(
@@ -273,6 +297,7 @@ impl Coded for Calls:
                 copies: Copies { of: next_few(i)?, locals: usize(i.r.u32()) },
                 frames: next_few(i)?,
                 jumps_first: read(i)?,
+                tidy: read(i)?,
             },
         )
 

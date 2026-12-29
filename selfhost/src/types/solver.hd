@@ -1530,7 +1530,7 @@ tests:
         let mut units: Map[u32, *UnitImpls] = {}
         units[0] = box(UnitImpls { table: box(table), arg_impls: [], unowned: [] })
         view := ImplView {
-            module_of: fn(d: u32) -> u32: paths.def_module(d),
+            module_of: fn(trait_: u32, d: u32) -> u32: paths.def_module(d),
             owners,
             own: .None,
             units,

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Records how often each part of the compiler's stages runs, for the machine
 # code that hd's own engine makes of them (crates/README.md, "hd's Own Engine").
-# It writes the counts into the modules in target/stages/, which every later
-# `hd` loads until an input of a stage changes; other engines skip them. What
-# `hd` writes stays the same. Run scripts/build-stages.sh --hd before it.
+# It writes the counts into the modules in target/stages/, which `hd` loads
+# until an input of a stage changes; other engines skip them. What `hd` writes
+# stays the same. Run scripts/build-stages.sh before it.
 #
 #   bash scripts/engine-profile.sh
 #   scripts/own-engine.sh build --release -p hd_command --features wasmtime
@@ -43,6 +43,6 @@ done
 (cd selfhost && "$stage0" build --release --engine wasmtime --format wasm src/bin/stage_counts.hd)
 "$stage0" --engine wasmtime selfhost/build/release/files/stage_counts.wasm -- \
   "$out/records" "${stages[@]}"
-# With no other work, it writes the manifest of the changed modules.
-rm target/stages/hd-stages.manifest
-bash scripts/build-stages.sh --hd
+# The manifest has the hash of each module.
+rm "$root/target/stages/hd-stages.manifest"
+bash scripts/build-stages.sh

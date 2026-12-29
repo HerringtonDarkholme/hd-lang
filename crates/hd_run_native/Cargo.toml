@@ -19,8 +19,9 @@ test = false
 [features]
 testing = []
 
-# Those of `hd_run_wasmtime`, whose manifest says what each is for, on Linux.
-[dependencies]
+# Those of `hd_run_wasmtime`, whose manifest says what each is for, where the
+# engine runs; elsewhere the crate is empty.
+[target.'cfg(any(all(target_arch = "x86_64", target_os = "linux"), all(target_arch = "aarch64", target_os = "macos")))'.dependencies]
 tempfile = "=3.27.0"
 hd_base = { workspace = true }
 hd_cache = { workspace = true, features = ["disk"] }
@@ -48,16 +49,9 @@ tokio = { version = "=1.53.2", default-features = false, features = [
     "time",
 ] }
 wasmtime = { package = "hd_engine", path = "../hd_engine" }
-cranelift-codegen = { version = "=0.139.0-rc.1", default-features = false, features = ["std", "host-arch"] }
-cranelift-frontend = { version = "=0.139.0-rc.1", default-features = false, features = ["std"] }
-cranelift-native = "=0.139.0-rc.1"
-cranelift-jit = "=0.139.0-rc.1"
-cranelift-module = "=0.139.0-rc.1"
+rustix = { version = "=1.1.6", default-features = false, features = ["fs", "mm", "param", "process", "std", "system", "termios"] }
 
 # Clippy judges these sources in `hd_run_wasmtime`; some of its hints depend on
 # the types of the engine under them.
 [lints.clippy]
 all = "allow"
-
-[target.'cfg(unix)'.dependencies]
-rustix = { version = "=1.1.6", default-features = false, features = ["fs", "process", "std", "system", "termios"] }

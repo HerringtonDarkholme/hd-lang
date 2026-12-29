@@ -166,20 +166,6 @@ impl Table {
         }
         h.finish().0.to_le_bytes()
     }
-
-    /// The slot index of method `name` among the table's method slots:
-    /// a suspending method's abort slot takes the index after it.
-    #[must_use]
-    pub fn slot(&self, name: &str) -> Option<usize> {
-        let mut at = 0;
-        for m in &self.methods {
-            if m.name == name {
-                return Some(at);
-            }
-            at += 1 + usize::from(m.suspends);
-        }
-        None
-    }
 }
 
 fn param(w: &mut Writer, p: Param) {
@@ -368,16 +354,6 @@ mod tests {
         let mut trailing = bytes.clone();
         trailing.push(0);
         assert!(decode(&trailing).is_err());
-    }
-
-    /// A suspending method's abort slot follows it.
-    #[test]
-    fn a_suspending_method_takes_two_slots() {
-        let t = sample();
-        assert_eq!(
-            ["write", "read", "close", "open"].map(|m| t.slot(m)),
-            [Some(0), Some(1), Some(3), None]
-        );
     }
 
     /// A number type's code is its discriminant, and `of` reads it back:

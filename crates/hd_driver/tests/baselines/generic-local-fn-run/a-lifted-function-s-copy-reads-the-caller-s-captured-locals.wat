@@ -9,12 +9,12 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
-  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
+  (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t0 i32) (local $t.0 i32) (local $l.0 i32) (local $l.1 i32) (local $value'1 i64) (local $value'2 i64) (local $width i32) (local $value'3 i64) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $destination i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t0 i32) (local $t.0 i32) (local $l.0 i32) (local $l.1 i32) (local $value'1 i64) (local $value'2 i64) (local $width i32) (local $value'3 i64) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $destination i32)
     ;; 20 |     let (s, l, t) = total([1, 2, 3], 10, "t", "l")
     global.get $stack
     global.get $stack_limit
@@ -129,7 +129,6 @@
       local.set $t6
     end
     local.get $t6
-    local.tee $t7
     local.set $destination
     local.get $value'1
     i64.const 0
@@ -182,12 +181,12 @@
       i32.const 45
       i32.store8 $heap
     end
-    local.get $t7
+    local.get $t6
     local.get $t1
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t7
+    local.get $t6
     local.get $t2
     i32.add
     local.get $l.0
@@ -200,12 +199,12 @@
       local.get $l.0
       call $rt:release_ref
     end
-    local.get $t7
+    local.get $t6
     local.get $t3
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t7
+    local.get $t6
     local.get $t4
     i32.add
     local.get $t.0
@@ -236,7 +235,7 @@
     i32.add
     global.set $stack
   )
-  (func $total (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $offset i32) (param $tag.0 i32) (param $tag.1 i32) (param $label.0 i32) (param $label.1 i32) (result i32 i32 i32 i32 i32) (local $seen i32) (local $sum i32) (local $t0 i32) (local $x i32) (local $t1 i32)
+  (func $total (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $offset i32) (param $tag.0 i32) (param $tag.1 i32) (param $label.0 i32) (param $label.1 i32) (result i32 i32 i32 i32 i32) (local $seen i32) (local $sum i32) (local $t0 i32)
     ;; 13 |     for x in xs:
     block
       loop
@@ -244,6 +243,9 @@
         local.get $xs.len
         i32.ge_u
         br_if 1
+    ;; 15 |         sum += a + b
+        local.get $sum
+    ;; 13 |     for x in xs:
         local.get $xs.buffer.ptr
         local.get $t0
         local.get $t0
@@ -254,7 +256,6 @@
         i32.mul
         i32.add
         i32.load $heap
-        local.set $x
     ;; 14 |         let (a, b, _) = shift(x)
         local.get $seen
         i32.const 1
@@ -263,12 +264,6 @@
         local.get $offset
         local.get $seen
         i32.add
-        local.set $t1
-    ;; 15 |         sum += a + b
-        local.get $sum
-    ;; 14 |         let (a, b, _) = shift(x)
-        local.get $x
-        local.get $t1
     ;; 15 |         sum += a + b
         i32.add
         i32.add
@@ -278,11 +273,14 @@
       end
     end
     ;; 16 |     let (l, _, t) = shift(label)
-    local.get $xs.buffer.ptr
     local.get $xs.buffer.capacity
-    local.get $t0
-    local.get $xs.len
-    call $rt:release_spilled
+    if
+      local.get $xs.buffer.ptr
+      local.get $xs.buffer.capacity
+      i32.const 4
+      i32.mul
+      call $free_room
+    end
     local.get $seen
     i32.const 1
     i32.add

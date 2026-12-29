@@ -1,9 +1,4 @@
-//! What only Wasmtime does: the compiler's own stages run on it, whatever
-//! engine runs the user's program. `no_wasmtime.rs` has the same items for a
-//! build without it; `engine.rs` picks one.
-
-/// Why this build lacks the engine: nothing, it has it.
-pub(crate) const UNAVAILABLE: Option<&str> = None;
+//! The images of the compiler's stages on Wasmtime, and what runs them.
 
 /// The image of a stage, which [`stage_runner`] loads; its code counts what it
 /// runs when `metered`.

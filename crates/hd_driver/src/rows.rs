@@ -34,7 +34,7 @@ pub(crate) enum Kind {
 
 /// A record: its key, and the bytes that the store had there, with where
 /// those of its rows start.
-type Set = (CachePlace, Option<(Arc<[u8]>, usize)>);
+type Set = (CachePlace, Option<(CacheSection, usize)>);
 
 pub(crate) struct Rows<'a> {
     store: &'a dyn CacheStore,
@@ -115,18 +115,18 @@ impl<'a> Rows<'a> {
         };
         let (_, old) = set.get_or_init(|| {
             let place = CachePlace::new(toolchain, key, false);
-            let old = place.read(self.store).and_then(|bytes| {
+            let old = place.held(self.store).and_then(|bytes| {
                 let mut r = Reader::new(&bytes);
                 r.blob();
                 let at = r.pos();
-                r.ok().then(|| (bytes.into(), at))
+                r.ok().then_some((bytes, at))
             });
             (place, old)
         });
         (old.as_ref()).map_or_default(|(bytes, _)| Reader::new(bytes).blob().to_vec())
     }
 
-    fn old(&self, at: usize) -> Option<&(Arc<[u8]>, usize)> {
+    fn old(&self, at: usize) -> Option<&(CacheSection, usize)> {
         self.sets.get(at)?.get()?.1.as_ref()
     }
 
@@ -136,8 +136,11 @@ impl<'a> Rows<'a> {
         at: usize,
         range: &std::ops::Range<usize>,
     ) -> Option<Vec<CacheSection>> {
-        let (bytes, start) = self.old(at)?;
-        sections_in(bytes, start + range.start..start + range.end)
+        let (record, start) = self.old(at)?;
+        let row = start + range.start..start + range.end;
+        record.get(row.clone())?;
+        let first = record.range.start;
+        sections_in(&record.bytes, first + row.start..first + row.end)
     }
 
     /// The sections of the `check` entry that a module's row in set `at`
@@ -185,9 +188,8 @@ impl<'a> Rows<'a> {
             let (bytes, start) = old.as_ref()?;
             bytes.get(start + from..start + from + len)
         };
-        let mut w = Writer::default();
-        w.blob(index);
         let mut changed = changed;
+        let mut pieces = Vec::new();
         for _ in 0..rows.count() {
             let bytes = match rows.u8() {
                 0 => of_old(rows),
@@ -202,10 +204,16 @@ impl<'a> Rows<'a> {
             };
             // ruled out: the loop names a row of the index it read, or one
             // that this run told it of.
-            w.bytes.extend_from_slice(bytes.unwrap_or_default());
+            pieces.push(bytes.unwrap_or_default());
         }
-        if changed {
-            place.write(self.store, &w.bytes);
+        if !changed {
+            return;
         }
+        let mut w = Writer::default();
+        w.blob(index);
+        for bytes in pieces {
+            w.bytes.extend_from_slice(bytes);
+        }
+        place.write(self.store, &w.bytes);
     }
 }

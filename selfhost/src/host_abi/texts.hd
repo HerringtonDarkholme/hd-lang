@@ -5,7 +5,9 @@
 use std.collections.Set
 use std.text.StringBuilder
 use pkg.host_abi.names.rust_literal
-use pkg.host_abi.rust_table.WIDTH
+
+# The widest line of the repository's Rust, which rustfmt keeps.
+let WIDTH: usize = 100
 
 # What a text's `{value}` is.
 @derive(Eq, Debug)

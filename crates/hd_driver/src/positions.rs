@@ -7,6 +7,8 @@ use std::sync::Arc;
 use hd_base::wire::Writer;
 use hd_base::{BuildProfile, HashMap};
 
+use crate::CacheSection;
+
 /// What a build knows of the bodies in its modules, for as long as a panic
 /// may ask for it.
 pub struct Positions {
@@ -28,7 +30,8 @@ struct Module {
     /// Its path as its declarations print.
     printed: String,
     file: String,
-    check: Arc<[u8]>,
+    /// The names of its bodies' frames, a section of its `check` entry.
+    frames: CacheSection,
     /// How many code lines the file has, and the line of each.
     code_lines: Arc<[u8]>,
 }
@@ -48,14 +51,14 @@ impl Positions {
     pub(crate) fn new(pool: &mut PositionPool, output: &crate::Output) -> Self {
         let mut modules = HashMap::default();
         for (m, path) in output.modules.iter().enumerate() {
-            let (Some(check), Some(code_lines)) = (&output.checks[m], output.code_lines.get(m))
-            else {
+            let check = output.checks[m].as_ref().and_then(|check| check.get(7));
+            let (Some(frames), Some(code_lines)) = (check, output.code_lines.get(m)) else {
                 continue;
             };
             let new = Module {
                 printed: output.printed[m].clone(),
                 file: output.files[m].clone(),
-                check: Arc::clone(check),
+                frames: frames.clone(),
                 code_lines: Arc::clone(code_lines),
             };
             let same = pool.0.entry(path.clone()).or_default();
@@ -127,11 +130,10 @@ impl Positions {
 
 impl Module {
     fn answer(&self, show: Show<'_>) -> Vec<u8> {
-        let sections = crate::split_sections(&self.check).unwrap_or_default();
         let mut w = Writer::default();
         w.str(&self.printed);
         w.str(&show(&self.file));
-        w.blob(sections.get(7).copied().unwrap_or_default());
+        w.blob(&self.frames);
         w.bytes.extend_from_slice(&self.code_lines);
         w.bytes
     }

@@ -55,12 +55,17 @@ pub struct Source:
 
 ## The next one of a job, or `.None` for an item with none.
 pub fn read_source(r: &mut Reader) -> Source?:
+    read_source_entry(r)._0
+
+## [`read_source`] alongside whether the item is a program entry root.
+pub fn read_source_entry(r: &mut Reader) -> (Source?, bool):
     flags := r.u8()
+    entry := flags & ENTRY != 0
     if flags & HAS == 0:
-        return .None
+        return (.None, entry)
     hash := r.hash()
     let bytes: Hash128? = if flags & WHOLE_BYTES != 0: .Some(r.hash()) else: .None
-    .Some(Source { flags, hash, bytes })
+    (.Some(Source { flags, hash, bytes }), entry)
 
 ## What keys hold of a build's settings.
 @derive(Clone)
@@ -85,6 +90,23 @@ pub fn inlined_key(own: Hash128, effects: Hash128) -> Hash128:
 pub fn effects_key(own: Hash128) -> Hash128:
     let mut h = stable("stored-effects-v1")
     h.hash(own)
+    h.finish()
+
+## The key of the owned form of `wire`, a body the compiler wrote for `id`.
+pub fn written_key(
+    program: Hash128,
+    entry: bool,
+    fetched: bool,
+    wire: &List[u8],
+    id: Hash128,
+) -> Hash128:
+    let mut h = stable("owned-written-body-v6")
+    h.hash(program)
+    h.u8(if entry: 1 else: 0)
+    h.u8(if fetched: 1 else: 0)
+    h.len(wire.len())
+    h.bytes(wire, 0, wire.len())
+    h.hash(id)
     h.finish()
 
 ## The key of the owned forms of one component of a release build's calls,

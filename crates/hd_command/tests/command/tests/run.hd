@@ -4,7 +4,7 @@
 use pkg.cached.own_images
 use pkg.session.engines
 use pkg.world.needing
-use pkg.{Place, checkout, exits, place, prints, program, version, wasmtime}
+use pkg.{Place, checkout, exits, place, prints, program, released, version, wasmtime}
 use std.fs.{FsRead, FsWrite, create_dir_all, read_text, set_permissions, stat}
 use std.host.{Env, Sys}
 use std.path.Path
@@ -28,10 +28,10 @@ fn offline(command: *mut Command) -> *mut Command $ Sys:
     command
 
 # A file of the checkout.
-fn source!(path: string) -> string $ FsRead:
+fn source!(path: string) -> string $ Env + FsRead:
     read_text!(checkout!().join(path)).expect(path)
 
-fn hello!() -> string $ FsRead:
+fn hello!() -> string $ Env + FsRead:
     source!("spec/conformance/cli/workspace-root-members/app/src/main.hd")
 
 # What each sample prints. A directory is a package, run as `hd run` from
@@ -250,27 +250,28 @@ it("cleans only a cache of hd"):
         for folder in ["src", ""]:
             version := at.root.join("cache/pkg/github.com/acme/json@2.1.0")
             set_permissions!(version.join(folder), 0o555).unwrap()
-    clean := fn!(cache: string) -> ProcessOutput:
+    clean := fn!(cache: string) -> *mut Command:
         path := at.root.join(cache).to_string()
-        at.command!(["clean", "--cache"]).env("HD_CACHE", path).run!().unwrap()
+        at.command!(["clean", "--cache"]).env("HD_CACHE", path)
     # The first takes the image that it runs from.
     own_images!(&Place { root: at.root, cache: at.root.join("cache") }, ["hd"])
-    cleaned := clean!("cache")
+    cleaned := clean!("cache").run!().unwrap()
     exits(&cleaned, 0)
     said := "removed github.com/acme/json@2.1.0\nremoved 1 version from "
     assert(cleaned.stdout.starts_with(said), cleaned.stdout)
     assert(at.has!("cache"), "the cache itself is gone")
     assert(!at.has!("cache/pkg") && !at.has!("cache/obj"), "it is not empty")
-    again := clean!("cache").stdout
+    # This one makes the image, for itself alone.
+    again := clean!("cache").run!().unwrap().stdout
     assert(again.contains("is empty"), again)
-    exits(&clean!("mine"), 101)
+    exits(&released(clean!("mine")).run!().unwrap(), 101)
     assert_equal(at.read!("mine/notes.txt"), "mine")
 
 # A tree hash's form, which `hd.sum` lines hold.
 let HASH: string = "h1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 
 # A package `name` that requires `money`, a package in its folder.
-fn moneyed!(name: string, own: string) -> Place $ FsRead + FsWrite + TestRunner:
+fn moneyed!(name: string, own: string) -> Place $ Env + FsRead + FsWrite + TestRunner:
     place!(
         name,
         [

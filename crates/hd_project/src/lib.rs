@@ -112,11 +112,6 @@ impl MemorySources {
             .insert(path.to_owned(), (Arc::from(text.as_bytes()), stamp));
     }
 
-    /// Removes the file at `path`.
-    pub fn remove(&mut self, path: &str) {
-        self.files.remove(path);
-    }
-
     /// Keeps the files whose path `keep` accepts.
     pub fn retain(&mut self, keep: impl Fn(&str) -> bool) {
         self.files.retain(|p, _| keep(p));
@@ -344,7 +339,6 @@ pub struct Module {
     /// Its compile unit (`docs/compiler/resolution.md` §4.8): a strongly
     /// connected group of the module graph; none before that is made.
     pub unit: UnitId,
-    pub role: Role,
     /// Index into `ModuleTable::packages`: 0 is the root package.
     pub package: u16,
 }
@@ -365,23 +359,15 @@ pub struct Unit {
 pub struct ModuleTable {
     /// Package names: the root, then each dependency.
     pub packages: Vec<String>,
-    /// Per package: its identity, as `PackageIn::identity`.
-    pub identities: Vec<String>,
     /// Per package: its module root, which its module paths start with,
     /// unique in the table.
     pub roots: Vec<String>,
     /// Display paths by `FileId`: package-relative for the root package,
     /// `<pkg>/path` for a dependency.
     pub files: Vec<String>,
-    /// Where each file's text comes from: (package index, relative path).
-    pub sources: Vec<(u16, String)>,
     pub modules: Vec<Module>,
     /// The units, once the module graph is made.
     pub units: Vec<Unit>,
-    /// The file listed outside its package's roots for the module that it
-    /// would be under the source root (`Table.outside` of
-    /// `selfhost/src/modules/table.hd`), for `unknown-module`'s layout hint.
-    pub outside: HashMap<String, String>,
     /// How user text shows each module root that differs from its package's
     /// identifier, or whose package shares its name with another, sorted by
     /// root.

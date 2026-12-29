@@ -1,0 +1,13 @@
+# @dump: wat
+# @build: wasmtime release
+# A number read from its bytes through a vector: the list's length is compared
+# once and the bytes are loaded once, where putting it together from the bytes
+# takes a check, a load and a shift for each. `selfhost/src/hash/le.hd` reads
+# all that the compiler's stages hash and take from each other this way.
+use std.simd.Simd
+
+fn u32_at(bytes: &List[u8], at: usize) -> u32:
+    Simd::[u8, 4]::load(bytes, at).bitcast::[u32, 1]().lane(0)
+
+fn u64_at(bytes: &List[u8], at: usize) -> u64:
+    Simd::[u8, 8]::load(bytes, at).bitcast::[u64, 1]().lane(0)

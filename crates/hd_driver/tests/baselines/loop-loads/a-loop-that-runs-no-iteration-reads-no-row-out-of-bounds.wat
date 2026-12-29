@@ -15,7 +15,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block'1 i32) (local $t0 i32) (local $item.buffer.ptr i32) (local $item.buffer.capacity i32) (local $block'2 i32) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $value'4 i64) (local $t1 i32) (local $t2 i32) (local $destination i32) (local $at i32) (local $t3 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block'1 i32) (local $t0 i32) (local $item.buffer.ptr i32) (local $item.buffer.capacity i32) (local $block'2 i32) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $value'4 i64) (local $t1 i32) (local $destination i32) (local $at i32)
     ;; 17 |     a := [[1, 2], [3]]
     global.get $stack
     global.get $stack_limit
@@ -236,7 +236,6 @@
       local.set $t1
     end
     local.get $t1
-    local.tee $t2
     local.set $destination
     local.get $value'1
     i64.const 0
@@ -289,12 +288,12 @@
       i32.const 45
       i32.store8 $heap
     end
-    local.get $t2
+    local.get $t1
     local.get $block'1
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t2
+    local.get $t1
     local.get $item.buffer.ptr
     i32.add
     local.set $block'1
@@ -371,9 +370,10 @@
     local.get $t0
     i32.const 80
     i32.add
-    local.tee $t3
     call $"impl[T] Drop for List[T].drop[List[i64]]"
-    local.get $t3
+    local.get $t0
+    i32.const 80
+    i32.add
     call $"impl[T] Drop for Buffer[T].drop[List[i64]]"
     local.tee $value'1
     local.tee $value'2

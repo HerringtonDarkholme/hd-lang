@@ -12,7 +12,7 @@
   (import "fixture" "impl HasFacts for Record by Structure.structure handle 0 0#once" (global $"impl HasFacts for Record by Structure.structure handle 0 0#once" (mut i32)))
   (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $second i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $second i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
     ;; 45 |     first := inspect_field()
     i32.const 735 ;; &"name"
     i32.const 4
@@ -60,16 +60,15 @@
       local.set $t5
     end
     local.get $t5
-    local.tee $t6
     local.get $t0
     local.get $t1
     call $rt:memory_copy/0/0
-    local.get $t6
+    local.get $t5
     local.get $t1
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t6
+    local.get $t5
     local.get $t3
     i32.add
     local.get $second

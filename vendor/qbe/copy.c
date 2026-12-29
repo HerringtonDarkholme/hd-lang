@@ -66,6 +66,8 @@ visit(Fn *fn, Ref r, int w, int f(Fn *, Ref, int))
 	return ret;
 }
 
+static THREAD Ref *uwlstk;
+
 static int
 uwl(Fn *fn, Ref r, int w)
 {
@@ -76,54 +78,65 @@ uwl(Fn *fn, Ref r, int w)
 	Ins *i;
 	Ref rc;
 	int64_t v;
+	uint nstk;
 
-	assert(rtype(r) == RTmp);
-	t = &fn->tmp[r.val];
-	for (u=t->use; u<&t->use[t->nuse]; u++) {
-		switch (u->type) {
-		case UPhi:
-			p = u->u.phi;
-			/* during gvn, phi nodes may be
-			 * replaced by other temps; in
-			 * this case, the replaced phi
-			 * uses are added to the
-			 * replacement temp uses and
-			 * Phi.to is set to R */
-			if (p->visit || req(p->to, R))
+	if (!uwlstk)
+		uwlstk = vnew(0, sizeof uwlstk[0], PHeap);
+	vgrow(&uwlstk, 1);
+	uwlstk[0] = r;
+	nstk = 1;
+	while (nstk) {
+		r = uwlstk[--nstk];
+		assert(rtype(r) == RTmp);
+		t = &fn->tmp[r.val];
+		for (u=t->use; u<&t->use[t->nuse]; u++) {
+			switch (u->type) {
+			case UPhi:
+				p = u->u.phi;
+				/* during gvn, phi nodes may be
+				 * replaced by other temps; in
+				 * this case, the replaced phi
+				 * uses are added to the
+				 * replacement temp uses and
+				 * Phi.to is set to R */
+				if (p->visit || req(p->to, R))
+					continue;
+				markphi(p, 1);
+				vgrow(&uwlstk, nstk+1);
+				uwlstk[nstk++] = p->to;
 				continue;
-			markphi(p, 1);
-			if (uwl(fn, p->to, w))
-				continue;
-			break;
-		case UIns:
-			i = u->u.ins;
-			assert(i != 0);
-			if (i->op == Ocopy)
-				if (uwl(fn, i->to, w))
+			case UIns:
+				i = u->u.ins;
+				assert(i != 0);
+				if (i->op == Ocopy) {
+					vgrow(&uwlstk, nstk+1);
+					uwlstk[nstk++] = i->to;
 					continue;
-			if (ext(i, &e)) {
-				if (e.usew <= w)
-					continue;
-				if (uwl(fn, i->to, w))
-					continue;
-			}
-			if (i->op == Oand) {
-				if (req(r, i->arg[0]))
-					rc = i->arg[1];
-				else {
-					assert(req(r, i->arg[1]));
-					rc = i->arg[0];
 				}
-				if (isconbits(fn, rc, &v)
-				&& bitwidth(v) <= w)
+				if (ext(i, &e)) {
+					if (e.usew <= w)
+						continue;
+					vgrow(&uwlstk, nstk+1);
+					uwlstk[nstk++] = i->to;
 					continue;
-				break;
+				}
+				if (i->op == Oand) {
+					if (req(r, i->arg[0]))
+						rc = i->arg[1];
+					else {
+						assert(req(r, i->arg[1]));
+						rc = i->arg[0];
+					}
+					if (isconbits(fn, rc, &v)
+					&& bitwidth(v) <= w)
+						continue;
+					return 0;
+				}
+				return 0;
+			default:
+				return 0;
 			}
-			break;
-		default:
-			break;
 		}
-		return 0;
 	}
 	return 1;
 }
@@ -177,6 +190,19 @@ dwlundo(uint n)
 	}
 }
 
+typedef struct DwlFrame DwlFrame;
+
+struct DwlFrame {
+	enum { DwlEval, DwlPhi, DwlAnd, DwlBin } kind;
+	Ref r;
+	int w;
+	uint top;
+	Phi *p;
+	uint arg;
+};
+
+static THREAD DwlFrame *dwlstk;
+
 /* free what the thread keeps from one function to the next */
 void
 copyfree()
@@ -189,6 +215,12 @@ copyfree()
 		vfree(dwltrail);
 	dwltrail = 0;
 	ndwltrail = 0;
+	if (uwlstk)
+		vfree(uwlstk);
+	uwlstk = 0;
+	if (dwlstk)
+		vfree(dwlstk);
+	dwlstk = 0;
 }
 
 static int
@@ -198,76 +230,165 @@ dwl(Fn *fn, Ref r, int w)
 	Tmp *t;
 	Phi *p;
 	Ins *i;
-	uint n, top;
+	DwlFrame *f;
+	uint nstk;
 	int64_t v;
-	int x;
+	int x, res;
 
-	if (isconbits(fn, r, &v)
-	&& bitwidth(v) <= w)
-		return 1;
-	if (w <= 0)
-		return 0;
-	if (rtype(r) != RTmp)
-		return 0;
-	t = &fn->tmp[r.val];
-	if (t->cls != Kw)
-		return 0;
-
-	if (!t->def) {
-		/* phi def */
-		for (p=fn->rpo[t->bid]->phi; p; p=p->link)
-			if (req(p->to, r))
-				break;
-		assert(p);
-		if (p->visit && p->visit <= w)
-			return 1;
-		dwlmark(p, w);
-		for (n=0; n<p->narg; n++)
-			if (!dwl(fn, p->arg[n], w))
-				return 0;
-		return 1;
-	}
-
-	i = t->def;
-	if (i->op == Ocopy)
-                return dwl(fn, i->arg[0], w);
-	if (i->op == Oshr || i->op == Osar) {
-		if (isconbits(fn, i->arg[1], &v))
-		if (0 < v && v < 32) {
-			if (i->op == Oshr && w+v >= 32)
-				return 1;
-			if (w < 32) {
-				if (i->op == Osar)
-					w = min(31, w+v);
-				else
-					w = min(32, w+v);
+	if (!dwlstk)
+		dwlstk = vnew(0, sizeof dwlstk[0], PHeap);
+	vgrow(&dwlstk, 1);
+	dwlstk[0] = (DwlFrame){.kind = DwlEval, .r = r, .w = w};
+	nstk = 1;
+	res = -1;
+	for (;;) {
+		if (res != -1) {
+			if (nstk == 0)
+				return res;
+			f = &dwlstk[nstk - 1];
+			switch (f->kind) {
+			case DwlPhi:
+				if (res == 0) {
+					nstk--;
+					continue;
+				}
+				if (f->arg < f->p->narg) {
+					Ref next = f->p->arg[f->arg++];
+					int nw = f->w;
+					vgrow(&dwlstk, nstk + 1);
+					dwlstk[nstk++] = (DwlFrame){.kind = DwlEval, .r = next, .w = nw};
+					res = -1;
+					continue;
+				}
+				nstk--;
+				res = 1;
+				continue;
+			case DwlAnd:
+				if (res == 1) {
+					nstk--;
+					continue;
+				}
+				dwlundo(f->top);
+				f->kind = DwlEval;
+				res = -1;
+				continue;
+			case DwlBin:
+				if (res == 0) {
+					nstk--;
+					continue;
+				}
+				f->kind = DwlEval;
+				res = -1;
+				continue;
+			default:
+				die("unreachable");
 			}
 		}
-		return dwl(fn, i->arg[0], w);
-	}
-	if (iscmp(i->op, &x, &x))
-		return w >= 1;
-	if (i->op == Oand) {
-		top = ndwltrail;
-		if (dwl(fn, i->arg[0], w))
-			return 1;
-		dwlundo(top);
-		return dwl(fn, i->arg[1], w);
-	}
-	if (i->op == Oor || i->op == Oxor) {
-		if (dwl(fn, i->arg[0], w)
-		&& dwl(fn, i->arg[1], w))
-			return 1;
-		return 0;
-	}
-	if (ext(i, &e)) {
-		if (e.zext && e.usew <= w)
-			return 1;
-		w = min(w, e.nopw);
-		return dwl(fn, i->arg[0], w);
-	}
 
-	return 0;
+		f = &dwlstk[nstk - 1];
+		r = f->r;
+		w = f->w;
+		if (isconbits(fn, r, &v)
+		&& bitwidth(v) <= w) {
+			nstk--;
+			res = 1;
+			continue;
+		}
+		if (w <= 0 || rtype(r) != RTmp) {
+			nstk--;
+			res = 0;
+			continue;
+		}
+		t = &fn->tmp[r.val];
+		if (t->cls != Kw) {
+			nstk--;
+			res = 0;
+			continue;
+		}
+
+		if (!t->def) {
+			/* phi def */
+			for (p=fn->rpo[t->bid]->phi; p; p=p->link)
+				if (req(p->to, r))
+					break;
+			assert(p);
+			if (p->visit && p->visit <= w) {
+				nstk--;
+				res = 1;
+				continue;
+			}
+			dwlmark(p, w);
+			if (p->narg == 0) {
+				nstk--;
+				res = 1;
+				continue;
+			}
+			f->kind = DwlPhi;
+			f->p = p;
+			f->arg = 1;
+			vgrow(&dwlstk, nstk + 1);
+			dwlstk[nstk++] = (DwlFrame){.kind = DwlEval, .r = p->arg[0], .w = w};
+			continue;
+		}
+
+		i = t->def;
+		if (i->op == Ocopy) {
+			f->r = i->arg[0];
+			continue;
+		}
+		if (i->op == Oshr || i->op == Osar) {
+			if (isconbits(fn, i->arg[1], &v))
+			if (0 < v && v < 32) {
+				if (i->op == Oshr && w+v >= 32) {
+					nstk--;
+					res = 1;
+					continue;
+				}
+				if (w < 32) {
+					if (i->op == Osar)
+						w = min(31, w+v);
+					else
+						w = min(32, w+v);
+				}
+			}
+			f->r = i->arg[0];
+			f->w = w;
+			continue;
+		}
+		if (iscmp(i->op, &x, &x)) {
+			nstk--;
+			res = w >= 1;
+			continue;
+		}
+		if (i->op == Oand) {
+			f->kind = DwlAnd;
+			f->r = i->arg[1];
+			f->top = ndwltrail;
+			vgrow(&dwlstk, nstk + 1);
+			dwlstk[nstk++] = (DwlFrame){.kind = DwlEval, .r = i->arg[0], .w = w};
+			continue;
+		}
+		if (i->op == Oor || i->op == Oxor) {
+			f->kind = DwlBin;
+			f->r = i->arg[1];
+			vgrow(&dwlstk, nstk + 1);
+			dwlstk[nstk++] = (DwlFrame){.kind = DwlEval, .r = i->arg[0], .w = w};
+			continue;
+		}
+		if (ext(i, &e)) {
+			if (e.zext && e.usew <= w) {
+				nstk--;
+				res = 1;
+				continue;
+			}
+			f->r = i->arg[0];
+			f->w = min(w, e.nopw);
+			continue;
+		}
+
+		nstk--;
+		res = 0;
+	}
 }
 
 /* is the ref narrower than w bits */

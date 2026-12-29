@@ -32,7 +32,7 @@ it("makes a form again that another directory stored at a new place"):
     # The record named the forms made for the old `Inner`; read and refused,
     # they were made again, beside the edited `main`. Through the index
     # alone, only `main` would be.
-    owned := first.read!("trace.json").count("\"collect: own passes\"")
+    owned := first.read!("trace.json").count("\"made body ")
     assert(owned > 1, "$owned bodies owned: the record's forms were not read")
     clean := shop!("clean", drops, edited)
     clean.own_objects!()

@@ -1077,10 +1077,8 @@
             local.get $t1
             local.get $t4
             i64.store $heap offset=24
-            i64.const -5989015086847285832
-            local.set $t4
             local.get $t1
-            local.get $t4
+            i64.const -5989015086847285832
             i64.store $heap offset=32
           end
           block

@@ -305,7 +305,7 @@ impl Store {
             match found {
                 Found::Miss => return None,
                 Found::Placed(file, offset, len) => {
-                    return machine::read_exact_at(&file, usize::try_from(len).ok()?, offset).ok();
+                    return stored(&file, offset, len);
                 }
                 // Another thread put it since the look above. When it also
                 // published it since and let it go, the disk has it.
@@ -456,6 +456,13 @@ pub(crate) fn is_due(
     let answer = given[0].as_deref().unwrap_or_default();
     // Done, no failure, and the answer.
     Ok(answer == [1, 0, 1])
+}
+
+/// The entry of `len` bytes at `at` in the pack `file`; none when they are not
+/// what a run wrote there. cost: one read and one hash of them.
+fn stored(file: &File, at: u64, len: u64) -> Option<Arc<[u8]>> {
+    let bytes = machine::read_exact_at(file, usize::try_from(len).ok()?, at).ok()?;
+    hd_cache::is_whole(&bytes).then_some(bytes)
 }
 
 enum Found {

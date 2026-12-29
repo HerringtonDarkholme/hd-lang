@@ -3,7 +3,8 @@
 ## compiler, and the checksum of the rest, so that an entry that a crash or a
 ## disk damaged is a miss (`docs/compiler/data-structures.md` §3.20). All
 ## numbers are little-endian.
-use pkg.cache.format.{hash_at, u16_at, u32_at, u64_at}
+use pkg.cache.format.{hash_at, u16_at}
+use pkg.hash.le.{u32_at, u64_at}
 use pkg.cache.key.Key
 use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.types.bytes_out.byte_slice

@@ -1,7 +1,7 @@
 //! A stack trace has every function that had called another, those too whose
 //! bodies are in place of a call.
 
-#![cfg(all(target_arch = "x86_64", target_os = "linux"))]
+#![cfg(engine_supported)]
 
 use wasm_encoder::{
     BlockType, CodeSection, ExportKind, ExportSection, Function, FunctionSection, Instruction as I,

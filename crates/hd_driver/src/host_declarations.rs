@@ -6,7 +6,7 @@ use hd_base::diag::DiagBuf;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{NotImplemented, Stage, StageResult};
 
-use crate::{CheckOut, Run, lock};
+use crate::{Run, lock};
 
 /// Package metadata needed to validate paired host declarations and form
 /// nominal provider identities. It neither installs nor grants a provider.
@@ -41,10 +41,7 @@ impl HostPackage {
 impl Run<'_> {
     /// Runs the front stage's job `what` about the run as a whole.
     pub(crate) fn package_job(&self, what: &str, job: Vec<u8>) -> StageResult<Vec<u8>> {
-        let mut instance = self.files.stages.hold()?;
-        self.answering(&mut instance, |instance, serve| {
-            instance.package(what, job, serve)
-        })
+        self.serving(|instance, serve| instance.package(what, job, serve))
     }
 
     /// Checks that sources and manifests agree, on every build, cache hits
@@ -53,14 +50,7 @@ impl Run<'_> {
     /// Cost: a look at each module; the job when a file may hold a marker or a
     /// table lists a trait.
     pub(crate) fn check_host_declarations(&self) {
-        let marked = |m: usize| {
-            let package = usize::from(self.table.modules[m].package);
-            // The compiler-owned standard library has no manifest.
-            self.skim_of(m).file.host_marker && self.table.identities[package] != "std"
-        };
-        if !self.host_packages.iter().any(HostPackage::lists)
-            && !(0..self.table.modules.len()).any(marked)
-        {
+        if !self.host_packages.iter().any(HostPackage::lists) && !self.decided.any_host_marker {
             return;
         }
         let found = self.package_job("hosts", b"hosts\n".to_vec());
@@ -125,17 +115,7 @@ impl Run<'_> {
             if !self.host_packages.iter().any(HostPackage::lists) {
                 return Vec::new();
             }
-            let sections: Vec<_> = (0..self.check.len())
-                .map(|m| self.check_part(m, CheckOut::C_TABLES))
-                .filter(|section| !section.is_empty())
-                .collect();
-            let mut job = Writer::default();
-            job.bytes.extend_from_slice(b"owners\n");
-            job.len_of(&sections);
-            for section in &sections {
-                job.blob(section);
-            }
-            let made = self.package_job("owners", job.bytes);
+            let made = self.package_job("owners", b"owners\n".to_vec());
             self.stage(Stage::PackageResult, made).unwrap_or_default()
         })
     }

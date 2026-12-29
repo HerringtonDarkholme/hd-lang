@@ -10,7 +10,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $until_long (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32) (local $n i32) (local $t0 i32) (local $t.0 i32) (local $t1 i32)
+  (func $until_long (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32) (local $n i32) (local $t0 i32) (local $t.0 i32)
     ;; 8 |     let n: usize = 0
     global.get $stack
     global.get $stack_limit
@@ -144,9 +144,10 @@
     local.get $t0
     i32.const 8
     i32.add
-    local.tee $t1
     call $"impl[T] Drop for ListIntoIter[T].drop[string]"
-    local.get $t1
+    local.get $t0
+    i32.const 8
+    i32.add
     call $"impl[T] Drop for Buffer[T].drop[string]"
     ;; 16 |     n
     local.get $n

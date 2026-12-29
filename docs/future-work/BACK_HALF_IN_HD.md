@@ -50,8 +50,8 @@ None for the owner: no language, command line or output changes.
 
 | Rust | Lines | Why it can go |
 | --- | --- | --- |
-| `tir/body.rs`, `tir/pack.rs` | 606 | a body is its stored bytes |
-| `own/`, `own.rs`, `own_answers.rs` | about 3,000 | the walk keys its entries by hash, in hd |
+| `tir/body.rs` | about 400 | a body is its stored bytes |
+| `own/`, `own.rs` | about 2,600 | the walk keys its entries by hash, in hd |
 | `collect_stage.rs`, `opt_answers.rs`, `collected.rs`, `copies.rs`, `unit_decls.rs` | about 1,500 | an answer is a lookup of bytes |
 
 What stays is the store, the threads, and the instances of the stages.
@@ -86,11 +86,11 @@ A step that makes the compiler build itself slower is fixed before it lands.
 - Bazel's remote execution names each input by its digest, and a worker
   fetches those that it does not have.
 
-## Alternatives
+## Not To Implement
 
-- **One instance that holds the program and answers all.** Every worker would
+- One instance that holds the program and answers all: every worker would
   wait for it, so parallel work becomes serial.
-- **Tables with every body, whole.** A deep type is written again in each body
-  that names it: quadratic in a nest.
-- **Every name by hash.** A question for each new name of ordinary code, to save
+- Tables with every body, whole: a deep type is written again in each body
+  that names it, quadratic in a nest.
+- Every name by hash: a question for each new name of ordinary code, to save
   bytes that only a nest repeats.

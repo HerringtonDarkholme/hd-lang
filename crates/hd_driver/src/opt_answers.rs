@@ -94,7 +94,7 @@ impl Env<'_> {
     pub(super) fn opt_answer(&self, asked: Question<'_>, told: &mut Told) -> Option<Vec<u8>> {
         let r = &mut Reader::new(asked.bytes);
         let t = self.run.tables(r)?;
-        let mut w = Message::new(told);
+        let mut w = Message::answer(told);
         self.answer(asked.kind, r, &t, &mut w)?;
         r.ok().then(|| w.stated())
     }
@@ -154,7 +154,7 @@ impl Env<'_> {
         if !r.ok() {
             return None;
         }
-        let mut w = Message::new(told);
+        let mut w = Message::answer(told);
         let mut out = Writer::default();
         for def in defs {
             let mut reads = Reads::default();
@@ -176,7 +176,20 @@ impl Env<'_> {
         let section = self.p.items.module_section(def);
         let held = self.run.scenario_hold_target();
         let held = held.is_some_and(|(held, _)| held == def);
-        let bits = [section.is_some(), self.has_body(def), false, false, held];
+        let fetched = (self.run.lazy_body(self.p, def))
+            .and_then(|b| b.wire.as_ref())
+            .is_some_and(|(m, ..)| {
+                self.run.fetched[usize::from(self.run.table.modules[*m].package)]
+            });
+        let bits = [
+            section.is_some(),
+            self.has_body(def),
+            false,
+            false,
+            held,
+            self.entry_root(def),
+            fetched,
+        ];
         w.u8(u8::try_from(flags(&bits)).ok()?);
         if let Some(number) = section {
             w.u32(number);
@@ -223,7 +236,7 @@ impl Env<'_> {
     }
 
     /// Tables, then each unit that declares one of the words' definitions
-    /// (`pkg.program.choosing.Choosing.read_impls`): its number, the path of
+    /// (`pkg.program.choosing.Choosing.read_units`): its number, the path of
     /// each of its modules, and the numbers of the sections that hold its
     /// declarations. For no words, each unit with an implementation that no
     /// goal's trait or type leads to. Cost: a step for each of their modules,
@@ -298,5 +311,29 @@ impl Env<'_> {
         let init = self.constant_init(def, &mut w.reads);
         self.write_def(init.unwrap_or(DefId::NONE), w);
         Some(())
+    }
+
+    /// Where item `def`'s checked body is from (`pkg.program.stored.read_source_entry`):
+    /// a hash and flags (including `entry_root` even when bodiless).
+    pub(crate) fn write_source(&self, def: DefId, w: &mut Writer) {
+        let run = self.run;
+        let entry = self.entry_root(def);
+        let body = run.lazy_body(self.p, def);
+        let source = body.and_then(|b| Some((b.wire.as_ref()?, b.tir_hash()?)));
+        let Some(((module, entry_bytes, at), hash)) = source else {
+            w.u8(u8::from(entry) << 2);
+            return;
+        };
+        let package = usize::from(run.table.modules[*module].package);
+        let views = !run.host.render_tir.is_empty();
+        let std = package + 1 == run.table.packages.len();
+        let bits = [true, std, entry, run.fetched[package], views];
+        w.u8(u8::try_from(flags(&bits)).unwrap_or_default());
+        w.hash(hash);
+        if views {
+            let mut shown = hd_base::StableHasher::new("shown-body");
+            shown.bytes(entry_bytes.get(at.clone()).unwrap_or_default());
+            w.hash(shown.finish());
+        }
     }
 }

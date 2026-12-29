@@ -11,14 +11,14 @@
   (import "fixture" "println[i64]" (func $"println[i64]" (param i64 i32 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl[T] List[T].reserve_for[i64]" (func $"impl[T] List[T].reserve_for[i64]" (param i32 i32)))
-  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
+  (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "impl[T < Clone] List[T] #2.cloned[i64]" (func $"impl[T < Clone] List[T] #2.cloned[i64]" (param i32 i32 i32) (result i32 i32 i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t0 i32) (local $t1 i32) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $destination i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t0 i32) (local $t1 i32) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $destination i32)
     ;; 74 |     let mut b = Bag { items: [1i64, 2, 3, 4] }
     global.get $stack
     global.get $stack_limit
@@ -150,7 +150,6 @@
       local.set $t5
     end
     local.get $t5
-    local.tee $t6
     local.set $destination
     local.get $value'1
     i64.const 0
@@ -203,12 +202,12 @@
       i32.const 45
       i32.store8 $heap
     end
-    local.get $t6
+    local.get $t5
     local.get $t2
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t6
+    local.get $t5
     local.get $t3
     i32.add
     local.get $t1
@@ -563,10 +562,14 @@
     ;; 65 |     f := fn() -> i64:
     local.get $t0
     if
-      local.get $alignment
       local.get $out.buffer.capacity
-      local.get $out.len
-      call $rt:release_spilled
+      if
+        local.get $alignment
+        local.get $out.buffer.capacity
+        i32.const 8
+        i32.mul
+        call $free_room
+      end
     end
     ;; 71 |     i64(out.len())
     local.get $out.len
@@ -574,8 +577,16 @@
     ;; 65 |     f := fn() -> i64:
     local.get $xs.buffer.ptr
     local.get $xs.buffer.capacity
-    local.get $xs.len
-    call $rt:release_spilled
+    local.set $out.buffer.capacity
+    local.set $alignment
+    local.get $out.buffer.capacity
+    if
+      local.get $alignment
+      local.get $out.buffer.capacity
+      i32.const 8
+      i32.mul
+      call $free_room
+    end
     local.get $out
     i32.const 16
     i32.add
@@ -616,22 +627,8 @@
     ;; 40 |     s
     local.get $s
   )
-  (func $pick (param $b i32) (param $whole i32) (result i64) (local $ys.buffer.capacity i32) (local $t0 i32) (local $ys.buffer.ptr i32) (local $s i64) (local $t1 i32) (local $value i32) (local $size i32)
+  (func $pick (param $b i32) (param $whole i32) (result i64) (local $ys.buffer.capacity i32) (local $ys.buffer.ptr i32) (local $s i64) (local $t0 i32) (local $value i32) (local $size i32)
     ;; 18 |     ys := if whole: b.items.clone() else: [9i64]
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 24
-    i32.lt_u
-    if
-      call $rt:panic'1
-      unreachable
-    end
-    global.get $stack
-    i32.const 24
-    i32.sub
-    local.tee $t0
-    global.set $stack
     local.get $whole
     if (result i32)
       local.get $b
@@ -666,15 +663,15 @@
     ;; 21 |     for i in 0..n:
     block
       loop
-        local.get $t1
+        local.get $t0
         local.get $whole
         i32.ge_u
         br_if 1
-        local.get $t1
+        local.get $t0
         local.tee $value
         i32.const 1
         i32.add
-        local.set $t1
+        local.set $t0
     ;; 22 |         drain(b)
         block
           block
@@ -705,17 +702,16 @@
         br 0
       end
     end
-    local.get $ys.buffer.ptr
     local.get $ys.buffer.capacity
-    local.get $whole
-    call $rt:release_spilled
+    if
+      local.get $ys.buffer.ptr
+      local.get $ys.buffer.capacity
+      i32.const 8
+      i32.mul
+      call $free_room
+    end
     ;; 24 |     s
     local.get $s
-    ;; 18 |     ys := if whole: b.items.clone() else: [9i64]
-    local.get $t0
-    i32.const 24
-    i32.add
-    global.set $stack
   )
   (func $copy_twice (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i64) (local $alignment i32) (local $out.buffer.capacity i32) (local $out.len i32) (local $t0 i32) (local $t1 i32) (local $value'1 i32) (local $value'2 i64) (local $out i32) (local $s i64) (local $t2 i32)
     ;; 27 |     n := xs.len()
@@ -845,10 +841,14 @@
     ;; 27 |     n := xs.len()
     local.get $t0
     if
-      local.get $alignment
       local.get $out.buffer.capacity
-      local.get $out.len
-      call $rt:release_spilled
+      if
+        local.get $alignment
+        local.get $out.buffer.capacity
+        i32.const 8
+        i32.mul
+        call $free_room
+      end
     end
     ;; 34 |     i64(out.len()) + s
     local.get $out.len
@@ -858,8 +858,16 @@
     ;; 27 |     n := xs.len()
     local.get $xs.buffer.ptr
     local.get $xs.buffer.capacity
-    local.get $xs.len
-    call $rt:release_spilled
+    local.set $out.buffer.capacity
+    local.set $alignment
+    local.get $out.buffer.capacity
+    if
+      local.get $alignment
+      local.get $out.buffer.capacity
+      i32.const 8
+      i32.mul
+      call $free_room
+    end
     local.get $out
     i32.const 16
     i32.add
@@ -1129,10 +1137,14 @@
     ;; 43 |     n := xs.len()
     local.get $t1
     if
-      local.get $alignment
       local.get $out.buffer.capacity
-      local.get $out.len
-      call $rt:release_spilled
+      if
+        local.get $alignment
+        local.get $out.buffer.capacity
+        i32.const 8
+        i32.mul
+        call $free_room
+      end
     end
     ;; 50 |     i64(out.len()) + s
     local.get $out.len
@@ -1407,17 +1419,29 @@
       end
     end
     ;; 62 |     i64(out.len()) + s
-    local.get $xs.buffer.ptr
     local.get $xs.buffer.capacity
-    local.get $xs.len
-    call $rt:release_spilled
+    if
+      local.get $xs.buffer.ptr
+      local.get $xs.buffer.capacity
+      i32.const 8
+      i32.mul
+      call $free_room
+    end
     ;; 53 |     let mut ys = xs
     local.get $t0
     if
       local.get $alignment
       local.get $out.buffer.capacity
-      local.get $out.len
-      call $rt:release_spilled
+      local.set $xs.buffer.capacity
+      local.set $xs.buffer.ptr
+      local.get $xs.buffer.capacity
+      if
+        local.get $xs.buffer.ptr
+        local.get $xs.buffer.capacity
+        i32.const 8
+        i32.mul
+        call $free_room
+      end
     end
     ;; 62 |     i64(out.len()) + s
     local.get $out.len

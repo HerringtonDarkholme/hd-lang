@@ -161,7 +161,7 @@ pub extern "C" fn hd_input(len: usize) -> *mut u8 {
 }
 
 /// Initializes this worker from its separately fetched std bundle. The host
-/// writes it with hd_input; no compiler request can run before this succeeds.
+/// writes it with `hd_input`; no compiler request can run before this succeeds.
 #[unsafe(no_mangle)]
 pub extern "C" fn hd_std() -> u32 {
     STATE.with_borrow_mut(|state| {

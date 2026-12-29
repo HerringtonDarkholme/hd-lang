@@ -846,7 +846,7 @@ tests:
         )
         body_of := [for k in 0..n => if k + 1 == n: NONE else: u32(k % bodies.len())]
         rows := [for k in 0..n => u32(k)]
-        own := box(keys(pool, paths, file, ZERO, {}, &[], facts, &rows, body_of.clone()))
+        own := box(keys(pool, paths, file, ZERO, false, {}, &[], facts, &rows, body_of.clone()))
         fake.asked = []
         fake.kept = []
         emits := fn(request: List[u8]) -> List[u8]: fake.emitted(request)._0

@@ -1,13 +1,13 @@
 //! The session of a REPL (spec `cli.repl.*`, docs/compiler/live-execution.md)
 //! for the program `hd`, whose commands and rules say what to build and run
 //! (`selfhost/src/command/session.hd` has the jobs): the loaded package, the
-//! inputs, and the engine's [`Session`], which holds the record of their host
-//! calls.
-//! On Node that session is a process of the program `hd`.
+//! inputs, and the session of the engine in this process, which holds the
+//! record of their host calls. On Node that session is a process of the program
+//! `hd`.
 //!
 //! A session has a thread, with the stack a guest needs, that does one job at a
 //! time. On a terminal Ctrl-C interrupts the input that runs through the
-//! session's [`Stopper`]: an input that computes is stopped
+//! session's [`hd_run_wasmtime::Stopper`]: an input that computes is stopped
 //! (`cli.repl.stop`), and one that waits on the host is cancelled at once,
 //! running its `defer` suites (`cli.repl.cancel`). The session picks which by
 //! the input's state.
@@ -37,7 +37,7 @@ use hd_run::{RunEnd, journal::End};
 
 use crate::engine::EngineKind;
 #[cfg(feature = "wasmtime")]
-use crate::engine::{Ran, Session, Stopper};
+use crate::engine::{Session, Stop};
 use crate::lsp_job::ask_of;
 #[cfg(feature = "wasmtime")]
 use crate::prompt::Prompt;
@@ -48,7 +48,7 @@ use crate::{Wall, disk, report};
 /// cancels the input and never ends the process; any stale stop is cleared
 /// when the session takes the next line at the prompt (#3413).
 #[cfg(feature = "wasmtime")]
-fn on_interrupt(stopper: Arc<dyn Stopper>) -> Box<dyn std::any::Any + Send> {
+fn on_interrupt(stopper: Arc<dyn Stop>) -> Box<dyn std::any::Any + Send> {
     let kinds = [hd_run::signals::Kind::Interrupt];
     match hd_run::signals::fallback(&kinds, move |_| stopper.stop()) {
         Ok(subscription) => Box::new(subscription),
@@ -74,7 +74,7 @@ struct Running {
     jobs: mpsc::Sender<Asked>,
     thread: JoinHandle<()>,
     #[cfg(feature = "wasmtime")]
-    stopper: Option<Arc<dyn Stopper>>,
+    stopper: Option<Arc<dyn Stop>>,
 }
 
 fn lock<T>(shared: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -116,7 +116,7 @@ impl Desk {
         let program = scope(program, &cwd)?;
         let (jobs, asked) = mpsc::channel::<Asked>();
         #[cfg(feature = "wasmtime")]
-        let (start, started) = mpsc::channel::<Result<Option<Arc<dyn Stopper>>, String>>();
+        let (start, started) = mpsc::channel::<Result<Option<Arc<dyn Stop>>, String>>();
         #[cfg(not(feature = "wasmtime"))]
         let (start, started) = mpsc::channel::<Result<(), String>>();
         // The session has a store of its own, and one of them at a time writes
@@ -315,9 +315,11 @@ impl Shell {
     }
 
     #[cfg(feature = "wasmtime")]
-    fn session(&mut self) -> Result<&mut (dyn Session + 'static), String> {
-        let session = self.session.as_deref_mut();
-        session.ok_or_else(|| "internal: the session runs on Node".to_owned())
+    fn session(&mut self) -> Result<&mut dyn Session, String> {
+        let session = self.session.as_mut();
+        session
+            .map(|session| &mut **session as &mut dyn Session)
+            .ok_or_else(|| "internal: the session runs on Node".to_owned())
     }
 
     /// Whether the record of host calls has room, and whether it became full
@@ -397,7 +399,11 @@ impl Shell {
     /// Runs the last build: replays the inputs before `before`, or all, and
     /// then runs input `live`.
     #[cfg(feature = "wasmtime")]
-    fn run(&mut self, live: Option<u32>, before: Option<u32>) -> Result<Ran, String> {
+    fn run(
+        &mut self,
+        live: Option<u32>,
+        before: Option<u32>,
+    ) -> Result<hd_run_wasmtime::Ran, String> {
         let (wasm, _) = self.built.as_ref().ok_or("nothing is built")?;
         let sources: Vec<(u32, &str)> = (self.inputs.iter())
             .filter(|(n, _)| before.is_none_or(|before| **n < before))
@@ -461,7 +467,7 @@ fn numbers(r: &mut Reader<'_>) -> Vec<u32> {
 
 /// What a run did, as `read_ran` of `session.hd` reads it.
 #[cfg(feature = "wasmtime")]
-fn put_ran(out: &mut Writer, ran: Ran) {
+fn put_ran(out: &mut Writer, ran: hd_run_wasmtime::Ran) {
     out.u32(u32::try_from(ran.kept.len()).unwrap_or(u32::MAX));
     for list in [&ran.skipped, &ran.dropped] {
         out.len_of(list);

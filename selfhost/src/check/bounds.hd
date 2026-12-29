@@ -354,7 +354,7 @@ pub fn bounds(u: *mut Unit, holding: *mut Contained = box(contained())) -> Bound
     let unplanned: *mut Set[u32] = box(Set::new())
     let asked: *mut Set[u32] = box(Set::new())
     let named: *mut Set[u32] = box(Set::new())
-    module_of := fn(d: u32) -> u32:
+    module_of := fn(trait_: u32, d: u32) -> u32:
         if !named.contains(&d):
             _ := asked.insert(d)
         u.names.module_node(d)

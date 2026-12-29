@@ -1,12 +1,13 @@
 //! Exercise IR record transformations on bodies emitted by the checker.
 use hd_driver::paths::PathTable;
-use hd_driver::testing::{body_index, checked_entry};
+use hd_driver::testing::checked_bodies;
 use hd_project::MemorySources;
 
 use hd_base::{PathId, SliceSort};
 use hd_driver::*;
 
-fn checked_module(source: &str) -> std::sync::Arc<[u8]> {
+/// The bodies of the program `source`, as its module's entry has them.
+fn checked_module(source: &str) -> Vec<Vec<u8>> {
     let mut sources = MemorySources::default();
     sources.insert("main.hd", source);
     let store = hd_testkit::warm_std_store();
@@ -18,22 +19,20 @@ fn checked_module(source: &str) -> std::sync::Arc<[u8]> {
         .iter()
         .position(|m| m == "ir_program.main")
         .expect("main module");
-    checked_entry(&out, module)
-        .expect("checked program entry")
-        .clone()
+    checked_bodies(&out, module).expect("checked program entry")
 }
 
 #[test]
 fn shared_derivations_emit_only_the_requested_traversal_and_handles() {
     // Total, Eq and FormatWalk all use walk. Count checked bodies before
     // linking can discard an unused build traversal and its directories.
-    let entry = checked_module(include_str!(
+    let bodies = checked_module(include_str!(
         "../cases/structure/a-generated-walk-specializes-and-an-enum-get-keeps-its-check.hd"
     ));
     let paths = PathTable::new();
     let mut methods = Vec::new();
-    for (_, range) in body_index(&entry).expect("program body index") {
-        let item = hd_driver::tir::body::item(&entry[range], &paths);
+    for bytes in &bodies {
+        let item = hd_driver::tir::body::item(bytes, &paths);
         let path = paths.path(item.expect("checker body"));
         if let Some((_, method)) = path.split_once("/Pair.structure ") {
             methods.push(method.to_owned());
@@ -47,11 +46,11 @@ fn shared_derivations_emit_only_the_requested_traversal_and_handles() {
 /// the checker stored: a run that decodes no column has only this.
 #[test]
 fn a_stored_body_says_what_the_driver_asks_of_it() {
-    let entry = checked_module(include_str!("programs/stored_body.hd"));
+    let bodies = checked_module(include_str!("programs/stored_body.hd"));
     let paths = PathTable::new();
     let mut seen = false;
-    for (_, range) in body_index(&entry).expect("program body index") {
-        let bytes = &entry[range];
+    for bytes in &bodies {
+        let bytes = &bytes[..];
         let item = hd_driver::tir::body::item(bytes, &paths).expect("checker body");
         let body = hd_driver::tir::Body::of(item, bytes).expect("checker body");
         let stored = hd_driver::tir::body::Stored::of(bytes).expect("checker body");
@@ -75,10 +74,8 @@ fn a_body_of_more_statements_gives_the_driver_no_more_to_decode() {
     let decoded = |n: usize| {
         let step = "    total += total * 2\n";
         let source = include_str!("programs/longer_body.hd").replace(step, &step.repeat(n));
-        let entry = checked_module(&source);
-        let largest = body_index(&entry).expect("program body index");
-        let largest = largest.into_iter().map(|(_, range)| &entry[range]);
-        let bytes = largest.max_by_key(|b| b.len()).expect("a body").to_vec();
+        let bodies = checked_module(&source).into_iter();
+        let bytes = bodies.max_by_key(Vec::len).expect("a body");
         let block = u32::from_le_bytes(bytes[4..8].try_into().expect("the header"));
         (block, bytes.len())
     };

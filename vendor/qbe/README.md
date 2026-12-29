@@ -1,12 +1,12 @@
 QBE 1.3 (https://c9x.me/compile/, MIT, `LICENSE`) as [pion](https://github.com/AFK-surf/pion) changed it (`vendor/qbe` there, commit `d9693a437c9bc08f7c8f6d626e9cb3ab1c27f3b4`, MIT, `LICENSE-pion`), with hd's changes on top. The first commit of this directory holds the stock source, `qbe_1.3.orig.tar.xz` with SHA-256 `d587905d620dc5e1d2bfa7c2cc642b9b837aa89a3188c6e37b53d756cf66e320`.
 
-`README` is QBE's own.
+`README` is QBE's own. Its example C frontend, `minic/`, is not here.
 
 From pion are the passes on SSA form (`cfg.c`, `copy.c`, `fold.c`, `gcm.c`, `gvn.c`, `ifopt.c`, `load.c`, `loop.c`, `mem.c`, `ssa.c`), `live.c`, `spill.c`, `rega.c`, `postopt.c`, the choice of x86-64 instructions (`amd64/isel.c`), and arm64.
 
 hd's are:
 
-- The library (`qbe.h`, `lib.c`), which several threads use at once: `obj.c` and `amd64/enc.c` write machine code without an assembler, `elf.c` puts it into a file for `qbe -c`, and `words.c` reads the IL as 32-bit words. `make threads && tools/threads 4 FILE` measures it, with a file that `qbe -w` wrote. A pass takes its memory from `alloc()` and keeps its state in `THREAD` variables.
+- The library (`qbe.h`, `lib.c`), which several threads use at once: `obj.c`, `amd64/enc.c` and `arm64/enc.c` write machine code without an assembler, `elf.c` puts it into a file for `qbe -c`, and `words.c` reads the IL as 32-bit words. `make threads && tools/threads 4 FILE` measures it, with a file that `qbe -w` wrote. A pass takes its memory from `alloc()` and keeps its state in `THREAD` variables.
 - `color.c`, which chooses registers for a whole function before `rega.c` assigns them, after [regalloc2](https://github.com/bytecodealliance/regalloc2)'s bundles, and `split.c`, which keeps a loop variable and its next value in one register, after LLVM's loop strength reduction, and moves the stores of spilled values out of paths that do not need them.
 - `hd.c`, and the operations that QBE does not have: vectors, atomics, several results and traps.
 - Sums and small products on x86-64 (`amd64/isel.c`): one `lea` instead of a multiplication and an addition.
@@ -19,4 +19,4 @@ hd's are:
 - What `alias.c` knows of hd's heap: its globals, below the heap's address, are apart from what a word reaches above it, and one word gives one address, whoever extends it.
 - Jump tables on x86-64: `jtguard` makes the bounds test a branch of its own, so a table jump keeps no register from its targets.
 
-Left out of pion's copy, because hd has no use for it or it changed no program: its weak symbols, its reference counting stubs, the writers of Mach-O, COFF and arm64 ELF files (`arm64/macho.c` there has the encoder that hd's engine would need on arm64), Windows unwinding, tail calls on x86-64, the unrolling of short counted loops, and the merging of equal ends of blocks, which would give two traps one place in the source.
+Left out of pion's copy, because hd has no use for it or it changed no program: its weak symbols, its reference counting stubs, the writers of Mach-O, COFF and arm64 ELF files, Windows unwinding, tail calls on x86-64, the unrolling of short counted loops, and the merging of equal ends of blocks, which would give two traps one place in the source.

@@ -140,7 +140,7 @@
     ;; 24 |     r.name.len()
     local.get $log
   )
-  (func $with_defer (param $log i32) (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $with_defer (param $log i32) (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32)
     ;; 19 |     defer(fn() -> void: log.push(s))
     global.get $stack
     global.get $stack_limit
@@ -199,17 +199,9 @@
     i32.const -1
     i32.add
     global.set $forbid
-    i32.const 4
     local.get $log
-    local.get $s.0
-    local.get $s.1
-    drop
-    local.set $t1
-    local.set $t2
-    drop
-    local.get $t2
     call $rt:release_known
-    local.get $t1
+    local.get $s.0
     call $rt:release_ref
     local.get $log
     if

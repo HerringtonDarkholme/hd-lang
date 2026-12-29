@@ -634,7 +634,7 @@ pub enum ConsoleError:
 # Standard input as bytes (spec/std/console.md#standard-input-bytes).
 use std.io.{Cursor, IoError, Read, Write}
 
-# The host's handle is a host handle (hd_host_abi::HANDLES): each `read!`
+# The host's handle is a host handle (handles in host_abi/table.hd): each `read!`
 # is one host call that takes the next bytes the input has, at most `max`.
 ## A source of standard input bytes that a console provider returns from [`stdin`].
 ##

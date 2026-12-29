@@ -189,3 +189,41 @@ pub(super) fn write_names(nodes: &[Node], w: &mut Writer) {
         w.hash(node.id);
     }
 }
+
+/// What the walk reads of an inlined body (`Effects.tell_walk`): the nodes it
+/// names and the length-prefixed lists + memory equation bytes.
+pub(crate) struct Facts(Vec<Node>, Vec<u8>);
+
+impl Facts {
+    /// The nodes whose bodies its calls run and what its glue reaches (first two lists).
+    pub(super) fn near(&self) -> &[Node] {
+        let r = &mut Reader::new(&self.1);
+        let count = r.u32() as usize + r.u32() as usize;
+        self.0.get(..count).unwrap_or(&self.0)
+    }
+
+    /// Writes it for the walk, by the nodes' names.
+    pub(super) fn tell(&self, w: &mut Writer) {
+        write_names(&self.0, w);
+        w.bytes.extend_from_slice(&self.1);
+    }
+}
+
+impl Run<'_> {
+    pub(crate) fn learn_facts(&self, r: &mut Reader<'_>, told: &mut Told) -> Option<Facts> {
+        Some(Facts(self.learn_nodes(r, told)?, r.blob().to_vec()))
+    }
+
+    pub(super) fn write_facts(&self, facts: &Facts) -> Vec<u8> {
+        let mut w = Writer::default();
+        self.store_nodes(&facts.0, &mut w);
+        w.blob(&facts.1);
+        w.bytes
+    }
+
+    pub(super) fn read_facts(&self, bytes: &[u8]) -> Option<Facts> {
+        let r = &mut Reader::new(bytes);
+        let facts = self.learn_facts(r, &mut Told::default())?;
+        (r.ok() && r.at_end()).then_some(facts)
+    }
+}

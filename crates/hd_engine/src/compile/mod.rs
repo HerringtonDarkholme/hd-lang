@@ -194,12 +194,17 @@ fn translated(
     let left = Mutex::new(parts.into_iter());
     let error = Mutex::new(None);
     let check = || {
-        while let Some(part) = lock(&left).next() {
+        loop {
+            // Its own statement, so that others take parts meanwhile.
+            let Some(part) = lock(&left).next() else {
+                return;
+            };
             if let Err(why) = part.validate(wasm) {
                 lock(&error).get_or_insert(why);
             }
         }
     };
+    // cost: a task for each thread, at most one for each part.
     pool.scope(|scope| (0..threads).for_each(|_| scope.spawn(|_| check())));
     if let Some(error) = lock(&error).take() {
         return Err(error);
@@ -207,6 +212,7 @@ fn translated(
     let (asks, asked) = store.map(Units::asks).unzip();
     let asks = asks.unwrap_or_default();
     pool.in_place_scope(|scope| {
+        // cost: as above, and the store is asked once for each part.
         for asks in std::iter::repeat_n(asks, threads) {
             scope.spawn(|_| work.run(asks));
         }
@@ -223,9 +229,9 @@ fn translated(
     Ok((made.places, parts.into_iter().flatten().collect()))
 }
 
-/// The stack of a thread that QBE runs on, which it uses for each block of a
-/// function (`vendor/qbe/qbe.h`). Only what is used takes memory.
-const STACK: usize = 64 << 20;
+/// Stack size for compiler worker threads. QBE's passes are iterative, so a
+/// modest stack suffices regardless of function size.
+const STACK: usize = 4 << 20;
 
 /// The threads that compile, as many as cores, of which a module may take
 /// fewer.
@@ -277,18 +283,18 @@ fn link(meta: &Meta, units: &[Unit]) -> Result<Code> {
     // the requests.
     let mut places = vec![NOWHERE; meta.funcs.len() + meta.types.len() + EVERY_REQUEST.len()];
     let add = |code: &mut Code, bytes: &[u8]| {
-        let at = align(&mut code.image, 0xCC)?;
+        let at = align(&mut code.image, crate::arch::CODE_PAD)?;
         code.image.extend(bytes);
         Ok::<_, crate::Error>(at)
     };
     let texts: Vec<u32> = (units.iter())
         .map(|unit| add(&mut code, &unit.object.text))
         .collect::<Result<_>>()?;
-    let hot = align(&mut code.image, 0xCC)?;
+    let hot = align(&mut code.image, crate::arch::CODE_PAD)?;
     let colds: Vec<u32> = (units.iter())
         .map(|unit| add(&mut code, &unit.object.cold))
         .collect::<Result<_>>()?;
-    code.text = align(&mut code.image, 0xCC)?;
+    code.text = align(&mut code.image, crate::arch::CODE_PAD)?;
     // Where the places of each function's bodies in place of calls start:
     // after those of the functions before it.
     let mut inlined = Vec::with_capacity(units.len());
@@ -367,10 +373,14 @@ fn link(meta: &Meta, units: &[Unit]) -> Result<Code> {
                     }
             };
             let from = if relocation.cold { &colds } else { &texts };
-            let at = from[k] + relocation.offset;
-            let value = i64::from(to) + i64::from(relocation.add) - i64::from(at);
-            let value = i32::try_from(value).map_err(bad)?;
-            code.image[at as usize..][..4].copy_from_slice(&value.to_le_bytes());
+            let at = (from[k] + relocation.offset) as usize;
+            crate::arch::apply_relocation(
+                &mut code.image,
+                at,
+                to as usize,
+                relocation.add,
+                relocation.kind,
+            )?;
         }
     }
     code.frames.sort_stable_by_key(|frame| frame.offset);

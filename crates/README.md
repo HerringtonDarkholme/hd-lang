@@ -55,8 +55,7 @@ The shipped binary defaults to Wasmtime in process. Build it with
 `cargo build --profile dist -p hd_command --features dist`; it is written to
 `target/dist/hd`. The `dist` feature enables the Wasmtime dependency and
 selects it as the optimized binary's default. Explicit `--engine node`
-still works. The measured macOS arm64 binary is 26,193,872 bytes
-(25.0 MiB), including Wasmtime and the embedded Node host. Package host
+still works. The binary holds Wasmtime and the Node host. Package host
 traits select Node before startup unless an
 explicit `--engine` names an engine, or every one has a C provider, which
 selects Wasmtime.
@@ -113,8 +112,8 @@ HD_CONFORMANCE_ENGINE=wasmtime cargo test --features wasmtime -p hd_driver --tes
 
 `hd_engine` runs a Wasm module as Wasmtime does, but QBE
 ([`vendor/qbe`](../vendor/qbe/README.md)) makes the machine code (#3384). It
-runs on x86-64 Linux so far, on a CPU with SSE4.2, `popcnt`, `lzcnt` and
-`tzcnt`. There it is the engine `native` of `hd`, beside Wasmtime, which stays
+runs on x86-64 Linux, on a CPU with SSE4.2, `popcnt`, `lzcnt` and `tzcnt`, and
+on arm64 macOS so far (`hd_engine/targets`). There it is the engine `native` of `hd`, beside Wasmtime, which stays
 the default until `native` runs on every system.
 
 1. The compiler stage `qbe` (`selfhost/src/qbe`), written in hd, translates the
@@ -139,7 +138,7 @@ the default until `native` runs on every system.
 It has the part of Wasmtime's API that `hd_run_wasmtime` uses, under the same
 names. So the host is one set of sources, and `hd_run_native` is a manifest that
 compiles them over `hd_engine`. `hd_command` has that crate with its feature
-`native`, which the released x86-64 Linux `hd` is built with; on another system
+`native`, which the released `hd` is built with; on a system not in that list
 the feature adds nothing. It needs a C compiler, for QBE, so the crates that
 `cargo install` builds lack it (`tools/src/publish_crates.hd`).
 
@@ -434,7 +433,9 @@ the scale check and the tests of `HD_WORK`, and by the Windows and macOS jobs.
 - **An instance** waits on a stack of its own (`src/instance.rs`), the same
   fiber as Wasmtime's. Its memory comes from the system in steps of 2 MB, where
   Wasmtime's comes 64 KB at a time, and Linux backs each step that the heap
-  grows by with a huge page. An access outside those steps, or a full stack,
+  grows by with a huge page. An instance that ends leaves its memory and stack
+  to the next one, up to a cap, and that one clears only what it must find
+  empty (`Kept`). An access outside those steps, or a full stack,
   ends `hd` with an internal error that names the stage (`src/fault.rs`).
 - **A release has a profile** (`scripts/hd-profile.sh`): `rustc` lays `hd` out
   by how often each branch ran while it checked and built `selfhost`. The cost

@@ -49,6 +49,7 @@ std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].new#0 [s
 std/rt.alloc/move_table#0
 std/collections.list/impl[T] List[T].push#0 [u8]
 std/text/impl StringBuilder.room_unsigned#0
+std/collections.list/repeat_from#0 [usize]
 std/collections.list/impl[T] Iterator[T] for ListIntoIter[T].next#0 [string]
 std/rt.bytes/impl TextRoom.take_text#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].int#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
@@ -190,25 +191,21 @@ rt:release_known
 rt:panic#2
 rt:panic#3
 rt:panic#4
-rt:release_spilled#0
-rt:release_spilled#1
+rt:release_spilled
 rt:panic#5
 rt:new/class-3
 rt:panic#6
 rt:bytes_index_set
 rt:panic#7
-rt:release_spilled#2
 rt:fmt_i64
 rt:panic#8
 rt:str_eq
 rt:type_info#0
 rt:panic#9
-rt:release_spilled#3
 rt:to_buf
 rt:panic#10
 rt:drop
 rt:new/class-1
-rt:release_spilled#4
 rt:bytes_index
 rt:type_info#1
 rt:panic_str

@@ -16,7 +16,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $wrap_all (param $errors.buffer.ptr i32) (param $errors.buffer.capacity i32) (param $errors.len i32) (result i32 i32 i32) (local $t0 i32) (local $bytes i64) (local $t1 i32) (local $item.1 i32) (local $t2 i32) (local $t3 i32)
+  (func $wrap_all (param $errors.buffer.ptr i32) (param $errors.buffer.capacity i32) (param $errors.len i32) (result i32 i32 i32) (local $t0 i32) (local $bytes i64) (local $t1 i32) (local $item.1 i32) (local $t2 i32)
     ;; 15 |     [for e in errors => SyncError.Fs(e)]
     global.get $stack
     global.get $stack_limit
@@ -63,9 +63,7 @@
       i64.mul
       local.tee $bytes
       i64.eqz
-      if
-        br 1
-      end
+      br_if 0
       local.get $bytes
       i64.const 4294836224
       i64.gt_u
@@ -96,8 +94,7 @@
         i32.add
         call $"impl[T] Iterator[T] for ListIntoIter[T].next[FsError]"
         local.set $errors.buffer.capacity
-        local.set $item.1
-        local.get $item.1
+        local.tee $item.1
         i32.eqz
         br_if 1
         local.get $errors.buffer.ptr
@@ -173,9 +170,10 @@
     local.get $t0
     i32.const 8
     i32.add
-    local.tee $t3
     call $"impl[T] Drop for ListIntoIter[T].drop[FsError]"
-    local.get $t3
+    local.get $t0
+    i32.const 8
+    i32.add
     call $"impl[T] Drop for Buffer[T].drop[FsError]"
     local.get $errors.len
     local.get $errors.buffer.ptr
@@ -185,7 +183,7 @@
     i32.add
     global.set $stack
   )
-  (func $wrap_with (param $errors.buffer.ptr i32) (param $errors.buffer.capacity i32) (param $errors.len i32) (param $wrap i32) (result i32 i32 i32) (local $t0 i32) (local $bytes i64) (local $t2 i32) (local $t1 i32) (local $item.0 i32) (local $item.1 i32) (local $t3 i32) (local $t4 i32)
+  (func $wrap_with (param $errors.buffer.ptr i32) (param $errors.buffer.capacity i32) (param $errors.len i32) (param $wrap i32) (result i32 i32 i32) (local $t0 i32) (local $bytes i64) (local $t2 i32) (local $t1 i32) (local $item.0 i32) (local $item.1 i32) (local $t3 i32)
     ;; 18 |     [for e in errors => wrap(e)]
     global.get $stack
     global.get $stack_limit
@@ -232,9 +230,7 @@
       i64.mul
       local.tee $bytes
       i64.eqz
-      if
-        br 1
-      end
+      br_if 0
       local.get $bytes
       i64.const 4294836224
       i64.gt_u
@@ -265,8 +261,7 @@
         i32.add
         call $"impl[T] Iterator[T] for ListIntoIter[T].next[FsError]"
         local.set $errors.buffer.capacity
-        local.set $t1
-        local.get $t1
+        local.tee $t1
         i32.eqz
         br_if 1
         local.get $wrap
@@ -348,9 +343,10 @@
     local.get $t0
     i32.const 8
     i32.add
-    local.tee $t4
     call $"impl[T] Drop for ListIntoIter[T].drop[FsError]"
-    local.get $t4
+    local.get $t0
+    i32.const 8
+    i32.add
     call $"impl[T] Drop for Buffer[T].drop[FsError]"
     local.get $errors.len
     local.get $errors.buffer.ptr

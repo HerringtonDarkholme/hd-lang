@@ -11,7 +11,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $doubled (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (result i32 i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $doubled (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (result i32 i32 i32) (local $t0 i32) (local $t1 i32)
     ;; 8 |     let mut out = values
     global.get $stack
     global.get $stack_limit
@@ -76,8 +76,7 @@
         i32.add
         call $"impl[T] Iterator[T] for ListIntoIter[T].next[string]"
         local.set $values.buffer.ptr
-        local.set $values.buffer.capacity
-        local.get $values.buffer.capacity
+        local.tee $values.buffer.capacity
         i32.eqz
         br_if 1
     ;; 10 |         out.push(v)
@@ -130,9 +129,10 @@
     local.get $t0
     i32.const 32
     i32.add
-    local.tee $t2
     call $"impl[T] Drop for ListIntoIter[T].drop[string]"
-    local.get $t2
+    local.get $t0
+    i32.const 32
+    i32.add
     call $"impl[T] Drop for Buffer[T].drop[string]"
     ;; 11 |     out
     local.get $t0
@@ -147,7 +147,7 @@
     i32.add
     global.set $stack
   )
-  (func $cursor_then_push (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32) (local $t1 i32)
+  (func $cursor_then_push (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32)
     ;; 14 |     let mut items = values
     global.get $stack
     global.get $stack_limit
@@ -275,16 +275,16 @@
               local.get $t0
               i32.const 8
               i32.add
-              local.tee $t1
+              local.tee $values.len
               call $"impl[T] Drop for List[T].drop[string]"
-              local.get $t1
+              local.get $values.len
               call $"impl[T] Drop for Buffer[T].drop[string]"
               local.get $t0
               i32.const 32
               i32.add
-              local.tee $t1
+              local.tee $values.len
               call $"impl[T] Drop for List[T].drop[string]"
-              local.get $t1
+              local.get $values.len
               call $"impl[T] Drop for Buffer[T].drop[string]"
     ;; 18 |         return first.len() + items.len()
               local.set $values.buffer.ptr
@@ -300,9 +300,9 @@
       local.get $t0
       i32.const 32
       i32.add
-      local.tee $t1
+      local.tee $values.len
       call $"impl[T] Drop for List[T].drop[string]"
-      local.get $t1
+      local.get $values.len
       call $"impl[T] Drop for Buffer[T].drop[string]"
     ;; 19 |     items.push(s)
       local.get $t0
@@ -354,9 +354,9 @@
       local.get $t0
       i32.const 8
       i32.add
-      local.tee $t1
+      local.tee $values.len
       call $"impl[T] Drop for List[T].drop[string]"
-      local.get $t1
+      local.get $values.len
       call $"impl[T] Drop for Buffer[T].drop[string]"
       local.set $values.buffer.ptr
     end

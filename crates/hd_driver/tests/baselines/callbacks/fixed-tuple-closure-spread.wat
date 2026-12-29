@@ -117,7 +117,7 @@
 )
 == @build: release
 (module
-  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
+  (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (func $"spread[main#closure1]" (param $callback.0 i32) (param $callback.1 i32) (param $arguments.0.buffer.ptr i32) (param $arguments.0.buffer.capacity i32) (param $arguments.0.len i32) (param $arguments.1 i32) (result i32)
     ;; 13 |     callback(arguments...)
     local.get $arguments.0.buffer.ptr
@@ -127,9 +127,15 @@
     local.get $callback.1
     i32.add
     local.set $callback.0
+    local.set $callback.1
     local.get $arguments.0.buffer.capacity
-    local.get $arguments.0.len
-    call $rt:release_spilled
+    if
+      local.get $callback.1
+      local.get $arguments.0.buffer.capacity
+      i32.const 4
+      i32.mul
+      call $free_room
+    end
     local.get $callback.0
   )
 )

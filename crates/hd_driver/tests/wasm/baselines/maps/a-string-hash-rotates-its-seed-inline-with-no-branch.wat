@@ -10,7 +10,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $has (param $names i32) (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32) (local $t5 i32) (local $t4 i32) (local $gmask i32) (local $value i64) (local $high i64) (local $low'1 i64) (local $accumulator i64) (local $total i32) (local $next i32) (local $ly i64) (local $ll i64) (local $low'2 i64) (local $entry i32) (local $found i32) (local $found_hash i32) (local $t3 i32)
+  (func $has (param $names i32) (param $t1 i32) (param $t2 i32) (result i32) (local $t0 i32) (local $t3 i32) (local $gmask i32) (local $value i64) (local $high i64) (local $low'1 i64) (local $accumulator i64) (local $total i32) (local $next i32) (local $ly i64) (local $ll i64) (local $low'2 i64) (local $found i32)
     ;; 8 |     names.contains_key(&name)
     global.get $stack
     global.get $stack_limit
@@ -602,7 +602,7 @@
           local.get $next
           i32.const 8
           i32.add
-          local.set $t3
+          local.set $next
           loop
             local.get $high
             i64.const 0
@@ -610,7 +610,7 @@
             i32.eqz
             br_if 1
             local.get $t2
-            local.get $t3
+            local.get $next
             local.get $high
             i64.ctz
             i32.wrap_i64
@@ -620,7 +620,6 @@
             i32.mul
             i32.add
             i32.load $heap
-            local.tee $entry
             i32.const 16
             i32.mul
             i32.add
@@ -632,8 +631,6 @@
               br_if 0
               local.get $found
               i32.load $heap offset=8
-              local.set $found_hash
-              local.get $found_hash
               local.get $names
               i32.eq
               if
@@ -657,9 +654,7 @@
                   i32.eq
                   if
                     i32.const 1
-                    local.get $entry
-                    local.set $t4
-                    local.set $t5
+                    local.set $t3
                     br 7
                   end
                 end
@@ -689,9 +684,7 @@
         br 0
       end
     end
-    local.get $t5
-    local.get $t4
-    drop
+    local.get $t3
     i32.const 0
     i32.ne
     local.get $t0

@@ -101,6 +101,13 @@ pub(crate) fn worker_stack(level: hd_driver::OptLevel) -> usize {
     host::thread_stack(&host::EngineConfig::pipeline(level))
 }
 
+/// A session, and the code cache its inputs share with earlier runs, which goes
+/// after it.
+struct Live {
+    session: host::WasmtimeSession,
+    _code: Option<host::CodeCache>,
+}
+
 /// A session of a REPL on this process's own streams, which the program `hd`
 /// shares.
 pub(in crate::engine) fn session() -> Result<Box<dyn crate::engine::Session>, String> {
@@ -110,7 +117,7 @@ pub(in crate::engine) fn session() -> Result<Box<dyn crate::engine::Session>, St
         args: Vec::new(),
         program: String::new(),
     };
-    // Before the engine, so that its inputs reuse earlier runs' functions.
+    // Before the engine, so its inputs reuse earlier runs' functions.
     let code = code_cache();
     let config = host::EngineConfig::pipeline(hd_driver::OptLevel::Dev);
     let engine = host::WasmtimeEngine::new(config)?;
@@ -125,14 +132,7 @@ pub(in crate::engine) fn session() -> Result<Box<dyn crate::engine::Session>, St
     }))
 }
 
-/// A session, and the code cache its inputs share with earlier runs, which goes
-/// after it.
-struct Live {
-    session: host::WasmtimeSession,
-    _code: Option<host::CodeCache>,
-}
-
-impl crate::engine::Stopper for host::Stopper {
+impl crate::engine::Stop for host::Stopper {
     fn stop(&self) {
         self.stop();
     }
@@ -143,7 +143,7 @@ impl crate::engine::Stopper for host::Stopper {
 }
 
 impl crate::engine::Session for Live {
-    fn stopper(&self) -> std::sync::Arc<dyn crate::engine::Stopper> {
+    fn stopper(&self) -> std::sync::Arc<dyn crate::engine::Stop> {
         std::sync::Arc::new(self.session.stopper())
     }
 
@@ -152,9 +152,9 @@ impl crate::engine::Session for Live {
         wasm: &[u8],
         sources: &[(u32, &str)],
         live: Option<u32>,
-    ) -> Result<crate::engine::Ran, String> {
+    ) -> Result<hd_run_wasmtime::Ran, String> {
         let ran = self.session.run(wasm, sources, live)?;
-        Ok(crate::engine::Ran {
+        Ok(hd_run_wasmtime::Ran {
             kept: ran.kept,
             skipped: ran.skipped,
             dropped: ran.dropped,

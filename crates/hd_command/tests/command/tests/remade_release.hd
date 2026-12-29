@@ -5,8 +5,8 @@
 ## clean build's.
 use pkg.remade.{edited, modules, own}
 use pkg.report.verifies
-use pkg.{program, wasmtime}
-use std.fs.FsRead
+use pkg.{checkout, program, wasmtime}
+use std.fs.{FsRead, read_text}
 use std.testing.{assert, assert_equal, skip}
 use std.time.minutes
 
@@ -142,7 +142,8 @@ it("does not inline callbacks again that lose their direct calls", timeout=5minu
 it("gives no bonus to a sole caller that is not alone any more", timeout=10minutes):
     wasmtime()
     args := ["--release", "--engine", "wasmtime", "--format", "wasm"]
-    one := program!("../../../../hd_driver/tests/cases/inline/sole-loop-caller.hd")
+    case := "crates/hd_driver/tests/cases/inline/sole-loop-caller.hd"
+    one := read_text!(checkout!().join(case)).expect(case)
     kept := fn(bodies: &List[string]) -> bool: bodies.contains(&"main/score")
     for (name, from, to) in [
         ("exported", "fn score(", "pub fn score("),

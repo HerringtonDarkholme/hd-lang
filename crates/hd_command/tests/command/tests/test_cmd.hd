@@ -14,7 +14,7 @@ use std.process.Process
 use std.testing.{TestRunner, temp_dir}
 
 # The sample package itself, with this test's cache.
-fn sample!() -> Place $ FsRead + TestRunner:
+fn sample!() -> Place $ Env + FsRead + TestRunner:
     Place {
         root: checkout!().join("crates/hd_command/tests/cases/samples/testing"),
         cache: temp_dir().join("cache"),

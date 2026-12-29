@@ -147,9 +147,21 @@ impl Config {
         self
     }
 
-    /// Only this machine's.
+    /// Only this machine's supported target.
     pub fn target(&mut self, triple: &str) -> Result<&mut Self> {
-        if triple.starts_with("x86_64") && triple.contains("linux") {
+        let host_arch = std::env::consts::ARCH;
+        let host_os = std::env::consts::OS;
+        let host_key = format!("{host_arch}-{host_os}");
+        let listed = include_str!("../targets")
+            .lines()
+            .map(|l| l.split('#').next().unwrap_or("").trim())
+            .any(|l| l == host_key);
+        let os_tag = if host_os == "macos" {
+            "darwin"
+        } else {
+            host_os
+        };
+        if listed && triple.starts_with(host_arch) && triple.contains(os_tag) {
             return Ok(self);
         }
         Err(Error::msg(format!("no code for {triple}")))
@@ -214,15 +226,9 @@ impl Default for Engine {
 }
 
 impl Engine {
-    /// An engine, if the processor has what QBE writes: on an older one some of
-    /// these are other instructions, and code would go on with wrong values.
+    /// An engine, if the processor has what QBE writes.
     pub fn new(config: &Config) -> Result<Engine> {
-        use std::arch::is_x86_feature_detected as has;
-        if !(has!("sse4.2") && has!("popcnt") && has!("lzcnt") && has!("bmi1")) {
-            return Err(Error::msg(
-                "the processor is too old: it needs SSE4.2, popcnt, lzcnt and tzcnt",
-            ));
-        }
+        crate::arch::check_cpu()?;
         Ok(Engine(Arc::new(Inner {
             config: config.clone(),
             epoch: AtomicU64::new(0),
@@ -251,8 +257,12 @@ impl Engine {
 
     pub(crate) fn compatibility(&self) -> u64 {
         let mut hash = DefaultHasher::new();
-        // The code depends on the sources of the engine and of QBE.
+        // The code depends on the sources of the engine and of QBE, the host
+        // target, and the page alignment baked into serialized images.
         env!("HD_ENGINE_SOURCES").hash(&mut hash);
+        std::env::consts::ARCH.hash(&mut hash);
+        std::env::consts::OS.hash(&mut hash);
+        crate::os::page_size().hash(&mut hash);
         let options = &self.0.config.options;
         (options.epochs, options.counts, options.records).hash(&mut hash);
         hash.finish()

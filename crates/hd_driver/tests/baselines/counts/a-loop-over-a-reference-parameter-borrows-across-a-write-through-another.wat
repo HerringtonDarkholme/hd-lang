@@ -8,7 +8,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $run (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $count i32) (result i32) (local $t0 i32) (local $t4 i32)
+  (func $run (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $count i32) (result i32) (local $t0 i32)
     ;; 25 |     total(&names, count)
     global.get $stack
     global.get $stack_limit
@@ -44,9 +44,10 @@
     local.get $t0
     i32.const 8
     i32.add
-    local.tee $t4
     call $"impl[T] Drop for List[T].drop[string]"
-    local.get $t4
+    local.get $t0
+    i32.const 8
+    i32.add
     call $"impl[T] Drop for Buffer[T].drop[string]"
     local.get $t0
     i32.const 24

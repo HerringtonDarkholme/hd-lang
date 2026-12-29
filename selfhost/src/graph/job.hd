@@ -342,10 +342,11 @@ fn head(w: &mut Writer, what: u8, at: usize) -> void:
 
 fn step(next: &Do, w: &mut Writer) -> void:
     match next:
-        .About(modules, parsed) =>
+        .About(modules, parsed, build_id) =>
             w.u8(0)
             mask(w, modules)
             mask(w, parsed)
+            w.u64(build_id)
         .Take(u, of, deep, loose) =>
             head(w, 3, u)
             from(w, &of)

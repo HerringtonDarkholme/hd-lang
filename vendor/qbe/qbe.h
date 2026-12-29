@@ -29,6 +29,9 @@ enum {
 	QBE_GOTPCREL, /* address of a pointer to S, +A-P */
 	QBE_TPOFF32,  /* offset in the block of thread variables */
 	QBE_GOTTPOFF, /* address of that offset, +A-P */
+	QBE_AARCH64_CALL26, /* B / BL imm26: (S+A-P)>>2 */
+	QBE_AARCH64_ADRP21, /* ADRP imm21: ((S+A)>>12)-(P>>12) */
+	QBE_AARCH64_ADD12,  /* ADD imm12: (S+A)&0xfff */
 };
 
 typedef struct QbeSym QbeSym;
@@ -103,8 +106,8 @@ const char *qbe_error(void);
  *
  * Both check the form of the IL, and not that every temporary is
  * defined where it is used: the IL is trusted, as an assembler's input
- * is.  Passes recurse over chains of values and blocks, so a thread
- * needs a stack of 8 MB or more for functions of some 10000 blocks. */
+ * is.  All passes over blocks and value chains are iterative, so stack
+ * usage does not grow with function size. */
 int qbe_compile_words(const char *target, const uint32_t *il, size_t n,
 	QbeObj *obj);
 

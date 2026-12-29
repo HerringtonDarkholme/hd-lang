@@ -25,20 +25,17 @@ use hd_base::HashMap;
 use hd_base::{DefId, Hash128, NotImplemented, StableHasher, Stage, StageResult};
 
 use self::kept::{KeptBody, Named};
-use self::reads::{Kind, Reads};
+use self::reads::Reads;
 use self::recorded::{Fact, Summaries};
-use super::own_answers::{Decided, Member};
-use super::{Env, LazyBody, ProgramTables, Run, lock};
+use super::{CacheSection, Env, LazyBody, ProgramTables, Run, lock};
 
 pub(super) mod deep;
 pub(super) mod entries;
 pub(super) mod kept;
-pub(super) mod names;
 pub(super) mod nodes;
 pub(crate) mod reads;
 pub(crate) mod recorded;
 mod rounds;
-pub(super) mod walk;
 
 thread_local! {
     /// What a checked count report names the program being built by: a
@@ -59,16 +56,13 @@ pub(super) fn count_report_label() -> String {
     COPY_LABEL.with(|l| l.borrow().clone())
 }
 
-pub(super) use nodes::Node;
+pub(super) use nodes::{Facts, Node};
 
-/// What inlining makes of an instance: its body, with a hash that covers all
-/// it read, and what the walk reads of it.
-pub(super) struct Expanded {
-    pub(super) body: Body,
-    pub(super) hash: Hash128,
-    pub(super) facts: walk::Facts,
-    /// What inlining it read.
-    pub(super) reads: Reads,
+/// A walked node's inlined body: made in this walk, or the store's bytes,
+/// decoded when its component's passes run ([`Env::inlined_body`]).
+pub(super) enum Form {
+    Body(Box<Body>),
+    Stored(CacheSection),
 }
 
 /// The `own` view's line for the summary of `node`, an item's own body, in
@@ -102,20 +96,6 @@ impl Env<'_> {
         }
     }
 
-    /// Instance `node`'s body before the passes: an item's own body, or a
-    /// generic item's at its type arguments (`pkg.mono.instance.instantiate`: its
-    /// types substituted, its bound calls chosen as impl or builtin
-    /// calls); then folded and inlined
-    /// ([`Env::fold_and_inline`]). A non-generic item's own body is its
-    /// one instance's. Dev and release run these stages in one order.
-    ///
-    /// # Errors
-    /// [`Env::fold_and_inline`]'s.
-    pub(super) fn inlined_instance(&self, node: Node) -> StageResult<Option<Expanded>> {
-        let _span = super::phase("collect: inline");
-        self.fold_and_inline(node)
-    }
-
     /// Generic instance `node`'s body after the passes
     /// (`Env::instance_body`), as a bottom-up walk ([`Run::owned_bottom_up`])
     /// owned it, or took it from the store; `None` when it has no body.
@@ -126,7 +106,7 @@ impl Env<'_> {
             // past the limit too, and are asked for alone. It is not kept, as
             // each entry would hold its types whole, a level deeper than the
             // last one's.
-            self.make_alone(node, None);
+            self.make_alone(node);
             known()
         });
         let owned = owned.transpose()?.flatten();
@@ -136,62 +116,6 @@ impl Env<'_> {
             self.render_lifted(node, owned);
         }
         Ok(owned)
-    }
-
-    /// What a call of instance `node` writes, where a walk recorded that: a
-    /// byte, whether one did, first (`pkg.program.memory.read_known`).
-    pub(super) fn write_memory(
-        &self,
-        node: Node,
-        w: &mut hd_base::wire::Writer,
-        reads: &mut Reads,
-    ) {
-        if let Some(known) = super::opt_answers::opt(self.told_of(node, Kind::Memory, reads), w) {
-            w.blob(&known);
-        }
-    }
-
-    /// What the ownership passes make of `members`, whose inlined bodies are
-    /// `bodies`; or why they refused it.
-    /// `recursive` when they call each other or one calls itself; `counted`
-    /// unless a stored component is made again to be compared, which is no
-    /// work the build needed. `reads` takes in what the passes read.
-    fn own_members(
-        &self,
-        members: &[Node],
-        recursive: bool,
-        mut bodies: Inlined,
-        counted: bool,
-        reads: &mut Reads,
-    ) -> StageResult<Vec<StageResult<Decided>>> {
-        let _span = super::phase("collect: own passes");
-        let run = self.run;
-        let mut given = Vec::with_capacity(members.len());
-        for &n in members {
-            let form = bodies.remove(&n).ok_or_else(no_body)?;
-            let body = self.inlined_body(n, form, counted).ok_or_else(no_body)?;
-            if counted {
-                run.count_owned(n);
-            }
-            let writes = (self.told_of(n, Kind::Memory, reads)).is_none_or(|w| !w.is_empty());
-            given.push(Member {
-                silent: run.summarizes() && !writes,
-                body,
-                node: n,
-            });
-        }
-        let made = self.own_in_stage(&given, recursive, reads)?;
-        let owned = made.iter().filter_map(|d| d.as_ref().ok());
-        let copied = owned.clone().filter(|d| d.exclusive.is_some()).count();
-        let mut counters = lock(&run.counters);
-        if counted {
-            counters.uncached_owned += copied;
-        }
-        if run.gates.verify {
-            counters.elaborated_verified += copied + owned.count();
-        }
-        drop(counters);
-        Ok(made)
     }
 
     /// Whether what the summary of instance `node` says is final: it has none,
@@ -215,7 +139,7 @@ fn no_body() -> NotImplemented {
 }
 
 /// Each inlined body of a release walk ([`Run::owned_bottom_up`]).
-type Inlined = HashMap<Node, walk::Form>;
+type Inlined = HashMap<Node, Form>;
 
 /// What a component's owning gave of one member.
 struct Owned {
@@ -245,7 +169,7 @@ impl Run<'_> {
     /// function no body names keeps every entry (#3342).
     pub(super) fn hash_run_settings(&self, k: &mut StableHasher) {
         k.hash(self.toolchain);
-        k.hash(self.gates.key);
+        k.hash(self.gates.steps);
         k.hash(self.decided.package);
         k.hash(self.decided.settings);
     }
@@ -253,10 +177,10 @@ impl Run<'_> {
     /// The stable hashes of the paths inlined body `form` names: its
     /// stored bytes' tables, or those its encoding writes. `None` when the
     /// bytes do not read.
-    fn inlined_paths(form: &walk::Form) -> Option<Vec<Hash128>> {
+    fn inlined_paths(form: &Form) -> Option<Vec<Hash128>> {
         match form {
-            walk::Form::Stored(wire) => crate::tir::body::path_hashes(wire),
-            walk::Form::Body(body) => crate::tir::body::path_hashes(body.bytes()),
+            Form::Stored(wire) => crate::tir::body::path_hashes(wire),
+            Form::Body(body) => crate::tir::body::path_hashes(body.bytes()),
         }
     }
 
@@ -359,47 +283,42 @@ impl Run<'_> {
         }
     }
 
-    /// Verifies `body`, taken from the store, in a build that verifies one:
-    /// `Collect` fails with what the verifier finds first.
-    fn verify_taken(&self, p: &ProgramTables, kept: &KeptBody) {
+    /// Checks whether a stored body taken from the store must be verified,
+    /// running the Rust metadata hook when armed and returning `true` when the
+    /// stage should run `verify_owned` on it.
+    pub(super) fn needs_stored_verify(&self, p: &ProgramTables, kept: &KeptBody) -> bool {
         #[cfg(feature = "testing")]
         let armed = test_hooks::verifies_stored(self);
         #[cfg(not(feature = "testing"))]
         let armed = false;
         if !armed && !self.verifies_cache_hits() && !self.verifies_own() {
-            return;
+            return false;
         }
         let Some(body) = self.kept_body(p, kept) else {
-            return;
+            return false;
         };
         #[cfg(feature = "testing")]
         if armed {
             test_hooks::check_stored(self, p, body);
         }
-        // A verifying build holds a stored body to the verifier its cold
-        // build passed, so a store or wire fault fails it as a cold one
-        // would (#2861).
         let verifies =
             self.verifies_cache_hits() || (self.verifies_own() && !self.is_std_def(body.item));
         if !armed && !verifies {
-            return;
-        }
-        let found = match self.with_env(p, |env| env.verify_elaborated(body)) {
-            Ok(found) => found,
-            Err(e) => Some(e.what),
-        };
-        if let Some(found) = found {
-            let path = self.paths.path(body.item);
-            lock(&p.bodies.own_error).get_or_insert(format!("`{path}`: {found}"));
+            return false;
         }
         lock(&self.counters).stored_verified += 1;
+        true
     }
 }
 
 impl ProgramTables {
+    /// Notes an ownership/cache verification error for `Collect` to fail with.
+    pub(super) fn note_own_error(&self, text: String) {
+        lock(&self.bodies.own_error).get_or_insert(text);
+    }
     /// Keeps what the scans of node `n`'s owned form ask for, for the
     /// collection of this build; none where only the scan itself can say.
-    fn keep_scans(&self, n: Node, scans: &[u8]) {
+    pub(super) fn keep_scans(&self, n: Node, scans: &[u8]) {
         if !scans.is_empty() {
             lock(&self.scans).insert(n, scans.into());
         }

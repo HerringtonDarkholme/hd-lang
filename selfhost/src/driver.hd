@@ -251,6 +251,7 @@ impl Questions for Driver:
         match question:
             "iface" if !self.opens(key) => "0"
             "iface" if self.reach.is_some() => "1"
+            "outside" => self.project().outside.get(&key).copied().unwrap_or("")
             "universe" => self.closure(key, true)
             "closure" => self.closure(key, false)
             _ => string::from_utf8_lossy(self.read("$question $key"))

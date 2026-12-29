@@ -82,10 +82,6 @@ pub const TEXT: u32 = 1;
 pub const RODATA: u32 = 2;
 /// Code that seldom runs: blocks that end in a trap, or that never ran.
 pub const COLD: u32 = 5;
-/// The relocations of a call and of an address relative to the code, which
-/// are the same once every symbol is in one image.
-const PC32: u16 = 4;
-const PLT32: u16 = 5;
 
 #[repr(C)]
 struct Obj {
@@ -125,14 +121,14 @@ pub struct Symbol {
     pub frame: u32,
 }
 
-/// Four bytes of the text, or of [`COLD`], at `offset` that hold a symbol's
-/// address plus `add`, relative to their own.
+/// A relocation in text or [`COLD`] at `offset` referencing `symbol` + `add`.
 #[derive(Clone, Copy)]
 pub struct Relocation {
     pub cold: bool,
     pub offset: u32,
-    pub add: i32,
+    pub add: i64,
     pub symbol: u32,
+    pub kind: u16,
 }
 
 /// The code of one call.
@@ -169,7 +165,7 @@ pub fn compile(il: &[u32]) -> Result<Object> {
     // SAFETY: the words and their number are of one slice, and QBE fills `obj` if it returns 0.
     let obj = unsafe {
         if qbe_compile_words(
-            c"amd64_sysv".as_ptr(),
+            crate::arch::QBE_TARGET.as_ptr(),
             il.as_ptr(),
             il.len(),
             obj.as_mut_ptr(),
@@ -196,7 +192,7 @@ pub fn compile(il: &[u32]) -> Result<Object> {
         });
         let relocations = slice(obj.rel, obj.rels).iter().map(|rel| {
             let section = u32::from(rel.section);
-            if !matches!(section, TEXT | COLD) || !matches!(rel.kind, PC32 | PLT32) {
+            if !matches!(section, TEXT | COLD) || !crate::arch::supported_relocation(rel.kind) {
                 return Err(Error::msg(format!(
                     "a relocation of kind {} in code",
                     rel.kind
@@ -205,8 +201,9 @@ pub fn compile(il: &[u32]) -> Result<Object> {
             Ok(Relocation {
                 cold: section == COLD,
                 offset: small(rel.offset)?,
-                add: i32::try_from(rel.add).map_err(crate::compile::meta::bad)?,
+                add: rel.add,
                 symbol: rel.sym,
+                kind: rel.kind,
             })
         });
         Ok(Object {

@@ -11,7 +11,7 @@
 //! The `dist` feature enables it for the optimized shipped compiler; developer
 //! and test builds with debug assertions keep Node as their default.
 //! `in_process.rs` and `wasmtime.rs` have it; a build without the feature
-//! has `absent.rs` and `no_wasmtime.rs` in their place, and naming the engine is an error.
+//! has `absent.rs` in place of the first, and naming the engine is an error.
 //! The feature `native` adds hd's own engine, on x86-64 Linux, where `build.rs`
 //! sets `native_engine`.
 
@@ -20,7 +20,7 @@ use std::path::Path;
 use hd_driver::{EngineTarget, OptLevel};
 use hd_run::{HostSetup, Limits, RunEnd};
 
-#[cfg_attr(not(feature = "wasmtime"), path = "engine/no_wasmtime.rs")]
+#[cfg(feature = "wasmtime")]
 mod wasmtime;
 
 /// The engines in this process, each a module of the same items.
@@ -189,55 +189,38 @@ pub(crate) fn run(
     }
 }
 
-/// Stops the input that a session runs, or forgets a stop of none that ran.
+/// What stops the input that a session runs, or takes such a stop back
+/// (`hd_run_wasmtime::Stopper`).
 #[cfg(feature = "wasmtime")]
-pub(crate) trait Stopper: Send + Sync {
+pub(crate) trait Stop: Send + Sync {
     fn stop(&self);
     fn clear(&self);
 }
 
-/// What one run of a session program did (`hd_run_wasmtime::Ran`): the
-/// inputs it replayed, skipped (`cli.repl.rebuild.stopped`) and dropped
-/// (`cli.repl.rebuild.prefix`), and how the new input ended, when it ran.
-#[cfg(feature = "wasmtime")]
-pub(crate) struct Ran {
-    pub(crate) kept: Vec<u32>,
-    pub(crate) skipped: Vec<u32>,
-    pub(crate) dropped: Vec<u32>,
-    pub(crate) reason: Option<String>,
-    pub(crate) live: Option<(RunEnd, hd_run::journal::End)>,
-}
-
 /// A session of the REPL on an engine in this process
-/// (`hd_run_wasmtime::WasmtimeSession`): it holds the record of its inputs,
-/// and replays them.
+/// (`hd_run_wasmtime::WasmtimeSession`). One on Node is the program's own
+/// (`selfhost/src/command/node_session.hd`).
 #[cfg(feature = "wasmtime")]
 pub(crate) trait Session {
-    fn stopper(&self) -> std::sync::Arc<dyn Stopper>;
+    fn stopper(&self) -> std::sync::Arc<dyn Stop>;
 
-    /// Runs the session program `wasm`: replays the session's inputs from
-    /// its journal, each of its text in `sources`, then runs input `live`
-    /// when one is asked for.
     fn run(
         &mut self,
         wasm: &[u8],
         sources: &[(u32, &str)],
         live: Option<u32>,
-    ) -> Result<Ran, String>;
+    ) -> Result<hd_run_wasmtime::Ran, String>;
 
-    /// Forgets an empty rebuilt prefix without replacing its provider.
     fn clear(&mut self) -> Result<(), String>;
 
-    /// Whether the journal still records, so the session can run another
-    /// input.
+    /// Whether the record of host calls has room.
     fn recording(&self) -> bool;
 
     fn take_journal_notice(&mut self) -> bool;
 }
 
-/// A session of a REPL on `kind` and this process's own streams, which the
-/// program `hd` shares. None on Node, whose session is the program's
-/// (`selfhost/src/command/node_session.hd`).
+/// A session on `kind` over this process's own streams, which the program `hd`
+/// shares; none on Node.
 #[cfg(feature = "wasmtime")]
 pub(crate) fn session(kind: EngineKind) -> Result<Option<Box<dyn Session>>, String> {
     match kind {
@@ -266,7 +249,11 @@ const NO_IMAGE: &str = "internal: an image for Node";
 pub(crate) const STAGES_ON_NODE: bool = NO_WASMTIME.is_some();
 
 /// Why this build runs nothing on Wasmtime, if so.
-pub(crate) const NO_WASMTIME: Option<&str> = wasmtime::UNAVAILABLE;
+pub(crate) const NO_WASMTIME: Option<&str> = if cfg!(feature = "wasmtime") {
+    None
+} else {
+    Some("this build of hd has no wasmtime engine; rebuild with `--features wasmtime`")
+};
 
 /// The runner of the ported stages' programs. On Node each verified module is
 /// copied once to an immutable hash-named file in the images folder (where the
@@ -377,7 +364,7 @@ mod tests {
     #[test]
     fn shipped_build_defaults_to_wasmtime() {
         assert_eq!(EngineKind::default(), EngineKind::Wasmtime);
-        assert!(super::wasmtime::UNAVAILABLE.is_none());
+        assert!(super::NO_WASMTIME.is_none());
     }
 
     #[cfg(not(all(feature = "dist", not(debug_assertions))))]

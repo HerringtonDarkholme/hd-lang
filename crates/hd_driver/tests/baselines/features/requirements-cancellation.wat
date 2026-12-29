@@ -443,25 +443,21 @@
     i32.store $heap offset=28
     local.get $t0
   )
-  (func $drop_now (param $key.0 i32) (param $key.1 i32) (local $t3 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $drop_now (param $key.0 i32) (param $key.1 i32) (local $t0 i32)
     ;; 21 |     let mut job = fetch(key)
-    local.get $key.0
-    local.get $key.1
-    local.set $t0
-    local.set $t1
     call $rt:frame'1
-    local.tee $t2
-    local.get $t1
+    local.tee $t0
+    local.get $key.0
     i32.store $heap offset=24
-    local.get $t2
     local.get $t0
+    local.get $key.1
     i32.store $heap offset=28
-    local.get $t2
+    local.get $t0
     local.tee $key.0
     ;; 22 |     job.abandon()
     local.tee $key.1
     i32.load $heap offset=12
-    local.set $t3
+    local.set $t0
     global.get $aband
     i32.const 1
     i32.add
@@ -476,7 +472,7 @@
     global.set $aband
     local.get $key.1
     i32.load $heap offset=12
-    local.get $t3
+    local.get $t0
     i32.ne
     if
       i32.const 1
@@ -1052,7 +1048,7 @@
     ;; 26 |     step := fn!() -> void: pass
     call $rt:frame'3
   )
-  (func $stop'1 (param $frame i32) (param $key.0 i32) (param $key.1 i32) (result i32 i32) (local $end i32) (local $t7 i32) (local $job i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32)
+  (func $stop'1 (param $frame i32) (param $key.0 i32) (param $key.1 i32) (result i32 i32) (local $end i32) (local $t3 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $job i32)
     ;; 14 |     let mut job = fetch(key)
     global.get $stack
     global.get $stack_limit
@@ -1091,10 +1087,10 @@
     else
       local.get $t0
       local.tee $t1
-      local.tee $t3
+      local.tee $job
       i64.const 0
       i64.store $heap offset=8 align=1
-      local.get $t3
+      local.get $job
       i64.const 0
       i64.store $heap align=1
       local.get $t1
@@ -1126,20 +1122,20 @@
             local.get $t1
             i32.const 0
             i32.store $heap offset=4
-            local.set $t4
-            local.set $t5
+            local.set $key.0
+            local.set $key.1
             call $rt:frame'1
-            local.tee $t6
-            local.get $t5
+            local.tee $job
+            local.get $key.1
             i32.store $heap offset=24
-            local.get $t6
-            local.get $t4
+            local.get $job
+            local.get $key.0
             i32.store $heap offset=28
-            local.get $t6
-            local.set $job
     ;; 15 |     end := job.cancel!()
             local.get $t1
+    ;; 14 |     let mut job = fetch(key)
             local.get $job
+    ;; 15 |     end := job.cancel!()
             i32.store $heap offset=8
     ;; 14 |     let mut job = fetch(key)
           end
@@ -1248,7 +1244,7 @@
             i32.const 0
             local.set $key.1
             i32.const 1
-            local.set $t7
+            local.set $t3
             br 1
           end
     ;; 16 |     match end:
@@ -1267,7 +1263,7 @@
           i32.or
           i32.store $heap offset=12
         end
-        local.get $t7
+        local.get $t3
         if (result i32)
           local.get $frame
           local.get $frame

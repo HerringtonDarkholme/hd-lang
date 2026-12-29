@@ -246,7 +246,7 @@ pub trait FsRead:
             ),
         )
 
-# The host's files are host handles (hd_host_abi::HANDLES): each method,
+# The host's files are host handles (handles in host_abi/table.hd): each method,
 # `dispose!` among them, is one host call with the handle's number.
 # `read_at!` is one host call too: `pread` on a POSIX host, a positioned
 # read on Windows and Node (r-std-fs.open.read-at).

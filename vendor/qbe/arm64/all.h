@@ -16,7 +16,7 @@ enum Arm64Reg {
 	NGPR = SP - R0 + 1,
 	NGPS = IP0 - R0 + 1 /* LR */ + 1,
 	NFPS = (V7 - V0 + 1) + (V30 - V16 + 1),
-	NCLR = (R28 - R19 + 1) + (V15 - V8 + 1),
+	NCLR = (R27 - R19 + 1) + (V15 - V8 + 1),
 };
 MAKESURE(reg_not_tmp, V30 < (int)Tmp0);
 
@@ -29,6 +29,9 @@ bits arm64_retregs(Ref, int[2]);
 bits arm64_argregs(Ref, int[2]);
 void arm64_abi(Fn *);
 void apple_extsb(Fn *);
+
+/* enc.c */
+void arm64_encfn(Fn *);
 
 /* isel.c */
 int arm64_logimm(uint64_t, int);
@@ -43,10 +46,18 @@ arm64_is_zcon(const Fn *fn, Ref r)
 	return rtype(r) == RCon && fn->con[r.val].type == CBits && fn->con[r.val].bits.i == 0;
 }
 
+/* Does op read and write R0 and R1 besides its operands (selatom)? */
+static inline int
+arm64_llsc(int op)
+{
+	return INRANGE(op, Oatadd8, Oatcas64) || INRANGE(op, Oxcas8, Oxcas64);
+}
+
 /* emit.c */
 typedef struct { uint lsb, width; } ArmUbfx;
 int arm64_ubfx(Fn *, Ins *, Ins *, Ins *, uint64_t, ArmUbfx *);
 uint32_t arm64_w32_mask(const Ins *, uint32_t);
+uint64_t *arm64_compute_gpr_out(Fn *);
 #define W32BIT(r) (INRANGE((r), IP0, R18) ? 0u : 1u << ((r) - R0))
 typedef struct ArmPageoffLs ArmPageoffLs;
 struct ArmPageoffLs {

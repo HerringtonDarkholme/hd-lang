@@ -174,10 +174,10 @@ impl Stage {
         };
         // Every trait but the stage's streams is totally denied, so a
         // stage that reached one anyway sees `NotGranted`.
-        let denied = hd_host_abi::TABLE
+        let denied = crate::abi::CAPABILITIES
             .iter()
-            .filter(|t| !STAGE_TRAITS.contains(&t.key))
-            .map(|t| (t.key.to_owned(), hd_run::Limit::Deny));
+            .filter(|k| !STAGE_TRAITS.contains(k))
+            .map(|k| ((*k).to_owned(), hd_run::Limit::Deny));
         let mut grants = Grants::with_limits(denied);
         // Its own host trait is the one the compiler provides, so the
         // stage consents to it, as an app's manifest does.

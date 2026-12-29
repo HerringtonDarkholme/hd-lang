@@ -79,20 +79,26 @@ impl Run<'_> {
         for (k, &m) in (0..).zip(&order) {
             at[m] = k;
         }
-        let numbered = |of: &[usize]| of.iter().map(|&m| at[m]).collect::<Vec<u32>>();
+        let numbered =
+            |of: &[hd_base::ModuleId]| of.iter().map(|m| at[m.idx()]).collect::<Vec<_>>();
+        let tests_goal = matches!(self.goal, Goal::Tests { .. });
 
         rows.words.u8(self.runs());
         // `module.entry.private-main`: only a `pub` main is the entry point.
         let main = !matches!(self.goal, Goal::Program { .. } | Goal::Scenario { .. });
-        let public = |m: usize| self.skim_of(m).file.public_main;
+        let public = |m: usize| self.skim_of(m).public_main;
         let entry = starts.cases.first().and_then(|&(_, m)| m);
         rows.words.u8(u8::from(main || entry.is_some_and(public)));
         rows.count(order.len());
         for &m in &order {
             rows.def(DefId::from_raw(self.module_node(m).raw()));
             rows.def(self.initializes(p, m).unwrap_or(DefId::NONE));
-            rows.column(&numbered(&self.use_edges(m)));
-            rows.column(&numbered(&self.tests_use(m)));
+            rows.column(&numbered(&self.deps[m]));
+            if tests_goal && modules[m].package == 0 {
+                rows.column(&numbered(&self.test_uses[m]));
+            } else {
+                rows.column(&[]);
+            }
         }
         let runs: Vec<_> = (self.init_runs.iter().filter_map(|unit| unit.get()))
             .flatten()

@@ -314,13 +314,6 @@ impl Run<'_> {
                     return (set.parse())
                         .map_or_default(|set| self.rows.index(set, self.toolchain, key));
                 }
-                ["text", m] => {
-                    return (m.parse().ok())
-                        .and_then(|m: usize| {
-                            (m < self.texts.len()).then(|| self.texts[m].as_bytes())
-                        })
-                        .map_or_default(<[u8]>::to_vec);
-                }
                 _ => {
                     let mut own = own.borrow_mut();
                     return self.unit_answer(own.as_mut().unwrap_or(&mut rest), asked);

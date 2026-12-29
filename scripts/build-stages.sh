@@ -93,7 +93,7 @@ build() {
   mv "$record" "$out/$name.inputs"
 }
 
-manifest_inputs="hd.toml provider.ts src/bin/stages_manifest.hd src/host.hd src/hash/mod.hd src/hash/xxh3.hd"
+manifest_inputs="hd.toml provider.ts src/bin/stages_manifest.hd src/host.hd src/hash/le.hd src/hash/mod.hd src/hash/xxh3.hd"
 tmp_check=
 if [[ "$mode" == check ]]; then
   tmp_check="$(mktemp)"
@@ -106,12 +106,12 @@ manifest_files=
 while read -r name inputs; do
   [[ "$name" == *: ]] || continue
   name="${name%:}"
-  made="$name.wasm" texts=
-  if [[ "$inputs" == *" src/bin/${name}_files.hd "* ]]; then made="$name.files"; fi
-  if [[ "$made" == *.wasm && "$name" != page ]]; then
-    manifest_files+="$made"$'\n'
+  if [[ "$inputs" != *" src/bin/${name}_files.hd"* && "$name" != page ]]; then
+    manifest_files+="$name.wasm"$'\n'
   fi
   [[ "$name" != "$without" ]] || continue
+  made="$name.wasm" texts=
+  if [[ "$inputs" == *" src/bin/${name}_files.hd "* ]]; then made="$name.files"; fi
   if [[ "$inputs" == *" of "* ]]; then
     # shellcheck disable=SC2086 # the folders are words
     texts="$(cd "$root" && find ${inputs##* of } -type f \( -name '*.hd' -o -name '*.md' -o -name '*.contract' \) | LC_ALL=C sort)"

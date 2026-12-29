@@ -1,8 +1,7 @@
-use hd_host_abi::{Codec, Scalar, Wait};
 use wasmtime::ValType;
 
 use super::boundary::Form;
-use crate::abi::{HostMethod, METHODS};
+use crate::abi::{HostMethod, METHODS, Output, Trait};
 use crate::profiles::{self, RuntimeProfile};
 
 /// The imports that run on wasmtime.
@@ -97,7 +96,7 @@ impl Kind {
             | Self::Rt(Rt::ThreadWatch { finish: true } | Rt::Step { finish: true }) => {
                 Form::Finish
             }
-            Self::Host { method, .. } if method.wait == Wait::May => Form::Start,
+            Self::Host { method, .. } if method.waits => Form::Start,
             Self::Fixture { method, .. } if method.is_waiting() => Form::Start,
             Self::Rt(Rt::ThreadWatch { finish: false } | Rt::Step { finish: false }) => Form::Start,
             _ => Form::Call,
@@ -114,14 +113,7 @@ impl Kind {
             Self::Host {
                 method,
                 finish: false,
-            } => {
-                let scalars = method
-                    .params
-                    .iter()
-                    .filter(|p| matches!(p, Codec::Scalar(_)))
-                    .count();
-                (scalars < method.params.len()).then_some(scalars)
-            }
+            } => method.input.map(usize::from),
             Self::Rt(Rt::Stderr | Rt::Stdout | Rt::Step { finish: false })
             | Self::Prim(Prim::Lower | Prim::Upper | Prim::SnapshotUpdate) => Some(0),
             _ => None,
@@ -141,11 +133,11 @@ impl Kind {
             Self::Host {
                 method,
                 finish: false,
-            } => match (method.wait, method.result) {
-                (Wait::May, _) => pair(),
-                (Wait::Never, Codec::Void) => results.is_empty(),
-                (Wait::Never, Codec::Scalar(Scalar::F64)) => matches!(results, [ValType::F64]),
-                (Wait::Never, _) => matches!(results, [value] if integer(value)),
+            } => match method.output {
+                Output::Pair => pair(),
+                Output::Void => results.is_empty(),
+                Output::F64 => matches!(results, [ValType::F64]),
+                Output::Int => matches!(results, [value] if integer(value)),
             },
             Self::Rt(Rt::Abort | Rt::Stderr | Rt::Stdout | Rt::Panic | Rt::Fact) => {
                 results.is_empty()
@@ -164,29 +156,33 @@ impl Kind {
             if method.trait_.module() != module {
                 return None;
             }
-            let finish = match method.wait {
-                Wait::Never => (name == method.name).then_some(false)?,
-                Wait::May => match name.rsplit_once('.')? {
+            let finish = if method.waits {
+                match name.rsplit_once('.')? {
                     (base, "start") if base == method.name => false,
                     (base, "finish") if base == method.name => true,
                     _ => return None,
-                },
+                }
+            } else {
+                (name == method.name).then_some(false)?
             };
             Some(Kind::Host { method, finish })
         })
     }
 
-    /// Whether no grant names `module`'s trait (`hd_host_abi::RUNNERS`).
+    /// Whether no grant names `module`'s trait (`table.runners`).
     fn ungranted(module: &str) -> bool {
-        (hd_host_abi::RUNNERS.iter()).any(|t| module.strip_prefix("hd:") == Some(t.key))
+        module
+            .strip_prefix("hd:")
+            .and_then(Trait::from_key)
+            .is_some_and(Trait::is_runner)
     }
 
-    /// Whether `module` is a test runner's (`hd_host_abi::RUNNERS` of
-    /// `std.testing`), which only a test binds.
+    /// Whether `module` is a test runner's (`std.testing.*`), which only a test binds.
     fn runner(module: &str) -> bool {
-        hd_host_abi::RUNNERS.iter().any(|t| {
-            t.std_path.starts_with("std.testing.") && module.strip_prefix("hd:") == Some(t.key)
-        })
+        module
+            .strip_prefix("hd:")
+            .and_then(Trait::from_key)
+            .is_some_and(Trait::is_test_runner)
     }
 
     pub(crate) fn with_test(
@@ -198,7 +194,7 @@ impl Kind {
             return Self::host(module, name);
         }
         // A unit test gets no provider of a granted trait. The traits no
-        // grant names (`hd_host_abi::RUNNERS`), such as a step instance's
+        // grant names (`Trait::is_runner`), such as a step instance's
         // `WorkerPort`, it links as an integration test does.
         if kind == crate::test_engine::TestHostKind::Unit
             && !matches!(module, "hd:rt" | "hd:prim")
@@ -243,13 +239,12 @@ impl Kind {
     #[cfg(feature = "testing")]
     pub(crate) fn imports(profile: RuntimeProfile) -> Vec<(&'static str, String)> {
         let mut all = Vec::new();
-        for method in METHODS.iter().filter(|m| !Self::runner(m.trait_.module())) {
-            match method.wait {
-                Wait::Never => all.push((method.trait_.module(), method.name.to_owned())),
-                Wait::May => {
-                    all.push((method.trait_.module(), format!("{}.start", method.name)));
-                    all.push((method.trait_.module(), format!("{}.finish", method.name)));
-                }
+        for method in METHODS.iter().filter(|m| !m.trait_.is_test_runner()) {
+            if method.waits {
+                all.push((method.trait_.module(), format!("{}.start", method.name)));
+                all.push((method.trait_.module(), format!("{}.finish", method.name)));
+            } else {
+                all.push((method.trait_.module(), method.name.to_owned()));
             }
         }
         all.extend(

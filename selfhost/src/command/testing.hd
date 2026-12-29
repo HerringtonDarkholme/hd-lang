@@ -132,7 +132,7 @@ fn wrote!(files: *mut MemoryFs, job: List[u8]) -> void:
         return
     _ := r.u64()
     if kind == "native":
-        _ := r.u8()
+        _ := (r.u8(), r.u8())
     $.with(FsWrite=files):
         write_text!(Path(r.str()), kind).unwrap()
 

@@ -69,6 +69,7 @@ use std.rt.{
     address_of,
     room_of_run,
     copy_bytes,
+    fill,
     is_copy,
     load_u32,
     load_u8,
@@ -881,13 +882,27 @@ impl[T < Eq] List[T]:
             index += 1
         self.len = kept
 
+# Whether the `size` bytes from `address` are all the same, as a zero's are.
+# cost: O(size), and no more reads than up to the first that differs.
+fn is_one_byte(address: usize, size: usize) -> bool:
+    let at: usize = 1
+    while at < size:
+        if load_u8(address + at) != load_u8(address):
+            return false
+        at += 1
+    true
+
 # The value at `buffer`'s place `start` copied over the `count - 1` places
-# after it, by doubling runs of bytes, as Rust's `slice::repeat` does: for
-# a `T` with nothing to count. cost: O(log count) bulk copies of
-# O(count * size_of[T]) bytes in all.
+# after it, for a `T` with nothing to count: one bulk fill where a byte
+# repeats, as Rust's `vec![0; n]` and LLVM's `LoopIdiomRecognize` have it, else
+# by doubling runs of bytes, as Rust's `slice::repeat` does.
+# cost: O(log count) bulk copies of O(count * size_of[T]) bytes in all.
 fn repeat_from[T](buffer: &mut Buffer[T], start: usize, count: usize) -> void:
     size := size_of::[T]()
     first := buffer.at(start).address
+    if size == 1 || (size != 0 && is_one_byte(first, size)):
+        fill(first + size, load_u8(first), (count - 1) * size)
+        return
     let done: usize = 1
     while done < count:
         step := if count - done < done: count - done else: done
@@ -2263,6 +2278,16 @@ tests:
                 assert_equal(items.len(), len)
                 for i in 0..len:
                     assert_equal(items[i], if i < start: 7 else: 9)
+
+    it("a plain value is copied whole, whether one byte repeats in it or not"):
+        for value in [0u64, 0x0101010101010101, 0xFFFFFFFFFFFFFFFF, 1, 1 << 56, 0x0101010100000000]:
+            for len in 0..40usize:
+                let mut items = List::filled(len, value)
+                assert(items.len() == len && items.all(fn(x): *x == value))
+                items.fill(~value)
+                assert(items.all(fn(x): *x == ~value))
+        pairs := List::filled(9, (u16(0x0707), 7u8))
+        assert(pairs.all(fn(x): *x == (u16(0x0707), 7u8)))
 
     it("a shortened plain list grows again without its old elements"):
         let mut items = [1, 2, 3, 4]

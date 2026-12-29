@@ -1,7 +1,7 @@
 //! Which functions had called which when code stopped.
 #![allow(unsafe_code)]
 
-use crate::code::{Module, Return, module_at};
+use crate::code::{Module, module_at};
 use crate::store::Core;
 use crate::switch::Activation;
 
@@ -60,21 +60,25 @@ impl std::fmt::Display for WasmBacktrace {
 
 impl std::error::Error for WasmBacktrace {}
 
-/// Where a frame is: its instruction, and the stack pointer there.
+/// Where a frame is: its instruction, stack pointer, and architecture unwind
+/// state (`fp`/`lr` on ARM64; zero on x86-64).
 #[derive(Clone, Copy)]
-struct At {
-    pc: usize,
-    stack: usize,
+#[allow(dead_code)] // `fp` and `lr` are read by ARM64 unwinding; x86-64 unwinds via `stack`.
+pub(crate) struct At {
+    pub pc: usize,
+    pub stack: usize,
+    pub fp: usize,
+    pub lr: usize,
 }
 
 /// The stack of code that stopped, to read frames from.
-struct Stack {
+pub(crate) struct Stack {
     low: usize,
     high: usize,
 }
 
 impl Stack {
-    fn read(&self, at: usize) -> Option<usize> {
+    pub(crate) fn read(&self, at: usize) -> Option<usize> {
         let inside = self.low <= at && at + 8 <= self.high && at.is_multiple_of(8);
         // SAFETY: the word is on the stack of code that does not run now. The
         // guard below is never read: a frame in it did not come to write.
@@ -85,19 +89,17 @@ impl Stack {
 impl Core {
     /// The frames of the code that left to call the host.
     pub(crate) fn trace_call(&self) -> WasmBacktrace {
-        // What `call_host` has pushed: r15 to rbx, rbp and its return address.
         let code = self.activation.code;
         let stack = self.readable();
-        self.trace(stack.read(code + 48).map(|pc| At {
-            pc: pc.wrapping_sub(1),
-            stack: code + 56,
-        }))
+        self.trace(crate::arch::trace_call_at(code, &stack))
     }
 
     /// The frames of the code that trapped.
     pub(crate) fn trace_trap(&self) -> WasmBacktrace {
-        let Activation { pc, stack, .. } = *self.activation;
-        self.trace(Some(At { pc, stack }))
+        let Activation {
+            pc, stack, fp, lr, ..
+        } = *self.activation;
+        self.trace(Some(At { pc, stack, fp, lr }))
     }
 
     fn readable(&self) -> Stack {
@@ -120,8 +122,8 @@ impl Core {
                 .as_ref()
                 .and_then(|module| Some((module.clone(), module.0.place(at.pc)?)));
             next = match &module {
-                Some(module) => caller(&stack, at, module),
-                None if top => from_c(&stack, at),
+                Some(module) => crate::arch::caller(&stack, at, module),
+                None if top => crate::arch::from_c(&stack, at),
                 // What entered the code.
                 None => None,
             };
@@ -147,44 +149,4 @@ impl Core {
         frames.truncate(most);
         WasmBacktrace { frames }
     }
-}
-
-/// The caller of the code at `at`, whose return address is at `place`.
-fn returned(stack: &Stack, place: usize) -> Option<At> {
-    Some(At {
-        pc: stack.read(place)?.wrapping_sub(1),
-        stack: place + 8,
-    })
-}
-
-/// The caller of a module's code.
-fn caller(stack: &Stack, at: At, module: &Module) -> Option<At> {
-    let mut code = match module.0.returns(at.pc)? {
-        Return::Framed(size) => return returned(stack, at.stack + size as usize),
-        Return::Unframed(code) => code,
-    };
-    // The stack may have ended while the function saved its registers: what
-    // it has done of `push register` and `sub rsp, n` counts.
-    let mut size = 0;
-    loop {
-        (code, size) = match *code {
-            [0x53 | 0x55, ref rest @ ..] => (rest, size + 8),
-            [0x41, 0x54..=0x57, ref rest @ ..] => (rest, size + 8),
-            [0x48, 0x83, 0xEC, n, ref rest @ ..] => (rest, size + usize::from(n)),
-            [0x48, 0x81, 0xEC, a, b, c, d, ref rest @ ..] => {
-                (rest, size + u32::from_le_bytes([a, b, c, d]) as usize)
-            }
-            _ => break,
-        };
-    }
-    returned(stack, at.stack + size)
-}
-
-/// The caller of the C function that a builtin is, which has no frame of ours:
-/// its return address is the first one of code on the stack.
-fn from_c(stack: &Stack, at: At) -> Option<At> {
-    (0..64).map(|k| at.stack + 8 * k).find_map(|place| {
-        module_at(stack.read(place)?.wrapping_sub(1))?;
-        returned(stack, place)
-    })
 }

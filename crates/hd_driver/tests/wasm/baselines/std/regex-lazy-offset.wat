@@ -10,7 +10,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $first_two (param $regex i32) (param $text.0 i32) (param $text.1 i32) (result i32) (local $t0 i32) (local $found i32) (local $t4 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
+  (func $first_two (param $regex i32) (param $text.0 i32) (param $text.1 i32) (result i32) (local $t0 i32) (local $found i32)
     ;; 12 |     regex.find_all(text).take(2).count()
     global.get $stack
     global.get $stack_limit
@@ -36,19 +36,17 @@
     local.get $t0
     i32.const 216
     i32.add
-    i32.const 2
     local.get $t0
     i32.const 112
     i32.add
-    local.set $t1
-    local.set $t2
-    local.set $t3
-    local.get $t1
-    local.get $t3
+    local.set $regex
+    local.set $text.0
+    local.get $regex
+    local.get $text.0
     i32.const 96
     memory.copy $heap $heap
-    local.get $t1
-    local.get $t2
+    local.get $regex
+    i32.const 2
     i32.store $heap offset=96
     local.get $t0
     i32.const 8
@@ -69,13 +67,7 @@
           i32.eqz
           if
             i32.const 0
-            i32.const 0
-            i32.const 0
-            i32.const 0
             local.set $regex
-            local.set $text.0
-            local.set $text.1
-            local.set $t4
             br 1
           end
           local.get $t0
@@ -88,15 +80,15 @@
           i32.const 8
           i32.add
           call $"impl Iterator[Match] for Matches.next"
+          drop
+          drop
+          drop
           local.set $regex
-          local.set $text.0
-          local.set $text.1
-          local.set $t4
         end
         block
           block
             block
-              local.get $t4
+              local.get $regex
               br_if 0
               br 1
             end
@@ -108,16 +100,9 @@
           end
           br 2
         end
-        local.get $t4
-        local.get $text.1
-        local.get $text.0
         local.get $regex
-        drop
-        drop
-        drop
-        local.tee $t1
         if
-          local.get $t1
+          local.get $regex
           call $rt:release_ref
         end
         br 0

@@ -17,7 +17,6 @@ std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [u8]
 std/format/impl Debug for usize.debug#0
 std/format/impl DebugWriter.write#0
 std/rt.alloc/retain#0
-std/meta/Structure.describe#0 [(string, i32), app.main.Layout]
 std/rt.alloc/claim#0
 std/rt.alloc/alloc#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [usize]
@@ -36,7 +35,6 @@ std/rt.alloc/release_value#0 [std.format.DebugWriter]
 std/rt.alloc/release_value#0 [std.format.DebugWriter]
 rt:panic#0
 rt:panic#1
-rt:release_spilled
 rt:release_ref
 rt:panic_with
 rt:release_known

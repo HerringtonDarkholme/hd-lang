@@ -368,11 +368,8 @@ impl<'a> Decoder<'a> {
 
     /// An option's, a result's or an enum's tag, below `count`.
     pub fn tag(&mut self, count: usize) -> HostResult<usize> {
-        let tag = self.d.leb().map_err(|_| undecodable())?;
-        usize::try_from(tag)
-            .ok()
-            .filter(|tag| *tag < count)
-            .ok_or_else(undecodable)
+        let tag = self.d.tag(count as u64).map_err(|_| undecodable())?;
+        usize::try_from(tag).map_err(|_| undecodable())
     }
 
     /// A value of an enum without variants: no tag decodes.

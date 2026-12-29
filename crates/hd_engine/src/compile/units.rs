@@ -14,7 +14,6 @@
 
 use std::sync::mpsc::{Receiver, Sender, channel};
 
-use hd_base::Hash128;
 use sha2::{Digest as _, Sha256};
 
 use super::qbe::{self, Loc, Object, Relocation, Site, Symbol};
@@ -117,7 +116,9 @@ impl Object {
         }
         for relocation in &self.relocations {
             let from = (relocation.symbol << 1) | u32::from(relocation.cold);
-            out.extend([from, relocation.offset, relocation.add.cast_unsigned()]);
+            let add = relocation.add.cast_unsigned();
+            out.extend([from, relocation.offset, relocation.kind.into()]);
+            out.extend([add as u32, (add >> 32) as u32]);
         }
         for loc in locs.into_iter().flatten() {
             out.extend([loc.offset, loc.wasm]);
@@ -147,11 +148,14 @@ impl Object {
             offset,
             frame,
         })?;
-        let relocations = all(&mut from, relocations, |&[of, offset, add]| Relocation {
-            cold: of & 1 != 0,
-            offset,
-            add: add.cast_signed(),
-            symbol: of >> 1,
+        let relocations = all(&mut from, relocations, |&[of, offset, kind, low, high]| {
+            Relocation {
+                cold: of & 1 != 0,
+                offset,
+                add: (u64::from(low) | u64::from(high) << 32).cast_signed(),
+                symbol: of >> 1,
+                kind: kind as u16,
+            }
         })?;
         let loc = |&[offset, wasm]: &[u32; 2]| Loc { offset, wasm };
         let [locs, cold_locs] = [all(&mut from, locs, loc)?, all(&mut from, cold_locs, loc)?];
@@ -226,8 +230,9 @@ pub struct Units<'a> {
     pub store: &'a dyn CacheStore,
     /// The engine's version and its options (`Engine::compatibility`).
     pub engine: u64,
-    /// The module's hash.
-    pub module: Hash128,
+    /// The module's hash, of the same strength as a [`Key`]: the code of one
+    /// module must not be linked as that of another.
+    pub module: [u8; 32],
 }
 
 impl Units<'_> {
@@ -274,7 +279,7 @@ impl Units<'_> {
     pub fn module(&self) -> Option<(Box<[i32]>, Vec<Unit>)> {
         let last = self.store.get(&self.last())?;
         let (hash, last) = last.split_first_chunk()?;
-        if u128::from_le_bytes(*hash) != self.module.0 {
+        if *hash != self.module {
             return None;
         }
         let last = words(last);
@@ -304,7 +309,7 @@ impl Units<'_> {
             out.extend(unit.key.0);
             unit.place.write(&mut out);
         }
-        let mut last = self.module.0.to_le_bytes().to_vec();
+        let mut last = self.module.to_vec();
         last.extend(bytes(&out));
         self.store.insert(&self.last(), last);
     }

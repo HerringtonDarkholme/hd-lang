@@ -10,20 +10,9 @@ mod builds;
 mod cases;
 pub mod node_host;
 pub mod spans;
-pub use cases::{parse, run_dir, show};
+pub use cases::{run_dir, show};
 
 use serde::{Deserialize, Deserializer, de::Error as _};
-
-/// One plain source case, with header-selected views and builds
-/// (`selfhost/src/cases/case.hd`, whose JSON this and its parts read).
-#[derive(Clone, Debug, Deserialize)]
-pub struct Case {
-    pub program: Program,
-    pub dumps: Vec<String>,
-    /// The builds each view shows, as `@build` writes them, `|` between
-    /// two (`# @build: dev | release checked`); one `dev` build by default.
-    pub builds: Vec<(String, Build)>,
-}
 
 /// A case's main module and what its header adds (`Program` of
 /// `selfhost/src/cases/case.hd`, which says what each is).
@@ -153,7 +142,7 @@ pub struct Build {
 
 #[cfg(test)]
 mod tests {
-    use super::{Build, Program, parse, program_wasm, show};
+    use super::{Build, Program, program_wasm, show};
 
     /// A `std` build links the case as std's module, so a program only std
     /// may write builds (#2324); the ordinary build refuses it.
@@ -197,10 +186,6 @@ mod tests {
     #[test]
     fn virtual_modules_reach_every_compiler_view_without_leaking_their_spans() {
         let text = "# @dump: tir own wat counts layout\n# @file: main.hd\nuse pkg.other.answer\n\nfn result() -> i32: answer()\n\n# @file: other.hd\npub fn answer() -> i32: +42\n";
-        let case = parse(text).unwrap();
-        let (_, dev) = case.builds[0];
-        let built = super::builds::make(super::builds::Goal::Emit, &case.program, dev);
-        assert!(!built.diags.has_errors(), "{}", built.render());
         for view in ["tir", "own", "wat", "counts", "layout"] {
             let out = show(text, view).unwrap();
             assert!(out.contains("fn result()"), "{view}: {out}");

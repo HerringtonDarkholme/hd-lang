@@ -227,6 +227,7 @@ fn cases() -> Vec<(String, Body, Option<ValType>)> {
             I::I8x16Sub,
             I::I8x16SubSatU,
             I::I8x16Swizzle,
+            I::I16x8Eq,
             I::I16x8Mul,
             I::I32x4DotI16x8S,
             I::I32x4Eq,
@@ -261,6 +262,11 @@ fn cases() -> Vec<(String, Body, Option<ValType>)> {
             I::I32x4AllTrue,
             I::V128AnyTrue,
         ],
+    );
+    add(
+        &[V128],
+        I32,
+        vec![I::I32x4ExtractLane(0), I::I32x4ExtractLane(3)],
     );
     add(
         &[V128],
@@ -317,6 +323,13 @@ fn cases() -> Vec<(String, Body, Option<ValType>)> {
                 I::I64Load16S(at(from + 6, 0)),
                 I::I64Load32U(at(from + 3, 0)),
                 I::I64Load32S(at(from + 4, 0)),
+            ],
+        ),
+        (
+            V128,
+            vec![
+                I::V128Load32Zero(at(from + 3, 0)),
+                I::V128Load64Zero(at(from + 5, 0)),
             ],
         ),
     ] {
@@ -785,6 +798,7 @@ fn main() {
     unsafe {
         c.write(Base {
             heap, exchange: exchange.as_mut_ptr(), pages: STAGE.pages,
+            used: [0; 2], fresh: true,
             host: Box::leak(Box::new(None_)), commit: |_, _| true, error: String::new(),
         });
         for (start, bytes) in STAGE.data {
