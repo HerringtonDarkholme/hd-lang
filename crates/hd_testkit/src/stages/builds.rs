@@ -285,7 +285,7 @@ fn std_with_case(p: &Program) -> hd_project::MemorySources {
             let mut text = String::with_capacity(added.len() + 1 + original.len());
             text.push_str(added);
             text.push('\n');
-            text.push_str(&crate::demote_module_doc(&String::from_utf8_lossy(
+            text.push_str(&crate::jobs::demote_module_doc(&String::from_utf8_lossy(
                 &original,
             )));
             std.insert(path, &text);

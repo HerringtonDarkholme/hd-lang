@@ -12,7 +12,7 @@ use hd_stages::testing::CASES;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{Build, Case, Program, answers, builds};
+use super::{Build, Program, answers, builds};
 use crate::{jobs, runner};
 
 #[derive(Serialize)]
@@ -28,9 +28,6 @@ enum Job<'a> {
         ran: Vec<Value>,
         whole: bool,
         bless: bool,
-    },
-    Parse {
-        text: &'a str,
     },
     Program {
         text: &'a str,
@@ -65,15 +62,6 @@ enum Ask {
         program: Box<Program>,
         chosen: Option<String>,
     },
-}
-
-/// The case that `text` writes. `selfhost/src/cases/case.hd` says what its
-/// header may hold.
-///
-/// # Errors
-/// Why it is none.
-pub fn parse(text: &str) -> Result<Case, String> {
-    jobs::alone::<Result<_, _>>(&Job::Parse { text })?
 }
 
 pub(super) fn program(text: &str) -> Result<Program, String> {
@@ -163,7 +151,7 @@ pub fn show(text: &str, view: &str) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Build, parse, run};
+    use super::run;
 
     /// The program against real files and builds: what it does with
     /// them is `selfhost/src/cases/run.hd`'s to test.
@@ -217,50 +205,5 @@ mod tests {
         let panic = "cases/a.hd `diagnostics` at std: no std module `none.hd`";
         assert!(report.starts_with(panic), "{report}");
         assert!(report.contains("baselines/other/two.fixed differs"));
-    }
-
-    #[test]
-    fn a_case_is_what_its_header_says() {
-        let case = parse(
-            "# @dump: stdout\n# @build: wasmtime release | tests\n# @target: wasm64\n# @fuel: 9\n\
-             use dep.money\n# @dependency: money fetched\n# @file: src/lib.hd\npub x := 1\n",
-        )
-        .expect("a case");
-        assert_eq!(case.dumps, ["stdout"]);
-        let release = Build {
-            target: hd_driver::EngineTarget::Wasmtime,
-            release: true,
-            ..Build::default()
-        };
-        let tests = Build {
-            tests: true,
-            ..Build::default()
-        };
-        assert_eq!(
-            case.builds,
-            [
-                ("wasmtime release".to_owned(), release),
-                ("tests".to_owned(), tests)
-            ]
-        );
-        assert_eq!(case.program.wasm_target, hd_driver::WasmTarget::Wasm64);
-        assert_eq!(case.program.fuel, Some(9));
-        let [money] = &case.program.deps[..] else {
-            panic!("one dependency");
-        };
-        assert!(money.fetched && money.key == "money");
-        assert_eq!(
-            hd_project::SourceSet::read(&money.sources, "src/lib.hd").as_deref(),
-            Some(&b"pub x := 1\n"[..])
-        );
-        let own = parse("# @dump: stdout\n# @profile: tick\n").expect("a case");
-        assert_eq!(
-            own.program.profile,
-            Some(vec![
-                "std.console.Console".to_owned(),
-                "app.main.Tick".to_owned()
-            ])
-        );
-        assert!(parse("# @dump: typo\n").is_err());
     }
 }

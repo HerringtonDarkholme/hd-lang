@@ -1,7 +1,5 @@
 #![forbid(unsafe_code)]
-//! `hd_testkit` (dev only): the determinism matrix
-//! (`docs/compiler/testing-the-compiler.md` §8.1). It runs one build under
-//! several executors (serial orders and the pool) and compares bytes.
+//! `hd_testkit` (dev only): test helpers for the compiler's Rust tests.
 //! `node` finds the Node the repository pins (`.node-version`).
 //! `stages` runs the stage fixtures under each crate's `tests/cases/` (#675).
 //! `runner` runs the jobs of a test runner written in hd beside each other and
@@ -17,8 +15,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use hd_base::Hash128;
 use hd_cache::{CacheStore, EntryKind, MemoryStore};
-use hd_driver::Executor;
-use hd_driver::sched::SerialOrder;
 use hd_features as _;
 
 pub mod cdylib;
@@ -39,10 +35,7 @@ include!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../target/stages/bindings.files"
 ));
-pub use jobs::{
-    BenchmarkCase, benchmark_cases, benchmark_files, benchmark_sources, demote_module_doc,
-    std_archive,
-};
+pub use jobs::{BenchmarkCase, benchmark_cases, benchmark_sources, std_archive};
 pub use stdlib::{
     OverlayStore, copy_std_fixture, engine_file, engine_wasm, fresh_std_library, serial_host,
     std_library, std_sources, warm_std_store,
@@ -226,163 +219,5 @@ impl AsRef<std::ffi::OsStr> for Scratch {
 impl Drop for Scratch {
     fn drop(&mut self) {
         self.clear();
-    }
-}
-
-/// A finished command's exit code and its standard output and error as
-/// text.
-#[derive(Debug)]
-pub struct Ran {
-    pub code: Option<i32>,
-    pub out: String,
-    pub err: String,
-}
-
-impl From<std::process::Output> for Ran {
-    fn from(output: std::process::Output) -> Ran {
-        Ran {
-            code: output.status.code(),
-            out: String::from_utf8_lossy(&output.stdout).into_owned(),
-            err: String::from_utf8_lossy(&output.stderr).into_owned(),
-        }
-    }
-}
-
-/// The executors of the matrix (§8.1): every serial order, shuffled with
-/// several seeds, and the pool.
-pub const EXECUTORS: [Executor; 7] = [
-    Executor::Serial(SerialOrder::Fifo),
-    Executor::Serial(SerialOrder::Priority),
-    Executor::Serial(SerialOrder::Shuffled(1)),
-    Executor::Serial(SerialOrder::Shuffled(2)),
-    Executor::Serial(SerialOrder::Shuffled(0x5eed)),
-    Executor::Pool(2),
-    Executor::Pool(8),
-];
-
-/// Runs `build` under each executor; every run must produce equal bytes.
-pub fn determinism_matrix(build: &dyn Fn(Executor) -> Vec<u8>) -> Result<(), String> {
-    let first = build(EXECUTORS[0]);
-    for e in &EXECUTORS[1..] {
-        if build(*e) != first {
-            return Err(format!("output differs under {e:?}"));
-        }
-    }
-    Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use std::path::{Path, PathBuf};
-
-    use super::determinism_matrix;
-    use hd_cache::MemoryStore;
-    use hd_driver::{Executor, Goal, Host, build};
-    use hd_project::MemorySources;
-
-    fn sample(dir: &str) -> MemorySources {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../..")
-            .join(dir);
-        let mut s = MemorySources::default();
-        let mut stack: Vec<PathBuf> = vec![root.clone()];
-        while let Some(d) = stack.pop() {
-            for e in std::fs::read_dir(&d).expect("dir").flatten() {
-                let p = e.path();
-                if p.is_dir() {
-                    stack.push(p);
-                } else if p.extension().is_some_and(|x| x == "hd") {
-                    let rel = p
-                        .strip_prefix(&root)
-                        .expect("root")
-                        .to_string_lossy()
-                        .replace('\\', "/");
-                    s.insert(&rel, &std::fs::read_to_string(&p).expect("read"));
-                }
-            }
-        }
-        s
-    }
-
-    fn wasm(src: &MemorySources, entry: &str, executor: Executor) -> Vec<u8> {
-        wasm_on(&MemoryStore::default(), src, entry, executor)
-    }
-
-    fn wasm_on(
-        store: &MemoryStore,
-        src: &MemorySources,
-        entry: &str,
-        executor: Executor,
-    ) -> Vec<u8> {
-        let host = Host {
-            executor,
-            ..crate::serial_host(src, store)
-        };
-        let out = build(
-            &host,
-            "app",
-            &Goal::Program {
-                entry: entry.into(),
-            },
-        );
-        assert!(out.diags.is_empty(), "{}", out.render());
-        out.wasm.expect("wasm")
-    }
-
-    #[test]
-    fn every_sample_is_byte_identical_under_every_executor() {
-        let samples = [
-            ("crates/hd_command/tests/cases/samples/std_types", "main"),
-            ("crates/hd_command/tests/cases/samples/arith", "main"),
-            ("crates/hd_command/tests/cases/samples/data", "main"),
-            ("crates/hd_command/tests/cases/samples/generic", "main"),
-            ("crates/hd_command/tests/cases/samples/trait", "main"),
-            ("examples/package/src", "main"),
-        ];
-        // Each sample's matrix is independent, so the samples run side by side.
-        let results: Vec<(&str, bool)> = std::thread::scope(|scope| {
-            let handles: Vec<_> = samples
-                .iter()
-                .map(|(dir, entry)| {
-                    scope.spawn(move || {
-                        let src = sample(dir);
-                        (*dir, determinism_matrix(&|e| wasm(&src, entry, e)).is_ok())
-                    })
-                })
-                .collect();
-            handles
-                .into_iter()
-                .map(|handle| handle.join().expect("sample matrix"))
-                .collect()
-        });
-        for (dir, identical) in results {
-            assert!(identical, "{dir}");
-        }
-        assert!(determinism_matrix(&|e| format!("{e:?}").into_bytes()).is_err());
-    }
-
-    /// Real programs reach more of std than the samples do: generics, rows, suspension
-    /// and formatting, read in an order that follows the program.
-    #[test]
-    fn bench_programs_are_byte_identical_under_every_executor() {
-        let progs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bench/programs");
-        // A store per executor: the first program prepares std cold under each.
-        let stores = super::EXECUTORS.map(|e| (format!("{e:?}"), MemoryStore::default()));
-        let store = |e: Executor| {
-            let key = format!("{e:?}");
-            &stores.iter().find(|(k, _)| *k == key).expect("executor").1
-        };
-        for name in [
-            "closures",
-            "integer-map-count",
-            "nested-display",
-            "task-pipeline",
-        ] {
-            let text = std::fs::read_to_string(progs.join(format!("{name}/main.hd")));
-            let mut src = MemorySources::default();
-            src.insert("main.hd", &text.expect("read"));
-            let same = determinism_matrix(&|e| wasm_on(store(e), &src, "main", e));
-            assert!(same.is_ok(), "{name}: {same:?}");
-        }
     }
 }

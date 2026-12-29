@@ -11,7 +11,7 @@
 # Cost: a job is one case, so it takes what its views do, one request per
 # baseline, and one or two for each view of a build. The first job reads the
 # folders of the cases and the last those of the baselines.
-use pkg.cases.build.{Asked, Body, Built, Goal, Module, Ran as Output}
+use pkg.cases.build.{Asked, Body, Built, Goal, Module, Ran as Output, RawBuilt}
 use pkg.cases.case.{Build, Program, parse}
 use pkg.cases.run.{Ran, finish, plan, run_case}
 use pkg.cases.suite.Suite
@@ -31,8 +31,6 @@ enum Job:
     Run(path: string, bless: bool)
     ## What the cases did, and whether they are all: a `Result`, of a report.
     Finish(ran: List[Ran], whole: bool, bless: bool)
-    ## A header alone: a `Result`, of a `Case`.
-    Parse(text: string)
     ## A main module alone: a `Result`, of a `Program`.
     Program(text: string)
     ## A view of the first build of the case that `text` writes: a `Result`, of
@@ -123,7 +121,7 @@ impl Suite for Host:
         self.done(.Remove(path))
 
     fn built!(&mut self, goal: Goal, build: Build, program: Program) -> Result[Built, string]:
-        self.given(.Built(goal, build, program))
+        self.given::[RawBuilt](.Built(goal, build, program)).map(fn(raw): raw.into_built())
 
     fn module!(
         &mut self,
@@ -156,7 +154,6 @@ fn answer!(job: Job) -> List[u8] $ Suite:
         .Plan(only) => json(plan!(only))
         .Run(path, bless) => json(run_case!(path, bless))
         .Finish(ran, whole, bless) => json(finish!(ran, whole, bless))
-        .Parse(text) => json(parse(text))
         .Program(text) => json(Program::new(text))
         .Show(text, view) => json(show!(text, view))
         .StdArchive(files, bundle) => json(std_archive(&files, bundle))

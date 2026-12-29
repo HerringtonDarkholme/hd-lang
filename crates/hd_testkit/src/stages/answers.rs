@@ -6,8 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
-use hd_base::wire::Reader;
-use hd_driver::diagnostics::Diag;
+use hd_base::wire::Writer;
 use hd_driver::{FunctionOrigins, Output, StaticData};
 use serde::{Deserialize, Serialize};
 
@@ -18,58 +17,15 @@ use super::{Build, Program, node_host, spans};
 /// A build, but for its code and its bodies.
 #[derive(Serialize)]
 struct Built<'a> {
-    reports: Vec<Report<'a>>,
+    reports_wire: Vec<u8>,
+    diags_wire: Vec<u8>,
+    files: &'a [String],
     texts: Vec<(&'a str, &'a str)>,
     notes: &'a [String],
     module: bool,
     functions: Vec<Function<'a>>,
     layouts: Vec<Layout<'a>>,
     tests: Vec<Test<'a>>,
-}
-
-#[derive(Serialize)]
-struct Report<'a> {
-    severity: &'a str,
-    code: Option<&'a str>,
-    message: &'a str,
-    at: At<'a>,
-    span: Span<'a>,
-    labels: Vec<Label<'a>>,
-    fixes: Vec<Fix<'a>>,
-}
-
-#[derive(Serialize)]
-struct Label<'a> {
-    message: &'a str,
-    at: At<'a>,
-    span: Span<'a>,
-}
-
-#[derive(Serialize)]
-struct Fix<'a> {
-    title: &'a str,
-    exact: bool,
-    edits: Vec<Edit<'a>>,
-}
-
-#[derive(Serialize)]
-struct Edit<'a> {
-    span: Span<'a>,
-    text: &'a str,
-}
-
-#[derive(Serialize)]
-struct At<'a> {
-    file: Option<&'a str>,
-    line: Option<usize>,
-    column: Option<usize>,
-}
-
-#[derive(Serialize)]
-struct Span<'a> {
-    file: &'a str,
-    lo: u32,
-    hi: u32,
 }
 
 #[derive(Serialize)]
@@ -193,8 +149,12 @@ struct Body<'a> {
 /// What `p` built as `at` for `goal` is, as JSON.
 pub(super) fn built(goal: Goal, p: &Program, at: Build) -> Vec<u8> {
     let built = builds::build(goal, p, at);
+    let mut diags_wire = Writer::default();
+    built.diags.write(&mut diags_wire);
     json(&Built {
-        reports: reports(&built),
+        reports_wire: hd_driver::diagnostics::encode(&built.reports),
+        diags_wire: diags_wire.bytes,
+        files: &built.files,
         texts: texts(&built),
         notes: &built.fixture_notes,
         module: built.wasm.is_some(),
@@ -202,76 +162,6 @@ pub(super) fn built(goal: Goal, p: &Program, at: Build) -> Vec<u8> {
         layouts: built.fixture_layouts.iter().map(layout).collect(),
         tests: built.tests.iter().map(test).collect(),
     })
-}
-
-fn reports(built: &Output) -> Vec<Report<'_>> {
-    let reports = built.diags.rows().zip(&built.reports);
-    reports
-        .map(|(row, report)| Report {
-            severity: report.severity_word(),
-            code: report.code.as_ref().map(hd_base::diag::Code::as_str),
-            message: &report.message,
-            at: At {
-                file: report.file.as_deref(),
-                line: report.line,
-                column: report.column,
-            },
-            span: span(built, row.primary),
-            labels: (row.labels.iter().zip(more(report).1))
-                .map(|((span_of, _), (message, at))| Label {
-                    message,
-                    at,
-                    span: span(built, *span_of),
-                })
-                .collect(),
-            fixes: (row.fixes.iter().zip(more(report).0))
-                .map(|(edits, (title, exact))| Fix {
-                    title,
-                    exact,
-                    edits: (edits.iter())
-                        .map(|(at, text)| Edit {
-                            span: span(built, *at),
-                            text,
-                        })
-                        .collect(),
-                })
-                .collect(),
-        })
-        .collect()
-}
-
-type Titles<'a> = Vec<(&'a str, bool)>;
-type Places<'a> = Vec<(&'a str, At<'a>)>;
-
-/// The title of each fix of `report` and whether it is exact, and each label
-/// and where it is (`selfhost/src/diag/record.hd`).
-fn more(report: &Diag) -> (Titles<'_>, Places<'_>) {
-    if report.more.is_empty() {
-        return Default::default();
-    }
-    let mut r = Reader::new(&report.more);
-    let fixes = (0..r.count()).map(|_| {
-        let fix = (r.str(), r.u8() != 0);
-        for _ in 0..r.count() {
-            let _ = (r.str(), r.u32(), r.u32(), r.str());
-        }
-        fix
-    });
-    let fixes = fixes.collect();
-    let number = |r: &mut Reader<'_>| {
-        let n = (r.u8() != 0).then(|| r.u64())?;
-        usize::try_from(n).ok()
-    };
-    let labels = (0..r.count()).map(|_| {
-        let message = r.str();
-        let file = (r.u8() != 0).then(|| r.str());
-        let (line, column) = (number(&mut r), number(&mut r));
-        let _ = (number(&mut r), number(&mut r));
-        (message, At { file, line, column })
-    });
-    let labels = labels.collect();
-    assert!(r.ok() && r.at_end(), "the end of a report reads");
-    (fixes, labels)
 }
 
 /// Each file that a diagnostic or an edit is in.
@@ -295,15 +185,6 @@ fn test(case: &hd_driver::TestCase) -> Test<'_> {
         ignore: case.ignore.as_deref(),
         expect_panic: case.expect_panic.as_deref(),
         run: case.run,
-    }
-}
-
-fn span(built: &Output, at: hd_base::Span) -> Span<'_> {
-    let file = at.file.get().and_then(|_| built.files.get(at.file.idx()));
-    Span {
-        file: file.map_or("", String::as_str),
-        lo: at.lo,
-        hi: at.hi,
     }
 }
 

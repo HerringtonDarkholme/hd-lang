@@ -24,6 +24,146 @@ pub enum Goal:
     ## The program of the `tests:` blocks, as `hd test` builds it.
     Tests
 
+## A build as `hd_testkit::stages::answers` sends it, with wire-encoded
+## reports and diagnostic rows decoded here into [`Built`].
+@derive(Deserialize)
+pub struct RawBuilt:
+    pub reports_wire: List[u8] = []
+    pub diags_wire: List[u8] = []
+    pub files: List[string] = []
+    pub texts: List[(string, string)] = []
+    pub notes: List[string] = []
+    pub module: bool = false
+    pub functions: List[Function] = []
+    pub layouts: List[Layout] = []
+    pub `tests`: List[Test] = []
+
+impl RawBuilt:
+    ## Decodes the wire-encoded reports and diagnostic spans into a [`Built`].
+    ## Cost: one O(N) pass over `reports_wire` and `diags_wire`.
+    pub fn into_built(self) -> Built:
+        Built {
+            reports: decode_reports(&self.reports_wire, &self.diags_wire, &self.files),
+            texts: self.texts,
+            notes: self.notes,
+            module: self.module,
+            functions: self.functions,
+            layouts: self.layouts,
+            `tests`: self.`tests`,
+        }
+
+struct WireReader:
+    bytes: List[u8]
+    pos: usize
+
+impl WireReader:
+    fn u8(&mut self) -> u8:
+        b := self.bytes[self.pos]
+        self.pos += 1
+        b
+
+    fn u32(&mut self) -> u32:
+        b := &self.bytes
+        i := self.pos
+        self.pos += 4
+        u32(b[i]) | (u32(b[i + 1]) << 8) | (u32(b[i + 2]) << 16) | (u32(b[i + 3]) << 24)
+
+    fn u64(&mut self) -> u64:
+        lo := u64(self.u32())
+        hi := u64(self.u32())
+        lo | (hi << 32)
+
+    fn str(&mut self) -> string:
+        n := usize(self.u32())
+        text := string::from_utf8(self.bytes.slice(self.pos, self.pos + n)).expect("UTF-8")
+        self.pos += n
+        text
+
+    fn opt_str(&mut self) -> string?:
+        if self.u8() == 0: .None else: .Some(self.str())
+
+    fn opt_usize(&mut self) -> usize?:
+        if self.u8() == 0: .None else: .Some(usize(self.u64()))
+
+    fn place(&mut self) -> At:
+        file := self.opt_str()
+        line := self.opt_usize()
+        column := self.opt_usize()
+        _ := self.opt_usize()
+        _ := self.opt_usize()
+        At { file, line, column }
+
+    fn span(&mut self, files: &List[string]) -> Span:
+        file_id := self.u32()
+        lo := usize(self.u32())
+        hi := usize(self.u32())
+        file := if file_id == 0xFFFFFFFF: "" else: files.get(usize(file_id)).unwrap_or("")
+        Span { file, lo, hi }
+
+fn decode_reports(
+    reports_wire: &List[u8],
+    diags_wire: &List[u8],
+    files: &List[string],
+) -> List[Report]:
+    if reports_wire.is_empty() || diags_wire.is_empty():
+        return []
+    let mut rr = WireReader { bytes: reports_wire.clone(), pos: 0 }
+    let mut dr = WireReader { bytes: diags_wire.clone(), pos: 0 }
+    r_count := usize(rr.u32())
+    d_count := usize(dr.u32())
+    count := if r_count < d_count: r_count else: d_count
+    let mut out: List[Report] = []
+    for _ in 0..count:
+        code_raw := rr.str()
+        let code: string? = if code_raw.is_empty(): .None else: .Some(code_raw)
+        severity := if rr.u8() == 0: "error" else: "warning"
+        message := rr.str()
+        at := rr.place()
+        more_len := usize(rr.u32())
+        let mut fix_meta: List[(string, bool)] = []
+        let mut label_meta: List[(string, At)] = []
+        if more_len > 0:
+            for _ in 0..usize(rr.u32()):
+                title := rr.str()
+                exact := rr.u8() != 0
+                for _ in 0..usize(rr.u32()):
+                    _ := rr.str()
+                    _ := rr.u32()
+                    _ := rr.u32()
+                    _ := rr.str()
+                fix_meta.push((title, exact))
+            for _ in 0..usize(rr.u32()):
+                lmsg := rr.str()
+                lat := rr.place()
+                label_meta.push((lmsg, lat))
+        # Matching row in `DiagBuf::write`.
+        _ := dr.str()
+        _ := dr.u8()
+        primary := dr.span(files)
+        _ := dr.str()
+        let mut label_spans: List[Span] = []
+        for _ in 0..usize(dr.u32()):
+            label_spans.push(dr.span(files))
+            _ := dr.str()
+        let mut fix_edits: List[List[Edit]] = []
+        for _ in 0..usize(dr.u32()):
+            _ := dr.str()
+            _ := dr.u8()
+            let mut edits: List[Edit] = []
+            for _ in 0..usize(dr.u32()):
+                espan := dr.span(files)
+                etext := dr.str()
+                edits.push(Edit { span: espan, text: etext })
+            fix_edits.push(edits)
+        let mut labels: List[Label] = []
+        for (lspan, (lmsg, lat)) in label_spans.into_iter().zip(label_meta):
+            labels.push(Label { message: lmsg, at: lat, span: lspan })
+        let mut fixes: List[Fix] = []
+        for (edits, (title, exact)) in fix_edits.into_iter().zip(fix_meta):
+            fixes.push(Fix { title, exact, edits })
+        out.push(Report { severity, code, message, at, span: primary, labels, fixes })
+    out
+
 ## A build, but for what is long: its code and its bodies.
 @derive(Deserialize)
 pub struct Built:
