@@ -667,6 +667,23 @@ fn shared() -> Vec<(String, Body, Option<ValType>)> {
     shuffle.extend(twice);
     shuffle.extend([I::I8x16Shuffle(lanes), store(V128, RESULT)]);
     out.push(("a shuffle of one vector", shuffle));
+    // All of a vector that a condition chooses.
+    let (one, other) = (0x0f1e_2d3c_4b5a_6978_8796_a5b4_c3d2_e1f0, 7 << 100);
+    let chosen = |by: Vec<Instruction<'static>>| {
+        let mut body = vec![zero()];
+        body.extend(by);
+        body.push(store(V128, RESULT));
+        body
+    };
+    let condition = [zero(), load(I32, OPERANDS)];
+    let mut by = condition.to_vec();
+    by.extend([I::If(BlockType::Result(V128)), I::V128Const(one), I::Else]);
+    by.extend([I::V128Const(other), I::End]);
+    out.push(("if with a vector", chosen(by)));
+    let mut by = vec![I::V128Const(one), I::V128Const(other)];
+    by.extend(condition);
+    by.push(I::TypedSelect(V128));
+    out.push(("select of vectors", chosen(by)));
     // What was there goes to 16 bytes past the result. The value that the
     // exchange expects is it when the first operand is 1, and the new value
     // is made of it by the next instruction.
