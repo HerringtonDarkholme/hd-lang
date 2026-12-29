@@ -105,3 +105,40 @@ fn split(columns: &[u8]) -> Option<[&[u8]; COLUMNS]> {
 fn to_u32(n: usize) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{COLUMNS, File, NODE_FIRST, NODE_LAST, TOKEN_END, TOKEN_START};
+    use crate::NodeIdx;
+    use crate::wire::Writer;
+
+    #[test]
+    fn bytes_that_are_no_files_columns_are_refused_and_nodes_read_token_spans() {
+        let refused = |columns: Vec<u8>, why: &str| {
+            let error = File::of(3, columns).unwrap_err();
+            assert!(error.0.contains(why), "{error} lacks {why}");
+        };
+        refused(Vec::new(), "not 20");
+        refused(vec![0; 4 * 21], "not 20");
+        refused(vec![0; 4 * 20], "diagnostics do not read");
+
+        let mut w = Writer::default();
+        for col in 0..COLUMNS {
+            let words: &[u32] = match col {
+                TOKEN_START => &[0, 7],
+                TOKEN_END => &[6, 16],
+                NODE_FIRST => &[0, 0],
+                NODE_LAST => &[1, 0],
+                16 => &[0], // zero diagnostics
+                _ => &[],
+            };
+            let bytes: Vec<u8> = words.iter().flat_map(|v| v.to_le_bytes()).collect();
+            w.blob(&bytes);
+        }
+        let file = File::of(16, w.bytes).expect("valid columns");
+        assert!(file.diagnostics.is_empty());
+        assert_eq!(file.node(NodeIdx::from_raw(0)), Some((0, 16)));
+        assert_eq!(file.node(NodeIdx::from_raw(1)), Some((0, 6)));
+        assert_eq!(file.node(NodeIdx::from_raw(1000)), None);
+    }
+}

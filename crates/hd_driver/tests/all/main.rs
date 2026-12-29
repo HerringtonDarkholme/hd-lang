@@ -9,7 +9,6 @@
 
 mod checker;
 mod claim_order;
-mod columns;
 mod fixture_roots;
 mod fixture_views;
 mod forgotten_reads;
@@ -19,7 +18,6 @@ mod iface_codec;
 mod instruction_origins;
 mod pathological;
 mod release_profile_run;
-mod resolved;
 mod std_interfaces;
 mod struct_chain_size;
 mod task_orders;
