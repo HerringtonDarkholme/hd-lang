@@ -21,7 +21,7 @@ use hd_driver::{EngineTarget, OptLevel};
 use hd_run::{HostSetup, Limits, RunEnd};
 
 #[cfg(feature = "wasmtime")]
-mod wasmtime;
+pub(crate) mod stages;
 
 /// The engines in this process, each a module of the same items.
 #[cfg(feature = "wasmtime")]
@@ -284,7 +284,7 @@ pub(crate) fn stage_runner(
         )))
     }
     #[cfg(feature = "wasmtime")]
-    Ok(wasmtime::stage_runner(images, unusable))
+    Ok(stages::stage_runner(images, unusable))
 }
 
 /// The key of what makes a stage's image from its Wasm.
@@ -293,7 +293,7 @@ pub(crate) fn stage_image_key() -> Result<hd_base::Hash128, String> {
     #[cfg(not(feature = "wasmtime"))]
     return Ok(hd_base::hash128(b"stage-wasm-v1"));
     #[cfg(feature = "wasmtime")]
-    wasmtime::stage_key(hd_base::work::on())
+    stages::stage_key(hd_base::work::on())
 }
 
 /// The image of a stage's module, of key `key`: under `HD_WORK`, one whose
@@ -307,24 +307,22 @@ pub(crate) fn stage_image(wasm: &[u8], key: hd_base::Hash128) -> Result<Vec<u8>,
         Ok(wasm.to_vec())
     }
     #[cfg(feature = "wasmtime")]
-    wasmtime::precompile_stage(wasm, hd_base::work::on()).and_then(|native| {
-        hd_run::artifact::encode(native, wasm, key, hd_run::artifact::Maker::Wasmtime)
-    })
+    stages::precompile_stage(wasm, hd_base::work::on())
+        .and_then(|native| hd_run::artifact::encode(native, wasm, key, stages::host::MAKER))
 }
 
 /// The image of the program `hd`, of key `key`, which the ordinary runner
 /// maps ([`stage_image`] is a stage's).
 #[cfg(feature = "wasmtime")]
 pub(crate) fn program_image(wasm: &[u8], key: hd_base::Hash128) -> Result<Vec<u8>, String> {
-    wasmtime::precompile_stage(wasm, false).and_then(|native| {
-        hd_run::artifact::encode(native, wasm, key, hd_run::artifact::Maker::Wasmtime)
-    })
+    stages::precompile_stage(wasm, false)
+        .and_then(|native| hd_run::artifact::encode(native, wasm, key, stages::host::MAKER))
 }
 
 /// The key of the native compiler that makes [`program_image`].
 #[cfg(feature = "wasmtime")]
 pub(crate) fn program_key() -> Result<hd_base::Hash128, String> {
-    wasmtime::stage_key(false)
+    stages::stage_key(false)
 }
 
 /// Whether `path`, which its key names, is the whole image of `key`. On Node a

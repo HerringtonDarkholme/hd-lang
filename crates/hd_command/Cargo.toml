@@ -22,7 +22,8 @@ wasmtime = ["dep:hd_run_wasmtime", "dep:hd_stages_wasmtime", "dep:rustyline"]
 # hd's own engine beside it (`--engine native`), on the systems of
 # `crates/hd_engine/targets`; on others it adds nothing. Its machine code is QBE's, which needs a C compiler to build.
 # What `cargo publish` uploads lacks it (`tools/src/publish_crates.hd`).
-native = ["wasmtime", "dep:hd_run_native"]
+# On x86-64 Linux the stages and the program `hd` run on it too.
+native = ["wasmtime", "dep:hd_run_native", "hd_stages_wasmtime/own-engine"]
 # The shipped binary (`--profile dist --features dist`). Developer and
 # test builds, including optimized ones with only `wasmtime`, keep Node.
 # Debug builds keep Node even when tooling enables every feature.

@@ -102,7 +102,7 @@ pub fn without_registry_patches(manifest: string) -> string:
             kept.push(line)
     kept.join("\n")
 
-# `manifest` without hd's own engine, which `hd_command` has as an optional
+# `manifest` without hd's own engine, which two crates have as an optional
 # dependency and a feature, each in one line. That crate is not published, as
 # it needs a C compiler to build.
 pub fn without_native(manifest: string) -> string:
@@ -362,12 +362,10 @@ pub fn run!(
         without_registry_patches(read_text!(manifest).map_err(fn(error): ToolError.Host("$error"))?)
     )
         .map_err(fn(error): ToolError.Host("$error"))?
-    command_manifest := stage.join("crates/hd_command/Cargo.toml")
-    write_text!(
-        command_manifest,
-        without_native(read_text!(command_manifest).map_err(fn(error): ToolError.Host("$error"))?)
-    )
-        .map_err(fn(error): ToolError.Host("$error"))?
+    for name in ["hd_command", "hd_stages_wasmtime"]:
+        own := stage.join("crates/$name/Cargo.toml")
+        text := read_text!(own).map_err(fn(error): ToolError.Host("$error"))?
+        write_text!(own, without_native(text)).map_err(fn(error): ToolError.Host("$error"))?
     std_files := files!(root, ["lib/std"])?
     if !std_files.any(fn(file): file.ends_with(".hd")):
         return .Err(.Host("lib/std holds no .hd files"))

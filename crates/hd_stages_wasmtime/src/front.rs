@@ -27,9 +27,9 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use hd_run_wasmtime::native::{Answer, Borrowed, Dispatched, Failure, Handles, HostError, wire};
+use super::host::native::{Answer, Borrowed, Dispatched, Failure, Handles, HostError, wire};
 
-use super::{Op, Ops};
+use super::{Op, Ops, host};
 use hd_stages::columns::{copied, put};
 use hd_stages::{Front, UnitColumns};
 
@@ -203,12 +203,12 @@ pub(super) fn native(
 
 /// A loaded stage that takes jobs, and the ops of its trait.
 pub(super) struct FrontStage {
-    stage: hd_run_wasmtime::Stage,
+    stage: host::Stage,
     ops: Arc<Ops>,
 }
 
 impl FrontStage {
-    pub(super) fn new(name: &str, stage: hd_run_wasmtime::Stage) -> Result<FrontStage, String> {
+    pub(super) fn new(name: &str, stage: host::Stage) -> Result<FrontStage, String> {
         let ops = Arc::new(Ops::of(name, stage.contract())?);
         Ok(FrontStage { stage, ops })
     }
@@ -229,7 +229,7 @@ const ENDED: &str = "the stage ended before its jobs did";
 
 /// One run of a stage's `main`.
 enum Instance {
-    Wasm(hd_run_wasmtime::Resident),
+    Wasm(host::Resident),
     #[cfg(feature = "native")]
     Native(hd_native::Instance),
 }

@@ -84,7 +84,7 @@ fn run_on_engine(args: Vec<String>) -> Result<(RunEnd, Option<Next>), String> {
     let native = hd_run::artifact::Native::open(&image)?;
     let contract = hd_host_abi::schema::from_wasm(&native.metadata)?.unwrap_or_default();
     let host = setup(&contract, args);
-    let io = hd_run_wasmtime::HostIo::process();
+    let io = crate::engine::stages::host::HostIo::process();
     let end = native::command(&image, &contract, &host, io, &Arc::default())?;
     Ok((end, crate::asked::run::next()))
 }

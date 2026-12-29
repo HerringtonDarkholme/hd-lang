@@ -30,7 +30,7 @@ in each crate's `Cargo.toml`.
 | `hd_stages` | The compiler stages written in hd, as the Wasm modules the last release built, and their runner on Node | [Stage0](#stage0) |
 | `hd_stages_code` | No code: the published package that holds two of the stages, as crates.io takes 10 MB at most | [Stage0](#stage0) |
 | `hd_native` | The stages of a build as machine code, which the shipped `hd` runs in place of their modules | [Stages As Machine Code](#stages-as-machine-code) |
-| `hd_stages_wasmtime` | The stages' runner on Wasmtime, in process | [What Runs In hd](#what-runs-in-hd) |
+| `hd_stages_wasmtime` | The stages' runner in process, on Wasmtime or on hd's own engine | [What Runs In hd](#what-runs-in-hd) |
 | `hd_command` | The `hd` command as a library and the developer `hd` binary: commands, disk sources and cache, Node engine, REPL | [Command flows](hd_command/DESIGN.md) |
 | `hd-lang` | The crate users install: the `hd` binary over `hd_command` with the shipped features, and std's sources in `~/.hd` | [Publishing](#publishing) |
 
@@ -141,6 +141,12 @@ compiles them over `hd_engine`. `hd_command` has that crate with its feature
 `native`, which the released `hd` is built with; on a system not in that list
 the feature adds nothing. It needs a C compiler, for QBE, so the crates that
 `cargo install` builds lack it (`tools/src/publish_crates.hd`).
+
+With that feature, on x86-64 Linux, `hd` runs its own program and the compiler's
+stages on it too (`hd_stages_wasmtime::host`), whatever `--engine` says. Wasmtime
+then runs nothing but the programs that `--engine wasmtime` names. A cold
+`hd check` of `selfhost/` takes 6.7 s in place of 9.3 s (a release build, 4 cores,
+2026-12-29).
 
 ```sh
 cargo build -p hd_command --features native
@@ -418,8 +424,9 @@ one source and one compiler. The profiles `dev` and `release` do not make it
 (the workspace's `Cargo.toml`), so no daily build or test waits for it.
 `cargo test -p hd_native --profile dist` tests it, and so does CI: its Linux
 build turns it on (`.github/cargo-tests.toml`), where it saves about a quarter
-of a conformance run's processor time. The stages on Wasmtime are tested by
-the scale check and the tests of `HD_WORK`, and by the Windows and macOS jobs.
+of a conformance run's processor time. The scale check and the tests of `HD_WORK`
+run the stages' modules, on hd's own engine; the Windows and macOS jobs run them
+on Wasmtime.
 
 - **The build.** `hd_native`'s build script writes each module as Rust
   (`codegen/translate.rs`), as library crates of about 800 KB of Wasm each, and
@@ -455,8 +462,8 @@ the scale check and the tests of `HD_WORK`, and by the Windows and macOS jobs.
   copy `target/profile/stages.profdata` to a folder `profile` of
   `crates/hd_native`.
 - **A work report** (`HD_WORK`) counts the instructions of the modules, so it
-  runs them on Wasmtime. So does every other stage, such as the formatter: it is
-  small, and its command compiles it once.
+  runs them on the engine that runs `hd`'s own program. So does every other
+  stage, such as the formatter: it is small, and its command compiles it once.
 
 A cold check of `selfhost` on one thread takes 8.7 s, against 11.9 s for the
 module on Wasmtime, and a cold build of its optimizer's stage 26.9 s, against

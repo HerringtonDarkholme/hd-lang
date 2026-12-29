@@ -5,14 +5,14 @@ use std::any::Any;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use hd_host_abi::schema::{Contract, Interface};
-use hd_run::{HostSetup, RunEnd};
-use hd_run_wasmtime::HostIo;
-use hd_run_wasmtime::native::wire::{self, Decoder, Encoder};
-use hd_run_wasmtime::native::{
+use crate::engine::stages::host::HostIo;
+use crate::engine::stages::host::native::wire::{self, Decoder, Encoder};
+use crate::engine::stages::host::native::{
     self, Bindings, Borrowed, Dispatched, Failure, Handles, HostError, HostResult, NativeCall,
     PendingCall, pending,
 };
+use hd_host_abi::schema::{Contract, Interface};
+use hd_run::{HostSetup, RunEnd};
 
 use crate::repl::Desk;
 
@@ -122,7 +122,7 @@ fn run(
         }
         bindings
     };
-    let options = hd_run_wasmtime::RunOptions {
+    let options = crate::engine::stages::host::RunOptions {
         bindings: Some(&bindings),
         of_hd: true,
         ..Default::default()
@@ -130,7 +130,7 @@ fn run(
     let native = hd_run::artifact::Native::open(&program.file)?;
     // SAFETY: the image is this `hd`'s own, which it made in its cache and
     // no writer changes in place (`selfhost::program_image`).
-    unsafe { hd_run_wasmtime::run_native(&native, host, io, &options) }
+    unsafe { crate::engine::stages::host::run_native(&native, host, io, &options) }
 }
 
 /// What `send` and `next` give.
