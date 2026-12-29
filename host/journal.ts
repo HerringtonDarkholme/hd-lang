@@ -1,6 +1,6 @@
 // The execution journal of a REPL session in the JS host, byte for byte as
 // hd writes and reads it (selfhost/src/durable/session.hd;
-// docs/compiler/live-execution.md §4 and §5), so a journal the wasmtime
+// docs/compiler/live-execution.md §4 and §5), so a journal the native
 // session recorded replays here and one recorded here replays there.
 //
 // `journal = Header Row*`; `Row = kind: u8, index: uleb, len: uleb,

@@ -13,5 +13,5 @@ pub fn main!() -> void $ Console + Clock:
         action(fn!(arg: i32) -> Result[i32, string]: .Ok(arg + 1))
     )
     println("live ${show(made.call!(1))}")
-    sleep!(ms(1500))
+    sleep!(ms(6000))
     println("after ${show(made.call!(2))}")

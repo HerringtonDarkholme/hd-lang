@@ -8,7 +8,7 @@
 ## `reason`. `path` is the case path from `spec/conformance/cases.tsv`, or
 ## `cli/NAME` for a command-line case. `issue` is the GitHub issue `#N` that
 ## tracks the fix. `engine` is empty for every engine, or `node` or
-## `wasmtime`. An optional `@` suffix selects builds by `+`-joined traits,
+## `native`. An optional `@` suffix selects builds by `+`-joined traits,
 ## each of which the build must have: a pipeline, `dev` or `optimized`, and
 ## `checked`, the checked runtime. So `@optimized` without an engine selects
 ## both engines' optimized builds, checked or not, and
@@ -22,7 +22,7 @@ use std.text.StringBuilder
 HEADER := "path\tissue\tengine\treason"
 
 # The engines a row may name.
-ENGINES := ["node", "wasmtime"]
+ENGINES := ["node", "native"]
 
 # The build traits that a row's `@` suffix may name.
 TRAITS := ["dev", "optimized", "checked"]
@@ -218,7 +218,7 @@ tests:
         parse("$HEADER\n$rows").expect("the rows parse")
 
     fn two() -> List[KnownFailure]:
-        known("a.hd\t#9\t\tunsupported\nb.hd\t#2\twasmtime\ttrap\n")
+        known("a.hd\t#9\t\tunsupported\nb.hd\t#2\tnative\ttrap\n")
 
     fn dev() -> Build:
         Build { pipeline: .Some("dev") }
@@ -238,7 +238,7 @@ tests:
     it("rows parse"):
         rows := two()
         assert_equal(rows.len(), 2)
-        assert_equal(rows[1].engine, "wasmtime")
+        assert_equal(rows[1].engine, "native")
         plain := Build {}
         assert(rows[0].applies_in("node", &plain) && !rows[1].applies_in("node", &plain))
         assert_equal(parse("$HEADER\r\na.hd\t#9\t\twhy\r\n").expect("CRLF")[0].reason, "why")
@@ -275,15 +275,15 @@ tests:
             assert_equal(judge("driver", *engine, &optimized(), &rows, all, &pass_).errors.len(), 1)
         assert_equal(judge("driver", "node", &dev(), &rows, all, &crash).errors.len(), 1)
         scoped := known("a.hd\t#9\tnode@optimized\twhy\n")
-        assert(!scoped[0].applies_in("wasmtime", &optimized()))
+        assert(!scoped[0].applies_in("native", &optimized()))
 
     it("checked pins need every named trait"):
         rows := known("a.hd\t#2508\tnode@checked\tleak\nb.hd\t#9\t@optimized+checked\twhy\n")
         assert(rows[0].applies_in("node", &checked("dev")))
         assert(rows[0].applies_in("node", &checked("optimized")))
         assert(!rows[0].applies_in("node", &dev()))
-        assert(!rows[0].applies_in("wasmtime", &checked("dev")))
-        assert(rows[1].applies_in("wasmtime", &checked("optimized")))
+        assert(!rows[0].applies_in("native", &checked("dev")))
+        assert(rows[1].applies_in("native", &checked("optimized")))
         assert(!rows[1].applies_in("node", &checked("dev")))
         assert(!rows[1].applies_in("node", &optimized()))
         leak := one("a.hd", .Some("fail:runtime-exit"))
@@ -311,7 +311,7 @@ tests:
                 .contains("driver conformance on node, optimized pipeline: pass 1"),
         )
         assert_equal(
-            judge("driver", "wasmtime", &plain, &rows, all, &outcomes).errors,
+            judge("driver", "native", &plain, &rows, all, &outcomes).errors,
             ["b.hd passes now: remove its row from KNOWN_FAILURES.tsv"],
         )
         assert_equal(
@@ -335,7 +335,7 @@ tests:
         rows := two()
         plain := Build {}
         trap := one("b.hd", .Some("fail:trap"))
-        judged := judge_selection("driver", "wasmtime", &plain, &rows, &trap)
+        judged := judge_selection("driver", "native", &plain, &rows, &trap)
         assert_equal(&judged.errors, &[])
         assert(judged.summary.contains("pass 0, known 1, fail 0, unsupported 0, total 1"))
         assert_equal(
@@ -344,7 +344,7 @@ tests:
             reason="an engine's row does not hide another engine's failure",
         )
         assert_equal(
-            judge_selection("driver", "wasmtime", &plain, &rows, &one("b.hd")).errors,
+            judge_selection("driver", "native", &plain, &rows, &one("b.hd")).errors,
             ["b.hd passes now: remove its row from KNOWN_FAILURES.tsv"],
         )
         assert(

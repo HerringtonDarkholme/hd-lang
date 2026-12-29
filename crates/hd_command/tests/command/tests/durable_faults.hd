@@ -8,7 +8,7 @@
 ## reached storage leaves: the stopped run that a signal or a host failure
 ## leaves differs from it only in rows that a resume never reads.
 use pkg.durable.{ABORT, CALL, END, RESULT, Row, Run, announced, listed, refused, rows}
-use pkg.{Place, exits, place, program, unix, wasmtime}
+use pkg.{Place, exits, native, place, program, unix}
 use std.encoding.json.{Json, Number, parse}
 use std.fs.{FsRead, FsWrite, rename, write_bytes}
 use std.host.{Env, Sys}
@@ -39,7 +39,7 @@ fn finished_beside!(
     files: List[(string, string)],
 ) -> Finished $ Env + FsRead + FsWrite + Process + Sys + TestRunner:
     unix()
-    wasmtime()
+    native()
     at := place!(name, [("main.hd", program!("durable_runs/$name.hd")), files...])
     let (id, journal) = another!(&at, more)
     Finished { at, id, rows: rows(&journal), journal }
@@ -49,7 +49,7 @@ fn another!(
     at: &Place,
     more: List[string],
 ) -> (string, List[u8]) $ Env + FsRead + FsWrite + Process:
-    ran := at.hd!(["--engine", "wasmtime", "--durable", more..., "main.hd"])
+    ran := at.hd!(["--engine", "native", "--durable", more..., "main.hd"])
     id := announced(ran.stderr)
     (id, at.bytes!(".hd/runs/$id/journal"))
 

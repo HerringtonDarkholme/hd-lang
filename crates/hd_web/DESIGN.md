@@ -35,7 +35,7 @@ calls compile but fail at run time.
 | `Instant::now()` | **panics** | `hd_driver` takes a `Clock`; `hd_web` passes `NoClock` |
 | `thread::scope` | panics | tests only |
 | panics | abort (no unwinding) | an internal error kills the instance; the page restarts the worker |
-| wasmtime | not built | `hd_run_wasmtime` is not a dependency |
+| the native engine | not built | `hd_host` is not a dependency |
 
 LTO with abort-on-panic deletes everything after a panicking call, so an
 `Instant::now()` that slips into the browser path produces a tiny wasm
@@ -182,7 +182,7 @@ files drive the REPL panel.
 
 ### 3.2 Running the Output
 
-The output follows `hd_host_abi` (crates/hd_run_wasmtime/DESIGN.md §17):
+The output follows `hd_host_abi` (crates/hd_host/DESIGN.md §17):
 each trait is its own `hd:<Trait>` import module, with `.start` and
 `.finish` pairs for methods that may wait; arguments cross the `hd.x`
 exchange buffer; the exports are `hd.init`, `hd.poll` and `hd.wake`, plus
@@ -310,7 +310,7 @@ compiler asks for a stage in the middle of a call, so the page brings one of
 4 KB, `fzstd`. It unpacks the frame in about 0.15 s, once, and keeps it, since
 which stages a compile needs is not known before.
 
-`host/stage.ts` is the stage's own host, the one an `hd` without Wasmtime
+`host/stage.ts` is the stage's own host, the one an `hd` without the native engine
 runs in Node (`startStage`). `src/stage.rs` reads the answer. The page's
 optimizer and linker hold what a dev build runs alone, the only one the page
 makes (`selfhost/src/opt/dev_builds.hd`).

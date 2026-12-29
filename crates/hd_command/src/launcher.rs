@@ -1,16 +1,16 @@
 //! Runs the program `hd` (`selfhost/src/bin/hd.hd`), which has the commands
-//! that are written in hd (#3384), as `hd run` runs a program: on Wasmtime in
-//! this process, or on Node where this build has no Wasmtime. It answers the
+//! that are written in hd (#3384), as `hd run` runs a program: on hd's own engine in
+//! this process, or on Node where this build has no such engine. It answers the
 //! program's one host trait, `host.Launcher`, and decides nothing else.
 //!
 //! The trait is this toolchain's version and thread count, the compiler
 //! (`crate::asked`), lock files, and workers, more instances of the program,
 //! which std has one of.
-//! Both engines ask [`Asked`]: Wasmtime through native bindings
+//! Both engines ask [`Asked`]: hd's own through native bindings
 //! (`native.rs`), Node through `hd --launcher`, a process that answers JSON
 //! lines ([`serve`]) and holds the program's locks.
 //!
-//! cost: a command, the start of the program: on Wasmtime one mapped image,
+//! cost: a command, the start of the program: on hd's own engine one mapped image,
 //! made once per `hd` and cache; on Node one process, and one more for a
 //! command that locks a file; for each worker that a command asks for, one
 //! thread and one instance.
@@ -29,7 +29,7 @@ use crate::asked::run::Next;
 use crate::repl::Desk;
 use crate::{HD_FAILURE, disk, fail};
 
-#[cfg(feature = "wasmtime")]
+#[cfg(feature = "native")]
 mod native;
 
 /// Runs the command line `args` as the program does.
@@ -78,18 +78,18 @@ fn setup(contract: &Contract, args: Vec<String>) -> HostSetup {
     }
 }
 
-#[cfg(feature = "wasmtime")]
+#[cfg(feature = "native")]
 fn run_on_engine(args: Vec<String>) -> Result<(RunEnd, Option<Next>), String> {
     let image = crate::selfhost::program_image()?;
     let native = hd_run::artifact::Native::open(&image)?;
     let contract = hd_host_abi::schema::from_wasm(&native.metadata)?.unwrap_or_default();
     let host = setup(&contract, args);
-    let io = crate::engine::stages::host::HostIo::process();
+    let io = hd_host::HostIo::process();
     let end = native::command(&image, &contract, &host, io, &Arc::default())?;
     Ok((end, crate::asked::run::next()))
 }
 
-#[cfg(not(feature = "wasmtime"))]
+#[cfg(not(feature = "native"))]
 fn run_on_engine(args: Vec<String>) -> Result<(RunEnd, Option<Next>), String> {
     let wasm = crate::selfhost::stages()?.read(hd_stages::Program::Hd)?;
     let contract = hd_host_abi::schema::from_wasm(&wasm)?.unwrap_or_default();
@@ -117,7 +117,7 @@ enum Asked {
     Target,
     Engines,
     Compile(Vec<u8>),
-    #[cfg(feature = "wasmtime")]
+    #[cfg(feature = "native")]
     Prompt(Vec<u8>),
     LockFile(String),
     ExistingLockFile(String),
@@ -176,7 +176,7 @@ fn launcher(asked: Asked, desk: &Arc<Desk>) -> Answer {
         Asked::Compile(job) => Answer::Later(Box::new(move || {
             crate::asked::answer(&job, &desk).map(Value::Bytes)
         })),
-        #[cfg(feature = "wasmtime")]
+        #[cfg(feature = "native")]
         Asked::Prompt(said) => Answer::Later(Box::new(move || desk.prompt(said).map(Value::Bytes))),
         asked => Answer::Now(told(&asked)),
     }
@@ -188,7 +188,7 @@ fn told(asked: &Asked) -> Answered {
         Asked::DefaultJobs => return Ok(Value::Count(crate::default_jobs())),
         Asked::Releases => return Ok(Value::Text(releases())),
         Asked::Target => {
-            let target = cfg!(feature = "wasmtime").then(|| crate::node::TARGET_TRIPLE.to_owned());
+            let target = cfg!(feature = "native").then(|| crate::node::TARGET_TRIPLE.to_owned());
             return Ok(Value::Known(target));
         }
         Asked::Engines => return Ok(Value::Text(crate::engine::EngineKind::offered())),

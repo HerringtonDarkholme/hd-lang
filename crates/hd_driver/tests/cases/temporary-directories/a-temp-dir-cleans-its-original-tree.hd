@@ -1,5 +1,5 @@
 # @dump: stdout
-# @build: wasmtime dev | wasmtime checked | wasmtime release
+# @build: native dev | native checked | native release
 use std.fs.{FsRead, FsWrite, temp_dir, stat, write_text}
 use std.path.Path
 

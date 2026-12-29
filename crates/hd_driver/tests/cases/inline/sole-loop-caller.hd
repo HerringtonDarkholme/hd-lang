@@ -1,5 +1,5 @@
 # @dump: functions stdout wat
-# @build: wasmtime release
+# @build: native release
 # Each entry starts with fresh locals. The middle call returns early.
 fn score(data: &List[List[i32]], path: &List[(usize, usize)]) -> i32:
     let total = 0

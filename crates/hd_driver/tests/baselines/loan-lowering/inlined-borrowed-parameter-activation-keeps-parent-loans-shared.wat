@@ -397,7 +397,7 @@
     i32.add
   )
 )
-== @build: wasmtime release
+== @build: native release
 (module
   (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))

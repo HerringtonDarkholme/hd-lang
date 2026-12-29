@@ -486,7 +486,7 @@ const statOf = (path: string, how: typeof statSync): Result<unknown, TaggedValue
 // Node reads at most 2 GiB - 1 bytes in one call (readFileSync's
 // kIoMaxLength); past it readFileSync rejects from the stat with
 // "File size (N) is greater than 2 GiB", reading nothing, which the
-// wasmtime host matches (the command test `files`).
+// native host matches (the command test `files`).
 const IO_MAX_LENGTH = 2 ** 31 - 1;
 
 const readBytes = (path: string, size?: number): Uint8Array => {

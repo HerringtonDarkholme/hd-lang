@@ -10,10 +10,10 @@ cd "$(dirname "$0")/.."
 
 selections=(
   "-p hd_driver"
-  "-p hd_command --features hd_command/wasmtime"
+  "-p hd_command --features hd_command/native"
   "-p hd_command"
   "-p hd_project"
-  "-p hd_run_wasmtime"
+  "-p hd_host"
 )
 for selection in "${selections[@]}"; do
   # A row is the selection, a package, its version and one feature.

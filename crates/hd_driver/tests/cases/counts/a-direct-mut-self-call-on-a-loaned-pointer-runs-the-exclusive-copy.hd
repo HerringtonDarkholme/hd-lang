@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release program
+# @build: native release program
 # Release (#3180): every call of `Node.walk` passes a `*mut Node`
 # receiver, which its call loans exclusively, as a trait slot's (#2948).
 # So each runs `walk`'s exclusive copy: the bindings `left` and `right`

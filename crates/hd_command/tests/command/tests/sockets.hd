@@ -10,7 +10,7 @@ use std.testing.{TestRunner, assert_equal}
 use std.time.minutes
 
 # Runs the program `name` of `programs` on each engine, under `grants`. Its
-# output on Wasmtime has the second of `differs` for the first.
+# output on `native` has the second of `differs` for the first.
 fn runs!(
     name: string,
     grants: string,
@@ -39,6 +39,6 @@ it("holds sockets to their grants and bounds", timeout=2minutes):
 
 it("reads answers and follows redirects", timeout=4minutes):
     grants := "Http = [\"127.0.0.1\", \"127.1\", \"localhost\"]\nNet = [\"127.0.0.1\"]\n"
-    # Wasmtime's HTTP library stops at 128 headers.
+    # The HTTP library of the engine `native` stops at 128 headers.
     differs := ("1001 headers: 1002", "1001 headers: 0")
     runs!("http", grants + "Process = [\"node\"]\n", differs)

@@ -1,5 +1,5 @@
 ## Sessions of `hd --repl` whose inputs come from a file.
-use pkg.{Place, exits, has_native, has_wasmtime, place}
+use pkg.{Place, exits, has_native, place}
 use std.fs.{FsRead, FsWrite, write_bytes}
 use std.host.Env
 use std.process.Process
@@ -10,8 +10,6 @@ pub fn engines() -> List[string] $ Env:
     let mut all = ["node"]
     if has_native():
         all.push("native")
-    if has_wasmtime():
-        all.push("wasmtime")
     all
 
 ## A directory `name` outside any package.

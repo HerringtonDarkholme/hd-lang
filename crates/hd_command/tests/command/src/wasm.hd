@@ -241,15 +241,40 @@ pub fn reaches(wasm: &List[u8], module: string, method: string, wanted: fn(strin
     import := imported.iter()
         .position(fn(import): import._0 == module && import._1 == method)
         .expect("no import of $module.$method")
+    calls := calls_of(wasm)
+    from := calls.iter().position(fn(called): called.contains(&import)).expect("a call of $method")
+    reached(wasm, &calls, calls[from].clone(), wanted)
+
+## Whether the function named `name`, or one that it calls, calls one whose name
+## is `wanted`.
+pub fn function_reaches(wasm: &List[u8], name: string, wanted: fn(string) -> bool) -> bool:
+    let (function, _) = named_functions(wasm)
+        .into_iter()
+        .find(fn(named): named._1 == name)
+        .expect("no function $name")
+    calls := calls_of(wasm)
+    at := function - imports(wasm).filter(fn(import): import._2 == 0).len()
+    reached(wasm, &calls, calls[at].clone(), wanted)
+
+# What each function that `wasm` defines calls by number.
+fn calls_of(wasm: &List[u8]) -> List[List[usize]]:
     let mut calls = List::filled(functions(wasm), List::[usize].new())
     each_op(wasm, fn(k, op):
         if op.code == 0x10:
             calls[k].push(op.arg)
     )
+    calls.clone()
+
+# Whether one of `left`, or one that those call, is `wanted`.
+fn reached(
+    wasm: &List[u8],
+    calls: &List[List[usize]],
+    mut left: List[usize],
+    wanted: fn(string) -> bool,
+) -> bool:
     names := named_functions(wasm).into_iter().collect::[Map[usize, string]]()
-    from := calls.iter().position(fn(called): called.contains(&import)).expect("a call of $method")
+    imported := imports(wasm).filter(fn(import): import._2 == 0).len()
     let mut seen: Set[usize] = Set::new()
-    let mut left = calls[from].clone()
     while true:
         let .Some(function) = left.pop() else:
             break
@@ -257,8 +282,8 @@ pub fn reaches(wasm: &List[u8], module: string, method: string, wanted: fn(strin
             continue
         if names.get(&function).is_some_and(fn(name): wanted(*name)):
             return true
-        if function >= imported.len():
-            left.extend(calls[function - imported.len()].clone())
+        if function >= imported:
+            left.extend(calls[function - imported].clone())
     false
 
 ## Shows `see` each instruction of each function that `wasm` defines, with the

@@ -11,8 +11,8 @@ use hd_base::{BuildProfile, EngineTarget, Hash128, OptLevel, StableHasher};
 /// Every such input of a build.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Gates {
-    /// Whether the build is for Wasmtime: V8 and browsers have the same steps.
-    pub(crate) wasmtime: bool,
+    /// Whether the build is for `native`: V8 and browsers have the same steps.
+    pub(crate) native: bool,
     pub(crate) optimized: bool,
     /// Whether overflow wraps.
     pub(crate) release: bool,
@@ -20,9 +20,9 @@ pub(crate) struct Gates {
     pub(crate) checked: bool,
     /// Whether the owned verifier runs.
     pub(crate) verify: bool,
-    /// Whether the steps before the link are Wasmtime's own. Those of a dev
+    /// Whether the steps before the link are `native`'s own. Those of a dev
     /// build are the same for each engine (`selfhost/src/opt/pipeline.hd`).
-    pub(crate) wasmtime_steps: bool,
+    pub(crate) native_steps: bool,
     /// The key of every output of the steps before the link. So what a dev
     /// build for one engine makes serves one for another.
     pub(crate) steps: Hash128,
@@ -37,10 +37,10 @@ impl Gates {
         checked: bool,
         verify: bool,
     ) -> Self {
-        let wasmtime = target == EngineTarget::Wasmtime;
+        let native = target == EngineTarget::Native;
         let optimized = level == OptLevel::Optimized;
         let release = profile == BuildProfile::Release;
-        let wasmtime_steps = wasmtime && optimized;
+        let native_steps = native && optimized;
         let keyed = |engine| {
             let mut h = StableHasher::new("body-steps");
             for on in [engine, optimized, release, checked, verify] {
@@ -49,14 +49,14 @@ impl Gates {
             h.finish()
         };
         Self {
-            wasmtime,
-            wasmtime_steps,
+            native,
+            native_steps,
             optimized,
             release,
             checked,
             verify,
-            steps: keyed(wasmtime_steps),
-            key: keyed(wasmtime),
+            steps: keyed(native_steps),
+            key: keyed(native),
         }
     }
 }

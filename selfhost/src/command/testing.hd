@@ -131,7 +131,7 @@ fn wrote!(files: *mut MemoryFs, job: List[u8]) -> void:
         return
     _ := r.u64()
     if kind == "native":
-        _ := (r.u8(), r.u8())
+        _ := r.u8()
     $.with(FsWrite=files):
         write_text!(Path(r.str()), kind).unwrap()
 
@@ -359,7 +359,6 @@ fn check_role(r: &mut Reader, target: u32) -> string:
 fn engine(r: &mut Reader) -> string:
     match r.u8():
         0 => " node"
-        1 => " wasmtime"
         _ => " native"
 
 # The target of a job, unless it is the usual one.
@@ -543,7 +542,7 @@ impl Compiler:
                 self.put_c_tables(&mut w, c_tables && self.reports.is_empty())
                 " $number${(if c_tables: " c-tables" else: "")}"
             "write" => " ${r.u64()} ${r.str()}"
-            "native" => " ${r.u64()}${engine(&mut r)}${flag(&mut r, "epochs")} ${r.str()}"
+            "native" => " ${r.u64()}${flag(&mut r, "epochs")} ${r.str()}"
             "prebuilt" =>
                 path := r.str()
                 image := r.u8() == 1
@@ -713,7 +712,7 @@ fn libraries(r: &mut Reader) -> string:
 fn exec(setup: &mut Reader, r: &mut Reader) -> (string, bool):
     name := setup.str()
     args := [for _ in 0..setup.count() => setup.str()]
-    how := "${engine(setup)}${flag(setup, "optimized")}"
+    how := engine(setup)
     limits := limits(setup)
     let limit = ""
     if setup.u8() == 1:

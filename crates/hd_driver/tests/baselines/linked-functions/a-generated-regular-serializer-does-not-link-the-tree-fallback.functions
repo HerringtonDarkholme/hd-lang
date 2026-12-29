@@ -130,8 +130,6 @@ std/collections.list/impl[T] Drop for List[T].drop#0 [app.main.Row]
 std/collections.list/impl[T] Drop for List[T].drop#0 [string]
 std/encoding.serde/impl[T < Serialize] Serialize for List[T].serialize#0 [app.main.Row, std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.PrettyLayout]]
 std/collections.list/impl[T] Drop for List[T].drop#0 [std.meta.Facts]
-rt:dyn_slot
-rt:hd:Console/write_sync
 rt:release_ref
 rt:panic#0
 rt:release_known

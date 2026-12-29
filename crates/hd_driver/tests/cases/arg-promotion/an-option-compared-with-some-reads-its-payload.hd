@@ -1,5 +1,5 @@
 # @dump: own wat
-# @build: wasmtime release
+# @build: native release
 # Release: `x == .Some(v)` lends both options to `T?`'s `Eq.eq`, whose
 # `match` takes a shared reference to each payload and lends it to the
 # payload's `eq`, which keeps nothing. The copy only reads through its

@@ -1,24 +1,22 @@
 //! The places that the last run of a command recorded, which any thread
-//! searches and reads from without the stage. The stage gives the record
-//! ([`Job::Places`]) and opens the packs, and is told at the end which rows
-//! were used.
+//! searches and reads from without the stage. The stage gives the verified
+//! record ([`super::Job::Places`]), [`super::packs::PackPool`] reads the packs
+//! concurrently without the stage, and the stage is told at the end which rows
+//! were used ([`super::Job::Saw`]).
 
 use std::cmp::Ordering;
-use std::fs::File;
+use std::sync::Arc;
 use std::sync::atomic::{self, AtomicU8};
-use std::sync::{Arc, PoisonError, RwLock};
 
-use hd_base::{Hash128, HashMap};
+use hd_base::Hash128;
 
-use super::{Entry, Job, Store, stored};
+use super::packs::PackRead;
+use super::{Entry, Store};
 
 /// The bytes before the first row, and those of a row: a kind, a key, a pack,
 /// an offset, a length and a time (`selfhost/src/cache/format.hd`).
 const HEADER: usize = 32;
 const ROW: usize = 58;
-
-/// An open pack and its length, or None for one that is gone.
-type Pack = Option<(Arc<File>, u64)>;
 
 pub(super) struct Places {
     /// The record as its file holds it, sorted by kind and key.
@@ -26,7 +24,6 @@ pub(super) struct Places {
     count: usize,
     /// A bit for each row that was used.
     used: Vec<AtomicU8>,
-    packs: RwLock<HashMap<Hash128, Pack>>,
 }
 
 fn number<const N: usize>(bytes: &[u8], at: usize) -> [u8; N] {
@@ -43,10 +40,13 @@ impl Places {
         let count = record.len().saturating_sub(HEADER) / ROW;
         Places {
             used: (0..count.div_ceil(8)).map(|_| AtomicU8::new(0)).collect(),
-            packs: RwLock::default(),
             record,
             count,
         }
+    }
+
+    pub(super) const fn has_rows(&self) -> bool {
+        self.count > 0
     }
 
     fn row(&self, i: usize) -> &[u8] {
@@ -70,49 +70,29 @@ impl Places {
     }
 
     /// The bytes of `entry` where the last run found them. None when the
-    /// index has to say. cost: one read; the first of a pack asks the stage.
+    /// index has to say. cost: O(log(rows)) binary search + one pooled pack
+    /// read.
     pub(super) fn read(&self, store: &Store, entry: Entry) -> Option<Arc<[u8]>> {
         let at = self.find(entry)?;
         let row = self.row(at);
-        let (offset, len) = (
+        let (pack, offset, len) = (
+            hash(row, 18),
             u64::from_le_bytes(number(row, 34)),
             u64::from_le_bytes(number(row, 42)),
         );
-        let (file, size) = self.pack(store, hash(row, 18))?;
-        // A run may still append to its pack: then the stage looks again.
-        if offset.checked_add(len)? > size {
+        let PackRead::Hit(bytes) = store.packs.read(pack, offset, len) else {
             return None;
+        };
+        let mask = 1 << (at % 8);
+        let slot = &self.used[at / 8];
+        if slot.load(atomic::Ordering::Relaxed) & mask == 0 {
+            slot.fetch_or(mask, atomic::Ordering::Relaxed);
         }
-        let bytes = stored(&file, offset, len)?;
-        self.used[at / 8].fetch_or(1 << (at % 8), atomic::Ordering::Relaxed);
         Some(bytes)
     }
 
-    fn pack(&self, store: &Store, id: Hash128) -> Pack {
-        let packs = self.packs.read().unwrap_or_else(PoisonError::into_inner);
-        if let Some(pack) = packs.get(&id) {
-            return pack.clone();
-        }
-        drop(packs);
-        let pack = store.job(Job::Pack, &id.0.to_le_bytes(), |r, machine| {
-            (r.u8() == 1)
-                .then(|| Some((machine.file(r.u64())?, r.u64())))
-                .flatten()
-        })?;
-        let mut packs = self.packs.write().unwrap_or_else(PoisonError::into_inner);
-        // As many as the stage may have open, and as it does, one more closes
-        // others.
-        if packs.len() >= store.settings.files {
-            packs.clear();
-        }
-        packs.insert(id, pack.clone());
-        pack
-    }
-
-    /// Closes the packs, and gives the bits of the rows that were used.
+    /// Gives the bits of the rows that were used.
     pub(super) fn end(&self) -> Vec<u8> {
-        let mut packs = self.packs.write().unwrap_or_else(PoisonError::into_inner);
-        packs.clear();
         let bits = self.used.iter();
         bits.map(|b| b.load(atomic::Ordering::Relaxed)).collect()
     }

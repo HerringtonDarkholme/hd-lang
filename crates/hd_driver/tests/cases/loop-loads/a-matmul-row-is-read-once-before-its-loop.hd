@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # #2935: the rows `a[i]` and `t[j]` change in no iteration of the `k`
 # loop, so each is read once before it, under a test of its index that
 # sets a flag. The loop tests only the flag; its failing arm reads the

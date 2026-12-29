@@ -1,5 +1,5 @@
 # @dump: stdout wat
-# @build: dev | checked | release | wasmtime release
+# @build: dev | checked | release | native release
 # expected: an inner borrowed parameter from an independent counted alias
 # stays foreign to the outer receiver, despite lexical inline nesting.
 use std.meta.inline

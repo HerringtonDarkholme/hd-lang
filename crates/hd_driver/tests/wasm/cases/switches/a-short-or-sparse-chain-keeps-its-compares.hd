@@ -1,7 +1,7 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # Equality chains the jump-table rule keeps as compares (#2912). A
-# chain of a few cases is a run of predicted compares, which Cranelift
+# chain of a few cases is a run of predicted compares, which a machine
 # runs faster than its bounds-clamped indirect jump: `operator`'s four
 # chars, as expr-eval's dispatch. So is one of fewer than 40 cases,
 # even dense: `digit`'s 32 bytes. A chain whose cases fill less than

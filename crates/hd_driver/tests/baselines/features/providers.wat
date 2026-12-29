@@ -5,13 +5,10 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 4 funcref))
   (func $ask (param $provider0 i32) (param $provider0.vtable i32) (result i32)
     ;; 18 |     $.use(Namer).name().len()
     local.get $provider0
-    local.get $provider0.vtable
-    i32.load $heap
-    call_indirect $table0 (param i32) (result i32 i32)
+    call $"impl Namer for Fixed.name"
     local.set $provider0
     local.tee $provider0.vtable
     global.get $heap_floor
@@ -35,8 +32,7 @@
     i32.store $heap offset=4
     local.get $t0
     ;; 23 |         ask()
-    i32.const 1
-    call_indirect $table0 (param i32) (result i32 i32)
+    call $"impl Namer for Fixed.name"
     local.set $s.0
     local.tee $s.1
     global.get $heap_floor

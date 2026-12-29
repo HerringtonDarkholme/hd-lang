@@ -1,5 +1,5 @@
 # @dump: stdout
-# @build: dev | checked | release | wasmtime release
+# @build: dev | checked | release | native release
 # The element's own loan covers only accesses through that element's
 # pointer: an alias of the same element passed beside it panics
 # borrow-conflict in every build, inlined in a loop, directly or from an

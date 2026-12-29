@@ -116,7 +116,7 @@ fn install_stages(home: &Path) -> Result<(), String> {
     })?;
     #[cfg(feature = "images")]
     if std::env::var_os("HOST") == std::env::var_os("TARGET") {
-        use hd_stages_wasmtime::{Program, StageDir};
+        use hd_stages_native::{Program, StageDir};
         let jobs = std::env::var("NUM_JOBS")
             .ok()
             .and_then(|n| n.parse().ok())
@@ -126,7 +126,7 @@ fn install_stages(home: &Path) -> Result<(), String> {
             .filter(|p| !Program::TRANSLATED.contains(p));
         let stages = StageDir::open(&dest, Some(env!("CARGO_PKG_VERSION")), "reinstall hd-lang")?;
         // A deleted image reruns this script, as a std file does.
-        for file in hd_stages_wasmtime::write_images(&stages, &dest, programs, jobs)? {
+        for file in hd_stages_native::write_images(&stages, &dest, programs, jobs)? {
             println!("cargo::rerun-if-changed={}", file.display());
         }
     }

@@ -23,7 +23,7 @@ pub fn no_node(error: &std::io::Error) -> String {
 }
 
 /// V8's stack in KiB for the program's Wasm on Node's main thread: 16 MiB,
-/// as wasmtime's `max_wasm_stack` and a worker thread's (`host/run-support.ts`
+/// as the native engine's `max_wasm_stack` and a worker thread's (`host/run-support.ts`
 /// `PROGRAM_STACK`, #2396). V8 trusts the flag, so the thread must be larger:
 /// [`command`] raises the stack limit Node's process starts with to
 /// twice this, and passes the flag only when it could.

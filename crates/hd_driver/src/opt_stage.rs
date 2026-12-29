@@ -270,15 +270,15 @@ impl Env<'_> {
     /// The settings an instance starts with (`selfhost/src/program/settings.hd`):
     /// with `shares`, it takes copies from others and gives them its own.
     pub(super) fn opt_settings(&self, shares: bool) -> Vec<u8> {
-        self.settings(self.run.gates.wasmtime_steps, shares, false)
+        self.settings(self.run.gates.native_steps, shares, false)
     }
 
     /// Those of an instance that links.
     pub(super) fn link_settings(&self) -> Vec<u8> {
-        self.settings(self.run.gates.wasmtime, false, false)
+        self.settings(self.run.gates.native, false, false)
     }
 
-    fn settings(&self, wasmtime: bool, shares: bool, verify_hits: bool) -> Vec<u8> {
+    fn settings(&self, native: bool, shares: bool, verify_hits: bool) -> Vec<u8> {
         let gates = &self.run.gates;
         let mut program = hd_base::StableHasher::new("stored-settings-v1");
         self.run.hash_run_settings(&mut program);
@@ -288,7 +288,7 @@ impl Env<'_> {
         w.u8(u8::from(gates.checked));
         w.u8(u8::from(self.run.report()));
         w.u8(u8::from(gates.verify));
-        w.u8(u8::from(wasmtime));
+        w.u8(u8::from(native));
         w.u8(u8::from(gates.optimized));
         w.u8(u8::from(shares));
         w.hash(program.finish());
@@ -367,7 +367,7 @@ impl Env<'_> {
 
     fn new_instance(&self) -> Result<Instance, String> {
         let settings = self.settings(
-            self.run.gates.wasmtime_steps,
+            self.run.gates.native_steps,
             self.p.copies.shared,
             self.run.verifies_cache_hits(),
         );

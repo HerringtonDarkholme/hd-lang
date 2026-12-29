@@ -198,7 +198,7 @@
     local.get $value.1
   )
 )
-== @build: std wasmtime release
+== @build: std native release
 (module
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))

@@ -469,16 +469,13 @@ rt:dec#2
 rt:dec#3
 rt:panic#9
 rt:panic#10
-rt:dyn_slot#0
 rt:release_drain
 rt:collect
 rt:panic#11
 rt:cycle_trace
 rt:cycle_release
 rt:cycle_free
-rt:dyn_slot#1
-rt:dyn_slot#2
-rt:dyn_slot#3
+rt:dyn_slot
 rt:entry_poll
 rt:memory_copy/0/0
 rt:memory_fill/0/0
@@ -590,13 +587,8 @@ std/collections.deque/impl[T] Deque[T].reserve_one#0 [std.net.ScriptedConnection
 std/net/impl ScriptedNet.queue_connection#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.compact_in_place#0 [string, std.collections.deque.Deque[std.net.ScriptedConnection]]
 rt:dyn_trap#0
-rt:drive#0
 rt:dyn_trap#1
 rt:dyn_trap#2
-rt:drive#1
-rt:drive#2
-rt:drive#3
-rt:hd:Console/write_sync
 rt:release_ref
 rt:panic#0
 rt:release_known
@@ -833,16 +825,13 @@ rt:dec#2
 rt:dec#3
 rt:panic#19
 rt:panic#20
-rt:dyn_slot#0
 rt:release_drain
 rt:collect
 rt:panic#21
 rt:cycle_trace
 rt:cycle_release
 rt:cycle_free
-rt:dyn_slot#1
-rt:dyn_slot#2
-rt:dyn_slot#3
+rt:dyn_slot
 rt:entry_poll
 rt:memory_copy/0/0
 rt:memory_fill/0/0

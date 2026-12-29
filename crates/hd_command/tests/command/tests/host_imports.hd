@@ -3,7 +3,7 @@
 ## stage cases (`crates/hd_driver/tests/cases/host-handles/`).
 use pkg.checked.{Package, package}
 use pkg.report.{counted, counter, names}
-use pkg.wasm.{exports, imports, reaches}
+use pkg.wasm.{exports, function_reaches, imports, reaches}
 use pkg.{exits, prints, program, reported}
 use std.fs.{FsRead, FsWrite}
 use std.host.Env
@@ -50,16 +50,18 @@ it("decodes what the console says without an allocation"):
         built := given.at.command!(["build", args...]).env("HD_PROFILE", "perfmap").run!().unwrap()
         exits(&built, 0)
         wasm := given.built!(folder)
-        for (wanted, found) in [
-            ("rt:to_buf", true),
-            ("rt:str", false),
-            ("std.rt.alloc.alloc", false),
-        ]:
+        for (wanted, found) in [("rt:to_buf", true), ("rt:str", false)]:
             assert_equal(
                 reaches(&wasm, "hd:Console", "write_sync", fn(name): name.starts_with(wanted)),
                 found,
                 "$wanted, $folder",
             )
+        # A release build may write the host's method into `println`, which makes a
+        # string of its own.
+        assert(
+            !function_reaches(&wasm, "rt:dec#0", fn(name): name.starts_with("std.rt.alloc.alloc")),
+            folder,
+        )
 
 # A host trait of the root package is nothing that a dependency can name, so
 # packages that differ in theirs share what was made of std's bodies. The first may

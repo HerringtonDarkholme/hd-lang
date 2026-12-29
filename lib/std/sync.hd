@@ -1250,7 +1250,7 @@ impl Disposable for Waiting:
 
 # A suspension that completes once the word at `word` no longer holds
 # `seen`, or a notify there wakes the host's wait for it: `Atomics.waitAsync`
-# on Node, a waiter thread on wasmtime (module.rt.thread.running).
+# on Node, a waiter thread on a native host (module.rt.thread.running).
 @intrinsic("task_thread_frame")
 fn word_changed(word: usize, seen: u32) -> Suspend[void]:
     panic("intrinsic")

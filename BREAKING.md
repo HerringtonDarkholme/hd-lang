@@ -37,15 +37,29 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 - On Node, a call that acts on a link itself (`remove!`, `rename!`,
   `hard_link!`, `lstat!`, `read_link!`, `symlink!`) needs a scoped `FsRead` or
   `FsWrite` grant that covers the link, not only the place it leads to, as on
-  Wasmtime (#3384). To migrate, add the link's directory to the grant.
+  the engine in `hd`'s process (#3384). To migrate, add the link's directory to the grant.
 - On Node, `read_text!` keeps a byte order mark at the start of a file, as
-  `std-fs.read.text` says and as Wasmtime does (#3384). Code that does not
+  `std-fs.read.text` says and as the engine in `hd`'s process does (#3384). Code that does not
   want it removes a leading `"\u{feff}"`.
-- On x86-64 Linux, `hd` needs a processor with SSE4.2, `popcnt`, `lzcnt` and
-  `tzcnt`, as Intel's have had since 2013 (Haswell) and AMD's since 2012
-  (Piledriver) (#3384). The compiler now runs on hd's own engine there, whose
-  code uses them. On an older one, `hd` stops with `the processor is too old`.
-  Use the crates.io build (`cargo install hd-lang`), which runs on Wasmtime.
+- hd's own engine runs a program in the process of `hd`, in the place of
+  Wasmtime (#3384). It makes code for x86-64 Linux and Windows, and for arm64
+  Linux and macOS, which are the systems hd is released for. On any other,
+  `cargo install hd-lang` stops with an error. On x86-64 the processor needs
+  SSE4.2, POPCNT, LZCNT and BMI1, which Intel's have since 2013 and AMD's
+  since 2012; on an older one `hd` stops with `the processor is too old`.
+  Building hd needs a C compiler.
+- That engine is called `native`, and is what a released hd runs a program on
+  without `--engine` (#3384). `--engine wasmtime` and `HD_ENGINE=wasmtime` still
+  name it in this release, and the next one refuses them. To migrate, write
+  `native`, or leave the flag out. What `hd` prints names the engine `native`.
+- A `.cwasm` image that an earlier hd made does not run (#3384); hd says so.
+  To migrate, build it again with `hd build --release`, and install an
+  installed program again.
+- The companion `NAME.host.rs` that `hd build --engine native` writes names the
+  crate of hd's host `hd_host`, which was `hd_run_wasmtime`, and its engine and
+  instance `NativeEngine` and `NativeInstance`, which were `WasmtimeEngine` and
+  `WasmtimeInstance` (#3384). To migrate, depend on `hd_host`, build the program
+  again and copy the new companion, and use the new names.
 
 ## v0.0.16 — 2026-12-27
 

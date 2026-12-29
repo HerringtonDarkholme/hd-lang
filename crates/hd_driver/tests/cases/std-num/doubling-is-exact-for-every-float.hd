@@ -1,7 +1,7 @@
 # @dump: stdout
-# @build: dev | checked | release | release checked | wasmtime release | wasmtime release checked
+# @build: dev | checked | release | release checked | native release | native release checked
 # A float times 2.0 gives the same bits in every build, computed as the
-# float plus itself in the wasmtime release builds (#2934): NaN, both
+# float plus itself in the release builds for `native` (#2934): NaN, both
 # infinities, both zeros, the largest finite value (it doubles to
 # infinity) and the subnormals, in f64 and f32, with the constant on
 # either side and after inlining.

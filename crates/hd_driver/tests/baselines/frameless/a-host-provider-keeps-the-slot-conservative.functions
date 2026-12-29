@@ -153,7 +153,6 @@ std/rt.cycle/due#0
 std/rt.alloc/take#0
 rt:dyn_trap
 rt:drive
-rt:hd:Console/write_sync
 rt:hd:Clock/sleep.drive
 rt:release_ref
 rt:panic#0

@@ -1,5 +1,5 @@
 # @dump: stdout
-# @build: dev | checked | release | wasmtime dev | wasmtime release
+# @build: dev | checked | release | native dev | native release
 # A `&mut self` method on a field, tuple element, list element or nested
 # field reached through a call's returned `*mut T` or `&mut T` writes
 # that place (`expr.place.receiver`, `expr.place.deref`,

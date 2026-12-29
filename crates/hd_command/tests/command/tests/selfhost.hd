@@ -3,7 +3,7 @@
 ## nor on what a cache held.
 use pkg.linear.each
 use pkg.report.{counted, counter, verifies}
-use pkg.{Place, checkout, exits, manifest, place, prints, program, wasmtime}
+use pkg.{Place, checkout, exits, manifest, native, place, prints, program}
 use std.fs.{FsRead, FsWrite, read_text, remove_file, walk}
 use std.host.Env
 use std.process.Process
@@ -13,7 +13,7 @@ use std.time.minutes
 # The package `name` with `files`, whose cache has an object store of its own:
 # a report counts what this test's commands made.
 fn package!(name: string, files: List[(string, string)]) -> Place $ Env + FsWrite + TestRunner:
-    wasmtime()
+    native()
     at := place!(name, [("hd.toml", prints(name)), files...])
     at.own_objects!()
     at
@@ -403,7 +403,7 @@ fn optimized!(
 # A package whose release module is `out.wasm`, over a store with std's entries,
 # or an `empty` one.
 fn optimizing!(name: string, empty: bool = false) -> Place $ Env + FsRead + FsWrite + TestRunner:
-    wasmtime()
+    native()
     out := "[[executable]]\nname = \"out\"\nmodule = \"main\"\n"
     text := "${manifest("empty")}\n$out\n[capabilities]\nConsole = true\n"
     at := place!(name, [("hd.toml", text)])

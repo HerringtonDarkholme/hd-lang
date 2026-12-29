@@ -1,0 +1,47 @@
+# test: calling a supertrait instantiated at Self through a trait value with two implementations
+# Spec 09 Traits: trait.dyn.value-methods, trait.dyn.supertrait.
+# expect-stdout: 21
+# expect-stdout: 42
+# expect-stdout: 11
+use std.console.{Console, println}
+
+trait Conv[T = Self]:
+    fn conv(&self) -> i32
+
+trait Sub < Conv:
+    fn name(&self) -> i32
+
+struct A:
+    x: i32
+
+impl Conv for A:
+    fn conv(&self) -> i32:
+        self.x + 1
+
+impl Sub for A:
+    fn name(&self) -> i32:
+        self.x
+
+struct B:
+    x: i32
+
+impl Conv for B:
+    fn conv(&self) -> i32:
+        self.x + 2
+
+impl Sub for B:
+    fn name(&self) -> i32:
+        self.x
+
+fn run(x: &dyn Sub) -> i32:
+    x.conv() + x.name()
+
+fn direct_a(x: &dyn Conv[A]) -> i32:
+    x.conv()
+
+pub fn main() -> void $ Console:
+    a := A { x: 10 }
+    b := B { x: 20 }
+    println("${run(&a)}")
+    println("${run(&b)}")
+    println("${direct_a(&a)}")

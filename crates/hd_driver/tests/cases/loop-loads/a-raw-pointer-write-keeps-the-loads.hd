@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release std
+# @build: native release std
 # #2368: a raw `Ptr.write` takes no loan and may write any memory but a
 # live `&T` referent, so through `&mut` the loop keeps its loads and the
 # index its bounds check.

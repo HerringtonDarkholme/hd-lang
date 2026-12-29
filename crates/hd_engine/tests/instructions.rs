@@ -5,8 +5,6 @@
 //! Prior art: Wasmtime's `differential` fuzz targets compare single
 //! instructions between engines the same way.
 
-#![cfg(engine_supported)]
-
 use std::path::Path;
 use std::process::Command;
 

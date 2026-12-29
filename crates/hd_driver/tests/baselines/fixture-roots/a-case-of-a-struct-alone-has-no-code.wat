@@ -3,7 +3,7 @@
 (module
   ;; no code from the subject
 )
-== @build: wasmtime
+== @build: native
 (module
   ;; no code from the subject
 )

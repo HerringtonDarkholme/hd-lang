@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime dev
+# @build: native dev
 # expected: constant flag construction then one counted provider open; no file read, extra provider dispatch or retry
 use std.fs.{File, FsError, FsWrite, OpenOptions}
 use std.path.Path

@@ -1,8 +1,8 @@
 # @dump: wat
-# @build: release | wasmtime release
+# @build: release | native release
 # expected: `checksum`'s three remainders divide unsigned (#2922): the
 # induction variable, a remainder by a positive constant, its square and
-# the running sum reduced each step are never negative. Wasmtime
+# the running sum reduced each step are never negative. `native`
 # multiplies by a 31-bit magic number and shifts; V8 keeps `i32.rem_u`.
 # `bucketed` divides by a positive non-constant unsigned, still testing
 # it against zero, and keeps `% 1000`: its sum may wrap. `of_param`,

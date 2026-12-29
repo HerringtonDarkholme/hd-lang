@@ -121,7 +121,7 @@ function writeFrame(id: Dynamic, status: number, stdout: Uint8Array, stderr: Uin
 
 // The fixture runtime's cleanup bound, in milliseconds, for a host's
 // cancellation of the entry (spec/conformance/README.md, Runtime
-// Scenarios); `hd_run_wasmtime::scenario` uses the same.
+// Scenarios); `hd_host::scenario` uses the same.
 const SCENARIO_CLEANUP_MS = 500;
 
 // Drives one scenario case with a fresh host: the scenario's own steps

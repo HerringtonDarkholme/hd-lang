@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # #2368: the loop only reads through `xs`, so the list's buffer pointer
 # loads once before it, and the test `i < xs.len()` decides the index's
 # bounds check, whose length is a load of the same unchanged field.

@@ -231,7 +231,8 @@ fn pinned(value: &Json) -> Pinned?:
         providers: texts_of(&value.get("providers")?)?,
         program: text_of(value, "program")?,
         profile: text_of(value, "profile")?,
-        # The first durable runs were all on Wasmtime, and did not say so.
+        # The first durable runs were all on what hd 0.0.16 calls `wasmtime`, and
+        # did not say so.
         engine: match value.get("engine"):
             .Some(name) => name.as_text()?
             .None => "wasmtime"

@@ -1,5 +1,5 @@
 # @dump: stdout wat
-# @build: dev | checked | release | wasmtime release
+# @build: dev | checked | release | native release
 # expected: activating a field's unloaned mutable receiver does not
 # activate its parent object's shared path loan as a whole receiver.
 # The read-only method body preserves its explicit borrowed parameter.

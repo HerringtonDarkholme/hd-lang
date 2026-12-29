@@ -34,12 +34,12 @@ pub fn read_settings(r: &mut Reader) -> Settings:
     checked := r.u8() != 0
     report := r.u8() != 0
     verify := r.u8() != 0
-    wasmtime := r.u8() != 0
+    native := r.u8() != 0
     optimized := r.u8() != 0
     shares := r.u8() != 0
     program := r.hash()
     verify_hits := r.u8() != 0
-    chosen := box(pipeline(wasmtime, optimized))
+    chosen := box(pipeline(native, optimized))
     whole := chosen.has(F_SUMMARIES)
     Settings {
         wasm64,

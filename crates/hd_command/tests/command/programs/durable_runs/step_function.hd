@@ -10,7 +10,7 @@ fn charge!(cents: i32) -> string $ Console:
 # A step function stopped while it sleeps, so a resume runs it again.
 @step
 fn confirm!(receipt: string) -> string $ Clock:
-    sleep!(ms(1500))
+    sleep!(ms(6000))
     "${receipt} confirmed"
 
 pub fn main!() -> void $ Console + Clock:

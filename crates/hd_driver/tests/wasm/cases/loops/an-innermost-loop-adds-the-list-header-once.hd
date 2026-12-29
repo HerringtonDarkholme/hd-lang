@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # An innermost loop whose list buffer the loop never changes adds the
 # header's 16 bytes to it once, before the loop, and addresses each
 # element at offset 0 from that base (#2863): `sum`'s and `halve`'s

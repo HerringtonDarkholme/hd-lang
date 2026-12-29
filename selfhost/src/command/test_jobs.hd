@@ -274,7 +274,7 @@ fn put_asked(w: &mut Writer, unit: &Unit, selection: &Selection, wanted: &List[u
     put_flag(w, selection.release)
     # Only V8 does work per defined function in each case's instance, which a
     # chunk of a program saves (docs/compiler/engines-and-test-runner.md §19.1).
-    # Wasmtime's instances cost the same in a program of any size, so there a
+    # The native engine's instances cost the same in a program of any size, so there a
     # chunk would only collect, link and compile the shared code again.
     put_flag(w, selection.engine == .Node)
     w.blob(wanted)

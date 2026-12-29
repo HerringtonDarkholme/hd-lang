@@ -24,4 +24,6 @@ fn call_dyn(x: &dyn Named) -> usize:
 fn make_dyn(d: Dog) -> usize:
     call_dyn(&d)
 > app/main/make_dyn
+>   retain string (stored)
+>   release string (last use)
 >   release app.main.Dog [n.0] (last use)

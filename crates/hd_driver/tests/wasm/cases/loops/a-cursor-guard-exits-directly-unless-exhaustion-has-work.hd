@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # A guard at loop entry jumps past the loop. The neighbouring cursor
 # invokes an observer on exhaustion, so that call must stay on its path.
 use std.meta.inline

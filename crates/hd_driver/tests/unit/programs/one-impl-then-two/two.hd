@@ -1,0 +1,21 @@
+use pkg.ops.{Op, run}
+
+struct Add:
+    n: i64
+
+struct Mul:
+    n: i64
+
+impl Op for Add:
+    fn apply(&self, x: i64) -> i64:
+        x + self.n
+
+impl Op for Mul:
+    fn apply(&self, x: i64) -> i64:
+        x * self.n
+
+pub fn main() -> void $ Console:
+    a := Add { n: 10 }
+    m := Mul { n: 3 }
+    println("${run(&a, 5)}")
+    println("${run(&m, 7)}")

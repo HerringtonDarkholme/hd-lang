@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # expected: a known shared release accepts descriptor >= -2^30 only
 # outside tracing; count1 and tracing still reach the full helper.
 pub struct Ring:

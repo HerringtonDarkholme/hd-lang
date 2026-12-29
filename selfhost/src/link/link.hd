@@ -86,6 +86,7 @@ pub fn link(input: Input) -> Result[Linked, string]:
         origins.before(&mut l)
     kinds := l.p.allocation_kinds
     choices.choose(&mut l, runtime.acyclic, kinds, input.open)
+    choices.settle_dyn(&mut l, &input.made.devirt, &input.made.table_families, input.open)
     choices.settle(&mut l, &cold)
     module.verify(&mut l.m, &"emission")
     settings := Settings {

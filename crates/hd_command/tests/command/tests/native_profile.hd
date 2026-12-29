@@ -1,7 +1,7 @@
 ## `HD_PROFILE` builds add native symbol names while ordinary release bytes stay
 ## unchanged, including when both modes reuse the same stored artifacts.
 use pkg.wasm.{Section, function_names, sections}
-use pkg.{Place, exits, place, prints, program, unix, wasmtime}
+use pkg.{Place, exits, native, place, prints, program, unix}
 use std.encoding.json.parse
 use std.fs.{FsRead, FsWrite, list_dir, write_bytes}
 use std.host.{Env, Sys}
@@ -44,13 +44,13 @@ it("names the functions of a profiled module, and no others"):
 
 it("names the functions of a profiled image, and no others"):
     unix()
-    wasmtime()
+    native()
     root := shop!()
-    plain := build!(&root, .None, ["--engine", "wasmtime"], "shop.cwasm")
-    named := build!(&root, .Some("perfmap"), ["--engine", "wasmtime"], "shop.cwasm")
+    plain := build!(&root, .None, ["--engine", "native"], "shop.cwasm")
+    named := build!(&root, .Some("perfmap"), ["--engine", "native"], "shop.cwasm")
     assert(named != plain, "a profiled image keeps its names")
     assert(
-        build!(&root, .None, ["--engine", "wasmtime"], "shop.cwasm") == plain,
+        build!(&root, .None, ["--engine", "native"], "shop.cwasm") == plain,
         "a stored profiled image must not change a release",
     )
 
@@ -72,7 +72,7 @@ fn profiled!(at: &Place, file: string) -> void $ FsRead:
     assert(fib, named.join("\n"))
 
 it("profiles a run that a time limit ends, compiled now or before"):
-    wasmtime()
+    native()
     at := place!(
         "hot",
         [
@@ -83,7 +83,7 @@ it("profiles a run that a time limit ends, compiled now or before"):
             ),
         ],
     )
-    limited := ["--engine=wasmtime", "--time-limit=200ms"]
+    limited := ["--engine=native", "--time-limit=200ms"]
     ran := at.hd!(["run", limited.clone()..., "--profile=dev.json"])
     exits(&ran, 3)
     profiled!(&at, "dev.json")
@@ -92,10 +92,10 @@ it("profiles a run that a time limit ends, compiled now or before"):
     profiled!(&at, "release.json")
 
 it("keeps the last profile when a run cannot start"):
-    wasmtime()
+    native()
     at := place!("none", [("p.json", "the last one"), ("empty.txt", "")])
     write_bytes!(at.root.join("main.wasm"), [0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]).expect("a module")
-    ran := at.hd!(["--engine=wasmtime", "--profile=p.json", "main.wasm"])
+    ran := at.hd!(["--engine=native", "--profile=p.json", "main.wasm"])
     assert(ran.status != 0, ran.stdout)
     assert_equal(at.read!("p.json"), "the last one")
     left := [for entry in list_dir!(at.root).expect("the folder") => entry.name].sorted()

@@ -58,7 +58,7 @@ fn with_arguments(prefix: List[string], tail: &List[string]) -> List[string]:
 struct Options:
     gnu_time: bool = false
     runs: usize = 5
-    engines: List[string] = ["node", "wasmtime"]
+    engines: List[string] = ["node", "native"]
     refs: bool = true
     quick: bool = false
     tag: string? = .None
@@ -352,8 +352,8 @@ fn build!(
     tree["src/main.hd"] = source
     write_tree!(dir, &tree)?
     extra := backend.map(fn(value): ["--backend", value]).unwrap_or([])
-    format := if engine == "wasmtime" && !checked: [] else: ["--format", "wasm"]
-    extension := if engine == "wasmtime" && !checked: "cwasm" else: "wasm"
+    format := if engine == "native" && !checked: [] else: ["--format", "wasm"]
+    extension := if engine == "native" && !checked: "cwasm" else: "wasm"
     let mut environment: List[(string, string?)] = [("HD_CACHE", .Some(string(work.join("cache"))))]
     if checked:
         environment.push(("HD_BENCH_CHECKED", .Some("1")))
@@ -743,10 +743,7 @@ pub fn run!(
                 input=&input,
             )?
             row.set("${engine}BuildMs", json_value(&f64(elapsed(build_start).as_milliseconds()))?)
-            row.set(
-                "${engine}Format",
-                json_value(&(if engine == "wasmtime": "cwasm" else: "wasm"))?
-            )
+            row.set("${engine}Format", json_value(&(if engine == "native": "cwasm" else: "wasm"))?)
             bytes := stat!(wasm)
                 .map_err(fn(error): ToolError.Host("$error"))?
                 .ok_or(ToolError.Host("build wrote no artifact"))?
@@ -764,7 +761,7 @@ pub fn run!(
                 )
             else:
                 with_arguments(
-                    [opts.hd, string(wasm), "--engine", "wasmtime", native_grants(&input)..., "--"],
+                    [opts.hd, string(wasm), "--engine", "native", native_grants(&input)..., "--"],
                     &item.referenceArgs,
                 )
             measurement := measure!(
@@ -802,7 +799,7 @@ pub fn run!(
                 other => short.set(key, other)
         eprintln(json_text(&Json.Object(short))?)
         full := Json.Object(row)
-        for key in ["node", "wasmtime", "js", "go", "rust", "mbt", "warmModule"]:
+        for key in ["node", "native", "js", "go", "rust", "mbt", "warmModule"]:
             if get(&full, key).map(fn(m): m.error.is_some()).unwrap_or(false):
                 failed = true
         rows.push(full)
@@ -818,18 +815,18 @@ pub fn run!(
     node := metadata.get("node").and_then(fn(value): value.as_text()).unwrap_or("")
     v8 := metadata.get("v8").and_then(fn(value): value.as_text()).unwrap_or("")
     let mut lines = [
-        "Node $node; V8 $v8. Fresh-process wall time includes startup. V8 compiles .wasm during execution; Wasmtime loads precompiled .cwasm. Native MoonBit, Go and Rust run their executables. Build times are separate in results.json; every discarded preflight and measured sample validates stdout.",
-        "| Program | hd, V8 Wasm | hd, Wasmtime AOT | JS/V8 | Go native | Rust native | MoonBit native | hd/Node | hd/Go | hd/Rust | RSS MB: hd V8, Wasmtime, JS/V8, Go, Rust, MoonBit |",
+        "Node $node; V8 $v8. Fresh-process wall time includes startup. V8 compiles .wasm during execution; `native` loads precompiled .cwasm. Native MoonBit, Go and Rust run their executables. Build times are separate in results.json; every discarded preflight and measured sample validates stdout.",
+        "| Program | hd, V8 Wasm | hd, native AOT | JS/V8 | Go native | Rust native | MoonBit native | hd/Node | hd/Go | hd/Rust | RSS MB: hd V8, hd native, JS/V8, Go, Rust, MoonBit |",
         "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |",
     ]
     for row in &rows:
         name := row.get("name").and_then(fn(value): value.as_text()).unwrap_or("")
         lines.push(
-            "| $name | ${cell(get(row, "node"))} | ${cell(get(row, "wasmtime"))} | ${cell(get(row, "js"))} | ${cell(get(row, "go"))} | ${cell(get(row, "rust"))} | ${cell(get(row, "mbt"))} | ${ratio(get(row, "node"), get(row, "js"))} | ${ratio(get(row, "node"), get(row, "go"))} | ${ratio(get(row, "node"), get(row, "rust"))} | ${["node", "wasmtime", "js", "go", "rust", "mbt"].map(fn(key): rss(get(row, *key))).join(", ")} |"
+            "| $name | ${cell(get(row, "node"))} | ${cell(get(row, "native"))} | ${cell(get(row, "js"))} | ${cell(get(row, "go"))} | ${cell(get(row, "rust"))} | ${cell(get(row, "mbt"))} | ${ratio(get(row, "node"), get(row, "js"))} | ${ratio(get(row, "node"), get(row, "go"))} | ${ratio(get(row, "node"), get(row, "rust"))} | ${["node", "native", "js", "go", "rust", "mbt"].map(fn(key): rss(get(row, *key))).join(", ")} |"
         )
     for row in &rows:
         name := row.get("name").and_then(fn(value): value.as_text()).unwrap_or("")
-        for key in ["node", "wasmtime", "js", "go", "rust", "mbt"]:
+        for key in ["node", "native", "js", "go", "rust", "mbt"]:
             if (error := get(row, key).and_then(fn(m): m.error)).is_some():
                 lines.push("- $name $key: ${error.expect("error")}")
     if opts.warm:
@@ -853,7 +850,7 @@ pub fn run!(
     for row in &rows:
         if row.get("name").and_then(fn(value): value.as_text()) != .Some("dyn-iter"):
             continue
-        for key in ["node", "wasmtime", "go"]:
+        for key in ["node", "native", "go"]:
             if (m := get(row, key).filter(fn(value): value.error.is_none())).is_some():
                 parser := pattern("^\\S+ [0-9]+ms\$")?
                 text := m.expect("measurement").err.unwrap_or("")

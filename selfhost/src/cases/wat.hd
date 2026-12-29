@@ -39,6 +39,7 @@ use pkg.cases.build.{Asked, Built, Code, Function, Module, Static, of_case}
 use pkg.cases.case.{Build, Program}
 use pkg.cases.selectors.{Selected, selected, unemitted, unknown}
 use pkg.cases.text.{Lines, quoted}
+use pkg.types.intern.NONE
 use std.text.StringBuilder
 
 # Whether an identifier may have each byte.
@@ -407,7 +408,11 @@ fn static_label(data: &Static, module: &Header) -> string:
                 _ => "bytes[${bytes.len()}]"
         .Named(name) => short_name(name)
         .Vtable(slots) =>
-            "vtable[${slots.map(fn(at): short_name(module.function(*at))).join(", ")}]"
+            let names = [for at in slots => if *at == NONE:
+                "_"
+            else:
+                short_name(module.function(*at))]
+            "vtable[${names.join(", ")}]"
 
 # WAT supports quoted identifiers for source names containing spaces, brackets
 # or Unicode; ordinary identifier characters stay unquoted.

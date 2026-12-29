@@ -1,6 +1,6 @@
 # expected: Copy fill wrapper stays out of line and the list header is reloaded (#3069)
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # expected: infer that raw buffer fill keeps the extent (#3038). Without
 # the removed named whitelist, the loop has a guard and checked fallback.
 # A list lent with `&mut` to a call lives in a frame slot. A loop whose

@@ -565,7 +565,6 @@ std/rt.alloc/take#0
 std/rt.alloc/release_value#0 [List[Suspend[i32]]]
 std/rt.alloc/release_value#0 [std.task.ChannelState[i32]]
 std/rt.alloc/release_value#0 [std.task.ChannelState[i32]]
-rt:hd:Console/write_sync
 rt:release_ref
 rt:panic#0
 rt:release_known

@@ -17,7 +17,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "ab_seen" (global $ab_seen (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 11 funcref))
+  (import "fixture" "table0" (table $table0 10 funcref))
   (func $run (param $n i64) (result i64) (local $t0 i32) (local $t1 i32)
     ;; 30 |     counters := box(Counters { calls: 0, total: 0 })
     i32.const 16
@@ -47,7 +47,7 @@
     ;; 31 |     $.with(Meter=counters):
     local.get $t1
     ;; 32 |         count(n)
-    i32.const 432 ;; &vtable[rt:dyn_slot]
+    i32.const 432 ;; &vtable[_]
     call $count
     ;; 31 |     $.with(Meter=counters):
     local.get $t1
@@ -92,9 +92,7 @@
     ;; 22 |         $.use(Meter).record(i)
           local.get $provider0
           local.get $value
-          local.get $provider0.vtable
-          i32.load $heap
-          call_indirect $table0 (param i32 i64)
+          call $"impl Meter for Counters.record"
     ;; 21 |     for i in 0..n:
           br 1
         end
@@ -229,13 +227,8 @@
                 local.get $t1
                 i32.load $heap offset=12
                 local.get $t1
-                i32.load $heap offset=16
-                local.set $wait
-                local.get $t1
                 i64.load $heap offset=40
-                local.get $wait
-                i32.load $heap
-                call_indirect $table0 (param i32 i64)
+                call $"impl Meter for Counters.record"
     ;; 27 |         wait!()
                 local.get $t1
                 i32.load $heap offset=8

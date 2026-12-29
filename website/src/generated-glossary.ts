@@ -15,7 +15,7 @@ export async function generatedGlossary(repository: string): Promise<string> {
       // Output and run time grow with the specification and the runner's load:
       // no fixed byte or time ceiling here; hd-tools keeps its own deadline.
       maxBuffer: Number.POSITIVE_INFINITY,
-      // Use an installed Wasmtime-enabled tool even beside a Node-only dev build.
+      // Use an installed hd with the native engine even beside a Node-only dev build.
       env: { ...process.env, HD: process.env.HD ?? "hd" },
     },
   );

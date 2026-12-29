@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # #2993: a generic enum's handle getter is copied at the instance's
 # type arguments, so `Maybe[i64]` compares its payload in place, and
 # the derived `eq` is copied into `same`.

@@ -28,7 +28,6 @@
     i32.const 228 ;; &vtable[sum_to#1]
     local.get $limit
     i32.const 0
-    i32.const 0
-    call_indirect $table0 (param i32 i32 i32) (result i32)
+    call $sum_to#1
   )
 )

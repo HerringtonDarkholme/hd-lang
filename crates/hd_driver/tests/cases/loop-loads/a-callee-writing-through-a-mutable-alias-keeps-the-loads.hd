@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # #2374: `bump` writes through its `&mut` parameter, which is the list
 # the loop reads, so its write summary makes the call a write: the buffer
 # pointer and the length load on every iteration, and the check stays.

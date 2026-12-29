@@ -1,4 +1,4 @@
-//! The types and values of Wasm, named as Wasmtime names them.
+//! The types and values of Wasm.
 
 use std::sync::Arc;
 
@@ -119,7 +119,7 @@ pub struct FuncType(Arc<(Types, Types)>);
 type Types = Box<[ValType]>;
 
 impl FuncType {
-    /// The type of `params` and `results`, in the order Wasmtime takes them.
+    /// The type of `params` and `results`.
     pub fn new(
         _engine: &crate::Engine,
         params: impl IntoIterator<Item = ValType>,

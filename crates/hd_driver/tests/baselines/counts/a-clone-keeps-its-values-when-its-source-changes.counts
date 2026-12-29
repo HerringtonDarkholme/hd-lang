@@ -2,10 +2,10 @@
 == @build: dev
 app/main/replace_list
   release string (last use)
-== @build: wasmtime release
+== @build: native release
 app/main/replace_list
   release string (last use)
-== @build: wasmtime release checked
+== @build: native release checked
 app/main/replace_list
   release string (last use)
 == @build: v8 release

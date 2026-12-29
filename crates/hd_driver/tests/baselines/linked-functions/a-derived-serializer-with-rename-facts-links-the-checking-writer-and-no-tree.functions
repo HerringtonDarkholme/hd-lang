@@ -176,13 +176,10 @@ rt:dyn_slot#2
 rt:dyn_slot#3
 rt:dyn_slot#4
 rt:dyn_slot#5
-rt:type_id
 rt:dyn_slot#6
 rt:dyn_slot#7
 rt:dyn_slot#8
 rt:dyn_slot#9
-rt:dyn_slot#10
-rt:hd:Console/write_sync
 rt:release_ref
 rt:bytes_mismatch
 rt:panic#0

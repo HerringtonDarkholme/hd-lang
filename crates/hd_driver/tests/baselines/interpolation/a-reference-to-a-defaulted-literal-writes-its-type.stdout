@@ -38,7 +38,7 @@ exit: 0
 2 2
 0 1.5
 1 2.5
-== @build: wasmtime release
+== @build: native release
 exit: 0
 -- stdout
 0 1

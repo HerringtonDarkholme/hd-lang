@@ -3,7 +3,7 @@
 exit: 0
 -- stdout
 done
-== @build: wasmtime checked
+== @build: native checked
 exit: 0
 -- stdout
 done
@@ -11,7 +11,7 @@ done
 exit: 0
 -- stdout
 done
-== @build: wasmtime release checked
+== @build: native release checked
 exit: 0
 -- stdout
 done

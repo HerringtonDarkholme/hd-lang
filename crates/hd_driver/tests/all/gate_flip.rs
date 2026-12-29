@@ -26,7 +26,7 @@ fn build(store: &dyn CacheStore, packages: &Packages<'_>) -> Output {
 #[test]
 fn each_gate_flip_misses_the_shared_store() {
     let base = || Packages {
-        target: EngineTarget::Wasmtime,
+        target: EngineTarget::Native,
         level: OptLevel::Optimized,
         build_profile: BuildProfile::Checked,
         ..Packages::default()

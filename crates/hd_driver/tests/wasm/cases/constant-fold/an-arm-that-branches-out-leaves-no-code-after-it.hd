@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # Release: an empty list's allocation tests a byte count the constant
 # pass folds to 0, so its `if` arm, a branch out of the copied
 # allocation's block, runs. Nothing after that branch in the block can

@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # #2993: a unit variant has no member, so its arm only tests `other`'s
 # tag. Each payload member's `get` is the handle's getter, copied in,
 # and the derived `eq`, with no call left, is copied into `same`.

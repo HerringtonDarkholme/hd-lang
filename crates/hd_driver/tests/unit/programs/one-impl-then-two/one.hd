@@ -1,0 +1,12 @@
+use pkg.ops.{Op, run}
+
+struct Add:
+    n: i64
+
+impl Op for Add:
+    fn apply(&self, x: i64) -> i64:
+        x + self.n
+
+pub fn main() -> void $ Console:
+    a := Add { n: 10 }
+    println("${run(&a, 5)}")

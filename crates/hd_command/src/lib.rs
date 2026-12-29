@@ -1,10 +1,10 @@
 //! The `hd` command. It owns everything outside the core (design-overview
 //! §2.2): the file system (`DiskSources`, the disk `CacheStore`), the clock,
 //! the executor and the engine (`node::run`,
-//! or wasmtime in-process with `--engine wasmtime`; `engine.rs`).
+//! or hd's own engine in-process with `--engine native`; `engine.rs`).
 //!
 //! It is a library with one entry, [`main`], and one `hd` binary (`main.rs`).
-//! Developer builds omit Wasmtime by default; native release builds enable
+//! Developer builds omit that engine by default; native release builds enable
 //! `dist`. The retired `hd-lang` registry crate contains no binary.
 
 mod asked;
@@ -13,7 +13,7 @@ mod disk;
 mod engine;
 mod kept;
 mod launcher;
-#[cfg(all(test, feature = "wasmtime"))]
+#[cfg(all(test, feature = "native"))]
 mod lsp_job_tests;
 mod node;
 #[cfg(test)]
@@ -40,7 +40,7 @@ mod jobs_tests {
 }
 #[cfg(any(unix, windows))]
 mod process_job;
-#[cfg(feature = "wasmtime")]
+#[cfg(feature = "native")]
 mod prompt;
 mod repl;
 mod test_cmd;
@@ -195,7 +195,7 @@ fn dispatch_command() -> ExitCode {
     match std::env::args_os().nth(1).as_deref() {
         Some(arg) if arg == "--process-job" => return process_job::run(),
         Some(arg) if arg == "--launcher" => return launcher::serve(std::env::args_os().skip(2)),
-        #[cfg(feature = "wasmtime")]
+        #[cfg(feature = "native")]
         Some(arg) if arg == "--stage-images" => {
             let Some(dir) = std::env::args_os().nth(2) else {
                 // The list of the commands.
@@ -320,10 +320,10 @@ fn run_record_name() -> hd_base::Hash128 {
     h.finish()
 }
 
-/// The native code that the wasmtime engine compiled, in the same directory.
+/// The native code that the native engine compiled, in the same directory.
 /// The scale check runs only `check` and `build`, which go through
 /// [`disk_store`], so none of its work is counted.
-#[cfg(feature = "wasmtime")]
+#[cfg(feature = "native")]
 pub(crate) fn native_code() -> hd_cache::LooseStore {
     hd_cache::LooseStore::new(cache_dir())
         .on_write_failure(|root, error| warn_cache_write(root, error))
@@ -412,7 +412,7 @@ pub(crate) fn warn(line: String) {
 /// Sends [`warn`]'s lines to `to` from now on, or with `None` to standard
 /// error again. The REPL routes them to its line editor while it reads a
 /// line.
-#[cfg(any(test, feature = "wasmtime"))]
+#[cfg(any(test, feature = "native"))]
 pub(crate) fn route_warnings(to: Option<std::sync::mpsc::Sender<String>>) {
     *lock(&EDITING) = to;
 }
@@ -671,9 +671,9 @@ mod stored_artifact_tests {
         let pipeline = Pipeline {
             features: Some(hd_driver::HostTargets {
                 external: features(EngineTarget::V8),
-                ..hd_driver::HostTargets::fixed(features(EngineTarget::Wasmtime))
+                ..hd_driver::HostTargets::fixed(features(EngineTarget::Native))
             }),
-            ..Pipeline::of(engine::EngineKind::Wasmtime, false)
+            ..Pipeline::of(engine::EngineKind::Native, false)
         };
         take_built();
         let (diags, _, _) = built_of(&program, pipeline, None, &store);
@@ -698,7 +698,6 @@ mod stored_artifact_tests {
         write("config.json", config.to_string().as_bytes());
         let outcome = engine::run(
             kind,
-            OptLevel::Dev,
             hd_run::artifact::Image::Wasm(wasm),
             &host,
             Some(site),

@@ -149,7 +149,7 @@ fn past(case: string, file: string, filter: string) -> string:
         "",
     ].join("\n")
 
-# The report is the one `--engine=wasmtime` prints for the same package.
+# The report is the one `--engine=native` prints for the same package.
 it("fails a busy case and a busy row"):
     started := monotonic()
     ran := tested!("spin", "none", "", ["--time-limit=300ms"])

@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # Release: `get` only reads `self.cells[self.at]`, so it inlines into
 # `sum`'s loop and keeps the reference it is called through, a weakened
 # `&mut Tape`, as brainfuck's `execute` calls `Tape.get`. `name` reads

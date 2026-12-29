@@ -13,7 +13,7 @@ is the source of truth. Package host traits in general are
 - [Declaring](#declaring)
 - [The C Side](#the-c-side)
 - [Wasm](#wasm)
-- [Binding On Wasmtime](#binding-on-wasmtime)
+- [Binding On `native`](#binding-on-native)
 - [Completions](#completions)
 - [Engines](#engines)
 - [Cost](#cost)
@@ -86,7 +86,7 @@ heap at a multiple of its number type's size. Otherwise the call fails
 with `host-contract`, "misaligned C pointer argument"
 ([`module.host.package.c-aligned`](../../spec/lang/10-modules.md#r-module.host.package.c-aligned)).
 
-## Binding On Wasmtime
+## Binding On `native`
 
 Before the guest starts, the host:
 1. opens each package library from `native/<triple>/`;
@@ -106,7 +106,7 @@ refuses the run before any `create`. There is no limit on arguments.
 The base cannot move mid-call: a shared memory's never does, and only
 the calling instance grows its own.
 
-- **`hd test`:** a Wasmtime test run binds the C providers of the programs
+- **`hd test`:** a test run on `native` binds the C providers of the programs
   its tests run by name. A Node run, and a test case's own module, bind
   none.
 - **Workers:** a worker instance gets no root consent, so it binds no
@@ -166,16 +166,16 @@ Tokio uses one compare-and-swap word.
 
 ## Engines
 
-Wasmtime binds `c`; Node and the web load `js`, with pointers as
+The engine `native` binds `c`; Node and the web load `js`, with pointers as
 typed-array views
 ([`module.host.package.c-js-views`](../../spec/lang/10-modules.md#r-module.host.package.c-js-views)).
-With no `--engine`, `hd` picks Wasmtime when every required trait has
+With no `--engine`, `hd` picks `native` when every required trait has
 `c`, else Node. A `c`-only trait is refused on Node and the web at
 startup, with `native-provider-missing`.
 
 ## Cost
 
-- **Per call:** one Wasmtime host call, one addition per pointer, and one
+- **Per call:** one host call, one addition per pointer, and one
   indirect call. A `!` call adds a reactor wake and two copies of bytes.
 - **Per run:** one `dlopen` and one entry lookup per package library, a
   `create` per reachable trait, and a trampoline per distinct signature.

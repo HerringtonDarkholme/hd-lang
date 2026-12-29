@@ -85,8 +85,8 @@ pub fn sort_storage_by[T, F < FnMut(&T, &T) -> Ordering](
 
 # A borrowed view of the owner's element allocation; dropping this view
 # never drops elements or frees storage. Keep the existing kernel's small
-# header-by-reference ABI: passing a bare address regressed Wasmtime's
-# native List sort in the #2914 base/head experiment.
+# header-by-reference ABI: passing a bare address regressed the
+# List sort's machine code in the #2914 base/head experiment.
 struct DriftStorage[T]:
     data: Ptr[T]
 

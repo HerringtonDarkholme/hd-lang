@@ -99,10 +99,7 @@ tests:
         ("run --format wasm", "`--format` takes `text` or `json`, not `wasm`"),
         ("run -x", "`hd run` has no option `-x`"),
         ("FILE a.hd -x -p", "a.hd -x -p| "),
-        (
-            "FILE a.hd --engine v8",
-            "`v8` is no engine; the engines are `node`, `wasmtime` and `native`",
-        ),
+        ("FILE a.hd --engine v8", "`v8` is no engine; the engines are `node` and `native`"),
     ], body=fn!(row: (string, string)):
         let words: List[string] = row._0.split(" ").collect()
         command := match words[0]:

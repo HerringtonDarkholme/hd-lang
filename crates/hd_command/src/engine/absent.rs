@@ -1,4 +1,4 @@
-//! The place of an engine in this process that this build lacks. `--engine NAME`
+//! The place of the engine in this process in a build that lacks it. `--engine NAME`
 //! and `HD_ENGINE=NAME` are refused when the name is read, so nothing below
 //! runs. Each item still says the same thing, in case a caller gets past the
 //! check.
@@ -10,7 +10,6 @@ fn missing<T>() -> Result<T, String> {
 }
 
 pub(crate) fn run(
-    _level: hd_driver::OptLevel,
     _image: hd_run::artifact::Image<'_>,
     _host: &HostSetup,
     _c: &[crate::node::CLibrary],
@@ -21,7 +20,7 @@ pub(crate) fn run(
 }
 
 /// No guest runs, so a worker thread keeps the default stack.
-pub(crate) fn worker_stack(_level: hd_driver::OptLevel) -> usize {
+pub(crate) fn worker_stack() -> usize {
     0
 }
 
@@ -33,10 +32,5 @@ pub(crate) fn precompile_reusing(
     _out: &std::path::Path,
     _epochs: bool,
 ) -> Result<Vec<u8>, String> {
-    missing()
-}
-
-#[cfg(feature = "wasmtime")]
-pub(crate) fn session() -> Result<Box<dyn super::Session>, String> {
     missing()
 }

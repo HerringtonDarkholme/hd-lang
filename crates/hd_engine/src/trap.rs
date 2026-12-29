@@ -1,4 +1,4 @@
-//! Why a program stopped, named as Wasmtime names it.
+//! Why a program stopped.
 
 use std::fmt;
 

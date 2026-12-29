@@ -11,12 +11,11 @@ Each optimization is preferably a single pass, so that passes compose.
 ## Summary
 
 - **Two pipelines.** The **dev** pipeline (`hd run`, `hd test`, the
-  REPL) runs no planned body passes, and compiles with Cranelift
-  `OptLevel::None` on wasmtime. It still runs the inliner and the
+  REPL) runs no planned body passes. It still runs the inliner and the
   structure folds before the ownership passes, the link-time Wasm
   cleanup, and the link's copies of small functions (§2.2). The **optimized** pipeline (`--release`) adds hd's own
-  body passes and release summaries, then Cranelift `OptLevel::Speed`.
-  Layouts are the same in both.
+  body passes and release summaries. The engine `native` compiles both with
+  the same passes of QBE. Layouts are the same in both.
 - **Profile and pipeline are separate.** The profile (checked or
   wrapping) is observable; the pipeline (dev or optimized) is not, as in
   Zig's `ReleaseSafe`. `hd test --release` keeps the test profile's checks
@@ -28,7 +27,7 @@ Each optimization is preferably a single pass, so that passes compose.
   callee bodies into their callers (`selfhost/src/inline`), and the ownership
   passes splice statements into each body (`selfhost/src/own`, `selfhost/src/tir/splice.hd`).
 - **Pass count is not where compile time goes; machine code is.** A
-  linear pass over TIR is far cheaper than Cranelift on the same program.
+  linear pass over TIR is far cheaper than QBE on the same program.
 
 ## 1. Pass Architecture: What Passes Cost
 
@@ -59,7 +58,7 @@ fixed point.
 immutable TIR, and every pass has a gate. The inliner and the ownership
 passes do rewrite TIR (Summary), and local rewrites run on the emitted
 Wasm (`selfhost/src/wasm_opt/`). That is the shape of Go's and Cranelift's fast paths, not of LLVM's
-rewriting pipeline. A dev tier gains by cutting Cranelift's work, not by
+rewriting pipeline. A dev tier gains by cutting the machine-code compiler's work, not by
 fusing passes; a release tier can afford many passes of its own.
 
 ## 2. The Dev Tier
@@ -91,34 +90,21 @@ kept ([`types.arith.checked`](../../spec/lang/04-type-system.md#r-types.arith.ch
   `locals` fixpoints, `tables::lower`) runs only in optimized builds.
   A dev build trades a larger, slower `.wasm` for less compile time.
 - The link's copies of small functions (`selfhost/src/link/tiny.hd`), as
-  in release: `xs[i]` is otherwise three calls. A copy costs Cranelift
+  in release: `xs[i]` is otherwise three calls. A copy costs QBE
   about what the call and its function do, so this takes no longer to
   compile. The emitter runs the `locals` passes on the functions that
   are small enough to be copied, and on no other. The page's compiler
   has no copies (`opt/dev_builds.hd`).
-- Cranelift `OptLevel::None` with the backtracking register allocator
-  (`hd_run_wasmtime::EngineConfig::pipeline`). On V8, Liftoff and tier-up
+- QBE's passes, all of them. On V8, Liftoff and tier-up
   already give a fast first tier. V8 tiers a function up at its next call
   only, so a release build moves a loop that would never see one into a
   function that is called again (`docs/compiler/wasm.md` §23.45).
 - The same layouts as release, so `is`, `TypeId` and output never depend
   on the pipeline.
 
-### 2.3 Winch
-
-Winch is wasmtime's baseline compiler, about 7x faster to compile than
-Cranelift. It does not support `gc`, `function-references`,
-`exception-handling` or `tail-call` ([wasmtime proposals](https://docs.wasmtime.dev/stability-wasm-proposals.html)).
-hd's dev output needs none of them: it uses linear memory, and the engine
-turns GC off (`wasm_gc(false)`, `hd_run_wasmtime/src/engine.rs`). Release
-output lowers marked calls to `return_call`, so Winch could take dev
-modules only.
-
-`hd_run_wasmtime` has no Winch setting.
-
 ### 2.4 Lazy Compilation
 
-wasmtime compiles every function of a module eagerly; V8 compiles each
+`native` compiles every function of a module eagerly; V8 compiles each
 function in Liftoff on its first call. hd's coarse form of laziness is
 that collection compiles only what the roots reach, and `--filter` narrows
 a test program's roots to the selected cases.
@@ -153,9 +139,9 @@ Binaryen is not part of the emitted-program pipeline. The web compiler asset bui
 (`tools/src/web_build.hd`); that changes the compiler download, not hd
 program compilation.
 
-### 3.4 Cranelift In Release
+### 3.4 QBE
 
-Cranelift `OptLevel::Speed` with the backtracking allocator. wasmtime's own inliner (off by default, cross-module first) is not used; hd inlines with hd types in view.
+QBE compiles a release module as it does a dev one. hd inlines with hd types in view; what the engine puts in place of a call is the body of a small function, or of one with a single caller (`selfhost/src/qbe/uses.hd`).
 
 ## 4. Divergence Between Tiers
 
@@ -195,7 +181,8 @@ Cranelift `OptLevel::Speed` with the backtracking allocator. wasmtime's own inli
   fixtures whose expectation names an overflow or shift panic, which run
   in their profile. `HD_CONFORMANCE_PIPELINE=optimized` builds the suite
   through the optimized pipeline; CI runs the driver tier once per
-  pipeline, the optimized run on both Node and wasmtime.
+  pipeline, the optimized run on Node.
+
 ## 5. Tests And Tiers
 
 - `hd test` runs in the dev pipeline with the test profile, as the spec
@@ -205,7 +192,7 @@ Cranelift `OptLevel::Speed` with the backtracking allocator. wasmtime's own inli
   ([`cli.profile.test.release`](../../spec/cli/command-line.md#r-cli.profile.test.release)).
 - **No automatic mid tier.** A tier chosen by heuristics makes test
   timing unpredictable, and a miscompile would appear only sometimes.
-  wasmtime cannot tier up at run time anyway.
+  `native` cannot tier up at run time anyway.
 
 Most unit tests are dominated by instantiation and init, so slow code
 costs them little. Property tests over heavy code and tests that sort or
@@ -219,7 +206,7 @@ parse large inputs feel the full slowdown; `--release` is their escape.
 | --- | --- | --- | --- |
 | body pass | generic body | collection, through `plan` | `value_flow`, `devirt_known`, `closure_spec` |
 | instance pass | instance | the driver, under a pipeline flag | the folds, `sroa`, the summaries, argument promotion |
-| engine | function | the engine | Cranelift level |
+| engine | function | the engine | register allocation |
 
 A body pass never rewrites TIR: it writes its decisions into one
 `pkg.mono.plan.BodyPlan` that collection reads. The rewrites (the folds,
@@ -243,10 +230,10 @@ nothing validates an order (owner).
 A `Pipeline` holds a name, `flags` (`PLAN` for the body passes, one flag
 per instance pass the driver runs, and `INLINE_COUNTS` for the link) and
 typed `Knobs` (`max_insts`, `max_depth`, `cold_spill`).
-`pipeline(wasmtime, optimized)` of `selfhost/src/opt/pipeline.hd` picks one by
+`pipeline(native, optimized)` of `selfhost/src/opt/pipeline.hd` picks one by
 the engine target and the level. V8 and the browser share two rows, because the knob
 measurements found one best value for both engines
-([docs/compiler/optimizer.md](optimizer.md) §8); wasmtime's
+([docs/compiler/optimizer.md](optimizer.md) §8); `native`'s
 rows add `INLINE_COUNTS` and drop `cold_spill`, and its optimized row
 adds `LOCAL_READERS`
 and `DOUBLE_ADD`, where V8's adds `REENTER`. Keying by target, not by
@@ -256,7 +243,7 @@ field) one place to live.
 ### 6.4 Keys And Determinism
 
 - **The gate key** (`crates/hd_driver/src/opt.rs`) is part of every
-  back-half key: whether the engine is wasmtime, the level, the
+  back-half key: whether the engine is `native`, the level, the
   profile, a checked build and the owned verifier
   ([docs/compiler/optimizer.md](optimizer.md) §3.2). V8 and the
   browser have one row, so they share cache entries. The flags and the knobs are
@@ -282,7 +269,7 @@ instance requested inside a specialized instance is the last
 | hd passes | structure folds and hinted inlining, including derived walks | body plans, instance transforms and release summaries |
 | layouts | the same as release | the same as dev |
 | names | the `name` section | `hd.names` |
-| engine | Cranelift `None`, backtracking | Cranelift `Speed`, backtracking |
+| engine | QBE, or V8's tiers | the same |
 
 ## Sources
 
@@ -292,5 +279,4 @@ instance requested inside a specialized instance is the last
 - [MLIR pass management](https://mlir.llvm.org/docs/PassManagement/) and Binaryen's `src/passes/pass.cpp`: passes nested per function for locality.
 - [Go `ssa/compile.go`](https://github.com/golang/go/blob/release-branch.go1.24/src/cmd/compile/internal/ssa/compile.go) and [Register allocation in the Go compiler](https://developers.redhat.com/articles/2024/09/24/go-compiler-register-allocation).
 - [binaryen#4619](https://github.com/WebAssembly/binaryen/issues/4619), the [GC Optimization Guidebook](https://github.com/WebAssembly/binaryen/wiki/GC-Optimization-Guidebook) and the [Optimizer Cookbook](https://github.com/WebAssembly/binaryen/wiki/Optimizer-Cookbook).
-- [wasmtime Wasm proposals](https://docs.wasmtime.dev/stability-wasm-proposals.html) and [A function inliner for Wasmtime](https://bytecodealliance.org/articles/inliner).
 - [Cargo profiles](https://doc.rust-lang.org/cargo/reference/profiles.html) and Zig's `ReleaseSafe`: the profile kept apart from optimization.

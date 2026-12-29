@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: wasmtime release
+# @build: native release
 # `||` and `&&` whose right side only reads locals, reads elements a
 # proof bounds, and compares run both sides and join them with `i32.or`
 # or `i32.and`, with no branch (#2863): `any_above`'s `found || xs[i] >

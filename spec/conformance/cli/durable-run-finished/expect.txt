@@ -2,7 +2,7 @@
 # under .hd/runs of the package, and ends with the program's status. The
 # finished run is listed with that status, is not resumed, and survives
 # `hd clean`.
-run: hd run --engine wasmtime --durable --format json
+run: hd run --engine native --durable --format json
 exit: 7
 stdout: charged
 stderr-json: [{"kind":"run","id":null},{"kind":"summary","errors":0,"warnings":0,"passed":0,"failed":0,"ignored":0,"status":7}]

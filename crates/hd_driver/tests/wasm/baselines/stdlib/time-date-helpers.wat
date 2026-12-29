@@ -115,7 +115,7 @@
     call $civil_from_days
   )
 )
-== @build: wasmtime release
+== @build: native release
 (module
   ;; @helper std/time/impl Date.iso_week: inlined or removed by this build
   ;; @helper std/time/impl Date.valid_day: inlined or removed by this build

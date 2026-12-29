@@ -393,7 +393,7 @@ tests:
     }
     use pkg.tir.body.{Callee, Place, PlaceRoot, Proj, READ_COPY}
     use pkg.tir.tag.{C_IDENTITY, STORE}
-    use pkg.types.pool.I32
+    use pkg.types.pool.{EMPTY_LIST, I32}
 
     it("a loan is checked for what each kind of call target may do"):
         # A write that no call reaches keeps the type written.
@@ -514,7 +514,14 @@ tests:
         for (converted, kept) in [(true, true), (false, false)]:
             let mut c = case()
             table := fn(trait_: u32, parents: List[u32]) -> VTable:
-                VTable { trait_, slots: [], recv: [], parents, digest: key(trait_) }
+                VTable {
+                    trait_,
+                    trait_args: EMPTY_LIST,
+                    slots: [],
+                    recv: [],
+                    parents,
+                    digest: key(trait_),
+                }
             c.collected.vtables = [table(SHOW, []), table(8, [0]), table(7, [])]
             let mut d = draft()
             q := d.param(c.types.cell_ptr)
@@ -613,7 +620,14 @@ tests:
             for k in 0..n:
                 let parents: List[u32] = if k == 0: [] else: [word(k - 1)]
                 c.collected.vtables.push(
-                    VTable { trait_: word(k), slots: [], recv: [], parents, digest: key(0) },
+                    VTable {
+                        trait_: word(k),
+                        trait_args: EMPTY_LIST,
+                        slots: [],
+                        recv: [],
+                        parents,
+                        digest: key(0),
+                    },
                 )
             let mut d = draft()
             p := d.param(c.types.cell_ptr)

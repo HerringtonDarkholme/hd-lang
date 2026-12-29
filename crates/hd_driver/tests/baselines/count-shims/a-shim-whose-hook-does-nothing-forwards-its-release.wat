@@ -143,7 +143,7 @@
     global.set $stack
   )
 )
-== @build: std wasmtime release
+== @build: std native release
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "free_room" (func $free_room (param i32 i32)))
