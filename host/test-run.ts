@@ -134,6 +134,9 @@ export async function supervise(
       // The best counterexample of the property being shrunk, which a stop
       // reports instead of the timeout (std-testing.prop.shrink-timeout).
       let best: Dynamic = null;
+      // The formatted input of the property case currently running its body,
+      // sent by `show` before the body starts (std-testing.prop.failure-input).
+      let input: string | null = null;
       const clear = () => {
         if (timer !== null) {
           clearTimeout(timer);
@@ -176,6 +179,7 @@ export async function supervise(
           stdout: "",
           stderr: report,
           ...panicOfReport(report.slice("panic: ".length)),
+          ...(input !== null ? { input } : {}),
           us: Math.round((shown + GRACE_MS) * 1000),
         };
         if (at.row !== null && at.rows !== null) {
@@ -202,12 +206,14 @@ export async function supervise(
           limitAt = null;
           timeout = null;
           best = null;
+          input = null;
           clear();
           writeOut(message.text);
         } else if (message.type === "case") {
           limitAt = null;
           timeout = null;
           best = null;
+          input = null;
           arm();
           at = { ci: message.ci, row: null, rows: null };
         } else if (message.type === "rows") {
@@ -218,6 +224,7 @@ export async function supervise(
         } else if (message.type === "row") {
           limitAt = null;
           timeout = null;
+          input = null;
           arm();
           at.row = message.row;
         } else if (message.type === "limit") {
@@ -229,9 +236,12 @@ export async function supervise(
         } else if (message.type === "done") {
           timeout = null;
           fact = null;
+          input = null;
           arm();
         } else if (message.type === "fact") {
           fact = message.label;
+        } else if (message.type === "input") {
+          input = message.text;
         } else if (message.type === "best") {
           best = message;
         }

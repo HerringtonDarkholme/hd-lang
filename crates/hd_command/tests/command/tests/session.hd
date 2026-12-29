@@ -366,3 +366,17 @@ it("leaves no timer of an input that ended"):
     _ := hd.enter!("join!(sleep(ms(2500)), boom())")
     _ := hd.enter!("slept!()")
     assert_equal(hd.finish!(), "true : bool\n")
+
+# `cli.repl.cancel`, `cli.repl.stop`: Ctrl-C pressed right after Enter while
+# a waiting input is still compiling is not lost; one key cancels it.
+it("cancels a waiting input when Ctrl-C arrives while it compiles"):
+    unix()
+    wasmtime()
+    let mut hd = terminal!(&outside!("compile-cancel"))
+    _ := hd.enter!("use std.time.{s, sleep}")
+    _ := hd.enter!("_ := sleep!(s(60))")
+    hd.press!("\u{3}")
+    ended := hd.until!("restored\n")
+    assert(ended.contains("cancelled\nnote: repl#2 was"), ended)
+    _ := hd.enter!("1 + 2")
+    assert_equal(hd.finish!(), "3 : usize\n")

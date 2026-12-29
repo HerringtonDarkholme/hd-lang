@@ -517,6 +517,27 @@ impl WasmtimeInstance {
         self.finish(end)
     }
 
+    /// Ends a session input that was already interrupted before it began
+    /// executing (e.g. Ctrl-C arrived while the input compiled, #3413).
+    /// A suspending input (`hd.cancel` present) is reported as `cancelled`
+    /// (`cli.repl.cancel`); a non-suspending one as `stopped`
+    /// (`cli.repl.stop`). Neither runs any guest code.
+    pub(crate) fn interrupt_before_start(&mut self) -> RunEnd {
+        if let Some(flag) = &self.store.data().interrupt {
+            flag.store(false, std::sync::atomic::Ordering::Relaxed);
+        }
+        let (halt, message) = if self.cancel.is_some() {
+            (End::Cancelled, messages::CANCELLED)
+        } else {
+            (End::Stopped, messages::STOPPED)
+        };
+        self.halt = Some(halt);
+        self.last_trapped = true;
+        self.store.data_mut().err(message);
+        self.store.data_mut().drain_output();
+        self.finish(RunEnd::Stopped)
+    }
+
     /// Ends the run after `error` from the host wait, where the root
     /// suspension is pending and no Wasm runs. A session's stop request
     /// then cancels the root (`cli.repl.cancel`), so its `defer` suites

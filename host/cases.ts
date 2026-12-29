@@ -530,6 +530,12 @@ class Case {
         readDraws(run, heap);
         if (run.shown === null) {
           run.shown = text;
+          // Forward the formatted input before the body runs so a supervisor
+          // terminating this worker on a time limit can still report it
+          // (std-testing.prop.failure-input).
+          if (text !== "") {
+            notify({ type: "input", text });
+          }
         }
       },
       read: (heap: ArrayBufferLike | null) => readDraws(run, heap),
