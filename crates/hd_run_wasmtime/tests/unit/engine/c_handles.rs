@@ -498,8 +498,8 @@ fn a_conflict_no_check_saw_refuses_the_run_before_any_create() {
     assert_eq!(file.created(), 0);
 }
 
-/// A slot whose trampoline cannot be compiled, as on a host Cranelift
-/// cannot target, refuses the run in preflight: before the guest starts
+/// A slot whose trampoline cannot be compiled, as on a processor
+/// that has none, refuses the run in preflight: before the guest starts
 /// and before any `create` runs (`cli.host.c.create`). The failure is the
 /// test build's, forced for one signature that no other test binds.
 #[test]

@@ -121,7 +121,7 @@ mod tests {
     /// Calls `f` through the trampoline of `sig` with `args`.
     #[allow(unsafe_code)]
     fn call(sig: &Sig, f: *const c_void, args: &[u64]) -> u64 {
-        let t = Trampoline::of(sig).expect("a Cranelift host");
+        let t = Trampoline::of(sig).expect("a host with trampolines");
         // SAFETY: each caller passes a function of `sig` and its values.
         unsafe { t.call(f, args) }
     }
@@ -350,9 +350,9 @@ mod tests {
             params: vec![CType::U16, CType::F32, CType::U16, CType::F32, CType::U16],
             result: Some(CType::U16),
         };
-        let first = Trampoline::of(&sig).expect("a Cranelift host");
+        let first = Trampoline::of(&sig).expect("a host with trampolines");
         for _ in 0..100 {
-            let again = Trampoline::of(&sig).expect("a Cranelift host");
+            let again = Trampoline::of(&sig).expect("a host with trampolines");
             assert!(Arc::ptr_eq(&first, &again));
         }
         assert_eq!(compiles(&sig), 1);

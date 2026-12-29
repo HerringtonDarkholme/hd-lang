@@ -1,11 +1,13 @@
-//! hd's own engine for WebAssembly on x86-64 Linux: QBE makes machine code of
+//! hd's own engine for WebAssembly on the systems in `targets`: QBE makes machine code of
 //! a module (`compile`), and this runs it, with the names and the shapes of
 //! Wasmtime's embedding API, so one host serves both engines
 //! (`crates/hd_run_wasmtime`). For any other target the crate is empty.
 //!
 //! - `layout.rs` says where code finds what is not in the guest's memory.
-//! - `switch.rs` is the way in and out of code, `signal.rs` its traps, and
-//!   `call.rs` the calls both ways.
+//! - `arch` has what differs by processor, and `os` what differs by system:
+//!   mappings, waits and traps.
+//! - `switch.rs` is the way in and out of code, and `call.rs` the calls both
+//!   ways.
 //! - `code.rs` is a compiled module and its image on disk, `memory.rs` a
 //!   memory, `store.rs`, `instance.rs` and `linker.rs` what runs.
 
