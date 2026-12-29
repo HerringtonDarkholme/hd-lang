@@ -18,11 +18,11 @@ use hd_run::{Consent, Grants, HostSetup, Limit};
 
 use super::super::{CASE, Tell, module, property_engine};
 use super::engine;
-use crate::asked::put_text;
 use crate::asked::run::{consent, grants, libraries, limits};
+use crate::asked::{flag, put_text, put_texts, text_owned as text};
 use crate::engine::ProgramLimits;
 use crate::node::CLibrary;
-use crate::test_cmd::{Package, flag, put_texts, text};
+use crate::test_cmd::Package;
 
 /// The cases of a package and what they are run with.
 pub(in crate::test_run) struct Run {

@@ -184,7 +184,7 @@ pub fn libraries!(
 ) -> Result[Result[Map[string, string], List[Report]], string] $ FsRead + Launcher + Machine:
     let .Some(target) = $.use(Launcher).target() else:
         return .Ok(.Ok({}))
-    owned := match owned!(json(loaded))?:
+    owned := match owned!(loaded)?:
         .Ok(owned) => owned
         .Err(reports) => return .Ok(.Err(reports))
     let mut pins: Map[string, string] = {}
@@ -290,7 +290,7 @@ fn taken!(
             .Err(_) => ()
     let mut w = writer()
     contents.put(&mut w)
-    numbers := programs!(builds, json(&loaded), w.bytes)?
+    numbers := programs!(builds, &loaded, w.bytes)?
     keep!(&[for (place, bytes) in &contents.tables => Kept { place, bytes: bytes.clone() }])?
     let Loaded { files, programs } = loaded
     all := box(files)

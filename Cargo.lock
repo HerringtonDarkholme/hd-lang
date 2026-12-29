@@ -829,10 +829,8 @@ name = "hd_project"
 version = "0.0.16"
 dependencies = [
  "hd_base",
- "hd_stages",
  "hd_testkit",
  "serde",
- "serde_json",
 ]
 
 [[package]]

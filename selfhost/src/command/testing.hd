@@ -17,7 +17,6 @@ use pkg.host_abi.sections.Section
 use pkg.host_abi.table.TABLE
 use pkg.types.wire.{Reader, Writer, reader, writer}
 use std.console.{ConsoleInput, MemoryConsole, ScriptedInput}
-use std.encoding.json.parse
 use std.fs.{Entry, FsError, FsRead, FsWrite, MemoryFs, create_dir_all, read_text, walk, write_text}
 use std.host.{Env, ScriptedEnv, ScriptedSys, Sys}
 use std.path.Path
@@ -367,18 +366,56 @@ fn engine(r: &mut Reader) -> string:
 fn wide(target: string) -> string:
     if target == "wasm64": " target=wasm64" else: ""
 
-## The directory and the name of each program in the text of a `programs` job.
-fn programs(loaded: string) -> List[(string, string)]:
-    loaded := parse(loaded).unwrap()
+## The directory, name, and whether any program targets `wasm64` from binary
+## `put_loaded` bytes (`pkg.command.compile.put_loaded`).
+fn read_programs(r: &mut Reader) -> (List[(string, string)], bool):
+    files := [for _ in 0..r.count() => read_files_meta(r)]
+    if r.u8() == 1:
+        for _ in 0..r.count():
+            for _ in 0..r.count():
+                _ := r.hash()
     let mut found: List[(string, string)] = []
-    while true:
-        let .Some(files) = loaded.pointer("/programs/${found.len()}/Ok/files") else:
-            break
-        at := "/files/${files.as_u64().unwrap()}"
-        text := fn(key: string):
-            loaded.pointer("$at/$key").and_then(fn(t): t.as_text()).unwrap()
-        found.push((text("directory"), text("name")))
-    found
+    let mut is_wasm64 = false
+    for _ in 0..r.count():
+        if r.u8() == 0:
+            at := usize(r.u32())
+            found.push(files[at])
+            skip_strings(r)
+            skip_requires(r)
+            skip_requires(r)
+            for _ in 0..r.count():
+                _ := (r.u32(), r.str(), r.u8())
+                skip_requires(r)
+            for _ in 0..r.count():
+                _ := (r.str(), text(r))
+                if r.u8() == 1:
+                    _ := r.u32()
+                    if r.u8() == 1:
+                        for _ in 0..r.count():
+                            _ := (r.str(), text(r), text(r), text(r), r.u32())
+                _ := r.str()
+            skip_strings(r)
+            skip_strings(r)
+            if text(r) == .Some("wasm64"):
+                is_wasm64 = true
+        else:
+            _ := r.str()
+    (found, is_wasm64)
+
+fn read_files_meta(r: &mut Reader) -> (string, string):
+    dir := r.str()
+    name := r.str()
+    _ := r.str()
+    skip_strings(r)
+    (dir, name)
+
+fn skip_strings(r: &mut Reader) -> void:
+    for _ in 0..r.count():
+        _ := r.str()
+
+fn skip_requires(r: &mut Reader) -> void:
+    for _ in 0..r.count():
+        _ := (r.str(), r.u32())
 
 # The answer to `found` when the cache has `held`, by their keys.
 fn found(r: &mut Reader, held: &Map[Hash128, List[u8]]) -> List[u8]:
@@ -424,7 +461,8 @@ pub fn taken(kind: string, r: &mut Reader) -> List[u8]?:
     match kind:
         "programs" =>
             _ := r.u64()
-            .Some(numbered(programs(r.str()).len()))
+            let (found, _) = read_programs(r)
+            .Some(numbered(found.len()))
         "compiler" => .Some(named())
         "found" => .Some(found(r, &{}))
         "keep" => .Some([])
@@ -488,11 +526,9 @@ impl Compiler:
         said := match kind:
             "programs" =>
                 builds := " jobs=${r.u64()}"
-                loaded := r.str()
-                found := programs(loaded)
+                let (found, target) = read_programs(&mut r)
                 w.bytes = numbered(found.len())
                 self.names = found.map(fn(p): p._1)
-                target := loaded.contains("\"target\":\"wasm64\"")
                 "$builds${wide(if target: "wasm64" else: "")} ${found.map(fn(p): p._0).join(" ")}"
             "single" =>
                 builds := " jobs=${r.u64()}${wide(r.str())}"

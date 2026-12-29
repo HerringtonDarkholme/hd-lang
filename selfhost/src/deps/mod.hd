@@ -12,7 +12,6 @@ pub use self.{
     remote,
     runnable,
     select,
-    serve,
     sources,
     sum,
     testing,
