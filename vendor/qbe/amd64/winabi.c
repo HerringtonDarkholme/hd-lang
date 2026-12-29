@@ -33,10 +33,11 @@ struct ExtraAlloc {
 // Number of stack bytes required be reserved for the callee.
 #define SHADOW_SPACE_SIZE 32
 
-int amd64_winabi_rsave[] = {RCX,  RDX,   R8,    R9,    R10,   R11,   RAX,  XMM0,
-                            XMM1, XMM2,  XMM3,  XMM4,  XMM5,  XMM6,  XMM7, XMM8,
-                            XMM9, XMM10, XMM11, XMM12, XMM13, XMM14, -1};
-int amd64_winabi_rclob[] = {RBX, R12, R13, R14, RSI, RDI, -1};
+int amd64_winabi_rsave[] = {
+    RCX,   RDX,   R8,    R9,    R10,   R11,   RAX,   RSI,   RDI,
+    XMM0,  XMM1,  XMM2,  XMM3,  XMM4,  XMM5,  XMM6,  XMM7,  XMM8,
+    XMM9,  XMM10, XMM11, XMM12, XMM13, XMM14, -1};
+int amd64_winabi_rclob[] = {RBX, R12, R13, R14, RBP, -1};
 
 MAKESURE(winabi_arrays_ok,
          sizeof amd64_winabi_rsave == (NGPS_WIN + NFPS + 1) * sizeof(int) &&
@@ -46,29 +47,13 @@ MAKESURE(winabi_arrays_ok,
 //
 // bit 0: rax returned
 // bit 1: xmm0 returned
-// bits 23: 0
-// bits 4567: rcx, rdx, r8, r9 passed
-// bits 89ab: xmm0,1,2,3 passed
-// bit c: env call (rax passed)
-// bits d..1f: 0
-
-bits amd64_winabi_retregs(Ref r, int p[2]) {
-  assert(rtype(r) == RCall);
-
-  bits b = 0;
-  int num_int_returns = r.val & 1;
-  int num_float_returns = r.val & 2;
-  if (num_int_returns == 1) {
-    b |= BIT(RAX);
-  } else {
-    b |= BIT(XMM0);
-  }
-  if (p) {
-    p[0] = num_int_returns;
-    p[1] = num_float_returns;
-  }
-  return b;
-}
+// bits 2..3: 0
+// bits 4..7: rcx, rdx, r8, r9 passed
+// bits 8..11: xmm0,1,2,3 passed
+// bit 12: env call (rax passed)
+// bits 13..17: extra integer returns (Oresult / Oretval)
+// bits 18..22: extra float/vector returns (Oresult / Oretval)
+// bits 23..28: 0
 
 static uint popcnt(bits b) {
   b = (b & 0x5555555555555555) + ((b >> 1) & 0x5555555555555555);
@@ -100,11 +85,7 @@ bits amd64_winabi_argregs(Ref r, int p[2]) {
   b |= (float_passed & 8) ? BIT(XMM3) : 0;
   b |= env_param ? BIT(RAX) : 0;
   if (p) {
-    // TODO: The only place this is used is live.c. I'm not sure what should be
-    // returned here wrt to using the same counter for int/float regs on win.
-    // For now, try the number of registers in use even though they're not
-    // contiguous.
-    p[0] = popcnt(int_passed);
+    p[0] = popcnt(int_passed) + env_param;
     p[1] = popcnt(float_passed);
   }
   return b;
@@ -193,8 +174,8 @@ static void classify_arguments(RegisterUsage* reg_usage,
         assign_register_or_stack(reg_usage, arg, KBASE(instr->cls),
                                  /*by_copy=*/false);
         arg->cls = instr->cls;
-        arg->align = 3;
-        arg->size = 8;
+        arg->align = (instr->cls == Kv) ? 4 : 3;
+        arg->size = (instr->cls == Kv) ? 16 : 8;
         break;
       case Oargc:
       case Oparc: {
@@ -207,7 +188,7 @@ static void classify_arguments(RegisterUsage* reg_usage,
           arg->cls = Kw;
         }
         arg->align = 3;
-        arg->size = type->size;
+        arg->size = by_copy ? type->size : 8;
         break;
       }
       case Oarge:
@@ -243,8 +224,20 @@ static void classify_arguments(RegisterUsage* reg_usage,
 }
 
 static bool is_integer_type(int ty) {
-  assert(ty >= 0 && ty < 4 && "expecting Kw Kl Ks Kd");
+  assert(ty >= 0 && ty < NCls);
   return KBASE(ty) == 0;
+}
+
+static int store_op_for_cls(int cls) {
+  static const int ops[NCls] = {
+      [Kw] = Ostorew,
+      [Kl] = Ostorel,
+      [Ks] = Ostores,
+      [Kd] = Ostored,
+      [Kv] = Ostorev,
+  };
+  assert(cls >= 0 && cls < NCls);
+  return ops[cls];
 }
 
 static Ref register_for_arg(int cls, int counter) {
@@ -259,6 +252,7 @@ static Ref register_for_arg(int cls, int counter) {
 static Ins* lower_call(Fn* func,
                        Blk* block,
                        Ins* call_instr,
+                       Ins* results_end,
                        ExtraAlloc** pextra_alloc) {
   // Call arguments are instructions. Walk through them to find the end of the
   // call+args that we need to process (and return the instruction past the body
@@ -274,13 +268,13 @@ static Ins* lower_call(Fn* func,
   // Don't need an ArgClass for the call itself, so one less than the total
   // number of instructions we're dealing with.
   uint num_args = call_instr - earliest_arg_instr;
-  ArgClass* arg_classes = alloc(num_args * sizeof(ArgClass));
+  ArgClass* arg_classes = num_args ? alloc(num_args * sizeof(ArgClass)) : NULL;
 
   RegisterUsage reg_usage = {0};
   ArgClass ret_arg_class = {0};
 
-  // Ocall's two arguments are the the function to be called in 0, and, if the
-  // the function returns a non-basic type, then arg[1] is a reference to the
+  // Ocall's two arguments are the function to be called in 0, and, if the
+  // function returns a non-basic type, then arg[1] is a reference to the
   // type of the return. req checks if Refs are equal; `R` is 0.
   bool il_has_struct_return = !req(call_instr->arg[1], R);
   bool is_struct_return = false;
@@ -297,32 +291,37 @@ static Ins* lower_call(Fn* func,
   classify_arguments(&reg_usage, earliest_arg_instr, call_instr, arg_classes,
                      &env);
 
-  // We now know which arguments are on the stack and which are in registers, so
-  // we can allocate the correct amount of space to stash the stack-located ones
-  // into.
-  uint stack_usage = 0;
+  // Compute outgoing stack layout forward from SHADOW_SPACE_SIZE so 16-byte
+  // vector slots align cleanly.
+  uint off = SHADOW_SPACE_SIZE;
   for (uint i = 0; i < num_args; ++i) {
     ArgClass* arg = &arg_classes[i];
-    // stack_usage only accounts for pushes that are for values that don't have
-    // enough registers. Large struct copies are alloca'd separately, and then
-    // only have (potentially) 8 bytes to add to stack_usage here.
     if (arg->style == APS_InlineOnStack) {
       if (arg->align > 4) {
         err("win abi cannot pass alignments > 16");
       }
-      stack_usage += arg->size;
+      if (arg->align == 4) {
+        off = ALIGN_UP(off, 16);
+      }
+      off += arg->size;
     } else if (arg->style == APS_CopyAndPointerOnStack) {
-      stack_usage += 8;
+      off += 8;
     }
   }
-  stack_usage = ALIGN_UP(stack_usage, 16);
+  uint stk = ALIGN_UP(off, 16);
+  bool has_stack_args = off > SHADOW_SPACE_SIZE;
 
-  // Note that here we're logically 'after' the call (due to emitting
-  // instructions in reverse order), so we're doing a negative stack
-  // allocation to clean up after the call.
-  Ref stack_size_ref =
-      getcon(-(int64_t)(stack_usage + SHADOW_SPACE_SIZE), func);
-  emit(Osalloc, Kl, R, stack_size_ref, R);
+  if (func->nofp) {
+    if (func->outargs < stk) {
+      func->outargs = stk;
+    }
+  } else {
+    // Note that here we're logically 'after' the call (due to emitting
+    // instructions in reverse order), so we're doing a negative stack
+    // allocation to clean up after the call.
+    Ref stack_size_ref = getcon(-(int64_t)stk, func);
+    emit(Osalloc, Kl, R, stack_size_ref, R);
+  }
 
   ExtraAlloc* return_pad = NULL;
   if (is_struct_return) {
@@ -354,18 +353,21 @@ static Ins* lower_call(Fn* func,
       emit(Ocopy, call_instr->cls, call_instr->to, TMP(RAX), R);
       reg_usage.rax_returned = true;
     } else {
-      // Basic type, floating point.
+      // Basic type, floating point or vector.
       emit(Ocopy, call_instr->cls, call_instr->to, TMP(XMM0), R);
       reg_usage.xmm0_returned = true;
     }
   }
 
+  int ca = register_usage_to_call_arg_value(reg_usage);
+  if (results_end) {
+    amd64_selresults(call_instr + 1, results_end, &ca, func);
+  }
+
   // Emit the actual call instruction. There's no 'to' value by this point
   // because we've lowered it into register manipulation (that's the `R`),
-  // arg[0] of the call is the function, and arg[1] is register usage is
-  // documented as above (copied from SysV).
-  emit(Ocall, call_instr->cls, R, call_instr->arg[0],
-       CALL(register_usage_to_call_arg_value(reg_usage)));
+  // arg[0] of the call is the function, and arg[1] is register usage.
+  emit(Ocall, call_instr->cls, R, call_instr->arg[0], CALL(ca));
 
   if (!req(R, env)) {
     // If there's an env arg to be passed, it gets stashed in RAX.
@@ -395,7 +397,9 @@ static Ins* lower_call(Fn* func,
 
   // This is where we actually do the load of values into registers or into
   // stack slots.
-  Ref arg_stack_slots = newtmp("abi.args", Kl, func);
+  Ref arg_stack_slots = func->nofp
+                            ? TMP(RSP)
+                            : (has_stack_args ? newtmp("abi.args", Kl, func) : R);
   uint slot_offset = SHADOW_SPACE_SIZE;
   ArgClass* arg = arg_classes;
   for (Ins* instr = earliest_arg_instr; instr != call_instr; ++instr, ++arg) {
@@ -414,6 +418,9 @@ static Ins* lower_call(Fn* func,
         break;
       }
       case APS_InlineOnStack: {
+        if (arg->align == 4) {
+          slot_offset = ALIGN_UP(slot_offset, 16);
+        }
         Ref slot = newtmp("abi.off", Kl, func);
         if (instr->op == Oargc) {
           // This is a small struct, so it's not passed by copy, but the
@@ -421,11 +428,11 @@ static Ins* lower_call(Fn* func,
           // slot. (And, remember that these are emitted backwards, so store,
           // then load.)
           Ref smalltmp = newtmp("abi.smalltmp", arg->cls, func);
-          emit(Ostorel, 0, R, smalltmp, slot);
+          emit(store_op_for_cls(arg->cls), 0, R, smalltmp, slot);
           emit(Oload, arg->cls, smalltmp, instr->arg[1], R);
         } else {
           // Stash the value into the stack slot.
-          emit(Ostorel, 0, R, instr->arg[0], slot);
+          emit(store_op_for_cls(instr->cls), 0, R, instr->arg[0], slot);
         }
         emit(Oadd, Kl, slot, arg_stack_slots, getcon(slot_offset, func));
         slot_offset += arg->size;
@@ -466,19 +473,73 @@ static Ins* lower_call(Fn* func,
     }
   }
 
-  if (stack_usage) {
-    // The last (first in call order) thing we do is allocate the the stack
-    // space we're going to fill with temporaries.
-    emit(Osalloc, Kl, arg_stack_slots,
-         getcon(stack_usage + SHADOW_SPACE_SIZE, func), R);
-  } else {
-    // When there's no usage for temporaries, we can add this into the other
-    // alloca, but otherwise emit it separately (not storing into a reference)
-    // so that it doesn't get removed later for being useless.
-    emit(Osalloc, Kl, R, getcon(SHADOW_SPACE_SIZE, func), R);
+  if (!func->nofp) {
+    if (has_stack_args) {
+      // The last (first in call order) thing we do is allocate the stack
+      // space we're going to fill with temporaries.
+      emit(Osalloc, Kl, arg_stack_slots, getcon(stk, func), R);
+    } else {
+      // When there's no usage for temporaries, emit without a destination
+      // so it isn't removed as dead code.
+      emit(Osalloc, Kl, R, getcon(stk, func), R);
+    }
   }
 
   return instr_past_args;
+}
+
+// Lets the call leave the block as a jump, as in sysv.c. The callee's shadow
+// space is the function's own.
+static bool lower_tail_call(Fn* func, Blk* block, Ins* first, Ins* call) {
+  uint num_args = call - first;
+  ArgClass* arg_classes = num_args ? alloc(num_args * sizeof(ArgClass)) : NULL;
+  RegisterUsage reg_usage = {0};
+  Ref env = R;
+  for (Ins* instr = first; instr < call; ++instr) {
+    if (instr->op != Oarg) {
+      return false;
+    }
+  }
+  classify_arguments(&reg_usage, first, call, arg_classes, &env);
+  uint start = SHADOW_SPACE_SIZE / 4 + 4;
+  uint off = start;
+  for (uint i = 0; i < num_args; ++i) {
+    if (arg_classes[i].style == APS_InlineOnStack) {
+      if (arg_classes[i].align == 4) {
+        off = (off + 3) & ~3u;
+      }
+      off += arg_classes[i].size / 4;
+    }
+  }
+  if ((int)(4 * (off - start)) > func->inargs) {
+    return false;
+  }
+  block->jmp.type = Jtail;
+  block->jmp.arg = R;
+  // spill() and rega() expect a copy after a call.
+  emit(Ocopy, Kw, R, TMP(RAX), R);
+  reg_usage.rax_returned = true;
+  emit(Ocall, Kw, R, call->arg[0],
+       CALL(register_usage_to_call_arg_value(reg_usage)));
+  int reg_counter = 0;
+  for (uint i = 0; i < num_args; ++i) {
+    if (arg_classes[i].style == APS_Register) {
+      emit(Ocopy, first[i].cls,
+           register_for_arg(arg_classes[i].cls, reg_counter++), first[i].arg[0],
+           R);
+    }
+  }
+  off = start;
+  for (uint i = 0; i < num_args; ++i) {
+    if (arg_classes[i].style == APS_InlineOnStack) {
+      if (arg_classes[i].align == 4) {
+        off = (off + 3) & ~3u;
+      }
+      emit(store_op_for_cls(first[i].cls), 0, R, first[i].arg[0], SLOT(-off));
+      off += arg_classes[i].size / 4;
+    }
+  }
+  return true;
 }
 
 static void lower_block_return(Fn* func, Blk* block) {
@@ -489,7 +550,7 @@ static void lower_block_return(Fn* func, Blk* block) {
   }
 
   // Save the argument, and set the block to be a void return because once it's
-  // lowered it's handled by the the register/stack manipulation.
+  // lowered it's handled by the register/stack manipulation.
   Ref ret_arg = block->jmp.arg;
   block->jmp.type = Jret0;
 
@@ -516,7 +577,11 @@ static void lower_block_return(Fn* func, Blk* block) {
       reg_usage.xmm0_returned = true;
     }
   }
-  block->jmp.arg = CALL(register_usage_to_call_arg_value(reg_usage));
+
+  int ca = register_usage_to_call_arg_value(reg_usage);
+  amd64_selretvals(block, &ca, func);
+
+  block->jmp.arg = CALL(ca);
 }
 
 static void lower_vastart(Fn* func,
@@ -561,15 +626,39 @@ static void lower_args_for_block(Fn* func,
   // when adding to it.
   curi = &insb[NIns];
 
-  lower_block_return(func, block);
+  // What is before a tail call is lowered as in any other block.
+  uint nins = block->nins;
+  Ins* tail = tailcall(block);
+  if (tail) {
+    Ins* first = tail;
+    while (first > block->ins && isarg((first - 1)->op)) {
+      --first;
+    }
+    if (lower_tail_call(func, block, first, tail)) {
+      nins = first - block->ins;
+    } else {
+      tail = NULL;
+    }
+  }
+  if (!tail) {
+    lower_block_return(func, block);
+  }
 
-  if (block->nins) {
+  if (nins) {
     // Work backwards through the instructions, either copying them unchanged,
     // or modifying as necessary.
-    for (Ins* instr = &block->ins[block->nins - 1]; instr >= block->ins;) {
+    Ins* results_end = NULL;
+    for (Ins* instr = &block->ins[nins - 1]; instr >= block->ins;) {
       switch (instr->op) {
+        case Oresult:
+          if (!results_end) {
+            results_end = instr + 1;
+          }
+          --instr;
+          break;
         case Ocall:
-          instr = lower_call(func, block, instr, pextra_alloc);
+          instr = lower_call(func, block, instr, results_end, pextra_alloc);
+          results_end = NULL;
           break;
         case Ovastart:
           lower_vastart(func, param_reg_usage, instr->arg[0]);
@@ -623,7 +712,8 @@ static RegisterUsage lower_func_parameters(Fn* func) {
   Ins* end_of_params = find_end_of_func_parameters(start_block);
 
   size_t num_params = end_of_params - start_of_params;
-  ArgClass* arg_classes = alloc(num_params * sizeof(ArgClass));
+  ArgClass* arg_classes =
+      num_params ? alloc(num_params * sizeof(ArgClass)) : NULL;
   ArgClass arg_ret = {0};
 
   // global temporary buffer used by emit. Reset to the end, and predecremented
@@ -660,9 +750,9 @@ static RegisterUsage lower_func_parameters(Fn* func) {
         // If it's a struct at the IL level, we need to copy the register into
         // an alloca so we have something to point at (same for InlineOnStack).
         if (instr->op == Oparc) {
-          arg->ref = newtmp("abi", Kl, func);
-          emit(Ostorel, 0, R, arg->ref, instr->to);
-          emit(Ocopy, instr->cls, arg->ref, from, R);
+          arg->ref = newtmp("abi", arg->cls, func);
+          emit(store_op_for_cls(arg->cls), 0, R, arg->ref, instr->to);
+          emit(Ocopy, arg->cls, arg->ref, from, R);
           emit(Oalloc8, Kl, instr->to, getcon(arg->size, func), R);
         } else {
           emit(Ocopy, instr->cls, instr->to, from, R);
@@ -670,15 +760,18 @@ static RegisterUsage lower_func_parameters(Fn* func) {
         break;
       }
       case APS_InlineOnStack:
+        if (arg->align == 4) {
+          slot_offset = (slot_offset + 3) & ~3u;
+        }
         if (instr->op == Oparc) {
-          arg->ref = newtmp("abi", Kl, func);
-          emit(Ostorel, 0, R, arg->ref, instr->to);
-          emit(Ocopy, instr->cls, arg->ref, SLOT(-slot_offset), R);
+          arg->ref = newtmp("abi", arg->cls, func);
+          emit(store_op_for_cls(arg->cls), 0, R, arg->ref, instr->to);
+          emit(Oload, arg->cls, arg->ref, SLOT(-slot_offset), R);
           emit(Oalloc8, Kl, instr->to, getcon(arg->size, func), R);
         } else {
-          emit(Ocopy, Kl, instr->to, SLOT(-slot_offset), R);
+          emit(Oload, instr->cls, instr->to, SLOT(-slot_offset), R);
         }
-        slot_offset += 2;
+        slot_offset += arg->size / 4;
         break;
       case APS_CopyAndPointerOnStack:
         emit(Oload, Kl, instr->to, SLOT(-slot_offset), R);
@@ -698,6 +791,9 @@ static RegisterUsage lower_func_parameters(Fn* func) {
         die("unreachable");
     }
   }
+
+  func->inargs =
+      hasalloc(func) ? -1 : (int)(4 * (slot_offset - SHADOW_SPACE_SIZE / 4 - 4));
 
   // If there was an `env`, it was passed in RAX, so copy it into the env ref.
   if (!req(R, env)) {

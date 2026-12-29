@@ -35,12 +35,6 @@ module = "bin.case_steps"
 name = "front-stage"
 module = "bin.front_stage"
 
-# Reads and lists the packages of the compiler's Rust tests
-# (`crates/hd_project/src/deps`).
-[[executable]]
-name = "packages-stage"
-module = "bin.packages_stage"
-
 # The lexer for texts outside a file's parse, an instance per process.
 [[executable]]
 name = "lex-stage"
@@ -84,12 +78,6 @@ module = "bin.bindings_files"
 [[executable]]
 name = "stages-manifest"
 module = "bin.stages_manifest"
-
-# The words of what a command reports, and the fixes of `hd check --fix`,
-# which `hd` runs.
-[[executable]]
-name = "diag-stage"
-module = "bin.diag_stage"
 
 # The host bindings' stage, which `hd build` and `hd run` ask for a package's
 # JavaScript glue, Rust companion and C header.

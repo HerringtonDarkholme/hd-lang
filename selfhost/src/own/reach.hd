@@ -26,7 +26,7 @@ use pkg.own.origins.{
     origin_bit,
     origins_of,
 }
-use pkg.own.shape.{arg_of, keeps_arg, lending_coercion, lending_read}
+use pkg.own.shape.{arg_count, arg_of, keeps_arg, lending_coercion, lending_read}
 use pkg.own.shared.{LoanRow, Named, Shared, no_names}
 use pkg.tir.body.{
     BARE_LOCAL,
@@ -588,7 +588,13 @@ impl Reach:
         if tag == READ && self.carries_origin(cx, b.ty[i]):
             let .Some(found) = self.place(b, a) else:
                 return false
-            m := if lending_read(b, cx, i): found._0.with(found._1) else: found._1
+            m := if (
+                lending_read(b, cx, i)
+                || (!self.box_bits.is_empty() && cx.trait_value(b.ty[i]))
+            ):
+                found._0.with(found._1)
+            else:
+                found._1
             return self.grow_fact(F_VALUE, i, m)
         if tag == STORE:
             m := self.of(w)
@@ -720,7 +726,26 @@ impl Reach:
     # counted `*T`), only counted references held inside the referent.
     fn local_ref_escape(&self, b: &Body, cx: *dyn OwnCx, i: usize, op: &Use, k: u32) -> Origins:
         v := usize(op.value)
-        if cx.holds_suspension(b.ty[i]) || !cx.plain_reference(b.ty[v]):
+        if cx.holds_suspension(b.ty[i]):
+            return self.of(op.value)
+        # A non-suspending `&self`/`&mut self` trait-value method dispatch
+        # receives only a borrowed local ref to the referent payload, never
+        # a counted `*dyn Trait` wrapper: only counted fields held inside
+        # the payload can escape.
+        if k == 0 && b.tags[i] == CALL && cx.trait_value(b.ty[v]):
+            match b.callee(i):
+                .Some(.TraitMethod(_, method, _, _, _, _)) if (
+                    !cx.suspending(method)
+                    && cx.local_ref_param(method, 0, arg_count(b, i))
+                ) =>
+                    if b.tags[v] == READ:
+                        return match self.place(b, b.a[v]):
+                            .Some(found) => found._1
+                            .None => NOWHERE
+                    o := self.of(op.value)
+                    return self.holdings(&o)
+                _ => pass
+        if !cx.plain_reference(b.ty[v]):
             return self.of(op.value)
         if b.tags[i] == CALL:
             match b.callee(i):

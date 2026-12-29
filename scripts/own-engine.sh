@@ -12,9 +12,11 @@
 # again.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# Cargo knows no path as Git Bash writes it.
+here="$(pwd -W 2>/dev/null || pwd)"
 mkdir -p target/own-engine
 cp Cargo.lock target/own-engine/Cargo.lock
 exec cargo \
-  --config "patch.crates-io.wasmtime.path='$PWD/crates/hd_engine/wasmtime'" \
-  --config "resolver.lockfile-path='$PWD/target/own-engine/Cargo.lock'" \
+  --config "patch.crates-io.wasmtime.path='$here/crates/hd_engine/wasmtime'" \
+  --config "resolver.lockfile-path='$here/target/own-engine/Cargo.lock'" \
   "$@"

@@ -62,8 +62,9 @@ fn completed_execution_epochs_do_not_accumulate_in_a_long_session() {
             assert!(held.instances <= budget, "input {input}: {held:?}");
             assert_eq!(held.instances, held.modules, "input {input}: {held:?}");
             peak_instances = peak_instances.max(held.instances);
-            if input == 100 {
-                first_budget = Some(budget);
+            // The first with what a compaction keeps of the memories.
+            if held.compactions > 0 {
+                first_budget.get_or_insert(budget);
             }
             if input == 1000 {
                 assert!(held.compactions > 0, "no Store was reclaimed: {held:?}");

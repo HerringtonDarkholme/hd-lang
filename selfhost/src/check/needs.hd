@@ -1947,7 +1947,32 @@ pub fn instances(ck: &mut Ck, t: u32, trait_: u32) -> List[u32]:
         match ck.names.pool.trait_value(of):
             .Some((def, args)) if def == trait_ => out.push(args)
             _ => pass
+    if out.len() > 1:
+        # No call gives an argument of the value's own type, which is unknown.
+        selves := own_selves(ck, t)
+        pool := &ck.names.pool
+        out.retain(fn(args): !names_any(pool, pool.list_items(*args), &selves))
     out
+
+# The traits whose `Self` is the unknown type of the trait value `t`, as in the
+# supertrait `Conv[Self]` of one.
+fn own_selves(ck: &mut Ck, t: u32) -> List[u32]:
+    let mut reached = [t]
+    reached.extend((*ck.m.keys.supers_of(&mut *ck.m.u, t)).clone())
+    let mut out: List[u32] = []
+    for of in reached:
+        match ck.names.pool.trait_value(of):
+            # In a trait's own body its `Self` is a type that `t` may name.
+            .Some((def, _)) if names_self(&ck.names.pool, [t], def) != .Some(true) => out.push(def)
+            _ => pass
+    out
+
+# Whether one of `tys` names the `Self` of one of `traits`. Cost: a visit of
+# each part a trait, for the few types that hold a parameter.
+fn names_any(pool: &Pool, tys: List[u32], traits: &List[u32]) -> bool:
+    if !tys.any(fn(at): pool.has_param(*at)):
+        return false
+    traits.any(fn(def): names_self(pool, tys.clone(), *def) == .Some(true))
 
 ## The method `sym` of the trait value `t`, its trait's or a supertrait's
 ## (`trait.dyn.value-methods`), called through a reference of type `outer`:
@@ -1994,6 +2019,23 @@ pub fn dyn_method(
             report(ck, "dyn-member-unavailable", n, "`${ck.names.text(sym)}` $says")
             return .Err(REPORTED)
         _ => pass
+    # A supertrait at `Self`, such as `Conv[Self]`: what its method takes or
+    # gives of that type is unknown as well.
+    open := found.iter()
+        .any(fn(m):
+            ck.names.pool.list_items(m._1).any(fn(a): ck.names.pool.has_param(*a))
+        )
+    selves := if open: own_selves(ck, t) else: []
+    let mut usable: List[u32] = []
+    for (_, of, _) in &found:
+        known := ck.names.pool.list_items(of)
+        whole := [for p in &parts => ck.names.pool.subst_trait_params(*p, def, .None, &known)]
+        if !names_any(&ck.names.pool, whole, &selves):
+            usable.push(of)
+    let .Some(args) = usable.first() else:
+        says := "names `Self` outside its receiver, which is unavailable on a trait value"
+        report(ck, "dyn-member-unavailable", n, "`${ck.names.text(sym)}` $says")
+        return .Err(REPORTED)
     pool := &ck.names.pool
     let (.Ref(_, excl, counted), .Ref(_, writable, held)) = (
         pool.get(sig.params[0]._1),
@@ -2019,8 +2061,14 @@ pub fn dyn_method(
         return .Err(REPORTED)
     # The call chooses one of several instances of a supertrait
     # (`trait.resolve.instantiation`).
-    several := found.iter().any(fn(m): m._1 != args)
-    given := pool.list_items(args)
+    several := usable.any(fn(of): *of != args)
+    # Nothing that the call takes or gives is of the value's own type.
+    given := [for a in ck.names.pool.list_items(args) => ck.names.pool.subst(a, fn(
+        owner: u32,
+        index: u16,
+    ) -> u32?:
+        if index == 0 && selves.contains(&owner): .Some(t) else: .None
+    )]
     .Ok(
         Member {
             def: method,
@@ -2547,6 +2595,29 @@ fn any[T](s: &dyn Src[T]) -> T: s.get()
             "${keys()}trait Tr:\n    fn tr(&self) -> i32\n\nimpl Tr for fn() -> void \$ A:\n    fn tr(&self) -> i32: 1\n\nfn need[T < Tr](t: T) -> i32: t.tr()\n\nfn h(n: i32) -> void:\n    _ := need(g)\n    if n > 0:\n        g()\n\nfn g() -> void:\n    ${body}h(0)\n"
         assert_equal(told([], source("_ := \$.use(A).a()\n    ")), "")
         assert_equal(told([], source("")), "27 unsatisfied-trait-bound")
+
+    it("keeps from a trait value what a supertrait at `Self` takes or gives of that type"):
+        # trait.dyn.member.self, trait.dyn.supertrait-methods
+        head := "trait Of[T = Self]:\n    fn like(&self, other: &T) -> bool\n    fn whole(&self) -> T?\n    fn size(&self) -> i32\n\ntrait Mid < Of:\n    fn mid(&self) -> i32\n\ntrait Sub < Mid:\n    fn name(&self) -> i32\n\n"
+        for (line, says) in [
+            ("_ := d.size()", "taken"),
+            ("_ := d.mid()", "taken"),
+            ("_ := d.like(d)", "dyn-member-unavailable"),
+            ("_ := d.whole()", "dyn-member-unavailable"),
+        ]:
+            assert_equal(
+                verdict("${head}fn f(d: &dyn Sub) -> void:\n    $line\n"),
+                says,
+                reason=line,
+            )
+        # Among several, the one whose type is known.
+        two := "trait Of[T]:\n    fn like(&self, other: &T) -> bool\n\ntrait Sub < Of[Self] & Of[i32]:\n    fn name(&self) -> i32\n\n"
+        for (line, says) in [("_ := d.like(&n)", "taken"), ("_ := d.like(d)", "type-mismatch")]:
+            assert_equal(
+                verdict("${two}fn f(d: &dyn Sub, n: i32) -> void:\n    $line\n"),
+                says,
+                reason=line,
+            )
 
     it("keeps from a trait value what a supertrait list binds to `Self`"):
         # trait.dyn.binding.self-fixed

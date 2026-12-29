@@ -156,7 +156,7 @@ enum {
 };
 
 static THREAD ushort lexh[1 << (32-M)];
-static THREAD char *inp; /* the next character, a 0 ends the input */
+static THREAD char *inptr; /* the next character, a 0 ends the input */
 static THREAD char *inpath;
 static THREAD int thead;
 static THREAD struct {
@@ -225,18 +225,18 @@ getint()
 	int c, m;
 
 	n = 0;
-	c = *inp++;
+	c = *inptr++;
 	m = (c == '-');
 	if (m) {
-		c = *inp++;
+		c = *inptr++;
 		if (!isdigit(c))
 			err("integer expected");
 	}
 	do {
 		n = 10*n + (c - '0');
-		c = *inp++;
+		c = *inptr++;
 	} while (isdigit(c));
-	inp--;
+	inptr--;
 	if (m)
 		n = 1 + ~n;
 	return *(int64_t *)&n;
@@ -250,13 +250,13 @@ lex()
 	char *end;
 
 	do
-		c = (uchar)*inp++;
+		c = (uchar)*inptr++;
 	while (isblank(c));
 	t = Txxx;
 	tokval.chr = c;
 	switch (c) {
 	case 0:
-		inp--;
+		inptr--;
 		return Teof;
 	case ',':
 		return Tcomma;
@@ -273,62 +273,62 @@ lex()
 	case '+':
 		return Tplus;
 	case 's':
-		if (*inp != '_')
+		if (*inptr != '_')
 			break;
-		tokval.flts = strtof(inp+1, &end);
-		if (end == inp+1)
+		tokval.flts = strtof(inptr+1, &end);
+		if (end == inptr+1)
 			break;
-		inp = end;
+		inptr = end;
 		return Tflts;
 	case 'd':
-		if (*inp != '_')
+		if (*inptr != '_')
 			break;
-		tokval.fltd = strtod(inp+1, &end);
-		if (end == inp+1)
+		tokval.fltd = strtod(inptr+1, &end);
+		if (end == inptr+1)
 			break;
-		inp = end;
+		inptr = end;
 		return Tfltd;
 	case 'v':
-		if (*inp != '_')
+		if (*inptr != '_')
 			break;
-		tokval.num = strtoll(inp+1, &end, 10);
-		if (end == inp+1 || *end != '_')
+		tokval.num = strtoll(inptr+1, &end, 10);
+		if (end == inptr+1 || *end != '_')
 			break;
-		inp = end+1;
-		tokval.hi = strtoll(inp, &end, 10);
-		if (end == inp)
+		inptr = end+1;
+		tokval.hi = strtoll(inptr, &end, 10);
+		if (end == inptr)
 			break;
-		inp = end;
+		inptr = end;
 		return Tvec;
 	case '%':
 		t = Ttmp;
-		c = (uchar)*inp++;
+		c = (uchar)*inptr++;
 		goto Alpha;
 	case '@':
 		t = Tlbl;
-		c = (uchar)*inp++;
+		c = (uchar)*inptr++;
 		goto Alpha;
 	case '$':
 		t = Tglo;
-		if ((c = (uchar)*inp++) == '"')
+		if ((c = (uchar)*inptr++) == '"')
 			goto Quoted;
 		goto Alpha;
 	case ':':
 		t = Ttyp;
-		c = (uchar)*inp++;
+		c = (uchar)*inptr++;
 		goto Alpha;
 	case '#':
-		while (*inp && *inp != '\n')
-			inp++;
-		if (*inp)
-			inp++;
+		while (*inptr && *inptr != '\n')
+			inptr++;
+		if (*inptr)
+			inptr++;
 		/* fall through */
 	case '\n':
 		lnum++;
 		return Tnl;
 	}
 	if (isdigit(c) || c == '-') {
-		inp--;
+		inptr--;
 		tokval.num = getint();
 		return Tint;
 	}
@@ -338,7 +338,7 @@ lex()
 		tokval.str[0] = c;
 		esc = 0;
 		for (i=1;; i++) {
-			c = *inp++;
+			c = *inptr++;
 			if (c == 0)
 				err("unterminated string");
 			vgrow(&tokval.str, i+2);
@@ -357,10 +357,10 @@ Alpha:
 	do {
 		vgrow(&tokval.str, i+2);
 		tokval.str[i++] = c;
-		c = (uchar)*inp++;
+		c = (uchar)*inptr++;
 	} while (isalpha(c) || c == '$' || c == '.' || c == '_' || isdigit(c));
 	tokval.str[i] = 0;
-	inp--;
+	inptr--;
 	if (t != Txxx) {
 		return t;
 	}
@@ -810,7 +810,7 @@ parseline(PState ps)
 				err("column number too big");
 		} else
 			arg[1] = INT(0);
-		goto Ins;
+		goto Emit;
 	}
 	if (op == Oretval) {
 		if (r.val || rtype(r) != rtype(R))
@@ -820,7 +820,7 @@ parseline(PState ps)
 			err("size class must be w, l, s, d, or v");
 		arg[0] = parseref();
 		expect(Tnl);
-		goto Ins;
+		goto Emit;
 	}
 	if (op == Tcall) {
 		curf->leaf = 0;
@@ -843,7 +843,7 @@ parseline(PState ps)
 		}
 		if (k >= Ksb)
 			k = Kw;
-		goto Ins;
+		goto Emit;
 	}
 	if (op == Tloadw)
 		op = Oloadsw;
@@ -923,7 +923,7 @@ parseline(PState ps)
 			arg[1] = arg[2];
 		}
 		imm = parseimm(op, arg, i);
-	Ins:
+	Emit:
 		if (curi - insb >= NIns)
 			err("too many instructions");
 		curi->op = op;
@@ -1383,7 +1383,7 @@ parse(char *il, char *path, void dbgfile(char *), void data(Dat *), void func(Fn
 	uint n;
 
 	lexinit();
-	inp = il;
+	inptr = il;
 	inpath = path;
 	lnum = 1;
 	thead = Txxx;

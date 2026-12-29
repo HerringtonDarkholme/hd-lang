@@ -418,8 +418,8 @@
             i32.wrap_i64
             i32.const 3
             i32.shr_u
-            i32.const 4
-            i32.mul
+            i32.const 2
+            i32.shl
             i32.add
             i32.load $heap
             local.set $index'2
@@ -486,13 +486,20 @@
           end
         end
         local.get $low
+        local.get $low
+        i64.const 1
+        i64.shl
+        i64.const -1
+        i64.xor
+        i64.and
         i64.const -9187201950435737472
         i64.and
-        local.tee $low
         i64.const 0
         i64.ne
         if
           local.get $low
+          i64.const -9187201950435737472
+          i64.and
           i64.ctz
           i32.wrap_i64
           i32.const 3
@@ -546,8 +553,8 @@
           i32.store8 $heap
           local.get $text.0
           local.get $gmask
-          i32.const 4
-          i32.mul
+          i32.const 2
+          i32.shl
           i32.add
           local.get $index'1
           i32.store $heap offset=8
@@ -1118,8 +1125,8 @@
             i32.wrap_i64
             i32.const 3
             i32.shr_u
-            i32.const 4
-            i32.mul
+            i32.const 2
+            i32.shl
             i32.add
             i32.load $heap
             i32.const 16
@@ -1182,13 +1189,20 @@
           end
         end
         local.get $low
+        local.get $low
+        i64.const 1
+        i64.shl
+        i64.const -1
+        i64.xor
+        i64.and
         i64.const -9187201950435737472
         i64.and
-        local.tee $low
         i64.const 0
         i64.ne
         if
           local.get $low
+          i64.const -9187201950435737472
+          i64.and
           i64.ctz
           i32.wrap_i64
           i32.const 3
@@ -1237,8 +1251,8 @@
           i32.store8 $heap
           local.get $text.0
           local.get $gmask
-          i32.const 4
-          i32.mul
+          i32.const 2
+          i32.shl
           i32.add
           local.get $base
           i32.store $heap offset=8

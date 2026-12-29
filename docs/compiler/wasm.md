@@ -3049,7 +3049,10 @@ frame, so a panic's backtrace stays whole.
   frame's restores are final.
 - **Engines**: V8 runs tail calls by default; Wasmtime enables
   `wasm_tail_call`, which changes no machine code since Cranelift uses
-  its `tail` convention for every Wasm function anyway .
+  its `tail` convention for every Wasm function anyway. On hd's own engine
+  QBE makes the jump (`Jtail` in `vendor/qbe`, LLVM's sibling calls); a call
+  with more arguments on the stack than its caller has stays a call, as
+  making room would move the caller's return address.
 
 ### 23.43 Owned-Address Masks
 

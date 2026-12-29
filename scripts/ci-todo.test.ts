@@ -10,7 +10,17 @@ type Job = { name: string; conclusion: string | null };
 
 const script = fileURLToPath(new URL("./ci-todo.sh", import.meta.url));
 const everything = "run=true\npackages=true\nconformance=true\ndriver-tests=true\n";
-const all = ["build", "checks", "website", "tests", "conformance", "package", "windows", "macos"];
+const all = [
+  "build",
+  "checks",
+  "website",
+  "tests",
+  "conformance",
+  "package",
+  "windows",
+  "macos",
+  "engine",
+];
 
 function todo(event: string, scope: string, jobs: Job[]): string[] {
   const dir = mkdtempSync(join(tmpdir(), "hd-ci-todo-"));
@@ -50,6 +60,8 @@ function run(changed: Record<string, string | null> = {}): Job[] {
     "Host tests on windows-latest (runtime)",
     "Build host crates on macos-latest",
     "Host tests on macos-latest (both)",
+    "Engine tests on ubuntu-24.04-arm",
+    "Engine tests on windows-latest",
   ].map((name) => ({ name, conclusion: name in changed ? changed[name]! : "success" }));
 }
 
@@ -59,7 +71,7 @@ test("a tree that no run has seen runs its whole scope", posix, () => {
   assert.deepEqual(todo("push", everything, []), all);
   const small = "run=false\npackages=false\nconformance=false\ndriver-tests=false\n";
   assert.deepEqual(todo("push", small, []), ["build", "checks", "website", "tests"]);
-  assert.deepEqual(todo("schedule", everything, []), ["package", "windows", "macos"]);
+  assert.deepEqual(todo("schedule", everything, []), ["package", "windows", "macos", "engine"]);
 });
 
 test("a run repeats only what was not green", posix, () => {

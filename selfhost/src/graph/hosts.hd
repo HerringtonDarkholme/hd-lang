@@ -94,12 +94,13 @@ impl Named:
                 continue
             if !self.store.open(&mut world, unit.path):
                 continue
-            for ((module, name), (def, _)) in &self.store.units[&unit.path].exports:
-                if !listed.contains(&def):
+            exports := self.store.units[&unit.path].all_exports()
+            for e in &exports:
+                if !listed.contains(&e.def):
                     continue
-                under := module.strip_prefix(root).unwrap_or("")
+                under := e.module.strip_prefix(root).unwrap_or("")
                 for prefix in called:
-                    out.get_or_insert(def, Set::new()).insert("$prefix$under.$name")
+                    out.get_or_insert(e.def, Set::new()).insert("$prefix$under.${e.name}")
         out
 
 # The module and the name of the trait at `path` below the root `root`.

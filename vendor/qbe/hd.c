@@ -1254,6 +1254,71 @@ sinkvalues(Fn *fn)
 	s->nins += nsunk;
 }
 
+/* The call that ends b, if the IL asks that it leaves the function (Tail in
+ * its imm) and b returns its results as they are; else 0.  The target's
+ * lowering of calls makes a jump of it, and of b's end a Jtail, where the
+ * arguments that go on the stack have room in the place of the function's
+ * own: a sibling call, as in LLVM. */
+Ins *
+tailcall(Blk *b)
+{
+	Ins *c, *e, *p, *q;
+
+	e = &b->ins[b->nins];
+	c = lastcall(b);
+	if (!c || !(c->imm & TailCall))
+		return 0;
+	if (b->jmp.type == Jret0) {
+		if (!req(c->to, R))
+			return 0;
+	} else if (!INRANGE(b->jmp.type, Jretw, Jretw + Kv)
+	|| b->jmp.type != Jretw + c->cls || !req(b->jmp.arg, c->to))
+		return 0;
+	/* the other results, in the order of both */
+	p = q = c + 1;
+	for (;;) {
+		for (; p<e && p->op != Oresult; p++)
+			if (p->op != Onop && p->op != Odbgloc && p->op != Oretval)
+				return 0;
+		for (; q<e && q->op != Oretval; q++)
+			;
+		if (p == e || q == e)
+			return p == e && q == e ? c : 0;
+		if (p->cls != q->cls || !req(p->to, q->arg[0]))
+			return 0;
+		p++;
+		q++;
+	}
+}
+
+/* the last call of b, or 0 */
+Ins *
+lastcall(Blk *b)
+{
+	Ins *i;
+
+	for (i=&b->ins[b->nins]; i>b->ins;)
+		if ((--i)->op == Ocall)
+			return i;
+	return 0;
+}
+
+/* whether fn has memory in its frame, which a call may have the address of */
+int
+hasalloc(Fn *fn)
+{
+	Blk *b;
+	Ins *i;
+
+	if (fn->vararg)
+		return 1;
+	for (b=fn->start; b; b=b->link)
+		for (i=b->ins; i<&b->ins[b->nins]; i++)
+			if (isalloc(i->op) || i->op == Osalloc)
+				return 1;
+	return 0;
+}
+
 /* Lets the function have values in %rbp, if its stack pointer stays where it
  * is once the frame is made: its slots are at a distance from that then.
  * selcall() puts arguments at the end of the frame. */
@@ -1263,7 +1328,7 @@ freefp(Fn *fn)
 	Blk *b;
 	Ins *i;
 
-	fn->nofp = !fn->vararg && !fn->dynalloc && !T.windows && !T.apple;
+	fn->nofp = !fn->vararg && !fn->dynalloc && !T.apple;
 	for (b=fn->start; b && fn->nofp; b=b->link)
 		for (i=b->ins; i<&b->ins[b->nins]; i++)
 			if (isalloc(i->op) && (b != fn->start
@@ -1327,7 +1392,7 @@ lateframe(Fn *fn)
 {
 	enum { Need = 1, Trap = 2, Short = 4, Framed = 8, MaxShort = 4 };
 	Blk *b, *c, *p, **stk;
-	Ins *i;
+	Ins *i, *tail;
 	char *st;
 	float *run;
 	uint n, m, nblk, in, call;
@@ -1345,8 +1410,9 @@ lateframe(Fn *fn)
 		b = fn->rpo[n];
 		run[n] = b->weight < 0 ? 0 : b->weight;
 		call = 0;
+		tail = b->jmp.type == Jtail ? lastcall(b) : 0;
 		for (i=b->ins; i<&b->ins[b->nins]; i++)
-			call |= i->op == Ocall;
+			call |= i->op == Ocall && i != tail;
 		if (framerefs(fn, b) || (call && b->jmp.type != Jhlt))
 			st[n] = Need;
 		else if (call)

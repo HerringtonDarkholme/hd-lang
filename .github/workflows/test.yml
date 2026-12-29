@@ -58,7 +58,7 @@ jobs:
       actions: read
     outputs:
       # The job families that this run has to run, a JSON list of build,
-      # checks, website, tests, conformance, package, windows and macos
+      # checks, website, tests, conformance, package, windows, macos and engine
       # (scripts/ci-todo.sh). Two things leave one out:
       # - its scope (scripts/ci-scope.sh). The Windows and macOS jobs run on
       #   host code here, and on everything twice a day, so a compiler or std
@@ -1795,6 +1795,48 @@ jobs:
       - *host-runtime
       - *host-command
       - *host-cli
+
+  # hd's own engine on the systems that no other job runs it on: each
+  # instruction against Node, traps, traces and stacks. The Rust tests run it
+  # on x86-64 Linux, and the macOS job on arm64 macOS.
+  engine:
+    name: Engine tests on ${{ matrix.os }}
+    needs: [dedupe, stages, lint]
+    if: contains(fromJSON(needs.dedupe.outputs.todo), 'engine')
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04-arm, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    steps:
+      - *checkout
+      - *host-node
+      - *host-rust-cache
+      - *host-base-cache
+      - *fetch-stages
+      - *host-sccache
+      - *use-sccache
+
+      - name: Lint the engine
+        run: cargo clippy -p hd_engine --all-targets -- -D warnings
+
+      - name: Test the engine
+        if: ${{ !cancelled() }}
+        run: cargo --config .github/cargo-host-tests.toml test --release --no-fail-fast -p hd_engine
+
+      # hd's host functions, sessions and threads, on this engine.
+      - name: Test the host on the engine
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          CI_RUNTIME_DEADLINES: "1"
+        # One test runs an hd task, with the pinned release: this job builds no
+        # `hd`, and Ubuntu's own `hd` is hexdump.
+        run: |
+          HD="$(bash scripts/stage0.sh)"
+          export HD
+          bash scripts/own-engine.sh --config .github/cargo-host-tests.toml test --release --no-fail-fast -p hd_run_wasmtime --features testing
 
   # Split from the tests so the longest suite overlaps with the rest. Each
   # mode runs the Build job's conformance binary.

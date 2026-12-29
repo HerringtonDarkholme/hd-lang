@@ -1,3 +1,0 @@
-@host
-pub trait Server:
-    fn next!(&mut self) -> string

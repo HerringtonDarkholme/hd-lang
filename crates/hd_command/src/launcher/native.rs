@@ -5,14 +5,14 @@ use std::any::Any;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use hd_host_abi::schema::{Contract, Interface};
-use hd_run::{HostSetup, RunEnd};
-use hd_run_wasmtime::HostIo;
-use hd_run_wasmtime::native::wire::{self, Decoder, Encoder};
-use hd_run_wasmtime::native::{
+use crate::engine::stages::host::HostIo;
+use crate::engine::stages::host::native::wire::{self, Decoder, Encoder};
+use crate::engine::stages::host::native::{
     self, Bindings, Borrowed, Dispatched, Failure, Handles, HostError, HostResult, NativeCall,
     PendingCall, pending,
 };
+use hd_host_abi::schema::{Contract, Interface};
+use hd_run::{HostSetup, RunEnd};
 
 use crate::repl::Desk;
 
@@ -122,7 +122,7 @@ fn run(
         }
         bindings
     };
-    let options = hd_run_wasmtime::RunOptions {
+    let options = crate::engine::stages::host::RunOptions {
         bindings: Some(&bindings),
         of_hd: true,
         ..Default::default()
@@ -130,7 +130,7 @@ fn run(
     let native = hd_run::artifact::Native::open(&program.file)?;
     // SAFETY: the image is this `hd`'s own, which it made in its cache and
     // no writer changes in place (`selfhost::program_image`).
-    unsafe { hd_run_wasmtime::run_native(&native, host, io, &options) }
+    unsafe { crate::engine::stages::host::run_native(&native, host, io, &options) }
 }
 
 /// What `send` and `next` give.
@@ -303,10 +303,6 @@ mod tests {
         let dir = hd_testkit::Scratch::new(&root.to_string_lossy(), "hd-launcher-native");
         for (file, text) in [
             (
-                "hd.toml",
-                include_str!("../../tests/command/programs/launcher/hd.toml"),
-            ),
-            (
                 "src/main.hd",
                 include_str!("../../tests/command/programs/launcher/locks.hd"),
             ),
@@ -320,12 +316,38 @@ mod tests {
             std::fs::create_dir_all(path.parent().expect("a folder")).expect("folder");
             std::fs::write(path, text).expect("write");
         }
-        let program = crate::disk::load_package(&dir)?;
+        let mut program = crate::disk::test_package(
+            &dir,
+            "locks",
+            &["src/host.hd".to_owned(), "src/main.hd".to_owned()],
+        )?;
+        let provider = |trait_path: &str, line| hd_project::HostProvider {
+            trait_path: trait_path.to_owned(),
+            path: Some("provider.mjs".to_owned()),
+            c: None,
+            malformed: None,
+            line,
+        };
+        program.host_packages[0].declarations = Some(hd_project::HostDeclarations {
+            line: 4,
+            providers: Some(vec![
+                provider("host.Compiler", 5),
+                provider("host.Launcher", 6),
+                provider("host.Page", 7),
+            ]),
+        });
+        program.grants = Some([
+            ["Args", "Clock", "Console", "pkg.host.Launcher"]
+                .into_iter()
+                .map(str::to_owned)
+                .collect(),
+            Vec::new(),
+        ]);
         let engine = crate::engine::EngineKind::Wasmtime;
         let release = hd_driver::BuildProfile::Release;
         let settings = (release, crate::Pipeline::of(engine, true));
         let store = crate::disk_store();
-        let (diags, artifact) = crate::built::artifact(&program, settings, None, &store)?;
+        let (diags, artifact) = crate::asked::build::artifact(&program, settings, None, &store)?;
         let wasm = artifact.ok_or_else(|| format!("{diags:?}"))?.wasm;
         let contract = hd_host_abi::schema::from_wasm(&wasm)?.ok_or("no contract")?;
         let image = dir.join("locks.cwasm");

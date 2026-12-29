@@ -945,10 +945,7 @@ impl Bounds:
         if sealed.answers_without_rows(goal.trait_) || self.breaks():
             return .None
         _ := self.settle(IMPLEMENTS, goal)?
-        pool := self.u.names.pool.take()
-        marker := sealed.is_marker(self.decls, &pool, goal.trait_)
-        self.u.names.pool = pool
-        if marker:
+        if self.is_marker(goal.trait_):
             return .None
         args := self.u.names.pool.list_items(goal.args)
         # Calls of one method of one type ask the same, each with arguments not
@@ -1027,20 +1024,35 @@ impl Bounds:
             return if self.decls.missing.is_empty(): .Some(answer) else: .None
         .None
 
-    # Opens the units of the declarations that the last solve lacked;
-    # whether one is known now. A declaration of a unit that was read by
-    # another of its modules is new too. An answer without one that stays
-    # unknown is not kept.
+    # Reads the declarations that the last solve lacked, each from its unit's
+    # interface; whether one is known now. An answer without one that stays
+    # unknown is not kept. Cost: a declaration is read once a run, so the solves
+    # that are asked again are at most as many as the declarations that they
+    # reach, and as few as the longest chain of them where one names the next.
     fn read_missing(&mut self) -> bool:
         missing := [for d in &*self.decls.missing => *d]
         let grew = false
         for d in &missing:
-            grew = self.read_unit(*d) || grew
-            if self.u.held_item(*d)._0:
-                grew = true
+            was := self.u.held_item(*d)._0
+            if !was:
+                _ := self.u.item(*d)
+                if self.u.held_item(*d)._0:
+                    grew = true
         if !missing.is_empty() && !grew:
             self.forget()
         grew
+
+    # Whether `trait_` is a marker trait, decoding any lazy supertraits on
+    # demand while the pool is back in `Names`.
+    fn is_marker(&mut self, trait_: u32) -> bool:
+        while true:
+            self.decls.missing.clear()
+            pool := self.u.names.pool.take()
+            marker := self.decls.traits.is_marker(self.decls, &pool, trait_)
+            self.u.names.pool = pool
+            if !self.read_missing():
+                return marker
+        false
 
     # Reads the units that lookups asked for; whether one is new.
     fn read_asked(&mut self) -> bool:
@@ -1482,10 +1494,7 @@ impl Bounds:
             self.forget()
         if self.decls.traits.answers_without_rows(trait_):
             return true
-        let mut pool = self.u.names.pool.take()
-        marker := self.decls.traits.is_marker(self.decls, &pool, trait_)
-        self.u.names.pool = pool
-        marker
+        self.is_marker(trait_)
 
     ## The traits that some implementation in the units read gives a type with
     ## the head of `t`. With `all`, every unit of the closure is read first.

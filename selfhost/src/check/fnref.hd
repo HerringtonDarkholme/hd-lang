@@ -241,13 +241,16 @@ pub fn member_of_trait(
         return .Err(
             "ruled out: trait that cannot be read (name resolution gives each one it names)",
         )
-    known := &ck.names.known
-    if trait_ == known.walker || trait_ == known.describer || trait_ == known.source:
+    if (
+        trait_ == ck.names.known.walker
+        || trait_ == ck.names.known.describer
+        || trait_ == ck.names.known.source
+    ):
         # `annot.walker.generic-member-hook-call`
         report(ck, "generic-member-call", n, only_generated(ck, trait_, name))
         return .Err(REPORTED)
     target := template_self(ck, trait_)
-    if target.is_none() && trait_ == known.structure:
+    if target.is_none() && trait_ == ck.names.known.structure:
         # `annot.structure.named-positions.error`
         says := "`Structure` may be named only inside a template"
         report(ck, "structure-outside-template", n, says)

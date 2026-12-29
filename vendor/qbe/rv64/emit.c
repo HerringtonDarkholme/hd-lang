@@ -566,7 +566,7 @@ rv64_emitfn(Fn *fn, FILE *f)
 			);
 			break;
 		case Jjmp:
-		Jmp:
+		Jump:
 			if (b->s1 != b->link)
 				fprintf(f, "\tj .L%d\n", id0+b->s1->id);
 			else
@@ -593,7 +593,7 @@ rv64_emitfn(Fn *fn, FILE *f)
 				rname[b->jmp.arg.val],
 				id0+b->s2->id
 			);
-			goto Jmp;
+			goto Jump;
 		case Jjtbl: {
 			static THREAD int jt0;
 			int jtid = jt0++;

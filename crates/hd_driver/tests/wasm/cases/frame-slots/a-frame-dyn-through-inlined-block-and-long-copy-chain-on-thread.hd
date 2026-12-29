@@ -1,0 +1,66 @@
+# @dump: stdout
+# @build: dev | release | release checked
+# The same promoted `*dyn Trait` passed through inlined functions
+# (`BLOCK` / `SCOPE`) and a >16-copy chain running on a worker thread:
+# worker stacks are heap blocks, so any stray `retain`/`release_ref`
+# (`block_of`) on the stack-promoted `*dyn` would fail immediately.
+use std.meta.inline
+use std.thread.{Scope, scope}
+
+trait Meter:
+    fn read(&self) -> i64
+
+struct Gauge:
+    n: i64
+
+impl Meter for Gauge:
+    fn read(&self) -> i64:
+        self.n
+
+@inline(.Never)
+fn measure(m: *dyn Meter) -> i64:
+    m.read() + 1
+
+@inline(.Always)
+fn pass_block(m: *dyn Meter) -> *dyn Meter:
+    let a = m
+    a
+
+@inline(.Always)
+fn pass_scope(m: *dyn Meter, flag: bool) -> *dyn Meter:
+    if flag:
+        return m
+    m
+
+@inline(.Never)
+fn through_block_and_chain(x: i64, flag: bool) -> i64:
+    let m00: *dyn Meter = box(Gauge { n: x })
+    m01 := pass_block(m00)
+    m02 := m01
+    m03 := m02
+    m04 := m03
+    m05 := m04
+    m06 := m05
+    m07 := m06
+    m08 := m07
+    m09 := m08
+    m10 := m09
+    m11 := m10
+    m12 := m11
+    m13 := m12
+    m14 := m13
+    m15 := m14
+    m16 := m15
+    m17 := m16
+    m18 := m17
+    m19 := m18
+    m20 := pass_scope(m19, flag)
+    measure(m20) + measure(m01)
+
+pub fn main() -> void $ Console:
+    out := scope(fn(s: &mut Scope) -> (i64, i64):
+        h1 := s.spawn(fn() -> i64: through_block_and_chain(20, true))
+        h2 := s.spawn(fn() -> i64: through_block_and_chain(30, false))
+        (h1.join(), h2.join())
+    )
+    println("${out._0} ${out._1}")

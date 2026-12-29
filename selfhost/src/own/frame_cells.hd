@@ -31,7 +31,6 @@ use pkg.tir.body.{
 use pkg.tir.facts.{local_in_place, recursive_bindings, shares}
 use pkg.tir.slots.{Operand, Use, operands}
 use pkg.tir.tag.{
-    BLOCK,
     CALL,
     CALL_VALUE,
     CLOSURE,
@@ -46,7 +45,6 @@ use pkg.tir.tag.{
     NEW_VARIANT,
     READ,
     REF,
-    REF_DYN,
     STORE,
 }
 use pkg.tir.topo.{Topology, view}
@@ -347,6 +345,21 @@ fn is_counted_dyn(cx: *dyn OwnCx, ty: u32) -> bool:
 # with a heap `*dyn` or stored in a multi-store/addressed local) and every
 # callee receiving it has a pure `noescape_arg` summary (zero retains/releases).
 # Returns `(disqualified_origins, pure_frame_values)`.
+# Whether argument `k` (`v`) of call `i` is the borrowed `&self` / `&mut self`
+# receiver of a non-suspending trait-value method dispatch (never counted).
+fn borrowed_trait_receiver(b: &Body, cx: *dyn OwnCx, i: usize, v: u32, k: u32) -> bool:
+    if (
+        k != 0
+        || b.tags[i] != CALL
+        || cx.holds_suspension(b.ty[i])
+        || !cx.trait_value(b.ty[usize(v)])
+    ):
+        return false
+    match b.callee(i):
+        .Some(.TraitMethod(_, method, _, _, _, _)) =>
+            !cx.suspending(method) && cx.local_ref_param(method, 0, arg_count(b, i))
+        _ => false
+
 fn check_boxes(
     b: &Body,
     topo: &Topology,
@@ -356,73 +369,28 @@ fn check_boxes(
 ) -> (Origins, List[bool]):
     n := b.len()
     locals := b.local_ty.len()
-    let mut pure: List[bool] = List::filled(n, false)
     if box_bits.is_empty():
-        return (NOWHERE, pure)
-    # Single-store, unaddressed, uncaptured, non-param locals in sub-body 0.
-    let mut store_val: List[u32] = List::filled(locals, NONE)
-    let mut store_inst: List[u32] = List::filled(locals, NONE)
-    let mut store_count: List[u32] = [for f in &b.local_flags => if *f & (L_PARAM | L_VIEW) != 0:
-        2
-    else:
-        0]
-    for c in &b.cap_local:
-        store_count[usize(*c)] = 2
-    for (_, c) in &b.inlined.shared:
-        store_count[usize(b.cap_local[usize(c)])] = 2
-    for i in 0..n:
-        tag := b.tags[i]
-        if tag == REF:
-            match local_in_place(b, b.a[i]):
-                .Some(l) => store_count[usize(l)] = 2
-                .None => pass
-        else if tag == STORE:
-            p := view(b, b.a[i])
-            match p.local():
-                .Some(l) =>
-                    u := usize(l)
-                    if topo.sub[i] != 0 || !p.whole():
-                        store_count[u] = 2
-                    else:
-                        store_count[u] += 1
-                        if store_count[u] == 1:
-                            store_val[u] = b.b[i]
-                            store_inst[u] = word(i)
-                .None => pass
+        return (NOWHERE, List::filled(n, false))
+    in_root := [for s in &topo.sub => *s == 0]
+    fo := b.frame_objects(
+        &in_root,
+        fn(i: usize) -> bool:
+            (
+                b.tags[i] == REF
+                && b.b[i] & REF_LOCAL == 0
+                && local_in_place(b, b.a[i]).is_some_and(fn(l): t.bit[usize(l)].meets(box_bits))
+            )
+        , fn(i: usize) -> bool: (b.coercion(i) == C_REF_TO_TRAIT_VALUE || b.coercion(i) == C_SUPERTRAIT) && !is_const(b.a[i]) && usize(b.a[i]) < n && (is_counted_dyn(cx, b.ty[usize(b.a[i])]) || !cx.trait_value_widens(b.ty[usize(b.a[i])], b.ty[i])) && dyn_view(b, cx, i).is_none(),
+        fn(i: usize) -> bool: cx.trait_value(b.ty[i])
+    )
+    pure := fo.values
+    store_count := &fo.store_count
+    store_val := &fo.store_val
     let mut bad = NOWHERE
     let mut scratch: List[Operand] = []
     let mut ops: List[Use] = []
     for i in 0..n:
         tag := b.tags[i]
-        if tag == REF && b.b[i] & REF_LOCAL == 0:
-            match local_in_place(b, b.a[i]):
-                .Some(l) if t.bit[usize(l)].meets(box_bits) => pure[i] = true
-                _ => pass
-        else if tag == COERCE && !is_const(b.a[i]):
-            a := usize(b.a[i])
-            k := b.coercion(i)
-            if b.same_value_coercion(i):
-                pure[i] = a < n && pure[a]
-            else if (
-                (k == C_REF_TO_TRAIT_VALUE || k == C_SUPERTRAIT)
-                && dyn_view(b, cx, i).is_none()
-            ):
-                pure[i] = a < n && pure[a]
-        else if tag == BLOCK && b.b[i] != NONE && !is_const(b.b[i]):
-            pure[i] = usize(b.b[i]) < n && pure[usize(b.b[i])]
-        else if tag == REF_DYN && b.a[i] != NONE && !is_const(b.a[i]):
-            pure[i] = usize(b.a[i]) < n && pure[usize(b.a[i])]
-        else if tag == READ:
-            p := view(b, b.a[i])
-            if p.whole():
-                match p.local():
-                    .Some(l) =>
-                        u := usize(l)
-                        if store_count[u] == 1 && store_inst[u] < word(i):
-                            v := store_val[u]
-                            if v != NONE && !is_const(v) && usize(v) < n:
-                                pure[i] = pure[usize(v)]
-                    .None => pass
         if tag == CONTEXT_NEW || (tag == COERCE && b.coercion(i) == C_REF_AS_PROVIDER):
             operands(b, i, &mut scratch, &mut ops)
             for op in &ops:
@@ -458,10 +426,14 @@ fn check_boxes(
                             .Some(k) =>
                                 (
                                     tag == CALL
-                                    && b.callee(i)
-                                        .is_some_and(
-                                            fn(c): cx.noescape_arg(&c, usize(k), arg_count(b, i))
-                                        )
+                                    && (
+                                        borrowed_trait_receiver(b, cx, i, v, k)
+                                        || b.callee(i)
+                                            .is_some_and(
+                                                fn(c):
+                                                    cx.noescape_arg(&c, usize(k), arg_count(b, i))
+                                            )
+                                    )
                                 )
                             .None => false
                         if !ok:

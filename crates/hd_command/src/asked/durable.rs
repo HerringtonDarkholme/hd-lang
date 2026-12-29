@@ -31,11 +31,10 @@ use hd_run::durable::files::Files;
 use hd_stages::durable::{Durable, Refused};
 
 use super::build::Module;
-use super::run::{self, Next};
-use super::whole;
+use super::run::{self, Next, Reporter};
+use super::{flag, whole};
 use crate::engine::{DurableEngine, EngineKind};
 use crate::node::CLibrary;
-use crate::report::Reporter;
 
 /// Where a run goes, and the program it starts from, whose loading selects
 /// its package host providers; a resume loads it again.
@@ -173,8 +172,8 @@ pub(super) fn pinned(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
 /// says why it is refused.
 pub(super) fn resume(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let (root, id) = (r.str(), r.str());
-    let time_limit = (r.u8() == 1).then(|| r.u64());
-    let json = r.u8() == 1;
+    let time_limit = flag(r).then(|| r.u64());
+    let json = flag(r);
     // What provides its package host traits, or why nothing does.
     let provided = match r.u8() {
         0 => None,

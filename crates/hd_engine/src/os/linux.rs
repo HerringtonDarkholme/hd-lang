@@ -14,9 +14,9 @@ use rustix::mm::{MapFlags, MprotectFlags, ProtFlags, mmap, mmap_anonymous, mprot
 use rustix::thread::futex;
 
 use super::{Protect, fault};
+use crate::Result;
 use crate::memory::WaitResult;
 use crate::switch::{Activation, leave_trapped};
-use crate::{Result, Trap};
 
 /// The host's memory protection granularity, queried once.
 pub fn page_size() -> usize {
@@ -124,9 +124,11 @@ impl Map {
         Ok(())
     }
 
-    /// Maps `length` bytes of `file` shared at `from`.
-    pub fn share_file(&self, from: usize, length: usize, file: &File) -> Result<()> {
-        self.share_fd(from, length, file.as_fd())
+    /// A file's `length` bytes, which are all of it, for reads and writes.
+    pub fn shared(file: &File, length: usize) -> Result<Map> {
+        let map = Map::reserve(length)?;
+        map.share_fd(0, length, file.as_fd())?;
+        Ok(map)
     }
 
     /// A file's `length` bytes, mapped read-only (later made executable in part).
@@ -155,6 +157,15 @@ impl Drop for Map {
         let _ = unsafe { munmap(self.first.cast(), self.length) };
     }
 }
+
+/// Prepares a reserved stack mapping: opens the usable stack above the guard zone.
+pub fn prepare_stack(map: &Map, guard: usize, size: usize) -> Result<()> {
+    map.open(guard, size)
+}
+
+/// Re-arms the stack overflow guard after a stack-overflow trap (no-op on
+/// Linux, where the guard zone stays `PROT_NONE`).
+pub fn reset_stack_guard(_activation: &Activation) {}
 
 // ---------------------------------------------------------------------------
 // Shared memory backing (`memfd_create`)
@@ -229,58 +240,65 @@ thread_local! {
     static STACK: SignalStack = SignalStack::new();
 }
 
-/// The bytes of the stack that a handler runs on: code's own may be full.
-const STACK_SIZE: usize = 64 << 10;
+/// Signal stack size: at least 64 KiB and at least two host pages (128 KiB on
+/// 64 KiB-page ARM64 Linux kernels, leaving room for FPSIMD/SVE signal frames).
+fn signal_stack_size() -> usize {
+    (64 << 10).max(2 * page_size())
+}
 
 /// The thread's signal stack, unless it has one as large.
-struct SignalStack(Option<*mut libc::c_void>);
+struct SignalStack(Option<(*mut libc::c_void, usize)>);
 
 impl SignalStack {
     fn new() -> SignalStack {
+        let size = signal_stack_size();
         // SAFETY: the calls get valid pointers, and the stack stays mapped
         // until the thread ends (`drop`).
         unsafe {
             let mut old: libc::stack_t = std::mem::zeroed();
             libc::sigaltstack(std::ptr::null(), &raw mut old);
-            if old.ss_flags & libc::SS_DISABLE == 0 && old.ss_size >= STACK_SIZE {
+            if old.ss_flags & libc::SS_DISABLE == 0 && old.ss_size >= size {
                 return SignalStack(None);
             }
             let flags = libc::MAP_PRIVATE | libc::MAP_ANONYMOUS;
             let access = libc::PROT_READ | libc::PROT_WRITE;
-            let stack = libc::mmap(std::ptr::null_mut(), STACK_SIZE, access, flags, -1, 0);
+            let stack = libc::mmap(std::ptr::null_mut(), size, access, flags, -1, 0);
             if stack == libc::MAP_FAILED {
                 return SignalStack(None);
             }
             let new = libc::stack_t {
                 ss_sp: stack,
                 ss_flags: 0,
-                ss_size: STACK_SIZE,
+                ss_size: size,
             };
             libc::sigaltstack(&raw const new, std::ptr::null_mut());
-            SignalStack(Some(stack))
+            SignalStack(Some((stack, size)))
         }
     }
 }
 
 impl Drop for SignalStack {
     fn drop(&mut self) {
-        if let Some(stack) = self.0 {
+        if let Some((stack, size)) = self.0 {
             // SAFETY: nothing runs on the stack, which this made.
             unsafe {
                 let mut off: libc::stack_t = std::mem::zeroed();
                 off.ss_flags = libc::SS_DISABLE;
-                off.ss_size = STACK_SIZE;
+                off.ss_size = size;
                 libc::sigaltstack(&raw const off, std::ptr::null_mut());
-                libc::munmap(stack, STACK_SIZE);
+                libc::munmap(stack, size);
             }
         }
     }
 }
 
+#[cfg(target_arch = "x86_64")]
 const SIGNALS: [libc::c_int; 4] = [libc::SIGSEGV, libc::SIGBUS, libc::SIGILL, libc::SIGFPE];
+#[cfg(target_arch = "aarch64")]
+const SIGNALS: [libc::c_int; 3] = [libc::SIGSEGV, libc::SIGBUS, libc::SIGILL];
 
 /// What handled each signal before.
-static BEFORE: OnceLock<[libc::sigaction; 4]> = OnceLock::new();
+static BEFORE: OnceLock<[libc::sigaction; SIGNALS.len()]> = OnceLock::new();
 
 /// Prepares the thread to run compiled code.
 pub fn prepare_traps() {
@@ -372,15 +390,15 @@ unsafe fn handle_arch(
         let activation = &mut *activation;
         let rip = of(libc::REG_RIP);
         let trap = match signal {
-            libc::SIGILL => Trap::UnreachableCodeReached as u64,
+            libc::SIGILL => crate::Trap::UnreachableCodeReached as u64,
             libc::SIGFPE
                 if crate::arch::divides_by_zero(rip, |n| {
                     registers[ORDER[usize::from(n)].cast_unsigned() as usize]
                 }) =>
             {
-                Trap::IntegerDivisionByZero as u64
+                crate::Trap::IntegerDivisionByZero as u64
             }
-            libc::SIGFPE => Trap::IntegerOverflow as u64,
+            libc::SIGFPE => crate::Trap::IntegerOverflow as u64,
             _ => fault((*info).si_addr() as usize, of(libc::REG_R15), activation),
         };
         activation.trap = trap;
@@ -388,6 +406,41 @@ unsafe fn handle_arch(
         activation.stack = stack;
         registers[libc::REG_RDI as usize] = std::ptr::from_mut(activation) as i64;
         registers[libc::REG_RIP as usize] = leave_trapped as *const () as i64;
+        true
+    }
+}
+
+#[cfg(target_arch = "aarch64")]
+unsafe fn handle_arch(
+    signal: libc::c_int,
+    info: *mut libc::siginfo_t,
+    context: *mut libc::c_void,
+    activation: *mut Activation,
+) -> bool {
+    // SAFETY: caller guarantees valid ucontext_t and live activation.
+    unsafe {
+        let mctx = &mut (*context.cast::<libc::ucontext_t>()).uc_mcontext;
+        let stack = mctx.sp as usize;
+        if activation.is_null() || stack < (*activation).low || stack > (*activation).high {
+            return false;
+        }
+        let activation = &mut *activation;
+        let pc = mctx.pc as usize;
+        let trap = match signal {
+            libc::SIGILL => crate::arch::decode_trap_insn(pc),
+            _ => fault(
+                (*info).si_addr() as usize,
+                mctx.regs[28] as usize,
+                activation,
+            ),
+        };
+        activation.trap = trap;
+        activation.pc = pc;
+        activation.stack = stack;
+        activation.fp = mctx.regs[29] as usize;
+        activation.lr = mctx.regs[30] as usize;
+        mctx.regs[0] = std::ptr::from_mut(activation) as libc::c_ulonglong;
+        mctx.pc = leave_trapped as *const () as libc::c_ulonglong;
         true
     }
 }

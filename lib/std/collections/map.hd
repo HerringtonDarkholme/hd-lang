@@ -56,6 +56,25 @@ use std.rt.{panic_with}
 use std.rt.{hash_key}
 use std.rt.{Buffer, copy_bytes, fill, load_u32, load_u64, room_bytes, size_of, store_u8, store_u32}
 
+# 8-wide 64-bit SWAR SwissTable control bytes (Go 1.24 `internal/runtime/maps`):
+# - 0x00..=0x7F: occupied slot holding 7-bit h2(hash) (bit 7 = 0)
+# - 0x80 (128): empty slot (bit 7 = 1, bit 6 = 0; stops probing)
+# - 0xFE (254): deleted tombstone (bit 7 = 1, bit 6 = 1; probing continues, h2 never matches)
+
+# Adds one occupied entry into a freshly cleared probe index.
+@inline(.Always)
+fn index_into(base: usize, gmask: usize, hash: usize, entry: usize) -> void:
+    let g = (hash >> 7) & gmask
+    while true:
+        at := base + g * 40
+        empties := load_u64(at) & 0x8080808080808080
+        if empties != 0:
+            j := usize(empties.trailing_zeros()) >> 3
+            store_u8(at + j, u8(hash & 127))
+            store_u32(at + 8 + (j << 2), u32(entry))
+            return
+        g = (g + 1) & gmask
+
 enum MapSlot[K < Eq & Hash, V]:
     Deleted
     Occupied(hash: usize, key: K, value: V)
@@ -116,7 +135,7 @@ impl[K < Eq & Hash, V] Map[K, V]:
     ## assert_equal(m.len(), 1)
     ## ```
     pub fn new() -> Map[K, V]:
-        Map::[K, V].allocate(8)
+        Map::[K, V].allocate_seeded(0, map_hash_seed())
 
     ## Returns an empty map with room for `capacity` entries, so adding that many does not regrow it.
     pub fn with_capacity(capacity: usize) -> Map[K, V]:
@@ -131,32 +150,35 @@ impl[K < Eq & Hash, V] Map[K, V]:
                     .Some(next) => room = next
                     .None =>
                         panic_with("heap-exhausted", "map capacity does not fit the address space")
-        # The probe index and slots must fit one buffer, including its header.
-        # `entries` is a power of two, so one within the limit is at most 2^31
-        # and the products after that test do not overflow.
-        entries := u64(room)
-        slot_bytes := u64(size_of::[MapSlot[K, V]]())
-        if (
-            entries > room_bytes()
-            || (entries + (entries * 10 + slot_bytes - 1) / slot_bytes) * slot_bytes > room_bytes()
-        ):
-            panic_with("heap-exhausted", "map capacity does not fit the heap")
-        Map::[K, V].allocate_seeded(room, seed)
+        Map::[K, V].allocate_checked(room, seed)
 
-    fn allocate(capacity: usize) -> Map[K, V]:
-        Map::[K, V].allocate_seeded(capacity, map_hash_seed())
+    fn allocate_checked(capacity: usize, seed: u64) -> Map[K, V]:
+        # The probe index and slots must fit one buffer, including its header.
+        entries := u64(capacity)
+        slot_bytes := u64(size_of::[MapSlot[K, V]]())
+        if entries > room_bytes():
+            panic_with("heap-exhausted", "map capacity does not fit the heap")
+        total_slots := entries + (entries * 10 + slot_bytes - 1) / slot_bytes
+        if total_slots > room_bytes() / slot_bytes:
+            panic_with("heap-exhausted", "map capacity does not fit the heap")
+        Map::[K, V].allocate_seeded(capacity, seed)
+
+    fn allocate_uninit(capacity: usize, seed: u64) -> Map[K, V]:
+        if capacity == 0:
+            return Map::[K, V] {
+                slots: Buffer::[MapSlot[K, V]].new(0),
+                entry_capacity: 0,
+                size: 0,
+                used: 0,
+                seed: seed,
+            }
+        slot_bytes := size_of::[MapSlot[K, V]]()
+        index_slots := ((capacity >> 2) * 40 + slot_bytes - 1) / slot_bytes
+        slots := Buffer::[MapSlot[K, V]].new(capacity + index_slots)
+        Map::[K, V] { slots: slots, entry_capacity: capacity, size: 0, used: 0, seed: seed }
 
     fn allocate_seeded(capacity: usize, seed: u64) -> Map[K, V]:
-        slot_bytes := size_of::[MapSlot[K, V]]()
-        index_slots := (capacity / 4 * 40 + slot_bytes - 1) / slot_bytes
-        slots := Buffer::[MapSlot[K, V]].new(capacity + index_slots)
-        let mut map = Map::[K, V] {
-            slots: slots,
-            entry_capacity: capacity,
-            size: 0,
-            used: 0,
-            seed: seed,
-        }
+        let mut map = Map::[K, V].allocate_uninit(capacity, seed)
         map.clear_index()
         map
 
@@ -183,24 +205,23 @@ impl[K < Eq & Hash, V] Map[K, V]:
     pub fn is_empty(&self) -> bool:
         self.size == 0
 
-    # The index follows the entries (#1711): a quarter of their capacity
-    # in Swiss groups of 40 bytes, so twice the capacity in slots, and a
-    # probe always meets an empty one. A group is an 8-byte control word,
-    # each byte 0x80 when its slot is empty, else the low 7 bits of its
-    # entry's hash, then the 8 slots' u32 entry numbers. The hash's other
-    # bits pick the first group. A probe tests the whole control word
-    # against the hash's 7 bits at once (Go's `matchH2`,
-    # `internal/runtime/maps/group.go`) and loads only matching entries;
-    # a group with an empty slot ends it.
+    # The index follows the entries (#1711): a quarter of their capacity in
+    # 8-wide Swiss groups of 40 bytes (8B control word + 8 u32 entry indices),
+    # keeping ctrl and indices co-located so hits touch only two memory regions
+    # and probing stays in 64-bit GP registers (Go 1.24 `internal/runtime/maps`).
+    @inline(.Always)
     fn index_base(&self) -> usize:
         self.slots.at(self.entry_capacity).address
 
-    # Marks every index slot empty.
-    fn clear_index(&mut self) -> void:
-        fill(self.index_base(), 128, self.entry_capacity / 4 * 40)
-
+    @inline(.Always)
     fn group_mask(&self) -> usize:
-        self.entry_capacity / 4 - 1
+        (self.entry_capacity >> 2) - 1
+
+    # Marks every index slot empty using hardware memory.fill.
+    fn clear_index(&mut self) -> void:
+        if self.entry_capacity == 0:
+            return
+        fill(self.index_base(), 128, (self.entry_capacity >> 2) * 40)
 
     ## Removes every entry.
     ##
@@ -213,9 +234,17 @@ impl[K < Eq & Hash, V] Map[K, V]:
     ## assert(m.is_empty())
     ## ```
     pub fn clear(&mut self) -> void:
-        capacity := self.entry_capacity
-        seed := if self.size == 0: self.seed else: map_hash_seed()
-        *self = Map::[K, V].allocate_seeded(capacity, seed)
+        if self.size != 0:
+            self.seed = map_hash_seed()
+        if self.used == 0:
+            return
+        let index: usize = 0
+        while index < self.used:
+            _ := self.slots.at(index).read()
+            index += 1
+        self.size = 0
+        self.used = 0
+        self.clear_index()
 
     ## Returns how many entries the map can hold before it must grow.
     pub fn capacity(&self) -> usize:
@@ -383,6 +412,8 @@ impl[K < Eq & Hash, V] Map[K, V]:
             index += 1
         if was_nonempty && self.size == 0:
             self.seed = map_hash_seed()
+            self.used = 0
+            self.clear_index()
 
     ## Adds every `(key, value)` pair of `other`; a later pair replaces an
     ## earlier one with the same key.
@@ -459,30 +490,45 @@ impl[K < Eq & Hash, V] Map[K, V]:
             v := ctrl ^ pattern
             let m = v.wrapping_sub(0x0101010101010101) & ~v & 0x8080808080808080
             while m != 0:
-                entry := usize(load_u32(at + 8 + (usize(m.trailing_zeros()) >> 3) * 4))
+                entry := usize(load_u32(at + 8 + ((usize(m.trailing_zeros()) >> 3) << 2)))
                 match self.slots.at(entry).as_ref():
                     .Deleted => pass
                     .Occupied(found_hash, found, _) =>
                         if found_hash == hash && found.eq(key):
                             return .Some(entry)
                 m = m & (m - 1)
-            if ctrl & 0x8080808080808080 != 0:
+            if ctrl & ~(ctrl << 1) & 0x8080808080808080 != 0:
                 return .None
             g = (g + 1) & gmask
 
-    # Adds one occupied entry to this freshly allocated table's index.
-    fn index_entry(&mut self, hash: usize, entry: usize) -> void:
+    # Returns (ctrl byte address, entry index, group had an empty slot) for O(1)
+    # removal with exact was-never-full detection and zero extra memory loads.
+    fn find_bucket(&self, key: &K) -> (usize, usize, bool)?:
+        if self.size == 0:
+            return .None
         gmask := self.group_mask()
         base := self.index_base()
+        hash := usize(hash_key(key, self.seed))
+        pattern := u64(hash & 127) * 0x0101010101010101
         let g = (hash >> 7) & gmask
         while true:
             at := base + g * 40
-            empties := load_u64(at) & 0x8080808080808080
-            if empties != 0:
-                j := usize(empties.trailing_zeros()) >> 3
-                store_u8(at + j, u8(hash & 127))
-                store_u32(at + 8 + j * 4, u32(entry))
-                return
+            ctrl := load_u64(at)
+            v := ctrl ^ pattern
+            let m = v.wrapping_sub(0x0101010101010101) & ~v & 0x8080808080808080
+            while m != 0:
+                j := usize(m.trailing_zeros()) >> 3
+                entry := usize(load_u32(at + 8 + (j << 2)))
+                match self.slots.at(entry).as_ref():
+                    .Deleted => pass
+                    .Occupied(found_hash, found, _) =>
+                        if found_hash == hash && found.eq(key):
+                            return .Some(
+                                (at + j, entry, ctrl & ~(ctrl << 1) & 0x8080808080808080 != 0),
+                            )
+                m = m & (m - 1)
+            if ctrl & ~(ctrl << 1) & 0x8080808080808080 != 0:
+                return .None
             g = (g + 1) & gmask
 
     ## Stores `value` under `key` and returns the value it replaced, or `.None`
@@ -522,7 +568,7 @@ impl[K < Eq & Hash, V] Map[K, V]:
             v := ctrl ^ pattern
             let m = v.wrapping_sub(0x0101010101010101) & ~v & 0x8080808080808080
             while m != 0:
-                entry := usize(load_u32(at + 8 + (usize(m.trailing_zeros()) >> 3) * 4))
+                entry := usize(load_u32(at + 8 + ((usize(m.trailing_zeros()) >> 3) << 2)))
                 match self.slots.at(entry).as_mut():
                     .Deleted => pass
                     .Occupied(found_hash, found, current) =>
@@ -531,30 +577,38 @@ impl[K < Eq & Hash, V] Map[K, V]:
                                 return (entry, .None)
                             return (entry, .Some(replace(current, value)))
                 m = m & (m - 1)
-            empties := ctrl & 0x8080808080808080
-            if empties != 0:
-                j := usize(empties.trailing_zeros()) >> 3
+            if ctrl & ~(ctrl << 1) & 0x8080808080808080 != 0:
+                avail := ctrl & 0x8080808080808080
+                j := usize(avail.trailing_zeros()) >> 3
                 entry := self.used
                 self.slots.at(entry).write(.Occupied(hash, key, value))
                 self.used = entry + 1
                 store_u8(at + j, u8(hash & 127))
-                store_u32(at + 8 + j * 4, u32(entry))
+                store_u32(at + 8 + (j << 2), u32(entry))
                 self.size += 1
                 return (entry, .None)
             g = (g + 1) & gmask
 
     fn grow(&mut self) -> void:
         old_capacity := self.entry_capacity
-        capacity := if old_capacity == 0:
-            8
-        else if self.size * 2 < old_capacity:
-            old_capacity
-        else:
-            old_capacity * 2
-        self.rehash(Map::[K, V].allocate_seeded(capacity, self.seed))
+        if old_capacity == 0:
+            *self = Map::[K, V].allocate_checked(8, self.seed)
+            return
+        if self.size * 2 < old_capacity:
+            self.compact_in_place()
+            return
+        next_capacity := match old_capacity.checked_mul(2):
+            .Some(next) => next
+            .None => panic_with("heap-exhausted", "map capacity does not fit the address space")
+        self.rehash(Map::[K, V].allocate_checked(next_capacity, self.seed))
 
-    fn rehash(&mut self, next: Map[K, V]) -> void:
-        let mut next = next
+    # Compacts deleted slots and rebuilds the probe index in place with zero heap allocation.
+    fn compact_in_place(&mut self) -> void:
+        slot_bytes := size_of::[MapSlot[K, V]]()
+        gmask := self.group_mask()
+        base := self.index_base()
+        self.clear_index()
+        let write: usize = 0
         let index: usize = 0
         while index < self.used:
             let hash: usize? = match self.slots.at(index).as_ref():
@@ -562,17 +616,42 @@ impl[K < Eq & Hash, V] Map[K, V]:
                 .Deleted => .None
             match hash:
                 .Some(found) =>
-                    entry := next.used
-                    copy_bytes(
-                        next.slots.at(entry).address,
-                        self.slots.at(index).address,
-                        size_of::[MapSlot[K, V]](),
-                    )
-                    next.used = entry + 1
-                    next.index_entry(found, entry)
-                    next.size += 1
+                    if write < index:
+                        copy_bytes(
+                            self.slots.at(write).address,
+                            self.slots.at(index).address,
+                            slot_bytes,
+                        )
+                    index_into(base, gmask, found, write)
+                    write += 1
                 .None => pass
             index += 1
+        self.used = write
+
+    fn rehash(&mut self, next: Map[K, V]) -> void:
+        let mut next = next
+        if self.size > 0:
+            slot_bytes := size_of::[MapSlot[K, V]]()
+            gmask := next.group_mask()
+            base := next.index_base()
+            let index: usize = 0
+            while index < self.used:
+                let hash: usize? = match self.slots.at(index).as_ref():
+                    .Occupied(found, _, _) => .Some(found)
+                    .Deleted => .None
+                match hash:
+                    .Some(found) =>
+                        entry := next.used
+                        copy_bytes(
+                            next.slots.at(entry).address,
+                            self.slots.at(index).address,
+                            slot_bytes,
+                        )
+                        next.used = entry + 1
+                        index_into(base, gmask, found, entry)
+                        next.size += 1
+                    .None => pass
+                index += 1
         self.used = 0
         *self = next
 
@@ -608,9 +687,10 @@ impl[K < Eq & Hash, V] Map[K, V]:
     ## assert_equal(m.remove(&"a"), .None)
     ## ```
     pub fn remove(&mut self, key: &K) -> V?:
-        match self.find_index(key):
+        match self.find_bucket(key):
             .None => .None
-            .Some(index) =>
+            .Some((ctrl_at, index, has_empty)) =>
+                store_u8(ctrl_at, if has_empty: 128 else: 254)
                 place := self.slots.at(index)
                 match place.read():
                     .Occupied(_, _, value) =>
@@ -825,7 +905,9 @@ impl[K < Eq & Hash, V] Iterator[(K, V)] for MapIntoIter[K, V]:
 impl[K < Clone & Eq & Hash, V < Clone] Clone for Map[K, V]:
     ## Returns a map with the same entries, in the same order, each key and value cloned.
     fn clone(&self) -> Map[K, V]:
-        let mut out = Map::[K, V].allocate_seeded(self.entry_capacity, self.seed)
+        if self.entry_capacity == 0:
+            return Map::[K, V].allocate_seeded(0, self.seed)
+        let mut out = Map::[K, V].allocate_uninit(self.entry_capacity, self.seed)
         let index: usize = 0
         while index < self.used:
             let slot: MapSlot[K, V] = match self.slots.at(index).as_ref():
@@ -833,7 +915,7 @@ impl[K < Clone & Eq & Hash, V < Clone] Clone for Map[K, V]:
                 .Deleted => .Deleted
             out.slots.at(index).write(slot)
             index += 1
-        copy_bytes(out.index_base(), self.index_base(), self.entry_capacity / 4 * 40)
+        copy_bytes(out.index_base(), self.index_base(), (self.entry_capacity >> 2) * 40)
         out.size = self.size
         out.used = self.used
         out

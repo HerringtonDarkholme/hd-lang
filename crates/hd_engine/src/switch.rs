@@ -29,7 +29,8 @@ pub struct Activation {
     pub low: usize,
     pub high: usize,
     /// Where a trap was: its code, instruction pointer, stack pointer, and
-    /// architecture-specific unwind registers (`x29`/`x30` on ARM64).
+    /// architecture-specific unwind registers (`x29`/`x30` on ARM64, `rbp` on
+    /// Windows x86-64).
     pub trap: u64,
     pub pc: usize,
     pub stack: usize,
@@ -38,6 +39,7 @@ pub struct Activation {
     /// Saved host stack limits (used on Windows TIB; zero elsewhere).
     pub host_stack_base: usize,
     pub host_stack_limit: usize,
+    pub host_dealloc_stack: usize,
 }
 
 /// How compiled code left.

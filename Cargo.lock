@@ -774,6 +774,7 @@ dependencies = [
  "tempfile",
  "wasm-encoder 0.261.0",
  "wasmparser 0.261.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -828,10 +829,8 @@ name = "hd_project"
 version = "0.0.16"
 dependencies = [
  "hd_base",
- "hd_stages",
  "hd_testkit",
  "serde",
- "serde_json",
 ]
 
 [[package]]
@@ -856,6 +855,7 @@ name = "hd_run_native"
 version = "0.0.16"
 dependencies = [
  "cap-fs-ext",
+ "cap-primitives",
  "cap-std",
  "flate2",
  "getrandom 0.4.3",
@@ -864,9 +864,11 @@ dependencies = [
  "hd_engine",
  "hd_host_abi",
  "hd_run",
+ "hostname",
  "hyper",
  "hyper-util",
  "libloading",
+ "process-wrap",
  "rayon",
  "rustix",
  "rustls",
@@ -876,6 +878,7 @@ dependencies = [
  "tokio",
  "ureq",
  "webpki-roots",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -943,6 +946,7 @@ dependencies = [
  "hd_host_abi",
  "hd_native",
  "hd_run",
+ "hd_run_native",
  "hd_run_wasmtime",
  "hd_stages",
 ]

@@ -5,6 +5,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(_MSC_VER)
+#include <intrin.h>
+/* stdlib.h has them as macros */
+#undef min
+#undef max
+#endif
 
 #include "qbe.h"
 
@@ -13,11 +19,19 @@
 
 /* The library compiles functions on several threads at once
  * (lib.c), so every mutable global belongs to one thread. */
-#if defined(__ELF__) && defined(__GNUC__)
+#if defined(_MSC_VER)
+	#define THREAD __declspec(thread)
+#elif defined(__ELF__) && defined(__GNUC__)
 	/* no call to __tls_get_addr() in position independent code */
 	#define THREAD _Thread_local __attribute__((tls_model("initial-exec")))
 #else
 	#define THREAD _Thread_local
+#endif
+
+#ifdef _MSC_VER
+	#define NORETURN __declspec(noreturn)
+#else
+	#define NORETURN _Noreturn
 #endif
 
 typedef unsigned char uchar;
@@ -192,7 +206,8 @@ enum J {
 	X(jfisle) X(jfislt) X(jfiuge) X(jfiugt) \
 	X(jfiule) X(jfiult) X(jffeq)  X(jffge)  \
 	X(jffgt)  X(jffle)  X(jfflt)  X(jffne)  \
-	X(jffo)   X(jffuo)  X(hlt)    X(jtbl)
+	X(jffo)   X(jffuo)  X(hlt)    X(jtbl)   \
+	X(tail)
 #define X(j) J##j,
 	JMPS(X)
 #undef X
@@ -285,6 +300,7 @@ struct Phi {
 
 enum {
 	ApartCopy = 1, /* imm of a copy whose ends should not share a register */
+	TailCall = 2,  /* in the imm of a call: see tailcall() */
 };
 
 enum {
@@ -537,6 +553,7 @@ struct Fn {
 	char late; /* amd64: a block after the first one makes the frame */
 	char nofp; /* amd64: %rbp holds values, not the frame's address */
 	uint outargs; /* amd64: with nofp, bytes for arguments of calls */
+	int inargs; /* bytes of its own arguments on the stack; -1: no call may leave as a jump */
 	char split; /* amd64: splitpaths() found what runs without calls */
 	char apart; /* amd64: the cold blocks go to a section of their own */
 	char traps; /* unused loads and divisions stay */
@@ -602,8 +619,8 @@ extern THREAD int objmode; /* write an object, not assembly */
 extern char debug['Z'+1];
 extern Target *targets[];
 void compile(Fn *, FILE *);
-void die_(char *, char *, ...) __attribute__((noreturn));
-void err(char *, ...) __attribute__((noreturn));
+NORETURN void die_(char *, char *, ...);
+NORETURN void err(char *, ...);
 
 /* util.c */
 typedef enum {
@@ -778,6 +795,10 @@ bs_firstbit(bits b)
 #if defined(__GNUC__) || defined(__clang__)
 	/* bsiter only calls bs_firstbit on a nonzero word. */
 	return __builtin_ctzll(b);
+#elif defined(_MSC_VER) && defined(_M_X64)
+	unsigned long idx;
+	_BitScanForward64(&idx, b);
+	return (int)idx;
 #else
 	int n = 0;
 	if (!(b & 0xffffffff)) {
@@ -995,6 +1016,9 @@ void splitpaths(Fn *);
 void hdlayout(Fn *);
 void freefp(Fn *);
 void sinkvalues(Fn *);
+Ins *tailcall(Blk *);
+Ins *lastcall(Blk *);
+int hasalloc(Fn *);
 
 /* ifopt.c */
 int ifconvert(Fn *fn);

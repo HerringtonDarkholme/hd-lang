@@ -239,9 +239,8 @@ impl Carried:
     fn step(&mut self, b: &mut Bounds, t: u32, work: &mut List[u32]) -> Result[bool, Refused]:
         let mut u = b.u
         names := u.names
-        pool := &names.pool
-        closed(pool, t, &mut self.rigid)?
-        match pool.get(t):
+        closed(&names.pool, t, &mut self.rigid)?
+        match names.pool.get(t):
             .Prim(_) => .Ok(true)
             .Never => .Ok(true)
             .Const(_) => .Ok(true)
@@ -255,7 +254,7 @@ impl Carried:
                 match id:
                     .Declared(def) => self.declared(b, def, args, work)
                     _ =>
-                        pool.list_onto(args, work)
+                        names.pool.list_onto(args, work)
                         .Ok(true)
             # It copies where its declaration says so (`ref.copy.generic`).
             .Assoc(assoc, _, _, _) =>
@@ -275,11 +274,11 @@ impl Carried:
             .Fn(_, _, _, _, _, _) => .Ok(true)
             # A closure copies when its captures do.
             .Closure(_, _, _, _, captures, _) =>
-                pool.list_onto(captures, work)
+                names.pool.list_onto(captures, work)
                 .Ok(true)
             # The hidden type's copies do not leak (`ref.copy.opaque`).
             .Opaque(_, _, _, _, bound) =>
-                match pool.trait_value(bound):
+                match names.pool.trait_value(bound):
                     .Some((trait_, _)) => .Ok(u.trait_implies(trait_, names.known.copy))
                     .None =>
                         .Err(

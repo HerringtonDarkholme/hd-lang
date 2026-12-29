@@ -158,24 +158,24 @@ thread_local! {
     static DONE: Done = const { Done };
 }
 
-/// Compiles the functions of `il`.
+/// Compiles the functions of `il` for the host target.
 pub fn compile(il: &[u32]) -> Result<Object> {
+    compile_for(crate::arch::QBE_TARGET, il)
+}
+
+/// Compiles the functions of `il` for `target`.
+fn compile_for(target: &CStr, il: &[u32]) -> Result<Object> {
     DONE.with(|_| ());
     let mut obj = std::mem::MaybeUninit::<Obj>::uninit();
     // SAFETY: the words and their number are of one slice, and QBE fills `obj` if it returns 0.
     let obj = unsafe {
-        if qbe_compile_words(
-            crate::arch::QBE_TARGET.as_ptr(),
-            il.as_ptr(),
-            il.len(),
-            obj.as_mut_ptr(),
-        ) != 0
-        {
+        if qbe_compile_words(target.as_ptr(), il.as_ptr(), il.len(), obj.as_mut_ptr()) != 0 {
             let why = CStr::from_ptr(qbe_error()).to_string_lossy();
             return Err(Error::msg(format!("QBE refused a function: {why}")));
         }
         obj.assume_init()
     };
+    let is_arm64 = target.to_bytes().starts_with(b"arm64");
     // SAFETY: each array is of its length, or null and empty, until the
     // thread's next call.
     unsafe {
@@ -192,7 +192,14 @@ pub fn compile(il: &[u32]) -> Result<Object> {
         });
         let relocations = slice(obj.rel, obj.rels).iter().map(|rel| {
             let section = u32::from(rel.section);
-            if !matches!(section, TEXT | COLD) || !crate::arch::supported_relocation(rel.kind) {
+            let ok_kind = if target == crate::arch::QBE_TARGET {
+                crate::arch::supported_relocation(rel.kind)
+            } else if is_arm64 {
+                matches!(rel.kind, 4 | 9 | 10 | 11)
+            } else {
+                matches!(rel.kind, 4 | 5)
+            };
+            if !matches!(section, TEXT | COLD) || !ok_kind {
                 return Err(Error::msg(format!(
                     "a relocation of kind {} in code",
                     rel.kind
@@ -226,4 +233,59 @@ unsafe fn slice<'a, T>(first: *const T, length: usize) -> &'a [T] {
     }
     // SAFETY: the caller's promise.
     unsafe { std::slice::from_raw_parts(first, length) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Compiles the full `qbe.files` compiler stage through QBE for every
+    /// supported engine target (`amd64_sysv`, `amd64_win`, `arm64`,
+    /// `arm64_apple`), exercising real Wasm-translated IL on all backends even
+    /// when cross-target hosts are not present.
+    #[test]
+    fn all_qbe_targets_compile_stage_il() -> Result<()> {
+        let mut parts = Vec::new();
+        let mut rest: &[u8] = include_bytes!(env!("HD_QBE_FILES"));
+        while let Some((length, after)) = rest.split_first_chunk() {
+            let (part, after) = after.split_at(u32::from_le_bytes(*length) as usize);
+            parts.push(part);
+            rest = after;
+        }
+        let [_wasm, _places, function_parts @ ..] = &parts[..] else {
+            return Err(Error::msg("qbe.files is truncated"));
+        };
+        let mut func_ils: Vec<Vec<u32>> = Vec::new();
+        for bytes in function_parts {
+            let words: Vec<u32> = bytes
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|word| u32::from_le_bytes(*word))
+                .collect();
+            let mut cursor = words.as_slice();
+            while !cursor.is_empty() {
+                let len = cursor[3] as usize + 2;
+                let (il, after) = cursor.split_at(len);
+                func_ils.push(il.to_vec());
+                let syms = after[2] as usize;
+                let sites = after[3] as usize;
+                cursor = &after[4 + syms + sites * Site::WORDS..];
+            }
+        }
+        assert!(!func_ils.is_empty(), "qbe.files had no functions");
+        for target in [c"amd64_sysv", c"amd64_win", c"arm64", c"arm64_apple"] {
+            let mut total_text = 0usize;
+            for il in &func_ils {
+                let obj = compile_for(target, il)?;
+                total_text += obj.text.len();
+            }
+            assert!(
+                total_text > 0,
+                "target {} emitted no machine code",
+                target.to_string_lossy()
+            );
+        }
+        Ok(())
+    }
 }

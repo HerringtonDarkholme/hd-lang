@@ -34,7 +34,6 @@ use pkg.tir.body.{
     BARE_LOCAL,
     Body,
     LOWERED,
-    L_PARAM,
     Place,
     PlaceRoot,
     Proj,
@@ -418,101 +417,57 @@ pub struct Ended:
     pub flag: u32
     lent: List[Lent]
 
-## Whether value `v` is an uncounted frame-promoted object: a closure
-## environment, a `Ref` into a frame slot, a frame trait-value coercion, a
-## same-value coercion or `RefDyn` of one, or a read of a `frame_locals` local.
+## Whether value `v` is an uncounted frame-promoted object, by O(1) lookup in
+## [`Body.frame_objects`].
 pub fn frame_value(em: &Em, v: u32) -> bool:
-    b := em.b
-    let cur = v
-    for _ in 0..16:
-        if cur == NONE || is_const(cur):
-            return false
-        at := usize(cur)
-        if at >= b.len():
-            return false
-        if closure.in_frame(em, cur):
-            return true
-        t := b.tags[at]
-        if t == tag.REF:
-            return b.b[at] & REF_FRAME != 0
-        if t == tag.COERCE:
-            if b.dyn_in_frame(at):
-                return true
-            if b.same_value_coercion(at):
-                cur = b.a[at]
-                continue
-            return false
-        if t == tag.REF_DYN:
-            blk := b.a[at]
-            if blk == NONE || is_const(blk) || usize(blk) >= b.len():
-                return false
-            cur = b.b[usize(blk)]
-            continue
-        if t == tag.READ && b.a[at] & BARE_LOCAL != 0:
-            l := b.a[at] & ~BARE_LOCAL
-            return em.frame_locals.contains_key(&l)
+    if v == NONE || is_const(v):
         return false
-    false
+    em.frame_objects.values.get(usize(v)).unwrap_or(false)
 
-## The locals a `Store` binds to a loan, which hold no count, the single-store
-## unaddressed locals holding a frame-promoted value, and the arguments that a
-## call through a value ends.
+## Whether local `l` is an unaddressed single-store root local holding an
+## uncounted frame-promoted object, by O(1) lookup in [`Body.frame_objects`].
+pub fn frame_local(em: &Em, l: u32) -> bool:
+    em.frame_objects.locals.get(usize(l)).unwrap_or(false)
+
+## The locals a `Store` binds to a loan, which hold no count, the single-pass
+## [`Body.frame_objects`] classification for sub-body 0, and the arguments
+## that a call through a value ends.
 pub fn bind_loans(em: &mut Em) -> Result[void, string]:
     b := em.b
     rows := em.facts.rows[usize(em.sub)].clone()
     em.steps += u64(rows.len())
-    let mut stores: Map[u32, u32] = {}
-    let mut store_val: Map[u32, u32] = {}
-    let mut multi: Map[u32, bool] = {}
     for row in &rows:
         i := usize(*row)
         if b.tags[i] == tag.CALL_VALUE && operation(em, *row, tag.RELEASE, PART_ARGUMENTS, 0):
             end_arguments(em, b.a[i], &b.call_args(i))?
-        if b.tags[i] == tag.STORE:
+        if b.tags[i] == tag.STORE && em.loans.contains_key(&b.b[i]):
             let .Some(p) = b.decode_place(b.a[i]) else:
                 return .Err("a malformed place")
             match p.root:
-                .Local(l) =>
-                    if !p.proj.is_empty():
-                        multi[l] = true
-                    else:
-                        n := stores.get(&l).copied().unwrap_or(0) + 1
-                        stores[l] = n
-                        if n == 1:
-                            store_val[l] = b.b[i]
-                        else:
-                            multi[l] = true
-                    if em.loans.contains_key(&b.b[i]) && p.proj.is_empty():
-                        w := b.b[i]
-                        if is_loan_value(&*b, w):
-                            # A selection of loans has no one read.
-                            held := match loan_read(&*b, w).map(fn(r): b.a[usize(r)]):
-                                .Some(from) if from & BARE_LOCAL != 0 =>
-                                    em.loan_locals.get(&(from & ~BARE_LOCAL)).copied()
-                                _ => .None
-                            em.loan_locals[l] = held.unwrap_or(w)
+                .Local(l) if p.proj.is_empty() =>
+                    w := b.b[i]
+                    if is_loan_value(&*b, w):
+                        # A selection of loans has no one read.
+                        held := match loan_read(&*b, w).map(fn(r): b.a[usize(r)]):
+                            .Some(from) if from & BARE_LOCAL != 0 =>
+                                em.loan_locals.get(&(from & ~BARE_LOCAL)).copied()
+                            _ => .None
+                        em.loan_locals[l] = held.unwrap_or(w)
                 _ => pass
     if em.sub == 0:
+        let mut in_root: List[bool] = List::filled(b.len(), false)
         for row in &rows:
-            i := usize(*row)
-            if b.tags[i] != tag.STORE:
-                continue
-            let .Some(p) = b.decode_place(b.a[i]) else:
-                continue
-            let .Local(l) = p.root else:
-                continue
-            if (
-                !p.proj.is_empty()
-                || multi.contains_key(&l)
-                || em.is_cell(l)
-                || em.loan_locals.contains_key(&l)
-                || em.borrowed.contains_key(&l)
-                || b.local_flags[usize(l)] & L_PARAM != 0
-                || em.facts.captured.contains_key(&l)
-            ):
-                continue
-            if store_val.get(&l).copied().is_some_and(fn(v): frame_value(em, v)):
-                em.frame_locals[l] = true
+            in_root[usize(*row)] = true
+        fo := b.frame_objects(
+            &in_root,
+            fn(i: usize) -> bool: closure.in_frame(em, u32(i)) || (b.tags[i] == tag.REF && b.b[i] & REF_FRAME != 0) || b.dyn_in_frame(i),
+            fn(_i: usize) -> bool: false,
+            fn(i: usize) -> bool:
+                match em.link.cx.pool.get(em.ty_of(u32(i))):
+                    .TraitValue(_, _, _) => true
+                    _ => false
+        )
+        em.frame_objects = fo
     .Ok(())
 
 ## Gives each of `args` that a call of function value `callee` ends a flag.
@@ -1071,7 +1026,7 @@ pub fn release_local(em: &mut Em, l: u32, ls: &List[u32], t: u32) -> Result[void
         count.count_address(&mut em.code, em.link.runtime.retain, true, false)
         em.code.op(op.END)
         return .Ok(())
-    if em.loan_locals.contains_key(&l) || em.frame_locals.contains_key(&l):
+    if em.loan_locals.contains_key(&l) || frame_local(em, l):
         return .Ok(())
     if em.is_cell(l): cell.release_cell(em, l, ls[0]) else: count_locals(em, ls, t, false)
 

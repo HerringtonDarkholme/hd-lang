@@ -340,8 +340,6 @@ slot_off(Ref r, const Enc *e)
 	if (s == -1)
 		return 16 + e->frame;
 	if (s < 0) {
-		if (e->fn->vararg && !T.apple)
-			return 16 + e->frame + 192 - (s + 2);
 		return 16 + e->frame - (s + 2);
 	}
 	return 16 + e->padding + 4 * (uint64_t)s;
@@ -600,6 +598,32 @@ e_epilogue(const Enc *e)
 		w32(0xa8c17bfdu);
 		e_sp_adj(0, e->frame);
 	}
+}
+
+/* The jump of a Jtail, for its call i.  The epilogue may restore the register
+ * that the callee's address is in, and leaves x17 alone. */
+static void
+e_tail(const Ins *i, int framed, const Enc *e)
+{
+	const Con *c;
+	uint32_t r;
+
+	if (rtype(i->arg[0]) == RCon) {
+		if (framed)
+			e_epilogue(e);
+		c = &e->fn->con[i->arg[0].val];
+		assert(c->type == CAddr && c->sym.type == SGlo && c->bits.i == 0);
+		coderel(0, QBE_AARCH64_CALL26, objref(c->sym), 0);
+		w32(0x14000000u); /* b sym */
+		return;
+	}
+	r = gpreg(i->arg[0].val);
+	if (framed) {
+		e_mov_reg(1, REG_IP1, r);
+		e_epilogue(e);
+		r = REG_IP1;
+	}
+	w32(0xd61f0000u | (r << 5)); /* br xn */
 }
 
 /* Atomics: sequentially consistent via ARMv8.0 acquire/release LL/SC. */
@@ -1801,6 +1825,9 @@ arm64_encfn(Fn *fn)
 	uint64_t *live_map;
 	int lbl, apart = 0, framed;
 
+	/* hd makes no function with variable arguments, whose registers
+	 * this prologue would have to save */
+	assert(!fn->vararg || T.apple);
 	fn->njt = 0;
 	for (b = fn->start; b; b = b->link)
 		if (b->jmp.type == Jjtbl && !b->jtbl_owner)
@@ -1827,6 +1854,7 @@ arm64_encfn(Fn *fn)
 			next = 0;
 
 		uint64_t live_out = live_map[b->id];
+		Ins *tail = b->jmp.type == Jtail ? lastcall(b) : 0;
 		Ins *cbz_ins = arm64_can_fuse_cbz(b, fn);
 		Ins *flag_ins = arm64_can_fuse_flag_cbz(b, cbz_ins, live_out);
 		uint tbz_bit = 0;
@@ -2094,6 +2122,8 @@ arm64_encfn(Fn *fn)
 				}
 			}
 
+			if (i == tail)
+				break;
 			uint32_t next_w32 = arm64_w32_mask(i, w32_mask);
 			e_ins(i, &e);
 			w32_mask = next_w32;
@@ -2110,6 +2140,9 @@ arm64_encfn(Fn *fn)
 			if (!(fn->late && b->frame == FrNone))
 				e_epilogue(&e);
 			w32(0xd65f03c0u); /* ret */
+			break;
+		case Jtail:
+			e_tail(tail, !(fn->late && b->frame == FrNone), &e);
 			break;
 		case Jjmp:
 			if (b->s1 != next)

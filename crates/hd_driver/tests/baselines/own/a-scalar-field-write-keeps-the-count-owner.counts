@@ -407,6 +407,5 @@ pub fn main() -> void $ Console:
     println(heap(text))
 >   retain string (stored)
 >   release app.main.Record [text.0] (last use)
->   release *mut app.main.Record (last use)
     println(indexed([1]))
     println(text)

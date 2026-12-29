@@ -158,9 +158,11 @@ impl Map {
         Ok(())
     }
 
-    /// Maps `length` bytes of `file` shared at `from`.
-    pub fn share_file(&self, from: usize, length: usize, file: &File) -> Result<()> {
-        self.share_fd(from, length, file.as_raw_fd())
+    /// A file's `length` bytes, which are all of it, for reads and writes.
+    pub fn shared(file: &File, length: usize) -> Result<Map> {
+        let map = Map::reserve(length)?;
+        map.share_fd(0, length, file.as_raw_fd())?;
+        Ok(map)
     }
 
     /// A file's `length` bytes, mapped read-only (later made executable in part).
@@ -194,6 +196,15 @@ impl Drop for Map {
         let _ = unsafe { libc::munmap(self.first.cast(), self.length) };
     }
 }
+
+/// Prepares a reserved stack mapping: opens the usable stack above the guard zone.
+pub fn prepare_stack(map: &Map, guard: usize, size: usize) -> Result<()> {
+    map.open(guard, size)
+}
+
+/// Re-arms the stack overflow guard after a stack-overflow trap (no-op on
+/// macOS, where the guard zone stays `PROT_NONE`).
+pub fn reset_stack_guard(_activation: &Activation) {}
 
 // ---------------------------------------------------------------------------
 // Shared memory backing (unlinked temporary file)
