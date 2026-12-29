@@ -23,8 +23,6 @@ fn the_tests_of_the_command_pass() {
     let released = crate::released();
     let engine = if cfg!(feature = "native") {
         "native"
-    } else if cfg!(feature = "wasmtime") {
-        "wasmtime"
     } else {
         "node"
     };
@@ -38,7 +36,7 @@ fn the_tests_of_the_command_pass() {
     });
     let verifies = if cfg!(debug_assertions) { "yes" } else { "no" };
     let mut command = crate::hd_cmd(root, &cache);
-    if cfg!(feature = "wasmtime") {
+    if cfg!(feature = "native") {
         // Some of them build a C library.
         command.env("HD_TESTED_RUSTC", hd_testkit::cdylib::rustc());
     }

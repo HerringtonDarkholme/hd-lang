@@ -126,7 +126,7 @@ impl Settings:
             _ => return .Err("unknown HD_CONFORMANCE_ENGINE: $engine")
         if engines != .Node && !given.wasmtime:
             return .Err(
-                "HD_CONFORMANCE_ENGINE=$engine needs the wasmtime engine; rerun with --features wasmtime",
+                "HD_CONFORMANCE_ENGINE=$engine needs the wasmtime engine; rerun with --features native",
             )
         optimized := match given.set("PIPELINE").unwrap_or("dev"):
             "dev" => false
@@ -268,7 +268,7 @@ tests:
         assert_equal(read({ "ENGINE": "wasmtime" }).engines, .Compare)
         assert_equal(read({ "ENGINE": "wasmtime-only" }).engines, .WasmtimeOnly)
         assert_equal(refused("ENGINE", "typo"), "unknown HD_CONFORMANCE_ENGINE: typo")
-        assert(refused("ENGINE", "wasmtime", false).contains("rerun with --features wasmtime"))
+        assert(refused("ENGINE", "wasmtime", false).contains("rerun with --features native"))
 
     it("each other variable has its values, and an empty one is none"):
         for name in ["PIPELINE", "TARGET", "TIER", "PHASE", "SHARD", "DETERMINISM", "WASM_DIGEST"]:

@@ -131,7 +131,7 @@ fn installed() -> Option<&'static Installed> {
 #[cfg(feature = "testing")]
 #[must_use]
 pub fn embedded() -> &'static hd_stages::testing::Embedded {
-    #[cfg(feature = "wasmtime")]
+    #[cfg(feature = "native")]
     {
         use hd_stages::testing::Embedded;
         static STAGES: OnceLock<Embedded> = OnceLock::new();
@@ -141,7 +141,7 @@ pub fn embedded() -> &'static hd_stages::testing::Embedded {
             Embedded::on(Arc::new(stages))
         })
     }
-    #[cfg(not(feature = "wasmtime"))]
+    #[cfg(not(feature = "native"))]
     hd_stages::testing::embedded()
 }
 

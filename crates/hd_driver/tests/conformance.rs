@@ -17,7 +17,7 @@
 //! | Variable | What it does |
 //! | --- | --- |
 //! | `HD_CONFORMANCE_ONLY=a,b` | takes the cases whose path or rule contains a part, and prints why each other than a pass is none. Only CI (`CI=true`) runs the suite without it, or with it more than half of the suite. It also names std's modules (`std/`, `std-doc/`) and the places of the examples |
-//! | `HD_CONFORMANCE_ENGINE` | `node`, the default; `wasmtime`, which runs each program on both engines, fails when they differ, and judges by Wasmtime; `wasmtime-only`. Each engine runs a build made for it (`docs/compiler/optimizer.md` §5, Q3). Both need `--features wasmtime` |
+//! | `HD_CONFORMANCE_ENGINE` | `node`, the default; `wasmtime`, which runs each program on both engines, fails when they differ, and judges by Wasmtime; `wasmtime-only`. Each engine runs a build made for it (`docs/compiler/optimizer.md` §5, Q3). Both need `--features native` |
 //! | `HD_CONFORMANCE_PIPELINE` | `dev`, the default, or `optimized` |
 //! | `HD_CONFORMANCE_CHECKED=1` | builds with the checked runtime (`docs/compiler/wasm.md` §23.24): a leak, a double free or a count change on a freed block panics `count-audit` |
 //! | `HD_CONFORMANCE_TARGET` | `wasm32`, the default, or `wasm64`, for the cases whose `# fixture-target:` allows it |
@@ -59,7 +59,7 @@ use serde_json::{Value, json};
 #[path = "conformance/node.rs"]
 mod node;
 
-#[cfg(feature = "wasmtime")]
+#[cfg(feature = "native")]
 #[path = "conformance/wasmtime.rs"]
 mod wasmtime;
 
@@ -203,9 +203,9 @@ impl Job<'_> {
                 Value::Null
             }
             Ask::Clock => json!(self.started.elapsed().as_secs_f64()),
-            #[cfg(feature = "wasmtime")]
+            #[cfg(feature = "native")]
             Ask::CodeCache => return Ok(Some(wasmtime::code_cache_line().into_bytes())),
-            #[cfg(not(feature = "wasmtime"))]
+            #[cfg(not(feature = "native"))]
             Ask::CodeCache => Value::Null,
         };
         Ok(Some(given.to_string().into_bytes()))
@@ -215,7 +215,7 @@ impl Job<'_> {
         let wasm = &self.modules[run.module];
         match run.engine.as_str() {
             "node" => node::run(wasm, run.profile.as_deref(), &run.work),
-            #[cfg(feature = "wasmtime")]
+            #[cfg(feature = "native")]
             "wasmtime" => wasmtime::run(wasm, run),
             other => Err(format!("this build of the tests has no engine {other}")),
         }
@@ -491,7 +491,7 @@ fn given(threads: usize) -> Value {
             (name, value)
         })
         .collect();
-    json!({ "env": env, "wasmtime": cfg!(feature = "wasmtime"), "jobs": threads })
+    json!({ "env": env, "wasmtime": cfg!(feature = "native"), "jobs": threads })
 }
 
 #[derive(Deserialize)]
@@ -534,7 +534,7 @@ fn run(part: &Value) {
     // takes a chain of `grammar.limit.chain`'s 10,000 links.
     let stack = hd_driver::sched::pool::WORKER_STACK;
     // The drop of Wasmtime's code cache, after the run, writes its sizes.
-    #[cfg(feature = "wasmtime")]
+    #[cfg(feature = "native")]
     let (stack, _code) = if plan["wasmtime"] == true {
         (stack.max(wasmtime::worker_stack()), wasmtime::code_cache())
     } else {

@@ -10,10 +10,10 @@ use hd_run::RunEnd;
 use std::io::{BufRead, BufReader, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-#[cfg(any(all(test, unix), not(feature = "wasmtime")))]
+#[cfg(any(all(test, unix), not(feature = "native")))]
 use std::sync::atomic::{AtomicU32, Ordering};
 
-#[cfg(not(feature = "wasmtime"))]
+#[cfg(not(feature = "native"))]
 use crate::report::quote;
 
 use hd_stages::node::{HOST, NODE_ENGINE, NodeChild, no_node, spawn};
@@ -27,7 +27,7 @@ pub(crate) fn node_command() -> Command {
 /// package's `native/<target-triple>/` folder (`cli.host.c.file`).
 #[derive(Clone, Debug)]
 #[cfg_attr(
-    not(feature = "wasmtime"),
+    not(feature = "native"),
     expect(dead_code, reason = "only that engine opens a library")
 )]
 pub struct CLibrary {
@@ -86,7 +86,7 @@ fn launcher() -> Option<String> {
 /// A directory with the host's files, removed on drop.
 pub(crate) struct Scratch(pub(crate) PathBuf);
 
-#[cfg(any(all(test, unix), not(feature = "wasmtime")))]
+#[cfg(any(all(test, unix), not(feature = "native")))]
 impl Scratch {
     pub(crate) fn new() -> Result<Self, String> {
         static NEXT: AtomicU32 = AtomicU32::new(0);
@@ -97,7 +97,7 @@ impl Scratch {
         Ok(s)
     }
 
-    #[cfg(not(feature = "wasmtime"))]
+    #[cfg(not(feature = "native"))]
     fn write(&self, name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
         let path = self.0.join(name);
         std::fs::write(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -114,7 +114,7 @@ impl Drop for Scratch {
 /// Runs the program `hd`, whose one host trait `root` is the launcher's
 /// (`host/launcher.ts`), through its `glue`. `handed` is the file for what the
 /// command runs last.
-#[cfg(not(feature = "wasmtime"))]
+#[cfg(not(feature = "native"))]
 pub(crate) fn run_program(
     wasm: &[u8],
     host: &hd_run::HostSetup,

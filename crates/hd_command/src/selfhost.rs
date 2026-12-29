@@ -30,7 +30,7 @@ use std::time::Duration;
 
 use hd_base::Hash128;
 use hd_driver::selfhost::{Front, Ported};
-#[cfg(not(feature = "wasmtime"))]
+#[cfg(not(feature = "native"))]
 use hd_stages::host_abi::HostAbi;
 use hd_stages::{Program, StageDir};
 
@@ -125,7 +125,7 @@ pub(crate) fn install() -> Result<(), String> {
 
 /// A program's machine code, or, on Node, its immutable hash-named `.wasm` copy.
 pub(crate) struct Image {
-    #[cfg_attr(not(feature = "wasmtime"), allow(dead_code))]
+    #[cfg_attr(not(feature = "native"), allow(dead_code))]
     pub(crate) hash: Hash128,
     key: Hash128,
     path: PathBuf,
@@ -171,7 +171,7 @@ fn shipped(dir: &Path, key: Hash128, path: &Path) -> Option<PathBuf> {
 ///
 /// cost: a copy of the 9 runtime `.wasm` files plus a native compile of each
 /// module not held by `hd_native`, on `cli.jobs` threads, about 5 CPU seconds.
-#[cfg(feature = "wasmtime")]
+#[cfg(feature = "native")]
 pub(crate) fn ship(dir: &Path) -> Result<(), String> {
     stages()?.copy_to(dir, &Program::RUN, env!("CARGO_PKG_VERSION"))?;
     let dest = StageDir::open(
@@ -197,7 +197,7 @@ pub(crate) fn start_reporter() -> Result<Box<dyn Front>, String> {
 }
 
 /// Starts the host bindings' generators (`selfhost/src/host_abi`).
-#[cfg(not(feature = "wasmtime"))]
+#[cfg(not(feature = "native"))]
 pub(crate) fn start_host_abi() -> Result<HostAbi, String> {
     load_tool(Program::HostAbi, exit_unusable).map(HostAbi::new)
 }
@@ -263,7 +263,7 @@ fn apart() -> bool {
 /// cost: one manifest lookup; the native compile once per module and cache, or
 /// none in a release. Under [`keep_apart`], a copy of the cache's image, since
 /// Windows removes no file that runs, or the compile when there is none.
-#[cfg(feature = "wasmtime")]
+#[cfg(feature = "native")]
 pub(crate) fn program_image() -> Result<PathBuf, String> {
     let own = image_by(
         Program::Hd,
@@ -285,7 +285,7 @@ pub(crate) fn program_image() -> Result<PathBuf, String> {
 
 /// The JavaScript glue of the program `hd`'s host traits, which the images'
 /// folder keeps: a program writes it.
-#[cfg(not(feature = "wasmtime"))]
+#[cfg(not(feature = "native"))]
 pub(crate) fn program_glue() -> Result<String, String> {
     let dir = stages()?;
     let mut key = hd_base::StableHasher::new("selfhost-glue-v1");
@@ -462,7 +462,7 @@ mod tests {
 
     /// A release's image is run where it is, if it is of the key that this
     /// `hd` and this machine need, and is not marked.
-    #[cfg(feature = "wasmtime")]
+    #[cfg(feature = "native")]
     #[test]
     fn a_release_holds_images() -> Result<(), String> {
         let root = std::env::temp_dir();
@@ -485,7 +485,7 @@ mod tests {
     /// Every program that a command may run is in a release, as an image or in
     /// `hd` as its own machine code. None is that only tests or the website's
     /// compiler run.
-    #[cfg(feature = "wasmtime")]
+    #[cfg(feature = "native")]
     #[test]
     fn a_release_holds_every_programs_image() {
         let dir = StageDir::dev().expect("checkout stages");
@@ -509,7 +509,7 @@ mod tests {
     /// On Node, `published` copies the verified `.wasm` to an immutable
     /// hash-named file in the images folder; replacing the source stage file
     /// afterwards never makes Node run the replacement.
-    #[cfg(not(feature = "wasmtime"))]
+    #[cfg(not(feature = "native"))]
     #[test]
     fn a_replaced_node_stage_file_does_not_run() -> Result<(), String> {
         use hd_driver::selfhost::StageRunner as _;

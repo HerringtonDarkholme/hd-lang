@@ -65,7 +65,7 @@ it("refuses Wasmtime in a build without it"):
     asked := at.hd!(["--engine", "wasmtime", "main.wasm"])
     exits(&asked, 101)
     assert(asked.stderr.contains("no wasmtime engine"), asked.stderr)
-    assert(asked.stderr.contains("--features wasmtime"), asked.stderr)
+    assert(asked.stderr.contains("--features native"), asked.stderr)
     named := at.command!(["main.wasm"]).env("HD_ENGINE", "wasmtime").run!().unwrap()
     exits(&named, 101)
     assert(
@@ -78,7 +78,7 @@ it("refuses Wasmtime in a build without it"):
     built := at.hd!(["build", "--engine", "wasmtime"])
     exits(&built, 101)
     assert(built.stderr.contains("no wasmtime engine"), built.stderr)
-    assert(built.stderr.contains("--features wasmtime"), built.stderr)
+    assert(built.stderr.contains("--features native"), built.stderr)
     assert(!at.has!("build"), "it built something")
 
 # `cli.engine.select`: `--engine` wins over `HD_ENGINE`, which is read only

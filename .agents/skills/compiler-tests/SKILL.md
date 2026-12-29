@@ -175,7 +175,7 @@ be 0. Use `nice` and `-j 2`, with the dev profile.
   snapshot targets before push: `cargo test -j 2 -p hd_driver --test stages`
   and `HD_CONFORMANCE_ONLY=<parts of the cases' names> bash scripts/hd-tools.sh
   cli-conformance --hd target/debug/hd`, after `cargo build -p hd_command
-  --features wasmtime,testing`. Review every diff;
+  --features native,testing`. Review every diff;
   keep `RUST_TEST_THREADS=2`, `HD_TEST_JOBS=2`, and a scratch `HD_CACHE`.
 - Bench byte-identity only when codegen could change.
 - No workspace-wide `cargo test`, no `--all-features`, no unfocused

@@ -272,7 +272,7 @@ impl Case:
         if !tested.wasmtime && needs_wasmtime(&steps):
             return .Ok(
                 .UnsupportedOptionalEngine(
-                    "explicit --engine wasmtime needs an hd built with --features wasmtime",
+                    "explicit --engine wasmtime needs an hd built with --features native",
                 ),
             )
         if !self.runner.git && self.needs_git!(&steps)?:

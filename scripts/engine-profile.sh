@@ -6,7 +6,7 @@
 # stays the same. Run scripts/build-stages.sh before it.
 #
 #   bash scripts/engine-profile.sh
-#   cargo build --release -p hd_command --features wasmtime
+#   cargo build --release -p hd_command --features native
 #
 # With counts, `hd check` of selfhost/ takes a tenth less processor time.
 #
@@ -20,7 +20,7 @@ out="$root/target/engine-profile"
 rm -rf "$out"
 mkdir -p "$out/records" "$out/work"
 HD_ENGINE_RECORDS="$out/records" cargo build --release \
-  -p hd_command --features wasmtime
+  -p hd_command --features native
 # A later build takes its place in target/.
 cp target/release/hd "$out/hd"
 

@@ -154,9 +154,9 @@ pub type File = Box<dyn Fn() -> Result<PathBuf, String> + Send + Sync>;
 /// matching manifest digest `expected`, so that it reads no image of it.
 #[must_use]
 pub fn holds(program: Program, expected: hd_base::Hash128) -> bool {
-    #[cfg(feature = "native")]
+    #[cfg(feature = "dist")]
     return hd_native::holds(program, expected);
-    #[cfg(not(feature = "native"))]
+    #[cfg(not(feature = "dist"))]
     {
         let _ = (program, expected);
         false

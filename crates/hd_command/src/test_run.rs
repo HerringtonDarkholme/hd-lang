@@ -16,15 +16,15 @@ use crate::Wall;
 use crate::asked::whole;
 use crate::test_cmd::{Package, flag, package};
 
-#[cfg(not(feature = "wasmtime"))]
+#[cfg(not(feature = "native"))]
 #[path = "test_run/absent.rs"]
 mod in_process;
-#[cfg(feature = "wasmtime")]
+#[cfg(feature = "native")]
 mod in_process;
 
 /// The kinds of the events of a run.
 const END: u8 = 0;
-#[cfg(feature = "wasmtime")]
+#[cfg(feature = "native")]
 const CASE: u8 = 1;
 const FAILED: u8 = 2;
 const LINE: u8 = 3;

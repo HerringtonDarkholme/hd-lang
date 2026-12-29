@@ -35,7 +35,7 @@ pub fn terminal!(
 ) -> u8 $ Clock + Console + ConsoleInput + Env + FsRead + FsWrite + Launcher + Machine + Process + Sys:
     if $.use(Launcher).target().is_none():
         return fail(
-            "the REPL runs on wasmtime, and this build of hd has none; rebuild with `--features wasmtime`",
+            "the REPL runs on wasmtime, and this build of hd has none; rebuild with `--features native`",
         )
     color := is_terminal(ConsoleStream.Stdout) && $.use(Env).get("NO_COLOR").is_none()
     session!(.Wasmtime, .Terminal(color))

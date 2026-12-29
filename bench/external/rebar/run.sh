@@ -2,7 +2,7 @@
 # Runs rebar's curated set and regex-redux on std.regex (bench/external/rebar) and on
 # Rust regex, PCRE2, Go and V8, then prints the table (the hd rebar-report task).
 # usage: bash bench/external/rebar/run.sh [REBAR_DIR] [CSV]
-# HD names a compiler built with `--features wasmtime` whose adjacent
+# HD names a compiler built with `--features native` whose adjacent
 # lib/std is today's (default target/release/hd); HD_CACHE is passed through.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../../.." && pwd)

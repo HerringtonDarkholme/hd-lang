@@ -107,7 +107,7 @@ fn verified_objects() -> std::path::PathBuf {
         objects: shared_folder("hd-verified-objects"),
         images: shared().images.clone(),
     };
-    if cfg!(feature = "wasmtime") {
+    if cfg!(feature = "native") {
         for args in [&["run"][..], &["run", "--release"]] {
             prime(&of, true, args);
         }
@@ -121,7 +121,7 @@ fn verified_objects() -> std::path::PathBuf {
 ///
 /// cost: a copy of each program, 32 MB in all, and of the images.
 fn released() -> Option<hd_testkit::Scratch> {
-    if cfg!(not(feature = "wasmtime")) {
+    if cfg!(not(feature = "native")) {
         return None;
     }
     let dir = hd_testkit::Scratch::new(env!("CARGO_TARGET_TMPDIR"), "released-stages");
@@ -207,7 +207,7 @@ fn hd_cmd(root: &std::path::Path, cache: &std::path::Path) -> std::process::Comm
 }
 
 /// `hd ARGS` in `root`, over the cache beside it (`root.cache`).
-#[cfg(feature = "wasmtime")]
+#[cfg(feature = "native")]
 fn hd(root: &std::path::Path, args: &[&str]) -> std::process::Output {
     hd_cmd(root, &root.with_extension("cache"))
         .args(args)
@@ -215,7 +215,7 @@ fn hd(root: &std::path::Path, args: &[&str]) -> std::process::Output {
         .expect("run hd")
 }
 
-#[cfg(feature = "wasmtime")]
+#[cfg(feature = "native")]
 #[test]
 fn hd_stages_override_checks_version_and_runs_altered_stage() {
     use hd_stages::{MANIFEST, Program, StageDir, format_manifest};
@@ -273,7 +273,7 @@ fn hd_stages_override_checks_version_and_runs_altered_stage() {
 }
 
 mod in_hd;
-#[cfg(feature = "wasmtime")]
+#[cfg(feature = "native")]
 mod native_companion;
-#[cfg(feature = "wasmtime")]
+#[cfg(feature = "native")]
 mod native_parity;

@@ -9,7 +9,7 @@ use std::sync::{Mutex, PoisonError};
 use hd_base::wire::Writer;
 pub(crate) use hd_driver::diagnostics::Diag;
 use hd_driver::diagnostics::encode;
-#[cfg(not(feature = "wasmtime"))]
+#[cfg(not(feature = "native"))]
 pub(crate) use hd_driver::diagnostics::quote;
 use hd_run::RawFrame;
 
@@ -21,7 +21,7 @@ const LINES: u8 = 0;
 const SUMMARY: u8 = 1;
 const FRAMES: u8 = 2;
 const NAMES: u8 = 3;
-#[cfg(feature = "wasmtime")]
+#[cfg(feature = "native")]
 const PROFILE: u8 = 4;
 
 /// The sections that name a panic's frames.
@@ -81,7 +81,7 @@ pub(crate) fn name_functions(
 /// with the names of its functions.
 ///
 /// cost: the sections that name functions and the profile, once each way.
-#[cfg(feature = "wasmtime")]
+#[cfg(feature = "native")]
 pub(crate) fn name_profile(wasm: &[u8], profile: &[u8]) -> Result<Vec<u8>, String> {
     let mut job = job(PROFILE);
     put_sections(&mut job, &hd_run::sections_of(wasm, &[2], &FUNCTION_NAMES)?);

@@ -9,7 +9,7 @@
 //! cost: on Wasmtime nothing beside the run itself; on Node the module once
 //! to a file and back.
 
-#[cfg(not(feature = "wasmtime"))]
+#[cfg(not(feature = "native"))]
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -197,7 +197,7 @@ pub(crate) fn hand_over(file: PathBuf) {
 }
 
 /// What the command runs last, if it runs a program.
-#[cfg(feature = "wasmtime")]
+#[cfg(feature = "native")]
 pub(crate) fn next() -> Option<Next> {
     NEXT.lock().unwrap_or_else(PoisonError::into_inner).take()
 }
@@ -219,7 +219,7 @@ impl Handed {
 
     /// What `file` holds, which is then removed; none for a command that runs
     /// no program.
-    #[cfg(not(feature = "wasmtime"))]
+    #[cfg(not(feature = "native"))]
     pub(crate) fn next(file: &Path) -> Result<Option<Next>, String> {
         let bytes = match std::fs::read(file) {
             Ok(bytes) => bytes,

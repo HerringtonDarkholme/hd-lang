@@ -1448,7 +1448,7 @@ jobs:
         if: github.event_name == 'schedule'
         shell: bash
         run: |
-          cargo build -j 2 --release --locked -p hd_command --features wasmtime
+          cargo build -j 2 --release --locked -p hd_command --features native
           echo "$PWD/target/release" >> "$GITHUB_PATH"
       # The install's one large crate, hd_native, takes most of the job, and
       # nothing else runs here, so cargo has the runner's four cores.
@@ -1546,7 +1546,7 @@ jobs:
 
       - &host-lint
         name: Lint host crates
-        run: cargo clippy -p hd_run_wasmtime -p hd_command --features hd_command/dist,hd_driver/wasmtime --all-targets -- -D warnings
+        run: cargo clippy -p hd_run_wasmtime -p hd_command --features hd_command/dist,hd_driver/native --all-targets -- -D warnings
 
       - &host-build
         name: Build host test binaries and the matching std manifest
@@ -1555,7 +1555,7 @@ jobs:
           HD: hd
         run: |
           node -e "require('node:fs').mkdirSync('target', {recursive: true})"
-          cargo --config .github/cargo-host-tests.toml test --release --no-fail-fast --features hd_command/dist,hd_driver/wasmtime -p hd_cache -p hd_project -p hd_run -p hd_run_wasmtime -p hd_command --no-run --message-format=json-render-diagnostics > target/ci-host-build.json
+          cargo --config .github/cargo-host-tests.toml test --release --no-fail-fast --features hd_command/dist,hd_driver/native -p hd_cache -p hd_project -p hd_run -p hd_run_wasmtime -p hd_command --no-run --message-format=json-render-diagnostics > target/ci-host-build.json
           export PATH="$PWD/target/release:$PATH"
           node scripts/bootstrap-tools-std.ts target/ci-host-build.json
           export HD_STD="$PWD/target/tools-bootstrap/lib/std"
@@ -1574,7 +1574,7 @@ jobs:
       # Rustdoc still needs Cargo and the built dependencies.
       - &host-docs
         name: Test host documentation
-        run: cargo --config .github/cargo-host-tests.toml test --release --doc --no-fail-fast --features hd_command/dist,hd_driver/wasmtime -p hd_cache -p hd_project -p hd_run -p hd_run_wasmtime -p hd_command
+        run: cargo --config .github/cargo-host-tests.toml test --release --doc --no-fail-fast --features hd_command/dist,hd_driver/native -p hd_cache -p hd_project -p hd_run -p hd_run_wasmtime -p hd_command
 
       - &host-list
         name: List host tests

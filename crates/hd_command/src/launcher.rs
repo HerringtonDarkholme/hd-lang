@@ -29,7 +29,7 @@ use crate::asked::run::Next;
 use crate::repl::Desk;
 use crate::{HD_FAILURE, disk, fail};
 
-#[cfg(feature = "wasmtime")]
+#[cfg(feature = "native")]
 mod native;
 
 /// Runs the command line `args` as the program does.
@@ -78,7 +78,7 @@ fn setup(contract: &Contract, args: Vec<String>) -> HostSetup {
     }
 }
 
-#[cfg(feature = "wasmtime")]
+#[cfg(feature = "native")]
 fn run_on_engine(args: Vec<String>) -> Result<(RunEnd, Option<Next>), String> {
     let image = crate::selfhost::program_image()?;
     let native = hd_run::artifact::Native::open(&image)?;
@@ -89,7 +89,7 @@ fn run_on_engine(args: Vec<String>) -> Result<(RunEnd, Option<Next>), String> {
     Ok((end, crate::asked::run::next()))
 }
 
-#[cfg(not(feature = "wasmtime"))]
+#[cfg(not(feature = "native"))]
 fn run_on_engine(args: Vec<String>) -> Result<(RunEnd, Option<Next>), String> {
     let wasm = crate::selfhost::stages()?.read(hd_stages::Program::Hd)?;
     let contract = hd_host_abi::schema::from_wasm(&wasm)?.unwrap_or_default();
@@ -117,7 +117,7 @@ enum Asked {
     Target,
     Engines,
     Compile(Vec<u8>),
-    #[cfg(feature = "wasmtime")]
+    #[cfg(feature = "native")]
     Prompt(Vec<u8>),
     LockFile(String),
     ExistingLockFile(String),
@@ -176,7 +176,7 @@ fn launcher(asked: Asked, desk: &Arc<Desk>) -> Answer {
         Asked::Compile(job) => Answer::Later(Box::new(move || {
             crate::asked::answer(&job, &desk).map(Value::Bytes)
         })),
-        #[cfg(feature = "wasmtime")]
+        #[cfg(feature = "native")]
         Asked::Prompt(said) => Answer::Later(Box::new(move || desk.prompt(said).map(Value::Bytes))),
         asked => Answer::Now(told(&asked)),
     }
@@ -188,7 +188,7 @@ fn told(asked: &Asked) -> Answered {
         Asked::DefaultJobs => return Ok(Value::Count(crate::default_jobs())),
         Asked::Releases => return Ok(Value::Text(releases())),
         Asked::Target => {
-            let target = cfg!(feature = "wasmtime").then(|| crate::node::TARGET_TRIPLE.to_owned());
+            let target = cfg!(feature = "native").then(|| crate::node::TARGET_TRIPLE.to_owned());
             return Ok(Value::Known(target));
         }
         Asked::Engines => return Ok(Value::Text(crate::engine::EngineKind::offered())),

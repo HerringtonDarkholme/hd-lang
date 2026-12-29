@@ -39,7 +39,7 @@ pub fn named(name: string) -> Result[Engine, string]:
         "native" => .Ok(.Native)
         _ => .Err("`$name` is no engine; the engines are `node`, `wasmtime` and `native`")
 
-let NO_WASMTIME: string = "this build of hd has no wasmtime engine; rebuild with `--features wasmtime`"
+let NO_WASMTIME: string = "this build of hd has no wasmtime engine; rebuild with `--features native`"
 let NO_NATIVE: string = "this build of hd has no native engine, which is for x86-64 Linux; use `wasmtime` or `node`"
 
 ## A command's engine, and whether `--engine` named it: only a named one is

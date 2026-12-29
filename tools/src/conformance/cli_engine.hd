@@ -32,7 +32,7 @@ impl Mode:
         if mode != .Default && !wasmtime:
             return .Err(
                 .Host(
-                    "HD_CONFORMANCE_ENGINE=$value needs an hd with the wasmtime engine; build it with --features wasmtime",
+                    "HD_CONFORMANCE_ENGINE=$value needs an hd with the wasmtime engine; build it with --features native",
                 ),
             )
         .Ok(mode)

@@ -160,10 +160,10 @@ fn dispatch(
 }
 
 /// The host of an instance that this `hd` has as machine code.
-#[cfg(feature = "native")]
+#[cfg(feature = "dist")]
 struct NativeCall(Arc<Mutex<State>>);
 
-#[cfg(feature = "native")]
+#[cfg(feature = "dist")]
 impl hd_native::Host for NativeCall {
     fn ask(&mut self, request: &[u8]) -> Result<Option<usize>, String> {
         let mut state = locked(&self.0);
@@ -186,12 +186,12 @@ impl hd_native::Host for NativeCall {
 
 /// Starts an instance of `program` that this `hd` has as machine code
 /// matching `expected`, or none when it runs the program's file instead.
-#[cfg_attr(not(feature = "native"), expect(unused_variables))]
+#[cfg_attr(not(feature = "dist"), expect(unused_variables))]
 pub(super) fn native(
     program: hd_stages::Program,
     expected: hd_base::Hash128,
 ) -> Option<Result<Running, String>> {
-    #[cfg(feature = "native")]
+    #[cfg(feature = "dist")]
     if !hd_base::work::on() {
         let state = Arc::default();
         let host = Box::new(NativeCall(Arc::clone(&state)));
@@ -230,7 +230,7 @@ const ENDED: &str = "the stage ended before its jobs did";
 /// One run of a stage's `main`.
 enum Instance {
     Wasm(hd_run_wasmtime::Resident),
-    #[cfg(feature = "native")]
+    #[cfg(feature = "dist")]
     Native(hd_native::Instance),
 }
 
@@ -238,7 +238,7 @@ impl Instance {
     fn resume(&mut self) -> Result<bool, String> {
         match self {
             Instance::Wasm(instance) => instance.resume(),
-            #[cfg(feature = "native")]
+            #[cfg(feature = "dist")]
             Instance::Native(instance) => instance.resume(),
         }
     }

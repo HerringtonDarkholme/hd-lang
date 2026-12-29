@@ -13,7 +13,7 @@ mod check_cmd;
 mod disk;
 mod doc_job;
 mod engine;
-#[cfg(not(feature = "wasmtime"))]
+#[cfg(not(feature = "native"))]
 mod host_text;
 mod kept;
 mod launcher;
@@ -45,7 +45,7 @@ mod jobs_tests {
 }
 #[cfg(any(unix, windows))]
 mod process_job;
-#[cfg(feature = "wasmtime")]
+#[cfg(feature = "native")]
 mod prompt;
 mod repl;
 mod report;
@@ -199,7 +199,7 @@ fn dispatch_command() -> ExitCode {
     match std::env::args_os().nth(1).as_deref() {
         Some(arg) if arg == "--process-job" => return process_job::run(),
         Some(arg) if arg == "--launcher" => return launcher::serve(std::env::args_os().skip(2)),
-        #[cfg(feature = "wasmtime")]
+        #[cfg(feature = "native")]
         Some(arg) if arg == "--stage-images" => {
             let Some(dir) = std::env::args_os().nth(2) else {
                 // The list of the commands.
@@ -327,7 +327,7 @@ fn run_record_name() -> hd_base::Hash128 {
 /// The native code that the wasmtime engine compiled, in the same directory.
 /// The scale check runs only `check` and `build`, which go through
 /// [`disk_store`], so none of its work is counted.
-#[cfg(feature = "wasmtime")]
+#[cfg(feature = "native")]
 pub(crate) fn native_code() -> hd_cache::LooseStore {
     hd_cache::LooseStore::new(cache_dir())
         .on_write_failure(|root, error| warn_cache_write(root, error))
@@ -418,7 +418,7 @@ pub(crate) fn warn(line: String) {
 /// Sends [`warn`]'s lines to `to` from now on, or with `None` to standard
 /// error again. The REPL routes them to its line editor while it reads a
 /// line.
-#[cfg(any(test, feature = "wasmtime"))]
+#[cfg(any(test, feature = "native"))]
 pub(crate) fn route_warnings(to: Option<std::sync::mpsc::Sender<String>>) {
     *EDITING
         .lock()

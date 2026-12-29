@@ -7,7 +7,7 @@
 //! the engine in this process, or every one has a C provider, which selects it. `test_run.rs`
 //! runs the cases of `hd test`.
 //!
-//! It is the `wasmtime` cargo feature, off by default. The `dist` feature
+//! It is the `native` cargo feature, off by default. The `dist` feature
 //! enables it for the optimized shipped compiler; developer and test builds
 //! with debug assertions keep Node as their default. `in_process.rs` and
 //! `wasmtime.rs` have it; a build without the feature has `absent.rs` in place
@@ -18,14 +18,14 @@ use std::path::Path;
 use hd_driver::EngineTarget;
 use hd_run::{HostSetup, Limits, RunEnd};
 
-#[cfg(feature = "wasmtime")]
+#[cfg(feature = "native")]
 mod wasmtime;
 
-#[cfg(not(feature = "wasmtime"))]
+#[cfg(not(feature = "native"))]
 #[path = "engine/absent.rs"]
 mod in_process;
 /// The engine in this process.
-#[cfg(feature = "wasmtime")]
+#[cfg(feature = "native")]
 pub(crate) mod in_process;
 
 /// A durable run's engine, as the host holds it
@@ -98,10 +98,7 @@ impl EngineKind {
     fn all() -> Vec<EngineKind> {
         let mut all = vec![Self::Node];
         if NO_WASMTIME.is_none() {
-            all.push(Self::Wasmtime);
-        }
-        if cfg!(feature = "native") {
-            all.push(Self::Native);
+            all.extend([Self::Wasmtime, Self::Native]);
         }
         if Self::default() == Self::Wasmtime {
             all.swap(0, 1);
@@ -166,7 +163,7 @@ pub(crate) fn run(
 
 /// What stops the input that a session runs, or takes such a stop back
 /// (`hd_run_wasmtime::Stopper`).
-#[cfg(feature = "wasmtime")]
+#[cfg(feature = "native")]
 pub(crate) trait Stop: Send + Sync {
     fn stop(&self);
     fn clear(&self);
@@ -175,7 +172,7 @@ pub(crate) trait Stop: Send + Sync {
 /// A session of the REPL on an engine in this process
 /// (`hd_run_wasmtime::WasmtimeSession`). One on Node is the program's own
 /// (`selfhost/src/command/node_session.hd`).
-#[cfg(feature = "wasmtime")]
+#[cfg(feature = "native")]
 pub(crate) trait Session {
     fn stopper(&self) -> std::sync::Arc<dyn Stop>;
 
@@ -196,7 +193,7 @@ pub(crate) trait Session {
 
 /// A session on `kind` over this process's own streams, which the program `hd`
 /// shares; none on Node.
-#[cfg(feature = "wasmtime")]
+#[cfg(feature = "native")]
 pub(crate) fn session(kind: EngineKind) -> Result<Option<Box<dyn Session>>, String> {
     match kind {
         EngineKind::Node => Ok(None),
@@ -222,10 +219,10 @@ const NO_IMAGE: &str = "internal: an image for Node";
 pub(crate) const STAGES_ON_NODE: bool = NO_WASMTIME.is_some();
 
 /// Why this build runs nothing on Wasmtime, if so.
-pub(crate) const NO_WASMTIME: Option<&str> = if cfg!(feature = "wasmtime") {
+pub(crate) const NO_WASMTIME: Option<&str> = if cfg!(feature = "native") {
     None
 } else {
-    Some("this build of hd has no wasmtime engine; rebuild with `--features wasmtime`")
+    Some("this build of hd has no wasmtime engine; rebuild with `--features native`")
 };
 
 /// The runner of the ported stages' programs. On Node each verified module is
@@ -241,7 +238,7 @@ pub(crate) fn stage_runner(
         .iter()
         .map(|&p| Ok((p, crate::selfhost::stage_image(p)?)))
         .collect::<Result<Vec<_>, String>>()?;
-    #[cfg(not(feature = "wasmtime"))]
+    #[cfg(not(feature = "native"))]
     {
         let mut files = Vec::with_capacity(images.len());
         for (program, image) in &images {
@@ -256,44 +253,44 @@ pub(crate) fn stage_runner(
             unusable,
         )))
     }
-    #[cfg(feature = "wasmtime")]
+    #[cfg(feature = "native")]
     Ok(wasmtime::stage_runner(images, unusable))
 }
 
 /// The key of what makes a stage's image from its Wasm.
-#[cfg_attr(not(feature = "wasmtime"), allow(clippy::unnecessary_wraps))]
+#[cfg_attr(not(feature = "native"), allow(clippy::unnecessary_wraps))]
 pub(crate) fn stage_image_key() -> Result<hd_base::Hash128, String> {
-    #[cfg(not(feature = "wasmtime"))]
+    #[cfg(not(feature = "native"))]
     return Ok(hd_base::hash128(b"stage-wasm-v1"));
-    #[cfg(feature = "wasmtime")]
+    #[cfg(feature = "native")]
     wasmtime::stage_key(hd_base::work::on())
 }
 
 /// The image of a stage's module, of key `key`: under `HD_WORK`, one whose
 /// code counts the instructions it runs. cost: one native compile,
 /// or on Node one copy.
-#[cfg_attr(not(feature = "wasmtime"), allow(clippy::unnecessary_wraps))]
+#[cfg_attr(not(feature = "native"), allow(clippy::unnecessary_wraps))]
 pub(crate) fn stage_image(wasm: &[u8], key: hd_base::Hash128) -> Result<Vec<u8>, String> {
-    #[cfg(not(feature = "wasmtime"))]
+    #[cfg(not(feature = "native"))]
     {
         let _ = key;
         Ok(wasm.to_vec())
     }
-    #[cfg(feature = "wasmtime")]
+    #[cfg(feature = "native")]
     wasmtime::precompile_stage(wasm, hd_base::work::on())
         .and_then(|native| hd_run::artifact::encode(native, wasm, key, hd_run::artifact::Maker::Hd))
 }
 
 /// The image of the program `hd`, of key `key`, which the ordinary runner
 /// maps ([`stage_image`] is a stage's).
-#[cfg(feature = "wasmtime")]
+#[cfg(feature = "native")]
 pub(crate) fn program_image(wasm: &[u8], key: hd_base::Hash128) -> Result<Vec<u8>, String> {
     wasmtime::precompile_stage(wasm, false)
         .and_then(|native| hd_run::artifact::encode(native, wasm, key, hd_run::artifact::Maker::Hd))
 }
 
 /// The key of the native compiler that makes [`program_image`].
-#[cfg(feature = "wasmtime")]
+#[cfg(feature = "native")]
 pub(crate) fn program_key() -> Result<hd_base::Hash128, String> {
     wasmtime::stage_key(false)
 }
@@ -302,12 +299,12 @@ pub(crate) fn program_key() -> Result<hd_base::Hash128, String> {
 /// module has no key inside: it is written elsewhere and renamed atomically,
 /// so one that is there under its hash-named path is whole.
 pub(crate) fn has_stage_image(path: &Path, key: hd_base::Hash128) -> bool {
-    #[cfg(not(feature = "wasmtime"))]
+    #[cfg(not(feature = "native"))]
     {
         let _ = key;
         path.is_file()
     }
-    #[cfg(feature = "wasmtime")]
+    #[cfg(feature = "native")]
     hd_run::artifact::Native::open(path).is_ok_and(|image| image.key == key)
 }
 

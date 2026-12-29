@@ -32,11 +32,11 @@ fixtures = []
 # never request them and leave this off.
 checked-builds = []
 checked-report = ["checked-builds"]
-# Runs the tests that compare against the wasmtime engine. A dev-dependency
+# Runs the tests that compare against hd's own engine. A dev-dependency
 # cannot be optional, so the test-only `hd_run_wasmtime` is an optional
 # dependency; the library itself never uses it. The tests' stages then run
 # in process too (`selfhost::embedded`).
-wasmtime = ["dep:hd_run_wasmtime", "dep:hd_stages_wasmtime"]
+native = ["dep:hd_run_wasmtime", "dep:hd_stages_wasmtime"]
 
 [dependencies]
 hd_base = { workspace = true }

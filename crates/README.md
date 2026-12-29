@@ -21,7 +21,6 @@ in each crate's `Cargo.toml`.
 | `hd_run` | Engine-neutral program loading and run outcomes | [Runtime](hd_run_wasmtime/DESIGN.md#16-runtime), [execution engines](../docs/compiler/engines-and-test-runner.md#18-execution-engines-and-tiers) |
 | `hd_run_wasmtime` | The wasmtime engine and its host providers | [Runtime and host interface](hd_run_wasmtime/DESIGN.md) |
 | `hd_engine` | hd's own engine for Wasm modules: machine code by the vendored QBE, and the runtime that runs it, behind Wasmtime's API | [hd's Own Engine](#hds-own-engine) |
-| `hd_run_native` | No code: `hd_run_wasmtime` over `hd_engine`, the engine `native` | [hd's Own Engine](#hds-own-engine) |
 | `hd_driver` | The threads, bytes and store of a run, and what it reads of each stage's output: an interface's index (`iface`), typed bodies (`tir`), the pipelines (`opt`), the module (`wasm`) and the threads (`sched`) | [Pipeline and task graph](../docs/compiler/design-overview.md#1-overview), [resolution](../docs/compiler/resolution.md), [TIR](../docs/compiler/tir.md#41311-the-typed-ir-tir), [optimizer](../docs/compiler/optimizer.md), [Wasm](../docs/compiler/wasm.md#23-linear-memory-layout), [scheduler](../docs/compiler/scheduler.md) |
 | `hd_web` | Playground compile session over an in-memory store | [Playground on Wasm](hd_web/DESIGN.md) |
 | `hd_wat` | The playground's lazily loaded WAT printer; independent of the compiler | [Playground on Wasm](hd_web/DESIGN.md) |
@@ -71,7 +70,7 @@ compile them.
 
 ```sh
 cargo build --bin hd                       # Node only
-cargo build --bin hd --features wasmtime   # Node and wasmtime
+cargo build --bin hd --features native   # Node and wasmtime
 ```
 
 An `hd` built without the feature refuses the engine when it reads the name,
@@ -103,9 +102,9 @@ other tests run unchanged.
 
 ```sh
 cargo test --workspace --all-features      # everything, as CI runs it
-cargo test --features wasmtime             # default members plus wasmtime
+cargo test --features native             # default members plus wasmtime
 cargo test -p hd_run_wasmtime              # the wasmtime crate alone
-HD_CONFORMANCE_ENGINE=wasmtime cargo test --features wasmtime -p hd_driver --test conformance
+HD_CONFORMANCE_ENGINE=wasmtime cargo test --features native -p hd_driver --test conformance
 ```
 
 ## hd's Own Engine
@@ -152,10 +151,10 @@ cargo build -p hd_command --features native
 on it, in the same crates and with the same options.
 
 ```sh
-scripts/own-engine.sh build -p hd_command --features wasmtime
+scripts/own-engine.sh build -p hd_command --features native
 ./target/debug/hd --engine wasmtime examples/contracts.hd
 HD_CONFORMANCE_ENGINE=wasmtime HD_CONFORMANCE_ONLY=std/simd \
-  scripts/own-engine.sh test --features wasmtime -p hd_driver --test conformance
+  scripts/own-engine.sh test --features native -p hd_driver --test conformance
 scripts/own-engine.sh test -p hd_run_wasmtime
 cargo test -p hd_engine                    # each instruction against Node, and traces
 ```
@@ -389,7 +388,7 @@ the optimizer stage and the code stage. To try an edit of one, run
 
 - **Nothing stands in for a stage.** What it fails on is an internal error
   that names the stage and the file or the unit.
-- **Without `--features wasmtime`** the stages run in one Node process, which
+- **Without `--features native`** the stages run in one Node process, which
   starts with the first file to parse (`hd_stages/src/node/stages.rs`,
   `host/stage-node.ts`). Build their modules with `--engine node`: V8 lacks
   the wide arithmetic that a module for Wasmtime may use.
@@ -400,7 +399,7 @@ the optimizer stage and the code stage. To try an edit of one, run
 - **Tests** that parse without a run call `hd_testkit::file`, which asks the
   front stage; one that only reads names calls `install_lexer` before what it
   tests (`hd_stages/src/testing.rs`).
-- **The driver's tests with `--features wasmtime`**, as CI runs them, have the
+- **The driver's tests with `--features native`**, as CI runs them, have the
   front, optimizer and code stages as machine code in process
   (`hd_driver::selfhost::embedded`), as `hd` does. Without the feature they
   run on Node, which takes a tenth longer for the stage cases and 1.6 times as

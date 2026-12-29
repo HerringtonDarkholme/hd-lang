@@ -38,7 +38,7 @@ fn package(name: &str, files: &[(&str, &str)]) -> Scratch {
 /// and wasmtime in a build with the feature.
 fn engines() -> Vec<(EngineKind, EngineTarget)> {
     let mut engines = vec![(EngineKind::Node, EngineTarget::V8)];
-    if cfg!(feature = "wasmtime") {
+    if cfg!(feature = "native") {
         engines.push((EngineKind::Wasmtime, EngineTarget::Wasmtime));
     }
     engines

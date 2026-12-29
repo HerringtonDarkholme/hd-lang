@@ -114,6 +114,6 @@ pub(crate) fn close(root: &str) {
     });
 }
 
-#[cfg(all(test, feature = "wasmtime"))]
+#[cfg(all(test, feature = "native"))]
 #[path = "lsp_job_tests.rs"]
 mod tests;

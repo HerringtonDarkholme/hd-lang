@@ -69,7 +69,7 @@ fn emitted_pairs_on(wasm_target: WasmTarget) {
     );
     assert!(!out.diags.has_errors(), "{}", out.render());
     let wasm = out.wasm.expect("checked program builds");
-    #[cfg(feature = "wasmtime")]
+    #[cfg(feature = "native")]
     reports_on_wasmtime(wasm_target, &wasm);
     run_detector(
         &wasm,
@@ -95,7 +95,7 @@ fn emitted_pairs_on(wasm_target: WasmTarget) {
 }
 
 /// Wasmtime prints the checked report of `wasm` too.
-#[cfg(all(feature = "checked-report", feature = "wasmtime"))]
+#[cfg(all(feature = "checked-report", feature = "native"))]
 fn reports_on_wasmtime(wasm_target: WasmTarget, wasm: &[u8]) {
     let config = hd_run_wasmtime::EngineConfig::default();
     let setup = hd_run::HostSetup {
