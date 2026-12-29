@@ -93,6 +93,7 @@ pub(super) fn start(next: &Next, entry: Entry) -> Result<(String, Held), String>
         providers: provider_identities(contract.as_ref(), &next.c),
         program: next.host.program.clone(),
         profile: "default".into(),
+        engine: next.engine.name().into(),
         grants: next.host.grants.clone(),
         time_limit_ms: next.host.limits.wall_ms,
         args: next.host.args.clone(),
@@ -222,12 +223,16 @@ fn resumed(
 ) -> Result<Next, Refused> {
     let mut stage = stage()?;
     let config = stage.open(root, id)?;
+    let on = EngineKind::named(&config.engine).filter(|engine| *engine != EngineKind::Node);
+    let on = on.ok_or_else(|| {
+        Refused::Because(format!(
+            "it runs on the engine `{}`, which this hd does not have",
+            config.engine
+        ))
+    })?;
     let program = std::mem::take(stage.program());
     let (mut c, mut optimized) = (Vec::new(), false);
     let engine = stage.go_on(served(&program, provided, &mut c, &mut optimized))?;
-    if let Some(missing) = crate::engine::NO_WASMTIME {
-        return Err(Refused::Because(missing.into()));
-    }
     if let Err(e) = std::env::set_current_dir(&config.cwd) {
         let cwd = config.cwd;
         return Err(Refused::Because(format!(
@@ -244,7 +249,7 @@ fn resumed(
             args: config.args,
             program: config.program,
         },
-        engine: EngineKind::Wasmtime,
+        engine: on,
         optimized,
         profile: None,
         reporter: Reporter::stderr(json),

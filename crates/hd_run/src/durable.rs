@@ -286,6 +286,8 @@ pub struct RunConfig {
     pub program: String,
     /// The runtime profile's name.
     pub profile: String,
+    /// The name of the engine that it runs on (`cli.durable.engine`).
+    pub engine: String,
     /// The resolved grant. Its paths are absolute, so it does not depend
     /// on the directory a resume starts in.
     pub grants: crate::Grants,
