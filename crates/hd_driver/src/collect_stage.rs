@@ -369,6 +369,7 @@ impl Env<'_> {
                 let scanned = r.u32() != 0;
                 let near = r.u32() as usize;
                 self.own_together(left.get(..near)?);
+                self.make_far(&left[near..]);
                 if !given.again {
                     given.nodes.extend(&left[..near]);
                 }

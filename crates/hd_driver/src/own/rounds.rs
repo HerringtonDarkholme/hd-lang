@@ -419,6 +419,18 @@ impl Env<'_> {
         }
     }
 
+    /// Makes and owns those of `nodes` that no walk enters, being past the
+    /// depth limit, as a round does. A release body may read what one made
+    /// before it was found to do, so there each is made when it is asked for
+    /// ([`Self::make_alone`]).
+    ///
+    /// cost: a job for each chunk of the round, not one for each body.
+    pub(crate) fn make_far(&self, nodes: &[Node]) {
+        if self.run.summaries.is_none() && !nodes.is_empty() {
+            self.reach_nodes(nodes, REACH_ALONE_DEV);
+        }
+    }
+
     /// Makes and owns node `n`'s body with no walk (depth-limit fallback).
     pub(super) fn make_alone(&self, n: Node) {
         if self.run.summaries.is_none() {
