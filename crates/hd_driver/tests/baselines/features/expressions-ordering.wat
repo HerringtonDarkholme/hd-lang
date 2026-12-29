@@ -128,7 +128,7 @@
     i32.add
     global.set $stack
   )
-  (func $list_le (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i32) (result i32) (local $t0 i32) (local $t7 i32)
+  (func $list_le (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $t6 i32) (result i32) (local $t0 i32)
     ;; 9 |     a <= b
     global.get $stack
     global.get $stack_limit
@@ -186,16 +186,16 @@
     local.get $t0
     i32.const 8
     i32.add
-    local.tee $t7
+    local.tee $t1
     call $"impl[T] Drop for List[T].drop[string]"
-    local.get $t7
+    local.get $t1
     call $"impl[T] Drop for Buffer[T].drop[string]"
     local.get $t0
     i32.const 32
     i32.add
-    local.tee $t7
+    local.tee $t1
     call $"impl[T] Drop for List[T].drop[string]"
-    local.get $t7
+    local.get $t1
     call $"impl[T] Drop for Buffer[T].drop[string]"
     local.get $t0
     i32.const 48

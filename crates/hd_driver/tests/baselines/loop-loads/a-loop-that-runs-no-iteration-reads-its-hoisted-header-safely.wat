@@ -12,7 +12,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $alignment i32) (local $t0 i32) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $t1 i32) (local $t2 i32) (local $destination i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $alignment i32) (local $t0 i32) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $t1 i32) (local $destination i32)
     ;; 20 |     let empty: List[i64] = List.new()
     global.get $stack
     global.get $stack_limit
@@ -80,15 +80,13 @@
     local.tee $alignment
     local.tee $t1
     i32.const 16
-    local.set $t2
+    local.set $destination
     if
       local.get $t1
       i32.const 0
       call $rt:new
-      local.set $t2
+      local.set $destination
     end
-    local.get $t2
-    local.set $destination
     local.get $value'1
     i64.const 0
     i64.lt_s
@@ -140,17 +138,17 @@
       i32.const 45
       i32.store8 $heap
     end
-    local.get $t2
+    local.get $destination
     local.get $t1
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
     ;; 22 |     let mut some: List[i64] = List.new()
-    local.get $t2
+    local.get $destination
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t2
+      local.get $destination
       call $rt:release_known
     end
     i32.const 8
@@ -287,15 +285,13 @@
     local.tee $alignment
     local.tee $t1
     i32.const 16
-    local.set $t2
+    local.set $destination
     if
       local.get $t1
       i32.const 0
       call $rt:new
-      local.set $t2
+      local.set $destination
     end
-    local.get $t2
-    local.set $destination
     local.get $value'1
     i64.const 0
     i64.lt_s
@@ -347,17 +343,17 @@
       i32.const 45
       i32.store8 $heap
     end
-    local.get $t2
+    local.get $destination
     local.get $t1
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
     ;; 20 |     let empty: List[i64] = List.new()
-    local.get $t2
+    local.get $destination
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t2
+      local.get $destination
       call $rt:release_known
     end
     local.get $t0

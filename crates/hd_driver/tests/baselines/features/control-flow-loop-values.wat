@@ -11,7 +11,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $first_long (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32 i32) (local $t0 i32) (local $t1 i32)
+  (func $first_long (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32 i32) (local $t0 i32)
     ;; 8 |     for x in xs:
     global.get $stack
     global.get $stack_limit
@@ -59,11 +59,7 @@
             local.get $xs.buffer.ptr
             i32.const 3
             i32.gt_u
-            if
-    ;; 10 |             break x
-              br 4
-    ;; 9 |         if x.len() > 3:
-            end
+            br_if 3
     ;; 8 |     for x in xs:
             br 1
           end
@@ -86,9 +82,10 @@
     local.get $t0
     i32.const 8
     i32.add
-    local.tee $t1
     call $"impl[T] Drop for ListIntoIter[T].drop[string]"
-    local.get $t1
+    local.get $t0
+    i32.const 8
+    i32.add
     call $"impl[T] Drop for Buffer[T].drop[string]"
     local.get $xs.buffer.capacity
     local.get $xs.buffer.ptr

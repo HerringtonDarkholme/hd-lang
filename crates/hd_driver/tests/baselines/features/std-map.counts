@@ -30,7 +30,6 @@ fn group(m: &mut Map[string, List[string]], k: string, v: string) -> void:
 >   retain string (second owner)
 >   release string (last use)
 >   release string (last use)
->   release (usize, List[string]?) (last use)
 >   release List[string] (last use)
 
 fn has(m: &Map[string, string], k: string) -> bool:

@@ -1004,7 +1004,7 @@
     ;; 24 |     step := fn!() -> void: pass
     call $rt:frame'3
   )
-  (func $all'1 (param $frame i32) (param $keys.buffer.ptr i32) (param $keys.buffer.capacity i32) (param $keys.len i32) (result i32 i32) (local $t3 i32) (local $t10 i32) (local $t9 i32) (local $count i32) (local $self.buffer.ptr i32) (local $self.buffer.capacity i32) (local $t4 i32) (local $size i32) (local $bytes i64) (local $t8 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32)
+  (func $all'1 (param $frame i32) (param $keys.buffer.ptr i32) (param $keys.buffer.capacity i32) (param $keys.len i32) (result i32 i32) (local $t3 i32) (local $t7 i32) (local $t6 i32) (local $count i32) (local $self.buffer.ptr i32) (local $self.buffer.capacity i32) (local $t4 i32) (local $bytes i64) (local $t5 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $size i32)
     ;; 15 |     let tasks: List[Suspend[string]] = [for k in keys => fetch(k)]
     global.get $stack
     global.get $stack_limit
@@ -1179,18 +1179,14 @@
                 local.get $self.buffer.capacity
                 i32.eqz
                 br_if 1
-                local.get $self.buffer.capacity
-                local.get $count
-                local.set $t5
-                local.set $t6
                 call $rt:frame'1
-                local.tee $t7
-                local.get $t6
+                local.tee $size
+                local.get $self.buffer.capacity
                 i32.store $heap offset=24
-                local.get $t7
-                local.get $t5
+                local.get $size
+                local.get $count
                 i32.store $heap offset=28
-                local.get $t7
+                local.get $size
                 local.set $self.buffer.capacity
                 local.get $keys.buffer.ptr
                 local.set $size
@@ -1212,15 +1208,15 @@
                   local.get $size
                   i32.const 1
                   i32.add
-                  local.set $t8
+                  local.set $t5
                   local.get $keys.buffer.ptr
                   local.set $count
                   local.get $frame
                   local.get $t1
-                  local.get $t9
+                  local.get $t6
                   i32.const 0
                   call $rt:frame_ensure'3
-                  local.set $t9
+                  local.set $t6
                   local.tee $frame
                   i32.const 48
                   i32.add
@@ -1241,7 +1237,7 @@
                   local.get $count
                   i32.store $heap offset=8
                   local.get $keys.buffer.ptr
-                  local.get $t8
+                  local.get $t5
                   call $"impl[T] List[T].reserve_for[Suspend[string]]"
                   local.get $keys.buffer.ptr
                   i32.load $heap
@@ -1346,10 +1342,10 @@
                 if
                   local.get $frame
                   local.get $t1
-                  local.get $t9
+                  local.get $t6
                   i32.const 1
                   call $rt:frame_ensure'3
-                  local.set $t9
+                  local.set $t6
                   local.tee $frame
                   i32.const 48
                   i32.add
@@ -1410,7 +1406,7 @@
             i32.const 0
             local.set $keys.buffer.ptr
             i32.const 1
-            local.set $t10
+            local.set $t7
             br 1
           end
     ;; 15 |     let tasks: List[Suspend[string]] = [for k in keys => fetch(k)]
@@ -1505,7 +1501,7 @@
           i32.or
           i32.store $heap offset=12
         end
-        local.get $t10
+        local.get $t7
         if (result i32)
           local.get $frame
           local.get $frame
@@ -1515,7 +1511,7 @@
           i32.store $heap offset=12
           local.get $frame
         else
-          local.get $t9
+          local.get $t6
           if
             local.get $frame
             i32.const 8
@@ -1546,7 +1542,7 @@
     end
     local.get $frame
     local.get $t1
-    local.get $t9
+    local.get $t6
     i32.const 1
     call $rt:frame_ensure'3
     drop

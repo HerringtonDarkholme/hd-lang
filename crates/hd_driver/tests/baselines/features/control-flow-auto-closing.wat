@@ -94,7 +94,7 @@
       end
     end
   )
-  (func $work (param $log i32) (param $label.0 i32) (param $label.1 i32) (local $t0 i32) (local $size i32) (local $t1 i32)
+  (func $work (param $log i32) (param $label.0 i32) (param $label.1 i32) (local $size i32) (local $t0 i32)
     ;; 24 |     guard(log, label)
     local.get $log
     if
@@ -107,12 +107,10 @@
         call $retain_known
       end
     end
-    local.get $log
     local.get $label.0
     local.get $label.1
     local.set $label.0
     local.set $label.1
-    local.set $t0
     ;; 25 |     log.push("work")
     local.get $log
     i32.load $heap offset=8
@@ -143,10 +141,10 @@
     i32.const 8
     i32.mul
     i32.add
-    local.tee $t1
+    local.tee $t0
     i32.const 331 ;; &"work"
     i32.store $heap
-    local.get $t1
+    local.get $t0
     i32.const 4
     i32.store $heap offset=4
     local.get $log
@@ -159,7 +157,7 @@
     i32.const 1
     i32.add
     global.set $forbid
-    local.get $t0
+    local.get $log
     local.get $label.1
     local.get $label.0
     call $"impl[T] List[T].push[string]"
@@ -167,11 +165,7 @@
     i32.const -1
     i32.add
     global.set $forbid
-    local.get $t0
-    i32.const 0
-    i32.const 0
-    drop
-    drop
+    local.get $log
     call $rt:release_known
     local.get $log
     if

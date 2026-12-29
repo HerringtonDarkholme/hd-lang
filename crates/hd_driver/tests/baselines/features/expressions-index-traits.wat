@@ -4,7 +4,7 @@
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
-  (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "heap" (memory $heap 1))
   (func $read_len (param $n.items.buffer.ptr i32) (param $n.items.buffer.capacity i32) (param $n.items.len i32) (param $i i32) (result i32)
     ;; 21 |     n[i].len()
     local.get $i

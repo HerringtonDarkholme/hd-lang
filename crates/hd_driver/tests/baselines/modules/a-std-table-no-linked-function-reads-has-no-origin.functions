@@ -173,7 +173,6 @@ rt:release_spilled#2
 rt:map_seed
 rt:fmt_u64
 rt:release_spilled#3
-rt:release_spilled#4
 rt:entry_init
 rt:collect_poll
 rt:to_buf
@@ -264,7 +263,6 @@ std/float_text_internal/big_mul_small#0
 std/encoding.json/impl Parser.array#0
 std/float_text_internal/mul_shift#0
 std/float_text_internal/parse_decimal#0
-std/collections.list/impl[T] Drop for List[T].drop#0 [string]
 std/encoding.json/impl Display for Json.to_string#0
 std/collections.list/impl[T] List[T].pop#0 [std.encoding.json.ObjectEntry]
 std/encoding.json/impl Parser.number#0
@@ -323,19 +321,15 @@ rt:panic#11
 rt:str_eq
 rt:release_spilled#0
 rt:release_spilled#1
-rt:release_spilled#2
 rt:fmt_i64
-rt:release_spilled#3
-rt:release_spilled#4
+rt:release_spilled#2
 rt:map_seed
 rt:panic#12
-rt:release_spilled#5
-rt:release_spilled#6
+rt:release_spilled#3
 rt:fmt_u64
 rt:panic#13
-rt:release_spilled#7
 rt:panic_str
-rt:release_spilled#8
+rt:release_spilled#4
 rt:entry_init
 rt:collect_poll
 rt:to_buf

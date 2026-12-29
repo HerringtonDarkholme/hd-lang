@@ -2,7 +2,7 @@
 == @build: release
 (module
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.grow[usize, ()]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.grow[usize, ()]" (param i32)))
-  (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "heap" (memory $heap 1))
   (func $"impl[T < Eq & Hash] Set[T].insert[usize]" (param $t0 i32) (param $t5 i32) (result i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i64) (local $t6 i64) (local $t7 i64) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t12 i32) (local $t13 i32) (local $t11 i32)
     ;; (no span)
     local.get $t0
@@ -262,7 +262,7 @@
 == @build: wasmtime release
 (module
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.grow[usize, ()]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.grow[usize, ()]" (param i32)))
-  (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "heap" (memory $heap 1))
   (func $"impl[T < Eq & Hash] Set[T].insert[usize]" (param $t0 i32) (param $t5 i32) (result i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i64) (local $t6 i64) (local $t7 i64) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t12 i32) (local $t13 i32) (local $t11 i32)
     ;; (no span)
     local.get $t0

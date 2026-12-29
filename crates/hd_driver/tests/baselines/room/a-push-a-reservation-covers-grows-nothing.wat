@@ -23,7 +23,7 @@
   (import "fixture" "impl[T] Drop for Buffer[T].drop[i64]" (func $"impl[T] Drop for Buffer[T].drop[i64]" (param i32)))
   (import "fixture" "impl[T] List[T].with_capacity[usize]" (func $"impl[T] List[T].with_capacity[usize]" (param i32) (result i32 i32 i32)))
   (import "fixture" "impl[T < Integer] Iterable[T] for Range[T].into_iter[usize]" (func $"impl[T < Integer] Iterable[T] for Range[T].into_iter[usize]" (param i32 i32 i32) (result i32 i32 i32 i32)))
-  (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
+  (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
@@ -1872,9 +1872,7 @@
       i64.mul
       local.tee $bytes
       i64.eqz
-      if
-        br 1
-      end
+      br_if 0
       local.get $bytes
       i64.const 4294836224
       i64.gt_u
@@ -1914,8 +1912,6 @@
         i32.mul
         i32.add
         i64.load $heap
-        local.set $bytes
-        local.get $bytes
         i64.const 1
         i64.add
         local.set $bytes
@@ -1969,11 +1965,14 @@
         br 0
       end
     end
-    local.get $xs.buffer.ptr
     local.get $xs.buffer.capacity
-    local.get $t1
-    local.get $xs.len
-    call $rt:release_spilled
+    if
+      local.get $xs.buffer.ptr
+      local.get $xs.buffer.capacity
+      i32.const 8
+      i32.mul
+      call $free_room
+    end
     local.get $alignment
     local.get $capacity'1
     local.get $t2

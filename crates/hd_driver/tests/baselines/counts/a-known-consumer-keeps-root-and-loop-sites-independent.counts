@@ -16,6 +16,7 @@ fn mixed(xs: List[string]) -> usize:
     each(&xs, fn(x: string) -> void: total += x.len())
 > app/main/mixed
 >   release List[string] (last use)
+>   release string (last use)
     total
 
 pub fn main() -> void $ Console:

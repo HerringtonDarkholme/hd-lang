@@ -1028,7 +1028,7 @@
     i32.store $heap offset=40
     local.get $t0
   )
-  (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $result.0 i32) (local $t4 i32) (local $at i32) (local $destination i32) (local $value'1 i64) (local $value'2 i64) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
+  (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $result.0 i32) (local $t3 i32) (local $at i32) (local $value'1 i64) (local $value'2 i64) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $destination i32)
     ;; 8 |     let base: i32 = 40
     global.get $stack
     global.get $stack_limit
@@ -1067,16 +1067,16 @@
     else
       local.get $t0
       local.tee $t1
-      local.tee $t3
+      local.tee $destination
       i64.const 0
       i64.store $heap offset=16 align=1
-      local.get $t3
+      local.get $destination
       i64.const 0
       i64.store $heap offset=8 align=1
-      local.get $t3
+      local.get $destination
       i64.const 0
       i64.store $heap offset=8 align=1
-      local.get $t3
+      local.get $destination
       i64.const 0
       i64.store $heap align=1
       local.get $t1
@@ -1220,7 +1220,7 @@
               end
             end
             i32.const 1
-            local.set $t4
+            local.set $t3
             br 1
           end
           local.get $at
@@ -1361,7 +1361,7 @@
           i32.or
           i32.store $heap offset=12
         end
-        local.get $t4
+        local.get $t3
         if (result i32)
           local.get $frame
           local.get $frame

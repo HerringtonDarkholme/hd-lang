@@ -10,7 +10,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $init.init (local $remaining i64) (local $at i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t0 i32) (local $t4 i32)
+  (func $init.init (local $remaining i64) (local $at i32) (local $t1 i32) (local $t2 i32) (local $t0 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -44,14 +44,12 @@
       local.set $t2
     end
     local.get $t2
-    local.tee $t3
-    local.tee $t4
     i32.const 8303
     i32.store16 $heap offset=4 align=1
-    local.get $t4
+    local.get $t2
     i32.const 1819043176
     i32.store $heap align=1
-    local.get $t3
+    local.get $t2
     i32.const 6
     i32.add
     local.get $at
@@ -131,10 +129,9 @@
       local.set $t2
     end
     local.get $t2
-    local.tee $t3
     i32.const 97
     i32.store8 $heap
-    local.get $t3
+    local.get $t2
     i32.const 1
     i32.add
     local.get $at

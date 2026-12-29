@@ -39,7 +39,10 @@ use pkg.tir.body.INLINED
 use pkg.wasm_opt.copies.{Copies, SMALL, Tiny, moved}
 use pkg.wasm_opt.facts.Env
 use pkg.wasm_opt.blocks
+use pkg.wasm_opt.buried
 use pkg.wasm_opt.coalesce
+use pkg.wasm_opt.frame_sroa
+use pkg.wasm_opt.frame_sroa.{UNFRAME_CALLEE, UNFRAME_EXPANDED}
 use pkg.wasm_opt.locals
 use pkg.wasm_opt.module.environment
 use pkg.wasm_opt.ends.{Calls, closed, is_small}
@@ -61,6 +64,133 @@ use pkg.wasm_opt.ins.{
     zero,
 }
 
+# How many rounds of speculative callee inlining [`unframe`] may attempt on one
+# framed function (e.g. `release_spilled -> release_value -> Buffer.drop`).
+let UNFRAME_ROUNDS: usize = 3
+
+## Which functions [`unframe`] may rewrite (`callers`) and speculatively inline
+## (`callees`), captured before `pkg.link.leaves` mutates non-away functions so
+## worker counts and `tools` mode choose the exact same set.
+pub struct UnframePlan:
+    pub callers: List[bool] = []
+    pub callees: List[bool] = []
+
+## Captures the [`unframe`] caller and callee masks before `pkg.link.leaves`.
+pub fn unframe_plan(l: &Linker) -> UnframePlan:
+    n := l.m.funcs.len()
+    let mut callers: List[bool] = List::with_capacity(n)
+    let mut callees: List[bool] = List::with_capacity(n)
+    for id in 0..n:
+        match &l.m.funcs[id]:
+            .Some(f) if !l.m.is_away(id) =>
+                callers.push(frame_sroa.is_caller(f))
+                callees.push(
+                    frame_sroa.is_callee(f)
+                    && frames_within(f, UNFRAME_CALLEE)
+                    && !keeps_calls(l, u32(id), f),
+                )
+            _ =>
+                callers.push(false)
+                callees.push(false)
+    UnframePlan { callers, callees }
+
+## Speculatively inlines small frameless callees into small framed functions
+## when doing so allows `pkg.wasm_opt.frame_sroa` to eliminate the caller's
+## entire local-stack frame. Commits the rewrite only when the frame actually
+## disappears, so non-eliminable functions and unrelated call sites pay zero
+## code growth. Newly shrunken functions that fit [`SMALL`] are marked in
+## `small` so [`run`] can inline them at their call sites.
+pub fn unframe(l: &mut Linker, plan: &UnframePlan, small: &mut List[bool]) -> void:
+    env := environment(&mut l.m)
+    n := l.m.funcs.len()
+    candidates := &plan.callees
+    let mut copies = Copies { of: List::filled(n, .None), locals: MAX_LOCALS }
+    let mut tried: List[bool] = List::filled(n, false)
+    for id in 0..n:
+        if id >= plan.callers.len() || !plan.callers[id] || l.m.is_away(id):
+            continue
+        let .Some(f) = &l.m.funcs[id] else:
+            continue
+        let .Some(initial) = frame_sroa.escaping_calls(f, &env) else:
+            continue
+        let mut eligible = true
+        for k in &initial:
+            match f.body[*k]:
+                .Call(to, _) if to != u32(id) && usize(to) < candidates.len() && candidates[to] =>
+                    pass
+                _ =>
+                    eligible = false
+                    break
+        if !eligible:
+            continue
+        let mut trial = f.clone()
+        wrapper := origins.is_wrapper(l, u32(id))
+        let mut ok = true
+        for _ in 0..UNFRAME_ROUNDS:
+            let .Some(calls) = frame_sroa.escaping_calls(&trial, &env) else:
+                ok = false
+                break
+            if calls.is_empty():
+                break
+            let mut extra: usize = 0
+            let mut only: List[bool] = List::filled(trial.body.len(), false)
+            for k in &calls:
+                match trial.body[*k]:
+                    .Call(to, _) if (
+                        to != u32(id)
+                        && usize(to) < candidates.len()
+                        && candidates[to]
+                    ) =>
+                        if !tried[to]:
+                            tried[to] = true
+                            action := l.action(to)
+                            copies.of[to] = match &l.m.funcs[to]:
+                                .Some(callee) => prepared(callee, action)
+                                .None => .None
+                        match &copies.of[to]:
+                            .Some(t) =>
+                                extra += t.enter.len() + t.code.len() + 3
+                                only[*k] = true
+                            .None =>
+                                ok = false
+                                break
+                    _ =>
+                        ok = false
+                        break
+            if !ok || trial.body.len() + extra > UNFRAME_EXPANDED:
+                ok = false
+                break
+            if !copies.apply_at(&mut trial, &only, (0, 0), wrapper, false):
+                ok = false
+                break
+        if !ok || !frame_sroa.run(&mut trial, &env):
+            continue
+        _ := buried.run(&mut trial, &env)
+        locals.run(&mut trial, &env)
+        if blocks.run(&mut trial, &env):
+            locals.run(&mut trial, &env)
+        if buried.run(&mut trial, &env):
+            locals.run(&mut trial, &env)
+        coalesce.run(&mut trial)
+        if id < small.len() && fits(&trial, true) && !keeps_calls(l, u32(id), &trial):
+            small[id] = true
+        l.m.funcs[id] = .Some(trial)
+        if id < l.m.final.len():
+            l.m.final[id] = false
+
+# Whether `f`'s inlined trace frames stay within `limit`.
+fn frames_within(f: &Func, limit: usize) -> bool:
+    let frames: usize = 0
+    for i in f.body.iter().take(closed(&f.body)):
+        c := code(i)
+        let at = if is_call(c): call_anchor(i).unwrap_or(NONE) else: NONE
+        while at != NONE && at & INLINED != 0:
+            frames += 1
+            if frames > limit:
+                return false
+            at = f.inlined[at & ~INLINED]._2
+    true
+
 ## Whether each function may be copied, which its size says before the calls of
 ## [`pkg.link.leaves`] change it: a worker has sent back only the small ones.
 pub fn small(l: &Linker) -> List[bool]:
@@ -78,6 +208,17 @@ pub fn small(l: &Linker) -> List[bool]:
 ## Copies each function of `small` into its callers, but for those that the
 ## workers keep: `calls` gets what they copy.
 pub fn run(l: &mut Linker, small: &List[bool], calls: &mut Calls) -> void:
+    let mut unused: List[bool] = []
+    run_marked(l, small, calls, &mut unused)
+
+## Like [`run`], and marks in `changed` each non-away function that received a
+## copy.
+pub fn run_marked(
+    l: &mut Linker,
+    small: &List[bool],
+    calls: &mut Calls,
+    changed: &mut List[bool],
+) -> void:
     optimized := l.p.optimized
     let env = if optimized: Env {} else: environment(&mut l.m)
     n := l.m.funcs.len()
@@ -106,7 +247,8 @@ pub fn run(l: &mut Linker, small: &List[bool], calls: &mut Calls) -> void:
                     wrapper := origins.is_wrapper(l, id)
                     match &mut l.m.funcs[id]:
                         .Some(f) =>
-                            copies.apply(f, (0, 0), wrapper, false)
+                            if copies.apply(f, (0, 0), wrapper, false) && usize(id) < changed.len():
+                                changed[id] = true
                             if !optimized && f.raw.is_none() && !f.cleaned:
                                 tidy(f, &env)
                             if fits(f, optimized):
@@ -122,7 +264,9 @@ pub fn run(l: &mut Linker, small: &List[bool], calls: &mut Calls) -> void:
                 had := (u32(f.inlined.len()), u32(f.frame_paths.len()))
                 if had != (0, 0):
                     calls.frames[id] = .Some(had)
-            .Some(f) if !seen[id] && f.raw.is_none() => copies.apply(f, (0, 0), wrapper, jumped)
+            .Some(f) if !seen[id] && f.raw.is_none() =>
+                if copies.apply(f, (0, 0), wrapper, jumped) && id < changed.len():
+                    changed[id] = true
             _ => pass
     calls.copies = copies
 
@@ -537,3 +681,35 @@ tests:
             seen.join("; "),
             "at 1; 0 at 2; 0 at 2; at 3; at 4; at 4; at 4; 1 at 4; at 5; 2 at 6; 2 at 6",
         )
+
+    it("unframe eliminates a spill frame by speculatively inlining its frameless callee"):
+        enter := "global.get 0; global.get 1; I32Sub; i32 24; I32LtU; If; call 3; Unreachable; End; global.get 0; i32 24; I32Sub; tee 2; global.set 0"
+        leave := "get 2; i32 24; I32Add; global.set 0"
+        # 0: framed spill wrapper calling 1 (Buffer.drop-like, 11 insns > SMALL).
+        # 1: frameless callee reading fields at +0 and +4 and calling 2.
+        # 2: large runtime target (free_room).
+        # 3: stack-overflow panic.
+        let mut l = made(
+            &[
+                (
+                    2,
+                    1,
+                    "$enter; get 2; i64 0; I64Store 0 3 0; get 2; get 0; I32Store 8 2 0; get 2; get 1; I32Store 12 2 0; get 2; i32 8; I32Add; call 1; $leave",
+                ),
+                (
+                    1,
+                    1,
+                    "get 0; I32Load 4 2 0; tee 1; If; get 0; I32Load 0 2 0; get 1; i32 4; I32Mul; call 2; End",
+                ),
+                (2, 0, "Loop; End"),
+                (0, 0, "Unreachable"),
+            ],
+        )
+        l.m.globals = [.Stack, .StackLimit]
+        l.p.optimized = true
+        let mut small = small(&l)
+        assert(!small[0])
+        plan := unframe_plan(&l)
+        unframe(&mut l, &plan, &mut small)
+        assert_equal(body(&l, 0), "get 1; If; get 0; get 1; i32 4; I32Mul; call 2; End")
+        assert(small[0])

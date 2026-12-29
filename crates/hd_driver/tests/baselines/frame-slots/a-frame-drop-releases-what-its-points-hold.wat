@@ -828,10 +828,9 @@
       local.set $t1
     end
     local.get $t1
-    local.tee $destination
     i32.const 116
     i32.store8 $heap
-    local.get $destination
+    local.get $t1
     i32.const 1
     i32.add
     local.set $destination

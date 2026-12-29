@@ -18,7 +18,7 @@
     i32.const 295 ;; &", "
     i32.const 2
   )
-  (func $joined (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32) (local $t0 i32) (local $t4 i32)
+  (func $joined (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32) (local $t0 i32)
     ;; 18 |     j.join()
     global.get $stack
     global.get $stack_limit
@@ -46,26 +46,13 @@
     local.get $t0
     local.get $t3
     i32.store $heap offset=16
-    local.get $t0
-    i32.const 8
-    i32.add
-    drop
     i32.const 295 ;; &", "
-    i32.const 2
-    local.set $t1
-    local.set $t2
+    local.tee $t2
     local.get $t0
-    i32.const 8
-    i32.add
-    local.get $t2
-    local.get $t1
-    local.set $t4
-    drop
-    i32.load $heap offset=8
-    local.get $t4
+    i32.load $heap offset=16
+    i32.const 2
     i32.mul
     local.set $t1
-    local.get $t2
     global.get $heap_floor
     i32.ge_u
     if
@@ -75,9 +62,9 @@
     local.get $t0
     i32.const 8
     i32.add
-    local.tee $t4
+    local.tee $t2
     call $"impl[T] Drop for List[T].drop[string]"
-    local.get $t4
+    local.get $t2
     call $"impl[T] Drop for Buffer[T].drop[string]"
     local.get $t1
     local.get $t0
@@ -92,7 +79,7 @@
     local.get $sep.1
     i32.mul
   )
-  (func $generic_method (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $s.0 i32) (param $s.1 i32) (result i32) (local $t0 i32) (local $t4 i32) (local $t5 i32)
+  (func $generic_method (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $s.0 i32) (param $s.1 i32) (result i32)
     ;; 21 |     j.tagged(s).len()
     global.get $stack
     global.get $stack_limit
@@ -106,41 +93,29 @@
     global.get $stack
     i32.const 24
     i32.sub
-    local.tee $t0
+    local.tee $s.0
     global.set $stack
-    local.get $t0
+    local.get $s.0
     i64.const 0
     i64.store $heap
-    local.get $t0
-    local.get $t1
-    i32.store $heap offset=8
-    local.get $t0
-    local.get $t2
-    i32.store $heap offset=12
-    local.get $t0
-    local.get $t3
-    i32.store $heap offset=16
-    local.get $t0
-    i32.const 8
-    i32.add
     local.get $s.0
-    local.get $s.1
-    local.set $t4
-    local.set $t5
-    drop
-    local.get $t5
-    local.get $t4
-    local.set $t1
-    drop
     local.get $t0
+    i32.store $heap offset=8
+    local.get $s.0
+    local.get $t1
+    i32.store $heap offset=12
+    local.get $s.0
+    local.get $t2
+    i32.store $heap offset=16
+    local.get $s.0
     i32.const 8
     i32.add
-    local.tee $t4
+    local.tee $t0
     call $"impl[T] Drop for List[T].drop[string]"
-    local.get $t4
-    call $"impl[T] Drop for Buffer[T].drop[string]"
-    local.get $t1
     local.get $t0
+    call $"impl[T] Drop for Buffer[T].drop[string]"
+    local.get $s.1
+    local.get $s.0
     i32.const 24
     i32.add
     global.set $stack

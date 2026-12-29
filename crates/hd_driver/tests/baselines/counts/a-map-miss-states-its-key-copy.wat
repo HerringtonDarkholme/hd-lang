@@ -12,38 +12,36 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $scalar (param $items i32) (param $key i32) (local $self i32) (local $gmask i32) (local $index i32) (local $hasher.accumulator i64) (local $lx i64) (local $ll i64) (local $hash i32) (local $g i32) (local $at i32) (local $t0 i32) (local $entry i32) (local $found_hash i32) (local $found i32) (local $t1 i32) (local $t2 i32)
+  (func $scalar (param $items i32) (param $key i32) (local $gmask i32) (local $index i32) (local $hasher.accumulator i64) (local $lx i64) (local $ll i64) (local $hash i32) (local $g i32) (local $at i32) (local $t0 i32) (local $entry i32) (local $found_hash i32) (local $found i32) (local $t1 i32)
     ;; 8 |     *items.get_or_insert(key, +0) += 1
-    local.get $items
-    local.set $self
     block
-      local.get $self
+      local.get $items
       i32.load $heap offset=24
-      local.get $self
+      local.get $items
       i32.load $heap offset=16
       i32.eq
       if
-        local.get $self
+        local.get $items
         call $"impl[K < Eq & Hash, V] Map[K, V] #2.grow[usize, i32]"
       end
-      local.get $self
+      local.get $items
       i32.load $heap offset=16
       i32.const 2
       i32.shr_u
       i32.const 1
       i32.sub
       local.set $gmask
-      local.get $self
+      local.get $items
       i32.load $heap offset=16
       local.set $index
-      local.get $self
+      local.get $items
       i32.load $heap
       local.get $index
       i32.const 16
       i32.mul
       i32.add
       local.set $index
-      local.get $self
+      local.get $items
       i64.load $heap offset=8
       local.set $hasher.accumulator
       i64.const 0
@@ -205,11 +203,11 @@
           i32.const 3
           i32.shr_u
           local.set $gmask
-          local.get $self
+          local.get $items
           i32.load $heap offset=24
           local.tee $entry
           local.set $index
-          local.get $self
+          local.get $items
           i32.load $heap
           local.get $index
           i32.const 16
@@ -227,7 +225,7 @@
           local.get $index
           i32.const 0
           i32.store $heap offset=12
-          local.get $self
+          local.get $items
           local.get $entry
           i32.const 1
           i32.add
@@ -246,8 +244,8 @@
           i32.add
           local.get $entry
           i32.store $heap offset=8
-          local.get $self
-          local.get $self
+          local.get $items
+          local.get $items
           i32.load $heap offset=20
           i32.const 1
           i32.add
@@ -264,10 +262,8 @@
       end
     end
     local.get $items
-    local.get $entry
-    local.set $t2
     i32.load $heap
-    local.get $t2
+    local.get $entry
     i32.const 16
     i32.mul
     i32.add
@@ -294,7 +290,7 @@
     i32.add
     i32.store $heap
   )
-  (func $bump (param $items i32) (param $key.0 i32) (param $key.1 i32) (local $self i32) (local $t0 i32) (local $hasher.accumulator i64) (local $hasher.low i64) (local $hasher.high i64) (local $hasher.bits i32) (local $text.0 i32) (local $text.1 i32) (local $low i64) (local $lx i64) (local $ly i64) (local $ll i64) (local $t1 i32) (local $entry i32) (local $found i32) (local $found_hash i32) (local $other.0 i32) (local $t2 i32) (local $t3 i32)
+  (func $bump (param $items i32) (param $key.0 i32) (param $key.1 i32) (local $t0 i32) (local $hasher.accumulator i64) (local $hasher.low i64) (local $hasher.high i64) (local $hasher.bits i32) (local $text.0 i32) (local $text.1 i32) (local $low i64) (local $lx i64) (local $ly i64) (local $ll i64) (local $t1 i32) (local $entry i32) (local $found i32) (local $found_hash i32) (local $other.0 i32) (local $t2 i32)
     ;; 5 |     *items.get_or_insert(key, +0) += 1
     global.get $stack
     global.get $stack_limit
@@ -310,8 +306,6 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $items
-    local.set $self
     local.get $t0
     i64.const 0
     i64.store $heap
@@ -322,33 +316,33 @@
     local.get $key.1
     i32.store $heap offset=12
     block
-      local.get $self
+      local.get $items
       i32.load $heap offset=24
-      local.get $self
+      local.get $items
       i32.load $heap offset=16
       i32.eq
       if
-        local.get $self
+        local.get $items
         call $"impl[K < Eq & Hash, V] Map[K, V] #2.grow[string, i32]"
       end
-      local.get $self
+      local.get $items
       i32.load $heap offset=16
       i32.const 2
       i32.shr_u
       i32.const 1
       i32.sub
       local.set $key.0
-      local.get $self
+      local.get $items
       i32.load $heap offset=16
       local.set $key.1
-      local.get $self
+      local.get $items
       i32.load $heap
       local.get $key.1
       i32.const 16
       i32.mul
       i32.add
       local.set $key.1
-      local.get $self
+      local.get $items
       i64.load $heap offset=8
       i64.const 0
       local.get $t0
@@ -710,8 +704,6 @@
               br_if 0
               local.get $found
               i32.load $heap offset=8
-              local.set $found_hash
-              local.get $found_hash
               local.get $hasher.bits
               i32.eq
               if
@@ -766,11 +758,11 @@
           i32.const 3
           i32.shr_u
           local.set $key.0
-          local.get $self
+          local.get $items
           i32.load $heap offset=24
           local.tee $entry
           local.set $key.1
-          local.get $self
+          local.get $items
           i32.load $heap
           local.get $key.1
           i32.const 16
@@ -800,7 +792,7 @@
           local.get $t1
           i32.const 0
           i32.store $heap offset=12
-          local.get $self
+          local.get $items
           local.get $entry
           i32.const 1
           i32.add
@@ -819,8 +811,8 @@
           i32.add
           local.get $entry
           i32.store $heap offset=8
-          local.get $self
-          local.get $self
+          local.get $items
+          local.get $items
           i32.load $heap offset=20
           i32.const 1
           i32.add
@@ -846,10 +838,8 @@
       call $rt:release_ref
     end
     local.get $items
-    local.get $entry
-    local.set $t3
     i32.load $heap
-    local.get $t3
+    local.get $entry
     i32.const 16
     i32.mul
     i32.add
