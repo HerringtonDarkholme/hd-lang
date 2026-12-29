@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use hd_driver::{Host, Output, Packages, build_packages};
+use hd_driver::{CacheVerification, Host, Output, Packages, build_packages};
 use hd_project::{Overlay, SourceSet};
 use serde::Deserialize;
 
@@ -181,6 +181,7 @@ fn emit(p: &Program, at: Build) -> Output {
                     hd_driver::BuildProfile::Checked
                 },
                 checked: at.checked,
+                cache_verification: cache_verification(p),
                 std_leaf: at.std.then_some(STD_CASE),
                 profile: p.profile.clone(),
                 ..Packages::default()
@@ -227,13 +228,28 @@ fn host_packages(p: &Program, package: &str) -> Vec<hd_driver::HostPackage> {
     p.host.iter().map(declaring).collect()
 }
 
+/// Whether the builds of `p` make again what they take from the shared store,
+/// to compare it: a quarter of the cases do, by the hash of their text, and the
+/// others trust a hit whose key and dependencies hold, as conformance does
+/// outside its determinism quarter (#3130). A case verifies what it makes
+/// itself either way.
+///
+/// cost: a case that compares makes each std body and unit of its program
+/// again, which is most of its build.
+fn cache_verification(p: &Program) -> CacheVerification {
+    if hd_base::hash128(p.text.as_bytes()).0.is_multiple_of(4) {
+        CacheVerification::Always
+    } else {
+        CacheVerification::TrustValidated
+    }
+}
+
 /// The packages of a build as `hd` would make it: the case's own, its
 /// dependencies, and what its header and `at` say.
 ///
 /// Every build verifies the ownership passes' output
 /// (`Packages::verify_own`), as a debug-built compiler always does, so a
-/// test run of a release-built harness (CI's) checks the same. It costs
-/// only the case package's whole-result reuse, which a case never repeats.
+/// test run of a release-built harness (CI's) checks the same.
 fn packages(p: &Program, at: Build) -> Packages<'_> {
     let mut packages = Packages {
         host_packages: host_packages(p, if at.std { "std" } else { &p.package }),
@@ -258,6 +274,7 @@ fn packages(p: &Program, at: Build) -> Packages<'_> {
         single_file: p.single_file,
         wasm_target: p.wasm_target,
         verify_own: true,
+        cache_verification: cache_verification(p),
         target: at.target,
         ..Packages::default()
     };
@@ -287,4 +304,44 @@ fn std_with_case(p: &Program) -> Overlay<'static> {
         })
         .collect();
     crate::std_with(edited.iter().map(|(path, text)| (*path, &text[..])))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Build, CacheVerification, Goal, Program, cache_verification, make};
+
+    /// The cases that compare and those that do not both verify what they
+    /// make, and take std's bodies and units from the store.
+    #[test]
+    fn a_quarter_of_the_cases_compares_what_the_store_gives() {
+        let program = |n: usize| {
+            let text = include_str!("programs/stored_std.hd").replace("42", &n.to_string());
+            Program::new(&text).expect("a case")
+        };
+        let compares = |n: &usize| cache_verification(&program(*n)) == CacheVerification::Always;
+        let share = (0..400).filter(compares).count();
+        assert!((60..140).contains(&share), "{share} of 400 cases compare");
+
+        let audited = (0..400).find(compares).expect("one compares");
+        let trusted = (0..400).find(|n| !compares(n)).expect("one trusts");
+        for at in [false, true].map(|checked| Build {
+            checked,
+            ..Build::default()
+        }) {
+            // The store is warm after a case that is neither of the two.
+            make(Goal::Program, &program(400), at);
+            for n in [audited, trusted] {
+                let counted = make(Goal::Program, &program(n), at).counters;
+                let taken = counted.hit("owned");
+                assert!(taken > 0 && counted.units_reused > 0, "case {n}");
+                let again = if n == audited { taken } else { 0 };
+                assert_eq!(counted.stored_verified, again, "case {n}");
+                assert_eq!(
+                    counted.elaborated_verified,
+                    counted.miss("owned") + counted.uncached_owned,
+                    "case {n}"
+                );
+            }
+        }
+    }
 }
