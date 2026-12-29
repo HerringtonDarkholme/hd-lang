@@ -342,6 +342,7 @@ impl Bangs:
         self.all.vtables.push(
             VTable {
                 trait_: TRAIT,
+                trait_args: EMPTY_LIST,
                 slots: [.Some(call_of(item))],
                 recv: [.Payload],
                 parents: [],

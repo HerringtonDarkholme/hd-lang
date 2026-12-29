@@ -126,7 +126,7 @@ fn vtable_node(
     reps.u64(u64(parents.len()))
     for p in &parents:
         reps.hash(cx.out.vtables[usize(*p)].digest)
-    .Ok((VTable { trait_, slots, recv, parents, digest: reps.finish() }, pending))
+    .Ok((VTable { trait_, trait_args, slots, recv, parents, digest: reps.finish() }, pending))
 
 # The target of method `m`'s slot `at`: its implementation at the slot's
 # type, which this pushes.

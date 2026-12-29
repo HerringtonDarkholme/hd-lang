@@ -470,7 +470,14 @@ tests:
                     if k >= up:
                         parents.push(u32(k - up))
                 out.vtables.push(
-                    VTable { trait_: defs[n - 1 - k], slots: [], recv: [], parents, digest: ZERO },
+                    VTable {
+                        trait_: defs[n - 1 - k],
+                        trait_args: EMPTY_LIST,
+                        slots: [],
+                        recv: [],
+                        parents,
+                        digest: ZERO,
+                    },
                 )
             let mut cx = new_cx(&build, table_env(&*paths, &defs, Tables {}), out)
             top := u32(n - 1)

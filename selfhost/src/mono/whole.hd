@@ -480,7 +480,14 @@ tests:
         let .Call(entry) = to(0) else:
             panic("no call")
         w.c.vtables.push(
-            VTable { trait_: 50, slots: [.Some(entry)], recv: [], parents: [], digest: ZERO },
+            VTable {
+                trait_: 50,
+                trait_args: EMPTY_LIST,
+                slots: [.Some(entry)],
+                recv: [],
+                parents: [],
+                digest: ZERO,
+            },
         )
         _ := w.item(sig(VOID, tag == AWAIT), [.Dyn], fn(b: &mut TirBuilder) -> List[u32]:
             c := b.record(&[1, 50, 51, VOID, EMPTY_LIST, CHOICE_TRAIT_VALUE, NONE])
