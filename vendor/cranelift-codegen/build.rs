@@ -32,34 +32,21 @@ fn main() {
 
     let all_arch = env::var("CARGO_FEATURE_ALL_ARCH").is_ok();
     let all_native_arch = env::var("CARGO_FEATURE_ALL_NATIVE_ARCH").is_ok();
-    let miri = env::var("CARGO_CFG_MIRI").is_ok();
-    let pulley_fallback = env::var("CARGO_FEATURE_PULLEY_FALLBACK").is_ok();
 
     let target_name = target_triple.split('-').next().unwrap();
-    let host_isa = meta::isa_from_arch(&target_name).ok();
+    let host_isa = meta::isa_from_arch(&target_name)
+        .ok()
+        .filter(|isa| matches!(isa, meta::isa::Isa::X86 | meta::isa::Isa::Arm64));
 
     let mut isas = meta::isa::Isa::all()
         .iter()
         .cloned()
+        .filter(|isa| matches!(isa, meta::isa::Isa::X86 | meta::isa::Isa::Arm64))
         .filter(|isa| {
-            let env_key = match isa {
-                meta::isa::Isa::Pulley32 | meta::isa::Isa::Pulley64 => {
-                    "CARGO_FEATURE_PULLEY".to_string()
-                }
-                _ => format!("CARGO_FEATURE_{}", isa.to_string().to_uppercase()),
-            };
+            let env_key = format!("CARGO_FEATURE_{}", isa.to_string().to_uppercase());
             all_arch || env::var(env_key).is_ok()
         })
         .collect::<Vec<_>>();
-
-    // If so requested, pulley isn't already enabled, and the host backend for
-    // this host architecture doesn't exist, then enable pulley.
-    if pulley_fallback && !isas.contains(&meta::isa::Isa::Pulley64) && (host_isa.is_none() || miri)
-    {
-        println!("cargo:rustc-cfg=feature=\"pulley\"");
-        isas.push(meta::isa::Isa::Pulley32);
-        isas.push(meta::isa::Isa::Pulley64);
-    }
 
     // Don't require host isa if under 'all-arch' feature.
     let host_arch = env::var("CARGO_FEATURE_HOST_ARCH").is_ok() && !all_native_arch;
@@ -69,7 +56,9 @@ fn main() {
         && let Some(isa) = host_isa
     {
         println!("cargo:rustc-cfg=feature=\"{isa}\"");
-        isas.push(isa);
+        if !isas.contains(&isa) {
+            isas.push(isa);
+        }
     }
 
     let cur_dir = env::current_dir().expect("Can't access current working directory");
@@ -95,7 +84,7 @@ fn main() {
     }
 
     if &std::env::var("SKIP_ISLE").unwrap_or("0".to_string()) != "1" {
-        if let Err(err) = build_isle(crate_dir, &isle_dir) {
+        if let Err(err) = build_isle(crate_dir, &isle_dir, &isas) {
             eprintln!("Error: {err}");
             process::exit(1);
         }
@@ -165,6 +154,7 @@ fn make_isle_source_path_relative(
 fn build_isle(
     crate_dir: &std::path::Path,
     isle_dir: &std::path::Path,
+    isas: &[meta::isa::Isa],
 ) -> Result<(), Box<dyn std::error::Error + 'static>> {
     let cur_dir = std::env::current_dir()?;
     let isle_compilations = meta::isle::get_isle_compilations(
@@ -172,8 +162,20 @@ fn build_isle(
         &make_isle_source_path_relative(&cur_dir, &isle_dir),
     );
 
+    let want_x64 = isas.contains(&meta::isa::Isa::X86);
+    let want_arm64 = isas.contains(&meta::isa::Isa::Arm64);
+
     let mut had_error = false;
     for compilation in &isle_compilations.items {
+        let needed = match compilation.name.as_str() {
+            "opt" => true,
+            "x64" => want_x64,
+            "aarch64" => want_arm64,
+            _ => false,
+        };
+        if !needed {
+            continue;
+        }
         for file in &compilation.tracked_inputs {
             println!("cargo:rerun-if-changed={}", file.display());
         }
