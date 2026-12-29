@@ -11,6 +11,7 @@
   (import "fixture" "serve_wrong_home" (func $serve_wrong_home (result i32 i32 i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
+  (import "fixture" "rt:drive" (func $rt:drive (param i32 i64) (result i32 i32 i32 i32 i32 i64)))
   (import "fixture" "rt:frame_ensure'2" (func $rt:frame_ensure'2 (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "stub_call[(i64), i64, string]" (func $"stub_call[(i64), i64, string]" (param i32 i32 i64 i64 i64) (result i32 i32 i32 i32 i64 i32)))
   (import "fixture" "rt:cancel_check" (func $rt:cancel_check (param i32) (result i32)))
@@ -24,7 +25,7 @@
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "ab_seen" (global $ab_seen (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 72 funcref))
+  (import "fixture" "table0" (table $table0 70 funcref))
   (func $"serve[Table]" (param $frame i32) (param $t3 i32) (param $t5 i32) (param $t6 i32) (param $t7 i32) (param $t8 i32) (param $t9 i32) (param $t10 i32) (param $t11 i64) (param $t12 i32) (param $t13 i32) (param $t14 i32) (param $t15 i32) (result i32 i32 i32 i32) (local $t4 i32) (local $t16 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; (no span)
     global.get $stack
@@ -872,10 +873,7 @@
                 local.get $t0
                 i32.load $heap offset=12
                 i64.const 3
-                local.get $t0
-                i32.load $heap offset=16
-                i32.load $heap offset=8
-                call_indirect $table0 (param i32 i64) (result i32 i32 i32 i32 i32 i64)
+                call $rt:drive
                 local.set $t3
                 local.set $t4
                 local.set $t5

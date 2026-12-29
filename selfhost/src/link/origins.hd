@@ -14,6 +14,7 @@ use pkg.emit.unit.{CountAction, CountOrigin, Func, Ins}
 use pkg.hash.xxh3.Hash128
 use pkg.link.data.{Layout, STATIC_BASE, is_pending}
 use pkg.link.linker.Linker
+use pkg.wasm_opt.ins.NONE
 
 ## A count that the final code has, by its bytes from the start of the
 ## function's body.
@@ -235,9 +236,9 @@ fn statics(l: &Linker, f: &Func, n: &Numbers) -> List[(u32, StaticData)]:
         match i:
             .VTable(k) =>
                 v := &l.m.vtables[k]
-                let mut slots = [for s in &v.slots => n.index[*s]]
+                let mut slots = [for s in &v.slots => if *s == NONE: NONE else: n.index[*s]]
                 for s in &v.drives:
-                    slots.push(n.index[*s])
+                    slots.push(if *s == NONE: NONE else: n.index[*s])
                 found[n.vtable[k]] = .VTable(slots)
             _ => pass
     let mut out = [for (at, what) in &found => (*at, what.clone())]

@@ -24,7 +24,6 @@ std/console/println#0 [i32]
 std/rt.memory/impl[T] Buffer[T].grow#0 [i32]
 std/collections.list/growth_capacity#0
 std/rt.alloc/take#0
-rt:hd:Console/write_sync
 rt:panic#0
 rt:panic#1
 rt:panic#2

@@ -109,7 +109,7 @@
     ;; 35 |     name = [Mark { label: "mark" }]
     local.get $t1
     ;; 31 | struct Record:
-    i32.const 496 ;; &vtable[rt:type_id]
+    i32.const 496 ;; &vtable[_]
     call $"impl[T] FromListLiteral[T] for List[T].literal_push[*std.meta.Inspectable]"
     local.get $t0
     i32.load $heap offset=8

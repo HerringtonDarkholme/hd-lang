@@ -373,6 +373,7 @@ impl Teller:
         self.out.len(out.vtables.len())
         for v in &out.vtables:
             self.def_of(v.trait_)
+            self.out.u32(self.list(v.trait_args))
             self.out.hash(v.digest)
             self.column(&v.parents)
             self.out.len(v.slots.len())

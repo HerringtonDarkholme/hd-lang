@@ -487,14 +487,9 @@ std/rt.alloc/release_value#0 [std.text.SplitSearcher]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded#0 [u64, *std.fs.StoredFile]
 app/main/main#0
 rt:dyn_trap#0
-rt:drive#0
 rt:dyn_trap#1
-rt:drive#1
 rt:dyn_trap#2
-rt:drive#2
 rt:dyn_trap#3
-rt:drive#3
-rt:hd:Console/write_sync
 rt:release_ref
 rt:panic#0
 rt:release_known

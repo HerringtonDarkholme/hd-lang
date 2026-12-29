@@ -13,6 +13,7 @@ use pkg.mono.program.{CallTarget, RUNTIME_TYPE}
 use pkg.mono.rows.{declared_row_keys, drivable, has_row_params, slot_methods}
 use pkg.tables.cx.{Cx, Made}
 use pkg.tables.host.uncalled
+use pkg.types.pool.EMPTY_LIST
 
 ## The numbers of the tables that coercions ask for: collection's table and
 ## the type each is made from.
@@ -45,6 +46,7 @@ fn coercion(cx: &mut Cx, root: u32, from: u32, made: &mut Map[(u32, u32), u64]) 
 
 fn one(cx: &mut Cx, id: u32, leaves: &(List[Leaf]?), from: u32, parents: List[u64]) -> Made[u64]:
     trait_ := cx.out.vtables[usize(id)].trait_
+    trait_args := cx.out.vtables[usize(id)].trait_args
     targets := cx.out.vtables[usize(id)].slots.clone()
     recv := cx.out.vtables[usize(id)].recv.clone()
     # Only a payload that is a reference is read through.
@@ -73,7 +75,7 @@ fn one(cx: &mut Cx, id: u32, leaves: &(List[Leaf]?), from: u32, parents: List[u6
             read: if through: read.clone() else: .None
         }
         slots.push(box(slot(cx, methods[k], &target, &payload)?))
-    table(cx, trait_, slots, parents)
+    table_at(cx, trait_, trait_args, slots, parents)
 
 # What the reference `t` refers to.
 fn referent(cx: &Cx, t: u32) -> u32:
@@ -225,8 +227,21 @@ pub fn slot(cx: &mut Cx, method: u32, target: &CallTarget, payload: &Payload) ->
 ## after the parents. A value that later inputs can call has both of every
 ## method that can have them.
 pub fn table(cx: &mut Cx, trait_: u32, slots: List[*Helper], parents: List[u64]) -> Made[u64]:
+    table_at(cx, trait_, EMPTY_LIST, slots, parents)
+
+## Like [`table`], with explicit trait arguments `trait_args` (without `Self`)
+## for closed-world RTA family grouping.
+pub fn table_at(
+    cx: &mut Cx,
+    trait_: u32,
+    trait_args: u32,
+    slots: List[*Helper],
+    parents: List[u64],
+) -> Made[u64]:
     let t = built(cx, trait_, slots, parents)?
-    .Ok(cx.table(t))
+    k := cx.table(t.clone())
+    cx.record_table_slots(k, trait_, trait_args, &t)
+    .Ok(k)
 
 ## That table, which has no number yet.
 pub fn built(cx: &mut Cx, trait_: u32, slots: List[*Helper], parents: List[u64]) -> Made[Table]:
@@ -339,6 +354,7 @@ tests:
     use pkg.program.build.Build
     use pkg.program.test_items.{build_over, items}
     use pkg.tables.cx.new_cx
+    use pkg.types.intern.NONE
     use pkg.types.pool.{EMPTY_LIST, I32, VOID}
 
     # Trait `T` with `methods`, each of one number after its receiver, all of
@@ -376,6 +392,46 @@ tests:
             numbers.push(table(&mut cx, trait_, slots, []).unwrap())
         assert_equal(numbers, [0, 0, 1])
         assert_equal(cx.made.tables.len(), 2)
+        # Slot 0 disagreed across tables (methods[0] vs methods[1]) -> ambiguous;
+        # slots 1 and 2 agreed across all tables -> single-target devirtualizable.
+        fam := cx.family(trait_, EMPTY_LIST)
+        assert_equal(cx.single_slot.get(&(fam, 0u32)).copied(), .Some(NONE))
+        assert(cx.single_slot.get(&(fam, 1u32)).is_some_and(fn(x): *x != NONE))
+        assert(cx.single_slot.get(&(fam, 2u32)).is_some_and(fn(x): *x != NONE))
+
+    it(
+        "tables with closed arguments record both closed and broad keys, and open args mark the trait",
+    ):
+        build := build_over(items())
+        let (mut cx, trait_, methods) = with_trait(&build)
+        payload := Payload { ty: u32(I32) }
+        let mut s0: List[*Helper] = []
+        let mut s1: List[*Helper] = []
+        for m in [methods[0], methods[1], methods[2]]:
+            s0.push(box(slot(&mut cx, m, &target(m), &payload).unwrap()))
+        for m in [methods[1], methods[1], methods[2]]:
+            s1.push(box(slot(&mut cx, m, &target(m), &payload).unwrap()))
+        arg_i32 := cx.pool.list(&[u32(I32)])
+        arg_void := cx.pool.list(&[u32(VOID)])
+        k0 := table_at(&mut cx, trait_, arg_i32, s0.clone(), []).unwrap()
+        k1 := table_at(&mut cx, trait_, arg_void, s1, []).unwrap()
+        broad := cx.family(trait_, EMPTY_LIST)
+        f_i32 := cx.family(trait_, arg_i32)
+        f_void := cx.family(trait_, arg_void)
+        assert(cx.table_families[usize(k0)].contains(&broad))
+        assert(cx.table_families[usize(k0)].contains(&f_i32))
+        assert(cx.table_families[usize(k1)].contains(&broad))
+        assert(cx.table_families[usize(k1)].contains(&f_void))
+        # Each closed key has a single target for slot 0, while broad disagrees.
+        assert(cx.single_slot.get(&(f_i32, 0u32)).is_some_and(fn(x): *x != NONE))
+        assert(cx.single_slot.get(&(f_void, 0u32)).is_some_and(fn(x): *x != NONE))
+        assert_equal(cx.single_slot.get(&(broad, 0u32)).copied(), .Some(NONE))
+        assert(!cx.open_arg_traits.contains(&broad))
+        # Recording a table with an open parameter marks the trait.
+        open_p := cx.pool.generic_param(trait_, 0, false)
+        arg_open := cx.pool.list(&[open_p])
+        _ := table_at(&mut cx, trait_, arg_open, s0, []).unwrap()
+        assert(cx.open_arg_traits.contains(&broad))
 
     it("a drive slot calls its cold one, whose own place then traps when only drives name it"):
         build := build_over(items())

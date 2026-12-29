@@ -167,12 +167,17 @@ impl VTable:
             return .None
         let at = offset / 4
         if at < u64(self.slots.len()):
-            return .Some(.TableSlot(self.slots[at]))
+            id := self.slots[at]
+            return if id == NONE: .None else: .Some(.TableSlot(id))
         at -= u64(self.slots.len())
         if at < u64(self.parents.len()):
             return .Some(.VTable(u64(self.parents[at])))
         at -= u64(self.parents.len())
-        if at < u64(self.drives.len()): .Some(.TableSlot(self.drives[at])) else: .None
+        if at < u64(self.drives.len()):
+            id := self.drives[at]
+            if id == NONE: .None else: .Some(.TableSlot(id))
+        else:
+            .None
 
 ## Folds `f`'s constants. A load from one of `vtables`, by number, becomes the
 ## word stored there; a vtable past them is not known. With `double`, a float
@@ -239,6 +244,10 @@ pub fn run(f: &mut Func, vtables: &List[VTable], double: bool) -> bool:
     # `gives`, ends with a value.
     let dead = false
     let mut gives: List[bool] = [!f.results.is_empty()]
+    # Position in `w.out` of a `.TableSlot` folded from a `.VTable` load, which
+    # an immediately following `.CallIndirect` can devirtualize to `.Call`
+    # without touching `@cold` or panic `cold_helper` indirect calls.
+    let vtable_slot: usize = NOWHERE
     let at: usize = 0
     while at < n:
         let i = f.body[at]
@@ -381,13 +390,35 @@ pub fn run(f: &mut Func, vtables: &List[VTable], double: bool) -> bool:
             at = frames[id].end
             continue
         else:
+            match i:
+                .CallIndirect(_, site) if !w.out.is_empty() && w.out.len() - 1 == vtable_slot =>
+                    match w.out[w.out.len() - 1]:
+                        .TableSlot(to) =>
+                            w.fold(1, at, &[.Call(to, site)])
+                            vtable_slot = NOWHERE
+                            at += 1
+                            changed = true
+                            continue
+                        _ => pass
+                _ => pass
             match folded(&w.out, &i, vtables, f.memory64, double):
                 .Some((n, made)) =>
+                    from_vtable := (
+                        n == 1
+                        && !w.out.is_empty()
+                        && code(&w.out[w.out.len() - 1]) == VTABLE
+                    )
                     w.fold(n, at, &made)
+                    vtable_slot = if from_vtable && made.len() == 1 && code(&made[0]) == TABLE_SLOT:
+                        w.out.len() - 1
+                    else:
+                        NOWHERE
                     at += 1
                     changed = true
                     continue
-                .None => w.out.push(i)
+                .None =>
+                    vtable_slot = NOWHERE
+                    w.out.push(i)
         dead = leaves(c)
         w.origins.copy(at, at + 1)
         if over:
@@ -804,6 +835,7 @@ fn arithmetic(c: u8, a: u64, b: u64, bits: u32) -> u64?:
 
 tests:
     use pkg.emit.op.Op
+    use pkg.emit.unit.Site
     use pkg.wasm_opt.case.{case, text}
 
     fn ran(params: usize, locals: usize, body: string) -> string:
@@ -920,6 +952,14 @@ tests:
         assert(run_on(parent, true) == [.TableSlot(9)])
         assert(run_on([.VTable(0), load(4)], true) == [.VTable(0), load(4)])
         assert(run_on([.VTable(0), load(12)], false) == [.VTable(0), load(12)])
+        # A folded vtable slot immediately before CallIndirect becomes a direct Call,
+        # while a pre-existing TableSlot (e.g. @cold / panic) stays CallIndirect.
+        site := Site { at: .Some(5), tail: true }
+        assert(run_on([.VTable(0), load(0), .CallIndirect(0, site)], false) == [.Call(7, site)])
+        assert(
+            run_on([.TableSlot(7), .CallIndirect(0, site)], false)
+            == [.TableSlot(7), .CallIndirect(0, site)],
+        )
 
     it("a 64-bit heap's address folds as an i64"):
         wide := fn(body: string) -> string:

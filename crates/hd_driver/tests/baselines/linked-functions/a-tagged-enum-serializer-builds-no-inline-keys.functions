@@ -196,9 +196,6 @@ std/collections.list/impl[T] Drop for List[T].drop#0 [(string, *std.meta.Inspect
 std/collections.list/impl[T] Drop for List[T].drop#0 [std.meta.Facts]
 std/encoding.serde/joined_name#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [List[usize]]
-rt:dyn_slot
-rt:type_id
-rt:hd:Console/write_sync
 rt:release_ref
 rt:panic#0
 rt:release_known

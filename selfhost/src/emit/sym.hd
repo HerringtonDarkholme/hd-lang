@@ -934,6 +934,7 @@ pub enum Shaped:
     TypeInfo(TypeIdParts)
     RuntimeType(TypeIdParts)
     DynTrap(params: List[u8], results: List[u8])
+    DynDispatch(family: Hash128, slot: u32, steps: List[u32], params: List[u8], results: List[u8])
     BytesIndexSet((u64, u64, u64, u64)?)
     HostPrim(name: string, result: u8?)
     HostCold(
@@ -1301,6 +1302,13 @@ impl Coded for Shaped:
                 o.w.u8(71)
                 params.put(o)
                 results.put(o)
+            .DynDispatch(family, slot, steps, params, results) =>
+                o.w.u8(144)
+                family.put(o)
+                slot.put(o)
+                steps.put(o)
+                params.put(o)
+                results.put(o)
             .BytesIndexSet(x) =>
                 o.w.u8(77)
                 x.put(o)
@@ -1449,6 +1457,7 @@ fn shaped(kind: u8, i: &mut In) -> Shaped?:
             69 => .TypeInfo(read(i)?)
             70 => .RuntimeType(read(i)?)
             71 => .DynTrap(read(i)?, read(i)?)
+            144 => .DynDispatch(read(i)?, read(i)?, read(i)?, read(i)?, read(i)?)
             77 => .BytesIndexSet(read(i)?)
             82 => .HostPrim(read(i)?, read(i)?)
             84 => .HostCold(read(i)?, read(i)?, read(i)?, read(i)?, read(i)?, read(i)?)

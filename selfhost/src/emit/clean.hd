@@ -267,6 +267,7 @@ fn shaped(h: &Shaped) -> (usize, usize)?:
         .RowAdapter(row) => .Some((row.params.len(), row.results.len()))
         .ReleaseSpilled(_, leaves, _) => .Some((leaves.len(), 0))
         .DynTrap(params, results) => .Some((params.len(), results.len()))
+        .DynDispatch(_, _, _, params, results) => .Some((params.len() + 1, results.len()))
         .BytesIndexSet(at) =>
             .Some((if at.is_some(): 3 else: 7, 1))
         .HostPrim(_, result) =>

@@ -102,6 +102,10 @@ fn forward(l: &Linker, id: u32, f: &Func, leaves: &List[Leaf?]) -> u32?:
     glue := match &l.m.names[id]:
         .Shim(_, _, _, _) => true
         .CellDrop(_) => true
+        .Helper(.Shaped(of)) =>
+            match &*of:
+                .DynSlot(_, _, _, _, _, _, _, _, _, _, _, _) => true
+                _ => false
         _ => false
     if (
         !glue
