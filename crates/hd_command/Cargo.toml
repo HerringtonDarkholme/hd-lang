@@ -54,7 +54,7 @@ wasmprinter = { version = "0.261.0", default-features = false }
 # The REPL prompt uses the shared process signal broker.
 rustyline = { version = "=18.0.1", default-features = false, optional = true }
 
-[target.'cfg(any(all(target_arch = "x86_64", target_os = "linux"), all(target_arch = "aarch64", target_os = "macos"), all(target_arch = "aarch64", target_os = "linux")))'.dependencies]
+[target.'cfg(any(all(target_arch = "x86_64", target_os = "linux"), all(target_arch = "aarch64", target_os = "macos"), all(target_arch = "aarch64", target_os = "linux"), all(target_arch = "x86_64", target_os = "windows")))'.dependencies]
 hd_run_native = { path = "../hd_run_native", optional = true }
 
 # Unix: a signal that `hd` hears (SIGINT, SIGTERM or SIGHUP) is passed on to the

@@ -212,7 +212,7 @@ void
 amd64_mktpl(Tpl *t0, char *s, int k)
 {
 	static char *clstoa[] = {"l", "q", "ss", "sd", "ups"};
-	static atomic_flag lock = ATOMIC_FLAG_INIT;
+	static qbe_spinlock lock = QBE_SPINLOCK_INIT;
 	char name[32], *p;
 	Tpl t;
 	TIns *ti;
@@ -278,13 +278,12 @@ amd64_mktpl(Tpl *t0, char *s, int k)
 		s += 2;
 	}
 	/* nothing dies from here on, which would leave the lock taken */
-	while (atomic_flag_test_and_set_explicit(&lock, memory_order_acquire))
-		;
-	if (!atomic_load_explicit(&t0->n, memory_order_relaxed)) {
+	qbe_spin_lock(&lock);
+	if (!qbe_load_relaxed(&t0->n)) {
 		memcpy(t0->ins, t.ins, sizeof t.ins);
-		atomic_store_explicit(&t0->n, n, memory_order_release);
+		qbe_store_release(&t0->n, n);
 	}
-	atomic_flag_clear_explicit(&lock, memory_order_release);
+	qbe_spin_unlock(&lock);
 }
 
 /* filling the holes */
@@ -830,9 +829,10 @@ encins(TIns *t, Ins *i, E *e)
 void
 amd64_enc(Tpl *t, Ins *i, E *e)
 {
-	int n;
+	int n, len;
 
-	for (n=0; n<t->n; n++)
+	len = qbe_load_relaxed(&t->n);
+	for (n=0; n<len; n++)
 		encins(&t->ins[n], i, e);
 }
 
@@ -900,4 +900,41 @@ amd64_encrip(int pfx, int w, int map, int opc, int r, int rel, uint32_t sym)
 	c = (Enc){.pfx = pfx, .w = w, .map = map, .opc = opc};
 	x = (Opd){.k = XMem, .base = -2, .index = -1, .rel = rel, .sym = sym};
 	encode(&c, r >= XMM0 ? r - XMM0 : regno[r], &x);
+}
+
+/* 20-byte Windows x64 4 KiB page-probe loop with target in %r10 and cursor in %r11. */
+void
+amd64_encprobeloop(void)
+{
+	static const uchar loop[20] = {
+		0x49, 0x81, 0xeb, 0x00, 0x10, 0x00, 0x00, /* sub $4096, %r11 */
+		0x4d, 0x39, 0xd3,                         /* cmp %r10, %r11 */
+		0x76, 0x05,                               /* jbe .Lprobed */
+		0x45, 0x84, 0x1b,                         /* test %r11b, (%r11) */
+		0xeb, 0xef,                               /* jmp .Lprobe */
+		0x45, 0x84, 0x12,                         /* test %r10b, (%r10) */
+	};
+	uchar *p;
+
+	p = codeneed(sizeof loop);
+	memcpy(p, loop, sizeof loop);
+	codeput(p + sizeof loop);
+}
+
+/* 31-byte inline Windows x64 4 KiB stack probe for `n` bytes below %rsp.
+ * Leaves %rsp untouched so prologue unwinding sees the exact stack depth
+ * before, during, and after the probe. */
+void
+amd64_encprobe(uint64_t n)
+{
+	uchar *p;
+
+	if (!fits32(-(int64_t)n))
+		die("stack probe too large");
+	p = codeneed(11);
+	*p++ = 0x4c; *p++ = 0x8d; *p++ = 0x94; *p++ = 0x24; /* lea -n(%rsp), %r10 */
+	p = put32(p, -(int64_t)n);
+	*p++ = 0x49; *p++ = 0x89; *p++ = 0xe3;              /* mov %rsp, %r11 */
+	codeput(p);
+	amd64_encprobeloop();
 }

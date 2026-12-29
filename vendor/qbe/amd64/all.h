@@ -1,5 +1,108 @@
 #include "../all.h"
+
+#if defined(_MSC_VER) && !defined(__clang__)
+#include <intrin.h>
+
+typedef volatile long qbe_atomic_int;
+typedef volatile long qbe_spinlock;
+#define QBE_SPINLOCK_INIT 0
+
+static inline int
+qbe_load_acquire(qbe_atomic_int *p)
+{
+	int v = (int)*p;
+#if defined(_M_ARM64)
+	MemoryBarrier();
+#else
+	_ReadWriteBarrier();
+#endif
+	return v;
+}
+
+static inline int
+qbe_load_relaxed(qbe_atomic_int *p)
+{
+	return (int)*p;
+}
+
+static inline void
+qbe_store_release(qbe_atomic_int *p, int v)
+{
+#if defined(_M_ARM64)
+	MemoryBarrier();
+#else
+	_ReadWriteBarrier();
+#endif
+	*p = (long)v;
+}
+
+static inline int
+qbe_cas_int(qbe_atomic_int *p, int expected, int desired)
+{
+	return _InterlockedCompareExchange(p, (long)desired, (long)expected) == (long)expected;
+}
+
+static inline void
+qbe_spin_lock(qbe_spinlock *l)
+{
+	while (_InterlockedExchange(l, 1) != 0)
+		;
+}
+
+static inline void
+qbe_spin_unlock(qbe_spinlock *l)
+{
+#if defined(_M_ARM64)
+	MemoryBarrier();
+#else
+	_ReadWriteBarrier();
+#endif
+	*l = 0;
+}
+#else
 #include <stdatomic.h>
+
+typedef atomic_int qbe_atomic_int;
+typedef atomic_flag qbe_spinlock;
+#define QBE_SPINLOCK_INIT ATOMIC_FLAG_INIT
+
+static inline int
+qbe_load_acquire(qbe_atomic_int *p)
+{
+	return atomic_load_explicit(p, memory_order_acquire);
+}
+
+static inline int
+qbe_load_relaxed(qbe_atomic_int *p)
+{
+	return atomic_load_explicit(p, memory_order_relaxed);
+}
+
+static inline void
+qbe_store_release(qbe_atomic_int *p, int v)
+{
+	atomic_store_explicit(p, v, memory_order_release);
+}
+
+static inline int
+qbe_cas_int(qbe_atomic_int *p, int expected, int desired)
+{
+	return atomic_compare_exchange_strong(p, &expected, desired);
+}
+
+static inline void
+qbe_spin_lock(qbe_spinlock *l)
+{
+	while (atomic_flag_test_and_set_explicit(l, memory_order_acquire))
+		;
+}
+
+static inline void
+qbe_spin_unlock(qbe_spinlock *l)
+{
+	atomic_flag_clear_explicit(l, memory_order_release);
+}
+#endif
 
 typedef struct Amd64Op Amd64Op;
 
@@ -47,8 +150,8 @@ enum Amd64Reg {
 	NGPS_SYSV = R11 - RAX + 1,
 	NCLR_SYSV = R14 - RBX + 1 + 1,  /* +1 for RBP */
 
-	NGPS_WIN = R11 - RAX + 1 - 2,  /* -2 for RDI/RDI */
-	NCLR_WIN = R14 - RBX + 1 + 2,  /* +2 for RDI/RDI */
+	NGPS_WIN = R11 - RAX + 1,
+	NCLR_WIN = R14 - RBX + 1 + 1,  /* +1 for RBP */
 };
 MAKESURE(reg_not_tmp, XMM15 < (int)Tmp0);
 
@@ -151,7 +254,7 @@ struct TIns {
 };
 
 struct Tpl {
-	atomic_int n; /* 0 until it is read */
+	qbe_atomic_int n; /* 0 until it is read */
 	TIns ins[NTIns];
 };
 
@@ -161,3 +264,5 @@ void amd64_encsym(int, Con *);
 void amd64_encjtbl(int, uint);
 void amd64_encvec(int, int, int, int, int, int, uint32_t, int);
 void amd64_encrip(int, int, int, int, int, int, uint32_t);
+void amd64_encprobe(uint64_t);
+void amd64_encprobeloop(void);

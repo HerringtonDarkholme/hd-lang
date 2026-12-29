@@ -177,6 +177,15 @@ impl Drop for Map {
     }
 }
 
+/// Prepares a reserved stack mapping: opens the usable stack above the guard zone.
+pub fn prepare_stack(map: &Map, guard: usize, size: usize) -> Result<()> {
+    map.open(guard, size)
+}
+
+/// Re-arms the stack overflow guard after a stack-overflow trap (no-op on
+/// macOS, where the guard zone stays `PROT_NONE`).
+pub fn reset_stack_guard(_activation: &Activation) {}
+
 // ---------------------------------------------------------------------------
 // Shared memory backing (unlinked temporary file)
 // ---------------------------------------------------------------------------
