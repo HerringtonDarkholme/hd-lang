@@ -755,12 +755,16 @@ pub fn encode_items(
     out.u8(bit(reaches_out, 0))
     out.bytes
 
-# Appends where the parts of the section `out` lie, as a blob: how many rows its
-# tables have of paths, symbols and types, its items and its implementations of a
-# trait; where its records start; the place of each table row; that of the record
-# of each item, `ats`, after the hash of its path, by hash; and of each
-# implementation after the hash of its trait's path, by hash and then in order.
-# After the blob, where it starts.
+# The last bytes of a section: where the places start, and a flag.
+let TAIL: usize = 5
+
+# Appends where the parts of the section `out` lie: how many rows its tables
+# have of symbols and types, whose paths the section starts with the number of,
+# and how many implementations of a trait there are; the place of each table row;
+# that of the record of each item, `ats` after `base`, after the hash of its path,
+# by hash; and of each implementation after the hash of its trait's path, by hash
+# and then in order. After them, where they start. Half a word of a hash is
+# enough, since a record says whose it is.
 #
 # rustc finds a definition of a crate's metadata so, by the hash of its path
 # (`DefPathHashMap`), and the implementations of a trait by the trait
@@ -775,32 +779,32 @@ fn put_places(
     let mut r = reader(replace(&mut out.bytes, []))
     let (path_rows, sym_rows, ty_rows) = row_places(&mut r)
     out.bytes = r.give()
-    let mut by_path: List[(u64, u32)] = []
-    let mut by_trait: List[(u64, u32)] = []
+    let mut by_path: List[(u32, u32)] = []
+    let mut by_trait: List[(u32, u32)] = []
     for (k, it) in items.iter().enumerate():
-        by_path.push((paths.hash(it.def).lo, ats[k]))
+        at := u32(base) + ats[k]
+        by_path.push((short(paths.hash(it.def)), at))
         match &it.data:
-            .Impl(data) if it.of_trait() => by_trait.push((paths.hash(data.trait_def).lo, ats[k]))
+            .Impl(data) if it.of_trait() => by_trait.push((short(paths.hash(data.trait_def)), at))
             _ => pass
     # Both sorts are stable, so the first record of a repeated declaration stays
     # the first.
     by_path.sort_by_key(fn(e): e._0)
     by_trait.sort_by_key(fn(e): e._0)
-    let mut w = writer()
+    start := out.bytes.len()
+    for n in [sym_rows.len(), ty_rows.len(), by_trait.len()]:
+        out.len(n)
     for rows in [&path_rows, &sym_rows, &ty_rows]:
-        w.len(rows.len())
-    w.len(by_path.len())
-    w.len(by_trait.len())
-    w.len(base)
-    for rows in [&path_rows, &sym_rows, &ty_rows]:
-        w.words(rows)
+        out.words(rows)
     for entries in [&by_path, &by_trait]:
         for (hash, at) in entries:
-            w.u64(hash)
-            w.u32(at)
-    start := out.bytes.len() + 4
-    out.take_blob(w.bytes)
+            out.u32(hash)
+            out.u32(at)
     out.len(start)
+
+# What of a path's hash [`put_places`] writes.
+fn short(hash: Hash128) -> u32:
+    u32(hash.lo & 0xFFFF_FFFF)
 
 ## The documentation of an item: of itself and of its members, each text after
 ## its member's path.
@@ -977,10 +981,12 @@ pub fn decode_into(pool: &mut Pool, paths: &mut Paths, bytes: List[u8]) -> Decod
         experimental := r.u8() & 1 != 0
         message := opt_sym(&mut r, &mut tables)?
         module_marks.push(ModuleMark { module, mark: Mark { experimental, message } })
-    r.skip_blob()
-    _ := r.u32()
-    _ := r.u8()
-    if !r.ok():
+    # What [`put_places`] wrote, and the flag after it.
+    places := r.pos()
+    if r.left() < TAIL:
+        return .None
+    r.seek(places + r.left() - TAIL)
+    if usize(r.u32()) != places || !r.ok():
         return .None
     records := Records { blob: r, tables, base, offsets }
     .Some(Decoded { records, exports, of_traits, templates, without_trait, module_marks })
@@ -992,52 +998,50 @@ pub fn decode_into(pool: &mut Pool, paths: &mut Paths, bytes: List[u8]) -> Decod
 pub struct Catalog:
     r: Reader
     tables: LazyTables
-    # Where the records start, and the entries of [`put_places`]: how many, and
-    # where the first is.
-    base: usize
+    # The entries of [`put_places`]: how many, and where the first is.
     items: (usize, usize)
     impls: (usize, usize)
 
 # The bytes of an entry: a hash, and the place of a record.
-let ENTRY: usize = 12
+let ENTRY: usize = 8
 
 ## The items of the section `bytes`; `.None` when it is malformed. Cost: two
 ## words for each table row.
 pub fn catalog(pool: *mut Pool, paths: *mut Paths, bytes: List[u8]) -> Catalog?:
     let mut r = reader(bytes)
-    end := r.left()
-    if end < 5:
+    if r.left() < TAIL + 4:
         return .None
-    r.seek(end - 5)
+    end := r.left() - TAIL
+    paths_in := usize(r.u32())
+    r.seek(end)
     r.seek(usize(r.u32()))
     # Each count is as malformed as the bytes are, so they are added in 64 bits.
-    counts := [for _ in 0..5 => usize(r.u32())]
-    base := usize(r.u32())
+    counts := [for _ in 0..3 => usize(r.u32())]
     at := r.pos()
-    rows := u64(counts[0]) + u64(counts[1]) + u64(counts[2])
-    entries := u64(counts[3]) + u64(counts[4])
-    if !r.ok() || base > end || u64(at) + 4 * rows + u64(ENTRY) * entries != u64(end - 5):
+    rows := u64(paths_in) + u64(counts[0]) + u64(counts[1])
+    taken := u64(at) + 4 * rows + u64(ENTRY) * u64(counts[2])
+    if !r.ok() || taken > u64(end) || (u64(end) - taken) % u64(ENTRY) != 0:
         return .None
+    items := usize((u64(end) - taken) / u64(ENTRY))
     first := at + 4 * usize(rows)
     .Some(
         Catalog {
             r,
-            tables: lazy_tables(pool, paths, (counts[0], counts[1], counts[2]), at),
-            base,
-            items: (counts[3], first),
-            impls: (counts[4], first + ENTRY * counts[3]),
+            tables: lazy_tables(pool, paths, (paths_in, counts[0], counts[1]), at),
+            items: (items, first),
+            impls: (counts[2], first + ENTRY * items),
         },
     )
 
 impl Catalog:
     # The hash of entry `k` of those from byte `first` on, and its record's place.
-    fn entry(&mut self, first: usize, k: usize) -> (u64, u32):
+    fn entry(&mut self, first: usize, k: usize) -> (u32, u32):
         self.r.seek(first + ENTRY * k)
-        (self.r.u64(), self.r.u32())
+        (self.r.u32(), self.r.u32())
 
     # The places of the records in `among` under `hash`, in order. Cost: a binary
     # search, and one step for each.
-    fn under(&mut self, among: (usize, usize), hash: u64) -> List[u32]:
+    fn under(&mut self, among: (usize, usize), hash: u32) -> List[u32]:
         let (count, first) = among
         let (from, to) = (0usize, count)
         while from < to:
@@ -1061,8 +1065,8 @@ impl Catalog:
     pub fn item(&mut self, def: u32) -> ((*Item)?)?:
         hash := self.tables.path_hash(def)
         let none: (*Item)? = .None
-        for at in self.under(self.items, hash.lo):
-            self.r.seek(self.base + usize(at))
+        for at in self.under(self.items, short(hash)):
+            self.r.seek(usize(at))
             # A record starts with its item's path.
             if next_def(&mut self.r, &mut self.tables)? == def:
                 return .Some(.Some(self.record(at)?))
@@ -1073,7 +1077,7 @@ impl Catalog:
     pub fn of_trait(&mut self, trait_: u32) -> List[*Item]?:
         hash := self.tables.path_hash(trait_)
         let mut out: List[*Item] = []
-        for at in self.under(self.impls, hash.lo):
+        for at in self.under(self.impls, short(hash)):
             it := self.record(at)?
             match &it.data:
                 .Impl(data) if data.trait_def == trait_ => out.push(it)
@@ -1090,7 +1094,7 @@ impl Catalog:
         self.tables.work
 
     fn record(&mut self, at: u32) -> (*Item)?:
-        self.r.seek(self.base + usize(at))
+        self.r.seek(usize(at))
         it := box(get_item(&mut self.r, &mut self.tables)?)
         if !self.r.ok():
             return .None
