@@ -237,7 +237,7 @@ Common categories: `explicit-panic` (a `panic(...)` call, a failed
 
 ## Profile guest code
 
-`hd run --release --engine wasmtime --profile[=FILE]` records guest stacks
+`hd run --release --engine native --profile[=FILE]` records guest stacks
 as Firefox profiler JSON with hd function names. Without a joined path it
 writes `profile.json` in the working directory. The same flag works with
 `hd FILE.hd` and portable `.wasm` modules. A `.cwasm` from `hd build --release`
@@ -245,12 +245,12 @@ has no sampling checks, so it refuses `--profile` and `--time-limit` with status
 101; profile through `hd run --release` instead.
 
 ```sh
-hd run --release --engine wasmtime --profile=cpu.json -- -n 'reduce range(1000000) as $i (0; . + $i)'
-hd src/main.hd --engine wasmtime --profile
-hd build/release/app.wasm --engine wasmtime --profile=cpu.json   # a --format wasm build
+hd run --release --engine native --profile=cpu.json -- -n 'reduce range(1000000) as $i (0; . + $i)'
+hd src/main.hd --engine native --profile
+hd build/release/app.wasm --engine native --profile=cpu.json   # a --format wasm build
 ```
 
 Open the JSON in Firefox Profiler to inspect sampled guest stacks.
 Sampling uses 10 ms guest epoch checks; a very short run may have no
-samples. Node refuses the flag and suggests `--engine wasmtime`.
+samples. Node refuses the flag and suggests `--engine native`.
 `--profile` consumes no following word; words after `--` stay guest arguments.

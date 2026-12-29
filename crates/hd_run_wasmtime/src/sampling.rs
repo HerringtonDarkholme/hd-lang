@@ -1,4 +1,4 @@
-//! Optional Wasmtime guest sampling, using the existing process epoch clock.
+//! Optional guest sampling, using the existing process epoch clock.
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -26,7 +26,7 @@ impl<'a> Sampling<'a> {
         // cost: one explicitly requested output; samples visit only this
         // module's live stack, never accumulated runs or cached modules.
         // Publish by replacement: even an output naming the selected native
-        // image never truncates bytes while Wasmtime has them mapped.
+        // image never truncates bytes while the engine has them mapped.
         let path = sample.path;
         let parent = path
             .parent()
@@ -59,8 +59,8 @@ impl<'a> Sampling<'a> {
             .take()
             .ok_or_else(|| "guest profiler was already finished".to_owned())?;
         let mut output = self.output;
-        // Wasmtime's fallback labels use defined indices, excluding imports
-        // (runtime/profiling.rs::module_symbols), as the names do. Cost: linear
+        // The engine's fallback labels use defined indices, excluding imports
+        // (`hd_engine/src/profile.rs`), as the names do. Cost: linear
         // work in profile bytes and referenced names; artifacts stay unchanged.
         let mut bytes = Vec::new();
         profiler

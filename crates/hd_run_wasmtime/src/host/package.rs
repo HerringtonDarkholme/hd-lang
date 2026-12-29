@@ -1,4 +1,4 @@
-//! Package host imports on Wasmtime (`cli.host.package.native-*`): the
+//! Package host imports on `native` (`cli.host.package.native-*`): the
 //! module's contract indexed once at load, the native preflight that
 //! resolves an embedder's registrations by nominal identity and checks the
 //! root manifest's consent before linking, and the linked root methods

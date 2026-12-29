@@ -22,9 +22,9 @@
 //! file bytes in and out of guest memory (`stage1/wasi.c`). The component
 //! model's canonical ABI lends a list as its address and length and
 //! copies it once (`cabi_realloc`), as a lent reference does here. hd
-//! differs in two ways: the stage is compiled by Cranelift to a cached
+//! differs in two ways: the stage is compiled to a cached
 //! native image instead of being translated to C, and a trap poisons one
-//! instance only. The stack of its own is Wasmtime's `call_async`, made for
+//! instance only. The stack of its own is what Wasmtime has in `call_async`, for
 //! a host call that waits: on another thread, each question would take two
 //! thread switches, and a build asks a hundred thousand.
 //!

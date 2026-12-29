@@ -110,7 +110,7 @@ Correctness is a gate, not a goal.
    cached by content and shared across processes. A program reaches the
    host only through the capabilities it is granted.
 3. **Artifacts that are correct, then fast.** The conformance suite passes
-   on V8 and wasmtime with the same behavior, and time, randomness and I/O
+   on V8 and hd's own engine with the same behavior, and time, randomness and I/O
    sit behind capabilities that a test can fix.
 
 [Daily results](https://github.com/HerringtonDarkholme/hd-lang/tree/metrics-data#readme)
@@ -174,11 +174,11 @@ git clone https://github.com/HerringtonDarkholme/hd-lang
 cd hd-lang
 bash scripts/build-stages.sh   # the last release compiles the compiler
 cargo build -j 2 -p hd_command --features native
-target/debug/hd --engine wasmtime examples/contracts.hd
+target/debug/hd --engine native examples/contracts.hd
 ```
 
 Developer builds use the checkout's `lib/std` and a generated manifest.
-They keep Node as their default; `--engine wasmtime` selects Wasmtime.
+They keep Node as their default; `--engine native` selects hd's own.
 
 ## Start
 

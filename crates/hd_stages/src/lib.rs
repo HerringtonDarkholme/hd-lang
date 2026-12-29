@@ -7,7 +7,7 @@
 //!
 //! `hd_stages_wasmtime` runs them in process, as the shipped `hd` does.
 //! [`node`] runs them in a Node process: `hd_command`'s builds without
-//! Wasmtime use it, and tests, by `hd_testkit`.
+//! `native` use it, and tests, by `hd_testkit`.
 //!
 //! Prior art: rustc and Go build themselves with an earlier release of
 //! themselves; hd does so for the stages only, since Rust builds the rest.

@@ -1,4 +1,4 @@
-//! The host ABI's wasmtime method descriptors, generated from the ABI
+//! The native host's method descriptors, generated from the ABI
 //! model (`host/gen/abi.json`) by `crates/hd_host_abi/tests/abi_model.rs`.
 //! Do not edit: `HD_BLESS=1 cargo test -p hd_host_abi --test abi_model`
 //! rewrites it. The std types the methods cross, with their codecs,

@@ -8,7 +8,7 @@
 //! `Wire` is a value's codec. This file holds the codecs of the language's
 //! own types (`Result`, `T?`, lists, tuples, integers, strings, handles);
 //! `wire/types.rs`, generated from the ABI model, holds every std type a
-//! host method crosses with its codec. The Wasmtime host decodes its
+//! host method crosses with its codec. The native host decodes its
 //! calls with them.
 //! Only the feature `wire` builds it: the web compiler leaves it off.
 

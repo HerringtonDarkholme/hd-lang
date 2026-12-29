@@ -27,7 +27,7 @@ enum Turn {
 
 type Switch = Suspend<Turn, (), Result<(), String>>;
 
-/// The stage's stack, as large as on Wasmtime: that of its Wasm code, and
+/// The stage's stack, as large as on `hd_engine`: that of its Wasm code, and
 /// what a thread that compiles has, for the driver's answers
 /// (`hd_run_wasmtime`'s `engine.rs`).
 const STACK: usize = (16 << 20) + (32 << 20);

@@ -1,4 +1,4 @@
-// A Node process that runs compiler stages for an `hd` without Wasmtime
+// A Node process that runs compiler stages for an `hd` without the engine `native`
 // (`crates/hd_stages/src/node/stages.rs`, which starts it): frames
 // on standard input and output, one instance at a time.
 //

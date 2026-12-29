@@ -600,8 +600,8 @@ fn put_heap(caller: &mut Caller<'_, Host>, start: usize, bytes: &[u8]) -> wasmti
             for (cell, byte) in cells.iter().zip(bytes) {
                 // SAFETY: as `reply::shared_heap_bytes`' load: `cell` is a
                 // byte of the mapped heap, and `AtomicU8` has `u8`'s size
-                // and alignment; a relaxed store is Wasmtime's documented
-                // access beside guest threads.
+                // and alignment; a relaxed store is what the engine
+                // documents beside guest threads.
                 unsafe { std::sync::atomic::AtomicU8::from_ptr(cell.get()) }
                     .store(*byte, std::sync::atomic::Ordering::Relaxed);
             }

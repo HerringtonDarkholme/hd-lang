@@ -293,7 +293,7 @@ fn fates(b: &List[Ins], s: &Structure) -> List[u8]:
 # whose code goes on to that loop's backedge: then both arms meet before the
 # backedge.
 #
-# Rule 5 keeps such an `if`. Cranelift lays out a function's blocks in the
+# Rule 5 keeps such an `if`. A backend such as Cranelift lays out a function's blocks in the
 # reverse postorder of a depth-first walk that visits a branch's first
 # successor first: the second successor's own code follows the branch, and
 # the first successor's comes last, next to where the two meet. An `if`'s

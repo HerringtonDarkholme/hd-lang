@@ -25,7 +25,7 @@ pub let F_KNOWN_CTOR: u32 = 8
 pub let F_SUMMARIES: u32 = 16
 ## Small read-only `&T` arguments passed by value.
 pub let F_ARG_PROMOTE: u32 = 32
-## The link inlines the count fast paths, which Cranelift does not.
+## The link inlines the count fast paths, which `native` runs faster than calls.
 pub let F_INLINE_COUNTS: u32 = 64
 ## Conditional updates and two-way values as selects.
 pub let F_SELECT: u32 = 128
@@ -33,10 +33,10 @@ pub let F_SELECT: u32 = 128
 ## and shift.
 pub let F_MUL_DIVIDE: u32 = 256
 ## The inliner admits a release reader of local references whose result
-## holds a count where each argument lends a local place. Only Cranelift
-## gains.
+## holds a count where each argument lends a local place. Only `native`
+## has it.
 pub let F_LOCAL_READERS: u32 = 512
-## A float times 2.0 as the value plus itself. Only Cranelift gains.
+## A float times 2.0 as the value plus itself. Only `native` has it.
 pub let F_DOUBLE_ADD: u32 = 2048
 ## The bounds proofs that hold only where overflow wraps.
 pub let F_RELEASE_PROOFS: u32 = 4096
@@ -105,7 +105,7 @@ pub fn pipeline(wasmtime: bool, optimized: bool) -> Pipeline:
             flags: OPTIMIZED_FLAGS | F_REENTER,
             knobs: Knobs { max_insts: 64, max_depth: 2, cold_spill: .On },
         }
-    # On Wasmtime the epoch check already competes for registers at the back
+    # On `native` the epoch check competes for registers at the back
     # edge, so an aggregate stays in memory if the hot path also carries its
     # fields across a call.
     Pipeline {

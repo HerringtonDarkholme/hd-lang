@@ -9,8 +9,7 @@ use wasmtime::{Error, OutOfMemory, Trap};
 ///
 #[must_use]
 pub fn is_heap_exhausted(error: &Error) -> bool {
-    // Initial Unix backing allocation fails outside memory_grow_failed;
-    // Wasmtime's mmap implementation propagates rustix's concrete errno.
+    // A memory's first mapping fails with the system's own error.
     #[cfg(unix)]
     if error.downcast_ref::<rustix::io::Errno>() == Some(&rustix::io::Errno::NOMEM) {
         return true;

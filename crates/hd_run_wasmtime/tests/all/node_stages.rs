@@ -1,4 +1,4 @@
-//! The compiler's stages in a Node process, as an `hd` without Wasmtime runs
+//! The compiler's stages in a Node process, as an `hd` without `native` runs
 //! them (`hd_stages::node`). The other tests here run the machine code of the
 //! same modules, on every system.
 

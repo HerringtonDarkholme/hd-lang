@@ -957,7 +957,7 @@ The runner may use any local toolchain which emits this C ABI.
 | `committed_path` | An optional local package directory where the runner places the probe as its committed target library |
 | `pin_source` | Seed only source-tree and manifest pins from the local remote before commands, leaving the native asset unpinned |
 | `pins` | Whether the consumer must hold the original asset hash after each step |
-| `without_wasmtime` | The case applies to a build without Wasmtime support, and is excluded from a Wasmtime-enabled run |
+| `without_native` | The case applies to a build without the native engine, and is excluded from a run of a build with it |
 
 The runner starts a loopback HTTP server for that case and redirects only
 that test command's release requests through

@@ -2,7 +2,7 @@
 
 The Rust compiler is the Cargo workspace at the repository root. It
 compiles hd source through typed IR to Wasm, then runs the module on V8
-through Node, or in process on wasmtime. Rust commands below run from the
+through Node, or in process on hd's own engine. Rust commands below run from the
 repository root. The toolchain is pinned in
 [`rust-toolchain.toml`](../rust-toolchain.toml).
 
@@ -19,8 +19,8 @@ in each crate's `Cargo.toml`.
 | `hd_host_abi` | Host import and ABI descriptions | [Host interface](hd_run_wasmtime/DESIGN.md#17-host-interface-and-embedding) |
 | `hd_cache` | Cache keys, entry framing, memory and disk stores | [Cache](hd_cache/DESIGN.md#5-cache) |
 | `hd_run` | Engine-neutral program loading and run outcomes | [Runtime](hd_run_wasmtime/DESIGN.md#16-runtime), [execution engines](../docs/compiler/engines-and-test-runner.md#18-execution-engines-and-tiers) |
-| `hd_run_wasmtime` | The wasmtime engine and its host providers | [Runtime and host interface](hd_run_wasmtime/DESIGN.md) |
-| `hd_engine` | hd's own engine for Wasm modules: machine code by the vendored QBE, and the runtime that runs it, behind Wasmtime's API | [hd's Own Engine](#hds-own-engine) |
+| `hd_run_wasmtime` | The host of the native engine: its providers, and the runs of programs, tests and stages | [Runtime and host interface](hd_run_wasmtime/DESIGN.md) |
+| `hd_engine` | hd's own engine for Wasm modules: machine code by the vendored QBE, and the runtime that runs it | [Native Engine](#native-engine) |
 | `hd_driver` | The threads, bytes and store of a run, and what it reads of each stage's output: an interface's index (`iface`), typed bodies (`tir`), the pipelines (`opt`), the module (`wasm`) and the threads (`sched`) | [Pipeline and task graph](../docs/compiler/design-overview.md#1-overview), [resolution](../docs/compiler/resolution.md), [TIR](../docs/compiler/tir.md#41311-the-typed-ir-tir), [optimizer](../docs/compiler/optimizer.md), [Wasm](../docs/compiler/wasm.md#23-linear-memory-layout), [scheduler](../docs/compiler/scheduler.md) |
 | `hd_web` | Playground compile session over an in-memory store | [Playground on Wasm](hd_web/DESIGN.md) |
 | `hd_wat` | The playground's lazily loaded WAT printer; independent of the compiler | [Playground on Wasm](hd_web/DESIGN.md) |
@@ -29,7 +29,7 @@ in each crate's `Cargo.toml`.
 | `hd_stages` | The compiler stages written in hd, as the Wasm modules the last release built, and their runner on Node | [Stage0](#stage0) |
 | `hd_stages_code` | No code: the published package that holds two of the stages, as crates.io takes 10 MB at most | [Stage0](#stage0) |
 | `hd_native` | The stages of a build as machine code, which the shipped `hd` runs in place of their modules | [Stages As Machine Code](#stages-as-machine-code) |
-| `hd_stages_wasmtime` | The stages' runner on Wasmtime, in process | [What Runs In hd](#what-runs-in-hd) |
+| `hd_stages_wasmtime` | The stages' runner on the native engine, in process | [What Runs In hd](#what-runs-in-hd) |
 | `hd_command` | The `hd` command as a library and the developer `hd` binary: commands, disk sources and cache, Node engine, REPL | [Command flows](hd_command/DESIGN.md) |
 | `hd-lang` | The crate users install: the `hd` binary over `hd_command` with the shipped features, and std's sources in `~/.hd` | [Publishing](#publishing) |
 
@@ -48,72 +48,73 @@ day-to-day use is in [The `hd` Command](../website/guide/COMMANDS.md).
 `--release` selects the release profile, whose integer arithmetic wraps and
 whose shift counts are masked; `hd test --release` stays checked.
 
-## Wasmtime Engine
+## Native Engine
 
-The shipped binary defaults to Wasmtime in process. Build it with
+The engine `native` is hd's own, `hd_engine`, and runs a program in the process
+of `hd` (#3384). It is the default of the shipped binary. Build that with
 `cargo build --profile dist -p hd_command --features dist`; it is written to
-`target/dist/hd`. The `dist` feature enables the Wasmtime dependency and
-selects it as the optimized binary's default. Explicit `--engine node`
-still works. The binary holds Wasmtime and the Node host. Package host
-traits select Node before startup unless an
-explicit `--engine` names an engine, or every one has a C provider, which
-selects Wasmtime.
+`target/dist/hd`. The binary has the Node host too, and `--engine node` selects
+it. A package host trait selects Node before startup, unless an explicit
+`--engine` names an engine, or every one has a C provider, which selects
+`native`.
 
-Developer and test builds default to Node, including optimized builds
-with only the `wasmtime` feature and debug builds with all features.
-The optional in-process Wasmtime engine (`--engine wasmtime`,
-`HD_ENGINE=wasmtime`) is the `wasmtime` cargo feature of `hd_command`, off by default, because wasmtime and cranelift are most of a
-cold build (a dev `hd` build is about 8 s without them and 27 s with them).
-`hd_run_wasmtime` and `hd_stages_wasmtime` are also outside the workspace's
-`default-members`, so plain `cargo build`, `cargo test` and `cargo clippy` never
-compile them.
+Developer and test builds default to Node, also optimized builds with only the
+feature `native` and debug builds with all features. The cargo feature `native`
+of `hd_command` adds the engine (`--engine native`, `HD_ENGINE=native`). It is
+off by default, since a build of it compiles QBE and the compiler's stages.
+`hd_engine`, `hd_run_wasmtime` and `hd_stages_wasmtime` are outside the
+workspace's `default-members`, so plain `cargo build`, `cargo test` and
+`cargo clippy` never compile them.
 
 ```sh
-cargo build --bin hd                       # Node only
-cargo build --bin hd --features native   # Node and wasmtime
+cargo build --bin hd                     # Node only
+cargo build --bin hd --features native   # Node and native
 ```
 
 An `hd` built without the feature refuses the engine when it reads the name,
-with `this build of hd has no wasmtime engine; rebuild with --features
-wasmtime`. It never falls back to Node.
+with ``this build of hd has no native engine; rebuild with `--features
+native` ``. It never falls back to Node. `wasmtime` is another name of `native`
+on the command line and in `HD_ENGINE`.
 
 Every build that runs is tuned for the engine that runs it
 ([optimization pipelines](../docs/compiler/optimizer.md), §5): `hd run`,
 `hd FILE`, `hd test` and `hd build` take the engine from `--engine`, else
-`HD_ENGINE`, else that compiler build's default, so `hd build --engine wasmtime` writes a module
-tuned for wasmtime, which `hd --engine wasmtime FILE.wasm` runs. Every
-target's module runs on every engine; a mismatch costs only speed. The
-REPL builds for wasmtime and `hd_web` for the browser.
+`HD_ENGINE`, else that compiler build's default, so `hd build --engine native`
+writes a module tuned for `native`, which `hd --engine native FILE.wasm` runs.
+Every target's module runs on every engine; a mismatch costs only speed. The
+REPL builds for `native` and `hd_web` for the browser.
 
-The REPL (`hd` with no arguments on a terminal, `selfhost/src/command/repl.hd`) runs on
-wasmtime only, so its line editor (`rustyline`) and Ctrl-C handler (`ctrlc`)
-come with the feature too. An `hd` without it says the REPL needs wasmtime
-and exits with status 101; piped standard input still runs as a program.
+The REPL (`hd` with no arguments on a terminal, `selfhost/src/command/repl.hd`)
+runs on `native` only, so its line editor (`rustyline`) and Ctrl-C handler
+(`ctrlc`) come with the feature too. An `hd` without it says so and exits with
+status 101; piped standard input still runs as a program.
 
-The tests that need wasmtime run only with the feature. `hd_driver` has a
-`wasmtime` feature of its own for them: the wasmtime modes of its
-conformance test (`HD_CONFORMANCE_ENGINE=wasmtime` and `wasmtime-only`) and
-the float text comparison. In those modes each engine runs a build for its
-own target, so the compare mode builds each program for `V8` and for
-`Wasmtime`; CI runs it, and a local run without the variable tests the `V8`
-target on Node only. The wasmtime modes of the CLI cases' runner
-(`hd-tools.sh cli-conformance`) need an `hd` built with the feature. Without it those modes are refused and the
-other tests run unchanged.
+The tests that need the engine run only with the feature. `hd_driver` has a
+feature `native` of its own for them: the native modes of its conformance test
+(`HD_CONFORMANCE_ENGINE=native` and `native-only`) and the float text
+comparison. In those modes each engine runs a build for its own target, so the
+compare mode builds each program for `V8` and for `Native`; CI runs it, and a
+local run without the variable tests the `V8` target on Node only. The native
+modes of the CLI cases' runner (`hd-tools.sh cli-conformance`) need an `hd`
+built with the feature. Without it those modes are refused and the other tests
+run unchanged.
 
 ```sh
-cargo test --workspace --all-features      # everything, as CI runs it
-cargo test --features native             # default members plus wasmtime
-cargo test -p hd_run_wasmtime              # the wasmtime crate alone
-HD_CONFORMANCE_ENGINE=wasmtime cargo test --features native -p hd_driver --test conformance
+cargo test --workspace --all-features    # everything, as CI runs it
+cargo test --features native             # default members plus the engine
+cargo test -p hd_engine                  # each instruction against Node, and traces
+cargo test -p hd_run_wasmtime            # the host alone
+HD_CONFORMANCE_ENGINE=native cargo test --features native -p hd_driver --test conformance
 ```
 
-## hd's Own Engine
+### How It Works
 
-`hd_engine` runs a Wasm module as Wasmtime does, but QBE
-([`vendor/qbe`](../vendor/qbe/README.md)) makes the machine code (#3384). It
-runs on x86-64 Linux, on a CPU with SSE4.2, `popcnt`, `lzcnt` and `tzcnt`, and
-on arm64 macOS so far (`hd_engine/targets`). There it is the engine `native` of `hd`, beside Wasmtime, which stays
-the default until `native` runs on every system.
+QBE ([`vendor/qbe`](../vendor/qbe/README.md)) makes the machine code. The
+engine runs on x86-64 Linux and Windows, on a CPU with SSE4.2, `popcnt`,
+`lzcnt` and `tzcnt`, and on arm64 macOS and Linux
+(`hd_engine/build.rs`). A build for another system stops with an error that
+says so; `hd` without the feature runs there on Node. The build compiles QBE,
+so it needs a C compiler.
 
 1. The compiler stage `qbe` (`selfhost/src/qbe`), written in hd, translates the
    module to QBE's input: words, which QBE takes without reading any text. The
@@ -128,41 +129,10 @@ the default until `native` runs on every system.
    and `hd_engine/src/compile` checks the module and links the code. A function's
    words do not say where it is in the module, so a store that keeps its code
    by their hash has it again after an edit elsewhere
-   (`hd_engine/src/compile/units.rs`). A release rebuild, a test program and a
-   run use the packs that Cranelift's functions are in
-   ([compile caches](../docs/compiler/engines-and-test-runner.md#182-compile-caches)).
+   (`hd_engine/src/compile/units.rs`,
+   [compile caches](../docs/compiler/engines-and-test-runner.md#182-compile-caches)).
 3. The rest of `hd_engine` is what running needs: memories, tables, traps,
    calls both ways, epochs, counts of what ran, stack traces and profiles.
-
-It has the part of Wasmtime's API that `hd_run_wasmtime` uses, under the same
-names. So the host is one set of sources, and `hd_run_native` is a manifest that
-compiles them over `hd_engine`. `hd_command` has that crate with its feature
-`native`, which the released `hd` is built with; on a system not in that list
-the feature adds nothing. It needs a C compiler, for QBE, so the crates that
-`cargo install` builds lack it (`tools/src/publish_crates.hd`).
-
-```sh
-cargo build -p hd_command --features native
-./target/debug/hd --engine native examples/contracts.hd
-```
-
-`scripts/own-engine.sh` goes further, and is for tests. It runs cargo with it in the place of the
-`wasmtime` package, so programs, tests and the compiler's own stages all run
-on it, in the same crates and with the same options.
-
-```sh
-scripts/own-engine.sh build -p hd_command --features native
-./target/debug/hd --engine wasmtime examples/contracts.hd
-HD_CONFORMANCE_ENGINE=wasmtime HD_CONFORMANCE_ONLY=std/simd \
-  scripts/own-engine.sh test --features native -p hd_driver --test conformance
-scripts/own-engine.sh test -p hd_run_wasmtime
-cargo test -p hd_engine                    # each instruction against Node, and traces
-```
-
-`scripts/engine-profile.sh` records how often each part of the compiler's stages
-runs while it builds `selfhost/`, and writes the counts into the modules in
-`target/stages/`. An `hd` built after that with `scripts/own-engine.sh` checks
-`selfhost/` in a tenth less processor time.
 
 ## Publishing
 
@@ -180,7 +150,7 @@ overrides the matching tree; shipped binaries otherwise use `lib/std`
 beside the executable. Developer builds use the checkout and build output.
 
 `cargo install hd-lang` builds the `hd-lang` wrapper over `hd_command`.
-It enables `dist`, including Wasmtime, and is outside `default-members`.
+It enables `dist`, which has the native engine, and is outside `default-members`.
 Every published crate shares `[workspace.package].version`; exact
 `=X.Y.Z` internal dependencies name one compiler source set. Its
 `build.rs` copies the std tree a published hd_driver carries, with that
@@ -191,7 +161,7 @@ checkout builds and release archives never write there.
 
 A published hd-lang makes the images of the compiler's own programs as well, in
 `$HD_HOME/stages/`, which a release has beside its std: its first command
-compiles none. Its build script runs Wasmtime for that. What only the
+compiles none. Its build script runs the engine for that. What only the
 published manifest has is in `hd-lang/published.toml`: that dependency, and a
 `release` profile like `dist`, since `cargo install` reads the profile of the
 package that it installs.
@@ -282,7 +252,7 @@ check keys, so it cannot reuse an unchecked result.
 
 From the repository root, `cargo test` runs the default members, which
 leave out `hd_run_wasmtime` and the tests that need it. `cargo test --workspace
---all-features` runs everything (see [Wasmtime Engine](#wasmtime-engine)).
+--all-features` runs everything (see [Native Engine](#native-engine)).
 Only update checked-in output after reviewing the diff. `HD_BLESS=1` is the
 one variable that accepts new output: stage baselines, `.tree` snapshots
 and the generated host ABI files
@@ -391,7 +361,7 @@ the optimizer stage and the code stage. To try an edit of one, run
 - **Without `--features native`** the stages run in one Node process, which
   starts with the first file to parse (`hd_stages/src/node/stages.rs`,
   `host/stage-node.ts`). Build their modules with `--engine node`: V8 lacks
-  the wide arithmetic that a module for Wasmtime may use.
+  the wide arithmetic that a module for `native` may use.
 - **The ownership passes**, the bounds proofs and selects over an owned body,
   its verifier and the SIMD legalization run in the optimizer stage
   (`selfhost/src/program/job.hd`) in every build, native and web. The Rust
@@ -417,21 +387,21 @@ one source and one compiler. The profiles `dev` and `release` do not make it
 (the workspace's `Cargo.toml`), so no daily build or test waits for it.
 `cargo test -p hd_native --profile dist` tests it, and so does CI: its Linux
 build turns it on (`.github/cargo-tests.toml`), where it saves about a quarter
-of a conformance run's processor time. The stages on Wasmtime are tested by
+of a conformance run's processor time. The stages on `hd_engine` are tested by
 the scale check and the tests of `HD_WORK`, and by the Windows and macOS jobs.
 
 - **The build.** `hd_native`'s build script writes each module as Rust
   (`codegen/translate.rs`), as library crates of about 800 KB of Wasm each, and
-  compiles them with cargo's own `rustc` (`codegen/compile.rs`). It needs no C
-  compiler and no tool beside `rustc`, so `cargo install hd-lang` has it too.
+  compiles them with cargo's own `rustc` (`codegen/compile.rs`). It needs no
+  tool beside `rustc`, so `cargo install hd-lang` has it too.
 - **The rules of Wasm hold.** A trap ends the instance with the stage's
   message, arithmetic wraps, and an address reaches only the instance's own
-  reservation, as on Wasmtime. `crates/hd_native/tests/instructions.rs` runs each instruction
+  reservation, as on `hd_engine`. `crates/hd_native/tests/instructions.rs` runs each instruction
   that the translator knows, on Node too, and compares the results; the
   translator refuses a module with any other.
-- **An instance** waits on a stack of its own (`src/instance.rs`), the same
-  fiber as Wasmtime's. Its memory comes from the system in steps of 2 MB, where
-  Wasmtime's comes 64 KB at a time, and Linux backs each step that the heap
+- **An instance** waits on a stack of its own (`src/instance.rs`), a
+  fiber of the crate `wasmtime-internal-fiber`. Its memory comes from the
+  system in steps of 2 MB, and Linux backs each step that the heap
   grows by with a huge page. An instance that ends leaves its memory and stack
   to the next one, up to a cap, and that one clears only what it must find
   empty (`Kept`). An access outside those steps, or a full stack,
@@ -454,11 +424,11 @@ the scale check and the tests of `HD_WORK`, and by the Windows and macOS jobs.
   copy `target/profile/stages.profdata` to a folder `profile` of
   `crates/hd_native`.
 - **A work report** (`HD_WORK`) counts the instructions of the modules, so it
-  runs them on Wasmtime. So does every other stage, such as the formatter: it is
+  runs them on `hd_engine`. So does every other stage, such as the formatter: it is
   small, and its command compiles it once.
 
 A cold check of `selfhost` on one thread takes 8.7 s, against 11.9 s for the
-module on Wasmtime, and a cold build of its optimizer's stage 26.9 s, against
+module on Wasmtime, which hd used then, and a cold build of its optimizer's stage 26.9 s, against
 35.4 s. The first check of a small program by a new `hd` takes 0.2 s, against
 7.2 s, since nothing has to compile the modules.
 
@@ -469,7 +439,7 @@ The repository hook is [`.githooks/pre-commit`](../.githooks/pre-commit).
 `core.hooksPath` to `.githooks`. When staged Rust or compiler manifest files
 change, the hook runs `cargo fmt --all --check` and
 `cargo clippy --all-targets -- -D warnings` on the default members, so a commit
-never builds wasmtime. CI lints with `--workspace --all-features`. The hook
+never builds the engine. CI lints with `--workspace --all-features`. The hook
 does nothing for a documentation-only commit, nor for a merge of a commit on
 `origin/main` that leaves every Rust and Cargo file as that commit has it.
 

@@ -737,7 +737,7 @@ impl WasmtimeSession {
         result
     }
 
-    /// Wasmtime cannot release instances inside a Store. Like a copying
+    /// The engine cannot release instances inside a store. Like a copying
     /// collector, rebuild when dead code pays for visiting the live state.
     fn linked_live_bytes(&mut self, linked: &Linked) -> Result<usize, String> {
         let base = linked.instances.get(&0).ok_or("missing session base")?;

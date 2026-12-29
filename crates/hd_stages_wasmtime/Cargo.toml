@@ -6,7 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 include.workspace = true
-description = "The runner of the compiler stages on Wasmtime (hd compiler internals, no stable API; install `hd-lang`)"
+description = "The runner of the compiler stages on hd's own engine (hd compiler internals, no stable API; install `hd-lang`)"
 
 [features]
 # Runs the stages of a build as machine code that `rustc` made (`hd_native`),

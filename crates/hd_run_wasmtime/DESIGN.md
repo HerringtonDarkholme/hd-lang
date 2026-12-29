@@ -3,8 +3,8 @@
 Part of the [compiler design](../../docs/compiler/ARCHITECTURE.md).
 
 The ABI table is `hd_host_abi`; the engine-neutral embedding API, grants
-and the test model are `hd_run`; the wasmtime engine and its native
-providers are `hd_run_wasmtime`; the JS host is `host/*.ts`.
+and the test model are `hd_run`; the engine is `hd_engine`, and what runs a
+program on it with the native providers is `hd_run_wasmtime`; the JS host is `host/*.ts`.
 
 ## 16. Runtime
 
@@ -105,7 +105,7 @@ crates read, generated from it.
 remain declared in `lib/std`, and `selfhost/src/host_abi/agrees.hd` checks
 the table against them: every row is a method of the trait it names, every
 method a host must provide has a row, and no method takes a signed scalar.
-Wasmtime and JS codecs and method descriptors come from the ABI
+Rust and JS codecs and method descriptors come from the ABI
 model: `host/gen/abi.json` lists every method of the three tables with
 the std types its values cross as, and each struct, enum and newtype
 those types reach, read from `lib/std`'s declarations. From it:
@@ -139,7 +139,7 @@ fixture's `Gauge`, `Sensor` or `Vault`
 argument and result in the exchange buffer, so each result gets the
 checks of its declared type. Their providers are fixture code:
 `host/profiles.ts` on Node, `hd_run_wasmtime/src/profiles.rs` on
-wasmtime, never enabled by the default host.
+`native`, never enabled by the default host.
 
 ### 17.2 Import Shapes
 
@@ -153,7 +153,7 @@ wasmtime, never enabled by the default host.
 
 An `i32` argument is unsigned on both hosts: a length, an address, a
 count, a port or a handle number, a wasm32 `usize` past 2 GiB too. The
-wasmtime host reads each with `usize_arg`, and the Node host with
+native host reads each with `usize_arg`, and the Node host with
 `usize` (`host/core.ts`). Only `fact(len)`'s -1 is signed. No std host
 method takes a signed 32-bit integer.
 
@@ -247,7 +247,7 @@ pool), and `selfhost/src/emit/rt/boundary.hd` generates one encoder `(off, value
 `(off) -> (values..., off')` per `LTy`, as `rt` helpers, so methods that
 cross the same type share them. The JS host writes the same bytes with
 the codecs generated from the ABI model (`host/gen/abi.ts`), built on
-`host/wire.ts`'s `Enc` and `Dec`, and the wasmtime host with those of
+`host/wire.ts`'s `Enc` and `Dec`, and the native host with those of
 `hd_host_abi::wire::types`, built on `hd_host_abi::wire`.
 
 | Value | Encoding |
@@ -328,7 +328,7 @@ for another host read failure;
 `Result[List[Entry], FsError]` is `0`, the count and the entries, or `1`,
 the variant index and the path.
 
-### 17.5 Host Calls On wasmtime
+### 17.5 Host Calls On `native`
 
 - Host methods are plain synchronous Rust functions, defined per import
   with `Linker::func_new` (`host/link.rs`).
@@ -340,9 +340,8 @@ the variant index and the path.
   refuse it; providers know nothing about it. Without an engine a call
   pays one check. See
   [durable runs](../../docs/compiler/durable-runs.md).
-  wasmtime's async support is off: with start-and-poll, no Wasm call ever
-  waits inside the engine, so no fiber stacks are needed, and each call
-  stays a plain native call.
+  With start-and-poll no Wasm call ever waits inside the engine, so a task
+  needs no stack of its own, and each call stays a plain native call.
 - **Imports from the model.** An import of a host method is found in
   the generated `METHODS` (§17.1) by module and name: a method that never
   waits by its own name, one that may by `.start` and `.finish`. Its
@@ -446,9 +445,8 @@ JSPI or `WebAssembly.promising` wrappers.
 | --- | --- | --- |
 | time (`--time-limit`, a test's `timeout`) | epoch interruption: one `hd-epochs` thread per process, started only when a store has a deadline, increments every registered engine's epoch every 10 ms; the store's epoch callback checks the wall clock, which stays authoritative. Only code compiled for it has the checks (`EngineConfig::epochs`): a run with a time limit or guest sampling, a test, a REPL session. A plain run's code, and its release image, have none; a release image is keyed by the choice, and a plain one refuses a run that needs them | `time-limit`; a pending host wait is cut at the same deadline |
 | an embedder's cancel (`HostInterrupt`) | `cancel.rs`: the request sets a flag and wakes the reactor. A request found in a host wait becomes a repoll that calls `hd.cancel`, then `hd.abandon` at the next request or at the cleanup deadline, which the wait honors as a timer; a request found in Wasm stops it through the epoch callback, so the store needs epochs. `hd run` sets none: an unhandled Ctrl-C ends `hd` by the signal, after its handler kills the children's process groups (`hd_run::groups`, `cli.cancel.kill`) | the run ends cancelled or stopped, status 130 |
-| linear memory and the exchange buffer | no limit of the host's own: what the module declares, and the machine. Each memory reserves 16 GiB of address space (`MEMORY_RESERVATION`), as much as a Wasm64 heap that threads share declares, because such a heap and a test's memory can't move to grow. A failed growth makes `memory.grow` return `-1`, which the writer turns into `heap-exhausted` (§17.3) | `heap-exhausted` |
+| linear memory and the exchange buffer | no limit of the host's own: what the module declares, and the machine. Each Wasm64 memory reserves 256 GiB of address space (`hd_engine/src/layout.rs`, `REACH_64`) and never moves to grow. A failed growth makes `memory.grow` return `-1`, which the writer turns into `heap-exhausted` (§17.3) | `heap-exhausted` |
 | stack | `Config::max_wasm_stack`, 16 MiB by default | `stack-exhausted` |
-| instances, tables, memories in `hd test` | the pooling allocator's totals, one slot per worker plus shrink spares. The runner never runs more stores at once than the pool has slots, so exhaustion means a bug | an internal error naming the limit |
 
 **Test timeouts on Node.** A test case's `timeout` is evaluated first in
 its instance and reported with `TestRunner.report_timeout`
@@ -480,7 +478,7 @@ pub enum RunEnd {
 }
 ```
 
-Wasmtime loads and instantiates the module directly. Node runs the
+`native` loads and instantiates the module in the process. Node runs the
 whole program in one child and writes the same run end to `end.json`.
 `RunEnd::report` maps the result to a status and writes any pending
 diagnostic. The CLI resolves panic frames to source locations. A guest
@@ -488,7 +486,7 @@ exit retains its meaning even when its code matches a host status.
 
 - `hd run` builds a `HostSetup` from the package's grant. `hd test`
   builds one per test kind (§19.3).
-- The wasmtime engine binds its native providers directly in its linker
+- The native host binds its providers directly in the engine's linker
   (`hd_run_wasmtime/src/host/`). For package host traits, a Rust embedder
   registers `native::Bindings` through
   `WasmtimeEngine::instantiate_with_bindings`; the generated `.host.rs`
@@ -496,7 +494,7 @@ exit retains its meaning even when its code matches a host status.
   and the application grant are both required (`native.rs`, `host/package.rs`).
 - Portable-Wasm compiled modules are cached in process, keyed by their
   bytes (`cache.rs`); their machine code persists function by function in
-  `clpack` entries (`code_cache.rs`). Wasmtime release builds separately
+  `clpack` entries (`code_cache.rs`). Release builds for `native` separately
   publish reusable `.cwasm` native artifacts. Their loader maps the open
   image through `Module::deserialize_open_file`, confining the unsafe
   contract to that artifact boundary. See

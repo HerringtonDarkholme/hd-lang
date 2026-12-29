@@ -2,7 +2,7 @@
 
 The compiler has one code generator, `selfhost/src/emit`. It emits scalar
 Wasm functions over an exchange memory and a reference-counted heap.
-Node, browsers and Wasmtime execute this same representation; there is
+Node, browsers and hd's own engine execute this same representation; there is
 no backend selector. A REPL session is a base module
 and one extension module per later input
 (`selfhost/src/link/session.hd`) that imports the earlier modules'
@@ -260,7 +260,7 @@ runtime can change its representation without breaking a program.
 - **Why two memories.** The exchange buffer grows from address 0 as the
   host's results need, so it cannot share a memory with a heap that must
   never move. A second memory (Wasm multi-memory, on by default in V8
-  and wasmtime) keeps the host contract unchanged, so both hosts run the same
+  and `native`) keeps the host contract unchanged, so both hosts run the same
   compiled module: the module's own codecs move values between its
   layouts and the buffer's bytes (§23.23). A string crosses with one
   `memory.copy` from memory 0 to memory 1. The heap is memory 0 because
@@ -1615,7 +1615,7 @@ handles and runtime-profile traits, so programs that use `fs`, `process`,
   crates/hd_run_wasmtime/DESIGN.md §17: the exchange buffer is the memory exported as
   `hd.x`, and every structured argument and result crosses in it in the
   §17.4 encoding. This backend generates the encoders and decoders over
-  its own layouts, so `host/*.ts` and the wasmtime host share one
+  its own layouts, so `host/*.ts` and the native host share one
   exchange-buffer contract, and the
   ordinary boundary methods never read the heap (memory 0). Checked
   reports inspect its exported counters separately (§23.24). Host codecs
@@ -2150,7 +2150,7 @@ A value of more than 16 scalars is one address (§23.3), but a function of
 many smaller parameters, each its flattened fields, may still have a
 thousand Wasm ones. V8 refuses a function type of more than
 1000 parameters or 1000 results at instantiation, and wasmparser, which
-wasmtime validates with, has the same limits. `link/wide.hd` lowers such
+`hd_engine` validates with, has the same limits. `link/wide.hd` lowers such
 signatures before encoding, as clang's and Rust's wasm32 `byval` and
 `sret` do:
 
@@ -2285,7 +2285,7 @@ references, and open values.
   and its control, as Binaryen's `EffectAnalyzer` and Cranelift's opcode
   flags do. Two named policies stand in it. A load or store never traps,
   since emitted code only reads what it holds or checked. A SIMD128
-  instruction has no stack effect for the straight-line rules, though the verifier reads the whole table: taking them in those rules made code slower on Wasmtime.
+  instruction has no stack effect for the straight-line rules, though the verifier reads the whole table: taking them in those rules made code slower on `native`.
 - **One operand index** (`opt::operands`). A forward scan of a
   body records, per position, where the operand on top starts and
   whether a stretch keeps the stack level (`Starts`); another records
@@ -2334,7 +2334,7 @@ references, and open values.
   only forward to std's `retain_known` and `retain`. They stay distinct
   symbols through the link's count passes, which read them. After those
   passes, a non-checked link calls std directly, so no retain pays a
-  forwarding call: Cranelift runs one call per retain fewer in the
+  forwarding call: `native` runs one call per retain fewer in the
   runtime's own helpers, and V8 inlines one level fewer. A checked build
   keeps the helpers for its audit, and a REPL session for its later
   inputs. 
@@ -2358,9 +2358,9 @@ references, and open values.
   `@inline(.Never)` or `@cold` keeps its calls (`annot.inline.never`).
    The TIR inliner runs before the backend writes its helpers'
   calls into std (`std.rt.alloc.metadata` from `rt:alloc_class` and the
-  free fast paths), and a release image compiles without Wasmtime's
-  inliner (`hd_run_wasmtime::precompiled`), so those calls would
-  otherwise stay native calls. The caller takes over the leaf's static
+  free fast paths), and of those calls the engine `native` replaces only the
+  ones of its smallest functions (`selfhost/src/qbe/uses.hd`), so the others
+  would otherwise stay calls. The caller takes over the leaf's static
   data references, which keep alive the data a folded address names (a
   debug build asserts that no reference is lost). A REPL session keeps
   the calls for its later inputs. 
@@ -2404,7 +2404,7 @@ references, and open values.
   one that does not. At a jump the copy returns; one that would itself
   jump stays a call, since its frame would stay. `hd test` of two of the compiler's own test files
   takes 35 to 42% less time. Limits of 12 and 20 ran no faster and took
-  Cranelift longer, and 5 ran 11% slower. A fixture of a dev build
+  the machine-code compiler longer, and 5 ran 11% slower. A fixture of a dev build
   (`tests/cases`) and an audited build have no copies: each shows a
   function's own code.
 
@@ -2460,7 +2460,7 @@ store.
   arm that runs, which keeps every branch depth inside it, in the same
   linear walk that carries a literal a dominating write stored to a read
   of its local (`selfhost/src/wasm_opt/constant.hd`).
-  For the wasmtime pipeline (`flags::DOUBLE_ADD`), the same walk writes
+  For the `native` pipeline (`flags::DOUBLE_ADD`), the same walk writes
   a float times 2.0 of a local's value, on either side, as that value
   plus itself, as LLVM's `DAGCombiner` does: exact in IEEE 754 for every
   value, NaN included. V8's TurboFan already does it, and
@@ -2995,7 +2995,7 @@ relocation and writes the whole module. An optimized build never may.
 A release build lowers a call its function returns at once as
 `return_call` or `return_call_indirect`, so a mutually
 recursive pair, a dispatch loop or a chain of trait-object calls runs
-1,000,000 deep in one frame. It is an optimization, not a language
+1,000,000 deep in one frame on V8. It is an optimization, not a language
 guarantee. A call of the function itself becomes a loop instead, also
 when only wrapping adds take its result. Dev keeps every
 frame, so a panic's backtrace stays whole.
@@ -3047,16 +3047,15 @@ frame, so a panic's backtrace stays whole.
   result, and nothing that runs can trap. Where LLVM rewrites in its IR,
   hd marks in TIR and rewrites the final Wasm, so the run's code and the
   frame's restores are final.
-- **Engines**: V8 runs tail calls by default; Wasmtime enables
-  `wasm_tail_call`, which changes no machine code since Cranelift uses
-  its `tail` convention for every Wasm function anyway .
+- **Engines**: V8 jumps. `native` makes a call and a return of it
+  (`selfhost/src/qbe/code.hd`), so there each keeps its frame.
 
 ### 23.43 Owned-Address Masks
 
 A drained object of a plain struct of pointers ran its release glue
 (`Helper::DropParts`) through the table, and the glue called
 `rt:release_ref` once per field, which called std's `release_known`.
-Without a mask, a node of two pointers costs one glue call, the count calls and one free call, none of which release Wasmtime inlines.
+Without a mask, a node of two pointers costs one glue call, the count calls and one free call.
 
 - **The mask** (`drop_mask` of `emit/rt/object.hd`). A glue whose every counted part is a
   known payload start or null (`*T`, `(*T)?`, a collection's buffer, a
@@ -3321,7 +3320,7 @@ REPL input also get each function's map and the session's new tables.
   data is ordered by rank, alignment and first request. A test links each
   program twice, and `selfhost/tests/link/run.ts` does for whole programs on
   both targets.
-- **Numbers that stay** (`link/spread.hd`). Wasmtime's code cache finds a
+- **Numbers that stay** (`link/spread.hd`). The engine's code cache finds a
   function by its code (`docs/compiler/engines-and-test-runner.md` §18.2),
   which holds the addresses of static data and vtables and the numbers of table
   slots. In a dev build of 1,024 functions or more, these do not

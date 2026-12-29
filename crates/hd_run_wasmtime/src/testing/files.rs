@@ -1,4 +1,4 @@
-//! Per-body snapshot and temporary-file resources, independent of Wasmtime.
+//! Per-body snapshot and temporary-file resources, independent of the engine.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};

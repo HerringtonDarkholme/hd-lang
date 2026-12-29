@@ -4,7 +4,7 @@ An index of how the linear-memory backend lowers each construct.
 
 Part of the [compiler design](ARCHITECTURE.md). The compiler emits scalar
 Wasm over linear memory with reference counting. Node, browsers and
-Wasmtime execute that representation. Layouts, ownership and runtime
+hd's own engine execute that representation. Layouts, ownership and runtime
 algorithms are documented in
 [Wasm Emission And Runtime](wasm.md);
 this catalog links those descriptions rather than maintaining a second copy.

@@ -78,18 +78,17 @@ and [Tasks](../../spec/cli/command-line.md#tasks).
 An implementation may offer more than one engine to run programs on.
 `hd FILE`, `hd run`, `hd build` and `hd test` take `--engine NAME`, and
 `HD_ENGINE` gives the name when the flag is absent. The released binary
-defaults to Wasmtime in process; developer and test builds default to Node.
+defaults to `native`, hd's own engine, which runs the program in the process of `hd`; developer and test builds default to Node.
 A package that needs its own host trait selects Node before startup,
-unless every such trait has a C provider, which selects Wasmtime.
-Explicit `--engine node` works in the released binary too. On x86-64 Linux,
-`--engine native` selects hd's own engine, which also runs in process and
-takes what Wasmtime takes. A program behaves the same
+unless every such trait has a C provider, which selects `native`.
+Explicit `--engine node` works in the released binary too. `wasmtime` is
+another name of `native`. A program behaves the same
 on each; only speed and memory use differ. One difference is security:
-the `wasmtime` engine opens files relative to each granted directory, so
+the `native` engine opens files relative to each granted directory, so
 a grant holds even if another process swaps a link inside it while the
 program runs. The `node` engine checks a path and then opens it by name,
 so a local process that swaps a link between the two can reach outside the
-grant. Run untrusted programs on `wasmtime`. A name your `hd` does not
+grant. Run untrusted programs on `native`. A name your `hd` does not
 offer is a usage error that exits 101 and runs nothing:
 
 ```sh
@@ -102,17 +101,17 @@ Read next: [Engines](../../spec/cli/command-line.md#engines).
 
 Engine selection is not backend selection. Every build uses hd's one code
 generator: values live in WebAssembly linear memory, and counted objects use
-reference counting plus cycle collection. Node and wasmtime execute the same
+reference counting plus cycle collection. Node and `native` execute the same
 module.
 
 A long run, such as one that charges a card and sends a reminder a day
 later, can be durable. `hd --durable FILE` and `hd run --durable` record
-each host call on the Wasmtime engine. A run that Ctrl-C, a crash or its
+each host call on the `native` engine. A run that Ctrl-C, a crash or its
 time limit stops then continues with `hd resume`, and does not repeat
 what it already did:
 
 ```sh
-$ hd --engine wasmtime --durable order.hd
+$ hd --engine native --durable order.hd
 durable run 7f3a...; continue it with `hd resume 7f3a...`
 charge
 ^C
@@ -186,11 +185,11 @@ The outputs land in `build/debug/` and `build/release/`:
 
 ```sh
 build/debug/orders.wasm
-build/release/orders.cwasm   # Wasmtime and native; Node and --format wasm produce .wasm
+build/release/orders.cwasm   # native; Node and --format wasm produce .wasm
 ```
 
-Release builds and installs for Wasmtime or `native` produce native `.cwasm` artifacts that start without translating Wasm.
-Such an artifact runs only on the engine it was built for.
+Release builds and installs for `native` produce `.cwasm` artifacts of machine code that start without translating Wasm.
+Such an artifact runs only on `native`.
 Use `--format wasm` for portable output; dev and Node builds also use `.wasm`.
 Portable modules record their optimization level; older modules without that metadata use dev engine optimization.
 Run a native artifact with `hd FILE.cwasm`; `hd run --release` reuses it while its inputs are unchanged.
@@ -399,18 +398,18 @@ Each message names its code, and the rule IDs it cites are in the specification.
 
 ## Profile A Program
 
-On Wasmtime, `--profile[=FILE]` writes guest stack samples as Firefox
+On `native`, `--profile[=FILE]` writes guest stack samples as Firefox
 profiler JSON, with hd function names. It defaults to `profile.json` in
 the working directory. Release programs keep names. A `.cwasm` from
 `hd build --release` has no sampling checks: it refuses `--profile` and
 `--time-limit` with status 101, so profile it through `hd run --release`.
 
 ```sh
-hd run --release --engine wasmtime --profile=cpu.json -- -n 'reduce range(1000000) as $i (0; . + $i)'
-hd src/main.hd --engine wasmtime --profile
-hd build/release/app.wasm --engine wasmtime --profile=cpu.json   # a --format wasm build
+hd run --release --engine native --profile=cpu.json -- -n 'reduce range(1000000) as $i (0; . + $i)'
+hd src/main.hd --engine native --profile
+hd build/release/app.wasm --engine native --profile=cpu.json   # a --format wasm build
 ```
 
 Load the JSON into Firefox Profiler to inspect sampled stacks. Sampling
 uses the existing 10 ms guest epoch checks; very short runs may have no
-samples. Node reports an error pointing to `--engine wasmtime`.
+samples. Node reports an error pointing to `--engine native`.

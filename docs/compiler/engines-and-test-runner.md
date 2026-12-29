@@ -5,56 +5,45 @@ interface are in [crates/hd_run_wasmtime/DESIGN.md](../../crates/hd_run_wasmtime
 
 ## 18. Execution Engines And Tiers
 
-Three engines run a built program: V8 through Node (`hd_command::node`, the
-default), wasmtime in-process (`hd_run_wasmtime`), and hd's own, `native`,
-in-process on x86-64 Linux and arm64 macOS
-([hd's Own Engine](../../crates/README.md#hds-own-engine)). `native` runs the
-modules made for wasmtime in the same host sources, so what this chapter says
-of that host holds for it. `--engine NAME`, or else `HD_ENGINE`, picks one. wasmtime is the `wasmtime` cargo feature of
-`hd_command`, off by default; the REPL runs on wasmtime only. Node stays the
-default (owner).
+Two engines run a built program: V8 through Node (`hd_command::node`), and
+hd's own, `native`, in the process of `hd` (`hd_engine`, with the host in
+`hd_run_wasmtime`; [Native Engine](../../crates/README.md#native-engine)).
+`--engine NAME`, or else `HD_ENGINE`, picks one. A released `hd` runs programs
+on `native` by default. It is the `native` cargo feature of `hd_command`, off
+by default, so a developer build runs them on Node. The REPL runs on `native`
+only.
 
-### 18.1 wasmtime Configuration
+### 18.1 The Configuration Of `native`
 
-The columns are the two pipelines of [docs/compiler/tiering.md](tiering.md).
-`hd run`, `hd test` and the REPL use the dev pipeline; `--release`
-selects the optimized one, also for `hd test --release`, which keeps the
-test profile's checks. `hd_run_wasmtime::wasmtime_config` and
-`EngineConfig::pipeline` hold these settings.
+The engine makes the same machine code in both pipelines of
+[docs/compiler/tiering.md](tiering.md), which differ in the module that they
+give it. `hd_run_wasmtime::EngineConfig` holds these settings.
 
-| Setting | Dev pipeline | Optimized pipeline |
-| --- | --- | --- |
-| multi-value, bulk memory, extended-const | on | on |
-| `wasm_gc` | off | off |
-| tail calls | on; dev output emits none | on; release output emits `return_call` |
-| compiler | Cranelift `OptLevel::None`, backtracking allocator | Cranelift `OptLevel::Speed`, backtracking allocator |
-| memory | linear memory, reference counts and the cycle collector of docs/compiler/wasm.md §23 | same |
-| `epoch_interruption` | on | on |
-| `consume_fuel` | off | off |
-| `max_wasm_stack` | 16 MiB, on a thread with 8 MiB more native stack | same |
-| allocation strategy | pooling for `hd test` (§18.3); on-demand otherwise | same |
-| parallel compilation | caller-selected, within `--jobs` | caller-selected, within `--jobs` |
+| Setting | Value |
+| --- | --- |
+| multi-value, bulk memory, extended-const, tail calls, wide arithmetic | on; release output emits `return_call`, dev output none |
+| compiler | QBE, a function at a time |
+| memory | linear memory, reference counts and the cycle collector of docs/compiler/wasm.md §23 |
+| `epochs` | on for tests, the REPL, `--time-limit` and `--profile`; off for a plain run |
+| `metered` | off; on for the compiler's stages under `HD_WORK` |
+| `max_wasm_stack` | 16 MiB, on a thread with 8 MiB more native stack |
+| `compilation_jobs` | caller-selected, within `--jobs` |
 
-- **Test heaps start empty.** A pooled slot reserves no fixed initial
-  heap before its case allocates anything.
 - **Parallel compilation.** Single-program CLI runs and a package's
   single test-module compile use the `--jobs` budget. Conformance and
   fixture pools compile serially within each module, since their callers
   already parallelize across small programs. The caller chooses; module
-  size does not. Scoped compiler workers start only on an in-process
-  module-cache miss, and inherit that compile's function-cache session.
-  A disk function-pack hit still translates the module and uses those
-  workers; it is not an in-process module-cache hit.
+  size does not. Compiler threads start only on an in-process
+  module-cache miss.
 
 ### 18.2 Compile Caches
 
 - **Modules, in process only.** `hd_run_wasmtime::cache` keeps compiled
   modules for the life of the process: a 128-entry LRU per engine, keyed
   by the module bytes, for dev and test execution.
-- **Native release artifacts.** Wasmtime builds and installs emit `.cwasm`
-  through `Engine::precompile_module`, with speed optimization and without
-  Wasmtime's inliner: the inliner holds every function's CLIF and
-  compiler context until the module links, and without it a precompile holds the output and one function per thread.
+- **Native release artifacts.** Builds and installs for `native` emit `.cwasm`
+  through `Engine::precompile_module`, which holds the output and one function
+  per thread.
   Dev, Node, and explicit `--format wasm` builds retain portable Wasm.
   Native execution maps the open image through `Module::deserialize_open_file`,
   the open-handle form of `deserialize_file`, without translating Wasm.
@@ -64,46 +53,39 @@ test profile's checks. `hd_run_wasmtime::wasmtime_config` and
   host registration use the readers a Wasm run uses. Writers publish a new file
   atomically, preserving already mapped images. The Rust loader's unsafe
   contract is confined to the explicit native-artifact boundary.
-  Source positions retained in the artifact symbolize the frames Wasmtime
-  supplies; with no inlining, each Wasm function keeps its own frame.
-  Source/manifest/toolchain and Wasmtime compatibility keys determine reuse;
+  Source positions retained in the artifact symbolize the frames the engine
+  supplies, those of a body in place of a call too.
+  Source/manifest/toolchain and engine compatibility keys determine reuse;
   no accumulated cache-directory scan or native-image hash is needed for a
   direct run. Installed commands keep an artifact hash check.
-- **Per-function machine code** (`hd_run_wasmtime::code_cache`): Cranelift's
-  incremental compilation cache, kept as `clpack` entries of the compiled
-  cache. The key is the function's CLIF, which abstracts direct call
+- **Per-function machine code** (`hd_run_wasmtime::code_cache`), kept as
+  `clpack` entries of the compiled cache. The key is a hash of QBE's input for
+  the function (`hd_engine/src/compile/units.rs`), which abstracts direct call
   targets but not global indices, type immediates or constants, so emitted
   bodies hold no program-wide dense number besides call targets
   ([Numbering](lowering-catalog.md#numbering)).
-- **One pack per module.** wasmtime hands the adapter one function at a time with no program context, so a `clpack`
-  holds every function of one module, keyed by the module's bytes and
-  `Engine::precompile_compatibility_hash` (target, Cranelift flags,
-  tunables, features, wasmtime version). Each function inside is found by
-  Cranelift's own key. A warm `hd run`, `hd test` or REPL session
-  compiles no function. A change to a module keyed by its bytes misses
-  the whole pack.
+- **One pack per module.** The engine asks for one function at a time, so a
+  `clpack` holds every function of one module, keyed by the module's bytes and
+  `Engine::precompile_compatibility_hash` (target, settings, and the sources of
+  QBE, the engine and the stage that makes QBE's input). Each function inside
+  is found by its own key. A pack also lists the code that its last module was
+  linked of, so the same module again is only linked: a warm `hd run`,
+  `hd test` or REPL session neither checks, translates nor compiles it. A
+  change to a module keyed by its bytes misses the whole pack.
 - **One pack per test chunk.** For the test programs it prepares,
   `hd test` finds the pack by package directory, program path, chunk
-  index and engine settings. Each edit still goes through Wasmtime
-  validation. Cranelift reuses functions whose keys match, even if the
-  module bytes changed. The linker gives static data and table slots
+  index and engine settings. Each edit is still checked and translated. The
+  functions whose keys match are reused, even if the module bytes changed. The linker gives static data and table slots
   numbers that an edit elsewhere leaves
   (`docs/compiler/wasm.md`, "Numbers that stay"). A different chunk order can cost hits. The
   in-process module cache still compares the complete Wasm bytes.
 - **One pack per release artifact.** `hd build --release` compiles
   its `.cwasm` through a pack keyed by the output path instead, so a
-  rebuild after an edit compiles only the functions whose CLIF changed;
-  with no inlining, a callee's edit leaves its callers' keys alone. The
-  image is byte-identical to a cold compile's.
-  `hd install` still compiles whole.
-- **Wasm is still translated.** Only Cranelift's code generation is
-  skipped; parsing, validation and the CLIF translation run every time.
-- **hd's own engine** uses the same packs. Its key is a hash of QBE's input for
-  the function (`hd_engine/src/compile/units.rs`). A pack also lists the code
-  that its last module was linked of, so the same module again is only linked.
+  rebuild after an edit compiles only the functions whose QBE input changed.
   The body of a small function is in its callers too, so its edit compiles
-  those again.
-- **Private entries.** A pack is machine code wasmtime runs, so it is
+  those again. The image is byte-identical to a cold compile's.
+  `hd install` still compiles whole.
+- **Private entries.** A pack is machine code that the engine runs, so it is
   published with mode 0600 and read only when the reader owns it, it has
   one link and no group or other permission, and the path is no symbolic
   link (`LooseStore::get_private`). On Windows the same rule is the
@@ -111,28 +93,15 @@ test profile's checks. `hd_run_wasmtime::wasmtime_config` and
   letting another trustee write, append, delete or change the ACL, in a
   `clpack` directory made and checked the same way; a store that fails
   is not used (`code_cache/windows.rs`).
-- **The default pipeline.** Every engine uses wasmtime's default
-  pipeline, which translates and compiles one function after another in
-  one context. Its keys are stable on any number of threads (Cranelift
-  0.139 or later, wasmtime#15398), so a second run of an unchanged program
-  compiles no function. `Inlining::Intrinsics`, which would inline nothing
-  in a core module, translates every function before it compiles any and
-  holds them all: past 11 GB for the compiler's own test program.
 
 ### 18.3 Instantiation
 
 - **An `InstancePre` per module and host kind** (`TestEngine::prepare`):
   imports resolved once, so each instantiation skips name lookup. The
   host kinds are unit, integration and doc (with its runtime profile).
-- **The pooling allocator** (`TestEngine::new`) reserves one slot per
-  worker plus one spare per in-flight property shrink, each with one
-  set of linear memories (up to three) and one table. An instantiation takes a
-  slot instead of mapping memory.
 - **A `Store` per run or per test case**, with its own epoch deadline.
   The host sets no heap limit of its own (`hd_run_wasmtime::limits`).
-  Dropping the store returns the slot.
-- A test's named child programs compile on an ordinary on-demand engine,
-  so a running child cannot take a slot its waiting parent case needs.
+  Dropping the store unmaps its memories.
 
 ### 18.4 The Browser Runner
 
@@ -147,9 +116,9 @@ the next run loads a fresh run worker. A module that imports a trait the
 browser does not provide is refused before it starts.
 
 
-### 18.5 The wasmtime Host
+### 18.5 The Host Of `native`
 
-- **Host traits.** wasmtime runs the default profile's `Console`,
+- **Host traits.** The host has the default profile's `Console`,
   `ConsoleInput`, `Clock`, `Args`, `Env`, `FsRead`, `FsWrite`, `Process`,
   `Random`, `Sys`, `Http`, `Net` and their handle traits, the `hd:rt` and
   `hd:prim` imports, `TestRunner`, `TestExecution`, `TestEngine`, and the conformance
@@ -174,10 +143,10 @@ browser does not provide is refused before it starts.
   keep the spec's error variants, grants and deadlines; they do not copy
   Node's messages. A UTF-8 BOM stays file content
   ([`std-fs.read.text`](../../spec/std/fs.md#r-std-fs.read.text)).
-- **Conformance.** `HD_CONFORMANCE_ENGINE=wasmtime` runs each runtime
-  entry program on both engines and judges the wasmtime run;
-  `wasmtime-only` runs in-process alone, never falling back to Node. CI
-  runs the `wasmtime` mode.
+- **Conformance.** `HD_CONFORMANCE_ENGINE=native` runs each runtime
+  entry program on both engines and judges the `native` run;
+  `native-only` runs in-process alone, never falling back to Node. CI
+  runs the `native` mode.
 
 ## 19. Test Runner
 
@@ -236,10 +205,10 @@ browser does not provide is refused before it starts.
 program. On Node, `WebAssembly.instantiate` allocates per-instance arrays
 sized by the program's defined function count, and the instance's garbage
 collection walks them. One program of K cases and F functions, with F
-growing with K, costs K × F: quadratic in the suite. wasmtime's
-`InstancePre` instantiate has no per-function cost. So on Node `hd test`
+growing with K, costs K × F: quadratic in the suite. The `native`
+engine's `InstancePre` instantiate has no per-function cost. So on Node `hd test`
 builds the package's test program as chunks: programs whose defined
-functions are close to what their own cases reach. On wasmtime it builds one
+functions are close to what their own cases reach. On `native` it builds one
 program: a chunk would save its cases nothing, and would collect, link and
 compile its own copy of the code that the chunks share. For the compiler's
 own package, a cold `hd test --release` takes 166 s as one program and 189 s
@@ -278,7 +247,7 @@ as chunks (4 cores).
 - **Running.** `hd test` makes each chunk its own program, and each case
   names its chunk. On Node, a batch's programs compile at once and each
   takes the share of the `--jobs` budget its cases have, at least one
-  worker. wasmtime makes one `InstancePre` per program. Results go through
+  worker. `native` makes one `InstancePre` per program. Results go through
   the one release cursor in content order. Output, case order and
   `repro:` lines are those of one program.
 - **Cost test.** Each instance's work is pinned by count:
@@ -313,11 +282,11 @@ as chunks (4 cores).
 ```text
 work queue: (program, case) in content order
 workers (--jobs): pull a case, then
-    store = new store (pooling slot, limits)
+    store = new store (limits)
     inst  = from_test(store, instance_pre.instantiate(store), case.module, case)
     inst.init()                         ;; hd.test.init(j): the groups its module reaches
     outcome = drive(inst)               ;; each poll runs hd.test(case, ctx)
-    drop(store)                         ;; slot returned
+    drop(store)                         ;; its memories unmapped
 results: printed by the release cursor in content order
 ```
 
@@ -331,7 +300,7 @@ grants, arguments, seed, snapshot paths and temporary directory.
 
 - **A fresh instance per case**
   ([`module.testing.instance`](../../spec/lang/10-modules.md#r-module.testing.instance)),
-  made cheap by `InstancePre` and the pooling allocator.
+  made cheap by `InstancePre`.
 - **Host setups.** A unit test gets `TestRunner` alone. An integration
   test or doc test gets the default profile, `TestRunner`, the test
   runner's `Process`, the test grant, the package directory as its working
@@ -453,7 +422,7 @@ instance after a successful run when the property engine permits it
 ## 22. Resource Limits
 
 The spec's resource limits (`cli.limit.*`, `flow.panic.heap-exhausted`,
-`flow.panic.time-limit`) on wasmtime:
+`flow.panic.time-limit`) on `native`:
 
 - **`--time-limit`.** A shared 10 ms epoch ticker (`runtime/epochs.rs`) and an
   absolute wall deadline per store; a wall-clock check stops an early tick
@@ -462,8 +431,8 @@ The spec's resource limits (`cli.limit.*`, `flow.panic.heap-exhausted`,
   `panic: time-limit`, status 3. In `hd test` it applies per case and
   composes with `report_timeout`. Epochs cannot interrupt one blocked
   kernel call, such as a file read.
-- **Heap.** No flag and no limit of the host's own. A linear-memory or
-  GC growth that the engine cannot satisfy panics `heap-exhausted`.
+- **Heap.** No flag and no limit of the host's own. A linear-memory
+  growth that the engine cannot satisfy panics `heap-exhausted`.
 - **Stack.** `max_wasm_stack` from the profile traps as `stack-exhausted`;
   there is no stack flag.
 - **On Node,** `--time-limit` is enforced by the Node host.

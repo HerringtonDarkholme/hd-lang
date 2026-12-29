@@ -43,7 +43,7 @@ checking.
   inliner considers hinted functions, including derived walks; dev links run only the
   cleanup passes valid code needs, as [tiering.md](tiering.md#22-what-it-runs)
   records.
-- The first release targets Wasm only, run on wasmtime inside `hd` or on
+- The first release targets Wasm only, run on its own engine inside `hd` or on
   V8. No native backend is planned.
 - The compiler process has no memory cap. The shared cache defaults to
   10 GB with LRU eviction.
@@ -149,7 +149,7 @@ The artifact is the program built from the user's code.
 
 | Script | Measures | Target |
 |---|---|---|
-| `runtime` | a daily sample of matched bench workloads on Wasmtime `.cwasm` against native Rust and Go ports of the same algorithm, written with each language's usual crates and std, not hand vectorized; each port reads its input at run time, as the others do; V8 is the second engine | each within 1.5x of native |
+| `runtime` | a daily sample of matched bench workloads on `native`'s `.cwasm` against native Rust and Go ports of the same algorithm, written with each language's usual crates and std, not hand vectorized; each port reads its input at run time, as the others do; V8 is the second engine | each within 1.5x of native |
 | `allocations` | guest allocations per iteration in counted loops and iterator chains (unknown until measured in the checked audit runtime) | 0 for counted loops; ≤ 1 for chains |
 | `size-startup-heap` | release Wasm size of user programs, start to first output, peak RSS above an empty process as a proxy for heap | tiny ≤ 2 KB; ≤ 5 ms; ≤ 2x Node |
 | `host-call-overhead` | cost per crossing for Console, Fs and serde-boundary calls | e.g. ≤ 1 µs for a scalar call |
@@ -257,7 +257,7 @@ capability grants; symbolized backtraces in release builds.
 **Day 1:** the `hd` CLI is itself a host on the embedding API, so
 embedding packages come later without splitting the CLI.
 
-**v1:** Wasm output run on wasmtime inside `hd`; `hd app.wasm`; git
+**v1:** Wasm output run on its own engine inside `hd`; `hd app.wasm`; git
 dependencies, `hd.sum` and workspaces; `hd add`, `hd remove`,
 `hd update`.
 
@@ -294,7 +294,7 @@ For the open literal variables of
 - HTTP bodies do not stream: `std.http` reads a whole `Body`
   ([spec/std/http.md](../../spec/std/http.md)). The HTTP server is the
   server SDK package ([package host capabilities](package-host-capabilities.md)).
-- The Wasmtime host resolves file operations relative to granted directory
+- The native host resolves file operations relative to granted directory
   handles (`hd_run_wasmtime/src/fs/sandbox.rs`). The Node host
   (`host/node-fs.ts`) checks `coversPath`, then opens the path by name;
   Node has no `openat`. A symlink swapped between the check and open

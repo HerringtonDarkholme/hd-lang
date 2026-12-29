@@ -257,8 +257,8 @@ Every perf change reports the same table, so results compare across jobs.
 - **Reference languages** (Rust, Go and MoonBit native, with MoonBit's
   cycle collector on; hand-written JS) are not part of a per-commit report.
   The orchestrator runs them once after a round of merges (owner rule):
-  `bash scripts/hd-tools.sh bench --engines wasmtime --lang hd,rs,go,mbt --work DIR`.
-- **Goal:** every program within 1.5x Rust on Wasmtime. Against MoonBit,
+  `bash scripts/hd-tools.sh bench --engines native --lang hd,rs,go,mbt --work DIR`.
+- **Goal:** every program within 1.5x Rust on `native`. Against MoonBit,
   each program wins its runtime or its build time.
 - Report integer milliseconds. Release builds wrap integer overflow, as
   Rust does.

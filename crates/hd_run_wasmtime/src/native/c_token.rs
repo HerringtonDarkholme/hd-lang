@@ -1,4 +1,4 @@
-//! A C provider's suspending calls on Wasmtime (#2388 step 5,
+//! A C provider's suspending calls on `native` (#2388 step 5,
 //! `docs/compiler/native-ffi.md`, "Completions"). A `!` method's slot takes
 //! `(self, token, args…)` and returns at once; the library completes the
 //! token later, from any thread, through the `hd_completions` table the

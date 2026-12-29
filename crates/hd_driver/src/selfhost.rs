@@ -3,8 +3,8 @@
 //! parser and the resolver are the only ones there are.
 //!
 //! The driver calls a stage through a [`StageRunner`], which the client
-//! supplies (`hd_command`'s runs a release image on Wasmtime or a module on
-//! Node; the page runs a module beside the compiler's). The stage reads its input and gives its
+//! supplies (`hd_command`'s runs a release image on `hd_engine` or a module
+//! on Node; the page runs a module beside the compiler's). The stage reads its input and gives its
 //! output through its package host trait, which the runner provides: the
 //! source in, and the answer out, lent for one call, with one copy.
 //!
@@ -121,8 +121,8 @@ fn installed() -> Option<&'static Installed> {
     INSTALLED.get()
 }
 
-/// The stages of a process of tests: on Node, or, as in `hd`, on Wasmtime
-/// when this crate has the `wasmtime` feature. Their images are then in
+/// The stages of a process of tests: on Node, or, as in `hd`, in process
+/// when this crate has the feature `native`. Their images are then in
 /// `target/stages/native`, which every test process of the checkout shares
 /// (`hd_run_wasmtime::kept_stage`).
 ///

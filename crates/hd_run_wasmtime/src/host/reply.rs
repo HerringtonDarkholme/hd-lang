@@ -94,8 +94,8 @@ fn shared_heap_bytes(memory: &wasmtime::SharedMemory, start: usize, end: usize) 
             .map(|cell| {
                 // SAFETY: `cell` is a byte of the heap, which stays mapped
                 // while `memory` lives, and `AtomicU8` has `u8`'s size and
-                // alignment. A relaxed atomic load is the access Wasmtime
-                // documents for `SharedMemory::data`, so the copy is sound
+                // alignment. A relaxed atomic load is the access that the
+                // engine documents for `SharedMemory::data`, so the copy is sound
                 // even beside a guest store. No guest thread writes the
                 // draw buffer meanwhile, so the copy is the case's own: the
                 // buffer belongs to the case's `Choices`, which is not

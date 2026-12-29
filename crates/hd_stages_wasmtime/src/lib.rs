@@ -1,6 +1,6 @@
 //! The compiler's stages (`hd_stages`) as machine code in this process, on
-//! Wasmtime ([`Stages`]): how `hd` runs them, and how the tests of
-//! `hd_driver` do with its `wasmtime` feature. A stage takes jobs
+//! `hd_engine` ([`Stages`]): how `hd` runs them, and how the tests of
+//! `hd_driver` do with its feature `native`. A stage takes jobs
 //! ([`front`]) through the native provider of its package host trait,
 //! which is here.
 //!

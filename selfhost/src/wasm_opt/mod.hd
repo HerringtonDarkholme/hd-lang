@@ -21,7 +21,7 @@
 ##    of a `while` loop's test. The first form stays an `if` where `A`
 ##    reaches its end and `N` is a block inside the innermost loop around
 ##    it whose code goes on to that loop's backedge: the arms meet before
-##    it, and the `if` keeps `A` the arm Cranelift lays out next to where
+##    it, and the `if` keeps `A` the arm a backend lays out next to where
 ##    they meet (`pkg.wasm_opt.shapes`, #3040);
 ## 6. `if A; local.set x else B; local.set x end; local.get x`, where
 ##    those are `x`'s only writes and that get its only read and neither

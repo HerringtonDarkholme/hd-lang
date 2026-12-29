@@ -1,5 +1,5 @@
 //! Native trampolines for C provider slots (#2388 step 6,
-//! `docs/compiler/native-ffi.md`, "Binding On Wasmtime"). Each distinct C
+//! `docs/compiler/native-ffi.md`, "Binding On `native`"). Each distinct C
 //! signature gets one small native stub, emitted directly for the host's C
 //! calling convention and cached for the life of the process. A trampoline
 //! takes the slot's address and its arguments' bits, loads each argument at

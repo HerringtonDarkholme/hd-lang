@@ -39,7 +39,7 @@ bash scripts/hd-tools.sh cli-conformance [--hd /path/to/hd]
 ```
 
 The launcher selects `HD` when set, then `target/release/hd`,
-`target/debug/hd`, and `hd` on PATH. It uses Wasmtime and optimized guest
+`target/debug/hd`, and `hd` on PATH. It uses the in-process engine and optimized guest
 code by default, with two jobs and a ten-minute command limit.
 `build-web-compiler` has a forty-minute overall limit for its two
 fifteen-minute Cargo links and bounded optimizer.
@@ -53,7 +53,7 @@ release workflow runs them on stage0, the last release
 ([`selfhost/STAGE0`](../selfhost/STAGE0)), so they must compile with it.
 
 Inside `tools/`, use `hd check --all`, `hd lint --all`, `hd test --engine
-wasmtime`, and `hd fmt --check`. Tests live in the modules' `tests:` blocks. CI runs them in
+native`, and `hd fmt --check`. Tests live in the modules' `tests:` blocks. CI runs them in
 release mode, matching the task launcher.
 
 `cli-conformance` runs the CLI cases of the conformance suite
@@ -122,7 +122,7 @@ sharing the prose scanner and preserving JSON member order.
 diagnostic warnings in hd, sharing corpus metadata and report tables with counts.
 `spec glossary [--markdown|--json|--check]` generates the glossary and its
 missing-term or duplicate reports. The website consumes its Markdown through
-the shared launcher, using an installed Wasmtime-enabled hd (`HD`, or `hd` on PATH).
+the shared launcher, using an installed hd with an in-process engine (`HD`, or `hd` on PATH).
 `spec phase-audit [--json]` runs phase ownership checks in hd. Other `spec`
 subcommands run their TypeScript route directly, so the shared launcher
 adds no intermediate hd process.
@@ -158,7 +158,7 @@ reader in `website/src/std-assets.ts`.
 ## Random hd programs
 
 The `fuzz-programs` task generates deterministic, bounded programs and compares their
-checksums across dev, checked, and release profiles on Wasmtime and Node. It follows the
+checksums across dev, checked, and release profiles on hd's own engine and Node. It follows the
 typed generation and checksum approach of [Csmith](https://github.com/csmith-project/csmith)
 and [YARPGen](https://github.com/intel/yarpgen). Expression trees carry one of all nine integer types. Ordinary masked
 arithmetic stays in range; wrapping arithmetic explores the full range. Selected
@@ -166,7 +166,7 @@ seeds deliberately overflow in dev and checked builds and compare release output
 with an explicitly wrapping reference. List indices and loop bounds are valid
 by construction.
 
-Run from the repository root with an **existing Wasmtime-enabled hd**:
+Run from the repository root with an **existing hd with an in-process engine**:
 
 ```sh
 bash scripts/hd-tools.sh fuzz-programs --count 1000
@@ -178,8 +178,8 @@ pnpm fuzz:programs --count 1000
 
 The launcher selects `HD` when supplied, otherwise `target/release/hd`, then
 `target/debug/hd`, then `hd` on PATH. It never builds or installs the compiler.
-The driver runs through native hd and Wasmtime; generated programs are compared
-on Wasmtime and Node. Node uses the version in `package.json` engines. An
+The driver runs in process; generated programs are compared
+on hd's own engine and Node. Node uses the version in `package.json` engines. An
 incompatible compiler fails the preflight.
 The generator package uses hd's normal cache; `HD_CACHE` overrides its location.
 `HD_TOOLS_TIME_LIMIT` changes the outer hd deadline (default `1h`);
@@ -190,7 +190,7 @@ compiler command has a 30-second deadline and each program a 5-second deadline.
 To bypass the launcher, run inside `tools/`:
 
 ```sh
-hd run fuzz-programs --engine wasmtime --time-limit 1h -- --hd /absolute/path/to/hd --count 1000
+hd run fuzz-programs --engine native --time-limit 1h -- --hd /absolute/path/to/hd --count 1000
 ```
 
 Options are derived with `std.cli`; `--help` lists them. `--seed` defaults to 1,
@@ -233,7 +233,7 @@ a fuel argument and execute one successor per level. These are sampling bounds,
 not limits of the hd language.
 
 For ordinary seeds, dev and release execute the same source on each engine,
-and every output and exit status must equal dev's on Wasmtime. Checked
+and every output and exit status must equal dev's on hd's own engine. Checked
 captures the same `main` through `MemoryConsole` and asserts its output equals
 that checksum; on each engine exactly one checked case must pass and its count
 audit must report nothing (`count-audit`: a leak or a double free). Every eighth seed deliberately
@@ -258,7 +258,7 @@ The output directory contains:
 
 Reproduce a seed with `HD=/absolute/path/to/hd bash scripts/hd-tools.sh fuzz-programs --seed N --count 1`.
 Reproduce a saved source with `hd check --format json FILE`, then
-`hd FILE --engine wasmtime` and `hd FILE --release --engine wasmtime`, and the same with `--engine node`.
+`hd FILE --engine native` and `hd FILE --release --engine native`, and the same with `--engine node`.
 The campaign's `checked.hd` contains the most recent checked wrapper.
 Exit status is 1 for findings, 2 for setup errors or a rejection rate at least
 10%, and 0 otherwise. File each reproducible compiler or std defect with its
@@ -287,9 +287,9 @@ Focused checks, from `tools/`:
 ```sh
 hd check --all
 hd lint --all
-hd test src/fuzz_expression.hd --engine wasmtime
-hd test src/fuzz_generate.hd --engine wasmtime
-hd test src/fuzz_runner.hd --engine wasmtime
+hd test src/fuzz_expression.hd --engine native
+hd test src/fuzz_generate.hd --engine native
+hd test src/fuzz_runner.hd --engine native
 hd fmt --check
 ```
 

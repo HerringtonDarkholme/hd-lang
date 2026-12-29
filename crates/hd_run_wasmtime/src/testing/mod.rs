@@ -1,4 +1,4 @@
-//! The test providers and their state, separate from Wasmtime stores: the
+//! The test providers and their state, separate from the engine's stores: the
 //! `TestRunner`, `TestExecution` and `TestEngine` imports (`provider.rs`),
 //! the property engine's instance (`engine.rs`), a case's
 //! shared state (`state.rs`), its snapshot and temporary files

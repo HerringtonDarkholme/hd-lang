@@ -11,10 +11,10 @@ bash bench/external/rebar/run.sh /tmp/rebar
 ```
 
 It clones rebar at a pinned commit into the given folder, adds the
-`hd/wasmtime` and `hd/node` engines, builds every engine, runs
+`hd/native` and `hd/node` engines, builds every engine, runs
 `rebar measure`, keeps the CSV beside the clone (`hd.csv`), and prints the
 table: each benchmark's median as a ratio to Rust `regex`, ranked by the
-hd/Wasmtime ratio, then each engine's geometric mean and every error.
+`hd/native` ratio, then each engine's geometric mean and every error.
 
 The report itself runs as the existing hd tools package's task; to read an
 already collected CSV without building or measuring engines:

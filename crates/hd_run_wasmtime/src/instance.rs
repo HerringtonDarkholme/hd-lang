@@ -18,7 +18,7 @@ use crate::limits;
 pub struct WasmtimeInstance {
     pub(crate) store: Store<Host>,
     /// Keep the ticker's weak registration alive for the entire instance.
-    /// Store owns Wasmtime's internal Engine clone, not this outer Arc; an
+    /// The store owns the engine's own clone, not this outer Arc; an
     /// embedding may drop `WasmtimeEngine` while its instance is still running.
     engine: Arc<wasmtime::Engine>,
     pub(crate) report: Option<crate::checked_report::Report>,
