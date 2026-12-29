@@ -97,7 +97,7 @@ fn a_session_runs_and_replays_the_same_on_node() {
         }
         write(
             &dir,
-            "wasmtime.journal",
+            "native.journal",
             repl.session.journal().expect("recording"),
         );
         let after = repl.build(AFTER);

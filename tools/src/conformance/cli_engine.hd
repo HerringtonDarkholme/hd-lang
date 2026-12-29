@@ -7,32 +7,30 @@ use std.path.Path
 pub enum Mode:
     ## `node`, or unset: each command chooses its own engine.
     Default
-    ## The first run of each case under `wasmtime`.
+    ## The first run of each case under `native`.
     NodeBaseline
-    ## `wasmtime-only`: Wasmtime for commands that name no engine.
-    WasmtimeOnly
-    ## `wasmtime`: each case on Node and on Wasmtime, judged by Wasmtime.
+    ## `native-only`: `native` for commands that name no engine.
+    NativeOnly
+    ## `native`: each case on Node and on `native`, which judges.
     Compare
 
 impl Mode:
-    ## The mode that the variable's value names. Both Wasmtime modes need an
+    ## The mode that the variable's value names. Both native modes need an
     ## `hd` that has the engine.
-    pub fn named(value: string, wasmtime: bool) -> Result[Mode, ToolError]:
+    pub fn named(value: string, native: bool) -> Result[Mode, ToolError]:
         mode := match value:
             "" => Mode.Default
             "node" => Mode.Default
-            "wasmtime-only" => Mode.WasmtimeOnly
-            "wasmtime" => Mode.Compare
+            "native-only" => Mode.NativeOnly
+            "native" => Mode.Compare
             _ =>
                 return .Err(
-                    .Host(
-                        "unknown HD_CONFORMANCE_ENGINE=$value; use node, wasmtime or wasmtime-only",
-                    ),
+                    .Host("unknown HD_CONFORMANCE_ENGINE=$value; use node, native or native-only"),
                 )
-        if mode != .Default && !wasmtime:
+        if mode != .Default && !native:
             return .Err(
                 .Host(
-                    "HD_CONFORMANCE_ENGINE=$value needs an hd with the wasmtime engine; build it with --features native",
+                    "HD_CONFORMANCE_ENGINE=$value needs an hd with the native engine; build it with --features native",
                 ),
             )
         .Ok(mode)
@@ -42,13 +40,13 @@ impl Mode:
         match self:
             .Default => .None
             .NodeBaseline => .Some("node")
-            .WasmtimeOnly => .Some("wasmtime")
-            .Compare => .Some("wasmtime")
+            .NativeOnly => .Some("native")
+            .Compare => .Some("native")
 
 ## Where a command that runs hd code runs it.
 @derive(Eq, Debug)
 pub struct Route:
-    ## `node`, `wasmtime`, or a name that no engine has.
+    ## `node`, `native`, or a name that no engine has.
     pub engine: string
     ## `hd test`, and not a program.
     pub test: bool
@@ -125,8 +123,8 @@ tests:
     it_each("the variable names a mode", [
         ("", Mode.Default),
         ("node", Mode.Default),
-        ("wasmtime-only", Mode.WasmtimeOnly),
-        ("wasmtime", Mode.Compare),
+        ("native-only", Mode.NativeOnly),
+        ("native", Mode.Compare),
     ], body=fn!(row: (string, Mode)):
         assert_equal(Mode::named(row._0, true).expect("a mode"), row._1)
         assert_equal(Mode::named(row._0, false).is_ok(), row._1 == .Default)
@@ -134,14 +132,14 @@ tests:
 
     it("an unknown mode is refused, naming the known ones"):
         error := Mode::named("wasmtiem", true).err().expect("refused").to_string()
-        assert(error.contains("wasmtime-only"), reason=error)
+        assert(error.contains("native-only"), reason=error)
 
     it("only a word before -- names an engine"):
         let cases: List[(List[string], string?)] = [
-            (["main.hd", "--engine", "wasmtime"], .Some("wasmtime")),
-            (["other.hd", "--", "--engine", "wasmtime"], .None),
-            (["build", "--engine=wasmtime", "--release"], .Some("wasmtime")),
-            (["run", "--engine", "node", "--engine=wasmtime"], .Some("wasmtime")),
+            (["main.hd", "--engine", "native"], .Some("native")),
+            (["other.hd", "--", "--engine", "native"], .None),
+            (["build", "--engine=native", "--release"], .Some("native")),
+            (["run", "--engine", "node", "--engine=native"], .Some("native")),
             (["run", "--engine"], .Some("")),
         ]
         for (words, engine) in cases:
@@ -156,7 +154,7 @@ tests:
         ["run", "task-name", "-p", "member"],
         ["run", "task", "--", "--engine=custom"],
     ], body=fn!(words: List[string]):
-        for (mode, engine) in [(Mode.WasmtimeOnly, "wasmtime"), (Mode.NodeBaseline, "node")]:
+        for (mode, engine) in [(Mode.NativeOnly, "native"), (Mode.NodeBaseline, "node")]:
             assert_equal(
                 select(&words, &mode, "node"),
                 Selected {
@@ -169,25 +167,25 @@ tests:
 
     it("a forced mode covers tests"):
         for words in [["test", "main.hd"], ["test", "-p", "member"]]:
-            selected := select(&words, &Mode.WasmtimeOnly, "node")
-            assert_equal(selected.route, .Some(Route { engine: "wasmtime", test: true }))
-            assert_equal(selected.env, .Some("wasmtime"))
+            selected := select(&words, &Mode.NativeOnly, "node")
+            assert_equal(selected.route, .Some(Route { engine: "native", test: true }))
+            assert_equal(selected.env, .Some("native"))
             assert_equal(selected.words, words)
 
     it("a step's own engine stays"):
         for words in [
             ["run", "--engine", "node"],
-            ["main.hd", "--engine=node", "--", "--engine=wasmtime"],
+            ["main.hd", "--engine=node", "--", "--engine=native"],
             ["test", "main.hd", "--engine=node"],
         ]:
-            selected := select(&words, &Mode.WasmtimeOnly, "wasmtime")
+            selected := select(&words, &Mode.NativeOnly, "native")
             assert_equal(selected.route, .Some(Route { engine: "node", test: words[0] == "test" }))
             assert_equal(selected.env, .None)
             assert_equal(selected.words, words)
 
     it("a session names its engine in every mode"):
-        forced := select(&["--repl", "a.in"], &Mode.WasmtimeOnly, "node")
-        assert_equal(&forced.words, &["--repl", "--engine", "wasmtime", "a.in"])
+        forced := select(&["--repl", "a.in"], &Mode.NativeOnly, "node")
+        assert_equal(&forced.words, &["--repl", "--engine", "native", "a.in"])
         assert_equal(forced.env, .None)
         own := select(&["--repl", "a.in"], &Mode.Default, "node")
         assert_equal(own.words, ["--repl", "--engine", "node", "a.in"])
@@ -202,11 +200,11 @@ tests:
             [],
         ]:
             assert_equal(
-                select(&words, &Mode.WasmtimeOnly, "node"),
+                select(&words, &Mode.NativeOnly, "node"),
                 Selected { words: words.clone() },
             )
         words := ["run", "--", "--engine=node"]
-        for engine in ["node", "wasmtime"]:
+        for engine in ["node", "native"]:
             assert_equal(
                 select(&words, &Mode.Default, engine),
                 Selected { words: words.clone(), route: .Some(Route { engine, test: false }) },

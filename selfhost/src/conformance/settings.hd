@@ -12,8 +12,8 @@ use std.encoding.{Deserialize, Serialize}
 pub struct Given:
     ## The variables that select the run's cases, builds and engines.
     pub env: Map[string, string] = {}
-    ## Whether it has the Wasmtime engine.
-    pub wasmtime: bool = false
+    ## Whether it has the native engine.
+    pub native: bool = false
     ## How many jobs run beside each other.
     pub jobs: usize = 1
 
@@ -27,19 +27,19 @@ impl Given:
 @derive(Eq, Debug)
 pub enum Engines:
     Node
-    ## Both, which must do the same. Wasmtime judges.
+    ## Both, which must do the same. `native` judges.
     Compare
-    WasmtimeOnly
+    NativeOnly
 
 impl Engines:
     ## The engine that judges, as `KNOWN_FAILURES.tsv` names it.
     pub fn judge(self) -> string:
-        if self == .Node: "node" else: "wasmtime"
+        if self == .Node: "node" else: "native"
 
     pub fn node(self) -> bool:
-        self != .WasmtimeOnly
+        self != .NativeOnly
 
-    pub fn wasmtime(self) -> bool:
+    pub fn native(self) -> bool:
         self != .Node
 
     ## As the runtime report names it.
@@ -47,7 +47,7 @@ impl Engines:
         match self:
             .Node => "Node"
             .Compare => "Compare"
-            .WasmtimeOnly => "WasmtimeOnly"
+            .NativeOnly => "NativeOnly"
 
 ## `K/N`: the part `index` of `count`.
 @derive(Eq, Debug)
@@ -121,12 +121,12 @@ impl Settings:
         engine := given.set("ENGINE").unwrap_or("node")
         engines := match engine:
             "node" => Engines.Node
-            "wasmtime" => Engines.Compare
-            "wasmtime-only" => Engines.WasmtimeOnly
+            "native" => Engines.Compare
+            "native-only" => Engines.NativeOnly
             _ => return .Err("unknown HD_CONFORMANCE_ENGINE: $engine")
-        if engines != .Node && !given.wasmtime:
+        if engines != .Node && !given.native:
             return .Err(
-                "HD_CONFORMANCE_ENGINE=$engine needs the wasmtime engine; rerun with --features native",
+                "HD_CONFORMANCE_ENGINE=$engine needs the native engine; rerun with --features native",
             )
         optimized := match given.set("PIPELINE").unwrap_or("dev"):
             "dev" => false
@@ -246,17 +246,17 @@ pub fn measured(text: string) -> Result[Map[string, usize], string]:
     .Ok(table)
 
 tests:
-    fn given(vars: Map[string, string], wasmtime: bool = true) -> Given:
+    fn given(vars: Map[string, string], native: bool = true) -> Given:
         let mut env: Map[string, string] = {}
         for (name, value) in vars:
             env[if name == "CI": name else: "HD_CONFORMANCE_$name"] = value
-        Given { env, wasmtime }
+        Given { env, native }
 
     fn read(vars: Map[string, string]) -> Settings:
         Settings::read(&given(vars)).expect("settings")
 
-    fn refused(name: string, value: string, wasmtime: bool = true) -> string:
-        Settings::read(&given({ name: value }, wasmtime)).err().expect("refused")
+    fn refused(name: string, value: string, native: bool = true) -> string:
+        Settings::read(&given({ name: value }, native)).err().expect("refused")
 
     fn case(path: string, phase: Phase = .Runtime) -> Case:
         Case { path, phase, expectation: "accept", specification: "std/a.md#r-a.b" }
@@ -265,10 +265,10 @@ tests:
         assert_equal(read({}).engines, .Node)
         assert_equal(read({ "ENGINE": "" }).engines, .Node)
         assert_equal(read({ "ENGINE": "node" }).engines, .Node)
-        assert_equal(read({ "ENGINE": "wasmtime" }).engines, .Compare)
-        assert_equal(read({ "ENGINE": "wasmtime-only" }).engines, .WasmtimeOnly)
+        assert_equal(read({ "ENGINE": "native" }).engines, .Compare)
+        assert_equal(read({ "ENGINE": "native-only" }).engines, .NativeOnly)
         assert_equal(refused("ENGINE", "typo"), "unknown HD_CONFORMANCE_ENGINE: typo")
-        assert(refused("ENGINE", "wasmtime", false).contains("rerun with --features native"))
+        assert(refused("ENGINE", "native", false).contains("rerun with --features native"))
 
     it("each other variable has its values, and an empty one is none"):
         for name in ["PIPELINE", "TARGET", "TIER", "PHASE", "SHARD", "DETERMINISM", "WASM_DIGEST"]:

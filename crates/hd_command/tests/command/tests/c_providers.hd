@@ -1,4 +1,4 @@
-## C providers on Wasmtime (#2388 step 4): `hd run` opens a package's
+## C providers on `native` (#2388 step 4): `hd run` opens a package's
 ## `native/TARGET/` library, takes its entry symbol, checks the table and calls
 ## `create`, binds every called slot, and calls `destroy` at the instance's
 ## close, trap or not (`cli.host.c.file`, `entry`, `check`, `create`,
@@ -6,7 +6,7 @@
 ## built inside the tests with what the header that `hd build` writes says
 ## (`src/library.hd`); no binary is checked in.
 use pkg.library.{build, file, hash, target}
-use pkg.{Place, exits, place, prints, program, tested, unix, wasmtime}
+use pkg.{Place, exits, native, place, prints, program, tested, unix}
 use std.encoding.json.{Json, encode_pretty, parse}
 use std.fs.{FsRead, FsWrite, read_bytes, read_text, rename, stat, write_bytes, write_text}
 use std.host.{Env, Sys}
@@ -23,7 +23,7 @@ fn package!(
     name: string,
     files: List[(string, string)],
 ) -> Place $ Env + FsRead + FsWrite + Process + TestRunner:
-    wasmtime()
+    native()
     at := place!(name, files)
     exits(&at.hd!(["build"]), 0)
     at
@@ -62,7 +62,7 @@ fn serve_probe!(at: &Place) -> void $ Env + FsRead + FsWrite + Process + Sys:
 # and `f64` (past the float registers too), `bool`, a narrow and a 64-bit
 # result, a string's bytes, a list's elements, and `&mut` writes through a
 # list, a number and a `&f64`. With no `--engine`, a module whose every root
-# trait has a C provider runs on Wasmtime (decision 7). `destroy` runs at the
+# trait has a C provider runs on `native` (decision 7). `destroy` runs at the
 # close of a run that ends and of one that traps.
 it("binds every row of the value table and destroys at the close", timeout=10minutes):
     at := probe!("round-trip")
@@ -78,8 +78,8 @@ it("binds every row of the value table and destroys at the close", timeout=10min
             "probe destroyed\n",
         ),
     )
-    # The same module prebuilt, on a named Wasmtime.
-    prebuilt := at.hd!(["build/debug/probe_app.wasm", "--engine", "wasmtime"])
+    # The same module prebuilt, on a named engine.
+    prebuilt := at.hd!(["build/debug/probe_app.wasm", "--engine", "native"])
     assert_equal(prebuilt.stdout, ran.stdout, prebuilt.stderr)
     # A Wasm64 module's addresses, lengths and `usize`s are 64-bit
     # (`cli.target.engines`).
@@ -147,7 +147,7 @@ it("binds the copied library of an installed command", timeout=10minutes):
     let (source, away) = (package.root, home.root.join("away"))
     store := home.root.join("store")
     let mut copies = []
-    for (how, format) in [(["--format", "wasm"], "wasm"), (["--engine", "wasmtime"], "cwasm")]:
+    for (how, format) in [(["--format", "wasm"], "wasm"), (["--engine", "native"], "cwasm")]:
         exits(&home.hd!(["install", "$source", "--root", "$store", how...]), 0)
         registry := parse(read_text!(store.join("installed/registry.json")).unwrap()).unwrap()
         text := fn(path: string) -> string:
@@ -187,7 +187,7 @@ it("refuses a library that cannot serve its trait", timeout=10minutes):
     at := probe!("refusals")
     target := target!()
     refused := fn!(what: string, parts: List[string]) -> void:
-        ran := at.hd!(["run", "--engine", "wasmtime"])
+        ran := at.hd!(["run", "--engine", "native"])
         exits(&ran, 101)
         assert_equal(ran.stdout, "", "$what: the guest started")
         assert(!ran.stderr.contains("probe destroyed"), "$what: ${ran.stderr}")
@@ -208,7 +208,7 @@ it("refuses a library that cannot serve its trait", timeout=10minutes):
 # A C-bound trait returns handles of another C-bound trait from the same
 # library (`module.host.package.c-handles`, decision 1): the header lists both
 # tables, `hd run` calls each handle's own object and destroys it at its last
-# release, and `hd test` on Wasmtime runs a task that reaches the library
+# release, and `hd test` on `native` runs a task that reaches the library
 # (`cli.host.c.create`).
 it("returns handles, and reaches the library from a test", timeout=10minutes):
     let mut files = []
@@ -239,7 +239,7 @@ it("returns handles, and reaches the library from a test", timeout=10minutes):
         assert(ran.stderr.contains(line), ran.stderr)
     wide := at.hd!(["run", "walk", "--target", "wasm64"])
     assert_equal(wide.stdout, "11 12 21\n", wide.stderr)
-    test := at.hd!(["test", "--engine", "wasmtime"])
+    test := at.hd!(["test", "--engine", "native"])
     exits(&test, 0)
     assert(test.stdout.contains("1 passed"), test.stdout)
 
@@ -321,7 +321,7 @@ it("journals a provider's calls in a durable run and pins it", timeout=10minutes
     serve_probe!(&at)
     # The provider's call and its result, the line's two rows, then the wait's
     # call.
-    command := at.command!(["run", "--engine", "wasmtime", "--durable", "charge"])
+    command := at.command!(["run", "--engine", "native", "--durable", "charge"])
     given := command.args.clone()
     command.program = "interrupted"
     command.args = ["5", given...]

@@ -189,8 +189,7 @@ pub fn write_images(
         if !hd_run::artifact::Native::open(&path).is_ok_and(|image| image.key == key) {
             let module = stages.read(program)?;
             let native = hd_run_wasmtime::precompile_stage(&module, jobs, false)?;
-            let image =
-                hd_run::artifact::encode(native, &module, key, hd_run::artifact::Maker::Hd)?;
+            let image = hd_run::artifact::encode(native, &module, key)?;
             hd_stages::publish(&path, &image)?;
         }
         files.push(path);

@@ -4,25 +4,25 @@
 ## configuration holds, and each refusal exits 1 with one diagnostic. An
 ## ordinary run writes nothing under `.hd/runs`.
 use pkg.durable.{Held, STEP_END, announced, held, listed, refused, rows}
-use pkg.{Place, exits, place, program, unix, wasmtime}
+use pkg.{Place, exits, native, place, program, unix}
 use std.fs.{FsRead, FsWrite, list_dir}
 use std.host.{Env, Sys}
 use std.process.{Process, ProcessOutput}
 use std.testing.TestRunner
 use std.time.minutes
 
-let DURABLE: List[string] = ["--engine", "wasmtime", "--durable", "main.hd"]
+let DURABLE: List[string] = ["--engine", "native", "--durable", "main.hd"]
 
 # The program `name` as a file of its own.
 fn single!(name: string) -> Place $ Env + FsRead + FsWrite + Sys + TestRunner:
     unix()
-    wasmtime()
+    native()
     place!(name, [("main.hd", program!("durable_runs/$name.hd"))])
 
 # The package `shop`, whose program is `name`.
 fn shop!(name: string) -> Place $ Env + FsRead + FsWrite + Sys + TestRunner:
     unix()
-    wasmtime()
+    native()
     place!(
         "shop",
         [
@@ -85,7 +85,7 @@ it("keeps the arguments, directory and grants of a run", timeout=5minutes):
     shop := shop!("pinned")
     shop.write!([("src/note.txt", "a note"), ("other/none", "")])
     src := shop.at("src")
-    open := ["run", "--engine", "wasmtime", "--durable"]
+    open := ["run", "--engine", "native", "--durable"]
     words := ["--", "x", "y"]
     let mut free = held!(&src, [open.clone()..., words.clone()...], ["ready"], rows=.Some(3))
     free.stop!()
@@ -148,7 +148,7 @@ it("refuses a damaged run and one of another hd", timeout=5minutes):
 
 it("keeps the runs of a package through hd clean", timeout=5minutes):
     shop := shop!("quick")
-    first := shop.at("src").hd!(["run", "--engine", "wasmtime", "--durable"])
+    first := shop.at("src").hd!(["run", "--engine", "native", "--durable"])
     ends(&first, "done\n", 0)
     # The runs are the package's, wherever in it the run started.
     kept := [announced(first.stderr)]
@@ -158,14 +158,14 @@ it("keeps the runs of a package through hd clean", timeout=5minutes):
 
 it("keeps nothing of an ordinary run", timeout=3minutes):
     at := single!("quick")
-    exits(&at.hd!(["--engine", "wasmtime", "main.hd"]), 0)
+    exits(&at.hd!(["--engine", "native", "main.hd"]), 0)
     assert(!at.has!(".hd"))
 
-it("needs Wasmtime for a durable run", timeout=3minutes):
+it("needs the native engine for a durable run", timeout=3minutes):
     at := single!("quick")
     ran := at.hd!(["--engine", "node", "--durable", "main.hd"])
     assert(ran.status != 0)
-    assert(ran.stderr.contains("wasmtime"), ran.stderr)
+    assert(ran.stderr.contains("native"), ran.stderr)
     assert_equal(ids!(&at), [])
 
 # `cli.durable.step`, `cli.durable.step.host`: the step runs in its own
@@ -258,7 +258,7 @@ fn unsupported!(name: string) -> string $ Env + FsRead + FsWrite + Process + Sys
 it("ends a run with a nested step", timeout=3minutes):
     assert_equal(unsupported!("step_nested"), "nested step `inner`")
     at := single!("step_nested")
-    ends(&at.hd!(["--engine", "wasmtime", "main.hd"]), "before\nafter 2\n", 0)
+    ends(&at.hd!(["--engine", "native", "main.hd"]), "before\nafter 2\n", 0)
 
 # `std-remote.steps.run.captures`: a step whose captures hold a remote
 # reference ends the run before it starts.
@@ -316,7 +316,7 @@ it("names a step by its run and count, also after a resume", timeout=3minutes):
     run := held!(&at, DURABLE.clone(), ["outside false"], rows=.Some(6))
     id := run.id
     ends(&resumed!(&at, run), "$id/charge/0\n$id/charge/1\n", 0)
-    ends(&at.hd!(["--engine", "wasmtime", "main.hd"]), "outside false\nnone\nnone\n", 0)
+    ends(&at.hd!(["--engine", "native", "main.hd"]), "outside false\nnone\nnone\n", 0)
 
 # `annot.step.body`, `std-durable.step`: an `@step` function's every call is a
 # step named by its path. A finished one is replayed with its recorded result,
@@ -346,7 +346,7 @@ it("ends a run of two step functions", timeout=3minutes):
 # with status 101 (`cli.test.durable.engine`).
 it("catches each difference of a step's instance in hd test", timeout=5minutes):
     at := single!("step_tests")
-    in_place := at.hd!(["test", "--engine", "wasmtime", "main.hd"])
+    in_place := at.hd!(["test", "--engine", "native", "main.hd"])
     exits(&in_place, 0)
     assert(in_place.stdout.contains("test result: ok. 5 passed; 0 failed"), in_place.stdout)
     durable := at.hd!(["test", DURABLE.clone()...])
@@ -363,4 +363,4 @@ it("catches each difference of a step's instance in hd test", timeout=5minutes):
     assert_equal(ids!(&at), [], "a test keeps no run")
     node := at.hd!(["test", "--engine", "node", "--durable", "main.hd"])
     exits(&node, 101)
-    assert(node.stderr.contains("add `--engine wasmtime`"), node.stderr)
+    assert(node.stderr.contains("add `--engine native`"), node.stderr)

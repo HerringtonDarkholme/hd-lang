@@ -14,15 +14,15 @@ run: hd script.hd --engine node
 stdout: ok
 run: hd run script --engine node
 stdout: ok
-run: hd entry.hd --engine wasmtime --format json
+run: hd entry.hd --engine native --format json
 exit: 101
 stdout-json: []
 stderr-json: [{"kind":"diagnostic","code":"missing-requirement","file":"entry.hd","line":1},{"kind":"summary","errors":1,"warnings":0,"status":101}]
-run: hd run entry --engine wasmtime --format json
+run: hd run entry --engine native --format json
 exit: 101
 stdout-json: []
 stderr-json: [{"kind":"diagnostic","code":"missing-requirement","file":"tasks/entry.hd","line":1},{"kind":"summary","errors":1,"warnings":0,"status":101}]
-run: hd script.hd --engine wasmtime
+run: hd script.hd --engine native
 stdout: ok
-run: hd run script --engine wasmtime
+run: hd run script --engine native
 stdout: ok

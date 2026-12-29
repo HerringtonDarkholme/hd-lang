@@ -1,11 +1,10 @@
-## hd's own engine (`--engine native`), which is for some systems
-## (`crates/hd_engine/targets`): a program
-## does there what it does on Node, its native images run on no other engine,
-## and a build without it says so. The tests of `hd_engine` and the conformance
-## suite judge what its machine code does.
+## hd's own engine (`--engine native`): a program does there what it does on
+## Node, its native images run on no other engine, and a build without it says
+## so. The tests of `hd_engine` and the conformance suite judge what its machine
+## code does.
 use pkg.durable.{held, refused}
 use pkg.{Place, exits, has_native, native, place, prints, program}
-use std.fs.{FsRead, FsWrite}
+use std.fs.{FsRead, FsWrite, read_bytes, write_bytes}
 use std.host.Env
 use std.process.{Process, ProcessOutput}
 use std.testing.{TestRunner, skip}
@@ -42,10 +41,22 @@ it("runs its native image, and no other engine does", timeout=5minutes):
     exits(&at.hd!(["build", "--release", "--engine", "native"]), 0)
     own := run!("native")
     assert_equal((own.status, own.stdout), (0, "shop\n"), own.stderr)
-    for not in ["wasmtime", "node"]:
-        ran := run!(not)
-        assert_equal((ran.status, ran.stdout), (101, ""))
-        assert(ran.stderr.contains("name it with `--engine native`"), ran.stderr)
+    not := run!("node")
+    assert_equal((not.status, not.stdout), (101, ""))
+    assert(not.stderr.contains("name it with `--engine native`"), not.stderr)
+    # hd 0.0.16 calls the engine in its process `wasmtime`.
+    alias := run!("wasmtime")
+    assert_equal((alias.status, alias.stdout), (0, "shop\n"), alias.stderr)
+    # Its images end in another word, and hold another engine's machine code.
+    let mut old = read_bytes!(at.root.join(image)).unwrap()
+    old = [old.slice(0, old.len() - 8)..., "HDCWASM1".to_utf8()...]
+    write_bytes!(at.root.join("old.cwasm"), old).unwrap()
+    refused := at.hd!(["--engine", "native", "old.cwasm"])
+    assert_equal((refused.status, refused.stdout), (101, ""))
+    assert(
+        refused.stderr.contains("an older hd made this native artifact; rebuild with"),
+        refused.stderr,
+    )
     # What `hd run --release` left is current.
     ran := at.hd!(["run", "--release", "--engine", "native"])
     assert_equal((ran.status, ran.stdout), (0, "shop\n"), ran.stderr)
@@ -81,7 +92,8 @@ it("stops a durable run that goes on with hd resume", timeout=5minutes):
     assert(other != pinned, pinned)
     at.write!([(config, other)])
     refused(&at.hd!(["resume", run.id]), "the engine `later`, which this hd does not have")
-    at.write!([(config, pinned)])
+    # As hd 0.0.16 names it.
+    at.write!([(config, pinned.replace("\"engine\": \"native\"", "\"engine\": \"wasmtime\""))])
     ran := at.hd!(["resume", run.id])
     assert_equal((ran.status, ran.stdout), (0, "after\n"), ran.stderr)
 

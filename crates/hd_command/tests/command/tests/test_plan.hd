@@ -17,7 +17,7 @@ use std.time.minutes
 # checked, and how many programs it linked.
 fn tested!(
     given: &Package,
-    engine: string = "wasmtime",
+    engine: string = "native",
 ) -> (List[string], u64, usize) $ Env + FsRead + FsWrite + Process:
     trace := given.at.root.join("trace.json")
     let (ran, work) = counted!(
@@ -90,7 +90,7 @@ fn shape!(
         name="cases-$cases",
     )
     seen := Kept::after!(given.at.cache)
-    ran := given.at.hd!(["test", "--engine", "wasmtime"])
+    ran := given.at.hd!(["test", "--engine", "native"])
     assert_equal(
         ran.stdout,
         "test result: ok. ${cases + 1} passed; 0 failed; 0 ignored\n",

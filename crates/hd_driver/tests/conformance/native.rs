@@ -30,7 +30,7 @@ pub fn run(wasm: &[u8], run: &Run) -> Result<Ran, String> {
     let config = EngineConfig::default();
     let named = run.profile.as_deref();
     let profile = || RuntimeProfile::from_name(named.unwrap_or("default"));
-    let failed = |why| format!("wasmtime: {why}");
+    let failed = |why| format!("native: {why}");
     match &run.work {
         Work::Entry { scenario: None } => {
             let ran =
@@ -49,7 +49,7 @@ pub fn run(wasm: &[u8], run: &Run) -> Result<Ran, String> {
                 "cancellation-cleanup" => Scenario::CancellationCleanup,
                 "competing-drivers" => Scenario::CompetingDrivers,
                 "reentrant-poll" => Scenario::ReentrantPoll,
-                _ => return Err(format!("wasmtime drives no runtime scenario '{name}'")),
+                _ => return Err(format!("native drives no runtime scenario '{name}'")),
             };
             let ran = drive_scenario(config, profile()?, wasm, &setup(), scenario);
             let ran = ran.map_err(failed)?;
@@ -62,7 +62,7 @@ pub fn run(wasm: &[u8], run: &Run) -> Result<Ran, String> {
         Work::Tests { cases } => {
             let profile = named.map(RuntimeProfile::from_name).transpose()?;
             let results = test_results(wasm, config, profile, cases)
-                .map_err(|why| format!("wasmtime tests: {why}"))?;
+                .map_err(|why| format!("native tests: {why}"))?;
             // The lines that the Node host prints.
             let lines: Vec<String> = results.iter().map(json_line).collect();
             Ok(Ran {

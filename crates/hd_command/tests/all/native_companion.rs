@@ -1,4 +1,4 @@
-//! The Rust companion `NAME.host.rs` that `hd build --engine wasmtime` writes
+//! The Rust companion `NAME.host.rs` that `hd build --engine native` writes
 //! (`cli.host.package.native-artifact-companion`), compiled here and run with a
 //! Rust provider in this process. What a build writes and when is tested in
 //! `tests/command/tests/native_companion.hd`.
@@ -96,12 +96,12 @@ fn leak(text: String) -> &'static str {
 }
 
 #[test]
-fn the_companion_of_a_wasmtime_build_answers_its_guest() {
+fn the_companion_of_a_native_build_answers_its_guest() {
     use hd_run::{Grants, HostSetup, Instance as _, Limits, Outcome};
     use hd_run_wasmtime::{EngineConfig, HostIo, WasmtimeEngine, native};
 
     let root = package("native-companion-run", MANIFEST, MAIN);
-    build(&root, &["--engine", "wasmtime"]);
+    build(&root, &["--engine", "native"]);
     let out = root.join("build/debug");
     let wasm = std::fs::read(out.join("probe.wasm")).expect("wasm");
     let written = std::fs::read_to_string(out.join("probe.host.rs")).expect("companion");

@@ -96,9 +96,9 @@ fn std_objects() -> std::path::PathBuf {
 }
 
 /// [`std_objects`] for the commands that verify what they build, whose entries
-/// have other keys. The runs that make it count their work, so with Wasmtime
+/// have other keys. The runs that make it count their work, so with the native engine
 /// they leave the images that count their instructions, which every test that
-/// counts a command's work takes. Without Wasmtime no test counts any.
+/// counts a command's work takes. Without that engine no test counts any.
 ///
 /// cost: two runs of a small program, and a native compile of each stage, about
 /// 25 s of processor time.
@@ -164,7 +164,7 @@ fn shared_objects<P: AsRef<std::path::Path>>(cache: P) -> P {
 }
 
 /// Gives a test's cache the images that all these tests share, and returns
-/// it. With Wasmtime each is a native compile: 15 s of processor time for a
+/// it. With the native engine each is a native compile: 15 s of processor time for a
 /// check in a cache that has none, and 35 s for a build.
 fn shared_images<P: AsRef<std::path::Path>>(cache: P) -> P {
     link(cache.as_ref(), "native/stages", &shared().images);

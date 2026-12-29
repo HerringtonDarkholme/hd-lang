@@ -1,4 +1,4 @@
-//! The images of the compiler's stages on Wasmtime, and what runs them.
+//! The images of the compiler's stages on hd's own engine, and what runs them.
 
 /// The image of a stage, which [`stage_runner`] loads; its code counts what it
 /// runs when `metered`.

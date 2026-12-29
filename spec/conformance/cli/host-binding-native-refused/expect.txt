@@ -1,11 +1,11 @@
-# A trait with only a JavaScript provider has no native provider: --engine wasmtime refuses it before the guest starts.
+# A trait with only a JavaScript provider has no native provider: --engine native refuses it before the guest starts.
 run: hd build --engine node
 file: build/debug/host_probe.wasm
-run: hd run --engine wasmtime --format json
+run: hd run --engine native --format json
 exit: 101
 stdout-json: []
 stderr-json: [{"kind":"diagnostic","code":"native-provider-missing","severity":"error","message":null},{"kind":"summary","errors":1,"status":101}]
-run: hd build/debug/host_probe.wasm --engine wasmtime --format json
+run: hd build/debug/host_probe.wasm --engine native --format json
 exit: 101
 stdout-json: []
 stderr-json: [{"kind":"diagnostic","code":"native-provider-missing","severity":"error","message":null},{"kind":"summary","errors":1,"status":101}]
@@ -13,7 +13,7 @@ run: hd run --engine node
 stdout: guest started
 stdout: 7
 # A flag's false denies a consented package trait on either engine, before any provider loads.
-run: hd run --engine wasmtime --cap pkg.main.Server=false --format json
+run: hd run --engine native --cap pkg.main.Server=false --format json
 exit: 101
 stdout-json: []
 stderr-json: [{"kind":"diagnostic","code":"denied-capability","severity":"error","message":null,"file":null,"line":null,"column":null},{"kind":"summary","errors":1,"warnings":0,"passed":0,"failed":0,"ignored":0,"status":101}]

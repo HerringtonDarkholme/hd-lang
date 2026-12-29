@@ -49,7 +49,7 @@ pub struct Build:
     ## The host traits of the runtime profile.
     pub profile: List[string]? = .None
     pub goal: Goal
-    ## `v8` or `wasmtime`.
+    ## `v8` or `native`.
     pub engine: string
     ## `wasm32` or `wasm64`.
     pub target: string
@@ -124,7 +124,7 @@ pub enum Work:
 @derive(Debug, Serialize)
 pub struct Run:
     pub module: usize
-    ## `node` or `wasmtime`.
+    ## `node` or `native`.
     pub engine: string
     pub profile: string?
     pub work: Work
@@ -160,7 +160,7 @@ pub trait Suite:
     fn log!(&mut self, line: string) -> void
     ## The seconds since the job began.
     fn clock!(&self) -> f64
-    ## What Wasmtime's code cache did.
+    ## What the native engine's code cache did.
     fn code_cache!(&self) -> string
 
 ## The text of a file that must be there.

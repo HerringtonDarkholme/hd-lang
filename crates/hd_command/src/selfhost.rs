@@ -7,7 +7,7 @@
 //! for `cargo install`, `HD_STAGES`, or a checkout's `target/stages/`) through
 //! [`StageDir`], verified against `hd-stages.manifest`, and only their native
 //! images are made here and cached: Wasm, not a native image, so the `hd` that
-//! built them need not have this one's Wasmtime. A release holds those images
+//! built them need not have this one's engine. A release holds those images
 //! too, in `lib/stages/` beside `hd` ([`ship`]), as rustc and Go ship a
 //! compiler that is ready to run. Built-in `hd_native` machine code runs only
 //! when its compiled digest equals the manifest's. Without shipped images, a
@@ -15,7 +15,7 @@
 //! waits for the code stage's.
 //!
 //! An image is kept in `<cache>/native/stages/` under the key of its module and
-//! of the engine. An `hd` without Wasmtime runs the stages in a Node process
+//! of the engine. An `hd` without the native engine runs the stages in a Node process
 //! (`hd_stages::node`), and its image is an immutable hash-named copy of the
 //! verified Wasm in that folder, so a concurrent `scripts/build-stages.sh`
 //! never swaps the file Node opens at its first job. When the cache takes no
@@ -469,8 +469,7 @@ mod tests {
         let dir = hd_testkit::Scratch::new(&root.to_string_lossy(), "hd-shipped-images");
         let key = |text: &str| hd_base::hash128(text.as_bytes());
         let wasm = b"\0asm\x01\0\0\0";
-        let image =
-            hd_run::artifact::encode(vec![1], wasm, key("ours"), hd_run::artifact::Maker::Hd)?;
+        let image = hd_run::artifact::encode(vec![1], wasm, key("ours"))?;
         let in_cache = Path::new("/cache/native/stages/hd-1.cwasm");
         assert_eq!(shipped(&dir, key("ours"), in_cache), None);
         std::fs::write(dir.join("hd-1.cwasm"), image).map_err(|e| e.to_string())?;

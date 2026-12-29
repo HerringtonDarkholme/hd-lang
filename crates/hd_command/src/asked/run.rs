@@ -6,7 +6,7 @@
 //! Where the program `hd` runs on Node, `hd --launcher` answered it, so the
 //! `hd` that started Node reads from a file what to run ([`Handed`]).
 //!
-//! cost: on Wasmtime nothing beside the run itself; on Node the module once
+//! cost: on `native` nothing beside the run itself; on Node the module once
 //! to a file and back.
 
 #[cfg(not(feature = "native"))]
@@ -203,7 +203,7 @@ pub(crate) fn next() -> Option<Next> {
 }
 
 /// What [`HANDED`] holds: the directory, how to run the program and its
-/// module. No build that needs it has Wasmtime,
+/// module. No build that needs it has the native engine,
 /// so there is no image, no C library and no durable run.
 pub(crate) struct Handed;
 

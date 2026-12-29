@@ -19,7 +19,7 @@ jobs=$(for id in $runs; do gh api "$api/runs/$id/jobs?filter=latest&per_page=100
     | reduce .[] as $job ({}; if has($job.name) then . else .[$job.name] = $job end) | [.[]]')
 # The Wasmtime CLI binary excludes native fixtures that require a build
 # without that optional engine. Count registered fixtures only.
-excluded=$(jq 'select(.without_wasmtime == true) | input_filename | split("/")[-2]' \
+excluded=$(jq 'select(.without_native == true) | input_filename | split("/")[-2]' \
   spec/conformance/cli/*/native-release.json | jq -s 'INDEX(.[]; .)')
 cli=$(awk -F '\t' 'NR>1 {print $1}' spec/conformance/cli-cases.tsv |
   jq -Rn --argjson excluded "$excluded" \

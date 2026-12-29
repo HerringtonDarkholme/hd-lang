@@ -768,7 +768,7 @@ pub fn builds() -> List[Program]:
         build("waits-with-results", 64, 256, waits_with_results),
         Program {
             ...printed("waits-in-a-row", 250, 1000, fn(n): waits(n, false, 0), line),
-            engine: "wasmtime",
+            engine: "native",
         },
         build("waits-that-stay-live", 100, 400, fn(n): waits(n, true, 0)),
         build("waits-under-two-loops", 250, 1000, fn(n): waits(n, true, 2)),

@@ -47,6 +47,10 @@ anything says so with a `Breaking: none (<reason>)` trailer.
   `cargo install hd-lang` stops with an error. On x86-64 the processor needs
   SSE4.2, POPCNT, LZCNT and BMI1, which Intel's have since 2013 and AMD's
   since 2012, and building hd needs a C compiler.
+- That engine is called `native`, and is what a released hd runs a program on
+  without `--engine` (#3384). `--engine wasmtime` and `HD_ENGINE=wasmtime` still
+  name it in this release, and the next one refuses them. To migrate, write
+  `native`, or leave the flag out. What `hd` prints names the engine `native`.
 - A `.cwasm` image that an earlier hd made does not run (#3384); hd says so.
   To migrate, build it again with `hd build --release`, and install an
   installed program again.

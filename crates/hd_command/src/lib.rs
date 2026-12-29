@@ -1,10 +1,10 @@
 //! The `hd` command. It owns everything outside the core (design-overview
 //! §2.2): the file system (`DiskSources`, the disk `CacheStore`), the clock,
 //! the executor and the engine (`node::run`,
-//! or wasmtime in-process with `--engine wasmtime`; `engine.rs`).
+//! or hd's own engine in-process with `--engine native`; `engine.rs`).
 //!
 //! It is a library with one entry, [`main`], and one `hd` binary (`main.rs`).
-//! Developer builds omit Wasmtime by default; native release builds enable
+//! Developer builds omit that engine by default; native release builds enable
 //! `dist`. The retired `hd-lang` registry crate contains no binary.
 
 mod asked;
@@ -324,7 +324,7 @@ fn run_record_name() -> hd_base::Hash128 {
     h.finish()
 }
 
-/// The native code that the wasmtime engine compiled, in the same directory.
+/// The native code that the native engine compiled, in the same directory.
 /// The scale check runs only `check` and `build`, which go through
 /// [`disk_store`], so none of its work is counted.
 #[cfg(feature = "native")]
@@ -683,7 +683,7 @@ mod stored_artifact_tests {
                 external: features(EngineTarget::V8),
                 ..hd_driver::HostTargets::fixed(features(EngineTarget::Wasmtime))
             }),
-            ..Pipeline::of(engine::EngineKind::Wasmtime, false)
+            ..Pipeline::of(engine::EngineKind::Native, false)
         };
         take_built();
         let (diags, _, _) = built_of(&program, pipeline, None, &store);

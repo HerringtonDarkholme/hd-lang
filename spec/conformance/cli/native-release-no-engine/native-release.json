@@ -11,7 +11,7 @@
   ],
   "error_url": false,
   "error_asset": false,
-  "without_wasmtime": true,
+  "without_native": true,
   "pins": [
     false
   ]

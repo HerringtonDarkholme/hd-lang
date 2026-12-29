@@ -107,7 +107,7 @@ pub fn kept_stage(dir: &Path, name: &str, wasm: &[u8]) -> Result<PathBuf, String
     } else {
         precompile_on(&engine, wasm)?
     };
-    let image = hd_run::artifact::encode(image, wasm, key, hd_run::artifact::Maker::Hd)?;
+    let image = hd_run::artifact::encode(image, wasm, key)?;
     // Under its name only when it is whole.
     let mut new = tempfile::NamedTempFile::new_in(dir).map_err(io)?;
     std::io::Write::write_all(&mut new, &image).map_err(io)?;

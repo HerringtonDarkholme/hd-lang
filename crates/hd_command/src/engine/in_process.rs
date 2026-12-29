@@ -72,14 +72,14 @@ pub(super) fn run(
     }
 }
 
-pub(super) fn native_key(epochs: bool) -> Result<hd_base::Hash128, String> {
+pub(crate) fn native_key(epochs: bool) -> Result<hd_base::Hash128, String> {
     host::precompile_key(epochs)
 }
 
 /// A build's release image (#2826): each function that the last build of
 /// `out` compiled too takes that build's machine code from the code cache, so
 /// an edit recompiles only the functions it changed.
-pub(super) fn precompile_reusing(
+pub(crate) fn precompile_reusing(
     wasm: &[u8],
     out: &std::path::Path,
     epochs: bool,

@@ -5,7 +5,7 @@
 ## check looks at again is `early_cutoff.hd`.
 use pkg.checked.{Package, package}
 use pkg.wasm.{code, function_names}
-use pkg.{checkout, program, wasmtime}
+use pkg.{checkout, native, program}
 use std.fs.{FsRead, FsWrite, read_text}
 use std.host.Env
 use std.testing.TestRunner
@@ -175,7 +175,7 @@ it("leaves no unit of a loan that an edit changed", timeout=5minutes):
         assert(code(&new, unit) != code(&old, unit), "$reader has the code it had")
 
 it("gives a walk the code of each new fact", timeout=5minutes):
-    wasmtime()
+    native()
     given := rebuilt!([("main", "fact_probe"), ("facts", "facts")])
     text := given.at.read!("src/facts.hd")
     cases := [
@@ -192,7 +192,7 @@ it("gives a walk the code of each new fact", timeout=5minutes):
         for package in [&given, &apart]:
             facts := text.replace("@text(\"first\")", "@$fact(\"$value\")")
             package.at.write!([("src/facts.hd", facts)])
-        for engine in ["node", "wasmtime"]:
+        for engine in ["node", "native"]:
             running := ["--release", "--engine", engine]
             building := [running.clone()..., "--format", "wasm"]
             what := "$engine, $fact, $value"

@@ -1,5 +1,5 @@
 //! The launcher's trait as native bindings of the program `hd`, for
-//! Wasmtime in this process.
+//! hd's own engine in this process.
 
 use std::any::Any;
 use std::path::{Path, PathBuf};
@@ -295,7 +295,7 @@ fn encode(answered: &Answered, out: &mut Encoder<'_>) -> HostResult<()> {
 mod tests {
     use super::*;
 
-    /// The lock files that Wasmtime gives a program: what
+    /// The lock files that the engine gives a program: what
     /// `tests/command/tests/launcher.hd` has a program on Node do.
     #[test]
     fn a_program_locks_files() -> Result<(), String> {
@@ -321,7 +321,7 @@ mod tests {
             std::fs::write(path, text).expect("write");
         }
         let program = crate::disk::load_package(&dir)?;
-        let engine = crate::engine::EngineKind::Wasmtime;
+        let engine = crate::engine::EngineKind::Native;
         let release = hd_driver::BuildProfile::Release;
         let settings = (release, crate::Pipeline::of(engine, true));
         let store = crate::disk_store();

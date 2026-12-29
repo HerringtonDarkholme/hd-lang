@@ -35,11 +35,11 @@ fn package(name: &str, files: &[(&str, &str)]) -> Scratch {
 }
 
 /// The engines a test names, each with the target of its builds: Node,
-/// and wasmtime in a build with the feature.
+/// and hd's own in a build with the feature.
 fn engines() -> Vec<(EngineKind, EngineTarget)> {
     let mut engines = vec![(EngineKind::Node, EngineTarget::V8)];
     if cfg!(feature = "native") {
-        engines.push((EngineKind::Wasmtime, EngineTarget::Wasmtime));
+        engines.push((EngineKind::Native, EngineTarget::Wasmtime));
     }
     engines
 }

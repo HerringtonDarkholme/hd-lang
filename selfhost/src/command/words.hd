@@ -59,7 +59,7 @@ pub enum Flag:
     TimeLimit
     ## `--cap NAME=VALUE` (`cli.cap.flag`).
     Cap
-    ## `--profile[=FILE]`: where Wasmtime's samples of the program go.
+    ## `--profile[=FILE]`: where the samples of the program go.
     Profile
 
 ## A `--cap` flag, and as the user wrote it.
@@ -295,9 +295,9 @@ tests:
             ("--target x86", "`--target x86`: the Wasm target is wasm32 or wasm64"),
             ("--jobs=", "`--jobs `: N is a whole number of at least 1"),
             ("a --engine node", "false  0 a,Engine.Node"),
-            ("--engine=wasmtime", "false  0 Engine.Wasmtime"),
+            ("--engine=native", "false  0 Engine.Native"),
             ("--engine", "`--engine` needs NAME"),
-            ("--engine v8", "`v8` is no engine; the engines are `node`, `wasmtime` and `native`"),
+            ("--engine v8", "`v8` is no engine; the engines are `node` and `native`"),
             ("--time-limit 30s", "false  0 30000 ms"),
             ("--time-limit=2min b", "false  0 b,120000 ms"),
             ("--time-limit=5ms --time-limit 1h", "false  0 3600000 ms"),

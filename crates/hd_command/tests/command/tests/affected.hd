@@ -10,7 +10,7 @@
 ## `src/billing.hd`, of `src/invoice.hd`, which uses billing, and of
 ## `src/stock.hd`, and the integration test files `tests/bill.hd`, which uses
 ## billing, and `tests/count.hd`, which uses stock.
-use pkg.{Place, exits, manifest, place, program, set_modified, wasmtime}
+use pkg.{Place, exits, manifest, native, place, program, set_modified}
 use std.fs.{FsRead, FsWrite, list_dir, stat}
 use std.host.Env
 use std.process.Process
@@ -175,20 +175,20 @@ it("records the programs of a file"):
     )
 
 # `cli.test.fingerprint`: the engine is part of every fingerprint, and
-# `--affected` works on wasmtime as on Node.
+# `--affected` works on `native` as on Node.
 it("reruns everything on another engine"):
-    wasmtime()
+    native()
     shop := shop!()
-    assert_equal(summary!(&shop, ["--engine", "wasmtime"]), PASS)
-    assert_equal(summary!(&shop, ["--engine", "wasmtime", "--affected"]), SKIPPED)
+    assert_equal(summary!(&shop, ["--engine", "native"]), PASS)
+    assert_equal(summary!(&shop, ["--engine", "native", "--affected"]), SKIPPED)
     edit_billing!(&shop)
     assert_equal(
-        cases!(&shop, ["--engine", "wasmtime", "--affected"]),
+        cases!(&shop, ["--engine", "native", "--affected"]),
         ["bills", "invoices", "prices"],
     )
     assert_equal(summary!(&shop, ["--engine", "node", "--affected"]), PASS)
     assert_equal(summary!(&shop, ["--engine", "node", "--affected"]), SKIPPED)
-    assert_equal(summary!(&shop, ["--engine", "wasmtime", "--affected"]), PASS)
+    assert_equal(summary!(&shop, ["--engine", "native", "--affected"]), PASS)
 
 # `cli.test.fingerprint` for uses only test code makes (#238): a `tests:`
 # block, a test module, an integration test file and a doc test use

@@ -673,7 +673,7 @@ mod tests {
     use hd_base::SliceSort as _;
 
     /// The program `hd` finds each method of its host trait in the launcher of
-    /// a build without Wasmtime, and the launcher has no others.
+    /// a build without the native engine, and the launcher has no others.
     #[test]
     fn the_launcher_has_the_methods_of_its_trait() -> Result<(), String> {
         let wasm = crate::selfhost::stages()?.read(hd_stages::Program::Hd)?;

@@ -1,16 +1,16 @@
 //! Runs the program `hd` (`selfhost/src/bin/hd.hd`), which has the commands
-//! that are written in hd (#3384), as `hd run` runs a program: on Wasmtime in
-//! this process, or on Node where this build has no Wasmtime. It answers the
+//! that are written in hd (#3384), as `hd run` runs a program: on hd's own engine in
+//! this process, or on Node where this build has no such engine. It answers the
 //! program's one host trait, `host.Launcher`, and decides nothing else.
 //!
 //! The trait is this toolchain's version and thread count, the compiler
 //! (`crate::asked`), lock files, and workers, more instances of the program,
 //! which std has one of.
-//! Both engines ask [`Asked`]: Wasmtime through native bindings
+//! Both engines ask [`Asked`]: hd's own through native bindings
 //! (`native.rs`), Node through `hd --launcher`, a process that answers JSON
 //! lines ([`serve`]) and holds the program's locks.
 //!
-//! cost: a command, the start of the program: on Wasmtime one mapped image,
+//! cost: a command, the start of the program: on hd's own engine one mapped image,
 //! made once per `hd` and cache; on Node one process, and one more for a
 //! command that locks a file; for each worker that a command asks for, one
 //! thread and one instance.
