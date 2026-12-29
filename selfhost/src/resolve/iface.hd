@@ -312,7 +312,7 @@ fn visible_hash(
     uses: &List[u8],
 ) -> Hash128:
     let mut w = tagged("iface-transitive")
-    w.append(encode_items(names, reached, outside, &[]))
+    w.append(encode_items(names, reached, outside, &[], indexed=false))
     w.raw(uses)
     finish(&w)
 
@@ -362,6 +362,7 @@ pub fn write_iface(
     let heads = xxh3_128(&blob)
     let api = heads
     if !hidden.is_empty():
+        # As the blob is, so that a first private implementation changes nothing.
         api = xxh3_128(&encode_items(names, &api_items, exports, &built.unit.module_marks))
     module_uses := encode_module_uses(&built.names.module_uses)
     if !built.names.module_uses.is_empty():
@@ -406,7 +407,7 @@ pub fn write_iface(
         api,
         heads,
         visible,
-        rest: xxh3_128(&encode_items(names, &[], &[], &built.unit.module_marks)),
+        rest: xxh3_128(&encode_items(names, &[], &[], &built.unit.module_marks, indexed=false)),
         parts,
         renamed: renamed_of(store, world, unit.path, exports),
         names: finish(&both),
@@ -516,7 +517,7 @@ pub fn unit_iface(unit: &UnitIn, built: &UnitOut, out: &IfaceOut) -> Iface:
     i
 
 tests:
-    use pkg.resolve.item.{Field, TypeAttrs}
+    use pkg.resolve.item.{Field, ImplData, TEMPLATE, TypeAttrs}
     use pkg.resolve.names.new_names
     use pkg.resolve.world.decode_iface
     use pkg.types.pool.EMPTY_LIST
@@ -571,6 +572,92 @@ tests:
             assert_equal(other.text(found.name), "T7")
         assert(i.item(other.item("app", "None")).is_none())
         assert_equal(i.items.len(), 1)
+        assert_equal(i.miss_reason("app", "hidden"), "private-import")
         assert(i.broken.contains_key(&("app", "hidden")))
         assert_equal(&i.module_uses, &[("app", "local", "std.text")])
         assert_equal(i.deep.hex(), Hash128 { lo: 1, hi: 2 }.hex())
+
+    it(
+        "decode_iface stays O(1) in unit size for open, export, item, implementers, inherent, template",
+    ):
+        let mut work: List[List[usize]] = []
+        for n in [5usize, 200]:
+            names := new_names()
+            let mut all: List[*Item] = []
+            let mut exports: List[Export] = []
+            let mut privs: List[(string, string)] = []
+            for k in 0..n:
+                def := names.item("app.m$k", "T$k")
+                name := names.sym("T$k")
+                all.push(box(Item { def, name, public: true, data: .Struct([], TypeAttrs {}) }))
+                exports.push(Export { module: "app.m$k", name: "T$k", def, kind: 1 })
+                privs.push(("app.m$k", "priv$k"))
+                ty := names.pool.intern_ty(&.Adt(.Declared(def), EMPTY_LIST))
+                tr := names.item("app.m$k", "Tr$k")
+                all.push(
+                    box(
+                        Item {
+                            def: names.item("app.m$k", "impl_tr$k"),
+                            name,
+                            public: true,
+                            data: .Impl(
+                                ImplData { trait_def: tr, trait_args: EMPTY_LIST, self_ty: ty },
+                            ),
+                        },
+                    ),
+                )
+                all.push(
+                    box(
+                        Item {
+                            def: names.item("app.m$k", "impl_inh$k"),
+                            name,
+                            public: true,
+                            data: .Impl(
+                                ImplData { trait_def: NONE, trait_args: EMPTY_LIST, self_ty: ty },
+                            ),
+                        },
+                    ),
+                )
+                all.push(
+                    box(
+                        Item {
+                            def: names.item("app.m$k", "tmpl$k"),
+                            name,
+                            public: true,
+                            data: .Impl(
+                                ImplData {
+                                    trait_def: tr,
+                                    trait_args: EMPTY_LIST,
+                                    self_ty: ty,
+                                    kind: TEMPLATE,
+                                },
+                            ),
+                        },
+                    ),
+                )
+            let mut w = writer()
+            w.blob(&encode_items(names, &all, &exports, &[]))
+            w.append(encode_names(&privs))
+            w.append(encode_names(&[]))
+            w.append(encode_names(&[]))
+            w.append(encode_module_uses(&[]))
+            encode_paths(&mut w, &[for k in 0..n => "app.m$k"])
+            w.hash(Hash128 { lo: 3, hi: 4 })
+            other := new_names()
+            let mut i = decode_iface(other, w.bytes).unwrap()
+            let mut steps: List[usize] = [i.work()]
+            assert_equal(i.work(), 0)
+            exp := i.export("app.m2", "T2").unwrap()
+            assert_equal(exp._0, other.item("app.m2", "T2"))
+            steps.push(i.work())
+            assert_equal(i.exports_of("app.m2").len(), 1)
+            assert(i.item(other.item("app.m2", "T2")).is_some())
+            steps.push(i.work())
+            assert_equal(i.implementers(other.item("app.m3", "Tr3"), other).len(), 1)
+            steps.push(i.work())
+            assert_equal(i.inherent_of(.Ctor(other.item("app.m4", "T4")), other).len(), 1)
+            steps.push(i.work())
+            assert(i.template_of(other.item("app.m1", "Tr1")).is_some())
+            steps.push(i.work())
+            work.push(steps)
+        assert_equal(&work[0], &work[1])

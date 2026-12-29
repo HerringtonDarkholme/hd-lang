@@ -23,7 +23,8 @@ pub fn float_note(names: &Names, t: u32, bound: u32) -> string:
 ## where the thread marker `bound` is what it lacks: the first that lacks it
 ## is why (`module.marker.unsatisfied.part`). None for another trait, nor for
 ## a std type, whose fields are private and whose own rule names the marker.
-pub fn marked_fields(u: &mut Unit, names: &mut Names, t: u32, bound: u32) -> List[(string, u32)]:
+pub fn marked_fields(u: &mut Unit, t: u32, bound: u32) -> List[(string, u32)]:
+    names := u.names
     marker := names.pool.trait_value(bound).map(fn(b): b._0).unwrap_or(NONE)
     if marker == NONE || (marker != names.known.send && marker != names.known.sync):
         return []

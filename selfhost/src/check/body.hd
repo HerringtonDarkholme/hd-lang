@@ -2892,18 +2892,20 @@ impl Ck:
             _ => false
         # A literal goes into an optional by a conversion, as its default
         # type does.
-        pool := &mut self.names.pool
-        match (pool.get(g), pool.get(w)):
+        match (self.names.pool.get(g), self.names.pool.get(w)):
             (.Ref(from, from_mut, counted), .Ref(to, to_mut, other)) =>
                 if other && !counted:
                     counted_escape(self, n)
                     return .Ok(v)
-                same := self.infer.resolve(pool, from) == self.infer.resolve(pool, to)
+                same := (
+                    self.infer.resolve(&mut self.names.pool, from)
+                    == self.infer.resolve(&mut self.names.pool, to)
+                )
                 if to_mut && !from_mut:
                     read_only_upgrade(self, g, w, n)
                     return .Ok(error_value(self, n)._0)
-                tv := self.infer.resolve(pool, to)
-                if !same && !one_trait && pool.trait_value(tv).is_some():
+                tv := self.infer.resolve(&mut self.names.pool, to)
+                if !same && !one_trait && self.names.pool.trait_value(tv).is_some():
                     return as_dyn(self, (v, g), tv, w, .Dyn, n)
                 if !converts(self, g, w, n)?:
                     mismatch(self, g, whole, n)?
@@ -2926,7 +2928,7 @@ impl Ck:
                     return .Ok(self.b.coerce(C_WEAKEN, NONE, r, w, self.syn(n)))
                 return .Ok(r)
             _ => pass
-        open := pool.has_infer(g) && self.class(g) == GENERAL && self.is_open(g)
+        open := self.names.pool.has_infer(g) && self.class(g) == GENERAL && self.is_open(g)
         if !open && self.option_layers(g) + 1 == self.option_layers(w):
             inner := self.option_arg(w).unwrap_or(w)
             told := self.m.reports.rows.len()
@@ -3002,9 +3004,9 @@ impl Ck:
         let .Param(_, _) = self.names.pool.get(t) else:
             return false
         self.assume()
-        known := &self.names.known
+        families := [self.names.known.num, self.names.known.integer, self.names.known.float]
         let mut found = false
-        for family in [known.num, known.integer, known.float]:
+        for family in families:
             found = found || self.m.bounds.bounded(t, family)
         found
 

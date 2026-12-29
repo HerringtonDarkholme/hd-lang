@@ -365,20 +365,11 @@ impl Resolver:
 
 # A frozen interface's answer for (`module`, `name`).
 fn frozen(store: *mut Store, unit: string, module: string, name: string) -> Res:
-    let .Some(i) = store.units.get(&unit) else:
+    let .Some(i) = store.units.get_mut(&unit) else:
         return .Failed("unknown-import")
-    key := (module, name)
-    match i.exports.get(&key).copied():
+    match i.export(module, name):
         .Some((def, kind)) => .Found(def, kind)
-        .None =>
-            if i.private.contains_key(&key):
-                .Failed("private-import")
-            else if i.loops.contains_key(&key):
-                .Failed("re-export-loop")
-            else if i.broken.contains_key(&key):
-                .Failed("syntax-error")
-            else:
-                .Failed("unknown-import")
+        .None => .Failed(i.miss_reason(module, name))
 
 ## The message and code of a use-root failure.
 pub fn use_root_diagnostic(error: u8, path: &List[string]) -> (string, string):
@@ -1162,13 +1153,12 @@ fn nest_session(world: &mut Answers, store: *mut Store, s: *mut Session) -> void
             continue
         if !store.open(world, holder):
             continue
-        let .Some(i) = store.units.get(&holder) else:
+        let .Some(i) = store.units.get_mut(&holder) else:
             continue
-        for ((home, name), (def, kind)) in &i.exports:
-            if home == module:
-                bind_item(&mut inner, name, def, USE, NO_ROW)
-                s.kinds[def] = kind
-                s.declared_by[name] = by
+        for (name, def, kind) in i.exports_of(module):
+            bind_item(&mut inner, name, def, USE, NO_ROW)
+            s.kinds[def] = kind
+            s.declared_by[name] = by
         for (_, local, target) in &i.module_uses:
             inner.modules.push(target)
             at := Binding { kind: MODULE, value: u32(inner.modules.len() - 1) }
@@ -1311,7 +1301,7 @@ pub fn module_uses(unit: &UnitIn, scopes: &List[ModScopes]) -> List[(string, str
 impl Exports:
     ## The names of the frozen interface a dependent unit reads.
     pub fn iface(&self) -> Iface:
-        let mut i = Iface {}
+        let mut i = Iface::new()
         for e in &self.exports:
             i.exports[(e.module, e.name)] = (e.def, e.kind)
         for key in &self.private_names:

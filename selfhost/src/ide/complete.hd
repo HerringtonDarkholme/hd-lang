@@ -85,10 +85,9 @@ impl['a] Completion['a]:
             return []
         let mut found: List[(string, u32)] = []
         if u.store.open(&mut u.r.world, unit):
-            for i in u.store.units.get(&unit):
-                for ((module, name), (def, _)) in &i.exports:
-                    if module == path:
-                        found.push((name, def))
+            for i in u.store.units.get_mut(&unit):
+                for (name, def, _) in i.exports_of(path):
+                    found.push((name, def))
         let mut out: List[Candidate] = []
         for (name, def) in found:
             out.push(self.item(name, ITEM, def))
@@ -112,7 +111,7 @@ impl['a] Completion['a]:
             return retired(&u.module_marks, def)
         (
             u.store.open(&mut u.r.world, unit)
-            && u.store.units.get(&unit).is_some_and(fn(i): retired(&i.module_marks, def))
+            && u.store.units.get_mut(&unit).is_some_and(fn(i): retired(&i.get_module_marks(), def))
         )
 
     # What the scope and the blocks around `offset` bind, and a session's names.
@@ -195,7 +194,7 @@ impl['a] Completion['a]:
                 return false
             for iface in decode_iface(u.names, bytes):
                 u.store.add(unit, iface)
-        u.store.units.get(&unit).is_some_and(fn(i): retired(&i.module_marks, def))
+        u.store.units.get_mut(&unit).is_some_and(fn(i): retired(&i.get_module_marks(), def))
 
 # Whether a `@deprecated` line of `marks` is the module `def`'s.
 fn retired(marks: &List[ModuleMark], def: u32) -> bool:
