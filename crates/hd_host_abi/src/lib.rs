@@ -1,17 +1,14 @@
 #![forbid(unsafe_code)]
-//! `hd_host_abi`: the one host ABI description (`crates/hd_run_wasmtime/DESIGN.md` §16.4,
-//! §17.1, §17.2): capability traits, methods, codecs and wait flags; the
-//! import names they produce; and operation handles.
+//! `hd_host_abi`: the host ABI's wire codecs, package host contract schema,
+//! C provider tables, shared host messages, and operation handles
+//! (`crates/hd_run_wasmtime/DESIGN.md` §16.4, §17.1, §17.2).
 //!
-//! The table is `selfhost/src/host_abi/table.hd`, and mirrors std's
-//! capability traits in `lib/std`; [`table`] is the copy the Rust crates
-//! read. `hd_driver::wasm` generates the hd-side provider stubs of the default
-//! profile from it. `tests/abi_model.rs` runs the hd program that writes
-//! every file of the ABI model: every method with the std types it crosses
-//! and the std declarations they reach, checked in as `host/gen/abi.json`,
-//! and from the model both hosts' codecs and method descriptors: the JS
-//! host's `host/gen/abi.ts`, the Rust codecs' `src/wire/types.rs` (feature
-//! `wire`) and the wasmtime host's `hd_run_wasmtime/src/abi.rs`.
+//! The host call table is `selfhost/src/host_abi/table.hd`, and mirrors std's
+//! capability traits in `lib/std`. `tests/abi_model.rs` runs the hd program
+//! that writes every file of the ABI model: `host/gen/abi.json`, the JS
+//! host's `host/gen/abi.ts` and `host/gen/messages.ts`, the shared Rust
+//! texts `src/messages.rs`, the Rust wire types `src/wire/types.rs` (feature
+//! `wire`), and the wasmtime host's `hd_run_wasmtime/src/abi.rs`.
 //!
 //! The generators of a package's JavaScript glue, Rust companion and C
 //! header are hd too (`selfhost/src/host_abi`), and `hd_stages::host_abi`
@@ -20,93 +17,8 @@
 pub mod c;
 pub mod messages;
 pub mod schema;
-#[rustfmt::skip]
-mod table;
 #[cfg(feature = "wire")]
 pub mod wire;
-
-pub use table::{HANDLES, RUNNERS, RUNTIME_ABI_REVISION, TABLE};
-
-/// Scalar Wasm types at the boundary.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Scalar {
-    I32,
-    I64,
-    F64,
-}
-
-/// How a value crosses the boundary (§17.2, §17.4).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Codec {
-    Void,
-    Scalar(Scalar),
-    /// A structured value in the exchange buffer, named by its std type.
-    Buffer(&'static str),
-}
-
-/// Whether a method may wait: start-and-poll, or one call.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Wait {
-    Never,
-    May,
-}
-
-/// Which argument a grant checks (§17.7).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ResourceArg {
-    Path,
-    Host,
-    Addr,
-    EnvName,
-    Program,
-    SysName,
-}
-
-#[derive(Debug)]
-pub struct HostMethod {
-    pub name: &'static str,
-    pub params: &'static [Codec],
-    pub result: Codec,
-    pub wait: Wait,
-    pub resource: Option<ResourceArg>,
-}
-
-#[derive(Debug)]
-pub struct HostTrait {
-    pub key: &'static str,
-    pub std_path: &'static str,
-    pub methods: &'static [HostMethod],
-}
-
-/// A Wasm import: module and name fields.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Import {
-    pub module: String,
-    pub name: String,
-}
-
-/// The imports one method produces (§17.2): one function, or a
-/// `.start`/`.finish` pair when it may wait.
-#[must_use]
-pub fn imports_of(t: &HostTrait, method: &HostMethod) -> Vec<Import> {
-    let module = format!("hd:{}", t.key);
-    match method.wait {
-        Wait::Never => vec![Import {
-            module,
-            name: method.name.to_owned(),
-        }],
-        Wait::May => vec![
-            Import {
-                module: module.clone(),
-                name: format!("{}.start", method.name),
-            },
-            Import {
-                module,
-                name: format!("{}.finish", method.name),
-            },
-        ],
-    }
-}
 
 /// An operation handle (§17.2): 20 bits of slot, 11 of generation; never negative.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -132,62 +44,7 @@ impl Handle {
 
 #[cfg(test)]
 mod tests {
-    use super::{Codec, Handle, Scalar, TABLE, imports_of};
-
-    #[test]
-    fn waiting_methods_import_a_start_finish_pair() {
-        let fs = TABLE.iter().find(|t| t.key == "FsRead").expect("FsRead");
-        let i = imports_of(fs, &fs.methods[1]);
-        assert_eq!(i.len(), 2);
-        assert_eq!(
-            (i[0].module.as_str(), i[0].name.as_str()),
-            ("hd:FsRead", "read_text.start")
-        );
-    }
-
-    #[test]
-    fn a_server_returns_providers_with_their_root_wire_shapes() -> Result<(), String> {
-        let server = TABLE
-            .iter()
-            .find(|t| t.key == "HttpServer")
-            .ok_or("server root is registered")?;
-        assert_eq!(server.methods.len(), 10);
-        for (name, public, root) in [
-            ("client", "std.http.Http", "Http"),
-            ("clock", "std.time.Clock", "Clock"),
-            ("console", "std.console.Console", "Console"),
-        ] {
-            assert!(
-                server
-                    .methods
-                    .iter()
-                    .any(|m| m.name == name && m.result == Codec::Buffer(root))
-            );
-            let handle = (super::HANDLES.iter())
-                .find(|t| t.std_path == public)
-                .ok_or_else(|| format!("returned {public} has a handle ABI"))?;
-            assert_eq!(handle.key, "HttpServer");
-            let provider = TABLE
-                .iter()
-                .find(|t| t.key == root)
-                .ok_or_else(|| format!("root {root} is registered"))?;
-            assert_eq!(handle.methods.len(), provider.methods.len());
-            for (returned, ordinary) in handle.methods.iter().zip(provider.methods) {
-                assert_eq!(returned.name, format!("{root}.{}", ordinary.name));
-                assert_eq!(returned.params.first(), Some(&Codec::Scalar(Scalar::I32)));
-                assert_eq!(&returned.params[1..], ordinary.params);
-                assert_eq!(returned.result, ordinary.result);
-                assert_eq!(returned.wait, ordinary.wait);
-                assert_eq!(returned.resource, ordinary.resource);
-                assert!(
-                    imports_of(handle, returned)
-                        .iter()
-                        .all(|i| i.module == "hd:HttpServer")
-                );
-            }
-        }
-        Ok(())
-    }
+    use super::Handle;
 
     #[test]
     fn handles_pack_slot_and_generation() {
