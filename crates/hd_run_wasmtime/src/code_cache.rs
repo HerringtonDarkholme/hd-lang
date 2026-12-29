@@ -60,7 +60,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use hd_base::{Hash128, HashMap, StableHasher};
-use hd_cache::{EntryKind, decode_entry, encode_entry};
+use hd_cache::{EntryKind, decode_entry, encode_entry, is_whole};
 
 #[cfg(any(windows, feature = "testing"))]
 pub mod acl;
@@ -418,7 +418,8 @@ pub fn compile_image_with(
     };
     let key = pack_key("image", salt, wasm);
     let loaded = packs.read(&key).and_then(|bytes| {
-        let (header, sections) = decode_entry(&bytes).ok()?;
+        let entry = is_whole(&bytes).then_some(&bytes)?;
+        let (header, sections) = decode_entry(entry).ok()?;
         let [(section, image)] = sections[..] else {
             return None;
         };
@@ -604,7 +605,8 @@ pub fn encode(key: Hash128, salt: Hash128, functions: &HashMap<Box<[u8]>, Functi
 /// which is a miss.
 #[must_use]
 pub fn decode(bytes: &[u8], key: Hash128) -> Option<HashMap<Box<[u8]>, Function>> {
-    let (header, sections) = decode_entry(bytes).ok()?;
+    let entry = is_whole(bytes).then_some(bytes)?;
+    let (header, sections) = decode_entry(entry).ok()?;
     if header.kind != EntryKind::Clpack || header.layout != LAYOUT || header.key != key {
         return None;
     }

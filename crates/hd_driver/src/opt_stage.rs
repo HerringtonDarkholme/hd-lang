@@ -104,6 +104,14 @@ impl<'t> Message<'t> {
         }
     }
 
+    /// One for an answer ([`Self::stated`]), which starts with room for the
+    /// length of what it read.
+    pub(super) fn answer(told: &'t mut Told) -> Self {
+        let mut message = Message::new(told);
+        message.words.u32(0);
+        message
+    }
+
     /// Writes `body`, after the rows of its deep types that the instance lacks.
     pub(super) fn body(&mut self, run: &super::Run<'_>, body: &Body) {
         run.tell_deep(
@@ -134,12 +142,18 @@ impl<'t> Message<'t> {
         self.words.bytes
     }
 
-    /// Its bytes, for an answer: what it read, then its words
-    /// (`pkg.program.reads`).
+    /// The bytes of an [`Self::answer`]: what it read, then its words
+    /// (`pkg.program.reads`). cost: a copy of the words only if it read
+    /// something; the large ones, sections of declarations, read nothing.
     pub(super) fn stated(self) -> Vec<u8> {
+        let (reads, words) = (self.reads.rows(), self.words.bytes);
+        if reads.is_empty() {
+            return words;
+        }
         let mut w = Writer::default();
-        w.blob(self.reads.rows());
-        w.bytes.extend(self.words.bytes);
+        w.bytes.reserve_exact(reads.len() + words.len());
+        w.blob(reads);
+        w.bytes.extend_from_slice(&words[size_of::<u32>()..]);
         w.bytes
     }
 }
@@ -488,6 +502,6 @@ impl Env<'_> {
             _ => self.opt_answer(asked, told),
         };
         // One with no words does not read, which the stage says.
-        made.unwrap_or_else(|| Message::new(told).stated())
+        made.unwrap_or_else(|| Message::answer(told).stated())
     }
 }

@@ -371,7 +371,8 @@ five days goes when a command makes one (`crates/hd_command/DESIGN.md` §7.6).
 
 - **Logical framing is unchanged.** Each range in a data pack is one complete
   HDCE frame: the same 64-byte header, 16-byte section rows, length-prefixed
-  payloads and checksum as before. The driver still checks kind, key,
+  payloads and checksum as before. The disk store checks the checksum once, as it
+  reads a frame (`is_whole`), and the driver still checks kind, key,
   toolchain and layout; packs did not change `LAYOUT_VERSION`. Pack IDs and offsets are
   storage addresses, never semantic cache keys. The storage namespace
   (`pack-v3`) versions the container independently.

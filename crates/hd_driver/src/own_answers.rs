@@ -170,7 +170,7 @@ impl Env<'_> {
         self.run.tables(r)?;
         let nodes = self.run.learn_nodes(r, told)?;
         let waits: Vec<bool> = nodes.iter().map(|_| r.u32() != 0).collect();
-        let mut w = Message::new(told);
+        let mut w = Message::answer(told);
         for node in nodes.into_iter().zip(waits) {
             let (mut words, mut reads) = (Writer::default(), Reads::default());
             self.summary_words(node, &mut words, &mut reads);

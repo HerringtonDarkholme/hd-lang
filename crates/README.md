@@ -433,7 +433,9 @@ the scale check and the tests of `HD_WORK`, and by the Windows and macOS jobs.
 - **An instance** waits on a stack of its own (`src/instance.rs`), the same
   fiber as Wasmtime's. Its memory comes from the system in steps of 2 MB, where
   Wasmtime's comes 64 KB at a time, and Linux backs each step that the heap
-  grows by with a huge page. An access outside those steps, or a full stack,
+  grows by with a huge page. An instance that ends leaves its memory and stack
+  to the next one, up to a cap, and that one clears only what it must find
+  empty (`Kept`). An access outside those steps, or a full stack,
   ends `hd` with an internal error that names the stage (`src/fault.rs`).
 - **A release has a profile** (`scripts/hd-profile.sh`): `rustc` lays `hd` out
   by how often each branch ran while it checked and built `selfhost`. The cost
