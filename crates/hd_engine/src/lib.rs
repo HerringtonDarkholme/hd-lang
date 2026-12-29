@@ -9,16 +9,17 @@
 //! - `code.rs` is a compiled module and its image on disk, `memory.rs` a
 //!   memory, `store.rs`, `instance.rs` and `linker.rs` what runs.
 
-#![cfg(all(target_arch = "x86_64", target_os = "linux"))]
+#![cfg(engine_supported)]
 #![allow(
     clippy::cast_possible_truncation,
     reason = "an address has 64 bits here, and a value's type is its low bits"
 )]
 #![allow(
     clippy::cast_ptr_alignment,
-    reason = "x86-64 reads an unaligned number; `signal.rs` has what must be aligned"
+    reason = "guest memory accesses may be unaligned; alignment traps are checked explicitly"
 )]
 
+mod arch;
 mod call;
 mod code;
 mod compile;
@@ -27,10 +28,9 @@ mod error;
 mod instance;
 mod layout;
 mod linker;
-mod map;
 mod memory;
+mod os;
 mod profile;
-mod signal;
 mod store;
 mod switch;
 mod trace;
