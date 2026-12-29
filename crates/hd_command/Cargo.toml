@@ -51,7 +51,6 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # `HD_WAT`: the built module's text beside it, for `scripts/ir-audit.py`.
 wasmprinter = { version = "0.261.0", default-features = false }
-sha2 = { version = "0.10", default-features = false }
 # The REPL prompt uses the shared process signal broker.
 rustyline = { version = "=18.0.1", default-features = false, optional = true }
 
@@ -80,4 +79,6 @@ hd_command = { path = ".", features = ["testing"] }
 hd_testkit = { path = "../hd_testkit" }
 
 [target.'cfg(windows)'.dependencies]
+# The one pipe of a test's output (`process_job.rs`).
+tokio = { version = "=1.53.2", default-features = false, features = ["fs"] }
 windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }

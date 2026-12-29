@@ -15,13 +15,9 @@ pub mod std_bundle;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use hd_base::diag::Code;
 use hd_base::{FileId, Hash128, HashMap, ModuleId, UnitId};
 
-pub use manifest::{
-    CAPABILITY_KEYS, DocLink, Executable, Grant, GrantEntry, HostDeclarations, HostPath,
-    HostProvider, LintNames, LintTable, Located, Manifest, Requirement, Unknown, Workspace,
-};
+pub use manifest::{Grant, HostDeclarations, HostProvider};
 pub use overlay::Overlay;
 
 /// One file of a source set: its package-relative path with `/`.
@@ -50,7 +46,7 @@ pub trait SourceSet: Sync {
     fn list(&self) -> Vec<SourceEntry>;
     fn read(&self, path: &str) -> Option<Arc<[u8]>>;
     /// Build-generated file facts for immutable source distributions.
-    fn precomputed_skim(&self, _path: &str) -> Option<Arc<hd_base::syntax::FileSkim>> {
+    fn precomputed_skim(&self, _path: &str) -> Option<&[u8]> {
         None
     }
     /// UTF-8 text, cached by source providers that already own decoded text.
@@ -382,22 +378,14 @@ pub struct ModuleTable {
     pub modules: Vec<Module>,
     /// The units, once the module graph is made.
     pub units: Vec<Unit>,
-    /// Identity errors of discovery (§4.7 step 3): each module's file, the
-    /// code and the message, in path order.
-    pub problems: Vec<(FileId, Code, String)>,
-    /// Files listed outside a package's roots that no module under its
-    /// source root reads where it is: a library-scope package's flat
-    /// files, which discovery drops, and a flat `lib.hd`, which is module
-    /// `ROOT.lib`, not the package root module. By package index and
-    /// relative path, sorted, for [`Self::outside_source`].
-    pub outside: Vec<(u16, String)>,
+    /// The file listed outside its package's roots for the module that it
+    /// would be under the source root (`Table.outside` of
+    /// `selfhost/src/modules/table.hd`), for `unknown-module`'s layout hint.
+    pub outside: HashMap<String, String>,
     /// How user text shows each module root that differs from its package's
     /// identifier, or whose package shares its name with another, sorted by
     /// root.
     pub shown_roots: Vec<ShownRoot>,
-    /// The message of each cycle of the package graph
-    /// (`module.cycle.package`).
-    pub package_cycles: Vec<String>,
     /// The module at each path: the first, when two files name one.
     pub by_path: HashMap<String, ModuleId>,
 }
@@ -421,30 +409,6 @@ impl ModuleTable {
         self.by_path.get(path).copied()
     }
 
-    /// The file outside its package's source root that would be the
-    /// module at `path` under it, as its package lists it: `lib.hd` for
-    /// a package root module, `a/b.hd` or `a/b/mod.hd` for `ROOT.a.b`
-    /// (`unknown-module`'s layout hint). `None` when there is none.
-    /// Cost: O(log n) in the listed outside files.
-    #[must_use]
-    pub fn outside_source(&self, path: &str) -> Option<&str> {
-        let (root, below) = path.split_once('.').unwrap_or((path, ""));
-        let pi = u16::try_from(self.roots.iter().position(|r| r == root)?).ok()?;
-        let stem = below.replace('.', "/");
-        let candidates = if below.is_empty() {
-            ["lib.hd".to_owned(), String::new()]
-        } else {
-            [format!("{stem}.hd"), format!("{stem}/mod.hd")]
-        };
-        candidates.iter().find_map(|file| {
-            let at = self
-                .outside
-                .binary_search_by(|(p, f)| (*p, f.as_str()).cmp(&(pi, file.as_str())))
-                .ok()?;
-            Some(self.outside[at].1.as_str())
-        })
-    }
-
     /// The unit whose path is `path`. Units are in path order, so this is
     /// a binary search.
     #[must_use]
@@ -453,12 +417,6 @@ impl ModuleTable {
             .binary_search_by(|f| f.path.as_str().cmp(path))
             .ok()
             .map(|i| self.units[i].id)
-    }
-
-    /// The unit of a module path, if the module exists.
-    #[must_use]
-    pub fn unit_of_module(&self, path: &str) -> Option<UnitId> {
-        self.module(path).map(|m| self.modules[m.idx()].unit)
     }
 }
 
@@ -474,33 +432,5 @@ mod tests {
             content_stamp(b"contents"),
             Hash128(0x7871_e9eb_9c8a_0df7_24a3_4f6b_82b4_fa53)
         );
-    }
-
-    /// A flat file is found as the module it would be under the source
-    /// root of its own package.
-    #[test]
-    fn a_file_outside_the_source_root_is_found_by_module_path() {
-        let outside = [
-            (0, "lib.hd"),
-            (1, "lib.hd"),
-            (1, "marks.hd"),
-            (1, "shapes/mod.hd"),
-        ];
-        let table = ModuleTable {
-            roots: vec!["app".to_owned(), "dep".to_owned()],
-            outside: outside.map(|(p, f)| (p, f.to_owned())).to_vec(),
-            ..ModuleTable::default()
-        };
-        for (path, file) in [
-            ("app", Some("lib.hd")),
-            ("app.missing", None),
-            ("dep", Some("lib.hd")),
-            ("dep.marks", Some("marks.hd")),
-            ("dep.shapes", Some("shapes/mod.hd")),
-            ("dep.kept", None),
-            ("nowhere", None),
-        ] {
-            assert_eq!(table.outside_source(path), file, "{path}");
-        }
     }
 }

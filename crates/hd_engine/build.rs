@@ -34,11 +34,16 @@ fn main() {
     }
     build.compile("qbe");
     // The stage that makes QBE's input, with that of itself.
-    let files = std::env::var("DEP_HD_STAGES_QBE_FILES").expect("hd_stages names its files");
-    println!("cargo::rerun-if-changed={files}\ncargo::rustc-env=HD_QBE_FILES={files}");
+    let files = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/stages/qbe.files");
+    let name = files.display();
+    assert!(
+        files.is_file(),
+        "{name} is missing; run: bash scripts/build-stages.sh --hd"
+    );
+    println!("cargo::rerun-if-changed={name}\ncargo::rustc-env=HD_QBE_FILES={name}");
     println!(
         "cargo::rustc-env=HD_ENGINE_SOURCES={:016x}",
-        sources(&qbe, Path::new(&files))
+        sources(&qbe, &files)
     );
 }
 

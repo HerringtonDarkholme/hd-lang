@@ -25,21 +25,21 @@ impl Run<'_> {
         if bodies.is_empty() {
             return;
         }
-        let names = self.names();
+        let names = &self.paths;
         let own = sections.get(2).copied().unwrap_or_default();
-        let index = Items::read(&names, Arc::from(own), 0..own.len()).unwrap_or_default();
+        let index = Items::read(names, Arc::from(own), 0..own.len()).unwrap_or_default();
         let section = |def: DefId| {
             if index.rows().iter().any(|row| row.def == def) {
                 return Some(own);
             }
             let module = self.item_module(def)?;
             let unit = self.table.modules[module.idx()].unit;
-            Some(self.iface_of(unit)?.stored())
+            Some(&*self.held(unit)?.sections[0])
         };
         for (path, bytes) in bodies {
             // A checked body names no deep type by hash, so no rows come first.
             let bytes = [&[0; 4][..], bytes].concat();
-            let text = tir_view::text(&names, &bytes, &[], &section);
+            let text = tir_view::text(names, &bytes, &[], &section);
             lock(&self.tir_text).insert(path, text);
         }
     }

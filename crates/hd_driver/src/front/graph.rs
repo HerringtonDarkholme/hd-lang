@@ -5,15 +5,14 @@
 //! rows still hold.
 
 use super::{
-    Arc, CacheSection, EntryKind, Found, Hash128, Items, Mutex, OnceLock, Reader, ReusedIface, Run,
-    Stage, decode_runs, lock, rows, selfhost, u32_of,
+    CacheSection, EntryKind, Found, Hash128, Mutex, OnceLock, Reader, Run, Stage, decode_runs,
+    lock, rows, selfhost, u32_of,
 };
 
 /// Where a row that the run takes is (`From` of `selfhost/src/graph/run.hd`).
 enum From {
     Stored(std::ops::Range<usize>),
     Built,
-    Kept(usize),
 }
 
 /// What the loop said of the run so far.
@@ -21,6 +20,8 @@ enum From {
 pub(crate) struct Loop {
     /// Per module, whether the run builds it.
     pub(crate) modules: OnceLock<Vec<bool>>,
+    /// What the linked program is known by, when there is one to link.
+    pub(crate) program: OnceLock<Hash128>,
     /// The units that no job is left of, in the order that the loop said so.
     pub(crate) settled: Mutex<Vec<u32>>,
     /// Whether the run reads the builds of its units after the loop
@@ -64,15 +65,18 @@ impl Run<'_> {
                 self.put(EntryKind::Graph, key, &[]);
                 continue;
             }
+            if what == 17 {
+                let _ = self.looping.program.set(r.hash());
+                continue;
+            }
             let at = r.u32() as usize;
             match what {
                 3 => {
                     let from = from(&mut r);
-                    let (own, read, deep) = (r.hash(), r.hash(), r.hash());
+                    let deep = r.hash();
                     let loose = r.u8() != 0;
-                    let note = r.blob();
                     r.ok().then_some(())?;
-                    self.take_iface(at, &from, (own, read), (deep, loose), note);
+                    self.take_iface(at, &from, deep, loose);
                 }
                 4 => {
                     let named = r.str();
@@ -90,9 +94,8 @@ impl Run<'_> {
                 }
                 6 => {
                     let from = from(&mut r);
-                    let keys = (r.hash(), r.hash());
                     r.ok().then_some(())?;
-                    self.take_header(at, &from, keys);
+                    self.take_header(at, &from);
                 }
                 10 => {
                     let _ = self.check[at].set(None);
@@ -124,31 +127,14 @@ impl Run<'_> {
         match from {
             From::Stored(at) => {
                 let set = usize::from(self.table.units[u].package) * 2 + 1;
-                return self.rows.stored(set, at);
+                self.rows.stored(set, at)
             }
-            From::Built => {}
-            From::Kept(k) => {
-                let left = &self.left.get(*k)?.1;
-                let row = match kind {
-                    rows::Kind::Header => &left.header.as_ref()?.1,
-                    _ => &left.row,
-                };
-                self.rows.make(kind, u, Arc::clone(row));
-            }
+            From::Built => rows::sections(self.rows.made(kind, u)?),
         }
-        rows::sections(self.rows.made(kind, u)?)
     }
 
-    /// Takes the interface of unit `u`: what it reports now, and the rest when
-    /// a reader asks ([`Self::iface_of`]).
-    fn take_iface(
-        &self,
-        u: usize,
-        from: &From,
-        (own, read): (Hash128, Hash128),
-        (deep, loose): (Hash128, bool),
-        note: &[u8],
-    ) {
+    /// Takes the interface of unit `u`, and what it reports.
+    fn take_iface(&self, u: usize, from: &From, deep: Hash128, loose: bool) {
         let unit = &self.table.units[u];
         let bug = |what: &str| selfhost::resolve_bug(&unit.path, what);
         let sections = self.sections_from(rows::Kind::Interface, u, from);
@@ -162,22 +148,14 @@ impl Run<'_> {
         };
         let broken = match from {
             From::Built => lock(&self.built[u]).take(),
-            _ => None,
-        };
-        let made = match from {
-            From::Kept(k) => Arc::clone(&self.left[*k].1.made),
-            _ => Arc::default(),
+            From::Stored(_) => None,
         };
         let held = HeldIface {
             sections,
             broken: broken.unwrap_or_else(|| NO_ROWS.to_vec()),
             deep,
             loose,
-            made,
         };
-        if !note.is_empty() {
-            self.leave_iface(u, own, read, note, &held);
-        }
         let m = unit.modules[0].idx();
         self.keep_input(m, |e| &mut e.iface, || held.clone());
         self.found(Found::Unit, u, &held.sections[1], true);
@@ -194,38 +172,14 @@ impl Run<'_> {
         let _ = self.iface[u].set(Some(held));
     }
 
-    /// Leaves the interface `held` of unit `u` for the later builds of an
-    /// empty [`Packages::reuse`] that this run fills, in bytes of its own.
-    fn leave_iface(&self, u: usize, own: Hash128, read: Hash128, note: &[u8], held: &HeldIface) {
-        // A member-local addition is only for the root whose role changes.
-        let Some(left) = (self.reusing.as_ref())
-            .filter(|_| self.reused.is_none() || self.table.units[u].package == 0)
-        else {
-            return;
-        };
-        let row = (self.rows.made(rows::Kind::Interface, u))
-            .map_or_else(|| rows::row(&held.sections), Arc::clone);
-        lock(left).insert(
-            own,
-            ReusedIface {
-                read,
-                note: note.to_vec(),
-                row,
-                made: Arc::clone(&held.made),
-                header: None,
-            },
-        );
-    }
-
-    /// Reports what the uses of unit `u` were found to: `keys` are those of
-    /// its source and of that.
-    fn take_header(&self, u: usize, from: &From, keys: (Hash128, Hash128)) {
+    /// Reports what the uses of unit `u` were found to.
+    fn take_header(&self, u: usize, from: &From) {
         let sections = self.sections_from(rows::Kind::Header, u, from);
         if matches!(from, From::Built) {
             self.computed(Stage::HeaderCheck);
         }
         match sections.as_deref() {
-            Some([uses]) => self.report_uses(u, uses, keys),
+            Some([uses]) => self.report_uses(u, uses),
             _ => self.no_uses(u),
         }
     }
@@ -242,7 +196,7 @@ const NO_ROWS: [u8; 4] = [0; 4];
 
 /// A unit's interface as its row holds it. A run that takes a row opens none
 /// of it: the keys need its digest alone, which the loop has, and a stage
-/// gets the bytes as they are. It decodes on the first use of an item.
+/// gets the bytes as they are.
 #[derive(Clone, Debug)]
 pub(crate) struct HeldIface {
     pub(crate) sections: Vec<CacheSection>,
@@ -253,7 +207,6 @@ pub(crate) struct HeldIface {
     /// Whether it holds an implementation that neither its trait nor its type
     /// leads to.
     pub(crate) loose: bool,
-    pub(crate) made: Arc<OnceLock<Option<Arc<Items>>>>,
 }
 
 /// What a session compares: the same bytes read the same.
@@ -279,7 +232,6 @@ fn range(r: &mut Reader<'_>) -> std::ops::Range<usize> {
 fn from(r: &mut Reader<'_>) -> From {
     match r.u8() {
         0 => From::Stored(range(r)),
-        1 => From::Built,
-        _ => From::Kept(r.u32() as usize),
+        _ => From::Built,
     }
 }

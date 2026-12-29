@@ -42,7 +42,6 @@
 //!
 //! Cost: linear in the bodies, with one store probe for each entry.
 
-use crate::opt::steps::Step;
 use crate::tables::Told;
 use crate::tir::Body;
 use hd_base::wire::{Reader, Writer};
@@ -182,7 +181,7 @@ impl Run<'_> {
     pub(super) fn stale(&self, p: &ProgramTables, what: &str, n: Node) {
         let text = format!(
             "the stored {what} of `{}` differs from making it again: a read it made is not in its record",
-            self.names().path(n.def)
+            self.paths.path(n.def)
         );
         lock(&p.bodies.own_error).get_or_insert(text);
     }
@@ -332,7 +331,7 @@ impl Env<'_> {
         run.count_owned(n);
         {
             let mut counters = lock(&run.counters);
-            if run.gates.runs(Step::VerifyElaborated) {
+            if run.gates.verify {
                 counters.elaborated_verified += usize::from(made.is_ok());
             }
         }
@@ -387,7 +386,7 @@ impl Env<'_> {
             reads,
         } = made;
         if let Some(key) = key {
-            (lock(&run.counters).bodies_inlined).push(run.names().path(n.def));
+            (lock(&run.counters).bodies_inlined).push(run.paths.path(n.def));
             let told = run.tell_inlined(hash, &facts);
             let made = Keeping {
                 key,
@@ -518,7 +517,7 @@ impl Env<'_> {
             Form::Stored(wire) => wire,
         };
         if count {
-            let path = self.run.names().path(n.def);
+            let path = self.run.paths.path(n.def);
             lock(&self.run.counters).inlined_decoded.push(path);
         }
         Body::of(n.def, &wire).or_else(|| Some(self.inlined_instance(n).ok()??.body))
@@ -578,7 +577,7 @@ impl Env<'_> {
             let named = Named::of(owned);
             return Some(KeptBody::made(body, named));
         }
-        if run.gates.runs(Step::VerifyElaborated) {
+        if run.gates.verify {
             lock(&run.counters).elaborated_verified += 1;
         }
         let made = Keeping {

@@ -1,10 +1,9 @@
-## The std names every module sees (`module.prelude.*`), as
-## `crates/hd_driver/src/iface/known.rs` has them.
+## The std names every module sees (`module.prelude.*`).
 pub let CORE_MODULE: string = "std.core"
 pub let TESTING_MODULE: string = "std.testing"
 pub let RUNTIME_MODULE: string = "std.rt"
 
-## The prelude (`known::PRELUDE`): each module and the names it gives.
+## The prelude: each module and the names it gives.
 pub let PRELUDE: List[(string, List[string])] = [
     (
         "std.core",
@@ -24,7 +23,7 @@ pub let PRELUDE: List[(string, List[string])] = [
     ("std.ops", ["Copy", "Clone"]),
 ]
 
-## The prelude of test code (`known::TEST_PRELUDE`).
+## The prelude of test code.
 pub let TEST_PRELUDE: List[(string, List[string])] = [
     ("std.testing", ["it", "assert", "assert_equal"]),
 ]

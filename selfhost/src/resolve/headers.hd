@@ -149,7 +149,7 @@ fn outer_generics(l: &mut Lower, def: u32, owner: u32, base: usize) -> List[Gene
 
 ## The parameters of the declaration `n`: those it takes from around it,
 ## then its own list. They are named under `def` and their types owned by
-## `owner`: an alias's are positional (`KnownItems::alias_params`).
+## `owner`: an alias's are positional (`Known.alias_params`).
 pub fn own_generics(l: &mut Lower, n: usize, def: u32, owner: u32) -> List[Generic]:
     let mut out = outer_generics(l, def, owner, 0)
     own := generics(l, l.src.child(n, GENERIC_PARAMETER_LIST), def, owner, out.len())

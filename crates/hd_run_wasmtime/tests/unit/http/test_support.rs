@@ -79,18 +79,6 @@ pub(crate) fn write_response(stream: &mut TcpStream, mut bytes: &[u8]) -> std::i
     Ok(())
 }
 
-pub(crate) fn server(response: Vec<u8>) -> (String, std::thread::JoinHandle<Vec<u8>>) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}/path?q=1", listener.local_addr().unwrap());
-    let thread = std::thread::spawn(move || {
-        let mut stream = bounded_accept(&listener);
-        let request = read_request(&mut stream);
-        write_response(&mut stream, &response).unwrap();
-        request
-    });
-    (url, thread)
-}
-
 pub(crate) fn non_listening_socket() -> Socket {
     let socket = Socket::new(Domain::IPV4, Type::STREAM, Some(Protocol::TCP)).unwrap();
     socket

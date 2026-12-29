@@ -20,7 +20,6 @@
 use std::cell::RefCell;
 use std::sync::Arc;
 
-use crate::opt::steps::Step;
 use crate::tir::Body;
 use hd_base::HashMap;
 use hd_base::{DefId, Hash128, NotImplemented, StableHasher, Stage, StageResult};
@@ -114,18 +113,7 @@ impl Env<'_> {
     /// [`Env::fold_and_inline`]'s.
     pub(super) fn inlined_instance(&self, node: Node) -> StageResult<Option<Expanded>> {
         let _span = super::phase("collect: inline");
-        if self.collection_writes(node.def) {
-            return Ok(None);
-        }
         self.fold_and_inline(node)
-    }
-
-    /// Whether `def` is an intrinsic other than a `std.simd` one, whose
-    /// instances have no body here: its source body is a placeholder, and
-    /// collection writes and owns any body one runs (a `dbg` body,
-    /// `Env::dbg_body`). So none is stored or looked up.
-    pub(super) fn collection_writes(&self, def: DefId) -> bool {
-        (self.p.items.get(def)).is_some_and(crate::iface::Row::is_supplied)
     }
 
     /// Generic instance `node`'s body after the passes
@@ -199,7 +187,7 @@ impl Env<'_> {
         if counted {
             counters.uncached_owned += copied;
         }
-        if run.gates.runs(Step::VerifyElaborated) {
+        if run.gates.verify {
             counters.elaborated_verified += copied + owned.count();
         }
         drop(counters);
@@ -257,7 +245,7 @@ impl Run<'_> {
     /// function no body names keeps every entry (#3342).
     pub(super) fn hash_run_settings(&self, k: &mut StableHasher) {
         k.hash(self.toolchain);
-        k.hash(self.gates.key());
+        k.hash(self.gates.key);
         k.hash(self.decided.package);
         k.hash(self.decided.settings);
     }
@@ -295,7 +283,7 @@ impl Run<'_> {
 
     /// Counts that the passes own node `n`.
     fn count_owned(&self, n: Node) {
-        let path = self.names().path(n.def);
+        let path = self.paths.path(n.def);
         let mut counters = lock(&self.counters);
         let owned = if n.generic {
             &mut counters.instances_owned
@@ -309,9 +297,6 @@ impl Run<'_> {
     fn is_owned(&self, p: &ProgramTables, n: Node) -> bool {
         if n.generic {
             lock(&self.instances).contains_key(&n)
-                || p.items
-                    .get(n.def)
-                    .is_some_and(crate::iface::Row::is_supplied)
         } else {
             self.lazy_body(p, n.def)
                 .is_none_or(|b| b.owned.get().is_some())
@@ -404,7 +389,7 @@ impl Run<'_> {
             Err(e) => Some(e.what),
         };
         if let Some(found) = found {
-            let path = self.names().path(body.item);
+            let path = self.paths.path(body.item);
             lock(&p.bodies.own_error).get_or_insert(format!("`{path}`: {found}"));
         }
         lock(&self.counters).stored_verified += 1;

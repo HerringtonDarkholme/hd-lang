@@ -6,7 +6,7 @@ use hd_base::diag::DiagBuf;
 use hd_base::wire::{Reader, Writer};
 use hd_base::{DefId, NodeIdx, NotImplemented, SliceSort as _, Span, Stage, StageResult};
 
-use crate::{BuildProfile, Run, lock, u32_of};
+use crate::{BuildProfile, CheckOut, Run, lock, u32_of};
 
 /// What an entry of the job holds, in the order that the job takes them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -93,8 +93,9 @@ impl Run<'_> {
     fn debugs(&self) -> impl Iterator<Item = Entry> {
         let std = self.table.packages.len() - 1;
         let released = self.build_profile == BuildProfile::Release;
-        (self.dbg_refs.iter().enumerate()).filter_map(move |(m, refs)| {
-            let refs = refs.get().filter(|refs| Reader::new(refs).count() > 0)?;
+        (0..self.check.len()).filter_map(move |m| {
+            let refs = self.check_part(m, CheckOut::DEBUGS);
+            (Reader::new(refs).count() > 0).then_some(())?;
             let package = usize::from(self.table.modules[m].package);
             let what = if self.fetched.get(package).copied().unwrap_or(false) {
                 self.lints.is_some().then_some(Found::Fetched)

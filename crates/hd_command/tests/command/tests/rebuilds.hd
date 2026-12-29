@@ -137,7 +137,7 @@ it("puts an edited inlined function in its caller"):
         [("src/main.hd", program!("rebuilds/bump_main.hd")), ("src/inlined.hd", callee)],
         manifest=CONSOLE,
     )
-    clean := given.elsewhere!("clean")
+    clean := given.apart!("clean")
     before := given.builds!()._0
     assert(!function_names(&before).any(fn(name): name.contains("bump")), "it is no function")
     for package in [&given, &clean]:
@@ -154,7 +154,7 @@ it("puts an edited inlined function in its caller"):
 it("leaves no unit of a loan that an edit changed", timeout=5minutes):
     given := rebuilt!([("main", "loan_instance_read")])
     # It sees each program as it is after the edit alone.
-    clean := given.elsewhere!("clean")
+    clean := given.apart!("clean")
     for (before, after, reader) in [
         # `touch` starts writing its cell.
         ("loan_instance_read", "loan_instance_write", "touch"),
@@ -187,7 +187,7 @@ it("gives a walk the code of each new fact", timeout=5minutes):
     let mut clean: List[Package] = []
     # cost: a copy of the shared store per case.
     for (_, value, _) in &cases:
-        clean.push(given.elsewhere!(value))
+        clean.push(given.apart!(value))
     for ((fact, value, said), apart) in cases.into_iter().zip(clean):
         for package in [&given, &apart]:
             facts := text.replace("@text(\"first\")", "@$fact(\"$value\")")

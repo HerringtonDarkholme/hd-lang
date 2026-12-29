@@ -27,14 +27,25 @@ pub struct Site:
     signals: bool
     ## The oldest Node that the host runs on.
     pub oldest: string
+    ## The flags of a Node that runs programs.
+    pub flags: List[string]
 
 ## A directory with the host's files, which goes away with `Site.directory`.
 pub fn site!() -> Result[Site, string] $ FsWrite + Launcher:
     directory := temp_dir!("hd-run-").map_err(fn(e): "$e")?
     let mut w = job("node")
     w.str("${directory.path}")
-    let (launcher, signals, oldest) = asked!(w, fn(r): (read_text(r), r.u8() == 1, r.str()))?
-    .Ok(Site { directory, launcher, signals, oldest })
+    asked!(
+        w,
+        fn(r):
+            Site {
+                directory,
+                launcher: read_text(r),
+                signals: r.u8() == 1,
+                oldest: r.str(),
+                flags: [for _ in 0..r.count() => r.str()],
+            }
+    )
 
 impl Site:
     pub fn file(&self, name: string) -> string:

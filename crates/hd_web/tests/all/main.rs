@@ -5,4 +5,3 @@ mod compile;
 mod lsp;
 mod repl;
 mod std_fixture;
-mod thin_driver;

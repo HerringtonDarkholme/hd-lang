@@ -79,7 +79,11 @@ it("owns the independent bodies of a debug build together", timeout=10minutes):
             assert(batched >= wide * wide && batched <= most, "$wide on $jobs: $batched of $most")
             # A new collection reads the stored bodies first, so `main` is alone.
             warm := at.edit!([("main", fan_out(wide, 2))])
-            assert_equal((warm.count("miss owned"), warm.count("batched_inlines")), (1, 0))
+            assert_equal(
+                (warm.count("miss owned"), warm.count("batched_inlines")),
+                (1, 0),
+                "$wide on $jobs: ${warm.missed()}; bodies ${debug(&warm.own_bodies())}",
+            )
             found.push(cold.own_bodies().len())
         assert_equal(found[0], found[1])
 

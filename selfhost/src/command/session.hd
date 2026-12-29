@@ -12,6 +12,7 @@
 ## | kind | holds | answer |
 ## | --- | --- | --- |
 ## | `build` | an input's number, the inputs that failed, and whether to build all afresh | whether it made a program, and the reports |
+## | `program` | a path, where the last build's program goes | |
 ## | `run` | the input to run, if one, and the input to replay up to, if one | a [`Ran`] or why there is none, and the record's state |
 ## | `clear` | | the record's state |
 ## | `load` | the program of the package as it is now, or none | |
@@ -19,17 +20,15 @@
 ## | `source` | a module | its text in the run of the last `ask`, if it has it |
 ## | `close` | | |
 ##
-## Before its answer such a job may say, on a build that runs programs on Node,
-## what the program that runs wants of the standard streams, which are this
-## program's. What it says starts with a byte: 0 for the answer, and 1 for what
-## it wants, whose kind is the next byte: 1 for bytes to the standard output, 2
-## to the standard error, and 3 for a read of the standard input, with the most
-## bytes to give. The reply to each is the job `reply`.
+## On Node the driver only builds: this program runs what `program` gives
+## ([`pkg.command.node_session`]), and `run` and `clear` are Wasmtime's.
 ##
 ## Cost: two jobs for each input, its build and its run.
 use pkg.command.compile.{Subject, asked, job, number_of, put_engine, whole}
 use pkg.command.engine.Engine
 use pkg.command.loaded.Means
+use pkg.command.node_session
+use pkg.command.node_session.NodeSession
 use pkg.deps.machine.Machine
 use pkg.deps.place.targets
 use pkg.diag.record.{Report, read_reports}
@@ -41,7 +40,8 @@ use pkg.types.wire.{Reader, Writer, reader, writer}
 use std.console.{ConsoleInput, eprint, print}
 use std.fs.{FsRead, FsWrite}
 use std.host.{Env, Sys}
-use std.io.{Read, Write}
+use std.mem.replace
+use std.process.Process
 use std.time.Clock
 
 pub struct Shell:
@@ -50,7 +50,9 @@ pub struct Shell:
     program: Subject? = .None
     means: Means
     console: *mut dyn Console
-    input: *mut dyn ConsoleInput
+    # The process that runs the inputs, on Node, and the text of each input.
+    node: (*mut NodeSession)?
+    inputs: Map[usize, string] = {}
     # What the next job tells the driver of the session: how the last build's
     # names join it (1 beside the ones it has, 2 in place of them), the inputs
     # dropped, and those added with their texts.
@@ -70,7 +72,7 @@ pub fn open_session!(
 ) -> Result[
     (List[Report], (*mut Shell)?),
     string,
-] $ Clock + Console + ConsoleInput + Env + FsRead + FsWrite + Launcher + Machine + Sys:
+] $ Clock + Console + ConsoleInput + Env + FsRead + FsWrite + Launcher + Machine + Process + Sys:
     means := Means::given()
     let (program, reports) = scope!(directory, &means)?
     if reports.iter().any(fn(r): r.is_error()):
@@ -80,9 +82,8 @@ pub fn open_session!(
     w.u8(if terminal: 1 else: 0)
     put_program(&mut w, &program)
     asked!(w, fn(_r): ())?
-    shell := box(
-        Shell { directory, program, means, console: $.use(Console), input: $.use(ConsoleInput) },
-    )
+    let node: (*mut NodeSession)? = if engine == .Node: .Some(node_session.start!()?) else: .None
+    shell := box(Shell { directory, program, means, console: $.use(Console), node })
     .Ok((reports, .Some(shell)))
 
 # The package around `directory`, whose `src/lib.hd`, modules and dependencies a
@@ -149,22 +150,7 @@ impl Shell:
         w
 
     fn asked![T](&mut self, w: Writer, read: fn(&mut Reader) -> T) -> Result[T, string]:
-        let bytes = w.bytes
-        while true:
-            let mut r = reader(self.means.launcher.compile!(bytes)?)
-            if r.u8() == 0:
-                return whole(&mut r, read)
-            let mut reply = job("reply")
-            match r.u8():
-                1 =>
-                    _ := self.console.stdout().write!(r.blob())
-                    reply.blob(&[])
-                2 =>
-                    _ := self.console.stderr().write!(r.blob())
-                    reply.blob(&[])
-                _ => reply.blob(&self.input.stdin().read!(usize(r.u32())).unwrap_or([]))
-            bytes = reply.bytes
-        panic("a job ends")
+        whole(&mut reader(self.means.launcher.compile!(w.bytes)?), read)
 
     # The state of the record of host calls, after a run.
     fn recorded(&mut self, state: (bool, bool)) -> void:
@@ -172,7 +158,9 @@ impl Shell:
         self.full = self.full || state._1
 
     ## Ends the session and what it started.
-    pub fn close!(&mut self) -> void:
+    pub fn close!(&mut self) -> void $ Clock:
+        for node in replace(&mut self.node, .None):
+            node.close!()
         w := self.job("close")
         _ := self.asked!(w, fn(_r): pass)
 
@@ -182,11 +170,15 @@ fn read_state(r: &mut Reader) -> (bool, bool):
 
 impl Session for Shell:
     fn keep(&mut self, number: usize, text: string) -> void:
+        if self.node.is_some():
+            self.inputs[number] = text
         self.kept.push((number, text))
 
     fn drop(&mut self, numbers: &List[usize]) -> void:
         self.dropped.extend(numbers.clone())
         self.kept.retain(fn(k): !numbers.contains(&k._0))
+        for number in numbers:
+            _ := self.inputs.remove(number)
 
     fn build!(&mut self, number: usize, failed: &List[usize], afresh: bool) -> (bool, List[Found]):
         let mut w = self.job("build")
@@ -209,6 +201,18 @@ impl Session for Shell:
                 (false, [Found { file, error: true, shown: "error: $file: $why\n" }])
 
     fn run!(&mut self, live: usize?, before: usize?) -> Result[Ran, string]:
+        for node in self.node:
+            let mut w = self.job("program")
+            w.str(node.program())
+            self.asked!(w, fn(_r): ())?
+            let mut sources: List[(usize, string)] = []
+            for (n, text) in self.inputs.iter():
+                if before.is_none_or(fn(before): *n < before):
+                    sources.push((*n, *text))
+            sources.sort_by_key(fn(source): source._0)
+            let (ran, state) = node.run!(sources, live)?
+            self.recorded(state)
+            return .Ok(ran)
         let mut w = self.job("run")
         put_maybe(&mut w, live)
         put_maybe(&mut w, before)
@@ -220,6 +224,10 @@ impl Session for Shell:
         ran
 
     fn clear!(&mut self) -> Result[void, string]:
+        for node in self.node:
+            node.clear!()?
+            self.recorded((true, false))
+            return .Ok(())
         w := self.job("clear")
         state := self.asked!(w, read_state)?
         self.recorded(state)
@@ -243,9 +251,8 @@ impl Session for Shell:
         if !stops:
             let mut w = self.job("load")
             put_program(&mut w, &program)
-            state := self.asked!(w, read_state)?
+            self.asked!(w, fn(_r): ())?
             self.program = program
-            self.recorded(state)
         .Ok((lines(&reports, false), stops))
 
     fn ask!(

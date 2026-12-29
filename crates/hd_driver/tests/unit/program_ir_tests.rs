@@ -34,9 +34,7 @@ fn shared_derivations_emit_only_the_requested_traversal_and_handles() {
     let mut methods = Vec::new();
     for (_, range) in body_index(&entry).expect("program body index") {
         let item = hd_driver::tir::body::item(&entry[range], &paths);
-        let path = paths
-            .display(PathId::from_raw(item.expect("checker body").raw()))
-            .to_string();
+        let path = paths.path(item.expect("checker body"));
         if let Some((_, method)) = path.split_once("/Pair.structure ") {
             methods.push(method.to_owned());
         }

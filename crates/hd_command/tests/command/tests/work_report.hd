@@ -1,9 +1,10 @@
 ## `HD_WORK=FILE` (#1880): `hd` writes its work counters to FILE as one JSON
 ## object; a serial run of the same input repeats every count, and a report it
 ## cannot write leaves the command's status alone. `HD_TRACE=FILE` writes the
-## events of its run.
+## events of its run. Equal runs may differ by a few allocations on Windows, so the tests
+## that compare counts exactly are not for it: what they count is the same work there.
 use pkg.report.{counted, counter, events, name}
-use pkg.{Place, checkout, exits, manifest, place, prints, program, reported}
+use pkg.{Place, checkout, exits, manifest, place, prints, program, reported, unix}
 use std.encoding.json.Json
 use std.fs.{FsRead, FsWrite, copy_dir_all, create_dir_all, read_text, remove_dir_all}
 use std.host.Env
@@ -47,6 +48,7 @@ fn save!(shop: &Place) -> void $ FsRead + FsWrite:
         shop.write!([(path, shop.read!(path))])
 
 it("reports every counter and repeats the counts of a serial run", timeout=5minutes):
+    unix()
     shop := shop!("report")
     # The first run fills the cache. Each compared run follows a save of the
     # same text, so both start from the same cache.
@@ -70,6 +72,7 @@ it("reports every counter and repeats the counts of a serial run", timeout=5minu
 # the process id, is not counted. A counted stage hashes with one seed, so its
 # instructions are compared too.
 it("counts the same work from copies of one warm cache", timeout=5minutes):
+    unix()
     warm := shop!("warm")
     _ := report!(&warm)
     nested := "${"(".repeat(40)}1${")".repeat(40)}"
@@ -150,6 +153,7 @@ it("documents a std name for a warm check and the page", timeout=5minutes):
 # check of the dependent now allocates as much with 300 test files in the
 # dependency as with none.
 it("does not list a dependency's tests", timeout=5minutes):
+    unix()
     files := [
         ("hd.toml", prints("shop") + "\n[dependencies]\ndep = { path = \"dep\" }\n"),
         ("src/main.hd", program!("work_report/main.hd")),

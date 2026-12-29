@@ -12,7 +12,7 @@
 ## records of its source set still holds, where that is and how long. The
 ## answer is what the check found of the module ([`pkg.graph.together`]) and
 ## the length of the new row that the compiler holds of it, if any
-## ([`write_held`]).
+## ([`write_held`]). The compiler adds the hash of what a link reads of it.
 ##
 ## What it asks for:
 ##

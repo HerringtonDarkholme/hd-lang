@@ -2,7 +2,7 @@
 ## checked, and the units whose interface or headers it made, as the jobs of its
 ## trace (`HD_TRACE`) and the summary of its report tell it. What it took from
 ## the cache is in none of them.
-use pkg.cached.{Kept, copied_objects, linked}
+use pkg.cached.{Kept, linked}
 use pkg.report.{events, name, names}
 use pkg.{Place, exits, place, reported}
 use std.collections.Set
@@ -145,24 +145,31 @@ impl Package:
         exits(&ran, 0)
         (ran.stdout, names!(trace).filter(fn(name): name == "link: program").len())
 
-    ## A copy of this package in a folder of its own, over a cache that is new but for
-    ## std: what a command does there is what it does where it has not run before.
-    ## `name` ends the names of the folder and of the cache.
-    pub fn elsewhere!(&self, name: string) -> Package $ Env + FsRead + FsWrite:
-        made := self.apart!(name)
-        copied_objects!(&made.at)
-        made
-
-    ## [`Package.elsewhere`] over a cache without std too, but for the programs of the
-    ## compiler.
+    ## A copy of this package in a folder of its own, over a new cache, but for the
+    ## programs of the compiler: what a command does there is what it does where it has
+    ## not run before. `name` ends the names of the folder and of the cache.
+    ##
+    ## cost: the command makes what it needs of std again. A copy of the store that the
+    ## tests share, which has std, takes longer: it has what all of them made.
     pub fn apart!(&self, name: string) -> Package $ FsRead + FsWrite:
+        copied := self.copied!(name)
+        copied.at.own_objects!()
+        copied
+
+    ## [`Package.apart`], where the compiler has compiled std before: what it makes of
+    ## the package itself is what it makes where it has not run.
+    pub fn after_std!(&self, name: string) -> Package $ Env + FsRead + FsWrite:
+        copied := self.copied!(name)
+        copied.at.std_objects!()
+        copied
+
+    # A copy of this package whose cache is yet to be made.
+    fn copied!(&self, name: string) -> Package $ FsRead + FsWrite:
         root := Path("${self.at.root}.$name")
         create_dir_all!(root).expect("a folder")
         copy_dir_all!(self.at.root.join("src"), root.join("src")).expect("the sources")
         copy!(self.at.root.join("hd.toml"), root.join("hd.toml")).expect("the manifest")
-        at := Place { root, cache: Path("${self.at.cache}.$name") }
-        at.own_objects!()
-        Package { at, root: self.root }
+        Package { at: Place { root, cache: Path("${self.at.cache}.$name") }, root: self.root }
 
     ## Runs `hd check ARGS` on `jobs` threads. The last check was one of the package as
     ## it was before its last edit: then only a module that is checked has a job.

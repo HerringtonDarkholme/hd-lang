@@ -12,7 +12,7 @@ use pkg.command.loaded.{Means, Package as Loaded, alone, load, no_package, one, 
 use pkg.command.places.here
 use pkg.command.report.{HD_FAILURE, fail}
 use pkg.command.test_jobs.Unit
-use pkg.command.words.{Flag, Flags, Words}
+use pkg.command.words.{Flags, Words}
 use pkg.deps.machine.Machine
 use pkg.deps.place.targets
 use pkg.deps.select.Edited
@@ -358,17 +358,22 @@ tests:
         (
             "--tests --jobs 2 --target=wasm64",
             " jobs=2 target=wasm64 /work",
-            " 0( | ) documented",
-            " 0.0 0.1 tests",
+            "flags 0()",
+            "check 0( | ): 0.0 0.1 tests",
         ),
-        ("src/a.hd", " jobs=0 /work", " 0()", " 0.0 roots=src/a.hd"),
-        ("/tmp/x.hd --all", " jobs=0 file=/tmp/x.hd holds=pass", " 0( | )", " 0.0 0.1 tests"),
+        ("src/a.hd", " jobs=0 /work", "check 0(): 0.0 roots=src/a.hd", "keep 0"),
+        (
+            "/tmp/x.hd --all",
+            " jobs=0 file=/tmp/x.hd holds=pass",
+            "check 0( | ): 0.0 0.1 tests",
+            "keep 0 0",
+        ),
     ], body=fn!(row: (string, string, string, string)):
         world := shop!()
         assert_equal(world.run!(check_, row._0)._0, 0)
         jobs := world.compiler.lines()
         assert(jobs[0].ends_with(row._1), jobs[0])
-        assert_equal((jobs[1], jobs[2]), ("check${row._2}", "check roles${row._3}"))
+        assert_equal((jobs[1], jobs[2]), (row._2, row._3))
     )
 
     it("a workspace's members are checked at once"):
@@ -380,7 +385,7 @@ tests:
             ],
         )
         assert_equal(world.run!(check_, "")._0, 0)
-        assert_equal(world.compiler.lines()[1], "check 0() 1()")
+        assert_equal(world.compiler.lines()[1], "check 0() 1(): 0.0 1.0")
         assert(world.run!(check_, "--fix")._2.contains("this is a workspace root"))
 
     it("no package is a report"):
@@ -406,9 +411,9 @@ tests:
             world.compiler.lines(),
             [
                 "programs jobs=0 /work",
-                "check 0() documented",
-                "check roles 0.0",
-                "check roles 0.0 lints texts links",
+                "flags 0()",
+                "check 0(): 0.0",
+                "check 0(): 0.0 lints texts links",
                 "keep 0",
             ],
         )
@@ -436,10 +441,10 @@ tests:
             jobs.slice(0, 5),
             [
                 "programs jobs=0 /work",
-                "check 0( | ) documented",
-                "check roles 0.0 0.1 tests",
+                "flags 0()",
+                "check 0( | ): 0.0 0.1 tests",
                 "keep 0 0",
-                "check 0( | ) documented src/a.hd:ab",
+                "flags 0() src/a.hd:ab",
             ],
         )
         world.compiler.reports = [found("redundant-let-mut")]
@@ -465,4 +470,4 @@ tests:
         world.compiler.reports = [found("unknown-name", file="code/b.hd")]
         assert_equal(world.run!(check_, "--fix")._0, 0)
         assert_equal(world.text!("/work/code/b.hd"), "ab\n")
-        assert_equal(world.compiler.lines()[4], "check 0( | ) documented src/b.hd:ab")
+        assert_equal(world.compiler.lines()[4], "flags 0() src/b.hd:ab")

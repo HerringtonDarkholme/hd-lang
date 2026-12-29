@@ -11,18 +11,7 @@
 ## Cost: an installation compiles each executable. The start of an installed
 ## program reads the registry, and the program's files once for their hash.
 use pkg.command.build.{unless_failed, unless_reported}
-use pkg.command.compile.{
-    Builds,
-    Features,
-    How,
-    Library,
-    Module,
-    digest,
-    module,
-    native,
-    prebuilt,
-    write,
-}
+use pkg.command.compile.{Builds, Features, How, Library, Module, module, native, prebuilt, write}
 use pkg.command.engine.{Choice, Engine, chosen}
 use pkg.command.limits.real
 use pkg.command.loaded.{Installed, installed}
@@ -40,6 +29,7 @@ use pkg.project.manifest.Grant
 use pkg.project.problems.grant_problem
 use std.collections.Set
 use std.console.{eprintln, println}
+use std.crypto.sha256.Sha256
 use std.encoding.{Deserialize, Serialize}
 use std.encoding.json.{Json, JsonObject, encode_pretty, from_json, parse}
 use std.fs.{
@@ -51,6 +41,7 @@ use std.fs.{
     create_dir,
     create_dir_all,
     lstat,
+    open,
     read_text,
     remove_dir,
     remove_dir_all,
@@ -60,6 +51,7 @@ use std.fs.{
     write_text,
 }
 use std.host.{Env, Sys, home_dir}
+use std.io.copy as stream
 use std.path.Path
 use std.process.Process
 use std.time.{Clock, now}
@@ -189,6 +181,15 @@ fn is_generation(name: string) -> bool:
 
 fn told(error: FsError) -> string:
     "$error"
+
+## The SHA256 of the file at `path`, in hex. Cost: its bytes once, a chunk of
+## them at a time.
+fn digest!(path: string) -> Result[string, string] $ FsRead:
+    failed := fn(why: string): "$path: $why"
+    let mut file = open!(Path(path)).map_err(fn(e): failed("$e"))?
+    let mut hash = Sha256::new()
+    _ := stream!(&mut file, &mut hash).map_err(fn(e): failed("$e"))?
+    .Ok(hash.finish().to_hex())
 
 ## Whether this is Windows, where a launcher is a batch file.
 fn on_windows() -> bool $ Sys:
@@ -700,6 +701,7 @@ tests:
     use pkg.command.testing.{DISK, LIBRARY, SHOP, World}
     use pkg.graph.owners.known_by
     use pkg.host_abi.c.Table
+    use std.crypto.sha256.sha256
     use std.testing.it_each
 
     fn shop!(more: string = "") -> World:
@@ -723,12 +725,7 @@ tests:
         at := "/r/installed/${record.generation}/shop.wasm"
         assert_equal(
             world.compiler.lines(),
-            [
-                "programs jobs=0 /work",
-                "module 0 entry=src/main.hd release node own",
-                "write 7 $at",
-                "digest $at",
-            ],
+            ["programs jobs=0 /work", "module 0 entry=src/main.hd release node own", "write 7 $at"],
         )
         assert_equal((record.source, record.revision), ("path:/work", "local"))
         assert_equal(
@@ -740,7 +737,6 @@ tests:
         assert_equal(
             world.compiler.lines(),
             [
-                "digest $at",
                 "prebuilt $at",
                 "write 7 /tmp/hd-run-0/main.wasm",
                 "exec 7 shop(a,--release) node optimized limits: FsRead:/work/data consent: Clock:1 site=/tmp/hd-run-0 0/0",
@@ -757,7 +753,7 @@ tests:
             "native 7 wasmtime /r/installed/${record.generation}/shop.cwasm",
         )
         assert_equal(world.run!(launched, "/r shop --"), (0, "", ""))
-        assert(world.compiler.lines()[2].starts_with("exec 7 shop() wasmtime optimized "))
+        assert(world.compiler.lines()[1].starts_with("exec 7 shop() wasmtime optimized "))
         assert_equal(world.run!(run, ". --root=/r --engine wasmtime --format wasm")._0, 0)
         assert_equal(registry!(&world).commands[&"shop"].format, "wasm")
 
@@ -765,11 +761,13 @@ tests:
         world := shop!(two())
         assert_equal(world.run!(run, ". --root /r")._0, 0)
         first := registry!(&world).commands[&"a"].generation
-        world.write!("/r/installed/$first/a.wasm", "")
         world.write!("/work/hd.toml", SHOP)
         assert_equal(world.run!(run, ". --root /r")._0, 0)
         second := registry!(&world).commands[&"shop"].generation
-        assert_equal(world.files!("/r"), "/r/bin/shop /r/installed/registry.json")
+        assert_equal(
+            world.files!("/r"),
+            "/r/bin/shop /r/installed/$second/shop.wasm /r/installed/registry.json",
+        )
         assert(first != second)
         assert_equal(world.run!(uninstall, "shop --root /r"), (0, "uninstalled shop\n", ""))
         assert_equal(world.files!("/r"), "/r/installed/registry.json")
@@ -785,22 +783,21 @@ tests:
         world.write!(LIBRARY, "elf")
         assert_equal(world.run!(run, ". --root /r")._0, 0)
         at := "/r/installed/${registry!(&world).commands[&"a"].generation}"
-        library := "$at/native/${"0".repeat(64)}/libdisk.so"
+        library := "$at/native/${sha256(&"elf".to_utf8()).to_hex()}/libdisk.so"
         assert_equal(world.text!(library), "elf")
         assert_equal(world.run!(uninstall, "a --root /r")._0, 0)
         assert_equal(world.text!(library), "elf")
         _ := world.compiler.lines()
         assert_equal(world.run!(launched, "/r b --"), (0, "", ""))
         jobs := world.compiler.lines()
-        assert_equal(jobs[1], "digest $library")
         copied := "library=hd:pkg:disk,disk,shop,x86_64-unknown-linux-gnu,$library"
-        assert(jobs[3].contains(copied), jobs[3])
+        assert(jobs[1].contains(copied), jobs[1])
         # The hash of each file is checked before the program starts.
         for (changed, why) in [
-            ("b.wasm", "installed artifact hash mismatch"),
-            ("disk.so", "installed C provider `disk` hash mismatch"),
+            (library, "installed C provider `disk` hash mismatch"),
+            ("$at/b.wasm", "installed artifact hash mismatch"),
         ]:
-            world.compiler.changed = [changed]
+            world.write!(changed, "other")
             assert_equal(
                 world.run!(launched, "/r b --"),
                 (101, "", "error: $why; reinstall with hd install '/work'\n"),

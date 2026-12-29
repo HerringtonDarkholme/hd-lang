@@ -4,25 +4,25 @@
 ##
 ## | kind | holds | answer |
 ## | --- | --- | --- |
-## | `tests` | how to build ([`hold!`]), and the packages, each a [`Unit`] | the path of the program `hd` |
-## | `test kept` | a package's number, where its programs are kept, and the [`Wanted`] that they were built from | whether they are there |
-## | `test build` | a package's number | the [`Flags`] of its files |
-## | `test programs` | the same, and a [`Wanted`] | what each program is ([`Made`]) |
-## | `test keep` | the same number, and where to keep the programs that were built | nothing: their cases run next |
-## | `test frames` | a package's and a test program's number | the sections of the program's [`LineTable`], or why it has none |
+## | `hd` | | the path of the program `hd` |
+## | `test programs` | a package, and how to build what of it ([`put_asked`]) | what each program is ([`Made`]) |
+## | `test keep` | where to keep the programs that were built | nothing |
+## | `test kept` | the same as `test programs`, and where an earlier run kept them | whether they are there |
+## | `test frames` | a test program's number | the sections of the program's [`LineTable`], or why it has none |
 ## | `test source` | a listed path | the file as the run compiled it, and where it is |
 ##
-## [`pkg.command.test_plan`] makes the plan of what the first four say, and
+## The compiler holds the package that `test programs` built last, or that `test
+## kept` took: the jobs after it are for its programs.
+## [`pkg.command.test_plan`] makes the plan of them, and
 ## [`pkg.command.test_run`] runs its cases.
 ##
 ## Cost: a job's bytes and its answer's, once each way.
-use pkg.command.basis.{Basis, Place, put_maybe, put_place}
+use pkg.command.basis.{Basis, Place, put_place}
 use pkg.command.compile.{Builds, as_written, asked, fault_of, job, put_engine, put_text, read_said}
 use pkg.command.denied.Needs
-use pkg.command.doc_tests.{Doc, DocLine, Flags, Read, put_reads, read_flags, read_reads}
+use pkg.command.doc_tests.{Doc, DocLine, Read, put_reads, read_reads}
 use pkg.command.engine.Engine
 use pkg.command.loaded.Package
-use pkg.command.words.Cap
 use pkg.deps.sources.Sources
 use pkg.diag.record.{Report, read_reports, write_reports}
 use pkg.diag.line_table.{LineTable, line_table}
@@ -31,7 +31,6 @@ use pkg.hash.xxh3.Hash128
 use pkg.host.Launcher
 use pkg.project.manifest.Grant
 use pkg.types.wire.{Reader, Writer, reader, writer}
-use std.fs.FsRead
 
 ## What a command line names, and how its test programs are built.
 pub struct Selection:
@@ -260,45 +259,47 @@ pub fn put_texts(w: &mut Writer, texts: &List[string]) -> void:
     for text in texts:
         w.str(*text)
 
-## Has the compiler hold `units` for this command, whose test programs are built
-## as `selection` says. The answer is the path of the program `hd`.
-pub fn hold!(selection: &Selection, units: &List[Unit]) -> Result[string, string] $ Launcher:
-    let mut w = job("tests")
-    put_text(&mut w, selection.filter)
-    put_engine(&mut w, selection.engine)
-    put_flag(&mut w, selection.release)
+## The path of the program `hd`.
+pub fn hd!() -> Result[string, string] $ Launcher:
+    asked!(job("hd"), fn(r): r.str())
+
+## Writes a build of `unit`, as `selection` says. `wanted` is what
+## [`put_wanted`] wrote.
+fn put_asked(w: &mut Writer, unit: &Unit, selection: &Selection, wanted: &List[u8]) -> void:
+    w.u64(unit.number)
+    w.str(unit.root)
+    put_text(w, unit.file)
+    put_text(w, selection.filter)
+    put_engine(w, selection.engine)
+    put_flag(w, selection.release)
     # Only V8 does work per defined function in each case's instance, which a
     # chunk of a program saves (docs/compiler/engines-and-test-runner.md §19.1).
     # Wasmtime's instances cost the same in a program of any size, so there a
     # chunk would only collect, link and compile the shared code again.
-    put_flag(&mut w, selection.engine == .Node)
-    w.len(units.len())
-    for unit in units:
-        w.u64(unit.number)
-        w.str(unit.root)
-        put_text(&mut w, unit.file)
-    asked!(w, fn(r): r.str())
+    put_flag(w, selection.engine == .Node)
+    w.blob(wanted)
 
 ## Has the compiler take the programs that an earlier run kept at `place`, which
-## it built from `wanted`; says whether they are there.
-pub fn taken!(unit: u32, place: &Place, wanted: &List[u8]) -> Result[bool, string] $ Launcher:
+## it built as [`put_asked`] says; says whether they are there.
+pub fn taken!(
+    unit: &Unit,
+    selection: &Selection,
+    wanted: &List[u8],
+    place: &Place,
+) -> Result[bool, string] $ Launcher:
     let mut w = job("test kept")
-    w.u32(unit)
+    put_asked(&mut w, unit, selection, wanted)
     put_place(&mut w, place)
-    w.blob(wanted)
     asked!(w, flag)
 
-## The flags of the files of the package `unit`, which is built next.
-pub fn begin!(unit: u32) -> Result[List[Flags], string] $ Launcher:
-    let mut w = job("test build")
-    w.u32(unit)
-    asked!(w, fn(r): [for _ in 0..r.count() => read_flags(r)])
-
-## Builds the programs of `wanted`, which [`put_wanted`] wrote.
-pub fn make!(unit: u32, wanted: &List[u8]) -> Result[Made, string] $ Launcher:
+## Builds the programs that [`put_asked`] says, whose cases run next.
+pub fn make!(
+    unit: &Unit,
+    selection: &Selection,
+    wanted: &List[u8],
+) -> Result[Made, string] $ Launcher:
     let mut w = job("test programs")
-    w.u32(unit)
-    w.blob(wanted)
+    put_asked(&mut w, unit, selection, wanted)
     asked!(w, fn(r):
         files := [for _ in 0..r.count() => hashed(r)]
         Made { files, programs: [for _ in 0..r.count() => compiled(r)] }
@@ -308,12 +309,10 @@ fn hashed(r: &mut Reader) -> (string, Hash128):
     file := r.str()
     (file, r.hash())
 
-## Has the compiler hold the programs that were just built, whose cases run
-## next, and keep them at `place`.
-pub fn hold_built!(unit: u32, place: &(Place?)) -> Result[void, string] $ Launcher:
+## Has the compiler keep the programs that were just built at `place`.
+pub fn keep_built!(place: &Place) -> Result[void, string] $ Launcher:
     let mut w = job("test keep")
-    w.u32(unit)
-    put_maybe(&mut w, place)
+    put_place(&mut w, place)
     asked!(w, fn(_r): ())
 
 ## What a run keeps of the tests of a package beside its programs.
@@ -528,11 +527,10 @@ fn source_of(r: &mut Reader) -> Source:
         1 => .Environment
         _ => .Every
 
-## The line table of the test program `program` of the package `unit`, which
-## names the frames of its panics; or why the program's module has none.
-pub fn table!(unit: u32, program: usize) -> Result[Result[LineTable, string], string] $ Launcher:
+## The line table of the test program `program`, which names the frames of its
+## panics; or why the program's module has none.
+pub fn table!(program: usize) -> Result[Result[LineTable, string], string] $ Launcher:
     let mut w = job("test frames")
-    w.u32(unit)
     w.u32(u32(program))
     asked!(w, fn(r) -> Result[LineTable, string]:
         match text(r):

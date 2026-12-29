@@ -17,12 +17,13 @@ use pkg.mono.bindings.{slots, stored_at}
 use pkg.mono.collect.{Stopped, collect}
 use pkg.mono.declarations.Declarations
 use pkg.mono.env.{ProgramEnv, Stop}
-use pkg.mono.instances.source_of
+use pkg.mono.instances.{SourceAt, source_of}
 use pkg.mono.links.links
 use pkg.mono.naming.{refused_lanes, shown_type}
 use pkg.mono.program.Collected
 use pkg.hash.stable.ZERO
 use pkg.mono.starts.{Plan, read_plan}
+use pkg.mono.std_items.dotted
 use pkg.mono.told.tell
 use pkg.mono.whole.whole
 use pkg.mono.loans.{Linking, find_missing, link_loans}
@@ -120,13 +121,12 @@ let COLLECT: u8 = 5
 # follows, or why there is none (`Stage.stopped`).
 let DONE: u8 = 0
 let BUG: u8 = 1
-let TOO_DEEP: u8 = 2
-let BITCAST_SIZE: u8 = 3
+# An error of the user's: its code and its message.
+let REFUSED: u8 = 2
+# A limit of the language: its code and its message.
+let LIMIT: u8 = 3
 let DRIVER: u8 = 4
 let UNWRITTEN: u8 = 5
-let VALUE_SIZE: u8 = 6
-let NO_ENTRY: u8 = 7
-let LANE_COUNT: u8 = 8
 
 let WALK: u8 = 7
 let SITES: u8 = 9
@@ -851,10 +851,14 @@ impl Stage:
                 out.u8(BUG)
                 out.str(what)
             .TooDeep(site, message) =>
-                out.u8(TOO_DEEP)
+                out.u8(REFUSED)
+                out.str("instantiation-too-deep")
                 out.str(message)
                 at = site
-            .BitcastSize => out.u8(BITCAST_SIZE)
+            .BitcastSize =>
+                out.u8(LIMIT)
+                out.str("simd-bitcast-size")
+                out.str("a `bitcast` keeps the vector's size, but this one changes it")
             .Driver(error) =>
                 out.u8(DRIVER)
                 out.u32(error)
@@ -862,11 +866,24 @@ impl Stage:
                 out.u8(UNWRITTEN)
                 out.str(what)
             .TooLarge(what) =>
-                out.u8(VALUE_SIZE)
+                out.u8(LIMIT)
+                out.str("type-too-large")
                 out.str(too_large(what))
-            .NoEntry => out.u8(NO_ENTRY)
+            .NoEntry(main, private) =>
+                paths := self.build.paths
+                module := dotted(&*paths, paths.def_module(main))
+                out.u8(REFUSED)
+                out.str("missing-entry-point")
+                if private:
+                    out.str(
+                        "`$module` has a private `main`; make it `pub` to use it as the entry point",
+                    )
+                    at = .Some(SourceAt { item: main, node: NONE, derived: false })
+                else:
+                    out.str("`$module` has no `fn main` or top-level statements")
             .LaneCount(what) =>
-                out.u8(LANE_COUNT)
+                out.u8(LIMIT)
+                out.str("simd-lane-count")
                 out.str(what)
         let mut tables = table_writer()
         row := match &at:
@@ -1225,15 +1242,13 @@ fn result(bytes: List[u8]) -> (Reader, List[u8]):
     read := r.blob()
     (r, read)
 
-# A release build on wasm32 with no pipeline flag.
+# A release build on wasm32 by the pipeline of a dev build, which has no flag.
 fn plain_settings() -> List[u8]:
-    let mut w = writer()
-    for on in [0u8, 1, 1, 0, 0, 0]:
-        w.u8(on)
-    for _ in 0..4:
-        w.u32(0)
-    w.u8(0)
-    w.bytes
+    [0, 1, 0, 0, 0, 0, 0, 0]
+
+# An optimized release build on wasm32, which reads what its callees do.
+fn whole_settings() -> List[u8]:
+    [0, 1, 0, 0, 0, 0, 1, 0]
 
 # The function `def` of no parameters.
 fn function(def: u32, result: u32, call: CallAttrs) -> Item:
@@ -1463,7 +1478,7 @@ tests:
                 }
             }
         )
-        stage := new_stage(table, plain_settings())
+        stage := new_stage(table, whole_settings())
         let (mut r, _) = made_by(&stage, instance_job(&talk, &caller, &[0]))
         _ := r.hash()
         # A binding's number stays a read, by the resolver's rule.
@@ -1476,7 +1491,7 @@ tests:
         let mut paths = talk.paths
         body := giving("f", &mut *pool, &mut *paths, fn(b): b.const_value(u32(I32), 7))
         table := box(Table { talk: talk.clone(), answers: { "item": plain_item } })
-        stage := new_stage(table, plain_settings())
+        stage := new_stage(table, whole_settings())
         for _ in 0..2:
             let (mut r, _) = made_by(&stage, own_job(&talk, &[body.clone()]))
             assert_equal(r.u8(), DONE)
@@ -1533,7 +1548,7 @@ tests:
 
     it("cleans a body and asks about each callee once for all its jobs"):
         table := box(Table { answers: ordinary() })
-        stage := new_stage(table, plain_settings())
+        stage := new_stage(table, whole_settings())
         for n in [3usize, 2000]:
             let (mut r, _) = made_by(&stage, guarded(&table.talk, n))
             assert(r.hash() != ZERO)

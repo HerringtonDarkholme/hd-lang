@@ -131,7 +131,7 @@ pub struct Host {
     /// While a session's rebuild replays an input: the record its host
     /// calls and wakes are served from, instead of being made again
     /// (`cli.repl.host.once`).
-    pub(crate) replay: Option<hd_run::replay::Replay>,
+    pub(crate) replay: Option<hd_run::journal::Replay>,
     /// The durable engine that wraps this host, which sees every import
     /// call (`boundary.rs`); `None` for an ordinary run.
     pub(crate) durable: Option<super::Wrapped>,

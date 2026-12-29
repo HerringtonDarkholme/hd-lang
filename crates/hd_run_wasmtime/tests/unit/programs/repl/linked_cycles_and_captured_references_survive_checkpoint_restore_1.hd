@@ -1,6 +1,0 @@
-struct Node:
-    children: List[*mut Node]
-    value: usize
-let root: *mut Node = box(Node { children: [], value: 1 })
-child := root
-root.children.push(child)

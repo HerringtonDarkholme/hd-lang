@@ -14,20 +14,19 @@
 //! A run stops at a stage that answers "not implemented": the answer
 //! becomes an internal `unsupported` diagnostic, which is an error.
 
-use crate::opt::steps::Step;
+use crate::opt::Gates;
 use hd_base::SliceSort as _;
 use hd_base::{HashMap, HashSet};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
-use crate::iface::{Items, Names, Row};
-use crate::paths::{OwnerMap, PathKind, PathTable};
+use crate::iface::{Items, Row};
+use crate::paths::{ENGINE_MODULE, PathKind, PathTable};
 use crate::sched::SerialOrder;
 use crate::tables::{TableWriter, Tables};
-use crate::tir::{Body, SourceAt, u32_of};
+use crate::tir::{Body, u32_of};
 pub use crate::wasm::views::{CountAction, CountOperation};
 pub use crate::wasm::{FunctionOrigins, InstructionOrigin, StaticData};
-use collect_stage::Stop;
 use collected::Collected;
 use hd_base::diag::{Code, DiagBuf};
 use hd_base::wire::{Reader, Writer};
@@ -35,7 +34,7 @@ pub use hd_base::{BuildProfile, EngineTarget, OptLevel, WasmTarget};
 use hd_base::{
     DefId, FileId, Hash128, ModuleId, NotImplemented, PathId, Span, StageResult, UnitId,
 };
-use hd_cache::{CacheStore, EntryKind, prog_key, toolchain_key};
+use hd_cache::{CacheStore, EntryKind, toolchain_key};
 use hd_project::{MemorySources, ModuleTable, PackageIn, Scope, SourceSet};
 #[cfg(feature = "fixtures")]
 pub use layouts::{FieldLayout, Niche, Place, TypeLayout};
@@ -45,7 +44,6 @@ use starts::Starts;
 mod body_facts;
 pub mod check;
 mod checked;
-mod checked_rooms;
 mod chunks;
 pub use chunks::ChunkPrice;
 mod collect_stage;
@@ -65,7 +63,7 @@ mod layouts;
 mod link;
 mod lints;
 mod modules;
-pub mod opt;
+mod opt;
 mod opt_answers;
 pub mod opt_stage;
 mod own;
@@ -102,10 +100,7 @@ pub use values::CachePlace;
 
 include!(concat!(env!("OUT_DIR"), "/std_manifest.rs"));
 
-/// The module of the entry and test-case result glue ([`RT_SOURCE`]).
-pub const ENTRY_MODULE: &str = crate::iface::known::ENTRY_MODULE;
-
-/// The virtual file of [`ENTRY_MODULE`]: a unit of its own under `rt/`,
+/// The virtual file of `std.rt.entry` ([`RT_SOURCE`]): a unit of its own under `rt/`,
 /// so the runtime unit `rt/` uses none of the std modules it uses.
 pub const ENTRY_PATH: &str = "rt/entry/mod.hd";
 
@@ -170,7 +165,7 @@ const COMPILER: &str = concat!("hd 0 ", env!("HD_BUILD_ID"));
 /// the compilers that a cache keeps (`selfhost/src/cache/retire.hd`).
 #[must_use]
 pub fn build_identity() -> Hash128 {
-    hd_base::hash128(format!("{COMPILER} std={:032x}", NATIVE_STD_HASH.0).as_bytes())
+    hd_base::hash128(format!("{} std={:032x}", compiler(), NATIVE_STD_HASH.0).as_bytes())
 }
 
 /// The toolchain key of a run for Wasm target `target` with `options`
@@ -395,9 +390,6 @@ pub enum Goal {
     Engine,
 }
 
-/// The module of the property engine ([`Goal::Engine`]).
-pub const ENGINE_MODULE: &str = crate::iface::known::ENGINE_MODULE;
-
 /// A test case as the test plan lists it (§19.2), in content order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TestCase {
@@ -516,27 +508,8 @@ pub struct FixtureLayout {
     pub layout: TypeLayout,
 }
 
-/// What a program's package host traits need of its host: the checked
-/// contract, and the C tables of its C-bound traits. The client asks the
-/// host bindings' stage for the text of either (`hd_stages::host_abi`).
-#[derive(Clone, Debug)]
-pub struct HostArtifacts {
-    pub contract: hd_host_abi::schema::Contract,
-    pub c_tables: Vec<hd_host_abi::c::Table>,
-}
-
-/// Reads the validated package host metadata of a module, which may come
-/// from a cache or an artifact; `None` when it has no package host trait.
-pub fn host_artifacts(wasm: &[u8]) -> Result<Option<HostArtifacts>, &'static str> {
-    let metadata = hd_host_abi::schema::module_metadata(wasm)?;
-    let c_tables = metadata.c_tables;
-    let contract = metadata
-        .contract
-        .filter(|contract| !contract.interfaces.is_empty());
-    Ok(contract.map(|contract| HostArtifacts { contract, c_tables }))
-}
-
 /// The result of a run.
+#[derive(Default)]
 pub struct Output {
     /// What the linter found, before any policy ([`Packages::lints`]).
     pub analysis_diags: DiagBuf,
@@ -556,9 +529,6 @@ pub struct Output {
     /// program, which [`TestCase::chunk`] numbers, and `wasm` is `None`.
     /// Empty when the cases are one program.
     pub chunks: Vec<Vec<u8>>,
-    /// What the package host traits need when the default-enabled
-    /// `host-artifacts` feature is on.
-    pub host_artifacts: Option<HostArtifacts>,
     /// Off-band instruction origins, when `Packages::instruction_origins` is enabled.
     pub instruction_origins: Vec<FunctionOrigins>,
     /// In content order, each once ([`Output::add`]).
@@ -575,7 +545,7 @@ pub struct Output {
     /// block's included (from the skims this run made; empty for a file it
     /// did not skim).
     pub uses: Vec<Vec<usize>>,
-    /// Per file, the hash of its text (`hd_base::syntax` skim's `source_hash`),
+    /// Per file, the hash of its text (`skims::TextFacts`),
     /// from the skims this run made or its set's last-run record; `None`
     /// for a file it did not skim. A caller fingerprints sources with it
     /// instead of reading every text.
@@ -587,7 +557,7 @@ pub struct Output {
     checks: Vec<Option<Arc<[u8]>>>,
     /// Per file, the line of each of its code lines, from its skim, which the
     /// places in a `check` entry count from.
-    code_lines: Vec<Arc<[u32]>>,
+    code_lines: Vec<Arc<[u8]>>,
     /// The profile that the run built.
     profile: BuildProfile,
     /// Per file, its module's path as a panic frame names it
@@ -723,36 +693,20 @@ impl Output {
 
 /// A module's file, and what its uses name.
 struct SkimOut {
-    /// The text's own skim.
-    file: Arc<skims::FileSkim>,
+    file: skims::TextFacts,
     names: modules::Named,
 }
 
-/// Only a fetched or freshly stored entry can populate a check row.
-#[derive(Clone, Copy)]
-enum CheckInput {
-    Row,
-    Full,
-    Fetched,
-    Fresh,
-}
-
-/// A module's `check` entry, as far as `prog_key` needs it.
+/// A module's `check` entry, or its row, as the run holds it.
 struct CheckOut {
-    /// Absent when a compact row suffices for every remaining reader.
+    /// The entry ([`split_sections`]). Absent when a row suffices for every
+    /// remaining reader.
     entry: Option<Arc<[u8]>>,
-    /// The entry's section 5: the module's flow, by which a job orders the
-    /// statements of a module cycle and judges the crossing closures, and
-    /// what [`BodyFacts`] reads.
-    flow: Box<[u8]>,
-    content: Hash128,
+    /// The sections of the entry or of the row, which has some of them empty
+    /// (`selfhost/src/check/kept.hd`).
+    sections: Vec<CacheSection>,
     /// What the run asks of it at once, in bits ([`is`]).
     found: u8,
-    /// Its part of its unit's checks (the entry's section 8), which a job
-    /// reads.
-    joint: Box<[u8]>,
-    /// The C tables of its host traits (the entry's section 9, [`c_tables`]).
-    c_tables: Box<[u8]>,
 }
 
 /// The program as `Collect` decoded it.
@@ -777,202 +731,141 @@ struct ProgramTables {
     decls: OnceLock<unit_decls::Decls>,
 }
 
-/// The declarations of one program, by their sections' indexes. Declaration IDs share the run's path table, so holes
-/// include module paths and declarations outside this program.
-#[derive(Default)]
+/// The declarations of one program, in the sections that hold them: that of
+/// each checked module, and the interface of each unit with a module that has
+/// none, or that waits ([`Section::waits`]). A checked module's section has all
+/// that its unit's interface says of it. A program reaches a small part of its
+/// modules, so a section is indexed when something first asks for a declaration
+/// of it. Precedent: rustc decodes a crate's metadata item by item, as asked.
 struct ProgramItems {
-    sources: Vec<ItemSource>,
-    /// The source of each checked module, and of each unit's interface.
+    paths: Arc<PathTable>,
+    build_profile: BuildProfile,
+    sections: Vec<Section>,
+    /// By a module's path node: the place of its section in `sections`.
+    by_node: HashMap<PathId, u32>,
+    /// The same of each checked module, and of each unit's interface.
     checked: HashMap<usize, u32>,
     interfaces: HashMap<usize, u32>,
-    /// By declaration: its source and its position there.
-    slots: Vec<Option<(u32, u32)>>,
-    /// std's modules, whose entries are read on first use.
-    std: StdModules,
-}
-
-/// What reading a module's `check` entry needs of its run.
-struct EntryCx {
-    paths: Arc<PathTable>,
-    known: Arc<crate::iface::KnownItems>,
-    build_profile: BuildProfile,
-}
-
-/// std's modules in this program. A program reaches a small part of std, so a module's
-/// items and bodies are indexed when something first asks for one of them. Every item
-/// and body of a std module has a path under that module, and its impls are in the
-/// unit interface, so a lookup needs only its own module.
-#[derive(Default)]
-struct StdModules {
-    cx: Option<EntryCx>,
-    /// By the module's path node: its position in `modules`.
-    by_node: HashMap<PathId, u32>,
-    /// By the module's number in the run: the same.
-    by_module: HashMap<usize, u32>,
-    modules: Vec<StdModule>,
-    /// By declaration, for the paths known when the tables were built: 0 for not
-    /// looked up yet, 1 for no std module, else 2 plus its position in `modules`.
+    /// By declaration, for the paths known when the table was built: 0 for not
+    /// looked up yet, 1 for no section, else 2 plus its place in `sections`.
     /// Lookups are frequent, and most ask again for a declaration they asked for.
     known: Vec<std::sync::atomic::AtomicU32>,
 }
 
-struct StdModule {
+struct Section {
+    at: CacheSection,
+    /// The documentation of an interface.
+    docs: Option<CacheSection>,
+    /// The checked module whose `check` entry it is in, when the entry waits
+    /// until something asks for it ([`Run::reads_on_first_use`]).
+    waits: Option<usize>,
+    items: OnceLock<(Items, HashMap<DefId, u32>)>,
+    /// The bodies of an entry that waits. [`Bodies`] has the others.
+    bodies: OnceLock<HashMap<Hash128, LazyBody>>,
+}
+
+impl Section {
+    fn new(at: CacheSection, docs: Option<CacheSection>, waits: Option<usize>) -> Self {
+        Self {
+            at,
+            docs,
+            waits,
+            items: OnceLock::new(),
+            bodies: OnceLock::new(),
+        }
+    }
+}
+
+/// The bodies of the `check` entry `entry` of module `m`, by path hash.
+fn indexed(
     m: usize,
-    entry: Arc<[u8]>,
-    read: OnceLock<Option<StdEntry>>,
+    entry: &Arc<[u8]>,
+    profile: BuildProfile,
+) -> Option<impl Iterator<Item = (Hash128, LazyBody)>> {
+    let entry = Arc::clone(entry);
+    Some(
+        (body_index(&entry, profile)?.into_iter()).map(move |(item, at)| {
+            let lazy = LazyBody {
+                wire: Some((m, Arc::clone(&entry), at)),
+                step: None,
+                forms: OnceLock::new(),
+            };
+            (item, lazy)
+        }),
+    )
 }
 
-struct StdEntry {
-    items: Items,
-    positions: HashMap<DefId, u32>,
-    bodies: HashMap<Hash128, LazyBody>,
-}
-
-impl StdModules {
-    /// The entry of the std module that declares `def`, or `None` when no std module
-    /// does. A module whose entry does not decode reads as empty, and `Collect`
-    /// fails when a body it needs is missing.
-    fn entry_of(&self, def: DefId) -> Option<&StdEntry> {
-        let module = &self.modules[self.module_at(def)? as usize];
-        let cx = self.cx.as_ref()?;
-        module
-            .read
-            .get_or_init(|| StdEntry::read(cx, module.m, &module.entry))
-            .as_ref()
+impl ProgramItems {
+    /// The declarations of a section, and the place of each. One that does not
+    /// decode reads as empty, and `Collect` fails when a body it needs is
+    /// missing.
+    fn read<'s>(&self, section: &'s Section) -> &'s (Items, HashMap<DefId, u32>) {
+        section.items.get_or_init(|| {
+            let CacheSection { bytes, range } = section.at.clone();
+            let items = Items::read(&self.paths, bytes, range).unwrap_or_default();
+            let places = (items.rows().iter().enumerate())
+                .map(|(i, row)| (row.def, u32_of(i)))
+                .collect();
+            (items, places)
+        })
     }
 
-    /// The position in `modules` of the std module that declares `def`.
-    fn module_at(&self, def: DefId) -> Option<u32> {
+    /// The number of the section of the module that declares `def`.
+    fn module_section(&self, def: DefId) -> Option<u32> {
         use std::sync::atomic::Ordering::Relaxed;
-        let cx = self.cx.as_ref()?;
         let known = self.known.get(def.raw() as usize);
-        let at = match known.map_or(0, |k| k.load(Relaxed)) {
+        match known.map_or(0, |k| k.load(Relaxed)) {
             0 => {
-                if def.raw() >= cx.paths.len() {
+                if def.raw() >= self.paths.len() {
                     return None;
                 }
-                let node = cx.paths.def_module(PathId::from_raw(def.raw()));
+                let node = self.paths.def_module(PathId::from_raw(def.raw()));
                 let at = self.by_node.get(&node).copied();
                 if let Some(k) = known {
                     k.store(at.map_or(1, |at| at + 2), Relaxed);
                 }
-                at?
+                at
             }
-            1 => return None,
-            at => at - 2,
-        };
-        Some(at)
-    }
-}
-
-impl StdEntry {
-    fn read(cx: &EntryCx, m: usize, entry: &Arc<[u8]>) -> Option<StdEntry> {
-        let names = Names {
-            paths: &cx.paths,
-            known: &cx.known,
-        };
-        let range = item_section(entry)?;
-        let items = Items::read(&names, entry.clone(), range)?;
-        let mut bodies = HashMap::default();
-        for (item, at) in body_index(entry, cx.build_profile)? {
-            let lazy = LazyBody {
-                wire: Some((m, entry.clone(), at)),
-                step: None,
-                forms: OnceLock::new(),
-            };
-            bodies.insert(item, lazy);
-        }
-        let positions = (items.rows().iter().enumerate())
-            .map(|(i, row)| (row.def, u32_of(i)))
-            .collect();
-        Some(StdEntry {
-            items,
-            positions,
-            bodies,
-        })
-    }
-}
-
-/// Where a program's items come from.
-enum ItemSource {
-    Check(Box<Items>),
-    Interface(Arc<Items>),
-}
-
-impl ItemSource {
-    fn items(&self) -> &Items {
-        match self {
-            ItemSource::Check(items) => items,
-            ItemSource::Interface(items) => items,
+            1 => None,
+            at => Some(at - 2),
         }
     }
-}
 
-impl ProgramItems {
-    /// The section that declares `def`, and its place there.
-    fn place(&self, def: DefId) -> Option<(&Items, usize)> {
-        if let Some(entry) = self.std.entry_of(def)
-            && let Some(at) = entry.positions.get(&def)
-        {
-            return Some((&entry.items, *at as usize));
-        }
-        let (source, at) = (*self.slots.get(def.raw() as usize)?)?;
-        Some((self.sources[source as usize].items(), at as usize))
+    /// The section that declares `def`, by its number, and its place there.
+    fn place(&self, def: DefId) -> Option<(u32, &Items, usize)> {
+        let number = self.module_section(def)?;
+        let (items, places) = self.read(&self.sections[number as usize]);
+        Some((number, items, *places.get(&def)? as usize))
     }
 
     fn get(&self, def: DefId) -> Option<&Row> {
-        let (items, at) = self.place(def)?;
+        let (_, items, at) = self.place(def)?;
         items.rows().get(at)
     }
 
-    /// The documentation of `def`, as its section has it.
-    fn docs(&self, def: DefId) -> &[u8] {
-        (self.place(def)).map_or(&[0; 4], |(items, at)| items.docs(at))
+    /// The documentation of section `number` (`pkg.resolve.item.read_docs`).
+    fn docs(&self, number: u32) -> Option<&[u8]> {
+        let docs = self.sections.get(number as usize)?.docs.as_ref();
+        Some(docs.map_or(&[0; 4], |docs| docs))
     }
 
-    /// The number of the section that holds the declaration `def`: a source's
-    /// place, or past them its std module's.
+    /// The number of the section that holds the declaration `def`.
     fn section_of(&self, def: DefId) -> Option<u32> {
-        let entry = self.std.entry_of(def);
-        if entry.is_some_and(|entry| entry.positions.contains_key(&def)) {
-            return Some(u32_of(self.sources.len()) + self.std.module_at(def)?);
-        }
-        Some((*self.slots.get(def.raw() as usize)?)?.0)
+        self.place(def).map(|(number, ..)| number)
     }
 
     /// The bytes of section `number`, which the stage decodes
     /// (`pkg.program.build.Build.stored`).
     fn section(&self, number: u32) -> Option<&[u8]> {
-        let at = number as usize;
-        match at.checked_sub(self.sources.len()) {
-            None => Some(self.sources[at].items().stored()),
-            Some(at) => {
-                let entry = &self.std.modules.get(at)?.entry;
-                entry.get(item_section(entry)?)
-            }
-        }
+        Some(&self.sections.get(number as usize)?.at)
     }
 
     /// The numbers of the sections that hold the declarations of unit `id`:
     /// its `modules`', or its interface's where one of them has none.
     fn sections_of(&self, id: UnitId, modules: &[ModuleId]) -> Vec<u32> {
-        let of_std = |m: usize| {
-            let at = self.std.by_module.get(&m)?;
-            Some(u32_of(self.sources.len()) + at)
-        };
-        let of = |m: &ModuleId| {
-            self.checked
-                .get(&m.idx())
-                .copied()
-                .or_else(|| of_std(m.idx()))
-        };
-        (modules.iter().map(of).collect::<Option<Vec<_>>>()).unwrap_or_else(|| {
-            self.interfaces
-                .get(&id.idx())
-                .copied()
-                .into_iter()
-                .collect()
-        })
+        let of = |m: &ModuleId| self.checked.get(&m.idx()).copied();
+        (modules.iter().map(of).collect::<Option<Vec<_>>>())
+            .unwrap_or_else(|| Vec::from_iter(self.interfaces.get(&id.idx()).copied()))
     }
 
     /// Whether section `number` has an implementation that no goal's trait or
@@ -981,55 +874,58 @@ impl ProgramItems {
         (self.section(number)).is_some_and(|section| section.last() == Some(&1))
     }
 
+    /// The sections that no entry waits in, each with its number and the declarations that it
+    /// gives the program: an interface gives none of a module whose own is
+    /// among them.
+    fn listed(&self) -> impl Iterator<Item = (u32, &Section, impl Iterator<Item = &Row>)> {
+        (0..)
+            .zip(&self.sections)
+            .filter(|(_, s)| s.waits.is_none())
+            .map(move |(n, section)| {
+                let rows = self.read(section).0.rows().iter().filter(move |row| {
+                    let own = self.module_section(row.def);
+                    own == Some(n)
+                        || own.is_none_or(|own| self.sections[own as usize].waits.is_some())
+                });
+                (n, section, rows)
+            })
+    }
+
     /// The declarations this program holds, each once.
     fn rows(&self) -> impl Iterator<Item = &Row> {
-        (self.sources.iter().enumerate()).flat_map(move |(s, source)| {
-            let rows = source.items().rows().iter().enumerate();
-            rows.filter(move |(i, row)| {
-                self.slots[row.def.raw() as usize] == Some((u32_of(s), u32_of(*i)))
+        self.listed().flat_map(|(.., rows)| rows)
+    }
+
+    /// The sections of a declaration that this program holds and `ours` takes,
+    /// each with whether it is a checked module's. Each is a unit's or a
+    /// module's, so its declarations are taken or left together.
+    fn declaring(&self, ours: impl Fn(DefId) -> bool) -> Vec<(bool, &[u8])> {
+        (self.listed())
+            .filter_map(|(_, section, mut rows)| {
+                (rows.any(|row| ours(row.def))).then_some((section.docs.is_none(), &*section.at))
             })
-            .map(|(_, row)| row)
-        })
+            .collect()
     }
 
-    /// The sources of a declaration that this program holds and `ours` takes.
-    /// Each is a unit's or a module's, so its declarations are taken or left
-    /// together.
-    fn declaring(&self, ours: impl Fn(DefId) -> bool) -> impl Iterator<Item = &ItemSource> {
-        (self.sources.iter().enumerate()).filter_map(move |(s, source)| {
-            let mut rows = source.items().rows().iter().enumerate();
-            rows.any(|(i, row)| {
-                self.slots[row.def.raw() as usize] == Some((u32_of(s), u32_of(i))) && ours(row.def)
-            })
-            .then_some(source)
-        })
-    }
-
-    /// A checked module's items replace earlier versions of those items.
-    fn add_checked(&mut self, m: usize, items: Items) {
-        self.checked.insert(m, u32_of(self.sources.len()));
-        self.add(ItemSource::Check(Box::new(items)), true);
-    }
-
-    /// A unit interface's items fill gaps without replacing checked declarations.
-    fn add_interface(&mut self, unit: usize, iface: Arc<Items>) {
-        self.interfaces.insert(unit, u32_of(self.sources.len()));
-        self.add(ItemSource::Interface(iface), false);
-    }
-
-    fn add(&mut self, source: ItemSource, replace: bool) {
-        let at = u32_of(self.sources.len());
-        for (i, row) in source.items().rows().iter().enumerate() {
-            assert!(row.def.get().is_some(), "program item has a declaration");
-            let def = row.def.raw() as usize;
-            if self.slots.len() <= def {
-                self.slots.resize(def + 1, None);
-            }
-            if replace || self.slots[def].is_none() {
-                self.slots[def] = Some((at, u32_of(i)));
-            }
+    /// Adds `section`, that of `modules`, and gives its number.
+    fn add(&mut self, section: Section, modules: impl Iterator<Item = PathId>) -> u32 {
+        let number = u32_of(self.sections.len());
+        for node in modules {
+            self.by_node.entry(node).or_insert(number);
         }
-        self.sources.push(source);
+        self.sections.push(section);
+        number
+    }
+
+    /// The body with the path hash `hash` of `def`, in an entry that waits.
+    fn waiting_body(&self, hash: Hash128, def: DefId) -> Option<&LazyBody> {
+        let section = &self.sections[self.module_section(def)? as usize];
+        let m = section.waits?;
+        let read = || {
+            let bodies = indexed(m, &section.at.bytes, self.build_profile);
+            bodies.map_or_default(Iterator::collect)
+        };
+        section.bodies.get_or_init(read).get(&hash)
     }
 }
 
@@ -1135,16 +1031,6 @@ impl LazyBody {
     }
 }
 
-/// The key of a fetched package's code, whose key is `original` in the user's
-/// own: a `@track_caller` callee's record says that the call is not in the
-/// root package (`fn.caller.root-package`), so `dbg` prints nothing there
-/// (`module.dbg.dependency`).
-fn foreign_key(original: Hash128) -> Hash128 {
-    let mut key = hd_base::StableHasher::new("dbg-dependency");
-    key.hash(original);
-    key.finish()
-}
-
 /// One run of a module cycle's initialization (`InitOrder`, spec 10
 /// `module.init.cycle.step`): statements `start..end` of `module`, which
 /// run one after another, and their instructions in its `Init` body.
@@ -1203,22 +1089,14 @@ struct Run<'a> {
     /// The build's Wasm target: the width of a `usize` and of an address.
     target: WasmTarget,
     paths: Arc<PathTable>,
-    /// The compiler-known std items, resolved once for the run.
-    known: Arc<crate::iface::KnownItems>,
     /// Per unit: its impl table and `arg_impls` section, built once per
     /// run from its interface on first use.
     toolchain: Hash128,
     /// What the settings and the packages decide, from the graph's job.
     decided: modules::Decided,
-    pipeline: Hash128,
-    /// The pipeline: its body passes, which collection applies, and the
-    /// flags and knobs of its instance and link passes.
-    planner: &'static crate::opt::passes::Pipeline,
     features: HostTargets<WasmFeatures>,
-    /// Every gate input of the build, read by step
-    /// ([`crate::opt::steps::Gates`]); its key is in every owned body's and
-    /// unit's key.
-    gates: crate::opt::steps::Gates,
+    /// Its key is in every owned body's and unit's key.
+    gates: Gates,
     /// The optimizer stage's instances.
     opt: opt_stage::Instances,
     /// The build profile emitted code follows ([`Packages::build_profile`]).
@@ -1269,13 +1147,8 @@ struct Run<'a> {
     /// ([`Self::tuple_plan`]), made when a proof first goes through one.
     template_plans: Vec<OnceLock<Plans>>,
     check: Vec<OnceLock<Option<CheckOut>>>,
-    /// Per module: its test cases and other entry points, section 4 of its
-    /// `check` entry (`entries.rs`).
-    starts: Vec<OnceLock<Box<[u8]>>>,
     /// The test plan, its cases numbered as those of one program.
     plan: OnceLock<Vec<entries::Planned>>,
-    /// Each module's references to `dbg` (`module.dbg.release`).
-    dbg_refs: Vec<OnceLock<Box<[u8]>>>,
     /// Per unit: `InitOrder`'s runs, one list per module cycle of the
     /// unit whose statements sit in several modules.
     init_runs: Vec<OnceLock<Vec<Vec<InitRun>>>>,
@@ -1285,13 +1158,6 @@ struct Run<'a> {
     map_instructions: bool,
     /// The session this run links one more module of ([`Packages::session`]).
     session: Option<&'a Session>,
-    /// The interfaces an earlier build left in [`Packages::reuse`], which
-    /// this run takes where their keys still hold.
-    reused: Option<&'a Reused>,
-    /// Each of them by the key of its unit's source, a member's own last.
-    left: Vec<(Hash128, &'a ReusedIface)>,
-    /// What this run leaves in an empty [`Packages::reuse`], by such keys.
-    reusing: Option<Mutex<HashMap<Hash128, ReusedIface>>>,
     /// The REPL input modules of the root package.
     repl_inputs: ReplInputs,
     /// The files a check is narrowed to ([`Packages::check_roots`]).
@@ -1302,9 +1168,6 @@ struct Run<'a> {
     /// Per module, for a run with a query: what its check gave an editor
     /// ([`Run::asked_of`]), which only the front stage reads.
     told: Vec<OnceLock<Vec<u8>>>,
-    /// Per REPL input: its input interface's top-level bindings, read from
-    /// its `check` entry (`cli.repl.declarations.bindings`).
-    input_bindings: Vec<OnceLock<Vec<u8>>>,
     /// Per module: what its flow tells of its bodies, read once
     /// ([`Run::body_facts`]).
     body_facts: Vec<OnceLock<BodyFacts>>,
@@ -1328,7 +1191,6 @@ struct RunCaches {
     /// What the packages say of their host traits ([`Run::host_owners`]).
     host_owners: OnceLock<Vec<u8>>,
     /// Which unit declares what (`docs/compiler/type-checking.md` (trait solver) §3.2), built on first use.
-    owners: OnceLock<OwnerMap>,
     /// Each generic instance's body after the passes
     /// (`Env::instance_body`), owned once by the bottom-up walk
     /// (`own::Run::owned_bottom_up`); or that it has none, or why the passes
@@ -1555,7 +1417,7 @@ pub struct Packages<'a> {
     /// keeps the test profile (`cli.profile.test`, `cli.profile.test.release`).
     pub build_profile: BuildProfile,
     /// The engine the build is tuned for (`docs/compiler/optimizer.md` (optimization pipelines) §5). With
-    /// `level` it selects the pipeline (`crate::opt::passes::pipeline`) and the
+    /// `level` it selects the pipeline (`selfhost/src/opt/pipeline.hd`) and the
     /// code generation, whose content, not the target's
     /// name, is part of every code key. The default is the default engine's
     /// target, `V8` (Node).
@@ -1567,9 +1429,6 @@ pub struct Packages<'a> {
     /// and `hd test --release` for a test run, whose build profile stays
     /// checked.
     pub level: OptLevel,
-    /// The pipeline, when not `target` and `level`'s
-    /// ([`crate::opt::passes::pipeline`]): a test's one-flag pipeline.
-    pub pipeline: Option<&'static crate::opt::passes::Pipeline>,
     /// Whether the output holds each root-package module's scope
     /// ([`Output::scopes`]), which `hd doc` resolves its links in.
     pub doc_scopes: bool,
@@ -1591,9 +1450,6 @@ pub struct Packages<'a> {
     /// Cached source/check entries and the linking ABI of earlier REPL
     /// inputs: the build links as one more module of that session.
     pub session: Option<&'a Session>,
-    /// The unit interfaces an earlier build of the caller decoded or
-    /// built ([`Reuse`]); an empty one is filled by this build.
-    pub reuse: Option<&'a Reuse>,
     /// For a `Goal::ReplInput { input }` with a session: build every input
     /// from this number to `input` as one module, for a rebuild that holds
     /// many inputs in one instance (`docs/compiler/live-execution.md`
@@ -1642,13 +1498,6 @@ pub struct Packages<'a> {
 }
 
 impl Packages<'_> {
-    /// The pipeline this build runs.
-    #[must_use]
-    pub fn planner(&self) -> &'static crate::opt::passes::Pipeline {
-        self.pipeline
-            .unwrap_or_else(|| crate::opt::passes::pipeline(self.target, self.level))
-    }
-
     /// A native build and a run of that build name the same artifact
     /// whenever no package provider can change the selected engine.
     #[must_use]
@@ -1678,70 +1527,6 @@ impl Packages<'_> {
         }
         targets
     }
-}
-
-/// The unit interfaces one build leaves for the caller's later builds
-/// over the same store, such as the check and program builds of one
-/// conformance case (#1423). The first build given an empty `Reuse` fills
-/// it with its interners and each interface it read or built. A later
-/// build adopts those interners and takes a unit's interface whenever
-/// its keys still hold, so it neither reads nor decodes the entry again.
-/// Later builds only read it.
-///
-/// Cost: one map insert and a copy of the encoded interface and header
-/// per unit in the filling build. Later builds share the interface bytes
-/// for publication and replay findings under the full header key. A reading build
-/// pays a key and a map probe per unit, in place of the entry read, its
-/// checksum and the decode. Its counters count no `iface` or `reads`
-/// lookup for a reused unit.
-#[derive(Default)]
-pub struct Reuse {
-    snapshot: OnceLock<Reused>,
-}
-
-impl Reuse {
-    /// Give a workspace member a private slot for its library → test pair.
-    /// The first member fills the shared snapshot directly. Later members
-    /// share its interners and interfaces, retaining only their own root
-    /// additions until the second role finishes.
-    #[must_use]
-    pub fn for_member(&self) -> Option<Self> {
-        let seed = self.snapshot.get()?;
-        Some(Self {
-            snapshot: OnceLock::from(Reused {
-                target: seed.target,
-                paths: Arc::clone(&seed.paths),
-                known: Arc::clone(&seed.known),
-                ifaces: Arc::clone(&seed.ifaces),
-                member: Some(OnceLock::new()),
-            }),
-        })
-    }
-}
-
-/// What [`Reuse`] holds: the filling build's interners, which the reused
-/// interfaces' items name, and the interfaces by the key of their unit's source.
-struct Reused {
-    target: WasmTarget,
-    paths: Arc<PathTable>,
-    known: Arc<crate::iface::KnownItems>,
-    ifaces: Arc<HashMap<Hash128, ReusedIface>>,
-    member: Option<OnceLock<HashMap<Hash128, ReusedIface>>>,
-}
-
-/// One reused interface, as its row has it, with what the loop reads to decide
-/// whether a later build may take it: the key of what its build read, and the
-/// note of its row. Its findings re-emit against the reading build's files, as
-/// on a cache hit.
-struct ReusedIface {
-    read: Hash128,
-    note: Vec<u8>,
-    row: Arc<[u8]>,
-    /// Shared by the builds that take it, and decoded once for all.
-    made: Arc<OnceLock<Option<Arc<Items>>>>,
-    /// The row of what its uses reported, by a stricter key than the
-    /// interface's (in particular, body-only uses can change).
-    header: Option<(Hash128, Arc<[u8]>)>,
 }
 
 /// A validated cache payload that retains the store's backing allocation.
@@ -2045,7 +1830,6 @@ fn run_setup<'r>(
             (id, session || source.partial())
         })
         .collect();
-    let planner = packages.planner();
     let build_profile = match goal {
         // The engine keeps its state across `step`s, which a checked
         // case's end would reinitialize, so its caller picks a profile.
@@ -2059,8 +1843,8 @@ fn run_setup<'r>(
     // Whether the ownership passes' output is verified
     // ([`Packages::verify_own`]): always in a debug build, otherwise in a
     // checked or verifying build with the `checked-builds` feature.
-    let gates = crate::opt::steps::Gates::new(
-        planner,
+    let gates = Gates::new(
+        (packages.target, packages.level),
         build_profile,
         cfg!(feature = "checked-builds") && packages.checked,
         cfg!(debug_assertions)
@@ -2069,8 +1853,8 @@ fn run_setup<'r>(
     let graph_phase = phase("module graph");
     let settings = modules::Settings {
         single_file: packages.single_file,
-        checked: gates.checked(),
-        report: cfg!(feature = "checked-report") && gates.checked() && packages.report,
+        checked: gates.checked,
+        report: cfg!(feature = "checked-report") && gates.checked && packages.report,
         profile: packages.profile.as_deref(),
         hosts: &packages.host_packages,
         repl: match goal {
@@ -2105,7 +1889,7 @@ fn run_setup<'r>(
         deps,
         skims,
         named,
-        loops,
+        wrong,
         decided,
         skimmed,
     } = opened;
@@ -2119,22 +1903,7 @@ fn run_setup<'r>(
     drop(graph_phase);
     let n = table.modules.len();
     let nf = table.units.len();
-    let pipeline = planner.key();
-    // A build that reads a filled `Reuse` names its items through the
-    // filling build's interners.
-    // An interface may hold what a `usize` is, so only a filling build of this
-    // build's target is reused.
-    let reused = packages
-        .reuse
-        .and_then(|r| r.snapshot.get())
-        .filter(|r| r.target == packages.wasm_target);
-    let (paths, known) = if let Some(r) = reused {
-        (Arc::clone(&r.paths), Arc::clone(&r.known))
-    } else {
-        let paths = PathTable::new();
-        let known = crate::iface::KnownItems::new(&paths);
-        (Arc::new(paths), Arc::new(known))
-    };
+    let paths = Arc::new(PathTable::new());
     let module_nodes = table
         .modules
         .iter()
@@ -2168,14 +1937,11 @@ fn run_setup<'r>(
         texts,
         target: packages.wasm_target,
         paths,
-        known,
         toolchain,
         decided,
         host_packages: packages.host_packages.clone(),
         declaration_sources: packages.host_declaration_sources.clone(),
         features: packages.wasm_features(),
-        pipeline,
-        planner,
         gates,
         opt: opt_stage::Instances::default(),
         build_profile,
@@ -2187,7 +1953,7 @@ fn run_setup<'r>(
             packages.checked,
             packages.verify_tir,
         ),
-        summaries: gates.runs(Step::Summarize).then(Box::default),
+        summaries: gates.optimized.then(Box::default),
         fetched: std::iter::once(false)
             .chain(packages.deps.iter().map(|d| d.fetched))
             .chain(std::iter::once(false))
@@ -2214,9 +1980,7 @@ fn run_setup<'r>(
         unsupported: Mutex::default(),
         template_plans: (0..n).map(|_| OnceLock::new()).collect(),
         check: (0..n).map(|_| OnceLock::new()).collect(),
-        starts: (0..n).map(|_| OnceLock::new()).collect(),
         plan: OnceLock::new(),
-        dbg_refs: (0..n).map(|_| OnceLock::new()).collect(),
         init_runs: (0..nf).map(|_| OnceLock::new()).collect(),
         // A mapped, session, or TIR-rendering build is one program.
         test_chunks: packages.test_chunks.filter(|_| {
@@ -2227,20 +1991,6 @@ fn run_setup<'r>(
         }),
         map_instructions: packages.instruction_origins,
         session: packages.session,
-        reused,
-        left: (reused.into_iter())
-            .flat_map(|r| {
-                let member = r.member.as_ref().and_then(OnceLock::get);
-                r.ifaces.iter().chain(member.into_iter().flatten())
-            })
-            .map(|(own, left)| (*own, left))
-            .collect(),
-        reusing: (packages.reuse.is_some()
-            && reused.is_none_or(|seed| {
-                matches!(goal, Goal::Analyze)
-                    && seed.member.as_ref().is_some_and(|m| m.get().is_none())
-            }))
-        .then(|| Mutex::new(HashMap::default())),
         repl_inputs,
         check_roots: packages.check_roots.clone(),
         check_output: packages.check_output,
@@ -2249,7 +1999,6 @@ fn run_setup<'r>(
             Some(_) => (0..n).map(|_| OnceLock::new()).collect(),
             None => Vec::new(),
         },
-        input_bindings: (0..n).map(|_| OnceLock::new()).collect(),
         body_facts: (0..n).map(|_| OnceLock::new()).collect(),
         own_text: Mutex::new(std::collections::BTreeMap::new()),
         #[cfg(feature = "testing")]
@@ -2269,20 +2018,7 @@ fn run_setup<'r>(
             )),
         );
     }
-    for (span, message) in &loops {
-        lock(&run.diags).error(&Code::MODULE_CYCLE, *span, message);
-    }
-    for message in &run.table.package_cycles {
-        lock(&run.diags).error(&Code::PACKAGE_CYCLE, modules::NOWHERE, message);
-    }
-    for (file, code, message) in &run.table.problems {
-        let span = Span {
-            file: *file,
-            lo: 0,
-            hi: 0,
-        };
-        lock(&run.diags).error(code, span, message);
-    }
+    lock(&run.diags).append(&wrong);
     drop(setup);
     Ok(run)
 }
@@ -2293,20 +2029,6 @@ fn run_setup<'r>(
 #[inline(never)]
 fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -> Output {
     run.stop_source_error();
-    if let (Some(reuse), Some(left)) = (packages.reuse, &run.reusing) {
-        let ifaces = std::mem::take(&mut *lock(left));
-        if let Some(member) = run.reused.and_then(|r| r.member.as_ref()) {
-            let _ = member.set(ifaces);
-        } else {
-            let _ = reuse.snapshot.set(Reused {
-                target: run.target,
-                paths: Arc::clone(&run.paths),
-                known: Arc::clone(&run.known),
-                ifaces: Arc::new(ifaces),
-                member: None,
-            });
-        }
-    }
     run.check_host_declarations();
     let (ungranted, case_needs) = run.needs(packages.grants.as_ref());
     let c_tables = if packages.c_tables {
@@ -2346,26 +2068,6 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
     } else {
         (run.wasm.take(), run.chunk_wasm.take().unwrap_or_default())
     };
-    #[cfg(feature = "host-artifacts")]
-    let (mut wasm, mut diags) = (wasm, diags);
-    #[cfg(feature = "host-artifacts")]
-    let host_artifacts = match wasm.as_deref().map(host_artifacts).transpose() {
-        Ok(artifacts) => artifacts.flatten(),
-        Err(why) => {
-            diags.internal_error(
-                Span {
-                    file: FileId::NONE,
-                    lo: 0,
-                    hi: 0,
-                },
-                why,
-            );
-            wasm = None;
-            None
-        }
-    };
-    #[cfg(not(feature = "host-artifacts"))]
-    let host_artifacts = None;
     let session_added = wasm.as_ref().and_then(|_| run.session_added.take());
     let ifaces = run
         .table
@@ -2383,7 +2085,7 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
     // frame in the body names.
     let test_bodies = (plan.iter())
         .map(|p| {
-            let names = run.names();
+            let names = &run.paths;
             let item = names.item(&p.case.module, &p.item);
             (names.path(item), p.case.name.clone())
         })
@@ -2413,7 +2115,6 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
         tests: plan.into_iter().map(|p| p.case).collect(),
         wasm,
         chunks,
-        host_artifacts,
         instruction_origins: run.instruction_origins.take().unwrap_or_default(),
         diags,
         reports: Vec::new(),
@@ -2432,7 +2133,7 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
             })
             .collect(),
         code_lines: (run.skim.iter())
-            .map(|s| Arc::from(s.file.code_line_numbers.as_slice()))
+            .map(|s| Arc::clone(&s.file.code_line_numbers))
             .collect(),
         profile: run.build_profile,
         printed: std::mem::take(&mut run.decided.framed),
@@ -2462,7 +2163,7 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
         level: packages.level,
         checked: packages.checked,
         toolchain: run.toolchain,
-        pipeline: run.pipeline,
+        pipeline: run.gates.key,
     };
     output.settle();
     #[cfg(feature = "checked-report")]
@@ -2487,45 +2188,14 @@ fn run_output(mut run: Box<Run<'_>>, host: &Host<'_>, packages: &Packages<'_>) -
 /// it.
 fn failed_output(diags: DiagBuf, packages: &Packages<'_>, toolchain: Hash128) -> Output {
     let mut output = Output {
-        analysis_diags: DiagBuf::default(),
-        ungranted: Vec::new(),
-        case_needs: Vec::new(),
-        c_tables: Vec::new(),
-        wasm: None,
-        chunks: Vec::new(),
-        host_artifacts: None,
-        instruction_origins: Vec::new(),
         diags,
-        reports: Vec::new(),
-        files: Vec::new(),
-        texts: Texts::lazy(&[], &[]),
-        uses: Vec::new(),
-        source_hashes: Vec::new(),
-        modules: Vec::new(),
-        checks: Vec::new(),
-        code_lines: Vec::new(),
         profile: packages.build_profile,
-        printed: Vec::new(),
-        test_bodies: Vec::new(),
-        shown_roots: Vec::new(),
-        counters: Counters::default(),
-        ifaces: Vec::new(),
-        doc_pages: Vec::new(),
-        scopes: Vec::new(),
-        editor: None,
-        tir_text: std::collections::BTreeMap::new(),
-        own_text: std::collections::BTreeMap::new(),
-        fixture_notes: Vec::new(),
-        #[cfg(feature = "fixtures")]
-        fixture_layouts: Vec::new(),
-        tests: Vec::new(),
-        session_added: None,
         target: packages.target,
         features: packages.features,
         level: packages.level,
         checked: packages.checked,
         toolchain,
-        pipeline: packages.planner().key(),
+        ..Output::default()
     };
     output.settle();
     output
@@ -2578,7 +2248,7 @@ impl Run<'_> {
     /// Whether the build links the linear backend's checked runtime
     /// (the internal allocation/count audit setting).
     fn checked(&self) -> bool {
-        self.gates.checked()
+        self.gates.checked
     }
 
     /// Whether this checked build links the checked report's hooks.
@@ -2588,7 +2258,7 @@ impl Run<'_> {
 
     /// Whether the ownership passes' output is verified.
     fn verifies_own(&self) -> bool {
-        self.gates.verifies()
+        self.gates.verify
     }
 
     /// Whether the ownership summaries are made and read: the summary
@@ -2639,27 +2309,6 @@ impl Run<'_> {
         self.module_nodes.get(&node).is_some_and(|m| {
             usize::from(self.table.modules[m.idx()].package) + 1 == self.table.packages.len()
         })
-    }
-
-    fn names(&self) -> Names<'_> {
-        Names {
-            paths: &self.paths,
-            known: &self.known,
-        }
-    }
-
-    /// What the prelude names, each with its name, in the prelude's order.
-    fn prelude_names(&self) -> Vec<(DefId, &'static str)> {
-        let mut out = Vec::new();
-        for &(module, bindings) in crate::iface::PRELUDE {
-            let unit = self.table.unit_of_module(module);
-            let Some(iface) = unit.and_then(|unit| self.iface_of(unit)) else {
-                continue;
-            };
-            let named = |name| iface.export(module, self.paths.symbols.intern(name));
-            out.extend((bindings.iter()).filter_map(|&name| Some((named(name)?, name))));
-        }
-        out
     }
 
     fn analyze(&self) -> bool {
@@ -2785,28 +2434,20 @@ impl Run<'_> {
         diagnostics::report_stop(&mut diags, s, e);
     }
 
-    /// Reports collection's stop at an instantiation limit
-    /// (`types.generic.instantiation-depth.error`) on the call that would
-    /// exceed it, in the module that holds the calling body's source: a
-    /// derive instance's is its template's ([`Env::source_span`]).
-    fn too_deep(&self, env: &Env<'_>, at: Option<SourceAt>, message: &str) {
-        let span = at.and_then(|at| env.source_span(at)).unwrap_or(NOWHERE);
-        lock(&self.diags).error(&Code::INSTANTIATION_TOO_DEEP, span, message);
-    }
-
     fn item_module(&self, item: DefId) -> Option<ModuleId> {
         self.module_nodes
-            .get(&self.names().module_node(item))
+            .get(&self.paths.module_node(item))
             .copied()
     }
 
     /// What the checker tells of module `m`'s bodies; none when it has
     /// errors.
     fn body_facts(&self, m: usize) -> Option<&BodyFacts> {
-        Some(self.body_facts.get(m)?.get_or_init(|| {
-            let flow = (self.check[m].get()).and_then(|c| c.as_ref().map(|c| &*c.flow));
-            BodyFacts::read(flow.unwrap_or_default(), &self.names())
-        }))
+        Some(
+            self.body_facts
+                .get(m)?
+                .get_or_init(|| BodyFacts::read(self.check_part(m, CheckOut::FLOW), &self.paths)),
+        )
     }
 
     fn lookup(&self, kind: EntryKind, key: Hash128) -> Option<Vec<CacheSection>> {
@@ -2866,13 +2507,16 @@ impl Run<'_> {
         if let Some(p) = self.program.get() {
             return Some(p);
         }
-        let names = self.names();
-        let mut items = ProgramItems::default();
-        items.std.cx = Some(EntryCx {
+        let names = &self.paths;
+        let mut items = ProgramItems {
             paths: Arc::clone(&self.paths),
-            known: Arc::clone(&self.known),
             build_profile: self.build_profile,
-        });
+            sections: Vec::new(),
+            by_node: HashMap::default(),
+            checked: HashMap::default(),
+            interfaces: HashMap::default(),
+            known: Vec::new(),
+        };
         let mut bodies: HashMap<Hash128, LazyBody> = HashMap::default();
         for m in 0..self.table.modules.len() {
             let Some(Some(c)) = self.check[m].get() else {
@@ -2886,27 +2530,20 @@ impl Run<'_> {
             }
             // A build takes no rows, so each checked module has its entry.
             let entry = c.entry.as_ref()?;
-            if self.reads_on_first_use(m) {
-                let at = u32_of(items.std.modules.len());
-                items.std.by_node.insert(self.module_node(m), at);
-                items.std.by_module.insert(m, at);
-                items.std.modules.push(StdModule {
-                    m,
-                    entry: Arc::clone(entry),
-                    read: OnceLock::new(),
-                });
+            let at = CacheSection {
+                bytes: Arc::clone(entry),
+                range: item_section(entry)?,
+            };
+            let waits = self.reads_on_first_use(m).then_some(m);
+            let node = std::iter::once(self.module_node(m));
+            let number = items.add(Section::new(at, None, waits), node);
+            items.checked.insert(m, number);
+            if waits.is_some() {
                 continue;
             }
-            let range = item_section(entry)?;
-            items.add_checked(m, Items::read(&names, Arc::clone(entry), range)?);
             // An earlier REPL input's bodies yield to this build's.
             let kept = self.is_kept(m);
-            for (item, at) in body_index(entry, self.build_profile)? {
-                let lazy = LazyBody {
-                    wire: Some((m, Arc::clone(entry), at)),
-                    step: None,
-                    forms: OnceLock::new(),
-                };
+            for (item, lazy) in indexed(m, entry, self.build_profile)? {
                 if kept {
                     bodies.entry(item).or_insert(lazy);
                 } else {
@@ -2914,9 +2551,22 @@ impl Run<'_> {
                 }
             }
         }
-        for f in 0..self.table.units.len() {
-            if let Some(i) = self.iface_of(UnitId::from_raw(u32_of(f))) {
-                items.add_interface(f, Arc::clone(i));
+        for (u, unit) in self.table.units.iter().enumerate() {
+            let given = |m: &ModuleId| {
+                let number = items.checked.get(&m.idx());
+                number.is_some_and(|n| items.sections[*n as usize].waits.is_none())
+            };
+            if unit.modules.iter().all(given) {
+                continue;
+            }
+            if let Some(held) = self.held(unit.id) {
+                let [at, _, _, _, _, _, docs, _] = &held.sections[..] else {
+                    return None;
+                };
+                let nodes = unit.modules.iter().map(|m| self.module_node(m.idx()));
+                let section = Section::new(at.clone(), Some(docs.clone()), None);
+                let number = items.add(section, nodes);
+                items.interfaces.insert(u, number);
             }
         }
         // A module cycle's runs that split a module's init: one body per
@@ -2941,7 +2591,7 @@ impl Run<'_> {
                 }
             }
         }
-        items.std.known = (0..self.paths.len())
+        items.known = (0..self.paths.len())
             .map(|_| std::sync::atomic::AtomicU32::new(0))
             .collect();
         let _ = self.program.set(Box::new(ProgramTables {
@@ -3031,7 +2681,7 @@ impl Run<'_> {
     /// A lifted generic local function's own body, sub-body `sub`
     /// (`pkg.tir.lift`), renders as `path#sub`.
     fn render_own(&self, p: &ProgramTables, def: DefId, sub: u16, body: &Body) {
-        let item = self.names().path(def);
+        let item = self.paths.path(def);
         if !self.renders_tir(&item) {
             return;
         }
@@ -3077,7 +2727,7 @@ impl Run<'_> {
             &mut deep,
         );
         deep.bytes.extend_from_slice(body.bytes());
-        tir_view::text(&self.names(), &deep.bytes, &kept, &|def| {
+        tir_view::text(&self.paths, &deep.bytes, &kept, &|def| {
             p.items.section(p.items.section_of(def)?)
         })
     }
@@ -3091,29 +2741,6 @@ impl Run<'_> {
                 Some(body)
             })
             .as_ref()
-    }
-
-    /// What the stages key a result made from the checked body of `def` by: its
-    /// stored bytes, and what `pkg.tir.edits` changes in the body as it is read.
-    fn code_key(&self, def: DefId, b: &LazyBody) -> Option<Hash128> {
-        let (m, bytes) = b.code()?;
-        let mut hash = b
-            .tir_hash()
-            .unwrap_or_else(|| crate::tir::body::tir_hash(bytes));
-        if let Some((_, to)) = self.checked_room_call(def) {
-            hash = checked_rooms::key(hash, self.names().path_hash(to));
-        }
-        if self.foreign(m) {
-            hash = foreign_key(hash);
-        }
-        if let Some(step) = &b.step {
-            let mut k = hd_base::StableHasher::new("init-run");
-            k.hash(hash);
-            k.u32(step.insts.start);
-            k.u32(step.insts.end);
-            hash = k.finish();
-        }
-        Some(hash)
     }
 
     /// Whether module `m` is of a fetched package, not the user's own code
@@ -3149,50 +2776,37 @@ impl Run<'_> {
             return None;
         };
         let held = hold.as_ref()?;
-        let def = self.names().item(
+        let def = self.paths.item(
             &format!("{}.{entry}", hd_project::package_ident(&self.package)),
             &held.func,
         );
         Some((def, held.active))
     }
 
-    /// `Collect` (`docs/compiler/back-half.md` §11.3): `prog_key`, then instances, then code
-    /// keys; hits are looked up here, and only misses become `Emit` tasks.
+    /// `Collect` (`docs/compiler/back-half.md` §11.3): the program's key, which the loop
+    /// gave (`selfhost/src/graph/program.hd`), then instances, then code keys; hits are looked up here, and only misses become `Emit` tasks.
     /// A program's roots are `main` (with its report), or for a test run
     /// each running case (`docs/compiler/engines-and-test-runner.md` §19.1).
     fn collect(&self) -> bool {
         if lock(&self.diags).has_errors() {
             return false;
         }
-        let names = self.names();
+        let names = &self.paths;
         // A root in no module has no body, which collection refuses.
         let module = |path: &str| self.table.module(path).map(ModuleId::idx);
-        let (entry_key, roots) = match &self.goal {
-            Goal::Fixture { modules } => (
-                (modules.iter())
-                    .map(|m| format!("{}.{m}", hd_project::package_ident(&self.package)))
-                    .collect::<Vec<_>>()
-                    .join(","),
-                Vec::new(),
-            ),
+        let root = |path: &str, item: &str| vec![(names.item(path, item), module(path))];
+        let roots = match &self.goal {
+            Goal::Fixture { .. } => Vec::new(),
             Goal::Program { entry } | Goal::Scenario { entry, .. } => {
-                let entry_module = format!("{}.{entry}", hd_project::package_ident(&self.package));
-                let root = names.item(&entry_module, "main");
-                let at = module(&entry_module);
-                (entry_module, vec![(root, at)])
+                let package = hd_project::package_ident(&self.package);
+                root(&format!("{package}.{entry}"), "main")
             }
             // An input is a script: its init is the root.
             Goal::ReplInput { input } => {
-                let entry_module =
-                    hd_project::module_path(&self.package, &hd_project::repl_file(*input));
-                let root = self.init_def(&entry_module);
-                let at = module(&entry_module);
-                (entry_module, vec![(root, at)])
+                let path = hd_project::module_path(&self.package, &hd_project::repl_file(*input));
+                vec![(self.init_def(&path), module(&path))]
             }
-            Goal::Tests {
-                module: only,
-                filter,
-            } => {
+            Goal::Tests { .. } => {
                 let cases: Vec<(DefId, Option<usize>)> = self
                     .test_plan()
                     .into_iter()
@@ -3202,107 +2816,15 @@ impl Run<'_> {
                 if cases.is_empty() {
                     return false;
                 }
-                let key = format!(
-                    "test:{}:{}",
-                    only.as_deref().unwrap_or("*"),
-                    filter.as_deref().unwrap_or("")
-                );
-                (key, cases)
+                cases
             }
-            Goal::Engine => {
-                let root = names.item(ENGINE_MODULE, "step");
-                (
-                    ENGINE_MODULE.to_owned(),
-                    vec![(root, module(ENGINE_MODULE))],
-                )
-            }
+            Goal::Engine => root(ENGINE_MODULE, "step"),
             Goal::Analyze | Goal::CheckTests => return false,
         };
-        if matches!(self.goal, Goal::Program { .. } | Goal::Scenario { .. })
-            && let Some(m) = self
-                .table
-                .modules
-                .iter()
-                .position(|module| module.path == entry_key)
-            && let Some((lo, hi)) = self.skim_of(m).file.private_main
-        {
-            let span = Span {
-                file: self.table.modules[m].file,
-                lo,
-                hi,
-            };
-            lock(&self.diags).error(
-                &Code::MISSING_ENTRY_POINT,
-                span,
-                &format!(
-                    "`{entry_key}` has a private `main`; make it `pub` to use it as the entry point"
-                ),
-            );
+        // The loop gives none when a module of the package has no check.
+        let Some(&pkey) = self.looping.program.get() else {
             return false;
-        }
-        let mut modules: Vec<(&str, Hash128)> = Vec::new();
-        // std's content is in the toolchain key; a dependency's reached
-        // modules count as the root's do.
-        let std = self.table.packages.len() - 1;
-        for (m, module) in self.table.modules.iter().enumerate() {
-            let counted = module.package == 0 || usize::from(module.package) != std;
-            match self.check[m].get() {
-                Some(Some(c)) if counted => {
-                    // A fetched module's code differs from the same module
-                    // built as the user's own: its call sites are not in the
-                    // root package (`fn.caller.root-package`), so its `dbg`
-                    // calls print nothing (`module.dbg.dependency`).
-                    let hash = if self.fetched[usize::from(module.package)] {
-                        foreign_key(c.content)
-                    } else {
-                        c.content
-                    };
-                    modules.push((module.path.as_str(), hash));
-                }
-                _ if module.package == 0 && self.builds_module(m) => {
-                    return false;
-                }
-                _ => {}
-            }
-        }
-        // A scenario links different exports (`hd.cancel`) from a program
-        // of the same entry, so its link key names the goal; a hold
-        // changes the held call's code, so the key names it too, stub
-        // variant included.
-        let keyed_entry = match &self.goal {
-            Goal::Scenario {
-                hold: Some(held), ..
-            } => format!(
-                "scenario:hold={}:active={}:{}",
-                held.func, held.active, entry_key
-            ),
-            Goal::Scenario { .. } => format!("scenario:{entry_key}"),
-            Goal::Fixture { .. } => format!("fixture:{entry_key}"),
-            _ => entry_key.clone(),
         };
-        let keyed_entry = format!(
-            "linear:checked={}:report={}:{}",
-            self.checked(),
-            self.report(),
-            keyed_entry
-        );
-        let keyed_entry = self.decided.contract.map_or_else(
-            || keyed_entry.clone(),
-            |k| format!("{keyed_entry}:package-host={:032x}", k.0),
-        );
-        // A test program that may split keys on the price it is cut at,
-        // and its entry leads with the chunks' case counts.
-        let keyed_entry = match self.test_chunks {
-            Some(price) => format!("{keyed_entry}:chunks={}/{}", price.page, price.relink),
-            None => keyed_entry,
-        };
-        let pkey = prog_key(
-            self.toolchain,
-            self.features.key(self.gates.key()),
-            self.build_profile,
-            &keyed_entry,
-            &modules,
-        );
         // A session module's link depends on the session: it is not cached.
         if !self.map_instructions
             && self.session.is_none()
@@ -3337,7 +2859,6 @@ impl Run<'_> {
         let tests = matches!(self.goal, Goal::Tests { .. } | Goal::Engine);
         self.with_env(p, |env| {
             let starts = Starts {
-                entry: entry_key,
                 cases: roots,
                 price: self.test_chunks.filter(|_| tests),
             };
@@ -3380,17 +2901,9 @@ impl Run<'_> {
         };
         let collected = match self.stage(Stage::Collect, collected)? {
             Ok(collected) => collected,
-            Err(Stop::TooDeep(at, message)) => {
-                self.too_deep(env, at, &message);
-                return None;
-            }
-            Err(Stop::NoEntry) => {
-                let entry = &starts.entry;
-                lock(&self.diags).error(
-                    &Code::MISSING_ENTRY_POINT,
-                    NOWHERE,
-                    &format!("`{entry}` has no `fn main` or top-level statements"),
-                );
+            Err(refused) => {
+                let span = refused.span.unwrap_or(NOWHERE);
+                lock(&self.diags).error(&refused.code, span, &refused.message);
                 return None;
             }
         };
@@ -3428,7 +2941,6 @@ impl Run<'_> {
         let collected = crate::sched::par_map(&bounds, |&(lo, hi)| {
             self.with_env(p, |env| {
                 let starts = Starts {
-                    entry: full.starts.entry.clone(),
                     cases: full.starts.cases[lo..hi].to_vec(),
                     price: None,
                 };
@@ -3444,14 +2956,13 @@ impl Run<'_> {
     /// executable: no Termination conversion or host providers are installed.
     #[cfg(feature = "fixtures")]
     fn collect_fixture(&self, p: &ProgramTables, pkey: Hash128) -> bool {
-        let names = self.names();
+        let names = &self.paths;
         let paths = self.fixture_modules();
         let module_nodes: HashSet<PathId> = paths.iter().map(|m| names.module(m)).collect();
         self.with_env(p, |env| {
-            // Every declaration of the case, by its slot.
-            let declared: Vec<DefId> = (p.items.slots.iter().enumerate())
-                .filter(|(_, slot)| slot.is_some())
-                .map(|(def, _)| DefId::from_raw(u32_of(def)))
+            // Every declaration of the case.
+            let declared: Vec<DefId> = (p.items.rows())
+                .map(|row| row.def)
                 .filter(|def| module_nodes.contains(&names.module_node(*def)))
                 .collect();
             let structs = declared.iter().copied().filter(|def| {
@@ -3483,27 +2994,15 @@ impl Run<'_> {
                 .filter(|d| !env.is_generic(*d))
                 .map(|d| (d, Some(0)))
                 .collect();
-            let starts = Starts {
-                entry: String::new(),
-                cases,
-                price: None,
-            };
+            let starts = Starts { cases, price: None };
             let Some(out) = self.collect_program(p, env, starts, pkey) else {
                 return false;
             };
-            // Which declaration slots have an instance: one pass over the
-            // instances, then one read per definition. A std instance, as the
-            // runtime's allocator, lies past the program's slots and is no
-            // definition of the case.
-            let mut present = vec![false; p.items.slots.len()];
-            for of in &out.collected.instances {
-                if let Some(x) = present.get_mut(of.item.raw() as usize) {
-                    *x = true;
-                }
-            }
+            let instances = out.collected.instances.iter();
+            let present: HashSet<DefId> = instances.map(|of| of.item).collect();
             let mut notes = Vec::new();
             for d in definitions {
-                if env.is_generic(d) && !present[d.raw() as usize] {
+                if env.is_generic(d) && !present.contains(&d) {
                     notes.push(format!(
                         "skipped {}: no concrete instantiation named by the case",
                         names.path(d)
@@ -3577,7 +3076,7 @@ impl Run<'_> {
                     return init;
                 }
                 let run = format!("run{}", r.start);
-                (self.names()).member(init, PathKind::Hidden, &run)
+                self.paths.member(init, PathKind::Hidden, &run)
             })
             .collect()
     }
@@ -3596,7 +3095,7 @@ impl Run<'_> {
         p.decls.get_or_init(|| {
             let _span = phase("declarations: deep hashes");
             let ours = |d| self.package == "std" || !self.is_std_def(d);
-            let made = self.with_env(p, |env| env.declared(p.items.declaring(ours)));
+            let made = self.with_env(p, |env| env.declared(&p.items.declaring(ours)));
             made.unwrap_or_else(|e| {
                 lock(&p.bodies.own_error).get_or_insert_with(|| e.to_string());
                 unit_decls::Decls::default()
@@ -3626,12 +3125,7 @@ struct Env<'r> {
 impl ProgramTables {
     /// The body table's entry for `def`, whose path hash is `hash`.
     fn body_entry(&self, hash: Hash128, def: DefId) -> Option<&LazyBody> {
-        if let Some(entry) = self.items.std.entry_of(def)
-            && let Some(body) = entry.bodies.get(&hash)
-        {
-            return Some(body);
-        }
-        self.bodies.all.get(&hash)
+        (self.items.waiting_body(hash, def)).or_else(|| self.bodies.all.get(&hash))
     }
 }
 
@@ -3664,7 +3158,7 @@ impl Env<'_> {
     /// closures. No other top level awaits.
     fn init_suspends(&self, def: DefId) -> bool {
         let facts = (self.run.item_module(def)).and_then(|m| self.run.body_facts(m.idx()));
-        facts.is_some_and(|facts| facts.awaits.contains(&self.run.names().path_hash(def)))
+        facts.is_some_and(|facts| facts.awaits.contains(&self.run.paths.path_hash(def)))
     }
 }
 
@@ -3726,13 +3220,6 @@ impl Env<'_> {
     fn has_body(&self, def: DefId) -> bool {
         let path = self.run.paths.hash(hd_base::PathId::from_raw(def.raw()));
         self.p.body_entry(path, def).is_some_and(LazyBody::present)
-    }
-    /// Whether the function suspends (`fn f!`).
-    fn suspends(&self, def: DefId) -> bool {
-        match self.p.items.get(def).filter(|row| row.has_sig()) {
-            Some(row) => row.suspends(),
-            None => self.init_suspends(def),
-        }
     }
 }
 

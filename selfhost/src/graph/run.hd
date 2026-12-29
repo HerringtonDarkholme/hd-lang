@@ -24,8 +24,9 @@
 ## the number of calls ([`Keys`], [`Reaches`]).
 use std.cmp.max
 use std.mem.replace
-use pkg.graph.given.{ANALYZE, Given, INTERFACES, LEAVES, MORE, NONE, SUPPLIED_STD}
+use pkg.graph.given.{ANALYZE, Given, INTERFACES, MORE, NONE, SUPPLIED_STD}
 use pkg.graph.keys.{Keys, new_keys}
+use pkg.graph.program.program_key
 use pkg.graph.reach.{Scope, scope, units_read}
 use pkg.graph.rows.{
     APART,
@@ -52,8 +53,6 @@ pub enum From:
     Stored(at: usize, len: usize)
     ## With the compiler, from the job that this run just had.
     Built
-    ## Among what an earlier build of the process left, by its place.
-    Kept(of: usize)
 
 ## What the compiler does next.
 @derive(Clone)
@@ -65,26 +64,17 @@ pub enum Do:
     Parse(m: usize, rank: usize)
     ## Build the interface of unit `u`: a job.
     Build(u: usize, rank: usize)
-    ## Take the interface of unit `u`. `own` and `read` are its keys, and
-    ## `deep` its hash over the units it names. `loose` says that it holds an
-    ## implementation that no owner's unit leads to. `note` is its row's when
-    ## the run leaves it to later builds, and else empty.
-    Take(
-        u: usize,
-        from: From,
-        own: Hash128,
-        read: Hash128,
-        deep: Hash128,
-        loose: bool,
-        note: List[u8],
-    )
+    ## Take the interface of unit `u`. `deep` is its hash over the units it
+    ## names. `loose` says that it holds an implementation that no owner's unit
+    ## leads to.
+    Take(u: usize, from: From, deep: Hash128, loose: bool)
     ## Unit `u` has no interface: one that it uses has none, or it names a
     ## unit that it does not use, `named`, a bug of the compiler or of std.
     NoInterface(u: usize, named: string)
     ## Find what the uses of unit `u` report: a job.
     Uses(u: usize, rank: usize)
     ## Report what the uses of unit `u` were found to.
-    Report(u: usize, from: From, own: Hash128, key: Hash128)
+    Report(u: usize, from: From)
     ## Find which paths of unit `u`, which nothing builds, name no module: a
     ## job.
     Paths(u: usize, rank: usize)
@@ -106,6 +96,8 @@ pub enum Do:
     ## No job of unit `u` is left, nor one of its modules: what was held for
     ## them can go.
     Settled(u: usize)
+    ## The program that the run links is known by this key.
+    Program(key: Hash128)
     ## The front half is done. `steps` counts the work of the keys.
     Finish(steps: usize)
 
@@ -121,7 +113,8 @@ pub enum Ended:
     Pathed(u: usize)
     ## Module `m` is checked, and `found` is what of it others are judged with
     ## (`pkg.graph.together`). With `len`, the compiler holds a new row for it.
-    Checked(m: usize, found: u8, len: usize?)
+    ## `content` is the hash of what a link reads of it, unless the check stopped.
+    Checked(m: usize, found: u8, len: usize?, content: Hash128?)
     ## The job `k` that judges several modules ended, without an error when it
     ## has a result.
     Judged(k: usize, result: List[u8]?)
@@ -157,8 +150,6 @@ pub struct Run:
     # a REPL input's.
     kept: List[usize?]
     is_input: List[bool]
-    # By the own key of its unit, the interfaces an earlier build left.
-    left: Map[Hash128, usize]
     # A set per package for its modules, and one for its units.
     records: List[(*Record)?]
     made: List[List[New]]
@@ -174,13 +165,14 @@ pub struct Run:
     # Per module, the keys that its check has: the second when it reports
     # something.
     checking: List[(Hash128, Hash128)?]
+    # Per module, the hash of what a link reads of its check, once it ended.
+    contents: List[Hash128?]
     # Per package, its files' rows and its units.
     files: List[List[(u8, string)]]
     package_units: List[List[usize]]
     # Per unit, whether its interface is this run's, and of what length what
-    # its uses report then is; or the place of the one that was left.
+    # its uses report then is.
     built: List[usize?]
-    reused: List[usize?]
     # What each still waits for.
     unit_waits: List[usize]
     check_waits: List[usize]
@@ -222,9 +214,6 @@ pub fn new_run(given: *Given, store: *mut dyn Store) -> Run:
     let mut is_input = [for _ in 0..units => false]
     for i in &given.inputs:
         is_input[given.modules[i.module].unit] = true
-    let mut left: Map[Hash128, usize] = {}
-    for (k, r) in given.reused.iter().enumerate():
-        left[r.own] = k
     let mut of_language = [for _ in 0..units => false]
     for u in &about.language:
         of_language[*u] = true
@@ -241,7 +230,6 @@ pub fn new_run(given: *Given, store: *mut dyn Store) -> Run:
         store,
         kept: [for _ in 0..units => .None],
         is_input,
-        left,
         records: [for _ in 0..2 * packages => .None],
         made: [for _ in 0..2 * packages => []],
         units_left: [for _ in 0..packages => 0],
@@ -250,10 +238,10 @@ pub fn new_run(given: *Given, store: *mut dyn Store) -> Run:
         clean: [for _ in 0..modules => .None],
         found: [for _ in 0..units => .None],
         checking: [for _ in 0..modules => .None],
+        contents: [for _ in 0..modules => .None],
         files,
         package_units,
         built: [for _ in 0..units => .None],
-        reused: [for _ in 0..units => .None],
         unit_waits: [for _ in 0..units => 0],
         check_waits: [for _ in 0..modules => 0],
         users: [for _ in 0..units => []],
@@ -327,7 +315,9 @@ impl Run:
                     for key in self.keys.header(u):
                         self.reports(u, key, len)
                 .Pathed(u) => self.did(u)
-                .Checked(m, found, len) => self.check_done(m, found, len)
+                .Checked(m, found, len, content) =>
+                    self.contents[m] = content
+                    self.check_done(m, found, len)
                 .Judged(k, result) => self.judged(k, result)
         self.go()
 
@@ -345,6 +335,9 @@ impl Run:
             for set in 0..self.records.len():
                 if set % 2 == 0 || !self.written[set / 2]:
                     self.write(set)
+            if !self.given.has(ANALYZE | INTERFACES):
+                for key in program_key(self.given, &self.scope.checked, &self.contents):
+                    self.out.push(.Program(key))
             self.out.push(.Finish(self.keys.work()))
         replace(&mut self.out, [])
 
@@ -453,15 +446,11 @@ impl Run:
             self.found[module.unit] = .Some(self.found_under(module.unit))
         self.found[module.unit] == .Some(true)
 
-    # Whether the interface that an earlier build left of unit `u`, or its row,
-    # was found under the files that the unit has now.
+    # Whether the row of the interface of unit `u` was found under the files that
+    # the unit has now.
     fn found_under(&mut self, u: usize) -> bool:
         g := self.given
         files := self.keys.files(u)
-        own := self.keys.own(u)
-        match self.left.get(&own).copied():
-            .Some(k) if reader(g.reused[k].note.clone()).hash() == files => return true
-            _ => pass
         unit := &g.units[u]
         let .Some((_, _, k)) = self.row(INTERFACE, unit.package, unit.path) else:
             return false
@@ -590,17 +579,6 @@ impl Run:
     # its row, if one still holds.
     fn take(&mut self, u: usize) -> bool:
         own := self.keys.own(u)
-        if !self.is_input[u]:
-            match self.left.get(&own).copied():
-                .Some(k) =>
-                    g := self.given
-                    r := &g.reused[k]
-                    if self.takes(u, own, r.read, &r.note, .Kept(k)):
-                        self.reused[u] = .Some(k)
-                        # The set's record has it too, as after a build.
-                        self.keep(u, INTERFACE, own, r.read, r.note.clone(), r.len)
-                        return true
-                .None => pass
         g := self.given
         unit := &g.units[u]
         let .Some((key, read, k)) = self.row(INTERFACE, unit.package, unit.path) else:
@@ -645,24 +623,11 @@ impl Run:
             return false
         let .Some(deep) = self.keys.deep(&digest) else:
             return false
-        self.close(u, from, own, read, deep, digest, note)
+        self.close(u, from, deep, digest)
         true
 
-    fn close(
-        &mut self,
-        u: usize,
-        from: From,
-        own: Hash128,
-        read: Hash128,
-        deep: Hash128,
-        digest: Digest,
-        note: &List[u8],
-    ) -> void:
-        # An interface with a broken file is of this run alone, and one of a REPL
-        # input of its session.
-        leaves := self.given.has(LEAVES) && self.parsed(u) && !self.is_input[u]
-        given := if leaves: note.clone() else: []
-        self.out.push(.Take(u, from, own, read, deep, !digest.loose.is_empty(), given))
+    fn close(&mut self, u: usize, from: From, deep: Hash128, digest: Digest) -> void:
+        self.out.push(.Take(u, from, deep, !digest.loose.is_empty()))
         self.keys.close(u, digest, deep)
         self.unit_done(u)
         self.came(u, true)
@@ -682,8 +647,8 @@ impl Run:
         read := self.read_key(u, own, &reads, digest.reports).unwrap_or(own)
         self.built[u] = .Some(uses)
         if self.parsed(u):
-            self.keep(u, INTERFACE, own, read, note.bytes.clone(), len)
-        self.close(u, .Built, own, read, deep, digest, &note.bytes)
+            self.keep(u, INTERFACE, own, read, note.bytes, len)
+        self.close(u, .Built, deep, digest)
 
     # Keeps a row that the run made of unit `u`.
     fn keep(
@@ -721,25 +686,18 @@ impl Run:
                 self.reports(u, key, len)
                 return
             .None => pass
-        match self.reused[u]:
-            .Some(k) if g.reused[k].header == .Some(key) && g.reused[k].header_len <= NOTHING =>
-                self.keep_header(u, key, g.reused[k].header_len)
-                self.out.push(.Report(u, .Kept(k), own, key))
-                self.unit_done(u)
-                return
-            _ => pass
         unit := &g.units[u]
         match self.row(HEADER, unit.package, unit.path):
             .Some((held, strict, k)) if held == key && self.still_reports(u, k, strict) =>
                 row := &self.record(unit.package * 2 + 1).rows[k]
-                self.out.push(.Report(u, .Stored(row.at, row.len), own, key))
+                self.out.push(.Report(u, .Stored(row.at, row.len)))
                 self.unit_done(u)
             _ => self.out.push(.Uses(u, work(self.unit_len(u))))
 
     # The uses of unit `u` report what the compiler holds of a job, `len` bytes.
     fn reports(&mut self, u: usize, key: Hash128, len: usize) -> void:
         self.keep_header(u, key, len)
-        self.out.push(.Report(u, .Built, self.keys.own(u), key))
+        self.out.push(.Report(u, .Built))
         self.unit_done(u)
 
     # Whether what the row `k` of the uses of unit `u` holds is what they report

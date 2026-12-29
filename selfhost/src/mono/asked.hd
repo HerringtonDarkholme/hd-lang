@@ -41,7 +41,16 @@ use pkg.mono.plan.BodyPlan
 use pkg.mono.program.Collected
 use pkg.mono.remote.{interface, served, type_number}
 use pkg.mono.rows.open_row
-use pkg.mono.std_items.{Printed, StdItems, absolute, bridge, crosses_by, dotted, std_items}
+use pkg.mono.std_items.{
+    Printed,
+    StdItems,
+    absolute,
+    bridge,
+    crosses_by,
+    dotted,
+    prelude_items,
+    std_items,
+}
 use pkg.mono.scanning.Scanning
 use pkg.mono.scans.{Scanned, read_scans}
 use pkg.mono.trace.Trace
@@ -55,6 +64,7 @@ use pkg.program.context_keys.context_keys
 use pkg.program.facts.ItemFacts
 use pkg.program.memory.{read_mask, read_takes}
 use pkg.program.written.{Says, dispatcher, family, written}
+use pkg.resolve.item.WRITTEN
 use pkg.structure.remote.Served
 use pkg.tir.body.{Body, CAP_FRAME, CAP_SHARED, CHOICE_IMPL, is_call}
 use pkg.tir.body_ids.Outline
@@ -186,18 +196,10 @@ fn omitted(b: &Body, into: &mut List[Item]) -> void:
                 .Some(def) => into.push((def, EMPTY_LIST))
                 .None => pass
 
-# What the prelude names, each with its name; whether the build is checked, and
-# whether it reports; its packages, the root
+# Whether the build is checked, and whether it reports; its packages, the root
 # first, each by the root of its modules' paths and its manifest's name; whether
 # the root is one file.
-fn read_start(r: &mut Reader, t: &Tables, paths: &mut Paths) -> Start:
-    # The first that names a declaration is its name.
-    let mut prelude: Map[u32, string] = {}
-    for _ in 0..r.count():
-        def := def_at(r, t)
-        name := r.str()
-        if !prelude.contains_key(&def):
-            prelude[def] = name
+fn read_start(r: &mut Reader, paths: &mut Paths) -> Start:
     checked := r.u8() != 0
     report := r.u8() != 0
     let mut printed = Printed {}
@@ -211,7 +213,7 @@ fn read_start(r: &mut Reader, t: &Tables, paths: &mut Paths) -> Start:
             printed.packages[path] = ident
     if r.u8() != 0:
         printed.single = root
-    Start { std: std_items(paths), prelude, checked, report, root, printed }
+    Start { std: std_items(paths), prelude: prelude_items(paths), checked, report, root, printed }
 
 ## The program `build`'s driver answers for, or `.None` where it did not say
 ## what a collection starts from.
@@ -222,11 +224,11 @@ pub fn asked(
     scanning: (*Scanning)?,
 ) -> Asked?:
     let (mut r, _) = build.ask("start", &table_writer(), &[])
-    let .Some(tables) = build.read(&mut r) else:
+    if build.read(&mut r).is_none():
         build.decline("what a collection starts from")
         return .None
     let mut paths = build.paths
-    start := read_start(&mut r, &tables, &mut *paths)
+    start := read_start(&mut r, &mut *paths)
     if !r.ok():
         build.decline("what a collection starts from")
         return .None
@@ -475,6 +477,12 @@ impl Asked:
             .Some(_) => true
             .None => at._1 == EMPTY_LIST && self.checked.contains_key(&at._0)
 
+    # Whether collection writes and owns the body of an instance of `def`, so
+    # that the driver has none: an intrinsic other than a `std.simd` one, whose
+    # source body is a placeholder.
+    fn writes(&self, def: u32) -> bool:
+        self.intrinsic(def).is_some_and(fn(key): !key.starts_with("simd_"))
+
     # Asks for `next`'s bodies together, those no earlier question took, and
     # when they are `scanned` next, what a scan starts with: the types that
     # each one's item's source body writes. An instance of `made`, whose body
@@ -486,9 +494,15 @@ impl Asked:
         # Those that the walk enters come first.
         let mut far: List[Item] = []
         let mut depths = self.depths
+        let (mut nodes, mut begun) = (self.nodes, self.begun)
+        self.build.declare(&[for (def, _) in next => def])
         for at in next:
             if !self.took(at, scanned) && seen.insert(*at):
-                if depths.near(&*self.build.pool, at._1):
+                if at._1 != EMPTY_LIST && self.writes(at._0):
+                    nodes[*at] = .Checked
+                    if scanned:
+                        _ := begun.insert(*at)
+                else if depths.near(&*self.build.pool, at._1):
                     wanted.push(*at)
                 else:
                     far.push(*at)
@@ -497,7 +511,6 @@ impl Asked:
         if wanted.is_empty():
             return
         let mut r = self.ask_of("c_nodes", &wanted, &[if scanned: 1 else: 0, u32(near)])
-        let mut nodes = self.nodes
         let mut called = Called {}
         # The defaults of omitted arguments, which are read where they are
         # omitted.
@@ -507,7 +520,6 @@ impl Asked:
             if self.build.read(&mut r).is_none():
                 self.failed("what a scan starts with")
                 return
-            let mut begun = self.begun
             for at in &wanted:
                 begun.insert(*at)
             let mut sent_copies = self.sent_copies
@@ -1152,14 +1164,23 @@ impl ProgramEnv for Asked:
 
 impl Asked:
     # The traits that the program writes an implementation of, each once.
+    # cost: the record of each implementation in the program, for each type that
+    # crosses to another worker by what it implements.
     fn implemented(&self) -> List[u32]:
-        let mut r = self.question().ask("c_implemented")
+        let mut r = self.question().ask("c_sections")
+        let mut seen: Set[u32] = Set::new()
         let mut out: List[u32] = []
-        match self.build.read(&mut r):
-            .Some(t) => out = [for _ in 0..r.count() => def_at(&mut r, &t)]
-            .None => pass
+        for _ in 0..r.count():
+            let .Some(found) = self.build.implementations(r.u32()) else:
+                self.failed("the implementations of a module")
+                return out
+            for item in &found:
+                match &item.data:
+                    .Impl(by) if by.kind == WRITTEN && seen.insert(by.trait_def) =>
+                        out.push(by.trait_def)
+                    _ => pass
         if !r.ok():
-            self.failed("the traits of a program")
+            self.failed("the modules of a program")
         out
 
     # `b`, which the compiler wrote for its item at `args`, owned.
@@ -1218,4 +1239,7 @@ impl Says for Asked:
                 NONE
 
     fn served(&self, ty: u32) -> List[Served]:
-        served(&self.build, &self.implemented(), ty)
+        implemented := match self.build.pool.get(ty):
+            .TraitValue(_, _, _) => []
+            _ => self.implemented()
+        served(&self.build, &implemented, ty)

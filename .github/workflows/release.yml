@@ -131,6 +131,7 @@ jobs:
           node scripts/bootstrap-tools-std.ts target/hd-release-build.jsonl
           echo "$PWD/target/$TARGET/dist" >> "$GITHUB_PATH"
           echo "HD_STD=$PWD/target/tools-bootstrap/lib/std" >> "$GITHUB_ENV"
+          echo "HD_STAGES=$PWD/target/stages" >> "$GITHUB_ENV"
       - name: Package and smoke-test the unpacked native archive
         env:
           TARGET: ${{ matrix.target }}

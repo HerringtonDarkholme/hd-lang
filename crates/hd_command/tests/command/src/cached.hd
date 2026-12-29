@@ -2,7 +2,6 @@
 ## packs that hold its entries, the index beside them, and the names and sizes
 ## of its files.
 use pkg.{Place, printed, start, tested}
-use std.cmp.min
 use std.collections.Set
 use std.encoding.{Deserialize, Serialize}
 use std.fs.{
@@ -10,14 +9,12 @@ use std.fs.{
     FsError,
     FsRead,
     FsWrite,
-    canonicalize,
     copy,
     create_dir_all,
     list_dir,
     open,
     read_bytes,
     read_text,
-    remove_dir_all,
     stat,
     walk,
     write_bytes,
@@ -27,7 +24,6 @@ use std.path.Path
 use std.process.Command
 use std.regex.Regex
 use std.text.r
-use std.time.Timestamp
 
 ## The folder of the entries of the cache `cache`.
 pub fn objects(cache: Path) -> Path:
@@ -37,102 +33,6 @@ pub fn objects(cache: Path) -> Path:
 ## share. In a new cache `hd` first compiles its own program there.
 pub fn alone!(at: &Place, args: List[string]) -> *mut Command $ Env + FsRead:
     start(tested!(), args).current_dir(at.root).env("HD_CACHE", at.cache.to_string())
-
-let INDEX: string = "pack-v3/index"
-
-## Gives the cache of `at` a store of its own with what the store that the tests
-## share holds now: std's code, and nothing of a package whose name no command has
-## seen. A command over it makes the rest again, as in a new cache, but not std.
-##
-## cost: a copy of each file of the shared store.
-pub fn copied_objects!(at: &Place) -> void $ Env + FsRead + FsWrite:
-    sharing := Place { root: at.root, cache: Path("${at.cache}.shared") }
-    _ := sharing.command!([])
-    from := canonicalize!(sharing.cache.join("obj")).expect("the shared store")
-    own := at.cache.join("obj")
-    create_dir_all!(own).expect("the store")
-    # An index that names a pack which is not here has its entries made again, and
-    # another command may join packs at any time. It writes the index before it
-    # deletes one. So most packs come first, then the index, then the packs made
-    # since: only one that is deleted in that moment has the last two start over.
-    _ := copied!(from, own)
-    let whole = false
-    while !whole:
-        for part in 0..16:
-            name := u32(part).to_radix(16)
-            while !copied_part!(from.join(INDEX), own.join(INDEX), name):
-                pass
-        whole = copied!(from, own)
-
-# Copies the part `name` of the index `from`, its log and then its pages, and says
-# whether it is one that a command could read at some moment: a command that folds the
-# log into the pages meanwhile changes a page or the log's start. What another one
-# adds to the log changes neither.
-fn copied_part!(from: Path, to: Path, name: string) -> bool $ FsRead + FsWrite:
-    log := "$name.log"
-    before := (epoch!(from.join(log)), pages!(from.join(name)))
-    if stat!(to.join(name)).expect(name).is_some():
-        remove_dir_all!(to.join(name)).expect(name)
-    _ := copied_file!(from.join(log), to.join(log))
-    for (page, _, _) in &before._1:
-        _ := copied_file!(from.join(name).join(page), to.join(name).join(page))
-    before == (epoch!(from.join(log)), pages!(from.join(name)))
-
-# The start of the log `path`, which says the fold that its changes come after
-# (`LogHeader` of `selfhost/src/cache/format.hd`).
-fn epoch!(path: Path) -> List[u8] $ FsRead:
-    let .Ok(log) = read_bytes!(path) else:
-        return []
-    log.slice(0, min(log.len(), 16))
-
-# The files of a part of the index, by name: the size of each, and when it was written.
-fn pages!(folder: Path) -> List[(string, u64, Timestamp?)] $ FsRead:
-    let .Ok(held) = list_dir!(folder) else:
-        return []
-    let mut found = held.map(fn(page): (page.name, page.size, page.modified))
-    found.sort_by(fn(a, b): a._0.cmp(&b._0))
-    found
-
-# Copies the files of the store `from` that `to` does not have, but for the index and
-# the claims, which are of the commands that run now. Says whether each was still there.
-fn copied!(from: Path, to: Path) -> bool $ FsRead + FsWrite:
-    let whole = true
-    for (path, _) in below!(from):
-        if path.starts_with(INDEX) || path.contains("/claims/"):
-            continue
-        if (
-            stat!(to.join(path)).expect(path).is_none()
-            && !copied_file!(from.join(path), to.join(path))
-        ):
-            whole = whole && !path.ends_with(".pack")
-    whole
-
-# Whether there was still a file at `from` to copy.
-fn copied_file!(from: Path, to: Path) -> bool $ FsRead + FsWrite:
-    create_dir_all!(to.parent().expect("a file's folder")).expect("a folder")
-    match copy!(from, to):
-        .Err(.NotFound(_)) => false
-        done =>
-            _ := done.expect("a file of the store")
-            true
-
-# The files below `folder` and their sizes. Those of a folder that is gone by now are
-# left out.
-fn below!(folder: Path) -> List[(string, u64)] $ FsRead:
-    let mut found: List[(string, u64)] = []
-    let mut folders = [""]
-    while true:
-        let .Some(at) = folders.pop() else:
-            break
-        let .Ok(held) = list_dir!(folder.join(at)) else:
-            continue
-        for entry in held:
-            path := if at == "": entry.name else: "$at/${entry.name}"
-            if entry.kind == .Directory:
-                folders.push(path)
-            else:
-                found.push((path, entry.size))
-    found
 
 ## Gives the cache of `at` a folder of images of its own, for a test of what
 ## commands leave or take there, with those of `programs` in it: commands make
@@ -166,6 +66,19 @@ pub fn packs!(cache: Path) -> Result[List[(string, u64)], FsError] $ FsRead:
     found.sort()
     .Ok(found)
 
+# The packs that `cache` has now, and maybe some that are gone since. While a
+# folder is listed, a command may join packs there: the listing then lacks both
+# a pack that was deleted before it came to it and the new one, which was added
+# behind it. A second listing has the new one.
+#
+# cost: two listings.
+fn seen_packs!(cache: Path) -> Map[string, u64] $ FsRead:
+    let mut found: Map[string, u64] = {}
+    for _ in 0..2:
+        for (pack, len) in packs!(cache).expect("a cache"):
+            found[pack] = len
+    found
+
 ## The kinds of an entry, as `EntryKind` of `crates/hd_cache/src/store.rs`
 ## numbers them: the bodies of a module, the records of a run, a linked program,
 ## a module's findings, an emitted unit, a module's index of references, the row of a
@@ -188,14 +101,50 @@ fn number(bytes: &List[u8], at: usize, len: usize) -> usize:
         n = n << 8 | usize(bytes[at + len - 1 - k])
     n
 
-# Where the entries of the kind `kind`, or of any, in the pack `bytes` start and end.
+# The bytes at the end of a pack before which are the rows of its entries: their
+# number, a sum and a mark.
+let FOOT: usize = 32
+# Those of a row: the kind and the key of an entry, then where it lies.
+let ROW: usize = 34
+
+# How many entries a pack has whose last [`FOOT`] bytes are `foot`, after `len` others;
+# none for one that is still written.
+fn entries(foot: &List[u8], len: usize) -> usize:
+    count := number(foot, 0, 8)
+    if foot.slice(24, FOOT) != "HDFOOT01".to_utf8() || count > len / ROW: 0 else: count
+
+# How an entry that the driver encodes starts. The store has others that hold bytes alone.
+let MARK: List[u8] = "HDCE".to_utf8()
+
+# Whether an encoded entry of the kind `kind`, or of any, starts at `at`.
+fn encoded(bytes: &List[u8], at: usize, kind: u16) -> bool:
+    (
+        at + 64 <= bytes.len()
+        && bytes.slice(at, at + 4) == MARK
+        && (kind == ANY || number(bytes, at + 4, 2) == usize(kind))
+    )
+
+# Where the encoded entries of the kind `kind`, or of any, in the pack `bytes` start and
+# end. Its footer says where each entry lies. A pack that is still written has none: there
+# they lie one after another, with an entry of bytes alone between two at times.
 fn frames(bytes: &List[u8], kind: u16) -> List[(usize, usize)]:
     let mut found: List[(usize, usize)] = []
+    if bytes.len() >= FOOT:
+        foot := bytes.len() - FOOT
+        count := entries(&bytes.slice(foot, bytes.len()), foot)
+        for row in (foot - count * ROW..foot).step_by(ROW):
+            at := number(bytes, row + 18, 8)
+            if encoded(bytes, at, kind):
+                found.push((at, at + number(bytes, row + 26, 8)))
+        if count > 0:
+            return found
     let at: usize = 0
-    # Its entries lie one after another, and its footer has another mark.
-    while at + 64 <= bytes.len() && bytes.slice(at, at + 4) == "HDCE".to_utf8():
+    while at + 64 <= bytes.len():
+        if bytes.slice(at, at + 4) != MARK:
+            at += 1
+            continue
         end := at + 64 + number(bytes, at + 40, 8)
-        if kind == ANY || number(bytes, at + 4, 2) == usize(kind):
+        if encoded(bytes, at, kind):
             found.push((at, end))
         at = end
     found
@@ -233,20 +182,12 @@ pub fn forge!(cache: Path, kind: u16) -> usize $ FsRead + FsWrite:
 pub fn outdate!(cache: Path) -> usize $ FsRead + FsWrite:
     overwrite!(cache, ANY, 6, 8, 0)
 
-# The bytes at the end of a pack before which are the rows of its entries: their
-# number, a sum and a mark.
-let FOOT: usize = 32
-# Those of a row: the kind and the key of an entry, then where it lies.
-let ROW: usize = 34
-
 # The rows of the entries of a pack that has `len` bytes, by what lies in it; none in
 # one that is still written.
 fn rows!(len: usize, read: fn!(usize, usize) -> List[u8]) -> List[u8]:
     if len < FOOT:
         return []
-    count := number(&read!(len - FOOT, 8), 0, 8)
-    if count > (len - FOOT) / ROW:
-        return []
+    count := entries(&read!(len - FOOT, FOOT), len - FOOT)
     read!(len - FOOT - count * ROW, count * ROW)
 
 # The keys of the entries that `rows` are of.
@@ -274,7 +215,7 @@ impl Kept:
         let joined = true
         while joined:
             joined = false
-            for (pack, len) in packs!(cache).expect("a cache"):
+            for (pack, len) in seen_packs!(cache):
                 if found.contains_key(&pack):
                     continue
                 # One that is gone by now had its entries go to one that the next
@@ -292,9 +233,12 @@ impl Kept:
     ##
     ## A command of another test may join packs of a shared cache at any time. So a
     ## pack that is gone by now has its entries in one that the next listing has, and
-    ## an entry that lay in it before is none that was made since.
+    ## an entry that lay in it before is none that was made since. Nor is one that
+    ## still lies in such a pack as it is in a new one: its command has yet to delete
+    ## the packs that it joined.
     ##
-    ## cost: one read of each new pack.
+    ## cost: one read of each new pack, and of each older one that has one of its
+    ## entries.
     pub fn take!(&mut self, cache: Path, kind: u16) -> void $ FsRead:
         let mut fresh: Map[string, List[u8]] = {}
         # One read here has its entries in `fresh`, wherever they go meanwhile.
@@ -302,7 +246,7 @@ impl Kept:
         let joined = true
         while joined:
             joined = false
-            for (pack, _) in packs!(cache).expect("a cache"):
+            for (pack, _) in seen_packs!(cache):
                 if self.packs.contains_key(&pack):
                     continue
                 bytes := match read_bytes!(objects(cache).join(pack)):
@@ -317,15 +261,21 @@ impl Kept:
                     fresh[key(&bytes, at + 4, at + 8)] = bytes.slice(at, end)
                 self.packs[pack] = rows!(bytes.len(), fn!(at, max): bytes.slice(at, at + max))
         # A join deletes its packs after it wrote the new one, so this comes last.
-        names := packs!(cache)
-            .expect("a cache")
-            .iter()
-            .map(fn(pack): pack._0)
-            .collect::[Set[string]]()
+        names := seen_packs!(cache)
         let mut old: Set[string] = Set::new()
         for (pack, held) in before.iter():
-            if !names.contains(pack):
-                old.extend(keys(held))
+            there := keys(held)
+            if !names.contains_key(pack):
+                old.extend(there)
+            else if there.any(fn(name): fresh.contains_key(name)):
+                let .Ok(bytes) = read_bytes!(objects(cache).join(*pack)) else:
+                    # It is deleted by now.
+                    old.extend(there)
+                    continue
+                for (at, end) in frames(&bytes, kind):
+                    name := key(&bytes, at + 4, at + 8)
+                    if fresh.get(&name).is_some_and(fn(entry): *entry == bytes.slice(at, end)):
+                        _ := old.insert(name)
         for (name, entry) in fresh:
             if !old.contains(&name) || self.entries.contains_key(&name):
                 self.entries[name] = entry
@@ -416,3 +366,34 @@ pub struct Paused:
     pub meanwhile: List[(string, u64)]
     pub rest: usize
     pub status: i32
+
+tests:
+    use std.testing.assert_equal
+
+    fn bytes(n: usize, len: usize) -> List[u8]:
+        [for k in 0..len => u8(u64(n) >> (8 * k) & 0xFF)]
+
+    it("finds the entries beside one of bytes alone"):
+        entry := fn(kind: usize) -> List[u8]:
+            zeros := List::filled(20, 0u8)
+            [
+                MARK.clone()...,
+                bytes(kind, 2)...,
+                List::filled(34, 0u8)...,
+                bytes(20, 8)...,
+                List::filled(16, 0u8)...,
+                zeros...,
+            ]
+        let alone: List[u8] = [1, 2, 3]
+        parts := [entry(5), alone, entry(9), entry(5)]
+        let mut pack: List[u8] = []
+        let mut rows: List[u8] = []
+        for part in &parts:
+            rows.extend(
+                [List::filled(18, 0u8)..., bytes(pack.len(), 8)..., bytes(part.len(), 8)...],
+            )
+            pack.extend(part.clone())
+        foot := [bytes(4, 8)..., List::filled(16, 0u8)..., "HDFOOT01".to_utf8()...]
+        for whole in [pack.clone(), [pack..., rows..., foot...]]:
+            assert_equal(frames(&whole, 5), [(0, 84), (171, 255)])
+            assert_equal(frames(&whole, ANY).len(), 3)

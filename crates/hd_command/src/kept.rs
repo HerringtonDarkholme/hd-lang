@@ -72,7 +72,8 @@ pub(crate) type Entry = (EntryKind, Hash128);
 /// How a command uses the cache.
 pub(crate) struct Settings {
     pub(crate) root: PathBuf,
-    pub(crate) cap: u64,
+    /// Its size cap, as the user wrote it, or nothing.
+    pub(crate) cap: String,
     /// The name of the command's run record.
     pub(crate) record: Option<Hash128>,
     /// The path of this program, and its build, whose entries replace those
@@ -418,7 +419,7 @@ impl Store {
             self.job(Job::Saw, &places.end(), |_, _| ());
         }
         let mut out = Writer::default();
-        out.u64(self.settings.cap);
+        out.str(&self.settings.cap);
         out.u8(self.settings.maker.is_some().into());
         if let Some((path, build)) = &self.settings.maker {
             out.str(path);
@@ -443,13 +444,13 @@ impl Store {
 /// the last one does not count any more.
 pub(crate) fn is_due(
     root: &Path,
-    cap: u64,
+    cap: &str,
     start: fn() -> Result<Box<dyn Front>, String>,
 ) -> Result<bool, String> {
     let mut out = Writer::default();
     out.u8(Job::Due as u8);
     out.str(&root.to_string_lossy());
-    out.u64(cap);
+    out.str(cap);
     let mut machine = Machine::new(Arc::default());
     let given = start()?.run(out.bytes, &mut |question| machine.answer(question))?;
     let answer = given[0].as_deref().unwrap_or_default();

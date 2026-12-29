@@ -2,9 +2,9 @@
 //! holds, and what a REPL session keeps of its inputs.
 
 use super::{
-    Arc, CacheSection, CheckInput, EntryKind, Found, Goal, Hash128, HeldIface, InputEntries, Items,
-    ModuleId, Mutex, Names, NotImplemented, ReplInputs, Run, Stage, UnitId, UnitJob, Writer, lock,
-    rows, selfhost, skims, u32_of, unit_stage,
+    Arc, CacheSection, CheckOut, EntryKind, Found, Goal, Hash128, HeldIface, InputEntries,
+    ModuleId, Mutex, NotImplemented, ReplInputs, Run, Stage, UnitId, UnitJob, Writer, lock, rows,
+    selfhost, skims, u32_of, unit_stage,
 };
 use crate::unit_stage::UnitGoal;
 
@@ -33,7 +33,10 @@ impl Run<'_> {
         let answer = match question {
             "project" => return self.project(),
             "flow" | "joint" => return self.part_of(question, key),
-            "lines" => return self.code_lines(key),
+            "lines" => {
+                let module = key.parse::<usize>().ok().and_then(|m| self.skim.get(m));
+                return module.map_or_default(|skim| skim.file.code_lines.clone());
+            }
             "binds" => return self.session_binds(key),
             // The items that a unit's interface declares, and their anchors.
             "anchors" => {
@@ -82,7 +85,7 @@ impl Run<'_> {
             }
             // The rest of a file outside a source root that would be the
             // module, for an error that says so.
-            "outside" => (self.table.outside_source(key)).map_or_default(str::to_owned),
+            "outside" => self.table.outside.get(key).cloned().unwrap_or_default(),
             // For a job of no unit, whose unit may not be there.
             "iface" => u8::from(held().is_some()).to_string(),
             // The units with an implementation that neither its trait nor its
@@ -97,9 +100,7 @@ impl Run<'_> {
                 return self
                     .table
                     .module(key)
-                    .and_then(|m| self.input_bindings[m.idx()].get())
-                    .cloned()
-                    .unwrap_or_default();
+                    .map_or_default(|m| self.check_part(m.idx(), CheckOut::BINDINGS).to_vec());
             }
             _ => String::new(),
         };
@@ -200,22 +201,9 @@ impl Run<'_> {
         self.put(EntryKind::Graph, self.index_key(), &[rows]);
     }
 
-    /// Reports what the uses of unit `fi` were found to, `uses`, found under
-    /// `key`, and leaves it for later builds beside the interface of the key
-    /// `own`.
-    pub(crate) fn report_uses(
-        &self,
-        fi: usize,
-        uses: &CacheSection,
-        (own, key): (Hash128, Hash128),
-    ) {
+    /// Reports what the uses of unit `fi` were found to, `uses`.
+    pub(crate) fn report_uses(&self, fi: usize, uses: &CacheSection) {
         self.found(Found::Unit, fi, uses, true);
-        // The bytes alone, without the record they are in.
-        if let Some(left) = &self.reusing
-            && let Some(left) = lock(left).get_mut(&own)
-        {
-            left.header = Some((key, rows::row(&[uses])));
-        }
         let m = self.table.units[fi].modules[0].idx();
         self.keep_input(m, |e| &mut e.header, || uses.to_vec());
     }
@@ -231,22 +219,6 @@ impl Run<'_> {
         self.iface.get(f.idx())?.get()?.as_ref()
     }
 
-    /// The interface of unit `f`, which the first ask decodes: its
-    /// index alone, as only hd reads its records (#213).
-    pub(crate) fn iface_of(&self, f: UnitId) -> Option<&Arc<Items>> {
-        let held = self.held(f)?;
-        let read = || {
-            let path = &self.table.units[f.idx()].path;
-            let read = read_iface(&self.names(), held);
-            if read.is_none() {
-                let bug = selfhost::resolve_bug(path, "its interface entry does not read");
-                self.stage::<()>(Stage::UnitIface, Err(bug));
-            }
-            read.map(Arc::new)
-        };
-        held.made.get_or_init(read).as_ref()
-    }
-
     /// Reads unit `fi` from the session when it is an earlier REPL
     /// input's ([`Session::inputs`]): its interface, its header findings,
     /// its init order (one module, so no cycle) and its module's check,
@@ -256,7 +228,7 @@ impl Run<'_> {
             return false;
         };
         let (Some(iface), Some(uses), Some(check)) =
-            (&kept.iface, &kept.header, kept.check.as_deref())
+            (&kept.iface, &kept.header, kept.check.as_ref())
         else {
             return false;
         };
@@ -267,14 +239,10 @@ impl Run<'_> {
         if iface.loose {
             lock(&self.loose).push(u32_of(fi));
         }
-        // This run's names, not those of the run that built it.
-        let _ = self.iface[fi].set(Some(HeldIface {
-            made: Arc::default(),
-            ..iface.clone()
-        }));
+        let _ = self.iface[fi].set(Some(iface.clone()));
         self.found(Found::Unit, fi, uses, true);
         let m = self.table.units[fi].modules[0].idx();
-        self.read_check(m, check, CheckInput::Full);
+        self.hold_entry(m, Arc::clone(check), None);
         true
     }
 
@@ -342,7 +310,7 @@ impl Run<'_> {
         let mut out = Vec::new();
         for (m, module) in self.table.modules.iter().enumerate() {
             let parses = self.clean[m].get() != Some(&false);
-            if module.package != 0 || !parses || self.iface_of(module.unit).is_none() {
+            if module.package != 0 || !parses || self.held(module.unit).is_none() {
                 continue;
             }
             let fi = module.unit.idx();
@@ -366,14 +334,4 @@ fn units_from(units: &Mutex<Vec<u32>>, key: &str) -> Vec<u8> {
     let mut w = Writer::default();
     units[from..].iter().for_each(|u| w.u32(*u));
     w.bytes
-}
-
-/// The declarations of the interface `held`, with their documentation.
-fn read_iface(names: &Names<'_>, held: &HeldIface) -> Option<Items> {
-    let [blob, _, _, _, _, _, docs, _] = &held.sections[..] else {
-        return None;
-    };
-    let mut items = Items::read(names, Arc::clone(&blob.bytes), blob.range.clone())?;
-    items.attach_docs(docs)?;
-    Some(items)
 }

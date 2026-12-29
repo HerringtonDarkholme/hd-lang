@@ -307,7 +307,8 @@ HD_STAGE_ONLY=own/,iteration/heap-pop-descends-to-leaf.hd cargo test -p hd_drive
 The `checked-report` feature also audits dynamic retain/release pairs. Set
 `HD_COUNT_AUDIT_REPORT` to a JSONL file while running explicitly selected
 checked conformance cases; reports contain function, source line, reason
-and dynamic pair count. Repeated test snapshots contribute deltas. For example:
+and dynamic pair count. Repeated test snapshots contribute deltas. Only the
+Node host writes them, which conformance runs on. For example:
 
 ```sh
 mkdir -p target/count-audit
@@ -335,9 +336,8 @@ An entry with no source instruction keeps line 0 rather than inventing a line.
 Every test build asks for the same features of the crates it shares with
 the others, so cargo keeps one copy of each and an edit compiles it once.
 Cargo turns on what the packages named by `-p` ask for. A crate with other
-features, or above one with other features, is another copy: a test of
-hd_driver and then one of hd_command used to compile hd_base and every
-crate above it twice.
+features, or above one with other features, is another copy, which compiles
+hd_base and every crate above it twice.
 
 `hd_features` asks for the union, of the hd crates and of the third-party
 crates below them. `hd_testkit`, a dev-dependency of the crates these builds
@@ -359,7 +359,7 @@ bash scripts/build-stages.sh --hd   # what `hd` holds; without --hd, the website
 ```
 
 - [`selfhost/STAGES`](../selfhost/STAGES) lists the stages and their sources.
-  To add one, add its line; `hd_stages` then has a constant of its name.
+  To add one, add its line and register it in `hd_stages::Program`.
 - The `std` line names no stage: that release also lexes `lib/std`, and writes
   std's manifest and the browser's bundle (`target/stages/std.files`), which
   `hd_driver`'s build script only checks and copies.
@@ -367,11 +367,14 @@ bash scripts/build-stages.sh --hd   # what `hd` holds; without --hd, the website
   its archives. `scripts/stage0.sh` downloads it once, keeps it in
   `target/stage0/` and prints the path of its `hd`. With no network, set
   `HD_STAGE0_ARCHIVE` to the archive's path; the script's header has the rest.
-- `hd_stages` embeds the modules, so a test binary, `cargo install --path`
-  and a shipped `hd` need no other file. The published crates `hd_stages` and
-  `hd_stages_code` hold those that `hd` runs (`tools/src/publish_crates.hd`). Its
-  build script fails when one is missing or older than its sources: `hd` has
-  no other parser.
+- `hd` and tests load the modules from files via `hd_stages::StageDir`
+  (`HD_STAGES`, a release's `stages/` in the `lib/` beside its binary, `$HD_HOME/stages/<hash>/`
+  for `cargo install`, or `target/stages/` in a checkout), verified against
+  `hd-stages.manifest`. Only `hd_web` (`feature = "page"`) embeds its packed
+  `page.wasm`. The published crates `hd_stages` and `hd_stages_code` hold those
+  that `hd` runs (`tools/src/publish_crates.hd`). Run
+  `bash scripts/build-stages.sh --check` (also run by `.githooks/pre-commit`)
+  to fail when any stage is missing or older than its sources.
 - The code in `selfhost/` and `tools/` must compile with that `hd`: it uses a
   new feature only after a release has it and the pin has moved. CI builds
   every stage with it on each push.
@@ -380,10 +383,10 @@ bash scripts/build-stages.sh --hd   # what `hd` holds; without --hd, the website
 
 The lexer, the parser, the skims, the resolver, the emitter, the optimizer of
 Wasm and the linker are written in hd alone (`selfhost/src/`), and every `hd`
-runs their embedded stages: the front stage
-([docs/compiler/resolution.md §4.13](../docs/compiler/resolution.md#413-the-stage-frame))
+runs their stages from files (`hd_stages::StageDir`): the front stage
+([docs/compiler/resolution.md §4.13](../docs/compiler/resolution.md#413-the-stage-frame)),
 the optimizer stage and the code stage. To try an edit of one, run
-`scripts/build-stages.sh` and build `hd` again.
+`scripts/build-stages.sh`: no Rust crate needs rebuilding.
 
 - **Nothing stands in for a stage.** What it fails on is an internal error
   that names the stage and the file or the unit.

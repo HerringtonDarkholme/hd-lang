@@ -5,9 +5,7 @@
 ## A job is one byte that says what it asks, then the package
 ## (`pkg.modules.listing`). Its answer ends with the record of the package's
 ## skims to write, if any. The stage asks for what it does not know, in words:
-## `cased` and parts of paths, with a `/` between them, for each with its case
-## converted (`pkg.modules.table.discover`); `skims 0`, for the package's record;
-## and `text` and a place in its list of files, for the text of a file that the
+## `skims 0`, for the package's record; and `text` and a place in its list of files, for the text of a file that the
 ## record does not have, whose skim it makes.
 use pkg.modules.listing.{read_packages, texts}
 use pkg.modules.skims.{Skims, new_skims, read_skim}
@@ -30,7 +28,7 @@ pub fn answer_modules(job: List[u8], ask: fn(string) -> List[u8]) -> List[u8]:
     let mut r = reader(job)
     what := r.u8()
     let (packages, sets) = read_packages(&mut r)
-    t := discover(packages, fn(parts): texts(&mut reader(ask("cased ${parts.join("/")}"))))
+    t := discover(packages)
     skims := box(new_skims(sets, t.modules.len()))
     let mut w = writer()
     if what == TESTS:

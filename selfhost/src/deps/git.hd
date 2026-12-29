@@ -16,7 +16,7 @@
 ## repositories and reads trees from objects, and cargo's
 ## `net.git-fetch-with-cli`.
 use pkg.deps.links.{TemplateLink, TemplateLinks}
-use pkg.deps.machine.{Machine, RunError}
+use pkg.deps.machine.Machine
 use pkg.deps.query.Refs
 use pkg.deps.tags.{pseudo_version, tag_name, tag_version}
 use pkg.project.version.Version

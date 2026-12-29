@@ -38,6 +38,7 @@ pub mod wire;
 #[cfg(target_arch = "wasm32")]
 #[allow(unsafe_code)]
 mod exports;
+mod fields;
 pub mod stage;
 
 /// The playground package's name, which its declarations print under.
@@ -225,7 +226,7 @@ impl Session {
         at: lsp::Place<'_>,
     ) -> Result<Option<String>, String> {
         let (std, store) = (&self.std, &self.store);
-        let answer = self.lsp.hover(lsp::Compiler { std, store }, files, at);
+        let answer = lsp::Worker::hover(lsp::Compiler { std, store }, files, at);
         self.tidy_store();
         answer
     }

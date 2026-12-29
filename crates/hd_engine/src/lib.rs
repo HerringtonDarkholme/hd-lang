@@ -19,9 +19,6 @@
     reason = "x86-64 reads an unaligned number; `signal.rs` has what must be aligned"
 )]
 
-// Its build script gives `build.rs` the translation's files.
-use hd_stages as _;
-
 mod call;
 mod code;
 mod compile;

@@ -18,7 +18,6 @@
 use std::path::Path;
 
 use hd_driver::{EngineTarget, OptLevel};
-use hd_run::journal::End;
 use hd_run::{HostSetup, Limits, RunEnd};
 
 #[cfg_attr(not(feature = "wasmtime"), path = "engine/no_wasmtime.rs")]
@@ -69,30 +68,6 @@ impl From<ProgramLimits> for Limits {
             wall_ms: limits.wall_ms,
         }
     }
-}
-
-/// Whole bytes, or a whole number with a binary K/M/G suffix.
-pub(crate) fn parse_size(value: &str) -> Result<u64, String> {
-    let end = value
-        .find(|c: char| !c.is_ascii_digit())
-        .unwrap_or(value.len());
-    let (digits, suffix) = value.split_at(end);
-    let factor = match suffix {
-        "" => Some(1),
-        "K" => Some(1024),
-        "M" => Some(1024 * 1024),
-        "G" => Some(1024 * 1024 * 1024),
-        _ => None,
-    };
-    let number = digits.parse::<u64>().ok();
-    number
-        .zip(factor)
-        .and_then(|(number, factor)| number.checked_mul(factor))
-        .ok_or_else(|| {
-            format!(
-                "`{value}` is not a SIZE; use whole bytes or a whole number followed by K, M or G"
-            )
-        })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -214,41 +189,35 @@ pub(crate) fn run(
     }
 }
 
-/// Streams of the shared REPL loop. Keep the native stream type when that
-/// engine is present, so existing embedders and tests keep their API.
+/// Stops the input that a session runs, or forgets a stop of none that ran.
 #[cfg(feature = "wasmtime")]
-pub(crate) use hd_run_wasmtime::HostIo;
-
-#[cfg(not(feature = "wasmtime"))]
-pub(crate) struct HostIo {
-    pub(crate) out: Box<dyn std::io::Write + Send>,
-    pub(crate) err: Box<dyn std::io::Write + Send>,
-    pub(crate) input: Option<Box<dyn std::io::BufRead + Send>>,
+pub(crate) trait Stopper: Send + Sync {
+    fn stop(&self);
+    fn clear(&self);
 }
-
-/// Stops the input that a session runs, if its engine can: a scripted session
-/// installs no interrupt handler, on any engine.
-pub(crate) type SessionStopper = Option<std::sync::Arc<dyn Fn() + Send + Sync>>;
 
 /// What one run of a session program did (`hd_run_wasmtime::Ran`): the
 /// inputs it replayed, skipped (`cli.repl.rebuild.stopped`) and dropped
 /// (`cli.repl.rebuild.prefix`), and how the new input ended, when it ran.
+#[cfg(feature = "wasmtime")]
 pub(crate) struct Ran {
     pub(crate) kept: Vec<u32>,
     pub(crate) skipped: Vec<u32>,
     pub(crate) dropped: Vec<u32>,
     pub(crate) reason: Option<String>,
-    pub(crate) live: Option<(RunEnd, End)>,
+    pub(crate) live: Option<(RunEnd, hd_run::journal::End)>,
 }
 
-/// A session of the REPL on one engine: it holds the record of its inputs, and
-/// replays them.
+/// A session of the REPL on an engine in this process
+/// (`hd_run_wasmtime::WasmtimeSession`): it holds the record of its inputs,
+/// and replays them.
+#[cfg(feature = "wasmtime")]
 pub(crate) trait Session {
-    fn stopper(&self) -> SessionStopper;
+    fn stopper(&self) -> std::sync::Arc<dyn Stopper>;
 
     /// Runs the session program `wasm`: replays the session's inputs from
     /// its journal, each of its text in `sources`, then runs input `live`
-    /// when one is asked for (`hd_run_wasmtime::WasmtimeSession::run`).
+    /// when one is asked for.
     fn run(
         &mut self,
         wasm: &[u8],
@@ -256,7 +225,7 @@ pub(crate) trait Session {
         live: Option<u32>,
     ) -> Result<Ran, String>;
 
-    /// Forget an empty rebuilt prefix without replacing its provider.
+    /// Forgets an empty rebuilt prefix without replacing its provider.
     fn clear(&mut self) -> Result<(), String>;
 
     /// Whether the journal still records, so the session can run another
@@ -266,375 +235,15 @@ pub(crate) trait Session {
     fn take_journal_notice(&mut self) -> bool;
 }
 
-/// A session on `kind` with the streams `io`, whose directory is `cwd`.
-pub(crate) fn session(
-    kind: EngineKind,
-    io: HostIo,
-    cwd: &Path,
-) -> Result<Box<dyn Session>, String> {
+/// A session of a REPL on `kind` and this process's own streams, which the
+/// program `hd` shares. None on Node, whose session is the program's
+/// (`selfhost/src/command/node_session.hd`).
+#[cfg(feature = "wasmtime")]
+pub(crate) fn session(kind: EngineKind) -> Result<Option<Box<dyn Session>>, String> {
     match kind {
-        EngineKind::Node => Ok(Box::new(NodeSession::new(io, cwd)?)),
-        EngineKind::Wasmtime => on_wasmtime::session(io),
-        EngineKind::Native => on_native::session(io),
-    }
-}
-
-/// One persistent Node session. Its protocol carries output and guest
-/// reads in order; the real standard input is never the control pipe.
-pub(crate) struct NodeSession {
-    child: hd_stages::node::NodeChild,
-    control: std::process::ChildStdin,
-    replies: std::io::BufReader<std::process::ChildStdout>,
-    scratch: crate::node::Scratch,
-    io: HostIo,
-    opened: bool,
-    cap: usize,
-    has_journal: bool,
-    notice: bool,
-    /// How long Node may take to exit after `close` before it is killed.
-    close_bound: std::time::Duration,
-    /// The `try_wait` calls `exited_within` made.
-    #[cfg(test)]
-    exit_checks: usize,
-}
-
-/// A closed session's Node normally exits within milliseconds.
-const CLOSE_BOUND: std::time::Duration = std::time::Duration::from_secs(5);
-
-impl NodeSession {
-    fn new(io: HostIo, cwd: &std::path::Path) -> Result<Self, String> {
-        let scratch = crate::node::Scratch::new()?;
-        let mut command = crate::node::node_command();
-        // Node exits on its own once the session returns: `process.exit`
-        // can deadlock Node v26 in its platform shutdown, a main thread
-        // joining a Maglev compile thread that waits for its GC (#2486).
-        command
-            .args(["--input-type=module", "--eval", "import { pathToFileURL } from 'node:url'; const { driveNodeSession } = await import(pathToFileURL(process.argv[1])); await driveNodeSession();"])
-            .arg(scratch.0.join("node.js"))
-            .current_dir(cwd);
-        // cost: one Node process per session.
-        Self::spawn(command, scratch, io)
-    }
-
-    /// Starts `command` as the session's Node, its control and reply
-    /// streams piped. cost: one process per call, one call per session.
-    fn spawn(
-        mut command: std::process::Command,
-        scratch: crate::node::Scratch,
-        io: HostIo,
-    ) -> Result<Self, String> {
-        use std::process::Stdio;
-        command
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::inherit());
-        // cost: one Node process per persistent session, O(argv/config bytes) setup.
-        let mut child = hd_stages::node::spawn(command, false)
-            // cost: one Node process per session.
-            .map_err(|error| format!("the Node session: {error}"))?;
-        let control = child
-            .stdin
-            .take()
-            .ok_or("the Node session has no control stream")?;
-        let replies = std::io::BufReader::new(
-            child
-                .stdout
-                .take()
-                .ok_or("the Node session has no reply stream")?,
-        );
-        Ok(Self {
-            child,
-            control,
-            replies,
-            scratch,
-            io,
-            opened: false,
-            cap: hd_run::journal::SESSION_CAP,
-            has_journal: true,
-            notice: false,
-            close_bound: CLOSE_BOUND,
-            #[cfg(test)]
-            exit_checks: 0,
-        })
-    }
-
-    /// Whether the child exited within `bound` after `close`: a thread
-    /// waits for the exit event and this one for its signal, at most
-    /// `bound`. cost: one thread per closed session, ended by the exit.
-    fn exited_within(&mut self, bound: std::time::Duration) -> bool {
-        let (exited, exit) = std::sync::mpsc::channel();
-        if on_exit(&self.child, self.replies.get_ref(), exited).is_err()
-            || exit.recv_timeout(bound).is_err()
-        {
-            return false;
-        }
-        #[cfg(test)]
-        {
-            self.exit_checks += 1;
-        }
-        matches!(self.child.try_wait(), Ok(Some(_)))
-    }
-
-    fn send(&mut self, request: &str) -> Result<(), String> {
-        use std::io::Write;
-        writeln!(self.control, "{request}")
-            .and_then(|()| self.control.flush())
-            .map_err(|error| format!("the Node session control stream: {error}"))
-    }
-
-    fn receive(&mut self) -> Result<String, String> {
-        use std::io::BufRead;
-        loop {
-            let mut row = String::new();
-            if self
-                .replies
-                .read_line(&mut row)
-                .map_err(|error| error.to_string())?
-                == 0
-            {
-                return Err("the Node session ended without a reply".into());
-            }
-            let row = row.trim_end_matches(['\r', '\n']);
-            if let Some(text) = row.strip_prefix("out\t") {
-                let text = Self::text(text)?;
-                self.io
-                    .out
-                    .write_all(text.as_bytes())
-                    .and_then(|()| self.io.out.flush())
-                    .map_err(|error| error.to_string())?;
-            } else if let Some(text) = row.strip_prefix("err\t") {
-                let text = Self::text(text)?;
-                self.io
-                    .err
-                    .write_all(text.as_bytes())
-                    .and_then(|()| self.io.err.flush())
-                    .map_err(|error| error.to_string())?;
-            } else if let Some(max) = row.strip_prefix("bytes\t") {
-                let max: usize = max
-                    .parse::<u32>()
-                    .map_err(|error| format!("invalid session input size: {error}"))?
-                    as usize;
-                // BufRead's fill/consume pair shares unread bytes with the
-                // text reads, without allocating the guest's requested max.
-                let value = match self.io.input.as_mut() {
-                    None => "[]".into(),
-                    Some(input) => match input.fill_buf() {
-                        Ok(bytes) => {
-                            let count = max.min(bytes.len());
-                            let value = serde_json::to_string(&bytes[..count])
-                                .map_err(|error| error.to_string())?;
-                            input.consume(count);
-                            value
-                        }
-                        Err(_) => "false".into(),
-                    },
-                };
-                self.send(&format!("{{\"value\":{value}}}"))?;
-            } else if matches!(row, "input" | "all") {
-                let mut bytes = Vec::new();
-                let value = match self.io.input.as_mut() {
-                    None if row == "all" => crate::report::quote(""),
-                    None => "null".into(),
-                    Some(input) if row == "all" => match input.read_to_end(&mut bytes) {
-                        Ok(_) => crate::report::quote(&String::from_utf8_lossy(&bytes)),
-                        Err(_) => "false".into(),
-                    },
-                    Some(input) => match input.read_until(b'\n', &mut bytes) {
-                        Ok(0) => "null".into(),
-                        Ok(_) => {
-                            if bytes.last() == Some(&b'\n') {
-                                bytes.pop();
-                                if bytes.last() == Some(&b'\r') {
-                                    bytes.pop();
-                                }
-                            }
-                            crate::report::quote(&String::from_utf8_lossy(&bytes))
-                        }
-                        Err(_) => "false".into(),
-                    },
-                };
-                self.send(&format!("{{\"value\":{value}}}"))?;
-            } else if let Some(error) = row.strip_prefix("error\t") {
-                return Err(Self::text(error)?);
-            } else {
-                return Ok(row.to_owned());
-            }
-        }
-    }
-
-    fn text(json: &str) -> Result<String, String> {
-        serde_json::from_str(json).map_err(|_| "the Node session sent an invalid text frame".into())
-    }
-
-    fn open(&mut self) -> Result<(), String> {
-        if !self.opened {
-            self.send(&format!("{{\"op\":\"open\",\"cap\":{}}}", self.cap))?;
-            if self.receive()? != "ready" {
-                return Err("the Node session did not start".into());
-            }
-            self.opened = true;
-        }
-        Ok(())
-    }
-}
-
-impl Session for NodeSession {
-    /// None: an interrupt ends Node and this process together.
-    fn stopper(&self) -> SessionStopper {
-        None
-    }
-
-    fn run(
-        &mut self,
-        wasm: &[u8],
-        sources: &[(u32, &str)],
-        live: Option<u32>,
-    ) -> Result<Ran, String> {
-        self.open()?;
-        let path = self.scratch.0.join("session.wasm");
-        std::fs::write(&path, wasm).map_err(|error| error.to_string())?;
-        let pairs: Vec<String> = sources
-            .iter()
-            .map(|(n, text)| format!("[{n},{}]", crate::report::quote(text)))
-            .collect();
-        self.send(&format!(
-            "{{\"op\":\"run\",\"wasm\":{},\"sources\":[{}],\"live\":{}}}",
-            crate::report::quote(&path.to_string_lossy()),
-            pairs.join(","),
-            live.map_or_else(|| "null".to_owned(), |n| n.to_string()),
-        ))?;
-        let row = self.receive()?;
-        let Some(fields) = row.strip_prefix("ran\t") else {
-            return Err("the Node session sent no run outcome".into());
-        };
-        let fields: Vec<&str> = fields.split('\t').collect();
-        let [
-            kept,
-            skipped,
-            dropped,
-            reason,
-            status,
-            end,
-            error,
-            recording,
-            notice,
-        ] = fields[..]
-        else {
-            return Err("the Node session sent an invalid run outcome".into());
-        };
-        let numbers = |list: &str| -> Result<Vec<u32>, String> {
-            list.split(',')
-                .filter(|s| !s.is_empty())
-                .map(|s| s.parse().map_err(|_| "invalid input number".to_owned()))
-                .collect()
-        };
-        let reason = match reason {
-            "null" => None,
-            text => Some(Self::text(text)?),
-        };
-        let live = match (status, end) {
-            ("-", _) | (_, "-") => None,
-            (status, end) => {
-                let end = match end {
-                    "trapped" => End::Trapped,
-                    "stopped" => End::Stopped,
-                    "cancelled" => End::Cancelled,
-                    "failed" => End::Failed,
-                    exit => End::Exit(
-                        exit.strip_prefix("exit")
-                            .and_then(|s| s.parse().ok())
-                            .ok_or("the Node session sent an invalid end")?,
-                    ),
-                };
-                let outcome = match status.parse::<u8>() {
-                    Ok(status) => RunEnd::Exit(status),
-                    Err(_) => RunEnd::Internal(match error {
-                        "null" => "the input failed".to_owned(),
-                        text => Self::text(text)?,
-                    }),
-                };
-                Some((outcome, end))
-            }
-        };
-        self.has_journal = recording == "1";
-        self.notice = notice == "1";
-        Ok(Ran {
-            kept: numbers(kept)?,
-            skipped: numbers(skipped)?,
-            dropped: numbers(dropped)?,
-            reason,
-            live,
-        })
-    }
-    fn clear(&mut self) -> Result<(), String> {
-        self.open()?;
-        self.send("{\"op\":\"clear\"}")?;
-        if self.receive()? != "cleared" {
-            return Err("the Node session did not clear its inputs".into());
-        }
-        self.has_journal = true;
-        Ok(())
-    }
-
-    fn recording(&self) -> bool {
-        self.has_journal
-    }
-
-    fn take_journal_notice(&mut self) -> bool {
-        std::mem::take(&mut self.notice)
-    }
-}
-
-/// Signals `exited` once `child` has exited, from a thread blocked in
-/// `waitid`, which leaves the child for its owner to reap.
-#[cfg(unix)]
-fn on_exit(
-    child: &std::process::Child,
-    _: &std::process::ChildStdout,
-    exited: std::sync::mpsc::Sender<()>,
-) -> std::io::Result<()> {
-    use rustix::io::Errno;
-    use rustix::process::{Pid, WaitId, WaitIdOptions, waitid};
-    let pid = Pid::from_child(child);
-    let flags = WaitIdOptions::EXITED | WaitIdOptions::NOWAIT;
-    // cost: one thread per closed session, ended by the exit.
-    std::thread::Builder::new()
-        .name("hd-node-exit".into())
-        .spawn(move || {
-            while matches!(waitid(WaitId::Pid(pid), flags), Err(Errno::INTR)) {}
-            let _ = exited.send(());
-        })?;
-    Ok(())
-}
-
-/// Signals `exited` once Node's reply stream ends, which its teardown
-/// does just before it exits; a Node still running then is killed.
-#[cfg(windows)]
-fn on_exit(
-    _: &std::process::Child,
-    replies: &std::process::ChildStdout,
-    exited: std::sync::mpsc::Sender<()>,
-) -> std::io::Result<()> {
-    use std::os::windows::io::AsHandle;
-    let mut stream = std::fs::File::from(replies.as_handle().try_clone_to_owned()?);
-    // cost: one thread per closed session, ended by the stream's end.
-    std::thread::Builder::new()
-        .name("hd-node-exit".into())
-        .spawn(move || {
-            let _ = std::io::copy(&mut stream, &mut std::io::sink());
-            let _ = exited.send(());
-        })?;
-    Ok(())
-}
-
-impl Drop for NodeSession {
-    /// Closes the session. Nothing reads Node's status after `close`, so a
-    /// Node that has not exited within the bound is killed.
-    fn drop(&mut self) {
-        if self.send("{\"op\":\"close\"}").is_err() || !self.exited_within(self.close_bound) {
-            let _ = self.child.kill();
-        }
-        let _ = self.child.wait();
+        EngineKind::Node => Ok(None),
+        EngineKind::Wasmtime => on_wasmtime::session().map(Some),
+        EngineKind::Native => on_native::session().map(Some),
     }
 }
 
@@ -652,51 +261,65 @@ pub(crate) fn native_key(kind: EngineKind, epochs: bool) -> Result<hd_base::Hash
 const NO_IMAGE: &str = "internal: an image for Node";
 
 /// Whether ported stages run in a Node process: this build has no
-/// Wasmtime. Their images are then their Wasm modules.
+/// Wasmtime. Their images are then immutable hash-named copies of their
+/// verified Wasm modules in the images folder.
 pub(crate) const STAGES_ON_NODE: bool = NO_WASMTIME.is_some();
 
 /// Why this build runs nothing on Wasmtime, if so.
 pub(crate) const NO_WASMTIME: Option<&str> = wasmtime::UNAVAILABLE;
 
-/// The runner of the ported stages' programs. The Node host's modules go
-/// where images go, and `unusable` hears why there is no Node to run
-/// them on, or no image of one.
+/// The runner of the ported stages' programs. On Node each verified module is
+/// copied once to an immutable hash-named file in the images folder (where the
+/// Node host's modules go too), so a concurrent `scripts/build-stages.sh`
+/// never swaps a stage after verification. `unusable` hears why there is no
+/// Node to run them on, or no image of one.
 pub(crate) fn stage_runner(
-    images: Vec<(hd_stages::Program, crate::selfhost::Image)>,
+    programs: &[hd_stages::Program],
     unusable: fn(&str),
 ) -> Result<std::sync::Arc<dyn hd_driver::selfhost::StageRunner>, String> {
-    if STAGES_ON_NODE {
-        let mut files = Vec::new();
+    let images = programs
+        .iter()
+        .map(|&p| Ok((p, crate::selfhost::stage_image(p)?)))
+        .collect::<Result<Vec<_>, String>>()?;
+    #[cfg(not(feature = "wasmtime"))]
+    {
+        let mut files = Vec::with_capacity(images.len());
         for (program, image) in &images {
             files.push((*program, image.file()?));
         }
         let stages: Vec<_> = files.iter().map(|(p, file)| (*p, &**file)).collect();
         let host = crate::selfhost::keep(hd_stages::node::keep_host)?;
-        return Ok(std::sync::Arc::new(hd_stages::node::NodeStages::new(
+        Ok(std::sync::Arc::new(hd_stages::node::NodeStages::new(
             &stages,
             &host,
             crate::node::node_program(),
             unusable,
-        )));
+        )))
     }
+    #[cfg(feature = "wasmtime")]
     Ok(wasmtime::stage_runner(images, unusable))
 }
 
 /// The key of what makes a stage's image from its Wasm.
+#[cfg_attr(not(feature = "wasmtime"), allow(clippy::unnecessary_wraps))]
 pub(crate) fn stage_image_key() -> Result<hd_base::Hash128, String> {
-    if STAGES_ON_NODE {
-        return Ok(hd_base::hash128(b"stage-wasm-v1"));
-    }
+    #[cfg(not(feature = "wasmtime"))]
+    return Ok(hd_base::hash128(b"stage-wasm-v1"));
+    #[cfg(feature = "wasmtime")]
     wasmtime::stage_key(hd_base::work::on())
 }
 
 /// The image of a stage's module, of key `key`: under `HD_WORK`, one whose
 /// code counts the instructions it runs. cost: one native compile,
 /// or on Node one copy.
+#[cfg_attr(not(feature = "wasmtime"), allow(clippy::unnecessary_wraps))]
 pub(crate) fn stage_image(wasm: &[u8], key: hd_base::Hash128) -> Result<Vec<u8>, String> {
-    if STAGES_ON_NODE {
-        return Ok(wasm.to_vec());
+    #[cfg(not(feature = "wasmtime"))]
+    {
+        let _ = key;
+        Ok(wasm.to_vec())
     }
+    #[cfg(feature = "wasmtime")]
     wasmtime::precompile_stage(wasm, hd_base::work::on()).and_then(|native| {
         hd_run::artifact::encode(native, wasm, key, hd_run::artifact::Maker::Wasmtime)
     })
@@ -717,13 +340,16 @@ pub(crate) fn program_key() -> Result<hd_base::Hash128, String> {
     wasmtime::stage_key(false)
 }
 
-/// Whether `path`, which its key names, is the whole image of `key`. A
-/// module has no key inside: it is written elsewhere and renamed, so one
-/// that is there is whole.
+/// Whether `path`, which its key names, is the whole image of `key`. On Node a
+/// module has no key inside: it is written elsewhere and renamed atomically,
+/// so one that is there under its hash-named path is whole.
 pub(crate) fn has_stage_image(path: &Path, key: hd_base::Hash128) -> bool {
-    if STAGES_ON_NODE {
-        return path.is_file();
+    #[cfg(not(feature = "wasmtime"))]
+    {
+        let _ = key;
+        path.is_file()
     }
+    #[cfg(feature = "wasmtime")]
     hd_run::artifact::Native::open(path).is_ok_and(|image| image.key == key)
 }
 
@@ -744,71 +370,8 @@ pub(crate) fn precompile_reusing(
 
 #[cfg(test)]
 mod tests {
-    use super::{EngineKind, ProgramLimits, parse_size};
+    use super::{EngineKind, ProgramLimits};
     use hd_run::Limits;
-
-    /// A session's Node that never exits after `close` is killed once the
-    /// close bound passes, so dropping the session returns (#2486).
-    #[test]
-    fn a_session_node_that_never_exits_after_close_is_killed() {
-        use std::time::{Duration, Instant};
-        let scratch = crate::node::Scratch::new().unwrap();
-        let mut command = crate::node::node_command();
-        command.args([
-            "--eval",
-            "process.stdout.write('ready\\n'); setInterval(() => {}, 1000);",
-            "--",
-        ]);
-        let io = super::HostIo {
-            out: Box::new(std::io::sink()),
-            err: Box::new(std::io::sink()),
-            input: None,
-        };
-        // cost: one Node process for this test.
-        let mut session = super::NodeSession::spawn(command, scratch, io).unwrap();
-        // Prove the fake host is running. Slow Node startup must not mask an
-        // immediate CLI-option error and falsely satisfy the close bound.
-        let mut ready = String::new();
-        std::io::BufRead::read_line(&mut session.replies, &mut ready).unwrap();
-        assert_eq!(ready, "ready\n");
-        session.close_bound = Duration::from_millis(100);
-        let start = Instant::now();
-        // The drop returns only once its wait sees the child end.
-        drop(session);
-        let took = start.elapsed();
-        assert!(
-            took >= Duration::from_millis(100) && took < super::CLOSE_BOUND,
-            "{took:?}"
-        );
-    }
-
-    /// A session's process that exits after `close` ends the drop at its
-    /// exit: the close waits for the exit event and checks the status once.
-    #[cfg(unix)]
-    #[test]
-    fn a_session_close_waits_for_the_exit_once() {
-        use std::time::{Duration, Instant};
-        let scratch = crate::node::Scratch::new().unwrap();
-        // cost: one shell process for this test.
-        let mut command = std::process::Command::new("sh");
-        command.args(["-c", "head -n 1 > /dev/null; sleep 0.3"]);
-        let io = super::HostIo {
-            out: Box::new(std::io::sink()),
-            err: Box::new(std::io::sink()),
-            input: None,
-        };
-        // cost: one shell process for this test.
-        let mut session = super::NodeSession::spawn(command, scratch, io).unwrap();
-        session.send("{\"op\":\"close\"}").unwrap();
-        let start = Instant::now();
-        assert!(session.exited_within(super::CLOSE_BOUND));
-        let took = start.elapsed();
-        assert!(
-            took >= Duration::from_millis(300) && took < super::CLOSE_BOUND,
-            "{took:?}"
-        );
-        assert_eq!(session.exit_checks, 1);
-    }
 
     #[cfg(all(feature = "dist", not(debug_assertions)))]
     #[test]
@@ -821,51 +384,6 @@ mod tests {
     #[test]
     fn developer_and_test_builds_default_to_node() {
         assert_eq!(EngineKind::default(), EngineKind::Node);
-    }
-
-    #[test]
-    fn sizes_use_exact_binary_units_and_allow_zero() {
-        for (input, expected) in [
-            ("0", 0),
-            ("0G", 0),
-            ("0001K", 1024),
-            ("65536", 65_536),
-            ("256M", 256 * 1024 * 1024),
-            ("2G", 2 * 1024 * 1024 * 1024),
-            ("18446744073709551615", u64::MAX),
-            ("18014398509481983K", u64::MAX - 1023),
-        ] {
-            assert_eq!(parse_size(input), Ok(expected), "{input}");
-        }
-    }
-
-    #[test]
-    fn sizes_reject_non_forms_and_overflow() {
-        for input in [
-            "",
-            "K",
-            "+1",
-            "-1",
-            " 1",
-            "1 ",
-            "1 K",
-            "1.0",
-            "1k",
-            "1m",
-            "1g",
-            "1KB",
-            "1KiB",
-            "1T",
-            "1ms",
-            "１",
-            "١",
-            "18446744073709551616",
-            "18014398509481984K",
-            "17592186044416M",
-            "17179869184G",
-        ] {
-            assert!(parse_size(input).is_err(), "accepted {input:?}");
-        }
     }
 
     #[test]

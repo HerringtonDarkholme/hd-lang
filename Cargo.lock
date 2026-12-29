@@ -726,6 +726,8 @@ version = "0.0.16"
 dependencies = [
  "hd_command",
  "hd_driver",
+ "hd_stages",
+ "hd_stages_code",
 ]
 
 [[package]]
@@ -768,7 +770,6 @@ dependencies = [
  "rustyline",
  "serde",
  "serde_json",
- "sha2",
  "tokio",
  "wasmprinter 0.261.0",
  "windows-sys 0.61.2",
@@ -803,7 +804,6 @@ dependencies = [
  "cc",
  "fxprof-processed-profile",
  "hd_base",
- "hd_stages",
  "hd_testkit",
  "libc",
  "rayon",
@@ -850,7 +850,9 @@ dependencies = [
 name = "hd_native"
 version = "0.0.16"
 dependencies = [
+ "hd_base",
  "hd_stages",
+ "hd_stages_code",
  "hd_testkit",
  "libc",
  "rustix",
@@ -953,7 +955,6 @@ dependencies = [
  "rayon",
  "rustix",
  "rustls",
- "serde_json",
  "socket2",
  "tempfile",
  "tokio",

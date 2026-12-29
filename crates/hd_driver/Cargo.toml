@@ -5,8 +5,8 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
-# `tools/src/publish_crates.hd` stages `std/` into the package (`build.rs`).
-include = ["/src/**", "/build.rs", "/std/**"]
+# `tools/src/publish_crates.hd` stages `std/` and `std.files` into the package (`build.rs`).
+include = ["/src/**", "/build.rs", "/std/**", "/std.files"]
 description = "The one driver: the task graph of one compile run over the caller's sources, cache store, executor and clock (hd compiler internals, no stable API; install `hd-lang`)"
 # Passes a published build's std tree and manifest to `hd-lang`'s build script.
 links = "hd_std"
@@ -23,13 +23,10 @@ testing = ["hd_stages/testing"]
 # Lets `Executor::Pool` run the graph on a rayon thread pool. Without it the
 # driver is serial only, which is what the browser build uses.
 threads = ["dep:rayon"]
-default = ["threads", "fixtures", "host-artifacts", "checked-builds"]
+default = ["threads", "fixtures", "checked-builds"]
 # Stage fixtures render TIR, inspect layouts and root non-executable declarations.
 # Browser clients only build programs/tests/REPL inputs and leave this off.
 fixtures = []
-# Native callers read what a built module's package host traits need;
-# browser clients execute imports through their own host.
-host-artifacts = []
 # Checked builds (`Packages::checked`, `Packages::verify_own`): the
 # allocation/count-audit runtime and the ownership verifier. Browser clients
 # never request them and leave this off.
@@ -44,7 +41,6 @@ wasmtime = ["dep:hd_run_wasmtime", "dep:hd_stages_wasmtime"]
 [dependencies]
 hd_base = { workspace = true }
 hd_cache = { workspace = true }
-hd_host_abi = { workspace = true }
 hd_project = { workspace = true }
 hd_run_wasmtime = { workspace = true, optional = true }
 hd_stages = { workspace = true }
@@ -64,6 +60,7 @@ test = true
 workspace = true
 
 [dev-dependencies]
+hd_host_abi = { workspace = true }
 hd_driver = { path = ".", features = ["testing"] }
 hd_run = { path = "../hd_run" }
 hd_testkit = { path = "../hd_testkit" }

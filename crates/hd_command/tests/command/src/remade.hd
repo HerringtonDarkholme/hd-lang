@@ -1,13 +1,12 @@
 ## What a build made and did not take from the cache, by name, as its trace says
 ## (`HD_TRACE`): the units it emitted, the bodies it owned and those it inlined;
 ## and whether its module is the one that a build which kept nothing makes.
-use pkg.Place
 use pkg.checked.{Package, package}
 use pkg.report.names
 use std.fs.{FsRead, FsWrite, remove_dir_all}
 use std.host.Env
 use std.process.Process
-use std.testing.{TestRunner, assert, assert_equal}
+use std.testing.{TestRunner, assert}
 
 ## What one build made. A name is `MODULE/ITEM`, and one of std has `std/` before
 ## it. Each list is sorted.
@@ -32,6 +31,16 @@ impl Made:
     ## that it looked for and did not find.
     pub fn count(&self, what: string) -> usize:
         self.counts.get(&what).copied().unwrap_or(0)
+
+    ## What a failed test says of the entries that the build looked for in vain, and of
+    ## the units that it took.
+    pub fn missed(&self) -> string:
+        let mut found = [for (what, n) in self.counts.iter() if (
+            what.starts_with("miss ")
+            || what == "units_reused"
+        ) => "$what $n"]
+        found.sort()
+        "${found.join(", ")}; units ${debug(&self.units)}"
 
     ## The units of the package itself.
     pub fn own_units(&self) -> List[string]:
@@ -76,29 +85,20 @@ impl Edited:
     pub fn build!(&self, files: List[(string, string)]) -> Made $ Env + FsRead + FsWrite + Process:
         built!(&self.given, files, self.args.clone(), self.jobs)
 
-    ## [`Edited.build`], whose module a build over an empty cache makes too.
+    ## [`Edited.build`], whose module a build makes too that has seen no part of the
+    ## package, only std.
     pub fn edit!(
         &mut self,
         files: List[(string, string)],
     ) -> Made $ Env + FsRead + FsWrite + Process + TestRunner:
         made := self.build!(files.clone())
         self.clean += 1
-        clean := self.given.apart!("clean${self.clean}")
+        clean := self.given.after_std!("clean${self.clean}")
         fresh := clean.builds!(self.args.clone())._0
         assert(made.wasm == fresh, "edit ${self.clean} does not give a clean build's module")
         for left in [clean.at.root, clean.at.cache]:
             remove_dir_all!(left).expect("the clean build")
         made
-
-    ## This package over a cache of its own with what the store has now, to take
-    ## entries from.
-    pub fn apart!(&self) -> Edited $ Env + FsRead + FsWrite:
-        Edited {
-            given: self.given.elsewhere!("apart"),
-            args: self.args.clone(),
-            jobs: self.jobs,
-            clean: 0,
-        }
 
 fn built!(
     given: &Package,

@@ -1,7 +1,7 @@
 ## The versions and host paths a requirement names
 ## (`module.version.*`, `module.repo.*` of `spec/lang/10-modules.md`).
-use std.cmp.{Eq, Ord, Ordering, PartialOrd, min}
 use std.encoding.Serialize
+use std.cmp.{Eq, Ord, Ordering, PartialOrd, min}
 
 ## A Semantic Versioning 2.0.0 version without a leading `v`
 ## (`module.version.tag`).

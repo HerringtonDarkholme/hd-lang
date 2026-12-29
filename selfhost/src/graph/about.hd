@@ -12,7 +12,6 @@ use pkg.graph.given.{
     Kept,
     Module as Keyed,
     Package as KeyedPackage,
-    Reused,
     module_roots,
     package_roots,
 }
@@ -55,7 +54,8 @@ use pkg.graph.project.{
     split,
 }
 use pkg.graph.open.Opened
-use pkg.graph.rows.{CHECK, INTERFACE, record_key, role_of}
+use pkg.graph.program.Building
+use pkg.graph.rows.{CHECK, INTERFACE, record_key}
 use pkg.hash.xxh3.Hash128
 use pkg.host_abi.table.{BRIDGES, TABLE}
 use pkg.modules.paths.{Role, root_of}
@@ -169,6 +169,8 @@ pub fn begun(bytes: List[u8], at: usize, opened: &Opened) -> (Project, Given)?:
     asks := r.u8()
     offset := usize(r.u32())
     toolchain := r.hash()
+    steps := r.hash()
+    building := Building { steps, goal: r.str(), contract: opened.known.keys.contract }
     records := [for _ in &opened.table.packages => Record {
         fetched: r.u8() != 0,
         partial: r.u8() != 0,
@@ -180,14 +182,6 @@ pub fn begun(bytes: List[u8], at: usize, opened: &Opened) -> (Project, Given)?:
         unit: usize(r.u32()),
         deep: r.hash(),
         digest: r.blob(),
-    }]
-    reused := [for _ in 0..r.count() => Reused {
-        own: r.hash(),
-        read: r.hash(),
-        len: usize(r.u32()),
-        header: perhaps(&mut r),
-        header_len: usize(r.u32()),
-        note: r.blob(),
     }]
     if !r.ok() || !r.at_end():
         return .None
@@ -315,7 +309,8 @@ pub fn begun(bytes: List[u8], at: usize, opened: &Opened) -> (Project, Given)?:
         let (module, name) = split(wire_path(*path))
         if project.module(module).is_some():
             project.declared.get_or_insert(module, []).push(name)
-    role := role_of(goal == .Tests || goal == .CheckTests, known.keys.package)
+    tested := goal == .Tests || goal == .CheckTests
+    root := known.keys.package
     given := Given {
         flags,
         toolchain,
@@ -323,17 +318,19 @@ pub fn begun(bytes: List[u8], at: usize, opened: &Opened) -> (Project, Given)?:
         settings: known.keys.dependencies,
         fuel,
         hosts: known.keys.entry,
+        building,
         packages: [for (p, package) in table.packages.iter().enumerate() => KeyedPackage {
             # Two packages of one name never share a row
             # (`module.dep.identity`).
             key: if p == 0: known.keys.package else: package_key(package.identity),
             fetched: records[p].fetched,
             partial: records[p].partial,
-            checks: record_key(toolchain, records[p].set, role, .None, CHECK),
+            checks: record_key(toolchain, records[p].set, root, tested, .None, CHECK),
             record: record_key(
                 toolchain,
                 records[p].set,
-                role,
+                root,
+                tested,
                 if p == 0: .None else: .Some(package.identity),
                 INTERFACE,
             ),
@@ -350,7 +347,6 @@ pub fn begun(bytes: List[u8], at: usize, opened: &Opened) -> (Project, Given)?:
         library,
         inputs: project.inputs.clone(),
         kept,
-        reused,
     }
     .Some((project, given))
 

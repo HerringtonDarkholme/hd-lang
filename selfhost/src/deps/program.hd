@@ -13,15 +13,14 @@ use pkg.deps.machine.Machine
 use pkg.deps.remote.Remote
 use pkg.deps.runnable.{Runnable, executables, file_set, tasks}
 use pkg.deps.select.{Edited, Mode, Request, Selection, select}
-use pkg.deps.sources.{Scope, Sources, list}
+use pkg.deps.sources.{Scope, list}
 use pkg.deps.sum.{Sum, asset_source}
 use pkg.deps.workspace.{Manifests, Start, default_name, read_sum, shown_from}
 use pkg.diag.record.Report
 use pkg.modules.paths.module_below
 use pkg.project.manifest.{Grant, HostDeclarations, LintTable, Manifest}
 use pkg.project.problems.valid_grants
-use std.collections.Set
-use std.encoding.{Deserialize, Serialize, skip}
+use std.encoding.{Serialize, skip}
 use std.fs.{Entry, FsRead, canonicalize}
 use std.path.Path
 

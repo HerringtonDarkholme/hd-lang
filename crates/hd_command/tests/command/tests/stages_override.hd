@@ -1,0 +1,81 @@
+## `HD_STAGES` names the compiler stages folder (`hd-stages.manifest` and the
+## `.wasm` modules): missing, damaged, or mid-update files are refused before
+## running, and never fall back to a checkout's `target/stages`.
+use pkg.{Place, checkout, exits, place}
+use std.fs.{FsRead, FsWrite, create_dir_all, read_bytes, read_text, write_bytes, write_text}
+use std.host.Env
+use std.process.{Process, ProcessOutput}
+use std.testing.TestRunner
+
+let STAGES: List[string] = [
+    "cache.wasm",
+    "code.wasm",
+    "diag.wasm",
+    "durable.wasm",
+    "front.wasm",
+    "hd.wasm",
+    "host_abi.wasm",
+    "lex.wasm",
+    "opt.wasm",
+]
+
+# A directory with a copy of `target/stages` (manifest + runtime `.wasm` files).
+fn copied!(name: string) -> Place $ Env + FsRead + FsWrite + TestRunner:
+    at := place!(name, [("main.hd", "pub fn main() -> void: pass\n")])
+    dest := at.root.join("stages")
+    create_dir_all!(dest).unwrap()
+    src := checkout!().join("target/stages")
+    write_text!(
+        dest.join("hd-stages.manifest"),
+        read_text!(src.join("hd-stages.manifest")).unwrap(),
+    )
+        .unwrap()
+    for file in &STAGES:
+        write_bytes!(dest.join(*file), read_bytes!(src.join(*file)).unwrap()).unwrap()
+    at
+
+fn check!(at: &Place, cache: string) -> ProcessOutput $ Env + FsRead + FsWrite + Process:
+    own := Place { root: at.root, cache: at.root.join(cache) }
+    own.own_objects!()
+    stages := at.root.join("stages").to_string()
+    own.command!(["check", "main.hd"]).env("HD_STAGES", stages).run!().unwrap()
+
+it("reports a stages directory without its manifest"):
+    at := place!("missing-stages", [("main.hd", "pub fn main() -> void: pass\n")])
+    create_dir_all!(at.root.join("stages")).unwrap()
+    stages := at.root.join("stages").to_string()
+    ran := check!(&at, "cache")
+    exits(&ran, 101)
+    assert(ran.stderr.contains("hd-stages.manifest"), ran.stderr)
+    assert(ran.stderr.contains(stages), ran.stderr)
+
+it("reports a damaged stages manifest"):
+    at := copied!("damaged-manifest")
+    path := at.root.join("stages/hd-stages.manifest")
+    text := read_text!(path).unwrap()
+    write_text!(path, text.replace("version \n", "version 0.0.16\n")).unwrap()
+    ran := check!(&at, "cache")
+    exits(&ran, 101)
+    assert(ran.stderr.contains("digest mismatch"), ran.stderr)
+
+# Simulates `build-stages.sh` replacing a `.wasm` file before moving the new
+# `hd-stages.manifest` into place last: `hd` refuses the mismatched file and
+# never runs it.
+it("reports a stage file changed without updating the manifest"):
+    at := copied!("changed-wasm")
+    exits(&check!(&at, "valid"), 0)
+    # `hd.wasm` is never built into `hd_native`, so a cold cache always reads it
+    # when running `hd fmt`.
+    path := at.root.join("stages/hd.wasm")
+    let mut bytes = read_bytes!(path).unwrap()
+    bytes.push(0u8)
+    write_bytes!(path, bytes).unwrap()
+    fresh := at.root.join("fresh-cache").to_string()
+    stages := at.root.join("stages").to_string()
+    ran := at.command!(["fmt", "--check", "main.hd"])
+        .env("HD_STAGES", stages)
+        .env("HD_CACHE", fresh)
+        .run!()
+        .unwrap()
+    exits(&ran, 101)
+    assert(ran.stderr.contains("does not match its manifest"), ran.stderr)

@@ -56,6 +56,14 @@ it("builds the interface and headers of each member once for both of its checks"
         all.write!([(path, all.read!(path).replace("fn helper()", "fn helper(by: i32 = 0)"))])
     assert_equal(&made!(&all, args), &each)
 
+# The units of a package have one record, whichever command built them.
+it("builds a program over the interfaces that the check of its tests made"):
+    reported()
+    app := place!("app", [("hd.toml", prints("app")), ("src/main.hd", program!(FILES + "main.hd"))])
+    app.own_objects!()
+    assert_equal(&made!(&app, ["check", "--tests"]), &["UnitIface app.main"])
+    assert_equal(&made!(&app, ["build"]), &[])
+
 # A crossing parameter whose marker names nothing keeps its function: a check
 # that reads the interface back reports the marker alone, as the check that
 # built it did.
@@ -271,7 +279,7 @@ it("stores an interface once, and not again for an edit of a body", timeout=5min
         [("src/main.hd", "## A quartzite.\npub trait Holds:\n    fn held(self) -> i32\n\n$main")],
         manifest=CONSOLE,
     )
-    given := shared.elsewhere!("own")
+    given := shared.apart!("own")
     let stored = fn!(seen: Kept) -> usize:
         entries := given.kept!(seen, ANY)
         [for entry in entries.values() => string::from_utf8_lossy(entry.clone())

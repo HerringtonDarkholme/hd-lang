@@ -22,6 +22,7 @@ use hd_driver::sched::SerialOrder;
 use hd_features as _;
 
 pub mod cdylib;
+mod flight;
 mod jobs;
 mod kept;
 pub mod node;
@@ -30,15 +31,21 @@ pub mod pipe_race;
 pub mod runner;
 pub mod stages;
 mod stdlib;
-pub use hd_stages::host_binding;
+pub use flight::{FlightRun, SingleFlight};
 pub use hd_stages::testing::install_lexer;
+
+// `host_binding!`, written by `selfhost/src/bin/bindings_files.hd`.
+include!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../target/stages/bindings.files"
+));
 pub use jobs::{
     BenchmarkCase, benchmark_cases, benchmark_files, benchmark_sources, demote_module_doc,
     std_archive,
 };
 pub use stdlib::{
-    copy_std_fixture, engine_file, engine_wasm, fresh_std_library, serial_host, std_library,
-    std_sources, warm_std_store,
+    OverlayStore, copy_std_fixture, engine_file, engine_wasm, fresh_std_library, serial_host,
+    std_library, std_sources, warm_std_store,
 };
 
 /// What the driver keeps of the file `text`.
@@ -52,26 +59,14 @@ pub fn file(text: &str) -> hd_base::syntax::columns::File {
 
 /// The skim of `text`, as the driver makes it.
 #[must_use]
-pub fn file_skim(text: &str) -> hd_base::syntax::FileSkim {
-    Arc::unwrap_or_clone(file(text).skim)
+pub fn file_skim(text: &str) -> Vec<u8> {
+    file(text).skim().to_vec()
 }
 
 /// Gives `hd_project::deps` the embedded packages stage, on Node, in a test that calls
 /// it.
 pub fn install_packages() {
     hd_project::deps::install(hd_stages::testing::packages);
-}
-
-/// What the `hd.toml` `text` says, for a test's package.
-///
-/// # Panics
-/// The text does not parse.
-#[must_use]
-pub fn manifest(text: &str) -> hd_project::Manifest {
-    install_packages();
-    hd_project::deps::parse_manifest(text)
-        .expect("a test's manifest parses")
-        .manifest
 }
 
 /// The Rust companion (`cli.host.package.native-artifact-companion`) of the

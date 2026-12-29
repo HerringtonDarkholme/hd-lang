@@ -5,7 +5,7 @@
 use std.collections.Set
 use std.convert.TryFrom
 use std.mem.replace
-use std.ops.FnMut
+
 use pkg.modules.paths.{
     Role,
     Root,
@@ -84,24 +84,18 @@ pub struct Table:
     ## The files listed outside their package's roots that no module under its
     ## source root reads where they are: a library's flat files, which are no
     ## modules, and a flat `lib.hd`, which is module `ROOT.lib`, not the
-    ## package root module. Each is a package and a place in its files, by
-    ## path.
-    pub outside: List[(usize, usize)] = []
+    ## package root module. Each has the module it would be under the source
+    ## root, before its path; of two for one module, the first is meant.
+    pub outside: List[(string, string)] = []
     # The module at each path: the first, when two files name one.
     at: Map[string, usize] = {}
 
-## The module table of `packages`. `cased` gives each part of a path
-## lowercased, uppercased and lowercased again: the compiler's own case
-## conversion, at the Unicode version of the toolchain it is built with
-## (`module.path.unicode-version`). It is asked once, for the parts that are
-## not ASCII. Cost: a sort of the files and a few map lookups for each.
-pub fn discover[F < FnMut(&List[string]) -> List[string]](
-    packages: List[Package],
-    cased: F,
-) -> Table:
+## The module table of `packages`. Cost: a sort of the files and a few map
+## lookups for each.
+pub fn discover(packages: List[Package]) -> Table:
     roots := module_roots(&packages)
     let mut kept: List[List[usize]] = [for p in &packages => kept_files(p)]
-    folds := folded(&packages, &kept, cased)
+    folds := folded(&packages, &kept)
     let mut t = Table { packages: [], roots }
     let mut names: Map[string, usize] = {}
     for p in &packages:
@@ -119,7 +113,8 @@ pub fn discover[F < FnMut(&List[string]) -> List[string]](
         for listed in by_path(p):
             flat := root_of(p.files[listed])._0 == .Flat
             if flat && (p.library || p.files[listed] == "lib.hd"):
-                t.outside.push((pi, listed))
+                file := p.files[listed]
+                t.outside.push((module_path(t.roots[pi], "src/$file"), file))
         for listed in places:
             file := p.files[listed]
             m := t.modules.len()
@@ -189,14 +184,8 @@ fn directories(p: &Package, places: &List[usize]) -> Set[string]:
 # case folded and then in NFC (`module.path.case-collision`). The round trip
 # through uppercase joins what one case mapping alone leaves apart, such as
 # `ß` and `ss`, or `ſ` and `s`.
-fn folded[F < FnMut(&List[string]) -> List[string]](
-    packages: &List[Package],
-    kept: &List[List[usize]],
-    mut cased: F,
-) -> Map[string, string]:
+fn folded(packages: &List[Package], kept: &List[List[usize]]) -> Map[string, string]:
     let mut out: Map[string, string] = {}
-    let mut parts: List[string] = []
-    let mut paths: List[(usize, string, usize)] = []
     roots := module_roots(packages)
     for pi in 0..packages.len():
         for k in &kept[pi]:
@@ -204,14 +193,9 @@ fn folded[F < FnMut(&List[string]) -> List[string]](
             if file.to_utf8().all(fn(b): b < 0x80):
                 continue
             path := module_path(roots[pi], file)
-            from := parts.len()
-            parts.extend([for part in path.split(".") => part])
-            paths.push((from, path, parts.len()))
-    if parts.is_empty():
-        return out
-    answered := cased(&parts)
-    for (from, path, to) in paths:
-        out[path] = [for k in from..to => normal(answered[k])].join(".")
+            out[path] = [for part in path.split(".") => normal(part.lower().upper().lower())].join(
+                ".",
+            )
     out
 
 fn normal(text: string) -> string:

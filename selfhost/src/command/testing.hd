@@ -75,7 +75,13 @@ impl World:
             env[name] = value
         self.ran.push(1)
         compiler := self.compiler
-        launcher := box(FakeLauncher { compiled: fn(job): compiler.answer(job) })
+        files := self.files
+        launcher := box(
+            FakeLauncher {
+                compiled: fn(job): compiler.answer(job),
+                done: fn!(job): wrote!(files, job)
+            }
+        )
         $.with(
             Clock=ManualClock::new(Timestamp::from_unix_milliseconds(4 + i64(self.ran.len()))),
             Console=console,
@@ -117,6 +123,18 @@ impl World:
                 .map(fn(e): "${e.path}")
                 .collect()
             paths.join(" ")
+
+# Leaves the file that `job` has the compiler write, if it has one.
+fn wrote!(files: *mut MemoryFs, job: List[u8]) -> void:
+    let mut r = reader(job)
+    kind := r.str()
+    if kind != "write" && kind != "native":
+        return
+    _ := r.u64()
+    if kind == "native":
+        _ := r.u8()
+    $.with(FsWrite=files):
+        write_text!(Path(r.str()), kind).unwrap()
 
 ## The files of `files`, which writes down each question about them.
 struct Counted:
@@ -181,15 +199,13 @@ pub struct Compiler:
     ## Why a durable run is refused: 0 for one that is not, 1 for one that is
     ## missing, 2 for the text.
     pub refusal: (u8, string) = (0, "")
-    ## The files whose hash is another one, by their ends.
-    pub changed: List[string] = []
     ## What the cache has.
     pub kept: Map[Hash128, List[u8]] = {}
     ## The program that has a run's host providers.
     pub providers: (string?, string)? = .None
 
-# `exported` is its bytes, for a role that asks for it.
-fn write_ran(w: &mut Writer, ran: &Ran, exported: List[u8]?) -> void:
+## `exported` is its bytes, for a role that asks for it.
+pub fn write_ran(w: &mut Writer, ran: &Ran, exported: List[u8]?) -> void:
     put := fn(w: &mut Writer, texts: &List[string]):
         w.len(texts.len())
         for text in texts:
@@ -318,9 +334,12 @@ fn check_target(r: &mut Reader) -> string:
     let mut scopes: List[string] = []
     for _ in 0..r.count():
         scopes.push(names(r).join(","))
-    " $number(${scopes.join(" | ")})${flag(r, "documented")}"
+    " $number(${scopes.join(" | ")})"
 
-## The roles of a work of `check roles`, each as a line has it.
+fn check_texts(r: &mut Reader) -> List[string]:
+    [for _ in 0..r.count() => " ${r.str()}:${r.str().trim_end()}"]
+
+## The roles of a work of `check`, each as a line has it.
 fn check_work(r: &mut Reader) -> List[string]:
     target := r.u32()
     for _ in 0..r.count():
@@ -421,6 +440,7 @@ pub fn taken(kind: string, r: &mut Reader) -> List[u8]?:
             w.str("/bin/hd")
             w.u8(1)
             w.str("26.0.0")
+            w.len(0)
             .Some(w.bytes)
         _ => .None
 
@@ -510,19 +530,21 @@ impl Compiler:
                         put_sections(&mut w, sections)
                         w.u64(7)
                 " $path${(if image: " image" else: "")}"
-            "check" =>
-                targets := [for _ in 0..r.count() => check_target(&mut r)]
-                texts := [for _ in 0..r.count() => " ${r.str()}:${r.str().trim_end()}"]
-                # A text that a job holds has no fault.
-                self.fixed = !texts.is_empty()
-                w.len(targets.len())
-                for _ in &targets:
+            "flags" =>
+                texts := check_texts(&mut r)
+                programs := [for _ in 0..r.count() => " ${r.u64()}(${names(&mut r).join(",")})"]
+                w.len(programs.len())
+                for _ in &programs:
                     w.len(self.flags.len())
                     for (file, flags) in &self.flags:
                         w.str(file)
                         w.u8(flags)
-                "${targets.join("")}${texts.join("")}"
-            "check roles" =>
+                "${programs.join("")}${texts.join("")}"
+            "check" =>
+                texts := check_texts(&mut r)
+                # A text that a job holds has no fault.
+                self.fixed = !texts.is_empty()
+                targets := [for _ in 0..r.count() => check_target(&mut r)]
                 _ := r.u32()
                 let mut roles: List[string] = []
                 for _ in 0..r.count():
@@ -536,13 +558,7 @@ impl Compiler:
                         &found,
                         self.exported.clone().filter(fn(_m): role.ends_with(" links"))
                     )
-                roles.join("")
-            "digest" =>
-                path := r.str()
-                w.str(
-                    (if self.changed.any(fn(end): path.ends_with(*end)): "1" else: "0").repeat(64)
-                )
-                " $path"
+                "${targets.join("")}${texts.join("")}:${roles.join("")}"
             "runs" =>
                 w.len(self.runs.len())
                 for (id, (status, detail)) in self.runs.iter().enumerate():

@@ -21,13 +21,10 @@ impl SourceSet for Input {
         entries.sort_stable_by(|a, b| a.path.cmp(&b.path));
         entries
     }
-    fn precomputed_skim(&self, path: &str) -> Option<Arc<hd_base::syntax::FileSkim>> {
+    fn precomputed_skim(&self, path: &str) -> Option<&[u8]> {
         if path.starts_with("unused_") {
-            static EMPTY: std::sync::OnceLock<Arc<hd_base::syntax::FileSkim>> =
-                std::sync::OnceLock::new();
-            Some(Arc::clone(EMPTY.get_or_init(|| {
-                Arc::new(hd_base::syntax::FileSkim::empty())
-            })))
+            static EMPTY: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+            Some(EMPTY.get_or_init(|| hd_testkit::file_skim("")))
         } else {
             hd_testkit::std_library().precomputed_skim(path)
         }

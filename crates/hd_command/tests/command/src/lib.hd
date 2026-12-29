@@ -6,6 +6,7 @@ use std.fs.{
     FsWrite,
     OpenOptions,
     canonicalize,
+    copy_dir_all,
     create_dir_all,
     lstat,
     read_bytes,
@@ -119,6 +120,17 @@ impl Place:
     ## a build checks or stores. The images stay shared.
     pub fn own_objects!(&self) -> void $ FsWrite:
         create_dir_all!(self.cache.join("obj")).expect("a cache")
+
+    ## [`Place.own_objects`], where the store has std's entries and those of one small
+    ## program (`std_objects` of `tests/all/main.rs`), or nothing when no run made them.
+    ##
+    ## cost: a copy of the few packs of two small builds.
+    pub fn std_objects!(&self) -> void $ Env + FsRead + FsWrite:
+        match env("HD_TESTED_STD_OBJECTS"):
+            .Some(made) =>
+                create_dir_all!(self.cache).expect("a cache")
+                copy_dir_all!(Path(made), self.cache.join("obj")).expect("std's entries")
+            .None => self.own_objects!()
 
 ## The command `program ARGS`, which a test runs through this package's own
 ## program `start`.

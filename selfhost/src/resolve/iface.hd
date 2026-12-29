@@ -16,7 +16,7 @@ use pkg.resolve.anchor.{AnchorRow, encode_diags}
 use pkg.resolve.digest.Digest
 use pkg.resolve.heads.{BINDING, FN, TRAIT}
 use pkg.resolve.impl_table.reaches_out
-use pkg.resolve.item.{Export, Item, TEMPLATE, encode_items, is_template, record_params}
+use pkg.resolve.item.{Export, Item, TEMPLATE, encode_docs, encode_items, is_template, record_params}
 use pkg.resolve.names.Names
 use pkg.resolve.parts.{header_parts, is_free, parts_of, std_parts, ty_parts}
 use pkg.resolve.unit.UnitOut
@@ -226,18 +226,6 @@ pub fn encode_dependency(
     w.hash(entry.deep)
     w.bytes
 
-## The documentation of `items`, in their order (`encode_docs`): a section
-## of its own, which no hash covers.
-pub fn encode_docs(items: &List[*Item]) -> List[u8]:
-    let mut w = writer()
-    w.len(items.len())
-    for it in items:
-        w.len(it.docs.len())
-        for (path, text) in &it.docs:
-            encode_paths(&mut w, path)
-            w.str(text)
-    w.bytes
-
 fn encode_anchors(items: &List[*Item], modules: &List[List[AnchorRow]]) -> List[u8]:
     let mut by_def: Map[u32, usize] = {}
     for i in 0..items.len():
@@ -437,7 +425,7 @@ pub fn write_iface(
         private_names,
         loop_names,
         module_uses,
-        docs: encode_docs(&items),
+        docs: encode_docs(&names.paths, &items),
         diags,
         reads: encode_reads(store, unit.path, world),
         deep: deep_hash(api, &mentions),

@@ -92,7 +92,7 @@ fn start(
 
 /// `test run`: runs cases on the package's engine, which is in this process.
 pub(crate) fn here(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
-    let package = package(r.u32())?;
+    let package = package()?;
     if package.engine() == EngineKind::Native {
         let run = on_native::Run::read(package, r)?;
         whole(r)?;
@@ -106,7 +106,7 @@ pub(crate) fn here(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
 /// `test node`: runs the cases that the program `hd` wrote in a directory,
 /// where the test programs go too.
 pub(crate) fn on_node(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
-    let package = package(r.u32())?;
+    let package = package()?;
     let property = flag(r);
     let directory = PathBuf::from(r.str());
     let programs: Vec<_> = (0..r.count()).map(|_| r.u32() as usize).collect();

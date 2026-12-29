@@ -53,15 +53,16 @@ pub(in crate::engine) fn run(
     });
     let io = host::HostIo::process();
     let libraries = libraries(c);
-    let names = match (sampling, image) {
-        (None, _) => hd_base::HashMap::default(),
-        (_, hd_run::artifact::Image::Wasm(wasm)) => crate::report::defined_names(wasm)?,
-        (_, hd_run::artifact::Image::Native(native)) => {
-            crate::report::defined_names(&native.metadata)?
-        }
+    let module = match image {
+        hd_run::artifact::Image::Wasm(wasm) => wasm,
+        hd_run::artifact::Image::Native(native) => &native.metadata,
     };
+    let named = |profile: Vec<u8>| crate::report::name_profile(module, &profile);
     let options = host::RunOptions {
-        sample: sampling.map(|path| (path, &names)),
+        sample: sampling.map(|path| host::Sample {
+            path,
+            named: &named,
+        }),
         c: &libraries,
         engine: durable,
         ..Default::default()
@@ -100,32 +101,21 @@ pub(crate) fn worker_stack(level: hd_driver::OptLevel) -> usize {
     host::thread_stack(&host::EngineConfig::pipeline(level))
 }
 
-/// A session, and the code cache its inputs share with earlier runs, which goes
-/// after it.
-struct Live {
-    session: host::WasmtimeSession,
-    _code: Option<host::CodeCache>,
-}
-
-/// A session of the REPL whose streams are `io`.
-pub(in crate::engine) fn session(
-    io: crate::engine::HostIo,
-) -> Result<Box<dyn crate::engine::Session>, String> {
+/// A session of a REPL on this process's own streams, which the program `hd`
+/// shares.
+pub(in crate::engine) fn session() -> Result<Box<dyn crate::engine::Session>, String> {
     let setup = HostSetup {
         grants: hd_run::Grants::default(),
         limits: hd_run::Limits::default(),
         args: Vec::new(),
         program: String::new(),
     };
-    let io = host::HostIo {
-        out: io.out,
-        err: io.err,
-        input: io.input,
-    };
-    // Before the engine, so that it finds the functions.
+    // Before the engine, so that its inputs reuse earlier runs' functions.
     let code = code_cache();
     let config = host::EngineConfig::pipeline(hd_driver::OptLevel::Dev);
-    let session = host::WasmtimeEngine::new(config)?.session(&setup, io);
+    let engine = host::WasmtimeEngine::new(config)?;
+    let journal = hd_stages::durable::session::lazy(crate::selfhost::start_durable);
+    let session = engine.session(&setup, host::HostIo::process(), journal);
     let session = session.map_err(|error| match error {
         hd_run::StartError::Refused(message) | hd_run::StartError::Engine(message) => message,
     })?;
@@ -135,10 +125,26 @@ pub(in crate::engine) fn session(
     }))
 }
 
+/// A session, and the code cache its inputs share with earlier runs, which goes
+/// after it.
+struct Live {
+    session: host::WasmtimeSession,
+    _code: Option<host::CodeCache>,
+}
+
+impl crate::engine::Stopper for host::Stopper {
+    fn stop(&self) {
+        self.stop();
+    }
+
+    fn clear(&self) {
+        self.clear();
+    }
+}
+
 impl crate::engine::Session for Live {
-    fn stopper(&self) -> crate::engine::SessionStopper {
-        let stopper = self.session.stopper();
-        Some(std::sync::Arc::new(move || stopper.stop()))
+    fn stopper(&self) -> std::sync::Arc<dyn crate::engine::Stopper> {
+        std::sync::Arc::new(self.session.stopper())
     }
 
     fn run(

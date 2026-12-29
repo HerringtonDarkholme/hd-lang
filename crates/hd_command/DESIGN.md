@@ -259,11 +259,12 @@ has the last job keep the report.
 
 **What `hd test` asks** (`test_cmd.rs`,
 `selfhost/src/command/test_jobs.hd`). The program loads the packages
-(`command/loaded.hd`), and one job names them by number. One for each package
-compiles its test programs, links them and gives what a report
+(`command/loaded.hd`), which a job names by number. One for each package says
+how to build it, compiles its test programs, links them and gives what a report
 and a choice need: the programs with the host traits that each needs, the
 cases, the hashes of the sources that each record depends on. The Wasm stays
-in Rust.
+in Rust, which holds that of the last package built: the jobs that run its cases
+and name its panics are for it.
 
 **The run of the test cases** (`test_run.rs`, `test_run/in_process.rs`,
 `selfhost/src/command/{test_run,node,limits}.hd`). The program says for each
@@ -341,7 +342,8 @@ each edit is an anchor of its first token plus byte distances from it.
   `hd check` does; when that reports no error, write its pages, HTML and
   Markdown together (`selfhost/src/doc`). The driver does two jobs for it
   (`doc_job.rs`): the check, whose answer has the files, the units'
-  interfaces and the scopes, and the check of the examples. The page
+  interfaces and the scopes, and the check of the examples. The first is a role
+  of `check` (`check_cmd.rs`), or for std the job `doc`. The page
   templates are those of `doc-ui/`, whose [DESIGN.md](doc-ui/DESIGN.md)
   specifies the pages. The program reads the sources and each included file.
 - **`hd doc NAME`:** check the package the same way, then print one item,
@@ -458,8 +460,7 @@ one run of the driver per question
    (`hd_project::Overlay`) with the open documents as check roots and the
    request's position as the driver's query. What it
    computed is published on a thread after the run. The
-   project's `Reuse` lives across runs, so a request decodes no interface
-   whose key holds.
+   next request reads from memory what this one read or wrote (`Recent`).
 
 ## 20. Command Flows Completed
 

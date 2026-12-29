@@ -216,16 +216,14 @@ fn emit(p: &Program, at: Build) -> Output {
 /// What the manifest of `p`, whose root package is `package`, says of the
 /// host.
 fn host_packages(p: &Program, package: &str) -> Vec<hd_driver::HostPackage> {
-    if p.manifest.is_empty() {
-        return Vec::new();
-    }
-    vec![hd_driver::HostPackage {
+    let declaring = |host: &hd_project::HostDeclarations| hd_driver::HostPackage {
         package: 0,
         identity: package.to_owned(),
         versioned_source: None,
-        declarations: crate::manifest(&p.manifest).host,
+        declarations: Some(host.clone()),
         manifest: "hd.toml".to_owned(),
-    }]
+    };
+    p.host.iter().map(declaring).collect()
 }
 
 /// The packages of a build as `hd` would make it: the case's own, its

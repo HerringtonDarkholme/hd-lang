@@ -1,12 +1,13 @@
 //! The session of a REPL (spec `cli.repl.*`, docs/compiler/live-execution.md)
 //! for the program `hd`, whose commands and rules say what to build and run
 //! (`selfhost/src/command/session.hd` has the jobs): the loaded package, the
-//! inputs, and the engine's [`Session`], which holds the record of their
-//! host calls.
+//! inputs, and the engine's [`Session`], which holds the record of their host
+//! calls.
+//! On Node that session is a process of the program `hd`.
 //!
 //! A session has a thread, with the stack a guest needs, that does one job at a
 //! time. On a terminal Ctrl-C interrupts the input that runs through the
-//! session's [`SessionStopper`]: an input that computes is stopped
+//! session's [`Stopper`]: an input that computes is stopped
 //! (`cli.repl.stop`), and one that waits on the host is cancelled at once,
 //! running its `defer` suites (`cli.repl.cancel`). The session picks which by
 //! the input's state.
@@ -18,8 +19,11 @@
 //! for `:reload`.
 
 use std::collections::BTreeMap;
+#[cfg(feature = "wasmtime")]
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
+#[cfg(feature = "wasmtime")]
+use std::sync::Arc;
 use std::sync::{Mutex, PoisonError, mpsc};
 use std::thread::JoinHandle;
 use std::time::Instant;
@@ -28,88 +32,31 @@ use hd_base::wire::{Reader, Writer};
 use hd_driver::diagnostics::encode;
 use hd_driver::ide::{Answered, Ask, Query, analyze};
 use hd_driver::{Goal, Host, OptLevel};
-use hd_run::RunEnd;
-use hd_run::journal::End;
+#[cfg(feature = "wasmtime")]
+use hd_run::{RunEnd, journal::End};
 
-use crate::engine::{EngineKind, HostIo, Ran, Session, SessionStopper};
+use crate::engine::EngineKind;
+#[cfg(feature = "wasmtime")]
+use crate::engine::{Ran, Session, Stopper};
 use crate::lsp_job::ask_of;
 #[cfg(feature = "wasmtime")]
 use crate::prompt::Prompt;
 use crate::{Wall, disk, report};
 
-/// This process's own streams, which the program `hd` shares.
+/// Ctrl-C reaches the process as SIGINT only while an input compiles or runs:
+/// at the prompt the line editor reads it as a key. The handler stops or
+/// cancels the input and never ends the process; any stale stop is cleared
+/// when the session takes the next line at the prompt (#3413).
 #[cfg(feature = "wasmtime")]
-fn guest_io() -> HostIo {
-    HostIo::process()
-}
-
-/// The program's streams, since this process's own are the program's way to it
-/// (`crate::launcher::serve`).
-#[cfg(not(feature = "wasmtime"))]
-fn guest_io() -> HostIo {
-    HostIo {
-        out: Box::new(Relay(1)),
-        err: Box::new(Relay(2)),
-        input: Some(Box::new(std::io::BufReader::new(Relay(3)))),
-    }
-}
-
-/// One of the standard streams of the program `hd`, by the kind of what it is
-/// asked.
-#[cfg(not(feature = "wasmtime"))]
-struct Relay(u8);
-
-#[cfg(not(feature = "wasmtime"))]
-impl std::io::Write for Relay {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        let mut say = Writer::default();
-        say.u8(self.0);
-        say.blob(bytes);
-        crate::asked::talk::ask(say.bytes).map_err(std::io::Error::other)?;
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
-#[cfg(not(feature = "wasmtime"))]
-impl std::io::Read for Relay {
-    fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
-        let mut say = Writer::default();
-        say.u8(self.0);
-        say.u32(u32::try_from(into.len()).unwrap_or(u32::MAX));
-        let bytes = crate::asked::talk::ask(say.bytes).map_err(std::io::Error::other)?;
-        let given = bytes.get(..into.len()).unwrap_or(&bytes);
-        into[..given.len()].copy_from_slice(given);
-        Ok(given.len())
-    }
-}
-
-/// Ctrl-C reaches the process as SIGINT only while an input runs: at the
-/// prompt the line editor reads it as a key. The handler stops or cancels the
-/// input that runs and never ends the process; a stop while none runs is
-/// dropped when the next input starts.
-#[cfg(feature = "wasmtime")]
-fn on_interrupt(stopper: SessionStopper) -> Box<dyn std::any::Any + Send> {
-    let Some(stop) = stopper else {
-        return Box::new(());
-    };
+fn on_interrupt(stopper: Arc<dyn Stopper>) -> Box<dyn std::any::Any + Send> {
     let kinds = [hd_run::signals::Kind::Interrupt];
-    match hd_run::signals::fallback(&kinds, move |_| stop()) {
+    match hd_run::signals::fallback(&kinds, move |_| stopper.stop()) {
         Ok(subscription) => Box::new(subscription),
         Err(error) => {
             eprintln!("warning: Ctrl-C cannot stop an input: {error}");
             Box::new(())
         }
     }
-}
-
-/// Only Wasmtime has a terminal's session.
-#[cfg(not(feature = "wasmtime"))]
-fn on_interrupt(_: SessionStopper) -> Box<dyn std::any::Any + Send> {
-    Box::new(())
 }
 
 /// The session of one run of the program `hd`, and the terminal's editor.
@@ -120,14 +67,14 @@ pub(crate) struct Desk {
     prompt: Prompt,
 }
 
-/// A job, and where its answer goes.
-type Asked = (Vec<u8>, mpsc::Sender<Result<Vec<u8>, String>>);
+/// A job, and where its answer goes: none to the one that ends the session.
+type Asked = (Vec<u8>, mpsc::Sender<Result<Option<Vec<u8>>, String>>);
 
 struct Running {
     jobs: mpsc::Sender<Asked>,
     thread: JoinHandle<()>,
-    /// What stops an input on Ctrl-C.
-    _stops: Option<Box<dyn std::any::Any + Send>>,
+    #[cfg(feature = "wasmtime")]
+    stopper: Option<Arc<dyn Stopper>>,
 }
 
 fn lock<T>(shared: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -138,11 +85,27 @@ impl Desk {
     /// Has the terminal's editor go on (`Launcher.prompt!`).
     #[cfg(feature = "wasmtime")]
     pub(crate) fn prompt(&self, said: Vec<u8>) -> Result<Vec<u8>, String> {
+        // Clear any stop left over while idle or from a failed compile before
+        // taking a new line; once Enter leaves raw mode, a Ctrl-C pressed
+        // while the line compiles stays set until the input runs (#3413).
+        if said.first() == Some(&0)
+            && let Some(running) = lock(&self.running).as_ref()
+            && let Some(stopper) = &running.stopper
+        {
+            stopper.clear();
+        }
         self.prompt.answer(said)
     }
 
     /// Starts a session on `kind` over the package `program`, or none
     /// ([`scope`]).
+    #[cfg_attr(
+        not(feature = "wasmtime"),
+        expect(
+            unused_variables,
+            reason = "only an engine in this process has a terminal's session"
+        )
+    )]
     pub(crate) fn open(
         &self,
         kind: EngineKind,
@@ -152,7 +115,10 @@ impl Desk {
         let cwd = std::env::current_dir().map_err(|e| format!("the working directory: {e}"))?;
         let program = scope(program, &cwd)?;
         let (jobs, asked) = mpsc::channel::<Asked>();
-        let (start, started) = mpsc::channel();
+        #[cfg(feature = "wasmtime")]
+        let (start, started) = mpsc::channel::<Result<Option<Arc<dyn Stopper>>, String>>();
+        #[cfg(not(feature = "wasmtime"))]
+        let (start, started) = mpsc::channel::<Result<(), String>>();
         // The session has a store of its own, and one of them at a time writes
         // the record of the run.
         crate::join_publishing();
@@ -161,14 +127,26 @@ impl Desk {
             .stack_size(kind.worker_stack(OptLevel::Dev).unwrap_or(8 * 1024 * 1024))
             // cost: one thread for each session.
             .spawn(move || {
-                let mut shell = match Shell::new(kind, cwd, program) {
-                    Ok(shell) => shell,
+                let mut shell = Shell::new(kind, cwd, program);
+                #[cfg(feature = "wasmtime")]
+                match crate::engine::session(kind) {
+                    Ok(session) => shell.session = session,
                     Err(e) => {
                         let _ = start.send(Err(e));
                         return;
                     }
-                };
-                let _ = start.send(Ok(shell.session.stopper()));
+                }
+                #[cfg(feature = "wasmtime")]
+                let stopper = shell.session.as_ref().map(|session| session.stopper());
+                #[cfg(feature = "wasmtime")]
+                let _stops = stopper
+                    .as_ref()
+                    .filter(|_| terminal)
+                    .map(|stopper| on_interrupt(stopper.clone()));
+                #[cfg(feature = "wasmtime")]
+                let _ = start.send(Ok(stopper));
+                #[cfg(not(feature = "wasmtime"))]
+                let _ = start.send(Ok(()));
                 for (job, answer) in asked {
                     if answer.send(shell.answer(&job)).is_err() {
                         return;
@@ -176,11 +154,15 @@ impl Desk {
                 }
             })
             .map_err(|e| format!("the session thread: {e}"))?;
+        #[cfg(feature = "wasmtime")]
         let stopper = (started.recv()).map_err(|_| "the session thread ended".to_owned())??;
+        #[cfg(not(feature = "wasmtime"))]
+        (started.recv()).map_err(|_| "the session thread ended".to_owned())??;
         *lock(&self.running) = Some(Running {
             jobs,
             thread,
-            _stops: terminal.then(|| on_interrupt(stopper)),
+            #[cfg(feature = "wasmtime")]
+            stopper,
         });
         Ok(Vec::new())
     }
@@ -196,14 +178,14 @@ impl Desk {
             answer
         };
         let answer = answer.recv().map_err(|_| ended())??;
-        if answer.is_empty() {
+        if answer.is_none() {
             // The thread ends once nothing can send it a job.
             if let Some(Running { jobs, thread, .. }) = lock(&self.running).take() {
                 drop(jobs);
                 let _ = thread.join();
             }
         }
-        Ok(answer)
+        Ok(answer.unwrap_or_default())
     }
 }
 
@@ -219,14 +201,15 @@ fn scope(program: Option<disk::Program>, cwd: &Path) -> Result<disk::Program, St
 /// What the session thread does for the program: the engine's session, which
 /// holds the journal, and what builds its inputs.
 struct Shell {
-    session: Box<dyn Session>,
-    engine: EngineKind,
+    kind: EngineKind,
+    /// None on Node, whose session is the program's
+    /// (`selfhost/src/command/node_session.hd`).
+    #[cfg(feature = "wasmtime")]
+    session: Option<Box<dyn Session>>,
     /// Where the session started, which `:reload` loads its scope from.
     cwd: PathBuf,
     program: disk::Program,
     store: crate::kept::Store,
-    /// Validated interfaces of the package, kept until `:reload`.
-    reuse: hd_driver::Reuse,
     /// Source/check entries and initialized code ABI of completed inputs.
     metadata: hd_driver::Session,
     /// The text of each input that the program keeps, by number; each one's file
@@ -239,23 +222,23 @@ struct Shell {
 }
 
 impl Shell {
-    fn new(kind: EngineKind, cwd: PathBuf, program: disk::Program) -> Result<Shell, String> {
-        Ok(Shell {
-            session: crate::engine::session(kind, guest_io(), &cwd)?,
-            engine: kind,
+    fn new(kind: EngineKind, cwd: PathBuf, program: disk::Program) -> Shell {
+        Shell {
+            kind,
+            #[cfg(feature = "wasmtime")]
+            session: None,
             cwd,
             program,
             store: crate::disk_store(),
-            reuse: hd_driver::Reuse::default(),
             metadata: hd_driver::Session::linked(),
             inputs: BTreeMap::new(),
             built: None,
             asked: None,
-        })
+        }
     }
 
-    /// The answer to a job of the session. Only that of `close` is empty.
-    fn answer(&mut self, job: &[u8]) -> Result<Vec<u8>, String> {
+    /// The answer to a job of the session; `close` has none.
+    fn answer(&mut self, job: &[u8]) -> Result<Option<Vec<u8>>, String> {
         let mut r = Reader::new(job);
         let joined = r.u8();
         let dropped = numbers(&mut r);
@@ -279,6 +262,13 @@ impl Shell {
                 out.u8(self.built.is_some().into());
                 out.bytes.extend(encode(&found));
             }
+            "program" => {
+                let (wasm, _) = self.built.as_ref().ok_or("nothing is built")?;
+                let path = r.str();
+                // cost: the program's bytes, once.
+                std::fs::write(path, wasm).map_err(|e| format!("{path}: {e}"))?;
+            }
+            #[cfg(feature = "wasmtime")]
             "run" => {
                 let (live, before) = (numbers(&mut r).pop(), numbers(&mut r).pop());
                 match self.run(live, before) {
@@ -291,19 +281,17 @@ impl Shell {
                         out.str(&why);
                     }
                 }
-                self.put_state(&mut out);
+                self.put_state(&mut out)?;
                 // The input's output that ends without a line ending shows
                 // before the next prompt.
                 let _ = std::io::stdout().flush();
             }
+            #[cfg(feature = "wasmtime")]
             "clear" => {
-                self.session.clear()?;
-                self.put_state(&mut out);
+                self.session()?.clear()?;
+                self.put_state(&mut out)?;
             }
-            "load" => {
-                self.load(crate::asked::taken(&mut r)?)?;
-                self.put_state(&mut out);
-            }
+            "load" => self.load(crate::asked::taken(&mut r)?)?,
             "ask" => {
                 let (number, failed, line) = (r.u32(), numbers(&mut r), r.str());
                 let (ask, offset) = (ask_of(r.u8())?, r.u32());
@@ -321,16 +309,25 @@ impl Shell {
             _ => return Err(format!("a session has no job `{kind}`")),
         }
         if r.ok() && r.at_end() {
-            return Ok(out.bytes);
+            return Ok((kind != "close").then_some(out.bytes));
         }
         Err("a malformed job for the session".to_owned())
     }
 
+    #[cfg(feature = "wasmtime")]
+    fn session(&mut self) -> Result<&mut (dyn Session + 'static), String> {
+        let session = self.session.as_deref_mut();
+        session.ok_or_else(|| "internal: the session runs on Node".to_owned())
+    }
+
     /// Whether the record of host calls has room, and whether it became full
     /// since this was asked last.
-    fn put_state(&mut self, out: &mut Writer) {
-        out.u8(self.session.recording().into());
-        out.u8(self.session.take_journal_notice().into());
+    #[cfg(feature = "wasmtime")]
+    fn put_state(&mut self, out: &mut Writer) -> Result<(), String> {
+        let session = self.session()?;
+        out.u8(session.recording().into());
+        out.u8(session.take_journal_notice().into());
+        Ok(())
     }
 
     /// Puts input `number` among the session's sources.
@@ -373,10 +370,9 @@ impl Shell {
             &self.metadata
         };
         let packages = hd_driver::Packages {
-            target: self.engine.target(),
+            target: self.kind.target(),
             level: OptLevel::Dev,
             session: Some(metadata),
-            reuse: Some(&self.reuse),
             inputs_from: Some(if afresh { 1 } else { number }),
             failed_inputs: failed,
             ..self.program.packages()
@@ -400,13 +396,16 @@ impl Shell {
 
     /// Runs the last build: replays the inputs before `before`, or all, and
     /// then runs input `live`.
+    #[cfg(feature = "wasmtime")]
     fn run(&mut self, live: Option<u32>, before: Option<u32>) -> Result<Ran, String> {
         let (wasm, _) = self.built.as_ref().ok_or("nothing is built")?;
         let sources: Vec<(u32, &str)> = (self.inputs.iter())
             .filter(|(n, _)| before.is_none_or(|before| **n < before))
             .map(|(n, text)| (*n, text.as_str()))
             .collect();
-        self.session.run(wasm, &sources, live)
+        let session = self.session.as_mut();
+        let session = session.ok_or("internal: the session runs on Node")?;
+        session.run(wasm, &sources, live)
     }
 
     /// Puts the session over its package as `program` has it now.
@@ -416,7 +415,6 @@ impl Shell {
             (program.sources).add_synthetic(&hd_project::repl_file(*n), text);
         }
         self.program = program;
-        self.reuse = hd_driver::Reuse::default();
         Ok(())
     }
 
@@ -434,10 +432,9 @@ impl Shell {
             executor: crate::executor(),
         };
         let packages = hd_driver::Packages {
-            target: self.engine.target(),
+            target: self.kind.target(),
             level: OptLevel::Dev,
             session: Some(&self.metadata),
-            reuse: Some(&self.reuse),
             inputs_from: Some(number),
             failed_inputs: failed,
             ..self.program.packages()
@@ -463,6 +460,7 @@ fn numbers(r: &mut Reader<'_>) -> Vec<u32> {
 }
 
 /// What a run did, as `read_ran` of `session.hd` reads it.
+#[cfg(feature = "wasmtime")]
 fn put_ran(out: &mut Writer, ran: Ran) {
     out.u32(u32::try_from(ran.kept.len()).unwrap_or(u32::MAX));
     for list in [&ran.skipped, &ran.dropped] {

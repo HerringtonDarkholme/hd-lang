@@ -49,7 +49,7 @@ it("emits the readers of an edited body alone", timeout=10minutes):
         assert_equal(cold.count("units_reused"), 0)
         assert(cold.own_units().len() >= n + 3, "n = $n")
         noted := at.edit!(stepping(n, "\"b\""))
-        assert_equal(noted.units.clone(), ["main/main", "main/note"], "n = $n")
+        assert_equal(noted.units.clone(), ["main/main", "main/note"], "n = $n: ${noted.missed()}")
         assert_equal(noted.count("units_reused"), cold.units.len() - 2)
         bumped := at.edit!(stepping(n, "\"b\"", "x + 2"))
         units := bumped.own_units()
@@ -227,8 +227,9 @@ it("takes a unit whatever the order of its row's keys", timeout=5minutes):
     for args in levels():
         let mut at = edited!(args.clone(), name="args-${args.len()}")
         _ := at.build!(files.clone())
-        units := at.edit!(edited_files.clone()).own_units()
-        assert_equal(units, ["main/main", "notes/note"], debug(&args))
+        made := at.edit!(edited_files.clone())
+        said := "${debug(&args)}: ${made.missed()}"
+        assert_equal(made.own_units(), ["main/main", "notes/note"], said)
 
 # A dispatch table keeps only the slots that some call through a trait value names
 # (#2415, #2420), so where a method's slot is depends on every caller.
@@ -378,12 +379,13 @@ it("sends the bodies of the units that it emits alone", timeout=5minutes):
 # bodies in the store has its link ask first.
 it("takes the units again where the linked program is gone", timeout=5minutes):
     at := edited!()
+    # Its store loses entries, which no other test may miss.
+    at.given.at.own_objects!()
     files := [("main", program!("remade/units/local_closure_input.hd"))]
     cold := at.build!(files.clone())
     assert(cold.own_units().contains(&"main/main"), debug(&cold.units))
-    apart := at.apart!()
-    assert(forge!(apart.given.at.cache, LINK) > 0)
-    again := apart.build!(files)
+    assert(forge!(at.given.at.cache, LINK) > 0)
+    again := at.build!(files)
     assert_equal(again.own_units(), [])
-    assert(again.count("units_reused") >= cold.units.len())
+    assert(again.count("units_reused") >= cold.units.len(), again.missed())
     assert(again.wasm == cold.wasm)

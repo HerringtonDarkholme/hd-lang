@@ -18,16 +18,13 @@ pub(crate) mod cache;
 mod durable;
 mod granted;
 pub(crate) mod run;
-#[cfg(not(feature = "wasmtime"))]
-pub(crate) mod talk;
 
 /// The answer to `job`, or why it has none. `desk` has the program's session
 /// of a REPL.
-pub(crate) fn answer(job: &[u8], desk: &Arc<Desk>) -> Result<Vec<u8>, String> {
+pub(crate) fn answer(job: &[u8], desk: &Desk) -> Result<Vec<u8>, String> {
     static READY: OnceLock<Result<(), String>> = OnceLock::new();
     READY
         .get_or_init(|| {
-            crate::cache_cap()?;
             // A unit test's driver has the embedded stages already.
             if cfg!(test) {
                 return Ok(());
@@ -37,11 +34,9 @@ pub(crate) fn answer(job: &[u8], desk: &Arc<Desk>) -> Result<Vec<u8>, String> {
         .clone()?;
     let mut r = Reader::new(job);
     let answer = match r.str() {
-        "check" => check_cmd::targets(&mut r),
-        "check roles" => deep(check_cmd::roles, r.rest()),
-        "tests" => test_cmd::hold(&mut r),
+        "flags" => check_cmd::flags(&mut r),
+        "check" => deep(check_cmd::check, r.rest()),
         "test kept" => test_cmd::kept(&mut r),
-        "test build" => test_cmd::build(&mut r),
         "test programs" => deep(test_cmd::programs, r.rest()),
         "test keep" => test_cmd::keep(&mut r),
         "test classes" => test_cmd::classes(&mut r),
@@ -51,17 +46,11 @@ pub(crate) fn answer(job: &[u8], desk: &Arc<Desk>) -> Result<Vec<u8>, String> {
         "tested" => test_run::tested(&mut r),
         "test source" => test_cmd::source(&mut r),
         "std" => whole(&r).and_then(|()| doc_job::std()),
-        "doc" => deep(
-            |mut r| {
-                let program = taken(&mut r)?;
-                whole(&r)?;
-                doc_job::checked(program)
-            },
-            r.rest(),
-        ),
+        "doc" => deep(|r| whole(&r).and_then(|()| doc_job::checked()), r.rest()),
         "examples" => {
+            let program = taken(&mut r)?;
             let texts: Vec<_> = (0..r.count()).map(|_| (r.str(), r.str())).collect();
-            whole(&r).and_then(|()| doc_job::examples(&texts))
+            whole(&r).and_then(|()| doc_job::examples(program, &texts))
         }
         "page-files" => whole(&r).map(|()| doc_job::page_files()),
         "analyze" => {
@@ -96,9 +85,7 @@ pub(crate) fn answer(job: &[u8], desk: &Arc<Desk>) -> Result<Vec<u8>, String> {
             let program = taken(&mut r)?;
             whole(&r).and_then(|()| desk.open(engine, terminal, program))
         }
-        "repl" => in_session(r.rest(), desk),
-        #[cfg(not(feature = "wasmtime"))]
-        "reply" => talk::reply(r.blob().to_vec()),
+        "repl" => desk.answer(r.rest().to_vec()),
         "compiler" => whole(&r).and_then(|()| cache::compiler()),
         "found" => cache::found(&mut r),
         "keep" => cache::keep(&mut r),
@@ -112,7 +99,7 @@ pub(crate) fn answer(job: &[u8], desk: &Arc<Desk>) -> Result<Vec<u8>, String> {
         "prebuilt" => build::prebuilt(&mut r),
         "paths" => build::paths(&mut r),
         "node" => crate::node::site(&mut r),
-        "digest" => build::digest(&mut r),
+        "hd" => whole(&r).map(|()| test_cmd::hd()),
         "exec" => run::exec(&mut r),
         "runs" => durable::list(&mut r),
         "cancel" => durable::cancel(&mut r),
@@ -156,12 +143,6 @@ pub(crate) fn loaded(at: usize) -> Result<disk::Program, String> {
     Ok(Arc::unwrap_or_clone(program))
 }
 
-/// The number of a program that no job loaded.
-#[cfg(test)]
-pub(crate) fn keep(program: disk::Program) -> usize {
-    usize::try_from(build::kept().keep(program)).expect("a number of a program")
-}
-
 /// Forgets a program, whose number then names nothing.
 pub(crate) fn forget(at: usize) {
     drop(build::kept().take_program(at));
@@ -178,22 +159,6 @@ pub(crate) fn taken(r: &mut Reader<'_>) -> Result<Option<disk::Program>, String>
     (r.u8() == 1).then(|| program(r)).transpose()
 }
 
-/// A job of a REPL's session. What the program that runs writes and reads
-/// there is this process's.
-#[cfg(feature = "wasmtime")]
-fn in_session(job: &[u8], desk: &Arc<Desk>) -> Result<Vec<u8>, String> {
-    let mut out = vec![0];
-    out.extend(desk.answer(job.to_vec())?);
-    Ok(out)
-}
-
-/// The same, where it asks for that.
-#[cfg(not(feature = "wasmtime"))]
-fn in_session(job: &[u8], desk: &Arc<Desk>) -> Result<Vec<u8>, String> {
-    let desk = Arc::clone(desk);
-    talk::talk(move |mut r| desk.answer(r.rest().to_vec()), job)
-}
-
 /// Runs `job` on the fields of a job, `holds`, on a stack that a build needs.
 fn deep(
     job: impl FnOnce(Reader<'_>) -> Result<Vec<u8>, String> + Send,
@@ -208,13 +173,6 @@ fn deep(
         let answer = hd_base::work::uncounted(|| ran.join());
         answer.map_err(|_| "the compiler failed".to_owned())?
     })
-}
-
-#[cfg(not(feature = "wasmtime"))]
-fn lock<T>(shared: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    shared
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// The `--jobs` of a command line, which is this process's from now on.

@@ -1,0 +1,10 @@
+tests:
+    use std.testing.{assert, it_prop}
+    use std.time.ms
+
+    it_prop("ends for a small number", timeout=ms(200), prop=fn!(n: i32):
+        let i: i64 = 0
+        while n >= 100:
+            i = i & +1
+        assert(i == 0)
+    )

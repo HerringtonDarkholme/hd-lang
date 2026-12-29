@@ -23,6 +23,8 @@ use hd_run::{Consent, Grants, Limit};
 use crate::Front;
 use crate::host_abi::answer;
 
+pub mod session;
+
 const START: u8 = 1;
 const LIST: u8 = 2;
 const CANCEL: u8 = 3;

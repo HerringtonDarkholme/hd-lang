@@ -32,6 +32,7 @@ pattern=$1
 shift
 root=$PWD
 export HD_STD="${HD_STD:-$root/target/tools/lib/std}"
+export HD_STAGES="${HD_STAGES:-$root/target/stages}"
 # cargo makes the directory test binaries know as CARGO_TARGET_TMPDIR
 # before it runs them; tests write their scratch files there.
 mkdir -p target/tmp

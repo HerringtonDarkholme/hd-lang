@@ -7,8 +7,10 @@
 use std::sync::{Mutex, PoisonError};
 
 use hd_base::wire::Writer;
+pub(crate) use hd_driver::diagnostics::Diag;
 use hd_driver::diagnostics::encode;
-pub(crate) use hd_driver::diagnostics::{Diag, quote};
+#[cfg(not(feature = "wasmtime"))]
+pub(crate) use hd_driver::diagnostics::quote;
 use hd_run::RawFrame;
 
 use crate::asked::build::put_sections;
@@ -20,7 +22,7 @@ const SUMMARY: u8 = 1;
 const FRAMES: u8 = 2;
 const NAMES: u8 = 3;
 #[cfg(feature = "wasmtime")]
-const DEFINED: u8 = 4;
+const PROFILE: u8 = 4;
 
 /// The sections that name a panic's frames.
 const LINE_TABLE: [&str; 2] = ["hd.lines", "hd.positions"];
@@ -75,22 +77,16 @@ pub(crate) fn name_functions(
     Ok(())
 }
 
-/// The names of the functions with a body in `wasm`, or in the metadata of a
-/// native image, each by its place among them, as an engine's profiler knows
-/// them.
+/// An engine's `profile` of `wasm`, or of the native image with that metadata,
+/// with the names of its functions.
 ///
-/// cost: the sections that name functions, once each way.
+/// cost: the sections that name functions and the profile, once each way.
 #[cfg(feature = "wasmtime")]
-pub(crate) fn defined_names(wasm: &[u8]) -> Result<hd_base::HashMap<u32, String>, String> {
-    let mut job = job(DEFINED);
+pub(crate) fn name_profile(wasm: &[u8], profile: &[u8]) -> Result<Vec<u8>, String> {
+    let mut job = job(PROFILE);
     put_sections(&mut job, &hd_run::sections_of(wasm, &[2], &FUNCTION_NAMES)?);
-    let answer = answer(job)?;
-    let mut r = hd_base::wire::Reader::new(&answer);
-    let names = (0..r.count())
-        .map(|_| (r.u32(), r.str().to_owned()))
-        .collect();
-    crate::asked::whole(&r)?;
-    Ok(names)
+    job.blob(profile);
+    answer(job)
 }
 
 fn job(kind: u8) -> Writer {

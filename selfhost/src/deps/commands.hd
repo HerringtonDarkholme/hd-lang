@@ -14,13 +14,12 @@ use pkg.deps.remote.{Failure, Remote, invalid_requirement, is_file}
 use pkg.deps.select.{Edited, Request, Selection, select}
 use pkg.deps.sum.{Sum, tree_files}
 use pkg.deps.tags.{pseudo_commit, tag_name}
-use pkg.deps.target.{Target, TargetForm, inferred_key, parse_target, split_target}
+use pkg.deps.target.{Target, inferred_key, parse_target, split_target}
 use pkg.project.edit.{path_value, remove_key, set_value}
 use pkg.project.manifest.{Manifest, Requirement, parse_manifest}
 use pkg.project.problems.key_problem
 use pkg.project.toml.quoted
 use pkg.project.version.{HostPath, Version, host_path}
-use std.encoding.Serialize
 use std.fs.{FsRead, canonicalize, read_text}
 use std.path.Path
 
@@ -33,7 +32,7 @@ pub struct Package:
     pub manifest: Manifest
 
 ## Why a command changes nothing.
-@derive(Serialize, Eq, Debug)
+@derive(Eq, Debug)
 pub struct Refused:
     ## The diagnostic's code, when a rule names it.
     pub code: string?
@@ -51,7 +50,7 @@ fn usage(message: string) -> Refused:
     Refused { code: .None, message, usage: true }
 
 ## The manifest a command is about to write.
-@derive(Serialize, Eq, Debug)
+@derive(Eq, Debug)
 pub struct Change:
     ## The text of `hd.toml`.
     pub edited: string
@@ -424,7 +423,6 @@ pub fn remove(package: &Package, name: string) -> Result[Change, Refused]:
         .None => .Err(cannot_edit("remove", table))
 
 ## A template's files (`cli.new.template.*`).
-@derive(Serialize)
 pub struct Template:
     ## Its `HOST_PATH@VERSION`.
     pub shown: string
@@ -495,14 +493,12 @@ fn named_manifest(text: string, name: string, shown: string) -> Result[string, s
         )
 
 ## What `hd install` builds.
-@derive(Serialize)
 pub enum Source:
     ## The package in a directory, as the target wrote it.
     Path(directory: string)
     ## A fetched version, and the selection of its dependencies.
     Fetched(source: FetchedSource)
 
-@derive(Serialize)
 pub struct FetchedSource:
     pub host: string
     pub version: string
@@ -556,7 +552,7 @@ pub fn install_source!(
     .Ok(.Fetched(FetchedSource { host: host.path, version: "$version", key, first, selection }))
 
 ## The page of the releases of a fetched package on github.com.
-@derive(Serialize, Eq, Debug)
+@derive(Eq, Debug)
 pub struct Release:
     ## The repository part of its host path.
     pub repository: string

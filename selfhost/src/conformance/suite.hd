@@ -1,5 +1,6 @@
 ## What the runner asks of the process that runs it, which has the compiler and
 ## the engines: files, a build of a program and a run of a built one.
+use pkg.project.manifest.HostDeclarations
 use std.encoding.{Deserialize, Serialize}
 
 ## The cases, their fixtures and their packages, below the repository's root.
@@ -43,6 +44,8 @@ pub struct Build:
     pub primary: string
     ## The packages that the program requires, each by its name.
     pub deps: List[(string, Files)] = []
+    ## The `[host]` table of the manifest of each of `deps`, for one that has it.
+    pub declared: List[HostDeclarations?] = []
     ## The host traits of the runtime profile.
     pub profile: List[string]? = .None
     pub goal: Goal

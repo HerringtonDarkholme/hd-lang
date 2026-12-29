@@ -111,7 +111,7 @@ impl Run<'_> {
                     .get_or_insert_with(|| "a stored owned body does not read".to_owned());
                 return None;
             };
-            let path = self.names().path(body.item);
+            let path = self.paths.path(body.item);
             lock(&self.counters).owned_decoded.push(path);
             Some(body)
         };

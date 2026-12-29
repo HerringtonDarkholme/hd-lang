@@ -17,7 +17,7 @@ unit, `opt-level = "z"` for every crate, `panic = "abort"`, `strip`), linked wit
 `hd_driver` with `default-features = false`, so the driver's `threads`
 feature (which enables `Executor::Pool`) and
 rayon stay out of the wasm tree; `hd_command` turns the feature on. The driver's
-default-enabled `fixtures`, `host-artifacts` and `checked-builds` features
+default-enabled `fixtures` and `checked-builds` features
 also stay off: the browser does not request stage fixtures, TIR text views,
 or checked (count-audit, ownership-verifying) builds, and its wire results
 do not consume the native host JavaScript generator. Program,
@@ -98,7 +98,7 @@ interface CompileResult {
   loads the printer; Run, Check, Test and REPL do not. The WAT panel
   shows “Loading WAT printer…” during the first load. The printer uses
   the same folded `wasmprinter` configuration, with no default features.
-  Names come from the name section `hd_driver::wasm` writes.
+  Names come from the name section `selfhost/src/link` writes.
 - `hd_wat` owns its input and output buffers. `hd_input(len)` gives the
   input address; `hd_print()` returns 0 for success or 1 for an error.
   `hd_output()` and `hd_output_len()` describe UTF-8 WAT or error text.

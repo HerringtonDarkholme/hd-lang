@@ -70,7 +70,6 @@ export async function driveNodeSession() {
                 err: (text: string) => send("err", JSON.stringify(text)),
               },
               { args: [], program: "", readLine },
-              { journalCap: request.cap },
             );
             send("ready");
             break;

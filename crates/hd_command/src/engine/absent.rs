@@ -36,6 +36,7 @@ pub(crate) fn precompile_reusing(
     missing()
 }
 
-pub(crate) fn session(_io: super::HostIo) -> Result<Box<dyn super::Session>, String> {
+#[cfg(feature = "wasmtime")]
+pub(crate) fn session() -> Result<Box<dyn super::Session>, String> {
     missing()
 }

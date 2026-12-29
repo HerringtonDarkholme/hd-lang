@@ -12,7 +12,7 @@ use std.collections.Set
 use pkg.hash.xxh3.Hash128
 use pkg.modules.refs.{Facts, UseLine}
 use pkg.modules.table.Table
-use pkg.types.wire.{Reader, reader, writer}
+use pkg.types.wire.{Reader, Writer, reader, writer}
 
 ## What a file's text says of it (`pkg.syntax.file_skim`), as a build reads it.
 pub struct Skim:
@@ -25,6 +25,10 @@ pub struct Skim:
     pub docs: Hash128
     ## The length of the text.
     pub len: usize
+    # Where its code lines are in `bytes`, each its start and its number, and
+    # how many; and so the newlines of a text that may register a test case.
+    code_lines: (usize, usize)
+    newlines: (usize, usize)?
     ## Where each `use` line outside a `tests:` block starts and ends.
     pub lines: List[(usize, usize)]
     pub facts: Facts
@@ -54,6 +58,31 @@ fn span(r: &mut Reader) -> (u32, u32)?:
         return .None
     .Some((r.u32(), r.u32()))
 
+impl Skim:
+    ## What the compiler reads of it, whose other side is `TextFacts::read` of
+    ## `crates/hd_driver/src/skims.rs`. Cost: the lines' bytes, once.
+    pub fn write(&self, w: &mut Writer) -> void:
+        w.hash(self.source)
+        # The answers to `lines M`, and what a panic's place reads of the file.
+        let (at, n) = self.code_lines
+        let mut r = reader(self.bytes.slice(at, at + 8 * n))
+        let mut starts = writer()
+        let mut numbers = writer()
+        starts.len(self.len)
+        starts.len(n)
+        numbers.len(n)
+        for _ in 0..n:
+            starts.u32(r.u32())
+            numbers.u32(r.u32())
+        w.blob(&starts.bytes)
+        w.blob(&numbers.bytes)
+        w.u8(if self.host: 1 else: 0)
+        w.u8(if self.main.is_some_and(fn(main): main._2): 1 else: 0)
+        w.u8(if self.newlines.is_some(): 1 else: 0)
+        for (at, n) in self.newlines:
+            w.len(n)
+            w.raw(&self.bytes.slice(at, at + 4 * n))
+
 ## The skim that `bytes` hold, `.None` for others.
 pub fn read_skim(bytes: List[u8]) -> Skim?:
     let mut r = reader(bytes.clone())
@@ -64,8 +93,9 @@ pub fn read_skim(bytes: List[u8]) -> Skim?:
     docs := r.hash()
     len := usize(r.u32())
     # The code lines, each its start and its number.
-    code_lines := r.count()
-    r.skip(8 * code_lines)
+    lines_of_code := r.count()
+    code_lines := (r.pos(), lines_of_code)
+    r.skip(8 * lines_of_code)
     lines := [for _ in 0..r.count() => (usize(r.u32()), usize(r.u32()))]
     uses := use_lines(&mut r, lines.len())
     in_tests := r.count()
@@ -76,9 +106,11 @@ pub fn read_skim(bytes: List[u8]) -> Skim?:
     bits := r.u8()
     public := span(&mut r)
     private := span(&mut r)
+    let newlines: (usize, usize)? = .None
     if r.u8() != 0:
-        newlines := r.count()
-        r.skip(4 * newlines)
+        ends := r.count()
+        newlines = .Some((r.pos(), ends))
+        r.skip(4 * ends)
     n := r.count()
     words := r.words(n)
     if !r.ok() || !r.at_end():
@@ -96,6 +128,8 @@ pub fn read_skim(bytes: List[u8]) -> Skim?:
             tokens,
             docs,
             len,
+            code_lines,
+            newlines,
             lines,
             facts: Facts { uses, test_uses, tests_block, only_uses: bits & 4 != 0 },
             host,
@@ -180,6 +214,8 @@ fn nothing() -> Skim:
         tokens: zero,
         docs: zero,
         len: 0,
+        code_lines: (0, 0),
+        newlines: .None,
         lines: [],
         facts: Facts { only_uses: true },
         host: false,

@@ -10,7 +10,6 @@ use pkg.project.version.Version
 use std.encoding.{Deserialize, Serialize}
 
 ## A parsed `hd.toml`. Every line is 1-based.
-@derive(Serialize)
 pub struct Manifest:
     ## Whether it declares a package: it has a `[package]` table
     ## (`cli.mode.package.nearest`).
@@ -63,14 +62,13 @@ impl Manifest:
 
 ## A value that should be a string, and its key's line: `.None` when it is
 ## something else.
-@derive(Serialize, Eq, Debug)
+@derive(Eq, Debug)
 pub struct Located:
     pub value: string?
     pub line: u32
 
 ## One `[[doc.link]]` table: the label and target of a link in the
 ## documentation's top bar (`cli.manifest.doc-link`).
-@derive(Serialize)
 pub struct DocLink:
     pub name: string?
     pub url: string?
@@ -91,7 +89,7 @@ pub struct LintNames:
     pub names: List[string]?
     pub line: u32
 
-@derive(Serialize)
+@derive(Serialize, Debug)
 pub struct HostDeclarations:
     ## `.None` when the value is not a table.
     pub providers: List[HostProvider]?
@@ -100,7 +98,7 @@ pub struct HostDeclarations:
 ## One `[host]` entry: a JavaScript provider file, a C library, or both
 ## (`cli.host.declaration.kinds`). The file is relative to the declaring
 ## package.
-@derive(Serialize)
+@derive(Serialize, Debug)
 pub struct HostProvider:
     pub trait_path: string
     ## The JavaScript provider file: the string value, or a table's `js`.
@@ -118,7 +116,6 @@ impl HostProvider:
 
 ## One `[[executable]]` table; a field that is missing or no string is
 ## `.None`.
-@derive(Serialize)
 pub struct Executable:
     pub name: string?
     pub module: string?
@@ -127,7 +124,6 @@ pub struct Executable:
 ## A `[workspace]` table: its members and excluded directories, relative
 ## to the workspace root, and the line of `members`, or of the table when
 ## it has none.
-@derive(Serialize)
 pub struct Workspace:
     pub members: List[string]
     pub exclude: List[string]
@@ -135,7 +131,6 @@ pub struct Workspace:
 
 ## One entry of a grant table: `.None` when the value is neither a boolean
 ## nor a list of strings.
-@derive(Serialize)
 pub struct GrantEntry:
     pub key: string
     pub grant: Grant?
@@ -151,13 +146,11 @@ pub enum Grant:
     ## A list of scope entries.
     Scopes(entries: List[string])
 
-@derive(Serialize)
 pub struct Unknown:
     pub path: string
     pub line: u32
 
 ## One dependency requirement (`module.dep.*`).
-@derive(Serialize)
 pub struct Requirement:
     ## The manifest key, as written.
     pub key: string
@@ -188,7 +181,7 @@ impl Requirement:
 
 ## A syntax error in `hd.toml`, and the 1-based line and column it starts
 ## at.
-@derive(Serialize, Eq, Debug)
+@derive(Eq, Debug)
 pub struct ManifestError:
     pub message: string
     pub line: u32

@@ -11,7 +11,6 @@ use std.fs.{FsRead, canonicalize}
 use std.path.Path
 
 ## What a command that starts in a directory works on.
-@derive(Serialize)
 pub struct Targets:
     ## The package of package mode, and where its selection starts.
     pub package: string? = .None

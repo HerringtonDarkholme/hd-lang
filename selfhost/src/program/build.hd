@@ -28,7 +28,7 @@ use pkg.program.intrinsics.memory_of
 use pkg.program.made.{Made, made}
 use pkg.program.reads.{Reads, reads}
 use pkg.program.written.{Family, factory_result, family, generator_names}
-use pkg.resolve.item.{Decoded, Item, decode_into, get_item}
+use pkg.resolve.item.{Decoded, Docs, Item, decode_into, get_item, read_docs}
 use pkg.resolve.names.Names as Generated
 use pkg.program.facts.{
     CallFacts,
@@ -61,7 +61,7 @@ use pkg.tir.body.{
     PROJ_INDEX,
     PROJ_KIND,
 }
-use pkg.tir.edits.{Edits, FOREIGN, INSTEAD, STEP}
+use pkg.tir.edits.{CHECKED, Edits, FOREIGN, STEP}
 use pkg.tir.opaque.{facts, result_at, reveal}
 use pkg.tir.rechoose.{Chosen}
 use pkg.tir.topo.view
@@ -150,6 +150,8 @@ pub struct Build:
     # The stored declarations of each module or unit that one was read of, by
     # the driver's number.
     sections: *mut Map[u32, *mut Decoded]
+    # The documentation in each, by its item's path hash, once one is written.
+    docs: *mut Map[u32, Map[Hash128, Docs]]
     calls: *mut Map[((u32, u32, u32), (u32, u32, u32, u32)), Worked[CallFacts]]
     bodies: *mut Map[u32, Kept[(*Hashed)?]]
     loans: *mut Map[u32, Kept[u32]]
@@ -220,6 +222,7 @@ pub fn new_build(asker: *mut dyn Asker, given: &Settings, proves: bool) -> Build
         items: box({}),
         raws: box({}),
         sections: box({}),
+        docs: box({}),
         calls: box({}),
         bodies: box({}),
         loans: box({}),
@@ -639,40 +642,60 @@ impl Build:
         above := self.above(raw.value)
         if above == NONE || self.raws.contains_key(&above): NONE else: above
 
-    # Asks for the declarations `defs`; whether the answer reads.
+    # Asks for the declarations `defs`; whether the answer reads. What a body
+    # says of the items with no signature is a second question.
     fn fetch(&self, defs: &List[u32]) -> bool:
+        let .Some(found) = self.raws_of("item", defs) else:
+            return false
+        let mut raws = self.raws
+        let mut untyped: List[u32] = []
+        let k = 0
+        for (note, raw, _) in found:
+            def := defs[k]
+            k += 1
+            let mut raw = raw
+            if raw.section != NONE:
+                # cost: a section's tables and index once, then each item's own
+                # record.
+                let .Some(section) = self.section(raw.section) else:
+                    return false
+                let mut section = section
+                if section.records.has(def):
+                    let .Some(item) = section.records.item(def) else:
+                        return false
+                    raw.item = .Some(box(item))
+            if raw.item.is_none() && gives_handle(&*self.paths, def):
+                raw.result = factory_result(self, def)
+            if raw.untyped():
+                untyped.push(def)
+            let value: *Raw = box(raw)
+            raws[def] = Kept { value, note }
+        if untyped.is_empty():
+            return true
+        let .Some(found) = self.raws_of("untyped", &untyped) else:
+            return false
+        k = 0
+        for (note, said, code) in found:
+            def := untyped[k]
+            k += 1
+            # ruled out: the first answer put each there.
+            let mut raw = (*raws.get(&def).unwrap().value).clone()
+            raw.learn(def, said.flags, code, &*self.paths)
+            raws[def] = Kept { value: box(raw), note }
+        true
+
+    # The records that the driver answers a `kind` question about `defs` with.
+    fn raws_of(&self, kind: string, defs: &List[u32]) -> List[(u32, Raw, Body?)]?:
         let mut tables = table_writer()
         let mut words = [u32(defs.len())]
         for d in defs:
             words.push(tables.def(&*self.paths, *d))
         # Each item says what it read, so the answer does not.
-        let (mut r, _) = self.ask("item", &tables, &words)
+        let (mut r, _) = self.ask(kind, &tables, &words)
         let mut pool = self.pool
         let mut paths = self.paths
         let mut reads = self.reads
-        let .Some(found) = read_raws(&mut r, &mut *pool, &mut *paths, &mut *reads, defs) else:
-            return false
-        let mut raws = self.raws
-        let k = 0
-        for (note, raw) in found:
-            let mut raw = raw
-            if raw.section != NONE:
-                let .Some(item) = self.stored(raw.section, defs[k]) else:
-                    return false
-                raw.item = .Some(box(item))
-            if raw.item.is_none() && gives_handle(&*self.paths, defs[k]):
-                raw.result = factory_result(self, defs[k])
-            let value: *Raw = box(raw)
-            raws[defs[k]] = Kept { value, note }
-            k += 1
-        true
-
-    # The declaration `def`, read from the section `number`, which the driver
-    # sends once. It reads no body, so no use of it is noted.
-    # cost: the section's tables and index once, then the item's own record.
-    fn stored(&self, number: u32, def: u32) -> Item?:
-        let mut section = self.section(number)?
-        section.records.item(def)
+        read_raws(&mut r, &mut *pool, &mut *paths, &mut *reads, defs)
 
     # Section `number`, whole but for the records of its items.
     fn section(&self, number: u32) -> (*mut Decoded)?:
@@ -716,35 +739,38 @@ impl Build:
 
     ## The whole declaration `def`, for a body written from it; `.None` for an
     ## item with none, and for `NONE`, the owner of a tuple's members. Its
-    ## documentation is a question of its own, which only this asks: tables,
-    ## then a count of texts, each after its member's path.
+    ## documentation is a section of its own, which only this asks for.
     pub fn record(&self, def: u32) -> (*Item)?:
         if def == NONE:
             return .None
         match self.kept(self.records, &def):
             .Some(known) => return known
             .None => pass
-        plain := self.raw(def).item?
-        let mut tables = table_writer()
-        row := tables.def(&*self.paths, def)
-        let (mut r, note) = self.ask("docs", &tables, &[row])
-        let mut docs: List[(List[string], string)] = []
-        for _ in 0..r.count():
-            path := [for _ in 0..r.count() => r.str()]
-            docs.push((path, r.str()))
-        let mut item = plain
-        if !docs.is_empty():
-            let mut documented = plain.clone()
+        raw := self.raw(def)
+        let mut item = raw.item?
+        for docs in self.docs_of(def, raw.section):
+            let mut documented = item.clone()
             documented.docs = docs
             item = box(documented)
-        self.keep(
-            self.records,
-            def,
-            .Some(item),
-            &r,
-            note,
-            "a declaration the driver does not know",
-        )
+        let mut records = self.records
+        # Documentation is no part of what a job depends on.
+        records[def] = Kept { value: .Some(item), note: NONE }
+        .Some(item)
+
+    # The documentation of `def`, which section `number` declares.
+    # cost: the documentation of a section once, then a lookup.
+    fn docs_of(&self, def: u32, number: u32) -> Docs?:
+        let mut docs = self.docs
+        if !docs.contains_key(&number):
+            let (mut r, _) = self.ask("docs", &table_writer(), &[number])
+            match read_docs(r.blob()):
+                .Some(read) => docs[number] = read
+                .None =>
+                    self.decline("documentation that does not read")
+                    return .None
+        match docs[&number].get(&self.paths.hash(def)):
+            .Some(found) => .Some(found.clone())
+            .None => .None
 
     ## The names that a body's generator reads.
     pub fn generator(&self) -> *mut Generated:
@@ -913,21 +939,22 @@ impl Build:
             .Some(tables) => tables.def_or_none(r.u32()).unwrap_or(NONE)
             .None => NONE
 
-    # A byte, then when it is 1 a checked body: its key, what to change in it
-    # (`pkg.tir.edits`), and its bytes as the store has them. Its constant
+    # A byte, then when it is 1 the checked body of `def`: the hash of its bytes, what
+    # to change in it (`pkg.tir.edits`), and the bytes as the store has them. Its constant
     # vectors are folded (`std-simd.from-fn.constant`) before any pass reads or
     # copies it.
     # Cost: the body's bytes once, and a scan of its calls for one of a fetched
     # package and where the program has `std.simd`.
-    fn hashed(&self, r: &mut Reader) -> Hashed?:
+    fn hashed(&self, def: u32, r: &mut Reader) -> Hashed?:
         if r.u8() == 0:
             return .None
         hash := r.hash()
         bits := r.u8()
-        let mut edits = Edits { foreign: bits & FOREIGN != 0 }
-        if bits & INSTEAD != 0:
-            from := self.named_item(r)
-            edits.instead = .Some((from, self.named_item(r)))
+        let mut edits = Edits { foreign: bits & FOREIGN != 0, checked: bits & CHECKED != 0 }
+        if edits.checked:
+            for (of, from, to) in &self.known.rooms:
+                if of == def:
+                    edits.instead = .Some((from, to))
         if bits & STEP != 0:
             item := self.named_item(r)
             start := r.u32()
@@ -941,7 +968,7 @@ impl Build:
         vectors := &self.known.vectors
         if vectors.from_fn != NONE:
             _ := simd_reference.fold(&*self.pool, &mut body, vectors, self.usize_bits)
-        .Some(Hashed { body, hash })
+        .Some(Hashed { body, hash: edits.key(hash) })
 
     ## The checked body of `def`, one object however often it is asked for.
     pub fn body(&self, def: u32) -> (*Hashed)?:
@@ -951,7 +978,7 @@ impl Build:
         let mut tables = table_writer()
         row := tables.def(&*self.paths, def)
         let (mut r, note) = self.ask("body", &tables, &[row])
-        let found: (*Hashed)? = match self.hashed(&mut r):
+        let found: (*Hashed)? = match self.hashed(def, &mut r):
             .Some(b) => .Some(box(b))
             .None => .None
         self.keep(self.bodies, def, found, &r, note, "a body the driver does not know")
@@ -967,7 +994,7 @@ impl Build:
         let mut tables = table_writer()
         row := tables.def(&*self.paths, def)
         let (mut r, _) = self.ask("body", &tables, &[row])
-        found := self.hashed(&mut r)
+        found := self.hashed(def, &mut r)
         if !r.ok():
             self.decline("a body the driver does not know")
         found
@@ -1482,7 +1509,7 @@ impl Nominal for Build:
 
 tests:
     use std.testing.assert_equal
-    use pkg.program.items.CODE
+    use pkg.program.items.{BODY, CODE}
     use pkg.tir.body.KIND_FACT
     use pkg.tir.wire.write_body
     use pkg.types.intern.HIDDEN
@@ -1496,7 +1523,7 @@ tests:
         asked: usize = 0
 
     impl Asker for Supplying:
-        fn ask(&mut self, _kind: string, request: &List[u8]) -> List[u8]:
+        fn ask(&mut self, kind: string, request: &List[u8]) -> List[u8]:
             self.asked += 1
             let (mut pool, mut paths) = (self.pool, self.paths)
             let mut r = reader(request.clone())
@@ -1508,6 +1535,9 @@ tests:
                 w.len(0)
                 if paths.kind(def) != HIDDEN:
                     w.u8(0)
+                    continue
+                if kind == "item":
+                    w.u8(BODY)
                     continue
                 w.u8(CODE)
                 w.blob(&write_body(&Body { item: def, kind: KIND_FACT }, &*pool, &*paths).unwrap())
@@ -1537,4 +1567,4 @@ tests:
         driver.pool = build.pool
         driver.paths = build.paths
         build.declare(&[def])
-        assert_equal((build.raws.len(), driver.asked), (2, 2))
+        assert_equal((build.raws.len(), driver.asked), (2, 3))

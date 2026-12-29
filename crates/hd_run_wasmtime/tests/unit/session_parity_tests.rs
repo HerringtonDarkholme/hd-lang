@@ -184,10 +184,14 @@ fn a_session_runs_and_replays_the_same_on_node() {
 }
 
 /// What `journal` records, with each input's module hash left out.
-fn but_modules(journal: &[u8]) -> hd_run::replay::Recorded {
-    let mut record = hd_run::replay::recorded(journal).expect("the journal reads");
-    for input in &mut record.inputs {
-        input.module = 0;
-    }
-    record
+fn but_modules(journal: &[u8]) -> Vec<super::Event> {
+    let (_, rows) = super::decode_journal(journal);
+    rows.into_iter()
+        .map(|(_, mut event)| {
+            if let super::Event::Input { module, .. } = &mut event {
+                *module = 0;
+            }
+            event
+        })
+        .collect()
 }

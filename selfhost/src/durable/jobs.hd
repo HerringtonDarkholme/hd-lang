@@ -56,6 +56,17 @@ use pkg.durable.runs.{
     parse_id,
     publish,
 }
+use pkg.durable.session.{
+    Event as SessionEvent,
+    Request as SessionRequest,
+    Session,
+    decode_rows,
+    join_journals,
+    put_wire_end,
+    put_wire_reply,
+    read_rows,
+    read_wire_end,
+}
 use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.host_abi.table.RUNTIME_ABI_REVISION
 use pkg.types.wire.{Reader, Writer, reader, writer}
@@ -65,9 +76,10 @@ pub struct Jobs:
     host: *mut Host
     opened: Opened?
     engine: Engine?
+    session: Session
 
 pub fn jobs(host: *mut Host) -> Jobs:
-    Jobs { host, opened: .None, engine: .None }
+    Jobs { host, opened: .None, engine: .None, session: Session::new() }
 
 fn read_now(r: &mut Reader) -> Now:
     wall := r.u64()
@@ -355,6 +367,7 @@ impl Jobs:
                 let (root, id) = read_run(&mut r)?
                 rows := journal_of(self.host, root, id).map_err(fn(why): why.why())?
                 put_rows(&mut w, rows)?
+            _ if kind >= 19 && kind <= 30 => session_job(&mut self.session, kind, &mut r, &mut w)?
             _ =>
                 let .Some(engine) = self.engine.as_mut() else:
                     return .Err("a durable job needs a run")
@@ -462,6 +475,191 @@ fn engine_job(
                 w.u32(scope.attempt)
                 w.str(key)
         _ => return .Err("a durable job is malformed")
+    .Ok(())
+
+fn put_session_event(w: &mut Writer, event: &SessionEvent) -> void:
+    match event:
+        .Header(format, execution) =>
+            w.u8(0)
+            w.u64(format)
+            w.hash(execution)
+        .Input(number, source, module) =>
+            w.u8(1)
+            w.u32(number)
+            w.hash(source)
+            w.hash(module)
+        .Call(module, name, req, val, res) =>
+            w.u8(2)
+            w.str(module)
+            w.str(name)
+            match req:
+                .Args(bytes) =>
+                    w.u8(0)
+                    w.blob(bytes)
+                .Digest(len, digest) =>
+                    w.u8(1)
+                    w.u64(len)
+                    w.u64(digest)
+            put_wire_reply(w, val, res)
+        .Finish(handle, val, res) =>
+            w.u8(3)
+            w.u32(handle)
+            put_wire_reply(w, val, res)
+        .Wake(poll, handles) =>
+            w.u8(4)
+            w.u64(poll)
+            put_handles(w, handles)
+        .Block(handles) =>
+            w.u8(5)
+            put_handles(w, handles)
+        .Abort(handle) =>
+            w.u8(6)
+            w.u32(handle)
+        .Cancel(poll) =>
+            w.u8(7)
+            w.u64(poll)
+        .End(end) =>
+            w.u8(8)
+            put_wire_end(w, end)
+
+fn session_job(
+    session: &mut Session,
+    kind: u8,
+    r: &mut Reader,
+    w: &mut Writer,
+) -> Result[void, string]:
+    match kind:
+        # 19: start(cap: u64, execution: Hash128) -> ok: u8, header_bytes: rest
+        19 =>
+            cap := usize(r.u64())
+            execution := r.hash()
+            match session.recorder.start(cap, execution):
+                .Some(bytes) =>
+                    w.u8(1)
+                    w.append(bytes)
+                .None => w.u8(0)
+        # 20: flush(cap: u64, batch: rest) -> ok: u8, framed_bytes: rest
+        20 =>
+            cap := usize(r.u64())
+            batch := r.rest()
+            match session.recorder.flush(batch, cap)?:
+                .Some(bytes) =>
+                    w.u8(1)
+                    w.append(bytes)
+                .None => w.u8(0)
+        # 21: join(count, chunk: blob...) -> ok: u8, bytes: rest | err: str
+        21 =>
+            chunks := [for _ in 0..r.count() => r.blob()]
+            match join_journals(&chunks):
+                .Ok(bytes) =>
+                    w.u8(1)
+                    w.append(bytes)
+                .Err(why) =>
+                    w.u8(0)
+                    w.str(why)
+        # 22: load_record(bytes: rest) -> ok: u8, (execution, input metas) | err: str
+        22 =>
+            bytes := r.rest()
+            match session.replay.load(&bytes):
+                .Ok(rec) =>
+                    w.u8(1)
+                    w.hash(rec.execution)
+                    w.len(rec.inputs.len())
+                    for input in &rec.inputs:
+                        w.u32(input.number)
+                        w.hash(input.source)
+                        w.hash(input.module)
+                        put_flag(w, input.end.is_some())
+                        for end in input.end:
+                            put_wire_end(w, end)
+                .Err(why) =>
+                    w.u8(0)
+                    w.str(why)
+        # 23: replay_start(index: u32) -> wake_next: u8
+        23 =>
+            wake_next := session.replay.start_input(usize(r.u32()))?
+            put_flag(w, wake_next)
+        # 24: replay_call(module: str, name: str, args: rest) -> wake_next, ok, reply | err
+        24 =>
+            module := r.str()
+            name := r.str()
+            args := r.rest()
+            result := session.replay.call(module, name, &args)
+            put_flag(w, session.replay.wake_next())
+            match result:
+                .Ok((val, res)) =>
+                    w.u8(1)
+                    put_wire_reply(w, val, &res)
+                .Err(why) =>
+                    w.u8(0)
+                    w.str(why)
+        # 25: replay_finish(handle: u32) -> wake_next, ok, reply | err
+        25 =>
+            result := session.replay.finish(r.u32())
+            put_flag(w, session.replay.wake_next())
+            match result:
+                .Ok((val, res)) =>
+                    w.u8(1)
+                    put_wire_reply(w, val, &res)
+                .Err(why) =>
+                    w.u8(0)
+                    w.str(why)
+        # 26: replay_block() -> wake_next, ok, (some, handles?) | err
+        26 =>
+            result := session.replay.block()
+            put_flag(w, session.replay.wake_next())
+            match result:
+                .Ok(maybe_handles) =>
+                    w.u8(1)
+                    put_flag(w, maybe_handles.is_some())
+                    for handles in maybe_handles.as_ref():
+                        put_handles(w, handles)
+                .Err(why) =>
+                    w.u8(0)
+                    w.str(why)
+        # 27: replay_abort(handle: u32) -> wake_next, ok | err
+        27 =>
+            result := session.replay.abort(r.u32())
+            put_flag(w, session.replay.wake_next())
+            match result:
+                .Ok(_) => w.u8(1)
+                .Err(why) =>
+                    w.u8(0)
+                    w.str(why)
+        # 28: replay_wake(polls: u64) -> wake_next, ok, handles | err
+        28 =>
+            result := session.replay.wake(r.u64())
+            put_flag(w, session.replay.wake_next())
+            match result:
+                .Ok(handles) =>
+                    w.u8(1)
+                    put_handles(w, &handles)
+                .Err(why) =>
+                    w.u8(0)
+                    w.str(why)
+        # 29: replay_end(end) -> ok | err
+        29 =>
+            match session.replay.end(read_wire_end(r)):
+                .Ok(_) => w.u8(1)
+                .Err(why) =>
+                    w.u8(0)
+                    w.str(why)
+        # 30: decode(bytes: rest) -> ok, valid: u64, count, (framed_len: u32, event)... | err
+        30 =>
+            bytes := r.rest()
+            let (rows, valid) = read_rows(&bytes)
+            match decode_rows(&rows):
+                .Ok(events) =>
+                    w.u8(1)
+                    w.u64(u64(valid))
+                    w.len(events.len())
+                    for k in 0..events.len():
+                        w.u32(rows[k].framed_len)
+                        put_session_event(w, &events[k])
+                .Err(why) =>
+                    w.u8(0)
+                    w.str(why)
+        _ => return .Err("a session job is malformed")
     .Ok(())
 
 tests:

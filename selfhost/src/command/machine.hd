@@ -190,11 +190,16 @@ pub struct FakeLauncher:
     pub native: bool = true
     ## What the compiler answers to a job.
     pub compiled: fn(List[u8]) -> Result[List[u8], string] = no_compiler
+    ## What the compiler does to the disk for a job.
+    pub done: fn!(List[u8]) -> void = nothing
     ## What another `hd` does before it lets go of each lock file that is
     ## there; no lock file is there without it.
     pub holder: (fn!(string) -> void)? = .None
     ## What the editor of the terminal says.
     pub prompted: fn(List[u8]) -> Result[List[u8], string] = no_compiler
+
+fn nothing!(_job: List[u8]) -> void:
+    pass
 
 fn no_answer(_job: List[u8]) -> List[u8]?:
     .None
@@ -206,6 +211,7 @@ impl Launcher for FakeLauncher:
     fn compile!(*mut self, job: List[u8]) -> Result[List[u8], string]:
         $.with(Clock=ManualClock::new(Timestamp::from_unix_milliseconds(0))):
             sleep!(Duration::milliseconds(1))
+        (self.done)!(job.clone())
         (self.compiled)(job)
 
     fn prompt!(*mut self, said: List[u8]) -> Result[List[u8], string]:

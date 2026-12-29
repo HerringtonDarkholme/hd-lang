@@ -18,6 +18,7 @@ use std.console.{ConsoleInput, ConsoleStream, is_terminal, println}
 use std.fs.{FsRead, FsWrite, read_text}
 use std.host.{Env, Sys}
 use std.path.Path
+use std.process.Process
 use std.time.Clock
 
 # Where the lines come from.
@@ -31,7 +32,7 @@ enum Lines:
 ## around the working directory, or outside any package, until Ctrl-D or
 ## `:quit`. Only Wasmtime can stop an input that runs.
 pub fn terminal!(
-) -> u8 $ Clock + Console + ConsoleInput + Env + FsRead + FsWrite + Launcher + Machine + Sys:
+) -> u8 $ Clock + Console + ConsoleInput + Env + FsRead + FsWrite + Launcher + Machine + Process + Sys:
     if $.use(Launcher).target().is_none():
         return fail(
             "the REPL runs on wasmtime, and this build of hd has none; rebuild with `--features wasmtime`",
@@ -44,7 +45,7 @@ pub fn terminal!(
 ## is the session's transcript (`cli.repl.script.echo`).
 pub fn run!(
     args: List[string],
-) -> u8 $ Clock + Console + ConsoleInput + Env + FsRead + FsWrite + Launcher + Machine + Sys:
+) -> u8 $ Clock + Console + ConsoleInput + Env + FsRead + FsWrite + Launcher + Machine + Process + Sys:
     let mut words = Words::new(args)
     let mut flags = Flags {}
     let named: string? = .None
@@ -77,7 +78,7 @@ pub fn run!(
 fn session!(
     engine: Engine,
     lines: Lines,
-) -> u8 $ Clock + Console + ConsoleInput + Env + FsRead + FsWrite + Launcher + Machine + Sys:
+) -> u8 $ Clock + Console + ConsoleInput + Env + FsRead + FsWrite + Launcher + Machine + Process + Sys:
     terminal := match &lines:
         .Terminal(_) => true
         .Script(_) => false
@@ -131,11 +132,13 @@ fn line!(
 
 tests:
     use pkg.command.machine.FakeLauncher
+    use pkg.command.testing.taken
     use pkg.deps.testing.FakeMachine
     use pkg.types.wire.{Writer, reader, writer}
     use std.console.{MemoryConsole, ScriptedInput}
     use std.fs.{FsWrite, MemoryFs, write_text}
     use std.host.{ScriptedEnv, ScriptedSys}
+    use std.process.{ScriptedChild, ScriptedProcess}
     use std.time.{ManualClock, Timestamp}
 
     # The bytes that `put` writes.
@@ -152,9 +155,8 @@ tests:
         if kind == "session":
             jobs.push("session ${r.u8()} ${r.u8()}")
             return .Ok([])
-        if kind == "reply":
-            jobs.push("reply ${string::from_utf8_lossy(r.blob())}")
-            return .Ok(ran())
+        if kind == "node":
+            return .Ok(taken(kind, &mut r).unwrap())
         joined := r.u8()
         dropped := [for _ in 0..r.count() => r.u32()]
         kept := [for _ in 0..r.count() => "${r.u32()} ${r.str().trim()}"]
@@ -164,25 +166,16 @@ tests:
             match op:
                 "build" =>
                     bytes(fn(w):
-                        w.u8(0)
                         w.u8(1)
                         w.len(0)
                     )
-                # The first input reads its standard input.
-                "run" if jobs.len() == 3 =>
-                    bytes(fn(w):
-                        w.u8(1)
-                        w.u8(3)
-                        w.u32(2)
-                    )
                 "run" => ran()
-                _ => [0]
+                _ => []
         )
 
     fn ran() -> List[u8]:
         bytes(fn(w):
             # A run that replayed nothing and joined.
-            w.u8(0)
             w.u8(1)
             for _ in 0..4usize:
                 w.u32(0)
@@ -194,9 +187,10 @@ tests:
 
     # The status of `command`, the jobs that the driver had, and what it wrote.
     fn session_of!(
-        command: fn!() -> u8 $ Clock + Console + ConsoleInput + Env + FsRead + FsWrite + Launcher + Machine + Sys,
+        command: fn!() -> u8 $ Clock + Console + ConsoleInput + Env + FsRead + FsWrite + Launcher + Machine + Process + Sys,
         prompted: fn(List[u8]) -> Result[List[u8], string],
         script: string = "a := 1\n\nfn f():\n    a\n",
+        process: *mut ScriptedProcess = ScriptedProcess::new(),
     ) -> (u8, List[string], string):
         console := MemoryConsole::new()
         let jobs: *mut List[string] = box([])
@@ -212,6 +206,7 @@ tests:
             FsWrite=files,
             Launcher=box(FakeLauncher { compiled: fn(job): driven(jobs, job), prompted }),
             Machine=FakeMachine::new(),
+            Process=process,
             Sys=ScriptedSys::new({ "current_dir": "/w", "os": "linux" }),
         ):
             command!()
@@ -223,11 +218,55 @@ tests:
             fn(_said): .Err("no terminal")
         )
         assert_equal(status, 0)
+        assert_equal(jobs, ["session 1 0", "build 0 [] 1 a := 1", "run 0 [] ", "close 1 [] "])
+        assert_equal(out, "hd> a := 1\nhd>\nhd> fn f():\n...     a\n")
+
+    it("runs the inputs on Node, and serves their streams"):
+        process := ScriptedProcess::new()
+        frames := [
+            "ready",
+            "out\t\"one\\n\"",
+            "bytes\t2",
+            "ran\t\t\t\tnull\t0\texit0\tnull\t1\t0",
+            "ran\t1\t\t\tnull\t0\texit0\tnull\t1\t0",
+        ]
+        process.reply_spawn("node", ScriptedChild { stdout: frames.join("\n") + "\n" })
+        let (status, jobs, out) = session_of!(
+            fn!(): run!(["--engine", "node", "/a.in"]),
+            fn(_said): .Err("no terminal"),
+            script="a := 1\na\n",
+            process=process,
+        )
+        assert_equal(status, 0)
         assert_equal(
             jobs,
-            ["session 1 0", "build 0 [] 1 a := 1", "run 0 [] ", "reply xy", "close 1 [] "],
+            [
+                "session 0 0",
+                "build 0 [] 1 a := 1",
+                "program 0 [] ",
+                "build 1 [] 2 a",
+                "program 0 [] ",
+                "close 1 [] ",
+            ],
         )
-        assert_equal(out, "hd> a := 1\nhd>\nhd> fn f():\n...     a\n")
+        assert_equal(out, "hd> a := 1\none\nhd> a\n")
+        child := process.spawned()[0].clone()
+        # The path of the program is of a temporary directory.
+        said := [for line in child.stdin.lines() => line.split(",\"wasm\":").next().unwrap_or("")]
+        assert_equal(
+            said,
+            [
+                "{\"op\":\"open\"}",
+                "{\"op\":\"run\"",
+                "{\"value\":[120,121]}",
+                "{\"op\":\"run\"",
+                "{\"op\":\"close\"}",
+            ],
+        )
+        assert(
+            child.stdin.contains("\"sources\":[[1,\"a := 1\\n\"],[2,\"a\\n\"]],\"live\":2"),
+            child.stdin,
+        )
 
     it("tells the driver each input once, however many came before it"):
         let mut told: List[usize] = []
@@ -238,8 +277,8 @@ tests:
                 script="a := 1\n".repeat(n),
             )
             assert_equal(status, 0)
-            # Past the session, its end and the reply.
-            assert_equal(jobs.len(), 2 * n + 3)
+            # Past the session and its end.
+            assert_equal(jobs.len(), 2 * n + 2)
             told.push(jobs.join("").matches("a := 1").count())
         assert_equal(told, [10, 40])
 

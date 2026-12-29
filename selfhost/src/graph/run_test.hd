@@ -16,6 +16,7 @@ use pkg.graph.given.{
     TESTS,
     Unit,
 }
+use pkg.graph.program.{Building, program_key}
 use pkg.graph.rows.Bytes
 use pkg.modules.spelled.Spelled
 use pkg.graph.together.{CHECKED, CROSSING, ERRORS, PART, PLACES, REPORTS, STATEMENTS}
@@ -101,6 +102,7 @@ fn given(sources: &List[Source]) -> Given:
         settings: zero,
         fuel: .None,
         hosts: .None,
+        building: Building { steps: zero, goal: "", contract: .None },
         packages: [for p in 0..2usize => Package {
             key: hash("package $p"),
             fetched: false,
@@ -146,7 +148,6 @@ fn given(sources: &List[Source]) -> Given:
         library: NONE,
         inputs: [],
         kept: [],
-        reused: [],
     }
 
 # The parts of `s`, the module `m`: what no name leads to, `T`, `run`, `f` and
@@ -257,7 +258,7 @@ fn play_given(
                     if row.is_none():
                         did.jobs.push("check $m")
                     len := if row.is_none() && !sources[m].broken: Option.Some(20usize) else: .None
-                    asked.push(.Checked(m, sources[m].found, len))
+                    asked.push(.Checked(m, sources[m].found, len, .None))
                 .Judge(k, line) =>
                     did.jobs.push(line)
                     # The last statement of module 9 waits for itself.
@@ -265,7 +266,7 @@ fn play_given(
                         .Judged(k, if line.contains("9"): .None else: .Some("of $line".to_utf8()))
                     )
                 .Runs(u, runs) => did.runs.push("$u ${string::from_utf8_lossy(runs.clone())}")
-                .Report(u, _, _, _) => did.reported.push("$u")
+                .Report(u, _) => did.reported.push("$u")
                 .Write(set, index, _, changed) =>
                     if changed:
                         did.jobs.push("write $set")
@@ -289,7 +290,7 @@ fn play_given(
             .Built(u, _, _, _) => .Some(u)
             .Used(u, _) => .Some(u)
             .Parsed(m, _) => .Some(unit_of[m])
-            .Checked(m, _, _) => .Some(unit_of[m])
+            .Checked(m, _, _, _) => .Some(unit_of[m])
             _ => .None
         for u in done:
             left[u] -= 1
@@ -595,3 +596,53 @@ it("implementations that no owner leads to are compared across units"):
     assert_equal(asked([1, 3, 4]), ["apart +1 +3 +4"])
     assert_equal(asked([1, 3, 4]), [])
     assert_equal(asked([1, 4]), ["apart +1 +4"])
+
+# The key of the program of a package `app` with std and the fetched package
+# `kit`, once `change` changed what a link reads. The build is of `goal`.
+fn key_of(goal: string, change: fn(&mut Given, &mut List[Hash128?]) -> void) -> Hash128?:
+    let mut g = given(&chain())
+    g.building.goal = goal
+    g.packages.insert(
+        1,
+        Package {
+            key: hash("kit"),
+            fetched: true,
+            partial: false,
+            checks: hash("checks"),
+            record: hash("record"),
+            requires: [],
+            roots: hash(""),
+        },
+    )
+    for m in 0..g.modules.len():
+        g.modules[m].package = [2usize, 0, 0, 1, 1][m]
+    let mut contents: List[Hash128?] = [for m in 0..g.modules.len() => .Some(hash("content $m"))]
+    change(&mut g, &mut contents)
+    program_key(&g, &[for _ in &g.modules => true], &contents)
+
+fn same(_given: &mut Given, _contents: &mut List[Hash128?]) -> void:
+    pass
+
+it("a program's key changes with each thing that a link reads"):
+    other := hash("other")
+    let changes: List[fn(&mut Given, &mut List[Hash128?]) -> void] = [
+        same,
+        fn(g, c): g.toolchain = other,
+        fn(g, c): g.building.steps = other,
+        fn(g, c): g.building.contract = .Some(other),
+        fn(g, c): g.modules[1].path = "moved",
+        fn(g, c): g.packages[1].fetched = false,
+        fn(g, c): c[1] = .Some(other),
+        fn(g, c): c[4] = .Some(other)
+    ]
+    let mut keys = [for change in &changes => key_of("main", *change).expect("a program").hex()]
+    keys.push(key_of("tests", same).expect("a program").hex())
+    n := keys.len()
+    keys.sort()
+    keys.dedup()
+    assert_equal(keys.len(), n)
+
+it("a program's key leaves out std, and there is none without a module of the root"):
+    std := key_of("main", fn(g, c): c[0] = .Some(hash("other")))
+    assert_equal(std, key_of("main", same))
+    assert_equal(key_of("main", fn(g, c): c[2] = .None), .None)

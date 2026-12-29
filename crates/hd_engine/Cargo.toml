@@ -10,8 +10,6 @@ description = "hd's own engine for WebAssembly: a module to machine code with QB
 
 [dependencies]
 hd_base = { workspace = true }
-# The stage that makes QBE's input (`build.rs`).
-hd_stages = { workspace = true }
 fxprof-processed-profile = "0.8.1"
 libc = "=0.2.190"
 rayon = "1"

@@ -18,6 +18,7 @@ use pkg.command.lsp
 use pkg.command.machine.host_machine
 use pkg.command.new
 use pkg.command.release
+use pkg.command.report.fail
 use pkg.command.remove
 use pkg.command.repl
 use pkg.command.resume
@@ -55,10 +56,31 @@ fn command!(
     machine.finish!()
     status
 
+# The commands that do not compile, for which a wrong cap of the compiled
+# entries is no error.
+let APART: List[string] = [
+    "add",
+    "cache",
+    "clean",
+    "fetch",
+    "fix",
+    "fmt",
+    "help",
+    "--help",
+    "new",
+    "remove",
+    "uninstall",
+    "update",
+    "--worker",
+]
+
 fn named!(
     list: &List[string],
 ) -> u8 $ Clock + Console + ConsoleInput + Env + FsRead + FsWrite + Launcher + Machine + Process + Random + Sys:
     let rest: List[string] = list.iter().skip(1).copied().collect()
+    if list.first().is_some_and(fn(name): !APART.contains(&name)):
+        for why in cache.cap().err():
+            return fail(why)
     match list.first():
         .Some("add") => add.run!(rest)
         .Some("build") => build.run!(rest)
@@ -173,6 +195,33 @@ tests:
 
     fn none(_job: List[u8]) -> List[u8]?:
         .None
+
+    it_each("a wrong cap of the cache stops the commands that compile, and no other", [
+        (["check"], true),
+        (["a.hd"], true),
+        (["build", "-x"], true),
+        (["fix"], false),
+        ([], false),
+    ], body=fn!(row: (List[string], bool)):
+        console := MemoryConsole::new()
+        files := MemoryFs::new()
+        _ := $.with(
+            Clock=ManualClock::new(Timestamp::from_unix_milliseconds(0)),
+            Console=console,
+            ConsoleInput=ScriptedInput::new([]),
+            Env=ScriptedEnv::new({ "HD_CACHE_MAX_SIZE": "lots" }),
+            FsRead=files,
+            FsWrite=files,
+            Http=ScriptedHttp::new(),
+            Launcher=box(FakeLauncher {}),
+            Process=ScriptedProcess::new(),
+            Random=SeededRandom::new(1),
+            Sys=ScriptedSys::new({ "current_dir": "/w" }),
+        ):
+            command!(row._0)
+        said := console.error_output().join("")
+        assert_equal(said.starts_with("error: HD_CACHE_MAX_SIZE: `lots` is not a SIZE"), row._1)
+    )
 
     ## `hd fmt FLAGS` of 40 files, of which one does not parse and one is not
     ## there: what it says, what the files hold then, and the workers that had

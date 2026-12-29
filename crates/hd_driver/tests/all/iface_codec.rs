@@ -1,9 +1,9 @@
 //! The index of a section of declarations that hd wrote, as the driver reads
-//! it: its rows, its documentation, and damaged bytes.
+//! it: its rows, and damaged bytes.
 
 use std::sync::Arc;
 
-use hd_driver::iface::{Items, KnownItems, Names, Row};
+use hd_driver::iface::{Items, Row};
 use hd_driver::paths::PathTable;
 
 /// A declaration of each kind of record.
@@ -17,32 +17,24 @@ fn stored() -> &'static [u8] {
 
 struct Run {
     paths: PathTable,
-    known: KnownItems,
 }
 
 impl Run {
     fn new() -> Self {
-        let paths = PathTable::new();
-        let known = KnownItems::new(&paths);
-        Self { paths, known }
-    }
-
-    fn names(&self) -> Names<'_> {
-        Names {
-            paths: &self.paths,
-            known: &self.known,
+        Self {
+            paths: PathTable::new(),
         }
     }
 
     fn read(&self, bytes: &[u8]) -> Option<Items> {
-        Items::read(&self.names(), Arc::from(bytes), 0..bytes.len())
+        Items::read(&self.paths, Arc::from(bytes), 0..bytes.len())
     }
 }
 
 #[test]
 fn a_row_says_what_the_driver_asks_of_a_declaration() {
     let run = Run::new();
-    let names = run.names();
+    let names = &run.paths;
     let items = run.read(stored()).expect("the index reads");
     let row = |path: &str| -> Row {
         let found = items.rows().iter().find(|row| names.path(row.def) == path);
@@ -52,9 +44,7 @@ fn a_row_says_what_the_driver_asks_of_a_declaration() {
         })
     };
     let first = row("app/first");
-    assert!(first.has_sig() && first.has_params() && !first.suspends());
-    let export = items.export("app", run.paths.symbols.intern("first"));
-    assert_eq!(export, Some(first.def));
+    assert!(first.has_sig() && first.has_params());
     let record = row("app/Record");
     assert!(record.is_struct() && record.has_params() && !record.has_sig());
     assert!(!row("app/Shape").is_struct());
@@ -67,51 +57,16 @@ fn a_row_says_what_the_driver_asks_of_a_declaration() {
     assert!(items.deprecated().is_empty(), "an experimental module");
 }
 
-/// The section of the documentation of `count` declarations.
-fn docs_of(count: usize, text: &str) -> Vec<u8> {
-    let mut w = hd_base::wire::Writer::default();
-    w.u32(u32::try_from(count).expect("few"));
-    for _ in 0..count {
-        w.u32(2);
-        w.u32(0);
-        w.str(text);
-        w.u32(1);
-        w.str("member");
-        w.str("member docs");
-    }
-    w.bytes
-}
-
-#[test]
-fn docs_attach_by_place_and_damaged_ones_change_nothing() {
-    let run = Run::new();
-    let mut items = run.read(stored()).expect("the index reads");
-    assert_eq!(items.docs(0), [0; 4]);
-    let count = items.rows().len();
-    let docs = docs_of(count, "docs");
-    items.attach_docs(&docs).expect("the docs read");
-    let each = (docs.len() - 4) / count;
-    assert_eq!(items.docs(count - 1), &docs[docs.len() - each..]);
-    assert!(items.attach_docs(&docs_of(1, "docs")).is_none());
-    for end in 0..docs.len() {
-        assert!(items.attach_docs(&docs[..end]).is_none(), "prefix {end}");
-    }
-    let trailing = [&docs[..], &[0]].concat();
-    assert!(items.attach_docs(&trailing).is_none());
-    assert_eq!(items.docs(0), &docs[4..4 + each]);
-    assert_eq!(items.docs(count), [0; 4]);
-}
-
 #[test]
 fn a_range_reads_nothing_around_it() {
     let run = Run::new();
     let packed: Arc<[u8]> = Arc::from([&[0xff; 17], stored(), &[0xff; 13]].concat());
     let range = 17..17 + stored().len();
-    let items = Items::read(&run.names(), packed, range).expect("range");
+    let items = Items::read(&run.paths, packed, range).expect("range");
     let whole = run.read(stored()).expect("whole");
     assert_eq!((items.rows(), items.stored()), (whole.rows(), stored()));
     let past = 0..stored().len() + 1;
-    assert!(Items::read(&run.names(), Arc::from(stored()), past).is_none());
+    assert!(Items::read(&run.paths, Arc::from(stored()), past).is_none());
 }
 
 /// A section cut short is a cache miss, and no damage stops the compiler.

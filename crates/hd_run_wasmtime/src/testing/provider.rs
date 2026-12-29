@@ -51,6 +51,7 @@ pub(crate) fn call(
             return Err(Stop::EndCase.into());
         }
         Id::TestExecutionRequest => {
+            caller.data().check_deadline()?;
             let state = runner(caller)?;
             let mut counts = [0; 3];
             for (index, count) in counts.iter_mut().enumerate() {

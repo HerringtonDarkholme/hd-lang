@@ -53,7 +53,7 @@ no IDs, no thread counts. Link folds byte-identical functions (§13.7).
 `hd_run_wasmtime` compiles and runs outside the task graph.
 
 `Link` emits every instance of the program in one task, on one thread
-(`hd_driver::wasm::build`).
+(`selfhost/src/link`).
 
 ### 11.2 Stages
 
@@ -75,12 +75,14 @@ every module is checked, and so are the headers of every unit.
 
 - `Collect` looks up the program's `link` entry by the program fast key
   below. On a miss it collects the instance set, which `Link` emits and links.
-- **The program fast key.** Before `Collect`, the driver computes
+- **The program fast key.** When the last check ended, the loop of the front
+  half computes (`selfhost/src/graph/program.hd`)
 
   ```text
-  prog_key            = H("prog", toolchain_key, pipeline_hash, profile, root description,
-                          sorted [(module path, tir_content_hash(m))] of the modules
-                          reachable in the use graph)
+  prog_key            = H("prog", toolchain_key, body step settings, goal and link settings,
+                          host contract,
+                          [(module path, tir_content_hash(m), fetched)] of the checked modules
+                          outside std)
   ```
 
   Each module's content hash is its bodies' TIR hashes, its init
@@ -138,10 +140,10 @@ the inliner at its type arguments, then the ownership passes, on that
 copy (`hd_driver/src/own.rs`; docs/compiler/tiering.md §2.2). Facts that
 need later instructions (last uses, which values are live across a loop
 or a suspension point, where counts go) are decided over that body
-before emission. `hd_driver::wasm` then writes Wasm in one walk over it.
+before emission. `selfhost/src/emit` then writes Wasm in one walk over it.
 
 The one instance pass, `liveness`, which suspension lowering owns, is
-gated to bodies that suspend (`hd_driver::opt::passes`).
+gated to bodies that suspend (`selfhost/src/opt/pipeline.hd`).
 
 ### 12.2 Lowering Rules
 
@@ -365,7 +367,7 @@ the baseline emission without any pass is defined there too.
 | `multi` layouts for options, results, tuples and trait values | yes | yes |
 | capture-free closures as constants | yes | yes |
 | instance constant folding after inlining (`CONST_FOLD`) | no | yes |
-| bounded inlining (`hd_driver::opt::inline`) | std and `@inline` callees | all eligible callees |
+| bounded inlining (`selfhost/src/inline`) | std and `@inline` callees | all eligible callees |
 | scalar replacement (`SROA`) and known-constructor matches (`KNOWN_CTOR`) | no | yes |
 | known closure calls (`devirt_known`, `closure_spec`) | no | yes |
 | overflow and shift checks | by profile | by profile |
@@ -974,7 +976,7 @@ count.
 ### 13.10 The Link Step
 
 `Link(P)` emits every instance of the program in one task, on one
-thread (`hd_driver::wasm::build`), and links them into one module.
+thread (`selfhost/src/link/program.hd`), and links them into one module.
 
 - **Order.** Instances, runtime helpers, imports and static data are
   numbered in content order, so the bytes do not depend on threads or
@@ -1125,7 +1127,7 @@ across call sites at the same instantiation and folded when identical
 (§13.7).
 
 Resolve lowers each error type's
-headers as ordinary impls (`ImplKind::Error` in `hd_driver::iface`), and the
+headers as ordinary impls (`selfhost/src/resolve/item.hd`), and the
 checker writes their bodies directly (`selfhost/src/check/error.hd`) rather
 than instantiating a std template: a message needs its variant's scope
 (named, `_N` and shared members, not `self`) and its source spans for

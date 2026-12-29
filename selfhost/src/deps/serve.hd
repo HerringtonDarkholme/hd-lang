@@ -1,86 +1,23 @@
-## The jobs of the packages stage (`src/bin/packages_stage.hd`), and their
-## answers, both JSON. `crates/hd_project/src/deps` asks for them, for Rust tests.
+## The job of the packages stage (`src/bin/packages_stage.hd`), and its answer,
+## both JSON. `crates/hd_project/src/deps` asks for it, for Rust tests.
 use pkg.deps.machine.Machine
-use pkg.deps.place.targets
 use pkg.deps.program.Loader
 use pkg.deps.remote.Remote
-use pkg.project.manifest.{Grant, Manifest, parse_manifest}
-use pkg.project.problems.{Problem, package_name_problem, problems, valid_grants}
-use pkg.project.version.{HostPath, host_path}
 use std.encoding.json.{decode, encode}
-use std.encoding.{Deserialize, Serialize}
+use std.encoding.Deserialize
 use std.fs.FsRead
 
+## Loads the packages in `directories`.
 @derive(Deserialize)
-pub enum Job:
-    ## Reads an `hd.toml`: a `Read`, or why it does not parse.
-    Manifest(text: string, toolchain: string)
-    ## A `Targets`, of a command that starts in a directory with the `-p`
-    ## flags `names`.
-    Targets(start: string, names: List[string])
-    ## A `Loaded` of the packages in `directories`.
-    Load(directories: List[string], toolchain: string)
+struct Job:
+    directories: List[string]
+    toolchain: string
 
-## What an `hd.toml` says, and which of its rules it breaks.
-@derive(Serialize)
-struct Read:
-    manifest: Manifest
-    problems: List[Problem]
-    ## The one of them that is about the package's name.
-    name_problem: Problem?
-    ## The valid grants of `[capabilities]` and `[dev-capabilities]`.
-    capabilities: List[(string, Grant)]
-    dev_capabilities: List[(string, Grant)]
-    ## The host path that `[package] repository` names, if it is one.
-    repository: HostPath?
-
-fn read(manifest: Manifest, toolchain: string) -> Read:
-    Read {
-        problems: problems(&manifest, toolchain),
-        name_problem: package_name_problem(&manifest),
-        capabilities: valid_grants(&manifest.capabilities),
-        dev_capabilities: valid_grants(&manifest.dev_capabilities),
-        repository: manifest.repository.and_then(fn(r): r.value)
-            .and_then(fn(path): host_path(path).ok()),
-        manifest,
-    }
-
-## An answer, as JSON.
-fn said[T < Serialize](value: T) -> string:
-    encode(value).expect("no answer holds a number that JSON cannot")
-
-## The answer to `job`.
+## The answer to `job`: a `Loaded`.
 pub fn answer!(job: string) -> string $ FsRead + Machine:
-    match decode::[Job](job).expect("a job is one of `Job`"):
-        .Manifest(text, toolchain) =>
-            said(parse_manifest(text).map(fn(m): read(m, toolchain)))
-        .Targets(start, names) => said(targets!(start, &names))
-        .Load(directories, toolchain) =>
-            let mut loader = Loader::new(toolchain, .None)
-            let mut remote = Remote::new("")
-            for directory in directories:
-                loader.add!(directory, &mut remote)
-            said(loader.finish())
-
-tests:
-    use pkg.deps.testing.FakeMachine
-
-    it("a manifest is read with its problems and its valid grants"):
-        text := """[package]
-name = "std"
-hd = "2.0.0"
-[capabilities]
-Clock = true
-Nope = true
-"""
-        machine := FakeMachine::new()
-        read := $.with(Machine=machine, FsRead=machine.files):
-            answer!("{\"Manifest\": {\"text\": ${said(text)}, \"toolchain\": \"1.0.0\"}}")
-        for part in [
-            """"declares_package":true""",
-            """"capabilities":[["Clock","All"]]""",
-            """"name_problem":{"code":"invalid-manifest","line":2,""",
-            """"code":"toolchain-too-old","line":3,""",
-        ]:
-            if !read.contains(part):
-                panic("$part is not in $read")
+    let job: Job = decode(job).expect("a job is a `Job`")
+    let mut loader = Loader::new(job.toolchain, .None)
+    let mut remote = Remote::new("")
+    for directory in job.directories:
+        loader.add!(directory, &mut remote)
+    encode(loader.finish()).expect("no answer holds a number that JSON cannot")

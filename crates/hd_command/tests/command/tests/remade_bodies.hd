@@ -128,17 +128,21 @@ it("owns what holds a type of a dependency again", timeout=5minutes):
 # (`pkg.types.wire.Deep`).
 it("makes a body again that names a deep type without its row", timeout=5minutes):
     let mut at = edited!()
+    # Its store loses entries, which no other test may miss.
+    at.given.at.own_objects!()
     main := program!("remade/deep_type/main.hd")
     plain := [("main", main), ("types", program!("remade/deep_type/types.hd"))]
     cold := at.build!(plain.clone())
-    apart := at.apart!()
     # The program's own entries would answer for all of its bodies.
     for (lost, whole) in [([], true), ([DEEP], false)]:
-        # cost: a read of each pack of a copy of the store, for three kinds at most.
+        # cost: a read of each pack of the store, for three kinds at most.
         for kind in [LINK, UNIT, lost...]:
-            assert(forge!(apart.given.at.cache, kind) > 0, "no entry of the kind $kind")
-        again := apart.build!(plain.clone())
-        assert_equal(again.instances.is_empty(), whole)
+            assert(forge!(at.given.at.cache, kind) > 0, "no entry of the kind $kind")
+        again := at.build!(plain.clone())
+        # The first body that is made again brings its rows back, for the bodies after it.
+        # Which one that is depends on the package's name, by which the walk is ordered.
+        made := [again.bodies.clone()..., again.instances.clone()...]
+        assert_equal(made.is_empty(), whole, debug(&made))
         assert(again.wasm == cold.wasm)
     # One that names the edited struct only below that level is made again too.
     wider := at.edit!([("main", main), ("types", program!("remade/deep_type/wider.hd"))])

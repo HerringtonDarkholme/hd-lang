@@ -327,7 +327,7 @@ pub fn normalize_concrete(pool: Types<'_>, impls: Impls<'_>, t: Ty) -> Ty; // co
 **What the checker sees of caching and budgets.**
 
 - **Memo.** The solver canonicalizes a goal: variables numbered by first
-  occurrence. The key holds the canonical goal, the `EnvKey` when the
+  occurrence. The key holds the canonical goal, the environment key when the
   goal names a parameter, and the context's impl universe for a goal
   that may read the candidate directory (trait solver §7.1). The
   checker never reads or writes memo entries itself.
@@ -873,7 +873,7 @@ Collection never re-derives one.
 | `Identity` | `T` → `T` | none: a least-common-type slot whose value needed no conversion (section 4.3), or a conversion accepted while a type in it was open whose types met where the body settled |
 | `RefToTraitValue` | `&S` → `Tr`, inside the `get` of a trait value reference (`needs.hd`) | box the reference itself; the vtable reads through it or passes it per slot |
 
-Variance markers are declared, not inferred (`selfhost/src/resolve/variance.hd`). List and Map take theirs from the language rule, through `KnownItems::language_variance`.
+Variance markers are declared, not inferred (`selfhost/src/resolve/variance.hd`). List and Map take theirs from the language rule, through `Known.language_variance`.
 
 The error conversion of `?` is not a coercion: it is a `Call` of the
 resolved `From` method on the failing path (section 4.4). Literal widths
@@ -1466,7 +1466,7 @@ Other limits:
 | nesting depth | 160 | parser; the checker relies on it | `nesting-too-deep` |
 | chain length | 10,000 links | parser; the checker relies on it | `nesting-too-deep` |
 | instantiation depth of row keys | 32 | the row solve | `instantiation-too-deep` |
-| growing generic call cycle | none: any growth on a cycle | after a module's bodies (`inst_cycles`) | `instantiation-too-deep` |
+| growing generic call cycle | none: any growth on a cycle | after a module's bodies (`selfhost/src/check/grow.hd`) | `instantiation-too-deep` |
 | match work | 2^22 rows (`MATCH_WORK` of `selfhost/src/check/useful.hd`) | a match's usefulness checks (section 7.2) | `match-too-complex` |
 
 ### 11.3 Pathological Cases
@@ -1514,7 +1514,6 @@ All per-body state lives in `Ck` (`body.hd`), created per body. The main parts:
 | Field | Holds |
 | --- | --- |
 | `b: TirBuilder` | the body's TIR, including the local table and its flags |
-| `local: &LocalPool` | the body's types that hold variables |
 | `infer: InferTable` | `parent`, `rank`, `binding`, `kind` and the trail, one entry per variable |
 | `env: ParamEnv`, `memo: BodyMemo`, `fuel` | the elaborated environment, the solver's body memo, the budget |
 | `scopes`, `loops`, `subs`, `suspends`, `rets`, `rows` | the context stacks |
@@ -1559,7 +1558,7 @@ Each spec section maps to one checker module:
 | conformance typing fixtures (`spec/conformance`) | accept or reject and the `code:` of each diagnostic, through the portable command contract; failures listed in `KNOWN_FAILURES.tsv` |
 | driver tests (`crates/hd_driver/tests/all`) | one file per feature: diagnostics, and run results for programs that build |
 | unit tests | the unifier's, the pool's and the solver's own `tests:` in `selfhost/src` |
-| determinism (`hd_testkit`, `generics_determinism`) | equal output across thread counts and orders |
+| determinism (`HD_CONFORMANCE_DETERMINISM`) | equal output across thread counts and orders |
 | TIR verifier | `pkg.check.give` verifies every body that the stage gives when verification is on: debug compilers, count-audit builds and `HD_VERIFY=1` (docs/compiler/tir.md, invariants) |
 
 `HD_WORK=1` prints the fuel that each stage spent, and
@@ -1807,7 +1806,7 @@ TyData::Assoc { assoc: DefId, trait_: DefId, self_ty: Ty, args: TyList }
 
 - Types reach the solver with aliases expanded. Newtypes stay nominal.
 - Trait argument defaults are filled before the goal is formed
-  (`hd_driver::iface::fill_trait_args`), so `impl Add for Money` and the goal
+  (`fill_trait_args` in `selfhost/src/resolve/state.hd`), so `impl Add for Money` and the goal
   `Money: Add[Money]` agree
   ([`expr.op.trait.rhs-self`](../../spec/lang/05-expressions.md#r-expr.op.trait.rhs-self)).
   `Self::X` inside a trait keeps its trait arguments implicit; each use
@@ -1841,7 +1840,7 @@ key.
 | Scope | When | Memo | Key part |
 | --- | --- | --- | --- |
 | `Global` | no placeholder, no parameter | the run's global memo | the canonical goal |
-| `Env` | parameters, no placeholder | the run's global memo | the canonical goal and the item's `EnvKey` |
+| `Env` | parameters, no placeholder | the run's global memo | the canonical goal and the item's environment key |
 | `Body` | any placeholder | the body's memo | the canonical goal |
 
 A goal that may read the candidate directory adds the context's
@@ -1851,7 +1850,7 @@ impl universe (section 3.2). `Methods` is not memoized; its
 Canonical replay carries only the variable map. Variable kinds stay in
 its caller's inference table, outside the canonical key.
 
-**Why parameters may go global.** With the `EnvKey` in the key, a goal
+**Why parameters may go global.** With the environment key in the key, a goal
 that mentions `T` is still a pure function of its key, and the members of
 a generic impl, which share the impl's bounds, share their goals.
 
@@ -1931,8 +1930,8 @@ the outer constructor of `Target`, or the outer constructor of one of
 Each unit's interface holds one impl table, and lookup reads the tables
 of the owner units
 ([§4.12.1](resolution.md#4121-owner-module-impl-tables)).
-`Impls::candidates` finds the owners through an `OwnerMap` (module path
-to unit) and reads the asking module's own table first.
+Lookup finds an owner's unit by the module that declares it, and reads the
+asking module's own table first.
 
 **Rows no owner reaches.** `UnitImpls::new` splits each unit's rows
 once per run:
@@ -1970,11 +1969,11 @@ units the asking context sees. Two units may both ask
 
 - Every solving context carries an **impl universe**: the
   interned, sorted list of the units in its closure that have
-  `arg_impls` or unowned rows (`ImplUniverses::intern`). Contexts with
+  `arg_impls` or unowned rows (`UniverseImpls`). Contexts with
   equal lists share one id.
 - The contexts are a module's bodies, a unit's header checks (the
   unit's closure universe, with no own table), and a program build.
-  A module's bodies in the test role use `test_closure(m)`, which adds
+  A module's bodies in the test role add
   the units its `tests:` block uses (docs/compiler/scheduler.md §6.1).
 - **The id is part of the key of every goal that may read the
   directory**: `Instantiations`, including those
@@ -2091,7 +2090,7 @@ pub enum PlanStep {
   is solved by its `Bind` step before any step that reads it. Resolution
   rejects an impl with no such order (`unconstrained-impl-parameter`).
 - **Execution.** `Bind` steps run while the head's arguments are fixed
-  (`apply_binds_in`), by a head match of the projection; a `Bind` whose
+  (`apply_binds`), by a head match of the projection; a `Bind` whose
   bound leaves trait arguments implicit reads the candidate directory.
   `Bound` steps then run in plan order, each at depth `d + 1`
   ([`trait.bound.depth`](../../spec/lang/09-traits.md#r-trait.bound.depth)).
@@ -2166,7 +2165,7 @@ The rows are source 3 (section 3.1), so body checks, header checks and
 codegen's `select` all get the same answer. A row's subgoals are
 `Implements` goals on the same trait one level deeper, asked and memoized
 like a committed impl's bound plan. The rows read no impl table; they
-read declarations through `SolveCx::decls` (the sealed traits' ids, a
+read declarations through `Declarations` (the sealed traits' ids, a
 type's declaration kind, a trait's supertraits), the same in every
 context of a run. `select` returns `Selection::Builtin` for them.
 
@@ -2297,7 +2296,7 @@ The checker turns an item's declared bounds into its
    two bounds declaring one name as `ambiguous-associated-type`
    (`selfhost/src/resolve/assoc.hd`), before any body.
 5. The run memo interns the clause list as a chain: each clause with
-   the key of the clauses before it. Equal lists get one `EnvKey`. A
+   the key of the clauses before it. Equal lists get one environment key. A
    change drops the keys from the changed clause on, so no query reads a
    stale key, and a renewal links only the clauses after the longest
    prefix still keyed.
@@ -2369,7 +2368,7 @@ constrained.
 A declared bound enters solving in exactly two places:
 
 - **Body environment.** The elaborated `ParamEnv` travels with the body
-  (`EnvKey` in the memo key): every clause, its supertrait expansion and
+  (environment key in the memo key): every clause, its supertrait expansion and
   its bindings are available to goals the body asks, so a call on `T`
   with `T < Display` solves through the environment clause, never by
   searching impls.
@@ -2602,7 +2601,7 @@ An answer may be reused only where every input that decided it is equal:
 | Input that can change an answer | How the key covers it |
 | --- | --- |
 | the goal's types, with variables | the canonical goal (section 2.2) |
-| declared bounds and supertrait bindings | `EnvKey`, when the goal names a parameter; `EMPTY` otherwise |
+| declared bounds and supertrait bindings | environment key, when the goal names a parameter; `EMPTY` otherwise |
 | the asking module's own impl rows, block-local impls included | each record keeps the `(trait, head key)` probes of its subtree; a global entry serves a module only when its own table has no row for any of them (`own_free`), and an answer that read own rows stays in the body memo. This replaces a visible-local-impls key: no key part is needed, and most goals still go global |
 | block-local impls not visible at the asking point | a probe that meets a hidden impl drops it, and the own-table rule keeps such answers out of the global memo |
 | which argument-owned impls the context sees | the impl universe for goals that may read the directory (section 3.2) |
@@ -2673,7 +2672,7 @@ computed:
    its **height** `h`: the deepest level it used, counted from itself. A
    use at depth `d'` gets `Overflow` when `d' + h > 65`, and the stored
    answer otherwise.
-3. **A goal that meets the cut** stores `AtLeast(r)`: "with `r` levels or
+3. **A goal that meets the cut** stores its height `r` marked `at_least`: "with `r` levels or
    fewer, this is `Overflow`". A later use with at most `r` levels left
    reuses it as `Overflow`; a use with more levels left computes the goal
    again. Such an entry is never global and never a `Fails`, so depth
@@ -2784,7 +2783,7 @@ A tuple template instance is an `Impl` choice and needs none of its own.
 **Rule TS-6. Codegen selects at concrete types.**
 `select` solves a concrete `Implements` goal using the
 program's build context and shared memo, with its own
-`BODY_FUEL` and the trait-depth limit. `apply_binds_in` resolves
+`BODY_FUEL` and the trait-depth limit. `apply_binds` resolves
 impl arguments during head matching. An unsuccessful selection is an
 internal error. Mono also caches picks by concrete trait reference for
 the build (docs/compiler/back-half.md §13.2).
@@ -2944,7 +2943,7 @@ and environments are frozen and read through `&`.
 | `ImplTable` | one per unit interface, and one for a module's own rows | the unit interface; the body task |
 | `UnitImpls` (`arg_impls`, `unowned`) | per unit, built on first use | the run |
 | `UniverseImpls` (unowned rows, directory) | per impl universe | the run |
-| `ParamEnv` | per item, interned by `EnvKey` | the body; keys for the run |
+| `ParamEnv` | per item, interned by environment key | the body; keys for the run |
 | `MemoRecord` | global or body memo | global: the run; body: the body |
 | tuple-template plans | per template, cached by the driver | the run |
 
@@ -2972,7 +2971,7 @@ What bounds each case:
 | Spec area | Component |
 | --- | --- |
 | [Supertraits](../../spec/lang/09-traits.md#supertraits), [Supertrait Bindings](../../spec/lang/09-traits.md#supertrait-bindings) | `body.hd`; `header.hd` |
-| [Associated Types](../../spec/lang/09-traits.md#associated-types), [Associated Type Bindings](../../spec/lang/09-traits.md#associated-type-bindings) | the checker's normalization; `hd_driver::iface::assoc` |
+| [Associated Types](../../spec/lang/09-traits.md#associated-types), [Associated Type Bindings](../../spec/lang/09-traits.md#associated-type-bindings) | the checker's normalization |
 | [Implementation Targets](../../spec/lang/09-traits.md#implementation-targets), [Implementation Ownership](../../spec/lang/09-traits.md#implementation-ownership) | resolution header checks; `selfhost/src/types/impls.hd` |
 | [Overlap](../../spec/lang/09-traits.md#overlap) | `selfhost/src/check/coherence.hd`; bound plans |
 | [Derived Implementations](../../spec/lang/09-traits.md#derived-implementations), [Templates](../../spec/lang/14-annotations.md#templates), [Derived Bounds](../../spec/lang/14-annotations.md#derived-bounds) | derived heads; `derive.hd` |

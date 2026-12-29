@@ -13,8 +13,6 @@ use super::collect_stage::Rows;
 use super::{ChunkPrice, Goal, ProgramTables, Run};
 
 pub(super) struct Starts {
-    /// The path of the entry's module, or the entries' key.
-    pub(super) entry: String,
     /// Each function that the host runs, with its module, `None` for one that
     /// the build does not have, or a fixture's definitions.
     pub(super) cases: Vec<(DefId, Option<usize>)>,
@@ -25,8 +23,8 @@ pub(super) struct Starts {
 impl Run<'_> {
     /// The body that runs module `path`'s top-level statements.
     pub(super) fn init_def(&self, path: &str) -> DefId {
-        let names = self.names();
-        crate::check::init::default_body_def(&names, names.item(path, "init"), "init")
+        let names = &self.paths;
+        crate::check::init::default_body_def(names, names.item(path, "init"), "init")
     }
 
     /// Whether later inputs of a session extend what this run links.
@@ -86,7 +84,7 @@ impl Run<'_> {
         rows.words.u8(self.runs());
         // `module.entry.private-main`: only a `pub` main is the entry point.
         let main = !matches!(self.goal, Goal::Program { .. } | Goal::Scenario { .. });
-        let public = |m: usize| self.skim_of(m).file.public_main.is_some();
+        let public = |m: usize| self.skim_of(m).file.public_main;
         let entry = starts.cases.first().and_then(|&(_, m)| m);
         rows.words.u8(u8::from(main || entry.is_some_and(public)));
         rows.count(order.len());

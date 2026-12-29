@@ -90,7 +90,7 @@ it("keeps two dependencies of one name apart, cold and warm"):
     given.at.write!([("b/src/lib.hd", money(1000, 2).replace("n * 1000", "n + nothing"))])
     broken := given.at.hd!(["build"])
     exits(&broken, 101)
-    assert(broken.stderr.contains("/b>/src/lib.hd:"), broken.stderr)
+    assert(broken.stderr.replace("\\", "/").contains("/b>/src/lib.hd:"), broken.stderr)
 
 it("takes no entry of another package of the same name and text"):
     given := package!(
@@ -115,8 +115,9 @@ it("takes no entry of another package of the same name and text"):
         let (ran, work) = counted!(&given.at, ["run"])
         assert_equal(ran.stdout, "1\n")
         bodies.push(counter(work, "stage_bodies"))
-    # The first may check std too, and the last has the two of the other `money`.
-    assert(bodies.remove(0) >= 3)
+    # The check before each run has `main`'s body. The first run has the two of `money`,
+    # and std's where no test ran before; the last has the two of the other `money`.
+    assert(bodies.remove(0) >= 2)
     assert_equal(bodies, [0, 2])
 
 # `module.dbg.dependency`: a fetched package's debug output is no part of a program,

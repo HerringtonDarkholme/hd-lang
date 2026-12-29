@@ -7,8 +7,8 @@
 ## | kind | holds | answer |
 ## | --- | --- | --- |
 ## | `std` | nothing | where std is, and its identity |
-## | `doc` | a program, or none for std | the reports of its check, and without an error what its modules show ([`Exported`]) |
-## | `examples` | programs by path | the module of each, checked with what `doc` checked last, and what its names mean |
+## | `doc` | nothing | the reports of the check of std, and without an error what its modules show ([`Exported`]) |
+## | `examples` | a program, whose number then names nothing, or none for std; and programs by path | the module of each, checked with it, and what its names mean |
 ## | `page-files` | nothing | the pages' templates, and the files beside them |
 ## | `analyze` | a program, whose number then names nothing, and a [`Query`] of the language server | the front stage's answer ([`pkg.ide.wire`]) |
 ## | `source` | a project, a module, and whether the last completion read it | that file, if there is one |
@@ -27,7 +27,6 @@
 ## | `prebuilt` | a path, and whether it is a native image | the sections of the module that say what it is ([`pkg.host_abi.module`]) and its number, or why the file cannot be read |
 ## | `paths` | paths | the real path of each, as far as it exists |
 ## | `node` | a directory, where the files of the JavaScript host are put | what starts a process for it, whether signals reach it, and the oldest Node that it runs on |
-## | `digest` | a path | the hash of the file |
 ## | `exec` | a [`Start`] | why the program does not start, if so |
 ## | `runs` | where durable runs are kept | each [`Kept`] run |
 ## | `cancel`, `resume` | that and a run's id | why not, if so |
@@ -107,30 +106,24 @@ pub fn open_std!(examples: bool) -> Result[Std, string] $ FsRead + Launcher:
     let (place, identity) = std_place!()?
     Std::open!(&place, identity, $.use(Launcher).version(), examples)
 
-## Checks `program`, or std, for its documentation: its reports, and without an
-## error what its modules show.
-pub fn documented!(program: &(Subject?)) -> Result[(List[Report], (*Exported)?), string] $ Launcher:
-    for program in program.as_ref():
-        if program.stops():
-            return .Ok((program.problems.clone(), .None))
-    let mut w = job("doc")
-    put_number(&mut w, program.as_ref().map(fn(program): program.number))
-    let (reports, exported) = asked!(w, fn(r):
+## Checks std for its documentation: its reports, and without an error what its
+## modules show.
+pub fn std_checked!() -> Result[(List[Report], (*Exported)?), string] $ Launcher:
+    asked!(job("doc"), fn(r):
         reports := read_reports(r)
         let exported: (*Exported)? = if r.u8() == 1: .Some(box(read_exported(r))) else: .None
         (reports, exported)
-    )?
-    match program:
-        .Some(program) => .Ok((program.reports(reports), exported))
-        .None => .Ok((reports, exported))
+    )
 
-## Checks `programs`, by path, with what [`documented!`] checked last: the
-## module of each, and the front stage's answer about their names
-## ([`pkg.ide.wire.read_facts`]).
+## Checks `programs`, by path, with the library and the executables of the
+## program `with`, or with std: the module of each, and the front stage's answer
+## about their names ([`pkg.ide.wire.read_facts`]). `with` then names nothing.
 pub fn examples!(
+    with: u64?,
     programs: &List[(string, string)],
 ) -> Result[(List[string?], List[u8]), string] $ Launcher:
     let mut w = job("examples")
+    put_number(&mut w, with)
     w.len(programs.len())
     for (path, text) in programs:
         w.str(path)
@@ -240,11 +233,11 @@ impl Subject:
             report.placed(fn(file): self.named(file))
         )
 
-    # What is wrong with the manifest, and what a build found.
-    fn reports(&self, found: List[Report]) -> List[Report]:
+    ## What is wrong with the manifest, and what a build found.
+    pub fn reports(&self, found: List[Report]) -> List[Report]:
         [self.problems.clone()..., self.shown(found)...]
 
-    fn stops(&self) -> bool:
+    pub fn stops(&self) -> bool:
         self.problems.any(fn(report): report.is_error())
 
 ## The file `listed`, which is `written` on the command line if it is the one
@@ -604,12 +597,6 @@ fn read_grant(r: &mut Reader) -> (string, Grant):
         1 => Grant.Deny
         _ => Grant.Scopes([for _ in 0..r.count() => r.str()])
     (key, grant)
-
-## The SHA256 of a file, in hex.
-pub fn digest!(path: string) -> Result[string, string] $ Launcher:
-    let mut w = job("digest")
-    w.str(path)
-    asked!(w, fn(r): r.str())
 
 ## The user's program, which runs once this one has ended.
 pub struct Start:

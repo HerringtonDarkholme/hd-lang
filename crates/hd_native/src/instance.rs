@@ -147,14 +147,19 @@ pub struct Instance {
 unsafe impl Send for Instance {}
 
 impl Instance {
-    /// Makes an instance of `program`, or none if this build runs its module.
-    /// It starts with the first [`Instance::resume`].
+    /// Makes an instance of `program` when its built-in machine code matches
+    /// `expected`, or none if this build should run its file instead.
     ///
     /// # Errors
     /// When the system has no memory for its stack.
     #[must_use]
-    pub fn new(program: Program, host: Box<dyn Host>) -> Option<Result<Instance, String>> {
-        Made::of(program).map(|made| Instance::of(stage(made), host))
+    pub fn new(
+        program: Program,
+        expected: hd_base::Hash128,
+        host: Box<dyn Host>,
+    ) -> Option<Result<Instance, String>> {
+        let made = Made::of(program)?;
+        (super::hashes::stage_hash(made) == expected).then(|| Instance::of(stage(made), host))
     }
 
     fn of(stage: &'static Stage, host: Box<dyn Host>) -> Result<Instance, String> {

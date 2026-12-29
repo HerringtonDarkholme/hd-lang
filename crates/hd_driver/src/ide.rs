@@ -182,11 +182,14 @@ impl Run<'_> {
     /// sources, read by this run or not. Cost: the modules, and the marks of
     /// the interfaces the run has.
     fn module_lines(&self) -> String {
-        let names = self.names();
+        let names = &self.paths;
         let marked: hd_base::HashSet<_> = (self.table.units.iter())
-            .filter_map(|unit| self.iface_of(unit.id))
-            .flat_map(|iface| iface.deprecated())
-            .map(|module| names.path(*module).replace('/', "."))
+            .filter_map(|unit| {
+                let crate::CacheSection { bytes, range } = self.held(unit.id)?.sections[0].clone();
+                crate::iface::Items::read(names, bytes, range)
+            })
+            .flat_map(|iface| iface.deprecated().to_vec())
+            .map(|module| names.path(module).replace('/', "."))
             .collect();
         let modules = &self.table.modules;
         let root = (modules.iter().find(|x| x.package == 0))

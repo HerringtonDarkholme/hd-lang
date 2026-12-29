@@ -1,0 +1,66 @@
+# Writes the text manifest `hd-stages.manifest` for a directory of built
+# stages: header, empty version (checkout; release/install packaging sets
+# `version X.Y.Z`), one `<file> <xxh3-128-hex>` line per stage, and a final
+# `digest <xxh3-128-hex>` line covering all preceding lines.
+#
+#     stages-manifest OUT DIR FILE...
+#
+# `scripts/build-stages.sh` writes to a temporary file and renames it to
+# `hd-stages.manifest` last, after every `.wasm` file is in place.
+#
+# Cost: one sequential read and one xxh3-128 hash per stage file.
+use pkg.hash.xxh3.xxh3_128
+use std.cli.{Args, args}
+use std.console.eprintln
+use std.fs.{FsRead, FsWrite, read_bytes, write_text}
+use std.path.Path
+use std.process.ExitCode
+use std.text.StringBuilder
+
+fn build_manifest(version: string, entries: &List[(string, List[u8])]) -> string:
+    body := StringBuilder::new()
+    body.push("hd-stages 1\nversion $version\n")
+    for (name, bytes) in entries:
+        hex := xxh3_128(bytes).hex()
+        body.push("$name $hex\n")
+    text := body.build()
+    sum := xxh3_128(&text.to_utf8()).hex()
+    "${text}digest $sum\n"
+
+pub fn main!() -> ExitCode $ Args + Console + FsRead + FsWrite:
+    values := args()
+    let version = ""
+    let mut start: usize = 0
+    if values.len() >= 2 && values[0] == "--version":
+        version = values[1]
+        start = 2
+    if values.len() < start + 3:
+        eprintln("usage: stages-manifest [--version VER] OUT DIR FILE...")
+        return ExitCode(2)
+    out := Path(values[start])
+    dir := Path(values[start + 1])
+    let mut entries: List[(string, List[u8])] = []
+    for name in values.slice(start + 2, values.len()):
+        path := dir.join(name)
+        match read_bytes!(path):
+            .Ok(bytes) => entries.push((name, bytes))
+            .Err(error) =>
+                eprintln("stages-manifest: $path: $error")
+                return ExitCode(1)
+    match write_text!(out, build_manifest(version, &entries)):
+        .Ok(_) => ExitCode(0)
+        .Err(error) =>
+            eprintln("stages-manifest: $out: $error")
+            ExitCode(1)
+
+tests:
+    it("formats the header, version, stage hashes, and body digest"):
+        manifest := build_manifest("0.0.16", &[("a.wasm", [0u8, 97, 115, 109]), ("b.wasm", [])])
+        lines := manifest.lines().collect::[List[string]]()
+        assert_equal(lines.len(), 5)
+        assert_equal(lines[0], "hd-stages 1")
+        assert_equal(lines[1], "version 0.0.16")
+        assert_equal(lines[2], "a.wasm ${xxh3_128(&[0u8, 97, 115, 109]).hex()}")
+        assert_equal(lines[3], "b.wasm ${xxh3_128(&[]).hex()}")
+        body := "${lines[0]}\n${lines[1]}\n${lines[2]}\n${lines[3]}\n"
+        assert_equal(lines[4], "digest ${xxh3_128(&body.to_utf8()).hex()}")

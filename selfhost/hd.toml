@@ -80,6 +80,11 @@ module = "bin.stage_counts"
 name = "bindings-files"
 module = "bin.bindings_files"
 
+# Not a stage: hashes the built stage modules into `hd-stages.manifest`.
+[[executable]]
+name = "stages-manifest"
+module = "bin.stages_manifest"
+
 # The words of what a command reports, and the fixes of `hd check --fix`,
 # which `hd` runs.
 [[executable]]

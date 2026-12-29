@@ -27,7 +27,7 @@ use pkg.resolve.src.{Span, Src}
 use pkg.resolve.world.{Questions, Store}
 use pkg.syntax.kind.EXPR_STMT
 use pkg.syntax.lexer.{Edit, Fix}
-use pkg.types.intern.NONE
+use pkg.types.intern.{ITEM, NONE}
 use pkg.types.wire.{Reader, Writer, read_tables, reader, writer}
 use std.collections.Set
 
@@ -141,7 +141,16 @@ impl Report:
         start := Span { file: m, lo: 0, hi: 0 }
         match self.declared.slot(def, slot):
             .Some((k, at)) => self.file(k).resolve(&at).unwrap_or(start)
-            .None => start
+            .None => self.main(m, def).unwrap_or(start)
+
+    # Where `def` stands when it is the private `main` of the module `m`, which
+    # no interface has and a program can't start at.
+    fn main(&self, m: usize, def: u32) -> Span?:
+        let (lo, hi, _) = self.project.modules[m].main?
+        paths := &self.store.names.paths
+        if paths.kind(def) != ITEM || paths.segment(def) != "main":
+            return .None
+        .Some(Span { file: m, lo, hi })
 
     fn unit_row(&mut self, u: usize, r: &mut Reader) -> Diag:
         m := self.project.units[u].modules[usize(r.u32())]

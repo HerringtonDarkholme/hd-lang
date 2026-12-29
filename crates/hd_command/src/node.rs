@@ -10,6 +10,7 @@ use hd_run::RunEnd;
 use std::io::{BufRead, BufReader, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+#[cfg(any(all(test, unix), not(feature = "wasmtime")))]
 use std::sync::atomic::{AtomicU32, Ordering};
 
 #[cfg(not(feature = "wasmtime"))]
@@ -45,7 +46,8 @@ pub(crate) const TARGET_TRIPLE: &str = env!("HD_TARGET_TRIPLE");
 /// `node`: writes the host's files in the directory of a run. The answer is what
 /// else the program `hd` tells the host: the program that starts a process in a
 /// group of its own, whether signals are handed on in `signals.bin`, and the
-/// oldest Node that the host runs on.
+/// oldest Node that the host runs on, and the flags of a Node that runs
+/// programs.
 ///
 /// cost: one write for each of the host's files.
 pub(crate) fn site(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
@@ -56,6 +58,7 @@ pub(crate) fn site(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     crate::asked::put_text(&mut out, launcher().as_deref());
     out.u8(cfg!(unix).into());
     out.str(NODE_ENGINE);
+    crate::test_cmd::put_texts(&mut out, hd_stages::node::flags());
     Ok(out.bytes)
 }
 
@@ -83,6 +86,7 @@ fn launcher() -> Option<String> {
 /// A directory with the host's files, removed on drop.
 pub(crate) struct Scratch(pub(crate) PathBuf);
 
+#[cfg(any(all(test, unix), not(feature = "wasmtime")))]
 impl Scratch {
     pub(crate) fn new() -> Result<Self, String> {
         static NEXT: AtomicU32 = AtomicU32::new(0);

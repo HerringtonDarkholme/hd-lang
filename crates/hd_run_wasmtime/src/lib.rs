@@ -53,7 +53,6 @@ mod net;
 mod precompiled;
 mod process;
 mod profiles;
-pub mod release_asset;
 mod run;
 mod runtime;
 mod sampling;
@@ -77,7 +76,7 @@ pub use instance::WasmtimeInstance;
 pub use profiles::RuntimeProfile;
 pub(crate) use run::Shared;
 pub use run::{
-    Captured, RunOptions, run_captured, run_captured_with_profile, run_native, run_wasm,
+    Captured, RunOptions, Sample, run_captured, run_captured_with_profile, run_native, run_wasm,
 };
 pub use runtime::io::io_started;
 pub use session::{Ran, Stopper, WasmtimeSession};

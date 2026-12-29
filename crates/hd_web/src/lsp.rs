@@ -10,11 +10,11 @@
 //! The files are one package, analyzed as Check builds it, so a hover after a
 //! Run reads the Run's checked modules from the store.
 
+use crate::fields::{Answer, Job};
 use hd_cache::MemoryStore;
 use hd_driver::ide::{Answered, Ask, Query, analyze};
-use hd_driver::{Host, Packages, Reuse, StandardLibrary};
+use hd_driver::{Host, Packages, StandardLibrary};
 use hd_project::{MemorySources, Root};
-use hd_stages::fields::{Answer, Job};
 
 use crate::{PACKAGE, PIPELINE};
 
@@ -51,8 +51,6 @@ pub type Key = [u32; 2];
 /// The editor's side of a session.
 #[derive(Default)]
 pub struct Worker {
-    /// What the last run decoded, for the next one.
-    reuse: Reuse,
     /// How many completions there were, and the last one's run.
     completions: u32,
     completed: Option<Answered>,
@@ -67,12 +65,11 @@ impl Worker {
     /// # Errors
     /// The page's stage failed.
     pub fn hover(
-        &self,
         compiler: Compiler<'_>,
         files: &[(String, String)],
         at: Place<'_>,
     ) -> Result<Option<String>, String> {
-        let Some(ran) = self.ask(compiler, files, at, Ask::Refers)? else {
+        let Some(ran) = Self::ask(compiler, files, at, Ask::Refers)? else {
             return Ok(None);
         };
         let mut job = Job::new("hover");
@@ -95,7 +92,7 @@ impl Worker {
     ) -> Result<Vec<Offered>, String> {
         self.completed = None;
         self.completions += 1;
-        let Some(ran) = self.ask(compiler, files, at, Ask::Complete)? else {
+        let Some(ran) = Self::ask(compiler, files, at, Ask::Complete)? else {
             return Ok(Vec::new());
         };
         let mut job = Job::new("offers");
@@ -136,7 +133,6 @@ impl Worker {
     /// The run that answers `ask` at a place, `Ok(None)` when its file is not
     /// among `files`.
     fn ask(
-        &self,
         compiler: Compiler<'_>,
         files: &[(String, String)],
         at: Place<'_>,
@@ -167,7 +163,6 @@ impl Worker {
             single_file: files.len() == 1 && Root::of(at.file).0 == Root::Flat,
             target: PIPELINE.0,
             level: PIPELINE.1,
-            reuse: Some(&self.reuse),
             ..Packages::default()
         };
         let host = Host::serial(compiler.std, &sources, compiler.store);

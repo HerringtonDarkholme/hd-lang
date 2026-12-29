@@ -35,7 +35,7 @@ use hd_base::{NotImplemented, Stage};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
 use std::thread::ThreadId;
 
-use crate::iface::Names;
+use crate::paths::PathTable;
 use hd_base::syntax::columns::File;
 use hd_base::work::Counter;
 use hd_base::{Hash128, hash128};
@@ -325,7 +325,7 @@ impl Held<'_> {
     /// As [`Self::file`]'s.
     pub(crate) fn plans(
         &mut self,
-        names: &Names<'_>,
+        paths: &PathTable,
         path: &str,
         job: Vec<u8>,
         serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
@@ -335,7 +335,7 @@ impl Held<'_> {
             NotImplemented::bug(Stage::Body, what)
         };
         let answer = self.does(job, serve, bug)?;
-        crate::unit_stage::plans(names, &answer).ok_or_else(|| bug("its answer does not read"))
+        crate::unit_stage::plans(paths, &answer).ok_or_else(|| bug("its answer does not read"))
     }
 
     /// The answer to `job` about a run's packages: `report`

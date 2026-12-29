@@ -9,7 +9,5 @@ pub mod stdlib;
 mod wire;
 
 #[cfg(feature = "testing")]
-pub use stage::{install, load, parse_manifest, targets};
-pub use wire::{
-    Files, Loaded, ManifestError, ManifestProblem, Member, Program, Read, Start, Targets,
-};
+pub use stage::{install, load};
+pub use wire::{Files, Loaded, Program};

@@ -19,7 +19,7 @@ build.
 | `List`, `Map`, `Set`, `Deque`, `Heap`, string operations, formatting, `Debug`, `Display`, JSON, iterators | hd in `lib/std` | over `std.rt.memory` buffers and string intrinsics; `Map` is an insertion-ordered table, and `Deque` stores `T?` in `List` slots, laid out as in docs/compiler/wasm.md §15.2 |
 | `Choices`, shrink-free generators | hd in `lib/std` (`std.testing`) | the runner shrinks on the host side |
 | `block_on`, `join!`, `race!`'s frame, `Waker` | compiler intrinsics | the spec names them so ([Standard Combinators](../../spec/lang/11-requirements-and-suspension.md#standard-combinators)); `race!` itself is hd in `std.task` |
-| the default profile's providers of std's capability traits (`Console`, `Args`, ...) | provider stubs `hd_driver::wasm` generates from the ABI table (§17.1) | each method is a host import; the trait is plain hd in `lib/std` |
+| the default profile's providers of std's capability traits (`Console`, `Args`, ...) | provider stubs `selfhost/src/emit` generates from the ABI table (§17.1) | each method is a host import; the trait is plain hd in `lib/std` |
 | frames, `join!` and `race!` frames, vtables, closure environments, entry wrappers, init sequencing, panic stubs, check sequences | generated | §12 to §15 |
 | boundary encoders and decoders | generated per boundary type | like a derive, from the type's structure (§17.4) |
 | `std.rt.memory` operations, string byte access, `dbg`, panics | intrinsics (`selfhost/src/resolve/intrinsics.hd`) | a few Wasm instructions each |
@@ -100,7 +100,7 @@ over a wire trait (`BRIDGES`, for `std.http`), the runtime's own imports
 and the `hd:prim` imports. `hd_host_abi::table` is the copy that the Rust
 crates read, generated from it.
 
-`hd_driver::wasm` generates the hd-side provider stubs from the table, and
+`selfhost/src/emit` generates the hd-side provider stubs from the table, and
 `Said.unknown` reads the table's import names. Std's capability traits
 remain declared in `lib/std`, and `selfhost/src/host_abi/agrees.hd` checks
 the table against them: every row is a method of the trait it names, every
@@ -114,8 +114,7 @@ those types reach, read from `lib/std`'s declarations. From it:
   each method's descriptor (§17.10);
 - `hd_host_abi/src/wire/types.rs` holds each of those std types as a
   Rust type of the same shape with its codec (`Wire`, built on
-  `hd_host_abi::wire`'s `Enc` and `Dec`), and `HOLDS_HANDLE`, the types
-  that hold a host handle. The `wire` feature builds them, for this host
+  `hd_host_abi::wire`'s `Enc` and `Dec`). The `wire` feature builds them, for this host
   and a durable engine, not for the web compiler;
 - `hd_run_wasmtime/src/abi.rs` holds each method's descriptor
   (`METHODS`: import module and name, wait, resource argument,
@@ -135,7 +134,7 @@ written by hand on both hosts, since each trait refuses in its own way
 does not list is a selected runtime profile's own, as a conformance
 fixture's `Gauge`, `Sensor` or `Vault`
 ([Runtime Profiles](../../spec/conformance/README.md#runtime-profiles)).
-`hd_driver::wasm` derives its row from the declaration: imports from
+`selfhost/src/emit` derives its row from the declaration: imports from
 `hd:<Trait>` by method name, a wait when the method suspends, and every
 argument and result in the exchange buffer, so each result gets the
 checks of its declared type. Their providers are fixture code:
@@ -206,7 +205,7 @@ wake whose generation does not match. `.finish` or `abort` on a stale
 handle is a `host-contract` panic.
 
 **Host primitives.** An intrinsic key in `PRIMITIVES`, `name`, is one
-import `hd:prim` `name`. `hd_driver::wasm` lowers
+import `hd:prim` `name`. `selfhost/src/emit` lowers
 its call as `Helper::HostPrim`: the one string argument is written in the
 exchange buffer with its byte length as the parameter, a string result is
 decoded from the buffer like a provider's, and a scalar result
@@ -310,7 +309,7 @@ the codecs generated from the ABI model (`host/gen/abi.ts`), built on
   and one decoder, each calling itself where the type recurs, so a
   value crosses at any depth. An hd value at the boundary has no cycle:
   boundary-safe types hold no reference, closure or trait value, and value
-  edges never close one (`crate::cycle` in `hd_driver::wasm`). A package
+  edges never close one. A package
   provider's JS value can; its generated codec tracks the values on its
   path and fails `boundary-cycle`
   ([`module.boundary.cycle.tracked`](../../spec/lang/10-modules.md#r-module.boundary.cycle.tracked)).

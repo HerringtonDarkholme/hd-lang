@@ -429,10 +429,10 @@ tests:
             assert_equal(world.run!(run, line), (0, "", ""))
             world.files!("/work/build/debug")
         at := "/work/build/debug/shop"
-        assert_equal(built!("--engine wasmtime"), "$at.host.mjs $at.host.rs $at.wat")
-        assert_equal(built!("--engine node"), "$at.host.mjs $at.wat")
+        assert_equal(built!("--engine wasmtime"), "$at.host.mjs $at.host.rs $at.wasm $at.wat")
+        assert_equal(built!("--engine node"), "$at.host.mjs $at.wasm $at.wat")
         world.compiler.contract = Contract {}
-        assert_equal(built!(""), "$at.wat")
+        assert_equal(built!(""), "$at.wasm $at.wat")
 
     it("the C header is written of the build's tables, or of a check's"):
         let headers: List[string] = []

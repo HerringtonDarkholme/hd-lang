@@ -43,7 +43,7 @@ use pkg.types.pool.{Pool, VOID}
 use pkg.types.wire.{Reader, Tables, learn_rows, read_tables, reader, table_writer}
 
 ## The version of the request this reads (`hd_driver::link`).
-pub let VERSION: u32 = 24
+pub let VERSION: u32 = 25
 
 ## The bits of a link's options word.
 pub let WASM64: u32 = 1
@@ -796,8 +796,10 @@ pub fn read_link(asker: *mut dyn Asker, bytes: List[u8]) -> Link?:
     asking := box(asking(asker, r.blob())?)
     let (build, env) = (asking.build.clone(), asking.env)
     let (mut pool, mut paths) = (build.pool, build.paths)
-    t := read_tables(&mut r, &mut *pool, &mut *paths, &[])?
-    shim_items := [t.def(r.u32())?, t.def(r.u32())?]
+    shim_items := [
+        paths.item("std", "rt.alloc", "retain_value"),
+        paths.item("std", "rt.alloc", "release_value"),
+    ]
     learn_rows(build.deep, &mut r)
     let mut bodies: List[usize] = []
     for _ in 0..r.count():

@@ -7,31 +7,29 @@
 ## Cost: the build. Besides it one step for each file and case of a program,
 ## for each unit test module the files that it reaches, and a read of each
 ## source with documentation that may hold a doc test.
-use pkg.command.basis.{Basis, Place}
+use pkg.command.basis.Place
+use pkg.command.check_jobs.flags
 use pkg.command.doc_tests.{Doc, Flags, at_source, documented, hold}
 use pkg.command.engine.Engine
 use pkg.command.keep.{Kept, keep, one}
-use pkg.command.test_jobs.{Case, Compiled, Fixed, Made, Plan, Planned}
+use pkg.command.test_jobs.{Case, Compiled, Made, Plan, Planned}
 use pkg.command.test_jobs.{Program, Record, Selection, Source, Unit, Wanted}
-use pkg.command.test_jobs.{Tested, begin, hold_built, make, put_wanted, taken, tested}
+use pkg.command.test_jobs.{Tested, keep_built, make, put_wanted, taken, tested}
 use pkg.diag.record.{Report, write_reports}
-use pkg.doc.examples.DocTest
 use pkg.hash.xxh3.Hash128
 use pkg.host.Launcher
 use pkg.modules.paths.{is_integration, module_below}
 use pkg.hash.stable.{Stable, stable}
 use pkg.types.wire.writer
 use std.collections.Set
-use std.fs.{FsRead, read_text, stat}
+use std.fs.{FsRead, stat}
 use std.host.Env
-use std.ops.Fn
 use std.path.{Path, main_separator}
 
-## Builds the tests of `unit`, the one at `at` of the command, or takes what an
-## earlier run kept: the reports, and without an error among them the plan. `hd`
-## is the path of this program.
+## Builds the tests of `unit`, or takes what an earlier run kept: the reports,
+## and without an error among them the plan. `hd` is the path of this
+## program.
 pub fn plan!(
-    at: u32,
     unit: &Unit,
     selection: &Selection,
     hd: string,
@@ -46,14 +44,14 @@ pub fn plan!(
     let mut kept: Tested? = .None
     for (plan, programs) in plan_place.as_ref().zip(programs_place.as_ref()):
         for there in one!(plan)?.and_then(tested):
-            if hold!(&there.reads, unit.root) && taken!(at, programs, &there.wanted)?:
+            if hold!(&there.reads, unit.root) && taken!(unit, selection, &there.wanted, programs)?:
                 kept = .Some(there)
     let (wanted, planned) = match kept:
         .Some(kept) =>
             reports.extend(kept.reports)
             (kept.wanted, kept.planned)
         .None =>
-            flags := begin!(at)?
+            flags := flags!(&[(unit.number, [])], &[])?.pop().unwrap_or([])
             without := untested(unit, &flags)
             filter := selection.filter
             # One that must not compile is built only when the filter selects it,
@@ -68,12 +66,13 @@ pub fn plan!(
             wanted := Wanted { without, docs: documented.docs }
             let mut w = writer()
             put_wanted(&mut w, &wanted)
-            made := make!(at, &w.bytes)?
+            made := make!(unit, selection, &w.bytes)?
             let (found, planned) = planned(unit, &wanted.docs, &made)
             reports.extend(found.clone())
             if found.any(fn(report): report.is_error()):
                 return .Ok((reports, .None))
-            hold_built!(at, &programs_place)?
+            for place in programs_place.as_ref():
+                keep_built!(place)?
             out := Tested { reads: documented.reads, wanted: w.bytes, reports: found, planned }
             for place in plan_place:
                 keep!(&[Kept { place, of: .Some(unit.number), bytes: out.bytes() }])?

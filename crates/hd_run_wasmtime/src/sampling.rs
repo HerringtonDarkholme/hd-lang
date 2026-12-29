@@ -1,13 +1,11 @@
 //! Optional Wasmtime guest sampling, using the existing process epoch clock.
 
-use hd_base::HashMap;
-use std::io::{BufWriter, Write};
-use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crate::engine::{Module, WasmtimeEngine};
 use crate::host::Host;
+use crate::run::Sample;
 use crate::runtime::epochs;
 
 pub(crate) type Collector = Arc<Mutex<Option<wasmtime::GuestProfiler>>>;
@@ -15,8 +13,7 @@ pub(crate) type Collector = Arc<Mutex<Option<wasmtime::GuestProfiler>>>;
 pub(crate) struct Sampling<'a> {
     pub(crate) profiler: Collector,
     output: tempfile::NamedTempFile,
-    destination: PathBuf,
-    names: &'a HashMap<u32, String>,
+    sample: Sample<'a>,
 }
 
 impl<'a> Sampling<'a> {
@@ -24,17 +21,17 @@ impl<'a> Sampling<'a> {
         engine: &WasmtimeEngine,
         module: &Module,
         name: &str,
-        path: &Path,
-        names: &'a HashMap<u32, String>,
+        sample: Sample<'a>,
     ) -> Result<Self, String> {
         // cost: one explicitly requested output; samples visit only this
         // module's live stack, never accumulated runs or cached modules.
         // Publish by replacement: even an output naming the selected native
         // image never truncates bytes while Wasmtime has them mapped.
+        let path = sample.path;
         let parent = path
             .parent()
             .filter(|parent| !parent.as_os_str().is_empty())
-            .unwrap_or_else(|| Path::new("."));
+            .unwrap_or_else(|| std::path::Path::new("."));
         let output = tempfile::Builder::new()
             .prefix(".hd-profile-")
             .tempfile_in(parent)
@@ -50,8 +47,7 @@ impl<'a> Sampling<'a> {
         Ok(Self {
             profiler,
             output,
-            destination: path.to_path_buf(),
-            names,
+            sample,
         })
     }
 
@@ -70,68 +66,15 @@ impl<'a> Sampling<'a> {
         profiler
             .finish(&mut bytes)
             .map_err(|error| format!("cannot write guest profile: {error:#}"))?;
-        let mut profile: serde_json::Value = serde_json::from_slice(&bytes)
-            .map_err(|error| format!("cannot read guest profile: {error}"))?;
-        drop(bytes);
-        symbolize(&mut profile, self.names)?;
-        {
-            let mut writer = BufWriter::new(output.as_file_mut());
-            serde_json::to_writer(&mut writer, &profile)
-                .map_err(|error| format!("cannot write named guest profile: {error}"))?;
-            writer
-                .flush()
-                .map_err(|error| format!("cannot flush guest profile: {error}"))?;
-        }
+        // cost: one pass over the profile's text to name its functions.
+        let bytes = (self.sample.named)(bytes)?;
+        std::io::Write::write_all(&mut output, &bytes)
+            .map_err(|error| format!("cannot write guest profile: {error}"))?;
         output
-            .persist(&self.destination)
+            .persist(self.sample.path)
             .map(|_| ())
-            .map_err(|error| format!("profile {}: {error}", self.destination.display()))
+            .map_err(|error| format!("profile {}: {error}", self.sample.path.display()))
     }
-}
-
-/// Resolve function references while preserving the shared string entries
-/// that module labels can also reference.
-fn symbolize(profile: &mut serde_json::Value, names: &HashMap<u32, String>) -> Result<(), String> {
-    let threads = profile["threads"]
-        .as_array_mut()
-        .ok_or("guest profile has no threads")?;
-    for thread in threads {
-        let serde_json::Value::Array(mut strings) = thread["stringArray"].take() else {
-            return Err("guest profile has no string table".into());
-        };
-        let mut resolved = HashMap::<usize, usize>::default();
-        for table in ["funcTable", "nativeSymbols"] {
-            let entries = thread[table]["name"]
-                .as_array_mut()
-                .ok_or("guest profile has no function names")?;
-            for entry in entries {
-                let index = entry
-                    .as_u64()
-                    .and_then(|index| usize::try_from(index).ok())
-                    .ok_or("invalid guest profile string index")?;
-                if let Some(&replacement) = resolved.get(&index) {
-                    *entry = serde_json::Value::from(replacement);
-                    continue;
-                }
-                let label = strings
-                    .get(index)
-                    .and_then(serde_json::Value::as_str)
-                    .ok_or("missing guest profile string")?;
-                let defined = label
-                    .strip_prefix("<wasm function ")
-                    .and_then(|name| name.strip_suffix('>'))
-                    .and_then(|index| index.parse::<u32>().ok());
-                if let Some(name) = defined.and_then(|index| names.get(&index)) {
-                    let replacement = strings.len();
-                    strings.push(serde_json::Value::String(name.to_owned()));
-                    resolved.insert(index, replacement);
-                    *entry = serde_json::Value::from(replacement);
-                }
-            }
-        }
-        thread["stringArray"] = serde_json::Value::Array(strings);
-    }
-    Ok(())
 }
 
 /// Install sampling before instantiation, so a Wasm start function is covered.
