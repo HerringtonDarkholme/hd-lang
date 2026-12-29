@@ -2,11 +2,10 @@
 //! holds, and what a REPL session keeps of its inputs.
 
 use super::{
-    Arc, CacheSection, CheckOut, EntryKind, Found, Goal, Hash128, HeldIface, InputEntries,
-    ModuleId, Mutex, NotImplemented, ReplInputs, Run, Stage, UnitId, UnitJob, Writer, lock, rows,
-    selfhost, skims, u32_of, unit_stage,
+    Arc, CacheSection, CheckOut, EntryKind, Found, Goal, Hash128, HeldIface, InputEntries, Mutex,
+    NotImplemented, Reader, ReplInputs, Run, Stage, UnitId, UnitJob, Writer, lock, rows, selfhost,
+    skims, u32_of, unit_stage,
 };
-use crate::unit_stage::UnitGoal;
 
 impl Run<'_> {
     /// The answer to a request of a job in the front stage
@@ -302,24 +301,38 @@ impl Run<'_> {
     }
 
     /// The scope of each module of the root package (`hd doc` links): the
-    /// module's own declarations and the names its `use`s bind.
+    /// module's own declarations and the names its `use`s bind, in one job.
     pub(crate) fn doc_scopes(&self) -> Vec<(String, Vec<u8>)> {
-        let mut out = Vec::new();
-        for (m, module) in self.table.modules.iter().enumerate() {
-            let parses = self.clean[m].get() != Some(&false);
-            if module.package != 0 || !parses || self.held(module.unit).is_none() {
-                continue;
-            }
-            let fi = module.unit.idx();
-            let mid = [ModuleId::from_raw(u32_of(m))];
-            let tests = self.role(m) == "test";
-            let job = unit_stage::job(UnitGoal::Scope, fi, &mid, tests);
-            let given = self.serving(|instance, serve| instance.resolve(&module.path, job, serve));
-            if let Some([Some(scope), ..]) = self.stage(Stage::ModulePrep, given) {
-                out.push((module.path.clone(), scope));
-            }
+        let modules: Vec<u32> = (self.table.modules.iter().enumerate())
+            .filter(|&(m, module)| {
+                module.package == 0
+                    && self.clean[m].get() != Some(&false)
+                    && self.held(module.unit).is_some()
+            })
+            .map(|(m, _)| u32_of(m))
+            .collect();
+        if modules.is_empty() {
+            return Vec::new();
         }
-        out
+        let mut job = Writer::default();
+        job.bytes.extend_from_slice(b"scopes\n");
+        job.len_of(&modules);
+        for m in modules {
+            job.u32(m);
+        }
+        let given = self.serving(|instance, serve| instance.resolve("scopes", job.bytes, serve));
+        let Some([Some(answer), ..]) = self.stage(Stage::ModulePrep, given) else {
+            return Vec::new();
+        };
+        let mut r = Reader::new(&answer);
+        let out = (0..r.count())
+            .map(|_| (r.str().to_owned(), r.blob().to_vec()))
+            .collect();
+        if r.ok() && r.at_end() {
+            out
+        } else {
+            Vec::new()
+        }
     }
 }
 

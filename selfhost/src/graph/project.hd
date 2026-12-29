@@ -86,6 +86,8 @@ pub let ASKS_COMPLETION: u8 = 1
 pub let ASKS_NAMES: u8 = 2
 ## Those, and the names that each module of the root package writes.
 pub let ASKS_USES: u8 = 3
+## What every identifier of every queried module refers to (`hd doc` examples).
+pub let ASKS_ANNOTATE: u8 = 4
 
 pub struct Package:
     ## The module that its root is.
@@ -455,7 +457,7 @@ impl Project:
         queried := module.has(QUERIED)
         Asked {
             complete: self.asks == ASKS_COMPLETION && queried,
-            names: self.asks == ASKS_NAMES && queried
+            names: (self.asks == ASKS_NAMES || self.asks == ASKS_ANNOTATE) && queried
             || self.asks == ASKS_USES && (queried || root),
             lints: self.has(LINTS) && root,
             printed: module.has(PRINTED),

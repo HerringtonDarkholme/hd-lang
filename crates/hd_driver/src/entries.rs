@@ -3,12 +3,11 @@
 //! capabilities a manifest must grant. Each reads what the checks say of the
 //! modules, section 4 of their `check` entries.
 
-use std::borrow::Cow;
-
 use hd_base::wire::{Reader, Writer};
 use hd_base::{NotImplemented, Stage, StageResult};
 
 use crate::diagnostics::{Diag, decode};
+use crate::modules::optional as text;
 use crate::{CheckOut, Goal, Run, TestCase, u32_of};
 
 /// The file of a test case, and how a manifest names a capability that it
@@ -25,13 +24,6 @@ pub(crate) struct Planned {
 
 fn optional(r: &mut Reader<'_>) -> Option<String> {
     (r.u8() == 1).then(|| r.str().to_owned())
-}
-
-fn text(w: &mut Writer, text: Option<&str>) {
-    w.u8(u8::from(text.is_some()));
-    if let Some(text) = text {
-        w.str(text);
-    }
 }
 
 impl Run<'_> {
@@ -111,10 +103,13 @@ impl Run<'_> {
         }
         head.len_of(&modules);
         for (m, _) in &modules {
-            let newlines = self.newlines(*m);
-            head.len_of(&newlines);
-            for at in &*newlines {
-                head.u32(*at);
+            head.u32(u32_of(*m));
+            match &self.skim_of(*m).newlines {
+                Some(bytes) => {
+                    head.u8(1);
+                    head.blob(bytes);
+                }
+                None => head.u8(0),
             }
         }
         let plan = self.entries_job(
@@ -145,19 +140,6 @@ impl Run<'_> {
             },
         );
         self.stage(Stage::PackageResult, plan)
-    }
-
-    /// Where the lines of module `m`'s file end. The skim of a file that calls a
-    /// registration function by its own name says so; only one that renames it
-    /// is read.
-    fn newlines(&self, m: usize) -> Cow<'_, [u32]> {
-        if let Some(lines) = &self.skim_of(m).newlines {
-            return Cow::Borrowed(lines);
-        }
-        let ends = self.texts[m].bytes().enumerate();
-        ends.filter(|(_, byte)| *byte == b'\n')
-            .map(|(at, _)| u32_of(at))
-            .collect()
     }
 
     /// What the root package's entry points need of the host, on cold and warm

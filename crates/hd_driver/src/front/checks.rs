@@ -5,13 +5,11 @@ use hd_base::work::{Counter, add};
 use hd_base::{FileId, Span};
 
 use super::{
-    Arc, CacheSection, CheckOut, CheckOutput, EntryKind, Found, Goal, Hash128, ModuleId,
-    NotImplemented, Plans, Reader, Run, Stage, UnitJob, Writer, is, join_sections, lock, u32_of,
-    unit_stage,
+    Arc, CacheSection, CheckOut, CheckOutput, EntryKind, Found, Goal, Hash128, NotImplemented,
+    Plans, Reader, Run, Stage, UnitJob, Writer, is, join_sections, lock, u32_of, unit_stage,
 };
 use crate::Owed;
 use crate::rows::sections_in;
-use crate::unit_stage::UnitGoal;
 
 /// The kinds of the entries that a job names.
 fn kind_of(name: &str) -> Option<EntryKind> {
@@ -163,7 +161,7 @@ impl Run<'_> {
         let entry = &given[..r.pos()];
         add(Counter::StageBodies, u64::from(r.u32()));
         let whole = (r.u8() != 0).then(|| (r.blob(), r.blob()));
-        if self.renders_module(m) {
+        if crate::tir_view::PRINTS && !self.host.render_tir.is_empty() {
             self.note_tir(&sections, whole);
         }
         if let Some(key) = key {
@@ -195,9 +193,7 @@ impl Run<'_> {
     /// module reports, has no plan.
     pub(crate) fn template_plans(&self, m: usize) -> Plans {
         let module = &self.table.modules[m];
-        let fi = module.unit.idx();
-        let only = [ModuleId::from_raw(u32_of(m))];
-        let job = unit_stage::job(UnitGoal::Plans, fi, &only, false);
+        let job = unit_stage::plans_job(module.unit.idx(), m);
         let given =
             self.serving(|instance, serve| instance.plans(&self.paths, &module.path, job, serve));
         (self.stage(Stage::Body, given)).map_or_default(|plans| plans.into_iter().collect())

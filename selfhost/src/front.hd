@@ -83,7 +83,7 @@ use pkg.driver.{Driver, new_driver}
 use pkg.graph.hosts.owners
 use pkg.graph.job.{By, Opens, new_loop, of_graph, of_opening, open_graph}
 use pkg.check.leaves.left
-use pkg.graph.project.Project
+use pkg.graph.project.{ASKS_ANNOTATE, ASKS_NAMES, ASKS_USES, Project, QUERIED, TESTS}
 use pkg.graph.rows.{HEADER, INTERFACE}
 use pkg.host.Compiler
 use pkg.ide.answer.{answer as editor_answer, asked}
@@ -99,7 +99,7 @@ use pkg.resolve.module.{Parts, parts_of}
 use pkg.resolve.unit.{UnitOut, build_unit}
 use pkg.resolve.world.{Answers, Goal, Questions, Store, UnitIn, new_store}
 use pkg.syntax.parser.{Parse, parse}
-use pkg.types.wire.writer
+use pkg.types.wire.{reader, writer}
 
 # A unit this run built, which its modules' jobs read.
 struct Held:
@@ -236,8 +236,14 @@ impl Front:
                 held.did(self.work(line).expect("a job of the loop"))
             self.compiler.bytes(1, &[])
             return
+        if after("editor\n", &job).is_some():
+            self.compiler.bytes(1, &self.editor())
+            return
         for lines in asked(&job):
             self.compiler.bytes(1, &editor_answer(&lines, self.store, self.driver))
+            return
+        for asked in after("scopes\n", &job):
+            self.compiler.bytes(1, &self.scopes(asked))
             return
         if after("hosts\n", &job).is_some():
             self.compiler.bytes(1, &hosts.answer(self.driver))
@@ -249,7 +255,7 @@ impl Front:
             self.compiler.bytes(1, &left(asked, self.driver, self.store))
             return
         for asked in after("plan\n", &job):
-            self.compiler.bytes(1, &planned(asked, self.driver))
+            self.compiler.bytes(1, &planned(plan_with_newlines(asked, self.driver), self.driver))
             return
         for asked in after("needs\n", &job):
             self.compiler.bytes(1, &needed(asked, self.driver, self.store))
@@ -465,6 +471,46 @@ impl Front:
             self.lint,
         )
 
+    # The answer to the run's editor query (`editor\n`), from `Project`.
+    fn editor(&mut self) -> List[u8]:
+        project := self.driver.project()
+        queried := [for m in &project.modules if m.has(QUERIED) => m.path]
+        if queried.is_empty():
+            return []
+        asks := project.asks
+        let lines: List[string] = if asks == ASKS_NAMES:
+            ["editor refers ${queried[0]} ${project.offset}"]
+        else if asks == ASKS_USES:
+            let mut out = ["editor uses ${queried[0]} ${project.offset}"]
+            for m in &project.modules:
+                if m.package == 0 || m.has(QUERIED):
+                    out.push(m.path)
+            out
+        else if asks == ASKS_ANNOTATE:
+            let mut out = ["editor facts"]
+            out.extend(queried)
+            out
+        else:
+            return []
+        editor_answer(&lines, self.store, self.driver)
+
+    # The scopes of all listed root modules (`scopes\n`), in one stage call.
+    fn scopes(&mut self, asked: List[u8]) -> List[u8]:
+        project := self.driver.project()
+        tested := project.has(TESTS)
+        let mut r = reader(asked)
+        modules := [for _ in 0..r.count() => usize(r.u32())]
+        let mut w = writer()
+        w.len(modules.len())
+        for m in modules:
+            module := &project.modules[m]
+            job := Job { goal: .Scope, unit: module.unit, tested, modules: [m] }
+            self.begin(&job)
+            unit := unit_of_job(self.driver, &job)
+            w.str(module.path)
+            w.take_blob(scope_names(self, unit))
+        w.bytes
+
     # The answer to the job `line`, a question about one module.
     fn asked(&mut self, line: string) -> List[u8]:
         job := read_line(line)
@@ -475,6 +521,40 @@ impl Front:
         unit.over = true
         built := build_unit(&mut unit, self.store)
         encode_plans(&unit, &built, self.store)
+
+# Expands any absent skim newlines in a `plan\n` job by scanning the module's
+# text on demand, producing the exact wire form `pkg.check.entries.planned` reads.
+fn plan_with_newlines(asked: List[u8], driver: *mut Driver) -> List[u8]:
+    let mut r = reader(asked)
+    let mut w = writer()
+    for _ in 0..2:
+        has := r.u8()
+        w.u8(has)
+        if has != 0:
+            w.str(r.str())
+    counts := r.count()
+    w.len(counts)
+    for _ in 0..counts:
+        w.u32(r.u32())
+    n := r.count()
+    w.len(n)
+    for _ in 0..n:
+        m := usize(r.u32())
+        if r.u8() != 0:
+            blob := r.blob()
+            w.len(blob.len() / 4)
+            w.raw(&blob)
+        else:
+            text := driver.raw("text $m")
+            let mut ends: List[u32] = []
+            for (at, byte) in text.iter().enumerate():
+                if *byte == 10:
+                    ends.push(u32(at))
+            w.len(ends.len())
+            for at in &ends:
+                w.u32(*at)
+    w.raw(&r.rest())
+    w.bytes
 
 # What follows `head` in a job that starts with it.
 fn after(head: string, job: &List[u8]) -> List[u8]?:

@@ -79,8 +79,7 @@ impl Skim:
         w.u8(if self.main.is_some_and(fn(main): main._2): 1 else: 0)
         w.u8(if self.newlines.is_some(): 1 else: 0)
         for (at, n) in self.newlines:
-            w.len(n)
-            w.raw(&self.bytes.slice(at, at + 4 * n))
+            w.blob(&self.bytes.slice(at, at + 4 * n))
 
 ## The skim that `bytes` hold, `.None` for others.
 pub fn read_skim(bytes: List[u8]) -> Skim?:

@@ -183,7 +183,6 @@ pub fn compiler() -> String {
         None => COMPILER.to_owned(),
     }
 }
-const ROLE: &str = "lib";
 const LAYOUT: u16 = hd_cache::LAYOUT_VERSION;
 
 /// The caller's clock, for stage times only (never in an output).
@@ -2265,19 +2264,6 @@ impl Run<'_> {
                 })
     }
 
-    /// Whether the output renders a body of module `m`. An item's path is its
-    /// module's, with `/` after the package, then `/` and the item.
-    fn renders_module(&self, m: usize) -> bool {
-        if !tir_view::PRINTS || self.host.render_tir.is_empty() {
-            return false;
-        }
-        let dir = format!("{}/", self.table.modules[m].path.replacen('.', "/", 1));
-        self.host.render_tir.iter().any(|p| {
-            let p = p.strip_suffix('*').unwrap_or(p);
-            dir.starts_with(p) || p.starts_with(&dir)
-        })
-    }
-
     /// Whether `def` is declared in a std module, whose declarations the
     /// toolchain's hash covers. A declaration in no module of the table
     /// is not.
@@ -3014,23 +3000,10 @@ impl Run<'_> {
         false
     }
 
-    /// The `check` role of module `m`: a test run, and `hd check --tests`,
-    /// check the package's modules with their `tests:` blocks, into
-    /// separate entries when a block is present.
-    fn role(&self, m: usize) -> &'static str {
-        if matches!(self.goal, Goal::Tests { .. } | Goal::CheckTests)
-            && self.table.modules[m].package == 0
-        {
-            "test"
-        } else {
-            ROLE
-        }
-    }
-
     /// The modules whose initialization a test run of module `m` starts from
     /// too, those that its `tests:` block uses (`module.init.tests`).
     fn tests_use(&self, m: usize) -> Vec<usize> {
-        if !matches!(self.goal, Goal::Tests { .. }) || self.role(m) != "test" {
+        if !matches!(self.goal, Goal::Tests { .. }) || self.table.modules[m].package != 0 {
             return Vec::new();
         }
         self.test_uses[m].iter().map(|t| t.idx()).collect()

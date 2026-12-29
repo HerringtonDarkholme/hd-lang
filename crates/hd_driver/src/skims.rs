@@ -24,8 +24,8 @@ pub(crate) struct TextFacts {
     pub code_line_numbers: Arc<[u8]>,
     /// Whether it has a `pub` entry point.
     pub public_main: bool,
-    /// The offset of each newline, in a text that may register a test case.
-    pub newlines: Option<Vec<u32>>,
+    /// The little-endian `u32` newline offsets of a text that may register a test case.
+    pub newlines: Option<Vec<u8>>,
 }
 
 impl TextFacts {
@@ -35,7 +35,7 @@ impl TextFacts {
             code_lines: r.blob().to_vec(),
             code_line_numbers: r.blob().into(),
             public_main: r.u8() != 0,
-            newlines: (r.u8() != 0).then(|| (0..r.count()).map(|_| r.u32()).collect()),
+            newlines: (r.u8() != 0).then(|| r.blob().to_vec()),
         }
     }
 }

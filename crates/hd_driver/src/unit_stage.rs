@@ -5,35 +5,14 @@
 //! demand, since a unit reads a few of the interfaces its closure holds; rustc's
 //! query calls are such a boundary too.
 
-use std::fmt::Write as _;
 use std::sync::Arc;
 
 use crate::paths::PathTable;
 use crate::tables::Tables;
 use hd_base::wire::{Reader, Writer};
-use hd_base::{DefId, Hash128, ModuleId};
+use hd_base::{DefId, Hash128};
 
 use crate::front::graph::HeldIface;
-
-/// What the driver asks the stage for ([`job`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum UnitGoal {
-    /// What the templates that tuples and unions derive with, those of the
-    /// only module the job names, ask of each member ([`plans`]).
-    Plans,
-    /// The names that the scope of the only module the job names binds
-    /// (`scope_names` of `selfhost/src/front.hd`).
-    Scope,
-}
-
-impl UnitGoal {
-    fn word(self) -> &'static str {
-        match self {
-            UnitGoal::Plans => "plans",
-            UnitGoal::Scope => "scope",
-        }
-    }
-}
 
 /// The name a stage holds a file's parse under for one run: its text's
 /// hash, since a parse is a function of the text alone, so two modules of
@@ -42,15 +21,10 @@ pub(crate) fn file_key(source: Hash128) -> String {
     format!("{:032x}", source.0)
 }
 
-/// The job for `goal` of the modules `modules` of unit `unit`, with their
-/// `tests:` blocks when `tested` (`read_line` of
-/// `selfhost/src/resolve/job.hd`).
-pub(crate) fn job(goal: UnitGoal, unit: usize, modules: &[ModuleId], tested: bool) -> Vec<u8> {
-    let mut line = format!("goal {} {unit} {}", goal.word(), u8::from(tested));
-    for m in modules {
-        let _ = write!(line, " {}", m.idx());
-    }
-    line.into_bytes()
+/// The job for the template member steps of module `module` in `unit`
+/// (`read_line` of `selfhost/src/resolve/job.hd`).
+pub(crate) fn plans_job(unit: usize, module: usize) -> Vec<u8> {
+    format!("goal plans {unit} 0 {module}").into_bytes()
 }
 
 /// What the stage reads of the unit's dependency `iface`: the item blob,
