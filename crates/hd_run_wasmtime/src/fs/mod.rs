@@ -43,7 +43,7 @@ pub(crate) fn call(
     params: &[Val],
 ) -> wasmtime::Result<Ret> {
     // A `File` or `FileWriter` method: the model names a handle's methods
-    // `Handle.method` (`hd_host_abi::HANDLES`), and its traits' own plainly.
+    // `Handle.method` (`handles` of the table), and its traits' own plainly.
     if method.name.contains('.') {
         return file::call(method.id, finish, caller, params);
     }

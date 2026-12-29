@@ -6,9 +6,8 @@ use std.collections.Set
 use std.text.StringBuilder
 use pkg.host_abi.names.{camel, rust_literal}
 use pkg.host_abi.reach.{Known, Reach}
-use pkg.host_abi.rust_table.{WIDTH, codec, resource}
 use pkg.host_abi.std_decls.Field
-use pkg.host_abi.table.Table
+use pkg.host_abi.table.{Codec, HostMethod, Scalar, Table}
 use pkg.host_abi.type_text.{Ty, parse_type}
 
 # The primitive types that Rust and hd write alike.
@@ -18,14 +17,13 @@ let SAME: Set[string] = ["bool", "u16", "u32", "u64", "usize", "i8", "i16", "i32
 
 # The items of the generated Rust that a std type may not be named as.
 let OWN: List[string] = [
-    "Codec",
+    "CAPABILITIES",
     "Handle",
     "HostMethod",
     "Id",
     "METHODS",
-    "ResourceArg",
-    "Scalar",
-    "Wait",
+    "Output",
+    "Trait",
     "wire_enum",
     "wire_struct",
 ]
@@ -151,56 +149,82 @@ METHODS_HEAD := """//! The host ABI's wasmtime method descriptors, generated fro
 //! are `hd_host_abi::wire::types`.
 
 pub use hd_host_abi::wire::types::*;
-use hd_host_abi::{Codec, ResourceArg, Scalar, Wait};
 
 /// A host method of the ABI model, by its trait key and name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Id {
 """
 
-DESCRIPTOR := """/// A host method (`crates/hd_run_wasmtime/DESIGN.md` §17.2): `wait` is
-/// `Never` for one import or `May` for `.start` and `.finish`;
-/// `resource` names the argument a grant checks; each parameter and the
-/// result is a scalar or a value of the std type it names in the
-/// exchange buffer.
+DESCRIPTOR := """/// The Wasm result shape of a host method's call or `.start` import.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Output {
+    Void,
+    Int,
+    F64,
+    Pair,
+}
+
+/// A host method (`crates/hd_run_wasmtime/DESIGN.md` §17.2): `waits` is
+/// false for one import or true for `.start` and `.finish`; `input` is
+/// the parameter holding the exchange buffer length, if any; `output` is
+/// the call or `.start` import's Wasm result shape.
 #[derive(Debug)]
 pub struct HostMethod {
     pub id: Id,
     pub trait_: Trait,
     pub name: &'static str,
-    pub wait: Wait,
-    pub resource: Option<ResourceArg>,
-    pub params: &'static [Codec],
-    pub result: Codec,
+    pub waits: bool,
+    pub input: Option<u8>,
+    pub output: Output,
 }
 
-impl HostMethod {
-    const fn new(
-        id: Id,
-        trait_: Trait,
-        name: &'static str,
-        wait: Wait,
-        resource: Option<ResourceArg>,
-        params: &'static [Codec],
-        result: Codec,
-    ) -> Self {
-        Self {
-            id,
-            trait_,
-            name,
-            wait,
-            resource,
-            params,
-            result,
-        }
+const fn method(
+    id: Id,
+    trait_: Trait,
+    name: &'static str,
+    waits: bool,
+    input: Option<u8>,
+    output: Output,
+) -> HostMethod {
+    HostMethod {
+        id,
+        trait_,
+        name,
+        waits,
+        input,
+        output,
     }
 }
 
 /// Each host method by import module and name: its id, trait, name,
-/// wait, resource, parameters and result.
+/// wait flag, exchange-buffer length parameter, and Wasm result shape.
 #[rustfmt::skip]
 pub static METHODS: &[HostMethod] = &[
 """
+
+# The parameter index holding the exchange buffer length, when any parameter
+# crosses in the buffer (after every scalar parameter).
+fn input_index(m: &HostMethod) -> string:
+    let scalars: usize = 0
+    for p in &m.params:
+        match p:
+            .Scalar(_) => scalars += 1
+            _ => ()
+    if scalars < m.params.len(): "Some($scalars)" else: "None"
+
+# The Wasm result shape of a call or `.start` import.
+fn output_shape(m: &HostMethod) -> string:
+    if m.waits:
+        return "Output::Pair"
+    match &m.result:
+        .Void => "Output::Void"
+        .Scalar(.F64) => "Output::F64"
+        _ => "Output::Int"
+
+# A `matches!(self, ...)` body for `keys`, formatted as rustfmt formats it.
+fn matches_keys(keys: &List[string]) -> string:
+    joined := [for key in keys => "Self::$key"].join(" | ")
+    "        matches!(\n            self,\n            $joined\n        )\n"
 
 ## The text of `abi.rs`. Cost: linear in it.
 pub fn wasmtime_methods(table: &Table) -> string:
@@ -216,20 +240,26 @@ pub fn wasmtime_methods(table: &Table) -> string:
                 # `Net`'s `TcpStream.read` is `NetTcpStreamRead`.
                 id := "${t.key}${camel(m.name.replace(".", "_"))}"
                 out.push("    $id,\n")
-                wait := if m.waits: "May" else: "Never"
-                head := "    HostMethod::new(Id::$id, Trait::${t.key}, ${rust_literal(m.name)}, Wait::$wait, ${resource(m)},"
-                params := [for p in &m.params => codec(p)].join(", ")
-                tail := "&[$params], ${codec(&m.result)}),"
-                # One line, or the codecs on a second.
-                rows.push(head)
-                rows.push(if head.len() + 1 + tail.len() <= WIDTH: " " else: "\n        ")
-                rows.push("$tail\n")
+                waits := if m.waits: "true" else: "false"
+                rows.push(
+                    "    method(Id::$id, Trait::${t.key}, ${rust_literal(m.name)}, $waits, ${input_index(m)}, ${output_shape(m)}),\n",
+                )
     variants := [for key in &keys => "    $key,\n"].join("")
     modules := [for key in &keys => "            Self::$key => ${rust_literal("hd:$key")},\n"].join(
         "",
     )
+    from_keys := [for key in &keys => "            ${rust_literal(*key)} => Some(Self::$key),\n"].join(
+        "",
+    )
+    capabilities := [for t in &table.traits => "    ${rust_literal(t.key)},\n"].join("")
+    runners := [for t in &table.runners => t.key]
+    test_runners := [for t in &table.runners if t.std_path.starts_with("std.testing.") => t.key]
     out.push(
         """}
+
+/// Std's capability trait keys, in table order.
+pub const CAPABILITIES: &[&str] = &[
+$capabilities];
 
 /// A host trait of the ABI model, by its key: the import module
 /// `hd:<key>` its own methods and its handles' methods share.
@@ -244,6 +274,24 @@ impl Trait {
         match self {
 $modules        }
     }
+
+    /// The trait with capability or runner key `key`.
+    #[must_use]
+    pub fn from_key(key: &str) -> Option<Self> {
+        match key {
+$from_keys            _ => None,
+        }
+    }
+
+    /// Whether no grant names this trait (`table.runners`).
+    #[must_use]
+    pub const fn is_runner(self) -> bool {
+${matches_keys(&runners)}    }
+
+    /// Whether this trait is a test runner's (`std.testing.*`), which only a test binds.
+    #[must_use]
+    pub const fn is_test_runner(self) -> bool {
+${matches_keys(&test_runners)}    }
 }
 
 """,

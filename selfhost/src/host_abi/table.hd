@@ -4,8 +4,7 @@
 ## method waits; the runtime's own imports; and the texts both hosts print.
 ##
 ## `pkg.host_abi.model` reads the std declarations its types reach and
-## writes everything the hosts and the Rust crates generate from it, the
-## Rust copy of the table (`crates/hd_host_abi/src/table.rs`) included. So a
+## writes everything the hosts and the Rust crates generate from it. So a
 ## host call is added here, and `HD_BLESS=1 cargo test -p hd_host_abi --test
 ## abi_model` rewrites the rest.
 
