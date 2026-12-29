@@ -754,6 +754,9 @@ struct ProgramItems {
 
 struct Section {
     at: CacheSection,
+    /// The path node of a module that it declares: of its one, or of the first of
+    /// its unit's.
+    module: PathId,
     /// The documentation of an interface.
     docs: Option<CacheSection>,
     /// The checked module whose `check` entry it is in, when the entry waits
@@ -765,9 +768,15 @@ struct Section {
 }
 
 impl Section {
-    fn new(at: CacheSection, docs: Option<CacheSection>, waits: Option<usize>) -> Self {
+    fn new(
+        at: CacheSection,
+        module: PathId,
+        docs: Option<CacheSection>,
+        waits: Option<usize>,
+    ) -> Self {
         Self {
             at,
+            module,
             docs,
             waits,
             items: OnceLock::new(),
@@ -874,36 +883,35 @@ impl ProgramItems {
         (self.section(number)).is_some_and(|section| section.last() == Some(&1))
     }
 
-    /// The sections that no entry waits in, each with its number and the declarations that it
-    /// gives the program: an interface gives none of a module whose own is
-    /// among them.
-    fn listed(&self) -> impl Iterator<Item = (u32, &Section, impl Iterator<Item = &Row>)> {
-        (0..)
-            .zip(&self.sections)
-            .filter(|(_, s)| s.waits.is_none())
-            .map(move |(n, section)| {
-                let rows = self.read(section).0.rows().iter().filter(move |row| {
-                    let own = self.module_section(row.def);
-                    own == Some(n)
-                        || own.is_none_or(|own| self.sections[own as usize].waits.is_some())
-                });
-                (n, section, rows)
-            })
+    /// The sections that no entry waits in, each with its number.
+    fn listed(&self) -> impl Iterator<Item = (u32, &Section)> {
+        (0..).zip(&self.sections).filter(|(_, s)| s.waits.is_none())
+    }
+
+    /// The declarations that section `n` gives the program: an interface gives
+    /// none of a module whose own section is among those listed.
+    fn given<'s>(&'s self, n: u32, section: &'s Section) -> impl Iterator<Item = &'s Row> {
+        self.read(section).0.rows().iter().filter(move |row| {
+            let own = self.module_section(row.def);
+            own == Some(n) || own.is_none_or(|own| self.sections[own as usize].waits.is_some())
+        })
     }
 
     /// The declarations this program holds, each once.
     fn rows(&self) -> impl Iterator<Item = &Row> {
-        self.listed().flat_map(|(.., rows)| rows)
+        self.listed()
+            .flat_map(|(n, section)| self.given(n, section))
     }
 
     /// The sections of a declaration that this program holds and `ours` takes,
     /// each with whether it is a checked module's. Each is a unit's or a
-    /// module's, so its declarations are taken or left together.
+    /// module's, so its declarations are taken or left together, by its module:
+    /// a section that is left is not read, such as each of std.
     fn declaring(&self, ours: impl Fn(DefId) -> bool) -> Vec<(bool, &[u8])> {
         (self.listed())
-            .filter_map(|(_, section, mut rows)| {
-                (rows.any(|row| ours(row.def))).then_some((section.docs.is_none(), &*section.at))
-            })
+            .filter(|(_, section)| ours(DefId::from_raw(section.module.raw())))
+            .filter(|&(n, section)| self.given(n, section).next().is_some())
+            .map(|(_, section)| (section.docs.is_none(), &*section.at))
             .collect()
     }
 
@@ -2535,8 +2543,9 @@ impl Run<'_> {
                 range: item_section(entry)?,
             };
             let waits = self.reads_on_first_use(m).then_some(m);
-            let node = std::iter::once(self.module_node(m));
-            let number = items.add(Section::new(at, None, waits), node);
+            let node = self.module_node(m);
+            let section = Section::new(at, node, None, waits);
+            let number = items.add(section, std::iter::once(node));
             items.checked.insert(m, number);
             if waits.is_some() {
                 continue;
@@ -2564,7 +2573,10 @@ impl Run<'_> {
                     return None;
                 };
                 let nodes = unit.modules.iter().map(|m| self.module_node(m.idx()));
-                let section = Section::new(at.clone(), Some(docs.clone()), None);
+                let Some(module) = nodes.clone().next() else {
+                    continue;
+                };
+                let section = Section::new(at.clone(), module, Some(docs.clone()), None);
                 let number = items.add(section, nodes);
                 items.interfaces.insert(u, number);
             }

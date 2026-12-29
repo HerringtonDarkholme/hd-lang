@@ -753,6 +753,14 @@ renumber its rows. Shared rows are repeated once per body on purpose.
   re-sorted by their own encoding before writing, so they are in content
   order on disk.
 - **The reader** re-interns each row into the run's tables.
+- **Lookup.** An items section ends with where its table rows and records
+  lie, its items by the hash of their paths and its implementations by the
+  hash of their trait's. So the program stage reads one declaration of a unit
+  and only the rows that it names (`Catalog` of
+  `selfhost/src/resolve/item.hd`), at a cost that the unit's size does not
+  change. rustc reads a crate's metadata this way (`LazyTable`,
+  `DefPathHashMap`). The check, which names most of what it reads, reads the
+  whole index (`decode_items`).
 - A stage writes a body (`selfhost/src/tir/wire.hd`), whose words name each
   ID by its place in the body's own lists. The driver maps the lists alone
   (`hd_driver::tir::body`).
