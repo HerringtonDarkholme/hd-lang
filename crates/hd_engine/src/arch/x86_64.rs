@@ -152,13 +152,6 @@ pub unsafe extern "C" fn leave_trapped() {
 // ---------------------------------------------------------------------------
 
 #[cfg(target_os = "windows")]
-const WIN_SAVE_FP: usize = 224;
-#[cfg(target_os = "windows")]
-const WIN_SAVE_RET: usize = 232;
-#[cfg(target_os = "windows")]
-const WIN_SAVE_SIZE: usize = 240;
-
-#[cfg(target_os = "windows")]
 const _: () = {
     assert!(std::mem::offset_of!(Activation, host) == 0);
     assert!(std::mem::offset_of!(Activation, code) == 8);
@@ -353,7 +346,6 @@ pub unsafe extern "C" fn leave_trapped() {
 // Stack unwinding
 // ---------------------------------------------------------------------------
 
-#[cfg(target_os = "windows")]
 unsafe extern "C" {
     fn memmove(
         dst: *mut std::ffi::c_void,
@@ -369,52 +361,24 @@ unsafe extern "C" {
 
 /// Address of C's `memmove`, called by compiled code on its own stack.
 pub fn copy_fn() -> u64 {
-    #[cfg(target_os = "windows")]
-    {
-        memmove as *const () as u64
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        libc::memmove as *const () as u64
-    }
+    memmove as *const () as u64
 }
 
 /// Address of C's `memset`, called by compiled code on its own stack.
 pub fn fill_fn() -> u64 {
-    #[cfg(target_os = "windows")]
-    {
-        memset as *const () as u64
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        libc::memset as *const () as u64
-    }
+    memset as *const () as u64
 }
 
-/// Where `call_host` left its caller's return address: above the 6 pushed
-/// callee-saved registers (`r15..rbx, rbp`).
+/// Where `call_host` left its caller's `rbp` and return address, above the
+/// registers that it saved: 6 pushed ones on System V.
 #[cfg(not(target_os = "windows"))]
-pub fn trace_call_at(code: usize, stack: &Stack) -> Option<At> {
-    stack.read(code + 48).map(|pc| At {
-        pc: pc.wrapping_sub(1),
-        stack: code + 56,
-        fp: 0,
-        lr: 0,
-    })
-}
-
-/// Where `call_host` left its caller's `rbp` and return address above the
-/// Win64 save frame.
+const SAVED_FP: usize = 40;
 #[cfg(target_os = "windows")]
+const SAVED_FP: usize = 224;
+
 pub fn trace_call_at(code: usize, stack: &Stack) -> Option<At> {
-    let fp = stack.read(code + WIN_SAVE_FP)?;
-    let pc = stack.read(code + WIN_SAVE_RET)?;
-    Some(At {
-        pc: pc.wrapping_sub(1),
-        stack: code + WIN_SAVE_SIZE,
-        fp,
-        lr: 0,
-    })
+    let fp = stack.read(code + SAVED_FP)?;
+    returned(stack, code + SAVED_FP + 8, fp)
 }
 
 fn returned(stack: &Stack, place: usize, fp: usize) -> Option<At> {
@@ -426,77 +390,45 @@ fn returned(stack: &Stack, place: usize, fp: usize) -> Option<At> {
     })
 }
 
-/// The caller of a module's code.
-#[cfg(not(target_os = "windows"))]
+/// Bytes of `amd64_encprobe` in `vendor/qbe/amd64/enc.c`.
+const PROBE: usize = 31;
+
+/// The caller of a module's code. A function has its frame size, or keeps it
+/// in `rbp` (`u32::MAX`), or has not made its frame yet.
 pub fn caller(stack: &Stack, at: At, module: &Module) -> Option<At> {
     let mut code = match module.0.returns(at.pc)? {
-        Return::Framed(size) => return returned(stack, at.stack + size as usize, 0),
+        Return::Framed(u32::MAX) => return returned(stack, at.fp + 8, stack.read(at.fp)?),
+        Return::Framed(size) => return returned(stack, at.stack + size as usize, at.fp),
         Return::Unframed(code) => code,
     };
     // The stack may have ended while the function saved its registers: what
     // it has done of `push register` and `sub rsp, n` counts.
-    let mut size = 0;
+    let (mut size, mut rbp) = (0, None);
     loop {
         (code, size) = match *code {
-            [0x53 | 0x55, ref rest @ ..] => (rest, size + 8),
-            [0x41, 0x54..=0x57, ref rest @ ..] => (rest, size + 8),
-            [0x48, 0x83, 0xEC, n, ref rest @ ..] => (rest, size + usize::from(n)),
-            [0x48, 0x81, 0xEC, a, b, c, d, ref rest @ ..] => {
-                (rest, size + u32::from_le_bytes([a, b, c, d]) as usize)
-            }
-            _ => break,
-        };
-    }
-    returned(stack, at.stack + size, 0)
-}
-
-/// The caller of a module's code (Win64 ABI: `rbp`-framed non-leaf functions,
-/// `rsp`-relative leaf functions, and unframed prologues including the 31-byte
-/// inline Windows stack probe).
-#[cfg(target_os = "windows")]
-pub fn caller(stack: &Stack, at: At, module: &Module) -> Option<At> {
-    let mut code = match module.0.returns(at.pc)? {
-        Return::Framed(u32::MAX) => {
-            let caller_fp = stack.read(at.fp)?;
-            let pc = stack.read(at.fp + 8)?;
-            return Some(At {
-                pc: pc.wrapping_sub(1),
-                stack: at.fp + 16,
-                fp: caller_fp,
-                lr: 0,
-            });
-        }
-        Return::Framed(size) => return returned(stack, at.stack + size as usize, at.fp),
-        Return::Unframed(code) => code,
-    };
-    let mut size = 0;
-    let mut pushed_rbp = false;
-    loop {
-        (code, size) = match *code {
-            [0x55, ref rest @ ..] => {
-                pushed_rbp = true;
+            [push @ (0x53 | 0x55..=0x57), ref rest @ ..] => {
+                if push == 0x55 {
+                    rbp = Some(size + 8);
+                }
                 (rest, size + 8)
             }
-            [0x53 | 0x56 | 0x57, ref rest @ ..] => (rest, size + 8),
             [0x41, 0x54..=0x57, ref rest @ ..] => (rest, size + 8),
+            // mov rbp, rsp
             [0x48, 0x89, 0xE5, ref rest @ ..] => (rest, size),
             [0x48, 0x83, 0xEC, n, ref rest @ ..] => (rest, size + usize::from(n)),
             [0x48, 0x81, 0xEC, a, b, c, d, ref rest @ ..] => {
                 (rest, size + u32::from_le_bytes([a, b, c, d]) as usize)
             }
-            [0x4C, 0x8D, 0x94, 0x24, _, _, _, _, 0x49, 0x89, 0xE3, ..] if code.len() >= 31 => {
-                (&code[31..], size)
+            // Windows' probe of a big frame's pages (`amd64_encprobe`).
+            [0x4C, 0x8D, 0x94, 0x24, _, _, _, _, 0x49, 0x89, 0xE3, ..] if code.len() >= PROBE => {
+                (&code[PROBE..], size)
             }
             _ => break,
         };
     }
     let place = at.stack + size;
-    let fp = if pushed_rbp {
-        stack.read(place - 8).unwrap_or(at.fp)
-    } else {
-        at.fp
-    };
-    returned(stack, place, fp)
+    let fp = rbp.and_then(|below| stack.read(place - below));
+    returned(stack, place, fp.unwrap_or(at.fp))
 }
 
 /// The caller of a C builtin (which has no frame of ours): its return address

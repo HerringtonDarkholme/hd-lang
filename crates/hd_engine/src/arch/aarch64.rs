@@ -49,52 +49,12 @@ pub unsafe fn flush_icache(start: *const u8, len: usize) {
     }
     #[cfg(not(target_os = "macos"))]
     {
-        // Arm ARM DDI 0487 ("Concurrent modification and execution of
-        // instructions"), following compiler-rt and Wasmtime: read CTR_EL0 once,
-        // clean D-cache lines (`dc cvau`) unless IDC, `dsb ish`, invalidate
-        // I-cache lines (`ic ivau`) unless DIC, `dsb ish`, `isb`.
-        use std::arch::asm;
-        use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
-
-        static CTR_EL0: AtomicU64 = AtomicU64::new(0);
-        let mut ctr = CTR_EL0.load(Relaxed);
-        if ctr == 0 {
-            // SAFETY: CTR_EL0 is readable from EL0 on Linux (trapped &
-            // sanitized across heterogeneous cores by the kernel).
-            unsafe {
-                asm!("mrs {}, ctr_el0", out(reg) ctr, options(nomem, nostack, preserves_flags));
-            }
-            CTR_EL0.store(ctr, Relaxed);
+        unsafe extern "C" {
+            // Of the C compiler's runtime, which Rust links.
+            fn __clear_cache(start: *const std::ffi::c_void, end: *const std::ffi::c_void);
         }
-        let idc = ctr & (1 << 28) != 0;
-        let dic = ctr & (1 << 29) != 0;
-        let dmin_line = 4usize << ((ctr >> 16) & 15);
-        let imin_line = 4usize << (ctr & 15);
-        let begin = start as usize;
-        let end = begin.saturating_add(len);
-
-        if !idc {
-            let mut addr = begin & !(dmin_line - 1);
-            while addr < end {
-                // SAFETY: caller guarantees `[start, start + len)` is mapped.
-                unsafe { asm!("dc cvau, {}", in(reg) addr, options(nostack, preserves_flags)) };
-                addr = addr.wrapping_add(dmin_line);
-            }
-        }
-        // SAFETY: barrier ordering data cache clean before icache invalidation.
-        unsafe { asm!("dsb ish", options(nostack, preserves_flags)) };
-        if !dic {
-            let mut addr = begin & !(imin_line - 1);
-            while addr < end {
-                // SAFETY: caller guarantees `[start, start + len)` is mapped.
-                unsafe { asm!("ic ivau, {}", in(reg) addr, options(nostack, preserves_flags)) };
-                addr = addr.wrapping_add(imin_line);
-            }
-            // SAFETY: barrier ordering icache invalidation before `isb`.
-            unsafe { asm!("dsb ish", options(nostack, preserves_flags)) };
-        }
-        // SAFETY: synchronizes instruction stream on this core.
-        unsafe { asm!("isb", options(nostack, preserves_flags)) };
+        // SAFETY: caller guarantees the range is mapped.
+        unsafe { __clear_cache(start.cast(), start.add(len).cast()) };
     }
 }
 

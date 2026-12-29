@@ -43,9 +43,6 @@ MAKESURE(winabi_arrays_ok,
          sizeof amd64_winabi_rsave == (NGPS_WIN + NFPS + 1) * sizeof(int) &&
              sizeof amd64_winabi_rclob == (NCLR_WIN + 1) * sizeof(int));
 
-static const uchar retreg[] = {RAX, RDX, RCX, RSI, RDI, R8, R9, R10, R11};
-enum { NRetGpr = sizeof retreg };
-
 // layout of call's second argument (RCall)
 //
 // bit 0: rax returned
@@ -57,45 +54,6 @@ enum { NRetGpr = sizeof retreg };
 // bits 13..17: extra integer returns (Oresult / Oretval)
 // bits 18..22: extra float/vector returns (Oresult / Oretval)
 // bits 23..28: 0
-
-bits amd64_winabi_retregs(Ref r, int p[2]) {
-  assert(rtype(r) == RCall);
-
-  bits b = 0;
-  int ni = (r.val & 1) + ((r.val >> 13) & 31);
-  int nf = ((r.val >> 1) & 1) + ((r.val >> 18) & 31);
-  for (int n = 0; n < nf; n++) {
-    b |= BIT(XMM0 + n);
-  }
-  for (; ni > NRetGpr; ni--, nf++) {
-    b |= BIT(XMM0 + NFPR - (ni - NRetGpr));
-  }
-  for (int n = 0; n < ni; n++) {
-    b |= BIT(retreg[n]);
-  }
-  if (p) {
-    p[0] = ni;
-    p[1] = nf;
-  }
-  return b;
-}
-
-/* The register of one more result of class k, after those counted in
- * the RCall value ca; an integer past the general registers takes a
- * vector register, from the last one down. */
-static Ref moreret(int* ca, int k) {
-  *ca += KBASE(k) == 0 ? 1 << 13 : 1 << 18;
-  int ni = (*ca & 1) + ((*ca >> 13) & 31);
-  int nf = ((*ca >> 1) & 1) + ((*ca >> 18) & 31);
-  int over = ni - NRetGpr;
-  if (nf + (over > 0 ? over : 0) > NFPR) {
-    err("too many results");
-  }
-  if (KBASE(k) == 1) {
-    return TMP(XMM0 + nf - 1);
-  }
-  return TMP(over > 0 ? XMM0 + NFPR - over : retreg[ni - 1]);
-}
 
 static uint popcnt(bits b) {
   b = (b & 0x5555555555555555) + ((b >> 1) & 0x5555555555555555);
@@ -403,23 +361,7 @@ static Ins* lower_call(Fn* func,
 
   int ca = register_usage_to_call_arg_value(reg_usage);
   if (results_end) {
-    for (Ins* i = call_instr + 1; i < results_end; ++i) {
-      if (i->op == Oresult) {
-        i->arg[0] = moreret(&ca, i->cls);
-        if (KBASE(i->cls) == 0 && i->arg[0].val >= XMM0) {
-          int k = KWIDE(i->cls) ? Kd : Ks;
-          Ref r = newtmp("abi", k, func);
-          emit(Ocast, i->cls, i->to, r, R);
-          i->to = r;
-          i->cls = k;
-        }
-      }
-    }
-    for (Ins* i = call_instr + 1; i < results_end; ++i) {
-      if (i->op == Oresult) {
-        emit(Ocopy, i->cls, i->to, i->arg[0], R);
-      }
-    }
+    amd64_selresults(call_instr + 1, results_end, &ca, func);
   }
 
   // Emit the actual call instruction. There's no 'to' value by this point
@@ -583,30 +525,7 @@ static void lower_block_return(Fn* func, Blk* block) {
   }
 
   int ca = register_usage_to_call_arg_value(reg_usage);
-  for (uint n = 0; n < block->nins; ++n) {
-    Ins* i = &block->ins[n];
-    if (i->op == Oretval) {
-      int k = i->cls;
-      Ref r = moreret(&ca, k);
-      if (KBASE(k) == 0 && r.val >= XMM0) {
-        k = KWIDE(k) ? Kd : Ks;
-        i->to = newtmp("abi", k, func);
-        emit(Ocopy, k, r, i->to, R);
-      } else {
-        emit(Ocopy, k, r, i->arg[0], R);
-        i->op = Onop;
-      }
-    }
-  }
-  for (uint n = 0; n < block->nins; ++n) {
-    Ins* i = &block->ins[n];
-    if (i->op == Oretval) {
-      Ref r = newtmp("abi", i->cls, func);
-      emit(Ocast, KWIDE(i->cls) ? Kd : Ks, i->to, r, R);
-      emit(Ocopy, i->cls, r, i->arg[0], R);
-      *i = (Ins){.op = Onop};
-    }
-  }
+  amd64_selretvals(block, &ca, func);
 
   block->jmp.arg = CALL(ca);
 }

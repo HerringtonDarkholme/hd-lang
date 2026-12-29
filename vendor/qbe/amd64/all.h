@@ -190,17 +190,20 @@ struct Amd64Op {
 /* targ.c */
 extern Amd64Op amd64_op[];
 
+/* ret.c */
+bits amd64_retregs(Ref, int[2]);
+void amd64_selretvals(Blk *, int *, Fn *);
+void amd64_selresults(Ins *, Ins *, int *, Fn *);
+
 /* sysv.c (abi) */
 extern int amd64_sysv_rsave[];
 extern int amd64_sysv_rclob[];
-bits amd64_sysv_retregs(Ref, int[2]);
 bits amd64_sysv_argregs(Ref, int[2]);
 void amd64_sysv_abi(Fn *);
 
 /* winabi.c */
 extern int amd64_winabi_rsave[];
 extern int amd64_winabi_rclob[];
-bits amd64_winabi_retregs(Ref, int[2]);
 bits amd64_winabi_argregs(Ref, int[2]);
 void amd64_winabi_abi(Fn *);
 
