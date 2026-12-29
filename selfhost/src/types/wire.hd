@@ -175,6 +175,20 @@ impl Reader:
                 self.bad = true
                 ""
 
+    ## Whether the next length-prefixed string equals `expected`, without
+    ## allocating a string; moves past the string either way.
+    pub fn str_eq(&mut self, expected: &List[u8]) -> bool:
+        let (from, to) = self.text()
+        !self.bad && bytes_eq(&self.bytes, from, to, expected)
+
+    ## A copy of bytes `from..to` of the underlying buffer.
+    pub fn slice_of(&self, from: usize, to: usize) -> List[u8]:
+        byte_slice(&self.bytes, from, to)
+
+    ## Reads a little-endian `u32` at byte offset `at` without moving `pos`.
+    pub fn u32_at(&self, at: usize) -> u32:
+        u32_at(&self.bytes, at)
+
     # Where the bytes of a text lie that [`Reader.str`] would read, unchecked.
     fn text(&mut self) -> (usize, usize):
         n := usize(self.u32())
@@ -1308,11 +1322,11 @@ pub fn row_places(r: &mut Reader) -> (List[u32], List[u32], List[u32]):
 ## Cost: a row and each of its parts once, and two words a row of the blob for
 ## what is made of it.
 pub struct LazyTables:
-    pool: *mut Pool
-    paths: *mut Paths
+    # Byte offset in `r.bytes` where the item section begins (0 for standalone).
+    base: usize
     # What is made of each row, `NONE` for none yet.
     made: Tables
-    # Where the places of the rows start, a word each.
+    # Where the places of the rows start, a word each (absolute in `r.bytes`).
     path_at: usize
     sym_at: usize
     ty_at: usize
@@ -1324,17 +1338,11 @@ pub struct LazyTables:
     pub work: usize = 0
 
 ## The tables of `paths`, `syms` and `tys` rows whose places are the words from
-## byte `at` on.
-pub fn lazy_tables(
-    pool: *mut Pool,
-    paths: *mut Paths,
-    counts: (usize, usize, usize),
-    at: usize,
-) -> LazyTables:
+## byte `at` on, for a section starting at byte `base` of the reader's buffer.
+pub fn lazy_tables(counts: (usize, usize, usize), at: usize, base: usize = 0) -> LazyTables:
     let (n_paths, n_syms, n_tys) = counts
     LazyTables {
-        pool,
-        paths,
+        base,
         made: Tables {
             paths: List::filled(n_paths, NONE),
             syms: List::filled(n_syms, NONE),
@@ -1346,27 +1354,95 @@ pub fn lazy_tables(
         ty_at: at + 4 * (n_paths + n_syms),
     }
 
+# Whether `buf[from..to]` equals `expected`.
+fn bytes_eq(buf: &List[u8], from: usize, to: usize, expected: &List[u8]) -> bool:
+    if to - from != expected.len():
+        return false
+    for k in 0..expected.len():
+        if buf[from + k] != expected[k]:
+            return false
+    true
+
 # Moves `r` to row `row`, whose place is word `row` from `column` on.
-fn to_row(r: &mut Reader, column: usize, row: u32) -> void:
+fn to_row(r: &mut Reader, base: usize, column: usize, row: u32) -> void:
     r.pos = min(column + 4 * usize(row), r.bytes.len())
-    at := usize(r.u32())
+    at := base + usize(r.u32())
     r.pos = min(at, r.bytes.len())
 
 impl LazyTables:
-    pub fn path_hash(&self, def: u32) -> Hash128:
-        self.paths.hash(def)
+    ## Whether symbol row `row` has UTF-8 bytes equal to `expected`, without
+    ## interning the symbol or allocating a string. `r` stays where it is.
+    pub fn sym_eq(&self, r: &mut Reader, row: u32, expected: &List[u8]) -> bool:
+        if usize(row) >= self.made.syms.len():
+            return false
+        let (pos, bad) = (r.pos, r.bad)
+        r.bad = false
+        to_row(r, self.base, self.sym_at, row)
+        let (from, to) = r.text()
+        matched := !r.bad && bytes_eq(&r.bytes, from, to, expected)
+        r.pos = pos
+        r.bad = bad
+        matched
 
-    ## Has `record` write to the run's paths.
-    pub fn record[F < Fn(&mut Paths) -> void](&mut self, record: F) -> void:
-        let mut paths = self.paths
-        record(&mut *paths)
+    ## The UTF-8 text of symbol row `row`, without interning it into `Paths`.
+    ## `r` stays where it is.
+    pub fn sym_text(&self, r: &mut Reader, row: u32) -> string?:
+        if usize(row) >= self.made.syms.len():
+            return .None
+        let (pos, bad) = (r.pos, r.bad)
+        r.bad = false
+        to_row(r, self.base, self.sym_at, row)
+        text := r.str()
+        ok := !r.bad
+        r.pos = pos
+        r.bad = bad
+        if ok: .Some(text) else: .None
 
-    fn path(&mut self, r: &mut Reader, row: u32) -> u32?:
+    ## The definition of path row `row`, made in `paths` on demand. `r` stays
+    ## where it is.
+    pub fn def_in(&mut self, r: &mut Reader, paths: &mut Paths, row: u32) -> u32?:
+        known := self.made.paths.get(usize(row))?
+        if known != NONE:
+            return .Some(known)
+        let (pos, bad) = (r.pos, r.bad)
+        r.bad = false
+        made := self.path(r, paths, row)
+        r.pos = pos
+        r.bad = bad
+        made
+
+    ## The symbol of symbol row `row`, made in `paths` on demand. `r` stays
+    ## where it is.
+    pub fn sym_in(&mut self, r: &mut Reader, paths: &mut Paths, row: u32) -> u32?:
+        known := self.made.syms.get(usize(row))?
+        if known != NONE:
+            return .Some(known)
+        let (pos, bad) = (r.pos, r.bad)
+        r.bad = false
+        made := self.symbol(r, paths, row)
+        r.pos = pos
+        r.bad = bad
+        made
+
+    ## The type, list or row of type row `row`, made in `pool`/`paths` on
+    ## demand. `r` stays where it is.
+    pub fn ty_in(&mut self, r: &mut Reader, pool: &mut Pool, paths: &mut Paths, row: u32) -> u32?:
+        known := self.made.rows.get(usize(row))?
+        if known != NONE:
+            return .Some(known)
+        let (pos, bad) = (r.pos, r.bad)
+        r.bad = false
+        made := self.row(r, pool, paths, row)
+        r.pos = pos
+        r.bad = bad
+        made
+
+    fn path(&mut self, r: &mut Reader, paths: &mut Paths, row: u32) -> u32?:
         let mut unread: List[u32] = []
         let at = row
         while self.made.paths.get(usize(at))? == NONE:
             unread.push(at)
-            to_row(r, self.path_at, at)
+            to_row(r, self.base, self.path_at, at)
             above := r.u32()
             if above == NONE:
                 break
@@ -1374,11 +1450,10 @@ impl LazyTables:
             if above >= at:
                 return .None
             at = above
-        let mut paths = self.paths
         while true:
             let .Some(k) = unread.pop() else:
                 break
-            to_row(r, self.path_at, k)
+            to_row(r, self.base, self.path_at, k)
             above := r.u32()
             kind := r.u8()
             let (from, to) = r.text()
@@ -1390,15 +1465,14 @@ impl LazyTables:
             self.work += 1
         self.made.paths.get(usize(row))
 
-    fn symbol(&mut self, r: &mut Reader, row: u32) -> u32?:
+    fn symbol(&mut self, r: &mut Reader, paths: &mut Paths, row: u32) -> u32?:
         known := self.made.syms.get(usize(row))?
         if known != NONE:
             return .Some(known)
-        to_row(r, self.sym_at, row)
+        to_row(r, self.base, self.sym_at, row)
         let (from, to) = r.text()
         if r.bad:
             return .None
-        let mut paths = self.paths
         made := paths.symbols.intern_bytes(&r.bytes, from, to)?
         self.made.syms[usize(row)] = made
         self.work += 1
@@ -1406,7 +1480,7 @@ impl LazyTables:
 
     # A type's parts are made before it, from an explicit stack, so that its
     # depth takes no native one. Cost: the words of a row twice.
-    fn row(&mut self, r: &mut Reader, row: u32) -> u32?:
+    fn row(&mut self, r: &mut Reader, pool: &mut Pool, paths: &mut Paths, row: u32) -> u32?:
         known := self.made.rows.get(usize(row))?
         if known != NONE:
             return .Some(known)
@@ -1416,7 +1490,7 @@ impl LazyTables:
             if self.made.rows[usize(at)] != NONE:
                 _ := left.pop()
                 continue
-            to_row(r, self.ty_at, at)
+            to_row(r, self.base, self.ty_at, at)
             tag := r.u8()
             self.words.clear()
             for _ in 0..r.count():
@@ -1437,38 +1511,29 @@ impl LazyTables:
             if left.len() > waiting:
                 continue
             for k in 0..self.defs.len():
-                _ := self.path(r, self.defs[k])?
-            let mut pool = self.pool
-            made := read_row(&self.made, &mut *pool, tag, &self.words, &[], false)?
+                _ := self.path(r, paths, self.defs[k])?
+            made := read_row(&self.made, pool, tag, &self.words, &[], false)?
             self.made.rows[usize(at)] = made
             self.work += 1
+            _ := left.pop()
         self.made.rows.get(usize(row))
 
-    # What `make` makes, with `r` left where it is.
-    fn aside[F < Fn(&mut LazyTables, &mut Reader) -> u32?](
-        &mut self,
-        r: &mut Reader,
-        make: F,
-    ) -> u32?:
-        let (pos, bad) = (r.pos, r.bad)
-        r.bad = false
-        made := make(self, r)
-        r.pos = pos
-        r.bad = bad
-        made
+## A borrow of [`LazyTables`] paired with the run's `Pool` and `Paths`,
+## implementing [`RowNames`] for record decoding.
+pub struct LazyView['a]:
+    pub tables: &'a mut LazyTables
+    pub pool: &'a mut Pool
+    pub paths: &'a mut Paths
 
-impl RowNames for LazyTables:
+impl['a] RowNames for LazyView['a]:
     fn def_of(&mut self, r: &mut Reader, row: u32) -> u32?:
-        known := self.made.paths.get(usize(row))?
-        if known != NONE: .Some(known) else: self.aside(r, fn(t, r): t.path(r, row))
+        self.tables.def_in(r, self.paths, row)
 
     fn sym_of(&mut self, r: &mut Reader, row: u32) -> u32?:
-        known := self.made.syms.get(usize(row))?
-        if known != NONE: .Some(known) else: self.aside(r, fn(t, r): t.symbol(r, row))
+        self.tables.sym_in(r, self.paths, row)
 
     fn ty_of(&mut self, r: &mut Reader, row: u32) -> u32?:
-        known := self.made.rows.get(usize(row))?
-        if known != NONE: .Some(known) else: self.aside(r, fn(t, r): t.row(r, row))
+        self.tables.ty_in(r, self.pool, self.paths, row)
 
 # Adds the path rows that `words` of a type row with this tag name to `defs`,
 # and the type rows to `parts`, as [`read_row`] reads them. That one refuses
@@ -1687,12 +1752,12 @@ tests:
         let mut again = table_writer()
         assert_equal(again.ty(&pool, &paths, t), .Some(row))
         assert_equal(&bytes_of(&again, &paths), &bytes)
-        let (mut lazy, mut at) = lazily(bytes, box(pool), box(paths))
-        assert_equal(lazy.ty_of(&mut at, row), .Some(t))
+        let (mut lazy, mut at) = lazily(bytes)
+        assert_equal(lazy.ty_in(&mut at, &mut pool, &mut paths, row), .Some(t))
 
     # The tables `bytes`, and a reader of them, with the places of their rows
     # after them.
-    fn lazily(bytes: List[u8], pool: *mut Pool, paths: *mut Paths) -> (LazyTables, Reader):
+    fn lazily(bytes: List[u8]) -> (LazyTables, Reader):
         let mut r = reader(bytes)
         let (path_rows, sym_rows, ty_rows) = row_places(&mut r)
         let mut w = writer()
@@ -1701,21 +1766,21 @@ tests:
         for rows in [&path_rows, &sym_rows, &ty_rows]:
             w.words(rows)
         counts := (path_rows.len(), sym_rows.len(), ty_rows.len())
-        (lazy_tables(pool, paths, counts, at), reader(w.bytes))
+        (lazy_tables(counts, at), reader(w.bytes))
 
     it("makes the rows that a row names and no others, and each once"):
         let mut work: List[List[usize]] = []
         for others in [0, 200]:
-            let mut pool = box(new_pool())
-            let mut paths = box(Paths::new())
+            let mut pool = new_pool()
+            let mut paths = Paths::new()
             let mut tables = table_writer()
             for k in 0..others:
-                other := item(&mut *paths, "others", "T$k")
+                other := item(&mut paths, "others", "T$k")
                 one := pool.intern_ty(&.Adt(.Declared(other), EMPTY_LIST))
                 _ := tables.sym(paths.symbols.intern("s$k"))
                 by_ref := pool.reference(one, false, false)
-                _ := tables.ty(&*pool, &*paths, by_ref)
-            named := item(&mut *paths, "named", "Named")
+                _ := tables.ty(&pool, &paths, by_ref)
+            named := item(&mut paths, "named", "Named")
             member := paths.intern(named, MEMBER, "Member")
             symbol := paths.symbols.intern("last")
             unit := pool.intern_ty(&.Adt(.Product(false), EMPTY_LIST))
@@ -1746,20 +1811,23 @@ tests:
                 pool.intern_ty(&.Row(row)),
                 pool.intern_ty(&.Context(row)),
             ]
-            rows := [for t in &types => tables.ty(&*pool, &*paths, *t).unwrap()]
+            rows := [for t in &types => tables.ty(&pool, &paths, *t).unwrap()]
             last := tables.sym(symbol)
-            bytes := bytes_of(&tables, &*paths)
+            bytes := bytes_of(&tables, &paths)
             let mut counts: List[usize] = []
             for (t, at) in types.iter().zip(&rows):
-                let (mut lazy, mut r) = lazily(bytes.clone(), pool, paths)
+                let (mut lazy, mut r) = lazily(bytes.clone())
                 for _ in 0..2:
-                    assert_equal(lazy.ty_of(&mut r, *at), .Some(*t))
+                    assert_equal(lazy.ty_in(&mut r, &mut pool, &mut paths, *at), .Some(*t))
                     # The reader stays where it was.
                     assert_equal((r.pos, r.ok()), (0usize, true))
                     counts.push(lazy.work)
-                assert_equal(lazy.sym_of(&mut r, last), .Some(symbol))
+                assert_equal(lazy.sym_in(&mut r, &mut paths, last), .Some(symbol))
                 assert_equal(lazy.work, counts[counts.len() - 1] + 1)
-                assert_equal(lazy.ty_of(&mut r, u32(tables.ty_rows())), .None)
+                assert_equal(
+                    lazy.ty_in(&mut r, &mut pool, &mut paths, u32(tables.ty_rows())),
+                    .None,
+                )
             for k in 0..types.len():
                 assert_equal(counts[2 * k], counts[2 * k + 1])
             work.push(counts)
@@ -1895,8 +1963,8 @@ tests:
             (TAG_ADT, [0, 0, 0]),
             (TAG_ROW, [9]),
         ]:
-            let (mut lazy, mut at) = lazily(table(tag, words), box(new_pool()), box(Paths::new()))
-            assert_equal(lazy.ty_of(&mut at, 0), .None)
+            let (mut lazy, mut at) = lazily(table(tag, words))
+            assert_equal(lazy.ty_in(&mut at, &mut new_pool(), &mut Paths::new(), 0), .None)
         for end in 0..good.len():
             let mut cut = reader(good.slice(0, end))
             assert(read_tables(&mut cut, &mut pool, &mut paths, &[]).is_none())

@@ -1,5 +1,5 @@
 //! The compiler's stages (`hd_stages`) as machine code in this process, on
-//! Wasmtime ([`Stages`]): how `hd` runs them, and how the tests of
+//! Wasmtime or hd's own engine ([`host`], [`Stages`]): how `hd` runs them, and how the tests of
 //! `hd_driver` do with its `wasmtime` feature. A stage takes jobs
 //! ([`front`]) through the native provider of its package host trait,
 //! which is here.
@@ -30,12 +30,22 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 
 use hd_host_abi::c::{Num, Param};
 use hd_host_abi::schema::{Contract, Interface, Value};
-use hd_run_wasmtime::SendBindings;
-use hd_run_wasmtime::native::Dispatch;
+use host::SendBindings;
+use host::native::Dispatch;
 
 use front::{FrontStage, Running};
 use hd_stages::{Front, StageRunner};
 pub use hd_stages::{Program, StageDir};
+
+/// The engine that runs the stages and the program `hd`, and makes their
+/// images: hd's own where the build has it. Both are the same sources
+/// (`crates/hd_run_native`), so nothing else here differs.
+#[cfg(all(feature = "own-engine", target_arch = "x86_64", target_os = "linux"))]
+pub use hd_run_native as host;
+#[cfg(not(all(feature = "own-engine", target_arch = "x86_64", target_os = "linux")))]
+pub use hd_run_wasmtime as host;
+#[cfg(all(feature = "own-engine", target_arch = "x86_64", target_os = "linux"))]
+use hd_run_wasmtime as _;
 
 mod front;
 
@@ -180,7 +190,7 @@ pub fn write_images(
 ) -> Result<Vec<PathBuf>, String> {
     let failed = |e: std::io::Error| format!("{}: {e}", dir.display());
     std::fs::create_dir_all(dir).map_err(failed)?;
-    let engine = hd_run_wasmtime::stage_key(false)?;
+    let engine = host::stage_key(false)?;
     let mut files = Vec::new();
     for program in programs {
         let hash = stages.hash(program)?;
@@ -188,9 +198,8 @@ pub fn write_images(
         let path = dir.join(&file);
         if !hd_run::artifact::Native::open(&path).is_ok_and(|image| image.key == key) {
             let module = stages.read(program)?;
-            let native = hd_run_wasmtime::precompile_stage(&module, jobs, false)?;
-            let image =
-                hd_run::artifact::encode(native, &module, key, hd_run::artifact::Maker::Wasmtime)?;
+            let native = host::precompile_stage(&module, jobs, false)?;
+            let image = hd_run::artifact::encode(native, &module, key, host::MAKER)?;
             hd_stages::publish(&path, &image)?;
         }
         files.push(path);
@@ -239,7 +248,7 @@ impl Stages {
             let hash = stages.hash(program).unwrap_or_else(|why| panic!("{why}"));
             let file = move || {
                 let wasm = stages.read(program)?;
-                hd_run_wasmtime::kept_stage(dir, program.name(), &wasm)
+                host::kept_stage(dir, program.name(), &wasm)
             };
             (program, hash, Box::new(file) as File)
         });
@@ -253,7 +262,7 @@ impl Stages {
         &self,
         held: &'a OnceLock<T>,
         program: Program,
-        make: impl FnOnce(&'static str, hd_run_wasmtime::Stage) -> Result<T, String>,
+        make: impl FnOnce(&'static str, host::Stage) -> Result<T, String>,
     ) -> Result<&'a T, String> {
         if let Some(loaded) = held.get() {
             return Ok(loaded);
@@ -276,7 +285,7 @@ impl Stages {
 }
 
 #[allow(unsafe_code)]
-fn load(name: &str, path: &Path) -> Result<hd_run_wasmtime::Stage, String> {
+fn load(name: &str, path: &Path) -> Result<host::Stage, String> {
     let _span = hd_base::trace::span("phase", || format!("selfhost {name} load"));
     let native = hd_run::artifact::Native::open(path)?;
     // SAFETY: hd built this image into its own cache directory, or its release
@@ -284,7 +293,7 @@ fn load(name: &str, path: &Path) -> Result<hd_run_wasmtime::Stage, String> {
     // folder this process made that only its user can open, or a test into
     // its checkout's `target`. Each publishes a new file for every build and
     // never rewrites a mapped one.
-    unsafe { hd_run_wasmtime::Stage::load(name, &native) }
+    unsafe { host::Stage::load(name, &native) }
 }
 
 impl Stages {

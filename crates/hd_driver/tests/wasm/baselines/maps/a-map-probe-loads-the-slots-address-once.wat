@@ -163,8 +163,8 @@
             i32.wrap_i64
             i32.const 3
             i32.shr_u
-            i32.const 4
-            i32.mul
+            i32.const 2
+            i32.shl
             i32.add
             i32.load $heap
             i32.const 16
@@ -209,6 +209,12 @@
           end
         end
         local.get $t6
+        local.get $t6
+        i64.const 1
+        i64.shl
+        i64.const -1
+        i64.xor
+        i64.and
         i64.const -9187201950435737472
         i64.and
         i64.const 0

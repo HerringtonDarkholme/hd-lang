@@ -6,13 +6,16 @@
 ## `Names`' tables. A record names them by the rows of entry-local tables
 ## (`pkg.types.wire`), so its bytes depend on content alone, as
 ## rustc_metadata's do. Cost: writing or reading a record is linear in it.
+use std.collections.Set
 use std.mem.replace
 use pkg.resolve.names.Names
+use pkg.types.ids.Ids
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.Pool
 use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.types.wire.{
     LazyTables,
+    LazyView,
     Reader,
     RowNames,
     TableWriter,
@@ -707,6 +710,7 @@ pub fn encode_items(
     exports: &List[Export],
     module_marks: &List[ModuleMark],
     reaches_out: bool = false,
+    indexed: bool = true,
 ) -> List[u8]:
     let mut body = ItemWriter::new(names)
     let mut index = writer()
@@ -728,12 +732,15 @@ pub fn encode_items(
         body.item(*it)
     let mut tail = writer()
     tail.len(exports.len())
+    let mut export_ats: List[u32] = []
     for e in exports:
+        export_ats.push(u32(tail.bytes.len()))
         tail.str(e.module)
         name := names.sym(e.name)
         tail.u32(body.tables.sym(name))
         tail.u32(body.tables.def(&names.paths, e.def))
         tail.u8(e.kind)
+    marks_rel := tail.bytes.len()
     tail.len(module_marks.len())
     for m in module_marks:
         tail.u32(body.tables.def(&names.paths, m.module))
@@ -749,31 +756,50 @@ pub fn encode_items(
     out.append(index.bytes)
     base := out.bytes.len() + 4
     out.blob(&body.out.bytes)
+    tail_base := out.bytes.len()
     out.append(tail.bytes)
-    put_places(&names.paths, items, &ats, base, &mut out)
-    # Last, where the driver reads it without the rest (`impls_of`).
-    out.u8(bit(reaches_out, 0))
+    if indexed:
+        marks_at := tail_base + marks_rel
+        put_places(
+            &names.pool,
+            &names.paths,
+            items,
+            &ats,
+            base,
+            exports,
+            &export_ats,
+            tail_base,
+            marks_at,
+            &mut out,
+        )
+        # Last, where the driver reads it without the rest (`impls_of`).
+        out.u8(bit(reaches_out, 0))
     out.bytes
 
 # The last bytes of a section: where the places start, and a flag.
 let TAIL: usize = 5
 
-# Appends where the parts of the section `out` lie: how many rows its tables
-# have of symbols and types, whose paths the section starts with the number of,
-# and how many implementations of a trait there are; the place of each table row;
-# that of the record of each item, `ats` after `base`, after the hash of its path,
-# by hash; and of each implementation after the hash of its trait's path, by hash
-# and then in order. After them, where they start. Half a word of a hash is
-# enough, since a record says whose it is.
+# Appends where the parts of the section `out` lie: counts for symbols, types,
+# items, trait impls, inherent impls, derive templates, exports, and the byte
+# offset of module marks; the place of each table row; the sorted lookup tables
+# of items (by path hash), trait impls (by trait hash), inherent impls (by
+# target head hash), templates (by trait hash), and exports (by module hash and
+# name hash). After them, where this trailer starts. Half a word of a hash is
+# enough, since each record says whose it is.
 #
 # rustc finds a definition of a crate's metadata so, by the hash of its path
 # (`DefPathHashMap`), and the implementations of a trait by the trait
-# (`CrateRoot.impls`). Cost: a sort of the items, and a step for each row.
+# (`CrateRoot.impls`). Cost: sorting the items and exports, and one step per row.
 fn put_places(
+    pool: &Pool,
     paths: &Paths,
     items: &List[*Item],
     ats: &List[u32],
     base: usize,
+    exports: &List[Export],
+    export_ats: &List[u32],
+    tail_base: usize,
+    marks_at: usize,
     out: &mut Writer,
 ) -> void:
     let mut r = reader(replace(&mut out.bytes, []))
@@ -781,30 +807,75 @@ fn put_places(
     out.bytes = r.give()
     let mut by_path: List[(u32, u32)] = []
     let mut by_trait: List[(u32, u32)] = []
+    let mut by_inherent: List[(u32, u32)] = []
+    let mut by_template: List[(u32, u32)] = []
+    let mut seen = Ids::new()
     for (k, it) in items.iter().enumerate():
         at := u32(base) + ats[k]
         by_path.push((short(paths.hash(it.def)), at))
+        if seen.contains(it.def):
+            continue
+        seen.set(it.def, 1)
         match &it.data:
             .Impl(data) if it.of_trait() => by_trait.push((short(paths.hash(data.trait_def)), at))
+            .Impl(data) if it.trait_less() =>
+                by_inherent.push((inherent_head_hash(pool, paths, data.self_ty), at))
+            .Impl(data) if it.is_template() =>
+                by_template.push((short(paths.hash(data.trait_def)), at))
             _ => pass
-    # Both sorts are stable, so the first record of a repeated declaration stays
-    # the first.
+    let mut by_export: List[(u32, u32, u32)] = []
+    let mut last_mod = ""
+    let mut last_mod_hash: u32 = 0
+    for (k, e) in exports.iter().enumerate():
+        if k == 0 || e.module != last_mod:
+            last_mod = e.module
+            last_mod_hash = short_str(e.module)
+        by_export.push((last_mod_hash, short_str(e.name), u32(tail_base) + export_ats[k]))
+    # All sorts are stable, so declaration order is preserved within each bucket.
     by_path.sort_by_key(fn(e): e._0)
     by_trait.sort_by_key(fn(e): e._0)
+    by_inherent.sort_by_key(fn(e): e._0)
+    by_template.sort_by_key(fn(e): e._0)
+    by_export.sort_by_key(fn(e): (e._0, e._1))
     start := out.bytes.len()
-    for n in [sym_rows.len(), ty_rows.len(), by_trait.len()]:
+    for n in [
+        sym_rows.len(),
+        ty_rows.len(),
+        by_path.len(),
+        by_trait.len(),
+        by_inherent.len(),
+        by_template.len(),
+        by_export.len(),
+        marks_at,
+    ]:
         out.len(n)
     for rows in [&path_rows, &sym_rows, &ty_rows]:
         out.words(rows)
-    for entries in [&by_path, &by_trait]:
+    for entries in [&by_path, &by_trait, &by_inherent, &by_template]:
         for (hash, at) in entries:
             out.u32(hash)
             out.u32(at)
+    for (mh, nh, at) in &by_export:
+        out.u32(mh)
+        out.u32(nh)
+        out.u32(at)
     out.len(start)
 
 # What of a path's hash [`put_places`] writes.
-fn short(hash: Hash128) -> u32:
+pub fn short(hash: Hash128) -> u32:
     u32(hash.lo & 0xFFFF_FFFF)
+
+# What of a string's hash [`put_places`] writes for exports.
+fn short_str(text: string) -> u32:
+    short(xxh3_128(&text.to_utf8()))
+
+# Bucket hash for an inherent impl's target head: the nominal/trait def hash for
+# `.Ctor(def)`, and `0` for all other heads (primitives, params, tuples, etc.).
+fn inherent_head_hash(pool: &Pool, paths: &Paths, self_ty: u32) -> u32:
+    match pool.get(self_ty):
+        .Adt(.Declared(def), _) => short(paths.hash(def))
+        .TraitValue(def, _, _) => short(paths.hash(def))
+        _ => 0
 
 ## The documentation of an item: of itself and of its members, each text after
 ## its member's path.
@@ -899,10 +970,6 @@ impl Records:
         self.blob.seek(self.base + usize(at))
         get_item(&mut self.blob, &mut self.tables)
 
-    ## Whether the unit has a record of `def`.
-    pub fn has(&self, def: u32) -> bool:
-        self.offsets.contains_key(&def)
-
     ## The items the unit has records of.
     pub fn defs(&self) -> List[u32]:
         self.offsets.keys().copied().collect()
@@ -910,11 +977,6 @@ impl Records:
     ## The types that the records name, each after its parts.
     pub fn tys(&self) -> List[u32]:
         self.tables.made()
-
-    ## Whether a record names the item `other`. Cost: a scan of the table
-    ## of the paths the records use.
-    pub fn names(&self, other: u32) -> bool:
-        self.tables.paths.contains(&other)
 
 ## The items of a unit's blob, in the order that its other sections name them.
 pub fn item_order(names: *mut Names, bytes: List[u8]) -> List[u32]?:
@@ -991,57 +1053,93 @@ pub fn decode_into(pool: &mut Pool, paths: &mut Paths, bytes: List[u8]) -> Decod
     records := Records { blob: r, tables, base, offsets }
     .Some(Decoded { records, exports, of_traits, templates, without_trait, module_marks })
 
-## A unit's items, of which a reader takes few: it reads the record of each on
-## its own, and of the tables what that names, so what it costs grows with what
-## is asked for and not with the unit. [`Decoded`] is for a reader of the whole
-## index.
-pub struct Catalog:
+## Demand-driven reader over an encoded items section: decodes only the table
+## rows, exports, items, impls, templates, and module marks actually asked for,
+## so cost scales with what is queried rather than with the size of the unit.
+pub struct LazyItems:
     r: Reader
+    base: usize
     tables: LazyTables
-    # The entries of [`put_places`]: how many, and where the first is.
+    # Sorted lookup tables from [`put_places`]: (count, first_byte_absolute).
     items: (usize, usize)
     impls: (usize, usize)
+    inherent: (usize, usize)
+    templates: (usize, usize)
+    exports: (usize, usize)
+    # Module marks: (count, first_byte_after_count_absolute).
+    marks: (usize, usize)
 
-# The bytes of an entry: a hash, and the place of a record.
+# The bytes of a (hash, offset) entry, and of an export (mod_hash, name_hash, offset) entry.
 let ENTRY: usize = 8
+let EXPORT_ENTRY: usize = 12
 
-## The items of the section `bytes`; `.None` when it is malformed. Cost: two
-## words for each table row.
-pub fn catalog(pool: *mut Pool, paths: *mut Paths, bytes: List[u8]) -> Catalog?:
-    let mut r = reader(bytes)
-    if r.left() < TAIL + 4:
+## Opens an encoded items section for demand-driven decoding; `.None` when
+## malformed or truncated. Cost: O(1) header reads + O(table rows) zero-init.
+pub fn lazy_items(bytes: List[u8]) -> LazyItems?:
+    len := bytes.len()
+    lazy_items_in(bytes, 0, len)
+
+## Opens an encoded items section lying at `base..base + len` of `bytes`,
+## avoiding copying the section out of a larger buffer.
+pub fn lazy_items_in(bytes: List[u8], base: usize, len: usize) -> LazyItems?:
+    if len < TAIL + 4 || u64(base) + u64(len) > u64(bytes.len()):
         return .None
-    end := r.left() - TAIL
+    let mut r = reader(bytes)
+    end := base + len - TAIL
+    r.seek(base)
     paths_in := usize(r.u32())
     r.seek(end)
-    r.seek(usize(r.u32()))
+    places_rel := usize(r.u32())
+    if !r.ok() || places_rel > len - TAIL:
+        return .None
+    places := base + places_rel
+    r.seek(places)
     # Each count is as malformed as the bytes are, so they are added in 64 bits.
-    counts := [for _ in 0..3 => usize(r.u32())]
+    counts := [for _ in 0..8 => usize(r.u32())]
     at := r.pos()
     rows := u64(paths_in) + u64(counts[0]) + u64(counts[1])
-    taken := u64(at) + 4 * rows + u64(ENTRY) * u64(counts[2])
-    if !r.ok() || taken > u64(end) || (u64(end) - taken) % u64(ENTRY) != 0:
+    pairs := u64(counts[2]) + u64(counts[3]) + u64(counts[4]) + u64(counts[5])
+    taken := u64(at) + 4 * rows + u64(ENTRY) * pairs + u64(EXPORT_ENTRY) * u64(counts[6])
+    if !r.ok() || taken != u64(end) || u64(counts[7]) + 4 > u64(places_rel):
         return .None
-    items := usize((u64(end) - taken) / u64(ENTRY))
-    first := at + 4 * usize(rows)
+    r.seek(base + counts[7])
+    n_marks := usize(r.u32())
+    marks_first := r.pos()
+    if !r.ok() || u64(marks_first) + 9 * u64(n_marks) != u64(places):
+        return .None
+    p_items := at + 4 * usize(rows)
+    p_impls := p_items + ENTRY * counts[2]
+    p_inherent := p_impls + ENTRY * counts[3]
+    p_templates := p_inherent + ENTRY * counts[4]
+    p_exports := p_templates + ENTRY * counts[5]
     .Some(
-        Catalog {
+        LazyItems {
             r,
-            tables: lazy_tables(pool, paths, (paths_in, counts[0], counts[1]), at),
-            items: (items, first),
-            impls: (counts[2], first + ENTRY * items),
+            base,
+            tables: lazy_tables((paths_in, counts[0], counts[1]), at, base),
+            items: (counts[2], p_items),
+            impls: (counts[3], p_impls),
+            inherent: (counts[4], p_inherent),
+            templates: (counts[5], p_templates),
+            exports: (counts[6], p_exports),
+            marks: (n_marks, marks_first),
         },
     )
 
-impl Catalog:
-    # The hash of entry `k` of those from byte `first` on, and its record's place.
-    fn entry(&mut self, first: usize, k: usize) -> (u32, u32):
-        self.r.seek(first + ENTRY * k)
-        (self.r.u32(), self.r.u32())
+impl LazyItems:
+    # The hash and offset of entry `k` in an 8-byte-entry table at `first`.
+    fn entry(&self, first: usize, k: usize) -> (u32, u32):
+        at := first + ENTRY * k
+        (self.r.u32_at(at), self.r.u32_at(at + 4))
 
-    # The places of the records in `among` under `hash`, in order. Cost: a binary
-    # search, and one step for each.
-    fn under(&mut self, among: (usize, usize), hash: u32) -> List[u32]:
+    # The (mod_hash, name_hash, offset) of entry `k` in the export table.
+    fn export_entry(&self, k: usize) -> (u32, u32, u32):
+        at := self.exports._1 + EXPORT_ENTRY * k
+        (self.r.u32_at(at), self.r.u32_at(at + 4), self.r.u32_at(at + 8))
+
+    # The places of the records in `among` under `hash`, in declaration order.
+    # Cost: O(log N + collisions).
+    fn under(&self, among: (usize, usize), hash: u32) -> List[u32]:
         let (count, first) = among
         let (from, to) = (0usize, count)
         while from < to:
@@ -1059,47 +1157,266 @@ impl Catalog:
             from += 1
         out
 
-    ## The item `def`: `.None` inside when the unit has none, and `.None` when
-    ## its record is malformed. The names of its parameters are recorded, for
-    ## messages. Cost: a binary search, and the record's bytes.
-    pub fn item(&mut self, def: u32) -> ((*Item)?)?:
-        hash := self.tables.path_hash(def)
+    # All record offsets in `among`, sorted by byte offset (exact unit
+    # declaration order).
+    fn sorted_offsets(&self, among: (usize, usize)) -> List[u32]:
+        let (count, first) = among
+        let mut ats: List[u32] = [for k in 0..count => self.entry(first, k)._1]
+        ats.sort()
+        ats
+
+    fn record(&mut self, pool: &mut Pool, paths: &mut Paths, at: u32) -> (*Item)?:
+        self.r.seek(self.base + usize(at))
+        let mut view = LazyView { tables: &mut self.tables, pool, paths }
+        it := box(get_item(&mut self.r, &mut view)?)
+        if !self.r.ok():
+            return .None
+        record_params_in(paths, it)
+        .Some(it)
+
+    ## The item `def`: `.Some(.None)` when absent, `.None` when malformed.
+    ## Cost: O(log N + collisions) + record bytes.
+    pub fn item(&mut self, pool: &mut Pool, paths: &mut Paths, def: u32) -> ((*Item)?)?:
+        hash := paths.hash(def)
         let none: (*Item)? = .None
         for at in self.under(self.items, short(hash)):
-            self.r.seek(usize(at))
+            self.r.seek(self.base + usize(at))
             # A record starts with its item's path.
-            if next_def(&mut self.r, &mut self.tables)? == def:
-                return .Some(.Some(self.record(at)?))
+            row := self.r.u32()
+            if self.tables.def_in(&mut self.r, paths, row)? == def:
+                return .Some(.Some(self.record(pool, paths, at)?))
         .Some(none)
 
-    ## The implementations of `trait_`, in order; `.None` when one is malformed.
-    ## Cost: a binary search, and the bytes of their records.
-    pub fn of_trait(&mut self, trait_: u32) -> List[*Item]?:
-        hash := self.tables.path_hash(trait_)
+    ## Every item in declaration order (first record wins for duplicates).
+    pub fn all_items(&mut self, pool: &mut Pool, paths: &mut Paths) -> List[*Item]?:
+        let mut out: List[*Item] = []
+        let mut seen: Set[u32] = Set::new()
+        for at in self.sorted_offsets(self.items):
+            it := self.record(pool, paths, at)?
+            if seen.insert(it.def):
+                out.push(it)
+        .Some(out)
+
+    ## Whether the section has any item that is not a `.Binding(_)`.
+    pub fn has_non_binding(&mut self, pool: &mut Pool, paths: &mut Paths) -> bool?:
+        for at in self.sorted_offsets(self.items):
+            it := self.record(pool, paths, at)?
+            match &it.data:
+                .Binding(_) => pass
+                _ => return .Some(true)
+        .Some(false)
+
+    ## The implementations of `trait_`, in declaration order.
+    ## Cost: O(log I + k) + those records' bytes.
+    pub fn of_trait(&mut self, pool: &mut Pool, paths: &mut Paths, trait_: u32) -> List[*Item]?:
+        hash := paths.hash(trait_)
         let mut out: List[*Item] = []
         for at in self.under(self.impls, short(hash)):
-            it := self.record(at)?
+            it := self.record(pool, paths, at)?
             match &it.data:
                 .Impl(data) if data.trait_def == trait_ => out.push(it)
                 _ => pass
         .Some(out)
 
-    ## Every implementation, by the hash of its trait. Cost: their records' bytes.
-    pub fn implementations(&mut self) -> List[*Item]?:
-        let (count, first) = self.impls
-        .Some([for k in 0..count => self.record(self.entry(first, k)._1)?])
+    ## Every trait implementation, in declaration order.
+    pub fn implementations(&mut self, pool: &mut Pool, paths: &mut Paths) -> List[*Item]?:
+        let mut out: List[*Item] = []
+        for at in self.sorted_offsets(self.impls):
+            out.push(self.record(pool, paths, at)?)
+        .Some(out)
 
-    ## How many table rows it read, for the tests that count its work.
+    ## Inherent implementations whose target head bucket hashes to `head_hash`,
+    ## in declaration order. Cost: O(log H + k).
+    pub fn inherent_of(
+        &mut self,
+        pool: &mut Pool,
+        paths: &mut Paths,
+        head_hash: u32,
+    ) -> List[*Item]?:
+        let mut out: List[*Item] = []
+        for at in self.under(self.inherent, head_hash):
+            out.push(self.record(pool, paths, at)?)
+        .Some(out)
+
+    ## Every inherent implementation, in declaration order.
+    pub fn all_inherent(&mut self, pool: &mut Pool, paths: &mut Paths) -> List[*Item]?:
+        let mut out: List[*Item] = []
+        for at in self.sorted_offsets(self.inherent):
+            out.push(self.record(pool, paths, at)?)
+        .Some(out)
+
+    ## The first derive template for declared types of `trait_`.
+    ## Cost: O(log T + collisions).
+    pub fn template_of(&mut self, pool: &mut Pool, paths: &mut Paths, trait_: u32) -> (u32?)?:
+        hash := paths.hash(trait_)
+        for at in self.under(self.templates, short(hash)):
+            it := self.record(pool, paths, at)?
+            match &it.data:
+                .Impl(data) if data.trait_def == trait_ => return .Some(.Some(it.def))
+                _ => pass
+        let none: u32? = .None
+        .Some(none)
+
+    ## Looks up a single export `(module, name)` by binary search on the sorted
+    ## export index, interning only the matched `def` and zero non-matches.
+    ## Cost: O(log E + collisions).
+    pub fn export(&mut self, paths: &mut Paths, module: string, name: string) -> ((u32, u8)?)?:
+        mod_bytes := module.to_utf8()
+        name_bytes := name.to_utf8()
+        mh := short(xxh3_128(&mod_bytes))
+        nh := short(xxh3_128(&name_bytes))
+        count := self.exports._0
+        let (from, to) = (0usize, count)
+        while from < to:
+            mid := from + (to - from) / 2
+            let (em, en, _) = self.export_entry(mid)
+            if em < mh || (em == mh && en < nh):
+                from = mid + 1
+            else:
+                to = mid
+        let none: (u32, u8)? = .None
+        while from < count:
+            let (em, en, at) = self.export_entry(from)
+            if em != mh || en != nh:
+                break
+            from += 1
+            self.r.seek(self.base + usize(at))
+            if !self.r.str_eq(&mod_bytes):
+                continue
+            sym_row := self.r.u32()
+            if !self.tables.sym_eq(&mut self.r, sym_row, &name_bytes):
+                continue
+            def_row := self.r.u32()
+            kind := self.r.u8()
+            if !self.r.ok():
+                return .None
+            def := self.tables.def_in(&mut self.r, paths, def_row)?
+            return .Some(.Some((def, kind)))
+        .Some(none)
+
+    ## All exports of one `module`, decoded on demand.
+    ## Cost: O(log E + |module_exports|).
+    pub fn exports_of(&mut self, paths: &mut Paths, module: string) -> List[(string, u32, u8)]?:
+        mod_bytes := module.to_utf8()
+        mh := short(xxh3_128(&mod_bytes))
+        count := self.exports._0
+        let (from, to) = (0usize, count)
+        while from < to:
+            mid := from + (to - from) / 2
+            if self.export_entry(mid)._0 < mh:
+                from = mid + 1
+            else:
+                to = mid
+        let mut out: List[(string, u32, u8)] = []
+        while from < count:
+            let (em, _, at) = self.export_entry(from)
+            if em != mh:
+                break
+            from += 1
+            self.r.seek(self.base + usize(at))
+            if !self.r.str_eq(&mod_bytes):
+                continue
+            sym_row := self.r.u32()
+            def_row := self.r.u32()
+            kind := self.r.u8()
+            if !self.r.ok():
+                return .None
+            name := self.tables.sym_text(&mut self.r, sym_row)?
+            def := self.tables.def_in(&mut self.r, paths, def_row)?
+            out.push((name, def, kind))
+        .Some(out)
+
+    ## Every export in the section (for tests).
+    pub fn all_exports(&mut self, paths: &mut Paths) -> List[Export]?:
+        let mut out: List[Export] = []
+        for k in 0..self.exports._0:
+            at := self.export_entry(k)._2
+            self.r.seek(self.base + usize(at))
+            module := self.r.str()
+            sym_row := self.r.u32()
+            def_row := self.r.u32()
+            kind := self.r.u8()
+            if !self.r.ok():
+                return .None
+            name := self.tables.sym_text(&mut self.r, sym_row)?
+            def := self.tables.def_in(&mut self.r, paths, def_row)?
+            out.push(Export { module, name, def, kind })
+        .Some(out)
+
+    ## The unit's module lifecycle marks, decoded on demand.
+    pub fn module_marks(&mut self, paths: &mut Paths) -> List[ModuleMark]?:
+        let (count, first) = self.marks
+        if count == 0:
+            return .Some([])
+        self.r.seek(first)
+        let mut out: List[ModuleMark] = []
+        for _ in 0..count:
+            mod_row := self.r.u32()
+            module := self.tables.def_in(&mut self.r, paths, mod_row)?
+            experimental := self.r.u8() & 1 != 0
+            msg_row := self.r.u32()
+            let message: u32? = if msg_row == NONE:
+                .None
+            else:
+                .Some(self.tables.sym_in(&mut self.r, paths, msg_row)?)
+            out.push(ModuleMark { module, mark: Mark { experimental, message } })
+        if self.r.ok(): .Some(out) else: .None
+
+    ## Whether the section has any module lifecycle marks.
+    pub fn has_marks(&self) -> bool:
+        self.marks._0 > 0
+
+    ## Whether the section has any trait impl, inherent impl, or derive template.
+    pub fn has_impls(&self) -> bool:
+        self.impls._0 > 0 || self.inherent._0 > 0 || self.templates._0 > 0
+
+    ## How many table rows it made, for the tests that count its work.
     pub fn work(&self) -> usize:
         self.tables.work
 
-    fn record(&mut self, at: u32) -> (*Item)?:
-        self.r.seek(usize(at))
-        it := box(get_item(&mut self.r, &mut self.tables)?)
-        if !self.r.ok():
-            return .None
-        self.tables.record(fn(paths): record_params_in(paths, it))
-        .Some(it)
+    ## A copy of bytes `from..to` of the backing buffer (for cold sections).
+    pub fn slice(&self, from: usize, to: usize) -> List[u8]:
+        self.r.slice_of(from, to)
+
+## A unit's items, of which a reader takes few: it reads the record of each on
+## its own, and of the tables what that names, so what it costs grows with what
+## is asked for and not with the unit. [`Decoded`] is for a reader of the whole
+## index.
+pub struct Catalog:
+    pool: *mut Pool
+    paths: *mut Paths
+    inner: LazyItems
+
+## The items of the section `bytes`; `.None` when it is malformed. Cost: two
+## words for each table row.
+pub fn catalog(pool: *mut Pool, paths: *mut Paths, bytes: List[u8]) -> Catalog?:
+    .Some(Catalog { pool, paths, inner: lazy_items(bytes)? })
+
+impl Catalog:
+    ## The item `def`: `.None` inside when the unit has none, and `.None` when
+    ## its record is malformed. The names of its parameters are recorded, for
+    ## messages. Cost: a binary search, and the record's bytes.
+    pub fn item(&mut self, def: u32) -> ((*Item)?)?:
+        let mut pool = self.pool
+        let mut paths = self.paths
+        self.inner.item(&mut *pool, &mut *paths, def)
+
+    ## The implementations of `trait_`, in order; `.None` when one is malformed.
+    ## Cost: a binary search, and the bytes of their records.
+    pub fn of_trait(&mut self, trait_: u32) -> List[*Item]?:
+        let mut pool = self.pool
+        let mut paths = self.paths
+        self.inner.of_trait(&mut *pool, &mut *paths, trait_)
+
+    ## Every implementation, in declaration order. Cost: their records' bytes.
+    pub fn implementations(&mut self) -> List[*Item]?:
+        let mut pool = self.pool
+        let mut paths = self.paths
+        self.inner.implementations(&mut *pool, &mut *paths)
+
+    ## How many table rows it read, for the tests that count its work.
+    pub fn work(&self) -> usize:
+        self.inner.work()
 
 fn count_u16(r: &mut Reader) -> u16?:
     v := r.u32()

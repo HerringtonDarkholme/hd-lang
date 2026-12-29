@@ -719,7 +719,7 @@ pub fn configure[T, N < const usize, $ R](value: Buffer[T, N]) -> T $ R:
         # `N` in `Buffer[T, N]` is the function's own parameter.
         let (_, args) = names.pool.adt_parts(sig.params[0]._1)
         assert_equal(names.pool.get(names.pool.list_at(args, 1)), .Param(configure.def, 1))
-        assert_equal(read.implementers(names.item("app", "Mark"), &names.pool).len(), 1)
+        assert_equal(read.implementers(names.item("app", "Mark"), names).len(), 1)
 
     # An item's lifecycle marks, and those of its fields, variants and
     # payload fields. The module's own line marks no item.
@@ -763,8 +763,7 @@ pub fn main() -> void:
         names := new_store().names
         let mut read = decode_iface(names, interface_bytes(source)).unwrap()
         let mut marks: List[string] = []
-        for def in read.records.as_ref().expect("the records").defs():
-            item := read.item(def).expect("an item")
+        for item in read.all_items():
             for mark in &item.marks:
                 path := [names.text(item.name), [for m in &mark.member => names.text(*m)]...]
                 kind := if mark.experimental: "experimental" else: "deprecated"
@@ -812,8 +811,7 @@ pub fn main() -> void:
         names := new_store().names
         let mut read = decode_iface(names, interface_bytes(source)).unwrap()
         let mut got: List[(string, List[u16])] = []
-        for def in read.records.as_ref().expect("the records").defs():
-            item := read.item(def).expect("an item")
+        for item in read.all_items():
             match item.sig():
                 .Some(sig) => got.push((names.text(item.name), sig.lifetimes.clone()))
                 .None => pass
@@ -905,18 +903,22 @@ fn private() -> void: pass
         marks := fn(of: &List[ModuleMark]) -> List[string]:
             [for m in of => "${names.path(m.module)} ${names.text(m.mark.message.unwrap())}"]
         assert_equal(marks(&held.module_marks), ["std/meta.away gone"])
-        assert_equal(marks(&read.module_marks), marks(&held.module_marks))
+        assert_equal(marks(&read.get_module_marks()), marks(&held.module_marks))
         assert_equal(held.deep.hex(), read.deep.hex())
-        assert_equal(held.exports.len(), read.exports.len())
+        assert_equal(held.exports.len(), read.all_exports().len())
         for (key, found) in &held.exports:
-            assert_equal(read.exports.get(key).copied(), .Some(*found))
+            assert_equal(read.export(key._0, key._1), .Some(*found))
+        read.ensure_miss_names()
         assert_equal(keys(&held.private), keys(&read.private))
         assert_equal(keys(&held.loops), keys(&read.loops))
         assert_equal(keys(&held.broken), keys(&read.broken))
-        assert_equal([for d in &held.of_traits => path(d)], [for d in &read.of_traits => path(d)])
+        assert_equal(
+            [for d in &held.of_traits => path(d)],
+            [for x in read.trait_impls() => path(&x.def)],
+        )
         assert_equal(
             [for d in &held.without_trait => path(d)],
-            [for d in &read.without_trait => path(d)],
+            [for x in read.trait_less() => path(&x.def)],
         )
         defs := [for x in &out.items => x.def]
         for (def, _) in &held.items:
@@ -933,7 +935,7 @@ fn private() -> void: pass
         assert(held.items.contains_key(&names.item("std.meta", "Inner")))
         assert(!held.items.contains_key(&names.item("std.meta", "Unreached")))
         show := names.item("std.meta", "Show")
-        heads := held.implementers(show, &names.pool)
+        heads := held.implementers(show, names)
         assert_equal(heads.len(), 2)
         for d in &*heads:
-            assert(read.implementers(show, &names.pool).contains(d))
+            assert(read.implementers(show, names).contains(d))

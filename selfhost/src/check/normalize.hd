@@ -111,11 +111,10 @@ pub fn normal_with(
                     steps.push(.Enter(parts.out[k], depth))
             .Exit(t, depth, n) =>
                 items := done.split_off(done.len() - n)
-                pool := &mut b.u.names.pool
-                match pool.get(t):
+                match b.u.names.pool.get(t):
                     .Assoc(assoc, trait_def, _, _) =>
-                        args := pool.list(&items.slice(1, n))
-                        head := pool.intern_ty(&.Assoc(assoc, trait_def, items[0], args))
+                        args := b.u.names.pool.list(&items.slice(1, n))
+                        head := b.u.names.pool.intern_ty(&.Assoc(assoc, trait_def, items[0], args))
                         let (at, follow) = b.project(head, learned)
                         cycle := follow && active.contains(&head)
                         if follow && b.unsettled.is_none():
@@ -133,7 +132,7 @@ pub fn normal_with(
                             known[(t, depth)] = to
                             done.push(to)
                     _ =>
-                        r := pool.map_children(t, &mut Back { items, at: 0, rows: true })
+                        r := b.u.names.pool.map_children(t, &mut Back { items, at: 0, rows: true })
                         known[(t, depth)] = r
                         done.push(r)
                         if depth == 0 && b.unsettled.is_none():

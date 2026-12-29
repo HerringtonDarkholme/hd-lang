@@ -24,6 +24,19 @@ struct Frame:
     supers: List[u32]
     parents: List[u32]
 
+# The type that implements `trait_` in a table for `from`: a payload that is a
+# reference to `S` dispatches to `S`'s own implementation, except for a sealed
+# trait, which the compiler answers at the reference type itself.
+fn implementor(cx: &Cx, trait_: u32, from: u32) -> u32:
+    match cx.pool.get(from):
+        .Ref(to, _, _) =>
+            if cx.env.sealed().supplies(trait_): from else: to
+        _ => from
+
+# The supertraits of `trait_` at `args`, with their `Self` what implements it.
+fn supers_for(cx: &Cx, trait_: u32, args: u32, from: u32) -> List[u32]:
+    direct_supers(cx.pool, cx.env, trait_, args, implementor(cx, trait_, from))
+
 ## The table of `trait_` at `args` for the concrete type `from`, which a
 ## coercion of instance `parent` builds.
 pub fn vtable(cx: &mut Cx, trait_: u32, args: u32, from: u32, parent: u32) -> Outcome[u32]:
@@ -32,7 +45,7 @@ pub fn vtable(cx: &mut Cx, trait_: u32, args: u32, from: u32, parent: u32) -> Ou
         return .Ok(0)
     let mut stack: List[Frame] = []
     if !cx.tables.contains_key(&(from, trait_, args)):
-        supers := direct_supers(cx.pool, cx.env, trait_, args, from)
+        supers := supers_for(cx, trait_, args, from)
         stack.push(Frame { trait_, args, supers, parents: [] })
     while true:
         let .Some(top) = stack.pop() else:
@@ -48,7 +61,7 @@ pub fn vtable(cx: &mut Cx, trait_: u32, args: u32, from: u32, parent: u32) -> Ou
                         stack.push(top)
                     .None =>
                         # ruled out: a cycle, by `trait.super.acyclic`.
-                        supers := direct_supers(cx.pool, cx.env, def, targs, from)
+                        supers := supers_for(cx, def, targs, from)
                         stack.push(top)
                         stack.push(Frame { trait_: def, args: targs, supers, parents: [] })
                 continue
@@ -75,16 +88,9 @@ fn vtable_node(
     parents: List[u32],
 ) -> Outcome[(VTable, List[(u32, PendingSlot)])]:
     let mut reps = stable("dyn-vtable-node")
-    # A payload that is a reference to `S` dispatches to `S`'s own
-    # implementation, except for a sealed trait, which the compiler answers
-    # at the reference type itself.
-    let inner: u32? = .None
-    match cx.pool.get(from):
-        .Ref(to, _, _) =>
-            if !cx.env.sealed().supplies(trait_):
-                inner = .Some(to)
-        _ => pass
-    reps.u8(if inner.is_some(): 1 else: 0)
+    self_ty := implementor(cx, trait_, from)
+    by_reference := self_ty != from
+    reps.u8(if by_reference: 1 else: 0)
     let mut slots: List[CallTarget?] = []
     let mut recv: List[SlotRecv] = []
     let mut pending: List[(u32, PendingSlot)] = []
@@ -92,22 +98,18 @@ fn vtable_node(
     reps.u64(u64(methods.len()))
     for slot in 0..methods.len():
         m := methods[slot]
-        let self_ty = from
         let how: SlotRecv = .Payload
-        match inner:
-            .Some(to) =>
-                self_ty = to
-                # The slot ABI follows the trait declaration: an impl for a
-                # reference can lower a value receiver to that reference
-                # without making the slot a reference receiver.
-                takes := match cx.env.params(m).unwrap_or([]).get(0):
-                    .Some(p) => is_ref(cx.pool, p)
-                    .None => false
-                if !takes:
-                    how = .ReadThrough
-            # A slot whose body the compiler supplies reads no payload, so
-            # a reference receiver needs none.
-            .None => pass
+        # A slot whose body the compiler supplies reads no payload, so a
+        # reference receiver needs none.
+        if by_reference:
+            # The slot ABI follows the trait declaration: an impl for a
+            # reference can lower a value receiver to that reference
+            # without making the slot a reference receiver.
+            takes := match cx.env.params(m).unwrap_or([]).get(0):
+                .Some(p) => is_ref(cx.pool, p)
+                .None => false
+            if !takes:
+                how = .ReadThrough
         at := PendingSlot { table: id, slot, trait_, trait_args, self_ty, parent }
         reps.u8(if how == .Payload: 0 else: 1)
         recv.push(how)

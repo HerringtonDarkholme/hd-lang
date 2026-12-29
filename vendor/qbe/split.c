@@ -545,6 +545,10 @@ loopsplit(Fn *fn_)
 					v->r = newtmp("ph", v->cls, fn);
 					insert(&add, &nadd, b, k, address(
 						v->cls, v->r, TMP(v->p), v->c));
+					/* which may have moved fn->mem, where
+					 * rs points for an address */
+					if (k < (int)b->nins)
+						reads(&b->ins[k], rs);
 				}
 				*rs[j] = v->r;
 			}

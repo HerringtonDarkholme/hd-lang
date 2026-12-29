@@ -175,7 +175,9 @@ enum {
 	QBE_PHI,   /* result; the count, then for each: block, kind, operand */
 	QBE_CALL,  /* result, callee; the count, then for each argument:
 	            * class | kind<<4, operand.  Lane 1 says that a w result
-	            * comes with zeros in the upper half of its register. */
+	            * comes with zeros in the upper half of its register, and
+	            * lane 2 that the call may take the place of the function
+	            * in its caller's stack: its block returns its results. */
 	QBE_BLIT,  /* from, to; bytes */
 	QBE_LOC,   /* the number of a dbgloc */
 	QBE_JMP,   /* block */

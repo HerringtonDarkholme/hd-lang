@@ -1212,6 +1212,7 @@ seljmp(Blk *b, Fn *fn)
 
 	if (b->jmp.type == Jret0
 	|| b->jmp.type == Jjmp
+	|| b->jmp.type == Jtail
 	|| b->jmp.type == Jhlt)
 		return;
 	if (b->jmp.type == Jjtbl) {

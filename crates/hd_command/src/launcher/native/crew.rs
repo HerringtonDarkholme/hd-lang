@@ -8,8 +8,8 @@
 
 use std::sync::{Arc, mpsc};
 
-use hd_run_wasmtime::HostIo;
-use hd_run_wasmtime::native::{Completion, NativeCall, pending};
+use crate::engine::stages::host::HostIo;
+use crate::engine::stages::host::native::{Completion, NativeCall, pending};
 
 use super::super::setup;
 use super::{Program, run};

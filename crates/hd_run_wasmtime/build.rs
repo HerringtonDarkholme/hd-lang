@@ -10,11 +10,12 @@ fn main() {
         std::env::var("TARGET").expect("TARGET")
     );
     println!("cargo::rerun-if-env-changed=TARGET");
-    println!("cargo::rustc-check-cfg=cfg(no_engine)");
+    println!("cargo::rustc-check-cfg=cfg(no_engine, own_engine)");
     let var = |key: &str| std::env::var(key).unwrap_or_default();
     if var("CARGO_PKG_NAME") != "hd_run_native" {
         return;
     }
+    println!("cargo::rustc-cfg=own_engine");
     let targets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../hd_engine/targets");
     println!("cargo::rerun-if-changed={}", targets.display());
     let key = format!(

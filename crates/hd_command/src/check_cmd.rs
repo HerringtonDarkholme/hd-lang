@@ -1,20 +1,19 @@
-//! The checks that `hd check` and `hd lint` ask for: a scope of a package
-//! through checking and coherence, with no collection or emission. The program
-//! `hd` reads the command line, says what is checked, and makes and prints the
-//! report (`selfhost/src/command/check_plan.hd`); `check_jobs.hd` there has
-//! what each job holds.
+//! The checks that `hd check`, `hd lint`, and `hd doc --std` ask for: a scope
+//! of a package through checking and coherence, with no collection or emission.
+//! The program `hd` reads the command line, says what is checked, and makes and
+//! prints the report (`selfhost/src/command/check_plan.hd`); `check_jobs.hd`
+//! there has what each job holds.
 
-use std::sync::{Mutex, PoisonError};
-use std::time::Instant;
+use std::sync::Mutex;
 
 use hd_base::wire::{Reader, Writer};
 use hd_cache::CacheStore;
+use hd_driver::diagnostics::Diag;
 use hd_driver::sched::pool::{After, Jobs};
-use hd_driver::{Goal, Host, Output};
+use hd_driver::{Goal, Output, Packages};
 use hd_project::SourceSet as _;
 
-use crate::report::Diag;
-use crate::{Wall, asked, disk, doc_job, executor};
+use crate::{asked, disk, executor, with_host};
 
 /// A program to check.
 struct Target {
@@ -76,7 +75,7 @@ pub(crate) fn flags(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     out.u32(place(programs));
     for _ in 0..programs {
         let program = program(r, &written)?;
-        let sources = scope(&program, strings(r));
+        let sources = scope(&program, asked::strings(r));
         let flags = hd_driver::source_flags(&program.package, &sources, &store);
         out.len_of(&flags);
         for file in &flags {
@@ -93,12 +92,36 @@ pub(crate) fn flags(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     Ok(out.bytes)
 }
 
-fn strings(r: &mut Reader<'_>) -> Vec<String> {
-    (0..r.count()).map(|_| r.str().to_owned()).collect()
-}
-
 fn place(at: usize) -> u32 {
     u32::try_from(at).unwrap_or(u32::MAX)
+}
+
+/// Checks std as `hd check` does: its reports, and if none is an error what the
+/// doc pages need ([`exported`]). The scope of each module is what links
+/// resolve in.
+///
+/// cost: one check of std, and a copy of the units' interfaces.
+pub(crate) fn check_std() -> Result<Vec<u8>, String> {
+    let store = crate::last_store();
+    let std = crate::stdlib::library()?;
+    let packages = Packages {
+        doc_scopes: true,
+        ..Packages::default()
+    };
+    let output = with_host(std, std, &store, executor(), |host| {
+        hd_driver::build_packages(host, "std", &packages, &Goal::Analyze)
+    });
+    let mut out = Writer {
+        bytes: hd_driver::diagnostics::encode(&output.reports),
+    };
+    let shown = !output.reports.iter().any(Diag::is_error);
+    out.u8(u8::from(shown));
+    if shown {
+        exported(&output, &mut out);
+    }
+    // Print, then publish (`crates/hd_cache/DESIGN.md` §5.4).
+    crate::publish_last(store);
+    Ok(out.bytes)
 }
 
 /// The roles of one target, which run one after the other, and the earlier
@@ -116,7 +139,7 @@ pub(crate) fn check(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
     let targets = (0..r.count())
         .map(|_| {
             let program = program(&mut r, &written)?;
-            let scopes = (0..r.count()).map(|_| strings(&mut r)).collect();
+            let scopes = (0..r.count()).map(|_| asked::strings(&mut r)).collect();
             Ok(Target::new(program, scopes))
         })
         .collect::<Result<Vec<_>, String>>()?;
@@ -153,7 +176,7 @@ fn work(r: &mut Reader<'_>) -> Work {
     let after = (0..r.count()).map(|_| {
         // The first work has ended before any other starts.
         let at = (r.u32() as usize).saturating_sub(1);
-        if r.u8() == 1 {
+        if asked::flag(r) {
             After::Done(at)
         } else {
             After::Ready(at)
@@ -170,8 +193,8 @@ fn role(r: &mut Reader<'_>) -> Role {
     let scope = r.u32() as usize;
     let docs = (0..r.count()).map(|_| (r.str().to_owned(), r.str().to_owned()));
     let docs = docs.collect();
-    let roots = (r.u8() == 1).then(|| strings(r));
-    let mut flag = || r.u8() == 1;
+    let roots = asked::flag(r).then(|| asked::strings(r));
+    let mut flag = || asked::flag(r);
     Role {
         scope,
         docs,
@@ -186,21 +209,12 @@ fn role(r: &mut Reader<'_>) -> Role {
 
 /// Runs one role: what it found, as `Ran` of `check_jobs.hd` is read.
 fn run(target: &Target, role: &Role, store: &dyn CacheStore) -> Vec<u8> {
-    let clock = Wall(Instant::now());
     let mut sources = std::borrow::Cow::Borrowed(&target.scopes[role.scope]);
     for (path, text) in &role.docs {
         sources.to_mut().add_synthetic(path, text);
     }
     let sources: &disk::DiskSources = &sources;
     let program = &target.program;
-    let host = Host {
-        std: program.std,
-        render_tir: &[],
-        sources,
-        store,
-        clock: &clock,
-        executor: executor(),
-    };
     let mut packages = program.packages();
     packages.check_output = hd_driver::CheckOutput::Diagnostics;
     packages.doc_scopes = role.links;
@@ -211,24 +225,20 @@ fn run(target: &Target, role: &Role, store: &dyn CacheStore) -> Vec<u8> {
     } else {
         Goal::Analyze
     };
-    let out = hd_driver::build_packages(&host, &program.package, &packages, &goal);
+    let out = with_host(program.std, sources, store, executor(), |host| {
+        hd_driver::build_packages(host, &program.package, &packages, &goal)
+    });
     found(role, sources, out)
 }
 
 fn found(role: &Role, sources: &disk::DiskSources, mut out: Output) -> Vec<u8> {
     let mut w = Writer::default();
-    w.len_of(&out.counters.modules_checked);
-    for module in &out.counters.modules_checked {
-        w.str(module);
-    }
+    asked::put_texts(&mut w, &out.counters.modules_checked);
     let mut reports = out.reports.clone();
     reports.extend(out.ungranted.iter().cloned());
     let failed = reports.iter().any(Diag::is_error);
     w.bytes.extend(hd_driver::diagnostics::encode(&reports));
-    w.len_of(&out.files);
-    for file in &out.files {
-        w.str(file);
-    }
+    asked::put_texts(&mut w, &out.files);
     let uses = role.roots.as_ref().map_or(&[][..], |_| &out.uses);
     w.len_of(uses);
     for used in uses {
@@ -266,15 +276,30 @@ fn found(role: &Role, sources: &disk::DiskSources, mut out: Output) -> Vec<u8> {
     let links = role.links && !failed;
     w.u8(u8::from(links));
     if links {
-        doc_job::exported(&out, &mut w);
+        exported(&out, &mut w);
     }
     w.bytes
 }
 
+/// What a check says of the modules, for their doc pages: those that other
+/// packages see, the scopes and the units' interfaces.
+fn exported(output: &Output, out: &mut Writer) {
+    asked::put_texts(out, &output.doc_pages);
+    out.len_of(&output.scopes);
+    for (module, names) in &output.scopes {
+        out.str(module);
+        out.bytes.extend_from_slice(names);
+    }
+    out.len_of(&output.ifaces);
+    for (unit, blob) in &output.ifaces {
+        out.str(unit);
+        out.blob(blob.as_ref());
+    }
+}
+
 /// What each role of `works` found, in their order. The first work runs alone,
 /// on the whole job budget, and stores what the later ones share, such as a
-/// cold standard library. The others then run on
-/// `threads`.
+/// cold standard library. The others then run on `threads`.
 fn ran(targets: &[Target], works: &[Work], threads: usize, store: &dyn CacheStore) -> Vec<Vec<u8>> {
     if works.is_empty() {
         return Vec::new();
@@ -291,7 +316,7 @@ fn ran(targets: &[Target], works: &[Work], threads: usize, store: &dyn CacheStor
             run(target, role, store)
         });
         let found = found.collect();
-        *results[at].lock().unwrap_or_else(PoisonError::into_inner) = found;
+        *crate::lock(&results[at]) = found;
     };
     if threads <= 1 {
         (0..works.len()).for_each(|at| run(at, &|| {}));
@@ -304,7 +329,11 @@ fn ran(targets: &[Target], works: &[Work], threads: usize, store: &dyn CacheStor
         hd_driver::sched::pool::run_pool(graph, threads, &|at, ready| run(at + 1, ready));
     }
     (results.into_iter())
-        .flat_map(|found| found.into_inner().unwrap_or_else(PoisonError::into_inner))
+        .flat_map(|found| {
+            found
+                .into_inner()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+        })
         .collect()
 }
 
@@ -354,25 +383,34 @@ mod tests {
     fn workspace_checks_give_the_same_results_and_cache_bytes() {
         let dir = scratch("check-workspace-order");
         let members = ["seed", "zebra", "apple", "middle", "last"];
+        let files = ["src/f0/mod.hd".to_owned(), "src/lib.hd".to_owned()];
         for name in members {
             let root = dir.join(name);
-            let dep = if name == "last" {
-                "\n[dependencies]\napple = { path = \"../apple\" }\n"
-            } else {
-                ""
-            };
-            write(
-                &root,
-                "hd.toml",
-                &format!("[package]\nname = \"{name}\"\n{dep}"),
-            );
             write(&root, "src/lib.hd", "pub fn answer() -> i32: +42\n");
             write(&root, "src/f0/mod.hd", "pub fn zero() -> i32: 0\n");
         }
+        let load = |name: &str| {
+            let mut program = disk::test_package(&dir.join(name), name, &files).expect("package");
+            if name == "last" {
+                program.requires.push(("apple".to_owned(), 1));
+                program.deps.push(disk::test_dep(
+                    &dir.join("apple"),
+                    "apple",
+                    "../apple",
+                    &files,
+                ));
+                program.host_packages.push(hd_driver::HostPackage {
+                    package: 1,
+                    identity: "../apple".to_owned(),
+                    versioned_source: None,
+                    declarations: None,
+                    manifest: "../apple/hd.toml".to_owned(),
+                });
+            }
+            program
+        };
         let check = |names: &[&str], store: &hd_cache::MemoryStore, threads| {
-            let targets: Vec<Target> = (names.iter())
-                .map(|name| target(disk::load_package(&dir.join(name)).expect("package")))
-                .collect();
+            let targets: Vec<Target> = (names.iter()).map(|name| target(load(name))).collect();
             let works = |lints| {
                 let work = |target| {
                     let mut tests = role(1, lints);

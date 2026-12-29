@@ -5,9 +5,9 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, usize]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, usize]" (param i32 i64) (result i32 i32 i32 i32 i32 i64)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
+  (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "impl[T] Buffer[T].at[std.collections.map.MapSlot[string, usize]]" (func $"impl[T] Buffer[T].at[std.collections.map.MapSlot[string, usize]]" (param i32 i32) (result i32)))
   (import "fixture" "copy_bytes" (func $copy_bytes (param i32 i32 i32)))
-  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.index_entry[string, usize]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.index_entry[string, usize]" (param i32 i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32 i32 i64)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -150,169 +150,367 @@
       local.get $t1
       local.get $t7
       i64.store $heap offset=8
+      local.get $t13
+      i32.load $heap offset=20
       i32.const 0
-      local.set $t2
-      block
-        loop
-          local.get $t2
-          local.get $t13
-          i32.load $heap offset=24
-          i32.lt_u
-          if
-            local.get $t13
-            local.get $t2
-            call $"impl[T] Buffer[T].at[std.collections.map.MapSlot[string, usize]]"
-            i32.const 0
-            local.set $t3
-            local.set $t3
-            block
-              block
-                block
-                  local.get $t3
-                  i32.load $heap
-                  if
-                    local.get $t3
-                    i32.load $heap offset=8
-                    local.set $t4
-                    br 1
-                  else
-                    br 2
-                  end
-                  unreachable
-                end
-                i32.const 1
-                local.set $t5
-                br 1
-              end
-              i32.const 0
-              i32.const 0
-              local.set $t4
-              local.set $t5
-              br 0
+      i32.gt_u
+      if
+        i32.const 16
+        local.set $t2
+        local.get $t1
+        local.set $t3
+        block
+          block
+            local.get $t3
+            i32.load $heap offset=16
+            i32.const 2
+            local.tee $t3
+            i32.const 32
+            i32.ge_u
+            if
+              call $rt:panic'3
+              unreachable
             end
-            i32.const 0
-            local.set $t3
-            block
-              block
-                block
-                  local.get $t5
-                  if
-                    br 1
-                  else
-                    br 2
-                  end
-                  unreachable
-                end
-                local.get $t1
-                i32.load $heap
-                local.set $t3
-                local.get $t1
-                i32.load $heap offset=4
-                local.set $t3
-                local.get $t1
-                i32.load $heap offset=16
-                local.set $t3
-                local.get $t1
-                i32.load $heap offset=20
-                local.set $t3
-                local.get $t1
-                i32.load $heap offset=24
-                local.get $t1
-                i64.load $heap offset=8
-                local.set $t6
-                local.tee $t3
-                local.get $t1
-                local.set $t5
-                local.set $t8
-                local.get $t5
-                local.get $t8
-                call $"impl[T] Buffer[T].at[std.collections.map.MapSlot[string, usize]]"
-                local.set $t8
-                i32.const 0
-                local.set $t5
-                local.get $t13
-                local.get $t2
-                call $"impl[T] Buffer[T].at[std.collections.map.MapSlot[string, usize]]"
-                local.set $t5
-                i32.const 0
-                local.set $t9
-                i32.const 16
-                local.set $t9
-                local.get $t8
-                local.get $t5
-                local.get $t9
-                call $copy_bytes
-                local.get $t3
-                i32.const -2
-                i32.gt_u
-                if
-                  call $rt:panic'1
-                  unreachable
-                end
-                local.get $t3
-                i32.const 1
-                i32.add
-                local.set $t5
-                local.get $t1
-                local.get $t5
-                i32.store $heap offset=24
-                local.get $t1
-                local.get $t4
-                local.get $t3
-                call $"impl[K < Eq & Hash, V] Map[K, V] #2.index_entry[string, usize]"
-                i32.const 0
-                local.set $t3
-                local.get $t1
-                i32.load $heap
-                local.set $t3
-                local.get $t1
-                i32.load $heap offset=4
-                local.set $t3
-                local.get $t1
-                i32.load $heap offset=16
-                local.set $t3
-                local.get $t1
-                i32.load $heap offset=20
-                local.get $t1
-                i32.load $heap offset=24
-                local.set $t3
-                local.get $t1
-                i64.load $heap offset=8
-                local.set $t6
-                local.tee $t3
-                i32.const -2
-                i32.gt_u
-                if
-                  call $rt:panic'1
-                  unreachable
-                end
-                local.get $t3
-                i32.const 1
-                i32.add
-                local.set $t3
-                local.get $t1
-                local.get $t3
-                i32.store $heap offset=20
-                br 1
-              end
-              br 0
-            end
-            local.get $t2
-            i32.const -2
-            i32.gt_u
+            local.get $t3
+            i32.shr_u
+            local.tee $t3
+            i32.const 1
+            i32.lt_u
             if
               call $rt:panic'1
               unreachable
             end
-            local.get $t2
+            local.get $t3
             i32.const 1
-            i32.add
-            local.set $t2
-          else
-            br 2
+            i32.sub
+            local.set $t3
+            br 0
           end
-          br 0
         end
+        local.get $t1
+        local.set $t4
+        block
+          block
+            local.get $t4
+            local.get $t4
+            i32.load $heap offset=16
+            call $"impl[T] Buffer[T].at[std.collections.map.MapSlot[string, usize]]"
+            i32.const 0
+            local.set $t4
+            local.set $t4
+            br 0
+          end
+        end
+        i32.const 0
+        local.set $t5
+        block
+          loop
+            local.get $t5
+            local.get $t13
+            i32.load $heap offset=24
+            i32.lt_u
+            if
+              local.get $t13
+              local.get $t5
+              call $"impl[T] Buffer[T].at[std.collections.map.MapSlot[string, usize]]"
+              i32.const 0
+              local.set $t8
+              local.set $t8
+              block
+                block
+                  block
+                    local.get $t8
+                    i32.load $heap
+                    if
+                      local.get $t8
+                      i32.load $heap offset=8
+                      local.set $t9
+                      br 1
+                    else
+                      br 2
+                    end
+                    unreachable
+                  end
+                  i32.const 1
+                  local.set $t10
+                  br 1
+                end
+                i32.const 0
+                i32.const 0
+                local.set $t9
+                local.set $t10
+                br 0
+              end
+              i32.const 0
+              local.set $t8
+              block
+                block
+                  block
+                    local.get $t10
+                    if
+                      br 1
+                    else
+                      br 2
+                    end
+                    unreachable
+                  end
+                  local.get $t1
+                  i32.load $heap
+                  local.set $t8
+                  local.get $t1
+                  i32.load $heap offset=4
+                  local.set $t8
+                  local.get $t1
+                  i32.load $heap offset=16
+                  local.set $t8
+                  local.get $t1
+                  i32.load $heap offset=20
+                  local.set $t8
+                  local.get $t1
+                  i32.load $heap offset=24
+                  local.get $t1
+                  i64.load $heap offset=8
+                  local.set $t6
+                  local.tee $t8
+                  local.get $t1
+                  local.set $t10
+                  local.set $t11
+                  local.get $t10
+                  local.get $t11
+                  call $"impl[T] Buffer[T].at[std.collections.map.MapSlot[string, usize]]"
+                  local.set $t11
+                  i32.const 0
+                  local.set $t10
+                  local.get $t13
+                  local.get $t5
+                  call $"impl[T] Buffer[T].at[std.collections.map.MapSlot[string, usize]]"
+                  local.set $t10
+                  i32.const 0
+                  local.set $t12
+                  local.get $t11
+                  local.get $t10
+                  local.get $t2
+                  call $copy_bytes
+                  local.get $t8
+                  i32.const -2
+                  i32.gt_u
+                  if
+                    call $rt:panic'1
+                    unreachable
+                  end
+                  local.get $t8
+                  i32.const 1
+                  i32.add
+                  local.set $t10
+                  local.get $t1
+                  local.get $t10
+                  i32.store $heap offset=24
+                  block
+                    block
+                      local.get $t9
+                      i32.const 7
+                      local.tee $t10
+                      i32.const 32
+                      i32.ge_u
+                      if
+                        call $rt:panic'3
+                        unreachable
+                      end
+                      local.get $t10
+                      i32.shr_u
+                      local.get $t3
+                      i32.and
+                      local.set $t10
+                      block
+                        loop
+                          i32.const 1
+                          if
+                            local.get $t4
+                            local.get $t10
+                            i32.const 107374182
+                            i32.gt_u
+                            if
+                              call $rt:panic'1
+                              unreachable
+                            end
+                            local.get $t10
+                            i32.const 40
+                            i32.mul
+                            local.set $t11
+                            i64.extend_i32_u
+                            local.get $t11
+                            i64.extend_i32_u
+                            i64.add
+                            local.tee $t6
+                            i64.const 4294967295
+                            i64.gt_u
+                            if
+                              call $rt:panic'1
+                              unreachable
+                            end
+                            local.get $t6
+                            i32.wrap_i64
+                            local.tee $t11
+                            i64.load $heap
+                            i64.const -9187201950435737472
+                            i64.and
+                            local.tee $t6
+                            i64.const 0
+                            i64.ne
+                            if
+                              local.get $t6
+                              i64.ctz
+                              i32.wrap_i64
+                              i32.const 3
+                              local.tee $t10
+                              i32.const 32
+                              i32.ge_u
+                              if
+                                call $rt:panic'3
+                                unreachable
+                              end
+                              local.get $t10
+                              i32.shr_u
+                              local.tee $t10
+                              local.get $t11
+                              i64.extend_i32_u
+                              local.set $t6
+                              i64.extend_i32_u
+                              local.set $t7
+                              local.get $t6
+                              local.get $t7
+                              i64.add
+                              local.tee $t6
+                              i64.const 4294967295
+                              i64.gt_u
+                              if
+                                call $rt:panic'1
+                                unreachable
+                              end
+                              local.get $t6
+                              i32.wrap_i64
+                              local.get $t9
+                              i32.const 127
+                              i32.and
+                              i32.const 255
+                              i32.and
+                              i32.store8 $heap
+                              local.get $t11
+                              i32.const -9
+                              i32.gt_u
+                              if
+                                call $rt:panic'1
+                                unreachable
+                              end
+                              local.get $t11
+                              i32.const 8
+                              i32.add
+                              local.get $t10
+                              i32.const 2
+                              local.tee $t9
+                              i32.const 32
+                              i32.ge_u
+                              if
+                                call $rt:panic'3
+                                unreachable
+                              end
+                              local.get $t9
+                              i32.shl
+                              local.set $t9
+                              i64.extend_i32_u
+                              local.get $t9
+                              i64.extend_i32_u
+                              i64.add
+                              local.tee $t6
+                              i64.const 4294967295
+                              i64.gt_u
+                              if
+                                call $rt:panic'1
+                                unreachable
+                              end
+                              local.get $t6
+                              i32.wrap_i64
+                              local.get $t8
+                              i32.store $heap
+                              br 4
+                            end
+                            local.get $t10
+                            i32.const -2
+                            i32.gt_u
+                            if
+                              call $rt:panic'1
+                              unreachable
+                            end
+                            local.get $t10
+                            i32.const 1
+                            i32.add
+                            local.get $t3
+                            i32.and
+                            local.set $t10
+                          else
+                            br 2
+                          end
+                          br 0
+                        end
+                      end
+                    end
+                  end
+                  local.get $t1
+                  i32.load $heap
+                  local.set $t8
+                  local.get $t1
+                  i32.load $heap offset=4
+                  local.set $t8
+                  local.get $t1
+                  i32.load $heap offset=16
+                  local.set $t8
+                  local.get $t1
+                  i32.load $heap offset=20
+                  local.get $t1
+                  i32.load $heap offset=24
+                  local.set $t8
+                  local.get $t1
+                  i64.load $heap offset=8
+                  local.set $t6
+                  local.tee $t8
+                  i32.const -2
+                  i32.gt_u
+                  if
+                    call $rt:panic'1
+                    unreachable
+                  end
+                  local.get $t8
+                  i32.const 1
+                  i32.add
+                  local.set $t8
+                  local.get $t1
+                  local.get $t8
+                  i32.store $heap offset=20
+                  br 1
+                end
+                br 0
+              end
+              local.get $t5
+              i32.const -2
+              i32.gt_u
+              if
+                call $rt:panic'1
+                unreachable
+              end
+              local.get $t5
+              i32.const 1
+              i32.add
+              local.set $t5
+            else
+              br 2
+            end
+            br 0
+          end
+        end
+        i32.const 0
+        local.set $t4
+        i32.const 0
+        local.set $t3
       end
       i32.const 0
       local.set $t2

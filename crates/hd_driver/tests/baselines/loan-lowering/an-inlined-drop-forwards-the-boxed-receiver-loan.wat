@@ -14,12 +14,10 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].len[string, i64]" (func $"impl[K < Eq & Hash, V] Map[K, V].len[string, i64]" (param i32) (result i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.grow[string, i64]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.grow[string, i64]" (param i32)))
-  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].group_mask[string, i64]" (func $"impl[K < Eq & Hash, V] Map[K, V].group_mask[string, i64]" (param i32) (result i32)))
-  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].index_base[string, i64]" (func $"impl[K < Eq & Hash, V] Map[K, V].index_base[string, i64]" (param i32) (result i32)))
-  (import "fixture" "impl[T < Hash] Hash for &T.hash[string, std.rt.hash.FoldHasher]" (func $"impl[T < Hash] Hash for &T.hash[string, std.rt.hash.FoldHasher]" (param i32 i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "impl[T] Buffer[T].at[std.collections.map.MapSlot[string, i64]]" (func $"impl[T] Buffer[T].at[std.collections.map.MapSlot[string, i64]]" (param i32 i32) (result i32)))
+  (import "fixture" "impl[T < Hash] Hash for &T.hash[string, std.rt.hash.FoldHasher]" (func $"impl[T < Hash] Hash for &T.hash[string, std.rt.hash.FoldHasher]" (param i32 i32)))
   (import "fixture" "impl Eq for string.eq" (func $"impl Eq for string.eq" (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
@@ -450,12 +448,46 @@
                       local.get $self
                       call $"impl[K < Eq & Hash, V] Map[K, V] #2.grow[string, i64]"
                     end
-                    local.get $self
-                    call $"impl[K < Eq & Hash, V] Map[K, V].group_mask[string, i64]"
-                    local.set $gmask
-                    local.get $self
-                    call $"impl[K < Eq & Hash, V] Map[K, V].index_base[string, i64]"
-                    local.set $base
+                    block
+                      block
+                        local.get $self
+                        i32.load $heap offset=16
+                        i32.const 2
+                        local.tee $gmask
+                        i32.const 32
+                        i32.ge_u
+                        if
+                          call $rt:panic'3
+                          unreachable
+                        end
+                        local.get $gmask
+                        i32.shr_u
+                        local.tee $gmask
+                        i32.const 1
+                        i32.lt_u
+                        if
+                          call $rt:panic'4
+                          unreachable
+                        end
+                        local.get $gmask
+                        i32.const 1
+                        i32.sub
+                        local.set $gmask
+                        br 0
+                      end
+                    end
+                    block
+                      block
+                        local.get $self
+                        local.get $self
+                        i32.load $heap offset=16
+                        call $"impl[T] Buffer[T].at[std.collections.map.MapSlot[string, i64]]"
+                        i32.const 0
+                        local.set $base
+                        local.set $base
+                        br 0
+                      end
+                    end
                     local.get $self
                     i64.load $heap offset=8
                     local.get $t0
@@ -881,16 +913,16 @@
                                 end
                                 local.get $entry
                                 i32.shr_u
+                                i32.const 2
                                 local.tee $entry
-                                i32.const 1073741823
-                                i32.gt_u
+                                i32.const 32
+                                i32.ge_u
                                 if
-                                  call $rt:panic'4
+                                  call $rt:panic'3
                                   unreachable
                                 end
                                 local.get $entry
-                                i32.const 4
-                                i32.mul
+                                i32.shl
                                 local.set $entry
                                 i64.extend_i32_u
                                 local.get $entry
@@ -1029,13 +1061,29 @@
                             end
                           end
                           local.get $self.low
+                          local.get $self.low
+                          i32.const 1
+                          local.tee $j
+                          i32.const 64
+                          i32.ge_u
+                          if
+                            call $rt:panic'3
+                            unreachable
+                          end
+                          local.get $j
+                          i64.extend_i32_u
+                          i64.shl
+                          i64.const -1
+                          i64.xor
+                          i64.and
                           i64.const -9187201950435737472
                           i64.and
-                          local.tee $lx
                           i64.const 0
                           i64.ne
                           if
-                            local.get $lx
+                            local.get $self.low
+                            i64.const -9187201950435737472
+                            i64.and
                             i64.ctz
                             i32.wrap_i64
                             i32.const 3
@@ -1138,15 +1186,16 @@
                             i32.const 8
                             i32.add
                             local.get $j
-                            i32.const 1073741823
-                            i32.gt_u
+                            i32.const 2
+                            local.tee $hasher
+                            i32.const 32
+                            i32.ge_u
                             if
-                              call $rt:panic'4
+                              call $rt:panic'3
                               unreachable
                             end
-                            local.get $j
-                            i32.const 4
-                            i32.mul
+                            local.get $hasher
+                            i32.shl
                             local.set $hasher
                             i64.extend_i32_u
                             local.get $hasher
@@ -1322,12 +1371,46 @@
                           local.get $self
                           call $"impl[K < Eq & Hash, V] Map[K, V] #2.grow[string, i64]"
                         end
-                        local.get $self
-                        call $"impl[K < Eq & Hash, V] Map[K, V].group_mask[string, i64]"
-                        local.set $gmask
-                        local.get $self
-                        call $"impl[K < Eq & Hash, V] Map[K, V].index_base[string, i64]"
-                        local.set $base
+                        block
+                          block
+                            local.get $self
+                            i32.load $heap offset=16
+                            i32.const 2
+                            local.tee $gmask
+                            i32.const 32
+                            i32.ge_u
+                            if
+                              call $rt:panic'3
+                              unreachable
+                            end
+                            local.get $gmask
+                            i32.shr_u
+                            local.tee $gmask
+                            i32.const 1
+                            i32.lt_u
+                            if
+                              call $rt:panic'4
+                              unreachable
+                            end
+                            local.get $gmask
+                            i32.const 1
+                            i32.sub
+                            local.set $gmask
+                            br 0
+                          end
+                        end
+                        block
+                          block
+                            local.get $self
+                            local.get $self
+                            i32.load $heap offset=16
+                            call $"impl[T] Buffer[T].at[std.collections.map.MapSlot[string, i64]]"
+                            i32.const 0
+                            local.set $base
+                            local.set $base
+                            br 0
+                          end
+                        end
                         local.get $self
                         i64.load $heap offset=8
                         local.get $t0
@@ -1753,16 +1836,16 @@
                                     end
                                     local.get $entry
                                     i32.shr_u
+                                    i32.const 2
                                     local.tee $entry
-                                    i32.const 1073741823
-                                    i32.gt_u
+                                    i32.const 32
+                                    i32.ge_u
                                     if
-                                      call $rt:panic'4
+                                      call $rt:panic'3
                                       unreachable
                                     end
                                     local.get $entry
-                                    i32.const 4
-                                    i32.mul
+                                    i32.shl
                                     local.set $entry
                                     i64.extend_i32_u
                                     local.get $entry
@@ -1901,13 +1984,29 @@
                                 end
                               end
                               local.get $self.low
+                              local.get $self.low
+                              i32.const 1
+                              local.tee $j
+                              i32.const 64
+                              i32.ge_u
+                              if
+                                call $rt:panic'3
+                                unreachable
+                              end
+                              local.get $j
+                              i64.extend_i32_u
+                              i64.shl
+                              i64.const -1
+                              i64.xor
+                              i64.and
                               i64.const -9187201950435737472
                               i64.and
-                              local.tee $lx
                               i64.const 0
                               i64.ne
                               if
-                                local.get $lx
+                                local.get $self.low
+                                i64.const -9187201950435737472
+                                i64.and
                                 i64.ctz
                                 i32.wrap_i64
                                 i32.const 3
@@ -2010,15 +2109,16 @@
                                 i32.const 8
                                 i32.add
                                 local.get $j
-                                i32.const 1073741823
-                                i32.gt_u
+                                i32.const 2
+                                local.tee $hasher
+                                i32.const 32
+                                i32.ge_u
                                 if
-                                  call $rt:panic'4
+                                  call $rt:panic'3
                                   unreachable
                                 end
-                                local.get $j
-                                i32.const 4
-                                i32.mul
+                                local.get $hasher
+                                i32.shl
                                 local.set $hasher
                                 i64.extend_i32_u
                                 local.get $hasher
@@ -2378,12 +2478,46 @@
                               local.get $self'4
                               call $"impl[K < Eq & Hash, V] Map[K, V] #2.grow[string, i64]"
                             end
-                            local.get $self'4
-                            call $"impl[K < Eq & Hash, V] Map[K, V].group_mask[string, i64]"
-                            local.set $gmask
-                            local.get $self'4
-                            call $"impl[K < Eq & Hash, V] Map[K, V].index_base[string, i64]"
-                            local.set $base
+                            block
+                              block
+                                local.get $self'4
+                                i32.load $heap offset=16
+                                i32.const 2
+                                local.tee $gmask
+                                i32.const 32
+                                i32.ge_u
+                                if
+                                  call $rt:panic'3
+                                  unreachable
+                                end
+                                local.get $gmask
+                                i32.shr_u
+                                local.tee $gmask
+                                i32.const 1
+                                i32.lt_u
+                                if
+                                  call $rt:panic'4
+                                  unreachable
+                                end
+                                local.get $gmask
+                                i32.const 1
+                                i32.sub
+                                local.set $gmask
+                                br 0
+                              end
+                            end
+                            block
+                              block
+                                local.get $self'4
+                                local.get $self'4
+                                i32.load $heap offset=16
+                                call $"impl[T] Buffer[T].at[std.collections.map.MapSlot[string, i64]]"
+                                i32.const 0
+                                local.set $base
+                                local.set $base
+                                br 0
+                              end
+                            end
                             local.get $self'4
                             i32.const 4
                             i32.sub
@@ -2823,16 +2957,16 @@
                                         end
                                         local.get $entry
                                         i32.shr_u
+                                        i32.const 2
                                         local.tee $entry
-                                        i32.const 1073741823
-                                        i32.gt_u
+                                        i32.const 32
+                                        i32.ge_u
                                         if
-                                          call $rt:panic'4
+                                          call $rt:panic'3
                                           unreachable
                                         end
                                         local.get $entry
-                                        i32.const 4
-                                        i32.mul
+                                        i32.shl
                                         local.set $entry
                                         i64.extend_i32_u
                                         local.get $entry
@@ -2985,13 +3119,29 @@
                                     end
                                   end
                                   local.get $self.low
+                                  local.get $self.low
+                                  i32.const 1
+                                  local.tee $j
+                                  i32.const 64
+                                  i32.ge_u
+                                  if
+                                    call $rt:panic'3
+                                    unreachable
+                                  end
+                                  local.get $j
+                                  i64.extend_i32_u
+                                  i64.shl
+                                  i64.const -1
+                                  i64.xor
+                                  i64.and
                                   i64.const -9187201950435737472
                                   i64.and
-                                  local.tee $lx
                                   i64.const 0
                                   i64.ne
                                   if
-                                    local.get $lx
+                                    local.get $self.low
+                                    i64.const -9187201950435737472
+                                    i64.and
                                     i64.ctz
                                     i32.wrap_i64
                                     i32.const 3
@@ -3134,15 +3284,16 @@
                                     i32.const 8
                                     i32.add
                                     local.get $j
-                                    i32.const 1073741823
-                                    i32.gt_u
+                                    i32.const 2
+                                    local.tee $hasher
+                                    i32.const 32
+                                    i32.ge_u
                                     if
-                                      call $rt:panic'4
+                                      call $rt:panic'3
                                       unreachable
                                     end
-                                    local.get $j
-                                    i32.const 4
-                                    i32.mul
+                                    local.get $hasher
+                                    i32.shl
                                     local.set $hasher
                                     i64.extend_i32_u
                                     local.get $hasher
@@ -3399,12 +3550,46 @@
                   local.get $self
                   call $"impl[K < Eq & Hash, V] Map[K, V] #2.grow[string, i64]"
                 end
-                local.get $self
-                call $"impl[K < Eq & Hash, V] Map[K, V].group_mask[string, i64]"
-                local.set $gmask
-                local.get $self
-                call $"impl[K < Eq & Hash, V] Map[K, V].index_base[string, i64]"
-                local.set $base
+                block
+                  block
+                    local.get $self
+                    i32.load $heap offset=16
+                    i32.const 2
+                    local.tee $gmask
+                    i32.const 32
+                    i32.ge_u
+                    if
+                      call $rt:panic'3
+                      unreachable
+                    end
+                    local.get $gmask
+                    i32.shr_u
+                    local.tee $gmask
+                    i32.const 1
+                    i32.lt_u
+                    if
+                      call $rt:panic'4
+                      unreachable
+                    end
+                    local.get $gmask
+                    i32.const 1
+                    i32.sub
+                    local.set $gmask
+                    br 0
+                  end
+                end
+                block
+                  block
+                    local.get $self
+                    local.get $self
+                    i32.load $heap offset=16
+                    call $"impl[T] Buffer[T].at[std.collections.map.MapSlot[string, i64]]"
+                    i32.const 0
+                    local.set $base
+                    local.set $base
+                    br 0
+                  end
+                end
                 local.get $self
                 i64.load $heap offset=8
                 local.get $t0
@@ -3830,16 +4015,16 @@
                             end
                             local.get $entry
                             i32.shr_u
+                            i32.const 2
                             local.tee $entry
-                            i32.const 1073741823
-                            i32.gt_u
+                            i32.const 32
+                            i32.ge_u
                             if
-                              call $rt:panic'4
+                              call $rt:panic'3
                               unreachable
                             end
                             local.get $entry
-                            i32.const 4
-                            i32.mul
+                            i32.shl
                             local.set $entry
                             i64.extend_i32_u
                             local.get $entry
@@ -3978,13 +4163,29 @@
                         end
                       end
                       local.get $self.low
+                      local.get $self.low
+                      i32.const 1
+                      local.tee $j
+                      i32.const 64
+                      i32.ge_u
+                      if
+                        call $rt:panic'3
+                        unreachable
+                      end
+                      local.get $j
+                      i64.extend_i32_u
+                      i64.shl
+                      i64.const -1
+                      i64.xor
+                      i64.and
                       i64.const -9187201950435737472
                       i64.and
-                      local.tee $lx
                       i64.const 0
                       i64.ne
                       if
-                        local.get $lx
+                        local.get $self.low
+                        i64.const -9187201950435737472
+                        i64.and
                         i64.ctz
                         i32.wrap_i64
                         i32.const 3
@@ -4087,15 +4288,16 @@
                         i32.const 8
                         i32.add
                         local.get $j
-                        i32.const 1073741823
-                        i32.gt_u
+                        i32.const 2
+                        local.tee $hasher
+                        i32.const 32
+                        i32.ge_u
                         if
-                          call $rt:panic'4
+                          call $rt:panic'3
                           unreachable
                         end
-                        local.get $j
-                        i32.const 4
-                        i32.mul
+                        local.get $hasher
+                        i32.shl
                         local.set $hasher
                         i64.extend_i32_u
                         local.get $hasher
@@ -4897,8 +5099,8 @@
               i32.wrap_i64
               i32.const 3
               i32.shr_u
-              i32.const 4
-              i32.mul
+              i32.const 2
+              i32.shl
               i32.add
               i32.load $heap
               local.set $index
@@ -4969,13 +5171,20 @@
             end
           end
           local.get $low
+          local.get $low
+          i64.const 1
+          i64.shl
+          i64.const -1
+          i64.xor
+          i64.and
           i64.const -9187201950435737472
           i64.and
-          local.tee $low
           i64.const 0
           i64.ne
           if
             local.get $low
+            i64.const -9187201950435737472
+            i64.and
             i64.ctz
             i32.wrap_i64
             i32.const 3
@@ -5032,8 +5241,8 @@
             i32.store8 $heap
             local.get $text.0
             local.get $key.1
-            i32.const 4
-            i32.mul
+            i32.const 2
+            i32.shl
             i32.add
             local.get $other
             i32.store $heap offset=8
@@ -5506,8 +5715,8 @@
               i32.wrap_i64
               i32.const 3
               i32.shr_u
-              i32.const 4
-              i32.mul
+              i32.const 2
+              i32.shl
               i32.add
               i32.load $heap
               local.set $index
@@ -5578,13 +5787,20 @@
             end
           end
           local.get $low
+          local.get $low
+          i64.const 1
+          i64.shl
+          i64.const -1
+          i64.xor
+          i64.and
           i64.const -9187201950435737472
           i64.and
-          local.tee $low
           i64.const 0
           i64.ne
           if
             local.get $low
+            i64.const -9187201950435737472
+            i64.and
             i64.ctz
             i32.wrap_i64
             i32.const 3
@@ -5641,8 +5857,8 @@
             i32.store8 $heap
             local.get $text.0
             local.get $key.1
-            i32.const 4
-            i32.mul
+            i32.const 2
+            i32.shl
             i32.add
             local.get $other
             i32.store $heap offset=8
@@ -6303,8 +6519,8 @@
               i32.wrap_i64
               i32.const 3
               i32.shr_u
-              i32.const 4
-              i32.mul
+              i32.const 2
+              i32.shl
               i32.add
               i32.load $heap
               local.set $index'2
@@ -6389,13 +6605,20 @@
             end
           end
           local.get $low
+          local.get $low
+          i64.const 1
+          i64.shl
+          i64.const -1
+          i64.xor
+          i64.and
           i64.const -9187201950435737472
           i64.and
-          local.tee $low
           i64.const 0
           i64.ne
           if
             local.get $low
+            i64.const -9187201950435737472
+            i64.and
             i64.ctz
             i32.wrap_i64
             i32.const 3
@@ -6494,8 +6717,8 @@
             i32.store8 $heap
             local.get $text.0
             local.get $index'1
-            i32.const 4
-            i32.mul
+            i32.const 2
+            i32.shl
             i32.add
             local.get $text.1
             i32.store $heap offset=8
@@ -7033,8 +7256,8 @@
               i32.wrap_i64
               i32.const 3
               i32.shr_u
-              i32.const 4
-              i32.mul
+              i32.const 2
+              i32.shl
               i32.add
               i32.load $heap
               local.set $index
@@ -7105,13 +7328,20 @@
             end
           end
           local.get $low
+          local.get $low
+          i64.const 1
+          i64.shl
+          i64.const -1
+          i64.xor
+          i64.and
           i64.const -9187201950435737472
           i64.and
-          local.tee $low
           i64.const 0
           i64.ne
           if
             local.get $low
+            i64.const -9187201950435737472
+            i64.and
             i64.ctz
             i32.wrap_i64
             i32.const 3
@@ -7168,8 +7398,8 @@
             i32.store8 $heap
             local.get $text.0
             local.get $key.1
-            i32.const 4
-            i32.mul
+            i32.const 2
+            i32.shl
             i32.add
             local.get $other
             i32.store $heap offset=8

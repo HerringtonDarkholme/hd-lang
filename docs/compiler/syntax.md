@@ -304,7 +304,7 @@ then its elements, all little-endian. In order: the columns of `TokenBuf` as
 diagnostics are a count, then each as a row of `pkg.diag.rows` after its
 length.
 
-What a run needs of a file is a `columns::File` (`src/columns.rs`): its
+What a run needs of a file is a `columns::File` (`crates/hd_base/src/syntax/columns.rs`): its
 diagnostics and its skim, read once, and the bytes as they came, which
 `File::write` sends to the instance that builds the file's unit. `File::of`
 checks that the columns are there and that the rows and the skim read. No Rust reads a token or a node of them, but for `File::node`, which
@@ -315,4 +315,5 @@ A text that no file's parse covers, as a signature, is lexed by the `lex`
 stage (`selfhost/src/bin/lex_stage.hd`), one instance per process that takes
 each text as a job (`hd_stages::Texts`) and gives the names in it. The same
 stage finds a build's modules and reads the include lines and the doc tests of
-source files (`hd_stages::examples`), one job for all of a command's files.
+source files (`hd_stages::examples`), one job for all of a command's files. The command's
+other texts, such as diagnostics and a package's names, are jobs of it too.

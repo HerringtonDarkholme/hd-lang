@@ -611,6 +611,43 @@ selcall(Fn *fn, Ins *i0, Ins *i1, Ins *ie, Insl **ilp)
 		}
 }
 
+/* as in amd64/sysv.c */
+static int
+seltail(Fn *fn, Blk *b, Ins *i0, Ins *i1)
+{
+	Ins *i;
+	Class *ca, *c;
+	int cty;
+	uint off;
+
+	ca = alloc((i1-i0) * sizeof ca[0]);
+	cty = argsclass(i0, i1, ca);
+	off = 0;
+	for (i=i0, c=ca; i<i1; i++, c++)
+		if (i->op != Oarg)
+			return 0;
+		else if (c->class & Cstk)
+			off = align(off, c->align) + c->size;
+	if ((int)align(off, 8) > fn->inargs)
+		return 0;
+	b->jmp.type = Jtail;
+	b->jmp.arg = R;
+	/* spill() and rega() expect a copy after a call */
+	emit(Ocopy, Kw, R, TMP(R0), R);
+	emit(Ocall, 0, R, i1->arg[0], CALL(cty | 1));
+	for (i=i0, c=ca; i<i1; i++, c++)
+		if (!(c->class & Cstk))
+			emit(Ocopy, *c->cls, TMP(*c->reg), i->arg[0], R);
+	off = 0;
+	for (i=i0, c=ca; i<i1; i++, c++)
+		if (c->class & Cstk) {
+			off = align(off, c->align);
+			emit(store[*c->cls], 0, R, i->arg[0], SLOT(-(off+2)));
+			off += c->size;
+		}
+	return 1;
+}
+
 static Params
 selpar(Fn *fn, Ins *i0, Ins *i1)
 {
@@ -936,6 +973,7 @@ arm64_abi(Fn *fn)
 		if (!ispar(i->op))
 			break;
 	p = selpar(fn, b->ins, i);
+	fn->inargs = hasalloc(fn) ? -1 : p.stk;
 	n0 = &insb[NIns] - curi;
 	ioff = i - b->ins;
 	n1 = b->nins - ioff;
@@ -953,8 +991,17 @@ arm64_abi(Fn *fn)
 		if (b->visit)
 			continue;
 		curi = &insb[NIns];
-		selret(b, fn);
-		for (i=&b->ins[b->nins]; i!=b->ins;) {
+		i = tailcall(b);
+		if (i) {
+			for (i0=i; i0>b->ins && isarg((i0-1)->op); i0--)
+				;
+			i = seltail(fn, b, i0, i) ? i0 : 0;
+		}
+		if (!i) {
+			selret(b, fn);
+			i = &b->ins[b->nins];
+		}
+		while (i!=b->ins) {
 			switch ((--i)->op) {
 			default:
 				emiti(*i);

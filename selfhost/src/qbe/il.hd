@@ -249,7 +249,16 @@ impl Il:
     ## Calls `callee` with arguments of types and gives the result, if any. All
     ## code that gives an i32 is QBE's, which leaves zeros above it.
     pub fn call(&mut self, to: (u32, u8)?, callee: Arg, args: &List[(u8, Arg)]) -> void:
-        more := (kind(callee) << 13) | (1 << LANE)
+        self.call_with(1, to, callee, args)
+
+    ## The same, for a call whose results the function returns at once: QBE
+    ## makes a jump of it where the arguments have room.
+    pub fn tail_call(&mut self, to: (u32, u8)?, callee: Arg, args: &List[(u8, Arg)]) -> void:
+        self.call_with(3, to, callee, args)
+
+    # `lane` is what `QBE_CALL` in `vendor/qbe/qbe.h` says of it.
+    fn call_with(&mut self, lane: u32, to: (u32, u8)?, callee: Arg, args: &List[(u8, Arg)]) -> void:
+        more := (kind(callee) << 13) | (lane << LANE)
         match to:
             .Some((to, ty)) => self.sets(to, ty, CALL, more)
             .None => self.out.u32(CALL | more)

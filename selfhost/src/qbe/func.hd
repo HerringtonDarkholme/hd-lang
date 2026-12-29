@@ -130,6 +130,7 @@ pub struct Outer:
     known: List[Known]
     first: u32
     body: usize
+    last: bool
     shift: u32
     at: u32
     next: usize
@@ -159,6 +160,9 @@ pub struct Func:
     first: u32
     # The frame of the function's body.
     body: usize
+    # Whether what the body returns the function does: a body in place of a call
+    # that ends such a body is one too.
+    last: bool
     known: List[Known]
     block: u32
     # Of each temporary.
@@ -226,6 +230,7 @@ pub fn new_func(env: *Env, r: Bytes) -> Func:
         hot: 0,
         first: 0,
         body: 0,
+        last: true,
         shift: 0,
         start: 0,
         sites: [],
@@ -260,6 +265,7 @@ impl Func:
         self.calls = false
         self.first = 0
         self.body = 0
+        self.last = true
         self.results = results.clone()
         for _ in params:
             _ := self.temporary()
@@ -612,6 +618,7 @@ impl Func:
             known: replace(&mut self.known, []),
             first: self.first,
             body: self.body,
+            last: self.last,
             shift: self.shift,
             at: self.at,
             next: self.r.at,
@@ -624,7 +631,8 @@ impl Func:
 
     ## Starts a body of the type `of` in place of a call, whose arguments are on
     ## the stack. `types` are its locals', the parameters first.
-    pub fn enter_inlined(&mut self, of: *Signature, types: List[u8]) -> void:
+    ## `tail` says that the call's results are what the caller returns.
+    pub fn enter_inlined(&mut self, of: *Signature, types: List[u8], tail: bool) -> void:
         height := self.stack.len() - of.params.len()
         first := u32(self.defs.len())
         let mut known: List[Known] = []
@@ -645,6 +653,7 @@ impl Func:
         self.known = known
         self.first = first
         self.body = self.frames.len()
+        self.last = self.last && tail
         self.enter(.Inlined, of, height)
 
     ## Goes on with the caller after its call.
@@ -653,6 +662,7 @@ impl Func:
         self.known = outer.known
         self.first = outer.first
         self.body = outer.body
+        self.last = outer.last
         self.shift = outer.shift
         self.at = outer.at
         self.r.at = outer.next
@@ -869,8 +879,8 @@ impl Func:
         self.il.phi(to, ty, (yes, a), (no, b))
         .Tmp(to)
 
-    ## Calls `callee`, of the type `of`, with its arguments on the stack.
-    pub fn call(&mut self, callee: Arg, of: *Signature) -> void:
+    # Takes the arguments of a call of the type `of` off the stack.
+    fn arguments(&mut self, of: *Signature) -> List[(u8, Arg)]:
         self.calls = true
         from := self.stack.len() - of.params.len()
         let mut args: List[(u8, Arg)] = []
@@ -878,6 +888,37 @@ impl Func:
             args.push((self.stack[k].ty, self.stack[k].arg))
         self.stack.truncate(from)
         self.mark()
+        args
+
+    ## Calls `callee`, of the type `of`, and returns its results, which are the
+    ## body's own. In a body that is in place of a call with code after it those
+    ## go to its end instead, and the call is as any other.
+    pub fn tail_call(&mut self, callee: Arg, of: *Signature) -> void:
+        if !self.last:
+            return self.call(callee, of)
+        args := self.arguments(of)
+        self.dead = true
+        if of.results.is_empty():
+            self.il.tail_call(.None, callee, &args)
+            return self.il.ret(.None)
+        to := self.temporary()
+        self.il.tail_call(.Some((to, of.results[0])), callee, &args)
+        # Those that have a place in the store are there already.
+        let mut more: List[(u8, Arg)] = []
+        places := result_places(&of.results)
+        for k in 0..places.len():
+            if places[k].is_none():
+                ty := of.results[k + 1]
+                result := self.temporary()
+                self.il.result(result, ty)
+                more.push((ty, .Tmp(result)))
+        for (ty, result) in more:
+            self.il.give(ty, result)
+        self.il.ret(.Some(.Tmp(to)))
+
+    ## Calls `callee`, of the type `of`, with its arguments on the stack.
+    pub fn call(&mut self, callee: Arg, of: *Signature) -> void:
+        args := self.arguments(of)
         if of.results.is_empty():
             return self.il.call(.None, callee, &args)
         to := self.temporary()

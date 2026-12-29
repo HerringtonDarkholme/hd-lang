@@ -8,7 +8,6 @@
 //! `SourceSet`, which the CLI implements over the disk and `hd_web` over JS.
 
 pub mod deps;
-mod manifest;
 mod overlay;
 pub mod std_bundle;
 
@@ -16,9 +15,34 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use hd_base::{FileId, Hash128, HashMap, ModuleId, UnitId};
+use serde::Deserialize;
 
-pub use manifest::{Grant, HostDeclarations, HostProvider};
 pub use overlay::Overlay;
+
+/// A package's `[host]` trait-to-provider map and its manifest location.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct HostDeclarations {
+    /// `None` preserves a non-table value for a located diagnostic.
+    pub providers: Option<Vec<HostProvider>>,
+    pub line: u32,
+}
+
+/// One `[host]` entry: a JavaScript provider file, a C library, or both.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct HostProvider {
+    pub trait_path: String,
+    pub path: Option<String>,
+    pub c: Option<String>,
+    pub malformed: Option<String>,
+    pub line: u32,
+}
+
+impl HostProvider {
+    #[must_use]
+    pub fn binds_c(&self) -> bool {
+        self.c.is_some()
+    }
+}
 
 /// One file of a source set: its package-relative path with `/`.
 #[derive(Clone, Debug, PartialEq, Eq)]

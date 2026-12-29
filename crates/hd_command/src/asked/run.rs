@@ -13,45 +13,88 @@
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::{Mutex, OnceLock};
 
 use hd_base::wire::{Reader, Writer};
+use hd_driver::diagnostics::Diag;
 use hd_run::{Consent, Grants, HostSetup, Limit, RunEnd};
 
 use super::build::{Module, engine, kept};
 use super::durable;
-use super::{text, whole};
+use super::{flag, strings, text, whole};
 use crate::engine::{EngineKind, ProgramLimits};
 use crate::level_of;
 use crate::node::CLibrary;
-use crate::report::{self, Reporter};
 
-/// How to run a program.
-pub(crate) struct Setup {
-    /// What its `Args.program` returns.
-    pub(crate) program: String,
-    pub(crate) args: Vec<String>,
-    pub(crate) engine: EngineKind,
-    /// Whether its module is optimized (`cli.profile.pipeline.one`).
-    pub(crate) optimized: bool,
-    pub(crate) grants: Grants,
-    pub(crate) limits: ProgramLimits,
-    /// Where `--profile` writes.
-    pub(crate) profile: Option<PathBuf>,
-    /// On Node, the directory that the program `hd` made for the run
-    /// (`selfhost/src/command/node.hd`).
-    pub(crate) site: Option<PathBuf>,
-    pub(crate) reporter: Reporter,
+/// Where a program that ran writes how it ended, on standard error, whose
+/// standard output is its own (`cli.json.run.program`): text lines, or with
+/// `--format json` JSON lines (`cli.json.run`), worded by `selfhost/src/diag`
+/// on the `lex` stage.
+pub(crate) struct Reporter {
+    pub(crate) json: bool,
+    pub(crate) errors: usize,
+    pub(crate) warnings: usize,
+}
+
+impl Reporter {
+    pub(crate) fn stderr(json: bool) -> Reporter {
+        Reporter {
+            json,
+            errors: 0,
+            warnings: 0,
+        }
+    }
+
+    fn diag(&mut self, d: &Diag) {
+        if d.is_error() {
+            self.errors += 1;
+        } else {
+            self.warnings += 1;
+        }
+        eprint!(
+            "{}",
+            crate::selfhost::diag_lines(std::slice::from_ref(d), self.json)
+        );
+    }
+
+    /// An error with no code, such as a rejected command line, and the end
+    /// of the command with status 101 (`cli.exit.hd-failure`).
+    pub(crate) fn fail(&mut self, message: &str) -> ExitCode {
+        self.diag(&Diag::error(None, message));
+        self.finish(crate::HD_FAILURE)
+    }
+
+    /// The end of a durable run that is refused (`cli.resume.refused`).
+    pub(crate) fn refuse(&mut self, message: &str) -> ExitCode {
+        self.diag(&Diag::error(None, message));
+        self.finish(1)
+    }
+
+    /// The end of the command: in JSON mode its summary
+    /// (`cli.json.summary.command-result`), then `status`.
+    pub(crate) fn finish(&self, status: u8) -> ExitCode {
+        if self.json {
+            eprint!(
+                "{}",
+                crate::selfhost::summary_line(self.errors, self.warnings, [0; 3], status)
+            );
+        }
+        ExitCode::from(status)
+    }
 }
 
 /// A program that is ready to run.
 pub(crate) struct Next {
     pub(crate) host: HostSetup,
     pub(crate) engine: EngineKind,
+    /// Whether its module is optimized (`cli.profile.pipeline.one`).
     pub(crate) optimized: bool,
+    /// Where `--profile` writes.
     pub(crate) profile: Option<PathBuf>,
     pub(crate) reporter: Reporter,
     pub(crate) module: Module,
+    /// On Node, the directory that the program `hd` made for the run
+    /// (`selfhost/src/command/node.hd`).
     pub(crate) site: Option<PathBuf>,
     pub(crate) c: Vec<CLibrary>,
     pub(crate) durable: Option<durable::Held>,
@@ -75,7 +118,7 @@ pub(crate) fn limits(r: &mut Reader<'_>) -> Vec<(String, Limit)> {
             let limit = if r.u8() == 0 {
                 Limit::Deny
             } else {
-                Limit::Entries((0..r.count()).map(|_| r.str().to_owned()).collect())
+                Limit::Entries(strings(r))
             };
             (key, limit)
         })
@@ -84,7 +127,7 @@ pub(crate) fn limits(r: &mut Reader<'_>) -> Vec<(String, Limit)> {
 
 pub(crate) fn consent(r: &mut Reader<'_>) -> Consent {
     (0..r.count())
-        .map(|_| (r.str().to_owned(), r.u8() == 1))
+        .map(|_| (r.str().to_owned(), flag(r)))
         .collect()
 }
 
@@ -101,64 +144,48 @@ pub(crate) fn libraries(r: &mut Reader<'_>) -> Vec<CLibrary> {
         .collect()
 }
 
-impl Setup {
-    fn read(r: &mut Reader<'_>) -> Result<Setup, String> {
-        let program = r.str().to_owned();
-        let args = (0..r.count()).map(|_| r.str().to_owned()).collect();
-        let engine = engine(r)?;
-        let optimized = r.u8() == 1;
-        let grants = grants(r);
-        let limits = ProgramLimits {
-            wall_ms: (r.u8() == 1).then(|| r.u64()),
-        };
-        let profile = text(r).map(PathBuf::from);
-        let site = text(r).map(PathBuf::from);
-        let mut reporter = Reporter::stderr(r.u8() == 1);
-        reporter.errors = usize::try_from(r.u64()).unwrap_or(usize::MAX);
-        reporter.warnings = usize::try_from(r.u64()).unwrap_or(usize::MAX);
-        Ok(Setup {
-            program,
-            args,
-            engine,
-            optimized,
+/// Reads how to run the program, with `module` and the C libraries `c`, ready
+/// to run.
+fn read_next(r: &mut Reader<'_>, module: Module, c: Vec<CLibrary>) -> Result<Next, String> {
+    let program = r.str().to_owned();
+    let args = strings(r);
+    let engine = engine(r)?;
+    let optimized = flag(r);
+    let grants = grants(r);
+    let limits = ProgramLimits {
+        wall_ms: flag(r).then(|| r.u64()),
+    };
+    let profile = text(r).map(PathBuf::from);
+    let site = text(r).map(PathBuf::from);
+    let mut reporter = Reporter::stderr(flag(r));
+    reporter.errors = usize::try_from(r.u64()).unwrap_or(usize::MAX);
+    reporter.warnings = usize::try_from(r.u64()).unwrap_or(usize::MAX);
+    Ok(Next {
+        host: HostSetup {
             grants,
-            limits,
-            profile,
-            site,
-            reporter,
-        })
-    }
-
-    /// The program with `module` and the C libraries `c`, ready to run.
-    fn next(self, module: Module, c: Vec<CLibrary>) -> Next {
-        Next {
-            host: HostSetup {
-                grants: self.grants,
-                limits: self.limits.into(),
-                args: self.args,
-                program: self.program,
-            },
-            engine: self.engine,
-            optimized: self.optimized,
-            profile: self.profile,
-            site: self.site,
-            reporter: self.reporter,
-            module,
-            c,
-            durable: None,
-        }
-    }
+            limits: limits.into(),
+            args,
+            program,
+        },
+        engine,
+        optimized,
+        profile,
+        site,
+        reporter,
+        module,
+        c,
+        durable: None,
+    })
 }
 
 /// Makes the program that the command runs ready.
 pub(super) fn exec(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let asked = r.blob();
-    let setup = Setup::read(&mut Reader::new(asked))?;
-    let module = usize::try_from(r.u64()).unwrap_or(usize::MAX);
+    let module = super::number(r);
     let c = libraries(r);
     // The directory it starts in, when that is not the command's own.
     let start = text(r);
-    let entry = (r.u8() == 1).then(|| durable::Entry {
+    let entry = flag(r).then(|| durable::Entry {
         root: r.str().into(),
         package: text(r).map(PathBuf::from),
         file: r.str().to_owned(),
@@ -169,7 +196,7 @@ pub(super) fn exec(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     if let Some(start) = start {
         std::env::set_current_dir(start).map_err(|e| format!("{start}: {e}"))?;
     }
-    let mut next = setup.next(module, c);
+    let mut next = read_next(&mut Reader::new(asked), module, c)?;
     let mut out = Writer::default();
     out.u8(entry.is_some().into());
     // A durable run is published, and holds its lock, before the program
@@ -180,7 +207,7 @@ pub(super) fn exec(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
         next.durable = Some(held);
     }
     match HANDED.get() {
-        Some(file) => std::fs::write(file, Handed::bytes(asked, &next))
+        Some(file) => std::fs::write(file, handed_bytes(asked, &next))
             .map_err(|e| format!("{}: {e}", file.display()))?,
         None => last(next),
     }
@@ -189,7 +216,7 @@ pub(super) fn exec(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
 
 /// Has `next` run once the program `hd` has ended.
 pub(super) fn last(next: Next) {
-    *NEXT.lock().unwrap_or_else(PoisonError::into_inner) = Some(next);
+    *crate::lock(&NEXT) = Some(next);
 }
 
 /// The program that the launcher runs once the program `hd` has ended.
@@ -206,27 +233,28 @@ pub(crate) fn hand_over(file: PathBuf) {
 /// What the command runs last, if it runs a program.
 #[cfg(feature = "wasmtime")]
 pub(crate) fn next() -> Option<Next> {
-    NEXT.lock().unwrap_or_else(PoisonError::into_inner).take()
+    crate::lock(&NEXT).take()
 }
 
 /// What [`HANDED`] holds: the directory, how to run the program and its
-/// module. No build that needs it has Wasmtime,
-/// so there is no image, no C library and no durable run.
+/// module. No build that needs it has Wasmtime, so there is no image, no C
+/// library and no durable run.
+fn handed_bytes(asked: &[u8], next: &Next) -> Vec<u8> {
+    let mut out = Writer::default();
+    let here = std::env::current_dir().unwrap_or_default();
+    out.str(&here.to_string_lossy());
+    out.blob(asked);
+    out.blob(&next.module.wasm);
+    out.bytes
+}
+
+#[cfg(not(feature = "wasmtime"))]
 pub(crate) struct Handed;
 
+#[cfg(not(feature = "wasmtime"))]
 impl Handed {
-    fn bytes(asked: &[u8], next: &Next) -> Vec<u8> {
-        let mut out = Writer::default();
-        let here = std::env::current_dir().unwrap_or_default();
-        out.str(&here.to_string_lossy());
-        out.blob(asked);
-        out.blob(&next.module.wasm);
-        out.bytes
-    }
-
     /// What `file` holds, which is then removed; none for a command that runs
     /// no program.
-    #[cfg(not(feature = "wasmtime"))]
     pub(crate) fn next(file: &Path) -> Result<Option<Next>, String> {
         let bytes = match std::fs::read(file) {
             Ok(bytes) => bytes,
@@ -237,11 +265,14 @@ impl Handed {
         let mut r = Reader::new(&bytes);
         let here = r.str();
         std::env::set_current_dir(here).map_err(|e| format!("{here}: {e}"))?;
-        let mut asked = Reader::new(r.blob());
-        let setup = Setup::read(&mut asked)?;
+        let asked = r.blob();
         let module = Module::wasm(r.blob().to_vec());
         whole(&r)?;
-        Ok(Some(setup.next(module, Vec::new())))
+        Ok(Some(read_next(
+            &mut Reader::new(asked),
+            module,
+            Vec::new(),
+        )?))
     }
 }
 
@@ -281,7 +312,10 @@ impl Next {
         match ended.report(|text| eprint!("{text}")) {
             Ok(code) => {
                 if let RunEnd::Panic { frames, .. } = ended {
-                    eprint!("{}", report::frame_lines(&self.module.wasm, &frames));
+                    eprint!(
+                        "{}",
+                        crate::selfhost::frame_lines(&self.module.wasm, &frames)
+                    );
                 }
                 reporter.finish(code)
             }

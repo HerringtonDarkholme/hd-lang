@@ -162,16 +162,15 @@ A module costs its text and its own items, and one lookup per name it asks
 about; the unit's derives are indexed once per unit. The modules are linted
 in parallel, as they are checked.
 
-**Reporting** (`report.rs`). What a command says of a program, as text or
-as JSON lines, is worded by an hd program, `selfhost/src/diag`
-(`src/bin/diag_stage.hd`). `report.rs` sends it diagnostic records in the
-bytes of `hd_driver::diagnostics::encode`, prints what comes back, and
-picks the stream. One instance serves a command, and the first thing to
-report starts it, so a run with nothing to report does not pay for it.
-When it cannot run at all, as in a build that needs Node and finds none, the
-messages go to standard error without their places, and then why. rustc and Go link their printers
-into the compiler; here the printer is a program beside it until the
-compiler that calls it is one too.
+**Reporting** (`selfhost/src/command/report.hd`, `selfhost.rs`). Commands
+format diagnostics and JSON summaries directly in `hd`
+(`selfhost/src/diag/render.hd`). After `hd` hands off a user program to the
+engine (`asked/run.rs`), `Reporter` formats any final error or `--format json`
+summary through the shared `lex` stage (`selfhost/src/bin/lex_stage.hd`, which
+also serves `frame_lines`, `name_functions`, and `name_profile`), so a normal
+text run with no error never starts it, and every diagnostic and summary shares
+one wording. When the stage cannot run, the messages go to standard error
+without their places, and then why.
 
 **Where the programs' images are** (`selfhost.rs`). `hd` keeps the image of
 each hd program it runs in `selfhost/` of the cache directory, one file per
@@ -341,7 +340,7 @@ each edit is an anchor of its first token plus byte distances from it.
 - **Whole package** (`selfhost/src/command/doc.hd`): check the package as
   `hd check` does; when that reports no error, write its pages, HTML and
   Markdown together (`selfhost/src/doc`). The driver does two jobs for it
-  (`doc_job.rs`): the check, whose answer has the files, the units'
+  (`asked.rs`): the check, whose answer has the files, the units'
   interfaces and the scopes, and the check of the examples. The first is a role
   of `check` (`check_cmd.rs`), or for std the job `doc`. The page
   templates are those of `doc-ui/`, whose [DESIGN.md](doc-ui/DESIGN.md)
@@ -446,7 +445,7 @@ release does, so the compiler needs no spec decision. The full table:
 
 ### 7.11 `hd lsp`
 
-`selfhost/src/command/lsp.hd` reads standard input, and asks `lsp_job.rs` for
+`selfhost/src/command/lsp.hd` reads standard input, and asks `asked.rs` for
 one run of the driver per question
 ([language-server.md](../../docs/compiler/language-server.md),
 [`cli.lsp.*`](../../spec/cli/command-line.md#language-server)).

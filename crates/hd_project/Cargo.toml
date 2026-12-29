@@ -10,16 +10,9 @@ description = "Source discovery, modules, the package graph, the packages that `
 
 [dependencies]
 hd_base = { workspace = true }
-hd_stages = { workspace = true, optional = true }
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", optional = true }
-
-[features]
-# The packages stage of Rust tests.
-testing = ["dep:hd_stages", "dep:serde_json"]
 
 [dev-dependencies]
-hd_stages = { path = "../hd_stages", features = ["testing"] }
 hd_testkit = { path = "../hd_testkit" }
 
 [lints]

@@ -1,11 +1,10 @@
 ## How `hd` words what is wrong with a program, and mends it: a port of
 ## `crates/hd_base/src/diag`, and of the report and the fixes of
-## `crates/hd_command`. `src/bin/diag_stage.hd` runs it for `hd`.
+## `crates/hd_command`.
 pub use self.{
     fix,
     frames,
     function_names,
-    jobs,
     line_table,
     lines,
     record,
