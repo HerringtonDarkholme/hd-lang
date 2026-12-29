@@ -1,7 +1,7 @@
 ## `hd check` (`cli.check.*`, `cli.file.check-test`, `cli.json.*`): package
 ## and file mode, the exit status, the JSON lines, and the warm second run.
 use pkg.cached.{Paused, alone, objects, own_images, packs}
-use pkg.{Place, checkout, exits, place, prints, program, tested, unix}
+use pkg.{Place, checkout, exits, has_release, place, prints, program, released, tested, unix}
 use std.encoding.json.{Json, decode, parse}
 use std.fs.{FsRead, FsWrite, list_dir, read_text, remove, set_permissions, symlink, write_text}
 use std.host.Env
@@ -72,31 +72,43 @@ it("warns once of a cache that it cannot write, and succeeds", timeout=5minutes)
 
 # A cache changes no command's result (`cli.cache.obj.derived`). Where it takes
 # no file, the programs of the compiler run from a folder that the command
-# makes, and removes.
+# makes, and removes. A command that needs no such file has nothing to warn of.
 #
-# cost: each command compiles the images that it runs, 15 s of processor time
-# for the front stage's with an unoptimized `hd`, so one alone is a check.
+# cost: the first command compiles the image of the program `hd`, 5 s of
+# processor time. The others have it from a release, and the last makes the
+# lexer's.
 it("gives the same results over a cache that is no directory", timeout=10minutes):
-    # cost: three commands.
-    for (source, args, status, says) in [
-        (program!("prints_ok.hd"), ["fmt", "--check"], 0, "continuing without it\n"),
-        ("fn main(\n", ["fmt"], 101, "the file does not parse, so `hd fmt` leaves it as it is\n"),
+    # cost: three commands, each with the program whose image it makes, if any.
+    for (source, args, status, says, makes) in [
+        (program!("prints_ok.hd"), ["fmt", "--check"], 0, "continuing without it\n", "hd"),
+        (
+            "fn main(\n",
+            ["fmt"],
+            101,
+            "the file does not parse, so `hd fmt` leaves it as it is\n",
+            "",
+        ),
         (
             program!("unknown_name.hd"),
             JSON.clone(),
             101,
             "\"severity\":\"error\",\"message\":\"`y` is not defined\",\"file\":\"main.hd\"",
+            "lex",
         ),
     ]:
         shop := shop!(source)
         temporary := place!("temporary", []).root
         write_text!(shop.cache, "").unwrap()
         command := alone!(&shop, args)
+        if makes != "hd":
+            _ := released(command)
         for name in ["TMPDIR", "TMP", "TEMP"]:
             _ := command.env(name, temporary.to_string())
         ran := command.run!().unwrap()
         exits(&ran, status)
-        assert_equal(ran.stderr.count("warning: cannot write the compiled cache"), 1, ran.stderr)
+        let warnings: usize = if makes == "" && has_release(): 0 else: 1
+        warned := ran.stderr.count("warning: cannot write the compiled cache")
+        assert_equal(warned, warnings, ran.stderr)
         assert((ran.stderr + ran.stdout).contains(says), "$says: ${ran.stderr}${ran.stdout}")
         assert_equal(list_dir!(temporary).unwrap(), [])
         remove!(shop.cache).unwrap()

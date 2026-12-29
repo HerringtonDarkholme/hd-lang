@@ -25,7 +25,7 @@ fn shared() -> &'static Shared {
             images: shared_folder("hd-shared-images"),
         };
         take_images(&shared.images);
-        prime(&shared, false, &[]);
+        prime(&shared, false, &["build"]);
         shared
     })
 }
@@ -49,11 +49,12 @@ fn take_images(images: &std::path::Path) {
     }
 }
 
-/// Builds a small program into `shared` on every core, with its work counted
-/// or not. `args` are more of the build's. Whether that succeeds is for the
-/// tests to say.
-fn prime(shared: &Shared, counted: bool, args: &[&str]) {
-    let name = if counted { "prime-counted" } else { "prime" };
+/// Runs `hd ARGS` on a small program into `shared` on every core. With
+/// `verified` its work is counted and what it builds is verified, as
+/// `src/linear.hd` of the package `tests/command` has it. Whether that succeeds
+/// is for the tests to say.
+fn prime(shared: &Shared, verified: bool, args: &[&str]) {
+    let name = if verified { "prime-verified" } else { "prime" };
     let dir = hd_testkit::Scratch::new(env!("CARGO_TARGET_TMPDIR"), name);
     std::fs::create_dir_all(dir.join("src")).expect("dir");
     let manifest = "[package]\nname = \"prime\"\n\n[capabilities]\nConsole = true\n";
@@ -64,15 +65,16 @@ fn prime(shared: &Shared, counted: bool, args: &[&str]) {
     link(&cache, "obj", &shared.objects);
     link(&cache, "native/stages", &shared.images);
     let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_hd"));
-    if counted {
-        command.env("HD_WORK", dir.join("work.json"));
+    if verified {
+        command
+            .env("HD_WORK", dir.join("work.json"))
+            .env("HD_VERIFY", "1");
     }
     command
         .env("HD_CACHE", &cache)
-        .env("HD_JOBS", cores())
+        .env("HD_JOBS", jobs(1, 1))
         .env_remove("HD_ENGINE")
         .current_dir(&dir)
-        .arg("build")
         .args(args)
         .output()
         .expect("run hd");
@@ -87,17 +89,69 @@ fn std_objects() -> std::path::PathBuf {
         objects: shared_folder("hd-std-objects"),
         images: shared().images.clone(),
     };
-    for args in [&[][..], &["--release", "--format", "wasm"]] {
+    for args in [&["build"][..], &["build", "--release", "--format", "wasm"]] {
         prime(&of, false, args);
     }
     of.objects
 }
 
-/// Every core, as `HD_JOBS` takes it.
-fn cores() -> String {
-    std::thread::available_parallelism()
-        .map_or(1, std::num::NonZero::get)
-        .to_string()
+/// [`std_objects`] for the commands that verify what they build, whose entries
+/// have other keys. The runs that make it count their work, so with Wasmtime
+/// they leave the images that count their instructions, which every test that
+/// counts a command's work takes. Without Wasmtime no test counts any.
+///
+/// cost: two runs of a small program, and a native compile of each stage, about
+/// 25 s of processor time.
+fn verified_objects() -> std::path::PathBuf {
+    let of = Shared {
+        objects: shared_folder("hd-verified-objects"),
+        images: shared().images.clone(),
+    };
+    if cfg!(feature = "wasmtime") {
+        for args in [&["run"][..], &["run", "--release"]] {
+            prime(&of, true, args);
+        }
+    }
+    of.objects
+}
+
+/// The compiler's programs with their images, as a release has them
+/// (`HD_STAGES`): those that [`shared`] made, but the lexer's, so that a test
+/// sees a command make one. Node runs no image.
+///
+/// cost: a copy of each program, 32 MB in all, and of the images.
+fn released() -> Option<hd_testkit::Scratch> {
+    if cfg!(not(feature = "wasmtime")) {
+        return None;
+    }
+    let dir = hd_testkit::Scratch::new(env!("CARGO_TARGET_TMPDIR"), "released-stages");
+    let stages = hd_stages::StageDir::dev().expect("checkout stages");
+    let version = env!("CARGO_PKG_VERSION");
+    (stages.copy_to(&dir, &hd_stages::Program::RUN, version)).expect("the programs");
+    copy_images(&dir, |program| program != "lex");
+    Some(dir)
+}
+
+/// Copies the shared images of the programs that `wanted` names into `to`.
+///
+/// cost: one look at each shared image, of which there are a dozen.
+fn copy_images(to: &std::path::Path, wanted: impl Fn(&str) -> bool) {
+    std::fs::create_dir_all(to).expect("the images' folder");
+    for entry in std::fs::read_dir(&shared().images).expect("the shared images") {
+        let from = entry.expect("an image").path();
+        let name = from.file_name().unwrap_or_default().to_string_lossy();
+        // A name is the program's, `-` and the image's key.
+        let program = name.rsplit_once('-').map_or("", |(program, _)| program);
+        if name.ends_with(".cwasm") && wanted(program) {
+            std::fs::copy(&from, to.join(&*name)).expect("a copy");
+        }
+    }
+}
+
+/// `threads` for every `cores` of this machine, as `HD_JOBS` takes it.
+fn jobs(threads: usize, cores: usize) -> String {
+    let all = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    (all * threads).div_ceil(cores).to_string()
 }
 
 /// Gives a test's cache the object store and the images that all these tests
@@ -115,17 +169,6 @@ fn shared_objects<P: AsRef<std::path::Path>>(cache: P) -> P {
 fn shared_images<P: AsRef<std::path::Path>>(cache: P) -> P {
     link(cache.as_ref(), "native/stages", &shared().images);
     cache
-}
-
-/// [`shared_images`] for a test whose commands count their work: with Wasmtime
-/// such a command runs images that count their instructions, made here.
-fn counted_images<P: AsRef<std::path::Path>>(cache: P) -> P {
-    static COUNTED: std::sync::Once = std::sync::Once::new();
-    let shared = shared();
-    if cfg!(feature = "wasmtime") {
-        COUNTED.call_once(|| prime(shared, true, &[]));
-    }
-    shared_images(cache)
 }
 
 /// An empty folder `name` for this run of the tests.
@@ -213,6 +256,8 @@ fn hd_stages_override_checks_version_and_runs_altered_stage() {
         .collect();
     std::fs::write(stages.join(MANIFEST), format_manifest("", &entries)).expect("manifest");
     let cache = scratch.join("altered-cache");
+    // The run is not about the image of the program `hd`.
+    copy_images(&cache.join("native/stages"), |program| program == "hd");
     let ok = run(&cache);
     assert!(
         ok.status.success(),

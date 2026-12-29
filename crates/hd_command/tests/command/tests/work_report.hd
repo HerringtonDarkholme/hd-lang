@@ -266,7 +266,9 @@ it("prints the same for a cold check at one job and at eight", timeout=5minutes)
 # The counter `hashes` of a build of the scale check's `list-type-nest`, `n`
 # levels deep, over the cache that a build of another program left.
 fn nested_hashes!(n: usize) -> u64 $ Env + FsRead + FsWrite + Process + TestRunner:
-    shop := shop!("nest-$n")
+    root := shop!("nest-$n").root
+    shop := Place { root, cache: root.join("cache") }
+    shop.std_objects!()
     _ := report!(&shop, ["build"])
     fixture := checkout!().join("bench/metrics/fixtures/scale/list-type-nest.hd.tmpl")
     let (_, template) = read_text!(fixture).unwrap().split_once("\n").expect("a header")
