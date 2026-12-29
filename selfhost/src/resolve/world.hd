@@ -451,7 +451,7 @@ impl Iface:
             .Some(lazy) => lazy.exports_of(&mut names.paths, module).unwrap_or([])
             .None => []
 
-    ## Every export of the unit (for tests).
+    ## Every export of the unit. Cost: O(exports).
     pub fn all_exports(&mut self) -> List[Export]:
         if self.lazy.is_none():
             return [for ((module, name), (def, kind)) in &self.exports => Export {
