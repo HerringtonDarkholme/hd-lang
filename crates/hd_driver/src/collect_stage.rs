@@ -139,15 +139,6 @@ impl Rows<'_> {
     }
 }
 
-/// What the scans of one instance start with: its place in the question, the
-/// numbers of its body and of its exclusive copy, or [`NONE`], and what the
-/// scans ask for.
-struct Begun<'s> {
-    at: usize,
-    bodies: [u32; 2],
-    scans: &'s [u8],
-}
-
 /// The owned form `body` of one that the stage wrote, whose number is
 /// `number`, and what its `scans` ask for.
 fn written_hash(number: u32, body: &KeptBody, scans: Option<&[u8]>) -> Noted {
@@ -384,9 +375,35 @@ impl Env<'_> {
                 let mut noted = StableHasher::new("collected-nodes-v1");
                 if scanned {
                     let scans: Vec<_> = left.iter().map(|&n| self.scans(n)).collect();
-                    let begun = self.begun(&left, &scans, given, &mut noted)?;
+                    let mut begun = Writer::default();
+                    let mut count = 0u32;
+                    for (k, scan) in scans.iter().enumerate() {
+                        let Some(scan) = scan else {
+                            continue;
+                        };
+                        let bodies = [
+                            self.instance_body(left[k]).ok()?,
+                            self.exclusive_copy(left[k]),
+                        ]
+                        .map(|b| b.map_or(NONE, |b| given.hold(b)));
+                        noted.len(k);
+                        for number in bodies {
+                            noted.u32(number);
+                        }
+                        hash_asks(&mut noted, scan);
+                        if !given.again {
+                            begun.u32(u32_of(k));
+                            for number in bodies {
+                                begun.u32(number);
+                            }
+                            begun.blob(scan);
+                            count += 1;
+                        }
+                    }
                     if !given.again {
-                        self.give_begun(&begun, w);
+                        self.run.blank().write(w);
+                        w.u32(count);
+                        w.bytes.extend(begun.bytes);
                     }
                     let mut scans = scans.iter();
                     left.retain(|_| scans.next().is_none_or(Option::is_none));
@@ -437,17 +454,6 @@ impl Env<'_> {
                 w.len_of(&numbers);
                 for n in numbers {
                     w.u32(n);
-                }
-                Some(())
-            }
-            "c_inlined" => {
-                match self.inlined_instance(self.run.learn_node(r, w.told)?) {
-                    Ok(body) => {
-                        if let Some(body) = opt(body, w) {
-                            w.body(self.run, &body);
-                        }
-                    }
-                    Err(error) => Self::give_error(error, given, w),
                 }
                 Some(())
             }
@@ -593,52 +599,6 @@ impl Env<'_> {
     /// The exclusive copy of an owned instance's body, where it has one.
     fn exclusive_copy(&self, node: Node) -> Option<Arc<KeptBody>> {
         (self.run.summaries.as_ref())?.copy(node)
-    }
-
-    /// What the scans of `nodes` start with, for those that have their `scans`,
-    /// and into `noted` all of it but the syntax nodes, which a body that only
-    /// moved in its file has others of.
-    fn begun<'s>(
-        &self,
-        nodes: &[Node],
-        scans: &'s [Option<Arc<[u8]>>],
-        given: &mut Given,
-        noted: &mut StableHasher,
-    ) -> Option<Vec<Begun<'s>>> {
-        let mut out = Vec::new();
-        for (k, scans) in scans.iter().enumerate() {
-            let Some(scans) = scans else {
-                continue;
-            };
-            // An item's own body is named by the item.
-            let body = self.instance_body(nodes[k]).ok()?;
-            let bodies = [body, self.exclusive_copy(nodes[k])]
-                .map(|body| body.map_or(NONE, |body| given.hold(body)));
-            noted.len(k);
-            for number in bodies {
-                noted.u32(number);
-            }
-            hash_asks(noted, scans);
-            out.push(Begun {
-                at: k,
-                bodies,
-                scans,
-            });
-        }
-        Some(out)
-    }
-
-    fn give_begun(&self, begun: &[Begun<'_>], w: &mut Message<'_>) {
-        self.rows(w, |rows| {
-            rows.count(begun.len());
-            for Begun { at, bodies, scans } in begun {
-                rows.count(*at);
-                for &number in bodies {
-                    rows.words.u32(number);
-                }
-                rows.words.blob(scans);
-            }
-        });
     }
 
     /// For each instance, 0 when its item's own body serves it, and that

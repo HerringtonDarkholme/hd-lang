@@ -563,7 +563,7 @@ impl Env<'_> {
             let path = self.run.paths.path(n.def);
             lock(&self.run.counters).inlined_decoded.push(path);
         }
-        Body::of(n.def, &wire).or_else(|| self.inlined_instance(n).ok()?)
+        Body::of(n.def, &wire).or_else(|| self.inline_alone(n))
     }
 
     /// Fetches the stored owned form of a written body keyed by `key`, counting

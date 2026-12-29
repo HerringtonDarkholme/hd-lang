@@ -119,8 +119,6 @@ let MADE: u8 = 1
 let FAILED: u8 = 2
 
 # What a job asks for.
-let INSTANCE: u8 = 0
-
 let OWN: u8 = 1
 let PRICE: u8 = 4
 let COLLECT: u8 = 5
@@ -147,6 +145,8 @@ let REACH: u8 = 18
 let REACH_DEV: u8 = 0
 let REACH_PROBE: u8 = 1
 let REACH_RELEASE: u8 = 2
+let REACH_ALONE_DEV: u8 = 4
+let REACH_ALONE_REL: u8 = 6
 
 # Per-node states returned by `o_get`.
 let O_MISS: u8 = 0
@@ -334,8 +334,6 @@ impl Stage:
             flagged(FAILED, "the settings do not read")
         else if !self.holds:
             flagged(FAILED, "this stage makes dev builds alone, and verifies none")
-        else if kind == INSTANCE:
-            self.instance(&mut r)
         else if kind == OWN:
             self.own(&mut r)
         else if kind == COLLECT:
@@ -410,18 +408,23 @@ impl Stage:
         sources := [for _ in &nodes => read_source_entry(r)]
         if !r.ok():
             return flagged(FAILED, "the job does not read")
-        release := mode == REACH_RELEASE
-        if release:
+        alone_mode := mode >= REACH_ALONE_DEV
+        release := mode == REACH_RELEASE || mode == REACH_ALONE_REL
+        if release && !alone_mode:
             self.prepare()
             self.types.effects.keep_by(settings.clone(), self.naming)
         let mut naming = self.naming
         let mut own_keys: List[Hash128?] = []
         let mut keyed: List[(u32, u32)] = []
-        for ((def, args), (source, _)) in nodes.iter().zip(&sources):
-            key := naming.key(build, &settings, def, args, &source)
-            if release && key.is_some():
-                keyed.push((def, args))
-            own_keys.push(key)
+        if alone_mode:
+            for _ in &nodes:
+                own_keys.push(.None)
+        else:
+            for ((def, args), (source, _)) in nodes.iter().zip(&sources):
+                key := naming.key(build, &settings, def, args, &source)
+                if release && key.is_some():
+                    keyed.push((def, args))
+                own_keys.push(key)
         let mut below = self.types.effects.digests(&keyed).iter()
         let mut lookup_keys: List[Hash128?] = []
         for own in &own_keys:
@@ -435,20 +438,23 @@ impl Stage:
         unknown := build.take_declined()
         if !unknown.is_empty():
             return flagged(DECLINED, unknown)
-        let mut req = writer()
-        req.u8(mode)
-        req.len(lookup_keys.len())
-        for key in &lookup_keys:
-            write_opt_hash(*key, &mut req)
-        let mut asker = build.asker
-        let mut got = reader(asker.ask("o_get", &req.bytes))
+        let mut got = if alone_mode:
+            reader([])
+        else:
+            let mut req = writer()
+            req.u8(mode)
+            req.len(lookup_keys.len())
+            for key in &lookup_keys:
+                write_opt_hash(*key, &mut req)
+            let mut asker = build.asker
+            reader(asker.ask("o_get", &req.bytes))
         let mut out = writer()
         out.u8(MADE)
         for i in 0..nodes.len():
             let (def, args) = nodes[i]
             entry := sources[i]._1
-            state := got.u8()
-            if !got.ok():
+            state := if alone_mode: O_MISS else: got.u8()
+            if !alone_mode && !got.ok():
                 return flagged(FAILED, "the cache probe does not read")
             if state == O_SKIP:
                 out.u8(R_ELSEWHERE)
@@ -575,31 +581,21 @@ impl Stage:
         _ := build.take_notes()
         out.bytes
 
-    # An instance's body before its ownership passes: the instance, and a byte, 1
-    # where the job owns the body too, and
-    # then whether its item is an entry.
-    fn instance(&self, r: &mut Reader) -> List[u8]:
-        named := self.build.named_nodes(r)
-        let .Some((def, args)) = named.and_then(fn(nodes): nodes.first()) else:
-            return flagged(FAILED, "the job does not read")
-        let alone: bool? = if r.u8() != 0: .Some(r.u8() != 0) else: .None
-        if !r.ok():
-            return flagged(FAILED, "the job does not read")
-        self.prepare()
-        self.run_instance(def, args, alone)
-
-    # Runs folds/inlining (and ownership passes when `alone` is `.Some(entry)`)
-    # for one instance, after `prepare`.
-    fn run_instance(&self, def: u32, args: u32, alone: bool?) -> List[u8]:
+    # Starts, specializes, folds and inlines one instance `(def, args)`,
+    # returning `(body, open, subs, written, folded)` or `.None` when bodiless.
+    fn inline_one(
+        &self,
+        def: u32,
+        args: u32,
+    ) -> Result[(Body, bool, List[usize], bool, Result[Hash128, string])?, string]:
         generic := args != EMPTY_LIST
         let .Some(from) = start(&self.build, def, args) else:
-            unknown := self.build.take_declined()
-            return if unknown.is_empty(): [MADE] else: flagged(DECLINED, unknown)
+            return .Ok(.None)
         let (mut body, hash, subs, written) = (from.body, from.hash, from.subs, from.written)
         if generic:
             chosen(&self.build, def, args, &mut body, from.walks)
         if from.rootless && root_places(&mut body).is_err():
-            return flagged(FAILED, "a generated body's places")
+            return .Err("a generated body's places")
         pool := self.build.pool
         let mut folds = self.folds
         whole := match from.shared:
@@ -615,6 +611,17 @@ impl Stage:
         checks := verifies() && self.folds.cleaner.gates.runs(VERIFY_OWNED)
         open := !checks || open_type(&body, &*pool).is_some()
         folded := self.folded(&mut body, args, whole)
+        .Ok(.Some((body, open, subs, written, folded)))
+
+    # Runs folds/inlining (and ownership passes when `alone` is `.Some(entry)`)
+    # for one instance, after `prepare`.
+    fn run_instance(&self, def: u32, args: u32, alone: bool?) -> List[u8]:
+        let (body, open, subs, written, folded) = match self.inline_one(def, args):
+            .Err(why) => return flagged(FAILED, why)
+            .Ok(.None) =>
+                unknown := self.build.take_declined()
+                return if unknown.is_empty(): [MADE] else: flagged(DECLINED, unknown)
+            .Ok(.Some(made)) => made
         # All that asks comes before the result, whose tables the driver reads
         # after its answers.
         effects := &self.types.effects
@@ -1292,6 +1299,16 @@ impl Passes for Stage:
         cx := box(owning(&self.build, &self.types, job))
         finding("the stored form", &verify_owned(body, cx, self.build.pool))
 
+    fn inlined(&self, def: u32, args: u32) -> Result[Body?, string]:
+        let .Some((body, open, _, _, folded)) = self.inline_one(def, args)? else:
+            return .Ok(.None)
+        _ := folded?
+        if verifies() && self.folds.cleaner.gates.runs(VERIFY_OWNED):
+            match fault(&body, open, self.build.pool, &*self.build.paths):
+                .Some(why) => return .Err(why)
+                .None => pass
+        .Ok(.Some(body))
+
 # The driver's side of a talk: its own types and paths.
 @derive(Clone)
 struct Talk:
@@ -1538,7 +1555,7 @@ fn guarded(talk: &Talk, n: usize) -> List[u8]:
         _ := b.emit(LOAN_CLOSE, begin, NONE, VOID, 0)
     end := b.close_block(root, NONE, VOID, 0)
     body := b.finish(end, &[], &[]).unwrap()
-    instance_job(talk, &body, &[0])
+    instance_job(talk, &body, false)
 
 # An `@inline(always)` function `() -> i32`.
 fn copied_item(talk: &Talk) -> List[u8]:
@@ -1557,18 +1574,31 @@ fn giving(
     end := b.close_block(root, v, u32(I32), 0)
     b.finish(end, &[], &[]).unwrap()
 
-# The job that folds `caller`, which has no type arguments, and whose passes
-# are what `owned` says.
-fn instance_job(talk: &Talk, caller: &Body, owned: &List[u8]) -> List[u8]:
+# The `REACH` alone job that folds `caller` (no type arguments), owning it too
+# when `own` is true.
+fn instance_job(talk: &Talk, caller: &Body, own: bool) -> List[u8]:
     let mut w = writer()
-    w.u8(INSTANCE)
+    w.u8(REACH)
+    w.u8(if own: REACH_ALONE_DEV else: REACH_ALONE_REL)
+    w.u8(0)
     let mut jobs = talk.jobs
     jobs[caller.item] = caller.clone()
     let mut instances = talk.instances
     assert(instances.tell(&[(caller.item, EMPTY_LIST)], &mut w))
-    for b in owned:
-        w.u8(*b)
+    w.u8(0)
     w.bytes
+
+# Reads the single-node `REACH_ALONE_*` result from `stage`, returning the
+# payload reader (starting at the body hash) and the per-node reads.
+fn reached_by(stage: &Stage, job: List[u8]) -> (Reader, List[u8]):
+    let (mut r, _) = made_by(stage, job)
+    outcome := r.u8()
+    assert(outcome == R_MADE_DEV || outcome == R_MADE_RELEASE)
+    _ := r.u8()
+    if outcome == R_MADE_RELEASE:
+        _ := r.u8()
+    read := r.blob()
+    (r, read)
 
 # The job that owns `bodies`, which have no type arguments, none an entry.
 fn own_job(talk: &Talk, bodies: &List[Body], args: u32 = EMPTY_LIST) -> List[u8]:
@@ -1655,13 +1685,13 @@ tests:
         )
         stage := new_stage(table, plain_settings())
         for _ in 0..2:
-            let (mut r, read) = made_by(&stage, instance_job(&talk, &caller, &[0]))
+            let (mut r, read) = reached_by(&stage, instance_job(&talk, &caller, false))
             assert(r.hash() != ZERO)
             assert(!talk.read_body(&mut r).tags.contains(&CALL))
             # A kept copy is still read by the body that takes it.
             assert_equal(read, [5])
         # In one job with its ownership passes, as an instance's body.
-        let (mut r, read) = made_by(&stage, instance_job(&talk, &caller, &[1, 0, 1, 1, 1, 1, 0, 0]))
+        let (mut r, read) = reached_by(&stage, instance_job(&talk, &caller, true))
         assert(r.hash() != ZERO)
         assert_equal(r.u8(), DONE)
         owned := talk.read_body(&mut r)
@@ -1699,7 +1729,7 @@ tests:
             }
         )
         stage := new_stage(table, whole_settings())
-        let (mut r, _) = made_by(&stage, instance_job(&talk, &caller, &[0]))
+        let (mut r, _) = reached_by(&stage, instance_job(&talk, &caller, false))
         _ := r.hash()
         # A binding's number stays a read, by the resolver's rule.
         assert(talk.read_body(&mut r).tags.contains(&READ))
@@ -1770,7 +1800,7 @@ tests:
         table := box(Table { answers: ordinary() })
         stage := new_stage(table, whole_settings())
         for n in [3usize, 2000]:
-            let (mut r, _) = made_by(&stage, guarded(&table.talk, n))
+            let (mut r, _) = reached_by(&stage, guarded(&table.talk, n))
             assert(r.hash() != ZERO)
             made := table.talk.read_body(&mut r)
             # No generic local function of its own.
@@ -1803,10 +1833,10 @@ tests:
             talk := table.talk.clone()
             stage := new_stage(table, plain_settings())
             if before > 0:
-                let (mut r, _) = made_by(&stage, guarded(&talk, before))
+                let (mut r, _) = reached_by(&stage, guarded(&talk, before))
                 _ := r.hash()
                 _ := talk.read_body(&mut r)
-            let (mut r, _) = made_by(&stage, guarded(&talk, 3))
+            let (mut r, _) = reached_by(&stage, guarded(&talk, 3))
             hash := r.hash()
             body := talk.read_body(&mut r)
             made.push((hash, write_body(&body, &*talk.pool, &*talk.paths).unwrap()))
@@ -1838,7 +1868,7 @@ tests:
         table := box(Table { answers: ordinary(), noted: "guards" })
         stage := new_stage(table, plain_settings())
         for n in [3usize, 1, 0, 2]:
-            let (mut r, read) = made_by(&stage, guarded(&table.talk, n))
+            let (mut r, read) = reached_by(&stage, guarded(&table.talk, n))
             _ := r.hash()
             _ := table.talk.read_body(&mut r)
             assert_equal(read, if n > 0: [5] else: [])

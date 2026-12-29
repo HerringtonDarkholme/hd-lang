@@ -19,7 +19,7 @@ use super::entries::ReachHit;
 use super::nodes::write_names;
 use super::reads::Kind;
 use super::recorded::Fact;
-use super::{Facts, Form, Inlined, Node, Owned, Reads};
+use super::{Facts, Form, Inlined, Node, Reads};
 
 /// What a round finds of a body, as `pkg.program.walk` reads it.
 const ELSEWHERE: u8 = 0;
@@ -31,6 +31,8 @@ const OWNED: u8 = 3;
 const REACH_DEV: u8 = 0;
 const REACH_PROBE: u8 = 1;
 const REACH_RELEASE: u8 = 2;
+const REACH_ALONE_DEV: u8 = 4;
+const REACH_ALONE_REL: u8 = 6;
 
 /// Per-node outcomes written by `Stage.reach`.
 const R_ELSEWHERE: u8 = 0;
@@ -374,35 +376,24 @@ impl Env<'_> {
 
     /// Makes and owns node `n`'s body with no walk (depth-limit fallback).
     pub(super) fn make_alone(&self, n: Node) {
-        let made = if self.run.summaries.is_some() {
-            self.inlined_instance(n).map(|made| {
-                made.map(|body| {
-                    let body = Form::Body(Box::new(body));
-                    self.own_whole(&[n], false, None, Inlined::from_iter([(n, body)]))
-                })
-            })
-        } else {
-            self.instance_job(n, true, |r, told| self.read_owned(n.def, r, told))
-                .map(|made| {
-                    made.map(|(made, _, facts, reads)| {
-                        vec![self.finish_dev_made(n, None, reads, made, &facts)]
-                    })
-                })
-        };
-        match made {
-            Ok(Some(owned)) => {
-                for owned in owned {
-                    self.run.keep_owned(self.p, owned);
-                }
+        if self.run.summaries.is_none() {
+            let _ = self.reach_chunk(&[n], REACH_ALONE_DEV);
+            return;
+        }
+        if let Some(Reached::Made(form, ..)) =
+            self.reach_chunk(&[n], REACH_ALONE_REL).into_iter().next()
+        {
+            for owned in self.own_whole(&[n], false, None, Inlined::from_iter([(n, form)])) {
+                self.run.keep_owned(self.p, owned);
             }
-            Ok(None) => self.run.keep_bodiless(n),
-            Err(error) => self.run.keep_owned(
-                self.p,
-                Owned {
-                    node: n,
-                    made: Err(error),
-                },
-            ),
+        }
+    }
+
+    /// Inlines node `n` alone without storing (fallback if stored bytes fail to decode).
+    pub(super) fn inline_alone(&self, n: Node) -> Option<crate::tir::Body> {
+        match self.reach_chunk(&[n], REACH_ALONE_REL).into_iter().next()? {
+            Reached::Made(Form::Body(body), ..) => Some(*body),
+            _ => None,
         }
     }
 

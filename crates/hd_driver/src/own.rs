@@ -96,15 +96,6 @@ impl Env<'_> {
         }
     }
 
-    /// Instance `node`'s body before the passes (`pkg.program.start`), folded
-    /// and inlined.
-    pub(super) fn inlined_instance(&self, node: Node) -> StageResult<Option<Body>> {
-        let _span = super::phase("collect: inline");
-        let made =
-            self.instance_job(node, false, |r, told| self.run.told_body(node.def, r, told))?;
-        Ok(made.map(|(body, ..)| body))
-    }
-
     /// Generic instance `node`'s body after the passes
     /// (`Env::instance_body`), as a bottom-up walk ([`Run::owned_bottom_up`])
     /// owned it, or took it from the store; `None` when it has no body.

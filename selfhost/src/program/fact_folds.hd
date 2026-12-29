@@ -50,6 +50,8 @@ pub trait Passes:
     fn ctor_payload(&self) -> u32
     ## Runs the owned verifier on a stored body taken from the cache.
     fn verify(&self, body: &Body, entry: bool) -> string?
+    ## The body of instance `(def, args)` after inlining, before ownership passes.
+    fn inlined(&self, def: u32, args: u32) -> Result[Body?, string]
 
 pub struct Folding:
     pub build: Build
@@ -385,16 +387,7 @@ impl Folding:
 
     # The body of instance `(def, args)` after inlining, before it is owned.
     fn inlined(&self, def: u32, args: u32) -> Outcome[Body?]:
-        let .Some(mut r) = self.build.ask_of("c_inlined", &[(def, args)], &[]) else:
-            return bug("an instance at arguments with no wire form")
-        let found: Outcome[Body?] = match r.u8():
-            0 => .Ok(.None)
-            1 => .Ok(self.build.read_body(&mut r))
-            _ => .Err(.Driver(r.u32()))
-        if !r.ok():
-            self.build.decline("an instance before its ownership passes")
-            return bug("an instance does not read")
-        found
+        sound(self.passes.inlined(def, args))
 
     # `body`, its item's instance at `args`, or `shared` by all its instances,
     # after the ownership passes; `declared` when its declared parameters and
