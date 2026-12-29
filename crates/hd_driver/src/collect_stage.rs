@@ -1,91 +1,22 @@
-//! Collection in the optimizer's stage (#3384): the instances a program
-//! reaches, found in hd (`selfhost/src/mono/collect.hd`). This is the
-//! driver's side: the job, the answers `pkg.mono.asked` reads, and the
-//! program they give (`collected`).
-//!
-//! An answer that names a body gives its number in the job's list with the
-//! body, so the result names it back. An answer may own a body, which runs
-//! jobs of its own in other instances: this job's instance waits, as one of
-//! rustc's queries waits for another.
-//!
-//! Cost: one answer per distinct question of the job.
+//! Thin driver shell for collection (`selfhost/src/program/coordinator.hd`):
+//! packages the `COORDINATOR_COLLECT` / `COORDINATOR_OWN_ROOTS` jobs and
+//! decodes the coordinator's response (`Collected`, `KeptBody` handles,
+//! diagnostics, and counters). All recollection, red-green verification, and
+//! bottom-up walks run inside the coordinator `opt` instance.
 
-use std::cell::RefCell;
 use std::sync::Arc;
 
-use crate::tables::{TableWriter, Tables, Told};
-use crate::tir::{NONE, SourceAt, u32_of};
+use crate::tables::{TableWriter, Tables};
+use crate::tir::{BodyKind, NONE, SourceAt, u32_of};
 use hd_base::diag::Code;
 use hd_base::wire::{Reader, Writer};
-use hd_base::{DefId, Hash128, HashMap, NotImplemented, Span, StableHasher, Stage, StageResult};
-use hd_cache::EntryKind;
+use hd_base::{DefId, NotImplemented, Span, Stage, StageResult};
 
 use super::collected::Collected;
-use super::opt_answers::{Question, opt};
-use super::opt_stage::{COLLECT, Made, Message};
-use super::own::Node;
-use super::own::entries::hash_asks;
+use super::opt_stage::{COORDINATOR_COLLECT, COORDINATOR_OWN_ROOTS};
 use super::own::kept::KeptBody;
-use super::own::reads::Kind;
-use super::own::recorded::Fact;
-use super::recollect::Log;
 use super::starts::Starts;
-use super::{Env, lock};
-
-/// What one collection's answers gave: the bodies and the errors its result
-/// names by number, and the places of the owned forms it makes.
-#[derive(Default)]
-pub(super) struct Given {
-    held: Vec<Arc<KeptBody>>,
-    /// The numbers of those, by where each one is: two answers may give one.
-    at: HashMap<usize, u32>,
-    errors: Vec<NotImplemented>,
-    /// The question bytes of the last `c_written` miss/audit, paired with the
-    /// `c_store` that follows it so `recollect` replays `c_written`.
-    last_written: Vec<u8>,
-    /// The instances whose bodies it asked for.
-    nodes: Vec<Node>,
-    /// What the last answer was, where that is not its words.
-    pub(super) noted: Noted,
-    /// Whether an earlier collection's questions are asked again
-    /// (`recollect.rs`), and nothing reads the words of the answers.
-    again: bool,
-}
-
-/// What an answer was, as the next build of the program compares it.
-#[derive(Default)]
-pub(super) enum Noted {
-    /// Its words.
-    #[default]
-    Words,
-    /// Something of this hash.
-    As(Hash128),
-    /// What [`Noted::Instead`] says of the next question about the place that
-    /// it gave.
-    Later,
-    /// The answer that this question for the owned form of a body has once the
-    /// store has the form.
-    Instead(Vec<u8>, Hash128),
-    /// Nothing that another build could compare.
-    Unknown,
-}
-
-impl Given {
-    pub(super) fn again() -> Self {
-        Given {
-            again: true,
-            ..Given::default()
-        }
-    }
-
-    /// The number of `body` in the job's list.
-    fn hold(&mut self, body: Arc<KeptBody>) -> u32 {
-        *(self.at.entry(Arc::as_ptr(&body).addr())).or_insert_with(|| {
-            self.held.push(body);
-            u32_of(self.held.len() - 1)
-        })
-    }
-}
+use super::{Env, Goal, Run, lock};
 
 /// What a result says after its status of a program or an owned body
 /// (`pkg.program.job`).
@@ -139,139 +70,186 @@ impl Rows<'_> {
     }
 }
 
-/// The owned form `body` of one that the stage wrote, whose number is
-/// `number`, and what its `scans` ask for.
-fn written_hash(number: u32, body: &KeptBody, scans: Option<&[u8]>) -> Noted {
-    let Some(named) = body.as_named() else {
-        return Noted::Unknown;
-    };
-    let mut h = StableHasher::new("collected-written-v1");
-    h.u32(number);
-    h.hash(named.hash);
-    hash_asks(&mut h, scans.unwrap_or_default());
-    Noted::As(h.finish())
+fn body_kind(tag: u8) -> Option<BodyKind> {
+    match tag {
+        0 => Some(BodyKind::Fn),
+        1 => Some(BodyKind::Init),
+        2 => Some(BodyKind::TestCase),
+        3 => Some(BodyKind::Fact),
+        4 => Some(BodyKind::Default),
+        5 => Some(BodyKind::DeriveInstance),
+        6 => Some(BodyKind::Handle),
+        _ => None,
+    }
+}
+
+impl Run<'_> {
+    /// Whether the next build may recollect this program: an input of a
+    /// session has no next one, and std's own build and a fixture share nothing.
+    pub(super) fn keeps_collections(&self) -> bool {
+        self.session.is_none()
+            && !matches!(self.goal, Goal::Fixture { .. })
+            && self.package != "std"
+    }
 }
 
 impl Env<'_> {
     /// Every instance that `starts` reaches, or why there is no program.
-    ///
-    /// # Errors
-    /// A failed internal check, or an answer that could not be built.
     pub(super) fn collect(&self, starts: &Starts) -> StageResult<Result<Collected, Refused>> {
-        let job = self.collect_job(starts);
-        let key = self
-            .run
-            .keeps_collections()
-            .then(|| self.collection_key(&job));
-        let kept = key.and_then(|key| self.recollect(key, starts));
-        match kept {
-            Some(program) if !self.run.verifies_cache_hits() => Ok(Ok(program)),
-            kept => {
-                let made = self.collect_anew(starts, job, key);
-                if let (Some(kept), Ok(Ok(made))) = (&kept, &made) {
-                    self.compare_collections(kept, made);
-                }
-                made
-            }
-        }
+        self.collect_with(starts, true)
     }
 
-    /// The words of the job that collects from `starts`.
-    fn collect_job(&self, starts: &Starts) -> Vec<u8> {
-        let mut told = Told::default();
-        let mut w = Message::new(&mut told);
-        w.u8(COLLECT);
-        self.rows(&mut w, |rows| self.run.write_starts(self.p, starts, rows));
-        // Which types a program writes is asked where the link reads it.
+    /// Re-collects without recollection so source spans reflect current edits
+    /// when reporting a link limit error on a recollected program.
+    pub(super) fn collect_places(&self, starts: &Starts) -> Option<Collected> {
+        self.collect_with(starts, false).ok()?.ok()
+    }
+
+    /// Owns plain roots `defs` in the coordinator (used by fixture builds to
+    /// render `own` views for uninstantiated declarations).
+    #[cfg(feature = "fixtures")]
+    pub(super) fn own_roots(&self, defs: &[DefId]) -> StageResult<()> {
+        if defs.is_empty() {
+            return Ok(());
+        }
+        let mut job = Writer::default();
+        job.u8(COORDINATOR_OWN_ROOTS);
+        self.rows(&mut job, |rows| rows.defs(defs));
+        let payload = self.run_coordinator(job.bytes).map_err(|why| {
+            NotImplemented::bug(
+                Stage::Collect,
+                format!("the `opt` stage did not own roots: {why}"),
+            )
+        })?;
+        let mut r = Reader::new(&payload);
+        let own_error = r.str();
+        if !own_error.is_empty() {
+            self.p.note_own_error(own_error.to_owned());
+        }
+        self.absorb_counters(&mut r);
+        Ok(())
+    }
+
+    fn collect_with(
+        &self,
+        starts: &Starts,
+        allow_recollect: bool,
+    ) -> StageResult<Result<Collected, Refused>> {
+        let mut job = Writer::default();
+        job.u8(COORDINATOR_COLLECT);
+        job.u8(u8::from(allow_recollect));
+        self.rows(&mut job, |rows| self.run.write_starts(self.p, starts, rows));
         let gates = &self.run.gates;
         let closed = !self.run.open_world() && gates.release && gates.optimized;
-        w.u8(u8::from(closed));
-        w.finish()
-    }
-
-    /// The program whose instances begin at other code than those of an earlier
-    /// build's (`Collected::moved`), collected again for where they begin.
-    pub(super) fn collect_places(&self, starts: &Starts) -> Option<Collected> {
-        let job = self.collect_job(starts);
-        self.collect_anew(starts, job, None).ok()?.ok()
-    }
-
-    /// Runs `job`, and keeps what it asked and made at `key`.
-    fn collect_anew(
-        &self,
-        starts: &Starts,
-        job: Vec<u8>,
-        key: Option<Hash128>,
-    ) -> StageResult<Result<Collected, Refused>> {
-        let given = RefCell::new(Given::default());
-        let log = RefCell::new(key.map(|_| Log::default()));
-        let made = self.talk_anew(
-            |w| w.bytes = job,
-            &mut |asked, told| {
-                let mut log = log.borrow_mut();
-                let given = &mut given.borrow_mut();
-                let (kind, question) = (asked.kind, asked.bytes);
-                let answer = if kind.starts_with("c_") {
-                    self.collect_answer(asked, told, given).unwrap_or_default()
-                } else {
-                    self.stated_answer(asked, told)
-                };
-                let noted = std::mem::take(&mut given.noted);
-                if log
-                    .as_mut()
-                    .is_some_and(|log| !log.note(kind, question, &answer, &noted))
-                {
-                    *log = None;
-                }
-                answer
-            },
-            |r, told, _| {
-                let result = r.clone().rest();
-                let made = self.read_result(r, told, &given.borrow(), starts)?;
-                if let (Some(key), Some(log), Ok(Ok(_))) = (key, log.take(), &made) {
-                    let mut nodes = Writer::default();
-                    self.run.store_nodes(&given.borrow().nodes, &mut nodes);
-                    let entry: [&[u8]; 3] = [&nodes.bytes, &log.bytes(), result];
-                    self.run.put(EntryKind::Collected, key, &entry);
-                }
-                Some(made)
-            },
-        );
-        match made {
-            Ok(Made::Done(program)) => program,
-            Ok(Made::Refused(why)) | Err(why) => Err(NotImplemented::bug(
+        job.u8(u8::from(closed));
+        let payload = self.run_coordinator(job.bytes).map_err(|why| {
+            NotImplemented::bug(
                 Stage::Collect,
                 format!("the `opt` stage did not collect: {why}"),
-            )),
-        }
+            )
+        })?;
+        self.finish_collect(&payload, starts).ok_or_else(|| {
+            NotImplemented::bug(
+                Stage::Collect,
+                "the coordinator collect result does not read".to_owned(),
+            )
+        })?
     }
 
-    /// What a job that began with `starts` gave.
-    pub(super) fn read_result(
+    fn finish_collect(
         &self,
-        r: &mut Reader<'_>,
-        told: &mut Told,
-        given: &Given,
+        payload: &[u8],
         starts: &Starts,
     ) -> Option<StageResult<Result<Collected, Refused>>> {
-        let mut made = self.read_program(r, told, given)?;
-        if let (Some(_), Ok(Ok(program))) = (&starts.price, &mut made) {
-            program.cuts = (0..r.count()).map(|_| r.u32()).collect();
+        let mut r = Reader::new(payload);
+        let moved = r.u8() != 0;
+        let own_error = r.str();
+        if !own_error.is_empty() {
+            self.p.note_own_error(own_error.to_owned());
         }
-        Some(made)
+        let result_bytes = r.blob();
+        if result_bytes.is_empty() && !own_error.is_empty() {
+            return Some(Err(NotImplemented::bug(
+                Stage::Collect,
+                own_error.to_owned(),
+            )));
+        }
+        let t = self.run.tables(&mut r)?;
+        let mut held = Vec::with_capacity(r.count());
+        for _ in 0..held.capacity() {
+            let def = t.def(r.u32())?;
+            let blob = r.u32();
+            let kind = body_kind(r.u8())?;
+            let len = r.u32() as usize;
+            held.push(Arc::new(KeptBody::from_blob(def, blob, kind, len)));
+        }
+        let item_count = r.count();
+        if item_count > 0 {
+            let mut owned = lock(&self.p.back.owned_items);
+            for _ in 0..item_count {
+                let def = t.def(r.u32())?;
+                let blob = r.u32();
+                let kind = body_kind(r.u8())?;
+                let len = r.u32() as usize;
+                owned
+                    .entry(def)
+                    .or_insert_with(|| Arc::new(KeptBody::from_blob(def, blob, kind, len)));
+            }
+        }
+        let mut errors = Vec::with_capacity(r.count());
+        for _ in 0..errors.capacity() {
+            let stop_bytes = r.blob();
+            let mut sr = Reader::new(stop_bytes);
+            let status = sr.u8();
+            errors.push(self.read_stop(status, &mut sr, &[])?);
+        }
+        self.absorb_counters(&mut r);
+        if !r.ok() {
+            return None;
+        }
+        let mut res_r = Reader::new(result_bytes);
+        let mut made = self.read_program(&mut res_r, &held, &errors)?;
+        if let Ok(Ok(program)) = &mut made {
+            if starts.price.is_some() {
+                program.cuts = (0..res_r.count()).map(|_| res_r.u32()).collect();
+            }
+            program.moved = moved;
+        }
+        res_r.ok().then_some(made)
     }
 
-    /// The program a job's result holds, or why there is none.
+    fn absorb_counters(&self, r: &mut Reader<'_>) {
+        let mut c = lock(&self.run.counters);
+        for _ in 0..r.count() {
+            c.bodies_owned.push(r.str().to_owned());
+        }
+        for _ in 0..r.count() {
+            c.instances_owned.push(r.str().to_owned());
+        }
+        for _ in 0..r.count() {
+            c.bodies_inlined.push(r.str().to_owned());
+        }
+        for _ in 0..r.count() {
+            c.inlined_decoded.push(r.str().to_owned());
+        }
+        c.collected_bodies += r.u32() as usize;
+        c.collected_again += r.u32() as usize;
+        c.owned_serial_probes += r.u32() as usize;
+        c.batched_inlines += r.u32() as usize;
+        c.elaborated_verified += r.u32() as usize;
+        c.uncached_owned += r.u32() as usize;
+        c.stored_verified += r.u32() as usize;
+    }
+
     fn read_program(
         &self,
         r: &mut Reader<'_>,
-        told: &mut Told,
-        given: &Given,
+        held: &[Arc<KeptBody>],
+        errors: &[NotImplemented],
     ) -> Option<StageResult<Result<Collected, Refused>>> {
         let status = r.u8();
         if status == DONE {
-            let (program, made) = self.read_collected(r, told, &given.held)?;
-            // The stage owned and verified these inside its own job.
+            let (program, made) = self.read_collected(r, held)?;
             let mut counters = lock(&self.run.counters);
             counters.uncached_owned += made;
             if self.run.gates.verify {
@@ -289,12 +267,9 @@ impl Env<'_> {
                 span,
             })));
         }
-        Some(Err(self.read_stop(status, r, &given.errors)?))
+        Some(Err(self.read_stop(status, r, errors)?))
     }
 
-    /// Why there is no program or no owned body
-    /// (`pkg.program.job.Stage.stopped`), at the instruction at fault;
-    /// `errors` are those of the driver's own that the job's answers gave.
     pub(super) fn read_stop(
         &self,
         status: u8,
@@ -314,7 +289,6 @@ impl Env<'_> {
         })
     }
 
-    /// Where the instruction or the declaration at fault stands, if any.
     fn at_fault(&self, t: &Tables, r: &mut Reader<'_>) -> Option<Span> {
         self.source_span(SourceAt {
             item: t.def(r.u32())?,
@@ -324,7 +298,7 @@ impl Env<'_> {
     }
 
     /// Writes tables, then the words `write` gives with their rows.
-    pub(super) fn rows<T>(&self, w: &mut Message<'_>, write: impl FnOnce(&mut Rows<'_>) -> T) -> T {
+    pub(super) fn rows<T>(&self, w: &mut Writer, write: impl FnOnce(&mut Rows<'_>) -> T) -> T {
         let mut rows = Rows {
             tables: self.run.blank(),
             words: Writer::default(),
@@ -336,309 +310,7 @@ impl Env<'_> {
         out
     }
 
-    /// The answer to `asked`, a question of `pkg.mono.asked`; `None` for
-    /// one that does not read.
-    pub(super) fn collect_answer(
-        &self,
-        asked: Question<'_>,
-        told: &mut Told,
-        given: &mut Given,
-    ) -> Option<Vec<u8>> {
-        let r = &mut Reader::new(asked.bytes);
-        let t = self.run.tables(r)?;
-        let mut w = Message::answer(told);
-        self.answer_collection(asked.kind, r, &t, given, &mut w)?;
-        r.ok().then(|| w.stated())
-    }
-
-    fn answer_collection(
-        &self,
-        kind: &str,
-        r: &mut Reader<'_>,
-        t: &Tables,
-        given: &mut Given,
-        w: &mut Message<'_>,
-    ) -> Option<()> {
-        match kind {
-            "c_hosts" => {
-                w.blob(self.run.host_owners());
-                Some(())
-            }
-            "c_nodes" => {
-                let mut left = self.run.learn_nodes(r, w.told)?;
-                let scanned = r.u32() != 0;
-                let near = r.u32() as usize;
-                self.own_together(left.get(..near)?);
-                self.make_far(&left[near..]);
-                if !given.again {
-                    given.nodes.extend(&left[..near]);
-                }
-                let mut noted = StableHasher::new("collected-nodes-v1");
-                if scanned {
-                    let scans: Vec<_> = left.iter().map(|&n| self.scans(n)).collect();
-                    let mut begun = Writer::default();
-                    let mut count = 0u32;
-                    for (k, scan) in scans.iter().enumerate() {
-                        let Some(scan) = scan else {
-                            continue;
-                        };
-                        let bodies = [
-                            self.instance_body(left[k]).ok()?,
-                            self.exclusive_copy(left[k]),
-                        ]
-                        .map(|b| b.map_or(NONE, |b| given.hold(b)));
-                        noted.len(k);
-                        for number in bodies {
-                            noted.u32(number);
-                        }
-                        hash_asks(&mut noted, scan);
-                        if !given.again {
-                            begun.u32(u32_of(k));
-                            for number in bodies {
-                                begun.u32(number);
-                            }
-                            begun.blob(scan);
-                            count += 1;
-                        }
-                    }
-                    if !given.again {
-                        self.run.blank().write(w);
-                        w.u32(count);
-                        w.bytes.extend(begun.bytes);
-                    }
-                    let mut scans = scans.iter();
-                    left.retain(|_| scans.next().is_none_or(Option::is_none));
-                }
-                self.give_nodes(&left, given, &mut noted, w)?;
-                given.noted = Noted::As(noted.finish());
-                Some(())
-            }
-            "c_sent" => {
-                let body = given.held.get(r.u32() as usize)?.clone();
-                w.u8(1);
-                w.u32(1);
-                let mut noted = StableHasher::new("collected-body-v1");
-                self.give_held(&body, given, &mut noted, w)?;
-                given.noted = Noted::As(noted.finish());
-                Some(())
-            }
-            "c_exclusive" => {
-                let copy = self.exclusive_copy(self.run.learn_node(r, w.told)?);
-                if let Some(copy) = opt(copy, w) {
-                    w.u32(1);
-                    let mut noted = StableHasher::new("collected-body-v1");
-                    self.give_held(&copy, given, &mut noted, w)?;
-                    given.noted = Noted::As(noted.finish());
-                }
-                Some(())
-            }
-            "c_copies" => {
-                for node in self.run.learn_nodes(r, w.told)? {
-                    w.blob(&self.fact(node, Fact::Read(Kind::Exclusive)));
-                    w.blob(&self.fact(node, Fact::Takes));
-                }
-                Some(())
-            }
-            "c_lent" => {
-                for node in self.run.learn_nodes(r, w.told)? {
-                    w.blob(&self.fact(node, Fact::Read(Kind::Lent)));
-                }
-                Some(())
-            }
-            "c_build" => {
-                w.u64(self.build_id());
-                Some(())
-            }
-            // The sections that hold the program's declarations.
-            "c_sections" => {
-                let numbers: Vec<u32> = self.p.items.listed().map(|(n, _)| n).collect();
-                w.len_of(&numbers);
-                for n in numbers {
-                    w.u32(n);
-                }
-                Some(())
-            }
-            "c_settle" => {
-                let nodes = self.run.learn_nodes(r, w.told)?;
-                self.run.owned_bottom_up(self.p, &nodes);
-                Some(())
-            }
-            "c_written" => {
-                let node = self.run.learn_node(r, w.told)?;
-                let (key, reader) = (r.hash(), r.u8());
-                self.give_written(node, key, reader, r.whole(), given, w)?;
-                Some(())
-            }
-            "c_store" => {
-                let node = self.run.learn_node(r, w.told)?;
-                let (key, audit) = (r.hash(), r.u8() != 0);
-                let reads = self.p.copies.reads(r.blob());
-                self.run.learn_deep(r, w.told)?;
-                let (wire, scans, tables) = (r.blob(), r.blob(), r.blob());
-                let body =
-                    Arc::new(self.store_written(node, key, audit, reads, wire, scans, tables)?);
-                let asked = std::mem::take(&mut given.last_written);
-                let number = given.hold(Arc::clone(&body));
-                given.noted = match written_hash(number, &body, Some(scans)) {
-                    Noted::As(hash) => Noted::Instead(asked, hash),
-                    noted => noted,
-                };
-                w.u32(number);
-                Some(())
-            }
-            "c_owned" => {
-                w.outline(self.run, self.owned_body(t.def(r.u32())?));
-                Some(())
-            }
-            _ => None,
-        }
-    }
-
-    /// The owned form kept under `key` for a body the stage wrote: 0 on miss,
-    /// 1 when `reader` needs no body, 2 followed by the body, or 3 followed by
-    /// the stored bytes and scans for `verify_hits` auditing in the stage.
-    fn give_written(
-        &self,
-        node: Node,
-        key: Hash128,
-        reader: u8,
-        asked: &[u8],
-        given: &mut Given,
-        w: &mut Message<'_>,
-    ) -> Option<()> {
-        let Some((body, owned, scans)) = self.fetch_written(node, key) else {
-            if given.again {
-                given.noted = Noted::Unknown;
-                return Some(());
-            }
-            given.last_written = asked.to_vec();
-            given.noted = Noted::Later;
-            w.u8(0);
-            return Some(());
-        };
-        let verify = !given.again && self.run.needs_stored_verify(self.p, &body);
-        if !given.again && self.run.verifies_cache_hits() {
-            given.last_written = asked.to_vec();
-            given.noted = Noted::Later;
-            w.u8(3);
-            w.u8(u8::from(verify));
-            w.blob(&owned);
-            w.blob(&scans);
-            return Some(());
-        }
-        if !scans.is_empty() {
-            self.p.keep_scans(node, &scans);
-        }
-        let body = Arc::new(body);
-        let known = reader == 0 || reader == 1 && !scans.is_empty();
-        let number = given.hold(Arc::clone(&body));
-        given.noted = written_hash(number, &body, Some(&scans));
-        w.u8(if known { 1 } else { 2 });
-        w.u32(number);
-        if given.again {
-            return Some(());
-        }
-        w.u8(u8::from(verify));
-        if !known || verify {
-            w.body(self.run, self.run.kept_body(self.p, &body)?);
-        }
-        Some(())
-    }
-
-    /// A byte that is 2, then the error's number.
-    fn give_error(error: NotImplemented, given: &mut Given, w: &mut Message<'_>) {
-        w.u8(2);
-        w.u32(u32_of(given.errors.len()));
-        given.errors.push(error);
-    }
-
-    /// The number of `held` and its wire form, as [`Self::give_body`].
-    fn give_held(
-        &self,
-        held: &Arc<KeptBody>,
-        given: &mut Given,
-        noted: &mut StableHasher,
-        w: &mut Message<'_>,
-    ) -> Option<()> {
-        let number = given.hold(held.clone());
-        self.give_body(number, held, given.again, noted, w)
-    }
-
-    /// A body's number, or [`NONE`] for one the result does not name, and its
-    /// wire form, unless it is only asked `again`. Into `noted` goes what both
-    /// are but for the syntax nodes.
-    fn give_body(
-        &self,
-        number: u32,
-        body: &KeptBody,
-        again: bool,
-        noted: &mut StableHasher,
-        w: &mut Message<'_>,
-    ) -> Option<()> {
-        noted.u32(number);
-        noted.hash(body.as_named()?.hash);
-        if !again {
-            lock(&self.run.counters).collected_bodies += 1;
-            w.u32(number);
-            w.body(self.run, self.run.kept_body(self.p, body)?);
-        }
-        Some(())
-    }
-
-    /// Owns `nodes` all at once, so that independent ones are owned on every
-    /// thread.
-    pub(super) fn own_together(&self, nodes: &[Node]) {
-        self.run.owned_bottom_up(self.p, nodes);
-    }
-
-    /// What the scans of an owned instance's body ask for, where the job that
-    /// made it found that.
-    fn scans(&self, node: Node) -> Option<Arc<[u8]>> {
-        lock(&self.p.scans).get(&node).cloned()
-    }
-
-    /// The exclusive copy of an owned instance's body, where it has one.
-    fn exclusive_copy(&self, node: Node) -> Option<Arc<KeptBody>> {
-        (self.run.summaries.as_ref())?.copy(node)
-    }
-
-    /// For each instance, 0 when its item's own body serves it, and that
-    /// body when it has no arguments; 1 and its body; or its error.
-    fn give_nodes(
-        &self,
-        nodes: &[Node],
-        given: &mut Given,
-        noted: &mut StableHasher,
-        w: &mut Message<'_>,
-    ) -> Option<()> {
-        for &node in nodes {
-            if !node.generic {
-                let body = opt(self.run.body_of(self.p, node.def), w);
-                noted.u8(u8::from(body.is_some()));
-                if let Some(body) = body {
-                    self.give_body(NONE, body, given.again, noted, w)?;
-                }
-                continue;
-            }
-            match self.instance_body(node) {
-                Ok(body) => {
-                    noted.u8(u8::from(body.is_some()));
-                    if let Some(body) = opt(body, w) {
-                        self.give_held(&body, given, noted, w)?;
-                    }
-                }
-                Err(error) => {
-                    noted.u8(2);
-                    noted.str(&error.to_string());
-                    Self::give_error(error, given, w);
-                }
-            }
-        }
-        Some(())
-    }
-
     /// What the build says once (`pkg.mono.asked.read_start`).
-    /// Any job may ask: one that refuses a body names a type in its message.
     pub(super) fn start(&self, rows: &mut Rows<'_>) {
         let run = self.run;
         let w = &mut rows.words;

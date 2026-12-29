@@ -1,0 +1,658 @@
+## What a stored result was made from (#2826, #3384): the queries of the
+## program that made it, each with its answer. A later build takes the result
+## while every query still has that answer (`Verifier.unchanged`), and makes it
+## again when one does not: rustc's red-green check of a query's recorded reads,
+## with the early cutoff per answer.
+##
+## Every read kind is recorded directly in hd from the answers the stage
+## receives, and `reads_with_decls` attaches the declaration and body-declaration
+## fingerprints before storing. A build that audits its cache hits makes each
+## stored result again and compares (rustc's `-Z incremental-verify-ich`), and
+## `forget_mask` drops chosen kinds for fault-injection tests (#3303).
+##
+## Cost: O(R log R) to sort/dedup R recorded rows, O(1) amortized lookup per
+## distinct `(kind, id)` in a run via batched `raw_facts` queries, and O(rows +
+## copies) iterative worklist expansion of shared-copy references.
+use std.collections.Set
+use std.testing.{assert, assert_equal}
+
+use pkg.hash.le.{u32_at, u64_at}
+use pkg.hash.stable.{ZERO, hash_order, stable}
+use pkg.hash.xxh3.{Hash128, xxh3_128}
+use pkg.program.asker.Asker
+use pkg.types.bytes_out.{byte_slice, bytes_out}
+use pkg.types.intern.{KINDS, NONE, Paths}
+use pkg.types.wire.{Reader, Writer, reader, writer}
+
+## Read kinds, in wire order (`hd_driver::testing::ReadKind`).
+pub let R_MEMORY: u8 = 0
+pub let R_FIELDS: u8 = 1
+pub let R_EXCLUSIVE: u8 = 2
+pub let R_LENT: u8 = 3
+pub let R_RETURN_LOAN: u8 = 4
+pub let R_BODY: u8 = 5
+pub let R_CONSTANTS: u8 = 6
+pub let R_CALLER: u8 = 7
+pub let R_DECL: u8 = 8
+pub let R_BODY_DECLS: u8 = 9
+pub let R_LOAN_GUARD: u8 = 10
+
+## The kind byte of a placeholder row naming a shared inliner copy's reads.
+## None is stored: `expand_shared` replaces each with the copy's own rows.
+pub let R_SHARED: u8 = 255
+
+## Bytes per recorded read row: 1-byte kind, 16-byte id, 16-byte answer.
+pub let ROW: usize = 33
+
+## Wire offset of the tables at the start of a stored TIR body (`HEADER`).
+let BODY_HEADER: usize = 8
+
+## Encodes one recorded read row.
+pub fn row(kind: u8, id: Hash128, answer: Hash128) -> List[u8]:
+    let mut w = writer()
+    w.u8(kind)
+    w.hash(id)
+    w.hash(answer)
+    w.bytes
+
+## Encodes a placeholder row referencing shared copy `place`.
+pub fn shared_row(place: u32) -> List[u8]:
+    let mut w = writer()
+    w.u8(R_SHARED)
+    w.u32(place)
+    for _ in 0..28:
+        w.u8(0)
+    w.bytes
+
+## Answer digest for `LoanGuard`.
+pub fn guard_answer(passes: bool) -> Hash128:
+    Hash128 { lo: if passes: 1 else: 0, hi: 1 }
+
+## Answer digest for `ReturnLoan` (`NONE` when no parameter is forwarded).
+pub fn loan_answer(param: u32) -> Hash128:
+    if param == NONE: ZERO else: Hash128 { lo: u64(param), hi: 1 }
+
+## Answer digest for a summary section: `ZERO` for absent, else its domain hash.
+pub fn hash_section(told: (&List[u8])?) -> Hash128:
+    match told:
+        .None => ZERO
+        .Some(bytes) =>
+            let mut h = stable("summary-section")
+            h.bytes(bytes, 0, bytes.len())
+            h.finish()
+
+## Whether `kind` is one of the four summary kinds (`Memory`, `Fields`,
+## `Exclusive`, `Lent`).
+pub fn is_summary_kind(kind: u8) -> bool:
+    kind <= R_LENT
+
+## Whether `kind` is answered from Rust's raw body/body-facts tables.
+fn is_raw_fact_kind(kind: u8) -> bool:
+    (
+        kind == R_RETURN_LOAN
+        || kind == R_BODY
+        || kind == R_CONSTANTS
+        || kind == R_CALLER
+        || kind == R_BODY_DECLS
+        || kind == R_LOAN_GUARD
+    )
+
+fn hash_at(bytes: &List[u8], at: usize) -> Hash128:
+    Hash128 { lo: u64_at(bytes, at), hi: u64_at(bytes, at + 8) }
+
+## Expands every `R_SHARED` placeholder row in `rows` into its concrete query
+## rows, visiting each distinct shared copy at most once via an iterative
+## worklist. `fetch_copies` receives a batch of places and returns their raw
+## read blobs in the same order.
+pub fn expand_shared(
+    rows: &List[u8],
+    fetch_copies: fn(&List[u32]) -> List[List[u8]],
+) -> List[u8]:
+    let mut out: List[u8] = []
+    let mut seen: Set[u32] = Set::new()
+    let mut wave: List[List[u8]] = [rows.clone()]
+    while !wave.is_empty():
+        let mut places: List[u32] = []
+        for chunk in &wave:
+            n := chunk.len() / ROW
+            for k in 0..n:
+                at := k * ROW
+                if chunk[at] != R_SHARED:
+                    out.extend(byte_slice(chunk, at, at + ROW))
+                else:
+                    place := u32_at(chunk, at + 1)
+                    if seen.insert(place):
+                        places.push(place)
+        if places.is_empty():
+            break
+        wave = fetch_copies(&places)
+    out
+
+## Host-backed variant of [`expand_shared`] avoiding closure capture of `asker`.
+pub fn expand_shared_host(rows: &List[u8], asker: &mut dyn Asker) -> List[u8]:
+    let mut out: List[u8] = []
+    let mut seen: Set[u32] = Set::new()
+    let mut wave: List[List[u8]] = [rows.clone()]
+    while !wave.is_empty():
+        let mut places: List[u32] = []
+        for chunk in &wave:
+            n := chunk.len() / ROW
+            for k in 0..n:
+                at := k * ROW
+                if chunk[at] != R_SHARED:
+                    out.extend(byte_slice(chunk, at, at + ROW))
+                else:
+                    place := u32_at(chunk, at + 1)
+                    if seen.insert(place):
+                        places.push(place)
+        if places.is_empty():
+            break
+        wave = fetch_copy_reads(asker, &places)
+    out
+
+# One decoded 33-byte row for fast sorting and deduplication.
+@derive(Clone, Eq)
+struct RowEntry:
+    kind: u8
+    id: Hash128
+    answer: Hash128
+
+fn row_order(a: &RowEntry, b: &RowEntry) -> Ordering:
+    let c = a.kind.cmp(&b.kind)
+    if c != .Equal:
+        return c
+    # Bytewise order matches Rust `[u8; 33]::sort` (little-endian u64s).
+    let c = a.id.lo.cmp(&b.id.lo)
+    if c != .Equal:
+        return c
+    let c = a.id.hi.cmp(&b.id.hi)
+    if c != .Equal:
+        return c
+    let c = a.answer.lo.cmp(&b.answer.lo)
+    if c != .Equal:
+        return c
+    a.answer.hi.cmp(&b.answer.hi)
+
+## Sorts and deduplicates `rows` into canonical stored form, dropping any kind
+## whose bit is set in `forget_mask`. Returns `.None` if the same `(kind, id)`
+## was answered two different ways (such an entry must not be stored).
+pub fn kept_reads(rows: &List[u8], forget_mask: u16) -> List[u8]?:
+    if rows.len() % ROW != 0:
+        return .None
+    n := rows.len() / ROW
+    let mut list: List[RowEntry] = List::with_capacity(n)
+    for k in 0..n:
+        at := k * ROW
+        kind := rows[at]
+        if kind > R_LOAN_GUARD:
+            continue
+        if (forget_mask >> u16(kind)) & 1 != 0:
+            continue
+        list.push(RowEntry { kind, id: hash_at(rows, at + 1), answer: hash_at(rows, at + 17) })
+    list.sort_by(row_order)
+    let mut out = writer()
+    let mut prev: RowEntry? = .None
+    for entry in &list:
+        match &prev:
+            .Some(last) =>
+                if last.kind == entry.kind && last.id == entry.id:
+                    if last.answer != entry.answer:
+                        return .None
+                    continue
+            .None => pass
+        out.u8(entry.kind)
+        out.hash(entry.id)
+        out.hash(entry.answer)
+        prev = .Some(entry.clone())
+    .Some(out.bytes)
+
+## Collects all `R_BODY` path hashes present in expanded `rows`.
+pub fn body_reads(rows: &List[u8]) -> List[Hash128]:
+    let mut out: List[Hash128] = []
+    n := rows.len() / ROW
+    for k in 0..n:
+        at := k * ROW
+        if rows[at] == R_BODY:
+            out.push(hash_at(rows, at + 1))
+    out
+
+fn child_hash_slice(parent: Hash128, kind: u8, bytes: &List[u8], start: usize, len: usize) -> Hash128:
+    let mut out = bytes_out(29 + len)
+    out.str("path")
+    out.u64(parent.lo)
+    out.u64(parent.hi)
+    out.u8(kind)
+    out.u32(u32(len))
+    out.bytes(bytes, start, start + len)
+    xxh3_128(&out.done())
+
+## Reads the stable path hashes from wire tables starting at `offset` in `bytes`
+## without cloning `bytes` or allocating segment strings (`Tables::read_path_hashes`).
+## Returns `.None` if malformed.
+pub fn path_hashes_at(bytes: &List[u8], offset: usize) -> List[Hash128]?:
+    total := bytes.len()
+    if offset + 4 > total:
+        return .None
+    count := usize(u32_at(bytes, offset))
+    let mut pos = offset + 4
+    let mut out: List[Hash128] = List::with_capacity(count)
+    for _ in 0..count:
+        if pos + 9 > total:
+            return .None
+        parent := u32_at(bytes, pos)
+        kind := bytes[pos + 4]
+        seg_len := usize(u32_at(bytes, pos + 5))
+        pos += 9
+        if kind >= KINDS || pos + seg_len > total:
+            return .None
+        parent_hash := if parent == NONE:
+            ZERO
+        else:
+            let .Some(h) = out.get(usize(parent)) else:
+                return .None
+            h
+        out.push(child_hash_slice(parent_hash, kind, bytes, pos, seg_len))
+        pos += seg_len
+    .Some(out)
+
+## Reads the stable path hashes from a wire body's tables (after its 8-byte
+## header).
+pub fn path_hashes_of_wire(wire: &List[u8]) -> List[Hash128]?:
+    path_hashes_at(wire, BODY_HEADER)
+
+## Whether `def` lies in the `std` package.
+pub fn is_std_path(paths: &Paths, def: u32) -> bool:
+    let mut at = def
+    while at != NONE && paths.parent(at) != NONE:
+        at = paths.parent(at)
+    at != NONE && paths.segment(at) == "std"
+
+## Fetches raw read blobs for shared inliner copy `places` from the host.
+pub fn fetch_copy_reads(asker: &mut dyn Asker, places: &List[u32]) -> List[List[u8]]:
+    if places.is_empty():
+        return []
+    let mut req = writer()
+    req.len(places.len())
+    for p in places:
+        req.u32(*p)
+    let mut r = reader(asker.ask("copies_reads", &req.bytes))
+    [for _ in 0..places.len() => r.blob()]
+
+## Result of a raw-fact lookup: absent (bodiless / built in this run), a known
+## digest, or unwritable (wire failed to read).
+@derive(Clone, Eq)
+pub enum RawFact:
+    Absent
+    Value(hash: Hash128)
+    Unwritable
+
+## Red-green verifier and read-set builder shared by the coordinator, workers,
+## and linker.
+pub struct Verifier:
+    ## Non-std declaration deep hashes, loaded once from `"decls"`.
+    pub decls: Map[Hash128, Hash128] = {}
+    decls_loaded: bool = false
+    ## Memoized raw body/body-facts answers per `(kind, path_hash)`.
+    raw_facts: Map[(u8, Hash128), RawFact] = {}
+    ## Memoized summary digests per `(kind, node_id)` when summaries live on
+    ## the host (used during `Link`, where summaries are read-only).
+    summary_hashes: Map[(u8, Hash128), Hash128] = {}
+    ## Test fault-injection bitmask (`testing::forget_reads`).
+    pub forget_mask: u16 = 0
+
+pub fn verifier(forget_mask: u16) -> Verifier:
+    Verifier { forget_mask }
+
+impl Verifier:
+    ## Loads the program's declaration deep-hash table once.
+    pub fn ensure_decls(&mut self, asker: &mut dyn Asker) -> void:
+        if self.decls_loaded:
+            return
+        self.decls_loaded = true
+        let mut r = reader(asker.ask("decls", &[]))
+        for _ in 0..r.count():
+            path := r.hash()
+            deep := r.hash()
+            self.decls[path] = deep
+
+    ## Queries Rust in one batched `"raw_facts"` call for any `(kind, id)` in
+    ## `wanted` not yet memoized.
+    pub fn prefetch_raw(&mut self, asker: &mut dyn Asker, wanted: &List[(u8, Hash128)]) -> void:
+        let mut missing: List[(u8, Hash128)] = []
+        let mut seen: Set[(u8, Hash128)] = Set::new()
+        for pair in wanted:
+            if !self.raw_facts.contains_key(pair) && seen.insert(*pair):
+                missing.push(*pair)
+        if missing.is_empty():
+            return
+        let mut req = writer()
+        req.len(missing.len())
+        for (kind, id) in &missing:
+            req.u8(kind)
+            req.hash(id)
+        let mut r = reader(asker.ask("raw_facts", &req.bytes))
+        for pair in &missing:
+            status := r.u8()
+            fact := if status == 1:
+                RawFact.Value(r.hash())
+            else if status == 2:
+                RawFact.Unwritable
+            else:
+                RawFact.Absent
+            self.raw_facts[*pair] = fact
+
+    ## Queries Rust in one batched `"summary_hashes"` call for any summary
+    ## `(kind, id)` not yet memoized (used by `Link` where summaries are final).
+    fn prefetch_summaries(&mut self, asker: &mut dyn Asker, wanted: &List[(u8, Hash128)]) -> void:
+        let mut missing: List[(u8, Hash128)] = []
+        let mut seen: Set[(u8, Hash128)] = Set::new()
+        for pair in wanted:
+            if !self.summary_hashes.contains_key(pair) && seen.insert(*pair):
+                missing.push(*pair)
+        if missing.is_empty():
+            return
+        let mut req = writer()
+        req.len(missing.len())
+        for (kind, id) in &missing:
+            req.u8(kind)
+            req.hash(id)
+        let mut r = reader(asker.ask("summary_hashes", &req.bytes))
+        for pair in &missing:
+            if r.u8() != 0:
+                self.summary_hashes[*pair] = r.hash()
+
+    ## Prefetches all `decls`, `raw_facts`, and (when `has_local_summaries` is
+    ## false) `summary_hashes` needed to verify a batch of `reads` blobs in at
+    ## most one host round-trip per category.
+    pub fn prefetch_batch(
+        &mut self,
+        asker: &mut dyn Asker,
+        all_reads: &List[List[u8]],
+        has_local_summaries: bool,
+    ) -> void:
+        let mut need_decls = false
+        let mut raw: List[(u8, Hash128)] = []
+        let mut sums: List[(u8, Hash128)] = []
+        for reads in all_reads:
+            if reads.len() % ROW != 0:
+                continue
+            n := reads.len() / ROW
+            for k in 0..n:
+                at := k * ROW
+                kind := reads[at]
+                id := hash_at(reads, at + 1)
+                if kind == R_DECL:
+                    need_decls = true
+                else if is_raw_fact_kind(kind):
+                    raw.push((kind, id))
+                else if is_summary_kind(kind) && !has_local_summaries:
+                    sums.push((kind, id))
+        if need_decls:
+            self.ensure_decls(asker)
+        if !raw.is_empty():
+            self.prefetch_raw(asker, &raw)
+        if !sums.is_empty():
+            self.prefetch_summaries(asker, &sums)
+
+    ## Records an in-process summary digest (used by `Coordinator` so
+    ## `unchanged(..., true, true)` never queries the host for summaries).
+    pub fn set_summary(&mut self, kind: u8, id: Hash128, digest: Hash128) -> void:
+        self.summary_hashes[(kind, id)] = digest
+
+    ## Looks up a previously prefetched raw-fact digest (e.g. `R_BODY`).
+    pub fn raw_fact_hash(&self, kind: u8, id: Hash128) -> Hash128?:
+        match self.raw_facts.get(&(kind, id)):
+            .Some(.Value(h)) => .Some(h)
+            _ => .None
+
+    ## Whether every query recorded in `reads` still has its recorded answer.
+    ## When `local_summaries` is true, summary rows are answered from local
+    ## `set_summary` entries (absent -> `ZERO`) without querying the host;
+    ## otherwise they are prefetched from `"summary_hashes"` when `summarizes`
+    ## is true (when `summarizes` is false, any summary row fails).
+    pub fn unchanged(
+        &mut self,
+        asker: &mut dyn Asker,
+        reads: &List[u8],
+        summarizes: bool,
+        local_summaries: bool,
+    ) -> bool:
+        if reads.len() % ROW != 0:
+            return false
+        n := reads.len() / ROW
+        # Prefetch only entries not already memoized, avoiding cloning `reads`.
+        let mut need_decls = false
+        let mut raw: List[(u8, Hash128)] = []
+        let mut sums: List[(u8, Hash128)] = []
+        for k in 0..n:
+            at := k * ROW
+            kind := reads[at]
+            if kind == R_DECL:
+                if !self.decls_loaded:
+                    need_decls = true
+            else if is_raw_fact_kind(kind):
+                pair := (kind, hash_at(reads, at + 1))
+                if !self.raw_facts.contains_key(&pair):
+                    raw.push(pair)
+            else if is_summary_kind(kind) && summarizes && !local_summaries:
+                pair := (kind, hash_at(reads, at + 1))
+                if !self.summary_hashes.contains_key(&pair):
+                    sums.push(pair)
+        if need_decls:
+            self.ensure_decls(asker)
+        if !raw.is_empty():
+            self.prefetch_raw(asker, &raw)
+        if !sums.is_empty():
+            self.prefetch_summaries(asker, &sums)
+        for k in 0..n:
+            at := k * ROW
+            kind := reads[at]
+            if kind > R_LOAN_GUARD:
+                return false
+            id := hash_at(reads, at + 1)
+            expected := hash_at(reads, at + 17)
+            let now: Hash128? = if kind == R_DECL:
+                self.decls.get(&id).copied()
+            else if is_summary_kind(kind):
+                if !summarizes:
+                    .None
+                else if local_summaries:
+                    .Some(self.summary_hashes.get(&(kind, id)).copied().unwrap_or(ZERO))
+                else:
+                    self.summary_hashes.get(&(kind, id)).copied()
+            else:
+                match self.raw_facts.get(&(kind, id)):
+                    .Some(.Value(h)) => .Some(h)
+                    _ => .None
+            if now != .Some(expected):
+                return false
+        true
+
+    ## Builds the canonical stored reads blob for an entry: expands `R_SHARED`
+    ## rows directly into `RowEntry`s without per-row allocations, adds `R_DECL`
+    ## rows for all declared paths among `named_paths` (output bodies + type
+    ## arguments), adds `R_BODY_DECLS` rows for `own_paths` and all `R_BODY`
+    ## reads, and sorts/dedups directly into a single `BytesOut` buffer.
+    pub fn reads_with_decls(
+        &mut self,
+        asker: &mut dyn Asker,
+        own_paths: &List[Hash128],
+        named_paths: &List[Hash128],
+        raw_reads: &List[u8],
+    ) -> List[u8]?:
+        if raw_reads.len() % ROW != 0:
+            return .None
+        self.ensure_decls(asker)
+        let mut entries: List[RowEntry] = List::with_capacity(raw_reads.len() / ROW + named_paths.len() + own_paths.len())
+        let mut bodies: List[Hash128] = own_paths.clone()
+        let mut seen: Set[u32] = Set::new()
+        let mut places: List[u32] = []
+        # Wave 0: scan `raw_reads` directly with zero clone.
+        n0 := raw_reads.len() / ROW
+        for k in 0..n0:
+            at := k * ROW
+            kind := raw_reads[at]
+            if kind == R_SHARED:
+                place := u32_at(raw_reads, at + 1)
+                if seen.insert(place):
+                    places.push(place)
+            else if kind <= R_LOAN_GUARD:
+                id := hash_at(raw_reads, at + 1)
+                if kind == R_BODY:
+                    bodies.push(id)
+                if (self.forget_mask >> u16(kind)) & 1 == 0:
+                    entries.push(RowEntry { kind, id, answer: hash_at(raw_reads, at + 17) })
+        # Remaining waves: shared copies fetched in batches.
+        while !places.is_empty():
+            wave := fetch_copy_reads(asker, &places)
+            places = []
+            for chunk in &wave:
+                if chunk.len() % ROW != 0:
+                    return .None
+                cn := chunk.len() / ROW
+                for k in 0..cn:
+                    at := k * ROW
+                    kind := chunk[at]
+                    if kind == R_SHARED:
+                        place := u32_at(chunk, at + 1)
+                        if seen.insert(place):
+                            places.push(place)
+                    else if kind <= R_LOAN_GUARD:
+                        id := hash_at(chunk, at + 1)
+                        if kind == R_BODY:
+                            bodies.push(id)
+                        if (self.forget_mask >> u16(kind)) & 1 == 0:
+                            entries.push(RowEntry { kind, id, answer: hash_at(chunk, at + 17) })
+        # Append R_DECL rows (if not forgotten).
+        if (self.forget_mask >> u16(R_DECL)) & 1 == 0 && !named_paths.is_empty():
+            let mut decl_paths = named_paths.clone()
+            decl_paths.sort_by(hash_order)
+            let mut prev_decl: Hash128? = .None
+            for path in &decl_paths:
+                if prev_decl == .Some(*path):
+                    continue
+                prev_decl = .Some(*path)
+                match self.decls.get(path):
+                    .Some(deep) => entries.push(RowEntry { kind: R_DECL, id: *path, answer: *deep })
+                    .None => pass
+        # Prefetch and append R_BODY_DECLS rows.
+        if !bodies.is_empty():
+            bodies.sort_by(hash_order)
+            let mut unique_bodies: List[Hash128] = []
+            for p in &bodies:
+                if unique_bodies.last() != .Some(*p):
+                    unique_bodies.push(*p)
+            wanted := [for p in &unique_bodies => (R_BODY_DECLS, *p)]
+            self.prefetch_raw(asker, &wanted)
+            keep_bd := (self.forget_mask >> u16(R_BODY_DECLS)) & 1 == 0
+            for path in &unique_bodies:
+                match self.raw_facts.get(&(R_BODY_DECLS, *path)):
+                    .Some(.Value(digest)) =>
+                        if keep_bd:
+                            entries.push(RowEntry { kind: R_BODY_DECLS, id: *path, answer: digest })
+                    .Some(.Unwritable) => return .None
+                    _ => pass
+        entries.sort_by(row_order)
+        let mut out = bytes_out(entries.len() * ROW)
+        let mut has_prev = false
+        let mut prev_kind: u8 = 0
+        let mut prev_id = ZERO
+        let mut prev_answer = ZERO
+        for entry in &entries:
+            if has_prev && prev_kind == entry.kind && prev_id == entry.id:
+                if prev_answer != entry.answer:
+                    return .None
+                continue
+            out.u8(entry.kind)
+            out.u64(entry.id.lo)
+            out.u64(entry.id.hi)
+            out.u64(entry.answer.lo)
+            out.u64(entry.answer.hi)
+            has_prev = true
+            prev_kind = entry.kind
+            prev_id = entry.id
+            prev_answer = entry.answer
+        .Some(out.done())
+
+tests:
+    struct FakeHost:
+        decls: Map[Hash128, Hash128] = {}
+        raw: Map[(u8, Hash128), RawFact] = {}
+        asked: usize = 0
+
+    impl Asker for FakeHost:
+        fn ask(&mut self, kind: string, request: &List[u8]) -> List[u8]:
+            self.asked += 1
+            let mut w = writer()
+            if kind == "decls":
+                w.len(self.decls.len())
+                for (p, d) in &self.decls:
+                    w.hash(*p)
+                    w.hash(*d)
+                return w.bytes
+            if kind == "raw_facts":
+                let mut r = reader(request.clone())
+                for _ in 0..r.count():
+                    k := r.u8()
+                    id := r.hash()
+                    match self.raw.get(&(k, id)):
+                        .Some(.Value(h)) =>
+                            w.u8(1)
+                            w.hash(h)
+                        .Some(.Unwritable) => w.u8(2)
+                        _ => w.u8(0)
+                return w.bytes
+            []
+
+    fn h(n: u64) -> Hash128:
+        Hash128 { lo: n, hi: 0 }
+
+    it("expands each shared copy below a job once"):
+        inner := row(R_BODY, h(1), h(10))
+        let mut outer = shared_row(0)
+        outer.extend(row(R_BODY, h(2), h(20)))
+        copies := [inner, outer]
+        let mut job: List[u8] = []
+        for _ in 0..3:
+            job.extend(shared_row(1))
+            job.extend(shared_row(0))
+        job.extend(row(R_BODY, h(3), h(30)))
+        expanded := expand_shared(&job, fn(places): [for p in places => copies[usize(*p)].clone()])
+        assert_equal(expanded.len(), 3 * ROW)
+        let mut bodies = body_reads(&expanded)
+        bodies.sort_by(hash_order)
+        assert_equal(bodies, [h(1), h(2), h(3)])
+
+    it("deduplicates identical rows, rejects conflicts, and applies forget_mask"):
+        let mut rows = row(R_BODY, h(2), h(20))
+        rows.extend(row(R_BODY, h(1), h(10)))
+        rows.extend(row(R_BODY, h(2), h(20)))
+        kept := kept_reads(&rows, 0).unwrap()
+        assert_equal(kept.len(), 2 * ROW)
+        # Drop R_BODY via forget_mask.
+        forgot := kept_reads(&rows, 1u16 << u16(R_BODY)).unwrap()
+        assert_equal(forgot.len(), 0)
+        # Conflicting answers for same (kind, id) return .None.
+        rows.extend(row(R_BODY, h(1), h(99)))
+        assert(kept_reads(&rows, 0).is_none())
+
+    it("verifies reads in one batched host round-trip and detects edits"):
+        let mut host = FakeHost {
+            decls: { h(1): h(101) },
+            raw: { (R_BODY, h(2)): .Value(h(202)), (R_BODY_DECLS, h(2)): .Value(h(303)) },
+        }
+        let mut v = verifier(0)
+        stored := v.reads_with_decls(
+            &mut host,
+            &[h(2)],
+            &[h(1), h(99)],
+            &row(R_BODY, h(2), h(202)),
+        ).unwrap()
+        assert_equal(stored.len(), 3 * ROW)
+        # Fresh verifier validates against current host.
+        let mut v2 = verifier(0)
+        assert(v2.unchanged(&mut host, &stored, false, false))
+        # Edit declaration hash -> stale.
+        host.decls[h(1)] = h(999)
+        let mut v3 = verifier(0)
+        assert(!v3.unchanged(&mut host, &stored, false, false))

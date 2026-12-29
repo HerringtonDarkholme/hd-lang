@@ -20,6 +20,22 @@ pub struct Settings:
     pub program: Hash128 = ZERO
     ## Whether the build audits cache hits by recomputing and comparing.
     pub verify_hits: bool = false
+    ## Whether the test hook `verify_stored_bodies` is armed.
+    pub verify_stored: bool = false
+    ## Bitmask of `ReadKind`s omitted from stored read records (`forget_reads`).
+    pub forget_reads: u16 = 0
+    ## Whether `Host::render_tir` is non-empty (renders `own` views).
+    pub render_tir: bool = false
+    ## Parallelism width (`sched::map_width()`).
+    pub threads: u32 = 1
+    ## Whether `EntryKind::Collected` entries are read and written.
+    pub keeps_collections: bool = false
+    ## Whether the root package is `std`.
+    pub package_is_std: bool = false
+    ## Shared toolchain hash for std cache entries (`stored-toolchain-v1`).
+    pub shared_toolchain: Hash128 = ZERO
+    ## Base digest for `EntryKind::Collected` keys (run settings + package + goal).
+    pub collection_base: Hash128 = ZERO
     pub pipeline: *Pipeline = box(Pipeline { name: "stage", flags: 0 })
 
 impl Settings:
@@ -39,6 +55,23 @@ pub fn read_settings(r: &mut Reader) -> Settings:
     shares := r.u8() != 0
     program := r.hash()
     verify_hits := r.u8() != 0
+    let mut verify_stored = false
+    let mut forget_reads: u16 = 0
+    let mut render_tir = false
+    let mut threads: u32 = 1
+    let mut keeps_collections = false
+    let mut package_is_std = false
+    let mut shared_toolchain = ZERO
+    let mut collection_base = ZERO
+    if !r.at_end():
+        verify_stored = r.u8() != 0
+        forget_reads = u16(r.u32())
+        render_tir = r.u8() != 0
+        threads = r.u32()
+        keeps_collections = r.u8() != 0
+        package_is_std = r.u8() != 0
+        shared_toolchain = r.hash()
+        collection_base = r.hash()
     chosen := box(pipeline(wasmtime, optimized))
     whole := chosen.has(F_SUMMARIES)
     Settings {
@@ -51,5 +84,13 @@ pub fn read_settings(r: &mut Reader) -> Settings:
         shares,
         program,
         verify_hits,
+        verify_stored,
+        forget_reads,
+        render_tir,
+        threads,
+        keeps_collections,
+        package_is_std,
+        shared_toolchain,
+        collection_base,
         pipeline: chosen,
     }

@@ -5,7 +5,7 @@
 //! is, only hd knows, so the rows of types are stepped over.
 
 use hd_base::wire::{Reader, Writer};
-use hd_base::{DefId, Hash128, HashMap, HashSet, PathId};
+use hd_base::{DefId, Hash128, HashMap, PathId};
 
 use crate::paths::{PathKind, PathTable};
 use crate::tir::u32_of;
@@ -14,15 +14,6 @@ const NONE: u32 = u32::MAX;
 
 /// The tag of a type that a stage names by the hash of its row (`TAG_HASHED`).
 const HASHED: u8 = 29;
-
-/// What an instance of a stage has of the rows that a build tells once.
-#[derive(Default)]
-pub struct Told {
-    /// The deep types whose rows it was told, by hash.
-    pub deep: HashSet<Hash128>,
-    /// The instances whose rows it was told, by name.
-    pub nodes: HashSet<Hash128>,
-}
 
 /// Collects the rows of the paths that one blob names.
 pub struct TableWriter<'a> {

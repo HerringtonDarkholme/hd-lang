@@ -1,24 +1,27 @@
-//! The driver's answers to the optimizer's stage ([`crate::opt_stage`]):
-//! what the build knows of a type, an item and a callee, one answer for all
-//! of each, and the checked bodies the inliner copies
-//! (`selfhost/src/program/items.hd` and `build.hd` read them).
+//! Thin host answer dispatcher for the `opt` and `code` stages
+//! (`selfhost/src/program/`): immutable program/body lookups, opaque cache and
+//! blob primitives, shared cross-worker byte tables, and coordinator
+//! `par_opt_batch` dispatch.
 //!
-//! Every answer is a function of the program alone, never of a summary the
-//! walk is still making, so an instance may keep it. Only whether another
-//! instance made a copy yet ([`super::copies`]) is of the moment, and no
-//! result depends on that. It states what it read
-//! ([`super::own::reads`]), by which a later build knows when to build
-//! what used it again.
+//! No red-green verification, recollection, summary semantics, or read-set
+//! tracking lives here: hd records and verifies all read rows itself
+//! (`selfhost/src/program/red_green.hd`).
 
-use super::own::reads::Reads;
+use std::sync::Arc;
 
-use crate::tables::{Tables, Told};
-use crate::tir::NONE;
+use crate::tables::Tables;
+use crate::tir::{NONE, u32_of};
 use hd_base::wire::{Reader, Writer};
-use hd_base::{DefId, SliceSort as _};
+use hd_base::{DefId, Hash128, PathId, SliceSort as _};
+use hd_cache::EntryKind;
 
-use super::Env;
-use super::opt_stage::Message;
+use super::own::SummarySlots;
+use super::{Env, LazyBody, lock};
+
+/// `EntryKind` wire tags shared with `selfhost/src/program/coordinator.hd`.
+const KIND_OWNED: u8 = 0;
+const KIND_EFFECTS: u8 = 1;
+const KIND_COLLECTED: u8 = 2;
 
 /// One word, a bit for each of `bits` in order.
 pub(super) fn flags(bits: &[bool]) -> u32 {
@@ -35,7 +38,6 @@ pub(super) fn opt<T>(value: Option<T>, w: &mut Writer) -> Option<T> {
 #[derive(Clone, Copy)]
 pub(super) struct Question<'a> {
     pub(super) kind: &'a str,
-    /// Its tables and words.
     pub(super) bytes: &'a [u8],
 }
 
@@ -50,24 +52,165 @@ impl<'a> Question<'a> {
     }
 }
 
+fn entry_kind(tag: u8) -> Option<EntryKind> {
+    match tag {
+        KIND_OWNED => Some(EntryKind::Owned),
+        KIND_EFFECTS => Some(EntryKind::Effects),
+        KIND_COLLECTED => Some(EntryKind::Collected),
+        _ => None,
+    }
+}
+
+fn optional_hash(v: Option<u64>) -> Hash128 {
+    Hash128(v.map_or(0, |v| 1 << 64 | u128::from(v)))
+}
+
 impl Env<'_> {
-    /// Tables, then item `def`'s row.
-    pub(super) fn write_def(&self, def: DefId, w: &mut Message<'_>) {
+    /// Answers a worker or linker question.
+    pub(super) fn worker_answer(&self, asked: Question<'_>) -> Vec<u8> {
+        self.dispatch_answer(asked, false).unwrap_or_default()
+    }
+
+    /// Answers a coordinator question (includes `par_opt_batch`,
+    /// `set_summaries`, `render_own`).
+    pub(super) fn coordinator_answer(&self, asked: Question<'_>) -> Vec<u8> {
+        self.dispatch_answer(asked, true).unwrap_or_default()
+    }
+
+    fn dispatch_answer(&self, asked: Question<'_>, is_coordinator: bool) -> Option<Vec<u8>> {
+        let bytes = asked.bytes;
+        match asked.kind {
+            // Raw-binary (no leading tables header) primitives.
+            "deep_take" => {
+                let mut r = Reader::new(bytes);
+                let hash = r.hash();
+                return r
+                    .ok()
+                    .then(|| self.run.deep_take(hash).map_or_default(|b| b.to_vec()));
+            }
+            "deep_put" => {
+                self.run.deep_put(&mut Reader::new(bytes))?;
+                return Some(Vec::new());
+            }
+            "blob_put" => return self.blob_put(bytes),
+            "blob_get" => return self.blob_get(bytes),
+            "blob_outline" => return self.blob_outline(bytes),
+            "cache_get" => return self.cache_get(bytes),
+            "cache_put" => return self.cache_put(bytes),
+            "cache_count" => return self.cache_count(bytes),
+            "decls" => return Some(self.decls_answer()),
+            "raw_facts" => return self.raw_facts_answer(bytes),
+            "summary_hashes" => return self.summary_hashes_answer(bytes),
+            "effects_get" => return self.effects_get(bytes),
+            "effects_put" => return self.effects_put(bytes),
+            "copies_get" => return self.copies_get(bytes),
+            "copies_put" => return self.copies_put(bytes),
+            "copies_cycle" => return self.copies_cycle(bytes),
+            "copies_reads" => return self.copies_reads(bytes),
+            "own_summaries" => return self.own_summaries_answer(bytes),
+            "set_summaries" if is_coordinator => return self.set_summaries(bytes),
+            "par_opt_batch" if is_coordinator => return self.par_batch_answer(bytes),
+            "note_error" => {
+                if let Ok(msg) = str::from_utf8(bytes) {
+                    self.p.note_own_error(msg.to_owned());
+                }
+                return Some(Vec::new());
+            }
+            "check_stored" => return self.check_stored_answer(bytes),
+            "render_own" if is_coordinator => return self.render_own_answer(bytes),
+            _ => {}
+        }
+
+        // Table-prefixed queries.
+        let r = &mut Reader::new(bytes);
+        let t = self.run.tables(r)?;
+        let mut w = Writer::default();
+        match asked.kind {
+            "start" => self.rows(&mut w, |rows| self.start(rows)),
+            "section" => w.blob(self.p.items.section(r.u32())?),
+            "docs" => w.blob(self.p.items.docs(r.u32())?),
+            "impls" => self.impls_of(r, &t, &mut w)?,
+            "plans" => self.plans_of(r, &t, &mut w)?,
+            "item" => self.items_answer(false, r, &t, &mut w)?,
+            "untyped" => self.items_answer(true, r, &t, &mut w)?,
+            "body" => self.body_answer(t.def(r.u32())?, &mut w),
+            "guards" => self.guards_answer(t.def(r.u32())?, &mut w),
+            "loan" => self.loan_answer(t.def(r.u32())?, &mut w),
+            "sole_caller" => {
+                let def = t.def(r.u32())?;
+                let id = self.path_of(def);
+                let caller = self.unique_caller(id);
+                self.write_def(caller.unwrap_or(DefId::NONE), &mut w);
+            }
+            "constant" => self.constant_answer(t.def(r.u32())?, &mut w),
+            "sources" => {
+                for _ in 0..r.count() {
+                    self.write_source(t.def(r.u32())?, &mut w);
+                }
+            }
+            "c_hosts" => w.blob(self.run.host_owners()),
+            "c_build" => w.u64(self.build_id()),
+            "c_sections" => {
+                let numbers: Vec<u32> = self.p.items.listed().map(|(n, _)| n).collect();
+                w.len_of(&numbers);
+                for n in numbers {
+                    w.u32(n);
+                }
+            }
+            "c_owned" => {
+                let def = t.def(r.u32())?;
+                let kept = lock(&self.p.back.owned_items).get(&def).cloned();
+                let body = kept
+                    .as_ref()
+                    .and_then(|k| self.run.kept_body(self.p, k).map(|b| b.outline().to_vec()));
+                w.u32(0);
+                w.blob(body.as_deref().unwrap_or_default());
+            }
+            _ => return None,
+        }
+        r.ok().then_some(w.bytes)
+    }
+
+    pub(super) fn write_def(&self, def: DefId, w: &mut Writer) {
         let mut tables = self.run.blank();
         let row = tables.def(def);
         tables.write(w);
         w.u32(row);
     }
 
-    /// Whether `def` has a checked body, then the hash of its bytes, what its
-    /// reader changes in it (`pkg.tir.edits`), and the bytes as the store has them.
-    fn write_code(&self, def: DefId, w: &mut Message<'_>) {
+    fn path_of(&self, def: DefId) -> Hash128 {
+        self.run.paths.hash(PathId::from_raw(def.raw()))
+    }
+
+    fn passes_loan(&self, b: &LazyBody, id: Hash128) -> bool {
+        (b.wire.as_ref())
+            .and_then(|(m, ..)| self.run.body_facts(*m))
+            .is_none_or(|facts| facts.guards.contains(&id))
+    }
+
+    fn forwards(&self, body: &LazyBody, id: Hash128) -> Option<u32> {
+        let (m, ..) = body.wire.as_ref()?;
+        self.run.body_facts(*m)?.returned.get(&id).copied()
+    }
+
+    fn unique_caller(&self, id: Hash128) -> Option<DefId> {
+        let m = self.p.bodies.all.get(&id)?.wire.as_ref()?.0;
+        if usize::from(self.run.table.modules[m].package) + 1 == self.run.table.packages.len() {
+            return None;
+        }
+        self.run.body_facts(m)?.callers.get(&id).copied()
+    }
+
+    fn body_answer(&self, def: DefId, w: &mut Writer) {
         let run = self.run;
-        let found = run.lazy_body(self.p, def).and_then(|b| {
+        let lazy = run.lazy_body(self.p, def);
+        let record = !run.is_std_def(def) && lazy.is_some();
+        let code = lazy.and_then(|b| {
             let (m, bytes) = b.code()?;
             Some((b, m, bytes))
         });
-        let Some((b, m, bytes)) = opt(found, w) else {
+        w.u8(u8::from(code.is_some()) | (u8::from(record) << 1));
+        let Some((b, m, bytes)) = code else {
             return;
         };
         run.count_read(b);
@@ -86,162 +229,124 @@ impl Env<'_> {
         w.blob(bytes);
     }
 
-    /// The answer to a question of the stage; `None` for one that does not
-    /// read, which the stage takes as an answer that does not.
-    ///
-    /// Cost: the answer's own query and the wire form of what it names. A
-    /// kept answer is asked for once in an instance's life.
-    pub(super) fn opt_answer(&self, asked: Question<'_>, told: &mut Told) -> Option<Vec<u8>> {
-        let r = &mut Reader::new(asked.bytes);
-        let t = self.run.tables(r)?;
-        let mut w = Message::answer(told);
-        self.answer(asked.kind, r, &t, &mut w)?;
-        r.ok().then(|| w.stated())
+    fn guards_answer(&self, def: DefId, w: &mut Writer) {
+        let Some(body) = self.run.lazy_body(self.p, def) else {
+            w.u8(1);
+            return;
+        };
+        let id = self.path_of(def);
+        let passes = self.passes_loan(body, id);
+        let record = !self.run.is_std_def(def);
+        w.u8(u8::from(passes) | (u8::from(record) << 1));
     }
 
-    /// Writes [`Self::opt_answer`]'s words.
-    fn answer(
+    fn loan_answer(&self, def: DefId, w: &mut Writer) {
+        let Some(body) = self.run.lazy_body(self.p, def) else {
+            w.u8(0);
+            w.u32(NONE);
+            return;
+        };
+        let id = self.path_of(def);
+        let param = self.forwards(body, id);
+        w.u8(u8::from(!self.run.is_std_def(def)));
+        w.u32(param.unwrap_or(NONE));
+    }
+
+    fn constant_answer(&self, def: DefId, w: &mut Writer) {
+        let run = self.run;
+        let Some(m) = run.item_module(def).map(hd_base::ModuleId::idx) else {
+            w.u8(0);
+            self.write_def(DefId::NONE, w);
+            return;
+        };
+        let names = &run.paths;
+        let path = &run.table.modules[m].path;
+        let init = crate::check::init::default_body_def(names, names.item(path, "init"), "init");
+        let Some((constants, digest)) = run.body_facts(m).map(|f| &f.constants) else {
+            w.u8(0);
+            self.write_def(DefId::NONE, w);
+            return;
+        };
+        let non_std_mod = usize::from(run.table.modules[m].package) + 1 != run.table.packages.len();
+        let is_const = constants.contains(&def);
+        let init_body = if is_const && !run.is_std_def(init) {
+            self.p.body_entry(self.path_of(init), init)
+        } else {
+            None
+        };
+        let bits = u8::from(non_std_mod)
+            | (u8::from(is_const) << 1)
+            | (u8::from(init_body.is_some()) << 2);
+        w.u8(bits);
+        self.write_def(init, w);
+        if non_std_mod {
+            w.hash(*digest);
+        }
+        if let Some(body) = init_body {
+            w.hash(body.tir_hash().unwrap_or_default());
+        }
+    }
+
+    fn items_answer(
         &self,
-        kind: &str,
+        untyped: bool,
         r: &mut Reader<'_>,
         t: &Tables,
-        w: &mut Message<'_>,
+        w: &mut Writer,
     ) -> Option<()> {
-        match kind {
-            "start" => self.rows(w, |rows| self.start(rows)),
-            // The stored declarations of a module or a unit, by number.
-            "section" => w.blob(self.p.items.section(r.u32())?),
-            "docs" => w.blob(self.p.items.docs(r.u32())?),
-            "guards" => {
-                let guards = self.returns_guard(t.def(r.u32())?, &mut w.reads);
-                w.u8(u8::from(guards));
-            }
-            // The parameter that every result of the item's checked body is.
-            "loan" => {
-                let param = self.returned_param(t.def(r.u32())?, &mut w.reads);
-                w.u32(param.unwrap_or(NONE));
-            }
-            "summaries" | "summarized" => self.effect_answer(kind, r, w)?,
-            "kept_effects" => self.kept_effects(r, w),
-            "keep_effects" => self.keep_effects(r, w.told)?,
-            "impls" => self.impls_of(r, t, w)?,
-            "plans" => self.plans_of(r, t, w)?,
-            "copy" => self.copy_answer(r, w)?,
-            "copied" => self.copied_answer(r, w)?,
-            "cycle" => self.cycle_answer(r, w)?,
-            "body" | "sole_caller" | "constant" => self.body_answer(kind, r, t, w)?,
-            _ => return None,
-        }
-        Some(())
-    }
-
-    /// The items that a question names, over one set of tables
-    /// (`pkg.program.items.read_raws`), each after what it read,
-    /// as [`Self::summaries_answer`] gives them: a stage asks for the
-    /// items of many bodies at once, and each body reads its own alone.
-    /// `None`, before the answer names a type, for a question that does not
-    /// read.
-    pub(super) fn items_answer(
-        &self,
-        kind: &str,
-        bytes: &[u8],
-        told: &mut Told,
-    ) -> Option<Vec<u8>> {
-        let r = &mut Reader::new(bytes);
-        let t = self.run.tables(r)?;
-        let defs = (0..r.count()).map(|_| t.def(r.u32()));
-        let defs = defs.collect::<Option<Vec<_>>>()?;
-        if !r.ok() {
-            return None;
-        }
-        let mut w = Message::answer(told);
-        let mut out = Writer::default();
+        let defs: Vec<DefId> = (0..r.count())
+            .map(|_| t.def(r.u32()))
+            .collect::<Option<_>>()?;
         for def in defs {
-            let mut reads = Reads::default();
-            let mut item = Writer::default();
-            match kind {
-                "item" => self.raw_item(def, &mut item)?,
-                _ => self.untyped_item(def, &mut item, &mut reads)?,
-            }
-            out.blob(reads.rows());
-            out.bytes.extend(item.bytes);
-        }
-        w.bytes.extend(out.bytes);
-        Some(w.stated())
-    }
-
-    /// One item (`pkg.program.items.read_raws`): a byte of what no declaration
-    /// says, then the number of its module's section.
-    fn raw_item(&self, def: DefId, w: &mut Writer) -> Option<()> {
-        let section = self.p.items.module_section(def);
-        let held = self.run.scenario_hold_target();
-        let held = held.is_some_and(|(held, _)| held == def);
-        let fetched = (self.run.lazy_body(self.p, def))
-            .and_then(|b| b.wire.as_ref())
-            .is_some_and(|(m, ..)| {
-                self.run.fetched[usize::from(self.run.table.modules[*m].package)]
-            });
-        let bits = [
-            section.is_some(),
-            self.has_body(def),
-            false,
-            false,
-            held,
-            self.entry_root(def),
-            fetched,
-        ];
-        w.u8(u8::try_from(flags(&bits)).ok()?);
-        if let Some(number) = section {
-            w.u32(number);
-        }
-        Some(())
-    }
-
-    /// One item with no signature: whether it is an init that suspends, and its
-    /// body, whose types say what it takes and gives.
-    fn untyped_item(&self, def: DefId, w: &mut Writer, reads: &mut Reads) -> Option<()> {
-        let body = self.run.lazy_body(self.p, def);
-        let code = body.and_then(|body| Some((body, body.code()?.1)));
-        let bits = [false, false, self.init_suspends(def), code.is_some()];
-        w.u8(u8::try_from(flags(&bits)).ok()?);
-        if let Some((body, bytes)) = code {
-            self.read_body(def, reads);
-            self.run.count_read(body);
-            w.blob(bytes);
-        }
-        Some(())
-    }
-
-    /// What the stages found of the instances' effects, which one stage
-    /// tells the others (`pkg.program.effects`): the driver reads none of it.
-    /// Of an instance with none, where its body is from, for its key.
-    fn effect_answer(&self, kind: &str, r: &mut Reader<'_>, w: &mut Message<'_>) -> Option<()> {
-        let all = self.run.summaries.as_ref()?;
-        let nodes = self.run.learn_nodes(r, w.told)?;
-        if kind == "summarized" {
-            let found: Vec<_> = nodes.iter().map(|&n| (n, r.blob().into())).collect();
-            if r.ok() {
-                all.effects_found(found);
-            }
-            return Some(());
-        }
-        for (node, told) in nodes.iter().zip(all.effects_of(&nodes)) {
-            if let Some(told) = opt(told, w) {
-                w.blob(&told);
+            if untyped {
+                let body = self.run.lazy_body(self.p, def);
+                let code = body.and_then(|body| Some((body, body.code()?.1)));
+                let record = code.is_some() && !self.run.is_std_def(def);
+                let bits = [
+                    false,
+                    false,
+                    self.init_suspends(def),
+                    code.is_some(),
+                    false,
+                    false,
+                    false,
+                    record,
+                ];
+                w.u8(u8::try_from(flags(&bits)).ok()?);
+                if let Some((body, bytes)) = code {
+                    self.run.count_read(body);
+                    w.blob(bytes);
+                }
             } else {
-                self.write_source(node.def, w);
+                let section = self.p.items.module_section(def);
+                let held = self
+                    .run
+                    .scenario_hold_target()
+                    .is_some_and(|(h, _)| h == def);
+                let fetched = (self.run.lazy_body(self.p, def))
+                    .and_then(|b| b.wire.as_ref())
+                    .is_some_and(|(m, ..)| {
+                        self.run.fetched[usize::from(self.run.table.modules[*m].package)]
+                    });
+                let bits = [
+                    section.is_some(),
+                    self.has_body(def),
+                    false,
+                    false,
+                    held,
+                    self.entry_root(def),
+                    fetched,
+                ];
+                w.u8(u8::try_from(flags(&bits)).ok()?);
+                if let Some(number) = section {
+                    w.u32(number);
+                }
             }
         }
         Some(())
     }
 
-    /// Tables, then each unit that declares one of the words' definitions
-    /// (`pkg.program.choosing.Choosing.read_units`): its number, the path of
-    /// each of its modules, and the numbers of the sections that hold its
-    /// declarations. For no words, each unit with an implementation that no
-    /// goal's trait or type leads to. Cost: a step for each of their modules,
-    /// and for no words, for each module of the program.
-    fn impls_of(&self, r: &mut Reader<'_>, t: &Tables, w: &mut Message<'_>) -> Option<()> {
+    fn impls_of(&self, r: &mut Reader<'_>, t: &Tables, w: &mut Writer) -> Option<()> {
         let mut units = Vec::new();
         let start = r.at_end();
         while !r.at_end() {
@@ -253,8 +358,9 @@ impl Env<'_> {
             |id: hd_base::UnitId| self.p.items.sections_of(id, &table.units[id.idx()].modules);
         if start {
             let reaches = |id| {
-                let mut all = sections(id).into_iter();
-                all.any(|number| self.p.items.reaches_out(number))
+                sections(id)
+                    .into_iter()
+                    .any(|number| self.p.items.reaches_out(number))
             };
             units.extend((table.units.iter()).map(|u| u.id).filter(|&id| reaches(id)));
         }
@@ -277,9 +383,7 @@ impl Env<'_> {
         })
     }
 
-    /// The plan of each tuple template of the words, where it has one, as the
-    /// front stage wrote it (`pkg.types.impl_rows`).
-    fn plans_of(&self, r: &mut Reader<'_>, t: &Tables, w: &mut Message<'_>) -> Option<()> {
+    fn plans_of(&self, r: &mut Reader<'_>, t: &Tables, w: &mut Writer) -> Option<()> {
         while !r.at_end() {
             if let Some(plan) = opt(self.run.tuple_plan(t.def(r.u32())?), w) {
                 w.blob(&plan);
@@ -288,33 +392,7 @@ impl Env<'_> {
         Some(())
     }
 
-    /// The answers an item's checked body gives, from which the stage makes
-    /// every other (`pkg.program.made`).
-    fn body_answer(
-        &self,
-        kind: &str,
-        r: &mut Reader<'_>,
-        t: &Tables,
-        w: &mut Message<'_>,
-    ) -> Option<()> {
-        let def = t.def(r.u32())?;
-        if kind == "sole_caller" {
-            let caller = self.sole_caller(def, &mut w.reads);
-            self.write_def(caller.unwrap_or(DefId::NONE), w);
-            return Some(());
-        }
-        if kind == "body" {
-            self.read_body(def, &mut w.reads);
-            self.write_code(def, w);
-            return Some(());
-        }
-        let init = self.constant_init(def, &mut w.reads);
-        self.write_def(init.unwrap_or(DefId::NONE), w);
-        Some(())
-    }
-
-    /// Where item `def`'s checked body is from (`pkg.program.stored.read_source_entry`):
-    /// a hash and flags (including `entry_root` even when bodiless).
+    /// Where item `def`'s checked body is from (`pkg.program.stored.read_source_entry`).
     pub(crate) fn write_source(&self, def: DefId, w: &mut Writer) {
         let run = self.run;
         let entry = self.entry_root(def);
@@ -335,5 +413,529 @@ impl Env<'_> {
             shown.bytes(entry_bytes.get(at.clone()).unwrap_or_default());
             w.hash(shown.finish());
         }
+    }
+
+    fn blob_put(&self, bytes: &[u8]) -> Option<Vec<u8>> {
+        let mut r = Reader::new(bytes);
+        let mut w = Writer::default();
+        for _ in 0..r.count() {
+            let wire = r.blob();
+            if let Some((kind, len)) = crate::tir::body::outline(wire) {
+                let hash = crate::tir::body::tir_hash(wire);
+                let id = self.run.blobs.put_made(wire.into());
+                w.u8(1);
+                w.u32(id);
+                w.hash(hash);
+                w.u8(kind as u8);
+                w.u32(u32_of(len));
+            } else {
+                w.u8(0);
+            }
+        }
+        r.ok().then_some(w.bytes)
+    }
+
+    fn blob_get(&self, bytes: &[u8]) -> Option<Vec<u8>> {
+        let mut r = Reader::new(bytes);
+        let mut w = Writer::default();
+        for _ in 0..r.count() {
+            let id = r.u32();
+            match self.run.blobs.get(id) {
+                Some(blob) => w.blob(&blob),
+                None => w.u32(0),
+            }
+        }
+        r.ok().then_some(w.bytes)
+    }
+
+    fn blob_outline(&self, bytes: &[u8]) -> Option<Vec<u8>> {
+        let mut r = Reader::new(bytes);
+        let id = r.u32();
+        if !r.ok() {
+            return None;
+        }
+        let blob = self.run.blobs.get(id)?;
+        Some(
+            crate::tir::body::outline_bytes(&blob)
+                .unwrap_or_default()
+                .to_vec(),
+        )
+    }
+
+    fn cache_get(&self, bytes: &[u8]) -> Option<Vec<u8>> {
+        let mut r = Reader::new(bytes);
+        let kind_tag = r.u8();
+        let counted_par = r.u8() != 0;
+        let kind = entry_kind(kind_tag)?;
+        let keys: Vec<Hash128> = (0..r.count()).map(|_| r.hash()).collect();
+        if !r.ok() {
+            return None;
+        }
+        let fetch_one = |&key: &Hash128| {
+            if counted_par || kind == EntryKind::Collected {
+                self.run.lookup(kind, key)
+            } else {
+                self.run.fetch(kind, key)
+            }
+        };
+        let found: Vec<_> = if counted_par && keys.len() > 1 {
+            crate::sched::par_map(&keys, fetch_one)
+        } else {
+            keys.iter().map(fetch_one).collect()
+        };
+        let mut w = Writer::default();
+        for sections in found {
+            match kind_tag {
+                KIND_OWNED => {
+                    let Some(sections) = sections.filter(|s| s.len() >= 2) else {
+                        w.u8(0);
+                        continue;
+                    };
+                    let mut bodies = Vec::with_capacity(sections.len() - 2);
+                    let mut valid = true;
+                    for sec in &sections[2..] {
+                        let Some((bkind, inst_len)) = crate::tir::body::outline(sec) else {
+                            valid = false;
+                            break;
+                        };
+                        let th = crate::tir::body::tir_hash(sec);
+                        let deep_ok = self.run.has_deep_wire(sec);
+                        let blob_id = self.run.blobs.put_stored(sec.clone());
+                        bodies.push((blob_id, th, bkind as u8, u32_of(inst_len), deep_ok));
+                    }
+                    if !valid {
+                        w.u8(0);
+                        continue;
+                    }
+                    w.u8(1);
+                    w.blob(&sections[0]);
+                    w.blob(&sections[1]);
+                    w.len_of(&bodies);
+                    for (blob_id, th, bkind, inst_len, deep_ok) in bodies {
+                        w.u32(blob_id);
+                        w.hash(th);
+                        w.u8(bkind);
+                        w.u32(inst_len);
+                        w.u8(u8::from(deep_ok));
+                    }
+                }
+                KIND_EFFECTS | KIND_COLLECTED => {
+                    let Some(sections) = sections.filter(|s| s.len() == 3) else {
+                        w.u8(0);
+                        continue;
+                    };
+                    w.u8(1);
+                    for sec in sections {
+                        w.blob(&sec);
+                    }
+                }
+                _ => w.u8(0),
+            }
+        }
+        Some(w.bytes)
+    }
+
+    fn cache_put(&self, bytes: &[u8]) -> Option<Vec<u8>> {
+        let mut r = Reader::new(bytes);
+        let kind_tag = r.u8();
+        let kind = entry_kind(kind_tag)?;
+        let count = r.count();
+        match kind_tag {
+            KIND_OWNED => {
+                let mut entries = Vec::with_capacity(count);
+                for _ in 0..count {
+                    let key = r.hash();
+                    let told = r.blob();
+                    let reads = r.blob();
+                    let blobs: Vec<u32> = (0..r.count()).map(|_| r.u32()).collect();
+                    entries.push((key, told, reads, blobs));
+                }
+                if !r.ok() {
+                    return None;
+                }
+                let put_one = |(key, told, reads, blob_ids): &(Hash128, &[u8], &[u8], Vec<u32>)| {
+                    let held: Option<Vec<_>> =
+                        blob_ids.iter().map(|&id| self.run.blobs.get(id)).collect();
+                    let Some(held) = held else {
+                        return;
+                    };
+                    let mut secs: Vec<&[u8]> = Vec::with_capacity(2 + held.len());
+                    secs.push(told);
+                    secs.push(reads);
+                    for b in &held {
+                        secs.push(b);
+                    }
+                    self.run.put(EntryKind::Owned, *key, &secs);
+                };
+                if entries.len() > 1 {
+                    crate::sched::par_map(&entries, put_one);
+                } else {
+                    for e in &entries {
+                        put_one(e);
+                    }
+                }
+            }
+            KIND_EFFECTS | KIND_COLLECTED => {
+                let mut entries = Vec::with_capacity(count);
+                for _ in 0..count {
+                    let key = r.hash();
+                    let secs: Vec<&[u8]> = (0..r.count()).map(|_| r.blob()).collect();
+                    entries.push((key, secs));
+                }
+                if !r.ok() {
+                    return None;
+                }
+                for (key, secs) in &entries {
+                    self.run.put(kind, *key, secs);
+                }
+            }
+            _ => return None,
+        }
+        Some(Vec::new())
+    }
+
+    fn cache_count(&self, bytes: &[u8]) -> Option<Vec<u8>> {
+        let mut r = Reader::new(bytes);
+        let kind = entry_kind(r.u8())?;
+        let hits = r.u32();
+        let misses = r.u32();
+        if !r.ok() {
+            return None;
+        }
+        for _ in 0..hits {
+            self.run.count_lookup(kind, true);
+        }
+        for _ in 0..misses {
+            self.run.count_lookup(kind, false);
+        }
+        Some(Vec::new())
+    }
+
+    fn decls_answer(&self) -> Vec<u8> {
+        let decls = self.run.decls(self.p).deep();
+        let mut w = Writer::default();
+        w.u32(u32_of(decls.len()));
+        for (&path, &deep) in decls {
+            w.hash(path);
+            w.hash(deep);
+        }
+        w.bytes
+    }
+
+    fn raw_facts_answer(&self, bytes: &[u8]) -> Option<Vec<u8>> {
+        let mut r = Reader::new(bytes);
+        let mut w = Writer::default();
+        for _ in 0..r.count() {
+            let kind = r.u8();
+            let id = r.hash();
+            match kind {
+                // R_RETURN_LOAN
+                4 => match self.p.bodies.all.get(&id) {
+                    Some(b) => {
+                        w.u8(1);
+                        w.hash(optional_hash(self.forwards(b, id).map(u64::from)));
+                    }
+                    None => w.u8(0),
+                },
+                // R_BODY
+                5 => match self.p.bodies.all.get(&id).and_then(LazyBody::tir_hash) {
+                    Some(h) => {
+                        w.u8(1);
+                        w.hash(h);
+                    }
+                    None => w.u8(0),
+                },
+                // R_CONSTANTS
+                6 => {
+                    let digest = self
+                        .p
+                        .bodies
+                        .all
+                        .get(&id)
+                        .and_then(|b| b.wire.as_ref())
+                        .and_then(|(m, ..)| self.run.body_facts(*m))
+                        .map(|f| f.constants.1);
+                    match digest {
+                        Some(h) => {
+                            w.u8(1);
+                            w.hash(h);
+                        }
+                        None => w.u8(0),
+                    }
+                }
+                // R_CALLER
+                7 => {
+                    let ans = self.unique_caller(id).map_or_default(|c| self.path_of(c));
+                    w.u8(1);
+                    w.hash(ans);
+                }
+                // R_BODY_DECLS
+                9 => match self.p.bodies.all.get(&id).filter(|b| b.wire.is_some()) {
+                    None => w.u8(0),
+                    Some(lazy) => match self.run.body_decls(self.p, lazy) {
+                        Some(h) => {
+                            w.u8(1);
+                            w.hash(h);
+                        }
+                        None => w.u8(2),
+                    },
+                },
+                // R_LOAN_GUARD
+                10 => match self.p.bodies.all.get(&id) {
+                    Some(b) => {
+                        w.u8(1);
+                        w.hash(optional_hash(Some(u64::from(self.passes_loan(b, id)))));
+                    }
+                    None => w.u8(0),
+                },
+                _ => w.u8(0),
+            }
+        }
+        r.ok().then_some(w.bytes)
+    }
+
+    fn summary_hashes_answer(&self, bytes: &[u8]) -> Option<Vec<u8>> {
+        let mut r = Reader::new(bytes);
+        let sums = lock(&self.p.back.summaries);
+        let has_summaries = self.run.gates.optimized;
+        let mut w = Writer::default();
+        for _ in 0..r.count() {
+            let kind = r.u8();
+            let id = r.hash();
+            if has_summaries {
+                let digest = sums.get(&id).map_or(Hash128(0), |s| s.hash(kind));
+                w.u8(1);
+                w.hash(digest);
+            } else {
+                w.u8(0);
+            }
+        }
+        r.ok().then_some(w.bytes)
+    }
+
+    fn effects_get(&self, bytes: &[u8]) -> Option<Vec<u8>> {
+        let mut r = Reader::new(bytes);
+        let map = lock(&self.p.back.effects);
+        let mut w = Writer::default();
+        for _ in 0..r.count() {
+            let id = r.hash();
+            match map.get(&id) {
+                Some(b) => {
+                    w.u8(1);
+                    w.blob(b);
+                }
+                None => w.u8(0),
+            }
+        }
+        r.ok().then_some(w.bytes)
+    }
+
+    fn effects_put(&self, bytes: &[u8]) -> Option<Vec<u8>> {
+        let mut r = Reader::new(bytes);
+        let mut pairs = Vec::new();
+        for _ in 0..r.count() {
+            pairs.push((r.hash(), Arc::<[u8]>::from(r.blob())));
+        }
+        if !r.ok() {
+            return None;
+        }
+        let mut map = lock(&self.p.back.effects);
+        for (id, b) in pairs {
+            map.entry(id).or_insert(b);
+        }
+        Some(Vec::new())
+    }
+
+    fn copies_get(&self, bytes: &[u8]) -> Option<Vec<u8>> {
+        let mut r = Reader::new(bytes);
+        let id = r.hash();
+        if !r.ok() {
+            return None;
+        }
+        let mut w = Writer::default();
+        match self.p.back.copies.get(id) {
+            Some((place, cycle, has_reads, payload)) => {
+                w.u8(1);
+                w.u8(u8::from(has_reads));
+                w.u32(place);
+                w.u32(cycle);
+                w.blob(payload);
+            }
+            None => w.u8(0),
+        }
+        Some(w.bytes)
+    }
+
+    fn copies_put(&self, bytes: &[u8]) -> Option<Vec<u8>> {
+        let mut r = Reader::new(bytes);
+        let id = r.hash();
+        let reads = r.blob();
+        let cycle = if r.u8() != 0 {
+            Some((0..r.count()).map(|_| r.u32()).collect::<Vec<_>>())
+        } else {
+            None
+        };
+        let payload = r.blob();
+        if !r.ok() {
+            return None;
+        }
+        let place = self.p.back.copies.put(id, reads, cycle.as_deref(), payload);
+        let mut w = Writer::default();
+        w.u32(place);
+        Some(w.bytes)
+    }
+
+    fn copies_cycle(&self, bytes: &[u8]) -> Option<Vec<u8>> {
+        let mut r = Reader::new(bytes);
+        let cycle = r.u32();
+        let ids: Vec<Hash128> = (0..r.count()).map(|_| r.hash()).collect();
+        if !r.ok() {
+            return None;
+        }
+        let mut w = Writer::default();
+        w.u32(self.p.back.copies.on_cycle(cycle, &ids));
+        Some(w.bytes)
+    }
+
+    fn copies_reads(&self, bytes: &[u8]) -> Option<Vec<u8>> {
+        let mut r = Reader::new(bytes);
+        let mut w = Writer::default();
+        for _ in 0..r.count() {
+            let place = r.u32();
+            match self.p.back.copies.reads_of(place) {
+                Some(b) => w.blob(b),
+                None => w.u32(0),
+            }
+        }
+        r.ok().then_some(w.bytes)
+    }
+
+    fn own_summaries_answer(&self, bytes: &[u8]) -> Option<Vec<u8>> {
+        let mut r = Reader::new(bytes);
+        let sums = lock(&self.p.back.summaries);
+        let mut w = Writer::default();
+        for _ in 0..r.count() {
+            let id = r.hash();
+            let has_body = r.u8() != 0;
+            let suspends = r.u8() != 0;
+            let slot = sums.get(&id);
+            let settled = !has_body || slot.is_some_and(|s| s.settled);
+            w.u8(u8::from(settled));
+            match slot.and_then(|s| (!suspends).then_some(s.memory.as_deref())?) {
+                Some(mem) => {
+                    w.u8(1);
+                    w.blob(mem);
+                }
+                None => w.u8(0),
+            }
+            if settled {
+                if let Some([excl, fields, lent]) = slot.and_then(|s| s.rest.as_ref()) {
+                    w.u8(1);
+                    w.blob(excl);
+                    w.u8(1);
+                    w.blob(fields);
+                    w.u8(1);
+                    w.blob(lent);
+                } else {
+                    w.u8(0);
+                    w.u8(0);
+                    w.u8(0);
+                }
+            }
+        }
+        r.ok().then_some(w.bytes)
+    }
+
+    fn set_summaries(&self, bytes: &[u8]) -> Option<Vec<u8>> {
+        let mut r = Reader::new(bytes);
+        let mut updates = Vec::new();
+        for _ in 0..r.count() {
+            let id = r.hash();
+            let settled = r.u8() != 0;
+            let memory = if r.u8() != 0 {
+                Some(Arc::<[u8]>::from(r.blob()))
+            } else {
+                None
+            };
+            let rest = if r.u8() != 0 {
+                Some([
+                    Arc::<[u8]>::from(r.blob()),
+                    Arc::<[u8]>::from(r.blob()),
+                    Arc::<[u8]>::from(r.blob()),
+                ])
+            } else {
+                None
+            };
+            updates.push((
+                id,
+                SummarySlots {
+                    settled,
+                    memory,
+                    rest,
+                },
+            ));
+        }
+        if !r.ok() {
+            return None;
+        }
+        let mut sums = lock(&self.p.back.summaries);
+        for (id, slots) in updates {
+            sums.insert(id, slots);
+        }
+        Some(Vec::new())
+    }
+
+    fn par_batch_answer(&self, bytes: &[u8]) -> Option<Vec<u8>> {
+        let mut r = Reader::new(bytes);
+        let jobs: Vec<&[u8]> = (0..r.count()).map(|_| r.blob()).collect();
+        if !r.ok() {
+            return None;
+        }
+        let answers = self.par_opt_batch(&jobs);
+        let mut w = Writer::default();
+        w.len_of(&answers);
+        for ans in answers {
+            w.blob(&ans);
+        }
+        Some(w.bytes)
+    }
+
+    fn check_stored_answer(&self, bytes: &[u8]) -> Option<Vec<u8>> {
+        #[cfg(feature = "testing")]
+        {
+            let mut r = Reader::new(bytes);
+            let t = self.run.tables(&mut r)?;
+            let def = t.def(r.u32())?;
+            let blob_id = r.u32();
+            if !r.ok() {
+                return None;
+            }
+            if let Some(blob) = self.run.blobs.get(blob_id)
+                && let Some(body) = crate::tir::Body::of(def, &blob)
+            {
+                super::own::test_hooks::check_stored(self.run, self.p, &body);
+            }
+        }
+        #[cfg(not(feature = "testing"))]
+        let _ = bytes;
+        Some(Vec::new())
+    }
+
+    fn render_own_answer(&self, bytes: &[u8]) -> Option<Vec<u8>> {
+        let mut r = Reader::new(bytes);
+        let t = self.run.tables(&mut r)?;
+        let def = t.def(r.u32())?;
+        let sub = u16::try_from(r.u32()).unwrap_or(u16::MAX);
+        let blob_id = r.u32();
+        let summary_view = r.str();
+        if !r.ok() {
+            return None;
+        }
+        if let Some(blob) = self.run.blobs.get(blob_id)
+            && let Some(body) = crate::tir::Body::of(def, &blob)
+        {
+            self.run.render_own(self.p, def, sub, &body, summary_view);
+        }
+        Some(Vec::new())
     }
 }
