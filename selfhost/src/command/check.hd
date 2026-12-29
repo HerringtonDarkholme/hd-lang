@@ -359,13 +359,13 @@ tests:
             "--tests --jobs 2 --target=wasm64",
             " jobs=2 target=wasm64 /work",
             "flags 0()",
-            "check 0( | ): 0.0 0.1 tests",
+            "check 0( | ): 0.0",
         ),
         ("src/a.hd", " jobs=0 /work", "check 0(): 0.0 roots=src/a.hd", "keep 0"),
         (
             "/tmp/x.hd --all",
             " jobs=0 file=/tmp/x.hd holds=pass",
-            "check 0( | ): 0.0 0.1 tests",
+            "check 0( | ): 0.1 tests",
             "keep 0 0",
         ),
     ], body=fn!(row: (string, string, string, string)):
@@ -409,13 +409,7 @@ tests:
         assert_equal(status, 101)
         assert_equal(
             world.compiler.lines(),
-            [
-                "programs jobs=0 /work",
-                "flags 0()",
-                "check 0(): 0.0",
-                "check 0(): 0.0 lints texts links",
-                "keep 0",
-            ],
+            ["programs jobs=0 /work", "flags 0()", "check 0(): 0.0 lints texts links", "keep 0"],
         )
         assert(!err.is_empty())
         listed := world.run!(lint_, "")._2
@@ -442,7 +436,7 @@ tests:
             [
                 "programs jobs=0 /work",
                 "flags 0()",
-                "check 0( | ): 0.0 0.1 tests",
+                "check 0( | ): 0.0",
                 "keep 0 0",
                 "flags 0() src/a.hd:ab",
             ],

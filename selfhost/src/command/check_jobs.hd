@@ -96,8 +96,14 @@ pub fn works(roles: List[Role], packages: &List[List[string]]) -> Works:
                 if !chained && !extended[work]:
                     chained = true
                     extended[work] = true
-                tested := works[work].roles.any(fn(role): role.test_code)
-                works[i].after.push(After { work, ended: !tested })
+                # `After.ended == false` (Ready) only applies when a work splits
+                # its library role from a later test role; a single-role work
+                # signals when it ends.
+                split := (
+                    works[work].roles.len() > 1
+                    && works[work].roles.any(fn(role): role.test_code)
+                )
+                works[i].after.push(After { work, ended: !split })
         if !chained:
             width += 1
         owners[own] = i

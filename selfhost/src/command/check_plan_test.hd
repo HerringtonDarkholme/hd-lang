@@ -6,7 +6,7 @@ use pkg.command.machine.FakeLauncher
 use pkg.command.test_jobs.Unit
 use pkg.command.testing.{Compiler, write_exported}
 use pkg.deps.program.{Files, Program}
-use pkg.diag.record.{Edit, Fix, Place, Report, error}
+use pkg.diag.record.{Place, Report, error}
 use pkg.host.Launcher
 use pkg.lint.rules.Level
 use pkg.hash.stable.ZERO
@@ -112,7 +112,7 @@ it_each("a check covers what the command says, and what it includes is kept", [
         "",
         [
             " 7(tasks/seed.hd)",
-            " 7(tasks/seed.hd,tests/t.hd | tasks/seed.hd): 0.0 0.1 tests/\$doc0.hd tests/\$doc1.hd tests",
+            " 7(tasks/seed.hd,tests/t.hd | tasks/seed.hd): 0.1 tests/\$doc0.hd tests/\$doc1.hd tests",
             " 7 7",
         ],
     ),
@@ -121,7 +121,7 @@ it_each("a check covers what the command says, and what it includes is kept", [
         "",
         [
             " 7()",
-            " 7(tasks/seed.hd,tests/t.hd | ): 0.0 0.1 tests/\$doc0.hd tests/\$doc1.hd tests",
+            " 7(tasks/seed.hd,tests/t.hd | ): 0.1 tests/\$doc0.hd tests/\$doc1.hd tests",
             " 7 7",
         ],
     ),
@@ -131,7 +131,7 @@ it_each("a check covers what the command says, and what it includes is kept", [
         "src/a.hd",
         [
             " 7(tasks/seed.hd)",
-            " 7(tasks/seed.hd,tests/t.hd | tasks/seed.hd): 0.0 roots=src/a.hd 0.1 tests/\$doc0.hd roots=src/a.hd,tests/\$doc0.hd tests",
+            " 7(tasks/seed.hd,tests/t.hd | tasks/seed.hd): 0.1 tests/\$doc0.hd roots=src/a.hd,tests/\$doc0.hd tests",
             " 7 7",
         ],
     ),
@@ -234,3 +234,17 @@ it("hd lint reports each link of the documentation that leads to nothing"):
             said!(compiler, Check { targets: [target(file)], levels: .Some([]) })._0,
             lines,
         )
+
+it("lint --tests asks the compiler for one check"):
+    compiler := compiler()
+    compiler.reports = [at("src/b.hd", 2)]
+    check := Check { targets: [target()], test_code: true, levels: .Some([]) }
+    let (lines, jobs) = said!(compiler, check)
+    assert_equal(lines, ["lib/b.hd:2 unknown-name"])
+    checks := [for j in &jobs if j.starts_with("check ") => *j]
+    assert_equal(
+        checks,
+        [
+            "check 7(tasks/seed.hd,tests/t.hd | tasks/seed.hd): 0.1 tests/\$doc0.hd tests/\$doc1.hd tests lints texts links",
+        ],
+    )

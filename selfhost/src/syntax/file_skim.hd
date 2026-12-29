@@ -12,7 +12,7 @@ use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.syntax.columns.{text as put_text, word}
 use pkg.syntax.docs.{attached_to, include_path, line_text}
 use pkg.syntax.lexer.{DOC, Lexed, NONE, PLAIN, TokenBuf}
-use pkg.syntax.skim.{FUNCTION, HeaderSkeleton, TESTS, skim_lexed}
+use pkg.syntax.skim.{BodyRange, FUNCTION, HeaderSkeleton, IMPL, TESTS, skim_lexed}
 use pkg.syntax.token.{AT, BANG, COMMA, IDENT, KW_FN, KW_PUB, L_BRACKET, L_PAREN, R_BRACE, RAW_IDENT}
 
 ## The skim of the file `text`, whose tokens are `lexed`, in the form that
@@ -57,6 +57,7 @@ pub fn file_skim(lexed: &Lexed, text: string) -> List[u8]:
     for line in &skeleton.test_uses:
         shape(&mut out, text, tokens, *line)
     tests_block := skeleton.bodies.any(fn(b): b.kind == TESTS)
+    test_impls := tests_block && has_test_impls(&skeleton.bodies)
     # It may opt in to a derivation template.
     derives := text.contains("derive") || text.contains("Structure")
     out.push(
@@ -65,7 +66,8 @@ pub fn file_skim(lexed: &Lexed, text: string) -> List[u8]:
         | (bit(only_uses(tokens, &skeleton.uses)) << 2)
         | (bit(tests_block) << 3)
         | (bit(host) << 4)
-        | (bit(derives) << 5),
+        | (bit(derives) << 5)
+        | (bit(test_impls) << 6),
     )
     span(&mut out, public)
     span(&mut out, private)
@@ -73,6 +75,18 @@ pub fn file_skim(lexed: &Lexed, text: string) -> List[u8]:
     for w in &skeleton.words:
         word(&mut out, *w)
     out
+
+# Whether any `impl` block lies inside a `tests:` block (`names.tests.module-items`).
+# Cost: one pass over `bodies`, which are in source order.
+fn has_test_impls(bodies: &List[BodyRange]) -> bool:
+    let test_end: u32 = 0
+    for b in bodies:
+        if b.kind == TESTS:
+            if b.body_end > test_end:
+                test_end = b.body_end
+        else if b.kind == IMPL && b.header_start < test_end:
+            return true
+    false
 
 # Whether a decorator is named `host`. Cost: one look at each token.
 fn names_host(tokens: &TokenBuf, text: string) -> bool:
