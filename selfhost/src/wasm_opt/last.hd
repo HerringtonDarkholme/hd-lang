@@ -1,5 +1,5 @@
 ## The passes on a function's final code: its loops' addresses, its last
-## blocks, its fills and its minima and maxima.
+## blocks and its minima and maxima.
 ##
 ## They read one function, so a worker of `pkg.wasm_opt.parts` runs them when it
 ## is done with one that the link does not lower later ([`final`]). The link
@@ -13,7 +13,6 @@ use pkg.emit.unit.Func
 use pkg.wasm_opt.bases
 use pkg.wasm_opt.blocks
 use pkg.wasm_opt.facts.Env
-use pkg.wasm_opt.fill
 use pkg.wasm_opt.ins.{code, symbol}
 use pkg.wasm_opt.minmax
 use pkg.wasm_opt.rotate
@@ -47,8 +46,6 @@ pub fn run(f: &mut Func, env: &Env, check: &mut Check) -> void:
     check.after(&"the last blocks", f, env)
     if !loops:
         return
-    _ := fill.run(f)
-    check.after(&"fills", f, env)
     _ := rotate.run(f)
     check.after(&"loop rotation", f, env)
     _ := minmax.run(f)

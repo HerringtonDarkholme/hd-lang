@@ -849,6 +849,10 @@ impl Proof for Owning:
         let mut paths = self.build.paths
         paths.symbols.intern("\$load")
 
+    fn fill_item(&self) -> u32:
+        let mut paths = self.build.paths
+        paths.item("std", "rt.memory", "fill")
+
     fn tuple(&self, t: u32) -> bool:
         self.has(t, TUPLE)
 

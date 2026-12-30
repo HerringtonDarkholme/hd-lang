@@ -292,7 +292,7 @@ pub fn run(p: &mut Facts) -> Result[bool, string]:
     let at = n
     while at > 0:
         at -= 1
-        if p.b.tags[at] != LOOP || p.awaits[usize(p.topo.sub[at])]:
+        if p.b.tags[at] != LOOP || p.waits[at]:
             continue
         l := word(at)
         let .Some(first) = p.nest.loop_first(l) else:

@@ -28,7 +28,6 @@ const GROUPS: { flags: string[]; passes: string[] }[] = [
       "minmax",
       "shrink-frame",
       "loop-bases",
-      "fill",
       "tables",
       "tail-calls",
       "rotate",

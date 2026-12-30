@@ -11,7 +11,6 @@ use pkg.wasm_opt.count_tests
 use pkg.wasm_opt.count_tests.Counts
 use pkg.wasm_opt.counts
 use pkg.wasm_opt.counts.Summary
-use pkg.wasm_opt.fill
 use pkg.wasm_opt.inits.Inits
 use pkg.wasm_opt.ins.symbol
 use pkg.wasm_opt.locals
@@ -65,7 +64,6 @@ pub fn apply(name: string, l: &mut Link) -> void:
             "loop-bases" =>
                 _ := bases.run(f, env)
                 _ := strides.run(f)
-            "fill" => _ := fill.run(f)
             "count-tests" => _ := count_tests.run(f, env, &Counts {})
             "tables" => _ := tables.run(f, &mut l.records)
             "tail-calls" => _ := tail.run(f, l.syms[k], &results, env)

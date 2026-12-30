@@ -1,0 +1,101 @@
+# @dump: stdout
+# @build: release | native release
+# A loop that appends one value whose bytes are all equal is one fill where
+# the room suffices, and its trips where it does not. Either way the list,
+# and what the loop leaves behind, are those of the trips: for a list that
+# has no room, some, or more than enough; for a range of a signed or a small
+# type, an empty one or a backward one; behind a reference; between two waits;
+# and for a loop that counts, steps, or stops early, which no fill stands for.
+use std.time.{Clock, ms, sleep}
+
+struct Log:
+    title: string
+    marks: List[u16]
+
+fn append(xs: &mut List[bool], n: usize) -> void:
+    for _ in 0..n:
+        xs.push(true)
+
+fn mark(log: &mut Log, from: i8, to: i8) -> void:
+    for _ in from..to:
+        log.marks.push(0x0707)
+
+fn small(n: u8) -> List[i64]:
+    let mut xs: List[i64] = [5]
+    for _ in 250..n:
+        xs.push(-1)
+    xs
+
+fn counts(xs: &mut List[u8], n: usize) -> usize:
+    let last: usize = 9
+    for i in 0..n:
+        xs.push(1)
+        last = i
+    last
+
+fn every_third(xs: &mut List[u8], n: usize) -> void:
+    let i: usize = 0
+    while i < n:
+        xs.push(2)
+        i += 3
+
+fn stops(xs: &mut List[u8], n: usize) -> void:
+    for _ in 0..n:
+        if xs.len() == 4:
+            break
+        xs.push(3)
+
+fn twice(xs: &mut List[u8], n: usize) -> void:
+    for _ in 0..n:
+        xs.push(4)
+        xs.push(4)
+
+fn uneven(xs: &mut List[u32], n: usize) -> void:
+    for _ in 0..n:
+        xs.push(1)
+
+fn between!(n: usize) -> List[bool] $ Clock:
+    let mut xs: List[bool] = [false]
+    sleep!(ms(1))
+    for _ in 0..n:
+        xs.push(true)
+    sleep!(ms(1))
+    xs
+
+fn sum(xs: &List[bool]) -> string:
+    let trues: usize = 0
+    for x in xs:
+        if *x:
+            trues += 1
+    "${xs.len()}/${trues}"
+
+pub fn main!() -> void $ Console + Clock:
+    let mut out: List[string] = []
+    for room in [0usize, 3, 7, 8, 100]:
+        let mut xs: List[bool] = List::with_capacity(room)
+        xs.push(false)
+        append(&mut xs, 7)
+        append(&mut xs, 0)
+        append(&mut xs, 2)
+        out.push(sum(&xs))
+    println(out.join(" "))
+    let mut log = Log { title: "log", marks: List::with_capacity(300) }
+    mark(&mut log, -3, 2)
+    mark(&mut log, 2, -3)
+    mark(&mut log, -128, 127)
+    log.marks.push(1)
+    println("${log.title} ${log.marks.len()} ${log.marks[0]} ${log.marks[259]} ${log.marks[260]}")
+    println("${debug(small(253))} ${small(0).len()} ${small(255).len()}")
+    let mut bytes: List[u8] = List::with_capacity(64)
+    last := counts(&mut bytes, 3)
+    none := counts(&mut bytes, 0)
+    every_third(&mut bytes, 7)
+    println("${last} ${none} ${debug(bytes)}")
+    let mut some: List[u8] = List::with_capacity(64)
+    stops(&mut some, 9)
+    twice(&mut some, 2)
+    println(debug(some))
+    let mut words: List[u32] = List::with_capacity(4)
+    uneven(&mut words, 3)
+    println(debug(words))
+    println("${sum(&between!(0))} ${sum(&between!(40))}")
