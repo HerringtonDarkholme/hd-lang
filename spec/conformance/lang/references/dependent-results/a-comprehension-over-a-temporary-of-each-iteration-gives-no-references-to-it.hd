@@ -1,0 +1,13 @@
+# test: a second clause that reads a list which each iteration makes gives no reference to its elements
+# Spec 13 Reference Scopes: ref.dep.scope.loop, ref.dep.scope.temporary.
+struct User:
+    name: string
+
+fn make(n: i32) -> User:
+    User { name: "user${n}" }
+
+fn second(users: &List[&User]) -> string:
+    users[1].name
+
+pub fn main() -> void $ Console:
+    println(second(&[for n in 0..3 for user in &[make(n)] => user])) # diagnostic: local-reference-outlives-local

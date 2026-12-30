@@ -208,7 +208,12 @@ impl['a] Walk['a]:
             self.found._1.push(word(v))
 
     # A local that another sub-body stores into, which this one captures, is not its own,
-    # and one that moved on holds nothing.
+    # and one that moved on holds nothing. That one is moved on every path that
+    # could refer to it: a name is bound in an arm or in a loop, both of which end
+    # before the default does, so the checker refuses a result that refers to it
+    # (`ref.dep.scope.binding`), and a temporary without a name is moved where it is
+    # made. Were one path to refer to what another moves, the verifier would refuse the
+    # default, since its result then refers to a local that it ends.
     fn keep_local(&mut self, l: usize) -> void:
         own := self.stores[l].iter().any(fn(row): row._0 == self.at)
         if own && !self.moved[l] && !self.kept_locals[l]:
