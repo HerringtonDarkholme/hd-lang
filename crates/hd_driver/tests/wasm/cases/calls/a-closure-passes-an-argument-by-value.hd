@@ -1,0 +1,35 @@
+# @dump: wat
+# @build: release
+# The link asks for a function and for each closure in it, and both requests
+# name the closure's call. `write` takes its receiver by value, so the closure
+# passes the three words of `mark` and gives it no memory.
+struct Mark:
+    at: u32
+    part: u32
+    index: u32
+
+impl Mark:
+    fn write(&self, out: &mut List[u32]) -> u32:
+        k := u32(out.len())
+        for n in 0..self.part:
+            out.push(self.at * n)
+            if n % 3 == self.index:
+                out.push(self.index)
+        for n in 0..self.at:
+            out.push(self.part ^ n)
+        k
+
+fn spoiled(k: u32, spoil: fn(&mut List[u32]) -> void) -> usize:
+    let mut xs: List[u32] = [k]
+    spoil(&mut xs)
+    xs.len()
+
+pub fn both(at: u32) -> usize:
+    (
+        spoiled(1, fn(r: &mut List[u32]) -> void: r.push(3))
+        + spoiled(2, fn(r: &mut List[u32]) -> void:
+            mark := Mark { at: 4, part: r[0], index: 1 }
+            r[0] = mark.write(r)
+            #      ^^^^^^^^^^^^^
+        )
+    )

@@ -74,7 +74,7 @@ pub fn run(link: &mut Link, at: u32, b: &mut Body, asks: &List[Ask]) -> Result[L
                 .Some(why) => return .Err("a provider of the link: $why")
                 .None => pass
         .None => pass
-    let (calls, awaits) = (takes(link, b, asks), counting(b, asks))
+    let (calls, awaits) = (takes(link, b, asks)?, counting(b, asks))
     by_value.run(&mut link.cx, b, &calls, &awaits)?
     flags.run(&mut link.cx, b)
     functions := conventions(link, b, asks, &made_by)?
@@ -204,8 +204,10 @@ fn passed(link: &mut Link, b: &Body, i: u32, target: &Target) -> Result[Passes?,
 # The calls of `asks` that may take an argument by value: of a promoted copy,
 # or of an operation that only reads what its operands refer to, in an item's
 # own function that keeps no frame over a wait.
-fn takes(link: &Link, b: &Body, asks: &List[Ask]) -> List[Takes]:
+fn takes(link: &Link, b: &Body, asks: &List[Ask]) -> Result[List[Takes], string]:
     let mut out: List[Takes] = []
+    # The request of an item's own function names its closures' calls too.
+    let mut promoted: Map[u32, u64] = {}
     for ask in asks:
         flags := ask.inst.flags
         plain := flags & SUSPENDS == 0 || flags & (ROOT | HELD) == ROOT
@@ -219,12 +221,17 @@ fn takes(link: &Link, b: &Body, asks: &List[Ask]) -> List[Takes]:
             match &c.kind:
                 .Instance(at) =>
                     args := link.callees[usize(at)].promoted
-                    if args != 0:
-                        out.push(Takes { call, args, promoted: true })
+                    if args == 0:
+                        continue
+                    match promoted.insert(call, args):
+                        .Some(had) =>
+                            if had != args:
+                                return .Err("a call of two callees")
+                        .None => out.push(Takes { call, args, promoted: true })
                 .Builtin(_, _, args, _) if reads && args != 0 =>
                     out.push(Takes { call, args, promoted: false })
                 _ => pass
-    out
+    .Ok(out)
 
 # How each of `asks` is called. `made_by` is the
 # closure that makes each sub-body.
