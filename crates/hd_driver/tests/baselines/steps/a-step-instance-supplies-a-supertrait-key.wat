@@ -13,6 +13,7 @@
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_check" (func $rt:cancel_check (param i32) (result i32)))
+  (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
   (import "fixture" "rt:root_start'1" (func $rt:root_start'1 (result i32)))
@@ -640,7 +641,7 @@
     i32.const 0
     return
   )
-  (func $main.cancel (param $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32)
+  (func $main.cancel (param $t1 i32) (local $t0 i32)
     ;; 25 |     _ := step_do!("based", fn!() -> i32: based())
     global.get $ab_seen
     i32.const 0
@@ -677,23 +678,7 @@
     end
     local.get $t1
     local.get $t0
-    local.set $t2
-    local.tee $t3
-    i32.load $heap offset=12
-    global.get $ab_seen
-    i32.const 32
-    i32.and
-    i32.or
-    local.set $t4
-    local.get $t3
-    local.get $t4
-    i32.store $heap offset=12
-    local.get $t2
-    local.get $t4
-    i32.const 32
-    i32.and
-    i32.or
-    global.set $ab_seen
+    call $rt:cancel_leave
   )
   (func $main.drop (param $t0 i32) (local $t1 i32)
     ;; 25 |     _ := step_do!("based", fn!() -> i32: based())
@@ -847,7 +832,7 @@
     i32.const 0
     return
   )
-  (func $main#1.cancel (param $t1 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32)
+  (func $main#1.cancel (param $t1 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32)
     ;; 25 |     _ := step_do!("based", fn!() -> i32: based())
     global.get $ab_seen
     i32.const 0
@@ -887,23 +872,7 @@
     end
     local.get $t1
     local.get $t0
-    local.set $t4
-    local.tee $t5
-    i32.load $heap offset=12
-    global.get $ab_seen
-    i32.const 32
-    i32.and
-    i32.or
-    local.set $t6
-    local.get $t5
-    local.get $t6
-    i32.store $heap offset=12
-    local.get $t4
-    local.get $t6
-    i32.const 32
-    i32.and
-    i32.or
-    global.set $ab_seen
+    call $rt:cancel_leave
   )
   (func $main#1.drop (param $t0 i32)
     ;; 25 |     _ := step_do!("based", fn!() -> i32: based())

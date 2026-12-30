@@ -82,6 +82,7 @@ rt:cancel_child
 rt:frame
 rt:poll_check
 rt:cancel_check
+rt:cancel_leave
 rt:entry_init
 rt:collect_poll
 rt:wake_mark

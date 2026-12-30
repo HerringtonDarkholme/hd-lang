@@ -341,7 +341,8 @@ pub fn cancel_leave(p: &Program) -> Unit:
     own := b.with(.And, b.global(.AbSeen, .I32), u64(ABANDONED))
     all := b.pair(.Or, state.flags(&mut b, at), own)
     state.set_flags(&mut b, at, all)
-    b.set_global(.AbSeen, b.pair(.Or, seen, b.with(.And, all, u64(ABANDONED))))
+    cut := state.has(&mut b, at, ABANDONED)
+    b.set_global(.AbSeen, b.pair(.Or, seen, cut))
     b.finish()
 
 ## `rt:cancel_child(frame) -> waits`: cancels the child the frame waits on,
