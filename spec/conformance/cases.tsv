@@ -7097,6 +7097,8 @@ lang/references/local-references/through-pointer/a-write-through-the-pointer-con
 lang/references/local-references/through-pointer/a-read-through-a-weakened-copy-conflicts-with-an-exclusive-loan.hd	runtime	panic	lang/13-values-and-references.md#r-ref.excl.alias.conflict
 lang/references/local-references/through-pointer/a-returned-closure-over-a-pointer-reads-each-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.local.fn-static
 lang/references/local-references/through-pointer/a-returned-closure-may-not-capture-a-reference-through-a-pointer-parameter.hd	type	reject	lang/13-values-and-references.md#r-ref.local.escape.fn-capture
+lang/references/local-references/a-suspending-closure-refers-to-its-captured-copy-or-another-value.hd	runtime	accept	lang/13-values-and-references.md#r-ref.count.local
+lang/references/local-references/an-awaited-trait-reference-ends-nothing.hd	runtime	accept	lang/13-values-and-references.md#r-ref.count.local
 lang/control-flow/auto-closing-calls/variant-payload-cannot-store-an-auto-closing-value.hd	type	reject	lang/06-control-flow.md#r-flow.auto-closing.storage
 lang/functions/trailing-callback-blocks/constructor-function-bounds-take-trailing-blocks.hd	runtime	accept	lang/07-functions.md#r-fn.trailing.fn-bound
 lang/functions/trailing-callback-blocks/constructor-function-bound-keeps-read-only-captures.hd	type	reject	lang/07-functions.md#r-fn.trailing.fn-bound
@@ -9035,5 +9037,3 @@ lang/references/pointer-loans/same-root/pointer-loan-same-root-dependent-call.hd
 lang/references/pointer-loans/same-root/pointer-loan-same-root-dependent-method.hd	type	reject	lang/13-values-and-references.md#r-ref.dep.call.pointer
 lang/references/pointer-loans/same-root/pointer-loan-same-root-observer-notify.hd	type	reject	lang/13-values-and-references.md#r-ref.excl.place
 lang/references/pointer-loans/same-root/pointer-loan-same-root-dependent-outlives-root.hd	type	reject	lang/13-values-and-references.md#r-ref.dep.call.pointer
-lang/references/local-references/a-suspending-closure-refers-to-its-captured-copy-or-another-value.hd	runtime	accept	lang/13-values-and-references.md#r-ref.count.local
-lang/references/local-references/an-awaited-trait-reference-ends-nothing.hd	runtime	accept	lang/13-values-and-references.md#r-ref.count.local
