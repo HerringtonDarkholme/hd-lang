@@ -648,7 +648,7 @@ impl Em:
         self.steps += u64(done.f.body.len())
         let mut unit = done.finish()
         # The passes that follow are Wasm's.
-        if unit.main.is_low() && unit.defines.all(fn(d): d._1.is_low()):
+        if direct.native(self):
             return .Ok(unit)
         if !init && !optimized:
             self.steps += clean.stack(self, &mut unit)?

@@ -16,7 +16,7 @@ use pkg.tir.relations.B_CMP
 use pkg.emit.own.{count_locals, take}
 use pkg.emit.place
 use pkg.emit.provider
-use pkg.emit.request.{NATIVE, OPTIMIZED, THREADS}
+use pkg.emit.request.{OPTIMIZED, THREADS}
 use pkg.emit.closure.GLUE
 use pkg.emit.sym.{Global, Helper, Import, Sym, with_parts}
 use pkg.emit.text
@@ -464,13 +464,8 @@ fn rotate(em: &mut Em, left: bool, args: &List[u32], n: &Num) -> Result[void, st
     wrap_to(em, n.bits, n.signed)
     .Ok(())
 
-## The 128-bit product of two `u64`s, low word first: one instruction where
-## the engine has it, else four 32-bit products.
+## The 128-bit product of two `u64`s, low word first, of four 32-bit products.
 fn widening_mul(em: &mut Em, i: u32, args: &List[u32]) -> Result[void, string]:
-    if em.link.on(NATIVE):
-        all(em, args)?
-        em.code.op(op.I64_MUL_WIDE_U)
-        return em.store(i)
     l := [for _ in 0..8 => em.code.local(I64)]
     let (a0, a1, b0, b1) = (l[0], l[1], l[2], l[3])
     let (p00, p01, p10, middle) = (l[4], l[5], l[6], l[7])

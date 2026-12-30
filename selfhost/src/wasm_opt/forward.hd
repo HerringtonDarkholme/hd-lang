@@ -371,18 +371,14 @@ pub fn drops(f: &mut Func) -> bool:
         while n > 0 && !out.is_empty():
             last := out[out.len() - 1]
             c := code(&last)
-            # As LLVM's overflow-result extraction, a discarded upper result
-            # leaves ordinary wrapping multiplication.
-            if c == op.I64_MUL_WIDE_U || c == op.LOCAL_TEE:
+            if c == op.LOCAL_TEE:
                 _ := out.pop()
                 _ := origins.pop()
-                out.push(if c == op.LOCAL_TEE: set(arg(&last)) else: ins(op.I64_MUL))
+                out.push(set(arg(&last)))
                 origins.copy(at, at + 1)
                 n -= 1
                 changed = true
-                if c == op.LOCAL_TEE:
-                    break
-                continue
+                break
             let .Some(operands) = facts(&last).pure() else:
                 break
             _ := out.pop()

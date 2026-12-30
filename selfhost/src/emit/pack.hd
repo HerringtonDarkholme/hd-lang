@@ -199,10 +199,10 @@ struct NoHelpers:
     pass
 
 impl Helpers for NoHelpers:
-    fn copy(&mut self, _from: u32, _to: u32) -> u32?:
+    fn copy(&mut self, _from: u32, _to: u32) -> u32:
         panic("a copy of unknown length")
 
-    fn fill(&mut self, _memory: u32) -> u32?:
+    fn fill(&mut self, _memory: u32) -> u32:
         panic("a fill of unknown length")
 
 # The classes that function `name` gives; `.None` where the request does not
