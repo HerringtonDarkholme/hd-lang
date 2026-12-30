@@ -483,14 +483,8 @@ impl FrontKeep {
                     return Ok(vec![0]);
                 };
                 let wanted: Vec<usize> = r_u32s(&mut r).into_iter().map(|m| m as usize).collect();
-                let mut w = Writer::default();
-                w.u8(if co.parallel {
-                    op::SKIM_MODE_PARALLEL
-                } else {
-                    op::SKIM_MODE_SERIAL
-                });
                 if co.parallel {
-                    for skim in par_files(host.executor, &wanted, |m| {
+                    let skims = par_files(host.executor, &wanted, |m| {
                         let (pkg, path) = texts.source_of(m)?;
                         if let Some(k) = co.sets[usize::from(pkg)].precomputed_skim(path) {
                             return Some(k.to_vec());
@@ -502,33 +496,31 @@ impl FrontKeep {
                                 .skim()
                                 .to_vec(),
                         )
-                    }) {
-                        match skim {
-                            Some(b) => {
-                                w.u8(op::SKIM_BYTES);
-                                w.blob(&b);
-                            }
-                            None => w.u8(op::SKIM_NONE),
-                        }
-                    }
-                } else {
-                    for m in wanted {
+                    });
+                    let parts: Vec<(u8, &[u8])> = skims
+                        .iter()
+                        .map(|skim| match skim {
+                            Some(b) => (op::SKIM_BYTES, b.as_slice()),
+                            None => (op::SKIM_NONE, &[][..]),
+                        })
+                        .collect();
+                    return Ok(skims_answer(op::SKIM_MODE_PARALLEL, &parts));
+                }
+                let parts: Vec<(u8, &[u8])> = wanted
+                    .into_iter()
+                    .map(|m| {
                         let Some((pkg, path)) = texts.source_of(m) else {
-                            w.u8(op::SKIM_NONE);
-                            continue;
+                            return (op::SKIM_NONE, &[][..]);
                         };
                         if let Some(k) = co.sets[usize::from(pkg)].precomputed_skim(path) {
-                            w.u8(op::SKIM_BYTES);
-                            w.blob(k);
-                        } else {
-                            add(Counter::StageParses, 1);
-                            add(Counter::LexedBytes, u64::from(u32_of(texts[m].len())));
-                            w.u8(op::SKIM_TEXT);
-                            w.blob(texts[m].as_bytes());
+                            return (op::SKIM_BYTES, k);
                         }
-                    }
-                }
-                return Ok(w.bytes);
+                        add(Counter::StageParses, 1);
+                        add(Counter::LexedBytes, u64::from(u32_of(texts[m].len())));
+                        (op::SKIM_TEXT, texts[m].as_bytes())
+                    })
+                    .collect();
+                return Ok(skims_answer(op::SKIM_MODE_SERIAL, &parts));
             }
             op::OP_BLOB_READ => {
                 let (id, off, len) = (r.u32(), r.u32() as usize, r.u32());
@@ -1215,6 +1207,27 @@ impl Tool<'_> {
                 .collect()
         })
     }
+}
+
+/// The answer to `OP_PAR_SKIMS`: `mode`, then each file's tag and, but for
+/// `SKIM_NONE`, its bytes. It holds the text of every file that no record has
+/// a skim of, so it is sized once: a buffer that doubles copies it as often as
+/// it grows.
+///
+/// cost: one copy of the parts.
+fn skims_answer(mode: u8, parts: &[(u8, &[u8])]) -> Vec<u8> {
+    let held: usize = parts.iter().map(|(_, bytes)| 5 + bytes.len()).sum();
+    let mut w = Writer {
+        bytes: Vec::with_capacity(1 + held),
+    };
+    w.u8(mode);
+    for (tag, bytes) in parts {
+        w.u8(*tag);
+        if *tag != op::SKIM_NONE {
+            w.blob(bytes);
+        }
+    }
+    w.bytes
 }
 
 /// Test-only probe exercising `selfhost::Session::ended_by` after a front
