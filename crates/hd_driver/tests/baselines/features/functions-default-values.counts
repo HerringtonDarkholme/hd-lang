@@ -13,7 +13,7 @@ fn collect(item: string, into: &mut List[string] = &mut []) -> usize:
 fn with_default(s: string) -> usize:
     collect(s)
 > app/main/with_default
->   release counted reference (last use)
+>   release *mut List[string] (last use)
 
 fn with_given(s: string, out: &mut List[string]) -> usize:
     collect(s, out)
@@ -34,6 +34,6 @@ fn reference_default['a](
 fn returned_default(source: &mut List[string], fresh: bool) -> usize:
     into := reference_default(source, fresh)
 > app/main/returned_default
->   release counted reference (last use)
+>   release *mut List[string] (last use)
     into.push("held")
     into.len()
