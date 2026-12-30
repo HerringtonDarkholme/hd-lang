@@ -74,6 +74,7 @@ use pkg.tir.tag.{
 }
 use pkg.tir.topo.{PlaceView, Root, view}
 use pkg.types.intern.NONE
+use pkg.types.pool.STRING
 
 ## The owner of a value made from the room pointers of several locals.
 pub let MANY: u32 = NONE - 1
@@ -178,8 +179,11 @@ impl Walk:
         for k in self.users.from(v)..self.users.to(v):
             self.push(self.user[usize(self.users.items[k])])
 
-    # Joins `t` into value `v`'s taint.
-    fn grow(&mut self, v: usize, t: Taint) -> void:
+    # Joins `t` into value `v`'s taint. A `string` is no address: no read borrows
+    # from its bytes in place, and a room that became one left its owner by a move.
+    fn grow(&mut self, b: &Body, v: usize, t: Taint) -> void:
+        if b.ty[v] == u32(STRING):
+            return
         joined := self.taint[v].join(t)
         if !joined.same(&self.taint[v]):
             self.taint[v] = joined
@@ -346,19 +350,19 @@ impl Walk:
             else if held.kind == ADDRESS && deref:
                 # A room's elements hold no address into their own room.
                 made = Taint {}
-            self.grow(i, made)
+            self.grow(b, i, made)
         else if tag == REF:
             let (held, deref) = self.place(b, &view(b, b.a[i]))
             if !held.clean():
                 kind := if deref && held.kind == ADDRESS: ADDRESS else: HOLDER
-                self.grow(i, Taint { kind, owner: held.owner })
+                self.grow(b, i, Taint { kind, owner: held.owner })
         else if tag == STORE:
             self.store(b, i)
         else if tag == BREAK:
             match b.label_inst.get(usize(b.a[i])):
                 .Some(to) =>
                     if usize(to) < b.len():
-                        self.grow(usize(to), self.value(b.b[i]))
+                        self.grow(b, usize(to), self.value(b.b[i]))
                 .None => pass
         else:
             let held = Taint {}
@@ -366,7 +370,7 @@ impl Walk:
                 held = held.join(self.value(ops.uses[k].value))
             if !held.clean():
                 made := self.passed(b, cx, i, held)
-                self.grow(i, made)
+                self.grow(b, i, made)
 
 fn address(t: &Taint) -> u32:
     if t.kind == ADDRESS: t.owner else: NONE
@@ -468,7 +472,7 @@ pub fn reach(b: &Body, cx: *dyn OwnCx, ops: &OperandTable) -> Rooms:
 
 tests:
     use std.testing.assert_equal
-    use pkg.own.draft.{TEXT, draft, table}
+    use pkg.own.draft.{PAIR, TEXT, draft, table}
     use pkg.tir.body.READ_COPY
     use pkg.tir.slots.operand_table
 
@@ -489,3 +493,19 @@ tests:
             assert_equal(found.owner[usize(pointer)], l)
             found.steps
         assert_equal(steps(500), steps(5))
+
+    it("a string made from a room is no address into it"):
+        fn changes(ty: u32) -> bool:
+            let mut cx = table()
+            cx.addresses = [1_000_010]
+            cx.writes = [5]
+            let mut d = draft()
+            l := d.local(TEXT)
+            cx.rooms = [l]
+            pointer := d.part(l, [.Field(0)], READ_COPY, 1_000_010)
+            made := d.call(4, [pointer], ty)
+            last := d.call(5, [made], TEXT)
+            b := d.body()
+            reach(&b, box(cx), &operand_table(&b)).at[usize(last)]
+        assert(!changes(TEXT))
+        assert(changes(PAIR))
