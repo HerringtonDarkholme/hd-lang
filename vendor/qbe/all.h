@@ -363,6 +363,7 @@ struct Blk {
 	float weight; /* how often it ran, compared with the function's others,
 	               * or -1 if unknown */
 	char cold; /* seldom runs: laid out last */
+	char never; /* hlt: no way leads here */
 	char frame; /* amd64: see lateframe() */
 	char hascall;
 	char loopcall;       /* header of a loop with a call */
