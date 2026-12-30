@@ -218,27 +218,55 @@ fn code_starts(base: usize, body: &[u8]) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
+/// Custom sections that are only needed on a panic trace or profile naming,
+/// never during normal module loading or startup. Placed after startup
+/// sections in native artifacts so startup reads only the first part.
+const COLD_SECTIONS: &[&str] = &[CODE_STARTS, "hd.lines", "hd.positions", "hd.names", "name"];
+
+/// The import/export descriptions and custom metadata of `wasm`, split into
+/// `(startup, cold)`. `startup` begins with the Wasm header and holds imports,
+/// exports and non-debug custom sections; `cold` holds raw section bytes for
+/// panic positions and symbol tables (`hd.code.starts`, `hd.lines`,
+/// `hd.positions`, `hd.names`, `name`). Concatenating `startup` and `cold`
+/// yields the complete Wasm metadata projection.
+/// Cost: one section-header walk and copies of retained sections only.
+pub(crate) fn metadata_projection_parts(wasm: &[u8]) -> Result<(Vec<u8>, Vec<u8>), String> {
+    let sections = all_sections(wasm)?;
+    let mut startup = wasm[..8].to_vec();
+    let mut cold = Vec::new();
+    let mut start = 8;
+    for (id, at, body) in sections {
+        let end = at + body.len();
+        if matches!(id, 2 | 7) {
+            startup.extend_from_slice(&wasm[start..end]);
+        } else if id == 0 {
+            let is_cold = (Bytes { b: body, at: 0 })
+                .name()
+                .is_ok_and(|name| COLD_SECTIONS.contains(&name.as_str()));
+            if is_cold {
+                cold.extend_from_slice(&wasm[start..end]);
+            } else {
+                startup.extend_from_slice(&wasm[start..end]);
+            }
+        } else if id == 10 {
+            let starts = code_starts(at, body)?;
+            cold.push(0);
+            hd_base::leb::put(&mut cold, starts.len() as u64);
+            cold.extend(starts);
+        }
+        start = end;
+    }
+    Ok((startup, cold))
+}
+
 /// The import/export descriptions and custom metadata of `wasm`, without
 /// function bodies or data. This is a metadata projection, never runnable
 /// Wasm. Native artifacts use the same host and frame readers as Wasm.
 /// Cost: one section-header walk and copies of retained sections only.
 pub fn metadata_projection(wasm: &[u8]) -> Result<Vec<u8>, String> {
-    let sections = all_sections(wasm)?;
-    let mut out = wasm[..8].to_vec();
-    let mut start = 8;
-    for (id, at, body) in sections {
-        let end = at + body.len();
-        if matches!(id, 0 | 2 | 7) {
-            out.extend_from_slice(&wasm[start..end]);
-        } else if id == 10 {
-            let starts = code_starts(at, body)?;
-            out.push(0);
-            hd_base::leb::put(&mut out, starts.len() as u64);
-            out.extend(starts);
-        }
-        start = end;
-    }
-    Ok(out)
+    let (mut startup, cold) = metadata_projection_parts(wasm)?;
+    startup.extend_from_slice(&cold);
+    Ok(startup)
 }
 
 /// Takes the custom section `name` out of `wasm`, if it has one.

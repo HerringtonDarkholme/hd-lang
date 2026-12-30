@@ -11,10 +11,9 @@ file keeps the summary of body checking and the TIR definition.
 #### 4.13.1 Stages Per Module
 
 The checker is hd code (`selfhost/src/check`), a job of the front stage. It
-checks a module at once, on the module's own thread; the modules of a unit
-are checked in parallel. `ModulePrep(m)` is that job, which asks the store
-first; the driver keeps what it gives as it is and reads it as a stored entry
-(`Run::keep_check`).
+checks a module at once, on one thread; the modules of a unit
+are checked in parallel. The coordinator (`selfhost/src/front/coordinator.hd`)
+asks the store first, and keeps what the job gives as a stored entry.
 
 | Phase | Work |
 | --- | --- |
@@ -561,8 +560,8 @@ The tags and each tag's operand schema are the tables of
 
 - **Four kinds of reference.** The schema (`Op`) types every operand word
   as one of: a **value** (`Ref`), a **child block** (an `Inst` of a
-  `Block` that this instruction owns), a **label** (`LabelId`), or a
-  **local** (`LocalId`). Metadata words (`DefId`, types, indices) are a
+  `Block` that this instruction owns), a **label**, or a
+  **local**. Metadata words (`DefId`, types, indices) are a
   fifth, non-reference kind, and `Values`, `Blocks` and `Record` point at
   a record in `extra`. A **place** word (`Op::Place`) names where a value
   lives, below. Def-before-use and visibility (invariant 1) apply
@@ -1536,7 +1535,7 @@ same way on every run, thread count and cache state.
 | chain length | binary operators and postfix operations on one path, brackets included; `.m(...)` is one; the `?` marks after one type | 10,000; 500 in the browser build (`MAX_CHAIN_LINKS`, same file) | `nesting-too-deep` |
 | trait resolution depth | nested subgoals | 64 | `trait-resolution-depth` |
 | projection depth | associated-type bindings one normalization follows, one after another, in the checker and in codegen | 64 (`PROJECTION_DEPTH` of `selfhost/src/types/projection.hd`) | `trait-resolution-depth` |
-| body fuel | candidates, subgoals, unification steps, matrix cells, trials, joins, obligation retries; memo hits at their stored cost ([docs/compiler/type-checking.md (type checking) §11.1](type-checking.md#111-what-counts)) | `Fuel::BODY_DEFAULT`, 2^24 steps per body (`crates/hd_base/src/lib.rs`) | see below |
+| body fuel | candidates, subgoals, unification steps, matrix cells, trials, joins, obligation retries; memo hits at their stored cost ([docs/compiler/type-checking.md (type checking) §11.1](type-checking.md#111-what-counts)) | 2^24 steps per body (`BODY_FUEL` of `selfhost/src/types/fuel.hd`) | see below |
 | embedding depth | nested `data` embedding | the spec's | `embedding-too-deep` |
 | type depth | type constructors on the longest path from a type down to a leaf, for a body value's type and a written one; every type walk stops there | 1,000 (`TYPE_DEPTH` of `selfhost/src/types/pool.hd`) | `type-too-large` |
 | instantiation depth | nesting depth of an instance's type arguments; length of the request chain from a root; also row keys grown by polymorphic recursion | 32; 256 | `instantiation-too-deep`: a build error, and for rows a check error |

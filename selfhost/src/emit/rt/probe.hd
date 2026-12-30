@@ -85,6 +85,10 @@ pub fn runtime(checked: bool) -> Runtime:
         str_append: key(50),
         fmt_i64: key(51),
         fmt_u64: key(52),
+        bytes_index: key(53),
+        bytes_index_pair: key(54),
+        bytes_index_set: key(55),
+        bytes_mismatch: key(56),
         checked: audit,
     }
 
@@ -130,6 +134,10 @@ pub fn std_given(ptr: u8) -> List[Given]:
             (50, "str_append", [ptr, ptr, ptr, ptr], [ptr, ptr]),
             (51, "fmt_i64", [I64, ptr], [ptr, ptr]),
             (52, "fmt_u64", [I64, ptr], [ptr, ptr]),
+            (53, "bytes_index", [ptr, ptr, ptr, I32], [ptr]),
+            (54, "bytes_index_pair", [ptr, ptr, ptr, I32, I32, ptr], [ptr]),
+            (55, "bytes_index_set", [ptr, ptr, ptr, I64, I64, I64, I64], [ptr]),
+            (56, "bytes_mismatch", [ptr, ptr, ptr, ptr], [ptr]),
         ],
     )
 

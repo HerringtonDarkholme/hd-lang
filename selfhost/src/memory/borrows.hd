@@ -194,7 +194,8 @@ impl Shared:
         if t == RETAIN:
             match read_info(b, i):
                 .Some(c) if (
-                    c.at == AT_ENTRY && (c.part == PART_LOCAL || c.part == PART_REFERENCES)
+                    c.at == AT_ENTRY
+                    && (c.part == PART_LOCAL || c.part == PART_REFERENCES)
                 ) =>
                     self.stated[(self.sub[i], c.index)] = true
                 _ => pass

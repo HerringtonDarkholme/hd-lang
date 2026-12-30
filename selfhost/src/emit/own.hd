@@ -627,7 +627,10 @@ fn drop_at(
     end_ifs(em, open)
 
 fn release_portion(em: &mut Em, lies: &Lies, t: u32, portion: u8) -> Result[void, string]:
-    if portion == ALL: count_value(em, lies, t, false) else: count_portion(em, lies, t, portion, false)
+    if portion == ALL:
+        count_value(em, lies, t, false)
+    else:
+        count_portion(em, lies, t, portion, false)
 
 fn end_ifs(em: &mut Em, open: i32) -> Result[void, string]:
     for _ in 0..open:

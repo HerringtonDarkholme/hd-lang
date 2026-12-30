@@ -145,7 +145,8 @@ fn entries(cx: &mut Cx, b: &Body) -> List[u32]:
                 (c.at == AT_ENTRY || c.at == AT_COLD)
                 && c.part == PART_LOCAL
                 && takes.contains_key(&(b.a[i], c.index))
-            ) => out.push(word(i))
+            ) =>
+                out.push(word(i))
             _ => pass
     out
 
@@ -364,10 +365,7 @@ tests:
         let (mut cx, own, mixed) = types()
         assert_equal(
             written(&mut cx, &[mixed, own], &[mixed, own]),
-            (
-                [(DROP, 0, NONE, R_REFERENCES), (LOAN_END, 0, NONE, R_LAST_USE)],
-                [false, true],
-            ),
+            ([(DROP, 0, NONE, R_REFERENCES), (LOAN_END, 0, NONE, R_LAST_USE)], [false, true]),
         )
         both := tuple(&mut cx, &[mixed, own, u32(STRING)])
         assert_equal(
@@ -468,7 +466,8 @@ tests:
             ),
             (
                 "gives its callee %B, which it does not take",
-                fn(b, args, _call, _e): b.takes.retain(fn(row): row._0 != args[1])
+                fn(b, args, _call, _e):
+                    b.takes.retain(fn(row): row._0 != args[1])
             ),
             (
                 "takes all of %C, of which its callee is lent a part",
@@ -487,7 +486,8 @@ tests:
             ),
             (
                 "ends not each part of %C that its callee is lent",
-                fn(b, args, _call, _e): b.takes.retain(fn(row): row._0 != args[2])
+                fn(b, args, _call, _e):
+                    b.takes.retain(fn(row): row._0 != args[2])
             ),
             (
                 "ends not each part of %D that its callee is lent",
@@ -496,7 +496,7 @@ tests:
             (
                 "has a spread argument that fills no whole parameters",
                 fn(b, args, _call, _e): b.ty[usize(args[2])] = b.ty[usize(args[1])]
-            ),
+            )
         ]
         for (why, spoil) in &spoils:
             let (mut b, call) = calls(&mut cx, &params, &args)
@@ -506,7 +506,12 @@ tests:
             assert_equal(b.tags[end], DROP)
             spoil(&mut b, &given, call, end)
             let mut want = "call %$call $why"
-            for (name, v) in [("%A", given[0]), ("%B", given[1]), ("%C", given[2]), ("%D", given[3])]:
+            for (name, v) in [
+                ("%A", given[0]),
+                ("%B", given[1]),
+                ("%C", given[2]),
+                ("%D", given[3]),
+            ]:
                 want = want.replace(name, "%$v")
             assert_equal(check(&mut cx, &b), .Some(want))
 
