@@ -98,6 +98,13 @@ pub let READ_USE: u32 = 0
 pub let READ_COPY: u32 = 1
 pub let READ_MOVE: u32 = 2
 pub let READ_BORROW: u32 = 3
+## The bits of a `Read`'s `b` word that hold its mode, and those that a link
+## adds to its own copy of a body (`pkg.memory.reads`): its value is the bytes
+## where they lie, not a copy of them, since nothing writes them while it lasts;
+## and what reads it only decides on its tag or takes parts of a variant.
+pub let READ_MODE: u32 = 3
+pub let READ_IN_PLACE: u32 = 4
+pub let READ_BY_TAG: u32 = 8
 ## Each read mode's name in the text form.
 pub let READ_NAMES: List[string] = ["use", "copy", "move", "borrow"]
 
@@ -130,6 +137,29 @@ pub let L_NOT_YET: u16 = 128
 pub let L_VIEW: u16 = 256
 pub let L_COPY_CAPTURE: u16 = 512
 pub let L_UNREAD_SLOT: u16 = 1024
+
+## Where a link's own copy makes the environment of a closure or of a function
+## value (`pkg.memory.environments`). An `EnvNew` makes a static object, which has
+## no field; a counted object; an object in the function's frame; or a value, the
+## tuple that the closure's own type is. An `EnvOf` makes an object, one in the
+## frame, or for a call alone the image that it passes: in the area that the
+## frame has for all of them, or in one that the call's end gives back.
+pub let ENV_STATIC: u32 = 0
+pub let ENV_OBJECT: u32 = 1
+pub let ENV_FRAME: u32 = 2
+pub let ENV_VALUE: u32 = 3
+pub let ENV_CALLS: u32 = 4
+pub let ENV_CALL: u32 = 5
+## Each one's name in the text form.
+pub let ENV_NAMES: List[string] = ["static", "object", "frame", "value", "calls", "call"]
+
+## How an `EnvNew` fills a field: with one more count of what the local holds, with
+## the local's own, which leaves it empty, or with none, as the environment only
+## borrows it.
+pub let FILL_COPY: u32 = 0
+pub let FILL_TAKE: u32 = 1
+pub let FILL_LEND: u32 = 2
+pub let FILL_NAMES: List[string] = ["copy", "take", "lend"]
 
 ## The sub-body flags (`sub_flags`).
 pub let S_GENERIC: u8 = 1
@@ -204,6 +234,10 @@ pub enum Providers:
     None
     Pairs(start: u32, len: u32)
     Context(value: u32)
+    ## In a link's own copy alone, the record of the values it passes: the
+    ## provider of each key of its callee's row, then its context, or `NONE` for
+    ## an empty one, when the callee takes one (`pkg.evidence`).
+    Passed(record: u32)
 
 impl Providers:
     ## The three footer words.
@@ -212,6 +246,7 @@ impl Providers:
             .None => (0, 0, 0)
             .Pairs(start, len) => (1, start, len)
             .Context(value) => (2, value, 0)
+            .Passed(record) => (3, record, 0)
 
 ## Where a place starts.
 pub enum PlaceRoot:
@@ -436,6 +471,15 @@ pub struct Body:
     ## The values whose count their one use takes, each with that use: an
     ## instruction, or the block whose tail it is. In order of the values.
     pub takes: List[(u32, u32)] = []
+    ## In a link's own copy, where its functions build values in memory
+    ## (`pkg.memory.built`), a function's rows together and each value's after
+    ## those of what it is a part of.
+    pub built: List[Built] = []
+    ## In a link's own copy, the fields of each sub-body's environment, past its
+    ## code: the local that each one captures, and whether it holds the address
+    ## of that local's cell, not its value (`pkg.memory.environments`). Empty in
+    ## a body that makes no closure.
+    pub environments: List[List[(u32, bool)]] = []
     ## Each value that is a comparison only decisions read, ascending, with
     ## the relations asked of it (`pkg.tir.relations`).
     pub relations: List[(u32, u32)] = []
@@ -446,6 +490,24 @@ pub struct Body:
     ## it for its own copy (`pkg.own.pointer.enforce`). Empty in a stored body,
     ## and in one whose functions take no loan and check none.
     pub enforced: List[*Enforced] = []
+
+## Where a function builds value `value`, which one write fills. With `constant`,
+## all of its bytes are known before the program runs.
+@derive(Clone, Eq, Debug)
+pub struct Built:
+    pub value: u32
+    pub into: Into
+    pub constant: bool = false
+
+## A place that a value is built in: what the function's caller gave for its
+## result; a local's memory; bytes of its own in the frame; or part `k` of value
+## `of`, a field of a literal, or all of what a branch, a scope or a block gives.
+@derive(Clone, Eq, Debug)
+pub enum Into:
+    Result
+    Local(l: u32)
+    Room
+    Part(of: u32, k: u32)
 
 pub fn is_call(tag: u8) -> bool:
     tag == CALL || tag == AWAIT
@@ -562,17 +624,28 @@ impl Body:
             return 0
         match self.call_footer(i):
             .Some(at) =>
-                if self.extra[at] == 0 && self.extra[at + 2] == 0: self.extra[at + 1] else: 0
+                # What a call passes leaves the last word of the footer.
+                if self.extra[at] == 3:
+                    self.extra[at + 2]
+                else if self.extra[at] == 0 && self.extra[at + 2] == 0:
+                    self.extra[at + 1]
+                else:
+                    0
             .None => 0
 
     pub fn call_providers(&self, i: usize) -> Providers:
         let .Some(at) = self.call_footer(i) else:
             return .None
         kind := self.extra[at]
+        # Most calls pass none.
+        if kind == 0:
+            return .None
         if kind == 1:
             return .Pairs(self.extra[at + 1], self.extra[at + 2])
         if kind == 2:
             return .Context(self.extra[at + 1])
+        if kind == 3:
+            return .Passed(self.extra[at + 1])
         .None
 
     ## The callee of `Call` or `Await` `i`.
@@ -850,6 +923,17 @@ impl Body:
             return []
         from := usize(start) + 1
         self.extra.slice(from, from + usize(len))
+
+    ## The one use that takes the count of value `v`, `NONE` for a value that ends
+    ## otherwise. Cost: a binary search.
+    pub fn taker(&self, v: u32) -> u32:
+        match self.takes.binary_search_by_key(&v, fn(row): row._0):
+            .Ok(k) => self.takes[k]._1
+            .Err(_) => NONE
+
+    ## The mode of `Read` `i`.
+    pub fn read_mode(&self, i: usize) -> u32:
+        self.b[i] & READ_MODE
 
     ## The type of value word `v`; `.None` when it names no row.
     pub fn value_ty(&self, v: u32) -> u32?:

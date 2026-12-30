@@ -36,6 +36,7 @@ use pkg.emit.susp
 use pkg.emit.sym.{Counted, DataAddr, Helper, Sym, with_parts}
 use pkg.emit.unit.Address
 use pkg.hash.xxh3.xxh3_128
+use pkg.memory.ways
 use pkg.tir.body.{
     FLAG_PATHS,
     FLAG_ROOT,
@@ -218,8 +219,10 @@ pub fn plan(em: &mut Em, framed: bool) -> Result[void, string]:
     b := em.b
     let mut slots: List[u32] = []
     for (l, kind) in &em.facts.storage[usize(em.sub)]:
-        em.cells[l] = em.facts.declared[usize(l)]
         place := u32(kind & STORED_IN)
+        if place > STATIC:
+            continue
+        em.cells[l] = em.facts.declared[usize(l)]
         if kind & ~STORED_IN != 0:
             em.kept[l] = kind & ~STORED_IN
         if place == SLOT:
@@ -528,7 +531,7 @@ pub fn set(em: &mut Em, i: u32, l: u32, v: u32) -> Result[void, string]:
 ## reach: the old value is released where it lies, before the write.
 pub fn set_part(em: &mut Em, i: u32, l: u32, path: &List[u32], v: u32) -> Result[void, string]:
     c := cell_of(em, l)?
-    let (t, part) = place.fold(em, em.b.local_ty[usize(l)], path)?
+    let (t, part) = ways.fold(&mut em.link.cx, em.b.local_ty[usize(l)], path)?
     leaves := [for x in &memory(em, t)?.leaves => x.after(part.offset)]
     if em.needs_drop(t):
         _ := own.take(em, v, i)
@@ -539,7 +542,7 @@ pub fn set_part(em: &mut Em, i: u32, l: u32, path: &List[u32], v: u32) -> Result
 ## `Read move` `i` of the part of cell local `l` that `path` reaches: its
 ## values, and zeros left in their place.
 pub fn move_part(em: &mut Em, i: u32, l: u32, path: &List[u32]) -> Result[void, string]:
-    let (t, part) = place.fold(em, em.b.local_ty[usize(l)], path)?
+    let (t, part) = ways.fold(&mut em.link.cx, em.b.local_ty[usize(l)], path)?
     m := memory(em, t)?
     c := cell_of(em, l)?
     if m.is_block():

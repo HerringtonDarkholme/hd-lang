@@ -177,7 +177,7 @@ fn append(em: &mut Em, i: u32, left: u32, right: u32, how: u32) -> Result[void, 
     if way == PLACE_EMPTIED:
         place.empty_spot(em, &at)
     else:
-        borrowed := b.b[usize(left)] == READ_BORROW
+        borrowed := b.read_mode(usize(left)) == READ_BORROW
         place.push_first(em, &at)
         em.code.get(held[0])
         em.code.addr_op(op.I32_EQ, op.I64_EQ)

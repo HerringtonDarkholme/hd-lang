@@ -36,16 +36,16 @@
       end
     end
     local.get $t2
+    local.get $t2
     ;; 31 |         line("ab")
-    local.tee $sink.0
-    local.tee $t3
-    local.get $t3
     i32.load $heap
     i32.const 2
     i32.add
     i32.store $heap
-    local.get $sink.0
-    local.get $sink.0
+    ;; 30 |     $.with(Sink = first):
+    local.get $t2
+    local.get $t2
+    ;; 31 |         line("ab")
     i32.load $heap
     i32.const 1
     i32.add
@@ -74,9 +74,7 @@
     i32.const 1
     local.get $t1
     i32.const 404 ;; &vtable[_]
-    ;; 30 |     $.with(Sink = first):
     local.get $t2
-    ;; 32 |         swapped("c", second)
     i32.const 404 ;; &vtable[_]
     call $swapped
     local.get $sink.0

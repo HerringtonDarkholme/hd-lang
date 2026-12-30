@@ -112,14 +112,14 @@ pub fn call_known(em: &mut Em, i: u32, at: u32, on: u32) -> Result[void, string]
     complete := c.flags & READY != 0
     if !complete:
         em.code.addr(0)
-    made := susp.cold_args(em, i, at, .None)?
+    susp.cold_args(em, i, at, .None)?
     em.code.call(.Part(key, .Body))
     if complete:
         em.code.addr(0)
     em.code.set(frame)
     em.set_all(&values)
     indirect.kept(em, &values, inner(em, em.ty_of(i))?)?
-    provider.release(em, i, made)?
+    provider.release(em, i)?
     em.susp.driven[on] = Driven { values, buffer: .None, complete }
     em.code.get(frame)
     em.store(i)

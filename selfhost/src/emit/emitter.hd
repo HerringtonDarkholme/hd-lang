@@ -15,7 +15,7 @@ use std.mem.replace
 use std.ops.FnMut
 use pkg.emit.adapter
 use pkg.emit.arith.operate
-use pkg.emit.census.{Census, census, holds_blocks}
+use pkg.emit.census.{Census, census}
 use pkg.emit.cell
 use pkg.emit.cell.Slots
 use pkg.emit.clean
@@ -29,14 +29,13 @@ use pkg.emit.decide
 use pkg.emit.dyn_value
 use pkg.emit.layout.{LOCAL, TRACKED, new_cx, new_env, too_large}
 use pkg.emit.linked
-use pkg.emit.linked.Ask
+use pkg.emit.linked.{Ask, Linked}
 use pkg.emit.loan
 use pkg.emit.closure
 use pkg.emit.constant
 use pkg.emit.copied
 use pkg.emit.loan.Borrows
 use pkg.emit.provider
-use pkg.emit.provider.Providers
 use pkg.emit.susp
 use pkg.emit.susp.Susp
 use pkg.emit.susp_end
@@ -45,7 +44,7 @@ use pkg.emit.drive
 use pkg.emit.ordering
 use pkg.emit.own
 use pkg.emit.own.Ended
-use pkg.emit.facts.{Facts, facts}
+use pkg.emit.facts.{Facts, dead_from, facts, live_tail, statements}
 use pkg.emit.frame.reserve
 use pkg.emit.place
 use pkg.emit.place.Lazy
@@ -67,7 +66,6 @@ use pkg.emit.request.{
     CHECKED,
     COINDUCTIVE,
     DOUBLE_ADD,
-    GIVES,
     HELD,
     HELD_ACTIVE,
     INIT,
@@ -77,13 +75,11 @@ use pkg.emit.request.{
     OPTIMIZED,
     ORIGINS,
     READY,
-    ROOT,
     ROW_PARAMS,
     SUSPENDS,
     THREADS,
     Target,
     WASM64,
-    WORKER,
     read_link,
 }
 use pkg.emit.sym.{Global, Reason, Sym}
@@ -91,6 +87,7 @@ use pkg.emit.unit.{Site, Unit}
 use pkg.hash.xxh3.Hash128
 use pkg.mono.naming.{refused_lanes, shown_type}
 use pkg.opt.builds.optimizes
+use pkg.own.shape.{is_call_image, is_lent_provider}
 use pkg.tir.body.{
     BARE_LOCAL,
     Body,
@@ -103,6 +100,7 @@ use pkg.tir.body.{
     Place,
     Proj,
     READ_BORROW,
+    READ_MODE,
     READ_MOVE,
     RETURN_BORROWED,
     RETURN_CANCELLED,
@@ -183,7 +181,6 @@ pub enum Task:
     ## Case `k` of a switch no branch answers, and the cases after it.
     Case(i: u32, k: u32)
     ## The end of a `$.with` that provided `n` keys.
-    Provided(n: usize)
     ## The arms of guard `i`, whose condition's value goes to local `to`.
     Guarded(i: u32, to: u32)
     ## The end of a guard's condition `cond`, whose value goes to `to`.
@@ -282,13 +279,19 @@ pub struct Em:
     ## the link's printed paths.
     frame_paths: Map[u32, u32]
     displayed: Map[u32, string]
-    ## The providers in scope (`provider.hd`).
-    pub scope: Providers
-    ## The captures held by value, each at its offset in the environment;
-    ## the frame's one area for the images calls pass as environments; and
-    ## whether the frame holds an object a call may read.
+    ## The first local of each hidden parameter: the provider of each key of the
+    ## function's row, then its context (`provider.hd`).
+    pub hidden: List[u32]
+    ## How many statements of its root block ran at the function's entry
+    ## (`closure.enter`, then `provider.enter`).
+    pub prologue: u32
+    ## The captures whose storage is their field, each at its offset in the
+    ## environment; the frame's one area for the images calls pass as
+    ## environments; the area of the next call alone, its address and its size;
+    ## and whether the frame holds an object a call may read.
     pub captured: Map[u32, u32]
     pub spill: u32?
+    pub call_area: (u32, u32)?
     pub pinned: bool
     ## The signature of each closure that the code calls directly, by key, in a
     ## build that is not optimized (`pkg.emit.pack`).
@@ -506,7 +509,7 @@ fn asked['a](inst: &'a Inst, gives: (&'a Adapts)?) -> List[Ask['a]]:
 ## it: what tests and the step counts of `bin/emit_steps.hd` start from.
 pub fn em_of_body(b: Body) -> Em:
     let mut em = new_em(Link::empty(new_cx(new_pool(), new_env(), false), Paths::new()))
-    em.know(0, b)
+    em.add_body(0, b, &[]).unwrap()
     em.b = em.bodies[&0]
     em.facts = em.facts_of[&0]
     em
@@ -564,9 +567,11 @@ pub fn new_em(link: Link) -> Em:
         frame_index: {},
         frame_paths: {},
         displayed: {},
-        scope: Providers::none(),
+        hidden: [],
+        prologue: 0,
         captured: {},
         spill: .None,
+        call_area: .None,
         pinned: false,
         closures: {},
         body_at: 0,
@@ -594,7 +599,10 @@ fn lowers(t: u8) -> bool:
         || t == tag.RETAIN
         || t == tag.RELEASE
         || t == tag.DROP
-        || t == tag.CLOSURE
+        || t == tag.ENV_NEW
+        || t == tag.ENV_OF
+        || t == tag.CAPTURE
+        || t == tag.ENV_TAKEN
         || t == tag.ITEM_REF
         || t == tag.CALL_VALUE
         || t == tag.LOAN_END
@@ -625,9 +633,10 @@ fn lowers(t: u8) -> bool:
         || t == tag.UNREACHABLE
         || t == tag.INTRINSIC
         || t == tag.BOX
-        || t == tag.WITH
-        || t == tag.PROVIDER_GET
-        || t == tag.CONTEXT_NEW
+        || t == tag.GIVEN
+        || t == tag.CONTEXT_FIND
+        || t == tag.CONTEXT_ENTRY
+        || t == tag.CONTEXT_MAKE
         || t == tag.DEFAULT_CALL
         || t == tag.REF_DYN
         || t == tag.REF_IDENTITY
@@ -695,24 +704,16 @@ impl Em:
                 _ => pass
         self.calls = box(calls)
         root := self.b.sub_root[usize(self.sub)]
+        suspending := self.census.framed[usize(self.sub)]
+        gives_there := self.sub == 0 && self.census.gives_there
         let mut state = susp.plan(self, root)
         points := !state.states.is_empty()
-        # A root that only the entry calls and that never waits ends on its
-        # first poll, so it is a plain function.
-        let suspending = (
-            self.sub == 0
-            && inst.flags & SUSPENDS != 0
-            && !calls_cold
-            && (inst.flags & ROOT == 0 || inst.flags & HELD != 0 || points)
-        )
         let ret = inst.ret
         let mut plocals = self.facts.params.clone()
         address := if self.link.on(WASM64): I64 else: I32
         let mut params: List[u8] = []
         if self.sub != 0:
-            let (result, suspends) = provider.signature(self, self.ty_of(made_by))?
-            suspending = suspends
-            ret = result
+            ret = provider.signature(&self.link.cx, self.ty_of(made_by))?._0
             plocals = self.b.sub_param_locals(usize(self.sub))
             params.push(address)
         # A suspending body takes its frame first.
@@ -733,27 +734,20 @@ impl Em:
             self.locals[*l] = box([for k in 0..vs.len() => first + u32(k)])
             for v in &*vs:
                 params.push(*v)
-        self.scope = Providers::none()
+        self.hidden = []
         if self.sub == 0:
-            for k in &inst.row:
-                d := u32(params.len())
-                self.scope.enter(*k, (d, d + 1))
+            for _ in &inst.row:
+                self.hidden.push(u32(params.len()))
                 params.push(address)
                 params.push(address)
-        let context: u32? = if self.sub != 0 || inst.flags & ROW_PARAMS != 0:
+        let context: u32? = .None
+        if self.sub != 0 || inst.flags & ROW_PARAMS != 0:
+            context = .Some(u32(params.len()))
+            self.hidden.push(u32(params.len()))
             params.push(address)
-            .Some(u32(params.len()) - 1)
-        else:
-            .None
-        row := provider.open(self, made_by, context)?
         let mut results = (*self.classes_of(ret)?).clone()
         # A worker writes a result kept in memory where its caller says.
-        worker := (
-            self.sub == 0
-            && inst.flags & (WORKER | GIVES) == WORKER | GIVES
-            && self.link.cx.is_block(ret)
-        )
-        if worker:
+        if gives_there:
             self.homes.result = .Some((u32(params.len()), ret))
             params.push(address)
             results = []
@@ -795,15 +789,17 @@ impl Em:
         # What a suspended body holds in memory lies in its own frame.
         let mut arrivals = plocals.clone()
         if self.sub != 0:
-            arrivals.extend(closure.arrivals(self, made_by))
+            arrivals.extend(closure.arrivals(self))
         if suspending && points && indirect.holds_any(self, &arrivals):
             susp.keep_blocks(self)
-        indirect.open(self, &arrivals)?
+        indirect.open(self)?
         if suspending:
             susp.keep_arrivals(self, &arrivals)?
         loan.open(self)?
         self.captured = {}
+        self.prologue = 0
         self.spill = .None
+        self.call_area = .None
         self.pinned = false
         # A flag method on a call cycle has a flag of its own.
         flagged := self.sub == 0 && inst.flags & COINDUCTIVE != 0
@@ -814,7 +810,7 @@ impl Em:
             self.name_cell(inst.key, "once")
             onces.enter(self, &results, ret)?
         if suspending:
-            susp.open(self, context)
+            susp.open(self)
         if self.sub != 0:
             # Only a frame that its code built runs a suspending closure,
             # and it holds the captures.
@@ -822,7 +818,7 @@ impl Em:
                 self.code.get(susp.FRAME)
                 self.code.addr_op(op.I32_EQZ, op.I64_EQZ)
                 self.code.block(op.IF)
-            closure.load_captures(self, made_by, env)?
+            closure.enter(self, env)?
             if suspending:
                 self.code.op(op.END)
         self.counting = (
@@ -853,24 +849,22 @@ impl Em:
                 indirect.take_params(self, &arrivals)?
             if self.counting:
                 susp.hold_referents(self, &plocals)?
-        match context:
-            .Some(c) => provider.enter(self, c, &row)
-            .None => pass
+        provider.enter(self, root)?
         if self.counting:
             own.open_exit(self)
             own.bind_loans(self)?
             short.bind(self)
-        indirect.plan(self, self.live_tail(root))?
+        indirect.plan(self)?
         self.enter(root, NONE)
         self.run()?
         match self.homes.result:
             .Some((base, t)) =>
-                tail := self.live_tail(root)
+                tail := live_tail(&*self.b, root)
                 if tail != NONE && !self.diverges(tail):
                     indirect.give(self, tail, base, t, .Some(root))?
             .None => pass
         if gives:
-            tail := self.live_tail(root)
+            tail := live_tail(&*self.b, root)
             if tail == NONE || self.diverges(tail):
                 self.code.op(op.UNREACHABLE)
             else if self.counting:
@@ -901,7 +895,6 @@ impl Em:
             made := Made {
                 plocals,
                 ret,
-                closure: if self.sub != 0: .Some(made_by) else: .None,
                 transfers: inst.transfers,
                 ready: inst.flags & READY != 0,
                 held,
@@ -915,7 +908,7 @@ impl Em:
         match self.frame:
             .Some((base, size)) if base != NONE => reserve(&mut self.code, base, size)
             _ => pass
-        if worker:
+        if gives_there:
             indirect.wrap(self, inst.key, ret)?
         .Ok(())
 
@@ -958,14 +951,13 @@ impl Em:
             f.name_local(susp.FRAME, "frame")
         if self.sub != 0:
             f.name_local(if suspending: 1 else: 0, "env")
-        held := self.scope.locals()
-        for n in 0..held.len():
-            let (data, vtable) = held[n]
-            f.name_local(data, "provider$n")
-            f.name_local(vtable, "provider$n.vtable")
-        match context:
-            .Some(c) => f.name_local(c, "ctx")
-            .None => pass
+        for n in 0..self.hidden.len():
+            at := self.hidden[n]
+            if context == .Some(at):
+                f.name_local(at, "ctx")
+                continue
+            f.name_local(at, "provider$n")
+            f.name_local(at + 1, "provider$n.vtable")
 
     ## Names the Wasm locals of each local of the body: one of several values
     ## by the path of each in it.
@@ -995,17 +987,20 @@ impl Em:
             quiet := self.link.sites.quiet(at, &b)
             found := copied.reasons(&mut self.link.cx, &b, &*counts, &*quiet)
             self.copy_reasons[at] = box(found)
-        linked.run(&mut self.link, at, &mut b, asks)?
-        self.know(at, b)
+        found := linked.run(&mut self.link, at, &mut b, asks)?
+        self.know(at, b, found)
         .Ok(())
 
-    # Keeps `b` as body `at` with what it says of itself.
-    fn know(&mut self, at: u32, b: Body) -> void:
-        f := facts(&b)
-        let mut found = census(&mut self.link.cx, &b, &f)
-        found.blocks = holds_blocks(&mut self.link.cx, &b)
+    # Keeps `b` as body `at`, with what the link's passes left beside it.
+    fn know(&mut self, at: u32, b: Body, of: Linked) -> void:
+        let mut found = census(&mut self.link.cx, &b, &of.facts)
+        found.blocks = of.blocks
+        found.framed = List::filled(b.sub_root.len(), false)
+        for f in &of.functions:
+            found.framed[usize(f.sub)] = f.framed
+            found.gives_there = found.gives_there || f.gives_there
         self.census_of[at] = box(found)
-        self.facts_of[at] = box(f)
+        self.facts_of[at] = box(of.facts)
         self.steps += u64(b.len())
         self.bodies[at] = box(b)
 
@@ -1046,8 +1041,14 @@ impl Em:
         let counts = false
         for t in &b.local_ty:
             counts = counts || self.needs_drop(*t)
-        for t in &b.ty:
-            counts = counts || self.needs_drop(*t)
+        for i in 0..b.len():
+            counts = (
+                counts
+                || self.needs_drop(b.ty[i]) && !is_lent_provider(b, u32(i)) && !is_call_image(
+                    b,
+                    u32(i),
+                )
+            )
         self.counted_bodies[self.body_at] = counts
         counts
 
@@ -1428,44 +1429,6 @@ impl Em:
     pub fn depth_of(&self, at: usize) -> u32:
         u32(self.ctl.len() - 1 - at)
 
-    ## The instructions of block list `list` that run where they stand: a
-    ## nested block runs at its owner, and a count that its target's
-    ## operation or the function's boundary makes is lowered there.
-    pub fn items(&self, list: u32) -> List[u32]:
-        # The releases of a lowered body, a count shim, are statements where
-        # they stand.
-        lowered := self.b.phase == LOWERED
-        n := self.b.record_len(list)
-        let mut out: List[u32] = List::with_capacity(n)
-        for k in 0..n:
-            i := self.b.record_at(list, k)
-            t := self.b.tags[usize(i)]
-            if t != tag.BLOCK && (lowered || t != tag.RELEASE) && !boundary(&*(self.b), usize(i)):
-                out.push(i)
-        out
-
-    ## The position of the first of `items` of type `never` that something
-    ## follows: the block ends there.
-    fn dead_from(&self, items: &List[u32], tail: u32) -> usize?:
-        for k in 0..items.len():
-            i := items[k]
-            t := self.b.tags[usize(i)]
-            if t == tag.BREAK || t == tag.CONTINUE || t == tag.RETURN || t == tag.UNREACHABLE:
-                continue
-            if !self.diverges(i):
-                continue
-            last := k + 1 == items.len() && (tail == NONE || tail == i)
-            return if last: .None else: .Some(k)
-        .None
-
-    ## The value block `blk` ends with.
-    pub fn live_tail(&self, blk: u32) -> u32:
-        items := self.items(self.b.a[usize(blk)])
-        tail := self.b.b[usize(blk)]
-        match self.dead_from(&items, tail):
-            .Some(k) => items[k]
-            .None => tail
-
     pub fn run(&mut self) -> Result[void, string]:
         while true:
             let .Some(task) = self.work.pop() else:
@@ -1488,7 +1451,6 @@ impl Em:
                 .Tested(cond, to) =>
                     self.push(cond)?
                     self.code.set(to)
-                .Provided(n) => self.scope.leave(n)
                 .Guarded(i, to) => self.guarded(i, to)?
                 .Referred(i, blk) => dyn_value.own_made(self, i, self.b.b[usize(blk)], blk)
                 .Known(to, value) =>
@@ -1512,9 +1474,13 @@ impl Em:
         if labelled:
             self.code.block(op.BLOCK)
             self.open(.Brk(blk))
-        let mut items = self.items(self.b.a[usize(blk)])
+        let mut items = statements(&*self.b, blk)
+        # A function's own block starts with what it read at its entry.
+        entered := self.prologue != 0 && blk == self.b.sub_root[usize(self.sub)]
+        if self.facts.provides || entered:
+            items = items.filter(fn(i): provider.stands(self, *i))
         let mut tail = self.b.b[usize(blk)]
-        match self.dead_from(&items, tail):
+        match dead_from(&*self.b, &items, tail):
             .Some(k) =>
                 tail = items[k]
                 items.truncate(k + 1)
@@ -1570,7 +1536,7 @@ impl Em:
             self.code.f.reason = own.reason_at(self, i)
         loan.access(self, i)?
         if t == tag.READ:
-            return self.read(i, a, w)
+            return self.read(i, a, w & READ_MODE)
         if t == tag.STORE:
             return self.store_place(i, a, w)
         if t == tag.REF:
@@ -1693,13 +1659,6 @@ impl Em:
         if t == tag.RETAIN:
             return own.retain(self, a)
         if t == tag.DROP:
-            match self.b.decode_place(a):
-                .Some(p) =>
-                    match p.root:
-                        .Value(v) if p.proj.is_empty() && provider.is_taken(self, v) =>
-                            return .Ok(())
-                        _ => pass
-                .None => pass
             return own.drop(self, a, drop_reason(self.b, at))
         if t == tag.LOAN_BEGIN:
             return loan.begin(self, i)
@@ -1726,19 +1685,12 @@ impl Em:
             return self.call(i)
         if t == tag.DEFAULT_CALL:
             return self.default_call(i)
-        if t == tag.PROVIDER_GET:
-            return provider.read(self, i, self.b.extra[usize(a) + 1])
-        if t == tag.CONTEXT_NEW:
-            return provider.new_context(self, i, &self.b.record(a))
-        if t == tag.WITH:
-            n := provider.open_scope(self, i, &self.b.record(a))?
-            _ := self.slot(i)?
-            self.code.block(op.BLOCK)
-            self.open(.Plain)
-            self.work.push(.Provided(n))
-            self.work.push(.Close)
-            self.enter(w, i)
-            return .Ok(())
+        if t == tag.CONTEXT_FIND:
+            return provider.find(self, i, a, w)
+        if t == tag.CONTEXT_ENTRY:
+            return provider.entry(self, i, a, w)
+        if t == tag.CONTEXT_MAKE:
+            return provider.make(self, i)
         if t == tag.GUARD:
             to := self.code.local(I32)
             self.work.push(.Guarded(i, to))
@@ -1765,8 +1717,10 @@ impl Em:
             return .Ok(())
         if t == tag.REF_IDENTITY:
             return value.identity(self, i, a)
-        if t == tag.CLOSURE:
+        if t == tag.ENV_NEW:
             return closure.make(self, i)
+        if t == tag.ENV_OF:
+            return closure.image(self, i, a, w)
         if t == tag.CALL_VALUE:
             start := self.code.f.body.len()
             closure.call(self, i, a)?
@@ -1801,7 +1755,7 @@ impl Em:
             if self.b.wraps_some(at):
                 return value.new_variant(self, i, 1, &[a])
             if kind == tag.C_CLOSURE_TO_FN:
-                return closure.to_fn(self, i, a)
+                return closure.same_object(self, i, a)
             if kind == tag.C_SUPERTRAIT || kind == tag.C_REF_TO_TRAIT_VALUE:
                 match self.calls.get(&i):
                     .Some(.VTable(_)) => return dyn_value.trait_value(self, i, a)
@@ -2005,18 +1959,16 @@ impl Em:
         suspends := self.link.callees[usize(callee)].flags & SUSPENDS != 0
         if suspends:
             return self.call_cold(i, callee, &args)
-        match indirect.call(self, i, callee, lends, first)?:
-            .Some(made) =>
-                provider.release(self, i, made)?
-                self.mark_tail(i, start)
-                return .Ok(())
-            .None => pass
+        if indirect.call(self, i, callee, lends, first)?:
+            provider.release(self, i)?
+            self.mark_tail(i, start)
+            return .Ok(())
         c := &self.link.callees[usize(callee)]
         key := c.key
-        made := self.arguments(i, callee, lends | c.promoted, first)?
+        self.arguments(i, callee, lends | c.promoted, first)?
         self.code.call(Sym.Inst(key))
         self.results(i, ret)?
-        provider.release(self, i, made)?
+        provider.release(self, i)?
         self.mark_tail(i, start)
         .Ok(())
 
@@ -2027,7 +1979,7 @@ impl Em:
         match drive.block_on_of(self, i):
             .Some(on) => return drive.call_known(self, i, at, on)
             .None => pass
-        made := susp.cold_args(self, i, at, .None)?
+        susp.cold_args(self, i, at, .None)?
         let lent = false
         for r in args:
             k := usize(*r)
@@ -2036,7 +1988,7 @@ impl Em:
         key := self.link.callees[usize(at)].key
         self.code.call(if lent: Sym.Part(key, .Lent) else: Sym.Inst(key))
         self.results(i, self.ty_of(i))?
-        provider.release(self, i, made)?
+        provider.release(self, i)?
         .Ok(())
 
     ## `DefaultCall` `i`, an omitted argument: a call of its default's body
@@ -2053,23 +2005,23 @@ impl Em:
                     return .Err("a default of no function")
                 ret := c.ret
                 lends := c.lends
-                let made = self.arguments(i, at, lends, .None)?
+                self.arguments(i, at, lends, .None)?
                 if bracket:
                     self.forbid_by(1)
                 self.code.call(.Inst(self.link.callees[usize(at)].key))
                 if bracket:
                     self.forbid_by(0xFFFF_FFFF)
                 self.results(i, ret)?
-                provider.release(self, i, made)?
+                provider.release(self, i)?
                 if owned:
                     self.owned_refs[i] = true
                 .Ok(())
             _ => .Err("a default of no function")
 
     ## Pushes what call `i` gives callee `at` in the leaf ABI: its arguments
-    ## and its providers. Gives the context it built. `first` is the leading
-    ## `u64` that a crossing helper takes.
-    pub fn arguments(&mut self, i: u32, at: u32, lends: u64, first: u64?) -> Result[u32?, string]:
+    ## and its providers. `first` is the leading `u64` that a crossing helper
+    ## takes.
+    pub fn arguments(&mut self, i: u32, at: u32, lends: u64, first: u64?) -> Result[void, string]:
         args := self.b.call_args(usize(i))
         c := &self.link.callees[usize(at)]
         params := c.params.clone()
@@ -2088,7 +2040,7 @@ impl Em:
             let next = from
             for k in from..args.len():
                 next = indirect.spread(self, args[k], &params, next)?
-        provider.pass_to(self, i, at)
+        provider.pass_row(self, i)
 
     ## Stores the `ret` that call `i` gave, or ends the path when it gives
     ## none.

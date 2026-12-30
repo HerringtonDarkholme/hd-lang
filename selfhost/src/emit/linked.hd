@@ -14,19 +14,37 @@
 ## instruction, by which the request names calls and loans.
 ##
 ## Cost: each pass is linear in the body and in the calls asked of it.
-use pkg.emit.provider.function_type
-use pkg.emit.request.{HELD, Inst, Link, PROMOTE_ARGS, READY, RETURNED_LOANS, ROOT, SUSPENDS}
-use pkg.memory.borrows
+use pkg.emit.facts.Facts
+use pkg.emit.provider.function
+use pkg.emit.request.{
+    CallKind,
+    GIVES,
+    HELD,
+    Inst,
+    Link,
+    PROMOTE_ARGS,
+    RETURNED_LOANS,
+    ROOT,
+    ROW_PARAMS,
+    SUSPENDS,
+    Target,
+    WORKER,
+}
+use pkg.emit.signed.{DynCall, Row}
+use pkg.emit.susp.may_wait
+use pkg.evidence.arguments
+use pkg.evidence.verify
+use pkg.evidence.arguments.{Function, Passes, Rows}
 use pkg.memory.borrows.Convention
 use pkg.memory.by_value
 use pkg.memory.by_value.Takes
 use pkg.memory.flags
-use pkg.memory.verify.check
+use pkg.memory.passes
 use pkg.opt.builds.verifies
 use pkg.own.pointer.enforce.{Answers, enforce}
 use pkg.own.pointer.packed.unpacked
 use pkg.own.pointer.verify.verify_enforced
-use pkg.tir.body.Body
+use pkg.tir.body.{Body, has_footer}
 use pkg.tir.enforced.Enforced
 use pkg.tir.tag
 use pkg.tir.topo.{Topology, is_await, subs}
@@ -39,29 +57,162 @@ pub struct Ask['a]:
     ## of another: a plain function.
     pub cold: bool
 
+## What the passes leave beside the body: its facts, whether some type of it is one
+## that no register holds, and how each function that the link makes of it is called.
+pub struct Linked:
+    pub facts: Facts
+    pub blocks: bool
+    pub functions: List[Convention]
+
 ## Runs the passes on `b`, the link's copy of its body `at`, whose functions
 ## are `asks`.
-pub fn run(link: &mut Link, at: u32, b: &mut Body, asks: &List[Ask]) -> Result[void, string]:
+pub fn run(link: &mut Link, at: u32, b: &mut Body, asks: &List[Ask]) -> Result[Linked, string]:
     if link.verifies() && twice(asks):
         return .Err("two functions of one sub-body")
     # The references that lend are read as they were taken, so this comes first.
     pointer_loans(link, b, asks)?
-    let (calls, awaits) = (takes(link, b, asks), counting(b, asks))
+    made_by := if asks.any(fn(a): a.inst.sub != 0): makers(b) else: []
+    given := rows(link, b, asks, &made_by)?
+    let wants: Rows? = if link.verifies(): .Some(given.clone()) else: .None
+    arguments.run(&mut link.cx, b, given)?
+    match &wants:
+        .Some(rows) =>
+            match verify.check(&link.cx, b, rows):
+                .Some(why) => return .Err("a provider of the link: $why")
+                .None => pass
+        .None => pass
+    let (calls, awaits) = (takes(link, b, asks)?, counting(b, asks))
     by_value.run(&mut link.cx, b, &calls, &awaits)?
     flags.run(&mut link.cx, b)
-    functions := conventions(link, b, asks)?
-    borrows.run(&mut link.cx, b, &functions)?
+    functions := conventions(link, b, asks, &made_by)?
+    let (facts, blocks) = passes.run(&mut link.cx, b, &functions)?
     if link.verifies():
-        match check(&mut link.cx, b).or_else(fn(): borrows.check(&mut link.cx, b, &functions)):
+        match passes.check(&mut link.cx, b, &functions):
             .Some(why) => return .Err("a pass of the link: $why")
             .None => pass
-    .Ok(())
+    .Ok(Linked { facts, blocks, functions })
+
+# Whether an instruction of a tag may read a row: a scope, a read of a provider, a
+# context or a call.
+let ROWED: List[bool] = [for t in 0..tag.TAG_NAMES.len() => rowed(u8(t))]
+
+fn rowed(t: u8) -> bool:
+    t == tag.WITH || t == tag.CONTEXT_NEW || t == tag.PROVIDER_GET || has_footer(t)
+
+# What each function of `asks` takes for its row, and what its calls pass.
+fn rows(link: &mut Link, b: &Body, asks: &List[Ask], made_by: &List[u32]) -> Result[Rows, string]:
+    let mut out = Rows {}
+    # The calls of a function value.
+    let mut values: List[u32] = []
+    for i in 0..b.len():
+        t := b.tags[i]
+        if !ROWED[usize(t)]:
+            continue
+        if t == tag.WITH || t == tag.CONTEXT_NEW:
+            out.any = true
+            for k in 0..b.record_len(b.a[i]) / 2:
+                context(link, b.record_at(b.a[i], 2 * k), &mut out)
+            if t == tag.CONTEXT_NEW:
+                context(link, b.ty[i], &mut out)
+        else if t == tag.PROVIDER_GET:
+            out.any = true
+        else:
+            if t == tag.CALL_VALUE:
+                values.push(u32(i))
+            match b.call_providers(i):
+                .None => pass
+                _ => out.any = true
+    for ask in asks:
+        inst := ask.inst
+        let mut f = Function {
+            sub: inst.sub,
+            keys: [],
+            value: inst.sub != 0,
+            open: inst.flags & ROW_PARAMS != 0,
+        }
+        if inst.sub == 0:
+            f.keys = inst.row.clone()
+        else:
+            row := function_row(link, b.ty[usize(made_by[usize(inst.sub)])])?
+            f.keys = row.keys.clone()
+            f.open = row.open
+        out.functions.push(f)
+        for (at, target) in &inst.calls:
+            i := call_at(b, *at)
+            match passed(link, b, i, target)?:
+                .Some(p) => out.calls.push(p)
+                .None => pass
+    out.any = out.any || !out.calls.is_empty() || !values.is_empty()
+    if values.is_empty():
+        return .Ok(out)
+    # A function value takes a context whatever its row, and no target says so.
+    sub := if asks.len() == b.sub_root.len(): [] else: subs(b)
+    let mut asked: List[bool] = List::filled(b.sub_root.len(), false)
+    for ask in asks:
+        asked[usize(ask.inst.sub)] = true
+    for i in &values:
+        if sub.is_empty() || asked[usize(sub[usize(*i)])]:
+            row := function_row(link, b.value_ty(b.a[usize(*i)]).unwrap_or(NONE))?
+            out.calls.push(Passes { call: *i, keys: [], row: .Some(row) })
+    .Ok(out)
+
+fn context(link: &mut Link, t: u32, out: &mut Rows) -> void:
+    if out.contexts.contains_key(&t):
+        return
+    match link.context_keys(t):
+        .Some(keys) => out.contexts[t] = keys
+        .None => pass
+
+# The closure that makes each sub-body.
+fn makers(b: &Body) -> List[u32]:
+    let mut out: List[u32] = List::filled(b.sub_root.len(), NONE)
+    for i in 0..b.len():
+        if b.tags[i] == tag.CLOSURE && out[usize(b.a[i])] == NONE:
+            out[usize(b.a[i])] = u32(i)
+    out
+
+fn function_row(link: &mut Link, t: u32) -> Result[Row, string]:
+    link.fn_row(t).ok_or("a row of no function type")
+
+# What call `i`, which reaches `target`, passes; `.None` for no provider and no
+# context.
+fn passed(link: &mut Link, b: &Body, i: u32, target: &Target) -> Result[Passes?, string]:
+    if !has_footer(b.tags[usize(i)]) || b.tags[usize(i)] == tag.CALL_VALUE:
+        return .Ok(.None)
+    let kind: (&CallKind)? = match target:
+        .Default(c, _, _) => .Some(&c.kind)
+        _ =>
+            target.call().map(fn(c): &c.kind)
+    match kind:
+        .Some(.Instance(at)) =>
+            c := &link.callees[usize(at)]
+            takes := c.flags & ROW_PARAMS != 0
+            if c.row.is_empty() && !takes:
+                return .Ok(.None)
+            let row: Row? = if takes: .Some(c.param_row.copy()) else: .None
+            return .Ok(.Some(Passes { call: i, keys: c.row.clone(), row }))
+        # It enters a step in the context of the function that asks for it.
+        .Some(.Intrinsic(key, _)) if key == "step_foreign" =>
+            row := Row { keys: [], open: true }
+            return .Ok(.Some(Passes { call: i, keys: [], row: .Some(row) }))
+        _ => pass
+    let .Dyn(_) = target else:
+        return .Ok(.None)
+    let slot: DynCall? = .None
+    match &mut link.signed:
+        .Some(signed) => slot = signed.call(&mut link.cx, b, usize(i))
+        .None => pass
+    match slot.and_then(fn(s): s.row):
+        .Some(row) => .Ok(.Some(Passes { call: i, keys: [], row: .Some(row) }))
+        .None => .Ok(.None)
 
 # The calls of `asks` that may take an argument by value: of a promoted copy,
 # or of an operation that only reads what its operands refer to, in an item's
 # own function that keeps no frame over a wait.
-fn takes(link: &Link, b: &Body, asks: &List[Ask]) -> List[Takes]:
+fn takes(link: &Link, b: &Body, asks: &List[Ask]) -> Result[List[Takes], string]:
     let mut out: List[Takes] = []
+    # The request of an item's own function names its closures' calls too.
+    let mut promoted: Map[u32, u64] = {}
     for ask in asks:
         flags := ask.inst.flags
         plain := flags & SUSPENDS == 0 || flags & (ROOT | HELD) == ROOT
@@ -75,30 +226,34 @@ fn takes(link: &Link, b: &Body, asks: &List[Ask]) -> List[Takes]:
             match &c.kind:
                 .Instance(at) =>
                     args := link.callees[usize(at)].promoted
-                    if args != 0:
-                        out.push(Takes { call, args, promoted: true })
+                    if args == 0:
+                        continue
+                    match promoted.insert(call, args):
+                        .Some(had) =>
+                            if had != args:
+                                return .Err("a call of two callees")
+                        .None => out.push(Takes { call, args, promoted: true })
                 .Builtin(_, _, args, _) if reads && args != 0 =>
                     out.push(Takes { call, args, promoted: false })
                 _ => pass
-    out
+    .Ok(out)
 
-# How each of `asks` is called, as `pkg.emit.emitter` makes it: with a frame
-# or without, and its parameters lent or not.
-fn conventions(link: &mut Link, b: &Body, asks: &List[Ask]) -> Result[List[Convention], string]:
+# How each of `asks` is called. `made_by` is the
+# closure that makes each sub-body.
+fn conventions(
+    link: &mut Link,
+    b: &Body,
+    asks: &List[Ask],
+    made_by: &List[u32],
+) -> Result[List[Convention], string]:
     let mut out: List[Convention] = []
-    # The closure that makes each sub-body.
-    let mut made: List[usize?] = []
-    if asks.any(fn(a): a.inst.sub != 0):
-        made = List::filled(b.sub_root.len(), .None)
-        for i in 0..b.len():
-            if b.tags[i] == tag.CLOSURE && made[usize(b.a[i])].is_none():
-                made[usize(b.a[i])] = .Some(i)
     for ask in asks:
         inst := ask.inst
         if inst.sub != 0:
-            let .Some(i) = made[usize(inst.sub)] else:
+            made := made_by[usize(inst.sub)]
+            if made == NONE:
                 return .Err("a closure's code of no closure")
-            let (_, _, suspends) = function_type(&link.cx, b.ty[i])?
+            let (_, _, suspends) = function(&link.cx, b.ty[usize(made)])?
             out.push(Convention { sub: inst.sub, lends: 0, framed: suspends, by_type: !suspends })
             continue
         suspends := inst.flags & SUSPENDS != 0
@@ -106,36 +261,42 @@ fn conventions(link: &mut Link, b: &Body, asks: &List[Ask]) -> Result[List[Conve
         framed := (
             suspends
             && !ask.cold
-            && (inst.flags & (ROOT | HELD) != ROOT || waits(link, b, inst)?)
+            && (inst.flags & (ROOT | HELD) != ROOT || waits(link, b, inst))
         )
-        out.push(Convention { sub: 0, lends: inst.lends, framed, by_type: ask.cold || !suspends })
+        worker := WORKER | GIVES
+        out.push(
+            Convention {
+                sub: 0,
+                lends: inst.lends,
+                framed,
+                by_type: ask.cold || !suspends,
+                gives_there: inst.flags & worker == worker && link.cx.is_block(inst.ret),
+            },
+        )
     .Ok(out)
 
 # Whether some point of the body's own function may wait: one that calls no
 # body known to complete at once.
-fn waits(link: &mut Link, b: &Body, inst: &Inst) -> Result[bool, string]:
+fn waits(link: &mut Link, b: &Body, inst: &Inst) -> bool:
     if !b.tags.any(fn(t): is_await(*t)):
-        return .Ok(false)
+        return false
     sub := subs(b)
     for i in 0..b.len():
-        if sub[i] != 0 || !is_await(b.tags[i]):
+        t := b.tags[i]
+        if sub[i] != 0 || !is_await(t):
             continue
-        if b.tags[i] != tag.AWAIT:
-            return .Ok(true)
-        ready := match inst.calls.get_ref(&u32(i)):
+        to := inst.calls.get_ref(&u32(i))
+        waits := match to:
             .Some(.Dyn(_)) =>
-                match link.signed.as_mut():
-                    .Some(signed) =>
-                        signed.call(&mut link.cx, b, i).is_some_and(fn(to): to.ready)
-                    .None => false
-            .Some(.Call(c)) =>
-                match &c.kind:
-                    .Instance(at) => link.callees[usize(at)].flags & READY != 0
-                    _ => false
-            _ => false
-        if !ready:
-            return .Ok(true)
-    .Ok(false)
+                let slot: DynCall? = .None
+                match &mut link.signed:
+                    .Some(signed) => slot = signed.call(&mut link.cx, b, i)
+                    .None => pass
+                !slot.map(fn(s): s.ready).unwrap_or(false)
+            _ => may_wait(link, t, to)
+        if waits:
+            return true
+    false
 
 ## The instruction that the request calls `i`: the one call of a function
 ## reference's body has no number there ([`Inst.calls`]).

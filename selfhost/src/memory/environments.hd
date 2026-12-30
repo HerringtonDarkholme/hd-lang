@@ -1,0 +1,726 @@
+## The environments of closures as values and places of the body that makes and
+## reads them: closure conversion, as GHC's STG and OCaml's `Closure` do it before
+## any code is made. A stored body names the locals that a closure captures. It
+## cannot say what its environment is: the ownership passes that ran on the body
+## settle that, and which captures a function moves follows from how the link
+## calls it (`pkg.memory.borrows`). A link's own copy says all of it.
+##
+## An environment is a record: the closure's code, then a field for each local that
+## it captures, in order ([`Body.environments`]). A field holds the local's value,
+## or the address of the cell that the closure shares with others. The name that a
+## closure has inside itself is no field, since it is the environment.
+##
+## - `EnvNew` is the closure: where its environment is made, and for each field
+##   whether it takes one more count, takes the local's own, or lends. The `Retain`
+##   after it counts the fields that it copies.
+## - `EnvOf` is a closure of its own type, the tuple of its code and fields, as a
+##   function value: an object, or an image that one call passes.
+## - `Capture` gives a captured local its field, or a closure's own name the
+##   environment. They stand first in the root block of the closure's code, and
+##   `EnvTaken` after them says that a body that runs once took the fields over.
+## - A call's callee is always a function value, which is the environment that its
+##   code takes first.
+## - A captured local that a reference names in place has a storage row
+##   ([`IN_ENVIRONMENT`]): the environment outlives the call.
+##
+## Offsets are the layout's (`Cx.env_mem`), so a backend finds each field for its
+## own address width.
+##
+## Cost: each instruction once, each capture once for each closure that makes it
+## and once for its code, and the lists of the blocks that call a closure's type.
+use pkg.emit.facts.{Facts, facts}
+use pkg.emit.layout.{Cx, Mem, Part}
+use pkg.memory.borrows.{Closures, Convention}
+use pkg.memory.homes.IN_ENVIRONMENT
+use pkg.tir.body.{
+    Body,
+    CAP_MOVE,
+    ENV_CALL,
+    ENV_CALLS,
+    ENV_FRAME,
+    ENV_OBJECT,
+    ENV_STATIC,
+    ENV_VALUE,
+    FILL_COPY,
+    FILL_LEND,
+    FILL_TAKE,
+    STORED_IN,
+    S_FRAME_ENV,
+    S_ONCE,
+    word,
+}
+use pkg.tir.count.{AT_OPERATION, PART_CAPTURES}
+use pkg.tir.facts.{RecursiveBindings, local_in_place, recursive_bindings, shares}
+use pkg.tir.splice.{add_inst, push_record}
+use pkg.tir.tag
+use pkg.tir.topo.subs
+use pkg.types.intern.NONE
+use pkg.types.pool.VOID
+
+## The tuple that a closure's own type `t` is laid out as, its code first; `.None`
+## for another type, whose values are function values if any.
+pub fn own_tuple(cx: &Cx, t: u32) -> u32?:
+    match cx.pool.get(t):
+        .Closure(_, _, _, _, _, _) => pass
+        _ => return .None
+    tuple := cx.strip(t)
+    match cx.pool.get(tuple):
+        .Adt(_, _) => .Some(tuple)
+        _ => .None
+
+## The layout of the environment of closure sub-body `sub` of `b`, and each
+## field's part of it.
+pub fn layout(cx: &mut Cx, b: &Body, sub: u32) -> (Mem, List[Part])?:
+    let mut fields: List[u32?] = []
+    for (l, cell) in &b.environments[usize(sub)]:
+        fields.push(if cell: .None else: .Some(b.local_ty[usize(l)]))
+    cx.env_mem(&fields)
+
+## The layout of the environment that a value of `tuple`, a closure's own type, is
+## the image of.
+pub fn image_layout(cx: &mut Cx, tuple: u32) -> (Mem, List[Part])?:
+    tys := cx.members(tuple).tys.clone()
+    let fields: List[u32?] = [for t in &tys.slice(1, tys.len()) => .Some(*t)]
+    cx.env_mem(&fields)
+
+# Whether the function of each sub-body of `b` runs over a task's frame.
+fn framed(b: &Body, functions: &List[Convention]) -> List[bool]:
+    let mut out: List[bool] = List::filled(b.sub_root.len(), false)
+    for f in functions:
+        out[usize(f.sub)] = f.framed
+    out
+
+## Writes the environments of `b`, which the link calls as `functions` say;
+## `known`: what the pass before read of its closures.
+pub fn run(
+    cx: &mut Cx,
+    b: &mut Body,
+    functions: &List[Convention],
+    known: Closures?,
+) -> Result[void, string]:
+    let mut makers: List[usize] = []
+    let mut calls: List[usize] = []
+    for i in 0..b.len():
+        t := b.tags[i]
+        if t == tag.CLOSURE:
+            makers.push(i)
+        else if t == tag.CALL_VALUE:
+            if own_tuple(cx, b.value_ty(b.a[i]).unwrap_or(NONE)).is_some():
+                calls.push(i)
+        else if t == tag.COERCE && b.closure_to_fn(i):
+            if own_tuple(cx, b.value_ty(b.a[i]).unwrap_or(NONE)).is_some():
+                b.b[i] = if b.closure_in_frame(i): ENV_FRAME else: ENV_OBJECT
+                b.tags[i] = tag.ENV_OF
+    if makers.is_empty() && calls.is_empty():
+        return .Ok(())
+    over := framed(b, functions)
+    let Closures { sub, names } = known.unwrap_or_else(
+        fn(): Closures { sub: subs(b), names: recursive_bindings(b) }
+    )
+    if !makers.is_empty():
+        convert(cx, b, &makers, &names)?
+        rows(cx, b, &over, &sub)
+    if !calls.is_empty():
+        images(cx, b, &calls, &over, &sub)
+    .Ok(())
+
+# Makes each closure of `makers` an `EnvNew`, and gives its code its captures.
+fn convert(
+    cx: &Cx,
+    b: &mut Body,
+    makers: &List[usize],
+    names: &RecursiveBindings,
+) -> Result[void, string]:
+    b.environments = [for _ in &b.sub_root => []]
+    let mut made: List[bool] = List::filled(b.sub_root.len(), false)
+    for i in makers:
+        sub := usize(b.a[*i])
+        lends := b.sub_flags.get(sub).unwrap_or(0) & S_FRAME_ENV != 0
+        let mut fields: List[(u32, bool)] = []
+        let mut words = [ENV_VALUE]
+        from := usize(b.record_at(b.b[*i], 0))
+        for c in from..from + usize(b.record_at(b.b[*i], 1)):
+            l := b.cap_local[c]
+            if names.self_local(*i) == .Some(l):
+                continue
+            mode := names.capture_mode(l, b.cap_mode[c])
+            fields.push((l, shares(mode)))
+            words.push(if lends: FILL_LEND else if mode == CAP_MOVE: FILL_TAKE else: FILL_COPY)
+        if own_tuple(cx, b.ty[*i]).is_none():
+            words[0] = if fields.is_empty(): ENV_STATIC else if lends: ENV_FRAME else: ENV_OBJECT
+        b.tags[*i] = tag.ENV_NEW
+        b.b[*i] = push_record(b, &words)
+        if !made[sub]:
+            made[sub] = true
+            enter(b, sub, names.self_local(*i), &fields)
+            b.environments[sub] = fields
+        else if b.environments[sub] != fields:
+            return .Err("two closures of sub-body $sub with other environments")
+    .Ok(())
+
+# Puts what closure sub-body `sub` reads of its environment before its first
+# statement: its own name, each field, and that it took them.
+fn enter(b: &mut Body, sub: usize, name: u32?, fields: &List[(u32, bool)]) -> void:
+    root := b.sub_root[sub]
+    let mut list: List[u32] = List::with_capacity(fields.len() + 2)
+    match name:
+        .Some(l) => list.push(add_inst(b, root, tag.CAPTURE, (l, NONE), VOID))
+        .None => pass
+    for k in 0..fields.len():
+        list.push(add_inst(b, root, tag.CAPTURE, (fields[k]._0, word(k)), VOID))
+    if !fields.is_empty() && b.sub_flags.get(sub).unwrap_or(0) & S_ONCE != 0:
+        list.push(add_inst(b, root, tag.ENV_TAKEN, (NONE, NONE), VOID))
+    if list.is_empty():
+        return
+    list.extend(b.record(b.a[usize(root)]))
+    b.a[usize(root)] = push_record(b, &list)
+
+# Adds the storage row of each field in registers that a thin reference of the
+# closure's code names in place. A function over a task's frame has its captures
+# there, and its reference refers to a copy.
+fn rows(cx: &mut Cx, b: &mut Body, over: &List[bool], sub: &List[u32]) -> void:
+    let mut values: Map[(u32, u32), bool] = {}
+    for s in 1..b.environments.len():
+        if over[s]:
+            continue
+        for (l, cell) in &b.environments[s]:
+            if !cell && !cx.is_block(b.local_ty[usize(l)]):
+                values[(word(s), l)] = true
+    if values.is_empty():
+        return
+    for (s, l, _) in &b.storage:
+        _ := values.remove(&(s, l))
+    # The instructions of the stored body: no new one refers to a place.
+    for i in 0..sub.len():
+        if b.tags[i] != tag.REF || !thin(cx, b.ty[i]):
+            continue
+        let .Some(l) = local_in_place(b, b.a[i]) else:
+            continue
+        if values.remove(&(sub[i], l)).is_some():
+            b.storage.push((sub[i], l, IN_ENVIRONMENT))
+
+fn thin(cx: &Cx, t: u32) -> bool:
+    match cx.reference(t):
+        .Some((_, fat)) => !fat
+        .None => false
+
+# Has each call of `calls`, whose callee is a closure of its own type, pass that
+# closure's image. A function over a task's frame, which may move while the call
+# runs, has no area of its own for it.
+fn images(cx: &Cx, b: &mut Body, calls: &List[usize], over: &List[bool], sub: &List[u32]) -> void:
+    let mut before: Map[u32, u32] = {}
+    for i in calls:
+        callee := b.a[*i]
+        let .Closure(_, _, _, signature, _, _) = cx.pool.get(
+            b.value_ty(callee).unwrap_or(NONE),
+        ) else:
+            continue
+        at := if over[usize(sub[*i])]: ENV_CALL else: ENV_CALLS
+        env := add_inst(b, word(*i), tag.ENV_OF, (callee, at), signature)
+        b.a[*i] = env
+        before[word(*i)] = env
+    let mut list: List[u32] = []
+    for blk in 0..sub.len():
+        if b.tags[blk] != tag.BLOCK:
+            continue
+        list.clear()
+        at := b.a[blk]
+        n := b.record_len(at)
+        for k in 0..n:
+            i := b.record_at(at, k)
+            if b.tags[usize(i)] == tag.CALL_VALUE:
+                match before.get(&i).copied():
+                    .Some(env) => list.push(env)
+                    .None => pass
+            list.push(i)
+        if list.len() != n:
+            b.a[blk] = push_record(b, &list)
+
+## What is wrong with the environments of `b`, which the link calls as `functions`
+## say, `.None` for nothing. A backend relies on each rule and cannot see it broken:
+## it would read a field that holds something else, count one twice or never, or
+## leave an address in a frame that is gone.
+##
+## Cost: linear in the body and in its closures' captures.
+pub fn check(cx: &mut Cx, b: &Body, functions: &List[Convention]) -> string?:
+    f := facts(b)
+    r := Read { f, over: framed(b, functions) }
+    for i in 0..b.len():
+        t := b.tags[i]
+        if t == tag.CLOSURE:
+            return .Some("%$i is a Closure in a link's copy")
+        if r.f.blk[i] == NONE:
+            continue
+        wrong := if t == tag.ENV_NEW:
+            r.makes(cx, b, i)
+        else if t == tag.ENV_OF:
+            r.views(cx, b, i)
+        else if t == tag.CALL_VALUE || t == tag.COERCE && b.closure_to_fn(i):
+            match own_tuple(cx, b.value_ty(b.a[i]).unwrap_or(NONE)):
+                .Some(_) => .Some("%$i takes a closure of its own type for a function value")
+                .None => .None
+        else:
+            .None
+        if wrong.is_some():
+            return wrong
+    r.entries(b).or_else(fn(): r.places(cx, b))
+
+# What the rules read of a body.
+struct Read:
+    f: Facts
+    over: List[bool]
+
+# Whether the layouts of a closure's fields and of its own type's agree.
+fn agree(cx: &mut Cx, b: &Body, sub: u32, tuple: u32) -> bool:
+    match (layout(cx, b, sub), image_layout(cx, tuple)):
+        (.Some((m, parts)), .Some((of, rest))) => m.leaves == of.leaves && parts == rest
+        _ => false
+
+impl Read:
+    fn counts(&self, i: usize, part: u32) -> bool:
+        self.f.stated.reason(word(i), tag.RETAIN, AT_OPERATION, part, 0).is_some()
+
+    # What is wrong with closure `i`: it fills each field of its environment, where
+    # its type and its fields allow, and counts what it copies.
+    fn makes(&self, cx: &mut Cx, b: &Body, i: usize) -> string?:
+        sub := b.a[i]
+        if sub == 0 || usize(sub) >= b.environments.len():
+            return .Some("%$i makes no sub-body's environment")
+        fields := &b.environments[usize(sub)]
+        words := b.record(b.b[i])
+        if words.len() != fields.len() + 1:
+            return .Some("%$i does not fill each field of its environment")
+        lies := words[0]
+        value := own_tuple(cx, b.ty[i])
+        fits := match value:
+            .Some(tuple) => lies == ENV_VALUE && agree(cx, b, sub, tuple)
+            .None =>
+                if fields.is_empty():
+                    lies == ENV_STATIC
+                else:
+                    lies == ENV_OBJECT || lies == ENV_FRAME
+        if !fits:
+            return .Some("the type of %$i has another environment")
+        if lies == ENV_FRAME && self.over[usize(self.f.sub[i])]:
+            return .Some("%$i lies in a frame that may move")
+        lends := b.sub_flags.get(usize(sub)).unwrap_or(0) & S_FRAME_ENV != 0
+        let copies = false
+        let mut seen: Map[u32, bool] = {}
+        for k in 0..fields.len():
+            let ((l, cell), fill) = (fields[k], words[k + 1])
+            if seen.insert(l, true).is_some():
+                return .Some("the environment of %$i holds \$$l twice")
+            if (fill == FILL_LEND) != lends || fill == FILL_TAKE && cell || fill > FILL_LEND:
+                return .Some("%$i fills the field of \$$l in another way than it may")
+            copies = copies || fill == FILL_COPY && (cell || cx.needs_drop(b.local_ty[usize(l)]))
+        if copies && !self.counts(i, PART_CAPTURES):
+            return .Some("%$i copies a capture and states no count")
+        if lends && self.counts(i, PART_CAPTURES):
+            return .Some("%$i counts what it only borrows")
+        .None
+
+    # What is wrong with image `i` of a closure: only an object keeps the closure's
+    # counts, and only the call right after it reads an area for calls.
+    fn views(&self, cx: &mut Cx, b: &Body, i: usize) -> string?:
+        let (a, lies) = (b.a[i], b.b[i])
+        of := b.value_ty(a).unwrap_or(NONE)
+        if own_tuple(cx, of).is_none():
+            return .Some("%$i is the image of no closure of its own type")
+        if lies < ENV_CALLS:
+            if lies != ENV_OBJECT && lies != ENV_FRAME:
+                return .Some("%$i lies nowhere")
+            if lies == ENV_FRAME && self.over[usize(self.f.sub[i])]:
+                return .Some("%$i lies in a frame that may move")
+            if cx.needs_drop(of) && (b.taker(a) == word(i)) != (lies == ENV_OBJECT):
+                return .Some("%$i does not keep the counts of closure %$a as its place needs")
+            return .None
+        if lies > ENV_CALL || (lies == ENV_CALL) != self.over[usize(self.f.sub[i])]:
+            return .Some("%$i lies in the area of another kind of function")
+        list := b.a[usize(self.f.blk[i])]
+        next := usize(self.f.pos[i]) + 1
+        call := if next < b.record_len(list): usize(b.record_at(list, next)) else: b.len()
+        used := b.tags.get(call) == .Some(tag.CALL_VALUE) && b.a[call] == word(i)
+        if !used || self.f.uses(b, word(i)) != 1:
+            return .Some("%$i is not for the one call right after it")
+        .None
+
+    # What is wrong with what each function reads of its environment: each field
+    # once, in order, before all else, and nothing past that.
+    fn entries(&self, b: &Body) -> string?:
+        let mut read: List[usize] = List::filled(b.sub_root.len(), 0)
+        for s in 0..b.sub_root.len():
+            fields := if b.environments.is_empty(): [] else: b.environments[s].clone()
+            list := b.a[usize(b.sub_root[s])]
+            n := b.record_len(list)
+            let k: usize = 0
+            let field: usize = 0
+            while k < n && b.tags[usize(b.record_at(list, k))] == tag.CAPTURE:
+                i := usize(b.record_at(list, k))
+                named := k == 0 && b.b[i] == NONE && s != 0
+                if !named:
+                    if b.b[i] != word(field) || fields.get(field).map(fn(x): x._0) != .Some(b.a[i]):
+                        return .Some("%$i reads another field than the next one")
+                    field += 1
+                k += 1
+            if field != fields.len():
+                return .Some("sub-body $s does not read each field of its environment")
+            once := b.sub_flags.get(s).unwrap_or(0) & S_ONCE != 0 && field != 0
+            took := k < n && b.tags[usize(b.record_at(list, k))] == tag.ENV_TAKEN
+            if took != once:
+                return .Some(
+                    "sub-body $s may run again and takes its fields, or once and leaves them",
+                )
+            read[s] = k + (if took: 1 else: 0)
+        for i in 0..b.len():
+            if b.tags[i] != tag.CAPTURE && b.tags[i] != tag.ENV_TAKEN:
+                continue
+            s := usize(self.f.sub[i])
+            if self.f.blk[i] != b.sub_root[s] || usize(self.f.pos[i]) >= read[s]:
+                return .Some("%$i reads an environment past the function's entry")
+        .None
+
+    # What is wrong with the rows of captured locals that lie in their fields: each
+    # is such a field, and each that a thin reference names has one. A function
+    # over a task's frame has none, and its reference refers to a copy.
+    fn places(&self, cx: &mut Cx, b: &Body) -> string?:
+        let mut held: Map[(u32, u32), bool] = {}
+        for s in 0..b.environments.len():
+            if self.over[s]:
+                continue
+            for (l, cell) in &b.environments[s]:
+                if !cell:
+                    held[(word(s), l)] = true
+        let mut rows: Map[(u32, u32), bool] = {}
+        for (s, l, kind) in &b.storage:
+            rows[(s, l)] = true
+            if kind & STORED_IN != IN_ENVIRONMENT:
+                continue
+            if !held.contains_key(&(s, l)) || cx.is_block(b.local_ty[usize(l)]):
+                return .Some("\$$l of sub-body $s lies in no field of its environment")
+        for i in 0..b.len():
+            if b.tags[i] != tag.REF || !thin(cx, b.ty[i]):
+                continue
+            match local_in_place(b, b.a[i]).map(fn(l): (self.f.sub[i], l)):
+                .Some(at) if held.contains_key(&at) && !rows.contains_key(&at) =>
+                    return .Some("%$i refers to \$${at._1}, whose field no row names")
+                _ => pass
+        .None
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.emit.layout.{new_cx, new_env}
+    use pkg.own.draft.{TEXT, draft}
+    use pkg.tir.body.{CAP_COPY, Place}
+    use pkg.tir.tag.C_CLOSURE_TO_FN
+    use pkg.tir.count.Info
+    use pkg.types.pool.{EMPTY_LIST, EMPTY_ROW, FIXED, I32, NO_DEPS, TyData, new_pool}
+
+    # The types that a body names: a function value, a closure's own type over a
+    # text and a number, and a reference to a number.
+    struct Types:
+        value: u32
+        own: u32
+        number: u32
+
+    fn types() -> (Cx, Types):
+        let mut cx = new_cx(new_pool(), new_env(), false)
+        let code: TyData = .Fn(EMPTY_LIST, u32(VOID), EMPTY_ROW, false, FIXED, NO_DEPS)
+        value := cx.pool.intern_ty(&code)
+        held := cx.pool.list(&[TEXT, u32(I32)])
+        own := cx.pool.intern_ty(&.Closure(7, 1, EMPTY_LIST, value, held, false))
+        fields := cx.pool.list(&[value, TEXT, u32(I32)])
+        tuple := cx.pool.product(fields, NONE)
+        cx.env.add(own, tuple, 0, [], [])
+        number := cx.pool.reference(u32(I32), false, false)
+        (cx, Types { value, own, number })
+
+    # What a body has besides a closure over a text and a number: whether the
+    # closure keeps its own type, its flags, how it captures the text, and whether
+    # each function runs over a task's frame.
+    struct Shape:
+        own: bool = false
+        flags: u8 = 0
+        mode: u8 = 0
+        over: bool = false
+
+    # A body after the pass, and what it was made with.
+    struct Made:
+        cx: Cx
+        b: Body
+        functions: List[Convention]
+
+    impl Made:
+        fn wrong(&mut self) -> string:
+            check(&mut self.cx, &self.b, &self.functions).unwrap_or("nothing")
+
+        # The first instruction of tag `t`.
+        fn first(&self, t: u8) -> usize:
+            self.b.tags.position(fn(x): *x == t).unwrap()
+
+        # Word `k` of the environment that the closure fills.
+        fn word_at(&self, k: usize) -> usize:
+            usize(self.b.b[self.first(tag.ENV_NEW)]) + 1 + k
+
+    # A body that makes that closure, calls it, and, when it keeps its own type,
+    # gives it on as a function value. The closure's code refers to its number.
+    fn stored(s: &Shape) -> (Cx, Body):
+        let (cx, t) = types()
+        let mut d = draft()
+        text := d.local(TEXT)
+        number := d.local(u32(I32))
+        m := d.b.open_sub(&[])
+        d.b.capture(&m, text)
+        d.b.capture(&m, number)
+        inner := d.b.open_block()
+        d.look(
+            d.b.emit(tag.REF, d.b.place(&Place { root: .Local(number), proj: [] }), 0, t.number, 1),
+        )
+        d.look(d.copy(text, TEXT))
+        root := d.b.close_block(inner, NONE, u32(VOID), 1)
+        made := d.b.close_sub(&m, root, if s.own: t.own else: t.value, 1)
+        d.modes = [s.mode, CAP_COPY]
+        if s.flags & S_FRAME_ENV == 0 && s.mode != CAP_MOVE:
+            info := Info { at: AT_OPERATION, part: PART_CAPTURES, reason: 0 }
+            _ := d.b.emit(tag.RETAIN, made, info.write(&mut d.b.body), u32(VOID), 1)
+        args := d.b.call_args_record(&[], &.None)
+        _ := d.b.emit(tag.CALL_VALUE, made, args, u32(VOID), 1)
+        if s.own:
+            d.look(d.coerce(C_CLOSURE_TO_FN, made, t.value))
+        let mut b = d.body()
+        b.sub_flags[1] = s.flags
+        (cx, b)
+
+    # [`stored`] after the pass, of which the verifier finds nothing wrong.
+    fn made(s: Shape) -> Made:
+        let (mut cx, b) = stored(&s)
+        let mut b = b
+        functions := [for sub in [0u32, 1] => Convention {
+            sub,
+            lends: 0,
+            framed: s.over,
+            by_type: false,
+        }]
+        # The one use of a value that needs its drop takes its count.
+        for i in 0..b.len():
+            if b.tags[i] == tag.COERCE:
+                b.takes.push((b.a[i], word(i)))
+        run(&mut cx, &mut b, &functions, .None).unwrap()
+        let mut m = Made { cx, b, functions }
+        assert_equal(m.wrong(), "nothing")
+        m
+
+    # What the verifier says once `spoil` changed a body of shape `s`.
+    fn broken(s: Shape, spoil: fn(&mut Made) -> void) -> string:
+        let mut m = made(s)
+        spoil(&mut m)
+        m.wrong()
+
+    # The tags and operands of what the root block of sub-body 1 reads first.
+    fn entry(b: &Body) -> List[(u8, u32, u32)]:
+        let mut out: List[(u8, u32, u32)] = []
+        for i in b.record(b.a[usize(b.sub_root[1])]):
+            t := b.tags[usize(i)]
+            if t != tag.CAPTURE && t != tag.ENV_TAKEN:
+                break
+            out.push((t, b.a[usize(i)], b.b[usize(i)]))
+        out
+
+    it("a closure fills a field for each capture, and its code reads each first"):
+        m := made(Shape {})
+        new := m.first(tag.ENV_NEW)
+        assert_equal(m.b.record(m.b.b[new]), [ENV_OBJECT, FILL_COPY, FILL_COPY])
+        assert_equal(&m.b.environments, &[[], [(0, false), (1, false)]])
+        assert_equal(entry(&m.b), [(tag.CAPTURE, 0, 0), (tag.CAPTURE, 1, 1)])
+        # The closure is a function value already, and the call takes it as it is.
+        assert(!m.b.tags.contains(&tag.ENV_OF))
+        # Its number stays in the environment, where its code refers to it.
+        assert_equal(&m.b.storage, &[(1, 1, IN_ENVIRONMENT)])
+
+    it("a closure lies where the passes put it, and lends what a frame outlives"):
+        lent := made(Shape { flags: S_FRAME_ENV })
+        assert_equal(
+            lent.b.record(lent.b.b[lent.first(tag.ENV_NEW)]),
+            [ENV_FRAME, FILL_LEND, FILL_LEND],
+        )
+        own := made(Shape { own: true })
+        assert_equal(
+            own.b.record(own.b.b[own.first(tag.ENV_NEW)]),
+            [ENV_VALUE, FILL_COPY, FILL_COPY],
+        )
+
+    it("a closure that runs once takes its fields, and a captured move takes the local's"):
+        m := made(Shape { flags: S_ONCE, mode: CAP_MOVE })
+        assert_equal(m.b.record(m.b.b[m.first(tag.ENV_NEW)]), [ENV_OBJECT, FILL_TAKE, FILL_COPY])
+        assert_equal(entry(&m.b).last().map(fn(x): x._0), .Some(tag.ENV_TAKEN))
+
+    it("a call of a closure's own type takes its image, made right before the call"):
+        for (over, at) in [(false, ENV_CALLS), (true, ENV_CALL)]:
+            m := made(Shape { own: true, over })
+            images := [for i in 0..m.b.len() if m.b.tags[i] == tag.ENV_OF => m.b.b[i]]
+            assert_equal(images, [ENV_OBJECT, at])
+            call := m.first(tag.CALL_VALUE)
+            list := m.b.record(m.b.a[usize(m.b.sub_root[0])])
+            k := list.position(fn(i): *i == word(call)).unwrap()
+            assert_equal(list[k - 1], m.b.a[call])
+            # A function over a task's frame has its captures there.
+            assert_equal(m.b.storage.is_empty(), over)
+
+    it("a body without closures stays as it is"):
+        let mut cx = types()._0
+        let mut d = draft()
+        d.look(d.local(TEXT))
+        let mut b = d.body()
+        n := b.len()
+        run(&mut cx, &mut b, &[], .None).unwrap()
+        assert_equal((b.len(), b.environments.len()), (n, 0))
+
+    it("the verifier refuses a closure of the stored form"):
+        assert(
+            broken(Shape {}, fn(m: &mut Made) -> void: m.b.tags[m.first(tag.ENV_NEW)] = tag.CLOSURE)
+                .contains("is a Closure in a link's copy")
+        )
+        called := fn(m: &mut Made) -> void:
+            m.b.a[m.first(tag.CALL_VALUE)] = word(m.first(tag.ENV_NEW))
+        coerced := fn(m: &mut Made) -> void:
+            i := m.first(tag.ENV_OF)
+            m.b.tags[i] = tag.COERCE
+            m.b.b[i] = push_record(&mut m.b, &[C_CLOSURE_TO_FN, NONE])
+        let ways: List[fn(&mut Made) -> void] = [called, coerced]
+        for spoil in ways:
+            assert(
+                broken(Shape { own: true }, spoil)
+                    .contains("takes a closure of its own type for a function value"),
+            )
+
+    it("the verifier finds an environment that is not the closure's"):
+        assert(
+            broken(Shape {}, fn(m: &mut Made) -> void: m.b.a[m.first(tag.ENV_NEW)] = 0)
+                .contains("makes no sub-body's environment")
+        )
+        assert(
+            broken(Shape {}, fn(m: &mut Made) -> void: _ := m.b.environments[1].pop())
+                .contains("does not fill each field")
+        )
+        # Where it lies, and another type in a field.
+        for (s, lies) in [
+            (Shape {}, ENV_STATIC),
+            (Shape {}, ENV_VALUE),
+            (Shape { own: true }, ENV_OBJECT),
+        ]:
+            let mut m = made(s)
+            m.b.extra[m.word_at(0)] = lies
+            assert(m.wrong().contains("has another environment"))
+        assert(
+            broken(Shape { own: true }, fn(m: &mut Made) -> void: m.b.local_ty[1] = TEXT)
+                .contains("has another environment")
+        )
+
+    it("the verifier finds a field that is filled twice, or as it may not be"):
+        assert(
+            broken(Shape {}, fn(m: &mut Made) -> void: m.b.environments[1][1]._0 = 0)
+                .contains("holds \$0 twice")
+        )
+        lends := fn(m: &mut Made) -> void: m.b.extra[m.word_at(1)] = FILL_LEND
+        copies := fn(m: &mut Made) -> void: m.b.extra[m.word_at(1)] = FILL_COPY
+        cell := fn(m: &mut Made) -> void: m.b.environments[1][0]._1 = true
+        other := fn(m: &mut Made) -> void: m.b.extra[m.word_at(1)] = FILL_LEND + 1
+        let ways: List[(Shape, fn(&mut Made) -> void)] = [
+            (Shape {}, lends),
+            (Shape { flags: S_FRAME_ENV }, copies),
+            (Shape { mode: CAP_MOVE }, cell),
+            (Shape {}, other),
+        ]
+        for (s, spoil) in ways:
+            assert(broken(s, spoil).contains("fills the field of \$0 in another way"))
+
+    it("the verifier finds a capture that is copied and not counted, or lent and counted"):
+        uncounted := fn(m: &mut Made) -> void:
+            i := m.first(tag.RETAIN)
+            m.b.tags[i] = tag.POISON
+        assert(broken(Shape {}, uncounted).contains("copies a capture and states no count"))
+        counted := fn(m: &mut Made) -> void:
+            m.b.sub_flags[1] = S_FRAME_ENV
+            m.b.extra[m.word_at(0)] = ENV_FRAME
+            m.b.extra[m.word_at(1)] = FILL_LEND
+            m.b.extra[m.word_at(2)] = FILL_LEND
+        assert(broken(Shape {}, counted).contains("counts what it only borrows"))
+
+    it("the verifier finds an environment in a frame that may move"):
+        moves := fn(m: &mut Made) -> void: m.functions[0].framed = true
+        assert(
+            broken(Shape { flags: S_FRAME_ENV }, moves).contains("lies in a frame that may move"),
+        )
+        lies := fn(m: &mut Made) -> void: m.b.b[m.first(tag.ENV_OF)] = ENV_FRAME
+        assert(
+            broken(Shape { own: true, over: true }, lies).contains("lies in a frame that may move"),
+        )
+
+    it("the verifier finds an image of no closure, or one where it may not lie"):
+        assert(
+            broken(Shape { own: true }, fn(m: &mut Made) -> void: m.b.a[m.first(tag.ENV_OF)] = 0)
+                .contains("is the image of no closure")
+        )
+        object := fn(m: &Made) -> usize:
+            [for i in 0..m.b.len() if m.b.tags[i] == tag.ENV_OF && m.b.b[i] == ENV_OBJECT => i][0]
+        nowhere := broken(
+            Shape { own: true },
+            fn(m: &mut Made) -> void: m.b.b[object(m)] = ENV_VALUE
+        )
+        assert(nowhere.contains("lies nowhere"))
+        for lies in [ENV_CALL, ENV_CALL + 1]:
+            let mut m = made(Shape { own: true })
+            at := usize(m.b.a[m.first(tag.CALL_VALUE)])
+            m.b.b[at] = lies
+            assert(m.wrong().contains("in the area of another kind of function"))
+
+    it("the verifier finds an image that keeps no count, and one that outlives its call"):
+        lent := fn(m: &mut Made) -> void: m.b.takes.clear()
+        assert(broken(Shape { own: true }, lent).contains("does not keep the counts"))
+        apart := fn(m: &mut Made) -> void:
+            root := usize(m.b.sub_root[0])
+            at := usize(m.b.a[root]) + 1
+            i := m.b.record(m.b.a[root])
+                .position(fn(x): *x == m.b.a[m.first(tag.CALL_VALUE)])
+                .unwrap()
+            let mut list = m.b.record(m.b.a[root])
+            list.swap(i, i - 1)
+            for k in 0..list.len():
+                m.b.extra[at + k] = list[k]
+        assert(
+            broken(Shape { own: true }, apart).contains("is not for the one call right after it"),
+        )
+
+    it("the verifier finds code that reads its environment in another way"):
+        # The number of what sub-body 1 reads `k`th.
+        reads := fn(m: &Made, k: usize) -> usize:
+            usize(m.b.record_at(m.b.a[usize(m.b.sub_root[1])], k))
+        assert(
+            broken(Shape {}, fn(m: &mut Made) -> void: m.b.b[reads(m, 0)] = 1)
+                .contains("reads another field than the next one")
+        )
+        assert(
+            broken(Shape {}, fn(m: &mut Made) -> void: m.b.a[reads(m, 1)] = 0)
+                .contains("reads another field than the next one")
+        )
+        assert(
+            broken(Shape {}, fn(m: &mut Made) -> void: m.b.tags[reads(m, 1)] = tag.POISON)
+                .contains("does not read each field")
+        )
+        for s in [Shape { flags: S_ONCE }, Shape {}]:
+            let mut m = made(s)
+            m.b.sub_flags[1] ^= S_ONCE
+            assert(m.wrong().contains("may run again and takes its fields"))
+        late := fn(m: &mut Made) -> void:
+            m.b.tags[reads(m, 2)] = tag.POISON
+            m.b.tags[reads(m, 3)] = tag.CAPTURE
+        assert(broken(Shape {}, late).contains("past the function's entry"))
+
+    it("the verifier finds a row of a local that lies in no field"):
+        for (s, l) in [(0u32, 0u32), (1, 9)]:
+            let mut m = made(Shape {})
+            m.b.storage = [(s, l, IN_ENVIRONMENT)]
+            assert(m.wrong().contains("lies in no field"))
+        lost := fn(m: &mut Made) -> void: m.b.storage.clear()
+        assert(broken(Shape {}, lost).contains("refers to \$1, whose field no row names"))
+        shared := fn(m: &mut Made) -> void: m.b.environments[1][1]._1 = true
+        assert(broken(Shape {}, shared).contains("lies in no field"))

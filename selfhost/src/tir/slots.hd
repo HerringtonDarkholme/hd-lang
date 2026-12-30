@@ -9,6 +9,7 @@ use pkg.tir.body.{
     BARE_LOCAL,
     Body,
     CONST_BIT,
+    ENV_OBJECT,
     RETURN_BORROWED,
     ROOT_LOCAL,
     ROOT_PTR,
@@ -21,10 +22,12 @@ use pkg.tir.tag.{
     BLOCK,
     BREAK,
     COERCE,
+    CONTEXT_MAKE,
     CONTEXT_NEW,
     COPY_STRUCT,
     DEFER,
     DROP,
+    ENV_OF,
     FLAG_CLEAR,
     FLAG_SET,
     INTRINSIC,
@@ -82,6 +85,8 @@ enum Layout:
     # A record of `(key, value)` pairs.
     PairsConsume
     PairsProvider
+    # A record of `(value, key, whether it is given)` entries.
+    Entries
     # A call's arguments, then its three provider words.
     CallArgs
     # A switch's `(key, Block)` cases, then a default or `NONE`: a `SwitchTag`'s
@@ -118,7 +123,7 @@ fn layout_a(tag: u8) -> Layout:
         return .Opaque
     if tag == RETURN:
         return .Returned
-    if tag == COERCE:
+    if tag == COERCE || tag == ENV_OF:
         return .Coerced
     if tag == NEW_TUPLE:
         return .OneConsume
@@ -140,6 +145,8 @@ fn layout_b(tag: u8) -> Layout:
         return .EachConsume
     if tag == COPY_STRUCT:
         return .PairsConsume
+    if tag == CONTEXT_MAKE:
+        return .Entries
     if tag == SWITCH_TAG:
         return .Cases
     if tag == SWITCH_INT:
@@ -214,8 +221,11 @@ let NAMES_A: List[bool] = [for layout in &LAYOUT_A => names(layout)]
 let NAMES_B: List[bool] = [for layout in &LAYOUT_B => names(layout)]
 
 # A same-value coercion and `.Some(v)` take the operand's count; a row
-# adapter and a closure's function value own what they wrap.
+# adapter, a closure's function value and a counted object of a closure's image
+# own what they wrap.
 fn coercion_takes(b: &Body, i: usize) -> bool:
+    if b.tags[i] == ENV_OF:
+        return b.b[i] == ENV_OBJECT
     (
         b.same_value_coercion(i)
         || b.row_adaptation(i).is_some()
@@ -246,6 +256,16 @@ fn pairs(b: &Body, w: u32, slot: Slot, out: &mut List[Operand]) -> void:
     rec := usize(w) + 1
     words(b, rec + 1, rec + usize(b.at(usize(w)).unwrap_or(0)), 2, slot, out)
 
+# A new context takes the count of an entry that it is given, and copies any
+# other.
+fn entries(b: &Body, w: u32, out: &mut List[Operand]) -> void:
+    let at = usize(w) + 1
+    end := min(at + usize(b.at(usize(w)).unwrap_or(0)), b.extra.len())
+    while at < end:
+        let slot: Slot = if b.at(at + 2).unwrap_or(0) != 0: .Consume else: .Lend
+        out.push(Operand { at: .Extra(at), value: b.extra[at], slot })
+        at += 3
+
 fn cases(b: &Body, w: u32, out: &mut List[Operand]) -> void:
     pairs(b, w, .Block, out)
     n := usize(b.at(usize(w)).unwrap_or(0))
@@ -269,6 +289,7 @@ fn call(b: &Body, i: usize, w: u32, out: &mut List[Operand]) -> void:
         .Pairs(start, len) =>
             words(b, usize(start) + 1, usize(start) + usize(len), 2, .ProviderRef, out)
         .Context(_) => words(b, footer + 1, footer + 2, 1, .Provider, out)
+        .Passed(record) => each(b, record, .ProviderRef, out)
         .None => pass
 
 fn walk(b: &Body, i: usize, k: u8, w: u32, layout: Layout, out: &mut List[Operand]) -> void:
@@ -291,6 +312,7 @@ fn walk(b: &Body, i: usize, k: u8, w: u32, layout: Layout, out: &mut List[Operan
         .EachInst => return each(b, w, .Inst, out)
         .PairsConsume => return pairs(b, w, .Consume, out)
         .PairsProvider => return pairs(b, w, .Provider, out)
+        .Entries => return entries(b, w, out)
         .CallArgs => return call(b, i, w, out)
         .Cases => return cases(b, w, out)
         .IntCases =>
@@ -549,6 +571,10 @@ fn values_of(b: &Body, i: usize, w: u32, kind: u8, out: &mut List[Use]) -> void:
             x += 2
     else if kind == 2:
         value_at(b, footer + 1, .Lend, out)
+    else if kind == 3:
+        rec := usize(b.extra[footer + 1])
+        for x in rec + 1..min(rec + 1 + usize(b.at(rec).unwrap_or(0)), b.extra.len()):
+            value_at(b, x, .Lend, out)
 
 fn value_at(b: &Body, x: usize, role: Role, out: &mut List[Use]) -> void:
     v := b.extra[x]
@@ -584,6 +610,7 @@ fn words_of(
         .EachInst => out.push((from, from + n, 1))
         .PairsConsume => out.push((from + 1, from + n, 2))
         .PairsProvider => out.push((from + 1, from + n, 2))
+        .Entries => out.push((from, from + n, 3))
         .Cases =>
             out.push((from + 1, from + n, 2))
             if n % 2 == 1:
@@ -597,6 +624,9 @@ fn words_of(
                         .Pairs(start, len) =>
                             out.push((usize(start) + 1, usize(start) + usize(len), 2))
                         .Context(_) => out.push((footer + 1, footer + 2, 1))
+                        .Passed(record) =>
+                            rec := usize(record)
+                            out.push((rec + 1, rec + 1 + b.record_len(record), 1))
                         .None => pass
                 .None => pass
         _ => pass
@@ -689,7 +719,7 @@ tests:
 
     it("a call's arguments and providers read the same both ways"):
         # Arguments 1, a constant and 2, then the footer.
-        for footer in [[0u32, 0, 0], [1, 8, 4], [2, 0, 0]]:
+        for footer in [[0u32, 0, 0], [1, 8, 4], [2, 0, 0], [3, 8, 0]]:
             let mut b = shaped(CALL, NONE, 1)
             b.extra = [0, 6, 1, CONST_BIT, 2]
             b.extra.extend(footer)
