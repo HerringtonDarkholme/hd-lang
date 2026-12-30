@@ -34,6 +34,10 @@ const DOC_ASSETS: &[(&str, &[u8])] = &[
     ),
     ("assets/doc.js", include_bytes!("../doc-ui/assets/doc.js")),
     (
+        "assets/favicon.svg",
+        include_bytes!("../doc-ui/static/favicon.svg"),
+    ),
+    (
         "fonts/dm-mono-OFL.txt",
         include_bytes!("../doc-ui/static/fonts/dm-mono-OFL.txt"),
     ),
