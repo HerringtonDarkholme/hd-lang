@@ -175,6 +175,15 @@ pub fn program_at(bytes: &List[u8], at: usize) -> Program:
         next += up(size)
     Program { start: word(bytes, at + 4), parts }
 
+## The program in `bytes` without the parts that only the translation reads, as
+## an engine keeps it.
+pub fn without_code(bytes: &List[u8]) -> List[u8]:
+    let (end, _) = program_at(bytes, 0).part(COUNTS)
+    let mut out = bytes.slice(0, end)
+    for k in 12 + 4 * COUNTS..12 + 4 * PARTS:
+        out[k] = 0
+    out
+
 impl Program:
     ## The first byte of `part` and how many it has.
     pub fn part(&self, part: usize) -> (usize, usize):
@@ -184,13 +193,6 @@ impl Program:
     pub fn words(&self, bytes: &List[u8], part: usize) -> List[u32]:
         let (at, size) = self.parts[part]
         [for k in 0..size / 4 => word(bytes, at + 4 * k)]
-
-    ## The rows of the table `part`, which have `width` words each.
-    ##
-    ## Cost: a list for each row, so not for a table with a row for each function.
-    pub fn rows(&self, bytes: &List[u8], part: usize, width: usize) -> List[List[u32]]:
-        words := self.words(bytes, part)
-        [for k in 0..words.len() / width => words.slice(k * width, (k + 1) * width)]
 
 tests:
     use std.testing.assert_equal
@@ -210,8 +212,17 @@ tests:
         assert_equal(read.start, 7)
         assert_equal(read.words(&bytes, EXPORTS), [3, 3, FUNCTION, 7])
         assert_equal(read.words(&bytes, ITEMS), [NONE, 0])
-        assert_equal(read.rows(&bytes, EXPORTS, 2), [[3, 3], [FUNCTION, 7]])
         assert(read.words(&bytes, CODE).is_empty())
         let (at, size) = read.part(TEXT)
         assert_equal(bytes.slice(at, at + size), "namame".to_utf8())
         assert_equal((at - 3) & 3, 0)
+
+    it("is a program without its code too"):
+        let mut program = making()
+        program.row(EXPORTS, &[3, 3, FUNCTION, 7])
+        program.row(CODES, &[0, 4, 9])
+        _ := program.bytes(CODE, &"code".to_utf8(), 0, 4)
+        kept := without_code(&program.done())
+        read := program_at(&kept, 0)
+        assert_equal(read.words(&kept, EXPORTS), [3, 3, FUNCTION, 7])
+        assert_equal(read.part(CODE), (kept.len(), 0))

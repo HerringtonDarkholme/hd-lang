@@ -20,7 +20,7 @@ use hd_base::SliceSort as _;
 use meta::{Meta, bad};
 use program::Program;
 use qbe::{FRAMED, INLINED, Loc, NO_LOC, Site};
-use translate::{Made, Part, Work, words};
+use translate::{Made, Part, Work};
 pub use translate::{StageFiles, keep_stage, stage_image};
 use units::{Asks, Translated, Unit, Units};
 
@@ -233,7 +233,6 @@ fn translated(
     let compile = |asks: Asks| {
         let bytes = checked(pool, wasm, checks, options)?;
         let program = Program::of(&bytes)?;
-        program.has_numbers()?;
         let rest = program.without_code()?;
         let meta = Meta::read(program)?;
         let end = end_of(&meta)?;
@@ -306,16 +305,15 @@ fn pool() -> Result<&'static rayon::ThreadPool> {
 }
 
 /// Compiles the words of a module's glue and functions, which came with it.
-pub fn of_words(meta: &Meta, parts: &[&[u8]]) -> Result<Code> {
+pub fn of_words(meta: &Meta, parts: &[Vec<u32>]) -> Result<Code> {
     // Threads of their own: those of the pool may wait for the outcome.
     let units = std::thread::scope(|scope| {
-        let start = |part| {
-            let builder = std::thread::Builder::new().stack_size(STACK);
-            builder.spawn_scoped(scope, move || Asks::default().units(&words(part)))
-        };
         let threads = parts
             .iter()
-            .map(|part| start(*part))
+            .map(|part| {
+                let builder = std::thread::Builder::new().stack_size(STACK);
+                builder.spawn_scoped(scope, move || Asks::default().units(part))
+            })
             .collect::<std::io::Result<Vec<_>>>()?;
         let join = |thread: std::thread::ScopedJoinHandle<'_, _>| {
             thread.join().map_err(|_| bad("QBE stopped"))?
@@ -330,6 +328,38 @@ pub fn of_words(meta: &Meta, parts: &[&[u8]]) -> Result<Code> {
 
 /// The place of a function whose body is in place of the one call of it.
 const NOWHERE: u32 = u32::MAX;
+
+/// Those of a function's bodies in place of calls that code is still of, or
+/// whose own calls have such a body. QBE leaves no code of many a small one.
+///
+/// Cost: O(log sites) a location and a body.
+fn named<'a>(object: &qbe::Object, sites: &'a [Site]) -> impl Iterator<Item = &'a Site> {
+    let mut named = vec![false; sites.len()];
+    // The bodies' places are in their order, and a body comes after the one
+    // that calls it.
+    let of = |wasm: u32| match wasm & !FRAMED {
+        NO_LOC | 0..INLINED => None,
+        wasm => sites
+            .partition_point(|site| site.place <= wasm)
+            .checked_sub(1),
+    };
+    for loc in object.locs.iter().chain(&object.cold_locs) {
+        if let Some(k) = of(loc.wasm) {
+            named[k] = true;
+        }
+    }
+    for k in (0..sites.len()).rev() {
+        if named[k]
+            && let Some(caller) = of(sites[k].caller)
+        {
+            named[caller] = true;
+        }
+    }
+    sites
+        .iter()
+        .zip(named)
+        .filter_map(|(site, named)| named.then_some(site))
+}
 
 /// Puts the functions after one another: all code, then all that seldom runs,
 /// so that code which runs shares its pages and cache lines with no other, then
@@ -382,11 +412,12 @@ fn link(meta: &Meta, units: &[Unit]) -> Result<Code> {
     }
     let unknown = || bad("an unknown symbol");
     for (k, Unit { object, place, .. }) in units.iter().enumerate() {
-        code.sites.extend(place.sites.iter().map(|site| Site {
-            place: wasm(k, site.place),
-            caller: wasm(k, site.caller),
-            ..*site
-        }));
+        code.sites
+            .extend(named(object, &place.sites).map(|site| Site {
+                place: wasm(k, site.place),
+                caller: wasm(k, site.caller),
+                ..*site
+            }));
         for symbol in &object.symbols {
             let base = match symbol.section {
                 qbe::TEXT => Some(texts[k]),
@@ -461,4 +492,35 @@ fn link(meta: &Meta, units: &[Unit]) -> Result<Code> {
 fn align(image: &mut Vec<u8>, with: u8) -> Result<u32> {
     image.resize(image.len().next_multiple_of(16), with);
     u32::try_from(image.len()).map_err(bad)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_body_keeps_its_row_while_code_is_of_it_or_of_a_call_in_it() {
+        let site = |place: u32, caller: u32| Site {
+            place: INLINED + place,
+            body: 0,
+            func: place,
+            caller,
+        };
+        // The third is in the first, and the fourth in the second.
+        let sites = [
+            site(0, 7),
+            site(10, 9),
+            site(20, INLINED + 3),
+            site(30, INLINED + 12),
+            site(40, 11),
+        ];
+        let loc = |wasm| Loc { offset: 0, wasm };
+        let object = qbe::Object {
+            locs: vec![loc(5), loc(NO_LOC), loc((INLINED + 29) | FRAMED)],
+            cold_locs: vec![loc(INLINED + 40)],
+            ..Default::default()
+        };
+        let named: Vec<u32> = named(&object, &sites).map(|site| site.func).collect();
+        assert_eq!(named, [0, 20, 40]);
+    }
 }
