@@ -1,0 +1,175 @@
+# Shifted-register ALU ops (aadd/asub/aand/aor/axor/abic), bic (~a & b),
+# uxtw indexed addressing, (x & mask) >> sh -> ubfx, 0 - x -> neg,
+# csel with zero, duplicate compare elimination, and nested-loop latch.
+
+export function w $bic_w(w %a, w %b) {
+@start
+	%na =w xor %a, -1
+	%r =w and %na, %b
+	ret %r
+}
+
+export function l $bic_l(l %a, l %b) {
+@start
+	%na =l xor %a, -1
+	%r =l and %b, %na
+	ret %r
+}
+
+export function w $bic_shl(w %a, w %b) {
+@start
+	%s =w shl %a, 3
+	%ns =w xor %s, -1
+	%r =w and %b, %ns
+	ret %r
+}
+
+export function w $shift_alu_w(w %a, w %b) {
+@start
+	%s1 =w shl %b, 2
+	%r1 =w add %a, %s1
+	%s2 =w shr %r1, 3
+	%r2 =w sub %a, %s2
+	%s3 =w sar %r2, 1
+	%r3 =w or %r1, %s3
+	%s4 =w shl %r3, 5
+	%r4 =w xor %r2, %s4
+	%s5 =w shr %r4, 4
+	%r5 =w and %r3, %s5
+	ret %r5
+}
+
+export function l $shift_alu_l(l %a, l %b) {
+@start
+	%s1 =l mul %b, 8
+	%r1 =l add %a, %s1
+	%r2 =l sub %r1, %s1
+	%s2 =l sar %r1, 7
+	%r3 =l xor %r2, %s2
+	ret %r3
+}
+
+export function w $and_shr_ubfx(w %x) {
+@start
+	%m =w and %x, 4080
+	%r =w shr %m, 4
+	ret %r
+}
+
+export function l $and_shr_ubfx_l(l %x) {
+@start
+	%m =l and %x, 261120
+	%r =l shr %m, 10
+	ret %r
+}
+
+export function w $sub_zero_w(w %x) {
+@start
+	%r =w sub 0, %x
+	ret %r
+}
+
+export function w $uxtw_load(l %base, l %raw) {
+@start
+	%w =w copy %raw
+	%idx =l extuw %w
+	%off =l shl %idx, 2
+	%p =l add %base, %off
+	%v =w loadw %p
+	ret %v
+}
+
+export function w $paired_csel(w %a, w %b, w %x, w %y) {
+@start
+	%c =w csltw %a, %b
+	jnz %c, @t1, @f1
+@t1
+	jmp @m1
+@f1
+	jmp @m1
+@m1
+	%r1 =w phi @t1 %x, @f1 0
+	jnz %c, @t2, @f2
+@t2
+	jmp @m2
+@f2
+	jmp @m2
+@m2
+	%r2 =w phi @t2 0, @f2 %y
+	%sum =w add %r1, %r2
+	ret %sum
+}
+
+export function w $nested_latch(w %n, w %m) {
+@start
+	jmp @outer
+@outer
+	%i =w phi @start 0, @outer_next %i1
+	%acc =w phi @start 0, @outer_next %acc1
+	%oc =w csltw %i, %n
+	jnz %oc, @inner_init, @done
+@inner_init
+	jmp @inner
+@inner
+	%j =w phi @inner_init 0, @inner %j1
+	%a2 =w phi @inner_init %acc, @inner %a3
+	%a3 =w add %a2, %j
+	%j1 =w add %j, 1
+	%ic =w csltw %j1, %m
+	jnz %ic, @inner, @outer_next
+@outer_next
+	%acc1 =w add %a3, %i
+	%i1 =w add %i, 1
+	jmp @outer
+@done
+	ret %acc
+}
+
+# >>> driver
+# #include <stdint.h>
+# #include <stdio.h>
+# extern uint32_t bic_w(uint32_t, uint32_t);
+# extern uint64_t bic_l(uint64_t, uint64_t);
+# extern uint32_t bic_shl(uint32_t, uint32_t);
+# extern uint32_t shift_alu_w(uint32_t, uint32_t);
+# extern uint64_t shift_alu_l(uint64_t, uint64_t);
+# extern uint32_t and_shr_ubfx(uint32_t);
+# extern uint64_t and_shr_ubfx_l(uint64_t);
+# extern int32_t sub_zero_w(int32_t);
+# extern uint32_t uxtw_load(const uint32_t *, uint64_t);
+# extern int32_t paired_csel(int32_t, int32_t, int32_t, int32_t);
+# extern int32_t nested_latch(int32_t, int32_t);
+# int main(void) {
+# 	if (bic_w(0x0f0f0f0fu, 0xffffffffu) != 0xf0f0f0f0u) return 1;
+# 	if (bic_l(0x00ff00ff00ff00ffULL, 0xffffffffffffffffULL) != 0xff00ff00ff00ff00ULL) return 2;
+# 	if (bic_shl(0x11u, 0xffffu) != (0xffffu & ~(0x11u << 3))) return 3;
+# 	{
+# 		uint32_t a = 0x12345678u, b = 0x00abcdefu;
+# 		uint32_t r1 = a + (b << 2);
+# 		uint32_t r2 = a - (r1 >> 3);
+# 		uint32_t r3 = r1 | (uint32_t)((int32_t)r2 >> 1);
+# 		uint32_t r4 = r2 ^ (r3 << 5);
+# 		uint32_t r5 = r3 & (r4 >> 4);
+# 		if (shift_alu_w(a, b) != r5) return 4;
+# 	}
+# 	{
+# 		uint64_t a = 0x1000200030004000ULL, b = 0x12345ULL;
+# 		uint64_t s1 = b * 8;
+# 		uint64_t r1 = a + s1;
+# 		uint64_t r2 = r1 - s1;
+# 		uint64_t r3 = r2 ^ (uint64_t)((int64_t)r1 >> 7);
+# 		if (shift_alu_l(a, b) != r3) return 5;
+# 	}
+# 	if (and_shr_ubfx(0x12345678u) != ((0x12345678u & 4080u) >> 4)) return 6;
+# 	if (and_shr_ubfx_l(0x123456789ULL) != ((0x123456789ULL & 261120ULL) >> 10)) return 7;
+# 	if (sub_zero_w(42) != -42 || sub_zero_w(-7) != 7) return 8;
+# 	{
+# 		uint32_t arr[4] = {10, 20, 30, 40};
+# 		if (uxtw_load(arr, 0xdeadbeef00000002ULL) != 30) return 9;
+# 	}
+# 	if (paired_csel(1, 5, 11, 22) != 11) return 10;
+# 	if (paired_csel(5, 1, 11, 22) != 22) return 11;
+# 	if (nested_latch(4, 5) != 4 * (0 + 1 + 2 + 3 + 4) + (0 + 1 + 2 + 3)) return 12;
+# 	return 0;
+# }
+# <<<

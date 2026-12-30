@@ -26,15 +26,27 @@ enum {
 	NPm = 64,      /* initial capacity of a parallel move */
 };
 
+typedef struct Rega Rega;
+struct Rega {
+	Tmp *tmp;       /* function temporaries */
+	Mem *mem;       /* function mem references */
+	int8_t *cur_reg; /* O(1) temp >= Tmp0 -> phys reg in active RMap, or -1 */
+	Seg *seg;       /* ranges and their registers from color() */
+	int *segof;     /* temp -> its range at this point, or -1 */
+	int8_t *aux_reg; /* O(1) temp >= Tmp0 -> phys reg for snapshots, or -1 */
+	bits gpr_mask;  /* bitmask of [T.gpr0, T.gpr0 + T.ngpr) */
+	bits fpr_mask;  /* bitmask of [T.fpr0, T.fpr0 + T.nfpr) */
+	bits rsave_mask; /* bitmask of all T.rsave[] registers */
+	bits rglob;     /* cached T.rglob */
+	bits regu;      /* registers used */
+	int loop;       /* current loop level */
+	int hascall;    /* current block contains a call */
+};
+
 static THREAD Fn *curfn;      /* current function */
 static THREAD int pmslot;     /* lazy scratch stack slot for slot-involved pm cycles */
-static THREAD bits regu;      /* registers used */
+static THREAD bits regu;      /* registers used (synced with Rega for pmgen) */
 static THREAD Tmp *tmp;       /* function temporaries */
-static THREAD Mem *mem;       /* function mem references */
-static THREAD int8_t *cur_reg; /* O(1) temp >= Tmp0 -> phys reg in active RMap, or -1 */
-static THREAD Seg *seg;        /* ranges and their registers from color() */
-static THREAD int *segof;      /* temp -> its range at this point, or -1 */
-static THREAD int8_t *aux_reg; /* O(1) temp >= Tmp0 -> phys reg for snapshots, or -1 */
 MAKESURE(tmp0_fits_int8, Tmp0 <= 127);
 static THREAD bits gpr_mask;  /* bitmask of [T.gpr0, T.gpr0 + T.ngpr) */
 static THREAD bits fpr_mask;  /* bitmask of [T.fpr0, T.fpr0 + T.nfpr) */
@@ -45,33 +57,32 @@ static THREAD struct {
 } *pm;                 /* parallel move constructed (grows) */
 static THREAD int npm;        /* size of pm */
 static THREAD bits pmlive;    /* registers in use around the parallel move */
-static THREAD int loop;       /* current loop level */
-static THREAD int hascall;    /* current block contains a call */
 
 static THREAD uint stmov;     /* stats: added moves */
 static THREAD uint stblk;     /* stats: added blocks */
 
 static inline int *
-hint(int t)
+hint(Tmp *tp, int t)
 {
-	return &tmp[phicls(t, tmp)].hint.r;
+	return &tp[phicls(t, tp)].hint.r;
 }
 
 static void
-sethint0(int t, int r, int strict)
+sethint0(Rega *rg, int t, int r, int strict)
 {
+	Tmp *tp = rg->tmp;
 	Tmp *p;
 	int av;
 
-	p = &tmp[phicls(t, tmp)];
+	p = &tp[phicls(t, tp)];
 	av = (p->hint.m & BIT(r)) != 0;
-	if (av && (strict || hascall))
+	if (av && (strict || rg->hascall))
 		return;
-	if (p->hint.r == -1 || p->hint.w < loop
-	|| (!av && p->hint.w == loop && (p->hint.m & BIT(p->hint.r)) != 0)) {
+	if (p->hint.r == -1 || p->hint.w < rg->loop
+	|| (!av && p->hint.w == rg->loop && (p->hint.m & BIT(p->hint.r)) != 0)) {
 		p->hint.r = r;
-		p->hint.w = loop;
-		tmp[t].visit = -1;
+		p->hint.w = rg->loop;
+		tp[t].visit = -1;
 	}
 }
 
@@ -93,11 +104,11 @@ snap_find(SnapMap *m, int t)
 }
 
 static inline Ref
-snap_rref(SnapMap *m, int t)
+snap_rref(Tmp *tp, SnapMap *m, int t)
 {
 	int r = snap_find(m, t);
 	if (r == -1) {
-		int s = tmp[t].slot;
+		int s = tp[t].slot;
 		assert(s != -1 && "should have spilled");
 		return SLOT(s);
 	}
@@ -125,11 +136,11 @@ snap_unload(SnapMap *m, int8_t *tab)
 }
 
 static inline Ref
-tab_rref(int8_t *tab, int t)
+tab_rref(Tmp *tp, int8_t *tab, int t)
 {
 	int r = (t < Tmp0) ? t : (int)tab[t];
 	if (r == -1) {
-		int s = tmp[t].slot;
+		int s = tp[t].slot;
 		assert(s != -1 && "should have spilled");
 		return SLOT(s);
 	}
@@ -137,54 +148,56 @@ tab_rref(int8_t *tab, int t)
 }
 
 static inline int
-cur_has(RMap *m, int t)
+cur_has(const Rega *rg, const RMap *m, int t)
 {
-	return t < Tmp0 ? ((m->rmask & BIT(t)) != 0) : (cur_reg[t] >= 0);
+	return t < Tmp0 ? ((m->rmask & BIT(t)) != 0) : (rg->cur_reg[t] >= 0);
 }
 
 static inline int
-cur_find(RMap *m, int t)
+cur_find(const Rega *rg, const RMap *m, int t)
 {
-	return t < Tmp0 ? ((m->rmask & BIT(t)) ? t : -1) : (int)cur_reg[t];
+	return t < Tmp0 ? ((m->rmask & BIT(t)) ? t : -1) : (int)rg->cur_reg[t];
 }
 
-static void
-radd(RMap *m, int t, int r)
+static inline void
+radd(Rega *rg, RMap *m, int t, int r)
 {
 	assert((t >= Tmp0 || t == r) && "invalid temporary");
 	assert(((T.gpr0 <= r && r < T.gpr0 + T.ngpr)
 		|| (T.fpr0 <= r && r < T.fpr0 + T.nfpr))
 		&& "invalid register");
-	assert(!cur_has(m, t) && "temporary has mapping");
+	assert(!cur_has(rg, m, t) && "temporary has mapping");
 	assert(!(m->rmask & BIT(r)) && "register already allocated");
 	assert(m->n <= T.ngpr+T.nfpr && "too many mappings");
 	m->rmask |= BIT(r);
 	if (t >= Tmp0)
-		cur_reg[t] = (int8_t)r;
+		rg->cur_reg[t] = (int8_t)r;
 	m->t[m->n] = t;
 	m->r[m->n] = r;
 	m->n++;
-	regu |= BIT(r);
+	rg->regu |= BIT(r);
 }
 
 /* the register that color() chose for t at this point, or -1 */
 static inline int
-want(int t)
+want(const Rega *rg, int t)
 {
-	return segof[t] != -1 ? seg[segof[t]].reg : -1;
+	int s = rg->segof[t];
+	return s != -1 ? rg->seg[s].reg : -1;
 }
 
 /* going backwards, t's range ends here */
 static inline void
-segend(int t)
+segend(Rega *rg, int t)
 {
-	if (t >= Tmp0 && segof[t] != -1)
-		segof[t] = seg[segof[t]].next;
+	if (t >= Tmp0 && rg->segof[t] != -1)
+		rg->segof[t] = rg->seg[rg->segof[t]].next;
 }
 
 static Ref
-ralloctry(RMap *m, int t, int try)
+ralloctry(Rega *rg, RMap *m, int t, int try)
 {
+	Tmp *tp = rg->tmp;
 	bits regs, rmask_cls, avail;
 	int h, r, w;
 
@@ -192,19 +205,19 @@ ralloctry(RMap *m, int t, int try)
 		assert(m->rmask & BIT(t));
 		return TMP(t);
 	}
-	if (cur_reg[t] >= 0)
-		return TMP(cur_reg[t]);
-	w = want(t);
+	if (rg->cur_reg[t] >= 0)
+		return TMP(rg->cur_reg[t]);
+	w = want(rg, t);
 	r = w;
 	if (r == -1 || (m->rmask & BIT(r)))
-		r = tmp[t].visit;
+		r = tp[t].visit;
 	if (r == -1 || (m->rmask & BIT(r)))
-		r = *hint(t);
+		r = *hint(tp, t);
 	if (r == -1 || (m->rmask & BIT(r))) {
 		if (try)
 			return R;
-		regs = tmp[phicls(t, tmp)].hint.m | m->rmask;
-		rmask_cls = KBASE(tmp[t].cls) == 0 ? gpr_mask : fpr_mask;
+		regs = tp[phicls(t, tp)].hint.m | m->rmask;
+		rmask_cls = KBASE(tp[t].cls) == 0 ? rg->gpr_mask : rg->fpr_mask;
 		avail = (~regs) & rmask_cls;
 		if (avail) {
 			r = bs_firstbit(avail);
@@ -218,39 +231,43 @@ ralloctry(RMap *m, int t, int try)
 		die("no more regs");
 	}
 Found:
-	radd(m, t, r);
-	sethint0(t, r, 0);
-	tmp[t].visit = r;
-	h = *hint(t);
+	radd(rg, m, t, r);
+	sethint0(rg, t, r, 0);
+	tp[t].visit = r;
+	h = *hint(tp, t);
 	if (r != w && h != -1 && h != r
-	&& (!hascall || (tmp[phicls(t, tmp)].hint.m & BIT(h)) == 0))
+	&& (!rg->hascall || (tp[phicls(t, tp)].hint.m & BIT(h)) == 0))
 		m->w[h] = t;
 	return TMP(r);
 }
 
 static inline Ref
-ralloc(RMap *m, int t)
+ralloc(Rega *rg, RMap *m, int t)
 {
-	return ralloctry(m, t, 0);
+	return ralloctry(rg, m, t, 0);
 }
 
 static int
-rfree(RMap *m, int t)
+rfree(Rega *rg, RMap *m, int t)
 {
-	int i, r;
+	int i, k, n, r;
 
-	assert(t >= Tmp0 || !(BIT(t) & T.rglob));
-	r = cur_find(m, t);
+	assert(t >= Tmp0 || !(BIT(t) & rg->rglob));
+	r = cur_find(rg, m, t);
 	if (r < 0)
 		return -1;
+	n = m->n;
 	for (i=0; m->t[i] != t; i++)
-		assert(i+1 < m->n);
+		assert(i+1 < n);
 	m->rmask &= ~BIT(r);
 	if (t >= Tmp0)
-		cur_reg[t] = -1;
-	m->n--;
-	memmove(&m->t[i], &m->t[i+1], (m->n-i) * sizeof m->t[0]);
-	memmove(&m->r[i], &m->r[i+1], (m->n-i) * sizeof m->r[0]);
+		rg->cur_reg[t] = -1;
+	n--;
+	m->n = n;
+	for (k=i; k<n; k++) {
+		m->t[k] = m->t[k+1];
+		m->r[k] = m->r[k+1];
+	}
 	assert(t >= Tmp0 || t == r);
 	return r;
 }
@@ -431,26 +448,26 @@ pmgen()
 }
 
 static void
-move(int r, Ref to, RMap *m)
+move(Rega *rg, int r, Ref to, RMap *m)
 {
 	int n, t, r1;
 
-	r1 = req(to, R) ? -1 : rfree(m, to.val);
+	r1 = req(to, R) ? -1 : rfree(rg, m, to.val);
 	if (r1 != -1)
-		segend(to.val);
+		segend(rg, to.val);
 	if (m->rmask & BIT(r)) {
 		/* r is used and not by to */
 		assert(r1 != r);
 		for (n=0; m->r[n] != r; n++)
 			assert(n+1 < m->n);
 		t = m->t[n];
-		rfree(m, t);
+		rfree(rg, m, t);
 		m->rmask |= BIT(r);
-		ralloc(m, t);
+		ralloc(rg, m, t);
 		m->rmask &= ~BIT(r);
 	}
 	t = req(to, R) ? r : to.val;
-	radd(m, t, r);
+	radd(rg, m, t, r);
 }
 
 static inline int
@@ -460,9 +477,11 @@ regcpy(Ins *i)
 }
 
 static Ins *
-dopm(Blk *b, Ins *i, RMap *m)
+dopm(Rega *rg, Blk *b, Ins *i, RMap *m)
 {
 	SnapMap m0;
+	Tmp *tp = rg->tmp;
+	int8_t *aux_reg = rg->aux_reg;
 	int n, r, r1, t, s;
 	Ins *i1, *ip;
 	bits def, m0_rmask = 0, clob_drop = 0;
@@ -471,12 +490,12 @@ dopm(Blk *b, Ins *i, RMap *m)
 	i1 = ++i;
 	do {
 		i--;
-		move(i->arg[0].val, i->to, m);
+		move(rg, i->arg[0].val, i->to, m);
 	} while (i != b->ins && regcpy(i-1));
 	assert(m0.n <= m->n);
 	if (i != b->ins && (i-1)->op == Ocall) {
-		def = T.retregs((i-1)->arg[1], 0) | T.rglob;
-		bits rs_keep = T.argregs((i-1)->arg[1], 0) | T.rglob;
+		def = T.retregs((i-1)->arg[1], 0) | rg->rglob;
+		bits rs_keep = T.argregs((i-1)->arg[1], 0) | rg->rglob;
 		for (r=0; T.rsave[r]>=0; r++) {
 			int rr = T.rsave[r];
 			if (!(BIT(rr) & def)) {
@@ -484,7 +503,7 @@ dopm(Blk *b, Ins *i, RMap *m)
 					/* Unoccupied caller-saved reg: reserve in rmask and regu.
 					 * Only materialize into m->t/m->r if Ocall keeps it. */
 					m->rmask |= BIT(rr);
-					regu |= BIT(rr);
+					rg->regu |= BIT(rr);
 					if (BIT(rr) & rs_keep) {
 						m->t[m->n] = rr;
 						m->r[m->n] = rr;
@@ -493,7 +512,7 @@ dopm(Blk *b, Ins *i, RMap *m)
 						clob_drop |= BIT(rr);
 					}
 				} else {
-					move(rr, R, m);
+					move(rg, rr, R, m);
 				}
 			}
 		}
@@ -507,55 +526,61 @@ dopm(Blk *b, Ins *i, RMap *m)
 	}
 	for (npm=0, n=0; n<m->n; n++) {
 		t = m->t[n];
-		s = tmp[t].slot;
+		s = tp[t].slot;
 		r1 = m->r[n];
 		r = (t < Tmp0) ? ((m0_rmask & BIT(t)) ? t : -1) : (int)aux_reg[t];
 		if (r != -1)
-			pmadd(TMP(r1), TMP(r), tmp[t].cls);
+			pmadd(TMP(r1), TMP(r), tp[t].cls);
 		else if (s != -1)
-			pmadd(TMP(r1), SLOT(s), tmp[t].cls);
+			pmadd(TMP(r1), SLOT(s), tp[t].cls);
 	}
 	snap_unload(&m0, aux_reg);
 	for (ip=i; ip<i1; ip++) {
 		if (!req(ip->to, R))
-			rfree(m, ip->to.val);
+			rfree(rg, m, ip->to.val);
 		r = ip->arg[0].val;
-		if (!cur_has(m, r))
-			radd(m, r, r);
+		if (!cur_has(rg, m, r))
+			radd(rg, m, r, r);
 	}
 	if (clob_drop)
 		m->rmask &= ~clob_drop;
 	pmlive = 0; /* the move holds every value */
+	regu = rg->regu;
 	pmgen();
+	rg->regu = regu;
 	return i;
 }
 
 static inline int
-prio1(Ref r1, Ref r2)
+prio1(Tmp *tp, Ref r1, Ref r2)
 {
 	/* trivial heuristic to begin with,
 	 * later we can use the distance to
 	 * the definition instruction
 	 */
 	(void) r2;
-	return *hint(r1.val) != -1;
+	return *hint(tp, r1.val) != -1;
 }
 
 static inline void
-insert(Ref *r, Ref **rs, int p)
+insert(Tmp *tp, Ref *r, Ref **rs, int p)
 {
 	int i;
 
 	rs[i = p] = r;
-	while (i-- > 0 && prio1(*r, *rs[i])) {
+	while (i-- > 0 && prio1(tp, *r, *rs[i])) {
 		rs[i+1] = rs[i];
 		rs[i] = r;
 	}
 }
 
 static void
-doblk(Fn *fn, Blk *b, RMap *cur)
+doblk(Rega *rg, Fn *fn, Blk *b, RMap *cur)
 {
+	Tmp *tp = rg->tmp;
+	Mem *mem = rg->mem;
+	bits rglob = rg->rglob;
+	bits rsave_m = rg->rsave_mask;
 	int t, x, r, rf, rt, nr;
 	bits rs;
 	Ins *i, *i1;
@@ -563,7 +588,7 @@ doblk(Fn *fn, Blk *b, RMap *cur)
 	Ref *ra[4];
 
 	if (rtype(b->jmp.arg) == RTmp)
-		b->jmp.arg = ralloc(cur, b->jmp.arg.val);
+		b->jmp.arg = ralloc(rg, cur, b->jmp.arg.val);
 	curi = &insb[NIns];
 	for (i1=&b->ins[b->nins]; i1!=b->ins;) {
 		emiti(*--i1);
@@ -571,9 +596,9 @@ doblk(Fn *fn, Blk *b, RMap *cur)
 		rf = -1;
 		switch (i->op) {
 		case Ocall:
-			rs = T.argregs(i->arg[1], 0) | T.rglob;
+			rs = T.argregs(i->arg[1], 0) | rglob;
 			{
-				bits drop = rsave_mask & ~rs & cur->rmask;
+				bits drop = rsave_m & ~rs & cur->rmask;
 				if (drop) {
 					bits dropped = 0;
 					int w = 0;
@@ -598,24 +623,24 @@ doblk(Fn *fn, Blk *b, RMap *cur)
 		case Ocopy:
 			if (regcpy(i)) {
 				curi++;
-				i1 = dopm(b, i1, cur);
+				i1 = dopm(rg, b, i1, cur);
 				stmov += i+1 - curi;
 				continue;
 			}
 			if (isreg(i->to))
 			if (rtype(i->arg[0]) == RTmp)
-				sethint0(i->arg[0].val, i->to.val, 1);
+				sethint0(rg, i->arg[0].val, i->to.val, 1);
 			/* fall through */
 		default:
 			if (!req(i->to, R)) {
 				assert(rtype(i->to) == RTmp);
 				r = i->to.val;
-				if (r < Tmp0 && (BIT(r) & T.rglob))
+				if (r < Tmp0 && (BIT(r) & rglob))
 					break;
-				if (r >= Tmp0 && fn->traps && pinned(i) && !cur_has(cur, r))
-					ralloc(cur, r);
-				rf = rfree(cur, r);
-				segend(r);
+				if (r >= Tmp0 && fn->traps && pinned(i) && !cur_has(rg, cur, r))
+					ralloc(rg, cur, r);
+				rf = rfree(rg, cur, r);
+				segend(rg, r);
 				if (rf == -1) {
 					assert(!isreg(i->to));
 					curi++;
@@ -630,28 +655,28 @@ doblk(Fn *fn, Blk *b, RMap *cur)
 			case RMem:
 				m = &mem[i->arg[x].val];
 				if (rtype(m->base) == RTmp)
-					insert(&m->base, ra, nr++);
+					insert(tp, &m->base, ra, nr++);
 				if (rtype(m->index) == RTmp)
-					insert(&m->index, ra, nr++);
+					insert(tp, &m->index, ra, nr++);
 				break;
 			case RTmp:
-				insert(&i->arg[x], ra, nr++);
+				insert(tp, &i->arg[x], ra, nr++);
 				break;
 			}
 		for (r=0; r<nr; r++)
-			*ra[r] = ralloc(cur, ra[r]->val);
+			*ra[r] = ralloc(rg, cur, ra[r]->val);
 		if (i->op == Ocopy && req(i->to, i->arg[0]))
 			curi++;
 
 		/* try to change the register of a hinted
 		 * temporary if rf is available */
 		if (rf != -1 && (t = cur->w[rf]) != 0)
-		if (!(cur->rmask & BIT(rf)) && *hint(t) == rf && want(t) == -1
-		&& (rt = rfree(cur, t)) != -1) {
-			tmp[t].visit = -1;
-			ralloc(cur, t);
+		if (!(cur->rmask & BIT(rf)) && *hint(tp, t) == rf && want(rg, t) == -1
+		&& (rt = rfree(rg, cur, t)) != -1) {
+			tp[t].visit = -1;
+			ralloc(rg, cur, t);
 			assert(cur->rmask & BIT(rf));
-			emit(Ocopy, tmp[t].cls, TMP(rt), TMP(rf), R);
+			emit(Ocopy, tp[t].cls, TMP(rt), TMP(rf), R);
 			stmov += 1;
 			cur->w[rf] = 0;
 			for (r=0; r<nr; r++)
@@ -686,13 +711,13 @@ carve(const void *a, const void *b)
 /* comparison function to order temporaries
  * for allocation at the end of blocks */
 static inline int
-prio2(int t1, int t2)
+prio2(Tmp *tp, int t1, int t2)
 {
-	if ((tmp[t1].visit ^ tmp[t2].visit) < 0)  /* != signs */
-		return tmp[t1].visit != -1 ? +1 : -1;
-	if ((*hint(t1) ^ *hint(t2)) < 0)
-		return *hint(t1) != -1 ? +1 : -1;
-	return (tmp[t1].cost > tmp[t2].cost) - (tmp[t1].cost < tmp[t2].cost);
+	if ((tp[t1].visit ^ tp[t2].visit) < 0)  /* != signs */
+		return tp[t1].visit != -1 ? +1 : -1;
+	if ((*hint(tp, t1) ^ *hint(tp, t2)) < 0)
+		return *hint(tp, t1) != -1 ? +1 : -1;
+	return (tp[t1].cost > tp[t2].cost) - (tp[t1].cost < tp[t2].cost);
 }
 
 /* kept from function to function */
@@ -729,6 +754,7 @@ regafree()
 void
 rega(Fn *fn)
 {
+	Rega rg;
 	int j, t, r, x, rl[Tmp0];
 	Blk *b, *b1, *s, *blist, **blk, **bp;
 	SnapMap *end, *beg, *m;
@@ -741,6 +767,10 @@ rega(Fn *fn)
 	Phi *p;
 	uint u, n;
 	Ref src, dst;
+	Tmp *tp;
+	int8_t *cur_reg, *aux_reg;
+	Seg *seg;
+	int *segof;
 
 	/* 1. setup */
 	curfn = fn;
@@ -748,8 +778,7 @@ rega(Fn *fn)
 	stmov = 0;
 	stblk = 0;
 	regu = 0;
-	tmp = fn->tmp;
-	mem = fn->mem;
+	tp = tmp = fn->tmp;
 	gpr_mask = (T.ngpr >= 64 ? ~0ULL : ((1ULL << T.ngpr) - 1)) << T.gpr0;
 	fpr_mask = (T.nfpr >= 64 ? ~0ULL : ((1ULL << T.nfpr) - 1)) << T.fpr0;
 	rsave_mask = 0;
@@ -795,31 +824,45 @@ rega(Fn *fn)
 	cur_reg = sc_cur_reg;
 	aux_reg = sc_aux_reg;
 
-	loop = 0;
-	hascall = 0;
+	rg = (Rega){
+		.tmp = tp,
+		.mem = fn->mem,
+		.cur_reg = cur_reg,
+		.seg = seg,
+		.segof = segof,
+		.aux_reg = aux_reg,
+		.gpr_mask = gpr_mask,
+		.fpr_mask = fpr_mask,
+		.rsave_mask = rsave_mask,
+		.rglob = T.rglob,
+		.regu = 0,
+		.loop = 0,
+		.hascall = 0,
+	};
+
 	for (t=0; t<fn->ntmp; t++) {
-		tmp[t].hint.r = t < Tmp0 ? t : -1;
-		tmp[t].hint.w = loop;
-		tmp[t].visit = -1;
+		tp[t].hint.r = t < Tmp0 ? t : -1;
+		tp[t].hint.w = 0;
+		tp[t].visit = -1;
 	}
 	for (bp=blk, b=fn->start; b; b=b->link)
 		*bp++ = b;
 	qsort(blk, fn->nblk, sizeof blk[0], carve);
 	for (bp=blk; bp<&blk[fn->nblk]; bp++) {
 		b = *bp;
-		loop = b->loop;
-		hascall = b->hascall;
+		rg.loop = b->loop;
+		rg.hascall = b->hascall;
 		for (i=b->ins; i<&b->ins[b->nins]; i++) {
 			if (i->op != Ocopy)
 				continue;
-			if (isreg(i->arg[0]) && !(BIT(i->arg[0].val) & T.rglob)
+			if (isreg(i->arg[0]) && !(BIT(i->arg[0].val) & rg.rglob)
 			&& rtype(i->to) == RTmp && i->to.val >= Tmp0
-			&& (BIT(i->arg[0].val) & (KBASE(tmp[i->to.val].cls) == 0 ? gpr_mask : fpr_mask)))
-				sethint0(i->to.val, i->arg[0].val, 1);
-			else if (isreg(i->to) && !(BIT(i->to.val) & T.rglob)
+			&& (BIT(i->arg[0].val) & (KBASE(tp[i->to.val].cls) == 0 ? rg.gpr_mask : rg.fpr_mask)))
+				sethint0(&rg, i->to.val, i->arg[0].val, 1);
+			else if (isreg(i->to) && !(BIT(i->to.val) & rg.rglob)
 			&& rtype(i->arg[0]) == RTmp && i->arg[0].val >= Tmp0
-			&& (BIT(i->to.val) & (KBASE(tmp[i->arg[0].val].cls) == 0 ? gpr_mask : fpr_mask)))
-				sethint0(i->arg[0].val, i->to.val, 1);
+			&& (BIT(i->to.val) & (KBASE(tp[i->arg[0].val].cls) == 0 ? rg.gpr_mask : rg.fpr_mask)))
+				sethint0(&rg, i->arg[0].val, i->to.val, 1);
 		}
 	}
 
@@ -827,8 +870,8 @@ rega(Fn *fn)
 	for (bp=blk; bp<&blk[fn->nblk]; bp++) {
 		b = *bp;
 		n = b->id;
-		loop = b->loop;
-		hascall = b->hascall;
+		rg.loop = b->loop;
+		rg.hascall = b->hascall;
 		/* Seed visit registers from the hottest already-allocated
 		 * successor so end[b] aligns directly with beg[s].
 		 * Priority: higher loop depth > call-free block > fall-through. */
@@ -849,7 +892,7 @@ rega(Fn *fn)
 				t = b->liveout_t[oi];
 				r = aux_reg[t];
 				if (r != -1)
-					tmp[t].visit = r;
+					tp[t].visit = r;
 			}
 			for (p=s->phi; p; p=p->link) {
 				if (rtype(p->to) != RTmp)
@@ -861,7 +904,7 @@ rega(Fn *fn)
 				for (u=0; u<p->narg; u++)
 					if (p->blk[u] == b) {
 						if (rtype(p->arg[u]) == RTmp && p->arg[u].val >= Tmp0)
-							tmp[p->arg[u].val].visit = r;
+							tp[p->arg[u].val].visit = r;
 						break;
 					}
 			}
@@ -874,7 +917,7 @@ rega(Fn *fn)
 			t = b->liveout_t[x];
 			j = x;
 			rl[j] = t;
-			while (j-- > 0 && prio2(t, rl[j]) > 0) {
+			while (j-- > 0 && prio2(tp, t, rl[j]) > 0) {
 				rl[j+1] = rl[j];
 				rl[j] = t;
 			}
@@ -882,14 +925,14 @@ rega(Fn *fn)
 		bits outr = b->liveout_r;
 		while (outr) {
 			r = bs_firstbit(outr);
-			radd(&cur, r, r);
+			radd(&rg, &cur, r, r);
 			outr &= outr - 1;
 		}
 		if (b->jmp.type == Jjtbl && T.jtblclob) {
-			bits cm = T.jtblclob & gpr_mask & ~cur.rmask;
+			bits cm = T.jtblclob & rg.gpr_mask & ~cur.rmask;
 			while (cm) {
 				r = bs_firstbit(cm);
-				radd(&cur, r, r);
+				radd(&rg, &cur, r, r);
 				cm &= cm - 1;
 			}
 		}
@@ -899,24 +942,24 @@ rega(Fn *fn)
 		}
 		for (j=0; j<x; j++) {
 			t = rl[j];
-			r = want(t);
+			r = want(&rg, t);
 			if (r != -1 && !(cur.rmask & BIT(r)))
-				ralloc(&cur, t);
+				ralloc(&rg, &cur, t);
 		}
 		for (j=0; j<x; j++)
-			ralloctry(&cur, rl[j], 1);
+			ralloctry(&rg, &cur, rl[j], 1);
 		for (j=0; j<x; j++)
-			ralloc(&cur, rl[j]);
+			ralloc(&rg, &cur, rl[j]);
 		if (b->jmp.type == Jjtbl && T.jtblclob) {
-			bits cm = T.jtblclob & gpr_mask;
+			bits cm = T.jtblclob & rg.gpr_mask;
 			while (cm) {
 				r = bs_firstbit(cm);
-				rfree(&cur, r);
+				rfree(&rg, &cur, r);
 				cm &= cm - 1;
 			}
 		}
 		snapshot(&end[n], &cur);
-		doblk(fn, b, &cur);
+		doblk(&rg, fn, b, &cur);
 		for (j=b->seg0; j<(int)b->seg1; j++)
 			segof[seg[j].t] = -1;
 		snapshot(&beg[n], &cur);
@@ -948,6 +991,7 @@ rega(Fn *fn)
 		}
 		allocd[n] = 1;
 	}
+	regu = rg.regu;
 
 	/* 3. emit copies shared by multiple edges
 	 * to the same block */
@@ -1101,16 +1145,16 @@ rega(Fn *fn)
 					assert(u+1 < p->narg);
 				src = p->arg[u];
 				if (rtype(src) == RTmp)
-					src = (src.val < Tmp0) ? snap_rref(&end[b->id], src.val) : tab_rref(aux_reg, src.val);
+					src = (src.val < Tmp0) ? snap_rref(tp, &end[b->id], src.val) : tab_rref(tp, aux_reg, src.val);
 				pmadd(src, dst, p->cls);
 			}
 			int *li = livein_t[s->id];
 			int nli = nlivein_t[s->id];
 			for (j = 0; j < nli; j++) {
 				t = li[j];
-				src = tab_rref(aux_reg, t);
-				dst = tab_rref(cur_reg, t);
-				pmadd(src, dst, tmp[t].cls);
+				src = tab_rref(tp, aux_reg, t);
+				dst = tab_rref(tp, cur_reg, t);
+				pmadd(src, dst, tp[t].cls);
 			}
 			snap_unload(&beg[s->id], cur_reg);
 			curi = &insb[NIns];

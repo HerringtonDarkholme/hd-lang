@@ -54,6 +54,58 @@ arm64_llsc(int op)
 	return INRANGE(op, Oatadd8, Oatcas64) || INRANGE(op, Oxcas8, Oxcas64);
 }
 
+static inline int
+arm64_iscmp(int op)
+{
+	return op == Oacmp || op == Oacmpsx || op == Oacmn
+		|| op == Oatst || op == Oafcmp;
+}
+
+static inline int
+arm64_samecmp(const Fn *fn, const Ins *a, const Ins *b)
+{
+	int k;
+
+	if (a->op != b->op || a->cls != b->cls)
+		return 0;
+	for (k = 0; k < 2; k++) {
+		if (req(a->arg[k], b->arg[k]))
+			continue;
+		if (rtype(a->arg[k]) != RCon || rtype(b->arg[k]) != RCon)
+			return 0;
+		const Con *ca = &fn->con[a->arg[k].val];
+		const Con *cb = &fn->con[b->arg[k].val];
+		if (ca->type != CBits || cb->type != CBits)
+			return 0;
+		if (KWIDE(a->cls)) {
+			if (ca->bits.i != cb->bits.i)
+				return 0;
+		} else {
+			if ((uint32_t)ca->bits.i != (uint32_t)cb->bits.i)
+				return 0;
+		}
+	}
+	return 1;
+}
+
+static inline int
+arm64_clobbers_cmp(const Ins *i, const Ins *cmp)
+{
+	int op = i->op;
+
+	if (op == Onop || op == Odbgloc)
+		return 0;
+	if (arm64_iscmp(op) || op == Ocall || op == Osalloc || op == Oswap
+	|| op == Odiv || op == Oudiv || op == Orem || op == Ourem
+	|| op == Ostosi || op == Odtosi
+	|| isatom(op) || INRANGE(op, Oxcas8, Oxcas64)
+	|| INRANGE(op, Ovand, Ovtruncd))
+		return 1;
+	if (isreg(i->to) && (req(i->to, cmp->arg[0]) || req(i->to, cmp->arg[1])))
+		return 1;
+	return 0;
+}
+
 /* emit.c */
 typedef struct { uint lsb, width; } ArmUbfx;
 int arm64_ubfx(Fn *, Ins *, Ins *, Ins *, uint64_t, ArmUbfx *);
