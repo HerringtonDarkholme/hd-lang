@@ -66,6 +66,10 @@ impl Part {
     pub fn validate(self, wasm: &[u8]) -> Result<()> {
         let mut allocations = FuncValidatorAllocations::default();
         for (check, body) in self.checks {
+            // hd's low-level IR, which its own link wrote (`pkg.emit.direct`).
+            if wasm[body.clone()].starts_with(&[0, 0xFF]) {
+                continue;
+            }
             let mut validator = check.into_validator(allocations);
             let start = body.start as u64;
             let body = FunctionBody::new(BinaryReader::new(&wasm[body], start));

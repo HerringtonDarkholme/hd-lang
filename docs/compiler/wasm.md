@@ -2934,9 +2934,9 @@ object files.
   one step per target, per trait an instance calls through and per loan. As
   rustc's `try_mark_green` stops at a query whose result is the same, not at
   the crate that asked.
-- Wide arithmetic: only the key of a unit that multiplies by
-  `int_widening_mul` holds whether the engine has it. So a dev build for
-  a second engine emits those units alone, and links the others as they are.
+- Engines: a module that only hd's own engine runs has functions in the
+  low-level IR (`selfhost/src/emit/direct.hd`), so its units' keys say so. The
+  units of every other module are the same for each engine.
 - Bindings: a unit's key holds the place in static data and the constant of
   each top-level binding that its body names, by the paths of the body's
   wire form, and an init's holds all of them. So another value of a constant

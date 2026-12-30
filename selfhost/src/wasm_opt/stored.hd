@@ -130,10 +130,11 @@ impl Edits:
     ## Cost: one walk of the body, and one rewrite when it changes.
     pub fn apply(&self, f: &mut Func) -> void:
         let any = false
-        # A map is asked only of what its keys can be.
+        # A map is asked only of what its keys can be. A call in the low-level IR
+        # stays one: no engine but ours reads it.
         let (masks, ways, values) = (
             !self.masks.is_empty(),
-            !self.ways.is_empty(),
+            !self.ways.is_empty() && !f.is_low(),
             !self.values.is_empty(),
         )
         for k in 0..f.body.len():

@@ -11,7 +11,7 @@ use pkg.emit.sym.{Global, Helper, Sym}
 use pkg.emit.unit.{Ins, Site}
 use pkg.wasm_opt.ins.remap
 
-let EXHAUSTED: string = ("stack-exhausted: the call stack ran out; check for recursion that never ends")
+pub let EXHAUSTED: string = ("stack-exhausted: the call stack ran out; check for recursion that never ends")
 
 fn one(code: u8, a: u32) -> Ins:
     .Op(with(code, u64(a)))

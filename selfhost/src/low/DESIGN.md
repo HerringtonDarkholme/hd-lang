@@ -76,51 +76,32 @@ writing Wasm 13 s, Wasm passes and the link 11 s, Wasm to machine code 2 s.
 After step 1 the same is measured for the functions it covers, and the four
 programs that are slower than on Wasmtime are the test of the code's speed.
 
-## Built so far (2026-12-29 19:32, scratch `lowself/selfhost`)
-- `src/low/func.hd` IR, builder, verifier (Semi-NCA dominators, random-graph test); values may cross blocks.
-- `src/low/lower.hd` TIR: numbers, locals, and/or, if, loop, break, continue, return, direct calls, checked + - * / %.
-- `src/low/qbe.hd` writes QBE's input. `src/bin/lowtry.hd` + `../../low/runi.c` (`low/go.sh`): 9,000 calls against C, 0 wrong, arm64.
-- To do: `MIN % -1` traps on x86-64 (writer must turn a divisor of -1 into 1, as qbe/arithmetic.hd does); wrapping mode; shifts, conversions, select, floats' rem/pow; SWITCH_*; then memory.
-- The emit lanes (comment on #3384, 2026-12-29) make matches, counts, loans, overflow mode explicit in TIR; suspension later.
+## What There Is
 
-## Step 2, first half (2026-12-29 20:15)
-- `low`: several results (`Result` op), `BitsOf`, `Heap`; `low/variant.hd` (cells, bits); `lower.hd`: values are lists of leaves, `walk` over places (values, variables, memory), NEW_STRUCT/TUPLE/VARIANT, wraps_some, SWITCH_TAG/INT by halves, load/store by `outermost`.
-- `src/bin/shapes.hd` + `low/run2.c` (`low/go2.sh`): 641 random types, make/read/store/call, 0 wrong on arm64; 59 left out.
-- Left out: values in memory (more than 16 leaves), results past 15. Then: lists, strings, bounds checks, `Is`, globals, `Ref` of a local, counts.
+- `low/func.hd` is the IR with its builder and its verifier; `low/lower.hd`,
+  `low/intrinsic.hd` and `low/variant.hd` make it from TIR; `low/stored.hd` is a
+  function's bytes. None of them knows a backend.
+- `qbe/low.hd` writes QBE's input from it.
+- `emit/direct.hd` lowers an instance beside the Wasm emitter and puts the
+  bytes in its unit. A function that the lowering refuses stays Wasm's, until
+  it refuses none.
 
-## Step 2, second half (2026-12-29 20:36)
-- Values in memory (more than 16 leaves) are one address of bytes that never change; block copies; frame slots; references to locals; results past 15 through the caller's memory. `shapes`: 700 random types, 0 wrong on arm64. x86-64 not tried.
-- **The machine stack lies inside the heap's 4 GiB window**, so a 32-bit reference can name a frame slot, and QBE still moves slots to registers.
-- **Static data lies at the start of that window, the code just before it**, so a binding is a symbol the linker resolves and a reference to it is `address - heap`.
-- `low/intrinsic.hd`: std's intrinsics on numbers and memory, builtin operations; what is left is a call of the runtime by name.
-- A survey (`survey.py` patches `emit/emitter.hd` so that every function is also lowered here, and reports why one is refused; needs a scratch tree and `HD_JOBS=1`): `bxt/four.hd` 59 of 144 functions lower whole. Next by count: ends of loans, empties, releases, drops, retains (all wait for the counts lane), `Box`, `panic`, matches (matches lane), calls of values.
+**In a unit and in a module** the function is an object file's: its bytes,
+which start with a byte that is no Wasm instruction, and after them one
+instruction for each thing it names (a call, a static address, a variable of the
+instance's). The link patches those as it does a packed Wasm function's, and
+adds no code to it. `qbe/code.hd` reads both, and a call's place in a trace is
+that of its name.
 
-## Both processors (2026-12-29 20:56)
-- `low/go3.sh` (intrinsics and builtin operations): 136 functions, 48,496 checks, 0 wrong on arm64.
-- `low/x86.sh` runs the inputs of go2.sh and go3.sh on x86-64 under Rosetta (`tox86.py` rewrites the harnesses): shapes 700 programs and intrinsics 48,496 checks, 0 wrong. The heap's register is x28 on arm64, r15 on x86-64.
-- Providers and closure conversion were given out as lanes 8 and 9 (comment 8206612354): do not lower CallValue, CLOSURE, contexts here before they land.
+**A call's ABI** is the Wasm emitter's worker: one value a leaf, a reference for
+a value in memory, which the caller keeps unchanged, and the last parameter for
+a result there. So either form calls the other.
 
-## Strings and dead calls (2026-12-29 21:40)
-- `Program.text` gives the symbol of a string's bytes; a constant is a reference to them and a length. A call the link calls dead stops the program. Both have tests in `low/lower.hd` (`hd test src/low/lower.hd`).
-- `panic` and `threads_reachable` were gaps of the survey's stand-in, not of the lowering: they are runtime calls.
+**The frame** is QBE's where only the function's own accesses name its bytes, and
+the program's stack, with its check, where a reference does.
 
-## How to run the harnesses
+## Not Covered
 
-A start, not finished work: tidy or drop what does not serve. For each of
-`lowtry` (`runi.c`), `shapes` (`run2.c`) and `lowkey` (`runk.c`):
-
-    hd build --engine node --format wasm src/bin/NAME.hd
-    node tests/low/runall.mjs build/debug/files/NAME.wasm > cases.txt
-    cc -w -O1 -DFILL_AT=72 -Ivendor/qbe -o run tests/low/HARNESS.c QBE_OBJECTS
-    ./run < cases.txt
-
-`QBE_OBJECTS` are vendor/qbe's, without main.o. `tox86.py IN.c OUT.c`
-rewrites a harness for x86-64. The harnesses name `arm64_apple` as target.
-
-## Not covered
-
-Counts and drops, closures and trait values, providers, host calls,
-suspension, threads, `Box`, `DefaultCall`, float remainder and power,
-min, max and saturating arithmetic, and the matches that TIR states since
-batch 79. In batch 80 the overflow mode is a part of the `PRIM` word:
-`lower.hd` still reads the older form.
+Counts and drops, closures and trait values, providers, inits, suspension,
+`Box`, `DefaultCall`, float remainder and power, and some of the runtime's
+intrinsics (`mem_grow`). Inlining at the engine takes Wasm functions only.

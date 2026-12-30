@@ -54,7 +54,9 @@ pub let THREADS: u32 = 16
 pub let PROMOTE_ARGS: u32 = 32
 pub let MUL_DIVIDE: u32 = 64
 pub let OPEN_WORLD: u32 = 128
-pub let WIDE_ARITHMETIC: u32 = 256
+## Only hd's own engine runs the module: it has wide arithmetic, and takes a
+## function in the low-level IR (`pkg.emit.direct`).
+pub let NATIVE: u32 = 256
 pub let RETURNED_LOANS: u32 = 1024
 ## Development tools ask for each instruction's place in the source and for
 ## the names of counts and locals.

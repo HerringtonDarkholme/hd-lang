@@ -13,7 +13,7 @@
 ## once, and its code would lie between code that runs.
 ##
 ## Cost: one pass over the code of the module, for each thread that compiles.
-use pkg.qbe.instruction.{next, starts}
+use pkg.qbe.instruction.{DIRECT, next, starts}
 use pkg.qbe.wasm.{Bytes, Module}
 
 ## The most that a function may cost to be written in place of every call.
@@ -94,8 +94,13 @@ pub fn uses_of(module: &Module, r: &mut Bytes) -> Uses:
             _ := r.index()
             _ := r.u8()
         let sum: u32 = 1
+        # One that is not Wasm is in no other's place, and no other in its.
+        let direct = false
         while r.at < end:
             i := next(r)
+            if i.number == DIRECT:
+                direct = true
+                sum = MOST_ONCE
             own := cost(i.number, r.at - i.from)
             sum += own
             if ran > 0.0:
@@ -108,7 +113,12 @@ pub fn uses_of(module: &Module, r: &mut Bytes) -> Uses:
             if (i.number == 0x10 || i.number == 0x12) && usize(i.a) >= imported:
                 callee := usize(i.a) - imported
                 known := uses[callee].caller
-                uses[callee].caller = if known == NOBODY && !is_last(r) && (!counted || ran > 0.0):
+                uses[callee].caller = if (
+                    known == NOBODY
+                    && !direct
+                    && !is_last(r)
+                    && (!counted || ran > 0.0)
+                ):
                     u32(k)
                 else:
                     MORE

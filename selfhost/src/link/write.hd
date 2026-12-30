@@ -689,14 +689,21 @@ fn missing(
                 if *id != NONE:
                     wanted.push(*id)
     let mut lost = wanted.find(fn(id): w.index[*id] == NONE)
+    # The function that names it, if one does.
+    let by: u32? = .None
     for id in order:
         for r in &objects[*id].relocs:
             match symbol(&r.ins):
-                .Some(to) if w.index[to] == NONE => lost = .Some(to)
+                .Some(to) if w.index[to] == NONE =>
+                    lost = .Some(to)
+                    by = .Some(*id)
                 _ => pass
     match lost:
         .Some(id) =>
-            .Err("ruled out: the program names an undefined function, ${l.m.names[id].text()}")
+            from := match by:
+                .Some(k) => ", in ${l.m.names[k].text()}"
+                .None => ""
+            .Err("ruled out: the program names an undefined function, ${l.m.names[id].text()}$from")
         .None => .Ok(())
 
 # Which vtables are function objects: these have a header, whose count is zero.

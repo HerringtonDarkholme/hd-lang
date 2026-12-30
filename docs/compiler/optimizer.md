@@ -20,7 +20,10 @@ Every build knows its target engine.
 
 `EngineTarget` is not the output format (scalar Wasm), which stays in the
 toolchain key. Every target emits standard scalar Wasm that every engine runs;
-a target only tunes speed.
+a target only tunes speed. A module that no other engine gets (`hd run`, `hd
+test`, the REPL and a `.cwasm` on `native`) may also use what only `native`
+has (`WasmFeatures`): wide arithmetic, and functions in hd's low-level IR
+(`selfhost/src/low`), which become QBE's input without Wasm's instructions.
 
 ### 1.2 Dependency direction
 
@@ -228,8 +231,8 @@ refactor can prove its output byte-identical.
    `--engine`. A mismatch costs speed, never correctness.
 2. `Browser` uses `V8`'s rows.
 3. Conformance compare mode builds once per engine's target, since the
-   targets can select different pass content. Every artifact still
-   runs on every engine.
+   targets can select different pass content. Every `.wasm` that `hd build`
+   writes still runs on every engine.
 4. A knob or pass list may differ per target when the E8 rule says so
    (docs/compiler/back-half.md §12.8); only V8's `REENTER` and `native`'s
    `INLINE_COUNTS`, `LOCAL_READERS`, `DOUBLE_ADD` and

@@ -114,8 +114,8 @@ pub fn intrinsic(
 fn pointer(l: &mut Lower, key: &string, targs: &List[u32], args: &List[u32]) -> Result[u32, string]:
     t := targs.last().ok_or("a pointer to no type")?
     if key == "ptr_needs_drop":
-        let mut cx = l.cx
-        return .Ok(l.f.number(.I32, if cx.holds(t, COUNTED): 1 else: 0))
+        held := l.program.cx().holds(t, COUNTED)
+        return .Ok(l.f.number(.I32, if held: 1 else: 0))
     m := l.mem(t)?
     ty := l.reference()
     if key == "ptr_align_of":
@@ -224,7 +224,7 @@ pub fn builtin(
     let mut vs: List[u32] = []
     for k in 0..args.len():
         v := l.one(args[k])?
-        behind := l.cx.reference(l.b.value_ty(args[k]).unwrap_or(0))
+        behind := l.program.cx().reference(l.b.value_ty(args[k]).unwrap_or(0))
         vs.push(
             match behind:
                 .Some((target, false)) if reads >> k & 1 != 0 => l.load(&.Mem(v, 0), target)?[0]

@@ -1,0 +1,589 @@
+## The low-level IR to QBE's input. Every instruction is one of QBE's or a few,
+## and what QBE does itself is left to it: it makes SSA of the variables, picks
+## registers, and finds what is computed twice.
+##
+## An address is 64 bits on each machine that QBE makes code for.
+##
+## The bytes of a function's frame that only its own accesses name are QBE's,
+## which moves them to registers where it can. Those that a reference names lie
+## on the program's own stack, in reach of a reference.
+##
+## Cost: O(1) an instruction, but for its operands.
+use std.cmp.max
+use pkg.low.func.{Func, NO_VALUE, Op, TAIL, Ty}
+use pkg.qbe.il as q
+use pkg.qbe.il.{Arg, Il}
+use pkg.qbe.layout.{COPY, DEADLINE, EPOCH, FILL, GO_ON, RESULTS, result_places}
+use pkg.qbe.ops
+
+# The longest copy that is written out: twice what a call takes to set up.
+let INLINE_COPY: u64 = 128
+
+# QBE's class of a type.
+fn class(ty: Ty) -> u8:
+    match ty:
+        .I32 => q.I32
+        .I64 => q.I64
+        .F32 => q.F32
+        .F64 => q.F64
+        .V128 => q.V128
+        .Ptr => q.I64
+
+## What one of a function's names is in its module.
+@derive(Eq, Debug)
+pub enum Name:
+    ## A function, by its index.
+    Func(index: u32)
+    ## A function of the host, whose code's address is so far from the heap's.
+    Host(place: i64)
+    ## The bits of a number: a reference to a piece of the static data, or a
+    ## variable that never changes.
+    Number(bits: u64)
+    ## A variable of the instance's, so far from the heap's address, or its
+    ## address there for one of another instance's (`shared`).
+    Global(place: i64, shared: bool)
+    ## So many bytes past what such a variable holds: a reference to a piece of
+    ## the static data of a session's input, whose place is found when it runs.
+    Past(place: i64, shared: bool, bytes: u32)
+
+## What a function is written in.
+pub struct Around:
+    ## What the names are that the function has numbers for, and the location
+    ## of each in its body.
+    pub names: List[Name]
+    pub at: List[u32]
+    ## Whether code looks if it should stop.
+    pub epochs: bool = false
+    ## The names of the program's stack, its limit and the function that says
+    ## that it ran out, for a function that has bytes there.
+    pub stack: (u32, u32, u32)? = .None
+
+# Where a function's temporaries start, after those of its parameters, and the
+# next one and the next label that are not the function's own.
+struct Temps['a]:
+    around: &'a Around
+    values: u32
+    vars: u32
+    free: u32
+    label: u32
+    heap: u32
+    # Where the function's bytes on the program's stack start, how many there
+    # are, and the place of each slot in them, or `NO_VALUE` for one that is
+    # QBE's.
+    frame: u32
+    size: u32
+    places: List[u32]
+    # The kinds of the results.
+    results: List[u8]
+    # Those of the last call, for the ones that come after.
+    given: List[i64?]
+
+# The operation on integers of 32 or 64 bits or floats, by the operands' type.
+fn operation(op: Op, ty: Ty) -> u32?:
+    long := ty == .I64 || ty == .Ptr
+    pick := fn(w: u32, l: u32, s: u32, d: u32) -> u32?:
+        .Some(if long: l else if ty == .F32: s else if ty == .F64: d else: w)
+    match op:
+        .Add => .Some(ops.ADD)
+        .Sub => .Some(ops.SUB)
+        .Mul => .Some(ops.MUL)
+        .DivS => .Some(ops.DIV)
+        .DivU => .Some(ops.UDIV)
+        .RemS => .Some(ops.REM)
+        .RemU => .Some(ops.UREM)
+        .MulHighS => .Some(ops.SMULH)
+        .MulHighU => .Some(ops.UMULH)
+        .And => .Some(ops.AND)
+        .Or => .Some(ops.OR)
+        .Xor => .Some(ops.XOR)
+        .Shl => .Some(ops.SHL)
+        .ShrS => .Some(ops.SAR)
+        .ShrU => .Some(ops.SHR)
+        .Offset => .Some(ops.ADD)
+        .TurnLeft => .Some(ops.ROTL)
+        .TurnRight => .Some(ops.ROTR)
+        .CopySign => .Some(ops.FCOPYSIGN)
+        .Equal => pick(ops.CEQW, ops.CEQL, ops.CEQS, ops.CEQD)
+        .Unequal => pick(ops.CNEW, ops.CNEL, ops.CNES, ops.CNED)
+        .LessS => pick(ops.CSLTW, ops.CSLTL, ops.CLTS, ops.CLTD)
+        .LessU => pick(ops.CULTW, ops.CULTL, ops.CLTS, ops.CLTD)
+        .LessEqualS => pick(ops.CSLEW, ops.CSLEL, ops.CLES, ops.CLED)
+        .LessEqualU => pick(ops.CULEW, ops.CULEL, ops.CLES, ops.CLED)
+        _ => .None
+
+# The operation of one operand of the result's type.
+fn single_operation(op: Op) -> u32?:
+    match op:
+        .Neg => .Some(ops.NEG)
+        .LeadingZeros => .Some(ops.LZCNT)
+        .TrailingZeros => .Some(ops.TZCNT)
+        .Ones => .Some(ops.POPCNT)
+        .Sqrt => .Some(ops.SQRT)
+        .Floor => .Some(ops.FLOOR)
+        .Ceil => .Some(ops.CEIL)
+        .Truncate => .Some(ops.FTRUNC)
+        .Nearest => .Some(ops.RINT)
+        .Abs => .Some(ops.FABS)
+        .Narrow => .Some(ops.TRUNCL)
+        .WidenS => .Some(ops.EXTSW)
+        .WidenU => .Some(ops.EXTUW)
+        .BitsOf => .Some(ops.CAST)
+        _ => .None
+
+# The first of the operations, for 1, 2, 4 and 8 bytes, that `op` is one of.
+fn atomic(op: Op) -> u32?:
+    match op:
+        .AtomicLoad => .Some(ops.ATLOAD8)
+        .AtomicStore => .Some(ops.ATSTORE8)
+        .AtomicAdd => .Some(ops.ATADD8)
+        .AtomicSub => .Some(ops.ATSUB8)
+        .AtomicAnd => .Some(ops.ATAND8)
+        .AtomicOr => .Some(ops.ATOR8)
+        .AtomicXor => .Some(ops.ATXOR8)
+        .AtomicSwap => .Some(ops.ATSWAP8)
+        .AtomicCompare => .Some(ops.ATCAS8)
+        _ => .None
+
+# The load of `size` bytes, which extends an integer to its type.
+fn load(ty: Ty, size: u8, signed: bool) -> u32:
+    whole := match ty:
+        .I32 => 4u8
+        .I64 => 8
+        .Ptr => 8
+        _ => return ops.LOAD
+    if size == whole:
+        return ops.LOAD
+    match (size, signed):
+        (1, true) => ops.LOADSB
+        (1, false) => ops.LOADUB
+        (2, true) => ops.LOADSH
+        (2, false) => ops.LOADUH
+        (_, true) => ops.LOADSW
+        (_, false) => ops.LOADUW
+
+fn store(ty: Ty, size: u8) -> u32:
+    match ty:
+        .F32 => ops.STORES
+        .F64 => ops.STORED
+        .V128 => ops.STOREV
+        _ =>
+            match size:
+                1 => ops.STOREB
+                2 => ops.STOREH
+                4 => ops.STOREW
+                _ => ops.STOREL
+
+## Writes function `f`, which [`Func.verify`] accepts, as function `name`.
+pub fn write(f: &Func, name: u32, around: &Around, out: &mut Il) -> void:
+    params := [for p in &f.params => class(*p)]
+    results := [for t in &f.results => class(*t)]
+    out.begin(.Func(name), results.first(), &params)
+    # The parameters are the first temporaries, then come the values and the
+    # variables. Block 0 is open already, and QBE's others have our numbers.
+    values := u32(f.params.len())
+    vars := values + u32(f.op.len())
+    heap := vars + u32(f.vars.len())
+    let (places, size) = shared(f)
+    let mut t = Temps {
+        around,
+        values,
+        vars,
+        free: heap + 2,
+        label: u32(f.blocks.len()),
+        heap,
+        frame: heap + 1,
+        size,
+        places,
+        results,
+        given: [],
+    }
+    # QBE gives a frame's bytes a fixed place where the first block asks.
+    for i in 0..f.op.len():
+        if f.op[i] == .Slot && t.places[i] == NO_VALUE:
+            by := if f.size[i] <= 4: ops.ALLOC4 else if f.size[i] <= 8: ops.ALLOC8 else: ops.ALLOC16
+            out.one(values + u32(i), q.I64, by, .Const(i64(max(f.imm[i], 1))))
+    out.none(heap, q.I64, ops.HEAP)
+    if size > 0:
+        open(&mut t, &mut *out)
+    if around.epochs && f.op.iter().any(fn(o): *o == .Call || *o == .CallValue):
+        poll(&mut t, &mut *out)
+    for b in 0..f.blocks.len():
+        if b > 0:
+            out.label(u32(b))
+        end := if b + 1 < f.blocks.len(): usize(f.blocks[b + 1]) else: f.op.len()
+        for i in usize(f.blocks[b])..end:
+            one(f, b, i, &mut t, &mut *out)
+    out.end(usize(t.free), t.label)
+
+# Where each slot of `f` lies on the program's stack, or `NO_VALUE` for one whose
+# address is only that of accesses, and how many bytes the others take.
+#
+# Cost: one pass over the operands.
+fn shared(f: &Func) -> (List[u32], u32):
+    # The slot that each value is an address in.
+    let mut of: List[u32] = List::filled(f.op.len(), NO_VALUE)
+    let mut out: List[u32] = List::filled(f.op.len(), NO_VALUE)
+    let mut kept: List[bool] = []
+    if !f.op.contains(&Op.Slot):
+        return (out, 0)
+    for i in 0..f.op.len():
+        op := f.op[i]
+        kept.push(false)
+        if op == .Slot:
+            of[i] = u32(i)
+            continue
+        let (from, to) = f.operands(i)
+        # How many of the operands may be the address of an access.
+        reaches := match op:
+            .Offset => 1usize
+            .LoadS => 1
+            .LoadU => 1
+            .Store => 1
+            .Copy => 2
+            _ => 0
+        for k in from..to:
+            slot := of[usize(f.args[k])]
+            if slot == NO_VALUE:
+                continue
+            if k - from >= reaches:
+                kept[usize(slot)] = true
+            else if op == .Offset:
+                of[i] = slot
+    let size: u32 = 0
+    for i in 0..f.op.len():
+        if kept[i]:
+            out[i] = size
+            size += (u32(f.imm[i]) + 7) & ~7
+    (out, size)
+
+# Takes the function's bytes of the program's stack, or stops the program where
+# there are not so many.
+fn open(t: &mut Temps, out: &mut Il) -> void:
+    let (top, limit, why) = t.around.stack.expect("a function with a frame has a stack")
+    let (at, low) = (global(top, t, &mut *out), global(limit, t, &mut *out))
+    left := t.new()
+    out.two(left, q.I32, ops.SUB, at, low)
+    short := t.new()
+    out.two(short, q.I32, ops.CULTW, .Tmp(left), .Const(i64(t.size)))
+    let (stop, go) = (t.label, t.label + 1)
+    t.label += 2
+    out.branch(.Tmp(short), stop, go)
+    out.label(stop)
+    out.at(t.around.at[usize(why)])
+    out.call(.None, t.callee(why, &mut *out), &[])
+    out.stop()
+    out.label(go)
+    new := t.new()
+    out.two(new, q.I32, ops.SUB, at, .Const(i64(t.size)))
+    set_global(top, .Tmp(new), t, &mut *out)
+    wide := t.new()
+    out.one(wide, q.I64, ops.EXTUW, .Tmp(new))
+    out.two(t.frame, q.I64, ops.ADD, .Tmp(t.heap), .Tmp(wide))
+
+# Gives them back.
+fn close(t: &mut Temps, out: &mut Il) -> void:
+    if t.size == 0:
+        return
+    let (top, _, _) = t.around.stack.expect("a function with a frame has a stack")
+    let (from, old) = (t.new(), t.new())
+    out.two(from, q.I64, ops.SUB, .Tmp(t.frame), .Tmp(t.heap))
+    out.two(old, q.I64, ops.ADD, .Tmp(from), .Const(i64(t.size)))
+    set_global(top, .Tmp(old), t, &mut *out)
+
+fn place_of(name: u32, t: &mut Temps, out: &mut Il) -> Arg:
+    let .Global(place, shared) = t.around.names[usize(name)] else:
+        panic("a variable's name is one's")
+    t.variable(place, shared, &mut *out)
+
+fn global(name: u32, t: &mut Temps, out: &mut Il) -> Arg:
+    from := place_of(name, t, &mut *out)
+    to := t.new()
+    out.one(to, q.I32, ops.LOAD, from)
+    .Tmp(to)
+
+fn set_global(name: u32, value: Arg, t: &mut Temps, out: &mut Il) -> void:
+    to := place_of(name, t, &mut *out)
+    out.store(ops.STOREW, value, to)
+
+# Asks the engine whether to go on, if its epoch passed the deadline.
+fn poll(t: &mut Temps, out: &mut Il) -> void:
+    place := t.field(EPOCH, &mut *out)
+    now := t.new()
+    out.one(now, q.I64, ops.LOAD, place)
+    deadline := t.field(DEADLINE, &mut *out)
+    past := t.new()
+    out.two(past, q.I32, ops.CUGEL, .Tmp(now), deadline)
+    let (ask, go) = (t.label, t.label + 1)
+    t.label += 2
+    out.branch(.Tmp(past), ask, go)
+    out.label(ask)
+    out.call(.None, .Request(GO_ON), &[])
+    out.jump(go)
+    out.label(go)
+
+impl['a] Temps['a]:
+    fn new(&mut self) -> u32:
+        self.free += 1
+        self.free - 1
+
+    # The address `offset` from the heap's, and the 64 bits there.
+    fn place(&mut self, offset: i64, out: &mut Il) -> Arg:
+        to := self.new()
+        out.two(to, q.I64, ops.ADD, .Tmp(self.heap), .Const(offset))
+        .Tmp(to)
+
+    fn field(&mut self, offset: i64, out: &mut Il) -> Arg:
+        from := self.place(offset, &mut *out)
+        to := self.new()
+        out.one(to, q.I64, ops.LOAD, from)
+        .Tmp(to)
+
+    # Where a variable of an instance's is, as `Name.Global` says.
+    fn variable(&mut self, offset: i64, shared: bool, out: &mut Il) -> Arg:
+        if shared: self.field(offset, out) else: self.place(offset, out)
+
+    # The code of the function `name`.
+    fn callee(&mut self, name: u32, out: &mut Il) -> Arg:
+        match self.around.names[usize(name)]:
+            .Func(index) => .Func(index)
+            .Host(place) => self.field(place, &mut *out)
+            _ => panic("a call names a function")
+
+# A value as an operand: a constant or a symbol stands for itself.
+fn arg(f: &Func, v: u32, t: &Temps) -> Arg:
+    match f.op[usize(v)]:
+        .Const if f.ty[usize(v)] != .Some(.V128) => .Const(i64(f.imm[usize(v)]))
+        .Named =>
+            match t.around.names[usize(f.imm[usize(v)])]:
+                .Number(bits) => .Const(i64(bits))
+                _ => .Tmp(t.values + v)
+        .Param => .Tmp(u32(f.imm[usize(v)]))
+        .Heap => .Tmp(t.heap)
+        _ => .Tmp(t.values + v)
+
+fn one(f: &Func, b: usize, i: usize, t: &mut Temps, out: &mut Il) -> void:
+    values := t.values
+    vars := t.vars
+    let (from, to) = f.operands(i)
+    let args: List[Arg] = [for k in from..to => arg(f, f.args[k], t)]
+    op := f.op[i]
+    me := values + u32(i)
+    ty := f.ty[i]
+    imm := f.imm[i]
+    let (yes, no) = f.next[b]
+    given := match ty:
+        .Some(t) => class(t)
+        .None => q.I64
+    match op:
+        .Param => pass
+        .Const =>
+            if ty == .Some(.V128):
+                out.vector(me, imm, imm)
+        .Named =>
+            match t.around.names[usize(imm)]:
+                .Global(place, shared) =>
+                    from := t.variable(place, shared, &mut *out)
+                    out.one(me, given, ops.LOAD, from)
+                .Past(place, shared, bytes) =>
+                    from := t.variable(place, shared, &mut *out)
+                    start := t.new()
+                    out.one(start, given, ops.LOAD, from)
+                    out.two(me, given, ops.ADD, .Tmp(start), .Const(i64(bytes)))
+                _ => pass
+        .Symbol =>
+            at := t.callee(u32(imm), &mut *out)
+            out.one(me, given, ops.COPY, at)
+        .Get => out.one(me, given, ops.COPY, .Tmp(vars + u32(imm)))
+        .Set => out.one(vars + u32(imm), class(f.vars[usize(imm)]), ops.COPY, args[0])
+        .SignOf =>
+            out.one(me, given, (if f.size[i] == 1: ops.EXTSB else: ops.EXTSH), args[0])
+        .IntOfS =>
+            out.one(me, given, (if single(f, from): ops.STOSIS else: ops.DTOSIS), args[0])
+        .IntOfU =>
+            out.one(me, given, (if single(f, from): ops.STOUIS else: ops.DTOUIS), args[0])
+        .FloatOf =>
+            out.one(me, given, (if single(f, from): ops.EXTS else: ops.TRUNCD), args[0])
+        .Select => choose(me, given, args[0], (args[1], args[2]), &mut *t, &mut *out)
+        # The machine divides, which overflows for the least value and -1, though
+        # the remainder is 0: that of 1 is 0 too.
+        .RemS =>
+            let by: Arg = match args[1]:
+                .Const(k) =>
+                    minus := k == -1 || (given == q.I32 && k == 0xFFFF_FFFF)
+                    .Const(if minus: 1 else: k)
+                _ =>
+                    let (on, by) = (t.free, t.free + 1)
+                    t.free += 2
+                    same := if given == q.I32: ops.CEQW else: ops.CEQL
+                    out.two(on, q.I32, same, args[1], .Const(-1))
+                    choose(by, given, .Tmp(on), (.Const(1), args[1]), &mut *t, &mut *out)
+                    .Tmp(by)
+            out.two(me, given, ops.REM, args[0], by)
+        .FloatOfS =>
+            out.one(me, given, (if wide(f, from): ops.SLTOF else: ops.SWTOF), args[0])
+        .FloatOfU =>
+            out.one(me, given, (if wide(f, from): ops.ULTOF else: ops.UWTOF), args[0])
+        .Heap => pass
+        .Slot =>
+            if t.places[i] != NO_VALUE:
+                out.two(me, given, ops.ADD, .Tmp(t.frame), .Const(i64(t.places[i])))
+        .RefOf =>
+            if given == q.I64:
+                out.two(me, given, ops.SUB, args[0], .Tmp(t.heap))
+            else:
+                far := t.new()
+                out.two(far, q.I64, ops.SUB, args[0], .Tmp(t.heap))
+                out.one(me, given, ops.TRUNCL, .Tmp(far))
+        .Copy =>
+            if imm <= INLINE_COPY:
+                out.blit(args[1], args[0], u32(imm))
+            else:
+                runtime(
+                    COPY,
+                    &[(q.I64, args[0]), (q.I64, args[1]), (q.I64, Arg.Const(i64(imm)))],
+                    &mut *t,
+                    &mut *out,
+                )
+        .Move =>
+            runtime(
+                COPY,
+                &[(q.I64, args[0]), (q.I64, args[1]), (q.I64, args[2])],
+                &mut *t,
+                &mut *out,
+            )
+        .Fill =>
+            runtime(
+                FILL,
+                &[(q.I64, args[0]), (q.I32, args[1]), (q.I64, args[2])],
+                &mut *t,
+                &mut *out,
+            )
+        .Result =>
+            match t.given[usize(imm) - 1]:
+                .Some(place) =>
+                    from := t.place(RESULTS + place, &mut *out)
+                    out.one(me, given, ops.LOAD, from)
+                .None => out.result(me, given)
+        .LoadS => read(f, i, me, true, args[0], &mut *t, &mut *out)
+        .LoadU => read(f, i, me, false, args[0], &mut *t, &mut *out)
+        .Store =>
+            value := f.ty[usize(f.args[from + 1])].unwrap_or(.I64)
+            at := if imm == 0:
+                args[0]
+            else:
+                out.two(me, q.I64, ops.ADD, args[0], .Const(i64(imm)))
+                .Tmp(me)
+            out.store(store(value, f.size[i]), args[1], at)
+        .Call =>
+            callee := t.callee(u32(imm), &mut *out)
+            out.at(t.around.at[usize(imm)])
+            last := f.known[i] & TAIL != 0 && t.size == 0
+            call(f, (i, me), callee, from, &args, last, &mut *t, &mut *out)
+        .CallValue =>
+            rest := args.slice(1, args.len())
+            call(f, (i, me), args[0], from + 1, &rest, false, &mut *t, &mut *out)
+        .Poll =>
+            if t.around.epochs:
+                poll(&mut *t, &mut *out)
+        .Jump => out.jump(yes)
+        .Branch => out.branch(args[0], yes, no)
+        .Return =>
+            places := result_places(&t.results)
+            for k in 0..places.len():
+                match places[k]:
+                    .Some(place) =>
+                        to := t.place(RESULTS + place, &mut *out)
+                        ty := f.results[k + 1]
+                        out.store(store(ty, if ty == .I32: 4 else: 8), args[k + 1], to)
+                    .None => pass
+            close(&mut *t, &mut *out)
+            for k in 0..places.len():
+                if places[k].is_none():
+                    out.give(t.results[k + 1], args[k + 1])
+            out.ret(args.first())
+        .Stop => out.stop()
+        _ =>
+            match atomic(op):
+                .Some(first) =>
+                    by := first + f.size[i].trailing_zeros()
+                    match args.len():
+                        1 => out.one(me, given, by, args[0])
+                        2 if op == .AtomicStore => out.store(by, args[1], args[0])
+                        2 => out.two(me, given, by, args[1], args[0])
+                        _ => out.exchange(me, given, by, args[1], args[2], args[0])
+                    return
+                .None => pass
+            match single_operation(op):
+                .Some(o) =>
+                    out.one(me, given, o, args[0])
+                    return
+                .None => pass
+            of := f.ty[usize(f.args[from])].unwrap_or(.I64)
+            match operation(op, of):
+                .Some(o) => out.two(me, given, o, args[0], args[1])
+                .None => panic("each operation has one of QBE's")
+
+# Calls the function whose address lies `place` bytes past the heap's.
+fn runtime(place: i64, args: &List[(u8, Arg)], t: &mut Temps, out: &mut Il) -> void:
+    callee := t.field(place, &mut *out)
+    out.call(.None, callee, args)
+
+# `to` is the first of `of` if `on` is not 0, else the second: QBE makes a
+# conditional move of these blocks.
+fn choose(to: u32, ty: u8, on: Arg, of: (Arg, Arg), t: &mut Temps, out: &mut Il) -> void:
+    let (yes, no, end) = (t.label, t.label + 1, t.label + 2)
+    t.label += 3
+    out.branch(on, yes, no)
+    out.label(yes)
+    out.jump(end)
+    out.label(no)
+    out.label(end)
+    out.phi(to, ty, (yes, of._0), (no, of._1))
+
+fn single(f: &Func, k: usize) -> bool:
+    f.ty[usize(f.args[k])] == .Some(.F32)
+
+fn wide(f: &Func, k: usize) -> bool:
+    f.ty[usize(f.args[k])] == .Some(.I64)
+
+fn read(f: &Func, i: usize, me: u32, signed: bool, at: Arg, t: &mut Temps, out: &mut Il) -> void:
+    ty := f.ty[i].unwrap_or(.I64)
+    let from = at
+    if f.imm[i] != 0:
+        from = .Tmp(t.free)
+        t.free += 1
+        out.two(t.free - 1, q.I64, ops.ADD, at, .Const(i64(f.imm[i])))
+    out.one(me, class(ty), load(ty, f.size[i], signed), from)
+
+# Instruction `i`, whose temporary is `me`, calls `callee` with `args`, the
+# operands from `from` on. With `last`, the function returns what it gives.
+fn call(
+    f: &Func,
+    of: (usize, u32),
+    callee: Arg,
+    from: usize,
+    args: &List[Arg],
+    last: bool,
+    t: &mut Temps,
+    out: &mut Il,
+) -> void:
+    let (i, me) = of
+    let typed: List[(u8, Arg)] = [for k in 0..args.len() => (
+        class(f.ty[usize(f.args[from + k])].unwrap_or(.I64)),
+        args[k],
+    )]
+    let to: (u32, u8)? = f.ty[i].map(fn(ty: Ty) -> (u32, u8): (me, class(ty)))
+    # The kinds of all its results, which the instructions after it name.
+    let mut all: List[u8] = []
+    match to:
+        .Some((_, ty)) => all.push(ty)
+        .None => pass
+    let k = i + 1
+    while k < f.op.len() && f.op[k] == .Result:
+        all.push(class(f.ty[k].unwrap_or(.I64)))
+        k += 1
+    t.given = result_places(&all)
+    if last:
+        out.tail_call(to, callee, &typed)
+    else:
+        out.call(to, callee, &typed)

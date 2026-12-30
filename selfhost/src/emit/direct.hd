@@ -1,0 +1,223 @@
+## An instance's function in the low-level IR (`pkg.low`), for the native
+## engine: its unit holds the stored form in place of the code that a link
+## patches, and the instructions that name what the function names after it, one
+## for each. So a link numbers a function, a static address or a variable of the
+## instance's in both forms alike, as an object file's relocations do whatever
+## its code is.
+##
+## Cost: a walk of the body, and one of what it was made to.
+use pkg.emit.arith.{OVERFLOW, SHIFT, ZERO}
+use pkg.emit.code.{ABSOLUTE, V128}
+use pkg.emit.emitter.Em
+use pkg.emit.frame.EXHAUSTED
+use pkg.emit.kernel.runs
+use pkg.emit.layout.Cx
+use pkg.emit.once as onces
+use pkg.emit.op
+use pkg.emit.op.with
+use pkg.emit.request.{COINDUCTIVE, GIVES, Inst, ORIGINS, ROW_PARAMS, SUSPENDS, THREADS, WORKER}
+use pkg.emit.sym.{DataAddr, Global, Helper, Part, Sym}
+use pkg.emit.unit.{Func, Ins, LOCAL, LOW, Packed, Site, Unit}
+use pkg.low.func as low
+use pkg.low.lower.{Binding, Program, Target, lower as to_low}
+use pkg.low.lower.{OVERFLOW as OVERFLOWS, WRONG_SHIFT, ZERO_DIVISOR}
+use pkg.low.stored.{small, stored}
+use pkg.tir.body.{Body, KIND_INIT}
+use pkg.types.intern.NONE
+use std.mem.replace
+
+## What is asked of an instance's function.
+pub struct Asked:
+    flags: u32
+    ret: u32
+    rows: bool
+    makes: bool
+
+pub fn asked(inst: &Inst) -> Asked:
+    Asked {
+        flags: inst.flags,
+        ret: inst.ret,
+        rows: !inst.row.is_empty(),
+        makes: !inst.consts.is_empty() || !inst.aggregates.is_empty(),
+    }
+
+## A function's stored form and its names.
+pub struct Direct:
+    bytes: List[u8]
+    names: List[Ins]
+    # Whether it is the instance's worker, and not its own function.
+    worker: bool
+
+struct Names['a]:
+    em: &'a mut Em
+    names: List[Ins]
+
+## The function that [`Em.function`] just wrote, from its body, or `.None` where
+## that body has what is not lowered yet.
+pub fn lowered(em: &mut Em, of: &Asked) -> Result[Direct?, string]:
+    if (
+        em.counting
+        || em.susp.on
+        || em.borrows.on
+        || em.sub != 0
+        || of.rows
+        || of.makes
+        || of.flags & (SUSPENDS | ROW_PARAMS | COINDUCTIVE) != 0
+        || onces.applies(em)
+        || em.b.kind == KIND_INIT
+        || em.link.on(ORIGINS)
+    ):
+        return .Ok(.None)
+    block := em.link.cx.is_block(of.ret)
+    worker := block && of.flags & (WORKER | GIVES) == WORKER | GIVES
+    if block && !worker:
+        return .Ok(.None)
+    # The frames of its anchors are the worker's.
+    let mut outer = Func {}
+    n := em.code.unit.defines.len()
+    if worker:
+        outer = replace(&mut em.code.f, Func {})
+        em.code.f = replace(&mut em.code.unit.defines[n - 1]._1, Func {})
+    made := function(em, of.ret, worker)
+    if worker:
+        inner := replace(&mut em.code.f, outer)
+        em.code.unit.defines[n - 1]._1 = inner
+    .Ok(made.ok())
+
+fn function(em: &mut Em, ret: u32, worker: bool) -> Result[Direct, string]:
+    b := em.b
+    params := em.facts.params.clone()
+    wraps := em.wraps
+    let mut names = Names { em, names: [] }
+    f := to_low(b, &mut names, &params, ret, wraps)?
+    let mut bytes: List[u8] = []
+    if f.op.contains(&low.Op.Slot):
+        # The three names of the program's stack come last.
+        small(&mut bytes, u64(names.names.len()) + 1)
+        top := names.em.code.global(.Stack)
+        limit := names.em.code.global(.StackLimit)
+        names.names.extend([Ins.GlobalGet(top), .GlobalGet(limit)])
+        _ := names.call(.Helper(.Panic(EXHAUSTED)))
+    else:
+        bytes.push(0)
+    bytes.append(&mut stored(&f))
+    .Ok(Direct { bytes, names: names.names, worker })
+
+impl Direct:
+    ## Puts the function in `unit` for the one that is there.
+    pub fn put(self, unit: &mut Unit) -> void:
+        # No locals of Wasm's.
+        let mut bytes: List[u8] = [0, LOW]
+        small(&mut bytes, u64(self.bytes.len()))
+        let mut own = self.bytes
+        bytes.append(&mut own)
+        end := u32(bytes.len())
+        n := unit.defines.len()
+        f := if self.worker: &mut unit.defines[n - 1]._1 else: &mut unit.main
+        f.origins = .Some([for _ in &self.names => .Some(end)])
+        f.body = self.names
+        f.packed = .Some(Packed { bytes, head: 1, locals: 0 })
+        f.locals = []
+        f.labels = []
+        f.small = false
+        f.coalesced = true
+        f.cleaned = true
+
+impl['a] Names['a]:
+    fn name(&mut self, i: Ins) -> u32:
+        self.names.push(i)
+        u32(self.names.len()) - 1
+
+    # The name of a call of `s` from the instruction being lowered.
+    fn call(&mut self, s: Sym) -> u32:
+        id := self.em.code.symbol(s)
+        self.name(.Call(id, Site { at: self.em.code.f.at, tail: false }))
+
+    fn address(&mut self, at: DataAddr) -> u32:
+        if at.data == ABSOLUTE:
+            self.name(.Op(with(op.I32_CONST, u64(at.offset))))
+        else:
+            self.name(.Static(at))
+
+impl['a] Program for Names['a]:
+    fn callee(&mut self, b: &Body, i: u32) -> Result[Target, string]:
+        self.em.anchor_at(i)
+        calls := self.em.calls
+        c := match calls.get(&i):
+            .Some(.Call(c)) => c
+            .Some(.Dead) => return .Ok(.Dead)
+            _ => return .Err("a call of another kind")
+        at := match &c.kind:
+            .Intrinsic(key, targs) =>
+                if key == "threads_reachable":
+                    return .Ok(.Number(if self.em.link.on(THREADS): 1 else: 0))
+                return .Ok(.Intrinsic(key.clone(), targs.clone()))
+            .Builtin(t, which, reads, _) =>
+                return match which:
+                    .Some(o) => .Ok(.Builtin(t, o, reads))
+                    .None => .Err("a builtin of no number")
+            .Instance(at) => at
+        to := &self.em.link.callees[usize(at)]
+        if to.flags & (SUSPENDS | ROW_PARAMS) != 0 || !to.row.is_empty():
+            return .Err("a call that suspends or takes providers")
+        if to.params.len() != b.call_args(usize(i)).len():
+            return .Err("a call that spreads an argument")
+        let (key, gives) = (to.key, to.gives_block)
+        if self.em.link.cx.is_block(c.ret) && !gives:
+            return .Err("a call that gives a block of its own")
+        .Ok(.Function(self.call(if gives: .Part(key, Part.Indirect) else: .Inst(key))))
+
+    fn binding(&mut self, def: u32, t: u32) -> Result[Binding, string]:
+        h := self.em.link.paths.hash(def)
+        classes := self.em.classes_of(t)?
+        match self.em.link.constants.get(&h).copied():
+            .Some(bits) if classes.len() == 1 && !self.em.link.cx.is_block(t) =>
+                return .Ok(.Number(bits))
+            _ => pass
+        match self.em.link.addressed.get(&h).map(fn(at): at.clone()):
+            .Some(.Static(at)) => return .Ok(.At(self.address(at)))
+            .Some(.Binding(key)) =>
+                id := self.em.code.global(.Binding(key))
+                return .Ok(.At(self.name(.GlobalGet(id))))
+            .None => pass
+        if self.em.link.cx.is_block(t):
+            return .Err("a block in no place")
+        if classes.contains(&V128):
+            return .Err("a vector in a variable")
+        let mut parts: List[u32] = []
+        for k in 0..classes.len():
+            id := self.em.code.global(.Storage(h, u32(k), classes[k]))
+            parts.push(self.name(.GlobalGet(id)))
+        .Ok(.Parts(parts))
+
+    fn text(&mut self, k: usize, text: &string) -> Result[u32, string]:
+        at := self.em.code.literal(u64(k), text)
+        .Ok(self.address(at))
+
+    fn runtime(
+        &mut self,
+        i: u32,
+        key: &string,
+        args: &List[u32],
+    ) -> Result[(u32, List[(usize, usize)]), string]:
+        let (h, parts) = runs(self.em, key, args).ok_or("the runtime's $key")?
+        self.em.anchor_at(i)
+        .Ok((self.call(.Helper(h)), parts))
+
+    fn known(&mut self, v: u32) -> bool?:
+        self.em.guards.value(v, self.em.link.on(THREADS))
+
+    fn stops(&mut self, i: u32, reason: u64) -> u32?:
+        why := if reason == OVERFLOWS:
+            OVERFLOW
+        else if reason == ZERO_DIVISOR:
+            ZERO
+        else if reason == WRONG_SHIFT:
+            SHIFT
+        else:
+            return .None
+        self.em.anchor_at(i)
+        .Some(self.call(.Helper(.Panic(why))))
+
+    fn cx(&mut self) -> &mut Cx:
+        &mut self.em.link.cx

@@ -16,8 +16,9 @@ use pkg.tir.tag
 use pkg.tir.tag.PRIM_OPS
 use pkg.types.pool
 
-let OVERFLOW: string = "integer-overflow: integer overflow"
-let ZERO: string = "integer-division-by-zero: division by zero"
+pub let OVERFLOW: string = "integer-overflow: integer overflow"
+pub let ZERO: string = "integer-division-by-zero: division by zero"
+pub let SHIFT: string = "invalid-shift: shift count out of range"
 
 ## The proof bits of an operator word (`PrimOp`): nonnegative operands,
 ## and a result exact in its type.
@@ -682,7 +683,7 @@ fn shift(em: &mut Em, ops: &List[u32], bits: u32, wide: bool) -> Result[void, st
     else:
         em.code.int(c64, u64(bits))
         em.code.op(if c64: op.I64_GE_U else: op.I32_GE_U)
-        em.code.trap_if("invalid-shift: shift count out of range")
+        em.code.trap_if(SHIFT)
         em.code.get(n)
     if c64 != wide:
         em.code.op(if wide: op.I64_EXTEND_I32_U else: op.I32_WRAP_I64)

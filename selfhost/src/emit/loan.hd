@@ -132,7 +132,7 @@ pub struct Borrows:
     ## lends; and whether its code asks about loans at all.
     may: Map[u32, bool] = {}
     may_dyn: Map[u32, bool] = {}
-    on: bool = false
+    pub on: bool = false
     ## The request's answers for the instance.
     kept: Map[(u32, u32), bool] = {}
     kept_sites: Map[u32, bool] = {}

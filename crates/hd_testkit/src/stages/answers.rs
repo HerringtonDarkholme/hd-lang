@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use super::builds::STD_CASE;
 use super::builds::{self, Goal};
-use super::{Build, Program, node_host, spans};
+use super::{Build, Native, Program, node_host, spans};
 
 /// A build, but for its code and its bodies.
 #[derive(Serialize)]
@@ -293,14 +293,24 @@ pub(super) fn bodies(goal: Goal, p: &Program, at: Build) -> Vec<u8> {
 const LIMIT: Duration = Duration::from_mins(1);
 
 /// What the program of `p` built as `at` for `goal` does on the shared Node
-/// host, or its test cases `chosen` ([`node_host::run_tests`]), as JSON.
+/// host, or on `native` when it is made for that engine, or its test cases
+/// `chosen` do ([`node_host::run_tests`]), as JSON.
 ///
 /// # Panics
 /// The build has no module.
-pub(super) fn ran(goal: Goal, p: &Program, at: Build, chosen: Option<&str>) -> Vec<u8> {
+pub(super) fn ran(
+    goal: Goal,
+    p: &Program,
+    at: Build,
+    native: Native,
+    chosen: Option<&str>,
+) -> Vec<u8> {
     let built = builds::build(goal, p, at);
     let wasm = built.wasm.as_deref().expect("a build with a module");
     let ran = match chosen {
+        // Its functions may be in the form that only hd's own engine reads
+        // (`pkg.emit.direct`).
+        _ if at.target == hd_driver::EngineTarget::Native => native(wasm, chosen),
         Some(tests) => node_host::run_tests(wasm, tests, LIMIT),
         None => node_host::run(wasm, &[], LIMIT),
     };

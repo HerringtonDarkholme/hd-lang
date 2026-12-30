@@ -1,0 +1,331 @@
+## A function's stored form, as a unit and a module's code hold it: the types,
+## then each instruction in two bytes, its operands, and what it has beside them.
+## An operand is how far back its value is, so most take a byte, as in LLVM's
+## bitcode.
+##
+## Cost: one pass over the instructions.
+use pkg.low.func.{Func, NO_VALUE, Op, Ty}
+use pkg.types.bytes_out.{BytesOut, bytes_out}
+
+# The number of an operation, its place in `OPS`.
+fn number(op: Op) -> u8:
+    match op:
+        .Param => 0
+        .Const => 1
+        .Symbol => 2
+        .Named => 3
+        .Get => 4
+        .Set => 5
+        .Add => 6
+        .Sub => 7
+        .Mul => 8
+        .DivS => 9
+        .DivU => 10
+        .RemS => 11
+        .RemU => 12
+        .MulHighS => 13
+        .MulHighU => 14
+        .And => 15
+        .Or => 16
+        .Xor => 17
+        .Shl => 18
+        .ShrS => 19
+        .ShrU => 20
+        .Neg => 21
+        .LeadingZeros => 22
+        .TrailingZeros => 23
+        .Ones => 24
+        .TurnLeft => 25
+        .TurnRight => 26
+        .Sqrt => 27
+        .Floor => 28
+        .Ceil => 29
+        .Truncate => 30
+        .Nearest => 31
+        .Abs => 32
+        .CopySign => 33
+        .Equal => 34
+        .Unequal => 35
+        .LessS => 36
+        .LessU => 37
+        .LessEqualS => 38
+        .LessEqualU => 39
+        .Select => 40
+        .Narrow => 41
+        .WidenS => 42
+        .WidenU => 43
+        .SignOf => 44
+        .FloatOfS => 45
+        .FloatOfU => 46
+        .IntOfS => 47
+        .IntOfU => 48
+        .FloatOf => 49
+        .BitsOf => 50
+        .Heap => 51
+        .Slot => 52
+        .RefOf => 53
+        .Offset => 54
+        .LoadS => 55
+        .LoadU => 56
+        .Store => 57
+        .Copy => 58
+        .Move => 59
+        .Fill => 60
+        .AtomicLoad => 61
+        .AtomicStore => 62
+        .AtomicAdd => 63
+        .AtomicSub => 64
+        .AtomicAnd => 65
+        .AtomicOr => 66
+        .AtomicXor => 67
+        .AtomicSwap => 68
+        .AtomicCompare => 69
+        .Call => 70
+        .CallValue => 71
+        .Result => 72
+        .Poll => 73
+        .Jump => 74
+        .Branch => 75
+        .Return => 76
+        .Stop => 77
+
+let OPS: List[Op] = [
+    Op.Param,
+    Op.Const,
+    Op.Symbol,
+    Op.Named,
+    Op.Get,
+    Op.Set,
+    Op.Add,
+    Op.Sub,
+    Op.Mul,
+    Op.DivS,
+    Op.DivU,
+    Op.RemS,
+    Op.RemU,
+    Op.MulHighS,
+    Op.MulHighU,
+    Op.And,
+    Op.Or,
+    Op.Xor,
+    Op.Shl,
+    Op.ShrS,
+    Op.ShrU,
+    Op.Neg,
+    Op.LeadingZeros,
+    Op.TrailingZeros,
+    Op.Ones,
+    Op.TurnLeft,
+    Op.TurnRight,
+    Op.Sqrt,
+    Op.Floor,
+    Op.Ceil,
+    Op.Truncate,
+    Op.Nearest,
+    Op.Abs,
+    Op.CopySign,
+    Op.Equal,
+    Op.Unequal,
+    Op.LessS,
+    Op.LessU,
+    Op.LessEqualS,
+    Op.LessEqualU,
+    Op.Select,
+    Op.Narrow,
+    Op.WidenS,
+    Op.WidenU,
+    Op.SignOf,
+    Op.FloatOfS,
+    Op.FloatOfU,
+    Op.IntOfS,
+    Op.IntOfU,
+    Op.FloatOf,
+    Op.BitsOf,
+    Op.Heap,
+    Op.Slot,
+    Op.RefOf,
+    Op.Offset,
+    Op.LoadS,
+    Op.LoadU,
+    Op.Store,
+    Op.Copy,
+    Op.Move,
+    Op.Fill,
+    Op.AtomicLoad,
+    Op.AtomicStore,
+    Op.AtomicAdd,
+    Op.AtomicSub,
+    Op.AtomicAnd,
+    Op.AtomicOr,
+    Op.AtomicXor,
+    Op.AtomicSwap,
+    Op.AtomicCompare,
+    Op.Call,
+    Op.CallValue,
+    Op.Result,
+    Op.Poll,
+    Op.Jump,
+    Op.Branch,
+    Op.Return,
+    Op.Stop,
+]
+
+let TYS: List[Ty] = [.I32, .I64, .F32, .F64, .V128, .Ptr]
+
+# The parts of an instruction's second byte: its type and one more, or 0 for
+# none; whether it has an `imm`, and a size or what is known of it; and how
+# many operands, but for `MANY`, which come first then.
+let IMM: u8 = 8
+let MORE: u8 = 16
+let COUNT: u32 = 5
+let MANY: u8 = 7
+
+fn ty_number(ty: Ty) -> u8:
+    match ty:
+        .I32 => 0
+        .I64 => 1
+        .F32 => 2
+        .F64 => 3
+        .V128 => 4
+        .Ptr => 5
+
+## Writes `v` seven bits a byte, the low ones first, as Wasm's code has a number.
+pub fn small(out: &mut List[u8], v: u64) -> void:
+    let rest = v
+    while rest >= 0x80:
+        out.push(u8(rest & 0x7F) | 0x80)
+        rest >>= 7
+    out.push(u8(rest))
+
+fn tys(out: &mut List[u8], all: &List[Ty]) -> void:
+    small(out, u64(all.len()))
+    for ty in all:
+        out.push(ty_number(*ty))
+
+## The bytes of `f`.
+pub fn stored(f: &Func) -> List[u8]:
+    let mut out: List[u8] = List::with_capacity(4 * f.op.len() + 16)
+    tys(&mut out, &f.params)
+    tys(&mut out, &f.results)
+    tys(&mut out, &f.vars)
+    small(&mut out, u64(f.blocks.len()))
+    for b in 0..f.blocks.len():
+        end := if b + 1 < f.blocks.len(): usize(f.blocks[b + 1]) else: f.op.len()
+        for i in usize(f.blocks[b])..end:
+            let (from, to) = f.operands(i)
+            count := to - from
+            few := count < usize(MANY)
+            let second: u8 = match f.ty[i]:
+                .Some(ty) => ty_number(ty) + 1
+                .None => 0
+            has := f.imm[i] != 0
+            more := f.size[i] != 0 || f.known[i] != 0
+            second |= if has: IMM else: 0
+            second |= if more: MORE else: 0
+            second |= (if few: u8(count) else: MANY) << COUNT
+            out.push(number(f.op[i]))
+            out.push(second)
+            if !few:
+                small(&mut out, u64(count))
+            for k in from..to:
+                small(&mut out, u64(i) - u64(f.args[k]))
+            if has:
+                small(&mut out, f.imm[i])
+            if more:
+                out.push(f.size[i])
+                out.push(f.known[i])
+        let (yes, no) = f.next[b]
+        op := f.op[end - 1]
+        if op == .Jump || op == .Branch:
+            small(&mut out, u64(yes))
+        if op == .Branch:
+            small(&mut out, u64(no))
+    out
+
+# The bytes and the place of the next.
+struct From['a]:
+    bytes: &'a List[u8]
+    at: usize
+
+impl['a] From['a]:
+    fn u8(&mut self) -> u8:
+        self.at += 1
+        self.bytes[self.at - 1]
+
+    fn small(&mut self) -> u64:
+        let v: u64 = 0
+        let shift: u32 = 0
+        while true:
+            b := self.u8()
+            v |= u64(b & 0x7F) << shift
+            if b < 0x80:
+                return v
+            shift += 7
+        v
+
+    fn tys(&mut self) -> List[Ty]:
+        [for _ in 0..self.small() => TYS[usize(self.u8())]]
+
+## The function that [`stored`] wrote at `at` of `bytes`.
+pub fn restored(bytes: &List[u8], at: usize) -> Func:
+    let mut r = From { bytes, at }
+    let mut f = Func { params: r.tys(), results: r.tys(), vars: r.tys() }
+    for _ in 0..r.small():
+        _ := f.block()
+        while true:
+            op := OPS[usize(r.u8())]
+            second := r.u8()
+            me := u64(f.op.len())
+            f.op.push(op)
+            f.ty.push(if second & 7 == 0: .None else: .Some(TYS[usize(second & 7) - 1]))
+            f.first.push(u32(f.args.len()))
+            few := second >> COUNT
+            for _ in 0..(if few == MANY: r.small() else: u64(few)):
+                f.args.push(u32(me - r.small()))
+            f.imm.push(if second & IMM != 0: r.small() else: 0)
+            f.size.push(if second & MORE != 0: r.u8() else: 0)
+            f.known.push(if second & MORE != 0: r.u8() else: 0)
+            if op == .Jump || op == .Branch:
+                yes := u32(r.small())
+                no := if op == .Branch: u32(r.small()) else: NO_VALUE
+                f.next[f.next.len() - 1] = (yes, no)
+            if op == .Jump || op == .Branch || op == .Return || op == .Stop:
+                break
+    f
+
+tests:
+    use std.testing.assert_equal
+
+    it("each operation has its own number"):
+        for (k, op) in OPS.iter().enumerate():
+            assert_equal(usize(number(*op)), k)
+        for (k, ty) in TYS.iter().enumerate():
+            assert_equal(usize(ty_number(*ty)), k)
+
+    it("a function comes back as it was"):
+        let mut f = Func { params: [.I32, .F64], results: [.I32], vars: [.V128, .Ptr] }
+        _ := f.block()
+        a := f.add(.Param, .Some(.I32), &[])
+        b := f.add(.Param, .Some(.F64), &[], imm=1)
+        far := f.number(.I64, 0xFFFF_FFFF_FFFF_FFFF)
+        _ := f.add(.Call, .Some(.I32), &[a, b, far, a, b, far, a, b, far], imm=300)
+        f.branch(a, 2, 1)
+        _ := f.block()
+        f.jump(2)
+        _ := f.block()
+        l := f.add(.LoadS, .Some(.I32), &[a], imm=1 << 20, size=2)
+        f.known[usize(l)] = 5
+        _ := f.add(.Return, .None, &[l])
+        let mut bytes: List[u8] = [9, 9]
+        bytes.extend(stored(&f))
+        g := restored(&bytes, 2)
+        assert_equal(&g.params, &f.params)
+        assert_equal(&g.results, &f.results)
+        assert_equal(&g.vars, &f.vars)
+        assert_equal(&g.op, &f.op)
+        assert_equal(&g.ty, &f.ty)
+        assert_equal(&g.first, &f.first)
+        assert_equal(&g.args, &f.args)
+        assert_equal(&g.imm, &f.imm)
+        assert_equal((&g.size, &g.known), (&f.size, &f.known))
+        assert_equal((&g.blocks, &g.next), (&f.blocks, &f.next))

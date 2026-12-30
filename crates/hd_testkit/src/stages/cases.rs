@@ -12,7 +12,7 @@ use hd_stages::testing::CASES;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{Build, Program, answers, builds};
+use super::{Build, Native, Program, answers, builds};
 use crate::{jobs, runner};
 
 #[derive(Serialize)]
@@ -70,24 +70,27 @@ pub(super) fn program(text: &str) -> Result<Program, String> {
 
 /// Runs every case of the crate whose `tests` folder is `tests`: the `.hd`
 /// files below its `cases`, whose baselines are below its `baselines`.
-/// `HD_BLESS=1` writes the baselines, `HD_STAGE_ONLY` runs the cases whose
+/// The programs of `native` builds
+/// run on `native`. `HD_BLESS=1` writes the baselines, `HD_STAGE_ONLY` runs the cases whose
 /// paths start with one of its prefixes, and `HD_TEST_JOBS` caps the threads.
 ///
 /// # Panics
 /// A case fails, or no case is chosen.
-pub fn run_dir(tests: &Path) {
+pub fn run_dir(tests: &Path, native: Native) {
     let bless = std::env::var("HD_BLESS").is_ok_and(|bless| bless == "1");
     let only = std::env::var("HD_STAGE_ONLY").ok();
-    let report = run(tests, bless, only.as_deref()).unwrap_or_else(|why| why);
+    let report = run(tests, native, bless, only.as_deref()).unwrap_or_else(|why| why);
     assert!(report.is_empty(), "in {}:\n{report}", tests.display());
 }
 
 /// What is wrong with the suite, empty for nothing. A program that ends
 /// early is an error of the whole run, so no baseline is taken for one that
 /// no case has.
-fn run(tests: &Path, bless: bool, only: Option<&str>) -> Result<String, String> {
+fn run(tests: &Path, native: Native, bless: bool, only: Option<&str>) -> Result<String, String> {
     let ask = |asked: &Job<'_>| {
-        runner::job::<Result<Value, String>>(&CASES, asked, &mut |request| serve(tests, request))?
+        runner::job::<Result<Value, String>>(&CASES, asked, &mut |request| {
+            serve(tests, native, request)
+        })?
     };
     let paths: Vec<String> =
         serde_json::from_value(ask(&Job::Plan { only })?).map_err(|e| e.to_string())?;
@@ -96,7 +99,7 @@ fn run(tests: &Path, bless: bool, only: Option<&str>) -> Result<String, String> 
     let ran = runner::beside(threads, None, &order, |at| {
         let path = &paths[at];
         let job = Job::Run { path, bless };
-        let did = runner::job(&CASES, &job, &mut |request| serve(tests, request));
+        let did = runner::job(&CASES, &job, &mut |request| serve(tests, native, request));
         builds::forget();
         did.map_err(|why| format!("{path}: {why}"))
     });
@@ -110,7 +113,7 @@ fn run(tests: &Path, bless: bool, only: Option<&str>) -> Result<String, String> 
 
 /// The answer to `request`: a file below `tests`, or a build. One that panics
 /// fails its case, by name, and the run goes on.
-fn serve(tests: &Path, request: &[u8]) -> Vec<u8> {
+fn serve(tests: &Path, native: Native, request: &[u8]) -> Vec<u8> {
     runner::serve(tests, request, &mut |ask| {
         runner::caught(|| match ask {
             Ask::Built {
@@ -133,7 +136,13 @@ fn serve(tests: &Path, request: &[u8]) -> Vec<u8> {
                 build,
                 program,
                 chosen,
-            } => Some(answers::ran(goal, &program, build, chosen.as_deref())),
+            } => Some(answers::ran(
+                goal,
+                &program,
+                build,
+                native,
+                chosen.as_deref(),
+            )),
         })
     })
 }
@@ -143,7 +152,9 @@ fn serve(tests: &Path, request: &[u8]) -> Vec<u8> {
 /// # Errors
 /// Why there is none.
 pub fn show(text: &str, view: &str) -> Result<String, String> {
-    let ask = &mut |request: &[u8]| serve(Path::new(""), request);
+    // No engine: only a view of what a program does runs one.
+    let native: Native = |_, _| Err("no engine".into());
+    let ask = &mut |request: &[u8]| serve(Path::new(""), native, request);
     let shown = runner::job::<Result<_, String>>(&CASES, &Job::Show { text, view }, ask);
     builds::forget();
     shown?
@@ -175,7 +186,8 @@ mod tests {
             write(case, include_str!("programs/one_token_dump.hd"));
         }
         write("cases/other/two.hd", "# @dump: fixed\n# é\n");
-        let run = |bless, only| run(&root, bless, only);
+        let native: super::Native = |_, _| Err("no engine".into());
+        let run = |bless, only| run(&root, native, bless, only);
         let missing = run(false, None).unwrap();
         assert!(
             missing.contains("baselines/other/two.fixed does not exist"),

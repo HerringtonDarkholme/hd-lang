@@ -115,6 +115,11 @@ pub fn program_wasm(p: &Program, at: Build) -> Result<Vec<u8>, String> {
     }
 }
 
+/// Runs a module made for hd's own engine, or its test cases, as
+/// [`node_host::run`] and [`node_host::run_tests`] do others. The caller gives
+/// it, so that the test kit does not hold an engine.
+pub type Native = fn(&[u8], Option<&str>) -> Result<node_host::Ran, String>;
+
 /// The build a view shows: its engine target (`v8`, the default,
 /// `native` or `browser`) and its level (`dev`, the default, or
 /// `release`: the optimized pipeline and the release profile, as

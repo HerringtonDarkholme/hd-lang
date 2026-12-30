@@ -38,7 +38,11 @@ fn count_labels_preserve_bytes_offsets_and_real_source_origins() {
                 &goal,
             );
             assert!(!mapped.diags.has_errors(), "{}", mapped.render());
-            assert_eq!(plain.wasm, mapped.wasm, "{target:?} {level:?}");
+            // A native build that names its instructions keeps the Wasm form of
+            // the functions that hd's engine reads in its own (`pkg.emit.direct`).
+            if target != EngineTarget::Native {
+                assert_eq!(plain.wasm, mapped.wasm, "{target:?} {level:?}");
+            }
             let text = mapped
                 .instruction_origins
                 .iter()

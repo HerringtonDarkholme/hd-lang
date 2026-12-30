@@ -164,8 +164,8 @@ mod flags {
     pub(super) const AUDITS: u32 = 1 << 2;
     /// It is one input of a REPL session.
     pub(super) const INPUT: u32 = 1 << 3;
-    /// The engine has wide arithmetic.
-    pub(super) const WIDE: u32 = 1 << 4;
+    /// Only hd's own engine runs the module.
+    pub(super) const NATIVE: u32 = 1 << 4;
     /// The store keeps its units.
     pub(super) const STORES: u32 = 1 << 5;
     /// Each stored unit is emitted again and compared.
@@ -243,7 +243,7 @@ impl<'r, 'a> Link<'r, 'a> {
             (run.map_instructions, flags::TOOLS),
             (audits, flags::AUDITS),
             (session, flags::INPUT),
-            (features.wide_arithmetic, flags::WIDE),
+            (features.native, flags::NATIVE),
             (stores, flags::STORES),
             (stores && run.verifies_cache_hits(), flags::COMPARES),
         ];
@@ -329,7 +329,7 @@ impl<'r, 'a> Link<'r, 'a> {
     fn fingerprint(&self) -> Hash128 {
         let mut h = hd_base::StableHasher::new("emit-unit-run-v5");
         self.run.hash_run_settings(&mut h);
-        h.u32(self.flags & !(flags::COMPARES | flags::WIDE));
+        h.u32(self.flags & !(flags::COMPARES | flags::NATIVE));
         h.u8(u8::from(self.run.checked()));
         h.u8(u8::from(self.run.report()));
         h.finish()
@@ -341,7 +341,7 @@ impl<'r, 'a> Link<'r, 'a> {
     fn program(&self) -> Hash128 {
         let mut h = hd_base::StableHasher::new("link-program-v2");
         h.hash(self.run.gates.key);
-        h.u32(self.flags & flags::WIDE);
+        h.u32(self.flags & flags::NATIVE);
         h.str(&self.run.package);
         h.str(&format!("{:?}", self.run.goal));
         h.u32(u32_of(self.chunk));

@@ -9,6 +9,7 @@ pub use self.{
     constant,
     count,
     dense,
+    direct,
     discr,
     dyn_value,
     emitter,

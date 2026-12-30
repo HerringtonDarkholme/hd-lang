@@ -26,6 +26,8 @@ use pkg.emit.kernel
 use pkg.emit.type_counts.{Counts, new_counts}
 use pkg.emit.dense.{Dense, new_dense}
 use pkg.emit.decide
+use pkg.emit.direct
+use pkg.emit.direct.Direct
 use pkg.emit.dyn_value
 use pkg.emit.layout.{LOCAL, TRACKED, new_cx, new_env, too_large}
 use pkg.emit.linked
@@ -67,6 +69,7 @@ use pkg.emit.request.{
     CHECKED,
     COINDUCTIVE,
     DOUBLE_ADD,
+    NATIVE,
     GIVES,
     HELD,
     HELD_ACTIVE,
@@ -274,7 +277,7 @@ pub struct Em:
     pub borrows: Borrows
     ## The state machine of a suspending body (`susp.hd`).
     pub susp: Susp
-    guards: Guards
+    pub guards: Guards
     pub texts: Texts
     ## The matches being decided, the innermost last.
     pub deciding: List[u32]
@@ -652,9 +655,14 @@ impl Em:
         # The link writes an init's constants out of its code first.
         init := inst.flags & INIT != 0
         optimized := self.link.on(OPTIMIZED)
+        whole := direct.asked(&inst)
+        let straight: Direct? = .None
         match adapts:
             .Some(gives) => adapter.write(self, inst, gives)?
-            .None => self.function(inst, false)?
+            .None =>
+                self.function(inst, false)?
+                if self.link.on(NATIVE):
+                    straight = direct.lowered(self, &whole)?
         done := replace(&mut self.code, new_code("", [], [], false))
         self.steps += u64(done.f.body.len())
         let mut unit = done.finish()
@@ -669,6 +677,9 @@ impl Em:
                 self.steps += pack.unit(self, &mut unit)?
         else if !init && optimizes():
             self.steps += clean.unit(self, &mut unit, self.link.on(DOUBLE_ADD))?
+        match straight:
+            .Some(made) => made.put(&mut unit)
+            .None => pass
         .Ok(unit)
 
     ## Starts a unit whose code is no body's.

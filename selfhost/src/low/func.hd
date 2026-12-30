@@ -32,10 +32,13 @@ pub enum Ty:
 pub enum Op:
     ## The value of parameter `imm`.
     Param
-    ## The bits `imm`.
+    ## The bits `imm`, in each half of a vector.
     Const
-    ## The address of symbol `imm`.
+    ## The address of function `imm`.
     Symbol
+    ## What name `imm` holds: a reference to a piece of the static data, or a
+    ## variable of the instance's.
+    Named
     ## What variable `imm` holds, and its next value.
     Get
     Set
@@ -136,11 +139,13 @@ pub enum Op:
     AtomicXor
     AtomicSwap
     AtomicCompare
-    ## Calls symbol `imm`, or the function that the first operand is.
+    ## Calls function `imm`, or the function that the first operand is.
     Call
     CallValue
     ## Result `imm`, from 1, of the call just before; the call is result 0.
     Result
+    ## A place where a program that runs too long may be stopped.
+    Poll
     # How a block ends: to its one next block; to the first if the operand is
     # not 0, else to the second; with the operands, which are the results; never.
     Jump
@@ -153,6 +158,8 @@ pub enum Op:
 pub let FROZEN: u8 = 1
 ## The branch seldom goes to its first block.
 pub let SELDOM: u8 = 2
+## The function returns at once what the call gives.
+pub let TAIL: u8 = 4
 
 pub let NO_VALUE: u32 = 0xFFFF_FFFF
 
@@ -315,6 +322,8 @@ impl Func:
             .Param => count == 0 && ty.is_some() && self.params.get(usize(self.imm[i])) == ty
             .Const => count == 0 && ty.is_some()
             .Symbol => count == 0 && ty == .Some(.Ptr)
+            .Named => count == 0 && ty.is_some() && ty != .Some(.Ptr)
+            .Poll => count == 0 && ty.is_none()
             .Get => count == 0 && ty.is_some() && self.vars.get(usize(self.imm[i])) == ty
             .Set => count == 1 && ty.is_none() && self.is_ty(a, self.vars.get(usize(self.imm[i])))
             .Neg => count == 1 && self.is_ty(a, ty)

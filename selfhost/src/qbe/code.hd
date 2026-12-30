@@ -3,9 +3,11 @@
 ## Cost: one pass over a function's bytes, and O(1) for each instruction, but
 ## for what a branch and a call take along.
 use std.cmp.max
+use pkg.qbe.low.{Around, Name, write}
+use pkg.low.stored.restored
 use pkg.qbe.ops
 use pkg.qbe.arithmetic.{add_wide, divide, multiply_wide, truncate}
-use pkg.qbe.instruction.{ATOMIC, Instruction, VECTOR, next, starts}
+use pkg.qbe.instruction.{ATOMIC, DIRECT, Instruction, VECTOR, next, starts}
 use pkg.qbe.func.{Func, OWN, Value}
 use pkg.qbe.il.{Arg, F32, F64, I32, I64, V128}
 use pkg.qbe.layout.{
@@ -48,10 +50,12 @@ pub fn function(f: &mut Func, index: usize) -> Result[void, string]:
     f.path = [own]
     f.hot = env.uses.hot(own)
     f.weigh(f.ran)
-    f.open(.Func(u32(index)), &of.params, &of.results)
     f.r.at = env.module.bodies[own]
-    _ := f.r.index()
+    size := f.r.index()
     start := u32(f.r.at)
+    if u32(f.r.bytes[f.r.at + 1]) == DIRECT:
+        return direct(f, index, f.r.at + size)
+    f.open(.Func(u32(index)), &of.params, &of.results)
     f.open_locals(locals(&mut f.r, &of.params), of.params.len())
     f.at = u32(f.r.at) - start
     f.shift = 0u32.wrapping_sub(start)
@@ -76,6 +80,52 @@ pub fn function(f: &mut Func, index: usize) -> Result[void, string]:
             f.check_epoch()
         f.il.jump(start)
     f.close()
+    .Ok(())
+
+# Writes the function `index`, whose body is hd's low-level IR up to the byte
+# `end`, with the names after it.
+fn direct(f: &mut Func, index: usize, end: usize) -> Result[void, string]:
+    env := f.env
+    start := f.r.at
+    f.r.at += 1
+    of := next(&mut f.r)
+    # First comes which name is the first of its stack's three, from 1 on, or 0
+    # if it has no bytes there.
+    f.r.at = of.from
+    stack := u32(f.r.number())
+    body := restored(&f.r.bytes, f.r.at)
+    f.r.at = of.from + usize(of.a)
+    let mut around = Around { names: [], at: [], epochs: env.epochs }
+    while f.r.at < end - 1:
+        at := u32(f.r.at - start)
+        i := next(&mut f.r)
+        if i.number == 0x6A:
+            let (bytes, from) = (around.names.pop(), around.names.pop())
+            let (.Some(.Global(place, shared)), .Some(.Number(bytes))) = (from, bytes) else:
+                return unknown(&i)
+            _ := around.at.pop()
+            around.names.push(.Past(place, shared, u32(bytes)))
+            continue
+        around.at.push(at)
+        around.names.push(
+            match i.number:
+                0x10 if usize(i.a) < env.module.imported_functions =>
+                    Name.Host(env.layout.functions[usize(i.a)])
+                0x10 => Name.Func(u32(i.a))
+                0x41 => Name.Number(i.a & 0xFFFF_FFFF)
+                0x42..=0x44 => Name.Number(i.a)
+                0x23 =>
+                    match env.module.globals[usize(i.a)].value:
+                        .Some(value) => Name.Number(u64(value))
+                        .None =>
+                            shared := usize(i.a) < env.module.imported_globals
+                            Name.Global(env.layout.globals[usize(i.a)], shared)
+                _ => return unknown(&i)
+        )
+    if stack != 0:
+        around.stack = .Some((stack - 1, stack, stack + 1))
+    write(&body, u32(index), &around, &mut f.il)
+    f.il.place(OWN.wrapping_add(u32(start)), 0, &[])
     .Ok(())
 
 # Writes the instructions of a function up to its end.

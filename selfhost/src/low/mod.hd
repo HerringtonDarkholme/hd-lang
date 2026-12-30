@@ -1,1 +1,1 @@
-pub use self.{func, intrinsic, lower, qbe}
+pub use self.{func, intrinsic, lower, stored, variant}

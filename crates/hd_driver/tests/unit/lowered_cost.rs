@@ -76,7 +76,7 @@ fn a_std_body_is_priced_near_the_wasm_it_emits() {
         let packages = hd_driver::Packages {
             build_profile: hd_base::BuildProfile::Release,
             level: hd_base::OptLevel::Optimized,
-            target: hd_base::EngineTarget::Native,
+            target: hd_base::EngineTarget::V8,
             ..hd_driver::Packages::default()
         };
         let mut sources = hd_project::MemorySources::default();
