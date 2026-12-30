@@ -1,0 +1,2 @@
+## A linked program in the form that the machine code backend takes.
+pub use self.{program}

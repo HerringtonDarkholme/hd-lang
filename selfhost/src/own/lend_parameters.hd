@@ -9,6 +9,7 @@
 ## Cost: three passes over the body and its operands, and one splice.
 use std.testing.{assert, assert_equal}
 use pkg.own.cx.OwnCx
+use pkg.own.shared.{TopoCache, topo_cache}
 use pkg.own.draft.{Draft, HOLDER, ONCE, PAIR, TEXT, draft, facts, taking}
 use pkg.tir.body.{
     Body,
@@ -195,14 +196,15 @@ pub fn run(
     cx: *dyn OwnCx,
     fixed: &List[bool],
     empty: &mut List[u32],
+    cache: &mut TopoCache,
 ) -> Result[List[u32], string]:
     let .Some(may) = candidates(b, cx, fixed) else:
         return .Ok([])
-    topo := topology(b)
+    cache.ensure(b)?
     let mut ed = edits()
-    lent := plan(b, cx, &topo, may, &mut ed)
+    lent := plan(b, cx, &cache.topo, may, &mut ed)
     if !ed.is_empty():
-        numbers := ed.apply(b, &topo)?
+        numbers := cache.apply(b, ed)?
         for i in empty:
             *i = numbers[usize(*i)]
     .Ok(lent)
@@ -223,7 +225,7 @@ fn copied(ty: u32, drop_last: bool) -> (Body, u32):
 
 fn lends(b: &mut Body, fixed: bool) -> List[u32]:
     let mut empty: List[u32] = []
-    match run(b, taking(), &List::filled(b.local_ty.len(), fixed), &mut empty):
+    match run(b, taking(), &List::filled(b.local_ty.len(), fixed), &mut empty, &mut topo_cache()):
         .Ok(lent) => lent
         .Err(why) => panic(why)
 

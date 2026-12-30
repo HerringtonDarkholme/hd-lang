@@ -50,6 +50,7 @@
 ## `pkg.tir.flow` over the bits.
 use pkg.own.cx.OwnCx
 use pkg.own.shape.{arg_of, takes_counts}
+use pkg.own.shared.TopoCache
 use pkg.tir.bits.BitArena
 use pkg.tir.body.{
     Body,
@@ -87,7 +88,7 @@ use pkg.tir.tag.{
     RETURN,
     STORE,
 }
-use pkg.tir.topo.{Topology, is_await, topology, view}
+use pkg.tir.topo.{Topology, is_await, view}
 use pkg.types.intern.NONE
 
 ## What the pass tells the later ones.
@@ -687,10 +688,17 @@ fn in_place(b: &mut Body, t: &Moves, ed: &mut Edits) -> List[bool]:
     gone
 
 # The places numbered, or `.None` when no read may move.
-fn census(b: &Body, topo: &Topology, cx: *dyn OwnCx, out: &mut PlaceMoves) -> Census?:
-    let mut t = parameters(b, cx)?
+fn census(
+    b: &Body,
+    cache: &mut TopoCache,
+    cx: *dyn OwnCx,
+    out: &mut PlaceMoves,
+) -> Result[Census?, string]:
+    let .Some(mut t) = parameters(b, cx) else:
+        return .Ok(.None)
+    cache.ensure(b)?
     reaches(b, &mut t)
-    candidates(b, topo, cx, &mut t)
+    candidates(b, &cache.topo, cx, &mut t)
     touches(b, cx, &mut t)
     out.param_fields = [for r in &t.roots => (r.position, if r.out: .None else: r.fields.clone())]
     let any = false
@@ -702,15 +710,18 @@ fn census(b: &Body, topo: &Topology, cx: *dyn OwnCx, out: &mut PlaceMoves) -> Ce
             t.exact[i] = NONE
         else if b.tags[i] == READ:
             any = true
-    if any: .Some(t) else: .None
+    .Ok(if any: .Some(t) else: .None)
 
 ## Moves values out of the places `b` overwrites.
-pub fn move_places(b: &mut Body, cx: *dyn OwnCx) -> Result[PlaceMoves, string]:
+pub fn move_places(
+    b: &mut Body,
+    cx: *dyn OwnCx,
+    cache: &mut TopoCache,
+) -> Result[PlaceMoves, string]:
     let mut out = PlaceMoves {}
     if b.sub_root.is_empty():
         return .Ok(out)
-    topo := topology(b)
-    let .Some(t) = census(b, &topo, cx, &mut out) else:
+    let .Some(t) = census(b, cache, cx, &mut out)? else:
         return .Ok(out)
     count := t.bit_root.len()
     let mut last = LastReads {
@@ -741,9 +752,9 @@ pub fn move_places(b: &mut Body, cx: *dyn OwnCx) -> Result[PlaceMoves, string]:
     st := s.arena.alloc()
     for k in 0..count:
         s.arena.set(st, word(count + k), true)
-    _ := forward(b, &topo, &mut s, &mut m, b.sub_root[0], st)
+    _ := forward(b, &cache.topo, &mut s, &mut m, b.sub_root[0], st)
     uncounted(b, cx, &mut m)
-    refills(b, &topo, &mut m)
+    refills(b, &cache.topo, &mut m)
     let mut ed = edits()
     gone := in_place(b, &m, &mut ed)
     for i in 0..gone.len():
@@ -755,6 +766,6 @@ pub fn move_places(b: &mut Body, cx: *dyn OwnCx) -> Result[PlaceMoves, string]:
         else if b.tags[i] == STORE && m.empty[i] && !m.full[i]:
             out.empty_stores.push(word(i))
     if !ed.is_empty():
-        numbers := ed.apply(b, &topo)?
+        numbers := cache.apply(b, ed)?
         out.empty_stores = [for i in &out.empty_stores => numbers[usize(*i)]]
     .Ok(out)

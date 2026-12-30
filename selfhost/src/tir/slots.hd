@@ -348,6 +348,7 @@ pub let HOLDS_B: List[u8] = [for layout in &LAYOUT_B => holds(layout)]
 
 # Whether data word `w`, of kind `holds`, is a local's place, which names no
 # operand.
+@inline
 fn bare(holds: u8, w: u32) -> bool:
     holds == HOLDS_PLACE && w & BARE_LOCAL != 0
 
@@ -459,13 +460,21 @@ fn operands_onto(b: &Body, i: usize, scratch: &mut List[Operand], out: &mut List
     if first < W_EACH_LEND && second != W_OTHER:
         # A tuple's elements come before its first operand.
         if first != W_NONE && tag != usize(NEW_TUPLE):
-            value_of(b, i, b.a[i], 0, first, out)
+            w := b.a[i]
+            if w != NONE:
+                value_of(b, i, w, 0, first, out)
         if second >= W_EACH_LEND:
-            values_of(b, i, b.b[i], second, out)
+            w := b.b[i]
+            if w != NONE:
+                values_of(b, i, w, second, out)
         else if second != W_NONE:
-            value_of(b, i, b.b[i], 1, second, out)
+            w := b.b[i]
+            if w != NONE:
+                value_of(b, i, w, 1, second, out)
         if first != W_NONE && tag == usize(NEW_TUPLE):
-            value_of(b, i, b.a[i], 0, first, out)
+            w := b.a[i]
+            if w != NONE:
+                value_of(b, i, w, 0, first, out)
         return
     found(b, i, scratch, out)
 
@@ -521,35 +530,39 @@ fn found(b: &Body, i: usize, scratch: &mut List[Operand], out: &mut List[Use]) -
             out.push(Use { value: op.value, role, at: op.at })
 
 # The value data word `w` gives, if any, by its `kind`.
+@inline
 fn value_of(b: &Body, i: usize, w: u32, k: u8, kind: u8, out: &mut List[Use]) -> void:
-    if w == NONE:
+    if kind == W_PLACE || kind == W_DROPPED:
+        if w & BARE_LOCAL != 0:
+            return
+        rec := usize(w) + 1
+        if rec + 1 >= b.extra.len():
+            return
+        root := b.extra[rec]
+        if root == ROOT_VALUE || root == ROOT_PTR:
+            v := b.extra[rec + 1]
+            if v & CONST_BIT == 0 && usize(v) < b.len():
+                let role: Role = if kind == W_DROPPED: .Dropped else: .Lend
+                out.push(Use { value: v, role, at: .Extra(rec + 1) })
         return
-    if kind != W_PLACE && kind != W_DROPPED:
-        if w & CONST_BIT == 0 && usize(w) < b.len():
-            takes := (
-                kind == W_CONSUME
-                || kind == W_RETURNED && b.b[i] != RETURN_BORROWED
-                || kind == W_COERCED && coercion_takes(b, i)
-            )
-            let role: Role = if takes: .Consume else if kind == W_TAIL: .Tail else: .Lend
-            out.push(Use { value: w, role, at: .Data(k) })
+    if w & CONST_BIT != 0 || usize(w) >= b.len():
         return
-    if w & BARE_LOCAL != 0:
-        return
-    rec := usize(w) + 1
-    if rec + 1 >= b.extra.len():
-        return
-    root := b.extra[rec]
-    if root == ROOT_VALUE || root == ROOT_PTR:
-        v := b.extra[rec + 1]
-        if v & CONST_BIT == 0 && usize(v) < b.len():
-            let role: Role = if kind == W_DROPPED: .Dropped else: .Lend
-            out.push(Use { value: v, role, at: .Extra(rec + 1) })
+    let role: Role = if kind == W_LEND:
+        .Lend
+    else if kind == W_CONSUME:
+        .Consume
+    else if kind == W_TAIL:
+        .Tail
+    else if kind == W_RETURNED:
+        if b.b[i] != RETURN_BORROWED: .Consume else: .Lend
+    else if coercion_takes(b, i):
+        .Consume
+    else:
+        .Lend
+    out.push(Use { value: w, role, at: .Data(k) })
 
 # The values that record `w`, data word `b` of `i`, lists.
 fn values_of(b: &Body, i: usize, w: u32, kind: u8, out: &mut List[Use]) -> void:
-    if w == NONE:
-        return
     from := usize(w) + 1
     if kind != W_CALL:
         let role: Role = if kind == W_EACH_CONSUME: .Consume else: .Lend
@@ -576,10 +589,108 @@ fn values_of(b: &Body, i: usize, w: u32, kind: u8, out: &mut List[Use]) -> void:
         for x in rec + 1..min(rec + 1 + usize(b.at(rec).unwrap_or(0)), b.extra.len()):
             value_at(b, x, .Lend, out)
 
+@inline
 fn value_at(b: &Body, x: usize, role: Role, out: &mut List[Use]) -> void:
     v := b.extra[x]
     if v & CONST_BIT == 0 && usize(v) < b.len():
         out.push(Use { value: v, role, at: .Extra(x) })
+
+@inline
+fn count_word(b: &Body, w: u32, kind: u8, n: usize, uses: &mut List[u32]) -> void:
+    if kind == W_PLACE || kind == W_DROPPED:
+        if w & BARE_LOCAL != 0:
+            return
+        rec := usize(w) + 1
+        if rec + 1 < b.extra.len():
+            root := b.extra[rec]
+            if root == ROOT_VALUE || root == ROOT_PTR:
+                v := usize(b.extra[rec + 1])
+                if v < n:
+                    uses[v] += 1
+        return
+    if usize(w) < n:
+        uses[usize(w)] += 1
+
+## Counts value (and with `all`, provider) uses of each instruction directly
+## from the operand schema without materializing `List[Operand]`.
+pub fn count_uses(b: &Body, all: bool) -> List[u32]:
+    n := b.len()
+    let mut uses: List[u32] = List::filled(n, 0)
+    let mut scratch: List[Operand] = []
+    for i in 0..n:
+        tag := usize(b.tags[i])
+        first := WORD_A[tag]
+        second := WORD_B[tag]
+        if first < W_EACH_LEND && second != W_OTHER:
+            if first != W_NONE:
+                w := b.a[i]
+                if w != NONE:
+                    count_word(b, w, first, n, &mut uses)
+            if second >= W_EACH_LEND:
+                w := b.b[i]
+                if w != NONE:
+                    from := usize(w) + 1
+                    if second != W_CALL:
+                        to := min(from + usize(b.at(usize(w)).unwrap_or(0)), b.extra.len())
+                        for x in from..to:
+                            v := usize(b.extra[x])
+                            if v < n:
+                                uses[v] += 1
+                    else:
+                        match b.call_footer(i):
+                            .Some(footer) =>
+                                for x in from..footer:
+                                    v := usize(b.extra[x])
+                                    if v < n:
+                                        uses[v] += 1
+                                if all:
+                                    kind := b.extra[footer]
+                                    if kind == 1:
+                                        start := usize(b.extra[footer + 1])
+                                        end := min(
+                                            start + usize(b.extra[footer + 2]),
+                                            b.extra.len(),
+                                        )
+                                        let x = start + 1
+                                        while x < end:
+                                            v := usize(b.extra[x])
+                                            if v < n:
+                                                uses[v] += 1
+                                            x += 2
+                                    else if kind == 2:
+                                        v := usize(b.extra[footer + 1])
+                                        if v < n:
+                                            uses[v] += 1
+                                    else if kind == 3:
+                                        rec := usize(b.extra[footer + 1])
+                                        end := min(
+                                            rec + 1 + usize(b.at(rec).unwrap_or(0)),
+                                            b.extra.len(),
+                                        )
+                                        for x in rec + 1..end:
+                                            v := usize(b.extra[x])
+                                            if v < n:
+                                                uses[v] += 1
+                            .None => pass
+            else if second != W_NONE:
+                w := b.b[i]
+                if w != NONE:
+                    count_word(b, w, second, n, &mut uses)
+        else:
+            slots(b, i, &mut scratch)
+            for op in &scratch:
+                counts := if all:
+                    op.slot.uses_value()
+                else:
+                    match op.slot:
+                        .Provider => false
+                        .ProviderRef => false
+                        .Block => false
+                        .Inst => false
+                        _ => true
+                if counts && usize(op.value) < n:
+                    uses[usize(op.value)] += 1
+    uses
 
 ## The words of `extra` that the records of instruction `i` give operands
 ## by, as ranges `(from, to, step)` onto `out`: with the data words that

@@ -11,6 +11,7 @@
 ## hash probe per lookup or bind.
 ##
 ## An item's value is its definition's id in `Names.paths`.
+use std.collections.Set
 
 ## Binding kinds, as `BindingKind`.
 pub let ITEM: u8 = 0
@@ -42,6 +43,17 @@ pub fn item(def: u32) -> Binding:
 pub fn poison() -> Binding:
     Binding { kind: POISON, value: 0 }
 
+## The names consulted in a scope while building a unit's interface (#248).
+## Stopped once `reread_uses` finishes so body checking never hashes into it.
+pub struct LookedUp:
+    pub active: bool = true
+    pub names: Set[string] = Set::new()
+
+impl LookedUp:
+    pub fn stop(&mut self) -> void:
+        self.active = false
+        self.names = Set::new()
+
 pub struct ModuleScope:
     pub name: List[string] = []
     pub binding: List[Binding] = []
@@ -53,7 +65,7 @@ pub struct ModuleScope:
     ## The names looked up so far, shared by every copy of the scope, while
     ## a unit's interface is built: only a use whose name a lookup
     ## consulted counts among the reads that key the interface (#248).
-    pub looked_up: (*mut Map[string, bool])? = .None
+    pub looked_up: (*mut LookedUp)? = .None
 
 impl ModuleScope:
     pub fn new() -> ModuleScope:
@@ -107,15 +119,15 @@ impl ModuleScope:
     ## Starts noting each name [`ModuleScope.lookup`] is asked for, in
     ## this scope and every copy of it.
     pub fn track(&mut self) -> void:
-        self.looked_up = .Some(box({}))
+        self.looked_up = .Some(box(LookedUp {}))
 
     ## The binding of `name`.
     pub fn lookup(&self, name: string) -> Binding?:
         match self.looked_up:
-            .Some(seen) => seen[name] = true
-            .None => pass
+            .Some(seen) if seen.active => _ := seen.names.insert(name)
+            _ => pass
         match self.index.get(&name).copied():
-            .Some(r) => .Some(self.binding[usize(r)].clone())
+            .Some(r) => .Some(self.binding[usize(r)])
             .None => .None
 
     ## Nests `inner` in this scope in place (`ModuleScope::nest`): each
