@@ -1,4 +1,4 @@
-## Strings, and the chains of string tests. A string is a view, its bytes'
+## Strings. A string is a view, its bytes'
 ## address and length; a slice is a new view of the same bytes, and every
 ## empty string is the one static empty value.
 ##
@@ -7,10 +7,7 @@
 ## tests of one string that follow each other share those loads, as its
 ## `EarlyCSE` does along a dominating path.
 ##
-## Cost: O(parts) a concatenation, O(1) an equality, and each `If` of a
-## block is walked once for the chains.
-use pkg.emit.chain
-use pkg.emit.chain.{Test, arms, own_test, plain, read_words}
+## Cost: O(parts) a concatenation, O(1) an equality.
 use pkg.emit.code.{EMPTY_STRING, HEAP, I32, I64}
 use pkg.emit.discr.making
 use pkg.emit.emitter.Em
@@ -24,27 +21,24 @@ use pkg.emit.place.flat_of
 use pkg.emit.susp
 use pkg.emit.sym.Helper
 use pkg.emit.value.{From, push_value}
-use pkg.own.places.{fixed_place, same_place}
-use pkg.tir.body.{Body, PlaceRoot, Proj, READ_BORROW, READ_COPY, is_const}
+use pkg.tir.body.{Body, Proj, READ_BORROW, is_const}
+use pkg.tir.count.{PLACE_EMPTIED, PLACE_LEFT, STORE_CHECKS}
 use pkg.tir.tag
+use pkg.tir.text_tests.SHORT
 use pkg.types.intern.NONE
 use pkg.types.pool.STRING
 
 ## The bit of an index's intrinsic word that a proof set: it is in range.
 pub let IN_RANGE: u32 = 0x8000_0000
 
-## The longest literal compared inline: two 64-bit loads.
-let INLINE_BYTES: usize = 16
-
 ## What is known of the strings of the function being emitted.
 pub struct Texts:
     ## The constant each value stands for.
     origins: Map[u32, u32?] = {}
-    ## Each comparison that shares its loads with others, by the first of
-    ## them, and the locals that hold the first one's.
-    groups: Map[u32, u32] = {}
+    ## The locals that hold what the first of a group of comparisons loaded
+    ## (`Body.text_tests`).
     words: Map[u32, List[u32]] = {}
-    ## How many values [`constant`] and tests [`test_chain`] have walked.
+    ## How many values [`constant`] has walked.
     pub walked: usize = 0
 
 impl Texts:
@@ -67,8 +61,11 @@ pub fn concat(em: &mut Em, i: u32, parts: &List[u32]) -> Result[void, string]:
         return em.store(i)
     if parts.len() == 2:
         let (left, right) = (parts[0], parts[1])
-        if appended(em, i, left, right)?:
-            return em.store(i)
+        match own.place_taken(em, i):
+            .Some(how) =>
+                append(em, i, left, right, how)?
+                return em.store(i)
+            .None => pass
         if take(em, left, i):
             for r in [left, right]:
                 em.comp(r, 0)?
@@ -150,65 +147,24 @@ fn literal(em: &mut Em, r: u32) -> bool:
         .Some(s) => !s.is_empty()
         .None => false
 
-## Pushes `left + right`, value `i`, when `i` replaces the string in the place
-## that `left` read: the append helper takes the count of the string there, so
-## it grows a buffer that the place alone holds. Whether it did.
+## Pushes `left + right`, value `i`, which takes the count that the place it is
+## stored to holds, `how` as `PART_PLACE` says (`pkg.own.appends`): the append
+## helper grows a buffer that the string alone holds.
 ##
-## The place is any that a store reaches. A read that borrowed the string
-## has nothing between it and `i` that changes the place, so the place's
-## count moves as it is and the store that follows has none to release. A
-## read that took a count of its own has: a call may have replaced the
-## string, or appended to it. Then the place gives its count up here, before
-## the store does, when it still holds the bytes that were read, which leaves
-## the read's own alone; else the store releases what is there now. The same
-## test decides when the store reads a reference on the way again, which
-## could name another place by then.
-##
-## Swift's `modify` accessor appends in the storage for the same window; an
-## hd store stands apart from its read, so the count moves instead.
-##
-## Cost: the place's steps, and the statements from `i` to its store.
-fn appended(em: &mut Em, i: u32, left: u32, right: u32) -> Result[bool, string]:
-    if left == NONE || is_const(left):
-        return .Ok(false)
+## Cost: the place's steps.
+fn append(em: &mut Em, i: u32, left: u32, right: u32, how: u32) -> Result[void, string]:
     b := em.b
     store := em.consumer(i)
-    if store == NONE || b.tags[usize(store)] != tag.STORE || b.tags[usize(left)] != tag.READ:
-        return .Ok(false)
-    if b.b[usize(store)] != i || chain.uses(em, left) != 1:
-        return .Ok(false)
-    if !same_place(&*b, left, store) || !own.store_releases(em, store):
-        return .Ok(false)
-    # In one word, through one value or through one parameter: another
-    # reference that is read twice may name two.
-    let .Some(p) = b.decode_place(b.a[usize(store)]) else:
-        return .Err("a malformed place")
-    let .Some(from) = b.decode_place(b.a[usize(left)]) else:
-        return .Err("a malformed place")
-    exact := (
-        from.words() == p.words() && from.root.words() == p.root.words()
-        || fixed_place(&*b, left) && fixed_place(&*b, store)
-    )
-    mode := b.b[usize(left)]
-    borrowed := mode == READ_BORROW
-    if !borrowed && (mode != READ_COPY || !own.result_retained(em, left)):
-        return .Ok(false)
-    found := between(em, i, store, &p.root)
-    if found == .Unknown:
-        return .Ok(false)
-    whole := borrowed && exact && found == .Leaves
-    # A guard's instructions may be written twice, each with its own check.
-    _ := em.appended.remove(&store)
     # A store that a loan forbids panics with the string still there.
-    if found != .Closes:
-        loan.access(em, store)?
-        em.appended[store] = whole
-    if whole:
+    if how & STORE_CHECKS == 0:
+        loan.check_access(em, store)?
+    way := how & ~STORE_CHECKS
+    if way == PLACE_LEFT:
         for r in [left, right]:
             em.comp(r, 0)?
             em.comp(r, 1)?
         em.code.call(.Inst(em.link.runtime.str_append))
-        return .Ok(true)
+        return .Ok(())
     # Both operands may lie in the place's own locals, so they are read
     # before it is emptied.
     let mut held: List[u32] = []
@@ -218,10 +174,13 @@ fn appended(em: &mut Em, i: u32, left: u32, right: u32) -> Result[bool, string]:
             em.comp(r, k)?
             em.code.set(l)
             held.push(l)
+    let .Some(p) = b.decode_place(b.a[usize(store)]) else:
+        return .Err("a malformed place")
     at := place.spot(em, store, &p)?
-    if borrowed && exact:
+    if way == PLACE_EMPTIED:
         place.empty_spot(em, &at)
     else:
+        borrowed := b.b[usize(left)] == READ_BORROW
         place.push_first(em, &at)
         em.code.get(held[0])
         em.code.addr_op(op.I32_EQ, op.I64_EQ)
@@ -238,58 +197,14 @@ fn appended(em: &mut Em, i: u32, left: u32, right: u32) -> Result[bool, string]:
             own.count_locals(em, &text, u32(STRING), true)?
             own.again(em, was)
         em.code.op(op.END)
-    if !borrowed:
-        # The read's count moves too: its `Drop` finds none.
-        for l in &*em.computed(left):
-            em.code.zero(*l)
+        if !borrowed:
+            # The read's count moves too: its `Drop` finds none.
+            for l in &*em.computed(left):
+                em.code.zero(*l)
     for l in &held:
         em.code.get(*l)
     em.code.call(.Inst(em.link.runtime.str_append))
-    .Ok(true)
-
-## What the statements between two of one block do to a place.
-@derive(Eq)
-enum Between:
-    ## Nothing, and no object that holds it is walked.
-    Leaves
-    ## They end other values, whose release may walk the objects of cycles.
-    Drops
-    ## They end a loan too, which may forbid the store until then.
-    Closes
-    ## They may read it or change it.
-    Unknown
-
-## What the statements between `i` and `store` do to the place at `root` that
-## `store` writes.
-fn between(em: &mut Em, i: u32, store: u32, root: &PlaceRoot) -> Between:
-    b := em.b
-    blk := em.facts.blk[usize(i)]
-    if blk == NONE || em.facts.blk[usize(store)] != blk:
-        return .Unknown
-    list := usize(b.a[usize(blk)]) + 1
-    let found = Between.Leaves
-    for k in em.facts.pos[usize(i)] + 1..em.facts.pos[usize(store)]:
-        s := usize(b.extra[list + usize(k)])
-        t := b.tags[s]
-        if own.is_boundary(&*b, s) || t == tag.LOAN_END:
-            continue
-        if t == tag.LOAN_CLOSE:
-            found = .Closes
-            continue
-        if t != tag.DROP:
-            return .Unknown
-        let .Some(p) = b.decode_place(b.a[s]) else:
-            return .Unknown
-        ty := match (p.root, root):
-            (.Local(l), .Local(own)) if l == own => return .Unknown
-            (.Value(v), .Value(own)) if v == own => return .Unknown
-            (.Local(l), _) => b.local_ty[usize(l)]
-            (.Value(v), _) => em.ty_of(v)
-            _ => return .Unknown
-        # The end of a string walks nothing.
-        if em.link.cx.strip(ty) != u32(STRING) && found != .Closes:
-            found = .Drops
-    found
+    .Ok(())
 
 # Bytes and slices.
 
@@ -434,7 +349,7 @@ fn short(em: &mut Em, r: u32) -> List[u8]?:
     if t != u32(STRING):
         return .None
     text := em.b.strings.get(usize(bits))?
-    if text.len() > INLINE_BYTES: .None else: .Some(text.to_utf8())
+    if text.len() > SHORT: .None else: .Some(text.to_utf8())
 
 fn drop_both(em: &mut Em) -> void:
     for _ in 0..4:
@@ -463,7 +378,7 @@ fn equal_short(em: &mut Em, i: u32, left: u32, right: u32) -> Result[bool, strin
             return .Ok(true)
         .None => pass
     size := u32(bytes.len())
-    group := em.texts.groups.get(&i).copied().unwrap_or(NONE)
+    group := em.b.shared_text(i).unwrap_or(NONE)
     let saved: List[u32]? = if group == NONE || group == i:
         .None
     else:
@@ -534,93 +449,6 @@ fn equal_short(em: &mut Em, i: u32, left: u32, right: u32) -> Result[bool, strin
     em.store(i)?
     .Ok(true)
 
-# Chains of tests of one string.
-
-## `If` `i` as a test of a string against a short literal, whose size is its
-## bits.
-fn text_test(em: &mut Em, i: u32) -> Test?:
-    b := em.b
-    cmp := b.a[usize(i)]
-    if b.tags[usize(i)] != tag.IF || cmp == NONE || is_const(cmp):
-        return .None
-    if susp.range(em, i).is_some():
-        return .None
-    if b.tags[usize(cmp)] != tag.INTRINSIC || b.a[usize(cmp)] != tag.I_STR_EQ:
-        return .None
-    if chain.uses(em, cmp) != 1:
-        return .None
-    ops := b.record(b.b[usize(cmp)])
-    if ops.len() != 2 || is_const(ops[0]) == is_const(ops[1]):
-        return .None
-    x := if is_const(ops[0]): ops[1] else: ops[0]
-    k := if is_const(ops[0]): ops[0] else: ops[1]
-    if x == NONE:
-        return .None
-    let (t, slot) = b.const_of(k)?
-    if t != u32(STRING):
-        return .None
-    size := b.strings.get(usize(slot))?.len()
-    if size == 0 || size > INLINE_BYTES:
-        return .None
-    .Some(Test { place: read_words(&*b, x), x, cmp, bits: u64(size) })
-
-## Whether item `pos` of block items `items` tests a string; when it is the
-## first of a chain of tests, finds the comparisons of the chain that may
-## share their loads. Nothing but the next test's own read and comparison may
-## run between two, on a way that enters an `else` or follows a `then` that
-## leaves.
-pub fn test_chain(em: &mut Em, items: &List[u32], pos: usize) -> bool:
-    i := items[pos]
-    let .Some(head) = text_test(em, i) else:
-        return false
-    if em.chains.walked.contains_key(&i):
-        return true
-    em.chains.walked[i] = true
-    if pos == 0 || items[pos - 1] != head.cmp:
-        return true
-    let mut head = head
-    if pos < 2 || items[pos - 2] != head.x:
-        head.place = .None
-    # The first comparison of each size.
-    let mut first: List[u32] = List::filled(INLINE_BYTES + 1, NONE)
-    first[usize(head.bits)] = head.cmp
-    let cur = i
-    let list = items.clone()
-    let at = pos + 1
-    while true:
-        em.texts.walked += 1
-        em.steps += 1
-        let (then, other) = arms(&*(em.b), cur)
-        if other != NONE:
-            if !plain(em, other):
-                break
-            list = em.items(em.b.a[usize(other)])
-            at = 0
-        else if !plain(em, then) || !em.diverges(then):
-            break
-        let n: usize = 0
-        while n < 3 && at + n < list.len() && em.b.tags[usize(list[at + n])] != tag.IF:
-            n += 1
-        if n == 3 || at + n >= list.len():
-            break
-        j := list[at + n]
-        let .Some(t) = text_test(em, j) else:
-            break
-        let .Some(steps) = own_test(em, &head, &t) else:
-            break
-        if list.slice(at, at + n) != steps || em.chains.walked.contains_key(&j):
-            break
-        em.chains.walked[j] = true
-        at += n + 1
-        size := usize(t.bits)
-        if first[size] == NONE:
-            first[size] = t.cmp
-        else:
-            em.texts.groups[first[size]] = first[size]
-            em.texts.groups[t.cmp] = first[size]
-        cur = j
-    true
-
 tests:
     use std.testing.assert_equal
     use pkg.emit.emitter.new_em
@@ -665,31 +493,3 @@ tests:
         for v in 0..20_000:
             assert_equal(short(&mut em, u32(v)), .Some([97, 98]))
         assert_equal(em.texts.walked, 20_000)
-
-    it("walks a chain of string tests once, and each length shares its loads"):
-        for n in [u32(4), 5_000]:
-            let mut b = Body {
-                item: 0,
-                kind: 0,
-                phase: ELABORATED,
-                consts: [(u32(STRING), 0), (u32(STRING), 1)],
-                strings: ["ab", "abc"],
-            }
-            none := record(&mut b, [])
-            value := row(&mut b, tag.UNREACHABLE, NONE, NONE, u32(STRING))
-            then := row(&mut b, tag.BLOCK, none, NONE, VOID)
-            # The tests from the innermost `else` out: two literals by turns.
-            let other = NONE
-            let mut items: List[u32] = []
-            for k in 0..n:
-                ops := record(&mut b, [value, IN_RANGE | k % 2])
-                cmp := row(&mut b, tag.INTRINSIC, tag.I_STR_EQ, ops, u32(BOOL))
-                arms := record(&mut b, [then, other])
-                test := row(&mut b, tag.IF, cmp, arms, VOID)
-                items = [cmp, test]
-                list := record(&mut b, items.clone())
-                other = row(&mut b, tag.BLOCK, list, NONE, VOID)
-            let mut em = em_of(b)
-            assert_equal(test_chain(&mut em, &items, 1), true)
-            assert_equal(em.texts.groups.len(), usize(n))
-            assert_equal(em.texts.walked, usize(n))

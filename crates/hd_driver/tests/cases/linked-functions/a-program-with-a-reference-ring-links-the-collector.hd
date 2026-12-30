@@ -1,11 +1,17 @@
 # @dump: functions
 # A program that builds a ring of references links the cycle collector
 # (`std/rt.cycle/collect`; `docs/compiler/wasm.md` §23.28, #649).
+use std.meta.inline
+
 struct Stop:
     next: *mut Stop?
 
+@inline(.Never)
+fn stop(next: *mut Stop?) -> *mut Stop:
+    box(Stop { next })
+
 pub fn main() -> void $ Console:
-    first := box(Stop { next: .None })
-    second := box(Stop { next: .Some(first) })
+    first := stop(.None)
+    second := stop(.Some(first))
     first.next = .Some(second)
     println("ring")

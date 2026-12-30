@@ -46,6 +46,7 @@ use pkg.tir.body.{
     PROJ_FIELD,
     READ_COPY,
     READ_MOVE,
+    REF_LOCAL,
     ROOT_LOCAL,
     ROOT_VALUE,
     is_const,
@@ -64,7 +65,7 @@ use pkg.tir.count.{
     read_info,
 }
 use pkg.tir.exits.cancel_releases
-use pkg.tir.facts.in_place
+use pkg.tir.facts.{in_place, local_in_place}
 use pkg.tir.slots.{Operand, Use, operands, slots}
 use pkg.tir.splice.{Edits, Insert, push_record}
 use pkg.tir.tag.{
@@ -77,6 +78,7 @@ use pkg.tir.tag.{
     I_EMPTY,
     I_PARAM_OWNED,
     READ,
+    REF,
     RELEASE,
     STORE,
     SWITCH_TAG,
@@ -367,6 +369,10 @@ fn prune(
         let key: u32? = .None
         if b.tags[i] == DROP:
             key = key_of(b, b.a[i])
+        else if b.tags[i] == REF && b.b[i] & REF_LOCAL == 0:
+            match local_in_place(b, b.a[i]):
+                .Some(l) => key = .Some(BARE_LOCAL | l)
+                .None => pass
         else if b.tags[i] == RELEASE:
             match read_info(b, i):
                 .Some(c) =>

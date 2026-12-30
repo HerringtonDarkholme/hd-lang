@@ -1,0 +1,961 @@
+# @dump: stdout
+# @build: dev | checked | release | release checked
+# Matrix of 6 ways to move a box out of a holder (`replace`, `take`,
+# `swap`, field read, pattern match, `List::pop`) x 6 ways to keep it
+# (return box, return struct, push to list, store through `&mut`, store
+# in map, capture in returned closure) x 2 (straight-line and in a loop),
+# each verified after allocation churn.
+use std.mem.{replace, swap, take}
+use std.meta.inline
+
+struct Item:
+    pub n: u32
+    pub xs: List[u32]
+
+struct Hold:
+    pub b: *Item
+    pub k: u32
+
+struct Maybe:
+    pub b: (*Item)? = .None
+
+struct Sink:
+    pub items: List[*Item] = []
+
+fn item(n: u32) -> Item:
+    Item { n, xs: [n, n + 1, n + 2] }
+
+fn churn(n: u32) -> u32:
+    let mut all: List[List[u32]] = []
+    for i in 0..n:
+        all.push([777 + i, 88, 99, 1000, 2000, 3000, 4000, 5000])
+    u32(all.len())
+
+fn val(b: *Item) -> u32:
+    b.n + b.xs[1] + b.xs[2]
+
+
+@inline(.Never)
+fn case_replace_ret_box_once(n: u32, cond: bool) -> *Item:
+    let mut h = Hold { b: box(item(n)), k: 1 }
+    let moved: *Item = replace(&mut h.b, box(item(n + 100)))
+    moved
+
+@inline(.Never)
+fn case_replace_ret_box_loop(n: u32, cond: bool) -> *Item:
+    let mut h = Hold { b: box(item(n + 50)), k: 1 }
+    let mut last: *Item = box(item(0))
+    for i in 0..4u32:
+        let moved: *Item = replace(&mut h.b, box(item(n + i * 3)))
+        if i != 2:
+            last = moved
+    last
+
+@inline(.Never)
+fn case_replace_ret_hold_once(n: u32, cond: bool) -> Hold:
+    let mut h = Hold { b: box(item(n)), k: 1 }
+    let moved: *Item = replace(&mut h.b, box(item(n + 100)))
+    Hold { b: moved, k: 7 }
+
+@inline(.Never)
+fn case_replace_ret_hold_loop(n: u32, cond: bool) -> Hold:
+    let mut h = Hold { b: box(item(n + 50)), k: 1 }
+    let mut last = Hold { b: box(item(0)), k: 0 }
+    for i in 0..4u32:
+        let moved: *Item = replace(&mut h.b, box(item(n + i * 3)))
+        if i != 2:
+            last = Hold { b: moved, k: i }
+    last
+
+@inline(.Never)
+fn case_replace_push_sink_once(n: u32, cond: bool, s: &mut Sink) -> void:
+    let mut h = Hold { b: box(item(n)), k: 1 }
+    let moved: *Item = replace(&mut h.b, box(item(n + 100)))
+    s.items.push(moved)
+
+@inline(.Never)
+fn case_replace_push_sink_loop(n: u32, cond: bool, s: &mut Sink) -> void:
+    let mut h = Hold { b: box(item(n + 50)), k: 1 }
+    for i in 0..4u32:
+        let moved: *Item = replace(&mut h.b, box(item(n + i * 3)))
+        if i != 2:
+            s.items.push(moved)
+
+@inline(.Never)
+fn case_replace_put_mut_once(n: u32, cond: bool, out: &mut Hold) -> void:
+    let mut h = Hold { b: box(item(n)), k: 1 }
+    let moved: *Item = replace(&mut h.b, box(item(n + 100)))
+    out.b = moved
+
+@inline(.Never)
+fn case_replace_put_mut_loop(n: u32, cond: bool, out: &mut Hold) -> void:
+    let mut h = Hold { b: box(item(n + 50)), k: 1 }
+    for i in 0..4u32:
+        let moved: *Item = replace(&mut h.b, box(item(n + i * 3)))
+        if i != 2:
+            out.b = moved
+
+@inline(.Never)
+fn case_replace_put_map_once(n: u32, cond: bool, key: u32, m_out: &mut Map[u32, *Item]) -> void:
+    let mut h = Hold { b: box(item(n)), k: 1 }
+    let moved: *Item = replace(&mut h.b, box(item(n + 100)))
+    m_out[key] = moved
+
+@inline(.Never)
+fn case_replace_put_map_loop(n: u32, cond: bool, key: u32, m_out: &mut Map[u32, *Item]) -> void:
+    let mut h = Hold { b: box(item(n + 50)), k: 1 }
+    for i in 0..4u32:
+        let moved: *Item = replace(&mut h.b, box(item(n + i * 3)))
+        if i != 2:
+            m_out[key + i] = moved
+
+@inline(.Never)
+fn case_replace_closure_once(n: u32, cond: bool) -> fn() -> u32:
+    let mut h = Hold { b: box(item(n)), k: 1 }
+    let moved: *Item = replace(&mut h.b, box(item(n + 100)))
+    fn() -> u32: val(moved)
+
+@inline(.Never)
+fn case_replace_closure_loop(n: u32, cond: bool) -> fn() -> u32:
+    let mut h = Hold { b: box(item(n + 50)), k: 1 }
+    let mut f: fn() -> u32 = fn() -> u32: 0
+    for i in 0..4u32:
+        let moved: *Item = replace(&mut h.b, box(item(n + i * 3)))
+        if i != 2:
+            f = fn() -> u32: val(moved)
+    f
+
+@inline(.Never)
+fn case_take_ret_box_once(n: u32, cond: bool) -> *Item:
+    let mut m = Maybe { b: .Some(box(item(n))) }
+    let moved: *Item = match take(&mut m.b):
+        .Some(x) => x
+        .None => box(item(0))
+    moved
+
+@inline(.Never)
+fn case_take_ret_box_loop(n: u32, cond: bool) -> *Item:
+    let mut m = Maybe {}
+    let mut last: *Item = box(item(0))
+    for i in 0..4u32:
+        m.b = .Some(box(item(n + i * 3)))
+        let moved: *Item = match take(&mut m.b):
+            .Some(x) => x
+            .None => box(item(0))
+        if i != 2:
+            last = moved
+    last
+
+@inline(.Never)
+fn case_take_ret_hold_once(n: u32, cond: bool) -> Hold:
+    let mut m = Maybe { b: .Some(box(item(n))) }
+    let moved: *Item = match take(&mut m.b):
+        .Some(x) => x
+        .None => box(item(0))
+    Hold { b: moved, k: 7 }
+
+@inline(.Never)
+fn case_take_ret_hold_loop(n: u32, cond: bool) -> Hold:
+    let mut m = Maybe {}
+    let mut last = Hold { b: box(item(0)), k: 0 }
+    for i in 0..4u32:
+        m.b = .Some(box(item(n + i * 3)))
+        let moved: *Item = match take(&mut m.b):
+            .Some(x) => x
+            .None => box(item(0))
+        if i != 2:
+            last = Hold { b: moved, k: i }
+    last
+
+@inline(.Never)
+fn case_take_push_sink_once(n: u32, cond: bool, s: &mut Sink) -> void:
+    let mut m = Maybe { b: .Some(box(item(n))) }
+    let moved: *Item = match take(&mut m.b):
+        .Some(x) => x
+        .None => box(item(0))
+    s.items.push(moved)
+
+@inline(.Never)
+fn case_take_push_sink_loop(n: u32, cond: bool, s: &mut Sink) -> void:
+    let mut m = Maybe {}
+    for i in 0..4u32:
+        m.b = .Some(box(item(n + i * 3)))
+        let moved: *Item = match take(&mut m.b):
+            .Some(x) => x
+            .None => box(item(0))
+        if i != 2:
+            s.items.push(moved)
+
+@inline(.Never)
+fn case_take_put_mut_once(n: u32, cond: bool, out: &mut Hold) -> void:
+    let mut m = Maybe { b: .Some(box(item(n))) }
+    let moved: *Item = match take(&mut m.b):
+        .Some(x) => x
+        .None => box(item(0))
+    out.b = moved
+
+@inline(.Never)
+fn case_take_put_mut_loop(n: u32, cond: bool, out: &mut Hold) -> void:
+    let mut m = Maybe {}
+    for i in 0..4u32:
+        m.b = .Some(box(item(n + i * 3)))
+        let moved: *Item = match take(&mut m.b):
+            .Some(x) => x
+            .None => box(item(0))
+        if i != 2:
+            out.b = moved
+
+@inline(.Never)
+fn case_take_put_map_once(n: u32, cond: bool, key: u32, m_out: &mut Map[u32, *Item]) -> void:
+    let mut m = Maybe { b: .Some(box(item(n))) }
+    let moved: *Item = match take(&mut m.b):
+        .Some(x) => x
+        .None => box(item(0))
+    m_out[key] = moved
+
+@inline(.Never)
+fn case_take_put_map_loop(n: u32, cond: bool, key: u32, m_out: &mut Map[u32, *Item]) -> void:
+    let mut m = Maybe {}
+    for i in 0..4u32:
+        m.b = .Some(box(item(n + i * 3)))
+        let moved: *Item = match take(&mut m.b):
+            .Some(x) => x
+            .None => box(item(0))
+        if i != 2:
+            m_out[key + i] = moved
+
+@inline(.Never)
+fn case_take_closure_once(n: u32, cond: bool) -> fn() -> u32:
+    let mut m = Maybe { b: .Some(box(item(n))) }
+    let moved: *Item = match take(&mut m.b):
+        .Some(x) => x
+        .None => box(item(0))
+    fn() -> u32: val(moved)
+
+@inline(.Never)
+fn case_take_closure_loop(n: u32, cond: bool) -> fn() -> u32:
+    let mut m = Maybe {}
+    let mut f: fn() -> u32 = fn() -> u32: 0
+    for i in 0..4u32:
+        m.b = .Some(box(item(n + i * 3)))
+        let moved: *Item = match take(&mut m.b):
+            .Some(x) => x
+            .None => box(item(0))
+        if i != 2:
+            f = fn() -> u32: val(moved)
+    f
+
+@inline(.Never)
+fn case_swap_ret_box_once(n: u32, cond: bool) -> *Item:
+    let mut a = Hold { b: box(item(n + 100)), k: 1 }
+    let mut c = Hold { b: box(item(n)), k: 2 }
+    swap(&mut a.b, &mut c.b)
+    let moved: *Item = a.b
+    moved
+
+@inline(.Never)
+fn case_swap_ret_box_loop(n: u32, cond: bool) -> *Item:
+    let mut a = Hold { b: box(item(n + 50)), k: 1 }
+    let mut last: *Item = box(item(0))
+    for i in 0..4u32:
+        let mut c = Hold { b: box(item(n + i * 3)), k: 2 }
+        swap(&mut a.b, &mut c.b)
+        let moved: *Item = a.b
+        if i != 2:
+            last = moved
+    last
+
+@inline(.Never)
+fn case_swap_ret_hold_once(n: u32, cond: bool) -> Hold:
+    let mut a = Hold { b: box(item(n + 100)), k: 1 }
+    let mut c = Hold { b: box(item(n)), k: 2 }
+    swap(&mut a.b, &mut c.b)
+    let moved: *Item = a.b
+    Hold { b: moved, k: 7 }
+
+@inline(.Never)
+fn case_swap_ret_hold_loop(n: u32, cond: bool) -> Hold:
+    let mut a = Hold { b: box(item(n + 50)), k: 1 }
+    let mut last = Hold { b: box(item(0)), k: 0 }
+    for i in 0..4u32:
+        let mut c = Hold { b: box(item(n + i * 3)), k: 2 }
+        swap(&mut a.b, &mut c.b)
+        let moved: *Item = a.b
+        if i != 2:
+            last = Hold { b: moved, k: i }
+    last
+
+@inline(.Never)
+fn case_swap_push_sink_once(n: u32, cond: bool, s: &mut Sink) -> void:
+    let mut a = Hold { b: box(item(n + 100)), k: 1 }
+    let mut c = Hold { b: box(item(n)), k: 2 }
+    swap(&mut a.b, &mut c.b)
+    let moved: *Item = a.b
+    s.items.push(moved)
+
+@inline(.Never)
+fn case_swap_push_sink_loop(n: u32, cond: bool, s: &mut Sink) -> void:
+    let mut a = Hold { b: box(item(n + 50)), k: 1 }
+    for i in 0..4u32:
+        let mut c = Hold { b: box(item(n + i * 3)), k: 2 }
+        swap(&mut a.b, &mut c.b)
+        let moved: *Item = a.b
+        if i != 2:
+            s.items.push(moved)
+
+@inline(.Never)
+fn case_swap_put_mut_once(n: u32, cond: bool, out: &mut Hold) -> void:
+    let mut a = Hold { b: box(item(n + 100)), k: 1 }
+    let mut c = Hold { b: box(item(n)), k: 2 }
+    swap(&mut a.b, &mut c.b)
+    let moved: *Item = a.b
+    out.b = moved
+
+@inline(.Never)
+fn case_swap_put_mut_loop(n: u32, cond: bool, out: &mut Hold) -> void:
+    let mut a = Hold { b: box(item(n + 50)), k: 1 }
+    for i in 0..4u32:
+        let mut c = Hold { b: box(item(n + i * 3)), k: 2 }
+        swap(&mut a.b, &mut c.b)
+        let moved: *Item = a.b
+        if i != 2:
+            out.b = moved
+
+@inline(.Never)
+fn case_swap_put_map_once(n: u32, cond: bool, key: u32, m_out: &mut Map[u32, *Item]) -> void:
+    let mut a = Hold { b: box(item(n + 100)), k: 1 }
+    let mut c = Hold { b: box(item(n)), k: 2 }
+    swap(&mut a.b, &mut c.b)
+    let moved: *Item = a.b
+    m_out[key] = moved
+
+@inline(.Never)
+fn case_swap_put_map_loop(n: u32, cond: bool, key: u32, m_out: &mut Map[u32, *Item]) -> void:
+    let mut a = Hold { b: box(item(n + 50)), k: 1 }
+    for i in 0..4u32:
+        let mut c = Hold { b: box(item(n + i * 3)), k: 2 }
+        swap(&mut a.b, &mut c.b)
+        let moved: *Item = a.b
+        if i != 2:
+            m_out[key + i] = moved
+
+@inline(.Never)
+fn case_swap_closure_once(n: u32, cond: bool) -> fn() -> u32:
+    let mut a = Hold { b: box(item(n + 100)), k: 1 }
+    let mut c = Hold { b: box(item(n)), k: 2 }
+    swap(&mut a.b, &mut c.b)
+    let moved: *Item = a.b
+    fn() -> u32: val(moved)
+
+@inline(.Never)
+fn case_swap_closure_loop(n: u32, cond: bool) -> fn() -> u32:
+    let mut a = Hold { b: box(item(n + 50)), k: 1 }
+    let mut f: fn() -> u32 = fn() -> u32: 0
+    for i in 0..4u32:
+        let mut c = Hold { b: box(item(n + i * 3)), k: 2 }
+        swap(&mut a.b, &mut c.b)
+        let moved: *Item = a.b
+        if i != 2:
+            f = fn() -> u32: val(moved)
+    f
+
+@inline(.Never)
+fn case_field_ret_box_once(n: u32, cond: bool) -> *Item:
+    let h1 = Hold { b: box(item(n)), k: 1 }
+    let h2 = Hold { b: box(item(n + 100)), k: 2 }
+    let r: &Hold = if cond: &h1 else: &h2
+    let moved: *Item = r.b
+    moved
+
+@inline(.Never)
+fn case_field_ret_box_loop(n: u32, cond: bool) -> *Item:
+    let mut last: *Item = box(item(0))
+    for i in 0..4u32:
+        let h1 = Hold { b: box(item(n + i * 3)), k: 1 }
+        let h2 = Hold { b: box(item(n + i * 3 + 100)), k: 2 }
+        let r: &Hold = if cond: &h1 else: &h2
+        let moved: *Item = r.b
+        if i != 2:
+            last = moved
+    last
+
+@inline(.Never)
+fn case_field_ret_hold_once(n: u32, cond: bool) -> Hold:
+    let h1 = Hold { b: box(item(n)), k: 1 }
+    let h2 = Hold { b: box(item(n + 100)), k: 2 }
+    let r: &Hold = if cond: &h1 else: &h2
+    let moved: *Item = r.b
+    Hold { b: moved, k: 7 }
+
+@inline(.Never)
+fn case_field_ret_hold_loop(n: u32, cond: bool) -> Hold:
+    let mut last = Hold { b: box(item(0)), k: 0 }
+    for i in 0..4u32:
+        let h1 = Hold { b: box(item(n + i * 3)), k: 1 }
+        let h2 = Hold { b: box(item(n + i * 3 + 100)), k: 2 }
+        let r: &Hold = if cond: &h1 else: &h2
+        let moved: *Item = r.b
+        if i != 2:
+            last = Hold { b: moved, k: i }
+    last
+
+@inline(.Never)
+fn case_field_push_sink_once(n: u32, cond: bool, s: &mut Sink) -> void:
+    let h1 = Hold { b: box(item(n)), k: 1 }
+    let h2 = Hold { b: box(item(n + 100)), k: 2 }
+    let r: &Hold = if cond: &h1 else: &h2
+    let moved: *Item = r.b
+    s.items.push(moved)
+
+@inline(.Never)
+fn case_field_push_sink_loop(n: u32, cond: bool, s: &mut Sink) -> void:
+    for i in 0..4u32:
+        let h1 = Hold { b: box(item(n + i * 3)), k: 1 }
+        let h2 = Hold { b: box(item(n + i * 3 + 100)), k: 2 }
+        let r: &Hold = if cond: &h1 else: &h2
+        let moved: *Item = r.b
+        if i != 2:
+            s.items.push(moved)
+
+@inline(.Never)
+fn case_field_put_mut_once(n: u32, cond: bool, out: &mut Hold) -> void:
+    let h1 = Hold { b: box(item(n)), k: 1 }
+    let h2 = Hold { b: box(item(n + 100)), k: 2 }
+    let r: &Hold = if cond: &h1 else: &h2
+    let moved: *Item = r.b
+    out.b = moved
+
+@inline(.Never)
+fn case_field_put_mut_loop(n: u32, cond: bool, out: &mut Hold) -> void:
+    for i in 0..4u32:
+        let h1 = Hold { b: box(item(n + i * 3)), k: 1 }
+        let h2 = Hold { b: box(item(n + i * 3 + 100)), k: 2 }
+        let r: &Hold = if cond: &h1 else: &h2
+        let moved: *Item = r.b
+        if i != 2:
+            out.b = moved
+
+@inline(.Never)
+fn case_field_put_map_once(n: u32, cond: bool, key: u32, m_out: &mut Map[u32, *Item]) -> void:
+    let h1 = Hold { b: box(item(n)), k: 1 }
+    let h2 = Hold { b: box(item(n + 100)), k: 2 }
+    let r: &Hold = if cond: &h1 else: &h2
+    let moved: *Item = r.b
+    m_out[key] = moved
+
+@inline(.Never)
+fn case_field_put_map_loop(n: u32, cond: bool, key: u32, m_out: &mut Map[u32, *Item]) -> void:
+    for i in 0..4u32:
+        let h1 = Hold { b: box(item(n + i * 3)), k: 1 }
+        let h2 = Hold { b: box(item(n + i * 3 + 100)), k: 2 }
+        let r: &Hold = if cond: &h1 else: &h2
+        let moved: *Item = r.b
+        if i != 2:
+            m_out[key + i] = moved
+
+@inline(.Never)
+fn case_field_closure_once(n: u32, cond: bool) -> fn() -> u32:
+    let h1 = Hold { b: box(item(n)), k: 1 }
+    let h2 = Hold { b: box(item(n + 100)), k: 2 }
+    let r: &Hold = if cond: &h1 else: &h2
+    let moved: *Item = r.b
+    fn() -> u32: val(moved)
+
+@inline(.Never)
+fn case_field_closure_loop(n: u32, cond: bool) -> fn() -> u32:
+    let mut f: fn() -> u32 = fn() -> u32: 0
+    for i in 0..4u32:
+        let h1 = Hold { b: box(item(n + i * 3)), k: 1 }
+        let h2 = Hold { b: box(item(n + i * 3 + 100)), k: 2 }
+        let r: &Hold = if cond: &h1 else: &h2
+        let moved: *Item = r.b
+        if i != 2:
+            f = fn() -> u32: val(moved)
+    f
+
+@inline(.Never)
+fn case_pattern_ret_box_once(n: u32, cond: bool) -> *Item:
+    let m = Maybe { b: .Some(box(item(n))) }
+    let moved: *Item = match m:
+        Maybe { b: .Some(x) } => x
+        _ => box(item(0))
+    moved
+
+@inline(.Never)
+fn case_pattern_ret_box_loop(n: u32, cond: bool) -> *Item:
+    let mut last: *Item = box(item(0))
+    for i in 0..4u32:
+        let m = Maybe { b: .Some(box(item(n + i * 3))) }
+        let moved: *Item = match m:
+            Maybe { b: .Some(x) } => x
+            _ => box(item(0))
+        if i != 2:
+            last = moved
+    last
+
+@inline(.Never)
+fn case_pattern_ret_hold_once(n: u32, cond: bool) -> Hold:
+    let m = Maybe { b: .Some(box(item(n))) }
+    let moved: *Item = match m:
+        Maybe { b: .Some(x) } => x
+        _ => box(item(0))
+    Hold { b: moved, k: 7 }
+
+@inline(.Never)
+fn case_pattern_ret_hold_loop(n: u32, cond: bool) -> Hold:
+    let mut last = Hold { b: box(item(0)), k: 0 }
+    for i in 0..4u32:
+        let m = Maybe { b: .Some(box(item(n + i * 3))) }
+        let moved: *Item = match m:
+            Maybe { b: .Some(x) } => x
+            _ => box(item(0))
+        if i != 2:
+            last = Hold { b: moved, k: i }
+    last
+
+@inline(.Never)
+fn case_pattern_push_sink_once(n: u32, cond: bool, s: &mut Sink) -> void:
+    let m = Maybe { b: .Some(box(item(n))) }
+    let moved: *Item = match m:
+        Maybe { b: .Some(x) } => x
+        _ => box(item(0))
+    s.items.push(moved)
+
+@inline(.Never)
+fn case_pattern_push_sink_loop(n: u32, cond: bool, s: &mut Sink) -> void:
+    for i in 0..4u32:
+        let m = Maybe { b: .Some(box(item(n + i * 3))) }
+        let moved: *Item = match m:
+            Maybe { b: .Some(x) } => x
+            _ => box(item(0))
+        if i != 2:
+            s.items.push(moved)
+
+@inline(.Never)
+fn case_pattern_put_mut_once(n: u32, cond: bool, out: &mut Hold) -> void:
+    let m = Maybe { b: .Some(box(item(n))) }
+    let moved: *Item = match m:
+        Maybe { b: .Some(x) } => x
+        _ => box(item(0))
+    out.b = moved
+
+@inline(.Never)
+fn case_pattern_put_mut_loop(n: u32, cond: bool, out: &mut Hold) -> void:
+    for i in 0..4u32:
+        let m = Maybe { b: .Some(box(item(n + i * 3))) }
+        let moved: *Item = match m:
+            Maybe { b: .Some(x) } => x
+            _ => box(item(0))
+        if i != 2:
+            out.b = moved
+
+@inline(.Never)
+fn case_pattern_put_map_once(n: u32, cond: bool, key: u32, m_out: &mut Map[u32, *Item]) -> void:
+    let m = Maybe { b: .Some(box(item(n))) }
+    let moved: *Item = match m:
+        Maybe { b: .Some(x) } => x
+        _ => box(item(0))
+    m_out[key] = moved
+
+@inline(.Never)
+fn case_pattern_put_map_loop(n: u32, cond: bool, key: u32, m_out: &mut Map[u32, *Item]) -> void:
+    for i in 0..4u32:
+        let m = Maybe { b: .Some(box(item(n + i * 3))) }
+        let moved: *Item = match m:
+            Maybe { b: .Some(x) } => x
+            _ => box(item(0))
+        if i != 2:
+            m_out[key + i] = moved
+
+@inline(.Never)
+fn case_pattern_closure_once(n: u32, cond: bool) -> fn() -> u32:
+    let m = Maybe { b: .Some(box(item(n))) }
+    let moved: *Item = match m:
+        Maybe { b: .Some(x) } => x
+        _ => box(item(0))
+    fn() -> u32: val(moved)
+
+@inline(.Never)
+fn case_pattern_closure_loop(n: u32, cond: bool) -> fn() -> u32:
+    let mut f: fn() -> u32 = fn() -> u32: 0
+    for i in 0..4u32:
+        let m = Maybe { b: .Some(box(item(n + i * 3))) }
+        let moved: *Item = match m:
+            Maybe { b: .Some(x) } => x
+            _ => box(item(0))
+        if i != 2:
+            f = fn() -> u32: val(moved)
+    f
+
+@inline(.Never)
+fn case_pop_ret_box_once(n: u32, cond: bool) -> *Item:
+    let mut xs: List[*Item] = []
+    let mut ys: List[*Item] = []
+    xs.push(box(item(n)))
+    ys.push(box(item(n + 100)))
+    let r: &mut List[*Item] = if cond: &mut xs else: &mut ys
+    let moved: *Item = match r.pop():
+        .Some(x) => x
+        .None => box(item(0))
+    moved
+
+@inline(.Never)
+fn case_pop_ret_box_loop(n: u32, cond: bool) -> *Item:
+    let mut xs: List[*Item] = []
+    let mut ys: List[*Item] = []
+    let mut last: *Item = box(item(0))
+    for i in 0..4u32:
+        xs.push(box(item(n + i * 3)))
+        ys.push(box(item(n + i * 3 + 100)))
+        let r: &mut List[*Item] = if cond: &mut xs else: &mut ys
+        let moved: *Item = match r.pop():
+            .Some(x) => x
+            .None => box(item(0))
+        if i != 2:
+            last = moved
+    last
+
+@inline(.Never)
+fn case_pop_ret_hold_once(n: u32, cond: bool) -> Hold:
+    let mut xs: List[*Item] = []
+    let mut ys: List[*Item] = []
+    xs.push(box(item(n)))
+    ys.push(box(item(n + 100)))
+    let r: &mut List[*Item] = if cond: &mut xs else: &mut ys
+    let moved: *Item = match r.pop():
+        .Some(x) => x
+        .None => box(item(0))
+    Hold { b: moved, k: 7 }
+
+@inline(.Never)
+fn case_pop_ret_hold_loop(n: u32, cond: bool) -> Hold:
+    let mut xs: List[*Item] = []
+    let mut ys: List[*Item] = []
+    let mut last = Hold { b: box(item(0)), k: 0 }
+    for i in 0..4u32:
+        xs.push(box(item(n + i * 3)))
+        ys.push(box(item(n + i * 3 + 100)))
+        let r: &mut List[*Item] = if cond: &mut xs else: &mut ys
+        let moved: *Item = match r.pop():
+            .Some(x) => x
+            .None => box(item(0))
+        if i != 2:
+            last = Hold { b: moved, k: i }
+    last
+
+@inline(.Never)
+fn case_pop_push_sink_once(n: u32, cond: bool, s: &mut Sink) -> void:
+    let mut xs: List[*Item] = []
+    let mut ys: List[*Item] = []
+    xs.push(box(item(n)))
+    ys.push(box(item(n + 100)))
+    let r: &mut List[*Item] = if cond: &mut xs else: &mut ys
+    let moved: *Item = match r.pop():
+        .Some(x) => x
+        .None => box(item(0))
+    s.items.push(moved)
+
+@inline(.Never)
+fn case_pop_push_sink_loop(n: u32, cond: bool, s: &mut Sink) -> void:
+    let mut xs: List[*Item] = []
+    let mut ys: List[*Item] = []
+    for i in 0..4u32:
+        xs.push(box(item(n + i * 3)))
+        ys.push(box(item(n + i * 3 + 100)))
+        let r: &mut List[*Item] = if cond: &mut xs else: &mut ys
+        let moved: *Item = match r.pop():
+            .Some(x) => x
+            .None => box(item(0))
+        if i != 2:
+            s.items.push(moved)
+
+@inline(.Never)
+fn case_pop_put_mut_once(n: u32, cond: bool, out: &mut Hold) -> void:
+    let mut xs: List[*Item] = []
+    let mut ys: List[*Item] = []
+    xs.push(box(item(n)))
+    ys.push(box(item(n + 100)))
+    let r: &mut List[*Item] = if cond: &mut xs else: &mut ys
+    let moved: *Item = match r.pop():
+        .Some(x) => x
+        .None => box(item(0))
+    out.b = moved
+
+@inline(.Never)
+fn case_pop_put_mut_loop(n: u32, cond: bool, out: &mut Hold) -> void:
+    let mut xs: List[*Item] = []
+    let mut ys: List[*Item] = []
+    for i in 0..4u32:
+        xs.push(box(item(n + i * 3)))
+        ys.push(box(item(n + i * 3 + 100)))
+        let r: &mut List[*Item] = if cond: &mut xs else: &mut ys
+        let moved: *Item = match r.pop():
+            .Some(x) => x
+            .None => box(item(0))
+        if i != 2:
+            out.b = moved
+
+@inline(.Never)
+fn case_pop_put_map_once(n: u32, cond: bool, key: u32, m_out: &mut Map[u32, *Item]) -> void:
+    let mut xs: List[*Item] = []
+    let mut ys: List[*Item] = []
+    xs.push(box(item(n)))
+    ys.push(box(item(n + 100)))
+    let r: &mut List[*Item] = if cond: &mut xs else: &mut ys
+    let moved: *Item = match r.pop():
+        .Some(x) => x
+        .None => box(item(0))
+    m_out[key] = moved
+
+@inline(.Never)
+fn case_pop_put_map_loop(n: u32, cond: bool, key: u32, m_out: &mut Map[u32, *Item]) -> void:
+    let mut xs: List[*Item] = []
+    let mut ys: List[*Item] = []
+    for i in 0..4u32:
+        xs.push(box(item(n + i * 3)))
+        ys.push(box(item(n + i * 3 + 100)))
+        let r: &mut List[*Item] = if cond: &mut xs else: &mut ys
+        let moved: *Item = match r.pop():
+            .Some(x) => x
+            .None => box(item(0))
+        if i != 2:
+            m_out[key + i] = moved
+
+@inline(.Never)
+fn case_pop_closure_once(n: u32, cond: bool) -> fn() -> u32:
+    let mut xs: List[*Item] = []
+    let mut ys: List[*Item] = []
+    xs.push(box(item(n)))
+    ys.push(box(item(n + 100)))
+    let r: &mut List[*Item] = if cond: &mut xs else: &mut ys
+    let moved: *Item = match r.pop():
+        .Some(x) => x
+        .None => box(item(0))
+    fn() -> u32: val(moved)
+
+@inline(.Never)
+fn case_pop_closure_loop(n: u32, cond: bool) -> fn() -> u32:
+    let mut xs: List[*Item] = []
+    let mut ys: List[*Item] = []
+    let mut f: fn() -> u32 = fn() -> u32: 0
+    for i in 0..4u32:
+        xs.push(box(item(n + i * 3)))
+        ys.push(box(item(n + i * 3 + 100)))
+        let r: &mut List[*Item] = if cond: &mut xs else: &mut ys
+        let moved: *Item = match r.pop():
+            .Some(x) => x
+            .None => box(item(0))
+        if i != 2:
+            f = fn() -> u32: val(moved)
+    f
+
+pub fn main() -> void $ Console:
+    let mut direct: List[*Item] = []
+    let mut holds: List[Hold] = []
+    let mut sink = Sink {}
+    let mut muts: List[Hold] = []
+    let mut m_out: Map[u32, *Item] = {}
+    let mut fns: List[fn() -> u32] = []
+    let mut seed: u32 = 10
+    let mut mkey: u32 = 0
+    direct.push(case_replace_ret_box_once(seed, true))
+    seed += 1
+    holds.push(case_replace_ret_hold_once(seed, true))
+    seed += 1
+    case_replace_push_sink_once(seed, true, &mut sink)
+    seed += 1
+    let mut h_slot = Hold { b: box(item(0)), k: 0 }
+    case_replace_put_mut_once(seed, true, &mut h_slot)
+    muts.push(h_slot)
+    seed += 1
+    case_replace_put_map_once(seed, true, mkey, &mut m_out)
+    mkey += 10
+    seed += 1
+    fns.push(case_replace_closure_once(seed, true))
+    seed += 1
+    direct.push(case_replace_ret_box_loop(seed, true))
+    seed += 1
+    holds.push(case_replace_ret_hold_loop(seed, true))
+    seed += 1
+    case_replace_push_sink_loop(seed, true, &mut sink)
+    seed += 1
+    let mut h_slot = Hold { b: box(item(0)), k: 0 }
+    case_replace_put_mut_loop(seed, true, &mut h_slot)
+    muts.push(h_slot)
+    seed += 1
+    case_replace_put_map_loop(seed, true, mkey, &mut m_out)
+    mkey += 10
+    seed += 1
+    fns.push(case_replace_closure_loop(seed, true))
+    seed += 1
+    direct.push(case_take_ret_box_once(seed, true))
+    seed += 1
+    holds.push(case_take_ret_hold_once(seed, true))
+    seed += 1
+    case_take_push_sink_once(seed, true, &mut sink)
+    seed += 1
+    let mut h_slot = Hold { b: box(item(0)), k: 0 }
+    case_take_put_mut_once(seed, true, &mut h_slot)
+    muts.push(h_slot)
+    seed += 1
+    case_take_put_map_once(seed, true, mkey, &mut m_out)
+    mkey += 10
+    seed += 1
+    fns.push(case_take_closure_once(seed, true))
+    seed += 1
+    direct.push(case_take_ret_box_loop(seed, true))
+    seed += 1
+    holds.push(case_take_ret_hold_loop(seed, true))
+    seed += 1
+    case_take_push_sink_loop(seed, true, &mut sink)
+    seed += 1
+    let mut h_slot = Hold { b: box(item(0)), k: 0 }
+    case_take_put_mut_loop(seed, true, &mut h_slot)
+    muts.push(h_slot)
+    seed += 1
+    case_take_put_map_loop(seed, true, mkey, &mut m_out)
+    mkey += 10
+    seed += 1
+    fns.push(case_take_closure_loop(seed, true))
+    seed += 1
+    direct.push(case_swap_ret_box_once(seed, true))
+    seed += 1
+    holds.push(case_swap_ret_hold_once(seed, true))
+    seed += 1
+    case_swap_push_sink_once(seed, true, &mut sink)
+    seed += 1
+    let mut h_slot = Hold { b: box(item(0)), k: 0 }
+    case_swap_put_mut_once(seed, true, &mut h_slot)
+    muts.push(h_slot)
+    seed += 1
+    case_swap_put_map_once(seed, true, mkey, &mut m_out)
+    mkey += 10
+    seed += 1
+    fns.push(case_swap_closure_once(seed, true))
+    seed += 1
+    direct.push(case_swap_ret_box_loop(seed, true))
+    seed += 1
+    holds.push(case_swap_ret_hold_loop(seed, true))
+    seed += 1
+    case_swap_push_sink_loop(seed, true, &mut sink)
+    seed += 1
+    let mut h_slot = Hold { b: box(item(0)), k: 0 }
+    case_swap_put_mut_loop(seed, true, &mut h_slot)
+    muts.push(h_slot)
+    seed += 1
+    case_swap_put_map_loop(seed, true, mkey, &mut m_out)
+    mkey += 10
+    seed += 1
+    fns.push(case_swap_closure_loop(seed, true))
+    seed += 1
+    direct.push(case_field_ret_box_once(seed, true))
+    seed += 1
+    holds.push(case_field_ret_hold_once(seed, true))
+    seed += 1
+    case_field_push_sink_once(seed, true, &mut sink)
+    seed += 1
+    let mut h_slot = Hold { b: box(item(0)), k: 0 }
+    case_field_put_mut_once(seed, true, &mut h_slot)
+    muts.push(h_slot)
+    seed += 1
+    case_field_put_map_once(seed, true, mkey, &mut m_out)
+    mkey += 10
+    seed += 1
+    fns.push(case_field_closure_once(seed, true))
+    seed += 1
+    direct.push(case_field_ret_box_loop(seed, true))
+    seed += 1
+    holds.push(case_field_ret_hold_loop(seed, true))
+    seed += 1
+    case_field_push_sink_loop(seed, true, &mut sink)
+    seed += 1
+    let mut h_slot = Hold { b: box(item(0)), k: 0 }
+    case_field_put_mut_loop(seed, true, &mut h_slot)
+    muts.push(h_slot)
+    seed += 1
+    case_field_put_map_loop(seed, true, mkey, &mut m_out)
+    mkey += 10
+    seed += 1
+    fns.push(case_field_closure_loop(seed, true))
+    seed += 1
+    direct.push(case_pattern_ret_box_once(seed, true))
+    seed += 1
+    holds.push(case_pattern_ret_hold_once(seed, true))
+    seed += 1
+    case_pattern_push_sink_once(seed, true, &mut sink)
+    seed += 1
+    let mut h_slot = Hold { b: box(item(0)), k: 0 }
+    case_pattern_put_mut_once(seed, true, &mut h_slot)
+    muts.push(h_slot)
+    seed += 1
+    case_pattern_put_map_once(seed, true, mkey, &mut m_out)
+    mkey += 10
+    seed += 1
+    fns.push(case_pattern_closure_once(seed, true))
+    seed += 1
+    direct.push(case_pattern_ret_box_loop(seed, true))
+    seed += 1
+    holds.push(case_pattern_ret_hold_loop(seed, true))
+    seed += 1
+    case_pattern_push_sink_loop(seed, true, &mut sink)
+    seed += 1
+    let mut h_slot = Hold { b: box(item(0)), k: 0 }
+    case_pattern_put_mut_loop(seed, true, &mut h_slot)
+    muts.push(h_slot)
+    seed += 1
+    case_pattern_put_map_loop(seed, true, mkey, &mut m_out)
+    mkey += 10
+    seed += 1
+    fns.push(case_pattern_closure_loop(seed, true))
+    seed += 1
+    direct.push(case_pop_ret_box_once(seed, true))
+    seed += 1
+    holds.push(case_pop_ret_hold_once(seed, true))
+    seed += 1
+    case_pop_push_sink_once(seed, true, &mut sink)
+    seed += 1
+    let mut h_slot = Hold { b: box(item(0)), k: 0 }
+    case_pop_put_mut_once(seed, true, &mut h_slot)
+    muts.push(h_slot)
+    seed += 1
+    case_pop_put_map_once(seed, true, mkey, &mut m_out)
+    mkey += 10
+    seed += 1
+    fns.push(case_pop_closure_once(seed, true))
+    seed += 1
+    direct.push(case_pop_ret_box_loop(seed, true))
+    seed += 1
+    holds.push(case_pop_ret_hold_loop(seed, true))
+    seed += 1
+    case_pop_push_sink_loop(seed, true, &mut sink)
+    seed += 1
+    let mut h_slot = Hold { b: box(item(0)), k: 0 }
+    case_pop_put_mut_loop(seed, true, &mut h_slot)
+    muts.push(h_slot)
+    seed += 1
+    case_pop_put_map_loop(seed, true, mkey, &mut m_out)
+    mkey += 10
+    seed += 1
+    fns.push(case_pop_closure_loop(seed, true))
+    seed += 1
+    if churn(120) != 120:
+        return
+    let mut s1: u32 = 0
+    for b in &direct:
+        s1 += val(*b)
+    let mut s2: u32 = 0
+    for h in &holds:
+        s2 += val(h.b)
+    let mut s3: u32 = 0
+    for b in &sink.items:
+        s3 += val(*b)
+    let mut s4: u32 = 0
+    for h in &muts:
+        s4 += val(h.b)
+    let mut s5: u32 = 0
+    for (_, b) in &m_out:
+        s5 += val(*b)
+    let mut s6: u32 = 0
+    for f in &fns:
+        s6 += f()
+    println("$s1 $s2 $s3 $s4 $s5 $s6")

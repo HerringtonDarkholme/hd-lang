@@ -25,7 +25,7 @@
   (import "fixture" "rt:new/class-14" (func $rt:new/class-14 (param i32 i32) (result i32)))
   (import "fixture" "impl[T < Eq] Eq for T?.eq[std.process.Stdio]" (func $"impl[T < Eq] Eq for T?.eq[std.process.Stdio]" (param i32 i32) (result i32)))
   (import "fixture" "release_value[std.process.Stdio?]" (func $"release_value[std.process.Stdio?]" (param i32 i32 i32 i64 i32)))
-  (import "fixture" "str_append" (func $str_append (param i32 i32 i32 i32) (result i32 i32)))
+  (import "fixture" "rt:str_append" (func $rt:str_append (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "retain_value[std.process.ProcessError]" (func $"retain_value[std.process.ProcessError]" (param i32 i32 i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
@@ -4654,7 +4654,7 @@
               local.get $t32
               local.get $t28
               local.get $t27
-              call $str_append
+              call $rt:str_append
               local.set $t32
               local.set $t9
               local.get $t28
@@ -4770,7 +4770,7 @@
   (import "fixture" "rt:new/class-14" (func $rt:new/class-14 (param i32 i32) (result i32)))
   (import "fixture" "impl[T < Eq] Eq for T?.eq[std.process.Stdio]" (func $"impl[T < Eq] Eq for T?.eq[std.process.Stdio]" (param i32 i32) (result i32)))
   (import "fixture" "release_value[std.process.Stdio?]" (func $"release_value[std.process.Stdio?]" (param i32 i32 i32 i64 i32)))
-  (import "fixture" "str_append" (func $str_append (param i32 i32 i32 i32) (result i32 i32)))
+  (import "fixture" "rt:str_append" (func $rt:str_append (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "retain_value[std.process.ProcessError]" (func $"retain_value[std.process.ProcessError]" (param i32 i32 i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
@@ -11055,7 +11055,7 @@
               local.get $t31
               local.get $t30
               local.get $t29
-              call $str_append
+              call $rt:str_append
               local.set $t31
               local.set $t9
               local.get $t30

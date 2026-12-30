@@ -11,7 +11,11 @@ struct Link:
 fn copied(value: string) -> string:
     value
 
+@inline(.Never)
+fn make() -> *mut Link:
+    box(Link { next: .None })
+
 pub fn main() -> void $ Console:
-    let value = box(Link { next: .None })
+    let value = make()
     value.next = .Some(value)
     println(copied("owned ${7}"))

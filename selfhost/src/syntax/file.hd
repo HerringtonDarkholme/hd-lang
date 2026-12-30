@@ -30,3 +30,7 @@ impl File:
     ## The file's columns, for the compiler and other instances.
     pub fn columns(&self) -> List[u8]:
         file_columns(self.parse, &self.skim)
+
+    ## The file's skim bytes.
+    pub fn skim_bytes(&self) -> List[u8]:
+        self.skim.clone()

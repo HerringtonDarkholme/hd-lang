@@ -5,29 +5,82 @@
 ##
 ## Cost: one pass to number the candidates, then the worklist of
 ## `pkg.own.reach`: O(candidates a fact holds * (instructions + reads)).
+use pkg.own.addresses.{numeric, raw_address}
 use pkg.own.cx.OwnCx
 use pkg.own.frame.{FrameUse, Mark}
 use pkg.own.origins.{NOWHERE, Origins, origins_below}
-use pkg.own.reach.{Reach, new_reach}
-use pkg.own.shape.{closure_to_frame_fn, is_loan_value}
+use pkg.own.reach.{Reach, borrowed_trait_receiver, is_counted_dyn, new_reach}
+use pkg.own.shape.{arg_count, arg_of, closure_to_frame_fn, dyn_view, is_loan_value}
 use pkg.own.shared.Shared
 use pkg.tir.body.{
+    BARE_LOCAL,
     Body,
     CAP_COPY,
     CAP_MOVE,
     CAP_SHARED,
+    KIND_HANDLE,
+    KIND_INIT,
     L_PARAM,
+    L_VIEW,
+    READ_BORROW,
+    REF_FRAME,
     REF_LOCAL,
+    ROOT_LOCAL,
+    ROOT_PTR,
+    ROOT_VALUE,
     S_FRAME_ENV,
     S_GENERIC,
     S_ONCE,
     is_const,
     word,
 }
-use pkg.tir.facts.{local_in_place, recursive_bindings, shares}
-use pkg.tir.slots.{Operand, Use, operands}
-use pkg.tir.tag.{CLOSURE, COPY_STRUCT, NEW_STRUCT, NEW_TUPLE, NEW_VARIANT, READ, REF, STORE}
-use pkg.tir.topo.{Topology, view}
+use pkg.tir.facts.{buckets, local_in_place, params, recursive_bindings, shares}
+use pkg.tir.slots.{Operand, Use, for_blocks, may_run, operands}
+use pkg.tir.tag.{
+    BLOCK,
+    BOX,
+    BREAK,
+    CALL,
+    CALL_VALUE,
+    CLOSURE,
+    COERCE,
+    CONTEXT_NEW,
+    CONTINUE,
+    COPY_STRUCT,
+    C_REF_AS_PROVIDER,
+    C_REF_TO_TRAIT_VALUE,
+    C_SUPERTRAIT,
+    DEFAULT_CALL,
+    DEFER,
+    DROP,
+    FLAG_CLEAR,
+    FLAG_SET,
+    HOLE,
+    INTRINSIC,
+    I_CELL_FLAG,
+    I_EMPTY,
+    I_PARAM_OWNED,
+    I_STR_EQ,
+    I_TAG_MAP,
+    LOAN_BEGIN,
+    LOAN_CLOSE,
+    LOAN_END,
+    LOOP,
+    NEW_STRUCT,
+    NEW_TUPLE,
+    NEW_VARIANT,
+    POISON as POISON_TAG,
+    READ,
+    REF,
+    RELEASE,
+    RETAIN,
+    RETURN,
+    STORE,
+    TO_ARM,
+    UNREACHABLE,
+    WITH,
+}
+use pkg.tir.topo.{Topology, is_await, view}
 use pkg.types.intern.NONE
 
 # A loop round: the first instruction of the innermost loop, and the
@@ -244,10 +297,171 @@ fn number(b: &Body, topo: &Topology, t: &mut Reach, p: &Plan, coerces: &List[(u3
                 if sub == 0:
                     propose(t, p, b.cap_local[usize(capture)])
 
+# Whether `b` has any closure capture or root counted `Ref` for rules 6 and 8.
+fn has_candidates(b: &Body, topo: &Topology) -> bool:
+    if !b.cap_local.is_empty():
+        return true
+    if b.kind == KIND_HANDLE || b.kind == KIND_INIT:
+        return false
+    for i in 0..b.len():
+        if b.tags[i] == REF && b.b[i] & REF_LOCAL == 0 && topo.sub[i] == 0:
+            return true
+    false
+
+# Root locals whose counted `Ref` (`box(e)`) may live in a frame slot instead
+# of a heap cell: owned, uncaptured, declared in sub-body 0, with every `Ref`
+# in sub-body 0 and every counted `Ref` a whole thin counted reference in the
+# same loop round as the declaration. Returns `(candidates, already_framed)`.
+fn box_locals(
+    b: &Body,
+    topo: &Topology,
+    cx: *dyn OwnCx,
+    t: &Reach,
+    undecided: bool,
+) -> (List[u32], List[bool]):
+    locals := b.local_ty.len()
+    let mut already: List[bool] = List::filled(locals, false)
+    if b.kind == KIND_HANDLE || b.kind == KIND_INIT:
+        return ([], already)
+    let mut bad: List[bool] = [for l in 0..locals => (
+        b.local_flags[l] & (L_PARAM | L_VIEW) != 0
+        || t.decl[l] == NONE
+    )]
+    for c in &b.cap_local:
+        bad[usize(*c)] = true
+    for (_, c) in &b.inlined.shared:
+        bad[usize(b.cap_local[usize(c)])] = true
+    let mut has_counted: List[bool] = List::filled(locals, false)
+    for i in 0..b.len():
+        tag := b.tags[i]
+        if tag == STORE:
+            match local_in_place(b, b.a[i]):
+                .Some(l) =>
+                    if topo.sub[i] != 0 || is_loan_value(b, b.b[i]):
+                        bad[usize(l)] = true
+                .None => pass
+        else if tag == REF:
+            match local_in_place(b, b.a[i]):
+                .Some(l) =>
+                    u := usize(l)
+                    if topo.sub[i] != 0:
+                        bad[u] = true
+                    else if b.b[i] & REF_LOCAL == 0:
+                        ok := (
+                            view(b, b.a[i]).whole()
+                            && cx.thin_counted_reference(b.ty[i])
+                            && loop_round(topo, i) == t.round[u]
+                        )
+                        if !ok:
+                            bad[u] = true
+                        else:
+                            has_counted[u] = true
+                            if b.b[i] & REF_FRAME != 0:
+                                already[u] = true
+                .None => pass
+    let mut cands: List[u32] = []
+    for l in 0..locals:
+        if has_counted[l] && !bad[l] && (undecided || already[l]):
+            cands.push(word(l))
+    (cands, already)
+
+# Checks box-stack candidates against `Context` / provider installation and
+# counted `*dyn Trait` (`known = false`) safety. A counted `*dyn Trait` may
+# only carry a promoted box when it is exclusively a promoted box (never joined
+# with a heap `*dyn` or stored in a multi-store/addressed local) and every
+# callee receiving it has a pure `noescape_arg` summary (zero retains/releases).
+# Returns `(disqualified_origins, pure_frame_values)`.
+fn check_boxes(
+    b: &Body,
+    topo: &Topology,
+    cx: *dyn OwnCx,
+    t: &Reach,
+    box_bits: &Origins,
+) -> (Origins, List[bool]):
+    n := b.len()
+    locals := b.local_ty.len()
+    if box_bits.is_empty():
+        return (NOWHERE, List::filled(n, false))
+    in_root := [for s in &topo.sub => *s == 0]
+    fo := b.frame_objects(
+        &in_root,
+        fn(i: usize) -> bool:
+            (
+                b.tags[i] == REF
+                && b.b[i] & REF_LOCAL == 0
+                && local_in_place(b, b.a[i]).is_some_and(fn(l): t.bit[usize(l)].meets(box_bits))
+            )
+        , fn(i: usize) -> bool: (b.coercion(i) == C_REF_TO_TRAIT_VALUE || b.coercion(i) == C_SUPERTRAIT) && !is_const(b.a[i]) && usize(b.a[i]) < n && (is_counted_dyn(cx, b.ty[usize(b.a[i])]) || !cx.trait_value_widens(b.ty[usize(b.a[i])], b.ty[i])) && dyn_view(b, cx, i).is_none(),
+        fn(i: usize) -> bool: cx.trait_value(b.ty[i])
+    )
+    pure := fo.values
+    store_count := &fo.store_count
+    store_val := &fo.store_val
+    let mut bad = NOWHERE
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    for i in 0..n:
+        tag := b.tags[i]
+        if tag == CONTEXT_NEW || (tag == COERCE && b.coercion(i) == C_REF_AS_PROVIDER):
+            operands(b, i, &mut scratch, &mut ops)
+            for op in &ops:
+                bad = bad.with(t.of(op.value).within(box_bits))
+        if is_counted_dyn(cx, b.ty[i]):
+            o := t.of(word(i)).within(box_bits)
+            if !o.is_empty() && !pure[i]:
+                bad = bad.with(o)
+        if tag == STORE:
+            v := b.b[i]
+            if !is_const(v) && usize(v) < n && is_counted_dyn(cx, b.ty[usize(v)]):
+                o := t.of(v).within(box_bits)
+                if !o.is_empty():
+                    p := view(b, b.a[i])
+                    ok := (
+                        p.whole()
+                        && p.local()
+                            .is_some_and(
+                                fn(l): store_count[usize(l)] == 1 && store_val[usize(l)] == v
+                            )
+                        && pure[usize(v)]
+                    )
+                    if !ok:
+                        bad = bad.with(o)
+        if tag == CALL || tag == CALL_VALUE:
+            operands(b, i, &mut scratch, &mut ops)
+            for op in &ops:
+                v := op.value
+                if !is_const(v) && usize(v) < n && is_counted_dyn(cx, b.ty[usize(v)]):
+                    o := t.of(v).within(box_bits)
+                    if !o.is_empty():
+                        ok := match arg_of(op):
+                            .Some(k) =>
+                                (
+                                    tag == CALL
+                                    && (
+                                        borrowed_trait_receiver(b, cx, i, v, k)
+                                        || b.callee(i)
+                                            .is_some_and(
+                                                fn(c):
+                                                    cx.noescape_arg(&c, usize(k), arg_count(b, i))
+                                            )
+                                    )
+                                )
+                            .None => false
+                        if !ok:
+                            bad = bad.with(o)
+        # A value with a `Drop` hook may run after an eagerly dropped box
+        # (or in a mutual/self cycle) and dereference the pointer it holds.
+        if cx.holds_drop(b.ty[i]) != .No:
+            bad = bad.with(t.of(word(i)).within(box_bits))
+    for l in 0..locals:
+        if cx.holds_drop(b.local_ty[l]) != .No:
+            bad = bad.with(t.held_of(l).within(box_bits))
+    (bad, pure)
+
 ## Rules 6 and 8 in a body with no suspension point in its root: marks the
-## captures of each frame cell, the environments and the objects kept in
-## the frame, and gives each use of what may point into one of those
-## locals.
+## captures of each frame cell, the environments, objects, and non-escaping
+## boxes/trait coercions kept in the frame, and gives each use of what may
+## point into one of those locals.
 pub fn cell_uses(
     b: &Body,
     topo: &Topology,
@@ -257,7 +471,7 @@ pub fn cell_uses(
     uses: &mut List[FrameUse],
     marks: &mut List[Mark],
 ) -> void:
-    if b.cap_local.is_empty():
+    if !has_candidates(b, topo):
         return
     let mut t = new_reach()
     t.cells = true
@@ -271,8 +485,15 @@ pub fn cell_uses(
         t.coerce_src[usize(i)] = l
     plan := classify(b, topo, &envs, &coerces)
     number(b, topo, &mut t, &plan, &coerces)
+    let (boxes, already_framed) = box_locals(b, topo, cx, &t, undecided)
+    let mut box_bits = NOWHERE
+    for l in &boxes:
+        if t.bit[usize(*l)].is_empty():
+            t.candidate(*l)
+            box_bits = box_bits.with(t.bit[usize(*l)])
     if t.cands.is_empty():
         return
+    t.box_bits = box_bits
     # A copied local's slot is its closure's environment.
     let mut lent_bits = NOWHERE
     for l in &t.cands:
@@ -288,6 +509,14 @@ pub fn cell_uses(
     kept := origins_below(t.cands.len()).without(&t.out)
     # A frame environment is a function value only locals and calls hold.
     kept_env := kept.without(&aggregated(b, &t))
+    let (bad_boxes, pure_boxes) = check_boxes(b, topo, cx, &t, &box_bits)
+    # A promoted thin `*T`/`*mut T` box always counts via `known = true`
+    # (`retain_known`/`release_known`), including inside non-escaping aggregates;
+    # `check_boxes` still forbids non-pure counted `*dyn Trait` and `Context`.
+    let mut kept_box = kept.without(&bad_boxes).within(&box_bits)
+    for l in &boxes:
+        if already_framed[usize(*l)]:
+            kept_box = kept_box.with(t.bit[usize(*l)])
     let mut staying = NOWHERE
     # A closure keeps its environment in the frame when every local it
     # captures stays there; one a pass already moved there stays.
@@ -312,9 +541,10 @@ pub fn cell_uses(
         if closure_to_frame_fn(b, usize(i)) || t.bit[usize(l)].meets(&kept_env):
             objects.push(i)
             staying = staying.with(t.bit[usize(l)])
-    frame := kept.without(&lent_bits).with(staying)
+    frame := kept.without(&lent_bits).without(&box_bits).with(staying).with(kept_box)
     if frame.is_empty():
         return
+    let mut dyns: List[u32] = []
     for i in 0..b.len():
         let (used, raw) = t.used_at(b, cx, i)
         for k in used.within(&frame).bits():
@@ -331,6 +561,18 @@ pub fn cell_uses(
             for c in start..end:
                 if b.cap_mode[c] == CAP_SHARED && t.bit[usize(b.cap_local[c])].meets(&frame):
                     marks.push(.Capture(word(c)))
+        else if b.tags[i] == REF && !kept_box.is_empty():
+            match local_in_place(b, b.a[i]):
+                .Some(l) if t.bit[usize(l)].meets(&kept_box) => marks.push(.Reference(word(i)))
+                _ => pass
+        else if b.tags[i] == COERCE && !kept_box.is_empty():
+            k := b.coercion(i)
+            if (
+                (k == C_REF_TO_TRAIT_VALUE || k == C_SUPERTRAIT)
+                && dyn_view(b, cx, i).is_none()
+                && (b.dyn_in_frame(i) || pure_boxes[i] && t.of(word(i)).meets(&kept_box))
+            ):
+                dyns.push(word(i))
     for (_, c) in &b.inlined.shared:
         if t.bit[usize(b.cap_local[usize(c)])].meets(&frame):
             marks.push(.Capture(c))
@@ -338,3 +580,508 @@ pub fn cell_uses(
         marks.push(.Env(b.a[usize(*i)]))
     for i in &objects:
         marks.push(.Object(*i))
+    for i in &dyns:
+        marks.push(.Dyn(*i))
+
+fn val_bits(v: u32, val: &List[u64]) -> u64:
+    if v == NONE || is_const(v) || usize(v) >= val.len(): 0 else: val[usize(v)]
+
+# The parameter bits carried by place word `w`'s root (local, value, or ptr).
+# O(1), allocates nothing.
+fn place_root_bits(b: &Body, w: u32, val: &List[u64], loc: &List[u64]) -> u64:
+    if w & BARE_LOCAL != 0:
+        l := usize(w & ~BARE_LOCAL)
+        return if l < loc.len(): loc[l] else: 0
+    at := usize(w)
+    let .Some(n) = b.at(at) else:
+        return 0
+    if usize(n) < 2 || at + 3 > b.extra.len():
+        return 0
+    root := b.extra[at + 1]
+    id := b.extra[at + 2]
+    if root == ROOT_LOCAL:
+        if usize(id) < loc.len(): loc[usize(id)] else: 0
+    else if root == ROOT_VALUE || root == ROOT_PTR:
+        val_bits(id, val)
+    else:
+        0
+
+# The root local of place word `w` (even across `PROJ_DEREF`), or `NONE`.
+fn place_root_local(b: &Body, w: u32) -> u32:
+    if w & BARE_LOCAL != 0:
+        return w & ~BARE_LOCAL
+    at := usize(w)
+    let .Some(n) = b.at(at) else:
+        return NONE
+    if usize(n) < 2 || at + 3 > b.extra.len() || b.extra[at + 1] != ROOT_LOCAL:
+        return NONE
+    b.extra[at + 2]
+
+fn inert_escape_tag(tag: u8) -> bool:
+    (
+        tag == DROP
+        || tag == LOAN_END
+        || tag == LOAN_BEGIN
+        || tag == LOAN_CLOSE
+        || tag == FLAG_SET
+        || tag == FLAG_CLEAR
+        || tag == RETAIN
+        || tag == RELEASE
+        || tag == DEFER
+        || tag == CONTINUE
+        || tag == UNREACHABLE
+        || tag == TO_ARM
+        || tag == HOLE
+        || tag == POISON_TAG
+        || tag == BOX
+    )
+
+fn pure_intrinsic(kind: u32) -> bool:
+    (
+        kind == I_STR_EQ
+        || kind == I_PARAM_OWNED
+        || kind == I_CELL_FLAG
+        || kind == I_EMPTY
+        || kind == I_TAG_MAP
+    )
+
+# Whether a value of `ty` may show where a parameter lies.
+fn shows(cx: *dyn OwnCx, ty: u32) -> bool:
+    cx.counted(ty) || cx.holds(ty) || raw_address(cx, ty) && !numeric(ty)
+
+# Runs one instruction `i` of `parameter_escapes`, updating `val`, `loc`,
+# `break_bits`, and `escaped`. Returns `(grew_val, grew_loc_or_NONE, grew_break_or_NONE)`.
+fn escape_step(
+    b: &Body,
+    cx: *dyn OwnCx,
+    i: usize,
+    live: u64,
+    dyn_param_mask: u64,
+    val: &mut List[u64],
+    loc: &mut List[u64],
+    break_bits: &mut List[u64],
+    escaped: &mut u64,
+    scratch: &mut List[Operand],
+    ops: &mut List[Use],
+    blocks: &mut List[u32],
+) -> (bool, u32, u32):
+    tag := b.tags[i]
+    if inert_escape_tag(tag):
+        return (false, NONE, NONE)
+    if tag == READ:
+        m := place_root_bits(b, b.a[i], val, loc) & live
+        if m == 0:
+            return (false, NONE, NONE)
+        ty := b.ty[i]
+        if (
+            b.b[i] != READ_BORROW
+            && !cx.plain_reference(ty)
+            && !cx.function_value(ty)
+            && (cx.counted(ty) || cx.holds_drop(ty) != .No)
+        ):
+            *escaped |= m
+            return (false, NONE, NONE)
+        if !shows(cx, ty):
+            return (false, NONE, NONE)
+        grew := m & ~val[i] != 0
+        if grew:
+            val[i] |= m
+        return (grew, NONE, NONE)
+    if tag == REF:
+        m := place_root_bits(b, b.a[i], val, loc) & live
+        grew := m & ~val[i] != 0
+        if grew:
+            val[i] |= m
+        return (grew, NONE, NONE)
+    if tag == STORE:
+        m := val_bits(b.b[i], val) & live
+        if m == 0:
+            return (false, NONE, NONE)
+        match b.place_local(b.a[i]):
+            .Some((l, _)) =>
+                u := usize(l)
+                if m & ~loc[u] != 0:
+                    loc[u] |= m
+                    return (false, l, NONE)
+                return (false, NONE, NONE)
+            .None =>
+                # Storing through a dereference (`[*$param .field]`, `[ptr %p]`,
+                # global, etc.) may write caller or heap memory.
+                *escaped |= m
+                return (false, NONE, NONE)
+    if tag == COERCE:
+        m := val_bits(b.a[i], val) & live
+        if m == 0:
+            return (false, NONE, NONE)
+        if b.coercion(i) == C_REF_AS_PROVIDER:
+            *escaped |= m
+            return (false, NONE, NONE)
+        grew := m & ~val[i] != 0
+        if grew:
+            val[i] |= m
+        return (grew, NONE, NONE)
+    if tag == CONTEXT_NEW || tag == RETURN || is_await(tag):
+        operands(b, i, scratch, ops)
+        for op in &*ops:
+            *escaped |= val_bits(op.value, val) & live
+        return (false, NONE, NONE)
+    if tag == CLOSURE:
+        let (start, end) = caps(b, i)
+        let mut m: u64 = 0
+        for c in start..end:
+            m |= loc[usize(b.cap_local[c])]
+        m &= live
+        if m == 0:
+            return (false, NONE, NONE)
+        if (
+            b.sub_flags.get(usize(b.a[i])).unwrap_or(0) & S_FRAME_ENV != 0
+            && !cx.function_suspends(b.ty[i])
+        ):
+            grew := m & ~val[i] != 0
+            if grew:
+                val[i] |= m
+            return (grew, NONE, NONE)
+        *escaped |= m
+        return (false, NONE, NONE)
+    if tag == BREAK:
+        m := val_bits(b.b[i], val) & live
+        if m == 0:
+            return (false, NONE, NONE)
+        x := b.label_inst.get(usize(b.a[i])).unwrap_or(NONE)
+        if x != NONE && usize(x) < break_bits.len() && m & ~break_bits[usize(x)] != 0:
+            break_bits[usize(x)] |= m
+            return (false, NONE, x)
+        return (false, NONE, NONE)
+    if tag == BLOCK:
+        m := (val_bits(b.b[i], val) | break_bits[i]) & live
+        grew := m & ~val[i] != 0
+        if grew:
+            val[i] |= m
+        return (grew, NONE, NONE)
+    if tag == CALL || tag == CALL_VALUE || tag == DEFAULT_CALL || tag == INTRINSIC:
+        operands(b, i, scratch, ops)
+        if tag == INTRINSIC:
+            if !pure_intrinsic(b.a[i] & 0x7FFFFFFF):
+                for op in &*ops:
+                    *escaped |= val_bits(op.value, val) & live
+            return (false, NONE, NONE)
+        if tag == DEFAULT_CALL:
+            for op in &*ops:
+                *escaped |= val_bits(op.value, val) & live
+            return (false, NONE, NONE)
+        let mut res: u64 = 0
+        if tag == CALL:
+            callee := b.callee(i)
+            n_args := arg_count(b, i)
+            keeps_res := cx.holds_local_ref(b.ty[i]) || cx.holds_suspension(b.ty[i])
+            for op in &*ops:
+                m := val_bits(op.value, val) & live
+                if m == 0:
+                    continue
+                match arg_of(op):
+                    .Some(k) =>
+                        if borrowed_trait_receiver(b, cx, i, op.value, k):
+                            non_dyn := m & ~dyn_param_mask
+                            if non_dyn != 0:
+                                *escaped |= non_dyn
+                            if keeps_res:
+                                res |= m & dyn_param_mask
+                            continue
+                        match &callee:
+                            .Some(c) =>
+                                cm := cx.call_memory(&c)
+                                derives := (
+                                    cm == .Derive(k)
+                                    || cm == .Load(k)
+                                    || (
+                                        cx.plain_result(&c)
+                                        && cx.raw_addresses(&c) == (if k < 32:
+                                            1u32 << usize(k)
+                                        else:
+                                            0)
+                                    )
+                                )
+                                if cm == .Address(k):
+                                    *escaped |= m
+                                else if derives:
+                                    res |= m
+                                else if cx.call_reads_storage_only(&c):
+                                    pass
+                                else if cx.keeps(&c, usize(k), n_args):
+                                    *escaped |= m
+                                else if keeps_res:
+                                    res |= m
+                            .None => *escaped |= m
+                    .None => *escaped |= m
+        else:
+            # `CALL_VALUE`: callee is unknown, so every argument escapes; calling
+            # a parameter closure itself only carries its bits to a counted/ref
+            # result. A raw address is none, as `Addresses` has it: only an
+            # intrinsic makes one.
+            res_carries := cx.counted(b.ty[i]) || cx.holds(b.ty[i])
+            for op in &*ops:
+                m := val_bits(op.value, val) & live
+                if m == 0:
+                    continue
+                match arg_of(op):
+                    .Some(_) => *escaped |= m
+                    .None =>
+                        if op.value == b.a[i]:
+                            if res_carries:
+                                res |= m
+                        else:
+                            *escaped |= m
+        grew := res & ~val[i] != 0
+        if grew:
+            val[i] |= res
+        return (grew, NONE, NONE)
+    let mut m: u64 = break_bits[i]
+    if may_run(tag):
+        blocks.clear()
+        for_blocks(b, i, blocks)
+        for blk in &*blocks:
+            m |= val[usize(*blk)]
+    operands(b, i, scratch, ops)
+    for op in &*ops:
+        if tag == WITH && op.role == .Consume:
+            *escaped |= val_bits(op.value, val) & live
+        else:
+            m |= val_bits(op.value, val)
+    if tag == WITH:
+        for op in &*scratch:
+            match op.slot:
+                .Provider => *escaped |= val_bits(op.value, val) & live
+                .ProviderRef => *escaped |= val_bits(op.value, val) & live
+                _ => pass
+    m &= live
+    grew := m & ~val[i] != 0
+    if grew:
+        val[i] |= m
+    (grew, NONE, NONE)
+
+## Which parameters of a non-suspending body may escape or be copied/retained
+## through any borrowing chain, store through a dereference, return, capture,
+## context, or keeping call (including callees whose ABI passes them `.Lent`).
+## Extends `derived.kept` (`base_kept`) with a `u64` bitmask dataflow pass so
+## `out.noescape` / `cx.keeps` is sound for stack promotion.
+##
+## A closure's object in the frame has the count of a static one, which no
+## retain or release changes. So a parameter that is a function value escapes
+## only where a copy of it goes, whatever `base_kept` says, which counts the
+## copies: `f(x)` of a parameter lent later is one here.
+##
+## Cost: one flat `O(instructions + locals)` forward pass in the common case
+## (no loop-carried local growth); when a `LOOP` causes a local to grow after
+## an earlier read, a lazy `u64` worklist converges in `O(min(params, 64) * N)`.
+pub fn parameter_escapes(b: &Body, cx: *dyn OwnCx, base_kept: u64) -> u64:
+    if !cx.summarizes():
+        return base_kept
+    list := params(b)
+    n := b.len()
+    locals_n := b.local_ty.len()
+    let base = base_kept
+    let mut target_mask: u64 = 0
+    let mut dyn_param_mask: u64 = 0
+    let mut loc: List[u64] = List::filled(locals_n, 0)
+    for k in 0..list.len():
+        if k >= 64:
+            break
+        bit := 1u64 << u64(k)
+        l := usize(list[k])
+        ty := b.local_ty[l]
+        if cx.function_value(ty):
+            base &= ~bit
+        if base & bit != 0:
+            continue
+        if !shows(cx, ty):
+            continue
+        target_mask |= bit
+        if is_counted_dyn(cx, ty):
+            dyn_param_mask |= bit
+        loc[l] = bit
+    if target_mask == 0:
+        return base
+    let mut val: List[u64] = List::filled(n, 0)
+    let mut break_bits: List[u64] = List::filled(n, 0)
+    let mut read_loc: List[bool] = List::filled(locals_n, false)
+    let mut grown_back: List[u32] = []
+    let mut has_loop = false
+    let mut escaped = base
+    let mut scratch: List[Operand] = []
+    let mut ops: List[Use] = []
+    let mut blocks: List[u32] = []
+    for i in 0..n:
+        live := target_mask & ~escaped
+        if live == 0:
+            return escaped
+        tag := b.tags[i]
+        if tag == LOOP:
+            has_loop = true
+        else if tag == READ || tag == REF:
+            rl := place_root_local(b, b.a[i])
+            if rl != NONE && usize(rl) < locals_n:
+                read_loc[usize(rl)] = true
+        else if tag == CLOSURE:
+            let (start, end) = caps(b, i)
+            for c in start..end:
+                cl := usize(b.cap_local[c])
+                if cl < locals_n:
+                    read_loc[cl] = true
+        let (_, grew_loc, _) = escape_step(
+            b,
+            cx,
+            i,
+            live,
+            dyn_param_mask,
+            &mut val,
+            &mut loc,
+            &mut break_bits,
+            &mut escaped,
+            &mut scratch,
+            &mut ops,
+            &mut blocks,
+        )
+        if grew_loc != NONE && read_loc[usize(grew_loc)]:
+            grown_back.push(grew_loc)
+    for r in &b.sub_root:
+        if usize(*r) < n:
+            escaped |= val[usize(*r)]
+    if !has_loop || grown_back.is_empty() || (target_mask & ~escaped) == 0:
+        return escaped
+    # Rare path: a loop wrote new parameter bits into a local that was already
+    # read earlier. Build reverse-use buckets once and converge on a worklist.
+    let mut val_from: List[u32] = []
+    let mut val_to: List[u32] = []
+    let mut loc_from: List[u32] = []
+    let mut loc_to: List[u32] = []
+    for i in 0..n:
+        tag := b.tags[i]
+        if inert_escape_tag(tag):
+            continue
+        wi := word(i)
+        if tag == READ || tag == REF:
+            rl := place_root_local(b, b.a[i])
+            if rl != NONE && usize(rl) < locals_n:
+                loc_from.push(rl)
+                loc_to.push(wi)
+        else if tag == CLOSURE:
+            let (start, end) = caps(b, i)
+            for c in start..end:
+                loc_from.push(b.cap_local[c])
+                loc_to.push(wi)
+        if may_run(tag):
+            blocks.clear()
+            for_blocks(b, i, &mut blocks)
+            for blk in &blocks:
+                val_from.push(*blk)
+                val_to.push(wi)
+        operands(b, i, &mut scratch, &mut ops)
+        for op in &ops:
+            if !is_const(op.value) && usize(op.value) < n:
+                val_from.push(op.value)
+                val_to.push(wi)
+    v_users := buckets(n, &val_from)
+    l_users := buckets(locals_n, &loc_from)
+    let mut queue: List[usize] = []
+    let mut in_queue: List[bool] = List::filled(n, false)
+    for l in &grown_back:
+        u := usize(*l)
+        for k in l_users.from(u)..l_users.to(u):
+            t := usize(loc_to[usize(l_users.items[k])])
+            if !in_queue[t]:
+                in_queue[t] = true
+                queue.push(t)
+    let mut head: usize = 0
+    while head < queue.len():
+        live := target_mask & ~escaped
+        if live == 0:
+            return escaped
+        i := queue[head]
+        head += 1
+        in_queue[i] = false
+        let (grew_val, grew_loc, grew_brk) = escape_step(
+            b,
+            cx,
+            i,
+            live,
+            dyn_param_mask,
+            &mut val,
+            &mut loc,
+            &mut break_bits,
+            &mut escaped,
+            &mut scratch,
+            &mut ops,
+            &mut blocks,
+        )
+        if grew_val:
+            for k in v_users.from(i)..v_users.to(i):
+                t := usize(val_to[usize(v_users.items[k])])
+                if !in_queue[t]:
+                    in_queue[t] = true
+                    queue.push(t)
+        if grew_loc != NONE:
+            u := usize(grew_loc)
+            for k in l_users.from(u)..l_users.to(u):
+                t := usize(loc_to[usize(l_users.items[k])])
+                if !in_queue[t]:
+                    in_queue[t] = true
+                    queue.push(t)
+        if grew_brk != NONE:
+            t := usize(grew_brk)
+            if !in_queue[t]:
+                in_queue[t] = true
+                queue.push(t)
+    for r in &b.sub_root:
+        if usize(*r) < n:
+            escaped |= val[usize(*r)]
+    escaped
+
+tests:
+    use std.testing.assert_equal
+    use pkg.own.draft.{TEXT, draft, table}
+    use pkg.tir.body.READ_COPY
+    use pkg.types.pool.{I32, USIZE}
+
+    # What escapes of `fn(f, x)` whose body `then` writes after `g := f`, where
+    # the count of the copy is what `derived.kept` takes for a kept `f`.
+    fn escapes(then: string) -> u64:
+        callable := 1_000_020u32
+        let mut cx = table()
+        cx.summarizing = true
+        cx.functions = [callable]
+        cx.counted.push(callable)
+        cx.keeps_args = then == "pass-on"
+        let mut d = draft()
+        f := d.param(callable)
+        x := d.param(u32(I32))
+        g := d.empty(callable)
+        first := d.b.get(f, READ_COPY, callable, 1)
+        d.b.set(g, first, 1)
+        again := d.b.get(g, READ_COPY, callable, 1)
+        given := d.b.get(x, READ_COPY, u32(I32), 1)
+        if then == "return":
+            _ := d.b.emit(RETURN, again, NONE, u32(I32), 1)
+        else if then == "pass-on" || then == "lend-on":
+            _ := d.call(50, [again], u32(I32))
+        else:
+            args := d.b.call_args_record(&[given], &.None)
+            made := if then == "calls-for-text":
+                TEXT
+            else if then == "calls-for-size":
+                u32(USIZE)
+            else:
+                u32(I32)
+            got := d.b.emit(CALL_VALUE, again, args, made, 1)
+            _ := d.b.emit(RETURN, got, NONE, made, 1)
+        parameter_escapes(&d.body(), box(cx), 1)
+
+    it("lets a function value escape only where a copy of it goes"):
+        for (then, escaped) in [
+            ("calls", 0u64),
+            ("calls-for-size", 0),
+            ("calls-for-text", 1),
+            ("lend-on", 0),
+            ("pass-on", 1),
+            ("return", 1),
+        ]:
+            assert_equal((then, escapes(then)), (then, escaped))

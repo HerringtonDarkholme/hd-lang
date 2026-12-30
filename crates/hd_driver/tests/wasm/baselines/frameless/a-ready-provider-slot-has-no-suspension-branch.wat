@@ -4,8 +4,8 @@
   (import "fixture" "rt:alloc_class/1" (func $rt:alloc_class/1 (result i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 6 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t2 i32) (local $t0 i32) (local $t1 i32)
@@ -59,7 +59,7 @@
     call $"println[i32]"
     ;; 22 |     $.with(Read=box(Ready { value: 7 })):
     local.get $t2
-    call $rt:release_ref
+    call $rt:release_known
   )
   (func $read (param $provider0 i32) (param $provider0.vtable i32) (result i32)
     ;; 19 |     $.use(Read).read!()
@@ -80,8 +80,9 @@
 (module
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32)
@@ -105,7 +106,7 @@
     i32.ge_u
     if
       local.get $t0
-      call $rt:release_ref
+      call $rt:release_known
     end
   )
   (func $read (param $provider0 i32) (param $provider0.vtable i32) (result i32)

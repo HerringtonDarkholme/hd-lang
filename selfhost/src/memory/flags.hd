@@ -1,0 +1,165 @@
+## Which drop flags follow a local's value in its slot or cell: for a type with
+## a `Drop` hook, one for each path that owns something, one that says whether
+## there is a value at all, or none. They are the drop flags of rustc's
+## elaboration, kept in memory since every body that shares the local reads
+## them, and as there only a path that some code may leave empty gets one.
+##
+## A cell is freed by code that knows its type alone, so it has every flag. So
+## has a local that a closure captures, whose other body reads them. A frame
+## slot of no closure is its function's alone: where a statement names a part,
+## the slot has every flag; where the slot may stay unfilled it has the one for
+## the value, which a question of a part reads too; and else the value there is
+## whole or gone, and its release is the type's own.
+##
+## The flags are part of the kind of a storage row. They rest on the kind that
+## `pkg.memory.by_value` leaves, so they are found after it.
+##
+## Cost: linear in the storage rows, and one pass over the body where a slot
+## holds a type with a hook.
+use pkg.emit.layout.Cx
+use pkg.own.storage.{BOX_ZERO, IN_SLOT}
+use pkg.tir.body.{Body, FLAG_PATHS, FLAG_ROOT, L_UNREAD_SLOT}
+use pkg.tir.tag
+use pkg.tir.topo.view
+use pkg.types.intern.NONE
+
+## Adds to each storage row of `b` the flags that its local's value has.
+pub fn run(cx: &mut Cx, b: &mut Body) -> void:
+    if b.storage.is_empty():
+        return
+    # The slots that hold a type with a hook, each with the flags it needs.
+    let mut slots: Map[u32, u8] = {}
+    for k in 0..b.storage.len():
+        let (_, l, kind) = b.storage[k]
+        t := b.local_ty[usize(l)]
+        if !cx.is_value(cx.strip(t)) || !cx.holds_drop(t):
+            continue
+        if kind != IN_SLOT:
+            b.storage[k]._2 = kind | FLAG_PATHS
+        else if b.local_flags[usize(l)] & L_UNREAD_SLOT == 0:
+            slots[l] = 0
+    if slots.is_empty():
+        return
+    for l in &b.cap_local:
+        need(&mut slots, *l, FLAG_PATHS)
+    for i in 0..b.len():
+        t := b.tags[i]
+        if t == tag.BOX:
+            if b.b[i] & BOX_ZERO != 0:
+                need(&mut slots, b.a[i], FLAG_ROOT)
+            continue
+        if t != tag.FLAG_SET && t != tag.FLAG_CLEAR && (t != tag.STORE || b.b[i] != NONE):
+            continue
+        p := view(b, b.a[i])
+        let .Some(l) = p.local() else:
+            continue
+        if t == tag.STORE:
+            if p.whole():
+                need(&mut slots, l, FLAG_ROOT)
+        else if !p.whole() && !p.has_deref(b):
+            need(&mut slots, l, FLAG_PATHS)
+    for k in 0..b.storage.len():
+        let (_, l, kind) = b.storage[k]
+        if kind == IN_SLOT:
+            b.storage[k]._2 = slots.get(&l).copied().unwrap_or(IN_SLOT)
+
+# Has the slot of `l`, when it is one of `slots`, hold the flags `which`: those
+# of its paths have the value's own among them.
+fn need(slots: &mut Map[u32, u8], l: u32, which: u8) -> void:
+    match slots.get(&l).copied():
+        .Some(had) if had != FLAG_PATHS => slots[l] = which
+        _ => pass
+
+tests:
+    use std.testing.assert_equal
+    use pkg.emit.layout.{DROP, new_cx, new_env}
+    use pkg.memory.verify.check
+    use pkg.own.draft.{Draft, draft}
+    use pkg.own.storage.IN_CELL
+    use pkg.tir.body.{BARE_LOCAL, CAP_FRAME, Place, Proj}
+    use pkg.types.pool.{EMPTY_LIST, I32, VOID, new_pool}
+
+    # The types of a body: one with a `Drop` hook and an `i32` for its field.
+    fn types() -> (Cx, u32):
+        let mut cx = new_cx(new_pool(), new_env(), false)
+        t := cx.pool.intern_ty(&.Adt(.Declared(5), EMPTY_LIST))
+        cx.env.add(t, t, DROP, [], [u32(I32)])
+        (cx, t)
+
+    # The flags of a local with a hook that lives in `kind`, in a body with what
+    # `make` adds, and what the verifier says once they are `then`.
+    fn kept(kind: u8, make: fn(&mut Draft, u32) -> void, then: u8?) -> (u8, string?):
+        let (mut cx, t) = types()
+        let mut d = draft()
+        l := d.local(t)
+        make(&mut d, l)
+        let mut b = d.body()
+        b.storage = [(0, l, kind)]
+        run(&mut cx, &mut b)
+        found := b.storage[0]._2
+        assert_equal(check(&mut cx, &b), .None)
+        b.storage[0]._2 = then.unwrap_or(found)
+        (found, check(&mut cx, &b))
+
+    fn clears(d: &mut Draft, l: u32, proj: List[Proj]) -> void:
+        part := d.b.place(&Place { root: .Local(l), proj })
+        _ := d.b.emit(tag.FLAG_CLEAR, part, 0, u32(VOID), NONE)
+
+    it("a slot whose value is whole or gone has no flag, and a cell has all"):
+        whole := fn(d: &mut Draft, l: u32) -> void:
+            clears(d, l, [])
+            clears(d, l, [.Deref, .Field(0)])
+        assert_equal(kept(IN_SLOT, whole, .None), (IN_SLOT, .None))
+        assert_equal(kept(IN_CELL, whole, .None), (IN_CELL | FLAG_PATHS, .None))
+        assert_equal(
+            kept(IN_CELL, whole, .Some(IN_CELL | FLAG_ROOT))._1,
+            .Some("the cell of \$0 has not every drop flag"),
+        )
+
+    it("a slot some part of which is moved out alone has every flag"):
+        parted := fn(d: &mut Draft, l: u32) -> void: clears(d, l, [.Field(0)])
+        assert_equal(kept(IN_SLOT, parted, .None), (FLAG_PATHS, .None))
+        for less in [IN_SLOT, FLAG_ROOT]:
+            assert_equal(
+                kept(IN_SLOT, parted, .Some(less))
+                    ._1
+                    .map(fn(why): why.contains("a part's flag that its slot does not have")),
+                .Some(true),
+            )
+
+    it("a slot that may stay unfilled has one flag"):
+        empty := fn(d: &mut Draft, l: u32) -> void:
+            _ := d.b.emit(tag.BOX, l, BOX_ZERO, u32(VOID), NONE)
+        undeclared := fn(d: &mut Draft, l: u32) -> void:
+            _ := d.b.emit(tag.STORE, BARE_LOCAL | l, NONE, u32(VOID), NONE)
+        filled := fn(d: &mut Draft, l: u32) -> void: _ := d.b.emit(tag.BOX, l, 0, u32(VOID), NONE)
+        assert_equal(kept(IN_SLOT, empty, .None), (FLAG_ROOT, .None))
+        assert_equal(kept(IN_SLOT, undeclared, .None), (FLAG_ROOT, .None))
+        assert_equal(kept(IN_SLOT, filled, .None), (IN_SLOT, .None))
+
+    it("a slot that a closure shares has every flag, in each body"):
+        let (mut cx, t) = types()
+        let mut d = draft()
+        l := d.local(t)
+        d.modes = [CAP_FRAME]
+        d.closure([l])
+        let mut b = d.body()
+        b.storage = [(0, l, IN_SLOT), (1, l, IN_CELL)]
+        run(&mut cx, &mut b)
+        assert_equal(&b.storage, &[(0, l, FLAG_PATHS), (1, l, IN_CELL | FLAG_PATHS)])
+        b.storage[0]._2 = FLAG_ROOT
+        assert_equal(check(&mut cx, &b), .Some("two bodies share \$0 with other drop flags"))
+
+    it("an unread slot and a type with no hook have no flags"):
+        let (mut cx, t) = types()
+        let mut d = draft()
+        let (plain, unread) = (d.local(u32(I32)), d.local(t))
+        clears(&mut d, unread, [.Field(0)])
+        let mut b = d.body()
+        b.local_flags[usize(unread)] |= L_UNREAD_SLOT
+        b.storage = [(0, plain, IN_CELL), (0, unread, IN_SLOT)]
+        run(&mut cx, &mut b)
+        assert_equal(&b.storage, &[(0, plain, IN_CELL), (0, unread, IN_SLOT)])
+        assert_equal(check(&mut cx, &b), .None)
+        b.storage[0]._2 = IN_CELL | FLAG_PATHS
+        assert_equal(check(&mut cx, &b), .Some("\$0 has drop flags and no hook"))

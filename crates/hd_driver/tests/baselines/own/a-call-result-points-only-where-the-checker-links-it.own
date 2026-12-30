@@ -120,9 +120,9 @@ fn pick(at: &List[string]) -> string:
 >   local $6 self: &mut List[i32] [read]
 >   local $7 value: i32 [read]
 >   local $8 size: usize [:= read assigned]
+>   %0 = Retain %68 Entry local $0 #0 : ()
 >   %1 = Retain %81 Entry local $0 #0 : ()
     found := with_scratch(fn(s: &mut Scratch):
->   %0 = Retain %68 Entry captures #0 : ()
 >   %2 = Retain %68 Entry local $1 #0 : ()
 >   %68 = Block %66 : &List[string]
 >   %69 = Closure #1 : closure fn(&mut Scratch) -> &List[string]
@@ -236,8 +236,8 @@ pub fn main() -> void $ Console:
     seen := &names
 >   %13 = Ref local [$1] : &List[string]
 >   %14 = Store [$2] %13 : ()
+>   %15 = Retain %18 Entry local $2 #0 : ()
     got := call(fn(): seen)
->   %15 = Retain %18 Entry captures #0 : ()
 >   %16 = Read move [$2] : &List[string]
 >   %17 = Intrinsic Empty [] : ()
 >   %18 = Block %16 : &List[string]
@@ -564,7 +564,7 @@ fn with_scratch[R](mut code: impl FnMut(&mut Scratch) -> R) -> R:
 >   %238 = Scope %237 [] : ()
 >   %239 = Call std/console/println[string] (%151) : ()
 >   %240 = Retain %239 Operation operand 0 #0 : ()
->   %241 = Drop [%151] : ()
+>   %241 = Drop [%151] start : ()
     value
 >   %242 = Read move [$3] : R
 >   %243 = Intrinsic Empty [] : ()
@@ -604,9 +604,9 @@ fn pick(at: &List[string]) -> string:
 >   local $21 size: usize [:= read assigned]
 >   local $23 index: usize [read]
 >   local $24 left: usize [read]
+>   %0 = Retain %118 Entry local $0 #0 : ()
 >   %1 = Retain %164 Entry local $0 #0 : ()
     found := with_scratch(fn(s: &mut Scratch):
->   %0 = Retain %118 Entry captures #0 : ()
 >   %2 = Retain %118 Entry local $1 #0 : ()
 >   %118 = Block %116 : &List[string]
 >   %119 = Closure #1 : closure fn(&mut Scratch) -> &List[string]

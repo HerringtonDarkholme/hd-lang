@@ -564,9 +564,9 @@ enum Reach:
 impl Census:
     # Whether `Ref` `i` is a reference to a part of a local no closure
     # captures, used once by row `user` and otherwise only dropped, and how
-    # far its place goes. A `&mut` one is none, unless `changes`.
-    fn lent_ref(&self, b: &Body, i: usize, user: usize, changes: bool) -> Reach:
-        if b.tags[i] != REF || (!changes && b.b[i] & REF_MUT != 0):
+    # far its place goes. A `&mut` one is none.
+    fn lent_ref(&self, b: &Body, i: usize, user: usize) -> Reach:
+        if b.tags[i] != REF || b.b[i] & REF_MUT != 0:
             return .No
         p := view(b, b.a[i])
         let .Some(local) = p.local() else:
@@ -583,7 +583,7 @@ impl Census:
     ## closure captures, used once by row `user` and otherwise only dropped:
     ## the reference a promoted argument replaces with its value.
     pub fn promotable_ref(&self, b: &Body, i: usize, user: usize) -> bool:
-        self.lent_ref(b, i, user, false) == .InPlace
+        self.lent_ref(b, i, user) == .InPlace
 
     ## The arguments of call `call` eligible for promotion.
     pub fn promotable_args(&self, b: &Body, call: usize) -> u64:
@@ -634,27 +634,6 @@ impl Census:
                 .None => false
         )
 
-    ## The `Ref` `Call` `call`'s first argument is, through links each used
-    ## once by the next, a `&mut` one with [`promotable_ref`]'s proof but
-    ## for the change, taking no count, in a body with no suspension point:
-    ## a list change may read its place and store the result back.
-    pub fn changed_in_place(&self, b: &Body, call: usize) -> usize?:
-        arg := b.call_args(call).get(0)?
-        if is_const(arg):
-            return .None
-        let user = call
-        let v = usize(arg)
-        while true:
-            let .Some(x) = link(b, v) else:
-                break
-            if self.counts[x] != (1, word(v)):
-                return .None
-            user = v
-            v = x
-        if self.suspends || b.b[v] & REF_TAKES != 0:
-            return .None
-        if self.lent_ref(b, v, user, true) == .InPlace: .Some(v) else: .None
-
     ## The arguments of call `call` that an inlined copy may bind by value:
     ## a lent `Ref` of a part of a local, or, for an argument in `relaxed`,
     ## of what a reference reaches from it. The inliner relaxes the
@@ -681,7 +660,7 @@ impl Census:
             if is_const(args[k]):
                 continue
             i := usize(args[k])
-            fine := match self.lent_ref(b, i, call, false):
+            fine := match self.lent_ref(b, i, call):
                 .InPlace => true
                 .Through =>
                     (
@@ -713,29 +692,6 @@ impl Census:
                     && self.counts[usize(v)] == (1, word(call))
                 )
         )
-
-## The row whose reference `v` is again, through whole reads and coercions
-## to its own type, as an inlined `self` passes it on.
-pub fn reference_source(b: &Body, v: usize) -> usize:
-    let at = v
-    while true:
-        match link(b, at):
-            .Some(x) => at = x
-            .None => return at
-    at
-
-# The value `v` reads all of or coerces, of `v`'s type.
-fn link(b: &Body, v: usize) -> usize?:
-    let x = NONE
-    if b.tags[v] == READ:
-        p := view(b, b.a[v])
-        if p.whole():
-            x = p.value()?
-    else if b.tags[v] == COERCE && !is_const(b.a[v]):
-        x = b.a[v]
-    if x == NONE || b.ty[usize(x)] != b.ty[v]:
-        return .None
-    .Some(usize(x))
 
 ## The parameter every result of `b` is, read before the passes: each
 ## `Return` of its own sub-body and its root's tail are a whole read of

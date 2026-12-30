@@ -74,9 +74,9 @@ fn returning(callback: fn(string) -> string, value: string) -> string:
 fn retaining(value: string) -> fn() -> string:
 > app/main/retaining
 >   local $0 value: string [param read captured]
+>   %0 = Retain %4 Entry local $0 #0 : ()
 >   %1 = Retain %8 Entry local $0 #0 : ()
     fn() -> string: value
->   %0 = Retain %4 Entry captures #0 : ()
 >   %2 = Read move [$0] : string
 >   %3 = Intrinsic Empty [] : ()
 >   %4 = Block %2 : string

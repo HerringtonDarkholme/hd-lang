@@ -6,7 +6,7 @@
   (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "impl[T] Drop for ListIntoIter[T].drop[string]" (func $"impl[T] Drop for ListIntoIter[T].drop[string]" (param i32)))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[string]" (func $"impl[T] Drop for Buffer[T].drop[string]" (param i32)))
-  (import "fixture" "str_append" (func $str_append (param i32 i32 i32 i32) (result i32 i32)))
+  (import "fixture" "rt:str_append" (func $rt:str_append (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
@@ -208,7 +208,7 @@
           i32.load $heap offset=4
           i32.const 440 ;; &"!"
           i32.const 1
-          call $str_append
+          call $rt:str_append
           local.set $t1
           i32.store $heap
           local.get $front

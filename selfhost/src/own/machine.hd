@@ -42,7 +42,9 @@ use pkg.tir.body.{
     PROJ_INDEX,
     PROJ_KIND,
     PROJ_VARIANT,
+    READ_BORROW,
     READ_MOVE,
+    REF_FRAME,
     REF_LOCAL,
     REF_TAKES,
     S_BORROWED_RESULT,
@@ -61,7 +63,11 @@ use pkg.tir.count.{
     PART_CAPTURES,
     PART_LOCAL,
     PART_OPERAND,
+    PART_PLACE,
     PART_RESULT,
+    PLACE_LEFT,
+    PLACE_TESTED,
+    STORE_CHECKS,
     read_info,
 }
 use pkg.tir.exits.param_owned
@@ -766,7 +772,7 @@ impl['a] Machine['a]:
             # A count of an operand is the callee's to need, which this
             # doesn't follow: it may act whenever the operation does.
             for (row, info) in &bundle:
-                if info != OLD_VALUE && info.part != PART_CAPTURES:
+                if info != OLD_VALUE && info.part != PART_CAPTURES && info.part != PART_PLACE:
                     self.ran[row] = true
             let (end, held) = self.one(x, &bundle)?
             match &end:
@@ -993,6 +999,7 @@ impl['a] Machine['a]:
         if tag == CLOSURE:
             return self.closure(x, bundle)
         if tag == INTRINSIC:
+            self.append(x, bundle)?
             return self.intrinsic(x)
         if tag == PRIM:
             args := b.record(w)
@@ -1070,8 +1077,11 @@ impl['a] Machine['a]:
         if self.raw(a):
             return .Ok(self.fresh(ty, 1))
         at := self.spot(a)?
-        # A local reference is an address, which counts nothing.
-        if !self.cx.counted(ty) || (w & REF_LOCAL != 0 && w & REF_TAKES == 0):
+        # A local reference or frame-promoted box is an address, which counts nothing.
+        if (
+            !self.cx.counted(ty)
+            || ((w & REF_LOCAL != 0 || w & REF_FRAME != 0) && w & REF_TAKES == 0)
+        ):
             return .Ok(.At(at.room, at.path))
         match self.cx.reference_target(ty):
             .Some(t) =>
@@ -1215,20 +1225,17 @@ impl['a] Machine['a]:
         if info.part == PART_LOCAL && info.at == AT_ENTRY:
             if self.owned.contains(&info.index):
                 return .Ok(())
-            held := self.rooms[usize(self.locals[usize(info.index)])].held
+            l := info.index
+            if self.frames.is_empty():
+                held := self.rooms[usize(self.locals[usize(l)])].held
+                return self.retain(&held)
+            # What a closure keeps for its body, or a copy that it holds.
+            if self.kept.contains(&l):
+                return .Ok(())
+            held := match self.cells.get(&l).copied():
+                .Some(c) => Held.Object(c)
+                .None => self.rooms[usize(self.locals[usize(l)])].held
             return self.retain(&held)
-        if info.part == PART_CAPTURES && info.at == AT_ENTRY:
-            # A body that owns its captures copies each one it holds.
-            let .Some(o) = self.frames.last() else:
-                return self.fault("counts the captures of no closure")
-            for (l, _) in self.captured(self.objects[usize(o)].body):
-                if self.kept.contains(&l):
-                    continue
-                held := match self.cells.get(&l).copied():
-                    .Some(c) => Held.Object(c)
-                    .None => self.rooms[usize(self.locals[usize(l)])].held
-                self.retain(&held)?
-            return .Ok(())
         if info.part != PART_RESULT || info.at != AT_VALUE:
             return .Err(.Skip("a count of part ${info.part} at ${info.at}"))
         held := self.value(self.b.a[i])
@@ -1302,6 +1309,49 @@ impl['a] Machine['a]:
         else:
             self.objects[usize(o)].room = self.room(.Parts(NONE, box(parts)), VOID, false)
         .Ok(.Object(o))
+
+    # Concatenation `x` takes the count that its store's place holds, and ends
+    # it: the result is an object of its own here.
+    fn append(&mut self, x: u32, bundle: &List[(u32, Info)]) -> Result[void, Stop]:
+        let mut how = NONE
+        for (row, info) in bundle:
+            if info.part == PART_PLACE:
+                how = info.index & ~STORE_CHECKS
+                if how == PLACE_LEFT:
+                    # Without it nothing ends that count: elsewhere the store
+                    # would.
+                    self.at = row
+        if how == NONE:
+            return .Ok(())
+        b := self.b
+        let user = NONE
+        for (v, by) in &b.takes:
+            if v == x:
+                user = by
+        if user == NONE || b.tags[usize(user)] != STORE:
+            return self.fault("takes the count of no place")
+        left := b.record_at(b.b[usize(x)], 0)
+        read := self.value(left)
+        at := self.spot(b.a[usize(user)])?
+        there := self.get(&at)?
+        same := match (&read, &there):
+            (.Object(p), .Object(q)) => p == q
+            _ => false
+        borrowed := b.b[usize(left)] == READ_BORROW
+        if !same && how != PLACE_TESTED:
+            return self.fault("takes the count of another string")
+        if !same && !borrowed:
+            # The read's own count stays, which its `Drop` ends.
+            return .Ok(())
+        if same:
+            # Where the place keeps the bits, nothing reads them again.
+            self.clear(&at)?
+            if how == PLACE_TESTED && !borrowed:
+                self.release(&read)?
+                self.values[left] = self.room(.Empty, b.ty[usize(left)], false)
+        else:
+            self.retain(&read)?
+        self.release(&read)
 
     fn intrinsic(&mut self, x: u32) -> Result[Held, Stop]:
         b := self.b

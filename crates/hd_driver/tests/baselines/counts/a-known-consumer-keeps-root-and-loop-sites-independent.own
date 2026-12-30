@@ -119,6 +119,8 @@ fn mixed(xs: List[string]) -> usize:
 >   %0 = Box #0 #0 : ()
 >   %1 = Box #1 #0 : ()
 >   %2 = Store [$1] 0:usize : ()
+>   %61 = Retain %75 Entry local $1 #0 : ()
+>   %174 = Retain %188 Entry local $1 #0 : ()
 >   %277 = Drop [$1] : ()
 >   %278 = Block %275 : usize
     for _ in 0..3:
@@ -187,7 +189,6 @@ fn mixed(xs: List[string]) -> usize:
 >   %172 = Loop %171 - : ()
         each(&xs, fn(x: string) -> void: total += x.len())
 >   %60 = Ref local frame [$0] : &List[string]
->   %61 = Retain %75 Entry captures #0 : ()
 >   %62 = Retain %75 Entry local $4 #0 : ()
 >   %63 = Read copy [$1] : usize
 >   %64 = Read borrow [$4] : string
@@ -289,7 +290,6 @@ fn mixed(xs: List[string]) -> usize:
 >   %160 = LoanEnd [$23] : ()
     each(&xs, fn(x: string) -> void: total += x.len())
 >   %173 = Ref local frame [$0] : &List[string]
->   %174 = Retain %188 Entry captures #0 : ()
 >   %175 = Retain %188 Entry local $5 #0 : ()
 >   %176 = Read copy [$1] : usize
 >   %177 = Read borrow [$5] : string

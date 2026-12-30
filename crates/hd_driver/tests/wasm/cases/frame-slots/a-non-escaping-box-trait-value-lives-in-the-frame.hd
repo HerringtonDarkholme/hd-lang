@@ -1,0 +1,45 @@
+# @dump: wat
+# @build: v8 release
+# A non-escaping `box(e) as *dyn Trait` whose value stays purely a
+# promoted frame box and is passed only to callees proven to neither
+# retain nor release it lives in the caller's shadow stack frame with no
+# `rt:new` and no `retain`/`release`. Joining it with a heap `*dyn Trait`
+# or passing it to a keeping callee keeps its heap cell.
+use std.meta.inline
+
+trait Meter:
+    fn read(&self) -> i64
+
+struct Gauge:
+    n: i64
+
+impl Meter for Gauge:
+    fn read(&self) -> i64:
+        self.n
+
+@inline(.Never)
+fn measure(m: *dyn Meter) -> i64:
+    m.read() + 1
+
+@inline(.Never)
+fn keep_meter(m: *dyn Meter, out: &mut List[*dyn Meter]) -> void:
+    out.push(m)
+
+fn promoted(x: i64) -> i64:
+    let m: *dyn Meter = box(Gauge { n: x })
+    measure(m)
+
+fn promoted_in_loop(n: i64) -> i64:
+    let mut sum: i64 = 0
+    for i in 0..n:
+        let m: *dyn Meter = box(Gauge { n: i })
+        sum += measure(m)
+    sum
+
+fn joined_escapes(cond: bool, fallback: *dyn Meter, x: i64) -> i64:
+    let m: *dyn Meter = if cond: box(Gauge { n: x }) else: fallback
+    measure(m)
+
+fn stored_escapes(x: i64, out: &mut List[*dyn Meter]) -> void:
+    let m: *dyn Meter = box(Gauge { n: x })
+    keep_meter(m, out)

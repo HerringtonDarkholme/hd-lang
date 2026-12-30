@@ -80,7 +80,6 @@ fn counted_field(text: string) -> usize:
 >   release app.main.Record [text.0] (last use)
     view := &mut value
     view.text = "fresh"
->   retain counted reference (conservative: source call)
 >   release counted reference (overwritten)
     value.text.len()
 
@@ -88,7 +87,6 @@ fn counted_field(text: string) -> usize:
 fn replace(value: &mut Record) -> void:
     value.text = "replaced"
 > app/main/replace
->   retain counted reference (conservative: source call)
 >   release counted reference (overwritten)
 
 fn mutable_call(text: string) -> usize:
@@ -102,6 +100,7 @@ fn heap(text: string) -> i64:
     let mut value = box(Record { text, n: 1 })
 > app/main/heap
 >   release *mut app.main.Record (last use)
+>   release app.main.Record [text.0] (last use)
     view := &mut value
     view.n = 7
     value.n
@@ -221,7 +220,6 @@ fn counted_field(text: string) -> usize:
 >   release app.main.Record [text.0] (last use)
     view := &mut value
     view.text = "fresh"
->   retain counted reference (conservative: source call)
 >   release counted reference (overwritten)
     value.text.len()
 
@@ -229,7 +227,6 @@ fn counted_field(text: string) -> usize:
 fn replace(value: &mut Record) -> void:
     value.text = "replaced"
 > app/main/replace
->   retain counted reference (conservative: source call)
 >   release counted reference (overwritten)
 
 fn mutable_call(text: string) -> usize:
@@ -243,6 +240,7 @@ fn heap(text: string) -> i64:
     let mut value = box(Record { text, n: 1 })
 > app/main/heap
 >   release *mut app.main.Record (last use)
+>   release app.main.Record [text.0] (last use)
     view := &mut value
     view.n = 7
     value.n
@@ -371,6 +369,7 @@ fn heap(text: string) -> i64:
     let mut value = box(Record { text, n: 1 })
 > app/main/heap
 >   release *mut app.main.Record (last use)
+>   release app.main.Record [text.0] (last use)
     view := &mut value
     view.n = 7
     value.n
@@ -403,6 +402,6 @@ pub fn main() -> void $ Console:
 >   retain string (stored)
     println(heap(text))
 >   retain string (stored)
->   release *mut app.main.Record (last use)
+>   release app.main.Record [text.0] (last use)
     println(indexed([1]))
     println(text)

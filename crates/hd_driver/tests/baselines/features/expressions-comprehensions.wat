@@ -8,7 +8,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl[T] Drop for ListIntoIter[T].drop[User]" (func $"impl[T] Drop for ListIntoIter[T].drop[User]" (param i32)))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[User]" (func $"impl[T] Drop for Buffer[T].drop[User]" (param i32)))
-  (import "fixture" "map_seed" (func $map_seed (result i64)))
+  (import "fixture" "rt:map_seed" (func $rt:map_seed (result i64)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i64]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i64]" (param i32 i64) (result i32 i32 i32 i32 i32 i64)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.insert[string, i64]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.insert[string, i64]" (param i32 i32 i32 i64) (result i32 i64)))
   (import "fixture" "impl[T] List[T].reserve_for[usize]" (func $"impl[T] List[T].reserve_for[usize]" (param i32 i32)))
@@ -187,7 +187,7 @@
     local.tee $t0
     global.set $stack
     i32.const 0
-    call $map_seed
+    call $rt:map_seed
     call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i64]"
     local.set $t1
     local.set $t2

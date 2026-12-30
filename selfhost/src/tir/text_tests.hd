@@ -1,0 +1,266 @@
+## Tests of one string against short literals, one after another, which may
+## share what they read of it ([`Body.text_tests`]): the first of each length
+## reads the string's bytes, and a later one of that length compares the same
+## words again, as LLVM's `EarlyCSE` forwards a load along a dominating path.
+##
+## Cost: each test is walked once, whatever chain it is in, and one pass over
+## the body finds what its blocks hold. A caller asks only for a body that
+## tests against two literals of one length ([`short`]).
+use std.testing.assert_equal
+use pkg.tir.body.{Body, L_PARAM, READ_BORROW, is_const, word}
+use pkg.tir.builder.builder
+use pkg.tir.facts.{read_words, use_counts}
+use pkg.tir.tag.{BLOCK, IF, INTRINSIC, I_STR_EQ}
+use pkg.tir.topo.{Topology, is_await, topology}
+use pkg.types.intern.NONE
+use pkg.types.pool.{BOOL, NEVER, STRING, VOID}
+
+## The longest literal that is compared by words: two of 64 bits.
+pub let SHORT: usize = 16
+
+# A test of string `x` against a literal of `size` bytes by comparison
+# `cmp`, and the words of the place `x` reads, when it reads one.
+struct Test:
+    x: u32
+    cmp: u32
+    size: usize
+    place: List[u32]?
+
+# What the walk reads.
+struct Walk['a]:
+    b: &'a Body
+    topo: &'a Topology
+    uses: List[u32]
+    # The instructions that a suspension is in.
+    waits: List[bool]
+    walked: List[bool]
+    rows: List[(u32, u32)] = []
+    # How many tests it has walked.
+    steps: usize = 0
+
+## The rows of `b`: each comparison of a group that may share what it reads
+## of the string, ascending, with the first of the group, which every way to
+## it runs. Nothing but the next test's own read and comparison runs between
+## two, on a way that enters an `else` or follows a `then` that leaves.
+pub fn text_tests(b: &Body) -> List[(u32, u32)]:
+    walk(b)._0
+
+## The length of the short literal that comparison `i` of strings tests
+## against, 0 when there is none.
+pub fn short(b: &Body, i: usize) -> usize:
+    for k in 0..b.record_len(b.b[i]):
+        match b.const_of(b.record_at(b.b[i], k)):
+            .Some((t, slot)) if t == u32(STRING) =>
+                n := b.strings.get(usize(slot)).map_or(0, fn(s): s.len())
+                return if n <= SHORT: n else: 0
+            _ => pass
+    0
+
+# [`text_tests`], and how many tests the walk took.
+fn walk(b: &Body) -> (List[(u32, u32)], usize):
+    topo := topology(b)
+    let mut w = Walk {
+        b,
+        topo: &topo,
+        uses: use_counts(b, true),
+        waits: waiting(b, &topo),
+        walked: List::filled(b.len(), false),
+    }
+    # The blocks that test a string.
+    let mut testing: List[bool] = List::filled(b.len(), false)
+    for i in 0..b.len():
+        cmp := if b.tags[i] == IF: b.a[i] else: NONE
+        if cmp == NONE || is_const(cmp) || topo.blk[i] == NONE:
+            continue
+        if b.tags[usize(cmp)] == INTRINSIC && b.a[usize(cmp)] == I_STR_EQ:
+            testing[usize(topo.blk[i])] = true
+    # A block comes after every block inside it.
+    let k = b.len()
+    while k > 0:
+        k -= 1
+        if !testing[k] || w.waits[k]:
+            continue
+        rows := w.statements(word(k))
+        for p in 0..rows.len():
+            if b.tags[usize(rows[p])] == IF:
+                w.chain(&rows, p)
+    w.rows.sort()
+    (w.rows, w.steps)
+
+# The instructions of `b` that a suspension is in.
+fn waiting(b: &Body, topo: &Topology) -> List[bool]:
+    let mut waits: List[bool] = List::filled(b.len(), false)
+    for i in 0..b.len():
+        if !is_await(b.tags[i]):
+            continue
+        let at = word(i)
+        while at != NONE && !waits[usize(at)]:
+            waits[usize(at)] = true
+            at = if b.tags[usize(at)] == BLOCK: topo.owner[usize(at)] else: topo.blk[usize(at)]
+    waits
+
+impl['a] Walk['a]:
+    # The statements of block `blk` but the blocks it lists.
+    fn statements(&self, blk: u32) -> List[u32]:
+        [for r in self.b.record(self.b.a[usize(blk)]) if self.b.tags[usize(r)] != BLOCK => r]
+
+    # Whether block `blk` runs whole once entered: no label names it, and
+    # nothing in it suspends.
+    fn plain(&self, blk: u32) -> bool:
+        (
+            blk != NONE
+            && self.b.tags[usize(blk)] == BLOCK
+            && self.topo.label_of[usize(blk)] == NONE
+            && !self.waits[usize(blk)]
+        )
+
+    # `If` `i` as a test of a string against a short literal.
+    fn test_of(&self, i: u32) -> Test?:
+        b := self.b
+        cmp := b.a[usize(i)]
+        if b.tags[usize(i)] != IF || cmp == NONE || is_const(cmp) || self.waits[usize(i)]:
+            return .None
+        if b.tags[usize(cmp)] != INTRINSIC || b.a[usize(cmp)] != I_STR_EQ:
+            return .None
+        if self.uses[usize(cmp)] != 1:
+            return .None
+        ops := b.record(b.b[usize(cmp)])
+        if ops.len() != 2 || is_const(ops[0]) == is_const(ops[1]):
+            return .None
+        let (x, key) = if is_const(ops[0]): (ops[1], ops[0]) else: (ops[0], ops[1])
+        if x == NONE:
+            return .None
+        let (t, slot) = b.const_of(key)?
+        if t != u32(STRING):
+            return .None
+        size := b.strings.get(usize(slot))?.len()
+        if size == 0 || size > SHORT:
+            return .None
+        .Some(Test { x, cmp, size, place: read_words(b, x) })
+
+    # The statements that compute test `t` of `head`'s string, each used
+    # only by the next.
+    fn own(&self, head: &Test, t: &Test) -> List[u32]?:
+        if t.x == head.x:
+            return .Some([t.cmp])
+        if head.place.is_some() && head.place == t.place && self.uses[usize(t.x)] == 1:
+            return .Some([t.x, t.cmp])
+        .None
+
+    # The chain from statement `pos` of block statements `rows`.
+    fn chain(&mut self, rows: &List[u32], pos: usize) -> void:
+        b := self.b
+        i := rows[pos]
+        if self.walked[usize(i)]:
+            return
+        let .Some(head) = self.test_of(i) else:
+            return
+        self.walked[usize(i)] = true
+        if pos == 0 || rows[pos - 1] != head.cmp:
+            return
+        let mut head = head
+        if pos < 2 || rows[pos - 2] != head.x:
+            head.place = .None
+        # The first comparison of each size, and whether it has a row.
+        let mut first: List[u32] = List::filled(SHORT + 1, NONE)
+        let mut shared: List[bool] = List::filled(SHORT + 1, false)
+        first[head.size] = head.cmp
+        let cur = i
+        # The list that `cur` is in, once it is no longer `rows`.
+        let mut inner: List[u32]? = .None
+        let at = pos + 1
+        while true:
+            self.steps += 1
+            arms := b.b[usize(cur)]
+            then := b.record_at(arms, 0)
+            other := if b.record_len(arms) > 1: b.record_at(arms, 1) else: NONE
+            if other != NONE:
+                if !self.plain(other):
+                    break
+                inner = .Some(self.statements(other))
+                at = 0
+            else if !self.plain(then) || b.ty[usize(then)] != NEVER:
+                break
+            list := inner.as_ref().unwrap_or(rows)
+            let n: usize = 0
+            while n < 3 && at + n < list.len() && b.tags[usize(list[at + n])] != IF:
+                n += 1
+            if n == 3 || at + n >= list.len():
+                break
+            j := list[at + n]
+            let .Some(t) = self.test_of(j) else:
+                break
+            let .Some(own) = self.own(&head, &t) else:
+                break
+            if self.walked[usize(j)] || list.slice(at, at + n) != own:
+                break
+            self.walked[usize(j)] = true
+            at += n + 1
+            if first[t.size] == NONE:
+                first[t.size] = t.cmp
+            else:
+                if !shared[t.size]:
+                    shared[t.size] = true
+                    self.rows.push((first[t.size], first[t.size]))
+                self.rows.push((t.cmp, first[t.size]))
+            cur = j
+
+## `n` tests of one string, each in the `else` of the one before it, against
+## literals of 2 and 3 bytes by turns. With `fresh` each reads it anew, and
+## with `stops` the block of test 3 is a break's target.
+pub fn tested(n: u32, fresh: bool, stops: bool) -> Body:
+    let mut b = builder(0, 0)
+    root := b.open_block()
+    x := b.local(u32(STRING), 0, L_PARAM, 0)
+    value := b.get(x, READ_BORROW, u32(STRING), 0)
+    keys := [b.const_str("ab"), b.const_str("abc")]
+    let mut open: List[(usize, u32, u32)] = []
+    for k in 0..n:
+        mark := if k == 0: root else: b.open_block()
+        read := if fresh && k > 0: b.get(x, READ_BORROW, u32(STRING), 0) else: value
+        ops := b.record(&[read, keys[usize(k % 2)]])
+        same := b.emit(INTRINSIC, I_STR_EQ, ops, u32(BOOL), 0)
+        inner := b.open_block()
+        then := b.close_block(inner, NONE, VOID, 0)
+        open.push((mark, same, then))
+    let other = NONE
+    let last = NONE
+    while true:
+        let .Some((mark, same, then)) = open.pop() else:
+            break
+        arms := b.record(&[then, other])
+        _ := b.emit(IF, same, arms, VOID, 0)
+        if !open.is_empty():
+            other = b.close_block(mark, NONE, VOID, 0)
+        if open.len() == 3:
+            last = other
+    block := b.close_block(root, NONE, VOID, 0)
+    let mut out = b.close(block, &[])
+    if stops:
+        out.label_inst = [last]
+    out
+
+# The comparisons of `b`, in the order they run.
+fn compared(b: &Body) -> List[u32]:
+    [for i in 0..b.len() if b.tags[i] == INTRINSIC => word(i)]
+
+tests:
+    it("shares what the first test of each length reads"):
+        for fresh in [false, true]:
+            b := tested(5, fresh, false)
+            c := compared(&b)
+            assert_equal(
+                text_tests(&b),
+                [(c[0], c[0]), (c[1], c[1]), (c[2], c[0]), (c[3], c[1]), (c[4], c[0])],
+            )
+
+    it("shares nothing past a block that a break enters, or of a lone length"):
+        b := tested(4, false, true)
+        c := compared(&b)
+        assert_equal(text_tests(&b), [(c[0], c[0]), (c[2], c[0])])
+        assert_equal(text_tests(&tested(2, false, false)), [])
+
+    it("walks each test once, however long the chain"):
+        for n in [100u32, 10_000]:
+            let (rows, steps) = walk(&tested(n, true, false))
+            assert_equal((rows.len(), steps), (usize(n), usize(n)))

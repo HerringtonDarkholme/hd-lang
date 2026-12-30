@@ -44,8 +44,8 @@ pub fn main() -> void:
     vm := box(Vm { busy: true, text: "t" })
 > app/main/main
 >   release app.main.Cursor [pool, text.0, vm] (last use)
+>   release app.main.Vm [text.0] (last use)
     let mut c = Cursor { pool: Pool { idle: vm }, text: "x", vm: .Some(vm), finished: false }
->   retain *mut app.main.Vm (stored)
     c.finish()
 >   release counted reference (overwritten)
 >   release *mut app.main.Vm? (overwritten)

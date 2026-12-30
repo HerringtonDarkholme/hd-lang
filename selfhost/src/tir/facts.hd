@@ -12,6 +12,7 @@ use pkg.tir.body.{
     L_PARAM,
     L_SHORT,
     PROJ_FIELD,
+    READ_MOVE,
     PROJ_KIND,
     PROJ_DEREF,
     Slot,
@@ -107,6 +108,14 @@ pub fn params(b: &Body) -> List[u32]:
         if b.local_flags[l] & L_PARAM != 0 && !inner[l]:
             out.push(word(l))
     out
+
+## The words of the place that value `x` reads, when it is a read that
+## moves nothing. A bare local has none of its own: its place word is it.
+pub fn read_words(b: &Body, x: u32) -> List[u32]?:
+    if b.tags[usize(x)] != READ || b.b[usize(x)] == READ_MOVE:
+        return .None
+    p := b.decode_place(b.a[usize(x)])?
+    .Some(p.words().unwrap_or([b.a[usize(x)]]))
 
 ## How many operand slots of the body use each instruction's value: the
 ## value slots, and with `all` the provider slots too.

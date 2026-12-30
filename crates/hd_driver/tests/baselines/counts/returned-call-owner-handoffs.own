@@ -10,6 +10,7 @@ app/main/temporary_handoff
   %5 = ItemRef app/main/identity [] : fn(string) -> string
   %6 = Read borrow [$1] : string
   %7 = Call app/main/indirect[] (%5, %6) : string
+  %7 keeps %5
   %8 = Retain %7 Operation operand 0 #0 : ()
   %9 = Retain %7 Operation operand 1 #0 : ()
   %10 = Drop [%5] : ()

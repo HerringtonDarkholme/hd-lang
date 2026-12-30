@@ -16,6 +16,7 @@ use hd_base::Hash128;
 use hd_base::wire::{Reader, Writer};
 use hd_cache::{CacheStore as _, MemoryStore};
 use hd_driver::selfhost::{self, Front, StageRunner, UnitColumns};
+use hd_driver::testing::front_op as op;
 use hd_driver::{Executor, Goal, Host, Packages, build_packages};
 use hd_project::MemorySources;
 use hd_stages::Program;
@@ -36,6 +37,8 @@ enum Bug {
     /// Each unit's interface names an item of `std.http`, which the package
     /// does not reach.
     OutOfOrder,
+    /// The stage sends an unknown host request opcode (`0x55`).
+    UnknownRequest,
 }
 
 static BUG: Mutex<Bug> = Mutex::new(Bug::None);
@@ -123,7 +126,7 @@ impl Front for BuggyFront {
                 let ran = self.0.run(job, &mut |request| {
                     let answer = serve(request);
                     done.asked(request, &answer);
-                    trapped |= request.starts_with(b"parsed ");
+                    trapped |= request.first() == Some(&op::OP_PARSED);
                     answer
                 });
                 locked(&DONE).push(done);
@@ -132,6 +135,10 @@ impl Front for BuggyFront {
                     return Err("a trap".to_owned());
                 }
                 ran
+            }
+            Bug::UnknownRequest => {
+                let _ = serve(&[0x55]);
+                self.0.run(job, serve)
             }
             Bug::GivesNothing => Ok(UnitColumns::default()),
             Bug::Stops => Err("no job for me".to_owned()),
@@ -151,11 +158,11 @@ impl Front for BuggyFront {
 impl Done {
     /// Counts what the job asked for.
     fn asked(&mut self, request: &[u8], answer: &[u8]) {
-        if request.starts_with(b"source ") {
+        if request.first() == Some(&op::OP_SOURCE) || request.starts_with(b"source ") {
             self.parses += usize::from(answer.last().is_some_and(|form| *form < 2));
         }
-        self.interfaces += usize::from(request.starts_with(b"interface "));
-        self.project |= request == b"project";
+        self.interfaces += usize::from(request.starts_with(&[op::OP_WORKER_GET, op::W_INTERFACE]));
+        self.project |= request == [op::OP_WORKER_GET, op::W_PROJECT];
     }
 }
 
@@ -184,24 +191,56 @@ impl BuggyFront {
         job: Vec<u8>,
         serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
     ) -> Result<UnitColumns, String> {
-        let mut alone = false;
+        let mut jr = Reader::new(job.get(10..).unwrap_or_default());
+        jr.blob();
+        jr.blob();
+        jr.u32();
+        let alone = jr.u32() == 0;
         let mut trapped = false;
         let mut done = None::<Done>;
         let mut inner = std::mem::replace(&mut self.0, Box::new(Gone));
+        let mut sent_unknown = false;
         let ran = inner.run(job, &mut |request| {
             if trapped {
                 // Nothing reaches the driver from an instance that ended.
                 return Vec::new();
             }
+            if alone && matches!(bug, Bug::UnknownRequest) && !sent_unknown {
+                sent_unknown = true;
+                let _ = serve(&[0x55]);
+            }
             let answer = serve(request);
-            if request == b"workers" {
-                alone = answer.starts_with(&[0; 4]);
-            } else if alone && request.starts_with(b"start ") {
-                let line = request.rsplit(|b| *b == b'\n').next();
-                let begun = self.begins(line.unwrap_or_default());
+            if alone
+                && request.first() == Some(&op::OP_PAR_SKIMS)
+                && answer.first() == Some(&op::SKIM_MODE_SERIAL)
+            {
+                // Serial opening parses uncached files in-process.
+                let mut r = Reader::new(&answer[1..]);
+                let mut parsed = 0;
+                while !r.at_end() {
+                    let tag = r.u8();
+                    if tag != op::SKIM_NONE {
+                        r.blob();
+                    }
+                    if tag == op::SKIM_TEXT {
+                        parsed += 1;
+                    }
+                }
+                if parsed > 0 {
+                    locked(&DONE).push(Done {
+                        instance: self.1,
+                        job: "syntax".to_owned(),
+                        parses: parsed,
+                        ..Done::default()
+                    });
+                }
+            } else if alone && request.first() == Some(&op::OP_START_JOB) {
+                let mut rr = Reader::new(&request[1..]);
+                let (_w, _k, _name, payload) = (rr.u32(), rr.u32(), rr.str(), rr.blob());
+                let begun = self.begins(payload);
                 trapped = traps(bug, &begun);
                 done = Some(begun);
-            } else if request.starts_with(b"end ") {
+            } else if alone && request.first() == Some(&op::OP_END_JOB) {
                 locked(&DONE).extend(done.take());
             } else if let Some(done) = &mut done {
                 done.asked(request, &answer);
@@ -417,6 +456,23 @@ fn a_stage_that_stops_says_why() {
             && report.contains("`: no job for me"),
         "{report}"
     );
+}
+
+/// An unknown host request stops the run as a bug of the stage rather than
+/// reading as an empty entry.
+#[test]
+fn an_unknown_host_request_stops_the_run() {
+    let mut sources = MemorySources::default();
+    sources.insert("main.hd", "");
+    for threads in [1, 2] {
+        let checked = check(&sources, threads, Bug::UnknownRequest);
+        assert!(
+            checked.report.contains("the compiler hit a bug")
+                && checked.report.contains("unknown host request opcode 85"),
+            "{threads} threads: {}",
+            checked.report
+        );
+    }
 }
 
 /// That unit may wait for this one, so the run ends here.

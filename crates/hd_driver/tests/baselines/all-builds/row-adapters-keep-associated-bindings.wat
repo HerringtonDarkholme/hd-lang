@@ -3,7 +3,9 @@
 (module
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "read" (func $read (param i32 i32) (result i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $short (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t0 i32)
     ;; 29 |     read()
@@ -21,21 +23,23 @@
     local.get $provider0
     local.set $provider0.vtable
     local.tee $provider0
-    call $retain
+    call $retain_known
     local.get $t0
     call $rt:release_ref
     local.get $provider0
     local.get $provider0.vtable
     call $read
     local.get $provider0
-    call $rt:release_ref
+    call $rt:release_known
   )
 )
 == @build: checked
 (module
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
   (import "fixture" "read" (func $read (param i32 i32) (result i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $short (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t0 i32)
     ;; 29 |     read()
@@ -53,20 +57,20 @@
     local.get $provider0
     local.set $provider0.vtable
     local.tee $provider0
-    call $retain
+    call $rt:retain_known
     local.get $t0
     call $rt:release_ref
     local.get $provider0
     local.get $provider0.vtable
     call $read
     local.get $provider0
-    call $rt:release_ref
+    call $rt:release_known
   )
 )
 == @build: release
 (module
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (func $short (param $provider0 i32) (param $provider0.vtable i32) (result i32)
@@ -85,7 +89,7 @@
     i32.ge_u
     if
       local.get $provider0
-      call $rt:release_ref
+      call $rt:release_known
     end
   )
 )
@@ -94,7 +98,7 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "skipped_test" (func $skipped_test))
   (import "fixture" "read" (func $read (param i32 i32) (result i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (func $short (param $provider0 i32) (param $provider0.vtable i32) (result i32)
@@ -117,7 +121,7 @@
     i32.ge_u
     if
       local.get $provider0
-      call $rt:release_ref
+      call $rt:release_known
     else
       call $skipped_test
     end

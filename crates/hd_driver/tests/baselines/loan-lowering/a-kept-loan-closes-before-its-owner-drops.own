@@ -28,14 +28,14 @@ fn last(y: *mut Box) -> i32:
 >   local $0 y: *mut Box [param read]
 >   local $1 $ref: Box [read assigned captured captured-assigned]
 >   local $2 x: *mut Box [:= read assigned]
->   %0 = Retain %14 Entry local $0 #0 : ()
+>   %0 = Retain %15 Entry local $0 #0 : ()
     x := box(Box { n: 0 })
 >   %1 = NewStruct [0:i32] : Box
->   %2 = Box #1 #1 : ()
+>   %2 = Box #1 #0 : ()
 >   %3 = Store [$1] %1 : ()
->   %4 = Ref take mut [$1] : *mut Box
+>   %4 = Ref mut frame [$1] : *mut Box
 >   %5 = Store [$2] %4 : ()
->   %14 = Block %10 : i32
+>   %15 = Block %10 : i32
     bump(y, x)
 >   %6 = Read move [$0] : *mut Box
 >   %7 = Intrinsic Empty [] : ()
@@ -45,5 +45,6 @@ fn last(y: *mut Box) -> i32:
 >   %11 = LoanClose %9 : ()
 >   %12 = LoanEnd [%8] : ()
 >   %13 = Drop [$2] : ()
+>   %14 = Drop [$1] : ()
 >   exit sub 0 drops [$0]
->   storage sub 0: $1 cell
+>   storage sub 0: $1 slot

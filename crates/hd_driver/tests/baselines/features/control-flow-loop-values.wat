@@ -6,7 +6,7 @@
   (import "fixture" "impl[T] Drop for ListIntoIter[T].drop[string]" (func $"impl[T] Drop for ListIntoIter[T].drop[string]" (param i32)))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[string]" (func $"impl[T] Drop for Buffer[T].drop[string]" (param i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
-  (import "fixture" "str_append" (func $str_append (param i32 i32 i32 i32) (result i32 i32)))
+  (import "fixture" "rt:str_append" (func $rt:str_append (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
@@ -162,7 +162,7 @@
       local.get $s.1
       i32.const 380 ;; &"!"
       i32.const 1
-      call $str_append
+      call $rt:str_append
       local.set $s.1
       local.set $s.0
     ;; 25 |     while true:

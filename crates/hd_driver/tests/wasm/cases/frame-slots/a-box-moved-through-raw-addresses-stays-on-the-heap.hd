@@ -1,0 +1,100 @@
+# @dump: stdout
+# @build: dev | checked | release | release checked
+# Moving a box out of a holder through raw addresses (`std.mem.replace`,
+# `take`, `swap`) or a field store, inside or outside a loop, keeps every
+# moved-out box on the heap across allocation churn.
+use std.mem.{replace, swap, take}
+
+struct Item:
+    pub n: u32
+    pub xs: List[u32]
+
+struct Hold:
+    pub b: *Item
+    pub k: u32
+
+struct Maybe:
+    pub b: (*Item)? = .None
+
+struct Sink:
+    pub items: List[*Item] = []
+
+fn item(n: u32) -> Item:
+    Item { n, xs: [n, n + 1, n + 2] }
+
+fn churn(n: u32) -> u32:
+    let mut all: List[List[u32]] = []
+    for i in 0..n:
+        all.push([777 + i, 88, 99, 1000, 2000, 3000, 4000, 5000])
+    u32(all.len())
+
+fn read(s: &Sink) -> u32:
+    let t: u32 = 0
+    for b in &s.items:
+        t = t * 2 + b.n + b.xs[2]
+    t
+
+fn steal(h: &mut Hold, s: &mut Sink) -> void:
+    s.items.push(replace(&mut h.b, box(item(1))))
+
+fn stolen(h: &mut Hold) -> *Item:
+    replace(&mut h.b, box(item(2)))
+
+fn take_it(m: &mut Maybe, s: &mut Sink) -> void:
+    match take(&mut m.b):
+        .Some(b) => s.items.push(b)
+        .None => pass
+
+fn trade(a: &mut Hold, b: &mut Hold) -> void:
+    swap(&mut a.b, &mut b.b)
+
+fn put(h: &mut Hold, b: *Item) -> void:
+    _ := replace(&mut h.b, b)
+
+fn put_ref(h: &mut Hold, g: &Hold) -> void:
+    h.b = g.b
+
+fn one(s: &mut Sink, n: u32) -> void:
+    let mut h = Hold { b: box(item(n)), k: 1 }
+    steal(&mut h, &mut *s)
+    s.items.push(stolen(&mut h))
+
+fn two(s: &mut Sink, n: u32) -> void:
+    let mut m = Maybe { b: .Some(box(item(n + 1))) }
+    take_it(&mut m, &mut *s)
+    take_it(&mut m, &mut *s)
+
+fn three(n: u32) -> Hold:
+    let mut a = Hold { b: box(item(n + 2)), k: 1 }
+    let mut c = Hold { b: box(item(n + 3)), k: 2 }
+    trade(&mut a, &mut c)
+    a
+
+fn four(n: u32) -> Hold:
+    let mut a = Hold { b: box(item(n + 4)), k: 1 }
+    x := box(item(n + 5))
+    put(&mut a, x)
+    a
+
+fn five(out: &mut Hold, n: u32) -> void:
+    g := Hold { b: box(item(n + 6)), k: 1 }
+    put_ref(&mut *out, &g)
+
+fn six(s: &mut Sink, n: u32) -> void:
+    let mut h = Hold { b: box(item(n)), k: 1 }
+    for i in 0..4u32:
+        old := replace(&mut h.b, box(item(n + i * 3)))
+        if i != 2:
+            s.items.push(old)
+
+pub fn main() -> void $ Console:
+    let mut s = Sink {}
+    one(&mut s, 20)
+    two(&mut s, 30)
+    h := three(40)
+    k := four(50)
+    let mut out = Hold { b: box(item(0)), k: 0 }
+    five(&mut out, 60)
+    six(&mut s, 70)
+    churn(60)
+    println("${read(&s)} ${h.b.n + h.b.xs[1]} ${k.b.n + k.b.xs[1]} ${out.b.n + out.b.xs[1]}")

@@ -58,9 +58,9 @@
       local.get $t2
     end
     if
-      i32.const 1032 ;; &vtable[rt:cycle_trace]
-      i32.const 1044 ;; &vtable[rt:cycle_release]
-      i32.const 1056 ;; &vtable[rt:cycle_free]
+      i32.const 1048 ;; &vtable[rt:cycle_trace]
+      i32.const 1060 ;; &vtable[rt:cycle_release]
+      i32.const 1072 ;; &vtable[rt:cycle_free]
       call $collect
     end
     local.get $t1

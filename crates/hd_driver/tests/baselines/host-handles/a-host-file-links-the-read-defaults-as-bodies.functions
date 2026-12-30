@@ -7,10 +7,8 @@ std/io/Read.read_to_string#0.poll
 std/io/Read.read_to_string#0.cancel
 std/io/Read.read_to_string#0.drop
 std/rt.cycle/compact#0
-std/rt.alloc/class_of#0
 std/rt.cycle/push#0
 std/rt.cycle/scan#0
-std/rt.alloc/free_class#0
 std/rt.alloc/init_classes#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [u8]
 std/rt.cycle/drain#0
@@ -31,7 +29,7 @@ std/rt.alloc/settle#0
 std/rt.alloc/alloc_class#0
 std/rt.cycle/takes_part#0
 std/rt.bytes/string_from_bytes#0
-std/rt.cycle/keep#0
+std/rt.bytes/impl ByteBuffer for TextBuffer.take_text#0
 std/rt.alloc/release#0
 std/result/impl[T, E] Result[T, E].map_err#0 [string, std.text.Utf8Error, std.io.IoError]
 std/rt.alloc/block_of#0
@@ -57,16 +55,18 @@ std/rt.cycle/sweep#0
 std/rt.scan/utf8_vector_start#2
 std/io/read_to_string#1 [std.fs.File]
 std/rt.memory/room_of_run#0 [u8]
+std/rt.alloc/free#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 std/collections.list/impl[T] List[T].extend#0 [u8, List[u8]]
 std/rt.memory/impl[T] Drop for Run[T].drop#0 [u8]
 std/rt.memory/room#0
 std/rt.alloc/alloc#0
+std/rt.alloc/init_table#0
 std/rt.alloc/extend#0
 std/rt.cycle/release#0
+std/rt.cycle/hold_room_slow#0
 std/console/println#0 [usize]
-std/rt.text/fmt_u64#0
 std/fs/error Display for FsError.to_string#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
@@ -76,7 +76,6 @@ std/io/Read.read_exact#0.poll
 std/io/Read.read_exact#0.cancel
 std/io/Read.read_exact#0.drop
 std/rt.scan/utf8_valid_len#0
-std/rt.cycle/hold_room#0
 std/rt.bytes/impl TextBuffer #2.grow_bytes#0
 std/collections.list/impl[T] List[T].reserve_for#0 [u8]
 std/rt.cycle/trace_resolved#0
@@ -87,12 +86,14 @@ std/collections.list/impl[T] List[T].reserve#0 [u8]
 std/rt.cycle/mark#0
 std/rt.tail/text_after#0
 std/rt.bytes/string_from_buffer#0
+std/rt.alloc/alloc_large#0
 std/text/impl string.from_utf8#0
 std/rt.alloc/allocation_pages#0
 std/io/read_to_end#0 [std.fs.File]
 std/io/read_to_end#0.poll
 std/io/read_to_end#0.cancel
 std/io/read_to_end#0.drop
+std/rt.alloc/alloc_from_span#0
 std/rt.scan/utf8_vector_start#3
 std/rt.cycle/visit#0
 std/result/expect_failed#0
@@ -127,8 +128,8 @@ rt:frame#0
 rt:poll_check
 rt:cancel_check
 rt:cancel_leave
-rt:panic#2
 rt:release_known
+rt:panic#2
 rt:frame_ensure#1
 rt:frame#1
 rt:panic_with
@@ -143,6 +144,7 @@ rt:drop#1
 rt:frame#3
 rt:frame_ensure#4
 rt:frame#4
+rt:fmt_u64
 rt:frame_ensure#5
 rt:frame#5
 rt:frame_ensure#6
@@ -209,7 +211,6 @@ std/io/Read.read_to_string#0.cancel
 std/io/Read.read_to_string#0.drop
 std/io/Read.read_to_string#0
 std/rt.cycle/compact#0
-std/rt.alloc/class_of#0
 std/rt.cycle/marking#0
 std/rt.cycle/push#0
 std/collections.list/impl[T] List[T].with_capacity#0 [u8]
@@ -245,7 +246,6 @@ std/rt.cycle/takes_part#0
 std/rt.checked/retain#0
 std/rt.bytes/string_from_bytes#0
 std/rt.checked/allocate#0
-std/rt.cycle/keep#0
 std/rt.bytes/impl ByteBuffer for TextBuffer.take_text#0
 std/rt.checked/quarantine#0
 std/rt.memory/impl[T] Buffer[T].take#0 [u8]
@@ -317,10 +317,11 @@ std/rt.memory/room#0
 std/rt.alloc/alloc#0
 std/format/impl Display for usize.to_string#0
 std/rt.checked/notify#0
+std/rt.alloc/init_table#0
 std/rt.alloc/extend#0
+std/rt.cycle/hold_room_slow#0
 std/console/println#0 [usize]
 std/rt.alloc/span_pages#0
-std/rt.text/fmt_u64#0
 std/rt.checked/free_sized#0
 std/fs/error Display for FsError.to_string#0
 std/format/format_int#0 [usize]
@@ -365,6 +366,7 @@ std/rt.cycle/mark#0
 std/rt.tail/text_after#0
 std/rt.bytes/string_from_buffer#0
 std/rt.memory/impl[T] Run[T].hand_over#0 [u8]
+std/rt.alloc/alloc_large#0
 std/rt.memory/copy_bytes#0
 std/rt.memory/impl[T] Run[T].rest#0 [u8]
 std/rt.alloc/crowded#0
@@ -377,6 +379,7 @@ std/io/read_to_end#0 [std.fs.File]
 std/io/read_to_end#0.poll
 std/io/read_to_end#0.cancel
 std/io/read_to_end#0.drop
+std/rt.alloc/alloc_from_span#0
 std/collections.list/impl[T] List[T].capacity#0 [u8]
 std/rt.scan/utf8_vector_start#3
 std/collections.list/growth_capacity#0
@@ -427,8 +430,8 @@ rt:poll_check
 rt:cancel_enter
 rt:cancel_check
 rt:cancel_leave
-rt:panic#2
 rt:release_known
+rt:panic#2
 rt:frame_ensure#1
 rt:frame#1
 rt:panic_with
@@ -447,6 +450,7 @@ rt:str
 rt:frame_ensure#4
 rt:frame#4
 rt:retain_known
+rt:fmt_u64
 rt:frame_ensure#5
 rt:frame#5
 rt:frame_ensure#6
@@ -534,7 +538,6 @@ std/rt.alloc/alloc_class#0
 std/rt.bytes/impl ByteBuffer for TextBuffer.take_text#0
 std/rt.memory/impl[T] Buffer[T].take#0 [u8]
 std/rt.alloc/release#0
-std/rt.alloc/block_of#0
 app/main/main#0
 app/main/main#0.poll
 app/main/main#0.cancel
@@ -548,10 +551,12 @@ std/io/Read.read_to_end#0.cancel
 std/io/Read.read_to_end#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [u8]
 std/rt.alloc/retain#0
+std/rt.cycle/opaque#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [u8]
 std/rt.cycle/sweep#0
 std/rt.memory/room_of_run#0 [u8]
 std/rt.alloc/free#0
+std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_with_capacity#0 [u8]
 std/collections.list/impl[T] List[T].extend#0 [u8, List[u8]]
@@ -559,9 +564,10 @@ std/rt.entry/host_provider#0 [std.fs.File]
 std/collections.list/impl ByteBuffer for List[u8].take_text#0
 std/rt.memory/room#0
 std/rt.alloc/alloc#0
+std/rt.alloc/init_table#0
 std/rt.cycle/release#0
+std/rt.cycle/hold_room_slow#0
 std/console/println#0 [usize]
-std/rt.text/fmt_u64#0
 std/fs/error Display for FsError.to_string#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
@@ -572,7 +578,6 @@ std/io/Read.read_exact#0.cancel
 std/io/Read.read_exact#0.drop
 std/io/Read.read_exact#0
 std/rt.scan/utf8_valid_len#0
-std/rt.cycle/hold_room#0
 std/rt.bytes/impl TextBuffer #2.grow_bytes#0
 std/collections.list/impl[T] List[T].reserve_for#0 [u8]
 std/rt.cycle/trace_resolved#0
@@ -580,11 +585,13 @@ std/format/Display.write#0 [std.path.Path]
 std/collections.list/impl[T] List[T].reserve#0 [u8]
 std/rt.cycle/mark#0
 std/rt.tail/text_after#0
+std/rt.alloc/alloc_large#0
 std/text/impl string.from_utf8#0
 std/io/read_to_end#0 [std.fs.File]
 std/io/read_to_end#0.poll
 std/io/read_to_end#0.cancel
 std/io/read_to_end#0.drop
+std/rt.alloc/alloc_from_span#0
 std/collections.list/growth_capacity#0
 std/rt.cycle/visit#0
 std/result/expect_failed#0
@@ -605,10 +612,10 @@ rt:drive#0
 rt:drive#1
 rt:drive#2
 rt:drive#3
-rt:release_ref
-rt:panic#0
 rt:release_known
+rt:panic#0
 rt:frame_ensure#0
+rt:release_ref
 rt:cancel_child
 rt:frame#0
 rt:panic#1
@@ -631,9 +638,10 @@ rt:panic#4
 rt:frame_ensure#4
 rt:frame#4
 rt:panic#5
-rt:panic#6
+rt:fmt_u64
 rt:frame_ensure#5
 rt:frame#5
+rt:panic#6
 rt:panic#7
 rt:frame_ensure#6
 rt:frame#6
@@ -648,7 +656,6 @@ rt:panic_with
 rt:to_buf
 rt:panic#8
 rt:new/class-4
-rt:opaque
 rt:panic#9
 rt:panic#10
 rt:alloc_class/4

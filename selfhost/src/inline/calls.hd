@@ -1372,7 +1372,9 @@ tests:
         for i in 0..switch.len():
             if switch.tags[i] == IF:
                 arms := switch.record(switch.b[i])
-                cases := push_record(&mut switch, &[1, arms[0], arms[1]])
+                switch.consts.push((u32(BOOL), 1))
+                one := word(switch.consts.len() - 1) | CONST_BIT
+                cases := push_record(&mut switch, &[one, arms[0], arms[1]])
                 switch.tags[i] = SWITCH_INT
                 switch.b[i] = cases
         assert(switch.tags.contains(&SWITCH_INT) && copyable(&switch))

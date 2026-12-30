@@ -195,7 +195,7 @@ fn bound!(s: string) -> usize:
 >   %21 = Coerce %19 [RefAsProvider -] : Tag
 >   %22 = LoanEnd [%19] : ()
 >   %25 = With [Tag %21] %24 : Suspend[usize]
->   %26 = Drop [%21] : ()
+>   %26 = Drop [%21] start : ()
 >   %27 = Store [$1] %25 : ()
 >   %34 = Block %30 : usize
 >   %38 = Intrinsic ParamOwned [0:i32] : bool

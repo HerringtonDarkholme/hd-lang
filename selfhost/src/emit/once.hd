@@ -13,13 +13,9 @@ use pkg.emit.sym.{Global, Helper, Import, Sym}
 use pkg.emit.unit.StoredBinding
 use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.tir.body.{KIND_FACT, KIND_HANDLE}
+use pkg.tir.count.{AT_CACHE_READ, AT_CACHE_WRITE, PART_RESULT}
 use pkg.tir.tag
 use pkg.types.wire.writer
-
-## Where a count statement stands (`ir::count::At`), and its part.
-let AT_READ: u32 = 5
-let AT_WRITE: u32 = 6
-let PART_RESULT: u32 = 0
 
 let ALL_ONES: u32 = 0xFFFF_FFFF
 
@@ -61,7 +57,7 @@ pub fn enter(em: &mut Em, results: &List[u8], ret: u32) -> Result[void, string]:
     for k in 0..n:
         em.code.global_get(global(em, results, k))
         em.code.set(held[k])
-    kept(em, AT_READ, &held, ret)?
+    kept(em, AT_CACHE_READ, &held, ret)?
     for l in &held:
         em.code.get(*l)
     em.code.op(op.RETURN)
@@ -86,7 +82,7 @@ pub fn enter(em: &mut Em, results: &List[u8], ret: u32) -> Result[void, string]:
 pub fn leave(em: &mut Em, results: &List[u8], ret: u32) -> Result[void, string]:
     held := [for v in results => em.code.local(*v)]
     em.set_all(&held)
-    kept(em, AT_WRITE, &held, ret)?
+    kept(em, AT_CACHE_WRITE, &held, ret)?
     if em.link.cx.is_block(ret):
         # The global names bytes that outlive the frame.
         size := memory(em, ret)?.size

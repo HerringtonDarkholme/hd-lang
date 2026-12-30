@@ -194,6 +194,8 @@ pub struct ItemFacts:
     pub name: u32 = NONE
     pub intrinsic: string? = .None
     pub lowering: Lowering = .Plain
+    ## The operation a backend lowers a call of it as, when it has no body.
+    pub builtin: u8? = .None
     pub hint: Hint = .Never
     ## The declared parameter types and the result, `NONE` without one.
     pub params: List[u32] = []

@@ -51,16 +51,11 @@ fn observe(value: &Mark) -> usize:
 > std/rt_tests.stage_case/observe
 >   local $0 value: &Mark [param read]
 >   %0 = Read borrow [$0] : &Mark
->   %9 = Block - : never
->   %10 = Match %0 [%9 %1 %2] : usize
->   %11 = Block %10 : usize
+>   %2 = Intrinsic TagMap [%1 1:u64 0:u64 0:u64 1:u64 2:u64] : usize
+>   %3 = Block %2 : usize
         .A => 1
->   %1 = Block 1:usize : usize
->   %3 = Read borrow [*$0] : Mark
->   %5 = Block - : never
->   %8 = SwitchTag %3 [#0 %5 %7] : never
+>   %1 = Read borrow [*$0] : Mark
         .B => 2
->   %2 = Block 2:usize : usize
 
 @inline(.Never)
 fn consume(first: bool) -> usize:
@@ -216,17 +211,12 @@ fn observe(value: &Mark) -> usize:
 > std/rt_tests.stage_case/observe
 >   local $0 value: &Mark [param read]
 >   %0 = Read borrow [$0] : &Mark
->   %9 = Block - : never
->   %10 = Match %0 [%9 %1 %2] : usize
->   %11 = Block %10 : usize
+>   %2 = Intrinsic TagMap [%1 1:u64 0:u64 0:u64 1:u64 2:u64] : usize
+>   %3 = Block %2 : usize
         .A => 1
->   %1 = Block 1:usize : usize
->   %3 = Read borrow [*$0] : Mark
->   %5 = Block - : never
->   %8 = SwitchTag %3 [#0 %5 %7] : never
-        .B => 2
->   %2 = Block 2:usize : usize
+>   %1 = Read borrow [*$0] : Mark
 >   summary kept []
+        .B => 2
 
 @inline(.Never)
 fn consume(first: bool) -> usize:
@@ -438,7 +428,7 @@ pub fn main() -> void $ Console:
 >   %129 = Scope %128 [] : ()
 >   %130 = Call std/console/println[string] (%9) : ()
 >   %131 = Retain %130 Operation operand 0 #0 : ()
->   %132 = Drop [%9] : ()
+>   %132 = Drop [%9] start : ()
     second := consume(false)
 >   %133 = Call std/rt_tests.stage_case/consume[] (0:bool) : usize
     println("$second $drops")
@@ -573,7 +563,7 @@ pub fn main() -> void $ Console:
 >   %262 = Scope %261 [] : ()
 >   %263 = Call std/console/println[string] (%142) : ()
 >   %264 = Retain %263 Operation operand 0 #0 : ()
->   %265 = Drop [%142] : ()
+>   %265 = Drop [%142] start : ()
 >   summary kept [] writes
 == @build: std release checked
 # @dump: own stdout
@@ -639,17 +629,12 @@ fn observe(value: &Mark) -> usize:
 > std/rt_tests.stage_case/observe
 >   local $0 value: &Mark [param read]
 >   %0 = Read borrow [$0] : &Mark
->   %9 = Block - : never
->   %10 = Match %0 [%9 %1 %2] : usize
->   %11 = Block %10 : usize
+>   %2 = Intrinsic TagMap [%1 1:u64 0:u64 0:u64 1:u64 2:u64] : usize
+>   %3 = Block %2 : usize
         .A => 1
->   %1 = Block 1:usize : usize
->   %3 = Read borrow [*$0] : Mark
->   %5 = Block - : never
->   %8 = SwitchTag %3 [#0 %5 %7] : never
-        .B => 2
->   %2 = Block 2:usize : usize
+>   %1 = Read borrow [*$0] : Mark
 >   summary kept []
+        .B => 2
 
 @inline(.Never)
 fn consume(first: bool) -> usize:
@@ -861,7 +846,7 @@ pub fn main() -> void $ Console:
 >   %129 = Scope %128 [] : ()
 >   %130 = Call std/console/println[string] (%9) : ()
 >   %131 = Retain %130 Operation operand 0 #0 : ()
->   %132 = Drop [%9] : ()
+>   %132 = Drop [%9] start : ()
     second := consume(false)
 >   %133 = Call std/rt_tests.stage_case/consume[] (0:bool) : usize
     println("$second $drops")
@@ -996,5 +981,5 @@ pub fn main() -> void $ Console:
 >   %262 = Scope %261 [] : ()
 >   %263 = Call std/console/println[string] (%142) : ()
 >   %264 = Retain %263 Operation operand 0 #0 : ()
->   %265 = Drop [%142] : ()
+>   %265 = Drop [%142] start : ()
 >   summary kept [] writes

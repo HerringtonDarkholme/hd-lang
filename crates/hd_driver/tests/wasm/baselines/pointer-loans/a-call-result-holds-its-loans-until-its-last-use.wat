@@ -2,8 +2,8 @@
 (module
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $"impl Outer.slot" (param $self i32) (result i32)
@@ -72,8 +72,7 @@
       i32.const 357 ;; &"b"
       i32.const 1
       local.set $t1
-      local.tee $t3
-      call $retain
+      local.set $t3
       i32.load $heap
       local.get $alias
       i32.load $heap offset=4

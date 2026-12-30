@@ -46,11 +46,12 @@ passes (`pkg.own.run`). Within them, never-addressed locals become
 values and a storage pass picks where each remaining place lives. The
 passes write every retain, release and loan as a TIR statement with a
 reason, and a checked build verifies each reason. The emitter lowers
-those statements as written. It still reads each read's `ReadMode` and
-decides two things: whether a consumed value's count moves into its one
-consumer (`take` in `selfhost/src/emit/own.hd`), and
-whether an exit's `Drop` of a local releases anything
-(`open_exit` there).
+those statements as written. An elaborated body also names each value
+whose count its one use takes (`Body::takes`), as an OSSA use in Swift's SIL
+is a consuming one or not: any other use lends the value, or a `Retain`
+states its count. The emitter still reads each read's `ReadMode` and decides
+whether an exit's `Drop` of a local releases anything (`open_exit` in
+`selfhost/src/emit/own.hd`).
 
 The reasons are `crates/hd_driver/src/tir/own/reason.rs`, and the checked build's
 verifier is `selfhost/src/tir/owned/verify.hd`. Pointer loans are `LoanBegin` and `LoanClose`
@@ -105,6 +106,8 @@ check ─► decode ─► per instance (crates/hd_driver/src/own.rs):
            proofs, then selection               pkg.opt.prove, pkg.opt.select
            verify (checked builds and CI)       pkg.tir.owned.verify
            exit sets as statements              pkg.own.elaborate
+           appends that take their place's count pkg.own.appends
+           counts of allocations' starts        pkg.own.starts
            tail calls (release)                 pkg.own.tail
          ─► emit: lowers the statements, reads ReadMode ─► Wasm cleanup (no count rules)
 ```
@@ -252,17 +255,25 @@ an element changes in place through it and needs no move.
 `p += t` is a read of `p`, a concatenation and a store to `p`. The read
 only borrows the string, so the place still holds the one count, and the
 append helper (`rt:str_append`) needs that count to grow the buffer where it
-lies. The emitter moves it there, for any place a store reaches: a
-local, a field, a part behind a reference or a pointer, an element, a
-captured variable or a top-level binding (`appended` in
-`selfhost/src/emit/text.hd`).
+lies. The last ownership pass (`selfhost/src/own/appends.hd`) moves it there,
+for any place a store reaches: a local, a field, a part behind a reference or a
+pointer, an element, a captured variable or a top-level binding. It states a
+`Release` of the concatenation, right after it, whose part is the place: the
+concatenation takes the count that the place it is stored to holds. A backend
+writes what the statement says and looks for nothing. The statement's index
+says which of the ways below it is, and whether the store's loan check has to
+wait for a loan that ends before the store. Invariant 28 of
+[TIR](tir.md) checks it.
 
 - **The read borrowed.** Nothing changes the place before the append, so
-  its count moves and the store releases nothing.
+  its count moves and the store releases nothing (`left`). When the end of
+  another value before the store may walk an object that holds the place, the
+  place is emptied (`emptied`).
 - **The read took a count.** Something between, such as a call on the
   right, may have written the place. Just before the append, a place that
   still holds the bytes that were read gives its count up, and the read's
-  own is left. Otherwise the store releases what the place holds by then.
+  own is left. Otherwise the store releases what the place holds by then
+  (`tested`).
 
 The store's loan check runs before the append, so a store that a loan
 forbids panics with the string still in its place. A chain, `p = p + a + b`,

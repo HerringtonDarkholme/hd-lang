@@ -223,9 +223,11 @@ what the spec names as intrinsic or what only it can build.
 | --- | --- |
 | this design | `docs/compiler/wasm.md` §23 |
 | the backend up to units: layouts and emission from TIR | `selfhost/src/emit` (§23.44) |
+| what a link decides about a body, written into its copy as TIR | `selfhost/src/memory`, run by `selfhost/src/emit/linked.hd` |
 | the linker: units in, one module out | `selfhost/src/link` (§23.45) |
 | the optimizer, one step of the link | `selfhost/src/wasm_opt`: a pass `opt::x` below is its `x.hd` |
 | `selfhost/src/emit/layout.hd`, `layout::x` below | a type's linear layout: its values, size, alignment and field offsets (§23.3), its loads, stores and discriminant tests. `selfhost/src/layout/shown.hd` answers the driver's questions about one |
+| `selfhost/src/emit/type_counts.hd` | how a value of a type counts: nothing, one address, or a shim whose key is its shape's, with a test for the variants that count nothing. It names no Wasm, so that another backend shares it; `emit/count.hd` writes the Wasm of a count |
 | `selfhost/src/tables` | the tables of one program, as one job makes them for its link: vtables, the host's providers, boundary types and the packages' contracts (§23.8, §23.23) |
 | `selfhost/src/emit` | one instance's TIR body to one Wasm function, in hd (§23.44) |
 | `selfhost/src/link/{program,units,keys,batch}.hd` | one call links a program: which units the store has, which are emitted again, and in what parts (§23.41) |
@@ -419,7 +421,7 @@ page rounding, and geometric growth slack.
 | `00` | 0 | free: in the page pool, or never allocated |
 | `01` | the size class, 1 to 32; 0 for a static page | the first page of a class span, or static data |
 | `10` | the run's page count | the first page of a large run |
-| `11` | the span or run's first page | a later page of a class span or large run |
+| `11` | the span or run's first page; bit 29 is set for a large run | a later page of a class span or large run |
 
 ### 23.6 The Allocator's Geometry
 
@@ -701,8 +703,17 @@ lowers their instructions.
   on the tag, and a store writes only those whose bytes no wider one holds
   (`outermost`), as LLVM copies an enum by its widest scalars. Every counted
   address is a whole value.
-- **Matches on enums.** A decision's chain of
-  `SwitchTag`s on one value branches once on the tag: two targets that
+- **Decisions come made.** The last pass over a body, `lowering`, writes
+  each decision as the backend translates it, one instruction at a time
+  (`selfhost/src/opt/decisions.hd`), as rustc lowers a match to one
+  `SwitchInt` before codegen. A chain of `SwitchTag`s on one value is one
+  switch that names each variant once, a match that only picks a constant
+  is a tag map, and a chain or run of `==` tests of one integer that a
+  table serves is a `SwitchInt` (`selfhost/src/opt/equal_chains.hd`). Two
+  side columns say what one instruction cannot: the relations asked of a
+  comparison that only decisions read (`Body.relations`), and the string
+  tests that share what they read (`Body.text_tests`).
+- **Matches on enums.** A `SwitchTag` branches once on the tag: two targets that
   only go to arms are one `br_if`. A single window of fewer than four
   entries uses direct comparisons for its non-default entries, following
   LLVM's default minimum jump-table size. The index is evaluated once.
@@ -712,9 +723,9 @@ lowers their instructions.
   values every use only decides on or reaches a part of is a per-body
   fact (`Em::part_only`), one pass over the operands, so each read asks
   in O(1).
-- **Matches that only pick a constant** (`selfhost/src/emit/tagmap.hd`).
+- **Matches that only pick a constant** (`selfhost/src/opt/tag_map.hd`).
   A value match whose arms are each a constant integer, decided by one
-  such chain, computes its value from the tag with no branch, as LLVM's
+  such switch, computes its value from the tag with no branch, as LLVM's
   `SimplifyCFG` folds a switch feeding a phi of constants: one value is
   the constant; two are a `select` on one variant's test or a bit of a
   mask of the tags; more are `c + tag * d` or a shift of a 64-bit bitmap
@@ -855,7 +866,7 @@ there (`Of.Place`), whose parts may have some. A heap object's release glue
   (the place's count, and zeros left in what it read) or borrows (no
   count) as its mode says. A `Drop` releases a value or a local and
   zeroes it, so a later drop of it releases nothing. A value moves into
-  the one use that consumes it (`pkg.own.shape.consumers`, `Em::take`), which zeroes it once read (`Em::settle`). A `Store`
+  the one use that consumes it (`Body::takes`, `take` in `pkg.emit.own`), which zeroes it once read (`Em::settle`). A `Store`
   takes its new value (moved in, or counted) before it releases the old
   one.
 - **One exit.** A function that holds a counted value runs its body in a
@@ -869,8 +880,7 @@ there (`Of.Place`), whose parts may have some. A heap object's release glue
   saw: a list push and a map store move their value in, as a
   `Store` does (the passes count them as consumers); an `@intrinsic` call
   is lowered in place and lends every argument, so the passes pass them
-  lent (`passes` in selfhost/src/program/calls.hd); a lent argument a callee instance owns takes a
-  count (`push_args`); a parameter its caller lends takes one on entry
+  lent (`passes` in selfhost/src/program/calls.hd); a parameter its caller lends takes one on entry
   when the body owns it (its sub-body's exit set lists it), while one the
   borrow pass left unowned takes none, and an instance that receives it
   owned (a type parameter's) releases it by its stated exit `Release`
@@ -907,22 +917,20 @@ there (`Of.Place`), whose parts may have some. A heap object's release glue
     lent on the call (`CallTarget.lends` of `selfhost/src/mono/program.hd`)
     and the instance, as Swift SIL fixes `@owned` and `@guaranteed`
     on each apply operand before IRGen: emission reads only those.
-    The boundary rows take back what that costs where they can
-    (`selfhost/src/emit/boundary.hd`): a
+    The link takes back what that costs where it can, in its own copy of
+    the body (`selfhost/src/memory/borrows.hd`): a
     function parameter an instance receives borrowed, which the body never
     stores, addresses or captures, and whose every read of all of it lends
     or is an argument a direct callee borrows at this instance too, takes
     no count on entry and none at those reads (`hash_of(a)` for `a: &T`,
-    or `notify(c)` forwarding `c: C` at `C = &Channel`); the reads join
-    `Em::loans` and the exit set skips the parameter.
-  - *A whole `Drop` after part moves*: the move pass
-    keeps a base's drop whole when its type names a type parameter, or
-    when more than one counted field stays beside the moved part. Where
-    the instance lays the value out in its locals and the moves or part
-    drops before it in the same block took fields of one variant, the drop
-    releases the one counted field they left, or nothing; with more left,
-    it is one call of the whole value's glue, the taken parts being zero.
-    An open value's parts were read as copies, so its whole release runs.
+    or `notify(c)` forwarding `c: C` at `C = &Channel`): the reads become
+    `borrow` reads, and the parameter's drops go.
+  - *The last part of a value* (`R_LAST_PART`): elaboration opens the
+    `Drop` of a value whose other counted parts moves took before it in
+    its block into the drop of the one part left (docs/compiler/tir-v2.md,
+    "Partial moves"). That drop tests no variant on the way and ends the
+    value. A drop with more left is one call of the whole value's glue,
+    the taken parts being zero.
   - *A lent reference* (`REF_LENT`, `[*$p .f]` into what a lent
     parameter refers to) joins `Em::loans`: it takes no count where the
     referent is physical.
@@ -1168,7 +1176,7 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   stands at its sub-body's root and lowers in the prologue (a suspending
   body's in its cold constructor); a shared capture's arrives in the
   environment. The local's row names the kind (heap, frame slot or
-  static, as `emit/settle.hd` leaves it), so every use reads the local with no
+  static, as `memory/by_value.hd` leaves it), so every use reads the local with no
   test (`Em::cell_of`), and the declaration only fills the payload. A
   `Box` in a loop ends the last round's box, or the value in a slot, when
   its declaration overwrites it. When a return, break, continue or await
@@ -1186,7 +1194,8 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   rustc's elaboration gives a flag only to a moved path: elsewhere the value
   is whole or gone. Then the slot has no flag, or the root's alone where its
   `Box` or its declaration may leave it unfilled, and its release is that of
-  the value in place.
+  the value in place. The local's storage row says which flags there are
+  (`selfhost/src/memory/flags.hd`), once a link knows which rows stay.
 - **A reference at its local's last access**. `&x`, the
   address of cell local `x`'s cell with no field path, takes the local's
   count of the cell where move's rule 4 marks it (`Ref take`,
@@ -1826,7 +1835,8 @@ in selfhost/src/program/calls.hd reads, and the counts of the code it generates.
   parameter is borrowed: the caller keeps the argument alive for the
   call, and neither side counts it. A borrowed parameter the body owns
   (its exit set lists it: the body writes it, or a cell holds it) is
-  retained on entry and owned from then on. Only the parameter's type
+  retained on entry and owned from then on, which the body's entry
+  statement says (`Retain root Entry local $p`). Only the parameter's type
   decides, so every caller and the callee agree without reading each
   other's bodies (§4.3's header rule). A caller reads the types from the
   callee instance's own parameter locals, which
@@ -2228,6 +2238,9 @@ references, and open values.
   header copies inherit their original cycle eligibility. The emitter uses
   this path for cells, nominal heap objects, closure environments,
   suspension and collection headers, and collection buffers.
+- **Known starts.** `pkg.own.starts` marks the counts of strings and trait
+  values that the body itself allocated. They take this path too, though
+  their type admits an interior address.
 - **Known leaves in shims.** A count shim marks each counted address
   whose type proves a payload start as known
   (`Address` of `pkg.layout.shims`), so the shims of struct
@@ -2687,7 +2700,7 @@ frame on the **local stack** instead.
   cancellation too. An await of a trait value's method builds a cold
   frame that counts the reference, which would count the caller's frame
   through the page table, so its locals keep their cells
-  (`selfhost/src/emit/settle.hd`). A body called directly runs with no
+  (`selfhost/src/memory/by_value.hd`). A body called directly runs with no
   frame until it suspends, so its first slot store makes the frame
   (`Em::own_frame`). The invocation owns that frame until a suspension or
   a cancellation hands it out, when the frame takes its count of the
@@ -2815,15 +2828,15 @@ dev builds keep the address at a call; the inliner's by-value binding
   every piece of glue (vtable slots, map key operations,
   host codecs) call the plain instance, which keeps the address; the link
   drops it when nothing calls it.
-- **The caller.** Before it writes a function, the emitter finds each such
-  argument (`selfhost/src/emit/settle.hd`): a `Ref` passed to a parameter
-  the callee instance's mark (`defaults::promoted(mask)`) takes by value.
-  It leaves out the storage row of a local only
-  such `Ref`s lend, so it lives in Wasm locals. The emitter types it as
-  its referent and emits it as a read of its place. A plain function also reads
-  the value for the primitive comparisons it lowers itself (`eq`, `cmp`,
-  `partial_cmp` on a promotable referent), which load the referent
-  anyway.
+- **The caller.** Once a link knows its callees, a pass over its copy of the
+  body (`selfhost/src/memory/by_value.hd`) finds each such argument: a `Ref`
+  passed to a parameter the callee instance's mark
+  (`defaults::promoted(mask)`) takes by value. It becomes a `Read` of its
+  place, a `borrow`, or a `move` where the `Ref` took its local's count. A
+  local that no other `Ref` lends loses its storage row, so it lives in Wasm
+  locals. A plain function also reads the value for the primitive comparisons
+  it lowers itself (`eq`, `cmp`, `partial_cmp` on a promotable referent),
+  which load the referent anyway.
 - **The inliner.** Every build copies an ordinary callee that takes
   references when each referent is one a promoted copy takes
   (`lent_referent`, counted parts allowed) and the copy only reads
@@ -2957,7 +2970,7 @@ object files.
   release summaries through the environment (the
   return-loan layouts, `call_writes`, `param_fields`) and some checked
   bodies. The store records each such query with its answer, as
-  `hd_driver/src/own/entries.rs` records an owned component's
+  `selfhost/src/program/red_green.hd` checks an owned component's
   (`hd_driver/src/link.rs`, `selfhost/src/program/reads.hd`), and reuses a
   unit only while each answer is the same. What the emitter asks about a body's calls
   (`selfhost/src/emit/sites.hd`) it names in the answer, with each unit

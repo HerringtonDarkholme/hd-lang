@@ -2,6 +2,8 @@
 (module
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "retain_known" (func $retain_known (param i32)))
+  (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 3 funcref))
   (func $projected (param $value i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t0 i32)
@@ -20,7 +22,7 @@
     local.get $provider0
     local.set $provider0.vtable
     local.tee $provider0
-    call $retain
+    call $retain_known
     local.get $t0
     call $rt:release_ref
     local.get $value
@@ -29,6 +31,6 @@
     i32.const 0
     call_indirect $table0 (param i32 i32 i32) (result i32)
     local.get $provider0
-    call $rt:release_ref
+    call $rt:release_known
   )
 )

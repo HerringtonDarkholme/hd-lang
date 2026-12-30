@@ -65,9 +65,9 @@ fn cold_adapter(dynamic: *dyn Echo[List[string]]) -> (fn(List[string]) -> Suspen
 > app/main/cold_adapter
 >   local $0 dynamic: *dyn Echo[List[string]] [param read captured]
 >   local $1 value: List[string] [param read]
+>   %0 = Retain %10 Entry local $0 #0 : ()
 >   %1 = Retain %14 Entry local $0 #0 : ()
     fn(value: List[string]) -> Suspend[List[string]]: dynamic.echo(value)
->   %0 = Retain %10 Entry captures #0 : ()
 >   %2 = Retain %10 Entry local $1 #0 : ()
 >   %3 = Read borrow [*$0] : Echo[List[string]]
 >   %4 = LoanBegin %3 #0 : ()
@@ -89,9 +89,9 @@ fn reader_adapter(dynamic: *dyn Echo[List[string]]) -> (fn(List[string]) -> usiz
 > app/main/reader_adapter
 >   local $0 dynamic: *dyn Echo[List[string]] [param read captured]
 >   local $1 value: List[string] [param read]
+>   %0 = Retain %10 Entry local $0 #0 : ()
 >   %1 = Retain %14 Entry local $0 #0 : ()
     fn(value: List[string]) -> usize: dynamic.read(value)
->   %0 = Retain %10 Entry captures #0 : ()
 >   %2 = Retain %10 Entry local $1 #0 : ()
 >   %3 = Read borrow [*$0] : Echo[List[string]]
 >   %4 = LoanBegin %3 #0 : ()

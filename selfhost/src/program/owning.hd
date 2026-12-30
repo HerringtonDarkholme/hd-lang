@@ -33,10 +33,11 @@ use pkg.tir.body.{
     PROJ_KIND,
     PROJ_VARIANT,
 }
+use pkg.tir.relations.B_CMP
 use pkg.tir.topo.view
 use pkg.types.intern.NONE
 use pkg.program.effects.{Effects, effects}
-use pkg.program.memory.{read_fields, read_known, read_mask, read_writes}
+use pkg.program.memory.{read_fields, read_known, read_lends, read_mask, read_writes}
 use pkg.program.red_green.{R_EXCLUSIVE, R_FIELDS, R_LENT, R_MEMORY, hash_section, row}
 use pkg.program.types.{Types, pass_of}
 use pkg.types.pool.{BOOL, EMPTY_LIST, POISON, STRING, TyData, U32}
@@ -164,6 +165,9 @@ struct Summed:
     # The parameters, by bit, that every caller passes with no count: none
     # of an instance that is not settled.
     lends: u64 = 0
+    # The parameters, by bit, that the body only borrows (never copies,
+    # retains, releases, stores, captures, or returns).
+    noescape: u64 = 0
     # What it writes, where a walk has found that.
     writes: Writes? = .None
     # The reference parameters its exclusive copy relies on, by bit.
@@ -195,6 +199,8 @@ pub fn own_types(effects: Effects) -> OwnTypes:
 struct Member:
     # The parameters it is taken to lend, by bit.
     lends: u64
+    # The parameters it is taken to only borrow without copying or escaping.
+    noescape: u64
     # Those its exclusive copy relies on.
     relies: u64 = 0
 
@@ -214,17 +220,21 @@ impl Component:
     pub fn lends(&self, node: Node) -> u64?:
         self.known.get(&node).map(fn(m: &Member): m.lends)
 
-    ## Takes `node`, a member from now on, to lend `lends`.
-    pub fn lend(&self, node: Node, lends: u64) -> void:
+    ## What member `node` is taken to only borrow without escaping.
+    pub fn noescape(&self, node: Node) -> u64?:
+        self.known.get(&node).map(fn(m: &Member): m.noescape)
+
+    ## Takes `node`, a member from now on, to lend `lends` and not escape `noescape`.
+    pub fn lend(&self, node: Node, lends: u64, noescape: u64) -> void:
         let mut known = self.known
-        known[node] = Member { lends, relies: 0 }
+        known[node] = Member { lends, noescape, relies: 0 }
 
     ## Says what the exclusive copy of member `node` relies on.
     pub fn rely(&self, node: Node, relies: u64) -> void:
-        let .Some(lends) = self.lends(node) else:
+        let .Some(m) = self.known.get(&node).map(fn(m: &Member): m.clone()) else:
             return
         let mut known = self.known
-        known[node] = Member { lends, relies }
+        known[node] = Member { lends: m.lends, noescape: m.noescape, relies }
 
 ## The answers the ownership passes of one body have.
 pub struct Owning:
@@ -392,8 +402,11 @@ impl Owning:
                     lent := r.blob()
                     if build.whole:
                         rows.extend(row(R_LENT, id, hash_section(.Some(&lent))))
-                    let mut lr = reader(lent)
-                    out.lends = if lr.left() == 0: 0 else: lr.u64()
+                    let mut lw = writer()
+                    lw.blob(&lent)
+                    let (lends, noescape) = read_lends(&mut reader(lw.bytes))
+                    out.lends = lends
+                    out.noescape = noescape
                 else if build.whole:
                     rows.extend(row(R_LENT, id, hash_section(.None)))
             note := reads.record(rows)
@@ -405,10 +418,20 @@ impl Owning:
     fn lends_of(&self, c: &Callee) -> (u64, u64):
         let .Some(node) = self.node(c) else:
             return (0, 0)
-        lends := match self.component.known.get(&node):
-            .Some(member) => member.lends
-            .None => self.summary(node).lends
-        (lends, lends | self.build.lends(node._0, node._1))
+        match self.component.known.get(&node):
+            .Some(member) => (member.lends, member.noescape)
+            .None =>
+                s := self.summary(node)
+                (s.lends, s.noescape)
+
+    # The parameters that the instance `c` runs only borrows (zero retains,
+    # zero releases, zero escapes), excluding `build.lends` and `lets_go`.
+    fn pure_noescape(&self, c: &Callee) -> u64:
+        let .Some(node) = self.node(c) else:
+            return 0
+        match self.component.known.get(&node):
+            .Some(member) => member.noescape
+            .None => self.summary(node).noescape
 
     ## The reference parameters that the exclusive copy of the instance `c`
     ## runs relies on, by bit: 0 for one with no copy.
@@ -554,6 +577,11 @@ impl OwnCx for Owning:
     fn wrapping_add(&self, callee: &Callee) -> bool:
         self.kept.calls.is_named(callee, "int_wrapping_add")
 
+    fn compares(&self, callee: &Callee) -> bool:
+        match self.build.operation(callee):
+            .Some(def) => self.build.item(def).builtin == .Some(B_CMP)
+            .None => false
+
     fn pointer_ref(&self, callee: &Callee) -> bool:
         self.kept.calls.is_named(callee, "ptr_ref")
 
@@ -612,6 +640,12 @@ impl OwnCx for Owning:
             .Some((def, _)) if k < 64 && !self.build.item(def).suspends() =>
                 self.lends_of(callee)._1 >> u64(k) & 1 == 0
             _ => true
+
+    fn noescape_arg(&self, callee: &Callee, k: usize, n: usize) -> bool:
+        match self.node(callee):
+            .Some((def, _)) if k < 64 && !self.build.item(def).suspends() =>
+                self.pure_noescape(callee) >> u64(k) & 1 != 0
+            _ => false
 
     fn stores_arg(&self, callee: &Callee, into: usize, from: usize) -> bool:
         self.kept.calls.stores(callee, into, from)
@@ -868,14 +902,16 @@ tests:
         callee := driver.call(f, [])
         node := (f, EMPTY_LIST)
         members := component()
-        members.lend(node, 3)
+        members.lend(node, 3, 3)
         job := owning_member(&build, &kept, &members, Job {})
         how := fn() -> List[(Pass, bool)]:
             [for k in 0..3 => (job.passes(&callee, k, 3), job.keeps(&callee, k, 3))]
-        assert(how() == [(.Lent, false), (.Lent, false), (.Lent, false)])
-        members.lend(node, 2)
+        # Parameter 2's loan is returned, so its ABI passes `.Lent`, but
+        # `returned_loan` alone does not prove the body never stashes it.
+        assert(how() == [(.Lent, false), (.Lent, false), (.Lent, true)])
+        members.lend(node, 2, 2)
         members.rely(node, 1)
-        assert(how() == [(.Owned, true), (.Lent, false), (.Lent, false)])
+        assert(how() == [(.Owned, true), (.Lent, false), (.Lent, true)])
         assert_equal((job.relies(&callee), members.lends(node)), (1, .Some(2)))
         # No walk found the fields it reaches yet, and none is asked.
         assert_equal(job.param_fields(&callee, 0), .None)

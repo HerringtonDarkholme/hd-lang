@@ -81,7 +81,7 @@ fn captured(small: Photo?) -> u32:
 >   %17 = Box #5 #0 : ()
 >   %18 = Store [$5] %15 : ()
 >   %19 = Ref local frame [$5] : &List[u32]
->   %20 = Retain %27 Entry captures #0 : ()
+>   %20 = Retain %27 Entry local $3 #0 : ()
 >   %21 = Retain %27 Entry local $6 #0 : ()
 >   %22 = Read copy [*$6] : u32
 >   %23 = Read copy [*$3 .width] : u32

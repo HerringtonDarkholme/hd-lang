@@ -7,7 +7,7 @@
   (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[usize]" (func $"impl[T] Drop for Buffer[T].drop[usize]" (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "str_append" (func $str_append (param i32 i32 i32 i32) (result i32 i32)))
+  (import "fixture" "rt:str_append" (func $rt:str_append (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -174,7 +174,7 @@
     ;; 11 |     t += "x"
     i32.const 416 ;; &"x"
     i32.const 1
-    call $str_append
+    call $rt:str_append
     ;; 12 |     t.len() + a.len() + b.len()
     local.set $a.0
     local.tee $b.0
@@ -324,7 +324,7 @@
     ;; 30 |     t += "x"
     i32.const 416 ;; &"x"
     i32.const 1
-    call $str_append
+    call $rt:str_append
     ;; 31 |     n + t.len()
     local.set $a.0
     local.set $self.0
@@ -348,7 +348,7 @@
     ;; 17 |     t += "x"
     i32.const 416 ;; &"x"
     i32.const 1
-    call $str_append
+    call $rt:str_append
     ;; 18 |     t.len()
     local.set $a.0
     ;; 16 |     let t = a

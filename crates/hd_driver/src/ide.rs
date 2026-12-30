@@ -1,10 +1,8 @@
 //! The driver's side of an editor's questions about a name: hover,
 //! go-to-definition, find-references, completion (`hd lsp`, the REPL's Tab)
-//! and the facts of `hd doc`'s examples. The front stage answers them
-//! (`selfhost/src/ide`), and the answer passes through unread
-//! ([`Output::editor`]). The driver says which modules a question is about,
-//! keeps what the check of each gave, and stores it under the module's check
-//! key, so a question about a module that did not change checks nothing.
+//! and the facts of `hd doc`'s examples. The front stage coordinator answers
+//! them (`selfhost/src/front/coordinator.hd`, `selfhost/src/ide`), and the
+//! answer passes through unread ([`Output::editor`]).
 //!
 //! [`Output::editor`]: crate::Output::editor
 
@@ -12,7 +10,7 @@ use std::sync::Arc;
 
 use hd_project::{Overlay, repl_input};
 
-use crate::{CheckOutput, Counters, Goal, Host, Packages, Run, Stage, Texts};
+use crate::{CheckOutput, Counters, Goal, Host, Packages, Texts};
 
 /// A position to ask about: byte `offset` of the package-relative `file`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -70,8 +68,8 @@ impl Answered {
 /// in place of its file.
 ///
 /// Cost: one run. On a warm store the modules that did not change are read
-/// from it, and [`Packages::reuse`] keeps what the last run decoded; an edited
-/// module is checked again, and what its interface's change reaches.
+/// from it; an edited module is checked again, and what its interface's change
+/// reaches.
 #[must_use]
 pub fn analyze(
     host: &Host<'_>,
@@ -116,57 +114,5 @@ pub fn analyze(
         modules: out.modules,
         files: out.files,
         texts: out.texts,
-    }
-}
-
-impl Run<'_> {
-    /// The front stage's answer to the run's query, once the modules it is
-    /// about are checked; `None` for a run with none, and when the stage
-    /// fails, which the run reports.
-    pub(crate) fn editor(&self) -> Option<Vec<u8>> {
-        let q = self.query.as_ref()?;
-        if q.ask == Ask::Complete {
-            let first = self.table.files.iter().position(|f| f == &q.file)?;
-            return self.told[first].get().cloned();
-        }
-        let given = self.serving(|instance, serve| instance.editor(b"editor\n".to_vec(), serve));
-        self.stage(Stage::Body, given)
-    }
-
-    /// The answer to a question only the stage's side of an editor asks
-    /// (`selfhost/src/ide`), or `None` for another.
-    pub(crate) fn editor_answer(&self, question: &str, key: &str) -> Option<Vec<u8>> {
-        match question {
-            "map" => {
-                let map = self
-                    .table
-                    .module(key)
-                    .and_then(|m| self.told[m.idx()].get());
-                Some(map.cloned().unwrap_or_default())
-            }
-            "session" => Some(self.session_lines(key).unwrap_or_default().into_bytes()),
-            _ => None,
-        }
-    }
-
-    /// The names that the REPL input at `module` may name beyond its own
-    /// scope, one a line: those each earlier input that did not fail binds in
-    /// the session. Its build sees only those its text names yet
-    /// ([`crate::Session::reach`]); a completion offers them all.
-    fn session_lines(&self, module: &str) -> Option<String> {
-        let number = self.repl_number(self.table.module(module)?.idx())?;
-        let failed = &self.repl_inputs.failed;
-        let mut out = String::new();
-        let inputs = self
-            .session
-            .into_iter()
-            .flat_map(|s| s.inputs.range(..number));
-        for (_, entries) in inputs.filter(|(n, _)| !failed.contains(*n)) {
-            for name in &entries.scope {
-                out.push_str(name);
-                out.push('\n');
-            }
-        }
-        Some(out)
     }
 }

@@ -28,11 +28,11 @@
   )
   (func $loud#2 (param $env i32) (param $s.0 i32) (param $s.1 i32) (param $ctx i32) (result i32 i32)
     ;; 14 |         .map(fn(s: string) -> string: s + "!")
-    local.get $s.0
     local.get $s.1
     i32.const 1
     i32.add
     local.set $env
+    local.get $s.0
     local.get $s.1
     local.get $env
     i32.const 0

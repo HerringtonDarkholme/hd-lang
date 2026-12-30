@@ -9,7 +9,7 @@ the result is each interface's index: `hd_driver::iface::Items`.
 ### 4.7 Discovery, Module Identity And Units
 
 The `lex` stage (`selfhost/src/modules/`) maps the file list to modules from
-paths only. `hd_driver`'s `src/modules.rs` lists the files, answers what the
+paths only. `hd_driver`'s `src/front/host.rs` lists the files, answers what the
 stage asks, and keeps its answers under their jobs; `hd_project` holds the
 tables as data. The stage's work:
 
@@ -67,7 +67,7 @@ deleted file is never served from the cache (Gleam #4320).
 A run opens in the instance of the front stage that then has its loop
 (`selfhost/src/graph/open.hd`): the driver gives it the packages' files, once,
 and gets the modules, their graph and what the settings decide
-(`hd_driver`'s `modules.rs`). In between the stage names the files that no
+(`selfhost/src/front/coordinator.hd`). In between the stage names the files that no
 record has a skim of, which the driver parses on the run's threads. The graph
 is that of `selfhost/src/modules/graph.hd`. Each `use`
 line names a module: the module of a grouped path, the module a single
@@ -547,7 +547,7 @@ reported as `trait-resolution-depth`.
 
 The front stage (#3384, `hd_driver::selfhost`) is one hd program that
 holds the parser, the resolver and the checker: the `selfhost` package's executable `front-stage`, whose
-jobs are in `selfhost/src/front.hd`. Every build has it: `hd` holds the one
+jobs are in `selfhost/src/front/`. Every build has it: `hd` holds the one
 that the last release built from the same sources (`hd_stages`), and nothing
 stands in for it. It
 gives a unit's interface entry, and the driver reads that as it reads a
@@ -669,7 +669,7 @@ none is a compiler bug.
 **A module's job never builds a unit.** When this run built the unit, the
 instance holds that build, and the module is read out of it. Otherwise
 the module alone is lowered over the unit's finished interface
-(`held_module` in `selfhost/src/front.hd`): every name of the unit, the
+(`held_module` in `selfhost/src/front/jobs.hd`): every name of the unit, the
 module's own public ones too, is read through the interface, and only the
 module's own scope holds its private names. A module in the test role
 always takes the second way, since a unit's build leaves its `tests:`

@@ -34,9 +34,9 @@ pub fn count_here(f: &mut Asm, p: &Program, way: &Counted, lies: &Lies, retain: 
             match &s.small:
                 .Some(each) =>
                     for c in each:
-                        emit_at(&mut f.Code, p.runtime.retain, c, lies, retain)
+                        emit_at(&mut f.Code, p.runtime.retain, c, lies, retain, false)
                 .None => pass
-        _ => emit_at(&mut f.Code, p.runtime.retain, way, lies, retain)
+        _ => emit_at(&mut f.Code, p.runtime.retain, way, lies, retain, false)
 
 ## `rt:drop(payload)` and `rt:retain_fields(payload)`: each part's count.
 ## A part gives its count only its own leaves, so the whole is linear in

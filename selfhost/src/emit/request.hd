@@ -152,6 +152,14 @@ pub enum Target:
     KnownClosure(key: Hash128)
     Dead
 
+impl Target:
+    ## The one call it makes itself, of a function or an operation.
+    pub fn call(&self) -> (&Call)?:
+        match self:
+            .Call(c) => .Some(c)
+            .CrossingNumber(c, _) => .Some(c)
+            _ => .None
+
 ## One instance to emit.
 pub struct Inst:
     pub key: Hash128
@@ -381,6 +389,11 @@ impl Link:
 
     pub fn body_count(&self) -> u32:
         u32(self.bodies.len())
+
+    ## The position of one more body of the bytes of `at`, which was not taken.
+    pub fn body_again(&mut self, at: u32) -> u32:
+        self.bodies.push(self.bodies[usize(at)])
+        self.body_count() - 1
 
     ## The host leaf that starts a step whose frame's bytes are a `bytes` and
     ## whose answer is a `reply`; `.None` when one of them has no form at a

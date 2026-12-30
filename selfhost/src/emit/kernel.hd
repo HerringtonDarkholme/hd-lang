@@ -12,7 +12,7 @@ use pkg.emit.layout.COUNTED
 use pkg.emit.op
 use pkg.emit.op.{Op, mem}
 use pkg.emit.ordering
-use pkg.emit.ordering.B_CMP
+use pkg.tir.relations.B_CMP
 use pkg.emit.own.{count_locals, take}
 use pkg.emit.place
 use pkg.emit.request.{OPTIMIZED, THREADS, WIDE_ARITHMETIC}
@@ -266,12 +266,9 @@ fn text_intrinsic(em: &mut Em, i: u32, key: string, args: &List[u32]) -> Result[
         return em.store(i)
     if key == "string_from_bytes":
         # The room's own allocation moves into the string.
-        moved := take(em, args[0], i)
+        _ := take(em, args[0], i)
         em.comp(args[0], 0)?
         if args.len() == 3:
-            if !moved:
-                em.comp(args[0], 0)?
-                em.code.count(true, .Known, 1, .Helper(Helper.RetainKnown))
             em.push(args[1])?
             em.code.addr_op(op.I32_ADD, op.I64_ADD)
         em.push(args[args.len() - 1])?

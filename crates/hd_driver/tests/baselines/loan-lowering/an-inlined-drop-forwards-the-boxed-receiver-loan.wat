@@ -4397,7 +4397,8 @@
 == @build: std release checked
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity[string, i64]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity[string, i64]" (param i32) (result i32 i32 i32 i32 i32 i64)))
+  (import "fixture" "rt:map_seed" (func $rt:map_seed (result i64)))
+  (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i64]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i64]" (param i32 i64) (result i32 i32 i32 i32 i32 i64)))
   (import "fixture" "impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, i64]" (func $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, i64]" (param i32 i32 i32 i64)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
@@ -4438,7 +4439,8 @@
     global.set $stack
     local.get $t0
     i32.const 1
-    call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity[string, i64]"
+    call $rt:map_seed
+    call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i64]"
     local.set $initial.seed
     local.set $initial.used
     local.set $initial.size
@@ -4466,7 +4468,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 1000 ;; &"present"
+    i32.const 1120 ;; &"present"
     i32.const 7
     i64.const 3
     call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, i64]"
@@ -4489,7 +4491,8 @@
     local.set $initial.slots.capacity
     ;; 39 |     let empty: Map[string, i64] = {}
     i32.const 0
-    call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity[string, i64]"
+    call $rt:map_seed
+    call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, i64]"
     local.set $t1
     local.set $t2
     local.set $t3
@@ -6054,7 +6057,7 @@
       i64.const 0
       i64.store $heap
       local.get $t0
-      i32.const 1007 ;; &"other"
+      i32.const 1127 ;; &"other"
       i32.store $heap offset=8
       local.get $t0
       i32.const 5

@@ -10,7 +10,6 @@ std/float_text_internal/big_add_small#0
 std/encoding.inline_keys/impl InlineCache.keys#0
 std/rt.cycle/compact#0
 std/text/slice_out_of_bounds#0
-std/rt.alloc/class_of#0
 std/encoding.json/escape_text#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].leave_inline#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/core/string_to_bytes#0
@@ -27,7 +26,6 @@ std/encoding.serde/skipped#0 [app.main.Row, string]
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].checked_end#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_checked#0 [usize, usize]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded#0 [string, usize]
-std/rt.text/fmt_i64#0
 std/encoding.serde/init.init#0
 std/encoding.serde/impl[E, 'a] InlineWriter[E, 'a].root#0 [std.encoding.json.Irregular]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_uninit#0 [(usize, usize?), usize]
@@ -45,7 +43,6 @@ std/encoding.serde/member_name_nonempty#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].text#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_uninit#0 [string, bool]
 std/collections.list/impl[T] List[T].reserve_for#0 [usize]
-std/rt.alloc/free_class#0
 std/rt.alloc/init_classes#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #3.get#0 [(usize, usize?), *Map[string, bool]]
 std/collections.list/impl[T] Drop for List[T].drop#0 [*std.meta.Inspectable]
@@ -100,13 +97,13 @@ std/encoding.json/WriteEnd.structure handle 1#0
 std/core/impl['a, S] Walker[S] for EqualWalker[S, 'a].member#0 [(usize, usize?), usize?]
 std/float_text_internal/digit_count#0
 std/encoding.json/impl JsonObject.position#0
-std/rt.cycle/keep#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.insert#0 [(usize, usize?), usize]
 std/collections.list/impl[T] List[T].pop#0 [(usize, usize)]
 std/collections.list/impl[T] List[T].reserve_for#0 [std.encoding.json.ObjectIndex]
 app/main/Row.structure handle 0 1#1
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].end_variant#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
 app/main/Row.structure handle 0#1
+std/rt.bytes/impl ByteBuffer for TextBuffer.take_text#0
 app/main/Row.structure describe#0 [std.encoding.serde.InlineFieldChildren[std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout]]]
 std/encoding.json/impl Parser.escaped#0
 std/encoding.serde/impl[S] Describer[S] for RestProbe.member#0 [app.main.Row, string]
@@ -252,6 +249,7 @@ std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].put#0 [s
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_uninit#0 [(usize, usize?), *Map[string, bool]]
 std/collections.map/impl[K < Eq & Hash, V] Drop for Map[K, V].drop#0 [(usize, usize?), usize]
 std/encoding.serde/variant_case_name#0
+std/rt.alloc/free#0
 std/collections.list/impl[T < Clone] List[T].filled#0 [usize]
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].matching_end#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.rehash#0 [string, bool]
@@ -298,12 +296,14 @@ std/collections.list/impl[T] List[T].reserve_for#0 [List[usize]]
 std/rt.alloc/alloc#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.rehash#0 [usize, usize]
 std/encoding.serde/impl[S] Describer[S] for InlineFieldNames.variant#0 [app.main.Row]
+std/rt.alloc/init_table#0
 std/rt.bytes/impl TextRoom.grow#0
 std/float_text_internal/big_mul_small#0
 std/rt.alloc/extend#0
 std/encoding.json/WriteEnd.structure handle 2#0
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [std.encoding.inline_keys.Node]
 std/rt.cycle/release#0
+std/rt.cycle/hold_room_slow#0
 app/main/Row.structure walk#0 [std.encoding.serde.RestWriter[app.main.Row, std.encoding.json.TextWriter[std.encoding.json.ObservedText, std.encoding.json.CompactLayout], &()]]
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [usize]
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].text#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
@@ -316,7 +316,6 @@ std/collections.map/impl[K < Eq & Hash, V] Drop for Map[K, V].drop#0 [string, ()
 std/float_text_internal/parse_decimal#0
 std/encoding.json/WriteEnd.structure handle 2#1
 std/encoding.serde/separated_variant_name#0
-std/rt.text/fmt_u64#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [string]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_checked#0 [(usize, usize?), *Map[string, bool]]
 std/encoding.json/impl Display for Json.to_string#0
@@ -336,12 +335,10 @@ std/collections.map/impl[K < Eq & Hash, V] Drop for Map[K, V].drop#0 [usize, boo
 std/collections.list/impl[T] Drop for List[T].drop#0 [(usize, usize)]
 std/meta/Structure.walk#0 [(usize, usize?), std.core.EqualWalker[(usize, usize?), &()]]
 std/rt.bytes/impl TextSink for TextRoom.append_unsigned#0
-std/rt.cycle/hold_room#0
 std/rt.bytes/impl TextBuffer #2.grow_bytes#0
 std/core/impl['a, S, H < Hasher] Walker[S] for HashWalker[S, H, 'a].variant#0 [(usize, usize?), std.rt.hash.FoldHasher]
 std/collections.list/impl[T] List[T].pop#0 [usize]
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].end_checked#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
-std/rt.text/map_seed#0
 std/float_text_internal/exact_decimal#0
 std/collections.map/impl[K < Eq & Hash, V] Drop for Map[K, V].drop#0 [string, bool]
 std/encoding.json/object_of#0
@@ -400,6 +397,7 @@ std/collections.list/impl[T] Drop for List[T].drop#0 [std.encoding.json.ObjectIn
 std/rt.cycle/mark#0
 std/rt.tail/text_after#0
 std/rt.bytes/string_from_buffer#0
+std/rt.alloc/alloc_large#0
 std/float_text_internal/put_zeros#0
 std/text/bytes_match#0
 app/main/Row.structure describe#0 [std.encoding.serde.RegularProbe]
@@ -417,6 +415,7 @@ app/main/derive Serialize for Row.inline_fields#0 [std.encoding.json.TextWriter[
 std/encoding.json/escape_bits#0
 std/rt.alloc/allocation_pages#0
 std/encoding.json/float_number#0
+std/rt.alloc/alloc_from_span#0
 std/float_text_internal/approximate#0
 std/encoding.json/WriteEnd.structure walk#0 [std.core.EqualWalker[std.encoding.json.WriteEnd, &()]]
 std/meta/impl Facts.find#0 [std.encoding.serde.RenameAll]
@@ -455,7 +454,6 @@ std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].start#0 
 app/main/Row.structure describe#0 [std.encoding.serde.InlineDataKind]
 std/encoding.json/impl JsonObject.has_metadata#0
 std/encoding.serde/impl[S, W < Serializer] Describer[S] for InlineFieldChildren[W].member#0 [app.main.Row, std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout], string]
-std/rt.text/str_eq#0
 std/rt.alloc/take#0
 std/encoding.serde/impl[T < Serialize] Serialize for List[T].serialize#0 [app.main.Row, std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout]]
 std/rt.bytes/impl TextSink for TextRoom.append_text#0
@@ -518,11 +516,14 @@ rt:type_info#0
 rt:release_spilled#4
 rt:panic#7
 rt:bytes_index_set
+rt:str_eq
 rt:release_spilled#5
 rt:release_spilled#6
+rt:map_seed
 rt:type_info#1
 rt:release_spilled#7
 rt:release_spilled#8
+rt:fmt_i64
 rt:type_info#2
 rt:bytes_mismatch
 rt:type_info#3
@@ -530,6 +531,7 @@ rt:release_spilled#9
 rt:type_info#4
 rt:release_spilled#10
 rt:type_info#5
+rt:fmt_u64
 rt:release_spilled#11
 rt:bytes_index
 rt:type_info#6
@@ -569,7 +571,6 @@ std/core/string_to_bytes#0
 std/rt.cycle/push#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_checked#0 [usize, usize]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded#0 [string, usize]
-std/rt.text/fmt_i64#0
 std/encoding.serde/init.init#0
 std/rt.cycle/scan#0
 app/main/Row.structure handle 0 1#0
@@ -609,7 +610,6 @@ std/encoding.json/push_escaped#0
 std/rt.alloc/release#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].matching_end#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/float_text_internal/shortest#0
-std/rt.alloc/block_of#0
 app/main/Row.structure handle 0 0#0
 app/main/main#0
 std/encoding.json/duplicate_field_message#0
@@ -651,6 +651,7 @@ std/rt.cycle/sweep#0
 std/encoding.json/impl JsonObject.take_metadata#0
 std/encoding.json/error Display for JsonWriteError.to_string#0
 std/rt.alloc/free#0
+std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 std/encoding.json/scalar_text#0
 std/text/searcher#0
@@ -667,16 +668,17 @@ std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [*std.meta.Inspectable]
 std/encoding.json/impl JsonObject.index_dense#0
 std/rt.alloc/alloc#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.rehash#0 [usize, usize]
+std/rt.alloc/init_table#0
 std/rt.bytes/impl TextRoom.grow#0
 std/float_text_internal/big_mul_small#0
 std/rt.cycle/release#0
+std/rt.cycle/hold_room_slow#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [usize]
 std/encoding.serde/uppercase_name#0
 std/encoding.json/impl Parser.array#0
 std/encoding.json/json_member_name#0
 std/float_text_internal/mul_shift#0
 std/float_text_internal/parse_decimal#0
-std/rt.text/fmt_u64#0
 std/encoding.json/impl Display for Json.to_string#0
 std/collections.list/impl[T] List[T].pop#0 [std.encoding.json.ObjectEntry]
 std/text/maximal_suffix#0
@@ -685,9 +687,7 @@ std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
 std/rt.bytes/impl TextSink for TextRoom.append_unsigned#0
-std/rt.cycle/hold_room#0
 std/float_text_internal/scan#0
-std/rt.text/map_seed#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [app.main.Row]
 app/main/Row.structure handle 0 0#1
 std/collections.list/impl[T] Drop for List[T].drop#0 [std.meta.Facts]
@@ -714,9 +714,11 @@ std/collections.list/impl[T] Drop for List[T].drop#0 [std.encoding.json.Json]
 std/collections.list/impl[T] Drop for List[T].drop#0 [std.encoding.json.ObjectIndex]
 std/rt.cycle/mark#0
 std/rt.tail/text_after#0
+std/rt.alloc/alloc_large#0
 app/main/derive Serialize for Row.serialize#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout]]
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].end_list#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
 std/encoding.json/float_number#0
+std/rt.alloc/alloc_from_span#0
 std/float_text_internal/approximate#0
 std/meta/impl Facts.find#0 [std.encoding.serde.RenameAll]
 std/collections.list/growth_capacity#0
@@ -732,7 +734,6 @@ std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].open#0 [
 std/text/pair_windows#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.rehash#0 [string, usize]
 std/rt.memory/impl[T] Buffer[T].grow#0 [string]
-std/rt.text/str_eq#0
 std/rt.alloc/take#0
 std/encoding.serde/impl[T < Serialize] Serialize for List[T].serialize#0 [app.main.Row, std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout]]
 std/rt.bytes/impl TextSink for TextRoom.append_text#0
@@ -753,9 +754,9 @@ std/collections.list/impl[T] Drop for List[T].drop#0 [app.main.Row]
 std/collections.list/impl[T] Drop for List[T].drop#0 [std.meta.Facts]
 rt:dyn_slot#0
 rt:dyn_slot#1
-rt:release_ref
-rt:panic#0
 rt:release_known
+rt:panic#0
+rt:release_ref
 rt:panic#1
 rt:panic#2
 rt:panic#3
@@ -769,16 +770,20 @@ rt:panic#10
 rt:bytes_index_set
 rt:bytes_mismatch
 rt:panic#11
+rt:str_eq
 rt:release_spilled#0
 rt:release_spilled#1
 rt:new/class-3
 rt:release_spilled#2
+rt:fmt_i64
 rt:type_info#0
 rt:release_spilled#3
-rt:panic#12
+rt:map_seed
 rt:release_spilled#4
-rt:panic#13
+rt:fmt_u64
+rt:panic#12
 rt:bytes_index
+rt:panic#13
 rt:type_info#1
 rt:panic_str
 rt:bytes_index_pair

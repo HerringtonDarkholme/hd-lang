@@ -73,7 +73,7 @@ fn install(s: string) -> usize:
 >   %18 = Coerce %17 [RefAsProvider -] : Namer
 >   %19 = LoanEnd [%17] : ()
 >   %38 = With [Namer %18] %37 : usize
->   %39 = Drop [%18] : ()
+>   %39 = Drop [%18] start : ()
         ask()
 >   %20 = ProviderGet Namer : Namer
 >   %21 = Coerce %20 [ProviderAsRef -] : &dyn Namer

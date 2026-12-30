@@ -421,28 +421,28 @@
     local.get $provider0.vtable
     return_call $kept
   )
-  (func $kept (param $rounds i64) (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $alignment i32) (local $t1 i64) (local $value i64) (local $size i32) (local $total i64) (local $t2 i32) (local $t3 i32) (local $index i32) (local $t4 i32) (local $destination i32)
+  (func $kept (param $rounds i64) (param $provider0 i32) (param $provider0.vtable i32) (local $seen i32) (local $alignment i32) (local $t0 i32) (local $t1 i64) (local $value i64) (local $size i32) (local $total i64) (local $t2 i32) (local $t3 i32) (local $index i32) (local $destination i32)
     ;; 60 |     let seen: usize = 0
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 40
+    i32.const 24
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 40
+    i32.const 24
     i32.sub
     local.tee $t0
     global.set $stack
-    local.get $t0
-    i64.const 0
-    i64.store $heap
-    local.get $t0
+    i32.const 4
     i32.const 0
-    i32.store $heap offset=8
+    call $rt:new/class-1
+    local.tee $seen
+    i32.const 0
+    i32.store $heap
     ;; 61 |     let mut steps: List[fn(i64) -> i64] = []
     i32.const 4
     local.set $alignment
@@ -454,19 +454,19 @@
     ;; 60 |     let seen: usize = 0
     local.get $t0
     i64.const 0
-    i64.store $heap offset=16
+    i64.store $heap
     local.get $t0
     ;; 61 |     let mut steps: List[fn(i64) -> i64] = []
     local.get $alignment
     ;; 60 |     let seen: usize = 0
-    i32.store $heap offset=24
+    i32.store $heap offset=8
     ;; 61 |     let mut steps: List[fn(i64) -> i64] = []
     local.get $t0
     i32.const 0
-    i32.store $heap offset=28
+    i32.store $heap offset=12
     local.get $t0
     i32.const 0
-    i32.store $heap offset=32
+    i32.store $heap offset=16
     ;; 62 |     for round in 0..rounds:
     block
       loop
@@ -487,9 +487,7 @@
         i32.const 5
         i32.store $heap
         local.get $alignment
-        local.get $t0
-        i32.const 8
-        i32.add
+        local.get $seen
         i32.store $heap offset=4
         local.get $alignment
         local.get $value
@@ -498,10 +496,10 @@
         i32.load $heap offset=4
         call $retain_known
         local.get $t0
-        i32.load $heap offset=32
+        i32.load $heap offset=16
         local.set $size
         local.get $t0
-        i32.load $heap offset=28
+        i32.load $heap offset=12
         local.get $size
         i32.le_u
         if
@@ -515,7 +513,7 @@
             unreachable
           end
           local.get $t0
-          i32.const 24
+          i32.const 8
           i32.add
           local.get $size
           i32.const 1
@@ -523,7 +521,7 @@
           call $"impl[T] List[T].reserve_for[fn(i64) -> i64]"
         end
         local.get $t0
-        i32.load $heap offset=24
+        i32.load $heap offset=8
         local.get $size
         i32.const 4
         i32.mul
@@ -534,20 +532,20 @@
         local.get $size
         i32.const 1
         i32.add
-        i32.store $heap offset=32
+        i32.store $heap offset=16
     ;; 62 |     for round in 0..rounds:
         br 0
       end
     end
     ;; 68 |     for step in steps.span().iter():
     local.get $t0
-    i32.load $heap offset=32
+    i32.load $heap offset=16
     local.tee $alignment
     i32.const 0
     i32.sub
     local.set $size
     local.get $t0
-    i32.const 24
+    i32.const 8
     i32.add
     local.set $t2
     block
@@ -599,11 +597,11 @@
       end
     end
     local.get $t0
-    i32.const 24
+    i32.const 8
     i32.add
     call $"impl[T] Drop for List[T].drop[fn(i64) -> i64]"
     local.get $t0
-    i32.const 24
+    i32.const 8
     i32.add
     call $"impl[T] Drop for Buffer[T].drop[fn(i64) -> i64]"
     ;; 70 |     println("$total $seen")
@@ -629,28 +627,41 @@
     i64.lt_s
     i32.add
     local.tee $t3
-    local.get $t0
-    i32.load $heap offset=8
+    local.get $seen
+    i32.load $heap
     i64.extend_i32_u
     local.tee $rounds
+    local.get $seen
+    if
+      local.get $seen
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      global.get $tracing
+      i32.or
+      if
+        local.get $seen
+        call $rt:release_known
+      end
+    end
     call $unsigned_width
-    local.set $alignment
-    local.tee $size
+    local.set $seen
+    local.tee $alignment
     i32.const 1
     i32.add
-    local.tee $t2
-    local.get $alignment
+    local.tee $size
+    local.get $seen
     i32.add
-    local.tee $index
+    local.tee $t2
     i32.const 16
-    local.set $t4
+    local.set $index
     if
-      local.get $index
+      local.get $t2
       i32.const 0
       call $rt:new
-      local.set $t4
+      local.set $index
     end
-    local.get $t4
+    local.get $index
     local.set $destination
     local.get $total
     i64.const 0
@@ -703,15 +714,15 @@
       i32.const 45
       i32.store8 $heap
     end
-    local.get $t4
-    local.get $size
+    local.get $index
+    local.get $alignment
     i32.add
     i32.const 32
     i32.store8 $heap
-    local.get $t4
-    local.get $t2
+    local.get $index
+    local.get $size
     i32.add
-    local.get $alignment
+    local.get $seen
     i32.add
     local.set $t3
     block
@@ -738,21 +749,21 @@
         br 0
       end
     end
-    local.get $t4
     local.get $index
+    local.get $t2
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
     ;; 60 |     let seen: usize = 0
-    local.get $t4
+    local.get $index
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t4
+      local.get $index
       call $rt:release_known
     end
     local.get $t0
-    i32.const 40
+    i32.const 24
     i32.add
     global.set $stack
   )

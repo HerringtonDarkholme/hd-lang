@@ -9,13 +9,15 @@
 use pkg.emit.code.HEAP
 use pkg.emit.count.count_address
 use pkg.emit.emitter.Em
+use pkg.emit.layout.Cx
 use pkg.emit.op
 use pkg.emit.op.mem
-use pkg.emit.own.{PART_OPERAND, again, because, operation, operation_reason, take}
+use pkg.emit.own.{again, because, operation, operation_reason, take}
 use pkg.emit.request.ROW_PARAMS
 use pkg.emit.signed.Row
 use pkg.emit.sym.{Helper, Reason}
 use pkg.tir.body.Providers as Footer
+use pkg.tir.count.{PART_OPERAND, PART_ROW}
 use pkg.tir.tag
 use pkg.types.intern.NONE
 
@@ -23,9 +25,6 @@ use pkg.types.intern.NONE
 let DATA: u32 = 24
 
 ## The count statement's part that a context's entries are
-## (`ir::count::Part::Row`).
-let PART_ROW: u32 = 2
-
 ## The providers in scope, the innermost last, each by the locals of its
 ## data and its vtable; the context of the open row; and how many
 ## providers the function took itself.
@@ -65,10 +64,14 @@ pub fn signature(em: &Em, t: u32) -> Result[(u32, bool), string]:
 
 ## The parameter list, result and suspension of function value type `t`.
 pub fn function(em: &Em, t: u32) -> Result[(u32, u32, bool), string]:
-    view := match em.link.cx.pool.get(t):
+    function_type(&em.link.cx, t)
+
+## [`function`], of no emitter.
+pub fn function_type(cx: &Cx, t: u32) -> Result[(u32, u32, bool), string]:
+    view := match cx.pool.get(t):
         .Closure(_, _, _, sig, _, _) => sig
         _ => t
-    match em.link.cx.stripped(view):
+    match cx.stripped(view):
         .Fn(params, result, _, suspends, _, _) => .Ok((params, result, suspends))
         _ => .Err("a call of no function type")
 

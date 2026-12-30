@@ -64,10 +64,7 @@ The port exposed compiler issue
 borrow conflict in the direct `Cell.update` receiver. Main fix `fe8637e684`
 restores the unchanged update method. A fresh compiler containing that fix and
 receiver fix `c7e0f4e637` produces the expected output on both release engines.
-The first 50-generation candidate took 57 ms on HD V8; 600 generations took
-100 ms. The common final 3,000-generation input takes 282 ms on HD V8 and
-253 ms on Wasmtime AOT (five-run medians, startup included, builds separate).
-Every configuration passes one discarded preflight and all five timed samples.
+The input is 3,000 generations, since 50 and 600 were too short to time.
 Only HD runtime determined calibration; the reference languages use the same input.
 No benchmark workaround or compiler change is included in this port.
 

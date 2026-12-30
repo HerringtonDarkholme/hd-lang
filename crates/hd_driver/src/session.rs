@@ -4,25 +4,19 @@
 //! `selfhost/src/check/leaves.hd`).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
-use crate::tir::u32_of;
-use hd_base::HashSet;
 use hd_base::wire::{Reader, Writer};
+use hd_base::{HashSet, SliceSort as _};
 
-use crate::front::HeldIface;
-use crate::{Goal, Packages, Run, lock, selfhost};
-use hd_base::{SliceSort as _, Stage};
+use crate::front::{Blobs, BuiltRepl, HeldIface, NO_ROWS, op, r_strs, w_u32s, write_sections};
+use crate::{CacheSection, CheckOut, Goal, Packages};
 
 /// The REPL inputs among a run's modules.
 pub(crate) struct ReplInputs {
     /// By number: the module of each, and whether its session holds
     /// `src/lib.hd`, which `selfhost/src/modules/session.hd` decides.
     pub(crate) sorted: Vec<(u32, usize, bool)>,
-    /// The failed inputs ([`Packages::failed_inputs`]), listed here or not,
-    /// which no later input sees.
-    pub(crate) failed: HashSet<u32>,
-    /// Each module's number, if it is an input.
-    pub(crate) numbers: Vec<Option<u32>>,
     /// The numbers of the inputs this run builds, from the first to the
     /// goal's input ([`Packages::inputs_from`]); `None` for every other
     /// goal.
@@ -34,15 +28,10 @@ pub(crate) struct ReplInputs {
 
 impl ReplInputs {
     pub(crate) fn new(
-        modules: usize,
         sorted: Vec<(u32, usize, bool)>,
         packages: &Packages<'_>,
         goal: &Goal,
     ) -> Self {
-        let mut numbers = vec![None; modules];
-        for (number, m, _) in &sorted {
-            numbers[*m] = Some(*number);
-        }
         let from = packages.inputs_from;
         let built = match goal {
             Goal::ReplInput { input } => Some((from.unwrap_or(*input), *input)),
@@ -50,8 +39,6 @@ impl ReplInputs {
         };
         ReplInputs {
             sorted,
-            failed: packages.failed_inputs.iter().copied().collect(),
-            numbers,
             built,
             joined: built.is_some() && from.is_some(),
         }
@@ -76,7 +63,8 @@ pub struct Session {
     /// Each name an input brings into the session scope, with the numbers
     /// of the inputs that bring it in, ascending: the session's name
     /// table, which a later input's build resolves its identifiers in
-    /// (`selfhost/src/modules/session.hd`) instead of nesting every earlier input's scope.
+    /// (`selfhost/src/modules/session.hd`) instead of nesting every earlier
+    /// input's scope.
     pub(crate) names: BTreeMap<String, Vec<u32>>,
     /// The inputs that declare an implementation, which a later input
     /// reaches without naming it (method calls, operators, coherence).
@@ -86,9 +74,10 @@ pub struct Session {
     pub(crate) linked: Option<crate::wasm::Session>,
 }
 
-/// A REPL input's interface, header findings and `check` entry, as its build read or wrote them ([`Session::inputs`]). An
-/// input's entries never change in its session: its text, `src/lib.hd`
-/// and the inputs before it are fixed until a rebuild starts a new one.
+/// A REPL input's interface, header findings and `check` entry, as its build
+/// read or wrote them ([`Session::inputs`]). An input's entries never change
+/// in its session: its text, `src/lib.hd` and the inputs before it are fixed
+/// until a rebuild starts a new one.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct InputEntries {
     /// The earlier inputs a build that reads this one needs too: those its
@@ -103,8 +92,8 @@ pub(crate) struct InputEntries {
     /// Whether its session holds `src/lib.hd` (`cli.repl.package.lib`).
     pub(crate) lib: bool,
     /// The names it binds in the session's scope: what it declares and
-    /// brings in with `use` (its top-level names), which a
-    /// completion offers ([`crate::ide`]).
+    /// brings in with `use` (its top-level names), which a completion
+    /// offers ([`crate::ide`]).
     pub(crate) scope: Vec<String>,
     pub(crate) iface: Option<HeldIface>,
     /// What its uses report.
@@ -137,107 +126,148 @@ impl Session {
         }
     }
 
-    /// Answers `what` (`binds`, `held`, `before`, `implements`, `needs`) about
-    /// `of` from `session` (or an empty session when `None`).
-    /// Cost: one lookup per requested input/name.
-    pub(crate) fn answer(session: Option<&Session>, what: &str, of: &str) -> Vec<u8> {
+    /// Answers binary `OP_SESSION` queries lazily so REPL sessions with many
+    /// inputs stay O(reached inputs). Returns `Err(sub)` for an unknown
+    /// sub-opcode so the host stops the run as a stage bug.
+    pub(crate) fn serve(
+        session: Option<&Session>,
+        failed: &[u32],
+        blobs: &Blobs,
+        r: &mut Reader<'_>,
+    ) -> Result<Vec<u8>, u8> {
         let mut w = Writer::default();
-        let ids = || of.split(' ').filter_map(|n| n.parse::<u32>().ok());
-        match what {
-            "binds" => {
-                let list = session
-                    .and_then(|s| s.names.get(of))
-                    .map_or(&[][..], Vec::as_slice);
-                numbers(&mut w, list.iter().copied());
-            }
-            "held" => {
-                for n in ids() {
-                    let kept = session.and_then(|s| s.inputs.get(&n));
+        match r.u8() {
+            op::SESS_BINDS => w_u32s(
+                &mut w,
+                session
+                    .and_then(|s| s.names.get(r.str()))
+                    .map_or(&[], Vec::as_slice),
+            ),
+            op::SESS_HELD => {
+                for _ in 0..r.count() {
+                    let kept = session.and_then(|s| s.inputs.get(&r.u32()));
                     w.u8(u8::from(kept.is_some()));
-                    if let Some(kept) = kept {
-                        w.u8(u8::from(kept.lib));
-                        w.len_of(&kept.providers);
-                        for p in &kept.providers {
+                    if let Some(k) = kept {
+                        w.u8(u8::from(k.lib));
+                        w.len_of(&k.providers);
+                        for p in &k.providers {
                             w.str(p);
                         }
                     }
                 }
             }
-            "before" => {
-                let last = ids()
-                    .next()
-                    .and_then(|n| session?.inputs.range(..n).next_back());
+            op::SESS_BEFORE => {
+                let last = session.and_then(|s| s.inputs.range(..r.u32()).next_back());
                 w.u8(u8::from(last.is_some()));
-                if let Some((n, kept)) = last {
+                if let Some((n, k)) = last {
                     w.u32(*n);
-                    w.u8(u8::from(kept.lib));
+                    w.u8(u8::from(k.lib));
                 }
             }
-            "implements" => {
+            op::SESS_IMPLEMENTS => {
                 let impls: Vec<u32> = session.iter().flat_map(|s| &s.impls).copied().collect();
-                numbers(&mut w, impls.into_iter());
+                w_u32s(&mut w, &impls);
             }
-            "needs" => {
-                for n in ids() {
-                    let needs = session
-                        .and_then(|s| s.inputs.get(&n))
+            op::SESS_NEEDS => {
+                for _ in 0..r.count() {
+                    let deps = session
+                        .and_then(|s| s.inputs.get(&r.u32()))
                         .map_or(&[][..], |k| &k.deps);
-                    numbers(&mut w, needs.iter().copied());
+                    w_u32s(&mut w, deps);
                 }
             }
-            _ => return Vec::new(),
+            op::SESS_KEPT_INPUT => {
+                let kept = session.and_then(|s| s.inputs.get(&r.u32()));
+                let Some((Some(iface), Some(header), Some(check))) =
+                    kept.map(|k| (&k.iface, &k.header, &k.check))
+                else {
+                    return Ok(vec![0]);
+                };
+                w.u8(1);
+                w.hash(iface.deep);
+                w.u8(u8::from(iface.loose));
+                write_sections(&mut w, blobs, iface.sections.iter().cloned(), 0x0002);
+                let broken = if iface.broken == NO_ROWS {
+                    0
+                } else {
+                    blobs.push_bytes(&iface.broken)
+                };
+                w.u32(broken);
+                w.blob(iface.digest());
+                write_sections(
+                    &mut w,
+                    blobs,
+                    [CacheSection::whole(Arc::from(header.as_slice()))],
+                    0x0001,
+                );
+                write_sections(&mut w, blobs, check.iter().cloned(), 0x0053);
+            }
+            op::SESS_LINES => {
+                let n = r.u32();
+                let bad: HashSet<u32> = failed.iter().copied().collect();
+                let mut out = String::new();
+                for (_, e) in session
+                    .into_iter()
+                    .flat_map(|s| s.inputs.range(..n))
+                    .filter(|(k, _)| !bad.contains(*k))
+                {
+                    for name in &e.scope {
+                        out.push_str(name);
+                        out.push('\n');
+                    }
+                }
+                return Ok(out.into_bytes());
+            }
+            other => return Err(other),
         }
-        w.bytes
+        Ok(w.bytes)
     }
-}
 
-fn numbers(w: &mut Writer, of: impl ExactSizeIterator<Item = u32>) {
-    w.u32(u32_of(of.len()));
-    of.for_each(|number| w.u32(number));
-}
-
-impl Run<'_> {
-    /// What the inputs that this run built bring into the session, with
-    /// `linked`, the session's module (`selfhost/src/check/leaves.hd`).
-    pub(crate) fn leaves(&self, linked: crate::wasm::Session) -> Option<Session> {
-        let mut inputs = std::mem::take(&mut *lock(&self.input_entries));
-        let mut job = Writer::default();
-        job.bytes.extend_from_slice(b"leaves\n");
-        job.u32(u32_of(inputs.len()));
-        for (number, entries) in &inputs {
-            job.u32(*number);
-            job.blob(entries.iface.as_ref().map_or(&[][..], HeldIface::digest));
-        }
-        numbers(&mut job, self.repl_inputs.failed.iter().copied());
-        let made = self.package_job("leaves", job.bytes);
-        let made = self.stage(Stage::PackageResult, made)?;
-        let mut r = Reader::new(&made);
-        let mut out = Session {
-            linked: Some(linked),
-            ..Session::default()
-        };
-        let texts = |r: &mut Reader<'_>| -> Vec<String> {
-            (0..r.count()).map(|_| r.str().to_owned()).collect()
-        };
+    /// Decodes precomputed REPL leaves (`selfhost/src/check/leaves.hd`).
+    pub(crate) fn decode_leaves(
+        bytes: &[u8],
+        built: &BTreeMap<u32, BuiltRepl>,
+        ifaces: &[Option<HeldIface>],
+        checks: &[Option<CheckOut>],
+        blobs: &Blobs,
+    ) -> Option<Session> {
+        let (mut r, mut out) = (Reader::new(bytes), Session::default());
         for _ in 0..r.count() {
-            let number = r.u32();
-            let entries = inputs.entry(number).or_default();
-            entries.lib = r.u8() != 0;
-            entries.deps = (0..r.count()).map(|_| r.u32()).collect();
-            entries.providers = texts(&mut r);
-            entries.scope = texts(&mut r);
-            for name in texts(&mut r) {
+            let (number, lib) = (r.u32(), r.u8() != 0);
+            let deps = (0..r.count()).map(|_| r.u32()).collect();
+            let (providers, scope) = (r_strs(&mut r), r_strs(&mut r));
+            for name in r_strs(&mut r) {
                 out.names.entry(name).or_default().push(number);
             }
             if r.u8() != 0 {
                 out.impls.insert(number);
             }
+            let (iface, header, check) = match built.get(&number) {
+                Some(&b) => (
+                    b.unit.and_then(|u| ifaces.get(u)?.clone()),
+                    Some(if b.header_blob == 0 {
+                        NO_ROWS.to_vec()
+                    } else {
+                        blobs.get(b.header_blob).to_vec()
+                    }),
+                    b.module
+                        .and_then(|m| checks.get(m)?.as_ref().map(|c| Arc::clone(&c.sections))),
+                ),
+                None => (None, None, None),
+            };
+            out.inputs.insert(
+                number,
+                InputEntries {
+                    deps,
+                    providers,
+                    lib,
+                    scope,
+                    iface,
+                    header,
+                    check,
+                },
+            );
         }
-        out.inputs = inputs;
-        if !(r.ok() && r.at_end()) {
-            let bug = selfhost::resolve_bug("the session", "what its inputs leave does not read");
-            return self.stage::<Session>(Stage::PackageResult, Err(bug));
-        }
-        Some(out)
+        (r.ok() && r.at_end()).then_some(out)
     }
 }

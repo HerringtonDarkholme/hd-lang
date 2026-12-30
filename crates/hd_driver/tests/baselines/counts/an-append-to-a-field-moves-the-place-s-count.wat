@@ -2,7 +2,7 @@
 (module
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "str_append" (func $str_append (param i32 i32 i32 i32) (result i32 i32)))
+  (import "fixture" "rt:str_append" (func $rt:str_append (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "text_after" (func $text_after (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
@@ -46,7 +46,7 @@
       local.get $t5
       local.get $t3
       local.get $t2
-      call $str_append
+      call $rt:str_append
       local.set $t4
       local.set $t5
       local.get $t3
@@ -84,7 +84,7 @@
     i32.load $heap offset=4
     local.get $more.0
     local.get $more.1
-    call $str_append
+    call $rt:str_append
     local.set $more.1
     i32.store $heap
     local.get $page
@@ -134,10 +134,12 @@
       local.get $t2
       i32.const 0
       call $text_after
-      local.tee $t3
+      local.set $t3
+      local.get $t3
       local.get $more.1
       i32.add
-      local.tee $more.1
+      local.set $more.1
+      local.get $more.1
       i32.const 10
       i32.store8 $heap
       local.get $more.1
@@ -148,7 +150,7 @@
       local.get $t0
       local.get $t3
       local.get $t2
-      call $str_append
+      call $rt:str_append
       local.set $more.1
       local.set $t0
       local.get $t3

@@ -14,6 +14,7 @@ use pkg.tir.body.{
     CAP_FRAME,
     CAP_SHARED,
     CHECKED,
+    CONST_BIT,
     GENERATED_PIECE,
     LOWERED,
     READ_BORROW,
@@ -65,6 +66,7 @@ use pkg.tir.tag.{
     SCOPE,
     STORE,
     SWITCH_INT,
+    SWITCH_TAG,
     TAG_NAMES,
     VECTOR,
     VEC_ARITY,
@@ -74,7 +76,7 @@ use pkg.tir.tag.{
 }
 use pkg.tir.wire.id_words
 use pkg.types.intern.NONE
-use pkg.types.pool.{NEVER, POISON as POISON_TY, U64, is_local}
+use pkg.types.pool.{NEVER, POISON as POISON_TY, U64, VOID, is_local}
 
 ## A finding: the invariant's number and the instruction, or `NONE`.
 @derive(Debug)
@@ -165,11 +167,14 @@ impl['a] Verifier['a]:
             || !b.exits.is_empty()
             || !b.exit_empty.is_empty()
             || !b.pointers.words.is_empty()
+            || !b.takes.is_empty()
+            || !b.relations.is_empty()
+            || !b.text_tests.is_empty()
         ):
             self.err(
                 22,
                 NONE,
-                "forwarded reads, tail calls, exit chains, end notes or pointer facts before the ownership passes",
+                "forwarded reads, tail calls, exit chains, end notes, pointer facts, takes, relations or text tests before the ownership passes",
             )
         if (
             !b.exit_drops.is_empty()
@@ -191,6 +196,8 @@ impl['a] Verifier['a]:
             self.operands(i, &mut owner)
         for i in 0..b.len():
             self.relations(i)
+            if b.tags[i] == SWITCH_TAG || b.tags[i] == SWITCH_INT:
+                self.cases(i)
         for l in 0..b.label_inst.len():
             if b.label_inst[l] == NONE:
                 self.err(5, NONE, "label $l never written")
@@ -345,6 +352,33 @@ impl['a] Verifier['a]:
                 read = v
         if !is_const(read) && read >= user:
             self.err(20, user, "value %$read of place ${p.text()} used before it is defined")
+
+    # Invariant 11: a switch names each case once, a `SwitchInt`'s by a
+    # constant of the type of its value. Cost: its cases, which most switches
+    # have in order, so that one before tells of a repeat.
+    fn cases(&mut self, i: usize) -> void:
+        b := self.b
+        r := b.record(b.b[i])
+        let mut seen: Map[u64, bool] = {}
+        let mut named: List[u64] = []
+        let sorted = true
+        for k in 0..r.len() / 2:
+            key := r[2 * k]
+            let value = u64(key)
+            if b.tags[i] == SWITCH_INT:
+                let .Some((t, bits)) = b.const_of(key) else:
+                    self.err(11, word(i), "case $k of a SwitchInt is no constant")
+                    continue
+                if b.value_ty(b.a[i]).is_some_and(fn(of): of != t):
+                    self.err(11, word(i), "case $k of a SwitchInt is not of its value's type")
+                value = bits
+            sorted = sorted && (named.is_empty() || named[named.len() - 1] < value)
+            named.push(value)
+        if sorted:
+            return
+        for k in 0..named.len():
+            if seen.insert(named[k], true).is_some():
+                self.err(11, word(i), "case $k of a switch names a value again")
 
     # What an instruction's operands say of each other.
     fn relations(&mut self, i: usize) -> void:
@@ -636,6 +670,32 @@ tests:
                 "22 1: a `Read` of unknown mode 9",
             ],
         )
+
+    it("refuses a switch with a case it names twice or by no constant of its type"):
+        for (tag, keys, what) in [
+            (SWITCH_TAG, [0u32, 1], ""),
+            (SWITCH_TAG, [1, 1], "case 1 of a switch names a value again"),
+            (SWITCH_INT, [CONST_BIT, CONST_BIT | 1], ""),
+            (SWITCH_INT, [CONST_BIT, CONST_BIT | 2], "case 1 of a switch names a value again"),
+            (SWITCH_INT, [CONST_BIT, 0], "case 1 of a SwitchInt is no constant"),
+            (
+                SWITCH_INT,
+                [CONST_BIT, CONST_BIT | 3],
+                "case 1 of a SwitchInt is not of its value's type",
+            ),
+        ]:
+            let mut b = Body { item: 1, kind: 0, sub_root: [2], local_ty: [2] }
+            b.consts = [(2, 0), (2, 1), (2, 0), (3, 1)]
+            b.extra = [0, 5, keys[0], 1, keys[1], 1, 1, 3, 0, 1, 2]
+            b.tags = [READ, BLOCK, tag, BLOCK]
+            b.a = [BARE_LOCAL, 0, 0, 7]
+            b.b = [0, NONE, 1, NONE]
+            b.ty = [2, VOID, VOID, VOID]
+            b.syn = [NONE, NONE, NONE, NONE]
+            b.sub_root = [3]
+            found := [for e in verify_structure(&b) => e.what]
+            let want: List[string] = if what == "": [] else: [what]
+            assert_equal(found, want)
 
     it("refuses a constant with no row and a body-local type"):
         let mut b = Body { item: 1, kind: 0, sub_root: [0] }

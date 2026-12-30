@@ -2284,25 +2284,25 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 992 ;; &"aa"
+    i32.const 1024 ;; &"aa"
     i32.const 2
     call $"impl[T] List[T].push[string]"
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 994 ;; &"ab"
+    i32.const 1026 ;; &"ab"
     i32.const 2
     call $"impl[T] List[T].push[string]"
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 996 ;; &"bbb"
+    i32.const 1028 ;; &"bbb"
     i32.const 3
     call $"impl[T] List[T].push[string]"
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 999 ;; &"cc"
+    i32.const 1031 ;; &"cc"
     i32.const 2
     call $"impl[T] List[T].push[string]"
     local.get $t0
@@ -3069,7 +3069,7 @@
       local.get $t0
       i32.const 8
       i32.add
-      i32.const 1001 ;; &"new"
+      i32.const 1033 ;; &"new"
       i32.const 3
       call $"impl[T] List[T].push[string]"
       local.get $t0
@@ -3155,7 +3155,7 @@
       i32.const 32
       i32.add
       call $"release_value[std.collections.list.ListSplice[string, List[string], &()]]"
-      i32.const 1004 ;; &"empty"
+      i32.const 1036 ;; &"empty"
       local.set $block
       i32.const 5
       local.set $items

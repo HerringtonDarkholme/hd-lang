@@ -7,6 +7,7 @@ mod count_ops_tests;
 mod crew;
 mod diagnostics;
 mod driver;
+mod front;
 mod lowered_cost;
 mod own;
 #[cfg(not(target_arch = "wasm32"))]
