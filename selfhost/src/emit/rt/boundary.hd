@@ -134,7 +134,7 @@ pub fn arg_classes(args: &List[HostArg], ptr: u8) -> List[u8]:
 ## Writes the structured ones of `args`, whose values are `given`, to the
 ## exchange buffer, and gives the import's arguments: the scalars in order, and
 ## the buffer's length when it has one.
-fn pass_args(b: &mut Rt, args: &List[HostArg], given: &List[u32]) -> List[u32]:
+pub fn pass_args(b: &mut Rt, args: &List[HostArg], given: &List[u32]) -> List[u32]:
     let length = b.number(0)
     let mut encoded = false
     let mut k: usize = 0
@@ -207,19 +207,27 @@ pub fn host_call(
         .Buf(t) => receive(&mut b, t)
         .Handle(h) => wrap_handle(&mut b, &h, said[0])
     match owned:
-        .Some(area) =>
-            first := b.named_so_far()
-            for (from, way) in &area.parts:
-                count(&mut b, &way, &.Values(&given.slice(usize(from), given.len())), false)
-            if p.tools:
-                b.note_releases(first, "host arguments")
+        .Some(area) => release_owned(&mut b, p, &area.parts, &given)
         .None => pass
     b.give(&results)
     b.finish()
 
+## One count less on `parts` of a call's arguments `given`.
+pub fn release_owned(
+    b: &mut Rt,
+    p: &Program,
+    parts: &List[(u32, Counted)],
+    given: &List[u32],
+) -> void:
+    first := b.named_so_far()
+    for (from, way) in parts:
+        count(b, &way, &.Values(&given.slice(usize(from), given.len())), false)
+    if p.tools:
+        b.note_releases(first, "host arguments")
+
 ## Decodes the result of type `t` at the buffer's start. One kept by address goes
 ## in this function's frame: the caller copies the value before it calls more.
-fn receive(b: &mut Rt, t: &LTy) -> List[u32]:
+pub fn receive(b: &mut Rt, t: &LTy) -> List[u32]:
     start := b.number(0)
     match stored(t):
         .Some(size) =>

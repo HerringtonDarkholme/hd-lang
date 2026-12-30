@@ -29,6 +29,8 @@ use pkg.qbe.slots.{Slots, slots}
 
 # The longest copy that is written out: twice what a call takes to set up.
 let INLINE_COPY: u64 = 128
+# The most zeros that are: the eight stores that LLVM takes for a `memset` on x86.
+let INLINE_ZEROS: i64 = 64
 
 # QBE's class of a type.
 fn class(ty: Ty) -> u8:
@@ -427,7 +429,14 @@ impl['a] Body['a]:
                     size := Arg.Const(i64(imm))
                     f.builtin(COPY, &[(q.I64, args[0]), (q.I64, args[1]), (q.I64, size)], false)
             .Move => f.builtin(COPY, &[(q.I64, args[0]), (q.I64, args[1]), (q.I64, args[2])], false)
-            .Fill => f.builtin(FILL, &[(q.I64, args[0]), (q.I32, args[1]), (q.I64, args[2])], false)
+            .Fill =>
+                match (args[1], args[2]):
+                    (.Const(0), .Const(size)) if size >= 0 && size <= INLINE_ZEROS =>
+                        zeros(f, args[0], u64(size))
+                        none
+                    _ =>
+                        all := [(q.I64, args[0]), (q.I32, args[1]), (q.I64, args[2])]
+                        f.builtin(FILL, &all, false)
             .Result => self.given[usize(imm)]
             .LoadS => f.load(given, load(given, code.size[i], true), at_offset(f, args[0], imm))
             .LoadU => f.load(given, load(given, code.size[i], false), at_offset(f, args[0], imm))
@@ -549,6 +558,17 @@ fn sleep_or_wake(f: &mut Func, request: u32, at: Arg, given: List[(u8, Arg)]) ->
         args.push(f.wide(Value { ty, arg }))
     done := f.request(request, args)
     f.one(q.I32, ops.TRUNCL, done)
+
+# Writes `size` zeros at `at`, eight at a time and then what is left.
+fn zeros(f: &mut Func, at: Arg, size: u64) -> void:
+    let done: u64 = 0
+    let width: u64 = 8
+    while done < size:
+        while width > size - done:
+            width /= 2
+        to := at_offset(f, at, done)
+        f.il.store(store(.I64, u8(width)), .Const(0), to)
+        done += width
 
 # The address `more` bytes past `at`.
 fn at_offset(f: &mut Func, at: Arg, more: u64) -> Arg:

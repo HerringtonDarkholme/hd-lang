@@ -2,6 +2,7 @@
 ## std functions they call and the facts of the finished link.
 use std.collections.{Map, Set}
 
+use pkg.emit.code.{I32, I64}
 use pkg.emit.rt.write.{Asm, new_asm}
 use pkg.emit.runtime.Runtime
 use pkg.emit.sym.{LTy, Sym}
@@ -109,6 +110,10 @@ impl Program:
     ## Whether an object's free reads its class from its descriptor.
     pub fn frees_by_class(&self) -> bool:
         self.fixed_allocations && !self.checked()
+
+    ## The class of a reference.
+    pub fn pointer(&self) -> u8:
+        if self.memory64: I64 else: I32
 
     ## An address word's bytes.
     pub fn word(&self) -> u32:
