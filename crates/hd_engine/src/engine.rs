@@ -84,7 +84,7 @@ impl Config {
     /// often it started, then how often what is after each `loop`, `if`,
     /// `else`, `end` and `br_if` of it ran. In a section `hd.counts` of the
     /// module, they are what its code is laid out by
-    /// (`Module.counts` of `selfhost/src/qbe/wasm.hd`).
+    /// (`Module.counts` of `selfhost/src/qbe/module.hd`).
     pub fn record(&mut self, dir: &Path) -> &mut Self {
         self.options.records = true;
         self.records = Some(dir.to_owned());

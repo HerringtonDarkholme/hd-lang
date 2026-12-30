@@ -6,6 +6,7 @@ pub use self.{
     lanes,
     lower,
     once,
+    program,
     stored,
     tail,
     text,
