@@ -6,7 +6,8 @@
 ## overflow check.
 ##
 ## A sub-body with an await is left alone, since a resume enters it in the
-## middle.
+## middle, but for the loads of its loops that hold none: no resume enters
+## those, nor comes between such a loop and what goes in front of it.
 use std.testing.{assert, assert_equal}
 use pkg.opt.prove.cx.Cx
 use pkg.opt.prove.facts.facts
