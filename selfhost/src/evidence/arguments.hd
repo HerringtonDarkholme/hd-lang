@@ -83,6 +83,12 @@ struct Entry:
 
 struct Pass:
     b: Body
+    # The block that a cancelled point runs, by the point, and the blocks of each
+    # sub-body's exit chain.
+    cancel: Map[u32, u32] = {}
+    exits: Map[u32, List[u32]] = {}
+    # The blocks walked, those two lists' rows and the statements read.
+    walked: usize = 0
     topo: Topology
     calls: Map[u32, Passes]
     contexts: Map[u32, List[u32]]
@@ -113,8 +119,13 @@ struct Pass:
 
 ## Writes what each call of `b` passes, for its functions and calls in `rows`.
 pub fn run(cx: &mut Cx, b: &mut Body, rows: Rows) -> Result[void, string]:
-    if !rows.any:
-        return .Ok(())
+    if rows.any:
+        _ := pass_all(cx, b, rows)?
+    .Ok(())
+
+# [`run`] on a body that asks for a provider: how many statements, blocks and rows
+# it read.
+fn pass_all(cx: &mut Cx, b: &mut Body, rows: Rows) -> Result[usize, string]:
     let mut pool = cx.pool
     let mut calls: Map[u32, Passes] = {}
     for c in rows.calls:
@@ -130,12 +141,17 @@ pub fn run(cx: &mut Cx, b: &mut Body, rows: Rows) -> Result[void, string]:
     let mut taken: Map[u32, List[(u32, u32, u32)]] = {}
     for (scope, pair, call, drop) in &transfers(&p.b, &p.topo).rows:
         taken.get_or_insert(scope, []).push((pair, call, drop))
+    for (at, blk) in &p.b.cancel:
+        p.cancel[at] = blk
+    for (sub, blk, _) in &p.b.exit_tree:
+        p.exits.get_or_insert(sub, []).push(blk)
+    p.walked = p.b.cancel.len() + p.b.exit_tree.len()
     for f in rows.functions:
         p.function(cx, f, &taken)?
     p.relist()
     p.retake()
     *b = p.b
-    .Ok(())
+    .Ok(p.walked)
 
 impl Pass:
     fn function(
@@ -146,9 +162,11 @@ impl Pass:
     ) -> Result[void, string]:
         root := self.b.sub_root[usize(f.sub)]
         self.known.clear()
-        self.of_key.clear()
-        self.hidden.clear()
-        self.had.clear()
+        # New maps: to clear one costs its room, which a function before may have
+        # made large.
+        self.of_key = {}
+        self.hidden = {}
+        self.had = {}
         self.entry.clear()
         self.context = NONE
         for k in 0..f.keys.len():
@@ -157,17 +175,17 @@ impl Pass:
         let mut work: List[Step] = [.Block(root)]
         # A cancel block runs in the scope of its point, and an exit chain's in
         # none, the root's.
-        let mut cancel: Map[u32, u32] = {}
-        for (at, blk) in &self.b.cancel:
-            cancel[at] = blk
-        for (sub, blk, _) in &self.b.exit_tree:
-            if sub == self.f.sub:
-                work.push(.Block(blk))
+        match self.exits.get_ref(&self.f.sub):
+            .Some(blks) =>
+                for blk in blks:
+                    work.push(.Block(*blk))
+            .None => pass
         let mut seen: Map[u32, bool] = {}
         let mut blocks: List[u32] = []
         while true:
             let .Some(step) = work.pop() else:
                 break
+            self.walked += 1
             let blk: u32 = NONE
             match step:
                 .Close(n) =>
@@ -181,12 +199,13 @@ impl Pass:
             if seen.insert(blk, true).is_some():
                 continue
             for i in &self.b.record(self.b.a[usize(blk)]):
+                self.walked += 1
                 t := self.b.tags[usize(*i)]
                 if t == tag.WITH:
                     work.push(.Open(*i))
                     continue
                 self.statement(cx, *i)?
-                match cancel.get(i):
+                match self.cancel.get(i):
                     .Some(x) => work.push(.Block(*x))
                     .None => pass
                 blocks.clear()
@@ -593,3 +612,36 @@ fn viewed(cx: &Cx, b: &Body, i: u32) -> bool:
         if b.tags[c] == tag.COERCE && b.coercion(c) == tag.C_PROVIDER_AS_REF && b.a[c] == i:
             return cx.local_ref(b.ty[c], true)
     false
+
+tests:
+    use std.testing.assert_equal
+    use pkg.emit.layout.{new_cx, new_env}
+    use pkg.own.draft.draft
+    use pkg.types.pool.{EMPTY_LIST, new_pool}
+
+    it("reads a body's cancel blocks and exit chains once, however many closures it makes"):
+        for n in [100u32, 10_000]:
+            let mut cx = new_cx(new_pool(), new_env(), false)
+            key := cx.pool.intern_ty(&.TraitValue(51, EMPTY_LIST, []))
+            let mut d = draft()
+            let mut rows = Rows { any: true }
+            rows.functions.push(Function { sub: 0, keys: [], value: false, open: false })
+            asks := d.b.record(&[key])
+            for k in 1..n + 1:
+                m := d.b.open_sub(&[])
+                root := d.b.open_block()
+                point := d.b.emit(tag.PROVIDER_GET, asks, NONE, key, 1)
+                blk := d.b.close_block(root, NONE, u32(VOID), 1)
+                _ := d.b.close_sub(&m, blk, u32(VOID), 1)
+                rows.functions.push(Function { sub: k, keys: [key], value: true, open: false })
+                for exits in [false, true]:
+                    mark := d.b.open_block()
+                    done := d.b.close_block(mark, NONE, u32(VOID), 1)
+                    if exits:
+                        d.b.body.exit_tree.push((k, done, NONE))
+                    else:
+                        d.b.body.cancel.push((point, done))
+            let mut b = d.body()
+            # The function's block, which lists each closure and its three blocks;
+            # and for a closure those blocks, its statement and the two rows.
+            assert_equal(pass_all(&mut cx, &mut b, rows).unwrap(), 1 + 10 * usize(n))
