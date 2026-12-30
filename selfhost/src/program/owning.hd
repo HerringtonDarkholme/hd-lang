@@ -51,7 +51,6 @@ let MAY_FRAME: u32 = 4
 let ONE_ADDRESS: u32 = 8
 let THIN: u32 = 16
 let PLAIN: u32 = 32
-let TRANSFERS: u32 = 64
 let MUTABLE: u32 = 128
 let STRUCT: u32 = 256
 let TRAIT_VALUE: u32 = 512
@@ -127,7 +126,6 @@ fn own_type(types: &mut Types, t: u32) -> OwnType:
         (types.single_counted_address(t), ONE_ADDRESS),
         (types.thin_counted_reference(t), THIN),
         (types.plain_reference(t), PLAIN),
-        (types.input_transfers(t), TRANSFERS),
         (types.mutable_ref(t), MUTABLE),
         (types.in_place_struct(t), STRUCT),
         (trait_value, TRAIT_VALUE),
@@ -596,9 +594,6 @@ impl OwnCx for Owning:
         target := self.ty(ty).target?
         .Some((target, self.has(target, TRAIT_VALUE)))
 
-    fn input_transfers(&self, ty: u32) -> bool:
-        self.has(ty, TRANSFERS)
-
     fn mutable_ref(&self, ty: u32) -> bool:
         self.has(ty, MUTABLE)
 
@@ -659,7 +654,7 @@ impl OwnCx for Owning:
             return .Lent
         pass_of(input)
 
-    fn function_lends_counts(&self, fn_ty: u32, k: usize, n: usize) -> bool:
+    fn may_only_lend(&self, fn_ty: u32, k: usize, n: usize) -> bool:
         let mut types = self.build.types()
         match self.input(fn_ty, k, n):
             .None => false
@@ -904,7 +899,7 @@ tests:
         assert_equal(job.parts(POISON, .None), .Some([]))
         assert_equal(job.drop_parts(POISON, .None), .Some([]))
         assert(!job.trait_value_widens(POISON, u32(U32)) && !job.lends(u32(U32), POISON))
-        assert(!job.function_lends_counts(POISON, 0, 1))
+        assert(!job.may_only_lend(POISON, 0, 1))
         assert_equal(job.field(POISON, 0), .None)
         assert_equal(build.part(POISON, NONE, 0), NONE)
         assert_equal(driver.asked, 0)

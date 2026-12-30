@@ -111,8 +111,6 @@ pub trait OwnCx:
     fn tracked(&self, ty: u32) -> bool
     ## A reference's target type, and whether it is a trait value.
     fn reference(&self, ty: u32) -> (u32, bool)?
-    ## Whether a function value's input transfers its native owner.
-    fn input_transfers(&self, ty: u32) -> bool
     ## Whether `ty` is a mutable reference.
     fn mutable_ref(&self, ty: u32) -> bool
     ## Whether `ty` is a map.
@@ -137,8 +135,9 @@ pub trait OwnCx:
     fn call_argument_may_own(&self, callee: &Callee, k: usize, n: usize) -> bool
     ## [`OwnCx.passes`] for a `CallValue` of a function of type `fn_ty`.
     fn pass_value(&self, fn_ty: u32, k: usize, n: usize) -> Pass
-    ## Whether the caller keeps a function-value argument's counts.
-    fn function_lends_counts(&self, fn_ty: u32, k: usize, n: usize) -> bool
+    ## Whether such a call that takes argument `k` may only lend it to its
+    ## callee in some instance, and so ends it after the call.
+    fn may_only_lend(&self, fn_ty: u32, k: usize, n: usize) -> bool
     ## Whether a call may keep its argument `k` of `n` past the call.
     fn keeps(&self, callee: &Callee, k: usize, n: usize) -> bool
     ## Whether a direct callee's summary proves it only borrows argument `k`

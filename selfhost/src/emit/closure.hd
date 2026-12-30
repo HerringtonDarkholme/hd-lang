@@ -286,7 +286,7 @@ pub fn adapt_row(em: &mut Em, i: u32, a: u32) -> Result[void, string]:
     let .Some(evidence) = em.b.row_adaptation(usize(i)) else:
         return .Err("a row adapter of no evidence")
     from := em.ty_of(a)
-    let (list, result, suspends) = provider.function(&em.link.cx, from)?
+    let (list, result, suspends) = em.link.cx.function(from)?
     ptr := em.code.ptr()
     let mut params = [ptr]
     for p in &em.link.cx.pool.list_items(list):
@@ -511,7 +511,7 @@ pub fn give_up(em: &mut Em, env: u32) -> void:
 pub fn call(em: &mut Em, i: u32, callee: u32) -> Result[void, string]:
     args := em.b.call_args(usize(i))
     t := em.ty_of(callee)
-    let (list, result, suspends) = provider.function(&em.link.cx, t)?
+    let (list, result, suspends) = em.link.cx.function(t)?
     tys := em.link.cx.pool.list_items(list)
     let mut params = [em.code.ptr()]
     for p in &tys:
@@ -528,6 +528,7 @@ pub fn call(em: &mut Em, i: u32, callee: u32) -> Result[void, string]:
     else:
         let next: usize = 0
         for r in &args:
+            _ := own.take(em, *r, i)
             next = indirect.spread(em, *r, &tys, next)?
     provider.pass_row(em, i)?
     params.push(em.code.ptr())
@@ -547,5 +548,4 @@ pub fn call(em: &mut Em, i: u32, callee: u32) -> Result[void, string]:
         .Some((base, size)) => give(&mut em.code, base, size)
         .None => pass
     em.results(i, if suspends: em.ty_of(i) else: result)?
-    own.arguments_ended(em, i, &args)
     provider.release(em, i)

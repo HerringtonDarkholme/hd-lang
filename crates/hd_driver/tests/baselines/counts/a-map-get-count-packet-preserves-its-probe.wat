@@ -4,7 +4,7 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl FoldHasher.write_long_str" (func $"impl FoldHasher.write_long_str" (param i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "rt:bytes_mismatch" (func $rt:bytes_mismatch (param i32 i32 i32 i32) (result i32)))
+  (import "fixture" "bytes_mismatch" (func $bytes_mismatch (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.grow[string, string]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.grow[string, string]" (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -439,7 +439,7 @@
                   i32.load $heap offset=8
                   local.get $t0
                   i32.load $heap offset=12
-                  call $rt:bytes_mismatch
+                  call $bytes_mismatch
                   local.get $found
                   i32.load $heap offset=4
                   i32.eq
@@ -967,7 +967,7 @@
                   i32.load $heap offset=4
                   local.get $t1
                   local.get $text.1'1
-                  call $rt:bytes_mismatch
+                  call $bytes_mismatch
                   local.get $hasher.bits'1
                   i32.load $heap offset=4
                   i32.eq

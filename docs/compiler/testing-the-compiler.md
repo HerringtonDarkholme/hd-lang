@@ -4,15 +4,14 @@ Part of the [compiler design](ARCHITECTURE.md).
 
 ## 8. Determinism And Soundness Tests
 
-### 8.1 The Determinism Matrix
+### 8.1 Determinism
 
-`hd_testkit::determinism_matrix` builds a program under every executor
-in `EXECUTORS`: the serial executor in FIFO and priority order and
-shuffled with three seeds, and the pool with 2 and 8 threads. Every run
-must write the same Wasm bytes. It runs over the `examples/` samples;
-`crates/hd_driver/tests/all/task_orders.rs` runs the same comparison
-over cache entries, and `any_jobs.hd` of the command's tests runs it over
-what `hd build --jobs N` and `hd check --jobs N` make.
+What a build makes depends on neither the order of its tasks nor the order
+of a hash table: `crates/hd_driver/tests/all/task_orders.rs` compares the
+bytes over both. `any_jobs.hd` of the command's tests compares what
+`hd build --jobs N` and `hd check --jobs N` make. With
+`HD_CONFORMANCE_DETERMINISM=1` the conformance suite builds each case again
+and compares the modules.
 
 **Impl universes in both orders.**
 `crates/hd_command/tests/command/tests/any_jobs.hd`: modules A and B both ask
