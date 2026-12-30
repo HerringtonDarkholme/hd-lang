@@ -879,14 +879,16 @@ pub enum Shaped:
     EntryPoll(
         main: Hash128,
         providers: List[RootProvider],
-        results: u32,
+        results: List[u8],
         report: Hash128?,
         then: List[(Hash128, bool)],
-        bang: List[u8]?,
+        waits: bool,
         context: List[RootProvider]?,
         ## The bytes of a result kept by address, else 0; so in each `room`.
         room: u32,
     )
+    ## What makes the frame of a root that waits, for its first poll.
+    RootStart(main: Hash128, providers: List[RootProvider], context: List[RootProvider]?)
     CheckedPoll(poll: *Helper, audit: Hash128)
     TestPoll(polls: List[Helper], reinit: List[Hash128])
     TestInit(inits: List[List[(Hash128, bool)]])
@@ -1169,16 +1171,21 @@ impl Coded for Shaped:
             .EntryInit(inits) =>
                 o.w.u8(4)
                 inits.put(o)
-            .EntryPoll(main, providers, results, report, then, bang, context, room) =>
+            .EntryPoll(main, providers, results, report, then, waits, context, room) =>
                 o.w.u8(5)
                 main.put(o)
                 providers.put(o)
                 results.put(o)
                 report.put(o)
                 then.put(o)
-                bang.put(o)
+                waits.put(o)
                 context.put(o)
                 room.put(o)
+            .RootStart(main, providers, context) =>
+                o.w.u8(7)
+                main.put(o)
+                providers.put(o)
+                context.put(o)
             .CheckedPoll(poll, audit) =>
                 o.w.u8(6)
                 poll.put(o)
@@ -1399,6 +1406,7 @@ fn shaped(kind: u8, i: &mut In) -> Shaped?:
                     read(i)?,
                 )
             6 => .CheckedPoll(read(i)?, read(i)?)
+            7 => .RootStart(read(i)?, read(i)?, read(i)?)
             8 => .TestPoll(read(i)?, read(i)?)
             9 => .TestInit(read(i)?)
             10 => .TestPollPart(read(i)?)

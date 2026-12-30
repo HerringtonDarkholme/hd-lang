@@ -112,6 +112,7 @@ rt:cycle_release
 rt:cycle_free
 rt:dec#3
 rt:entry_poll
+rt:root_start
 rt:panic#9
 rt:alloc_class/1
 rt:alloc_class/3

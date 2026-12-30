@@ -11,8 +11,7 @@ use pkg.emit.sym.{Counted, RefLayout, RefRead, SlotCtx, Sym, TypeIdParts, with_p
 use pkg.emit.unit.Unit
 use pkg.hash.xxh3.Hash128
 use pkg.low.runtime.Rt
-use pkg.low.variant.class_ty
-use pkg.low.func.Ty
+use pkg.low.variant.types
 
 ## What every slot states of its call.
 pub struct Call:
@@ -53,7 +52,7 @@ pub fn dyn_slot(
     results := call(&mut b, c, &receiver, to)
     follows := counts(&c.result) || !c.given.is_empty()
     if follows:
-        given := hold_result(&mut b, c, results)
+        given := b.hold(results, c.room)
         retain_result(&mut b, c, &given)
         release_given(&mut b, c)
         b.give(&given)
@@ -73,7 +72,7 @@ pub fn dyn_read(p: &Program, target: Hash128, read: &RefRead, c: &Call) -> Unit:
     receiver := load_value(&mut b, data, &read.value)
     own_arguments(&mut b, c)
     results := call(&mut b, c, &receiver, .Inst(target))
-    given := hold_result(&mut b, c, results)
+    given := b.hold(results, c.room)
     retain_result(&mut b, c, &given)
     if !counts(&c.receiver):
         count(&mut b, &read.value.counted, &.Values(&receiver), false)
@@ -117,18 +116,7 @@ fn call(b: &mut Rt, c: &Call, receiver: &List[u32], to: Sym) -> List[u32]:
                 args.push(b.load(word, entry, if word == .I64: 32 else: 28))
             if ctx.forward:
                 args.push(b.param(n))
-    let types: List[Ty] = [for v in &c.results => class_ty(*v)]
-    b.call(to, &args, &types)
-
-## The result of a call that others follow. One kept by address is in the frame
-## that the callee just left: it is copied to one of this function, whose bytes
-## stay as they are until the next call.
-fn hold_result(b: &mut Rt, c: &Call, results: List[u32]) -> List[u32]:
-    if c.room == 0:
-        return results
-    at := b.room(c.room)
-    b.copy(at, results[0], c.room)
-    [at]
+    b.call(to, &args, &types(&c.results))
 
 ## One count more on a result the target forwarded from an argument, before
 ## any owner of it ends.
@@ -187,6 +175,5 @@ pub fn dyn_dispatch(
     for off in steps:
         table = b.widen(b.load(.I32, table, *off))
     given := [for k in 0..params.len() => b.param(k)]
-    let types: List[Ty] = [for v in results => class_ty(*v)]
-    b.give(&b.call_at(b.load(.I32, table, 4 * word), &given, &types))
+    b.give(&b.call_at(b.load(.I32, table, 4 * word), &given, &types(results)))
     b.finish()

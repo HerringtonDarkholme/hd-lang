@@ -140,7 +140,7 @@ fn calls_any(s: &Sym, keys: &Set[Hash128]) -> bool:
                 inits.any(fn(i): keys.contains(&i._0))
             )
         # A suspending root's poll calls no later init.
-        .EntryPoll(_, _, _, _, then, .None, _, _) =>
+        .EntryPoll(_, _, _, _, then, false, _, _) =>
             then.any(fn(i): keys.contains(&i._0))
         .TestPoll(_, again) =>
             again.any(fn(k): keys.contains(k))
