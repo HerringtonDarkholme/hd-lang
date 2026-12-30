@@ -1,0 +1,243 @@
+## What the translation reads of a program (`pkg.low.program`) before its
+## functions' code, which stays where it is.
+##
+## Whoever made the program has checked it, so nothing is checked again, and what
+## is out of place stops the stage.
+##
+## Cost: one pass over the tables that a function's code can name.
+use std.cmp.min
+use pkg.low.program.{
+    BOUNDED,
+    CHANGES,
+    CODE,
+    CODES,
+    CODE_ROW,
+    COUNTS,
+    EXPORTS,
+    EXPORT_ROW,
+    FUNCTION,
+    FUNCTIONS,
+    GLOBAL,
+    GLOBALS,
+    GLOBAL_ROW,
+    IMPORTS,
+    IMPORT_ROW,
+    ITEMS,
+    ITEM_ROW,
+    KNOWN,
+    KNOWN_ROW,
+    LIMITS_ROW,
+    MEMORIES,
+    NONE,
+    SIGNATURES,
+    SIGNATURE_ROW,
+    TABLE,
+    TABLES,
+    TEXT,
+    WIDE,
+    program_at,
+}
+use pkg.qbe.wasm.Bytes
+
+## A function's type.
+pub struct Signature:
+    pub params: List[u8]
+    pub results: List[u8]
+    ## What a call through a table compares ([`number_of`]).
+    pub number: u32
+
+pub struct Table:
+    ## Its length if it keeps it.
+    pub fixed: u32?
+
+pub struct Global:
+    pub ty: u8
+    ## The bits of one that never changes and needs no instance.
+    pub value: i64?
+
+## The code of a function that the module has.
+pub struct Code:
+    ## Where it starts, and where it ends.
+    pub from: usize
+    pub to: usize
+    ## What its locations count from.
+    pub place: u32
+
+pub struct Module:
+    pub types: List[*Signature]
+    ## The functions that the outside knows, the imports first. The host calls the
+    ## others of them.
+    pub known: List[usize]
+    ## The type of each function, the imports first, as for the others.
+    pub functions: List[usize]
+    pub tables: List[Table]
+    ## Whether each memory has 64-bit addresses.
+    pub memories: List[bool]
+    pub globals: List[Global]
+    pub bodies: List[Code]
+    ## The functions that more than calls name, in no order.
+    pub named: List[usize]
+    ## How often code ran when it was recorded, if it was: for each function
+    ## that it has, how often that started, then for each instruction that
+    ## `starts` code (`pkg.qbe.instruction`), how often what follows ran.
+    pub counts: List[f64]
+    pub imported_functions: usize
+    pub imported_globals: usize
+
+## The number that a call through a table compares, which the runtime gives the
+## functions of its own too (`crates/hd_engine/src/types.rs`): FNV-1a, below
+## 2^31 so that an instruction can hold it, and never 0, an empty place's.
+pub fn number_of(params: &List[u8], results: &List[u8]) -> u32:
+    let hash: u32 = 0x811C9DC5
+    for ty in params:
+        hash = (hash ^ (0x80 - u32(*ty))).wrapping_mul(0x01000193)
+    # A zero between the two.
+    hash = hash.wrapping_mul(0x01000193)
+    for ty in results:
+        hash = (hash ^ (0x80 - u32(*ty))).wrapping_mul(0x01000193)
+    if hash >> 1 == 0: 1 else: hash >> 1
+
+pub fn signature(params: List[u8], results: List[u8]) -> *Signature:
+    number := number_of(&params, &results)
+    box(Signature { params, results, number })
+
+# The counts in the `size` bytes at `r`'s place. Each is a number of five bits
+# and how far to shift it, and a zero comes with how many more follow.
+fn counts(r: &mut Bytes, size: usize) -> List[f64]:
+    let mut out: List[f64] = []
+    end := r.at + size
+    # No more than a module has bytes, whatever they say.
+    while r.at < end && out.len() < r.bytes.len():
+        packed := r.number()
+        if packed == 0:
+            for _ in 0..=min(r.index(), r.bytes.len()):
+                out.push(0.0)
+        else:
+            out.push(f64((packed & 31) << (u32(packed >> 5) & 63)))
+    out
+
+# The bits of a value if one step gives them.
+fn constant(op: u32, low: u32, high: u32) -> i64?:
+    match op:
+        0x41 => .Some(i64(i32(low)))
+        0x43 => .Some(i64(low))
+        0x42 => .Some(i64(u64(low) | (u64(high) << 32)))
+        0x44 => .Some(i64(u64(low) | (u64(high) << 32)))
+        _ => .None
+
+impl Module:
+    ## How often the code of the count `site` ran, and 0 if there is none.
+    pub fn count_of(&self, site: usize) -> f64:
+        if site < self.counts.len(): self.counts[site] else: 0.0
+
+## Reads the program that starts at `r`'s place.
+pub fn read_module(r: &mut Bytes) -> Module:
+    of := program_at(&r.bytes, r.at)
+    let (text, _) = of.part(TEXT)
+    let mut types: List[*Signature] = []
+    for row in of.rows(&r.bytes, SIGNATURES, SIGNATURE_ROW):
+        results := text + usize(row[0] + row[1])
+        types.push(
+            box(
+                Signature {
+                    params: r.bytes.slice(text + usize(row[0]), results),
+                    results: r.bytes.slice(results, results + usize(row[2])),
+                    number: row[3],
+                },
+            ),
+        )
+    # How many of each kind are imports, which come first.
+    let mut imported: List[usize] = List::filled(4, 0)
+    for row in of.rows(&r.bytes, IMPORTS, IMPORT_ROW):
+        imported[usize(row[4])] += 1
+    let (code, _) = of.part(CODE)
+    functions := [for signature in of.words(&r.bytes, FUNCTIONS) => usize(signature)]
+    codes := of.words(&r.bytes, CODES)
+    bodies := [for k in 0..codes.len() / CODE_ROW => Code {
+        from: code + usize(codes[k * CODE_ROW]),
+        to: code + usize(codes[k * CODE_ROW] + codes[k * CODE_ROW + 1]),
+        place: codes[k * CODE_ROW + 2],
+    }]
+    let mut tables: List[Table] = []
+    for row in of.rows(&r.bytes, TABLES, LIMITS_ROW):
+        # Nobody makes one longer that is as long as it may be.
+        whole := row[0] & BOUNDED != 0 && row[3] == row[1] && row[4] == row[2]
+        kept := whole || tables.len() >= imported[usize(TABLE)]
+        short := row[2] == 0 && row[1] < 1 << 31
+        tables.push(Table { fixed: if kept && short: .Some(row[1]) else: .None })
+    memories := [for row in of.rows(&r.bytes, MEMORIES, LIMITS_ROW) => (row[0] & WIDE != 0)]
+    let mut named: List[usize] = []
+    let mut globals: List[Global] = []
+    for row in of.rows(&r.bytes, GLOBALS, GLOBAL_ROW):
+        value := if row[0] & CHANGES == 0: constant(row[0] >> 16, row[1], row[2]) else: .None
+        globals.push(Global { ty: u8(row[0] & 0xFF), value })
+    for row in of.rows(&r.bytes, ITEMS, ITEM_ROW):
+        if row[0] != NONE:
+            named.push(usize(row[0]))
+    known := [for row in of.rows(&r.bytes, KNOWN, KNOWN_ROW) => usize(row[0])]
+    for function in &known:
+        if *function >= imported[usize(FUNCTION)]:
+            named.push(*function)
+    for row in of.rows(&r.bytes, EXPORTS, EXPORT_ROW):
+        # Whoever imports a table can make it longer.
+        if row[2] == TABLE:
+            tables[usize(row[3])].fixed = .None
+    let (at, size) = of.part(COUNTS)
+    r.at = at
+    Module {
+        types,
+        known,
+        functions,
+        tables,
+        memories,
+        globals,
+        bodies,
+        named,
+        counts: counts(r, size),
+        imported_functions: imported[usize(FUNCTION)],
+        imported_globals: imported[usize(GLOBAL)],
+    }
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.low.program.{making}
+    use pkg.qbe.il.{I32, I64}
+    use pkg.qbe.wasm.bytes_of
+
+    it("keeps what a program's code can name"):
+        let mut of = making()
+        _ := of.bytes(TEXT, &[I32, I32, I64], 0, 3)
+        of.row(SIGNATURES, &[1, 1, 1, 9])
+        of.row(KNOWN, &[0, 1, 1, 1])
+        of.row(KNOWN, &[1, 1, 1, 1])
+        of.row(IMPORTS, &[0, 0, 0, 0, FUNCTION])
+        of.row(IMPORTS, &[0, 0, 0, 0, TABLE])
+        of.row(FUNCTIONS, &[0, 0])
+        of.row(CODES, &[2, 3, 77])
+        # An import that may grow, one that its owner may lengthen, and one of
+        # the program's alone.
+        for flags in [0u32, 0, 0]:
+            of.row(TABLES, &[flags, 3, 0, 0, 0])
+        of.row(EXPORTS, &[0, 0, TABLE, 1])
+        of.row(MEMORIES, &[WIDE, 1, 0, 0, 0])
+        of.row(GLOBALS, &[u32(I32) | 0x41_0000, 0xFFFFFFFE, 0])
+        of.row(GLOBALS, &[u32(I32) | CHANGES | 0x41_0000, 0xFFFFFFFE, 0])
+        of.row(ITEMS, &[0, 9])
+        of.row(ITEMS, &[NONE, 0])
+        of.start = 1
+        # 5, then 1 shifted by 2, then no run of two.
+        _ := of.bytes(COUNTS, &[5, 0x41, 0, 1], 0, 4)
+        let mut r = bytes_of(of.done())
+        module := read_module(&mut r)
+        assert_equal(module.types[0].params.clone(), [I32])
+        assert_equal(module.types[0].results.clone(), [I64])
+        assert_equal((module.functions, module.imported_functions), ([0, 0], 1))
+        code := &module.bodies[0]
+        assert_equal((code.to - code.from, code.place), (3, 77))
+        fixed := [for table in &module.tables => table.fixed]
+        assert_equal(fixed, [.None, .None, .Some(3)])
+        assert_equal(module.memories, [true])
+        assert_equal(module.globals[0].value, .Some(-2))
+        assert(module.globals[1].value.is_none())
+        assert_equal(module.named, [0, 1])
+        assert_equal(module.counts, [5.0, 4.0, 0.0, 0.0])

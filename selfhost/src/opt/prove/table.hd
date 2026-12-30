@@ -9,7 +9,7 @@
 ## its stores in the loop.
 use pkg.opt.prove.facts.{Facts, Induction, read_local, value_field}
 use pkg.opt.wide.{Wide, ZERO, wide}
-use pkg.tir.body.{BARE_LOCAL, Body, L_CAPTURED, L_CAPTURED_ASSIGNED, is_const, word}
+use pkg.tir.body.{BARE_LOCAL, Body, L_CAPTURED, L_CAPTURED_ASSIGNED, L_PARAM, is_const, word}
 use pkg.tir.spans.block_path
 use pkg.tir.tag.{
     AND,
@@ -493,9 +493,12 @@ fn text_local(p: &Facts, s: u32) -> usize?:
     .None
 
 # Whether `at <= bytes_len(text)` wherever `at` is read: each store of `at`
-# keeps it.
+# keeps it. A caller may give a parameter any value.
 fn rises_within(p: &Facts, at: usize, text: usize) -> bool:
-    for k in 0..p.sets.stores.count(at):
+    n := p.sets.stores.count(at)
+    if n == 0 || p.b.local_flags[at] & L_PARAM != 0:
+        return false
+    for k in 0..n:
         let (st, value) = p.sets.stores.get(at, k)
         if value == NONE || (!stepped(p, st, at, text, value) && !started(p, st, text, value)):
             return false

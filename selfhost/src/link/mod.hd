@@ -19,6 +19,7 @@ pub use self.{
     link,
     linker,
     loops,
+    number,
     patch,
     place,
     probe,

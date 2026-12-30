@@ -13,7 +13,9 @@
 ## once, by a mark.
 ##
 ## Types are kept: a copy that substitutes types maps the body first.
+use std.cmp.min
 use std.mem.replace
+use std.meta.inline
 use std.ops.FnMut
 use std.testing.{assert, assert_equal}
 use pkg.tir.body.{
@@ -28,12 +30,13 @@ use pkg.tir.body.{
     ROOT_LOCAL,
     ROOT_PTR,
     ROOT_VALUE,
+    has_footer,
     is_const,
     word,
 }
 use pkg.tir.builder.builder
 use pkg.tir.facts.anchor
-use pkg.tir.slots.{Loc, Operand, slots}
+use pkg.tir.slots.{HOLDS_A, HOLDS_B, HOLDS_ONE, HOLDS_PLACE, HOLDS_RECORD, record_words}
 use pkg.tir.splice.push_record
 use pkg.tir.tag.{
     BLOCK,
@@ -41,6 +44,7 @@ use pkg.tir.tag.{
     FLAG_CLEAR,
     FLAG_SET,
     ITEM_REF,
+    NEW_TUPLE,
     OPS_A,
     OPS_B,
     OP_BLOCKS,
@@ -112,6 +116,7 @@ struct Done:
 
 impl Done:
     # Whether word `at` is mapped for the first time; marks it.
+    @inline
     fn first(&mut self, at: usize) -> bool:
         k := at - self.base
         if self.seen.len() <= k:
@@ -193,9 +198,11 @@ pub fn copy_rows[M < Remap](
             &mut done,
             &mut records,
         )?
-    let mut ops: List[Operand] = []
+    if out.extra.len() > done.base && done.seen.len() < out.extra.len() - done.base:
+        done.seen.resize(out.extra.len() - done.base, false)
+    let mut spans: List[(usize, usize, usize)] = []
     for (_, to) in rows:
-        match map_slots(out, usize(to), map, &mut done, &mut ops):
+        match map_slots(out, usize(to), map, &mut done, &mut spans):
             .Ok(_) => pass
             .Err(w) => return .Err(bad("instruction", w))
     .Ok(())
@@ -236,15 +243,17 @@ fn data_word[M < Remap](
         return block_record(src, w, out, map, done)
     if op == OP_VALUES || op == OP_BLOCKS || op == OP_RECORD:
         at := record_of(src, out, map, records, w)
-        if second:
+        if second && has_footer(tag):
             # A call's provider pairs sit in their own range, which the
             # record's footer names.
-            match (src.call_footer(i), src.call_providers(i)):
-                (.Some(footer), .Pairs(start, len)) if len > 0 =>
+            match src.call_footer(i):
+                .Some(footer) if src.extra[footer] == 1 && src.extra[footer + 2] > 0 =>
+                    start := usize(src.extra[footer + 1])
+                    len := usize(src.extra[footer + 2])
                     foot := usize(at) + (footer - usize(w))
                     if done.first(foot + 1):
                         from := word(out.extra.len())
-                        for k in usize(start)..usize(start + len):
+                        for k in start..start + len:
                             out.extra.push(src.extra[k])
                         out.extra[foot + 1] = from
                 _ => pass
@@ -303,50 +312,85 @@ fn block_record[M < Remap](
     .Ok(at)
 
 # Maps every instruction and constant word of row `n` of `b`, each `extra`
-# word once; the error is a word `map` has no entry for.
+# word once, in `slots` order; the error is a word `map` has no entry for.
 fn map_slots[M < Remap](
     b: &mut Body,
     n: usize,
     map: &mut M,
     done: &mut Done,
-    ops: &mut List[Operand],
+    spans: &mut List[(usize, usize, usize)],
 ) -> Result[void, u32]:
-    slots(b, n, ops)
+    tag := b.tags[n]
     # A drop flag statement's path names its root value without using it;
     # a copy maps that name all the same.
-    tag := b.tags[n]
     if (tag == FLAG_SET || tag == FLAG_CLEAR) && b.a[n] & BARE_LOCAL == 0:
-        root := usize(b.a[n]) + 1
-        kind := b.at(root)
-        if kind == .Some(ROOT_VALUE) || kind == .Some(ROOT_PTR):
-            map_word(b, n, .Extra(root + 1), b.extra[root + 1], map, done)?
-    for op in &*ops:
-        map_word(b, n, op.at, op.value, map, done)?
+        map_place(b, b.a[n], map, done)?
+    first := HOLDS_A[usize(tag)]
+    second := HOLDS_B[usize(tag)]
+    if tag == NEW_TUPLE:
+        if b.b[n] != NONE:
+            spans.clear()
+            record_words(b, n, spans)
+            map_spans(b, spans, map, done)?
+        if b.a[n] != NONE:
+            b.a[n] = map_one(b, b.a[n], map)?
+        return .Ok(())
+    if first == HOLDS_ONE:
+        w := b.a[n]
+        if w != NONE:
+            b.a[n] = map_one(b, w, map)?
+    else if first == HOLDS_PLACE:
+        map_place(b, b.a[n], map, done)?
+    if first == HOLDS_RECORD || second == HOLDS_RECORD:
+        if tag != BLOCK:
+            spans.clear()
+            record_words(b, n, spans)
+            map_spans(b, spans, map, done)?
+    if second == HOLDS_ONE:
+        w := b.b[n]
+        if w != NONE:
+            b.b[n] = map_one(b, w, map)?
+    else if second == HOLDS_PLACE:
+        map_place(b, b.b[n], map, done)?
     .Ok(())
 
-fn map_word[M < Remap](
+@inline
+fn map_one[M < Remap](b: &mut Body, w: u32, map: &mut M) -> Result[u32, u32]:
+    if is_const(w):
+        .Ok(CONST_BIT | map.konst(b, w & ~CONST_BIT).ok_or(w)?)
+    else:
+        map.inst(w).ok_or(w)
+
+@inline
+fn map_place[M < Remap](b: &mut Body, w: u32, map: &mut M, done: &mut Done) -> Result[void, u32]:
+    if w == NONE || w & BARE_LOCAL != 0:
+        return .Ok(())
+    root := usize(w) + 1
+    if root + 1 < b.extra.len():
+        kind := b.extra[root]
+        if kind == ROOT_VALUE || kind == ROOT_PTR:
+            p := root + 1
+            if done.first(p):
+                v := b.extra[p]
+                if v != NONE:
+                    b.extra[p] = map_one(b, v, map)?
+    .Ok(())
+
+fn map_spans[M < Remap](
     b: &mut Body,
-    n: usize,
-    at: Loc,
-    w: u32,
+    spans: &List[(usize, usize, usize)],
     map: &mut M,
     done: &mut Done,
 ) -> Result[void, u32]:
-    match at:
-        .Extra(p) =>
-            if !done.first(p):
-                return .Ok(())
-        .Data(_) => pass
-    if w == NONE:
-        return .Ok(())
-    let new: u32 = if is_const(w):
-        CONST_BIT | map.konst(b, w & ~CONST_BIT).ok_or(w)?
-    else:
-        map.inst(w).ok_or(w)?
-    match at:
-        .Data(k) =>
-            if k == 0: b.a[n] = new else: b.b[n] = new
-        .Extra(p) => b.extra[p] = new
+    for (from, to, step) in spans:
+        end := min(to, b.extra.len())
+        let x = from
+        while x < end:
+            if done.first(x):
+                v := b.extra[x]
+                if v != NONE:
+                    b.extra[x] = map_one(b, v, map)?
+            x += step
     .Ok(())
 
 ## Calls `f` with each local instruction `i` names: a place's root, and a

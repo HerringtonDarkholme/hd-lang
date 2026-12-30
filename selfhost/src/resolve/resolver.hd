@@ -828,7 +828,7 @@ pub fn reread_uses(
     r: &mut Resolver,
     store: *mut Store,
     uses: &List[UseDecl],
-    seen: &Map[string, bool],
+    seen: &Set[string],
 ) -> void:
     for u in uses:
         if u.root_error != ROOT_OK:
@@ -838,7 +838,7 @@ pub fn reread_uses(
             .Some(group) =>
                 let asked = false
                 for g in group:
-                    if !seen.contains_key(&local_of(g)):
+                    if !seen.contains(&local_of(g)):
                         continue
                     if !asked:
                         asked = true
@@ -850,7 +850,7 @@ pub fn reread_uses(
                 if n == 0:
                     continue
                 last := u.path[n - 1]
-                if !seen.contains_key(&u.alias.unwrap_or(last)):
+                if !seen.contains(&u.alias.unwrap_or(last)):
                     continue
                 _ := r.module_exists(module)
                 if n > 1:
@@ -962,8 +962,10 @@ fn scope_of(
         if scope.lookup(s.name).is_none():
             bind_item(&mut scope, s.name, store.names.item(m.path, s.name), OWN, NO_ROW)
     # An interface build notes the names its lowering looks up, which
-    # decide the uses whose reads key it (`reread_uses`).
-    scope.track()
+    # decide the uses whose reads key it (`reread_uses`). Over a finished
+    # interface (`r.over`), `reread_uses` never runs.
+    if !r.over:
+        scope.track()
     r.world.held = true
     bind_uses(r, store, m.path, &mut scope, uses, diags)
     r.world.held = false

@@ -1,9 +1,10 @@
-## A Wasm module to the input of QBE (`vendor/qbe`), which makes its machine
-## code.
+## A linked program (`pkg.low.program`) to the input of QBE (`vendor/qbe`), which
+## makes its machine code.
 ##
 ## - `jobs.hd` is what the engine (`crates/hd_engine`) asks.
-## - `wasm.hd` reads the module, `layout.hd` says where code finds what is not
-##   in its memory, and `glue.hd` is the code between the two.
+## - `wasm.hd` makes such a program of a Wasm file, and `module.hd` reads it.
+## - `layout.hd` says where code finds what is not in the program's memory, and
+##   `glue.hd` is the code between it and the engine.
 ## - `code.hd` goes over a function's instructions, with `func.hd` for its
 ##   values and blocks, `rows.hd` for the instructions that are one operation,
 ##   and `arithmetic.hd` for those that are more.
