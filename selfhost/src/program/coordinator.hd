@@ -839,6 +839,13 @@ impl Coordinator:
         let mut host = self.host
         _ := host.ask("render_own", &req.bytes)
 
+    # The node of item `def` itself, with no type arguments.
+    fn plain_node(&mut self, def: u32) -> Hash128:
+        id := plain_instance_key(&*self.paths, def)
+        if !self.nodes.contains_key(&id):
+            self.nodes[id] = NodeRow { def, item: encode_item_path(&*self.paths, def), args: [] }
+        id
+
     ## Owns plain roots read from a `COORDINATOR_OWN_ROOTS` job for fixture
     ## builds and renders their `own` views.
     pub fn own_roots_from(this: *mut Coordinator, r: &mut Reader) -> bool:
@@ -855,14 +862,7 @@ impl Coordinator:
         let mut c = this
         let mut ids: List[Hash128] = List::with_capacity(defs.len())
         for def in &defs:
-            id := plain_instance_key(&*this.paths, *def)
-            if !c.nodes.contains_key(&id):
-                c.nodes[id] = NodeRow {
-                    def: *def,
-                    item: encode_item_path(&*this.paths, *def),
-                    args: [],
-                }
-            ids.push(id)
+            ids.push(c.plain_node(*def))
         Coordinator::walk_nodes(this, &ids)
         if this.settings.render_tir:
             for (def, id) in defs.iter().zip(&ids):
@@ -1850,6 +1850,13 @@ impl Coordinator:
             else:
                 Coordinator::walk_nodes(this, &[id])
         c.maybe_render(id, def, generic)
+        if generic && this.settings.render_tir:
+            # The view shows a generic item by its own body, whatever its
+            # instances are: the names of its locals are read there.
+            plain := c.plain_node(def)
+            if !this.rendered.contains(&plain):
+                Coordinator::walk_nodes(this, &[plain])
+                c.maybe_render(plain, def, false)
 
     # Emits bodies for `ids` into `w`, batching all `blob_get` fetches into ONE
     # host call instead of one per body.
