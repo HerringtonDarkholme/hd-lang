@@ -419,7 +419,7 @@ page rounding, and geometric growth slack.
 | `00` | 0 | free: in the page pool, or never allocated |
 | `01` | the size class, 1 to 32; 0 for a static page | the first page of a class span, or static data |
 | `10` | the run's page count | the first page of a large run |
-| `11` | the span or run's first page | a later page of a class span or large run |
+| `11` | the span or run's first page; bit 29 is set for a large run | a later page of a class span or large run |
 
 ### 23.6 The Allocator's Geometry
 

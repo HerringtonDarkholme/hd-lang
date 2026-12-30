@@ -174,7 +174,6 @@
 == @build: checked release
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "impl Iterator[char] for Chars.next" (func $"impl Iterator[char] for Chars.next" (param i32) (result i32)))
   (import "fixture" "impl List[u8].grow_bytes" (func $"impl List[u8].grow_bytes" (param i32 i32)))
   (import "fixture" "write_char_sized" (func $write_char_sized (param i32 i32)))
@@ -218,14 +217,18 @@
       local.get $t0
       local.get $t4
       i32.store $heap offset=20
-      local.get $t0
-      i32.const 0
       i32.const 1
-      i32.const 1
-      call $room
+      local.set $t1
+      block
+        block
+          br 1
+        end
+      end
       local.get $t0
       i64.const 0
       i64.store $heap offset=24
+      local.get $t0
+      local.get $t1
       i32.store $heap offset=32
       local.get $t0
       i32.const 0

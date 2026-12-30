@@ -4,12 +4,16 @@ std/rt.alloc/init_classes#0
 std/rt.alloc/grown#0
 app/main/main#0
 std/rt.alloc/move_table#0
+std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 std/rt.alloc/alloc#0
+std/rt.alloc/init_table#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
 app/main/derive Probe for Shape.count#0
+std/rt.alloc/alloc_large#0
+std/rt.alloc/alloc_from_span#0
 std/rt.alloc/take#0
 app/main/derive Probe for Marked.count#0
 app/main/main#0

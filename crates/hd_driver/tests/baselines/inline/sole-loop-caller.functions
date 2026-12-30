@@ -6,14 +6,15 @@ std/collections.list/impl[T] List[T].reserve_for#0 [(usize, usize)]
 std/collections.list/impl[T] List[T].reserve_for#0 [List[(usize, usize)]]
 std/collections.list/impl[T] List[T].push#0 [List[(usize, usize)]]
 std/rt.alloc/release_acyclic#0
-std/rt.alloc/block_of#0
 app/main/main#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [(usize, usize)]
 std/rt.memory/impl[T] Buffer[T].grow#0 [List[(usize, usize)]]
 std/rt.alloc/move_table#0
 std/collections.list/impl[T] List[T].push#0 [(usize, usize)]
+std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 std/rt.alloc/alloc#0
+std/rt.alloc/init_table#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/collections.list/impl[T] List[T].push#0 [i32]
@@ -22,6 +23,8 @@ std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [(usize, usize)]
 std/collections.list/impl[T] List[T].reserve_for#0 [i32]
 std/console/println#0 [i32]
 std/rt.memory/impl[T] Buffer[T].grow#0 [i32]
+std/rt.alloc/alloc_large#0
+std/rt.alloc/alloc_from_span#0
 std/collections.list/growth_capacity#0
 std/rt.alloc/take#0
 rt:panic#0
@@ -33,10 +36,10 @@ rt:release_spilled#0
 rt:release_spilled#1
 rt:panic#5
 rt:release_ref
-rt:panic#6
 rt:fmt_i64
-rt:panic#7
+rt:panic#6
 rt:release_known
+rt:panic#7
 rt:entry_init
 rt:collect_poll
 rt:to_buf

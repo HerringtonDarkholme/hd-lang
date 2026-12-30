@@ -1652,7 +1652,7 @@
             i32.const 7
             i32.eq
             local.set $provider0
-            i32.const 56 ;; &"windows"
+            i32.const 176 ;; &"windows"
             local.get $provider0
             select
             local.set $provider0.vtable
@@ -1669,11 +1669,11 @@
             i32.and
             local.tee $provider0
             if (result i32)
-              i32.const 63 ;; &"USERPROFILE"
+              i32.const 183 ;; &"USERPROFILE"
               local.set $provider0.vtable
               i32.const 11
             else
-              i32.const 74 ;; &"HOME"
+              i32.const 194 ;; &"HOME"
               local.set $provider0.vtable
               i32.const 4
             end
@@ -1706,7 +1706,7 @@
                 end
                 local.get $provider0
                 if
-                  i32.const 78 ;; &"APPDATA"
+                  i32.const 198 ;; &"APPDATA"
                   i32.const 7
                   i32.const 1
                   local.get $provider1
@@ -1724,7 +1724,7 @@
                 i32.eq
                 local.set $t3
                 local.get $t1
-                i32.const 85 ;; &"macos"
+                i32.const 205 ;; &"macos"
                 local.get $t3
                 select
                 local.set $provider0
@@ -1741,7 +1741,7 @@
                 i32.and
                 i32.eqz
                 if
-                  i32.const 90 ;; &"XDG_CONFIG_HOME"
+                  i32.const 210 ;; &"XDG_CONFIG_HOME"
                   i32.const 15
                   i32.const 0
                   local.get $provider1
@@ -1783,7 +1783,7 @@
                 i32.eq
                 local.set $t8
                 local.get $t1
-                i32.const 85 ;; &"macos"
+                i32.const 205 ;; &"macos"
                 local.get $t8
                 select
                 local.set $t9
@@ -1799,11 +1799,11 @@
                 i32.eq
                 i32.and
                 if (result i32)
-                  i32.const 105 ;; &"Library/Application Support"
+                  i32.const 225 ;; &"Library/Application Support"
                   local.set $t11
                   i32.const 27
                 else
-                  i32.const 132 ;; &".config"
+                  i32.const 252 ;; &".config"
                   local.set $t11
                   i32.const 7
                 end
@@ -1855,7 +1855,7 @@
               end
               local.get $provider0
               if
-                i32.const 139 ;; &"LOCALAPPDATA"
+                i32.const 259 ;; &"LOCALAPPDATA"
                 i32.const 12
                 i32.const 1
                 local.get $provider1
@@ -1873,7 +1873,7 @@
               i32.eq
               local.set $t3
               local.get $t1
-              i32.const 85 ;; &"macos"
+              i32.const 205 ;; &"macos"
               local.get $t3
               select
               local.set $provider0
@@ -1890,7 +1890,7 @@
               i32.and
               i32.eqz
               if
-                i32.const 151 ;; &"XDG_CACHE_HOME"
+                i32.const 271 ;; &"XDG_CACHE_HOME"
                 i32.const 14
                 i32.const 0
                 local.get $provider1
@@ -1932,7 +1932,7 @@
               i32.eq
               local.set $t8
               local.get $t1
-              i32.const 85 ;; &"macos"
+              i32.const 205 ;; &"macos"
               local.get $t8
               select
               local.set $t9
@@ -1948,11 +1948,11 @@
               i32.eq
               i32.and
               if (result i32)
-                i32.const 165 ;; &"Library/Caches"
+                i32.const 285 ;; &"Library/Caches"
                 local.set $t6
                 i32.const 14
               else
-                i32.const 179 ;; &".cache"
+                i32.const 299 ;; &".cache"
                 local.set $t6
                 i32.const 6
               end
@@ -2088,7 +2088,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 74 ;; &"HOME"
+    i32.const 194 ;; &"HOME"
     i32.const 4
     i32.const 1556 ;; &"/home/alice"
     i32.const 11
@@ -2326,7 +2326,7 @@
       i32.const 152
       i32.add
       i32.const 1548 ;; &vtable[_]
-      i32.const 2
+      i32.const 3
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -2350,7 +2350,7 @@
       end
       i32.const 1576 ;; &"available home"
       i32.const 14
-      i32.const 3
+      i32.const 4
       call_indirect $table0 (param i32 i32)
       unreachable
     end
@@ -2433,7 +2433,7 @@
       i32.const 120
       i32.add
       i32.const 1548 ;; &vtable[_]
-      i32.const 2
+      i32.const 3
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -2457,7 +2457,7 @@
       end
       i32.const 1596 ;; &"available config"
       i32.const 16
-      i32.const 3
+      i32.const 4
       call_indirect $table0 (param i32 i32)
       unreachable
     end
@@ -2540,7 +2540,7 @@
       i32.const 88
       i32.add
       i32.const 1548 ;; &vtable[_]
-      i32.const 2
+      i32.const 3
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -2564,7 +2564,7 @@
       end
       i32.const 1617 ;; &"available cache"
       i32.const 15
-      i32.const 3
+      i32.const 4
       call_indirect $table0 (param i32 i32)
       unreachable
     end
@@ -2658,7 +2658,7 @@
             i32.const 1
             select
             i32.const 1
-            i32.const 185 ;; &"/"
+            i32.const 305 ;; &"/"
             i32.const 1
             call $rt:bytes_mismatch
             i32.const 1
