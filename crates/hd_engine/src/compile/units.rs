@@ -44,6 +44,16 @@ pub struct Unit {
     pub place: Place,
 }
 
+/// What the translation makes of a module.
+pub struct Translated {
+    /// The program without its code, which is whole words.
+    pub rest: Vec<u8>,
+    /// The places in the instance's part of the heap.
+    pub places: Box<[i32]>,
+    /// The code of all functions.
+    pub units: Vec<Unit>,
+}
+
 /// The first of some numbers, unless there are too few.
 fn first<'a>(words: &mut &'a [u32], count: u32) -> Option<&'a [u32]> {
     words.split_off(..count as usize)
@@ -271,9 +281,8 @@ impl Units<'_> {
         }
     }
 
-    /// The places of the instance's part of the heap and the functions, if
-    /// this is the module that the store saw last.
-    pub fn module(&mut self) -> Option<(Box<[i32]>, Vec<Unit>)> {
+    /// What was made of the module, if it is the one that the store saw last.
+    pub fn module(&mut self) -> Option<Translated> {
         let (hash, last) = self.store.last()?.split_first_chunk()?;
         let (engine, last) = last.split_first_chunk()?;
         if *hash != self.module || *engine != self.engine.to_le_bytes() {
@@ -281,7 +290,8 @@ impl Units<'_> {
         }
         let last = words(last);
         let mut last = &last[..];
-        let [places] = *first(&mut last, 1)?.as_array()?;
+        let [rest, places] = *first(&mut last, 2)?.as_array()?;
+        let rest = bytes(first(&mut last, rest)?);
         let places = first(&mut last, places)?;
         let mut units = Vec::new();
         while !last.is_empty() {
@@ -292,15 +302,24 @@ impl Units<'_> {
                 place: Place::read(&mut last)?,
             });
         }
-        Some((
-            places.iter().map(|place| place.cast_signed()).collect(),
+        Some(Translated {
+            rest,
+            places: places.iter().map(|place| place.cast_signed()).collect(),
             units,
-        ))
+        })
     }
 
     /// Keeps the module as the last.
-    pub fn keep(self, places: &[i32], units: &[Unit]) {
-        let mut out = vec![count(places.len())];
+    pub fn keep(
+        self,
+        Translated {
+            rest,
+            places,
+            units,
+        }: &Translated,
+    ) {
+        let mut out = vec![count(rest.len() / 4), count(places.len())];
+        out.extend(words(rest));
         out.extend(places.iter().map(|place| place.cast_unsigned()));
         for unit in units {
             out.extend(unit.key.0);

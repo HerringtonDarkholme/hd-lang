@@ -28,7 +28,7 @@ pub struct Instruction:
 
 ## Whether code that runs as often as other code starts after an instruction:
 ## `loop`, `if`, `else`, `end` and `br_if`. A module's counts
-## (`pkg.qbe.wasm.Module.counts`) have one number for each.
+## (`pkg.qbe.module.Module.counts`) have one number for each.
 pub fn starts(number: u32) -> bool:
     (number >= 0x03 && number <= 0x05) || number == 0x0B || number == 0x0D
 

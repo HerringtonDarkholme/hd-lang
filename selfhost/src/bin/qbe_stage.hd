@@ -1,5 +1,6 @@
-# The machine code backend's stage (#3384): a Wasm module's functions to the
-# input of QBE (`vendor/qbe`), which makes machine code of them.
+# The machine code backend's stage (#3384): a program's functions to the input of
+# QBE (`vendor/qbe`), which makes machine code of them, or a Wasm file to such a
+# program.
 #
 # One instance serves one module, and each thread that compiles has its own. It
 # asks for its next job (`pkg.qbe.jobs`), and gives its answer in column 1, or
@@ -11,15 +12,24 @@ use pkg.qbe.jobs
 
 pub fn main() -> void $ Compiler:
     let compiler: *mut dyn Compiler = $.use(Compiler)
-    let mut open = jobs.open(asked(compiler))
+    first := asked(compiler)
+    match jobs.converted(&first):
+        .Some(made) =>
+            answer(compiler, made)
+            return
+        .None => pass
+    let mut open = jobs.open(first)
     compiler.bytes(1, &open.places())
     while true:
         job := asked(compiler)
         if job.is_empty():
             return
-        match open.answer(job):
-            .Ok(made) => compiler.bytes(1, &made)
-            .Err(why) => compiler.bytes(2, &why.to_utf8())
+        answer(compiler, open.answer(job))
+
+fn answer(compiler: *mut dyn Compiler, made: Result[List[u8], string]) -> void:
+    match made:
+        .Ok(made) => compiler.bytes(1, &made)
+        .Err(why) => compiler.bytes(2, &why.to_utf8())
 
 fn asked(compiler: *mut dyn Compiler) -> List[u8]:
     let mut job = List::filled(compiler.ask(&"next".to_utf8()), u8(0))
