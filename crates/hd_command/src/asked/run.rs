@@ -177,15 +177,36 @@ pub(super) fn read_next(
     })
 }
 
-/// Makes the program that the command runs ready.
-pub(super) fn exec(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
-    let asked = r.blob();
+/// Makes the program that the command runs ready. Plain in-process runs only
+/// take the kept module and hand `Next` over, so they run inline; durable
+/// starts boot `durable.wasm` and Node hands off to disk, so they run on a
+/// worker thread.
+pub(super) fn dispatch_exec(r: &mut Reader<'_>) -> super::Dispatch {
+    let asked = r.blob().to_vec();
     let module = super::number(r);
     let c = libraries(r);
     // The directory it starts in, when that is not the command's own.
-    let start = text(r);
-    let durable = flag(r).then(|| (r.str(), r.blob()));
-    whole(r)?;
+    let start = text(r).map(str::to_owned);
+    let durable = flag(r).then(|| (r.str().to_owned(), r.blob().to_vec()));
+    if let Err(why) = whole(r) {
+        return super::Dispatch::Now(Err(why));
+    }
+    if durable.is_none() && HANDED.get().is_none() {
+        super::Dispatch::Now(exec_ready(&asked, module, c, start.as_deref(), None))
+    } else {
+        super::Dispatch::Later(Box::new(move || {
+            exec_ready(&asked, module, c, start.as_deref(), durable)
+        }))
+    }
+}
+
+fn exec_ready(
+    asked: &[u8],
+    module: usize,
+    c: Vec<CLibrary>,
+    start: Option<&str>,
+    durable: Option<(String, Vec<u8>)>,
+) -> Result<Vec<u8>, String> {
     let module = kept().take(module)?;
     // The program `hd` has nothing left to do in its own directory.
     if let Some(start) = start {
@@ -197,7 +218,7 @@ pub(super) fn exec(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     // A durable run is published, and holds its lock, before the program
     // makes its first host call.
     if let Some((root, config)) = durable {
-        let (id, held) = durable::start(&next, root, config)?;
+        let (id, held) = durable::start(&next, &root, &config)?;
         out.str(&id);
         next.durable = Some(held);
     }
@@ -307,10 +328,10 @@ impl Next {
         match ended.report(|text| eprint!("{text}")) {
             Ok(code) => {
                 if let RunEnd::Panic { frames, .. } = ended {
-                    eprint!(
-                        "{}",
-                        crate::selfhost::frame_lines(&self.module.wasm, &frames)
-                    );
+                    match self.module.full_metadata() {
+                        Ok(wasm) => eprint!("{}", crate::selfhost::frame_lines(&wasm, &frames)),
+                        Err(why) => eprintln!("warning: cannot read panic line table: {why}"),
+                    }
                 }
                 reporter.finish(code)
             }

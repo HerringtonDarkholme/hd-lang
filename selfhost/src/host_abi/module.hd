@@ -88,6 +88,8 @@ impl Said:
     ## The host traits of std whose methods it imports, by their names in a
     ## grant, in the order of the table.
     pub fn needs(&self) -> List[string]:
+        if self.imports.is_empty():
+            return []
         let mut modules: Set[string] = Set::new()
         for (module, _) in &self.imports:
             _ := modules.insert(module)
@@ -96,6 +98,8 @@ impl Said:
     ## The first import that neither `hd` nor a package host trait of the
     ## module has.
     pub fn unknown(&self) -> (string, string)?:
+        if self.imports.is_empty():
+            return .None
         let mut known: Set[(string, string)] = Set::new()
         for t in TABLE.traits.iter().chain(&TABLE.handles):
             for method in &t.methods:

@@ -12,7 +12,6 @@ pub use self.{
     object,
     probe,
     program,
-    scan,
     slot,
     start,
     state,
@@ -35,7 +34,6 @@ use pkg.emit.rt.count
 use pkg.emit.rt.entry
 use pkg.emit.rt.glue
 use pkg.emit.rt.object
-use pkg.emit.rt.scan
 use pkg.emit.rt.slot
 use pkg.emit.rt.text
 use pkg.emit.rt.program.Program
@@ -106,9 +104,6 @@ pub fn helper(h: &Helper, p: &Program) -> Unit:
         .ToBuf => text.to_buf(p)
         .Str => text.str_new(p)
         .PathIsWindows => text.path_is_windows(p)
-        .BytesIndex => scan.index(p)
-        .BytesIndexPair => scan.index_pair(p)
-        .BytesMismatch => scan.mismatch(p)
         .Frame(key) => frame.frame(p, key)
         .FrameEnsure(key) => frame.ensure(p, key)
         .PollCheck => frame.poll_check(p)
@@ -214,7 +209,6 @@ fn shaped(h: &Shaped, p: &Program) -> Unit:
         .RuntimeType(parts) => slot.type_id(p, &parts, [ptr])
         .TypeInfo(parts) => slot.type_info(p, &parts)
         .HostPrim(name, result) => text.host_prim(p, &name, result)
-        .BytesIndexSet(set) => scan.index_set(p, set)
         .HostCold(module, method, args, area, counts, res) =>
             task.host_cold(
                 p,

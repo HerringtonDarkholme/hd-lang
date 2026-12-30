@@ -112,9 +112,6 @@ fn saved(em: &mut Em, first: &List[Saved], frame: &Frame, n: usize) -> List[bool
                 for x in &*ls:
                     over[usize(*x)] = true
             .None => pass
-        match em.ended.get(v).map(fn(e): e.flag):
-            .Some(flag) => over[usize(flag)] = true
-            .None => pass
     for l in &em.susp.plan.locals:
         for x in &*em.computed_local(*l):
             over[usize(*x)] = true

@@ -185,9 +185,6 @@ impl OwnCx for TestCx:
     fn reference(&self, ty: u32) -> (u32, bool)?:
         .Some((self.targets.get(&ty).copied()?, false))
 
-    fn input_transfers(&self, ty: u32) -> bool:
-        false
-
     fn mutable_ref(&self, ty: u32) -> bool:
         self.mutable.contains(&ty)
 
@@ -224,7 +221,7 @@ impl OwnCx for TestCx:
     fn pass_value(&self, fn_ty: u32, k: usize, n: usize) -> Pass:
         .Owned
 
-    fn function_lends_counts(&self, fn_ty: u32, k: usize, n: usize) -> bool:
+    fn may_only_lend(&self, fn_ty: u32, k: usize, n: usize) -> bool:
         false
 
     fn keeps(&self, callee: &Callee, k: usize, n: usize) -> bool:

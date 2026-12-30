@@ -3,8 +3,8 @@
 std/format/impl[S] Walker[S] for DebugShape[S].variant#0 [std.process.ProcessError]
 std/process/impl Command.run#0
 std/process/impl Command.run#0.poll
-std/process/impl Command.run#0.drop
 std/process/impl Command.run#0.cancel
+std/process/impl Command.run#0.drop
 std/console/println#0 [string]
 std/core/impl['a, S] Source[S] for CloneSource[S, 'a].member#0 [(string, string?), string]
 std/format/dbg_nested#adapter
@@ -27,6 +27,7 @@ std/meta/Walker.data_member#0 [std.format.DebugFields[std.process.ProcessOutput]
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [*std.meta.KeyRecord[(string, string?)]]
 std/meta/Source.data_member#0 [std.core.CloneSource[std.process.Command, &()], std.process.Command, string]
 std/format/impl[S] Walker[S] for DebugFields[S].member#0 [std.process.ProcessError, std.process.ProcessOutput]
+std/rt.scan/bytes_mismatch#0
 std/format/impl[T < Debug] Debug for &T.debug#0 [std.process.ProcessOutput]
 std/rt.checked/observe_unique#0
 std/format/impl[T < Debug] Debug for &T.debug#0 [i32?]
@@ -93,6 +94,7 @@ std/process/ProcessError.structure handle 4 0#2
 std/text/impl StringBuilder.value_at#0
 std/rt.loan/find#0
 std/process/impl Command.new#0
+std/rt.scan/bytes_index_pair#0
 std/meta/Structure.structure tuple.structure handle 0 7#0 [std.process.Command, std.process.Stdio?]
 std/format/impl[T < Debug] Debug for T?.debug#0 [std.path.Path]
 std/core/impl[T < Clone] Clone for T?.clone#0 [std.process.Stdio]
@@ -137,8 +139,8 @@ std/rt.memory/impl[T] Buffer[T].new#0 [(string, *std.meta.Inspectable)]
 std/format/impl DebugTuple.field#0 [string]
 app/main/main#0
 app/main/main#0.poll
-app/main/main#0.drop
 app/main/main#0.cancel
+app/main/main#0.drop
 app/main/main#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [usize]
 std/process/ProcessError.structure handle 1#1
@@ -173,6 +175,7 @@ std/process/ProcessError.structure handle 2#1
 std/text/impl string.len#0
 std/format/impl DebugTuple.named_field#0 [&i32]
 std/core/impl['a, S] Source[S] for CloneSource[S, 'a].member#0 [std.process.Command, List[(string, string?)]]
+std/rt.scan/bytes_index#0
 std/format/impl[S] Walker[S] for DebugNamed[S].member#0 [std.process.ProcessError, std.process.ProcessOutput]
 std/core/impl['a, S] Walker[S] for EqualWalker[S, 'a].member#0 [std.process.ProcessError, std.process.ProcessOutput]
 std/format/impl[T < Debug, E < Debug] Debug for Result[T, E].debug#0 [std.path.Path?, std.process.ProcessError]
@@ -225,8 +228,8 @@ std/format/impl DebugWriter.write#0
 std/text/impl string.lines#0
 std/process/impl Child.wait#0
 std/process/impl Child.wait#0.poll
-std/process/impl Child.wait#0.drop
 std/process/impl Child.wait#0.cancel
+std/process/impl Child.wait#0.drop
 std/rt.alloc/retain#0
 std/meta/Walker.data_member#0 [std.format.DebugFields[std.process.ProcessOutput], std.process.ProcessOutput, &(), string]
 std/core/impl[T < Clone] Clone for T?.clone#0 [std.path.Path]
@@ -247,8 +250,8 @@ std/process/ProcessError.structure handle 3 0#1
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_with_capacity#0 [(string, string?)]
 std/process/which#0
 std/process/which#0.poll
-std/process/which#0.drop
 std/process/which#0.cancel
+std/process/which#0.drop
 std/rt.memory/impl[T] Buffer[T].at#0 [usize]
 std/collections.list/impl[T] List[T].reserve_for#0 [std.meta.Member]
 std/collections.list/impl[T < Clone] Clone for List[T].clone#0 [(string, string?)]
@@ -321,6 +324,7 @@ std/rt.alloc/extend#0
 std/process/derive Eq for ProcessOutput.eq#0
 std/rt.memory/impl[T] Run[T].hand_over#0 [string]
 std/rt.cycle/hold_room_slow#0
+std/rt.scan/bytes_index_set#0
 std/format/impl[T < Debug] Debug for &T.debug#0 [string]
 std/rt.memory/impl[T] Buffer[T].grow#0 [*std.meta.KeyRecord[std.process.Command]]
 std/process/ProcessError.structure handle 4#1
@@ -439,6 +443,7 @@ std/core/impl[T < Eq, E < Eq] Eq for Result[T, E].eq#0 [std.path.Path?, std.proc
 std/rt.alloc/allocation_pages#0
 std/format/impl DebugTuple.field#0 [&std.path.Path]
 std/format/impl DebugWriter.debug_tuple#0
+std/rt.scan/bytes_index_set#1
 std/rt.alloc/alloc_from_span#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [(string, string?)]
 std/format/impl Debug for string.debug#0
@@ -556,12 +561,12 @@ rt:release_known
 rt:frame_ensure#0
 rt:cancel_child
 rt:free_frame
+rt:frame#0
 rt:panic#0
 rt:poll_check
 rt:cancel_enter
 rt:cancel_check
 rt:cancel_leave
-rt:frame#0
 rt:panic_str
 rt:retain_known
 rt:frame_ensure#1
@@ -584,7 +589,6 @@ rt:frame#2
 rt:panic#7
 rt:panic#8
 rt:release_spilled#1
-rt:bytes_mismatch
 rt:frame_ensure#3
 rt:release_spilled#2
 rt:frame#3
@@ -593,13 +597,10 @@ rt:frame#4
 rt:panic#9
 rt:release_spilled#3
 rt:frame_ensure#5
-rt:release_spilled#4
 rt:frame#5
-rt:bytes_index_set
+rt:release_spilled#4
 rt:release_spilled#5
-rt:bytes_index
 rt:release_spilled#6
-rt:bytes_index_pair
 rt:entry_init
 rt:checked_poll
 rt:wake_mark
@@ -665,7 +666,9 @@ rt:dec#15
 rt:dec#16
 rt:entry_poll
 rt:teardown
-rt:root_start
+rt:release_spilled#7
+rt:release_spilled#8
+rt:release_spilled#9
 rt:panic#16
 rt:opaque
 rt:host_cancel
@@ -676,8 +679,8 @@ rt:memory_copy/1/0
 == @build: release checked program
 std/process/impl Command.run#0
 std/process/impl Command.run#0.poll
-std/process/impl Command.run#0.drop
 std/process/impl Command.run#0.cancel
+std/process/impl Command.run#0.drop
 std/console/println#0 [string]
 std/format/dbg_nested#adapter
 std/process/impl Command.status#0
@@ -689,6 +692,7 @@ std/text/slice_out_of_bounds#0
 std/format/impl DebugTuple.field#0 [&i32]
 std/rt.cycle/marking#0
 std/rt.cycle/push#0
+std/rt.scan/bytes_mismatch#0
 std/format/impl[T < Debug] Debug for &T.debug#0 [std.process.ProcessOutput]
 std/format/impl[T < Debug] Debug for &T.debug#0 [i32?]
 std/format/dbg_nested#0 [&std.path.Path]
@@ -717,6 +721,7 @@ std/format/dbg_nested#0 [&std.process.ProcessError]
 std/rt.memory/impl[T] Buffer[T].grow#0 [std.meta.Member]
 std/process/impl Command.stderr#0
 std/process/impl Command.new#0
+std/rt.scan/bytes_index_pair#0
 std/format/impl[T < Debug] Debug for T?.debug#0 [std.path.Path]
 std/rt.alloc/settle#0
 std/format/dbg_nested#0 [&std.process.ProcessOutput]
@@ -735,8 +740,8 @@ std/format/impl DebugWriter.tuple_close#0
 std/format/impl DebugStruct.part#0 [&string]
 app/main/main#0
 app/main/main#0.poll
-app/main/main#0.drop
 app/main/main#0.cancel
+app/main/main#0.drop
 app/main/main#0
 std/format/impl DebugWriter.end_item#0
 std/format/impl DebugStruct.finish#0
@@ -750,6 +755,7 @@ std/rt.alloc/move_table#0
 std/collections.list/impl[T] List[T].reserve_for#0 [(string, string?)]
 std/text/impl StringBuilder.room_unsigned#0
 std/iter/impl[T] FromListLiteral[T] for List[T].literal_push#0 [*std.meta.KeyRecord[std.process.Command]]
+std/rt.scan/bytes_index#0
 std/format/impl[T < Debug, E < Debug] Debug for Result[T, E].debug#0 [std.path.Path?, std.process.ProcessError]
 std/format/impl DebugTuple.part#0 [string]
 std/format/impl DebugTuple.named_field#0 [&std.process.ProcessOutput]
@@ -772,8 +778,8 @@ std/core/impl[T < Tuple] Clone for T by Structure.clone#0 [(string, string?)]
 std/format/impl DebugWriter.write#0
 std/process/impl Child.wait#0
 std/process/impl Child.wait#0.poll
-std/process/impl Child.wait#0.drop
 std/process/impl Child.wait#0.cancel
+std/process/impl Child.wait#0.drop
 std/rt.cycle/opaque#0
 std/collections.list/impl[T] List[T].push#0 [string]
 std/format/dbg_nested#adapter
@@ -786,8 +792,8 @@ std/rt.loan/grow#0
 std/meta/Structure.structure tuple.structure members 0#0 [std.process.Command]
 std/process/which#0
 std/process/which#0.poll
-std/process/which#0.drop
 std/process/which#0.cancel
+std/process/which#0.drop
 std/collections.list/impl[T] List[T].reserve_for#0 [std.meta.Member]
 std/process/impl Command.stdout#0
 std/format/dbg_nested#0 [&string]
@@ -824,6 +830,7 @@ std/format/impl Debug for i32.debug#0
 std/collections.list/impl[T] List[T].reserve_for#0 [*std.meta.KeyRecord[std.process.Command]]
 std/process/derive Eq for ProcessOutput.eq#0
 std/rt.cycle/hold_room_slow#0
+std/rt.scan/bytes_index_set#0
 std/format/impl[T < Debug] Debug for &T.debug#0 [string]
 std/rt.memory/impl[T] Buffer[T].grow#0 [*std.meta.KeyRecord[std.process.Command]]
 std/process/impl Command.spawn#0
@@ -961,12 +968,12 @@ rt:frame_ensure#0
 rt:release_ref
 rt:cancel_child
 rt:free_frame
+rt:frame#0
 rt:panic#0
 rt:poll_check
 rt:cancel_enter
 rt:cancel_check
 rt:cancel_leave
-rt:frame#0
 rt:str
 rt:release_known
 rt:panic#1
@@ -1000,7 +1007,6 @@ rt:panic#18
 rt:panic#19
 rt:release_spilled#1
 rt:frame#2
-rt:bytes_mismatch
 rt:panic#20
 rt:panic#21
 rt:panic#22
@@ -1013,11 +1019,9 @@ rt:frame#3
 rt:frame_ensure#4
 rt:frame#4
 rt:frame_ensure#5
-rt:release_spilled#3
 rt:frame#5
-rt:bytes_index_set
+rt:release_spilled#3
 rt:panic#26
-rt:bytes_index
 rt:release_spilled#4
 rt:panic#27
 rt:release_spilled#5
@@ -1025,7 +1029,6 @@ rt:release_spilled#6
 rt:release_spilled#7
 rt:panic#28
 rt:panic#29
-rt:bytes_index_pair
 rt:entry_init
 rt:checked_poll
 rt:wake_mark
@@ -1096,7 +1099,7 @@ rt:dec#15
 rt:dec#16
 rt:entry_poll
 rt:teardown
-rt:root_start
+rt:release_spilled#8
 rt:panic#36
 rt:opaque
 rt:host_cancel
