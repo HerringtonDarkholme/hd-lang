@@ -24,9 +24,9 @@ use pkg.syntax.token.{AT, BANG, COMMA, IDENT, KW_FN, KW_PUB, L_BRACKET, L_PAREN,
 pub fn file_skim(lexed: &Lexed, text: string) -> List[u8]:
     skeleton := skim_lexed(lexed)
     tokens := &lexed.tokens
-    let mut out: List[u8] = List::with_capacity(256 + 8 * skeleton.code_lines.len())
+    let mut out: List[u8] = List::with_capacity(512 + 12 * skeleton.code_lines.len())
     docs := documentation(lexed, text, &skeleton.unread)
-    host := names_host(tokens, text)
+    host := names_host(&lexed.source, tokens)
     let (public, private) = mains(&skeleton, lexed)
     word(&mut out, 0)
     code_lines(&mut out, lexed, &skeleton.code_lines)
@@ -88,12 +88,20 @@ fn has_test_impls(bodies: &List[BodyRange]) -> bool:
             return true
     false
 
-# Whether a decorator is named `host`. Cost: one look at each token.
-fn names_host(tokens: &TokenBuf, text: string) -> bool:
+# Whether a decorator is named `host`. Cost: one look at each token, comparing
+# bytes in place with zero string slice allocation.
+fn names_host(source: &List[u8], tokens: &TokenBuf) -> bool:
     for k in 1..tokens.kind.len():
         if tokens.kind[k - 1] != AT || tokens.kind[k] != IDENT:
             continue
-        if text.slice(usize(tokens.start[k]), usize(tokens.end[k])) == "host":
+        lo := usize(tokens.start[k])
+        if (
+            usize(tokens.end[k]) - lo == 4
+            && source[lo] == 0x68
+            && source[lo + 1] == 0x6F
+            && source[lo + 2] == 0x73
+            && source[lo + 3] == 0x74
+        ):
             return true
     false
 
@@ -279,31 +287,46 @@ fn documentation(lexed: &Lexed, text: string, unread: &List[(u32, u32)]) -> Docs
     tokens := &lexed.tokens
     let mut bytes: List[u8] = []
     put_text(&mut bytes, "own-docs-v3")
+    comments := tokens.com_kind.len()
+    let any_doc = false
+    for c in 0..comments:
+        if tokens.com_kind[c] != PLAIN:
+            any_doc = true
+            break
+    if !any_doc:
+        return Docs { hash: xxh3_128(&bytes), includes: false, hashed: bytes.len() }
     let includes = false
     let last = NONE
     # The bodies passed, how many tokens they hold and where the last ends.
     let passed: usize = 0
     let held: usize = 0
     let end_of_body: usize = 0
-    for comment in 0..tokens.com_kind.len():
+    # Monotonic cursor into `tokens.start` (comments are in source order).
+    let tok_at: usize = 0
+    tok_count := tokens.kind.len()
+    for comment in 0..comments:
         kind := tokens.com_kind[comment]
         if kind == PLAIN:
             continue
-        includes = includes || included(lexed, text, comment).is_some()
+        if !includes:
+            includes = included(lexed, text, comment).is_some()
         if kind != DOC:
             continue
-        token := u32(token_from(tokens, usize(tokens.com_end[comment])))
-        if token == last || usize(token) == tokens.len():
+        com_end := tokens.com_end[comment]
+        while tok_at < tok_count && tokens.start[tok_at] < com_end:
+            tok_at += 1
+        token := u32(tok_at)
+        if token == last || tok_at == tok_count:
             continue
         last = token
-        while passed < unread.len() && unread[passed]._0 <= tokens.start[usize(token)]:
+        while passed < unread.len() && unread[passed]._0 <= tokens.start[tok_at]:
             first := max(token_from(tokens, usize(unread[passed]._0)), end_of_body)
             end := token_from(tokens, usize(unread[passed]._1))
             if end > first:
                 held += end - first
                 end_of_body = end
             passed += 1
-        if usize(token) < end_of_body:
+        if tok_at < end_of_body:
             continue
         let (first, end) = attached_to(&lexed.source, tokens, token)
         at := bytes.len()
@@ -327,9 +350,19 @@ pub fn included(lexed: &Lexed, text: string, comment: usize) -> string?:
     tokens := &lexed.tokens
     if tokens.com_kind[comment] == PLAIN:
         return .None
+    # Fast byte check: a valid include line starts with `##[ ]@include("`.
+    lo := usize(tokens.com_start[comment])
+    hi := usize(tokens.com_end[comment])
+    let at = lo
+    if at + 2 <= hi && lexed.source[at] == 0x23 && lexed.source[at + 1] == 0x23:
+        at += 2
+    if at < hi && lexed.source[at] == 0x20:
+        at += 1
+    if at >= hi || lexed.source[at] != 0x40:
+        return .None
     path := include_path(line_text(text, tokens, comment))?
-    lo := tokens.com_start[comment]
-    before := text.slice(usize(tokens.line_start[tokens.line_of(lo)]), usize(lo))
+    lo32 := tokens.com_start[comment]
+    before := text.slice(usize(tokens.line_start[tokens.line_of(lo32)]), usize(lo32))
     if before.trim().is_empty(): .Some(path) else: .None
 
 tests:
@@ -413,9 +446,17 @@ tests:
             assert(!declares_nothing(text), reason=text)
 
     it("marks a file whose decorator is named `host`"):
-        host := fn(text: string) -> bool: names_host(&lex(text.to_utf8()).tokens, text)
+        host := fn(text: string) -> bool:
+            lexed := lex(text.to_utf8())
+            names_host(&lexed.source, &lexed.tokens)
         assert(host("@host\npub trait Db:\n    fn get(&self) -> i64\n"))
-        for none in ["", "# @host\nhost := \"@host\"\n", "@derive(Eq)\nstruct S:\n    host: i64\n"]:
+        for none in [
+            "",
+            "# @host\nhost := \"@host\"\n",
+            "@derive(Eq)\nstruct S:\n    host: i64\n",
+            "@hosts\nstruct T: pass\n",
+            "@hos\nstruct U: pass\n",
+        ]:
             assert(!host(none), reason=none)
 
     # The names that the grouped `use` line `line` binds, as `name=local`.
