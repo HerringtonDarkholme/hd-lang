@@ -539,78 +539,73 @@
     local.tee $t0
     global.set $stack
     block
+      i32.const 811 ;; &"Pair"
+      i32.const 4
+      local.set $shape.name.1
+      local.set $shape.name.0
       block
-        i32.const 811 ;; &"Pair"
-        i32.const 4
-        local.set $shape.name.1
-        local.set $shape.name.0
-        block
-          block
-            br 1
-          end
-        end
         block
           br 1
         end
       end
       block
-        local.get $t0
-        local.get $out
-        local.get $shape.name.0
-        local.get $shape.name.1
-        call $"impl DebugWriter.debug_struct"
-        local.set $out
-        local.set $shape.name.1
-        local.get $t0
-        i64.const 0
-        i64.store $heap
-        i32.store $heap offset=8
-        local.get $t0
-        local.get $shape.name.1
-        i32.store $heap offset=12
-        local.get $t0
-        local.get $out
-        i32.store8 $heap offset=16
-        local.get $self
-        local.set $out
-        local.get $t0
-        i32.const 8
-        i32.add
-        i32.const 815 ;; &"first"
-        i32.const 5
-        local.get $out
-        call $"impl DebugStruct.field[&u64]"
-        drop
-        local.get $self
-        i32.const 8
-        i32.add
-        local.set $self
-        local.get $t0
-        i32.const 8
-        i32.add
-        i32.const 820 ;; &"second"
-        i32.const 6
-        local.get $self
-        call $"impl DebugStruct.field[&u64]"
-        drop
-        local.get $t0
-        i32.const 8
-        i32.add
-        call $"impl DebugStruct.finish"
-        local.get $t0
-        i32.load $heap offset=8
-        local.tee $self
-        if
-          local.get $self
-          i32.const 8
-          i32.sub
-          i32.load $heap
-          if
-            local.get $self
-            call $rt:release_known
-          end
-        end
         br 1
+      end
+    end
+    local.get $t0
+    local.get $out
+    local.get $shape.name.0
+    local.get $shape.name.1
+    call $"impl DebugWriter.debug_struct"
+    local.set $out
+    local.set $shape.name.1
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $shape.name.1
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $out
+    i32.store8 $heap offset=16
+    local.get $self
+    local.set $out
+    local.get $t0
+    i32.const 8
+    i32.add
+    i32.const 815 ;; &"first"
+    i32.const 5
+    local.get $out
+    call $"impl DebugStruct.field[&u64]"
+    drop
+    local.get $self
+    i32.const 8
+    i32.add
+    local.set $self
+    local.get $t0
+    i32.const 8
+    i32.add
+    i32.const 820 ;; &"second"
+    i32.const 6
+    local.get $self
+    call $"impl DebugStruct.field[&u64]"
+    drop
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $"impl DebugStruct.finish"
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $self
+    if
+      local.get $self
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $self
+        call $rt:release_known
       end
     end
     local.get $t0

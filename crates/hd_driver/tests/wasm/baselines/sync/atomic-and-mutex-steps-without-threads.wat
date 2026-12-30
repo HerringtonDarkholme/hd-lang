@@ -7,21 +7,22 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (func $main'1 (param $provider0 i32) (param $provider0.vtable i32) (local $remaining'1 i64) (local $at i32) (local $remaining'2 i64) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32)
+  (func $main'1 (param $provider0 i32) (param $provider0.vtable i32) (local $old i64) (local $at i32) (local $remaining i64) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32)
     ;; 26 |     println("${bump()} ${add(2)}")
-    i32.const 32 ;; &HITS
-    i32.const 32 ;; &HITS
+    i32.const 16 ;; &HITS
     i64.load $heap
-    local.tee $remaining'1
+    local.set $old
+    i32.const 16 ;; &HITS
+    local.get $old
     i64.const 1
     i64.add
     i64.store $heap
-    local.get $remaining'1
+    local.get $old
     call $unsigned_width
     local.tee $at
     i64.const 2
     call $add
-    local.tee $remaining'2
+    local.tee $remaining
     call $unsigned_width
     local.set $t0
     local.tee $t1
@@ -31,7 +32,7 @@
     local.get $t0
     i32.add
     local.tee $t3
-    i32.const 16
+    i32.const 16 ;; &HITS
     local.set $t4
     if
       local.get $t3
@@ -48,7 +49,7 @@
       local.set $t5
       loop
         local.get $at
-        local.get $remaining'1
+        local.get $old
         local.get $t5
         i32.const 1
         i32.shl
@@ -57,7 +58,7 @@
         local.tee $t5
         call $main'2
         local.set $t6
-        local.set $remaining'1
+        local.set $old
         local.set $at
         local.get $t6
         i32.eqz
@@ -68,7 +69,7 @@
     local.get $t4
     local.get $t1
     i32.add
-    i32.const 32 ;; &HITS
+    i32.const 32
     i32.store8 $heap
     local.get $t4
     local.get $t2
@@ -81,7 +82,7 @@
       local.set $t5
       loop
         local.get $at
-        local.get $remaining'2
+        local.get $remaining
         local.get $t5
         i32.const 1
         i32.shl
@@ -90,7 +91,7 @@
         local.tee $t5
         call $main'2
         local.set $t6
-        local.set $remaining'2
+        local.set $remaining
         local.set $at
         local.get $t6
         i32.eqz
@@ -113,29 +114,29 @@
   )
   (func $init.init
     ;; 13 | HITS := Atomic::[u64]::new(0)
-    i32.const 32 ;; &HITS
+    i32.const 16 ;; &HITS
     i64.const 0
     i64.store $heap
     ;; 14 | TOTAL := Mutex::[u64]::new(0)
-    i32.const 16 ;; &TOTAL
+    i32.const 24 ;; &TOTAL
     i32.const 0
     i32.store $heap offset=8
-    i32.const 16 ;; &TOTAL
+    i32.const 24 ;; &TOTAL
     i64.const 0
     i64.store $heap
   )
   (func $add (param $n i64) (result i64) (local $t0 i32)
     ;; 20 |     TOTAL.lock(fn(t: &mut u64) -> u64:
-    i32.const 24
+    i32.const 32
     i32.load $heap
     if
       call $rt:panic
       unreachable
     end
-    i32.const 24
+    i32.const 32
     i32.const 1
     i32.store $heap
-    i32.const 16 ;; &TOTAL
+    i32.const 24 ;; &TOTAL
     local.tee $t0
     local.get $t0
     i64.load $heap
@@ -144,11 +145,11 @@
     i64.store $heap
     local.get $t0
     i64.load $heap
-    i32.const 24
+    i32.const 32
     i32.const 0
     i32.store $heap
   )
-  (func $main'2 (param $at i32) (param $remaining i64) (param $t0 i32) (result i32 i64 i32)
+  (func $main'2 (param $at i32) (param $old i64) (param $t0 i32) (result i32 i64 i32)
     block
       loop
         block
@@ -157,7 +158,7 @@
           i32.const 1
           i32.sub
           local.tee $at
-          local.get $remaining
+          local.get $old
           i64.const 10
           i64.rem_u
           i32.wrap_i64
@@ -166,10 +167,10 @@
           i32.const 48
           i32.add
           i32.store8 $heap
-          local.get $remaining
+          local.get $old
           i64.const 10
           i64.div_u
-          local.tee $remaining
+          local.tee $old
           i64.eqz
           br_if 2
           br 0
@@ -183,7 +184,7 @@
       end
     end
     local.get $at
-    local.get $remaining
+    local.get $old
     local.get $t0
   )
 )

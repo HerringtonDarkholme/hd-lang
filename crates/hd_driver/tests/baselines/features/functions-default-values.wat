@@ -6,7 +6,6 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
-  (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $reference_default.into (param $source i32) (param $fresh i32) (result i32)
     ;; 27 |     into: &'a mut List[string] = &mut [],
@@ -70,15 +69,7 @@
     ;; 13 |     collect(s)
     local.get $s.0
     local.get $s.1
-    global.get $forbid
-    i32.const 1
-    i32.add
-    global.set $forbid
     call $collect.into
-    global.get $forbid
-    i32.const -1
-    i32.add
-    global.set $forbid
     local.set $t0
     local.get $s.0
     local.get $s.1
@@ -200,15 +191,7 @@
     ;; 32 |     into := reference_default(source, fresh)
     local.get $source
     local.get $fresh
-    global.get $forbid
-    i32.const 1
-    i32.add
-    global.set $forbid
     call $reference_default.into
-    global.get $forbid
-    i32.const -1
-    i32.add
-    global.set $forbid
     local.set $size
     local.get $fresh
     if (result i32)

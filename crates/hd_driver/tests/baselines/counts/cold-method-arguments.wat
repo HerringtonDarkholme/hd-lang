@@ -740,6 +740,8 @@
     ;; 27 |     _ := block_on(dynamic(box(reader), ["dynamic"]))
     local.get $block'2
     i32.store $heap
+    i32.const 0
+    local.get $block'1
     i32.const 16
     call $alloc
     local.tee $block'2
@@ -777,21 +779,19 @@
     local.set $block'2
     local.get $t0
     i32.load $heap offset=52
-    local.set $t1
+    local.set $block'1
     local.get $t0
     i32.load $heap offset=56
-    local.set $t2
+    local.set $t1
     global.get $forbid
     if
       call $rt:panic'2
       unreachable
     end
-    i32.const 0
-    local.get $block'1
     i32.const 696 ;; &vtable[rt:dyn_trap, _]
     local.get $block'2
+    local.get $block'1
     local.get $t1
-    local.get $t2
     local.get $provider0
     local.get $provider0.vtable
     call $dynamic'1

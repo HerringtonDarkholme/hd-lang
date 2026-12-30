@@ -402,7 +402,7 @@
     end
     local.get $t0
   )
-  (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (result i32) (local $at i32) (local $t3 i32) (local $alignment i32) (local $bytes i64) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (result i32) (local $at i32) (local $t4 i32) (local $t3 i32) (local $value i64) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 20 |     println("${race!(slow("x"), quick())}")
     global.get $stack
     global.get $stack_limit
@@ -484,13 +484,13 @@
             local.set $provider0.vtable
             i32.const 16
             call $alloc
-            local.tee $alignment
+            local.tee $provider1.vtable
             i32.const 1
             i32.store $heap
-            local.get $alignment
+            local.get $provider1.vtable
             i32.const 0
             i32.store $heap offset=4
-            local.get $alignment
+            local.get $provider1.vtable
             i32.const 8
             i32.add
             local.set $provider0
@@ -499,7 +499,7 @@
             i32.const 0
             i32.const 0
             call $rt:frame_ensure'2
-            local.set $alignment
+            local.set $t3
             local.tee $frame
             i32.const 48
             i32.add
@@ -595,10 +595,10 @@
                 if
                   local.get $frame
                   local.get $t1
-                  local.get $alignment
+                  local.get $t3
                   i32.const 1
                   call $rt:frame_ensure'2
-                  local.set $alignment
+                  local.set $t3
                   local.tee $frame
                   i32.const 48
                   i32.add
@@ -657,12 +657,12 @@
               end
             end
             i32.const 1
-            local.set $t3
+            local.set $t4
             br 1
           end
           local.get $provider1.vtable
           i64.extend_i32_u
-          local.tee $bytes
+          local.tee $value
           call $unsigned_width
           local.tee $provider1
           local.tee $provider0.vtable
@@ -684,7 +684,7 @@
               i32.const 1
               i32.sub
               local.tee $provider1
-              local.get $bytes
+              local.get $value
               i64.const 10
               i64.rem_u
               i32.wrap_i64
@@ -693,10 +693,10 @@
               i32.const 48
               i32.add
               i32.store8 $heap
-              local.get $bytes
+              local.get $value
               i64.const 10
               i64.div_u
-              local.tee $bytes
+              local.tee $value
               i64.eqz
               br_if 1
               br 0
@@ -726,7 +726,7 @@
           i32.or
           i32.store $heap offset=12
         end
-        local.get $t3
+        local.get $t4
         if (result i32)
           local.get $frame
           local.get $frame
@@ -736,7 +736,7 @@
           i32.store $heap offset=12
           local.get $frame
         else
-          local.get $alignment
+          local.get $t3
           if
             local.get $frame
             i32.const 8
@@ -767,7 +767,7 @@
     end
     local.get $frame
     local.get $t1
-    local.get $alignment
+    local.get $t3
     i32.const 1
     call $rt:frame_ensure'2
     drop

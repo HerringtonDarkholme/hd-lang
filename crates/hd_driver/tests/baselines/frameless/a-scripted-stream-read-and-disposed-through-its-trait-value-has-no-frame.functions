@@ -702,6 +702,7 @@ std/collections.list/impl[T] Drop for List[T].drop#0 [*std.net.ScriptedUdp?]
 std/rt.cycle/sweep#0
 std/rt.loan/grow#0
 std/collections.deque/impl[T] Deque[T].push_back#0 [std.net.ScriptedConnection]
+std/rt.checked/hold_bytes#0
 std/rt.checked/unique_checks#0
 std/rt.alloc/reclaim#0
 std/net/impl ScriptedNet.add_connection#0

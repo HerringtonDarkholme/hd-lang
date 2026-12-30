@@ -795,6 +795,7 @@ std/process/impl Command.stdout#0
 std/format/dbg_nested#0 [&string]
 std/format/Display.write#0 [std.process.ProcessError]
 std/rt.entry/host_provider#0 [std.cli.Args]
+std/rt.checked/hold_bytes#0
 std/rt.checked/unique_checks#0
 std/host/error Display for HostError.to_string#0
 std/format/impl DebugStruct.part#0 [&i32?]

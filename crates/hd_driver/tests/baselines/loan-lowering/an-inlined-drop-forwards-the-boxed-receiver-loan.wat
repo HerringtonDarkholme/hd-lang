@@ -4089,7 +4089,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 1120 ;; &"present"
+    i32.const 1082 ;; &"present"
     i32.const 7
     i64.const 3
     call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, i64]"
@@ -5677,7 +5677,7 @@
       i64.const 0
       i64.store $heap
       local.get $t0
-      i32.const 1127 ;; &"other"
+      i32.const 1089 ;; &"other"
       i32.store $heap offset=8
       local.get $t0
       i32.const 5

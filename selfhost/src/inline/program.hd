@@ -138,6 +138,17 @@ pub trait Program:
     fn rooted_referent(&self, t: u32) -> u32?
     ## Whether the referent `lent_referent` gives holds a counted part.
     fn counted_referent(&self, t: u32) -> bool
+    ## Whether dropping a value of concrete type `t` does work at run time
+    ## (`ptr_needs_drop`: holds a counted reference or a `Drop` hook); `.None`
+    ## for an open type, a type with no layout, or one holding a non-generic
+    ## closure.
+    fn needs_drop(&self, _t: u32) -> bool?:
+        .None
+    ## Heap byte size and alignment of concrete type `t` (`ptr_size_of`,
+    ## `ptr_align_of`); `.None` for an open type, a type with no layout, or
+    ## one holding a non-generic closure.
+    fn mem_layout(&self, _t: u32) -> (u32, u32)?:
+        .None
 
     ## Calls.
     ## The item and type arguments a trait call chosen as an impl runs.

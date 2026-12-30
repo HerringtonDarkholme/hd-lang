@@ -361,6 +361,7 @@ std/url_internal/url_component_byte#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [u8]
 std/url/impl Url.path_segments#0
 std/format/impl Display for string.write#0
+std/rt.checked/hold_bytes#0
 std/rt.checked/unique_checks#0
 std/url_internal/url_encode_component#0
 std/url_internal/url_decode_component#0
