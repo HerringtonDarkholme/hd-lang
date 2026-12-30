@@ -5,7 +5,7 @@
 ## what the host makes of it is `host/package-providers.test.ts`.
 use pkg.cached.{CHECK, Kept, linked}
 use pkg.checked.{own_name, package}
-use pkg.wasm.{DIRECT, each_op}
+use pkg.wasm.{each_op, is_linked}
 use pkg.world.{Files, World, needing, world}
 use pkg.{checkout, exits, native, program}
 use std.fs.{FsRead, FsWrite, canonicalize, read_text}
@@ -179,9 +179,9 @@ it("chooses the instructions by the engine of the provider", timeout=3minutes):
             0
         ].clone()]
         for module in &modules:
-            # What only `native` runs: i64.mul_wide_u and hd's low-level IR.
-            let own = false
-            each_op(module, fn(_k, op): own = own || op.code == 0xFC16 || op.code == DIRECT)
+            # What only `native` runs: a program in hd's low-level IR, and i64.mul_wide_u.
+            let own = is_linked(module)
+            each_op(module, fn(_k, op): own = own || op.code == 0xFC16)
             assert_equal(own, !portable_code, "$command with $provider")
         assert_equal(!modules.is_empty(), links, "$command with $provider")
         if portable.is_empty():

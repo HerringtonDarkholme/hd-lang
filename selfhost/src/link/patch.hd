@@ -11,7 +11,8 @@
 ##
 ## The static data stands where a link from the units puts it
 ## (`pkg.link.statics`), so an address that moved is written again wherever the
-## code has it. The module is that link's, byte for byte.
+## code has it. The module is that link's, byte for byte. For the native engine that
+## is the linked program (`pkg.link.image`), where an address is a row beside the code.
 ##
 ## Precedent: the incremental links of MSVC, gold and Zig patch the functions
 ## that changed in place too. They leave room for them, and their output depends
@@ -32,6 +33,7 @@ use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.link.base.{Base, Head, SHELF, like}
 use pkg.link.data.is_pending
 use pkg.link.graph.{Things, named}
+use pkg.link.image.{Fresh, Moved, changed, names}
 use pkg.link.input.Inst
 use pkg.link.linker.key_of
 use pkg.link.statics.Stand
@@ -43,12 +45,15 @@ use pkg.link.write.{
     DATA_COUNT,
     Linked,
     Numbered,
+    PROGRAM,
+    STARTS,
     code_from,
     data_of,
     frame_rows,
     heap_start,
     line_rows,
     relocated,
+    starts_of,
 }
 use pkg.types.bytes_out.{BytesOut, byte_slice, bytes_out}
 use pkg.wasm_opt.ends.lower_counts
@@ -173,17 +178,25 @@ pub fn patch(base: Base, changes: &List[Change], source: &mut In) -> Linked?:
     inlined := sections.find(fn(s): s.name == "hd.inlined")
     let mut rows = code_from(paths_of(&base.module, &inlined))
     had := rows.paths.len()
-    functions := functions_of(&base.module, &sections.find(fn(s): s.id == CODE)?)
     if alike_others(&base, &again):
         return .None
-    let mut bodies: List[(u32, List[u8])] = []
+    program := sections.find(fn(s): s.name == PROGRAM)
+    let mut bodies: List[Fresh] = []
     let mut lines: List[(u32, New)] = []
     let mut by = Kept { base: &base, stand: &stand }
     for a in &again:
         k := a.at - base.first
-        let mut out = bytes_out(a.object.bytes.len() + 4 * a.object.relocs.len())
-        placed := a.object.link(&mut out, false, fn(r, to): relocated(r, to, &mut by))
-        bodies.push((k, out.done()))
+        placed := if program.is_some():
+            if !a.object.low:
+                return .None
+            code := a.object.bytes.clone()
+            bodies.push(Fresh { at: k, code, names: .Some(names(&a.object, &mut by)) })
+            a.object.named(false)
+        else:
+            let mut out = bytes_out(a.object.bytes.len() + 4 * a.object.relocs.len())
+            placed := a.object.link(&mut out, false, fn(r, to): relocated(r, to, &mut by))
+            bodies.push(Fresh { at: k, code: out.done(), names: .None })
+            placed
         rows.rows(a.at, &a.f, &placed.lines)
     let mut entry = rows.lines.iter().peekable()
     for a in &again:
@@ -194,10 +207,20 @@ pub fn patch(base: Base, changes: &List[Change], source: &mut In) -> Linked?:
                 _ := entry.next()
             _ => pass
         lines.push((a.at, .Rows(of)))
-    move_sites(&base, &stand, &again, &functions, &mut bodies, &mut lines)?
+    moves := moving(&base, &stand, &again)
+    let mut functions: List[(u32, u32)] = []
+    if program.is_none():
+        functions = functions_of(&base.module, &sections.find(fn(s): s.id == CODE)?)
+        move_sites(&base, &stand, &moves, &functions, &mut bodies, &mut lines)?
     if base.threads:
-        start := heap_start(&segments, base.pages, base.memory64)
-        bodies.push((u32(base.likes.len()), start))
+        code := heap_start(&segments, base.pages, base.memory64)
+        bodies.push(Fresh { at: u32(base.likes.len()), code, names: .None })
+    let (image, starts) = match &program:
+        .Some(s) =>
+            data := (&layout.bytes, &segments)
+            moved := moved_names(&base, &stand, &moves)?
+            changed(&base.module, s.from, &bodies, &moved, data, base.threads, base.memory64)
+        .None => ([], [])
     if rows.paths.len() != had:
         return .None
     frames := frames_of(&base.module, &inlined, &again, &rows)?
@@ -226,6 +249,10 @@ pub fn patch(base: Base, changes: &List[Change], source: &mut In) -> Linked?:
             left := out.open(count.len())
             out.bytes(&count, 0, count.len())
             _ := out.close(left)
+        else if s.name == PROGRAM:
+            custom(&base.module, s, &image, &mut out)
+        else if s.name == STARTS:
+            custom(&base.module, s, &starts_of(&starts), &mut out)
         else if s.name == "hd.lines":
             table(&base.module, s, s.from, 2, &lines, &mut out)
         else if s.name == "hd.inlined":
@@ -233,7 +260,7 @@ pub fn patch(base: Base, changes: &List[Change], source: &mut In) -> Linked?:
         else:
             out.bytes(&base.module, s.start, s.to)
     # A section that comes or goes.
-    if sections.any(fn(s): s.id == DATA) == segments.is_empty():
+    if program.is_none() && sections.any(fn(s): s.id == DATA) == segments.is_empty():
         return .None
     .Some(Linked { wasm: out.done(), worked: again.len() })
 
@@ -600,52 +627,55 @@ fn code_section(
     module: &List[u8],
     s: &Section,
     functions: &List[(u32, u32)],
-    fresh: &List[(u32, List[u8])],
+    fresh: &List[Fresh],
     out: &mut BytesOut,
 ) -> void:
     let from = s.from
-    for (k, body) in fresh:
-        out.bytes(module, from, usize(functions[k]._0))
-        left := out.open(body.len())
-        out.bytes(body, 0, body.len())
+    for f in fresh:
+        out.bytes(module, from, usize(functions[f.at]._0))
+        left := out.open(f.code.len())
+        out.bytes(&f.code, 0, f.code.len())
         _ := out.close(left)
-        from = usize(functions[k + 1]._0)
+        from = usize(functions[f.at + 1]._0)
     out.bytes(module, from, s.to)
 
-# Writes the instruction of the static address `site`, a row of `Base.sites`.
-fn site_code(site: &List[u32], memory64: bool, stand: &Stand, out: &mut List[u8]) -> void?:
+# Writes the section `s`, whose name stays, with `bytes` for the rest.
+fn custom(module: &List[u8], s: &Section, bytes: &List[u8], out: &mut BytesOut) -> void:
+    out.u8(0)
+    left := out.open(s.from - s.body + bytes.len())
+    out.bytes(module, s.body, s.from)
+    out.bytes(bytes, 0, bytes.len())
+    _ := out.close(left)
+
+# The number at the static address `site`, a row of `Base.sites`, as two words.
+fn site_words(site: &List[u32], stand: &Stand) -> (u32, u32)?:
     if site[3] == SHELF:
-        address_const(out, memory64, u64(stand.tables[site[1]]))
-        return .Some(())
-    low := u64(stand.resolve(&DataAddr { data: site[1], offset: site[2] })?)
+        return .Some((stand.tables[site[1]], 0))
+    low := stand.resolve(&DataAddr { data: site[1], offset: site[2] })?
     if site[3] == NONE:
-        address_const(out, memory64, low)
-    else:
-        high := u64(stand.resolve(&DataAddr { data: site[3], offset: site[4] })?)
-        address_const(out, true, high << 32 | low)
+        return .Some((low, 0))
+    .Some((low, stand.resolve(&DataAddr { data: site[3], offset: site[4] })?))
+
+# Writes the instruction of the static address `site`.
+fn site_code(site: &List[u32], memory64: bool, stand: &Stand, out: &mut List[u8]) -> void?:
+    let (low, high) = site_words(site, stand)?
+    wide := memory64 || (site[3] != SHELF && site[3] != NONE)
+    address_const(out, wide, u64(high) << 32 | u64(low))
     .Some(())
 
-# Writes the addresses that moved in the functions that are not linked `again`,
-# and says where that moves the code after them.
-fn move_sites(
-    base: &Base,
-    stand: &Stand,
-    again: &List[Again],
-    functions: &List[(u32, u32)],
-    bodies: &mut List[(u32, List[u8])],
-    lines: &mut List[(u32, New)],
-) -> void?:
+# The functions that are not linked `again` and have an address that moved: which
+# each is, and its rows of `Base.sites`.
+fn moving(base: &Base, stand: &Stand, again: &List[Again]) -> List[(u32, u32, u32)]:
     was := base.statics.stood()
     tables := [for k in 0..was.tables.len() => was.tables[k] != stand.tables[k]]
     data := [for k in 0..was.data.len() => was.data[k] != stand.data[k]]
     # An address that is no symbol's is none of them.
     moves := fn(k: u32) -> bool: data.get(usize(k)).unwrap_or(false)
     words := &base.sites.words
+    let mut out: List[(u32, u32, u32)] = []
     let next: usize = 0
-    let mut one: List[u8] = []
     for k in 0..base.sites.from.len() - 1:
-        index := base.first + u32(k)
-        if next < again.len() && again[next].at == index:
+        if next < again.len() && again[next].at == base.first + u32(k):
             next += 1
             continue
         from := base.sites.from[k]
@@ -658,16 +688,43 @@ fn move_sites(
             else:
                 moves(words[at + 1]) || moves(words[at + 3])
             at += 5
-        if !any:
-            continue
+        if any:
+            out.push((u32(k), from, to))
+    out
+
+# The addresses of the functions `moving`, as the names that they are.
+fn moved_names(base: &Base, stand: &Stand, moving: &List[(u32, u32, u32)]) -> List[Moved]?:
+    let mut out: List[Moved] = []
+    for (k, from, to) in moving:
+        let at = usize(from)
+        while at < usize(to):
+            site := base.sites.words.slice(at, at + 5)
+            let (low, high) = site_words(&site, stand)?
+            out.push(Moved { at: k, name: site[0], low, high })
+            at += 5
+    .Some(out)
+
+# Writes the addresses of the functions `moving`, and says where that moves the code
+# after them.
+fn move_sites(
+    base: &Base,
+    stand: &Stand,
+    moving: &List[(u32, u32, u32)],
+    functions: &List[(u32, u32)],
+    bodies: &mut List[Fresh],
+    lines: &mut List[(u32, New)],
+) -> void?:
+    was := base.statics.stood()
+    let mut one: List[u8] = []
+    for (k, from, to) in moving:
         code := usize(functions[k]._1)
         end := usize(functions[k + 1]._0)
         let mut out = bytes_out(end - code + 16)
         let mut by: List[(u32, i64)] = []
         let next = code
-        at = from
+        let at = from
         while at < to:
-            site := words.slice(usize(at), usize(at) + 5)
+            site := base.sites.words.slice(usize(at), usize(at) + 5)
             at += 5
             one.clear()
             site_code(&site, base.memory64, &was, &mut one)?
@@ -681,10 +738,10 @@ fn move_sites(
             if one.len() != length:
                 by.push((site[0], i64(one.len()) - i64(length)))
         out.bytes(&base.module, next, end)
-        bodies.push((u32(k), out.done()))
+        bodies.push(Fresh { at: k, code: out.done(), names: .None })
         if !by.is_empty():
-            lines.push((index, .Moved(by)))
-    bodies.sort_by_key(fn(b): b._0)
+            lines.push((base.first + k, .Moved(by)))
+    bodies.sort_by_key(fn(b): b.at)
     lines.sort_by_key(fn(l): l._0)
     .Some(())
 

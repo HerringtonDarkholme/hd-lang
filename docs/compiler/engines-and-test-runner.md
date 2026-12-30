@@ -29,10 +29,13 @@ give it. `hd_host::EngineConfig` holds these settings.
 | `max_wasm_stack` | 16 MiB, on a thread with 8 MiB more native stack |
 | `compilation_jobs` | caller-selected, within `--jobs` |
 
-- **Input.** The engine checks a Wasm file, and its stage makes a linked program
-  of it (`selfhost/src/low/program.hd`): tables whose rows have a fixed width,
-  then the code. The translation to QBE's input and the engine read the same
-  tables, and a `.cwasm` keeps them without the code.
+- **Input.** The engine takes a linked program (`selfhost/src/low/program.hd`):
+  tables whose rows have a fixed width, then the code. hd's own link writes it
+  (`selfhost/src/link/image.hd`), with the functions in the low-level IR, into
+  the section `hd.program` of a file that has no Wasm code. Of a Wasm file from
+  elsewhere, which the engine checks, its stage makes one. The translation to
+  QBE's input and the engine read the same tables, and a `.cwasm` keeps them
+  without the code.
 - **Parallel compilation.** Single-program CLI runs and a package's
   single test-module compile use the `--jobs` budget. Conformance and
   fixture pools compile serially within each module, since their callers

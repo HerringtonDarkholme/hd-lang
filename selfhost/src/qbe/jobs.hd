@@ -91,6 +91,20 @@ impl Open:
 
 tests:
     use pkg.low.func.Func as Code
+    use pkg.low.program.{
+        CODE,
+        CODES,
+        FUNCTION,
+        FUNCTIONS,
+        NONE,
+        NUMBER,
+        REFERS,
+        REFER_ROW,
+        SIGNATURES,
+        TEXT,
+        making,
+    }
+    use pkg.qbe.il.I32
     use pkg.low.stored.stored
 
     # The answer for a module's first function. The module starts with `head`.
@@ -144,26 +158,30 @@ tests:
         assert_equal(last(&answer, 9), [24, 4, 1, 1, 0, 0x10000000, 29, 1, 1])
 
     # The answer for the first of two functions of the type (func (result i32)),
-    # whose bodies are `a` and `b`.
-    fn two(a: List[u8], b: List[u8]) -> Result[List[u8], string]:
-        let mut head: List[u8] = [
-            0x01, 0x05, 0x01, 0x60, 0x00, 0x01, 0x7F, 0x03, 0x03, 0x02, 0x00, 0x00, 0x0A,
-        ]
-        head.extend([u8(a.len() + b.len() + 3), 0x02, u8(a.len())])
-        head.extend(a)
-        head.push(u8(b.len()))
-        head.extend(b)
-        translate(head)
+    # whose bodies are `a` and `b`, each its bytes and, in the low-level IR, the
+    # rows of what it names.
+    fn two(a: (List[u8], List[u32]?), b: (List[u8], List[u32]?)) -> Result[List[u8], string]:
+        let mut of = making()
+        _ := of.bytes(TEXT, &[I32], 0, 1)
+        of.row(SIGNATURES, &[0, 0, 1, 9])
+        let place: u32 = 0
+        for (code, names) in [a, b]:
+            of.row(FUNCTIONS, &[0])
+            at := of.bytes(CODE, &code, 0, code.len())
+            count := names.as_ref().map_or(NONE, fn(rows): u32(rows.len() / REFER_ROW))
+            of.row(CODES, &[at, u32(code.len()), place, count])
+            of.row(REFERS, &names.unwrap_or([]))
+            place += 100
+        let mut job: List[u8] = [0x6D, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        job.extend(of.done())
+        open(job).answer([0x66, 0, 0, 0, 0, 1, 0, 0, 0])
 
-    # The body of a function in hd's low-level IR that uses no program's stack,
-    # with the instructions that name what it names.
-    fn direct(f: &Code, names: List[u8]) -> List[u8]:
-        code := stored(f)
-        let mut body: List[u8] = [0x00, 0xFF, u8(code.len() + 1), 0x00]
-        body.extend(code)
-        body.extend(names)
-        body.push(0x0B)
-        body
+    # A function in the low-level IR that uses no program's stack, with what it
+    # names.
+    fn low(f: &Code, names: List[u32]) -> (List[u8], List[u32]?):
+        let mut code: List[u8] = [0]
+        code.extend(stored(f))
+        (code, .Some(names))
 
     # A function that returns 5, and one that returns what the other does, or
     # that stops after the call.
@@ -177,7 +195,7 @@ tests:
     fn calls(stops: bool) -> Code:
         let mut f = Code { results: [.I32] }
         _ := f.block()
-        given := f.add(.Call, .Some(.I32), &[], imm=0)
+        given := f.add(.Call, .Some(.I32), &[], imm=1)
         if stops:
             _ := f.add(.Stop, .None, &[])
         else:
@@ -185,25 +203,24 @@ tests:
         f
 
     it("writes a body of either kind in place of a call in one of the other"):
-        let wasm_five: List[u8] = [0x00, 0x41, 0x05, 0x0B]
-        let wasm_calls: List[u8] = [0x00, 0x10, 0x01, 0x0B]
-        low_five := direct(&five(), [])
-        low_calls := direct(&calls(false), [0x10, 0x01])
-        for (a, b) in [
-            (wasm_calls, &low_five),
-            (low_calls.clone(), &wasm_five),
-            (low_calls, &low_five),
+        let wasm_five: (List[u8], List[u32]?) = ([0x00, 0x41, 0x05, 0x0B], .None)
+        let wasm_calls: (List[u8], List[u32]?) = ([0x00, 0x10, 0x01, 0x0B], .None)
+        low_five := low(&five(), [])
+        low_calls := low(&calls(false), [NUMBER, 7, 0, FUNCTION, 1, 0])
+        for (a, b, span) in [
+            (wasm_calls, &low_five, 1u32),
+            (low_calls.clone(), &wasm_five, 4),
+            (low_calls, &low_five, 1),
         ]:
-            first := u32(a.len())
             answer := two(a, b.clone()).unwrap()
             # One symbol, the function itself, and one body in it, which is of
-            # function 1 and called at the last byte but two of the first.
+            # function 1, called at the second byte or name of the first.
             found := last(&answer, 9)
-            assert_equal((found[2], found[3], found[7]), (1, 1, 1))
-            assert_equal(found[8], first - 3)
+            assert_equal((found[1], found[2], found[3]), (span, 1, 1))
+            assert_equal(found.slice(5, 9), [0x10000000, 100, 1, 1])
 
     it("a call that never comes back is not its body"):
-        answer := two(direct(&calls(true), [0x10, 0x01]), direct(&five(), [])).unwrap()
+        answer := two(low(&calls(true), [NUMBER, 7, 0, FUNCTION, 1, 0]), low(&five(), [])).unwrap()
         # Two symbols and no body.
         assert_equal(last(&answer, 4), [2, 0, 0, 1])
 

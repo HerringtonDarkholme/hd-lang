@@ -11,7 +11,6 @@ use wasmparser::{
     BinaryReader, FuncToValidate, FuncValidatorAllocations, FunctionBody, ValidatorResources,
 };
 
-use super::LOW;
 use super::meta::bad;
 use super::units::{Asks, Unit};
 use crate::{
@@ -75,15 +74,10 @@ struct Parts {
 }
 
 impl Part {
-    /// Checks its functions, but for those in hd's low-level IR where `linked`
-    /// says that hd's own link wrote the module: elsewhere such a body is Wasm
-    /// that does not validate.
-    pub fn validate(self, wasm: &[u8], linked: bool) -> Result<()> {
+    /// Checks its functions.
+    pub fn validate(self, wasm: &[u8]) -> Result<()> {
         let mut allocations = FuncValidatorAllocations::default();
         for (check, body) in self.checks {
-            if linked && wasm[body.clone()].starts_with(&LOW) {
-                continue;
-            }
             let mut validator = check.into_validator(allocations);
             let start = body.start as u64;
             let body = FunctionBody::new(BinaryReader::new(&wasm[body], start));

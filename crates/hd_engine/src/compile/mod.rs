@@ -12,7 +12,7 @@ use std::ops::Range;
 use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
-use wasmparser::{Parser, ValidPayload, Validator, WasmFeatures};
+use wasmparser::{Parser, Payload, ValidPayload, Validator, WasmFeatures};
 
 use crate::Result;
 use crate::layout::{self, EVERY_REQUEST, Layout};
@@ -33,16 +33,17 @@ pub struct Options {
     pub counts: bool,
     /// Whether code records how often each part of it runs.
     pub records: bool,
-    /// Whether the module is what hd's own link wrote for this engine, whose
-    /// function may be in hd's low-level IR ([`LOW`]) and not in Wasm.
+    /// Whether hd's own link wrote the module for this engine: then its section
+    /// [`PROGRAM`] has the program, whose functions are not in Wasm.
     pub linked: bool,
     /// How many threads compile, at most.
     pub threads: usize,
 }
 
-/// What the body of a function in hd's low-level IR starts with
-/// (`pkg.emit.direct`): no locals, and an opcode that Wasm does not have.
-const LOW: [u8; 2] = [0, 0xFF];
+/// The section with the program of a module for this engine
+/// (`selfhost/src/link/write.hd`). Of Wasm's sections it has only those that a
+/// host reads.
+const PROGRAM: &str = "hd.program";
 
 /// The code of a module, which runs at any address.
 #[derive(Default)]
@@ -94,6 +95,18 @@ fn features() -> WasmFeatures {
         | WasmFeatures::WIDE_ARITHMETIC
 }
 
+/// The section `name` of a module, if it has one.
+///
+/// cost: a step for each section and each function.
+fn section<'a>(module: &'a [u8], name: &str) -> Option<&'a [u8]> {
+    Parser::new(0)
+        .parse_all(module)
+        .find_map(|part| match part {
+            Ok(Payload::CustomSection(section)) if section.name() == name => Some(section.data()),
+            _ => None,
+        })
+}
+
 /// Checks all of `wasm` but its functions' code, which it cuts into parts.
 fn parts(wasm: &[u8]) -> Result<Vec<Part>> {
     let mut validator = Validator::new_with_features(features());
@@ -140,7 +153,7 @@ fn end_of(meta: &Meta) -> Result<i64> {
     layout::end(meta).ok_or_else(|| bad("the module has too many globals and tables"))
 }
 
-/// Compiles `wasm`, but for the code that the store has.
+/// Compiles the module `wasm`, but for the code that the store has.
 pub fn compile(wasm: &[u8], options: Options, mut store: Option<Units<'_>>) -> Result<Compiled> {
     let known = store.as_mut().and_then(Units::module);
     let is_known = known.is_some();
@@ -184,7 +197,7 @@ fn checked(
             let Some(part) = lock(&left).next() else {
                 return;
             };
-            if let Err(why) = part.validate(wasm, options.linked) {
+            if let Err(why) = part.validate(wasm) {
                 lock(&error).get_or_insert(why);
             }
         }
@@ -205,7 +218,7 @@ fn checked(
 fn cut(program: Program<'_>, imported: u32) -> Result<Vec<(u32, u32)>> {
     let mut parts: Vec<(u32, u32)> = Vec::new();
     let mut size = PART;
-    for (function, [_, bytes, _]) in (imported..).zip(program.rows(program::CODES)?) {
+    for (function, [_, bytes, _, _]) in (imported..).zip(program.rows(program::CODES)?) {
         if size >= PART {
             parts.push((function, 0));
             size = 0;
@@ -218,23 +231,33 @@ fn cut(program: Program<'_>, imported: u32) -> Result<Vec<(u32, u32)>> {
     Ok(parts)
 }
 
-/// Checks and translates `wasm`: what is made of it, what an instance reads of
-/// it, and where the instance's part of the heap ends.
+/// Translates the module `wasm`, which it checks if hd's link did not write it for
+/// this engine: what is made of it, what an instance reads of it, and where the
+/// instance's part of the heap ends.
 fn translated(
     wasm: &[u8],
     options: Options,
     store: Option<&mut Units<'_>>,
 ) -> Result<(Translated, Meta, i64)> {
-    let checks = parts(wasm)?;
+    let linked = options.linked.then(|| section(wasm, PROGRAM)).flatten();
+    let checks = if linked.is_none() {
+        parts(wasm)?
+    } else {
+        Vec::new()
+    };
     let pool = pool()?;
     // A thread waits for the tasks, which no caller may do that is a worker of
     // another pool: it would run that pool's other tasks meanwhile, above the
     // locks that it holds.
     let compile = |asks: Asks| {
-        let bytes = checked(pool, wasm, checks, options)?;
+        let bytes = match linked {
+            Some(program) => program.to_vec(),
+            None => checked(pool, wasm, checks, options)?,
+        };
         let program = Program::of(&bytes)?;
-        let rest = program.without_code()?;
-        let meta = Meta::read(program)?;
+        let rest = program.without_code(section(wasm, "name").unwrap_or_default())?;
+        // What an instance reads later is in `rest`.
+        let meta = Meta::read(Program::of(&rest)?)?;
         let end = end_of(&meta)?;
         let parts = cut(program, meta.imported_funcs)?;
         let count = parts.len() + 1;
