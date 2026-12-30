@@ -9,7 +9,7 @@
 use std.collections.Set
 use std.mem.replace
 use pkg.emit.asking.asking
-use pkg.emit.count.{CELL_DROP, RETAIN}
+use pkg.emit.type_counts.{CELL_DROP, RETAIN}
 use pkg.emit.codec.{Coded, Out, new_in, new_out, read}
 use pkg.emit.emitter
 use pkg.emit.layout.too_large

@@ -5,7 +5,7 @@ use pkg.own.cx.OwnCx
 use pkg.own.test_cx.TestCx
 use pkg.tir.body.{BARE_LOCAL, Body, CAP_COPY, L_PARAM, Place, Proj, READ_COPY}
 use pkg.tir.builder.{TirBuilder, builder}
-use pkg.tir.count.R_LAST_USE
+use pkg.tir.count.R_EXIT_DROP
 use pkg.tir.tag.{AWAIT, BREAK, CLOSURE, DROP, IF, PROVIDER_GET, READ, REF, SCOPE, STORE}
 use pkg.types.intern.NONE
 use pkg.types.pool.{BOOL, NEVER, STRING, VOID}
@@ -164,7 +164,7 @@ impl Draft:
         self.drop(BARE_LOCAL | l)
 
     fn drop(&mut self, w: u32) -> u32:
-        self.b.emit(DROP, w, R_LAST_USE, NOTHING, 1)
+        self.b.emit(DROP, w, R_EXIT_DROP, NOTHING, 1)
 
     ## A counted reference to all of local `l`, or one with `flags`.
     pub fn reference(&mut self, l: u32, flags: u32) -> u32:

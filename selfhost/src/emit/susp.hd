@@ -10,7 +10,8 @@
 ## Cost: the plan is one walk of the body on an explicit stack; a point
 ## writes O(its operands) code, and a block's selector O(its segments).
 use pkg.emit.code.{Code, HEAP, I32, I64}
-use pkg.emit.count.{Lies, REFERENT, count_address}
+use pkg.emit.count.{Lies, count_address}
+use pkg.emit.type_counts.REFERENT
 use pkg.emit.dyn_value
 use pkg.emit.emitter.{Ctl, Em, Task}
 use pkg.emit.indirect

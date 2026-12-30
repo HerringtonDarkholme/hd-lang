@@ -12,7 +12,8 @@ use std.mem.replace
 use pkg.emit.cell
 use pkg.emit.closure
 use pkg.emit.code.{HEAP, I32}
-use pkg.emit.count.{Lies, REFERENT, count_address}
+use pkg.emit.count.{Lies, count_address}
+use pkg.emit.type_counts.REFERENT
 use pkg.emit.emitter.Em
 use pkg.emit.frame.reserve
 use pkg.emit.indirect

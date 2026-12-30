@@ -8,8 +8,8 @@
 ## Cost: O(steps) a place, plus the leaves it loads or stores.
 use pkg.emit.cell
 use pkg.emit.code.{ABSOLUTE, F32, I32}
-use pkg.emit.count
-use pkg.emit.count.{ALL, Lies}
+use pkg.emit.count.Lies
+use pkg.emit.type_counts.ALL
 use pkg.emit.emitter.Em
 use pkg.emit.indirect
 use pkg.emit.layout.{Flat, Leaf, Mem, Part, RECURSIVE, outermost}
@@ -686,7 +686,7 @@ pub fn replace_late(
 pub fn note_stored(em: &mut Em, h: Hash128, t: u32, slot: &(Address?)) -> Result[void, string]:
     if !em.link.on(CHECKED):
         return .Ok(())
-    counted := em.counts.glue(&mut em.link.cx, &mut em.code, t)?
+    counted := em.counts.glue(&mut em.link.cx, &mut em.code.unit.shims, t)?
     match &counted:
         .None => return .Ok(())
         _ => pass

@@ -5,7 +5,7 @@
 ##
 ## Cost: the statements between the call and its `block_on`, and O(1) code.
 use pkg.emit.code.{HEAP, I32}
-use pkg.emit.count.ALL
+use pkg.emit.type_counts.ALL
 use pkg.emit.dyn_value
 use pkg.emit.emitter.Em
 use pkg.emit.indirect

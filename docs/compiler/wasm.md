@@ -227,6 +227,7 @@ what the spec names as intrinsic or what only it can build.
 | the linker: units in, one module out | `selfhost/src/link` (§23.45) |
 | the optimizer, one step of the link | `selfhost/src/wasm_opt`: a pass `opt::x` below is its `x.hd` |
 | `selfhost/src/emit/layout.hd`, `layout::x` below | a type's linear layout: its values, size, alignment and field offsets (§23.3), its loads, stores and discriminant tests. `selfhost/src/layout/shown.hd` answers the driver's questions about one |
+| `selfhost/src/emit/type_counts.hd` | how a value of a type counts: nothing, one address, or a shim whose key is its shape's, with a test for the variants that count nothing. It names no Wasm, so that another backend shares it; `emit/count.hd` writes the Wasm of a count |
 | `selfhost/src/tables` | the tables of one program, as one job makes them for its link: vtables, the host's providers, boundary types and the packages' contracts (§23.8, §23.23) |
 | `selfhost/src/emit` | one instance's TIR body to one Wasm function, in hd (§23.44) |
 | `selfhost/src/link/{program,units,keys,batch}.hd` | one call links a program: which units the store has, which are emitted again, and in what parts (§23.41) |

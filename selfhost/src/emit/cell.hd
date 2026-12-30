@@ -299,7 +299,7 @@ pub fn new_object(em: &mut Em, size: u32, glue: Sym?, cyclic: bool, recursive: b
 ## The parts of a payload that is one `t` value: the value whole, when it
 ## counts anything.
 pub fn typed_parts(em: &mut Em, t: u32) -> Result[List[(u32, Counted)], string]:
-    way := em.counts.glue(&mut em.link.cx, &mut em.code, t)?
+    way := em.counts.glue(&mut em.link.cx, &mut em.code.unit.shims, t)?
     match &way:
         .None => .Ok([])
         _ => .Ok([(0, way.clone())])
@@ -322,7 +322,7 @@ fn cell_glue(em: &mut Em, t: u32, m: &Mem) -> Result[Sym?, string]:
     parts := typed_parts(em, t)?
     if slots_of(em, t)?.is_none():
         return .Ok(drop_parts(m, &parts))
-    .Ok(.Some(.CellDrop(em.counts.cell_drop(&mut em.link.cx, &mut em.code, t)?)))
+    .Ok(.Some(.CellDrop(em.counts.cell_drop(&mut em.link.cx, &mut em.code.unit.shims, t)?)))
 
 ## A cell of kind `kind` for local `l`, its payload unwritten: the local that
 ## holds its address.

@@ -12,7 +12,8 @@ use pkg.emit.cell
 use pkg.emit.closure
 use pkg.emit.code.I32
 use pkg.emit.count
-use pkg.emit.count.{ALL, Count, Lies, THIN, runs_hooks}
+use pkg.emit.count.{Lies, count_in_place, emit_at}
+use pkg.emit.type_counts.{ALL, Count, THIN, runs_hooks}
 use pkg.emit.decide.holds
 use pkg.emit.emitter.{Ctl, Em, Task}
 use pkg.emit.indirect
@@ -166,16 +167,9 @@ pub fn count_portion(
         # A value with a hook is unique: it moves or is cloned. A shim is
         # made per shape, and runs only where a body's retain asks.
         return .Err("a retain of a unique value")
-    em.counts.emit_count(
-        &mut em.link.cx,
-        &mut em.code,
-        em.link.runtime.retain,
-        t,
-        portion,
-        lies,
-        retain,
-        em.starts,
-    )
+    way := em.counts.one(&mut em.link.cx, &mut em.code.unit.shims, t, portion, retain)?
+    emit_at(&mut em.code, em.link.runtime.retain, &way, lies, retain, em.starts)
+    .Ok(())
 
 ## Whether a `t` value counts as one known address.
 pub fn known_address(em: &mut Em, t: u32) -> Result[bool, string]:
@@ -284,7 +278,7 @@ pub fn input_transfers(em: &Em, t: u32) -> bool:
 
 ## How a `t` value counts, whole, for the glue the link writes.
 pub fn counted(em: &mut Em, t: u32) -> Result[Counted, string]:
-    em.counts.glue(&mut em.link.cx, &mut em.code, t)
+    em.counts.glue(&mut em.link.cx, &mut em.code.unit.shims, t)
 
 # Entry and exit.
 
@@ -580,7 +574,15 @@ pub fn lowered_count(em: &mut Em, i: u32, v: u32, retain: bool) -> Result[void, 
         em.comp(v, 0)?
         at := em.code.local(em.code.ptr())
         em.code.set(at)
-        return em.counts.in_place(&mut em.link.cx, &mut em.code, at, inner, portion, retain)
+        shim := em.counts.in_place(
+            &mut em.link.cx,
+            &mut em.code.unit.shims,
+            inner,
+            portion,
+            retain,
+        )?
+        count_in_place(&mut em.code, at, shim, retain)
+        return .Ok(())
     # An enum may stay where its place is, with only its tag in a local.
     let home: (u32, u32)? = match em.lazies.get(&v):
         .Some(kept) => .Some((kept.at, kept.off))

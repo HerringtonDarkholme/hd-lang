@@ -7,7 +7,8 @@
 ##
 ## Cost: each parameter and each key of the target's row once.
 use std.mem.replace
-use pkg.emit.count.{ALL, Lies, REST, THIN}
+use pkg.emit.count.{Lies, emit_at}
+use pkg.emit.type_counts.{ALL, REST, THIN}
 use pkg.emit.emitter.Em
 use pkg.emit.indirect
 use pkg.emit.layout.{COUNTED, INPUT_THIN, INPUT_TRANSFER}
@@ -146,16 +147,9 @@ fn count_locals(
     retain: bool,
 ) -> Result[void, string]:
     lies := Lies.Locals(ls.clone())
-    em.counts.emit_count(
-        &mut em.link.cx,
-        &mut em.code,
-        em.link.runtime.retain,
-        t,
-        portion,
-        &lies,
-        retain,
-        false,
-    )
+    way := em.counts.one(&mut em.link.cx, &mut em.code.unit.shims, t, portion, retain)?
+    emit_at(&mut em.code, em.link.runtime.retain, &way, &lies, retain, false)
+    .Ok(())
 
 ## New locals holding the results on the stack.
 fn results_held(em: &mut Em, results: &List[u8]) -> List[u32]:

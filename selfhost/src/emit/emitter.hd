@@ -24,7 +24,7 @@ use pkg.emit.pack
 use pkg.emit.code.{Code, I32, I64, new_code}
 use pkg.emit.guard.Guards
 use pkg.emit.kernel
-use pkg.emit.count.{Counts, new_counts}
+use pkg.emit.type_counts.{Counts, new_counts}
 use pkg.emit.dense.{Dense, new_dense}
 use pkg.emit.decide
 use pkg.emit.decide.Ladders
