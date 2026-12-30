@@ -16,7 +16,7 @@
 ## Cost: O(1) an instruction, but for its operands.
 use std.cmp.max
 use pkg.low.lanes.{CONST, SHUFFLE}
-use pkg.low.func.{Func as Code, NO_VALUE, Op, TAIL, Ty}
+use pkg.low.func.{Func as Code, NEVER, NO_VALUE, Op, TAIL, Ty}
 use pkg.low.stored.restored
 use pkg.qbe.code.{call, call_at, vector}
 use pkg.qbe.func.{Func, Value}
@@ -506,7 +506,7 @@ impl['a] Body['a]:
                     f.dead = true
                 none
             .Stop =>
-                f.il.stop()
+                f.il.stop(code.known[i] & NEVER != 0)
                 f.dead = true
                 none
             _ =>

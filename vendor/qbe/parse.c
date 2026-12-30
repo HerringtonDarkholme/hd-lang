@@ -796,6 +796,11 @@ parseline(PState ps)
 		goto Close;
 	case Thlt:
 		curb->jmp.type = Jhlt;
+		/* a number says that no way leads here */
+		if (peek() == Tint) {
+			next();
+			curb->never = 1;
+		}
 	Close:
 		expect(Tnl);
 		closeblk();
@@ -1630,7 +1635,7 @@ printfn(Fn *fn, FILE *f)
 			fprintf(f, "\n");
 			break;
 		case Jhlt:
-			fprintf(f, "\thlt\n");
+			fprintf(f, b->never ? "\thlt 0\n" : "\thlt\n");
 			break;
 		case Jjmp:
 			if (b->s1 != b->link)
