@@ -58,7 +58,7 @@ pub struct Kept:
     ## The end of the frame's places.
     pub size: u32
 
-fn up(x: u32, by: u32) -> u32:
+pub fn up(x: u32, by: u32) -> u32:
     (x + by - 1) / by * by
 
 ## How many bytes a value of type `ty` takes in memory.

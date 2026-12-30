@@ -9,6 +9,7 @@ use pkg.emit.layout.{COUNTED, CYCLE_VALUE, HEADER, Mem, Part}
 use pkg.emit.sym.{Counted, Sym, with_parts}
 use pkg.low.cell
 use pkg.low.count.count
+use pkg.low.held.captures
 use pkg.low.lower.{At, Lower}
 use pkg.low.own
 use pkg.memory.environments
@@ -256,19 +257,8 @@ pub fn enter(l: &mut Lower, env: u32, given: &mut List[(u32, List[u32])]) -> Res
     let mut in_place: Map[u32, bool] = {}
     for p in &named(l):
         in_place[*p] = true
-    list := l.b.a[usize(l.b.sub_root[usize(l.sub)])]
-    for n in 0..l.b.record_len(list):
-        i := usize(l.b.record_at(list, n))
-        if l.b.tags[i] == tag.ENV_TAKEN:
-            start := l.address(env)
-            at := l.header(start)
-            word := l.f.add(.LoadU, .Some(.I32), &[at], imm=4, size=4)
-            kept := l.f.number(.I32, u64(~GLUE))
-            bare := l.two(.And, .I32, word, kept)
-            _ := l.f.add(.Store, .None, &[at, bare], imm=4, size=4)
-        if l.b.tags[i] != tag.CAPTURE:
-            break
-        let (p, k) = (l.b.a[i], l.b.b[i])
+    let (all, takes) = captures(b, sub)
+    for (p, k) in &all:
         if k == NONE:
             given.push((p, [env]))
             continue
@@ -287,4 +277,11 @@ pub fn enter(l: &mut Lower, env: u32, given: &mut List[(u32, List[u32])]) -> Res
             given.push((p, [l.referred(there)]))
         else:
             given.push((p, l.load(&.Mem(env, part.offset), t)?))
+    if takes:
+        start := l.address(env)
+        at := l.header(start)
+        word := l.f.add(.LoadU, .Some(.I32), &[at], imm=4, size=4)
+        kept := l.f.number(.I32, u64(~GLUE))
+        bare := l.two(.And, .I32, word, kept)
+        _ := l.f.add(.Store, .None, &[at, bare], imm=4, size=4)
     .Ok(())

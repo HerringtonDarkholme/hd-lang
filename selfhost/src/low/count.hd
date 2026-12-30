@@ -4,6 +4,7 @@
 use pkg.emit.type_counts.ALL
 use pkg.low.counted.{Lies, one}
 use pkg.low.lower.{At, Lower}
+use pkg.types.intern.NONE
 
 pub use pkg.low.counted.{address, unless_null}
 
@@ -22,6 +23,7 @@ pub fn portion(
     starts: bool,
 ) -> Result[void, string]:
     way := l.program.way(t, of, retain)?
+    l.counted = t
     match (&way, at):
         (.None, _) => pass
         (_, .Mem(a, off)) =>
@@ -30,4 +32,5 @@ pub fn portion(
         _ =>
             vs := l.load(at, t)?
             one(l, &way, &.Values(&vs), retain, starts)
+    l.counted = NONE
     .Ok(())
