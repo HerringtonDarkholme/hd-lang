@@ -819,9 +819,6 @@ pub enum Helper:
     ReleaseKnown
     CtxFind
     CtxNew
-    BytesIndex
-    BytesIndexPair
-    BytesMismatch
     ForbidCheck
     HostCancel
     Fit
@@ -931,7 +928,6 @@ pub enum Shaped:
     RuntimeType(TypeIdParts)
     DynTrap(params: List[u8], results: List[u8])
     DynDispatch(family: Hash128, slot: u32, steps: List[u32], params: List[u8], results: List[u8])
-    BytesIndexSet((u64, u64, u64, u64)?)
     HostPrim(name: string, result: u8?)
     HostCold(
         module: string,
@@ -1017,9 +1013,6 @@ impl Coded for Helper:
             .ReleaseKnown => o.w.u8(37)
             .CtxFind => o.w.u8(45)
             .CtxNew => o.w.u8(46)
-            .BytesIndex => o.w.u8(78)
-            .BytesIndexPair => o.w.u8(79)
-            .BytesMismatch => o.w.u8(80)
             .ForbidCheck => o.w.u8(83)
             .HostCancel => o.w.u8(86)
             .Fit => o.w.u8(92)
@@ -1109,9 +1102,6 @@ impl Coded for Helper:
             37 => .Some(.ReleaseKnown)
             45 => .Some(.CtxFind)
             46 => .Some(.CtxNew)
-            78 => .Some(.BytesIndex)
-            79 => .Some(.BytesIndexPair)
-            80 => .Some(.BytesMismatch)
             83 => .Some(.ForbidCheck)
             86 => .Some(.HostCancel)
             92 => .Some(.Fit)
@@ -1295,9 +1285,6 @@ impl Coded for Shaped:
                 steps.put(o)
                 params.put(o)
                 results.put(o)
-            .BytesIndexSet(x) =>
-                o.w.u8(77)
-                x.put(o)
             .HostPrim(name, result) =>
                 o.w.u8(82)
                 name.put(o)
@@ -1444,7 +1431,6 @@ fn shaped(kind: u8, i: &mut In) -> Shaped?:
             70 => .RuntimeType(read(i)?)
             71 => .DynTrap(read(i)?, read(i)?)
             144 => .DynDispatch(read(i)?, read(i)?, read(i)?, read(i)?, read(i)?)
-            77 => .BytesIndexSet(read(i)?)
             82 => .HostPrim(read(i)?, read(i)?)
             84 => .HostCold(read(i)?, read(i)?, read(i)?, read(i)?, read(i)?, read(i)?)
             85 => .HostPoll(read(i)?, read(i)?, read(i)?, read(i)?, read(i)?, read(i)?)

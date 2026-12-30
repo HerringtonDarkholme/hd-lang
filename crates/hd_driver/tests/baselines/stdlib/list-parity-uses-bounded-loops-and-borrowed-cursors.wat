@@ -72,25 +72,25 @@
       local.get $t1
       i32.store $heap offset=8
       local.get $t4
-      i32.const 972 ;; &"aa"
+      i32.const 984 ;; &"aa"
       i32.const 2
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
       local.set $t1
       local.get $t4
-      i32.const 974 ;; &"ab"
+      i32.const 986 ;; &"ab"
       i32.const 2
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
       local.set $t1
       local.get $t4
-      i32.const 976 ;; &"bbb"
+      i32.const 988 ;; &"bbb"
       i32.const 3
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
       local.set $t1
       local.get $t4
-      i32.const 979 ;; &"cc"
+      i32.const 991 ;; &"cc"
       i32.const 2
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
@@ -480,7 +480,7 @@
       local.get $t2
       i32.store $heap offset=8
       local.get $t3
-      i32.const 981 ;; &"new"
+      i32.const 993 ;; &"new"
       i32.const 3
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
@@ -618,7 +618,7 @@
       end
       i32.const 0
       local.set $t7
-      i32.const 984 ;; &"empty"
+      i32.const 996 ;; &"empty"
       i32.const 5
       local.set $t3
       local.set $t4
@@ -1046,7 +1046,7 @@
   (func $compact (param $items i32)
     ;; 8 |     items.dedup_by_key(fn(item): item.len())
     local.get $items
-    i32.const 9
+    i32.const 10
     call $"impl[T] List[T] #2.dedup_by_key[string, usize, compact#closure1]"
   )
   (func $search (param $items i32) (param $t1 i32) (result i32 i32) (local $value i32) (local $t0 i32)
@@ -1077,7 +1077,7 @@
     block
       local.get $items
       local.get $value
-      i32.const 10
+      i32.const 11
       call $"impl[T] List[T] #2.binary_search_by_key[usize, usize, search#closure1]"
       local.set $items
       local.set $t1
@@ -1177,25 +1177,25 @@
       local.get $t1
       i32.store $heap offset=8
       local.get $t4
-      i32.const 1576 ;; &"aa"
+      i32.const 1588 ;; &"aa"
       i32.const 2
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
       local.set $t1
       local.get $t4
-      i32.const 1578 ;; &"ab"
+      i32.const 1590 ;; &"ab"
       i32.const 2
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
       local.set $t1
       local.get $t4
-      i32.const 1580 ;; &"bbb"
+      i32.const 1592 ;; &"bbb"
       i32.const 3
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
       local.set $t1
       local.get $t4
-      i32.const 1583 ;; &"cc"
+      i32.const 1595 ;; &"cc"
       i32.const 2
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
@@ -1585,7 +1585,7 @@
       local.get $t2
       i32.store $heap offset=8
       local.get $t3
-      i32.const 1585 ;; &"new"
+      i32.const 1597 ;; &"new"
       i32.const 3
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
@@ -1723,7 +1723,7 @@
       end
       i32.const 0
       local.set $t7
-      i32.const 1588 ;; &"empty"
+      i32.const 1600 ;; &"empty"
       i32.const 5
       local.set $t3
       local.set $t4
@@ -2151,7 +2151,7 @@
   (func $compact (param $items i32)
     ;; 8 |     items.dedup_by_key(fn(item): item.len())
     local.get $items
-    i32.const 9
+    i32.const 10
     call $"impl[T] List[T] #2.dedup_by_key[string, usize, compact#closure1]"
   )
   (func $search (param $items i32) (param $t1 i32) (result i32 i32) (local $value i32) (local $t0 i32)
@@ -2182,7 +2182,7 @@
     block
       local.get $items
       local.get $value
-      i32.const 10
+      i32.const 11
       call $"impl[T] List[T] #2.binary_search_by_key[usize, usize, search#closure1]"
       local.set $items
       local.set $t1

@@ -3,13 +3,13 @@
   (import "fixture" "dbg[(List[string]...)]" (func $"dbg[(List[string]...)]" (param i32 i32 i32 i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 7 funcref))
+  (import "fixture" "table0" (table $table0 8 funcref))
   (func $function_value#1 (param $env i32) (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $ctx i32)
     ;; 8 |     let show: fn((List[string]...,)) -> void = dbg
     local.get $t0
     local.get $t1
     local.get $t2
-    i32.const 784 ;; &"1\u{1f}8\u{1f}48\u{1f}main.hd"
+    i32.const 796 ;; &"1\u{1f}8\u{1f}48\u{1f}main.hd"
     i32.const 14
     call $"dbg[(List[string]...)]"
   )
@@ -18,7 +18,7 @@
     local.get $values.0.buffer.ptr
     local.get $values.0.buffer.capacity
     local.get $values.0.len
-    i32.const 798 ;; &"1\u{1f}5\u{1f}5\u{1f}main.hd"
+    i32.const 810 ;; &"1\u{1f}5\u{1f}5\u{1f}main.hd"
     i32.const 13
     call $"dbg[(List[string]...)]"
   )
