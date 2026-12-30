@@ -485,11 +485,13 @@ movebytes(Fn *fn)
 	return any;
 }
 
-/* A variable of a loop that goes on by a constant. */
+/* A variable of a loop that goes on by a constant.  The blocks that jump back
+ * to h have their places in the dominators' tree from lo to hi. */
 typedef struct {
 	Blk *h;
 	Phi *p;
 	int64_t c;
+	uint lo, hi;
 } Step;
 
 /* base + (v << k), or base + v * k, of such a variable or its next value */
@@ -577,13 +579,19 @@ steps(Fn *fn, Tree *t, Step **st, uint *of)
 	Ins *i;
 	Ref r;
 	int64_t c;
-	uint a, n, back;
+	uint a, n, back, at, lo, hi;
 
 	n = 0;
 	for (b=fn->start; b; b=b->link) {
-		for (a=0; a<b->npred && !covers(t, b, b->pred[a]); a++)
-			;
-		if (a == b->npred)
+		lo = -1;
+		hi = 0;
+		for (a=0; a<b->npred; a++)
+			if (covers(t, b, b->pred[a])) {
+				at = t->at[b->pred[a]->id];
+				lo = at < lo ? at : lo;
+				hi = at > hi ? at : hi;
+			}
+		if (lo > hi)
 			continue;
 		for (p=b->phi; p; p=p->link) {
 			r = R;
@@ -602,7 +610,8 @@ steps(Fn *fn, Tree *t, Step **st, uint *of)
 			|| !isconbits(fn, i->arg[1], &c) || of[i->to.val])
 				continue;
 			vgrow(st, ++n + 1);
-			(*st)[n] = (Step){b, p, i->op == Osub ? (int64_t)-(uint64_t)c : c};
+			(*st)[n] = (Step){b, p, i->op == Osub ? (int64_t)-(uint64_t)c : c,
+				lo, hi};
 			of[p->to.val] = 2*n;
 			of[i->to.val] = 2*n + 1;
 		}
@@ -651,6 +660,12 @@ loopaddrs(Fn *fn)
 	uint *of, a, m, n, nel, nin, nt;
 	int any;
 
+	m = 0;
+	for (b=fn->start; b && !m; b=b->link)
+		for (a=0; a<b->npred; a++)
+			m |= b->pred[a]->id >= b->id;
+	if (!m)
+		return 0; /* no loop */
 	nt = fn->ntmp;
 	of = alloc(nt * sizeof of[0]);
 	st = vnew(0, sizeof st[0], PFn);
@@ -709,16 +724,14 @@ loopaddrs(Fn *fn)
 			continue;
 		p = s->p;
 		for (; f<g; f++) {
-			b = fn->rpo[f->blk];
-			for (a=0; a<p->narg; a++)
-				if (covers(&t, h, p->blk[a])
-				&& !covers(&t, b, p->blk[a]))
-					break;
-			if (a == p->narg)
+			n = f->blk;
+			/* in each trip? */
+			if (t.at[n] <= s->lo && s->hi - t.at[n] < t.size[n])
 				break;
 		}
 		if (f == g)
 			continue;
+		b = fn->rpo[f->blk];
 		any = 1;
 		r = newtmp("elem", Kw, fn);
 		k = f->op == Oshl ? (uint64_t)s->c << (f->k & 31)
@@ -810,18 +823,26 @@ constsum(Fn *fn, Ref *r, int cls, int64_t n)
 /* A load or a store of heap + extuw(x + c) + d is one of heap + extuw(x) +
  * (c + d) for a small c + d, which its operand holds, where x + c needs an
  * instruction and a register. LLVM moves an addition that it knows not to wrap
- * (X86DAGToDAGISel::matchAddress). Returns 0 if there is none. O(I) */
+ * (X86DAGToDAGISel::matchAddress).
+ *
+ * arm64 has no operand of two registers and a constant, so there heap +
+ * extuw(x) is one value for all fields of x, which gcm places.
+ *
+ * Returns 0 if there is none. O(I) */
 int
 fieldaddrs(Fn *fn)
 {
 	Blk *b;
 	Ins *i, *x, *a, *ni;
-	Ref r, w, h, to;
+	Ref r, w, h, to, *sum;
 	int64_t c, d;
 	uint nins;
 	int k, any;
 
 	any = 0;
+	sum = 0;
+	if (T.arm64)
+		sum = alloc(fn->ntmp * sizeof sum[0]);
 	for (b=fn->start; b; b=b->link) {
 		ni = 0;
 		nins = 0;
@@ -851,13 +872,17 @@ fieldaddrs(Fn *fn)
 				for (x=b->ins; x<i; x++)
 					addins(&ni, &nins, x);
 			}
-			w = newtmp("fld", Kl, fn);
-			addins(&ni, &nins, &(Ins){.op = Oextuw, .cls = Kl,
-				.to = w, .arg = {r}});
-			to = newtmp("fld", Kl, fn);
-			addins(&ni, &nins, &(Ins){.op = Oadd, .cls = Kl,
-				.to = to, .arg = {h, w}});
-			w = to;
+			w = sum && rtype(r) == RTmp ? sum[r.val] : R;
+			if (req(w, R)) {
+				x = &(Ins){.op = Oextuw, .cls = Kl,
+					.to = newtmp("fld", Kl, fn), .arg = {r}};
+				addins(&ni, &nins, x);
+				w = newtmp("fld", Kl, fn);
+				addins(&ni, &nins, &(Ins){.op = Oadd, .cls = Kl,
+					.to = w, .arg = {h, x->to}});
+				if (sum && rtype(r) == RTmp)
+					sum[r.val] = w;
+			}
 			to = newtmp("fld", Kl, fn);
 			addins(&ni, &nins, &(Ins){.op = Oadd, .cls = Kl,
 				.to = to, .arg = {w, getcon(c + d, fn)}});
