@@ -143,6 +143,7 @@ compile(Fn *fn, FILE *outf)
 	check(fn);
 	gvn(fn);
 	simplcfg(fn);
+	movebytes(fn);
 	filluse(fn);
 	filldom(fn);
 	gcm(fn);

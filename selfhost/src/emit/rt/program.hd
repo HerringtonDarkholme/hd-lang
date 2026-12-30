@@ -3,7 +3,6 @@
 use std.collections.{Map, Set}
 
 use pkg.emit.code.{I32, I64}
-use pkg.emit.rt.write.{Asm, new_asm}
 use pkg.emit.runtime.Runtime
 use pkg.emit.sym.{LTy, Sym}
 use pkg.emit.tables.ConstInit
@@ -88,9 +87,6 @@ pub struct Program:
 
 impl Program:
     ## A new function of the runtime, named `name`.
-    pub fn func(&self, name: string, params: List[u8], results: List[u8]) -> Asm:
-        new_asm(name, params, results, self.memory64)
-
     pub fn build(&self, name: string, params: List[u8], results: List[u8]) -> Rt:
         new_rt(
             name,

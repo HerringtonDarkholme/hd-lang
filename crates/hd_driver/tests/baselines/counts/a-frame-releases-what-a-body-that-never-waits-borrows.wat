@@ -929,8 +929,7 @@
     i32.eqz
     if
       call $rt:frame'1
-      local.set $t0
-      local.get $t0
+      local.tee $t0
       local.get $t0
       i32.load $heap offset=12
       i32.const 128

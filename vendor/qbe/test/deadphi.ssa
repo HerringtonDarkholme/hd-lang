@@ -1,0 +1,50 @@
+# what a constant jump decides is known below it: no jump is left
+
+export
+function w $f(w %x) {
+@start
+	%bits =w copy 0
+	%total =w add %bits, 64
+	%c =w csltw %total, 128
+	jnz %c, @some, @full
+@some
+	%a =w shl %x, 1
+	jmp @next
+@full
+	%b =w sub %total, 128
+	jmp @next
+@next
+	%n =w phi @some %total, @full %b
+	%v =w phi @some %a, @full %x
+	%d =w csltw %n, 65
+	jnz %d, @small, @large
+@small
+	%r1 =w add %v, %n
+	ret %r1
+@large
+	%r2 =w mul %v, %n
+	ret %r2
+}
+
+# a loop below a dead way in keeps its own edge
+export
+function w $g(w %x) {
+@start
+	%c =w copy 0
+	jnz %c, @dead, @loop
+@dead
+	%y =w mul %x, 3
+	jmp @loop
+@loop
+	%i =w phi @start 0, @dead %y, @loop %j
+	%j =w add %i, 1
+	%e =w csltw %j, %x
+	jnz %e, @loop, @end
+@end
+	ret %j
+}
+
+# >>> driver
+# extern int f(int), g(int);
+# int main() { return !(f(5) == 74 && g(7) == 7 && g(-1) == 1); }
+# <<<

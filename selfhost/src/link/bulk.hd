@@ -3,8 +3,7 @@
 ## place. A length up to 16 bytes takes its exact widths; one up to 31 takes
 ## its first and its last 16, which overlap, as in glibc's `memcpy`. A longer
 ## one keeps the instruction, and one known only when it runs calls the helper
-## of `pkg.emit.rt.bulk`. Native code keeps that one too, as it is a call of C's
-## `memmove` or `memset`, which have classes of their own.
+## of `pkg.emit.rt.bulk`.
 ##
 ## Every load precedes every store, so the ranges may overlap, and the piece
 ## that ends last is stored first, so a trap leaves the memory unwritten.
@@ -46,10 +45,10 @@ let SMALL: u64 = 31
 type Piece = (u32, u32)
 
 ## The helpers that [`run`] calls: a copy between two memories, by their
-## numbers, or a fill of one; `.None` where the instruction stays.
+## numbers, or a fill of one.
 pub trait Helpers:
-    fn copy(&mut self, from: u32, to: u32) -> u32?
-    fn fill(&mut self, memory: u32) -> u32?
+    fn copy(&mut self, from: u32, to: u32) -> u32
+    fn fill(&mut self, memory: u32) -> u32
 
 # Locals that no operation needs after its end, one set a function.
 struct Scratch:
@@ -124,12 +123,8 @@ pub fn run[H < Helpers](f: &mut Func, data: &Data, helpers: &mut H) -> bool:
                     .None => a.short(u32(n), copying, byte)
                 made.push((first, k + 1, a.out))
             .None =>
-                named := if copying: helpers.copy(from, to) else: helpers.fill(to)
-                match named:
-                    .Some(id) => made.push((k, k + 1, [call(id)]))
-                    .None => pass
-    if made.is_empty():
-        return false
+                id := if copying: helpers.copy(from, to) else: helpers.fill(to)
+                made.push((k, k + 1, [call(id)]))
     let mut e = edit(f, 4 * made.len())
     for (first, end, code) in &made:
         e.upto(first)
@@ -381,16 +376,15 @@ tests:
     # The helpers by number: 100 copies, 200 fills.
     struct Numbers:
         asked: usize = 0
-        native: bool = false
 
     impl Helpers for Numbers:
-        fn copy(&mut self, from: u32, to: u32) -> u32?:
+        fn copy(&mut self, from: u32, to: u32) -> u32:
             self.asked += 1
-            if self.native: .None else: .Some(100 + 10 * from + to)
+            100 + 10 * from + to
 
-        fn fill(&mut self, memory: u32) -> u32?:
+        fn fill(&mut self, memory: u32) -> u32:
             self.asked += 1
-            if self.native: .None else: .Some(200 + memory)
+            200 + memory
 
     fn func(text: string, memory64: bool) -> Func:
         # The destination, the source and a byte, by their classes.
@@ -533,9 +527,3 @@ tests:
         )
         assert(run(&mut f, &no_data(), &mut Numbers {}))
         assert_equal(case.text(&f), "get 0; get 1; get 2; call 110; get 0; get 2; get 2; call 200")
-
-    it("native code keeps the instruction of a length known only when it runs"):
-        text := "get 0; get 1; get 2; MemoryCopy 1 0; get 0; get 2; get 2; MemoryFill 0"
-        let mut f = func(text, false)
-        assert(!run(&mut f, &no_data(), &mut Numbers { native: true }))
-        assert_equal(case.text(&f), case.text(&func(text, false)))

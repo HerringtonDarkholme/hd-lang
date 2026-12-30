@@ -18,6 +18,20 @@ exit: 0
 7126
 14231
 == @build: native
-host failed: a native build runs on hd's own engine: test with `--features native`
+exit: 0
+-- stdout
+7105
+2765
+7106
+97756
+7126
+14231
 == @build: native release
-host failed: a native build runs on hd's own engine: test with `--features native`
+exit: 0
+-- stdout
+7105
+2765
+7106
+97756
+7126
+14231

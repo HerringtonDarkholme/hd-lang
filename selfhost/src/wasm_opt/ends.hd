@@ -175,7 +175,6 @@ impl Calls:
     pub fn apply(&self, f: &mut Func, jumped: bool) -> bool:
         if self.to.is_empty():
             return false
-        low := f.is_low()
         let mut at: List[usize] = []
         for k in 0..f.body.len():
             match f.body[k]:
@@ -185,7 +184,7 @@ impl Calls:
                             f.body[k] = .Call(next, site)
                             next
                         .None => id
-                    if self.leaves[id].is_some() && !low:
+                    if self.leaves[id].is_some():
                         at.push(k)
                 _ => pass
         if at.is_empty():

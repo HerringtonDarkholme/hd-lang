@@ -514,7 +514,14 @@ impl['a] Lower['a]:
                 match self.b.decode_place(facts.emptied(&*self.b, *i)).map(fn(p): p.root):
                     .Some(.Value(v)) if !is_const(v) => _ := self.kept.insert(v)
                     _ => pass
-        for (l, row) in &facts.storage[usize(self.sub)]:
+        rows := &facts.storage[usize(self.sub)]
+        let mut arrives: Map[u32, u32] = {}
+        if rows.any(fn(r): r._1 == GIVEN):
+            for (p, vs) in given:
+                match vs.first():
+                    .Some(v) => arrives[p] = v
+                    .None => pass
+        for (l, row) in rows:
             if row & STORED_IN < IN_HOME || row & STORED_IN == IN_ENVIRONMENT:
                 continue
             # One that the function's frame has.
@@ -522,8 +529,7 @@ impl['a] Lower['a]:
                 continue
             t := self.b.local_ty[usize(l)]
             self.homes[l] = if row == GIVEN:
-                from := given.iter().find(fn(g): g._0 == l).ok_or("a parameter that nothing gives")?
-                self.address(from._1[0])
+                self.address(arrives.get(&l).copied().ok_or("a parameter that nothing gives")?)
             else if row == NAMES_ANOTHER:
                 _ := self.named.insert(l)
                 p := self.b.decode_place(self.b.a[usize(self.b.b[usize(facts.declared[usize(l)])])])

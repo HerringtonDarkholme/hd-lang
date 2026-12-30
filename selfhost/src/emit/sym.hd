@@ -1393,7 +1393,6 @@ fn shaped(kind: u8, i: &mut In) -> Shaped?:
                     read(i)?,
                 )
             6 => .CheckedPoll(read(i)?, read(i)?)
-            145 => .RootStart(read(i)?, read(i)?, read(i)?)
             8 => .TestPoll(read(i)?, read(i)?)
             9 => .TestInit(read(i)?)
             10 => .TestPollPart(read(i)?)
@@ -1454,6 +1453,7 @@ fn shaped(kind: u8, i: &mut In) -> Shaped?:
             135 => .Race(read(i)?, read(i)?, read(i)?, read(i)?)
             136 => .RaceDrop(read(i)?, read(i)?, read(i)?)
             137 => .All(read(i)?, read(i)?)
+            145 => .RootStart(read(i)?, read(i)?, read(i)?)
             _ => return .None
     )
 

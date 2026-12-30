@@ -185,6 +185,13 @@ impl Program:
         let (at, size) = self.parts[part]
         [for k in 0..size / 4 => word(bytes, at + 4 * k)]
 
+    ## The rows of the table `part`, which have `width` words each.
+    ##
+    ## Cost: a list for each row, so not for a table with a row for each function.
+    pub fn rows(&self, bytes: &List[u8], part: usize, width: usize) -> List[List[u32]]:
+        words := self.words(bytes, part)
+        [for k in 0..words.len() / width => words.slice(k * width, (k + 1) * width)]
+
 tests:
     use std.testing.assert_equal
 
@@ -203,6 +210,7 @@ tests:
         assert_equal(read.start, 7)
         assert_equal(read.words(&bytes, EXPORTS), [3, 3, FUNCTION, 7])
         assert_equal(read.words(&bytes, ITEMS), [NONE, 0])
+        assert_equal(read.rows(&bytes, EXPORTS, 2), [[3, 3], [FUNCTION, 7]])
         assert(read.words(&bytes, CODE).is_empty())
         let (at, size) = read.part(TEXT)
         assert_equal(bytes.slice(at, at + size), "namame".to_utf8())
