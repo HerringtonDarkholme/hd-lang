@@ -287,8 +287,8 @@ pub struct Em:
     pub spill: u32?
     pub call_area: (u32, u32)?
     pub pinned: bool
-    ## The signature of each closure that the code calls directly, by key, in a
-    ## build that is not optimized (`pkg.emit.pack`).
+    ## The signature of each closure that the code calls directly, by key
+    ## (`pkg.emit.clean`, `pkg.emit.pack`).
     pub closures: Map[Hash128, (List[u8], List[u8])]
     ## By body number: how often each value is used, what a body says of
     ## its loans, whether a type of one counts, and those whose local types

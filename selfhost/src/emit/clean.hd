@@ -11,8 +11,9 @@
 ## too little of is left to the link.
 ##
 ## Cost: those passes once a function, and a step for each name of the unit.
+use pkg.emit.code.{F32, F64, I32, I64}
 use pkg.emit.emitter.Em
-use pkg.emit.request.{READY, ROW_PARAMS, SUSPENDS}
+use pkg.emit.request.{READY, ROW_PARAMS, SUSPENDS, WASM64}
 use pkg.emit.sym.{Global, Helper, Part, Shaped, Sym}
 use pkg.emit.unit.{Func, LOCAL, Unit}
 use pkg.hash.xxh3.Hash128
@@ -124,7 +125,25 @@ pub fn environment(em: &mut Em, unit: &Unit) -> Result[Env, string]:
             .Tracing => env.tracing = at
             .HeapFloor => env.floor = at
             _ => pass
+    if em.link.verifies():
+        for k in 0..unit.defines.len() + 1:
+            match unlisted(function(unit, k), unit, &env):
+                .Some(key) => return .Err("a call of ${key.hex()}, which the request does not list")
+                .None => pass
     .Ok(env)
+
+# An instance that `f` calls and the request says nothing of, for its function:
+# another request may, which lists it for another function, and give other bytes.
+fn unlisted(f: &Func, unit: &Unit, env: &Env) -> Hash128?:
+    for i in &f.body:
+        let .Call(to, _) = i else:
+            continue
+        at := usize(to & ~LOCAL)
+        if env.arity[at].is_none():
+            match &unit.names[at]:
+                .Inst(key) => return .Some(key)
+                _ => pass
+    .None
 
 # What function `name` pops and pushes; `.None` when the request does not say.
 fn arity(em: &mut Em, unit: &Unit, name: &Sym) -> Result[(u32, u32)?, string]:
@@ -139,12 +158,13 @@ fn arity(em: &mut Em, unit: &Unit, name: &Sym) -> Result[(u32, u32)?, string]:
             .Inst(key) if key == em.key =>
                 .Some((u32(unit.main.params.len()), u32(unit.main.results.len())))
             .Inst(key) =>
-                match em.link.callee_at(key):
-                    .Some(at) => called(em, at, .None)?
-                    .None =>
+                match (runtime(em, key), em.link.callee_at(key)):
+                    (.Some(of), _) => .Some((of._0, u32(of._1.len())))
+                    (_, .Some(at)) => called(em, at, .None)?
+                    _ =>
                         match em.closures.get(&key):
                             .Some(of) => .Some((u32(of._0.len()), u32(of._1.len())))
-                            .None => runtime(em, key)
+                            .None => .None
             .Part(key, part) =>
                 match em.link.callee_at(key):
                     .Some(at) => called(em, at, .Some(part))?
@@ -179,30 +199,35 @@ fn called(em: &mut Em, at: u32, part: Part?) -> Result[(u32, u32)?, string]:
             _ => .None
     )
 
-## The same of a function of std's runtime that emitted code calls.
-pub fn runtime(em: &Em, key: Hash128) -> (u32, u32)?:
+## How many values a function of std that emitted code itself calls takes, and the
+## classes of what it gives; `.None` for any other. Such a call is among no
+## instance's calls, so this says it whatever else the request asks for: a
+## unit is the same bytes in each.
+pub fn runtime(em: &Em, key: Hash128) -> (u32, List[u8])?:
     r := &em.link.runtime
-    if [
-        r.retain,
-        r.release,
-        r.retain_known,
-        r.release_known,
-        r.loan_share,
-        r.loan_unshare,
-    ].contains(&key):
-        .Some((1, 0))
+    address := if em.link.on(WASM64): I64 else: I32
+    if [r.retain, r.retain_known, r.loan_share, r.loan_unshare].contains(&key):
+        .Some((1, []))
+    else if key == r.release || key == r.release_known:
+        .Some((1, [address]))
     else if key == r.loan_shared:
-        .Some((1, 1))
+        .Some((1, [I32]))
     else if key == r.marking:
-        .Some((0, 1))
-    else if key == r.str_eq || key == r.text_after:
-        .Some((4, 1))
+        .Some((0, [I32]))
+    else if key == r.str_eq:
+        .Some((4, [I32]))
+    else if key == r.text_after:
+        .Some((4, [address]))
     else if key == r.str_append:
-        .Some((4, 2))
+        .Some((4, [address, address]))
     else if key == r.fmt_i64 || key == r.fmt_u64:
-        .Some((2, 2))
+        .Some((2, [address, address]))
     else:
-        .None
+        # The power at `f64`, the remainder and the power at `f32`.
+        match em.link.float_ops.position(fn(of): *of == .Some(key)):
+            .Some(at) =>
+                .Some((2, [if at == 2: F32 else: F64]))
+            .None => .None
 
 ## What a helper pops and pushes; `.None` for one whose counts lie in a boundary
 ## type.
@@ -278,7 +303,7 @@ fn shaped(h: &Shaped) -> (usize, usize)?:
 
 tests:
     use std.testing.{assert, assert_equal}
-    use pkg.emit.code.{I32, new_code}
+    use pkg.emit.code.new_code
     use pkg.emit.emitter.em_of_body
     use pkg.emit.op
     use pkg.emit.rt

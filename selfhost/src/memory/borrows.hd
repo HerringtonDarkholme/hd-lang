@@ -472,7 +472,7 @@ impl Going:
                     list.push(m)
             if changed:
                 b.a[blk] = push_record(b, &list)
-        vacate(b, &self.gone)
+        vacate(b, &[for i in 0..n if self.gone[i] => word(i)])
 
 # The members of block `blk`, onto `work`, the first one last.
 fn members(b: &Body, blk: u32, work: &mut List[u32]) -> void:
