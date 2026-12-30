@@ -16,6 +16,7 @@ pub use crate::front::op as front_op;
 pub use crate::front::{
     probe_corrupt_leaves, probe_front_request, probe_session_ended_by, with_front_spawn_limit,
 };
+pub use crate::opt_answers::{back_op, probe_back_request};
 pub use crate::own::test_hooks::{ReadKind, forget_reads, verify_stored_bodies};
 pub use crate::selfhost::crew_answers;
 

@@ -1,13 +1,9 @@
 //! The layouts of types, which the optimizer's stage says (`Stage.layouts` of
 //! `selfhost/src/program/job.hd`), for a development view of a struct.
 //!
-//! Cost: one job for all the types of one ask.
+//! Cost: linear in the decoded layout fields.
 
 use hd_base::wire::Reader;
-use hd_base::{DefId, NotImplemented, Stage, StageResult};
-
-use super::Env;
-use super::opt_stage::{LAYOUTS, Made};
 
 /// Bytes of a value with values that no value of its type has: the unsigned
 /// scalar at `offset` holds only `start..=end`, which wraps.
@@ -50,63 +46,23 @@ pub struct FieldLayout {
     pub at: Place,
 }
 
-impl Env<'_> {
-    /// The whole layout of each of `types`, structs with no parameter.
-    pub(super) fn type_layouts(&self, types: &[DefId]) -> StageResult<Vec<TypeLayout>> {
-        let layouts = self.layouts(types, |r| TypeLayout {
-            cycle_capable: r.u8() != 0,
-            name: r.str().to_owned(),
-            at: place(r),
-            fields: (0..r.count())
-                .map(|_| FieldLayout {
-                    path: r.str().to_owned(),
-                    ty: r.str().to_owned(),
-                    offset: r.u32(),
-                    at: place(r),
-                })
-                .collect(),
-        })?;
-        let too_large =
-            |why| NotImplemented::limit(Stage::Emit, hd_base::diag::Code::TYPE_TOO_LARGE, why);
-        (layouts.into_iter())
-            .map(|layout| layout.map_err(too_large))
-            .collect()
-    }
-
-    /// What `read` reads of each of `types`, or why it has no layout.
-    fn layouts<T>(
-        &self,
-        types: &[DefId],
-        read: impl Fn(&mut Reader<'_>) -> T,
-    ) -> StageResult<Vec<Result<T, String>>> {
-        if types.is_empty() {
-            return Ok(Vec::new());
-        }
-        let made = self.run_job(
-            |w| {
-                w.u8(LAYOUTS);
-                self.rows(w, |rows| rows.defs(types));
-            },
-            |r| {
-                Some(
-                    types
-                        .iter()
-                        .map(|_| match r.u8() {
-                            0 => Err(r.str().to_owned()),
-                            _ => Ok(read(r)),
-                        })
-                        .collect(),
-                )
-            },
-        );
-        match made {
-            Ok(Made::Done(done)) => Ok(done),
-            Ok(Made::Refused(why)) | Err(why) => Err(NotImplemented::bug(
-                Stage::Emit,
-                format!("the `opt` stage did not lay types out: {why}"),
-            )),
-        }
-    }
+/// Decodes one `TypeLayout` written by `pkg.layout.shown.write_layout`.
+pub(super) fn read_layout(bytes: &[u8]) -> Option<TypeLayout> {
+    let mut r = Reader::new(bytes);
+    let layout = TypeLayout {
+        cycle_capable: r.u8() != 0,
+        name: r.str().to_owned(),
+        at: place(&mut r),
+        fields: (0..r.count())
+            .map(|_| FieldLayout {
+                path: r.str().to_owned(),
+                ty: r.str().to_owned(),
+                offset: r.u32(),
+                at: place(&mut r),
+            })
+            .collect(),
+    };
+    (r.ok() && r.at_end()).then_some(layout)
 }
 
 fn place(r: &mut Reader<'_>) -> Place {

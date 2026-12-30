@@ -1,80 +1,58 @@
-//! The link of a program: one linear-memory module from collection's output
-//! and the owned bodies of its instances. The link itself is one job of the
-//! code stage (`selfhost/src/link/program.hd`); this is the driver's side: the
-//! job, the entries of the unit store that it asks for (#2423,
-//! `docs/compiler/wasm.md` §23.41), the requests to the emitter, which hold
-//! bodies that the driver has, and what a REPL session keeps of it.
+//! Thin Rust host for the `code` stage (`selfhost/src/link/program.hd`):
+//! runs `Asked::Link`, `Asked::Units`, and `Asked::Part` (`Crew`) on behalf of
+//! the back-half coordinator (`selfhost/src/program/coordinator.hd`), serving
+//! zero-copy body bytes from `Run::blobs` (no `KeptBody` or `Body::of` copy)
+//! and unit bytes from `UnitBytes`, and storing the finished module directly
+//! into `Run` without copying Wasm back through the coordinator.
 //!
-//! An entry's key is `unit`; its sections are the instances that the unit's
-//! emission read, the types it names, the unit, and the finalized red-green
-//! reads checked and built inside `selfhost/src/link/units.hd`.
+//! Cost: one copy of each question/answer crossing `code_stage`, O(1) blob
+//! lookup per emitted body, and parallel execution across chunks and units.
 
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::tir::{Body, BodyKind, SourceAt, u32_of};
-use hd_base::diag::Code;
+use crate::tir::NONE;
 use hd_base::wire::{Reader, Writer};
-use hd_base::{Hash128, HashMap, NotImplemented, PathId, Stage, StageResult};
+use hd_base::{Hash128, NotImplemented, Stage, StageResult};
 use hd_cache::EntryKind;
 
-use super::collected::Providers;
-use super::opt_answers::Question;
-use super::own::kept::KeptBody;
+use super::opt_answers::{Question, back_op};
 use super::selfhost::{self, Asked, Crew, StageRunner};
 use super::unit_bytes::UnitBytes;
-use super::unit_decls::Decls;
-use super::{CacheSection, CollectOut, Env, Goal, ProgramTables, Run, lock};
+use super::{CacheSection, Env, Run, lock};
+
+/// One chunk's link input prepared by the back-half coordinator.
+struct ChunkJob<'a> {
+    stores: bool,
+    job: &'a [u8],
+    /// The file that `job` ends with, for each request of the emitter.
+    file: &'a [u8],
+    /// Each distinct body's `BlobId` in `Run::blobs`.
+    bodies: Vec<u32>,
+    body_read: Vec<AtomicBool>,
+    /// Each instance row's body index (`NONE` when bodiless).
+    instances: Vec<u32>,
+}
+
+/// Outcome of linking one chunk in `code_stage`.
+enum ChunkResult {
+    Ok {
+        wasm: Vec<u8>,
+        functions: Vec<crate::wasm::FunctionOrigins>,
+        form: Vec<u8>,
+        emitted: Vec<u32>,
+        decoded: Vec<u32>,
+    },
+    Refused {
+        why: u8,
+        code: String,
+        row: u32,
+        words: String,
+    },
+}
 
 impl Run<'_> {
-    /// `link`: one linear-memory module from collection's output and every
-    /// instance's TIR body.
-    pub(super) fn link(&self) {
-        let Some(p) = self.program.get() else {
-            return;
-        };
-        // A link of a session, a mapped build or a fixture is not stored.
-        let stored = !self.map_instructions
-            && self.session.is_none()
-            && !matches!(self.goal, Goal::Fixture { .. });
-        if let Some(chunks) = self.chunk_collects.get() {
-            // Each chunk links its own copy of the code its cases share, from
-            // the owned bodies the run holds once; the chunks link at once.
-            let numbered: Vec<_> = chunks.iter().enumerate().collect();
-            let built = crate::sched::par_map(&numbered, |&(k, c)| self.link_program(p, c, k));
-            let Some(wasm) = built.into_iter().collect::<Option<Vec<Vec<u8>>>>() else {
-                return;
-            };
-            let cases = self.chunk_cases.get().map_or(&[][..], Vec::as_slice);
-            let manifest: Vec<u8> = cases.iter().flat_map(|n| n.to_le_bytes()).collect();
-            let mut sections: Vec<&[u8]> = vec![&manifest];
-            sections.extend(wasm.iter().map(Vec::as_slice));
-            if let Some(c) = chunks.first() {
-                self.put(EntryKind::Link, c.prog_key, &sections);
-            }
-            let _ = self.chunk_wasm.set(wasm);
-            return;
-        }
-        let Some(c) = self.collect.get() else {
-            return;
-        };
-        let Some(wasm) = self.link_program(p, c, 0) else {
-            return;
-        };
-        if stored {
-            // A test program that may split leads with its chunks' case
-            // counts: none for one program.
-            let sections: &[&[u8]] = if self.test_chunks.is_some() {
-                &[&[], &wasm]
-            } else {
-                &[&wasm]
-            };
-            self.put(EntryKind::Link, c.prog_key, sections);
-        }
-        let _ = self.wasm.set(wasm);
-    }
-
-    /// A stored link `sections` ([`Self::link`]) as this run's program or
-    /// chunks; false when they do not decode, and the program is linked.
+    /// A stored link `sections` as this run's program or chunks; false when
+    /// they do not decode, and the program is linked.
     pub(super) fn linked(&self, sections: &[CacheSection]) -> bool {
         if self.test_chunks.is_none() {
             let Some(w) = sections.first() else {
@@ -105,356 +83,302 @@ impl Run<'_> {
             .set(wasm.iter().map(|w| w.to_vec()).collect());
         true
     }
+}
 
-    /// The program `c` links to, chunk `chunk` of a test program that is split,
-    /// or `None` once a stop is reported.
-    fn link_program(&self, p: &ProgramTables, c: &CollectOut, chunk: usize) -> Option<Vec<u8>> {
-        self.with_env(p, |env| {
-            let features = match c.collected.providers {
-                Providers::None => self.features.default,
-                Providers::Libraries => self.features.native,
-                Providers::Other => self.features.external,
-            };
-            #[cfg(feature = "testing")]
-            {
-                use super::collected::Instance;
-                let names = &self.paths;
-                let kept_bodies = c.collected.bodies(p).unwrap_or_default();
-                let bodies = || {
-                    let body = |of: &Instance| {
-                        let kept = kept_bodies.get(of.body as usize)?;
-                        self.kept_body(p, kept)
-                    };
-                    let of =
-                        |of: &Instance| Some((format!("{}#0", names.path(of.item)), body(of)?));
-                    c.collected.instances.iter().filter_map(of).collect()
+impl Env<'_> {
+    /// Runs `code_stage` for all link chunks requested by `Coordinator`
+    /// (`"link_programs"`), keeping finished Wasm and origins directly in
+    /// `Run` so megabytes of Wasm never copy back into the coordinator.
+    pub(super) fn link_programs(&self, bytes: &[u8]) -> Option<Vec<u8>> {
+        let mut r = Reader::new(bytes);
+        let stored_link = r.u8() != 0;
+        let prog_key = r.hash();
+        let is_split_tests = r.u8() != 0;
+        let chunk_cases: Vec<u32> = (0..r.count()).map(|_| r.u32()).collect();
+        let owned_count = r.count();
+        let mut owned_items = Vec::with_capacity(owned_count);
+        for _ in 0..owned_count {
+            owned_items.push((r.hash(), r.u32()));
+        }
+        let count = r.count();
+        let mut chunks = Vec::with_capacity(count);
+        for _ in 0..count {
+            let stores = r.u8() != 0;
+            let file_at = r.u32() as usize;
+            let job = r.blob();
+            let file = job.get(file_at..)?;
+            let b_count = r.count();
+            let bodies: Vec<u32> = (0..b_count).map(|_| r.u32()).collect();
+            let body_read = (0..b_count).map(|_| AtomicBool::new(false)).collect();
+            let i_count = r.count();
+            let instances: Vec<u32> = (0..i_count).map(|_| r.u32()).collect();
+            chunks.push(ChunkJob {
+                stores,
+                job,
+                file,
+                bodies,
+                body_read,
+                instances,
+            });
+        }
+        if !r.ok() || !r.at_end() {
+            return None;
+        }
+        {
+            let mut map = lock(&self.p.back.owned_items);
+            for (h, blob) in owned_items {
+                map.entry(h).or_insert(blob);
+            }
+        }
+        // Release worker `opt` instances before `code_stage` runs.
+        self.run.opt.end_idle();
+        let built = self.run.part("Link", || {
+            if chunks.len() == 1 {
+                vec![self.link_one(&chunks[0])]
+            } else {
+                crate::sched::par_map(&chunks, |chunk| self.link_one(chunk))
+            }
+        })?;
+        let mut wasms = Vec::with_capacity(built.len());
+        let mut session_form = Vec::new();
+        let mut chunk_events = Vec::with_capacity(built.len());
+        for (idx, res) in built.into_iter().enumerate() {
+            match res {
+                ChunkResult::Ok {
+                    wasm,
+                    functions,
+                    form,
+                    emitted,
+                    decoded,
+                } => {
+                    if self.run.map_instructions && idx == 0 {
+                        let _ = self.run.instruction_origins.set(functions);
+                    }
+                    if idx == 0 {
+                        session_form = form;
+                    }
+                    wasms.push(wasm);
+                    chunk_events.push((emitted, decoded));
+                }
+                ChunkResult::Refused {
+                    why,
+                    code,
+                    row,
+                    words,
+                } => {
+                    let mut w = Writer::default();
+                    w.u8(0);
+                    w.u32(crate::tir::u32_of(idx));
+                    w.u8(why);
+                    w.str(&code);
+                    w.u32(row);
+                    w.str(&words);
+                    return Some(w.bytes);
+                }
+            }
+        }
+        if !chunk_cases.is_empty() {
+            let manifest: Vec<u8> = chunk_cases.iter().flat_map(|n| n.to_le_bytes()).collect();
+            let mut sections: Vec<&[u8]> = vec![&manifest];
+            sections.extend(wasms.iter().map(Vec::as_slice));
+            if stored_link {
+                self.run.put(EntryKind::Link, prog_key, &sections);
+            }
+            let _ = self.run.chunk_cases.set(chunk_cases);
+            let _ = self.run.chunk_wasm.set(wasms);
+        } else if let Some(wasm) = wasms.into_iter().next() {
+            if stored_link {
+                let sections: &[&[u8]] = if is_split_tests {
+                    &[&[], &wasm]
+                } else {
+                    &[&wasm]
                 };
-                super::own::test_hooks::observe_prices(env, bodies);
+                self.run.put(EntryKind::Link, prog_key, sections);
             }
-            let link = Link::new(self, (p, env), (c, chunk), features);
-            let made = self.stage(Stage::Link, link.and_then(|link| link.make()))?;
-            // A session's build always links: a REPL input over earlier
-            // modules imports them.
-            if let Some(session) = self.session {
-                // With the entries of the inputs it built, so the next
-                // input's build reads them instead of building them
-                // again (`Run::read_kept`).
-                let earlier = session.linked.clone().unwrap_or_default();
-                let linked = earlier.with(made.form, &c.collected.inits);
-                let _ = self.session_added.set(self.leaves(linked)?);
+            let _ = self.run.wasm.set(wasm);
+        }
+        let mut w = Writer::default();
+        w.u8(1);
+        w.blob(&session_form);
+        w.len_of(&chunk_events);
+        for (emitted, decoded) in chunk_events {
+            w.len_of(&emitted);
+            for row in emitted {
+                w.u32(row);
             }
-            if self.map_instructions {
-                let _ = self.instruction_origins.set(made.functions);
+            w.len_of(&decoded);
+            for bidx in decoded {
+                w.u32(bidx);
             }
-            Some(made.wasm)
-        })
-    }
-}
-
-/// The version of the link's job (`pkg.link.program`).
-const JOB: u32 = 4;
-
-/// The bits of its flags word.
-mod flags {
-    /// Code outside the module may call any function and write any binding.
-    pub(super) const OPEN: u32 = 1;
-    /// A tool asks what each function holds.
-    pub(super) const TOOLS: u32 = 1 << 1;
-    /// A checked build audits its counts.
-    pub(super) const AUDITS: u32 = 1 << 2;
-    /// It is one input of a REPL session.
-    pub(super) const INPUT: u32 = 1 << 3;
-    /// The engine has wide arithmetic.
-    pub(super) const WIDE: u32 = 1 << 4;
-    /// The store keeps its units.
-    pub(super) const STORES: u32 = 1 << 5;
-    /// Each stored unit is emitted again and compared.
-    pub(super) const COMPARES: u32 = 1 << 6;
-}
-
-/// The version of a request to the emitter (`pkg.emit.request`).
-const REQUEST_VERSION: u32 = 25;
-
-/// What a question of the job is, in its last byte (`pkg.link.host`).
-const PARTS: u8 = 1;
-const GET: u8 = 2;
-const PUT: u8 = 3;
-const EMIT: u8 = 4;
-const REQUEST: u8 = 5;
-const KEEP: u8 = 6;
-const INNER: u8 = 7;
-const ASKED: u8 = 8;
-const MADE: u8 = 9;
-const KEEP_MADE: u8 = 10;
-
-/// Why the job makes no module (`pkg.link.units`' `Why`).
-const EMITTER: u8 = 0;
-const LINKER: u8 = 1;
-const LIMIT: u8 = 2;
-const VECTOR: u8 = 3;
-
-/// What the job made.
-struct Linked {
-    wasm: Vec<u8>,
-    functions: Vec<crate::wasm::FunctionOrigins>,
-    /// The linker's form of what a session's modules define, with this one.
-    form: Vec<u8>,
-}
-
-/// One program's link: the job of the code stage that makes its module, and
-/// what the stage asks meanwhile (`pkg.link.program`). It decides which units
-/// come from the store and which are emitted, and their keys.
-struct Link<'r, 'a> {
-    run: &'r Run<'a>,
-    p: &'r ProgramTables,
-    env: &'r Env<'r>,
-    c: &'r CollectOut,
-    /// Which part it is of a test program that is split.
-    chunk: usize,
-    flags: u32,
-    /// The distinct bodies that the instances run.
-    bodies: Vec<Arc<KeptBody>>,
-}
-
-impl<'r, 'a> Link<'r, 'a> {
-    /// Cost: one look at each distinct body.
-    ///
-    /// # Errors
-    /// An item that an instance runs with no body.
-    fn new(
-        run: &'r Run<'a>,
-        (p, env): (&'r ProgramTables, &'r Env<'r>),
-        (c, chunk): (&'r CollectOut, usize),
-        features: crate::wasm::WasmFeatures,
-    ) -> StageResult<Self> {
-        let fixture = matches!(run.goal, Goal::Fixture { .. });
-        let session = run.session.is_some();
-        // A session, a fixture and a build of std itself, whose std is not the
-        // toolchain's, share no unit.
-        let stores = !session && !fixture && run.package != "std";
-        // A link of a session or a fixture is not audited.
-        let audits = cfg!(feature = "checked-report")
-            && run.report()
-            && !fixture
-            && !session
-            && !run.repl_inputs.joined;
-        let flags = [
-            (session || run.repl_inputs.joined, flags::OPEN),
-            (run.map_instructions, flags::TOOLS),
-            (audits, flags::AUDITS),
-            (session, flags::INPUT),
-            (features.wide_arithmetic, flags::WIDE),
-            (stores, flags::STORES),
-            (stores && run.verifies_cache_hits(), flags::COMPARES),
-        ];
-        let bodies =
-            (c.collected.bodies(p)).ok_or_else(|| failed("an instance's item has no body"))?;
-        Ok(Link {
-            run,
-            p,
-            env,
-            c,
-            chunk,
-            flags: (flags.into_iter())
-                .filter(|&(on, _)| on)
-                .fold(0, |all, (_, bit)| all | bit),
-            bodies,
-        })
+        }
+        Some(w.bytes)
     }
 
-    fn on(&self, flag: u32) -> bool {
-        self.flags & flag != 0
-    }
-
-    /// Runs the job in an instance of the code stage.
-    ///
-    /// Cost: the job, one copy of each question and of its answer, and one of
-    /// the units' bytes, which the jobs of its crew are cut from.
-    fn make(&self) -> StageResult<Linked> {
+    fn link_one(&self, chunk: &ChunkJob<'_>) -> ChunkResult {
         let threads = crate::sched::map_width();
         // Two workers a thread, so that a slow core leaves no thread idle for
         // long. Alone, the instance that links does all the work itself.
         let workers = if threads == 1 { 1 } else { 2 * threads };
-        let runner = selfhost::code().map_err(|why| failed(&why))?;
-        let job = self.job(workers);
-        let callee = |row| self.callee(row);
+        let runner = match selfhost::code() {
+            Ok(r) => r,
+            Err(why) => return linker_err(&why),
+        };
         let mut serves = Serves {
-            link: self,
+            env: self,
+            chunk,
             runner,
-            asks: Talk::new(self, &callee),
+            asks: Talk { env: self, chunk },
             inner: None,
-            callee: &callee,
             kept: UnitBytes::default(),
             crew: Crew::new(runner, workers),
             failed: None,
         };
-        let mut stage = runner.code().map_err(|why| failed(&why))?;
+        let mut stage = match runner.code() {
+            Ok(s) => s,
+            Err(why) => return linker_err(&why),
+        };
         let span = hd_base::trace::span("phase", || "link: program".to_owned());
-        let answer = selfhost::answer(&mut *stage, Asked::Link, job, &mut |question| {
-            serves.answer(question)
+        let answer = selfhost::answer(&mut *stage, Asked::Link, chunk.job.to_vec(), &mut |q| {
+            serves.answer(q)
         });
         drop(span);
-        // A question with no answer is why the job made nothing.
         if let Some(failed) = serves.failed {
-            return Err(failed);
+            return ChunkResult::Refused {
+                why: back_op::WHY_LINKER,
+                code: String::new(),
+                row: NONE,
+                words: failed.what,
+            };
         }
-        self.read(answer.map_err(|why| failed(&why))?)
-    }
-
-    /// The job for `workers` instances (`read_job` of `pkg.link.program`).
-    ///
-    /// Cost: one hash of each distinct body, a row for each declaration, and
-    /// one copy of the program's file.
-    fn job(&self, workers: usize) -> Vec<u8> {
-        let (run, c) = (self.run, &self.c.collected);
-        let settings = self.env.link_settings();
-        let mut w = Writer::default();
-        w.u32(JOB);
-        w.blob(&settings);
-        w.u32(self.flags);
-        w.u32(u32_of(workers));
-        w.hash(self.fingerprint());
-        w.hash(self.program());
-        let session = run.session.and_then(|s| s.linked.as_ref());
-        w.blob(session.map_or(&[], crate::wasm::Session::form));
-        self.write_bodies(&mut w);
-        w.blob(&c.file);
-        w.bytes
-    }
-
-    /// What every unit's key holds of the build: the toolchain, the pipeline,
-    /// the profile and the root's settings. Not the program's declarations:
-    /// a unit is keyed on the ones it reaches. Nor the engine of a dev build:
-    /// a unit whose code differs by it holds that itself (`pkg.link.keys`).
-    fn fingerprint(&self) -> Hash128 {
-        let mut h = hd_base::StableHasher::new("emit-unit-run-v5");
-        self.run.hash_run_settings(&mut h);
-        h.u32(self.flags & !(flags::COMPARES | flags::WIDE));
-        h.u8(u8::from(self.run.checked()));
-        h.u8(u8::from(self.run.report()));
-        h.finish()
-    }
-
-    /// What a later build of the same program for the same engine has too,
-    /// whatever it changed: the store keeps what a link made of each unit once
-    /// for each program.
-    fn program(&self) -> Hash128 {
-        let mut h = hd_base::StableHasher::new("link-program-v2");
-        h.hash(self.run.gates.key);
-        h.u32(self.flags & flags::WIDE);
-        h.str(&self.run.package);
-        h.str(&format!("{:?}", self.run.goal));
-        h.u32(u32_of(self.chunk));
-        h.finish()
-    }
-
-    /// Writes what the keys of the units are made from: each body, by its hash
-    /// and the paths it names; those paths; and the fingerprint of each
-    /// declaration of the program.
-    fn write_bodies(&self, w: &mut Writer) {
-        let stores = self.on(flags::STORES);
-        if stores {
-            crate::sched::par_map(&self.bodies, |body| {
-                let _ = body.as_named(&self.run.blobs);
-            });
+        if let Some(err) = lock(&self.p.bodies.own_error).clone() {
+            return linker_err(&err);
         }
-        let mut paths: Vec<Hash128> = Vec::new();
-        let mut at = HashMap::default();
-        w.len_of(&self.bodies);
-        for (idx, body) in self.bodies.iter().enumerate() {
-            let hash = stores.then(|| body.as_named(&self.run.blobs)).flatten();
-            w.u32(u32_of(body.len));
-            w.u8(u8::from(body.kind == BodyKind::Fn));
-            if !stores {
-                continue;
-            }
-            w.u8(u8::from(hash.is_some()));
-            if let Some(named) = hash {
-                w.hash(named.hash);
-                w.len_of(&named.paths);
-                for &path in &named.paths {
-                    w.u32(*at.entry(path).or_insert_with(|| {
-                        paths.push(path);
-                        u32_of(paths.len() - 1)
-                    }));
-                }
-            }
-            let own_item = self
-                .c
-                .collected
-                .own_body_item(idx)
-                .filter(|&def| !self.run.is_std_def(def));
-            w.u8(u8::from(own_item.is_some()));
-            if let Some(def) = own_item {
-                w.hash(self.run.paths.hash(PathId::from_raw(def.raw())));
-            }
-        }
-        w.len_of(&paths);
-        for path in paths {
-            w.hash(path);
-        }
-        let decls = stores.then(|| self.run.decls(self.p));
-        w.u32(decls.map_or(0, |decls| u32_of(decls.deep().len())));
-        for (&path, &deep) in decls.into_iter().flat_map(Decls::deep) {
-            w.hash(path);
-            w.hash(deep);
-        }
-    }
-
-    /// The body of instance `row`; `None` for one with no body of
-    /// its own, whose signature says what its callers read.
-    fn callee(&self, row: u32) -> Option<&Body> {
-        let of = self.c.collected.instances.get(row as usize)?;
-        let body = self.bodies.get(of.body as usize)?;
-        self.run.kept_body(self.p, body)
-    }
-
-    /// The request to the emitter whose bodies are `bodies`, by number, and
-    /// whose part after them is `rest` (`pkg.emit.request`).
-    ///
-    /// # Errors
-    /// The stage names a body that is not there.
-    fn request(&self, bodies: &[u8], rest: &[u8]) -> StageResult<Vec<u8>> {
-        let run = self.run;
-        let settings = self.env.link_settings();
-        let bodies = bodies.as_chunks::<4>().0;
-        let mut held = Writer::default();
-        let of = |number: &[u8; 4]| {
-            let body = self.bodies.get(u32::from_le_bytes(*number) as usize)?;
-            run.kept_body(self.p, body)
+        let mut answer = match answer {
+            Ok(a) => a,
+            Err(why) => return linker_err(&why),
         };
-        let bodies: Option<Vec<&Body>> = bodies.iter().map(of).collect();
-        let bodies = bodies.ok_or_else(another_form)?;
+        let mut r = Reader::new(&answer);
+        if r.u8() == 0 {
+            let why = r.u8();
+            let code = r.str().to_owned();
+            let row = r.u32();
+            let words = r.str().to_owned();
+            let words = if why == back_op::WHY_LINKER {
+                format!("the `code` stage failed: {words}")
+            } else {
+                words
+            };
+            return ChunkResult::Refused {
+                why,
+                code,
+                row,
+                words,
+            };
+        }
+        let reused = r.count();
+        let emitted: Vec<u32> = (0..r.count()).map(|_| r.u32()).collect();
+        let shims = r.count();
+        let worked = r.u32() as usize;
+        let Some(functions) = crate::wasm::read_origins(&mut r) else {
+            return linker_err("a message of another form");
+        };
+        let form = r.blob().to_vec();
+        if !r.ok() {
+            return linker_err("a message of another form");
+        }
+        let at = r.pos();
+        self.count_link(chunk, reused, &emitted, shims, worked);
+        let decoded: Vec<u32> = chunk
+            .body_read
+            .iter()
+            .enumerate()
+            .filter_map(|(i, hit)| hit.load(Ordering::Relaxed).then_some(crate::tir::u32_of(i)))
+            .collect();
+        ChunkResult::Ok {
+            wasm: answer.split_off(at),
+            functions,
+            form,
+            emitted: if chunk.stores { emitted } else { Vec::new() },
+            decoded,
+        }
+    }
+
+    fn count_link(
+        &self,
+        chunk: &ChunkJob<'_>,
+        reused: usize,
+        emitted: &[u32],
+        shims: usize,
+        worked: usize,
+    ) {
+        use hd_base::work::{Counter, add};
+        add(Counter::UnitsReused, reused as u64);
+        add(Counter::UnitsEmitted, emitted.len() as u64);
+        add(Counter::StageUnits, (emitted.len() + shims) as u64);
+        add(Counter::LinkedFunctions, worked as u64);
+        let mut c = lock(&self.run.counters);
+        c.linked_functions += worked;
+        if !chunk.stores {
+            return;
+        }
+        drop(hd_base::trace::span("phase", || {
+            format!("link: units emitted {}, reused {reused}", emitted.len())
+        }));
+        c.units_reused += reused;
+        c.shims_emitted += shims;
+    }
+
+    fn body_blob(&self, chunk: &ChunkJob<'_>, idx: usize) -> Option<crate::own::kept::Blob> {
+        let &blob_id = chunk.bodies.get(idx)?;
+        let blob = self.run.blobs.get(blob_id)?;
+        chunk.body_read[idx].store(true, Ordering::Relaxed);
+        Some(blob)
+    }
+
+    /// Builds an emitter request (`back_op::LINK_REQUEST_VERSION`) directly from
+    /// zero-copy `Run::blobs` handles without decoding `Body`.
+    fn emitter_request(
+        &self,
+        chunk: &ChunkJob<'_>,
+        bodies: &[u8],
+        rest: &[u8],
+    ) -> StageResult<Vec<u8>> {
+        let settings = self.link_settings();
+        let nums = bodies.as_chunks::<4>().0;
+        let mut held = Writer::default();
         // Deep type rows are pulled on demand via `deep_take`.
         held.u32(0);
-        held.len_of(&bodies);
-        for body in &bodies {
-            held.blob(body.bytes());
+        held.len_of(nums);
+        for number in nums {
+            let idx = u32::from_le_bytes(*number) as usize;
+            let blob = self.body_blob(chunk, idx).ok_or_else(another_form)?;
+            held.blob(&blob);
         }
-        lock(&self.run.counters).link_bodies += bodies.len();
+        lock(&self.run.counters).link_bodies += nums.len();
         let mut w = Writer::default();
-        w.u32(REQUEST_VERSION);
+        w.u32(back_op::LINK_REQUEST_VERSION);
         w.blob(&settings);
         w.bytes.extend(held.bytes);
         w.bytes.extend_from_slice(rest);
-        w.blob(&self.c.collected.file);
+        w.blob(chunk.file);
         Ok(w.bytes)
     }
 
-    /// The entries of the units keyed `keys` ([`GET`]): all 4 sections
+    /// The entries of the units keyed `keys` (`LH_GET`): all 4 sections
     /// `[insts, types, unit, reads]` verbatim so `pkg.link.units` verifies
     /// red-green reads in-process via `pkg.program.red_green.Verifier`.
-    fn entries(&self, keys: &[u8], kept: &mut UnitBytes) -> Vec<u8> {
+    fn unit_entries(&self, keys: &[u8], kept: &mut UnitBytes) -> Vec<u8> {
         let entries = crate::sched::par_map(keys.as_chunks::<16>().0, |key| {
             let key = Hash128(u128::from_le_bytes(*key));
             let sections = self.run.lookup(EntryKind::Unit, key)?;
             (sections.len() == 4).then_some(sections)
         });
-        let sections = entries
+        let len = entries
             .iter()
             .flatten()
-            .flat_map(|sections| sections.iter());
-        let len = sections.map(|section| 4 + section.len()).sum::<usize>();
+            .flat_map(|s| s.iter())
+            .map(|s| 4 + s.len())
+            .sum::<usize>();
         let mut w = Writer::default();
         w.bytes.reserve_exact(entries.len() + len);
         for entry in entries {
@@ -469,8 +393,8 @@ impl<'r, 'a> Link<'r, 'a> {
     }
 
     /// What the store has under each of `keys` of what an earlier link made of
-    /// a unit ([`MADE`]). The stage checks what it was made from.
-    fn made(&self, keys: &[u8], kept: &mut UnitBytes) -> Vec<u8> {
+    /// a unit (`LH_MADE`).
+    fn unit_made(&self, keys: &[u8], kept: &mut UnitBytes) -> Vec<u8> {
         let entries = crate::sched::par_map(keys.as_chunks::<16>().0, |key| {
             let key = Hash128(u128::from_le_bytes(*key));
             self.run.lookup(EntryKind::Linked, key)
@@ -487,9 +411,7 @@ impl<'r, 'a> Link<'r, 'a> {
         w.bytes
     }
 
-    /// Stores the entries that `question` lists ([`KEEP_MADE`]); `None` when it
-    /// does not read.
-    fn keep_made(&self, question: &[u8]) -> Option<()> {
+    fn unit_keep_made(&self, question: &[u8]) -> Option<()> {
         let mut r = Reader::new(question);
         let mut entries = Vec::new();
         while r.ok() && !r.at_end() {
@@ -504,10 +426,7 @@ impl<'r, 'a> Link<'r, 'a> {
         Some(())
     }
 
-    /// Stores the units that `question` lists ([`PUT`]), whose bytes are among
-    /// `kept` and whose red-green `reads` are already finalized by hd; `None`
-    /// when it does not read.
-    fn store(&self, question: &[u8], kept: &UnitBytes) -> Option<()> {
+    fn unit_store(&self, question: &[u8], kept: &UnitBytes) -> Option<()> {
         let mut r = Reader::new(question);
         let units: Vec<_> = (0..r.count())
             .map(|_| {
@@ -526,92 +445,14 @@ impl<'r, 'a> Link<'r, 'a> {
         });
         Some(())
     }
+}
 
-    /// The module of the job's `answer`, or why there is none.
-    fn read(&self, mut answer: Vec<u8>) -> StageResult<Linked> {
-        let mut r = Reader::new(&answer);
-        if r.u8() == 0 {
-            let (why, code) = (r.u8(), r.str());
-            return Err(self.refused((why, code), r.u32(), r.str()));
-        }
-        let reused = r.count();
-        let emitted: Vec<u32> = (0..r.count()).map(|_| r.u32()).collect();
-        let shims = r.count();
-        let worked = r.u32() as usize;
-        let functions = crate::wasm::read_origins(&mut r).ok_or_else(another_form)?;
-        let form = r.blob().to_vec();
-        if !r.ok() {
-            return Err(another_form());
-        }
-        let at = r.pos();
-        self.count(reused, &emitted, shims);
-        hd_base::work::add(hd_base::work::Counter::LinkedFunctions, worked as u64);
-        lock(&self.run.counters).linked_functions += worked;
-        Ok(Linked {
-            wasm: answer.split_off(at),
-            functions,
-            form,
-        })
-    }
-
-    /// Says what the link did: `HD_WORK`, the trace and the run's counters.
-    fn count(&self, reused: usize, emitted: &[u32], shims: usize) {
-        use hd_base::work::{Counter, add};
-        add(Counter::UnitsReused, reused as u64);
-        add(Counter::UnitsEmitted, emitted.len() as u64);
-        add(Counter::StageUnits, (emitted.len() + shims) as u64);
-        if !self.on(flags::STORES) {
-            return;
-        }
-        drop(hd_base::trace::span("phase", || {
-            format!("link: units emitted {}, reused {reused}", emitted.len())
-        }));
-        let names = &self.run.paths;
-        let instances = &self.c.collected.instances;
-        // A split test program's chunks each report theirs.
-        let mut c = lock(&self.run.counters);
-        (c.units_emitted).extend(
-            emitted
-                .iter()
-                .map(|&row| names.path(instances[row as usize].item)),
-        );
-        c.units_reused += reused;
-        c.shims_emitted += shims;
-        c.decl_rows = c.decl_rows.max(self.p.decls.get().map_or(0, |d| d.rows));
-    }
-
-    /// The error that the job says in `words`, for the reason `why`: a limit of
-    /// the language, at the code that asked for instance `row`, or a bug.
-    fn refused(&self, (why, code): (u8, &str), row: u32, words: &str) -> NotImplemented {
-        let words = words.to_owned();
-        let error = match why {
-            EMITTER => NotImplemented::bug(Stage::Emit, words),
-            LINKER => failed(&words),
-            LIMIT => NotImplemented::limit(Stage::Emit, Code::named(code), words),
-            VECTOR => NotImplemented::new(Stage::Emit, words),
-            _ => return another_form(),
-        };
-        // An error of the whole link has no row.
-        let program = &self.c.collected;
-        let again = (program.moved).then(|| self.env.collect_places(&self.c.starts));
-        let program = again.flatten();
-        let program = program.as_ref().unwrap_or(&self.c.collected);
-        let Some(at) = program.instances.get(row as usize) else {
-            return error;
-        };
-        // A limit is at the place that asked for the instance, with the item
-        // beside it.
-        if error.limit.is_none() {
-            return error;
-        }
-        let item = self.env.source_span(SourceAt::decl(at.item));
-        let Some(span) = self.env.source_span(at.origin).or(item) else {
-            return error;
-        };
-        NotImplemented {
-            layout_span: item.filter(|item| *item != span),
-            ..error.at(span)
-        }
+fn linker_err(why: &str) -> ChunkResult {
+    ChunkResult::Refused {
+        why: back_op::WHY_LINKER,
+        code: String::new(),
+        row: NONE,
+        words: format!("the `code` stage failed: {why}"),
     }
 }
 
@@ -626,97 +467,114 @@ fn another_form() -> NotImplemented {
 /// Answers questions from the `code` stage (linker and emitter).
 struct Talk<'l> {
     env: &'l Env<'l>,
-    callee: Callee<'l>,
+    chunk: &'l ChunkJob<'l>,
 }
 
-/// A callee's body, by its row ([`Link::callee`]).
-type Callee<'l> = &'l dyn Fn(u32) -> Option<&'l Body>;
-
-impl<'l> Talk<'l> {
-    fn new(link: &'l Link<'_, '_>, callee: Callee<'l>) -> Self {
-        Talk {
-            env: link.env,
-            callee,
-        }
-    }
-
+impl Talk<'_> {
     fn answer(&mut self, question: &[u8]) -> Vec<u8> {
         let Some(asked) = Question::read(question) else {
+            self.env
+                .p
+                .note_own_error("the `code` stage sent an unreadable host request".to_owned());
             return Vec::new();
         };
         if asked.kind == "e_callees" {
-            return self.e_callees(asked.bytes).unwrap_or_default();
+            return self.e_callees(asked.bytes).unwrap_or_else(|| {
+                self.env.p.note_own_error(
+                    "the `code` stage sent a malformed `e_callees` request".to_owned(),
+                );
+                Vec::new()
+            });
         }
         self.env.worker_answer(asked)
     }
 
     fn e_callees(&self, bytes: &[u8]) -> Option<Vec<u8>> {
         let r = &mut Reader::new(bytes);
-        self.env.run.tables(r)?;
+        // Empty tables header written by `pkg.emit.request`.
+        if r.u32() != 0 || r.u32() != 0 || r.u32() != 0 {
+            return None;
+        }
         let mut w = Writer::default();
         while !r.at_end() {
-            let body = (self.callee)(r.u32());
+            let row = r.u32() as usize;
+            let body_idx = self.chunk.instances.get(row).copied().unwrap_or(NONE);
             w.u32(0);
-            w.blob(body.map_or_default(Body::outline));
+            if body_idx != NONE
+                && let Some(blob) = self.env.body_blob(self.chunk, body_idx as usize)
+                && let Some(outline) = crate::tir::body::outline_bytes(&blob)
+            {
+                w.blob(outline);
+            } else {
+                w.u32(0);
+            }
         }
         r.ok().then_some(w.bytes)
     }
 }
 
 /// The questions of one link's job, answered (`pkg.link.host`).
-struct Serves<'l, 'r, 'a> {
-    link: &'l Link<'r, 'a>,
+struct Serves<'l> {
+    env: &'l Env<'l>,
+    chunk: &'l ChunkJob<'l>,
     runner: &'l dyn StageRunner,
     asks: Talk<'l>,
     /// Of the emitter that runs in the job's own instance.
     inner: Option<Talk<'l>>,
-    callee: Callee<'l>,
-    /// All the units' bytes: the answers to [`GET`], [`EMIT`] and [`MADE`] and what
-    /// [`KEEP`] gave, in order.
+    /// All the units' bytes: the answers to `LH_GET`, `LH_EMIT`, `LH_MADE`,
+    /// and what `LH_KEEP` gave, in order.
     kept: UnitBytes,
     crew: Crew<'l>,
     failed: Option<NotImplemented>,
 }
 
-impl Serves<'_, '_, '_> {
+impl Serves<'_> {
     fn answer(&mut self, question: &[u8]) -> Vec<u8> {
         let Some((&kind, words)) = question.split_last() else {
+            self.failed
+                .get_or_insert_with(|| failed("empty link host request"));
             return Vec::new();
         };
         let made = match kind {
-            PARTS => self.crew.run(words, &self.kept).map_err(|why| failed(&why)),
-            GET => {
+            back_op::LH_PARTS => self.crew.run(words, &self.kept).map_err(|why| failed(&why)),
+            back_op::LH_GET => {
                 let _span = hd_base::trace::span("phase", || "link: stored units".to_owned());
-                Ok(self.link.entries(words, &mut self.kept))
+                Ok(self.env.unit_entries(words, &mut self.kept))
             }
-            PUT => {
+            back_op::LH_PUT => {
                 let _span = hd_base::trace::span("phase", || "link: store units".to_owned());
-                let stored = self.link.store(words, &self.kept);
+                let stored = self.env.unit_store(words, &self.kept);
                 stored.map(|()| Vec::new()).ok_or_else(another_form)
             }
-            MADE => {
+            back_op::LH_MADE => {
                 let _span = hd_base::trace::span("phase", || "link: earlier passes".to_owned());
-                Ok(self.link.made(words, &mut self.kept))
+                Ok(self.env.unit_made(words, &mut self.kept))
             }
-            KEEP_MADE => {
+            back_op::LH_KEEP_MADE => {
                 let _span = hd_base::trace::span("phase", || "link: store passes".to_owned());
-                let stored = self.link.keep_made(words);
+                let stored = self.env.unit_keep_made(words);
                 stored.map(|()| Vec::new()).ok_or_else(another_form)
             }
-            EMIT => self.emit(words),
-            REQUEST => self.request(words),
-            KEEP => {
+            back_op::LH_EMIT => self.emit(words),
+            back_op::LH_REQUEST => self.request(words),
+            back_op::LH_KEEP => {
                 self.inner = None;
                 self.kept.made(words.len(), words.to_vec());
                 self.kept.end(words.len());
                 Ok(Vec::new())
             }
-            INNER => {
-                let talk = self.inner.as_mut();
-                return talk.map_or_default(|talk| talk.answer(words));
+            back_op::LH_INNER => {
+                return self.inner.as_mut().map_or_else(
+                    || {
+                        self.failed
+                            .get_or_insert_with(|| failed("unexpected inner emitter request"));
+                        Vec::new()
+                    },
+                    |talk| talk.answer(words),
+                );
             }
-            ASKED => return self.asks.answer(words),
-            _ => return Vec::new(),
+            back_op::LH_ASKED => return self.asks.answer(words),
+            other => Err(failed(&format!("unknown link host request opcode {other}"))),
         };
         made.unwrap_or_else(|why| {
             self.failed.get_or_insert(why);
@@ -735,18 +593,16 @@ impl Serves<'_, '_, '_> {
         if !r.ok() {
             return Err(another_form());
         }
-        let (link, runner) = (self.link, self.runner);
+        let (env, chunk, runner) = (self.env, self.chunk, self.runner);
         let answers = crate::sched::par_map(&asked, |&(bodies, rest)| {
             let _span = hd_base::trace::span("phase", || {
                 format!("link: emit units of {} bodies", bodies.len() / 4)
             });
-            let request = link.request(bodies, rest)?;
-            let callee = |row| link.callee(row);
-            let mut talk = Talk::new(link, &callee);
+            let request = env.emitter_request(chunk, bodies, rest)?;
+            let mut talk = Talk { env, chunk };
             let mut stage = runner.code().map_err(|why| failed(&why))?;
-            let units = selfhost::answer(&mut *stage, Asked::Units, request, &mut |question| {
-                talk.answer(question)
-            });
+            let units =
+                selfhost::answer(&mut *stage, Asked::Units, request, &mut |q| talk.answer(q));
             units.map_err(|why| failed(&why))
         });
         let answers = answers.into_iter().collect::<StageResult<Vec<_>>>()?;
@@ -768,8 +624,11 @@ impl Serves<'_, '_, '_> {
         if !r.ok() || !r.at_end() {
             return Err(another_form());
         }
-        let request = self.link.request(bodies, rest)?;
-        self.inner = Some(Talk::new(self.link, self.callee));
+        let request = self.env.emitter_request(self.chunk, bodies, rest)?;
+        self.inner = Some(Talk {
+            env: self.env,
+            chunk: self.chunk,
+        });
         Ok(request)
     }
 }

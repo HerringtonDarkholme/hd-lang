@@ -19,7 +19,7 @@ use std.cmp.{max, min}
 use std.mem.replace
 use std.testing.{assert, assert_equal}
 use pkg.hash.xxh3.{Hash128, xxh3_128}
-use pkg.tir.body_ids.{BodyIds, Outline, constants, outline}
+use pkg.tir.body_ids.{BodyIds, Outline, constants, outline, unmade_in}
 use pkg.tir.body.{
     BARE_LOCAL,
     Body,
@@ -942,6 +942,22 @@ pub fn read_outline(
     r.skip(HEADER)
     t := read_sharing(&mut r, pool, paths, deep)?
     ids := BodyIds::read(&mut r, &t)?
+    let (kind, seen) = head(&mut r)?
+    if r.at_end(): .Some(Outline::new(kind, seen, ids)) else: .None
+
+## The kind of the stored body `bytes`, and its generic local functions that
+## nothing takes at type arguments ([`unmade_in`]); `.None` when it is malformed.
+## Cost: that of its outline, whatever the body holds.
+pub fn read_unmade(bytes: List[u8]) -> (u8, List[u32])?:
+    let mut r = reader(bytes)
+    r.skip(4)
+    block := r.u32()
+    r.skip(usize(block))
+    let (kind, seen) = head(&mut r)?
+    .Some((kind, unmade_in(&seen)?))
+
+# The kind and the outline of the body whose block `r` is at.
+fn head(r: &mut Reader) -> (u8, List[u32])?:
     r.skip(1)
     kind := r.u8()
     # The phase, whether it is an instance's, its item, and where its locations
@@ -949,7 +965,7 @@ pub fn read_outline(
     r.skip(10)
     n := r.count()
     seen := r.words(n)
-    if r.ok() && r.at_end(): .Some(Outline::new(kind, seen, ids)) else: .None
+    if r.ok(): .Some((kind, seen)) else: .None
 
 # A body's block, which ends at byte `end`.
 fn read_block(r: &mut Reader, end: usize, ids: &BodyIds) -> Body?:
@@ -1191,6 +1207,7 @@ fn call_body(paths: &mut Paths, lead: usize) -> Body:
     b
 
 tests:
+    use pkg.tir.body.{KIND_INIT, S_GENERIC}
     use pkg.types.wire.deep_alone
 
     it("packs a word in one, two, three or five bytes, and none past the end"):
@@ -1277,6 +1294,21 @@ tests:
         assert_equal(write_body(&back, &pool, &paths).unwrap(), want)
         for end in 0..bytes.len():
             assert(read_body(bytes.slice(0, end), &mut pool, &mut paths).is_none())
+
+    it("reads a stored body's kind and the generic functions that it takes nowhere"):
+        let mut paths = Paths::new()
+        pool := new_pool()
+        let mut b = call_body(&mut paths, 0)
+        b.kind = KIND_INIT
+        b.sub_root = [0, 0, 0, 0]
+        b.sub_params = [(0, 0), (0, 0), (0, 0), (0, 0)]
+        b.sub_flags = [0, S_GENERIC, 0, S_GENERIC]
+        bytes := write_body(&b, &pool, &paths).unwrap()
+        assert_equal(read_unmade(bytes.clone()), .Some((KIND_INIT, [1, 3])))
+        for end in 0..60:
+            assert_equal(read_unmade(bytes.slice(0, end)), .None)
+        plain := write_body(&call_body(&mut paths, 0), &pool, &paths).unwrap()
+        assert_equal(read_unmade(plain), .Some((0, [])))
 
     it("hashes a body without its node indices"):
         let mut paths = Paths::new()

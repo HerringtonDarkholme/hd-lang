@@ -2,8 +2,8 @@
 ## order they run (spec/lang/10-modules.md, "Initialization Order"), what else
 ## its collection starts from, and, once it is collected, what its host runs.
 ##
-## The driver says what the program's modules are and which functions the
-## build is for (`crates/hd_driver/src/starts.rs`).
+## The coordinator says what the program's modules are and which functions the
+## build is for (`pkg.program.build_run`).
 ##
 ## Cost: linear in the modules, their uses and the roots, and for the order a
 ## heap of the module cycles.

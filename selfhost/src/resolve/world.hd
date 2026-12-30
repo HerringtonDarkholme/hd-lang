@@ -1,7 +1,6 @@
 ## What one unit's resolution reads from outside it: its modules, and the
-## world's answers about other modules and units, as the Rust driver writes
-## them in a unit bundle (`crates/hd_driver/src/unit_stage.rs`). A question the bundle does
-## not answer is noted, and the view prints it, so it never passes as an
+## world's answers about other modules and units, as a unit bundle holds
+## them. A question the bundle does not answer is noted, and the view prints it, so it never passes as an
 ## answer. A run inside the compiler asks the driver instead
 ## ([`Questions`]).
 use std.collections.Set
