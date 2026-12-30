@@ -195,8 +195,8 @@ rt:release_known
 rt:panic#1
 rt:panic#2
 rt:panic#3
-rt:panic#4
 rt:release_spilled
+rt:panic#4
 rt:panic#5
 rt:new/class-3
 rt:panic#6

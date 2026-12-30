@@ -126,15 +126,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    global.get $forbid
-    i32.const 1
-    i32.add
-    global.set $forbid
     call $store_pair.into
-    global.get $forbid
-    i32.const -1
-    i32.add
-    global.set $forbid
     local.set $t1
     local.get $first.0
     local.get $first.1

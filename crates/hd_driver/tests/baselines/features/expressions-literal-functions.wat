@@ -37,7 +37,7 @@
     local.get $t.values.len
     call $rt:release_spilled
   )
-  (func $tagged (param $s.0 i32) (param $s.1 i32) (result i32) (local $block'1 i32) (local $t0 i32) (local $block'2 i32)
+  (func $tagged (param $s.0 i32) (param $s.1 i32) (result i32) (local $block i32) (local $t0 i32) (local $t.raw_parts.len i32) (local $t1 i32)
     ;; 35 |     tag"<$s>"
     global.get $stack
     global.get $stack_limit
@@ -55,14 +55,14 @@
     global.set $stack
     i32.const 24
     call $alloc
-    local.tee $block'1
+    local.tee $block
     i32.const 1
     i32.store $heap
-    local.get $block'1
+    local.get $block
     i32.const 0
     i32.store $heap offset=4
     local.get $t0
-    local.get $block'1
+    local.get $block
     i32.const 8
     i32.add
     local.get $t0
@@ -93,17 +93,16 @@
     i32.load $heap offset=12
     local.get $t0
     i32.load $heap offset=16
-    local.tee $block'1
     i32.const 16
     call $alloc
-    local.tee $block'2
+    local.tee $block
     i32.const 1
     i32.store $heap
-    local.get $block'2
+    local.get $block
     i32.const 0
     i32.store $heap offset=4
     local.get $t0
-    local.get $block'2
+    local.get $block
     i32.const 8
     i32.add
     local.get $t0
@@ -126,15 +125,21 @@
     i32.load $heap offset=32
     local.get $t0
     i32.load $heap offset=36
-    local.get $block'1
     local.get $t0
     i32.load $heap offset=40
-    local.tee $s.0
-    i32.add
+    local.set $s.0
     local.set $s.1
+    local.set $block
+    local.tee $t.raw_parts.len
+    local.get $s.0
+    i32.add
+    local.set $t1
+    local.get $t.raw_parts.len
+    local.get $block
+    local.get $s.1
     local.get $s.0
     call $rt:release_spilled
-    local.get $s.1
+    local.get $t1
     local.get $t0
     i32.const 48
     i32.add

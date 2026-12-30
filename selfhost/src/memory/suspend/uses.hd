@@ -1,0 +1,95 @@
+## Which locals an instruction reads and writes, for what a function keeps over
+## its points: one definition for the pass and its verifier. A local in memory is
+## the address of its bytes there, which only its `Box` writes.
+use pkg.emit.facts.Facts
+use pkg.memory.homes.IN_HOME
+use pkg.tir.body.{Body, L_PARAM, STORED_IN}
+use pkg.tir.count.{AT_OPERATION, PART_RESULT}
+use pkg.tir.tag
+use pkg.tir.topo.view
+use pkg.types.intern.NONE
+
+## The locals of function `sub` that are in memory.
+pub fn addressed(f: &Facts, sub: u32) -> Map[u32, bool]:
+    let mut out: Map[u32, bool] = {}
+    for (l, kind) in &f.storage[usize(sub)]:
+        if kind & STORED_IN < IN_HOME:
+            out[l] = true
+    out
+
+## The locals that a frame of function `sub` holds before it has run: those that
+## the function's environment gives, and whether `l` is one or a parameter.
+pub fn captured(b: &Body, sub: u32) -> Map[u32, bool]:
+    let mut out: Map[u32, bool] = {}
+    root := b.a[usize(b.sub_root[usize(sub)])]
+    for k in 0..b.record_len(root):
+        i := usize(b.record_at(root, k))
+        if b.tags[i] != tag.CAPTURE:
+            break
+        out[b.a[i]] = true
+    out
+
+pub fn given(b: &Body, captures: &Map[u32, bool], l: u32) -> bool:
+    b.local_flags[usize(l)] & L_PARAM != 0 || captures.contains_key(&l)
+
+fn releases(f: &Facts, i: u32) -> bool:
+    f.stated.reason(i, tag.RELEASE, AT_OPERATION, PART_RESULT, 0).is_some()
+
+fn at_place(b: &Body, word: u32, out: &mut List[u32]) -> void:
+    match view(b, word).local():
+        .Some(l) => out.push(l)
+        .None => pass
+
+## The local whose cell holds the flag that value `v` is: it is read where `v` is.
+pub fn flag_of(b: &Body, v: u32, out: &mut List[u32]) -> bool:
+    match b.cell_flag_place(usize(v)):
+        .Some((_, word)) =>
+            at_place(b, word, out)
+            true
+        .None => false
+
+## The locals that instruction `i` of `b`, whose facts are `f`, reads, onto `out`,
+## which is emptied first; those in `memory` are in memory.
+pub fn reads(b: &Body, f: &Facts, memory: &Map[u32, bool], i: u32, out: &mut List[u32]) -> void:
+    out.clear()
+    at := usize(i)
+    t := b.tags[at]
+    if t == tag.STORE:
+        p := view(b, b.a[at])
+        match p.local():
+            .Some(l) if !p.whole() || memory.contains_key(&l) || releases(f, i) => out.push(l)
+            _ => pass
+    else if t == tag.BOX:
+        # The cell of a loop's last round ends here.
+        first := f.declared[usize(b.a[at])]
+        if first != NONE && releases(f, first):
+            out.push(b.a[at])
+    else if t == tag.ENV_NEW:
+        for (l, _) in &b.environments[usize(b.a[at])]:
+            out.push(l)
+    else if t == tag.INTRINSIC && b.a[at] == tag.I_EMPTY:
+        at_place(b, f.emptied(b, i), out)
+    else if (
+        t == tag.READ
+        || t == tag.REF
+        || t == tag.DROP
+        || t == tag.LOAN_END
+        || t == tag.OWN_LOANS
+        || t == tag.FLAG_SET
+        || t == tag.FLAG_CLEAR
+    ):
+        at_place(b, b.a[at], out)
+
+## The local that instruction `i` writes all of, `NONE` for none.
+pub fn written(b: &Body, memory: &Map[u32, bool], i: u32) -> u32:
+    at := usize(i)
+    t := b.tags[at]
+    if t == tag.STORE:
+        p := view(b, b.a[at])
+        return match p.local():
+            .Some(l) if p.whole() && !memory.contains_key(&l) => l
+            _ => NONE
+    # A parameter's cell is made at the entry.
+    if t == tag.BOX && b.local_flags[usize(b.a[at])] & L_PARAM == 0:
+        return b.a[at]
+    if t == tag.FLAG_SET || t == tag.FLAG_CLEAR: b.b[at] else: NONE

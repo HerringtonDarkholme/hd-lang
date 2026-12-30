@@ -9,7 +9,6 @@
   (import "fixture" "impl[T] List[T].reserve_for[string]" (func $"impl[T] List[T].reserve_for[string]" (param i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
-  (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $reference_default.into (param $source i32) (param $fresh i32) (param $t0 i32) (result i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 27 |     into: &'a mut List[string] = &mut [],
@@ -120,15 +119,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    global.get $forbid
-    i32.const 1
-    i32.add
-    global.set $forbid
     call $collect.into
-    global.get $forbid
-    i32.const -1
-    i32.add
-    global.set $forbid
     local.set $t1
     local.get $s.0
     local.get $s.1
@@ -300,15 +291,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    global.get $forbid
-    i32.const 1
-    i32.add
-    global.set $forbid
     call $reference_default.into
-    global.get $forbid
-    i32.const -1
-    i32.add
-    global.set $forbid
     local.set $size
     local.get $fresh
     if (result i32)

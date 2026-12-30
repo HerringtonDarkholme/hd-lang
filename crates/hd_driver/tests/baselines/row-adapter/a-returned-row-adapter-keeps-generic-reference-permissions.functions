@@ -334,6 +334,7 @@ std/rt.checked/skipped_test#0
 std/rt.checked/release_known#0
 app/main/widen#0 [&mut i32]
 std/rt.cycle/sweep#0
+std/rt.checked/hold_bytes#0
 std/rt.checked/unique_checks#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
@@ -345,6 +346,7 @@ std/rt.alloc/init_table#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
+std/rt.checked/poison#0
 std/rt.checked/counted#0
 std/rt.checked/release#0
 app/main/adapt_keys#0 [&i32]

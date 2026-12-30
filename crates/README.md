@@ -120,6 +120,8 @@ so it needs a C compiler.
    module to QBE's input: words, which QBE takes without reading any text. The
    stage runs on the engine itself. `target/stages/qbe.files` has what it
    answers for its own module, so nothing else is needed to start it.
+   Its machine code goes to a file beside the other stages' images, which the
+   next process maps (`hd_engine::keep_stage`), and a release holds that file.
    It writes the body of a small function, or of one with a single caller, in
    place of a call (`selfhost/src/qbe/uses.hd`). A stack trace names those
    functions all the same. A module can hold how often each part of its code

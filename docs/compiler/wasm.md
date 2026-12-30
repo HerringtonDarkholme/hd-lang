@@ -1393,8 +1393,8 @@ counted frames in memory 0 (`selfhost/src/emit/susp.hd`, `emit/rt/task.hd`).
   once the body has left) and the child (`F_CHILD`). Stable addressable
   cells follow the prefix. A separate typed scalar region follows them,
   with offsets assigned once from the body's virtual locals. Constructor
-  parameters, captures, providers, drop demands and the union of resume-entry
-  liveness select the resident values. Their ordinary accesses become frame
+  parameters, captures, providers, drop demands and what the linked body says
+  that a point keeps (`Body.suspends`) select the resident values. Their ordinary accesses become frame
   loads and stores; suspension points write only child/state metadata. No
   state serializes or restores a live-value row.
 
@@ -1476,8 +1476,15 @@ counted frames in memory 0 (`selfhost/src/emit/susp.hd`, `emit/rt/task.hd`).
   reads no referent. A frame in a list (`race!`), one stored elsewhere,
   returned or passed on, keeps the counting constructor. Unreferenced,
   the part is dropped with the other unreachable code.
+- **What a point keeps.** `selfhost/src/memory/suspend` decides on the link's
+  copy of a body which values and locals some path writes before a point that
+  may wait and reads after it, as rustc's coroutine transform does on MIR. The
+  answer is a column of the body (`Body.suspends`), which no stage stores. A
+  build that verifies its code checks it by a second liveness that walks from
+  the function's end (`check.hd`): each point has one state and one cancel
+  block, and no path reads after a point what its function does not keep.
 - **The state machine.** States are numbered in structural order, so a
-  subtree's states are contiguous (`susp::plan`). A block whose
+  subtree's states are contiguous (`points.number`). A block whose
   statements hold states is entered by one `br_table` on `pc`. An `if`,
   `match`, `switch`, `guard` or `&&`/`||` that holds the resumed state
   takes the branch that holds it, whatever its condition was. A direct

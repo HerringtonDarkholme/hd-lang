@@ -1,0 +1,65 @@
+## Function bodies for the tests of what a function keeps over its points.
+use std.ops.FnMut
+use pkg.emit.facts.facts
+use pkg.memory.borrows.Convention
+use pkg.memory.suspend.check.check
+use pkg.memory.suspend.live.live
+use pkg.memory.suspend.points.number
+use pkg.own.draft.{Draft, draft}
+use pkg.tir.body.Body
+use pkg.tir.suspend.Waiting
+use pkg.tir.topo.is_await
+use pkg.types.intern.NONE
+use pkg.types.pool.VOID
+
+pub struct Kept:
+    pub body: Body
+    pub locals: List[u32]
+    pub values: List[u32]
+    pub states: usize
+    pub why: string?
+
+## The first point, for one that never waits.
+pub let BARRED: usize = 0
+
+pub fn functions() -> List[Convention]:
+    [Convention { sub: 0, lends: 0, framed: true, by_type: false }]
+
+## The body that `make` writes, whose cancel blocks it gives by point, and what
+## it keeps over its points but the `barred` ones, which never wait.
+pub fn kept(make: fn(&mut Draft) -> List[(u32, u32)], barred: &List[usize]) -> Kept:
+    let mut d = draft()
+    cancel := make(&mut d)
+    let mut b = d.body()
+    b.cancel = cancel
+    b.cancel.sort()
+    let mut n: usize = 0
+    let mut waits: List[bool] = []
+    for t in &b.tags:
+        waits.push(is_await(*t) && !barred.contains(&n))
+        n += if is_await(*t): 1 else: 0
+    f := facts(&b)
+    let mut s = number(&b, b.sub_root[0], &waits)
+    live(&b, &f).find(0, &mut s)
+    let (locals, values, states) = (s.locals.clone(), s.values.clone(), s.states.len())
+    b.suspends = [box(s)]
+    why := check(&b, &f, &functions())
+    Kept { body: b, locals, values, states, why }
+
+## The same of a body with no cancel block, which the verifier takes.
+pub fn framed(make: fn(&mut Draft) -> void) -> Kept:
+    found := kept(fn(d):
+        make(d)
+        []
+    , &[])
+    match &found.why:
+        .Some(why) => panic(why.clone())
+        .None => found
+
+## A point whose cancel block `cancel` writes: both.
+pub fn point(d: &mut Draft, mut cancel: impl FnMut(&mut Draft) -> void) -> (u32, u32):
+    d.wait()
+    at := u32(d.b.body.len()) - 1
+    mark := d.b.open_block()
+    cancel(d)
+    (at, d.b.close_block(mark, NONE, u32(VOID), 1))

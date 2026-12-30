@@ -74,6 +74,8 @@ pub fn main() -> ExitCode {
     work::return_freed_memory();
     let work = work::start();
     let trace = work::start_trace();
+    #[cfg(feature = "native")]
+    engine::stages::keep_own();
     let status = run_main();
     join_publishing();
     selfhost::finish();
