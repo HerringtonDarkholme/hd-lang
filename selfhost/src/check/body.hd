@@ -844,6 +844,9 @@ pub struct Module:
     # The calls of trait methods that forms made, by the method, the type and
     # the first argument's.
     pub made: *mut Map[(u32, u32, u32), *Made]
+    # Closed types probed as iterators (`for` loop cursors): `NONE` when not an
+    # iterator, else the item type.
+    pub cursors: *mut Map[u32, u32]
     # The operands that calls of a trait took: the trait, the closed type, and
     # the operand's type or its kind of literal, with the type it got.
     pub taken: *mut Map[(u32, u32, u32, u8), u32]
@@ -1372,6 +1375,7 @@ fn opened(
         known: told.known(u),
         symbols: box(List::filled(src.parse.tokens.kind.len(), NONE)),
         made: box({}),
+        cursors: box({}),
         taken: box({}),
         bounds: solver,
         by_method,
@@ -1781,7 +1785,7 @@ pub struct Ck:
     # its callers see it, which the function's exits make (`check.remote`).
     pub public_ret: (u32, u32)? = .None
     # The declarations that the body's unions stand for (`check.union`).
-    pub unions: *mut Map[u32, *Item] = box({})
+    pub unions: *mut (Map[u32, *Item]?) = box(.None)
     # The open loops' labels.
     pub loops: List[(u32, u32)] = []
     pub literals: List[Literal] = []
@@ -2333,7 +2337,7 @@ pub fn fn_body(
         _ := ck.carry(ty)?
         l := ck.b.local(ty, name, L_PARAM, word(node))
         ck.scopes[0].set(name, l)
-        match crossing.get(&k):
+        match crossing.get_ref(&k):
             .Some(c) => ck.crossings.params[l] = c.marker
             .None => pass
         if changeable.contains(&name):
@@ -5922,7 +5926,7 @@ impl Ck:
                 return constructor_value(self, t, k, wants[0], want, n)
             if fields.len() > 1:
                 return .Ok(unsaturated(self, name, fields.len(), n))
-        of := Built { def, generics: item.generics.clone(), args: types }
+        of := Built { def, item, args: types }
         let .Some(refs) = payload(self, self.names.text(sym), &of, fields, &wants, args, n)? else:
             return .Ok(error_value(self, n))
         payload := self.b.record(&refs)
@@ -5971,7 +5975,7 @@ impl Ck:
                                 _ := self.infer.unify(&mut self.names.pool, types[k], of)
                         _ => pass
                 .None => pass
-        of := Built { def, generics: item.generics.clone(), args: types.clone() }
+        of := Built { def, item, args: types.clone() }
         let mut values: List[u32] = [for _ in fields => NONE]
         let mut seen: List[bool] = [for _ in fields => false]
         inits := kids.slice(1, kids.len())
@@ -6668,7 +6672,7 @@ impl Ck:
         t := self.applied(c.def, self.names.pool.list(&vars))
         let .Some(inner) = inner else:
             return self.unwrapping(t, args, n)
-        of := Built { def: c.def, generics: item.generics.clone(), args: vars.clone() }
+        of := Built { def: c.def, item, args: vars.clone() }
         takes := held(self, &of, inner)?
         literal := plain && self.src.kind(self.unwrapped(args[0])) == CLOSURE_EXPR
         if !plain || (literal && takes.is_some()):

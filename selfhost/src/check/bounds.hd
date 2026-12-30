@@ -434,15 +434,22 @@ impl Bounds:
     ## the bounds of its implementation's parameters, of its own, and its
     ## `where` conditions.
     pub fn assume(&mut self, def: u32) -> void:
-        self.env = box(param_env())
+        if !self.env.is_fresh():
+            self.env = box(param_env())
         self.body += 1
         self.wheres = false
-        self.methods = {}
-        self.unclear = Set::new()
-        self.broken = Set::new()
-        self.indexed = Set::new()
-        self.numeric = {}
-        self.opaques = Set::new()
+        if !self.methods.is_empty():
+            self.methods.clear()
+        if !self.unclear.is_empty():
+            self.unclear = Set::new()
+        if !self.broken.is_empty():
+            self.broken = Set::new()
+        if !self.indexed.is_empty():
+            self.indexed = Set::new()
+        if !self.numeric.is_empty():
+            self.numeric.clear()
+        if !self.opaques.is_empty():
+            self.opaques = Set::new()
         let .Some(item) = self.u.item(def) else:
             return
         match &item.data:
@@ -464,10 +471,14 @@ impl Bounds:
     ## Assumes also the bounds of the parameters of `def` alone, which stands
     ## for a body that is judged where another declaration is assumed.
     pub fn assume_also(&mut self, def: u32) -> void:
-        self.methods = {}
-        self.unclear = Set::new()
-        self.indexed = Set::new()
-        self.numeric = {}
+        if !self.methods.is_empty():
+            self.methods.clear()
+        if !self.unclear.is_empty():
+            self.unclear = Set::new()
+        if !self.indexed.is_empty():
+            self.indexed = Set::new()
+        if !self.numeric.is_empty():
+            self.numeric.clear()
         self.assume_params(def)
 
     ## Assumes also what the body of `def` may.

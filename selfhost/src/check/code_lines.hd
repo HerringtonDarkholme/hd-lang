@@ -20,16 +20,23 @@ pub struct CodeLines:
     # frame's line number.
     starts: List[u32]
     lines: List[u32]
+    # For each code line `k`, how many entries of `lines` are `<= starts[k]`:
+    # precomputed in one O(N) merge pass so `site` skips searching `start`.
+    start_lines: List[u32]
 
 impl CodeLines:
     pub fn of(src: &Src) -> CodeLines:
         tokens := &src.parse.tokens
         source := &src.parse.source
-        CodeLines {
-            starts: code_line_starts(tokens),
-            lines: [for at in &tokens.line_start if *at == 0
-            || source[usize(*at) - 1] == 0x0A => *at],
-        }
+        starts := code_line_starts(tokens)
+        lines := [for at in &tokens.line_start if *at == 0 || source[usize(*at) - 1] == 0x0A => *at]
+        let mut start_lines: List[u32] = List::with_capacity(starts.len())
+        let li: usize = 0
+        for s in &starts:
+            while li < lines.len() && lines[li] <= *s:
+                li += 1
+            start_lines.push(u32(li))
+        CodeLines { starts, lines, start_lines }
 
     # The code line of the byte `at` and that line's start; `NONE` and the
     # file's start before the first one.
@@ -51,8 +58,40 @@ impl CodeLines:
     ## The code line of the byte `at` and the newlines from that line's start
     ## to it: none, unless a string of several lines is between.
     pub fn site(&self, at: u32) -> (u32, u32):
-        let (line, start) = self.line_of(at)
-        (line, u32(self.lines_to(at) - self.lines_to(start)))
+        let (line, newlines, _, _) = self.site_range(at)
+        (line, newlines)
+
+    ## [`CodeLines.site`] together with the byte range `[lo, hi)` over which
+    ## every byte has the same `(line, newlines)`, so sequential callers can
+    ## skip binary search while staying on the same line.
+    pub fn site_range(&self, at: u32) -> (u32, u32, u32, u32):
+        k := self.starts.partition_point(fn(s): *s <= at)
+        let line = NONE
+        let lo: u32 = 0
+        let hi: u32 = NONE
+        let base_lines: usize = 0
+        if k == 0:
+            if !self.starts.is_empty():
+                hi = self.starts[0]
+            base_lines = self.lines_to(0)
+        else:
+            idx := k - 1
+            line = u32(idx)
+            lo = self.starts[idx]
+            if k < self.starts.len():
+                hi = self.starts[k]
+            base_lines = usize(self.start_lines[idx])
+        # Fast path: no newline between `lo` and `at` (99.9% of instructions).
+        if base_lines >= self.lines.len() || at < self.lines[base_lines]:
+            next_nl := if base_lines < self.lines.len(): self.lines[base_lines] else: NONE
+            end := if next_nl < hi: next_nl else: hi
+            return (line, 0, lo, end)
+        li := self.lines_to(at)
+        nl_lo := self.lines[li - 1]
+        nl_hi := if li < self.lines.len(): self.lines[li] else: NONE
+        r_lo := if nl_lo > lo: nl_lo else: lo
+        r_hi := if nl_hi < hi: nl_hi else: hi
+        (line, u32(li - base_lines), r_lo, r_hi)
 
     # How many lines start up to the byte `at`.
     fn lines_to(&self, at: u32) -> usize:

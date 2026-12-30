@@ -588,7 +588,9 @@ impl Made:
         Called { value: v, ty: self.ret, args: self.targs.clone() }
 
 # Whether `t` means one type in every body of the module.
-fn closed(pool: &Pool, t: u32) -> bool:
+## Whether `t` has no inference variables, parameters, projections, opaques,
+## or poison, so a module-wide proof cache may key on it.
+pub fn closed(pool: &Pool, t: u32) -> bool:
     (
         !is_local(t)
         && !pool.has_param(t)
@@ -631,6 +633,14 @@ pub fn keep_taken(ck: &mut Ck, at: (u32, u32, u32, u8), key: u32) -> void:
     pool := &ck.names.pool
     if closed(pool, at._1) && closed(pool, got) && ck.m.bounds.proves_for_all():
         ck.m.taken[at] = got
+
+## Whether `trait_`'s method `name` on `recv_ty` (with no arguments) is already
+## proved in `ck.m.made`.
+pub fn has_made(ck: &mut Ck, trait_: u32, name: string, recv_ty: u32) -> bool:
+    method := ck.names.child(trait_, MEMBER, name)
+    match made_key(ck, method, recv_ty, NONE):
+        .Some(k) => ck.m.made.contains_key(&k)
+        .None => false
 
 ## Calls the method `name` of `trait_` on `recv` of type `rt`, with `args`:
 ## each value, its type and its node. `n` is the form that makes the call.

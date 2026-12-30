@@ -92,11 +92,27 @@ fn write_runs(nodes: &List[u32], src: &Src, lines: &CodeLines, w: &mut Writer) -
     let mut here = NOWHERE
     let run: u64 = 0
     let mut started = NOWHERE
+    # Cached byte range `[cur_lo, cur_hi)` for `cur_site`: consecutive nodes
+    # on the same line skip all binary searches.
+    let cur_lo: u32 = 1
+    let cur_hi: u32 = 0
+    let mut cur_site = NOWHERE
     for n in nodes:
         # An expression's instructions follow one another.
         if *n != last:
             last = *n
-            here = if usize(*n) >= known: NOWHERE else: placed(lines.site(standing(src, usize(*n))))
+            if usize(*n) >= known:
+                here = NOWHERE
+            else:
+                byte := standing(src, usize(*n))
+                if byte >= cur_lo && byte < cur_hi:
+                    here = cur_site
+                else:
+                    let (line, nl, r_lo, r_hi) = lines.site_range(byte)
+                    cur_site = placed((line, nl))
+                    cur_lo = r_lo
+                    cur_hi = r_hi
+                    here = cur_site
         if here != started:
             write_run(run, started, w)
             started = here

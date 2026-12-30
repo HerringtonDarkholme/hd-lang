@@ -5,6 +5,7 @@
 ##
 ## [`Writer`]: pkg.types.wire.Writer
 use std.cmp.{max, min}
+use std.meta.{cold, inline}
 use std.simd.Simd
 
 # How far past the end of its value a store may write.
@@ -59,18 +60,28 @@ impl BytesOut:
 
     # Makes room for `more` bytes and the end of the last store. Cost: a list
     # that is too short grows to twice its length, so n bytes cost n steps.
+    @inline
     fn need(&mut self, more: usize) -> void:
         size := self.at + more + SLACK
-        old := self.bytes.len()
-        if size > old:
-            self.bytes.append(&mut List::filled(max(size, 2 * old) - old, 0))
+        if size > self.bytes.len():
+            self.grow(size)
 
+    @cold
+    fn grow(&mut self, size: usize) -> void:
+        old := self.bytes.len()
+        new_len := max(size, 2 * old)
+        if new_len > self.bytes.capacity():
+            self.bytes.reserve(max(new_len, 2 * self.bytes.capacity()) - old)
+        self.bytes.resize(new_len, 0)
+
+    @inline
     pub fn u8(&mut self, v: u8) -> void:
         self.need(1)
         self.bytes[self.at] = v
         self.at += 1
 
     ## The low bytes first, as each number here.
+    @inline
     pub fn u32(&mut self, v: u32) -> void:
         self.need(4)
         Simd::[u32, 4]::splat(v).bitcast::[u8, 16]().store(&mut self.bytes, self.at)

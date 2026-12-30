@@ -407,15 +407,9 @@ impl Names:
     pub fn module_node(&self, d: u32) -> u32:
         self.paths.def_module(d)
 
-    ## The dotted path of the module that declares `d`.
+    ## The dotted path of the module that declares `d`. Cost: O(1).
     pub fn module_of(&self, d: u32) -> string:
-        let mut segs: List[string] = []
-        let at = self.module_node(d)
-        while at != NONE:
-            segs.push(self.paths.segment(at))
-            at = self.paths.parent(at)
-        segs.reverse()
-        segs.join(".")
+        self.paths.module_dotted(self.module_node(d))
 
     ## The package node of the module that declares `d`.
     pub fn package_node(&self, d: u32) -> u32:
