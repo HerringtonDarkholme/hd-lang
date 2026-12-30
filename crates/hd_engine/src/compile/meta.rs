@@ -85,7 +85,7 @@ pub fn bad(error: impl std::fmt::Display) -> Error {
 }
 
 /// A value's type, by its number in Wasm.
-fn value(ty: u8) -> Result<ValType> {
+pub fn value(ty: u8) -> Result<ValType> {
     Ok(match ty {
         0x7F => ValType::I32,
         0x7E => ValType::I64,
