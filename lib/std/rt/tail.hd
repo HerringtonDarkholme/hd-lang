@@ -26,7 +26,7 @@
 # where the shown bytes end; one that comes later copies, as the first took
 # the room. A left string of up to SHORT bytes is copied without asking for
 # its buffer, as that costs less than finding it.
-use std.rt.alloc.{block_bytes, owner_of, retain}
+use std.rt.alloc.{block_bytes, owner_of, retain, small_class_of}
 use std.rt.hint.inline
 use std.rt.memory.{copy, load_u32, load_usize, room, store_u32, store_usize, word}
 
@@ -53,7 +53,7 @@ pub fn text_after(address: usize, len: usize, total: usize, grows: bool) -> usiz
             return address
     if kind == 0 && !grown:
         made := room(total, 1, 1)
-        store_u32(made - 4, u32(JOINED))
+        store_u32(made - 4, u32(JOINED | (small_class_of(total + 8) << 25)))
         copy(made, address, len)
         return made
     # Twice `len`, unless that is past the address space.
@@ -61,7 +61,7 @@ pub fn text_after(address: usize, len: usize, total: usize, grows: bool) -> usiz
     head := 2 * word()
     marks := room(size + head, 1, 1)
     made := marks + head
-    store_u32(marks - 4, u32(ROOMY))
+    store_u32(marks - 4, u32(ROOMY | (small_class_of(size + head + 8) << 25)))
     store_usize(marks, made + total)
     store_usize(marks + word(), marks - 8 + block_bytes(marks - 8))
     copy(made, address, len)

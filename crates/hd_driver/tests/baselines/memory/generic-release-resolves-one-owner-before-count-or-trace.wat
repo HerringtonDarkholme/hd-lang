@@ -8,11 +8,12 @@
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "block_of" (func $block_of (param i32) (result i32)))
   (import "fixture" "suspect" (func $suspect (param i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "std/rt.alloc/heap" (global $std/rt.alloc/heap (mut i32)))
+  (import "fixture" "std/rt.alloc/known" (global $std/rt.alloc/known (mut i32)))
+  (import "fixture" "std/rt.alloc/table" (global $std/rt.alloc/table (mut i32)))
   (import "fixture" "std/rt.cycle/mode" (global $std/rt.cycle/mode (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 8 funcref))
@@ -142,18 +143,181 @@
       call $rt:release_ref
     end
   )
-  (func $release (param $t0 i32) (result i32) (local $t1 i32)
+  (func $release (param $t0 i32) (result i32) (local $t5 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t6 i64)
     block
     ;; (no span)
       local.get $t0
       global.get $std/rt.alloc/heap
       i32.lt_u
       br_if 0
-      local.get $t0
-      call $block_of
-      local.set $t1
+      block
+        local.get $t0
+        i32.const 16
+        i32.shr_u
+        local.tee $t1
+        global.get $std/rt.alloc/known
+        i32.ge_u
+        br_if 0
+        global.get $std/rt.alloc/table
+        local.tee $t2
+        i32.const 1024
+        i32.add
+        i32.const 4
+        local.get $t1
+        i32.mul
+        i32.add
+        i32.load $heap
+        local.tee $t3
+        i32.const 1073741825
+        i32.sub
+        local.tee $t4
+        i32.const 32
+        i32.lt_u
+        if
+          local.get $t0
+          i32.const 65535
+          i32.and
+          local.tee $t1
+          i32.const 16
+          i32.lt_u
+          br_if 1
+          local.get $t2
+          i32.const 132
+          i32.add
+          i32.const 4
+          local.get $t4
+          i32.mul
+          i32.add
+          i32.load $heap
+          local.set $t5
+          local.get $t2
+          i32.const 264
+          i32.add
+          i32.const 8
+          local.get $t4
+          i32.mul
+          i32.add
+          i64.load $heap
+          local.set $t6
+          local.get $t1
+          i32.const 16
+          i32.sub
+          i64.extend_i32_u
+          local.get $t6
+          i64.mul
+          i64.const 48
+          i64.shr_u
+          i32.wrap_i64
+          local.set $t2
+          local.get $t0
+          local.get $t1
+          i32.sub
+          i32.const 16
+          i32.add
+          local.get $t2
+          local.get $t5
+          i32.mul
+          i32.add
+          local.set $t5
+          br 1
+        end
+        local.get $t3
+        i32.const -536870912
+        i32.ge_u
+        if
+          local.get $t3
+          i32.const 536870911
+          i32.and
+          i32.const 16
+          i32.shl
+          local.set $t5
+          br 1
+        end
+        local.get $t3
+        i32.const -2147483648
+        i32.ge_u
+        if
+          local.get $t3
+          i32.const -1073741824
+          i32.lt_u
+          if
+            local.get $t1
+            i32.const 16
+            i32.shl
+            local.set $t5
+            br 2
+          end
+        end
+        local.get $t3
+        i32.const -1073741824
+        i32.ge_u
+        if
+          local.get $t3
+          i32.const 536870911
+          i32.and
+          local.set $t1
+          local.get $t2
+          i32.const 1024
+          i32.add
+          i32.const 4
+          local.get $t1
+          i32.mul
+          i32.add
+          i32.load $heap
+          i32.const 1073741825
+          i32.sub
+          local.tee $t3
+          i32.const 32
+          i32.lt_u
+          if
+            local.get $t1
+            i32.const 16
+            i32.shl
+            local.set $t5
+            local.get $t2
+            i32.const 132
+            i32.add
+            i32.const 4
+            local.get $t3
+            i32.mul
+            i32.add
+            i32.load $heap
+            local.set $t1
+            local.get $t2
+            i32.const 264
+            i32.add
+            i32.const 8
+            local.get $t3
+            i32.mul
+            i32.add
+            i64.load $heap
+            local.set $t6
+            local.get $t0
+            local.get $t5
+            i32.sub
+            i32.const 16
+            i32.sub
+            i64.extend_i32_u
+            local.get $t6
+            i64.mul
+            i64.const 48
+            i64.shr_u
+            i32.wrap_i64
+            local.set $t2
+            local.get $t5
+            i32.const 16
+            i32.add
+            local.get $t2
+            local.get $t1
+            i32.mul
+            i32.add
+            local.set $t5
+            br 2
+          end
+        end
+      end
     end
-    local.get $t1
+    local.get $t5
     i32.eqz
     if
       i32.const 0
@@ -162,32 +326,32 @@
     global.get $std/rt.cycle/mode
     if
       local.get $t0
-      local.get $t1
+      local.get $t5
       i32.const 3
       call_indirect $table0 (param i32 i32)
       i32.const 0
       return
     end
-    local.get $t1
+    local.get $t5
     i32.load $heap
     local.tee $t0
     i32.const 1
     i32.eq
     if
-      local.get $t1
+      local.get $t5
       return
     end
-    local.get $t1
+    local.get $t5
     local.get $t0
     i32.const 1
     i32.sub
     i32.store $heap
-    local.get $t1
+    local.get $t5
     i32.load $heap offset=4
-    i32.const -2147483648
-    i32.and
+    i32.const -1073741824
+    i32.lt_s
     if
-      local.get $t1
+      local.get $t5
       call $suspect
     end
     i32.const 0
@@ -206,11 +370,12 @@
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "block_of" (func $block_of (param i32) (result i32)))
   (import "fixture" "suspect" (func $suspect (param i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "std/rt.alloc/heap" (global $std/rt.alloc/heap (mut i32)))
+  (import "fixture" "std/rt.alloc/known" (global $std/rt.alloc/known (mut i32)))
+  (import "fixture" "std/rt.alloc/table" (global $std/rt.alloc/table (mut i32)))
   (import "fixture" "std/rt.cycle/mode" (global $std/rt.cycle/mode (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 8 funcref))
@@ -397,18 +562,181 @@
       call $rt:release_ref
     end
   )
-  (func $release (param $t0 i32) (result i32) (local $t1 i32)
+  (func $release (param $t0 i32) (result i32) (local $t5 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t6 i64)
     block
     ;; (no span)
       local.get $t0
       global.get $std/rt.alloc/heap
       i32.lt_u
       br_if 0
-      local.get $t0
-      call $block_of
-      local.set $t1
+      block
+        local.get $t0
+        i32.const 16
+        i32.shr_u
+        local.tee $t1
+        global.get $std/rt.alloc/known
+        i32.ge_u
+        br_if 0
+        global.get $std/rt.alloc/table
+        local.tee $t2
+        i32.const 1024
+        i32.add
+        i32.const 4
+        local.get $t1
+        i32.mul
+        i32.add
+        i32.load $heap
+        local.tee $t3
+        i32.const 1073741825
+        i32.sub
+        local.tee $t4
+        i32.const 32
+        i32.lt_u
+        if
+          local.get $t0
+          i32.const 65535
+          i32.and
+          local.tee $t1
+          i32.const 16
+          i32.lt_u
+          br_if 1
+          local.get $t2
+          i32.const 132
+          i32.add
+          i32.const 4
+          local.get $t4
+          i32.mul
+          i32.add
+          i32.load $heap
+          local.set $t5
+          local.get $t2
+          i32.const 264
+          i32.add
+          i32.const 8
+          local.get $t4
+          i32.mul
+          i32.add
+          i64.load $heap
+          local.set $t6
+          local.get $t1
+          i32.const 16
+          i32.sub
+          i64.extend_i32_u
+          local.get $t6
+          i64.mul
+          i64.const 48
+          i64.shr_u
+          i32.wrap_i64
+          local.set $t2
+          local.get $t0
+          local.get $t1
+          i32.sub
+          i32.const 16
+          i32.add
+          local.get $t2
+          local.get $t5
+          i32.mul
+          i32.add
+          local.set $t5
+          br 1
+        end
+        local.get $t3
+        i32.const -536870912
+        i32.ge_u
+        if
+          local.get $t3
+          i32.const 536870911
+          i32.and
+          i32.const 16
+          i32.shl
+          local.set $t5
+          br 1
+        end
+        local.get $t3
+        i32.const -2147483648
+        i32.ge_u
+        if
+          local.get $t3
+          i32.const -1073741824
+          i32.lt_u
+          if
+            local.get $t1
+            i32.const 16
+            i32.shl
+            local.set $t5
+            br 2
+          end
+        end
+        local.get $t3
+        i32.const -1073741824
+        i32.ge_u
+        if
+          local.get $t3
+          i32.const 536870911
+          i32.and
+          local.set $t1
+          local.get $t2
+          i32.const 1024
+          i32.add
+          i32.const 4
+          local.get $t1
+          i32.mul
+          i32.add
+          i32.load $heap
+          i32.const 1073741825
+          i32.sub
+          local.tee $t3
+          i32.const 32
+          i32.lt_u
+          if
+            local.get $t1
+            i32.const 16
+            i32.shl
+            local.set $t5
+            local.get $t2
+            i32.const 132
+            i32.add
+            i32.const 4
+            local.get $t3
+            i32.mul
+            i32.add
+            i32.load $heap
+            local.set $t1
+            local.get $t2
+            i32.const 264
+            i32.add
+            i32.const 8
+            local.get $t3
+            i32.mul
+            i32.add
+            i64.load $heap
+            local.set $t6
+            local.get $t0
+            local.get $t5
+            i32.sub
+            i32.const 16
+            i32.sub
+            i64.extend_i32_u
+            local.get $t6
+            i64.mul
+            i64.const 48
+            i64.shr_u
+            i32.wrap_i64
+            local.set $t2
+            local.get $t5
+            i32.const 16
+            i32.add
+            local.get $t2
+            local.get $t1
+            i32.mul
+            i32.add
+            local.set $t5
+            br 2
+          end
+        end
+      end
     end
-    local.get $t1
+    local.get $t5
     i32.eqz
     if
       i32.const 0
@@ -417,32 +745,32 @@
     global.get $std/rt.cycle/mode
     if
       local.get $t0
-      local.get $t1
+      local.get $t5
       i32.const 3
       call_indirect $table0 (param i32 i32)
       i32.const 0
       return
     end
-    local.get $t1
+    local.get $t5
     i32.load $heap
     local.tee $t0
     i32.const 1
     i32.eq
     if
-      local.get $t1
+      local.get $t5
       return
     end
-    local.get $t1
+    local.get $t5
     local.get $t0
     i32.const 1
     i32.sub
     i32.store $heap
-    local.get $t1
+    local.get $t5
     i32.load $heap offset=4
-    i32.const -2147483648
-    i32.and
+    i32.const -1073741824
+    i32.lt_s
     if
-      local.get $t1
+      local.get $t5
       call $suspect
     end
     i32.const 0

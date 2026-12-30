@@ -624,7 +624,7 @@
     i32.const -2147450878
     call $rt:new
     local.tee $ctx
-    i32.const 4
+    i32.const 5
     i32.store $heap
     local.get $ctx
     ;; 13 |         nested := fn() -> i32: callback() + callback()

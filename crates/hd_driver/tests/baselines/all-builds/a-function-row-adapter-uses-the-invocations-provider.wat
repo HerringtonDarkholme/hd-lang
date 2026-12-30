@@ -397,7 +397,7 @@
     i32.const -2147450878
     call $rt:new
     local.tee $callback
-    i32.const 5
+    i32.const 6
     i32.store $heap
     local.get $callback
     i32.const 872 ;; &vtable[original#adapter]

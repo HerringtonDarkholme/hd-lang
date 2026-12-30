@@ -419,10 +419,10 @@
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "skipped_test" (func $skipped_test))
   (import "fixture" "println[i64]" (func $"println[i64]" (param i64 i32 i32)))
-  (import "fixture" "release_known_acyclic" (func $release_known_acyclic (param i32) (result i32)))
+  (import "fixture" "release_acyclic" (func $release_acyclic (param i32) (result i32)))
   (import "fixture" "free_acyclic" (func $free_acyclic (param i32)))
   (import "fixture" "rt:release_drain" (func $rt:release_drain (param i32)))
-  (import "fixture" "release_acyclic" (func $release_acyclic (param i32) (result i32)))
+  (import "fixture" "release_known_acyclic" (func $release_known_acyclic (param i32) (result i32)))
   (import "fixture" "releasing" (global $releasing (mut i32)))
   (import "fixture" "release_head" (global $release_head (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
@@ -526,10 +526,10 @@
     f64.store $heap offset=16
     local.get $t2
   )
-  (func $rt:release_known (param $t0 i32)
+  (func $rt:release_ref (param $t0 i32)
     ;; (no span)
     local.get $t0
-    call $release_known_acyclic
+    call $release_acyclic
     local.tee $t0
     i32.eqz
     if
@@ -557,10 +557,10 @@
     local.get $t0
     call $rt:release_drain
   )
-  (func $rt:release_ref (param $t0 i32)
+  (func $rt:release_known (param $t0 i32)
     ;; (no span)
     local.get $t0
-    call $release_acyclic
+    call $release_known_acyclic
     local.tee $t0
     i32.eqz
     if
