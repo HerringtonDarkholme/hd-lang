@@ -67,7 +67,7 @@ deleted file is never served from the cache (Gleam #4320).
 A run opens in the instance of the front stage that then has its loop
 (`selfhost/src/graph/open.hd`): the driver gives it the packages' files, once,
 and gets the modules, their graph and what the settings decide
-(`hd_driver`'s `modules.rs`). In between the stage names the files that no
+(`selfhost/src/front/coordinator.hd`). In between the stage names the files that no
 record has a skim of, which the driver parses on the run's threads. The graph
 is that of `selfhost/src/modules/graph.hd`. Each `use`
 line names a module: the module of a grouped path, the module a single

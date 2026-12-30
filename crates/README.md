@@ -427,10 +427,7 @@ the scale check and the tests of `HD_WORK`, and by the Windows and macOS jobs.
   runs them on `hd_engine`. So does every other stage, such as the formatter: it is
   small, and its command compiles it once.
 
-A cold check of `selfhost` on one thread takes 8.7 s, against 11.9 s for the
-module on Wasmtime, which hd used then, and a cold build of its optimizer's stage 26.9 s, against
-35.4 s. The first check of a small program by a new `hd` takes 0.2 s, against
-7.2 s, since nothing has to compile the modules.
+So the first check of a small program by a new `hd` has no module to compile.
 
 ## Pre-Commit Hook
 

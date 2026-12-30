@@ -53,7 +53,7 @@ not an alternate implementation of the graph search or numeric kernels.
 All four ports emit `240 4036932181` plus a newline. The expected checksum was
 computed independently from the unchanged upstream JavaScript program's complete
 solutions at one round, then repeated twelve times through the common checksum.
-HD type checking and lint passed with zero errors/warnings; release Wasmtime execution matched.
+HD type checking and lint passed with zero errors/warnings; release execution matched.
 Rust `rustc --edition=2021 -O` and Go `go build -p 2` controls matched.
 The JavaScript solver class and twenty-puzzle literal are byte-identical to
 upstream. Rust and Go solver bodies match their upstream sources after reversing

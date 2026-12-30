@@ -2970,7 +2970,7 @@ object files.
   release summaries through the environment (the
   return-loan layouts, `call_writes`, `param_fields`) and some checked
   bodies. The store records each such query with its answer, as
-  `hd_driver/src/own/entries.rs` records an owned component's
+  `selfhost/src/program/red_green.hd` checks an owned component's
   (`hd_driver/src/link.rs`, `selfhost/src/program/reads.hd`), and reuses a
   unit only while each answer is the same. What the emitter asks about a body's calls
   (`selfhost/src/emit/sites.hd`) it names in the answer, with each unit
