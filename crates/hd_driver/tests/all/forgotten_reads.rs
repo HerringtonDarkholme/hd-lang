@@ -83,7 +83,8 @@ fn edit(kind: ReadKind) -> Option<Edit> {
             include_str!("programs/forgotten_reads/lends_main.hd"),
             "own/main/main",
         ),
-        // `pick` returns its other parameter.
+        // `pick` returns its other parameter. The one it does not return
+        // leaves it through `same`, so what `pick` keeps stays the same.
         ReadKind::ReturnLoan => owned(
             [
                 include_str!("programs/forgotten_reads/loan_first.hd"),
