@@ -175,6 +175,7 @@ std/meta/Structure.structure tuple.structure handle 0 1#1 [std.fs.StoredFile, st
 std/meta/impl[HdS] MembersRecord[HdS].find_position#0 [std.fs.StoredFile]
 std/rt.cycle/hold_room#0
 std/rt.bytes/impl TextBuffer #2.grow_bytes#0
+std/rt.text/map_seed#0
 std/collections.list/impl[T, 'a] Iterator[&'a T] for ListIter[T, 'a].next#0 [string]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.rehash#0 [u64, *std.fs.StoredFile]
 std/rt.cycle/trace_resolved#0
@@ -235,6 +236,7 @@ std/option/impl[T] T?.map#0 [usize, usize, std.text.replace_text#closure1]
 std/collections.list/impl[T < Clone] List[T] #2.cloned#0 [u8]
 std/option/impl[T] T? #2.unwrap#0 [*std.fs.StoredFile]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.grow#0 [u64, *std.fs.StoredFile]
+std/rt.text/str_eq#0
 std/rt.alloc/take#0
 std/fs/impl MemoryFs.missing_parent#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_checked#0 [string, u64]
@@ -265,7 +267,6 @@ rt:panic#1
 rt:release_known
 rt:panic#2
 rt:panic#3
-rt:map_seed
 rt:panic#4
 rt:panic#5
 rt:release_spilled#0
@@ -279,7 +280,6 @@ rt:drop
 rt:frame#2
 rt:release_spilled#4
 rt:frame#3
-rt:str_eq
 rt:release_spilled#5
 rt:release_spilled#6
 rt:prim/string_upper
@@ -431,6 +431,7 @@ std/text/impl string.contains#0
 std/meta/impl[HdS] MembersRecord[HdS].find_position#0 [std.fs.StoredFile]
 std/rt.cycle/hold_room#0
 std/rt.bytes/impl TextBuffer #2.grow_bytes#0
+std/rt.text/map_seed#0
 std/collections.list/impl[T < Clone] List[T] #2.take#0 [string]
 std/path_windows_internal/separator#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.rehash#0 [u64, *std.fs.StoredFile]
@@ -468,6 +469,7 @@ std/collections.map/impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded#0 [str
 std/text/pair_windows#0
 std/collections.list/impl[T < Clone] List[T] #2.cloned#0 [u8]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.grow#0 [u64, *std.fs.StoredFile]
+std/rt.text/str_eq#0
 std/rt.alloc/take#0
 std/fs/impl MemoryFs.missing_parent#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_checked#0 [string, u64]
@@ -515,14 +517,12 @@ rt:panic#14
 rt:drop
 rt:new/class-1
 rt:new/class-3
-rt:map_seed
 rt:new/class-14
 rt:new/class-6
 rt:panic#15
 rt:panic#16
 rt:panic#17
 rt:path_is_windows
-rt:str_eq
 rt:release_spilled#3
 rt:panic#18
 rt:prim/string_upper

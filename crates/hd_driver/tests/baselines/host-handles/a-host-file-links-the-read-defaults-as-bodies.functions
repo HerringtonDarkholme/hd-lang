@@ -66,6 +66,7 @@ std/rt.alloc/alloc#0
 std/rt.alloc/extend#0
 std/rt.cycle/release#0
 std/console/println#0 [usize]
+std/rt.text/fmt_u64#0
 std/fs/error Display for FsError.to_string#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
@@ -126,8 +127,8 @@ rt:frame#0
 rt:poll_check
 rt:cancel_check
 rt:cancel_leave
-rt:release_known
 rt:panic#2
+rt:release_known
 rt:frame_ensure#1
 rt:frame#1
 rt:panic_with
@@ -142,7 +143,6 @@ rt:drop#1
 rt:frame#3
 rt:frame_ensure#4
 rt:frame#4
-rt:fmt_u64
 rt:frame_ensure#5
 rt:frame#5
 rt:frame_ensure#6
@@ -320,6 +320,7 @@ std/rt.checked/notify#0
 std/rt.alloc/extend#0
 std/console/println#0 [usize]
 std/rt.alloc/span_pages#0
+std/rt.text/fmt_u64#0
 std/rt.checked/free_sized#0
 std/fs/error Display for FsError.to_string#0
 std/format/format_int#0 [usize]
@@ -426,8 +427,8 @@ rt:poll_check
 rt:cancel_enter
 rt:cancel_check
 rt:cancel_leave
-rt:release_known
 rt:panic#2
+rt:release_known
 rt:frame_ensure#1
 rt:frame#1
 rt:panic_with
@@ -446,7 +447,6 @@ rt:str
 rt:frame_ensure#4
 rt:frame#4
 rt:retain_known
-rt:fmt_u64
 rt:frame_ensure#5
 rt:frame#5
 rt:frame_ensure#6
@@ -561,6 +561,7 @@ std/rt.memory/room#0
 std/rt.alloc/alloc#0
 std/rt.cycle/release#0
 std/console/println#0 [usize]
+std/rt.text/fmt_u64#0
 std/fs/error Display for FsError.to_string#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
@@ -631,7 +632,6 @@ rt:frame_ensure#4
 rt:frame#4
 rt:panic#5
 rt:panic#6
-rt:fmt_u64
 rt:frame_ensure#5
 rt:frame#5
 rt:panic#7

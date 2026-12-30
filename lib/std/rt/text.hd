@@ -1,0 +1,159 @@
+# std.rt.text: string equality, string append, decimal integer formatting,
+# and per-map hash seeds. A runtime module, so only std may use it
+# (spec/lang/10-modules.md#r-module.rt.std-only).
+#
+# Emitted code calls `str_eq`, `str_append`, `fmt_i64` and `fmt_u64` by
+# instance (`selfhost/src/emit/runtime.hd`), and `std.rt` re-exports
+# `map_seed` as `map_hash_seed`. Keeping them in hd lets every backend
+# compile one body and lets TIR passes optimize it.
+use std.rt.alloc.{block_bytes, observe_unique, owner_of, release_text}
+use std.rt.hint.inline
+use std.rt.memory.{
+    Ptr,
+    copy,
+    load_u16,
+    load_u32,
+    load_u64,
+    load_u8,
+    load_usize,
+    store_u32,
+    store_u64,
+    store_u8,
+    store_usize,
+    word,
+}
+use std.rt.tail.text_after
+use std.simd.Simd
+
+# A string buffer whose descriptor word has this bit holds two address words
+# before its bytes: the end of its shown bytes and the end of its room
+# (`std.rt.tail`).
+ROOMY := 0x20000
+
+# The run's host seed, read lazily once per instance, and a counter with
+# SplitMix64's odd Weyl stride so consecutive seeds differ and replayed
+# runs repeat them (Vigna's public-domain splitmix64.c).
+let hash_seed: u64 = 0
+let hash_seed_ready: bool = false
+let seed_counter: u64 = 0
+
+type Bytes16 = Simd[u8, 16]
+
+## Whether the `a_len` bytes at `a` equal the `b_len` bytes at `b`. One leaf
+## over overlapping words below 16 bytes and 16-byte SIMD from 16 bytes on;
+## no load leaves either view. cost: O(n / 16) vector steps, O(1) under 16.
+@inline(.Never)
+pub fn str_eq(a: usize, a_len: usize, b: usize, b_len: usize) -> bool:
+    if a_len != b_len:
+        return false
+    if a == b:
+        return true
+    if a_len < 16:
+        if a_len >= 8:
+            tail := a_len - 8
+            return ((load_u64(a) ^ load_u64(b)) | (load_u64(a + tail) ^ load_u64(b + tail))) == 0
+        if a_len >= 4:
+            tail := a_len - 4
+            return ((load_u32(a) ^ load_u32(b)) | (load_u32(a + tail) ^ load_u32(b + tail))) == 0
+        if a_len >= 2:
+            tail := a_len - 2
+            return ((load_u16(a) ^ load_u16(b)) | (load_u16(a + tail) ^ load_u16(b + tail))) == 0
+        return a_len == 0 || load_u8(a) == load_u8(b)
+    let i: usize = 0
+    limit := a_len - 16
+    while i < limit:
+        va := Ptr::[Bytes16] { address: a + i }.read()
+        vb := Ptr::[Bytes16] { address: b + i }.read()
+        if !va.simd_eq(vb).all():
+            return false
+        i += 16
+    va := Ptr::[Bytes16] { address: a + limit }.read()
+    vb := Ptr::[Bytes16] { address: b + limit }.read()
+    va.simd_eq(vb).all()
+
+## Appends the `right_len` bytes at `right` to the `left_len` bytes at `left`,
+## taking `left`'s count. An empty `right` returns `left` as is; a buffer that
+## `left` alone holds with room after it grows in place; otherwise `text_after`
+## takes room after `left` or moves its bytes to a buffer with room for twice
+## as many, and releases `left`. cost: O(right_len) in place, amortized O(1)
+## per byte as the buffer doubles.
+@inline(.Never)
+pub fn str_append(left: usize, left_len: usize, right: usize, right_len: usize) -> (usize, usize):
+    total := left_len + right_len
+    if right_len == 0:
+        return (left, total)
+    block := owner_of(left)
+    if block != 0 && observe_unique(load_u32(block)) == 1:
+        desc := usize(load_u32(block + 4))
+        room_end := if (desc & ROOMY) != 0:
+            load_usize(block + 8 + word())
+        else:
+            block + block_bytes(block)
+        if total <= room_end - left:
+            copy(left + left_len, right, right_len)
+            if (desc & ROOMY) != 0:
+                store_usize(block + 8, left + total)
+            return (left, total)
+    at := text_after(left, left_len, total, true)
+    copy(at + left_len, right, right_len)
+    release_text(left)
+    (at, total)
+
+## Writes the decimal digits of `value` at the end of the 20-byte buffer `buf`,
+## zeroing the leading bytes, and returns `(offset, len)`. Neither allocates
+## nor copies. cost: O(digits), at most 20.
+@inline(.Never)
+pub fn fmt_u64(value: u64, buf: usize) -> (usize, usize):
+    # Fixed-size stores: an engine may call out for `memory.fill`.
+    store_u64(buf, 0)
+    store_u64(buf + 8, 0)
+    store_u32(buf + 16, 0)
+    let at = buf + 20
+    let rest = value
+    while true:
+        at -= 1
+        store_u8(at, u8(rest % 10) + 48)
+        rest /= 10
+        if rest == 0:
+            break
+    (at - buf, buf + 20 - at)
+
+## Writes the decimal digits of signed `value` at the end of the 20-byte buffer
+## `buf`, zeroing the leading bytes, and returns `(offset, len)`. Neither
+## allocates nor copies. cost: O(digits), at most 20.
+@inline(.Never)
+pub fn fmt_i64(value: i64, buf: usize) -> (usize, usize):
+    store_u64(buf, 0)
+    store_u64(buf + 8, 0)
+    store_u32(buf + 16, 0)
+    let at = buf + 20
+    # `-(value + 1)` avoids signed overflow on `i64::MIN` in checked `dev` builds.
+    let rest: u64 = if value < 0: u64(-(value + 1)) + 1 else: u64(value)
+    while true:
+        at -= 1
+        store_u8(at, u8(rest % 10) + 48)
+        rest /= 10
+        if rest == 0:
+            break
+    if value < 0:
+        at -= 1
+        store_u8(at, 45)
+    (at - buf, buf + 20 - at)
+
+## Next per-map hash seed: SplitMix64's finalizer of the run's host seed plus a
+## counter with an odd Weyl stride, so seeds in one run differ and a replayed
+## run repeats them. cost: O(1).
+@inline(.Never)
+pub fn map_seed() -> u64:
+    if !hash_seed_ready:
+        hash_seed = host_hash_seed()
+        hash_seed_ready = true
+    seed_counter = seed_counter.wrapping_add(0x9E37_79B9_7F4A_7C15)
+    let value = seed_counter.wrapping_add(hash_seed)
+    value = (value ^ (value >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9)
+    value = (value ^ (value >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB)
+    value ^ (value >> 31)
+
+@intrinsic("map_hash_seed")
+fn host_hash_seed() -> u64:
+    panic("intrinsic")

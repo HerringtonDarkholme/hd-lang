@@ -2,6 +2,7 @@
 std/rt.cycle/compact#0
 app/main/impl Weigh for Row by Structure.structure handle 0 4#1
 std/rt.cycle/push#0
+std/rt.text/fmt_i64#0
 std/rt.cycle/scan#0
 std/rt.alloc/init_classes#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [*std.meta.Inspectable]
@@ -57,7 +58,6 @@ rt:to_buf
 rt:panic#6
 rt:new/class-1
 rt:new/class-3
-rt:fmt_i64
 rt:panic#7
 rt:release_known
 rt:entry_init

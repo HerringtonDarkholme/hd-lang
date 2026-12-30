@@ -310,39 +310,32 @@ fn map_of(k: string, v: string) -> Map[string, string]:
 >   local $0 k: string [param read]
 >   local $1 v: string [param read]
 >   local $2 $ref: Map[string, string] [read assigned captured captured-assigned]
->   local $4 capacity: usize [read]
->   %0 = Retain %30 Entry local $0 #0 : ()
->   %1 = Retain %30 Entry local $1 #0 : ()
+>   %0 = Retain %24 Entry local $0 #0 : ()
+>   %1 = Retain %24 Entry local $1 #0 : ()
     { k: v, "fixed": v }
 >   %2 = Block - : ()
 >   %3 = Block - : ()
->   %4 = Store [$4] 2:usize : ()
->   %5 = Read copy [$4] : usize
->   %6 = Call std/rt/map_hash_seed[] () : u64
->   %7 = Call std/collections.map/impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, string] (%5, %6) : Map[string, string]
->   %8 = Break L0 %7 : never
->   %9 = Block - : Map[string, string]
->   %10 = Scope %9 [] : Map[string, string]
->   %11 = Break L1 %10 : never
->   %12 = Block - : Map[string, string]
->   %13 = Scope %12 [] : Map[string, string]
->   %14 = Box #2 #0 : ()
->   %15 = Store [$2] %13 : ()
->   %16 = Read move [$0] : string
->   %17 = Intrinsic Empty [] : ()
->   %18 = Read copy [$1] : string
->   %19 = Retain %18 Value #0 : ()
->   %20 = Ref mut local frame [$2] : &mut Map[string, string]
->   %21 = Read move [$1] : string
->   %22 = Intrinsic Empty [] : ()
->   %23 = Call std/iter/FromMapLiteral.literal_insert for Map[string, string] [string, string] via Impl (%20, %16, %21) : ()
->   %24 = LoanEnd [%20] : ()
->   %25 = Ref mut local frame [$2] : &mut Map[string, string]
->   %26 = Call std/iter/FromMapLiteral.literal_insert for Map[string, string] [string, string] via Impl (%25, "fixed", %18) : ()
->   %27 = LoanEnd [%25] : ()
->   %28 = Read move [$2] : Map[string, string]
->   %29 = Intrinsic Empty [] : ()
->   %30 = Block %28 : Map[string, string]
+>   %4 = Call std/collections.map/impl[K < Eq & Hash, V] Map[K, V].with_capacity[string, string] (2:usize) : Map[string, string]
+>   %5 = Break L0 %4 : never
+>   %6 = Block - : Map[string, string]
+>   %7 = Scope %6 [] : Map[string, string]
+>   %8 = Box #2 #0 : ()
+>   %9 = Store [$2] %7 : ()
+>   %10 = Read move [$0] : string
+>   %11 = Intrinsic Empty [] : ()
+>   %12 = Read copy [$1] : string
+>   %13 = Retain %12 Value #0 : ()
+>   %14 = Ref mut local frame [$2] : &mut Map[string, string]
+>   %15 = Read move [$1] : string
+>   %16 = Intrinsic Empty [] : ()
+>   %17 = Call std/iter/FromMapLiteral.literal_insert for Map[string, string] [string, string] via Impl (%14, %10, %15) : ()
+>   %18 = LoanEnd [%14] : ()
+>   %19 = Ref mut local frame [$2] : &mut Map[string, string]
+>   %20 = Call std/iter/FromMapLiteral.literal_insert for Map[string, string] [string, string] via Impl (%19, "fixed", %12) : ()
+>   %21 = LoanEnd [%19] : ()
+>   %22 = Read move [$2] : Map[string, string]
+>   %23 = Intrinsic Empty [] : ()
+>   %24 = Block %22 : Map[string, string]
 >   exit sub 0 drops [$0 $1]
 >   storage sub 0: $2 slot
 >   summary kept [$0 $1] writes

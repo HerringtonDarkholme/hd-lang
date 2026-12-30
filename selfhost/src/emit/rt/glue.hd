@@ -247,11 +247,3 @@ pub fn own_lent(f: &mut Asm, p: &Program, way: &Counted, ls: &List[u32]) -> void
                 panic("a unique value lent to a parameter that owns it")
         _ => pass
     emit(&mut f.Code, p.runtime.retain, way, ls, true)
-
-## Reads a count to decide that its owner is the only one; a checked build
-## counts the test.
-pub fn unique_count(f: &mut Asm, p: &Program) -> void:
-    f.load32(0)
-    match &p.runtime.checked:
-        .Some(c) => f.inst(c.observe_unique)
-        .None => pass

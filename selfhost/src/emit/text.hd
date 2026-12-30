@@ -73,7 +73,7 @@ pub fn concat(em: &mut Em, i: u32, parts: &List[u32]) -> Result[void, string]:
             for r in [left, right]:
                 em.comp(r, 0)?
                 em.comp(r, 1)?
-            em.code.helper(Helper.StrAppend)
+            em.code.call(.Inst(em.link.runtime.str_append))
             return em.store(i)
     ptr := em.code.ptr()
     len := em.code.local(ptr)
@@ -207,7 +207,7 @@ fn appended(em: &mut Em, i: u32, left: u32, right: u32) -> Result[bool, string]:
         for r in [left, right]:
             em.comp(r, 0)?
             em.comp(r, 1)?
-        em.code.helper(Helper.StrAppend)
+        em.code.call(.Inst(em.link.runtime.str_append))
         return .Ok(true)
     # Both operands may lie in the place's own locals, so they are read
     # before it is emptied.
@@ -244,7 +244,7 @@ fn appended(em: &mut Em, i: u32, left: u32, right: u32) -> Result[bool, string]:
             em.code.zero(*l)
     for l in &held:
         em.code.get(*l)
-    em.code.helper(Helper.StrAppend)
+    em.code.call(.Inst(em.link.runtime.str_append))
     .Ok(true)
 
 ## What the statements between two of one block do to a place.
@@ -378,7 +378,7 @@ pub fn equal(em: &mut Em, i: u32, args: &List[u32]) -> Result[void, string]:
     if !equal_short(em, i, left, right)?:
         em.push(left)?
         em.push(right)?
-        em.code.helper(Helper.StrEq)
+        em.code.call(.Inst(em.link.runtime.str_eq))
         em.store(i)?
     .Ok(())
 

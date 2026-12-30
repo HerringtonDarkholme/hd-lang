@@ -5,6 +5,7 @@ std/rt.cycle/compact#0
 std/encoding.json/escape_text#0
 std/core/string_to_bytes#0
 std/rt.cycle/push#0
+std/rt.text/fmt_i64#0
 std/rt.cycle/scan#0
 std/encoding.serde/member_name_nonempty#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].text#0 [std.encoding.json.TrustedText, std.encoding.json.CompactLayout]
@@ -126,7 +127,6 @@ rt:panic#6
 rt:bytes_index_set
 rt:panic#7
 rt:new/class-3
-rt:fmt_i64
 rt:bytes_mismatch
 rt:type_info#0
 rt:panic#8

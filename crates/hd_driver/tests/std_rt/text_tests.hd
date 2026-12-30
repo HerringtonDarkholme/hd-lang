@@ -1,0 +1,203 @@
+# The hd tests of std.rt.text: string equality, string append, decimal
+# integer formatting, and per-map hash seeds. Only std may use a runtime
+# module, so the conformance runner adds this file to std as
+# `std.rt_tests.text_tests`.
+use std.collections.Set
+use std.rt.alloc.block_of
+use std.rt.checked.{released, unique_checks}
+use std.rt.memory.{Buffer, copy, fill, load_u8, load_usize, new_string, store_u8, string_bytes}
+use std.rt.text.{fmt_i64, fmt_u64, map_seed, str_append, str_eq}
+use std.testing.{assert, assert_equal, it}
+
+fn fill_pattern(base: usize, offset: usize, len: usize, guard: u8) -> void:
+    # Fill leading and trailing sentinel bytes with `guard` so any over-read
+    # outside `[offset, offset + len)` differs between the two buffers.
+    fill(base, guard, offset)
+    let i: usize = 0
+    while i < len:
+        store_u8(base + offset + i, u8(33 + (i * 17 + 5) % 90))
+        i += 1
+    fill(base + offset + len, guard, 32)
+
+fn view_from(base: usize, offset: usize, len: usize) -> string:
+    out := new_string(len)
+    if len > 0:
+        copy(string_bytes(out).address, base + offset, len)
+    out
+
+fn format_buf_i64(value: i64) -> string:
+    let buf: Buffer[u8] = Buffer::new(20)
+    base := buf.at(0).address
+    fill(base, 0xFF, 20)
+    let (off, len) = fmt_i64(value, base)
+    assert_equal(off + len, 20)
+    let i: usize = 0
+    while i < off:
+        assert_equal(load_u8(base + i), 0u8)
+        i += 1
+    view_from(base, off, len)
+
+fn format_buf_u64(value: u64) -> string:
+    let buf: Buffer[u8] = Buffer::new(20)
+    base := buf.at(0).address
+    fill(base, 0xFF, 20)
+    let (off, len) = fmt_u64(value, base)
+    assert_equal(off + len, 20)
+    let i: usize = 0
+    while i < off:
+        assert_equal(load_u8(base + i), 0u8)
+        i += 1
+    view_from(base, off, len)
+
+tests:
+    it("str_eq checks every length around 4, 8, 16, and 32 at every view offset"):
+        let buf_a: Buffer[u8] = Buffer::new(256)
+        let buf_b: Buffer[u8] = Buffer::new(256)
+        a_base := buf_a.at(0).address
+        b_base := buf_b.at(0).address
+        lengths := [
+            0usize, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 23, 24, 25,
+            30, 31, 32, 33, 34, 35, 47, 48, 49, 63, 64, 65, 96, 128,
+        ]
+        # Every alignment offset 0..16 on the left and right views, with
+        # differing sentinel bytes around each view to catch any over-read.
+        for len in &lengths:
+            for off_a in 0usize..16:
+                off_b := (off_a * 5 + 3) % 16
+                fill_pattern(a_base, off_a, *len, 0xAA)
+                fill_pattern(b_base, off_b, *len, 0x55)
+                a := a_base + off_a
+                b := b_base + off_b
+                assert(str_eq(a, *len, b, *len))
+                assert(str_eq(a, *len, a, *len))
+                assert(!str_eq(a, *len, b, *len + 1))
+                assert(!str_eq(a, *len + 1, b, *len))
+                if *len > 0:
+                    assert(!str_eq(a, *len, a, *len - 1))
+                if *len <= 35:
+                    for pos in 0usize..*len:
+                        saved := load_u8(b + pos)
+                        store_u8(b + pos, saved ^ 1)
+                        assert(!str_eq(a, *len, b, *len))
+                        store_u8(b + pos, saved)
+                else:
+                    for pos in [0usize, 1, 7, 8, 15, 16, 31, 32, *len / 2, *len - 2, *len - 1]:
+                        saved := load_u8(b + pos)
+                        store_u8(b + pos, saved ^ 1)
+                        assert(!str_eq(a, *len, b, *len))
+                        store_u8(b + pos, saved)
+        # Full 16x16 offset matrix at the key boundaries around 4, 8, 16, 32.
+        for len in [0usize, 1, 2, 3, 4, 5, 7, 8, 9, 15, 16, 17, 31, 32, 33]:
+            for off_a in 0usize..16:
+                for off_b in 0usize..16:
+                    fill_pattern(a_base, off_a, len, 0xAA)
+                    fill_pattern(b_base, off_b, len, 0x55)
+                    a := a_base + off_a
+                    b := b_base + off_b
+                    assert(str_eq(a, len, b, len))
+                    if len > 0:
+                        for pos in [0usize, len / 2, len - 1]:
+                            saved := load_u8(b + pos)
+                            store_u8(b + pos, saved ^ 0x80)
+                            assert(!str_eq(a, len, b, len))
+                            store_u8(b + pos, saved)
+
+    it("string equality on sliced views at every offset matches byte comparison"):
+        let base_a = "0123456789abcdefABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefABCDEF"
+        let base_b = "___0123456789abcdefABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefABCDEF___"
+        for len in [0usize, 1, 2, 3, 4, 5, 7, 8, 9, 15, 16, 17, 31, 32, 33, 40]:
+            for off in 0usize..16:
+                va := base_a.slice(off, off + len)
+                vb := base_b.slice(off + 3, off + 3 + len)
+                assert(va == vb)
+                if len > 0:
+                    vc := base_b.slice(off + 2, off + 2 + len)
+                    assert(va != vc)
+
+    it("str_append grows in place, copies when shared, and handles static and empty"):
+        before_unique := unique_checks()
+        # Unique string in a 16-byte slot grows in place.
+        let mut s = "a" + "b"
+        first := string_bytes(s).address
+        s += "cdefg"
+        assert_equal(s, "abcdefg")
+        assert_equal(string_bytes(s).address, first)
+        # Shared string allocates a roomy buffer and keeps the original intact.
+        kept := s
+        s += "cdefg"
+        assert_equal(s, "abcdefgcdefg")
+        assert_equal(kept, "abcdefg")
+        assert(string_bytes(s).address != first)
+        # The roomy buffer tracks its shown end at `block + 8` and grows in place.
+        grown := string_bytes(s).address
+        block := block_of(grown)
+        assert(block != 0)
+        assert_equal(load_usize(block + 8), grown + 12)
+        s += "fg"
+        assert_equal(s, "abcdefgcdefgfg")
+        assert_equal(string_bytes(s).address, grown)
+        assert_equal(load_usize(block + 8), grown + 14)
+        # Appending empty is a no-op.
+        s += ""
+        assert_equal(s, "abcdefgcdefgfg")
+        assert_equal(string_bytes(s).address, grown)
+        # Slicing a unique roomy buffer and appending grows in place safely.
+        let mut sliced = s.slice(2, 8)
+        s = ""
+        sliced_addr := string_bytes(sliced).address
+        sliced += "XY"
+        assert_equal(sliced, "cdefgcXY")
+        assert_equal(string_bytes(sliced).address, sliced_addr)
+        # Static left side copies cleanly.
+        let mut st = "st"
+        st += "cdefg"
+        assert_equal(st, "stcdefg")
+        # Growing past the room moves to a larger buffer without leaking.
+        let mut big = ""
+        for _ in 0..200:
+            big += "xyz"
+        assert_equal(big.len(), 600)
+        sliced += big
+        assert_equal(sliced.len(), 608)
+        assert(sliced.starts_with("cdefgcXYxyz"))
+        # Self-append works both in place and across reallocation.
+        let mut doubled = "hi" + "!"
+        for _ in 0..8:
+            doubled += doubled
+        assert_equal(doubled.len(), 3 * 256)
+        # Direct str_append with empty right returns the static input untouched.
+        raw_right := " world"
+        let (s_addr, s_len) = str_append(
+            string_bytes(raw_right).address,
+            raw_right.len(),
+            string_bytes("").address,
+            0,
+        )
+        assert_equal(s_addr, string_bytes(raw_right).address)
+        assert_equal(s_len, raw_right.len())
+        if released() != 0:
+            assert(unique_checks() > before_unique)
+
+    it("fmt_i64 and fmt_u64 format edge values and zero leading bytes"):
+        assert_equal(format_buf_i64(0), "0")
+        assert_equal(format_buf_i64(1), "1")
+        assert_equal(format_buf_i64(-1), "-1")
+        assert_equal(format_buf_i64(7), "7")
+        assert_equal(format_buf_i64(-7), "-7")
+        assert_equal(format_buf_i64(10), "10")
+        assert_equal(format_buf_i64(-10), "-10")
+        assert_equal(format_buf_i64(1234567890123), "1234567890123")
+        assert_equal(format_buf_i64(-1234567890123), "-1234567890123")
+        assert_equal(format_buf_i64(9223372036854775807), "9223372036854775807")
+        assert_equal(format_buf_i64(-9223372036854775807 - 1), "-9223372036854775808")
+        assert_equal(format_buf_u64(0), "0")
+        assert_equal(format_buf_u64(1), "1")
+        assert_equal(format_buf_u64(99), "99")
+        assert_equal(format_buf_u64(1234567890123456789), "1234567890123456789")
+        assert_equal(format_buf_u64(18446744073709551615), "18446744073709551615")
+
+    it("map_seed yields distinct consecutive seeds"):
+        let mut seen: Set[u64] = Set::new()
+        for _ in 0..100:
+            _ := seen.insert(map_seed())
+        assert_equal(seen.len(), 100)

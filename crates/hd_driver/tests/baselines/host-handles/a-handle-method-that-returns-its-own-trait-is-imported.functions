@@ -43,9 +43,9 @@ rt:handle_slot#0
 rt:handle_slot#1
 rt:drive
 rt:hd:Files/open.drive
-rt:release_known
 rt:panic#0
 rt:panic#1
+rt:release_known
 rt:panic_with
 rt:frame_ensure
 rt:release_ref

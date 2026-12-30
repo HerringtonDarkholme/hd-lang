@@ -166,6 +166,7 @@ std/text/impl Parse for u16.parse#0
 std/rt.cycle/hold_room#0
 std/rt.checked/retain_known#0
 std/rt.checked/poison#0
+std/rt.text/str_append#0
 std/rt.alloc/lower_hint#0
 std/url_internal/url_host_valid#0
 std/rt.checked/counted#0
@@ -181,6 +182,7 @@ std/collections.list/impl[T, I < Unsigned] Index[I] for List[T].index#0 [u8, usi
 std/text/slice_inside_character#0
 std/rt.memory/impl[T] Buffer[T].new#0 [string]
 std/collections.list/impl[T, 'a] Iterable[&'a T] for &'a List[T].into_iter#0 [u8]
+std/rt.checked/release_text#0
 std/rt.checked/freeable#0
 std/collections.list/impl List[u8].grow_bytes#0
 std/text/search_from#0
@@ -288,7 +290,6 @@ rt:release_spilled#1
 rt:retain_known
 rt:release_spilled#2
 rt:bytes_index
-rt:str_append
 rt:bytes_index_pair
 rt:entry_init
 rt:checked_poll
@@ -312,7 +313,6 @@ std/console/println#0 [string]
 std/text/slice_out_of_bounds#0
 std/core/string_to_bytes#0
 std/url_internal/url_ipv6_groups#0
-std/rt.checked/observe_unique#0
 std/url_internal/url_prepare_path#0
 std/url_internal/url_encode_component#0
 std/collections.list/impl[T] List[T].reserve_for#0 [usize]
@@ -385,6 +385,7 @@ std/rt.memory/impl[T] Buffer[T].grow#0 [usize]
 std/rt.scan/utf8_vector_start#0
 std/collections.list/impl[T] FromIterator[T] for List[T].from_iter#0 [string, std.text.Split]
 std/rt.scan/utf8_valid_len#0
+std/rt.text/str_append#0
 std/rt.checked/counted#0
 std/rt.bytes/impl TextBuffer #2.grow_bytes#0
 std/url_internal/url_ipv6_groups#0
@@ -442,8 +443,8 @@ rt:panic#3
 rt:panic#4
 rt:release_spilled#0
 rt:release_spilled#1
-rt:release_spilled#2
 rt:panic#5
+rt:release_spilled#2
 rt:panic#6
 rt:panic#7
 rt:release_spilled#3
@@ -460,7 +461,6 @@ rt:panic#12
 rt:panic#13
 rt:release_spilled#7
 rt:panic#14
-rt:str_append
 rt:bytes_index
 rt:panic_str
 rt:bytes_index_pair

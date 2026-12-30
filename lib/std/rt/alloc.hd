@@ -419,6 +419,20 @@ pub fn owner_of(address: usize) -> usize:
         return 0
     block_of(address)
 
+## Reads a block's count to decide whether its owner is the only one; a checked
+## build rewrites this to `std.rt.checked.observe_unique`.
+@inline(.Always)
+pub fn observe_unique(count: u32) -> u32:
+    count
+
+## Releases a string's buffer, whose block holds no glue and takes no part in
+## cycle collection: decrements its count and frees it on the last one.
+@inline(.Always)
+pub fn release_text(address: usize) -> void:
+    block := release_acyclic(address)
+    if block != 0:
+        free_block(block)
+
 # The nonzero owner already found by release or the collector's release entry.
 # Both callers return before this point when owner_of gives 0.
 @inline(.Always)

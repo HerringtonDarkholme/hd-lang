@@ -990,7 +990,7 @@ impl Build:
         if edits.checked:
             for (of, from, to) in &self.known.rooms:
                 if of == def:
-                    edits.instead = .Some((from, to))
+                    edits.instead.push((from, to))
         if bits & STEP != 0:
             item := self.named_item(r)
             start := r.u32()

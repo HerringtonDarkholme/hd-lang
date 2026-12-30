@@ -91,9 +91,9 @@ std/rt.alloc/take#0
 std/rt.alloc/set_head#0
 std/rt.checked/release_acyclic#0
 rt:hd:pkg:ad3fdf7322e7708c2cc2a1db8c02f968/read
-rt:release_known
 rt:panic#0
 rt:panic#1
+rt:release_known
 rt:panic_with
 rt:release_ref
 rt:panic#2

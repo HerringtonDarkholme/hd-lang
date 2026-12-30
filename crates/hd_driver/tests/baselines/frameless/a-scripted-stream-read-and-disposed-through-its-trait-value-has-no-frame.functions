@@ -80,6 +80,7 @@ std/rt.bytes/unsigned_width#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_uninit#0 [string, std.collections.deque.Deque[std.net.ScriptedConnection]]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded#0 [string, std.collections.deque.Deque[*std.net.ScriptedListener]]
 std/rt.cycle/hold_room#0
+std/rt.text/map_seed#0
 std/collections.list/impl[T] List[T].reserve_for#0 [u8]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.grow#0 [string, std.collections.deque.Deque[std.net.ScriptedConnection]]
 std/rt.cycle/trace_resolved#0
@@ -136,9 +137,8 @@ rt:release_ref
 rt:panic_str
 rt:panic#0
 rt:panic#1
-rt:release_known
-rt:map_seed
 rt:panic#2
+rt:release_known
 rt:panic#3
 rt:panic_with
 rt:panic#4
@@ -334,6 +334,7 @@ std/rt.checked/poison#0
 std/rt.alloc/lower_hint#0
 std/rt.checked/counted#0
 std/rt.checked/intact#0
+std/rt.text/map_seed#0
 std/rt.checked/release#0
 std/rt.memory/impl[T] Buffer[T].at#0 [std.collections.map.MapSlot[string, std.collections.deque.Deque[*std.net.ScriptedUdp]]]
 std/collections.list/impl[T] List[T].reserve_for#0 [u8]
@@ -440,10 +441,9 @@ rt:release_ref
 rt:panic_str
 rt:panic#0
 rt:panic#1
+rt:panic#2
 rt:release_known
 rt:retain_known
-rt:map_seed
-rt:panic#2
 rt:panic#3
 rt:panic_with
 rt:panic#4
@@ -539,6 +539,7 @@ std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded#0 [string, std.collections.deque.Deque[*std.net.ScriptedListener]]
 std/rt.cycle/hold_room#0
+std/rt.text/map_seed#0
 std/collections.list/impl[T] List[T].reserve_for#0 [u8]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.grow#0 [string, std.collections.deque.Deque[std.net.ScriptedConnection]]
 std/rt.cycle/trace_resolved#0
@@ -579,9 +580,9 @@ std/rt.alloc/release_value#0 [std.net.ScriptedConnection?]
 std/rt.alloc/release_value#0 [std.net.ScriptedConnection]
 std/rt.alloc/retain_value#0 [std.net.NetError]
 std/collections.list/impl List[u8].grow_bytes#0
+std/collections.map/impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded#0 [string, List[string]]
 app/main/main#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.rehash#0 [string, std.collections.deque.Deque[std.net.ScriptedConnection]]
-std/collections.map/impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded#0 [string, List[string]]
 std/collections.deque/impl[T] Deque[T].reserve_one#0 [std.net.ScriptedConnection]
 std/collections.deque/impl[T] Deque[T].reserve_one#0 [std.net.ScriptedConnection]
 std/net/impl ScriptedNet.queue_connection#0
@@ -614,7 +615,6 @@ rt:panic#16
 rt:panic#17
 rt:release_spilled#1
 rt:release_spilled#2
-rt:map_seed
 rt:new/class-12
 rt:entry_init
 rt:collect_poll
@@ -652,6 +652,7 @@ std/rt.cycle/push#0
 std/rt.checked/free#0
 std/rt.cycle/scan#0
 std/net/impl ScriptedNet.take_connection#0
+std/collections.map/impl[K < Eq & Hash, V] Map[K, V].with_capacity#0 [string, List[string]]
 std/rt.alloc/init_classes#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [std.collections.map.MapSlot[string, std.collections.deque.Deque[std.net.ScriptedConnection]]]
 std/rt.checked/no_op_counts#0
@@ -686,12 +687,14 @@ std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.get_mut#0 [string, std.c
 std/collections.deque/impl[T] Deque[T].pop_front#0 [std.net.ScriptedConnection]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded#0 [string, List[string]]
 std/collections.list/impl[T < Clone] Clone for List[T].clone#0 [u8]
+std/collections.map/impl[K < Eq & Hash, V] Map[K, V].with_capacity#0 [string, std.collections.deque.Deque[std.net.ScriptedConnection]]
 std/rt.checked/skipped_test#0
 std/rt.loan/remove#0
 std/rt.checked/release_known#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [u8]
 std/rt.memory/impl[T] Buffer[T].grow#0 [u8]
 std/collections.list/impl[T] Drop for List[T].drop#0 [*std.net.ScriptedUdp?]
+std/collections.map/impl[K < Eq & Hash, V] Map[K, V].with_capacity#0 [string, std.collections.deque.Deque[*std.net.ScriptedListener]]
 std/rt.cycle/sweep#0
 std/rt.loan/grow#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_seeded#0 [string, std.collections.deque.Deque[std.net.ScriptedConnection]]
@@ -717,6 +720,7 @@ std/collections.map/impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded#0 [str
 std/rt.cycle/hold_room#0
 std/rt.checked/retain_known#0
 std/rt.checked/counted#0
+std/rt.text/map_seed#0
 std/rt.checked/release#0
 std/collections.list/impl[T] List[T].reserve_for#0 [u8]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V] #2.grow#0 [string, std.collections.deque.Deque[std.net.ScriptedConnection]]
@@ -788,8 +792,8 @@ rt:release_ref
 rt:panic#0
 rt:release_known
 rt:panic#1
-rt:retain_known
 rt:panic#2
+rt:retain_known
 rt:panic#3
 rt:bytes_mismatch
 rt:panic#4
@@ -813,7 +817,6 @@ rt:panic#16
 rt:panic#17
 rt:release_spilled#3
 rt:release_spilled#4
-rt:map_seed
 rt:entry_init
 rt:checked_poll
 rt:to_buf

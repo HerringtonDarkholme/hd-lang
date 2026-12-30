@@ -4,6 +4,7 @@ std/rt.cycle/compact#0
 std/encoding.json/escape_text#0
 std/core/string_to_bytes#0
 std/rt.cycle/push#0
+std/rt.text/fmt_i64#0
 std/encoding.json/encode#0 [&List[app.main.Row]]
 std/rt.cycle/scan#0
 app/main/Row.structure handle 0 1#0
@@ -80,6 +81,7 @@ std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].new#0 [std.encoding.json.TrustedText, std.encoding.json.PrettyLayout]
 std/rt.cycle/hold_room#0
+std/rt.text/str_append#0
 std/encoding.serde/impl[T < Serialize] Serialize for List[T].serialize#0 [app.main.Row, std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.PrettyLayout]]
 app/main/Row.structure handle 0 0#1
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].matching_end#0 [std.encoding.json.TrustedText, std.encoding.json.PrettyLayout]
@@ -142,10 +144,8 @@ rt:panic#6
 rt:bytes_index_set
 rt:panic#7
 rt:new/class-3
-rt:fmt_i64
 rt:bytes_mismatch
 rt:type_info#0
-rt:str_append
 rt:panic#8
 rt:panic#9
 rt:panic#10

@@ -44,9 +44,9 @@ std/rt.alloc/take#0
 std/rt.alloc/release_value#0 [std.fs.FsError]
 rt:dyn_trap
 rt:hd:FsRead/read_text.drive
-rt:release_known
 rt:panic#0
 rt:panic#1
+rt:release_known
 rt:panic_with
 rt:panic#2
 rt:frame_ensure#0

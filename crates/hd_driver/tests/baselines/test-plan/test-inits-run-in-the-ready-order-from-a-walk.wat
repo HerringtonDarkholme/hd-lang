@@ -72,25 +72,25 @@
       local.get $t6
       i32.store $heap offset=8
       local.get $t9
-      i32.const 1019 ;; &"a"
+      i32.const 1006 ;; &"a"
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
       local.set $t6
       local.get $t9
-      i32.const 1021 ;; &"b"
+      i32.const 1008 ;; &"b"
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
       local.set $t6
       local.get $t9
-      i32.const 1020 ;; &"c"
+      i32.const 1007 ;; &"c"
       i32.const 1
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
       local.set $t6
       local.get $t9
-      i32.const 1015 ;; &"main"
+      i32.const 1002 ;; &"main"
       i32.const 4
       call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
       i32.const 0
@@ -110,11 +110,11 @@
       local.get $t8
       local.get $t7
       local.get $t6
-      i32.const 1022 ;; &"identity order among ready cycles"
+      i32.const 1009 ;; &"identity order among ready cycles"
       i32.const 33
       call $"check_equal[List[string]]"
     ;; 19 |         assert_equal("${b()}${c()}", "bca", reason="every module is in use")
-      i32.const 1021 ;; &"b"
+      i32.const 1008 ;; &"b"
       i32.const 1
       local.set $t3
       local.tee $t4
@@ -223,9 +223,9 @@
       call $rt:release_ref
       local.get $t8
       local.get $t5
-      i32.const 1055 ;; &"bca"
+      i32.const 1042 ;; &"bca"
       i32.const 3
-      i32.const 1058 ;; &"every module is in use"
+      i32.const 1045 ;; &"every module is in use"
       i32.const 22
       call $"check_equal[string]"
     ;; 18 |         assert_equal(recorded(), ["a", "b", "c", "main"], reason="identity order among ready cycles")
@@ -268,13 +268,13 @@
         i32.add
         i32.load $heap
         local.set $t3
-        i32.const 292
+        i32.const 280
         local.get $t3
         i32.add
         i32.load8_u $heap
         i32.eqz
         if
-          i32.const 292
+          i32.const 280
           local.get $t3
           i32.add
           i32.const 1
@@ -287,7 +287,7 @@
         br 0
       end
     end
-    i32.const 18
+    i32.const 17
     local.set $t3
     block
       loop
@@ -298,7 +298,7 @@
         i32.const 1
         i32.sub
         local.set $t3
-        i32.const 292
+        i32.const 280
         local.get $t3
         i32.add
         i32.load8_u $heap
@@ -306,7 +306,7 @@
         i32.eq
         if
           local.get $t3
-          i32.const 7
+          i32.const 6
           i32.add
           local.set $t0
           i32.const 36
@@ -340,13 +340,13 @@
               i32.add
               i32.load $heap
               local.set $t0
-              i32.const 292
+              i32.const 280
               local.get $t0
               i32.add
               i32.load8_u $heap
               i32.eqz
               if
-                i32.const 292
+                i32.const 280
                 local.get $t0
                 i32.add
                 i32.const 1
@@ -363,7 +363,7 @@
         br 0
       end
     end
-    i32.const 18
+    i32.const 17
     local.set $t2
     block
       loop
@@ -371,14 +371,14 @@
         local.get $t2
         i32.ge_u
         br_if 1
-        i32.const 292
+        i32.const 280
         local.get $t3
         i32.add
         i32.load8_u $heap
         i32.const 1
         i32.eq
         if
-          i32.const 292
+          i32.const 280
           local.get $t3
           i32.add
           i32.const 2

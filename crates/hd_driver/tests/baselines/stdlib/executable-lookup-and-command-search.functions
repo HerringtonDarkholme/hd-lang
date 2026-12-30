@@ -354,6 +354,7 @@ std/rt.cycle/hold_room#0
 std/rt.checked/retain_known#0
 std/rt.checked/poison#0
 std/process/derive Debug for ProcessOutput.debug#0
+std/rt.text/str_append#0
 std/rt.alloc/lower_hint#0
 std/rt.checked/counted#0
 std/rt.checked/intact#0
@@ -382,6 +383,7 @@ std/core/impl['a, S] Source[S] for CloneSource[S, 'a].missing#0 [std.process.Com
 std/text/slice_inside_character#0
 std/core/impl['a, S] Walker[S] for EqualWalker[S, 'a].member#0 [std.process.ProcessOutput, i32?]
 std/meta/impl[HdS] MembersRecord[HdS].find_position#0 [(string, string?)]
+std/rt.checked/release_text#0
 std/text/impl Iterator[(usize, char)] for CharIndices.next#0
 std/rt.cycle/clear#0
 std/process/ProcessError.structure handle 0 0#1
@@ -476,6 +478,7 @@ std/meta/Structure.structure tuple.structure handle 0 6#1 [std.process.Command, 
 std/rt.alloc/take#0
 std/rt.cycle/color#0
 std/rt.alloc/set_head#0
+std/rt.checked/release_acyclic#0
 std/meta/Structure.structure tuple.structure handle 0 8#2 [std.process.Command, bool]
 std/rt.loan/loan_share#0
 std/format/impl DebugStruct.field#0 [&i32]
@@ -590,7 +593,6 @@ rt:frame_ensure#5
 rt:frame#5
 rt:release_spilled#4
 rt:bytes_index_set
-rt:str_append
 rt:release_spilled#5
 rt:bytes_index
 rt:release_spilled#6
@@ -687,7 +689,6 @@ std/format/impl DebugTuple.field#0 [&i32]
 std/rt.cycle/marking#0
 std/rt.cycle/push#0
 std/format/impl[T < Debug] Debug for &T.debug#0 [std.process.ProcessOutput]
-std/rt.checked/observe_unique#0
 std/format/impl[T < Debug] Debug for &T.debug#0 [i32?]
 std/format/dbg_nested#0 [&std.path.Path]
 std/rt.checked/free#0
@@ -835,6 +836,7 @@ std/format/impl[T < Debug] Debug for &T.debug#0 [std.path.Path]
 std/rt.cycle/hold_room#0
 std/rt.checked/retain_known#0
 std/process/derive Debug for ProcessOutput.debug#0
+std/rt.text/str_append#0
 std/rt.checked/counted#0
 std/rt.bytes/impl TextBuffer #2.grow_bytes#0
 std/rt.checked/release#0
@@ -893,6 +895,7 @@ std/collections.list/impl[T < Clone] List[T] #2.cloned#0 [u8]
 std/rt.memory/impl[T] Buffer[T].grow#0 [string]
 std/format/impl DebugTuple.part#0 [&std.path.Path]
 std/rt.alloc/take#0
+std/rt.checked/release_acyclic#0
 std/rt.loan/loan_share#0
 std/format/impl DebugStruct.field#0 [&i32]
 std/text/plain_windows#0
@@ -976,7 +979,6 @@ rt:release_spilled#0
 rt:panic#8
 rt:panic#9
 rt:panic_with
-rt:str_append
 rt:drop#0
 rt:frame_ensure#2
 rt:panic_str

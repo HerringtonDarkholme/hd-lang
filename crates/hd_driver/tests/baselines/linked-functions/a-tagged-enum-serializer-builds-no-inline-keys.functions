@@ -10,6 +10,7 @@ std/collections.list/impl[T, I < Unsigned] Index[I] for List[T].index#0 [std.enc
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].begin_newtype_variant#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].checked_end#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].begin_variant#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
+std/rt.text/fmt_i64#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].begin_variant#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
 std/rt.cycle/scan#0
 std/encoding.serde/member_name_nonempty#0
@@ -165,6 +166,7 @@ std/encoding.json/impl WalkChecks.add_wide#0
 std/collections.list/impl[T, I < Unsigned] Index[I] for List[T].index#0 [usize, usize]
 std/text/pair_windows#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].start#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
+std/rt.text/str_eq#0
 std/rt.alloc/take#0
 std/rt.bytes/impl TextSink for TextRoom.append_text#0
 std/text/plain_windows#0
@@ -215,10 +217,8 @@ rt:to_buf
 rt:panic#9
 rt:drop
 rt:new/class-2
-rt:fmt_i64
 rt:panic#10
 rt:type_info#0
-rt:str_eq
 rt:panic#11
 rt:type_info#1
 rt:panic#12

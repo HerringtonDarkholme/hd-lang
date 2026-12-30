@@ -27,9 +27,9 @@ rt:hd:Console/write_sync
 rt:release_ref
 rt:panic_str
 rt:panic#0
-rt:release_known
 rt:panic#1
 rt:panic#2
+rt:release_known
 rt:panic_with
 rt:entry_init
 rt:collect_poll

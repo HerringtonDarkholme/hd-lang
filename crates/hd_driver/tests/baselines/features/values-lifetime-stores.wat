@@ -10,7 +10,7 @@
   (import "fixture" "impl[T] List[T].reserve_for[&User]" (func $"impl[T] List[T].reserve_for[&User]" (param i32 i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].push[&User]" (func $"impl[T] List[T].push[&User]" (param i32 i32)))
-  (import "fixture" "rt:map_seed" (func $rt:map_seed (result i64)))
+  (import "fixture" "map_seed" (func $map_seed (result i64)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, &User]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, &User]" (param i32 i64) (result i32 i32 i32 i32 i32 i64)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[&User]" (func $"impl[T] Drop for Buffer[T].drop[&User]" (param i32)))
@@ -688,7 +688,7 @@
     call $"impl[T] List[T].push[&User]"
     ;; 20 |     let mut by: Map[string, &User] = {}
     i32.const 0
-    call $rt:map_seed
+    call $map_seed
     call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[string, &User]"
     local.set $by.seed
     local.set $alignment

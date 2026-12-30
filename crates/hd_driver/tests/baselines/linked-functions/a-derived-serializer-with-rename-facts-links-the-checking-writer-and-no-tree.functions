@@ -10,6 +10,7 @@ app/main/Pair.structure handle 0 0#0
 app/main/Pair.structure handle 0 1#2
 std/collections.list/impl[T, I < Unsigned] Index[I] for List[T].index#0 [std.encoding.json.CheckedFrame, usize]
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].checked_end#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
+std/rt.text/fmt_i64#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].leave_inline#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
 std/rt.cycle/scan#0
 std/encoding.serde/member_name_nonempty#0
@@ -153,6 +154,7 @@ std/encoding.json/impl WalkChecks.add_wide#0
 std/collections.list/impl[T, I < Unsigned] Index[I] for List[T].index#0 [usize, usize]
 std/text/pair_windows#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].start#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
+std/rt.text/str_eq#0
 std/rt.alloc/take#0
 std/rt.bytes/impl TextSink for TextRoom.append_text#0
 std/text/plain_windows#0
@@ -194,9 +196,7 @@ rt:new/class-3
 rt:panic#6
 rt:bytes_index_set
 rt:panic#7
-rt:fmt_i64
 rt:panic#8
-rt:str_eq
 rt:type_info#0
 rt:panic#9
 rt:to_buf

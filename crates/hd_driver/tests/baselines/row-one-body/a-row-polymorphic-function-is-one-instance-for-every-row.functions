@@ -52,9 +52,9 @@ rt:release_ref
 rt:panic_str
 rt:panic#0
 rt:ctx_find
-rt:release_known
 rt:panic#1
 rt:panic#2
+rt:release_known
 rt:panic_with
 rt:ctx_new
 rt:entry_init
