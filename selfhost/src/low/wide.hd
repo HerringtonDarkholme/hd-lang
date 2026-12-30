@@ -1,6 +1,6 @@
 ## Signatures of many values, over the program's stack. A struct passes as its
 ## fields, so one of a thousand fields is a thousand parameters. As in
-## `pkg.link.wide`, whose rule and places these are, a function of more
+## `pkg.emit.passing`, whose rule and places these are, a function of more
 ## parameters than `WIDTH` takes the address of a frame that holds them, and one
 ## of more results takes, as its last parameter, the address of the frame to
 ## write them to. LLVM passes such values by `byval` and `sret`.
@@ -11,7 +11,7 @@
 ## Cost: one pass over the instructions, and what a wide signature adds is linear
 ## in it.
 use pkg.emit.code.{I32, I64}
-use pkg.link.wide.{counts, frame_of, lowered}
+use pkg.emit.passing.{counts, frame_of, lowered}
 use pkg.low.func.{Func, NO_VALUE, Op, TAIL, Ty}
 use pkg.low.variant.{class_of, class_ty}
 
@@ -141,7 +141,7 @@ pub fn run(f: &Func, reference: Ty) -> Func:
     out
 
 tests:
-    use pkg.link.wide.WIDTH
+    use pkg.emit.passing.WIDTH
     use std.testing.{assert, assert_equal}
 
     # A function of `n` parameters that returns them all, by a call of itself.

@@ -308,32 +308,25 @@
     i32.store $heap offset=28
     local.get $t0
   )
-  (func $rt:drop (param $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $rt:drop (param $t0 i32) (local $t1 i32)
     ;; (no span)
     local.get $t0
     i32.load $heap
     local.set $t1
+    local.get $t0
+    i32.load $heap offset=4
+    i32.const 1
+    i32.sub
+    i32.const 2
+    i32.lt_u
     local.get $t1
     i32.const 1
     i32.sub
     i32.const 2
     i32.lt_u
-    local.set $t2
     local.get $t1
-    i32.const 0
-    i32.eq
-    if
-      local.get $t0
-      i32.load $heap offset=4
-      local.set $t2
-      local.get $t2
-      i32.const 1
-      i32.sub
-      i32.const 2
-      i32.lt_u
-      local.set $t2
-    end
-    local.get $t2
+    i32.eqz
+    select
     if
       local.get $t0
       i32.load $heap

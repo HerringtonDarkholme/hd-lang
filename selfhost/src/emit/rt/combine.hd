@@ -11,7 +11,7 @@
 ## A race polls every task each time, in list order, as the first in the list
 ## wins a tie.
 use pkg.emit.code.{F32, HEAP, I32, I64}
-use pkg.emit.count.emit
+use pkg.emit.count.{Lies, emit, emit_at}
 use pkg.emit.layout.{HEADER, Leaf}
 use pkg.emit.op
 use pkg.emit.rt.frame.{
@@ -40,7 +40,7 @@ use pkg.emit.rt.frame.{
     set_cancel,
     set_slot,
 }
-use pkg.emit.rt.glue.{count_here, counts}
+use pkg.emit.rt.count.counts
 use pkg.emit.rt.object.{new_helper, push_desc, push_kind}
 use pkg.emit.rt.program.Program
 use pkg.emit.rt.wake.waker_ready
@@ -916,3 +916,15 @@ pub fn race_drop(p: &Program, results: &List[u8], counted: &Counted, room: u32) 
         emit(&mut f.Code, p.runtime.retain, counted, &got, false)
         f.end()
     f.finish()
+
+## A count of the value where it lies, in glue: a small struct's counts
+## inline, with no call of its shim.
+fn count_here(f: &mut Asm, p: &Program, way: &Counted, lies: &Lies, retain: bool) -> void:
+    match way:
+        .Shims(s) if s.small.is_some() =>
+            match &s.small:
+                .Some(each) =>
+                    for c in each:
+                        emit_at(&mut f.Code, p.runtime.retain, c, lies, retain, false)
+                .None => pass
+        _ => emit_at(&mut f.Code, p.runtime.retain, way, lies, retain, false)
