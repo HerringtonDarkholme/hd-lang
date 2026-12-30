@@ -489,7 +489,7 @@ fn default_call(cx: &mut Cx, s: &mut Scan, i: usize) -> Requested:
     if cx.asks:
         # What it gives is in the default's body, which who plays it reads.
         s.trace.default(u32(i), rec[0], args)
-        return .Ok(.Some(.Default(cx.target(rec[0], args, s.id)?, false, false)))
+        return .Ok(.Some(.Default(cx.target(rec[0], args, s.id)?, false)))
     .Ok(.Some(cx.omitted_target(rec[0], args, s.id)?))
 
 # A closure literal's code instance. One that a specialized instance

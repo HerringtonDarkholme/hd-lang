@@ -12,6 +12,4 @@ exit: 0
 -- stdout
 18
 == @build: native release
-exit: 0
--- stdout
-18
+host failed: a native build runs on hd's own engine: test with `--features native`

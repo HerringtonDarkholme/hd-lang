@@ -1,0 +1,84 @@
+## Who keeps the temporaries of an omitted argument's value: the rooms of each
+## default (`pkg.tir.omitted`), and the rewrites of the bodies that call one.
+##
+## Cost: each default's checked body is walked once in a stage's life.
+use pkg.hash.stable.stable
+use pkg.hash.xxh3.Hash128
+use pkg.tir.omitted.{Ask, Room, fill, give, rooms}
+use pkg.mono.subst.substitute_in
+use pkg.program.build.{Build, Kept}
+use pkg.program.made.closed
+use pkg.tir.body.{Body, KIND_DEFAULT, word}
+use pkg.tir.tag.DEFAULT_CALL
+use pkg.types.intern.NONE
+
+## The rooms of the default whose body is `def`'s, their types in its own parameters.
+pub fn rooms_of(build: &Build, def: u32) -> *List[Room]:
+    result := build.item(def).result
+    if result == NONE || build.pool.ref_slots(result) == 0:
+        return box([])
+    let mut memo = build.made.rooms
+    let mut reads = build.reads
+    match memo.get(&def):
+        .Some(known) =>
+            reads.take_in(known.note)
+            return known.value
+        .None => pass
+    reads.begin()
+    out := match build.body(def):
+        .Some(checked) => box(rooms(build.pool, &checked.body, &[0])[0].clone())
+        .None => box([])
+    note := reads.end()
+    if !build.declines():
+        memo[def] = Kept { value: out, note }
+    out
+
+# Type `t` of default `def` at the arguments `args`.
+fn at_args(build: &Build, def: u32, args: u32, t: u32) -> u32:
+    let mut pool = build.pool
+    if !pool.has_param(t) && !pool.has_assoc(t) && !pool.has_opaque(t):
+        return t
+    s := substitute_in(pool, &build.item(def).scope, args, t)
+    if pool.has_opaque(s) || pool.has_assoc(s): closed(build, s) else: s
+
+fn room_name(build: &Build) -> u32:
+    let mut paths = build.paths
+    paths.symbols.intern("\$room")
+
+## Has `b`, the checked body of `def`, keep what its value refers to in its caller's
+## frame if it is a default's.
+pub fn keep_outside(build: &Build, def: u32, b: &mut Body) -> Result[void, string]:
+    if b.kind != KIND_DEFAULT:
+        return .Ok(())
+    kept := rooms_of(build, def)
+    if kept.is_empty():
+        return .Ok(())
+    name := room_name(build)
+    _ := fill(build.pool, b, &[0], &[kept.clone()], build.known.option, name)?
+    .Ok(())
+
+## Gives each default that `b` still calls the rooms that it fills, and mixes what
+## decided them into `hash`.
+pub fn give_rooms(build: &Build, b: &mut Body, hash: Hash128) -> Result[Hash128, string]:
+    if !b.tags.contains(&DEFAULT_CALL):
+        return .Ok(hash)
+    let mut key = stable("omitted")
+    key.hash(hash)
+    let mut asks: List[Ask] = []
+    for i in 0..b.len():
+        if b.tags[i] != DEFAULT_CALL:
+            continue
+        r := b.record(b.a[i])
+        kept := rooms_of(build, r[0])
+        if kept.is_empty() || b.call_args(i).len() > build.item(r[0]).params.len():
+            continue
+        match build.body(r[0]):
+            .Some(of) => key.hash(of.hash)
+            .None => pass
+        tys := [for x in &*kept => at_args(build, r[0], r[1], x.ty)]
+        asks.push(Ask { call: word(i), tys })
+    if asks.is_empty():
+        return .Ok(hash)
+    name := room_name(build)
+    _ := give(build.pool, b, build.known.option, name, &asks)?
+    .Ok(key.finish())
