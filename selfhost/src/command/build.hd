@@ -106,7 +106,7 @@ pub fn artifact!(
         .join("build")
         .join(if options.release: "release" else: "debug")
         .join(if wanted.files: "files" else: "")
-    out := "${directory.join("${wanted.name}.${(if image: "cwasm" else: "wasm")}")}"
+    out := "${directory.join("${wanted.name}.${(if image: "native" else: "wasm")}")}"
     let mut how = How {
         release: options.release,
         engine,
@@ -367,8 +367,8 @@ tests:
             "--release --engine native",
             [
                 "programs jobs=0 /work",
-                "module 0 entry=src/main.hd release native own image there=/work/build/release/shop.cwasm",
-                "native 7 /work/build/release/shop.cwasm",
+                "module 0 entry=src/main.hd release native own image there=/work/build/release/shop.native",
+                "native 7 /work/build/release/shop.native",
             ],
         ),
         (

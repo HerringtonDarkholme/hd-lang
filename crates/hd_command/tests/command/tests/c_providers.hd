@@ -147,7 +147,7 @@ it("binds the copied library of an installed command", timeout=10minutes):
     let (source, away) = (package.root, home.root.join("away"))
     store := home.root.join("store")
     let mut copies = []
-    for (how, format) in [(["--format", "wasm"], "wasm"), (["--engine", "native"], "cwasm")]:
+    for (how, format) in [(["--format", "wasm"], "wasm"), (["--engine", "native"], "native")]:
         exits(&home.hd!(["install", "$source", "--root", "$store", how...]), 0)
         registry := parse(read_text!(store.join("installed/registry.json")).unwrap()).unwrap()
         text := fn(path: string) -> string:

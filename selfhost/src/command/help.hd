@@ -84,9 +84,9 @@ let COMMANDS: List[Command] = [
         flags: [ENGINE, SAMPLING, CAP, TIME_LIMIT],
     },
     Command {
-        name: "FILE.cwasm",
+        name: "FILE.native",
         summary: "run a native release artifact that hd build wrote",
-        usage: "hd [--engine NAME] [--profile[=FILE]] [--cap NAME=VALUE] [--time-limit DURATION] FILE.cwasm [-- ARGS]",
+        usage: "hd [--engine NAME] [--profile[=FILE]] [--cap NAME=VALUE] [--time-limit DURATION] FILE.native [-- ARGS]",
         about: [
             "Run a native release artifact on the engine it was built for, without translating Wasm.",
             "Rebuild incompatible artifacts with hd build --release; use --format wasm for portable output.",
@@ -113,7 +113,7 @@ let COMMANDS: List[Command] = [
             "Build each executable NAME of the package to build/debug/NAME.wasm, or to",
             "build/release/ with --release. With FILE, a file of the package, build its module",
             "to build/debug/files/STEM.wasm, or to build/release/files/ with --release.",
-            "Release builds for the native engine use .cwasm; --format wasm requests portable output.",
+            "Release builds for the native engine use .native; --format wasm requests portable output.",
             "Dev and Node builds use .wasm. A package without an executable is only checked.",
             "Outside a package, hd build is an error.",
         ],
@@ -330,7 +330,7 @@ let COMMANDS: List[Command] = [
         usage: "hd install [--root DIR] [--engine NAME] [--target NAME] [--format wasm] [--deny CAP]... SOURCE | hd install [--root DIR] --list",
         about: [
             "Build each executable for release and install a launcher using hd from PATH.",
-            "The native engine uses .cwasm; node or --format wasm uses portable .wasm.",
+            "The native engine uses .native; node or --format wasm uses portable .wasm.",
             "SOURCE uses hd add's path, git and version-query syntax; repeating it updates the same source.",
             "Use ~/.hd/bin, or --root then HD_INSTALL_ROOT. Print PATH guidance without editing shell files.",
         ],
@@ -480,7 +480,9 @@ tests:
     it("the list names each command on its own line"):
         let (status, out, err) = written!([])
         assert_equal((status, err), (0, ""))
-        assert(out.starts_with("usage: hd COMMAND [FLAGS] [ARGS]\n\ncommands:\n  (none)      open"))
+        assert(
+            out.starts_with("usage: hd COMMAND [FLAGS] [ARGS]\n\ncommands:\n  (none)       open"),
+        )
         for c in &COMMANDS:
             assert(out.contains("\n  ${c.name} "), reason=c.name)
 

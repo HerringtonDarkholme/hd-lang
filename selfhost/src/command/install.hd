@@ -320,7 +320,7 @@ impl Record:
     fn check(&self) -> Result[void, string]:
         if !is_generation(self.generation):
             return .Err("invalid installation payload path")
-        if self.format != "wasm" && self.format != "cwasm":
+        if self.format != "wasm" && self.format != "native" && self.format != "cwasm":
             return .Err("invalid installed artifact format")
         for library in &self.c:
             file := library.library
@@ -572,7 +572,7 @@ impl Root:
                 generation,
                 abi: RUNTIME_ABI_REVISION,
                 sha256: "",
-                format: if image: "cwasm" else: "wasm",
+                format: if image: "native" else: "wasm",
                 capabilities: json_of(&program.grants),
                 c,
             }
@@ -647,7 +647,7 @@ pub fn launched!(args: List[string]) -> u8 $ Console + Env + FsRead + FsWrite + 
 fn installed_program!(
     path: string,
     name: string,
-) -> Result[Ready, string] $ Env + FsRead + FsWrite + Launcher + Sys:
+) -> Result[Ready, string] $ Console + Env + FsRead + FsWrite + Launcher + Sys:
     # Programs of one root start beside each other.
     root := locked!(here()?.join(path), true)?
     registry := root.registry!()?
@@ -680,9 +680,12 @@ fn installed_program!(
                 path,
             },
         )
-    module := match prebuilt!(artifact, record.format == "cwasm")?:
+    legacy := record.format == "cwasm"
+    module := match prebuilt!(artifact, record.format == "native" || legacy)?:
         .Built(module) => module
         _ => return .Err("installed artifact is not one of this hd; $again")
+    if legacy:
+        eprintln("note: '.cwasm' was renamed to '.native'; $again")
     root.lock.dispose!()
     .Ok(Ready { module, name, hosts: .Copied(libraries), table: grants_of(&record.capabilities)? })
 
@@ -737,13 +740,26 @@ tests:
         world := shop!()
         assert_equal(world.run!(run, ". --root=/r --engine native")._0, 0)
         record := &registry!(&world).commands[&"shop"]
-        assert_equal(record.format, "cwasm")
+        assert_equal(record.format, "native")
         assert_equal(
             world.compiler.lines()[2],
-            "native 7 /r/installed/${record.generation}/shop.cwasm",
+            "native 7 /r/installed/${record.generation}/shop.native",
         )
         assert_equal(world.run!(launched, "/r shop --"), (0, "", ""))
         assert(world.compiler.lines()[1].starts_with("exec 7 shop() native "))
+        # One-release compatibility: a registry entry whose format is `cwasm`
+        # still runs with a note that `.cwasm` was renamed to `.native`.
+        let mut legacy = registry!(&world)
+        let mut old_record = legacy.commands[&"shop"].clone()
+        old_record.format = "cwasm"
+        legacy.commands["shop"] = old_record
+        at := "/r/installed/${record.generation}"
+        world.write!("$at/shop.cwasm", world.text!("$at/shop.native"))
+        world.write!("/r/installed/registry.json", encode_pretty(&legacy).unwrap())
+        assert_equal(
+            world.run!(launched, "/r shop --"),
+            (0, "", "note: '.cwasm' was renamed to '.native'; reinstall with hd install '/work'\n"),
+        )
         assert_equal(world.run!(run, ". --root=/r --engine native --format wasm")._0, 0)
         assert_equal(registry!(&world).commands[&"shop"].format, "wasm")
 
