@@ -16,7 +16,6 @@ std/rt.scan/bytes_mismatch#0
 std/rt.checked/observe_unique#0
 std/option/impl[T] T?.ok_or#0 [u8, usize]
 std/rt.memory/impl[T] Buffer[T].new#0 [u8]
-std/collections.list/impl[T] List[T].reserve_for#0 [usize]
 std/url/impl Display for Url.to_string#1
 std/rt.alloc/init_classes#0
 std/text/impl string.contains#0
@@ -78,14 +77,13 @@ std/text/scalar_value#0
 std/text/impl string.len#0
 std/rt.scan/utf8_vector_start#4
 std/rt.scan/bytes_index#0
+std/collections.list/grow_one#0 [string]
 std/collections.list/impl[T] Iterator[T] for ListIntoIter[T].next#0 [string]
-std/collections.list/impl[T] List[T].reserve_for#0 [(string, string)]
 std/rt.checked/quarantine_budget#0
 std/url/impl Url.path_segments#0
 std/url/impl Url.parse#6
 std/text/split_searcher#0
 std/rt.checked/audit#0
-std/collections.list/impl[T] List[T].reserve_for#0 [string]
 std/rt.memory/impl[T] Buffer[T].new#0 [(string, string)]
 std/collections.list/impl[T] Drop for List[T].drop#0 [(string, string)]
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [(string, string)]
@@ -106,7 +104,10 @@ std/text/impl string.split_once#0
 std/option/impl[T] T?.ok_or#0 [usize, std.url.UrlError]
 std/text/impl StringBuilder.room_first#0
 std/rt.scan/utf8_vector_start#2
+std/collections.list/grow_one#0 [(string, string)]
+std/collections.list/grow_one#0 [u8]
 std/rt.memory/impl[T] Buffer[T].at#0 [usize]
+std/collections.list/grow_one#0 [usize]
 std/text/impl StringBuilder.unsigned_width#0
 std/url_internal/url_unreserved#0
 std/format/impl Display for string.write#0
@@ -183,7 +184,6 @@ std/collections.list/impl[T, 'a] Iterator[&'a T] for ListIter[T, 'a].next#0 [str
 std/url_internal/url_ascii_text#0
 std/collections.list/impl[T] List[T].iter#0 [u8]
 std/text/impl string.parse#0 [u16]
-std/collections.list/impl[T] List[T].reserve_for#0 [u8]
 std/collections.list/impl[T, I < Unsigned] Index[I] for List[T].index#0 [u8, usize]
 std/text/slice_inside_character#0
 std/rt.memory/impl[T] Buffer[T].new#0 [string]
@@ -319,7 +319,6 @@ std/text/slice_out_of_bounds#0
 std/core/string_to_bytes#0
 std/url_internal/url_ipv6_groups#0
 std/rt.scan/bytes_mismatch#0
-std/collections.list/impl[T] List[T].reserve_for#0 [usize]
 std/rt.alloc/init_classes#0
 std/rt.checked/no_op_counts#0
 std/rt.checked/free_acyclic#0
@@ -350,10 +349,9 @@ std/rt.alloc/move_table#0
 std/text/impl StringBuilder.room_unsigned#0
 std/rt.scan/bytes_index#0
 std/url_internal/url_prepare_path#0
+std/collections.list/grow_one#0 [string]
 std/collections.list/impl[T] Iterator[T] for ListIntoIter[T].next#0 [string]
-std/collections.list/impl[T] List[T].reserve_for#0 [(string, string)]
 std/rt.checked/audit#0
-std/collections.list/impl[T] List[T].reserve_for#0 [string]
 std/collections.list/impl[T] Drop for List[T].drop#0 [(string, string)]
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [(string, string)]
 std/collections.list/impl[T < Display] List[T].join#0 [string]
@@ -363,7 +361,11 @@ std/url_internal/url_host_valid#0
 std/url_internal/url_component_byte#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [u8]
 std/url/impl Url.path_segments#0
+std/collections.list/grow_one#0 [(string, string)]
+std/collections.list/grow_one#0 [u8]
+std/collections.list/grow_one#0 [usize]
 std/format/impl Display for string.write#0
+std/rt.checked/hold_bytes#0
 std/rt.checked/unique_checks#0
 std/url_internal/url_encode_component#0
 std/url_internal/url_decode_component#0
@@ -399,7 +401,6 @@ std/rt.text/str_append#0
 std/rt.checked/counted#0
 std/rt.bytes/impl TextBuffer #2.grow_bytes#0
 std/url_internal/url_ipv6_groups#0
-std/collections.list/impl[T] List[T].reserve_for#0 [u8]
 std/text/slice_inside_character#0
 std/rt.checked/freeable#0
 std/collections.list/impl List[u8].grow_bytes#0
@@ -428,10 +429,10 @@ std/url_internal/url_decode_component#0
 std/rt.alloc/take#0
 std/rt.checked/release_acyclic#0
 std/text/plain_windows#0
+std/rt.alloc/release_value#0 [std.rt.memory.Buffer[usize]]
 std/rt.alloc/release_value#0 [std.url.Url]
 std/rt.alloc/release_value#0 [std.url_internal.FormError?]
 std/rt.alloc/release_value#0 [(string, string)?]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[string]]
 std/rt.alloc/release_value#0 [std.collections.list.ListIntoIter[string]]
 std/rt.alloc/release_value#0 [std.url_internal.ClientUrl]
@@ -439,11 +440,11 @@ std/rt.alloc/release_value#0 [std.url_internal.FormError]
 std/rt.alloc/release_value#0 [Result[List[(string, string)], std.url_internal.FormError]]
 std/rt.alloc/release_value#0 [std.url.UrlError]
 std/rt.alloc/release_value#0 [std.text.ReverseSearcher]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[usize]]
+std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
 std/rt.alloc/release_value#0 [List[(string, string)]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[(string, string)]]
 std/rt.alloc/release_value#0 [std.text.Split]
 std/rt.alloc/release_value#0 [std.text.SplitSearcher]
+std/rt.alloc/release_value#0 [std.rt.memory.Buffer[(string, string)]]
 std/rt.alloc/release_value#0 [(string, string)]
 std/rt.alloc/release_value#0 [List[string]]
 rt:hd:Console/write_sync
@@ -460,17 +461,18 @@ rt:release_spilled#0
 rt:release_spilled#1
 rt:panic#6
 rt:panic_with
-rt:panic#7
 rt:release_spilled#2
-rt:panic#8
-rt:panic#9
-rt:panic#10
 rt:release_spilled#3
+rt:panic#7
+rt:panic#8
 rt:release_spilled#4
+rt:panic#9
 rt:release_spilled#5
 rt:release_spilled#6
-rt:panic#11
 rt:release_spilled#7
+rt:panic#10
+rt:panic#11
+rt:release_spilled#8
 rt:panic#12
 rt:panic#13
 rt:panic#14

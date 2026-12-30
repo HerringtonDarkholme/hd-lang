@@ -30,6 +30,7 @@ fn local(n: usize) -> usize:
     let mut xs: List[Text] = []
 > app/main/local
 >   release List[app.main.Text] (last use)
+>   release std.rt.memory.Buffer[app.main.Text] (last use)
     for i in 0..n:
         xs.push(Text { s: "x" })
     let sum: usize = 0

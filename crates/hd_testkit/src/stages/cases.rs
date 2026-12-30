@@ -47,6 +47,7 @@ enum Ask {
         program: Box<Program>,
     },
     Module {
+        goal: builds::Goal,
         build: Build,
         program: Box<Program>,
         asked: Vec<answers::Asked>,
@@ -122,10 +123,11 @@ fn serve(tests: &Path, native: Native, request: &[u8]) -> Vec<u8> {
                 program,
             } => Some(answers::built(goal, &program, build)),
             Ask::Module {
+                goal,
                 build,
                 program,
                 asked,
-            } => Some(answers::module(&program, build, &asked)),
+            } => Some(answers::module(goal, &program, build, &asked)),
             Ask::Bodies {
                 goal,
                 build,

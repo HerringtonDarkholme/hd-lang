@@ -3,48 +3,48 @@
 app/main/main
   local $0 tokens: List[Token] [read assigned captured captured-assigned]
   local $1 owned: Token? [:= read assigned captured]
-  %40 = Ref mut local [$0] : &mut List[Token]
-  %41 = Call std/collections.list/impl[T] List[T].pop[Token] (%40) : Token?
-  %42 = LoanEnd [%40] : ()
-  %43 = Drop [$0] : ()
-  %45 = Store [$1] %41 : ()
-  %46 = Ref local [$1] : &(Token?)
-  %47 = Call std/option/impl[T] T?.is_some[Token] (%46) : bool
-  %48 = LoanEnd [%46] : ()
-  %49 = Read move [$1] : Token?
-  %50 = Intrinsic Empty [] : ()
-  %51 = Call std/option/impl[T] T?.expect[Token] (%49, "token") : Token
-  %52 = Await app/main/consume[] (%51) : ()
-  %53 = Release %52 Operation child #2 : ()
-  %54 = Block - : ()
-  %55 = If %47 [%54 -] : ()
-  %56 = Drop [$1] : ()
-  %58 = Return - #2 : never
+  %39 = Ref mut local [$0] : &mut List[Token]
+  %40 = Call std/collections.list/impl[T] List[T].pop[Token] (%39) : Token?
+  %41 = LoanEnd [%39] : ()
+  %42 = Drop [$0] : ()
+  %44 = Store [$1] %40 : ()
+  %45 = Ref local [$1] : &(Token?)
+  %46 = Call std/option/impl[T] T?.is_some[Token] (%45) : bool
+  %47 = LoanEnd [%45] : ()
+  %48 = Read move [$1] : Token?
+  %49 = Intrinsic Empty [] : ()
+  %50 = Call std/option/impl[T] T?.expect[Token] (%48, "token") : Token
+  %51 = Await app/main/consume[] (%50) : ()
+  %52 = Release %51 Operation child #2 : ()
+  %53 = Block - : ()
+  %54 = If %46 [%53 -] : ()
+  %55 = Drop [$1] : ()
+  %57 = Return - #2 : never
   storage sub 0: $0 cell, $1 slot
-  cancel %52 releases [%4294967295]
+  cancel %51 releases [%4294967295]
 == @build: checked
 app/main/main
   local $0 tokens: List[Token] [read assigned captured captured-assigned]
   local $1 owned: Token? [:= read assigned captured]
-  %40 = Ref mut local [$0] : &mut List[Token]
-  %41 = Call std/collections.list/impl[T] List[T].pop[Token] (%40) : Token?
-  %42 = LoanEnd [%40] : ()
-  %43 = Drop [$0] : ()
-  %45 = Store [$1] %41 : ()
-  %46 = Ref local [$1] : &(Token?)
-  %47 = Call std/option/impl[T] T?.is_some[Token] (%46) : bool
-  %48 = LoanEnd [%46] : ()
-  %49 = Read move [$1] : Token?
-  %50 = Intrinsic Empty [] : ()
-  %51 = Call std/option/impl[T] T?.expect[Token] (%49, "token") : Token
-  %52 = Await app/main/consume[] (%51) : ()
-  %53 = Release %52 Operation child #2 : ()
-  %54 = Block - : ()
-  %55 = If %47 [%54 -] : ()
-  %56 = Drop [$1] : ()
-  %58 = Return - #2 : never
+  %39 = Ref mut local [$0] : &mut List[Token]
+  %40 = Call std/collections.list/impl[T] List[T].pop[Token] (%39) : Token?
+  %41 = LoanEnd [%39] : ()
+  %42 = Drop [$0] : ()
+  %44 = Store [$1] %40 : ()
+  %45 = Ref local [$1] : &(Token?)
+  %46 = Call std/option/impl[T] T?.is_some[Token] (%45) : bool
+  %47 = LoanEnd [%45] : ()
+  %48 = Read move [$1] : Token?
+  %49 = Intrinsic Empty [] : ()
+  %50 = Call std/option/impl[T] T?.expect[Token] (%48, "token") : Token
+  %51 = Await app/main/consume[] (%50) : ()
+  %52 = Release %51 Operation child #2 : ()
+  %53 = Block - : ()
+  %54 = If %46 [%53 -] : ()
+  %55 = Drop [$1] : ()
+  %57 = Return - #2 : never
   storage sub 0: $0 cell, $1 slot
-  cancel %52 releases [%4294967295]
+  cancel %51 releases [%4294967295]
 == @build: release
 app/main/main
   local $0 tokens: List[Token] [read assigned mutated]
@@ -56,47 +56,56 @@ app/main/main
   local $8 size: usize [:= read assigned]
   local $9 value: Token [:= read assigned]
   local $11 index: usize [read]
-  local $30 $temporary_owner: bool [read assigned]
-  %127 = Block - : ()
-  %128 = Block - : ()
-  %129 = Read copy [$0 .len] : usize
-  %130 = Break L4 %129 : never
-  %131 = Block - : usize
-  %132 = Scope %131 [] : usize
-  %133 = Store [$8] %132 : ()
-  %134 = Read copy [$8] : usize
-  %135 = Prim Eq [%134 0:usize] : bool
-  %136 = NewVariant #0 [] : Token?
-  %137 = Break L5 %136 : never
-  %138 = Block - : never
-  %139 = If %135 [%138 -] : ()
-  %140 = Block - : ()
-  %141 = Read copy [$8] : usize
-  %142 = Prim Sub wraps [%141 1:usize] : usize
-  %143 = Store [$11] %142 : ()
-  %144 = Read copy [$0 .buffer .ptr] : Ptr[Token]
-  %145 = Read copy [$11] : usize
-  %146 = Call std/rt.memory/impl[T] Ptr[T].offset[Token] (%144, %145) : Ptr[Token]
-  %147 = Break L3 %146 : never
-  %148 = Block - : Ptr[Token]
-  %149 = Scope %148 [] : Ptr[Token]
-  %150 = Read move [ptr %149] : Token
-  %151 = Store [$9] %150 : ()
-  %152 = Read copy [$8] : usize
-  %153 = Prim Sub wraps [%152 1:usize] : usize
-  %154 = Store [$0 .len] %153 : ()
-  %155 = Read move [$9] : Token
-  %156 = Intrinsic Empty [] : ()
-  %157 = NewVariant #1 [%155] : Token?
-  %158 = Break L5 %157 : never
-  %159 = Block - : Token?
-  %160 = Scope %159 [] : Token?
-  %161 = Read copy [$30] : bool
-  %162 = Drop [$0] : ()
-  %163 = Block - : ()
-  %164 = If %161 [%163 -] : ()
-  %165 = FlagClear [$0] #30 : ()
-  %167 = Store [$1] %160 : ()
+  local $28 $temporary_owner: bool [read assigned]
+  local $29 $temporary_owner: bool [read assigned]
+  %119 = Block - : ()
+  %120 = Block - : ()
+  %121 = Read copy [$0 .len] : usize
+  %122 = Break L4 %121 : never
+  %123 = Block - : usize
+  %124 = Scope %123 [] : usize
+  %125 = Store [$8] %124 : ()
+  %126 = Read copy [$8] : usize
+  %127 = Prim Eq [%126 0:usize] : bool
+  %128 = NewVariant #0 [] : Token?
+  %129 = Break L5 %128 : never
+  %130 = Block - : never
+  %131 = If %127 [%130 -] : ()
+  %132 = Block - : ()
+  %133 = Read copy [$8] : usize
+  %134 = Prim Sub wraps [%133 1:usize] : usize
+  %135 = Store [$11] %134 : ()
+  %136 = Read copy [$0 .buffer .ptr] : Ptr[Token]
+  %137 = Read copy [$11] : usize
+  %138 = Call std/rt.memory/impl[T] Ptr[T].offset[Token] (%136, %137) : Ptr[Token]
+  %139 = Break L3 %138 : never
+  %140 = Block - : Ptr[Token]
+  %141 = Scope %140 [] : Ptr[Token]
+  %142 = Read move [ptr %141] : Token
+  %143 = Store [$9] %142 : ()
+  %144 = Read copy [$8] : usize
+  %145 = Prim Sub wraps [%144 1:usize] : usize
+  %146 = Store [$0 .len] %145 : ()
+  %147 = Read move [$9] : Token
+  %148 = Intrinsic Empty [] : ()
+  %149 = NewVariant #1 [%147] : Token?
+  %150 = Break L5 %149 : never
+  %151 = Block - : Token?
+  %152 = Scope %151 [] : Token?
+  %153 = Read copy [$28] : bool
+  %154 = Drop [$0] : ()
+  %155 = Read copy [$29] : bool
+  %156 = Read copy [$29] : bool
+  %157 = Drop [$0 .buffer] : ()
+  %158 = Block - : ()
+  %159 = If %156 [%158 -] : ()
+  %160 = Drop [$0 .len] : ()
+  %161 = Block - : ()
+  %162 = Block - : ()
+  %163 = If %155 [%161 %162] : ()
+  %164 = Block - : ()
+  %165 = If %153 [%164 -] : ()
+  %167 = Store [$1] %152 : ()
   %168 = Ref local [$1] : &(Token?)
   %169 = Read borrow [%168] : &(Token?)
   %170 = Coerce %169 [Identity -] : &(Token?)
@@ -138,5 +147,5 @@ app/main/main
   %209 = Block - : ()
   %210 = If %175 [%209 -] : ()
   %211 = Drop [$1] : ()
-  storage sub 0: $1 cell, $29 slot
+  storage sub 0: $1 cell, $27 slot
   summary none

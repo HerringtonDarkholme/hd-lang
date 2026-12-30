@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[string]" (param i32 i32 i32)))
+  (import "fixture" "push_in_room[string]" (func $"push_in_room[string]" (param i32 i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32 i32)))
   (import "fixture" "rt:leb_put" (func $rt:leb_put (param i32 i64) (result i32)))
   (import "fixture" "hd:Vault/keep" (func $hd:Vault/keep (param i32) (result i32)))
@@ -69,13 +69,13 @@
       local.get $t3
       i32.const 532 ;; &"a"
       i32.const 1
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
+      call $"push_in_room[string]"
       i32.const 0
       local.set $t.1.len
       local.get $t3
       i32.const 533 ;; &"b"
       i32.const 1
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[string]"
+      call $"push_in_room[string]"
       i32.const 0
       local.set $t.1.len
       local.get $t3
@@ -299,8 +299,6 @@
     call $room
     local.tee $t4
     local.set $t5
-    i32.const 0
-    local.set $t6
     loop
       local.get $t3
       local.get $t6
@@ -357,7 +355,7 @@
     local.set $t7
     local.set $t8
     local.set $t9
-    local.set $t4
+    local.set $t6
     local.get $t3
     i32.const 0
     local.set $t10
@@ -368,8 +366,8 @@
     local.get $t11
     local.get $t10
     local.set $t3
+    local.set $t4
     local.set $t5
-    local.set $t6
     local.get $t0
     i64.const 0
     i64.store $heap
@@ -377,16 +375,16 @@
     i32.const 8
     i32.add
     local.tee $t13
-    local.get $t6
+    local.get $t5
     i32.store $heap
     local.get $t13
-    local.get $t5
+    local.get $t4
     i32.store $heap offset=4
     local.get $t13
     local.get $t3
     i32.store $heap offset=8
     local.get $t13
-    local.get $t4
+    local.get $t6
     local.get $t9
     local.get $t8
     local.get $t7

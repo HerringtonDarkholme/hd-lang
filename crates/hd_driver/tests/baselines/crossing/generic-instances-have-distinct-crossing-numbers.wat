@@ -9,7 +9,7 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "crossing_frame[(i32)]" (func $"crossing_frame[(i32)]" (param i64 i32) (result i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 18 funcref))
+  (import "fixture" "table0" (table $table0 19 funcref))
   (func $"apply#1[u64]" (param $env i32) (param $t0 i32) (param $ctx i32) (result i32)
     ;; 14 |     run(fn() -> i32: n + 1)
     local.get $t0
@@ -131,7 +131,7 @@
       i32.const -2147450878
       call $rt:new/class-2
       local.tee $t1
-      i32.const 12
+      i32.const 13
       i32.store $heap
       local.get $t1
       local.get $t0
@@ -162,7 +162,7 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "crossing_frame[(i32)]" (func $"crossing_frame[(i32)]" (param i64 i32) (result i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 17 funcref))
+  (import "fixture" "table0" (table $table0 18 funcref))
   (func $"apply#1[u64]" (param $env i32) (param $t0 i32) (param $ctx i32) (result i32)
     ;; 14 |     run(fn() -> i32: n + 1)
     local.get $t0
@@ -284,7 +284,7 @@
       i32.const -2147450878
       call $rt:new
       local.tee $t1
-      i32.const 12
+      i32.const 13
       i32.store $heap
       local.get $t1
       local.get $t0
@@ -314,7 +314,7 @@
   (import "fixture" "crossing_frame[(i32)]" (func $"crossing_frame[(i32)]" (param i64 i32) (result i32 i32 i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 14 funcref))
+  (import "fixture" "table0" (table $table0 15 funcref))
   (func $"apply#1[u64]" (param $env i32) (param $t0 i32) (param $ctx i32) (result i32)
     ;; 14 |     run(fn() -> i32: n + 1)
     local.get $t0
@@ -424,7 +424,7 @@
     i32.const -2147450878
     call $rt:new/class-2
     local.tee $t1
-    i32.const 8
+    i32.const 9
     i32.store $heap
     local.get $t1
     i32.const 584 ;; &vtable[apply#1]
@@ -462,7 +462,7 @@
   (import "fixture" "crossing_frame[(i32)]" (func $"crossing_frame[(i32)]" (param i64 i32) (result i32 i32 i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 13 funcref))
+  (import "fixture" "table0" (table $table0 14 funcref))
   (func $"apply#1[u64]" (param $env i32) (param $t0 i32) (param $ctx i32) (result i32)
     ;; 14 |     run(fn() -> i32: n + 1)
     local.get $t0
@@ -580,7 +580,7 @@
     i32.const -2147450878
     call $rt:new
     local.tee $t1
-    i32.const 9
+    i32.const 10
     i32.store $heap
     local.get $t1
     i32.const 1020 ;; &vtable[apply#1]

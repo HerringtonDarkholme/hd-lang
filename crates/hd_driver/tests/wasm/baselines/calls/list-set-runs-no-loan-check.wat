@@ -5,24 +5,23 @@
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "rt:memory_fill/0/0" (func $rt:memory_fill/0/0 (param i32 i32 i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
-  (import "fixture" "impl[T] List[T].reserve_for[f64]" (func $"impl[T] List[T].reserve_for[f64]" (param i32 i32)))
-  (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $fill (param $n i32) (result i32 i32 i32) (local $capacity i32) (local $alignment i32) (local $bytes i64) (local $xs.len i32) (local $t0 i32) (local $value i32) (local $xs i32) (local $t1 i32)
     ;; 9 |     let mut xs = List::[f64].with_capacity(n)
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 16
+    i32.const 8
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 16
+    i32.const 8
     i32.sub
     local.tee $xs
     global.set $stack
@@ -118,19 +117,6 @@
         local.get $xs.len
         i32.le_u
         if
-          i32.const 1
-          i32.const -1
-          local.get $xs.len
-          i32.sub
-          i32.gt_u
-          if
-            call $rt:panic'3
-            unreachable
-          end
-          local.get $xs.len
-          i32.const 1
-          i32.add
-          local.set $value
           local.get $xs
           local.get $alignment
           i32.store $heap
@@ -138,11 +124,8 @@
           local.get $capacity
           i32.store $heap offset=4
           local.get $xs
-          local.get $xs.len
-          i32.store $heap offset=8
-          local.get $xs
-          local.get $value
-          call $"impl[T] List[T].reserve_for[f64]"
+          i32.const 0
+          call_indirect $table0 (param i32)
           local.get $xs
           i32.load $heap
           local.get $xs
@@ -202,7 +185,7 @@
     i32.lt_u
     if
     ;; 13 |         xs[i] = 1.0
-      call $rt:panic'4
+      call $rt:panic'3
       unreachable
     ;; 12 |     for i in 0..n:
     end
@@ -212,7 +195,7 @@
     local.get $xs.len
     ;; 9 |     let mut xs = List::[f64].with_capacity(n)
     local.get $xs
-    i32.const 16
+    i32.const 8
     i32.add
     global.set $stack
   )

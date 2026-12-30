@@ -28,7 +28,7 @@ app/main/replaced
   %12 = Store [$3] %10 : ()
   %13 = Ref local frame [$1] : &P
   %14 = Ref mut local frame [$3] : &mut List[&P]
-  %15 = Call std/iter/FromListLiteral.literal_push for List[&P] [&P] via Impl (%14, %13) : ()
+  %15 = Call std/collections.list/push_in_room[&P] (%14, %13) : ()
   %16 = LoanEnd [%14] : ()
   %17 = LoanEnd [%13] : ()
   %18 = Read move [$3] : List[&P]

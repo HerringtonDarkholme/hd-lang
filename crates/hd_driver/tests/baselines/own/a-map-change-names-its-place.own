@@ -457,7 +457,7 @@ fn put(mut m: Map[string, List[i64]], k: string, n: i64) -> Map[string, List[i64
 >   %356 = Store [$4] %354 : ()
 >   %357 = Read copy [$2] : i64
 >   %358 = Ref mut local frame [$4] : &mut List[i64]
->   %359 = Call std/iter/FromListLiteral.literal_push for List[i64] [i64] via Impl (%358, %357) : ()
+>   %359 = Call std/collections.list/push_in_room[i64] (%358, %357) : ()
 >   %360 = LoanEnd [%358] : ()
 >   %361 = Read move [$4] : List[i64]
 >   %362 = Intrinsic Empty [] : ()

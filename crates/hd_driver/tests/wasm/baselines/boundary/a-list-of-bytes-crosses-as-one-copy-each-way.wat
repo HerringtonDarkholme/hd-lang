@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[u8]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[u8]" (param i32 i32)))
+  (import "fixture" "push_in_room[u8]" (func $"push_in_room[u8]" (param i32 i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "hd:Vault/keep" (func $hd:Vault/keep (param i32) (result i32)))
   (import "fixture" "impl[T] Drop for List[T].drop[u8]" (func $"impl[T] Drop for List[T].drop[u8]" (param i32)))
@@ -65,12 +65,12 @@
       i32.store $heap offset=8
       local.get $t3
       i32.const 1
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[u8]"
+      call $"push_in_room[u8]"
       i32.const 0
       local.set $xs.len
       local.get $t3
       i32.const 2
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[u8]"
+      call $"push_in_room[u8]"
       i32.const 0
       local.set $xs.len
       local.get $t3

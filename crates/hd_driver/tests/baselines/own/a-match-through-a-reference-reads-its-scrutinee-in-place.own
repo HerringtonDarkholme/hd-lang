@@ -10,20 +10,20 @@ fn append(value: &mut Option[List[string]], item: string) -> usize:
 >   local $2 items: &mut List[string] [read assigned]
 >   local $3 self: &mut List[string] [read]
 >   local $5 size: usize [:= read assigned]
->   %0 = Retain %50 Entry local $1 #0 : ()
+>   %0 = Retain %49 Entry local $1 #0 : ()
     match value:
 >   %1 = Read borrow [$0] : &mut (List[string]?)
->   %36 = Drop [$2] : ()
->   %38 = Drop [$1] : ()
->   %48 = Block - : never
->   %49 = Match %1 [%48 %37 %39] : usize
->   %50 = Block %49 : usize
+>   %35 = Drop [$2] : ()
+>   %37 = Drop [$1] : ()
+>   %47 = Block - : never
+>   %48 = Match %1 [%47 %36 %38] : usize
+>   %49 = Block %48 : usize
         .Some(items) =>
->   %40 = Read borrow [*$0] : List[string]?
->   %41 = Ref mut local [*%1 as #1 .0] : &mut List[string]
->   %42 = Store [$2] %41 : ()
->   %44 = Block - : never
->   %47 = SwitchTag %40 [#1 %44 %46] : never
+>   %39 = Read borrow [*$0] : List[string]?
+>   %40 = Ref mut local [*%1 as #1 .0] : &mut List[string]
+>   %41 = Store [$2] %40 : ()
+>   %43 = Block - : never
+>   %46 = SwitchTag %39 [#1 %43 %45] : never
             items.push(item)
 >   %2 = Read borrow [$2] : &mut List[string]
 >   %3 = Store [$3] %2 : ()
@@ -36,31 +36,30 @@ fn append(value: &mut Option[List[string]], item: string) -> usize:
 >   %10 = LoanEnd [%8] : ()
 >   %11 = Read copy [$5] : usize
 >   %12 = Prim Le [%9 %11] : bool
->   %13 = Read borrow [$3] : &mut List[string]
->   %14 = Read copy [$5] : usize
->   %15 = Call std/rt.bytes/collection_capacity_sum[] (%14, 1:usize) : usize
->   %16 = Call std/collections.list/impl[T] List[T].reserve_for[string] (%13, %15) : ()
->   %17 = Block - : ()
->   %18 = If %12 [%17 -] : ()
->   %19 = Ref local [*$3 .buffer] : &Buffer[string]
->   %20 = Read copy [$5] : usize
->   %21 = Call std/rt.memory/impl[T] Buffer[T].at[string] (%19, %20) : Ptr[string]
->   %22 = LoanEnd [%19] : ()
->   %23 = Read move [$1] : string
->   %24 = Intrinsic Empty [] : ()
->   %25 = Store [ptr %21] %23 : ()
->   %26 = Release %25 Operation #3 : ()
->   %27 = Read copy [$5] : usize
->   %28 = Prim Add overflow [%27 1:usize] : usize
->   %29 = Store [*$3 .len] %28 : ()
->   %30 = Break L0 - : never
->   %31 = Block - : ()
->   %32 = Scope %31 [] : ()
->   %37 = Block %35 : usize
+>   %13 = Ref mut local [*$3 .buffer] : &mut Buffer[string]
+>   %14 = Call std/collections.list/grow_one[string] (%13) : ()
+>   %15 = LoanEnd [%13] : ()
+>   %16 = Block - : ()
+>   %17 = If %12 [%16 -] : ()
+>   %18 = Ref local [*$3 .buffer] : &Buffer[string]
+>   %19 = Read copy [$5] : usize
+>   %20 = Call std/rt.memory/impl[T] Buffer[T].at[string] (%18, %19) : Ptr[string]
+>   %21 = LoanEnd [%18] : ()
+>   %22 = Read move [$1] : string
+>   %23 = Intrinsic Empty [] : ()
+>   %24 = Store [ptr %20] %22 : ()
+>   %25 = Release %24 Operation #3 : ()
+>   %26 = Read copy [$5] : usize
+>   %27 = Prim Add overflow [%26 1:usize] : usize
+>   %28 = Store [*$3 .len] %27 : ()
+>   %29 = Break L0 - : never
+>   %30 = Block - : ()
+>   %31 = Scope %30 [] : ()
+>   %36 = Block %34 : usize
             items.len()
->   %33 = Read borrow [$2] : &mut List[string]
->   %34 = Coerce %33 [Weaken -] : &List[string]
->   %35 = Call std/collections.list/impl[T] List[T].len[string] (%34) : usize
+>   %32 = Read borrow [$2] : &mut List[string]
+>   %33 = Coerce %32 [Weaken -] : &List[string]
+>   %34 = Call std/collections.list/impl[T] List[T].len[string] (%33) : usize
         .None => 0
->   %39 = Block 0:usize : usize
+>   %38 = Block 0:usize : usize
 >   exit sub 0 drops [$1]

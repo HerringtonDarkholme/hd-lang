@@ -2,9 +2,7 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
-  (import "fixture" "impl[T] List[T].push[i64]" (func $"impl[T] List[T].push[i64]" (param i32 i64)))
   (import "fixture" "impl[T] Clone for T by Structure.clone[Row]" (func $"impl[T] Clone for T by Structure.clone[Row]" (param i32) (result i32 i32 i32)))
-  (import "fixture" "impl[T] List[T].push[Choice]" (func $"impl[T] List[T].push[Choice]" (param i32 i32 i32 i32 i32)))
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[Choice]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[Choice]" (param i32) (result i32 i32 i32 i32)))
   (import "fixture" "impl[T] Clone for T by Structure.clone[Wrap]" (func $"impl[T] Clone for T by Structure.clone[Wrap]" (param i32) (result i32 i32 i32 i32)))
   (import "fixture" "release_value[Choice]" (func $"release_value[Choice]" (param i32)))
@@ -16,19 +14,19 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t0 i32) (local $t1 i32) (local $item.2 i32) (local $item.3 i32) (local $t2 i32)
     ;; 26 |     row := Row { items: [7] }
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 120
+    i32.const 72
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 120
+    i32.const 72
     i32.sub
     local.tee $t0
     global.set $stack
@@ -40,44 +38,24 @@
     local.get $block
     i32.const 0
     i32.store $heap offset=4
-    local.get $t0
     local.get $block
     i32.const 8
     i32.add
+    local.tee $block
+    i64.const 7
+    i64.store $heap
     local.get $t0
     i64.const 0
     i64.store $heap
+    local.get $t0
+    local.get $block
     i32.store $heap offset=8
     local.get $t0
     i32.const 1
     i32.store $heap offset=12
     local.get $t0
-    i32.const 0
+    i32.const 1
     i32.store $heap offset=16
-    local.get $t0
-    i32.const 8
-    i32.add
-    i64.const 7
-    call $"impl[T] List[T].push[i64]"
-    local.get $t0
-    local.get $t0
-    i32.load $heap offset=8
-    local.get $t0
-    i32.load $heap offset=12
-    local.set $block
-    local.get $t0
-    i32.load $heap offset=16
-    local.set $t1
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=24
-    i32.store $heap offset=32
-    local.get $t0
-    local.get $block
-    i32.store $heap offset=36
-    local.get $t0
-    local.get $t1
-    i32.store $heap offset=40
     ;; 27 |     for item in [Choice.Empty, Choice.Left(row.clone()), Choice.Right(row)]:
     i32.const 56
     call $alloc
@@ -87,150 +65,148 @@
     local.get $block
     i32.const 0
     i32.store $heap offset=4
-    ;; 26 |     row := Row { items: [7] }
-    local.get $t0
-    ;; 27 |     for item in [Choice.Empty, Choice.Left(row.clone()), Choice.Right(row)]:
     local.get $block
     i32.const 8
     i32.add
+    local.set $block
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $"impl[T] Clone for T by Structure.clone[Row]"
+    local.set $item.3
+    local.set $item.2
+    local.set $t1
+    local.get $t0
+    i32.load $heap offset=8
+    local.get $t0
+    i32.load $heap offset=12
+    local.get $t0
+    i32.load $heap offset=16
+    local.get $block
+    i32.const 0
+    i32.store $heap
+    local.get $block
+    i32.const 0
+    i32.store $heap offset=4
+    local.get $block
+    i32.const 0
+    i32.store $heap offset=8
+    local.get $block
+    i32.const 0
+    i32.store $heap offset=12
+    local.get $block
+    i32.const 16
+    i32.add
+    local.tee $t2
+    i32.const 1
+    i32.store $heap
+    local.get $t2
+    local.get $t1
+    i32.store $heap offset=4
+    local.get $t2
+    local.get $item.2
+    i32.store $heap offset=8
+    local.get $t2
+    local.get $item.3
+    i32.store $heap offset=12
+    local.set $item.3
+    local.set $item.2
+    local.get $block
+    i32.const 32
+    i32.add
+    local.set $t1
+    local.set $t2
+    local.get $t1
+    i32.const 2
+    i32.store $heap
+    local.get $t1
+    local.get $t2
+    i32.store $heap offset=4
+    local.get $t1
+    local.get $item.2
+    i32.store $heap offset=8
+    local.get $t1
+    local.get $item.3
+    i32.store $heap offset=12
     ;; 26 |     row := Row { items: [7] }
     local.get $t0
     i64.const 0
-    i64.store $heap offset=48
-    i32.store $heap offset=56
+    i64.store $heap offset=24
+    local.get $t0
+    ;; 27 |     for item in [Choice.Empty, Choice.Left(row.clone()), Choice.Right(row)]:
+    local.get $block
+    ;; 26 |     row := Row { items: [7] }
+    i32.store $heap offset=32
     ;; 27 |     for item in [Choice.Empty, Choice.Left(row.clone()), Choice.Right(row)]:
     local.get $t0
     i32.const 3
-    i32.store $heap offset=60
+    i32.store $heap offset=36
     local.get $t0
     i32.const 0
-    i32.store $heap offset=64
+    i32.store $heap offset=40
     local.get $t0
-    i32.const 32
-    i32.add
-    call $"impl[T] Clone for T by Structure.clone[Row]"
-    local.set $block
-    local.set $t1
-    local.set $t2
-    local.get $t0
-    i32.load $heap offset=32
-    local.get $t0
-    i32.load $heap offset=36
-    local.get $t0
-    i32.load $heap offset=40
-    local.get $t0
-    i32.const 56
-    i32.add
-    i32.const 0
-    i32.const 0
-    i32.const 0
-    i32.const 0
-    call $"impl[T] List[T].push[Choice]"
-    local.get $t0
-    i32.const 56
-    i32.add
-    i32.const 1
-    local.get $t2
-    local.get $t1
-    local.get $block
-    call $"impl[T] List[T].push[Choice]"
-    local.set $block
-    local.set $t1
-    local.set $t2
-    local.get $t0
-    i32.const 56
-    i32.add
-    i32.const 2
-    local.get $t2
-    local.get $t1
-    local.get $block
-    call $"impl[T] List[T].push[Choice]"
-    ;; 26 |     row := Row { items: [7] }
-    local.get $t0
-    ;; 27 |     for item in [Choice.Empty, Choice.Left(row.clone()), Choice.Right(row)]:
-    local.get $t0
-    i32.load $heap offset=56
-    local.get $t0
-    i32.load $heap offset=60
-    local.get $t0
-    i32.load $heap offset=64
-    local.set $block
-    local.set $t1
-    ;; 26 |     row := Row { items: [7] }
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=72
-    i32.store $heap offset=80
-    ;; 27 |     for item in [Choice.Empty, Choice.Left(row.clone()), Choice.Right(row)]:
-    local.get $t0
-    local.get $t1
-    i32.store $heap offset=84
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=88
-    local.get $t0
-    local.get $block
-    i32.store $heap offset=92
+    i32.const 3
+    i32.store $heap offset=44
     block
       loop
         local.get $t0
-        i32.const 80
+        i32.const 32
         i32.add
         call $"impl[T] Iterator[T] for ListIntoIter[T].next[Choice]"
         local.set $block
-        local.set $t1
-        local.set $t2
-        local.tee $t3
+        local.set $item.3
+        local.set $item.2
+        local.tee $t1
         i32.const 3
         i32.ne
         i32.eqz
         br_if 1
         local.get $t0
         i64.const 0
-        i64.store $heap offset=96
+        i64.store $heap offset=48
         local.get $t0
-        local.get $t3
-        i32.store $heap offset=104
-    ;; 28 |         w := Wrap { item: item }
-        local.get $t0
-    ;; 27 |     for item in [Choice.Empty, Choice.Left(row.clone()), Choice.Right(row)]:
-        local.get $t2
-    ;; 28 |         w := Wrap { item: item }
-        i32.store $heap offset=108
-        local.get $t0
-    ;; 27 |     for item in [Choice.Empty, Choice.Left(row.clone()), Choice.Right(row)]:
         local.get $t1
+        i32.store $heap offset=56
     ;; 28 |         w := Wrap { item: item }
-        i32.store $heap offset=112
+        local.get $t0
+    ;; 27 |     for item in [Choice.Empty, Choice.Left(row.clone()), Choice.Right(row)]:
+        local.get $item.2
+    ;; 28 |         w := Wrap { item: item }
+        i32.store $heap offset=60
+        local.get $t0
+    ;; 27 |     for item in [Choice.Empty, Choice.Left(row.clone()), Choice.Right(row)]:
+        local.get $item.3
+    ;; 28 |         w := Wrap { item: item }
+        i32.store $heap offset=64
         local.get $t0
     ;; 27 |     for item in [Choice.Empty, Choice.Left(row.clone()), Choice.Right(row)]:
         local.get $block
     ;; 28 |         w := Wrap { item: item }
-        i32.store $heap offset=116
+        i32.store $heap offset=68
     ;; 29 |         println(read(copy(&w)))
         local.get $t0
-        i32.const 104
+        i32.const 56
         i32.add
         call $"impl[T] Clone for T by Structure.clone[Wrap]"
         local.set $block
+        local.set $item.3
+        local.set $item.2
         local.set $t1
-        local.set $t2
-        local.set $t3
         local.get $t0
-        i32.load $heap offset=104
+        i32.load $heap offset=56
         i32.const 1
         i32.sub
         i32.const 2
         i32.lt_u
         if
           local.get $t0
-          i32.const 104
+          i32.const 56
           i32.add
           call $"release_value[Choice]"
         end
-        local.get $t3
-        local.get $t2
         local.get $t1
+        local.get $item.2
+        local.get $item.3
         local.get $block
         call $read
         local.get $provider0
@@ -242,15 +218,15 @@
     end
     ;; 26 |     row := Row { items: [7] }
     local.get $t0
-    i32.const 80
+    i32.const 32
     i32.add
     call $"impl[T] Drop for ListIntoIter[T].drop[Choice]"
     local.get $t0
-    i32.const 80
+    i32.const 32
     i32.add
     call $"impl[T] Drop for Buffer[T].drop[Choice]"
     local.get $t0
-    i32.const 120
+    i32.const 72
     i32.add
     global.set $stack
   )

@@ -1020,7 +1020,7 @@ link asks for their vtables in one job (`selfhost/src/tables/slots.hd`, §23.8).
   them, loads the code at offset 0 and makes one `call_indirect`, or a direct
   call when collection knows the closure (`KnownClosure`). A function
   reference (`double` as a value) is an adapter instance that ignores its
-  environment and calls its target.
+  environment and calls its target (`selfhost/src/low/adapter.hd`).
 - **Environments.** One counted object per closure value, holding each
   capture inline: an immutable capture's
   value, with a count of its own, or a shared local's cell address. Its
@@ -1146,10 +1146,8 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   thin local reference is a plain address, which counts nothing: every
   enum payload sits at one offset, so a
   field or payload step only adds its offset. None owns what it names: a
-  default argument of a local reference type may give a new object
-  (`ref.expr.allocate`) with its one count, and then the link's copy of the
-  body gives that value the counted type (`selfhost/src/memory/lent.hd`), so
-  its `Drop` frees it. The ownership
+  new object that a default argument refers to belongs to a local of the caller
+  (`selfhost/src/tir/omitted.hd`). The ownership
   passes still track a reference as counted, so its `Drop`s stay, and keep
   what it points into alive until its last use (`selfhost/src/own/frame.hd`,
   rules 4 and 5). Its end is a `Drop` where the reference may own an

@@ -478,15 +478,27 @@ fn program(checked: bool) -> Program:
         },
     }
 
-pub fn main() -> ExitCode $ Console:
-    programs := [
+fn programs() -> List[(string, Program)]:
+    [
         ("wasm32", program(false)),
         ("wasm64", Program { ...program(false), memory64: true }),
         ("plain", Program { ...program(false), wakers: false, cancellable: false, idle: false }),
         ("threads", Program { ...program(false), threads: true }),
         ("checked", program(true)),
     ]
-    for (name, p) in &programs:
+
+pub fn main() -> ExitCode $ Console:
+    for (name, p) in &programs():
         if !show(&name, build(p)):
             return ExitCode(1)
     ExitCode(0)
+
+tests:
+    use pkg.emit.rt.probe.unlowered
+    use std.testing.{assert, assert_equal}
+
+    it("native gets each function of the tasks in the low-level IR, well formed"):
+        for (name, p) in programs():
+            let (looked, wrong) = unlowered(&p, &roots(&p))
+            assert_equal((name, wrong), (name.clone(), .None))
+            assert(looked > 50)

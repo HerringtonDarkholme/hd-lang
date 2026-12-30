@@ -2,8 +2,8 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[u8]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[u8]" (param i32 i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[i32]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]" (param i32 i32)))
+  (import "fixture" "push_in_room[u8]" (func $"push_in_room[u8]" (param i32 i32)))
+  (import "fixture" "push_in_room[i32]" (func $"push_in_room[i32]" (param i32 i32)))
   (import "fixture" "impl[T] Drop for List[T].drop[u8]" (func $"impl[T] Drop for List[T].drop[u8]" (param i32)))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[u8]" (func $"impl[T] Drop for Buffer[T].drop[u8]" (param i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
@@ -73,12 +73,12 @@
       i32.store $heap offset=8
       local.get $t5
       i32.const 1
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[u8]"
+      call $"push_in_room[u8]"
       i32.const 0
       local.set $t3
       local.get $t5
       i32.const 2
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[u8]"
+      call $"push_in_room[u8]"
       i32.const 0
       local.set $t3
       local.get $t5
@@ -139,7 +139,7 @@
       i32.store $heap offset=8
       local.get $t6
       i32.const 3
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[i32]"
+      call $"push_in_room[i32]"
       i32.const 0
       local.set $t3
       local.get $t6
@@ -260,12 +260,12 @@
       local.set $t2
       i32.load8_u $heap
       if
-        i32.const 237 ;; &"true"
+        i32.const 187 ;; &"true"
         local.set $t2
         i32.const 4
         local.set $t1
       else
-        i32.const 241 ;; &"false"
+        i32.const 191 ;; &"false"
         local.set $t2
         i32.const 5
         local.set $t1
@@ -436,7 +436,7 @@
       call $write_signed_sized
       local.get $t18
       local.get $t5
-      i32.const 612 ;; &" "
+      i32.const 560 ;; &" "
       i32.const 1
       local.set $t1
       local.set $t2
@@ -486,7 +486,7 @@
       call $rt:release_ref
       local.get $t18
       local.get $provider1
-      i32.const 612 ;; &" "
+      i32.const 560 ;; &" "
       i32.const 1
       local.set $t1
       local.set $t2

@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[i64]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[i64]" (param i32 i64)))
+  (import "fixture" "push_in_room[i64]" (func $"push_in_room[i64]" (param i32 i64)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "hd:Vault/keep" (func $hd:Vault/keep (param i32) (result i32)))
   (import "fixture" "impl[T] Drop for List[T].drop[i64]" (func $"impl[T] Drop for List[T].drop[i64]" (param i32)))
@@ -62,12 +62,12 @@
       i32.store $heap offset=8
       local.get $t3
       i64.const 1
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[i64]"
+      call $"push_in_room[i64]"
       i32.const 0
       local.set $xs.len
       local.get $t3
       i64.const 2
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[i64]"
+      call $"push_in_room[i64]"
       i32.const 0
       local.set $xs.len
       local.get $t3
@@ -309,8 +309,6 @@
     call $room
     local.tee $t4
     local.set $t5
-    i32.const 0
-    local.set $t6
     loop
       local.get $t3
       local.get $t6
@@ -373,9 +371,9 @@
     i32.const 0
     local.get $t7
     local.set $t9
+    local.set $t6
     local.set $t4
     local.set $t5
-    local.set $t6
     local.get $t3
     i32.const 0
     local.set $t7
@@ -404,9 +402,9 @@
     local.get $t3
     i32.store $heap offset=8
     local.get $t14
-    local.get $t6
     local.get $t5
     local.get $t4
+    local.get $t6
     local.get $t9
     call $"list_extend_run[i64]"
     local.get $t14

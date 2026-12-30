@@ -1,6 +1,6 @@
 ## Verifies a body after the ownership passes, or after elaboration and the
 ## lowerings after it: the invariants of every
-## body, 10, 19 and 23 to 25.
+## body, 10, 19, 23 to 25 and 30.
 use std.mem.replace
 use std.ops.FnMut
 use pkg.own.cx.OwnCx
@@ -22,6 +22,7 @@ use pkg.tir.owned.emptied.emptied
 use pkg.tir.owned.loans.loans
 use pkg.tir.owned.modes.modes
 use pkg.tir.owned.raw_owners.raw_owners
+use pkg.tir.owned.results.results
 use pkg.tir.owned.rows.{closed, decided, lowered, wrappers}
 use pkg.tir.owned.unowned.unowned
 use pkg.tir.tag.LOAN_BEGIN
@@ -102,6 +103,9 @@ pub fn each_rule(
     unowned(b, &topo, cx, &refs.calls, &lends, &mut errs)
     verify_result(b, &topo, cx, &mut errs)
     found("unowned", errs)
+    let mut errs: List[VerifyError] = []
+    results(b, &topo, cx, &mut errs)
+    found("results", errs)
     let mut errs: List[VerifyError] = []
     counted(b, &topo, cx, &mut errs)
     found("counted", errs)

@@ -193,6 +193,7 @@ fn way_out(f: &Func, out: &List[List[u32]?], i: usize, b: usize) -> Way?:
 # out add.
 fn looped(f: &Func, loops: &Map[u32, Way], sums: bool) -> Func:
     let mut to = Func { params: f.params.clone(), results: f.results.clone(), vars: f.vars.clone() }
+    to.follow(f, 0)
     params := [for t in &f.params => to.var_(*t)]
     sum := if sums: to.var_(f.results[0]) else: NO_VALUE
     # The new value of each value that something reads.
@@ -219,6 +220,7 @@ fn looped(f: &Func, loops: &Map[u32, Way], sums: bool) -> Func:
         let i = from
         end := f.block_end(b)
         while i < end:
+            to.follow(f, i)
             match loops.get(&u32(i)):
                 .Some(w) =>
                     let (first, last) = f.operands(i)

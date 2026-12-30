@@ -2,28 +2,26 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
-  (import "fixture" "impl[T] List[T].push[i64]" (func $"impl[T] List[T].push[i64]" (param i32 i64)))
   (import "fixture" "impl[T] Drop for Buffer[T].drop[i64]" (func $"impl[T] Drop for Buffer[T].drop[i64]" (param i32)))
   (import "fixture" "println[i64]" (func $"println[i64]" (param i64 i32 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "impl[T] List[T].reserve_for[i64]" (func $"impl[T] List[T].reserve_for[i64]" (param i32 i32)))
-  (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t0 i32) (local $t1 i32)
+  (import "fixture" "table0" (table $table0 3 funcref))
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $t0 i32)
     ;; 20 |     let mut xs = [1i64, 2, 3, 4]
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 48
+    i32.const 24
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 48
+    i32.const 24
     i32.sub
     local.tee $t0
     global.set $stack
@@ -35,72 +33,48 @@
     local.get $block
     i32.const 0
     i32.store $heap offset=4
-    local.get $t0
     local.get $block
     i32.const 8
     i32.add
+    local.tee $block
+    i64.const 1
+    i64.store $heap
+    local.get $block
+    i64.const 2
+    i64.store $heap offset=8
+    local.get $block
+    i64.const 3
+    i64.store $heap offset=16
+    local.get $block
+    i32.const 24
+    i32.add
+    i64.const 4
+    i64.store $heap
     local.get $t0
     i64.const 0
     i64.store $heap
+    local.get $t0
+    local.get $block
     i32.store $heap offset=8
     local.get $t0
     i32.const 4
     i32.store $heap offset=12
     local.get $t0
-    i32.const 0
+    i32.const 4
     i32.store $heap offset=16
-    local.get $t0
-    i32.const 8
-    i32.add
-    i64.const 1
-    call $"impl[T] List[T].push[i64]"
-    local.get $t0
-    i32.const 8
-    i32.add
-    i64.const 2
-    call $"impl[T] List[T].push[i64]"
-    local.get $t0
-    i32.const 8
-    i32.add
-    i64.const 3
-    call $"impl[T] List[T].push[i64]"
-    local.get $t0
-    i32.const 8
-    i32.add
-    i64.const 4
-    call $"impl[T] List[T].push[i64]"
-    local.get $t0
-    local.get $t0
-    i32.load $heap offset=8
-    local.get $t0
-    i32.load $heap offset=12
-    local.set $block
-    local.get $t0
-    i32.load $heap offset=16
-    local.set $t1
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=24
-    i32.store $heap offset=32
-    local.get $t0
-    local.get $block
-    i32.store $heap offset=36
-    local.get $t0
-    local.get $t1
-    i32.store $heap offset=40
     ;; 21 |     println(total(&mut xs))
     local.get $t0
-    i32.const 32
+    i32.const 8
     i32.add
     call $total
     local.get $t0
-    i32.const 32
+    i32.const 8
     i32.add
     call $"impl[T] Drop for Buffer[T].drop[i64]"
     local.get $provider0
     local.get $provider0.vtable
     local.get $t0
-    i32.const 48
+    i32.const 24
     i32.add
     global.set $stack
     return_call $"println[i64]"
@@ -176,20 +150,9 @@
     local.get $t1
     i32.le_u
     if
-      i32.const 1
-      i32.const -1
-      local.get $t1
-      i32.sub
-      i32.gt_u
-      if
-        call $rt:panic'2
-        unreachable
-      end
       local.get $xs
-      local.get $t1
-      i32.const 1
-      i32.add
-      call $"impl[T] List[T].reserve_for[i64]"
+      i32.const 0
+      call_indirect $table0 (param i32)
     end
     local.get $xs
     i32.load $heap
@@ -249,7 +212,7 @@
     i32.lt_u
     if
     ;; 16 |         s = s + xs[i]
-      call $rt:panic'3
+      call $rt:panic'2
       unreachable
     ;; 15 |     for i in 0..n:
     end

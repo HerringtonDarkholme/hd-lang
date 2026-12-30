@@ -3,7 +3,7 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[*P]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[*P]" (param i32) (result i32 i32 i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
-  (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[*P]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[*P]" (param i32 i32)))
+  (import "fixture" "push_in_room[*P]" (func $"push_in_room[*P]" (param i32 i32)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
@@ -60,7 +60,7 @@
       local.get $t2
       local.get $change.1
       i32.store $heap offset=8
-      i32.const 644 ;; &"a"
+      i32.const 596 ;; &"a"
       i32.const 1
       local.set $change.1
       local.set $change.0
@@ -79,7 +79,7 @@
       local.set $t1
       local.get $t2
       local.get $change.1
-      call $"impl[T] FromListLiteral[T] for List[T].literal_push[*P]"
+      call $"push_in_room[*P]"
       i32.const 0
       local.set $change.1
       local.get $t2
@@ -267,7 +267,7 @@
     local.set $env
     block
     ;; 12 |         ps[0] = box(P { name: "b" })
-      i32.const 645 ;; &"b"
+      i32.const 597 ;; &"b"
       i32.const 1
       local.set $ctx
       local.set $at

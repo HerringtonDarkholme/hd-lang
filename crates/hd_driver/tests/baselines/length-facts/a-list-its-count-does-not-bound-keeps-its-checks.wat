@@ -2,27 +2,26 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "impl[T] List[T].reserve_for[usize]" (func $"impl[T] List[T].reserve_for[usize]" (param i32 i32)))
-  (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "free_room" (func $free_room (param i32 i32)))
-  (import "fixture" "rt:panic'4" (func $rt:panic'4))
+  (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
+  (import "fixture" "table0" (table $table0 3 funcref))
   (func $stepped_inside (param $n i32) (result i32) (local $alignment i32) (local $xs.buffer.capacity i32) (local $xs.len i32) (local $t0 i32) (local $k i32) (local $xs i32) (local $t1 i32) (local $s i32) (local $t2 i32)
     ;; 42 |     let mut xs: List[usize] = []
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 16
+    i32.const 8
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 16
+    i32.const 8
     i32.sub
     local.tee $xs
     global.set $stack
@@ -48,19 +47,6 @@
         local.get $xs.len
         i32.le_u
         if
-          i32.const 1
-          i32.const -1
-          local.get $xs.len
-          i32.sub
-          i32.gt_u
-          if
-            call $rt:panic'2
-            unreachable
-          end
-          local.get $xs.len
-          i32.const 1
-          i32.add
-          local.set $t0
           local.get $xs
           local.get $alignment
           i32.store $heap
@@ -68,11 +54,8 @@
           local.get $xs.buffer.capacity
           i32.store $heap offset=4
           local.get $xs
-          local.get $xs.len
-          i32.store $heap offset=8
-          local.get $xs
-          local.get $t0
-          call $"impl[T] List[T].reserve_for[usize]"
+          i32.const 0
+          call_indirect $table0 (param i32)
           local.get $xs
           i32.load $heap
           local.get $xs
@@ -157,7 +140,7 @@
     i32.lt_u
     if
     ;; 50 |         s += xs[j]
-      call $rt:panic'3
+      call $rt:panic'2
       unreachable
     ;; 49 |     for j in 0..n:
     end
@@ -172,12 +155,24 @@
         i32.mul
         call $free_room
       end
+    else
+      local.get $t0
+      if
+        local.get $xs.buffer.capacity
+        if
+          local.get $alignment
+          local.get $xs.buffer.capacity
+          i32.const 4
+          i32.mul
+          call $free_room
+        end
+      end
     end
     ;; 51 |     s
     local.get $s
     ;; 42 |     let mut xs: List[usize] = []
     local.get $xs
-    i32.const 16
+    i32.const 8
     i32.add
     global.set $stack
   )
@@ -186,14 +181,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 16
+    i32.const 8
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 16
+    i32.const 8
     i32.sub
     local.tee $t0
     global.set $stack
@@ -226,19 +221,6 @@
               local.get $t3
               i32.le_u
               if
-                i32.const 1
-                i32.const -1
-                local.get $t3
-                i32.sub
-                i32.gt_u
-                if
-                  call $rt:panic'2
-                  unreachable
-                end
-                local.get $t0
-                local.get $t3
-                i32.const 1
-                i32.add
                 local.get $t0
                 local.get $alignment
                 i32.store $heap
@@ -246,9 +228,8 @@
                 local.get $t2
                 i32.store $heap offset=4
                 local.get $t0
-                local.get $t3
-                i32.store $heap offset=8
-                call $"impl[T] List[T].reserve_for[usize]"
+                i32.const 0
+                call_indirect $table0 (param i32)
                 local.get $t0
                 i32.load $heap
                 local.get $t0
@@ -313,7 +294,7 @@
     i32.lt_u
     if
     ;; 12 |         s += xs[j]
-      call $rt:panic'3
+      call $rt:panic'2
       unreachable
     ;; 11 |     for j in 0..n:
     end
@@ -329,7 +310,7 @@
     local.get $s
     ;; 9 |     xs := [for k in 0..n if k % 2 == 0 => k]
     local.get $t0
-    i32.const 16
+    i32.const 8
     i32.add
     global.set $stack
   )
@@ -338,14 +319,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 16
+    i32.const 8
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 16
+    i32.const 8
     i32.sub
     local.tee $xs
     global.set $stack
@@ -380,19 +361,6 @@
         local.get $xs.len
         i32.le_u
         if
-          i32.const 1
-          i32.const -1
-          local.get $xs.len
-          i32.sub
-          i32.gt_u
-          if
-            call $rt:panic'2
-            unreachable
-          end
-          local.get $xs.len
-          i32.const 1
-          i32.add
-          local.set $t0
           local.get $xs
           local.get $alignment
           i32.store $heap
@@ -400,11 +368,8 @@
           local.get $xs.buffer.capacity
           i32.store $heap offset=4
           local.get $xs
-          local.get $xs.len
-          i32.store $heap offset=8
-          local.get $xs
-          local.get $t0
-          call $"impl[T] List[T].reserve_for[usize]"
+          i32.const 0
+          call_indirect $table0 (param i32)
           local.get $xs
           i32.load $heap
           local.get $xs
@@ -468,7 +433,7 @@
     i32.lt_u
     if
     ;; 38 |         s += xs[j]
-      call $rt:panic'3
+      call $rt:panic'2
       unreachable
     ;; 37 |     for j in 0..n:
     end
@@ -483,12 +448,24 @@
         i32.mul
         call $free_room
       end
+    else
+      local.get $t0
+      if
+        local.get $xs.buffer.capacity
+        if
+          local.get $alignment
+          local.get $xs.buffer.capacity
+          i32.const 4
+          i32.mul
+          call $free_room
+        end
+      end
     end
     ;; 39 |     s
     local.get $s
     ;; 31 |     let mut xs: List[usize] = []
     local.get $xs
-    i32.const 16
+    i32.const 8
     i32.add
     global.set $stack
   )
@@ -497,14 +474,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 16
+    i32.const 8
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 16
+    i32.const 8
     i32.sub
     local.tee $t0
     global.set $stack
@@ -553,7 +530,7 @@
       i64.const 4294836224
       i64.gt_u
       if
-        call $rt:panic'4
+        call $rt:panic'3
         unreachable
       end
       local.get $jumps
@@ -587,19 +564,6 @@
         local.get $t2
         i32.le_u
         if
-          i32.const 1
-          i32.const -1
-          local.get $t2
-          i32.sub
-          i32.gt_u
-          if
-            call $rt:panic'2
-            unreachable
-          end
-          local.get $t0
-          local.get $t2
-          i32.const 1
-          i32.add
           local.get $t0
           local.get $alignment
           i32.store $heap
@@ -607,9 +571,8 @@
           local.get $capacity'1
           i32.store $heap offset=4
           local.get $t0
-          local.get $t2
-          i32.store $heap offset=8
-          call $"impl[T] List[T].reserve_for[usize]"
+          i32.const 0
+          call_indirect $table0 (param i32)
           local.get $t0
           i32.load $heap
           local.get $t0
@@ -678,7 +641,7 @@
     i32.lt_u
     if
     ;; 20 |         s += xs[j]
-      call $rt:panic'3
+      call $rt:panic'2
       unreachable
     ;; 19 |     for j in 0..n:
     end
@@ -694,7 +657,7 @@
     local.get $s
     ;; 16 |     let mut xs = [for k in 0..n => k]
     local.get $t0
-    i32.const 16
+    i32.const 8
     i32.add
     global.set $stack
   )
@@ -703,14 +666,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 16
+    i32.const 8
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 16
+    i32.const 8
     i32.sub
     local.tee $t0
     global.set $stack
@@ -759,7 +722,7 @@
       i64.const 4294836224
       i64.gt_u
       if
-        call $rt:panic'4
+        call $rt:panic'3
         unreachable
       end
       local.get $jumps
@@ -793,19 +756,6 @@
         local.get $t2
         i32.le_u
         if
-          i32.const 1
-          i32.const -1
-          local.get $t2
-          i32.sub
-          i32.gt_u
-          if
-            call $rt:panic'2
-            unreachable
-          end
-          local.get $t0
-          local.get $t2
-          i32.const 1
-          i32.add
           local.get $t0
           local.get $alignment
           i32.store $heap
@@ -813,9 +763,8 @@
           local.get $capacity'1
           i32.store $heap offset=4
           local.get $t0
-          local.get $t2
-          i32.store $heap offset=8
-          call $"impl[T] List[T].reserve_for[usize]"
+          i32.const 0
+          call_indirect $table0 (param i32)
           local.get $t0
           i32.load $heap
           local.get $t0
@@ -907,7 +856,7 @@
     i32.lt_u
     if
     ;; 27 |         s += xs[j]
-      call $rt:panic'3
+      call $rt:panic'2
       unreachable
     ;; 26 |     for j in 0..n:
     end
@@ -923,7 +872,7 @@
     local.get $s
     ;; 24 |     let mut xs = [for k in 0..n => k]
     local.get $t0
-    i32.const 16
+    i32.const 8
     i32.add
     global.set $stack
   )
@@ -932,14 +881,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 16
+    i32.const 8
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 16
+    i32.const 8
     i32.sub
     local.tee $t0
     global.set $stack
@@ -988,7 +937,7 @@
       i64.const 4294836224
       i64.gt_u
       if
-        call $rt:panic'4
+        call $rt:panic'3
         unreachable
       end
       local.get $jumps
@@ -1022,19 +971,6 @@
         local.get $t2
         i32.le_u
         if
-          i32.const 1
-          i32.const -1
-          local.get $t2
-          i32.sub
-          i32.gt_u
-          if
-            call $rt:panic'2
-            unreachable
-          end
-          local.get $t0
-          local.get $t2
-          i32.const 1
-          i32.add
           local.get $t0
           local.get $alignment
           i32.store $heap
@@ -1042,9 +978,8 @@
           local.get $capacity'1
           i32.store $heap offset=4
           local.get $t0
-          local.get $t2
-          i32.store $heap offset=8
-          call $"impl[T] List[T].reserve_for[usize]"
+          i32.const 0
+          call_indirect $table0 (param i32)
           local.get $t0
           i32.load $heap
           local.get $t0
@@ -1105,7 +1040,7 @@
     i32.lt_u
     if
     ;; 57 |         s += xs[j]
-      call $rt:panic'3
+      call $rt:panic'2
       unreachable
     ;; 56 |     for j in 0..n:
     end
@@ -1121,7 +1056,7 @@
     local.get $s
     ;; 54 |     xs := [for k in 0..m => k]
     local.get $t0
-    i32.const 16
+    i32.const 8
     i32.add
     global.set $stack
   )

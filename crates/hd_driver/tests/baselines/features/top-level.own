@@ -6,112 +6,113 @@
 # temporaries it frees; a read takes none; `copy_top` retains once.
 greeting := "hello ${1}"
 > app/main/init.init
->   local $0 $ref: List[string] [read assigned captured captured-assigned]
->   local $1 at: usize [read]
->   local $2 offset: usize [read]
->   local $3 value: u64 [read]
->   local $4 width: usize [read]
->   local $5 value: u64 [read]
->   local $6 destination: Ptr[u8] [read]
->   local $7 width: usize [read]
->   local $8 remaining: u64 [read assigned mutated]
->   local $9 at: usize [read assigned mutated]
->   local $10 at: usize [read]
->   local $12 text: string [read]
->   local $13 result: string [read]
->   local $15 capacity: usize [read]
->   local $16 capacity: usize [read]
->   local $18 size: usize [read]
->   local $19 alignment: usize [read]
->   local $20 bytes: u64 [:= read assigned]
->   local $21 block: usize [:= read assigned]
->   local $22 at: usize [read]
->   local $23 offset: usize [read]
->   local $24 value: u64 [read]
->   local $25 width: usize [read]
->   local $26 value: u64 [read]
->   local $27 destination: Ptr[u8] [read]
->   local $28 width: usize [read]
->   local $29 remaining: u64 [read assigned mutated]
->   local $30 at: usize [read assigned mutated]
->   local $31 at: usize [read]
->   local $33 text: string [read]
->   local $34 result: string [read]
+>   local $0 $ref: List[string] [read assigned mutated]
+>   local $2 item: string [read]
+>   local $4 index: usize [read]
+>   local $6 item: string [read]
+>   local $8 index: usize [read]
+>   local $9 at: usize [read]
+>   local $10 offset: usize [read]
+>   local $11 value: u64 [read]
+>   local $12 width: usize [read]
+>   local $13 value: u64 [read]
+>   local $14 destination: Ptr[u8] [read]
+>   local $15 width: usize [read]
+>   local $16 remaining: u64 [read assigned mutated]
+>   local $17 at: usize [read assigned mutated]
+>   local $18 at: usize [read]
+>   local $20 text: string [read]
+>   local $21 result: string [read]
+>   local $23 capacity: usize [read]
+>   local $24 capacity: usize [read]
+>   local $29 block: usize [:= read assigned]
+>   local $30 at: usize [read]
+>   local $31 offset: usize [read]
+>   local $32 value: u64 [read]
+>   local $33 width: usize [read]
+>   local $34 value: u64 [read]
+>   local $35 destination: Ptr[u8] [read]
+>   local $36 width: usize [read]
+>   local $37 remaining: u64 [read assigned mutated]
+>   local $38 at: usize [read assigned mutated]
+>   local $39 at: usize [read]
+>   local $41 text: string [read]
+>   local $42 result: string [read]
 >   %0 = Coerce 1:u64 [Identity -] : u64
 >   %1 = Call std/rt.bytes/unsigned_width[] (%0) : usize
 >   %2 = Coerce 6:usize [Identity -] : usize
 >   %3 = Prim Add wraps [%2 %1] : usize
 >   %4 = Call std/rt.memory/new_string[] (%3) : string
 >   %5 = Read borrow [%4] : string
->   %6 = Store [$34] %5 : ()
->   %7 = Read borrow [$34] : string
+>   %6 = Store [$42] %5 : ()
+>   %7 = Read borrow [$42] : string
 >   %8 = Call std/rt.memory/string_bytes[] (%7) : Ptr[u8]
 >   %9 = Read copy [%8 .address] : usize
->   %10 = Break L14 %9 : never
+>   %10 = Break L17 %9 : never
 >   %11 = Block - : usize
 >   %12 = Scope %11 [] : usize
->   %13 = Store [$31] %12 : ()
+>   %13 = Store [$39] %12 : ()
 >   %14 = Block - : ()
->   %15 = Store [$33] "hello " : ()
->   %16 = Read copy [$31] : usize
+>   %15 = Store [$41] "hello " : ()
+>   %16 = Read copy [$39] : usize
 >   %17 = Block - : ()
 >   %18 = Prim Add wraps [%16 0:usize] : usize
->   %19 = Read borrow [$33] : string
+>   %19 = Read borrow [$41] : string
 >   %20 = Call std/rt.memory/string_bytes[] (%19) : Ptr[u8]
 >   %21 = Read copy [%20 .address] : usize
->   %22 = Read borrow [$33] : string
+>   %22 = Read borrow [$41] : string
 >   %23 = Call std/core/bytes_len[] (%22) : usize
 >   %24 = Call std/rt.memory/copy[] (%18, %21, %23) : ()
->   %25 = Break L13 - : never
+>   %25 = Break L16 - : never
 >   %26 = Block - : ()
 >   %27 = Scope %26 [] : ()
->   %28 = Drop [$33] : ()
->   %29 = Store [$22] %12 : ()
->   %30 = Store [$23] %2 : ()
->   %31 = Store [$24] %0 : ()
->   %32 = Store [$25] %1 : ()
->   %33 = Read copy [$24] : u64
->   %34 = Read copy [$22] : usize
->   %35 = Read copy [$23] : usize
+>   %28 = Drop [$41] : ()
+>   %29 = Store [$30] %12 : ()
+>   %30 = Store [$31] %2 : ()
+>   %31 = Store [$32] %0 : ()
+>   %32 = Store [$33] %1 : ()
+>   %33 = Read copy [$32] : u64
+>   %34 = Read copy [$30] : usize
+>   %35 = Read copy [$31] : usize
 >   %36 = Prim Add wraps [%34 %35] : usize
 >   %37 = NewStruct [%36] : Ptr[u8]
->   %38 = Read copy [$25] : usize
->   %39 = Store [$26] %33 : ()
->   %40 = Store [$27] %37 : ()
->   %41 = Store [$28] %38 : ()
->   %42 = Read copy [$26] : u64
->   %43 = Store [$29] %42 : ()
->   %44 = Read copy [$27 .address] : usize
->   %45 = Read copy [$28] : usize
+>   %38 = Read copy [$33] : usize
+>   %39 = Store [$34] %33 : ()
+>   %40 = Store [$35] %37 : ()
+>   %41 = Store [$36] %38 : ()
+>   %42 = Read copy [$34] : u64
+>   %43 = Store [$37] %42 : ()
+>   %44 = Read copy [$35 .address] : usize
+>   %45 = Read copy [$36] : usize
 >   %46 = Prim Add wraps [%44 %45] : usize
->   %47 = Store [$30] %46 : ()
->   %48 = Read copy [$30] : usize
+>   %47 = Store [$38] %46 : ()
+>   %48 = Read copy [$38] : usize
 >   %49 = Prim Sub wraps [%48 1:usize] : usize
->   %50 = Store [$30] %49 : ()
->   %51 = Read copy [$30] : usize
->   %52 = Read copy [$29] : u64
+>   %50 = Store [$38] %49 : ()
+>   %51 = Read copy [$38] : usize
+>   %52 = Read copy [$37] : u64
 >   %53 = Prim Rem proven [%52 10:u64] : u64
 >   %54 = Prim Conv [%53] : u8
 >   %55 = Prim Add wraps [%54 48:u8] : u8
 >   %56 = Call std/rt.memory/store_u8[] (%51, %55) : ()
->   %57 = Read copy [$29] : u64
+>   %57 = Read copy [$37] : u64
 >   %58 = Prim Div proven [%57 10:u64] : u64
->   %59 = Store [$29] %58 : ()
->   %60 = Read copy [$29] : u64
+>   %59 = Store [$37] %58 : ()
+>   %60 = Read copy [$37] : u64
 >   %61 = Prim Eq [%60 0:u64] : bool
->   %62 = Break L10 - : never
+>   %62 = Break L13 - : never
 >   %63 = Block - : never
 >   %64 = If %61 [%63 -] : ()
 >   %65 = Block - : ()
->   %66 = Break L10 - : never
+>   %66 = Break L13 - : never
 >   %67 = Block - : ()
 >   %68 = If 1:bool [%65 %67] : ()
 >   %69 = Block - : ()
 >   %70 = Loop %69 - : ()
->   %71 = Break L11 - : never
+>   %71 = Break L14 - : never
 >   %72 = Block - : ()
 >   %73 = Scope %72 [] : ()
->   %74 = Break L12 - : never
+>   %74 = Break L15 - : never
 >   %75 = Block - : ()
 >   %76 = Scope %75 [] : ()
 >   %77 = Read move [%4] : string
@@ -121,153 +122,186 @@ greeting := "hello ${1}"
 names := ["a${1}", "b"]
 >   %80 = Block - : ()
 >   %81 = Block - : ()
->   %82 = Store [$15] 2:usize : ()
->   %83 = Read copy [$15] : usize
->   %84 = Store [$16] %83 : ()
+>   %82 = Store [$23] 2:usize : ()
+>   %83 = Read copy [$23] : usize
+>   %84 = Store [$24] %83 : ()
 >   %85 = Block - : ()
->   %86 = Call std/rt.memory/size_of[string] () : usize
->   %87 = Call std/rt.memory/align_of[string] () : usize
+>   %87 = Block - : ()
 >   %88 = Block - : ()
->   %89 = Store [$18] %86 : ()
->   %90 = Store [$19] %87 : ()
+>   %90 = Block - : ()
 >   %91 = Block - : ()
->   %92 = Coerce 2:u64 [Identity -] : u64
->   %93 = Read copy [$18] : usize
->   %94 = Prim Conv [%93] : u64
->   %95 = Prim Mul wraps [%92 %94] : u64
->   %96 = Store [$20] %95 : ()
->   %97 = Read copy [$20] : u64
->   %98 = Prim Eq [%97 0:u64] : bool
->   %99 = Read copy [$19] : usize
->   %100 = Break L6 %99 : never
->   %101 = Block - : never
->   %102 = If %98 [%101 -] : ()
->   %103 = Read copy [$20] : u64
->   %104 = Break L5 4294836224:u64 : never
->   %105 = Block - : u64
->   %106 = Scope %105 [] : u64
->   %107 = Prim Gt [%103 %106] : bool
->   %108 = Call std/rt.memory/panic_with[] ("heap-exhausted", "a buffer does not fit the heap") : never
->   %109 = Block - : never
->   %110 = If %107 [%109 -] : ()
->   %111 = Read copy [$20] : u64
->   %112 = Prim Conv [%111] : usize
->   %113 = Prim Add wraps [%112 8:usize] : usize
->   %114 = Call std/rt.alloc/alloc[] (%113) : usize
->   %115 = Store [$21] %114 : ()
->   %116 = Read copy [$21] : usize
->   %117 = Call std/rt.memory/store_u32[] (%116, 1:u32) : ()
->   %118 = Read copy [$21] : usize
->   %119 = Prim Add wraps [%118 4:usize] : usize
->   %120 = Call std/rt.memory/store_u32[] (%119, 0:u32) : ()
->   %121 = Read copy [$21] : usize
->   %122 = Prim Add wraps [%121 8:usize] : usize
->   %123 = Break L6 %122 : never
->   %124 = Block - : usize
->   %125 = Scope %124 [] : usize
->   %126 = NewStruct [%125] : Ptr[string]
->   %127 = Read copy [$16] : usize
->   %128 = NewStruct [%126 %127] : Buffer[string]
->   %129 = Break L7 %128 : never
->   %130 = Block - : Buffer[string]
->   %131 = Scope %130 [] : Buffer[string]
->   %132 = NewStruct [%131 0:usize] : List[string]
->   %133 = Break L8 %132 : never
->   %134 = Block - : List[string]
->   %135 = Scope %134 [] : List[string]
->   %136 = Break L9 %135 : never
->   %137 = Block - : List[string]
->   %138 = Scope %137 [] : List[string]
->   %140 = Store [$0] %138 : ()
->   %141 = Coerce 1:u64 [Identity -] : u64
->   %142 = Call std/rt.bytes/unsigned_width[] (%141) : usize
->   %143 = Coerce 1:usize [Identity -] : usize
->   %144 = Prim Add wraps [%143 %142] : usize
->   %145 = Call std/rt.memory/new_string[] (%144) : string
->   %146 = Read borrow [%145] : string
->   %147 = Store [$13] %146 : ()
->   %148 = Read borrow [$13] : string
->   %149 = Call std/rt.memory/string_bytes[] (%148) : Ptr[u8]
->   %150 = Read copy [%149 .address] : usize
->   %151 = Break L4 %150 : never
->   %152 = Block - : usize
->   %153 = Scope %152 [] : usize
->   %154 = Store [$10] %153 : ()
->   %155 = Block - : ()
->   %156 = Store [$12] "a" : ()
->   %157 = Read copy [$10] : usize
+>   %92 = Block - : ()
+>   %93 = Block - : ()
+>   %94 = Block - : ()
+>   %95 = Block - : ()
+>   %96 = Block - : ()
+>   %97 = Block - : ()
+>   %98 = Block - : ()
+>   %99 = Block - : ()
+>   %100 = Block - : ()
+>   %101 = Block - : ()
+>   %102 = Block - : ()
+>   %103 = Unreachable  : never
+>   %105 = Block - : never
+>   %106 = If 0:bool [%105 -] : ()
+>   %107 = Block - : ()
+>   %109 = Block - : ()
+>   %110 = Block - : ()
+>   %111 = Block - : ()
+>   %112 = Unreachable  : never
+>   %113 = Block - : never
+>   %114 = If 0:bool [%113 -] : ()
+>   %115 = Block - : ()
+>   %116 = Block - : ()
+>   %117 = Coerce 24:usize [Identity -] : usize
+>   %118 = Call std/rt.alloc/alloc[] (%117) : usize
+>   %119 = Store [$29] %118 : ()
+>   %120 = Read copy [$29] : usize
+>   %121 = Call std/rt.memory/store_u32[] (%120, 1:u32) : ()
+>   %122 = Read copy [$29] : usize
+>   %123 = Prim Add wraps [%122 4:usize] : usize
+>   %124 = Call std/rt.memory/store_u32[] (%123, 0:u32) : ()
+>   %125 = Read copy [$29] : usize
+>   %126 = Prim Add wraps [%125 8:usize] : usize
+>   %127 = Break L9 %126 : never
+>   %128 = Block - : usize
+>   %129 = Scope %128 [] : usize
+>   %130 = NewStruct [%129] : Ptr[string]
+>   %131 = Read copy [$24] : usize
+>   %132 = NewStruct [%130 %131] : Buffer[string]
+>   %133 = Break L10 %132 : never
+>   %134 = Block - : Buffer[string]
+>   %135 = Scope %134 [] : Buffer[string]
+>   %136 = NewStruct [%135 0:usize] : List[string]
+>   %137 = Break L11 %136 : never
+>   %138 = Block - : List[string]
+>   %139 = Scope %138 [] : List[string]
+>   %140 = Break L12 %139 : never
+>   %141 = Block - : List[string]
+>   %142 = Scope %141 [] : List[string]
+>   %143 = Store [$0] %142 : ()
+>   %144 = Coerce 1:u64 [Identity -] : u64
+>   %145 = Call std/rt.bytes/unsigned_width[] (%144) : usize
+>   %146 = Coerce 1:usize [Identity -] : usize
+>   %147 = Prim Add wraps [%146 %145] : usize
+>   %148 = Call std/rt.memory/new_string[] (%147) : string
+>   %149 = Read borrow [%148] : string
+>   %150 = Store [$21] %149 : ()
+>   %151 = Read borrow [$21] : string
+>   %152 = Call std/rt.memory/string_bytes[] (%151) : Ptr[u8]
+>   %153 = Read copy [%152 .address] : usize
+>   %154 = Break L8 %153 : never
+>   %155 = Block - : usize
+>   %156 = Scope %155 [] : usize
+>   %157 = Store [$18] %156 : ()
 >   %158 = Block - : ()
->   %159 = Prim Add wraps [%157 0:usize] : usize
->   %160 = Read borrow [$12] : string
->   %161 = Call std/rt.memory/string_bytes[] (%160) : Ptr[u8]
->   %162 = Read copy [%161 .address] : usize
->   %163 = Read borrow [$12] : string
->   %164 = Call std/core/bytes_len[] (%163) : usize
->   %165 = Call std/rt.memory/copy[] (%159, %162, %164) : ()
->   %166 = Break L3 - : never
->   %167 = Block - : ()
->   %168 = Scope %167 [] : ()
->   %169 = Drop [$12] : ()
->   %170 = Store [$1] %153 : ()
->   %171 = Store [$2] %143 : ()
->   %172 = Store [$3] %141 : ()
->   %173 = Store [$4] %142 : ()
->   %174 = Read copy [$3] : u64
->   %175 = Read copy [$1] : usize
->   %176 = Read copy [$2] : usize
->   %177 = Prim Add wraps [%175 %176] : usize
->   %178 = NewStruct [%177] : Ptr[u8]
->   %179 = Read copy [$4] : usize
->   %180 = Store [$5] %174 : ()
->   %181 = Store [$6] %178 : ()
->   %182 = Store [$7] %179 : ()
->   %183 = Read copy [$5] : u64
->   %184 = Store [$8] %183 : ()
->   %185 = Read copy [$6 .address] : usize
->   %186 = Read copy [$7] : usize
->   %187 = Prim Add wraps [%185 %186] : usize
->   %188 = Store [$9] %187 : ()
->   %189 = Read copy [$9] : usize
->   %190 = Prim Sub wraps [%189 1:usize] : usize
->   %191 = Store [$9] %190 : ()
->   %192 = Read copy [$9] : usize
->   %193 = Read copy [$8] : u64
->   %194 = Prim Rem proven [%193 10:u64] : u64
->   %195 = Prim Conv [%194] : u8
->   %196 = Prim Add wraps [%195 48:u8] : u8
->   %197 = Call std/rt.memory/store_u8[] (%192, %196) : ()
->   %198 = Read copy [$8] : u64
->   %199 = Prim Div proven [%198 10:u64] : u64
->   %200 = Store [$8] %199 : ()
->   %201 = Read copy [$8] : u64
->   %202 = Prim Eq [%201 0:u64] : bool
->   %203 = Break L0 - : never
->   %204 = Block - : never
->   %205 = If %202 [%204 -] : ()
->   %206 = Block - : ()
->   %207 = Break L0 - : never
->   %208 = Block - : ()
->   %209 = If 1:bool [%206 %208] : ()
->   %210 = Block - : ()
->   %211 = Loop %210 - : ()
->   %212 = Break L1 - : never
+>   %159 = Store [$20] "a" : ()
+>   %160 = Read copy [$18] : usize
+>   %161 = Block - : ()
+>   %162 = Prim Add wraps [%160 0:usize] : usize
+>   %163 = Read borrow [$20] : string
+>   %164 = Call std/rt.memory/string_bytes[] (%163) : Ptr[u8]
+>   %165 = Read copy [%164 .address] : usize
+>   %166 = Read borrow [$20] : string
+>   %167 = Call std/core/bytes_len[] (%166) : usize
+>   %168 = Call std/rt.memory/copy[] (%162, %165, %167) : ()
+>   %169 = Break L7 - : never
+>   %170 = Block - : ()
+>   %171 = Scope %170 [] : ()
+>   %172 = Drop [$20] : ()
+>   %173 = Store [$9] %156 : ()
+>   %174 = Store [$10] %146 : ()
+>   %175 = Store [$11] %144 : ()
+>   %176 = Store [$12] %145 : ()
+>   %177 = Read copy [$11] : u64
+>   %178 = Read copy [$9] : usize
+>   %179 = Read copy [$10] : usize
+>   %180 = Prim Add wraps [%178 %179] : usize
+>   %181 = NewStruct [%180] : Ptr[u8]
+>   %182 = Read copy [$12] : usize
+>   %183 = Store [$13] %177 : ()
+>   %184 = Store [$14] %181 : ()
+>   %185 = Store [$15] %182 : ()
+>   %186 = Read copy [$13] : u64
+>   %187 = Store [$16] %186 : ()
+>   %188 = Read copy [$14 .address] : usize
+>   %189 = Read copy [$15] : usize
+>   %190 = Prim Add wraps [%188 %189] : usize
+>   %191 = Store [$17] %190 : ()
+>   %192 = Read copy [$17] : usize
+>   %193 = Prim Sub wraps [%192 1:usize] : usize
+>   %194 = Store [$17] %193 : ()
+>   %195 = Read copy [$17] : usize
+>   %196 = Read copy [$16] : u64
+>   %197 = Prim Rem proven [%196 10:u64] : u64
+>   %198 = Prim Conv [%197] : u8
+>   %199 = Prim Add wraps [%198 48:u8] : u8
+>   %200 = Call std/rt.memory/store_u8[] (%195, %199) : ()
+>   %201 = Read copy [$16] : u64
+>   %202 = Prim Div proven [%201 10:u64] : u64
+>   %203 = Store [$16] %202 : ()
+>   %204 = Read copy [$16] : u64
+>   %205 = Prim Eq [%204 0:u64] : bool
+>   %206 = Break L4 - : never
+>   %207 = Block - : never
+>   %208 = If %205 [%207 -] : ()
+>   %209 = Block - : ()
+>   %210 = Break L4 - : never
+>   %211 = Block - : ()
+>   %212 = If 1:bool [%209 %211] : ()
 >   %213 = Block - : ()
->   %214 = Scope %213 [] : ()
->   %215 = Break L2 - : never
+>   %214 = Loop %213 - : ()
+>   %215 = Break L5 - : never
 >   %216 = Block - : ()
 >   %217 = Scope %216 [] : ()
->   %218 = Ref mut local frame [$0] : &mut List[string]
->   %219 = Read move [%145] : string
->   %220 = Intrinsic Empty [] : ()
->   %221 = Call std/iter/FromListLiteral.literal_push for List[string] [string] via Impl (%218, %219) : ()
->   %222 = LoanEnd [%218] : ()
->   %223 = Ref mut local frame [$0] : &mut List[string]
->   %224 = Call std/iter/FromListLiteral.literal_push for List[string] [string] via Impl (%223, "b") : ()
->   %225 = LoanEnd [%223] : ()
->   %226 = Read move [$0] : List[string]
->   %227 = Intrinsic Empty [] : ()
->   %228 = Store [@app/main/names] %226 : ()
->   storage sub 0: $0 slot
+>   %218 = Break L6 - : never
+>   %219 = Block - : ()
+>   %220 = Scope %219 [] : ()
+>   %221 = Read move [%148] : string
+>   %222 = Intrinsic Empty [] : ()
+>   %223 = Store [$6] %221 : ()
+>   %224 = Block - : ()
+>   %225 = Read copy [$0 .len] : usize
+>   %226 = Store [$8] %225 : ()
+>   %227 = Read copy [$0 .buffer .ptr] : Ptr[string]
+>   %228 = Read copy [$8] : usize
+>   %229 = Call std/rt.memory/impl[T] Ptr[T].offset[string] (%227, %228) : Ptr[string]
+>   %230 = Break L2 %229 : never
+>   %231 = Block - : Ptr[string]
+>   %232 = Scope %231 [] : Ptr[string]
+>   %233 = Read move [$6] : string
+>   %234 = Intrinsic Empty [] : ()
+>   %235 = Store [ptr %232] %233 : ()
+>   %236 = Release %235 Operation #3 : ()
+>   %237 = Read copy [$0 .len] : usize
+>   %238 = Prim Add wraps [%237 1:usize] : usize
+>   %239 = Store [$0 .len] %238 : ()
+>   %240 = Break L3 - : never
+>   %241 = Block - : ()
+>   %242 = Scope %241 [] : ()
+>   %243 = Store [$2] "b" : ()
+>   %244 = Block - : ()
+>   %245 = Read copy [$0 .len] : usize
+>   %246 = Store [$4] %245 : ()
+>   %247 = Read copy [$0 .buffer .ptr] : Ptr[string]
+>   %248 = Read copy [$4] : usize
+>   %249 = Call std/rt.memory/impl[T] Ptr[T].offset[string] (%247, %248) : Ptr[string]
+>   %250 = Break L0 %249 : never
+>   %251 = Block - : Ptr[string]
+>   %252 = Scope %251 [] : Ptr[string]
+>   %253 = Read move [$2] : string
+>   %254 = Intrinsic Empty [] : ()
+>   %255 = Store [ptr %252] %253 : ()
+>   %256 = Release %255 Operation #3 : ()
+>   %257 = Read copy [$0 .len] : usize
+>   %258 = Prim Add wraps [%257 1:usize] : usize
+>   %259 = Store [$0 .len] %258 : ()
+>   %260 = Break L1 - : never
+>   %261 = Block - : ()
+>   %262 = Scope %261 [] : ()
+>   %263 = Read move [$0] : List[string]
+>   %264 = Intrinsic Empty [] : ()
+>   %265 = Store [@app/main/names] %263 : ()
 
 fn read_top() -> usize:
     greeting.len() + names.len()

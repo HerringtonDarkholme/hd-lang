@@ -565,14 +565,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 40
+    i32.const 32
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 40
+    i32.const 32
     i32.sub
     local.tee $t0
     global.set $stack
@@ -587,7 +587,7 @@
     ;; 29 |     for i in 0..n:
     i32.const 0
     ;; ...
-    i32.const 1
+    i32.const 2
     call $"arrange[probe_range_sort#closure1]"
     local.get $n
     ;; 30 |         sum += xs[i]
@@ -635,7 +635,7 @@
     ;; (no span)
     local.get $sum
     local.get $t0
-    i32.const 40
+    i32.const 32
     i32.add
     global.set $stack
   )
