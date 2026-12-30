@@ -277,7 +277,7 @@ fn append(
                 scratch.a[i] = c
                 scratch.b[i] = identity
             .None => pass
-    copies.append(scratch, topo, &chosen.rows, out)?
+    copies.append(scratch, topo, &chosen.rows, &{}, out)?
     scratch.extra.truncate(extra)
     .Ok(())
 
