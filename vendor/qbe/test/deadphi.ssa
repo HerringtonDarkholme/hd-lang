@@ -44,34 +44,78 @@ function w $g(w %x) {
 	ret %j
 }
 
-# no run enters the loop: a value that it keeps is not a copy of itself
+# a loop that no run comes to has only its own values left
 export
-function w $h(w %x) {
+function w $h(w %n, w %k) {
 @start
-	%c =w copy 1
-	jnz %c, @end, @dead
-@dead
-	%y =w mul %x, 3
-	jmp @loop
+	%c =w copy 0
+	jnz %c, @one, @zero
+@one
+	%p =w copy 1
+	jmp @join
+@zero
+	%p =w copy 0
+@join
+	%m =w mul %k, 3
+	%c =w ceqw %p, 1
+	jnz %c, @pre, @out
+@pre
+	%x =w copy %m
+	%i =w copy 0
 @loop
-	%i =w phi @dead 0, @next %j
-	%s =w phi @dead %y, @next %t
-	%e =w csltw %i, %x
-	jnz %e, @next, @out
-@next
-	%z =w copy 0
-	%t =w add %s, %z
-	%j =w add %i, 1
+	%t =w csltw %i, %n
+	jnz %t, @body, @end
+@body
+	%y =w copy %x
+	%d =w call $f(w %y)
+	%x =w copy %y
+	%i =w add %i, 1
 	jmp @loop
-@out
-	%o =w add %s, %i
-	jmp @end
 @end
-	%r =w phi @start %x, @out %o
-	ret %r
+	ret %x
+@out
+	ret %m
+}
+
+# the same with a second way into the loop, which its first block does not
+# dominate
+export
+function w $k(w %n, w %k) {
+@start
+	%c =w copy 0
+	jnz %c, @one, @zero
+@one
+	%p =w copy 1
+	jmp @join
+@zero
+	%p =w copy 0
+@join
+	%m =w mul %k, 3
+	%x =w copy %m
+	%i =w copy 0
+	%c =w ceqw %p, 1
+	jnz %c, @pre, @out
+@pre
+	jnz %n, @loop, @body
+@loop
+	%t =w csltw %i, %n
+	jnz %t, @body, @end
+@body
+	%y =w copy %x
+	%d =w call $f(w %y)
+	%x =w copy %y
+	%i =w add %i, 1
+	jmp @loop
+@end
+	ret %x
+@out
+	ret %m
 }
 
 # >>> driver
-# extern int f(int), g(int), h(int);
-# int main() { return !(f(5) == 74 && g(7) == 7 && g(-1) == 1 && h(9) == 9); }
+# extern int f(int), g(int), h(int, int), k(int, int);
+# int main() {
+# 	return !(f(5) == 74 && g(7) == 7 && g(-1) == 1
+# 		&& h(2, 5) == 15 && k(2, 5) == 15);
+# }
 # <<<
