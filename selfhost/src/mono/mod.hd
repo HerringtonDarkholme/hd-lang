@@ -49,5 +49,6 @@ pub use self.{
     useful_cases,
     value,
     vtables,
+    waiting,
     whole,
 }

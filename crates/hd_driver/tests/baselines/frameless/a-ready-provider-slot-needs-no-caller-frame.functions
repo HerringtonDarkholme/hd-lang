@@ -140,9 +140,9 @@ rt:release_known
 rt:panic#0
 rt:panic_with
 rt:release_ref
-rt:panic#1
 rt:new
 rt:retain_known
+rt:panic#1
 rt:panic#2
 rt:str
 rt:panic_str

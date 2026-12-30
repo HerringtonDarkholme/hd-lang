@@ -251,11 +251,11 @@ rt:frame_ensure#0
 rt:cancel_child
 rt:frame#1
 rt:panic#1
-rt:panic#2
 rt:new
 rt:frame_ensure#1
 rt:frame#2
 rt:frame#3
+rt:panic#2
 rt:str
 rt:frame_ensure#2
 rt:frame#4

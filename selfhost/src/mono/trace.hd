@@ -99,6 +99,8 @@ let OFFER: u32 = 18
 let PASSES: u32 = 19
 # row of a call of a function value, row that makes the closure.
 let DIRECT: u32 = 20
+# declaration: a top-level binding that the code names.
+let NAMES: u32 = 21
 
 ## The requests of one instance's scan. A step takes the next entries of
 ## each column.
@@ -108,6 +110,8 @@ pub struct Trace:
     pub closed: u32 = 0
     ## Whether the compiler derived its body.
     pub derived: bool = false
+    ## Whether it is of an init that only stores values (`pkg.mono.waiting`).
+    pub only_stores: bool = false
     pub defs: List[u32] = []
     pub types: List[u32] = []
     pub lists: List[u32] = []
@@ -179,6 +183,14 @@ impl Tracer:
 
     pub fn key(&mut self, t: u32) -> void:
         self.ty(KEY, t)
+
+    pub fn names(&mut self, binding: u32) -> void:
+        if self.on:
+            self.trace.words.push(NAMES)
+            self.trace.defs.push(binding)
+
+    pub fn only_stores(&mut self) -> void:
+        self.trace.only_stores = true
 
     fn step(&mut self, step: u32, row: u32) -> void:
         self.trace.words.push(step)
@@ -500,6 +512,9 @@ pub fn play(cx: &mut Cx, id: u32, trace: *Trace) -> Outcome[Map[u32, Target]]:
             for _ in 0..p.next():
                 c.words.push(p.next())
             cx.note_constant(id, c)?
+            continue
+        if step == NAMES:
+            cx.names(p.next_def())?
             continue
         if step == FAMILY:
             ty := p.next_ty()
