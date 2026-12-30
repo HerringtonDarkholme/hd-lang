@@ -6,5 +6,4 @@ app/main/spread
 app/main/spread
   release fn(List[i32], usize) -> usize (last use)
 == @build: native release
-app/main/spread
-  release (List[i32], usize) (last use)
+no count operations

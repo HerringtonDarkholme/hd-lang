@@ -113,7 +113,7 @@ tests:
 
     # The code of `a`, which takes `params` and gives an `I32`.
     fn code_of(params: &List[u8], a: &Adapter) -> string:
-        let mut b = new_rt("f", params, &[I32], For {})
+        let mut b = new_rt("f", params, &[I32], For { retains: Hash128 { lo: 0, hi: 0 } })
         write(&mut b, a)
         assert_equal(b.f.verify(), .None)
         text(&b.finish().main)

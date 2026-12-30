@@ -1172,7 +1172,7 @@ impl Coded for Shaped:
                 context.put(o)
                 room.put(o)
             .RootStart(main, providers, context) =>
-                o.w.u8(7)
+                o.w.u8(145)
                 main.put(o)
                 providers.put(o)
                 context.put(o)
@@ -1393,7 +1393,7 @@ fn shaped(kind: u8, i: &mut In) -> Shaped?:
                     read(i)?,
                 )
             6 => .CheckedPoll(read(i)?, read(i)?)
-            7 => .RootStart(read(i)?, read(i)?, read(i)?)
+            145 => .RootStart(read(i)?, read(i)?, read(i)?)
             8 => .TestPoll(read(i)?, read(i)?)
             9 => .TestInit(read(i)?)
             10 => .TestPollPart(read(i)?)
@@ -1730,3 +1730,20 @@ impl Global:
 impl Reason:
     pub fn text(&self) -> string:
         debug(self)
+
+tests:
+    use pkg.emit.codec.{new_in, new_out}
+    use std.testing.assert_equal
+
+    it("a helper is read back as the one it is, whichever enum has it"):
+        key := Hash128 { lo: 1, hi: 2 }
+        all := [
+            Helper.CollectPoll(box(Helper.WakeNotify)),
+            with_parts(.RootStart(key, [], .None)),
+            with_parts(.CheckedPoll(box(Helper.WakeNotify), key)),
+        ]
+        for h in &all:
+            let mut o = new_out()
+            h.put(&mut o)
+            let back: Helper? = read(&mut new_in(o.w.bytes, []))
+            assert_equal(back, .Some(h.clone()))

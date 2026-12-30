@@ -1333,40 +1333,6 @@
     local.get $t3
     local.get $t2
   )
-  (func $Users.count.drop (param $t0 i32) (local $t1 i32)
-    ;; (no span)
-    local.get $t0
-    i32.load $heap offset=12
-    i32.const 64
-    i32.and
-    i32.eqz
-    if
-      local.get $t0
-      i32.load $heap offset=40
-      local.tee $t1
-      if
-        local.get $t1
-        global.get $heap_floor
-        i32.ge_u
-        if
-          local.get $t1
-          call $rt:release_ref
-        end
-      end
-    end
-    local.get $t0
-    i32.load $heap offset=16
-    local.tee $t0
-    if
-      local.get $t0
-      global.get $heap_floor
-      i32.ge_u
-      if
-        local.get $t0
-        call $rt:release_ref
-      end
-    end
-  )
   (func $Users.count.cancel (param $t1 i32) (local $t0 i32) (local $t2 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t3 i64)
     ;; (no span)
     global.get $ab_seen

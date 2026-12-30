@@ -7,7 +7,6 @@
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
   (import "fixture" "rt:free_class" (func $rt:free_class (param i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
-  (import "fixture" "release_value[std.process.Command]" (func $"release_value[std.process.Command]" (param i32)))
   (import "fixture" "rt:cancel_check" (func $rt:cancel_check (param i32) (result i32)))
   (import "fixture" "release_value[Result[i32, std.process.ProcessError]]" (func $"release_value[Result[i32, std.process.ProcessError]]" (param i32 i32 i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
@@ -421,45 +420,6 @@
     local.get $t4
     local.get $t3
     local.get $t2
-  )
-  (func $inherited.drop (param $t0 i32) (local $t1 i32)
-    ;; 12 |     status!(command)
-    local.get $t0
-    i32.load $heap offset=12
-    i32.const 64
-    i32.and
-    i32.eqz
-    if
-      local.get $t0
-      i32.load $heap offset=168
-      if
-        local.get $t0
-        i32.const 24
-        i32.add
-        call $"release_value[std.process.Command]"
-      end
-    end
-    local.get $t0
-    i32.load $heap offset=172
-    local.tee $t1
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $t1
-      call $rt:release_ref
-    end
-    local.get $t0
-    i32.load $heap offset=16
-    local.tee $t0
-    if
-      local.get $t0
-      global.get $heap_floor
-      i32.ge_u
-      if
-        local.get $t0
-        call $rt:release_ref
-      end
-    end
   )
   (func $inherited.cancel (param $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32)
     ;; 12 |     status!(command)
@@ -610,7 +570,6 @@
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
   (import "fixture" "rt:free_class" (func $rt:free_class (param i32)))
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
-  (import "fixture" "release_value[std.process.Command]" (func $"release_value[std.process.Command]" (param i32)))
   (import "fixture" "rt:cancel_check" (func $rt:cancel_check (param i32) (result i32)))
   (import "fixture" "release_value[Result[i32, std.process.ProcessError]]" (func $"release_value[Result[i32, std.process.ProcessError]]" (param i32 i32 i32 i32 i32 i32 i32 i32 i32)))
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
@@ -1024,45 +983,6 @@
     local.get $t4
     local.get $t3
     local.get $t2
-  )
-  (func $inherited.drop (param $t0 i32) (local $t1 i32)
-    ;; 12 |     status!(command)
-    local.get $t0
-    i32.load $heap offset=12
-    i32.const 64
-    i32.and
-    i32.eqz
-    if
-      local.get $t0
-      i32.load $heap offset=168
-      if
-        local.get $t0
-        i32.const 24
-        i32.add
-        call $"release_value[std.process.Command]"
-      end
-    end
-    local.get $t0
-    i32.load $heap offset=172
-    local.tee $t1
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $t1
-      call $rt:release_ref
-    end
-    local.get $t0
-    i32.load $heap offset=16
-    local.tee $t0
-    if
-      local.get $t0
-      global.get $heap_floor
-      i32.ge_u
-      if
-        local.get $t0
-        call $rt:release_ref
-      end
-    end
   )
   (func $inherited.cancel (param $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32)
     ;; 12 |     status!(command)
