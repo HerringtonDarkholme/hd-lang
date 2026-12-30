@@ -72,7 +72,7 @@ wins.
 may name and the signature shapes the compiler implements for it
 (`trait.impl.intrinsic.shape`); lowering reports a declaration of another
 key or shape as `invalid-intrinsic`. The emitter writes the code of most
-(docs/compiler/back-half.md §12.2); `hd_host_abi::PRIMITIVES` names those
+(docs/compiler/back-half.md §12.2); `PRIMITIVES` of `selfhost/src/host_abi/table.hd` names those
 that are host primitive imports of module `hd:prim`. A byte, text
 or panic primitive that several std modules call is a `pub` function of the
 runtime module `std.rt.bytes` (`rt/bytes.hd`), which only std may use

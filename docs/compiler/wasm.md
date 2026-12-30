@@ -991,7 +991,7 @@ runtime code knows them; their operations are hd in
   (`ref.dep.call`), and the frame polls the tasks in place and holds no
   count (§23.21). An `all` frame's results are one std room that
   `all_list!` adopts as a list.
-- **The map seed.** `map_hash_seed` is `Helper::MapSeed`: the host's
+- **The map seed.** `map_hash_seed` is `std.rt.text.map_seed`: the host's
   recorded `hd:rt.hash_seed` mixed with a per-run counter, so a replay, which supplies the same run seed, iterates maps in the same order (`std-hash.map.foldhash-fast`).
 - **Cold calls.** The panics that format a string (`rt:panic_str`,
   `rt:panic_with`), the exchange buffer's growth failure in `rt:to_buf`,
@@ -1368,7 +1368,7 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   stays live through a reference's last use, and takes references to
   locals and elements in a loop, checking that the heap does not grow after a warm-up.
 - **Host providers behind references.** A key whose trait has a `&self`
-  or `&mut self` method, as `Console` has since `write_line!` takes
+  or `&mut self` method, as `Console` has since `write!` takes
   `&mut self`, gets its host provider behind a reference (`req.ref.host.reference-values`):
   the entry's poll builds the host trait value, no data beside the
   vtable of host stubs, and calls the driver's `std.rt.host_provider`

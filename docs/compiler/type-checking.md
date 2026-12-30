@@ -1597,7 +1597,7 @@ and locals have none skip the solver.
 
 **Loans** are what a parameter slot refers to, a local, a hidden local of
 `&e`, and a top-level binding. A region's value is a set of loans
-(`hd_base::bitset::HybridSet`) whose size is its members: sorted while
+(`LoanSet` in `selfhost/src/check/deps/loan_set.hd`) whose size is its members: sorted while
 sparse, a bitset over its own words once that is no larger.
 
 ### 15.2 Constraints
