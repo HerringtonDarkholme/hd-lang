@@ -468,7 +468,8 @@ impl Job:
     fn kept(&self, units: &mut Units, insts: &mut List[Inst]) -> void:
         # The passes of a build for tools or for a check of its counts read more
         # than an entry says.
-        if !self.on(STORES) || !self.has(F_EMIT_OPTIMIZED) || self.on(TOOLS | AUDITS):
+        # Those of a native one do not run.
+        if !self.on(STORES) || !self.has(F_EMIT_OPTIMIZED) || self.on(NATIVE | TOOLS | AUDITS):
             return
         let mut keys: List[Hash128] = []
         let mut of: List[usize] = []
