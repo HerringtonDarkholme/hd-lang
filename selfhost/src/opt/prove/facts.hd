@@ -675,7 +675,7 @@ impl Facts:
     ## Loop `l`'s unit induction: its increment runs only on the strict
     ## continuing edge, where the old value is below a bound of its type.
     pub fn induction_of(&self, l: u32) -> Induction?:
-        if self.awaits[usize(self.topo.sub[usize(l)])]:
+        if self.waits[usize(l)]:
             return .None
         guard := self.prefix_guard(l)?
         let (a, z, gap) = self.bound_of(self.b.a[usize(guard._0)], !guard._1)?
@@ -969,6 +969,8 @@ impl Facts:
     ## Loop `l`'s induction over a `usize`, whose bound is computed before
     ## the loop or its test: what an index proof needs.
     pub fn induction(&self, l: u32) -> Induction?:
+        if self.awaits[usize(self.topo.sub[usize(l)])]:
+            return .None
         ind := self.induction_of(l)?
         if self.ty_of(ind.len) != u32(USIZE):
             return .None
