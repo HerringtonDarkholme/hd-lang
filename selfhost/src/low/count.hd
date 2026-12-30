@@ -1,7 +1,14 @@
 ## Counts in the low-level IR: one more or one less of a value, where it lies,
 ## in the way its type says (`pkg.emit.type_counts`).
 ##
+## An optimized build does in place what most counts at run time are: nothing,
+## for a null, static data or a frame's object; and one more or one less in the
+## header of an object that others hold too. Only the rest is a call. Swift's and
+## CPython's (PEP 683) compilers put the same tests in place. A checked build's
+## audit sees each count, so there all are calls.
+##
 ## Cost: O(1) for a count, but for the values that a shim takes.
+use pkg.emit.request.{CHECKED, OPTIMIZED}
 use pkg.emit.sym.{Helper, ShimSyms, Skip, Sym}
 use pkg.emit.type_counts.ALL
 use pkg.low.func.NO_VALUE
@@ -36,6 +43,61 @@ pub fn portion(
 ## One count more or less of the object that reference `v` names: of its
 ## allocation, which starts there when it is `known`.
 pub fn address(l: &mut Lower, v: u32, known: bool, retain: bool) -> void:
+    if !l.program.on(OPTIMIZED) || l.program.on(CHECKED):
+        return called(l, v, known, retain)
+    after := l.label()
+    if known:
+        in_header(l, v, retain, after)
+    else:
+        # A count is of an address in the heap alone.
+        floor := l.global(.HeapFloor, l.reference())
+        at := l.referred(v)
+        go := l.label()
+        l.branch(l.two(.LessU, .I32, at, floor), after, go)
+        l.place(go)
+        called(l, v, false, retain)
+    l.place(after)
+
+# The count of the object at `v`, or of none if that is null, and then on to
+# `after`. A static object's count is 0, and stays. The last count's release is a
+# call, and so is one that the collector has to hear of: any while it traces, and
+# one of an object that may be part of a cycle and is no candidate yet.
+fn in_header(l: &mut Lower, v: u32, retain: bool, after: u32) -> void:
+    some := l.label()
+    l.branch(l.nonzero(v), some, after)
+    l.place(some)
+    at := l.header(l.address(v))
+    held := l.f.add(.LoadU, .Some(.I32), &[at], size=4)
+    one := l.f.number(.I32, 1)
+    let (more, slow) = (l.label(), l.label())
+    if retain:
+        l.branch(held, more, after)
+        l.place(more)
+        new := l.two(.Add, .I32, held, one)
+        _ := l.f.add(.Store, .None, &[at, new], size=4)
+        return
+    few := l.label()
+    l.branch(l.two(.LessU, .I32, one, held), more, few)
+    l.place(few)
+    l.branch(l.two(.Or, .I32, held, l.global(.Tracing, .I32)), slow, after)
+    l.place(more)
+    quiet := l.label()
+    l.branch(l.global(.Tracing, .I32), slow, quiet)
+    l.place(quiet)
+    # The two high bits say whether it may be part of a cycle, and is a
+    # candidate.
+    says := l.f.add(.LoadU, .Some(.I32), &[at], imm=4, size=4)
+    least := l.f.number(.I32, 0xC000_0000)
+    plain := l.label()
+    l.branch(l.two(.LessS, .I32, says, least), slow, plain)
+    l.place(plain)
+    new := l.two(.Sub, .I32, held, one)
+    _ := l.f.add(.Store, .None, &[at, new], size=4)
+    l.jump(after)
+    l.place(slow)
+    called(l, v, true, false)
+
+fn called(l: &mut Lower, v: u32, known: bool, retain: bool) -> void:
     let to: Sym = if known:
         .Helper(if retain: Helper.RetainKnown else: Helper.ReleaseKnown)
     else if retain:

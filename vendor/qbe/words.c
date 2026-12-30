@@ -342,7 +342,9 @@ rdbody()
 				}
 				i->imm = getshuf(mask, fn);
 			} else if (n) {
-				if (n >= (uint)immlanes(op))
+				if (isload(op)
+				? n > LoadFree+(op == Oloadub)*LoadBit
+				: n >= (uint)immlanes(op))
 					err("invalid lane");
 				i->imm = n;
 			}

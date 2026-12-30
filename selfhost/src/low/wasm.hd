@@ -299,6 +299,7 @@ impl['a] Writer['a]:
         match self.f.op[i]:
             .LoadS => READS_MEMORY
             .LoadU => READS_MEMORY
+            .LoadBit => READS_MEMORY
             .Pages => READS_MEMORY
             .Named => READS_GLOBALS
             .Get => READS_VARS
@@ -809,6 +810,7 @@ impl['a] Writer['a]:
         match self.f.op[i]:
             .LoadS => true
             .LoadU => true
+            .LoadBit => true
             .Store => true
             _ => false
 
@@ -836,6 +838,7 @@ impl['a] Writer['a]:
             .Offset => self.on_address(op.I32_ADD, op.I64_ADD)
             .LoadS => self.load(class, size, imm + self.more[usize(f.args[from])], true)
             .LoadU => self.load(class, size, imm + self.more[usize(f.args[from])], false)
+            .LoadBit => self.load(class, size, imm + self.more[usize(f.args[from])], false)
             .Store =>
                 self.store(
                     self.class_of(f.args[from + 1]),

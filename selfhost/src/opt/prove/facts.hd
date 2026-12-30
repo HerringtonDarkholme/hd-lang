@@ -292,6 +292,8 @@ pub struct Facts:
     ## The sub-bodies with an await: a resume enters one in the middle,
     ## where dominance does not hold.
     pub awaits: List[bool]
+    ## Whether each instruction is a loop with an await in it.
+    pub waits: List[bool]
     pub counters: Counters
     # The vector accesses, each with its preorder number, sorted by it.
     accesses: List[(u32, u32)] = []
@@ -309,9 +311,15 @@ pub fn facts(b: &mut Body, cx: *dyn Cx, work: *mut usize) -> Facts:
     s := sets(&body, work)
     *work += 2 * body.len()
     let mut awaits: List[bool] = List::filled(body.sub_root.len(), false)
+    let mut waits: List[bool] = List::filled(body.len(), false)
     for i in 0..body.len():
         if is_await(body.tags[i]):
             awaits[usize(topo.sub[i])] = true
+            # The loops around a marked one are marked too.
+            let l = topo.loop_of[i]
+            while l != NONE && !waits[usize(l)]:
+                waits[usize(l)] = true
+                l = topo.loop_of[usize(l)]
     let mut accesses: List[(u32, u32)] = []
     if body.tags.contains(&VECTOR):
         for i in 0..body.len():
@@ -326,6 +334,7 @@ pub fn facts(b: &mut Body, cx: *dyn Cx, work: *mut usize) -> Facts:
         nest: nst,
         sets: s,
         awaits,
+        waits,
         counters: Counters {
             storage: field_stores(&Body { item: 0, kind: 0 }),
             sources: [],
@@ -666,7 +675,7 @@ impl Facts:
     ## Loop `l`'s unit induction: its increment runs only on the strict
     ## continuing edge, where the old value is below a bound of its type.
     pub fn induction_of(&self, l: u32) -> Induction?:
-        if self.awaits[usize(self.topo.sub[usize(l)])]:
+        if self.waits[usize(l)]:
             return .None
         guard := self.prefix_guard(l)?
         let (a, z, gap) = self.bound_of(self.b.a[usize(guard._0)], !guard._1)?
@@ -960,6 +969,8 @@ impl Facts:
     ## Loop `l`'s induction over a `usize`, whose bound is computed before
     ## the loop or its test: what an index proof needs.
     pub fn induction(&self, l: u32) -> Induction?:
+        if self.awaits[usize(self.topo.sub[usize(l)])]:
+            return .None
         ind := self.induction_of(l)?
         if self.ty_of(ind.len) != u32(USIZE):
             return .None

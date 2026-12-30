@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 129))
-  (func $scan (param $n i32) (result i32) (local $t0 i32) (local $capacity'1 i32) (local $capacity'2 i32) (local $alignment i32) (local $t1 i32) (local $found i32) (local $value i32)
+  (func $scan (param $n i32) (result i32) (local $t0 i32) (local $capacity'2 i32) (local $capacity'1 i32) (local $alignment i32) (local $t1 i32) (local $found i32) (local $value i32)
     ;; ...
     block
       loop
@@ -16,12 +16,13 @@
                 local.get $t0
                 local.set $alignment
                 local.get $capacity'1
+                local.get $capacity'2
                 i32.le_u
                 if
                   block
                     loop
                       local.get $alignment
-                      local.get $capacity'2
+                      local.get $capacity'1
                       i32.ge_u
                       br_if 1
                       local.get $alignment
@@ -45,7 +46,7 @@
                   block
                     loop
                       local.get $alignment
-                      local.get $capacity'2
+                      local.get $capacity'1
                       i32.ge_u
                       br_if 1
                       local.get $alignment
@@ -55,7 +56,7 @@
                       local.set $alignment
     ;; 23 |                 found += usize(counts[x])
                       local.get $value
-                      local.get $capacity'1
+                      local.get $capacity'2
                       i32.ge_u
                       if
                         call $rt:panic

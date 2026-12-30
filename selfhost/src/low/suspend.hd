@@ -407,7 +407,7 @@ fn resume(l: &mut Lower, resumed: u32) -> void:
     let mut to = replace(&mut l.machine.lands, [])
     to.sort_by_key(fn(c): c._0)
     n := to.len()
-    l.pick(state, &to, 0, n, .None)
+    l.pick(state, &to, 0, n, .None, 0, .None)
 
 ## The end of the function, past its ends, with the result `vs`.
 pub fn leave(l: &mut Lower, vs: &List[u32]) -> Result[void, string]:
