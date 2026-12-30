@@ -141,18 +141,15 @@
               local.set $t8
               local.set $t9
               call $rt:frame'1
-              local.tee $t10
-              local.get $t9
-              i32.store $heap offset=24
-              local.get $t10
-              local.get $t8
-              i32.store $heap offset=28
-              local.get $t10
-              local.get $t7
-              i32.store $heap offset=32
+              local.tee $t9
               local.get $t7
               call $retain
-              local.get $t10
+              local.get $t7
+              i32.store $heap offset=28
+              local.get $t9
+              local.get $t8
+              i32.store $heap offset=24
+              local.get $t9
               local.get $t2
               call $rt:release_ref
               local.get $t3
@@ -221,15 +218,12 @@
             local.set $t7
             local.set $t8
             call $rt:frame'3
-            local.tee $t9
-            local.get $t8
-            i32.store $heap offset=24
-            local.get $t9
-            local.get $t7
-            i32.store $heap offset=28
+            local.tee $t8
             local.get $t7
             call $retain
-            local.get $t9
+            local.get $t7
+            i32.store $heap offset=24
+            local.get $t8
             local.get $t1
             call $rt:release_known
             i32.const 0
@@ -353,6 +347,10 @@
       call $rt:frame'5
       local.tee $t6
       local.get $t5
+      call $retain
+      local.get $t1
+      call $retain
+      local.get $t5
       i32.store $heap offset=24
       local.get $t6
       local.get $t2
@@ -363,10 +361,6 @@
       local.get $t6
       local.get $t0
       i32.store $heap offset=36
-      local.get $t5
-      call $retain
-      local.get $t1
-      call $retain
       local.get $t6
       global.set $root
       local.get $t7
@@ -572,6 +566,10 @@
       call $rt:frame'6
       local.tee $t6
       local.get $t5
+      call $retain
+      local.get $t3
+      call $retain
+      local.get $t5
       i32.store $heap offset=24
       local.get $t6
       local.get $t4
@@ -579,10 +577,6 @@
       local.get $t6
       local.get $t3
       i32.store $heap offset=32
-      local.get $t5
-      call $retain
-      local.get $t3
-      call $retain
       local.get $t6
       global.set $root
       local.get $t2

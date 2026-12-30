@@ -30,12 +30,12 @@ fn held!(p: *mut Slots, alias: *mut Slots) -> string $ Clock:
 > app/main/held
 >   release *mut app.main.Slots (last use)
 > app/main/held
->   release string (cancelled)
+>   release *mut app.main.Slots (cancelled)
+>   release *mut app.main.Slots (cancelled)
+>   release counted reference (last use)
+>   release counted reference (last use)
 > app/main/held
->   release *mut app.main.Slots (cancelled)
->   release *mut app.main.Slots (cancelled)
->   release counted reference (last use)
->   release counted reference (last use)
+>   release string (cancelled)
 > app/main/held
 >   retain counted reference (stored)
 > app/main/held
@@ -54,10 +54,10 @@ fn quick!() -> string $ Clock:
 >   release counted reference (last use)
 >   release counted reference (last use)
 > app/main/quick
->   release string (cancelled)
+>   release counted reference (last use)
+>   release counted reference (last use)
 > app/main/quick
->   release counted reference (last use)
->   release counted reference (last use)
+>   release string (cancelled)
 > app/main/quick
 >   retain counted reference (stored)
 > app/main/quick
@@ -117,12 +117,12 @@ fn held!(p: *mut Slots, alias: *mut Slots) -> string $ Clock:
 > app/main/held
 >   release *mut app.main.Slots (last use)
 > app/main/held
->   release string (cancelled)
+>   release *mut app.main.Slots (cancelled)
+>   release *mut app.main.Slots (cancelled)
+>   release counted reference (last use)
+>   release counted reference (last use)
 > app/main/held
->   release *mut app.main.Slots (cancelled)
->   release *mut app.main.Slots (cancelled)
->   release counted reference (last use)
->   release counted reference (last use)
+>   release string (cancelled)
 > app/main/held
 >   retain counted reference (stored)
 > app/main/held
@@ -142,10 +142,10 @@ fn quick!() -> string $ Clock:
 >   release counted reference (last use)
 >   release counted reference (last use)
 > app/main/quick
->   release string (cancelled)
+>   release counted reference (last use)
+>   release counted reference (last use)
 > app/main/quick
->   release counted reference (last use)
->   release counted reference (last use)
+>   release string (cancelled)
 > app/main/quick
 >   retain counted reference (stored)
 > app/main/quick

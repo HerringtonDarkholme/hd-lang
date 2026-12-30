@@ -17,9 +17,9 @@ fn ready![T < 'static](value: T) -> T:
 >   release string (last use)
 > app/main/ready
 >   release string (cancelled)
+>   release counted reference (last use)
 > app/main/ready
 >   release string (cancelled)
->   release counted reference (last use)
     value
 
 fn generic![T < 'static](a: T, b: T) -> (T, T):
@@ -35,10 +35,10 @@ fn generic![T < 'static](a: T, b: T) -> (T, T):
 >   release Suspend[string] (last use)
 >   release counted reference (last use)
 > app/main/generic
->   release (string, string) [0.0, 1.0] (cancelled)
+>   release string (cancelled)
+>   release string (cancelled)
 > app/main/generic
->   release string (cancelled)
->   release string (cancelled)
+>   release (string, string) [0.0, 1.0] (cancelled)
 
 fn text!(a: string, b: string) -> (string, string):
     generic!(a, b)
@@ -46,11 +46,11 @@ fn text!(a: string, b: string) -> (string, string):
 >   release counted reference (last use)
 >   release counted reference (last use)
 > app/main/text
->   release (string, string) [0.0, 1.0] (cancelled)
-> app/main/text
 >   release string (cancelled)
 >   release string (cancelled)
 >   release counted reference (last use)
+> app/main/text
+>   release (string, string) [0.0, 1.0] (cancelled)
 
 fn scalar!(a: i32, b: i32) -> (i32, i32):
     join!(ready(a), ready(b))
