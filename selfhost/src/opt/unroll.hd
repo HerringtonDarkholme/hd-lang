@@ -21,9 +21,6 @@ use pkg.tir.body.{
     L_CAPTURED_ASSIGNED,
     L_COPY_CAPTURE,
     L_PARAM,
-    PROJ_FIELD,
-    PROJ_INDEX,
-    PROJ_KIND,
     READ_COPY,
     is_call,
     is_const,
@@ -49,8 +46,6 @@ use pkg.tir.tag.{
     IF,
     ITEM_REF,
     LOOP,
-    NEW_STRUCT,
-    NEW_TUPLE,
     OPS_A,
     OPS_B,
     OP_BLOCKS,
@@ -114,25 +109,9 @@ fn run_inner(
     else:
         expand(b, &p.topo, &p.nest, &loops, skip_calls, is_intrinsic)
 
-fn field_bit(k: u32) -> u64:
-    1u64 << (if k < 63: k else: 63)
-
-fn is_usize_const(b: &Body, v: u32) -> bool:
-    match b.const_of(v):
-        .Some((ty, _)) => ty == u32(USIZE)
-        .None => false
-
-fn is_usize_zero(b: &Body, v: u32, mask: u64) -> bool:
-    match b.const_of(v):
-        .Some((ty, bits)) => ty == u32(USIZE) && (bits & mask) == 0
-        .None => false
-
 # Cheap O(N) pre-check before building `Facts` and `FieldStores`: whether `b`
 # has a `VOID` `LOOP` (`b.b == NONE`), both `0usize` and `1usize` constants,
-# a `usize` unit step (`P_ADD` or `P_SUB`), and a `usize` comparison whose
-# operands can resolve (through `COERCE`, `SCOPE`, `READ`, or struct/tuple
-# fields) to `usize` literals. Distinguishes struct fields with a 64-bit mask
-# so `for i in 0..n:` (`Range { start: 0, end: n }`) skips `facts()`.
+# a `usize` step (`P_ADD` or `P_SUB`), and a `usize` comparison.
 fn has_candidate(b: &Body, usize_bits: u32) -> bool:
     mask := usize_max(usize_bits)
     let has_zero = false
@@ -145,198 +124,30 @@ fn has_candidate(b: &Body, usize_bits: u32) -> bool:
                 has_one = true
     if !has_zero || !has_one:
         return false
-    n := b.len()
     let has_loop = false
-    for i in 0..n:
-        if b.tags[i] == LOOP && b.b[i] == NONE && b.ty[i] == VOID:
+    let has_add = false
+    let has_sub = false
+    let has_asc_cmp = false
+    let has_desc_cmp = false
+    for i in 0..b.len():
+        tag := b.tags[i]
+        if tag == LOOP && b.b[i] == NONE && b.ty[i] == VOID:
             has_loop = true
-            break
-    if !has_loop:
-        return false
-    m := b.local_ty.len()
-    let mut val_lit: List[bool] = List::filled(n, false)
-    let mut val_fields: List[u64] = List::filled(n, 0)
-    let mut local_lit: List[bool] = List::filled(m, false)
-    let mut local_fields: List[u64] = List::filled(m, 0)
-    let mut read_seen: List[bool] = List::filled(m, false)
-    let mut break_lit: List[bool] = List::filled(n, false)
-    let mut break_fields: List[u64] = List::filled(n, 0)
-    for _pass in 0..2:
-        let has_add = false
-        let has_sub = false
-        let has_asc_cmp = false
-        let has_desc_cmp = false
-        let out_of_order = false
-        for i in 0..n:
-            tag := b.tags[i]
-            if tag == COERCE:
-                if b.same_value_coercion(i):
-                    a := b.a[i]
-                    val_lit[i] = if is_const(a):
-                        is_usize_const(b, a)
-                    else if usize(a) < n:
-                        val_lit[usize(a)]
-                    else:
-                        false
-                    val_fields[i] = if !is_const(a) && usize(a) < n: val_fields[usize(a)] else: 0
-            else if tag == BREAK:
-                v := b.b[i]
-                if v != NONE:
-                    target := usize(b.label_inst.get(usize(b.a[i])).unwrap_or(NONE))
-                    if target < n:
-                        if is_const(v):
-                            if is_usize_const(b, v):
-                                break_lit[target] = true
-                        else if usize(v) < n:
-                            if val_lit[usize(v)]:
-                                break_lit[target] = true
-                            break_fields[target] |= val_fields[usize(v)]
-            else if tag == SCOPE:
-                blk := usize(b.a[i])
-                if blk < n:
-                    let lit = break_lit[blk]
-                    let flds = break_fields[blk]
-                    if b.tags[blk] == BLOCK && b.b[blk] != NONE:
-                        tail := b.b[blk]
-                        if is_const(tail):
-                            if is_usize_const(b, tail):
-                                lit = true
-                        else if usize(tail) < n:
-                            lit = lit || val_lit[usize(tail)]
-                            flds |= val_fields[usize(tail)]
-                    val_lit[i] = lit
-                    val_fields[i] = flds
-            else if tag == NEW_STRUCT || tag == NEW_TUPLE:
-                let flds: u64 = 0
-                rec := b.b[i]
-                len := b.record_len(rec)
-                at := usize(rec) + 1
-                for k in 0..len:
-                    v := b.extra[at + k]
-                    has := if is_const(v):
-                        is_usize_const(b, v)
-                    else if usize(v) < n:
-                        val_lit[usize(v)] || val_fields[usize(v)] != 0
-                    else:
-                        false
-                    if has:
-                        flds |= field_bit(word(k))
-                val_fields[i] = flds
-            else if tag == STORE:
-                p := view(b, b.a[i])
-                match p.root:
-                    .Local(l) if usize(l) < m =>
-                        k := usize(l)
-                        v := b.b[i]
-                        v_lit := if is_const(v):
-                            is_usize_const(b, v)
-                        else if usize(v) < n:
-                            val_lit[usize(v)]
-                        else:
-                            false
-                        v_flds := if !is_const(v) && usize(v) < n: val_fields[usize(v)] else: 0
-                        old_lit := local_lit[k]
-                        old_flds := local_fields[k]
-                        if p.whole():
-                            if v_lit:
-                                local_lit[k] = true
-                            local_fields[k] |= v_flds
-                        else if p.from < p.to && b.extra[p.from] & PROJ_KIND == PROJ_FIELD:
-                            if v_lit || v_flds != 0:
-                                local_fields[k] |= field_bit(b.extra[p.from] & PROJ_INDEX)
-                        if read_seen[k] && (local_lit[k] != old_lit || local_fields[k] != old_flds):
-                            out_of_order = true
-                    _ => pass
-            else if tag == READ:
-                p := view(b, b.a[i])
-                match p.root:
-                    .Local(l) if usize(l) < m =>
-                        k := usize(l)
-                        read_seen[k] = true
-                        if p.whole():
-                            val_lit[i] = local_lit[k]
-                            val_fields[i] = local_fields[k]
-                        else if p.from < p.to && b.extra[p.from] & PROJ_KIND == PROJ_FIELD:
-                            if local_fields[k] & field_bit(b.extra[p.from] & PROJ_INDEX) != 0:
-                                val_lit[i] = true
-                                val_fields[i] = 0xFFFF_FFFF_FFFF_FFFF
-                    .Value(base) if usize(base) < n =>
-                        if p.to - p.from == 1 && b.extra[p.from] & PROJ_KIND == PROJ_FIELD:
-                            if (
-                                val_fields[usize(base)] & field_bit(b.extra[p.from] & PROJ_INDEX)
-                                != 0
-                            ):
-                                val_lit[i] = true
-                                val_fields[i] = 0xFFFF_FFFF_FFFF_FFFF
-                    _ => pass
-            else if tag == PRIM:
-                if b.record_len(b.b[i]) != 2:
-                    continue
-                op := prim_op(b, i)
+        else if tag == PRIM && b.record_len(b.b[i]) == 2:
+            op := prim_op(b, i)
+            if op == P_ADD && b.ty[i] == u32(USIZE):
+                has_add = true
+            else if op == P_SUB && b.ty[i] == u32(USIZE):
+                has_sub = true
+            else if op == P_LT || op == P_LE || op == P_GT || op == P_GE:
                 x := b.extra[usize(b.b[i]) + 1]
-                y := b.extra[usize(b.b[i]) + 2]
-                if op == P_ADD && b.ty[i] == u32(USIZE):
-                    x_lit := if is_const(x):
-                        is_usize_const(b, x)
-                    else if usize(x) < n:
-                        val_lit[usize(x)]
-                    else:
-                        false
-                    y_lit := if is_const(y):
-                        is_usize_const(b, y)
-                    else if usize(y) < n:
-                        val_lit[usize(y)]
-                    else:
-                        false
-                    if x_lit || y_lit:
-                        has_add = true
-                else if op == P_SUB && b.ty[i] == u32(USIZE):
-                    y_lit := if is_const(y):
-                        is_usize_const(b, y)
-                    else if usize(y) < n:
-                        val_lit[usize(y)]
-                    else:
-                        false
-                    if y_lit:
-                        has_sub = true
-                else if (
-                    (op == P_LT || op == P_LE || op == P_GT || op == P_GE)
-                    && b.value_ty(x) == .Some(u32(USIZE))
-                ):
-                    x_lit := if is_const(x):
-                        is_usize_const(b, x)
-                    else if usize(x) < n:
-                        val_lit[usize(x)]
-                    else:
-                        false
-                    y_lit := if is_const(y):
-                        is_usize_const(b, y)
-                    else if usize(y) < n:
-                        val_lit[usize(y)]
-                    else:
-                        false
-                    if x_lit && y_lit:
-                        has_asc_cmp = true
-                else if (op == P_EQ || op == P_NE) && b.value_ty(x) == .Some(u32(USIZE)):
-                    x_lit := if is_const(x):
-                        is_usize_const(b, x)
-                    else if usize(x) < n:
-                        val_lit[usize(x)]
-                    else:
-                        false
-                    y_lit := if is_const(y):
-                        is_usize_const(b, y)
-                    else if usize(y) < n:
-                        val_lit[usize(y)]
-                    else:
-                        false
-                    if (is_usize_zero(b, y, mask) && x_lit) || (is_usize_zero(b, x, mask) && y_lit):
-                        has_desc_cmp = true
-        if (has_asc_cmp && has_add) || (has_desc_cmp && has_sub):
-            return true
-        if !out_of_order:
-            return false
-    true
+                if b.value_ty(x) == .Some(u32(USIZE)):
+                    has_asc_cmp = true
+            else if op == P_EQ || op == P_NE:
+                x := b.extra[usize(b.b[i]) + 1]
+                if b.value_ty(x) == .Some(u32(USIZE)):
+                    has_desc_cmp = true
+    has_loop && ((has_asc_cmp && has_add) || (has_desc_cmp && has_sub))
 
 # A switch on the counter: the read's ordinal offset, its arms and the
 # default.
@@ -499,6 +310,19 @@ impl Index:
         costs: &List[(usize, usize)],
         budget: &mut usize,
     ) -> Iteration?:
+        let mut steps: usize = 0
+        self.select_counted(b, topo, block, k, costs, budget, &mut steps)
+
+    fn select_counted(
+        &self,
+        b: &Body,
+        topo: &Topology,
+        block: u32,
+        k: u32,
+        costs: &List[(usize, usize)],
+        budget: &mut usize,
+        prune_steps: &mut usize,
+    ) -> Iteration?:
         final := k == self.trip.trips
         let mut out = Iteration {}
         let mut decided: Map[u32, bool] = {}
@@ -575,14 +399,16 @@ impl Index:
                 at -= 1
                 stack.push((live[at], false))
             out.blocks.push((row, live))
-        prune_fallthrough_breaks(b, topo, block, self.trip.at, final, &mut out)
+        prune_fallthrough_breaks(b, topo, block, self.trip.at, final, &mut out, prune_steps)
         .Some(out)
 
 # Removes void `Break` instructions at the tail of an unrolled iteration's
 # block when every enclosing plain `Scope` or void/never `If` up to the break
 # target has no live statements after it (so falling through lands at the
-# exact same point). Keeps the emitted code straight-line for post-unroll
-# folding and eliminates redundant nested `block`/`br` shells.
+# exact same point). Walks `out.blocks` once outside-in — recording each
+# block's outermost fallthrough target and depth in O(1) and deciding each
+# `Break` with one comparison — and once inside-out so every newly-`VOID`
+# block and owner is recorded at most once. Strictly O(|out.rows|).
 fn prune_fallthrough_breaks(
     b: &Body,
     topo: &Topology,
@@ -590,63 +416,103 @@ fn prune_fallthrough_breaks(
     loop_at: u32,
     final: bool,
     out: &mut Iteration,
+    steps: &mut usize,
 ) -> void:
-    let mut last: Map[u32, u32] = {}
-    for (blk, live) in &out.blocks:
-        let k = live.len()
-        while k > 0:
-            k -= 1
-            m := live[k]
-            if b.tags[usize(m)] != BLOCK:
-                last[blk] = m
-                break
+    m := out.blocks.len()
+    if m == 0:
+        return
+    let mut index_of: Map[u32, usize] = {}
+    for i in 0..m:
+        *steps += 1
+        index_of[out.blocks[i]._0] = i
+    let mut last_stmt: List[u32] = List::filled(m, NONE)
+    let mut fall_root: List[u32] = List::filled(m, NONE)
+    let mut depth: List[usize] = List::filled(m, 0)
+    let mut parent_idx: List[usize] = List::filled(m, usize(NONE))
+    let mut parent_owner: List[u32] = List::filled(m, NONE)
+    let mut need: List[usize] = List::filled(m, usize(NONE))
     let mut pruned: Set[u32] = Set::new()
-    for i in 0..out.blocks.len():
+    for i in 0..m:
         blk := out.blocks[i]._0
-        let .Some(x) = last.get(&blk).copied() else:
-            continue
-        if b.tags[usize(x)] != BREAK || b.b[usize(x)] != NONE:
-            continue
-        dest := b.label_inst.get(usize(b.a[usize(x)])).unwrap_or(NONE)
-        if dest == NONE:
-            continue
-        let mut cur = blk
-        let mut chain: List[u32] = []
-        let mut hit = false
-        while true:
-            if b.b[usize(cur)] != NONE || (b.ty[usize(cur)] != VOID && b.ty[usize(cur)] != NEVER):
+        let mut last_pos = out.blocks[i]._1.len()
+        let mut tail = NONE
+        while last_pos > 0:
+            last_pos -= 1
+            *steps += 1
+            cand := out.blocks[i]._1[last_pos]
+            if b.tags[usize(cand)] != BLOCK:
+                tail = cand
                 break
-            chain.push(cur)
-            if cur == dest || (final && dest == loop_at && cur == root):
-                hit = true
-                break
-            cur_owner := topo.owner[usize(cur)]
-            if cur_owner == NONE:
-                break
-            ot := b.tags[usize(cur_owner)]
-            ok_owner := (ot == SCOPE && b.record_len(b.b[usize(cur_owner)]) == 0) || ot == IF
-            if !ok_owner || (b.ty[usize(cur_owner)] != VOID && b.ty[usize(cur_owner)] != NEVER):
-                break
-            outer := topo.blk[usize(cur_owner)]
-            if outer == NONE || last.get(&outer).copied() != .Some(cur_owner):
-                break
-            chain.push(cur_owner)
-            cur = outer
-        if hit:
-            _ := pruned.insert(x)
-            out.blocks[i]._1.retain(fn(m: &u32) -> bool: *m != x)
-            _ := last.remove(&blk)
-            let k = out.blocks[i]._1.len()
-            while k > 0:
-                k -= 1
-                m := out.blocks[i]._1[k]
-                if b.tags[usize(m)] != BLOCK:
-                    last[blk] = m
-                    break
-            for r in &chain:
-                out.void_ty.push(*r)
-    if !pruned.is_empty():
-        out.rows.retain(fn(r: &u32) -> bool: !pruned.contains(r))
+        last_stmt[i] = tail
+        eligible := (
+            b.b[usize(blk)] == NONE
+            && (b.ty[usize(blk)] == VOID || b.ty[usize(blk)] == NEVER)
+        )
+        if eligible:
+            fall_root[i] = blk
+            depth[i] = 0
+            cur_owner := topo.owner[usize(blk)]
+            if cur_owner != NONE:
+                ot := b.tags[usize(cur_owner)]
+                ok_owner := (
+                    ((ot == SCOPE && b.record_len(b.b[usize(cur_owner)]) == 0) || ot == IF)
+                    && (b.ty[usize(cur_owner)] == VOID || b.ty[usize(cur_owner)] == NEVER)
+                )
+                if ok_owner:
+                    outer := topo.blk[usize(cur_owner)]
+                    match index_of.get(&outer).copied():
+                        .Some(pi) if last_stmt[pi] == cur_owner && fall_root[pi] != NONE =>
+                            fall_root[i] = fall_root[pi]
+                            depth[i] = depth[pi] + 1
+                            parent_idx[i] = pi
+                            parent_owner[i] = cur_owner
+                        _ => pass
+        if eligible && tail != NONE && b.tags[usize(tail)] == BREAK && b.b[usize(tail)] == NONE:
+            dest := b.label_inst.get(usize(b.a[usize(tail)])).unwrap_or(NONE)
+            if dest != NONE:
+                target_blk := if final && dest == loop_at: root else: dest
+                match index_of.get(&target_blk).copied():
+                    .Some(ti) if fall_root[ti] == fall_root[i] && depth[ti] <= depth[i] =>
+                        _ := pruned.insert(tail)
+                        if last_pos + 1 == out.blocks[i]._1.len():
+                            _ := out.blocks[i]._1.pop()
+                        else:
+                            out.blocks[i]._1.retain(fn(row: &u32) -> bool:
+                                *steps += 1
+                                *row != tail
+                            )
+                        let mut prev = NONE
+                        while last_pos > 0:
+                            last_pos -= 1
+                            *steps += 1
+                            cand := out.blocks[i]._1[last_pos]
+                            if b.tags[usize(cand)] != BLOCK:
+                                prev = cand
+                                break
+                        last_stmt[i] = prev
+                        if depth[ti] < need[i]:
+                            need[i] = depth[ti]
+                    _ => pass
+    if pruned.is_empty():
+        return
+    let mut pushed_owner: Set[u32] = Set::new()
+    let mut i = m
+    while i > 0:
+        i -= 1
+        *steps += 1
+        if need[i] <= depth[i]:
+            out.void_ty.push(out.blocks[i]._0)
+            if need[i] < depth[i]:
+                po := parent_owner[i]
+                if po != NONE && pushed_owner.insert(po):
+                    out.void_ty.push(po)
+                pi := parent_idx[i]
+                if pi < m && need[i] < need[pi]:
+                    need[pi] = need[i]
+    out.rows.retain(fn(r: &u32) -> bool:
+        *steps += 1
+        !pruned.contains(r)
+    )
 
 # Whether instruction `i` is a real (non-diverging, non-intrinsic) call that
 # should not be duplicated across iterations of a non-switch loop (as LLVM's
@@ -1428,37 +1294,12 @@ tests:
             body.anchors = []
             assert(verify_checked(&body).is_empty())
 
-    it("pre-check rejects dynamic range bounds and accepts constant bounds"):
+    it("pre-check requires a void loop, 0/1 usize constants, a comparison, and a step"):
         assert(has_candidate(&counted_loop(4), 64))
         assert(has_candidate(&dispatch(3, 0, 5)._0, 64))
-        # A `Range { start: 0, end: call() }` loop compares `r.0 < r.1`:
-        # `has_candidate` distinguishes field 0 from field 1 and rejects it,
-        # while accepting `Range { start: 0, end: 4 }`.
-        for constant in [false, true]:
-            us := u32(USIZE)
-            let mut b = builder(1, 0)
-            root := b.open_block()
-            rng := b.local(us, 0, 0, 0)
-            zero := b.const_value(us, 0)
-            one := b.const_value(us, 1)
-            end := if constant: b.const_value(us, 4) else: b.call(&.Item(9, 16), &[], &.None, us, 0)
-            fields := b.record(&[zero, end])
-            made := b.emit(NEW_TUPLE, NONE, fields, us, 0)
-            b.set(rng, made, 0)
-            label := b.open_loop()
-            block := b.open_block()
-            start_place := b.record(&[0, rng, PROJ_FIELD | 0])
-            end_place := b.record(&[0, rng, PROJ_FIELD | 1])
-            cur := b.emit(READ, start_place, READ_COPY, us, 0)
-            lim := b.emit(READ, end_place, READ_COPY, us, 0)
-            _ := b.prim(P_LT, &[cur, lim], u32(BOOL), 0)
-            next := b.prim(P_ADD, &[cur, one], us, 0)
-            _ := b.emit(STORE, start_place, next, VOID, 0)
-            done := b.close_block(block, NONE, VOID, 0)
-            _ := b.close_loop(label, done, VOID, 0)
-            last := b.close_block(root, NONE, VOID, 0)
-            body := b.finish(last, &[], &[]).unwrap()
-            assert_equal(has_candidate(&body, 64), constant)
+        # A loop without a `usize` step (`bounded`) is skipped before `facts()`.
+        assert(!has_candidate(&bounded(false, false), 64))
+        assert(!has_candidate(&bounded(true, true), 64))
 
     it("does not duplicate non-intrinsic calls in a plain multi-trip loop"):
         us := u32(USIZE)
@@ -1596,3 +1437,95 @@ tests:
         assert(!body.tags.contains(&BREAK))
         body.anchors = []
         assert(verify_checked(&body).is_empty())
+
+    it("prunes fallthrough breaks in an else-if chain in linear steps"):
+        us := u32(USIZE)
+        # Build a 2-trip loop whose body ends with an `n`-arm `else if` chain
+        # inside a plain scope `S`, every arm ending in `Break(S)`.
+        build_chain := fn(arms_n: usize) -> (Body, u32):
+            let mut b = builder(1, 0)
+            rb := b.open_block()
+            index := b.local(us, 0, 0, 0)
+            zero := b.const_value(us, 0)
+            one := b.const_value(us, 1)
+            end := b.const_value(us, 2)
+            b.set(index, zero, 0)
+            loop_lbl := b.open_loop()
+            loop_blk := b.open_block()
+            current := b.get(index, READ_COPY, us, 0)
+            cond := b.prim(P_LT, &[current, end], u32(BOOL), 0)
+            yes := b.open_block()
+            stay := b.close_block(yes, NONE, VOID, 0)
+            no := b.open_block()
+            _ := b.emit(BREAK, loop_lbl, NONE, NEVER, 0)
+            leave := b.close_block(no, NONE, NEVER, 0)
+            test_arms := b.record(&[stay, leave])
+            _ := b.emit(IF, cond, test_arms, VOID, 0)
+            next := b.prim(P_ADD, &[current, one], us, 0)
+            b.set(index, next, 0)
+            sc := b.open_scope()
+            sc_blk := b.open_block()
+            sc_lbl := word(b.body.label_inst.len())
+            b.body.label_inst.push(NONE)
+            # Open `arms_n` nested `else` blocks, each `then` arm breaking to `sc_lbl`.
+            let mut open_else: List[(u32, u32, usize)] = []
+            for k in 0..arms_n:
+                c := b.prim(P_EQ, &[current, b.const_value(us, u64(k))], u32(BOOL), 0)
+                tb := b.open_block()
+                _ := b.emit(BREAK, sc_lbl, NONE, NEVER, 0)
+                then_blk := b.close_block(tb, NONE, NEVER, 0)
+                eb := b.open_block()
+                open_else.push((c, then_blk, eb))
+            _ := b.emit(BREAK, sc_lbl, NONE, NEVER, 0)
+            let mut k = arms_n
+            while k > 0:
+                k -= 1
+                let (c, then_blk, eb) = open_else[k]
+                else_blk := b.close_block(eb, NONE, NEVER, 0)
+                if_arms := b.record(&[then_blk, else_blk])
+                _ := b.emit(IF, c, if_arms, NEVER, 0)
+            sc_done := b.close_block(sc_blk, NONE, NEVER, 0)
+            b.body.label_inst[usize(sc_lbl)] = sc_done
+            _ := b.close_scope(sc, sc_done, VOID, 0)
+            loop_done := b.close_block(loop_blk, NONE, VOID, 0)
+            at := b.close_loop(loop_lbl, loop_done, VOID, 0)
+            root := b.close_block(rb, NONE, VOID, 0)
+            (b.finish(root, &[], &[]).unwrap(), at)
+        let mut counts: List[usize] = []
+        for arms_n in [16usize, 64]:
+            let (mut body, at) = build_chain(arms_n)
+            let mut p = facts(&mut body, box(Plain { bits: 64 }), box(0))
+            p.count()
+            trip := exact(&p, at, 64).unwrap()
+            swap(&mut body, &mut p.b)
+            own := p.nest.own(at)
+            forwarders := scope_forwarders(&body)
+            ix := index(&body, &p.topo, &own, &trip, &forwarders).unwrap()
+            costs := [for i in 0..body.len() => (price(&body, i), 0usize)]
+            let mut budget: usize = 10 * (body.len() + body.extra.len())
+            let mut steps: usize = 0
+            iter := ix.select_counted(
+                &body,
+                &p.topo,
+                body.a[usize(at)],
+                0,
+                &costs,
+                &mut budget,
+                &mut steps,
+            )
+                .unwrap()
+            # Every `Break(sc_lbl)` across all `arms_n + 1` leaves is pruned.
+            for r in &iter.rows:
+                assert(body.tags[usize(*r)] != BREAK)
+            # Every block/owner in `void_ty` is recorded at most once.
+            let mut unique: Set[u32] = Set::new()
+            for r in &iter.void_ty:
+                assert(unique.insert(*r))
+            counts.push(steps)
+            assert_equal(run(&mut body, 64), .Ok(true))
+            assert(!body.tags.contains(&LOOP))
+            assert(!body.tags.contains(&BREAK))
+            body.anchors = []
+            assert(verify_checked(&body).is_empty())
+        # 4x deeper chain must take at most ~4x steps (linear, not 16x quadratic).
+        assert(counts[1] <= 5 * counts[0])
