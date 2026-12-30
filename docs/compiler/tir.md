@@ -1134,7 +1134,8 @@ The verifier checks each of these:
     to its consumer (a guard's view of its scrutinee), a reference
     parameter's referent, or a field of a parameter the body never
     stores. Every `Read` has a decided mode, the exit
-    set names locals of the body, sorted, and each `FlagSet` and
+    set names locals of the body, sorted, a sub-body drops no local that
+    another one holds, and each `FlagSet` and
     `FlagClear` names one in-place move path for its `bool` flag local.
 24. **An instance body holds no generic form**: a body marked an
     instance (`Body::instance`), before or after elaboration, names no type parameter, no unnormalized

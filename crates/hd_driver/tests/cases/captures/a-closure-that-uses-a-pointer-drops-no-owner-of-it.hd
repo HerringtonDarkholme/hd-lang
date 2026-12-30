@@ -1,0 +1,19 @@
+# @dump: own
+# The first closure captures `pool` and not `m`, which `pool` points into: it
+# holds no owner, so no statement or exit row of it drops `m`.
+struct Pool:
+    kinds: List[u32]
+
+impl Pool:
+    fn has(&self, t: u32) -> bool:
+        self.kinds.len() > usize(t)
+
+struct Module:
+    pool: Pool
+
+fn shown(m: *Module, kind: u32?) -> string?:
+    pool := &m.pool
+    kind.filter(fn(t): pool.has(*t) && pool.has(*t + 1)).map(fn(t): "$t ${m.pool.kinds.len()}")
+
+pub fn main() -> string?:
+    shown(box(Module { pool: Pool { kinds: [1, 2, 3] } }), .Some(1))

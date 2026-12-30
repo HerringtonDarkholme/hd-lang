@@ -8,6 +8,7 @@ use pkg.own.forwards.{forwarding_reads, rc_sources}
 use pkg.own.shape.borrowed_alias
 use pkg.tir.body.{BARE_LOCAL, Body, CHOICE_BOUND, READ_BORROW, READ_MOVE, READ_USE, S_GENERIC, word}
 use pkg.tir.exits.cancel_block
+use pkg.tir.owned.locals.strays
 use pkg.tir.retype.record_type_words
 use pkg.tir.tag.{BLOCK, BREAK, CALL, CALL_VALUE, DEFER, FLAG_CLEAR, FLAG_SET, READ, RETURN, SCOPE}
 use pkg.tir.topo.{Topology, is_await, view}
@@ -21,8 +22,9 @@ fn bad(errs: &mut List[VerifyError], invariant: u8, inst: u32, what: string) -> 
 fn less(p: (u32, u32), q: (u32, u32)) -> bool:
     p._0 < q._0 || p._0 == q._0 && p._1 < q._1
 
-## Invariant 23: each read has a mode the passes chose, and the exit,
-## cancel and storage rows are in order and name what the body has.
+## Invariant 23: each read has a mode the passes chose, the exit, cancel and
+## storage rows are in order and name what the body has, and a sub-body drops
+## only the locals it holds.
 pub fn decided(b: &Body, topo: &Topology, errs: &mut List[VerifyError]) -> void:
     for i in 0..b.len():
         if b.tags[i] == READ:
@@ -37,6 +39,9 @@ pub fn decided(b: &Body, topo: &Topology, errs: &mut List[VerifyError]) -> void:
         if last.is_some_and(fn(p): !less(p, (sub, l))):
             bad(errs, 23, NONE, "the exit row of local $l in sub-body $sub is out of order")
         last = .Some((sub, l))
+    if errs.is_empty():
+        for (at, sub, l) in &strays(b, topo):
+            bad(errs, 23, at, "sub-body $sub drops local $l, which another holds")
     last = .None
     for (sub, l, _) in &b.storage:
         if usize(sub) >= b.sub_root.len() || usize(l) >= b.local_ty.len():
@@ -199,7 +204,10 @@ tests:
         trait_call,
         waiting,
     }
-    use pkg.types.pool.{BOOL, I32, new_pool}
+    use pkg.tir.owned.balance_cases.closures
+    use pkg.tir.splice.push_record
+    use pkg.tir.tag.DROP
+    use pkg.types.pool.{BOOL, I32, VOID, new_pool}
 
     it("each read has a mode the passes chose"):
         for (mode, what) in &[(READ_COPY, ""), (READ_USE, "left `use`"), (9u32, "unknown mode 9")]:
@@ -227,6 +235,36 @@ tests:
             b.exit_drops.clear()
             b.storage = [for (s, l) in rows => (s, l, 0u8)]
             rejects(of_rows(&b), what.replace("exit row", "storage row"))
+
+    it("a sub-body drops only the locals it holds"):
+        # Local functions 1 and 2 each hold the string they capture.
+        sound := closures(2)
+        rejects(of_rows(&sound), "")
+        let mut swapped = sound.clone()
+        for row in &mut swapped.exit_drops:
+            if row._0 != 0:
+                row._0 = 3 - row._0
+        swapped.exit_drops.sort()
+        rejects(of_rows(&swapped), "sub-body 1 drops local 1, which another holds")
+        # The body holds the outer local, and the function it makes does not.
+        for (captured, what) in &[(true, ""), (false, "sub-body 1 drops local 0, which another")]:
+            let mut d = draft()
+            l := d.local(TEXT)
+            m := d.b.open_sub(&[])
+            if captured:
+                d.b.capture(&m, l)
+            inner := d.b.open_block()
+            _ := d.b.emit(DROP, BARE_LOCAL | l, 0, u32(VOID), 1)
+            root := d.b.close_block(inner, NONE, u32(VOID), 1)
+            made := d.b.close_sub(&m, root, u32(VOID), 1)
+            let mut b = d.body()
+            rejects(of_rows(&b), what)
+            # An instance of a generic local function holds what it lists.
+            let mut row = b.record(b.b[usize(made)])
+            row.resize(4, NONE)
+            b.b[usize(made)] = push_record(&mut b, &row)
+            assert(b.is_instantiation(usize(made)))
+            rejects(of_rows(&b), what)
 
     it("a cancel row is a suspension point's, once"):
         b := waiting()

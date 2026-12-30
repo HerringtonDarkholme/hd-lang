@@ -1,6 +1,9 @@
 ## Which locals each sub-body owns on entry and drops at its exits.
-use pkg.tir.body.{Body, L_PARAM, word}
-use pkg.tir.tag.CLOSURE
+use std.collections.Set
+use pkg.tir.body.{BARE_LOCAL, Body, L_PARAM, word}
+use pkg.tir.tag.{CLOSURE, DROP, STORE}
+use pkg.tir.topo.{Topology, view}
+use pkg.types.intern.NONE
 
 ## Per sub-body, its locals on entry (its parameters and what it captures)
 ## and in its exit set.
@@ -42,4 +45,49 @@ pub fn sub_locals(b: &Body) -> SubLocals:
             out.entry[sub].push(b.cap_local[c])
     for (sub, l) in &b.exit_drops:
         out.exit[usize(sub)].push(l)
+    out
+
+## The `Drop`s and exit rows of a whole local that stand in a sub-body that
+## does not hold it, each as the `Drop`, or `NONE` for a row, with the
+## sub-body and the local. A sub-body holds its parameters, its captures and
+## the locals that its own statements store; a closure that uses a pointer
+## into an outer local holds the pointer alone. Cost: nothing without a
+## local function; else the parameters, instructions, captures and rows.
+pub fn strays(b: &Body, topo: &Topology) -> List[(u32, u32, u32)]:
+    let mut out: List[(u32, u32, u32)] = []
+    if b.sub_root.len() < 2:
+        return out
+    let mut captured: Set[(u32, u32)] = Set::new()
+    for i in 0..b.len():
+        if b.tags[i] == CLOSURE:
+            # An instance of a generic local function lists them as well.
+            row := b.record(b.b[i])
+            for c in row[0]..row[0] + row[1]:
+                _ := captured.insert((b.a[i], b.cap_local[usize(c)]))
+    # The sub-body that declares each local.
+    let mut home: List[u32] = List::filled(b.local_ty.len(), NONE)
+    for l in root_params(b):
+        home[usize(l)] = 0
+    for sub in 1..b.sub_params.len():
+        for l in b.sub_param_locals(sub):
+            home[usize(l)] = word(sub)
+    for i in 0..b.len():
+        if b.tags[i] != STORE:
+            continue
+        let .Some(l) = view(b, b.a[i]).local() else:
+            continue
+        sub := topo.sub[i]
+        if home[usize(l)] == NONE && !captured.contains(&(sub, l)):
+            home[usize(l)] = sub
+    stray := fn(sub: u32, l: u32) -> bool:
+        held := home[usize(l)]
+        held != NONE && held != sub && !captured.contains(&(sub, l))
+    for i in 0..b.len():
+        w := b.a[i]
+        if b.tags[i] == DROP && w & BARE_LOCAL != 0:
+            if stray(topo.sub[i], w & ~BARE_LOCAL):
+                out.push((word(i), topo.sub[i], w & ~BARE_LOCAL))
+    for (sub, l) in &b.exit_drops:
+        if stray(sub, l):
+            out.push((NONE, sub, l))
     out

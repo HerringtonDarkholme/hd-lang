@@ -653,7 +653,9 @@ Insertion is the naive, correct ownership of docs/compiler/wasm.md
    into it (`docs/compiler/wasm.md` §23.38), and so do a cell local's
    (one a closure captures), since a reference into what the cell holds,
    as a `List` element's, takes no count of the cell
-   (`pkg.own.frame` rule 4). Parameters and captures live
+   (`pkg.own.frame` rule 4). A use in a closure that holds only such a
+   value, and not the local, is no access there: the closure's capture of
+   the value is one where the local lives. Parameters and captures live
    in the sub-body's root block. A `Break` or `Continue` that leaves that block
    before the drop gets a `Drop` before it; the function's exit drops
    the rest through `exit_drops`.
