@@ -13,8 +13,8 @@ std/rt.alloc/release#0
 std/rt.alloc/block_of#0
 app/main/main#0
 app/main/main#0.poll
-app/main/main#0.cancel
 app/main/main#0.drop
+app/main/main#0.cancel
 std/rt.alloc/full#0
 std/rt.alloc/move_table#0
 std/rt.alloc/unlink#0
@@ -50,11 +50,11 @@ rt:panic_with
 rt:frame_ensure
 rt:release_ref
 rt:cancel_child
-rt:frame
 rt:panic#1
 rt:poll_check
 rt:cancel_check
 rt:cancel_leave
+rt:frame
 rt:entry_init
 rt:collect_poll
 rt:wake_mark

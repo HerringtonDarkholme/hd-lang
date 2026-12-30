@@ -35,6 +35,7 @@ std/rt.alloc/free_block#0
 std/rt.cycle/trace_resolved#0
 app/main/relay#0 [u64]
 app/main/relay#0.poll
+app/main/relay#0.drop
 std/rt.cycle/mark#0
 std/rt.alloc/alloc_large#0
 std/rt.alloc/alloc_from_span#0
@@ -55,10 +56,10 @@ rt:panic#0
 rt:frame_ensure#0
 rt:release_ref
 rt:cancel_child
-rt:frame#0
 rt:panic#1
 rt:poll_check
 rt:cancel_leave
+rt:frame#0
 rt:frame_ensure#1
 rt:frame#1
 rt:panic#2

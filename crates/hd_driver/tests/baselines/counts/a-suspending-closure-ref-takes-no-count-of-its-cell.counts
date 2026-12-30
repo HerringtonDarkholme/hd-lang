@@ -64,7 +64,6 @@ fn shared!() -> i64:
 >   release counted reference (last use)
 >   release counted reference (last use)
 > app/main/shared
->   release counted reference (cancelled)
 >   release counted reference (last use)
     let mut run = fn!() -> void: bump!(&mut tally)
 > app/main/shared
@@ -99,6 +98,8 @@ fn copied!() -> i64:
     tally := Tally { n: 0 }
 > app/main/copied
 >   release Suspend[i64] (last use)
+> app/main/copied
+>   release counted reference (last use)
     run := fn!() -> i64: read!(&tally)
 > app/main/copied
 >   release counted reference (last use)
@@ -126,6 +127,8 @@ fn pause!() -> void:
 >   retain counted reference (stored)
 > app/main/pause
 >   release Suspend[()] (last use)
+> app/main/pause
+>   release counted reference (last use)
     step!()
 >   retain counted reference (stored)
 >   release counted reference (last use)

@@ -5,6 +5,7 @@ use pkg.own.cx.{OwnCx, Tri}
 use pkg.tir.body.{Body, word}
 use pkg.tir.facts.params
 use pkg.tir.tag.CLOSURE
+use std.collections.Set
 
 ## The sub-bodies that suspend by declaration, which survives an optimizer
 ## that erased the point. The instances of one closure share a contract.
@@ -22,6 +23,19 @@ pub fn sub_bodies(b: &Body, cx: *dyn OwnCx) -> List[u32]:
 ## The explicit parameters of sub-body `sub`, without its captures.
 pub fn locals(b: &Body, sub: u32) -> List[u32]:
     if sub == 0: params(b) else: b.sub_param_locals(usize(sub))
+
+## The locals that have a value before their sub-body starts, its parameters and its
+## captures, as (sub-body, local). Another local that a closure captures is that
+## closure's alone. Cost: the instructions, parameters and captures.
+pub fn arriving(b: &Body) -> Set[(u32, u32)]:
+    let mut out: Set[(u32, u32)] = Set::new()
+    for s in 0..word(b.sub_root.len()):
+        for l in &locals(b, s):
+            _ := out.insert((s, *l))
+    for i in 0..b.len():
+        for l in &b.captures(i):
+            _ := out.insert((b.a[i], *l))
+    out
 
 ## Each explicit value parameter a cold body copies, as (its root, local).
 pub fn parameters(b: &Body, cx: *dyn OwnCx) -> List[(u32, u32)]:

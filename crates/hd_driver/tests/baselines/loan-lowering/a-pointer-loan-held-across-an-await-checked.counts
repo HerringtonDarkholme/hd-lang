@@ -29,12 +29,12 @@ fn held!(p: *mut Slots, alias: *mut Slots) -> string $ Clock:
 > app/main/held
 >   release *mut app.main.Slots (last use)
 > app/main/held
->   release string (cancelled)
+>   release *mut app.main.Slots (cancelled)
+>   release *mut app.main.Slots (cancelled)
+>   release counted reference (last use)
+>   release counted reference (last use)
 > app/main/held
->   release *mut app.main.Slots (cancelled)
->   release *mut app.main.Slots (cancelled)
->   release counted reference (last use)
->   release counted reference (last use)
+>   release string (cancelled)
 > app/main/held
 >   retain counted reference (stored)
 > app/main/held

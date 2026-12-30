@@ -6,10 +6,10 @@ app/main/collect
   release List[i64] (last use)
   release counted reference (last use)
 app/main/collect
-  release List[i64] (cancelled)
+  release counted reference (last use)
+  release counted reference (last use)
 app/main/collect
-  release counted reference (last use)
-  release counted reference (last use)
+  release List[i64] (cancelled)
 app/main/collect
   retain counted reference (stored)
 app/main/collect
@@ -21,10 +21,10 @@ app/main/collect
   release List[i64] (last use)
   release counted reference (last use)
 app/main/collect
-  release List[i64] (cancelled)
+  release counted reference (last use)
+  release counted reference (last use)
 app/main/collect
-  release counted reference (last use)
-  release counted reference (last use)
+  release List[i64] (cancelled)
 app/main/collect
   retain counted reference (stored)
 app/main/collect

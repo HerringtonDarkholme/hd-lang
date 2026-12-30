@@ -935,19 +935,19 @@ fn frame_drops(
     exit: &List[ExitSet],
     spans: &mut List[Span],
 ) -> Result[List[(u32, u32)], string]:
-    let mut captured: List[bool] = List::filled(b.local_ty.len(), false)
-    for l in &b.cap_local:
-        captured[usize(*l)] = true
     let mut out: List[(u32, u32)] = []
-    for s in &cold.sub_bodies(b, cx):
+    subs := cold.sub_bodies(b, cx)
+    if subs.is_empty():
+        return .Ok(out)
+    arriving := cold.arriving(b)
+    for s in &subs:
         root := b.sub_root[usize(*s)]
         e.syn = b.syn.get(usize(root)).unwrap_or(NONE)
         # A frame holds a count of every parameter.
         e.sub = NONE
         first := word(b.len())
         for (w, count) in &exit[usize(*s)]:
-            l := local_of(w)
-            if count == NONE && (b.local_flags[l] & L_PARAM != 0 || captured[l]):
+            if count == NONE && arriving.contains(&(*s, word(local_of(w)))):
                 e.release(b, w, R_CANCELLED, false)?
         if !e.out.is_empty():
             rows := e.take_out()

@@ -310,7 +310,7 @@
     global.set $stack
     return
   )
-  (func $generic.poll'1 (param $t0 i32) (result i32 i64) (local $t2 i64) (local $t1 i32)
+  (func $generic.poll'1 (param $t0 i32) (result i32 i64) (local $t1 i32) (local $t2 i64)
     ;; 13 |     copy!(&value)
     local.get $t0
     call $rt:poll_check
@@ -337,62 +337,19 @@
     i32.and
     i32.store $heap offset=12
     local.get $t1
-    i32.eqz
     if
-      local.get $t0
-      local.get $t0
-      i32.load $heap offset=12
-      i32.const 4
-      i32.or
-      i32.store $heap offset=12
-      i32.const 1
-      local.get $t2
+      i32.const 0
+      i64.const 0
       return
     end
-    i32.const 0
-    i64.const 0
-    return
-  )
-  (func $generic.cancel'1 (param $t1 i32) (local $t0 i32) (local $t2 i32)
-    ;; 13 |     copy!(&value)
-    global.get $ab_seen
-    i32.const 0
-    global.set $ab_seen
-    local.set $t0
-    block
-      local.get $t1
-      call $rt:cancel_check
-      i32.eqz
-      br_if 0
-      local.get $t1
-      i32.load $heap offset=8
-      i32.eqz
-      br_if 0
-      local.get $t1
-      local.get $t1
-      i32.load $heap offset=12
-      i32.const 16
-      i32.or
-      i32.store $heap offset=12
-      local.get $t1
-      i64.const 0
-      call $"generic[Tally]"
-      local.set $t2
-      drop
-      local.get $t2
-      i32.eqz
-      if
-        local.get $t1
-        local.get $t1
-        i32.load $heap offset=12
-        i32.const -17
-        i32.and
-        i32.store $heap offset=12
-      end
-    end
-    local.get $t1
     local.get $t0
-    call $rt:cancel_leave
+    local.get $t0
+    i32.load $heap offset=12
+    i32.const 4
+    i32.or
+    i32.store $heap offset=12
+    i32.const 1
+    local.get $t2
   )
   (func $generic.drop (param $t0 i32) (local $t1 i32)
     ;; 13 |     copy!(&value)
@@ -420,10 +377,9 @@
     end
     local.get $t0
     i32.load $heap offset=16
+    local.tee $t0
     if
       local.get $t0
-      i32.load $heap offset=16
-      local.tee $t0
       global.get $heap_floor
       i32.ge_u
       if
@@ -432,7 +388,46 @@
       end
     end
   )
-  (func $generic'1 (param $t2 i64) (result i32) (local $t0 i32) (local $t1 i32)
+  (func $generic.cancel'1 (param $t1 i32) (local $t0 i32) (local $t2 i32)
+    ;; 13 |     copy!(&value)
+    global.get $ab_seen
+    i32.const 0
+    global.set $ab_seen
+    local.set $t0
+    local.get $t1
+    call $rt:cancel_check
+    if
+      local.get $t1
+      i32.load $heap offset=8
+      if
+        local.get $t1
+        local.get $t1
+        i32.load $heap offset=12
+        i32.const 16
+        i32.or
+        i32.store $heap offset=12
+        local.get $t1
+        i64.const 0
+        call $"generic[Tally]"
+        local.set $t2
+        drop
+        local.get $t2
+        i32.eqz
+        if
+          local.get $t1
+          local.get $t1
+          i32.load $heap offset=12
+          i32.const -17
+          i32.and
+          i32.store $heap offset=12
+        end
+      end
+    end
+    local.get $t1
+    local.get $t0
+    call $rt:cancel_leave
+  )
+  (func $generic'1 (param $t2 i64) (result i32) (local $t1 i32) (local $t0 i32)
     ;; 13 |     copy!(&value)
     call $rt:frame'1
     local.tee $t0
@@ -738,7 +733,7 @@
     global.set $stack
     return
   )
-  (func $generic.poll'2 (param $t0 i32) (result i32 i32) (local $t2 i32) (local $t1 i32)
+  (func $generic.poll'2 (param $t0 i32) (result i32 i32) (local $t1 i32) (local $t2 i32)
     ;; 13 |     copy!(&value)
     local.get $t0
     call $rt:poll_check
@@ -765,21 +760,19 @@
     i32.and
     i32.store $heap offset=12
     local.get $t1
-    i32.eqz
     if
-      local.get $t0
-      local.get $t0
-      i32.load $heap offset=12
-      i32.const 4
-      i32.or
-      i32.store $heap offset=12
-      i32.const 1
-      local.get $t2
+      i32.const 0
+      i32.const 0
       return
     end
-    i32.const 0
-    i32.const 0
-    return
+    local.get $t0
+    local.get $t0
+    i32.load $heap offset=12
+    i32.const 4
+    i32.or
+    i32.store $heap offset=12
+    i32.const 1
+    local.get $t2
   )
   (func $generic.cancel'2 (param $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 13 |     copy!(&value)
@@ -787,42 +780,40 @@
     i32.const 0
     global.set $ab_seen
     local.set $t0
-    block
-      local.get $t1
-      call $rt:cancel_check
-      i32.eqz
-      br_if 0
+    local.get $t1
+    call $rt:cancel_check
+    if
       local.get $t1
       i32.load $heap offset=8
-      i32.eqz
-      br_if 0
-      local.get $t1
-      local.get $t1
-      i32.load $heap offset=12
-      i32.const 16
-      i32.or
-      i32.store $heap offset=12
-      local.get $t1
-      i32.const 0
-      call $"generic[i32]"
-      local.set $t2
-      drop
-      local.get $t2
-      i32.eqz
       if
         local.get $t1
         local.get $t1
         i32.load $heap offset=12
-        i32.const -17
-        i32.and
+        i32.const 16
+        i32.or
         i32.store $heap offset=12
+        local.get $t1
+        i32.const 0
+        call $"generic[i32]"
+        local.set $t2
+        drop
+        local.get $t2
+        i32.eqz
+        if
+          local.get $t1
+          local.get $t1
+          i32.load $heap offset=12
+          i32.const -17
+          i32.and
+          i32.store $heap offset=12
+        end
       end
     end
     local.get $t1
     local.get $t0
     call $rt:cancel_leave
   )
-  (func $generic'2 (param $t2 i32) (result i32) (local $t0 i32) (local $t1 i32)
+  (func $generic'2 (param $t2 i32) (result i32) (local $t1 i32) (local $t0 i32)
     ;; 13 |     copy!(&value)
     call $rt:frame'2
     local.tee $t0
