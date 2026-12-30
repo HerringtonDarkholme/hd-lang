@@ -929,6 +929,7 @@ record). Ordinary cleanup and cancellation therefore share one source.
 | `Match` | a: scrutinee, b: `[decision Block, arm Blocks]` | the join of the arms |
 | `SwitchTag` | a: an enum or `Option` value, b: `[(variant declaration index, Block) cases, default Block or NONE]` | `never`: inside a decision tree, every path ends in `ToArm` or `Unreachable` |
 | `SwitchInt` | a: value, b: `[(constant or range, Block) cases, default]` | as `SwitchTag` |
+| `CellOf` | a: an enum value in whose niche another enum may lie | `u32`: the cell that says the variant, and that of the enum in the niche. Only a link's own copy of a body has one, for a `SwitchInt` on it, several of whose values may name one block (`pkg.memory.shared_cell`, whose `check` has the rules) |
 | `Guard` | a: condition `Block`, b: `[arm, fail Block]` | `never`; the fail block continues with the remaining rows |
 | `ToArm` | a: arm number | `never`; the leaf has already bound the arm's locals with `Store`s |
 

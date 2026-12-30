@@ -47,12 +47,16 @@ use pkg.tir.tag.{
     SCOPE,
     SWITCH_INT,
     SWITCH_TAG,
+    TAG_NAMES,
     TO_ARM,
     UNREACHABLE,
     WITH,
 }
 use pkg.types.intern.NONE
 use pkg.types.pool.{NEVER, VOID}
+
+# [`runs_blocks`] by tag, found once: passes ask it of every instruction.
+let RUNS_BLOCKS: List[bool] = [for tag in 0..TAG_NAMES.len() => is_control(u8(tag))]
 
 ## What a place starts at (`Root`).
 @derive(Eq)
@@ -164,6 +168,9 @@ pub fn halts(b: &Body, x: u32) -> bool:
 
 ## Whether `tag` runs blocks as control flow.
 pub fn runs_blocks(tag: u8) -> bool:
+    RUNS_BLOCKS[usize(tag)]
+
+fn is_control(tag: u8) -> bool:
     (
         tag == IF
         || tag == AND

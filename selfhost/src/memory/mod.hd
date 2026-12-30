@@ -12,6 +12,7 @@ pub use self.{
     lent,
     passes,
     reads,
+    shared_cell,
     short,
     suspend,
     verify,
