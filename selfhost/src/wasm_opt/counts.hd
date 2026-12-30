@@ -171,8 +171,7 @@ pub fn summary(keeps: bool, is_init: bool, f: &Func) -> Summary:
     let mut calls: List[u32] = []
     # What a packed one does is not in its body, but an init says if that is nothing.
     let eligible = (
-        f.raw.is_none()
-        && (f.packed.is_none() || is_init && does_nothing(f))
+        (f.packed.is_none() || is_init && does_nothing(f))
         && f.results.is_empty()
         && (keeps || is_init)
     )
@@ -225,8 +224,6 @@ fn quiet_call(free: &List[u32?], i: &Ins) -> u32?:
 ## Makes each call of `f` whose callee has a parameter count in `free` the
 ## `drop` of its arguments; gives whether one went.
 pub fn drop_quiet(f: &mut Func, free: &List[u32?]) -> bool:
-    if f.raw.is_some():
-        return false
     let any = false
     for i in &f.body:
         any = any || quiet_call(free, i).is_some()

@@ -407,7 +407,7 @@ fn lower(l: &mut Linker, copied: bool) -> Result[Calls, string]:
             if !changed[id] || l.m.is_away(id):
                 continue
             match &mut l.m.funcs[id]:
-                .Some(f) if f.raw.is_none() && f.packed.is_none() => tidy_inlined(f, &env)
+                .Some(f) if f.packed.is_none() => tidy_inlined(f, &env)
                 _ => pass
     .Ok(calls)
 

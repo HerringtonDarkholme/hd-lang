@@ -570,8 +570,6 @@ pub fn module(
     globals: &List[(u32, u8)],
     signatures: &List[(List[u8], List[u8])],
 ) -> List[u8]?:
-    if main.raw.is_some():
-        return .None
     # The imports are numbered before the calls are written.
     let mut names: List[u32] = []
     let mut tables: List[u32] = []

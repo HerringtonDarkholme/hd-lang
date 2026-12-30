@@ -318,7 +318,7 @@ fn relink(
         base.calls.apply(&mut f, true)
         base.calls.copies.apply(&mut f, (0, 0), false, true)
         object := patched(&f, code)
-        names := named(&f, &object, &base.index)
+        names := named(&object, &base.index)
         # The module has all that it names now.
         if !names.all(fn(node): known.things.has(*node)):
             return .None

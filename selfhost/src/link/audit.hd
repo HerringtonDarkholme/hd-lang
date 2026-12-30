@@ -70,7 +70,7 @@ pub fn run(l: &mut Linker, hooks: &Hooks) -> List[u8]:
             continue
         let mut f = f
         low := f.is_low()
-        let skipped = f.raw.is_some() || f.body.is_empty() && !low
+        let skipped = f.body.is_empty() && !low
         match &f.origin_item:
             .Some(item) => skipped = skipped || is_runtime(&item)
             .None => pass

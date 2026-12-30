@@ -489,15 +489,6 @@ fn code_of(
             continue
         if keeps:
             out.keep(f, &s.objects[*id], &n.index)
-        match &f.raw:
-            .Some(raw) =>
-                match &mut native:
-                    .Some(native) => native.wasm(raw)
-                    .None => out.body(raw)
-                if keeps:
-                    out.sites.close()
-                continue
-            .None => pass
         object := &s.objects[*id]
         let mut by = Written { l, s }
         let (placed, size) = match &mut native:
@@ -540,7 +531,7 @@ impl Code:
     # and what another that is the same shares with it.
     fn keep(&mut self, f: &Func, o: &Object, index: &List[u32]) -> void:
         self.likes.push(like(f, o))
-        self.named.words.extend(named_by_code(f, o, index))
+        self.named.words.extend(named_by_code(o, index))
         self.named.close()
         let mut refs: List[(u32, u32)] = [for at in named_by(f, o) => (at.data, at.offset)]
         refs.sort()
