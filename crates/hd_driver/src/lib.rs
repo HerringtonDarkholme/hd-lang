@@ -33,9 +33,6 @@ use hd_project::{MemorySources, ModuleTable, Overlay, PackageIn, Scope, SourceSe
 #[cfg(feature = "fixtures")]
 pub use layouts::{FieldLayout, Niche, Place, TypeLayout};
 
-/// The module of std that runs the property engine (`std.testing.engine`).
-const ENGINE_MODULE: &str = "std.testing.engine";
-
 mod body_facts;
 mod checked;
 mod chunks;
@@ -2277,14 +2274,7 @@ impl Run<'_> {
                 }
                 (back_op::GOAL_TESTS, cases)
             }
-            Goal::Engine => (
-                back_op::GOAL_ENGINE,
-                vec![(
-                    ENGINE_MODULE.to_owned(),
-                    "step".to_owned(),
-                    module(ENGINE_MODULE),
-                )],
-            ),
+            Goal::Engine => (back_op::GOAL_ENGINE, Vec::new()),
             Goal::Analyze | Goal::CheckTests => return,
         };
         // The loop gives none when a module of the package has no check.

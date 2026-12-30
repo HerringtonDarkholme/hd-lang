@@ -77,6 +77,7 @@ pub struct BuildRequest:
     pub hold: (string, string, bool)?
     pub modules: List[ModInfo]
     pub init_runs: List[List[(string, u32, u32)]]
+    ## The functions it starts from: none for the property engine's own program.
     pub cases: List[(string, string, u32)]
     pub inputs: List[(u32, u32)]
     pub decls_sections: List[(bool, u32, Hash128, usize)]
@@ -313,8 +314,16 @@ pub fn encode_collect_job(
     out.u8(if closed: 1 else: 0)
     out.bytes
 
-## Resolves initial `cases` from `BuildRequest` into `(def, module_idx)` pairs.
+# The module that runs the property engine, whose own program starts at `step`.
+let ENGINE_MODULE: string = "std.testing.engine"
+
+## What the program of `req` starts from: each a definition and its module's index.
 pub fn resolve_cases(paths: &mut Paths, req: &BuildRequest) -> List[(u32, u32)]:
+    if req.goal_kind == GOAL_ENGINE:
+        at := req.modules.position(fn(m: &ModInfo): m.path == ENGINE_MODULE)
+        return [
+            (intern_item_in(paths, ENGINE_MODULE, "step"), at.map(fn(k): u32(k)).unwrap_or(NONE))
+        ]
     let mut out: List[(u32, u32)] = List::with_capacity(req.cases.len())
     for (mod_path, item_name, mod_idx) in &req.cases:
         def := if item_name.is_empty():
