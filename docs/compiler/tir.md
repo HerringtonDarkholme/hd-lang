@@ -871,6 +871,11 @@ and whether the field holds the value or the address of a shared cell. The
 closure's code comes before them. Their offsets are the layout's, for the
 target's address width.
 
+`Body.lent_values` lists the values that hold no count of their own
+(`selfhost/src/memory/lent.hd`): a borrow and what forwards it, each holder of a
+short loan, and a trait value made of a local reference. No `Retain` counts one,
+and it ends with a `LoanEnd`, as a local that holds one does.
+
 **Control flow and cleanup**
 
 | Tag | Operands | Type rule |

@@ -5,7 +5,6 @@
 ## Cost: a pass over the body and one over its types.
 use pkg.emit.facts.Facts
 use pkg.emit.layout.{COUNTED, Cx, TRACKED}
-use pkg.own.shape.{is_borrow, is_borrowed_coercion}
 use pkg.tir.body.{Body, is_const}
 use pkg.tir.tag
 use pkg.types.intern.NONE
@@ -29,21 +28,6 @@ impl Census:
     pub fn none() -> Census:
         Census { consumers: [], lends: [], blocks: false, framed: [], gives_there: false }
 
-# Whether a value of `tag` can hold a loan and no count: a coercion, a
-# wrapper, a selection, or a scope that a borrow breaks out of.
-fn forwards(t: u8) -> bool:
-    (
-        t == tag.NEW_STRUCT
-        || t == tag.NEW_TUPLE
-        || t == tag.NEW_VARIANT
-        || t == tag.COERCE
-        || t == tag.SCOPE
-        || t == tag.IF
-        || t == tag.MATCH
-        || t == tag.SWITCH_TAG
-        || t == tag.SWITCH_INT
-    )
-
 ## The census of `b`, whose facts are `f`.
 pub fn census(cx: &mut Cx, b: &Body, f: &Facts) -> Census:
     let mut out = Census {
@@ -51,14 +35,8 @@ pub fn census(cx: &mut Cx, b: &Body, f: &Facts) -> Census:
         consumers: takers(cx, b),
         lends: [for _ in &b.sub_root => []],
     }
-    for i in 0..b.len():
-        t := b.tags[i]
-        x := u32(i)
-        sub := usize(f.sub[i])
-        if is_borrow(b, x) || forwards(t) && is_borrowed_coercion(b, x):
-            out.lends[sub].push(x)
-            if t == tag.SCOPE:
-                out.lends[sub].push(b.a[i])
+    for v in &b.lent_values:
+        out.lends[usize(f.sub[usize(*v)])].push(*v)
     out
 
 # The use that the body says takes each value's count, `NONE` for a value

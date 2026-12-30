@@ -31,7 +31,6 @@ use pkg.emit.place.{flat_of, memory, store_src}
 use pkg.emit.susp.FRAME
 use pkg.emit.sym.{DataAddr, Part as SymPart, Sym}
 use pkg.emit.unit.Func
-use pkg.own.shape.borrowed_alias
 use pkg.hash.xxh3.Hash128
 use pkg.memory.homes.{GIVEN, IN_ENVIRONMENT, IN_HOME, NAMES_ANOTHER}
 use pkg.memory.ways
@@ -276,9 +275,7 @@ pub fn store(em: &mut Em, i: u32, v: u32) -> Result[bool, string]:
     if em.homes.lies_at(v, at, to):
         return .Ok(true)
     m := memory(em, t)?
-    if em.loan_locals.contains_key(&l):
-        _ := own.take(em, v, i)
-    else if em.needs_drop(t):
+    if em.needs_drop(t):
         _ := own.take(em, v, i)
         if own.store_releases(em, i):
             own.release_old(em, i, &.Mem(at, to, m.leaves.clone()), t)?
@@ -290,9 +287,8 @@ pub fn store(em: &mut Em, i: u32, v: u32) -> Result[bool, string]:
 pub fn release(em: &mut Em, l: u32) -> Result[bool, string]:
     let .Some((at, off)) = em.homes.locals.get(&l).copied() else:
         return .Ok(false)
-    if !em.loan_locals.contains_key(&l):
-        t := em.b.local_ty[usize(l)]
-        own.count_value(em, &.Mem(at, off, memory(em, t)?.leaves.clone()), t, false)?
+    t := em.b.local_ty[usize(l)]
+    own.count_value(em, &.Mem(at, off, memory(em, t)?.leaves.clone()), t, false)?
     .Ok(true)
 
 ## Writes zeros over local `l` with a home, whose count moved elsewhere with
@@ -431,7 +427,7 @@ pub fn write(em: &mut Em, i: u32, members: &List[u32]) -> Result[void, string]:
     t := em.ty_of(i)
     if write_constant(em, i, base, off)?:
         return landed(em, i)
-    borrowed := borrowed_alias(&*(em.b), i).is_some()
+    borrowed := em.loans.contains_key(&i)
     if em.link.cx.newtype(t).is_some():
         put(em, i, members[0], t, base, off, borrowed)?
         return landed(em, i)
@@ -475,7 +471,7 @@ pub fn write_variant(em: &mut Em, i: u32, v: u32, fields: &List[u32]) -> Result[
     let (base, off) = destination(em, i, t)?
     if write_constant(em, i, base, off)?:
         return landed(em, i)
-    borrowed := em.short_origins.contains_key(&i) || borrowed_alias(&*(em.b), i).is_some()
+    borrowed := em.loans.contains_key(&i)
     flat := flat_of(em, t)?
     let .Some(vs) = em.link.cx.variants(t) else:
         return .Err("a variant of no enum")

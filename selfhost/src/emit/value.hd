@@ -17,7 +17,6 @@ use pkg.emit.own
 use pkg.emit.place
 use pkg.emit.susp
 use pkg.emit.own.{count_locals, take}
-use pkg.own.shape.borrowed_alias
 use pkg.memory.ways
 use pkg.tir.body.{BARE_LOCAL, Body, Place, PlaceRoot, Proj, READ_BORROW, READ_MOVE, is_const}
 use pkg.tir.tag
@@ -284,11 +283,6 @@ pub fn store_local(em: &mut Em, i: u32, l: u32, proj: &List[Proj], v: u32) -> Re
     if proj.is_empty():
         if v != NONE && em.owned_refs.contains_key(&v):
             em.owned_locals[l] = true
-        if em.loan_locals.contains_key(&l):
-            _ := take(em, v, i)
-            em.push(v)?
-            em.set_all(ls)
-            return .Ok(())
         if v == NONE:
             return .Ok(())
     if em.diverges(v):
@@ -474,7 +468,7 @@ pub fn new_struct(em: &mut Em, i: u32, fields: &List[u32]) -> Result[void, strin
 ## locals as that part of `i`'s, with nothing written, so a nest of literals
 ## copies each value once.
 pub fn new_in_locals(em: &mut Em, i: u32, parts: &List[u32]) -> Result[void, string]:
-    borrowed := borrowed_alias(&*(em.b), i).is_some()
+    borrowed := em.loans.contains_key(&i)
     fresh := !borrowed && !em.susp.on && !em.vals.contains_key(&i) && !em.ended.contains_key(&i)
     m := em.link.cx.members(em.ty_of(i))
     let mut kept: List[bool] = []
@@ -510,7 +504,7 @@ pub fn new_in_locals(em: &mut Em, i: u32, parts: &List[u32]) -> Result[void, str
 pub fn new_variant(em: &mut Em, i: u32, v: u32, fields: &List[u32]) -> Result[void, string]:
     if em.link.cx.is_block(em.ty_of(i)):
         return indirect.write_variant(em, i, v, fields)
-    if !em.short_origins.contains_key(&i) && borrowed_alias(&*(em.b), i).is_none():
+    if !em.loans.contains_key(&i):
         for r in fields:
             _ := take(em, *r, i)
     variant_from(em, i, v, &From.Fields(fields.clone()))

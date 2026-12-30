@@ -51,7 +51,7 @@ use pkg.tir.count.{
 use pkg.tir.exits.param_owned
 use pkg.tir.facts.{RecursiveBindings, params, recursive_bindings, shares}
 use pkg.tir.slots.for_blocks
-use pkg.tir.splice.push_record
+use pkg.tir.splice.{push_record, vacate}
 use pkg.tir.tag.{
     BLOCK,
     CAPTURE,
@@ -472,13 +472,7 @@ impl Going:
                     list.push(m)
             if changed:
                 b.a[blk] = push_record(b, &list)
-        none := push_record(b, &[])
-        for i in 0..n:
-            if self.gone[i]:
-                b.tags[i] = BLOCK
-                b.a[i] = none
-                b.b[i] = NONE
-                b.ty[i] = u32(VOID)
+        vacate(b, &self.gone)
 
 # The members of block `blk`, onto `work`, the first one last.
 fn members(b: &Body, blk: u32, work: &mut List[u32]) -> void:
