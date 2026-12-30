@@ -286,6 +286,7 @@ rt:opaque
 rt:panic#7
 rt:panic#8
 rt:entry_poll
+rt:root_start
 rt:panic#9
 rt:pending_cancel
 rt:memory_fill/0/0
@@ -392,6 +393,7 @@ rt:cycle_trace
 rt:cycle_release
 rt:cycle_free
 rt:entry_poll
+rt:root_start
 rt:panic#10
 rt:new/class-4
 rt:new
@@ -532,6 +534,7 @@ rt:opaque
 rt:panic#10
 rt:panic#11
 rt:entry_poll
+rt:root_start
 rt:panic#12
 rt:pending_cancel
 rt:memory_copy/0/0
