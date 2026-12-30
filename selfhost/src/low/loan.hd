@@ -1,0 +1,447 @@
+## Pointer loans and the checks of an access through a `*T`: each row of
+## `Body.enforced` as it is, over the state that every counted object keeps in
+## its descriptor (`pkg.emit.loan` says what it holds). A loan adds to the state
+## of each object it holds, its end takes that off, and a check compares the
+## state with the loans that the function took itself through the same pointer.
+##
+## Cost: O(1) a row, and the steps of a place for each object on its way.
+use pkg.emit.layout.HEADER
+use pkg.emit.sym.{Global, Helper, Sym}
+use pkg.low.cell
+use pkg.low.func.{NO_VALUE, Ty}
+use pkg.low.lower.Lower
+use pkg.tir.body.{LOAN_TRANSFER, is_const}
+use pkg.tir.count.{AT_OPERATION, PART_PLACE, STORE_CHECKS}
+use pkg.tir.enforced.{Activation, Crossing, Enforced, Hold, Loan}
+use pkg.tir.tag
+use pkg.types.intern.NONE
+
+## The state in a descriptor: one shared loan, the exclusive one, the field
+## whole, and the shared count at which `std.rt.loan` keeps the rest.
+let SHARED: u32 = 0x1_0000
+let EXCLUSIVE: u32 = 0x20_0000
+let STATE: u32 = 0x3F_0000
+let SHARED_FULL: u32 = 0x1F_0000
+
+# An exact own count's exclusive loans are above its shared ones.
+let WIDE_SHIFT: u64 = 32
+
+let WRITTEN_AS_SELF: string = "borrow-conflict: a receiver a live reference borrows was lent as `&mut self`"
+
+## The variables of a function's loans and checks.
+pub struct Loans:
+    pub plan: *Enforced = box(Enforced {})
+    # Per crossing its object's descriptor, once it was found.
+    pub headers: List[u32] = []
+    # Per hold the descriptor, 0 while it holds none, and for a two-phase one
+    # whether its call activated it.
+    pub held: List[u32] = []
+    pub active: List[u32] = []
+    # Per key the count of its loans, or `NO_VALUE` for one that closures share.
+    pub own: List[u32] = []
+
+## Makes the variables, all 0 at the start.
+pub fn open(l: &mut Lower) -> void:
+    if l.b.enforced.is_empty():
+        return
+    plan := l.b.enforced[0usize]
+    ty := l.reference()
+    headers := [for _ in &plan.crossings => l.f.var_(ty)]
+    held := [for _ in &plan.holds => l.f.var_(ty)]
+    active := [for h in &plan.holds => if h.kind == .TwoPhase: l.f.var_(Ty.I32) else: NO_VALUE]
+    own := [for k in &plan.keys => if k.counter != NONE:
+        NO_VALUE
+    else:
+        l.f.var_(if k.exact: Ty.I64 else: .I32)]
+    for all in [&headers, &held, &active, &own]:
+        l.clear_vars(&all.iter().copied().filter(fn(v): *v != NO_VALUE).collect::[List[u32]]())
+    l.lent = Loans { plan, headers, held, active, own }
+
+# Goes on at the code that follows where `on` is not 0, up to where the label that
+# it gives is placed.
+fn only_if(l: &mut Lower, on: u32) -> u32:
+    let (go, after) = (l.label(), l.label())
+    l.branch(on, go, after)
+    l.place(go)
+    after
+
+# Accesses.
+
+## Before instruction `i`: the checks of the objects that it crosses.
+pub fn access(l: &mut Lower, i: u32) -> Result[void, string]:
+    if l.lent.plan.crossings.is_empty():
+        return .Ok(())
+    if l.b.tags[usize(i)] == tag.STORE && !is_const(l.b.b[usize(i)]):
+        # A concatenation that took the string there checked its store before.
+        taken := l.facts.stated.index(l.b.b[usize(i)], tag.RELEASE, AT_OPERATION, PART_PLACE)
+        match taken:
+            .Some(how) if how & STORE_CHECKS == 0 => return .Ok(())
+            _ => pass
+    check(l, i)
+
+## The checks of the access that instruction `i` makes.
+pub fn check(l: &mut Lower, i: u32) -> Result[void, string]:
+    plan := l.lent.plan
+    let k = plan.crossings_at(i)
+    while k < plan.crossings.len() && plan.crossings[k].at == i:
+        crossing(l, i, k, &plan.crossings[k])?
+        k += 1
+    .Ok(())
+
+fn crossing(l: &mut Lower, i: u32, k: usize, c: &Crossing) -> Result[void, string]:
+    let mask: u32 = match c.needs:
+        .Nothing(_) => 0
+        .NoExclusive => EXCLUSIVE
+        .NoLoans => STATE
+    if mask == 0 && !c.held:
+        return .Ok(())
+    o := object(l, i, c)?
+    ty := l.reference()
+    past := l.f.number(ty, u64(HEADER - 4))
+    let header = l.two(.Sub, ty, o, past)
+    erased := may_be_none(c)
+    if erased:
+        # No object behind a data address of 0: descriptor 0, no loan.
+        some := l.nonzero(o)
+        none := l.f.number(ty, 0)
+        header = l.f.add(.Select, .Some(ty), &[some, header, none])
+    l.set(l.lent.headers[k], header)
+    if mask == 0:
+        return .Ok(())
+    after := if erased: only_if(l, l.nonzero(header)) else: NONE
+    bad := conflict(l, header, mask, c.key, 0)?
+    name := l.program.printed(c.object)
+    done := if c.writes: "written" else: "read"
+    l.stop_if(
+        bad,
+        "borrow-conflict: a `$name` a live reference borrows was $done through another `*T`",
+    )
+    if erased:
+        l.place(after)
+    .Ok(())
+
+fn may_be_none(c: &Crossing) -> bool:
+    match c.reach:
+        .Erased(_) => true
+        _ => false
+
+# The address of the object of crossing `c` of `i`.
+fn object(l: &mut Lower, i: u32, c: &Crossing) -> Result[u32, string]:
+    match c.reach:
+        .Cell(x) =>
+            at := cell.place(l, x)
+            .Ok(l.referred(at))
+        .Binding(def) =>
+            match l.program.binding(def, c.object)?:
+                .At(data) => .Ok(l.f.add(.Named, .Some(l.reference()), &[], imm=u64(data)))
+                _ => .Err("a root object of no slot")
+        .Read(read, steps) => pointer(l, read, steps)
+        .Step(steps) => pointer(l, i, steps)
+        .Whole(steps) => pointer(l, i, steps)
+        .Erased(steps) => pointer(l, i, steps)
+        .Value =>
+            vs := l.values(l.b.a[usize(i)])?
+            .Ok(l.referred(vs[0]))
+
+# The pointer at the first `steps` steps of the place of instruction `i`.
+fn pointer(l: &mut Lower, i: u32, steps: u32) -> Result[u32, string]:
+    let mut p = l.b.decode_place(l.b.a[usize(i)]).ok_or("a malformed place")?
+    p.proj.truncate(usize(steps))
+    let (at, t) = l.walk(&p)?
+    first := l.load(&at, t)?[0]
+    .Ok(l.referred(first))
+
+# Loans.
+
+## `LoanBegin` `i`: the loans it takes, or the activation of one. A site that
+## runs again first ends the loans of its last run.
+pub fn begin(l: &mut Lower, i: u32) -> Result[void, string]:
+    plan := l.lent.plan
+    match plan.activation(i):
+        .Some(a) => return activate(l, &a)
+        .None => pass
+    let .Some(loan) = plan.loan_of(i) else:
+        return .Ok(())
+    for k in usize(loan.first)..usize(loan.last):
+        hold := plan.holds[k]
+        held := l.lent.held[k]
+        if hold.kind == .Handed:
+            finish(l, &loan, false)?
+            l.set(held, l.global(.LoanResult, l.reference()))
+            none := l.f.number(l.reference(), 0)
+            l.set_global(.LoanResult, none)
+            continue
+        again := only_if(l, l.nonzero(l.get(held)))
+        end_hold(l, k)?
+        l.place(again)
+        at := l.get(l.lent.headers[usize(hold.crossing)])
+        l.set(held, at)
+        erased := may_be_none(&plan.crossings[usize(hold.crossing)])
+        after := if erased: only_if(l, l.nonzero(at)) else: NONE
+        add(l, at, hold.key, delta(&hold), true)?
+        if erased:
+            l.place(after)
+    .Ok(())
+
+# What a loan adds to its object's state when it is taken.
+fn delta(hold: &Hold) -> u32:
+    if hold.kind == .Exclusive: EXCLUSIVE else: SHARED
+
+## `LoanClose` of `begin`: its loans end, if this path holds them, or pass to
+## the caller.
+pub fn close(l: &mut Lower, begin: u32, mode: u32) -> Result[void, string]:
+    match l.lent.plan.loan_of(begin):
+        .Some(loan) => finish(l, &loan, mode == LOAN_TRANSFER)
+        .None => .Ok(())
+
+# Ends what `loan` holds on this path: a hold's variable is 0 once it ended.
+fn finish(l: &mut Lower, loan: &Loan, transfer: bool) -> Result[void, string]:
+    plan := l.lent.plan
+    for k in usize(loan.first)..usize(loan.last):
+        held := l.lent.held[k]
+        at := l.get(held)
+        after := only_if(l, l.nonzero(at))
+        if plan.holds[k].kind == .Handed:
+            if transfer:
+                pass_guards(l, at)
+            else:
+                drop_guards(l, at)
+        else if transfer:
+            guard(l, k)?
+        else:
+            end_hold(l, k)?
+        l.clear_vars(&[held])
+        l.place(after)
+    .Ok(())
+
+# Hands hold `k` to the caller as a guard node: the next node's address, then the
+# descriptor's, with the exclusive flag in its low bit.
+fn guard(l: &mut Lower, k: usize) -> Result[void, string]:
+    hold := l.lent.plan.holds[k]
+    ty := l.reference()
+    word := bytes(l)
+    node := cell.new_object(l, 2 * word, .None, false, false)
+    put(l, node, 0, node)
+    let what = l.get(l.lent.held[k])
+    if hold.kind == .TwoPhase:
+        on := l.get(l.lent.active[k])
+        flag := if ty == .I64: l.f.add(.WidenU, .Some(.I64), &[on]) else: on
+        what = l.two(.Or, ty, what, flag)
+    else if hold.kind == .Exclusive:
+        what = l.two(.Or, ty, what, l.f.number(ty, 1))
+    put(l, node, word, what)
+    # Moves the charge out of this function's own count.
+    if hold.key != NONE:
+        end_hold(l, k)?
+        charge(l, node, true)
+    pass_guards(l, node)
+    .Ok(())
+
+fn bytes(l: &Lower) -> u32:
+    if l.reference() == .I64: 8 else: 4
+
+# Reads and writes the reference `off` bytes past reference `at`.
+fn next(l: &mut Lower, at: u32, off: u32) -> u32:
+    from := l.address(at)
+    l.f.add(.LoadU, .Some(l.reference()), &[from], imm=u64(off), size=u8(bytes(l)))
+
+fn put(l: &mut Lower, at: u32, off: u32, v: u32) -> void:
+    to := l.address(at)
+    _ := l.f.add(.Store, .None, &[to, v], imm=u64(off), size=u8(bytes(l)))
+
+# Joins the ring of guards at `node` to the ones the call returns, by swapping
+# successors.
+fn pass_guards(l: &mut Lower, node: u32) -> void:
+    old := l.global(.LoanResult, l.reference())
+    after := only_if(l, l.nonzero(old))
+    let (ours, theirs) = (next(l, node, 0), next(l, old, 0))
+    put(l, node, 0, theirs)
+    put(l, old, 0, ours)
+    l.place(after)
+    l.set_global(.LoanResult, node)
+
+# Takes the loan guard `node` names, or ends it.
+fn charge(l: &mut Lower, node: u32, takes: bool) -> void:
+    ty := l.reference()
+    h := next(l, node, bytes(l))
+    one := l.f.number(ty, 1)
+    exclusive := l.nonzero(l.two(.And, ty, h, one))
+    let (yes, no, after) = (l.label(), l.label(), l.label())
+    l.branch(exclusive, yes, no)
+    l.place(yes)
+    add_state(l, l.two(.Sub, ty, h, one), EXCLUSIVE, takes)
+    l.jump(after)
+    l.place(no)
+    add_state(l, h, SHARED, takes)
+    l.place(after)
+
+# Ends every guard of the ring whose last node is `tail`.
+fn drop_guards(l: &mut Lower, tail: u32) -> void:
+    at := l.f.var_(l.reference())
+    l.set(at, next(l, tail, 0))
+    none := l.f.number(l.reference(), 0)
+    put(l, tail, 0, none)
+    let (head, after) = (l.label(), l.label())
+    l.place(head)
+    node := l.get(at)
+    charge(l, node, false)
+    then := next(l, node, 0)
+    l.call(.Helper(Helper.ReleaseRef), &[node])
+    l.set(at, then)
+    l.branch(l.nonzero(then), head, after)
+    l.place(after)
+
+# Ends hold `k`: a two-phase one is exclusive once its call activated it.
+fn end_hold(l: &mut Lower, k: usize) -> Result[void, string]:
+    hold := l.lent.plan.holds[k]
+    at := l.get(l.lent.held[k])
+    if hold.kind != .TwoPhase:
+        return add(l, at, hold.key, delta(&hold), false)
+    flag := l.lent.active[k]
+    let (yes, no, after) = (l.label(), l.label(), l.label())
+    l.branch(l.get(flag), yes, no)
+    l.place(yes)
+    add(l, at, hold.key, EXCLUSIVE, false)?
+    l.jump(after)
+    l.place(no)
+    add(l, at, hold.key, SHARED, false)?
+    l.place(after)
+    l.clear_vars(&[flag])
+    .Ok(())
+
+# The activation of a two-phase loan, right before its call: its shared loan
+# becomes exclusive, which the state allows only when the function's own loans
+# through the pointer are all it holds. One of no loan only checks.
+fn activate(l: &mut Lower, a: &Activation) -> Result[void, string]:
+    held := a.hold != NONE
+    at := l.get(if held: l.lent.held[usize(a.hold)] else: l.lent.headers[usize(a.crossing)])
+    key := l.lent.plan.crossings[usize(a.crossing)].key
+    after := only_if(l, l.nonzero(at))
+    bad := conflict(l, at, STATE, key, if held: SHARED else: 0)?
+    l.stop_if(bad, WRITTEN_AS_SELF)
+    if held:
+        add(l, at, key, SHARED, false)?
+        add(l, at, key, EXCLUSIVE, true)?
+        one := l.f.number(.I32, 1)
+        l.set(l.lent.active[usize(a.hold)], one)
+    l.place(after)
+    .Ok(())
+
+# The state.
+
+# The own loans through key `k` as they stand, and their next number. A counter
+# that closures share is a local, and most often a cell.
+fn own(l: &mut Lower, k: u32) -> Result[u32, string]:
+    counter := l.lent.plan.keys[usize(k)].counter
+    if counter == NONE:
+        return .Ok(l.get(l.lent.own[usize(k)]))
+    at := l.at_local(counter)?
+    .Ok(l.load(&at, l.b.local_ty[usize(counter)])?[0])
+
+fn set_own(l: &mut Lower, k: u32, v: u32) -> Result[void, string]:
+    counter := l.lent.plan.keys[usize(k)].counter
+    if counter == NONE:
+        l.set(l.lent.own[usize(k)], v)
+        return .Ok(())
+    at := l.at_local(counter)?
+    l.assign(&at, l.b.local_ty[usize(counter)], &[v])
+
+fn state(l: &mut Lower, header: u32) -> u32:
+    from := l.address(header)
+    l.f.add(.LoadU, .Some(.I32), &[from], size=4)
+
+# What is not 0 where the state at `header` differs in the bits of `mask` from the
+# own loans through key `k`, or from `unkeyed` when no loan goes through it. An
+# exact count compares the exclusive flag with whether it holds an exclusive loan,
+# and for a write the exact shared count too.
+fn conflict(l: &mut Lower, header: u32, mask: u32, k: u32, unkeyed: u32) -> Result[u32, string]:
+    bits := l.f.number(.I32, u64(mask))
+    now := l.two(.And, .I32, state(l, header), bits)
+    if k == NONE:
+        if unkeyed == 0:
+            return .Ok(now)
+        ours := l.f.number(.I32, u64(unkeyed))
+        return .Ok(l.two(.Unequal, .I32, now, ours))
+    ours := own(l, k)?
+    if !l.lent.plan.keys[usize(k)].exact:
+        part := if mask == STATE: ours else: l.two(.And, .I32, ours, bits)
+        return .Ok(l.two(.Unequal, .I32, now, part))
+    by := l.f.number(.I32, 21)
+    flag := l.two(.ShrU, .I32, now, by)
+    none := l.f.number(.I32, 0)
+    some := l.two(.Unequal, .I32, exclusive_count(l, ours), none)
+    differs := l.two(.Unequal, .I32, flag, some)
+    if mask != STATE:
+        return .Ok(differs)
+    full := l.f.number(.I32, u64(SHARED_FULL))
+    inline_ := l.two(.And, .I32, now, full)
+    shared := l.f.var_(.I32)
+    let (yes, no, after) = (l.label(), l.label(), l.label())
+    l.branch(l.two(.Equal, .I32, inline_, full), yes, no)
+    l.place(yes)
+    all := Sym.Inst(l.program.runtime().loan_shared)
+    l.set(shared, l.given(all, &[Ty.I32], &[header])[0])
+    l.jump(after)
+    l.place(no)
+    down := l.f.number(.I32, 16)
+    l.set(shared, l.two(.ShrU, .I32, inline_, down))
+    l.place(after)
+    low := l.f.add(.Narrow, .Some(.I32), &[ours])
+    others := l.two(.Unequal, .I32, l.get(shared), low)
+    .Ok(l.two(.Or, .I32, differs, others))
+
+# How many exclusive loans the exact count `ours` holds.
+fn exclusive_count(l: &mut Lower, ours: u32) -> u32:
+    by := l.f.number(.I32, WIDE_SHIFT)
+    high := l.f.add(.ShrU, .Some(.I64), &[ours, by])
+    l.f.add(.Narrow, .Some(.I32), &[high])
+
+# Takes a loan `delta` on the object at `header`, or ends it, here and in the own
+# count of key `k`. In an exact count the first exclusive loan sets the state's
+# flag and the last one clears it, so two disjoint ones never carry past it.
+fn add(l: &mut Lower, header: u32, k: u32, delta: u32, takes: bool) -> Result[void, string]:
+    if k == NONE:
+        add_state(l, header, delta, takes)
+        return .Ok(())
+    exact := l.lent.plan.keys[usize(k)].exact
+    exclusive := delta == EXCLUSIVE
+    let (ty, by) = if !exact:
+        (Ty.I32, u64(delta))
+    else:
+        (Ty.I64, if exclusive: 1 << WIDE_SHIFT else: 1)
+    ours := own(l, k)?
+    more := l.f.number(ty, by)
+    new := l.two(if takes: .Add else: .Sub, ty, ours, more)
+    set_own(l, k, new)?
+    if !exact || !exclusive:
+        add_state(l, header, delta, takes)
+        return .Ok(())
+    count := exclusive_count(l, new)
+    edge := l.f.number(.I32, if takes: 1 else: 0)
+    after := only_if(l, l.two(.Equal, .I32, count, edge))
+    add_state(l, header, EXCLUSIVE, takes)
+    l.place(after)
+    .Ok(())
+
+# Adds `delta` to the state at `header`, or takes it off. A shared loan goes
+# through `std.rt.loan` once the count in the descriptor is full.
+fn add_state(l: &mut Lower, header: u32, delta: u32, takes: bool) -> void:
+    now := state(l, header)
+    let after = NONE
+    if delta == SHARED:
+        full := l.f.number(.I32, u64(SHARED_FULL))
+        inline_ := l.two(.And, .I32, now, full)
+        let (yes, no) = (l.label(), l.label())
+        after = l.label()
+        l.branch(l.two(.Equal, .I32, inline_, full), yes, no)
+        l.place(yes)
+        runtime := l.program.runtime()
+        l.call(.Inst(if takes: runtime.loan_share else: runtime.loan_unshare), &[header])
+        l.jump(after)
+        l.place(no)
+    by := l.f.number(.I32, u64(delta))
+    new := l.two(if takes: .Add else: .Sub, .I32, now, by)
+    to := l.address(header)
+    _ := l.f.add(.Store, .None, &[to, new], size=4)
+    if after != NONE:
+        l.place(after)

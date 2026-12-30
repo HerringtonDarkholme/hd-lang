@@ -98,6 +98,12 @@ pub fn vacate(l: &mut Lower, at: &At, t: u32) -> Result[void, string]:
         .Vars(vars) =>
             l.clear_vars(vars)
             .Ok(())
+        .Globals(of) =>
+            tys := l.tys(t)?
+            for k in 0..of.len():
+                zero := l.f.number(tys[k], 0)
+                l.set_variable(of[k], zero)
+            .Ok(())
         .Mem(a, off) => l.zero(a, off, t)
         _ => .Err("a move out of a value that does not change")
 

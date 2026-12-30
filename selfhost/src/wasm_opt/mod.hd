@@ -162,6 +162,7 @@ pub use self.{
     live,
     live_rules,
     locals,
+    low_inits,
     minmax,
     module,
     names,

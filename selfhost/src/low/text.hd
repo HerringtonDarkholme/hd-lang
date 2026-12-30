@@ -13,6 +13,7 @@ use pkg.emit.sym.{Helper, Sym}
 use pkg.low.count.count
 use pkg.low.empty.vacate
 use pkg.low.func.{Op, Ty}
+use pkg.low.loan
 use pkg.low.lower.{At, Lower}
 use pkg.low.own
 use pkg.tir.body.{READ_BORROW, is_const}
@@ -54,7 +55,11 @@ pub fn concat(l: &mut Lower, i: u32, parts: &List[u32]) -> Result[List[u32], str
         append := Sym.Inst(l.program.runtime().str_append)
         match l.facts.stated.index(i, tag.RELEASE, AT_OPERATION, PART_PLACE):
             .Some(how) =>
-                take_place(l, i, parts[0], &given, how & ~STORE_CHECKS)?
+                store := l.b.taker(i)
+                # A store that a loan forbids panics with the string still there.
+                if how & STORE_CHECKS == 0:
+                    loan.check(l, store)?
+                take_place(l, store, parts[0], &given, how & ~STORE_CHECKS)?
                 return .Ok(made(l, append, &given))
             .None => pass
         if own.moves(l, parts[0], i):
@@ -113,14 +118,19 @@ fn copy(l: &mut Lower, of: &List[(u32, u32)], to: u32) -> void:
         if k + 1 < of.len():
             to = l.two(.Add, l.reference(), to, len)
 
-# Takes the count that the place holds which concatenation `i` of `left` and
-# another string, the values `held`, is stored to (`PART_PLACE`,
-# `pkg.own.appends`): the helper that appends grows a buffer that the string alone
-# holds.
-fn take_place(l: &mut Lower, i: u32, left: u32, held: &List[u32], how: u32) -> Result[void, string]:
+# Takes the count that the place of `store` holds, of a concatenation of `left` and
+# another string, the values `held` (`PART_PLACE`, `pkg.own.appends`): the helper
+# that appends grows a buffer that the string alone holds.
+fn take_place(
+    l: &mut Lower,
+    store: u32,
+    left: u32,
+    held: &List[u32],
+    how: u32,
+) -> Result[void, string]:
     if how == PLACE_LEFT:
         return .Ok(())
-    p := l.b.decode_place(l.b.a[usize(l.b.taker(i))]).ok_or("a malformed place")?
+    p := l.b.decode_place(l.b.a[usize(store)]).ok_or("a malformed place")?
     let (at, t) = l.walk(&p)?
     if how == PLACE_EMPTIED:
         return vacate(l, &at, t)

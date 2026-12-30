@@ -1,0 +1,109 @@
+## Bodies that run once and those that find themselves running: a `@fact`'s, a
+## handle constant's and a flag method's on a call cycle. The first call of one
+## that runs once keeps its result in variables of the instance's, and every
+## later one reads them, as rustc's queries keep a result behind their key.
+##
+## Cost: O(values of the result).
+use pkg.emit.sym.{Helper, Sym}
+use pkg.low.count.count
+use pkg.low.func.Ty
+use pkg.low.lower.{At, Lower}
+use pkg.tir.body.KIND_FACT
+use pkg.tir.count.{AT_CACHE_READ, AT_CACHE_WRITE, PART_RESULT}
+use pkg.tir.tag
+
+let ALL_ONES: u32 = 0xFFFF_FFFF
+
+## How often a body runs, by variables of the instance's.
+@derive(Clone)
+pub enum Once:
+    Always
+    ## Once: the values that its result is, or the address of one that lies in
+    ## memory; the variable that is 1 when they are there and 2 while a fact runs;
+    ## and what tells the host which fact runs.
+    Kept(values: List[u32], done: u32, note: Sym)
+    ## A call that finds the variable not 0 answers `true` at once, co-SLD
+    ## resolution's rule, whose fixpoint is the greatest.
+    Flagged(running: u32)
+
+## The way in: a value that is there already returns, with a count of its own.
+pub fn enter(l: &mut Lower) -> Result[void, string]:
+    match &l.once.clone():
+        .Always => pass
+        .Flagged(running) =>
+            on := l.variable(running, .I32)
+            let (yes, no) = (l.label(), l.label())
+            l.branch(on, yes, no)
+            l.place(yes)
+            one := l.f.number(.I32, 1)
+            l.give_back(&[one])
+            l.place(no)
+            runs := l.f.number(.I32, 1)
+            l.set_variable(running, runs)
+        .Kept(values, done, note) =>
+            state := l.variable(done, .I32)
+            there := l.f.number(.I32, 1)
+            has := l.two(.Equal, .I32, state, there)
+            let (yes, no) = (l.label(), l.label())
+            l.branch(has, yes, no)
+            l.place(yes)
+            t := l.result
+            match l.result_at:
+                .Some(to) =>
+                    from := l.variable(values[0], l.reference())
+                    kept(l, AT_CACHE_READ, &.Mem(from, 0))?
+                    l.write(to, 0, t, &[from])?
+                    l.give_back(&[])
+                .None =>
+                    vs := l.load(&.Globals(values.clone()), t)?
+                    kept(l, AT_CACHE_READ, &.Values(vs.clone()))?
+                    l.give_back(&vs)
+            l.place(no)
+            if l.b.kind != KIND_FACT:
+                return .Ok(())
+            label := l.text_of(l.b.label.clone())?
+            name := l.given(.Helper(Helper.ToBuf), &[Ty.I32], &label)
+            l.call(note.clone(), &name)
+            again := l.variable(done, .I32)
+            l.stop_if(again, "reentrant-evaluation: the fact reads itself")
+            runs := l.f.number(.I32, 2)
+            l.set_variable(done, runs)
+            l.forbid(1)
+    .Ok(())
+
+# The count that the kept value takes where the body states one at `where`.
+fn kept(l: &mut Lower, where: u32, at: &At) -> Result[void, string]:
+    root := l.b.sub_root[0]
+    if l.facts.stated.reason(root, tag.RETAIN, where, PART_RESULT, 0).is_none():
+        return .Ok(())
+    count(l, l.result, at, true, false)
+
+## The way out with the result `vs`, which is its caller's: the variables take a
+## copy of it.
+pub fn leave(l: &mut Lower, vs: &List[u32]) -> Result[void, string]:
+    match &l.once.clone():
+        .Always => pass
+        .Flagged(running) =>
+            zero := l.f.number(.I32, 0)
+            l.set_variable(running, zero)
+        .Kept(values, done, note) =>
+            match l.result_at:
+                .Some(at) =>
+                    kept(l, AT_CACHE_WRITE, &.Mem(at, 0))?
+                    # The variable names bytes that outlive the frame.
+                    size := l.mem(l.result)?.size
+                    name := l.program.room(size)
+                    to := l.f.add(.Named, .Some(l.reference()), &[], imm=u64(name))
+                    l.write(to, 0, l.result, &[at])?
+                    l.set_variable(values[0], to)
+                .None =>
+                    kept(l, AT_CACHE_WRITE, &.Values(vs.clone()))?
+                    for k in 0..values.len():
+                        l.set_variable(values[k], vs[k])
+            one := l.f.number(.I32, 1)
+            l.set_variable(done, one)
+            if l.b.kind == KIND_FACT:
+                none := l.f.number(.I32, u64(ALL_ONES))
+                l.call(note.clone(), &[none])
+                l.forbid(ALL_ONES)
+    .Ok(())

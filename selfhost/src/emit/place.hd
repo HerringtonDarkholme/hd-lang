@@ -601,12 +601,11 @@ pub fn constants(em: &mut Em, consts: &List[(Hash128, u32, u64)]) -> Result[void
     for (h, t, bits) in consts:
         let .Some(slot) = em.link.addressed.get(&h).map(fn(a): a.clone()) else:
             continue
-        m := memory(em, t)?
-        match m.leaves.first_ref():
+        match memory(em, t)?.leaves.first():
             .Some(leaf) =>
                 em.code.address(&slot)
                 em.code.scalar(leaf.val, bits)
-                em.code.store_leaf(leaf, 0)
+                em.code.store_leaf(&leaf, 0)
             .None => pass
     .Ok(())
 

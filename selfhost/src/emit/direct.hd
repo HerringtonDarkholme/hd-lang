@@ -7,7 +7,9 @@
 ##
 ## Cost: a walk of the body, and one of what it was made to.
 use pkg.emit.cell
-use pkg.emit.code.{ABSOLUTE, V128}
+use pkg.emit.constant
+use pkg.emit.constant.Piece
+use pkg.emit.code.{ABSOLUTE, I32, V128}
 use pkg.emit.emitter.Em
 use pkg.emit.frame.EXHAUSTED
 use pkg.emit.kernel.runs
@@ -17,15 +19,26 @@ use pkg.emit.op
 use pkg.emit.op.{plain, with}
 use pkg.emit.own
 use pkg.emit.place
-use pkg.emit.request.{COINDUCTIVE, GIVES, Inst, ORIGINS, ROW_PARAMS, SUSPENDS, THREADS, WORKER}
+use pkg.emit.request.{
+    Aggregate,
+    COINDUCTIVE,
+    GIVES,
+    Inst,
+    ORIGINS,
+    ROW_PARAMS,
+    SUSPENDS,
+    THREADS,
+    WORKER,
+}
 use pkg.emit.runtime.Runtime
 use pkg.emit.slots.Slots
-use pkg.emit.sym.{Counted, DataAddr, Helper, Part, Sym, with_parts}
-use pkg.emit.unit.{Func, Ins, LOW, Packed, Site, Unit}
+use pkg.emit.sym.{Counted, DataAddr, Global, Helper, Part, Sym, with_parts}
+use pkg.emit.unit.{Address, Func, Ins, LOW, Packed, Site, Unit}
 use pkg.hash.xxh3.Hash128
 use pkg.link.wide.counts
 use pkg.low.func as low
-use pkg.low.lower.{Binding, Program, Target, lower as to_low}
+use pkg.low.lower.{Binding, Program, Start, Target, Word, lower as to_low}
+use pkg.low.once.Once
 use pkg.low.stored.{small, stored}
 use pkg.tir.body.{Body, KIND_INIT}
 use std.cmp.max
@@ -36,14 +49,16 @@ pub struct Asked:
     flags: u32
     ret: u32
     rows: bool
-    makes: bool
+    consts: List[(Hash128, u32, u64)]
+    aggregates: List[Aggregate]
 
 pub fn asked(inst: &Inst) -> Asked:
     Asked {
         flags: inst.flags,
         ret: inst.ret,
         rows: !inst.row.is_empty(),
-        makes: !inst.consts.is_empty() || !inst.aggregates.is_empty(),
+        consts: inst.consts.clone(),
+        aggregates: inst.aggregates.clone(),
     }
 
 ## A function's stored form and its names.
@@ -55,6 +70,7 @@ pub struct Direct:
 
 struct Names['a]:
     em: &'a mut Em
+    of: &'a Asked
     names: List[Ins]
     # How many names they are: one may take more than one instruction.
     count: u32
@@ -64,13 +80,9 @@ struct Names['a]:
 pub fn lowered(em: &mut Em, of: &Asked) -> Result[Direct?, string]:
     if (
         em.susp.on
-        || em.borrows.any()
         || em.sub != 0
         || of.rows
-        || of.makes
-        || of.flags & (SUSPENDS | ROW_PARAMS | COINDUCTIVE) != 0
-        || onces.applies(em)
-        || em.b.kind == KIND_INIT
+        || of.flags & (SUSPENDS | ROW_PARAMS) != 0
         || em.link.on(ORIGINS)
     ):
         return .Ok(.None)
@@ -84,17 +96,17 @@ pub fn lowered(em: &mut Em, of: &Asked) -> Result[Direct?, string]:
     if worker:
         outer = replace(&mut em.code.f, Func {})
         em.code.f = replace(&mut em.code.unit.defines[n - 1]._1, Func {})
-    made := function(em, of.ret, worker)
+    made := function(em, of, worker)
     if worker:
         inner := replace(&mut em.code.f, outer)
         em.code.unit.defines[n - 1]._1 = inner
     .Ok(made.ok())
 
-fn function(em: &mut Em, ret: u32, worker: bool) -> Result[Direct, string]:
+fn function(em: &mut Em, of: &Asked, worker: bool) -> Result[Direct, string]:
     b := em.b
     let (facts, counting) = (em.facts, em.counting)
-    let mut names = Names { em, names: [], count: 0 }
-    f := to_low(b, facts, &mut names, counting, ret)?
+    let mut names = Names { em, of, names: [], count: 0 }
+    f := to_low(b, facts, &mut names, counting, of.ret)?
     if passes_many(&f):
         return .Err("a signature of many values")
     let mut bytes: List[u8] = []
@@ -156,9 +168,25 @@ impl['a] Names['a]:
 
     fn address(&mut self, at: DataAddr) -> u32:
         if at.data == ABSOLUTE:
-            self.name(.Op(with(op.I32_CONST, u64(at.offset))))
-        else:
-            self.name(.Static(at))
+            return self.name(.Op(with(op.I32_CONST, u64(at.offset))))
+        self.em.code.f.mark_static(at)
+        self.name(.Static(at))
+
+    # The address that names a top-level binding's memory.
+    fn slot(&mut self, at: &Address) -> u32:
+        match at:
+            .Static(at) => self.address(at)
+            .Binding(key) =>
+                id := self.em.code.global(.Binding(key))
+                self.name(.GlobalGet(id))
+
+    fn word(&mut self, p: &Piece) -> Word:
+        match p:
+            .Bits(bits) => .Bits(bits)
+            .Addr(at) => .Named(self.address(at))
+            .Pending(at) =>
+                self.em.code.f.name_static(at)
+                .Named(self.name(.Static(at)))
 
 impl['a] Program for Names['a]:
     fn callee(&mut self, b: &Body, i: u32) -> Result[Target, string]:
@@ -202,10 +230,7 @@ impl['a] Program for Names['a]:
                 return .Ok(.Number(bits))
             _ => pass
         match self.em.link.addressed.get(&h).map(fn(at): at.clone()):
-            .Some(.Static(at)) => return .Ok(.At(self.address(at)))
-            .Some(.Binding(key)) =>
-                id := self.em.code.global(.Binding(key))
-                return .Ok(.At(self.name(.GlobalGet(id))))
+            .Some(at) => return .Ok(.At(self.slot(&at)))
             .None => pass
         if self.em.link.cx.is_block(t):
             return .Err("a block in no place")
@@ -213,13 +238,75 @@ impl['a] Program for Names['a]:
             return .Err("a vector in a variable")
         let mut parts: List[u32] = []
         for k in 0..classes.len():
-            id := self.em.code.global(.Storage(h, u32(k), classes[k]))
-            parts.push(self.name(.GlobalGet(id)))
+            parts.push(self.em.code.global(.Storage(h, u32(k), classes[k])))
         .Ok(.Parts(parts))
 
-    fn text(&mut self, k: usize, text: &string) -> Result[u32, string]:
-        at := self.em.code.literal(u64(k), text)
+    fn variable(&mut self, id: u32, writes: bool) -> u32:
+        self.name(if writes: .GlobalSet(id) else: .GlobalGet(id))
+
+    fn stored(&mut self, def: u32, t: u32) -> Result[void, string]:
+        h := self.em.link.paths.hash(def)
+        slot := self.em.link.addressed.get(&h).map(fn(at): at.clone())
+        place.note_stored(self.em, h, t, &slot)
+
+    fn global(&mut self, g: Global) -> u32:
+        self.em.code.global(g)
+
+    fn text(&mut self, k: usize?, text: &string) -> Result[u32, string]:
+        at := match k:
+            .Some(k) => self.em.code.literal(u64(k), text)
+            .None => self.em.code.string_data(text.clone().to_utf8())
         .Ok(self.address(at))
+
+    fn room(&mut self, size: u32) -> u32:
+        at := self.em.code.static_slot(size, 8)
+        self.address(at)
+
+    fn once(&mut self, t: u32) -> Result[Once, string]:
+        em := &mut *self.em
+        if self.of.flags & COINDUCTIVE != 0:
+            cell := onces.flag(em)
+            return .Ok(.Flagged(em.code.global(cell)))
+        if !onces.applies(em):
+            return .Ok(.Always)
+        let results: List[u8] = if em.link.cx.is_block(t):
+            [em.code.ptr()]
+        else:
+            (*em.classes_of(t)?).clone()
+        onces.note_kept(em, &results, t)?
+        let mut values: List[u32] = []
+        for k in 0..=results.len():
+            cell := onces.global(em, &results, k)
+            values.push(em.code.global(cell))
+        done := values.pop().ok_or("no variable")?
+        .Ok(.Kept(values, done, onces.note()))
+
+    fn starts(&mut self) -> Result[List[Start], string]:
+        let mut out: List[Start] = []
+        if self.em.b.kind != KIND_INIT:
+            return .Ok(out)
+        of := self.of
+        for v in &of.aggregates:
+            s := constant.aggregate(self.em, v)?
+            for f in &s.fresh:
+                out.push(.Bytes(self.address(f.room), self.address(f.pristine), f.len))
+            for k in 0..s.parts.len():
+                let (part, leaf) = s.parts[k].clone()
+                word := self.word(&part)
+                out.push(
+                    match &s.slot:
+                        .Some(at) => .Data(self.slot(&at), leaf, word)
+                        .None =>
+                            id := self.em.code.global(.Storage(s.binding, u32(k), leaf.val))
+                            .Variable(id, leaf, word)
+                )
+        for (h, t, bits) in &of.consts:
+            let .Some(slot) = self.em.link.addressed.get(&h).map(fn(at): at.clone()) else:
+                continue
+            match place.memory(self.em, t)?.leaves.first():
+                .Some(leaf) => out.push(.Data(self.slot(&slot), leaf, .Bits(bits)))
+                .None => pass
+        .Ok(out)
 
     fn helper(
         &mut self,
@@ -303,6 +390,5 @@ impl['a] Program for Names['a]:
         at := self.em.code.empty_data(HEADER)
         self.address(at)
 
-    fn forbidding(&mut self) -> (u32, u32):
-        id := self.em.code.global(.Forbid)
-        (self.name(.GlobalSet(id)), self.name(.GlobalGet(id)))
+    fn printed(&self, t: u32) -> string:
+        self.em.link.printed(t)

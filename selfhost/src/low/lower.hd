@@ -13,7 +13,7 @@ use pkg.emit.layout.{Cx, Discr, Flat, HEADER, Leaf, Mem, Part, outermost}
 use pkg.emit.literals.Literals
 use pkg.emit.runtime.Runtime
 use pkg.emit.slots.Slots
-use pkg.emit.sym.{Counted, Sym}
+use pkg.emit.sym.{Counted, Global, Sym}
 use pkg.hash.xxh3.Hash128
 use pkg.low.cell
 use pkg.low.cell.Cell
@@ -21,6 +21,10 @@ use pkg.low.count.count
 use pkg.low.empty.empty
 use pkg.low.func.{Func, NO_VALUE, OWN, Op, SELDOM, TAIL, Ty}
 use pkg.low.intrinsic.{builtin, intrinsic}
+use pkg.low.loan
+use pkg.low.loan.Loans
+use pkg.low.once
+use pkg.low.once.Once
 use pkg.low.own
 use pkg.low.refer.refer
 use pkg.low.tail
@@ -69,11 +73,24 @@ pub enum Target:
 
 ## Where the value of a top-level binding is: here, a number's bits; in the
 ## static data that a number stands for ([`Op.Named`]); or each of its values in
-## a variable of the instance's that one names too.
+## a variable of the instance's, which [`Program.variable`] names.
 pub enum Binding:
     Number(bits: u64)
     At(data: u32)
-    Parts(names: List[u32])
+    Parts(variables: List[u32])
+
+## Bytes or a word that a module's init writes before its first statement: static
+## data over static data, which starts again as it was; and a word, bits or the
+## address of static data, to static data or to a variable of the instance's.
+pub enum Start:
+    Bytes(to: u32, from: u32, size: u32)
+    Data(to: u32, leaf: Leaf, word: Word)
+    Variable(id: u32, leaf: Leaf, word: Word)
+
+@derive(Clone)
+pub enum Word:
+    Bits(bits: u64)
+    Named(data: u32)
 
 ## What the walk asks of the program around the body.
 pub trait Program:
@@ -81,9 +98,21 @@ pub trait Program:
     fn callee(&mut self, b: &Body, i: u32) -> Result[Target, string]
     ## Where top-level binding `def` of type `t` is.
     fn binding(&mut self, def: u32, t: u32) -> Result[Binding, string]
-    ## The static data that is the bytes of `text`, string `k` of the body,
-    ## which never change and count nothing.
-    fn text(&mut self, k: usize, text: &string) -> Result[u32, string]
+    ## The name that reads variable `id` of the instance's, or that writes it.
+    fn variable(&mut self, id: u32, writes: bool) -> u32
+    ## The body stores to that binding.
+    fn stored(&mut self, def: u32, t: u32) -> Result[void, string]
+    ## The variable `g` of the instance's.
+    fn global(&mut self, g: Global) -> u32
+    ## The static data that is the bytes of `text`, string `k` of the body if it
+    ## is one, which never change and count nothing.
+    fn text(&mut self, k: usize?, text: &string) -> Result[u32, string]
+    ## `size` bytes of static data that are the body's own.
+    fn room(&mut self, size: u32) -> u32
+    ## How often the body, whose result is a `t`, runs.
+    fn once(&mut self, t: u32) -> Result[Once, string]
+    ## What the body writes before its first statement.
+    fn starts(&mut self) -> Result[List[Start], string]
     ## The runtime's function that call `i` of the intrinsic `key` of `args` is a
     ## call of, by its symbol, and what it takes: values of the operands, each by
     ## its operand and its place there.
@@ -131,9 +160,8 @@ pub trait Program:
     ## The static data that holds constant `r`, and an empty buffer.
     fn constant(&mut self, r: u32) -> Result[u32, string]
     fn empty_buffer(&mut self) -> u32
-    ## The name that writes the instance's variable that counts the contexts that
-    ## may not suspend, and the name that reads it.
-    fn forbidding(&mut self) -> (u32, u32)
+    ## Type `t` as a program writes it.
+    fn printed(&self, t: u32) -> string
 
 enum Task:
     Inst(i: u32)
@@ -159,13 +187,13 @@ pub struct Num:
     pub signed: bool
 
 # Where a step of a place lies: values, variables of which it takes some, those
-# of the instance's by their names, or memory `off` bytes past the reference
+# of the instance's, or memory `off` bytes past the reference
 # `at`.
 @derive(Clone)
 pub enum At:
     Values(of: List[u32])
     Vars(of: List[u32])
-    Names(of: List[u32])
+    Globals(of: List[u32])
     Mem(at: u32, off: u32)
 
 ## The function being made of a body.
@@ -179,6 +207,8 @@ pub struct Lower['a]:
     pub loans: Set[u32]
     # The reads whose count moved with that of the place they read.
     pub spent: Set[u32] = Set::new()
+    pub lent: Loans = Loans {}
+    pub once: Once = .Always
     pub literals: Literals = Literals.new()
     # Of the first of a group of tests of one string (`Body.text_tests`): whether
     # the length fits and the words that it loaded.
@@ -205,7 +235,7 @@ pub struct Lower['a]:
     pub owned_refs: Set[u32] = Set::new()
     pub owned_locals: Set[u32] = Set::new()
     # Where a result in memory goes.
-    result_at: u32? = .None
+    pub result_at: u32? = .None
     # The first of the variables of each local of the body.
     locals: Map[u32, u32] = {}
     # The blocks and loops that a `Break` leaves, and the labels after them;
@@ -228,7 +258,7 @@ pub struct Lower['a]:
     pub now: u32 = NONE
     # Whether code may run here: not after what ends a block.
     pub open: bool = true
-    result: u32
+    pub result: u32
 
 ## Body `b`'s own function, whose parameters are the locals `params` and whose
 ## result has type `result`.
@@ -263,9 +293,12 @@ pub fn lower(
         given.push((*p, [for t in &tys => l.param(if *t == .Ptr: l.reference() else: *t)]))
     if in_memory:
         l.result_at = .Some(l.param(l.reference()))
+    l.once = l.program.once(result)?
+    once.enter(&mut l)?
     cell.plan(&mut l)?
     l.open_homes(&given)?
     l.clear_locals()?
+    loan.open(&mut l)
     for (p, vs) in &given:
         if l.homes.contains_key(&p) || l.cells.contains_key(&p):
             continue
@@ -277,7 +310,8 @@ pub fn lower(
             if l.cells.contains_key(&p):
                 cell.param(&mut l, p, vs)?
         l.nodes = [for _ in &b.exit_tree => l.label()]
-        l.end = l.label()
+    l.end = l.label()
+    l.start()?
     l.work.push(.Block(b.sub_root[0], RESULT))
     l.run()?
     l.ways_out()?
@@ -296,7 +330,7 @@ fn gives_from_blocks(t: u8) -> bool:
 
 impl['a] Lower['a]:
     # The types of the values that a value of type `t` is.
-    fn tys(&mut self, t: u32) -> Result[List[Ty], string]:
+    pub fn tys(&mut self, t: u32) -> Result[List[Ty], string]:
         if t == pool.VOID || t == pool.NEVER || t == NONE:
             return .Ok([])
         m := self.mem(t)?
@@ -308,6 +342,33 @@ impl['a] Lower['a]:
     # Whether a value of type `t` lies in memory.
     fn is_block(&mut self, t: u32) -> Result[bool, string]:
         .Ok(self.tys(t)?.first() == .Some(.Ptr))
+
+    # Writes what the body does before its first statement.
+    fn start(&mut self) -> Result[void, string]:
+        for s in &self.program.starts()?:
+            match s:
+                .Bytes(to, from, size) =>
+                    let (a, b) = (self.static_(to), self.static_(from))
+                    let (there, here) = (self.address(a), self.address(b))
+                    _ := self.f.add(.Copy, .None, &[there, here], imm=u64(size))
+                .Data(to, leaf, word) =>
+                    v := self.word(&leaf, &word)
+                    at := self.static_(to)
+                    there := self.address(at)
+                    self.write_leaf(there, &leaf, v)
+                .Variable(id, leaf, word) =>
+                    v := self.word(&leaf, &word)
+                    self.set_variable(id, v)
+        .Ok(())
+
+    fn word(&mut self, leaf: &Leaf, w: &Word) -> u32:
+        match w:
+            .Bits(bits) => self.f.number(variant.class_ty(leaf.val), bits)
+            .Named(data) => self.static_(data)
+
+    # A reference to static data `name`.
+    pub fn static_(&mut self, name: u32) -> u32:
+        self.f.add(.Named, .Some(self.reference()), &[], imm=u64(name))
 
     fn param(&mut self, ty: Ty) -> u32:
         self.f.params.push(ty)
@@ -437,11 +498,13 @@ impl['a] Lower['a]:
         )
 
     # Writes the `t` value `vs` in place `at`.
-    fn assign(&mut self, at: &At, t: u32, vs: &List[u32]) -> Result[void, string]:
+    pub fn assign(&mut self, at: &At, t: u32, vs: &List[u32]) -> Result[void, string]:
         match at:
             .Values(_) => return .Err("a store to a value")
             .Vars(to) => self.set_all(to, vs)
-            .Names(_) => return .Err("a store to a binding")
+            .Globals(to) =>
+                for k in 0..to.len():
+                    self.set_variable(to[k], vs[k])
             .Mem(a, off) => self.write(a, off, t, vs)?
         .Ok(())
 
@@ -630,6 +693,12 @@ impl['a] Lower['a]:
     pub fn one(&mut self, r: u32) -> Result[u32, string]:
         self.values(r)?.first().ok_or("%$r is no number")
 
+    # What the build knows condition `r` to be.
+    fn decided(&mut self, r: u32) -> bool?:
+        match self.b.const_of(r):
+            .Some((_, bits)) => .Some(bits != 0)
+            .None => self.program.known(r)
+
     # The values that operand `r` is.
     pub fn values(&mut self, r: u32) -> Result[List[u32], string]:
         match self.b.const_of(r):
@@ -665,10 +734,14 @@ impl['a] Lower['a]:
     # String `k` of the body: a reference to its bytes and how many they are.
     fn text(&mut self, k: usize) -> Result[List[u32], string]:
         text := self.b.strings.get_ref(k).ok_or("a string of no body")?
-        data := self.program.text(k, text)?
-        ty := self.reference()
-        at := self.f.add(.Named, .Some(ty), &[], imm=u64(data))
-        .Ok([at, self.f.number(ty, u64(text.len()))])
+        n := u64(text.len())
+        data := self.program.text(.Some(k), text)?
+        .Ok([self.static_(data), self.f.number(self.reference(), n)])
+
+    # A string that is not one of the body's.
+    pub fn text_of(&mut self, text: string) -> Result[List[u32], string]:
+        data := self.program.text(.None, &text)?
+        .Ok([self.static_(data), self.f.number(self.reference(), u64(text.len()))])
 
     # Sets the value of `dest`, which more than one path gives.
     fn give(&mut self, dest: u32, r: u32) -> Result[void, string]:
@@ -794,9 +867,19 @@ impl['a] Lower['a]:
                     self.put(ANSWER, &tys, &given)
                 self.jump(self.nodes[usize(self.b.exits[k]._1)])
             _ =>
-                _ := self.f.add(.Return, .None, &given)
-                self.open = false
+                match self.once:
+                    .Always => self.give_back(&given)
+                    _ =>
+                        if !given.is_empty():
+                            tys := self.f.results.clone()
+                            self.put(ANSWER, &tys, &given)
+                        self.jump(self.end)
         .Ok(())
+
+    # Returns the values `vs` at once.
+    pub fn give_back(&mut self, vs: &List[u32]) -> void:
+        _ := self.f.add(.Return, .None, vs)
+        self.open = false
 
     # Writes the nodes that ways out go through, each once: one goes on to a node
     # that comes before it in their list, or to the end.
@@ -811,27 +894,43 @@ impl['a] Lower['a]:
                 self.work.push(.Block(blk, NONE))
                 self.run()?
                 self.jump(if next == NONE: self.end else: self.nodes[usize(next)])
-        if n > 0:
-            self.place(self.end)
-            if self.open:
-                let mut vs: List[u32] = []
-                match self.slots.get(&ANSWER).copied():
-                    .Some(first) =>
-                        for c in 0..u32(self.f.results.len()):
-                            vs.push(self.get(first + c))
-                    .None if !self.f.results.is_empty() => return .Err("ways out with no result")
-                    .None => pass
-                _ := self.f.add(.Return, .None, &vs)
-                self.open = false
+        self.place(self.end)
+        if self.open:
+            let mut vs: List[u32] = []
+            match self.slots.get(&ANSWER).copied():
+                .Some(first) =>
+                    for c in 0..u32(self.f.results.len()):
+                        vs.push(self.get(first + c))
+                .None if !self.f.results.is_empty() => return .Err("ways out with no result")
+                .None => pass
+            once.leave(self, &vs)?
+            self.give_back(&vs)
         .Ok(())
 
     # Adds `by` to the count of contexts that may not suspend.
-    fn forbid(&mut self, by: u32) -> void:
-        let (to, from) = self.program.forbidding()
-        old := self.f.add(.Named, .Some(.I32), &[], imm=u64(from))
+    pub fn forbid(&mut self, by: u32) -> void:
+        old := self.global(.Forbid, .I32)
         more := self.f.number(.I32, u64(by))
         new := self.two(.Add, .I32, old, more)
-        _ := self.f.add(.SetNamed, .None, &[new], imm=u64(to))
+        self.set_global(.Forbid, new)
+
+    # The value of variable `id` of the instance's.
+    pub fn variable(&mut self, id: u32, ty: Ty) -> u32:
+        name := self.program.variable(id, false)
+        self.f.add(.Named, .Some(ty), &[], imm=u64(name))
+
+    pub fn set_variable(&mut self, id: u32, v: u32) -> void:
+        what := self.referred(v)
+        name := self.program.variable(id, true)
+        _ := self.f.add(.SetNamed, .None, &[what], imm=u64(name))
+
+    pub fn global(&mut self, g: Global, ty: Ty) -> u32:
+        id := self.program.global(g)
+        self.variable(id, ty)
+
+    pub fn set_global(&mut self, g: Global, v: u32) -> void:
+        id := self.program.global(g)
+        self.set_variable(id, v)
 
     fn inst(&mut self, i: u32) -> Result[void, string]:
         self.now = i
@@ -839,6 +938,7 @@ impl['a] Lower['a]:
         t := self.b.tags[at]
         a := self.b.a[at]
         w := self.b.b[at]
+        loan.access(self, i)?
         if t == tag.READ:
             return self.read(i, a)
         if t == tag.STORE:
@@ -865,7 +965,7 @@ impl['a] Lower['a]:
             self.vals[i] = [v]
             return .Ok(())
         if t == tag.AND || t == tag.OR:
-            match self.program.known(a):
+            match self.decided(a):
                 .Some(left) =>
                     if left == (t == tag.OR):
                         self.work.push(.Known(i, if left: 1 else: 0))
@@ -889,7 +989,7 @@ impl['a] Lower['a]:
             return .Ok(())
         if t == tag.IF:
             other := if self.b.record_len(w) > 1: self.b.record_at(w, 1) else: NONE
-            match self.program.known(a):
+            match self.decided(a):
                 .Some(on) =>
                     runs := if on: self.b.record_at(w, 0) else: other
                     if runs != NONE:
@@ -976,6 +1076,10 @@ impl['a] Lower['a]:
             return own.retain(self, i, a)
         if t == tag.DROP:
             return own.drop(self, i, a)
+        if t == tag.LOAN_BEGIN:
+            return loan.begin(self, i)
+        if t == tag.LOAN_CLOSE:
+            return loan.close(self, a, w)
         if t == tag.LOAN_END:
             return own.loan_end(self, i, a)
         if t == tag.BOX:
@@ -1290,7 +1394,7 @@ impl['a] Lower['a]:
                         At.Values([self.constant(&n, bits)])
                     .At(data) =>
                         At.Mem(self.f.add(.Named, .Some(self.reference()), &[], imm=u64(data)), 0)
-                    .Parts(names) => At.Names(names)
+                    .Parts(names) => At.Globals(names)
                 .Ok((at, t))
             .Ptr(v) =>
                 if !p.proj.is_empty():
@@ -1312,7 +1416,7 @@ impl['a] Lower['a]:
                 next := match at:
                     .Values(vs) => At.Values(vs.slice(part.first, part.first + part.count))
                     .Vars(vs) => At.Vars(vs.slice(part.first, part.first + part.count))
-                    .Names(of) => At.Names(of.slice(part.first, part.first + part.count))
+                    .Globals(of) => At.Globals(of.slice(part.first, part.first + part.count))
                     .Mem(a, off) => At.Mem(a, off + part.offset)
                 .Ok((next, t, 1))
             .Variant(v) =>
@@ -1324,7 +1428,7 @@ impl['a] Lower['a]:
                 next := match at:
                     .Values(of) => At.Values([for s in picks => of[usize(*s)]])
                     .Vars(of) => At.Vars([for s in picks => of[usize(*s)]])
-                    .Names(of) => At.Names([for s in picks => of[usize(*s)]])
+                    .Globals(of) => At.Globals([for s in picks => of[usize(*s)]])
                     .Mem(a, off) => At.Mem(a, off + flat.offsets[usize(v)][usize(f)])
                 .Ok((next, vs[usize(v)][usize(f)], 2))
             .Deref =>
@@ -1345,7 +1449,7 @@ impl['a] Lower['a]:
                 .Ok(self.load_leaf(from, &d.leaf.after(off)))
             .Values(vs) => .Ok(vs[usize(d.value)])
             .Vars(vs) => .Ok(self.get(vs[usize(d.value)]))
-            .Names(_) => .Err("a binding's variant")
+            .Globals(of) => .Ok(self.variable(of[usize(d.value)], variant.class_ty(d.leaf.val)))
 
     # The type of what a reference holds in memory.
     pub fn reference(&self) -> Ty:
@@ -1401,16 +1505,9 @@ impl['a] Lower['a]:
         match at:
             .Values(vs) => .Ok(vs.clone())
             .Vars(vs) => .Ok([for v in vs => self.get(*v)])
-            .Names(of) =>
+            .Globals(of) =>
                 tys := self.tys(t)?
-                .Ok(
-                    [for k in 0..tys.len() => self.f.add(
-                        .Named,
-                        .Some(tys[k]),
-                        &[],
-                        imm=u64(of[k]),
-                    )],
-                )
+                .Ok([for k in 0..tys.len() => self.variable(of[k], tys[k])])
             .Mem(a, off) =>
                 m := self.mem(t)?
                 if m.leaves.is_empty():
@@ -1473,6 +1570,9 @@ impl['a] Lower['a]:
         match into:
             .Some(l) if in_cell && p.proj.is_empty() => return cell.set(self, i, l, r, &vs)
             .Some(l) if self.named.contains(&l) => return .Ok(())
+            _ => pass
+        match p.root:
+            .Global(def, root) if !through => self.program.stored(def, root)?
             _ => pass
         let (at, _) = self.walk(&p)?
         t := self.b.value_ty(r).unwrap_or(NONE)
@@ -1808,7 +1908,25 @@ tests:
         fn binding(&mut self, def: u32, t: u32) -> Result[Binding, string]:
             .Err("no bindings")
 
-        fn text(&mut self, k: usize, text: &string) -> Result[u32, string]:
+        fn variable(&mut self, id: u32, writes: bool) -> u32:
+            panic("no body here asks for it")
+
+        fn stored(&mut self, def: u32, t: u32) -> Result[void, string]:
+            panic("no body here asks for it")
+
+        fn global(&mut self, g: Global) -> u32:
+            panic("no body here asks for it")
+
+        fn room(&mut self, size: u32) -> u32:
+            panic("no body here asks for it")
+
+        fn once(&mut self, t: u32) -> Result[Once, string]:
+            .Ok(.Always)
+
+        fn starts(&mut self) -> Result[List[Start], string]:
+            .Ok([])
+
+        fn text(&mut self, k: usize?, text: &string) -> Result[u32, string]:
             self.asked.push(text.clone())
             .Ok(99 + u32(self.asked.len()))
 
@@ -1874,7 +1992,7 @@ tests:
         fn empty_buffer(&mut self) -> u32:
             panic("no body here asks for it")
 
-        fn forbidding(&mut self) -> (u32, u32):
+        fn printed(&self, t: u32) -> string:
             panic("no body here asks for it")
 
     # The function that `make` writes the root block of, with the value it

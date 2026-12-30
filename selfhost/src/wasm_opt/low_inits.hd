@@ -1,0 +1,223 @@
+## An init in the low-level IR (`pkg.low`): the constants that it stores in
+## bindings, by the instructions that name them, and the init without those
+## stores (`pkg.wasm_opt.inits`).
+##
+## Cost: O(instructions + names) of the init, each.
+use pkg.emit.op
+use pkg.emit.op.with
+use pkg.emit.unit.{Func, Ins, LOW, Packed}
+use pkg.low.func.{Func as Code, Op, Ty}
+use pkg.low.stored.{restored, small, stored}
+use pkg.wasm_opt.ins.{code, i32c, i64c}
+
+# The function's code, and the number that says whether it has bytes on the
+# program's stack.
+fn opened(p: &Packed) -> (Code, u64):
+    # No locals, the mark and how many bytes follow.
+    let at: usize = 2
+    while p.bytes[at] >= 0x80:
+        at += 1
+    at += 1
+    let stack: u64 = 0
+    let shift: u32 = 0
+    while p.bytes[at] >= 0x80:
+        stack |= u64(p.bytes[at] & 0x7F) << shift
+        shift += 7
+        at += 1
+    stack |= u64(p.bytes[at]) << shift
+    (restored(&p.bytes, at + 1), stack)
+
+fn closed(f: &Code, stack: u64) -> List[u8]:
+    let mut own: List[u8] = []
+    small(&mut own, stack)
+    own.append(&mut stored(f))
+    let mut out: List[u8] = [0, LOW]
+    small(&mut out, u64(own.len()))
+    out.append(&mut own)
+    out
+
+# Where each name starts in `body`: an object's says its flags after its glue.
+fn names(body: &List[Ins]) -> List[usize]:
+    let mut out: List[usize] = []
+    let k: usize = 0
+    while k < body.len():
+        out.push(k)
+        k += match body[k]:
+            .Glue(_) => 3
+            _ => 1
+        while k < body.len():
+            match body[k]:
+                .DrainGlue(_) => k += 1
+                _ => break
+    out
+
+## Each store of `f` to a variable of the instance's: its place in the body, the
+## place of what names the constant that it stores, if it does, and the constant.
+pub fn stores(f: &Func) -> List[(usize, (usize, Ins)?)]:
+    let .Some(packed) = &f.packed else:
+        return []
+    let (c, _) = opened(packed)
+    at := names(&f.body)
+    let mut out: List[(usize, (usize, Ins)?)] = []
+    for i in 0..c.op.len():
+        if c.op[i] != .SetNamed:
+            continue
+        store := at[usize(c.imm[i])]
+        v := usize(c.args[c.operands(i)._0])
+        constant := match (c.op[v], c.ty[v]):
+            (.Const, .Some(ty)) =>
+                number(ty, c.imm[v]).map(fn(n): (store, n))
+            (.Named, ty) =>
+                from := at[usize(c.imm[v])]
+                match f.body[from]:
+                    .Static(_) => .Some((from, f.body[from]))
+                    _ if code(&f.body[from]) == op.I32_CONST && ty == .Some(Ty.I32) =>
+                        .Some((from, f.body[from]))
+                    _ => .None
+            _ => .None
+        out.push((store, constant))
+    out
+
+fn number(ty: Ty, bits: u64) -> Ins?:
+    match ty:
+        .I32 => .Some(i32c(u32(bits & 0xFFFF_FFFF)))
+        .I64 => .Some(i64c(bits))
+        .F32 => .Some(.Op(with(op.F32_CONST, bits)))
+        .F64 => .Some(.Op(with(op.F64_CONST, bits)))
+        _ => .None
+
+## Takes the stores at `gone` out of `f`, and what only they read. An init that is
+## left with nothing to do has no code of either form.
+pub fn without(f: &mut Func, gone: &List[usize]) -> void:
+    let .Some(packed) = &f.packed else:
+        return
+    let (c, stack) = opened(packed)
+    at := names(&f.body)
+    n := c.op.len()
+    let mut stays: List[bool] = List::filled(n, true)
+    let mut read: List[bool] = List::filled(n, false)
+    let does = false
+    for k in 0..n:
+        i := n - 1 - k
+        op_ := c.op[i]
+        stays[i] = match op_:
+            .SetNamed => !gone.contains(&at[usize(c.imm[i])])
+            .Const => read[i]
+            .Named => read[i]
+            .Heap => read[i]
+            .Get => read[i]
+            _ => true
+        if !stays[i]:
+            continue
+        does = does || op_ != .Return
+        let (from, to) = c.operands(i)
+        for a in from..to:
+            read[usize(c.args[a])] = true
+    if !does:
+        f.packed = .None
+        f.body = []
+        f.origins = .None
+        return
+    # The names that are left, by their old numbers.
+    let mut named: List[bool] = List::filled(at.len(), false)
+    for i in 0..n:
+        if stays[i] && names_one(c.op[i]):
+            named[usize(c.imm[i])] = true
+    # Those of the program's stack come last.
+    if stack != 0:
+        for k in usize(stack - 1)..at.len():
+            named[k] = true
+    let mut number_of: List[u64] = []
+    let mut body: List[Ins] = []
+    let count: u64 = 0
+    for k in 0..at.len():
+        number_of.push(count)
+        if !named[k]:
+            continue
+        count += 1
+        end := if k + 1 < at.len(): at[k + 1] else: f.body.len()
+        body.extend(f.body.slice(at[k], end))
+    let mut new = Code {
+        params: c.params.clone(),
+        results: c.results.clone(),
+        vars: c.vars.clone(),
+    }
+    let mut to: List[u32] = []
+    let b: usize = 0
+    for i in 0..n:
+        if b < c.blocks.len() && usize(c.blocks[b]) == i:
+            _ := new.block()
+            new.next[b] = c.next[b]
+            b += 1
+        to.push(u32(new.op.len()))
+        if !stays[i]:
+            continue
+        let (from, end) = c.operands(i)
+        args := [for a in from..end => to[usize(c.args[a])]]
+        imm := if names_one(c.op[i]): number_of[usize(c.imm[i])] else: c.imm[i]
+        _ := new.add(c.op[i], c.ty[i], &args, imm=imm, size=c.size[i])
+        new.known[new.op.len() - 1] = c.known[i]
+    stack_ := if stack == 0: stack else: number_of[usize(stack - 1)] + 1
+    bytes := closed(&new, stack_)
+    end := u32(bytes.len())
+    f.origins = .Some([for _ in &body => .Some(end)])
+    f.body = body
+    f.packed = .Some(Packed { bytes, head: 1, locals: 0 })
+
+# Whether `op`'s number is one of the function's names.
+fn names_one(op: Op) -> bool:
+    op == .Named || op == .SetNamed || op == .Call || op == .Symbol
+
+tests:
+    use pkg.emit.sym.DataAddr
+    use pkg.emit.unit.Site
+    use std.testing.{assert, assert_equal}
+
+    # An init that stores 7 in variable 1 and the address of a literal in variable 2,
+    # and calls function 3 in between when `calls`.
+    fn init(calls: bool) -> Func:
+        let mut c = Code {}
+        _ := c.block()
+        seven := c.number(.I32, 7)
+        _ := c.add(.SetNamed, .None, &[seven], imm=0)
+        if calls:
+            _ := c.add(.Call, .None, &[], imm=1)
+        let first: u64 = if calls: 2 else: 1
+        text := c.add(.Named, .Some(.I32), &[], imm=first)
+        _ := c.add(.SetNamed, .None, &[text], imm=first + 1)
+        _ := c.add(.Return, .None, &[])
+        let mut body: List[Ins] = [.GlobalSet(1)]
+        if calls:
+            body.push(.Call(3, Site { at: 0, tail: false }))
+        body.push(.Static(DataAddr { data: 5, offset: 8 }))
+        body.push(.GlobalSet(2))
+        Func {
+            origins: .Some([for _ in &body => .None]),
+            body,
+            packed: .Some(Packed { bytes: closed(&c, 0), head: 1, locals: 0 }),
+        }
+
+    it("an init says the constant of each of its stores"):
+        got := stores(&init(true))
+        assert_equal([for (at, _) in &got => at], [0, 3])
+        assert(got[0usize]._1 == .Some((0, i32c(7))))
+        assert(got[1usize]._1 == .Some((2, Ins.Static(DataAddr { data: 5, offset: 8 }))))
+
+    it("a store that goes takes its names along, and the others keep theirs"):
+        let mut f = init(true)
+        without(&mut f, &[0, 0])
+        assert(f.body == init(true).body.slice(1, 4))
+        let (c, _) = opened(&f.packed.clone().unwrap())
+        assert_equal(&c.op, &[Op.Call, .Named, .SetNamed, .Return])
+        assert_equal(&c.imm, &[0u64, 1, 2, 0])
+        assert_equal(c.verify(), .None)
+        # What is left still says its constant.
+        assert(stores(&f)[0usize]._0 == 2)
+
+    it("an init that is left with nothing has no code"):
+        let mut f = init(false)
+        without(&mut f, &[0, 0, 2, 1])
+        assert(f.packed.is_none() && f.body.is_empty())
+        let mut calls = init(true)
+        without(&mut calls, &[0, 0, 3, 2])
+        assert(calls.packed.is_some())

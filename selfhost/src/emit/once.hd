@@ -23,10 +23,10 @@ let ALL_ONES: u32 = 0xFFFF_FFFF
 pub fn applies(em: &Em) -> bool:
     em.sub == 0 && (em.b.kind == KIND_FACT || em.b.kind == KIND_HANDLE)
 
-fn global(em: &Em, results: &List[u8], k: usize) -> Global:
+pub fn global(em: &Em, results: &List[u8], k: usize) -> Global:
     .Storage(em.key, u32(k), results.get(k).unwrap_or(I32))
 
-fn note() -> Sym:
+pub fn note() -> Sym:
     .Import(Import { module: "hd:rt", name: "fact", params: [I32], results: [] })
 
 ## The count that the globals' value takes where the body states one at
@@ -40,15 +40,19 @@ fn kept(em: &mut Em, where: u32, held: &List[u32], ret: u32) -> Result[void, str
         .None => pass
     .Ok(())
 
-## The way in: a value already there returns, with a count of its own.
-pub fn enter(em: &mut Em, results: &List[u8], ret: u32) -> Result[void, string]:
-    n := results.len()
+## A checked run's teardown releases the result and clears the cell.
+pub fn note_kept(em: &mut Em, results: &List[u8], ret: u32) -> Result[void, string]:
     if em.link.on(CHECKED):
-        # A checked run's teardown releases the result and clears the cell.
         let mut vals = results.clone()
         vals.push(I32)
         counted := own.counted(em, ret)?
         em.code.unit.edits.push(.Stored(em.key, StoredBinding { vals, counted, slot: .None }))
+    .Ok(())
+
+## The way in: a value already there returns, with a count of its own.
+pub fn enter(em: &mut Em, results: &List[u8], ret: u32) -> Result[void, string]:
+    n := results.len()
+    note_kept(em, results, ret)?
     em.code.global_get(global(em, results, n))
     em.code.i32(1)
     em.code.op(op.I32_EQ)
@@ -118,12 +122,17 @@ fn evaluating(em: &Em) -> Hash128:
     h.hash(em.key)
     xxh3_128(&h.bytes)
 
-pub fn enter_flagged(em: &mut Em) -> void:
+## That cell, which a checked run's teardown clears between test cases.
+pub fn flag(em: &mut Em) -> Global:
     cell := evaluating(em)
     if em.link.on(CHECKED):
-        # A checked run's teardown clears the flag between test cases.
         binding := StoredBinding { vals: [I32], counted: .None, slot: .None }
         em.code.unit.edits.push(.Stored(cell, binding))
+    .Storage(cell, 0, I32)
+
+pub fn enter_flagged(em: &mut Em) -> void:
+    _ := flag(em)
+    cell := evaluating(em)
     em.name_cell(cell, "evaluating")
     em.code.global_get(.Storage(cell, 0, I32))
     em.code.block(op.IF)
