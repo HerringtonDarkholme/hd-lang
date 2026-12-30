@@ -41,10 +41,6 @@ pub struct Facts:
     ## The locals whose cell may be left with no value in it: one its `Box`
     ## starts empty, or that its declaration gives none.
     pub unfilled: Map[u32, bool]
-    ## The locals of whose own flags a `CellFlag` reads one.
-    pub asked: Map[u32, bool]
-    ## The locals some part of which is moved out.
-    pub opened: Map[u32, bool]
     ## The values some part of which is moved out or dropped alone.
     pub parted: Map[u32, bool]
     ## Whether some use takes a value whole, not a part of it by a path of
@@ -115,8 +111,6 @@ pub fn facts(b: &Body, owned: &List[(u32, u32)]) -> Facts:
         flagged: {},
         split: {},
         unfilled: {},
-        asked: {},
-        opened: {},
         parted: {},
         whole: List::filled(b.len(), false),
         operands: List::filled(b.len() + b.consts.len(), 0),
@@ -242,23 +236,6 @@ pub fn facts(b: &Body, owned: &List[(u32, u32)]) -> Facts:
                     if !p.whole() && !p.has_deref(b):
                         f.split[l] = true
                 _ => pass
-        else if t == tag.READ && b.b[i] == READ_MOVE:
-            p := view(b, b.a[i])
-            match p.root:
-                .Local(l) =>
-                    if !p.whole() && !p.has_deref(b):
-                        f.opened[l] = true
-                _ => pass
-        else if t == tag.INTRINSIC:
-            match b.cell_flag_place(i):
-                .Some((_, word)) =>
-                    p := view(b, word)
-                    match p.root:
-                        .Local(l) =>
-                            if !p.has_deref(b):
-                                f.asked[l] = true
-                        _ => pass
-                .None => pass
         else if t == tag.BOX:
             if b.b[i] & BOX_EMPTY != 0:
                 f.unfilled[b.a[i]] = true
