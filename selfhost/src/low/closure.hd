@@ -20,10 +20,10 @@ use pkg.tir.tag
 use pkg.types.intern.NONE
 
 # The bits of a descriptor that name what releases the object.
-let GLUE: u32 = 0xFFFF
+pub let GLUE: u32 = 0xFFFF
 
-fn states(l: &Lower, i: u32, part: u32) -> bool:
-    l.facts.stated.reason(i, tag.RETAIN, AT_OPERATION, part, 0).is_some()
+fn states(l: &mut Lower, i: u32, part: u32) -> bool:
+    l.states(i, tag.RETAIN, AT_OPERATION, part, 0)
 
 # What an environment's field of local `p` holds: the reference to its cell if it
 # is `shared`, else its value, which one in memory lends.

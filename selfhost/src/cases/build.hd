@@ -14,6 +14,9 @@ pub enum Goal:
     ## from, the layouts of its structs, and its bodies as the ownership passes
     ## leave them.
     Emit
+    ## The same with every function in Wasm: what `hd build --format wasm` writes
+    ## where the native engine runs the program.
+    Wasm
     ## Its bodies as the checker leaves them.
     Bodies
     ## What `hd check` reports of the package, or with `tests` what

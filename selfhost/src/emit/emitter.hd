@@ -670,6 +670,11 @@ impl Em:
         of := self.started(inst)?
         if !direct.native(self):
             return self.wasm(&of)
+        self.trace()
+        if self.link.on(ORIGINS):
+            shown := [for t in &self.asked.args => self.link.printed(*t)]
+            self.code.f.origin_args = shown
+            self.code.f.statics = .Some([])
         _ := cell.open(self)
         self.counting = self.ends_at_exit(&of.params)
         if of.suspending: direct.waiting(self) else: direct.write(self)
@@ -1240,6 +1245,16 @@ impl Em:
             self.frame_of[own & ~INLINED] = (parent, outer)
         self.last_frame = (at, parent, outer)
         (parent, outer)
+
+    ## The body's own anchor that instruction `i` stands in, for a tool. Asks for no
+    ## frame, which the module would keep. Cost: the copies around it.
+    pub fn own_anchor(&self, i: u32) -> u32?:
+        let at = self.b.anchor(i)
+        while true:
+            let .Some((_, _, call)) = self.b.inlined_frame(at) else:
+                return if at == NONE: .None else: .Some(at)
+            at = call
+        .None
 
     ## The place of declaration `callee`'s path among the function's.
     fn frame_path(&mut self, callee: u32) -> u32:

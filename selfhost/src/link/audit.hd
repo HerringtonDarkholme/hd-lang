@@ -11,11 +11,13 @@
 use pkg.emit.codec.{Coded, In, Out, new_out, read}
 use pkg.emit.code.{HEAP, I32, I64}
 use pkg.emit.op
-use pkg.emit.unit.{Func, Ins, Site}
+use pkg.emit.unit.{Func, Ins, Packed, Site}
 use pkg.emit.runtime.Hooks
 use pkg.hash.xxh3.Hash128
 use pkg.link.linker.Linker
 use pkg.link.origins.{count_note, reason_text, source_origin}
+use pkg.low.func as low
+use pkg.low.func.{TAIL, Ty}
 use pkg.wasm_opt.ins.{
     arg,
     call_anchor,
@@ -31,6 +33,8 @@ use pkg.wasm_opt.ins.{
     word,
     word2,
 }
+use pkg.wasm_opt.low_inits.{closed, names, opened}
+use std.mem.replace
 
 # The functions of the hooks.
 struct Calls:
@@ -64,7 +68,8 @@ pub fn run(l: &mut Linker, hooks: &Hooks) -> List[u8]:
         let .Some(f) = l.m.funcs[id].take() else:
             continue
         let mut f = f
-        let skipped = f.raw.is_some() || f.body.is_empty()
+        low := f.is_low()
+        let skipped = f.raw.is_some() || f.body.is_empty() && !low
         match &f.origin_item:
             .Some(item) => skipped = skipped || is_runtime(&item)
             .None => pass
@@ -74,7 +79,9 @@ pub fn run(l: &mut Linker, hooks: &Hooks) -> List[u8]:
             .Helper(.MemoryCopy(_, _)) => skipped = true
             .Helper(.MemoryFill(_)) => skipped = true
             _ => pass
-        if !skipped:
+        if !skipped && low:
+            next = instrument_low(&mut f, l, &calls, next, &mut sites)
+        else if !skipped:
             next = instrument(&mut f, l, &calls, next, &mut sites)
         l.m.funcs[id] = .Some(f)
     sites.w.bytes
@@ -97,6 +104,151 @@ fn load_width(i: &Ins) -> u32?:
 # Whether a load or a store is of the heap, at an offset that a hook can take.
 fn on_heap(i: &Ins) -> bool:
     word2(i) >> 32 == u64(HEAP) && word(i) <= 0xFFFF_FFFF
+
+# Writes what site `number` of `f`, whose code is from `origin`, is.
+fn site(f: &Func, origin: u32?, number: u32, sites: &mut Out) -> void:
+    sites.w.u32(number)
+    name := f.name.strip_suffix("#0").unwrap_or(f.name.clone())
+    item := f.origin_item.clone().unwrap_or("")
+    reason := match count_note(f, origin):
+        .Some(note) => reason_text(&note.reason)
+        .None => "source call"
+    sites.w.str(name)
+    sites.w.str(item)
+    sites.w.u32(source_origin(f, origin).or(f.origin_root).unwrap_or(0xFFFF_FFFF))
+    sites.w.str(reason)
+
+# A function in the low-level IR that is being hooked.
+struct Hooked:
+    out: low.Func
+    # Its names, whose new ones call the hooks.
+    body: List[Ins]
+    names: u32
+    # The type of a reference.
+    word: Ty
+
+impl Hooked:
+    # Calls the hook `to`, which gives a value if `gives`.
+    fn hook(&mut self, to: u32, at: u32?, args: &List[u32], gives: bool) -> u32:
+        self.body.push(.Call(to, Site { at, tail: false }))
+        self.names += 1
+        ty := if gives: Option.Some(self.word) else: .None
+        self.out.add(.Call, ty, args, imm=u64(self.names - 1))
+
+    fn number(&mut self, n: u64) -> u32:
+        self.out.number(self.word, n)
+
+    # The reference to `off` bytes past address `at`.
+    fn reference(&mut self, at: u32, off: u64) -> u32:
+        ref_ := self.out.add(.RefOf, .Some(self.word), &[at])
+        if off == 0:
+            return ref_
+        by := self.number(off)
+        self.out.add(.Add, .Some(self.word), &[ref_, by])
+
+# `instrument` of a function in the low-level IR, whose instructions are not in
+# `f.body`. The values of a call come right after it, so what a hook does after a
+# call comes after those.
+fn instrument_low(f: &mut Func, l: &Linker, calls: &Calls, next: u32, sites: &mut Out) -> u32:
+    let next = next
+    let .Some(packed) = &f.packed else:
+        return next
+    let (c, stack) = opened(packed)
+    names := names(&f.body)
+    generated := f.origin_item.is_none()
+    let mut h = Hooked {
+        out: low.Func {
+            params: c.params.clone(),
+            results: c.results.clone(),
+            vars: c.vars.clone(),
+        },
+        body: replace(&mut f.body, []),
+        names: u32(names.len()),
+        word: if f.memory64: .I64 else: .I32
+    }
+    class := if f.memory64: I64 else: I32
+    let mut origins: List[u32?] = []
+    let mut to: List[u32] = List::with_capacity(c.op.len())
+    # Which addresses are the exchange buffer's, which no hook takes.
+    let mut exchange: List[bool] = List::with_capacity(c.op.len())
+    # What the call before gave to its first hook, until the second is there.
+    let open: (u32, u32?)? = .None
+    let b: usize = 0
+    for i in 0..c.op.len():
+        o := c.op[i]
+        match open:
+            .Some((saved, at)) if o != .Result =>
+                _ := h.hook(calls.mark, at, &[saved], true)
+                open = .None
+            _ => pass
+        if b < c.blocks.len() && usize(c.blocks[b]) == i:
+            _ := h.out.block()
+            h.out.next[b] = c.next[b]
+            b += 1
+        let (from, end) = c.operands(i)
+        args := [for a in from..end => to[usize(c.args[a])]]
+        origin := f.low_origins.get(i).unwrap_or(.None)
+        let name: Ins? = match o:
+            .Call => .Some(h.body[names[usize(c.imm[i])]])
+            .SetNamed => .Some(h.body[names[usize(c.imm[i])]])
+            _ => .None
+        far := !args.is_empty() && exchange[usize(c.args[from])]
+        exchange.push(o == .Exchange || o == .Offset && far)
+        heap := !args.is_empty() && !far && c.imm[i] <= 0xFFFF_FFFF
+        let counts = false
+        match name:
+            .Some(.Call(callee, _)) => counts = l.action(callee).is_some()
+            .Some(.GlobalSet(g)) =>
+                match &l.m.globals[g]:
+                    .Storage(_, _, v) if v == class =>
+                        _ := h.hook(calls.observe, .None, &args, false)
+                    _ => pass
+            _ => pass
+        hooked := counts || (o == .Call || o == .CallValue) && !generated
+        if hooked:
+            at := name.and_then(fn(i): call_anchor(&i))
+            site(f, origin, next, sites)
+            n := h.number(u64(next))
+            enter := if generated: calls.generated else: calls.mark
+            open = .Some((h.hook(enter, at, &[n], true), at))
+            next += 1
+        if heap && (o == .LoadS || o == .LoadU || o == .LoadBit) && c.size[i] <= 8:
+            at := h.reference(args[0], 0)
+            let (off, width) = (h.number(c.imm[i]), h.number(u64(c.size[i])))
+            _ := h.hook(calls.header, .None, &[at, off, width], false)
+        if o == .Copy && !exchange[usize(c.args[from + 1])]:
+            at := h.reference(args[1], 0)
+            let (off, width) = (h.number(0), h.number(c.imm[i]))
+            _ := h.hook(calls.header, .None, &[at, off, width], false)
+        v := h.out.add(o, c.ty[i], &args, imm=c.imm[i], size=c.size[i])
+        # The call is no longer the last thing that the function does.
+        h.out.known[usize(v)] = if hooked: c.known[i] & ~TAIL else: c.known[i]
+        to.push(v)
+        let bytes: u32? = .None
+        # Any word may be an address, as above.
+        if heap && o == .Store && c.size[i] >= 4:
+            ty := c.ty[usize(c.args[from + 1])]
+            if ty == .Some(.I32) || ty == .Some(.I64):
+                bytes = .Some(h.number(u64(c.size[i])))
+        else if heap && o == .Copy:
+            bytes = .Some(h.number(c.imm[i]))
+        else if heap && o == .Move:
+            bytes = .Some(if f.memory64: args[2] else: h.out.add(.Narrow, .Some(.I32), &[args[2]]))
+        match bytes:
+            .Some(n) =>
+                at := h.reference(args[0], if o == .Store: c.imm[i] else: 0)
+                _ := h.hook(calls.escape_range, .None, &[at, n], false)
+            .None => pass
+        # What a hook adds is no count of the program's.
+        for k in origins.len()..h.out.op.len():
+            origins.push(if u32(k) == v: origin else: source_origin(f, origin))
+    code := closed(&h.out, stack)
+    f.origins = .Some([for _ in &h.body => .Some(u32(code.len()))])
+    f.body = h.body
+    if !f.low_origins.is_empty():
+        f.low_origins = origins
+    f.packed = .Some(Packed { bytes: code, head: 1, locals: 0 })
+    next
 
 fn instrument(f: &mut Func, l: &Linker, calls: &Calls, next: u32, sites: &mut Out) -> u32:
     let next = next
@@ -135,16 +287,7 @@ fn instrument(f: &mut Func, l: &Linker, calls: &Calls, next: u32, sites: &mut Ou
             origin := match &f.origins:
                 .Some(all) => all[k]
                 .None => .None
-            sites.w.u32(next)
-            name := f.name.strip_suffix("#0").unwrap_or(f.name.clone())
-            item := f.origin_item.clone().unwrap_or("")
-            reason := match count_note(f, origin):
-                .Some(note) => reason_text(&note.reason)
-                .None => "source call"
-            sites.w.str(name)
-            sites.w.str(item)
-            sites.w.u32(source_origin(f, origin).or(f.origin_root).unwrap_or(0xFFFF_FFFF))
-            sites.w.str(reason)
+            site(f, origin, next, sites)
             e.upto(k)
             enter := hook(if generated: calls.generated else: calls.mark)
             e.put(&[number(u64(next)), enter, set(saved)], k, k + 1)
@@ -229,6 +372,107 @@ tests:
             .None => pass
         _ := run(&mut l, &hooks())
         body(&l, 0)
+
+    # A function in the low-level IR of source `item`, whose instructions `write` adds
+    # past its parameter's address and which names `body`, once hooked: each
+    # instruction with its operands, and a call with whom it calls.
+    fn low_hooked(item: string?, body: List[Ins], write: fn(&mut low.Func, u32) -> void) -> string:
+        let mut c = low.Func { params: [.I32] }
+        _ := c.block()
+        _ := c.add(.Param, .Some(.I32), &[], imm=0)
+        at := c.add(.Heap, .Some(.Ptr), &[])
+        write(&mut c, at)
+        _ := c.add(.Return, .None, &[])
+        let mut l = made(
+            &[(0, 0, ""), (0, 0, ""), (0, 0, ""), (0, 0, ""), (0, 0, ""), (0, 0, ""), (0, 0, "")],
+        )
+        l.m.globals = [.Storage(key(7), 0, I32)]
+        l.m.funcs[0] = .Some(
+            Func {
+                origin_item: item,
+                origins: .Some([for _ in &body => .None]),
+                body,
+                low_origins: [for k in 0..c.op.len() => .Some(u32(k))],
+                packed: .Some(Packed { bytes: closed(&c, 0), head: 1, locals: 0 }),
+            },
+        )
+        _ := run(&mut l, &hooks())
+        let .Some(f) = &l.m.funcs[0] else:
+            return "gone"
+        let (c, _) = opened(&f.packed.clone().unwrap())
+        assert_equal(c.verify(), .None)
+        assert_equal(f.low_origins.len(), c.op.len())
+        named := names(&f.body)
+        let mut rows: List[string] = []
+        for i in 2..c.op.len() - 1:
+            let (from, end) = c.operands(i)
+            let mut row = debug(c.op[i]).strip_prefix("Op.").unwrap_or("")
+            if c.op[i] == .Const:
+                row = "${c.imm[i]}"
+            else if c.op[i] == .Call:
+                match f.body[named[usize(c.imm[i])]]:
+                    .Call(to, _) => row = "call $to"
+                    _ => pass
+            for a in from..end:
+                row = "$row %${c.args[a]}"
+            rows.push(row)
+        rows.join("; ")
+
+    it("a direct call has a site, whose hook after it comes past its values"):
+        calls := fn() -> List[Ins]: [.Call(5, Site { at: 0, tail: false })]
+        write := fn(c: &mut low.Func, _at: u32):
+            call := c.add(.Call, .Some(.I32), &[], imm=0)
+            c.known[usize(call)] = TAIL
+            second := c.add(.Result, .Some(.I32), &[], imm=1)
+            _ := c.add(.Add, .Some(.I32), &[call, second])
+        assert_equal(
+            low_hooked(.Some("main.f"), calls(), write),
+            "1; call 1 %2; call 5; Result; call 1 %3; Add %4 %5",
+        )
+        assert_equal(low_hooked(.None, calls(), write), "call 5; Result; Add %2 %3")
+
+    it("a direct load reports its address, and a store what it wrote"):
+        assert_equal(
+            low_hooked(
+                .None,
+                [],
+                fn(c: &mut low.Func, at: u32): _ := c.add(.LoadU, .Some(.I32), &[at], imm=8, size=2)
+            ),
+            "RefOf %1; 8; 2; call 4 %2 %3 %4; LoadU %1",
+        )
+        assert_equal(
+            low_hooked(.None, [], fn(c: &mut low.Func, at: u32):
+                five := c.number(.I64, 5)
+                _ := c.add(.Store, .None, &[at, five], imm=8, size=8)
+                _ := c.add(.Store, .None, &[at, five], size=1)
+            ),
+            "5; Store %1 %2; 8; RefOf %1; 8; Add %5 %6; call 6 %7 %4; Store %1 %2",
+        )
+
+    it("a direct copy reports what it reads and what it wrote"):
+        assert_equal(
+            low_hooked(.None, [], fn(c: &mut low.Func, at: u32):
+                five := c.number(.I64, 5)
+                source := c.add(.Offset, .Some(.Ptr), &[at, five])
+                _ := c.add(.Copy, .None, &[at, source], imm=16)
+                _ := c.add(.Move, .None, &[at, source, five])
+            ),
+            "5; Offset %1 %2; RefOf %3; 0; 16; call 4 %4 %5 %6; Copy %1 %3; 16; "
+            + "RefOf %1; call 6 %10 %9; Move %1 %3 %2; Narrow %2; RefOf %1; call 6 %14 %13",
+        )
+
+    it("a direct store in a variable that can hold an address reports it"):
+        # The name past an object's word, which is the sum of two.
+        assert_equal(
+            low_hooked(.None, [.Glue(4), i32c(1), ins(op.I32_ADD), .GlobalSet(0)], fn(
+                c: &mut low.Func,
+                _at: u32,
+            ):
+                word := c.add(.Named, .Some(.I32), &[], imm=0)
+                _ := c.add(.SetNamed, .None, &[word], imm=1)
+            ),
+            "Named; call 3 %2; SetNamed %2",
+        )
 
     it("a source call has a site, and a call that no source made has none"):
         assert_equal(

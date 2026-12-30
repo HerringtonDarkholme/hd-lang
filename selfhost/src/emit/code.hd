@@ -215,7 +215,7 @@ impl Code:
 
     ## What a call of symbol `id` does to a count, when it is a count helper
     ## or a count shim (`views::helper_count_action`).
-    fn count_action(&self, id: u32) -> CountAction?:
+    pub fn count_action(&self, id: u32) -> CountAction?:
         match self.name(id)?:
             .Helper(h) =>
                 match h:

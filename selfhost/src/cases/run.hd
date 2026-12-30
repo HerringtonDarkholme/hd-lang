@@ -161,6 +161,7 @@ tests:
 
         fn module!(
             &mut self,
+            goal: Goal,
             build: Build,
             program: Program,
             asked: List[Asked],

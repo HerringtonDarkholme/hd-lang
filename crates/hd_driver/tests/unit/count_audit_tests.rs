@@ -54,23 +54,29 @@ fn emitted_pairs_on(wasm_target: WasmTarget) {
     );
     let store = hd_cache::MemoryStore::default();
     let host = hd_testkit::serial_host(&sources, &store);
-    let out = build_packages(
-        &host,
-        "std",
-        &Packages {
-            wasm_target,
-            checked: true,
-            report: true,
-            ..Packages::default()
-        },
-        &Goal::Program {
-            entry: "rt_count_pair_tests".into(),
-        },
-    );
-    assert!(!out.diags.has_errors(), "{}", out.render());
-    let wasm = out.wasm.expect("checked program builds");
+    let build = |target| {
+        let out = build_packages(
+            &host,
+            "std",
+            &Packages {
+                wasm_target,
+                target,
+                checked: true,
+                report: true,
+                ..Packages::default()
+            },
+            &Goal::Program {
+                entry: "rt_count_pair_tests".into(),
+            },
+        );
+        assert!(!out.diags.has_errors(), "{}", out.render());
+        out.wasm.expect("checked program builds")
+    };
+    let wasm = build(EngineTarget::V8);
     #[cfg(feature = "native")]
-    reports_on_native(wasm_target, &wasm);
+    for wasm in [&wasm, &build(EngineTarget::Native)] {
+        reports_on_native(wasm_target, wasm);
+    }
     run_detector(
         &wasm,
         r"
@@ -78,7 +84,7 @@ fn emitted_pairs_on(wasm_target: WasmTarget) {
         const rows=report.countPairRows(module,instance);
         assert.ok(rows, 'metadata exists');
         assert.deepEqual(rows.filter(r=>r.function.includes('/redundant')), [{
-          function:'std/rt_count_pair_tests/redundant', file:'rt_count_pair_tests/mod.hd', line:11, reason:'source call', count:'3'
+          function:'std/rt_count_pair_tests/redundant', file:'rt_count_pair_tests/mod.hd', line:12, reason:'source call', count:'3'
         }]);
         assert.equal(rows.some(r=>r.function.includes('/needed_')),false,JSON.stringify(rows));
         assert.equal(snapshots[0].find(r=>r.function.endsWith('/redundant')).count,'3');
@@ -88,7 +94,7 @@ fn emitted_pairs_on(wasm_target: WasmTarget) {
         // snapshot's difference: those three, not the cumulative six.
         await host.run(instance,'hd.init','hd.poll');
         assert.deepEqual(snapshots.at(-1).filter(r=>r.function.includes('/redundant')), [{
-          function:'std/rt_count_pair_tests/redundant', file:'rt_count_pair_tests/mod.hd', line:11, reason:'source call', count:'3'
+          function:'std/rt_count_pair_tests/redundant', file:'rt_count_pair_tests/mod.hd', line:12, reason:'source call', count:'3'
         }], 'a repeated snapshot does not double count');
     ",
     );
@@ -113,6 +119,42 @@ fn reports_on_native(wasm_target: WasmTarget, wasm: &[u8]) {
         ran.status == 0 && report.starts_with("cycles freed: "),
         "the native host on {wasm_target:?} reports what it freed: {report}"
     );
+    let sites = sites(wasm);
+    let pairs: Vec<_> = String::from_utf8_lossy(&ran.stdout)
+        .lines()
+        .map(|line| {
+            let (site, count) = line.split_once(' ').expect("a site and its count");
+            let (function, line, reason) = &sites[&site.parse().unwrap()];
+            (function.clone(), *line, reason.clone(), count.to_owned())
+        })
+        .filter(|(function, ..)| function.contains("/redundant") || function.contains("/needed_"))
+        .collect();
+    let redundant = "std/rt_count_pair_tests/redundant".to_owned();
+    assert_eq!(
+        pairs,
+        [(redundant, 12, "source call".to_owned(), "3".to_owned())],
+        "the functions of the machine have the same pairs"
+    );
+}
+
+/// The function, the line and the reason of each count site of `wasm`.
+#[cfg(all(feature = "checked-report", feature = "native"))]
+fn sites(wasm: &[u8]) -> std::collections::BTreeMap<u32, (String, u32, String)> {
+    const NAME: &str = "hd.count.sites";
+    let sections = hd_run::sections_of(wasm, &[], &[NAME]).expect("sections");
+    let [(_, section)] = sections[..] else {
+        panic!("one section of sites");
+    };
+    // Its name, after one byte that says how long it is, and a version.
+    let mut left = hd_base::wire::Reader::new(&section[1 + NAME.len() + 1..]);
+    let mut out = std::collections::BTreeMap::new();
+    while !left.at_end() {
+        let (id, function) = (left.u32(), left.str().to_owned());
+        left.str();
+        let line = left.u32();
+        out.insert(id, (function, line, left.str().to_owned()));
+    }
+    out
 }
 
 fn run_detector(wasm: &[u8], check: &str) {
