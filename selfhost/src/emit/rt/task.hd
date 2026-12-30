@@ -14,7 +14,6 @@ use pkg.emit.layout.{HEADER, Leaf}
 use pkg.emit.op
 use pkg.emit.op.mem
 use pkg.emit.rt.boundary.{arg_classes, classes, stored}
-use pkg.emit.rt.context.{begin_roots, push_context, push_providers, release_all, root_rows}
 use pkg.emit.rt.entry.Root
 use pkg.emit.rt.frame.{
     ABANDONED,
@@ -505,7 +504,8 @@ let ENDED: u32 = 0xFFFF_FFFE
 ## `hd.poll(ctx) -> status` of a root that suspends. The first poll makes
 ## its frame and claims it for this driver; each polls it, again while an
 ## abandon, an aborted operation or a signal asks for it.
-pub fn root_poll(p: &Program, r: &Root, results: &List[u8]) -> Unit:
+pub fn root_poll(p: &Program, r: &Root) -> Unit:
+    results := r.results
     ptr := if p.memory64: I64 else: I32
     let mut f = p.func("rt:entry_poll", [I32], [I32])
     root := f.local(ptr)
@@ -514,21 +514,8 @@ pub fn root_poll(p: &Program, r: &Root, results: &List[u8]) -> Unit:
     f.global_get(.Root)
     f.on_addr(op.I32_EQZ)
     f.then()
-    let mut rows = root_rows(r.providers)
-    match r.context:
-        .Some(entries) => rows += root_rows(entries)
-        .None => pass
-    let mut roots = begin_roots(&mut f, p, rows)
-    owned := push_providers(&mut f, p, r.providers, &mut roots)
-    let made: u32? = match r.context:
-        .Some(entries) => push_context(&mut f, p, entries, &mut roots)
-        .None => .None
-    f.inst(r.main)
+    f.run(with_parts(.RootStart(r.main, r.providers.clone(), r.context.clone())))
     f.global_set(.Root)
-    release_all(&mut f, &owned)
-    match made:
-        .Some(context) => release_all(&mut f, &[context])
-        .None => pass
     f.get(0)
     f.with_i32(op.I32_ADD, 1)
     f.global_set(.Owner)

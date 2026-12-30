@@ -407,15 +407,8 @@ pub fn open_resumed(em: &mut Em) -> Result[void, string]:
     for (p, off) in &em.susp.frame.bytes.clone():
         let .Some(ls) = em.locals.get(&p).copied() else:
             continue
-        let at = ls[0]
-        match em.captured.get(&p).copied():
-            .Some((base, _)) =>
-                # One named in place, whose values are in locals too.
-                m := memory(em, em.b.local_ty[usize(p)])?
-                em.code.push_leaves(FRAME, off, &m.leaves)
-                em.set_all(&*ls)
-                at = base
-            .None => pass
+        # One named in place has its values in locals.
+        at := em.captured.get(&p).map_or(ls[0], fn(c): c._0)
         if at != FRAME:
             indirect.address(em, FRAME, off)
             em.code.set(at)

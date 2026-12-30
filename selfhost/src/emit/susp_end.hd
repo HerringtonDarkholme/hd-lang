@@ -141,8 +141,8 @@ fn saved(em: &mut Em, first: &List[Saved], frame: &Frame, n: usize) -> List[bool
         skipped.extend((*(*ls)).clone())
     for (p, _) in &frame.bytes:
         match em.locals.get(&p):
-            .Some(ls) => skipped.extend((*(*ls)).clone())
-            .None => pass
+            .Some(ls) if frame.of(p).is_none() => skipped.extend((*(*ls)).clone())
+            _ => pass
     for (l, _, _) in first:
         skipped.push(l)
     for l in &skipped:

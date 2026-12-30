@@ -286,6 +286,9 @@ pub struct Lower['a]:
     # what lies in another one, which a store leaves as it is.
     pub homes: Map[u32, u32] = {}
     named: Set[u32] = Set::new()
+    # Where a local reference to a capture in variables finds it: bytes that nothing
+    # changes, and that count nothing.
+    pub fields: Map[u32, u32] = {}
     # The locals that a reference may reach.
     pub cells: Map[u32, Cell] = {}
     # The values that a move leaves a part of empty.
@@ -1472,7 +1475,12 @@ impl['a] Lower['a]:
     #
     # Cost: O(steps), and the values of each type on the way.
     pub fn walk(&mut self, p: &Place) -> Result[(At, u32), string]:
-        let (at, ty) = self.root(p)?
+        root := self.root(p)?
+        self.walk_from(p, root)
+
+    ## The same from the root that `from` says and its type.
+    pub fn walk_from(&mut self, p: &Place, from: (At, u32)) -> Result[(At, u32), string]:
+        let (at, ty) = from
         let mut at = at
         let ty = ty
         let k: usize = 0

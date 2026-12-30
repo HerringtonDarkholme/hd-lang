@@ -36,6 +36,7 @@ std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 app/main/read#0
 app/main/read#0.poll
+app/main/read#0.drop
 app/main/read#0.cancel
 std/rt.alloc/alloc#0
 std/rt.alloc/init_table#0
@@ -185,6 +186,7 @@ std/text/impl StringBuilder.value_new#0
 std/text/impl StringBuilder.room_text#0
 app/main/read#0
 app/main/read#0.poll
+app/main/read#0.drop
 app/main/read#0.cancel
 std/rt.checked/freed#0
 std/rt.entry/host_provider#0 [Console]
@@ -284,6 +286,7 @@ rt:opaque
 rt:panic#7
 rt:panic#8
 rt:entry_poll
+rt:root_start
 rt:panic#9
 rt:pending_cancel
 rt:memory_fill/0/0
@@ -324,6 +327,7 @@ std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 app/main/read#0
 app/main/read#0.poll
+app/main/read#0.drop
 app/main/read#0.cancel
 std/rt.alloc/retain_known#0
 std/rt.alloc/alloc#0
@@ -389,6 +393,7 @@ rt:cycle_trace
 rt:cycle_release
 rt:cycle_free
 rt:entry_poll
+rt:root_start
 rt:panic#10
 rt:new/class-4
 rt:new
@@ -451,6 +456,7 @@ std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 app/main/read#0
 app/main/read#0.poll
+app/main/read#0.drop
 app/main/read#0.cancel
 std/rt.entry/host_provider#0 [Console]
 std/rt.checked/released#0
@@ -528,6 +534,7 @@ rt:opaque
 rt:panic#10
 rt:panic#11
 rt:entry_poll
+rt:root_start
 rt:panic#12
 rt:pending_cancel
 rt:memory_copy/0/0

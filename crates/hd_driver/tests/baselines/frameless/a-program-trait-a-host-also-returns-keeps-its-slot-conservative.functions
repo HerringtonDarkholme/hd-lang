@@ -99,6 +99,7 @@ rt:wake_slot
 rt:panic#7
 rt:panic#8
 rt:entry_poll
+rt:root_start
 rt:panic#9
 rt:alloc_class/3
 rt:alloc_class/1

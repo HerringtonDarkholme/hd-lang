@@ -203,6 +203,27 @@ impl Rt:
         at := self.bytes(size, 8)
         self.referred(at)
 
+    ## Copies `n` bytes from `from` to `to`, as they were before.
+    pub fn move_(&mut self, to: u32, from: u32, n: u32) -> void:
+        let (to, from, n) = (self.address(to), self.address(from), self.long_of(n))
+        _ := self.f.add(.Move, .None, &[to, from, n])
+
+    ## Sets the `n` bytes at `to` to the low byte of `byte`.
+    pub fn fill(&mut self, to: u32, byte: u32, n: u32) -> void:
+        let (to, n) = (self.address(to), self.long_of(n))
+        _ := self.f.add(.Fill, .None, &[to, byte, n])
+
+    ## The values `vs` that a call gave, for more calls to follow. One kept by
+    ## address, of `room` bytes, is in the frame that the callee just left: it is
+    ## copied to one of this function, whose bytes stay as they are until the next
+    ## call. A `room` of 0 is a value in others.
+    pub fn hold(&mut self, vs: List[u32], room: u32) -> List[u32]:
+        if room == 0:
+            return vs
+        at := self.room(room)
+        self.copy(at, vs[0], room)
+        [at]
+
     # What the unit names.
 
     fn symbol(&mut self, s: Sym) -> u32:
