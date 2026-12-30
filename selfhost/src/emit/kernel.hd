@@ -230,9 +230,9 @@ fn text_intrinsic(em: &mut Em, i: u32, key: string, args: &List[u32]) -> Result[
                 em.code.panic_with(Helper.PanicStr, 2)
         return .Ok(())
     if key == "bytes_at":
-        return text.at(em, i, args[0], args[1], !cleared(em, i))
+        return text.at(em, i, args[0], args[1], !em.b.call_check_cleared(usize(i)))
     if key == "bytes_slice":
-        return text.slice(em, i, args, !cleared(em, i))
+        return text.slice(em, i, args, !em.b.call_check_cleared(usize(i)))
     if key == "char_from_scalar":
         return text.char_from_scalar(em, i, args[0])
     if key == "format_int":
@@ -324,13 +324,6 @@ fn text_intrinsic(em: &mut Em, i: u32, key: string, args: &List[u32]) -> Result[
     if drive.task(em, i, &key, args)?:
         return .Ok(())
     .Err("intrinsic $key")
-
-## Whether a proof cleared the bounds test of call `i`
-## (`Body::call_check_cleared`).
-fn cleared(em: &Em, i: u32) -> bool:
-    match em.b.call_footer(usize(i)):
-        .Some(at) => em.b.extra[at] == 0 && em.b.extra[at + 1] == 0 && em.b.extra[at + 2] == 1
-        .None => false
 
 ## The bits of `r` when it is a constant of one `i64`.
 fn word_of(em: &mut Em, r: u32) -> u64?:
@@ -511,23 +504,7 @@ fn high_half(em: &mut Em) -> void:
     em.code.i64(32)
     em.code.op(op.I64_SHR_U)
 
-## The operator of each builtin operation that has one, in the order of
-## `hd_base::BuiltinOp`.
-let OPERATORS: List[u32] = [
-    tag.P_ADD,
-    tag.P_SUB,
-    tag.P_MUL,
-    tag.P_DIV,
-    tag.P_REM,
-    tag.P_NEG,
-    tag.P_BIT_AND,
-    tag.P_BIT_OR,
-    tag.P_BIT_XOR,
-    tag.P_NOT,
-    tag.P_SHL,
-    tag.P_SHR,
-    tag.P_EQ,
-]
+let B_EQ: u8 = 12
 let B_PARTIAL_CMP: u8 = 14
 let B_ABS: u8 = 15
 let B_COPYSIGN: u8 = 21
@@ -589,8 +566,8 @@ fn operator(em: &mut Em, i: u32, self_ty: u32, b: u8, args: &List[u32]) -> Resul
         _ => pass
     if !prim:
         return .Err("a builtin call on another type")
-    if usize(b) < OPERATORS.len():
-        operate(em, i, OPERATORS[usize(b)], args)?
+    if b == B_EQ:
+        operate(em, i, tag.P_EQ, args)?
         return em.store(i)
     classes := em.classes_of(t)?
     single := *classes == [F32]

@@ -49,14 +49,14 @@ app/main/escaping
   %39 = Block - : ()
   %40 = Prim Not [0:usize] : usize
   %41 = Read copy [$7] : usize
-  %42 = Prim Sub [%40 %41] : usize
+  %42 = Prim Sub wraps [%40 %41] : usize
   %43 = Prim Gt [1:usize %42] : bool
   %44 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
   %45 = Block - : never
   %46 = If %43 [%45 -] : ()
   %47 = Read copy [$7] : usize
   %48 = Block - : ()
-  %49 = Prim Add [%47 1:usize] : usize
+  %49 = Prim Add wraps [%47 1:usize] : usize
   %50 = Break L1 %49 : never
   %51 = Block - : usize
   %52 = Scope %51 [] : usize
@@ -75,7 +75,7 @@ app/main/escaping
   %65 = Read copy [$3] : usize
   %66 = Store [ptr %64] 91:usize : ()
   %67 = Read copy [$4] : usize
-  %68 = Prim Add [%67 1:usize] : usize
+  %68 = Prim Add wraps [%67 1:usize] : usize
   %69 = Store [*$2 .len] %68 : ()
   %70 = Break L4 - : never
   %71 = Block - : ()

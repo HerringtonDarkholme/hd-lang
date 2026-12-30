@@ -48,7 +48,7 @@ fn kept(n: i32) -> i32:
 >   %29 = Store [$8] %28 : ()
 >   %30 = Read copy [$8] : i32
 >   %31 = Coerce 1:i32 [Identity -] : i32
->   %32 = Prim Add [%30 %31] : i32
+>   %32 = Prim Add wraps [%30 %31] : i32
 >   %33 = Store [$2 .at] %32 : ()
 >   %34 = Read copy [$8] : i32
 >   %35 = Store [$4] %34 : ()
@@ -105,7 +105,7 @@ fn kept(n: i32) -> i32:
 >   %81 = Store [$6] %78 : ()
             total = total + 1
 >   %70 = Read copy [$5] : i32
->   %71 = Prim Add [%70 1:i32] : i32
+>   %71 = Prim Add wraps [%70 1:i32] : i32
 >   %72 = Store [$5] %71 : ()
 >   %73 = Release %72 Operation #3 : ()
             total
@@ -173,7 +173,7 @@ fn fresh(n: i32) -> i32:
 >   %27 = Store [$7] %26 : ()
 >   %28 = Read copy [$7] : i32
 >   %29 = Coerce 1:i32 [Identity -] : i32
->   %30 = Prim Add [%28 %29] : i32
+>   %30 = Prim Add wraps [%28 %29] : i32
 >   %31 = Store [$2 .at] %30 : ()
 >   %32 = Read copy [$7] : i32
 >   %33 = Store [$4] %32 : ()
@@ -224,7 +224,7 @@ fn fresh(n: i32) -> i32:
         out += step()
 >   %65 = Read copy [$1] : i32
 >   %66 = Read copy [$5] : i32
->   %67 = Prim Add [%66 1:i32] : i32
+>   %67 = Prim Add wraps [%66 1:i32] : i32
 >   %68 = Store [$5] %67 : ()
 >   %69 = Read copy [$5] : i32
 >   %70 = Block - : ()
@@ -233,7 +233,7 @@ fn fresh(n: i32) -> i32:
 >   %73 = Break L0 %69 : never
 >   %74 = Block - : i32
 >   %75 = Scope %74 [] : i32
->   %76 = Prim Add [%65 %75] : i32
+>   %76 = Prim Add wraps [%65 %75] : i32
 >   %77 = Store [$1] %76 : ()
     out
 >   %90 = Read copy [$1] : i32

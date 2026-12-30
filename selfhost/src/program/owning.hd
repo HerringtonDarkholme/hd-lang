@@ -14,7 +14,8 @@
 use std.testing.{assert, assert_equal}
 
 use pkg.opt.prove.cx.Cx as Proof
-use pkg.own.cx.{CallMemory, OwnCx, ParameterMode, Pass, Tri, Writes}
+use pkg.own.cx.{CallMemory, Integer, OwnCx, ParameterMode, Pass, Tri, Writes}
+use pkg.mono.scalar.integer_width
 use pkg.program.calls.{Calls, calls}
 use pkg.program.build.{Build, ByType, by_type, Kept}
 use pkg.program.settings.Settings
@@ -25,6 +26,7 @@ use pkg.opt.cleanup.Questions
 use pkg.tir.body.{
     Body,
     CHOICE_BOUND,
+    CHOICE_BUILTIN,
     Callee,
     PROJ_DEREF,
     PROJ_FIELD,
@@ -37,7 +39,7 @@ use pkg.types.intern.NONE
 use pkg.program.effects.{Effects, effects}
 use pkg.program.memory.{read_fields, read_known, read_mask}
 use pkg.program.types.{Types, pass_of}
-use pkg.types.pool.{BOOL, EMPTY_LIST, POISON, STRING, TyData, U32}
+use pkg.types.pool.{BOOL, EMPTY_LIST, POISON, PRIMS, STRING, TyData, U32, USIZE, is_unsigned}
 use pkg.types.wire.Reader
 
 let SUSPENDS: u32 = 1
@@ -391,6 +393,39 @@ impl Owning:
         .Some(.Some((given.get(k)?, suspends)))
 
 impl OwnCx for Owning:
+    fn integer(&self, ty: u32) -> Integer?:
+        let p = ty
+        if ty >= u32(PRIMS):
+            base := self.build.types().strip(ty)
+            match self.build.pool.get(base):
+                .Prim(q) => p = u32(q)
+                _ => return .None
+        if p > u32(USIZE):
+            return .None
+        bits := integer_width(u8(p), self.build.usize_bits)
+        .Some(Integer { bits, signed: !is_unsigned(u8(p)) })
+
+    fn checks_overflow(&self) -> bool:
+        self.job.checked
+
+    fn operator(&self, callee: &Callee) -> u32?:
+        let .TraitMethod(trait_, method, on, args, choice, impl_) = callee else:
+            return .None
+        build := &self.build
+        if on >= u32(PRIMS):
+            base := build.types().strip(on)
+            match build.pool.get(base):
+                .Prim(_) => pass
+                _ => return .None
+        if choice == CHOICE_BUILTIN:
+            return build.item(method).operator
+        let (_, by) = build.forwarded(trait_, on, args, impl_)
+        build.item(build.impl_method(by, method)?).operator
+
+    fn range_checked(&self, callee: &Callee) -> bool:
+        calls := &self.kept.calls
+        calls.is_named(callee, "bytes_at") || calls.is_named(callee, "bytes_slice")
+
     fn parameter_mode(&self, ty: u32, function: bool) -> ParameterMode:
         if function: self.ty(ty).input else: self.ty(ty).value
 

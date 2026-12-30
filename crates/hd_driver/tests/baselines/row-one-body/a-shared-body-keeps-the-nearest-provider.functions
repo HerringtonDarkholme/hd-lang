@@ -67,7 +67,6 @@ rt:panic#0
 rt:ctx_find
 rt:release_known
 rt:panic#1
-rt:panic#2
 rt:frame_ensure#0
 rt:cancel_child
 rt:ctx_new
@@ -81,6 +80,7 @@ rt:frame_ensure#1
 rt:frame#1
 rt:frame_ensure#2
 rt:frame#2
+rt:panic#2
 rt:frame#3
 rt:frame#4
 rt:entry_init

@@ -633,7 +633,7 @@ is readonly; `Read [@g]` has the binding's type.
 
 | Tag | Operands | Type rule |
 | --- | --- | --- |
-| `Prim` | a: the operator (`PRIM_OPS` in `selfhost/src/tir/tag.hd`), b: `[operands]` (one or two; three for `Select`: a `bool`, then the value if true and if false, which `pkg.opt.select` writes) | arithmetic, bitwise and shifts: the operand type; comparisons: `bool`; conversions: the target; `Select`: its value operands'. Only on primitive types |
+| `Prim` | a: the operator (`PRIM_OPS` in `selfhost/src/tir/tag.hd`), its proofs, and in an elaborated body its mode (invariant 19), b: `[operands]` (one or two; three for `Select`: a `bool`, then the value if true and if false, which `pkg.opt.select` writes) | arithmetic, bitwise and shifts: the operand type; comparisons: `bool`; conversions: the target; `Select`: its value operands'. Only on primitive types |
 | `And`, `Or` | a: left, b: right `Block` | `bool`; the right block runs only when needed |
 | `Call` | a: `[callee]`, b: `[arguments, providers]` | the callee's result, substituted; `Suspend[T]` when the callee suspends and the call is plain (a cold call) |
 | `CallValue` | a: function value, b: `[arguments, providers]` | the function type's result |
@@ -1114,7 +1114,28 @@ The verifier checks each of these:
     scope may pass a guard, without rescanning nested scopes. Cost is
     linear in decoded bodies and the rows of the copies simplified.
     The driver records the callee read for incremental invalidation.
-19. (Unused.)
+19. **Each integer operation states its mode**: what it does where its
+    operands have no result (`MODE` in `selfhost/src/tir/tag.hd`). `+`,
+    `-`, `*`, `**`, unary `-`, `/`, `%`, `<<` and `>>` of an elaborated
+    body on integers have one of these modes; no other `Prim` has one,
+    and no body before elaboration.
+    - `proven`: there is no such operand. The word's `exact` proof, a
+      constant shift count below the width, or a constant divisor that is
+      not zero (nor -1 of a signed `/`) says so.
+    - `wraps`: it keeps the low bits, or masks the shift count, as in a
+      body whose arithmetic wraps (`types.arith.release`). No `/` or `%`.
+    - The panics it tests for: `overflow` (`integer-overflow`), `zero`
+      (`integer-division-by-zero`) and `shift` (`invalid-shift`). A signed
+      `/` may test for the first two.
+
+    `pkg.opt.modes` writes them after SIMD legalization, and
+    `pkg.tir.owned.modes` states the rule once, for that pass and for the
+    verifier. It reads `usize` at the target's width. The pass also makes a
+    builtin operator's `Call`, which generic code keeps, the `Prim` that it
+    is. So a backend translates each operation and decides none. A cleared
+    range test says the same of an index: `IN_RANGE` on a `StrIndex`, or
+    the cleared footer of a call of `bytes_at` or `bytes_slice`, and nowhere
+    else.
 20. Every place operand is well formed: it decodes, a local root names a
     local of the body, a value root precedes the user and is visible there, a frame root occurs only in tier 2, and a
     pointer root is the whole place of a `Read` or a `Store`.
@@ -1168,6 +1189,7 @@ The verifier checks each of these:
 same with 23 in place of 22, for a body after the ownership passes.
 On an instance body `pkg.tir.owned.verify` checks 24 too, wherever it runs:
 one pass over the columns and the calls, O(1) per type by its flags.
+On an elaborated one it checks 19 and 25 too, in O(1) an instruction.
 The check stage runs it on each body it gives (`pkg.check.give`) in debug
 compilers, allocation/count audit builds, or explicit verification
 (`HD_VERIFY=1` in the CLI and CI, `Packages::verify_tir` for embedders), and

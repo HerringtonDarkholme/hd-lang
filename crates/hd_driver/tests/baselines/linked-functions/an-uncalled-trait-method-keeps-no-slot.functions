@@ -23,8 +23,8 @@ std/rt.alloc/take#0
 rt:dyn_slot
 rt:hd:Console/write_sync
 rt:panic#0
-rt:panic#1
 rt:panic_with
+rt:panic#1
 rt:panic#2
 rt:release_ref
 rt:fmt_i64

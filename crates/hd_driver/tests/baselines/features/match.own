@@ -47,7 +47,7 @@ fn read_match(s: Shape) -> usize:
 >   %14 = Break L0 %13 : never
 >   %15 = Block - : usize
 >   %16 = Scope %15 [] : usize
->   %17 = Prim Add [%11 %16] : usize
+>   %17 = Prim Add wraps [%11 %16] : usize
 >   %18 = Block %17 : usize
 >   %24 = Read borrow [%0 as #1 .0] : string
 >   %25 = Store [$2] %24 : ()
@@ -126,7 +126,7 @@ fn ref_match(s: &Shape) -> usize:
 >   %14 = Break L0 %13 : never
 >   %15 = Block - : usize
 >   %16 = Scope %15 [] : usize
->   %17 = Prim Add [%11 %16] : usize
+>   %17 = Prim Add wraps [%11 %16] : usize
 >   %18 = Block %17 : usize
 >   %25 = Read borrow [*$0 as #1 .0] : string
 >   %26 = Store [$2] %25 : ()

@@ -145,7 +145,7 @@ impl Parser:
 >   %122 = Block - : ()
             self.at += 1
 >   %113 = Read copy [$13] : usize
->   %114 = Prim Add [%113 1:usize] : usize
+>   %114 = Prim Add wraps [%113 1:usize] : usize
 >   %115 = Store [*$0 .at] %114 : ()
 >   %116 = Block - : ()
 >   summary kept [] writes
@@ -174,7 +174,7 @@ impl Parser:
 >   %18 = If %10 [%17 -] : ()
             self.at += 1
 >   %11 = Read copy [$3] : usize
->   %12 = Prim Add [%11 1:usize] : usize
+>   %12 = Prim Add wraps [%11 1:usize] : usize
 >   %13 = Store [*$0 .at] %12 : ()
 >   %17 = Block - : never
             return self.expression()
@@ -327,14 +327,14 @@ fn length_across_write(text: string) -> usize:
 >   %52 = Block - : ()
 >   %53 = Prim Not [0:usize] : usize
 >   %54 = Read copy [$9] : usize
->   %55 = Prim Sub [%53 %54] : usize
+>   %55 = Prim Sub wraps [%53 %54] : usize
 >   %56 = Prim Gt [1:usize %55] : bool
 >   %57 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
 >   %58 = Block - : never
 >   %59 = If %56 [%58 -] : ()
 >   %60 = Read copy [$9] : usize
 >   %61 = Block - : ()
->   %62 = Prim Add [%60 1:usize] : usize
+>   %62 = Prim Add wraps [%60 1:usize] : usize
 >   %63 = Break L2 %62 : never
 >   %64 = Block - : usize
 >   %65 = Scope %64 [] : usize
@@ -353,7 +353,7 @@ fn length_across_write(text: string) -> usize:
 >   %78 = Read copy [$5] : char
 >   %79 = Store [ptr %77] 120:char : ()
 >   %80 = Read copy [$6] : usize
->   %81 = Prim Add [%80 1:usize] : usize
+>   %81 = Prim Add wraps [%80 1:usize] : usize
 >   %82 = Store [$1 .chars .len] %81 : ()
 >   %83 = Break L5 - : never
 >   %84 = Block - : ()

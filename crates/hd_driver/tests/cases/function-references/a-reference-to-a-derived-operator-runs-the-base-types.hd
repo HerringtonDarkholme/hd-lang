@@ -1,0 +1,20 @@
+# @dump: stdout
+# @build: dev | release
+# A newtype's derived operator is its base type's operation, in a generic
+# function's call as through a reference.
+use std.ops.{Add, Neg}
+
+@derive(Neg)
+type Meters(i32)
+
+fn turned[T < Neg](x: T) -> T::Out:
+    -x
+
+fn apply(f: fn(u8, u8) -> u8, a: u8, b: u8) -> u8:
+    f(a, b)
+
+pub fn main() -> void $ Console:
+    println("${turned(Meters(3))}")
+    back := Meters::neg
+    println("${back(Meters(5))}")
+    println("${apply(u8::add, 200, 55)}")

@@ -1,6 +1,6 @@
 ## Verifies a body after the ownership passes, or after elaboration and the
 ## lowerings after it: the invariants of every
-## body, 10 and 23 to 25.
+## body, 10, 19 and 23 to 25.
 use std.mem.replace
 use std.ops.FnMut
 use pkg.own.cx.OwnCx
@@ -19,6 +19,7 @@ use pkg.tir.owned.balance.balance
 use pkg.tir.owned.borrows.borrows
 use pkg.tir.owned.counted.counted
 use pkg.tir.owned.emptied.emptied
+use pkg.tir.owned.modes.modes
 use pkg.tir.owned.raw_owners.raw_owners
 use pkg.tir.owned.rows.{closed, decided, lowered, wrappers}
 use pkg.tir.owned.unowned.unowned
@@ -66,6 +67,10 @@ pub fn each_rule(
         lowered(b, &topo, &mut errs)
     closed(b, &*pool, &mut errs)
     found("lowered", errs)
+    if b.phase == ELABORATED:
+        let mut errs: List[VerifyError] = []
+        modes(b, cx, &mut errs)
+        found("modes", errs)
     let mut errs: List[VerifyError] = []
     wrappers(b, cx, &mut errs)
     found("wrappers", errs)

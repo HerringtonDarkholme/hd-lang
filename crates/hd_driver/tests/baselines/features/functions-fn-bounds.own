@@ -76,14 +76,14 @@ fn static_bound(s: string) -> usize:
 >   %30 = Break L0 %29 : never
 >   %31 = Block - : usize
 >   %32 = Scope %31 [] : usize
->   %33 = Prim Add [%32 1:usize] : usize
+>   %33 = Prim Add wraps [%32 1:usize] : usize
 >   %34 = Break L1 %33 : never
 >   %35 = Block - : usize
 >   %36 = Scope %35 [] : usize
 >   %37 = Break L2 %36 : never
 >   %38 = Block - : usize
 >   %39 = Scope %38 [] : usize
->   %40 = Prim Add [%14 %39] : usize
+>   %40 = Prim Add wraps [%14 %39] : usize
 >   %41 = Intrinsic ParamOwned [0:i32] : bool
 >   %42 = Drop [$0] : ()
 >   %43 = Block - : ()
@@ -166,7 +166,7 @@ fn fn_mut(xs: List[string]) -> usize:
 >   %8 = Block - : usize
 >   %9 = Scope %8 [] : usize
 >   %10 = Drop [$2] : ()
->   %11 = Prim Add [%4 %9] : usize
+>   %11 = Prim Add wraps [%4 %9] : usize
 >   %12 = Store [$1] %11 : ()
 >   %13 = Release %12 Operation #3 : ()
 >   %14 = Drop [$1] : ()
@@ -199,7 +199,7 @@ fn fn_mut(xs: List[string]) -> usize:
 >   %41 = Break L1 %40 : never
 >   %42 = Block - : usize
 >   %43 = Scope %42 [] : usize
->   %44 = Prim Add [%38 %43] : usize
+>   %44 = Prim Add wraps [%38 %43] : usize
 >   %45 = Store [*$10] %44 : ()
 >   %46 = Break L2 - : never
 >   %47 = Block - : ()

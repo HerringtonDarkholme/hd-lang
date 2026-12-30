@@ -139,8 +139,8 @@ rt:panic#1
 rt:release_known
 rt:map_seed
 rt:panic#2
-rt:panic#3
 rt:panic_with
+rt:panic#3
 rt:panic#4
 rt:panic#5
 rt:panic#6
@@ -444,8 +444,8 @@ rt:release_known
 rt:retain_known
 rt:map_seed
 rt:panic#2
-rt:panic#3
 rt:panic_with
+rt:panic#3
 rt:panic#4
 rt:panic#5
 rt:new

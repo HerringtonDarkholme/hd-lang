@@ -79,12 +79,12 @@ fn count_while(xs: List[string]) -> usize:
 >   %47 = Block - : usize
 >   %48 = Scope %47 [] : usize
 >   %49 = Drop [$3] : ()
->   %50 = Prim Add [%8 %48] : usize
+>   %50 = Prim Add wraps [%8 %48] : usize
 >   %51 = Store [$2] %50 : ()
 >   %55 = Block - : ()
         i += 1
 >   %52 = Read copy [$1] : usize
->   %53 = Prim Add [%52 1:usize] : usize
+>   %53 = Prim Add wraps [%52 1:usize] : usize
 >   %54 = Store [$1] %53 : ()
     n
 >   %61 = Read copy [$2] : usize
@@ -126,7 +126,7 @@ fn build_while(s: string, k: usize) -> string:
 >   %15 = Block - : ()
         i += 1
 >   %12 = Read copy [$3] : usize
->   %13 = Prim Add [%12 1:usize] : usize
+>   %13 = Prim Add wraps [%12 1:usize] : usize
 >   %14 = Store [$3] %13 : ()
     out
 >   %21 = Read move [$2] : string

@@ -58,7 +58,7 @@ pub fn main() -> void $ Console:
 >   %39 = Read copy [$4] : i64
 >   %40 = Store [ptr %37] 9:i64 : ()
 >   %41 = Read copy [$5] : usize
->   %42 = Prim Add [%41 1:usize] : usize
+>   %42 = Prim Add overflow [%41 1:usize] : usize
 >   %43 = Store [*$3 .len] %42 : ()
 >   %44 = Break L0 - : never
 >   %45 = Block - : ()
@@ -88,9 +88,9 @@ pub fn main() -> void $ Console:
 >   %68 = Prim Conv [%64] : i64
 >   %69 = Drop [$2] : ()
 >   %70 = Call std/text/impl StringBuilder.signed_width[] (%68) : usize
->   %71 = Prim Add [0:usize %58] : usize
->   %72 = Prim Add [%71 1:usize] : usize
->   %73 = Prim Add [%72 %70] : usize
+>   %71 = Prim Add overflow [0:usize %58] : usize
+>   %72 = Prim Add overflow [%71 1:usize] : usize
+>   %73 = Prim Add overflow [%72 %70] : usize
 >   %74 = Call std/text/impl StringBuilder.value_new[] (%73) : string
 >   %75 = Read copy [%74] : string
 >   %76 = Retain %75 Value #0 : ()

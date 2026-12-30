@@ -116,7 +116,7 @@ fn bound(u: User) -> usize:
 >   %29 = Break L1 %25 : never
 >   %30 = Block - : usize
 >   %31 = Scope %30 [] : usize
->   %32 = Prim Add [%15 %31] : usize
+>   %32 = Prim Add wraps [%15 %31] : usize
 >   summary kept [] borrows [$0]
 
 fn bound_mut(u: *mut User, n: string) -> void:
@@ -213,7 +213,7 @@ fn adapter(us: List[User]) -> usize:
 >   %25 = Break L0 %24 : never
 >   %26 = Block - : usize
 >   %27 = Scope %26 [] : usize
->   %28 = Prim Add [%14 %27] : usize
+>   %28 = Prim Add wraps [%14 %27] : usize
 >   %29 = Store [$1] %28 : ()
     n
 >   %47 = Read copy [$1] : usize

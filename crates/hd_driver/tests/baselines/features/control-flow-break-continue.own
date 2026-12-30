@@ -80,7 +80,7 @@ fn until_long(xs: List[string]) -> usize:
 >   %43 = Block - : usize
 >   %44 = Scope %43 [] : usize
 >   %45 = Drop [$5] : ()
->   %46 = Prim Add [%39 %44] : usize
+>   %46 = Prim Add wraps [%39 %44] : usize
 >   %47 = Store [$1] %46 : ()
     n
 >   %65 = Read copy [$1] : usize

@@ -212,6 +212,9 @@ pub struct ItemFacts:
     ## The arguments a call of it only reads through, for an operation with
     ## no body whose declaration says so.
     pub reads: u64? = .None
+    ## The operator (`PRIM_OPS`) such an operation applies to its arguments,
+    ## all values.
+    pub operator: u32? = .None
     ## The row its signature declares, a row type, or `NONE`.
     pub row: u32 = NONE
     ## Whether a lifetime bounds each type parameter of its own.

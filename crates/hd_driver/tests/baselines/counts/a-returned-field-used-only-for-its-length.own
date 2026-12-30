@@ -46,7 +46,7 @@ app/main/query
   %31 = Store [$18] %30 : ()
   %32 = Read copy [$18] : usize
   %33 = Coerce 1:usize [Identity -] : usize
-  %34 = Prim Add [%32 %33] : usize
+  %34 = Prim Add wraps [%32 %33] : usize
   %35 = Store [$3 .at] %34 : ()
   %36 = Read copy [$18] : usize
   %37 = Store [$5] %36 : ()
@@ -84,7 +84,7 @@ app/main/query
   %72 = Break L7 %71 : never
   %73 = Block - : usize
   %74 = Scope %73 [] : usize
-  %75 = Prim Rem [%69 %74] : usize
+  %75 = Prim Rem zero [%69 %74] : usize
   %76 = Store [$10] %75 : ()
   %77 = Read copy [$10] : usize
   %78 = Store [$15] %77 : ()
@@ -129,7 +129,7 @@ app/main/query
   %117 = Break L1 %116 : never
   %118 = Block - : usize
   %119 = Scope %118 [] : usize
-  %120 = Prim Add [%67 %119] : usize
+  %120 = Prim Add wraps [%67 %119] : usize
   %121 = Store [$2] %120 : ()
   %122 = Block - : ()
   %123 = Scope %122 [] : ()

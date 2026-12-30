@@ -57,7 +57,6 @@ rt:panic_str
 rt:panic#0
 rt:release_known
 rt:panic#1
-rt:panic#2
 rt:panic_with
 rt:frame#0
 rt:poll_check
@@ -66,6 +65,7 @@ rt:cancel_leave
 rt:frame_ensure
 rt:cancel_child
 rt:frame#1
+rt:panic#2
 rt:fmt_u64
 rt:frame#2
 rt:entry_init
@@ -220,13 +220,13 @@ rt:panic_str
 rt:panic#0
 rt:release_known
 rt:panic#1
-rt:panic#2
 rt:panic_with
 rt:frame#0
 rt:poll_check
 rt:cancel_enter
 rt:cancel_check
 rt:cancel_leave
+rt:panic#2
 rt:frame_ensure
 rt:cancel_child
 rt:frame#1

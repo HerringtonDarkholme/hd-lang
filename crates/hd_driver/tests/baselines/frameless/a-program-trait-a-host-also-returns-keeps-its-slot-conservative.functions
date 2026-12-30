@@ -57,10 +57,10 @@ rt:panic_str
 rt:panic#0
 rt:release_known
 rt:panic#1
-rt:panic#2
 rt:panic_with
 rt:frame_ensure#0
 rt:cancel_child
+rt:panic#2
 rt:frame#0
 rt:poll_check
 rt:cancel_check

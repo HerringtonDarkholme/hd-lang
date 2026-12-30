@@ -12,13 +12,13 @@ fn half(k: i64) -> i64?:
 > app/main/half
 >   local $0 k: i64 [param read]
 >   %0 = Read copy [$0] : i64
->   %1 = Prim Rem [%0 2:i64] : i64
+>   %1 = Prim Rem proven [%0 2:i64] : i64
 >   %2 = Prim Eq [%1 0:i64] : bool
 >   %8 = If %2 [%7 -] : ()
 >   %10 = Block %9 : i64?
         return .Some(k / 2)
 >   %3 = Read copy [$0] : i64
->   %4 = Prim Div [%3 2:i64] : i64
+>   %4 = Prim Div proven [%3 2:i64] : i64
 >   %5 = NewVariant #1 [%4] : i64?
 >   %6 = Return %5 : never
 >   %7 = Block - : never
@@ -36,10 +36,10 @@ pub fn kept(k: i64) -> i64?:
 >   %0 = Read copy [$0] : i64
 >   %1 = Store [$3] %0 : ()
 >   %2 = Read copy [$3] : i64
->   %3 = Prim Rem [%2 2:i64] : i64
+>   %3 = Prim Rem proven [%2 2:i64] : i64
 >   %4 = Prim Eq [%3 0:i64] : bool
 >   %5 = Read copy [$3] : i64
->   %6 = Prim Div [%5 2:i64] : i64
+>   %6 = Prim Div proven [%5 2:i64] : i64
 >   %7 = NewVariant #1 [%6] : i64?
 >   %8 = Break L0 %7 : never
 >   %9 = Block - : never

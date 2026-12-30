@@ -44,10 +44,10 @@ fn parse(a: i64) -> Result[i64, string]:
 >   %7 = Read copy [$19] : i64
 >   %8 = Prim Lt [%7 0:i64] : bool
 >   %9 = Read copy [$19] : i64
->   %10 = Prim Add [%9 1:i64] : i64
->   %11 = Prim Neg [%10] : i64
+>   %10 = Prim Add wraps [%9 1:i64] : i64
+>   %11 = Prim Neg wraps [%10] : i64
 >   %12 = Prim Conv [%11] : u64
->   %13 = Prim Add [%12 1:u64] : u64
+>   %13 = Prim Add wraps [%12 1:u64] : u64
 >   %14 = Block %13 : u64
 >   %15 = Read copy [$19] : i64
 >   %16 = Prim Conv [%15] : u64
@@ -60,12 +60,12 @@ fn parse(a: i64) -> Result[i64, string]:
 >   %23 = Read copy [$18] : i64
 >   %24 = Prim Lt [%23 0:i64] : bool
 >   %25 = Prim Select [%24 1:usize 0:usize] : usize
->   %26 = Prim Add [%22 %25] : usize
+>   %26 = Prim Add wraps [%22 %25] : usize
 >   %27 = Break L8 %26 : never
 >   %28 = Block - : usize
 >   %29 = Scope %28 [] : usize
 >   %30 = Coerce 9:usize [Identity -] : usize
->   %31 = Prim Add [%30 %29] : usize
+>   %31 = Prim Add wraps [%30 %29] : usize
 >   %32 = Call std/rt.memory/new_string[] (%31) : string
 >   %33 = Read borrow [%32] : string
 >   %34 = Store [$17] %33 : ()
@@ -80,7 +80,7 @@ fn parse(a: i64) -> Result[i64, string]:
 >   %43 = Store [$16] "negative " : ()
 >   %44 = Read copy [$14] : usize
 >   %45 = Block - : ()
->   %46 = Prim Add [%44 0:usize] : usize
+>   %46 = Prim Add wraps [%44 0:usize] : usize
 >   %47 = Read borrow [$16] : string
 >   %48 = Call std/rt.memory/string_bytes[] (%47) : Ptr[u8]
 >   %49 = Read copy [%48 .address] : usize
@@ -98,7 +98,7 @@ fn parse(a: i64) -> Result[i64, string]:
 >   %61 = Read copy [$3] : i64
 >   %62 = Read copy [$1] : usize
 >   %63 = Read copy [$2] : usize
->   %64 = Prim Add [%62 %63] : usize
+>   %64 = Prim Add wraps [%62 %63] : usize
 >   %65 = NewStruct [%64] : Ptr[u8]
 >   %66 = Read copy [$4] : usize
 >   %67 = Store [$5] %61 : ()
@@ -109,10 +109,10 @@ fn parse(a: i64) -> Result[i64, string]:
 >   %72 = Read copy [$13] : i64
 >   %73 = Prim Lt [%72 0:i64] : bool
 >   %74 = Read copy [$13] : i64
->   %75 = Prim Add [%74 1:i64] : i64
->   %76 = Prim Neg [%75] : i64
+>   %75 = Prim Add wraps [%74 1:i64] : i64
+>   %76 = Prim Neg wraps [%75] : i64
 >   %77 = Prim Conv [%76] : u64
->   %78 = Prim Add [%77 1:u64] : u64
+>   %78 = Prim Add wraps [%77 1:u64] : u64
 >   %79 = Block %78 : u64
 >   %80 = Read copy [$13] : i64
 >   %81 = Prim Conv [%80] : u64
@@ -130,19 +130,19 @@ fn parse(a: i64) -> Result[i64, string]:
 >   %93 = Store [$11] %92 : ()
 >   %94 = Read copy [$9 .address] : usize
 >   %95 = Read copy [$10] : usize
->   %96 = Prim Add [%94 %95] : usize
+>   %96 = Prim Add wraps [%94 %95] : usize
 >   %97 = Store [$12] %96 : ()
 >   %98 = Read copy [$12] : usize
->   %99 = Prim Sub [%98 1:usize] : usize
+>   %99 = Prim Sub wraps [%98 1:usize] : usize
 >   %100 = Store [$12] %99 : ()
 >   %101 = Read copy [$12] : usize
 >   %102 = Read copy [$11] : u64
->   %103 = Prim Rem [%102 10:u64] : u64
+>   %103 = Prim Rem proven [%102 10:u64] : u64
 >   %104 = Prim Conv [%103] : u8
->   %105 = Prim Add [%104 48:u8] : u8
+>   %105 = Prim Add wraps [%104 48:u8] : u8
 >   %106 = Call std/rt.memory/store_u8[] (%101, %105) : ()
 >   %107 = Read copy [$11] : u64
->   %108 = Prim Div [%107 10:u64] : u64
+>   %108 = Prim Div proven [%107 10:u64] : u64
 >   %109 = Store [$11] %108 : ()
 >   %110 = Read copy [$11] : u64
 >   %111 = Prim Eq [%110 0:u64] : bool
@@ -177,7 +177,7 @@ fn parse(a: i64) -> Result[i64, string]:
 >   %140 = Block - : never
     .Ok(a * 2)
 >   %142 = Read copy [$0] : i64
->   %143 = Prim Mul [%142 2:i64] : i64
+>   %143 = Prim Mul wraps [%142 2:i64] : i64
 >   %144 = NewVariant #0 [%143] : Result[i64, string]
 >   summary kept [] writes
 
@@ -187,13 +187,13 @@ fn half(a: i64) -> i64?:
 > app/main/half
 >   local $0 a: i64 [param read]
 >   %0 = Read copy [$0] : i64
->   %1 = Prim Rem [%0 2:i64] : i64
+>   %1 = Prim Rem proven [%0 2:i64] : i64
 >   %2 = Prim Eq [%1 0:i64] : bool
 >   %8 = If %2 [%7 -] : ()
 >   %10 = Block %9 : i64?
         return .Some(a / 2)
 >   %3 = Read copy [$0] : i64
->   %4 = Prim Div [%3 2:i64] : i64
+>   %4 = Prim Div proven [%3 2:i64] : i64
 >   %5 = NewVariant #1 [%4] : i64?
 >   %6 = Return %5 : never
 >   %7 = Block - : never
@@ -230,7 +230,7 @@ pub fn sum(a: i64, b: i64) -> Result[i64, string]:
 >   %18 = SwitchTag %11 [#0 %13 %17] : i64
     .Ok(x + y)
 >   %19 = Read copy [$2] : i64
->   %20 = Prim Add [%19 %18] : i64
+>   %20 = Prim Add wraps [%19 %18] : i64
 >   %21 = NewVariant #0 [%20] : Result[i64, string]
 >   summary kept [] writes
 
@@ -244,10 +244,10 @@ pub fn quarter(a: i64) -> i64?:
 >   %0 = Read copy [$0] : i64
 >   %1 = Store [$3] %0 : ()
 >   %2 = Read copy [$3] : i64
->   %3 = Prim Rem [%2 2:i64] : i64
+>   %3 = Prim Rem proven [%2 2:i64] : i64
 >   %4 = Prim Eq [%3 0:i64] : bool
 >   %5 = Read copy [$3] : i64
->   %6 = Prim Div [%5 2:i64] : i64
+>   %6 = Prim Div proven [%5 2:i64] : i64
 >   %7 = Store [$4] %6 : ()
 >   %8 = Break L1 - : never
 >   %9 = Block - : never
@@ -273,10 +273,10 @@ pub fn quarter(a: i64) -> i64?:
     half(h)
 >   %28 = Store [$2] %27 : ()
 >   %29 = Read copy [$2] : i64
->   %30 = Prim Rem [%29 2:i64] : i64
+>   %30 = Prim Rem proven [%29 2:i64] : i64
 >   %31 = Prim Eq [%30 0:i64] : bool
 >   %32 = Read copy [$2] : i64
->   %33 = Prim Div [%32 2:i64] : i64
+>   %33 = Prim Div proven [%32 2:i64] : i64
 >   %34 = NewVariant #1 [%33] : i64?
 >   %35 = Break L0 %34 : never
 >   %36 = Block - : never
@@ -320,7 +320,7 @@ pub fn checked(a: i64) -> Result[i64, string]:
 >   %8 = SwitchTag %1 [#0 %3 %7] : i64
 >   %11 = Block %10 : Result[i64, string]
     .Ok(x + 1)
->   %9 = Prim Add [%8 1:i64] : i64
+>   %9 = Prim Add wraps [%8 1:i64] : i64
 >   %10 = NewVariant #0 [%9] : Result[i64, string]
 >   summary kept []
 
@@ -366,10 +366,10 @@ fn shown(r: Result[i64, string]) -> string:
 >   %6 = Read copy [$21] : i64
 >   %7 = Prim Lt [%6 0:i64] : bool
 >   %8 = Read copy [$21] : i64
->   %9 = Prim Add [%8 1:i64] : i64
->   %10 = Prim Neg [%9] : i64
+>   %9 = Prim Add wraps [%8 1:i64] : i64
+>   %10 = Prim Neg wraps [%9] : i64
 >   %11 = Prim Conv [%10] : u64
->   %12 = Prim Add [%11 1:u64] : u64
+>   %12 = Prim Add wraps [%11 1:u64] : u64
 >   %13 = Block %12 : u64
 >   %14 = Read copy [$21] : i64
 >   %15 = Prim Conv [%14] : u64
@@ -382,12 +382,12 @@ fn shown(r: Result[i64, string]) -> string:
 >   %22 = Read copy [$20] : i64
 >   %23 = Prim Lt [%22 0:i64] : bool
 >   %24 = Prim Select [%23 1:usize 0:usize] : usize
->   %25 = Prim Add [%21 %24] : usize
+>   %25 = Prim Add wraps [%21 %24] : usize
 >   %26 = Break L8 %25 : never
 >   %27 = Block - : usize
 >   %28 = Scope %27 [] : usize
 >   %29 = Coerce 3:usize [Identity -] : usize
->   %30 = Prim Add [%29 %28] : usize
+>   %30 = Prim Add wraps [%29 %28] : usize
 >   %31 = Call std/rt.memory/new_string[] (%30) : string
 >   %32 = Read borrow [%31] : string
 >   %33 = Store [$19] %32 : ()
@@ -402,7 +402,7 @@ fn shown(r: Result[i64, string]) -> string:
 >   %42 = Store [$18] "ok " : ()
 >   %43 = Read copy [$16] : usize
 >   %44 = Block - : ()
->   %45 = Prim Add [%43 0:usize] : usize
+>   %45 = Prim Add wraps [%43 0:usize] : usize
 >   %46 = Read borrow [$18] : string
 >   %47 = Call std/rt.memory/string_bytes[] (%46) : Ptr[u8]
 >   %48 = Read copy [%47 .address] : usize
@@ -420,7 +420,7 @@ fn shown(r: Result[i64, string]) -> string:
 >   %60 = Read copy [$5] : i64
 >   %61 = Read copy [$3] : usize
 >   %62 = Read copy [$4] : usize
->   %63 = Prim Add [%61 %62] : usize
+>   %63 = Prim Add wraps [%61 %62] : usize
 >   %64 = NewStruct [%63] : Ptr[u8]
 >   %65 = Read copy [$6] : usize
 >   %66 = Store [$7] %60 : ()
@@ -431,10 +431,10 @@ fn shown(r: Result[i64, string]) -> string:
 >   %71 = Read copy [$15] : i64
 >   %72 = Prim Lt [%71 0:i64] : bool
 >   %73 = Read copy [$15] : i64
->   %74 = Prim Add [%73 1:i64] : i64
->   %75 = Prim Neg [%74] : i64
+>   %74 = Prim Add wraps [%73 1:i64] : i64
+>   %75 = Prim Neg wraps [%74] : i64
 >   %76 = Prim Conv [%75] : u64
->   %77 = Prim Add [%76 1:u64] : u64
+>   %77 = Prim Add wraps [%76 1:u64] : u64
 >   %78 = Block %77 : u64
 >   %79 = Read copy [$15] : i64
 >   %80 = Prim Conv [%79] : u64
@@ -452,19 +452,19 @@ fn shown(r: Result[i64, string]) -> string:
 >   %92 = Store [$13] %91 : ()
 >   %93 = Read copy [$11 .address] : usize
 >   %94 = Read copy [$12] : usize
->   %95 = Prim Add [%93 %94] : usize
+>   %95 = Prim Add wraps [%93 %94] : usize
 >   %96 = Store [$14] %95 : ()
 >   %97 = Read copy [$14] : usize
->   %98 = Prim Sub [%97 1:usize] : usize
+>   %98 = Prim Sub wraps [%97 1:usize] : usize
 >   %99 = Store [$14] %98 : ()
 >   %100 = Read copy [$14] : usize
 >   %101 = Read copy [$13] : u64
->   %102 = Prim Rem [%101 10:u64] : u64
+>   %102 = Prim Rem proven [%101 10:u64] : u64
 >   %103 = Prim Conv [%102] : u8
->   %104 = Prim Add [%103 48:u8] : u8
+>   %104 = Prim Add wraps [%103 48:u8] : u8
 >   %105 = Call std/rt.memory/store_u8[] (%100, %104) : ()
 >   %106 = Read copy [$13] : u64
->   %107 = Prim Div [%106 10:u64] : u64
+>   %107 = Prim Div proven [%106 10:u64] : u64
 >   %108 = Store [$13] %107 : ()
 >   %109 = Read copy [$13] : u64
 >   %110 = Prim Eq [%109 0:u64] : bool
@@ -540,10 +540,10 @@ fn optional(r: i64?) -> string:
 >   %6 = Read copy [$17] : i64
 >   %7 = Prim Lt [%6 0:i64] : bool
 >   %8 = Read copy [$17] : i64
->   %9 = Prim Add [%8 1:i64] : i64
->   %10 = Prim Neg [%9] : i64
+>   %9 = Prim Add wraps [%8 1:i64] : i64
+>   %10 = Prim Neg wraps [%9] : i64
 >   %11 = Prim Conv [%10] : u64
->   %12 = Prim Add [%11 1:u64] : u64
+>   %12 = Prim Add wraps [%11 1:u64] : u64
 >   %13 = Block %12 : u64
 >   %14 = Read copy [$17] : i64
 >   %15 = Prim Conv [%14] : u64
@@ -556,11 +556,11 @@ fn optional(r: i64?) -> string:
 >   %22 = Read copy [$16] : i64
 >   %23 = Prim Lt [%22 0:i64] : bool
 >   %24 = Prim Select [%23 1:usize 0:usize] : usize
->   %25 = Prim Add [%21 %24] : usize
+>   %25 = Prim Add wraps [%21 %24] : usize
 >   %26 = Break L7 %25 : never
 >   %27 = Block - : usize
 >   %28 = Scope %27 [] : usize
->   %29 = Prim Add [0:usize %28] : usize
+>   %29 = Prim Add wraps [0:usize %28] : usize
 >   %30 = Call std/rt.memory/new_string[] (%29) : string
 >   %31 = Read borrow [%30] : string
 >   %32 = Store [$15] %31 : ()
@@ -577,7 +577,7 @@ fn optional(r: i64?) -> string:
 >   %43 = Read copy [$4] : i64
 >   %44 = Read copy [$2] : usize
 >   %45 = Block - : ()
->   %46 = Prim Add [%44 0:usize] : usize
+>   %46 = Prim Add wraps [%44 0:usize] : usize
 >   %47 = NewStruct [%46] : Ptr[u8]
 >   %48 = Read copy [$5] : usize
 >   %49 = Store [$6] %43 : ()
@@ -588,10 +588,10 @@ fn optional(r: i64?) -> string:
 >   %54 = Read copy [$14] : i64
 >   %55 = Prim Lt [%54 0:i64] : bool
 >   %56 = Read copy [$14] : i64
->   %57 = Prim Add [%56 1:i64] : i64
->   %58 = Prim Neg [%57] : i64
+>   %57 = Prim Add wraps [%56 1:i64] : i64
+>   %58 = Prim Neg wraps [%57] : i64
 >   %59 = Prim Conv [%58] : u64
->   %60 = Prim Add [%59 1:u64] : u64
+>   %60 = Prim Add wraps [%59 1:u64] : u64
 >   %61 = Block %60 : u64
 >   %62 = Read copy [$14] : i64
 >   %63 = Prim Conv [%62] : u64
@@ -609,19 +609,19 @@ fn optional(r: i64?) -> string:
 >   %75 = Store [$12] %74 : ()
 >   %76 = Read copy [$10 .address] : usize
 >   %77 = Read copy [$11] : usize
->   %78 = Prim Add [%76 %77] : usize
+>   %78 = Prim Add wraps [%76 %77] : usize
 >   %79 = Store [$13] %78 : ()
 >   %80 = Read copy [$13] : usize
->   %81 = Prim Sub [%80 1:usize] : usize
+>   %81 = Prim Sub wraps [%80 1:usize] : usize
 >   %82 = Store [$13] %81 : ()
 >   %83 = Read copy [$13] : usize
 >   %84 = Read copy [$12] : u64
->   %85 = Prim Rem [%84 10:u64] : u64
+>   %85 = Prim Rem proven [%84 10:u64] : u64
 >   %86 = Prim Conv [%85] : u8
->   %87 = Prim Add [%86 48:u8] : u8
+>   %87 = Prim Add wraps [%86 48:u8] : u8
 >   %88 = Call std/rt.memory/store_u8[] (%83, %87) : ()
 >   %89 = Read copy [$12] : u64
->   %90 = Prim Div [%89 10:u64] : u64
+>   %90 = Prim Div proven [%89 10:u64] : u64
 >   %91 = Store [$12] %90 : ()
 >   %92 = Read copy [$12] : u64
 >   %93 = Prim Eq [%92 0:u64] : bool
@@ -731,7 +731,7 @@ pub fn main() -> void $ Console:
 >   %19 = Block - : never
 >   %20 = SwitchTag %13 [#0 %15 %19] : i64
 >   %21 = Read copy [$67] : i64
->   %22 = Prim Add [%21 %20] : i64
+>   %22 = Prim Add wraps [%21 %20] : i64
 >   %23 = NewVariant #0 [%22] : Result[i64, string]
 >   %24 = Break L27 %23 : never
 >   %25 = Block - : Result[i64, string]
@@ -762,7 +762,7 @@ pub fn main() -> void $ Console:
 >   %50 = Block - : never
 >   %51 = SwitchTag %44 [#0 %46 %50] : i64
 >   %52 = Read copy [$63] : i64
->   %53 = Prim Add [%52 %51] : i64
+>   %53 = Prim Add wraps [%52 %51] : i64
 >   %54 = NewVariant #0 [%53] : Result[i64, string]
 >   %55 = Break L26 %54 : never
 >   %56 = Block - : Result[i64, string]
@@ -793,7 +793,7 @@ pub fn main() -> void $ Console:
 >   %81 = Block - : never
 >   %82 = SwitchTag %75 [#0 %77 %81] : i64
 >   %83 = Read copy [$59] : i64
->   %84 = Prim Add [%83 %82] : i64
+>   %84 = Prim Add wraps [%83 %82] : i64
 >   %85 = NewVariant #0 [%84] : Result[i64, string]
 >   %86 = Break L25 %85 : never
 >   %87 = Block - : Result[i64, string]
@@ -802,11 +802,11 @@ pub fn main() -> void $ Console:
 >   %90 = Retain %89 Operation operand 0 #0 : ()
 >   %91 = Drop [%88] : ()
 >   %92 = Call std/core/bytes_len[] (%89) : usize
->   %93 = Prim Add [0:usize %30] : usize
->   %94 = Prim Add [%93 3:usize] : usize
->   %95 = Prim Add [%94 %61] : usize
->   %96 = Prim Add [%95 3:usize] : usize
->   %97 = Prim Add [%96 %92] : usize
+>   %93 = Prim Add wraps [0:usize %30] : usize
+>   %94 = Prim Add wraps [%93 3:usize] : usize
+>   %95 = Prim Add wraps [%94 %61] : usize
+>   %96 = Prim Add wraps [%95 3:usize] : usize
+>   %97 = Prim Add wraps [%96 %92] : usize
 >   %98 = Call std/rt.memory/new_string_after[] (%97, %27, %30) : string
 >   %99 = Read borrow [%98] : string
 >   %100 = Store [$56] %99 : ()
@@ -828,7 +828,7 @@ pub fn main() -> void $ Console:
 >   %117 = Store [$52] " | " : ()
 >   %118 = Read copy [$50] : usize
 >   %119 = Read copy [$51] : usize
->   %120 = Prim Add [%118 %119] : usize
+>   %120 = Prim Add wraps [%118 %119] : usize
 >   %121 = Read borrow [$52] : string
 >   %122 = Call std/rt.memory/string_bytes[] (%121) : Ptr[u8]
 >   %123 = Read copy [%122 .address] : usize
@@ -846,7 +846,7 @@ pub fn main() -> void $ Console:
 >   %135 = Store [$49] %133 : ()
 >   %136 = Read copy [$47] : usize
 >   %137 = Read copy [$48] : usize
->   %138 = Prim Add [%136 %137] : usize
+>   %138 = Prim Add wraps [%136 %137] : usize
 >   %139 = Read borrow [$49] : string
 >   %140 = Call std/rt.memory/string_bytes[] (%139) : Ptr[u8]
 >   %141 = Read copy [%140 .address] : usize
@@ -862,7 +862,7 @@ pub fn main() -> void $ Console:
 >   %151 = Store [$46] " | " : ()
 >   %152 = Read copy [$44] : usize
 >   %153 = Read copy [$45] : usize
->   %154 = Prim Add [%152 %153] : usize
+>   %154 = Prim Add wraps [%152 %153] : usize
 >   %155 = Read borrow [$46] : string
 >   %156 = Call std/rt.memory/string_bytes[] (%155) : Ptr[u8]
 >   %157 = Read copy [%156 .address] : usize
@@ -880,7 +880,7 @@ pub fn main() -> void $ Console:
 >   %169 = Store [$43] %167 : ()
 >   %170 = Read copy [$41] : usize
 >   %171 = Read copy [$42] : usize
->   %172 = Prim Add [%170 %171] : usize
+>   %172 = Prim Add wraps [%170 %171] : usize
 >   %173 = Read borrow [$43] : string
 >   %174 = Call std/rt.memory/string_bytes[] (%173) : Ptr[u8]
 >   %175 = Read copy [%174 .address] : usize
@@ -1040,11 +1040,11 @@ pub fn main() -> void $ Console:
 >   %333 = Scope %332 [] : i64?
 >   %334 = Call app/main/optional[] (%333) : string
 >   %335 = Call std/core/bytes_len[] (%334) : usize
->   %336 = Prim Add [0:usize %235] : usize
->   %337 = Prim Add [%336 1:usize] : usize
->   %338 = Prim Add [%337 %285] : usize
->   %339 = Prim Add [%338 1:usize] : usize
->   %340 = Prim Add [%339 %335] : usize
+>   %336 = Prim Add wraps [0:usize %235] : usize
+>   %337 = Prim Add wraps [%336 1:usize] : usize
+>   %338 = Prim Add wraps [%337 %285] : usize
+>   %339 = Prim Add wraps [%338 1:usize] : usize
+>   %340 = Prim Add wraps [%339 %335] : usize
 >   %341 = Call std/rt.memory/new_string_after[] (%340, %234, %235) : string
 >   %342 = Read borrow [%341] : string
 >   %343 = Store [$25] %342 : ()
@@ -1066,7 +1066,7 @@ pub fn main() -> void $ Console:
 >   %360 = Store [$21] " " : ()
 >   %361 = Read copy [$19] : usize
 >   %362 = Read copy [$20] : usize
->   %363 = Prim Add [%361 %362] : usize
+>   %363 = Prim Add wraps [%361 %362] : usize
 >   %364 = Read borrow [$21] : string
 >   %365 = Call std/rt.memory/string_bytes[] (%364) : Ptr[u8]
 >   %366 = Read copy [%365 .address] : usize
@@ -1084,7 +1084,7 @@ pub fn main() -> void $ Console:
 >   %378 = Store [$18] %376 : ()
 >   %379 = Read copy [$16] : usize
 >   %380 = Read copy [$17] : usize
->   %381 = Prim Add [%379 %380] : usize
+>   %381 = Prim Add wraps [%379 %380] : usize
 >   %382 = Read borrow [$18] : string
 >   %383 = Call std/rt.memory/string_bytes[] (%382) : Ptr[u8]
 >   %384 = Read copy [%383 .address] : usize
@@ -1100,7 +1100,7 @@ pub fn main() -> void $ Console:
 >   %394 = Store [$15] " " : ()
 >   %395 = Read copy [$13] : usize
 >   %396 = Read copy [$14] : usize
->   %397 = Prim Add [%395 %396] : usize
+>   %397 = Prim Add wraps [%395 %396] : usize
 >   %398 = Read borrow [$15] : string
 >   %399 = Call std/rt.memory/string_bytes[] (%398) : Ptr[u8]
 >   %400 = Read copy [%399 .address] : usize
@@ -1118,7 +1118,7 @@ pub fn main() -> void $ Console:
 >   %412 = Store [$12] %410 : ()
 >   %413 = Read copy [$10] : usize
 >   %414 = Read copy [$11] : usize
->   %415 = Prim Add [%413 %414] : usize
+>   %415 = Prim Add wraps [%413 %414] : usize
 >   %416 = Read borrow [$12] : string
 >   %417 = Call std/rt.memory/string_bytes[] (%416) : Ptr[u8]
 >   %418 = Read copy [%417 .address] : usize
@@ -1143,9 +1143,9 @@ pub fn main() -> void $ Console:
 >   %436 = Retain %435 Operation operand 0 #0 : ()
 >   %437 = Drop [%434] : ()
 >   %438 = Call std/core/bytes_len[] (%435) : usize
->   %439 = Prim Add [0:usize %433] : usize
->   %440 = Prim Add [%439 1:usize] : usize
->   %441 = Prim Add [%440 %438] : usize
+>   %439 = Prim Add wraps [0:usize %433] : usize
+>   %440 = Prim Add wraps [%439 1:usize] : usize
+>   %441 = Prim Add wraps [%440 %438] : usize
 >   %442 = Call std/rt.memory/new_string_after[] (%441, %430, %433) : string
 >   %443 = Read borrow [%442] : string
 >   %444 = Store [$9] %443 : ()
@@ -1167,7 +1167,7 @@ pub fn main() -> void $ Console:
 >   %461 = Store [$5] " " : ()
 >   %462 = Read copy [$3] : usize
 >   %463 = Read copy [$4] : usize
->   %464 = Prim Add [%462 %463] : usize
+>   %464 = Prim Add wraps [%462 %463] : usize
 >   %465 = Read borrow [$5] : string
 >   %466 = Call std/rt.memory/string_bytes[] (%465) : Ptr[u8]
 >   %467 = Read copy [%466 .address] : usize
@@ -1185,7 +1185,7 @@ pub fn main() -> void $ Console:
 >   %479 = Store [$2] %477 : ()
 >   %480 = Read copy [$0] : usize
 >   %481 = Read copy [$1] : usize
->   %482 = Prim Add [%480 %481] : usize
+>   %482 = Prim Add wraps [%480 %481] : usize
 >   %483 = Read borrow [$2] : string
 >   %484 = Call std/rt.memory/string_bytes[] (%483) : Ptr[u8]
 >   %485 = Read copy [%484 .address] : usize

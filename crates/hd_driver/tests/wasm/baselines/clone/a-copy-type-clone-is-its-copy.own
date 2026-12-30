@@ -36,7 +36,7 @@ pub fn copied(template: *List[string]) -> usize:
 >   %13 = Block - : usize
 >   %14 = Scope %13 [] : usize
 >   %15 = LoanClose %10 : ()
->   %16 = Prim Add [%7 %14] : usize
+>   %16 = Prim Add wraps [%7 %14] : usize
 >   summary kept [] borrows [$0]
 
 @inline(.Never)
@@ -74,7 +74,7 @@ pub fn cloned(template: *List[string]) -> usize:
 >   %19 = Block - : usize
 >   %20 = Scope %19 [] : usize
 >   %21 = LoanClose %16 : ()
->   %22 = Prim Add [%13 %20] : usize
+>   %22 = Prim Add wraps [%13 %20] : usize
 >   summary kept [] borrows [$0]
 
 # Through a reference, the clone reads the referent and retains it, as

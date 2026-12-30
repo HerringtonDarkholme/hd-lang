@@ -54,7 +54,7 @@
       local.set $t0
       local.set $held
     ;; 31 |     other.lead = box(User { name: "d", age: +0 })
-      i32.const 627 ;; &"d"
+      i32.const 593 ;; &"d"
       i32.const 1
       i32.const 0
       local.set $t2
@@ -95,7 +95,7 @@
       i32.store $heap
       call $rt:release_known
     ;; 32 |     *held = box(User { name: "c", age: +0 })
-      i32.const 628 ;; &"c"
+      i32.const 594 ;; &"c"
       i32.const 1
       i32.const 0
       local.set $t2
@@ -152,11 +152,11 @@
   (func $plain (param $p i32)
     ;; 47 |     p.name = "b"
     local.get $p
-    i32.const 629 ;; &"b"
+    i32.const 595 ;; &"b"
     call $retain
     i32.load $heap
     local.get $p
-    i32.const 629 ;; &"b"
+    i32.const 595 ;; &"b"
     i32.store $heap
     local.get $p
     i32.const 1
@@ -330,7 +330,7 @@
         unreachable
       end
       local.get $other
-      i32.const 629 ;; &"b"
+      i32.const 595 ;; &"b"
       i32.const 1
       local.set $t1
       local.tee $t2

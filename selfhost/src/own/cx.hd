@@ -39,7 +39,24 @@ pub enum CallMemory:
     ## The call returns the address its reference argument `k` points at.
     Address(k: u32)
 
+## An integer type as its operations read it: its width at the target's
+## address size, and whether it has a sign.
+pub struct Integer:
+    pub bits: u32
+    pub signed: bool
+
 pub trait OwnCx:
+    ## `ty`'s own integer type, through its newtypes; `.None` for any other,
+    ## a vector's or a float's too.
+    fn integer(&self, ty: u32) -> Integer?
+    ## Whether the body's integer arithmetic panics where a release build's
+    ## wraps (`types.arith.release`).
+    fn checks_overflow(&self) -> bool
+    ## The operator (`PRIM_OPS`) that a call of trait method `callee` applies
+    ## to its arguments' values, where its implementation is the compiler's.
+    fn operator(&self, callee: &Callee) -> u32?
+    ## Whether a call of `callee` tests that its arguments are in range.
+    fn range_checked(&self, callee: &Callee) -> bool
     ## The count convention of one parameter or function-value input.
     fn parameter_mode(&self, ty: u32, function: bool) -> ParameterMode
     ## Whether a boundary copy counts a collection's buffer.

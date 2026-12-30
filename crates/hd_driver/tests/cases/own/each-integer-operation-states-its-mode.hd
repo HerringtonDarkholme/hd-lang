@@ -1,0 +1,29 @@
+# @dump: own
+# @build: dev | release
+# expected: `+ - * **`, unary `-` and a shift say `overflow` or `shift` in
+# dev and `wraps` in release; a division tests in both, for what its divisor
+# may be; a constant that settles it says `proven`; a comparison, a float's
+# operation and `&` say nothing. A call of an operator's trait method is the
+# operation.
+use std.ops.Add
+
+fn sums(a: i32, b: i32) -> i32:
+    -(a + b * a) ** 2
+
+fn shifts(a: u8, n: u32) -> u8:
+    a << n >> 7
+
+fn quotients(a: i64, b: i64) -> i64:
+    a / b + a / -1 + a / 10
+
+fn remainders(a: u16, b: u16) -> u16:
+    a % b + a % 10
+
+fn none(a: f64, b: u32) -> bool:
+    a / 2.0 < 1.0 && b & 1 == 0
+
+fn called[T < Add[Out = T]](a: T, b: T) -> T:
+    a.add(b)
+
+fn calls(a: i32) -> i32:
+    called(a, 1)

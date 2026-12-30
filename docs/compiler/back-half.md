@@ -1159,7 +1159,10 @@ Per operation and width, with `w` the bit width and `m` the mask:
 | `/`, `%` (every build, `types.arith.always`) | a zero divisor panics `integer-division-by-zero`; `MIN / -1` panics `integer-overflow` (`types.arith.min-division`), tested before `i64.div_s`, which would trap; `MIN % -1` is 0 (`types.arith.min-remainder`) | same, range-checked |
 
 The checked/wrapping choice is selected by the build profile for the
-operator forms (`types.arith.checked` vs `types.arith.release`) and
+operator forms (`types.arith.checked` vs `types.arith.release`): each
+operation of an elaborated body states it, or that a proof made the check
+needless, with the panics it tests for (docs/compiler/tir.md, invariant 19),
+and `selfhost/src/emit/arith.hd` only picks the instructions. It is selected
 by the method name for the explicit `checked_*`/`wrapping_*`/
 `saturating_*` forms (identical in every build,
 `types.arith.always`). Cache entries are per profile: debug-checked
@@ -1250,8 +1253,8 @@ dev and optimized ones, never share cache entries. Keying is enough: a
 prebuilt module records nothing further, and a mismatch is a miss, never
 a miscompile.
 
-Per profile, at emission: debug and test emit the checked arithmetic
-sequences of §13.15; release emits the wrapping ones. `dbg` never
+Per profile, at emission: debug and test bodies state checked arithmetic,
+and release ones wrapping, which emission writes as §13.15 shows. `dbg` never
 reaches emission in a release build: Check rejects it there
 (`module.dbg.release`), while test builds, `hd test --release` included,
 accept it. A dependency `dbg` call is accepted with `dbg-in-dependency`

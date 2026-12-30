@@ -28,9 +28,9 @@ rt:drive#1
 rt:hd:Console/write_sync
 rt:release_known
 rt:panic#0
-rt:panic#1
 rt:panic_with
 rt:release_ref
+rt:panic#1
 rt:panic#2
 rt:fmt_i64
 rt:panic_str
@@ -134,9 +134,9 @@ rt:drive#1
 rt:hd:Console/write_sync
 rt:release_known
 rt:panic#0
-rt:panic#1
 rt:panic_with
 rt:release_ref
+rt:panic#1
 rt:new
 rt:retain_known
 rt:panic#2

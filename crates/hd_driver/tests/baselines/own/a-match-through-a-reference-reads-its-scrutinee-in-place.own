@@ -51,7 +51,7 @@ fn append(value: &mut Option[List[string]], item: string) -> usize:
 >   %25 = Store [ptr %21] %23 : ()
 >   %26 = Release %25 Operation #3 : ()
 >   %27 = Read copy [$5] : usize
->   %28 = Prim Add [%27 1:usize] : usize
+>   %28 = Prim Add overflow [%27 1:usize] : usize
 >   %29 = Store [*$3 .len] %28 : ()
 >   %30 = Break L0 - : never
 >   %31 = Block - : ()

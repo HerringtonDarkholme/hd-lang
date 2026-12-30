@@ -54,10 +54,10 @@ fn check_equal[T < Eq & Debug](actual: T, expected: T, reason: string) -> void:
 >   %24 = Read copy [%23] : string
 >   %25 = Retain %24 Value #0 : ()
 >   %26 = Call std/text/impl StringBuilder.text_width[] (%24) : usize
->   %27 = Prim Add [0:usize 7:usize] : usize
->   %28 = Prim Add [%27 %19] : usize
->   %29 = Prim Add [%28 11:usize] : usize
->   %30 = Prim Add [%29 %26] : usize
+>   %27 = Prim Add overflow [0:usize 7:usize] : usize
+>   %28 = Prim Add overflow [%27 %19] : usize
+>   %29 = Prim Add overflow [%28 11:usize] : usize
+>   %30 = Prim Add overflow [%29 %26] : usize
 >   %31 = Call std/text/impl StringBuilder.value_new[] (%30) : string
 >   %32 = Read copy [%31] : string
 >   %33 = Retain %32 Value #0 : ()
@@ -90,9 +90,9 @@ fn check_equal[T < Eq & Debug](actual: T, expected: T, reason: string) -> void:
 >   %58 = Read copy [%56] : string
 >   %59 = Retain %58 Value #0 : ()
 >   %60 = Call std/text/impl StringBuilder.text_width[] (%58) : usize
->   %61 = Prim Add [0:usize %55] : usize
->   %62 = Prim Add [%61 2:usize] : usize
->   %63 = Prim Add [%62 %60] : usize
+>   %61 = Prim Add overflow [0:usize %55] : usize
+>   %62 = Prim Add overflow [%61 2:usize] : usize
+>   %63 = Prim Add overflow [%62 %60] : usize
 >   %64 = Read copy [%51] : string
 >   %65 = Retain %64 Value #0 : ()
 >   %66 = Call std/text/impl StringBuilder.value_after[] (%63, %64, %55) : string

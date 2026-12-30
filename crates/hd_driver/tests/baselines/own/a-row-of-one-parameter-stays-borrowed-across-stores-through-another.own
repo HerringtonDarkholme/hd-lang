@@ -81,7 +81,7 @@ fn save(table: &mut List[i32], scratch: &mut List[i32], marks: &mut List[i32], w
 >   %42 = Store [$38] %41 : ()
 >   %43 = Read copy [$38] : usize
 >   %44 = Coerce 1:usize [Identity -] : usize
->   %45 = Prim Add [%43 %44] : usize
+>   %45 = Prim Add wraps [%43 %44] : usize
 >   %46 = Store [$4 .at] %45 : ()
 >   %47 = Read copy [$38] : usize
 >   %48 = Store [$6] %47 : ()
@@ -187,9 +187,9 @@ fn save(table: &mut List[i32], scratch: &mut List[i32], marks: &mut List[i32], w
             table[here * width + slot] = scratch[slot]
 >   %130 = Read copy [$6] : usize
 >   %131 = Read copy [$3] : usize
->   %132 = Prim Mul [%130 %131] : usize
+>   %132 = Prim Mul wraps [%130 %131] : usize
 >   %133 = Read copy [$7] : usize
->   %134 = Prim Add [%132 %133] : usize
+>   %134 = Prim Add wraps [%132 %133] : usize
 >   %135 = Block - : ()
 >   %136 = Read copy [$7] : usize
 >   %137 = Store [$20] %136 : ()
@@ -275,6 +275,6 @@ fn save(table: &mut List[i32], scratch: &mut List[i32], marks: &mut List[i32], w
 >   %220 = Block - : ()
             slot = slot + 1
 >   %217 = Read copy [$7] : usize
->   %218 = Prim Add [%217 1:usize] : usize
+>   %218 = Prim Add wraps [%217 1:usize] : usize
 >   %219 = Store [$7] %218 : ()
 >   summary kept [] writes

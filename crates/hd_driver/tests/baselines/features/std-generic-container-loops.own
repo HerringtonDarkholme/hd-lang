@@ -138,7 +138,7 @@ impl[T < Copy & Ord] Queue[T]:
         while parent < size / 2:
 >   %11 = Read copy [$4] : usize
 >   %12 = Read copy [$3] : usize
->   %13 = Prim Div [%12 2:usize] : usize
+>   %13 = Prim Div proven [%12 2:usize] : usize
 >   %14 = Prim Lt [%11 %13] : bool
 >   %214 = Break L0 - : never
 >   %215 = Block - : ()
@@ -147,8 +147,8 @@ impl[T < Copy & Ord] Queue[T]:
 >   %218 = Loop %217 - : ()
             left := 2 * parent + 1
 >   %15 = Read copy [$4] : usize
->   %16 = Prim Mul [2:usize %15] : usize
->   %17 = Prim Add [%16 1:usize] : usize
+>   %16 = Prim Mul wraps [2:usize %15] : usize
+>   %17 = Prim Add wraps [%16 1:usize] : usize
 >   %18 = Store [$5] %17 : ()
 >   %213 = Block - : ()
             let larger = left
@@ -156,7 +156,7 @@ impl[T < Copy & Ord] Queue[T]:
 >   %20 = Store [$6] %19 : ()
             if left + 1 < size:
 >   %21 = Read copy [$5] : usize
->   %22 = Prim Add [%21 1:usize] : usize
+>   %22 = Prim Add wraps [%21 1:usize] : usize
 >   %23 = Read copy [$3] : usize
 >   %24 = Prim Lt [%22 %23] : bool
 >   %116 = If %24 [%115 -] : ()
@@ -200,7 +200,7 @@ impl[T < Copy & Ord] Queue[T]:
 >   %61 = Drop [$36] : ()
 >   %62 = Block - : ()
 >   %63 = Read copy [$5] : usize
->   %64 = Prim Add [%63 1:usize] : usize
+>   %64 = Prim Add wraps [%63 1:usize] : usize
 >   %65 = Store [$22] %64 : ()
 >   %66 = Read copy [$22] : usize
 >   %67 = Store [$27] %66 : ()
@@ -244,7 +244,7 @@ impl[T < Copy & Ord] Queue[T]:
 >   %115 = Block - : ()
                     .Less => larger = left + 1
 >   %103 = Read copy [$5] : usize
->   %104 = Prim Add [%103 1:usize] : usize
+>   %104 = Prim Add wraps [%103 1:usize] : usize
 >   %105 = Store [$6] %104 : ()
 >   %106 = Block - : ()
 >   %109 = Block - : never
@@ -561,7 +561,7 @@ pub fn numbers(a: i64, b: i64, c: i64) -> i64:
 >   %169 = Scope %168 [] : &i64
 >   %170 = Read copy [*%169] : i64
 >   %171 = LoanEnd [%169] : ()
->   %172 = Prim Add [%137 %170] : i64
+>   %172 = Prim Add wraps [%137 %170] : i64
 >   %173 = Drop [$4] : ()
 >   %174 = Drop [$3] : ()
 >   storage sub 0: $3 slot
@@ -768,7 +768,7 @@ pub fn names(a: string, b: string) -> usize:
 >   %175 = Scope %174 [] : usize
 >   %176 = Drop [$4] : ()
 >   %177 = Drop [$3] : ()
->   %178 = Prim Add [%134 %175] : usize
+>   %178 = Prim Add wraps [%134 %175] : usize
 >   exit sub 0 drops [$0 $1]
 >   storage sub 0: $2 slot
 >   summary kept [$0 $1] writes
@@ -962,7 +962,7 @@ pub fn pairs(a: i64, b: i64) -> i64:
 >   %163 = Scope %162 [] : &(i64, usize)
 >   %164 = Read copy [*%163 .0] : i64
 >   %165 = LoanEnd [%163] : ()
->   %166 = Prim Add [%131 %164] : i64
+>   %166 = Prim Add wraps [%131 %164] : i64
 >   %167 = Drop [$3] : ()
 >   %168 = Drop [$2] : ()
 >   storage sub 0: $2 slot

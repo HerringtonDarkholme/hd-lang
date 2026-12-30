@@ -10,7 +10,7 @@ app/main/written
   %8 = Block - : ()
   %9 = Block - : ()
   %10 = Read copy [$1 .value] : usize
-  %11 = Prim Add [%10 1:usize] : usize
+  %11 = Prim Add wraps [%10 1:usize] : usize
   %12 = Store [$1 .value] %11 : ()
   %13 = Break L0 - : never
   %14 = Block - : ()

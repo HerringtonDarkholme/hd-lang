@@ -58,7 +58,7 @@ std/rt_tests.stage_case/wait
   %42 = Store [ptr %38] %40 : ()
   %43 = Release %42 Operation #3 : ()
   %44 = Read copy [$10] : usize
-  %45 = Prim Add [%44 1:usize] : usize
+  %45 = Prim Add overflow [%44 1:usize] : usize
   %46 = Store [*$8 .len] %45 : ()
   %47 = Break L1 - : never
   %48 = Block - : ()
@@ -109,7 +109,7 @@ std/rt_tests.stage_case/wait
   %93 = Store [ptr %89] %91 : ()
   %94 = Release %93 Operation #3 : ()
   %95 = Read copy [$7] : usize
-  %96 = Prim Add [%95 1:usize] : usize
+  %96 = Prim Add overflow [%95 1:usize] : usize
   %97 = Store [*$5 .len] %96 : ()
   %98 = Break L0 - : never
   %99 = Block - : ()

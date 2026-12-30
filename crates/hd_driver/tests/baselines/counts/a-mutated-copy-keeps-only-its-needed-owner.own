@@ -48,13 +48,13 @@ fn target(a: string, b: string) -> usize:
 >   %18 = Break L1 %17 : never
 >   %19 = Block - : usize
 >   %20 = Scope %19 [] : usize
->   %21 = Prim Add [%14 %20] : usize
+>   %21 = Prim Add wraps [%14 %20] : usize
 >   %22 = Read borrow [$1] : string
 >   %23 = Call std/core/bytes_len[] (%22) : usize
 >   %24 = Break L0 %23 : never
 >   %25 = Block - : usize
 >   %26 = Scope %25 [] : usize
->   %27 = Prim Add [%21 %26] : usize
+>   %27 = Prim Add wraps [%21 %26] : usize
 >   summary kept [] borrows [$0 $1]
 
 @inline(.Never)
@@ -134,14 +134,14 @@ fn list_copy(a: List[usize]) -> usize:
 >   %30 = Block - : ()
 >   %31 = Prim Not [0:usize] : usize
 >   %32 = Read copy [$9] : usize
->   %33 = Prim Sub [%31 %32] : usize
+>   %33 = Prim Sub wraps [%31 %32] : usize
 >   %34 = Prim Gt [1:usize %33] : bool
 >   %35 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
 >   %36 = Block - : never
 >   %37 = If %34 [%36 -] : ()
 >   %38 = Read copy [$9] : usize
 >   %39 = Block - : ()
->   %40 = Prim Add [%38 1:usize] : usize
+>   %40 = Prim Add wraps [%38 1:usize] : usize
 >   %41 = Break L3 %40 : never
 >   %42 = Block - : usize
 >   %43 = Scope %42 [] : usize
@@ -171,7 +171,7 @@ fn list_copy(a: List[usize]) -> usize:
 >   %67 = Read copy [$5] : usize
 >   %68 = Store [ptr %66] 3:usize : ()
 >   %69 = Read copy [$6] : usize
->   %70 = Prim Add [%69 1:usize] : usize
+>   %70 = Prim Add wraps [%69 1:usize] : usize
 >   %71 = Store [$1 .len] %70 : ()
 >   %72 = Break L6 - : never
 >   %73 = Block - : ()
@@ -191,7 +191,7 @@ fn list_copy(a: List[usize]) -> usize:
 >   %86 = Block - : usize
 >   %87 = Scope %86 [] : usize
 >   %88 = Drop [$0] : ()
->   %89 = Prim Add [%78 %87] : usize
+>   %89 = Prim Add wraps [%78 %87] : usize
 >   exit sub 0 drops [$0]
 >   storage sub 0: $0 slot, $14 slot
 >   summary kept [$0]
@@ -233,7 +233,7 @@ fn early_copy(a: string) -> usize:
 >   %22 = Block - : usize
 >   %23 = Scope %22 [] : usize
 >   %24 = Drop [$3] : ()
->   %25 = Prim Add [%15 %23] : usize
+>   %25 = Prim Add wraps [%15 %23] : usize
 >   exit sub 0 drops [$0]
 >   summary kept [$0]
 
@@ -292,14 +292,14 @@ fn early_list_copy(a: List[usize]) -> usize:
 >   %36 = Block - : ()
 >   %37 = Prim Not [0:usize] : usize
 >   %38 = Read copy [$9] : usize
->   %39 = Prim Sub [%37 %38] : usize
+>   %39 = Prim Sub wraps [%37 %38] : usize
 >   %40 = Prim Gt [1:usize %39] : bool
 >   %41 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
 >   %42 = Block - : never
 >   %43 = If %40 [%42 -] : ()
 >   %44 = Read copy [$9] : usize
 >   %45 = Block - : ()
->   %46 = Prim Add [%44 1:usize] : usize
+>   %46 = Prim Add wraps [%44 1:usize] : usize
 >   %47 = Break L2 %46 : never
 >   %48 = Block - : usize
 >   %49 = Scope %48 [] : usize
@@ -329,7 +329,7 @@ fn early_list_copy(a: List[usize]) -> usize:
 >   %73 = Read copy [$5] : usize
 >   %74 = Store [ptr %72] 3:usize : ()
 >   %75 = Read copy [$6] : usize
->   %76 = Prim Add [%75 1:usize] : usize
+>   %76 = Prim Add wraps [%75 1:usize] : usize
 >   %77 = Store [$1 .len] %76 : ()
 >   %78 = Break L5 - : never
 >   %79 = Block - : ()
@@ -345,7 +345,7 @@ fn early_list_copy(a: List[usize]) -> usize:
 >   %88 = Block - : ()
 >   %89 = If %86 [%88 -] : ()
 >   %90 = FlagClear [$1] #16 : ()
->   %91 = Prim Add [%81 %85] : usize
+>   %91 = Prim Add wraps [%81 %85] : usize
 >   exit sub 0 drops [$0]
 >   storage sub 0: $0 slot, $15 slot
 >   summary kept [$0]

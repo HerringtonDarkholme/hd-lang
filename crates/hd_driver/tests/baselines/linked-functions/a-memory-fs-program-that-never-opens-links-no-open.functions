@@ -254,8 +254,8 @@ rt:panic_with
 rt:panic#1
 rt:release_known
 rt:panic#2
-rt:panic#3
 rt:frame#0
+rt:panic#3
 rt:map_seed
 rt:panic#4
 rt:panic#5

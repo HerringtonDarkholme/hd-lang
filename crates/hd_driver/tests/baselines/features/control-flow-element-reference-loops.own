@@ -60,7 +60,7 @@ fn total_len(xs: List[string]) -> usize:
 >   %34 = Call std/rt.memory/impl[T] Ptr[T].offset[string] (%33, 1:usize) : Ptr[string]
 >   %35 = Store [$2 .front] %34 : ()
 >   %36 = Read copy [$2 .remaining] : usize
->   %37 = Prim Sub [%36 1:usize] : usize
+>   %37 = Prim Sub wraps [%36 1:usize] : usize
 >   %38 = Store [$2 .remaining] %37 : ()
 >   %39 = Read copy [$7] : Ptr[string]
 >   %40 = Call std/rt.memory/impl[T] Ptr[T].as_ref[string] (%39) : &string
@@ -92,7 +92,7 @@ fn total_len(xs: List[string]) -> usize:
 >   %51 = Break L1 %50 : never
 >   %52 = Block - : usize
 >   %53 = Scope %52 [] : usize
->   %54 = Prim Add [%47 %53] : usize
+>   %54 = Prim Add wraps [%47 %53] : usize
 >   %55 = Store [$1] %54 : ()
     n
 >   %70 = Read copy [$1] : usize
@@ -146,7 +146,7 @@ fn through_ref(r: &List[string]) -> usize:
 >   %32 = Call std/rt.memory/impl[T] Ptr[T].offset[string] (%31, 1:usize) : Ptr[string]
 >   %33 = Store [$2 .front] %32 : ()
 >   %34 = Read copy [$2 .remaining] : usize
->   %35 = Prim Sub [%34 1:usize] : usize
+>   %35 = Prim Sub wraps [%34 1:usize] : usize
 >   %36 = Store [$2 .remaining] %35 : ()
 >   %37 = Read copy [$7] : Ptr[string]
 >   %38 = Call std/rt.memory/impl[T] Ptr[T].as_ref[string] (%37) : &string
@@ -178,7 +178,7 @@ fn through_ref(r: &List[string]) -> usize:
 >   %49 = Break L1 %48 : never
 >   %50 = Block - : usize
 >   %51 = Scope %50 [] : usize
->   %52 = Prim Add [%45 %51] : usize
+>   %52 = Prim Add wraps [%45 %51] : usize
 >   %53 = Store [$1] %52 : ()
     n
 >   %68 = Read copy [$1] : usize
@@ -238,7 +238,7 @@ fn shouted(prices: List[string]) -> List[string]:
 >   %38 = Call std/rt.memory/impl[T] Ptr[T].offset[string] (%37, 1:usize) : Ptr[string]
 >   %39 = Store [$2 .front] %38 : ()
 >   %40 = Read copy [$2 .remaining] : usize
->   %41 = Prim Sub [%40 1:usize] : usize
+>   %41 = Prim Sub wraps [%40 1:usize] : usize
 >   %42 = Store [$2 .remaining] %41 : ()
 >   %43 = Read copy [$6] : Ptr[string]
 >   %44 = Call std/rt.memory/impl[T] Ptr[T].as_mut[string] (%43) : &mut string

@@ -360,9 +360,9 @@ pub fn main() -> void $ Console:
 >   %329 = Block - : string
 >   %330 = Scope %329 [] : string
 >   %331 = Call std/core/bytes_len[] (%330) : usize
->   %332 = Prim Add [0:usize %304] : usize
->   %333 = Prim Add [%332 1:usize] : usize
->   %334 = Prim Add [%333 %331] : usize
+>   %332 = Prim Add wraps [0:usize %304] : usize
+>   %333 = Prim Add wraps [%332 1:usize] : usize
+>   %334 = Prim Add wraps [%333 %331] : usize
 >   %335 = Call std/rt.memory/new_string[] (%334) : string
 >   %336 = Read borrow [%335] : string
 >   %337 = Store [$16] %336 : ()
@@ -379,7 +379,7 @@ pub fn main() -> void $ Console:
 >   %348 = Store [$15] %346 : ()
 >   %349 = Read copy [$13] : usize
 >   %350 = Block - : ()
->   %351 = Prim Add [%349 0:usize] : usize
+>   %351 = Prim Add wraps [%349 0:usize] : usize
 >   %352 = Read borrow [$15] : string
 >   %353 = Call std/rt.memory/string_bytes[] (%352) : Ptr[u8]
 >   %354 = Read copy [%353 .address] : usize
@@ -395,7 +395,7 @@ pub fn main() -> void $ Console:
 >   %364 = Store [$12] " " : ()
 >   %365 = Read copy [$10] : usize
 >   %366 = Read copy [$11] : usize
->   %367 = Prim Add [%365 %366] : usize
+>   %367 = Prim Add wraps [%365 %366] : usize
 >   %368 = Read borrow [$12] : string
 >   %369 = Call std/rt.memory/string_bytes[] (%368) : Ptr[u8]
 >   %370 = Read copy [%369 .address] : usize
@@ -413,7 +413,7 @@ pub fn main() -> void $ Console:
 >   %382 = Store [$9] %380 : ()
 >   %383 = Read copy [$7] : usize
 >   %384 = Read copy [$8] : usize
->   %385 = Prim Add [%383 %384] : usize
+>   %385 = Prim Add wraps [%383 %384] : usize
 >   %386 = Read borrow [$9] : string
 >   %387 = Call std/rt.memory/string_bytes[] (%386) : Ptr[u8]
 >   %388 = Read copy [%387 .address] : usize

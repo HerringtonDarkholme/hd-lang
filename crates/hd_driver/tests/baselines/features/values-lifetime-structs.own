@@ -83,7 +83,7 @@ fn length(text: string) -> usize:
 >   %15 = Scope %14 [] : usize
 >   %16 = Read copy [$1 .pos] : usize
 >   %17 = LoanEnd [$1] : ()
->   %18 = Prim Add [%15 %16] : usize
+>   %18 = Prim Add wraps [%15 %16] : usize
 >   storage sub 0: $0 slot
 >   summary kept [] borrows [$0]
 

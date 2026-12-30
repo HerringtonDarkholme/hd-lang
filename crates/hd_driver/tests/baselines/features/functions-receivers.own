@@ -34,7 +34,7 @@ impl Vec2:
 >   local $1 d: i64 [param read]
 >   %0 = Read copy [*$0 .x] : i64
 >   %1 = Read copy [$1] : i64
->   %2 = Prim Add [%0 %1] : i64
+>   %2 = Prim Add wraps [%0 %1] : i64
 >   %3 = Store [*$0 .x] %2 : ()
 >   %4 = Block - : ()
 >   summary kept [] writes
@@ -162,7 +162,7 @@ fn element_receiver(xs: &mut List[Vec2], i: usize) -> void:
 >   %37 = Block - : ()
 >   %38 = Read copy [*$2 .x] : i64
 >   %39 = Block - : ()
->   %40 = Prim Add [%38 1:i64] : i64
+>   %40 = Prim Add wraps [%38 1:i64] : i64
 >   %41 = Store [*$2 .x] %40 : ()
 >   %42 = Break L0 - : never
 >   %43 = Block - : ()
@@ -257,7 +257,7 @@ fn place_receiver(s: string) -> i64:
 >   %6 = Block - : ()
 >   %7 = Read copy [$1 .x] : i64
 >   %8 = Block - : ()
->   %9 = Prim Add [%7 2:i64] : i64
+>   %9 = Prim Add wraps [%7 2:i64] : i64
 >   %10 = Store [$1 .x] %9 : ()
 >   %11 = Break L0 - : never
 >   %12 = Block - : ()
@@ -310,7 +310,7 @@ fn mut_self(v: Vec2, n: string) -> usize:
 >   %30 = Block - : usize
 >   %31 = Scope %30 [] : usize
 >   %32 = Drop [$3] : ()
->   %33 = Prim Add [%22 %31] : usize
+>   %33 = Prim Add wraps [%22 %31] : usize
 >   exit sub 0 drops [$0 $1]
 >   summary kept [$0 $1]
 

@@ -5,7 +5,7 @@
   (import "fixture" "table0" (table $table0 7 funcref))
   (func $nested#1 (param $env i32) (param $ctx i32) (result i32)
     ;; 15 |         fn inner() -> impl Display:
-    i32.const 276 ;; &vtable[nested#2]
+    i32.const 240 ;; &vtable[nested#2]
     ;; 17 |         inner()
     local.tee $env
     i32.const 0
@@ -22,7 +22,7 @@
   )
   (func $generic (result i32) (local $t0 i32)
     ;; 23 |     echo(+11)
-    i32.const 288 ;; &vtable[generic#1]
+    i32.const 252 ;; &vtable[generic#1]
     local.tee $t0
     i32.const 11
     i32.const 0
@@ -35,7 +35,7 @@
   )
   (func $text (result i32 i32) (local $t0 i32)
     ;; 9 |     fn local() -> impl Display:
-    i32.const 300 ;; &vtable[text#1]
+    i32.const 264 ;; &vtable[text#1]
     ;; 11 |     local()
     local.tee $t0
     i32.const 0
@@ -48,7 +48,7 @@
   )
   (func $number (result i32) (local $t0 i32)
     ;; 4 |     fn local() -> impl Display:
-    i32.const 312 ;; &vtable[number#1]
+    i32.const 276 ;; &vtable[number#1]
     ;; 6 |     local()
     local.tee $t0
     i32.const 0
@@ -65,7 +65,7 @@
   )
   (func $nested (result i32) (local $t0 i32)
     ;; 14 |     fn outer() -> impl Display:
-    i32.const 324 ;; &vtable[nested#1]
+    i32.const 288 ;; &vtable[nested#1]
     ;; 18 |     outer()
     local.tee $t0
     i32.const 0
@@ -82,7 +82,7 @@
   )
   (func $text#1 (param $env i32) (param $ctx i32) (result i32 i32)
     ;; 9 |     fn local() -> impl Display:
-    i32.const 328 ;; &"ok"
+    i32.const 292 ;; &"ok"
     i32.const 2
   )
 )

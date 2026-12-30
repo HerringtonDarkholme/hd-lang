@@ -2685,7 +2685,7 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 1696 ;; &"a/b +"
+    i32.const 1664 ;; &"a/b +"
     i32.const 5
     i32.const 1
     call $std/url_internal/url_encode_component'1
@@ -2778,12 +2778,12 @@
         end
         br 1
       end
-      i32.const 1701 ;; &"encoded component"
+      i32.const 1669 ;; &"encoded component"
       i32.const 17
       local.get $t0
       i32.const 152
       i32.add
-      i32.const 1688 ;; &vtable[_]
+      i32.const 1656 ;; &vtable[_]
       i32.const 2
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
@@ -2812,7 +2812,7 @@
       call $skipped_test
     end
     ;; 13 |     let mut url = Url::parse("https://host/a/").expect("URL")
-    i32.const 1718 ;; &"https://host/a/"
+    i32.const 1686 ;; &"https://host/a/"
     i32.const 15
     local.get $t0
     i32.const 168
@@ -2912,12 +2912,12 @@
         memory.copy $heap $heap
         br 1
       end
-      i32.const 1733 ;; &"URL"
+      i32.const 1701 ;; &"URL"
       i32.const 3
       local.get $t0
       i32.const 128
       i32.add
-      i32.const 1688 ;; &vtable[_]
+      i32.const 1656 ;; &vtable[_]
       i32.const 2
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
@@ -2939,7 +2939,7 @@
     i32.const 8
     i32.add
     ;; 14 |     url.push_segment("a/b")
-    i32.const 1736 ;; &"a/b"
+    i32.const 1704 ;; &"a/b"
     i32.const 3
     call $"impl Url.push_segment"
     ;; 15 |     println(url.to_string())
@@ -2990,7 +2990,7 @@
     local.get $t0
     i32.const 104
     i32.add
-    i32.const 1739 ;; &"|"
+    i32.const 1707 ;; &"|"
     i32.const 1
     call $"impl[T < Display] List[T].join[string]"
     local.set $t1

@@ -28,7 +28,7 @@ fn capture(value: *mut Point) -> fn() -> i32:
 >   %11 = Block %8 : fn() -> i32
         value.x += 1
 >   %2 = Read copy [*$0 .x] : i32
->   %3 = Prim Add [%2 1:i32] : i32
+>   %3 = Prim Add wraps [%2 1:i32] : i32
 >   %4 = Store [*$0 .x] %3 : ()
         value.x
 >   %5 = Read copy [*$0 .x] : i32
@@ -121,7 +121,7 @@ fn live(value: *mut Point) -> i32:
 >   %6 = CallValue %4 [] : i32
 >   %7 = Drop [%4] : ()
 >   %8 = Read copy [*$0 .x] : i32
->   %9 = Prim Add [%6 %8] : i32
+>   %9 = Prim Add wraps [%6 %8] : i32
 >   summary kept [] borrows [$0] writes
 
 fn borrowed(value: &Point) -> i32:

@@ -40,7 +40,7 @@ fn keep(photo: Photo) -> u32:
 >   %4 = LoanEnd [%2] : ()
 >   %5 = Drop [$0] : ()
 >   %6 = Prim Conv [%3] : u32
->   %7 = Prim Add [%1 %6] : u32
+>   %7 = Prim Add overflow [%1 %6] : u32
 >   %8 = Block %7 : u32
 >   exit sub 0 drops [$0]
 >   storage sub 0: $0 slot
@@ -111,7 +111,7 @@ fn captured(small: Photo?) -> u32:
 >   %41 = Read move [$7] : Photo
 >   %42 = Intrinsic Empty [] : ()
 >   %43 = Call app/main/keep[] (%41) : u32
->   %44 = Prim Add [%43 100:u32] : u32
+>   %44 = Prim Add overflow [%43 100:u32] : u32
 >   %45 = Block %44 : u32
 >   %52 = Read move [%0 as #1 .0] : Photo
 >   %53 = Intrinsic Empty [] : ()
@@ -135,9 +135,9 @@ pub fn main() -> void $ Console:
 >   %7 = Call app/main/captured[] (%6) : u32
 >   %8 = Prim Conv [%7] : u64
 >   %9 = Call std/text/impl StringBuilder.unsigned_width[] (%8) : usize
->   %10 = Prim Add [0:usize %4] : usize
->   %11 = Prim Add [%10 1:usize] : usize
->   %12 = Prim Add [%11 %9] : usize
+>   %10 = Prim Add overflow [0:usize %4] : usize
+>   %11 = Prim Add overflow [%10 1:usize] : usize
+>   %12 = Prim Add overflow [%11 %9] : usize
 >   %13 = Call std/text/impl StringBuilder.value_new[] (%12) : string
 >   %14 = Read copy [%13] : string
 >   %15 = Retain %14 Value #0 : ()

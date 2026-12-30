@@ -9,6 +9,7 @@ pub use self.{
     known_ctor,
     known_variant,
     lowering,
+    modes,
     phases,
     pipeline,
     prove,

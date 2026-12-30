@@ -33,7 +33,7 @@ impl Joiner:
 >   %7 = Break L0 %6 : never
 >   %8 = Block - : usize
 >   %9 = Scope %8 [] : usize
->   %10 = Prim Mul [%4 %9] : usize
+>   %10 = Prim Mul wraps [%4 %9] : usize
 >   %11 = Intrinsic ParamOwned [1:i32] : bool
 >   %12 = Drop [$1] : ()
 >   %13 = Block - : ()

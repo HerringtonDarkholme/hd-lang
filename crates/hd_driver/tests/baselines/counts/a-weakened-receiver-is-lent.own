@@ -10,7 +10,7 @@ app/main/impl Reader.next
   %1 = Block - : ()
   %2 = Block - : ()
   %3 = Read copy [*$0 .open] : usize
-  %4 = Prim Sub [%3 1:usize] : usize
+  %4 = Prim Sub wraps [%3 1:usize] : usize
   %5 = Store [$4] %4 : ()
   %6 = Read copy [$4] : usize
   %7 = Store [$9] %6 : ()

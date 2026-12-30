@@ -51,14 +51,14 @@ fn while_else(xs: &mut List[usize], n: usize) -> usize:
 >   %26 = Block - : ()
 >   %27 = Prim Not [0:usize] : usize
 >   %28 = Read copy [$8] : usize
->   %29 = Prim Sub [%27 %28] : usize
+>   %29 = Prim Sub wraps [%27 %28] : usize
 >   %30 = Prim Gt [1:usize %29] : bool
 >   %31 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
 >   %32 = Block - : never
 >   %33 = If %30 [%32 -] : ()
 >   %34 = Read copy [$8] : usize
 >   %35 = Block - : ()
->   %36 = Prim Add [%34 1:usize] : usize
+>   %36 = Prim Add wraps [%34 1:usize] : usize
 >   %37 = Break L2 %36 : never
 >   %38 = Block - : usize
 >   %39 = Scope %38 [] : usize
@@ -77,7 +77,7 @@ fn while_else(xs: &mut List[usize], n: usize) -> usize:
 >   %52 = Read copy [$4] : usize
 >   %53 = Store [ptr %51] %52 : ()
 >   %54 = Read copy [$5] : usize
->   %55 = Prim Add [%54 1:usize] : usize
+>   %55 = Prim Add wraps [%54 1:usize] : usize
 >   %56 = Store [*$3 .len] %55 : ()
 >   %57 = Break L5 - : never
 >   %58 = Block - : ()
@@ -85,12 +85,12 @@ fn while_else(xs: &mut List[usize], n: usize) -> usize:
 >   %63 = Block - : ()
         i += 1
 >   %60 = Read copy [$2] : usize
->   %61 = Prim Add [%60 1:usize] : usize
+>   %61 = Prim Add wraps [%60 1:usize] : usize
 >   %62 = Store [$2] %61 : ()
     else:
         i += 1
 >   %64 = Read copy [$2] : usize
->   %65 = Prim Add [%64 1:usize] : usize
+>   %65 = Prim Add wraps [%64 1:usize] : usize
 >   %66 = Store [$2] %65 : ()
         i
 >   %67 = Read copy [$2] : usize
@@ -136,7 +136,7 @@ fn for_range(xs: &mut List[usize], n: usize) -> void:
 >   %26 = Store [$15] %25 : ()
 >   %27 = Read copy [$15] : usize
 >   %28 = Coerce 1:usize [Identity -] : usize
->   %29 = Prim Add [%27 %28] : usize
+>   %29 = Prim Add wraps [%27 %28] : usize
 >   %30 = Store [$2 .at] %29 : ()
 >   %31 = Read copy [$15] : usize
 >   %32 = Store [$4] %31 : ()
@@ -205,14 +205,14 @@ fn for_range(xs: &mut List[usize], n: usize) -> void:
 >   %84 = Block - : ()
 >   %85 = Prim Not [0:usize] : usize
 >   %86 = Read copy [$10] : usize
->   %87 = Prim Sub [%85 %86] : usize
+>   %87 = Prim Sub wraps [%85 %86] : usize
 >   %88 = Prim Gt [1:usize %87] : bool
 >   %89 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
 >   %90 = Block - : never
 >   %91 = If %88 [%90 -] : ()
 >   %92 = Read copy [$10] : usize
 >   %93 = Block - : ()
->   %94 = Prim Add [%92 1:usize] : usize
+>   %94 = Prim Add wraps [%92 1:usize] : usize
 >   %95 = Break L2 %94 : never
 >   %96 = Block - : usize
 >   %97 = Scope %96 [] : usize
@@ -231,7 +231,7 @@ fn for_range(xs: &mut List[usize], n: usize) -> void:
 >   %110 = Read copy [$6] : usize
 >   %111 = Store [ptr %109] %110 : ()
 >   %112 = Read copy [$7] : usize
->   %113 = Prim Add [%112 1:usize] : usize
+>   %113 = Prim Add wraps [%112 1:usize] : usize
 >   %114 = Store [*$5 .len] %113 : ()
 >   %115 = Break L5 - : never
 >   %116 = Block - : ()
@@ -269,7 +269,7 @@ fn for_list(xs: &mut List[usize], source: List[usize]) -> void:
 >   %14 = Read copy [$2 .at] : usize
 >   %15 = Store [$15] %14 : ()
 >   %16 = Read copy [$2 .at] : usize
->   %17 = Prim Add [%16 1:usize] : usize
+>   %17 = Prim Add wraps [%16 1:usize] : usize
 >   %18 = Store [$2 .at] %17 : ()
 >   %19 = Block - : ()
 >   %20 = Read copy [$15] : usize
@@ -327,14 +327,14 @@ fn for_list(xs: &mut List[usize], source: List[usize]) -> void:
 >   %57 = Block - : ()
 >   %58 = Prim Not [0:usize] : usize
 >   %59 = Read copy [$10] : usize
->   %60 = Prim Sub [%58 %59] : usize
+>   %60 = Prim Sub wraps [%58 %59] : usize
 >   %61 = Prim Gt [1:usize %60] : bool
 >   %62 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
 >   %63 = Block - : never
 >   %64 = If %61 [%63 -] : ()
 >   %65 = Read copy [$10] : usize
 >   %66 = Block - : ()
->   %67 = Prim Add [%65 1:usize] : usize
+>   %67 = Prim Add wraps [%65 1:usize] : usize
 >   %68 = Break L2 %67 : never
 >   %69 = Block - : usize
 >   %70 = Scope %69 [] : usize
@@ -353,7 +353,7 @@ fn for_list(xs: &mut List[usize], source: List[usize]) -> void:
 >   %83 = Read copy [$6] : usize
 >   %84 = Store [ptr %82] %83 : ()
 >   %85 = Read copy [$7] : usize
->   %86 = Prim Add [%85 1:usize] : usize
+>   %86 = Prim Add wraps [%85 1:usize] : usize
 >   %87 = Store [*$5 .len] %86 : ()
 >   %88 = Break L5 - : never
 >   %89 = Block - : ()
@@ -418,14 +418,14 @@ fn continues_from_exit_arm(xs: &mut List[usize], n: usize) -> void:
 >   %28 = Block - : ()
 >   %29 = Prim Not [0:usize] : usize
 >   %30 = Read copy [$9] : usize
->   %31 = Prim Sub [%29 %30] : usize
+>   %31 = Prim Sub wraps [%29 %30] : usize
 >   %32 = Prim Gt [1:usize %31] : bool
 >   %33 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
 >   %34 = Block - : never
 >   %35 = If %32 [%34 -] : ()
 >   %36 = Read copy [$9] : usize
 >   %37 = Block - : ()
->   %38 = Prim Add [%36 1:usize] : usize
+>   %38 = Prim Add wraps [%36 1:usize] : usize
 >   %39 = Break L2 %38 : never
 >   %40 = Block - : usize
 >   %41 = Scope %40 [] : usize
@@ -444,7 +444,7 @@ fn continues_from_exit_arm(xs: &mut List[usize], n: usize) -> void:
 >   %54 = Read copy [$5] : usize
 >   %55 = Store [ptr %53] %54 : ()
 >   %56 = Read copy [$6] : usize
->   %57 = Prim Add [%56 1:usize] : usize
+>   %57 = Prim Add wraps [%56 1:usize] : usize
 >   %58 = Store [*$4 .len] %57 : ()
 >   %59 = Break L5 - : never
 >   %60 = Block - : ()
@@ -452,7 +452,7 @@ fn continues_from_exit_arm(xs: &mut List[usize], n: usize) -> void:
 >   %65 = Block - : ()
             i += 1
 >   %62 = Read copy [$2] : usize
->   %63 = Prim Add [%62 1:usize] : usize
+>   %63 = Prim Add wraps [%62 1:usize] : usize
 >   %64 = Store [$2] %63 : ()
         else:
 >   %73 = Block - : never

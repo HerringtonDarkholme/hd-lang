@@ -9,7 +9,7 @@
 ## middle.
 use std.testing.{assert, assert_equal}
 use pkg.opt.prove.cx.Cx
-use pkg.opt.prove.facts.{EXACT, facts}
+use pkg.opt.prove.facts.facts
 use pkg.opt.prove.load_reuse
 use pkg.opt.prove.loop_loads
 use pkg.opt.prove.signs
@@ -19,6 +19,7 @@ use pkg.tir.builder.{TirBuilder, builder}
 use pkg.tir.tag.{
     BREAK,
     C_IDENTITY,
+    EXACT,
     IF,
     LOOP,
     P_ADD,

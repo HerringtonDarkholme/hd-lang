@@ -43,16 +43,7 @@
 ##
 ## Cost: each store's value walked once for the graph, Tarjan over the
 ## locals, and at most three evaluations of each instruction.
-use pkg.opt.prove.facts.{
-    Counter,
-    EXACT,
-    Facts,
-    NONNEG,
-    entry_test,
-    prim_op,
-    read_local,
-    value_field,
-}
+use pkg.opt.prove.facts.{Counter, Facts, entry_test, prim_op, read_local, value_field}
 use pkg.opt.wide.{Wide, ZERO, wide, wide_signed}
 use pkg.tir.body.{
     Body,
@@ -72,9 +63,11 @@ use pkg.tir.tag.{
     BREAK,
     COERCE,
     C_IDENTITY,
+    EXACT,
     IF,
     LOOP,
     NEW_STRUCT,
+    NONNEG,
     PRIM,
     P_ADD,
     P_BIT_AND,

@@ -42,7 +42,7 @@ fn make(value: string) -> fn!(usize) -> string:
 >   %11 = Block %9 : string
 >   %12 = Read borrow [$2] : fn!(usize) -> string
 >   %13 = Read copy [$1] : usize
->   %14 = Prim Sub [%13 1:usize] : usize
+>   %14 = Prim Sub wraps [%13 1:usize] : usize
 >   %15 = CallValue %12 [%14] : Suspend[string]
 >   %16 = AwaitValue %15 : string
 >   %17 = Release %16 Operation child #2 : ()

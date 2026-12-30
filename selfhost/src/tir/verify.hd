@@ -14,6 +14,7 @@ use pkg.tir.body.{
     CAP_FRAME,
     CAP_SHARED,
     CHECKED,
+    ELABORATED,
     GENERATED_PIECE,
     LOWERED,
     READ_BORROW,
@@ -41,6 +42,7 @@ use pkg.tir.tag.{
     DEFAULT_CALL,
     DEFER,
     DROP,
+    EXACT,
     FLAG_CLEAR,
     FLAG_SET,
     HOLE,
@@ -50,6 +52,8 @@ use pkg.tir.tag.{
     LOAN_BEGIN,
     LOAN_CLOSE,
     LOAN_END,
+    MODE,
+    NONNEG,
     OPS_A,
     OPS_B,
     OP_INST,
@@ -57,6 +61,9 @@ use pkg.tir.tag.{
     OP_PLACE,
     OP_VALUE,
     OP_VALUES,
+    PRIM,
+    PRIM_OP,
+    PRIM_OPS,
     READ,
     REF,
     RELEASE,
@@ -235,6 +242,10 @@ impl['a] Verifier['a]:
             match vector_error(b, a, w):
                 .Some(what) => self.err(9, at, what)
                 .None => pass
+        if tag == PRIM:
+            match self.primitive(a):
+                .Some(what) => self.err(19, at, what)
+                .None => pass
         self.operand(i, a, OPS_A[usize(tag)])
         self.operand(i, w, OPS_B[usize(tag)])
         if has_footer(tag):
@@ -253,6 +264,15 @@ impl['a] Verifier['a]:
                     self.err(2, at, "instruction $child is in two blocks")
                 else:
                     owner[usize(*child)] = at
+
+    # Invariant 19, of every phase: a `Prim`'s word names an operation, and
+    # no mode before the passes that decide it.
+    fn primitive(&self, a: u32) -> string?:
+        if usize(a & PRIM_OP) >= PRIM_OPS.len() || a & ~(PRIM_OP | MODE | NONNEG | EXACT) != 0:
+            return .Some("unknown primitive operation $a")
+        if a & MODE != 0 && self.b.phase != ELABORATED:
+            return .Some("`${PRIM_OPS[usize(a & PRIM_OP)]}` has a mode before elaboration")
+        .None
 
     fn operand(&mut self, i: usize, w: u32, op: u8) -> void:
         b := self.b
@@ -608,6 +628,9 @@ fn suites(n: usize) -> Body:
     b
 
 tests:
+    use pkg.tir.body.CONST_BIT
+    use pkg.tir.tag.{P_ADD, PROVEN}
+
     it("walks each cleanup suite once, whatever the body's length"):
         for n in [100usize, 1000]:
             b := suites(n)
@@ -636,6 +659,21 @@ tests:
                 "22 1: a `Read` of unknown mode 9",
             ],
         )
+
+    it("refuses a mode before elaboration, and an unknown operation word"):
+        for (op, phase, what) in [
+            (P_ADD, CHECKED, ""),
+            (P_ADD | EXACT, CHECKED, ""),
+            (P_ADD | PROVEN, ELABORATED, ""),
+            (P_ADD | PROVEN, CHECKED, "`Add` has a mode before elaboration"),
+            (P_ADD | 0x2000, ELABORATED, "unknown primitive operation 8192"),
+            (word(PRIM_OPS.len()), CHECKED, "unknown primitive operation 27"),
+        ]:
+            let mut b = Body { item: 1, kind: 0, phase, sub_root: [0], consts: [(2, 5)] }
+            b.extra = [2, CONST_BIT, CONST_BIT]
+            _ := add(&mut b, PRIM, op, 0)
+            found := [for e in verify_structure(&b) => "${e.invariant} ${e.inst}: ${e.what}"]
+            assert_equal(found, if what.is_empty(): [] else: ["19 0: $what"])
 
     it("refuses a constant with no row and a body-local type"):
         let mut b = Body { item: 1, kind: 0, sub_root: [0] }

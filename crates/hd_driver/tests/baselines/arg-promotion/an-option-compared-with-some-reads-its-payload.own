@@ -61,7 +61,7 @@ fn has(xs: &List[usize?], v: usize) -> bool:
 >   %31 = Call std/rt.memory/impl[T] Ptr[T].offset[usize?] (%30, 1:usize) : Ptr[usize?]
 >   %32 = Store [$2 .front] %31 : ()
 >   %33 = Read copy [$2 .remaining] : usize
->   %34 = Prim Sub [%33 1:usize] : usize
+>   %34 = Prim Sub wraps [%33 1:usize] : usize
 >   %35 = Store [$2 .remaining] %34 : ()
 >   %36 = Read copy [$11] : Ptr[usize?]
 >   %37 = Call std/rt.memory/impl[T] Ptr[T].as_ref[usize?] (%36) : &(usize?)
@@ -249,7 +249,7 @@ fn has_just(xs: &List[Maybe[usize]], v: usize) -> bool:
 >   %31 = Call std/rt.memory/impl[T] Ptr[T].offset[Maybe[usize]] (%30, 1:usize) : Ptr[Maybe[usize]]
 >   %32 = Store [$2 .front] %31 : ()
 >   %33 = Read copy [$2 .remaining] : usize
->   %34 = Prim Sub [%33 1:usize] : usize
+>   %34 = Prim Sub wraps [%33 1:usize] : usize
 >   %35 = Store [$2 .remaining] %34 : ()
 >   %36 = Read copy [$11] : Ptr[Maybe[usize]]
 >   %37 = Call std/rt.memory/impl[T] Ptr[T].as_ref[Maybe[usize]] (%36) : &Maybe[usize]
@@ -381,7 +381,7 @@ fn has_ok(xs: &List[Result[usize, i32]], v: usize) -> bool:
 >   %31 = Call std/rt.memory/impl[T] Ptr[T].offset[Result[usize, i32]] (%30, 1:usize) : Ptr[Result[usize, i32]]
 >   %32 = Store [$2 .front] %31 : ()
 >   %33 = Read copy [$2 .remaining] : usize
->   %34 = Prim Sub [%33 1:usize] : usize
+>   %34 = Prim Sub wraps [%33 1:usize] : usize
 >   %35 = Store [$2 .remaining] %34 : ()
 >   %36 = Read copy [$13] : Ptr[Result[usize, i32]]
 >   %37 = Call std/rt.memory/impl[T] Ptr[T].as_ref[Result[usize, i32]] (%36) : &Result[usize, i32]
@@ -571,7 +571,7 @@ fn clear_all(xs: &mut List[Maybe[string]]) -> void:
 >   %30 = Store [$12] %29 : ()
 >   %31 = Read copy [$12] : usize
 >   %32 = Coerce 1:usize [Identity -] : usize
->   %33 = Prim Add [%31 %32] : usize
+>   %33 = Prim Add wraps [%31 %32] : usize
 >   %34 = Store [$1 .at] %33 : ()
 >   %35 = Read copy [$12] : usize
 >   %36 = Store [$3] %35 : ()
@@ -708,7 +708,7 @@ fn first_len(xs: &List[Maybe[string]]) -> usize:
 >   %32 = Call std/rt.memory/impl[T] Ptr[T].offset[Maybe[string]] (%31, 1:usize) : Ptr[Maybe[string]]
 >   %33 = Store [$2 .front] %32 : ()
 >   %34 = Read copy [$2 .remaining] : usize
->   %35 = Prim Sub [%34 1:usize] : usize
+>   %35 = Prim Sub wraps [%34 1:usize] : usize
 >   %36 = Store [$2 .remaining] %35 : ()
 >   %37 = Read copy [$9] : Ptr[Maybe[string]]
 >   %38 = Call std/rt.memory/impl[T] Ptr[T].as_ref[Maybe[string]] (%37) : &Maybe[string]
@@ -758,7 +758,7 @@ fn first_len(xs: &List[Maybe[string]]) -> usize:
 >   %70 = Block - : usize
 >   %71 = Scope %70 [] : usize
 >   %72 = Drop [%66] : ()
->   %73 = Prim Add [%45 %71] : usize
+>   %73 = Prim Add wraps [%45 %71] : usize
 >   %74 = Store [$1] %73 : ()
     total
 >   %89 = Read copy [$1] : usize

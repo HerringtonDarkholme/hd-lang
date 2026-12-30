@@ -99,7 +99,7 @@ fn later!(n: usize) -> usize $ Clock:
 >   %13 = Read copy [$7] : usize
 >   %14 = Prim Gt [%13 0:usize] : bool
 >   %15 = Read copy [$7] : usize
->   %16 = Prim Rem [%15 2:usize] : usize
+>   %16 = Prim Rem proven [%15 2:usize] : usize
 >   %17 = Prim Eq [%16 1:usize] : bool
 >   %18 = Read borrow [$5] : string
 >   %19 = Read borrow [$6] : string
@@ -109,7 +109,7 @@ fn later!(n: usize) -> usize $ Clock:
 >   %23 = Block - : ()
 >   %24 = If %17 [%23 -] : ()
 >   %25 = Read copy [$7] : usize
->   %26 = Prim Div [%25 2:usize] : usize
+>   %26 = Prim Div proven [%25 2:usize] : usize
 >   %27 = Store [$7] %26 : ()
 >   %28 = Read copy [$7] : usize
 >   %29 = Prim Gt [%28 0:usize] : bool
@@ -188,7 +188,7 @@ fn both!(n: usize) -> usize $ Clock:
 >   %12 = Read copy [$14] : usize
 >   %13 = Prim Gt [%12 0:usize] : bool
 >   %14 = Read copy [$14] : usize
->   %15 = Prim Rem [%14 2:usize] : usize
+>   %15 = Prim Rem proven [%14 2:usize] : usize
 >   %16 = Prim Eq [%15 1:usize] : bool
 >   %17 = Read borrow [$12] : string
 >   %18 = Read borrow [$13] : string
@@ -198,7 +198,7 @@ fn both!(n: usize) -> usize $ Clock:
 >   %22 = Block - : ()
 >   %23 = If %16 [%22 -] : ()
 >   %24 = Read copy [$14] : usize
->   %25 = Prim Div [%24 2:usize] : usize
+>   %25 = Prim Div proven [%24 2:usize] : usize
 >   %26 = Store [$14] %25 : ()
 >   %27 = Read copy [$14] : usize
 >   %28 = Prim Gt [%27 0:usize] : bool
@@ -238,7 +238,7 @@ fn both!(n: usize) -> usize $ Clock:
 >   %59 = Read copy [$9] : usize
 >   %60 = Prim Gt [%59 0:usize] : bool
 >   %61 = Read copy [$9] : usize
->   %62 = Prim Rem [%61 2:usize] : usize
+>   %62 = Prim Rem proven [%61 2:usize] : usize
 >   %63 = Prim Eq [%62 1:usize] : bool
 >   %64 = Read borrow [$7] : string
 >   %65 = Read borrow [$8] : string
@@ -248,7 +248,7 @@ fn both!(n: usize) -> usize $ Clock:
 >   %69 = Block - : ()
 >   %70 = If %63 [%69 -] : ()
 >   %71 = Read copy [$9] : usize
->   %72 = Prim Div [%71 2:usize] : usize
+>   %72 = Prim Div proven [%71 2:usize] : usize
 >   %73 = Store [$9] %72 : ()
 >   %74 = Read copy [$9] : usize
 >   %75 = Prim Gt [%74 0:usize] : bool
@@ -298,7 +298,7 @@ fn both!(n: usize) -> usize $ Clock:
     x + y
 >   %117 = Read copy [$3] : usize
 >   %118 = Read copy [$4] : usize
->   %119 = Prim Add [%117 %118] : usize
+>   %119 = Prim Add wraps [%117 %118] : usize
 >   exit sub 0 drops [$1 $2]
 >   storage sub 0: $1 cell, $2 cell
 >   summary none
@@ -345,7 +345,7 @@ fn first!(n: usize) -> usize $ Clock:
 >   %13 = Read copy [$25] : usize
 >   %14 = Prim Gt [%13 0:usize] : bool
 >   %15 = Read copy [$25] : usize
->   %16 = Prim Rem [%15 2:usize] : usize
+>   %16 = Prim Rem proven [%15 2:usize] : usize
 >   %17 = Prim Eq [%16 1:usize] : bool
 >   %18 = Read borrow [$23] : string
 >   %19 = Read borrow [$24] : string
@@ -355,7 +355,7 @@ fn first!(n: usize) -> usize $ Clock:
 >   %23 = Block - : ()
 >   %24 = If %17 [%23 -] : ()
 >   %25 = Read copy [$25] : usize
->   %26 = Prim Div [%25 2:usize] : usize
+>   %26 = Prim Div proven [%25 2:usize] : usize
 >   %27 = Store [$25] %26 : ()
 >   %28 = Read copy [$25] : usize
 >   %29 = Prim Gt [%28 0:usize] : bool
@@ -396,7 +396,7 @@ fn first!(n: usize) -> usize $ Clock:
 >   %60 = Read copy [$20] : usize
 >   %61 = Prim Gt [%60 0:usize] : bool
 >   %62 = Read copy [$20] : usize
->   %63 = Prim Rem [%62 2:usize] : usize
+>   %63 = Prim Rem proven [%62 2:usize] : usize
 >   %64 = Prim Eq [%63 1:usize] : bool
 >   %65 = Read borrow [$18] : string
 >   %66 = Read borrow [$19] : string
@@ -406,7 +406,7 @@ fn first!(n: usize) -> usize $ Clock:
 >   %70 = Block - : ()
 >   %71 = If %64 [%70 -] : ()
 >   %72 = Read copy [$20] : usize
->   %73 = Prim Div [%72 2:usize] : usize
+>   %73 = Prim Div proven [%72 2:usize] : usize
 >   %74 = Store [$20] %73 : ()
 >   %75 = Read copy [$20] : usize
 >   %76 = Prim Gt [%75 0:usize] : bool
@@ -452,7 +452,7 @@ fn first!(n: usize) -> usize $ Clock:
 >   %116 = Coerce 2:u64 [Identity -] : u64
 >   %117 = Read copy [$12] : usize
 >   %118 = Prim Conv [%117] : u64
->   %119 = Prim Mul [%116 %118] : u64
+>   %119 = Prim Mul wraps [%116 %118] : u64
 >   %120 = Store [$14] %119 : ()
 >   %121 = Read copy [$14] : u64
 >   %122 = Prim Eq [%121 0:u64] : bool
@@ -470,16 +470,16 @@ fn first!(n: usize) -> usize $ Clock:
 >   %134 = If %131 [%133 -] : ()
 >   %135 = Read copy [$14] : u64
 >   %136 = Prim Conv [%135] : usize
->   %137 = Prim Add [%136 8:usize] : usize
+>   %137 = Prim Add wraps [%136 8:usize] : usize
 >   %138 = Call std/rt.alloc/alloc[] (%137) : usize
 >   %139 = Store [$15] %138 : ()
 >   %140 = Read copy [$15] : usize
 >   %141 = Call std/rt.memory/store_u32[] (%140, 1:u32) : ()
 >   %142 = Read copy [$15] : usize
->   %143 = Prim Add [%142 4:usize] : usize
+>   %143 = Prim Add wraps [%142 4:usize] : usize
 >   %144 = Call std/rt.memory/store_u32[] (%143, 0:u32) : ()
 >   %145 = Read copy [$15] : usize
->   %146 = Prim Add [%145 8:usize] : usize
+>   %146 = Prim Add wraps [%145 8:usize] : usize
 >   %147 = Break L3 %146 : never
 >   %148 = Block - : usize
 >   %149 = Scope %148 [] : usize

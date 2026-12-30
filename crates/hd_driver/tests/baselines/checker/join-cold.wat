@@ -24,7 +24,7 @@
     ;; 9 |     join(ready())
     call $ready
     local.set $t0
-    i32.const 532 ;; &vtable[later#1]
+    i32.const 500 ;; &vtable[later#1]
     local.tee $t1
     local.get $t0
     i32.const 0

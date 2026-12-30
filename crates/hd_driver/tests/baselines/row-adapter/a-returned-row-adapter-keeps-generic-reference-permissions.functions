@@ -51,8 +51,8 @@ rt:panic#0
 rt:ctx_find
 rt:release_known
 rt:panic#1
-rt:panic#2
 rt:panic_with
+rt:panic#2
 rt:row_adapter#0
 rt:row_adapter#1
 rt:row_adapter#2
@@ -192,8 +192,8 @@ rt:panic#0
 rt:ctx_find
 rt:release_known
 rt:panic#1
-rt:panic#2
 rt:panic_with
+rt:panic#2
 rt:str
 rt:new
 rt:row_adapter#0

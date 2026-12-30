@@ -12,7 +12,7 @@ fn twice(n: i64) -> i64:
 > app/main/twice
 >   local $0 n: i64 [param read]
 >   %0 = Read copy [$0] : i64
->   %1 = Prim Mul [%0 2:i64] : i64
+>   %1 = Prim Mul overflow [%0 2:i64] : i64
 >   %2 = Block %1 : i64
 
 fn add(mut m: Map[string, List[i64]], n: i64) -> Map[string, List[i64]]:
@@ -61,7 +61,7 @@ fn add(mut m: Map[string, List[i64]], n: i64) -> Map[string, List[i64]]:
 >   %32 = Read copy [$6] : i64
 >   %33 = Store [ptr %30] %32 : ()
 >   %34 = Read copy [$7] : usize
->   %35 = Prim Add [%34 1:usize] : usize
+>   %35 = Prim Add overflow [%34 1:usize] : usize
 >   %36 = Store [*$5 .len] %35 : ()
 >   %37 = Break L1 - : never
 >   %38 = Block - : ()
@@ -104,7 +104,7 @@ fn add(mut m: Map[string, List[i64]], n: i64) -> Map[string, List[i64]]:
 >   %73 = Read copy [$3] : i64
 >   %74 = Store [ptr %71] %73 : ()
 >   %75 = Read copy [$4] : usize
->   %76 = Prim Add [%75 1:usize] : usize
+>   %76 = Prim Add overflow [%75 1:usize] : usize
 >   %77 = Store [*$2 .len] %76 : ()
 >   %78 = Break L0 - : never
 >   %79 = Block - : ()
@@ -175,7 +175,7 @@ fn add_at(mut m: Map[string, List[i64]], mut k: string) -> Map[string, List[i64]
 >   %37 = Read copy [$3] : i64
 >   %38 = Store [ptr %35] %37 : ()
 >   %39 = Read copy [$4] : usize
->   %40 = Prim Add [%39 1:usize] : usize
+>   %40 = Prim Add overflow [%39 1:usize] : usize
 >   %41 = Store [*$2 .len] %40 : ()
 >   %42 = Break L0 - : never
 >   %43 = Block - : ()

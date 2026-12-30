@@ -836,6 +836,23 @@ impl Build:
             .Newtype(_) => true
             _ => false
 
+    ## The receiver and the implementation that run a call of `trait_` which
+    ## `impl_` implements for `self_ty`: a derived newtype implementation
+    ## forwards to its base's.
+    pub fn forwarded(&self, trait_: u32, self_ty: u32, args: u32, impl_: u32) -> (u32, u32):
+        let on = self_ty
+        let by = impl_
+        while self.newtype_impl(by):
+            base := self.types().strip(on)
+            if base == on:
+                break
+            match self.choice(trait_, base, args):
+                .Some(.Impl(def)) =>
+                    on = base
+                    by = def
+                _ => break
+        (on, by)
+
     ## Whether a trait value's table may hold `method`, as code that every
     ## call of it runs.
     pub fn in_slot(&self, method: u32) -> bool:

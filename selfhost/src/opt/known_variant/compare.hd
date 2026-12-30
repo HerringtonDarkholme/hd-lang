@@ -24,7 +24,7 @@ use pkg.opt.known_variant.state.{
     Truth,
     UNSIGNED_PAIR,
 }
-use pkg.opt.known_variant.stores.{IN_RANGE, LOC, MEM, Tree}
+use pkg.opt.known_variant.stores.{LOC, MEM, Tree}
 use pkg.tir.body.{Body, CONST_BIT, is_const, word}
 use pkg.tir.facts.local_read
 use pkg.tir.splice.push_record
@@ -34,6 +34,7 @@ use pkg.tir.tag.{
     COERCE,
     C_IDENTITY,
     INTRINSIC,
+    IN_RANGE,
     I_STR_INDEX,
     OR,
     PRIM,
@@ -84,12 +85,6 @@ pub fn checks(b: &Body, i: usize, access: Access) -> bool:
         return false
     match b.callee(i):
         .Some(c) => access(&c).is_some()
-        .None => false
-
-## Whether a proof cleared call `i`'s check of its arguments.
-pub fn call_check_cleared(b: &Body, i: usize) -> bool:
-    match b.call_footer(i):
-        .Some(at) => b.extra[at] == 0 && b.extra[at + 1] == 0 && b.extra[at + 2] == 1
         .None => false
 
 # Marks call `i`, which takes no providers, as one whose argument check a
@@ -263,7 +258,7 @@ pub fn census(s: &mut State, b: &Body, t: &Tree) -> void:
             plain := match b.call_providers(i):
                 .None => true
                 _ => false
-            if call_check_cleared(b, i) || !plain:
+            if b.call_check_cleared(i) || !plain:
                 continue
             args := b.call_args(i)
             if check == .At && args.len() == 2:

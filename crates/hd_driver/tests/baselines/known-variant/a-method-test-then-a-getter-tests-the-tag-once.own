@@ -115,8 +115,8 @@ pub fn area(x: Shape) -> i64:
 >   %49 = Block - : i64
 >   %50 = Scope %49 [] : i64
 >   %51 = LoanEnd [$2] : ()
->   %52 = Prim Mul [%29 %50] : i64
->   %53 = Prim Mul [%52 3:i64] : i64
+>   %52 = Prim Mul wraps [%29 %50] : i64
+>   %53 = Prim Mul wraps [%52 3:i64] : i64
 >   %54 = Block %53 : i64
     else:
 >   %72 = Block %71 : i64
@@ -179,8 +179,8 @@ pub fn main() -> void $ Console:
 >   %55 = Block - : i64
 >   %56 = Scope %55 [] : i64
 >   %57 = LoanEnd [$9] : ()
->   %58 = Prim Mul [%35 %56] : i64
->   %59 = Prim Mul [%58 3:i64] : i64
+>   %58 = Prim Mul wraps [%35 %56] : i64
+>   %59 = Prim Mul wraps [%58 3:i64] : i64
 >   %60 = Block %59 : i64
 >   %61 = Unreachable  : never
 >   %80 = Block - : i64

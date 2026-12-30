@@ -49,6 +49,7 @@ use pkg.tir.tag.{
     NEW_TUPLE,
     OR,
     PRIM,
+    PRIM_OP,
     P_ADD,
     P_EQ,
     P_GE,
@@ -68,14 +69,9 @@ use pkg.tir.topo.{Topology, is_await, topology, view}
 use pkg.types.intern.NONE
 use pkg.types.pool.{BOOL, POISON, USIZE, VOID}
 
-## A `Prim` word's bits past the operator (`PrimOp`): both operands of the
-## division are nonnegative, or the exact result is within its type.
-pub let NONNEG: u32 = 0x8000_0000
-pub let EXACT: u32 = 0x4000_0000
-
 ## `Prim` `i`'s operator, `NONE` for any other instruction.
 pub fn prim_op(b: &Body, i: usize) -> u32:
-    if b.tags[i] == PRIM: b.a[i] & ~(NONNEG | EXACT) else: NONE
+    if b.tags[i] == PRIM: b.a[i] & PRIM_OP else: NONE
 
 ## Each local's stores in instruction order, with the value of a store
 ## into all of it (`NONE` for a part's).

@@ -33,7 +33,7 @@ impl Cur:
 >   %8 = Store [$1] %7 : ()
         self.at = v + 1
 >   %9 = Read copy [$1] : usize
->   %10 = Prim Add [%9 1:usize] : usize
+>   %10 = Prim Add overflow [%9 1:usize] : usize
 >   %11 = Store [*$0 .at] %10 : ()
         .Some(v)
 >   %12 = Read copy [$1] : usize
@@ -64,7 +64,7 @@ impl Via:
 >   %11 = Read copy [*$1 .at] : usize
 >   %12 = Store [$2] %11 : ()
 >   %13 = Read copy [$2] : usize
->   %14 = Prim Add [%13 1:usize] : usize
+>   %14 = Prim Add overflow [%13 1:usize] : usize
 >   %15 = Store [*$1 .at] %14 : ()
 >   %16 = Read copy [$2] : usize
 >   %17 = NewVariant #1 [%16] : usize?
@@ -119,7 +119,7 @@ fn drain(c: *mut Cur) -> usize:
 >   %18 = Read copy [*$5 .at] : usize
 >   %19 = Store [$6] %18 : ()
 >   %20 = Read copy [$6] : usize
->   %21 = Prim Add [%20 1:usize] : usize
+>   %21 = Prim Add overflow [%20 1:usize] : usize
 >   %22 = Store [*$5 .at] %21 : ()
 >   %23 = Read copy [$6] : usize
 >   %24 = NewVariant #1 [%23] : usize?
@@ -137,7 +137,7 @@ fn drain(c: *mut Cur) -> usize:
             .Some(item) => total = total + item
 >   %33 = Read copy [$2] : usize
 >   %34 = Read copy [$3] : usize
->   %35 = Prim Add [%33 %34] : usize
+>   %35 = Prim Add overflow [%33 %34] : usize
 >   %36 = Store [$2] %35 : ()
 >   %37 = Block - : ()
 >   %40 = Read copy [%31 as #1 .0] : usize
@@ -187,7 +187,7 @@ fn drain_local(end: usize) -> usize:
 >   %14 = Read copy [*$4 .at] : usize
 >   %15 = Store [$5] %14 : ()
 >   %16 = Read copy [$5] : usize
->   %17 = Prim Add [%16 1:usize] : usize
+>   %17 = Prim Add overflow [%16 1:usize] : usize
 >   %18 = Store [*$4 .at] %17 : ()
 >   %19 = Read copy [$5] : usize
 >   %20 = NewVariant #1 [%19] : usize?
@@ -201,7 +201,7 @@ fn drain_local(end: usize) -> usize:
             .Some(item) => total = total + item
 >   %25 = Read copy [$2] : usize
 >   %26 = Read copy [$3] : usize
->   %27 = Prim Add [%25 %26] : usize
+>   %27 = Prim Add overflow [%25 %26] : usize
 >   %28 = Store [$2] %27 : ()
 >   %29 = Block - : ()
 >   %32 = Read copy [%23 as #1 .0] : usize
@@ -251,7 +251,7 @@ pub fn main() -> void $ Console:
 >   %21 = Read copy [*$3 .at] : usize
 >   %22 = Store [$4] %21 : ()
 >   %23 = Read copy [$4] : usize
->   %24 = Prim Add [%23 1:usize] : usize
+>   %24 = Prim Add overflow [%23 1:usize] : usize
 >   %25 = Store [*$3 .at] %24 : ()
 >   %26 = Read copy [$4] : usize
 >   %27 = NewVariant #1 [%26] : usize?
@@ -307,7 +307,7 @@ impl Cur:
 >   %10 = Store [$1] %9 : ()
         self.at = v + 1
 >   %11 = Read copy [$1] : usize
->   %12 = Prim Add [%11 1:usize] : usize
+>   %12 = Prim Add wraps [%11 1:usize] : usize
 >   %13 = Store [*$0 .at] %12 : ()
         .Some(v)
 >   %14 = Read copy [$1] : usize
@@ -339,7 +339,7 @@ impl Via:
 >   %11 = Read copy [*$1 .at] : usize
 >   %12 = Store [$2] %11 : ()
 >   %13 = Read copy [$2] : usize
->   %14 = Prim Add [%13 1:usize] : usize
+>   %14 = Prim Add wraps [%13 1:usize] : usize
 >   %15 = Store [*$1 .at] %14 : ()
 >   %16 = Read copy [$2] : usize
 >   %17 = NewVariant #1 [%16] : usize?
@@ -391,7 +391,7 @@ fn drain(c: *mut Cur) -> usize:
 >   %15 = Read copy [*$5 .at] : usize
 >   %16 = Store [$6] %15 : ()
 >   %17 = Read copy [$6] : usize
->   %18 = Prim Add [%17 1:usize] : usize
+>   %18 = Prim Add wraps [%17 1:usize] : usize
 >   %19 = Store [*$5 .at] %18 : ()
 >   %20 = Read copy [$6] : usize
 >   %21 = LoanClose %5 : ()
@@ -414,7 +414,7 @@ fn drain(c: *mut Cur) -> usize:
 >   %22 = Store [$3] %20 : ()
 >   %30 = Read copy [$2] : usize
 >   %31 = Read copy [$3] : usize
->   %32 = Prim Add [%30 %31] : usize
+>   %32 = Prim Add wraps [%30 %31] : usize
 >   %33 = Store [$2] %32 : ()
 >   %34 = Block - : ()
             .None => break
@@ -454,7 +454,7 @@ fn drain_local(end: usize) -> usize:
 >   %10 = Read copy [$1 .at] : usize
 >   %11 = Store [$5] %10 : ()
 >   %12 = Read copy [$5] : usize
->   %13 = Prim Add [%12 1:usize] : usize
+>   %13 = Prim Add wraps [%12 1:usize] : usize
 >   %14 = Store [$1 .at] %13 : ()
 >   %15 = Read copy [$5] : usize
 >   %17 = Break L1 - : never
@@ -474,7 +474,7 @@ fn drain_local(end: usize) -> usize:
 >   %16 = Store [$3] %15 : ()
 >   %22 = Read copy [$2] : usize
 >   %23 = Read copy [$3] : usize
->   %24 = Prim Add [%22 %23] : usize
+>   %24 = Prim Add wraps [%22 %23] : usize
 >   %25 = Store [$2] %24 : ()
 >   %26 = Block - : ()
             .None => break
@@ -523,7 +523,7 @@ pub fn main() -> void $ Console:
 >   %21 = Read copy [*$10 .at] : usize
 >   %22 = Store [$11] %21 : ()
 >   %23 = Read copy [$11] : usize
->   %24 = Prim Add [%23 1:usize] : usize
+>   %24 = Prim Add wraps [%23 1:usize] : usize
 >   %25 = Store [*$10 .at] %24 : ()
 >   %26 = Read copy [$11] : usize
 >   %27 = NewVariant #1 [%26] : usize?
@@ -560,7 +560,7 @@ pub fn main() -> void $ Console:
 >   %60 = Read copy [$4 .at] : usize
 >   %61 = Store [$8] %60 : ()
 >   %62 = Read copy [$8] : usize
->   %63 = Prim Add [%62 1:usize] : usize
+>   %63 = Prim Add wraps [%62 1:usize] : usize
 >   %64 = Store [$4 .at] %63 : ()
 >   %65 = Read copy [$8] : usize
 >   %66 = Store [$6] %65 : ()
@@ -571,7 +571,7 @@ pub fn main() -> void $ Console:
 >   %71 = Scope %70 [] : ()
 >   %72 = Read copy [$5] : usize
 >   %73 = Read copy [$6] : usize
->   %74 = Prim Add [%72 %73] : usize
+>   %74 = Prim Add wraps [%72 %73] : usize
 >   %75 = Store [$5] %74 : ()
 >   %76 = Block - : ()
 >   %77 = Scope %76 [] : ()
@@ -633,7 +633,7 @@ impl Cur:
 >   %10 = Store [$1] %9 : ()
         self.at = v + 1
 >   %11 = Read copy [$1] : usize
->   %12 = Prim Add [%11 1:usize] : usize
+>   %12 = Prim Add wraps [%11 1:usize] : usize
 >   %13 = Store [*$0 .at] %12 : ()
         .Some(v)
 >   %14 = Read copy [$1] : usize
@@ -665,7 +665,7 @@ impl Via:
 >   %11 = Read copy [*$1 .at] : usize
 >   %12 = Store [$2] %11 : ()
 >   %13 = Read copy [$2] : usize
->   %14 = Prim Add [%13 1:usize] : usize
+>   %14 = Prim Add wraps [%13 1:usize] : usize
 >   %15 = Store [*$1 .at] %14 : ()
 >   %16 = Read copy [$2] : usize
 >   %17 = NewVariant #1 [%16] : usize?
@@ -717,7 +717,7 @@ fn drain(c: *mut Cur) -> usize:
 >   %15 = Read copy [*$5 .at] : usize
 >   %16 = Store [$6] %15 : ()
 >   %17 = Read copy [$6] : usize
->   %18 = Prim Add [%17 1:usize] : usize
+>   %18 = Prim Add wraps [%17 1:usize] : usize
 >   %19 = Store [*$5 .at] %18 : ()
 >   %20 = Read copy [$6] : usize
 >   %21 = LoanClose %5 : ()
@@ -740,7 +740,7 @@ fn drain(c: *mut Cur) -> usize:
 >   %22 = Store [$3] %20 : ()
 >   %30 = Read copy [$2] : usize
 >   %31 = Read copy [$3] : usize
->   %32 = Prim Add [%30 %31] : usize
+>   %32 = Prim Add wraps [%30 %31] : usize
 >   %33 = Store [$2] %32 : ()
 >   %34 = Block - : ()
             .None => break
@@ -780,7 +780,7 @@ fn drain_local(end: usize) -> usize:
 >   %10 = Read copy [$1 .at] : usize
 >   %11 = Store [$5] %10 : ()
 >   %12 = Read copy [$5] : usize
->   %13 = Prim Add [%12 1:usize] : usize
+>   %13 = Prim Add wraps [%12 1:usize] : usize
 >   %14 = Store [$1 .at] %13 : ()
 >   %15 = Read copy [$5] : usize
 >   %17 = Break L1 - : never
@@ -800,7 +800,7 @@ fn drain_local(end: usize) -> usize:
 >   %16 = Store [$3] %15 : ()
 >   %22 = Read copy [$2] : usize
 >   %23 = Read copy [$3] : usize
->   %24 = Prim Add [%22 %23] : usize
+>   %24 = Prim Add wraps [%22 %23] : usize
 >   %25 = Store [$2] %24 : ()
 >   %26 = Block - : ()
             .None => break
@@ -849,7 +849,7 @@ pub fn main() -> void $ Console:
 >   %21 = Read copy [*$10 .at] : usize
 >   %22 = Store [$11] %21 : ()
 >   %23 = Read copy [$11] : usize
->   %24 = Prim Add [%23 1:usize] : usize
+>   %24 = Prim Add wraps [%23 1:usize] : usize
 >   %25 = Store [*$10 .at] %24 : ()
 >   %26 = Read copy [$11] : usize
 >   %27 = NewVariant #1 [%26] : usize?
@@ -886,7 +886,7 @@ pub fn main() -> void $ Console:
 >   %60 = Read copy [$4 .at] : usize
 >   %61 = Store [$8] %60 : ()
 >   %62 = Read copy [$8] : usize
->   %63 = Prim Add [%62 1:usize] : usize
+>   %63 = Prim Add wraps [%62 1:usize] : usize
 >   %64 = Store [$4 .at] %63 : ()
 >   %65 = Read copy [$8] : usize
 >   %66 = Store [$6] %65 : ()
@@ -897,7 +897,7 @@ pub fn main() -> void $ Console:
 >   %71 = Scope %70 [] : ()
 >   %72 = Read copy [$5] : usize
 >   %73 = Read copy [$6] : usize
->   %74 = Prim Add [%72 %73] : usize
+>   %74 = Prim Add wraps [%72 %73] : usize
 >   %75 = Store [$5] %74 : ()
 >   %76 = Block - : ()
 >   %77 = Scope %76 [] : ()

@@ -24,7 +24,7 @@ app/main/main
   local $2 a: Arc[Flat] [:= read assigned]
   %89 = Read copy [$2 .block] : usize
   %90 = Read copy [@std/sync/VALUE] : usize
-  %91 = Prim Add [%89 %90] : usize
+  %91 = Prim Add wraps [%89 %90] : usize
   %92 = NewStruct [%91] : Ptr[Flat]
   %93 = Call std/rt.memory/impl[T] Ptr[T].as_ref[Flat] (%92) : &Flat
   %94 = Break L25 %93 : never

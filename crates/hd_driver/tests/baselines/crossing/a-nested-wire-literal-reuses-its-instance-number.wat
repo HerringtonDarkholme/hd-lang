@@ -85,7 +85,7 @@
     ;; ...
     block
     ;; 15 |         run(fn() -> i32: n + 1)
-      i32.const 944 ;; &vtable[make#2]
+      i32.const 904 ;; &vtable[make#2]
       local.tee $ctx
       local.tee $t0
       call $retain_known
@@ -204,7 +204,7 @@
     ;; ...
     block
     ;; 15 |         run(fn() -> i32: n + 1)
-      i32.const 1376 ;; &vtable[make#2]
+      i32.const 1340 ;; &vtable[make#2]
       local.tee $ctx
       local.tee $t0
       call $rt:retain_known

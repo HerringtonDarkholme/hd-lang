@@ -22,7 +22,7 @@ impl Sink for Count:
 >   %3 = Break L0 %2 : never
 >   %4 = Block - : usize
 >   %5 = Scope %4 [] : usize
->   %6 = Prim Add [%0 %5] : usize
+>   %6 = Prim Add wraps [%0 %5] : usize
 >   %7 = Store [*$0 .n] %6 : ()
 >   %8 = Intrinsic ParamOwned [1:i32] : bool
 >   %9 = Drop [$1] : ()
@@ -174,7 +174,7 @@ pub fn go() -> usize:
     first.n + second.n
 >   %57 = Read copy [*$1 .n] : usize
 >   %58 = Read copy [*$3 .n] : usize
->   %59 = Prim Add [%57 %58] : usize
+>   %59 = Prim Add wraps [%57 %58] : usize
 >   %60 = Drop [$3] : ()
 >   %61 = Drop [$1] : ()
 >   storage sub 0: $0 cell, $2 cell

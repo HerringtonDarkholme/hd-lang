@@ -64,8 +64,8 @@ fn make_text(n: usize) -> string:
 >   %1 = Prim Conv [%0] : u64
 >   %2 = Call std/rt.bytes/unsigned_width[] (%1) : usize
 >   %3 = Coerce 12:usize [Identity -] : usize
->   %4 = Prim Add [%3 %2] : usize
->   %5 = Prim Add [%4 7:usize] : usize
+>   %4 = Prim Add wraps [%3 %2] : usize
+>   %5 = Prim Add wraps [%4 7:usize] : usize
 >   %6 = Call std/rt.memory/new_string[] (%5) : string
 >   %7 = Read borrow [%6] : string
 >   %8 = Store [$16] %7 : ()
@@ -80,7 +80,7 @@ fn make_text(n: usize) -> string:
 >   %17 = Store [$15] "prefix:tiny " : ()
 >   %18 = Read copy [$13] : usize
 >   %19 = Block - : ()
->   %20 = Prim Add [%18 0:usize] : usize
+>   %20 = Prim Add wraps [%18 0:usize] : usize
 >   %21 = Read borrow [$15] : string
 >   %22 = Call std/rt.memory/string_bytes[] (%21) : Ptr[u8]
 >   %23 = Read copy [%22 .address] : usize
@@ -98,7 +98,7 @@ fn make_text(n: usize) -> string:
 >   %35 = Read copy [$6] : u64
 >   %36 = Read copy [$4] : usize
 >   %37 = Read copy [$5] : usize
->   %38 = Prim Add [%36 %37] : usize
+>   %38 = Prim Add wraps [%36 %37] : usize
 >   %39 = NewStruct [%38] : Ptr[u8]
 >   %40 = Read copy [$7] : usize
 >   %41 = Store [$8] %35 : ()
@@ -108,19 +108,19 @@ fn make_text(n: usize) -> string:
 >   %45 = Store [$11] %44 : ()
 >   %46 = Read copy [$9 .address] : usize
 >   %47 = Read copy [$10] : usize
->   %48 = Prim Add [%46 %47] : usize
+>   %48 = Prim Add wraps [%46 %47] : usize
 >   %49 = Store [$12] %48 : ()
 >   %50 = Read copy [$12] : usize
->   %51 = Prim Sub [%50 1:usize] : usize
+>   %51 = Prim Sub wraps [%50 1:usize] : usize
 >   %52 = Store [$12] %51 : ()
 >   %53 = Read copy [$12] : usize
 >   %54 = Read copy [$11] : u64
->   %55 = Prim Rem [%54 10:u64] : u64
+>   %55 = Prim Rem proven [%54 10:u64] : u64
 >   %56 = Prim Conv [%55] : u8
->   %57 = Prim Add [%56 48:u8] : u8
+>   %57 = Prim Add wraps [%56 48:u8] : u8
 >   %58 = Call std/rt.memory/store_u8[] (%53, %57) : ()
 >   %59 = Read copy [$11] : u64
->   %60 = Prim Div [%59 10:u64] : u64
+>   %60 = Prim Div proven [%59 10:u64] : u64
 >   %61 = Store [$11] %60 : ()
 >   %62 = Read copy [$11] : u64
 >   %63 = Prim Eq [%62 0:u64] : bool
@@ -144,7 +144,7 @@ fn make_text(n: usize) -> string:
 >   %81 = Store [$3] ":suffix" : ()
 >   %82 = Read copy [$1] : usize
 >   %83 = Read copy [$2] : usize
->   %84 = Prim Add [%82 %83] : usize
+>   %84 = Prim Add wraps [%82 %83] : usize
 >   %85 = Read borrow [$3] : string
 >   %86 = Call std/rt.memory/string_bytes[] (%85) : Ptr[u8]
 >   %87 = Read copy [%86 .address] : usize
@@ -194,12 +194,12 @@ fn shared_cell(n: i64) -> i64:
         total += view.value
 >   %10 = Read copy [$2] : i64
 >   %11 = Read copy [*$4 .value] : i64
->   %12 = Prim Add [%10 %11] : i64
+>   %12 = Prim Add wraps [%10 %11] : i64
 >   %13 = LoanEnd [$4] : ()
 >   %14 = Store [$2] %12 : ()
         i += 1
 >   %15 = Read copy [$3] : i64
->   %16 = Prim Add [%15 1:i64] : i64
+>   %16 = Prim Add wraps [%15 1:i64] : i64
 >   %17 = Store [$3] %16 : ()
     total
 >   %25 = Read copy [$2] : i64
@@ -302,11 +302,11 @@ fn shared_slice(n: usize) -> usize:
             equal += 1
 >   %71 = Read copy [$2] : usize
 >   %72 = Prim Select [%69 1:usize 0:usize] : usize
->   %73 = Prim Add [%71 %72] : usize
+>   %73 = Prim Add wraps [%71 %72] : usize
 >   %74 = Store [$2] %73 : ()
         i += 1
 >   %75 = Read copy [$3] : usize
->   %76 = Prim Add [%75 1:usize] : usize
+>   %76 = Prim Add wraps [%75 1:usize] : usize
 >   %77 = Store [$3] %76 : ()
     equal
 >   %85 = Read copy [$2] : usize
@@ -414,11 +414,11 @@ fn bound_slice(n: usize) -> usize:
 >   %74 = Block - : usize
 >   %75 = Scope %74 [] : usize
 >   %76 = LoanEnd [$4] : ()
->   %77 = Prim Add [%70 %75] : usize
+>   %77 = Prim Add wraps [%70 %75] : usize
 >   %78 = Store [$2] %77 : ()
         i += 1
 >   %79 = Read copy [$3] : usize
->   %80 = Prim Add [%79 1:usize] : usize
+>   %80 = Prim Add wraps [%79 1:usize] : usize
 >   %81 = Store [$3] %80 : ()
     total
 >   %89 = Read copy [$2] : usize
@@ -592,7 +592,7 @@ fn changed_base(n: usize) -> usize:
 >   %83 = Block - : usize
 >   %84 = Scope %83 [] : usize
 >   %85 = Drop [$3] : ()
->   %86 = Prim Add [%75 %84] : usize
+>   %86 = Prim Add wraps [%75 %84] : usize
 >   summary kept [] writes
 
 pub fn main() -> void $ Console:

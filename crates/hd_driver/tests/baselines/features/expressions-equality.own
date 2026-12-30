@@ -115,7 +115,7 @@ fn list_ne(a: List[string], b: List[string]) -> bool:
 >   %74 = Block - : never
 >   %75 = If %72 [%74 -] : ()
 >   %76 = Read copy [$4] : usize
->   %77 = Prim Add [%76 1:usize] : usize
+>   %77 = Prim Add wraps [%76 1:usize] : usize
 >   %78 = Store [$4] %77 : ()
 >   %79 = Block - : ()
 >   %80 = Break L0 - : never

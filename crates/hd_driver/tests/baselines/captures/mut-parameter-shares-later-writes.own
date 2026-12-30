@@ -41,7 +41,7 @@ fn changed(mut value: usize) -> usize:
 >   %25 = CallValue %23 [] : usize
 >   %26 = Drop [%23] : ()
 >   %27 = Drop [$0] : ()
->   %28 = Prim Add [%21 %25] : usize
+>   %28 = Prim Add overflow [%21 %25] : usize
 >   exit sub 0 drops [$0]
 >   exit sub 1 drops [$0]
 >   exit sub 2 drops [$0]
@@ -105,7 +105,7 @@ pub fn main() -> usize:
 >   %1 = Call app/main/immutable[] (3:usize) : fn() -> usize
 >   %2 = CallValue %1 [] : usize
 >   %3 = Drop [%1] : ()
->   %4 = Prim Add [%0 %2] : usize
+>   %4 = Prim Add overflow [%0 %2] : usize
 >   %5 = Call app/main/closure_parameter[] () : usize
->   %6 = Prim Add [%4 %5] : usize
+>   %6 = Prim Add overflow [%4 %5] : usize
 >   %7 = Block %6 : usize

@@ -19,7 +19,7 @@ app/main/total_len
   %12 = Ref local frame [$4] : &string
   %13 = Call std/text/impl string.len[] (%12) : usize
   %14 = LoanEnd [%12] : ()
-  %15 = Prim Add [%11 %13] : usize
+  %15 = Prim Add overflow [%11 %13] : usize
   %16 = Store [$1] %15 : ()
   %17 = Block - : ()
   %18 = Break L0 - : never
@@ -60,7 +60,7 @@ app/main/total_len
   %17 = Break L1 %16 : never
   %18 = Block - : usize
   %19 = Scope %18 [] : usize
-  %20 = Prim Add [%14 %19] : usize
+  %20 = Prim Add wraps [%14 %19] : usize
   %21 = Store [$1] %20 : ()
   %22 = Block - : ()
   %23 = Break L0 - : never

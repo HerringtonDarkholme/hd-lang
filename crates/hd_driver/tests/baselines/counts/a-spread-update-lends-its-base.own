@@ -15,7 +15,7 @@ app/main/touch
   %38 = Read copy [$3 .sku] : i32
   %39 = Read borrow [$3 .batches] : *List[i64]
   %40 = Read copy [$3 .revision] : usize
-  %41 = Prim Add [%40 1:usize] : usize
+  %41 = Prim Add wraps [%40 1:usize] : usize
   %42 = NewStruct [%38 %39 %41] : Item
   %43 = Block - : ()
   %44 = Store [$5] %36 : ()

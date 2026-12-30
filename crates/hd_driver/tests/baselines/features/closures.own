@@ -39,7 +39,7 @@ fn capture_call(s: string) -> usize:
 >   %19 = Break L1 %15 : never
 >   %20 = Block - : usize
 >   %21 = Scope %20 [] : usize
->   %22 = Prim Add [%10 %21] : usize
+>   %22 = Prim Add wraps [%10 %21] : usize
 >   summary kept [] borrows [$0]
 
 fn escape(s: string) -> fn() -> usize:

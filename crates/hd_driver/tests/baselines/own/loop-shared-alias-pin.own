@@ -92,7 +92,7 @@ fn alias_push() -> void:
 >   %53 = Read copy [$8] : i32
 >   %54 = Store [ptr %51] %53 : ()
 >   %55 = Read copy [$9] : usize
->   %56 = Prim Add [%55 1:usize] : usize
+>   %56 = Prim Add overflow [%55 1:usize] : usize
 >   %57 = Store [*$7 .len] %56 : ()
 >   %58 = Break L1 - : never
 >   %59 = Block - : ()

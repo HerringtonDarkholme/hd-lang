@@ -8,6 +8,7 @@ pub use self.{
     counted,
     emptied,
     locals,
+    modes,
     raw_cases,
     raw_owners,
     rows,

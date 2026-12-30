@@ -80,7 +80,7 @@ fn element(items: &mut List[Item], i: usize) -> void:
 >   %41 = Read copy [$2 .depots] : *Map[string, i64]
 >   %42 = Retain %41 Value #0 : ()
 >   %43 = Read copy [$2 .r] : usize
->   %44 = Prim Add [%43 1:usize] : usize
+>   %44 = Prim Add wraps [%43 1:usize] : usize
 >   %45 = NewStruct [%39 %41 %44] : Item
 >   %46 = Block - : ()
 >   %47 = Store [$4] %37 : ()
@@ -138,7 +138,7 @@ fn through_reference(p: &mut Item) -> void:
 >   local $0 p: &mut Item [param read]
 >   %0 = Read borrow [*$0] : Item
 >   %1 = Read copy [*$0 .r] : usize
->   %2 = Prim Add [%1 1:usize] : usize
+>   %2 = Prim Add wraps [%1 1:usize] : usize
 >   %3 = Store [*$0 .r] %2 : ()
 >   %4 = Block - : ()
 >   summary kept [$0] writes
@@ -149,7 +149,7 @@ fn field(o: &mut Outer) -> void:
 >   local $0 o: &mut Outer [param read]
 >   %0 = Read borrow [*$0 .item] : Item
 >   %1 = Read copy [*$0 .item .r] : usize
->   %2 = Prim Add [%1 1:usize] : usize
+>   %2 = Prim Add wraps [%1 1:usize] : usize
 >   %3 = Store [*$0 .item .r] %2 : ()
 >   %4 = Block - : ()
 >   summary kept [$0] writes
@@ -185,7 +185,7 @@ fn local_part() -> usize:
 >   %12 = Coerce 1:u64 [Identity -] : u64
 >   %13 = Read copy [$14] : usize
 >   %14 = Prim Conv [%13] : u64
->   %15 = Prim Mul [%12 %14] : u64
+>   %15 = Prim Mul wraps [%12 %14] : u64
 >   %16 = Store [$16] %15 : ()
 >   %17 = Read copy [$16] : u64
 >   %18 = Prim Eq [%17 0:u64] : bool
@@ -203,16 +203,16 @@ fn local_part() -> usize:
 >   %30 = If %27 [%29 -] : ()
 >   %31 = Read copy [$16] : u64
 >   %32 = Prim Conv [%31] : usize
->   %33 = Prim Add [%32 8:usize] : usize
+>   %33 = Prim Add wraps [%32 8:usize] : usize
 >   %34 = Call std/rt.alloc/alloc[] (%33) : usize
 >   %35 = Store [$17] %34 : ()
 >   %36 = Read copy [$17] : usize
 >   %37 = Call std/rt.memory/store_u32[] (%36, 1:u32) : ()
 >   %38 = Read copy [$17] : usize
->   %39 = Prim Add [%38 4:usize] : usize
+>   %39 = Prim Add wraps [%38 4:usize] : usize
 >   %40 = Call std/rt.memory/store_u32[] (%39, 0:u32) : ()
 >   %41 = Read copy [$17] : usize
->   %42 = Prim Add [%41 8:usize] : usize
+>   %42 = Prim Add wraps [%41 8:usize] : usize
 >   %43 = Break L5 %42 : never
 >   %44 = Block - : usize
 >   %45 = Scope %44 [] : usize
@@ -281,7 +281,7 @@ fn local_part() -> usize:
 >   %106 = Read move [$4 .item .depots] : *Map[string, i64]
 >   %107 = Intrinsic Empty [] : ()
 >   %108 = Read copy [$4 .item .r] : usize
->   %109 = Prim Add [%108 1:usize] : usize
+>   %109 = Prim Add wraps [%108 1:usize] : usize
 >   %110 = NewStruct [%104 %106 %109] : Item
 >   %111 = Store [$4 .item] %110 : ()
 >   %112 = Release %111 Operation #3 : ()
@@ -295,7 +295,7 @@ fn local_part() -> usize:
 >   %119 = Scope %118 [] : usize
 >   %120 = LoanClose %115 : ()
 >   %121 = Drop [$4] : ()
->   %122 = Prim Add [%113 %119] : usize
+>   %122 = Prim Add wraps [%113 %119] : usize
 >   storage sub 0: $0 slot, $1 cell, $2 slot, $3 cell
 >   summary kept [] writes
 
@@ -331,7 +331,7 @@ fn replaced(p: &mut Item) -> void:
 >   %16 = Coerce 1:u64 [Identity -] : u64
 >   %17 = Read copy [$9] : usize
 >   %18 = Prim Conv [%17] : u64
->   %19 = Prim Mul [%16 %18] : u64
+>   %19 = Prim Mul wraps [%16 %18] : u64
 >   %20 = Store [$11] %19 : ()
 >   %21 = Read copy [$11] : u64
 >   %22 = Prim Eq [%21 0:u64] : bool
@@ -349,16 +349,16 @@ fn replaced(p: &mut Item) -> void:
 >   %34 = If %31 [%33 -] : ()
 >   %35 = Read copy [$11] : u64
 >   %36 = Prim Conv [%35] : usize
->   %37 = Prim Add [%36 8:usize] : usize
+>   %37 = Prim Add wraps [%36 8:usize] : usize
 >   %38 = Call std/rt.alloc/alloc[] (%37) : usize
 >   %39 = Store [$12] %38 : ()
 >   %40 = Read copy [$12] : usize
 >   %41 = Call std/rt.memory/store_u32[] (%40, 1:u32) : ()
 >   %42 = Read copy [$12] : usize
->   %43 = Prim Add [%42 4:usize] : usize
+>   %43 = Prim Add wraps [%42 4:usize] : usize
 >   %44 = Call std/rt.memory/store_u32[] (%43, 0:u32) : ()
 >   %45 = Read copy [$12] : usize
->   %46 = Prim Add [%45 8:usize] : usize
+>   %46 = Prim Add wraps [%45 8:usize] : usize
 >   %47 = Break L2 %46 : never
 >   %48 = Block - : usize
 >   %49 = Scope %48 [] : usize
@@ -550,7 +550,7 @@ fn grow(items: &mut List[Item], i: usize) -> usize:
 >   %13 = Coerce 1:u64 [Identity -] : u64
 >   %14 = Read copy [$17] : usize
 >   %15 = Prim Conv [%14] : u64
->   %16 = Prim Mul [%13 %15] : u64
+>   %16 = Prim Mul wraps [%13 %15] : u64
 >   %17 = Store [$19] %16 : ()
 >   %18 = Read copy [$19] : u64
 >   %19 = Prim Eq [%18 0:u64] : bool
@@ -568,16 +568,16 @@ fn grow(items: &mut List[Item], i: usize) -> usize:
 >   %31 = If %28 [%30 -] : ()
 >   %32 = Read copy [$19] : u64
 >   %33 = Prim Conv [%32] : usize
->   %34 = Prim Add [%33 8:usize] : usize
+>   %34 = Prim Add wraps [%33 8:usize] : usize
 >   %35 = Call std/rt.alloc/alloc[] (%34) : usize
 >   %36 = Store [$20] %35 : ()
 >   %37 = Read copy [$20] : usize
 >   %38 = Call std/rt.memory/store_u32[] (%37, 1:u32) : ()
 >   %39 = Read copy [$20] : usize
->   %40 = Prim Add [%39 4:usize] : usize
+>   %40 = Prim Add wraps [%39 4:usize] : usize
 >   %41 = Call std/rt.memory/store_u32[] (%40, 0:u32) : ()
 >   %42 = Read copy [$20] : usize
->   %43 = Prim Add [%42 8:usize] : usize
+>   %43 = Prim Add wraps [%42 8:usize] : usize
 >   %44 = Break L6 %43 : never
 >   %45 = Block - : usize
 >   %46 = Scope %45 [] : usize
@@ -830,7 +830,7 @@ pub fn main() -> void $ Console:
 >   %12 = Coerce 1:u64 [Identity -] : u64
 >   %13 = Read copy [$66] : usize
 >   %14 = Prim Conv [%13] : u64
->   %15 = Prim Mul [%12 %14] : u64
+>   %15 = Prim Mul wraps [%12 %14] : u64
 >   %16 = Store [$68] %15 : ()
 >   %17 = Read copy [$68] : u64
 >   %18 = Prim Eq [%17 0:u64] : bool
@@ -848,16 +848,16 @@ pub fn main() -> void $ Console:
 >   %30 = If %27 [%29 -] : ()
 >   %31 = Read copy [$68] : u64
 >   %32 = Prim Conv [%31] : usize
->   %33 = Prim Add [%32 8:usize] : usize
+>   %33 = Prim Add wraps [%32 8:usize] : usize
 >   %34 = Call std/rt.alloc/alloc[] (%33) : usize
 >   %35 = Store [$69] %34 : ()
 >   %36 = Read copy [$69] : usize
 >   %37 = Call std/rt.memory/store_u32[] (%36, 1:u32) : ()
 >   %38 = Read copy [$69] : usize
->   %39 = Prim Add [%38 4:usize] : usize
+>   %39 = Prim Add wraps [%38 4:usize] : usize
 >   %40 = Call std/rt.memory/store_u32[] (%39, 0:u32) : ()
 >   %41 = Read copy [$69] : usize
->   %42 = Prim Add [%41 8:usize] : usize
+>   %42 = Prim Add wraps [%41 8:usize] : usize
 >   %43 = Break L33 %42 : never
 >   %44 = Block - : usize
 >   %45 = Scope %44 [] : usize
@@ -891,7 +891,7 @@ pub fn main() -> void $ Console:
 >   %73 = Coerce 1:u64 [Identity -] : u64
 >   %74 = Read copy [$58] : usize
 >   %75 = Prim Conv [%74] : u64
->   %76 = Prim Mul [%73 %75] : u64
+>   %76 = Prim Mul wraps [%73 %75] : u64
 >   %77 = Store [$60] %76 : ()
 >   %78 = Read copy [$60] : u64
 >   %79 = Prim Eq [%78 0:u64] : bool
@@ -909,16 +909,16 @@ pub fn main() -> void $ Console:
 >   %91 = If %88 [%90 -] : ()
 >   %92 = Read copy [$60] : u64
 >   %93 = Prim Conv [%92] : usize
->   %94 = Prim Add [%93 8:usize] : usize
+>   %94 = Prim Add wraps [%93 8:usize] : usize
 >   %95 = Call std/rt.alloc/alloc[] (%94) : usize
 >   %96 = Store [$61] %95 : ()
 >   %97 = Read copy [$61] : usize
 >   %98 = Call std/rt.memory/store_u32[] (%97, 1:u32) : ()
 >   %99 = Read copy [$61] : usize
->   %100 = Prim Add [%99 4:usize] : usize
+>   %100 = Prim Add wraps [%99 4:usize] : usize
 >   %101 = Call std/rt.memory/store_u32[] (%100, 0:u32) : ()
 >   %102 = Read copy [$61] : usize
->   %103 = Prim Add [%102 8:usize] : usize
+>   %103 = Prim Add wraps [%102 8:usize] : usize
 >   %104 = Break L28 %103 : never
 >   %105 = Block - : usize
 >   %106 = Scope %105 [] : usize
@@ -1050,7 +1050,7 @@ pub fn main() -> void $ Console:
 >   %224 = LoanEnd [%221] : ()
 >   %225 = Read borrow [*$39] : Item
 >   %226 = Read copy [*$39 .r] : usize
->   %227 = Prim Add [%226 1:usize] : usize
+>   %227 = Prim Add wraps [%226 1:usize] : usize
 >   %228 = Store [*$39 .r] %227 : ()
 >   %229 = Break L17 - : never
 >   %230 = Block - : ()
@@ -1072,7 +1072,7 @@ pub fn main() -> void $ Console:
 >   %245 = Coerce 1:u64 [Identity -] : u64
 >   %246 = Read copy [$35] : usize
 >   %247 = Prim Conv [%246] : u64
->   %248 = Prim Mul [%245 %247] : u64
+>   %248 = Prim Mul wraps [%245 %247] : u64
 >   %249 = Store [$37] %248 : ()
 >   %250 = Read copy [$37] : u64
 >   %251 = Prim Eq [%250 0:u64] : bool
@@ -1090,16 +1090,16 @@ pub fn main() -> void $ Console:
 >   %263 = If %260 [%262 -] : ()
 >   %264 = Read copy [$37] : u64
 >   %265 = Prim Conv [%264] : usize
->   %266 = Prim Add [%265 8:usize] : usize
+>   %266 = Prim Add wraps [%265 8:usize] : usize
 >   %267 = Call std/rt.alloc/alloc[] (%266) : usize
 >   %268 = Store [$38] %267 : ()
 >   %269 = Read copy [$38] : usize
 >   %270 = Call std/rt.memory/store_u32[] (%269, 1:u32) : ()
 >   %271 = Read copy [$38] : usize
->   %272 = Prim Add [%271 4:usize] : usize
+>   %272 = Prim Add wraps [%271 4:usize] : usize
 >   %273 = Call std/rt.memory/store_u32[] (%272, 0:u32) : ()
 >   %274 = Read copy [$38] : usize
->   %275 = Prim Add [%274 8:usize] : usize
+>   %275 = Prim Add wraps [%274 8:usize] : usize
 >   %276 = Break L13 %275 : never
 >   %277 = Block - : usize
 >   %278 = Scope %277 [] : usize
@@ -1163,7 +1163,7 @@ pub fn main() -> void $ Console:
 >   %339 = Read move [$11 .item .depots] : *Map[string, i64]
 >   %340 = Intrinsic Empty [] : ()
 >   %341 = Read copy [$11 .item .r] : usize
->   %342 = Prim Add [%341 1:usize] : usize
+>   %342 = Prim Add wraps [%341 1:usize] : usize
 >   %343 = NewStruct [%337 %339 %342] : Item
 >   %344 = Store [$11 .item] %343 : ()
 >   %345 = Release %344 Operation #3 : ()
@@ -1218,7 +1218,7 @@ pub fn main() -> void $ Console:
 >   %391 = Drop [$5] : ()
 >   %392 = Read copy [$11 .item .r] : usize
 >   %393 = Drop [$11] : ()
->   %394 = Prim Add [%389 %392] : usize
+>   %394 = Prim Add wraps [%389 %392] : usize
 >   %395 = Block - : ()
 >   %396 = Block - : ()
 >   %397 = Store [$18] 0:usize : ()
@@ -1252,10 +1252,10 @@ pub fn main() -> void $ Console:
 >   %425 = Scope %424 [] : &Item
 >   %426 = Read copy [*%425 .r] : usize
 >   %427 = LoanEnd [%425] : ()
->   %428 = Prim Add [%394 %426] : usize
+>   %428 = Prim Add wraps [%394 %426] : usize
 >   %429 = Drop [$6] : ()
 >   %430 = Call app/main/local_part[] () : usize
->   %431 = Prim Add [%428 %430] : usize
+>   %431 = Prim Add wraps [%428 %430] : usize
 >   %432 = Call std/console/println[usize] (%431) tail : ()
 >   storage sub 0: $0 slot, $1 slot, $2 cell, $3 slot, $4 cell, $5 slot, $7 slot, $8 cell, $9 slot, $10 cell
 >   summary kept [] writes

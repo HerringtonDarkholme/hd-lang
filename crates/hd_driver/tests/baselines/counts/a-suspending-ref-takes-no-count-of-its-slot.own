@@ -41,7 +41,7 @@ fn bump!(t: &mut Tally) -> void:
 >   %18 = Retain %16 Operation child #0 : ()
 >   %19 = Drop [%15] : ()
 >   %20 = Drop [%13] : ()
->   %21 = Prim Add [%12 %16] : i64
+>   %21 = Prim Add wraps [%12 %16] : i64
 >   %22 = Store [*$0 .n] %21 : ()
 >   %23 = Drop [$0] : ()
 >   exit sub 0 drops [$0]

@@ -69,7 +69,7 @@
         unreachable
       end
       local.get $alias
-      i32.const 357 ;; &"b"
+      i32.const 323 ;; &"b"
       i32.const 1
       local.set $t1
       local.tee $t3

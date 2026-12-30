@@ -37,7 +37,7 @@
     i32.const 7
     i32.store $heap
     ;; 15 |     let callback: fn((&i32)?) -> i32 = read
-    i32.const 276 ;; &vtable[read#adapter]
+    i32.const 240 ;; &vtable[read#adapter]
     ;; 16 |     callback(.Some(owner))
     local.tee $t1
     local.get $t0

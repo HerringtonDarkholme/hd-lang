@@ -26,7 +26,7 @@
   (func $"apply[i32]" (param $t0 i32) (param $n i32) (result i32) (local $t1 i32) (local $t2 i64)
     ;; 14 |     run(fn() -> i32: n + 1)
     block
-      i32.const 884 ;; &vtable[apply#1]
+      i32.const 844 ;; &vtable[apply#1]
       local.tee $t0
       local.tee $t1
       call $retain_known
@@ -119,7 +119,7 @@
   (func $"apply[u64]" (param $t2 i64) (param $n i32) (result i32) (local $t0 i32) (local $t1 i32)
     ;; 14 |     run(fn() -> i32: n + 1)
     block
-      i32.const 932 ;; &vtable[apply#1]
+      i32.const 892 ;; &vtable[apply#1]
       local.tee $t0
       local.tee $t1
       call $retain_known
@@ -179,7 +179,7 @@
   (func $"apply[i32]" (param $t0 i32) (param $n i32) (result i32) (local $t1 i32) (local $t2 i64)
     ;; 14 |     run(fn() -> i32: n + 1)
     block
-      i32.const 1316 ;; &vtable[apply#1]
+      i32.const 1280 ;; &vtable[apply#1]
       local.tee $t0
       local.tee $t1
       call $rt:retain_known
@@ -272,7 +272,7 @@
   (func $"apply[u64]" (param $t2 i64) (param $n i32) (result i32) (local $t0 i32) (local $t1 i32)
     ;; 14 |     run(fn() -> i32: n + 1)
     block
-      i32.const 1364 ;; &vtable[apply#1]
+      i32.const 1328 ;; &vtable[apply#1]
       local.tee $t0
       local.tee $t1
       call $rt:retain_known

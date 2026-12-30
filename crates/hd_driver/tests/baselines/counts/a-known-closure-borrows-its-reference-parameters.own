@@ -18,7 +18,7 @@ fn total(left: &i32, right: &i32) -> i32:
 >   %3 = Store [$3] %1 : ()
 >   %4 = Read copy [*$2] : i32
 >   %5 = Read copy [*$3] : i32
->   %6 = Prim Add [%4 %5] : i32
+>   %6 = Prim Add wraps [%4 %5] : i32
 >   %7 = Break L0 %6 : never
 >   %8 = Block - : i32
 >   %9 = Scope %8 [] : i32

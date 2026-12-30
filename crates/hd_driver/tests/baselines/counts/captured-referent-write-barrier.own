@@ -83,14 +83,14 @@ fn snapshot(xs: &mut List[string]) -> usize:
 >   %36 = Block - : ()
 >   %37 = Prim Not [0:usize] : usize
 >   %38 = Read copy [$9] : usize
->   %39 = Prim Sub [%37 %38] : usize
+>   %39 = Prim Sub wraps [%37 %38] : usize
 >   %40 = Prim Gt [1:usize %39] : bool
 >   %41 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
 >   %42 = Block - : never
 >   %43 = If %40 [%42 -] : ()
 >   %44 = Read copy [$9] : usize
 >   %45 = Block - : ()
->   %46 = Prim Add [%44 1:usize] : usize
+>   %46 = Prim Add wraps [%44 1:usize] : usize
 >   %47 = Break L3 %46 : never
 >   %48 = Block - : usize
 >   %49 = Scope %48 [] : usize
@@ -111,7 +111,7 @@ fn snapshot(xs: &mut List[string]) -> usize:
 >   %64 = Store [ptr %61] %62 : ()
 >   %65 = Release %64 Operation #3 : ()
 >   %66 = Read copy [$6] : usize
->   %67 = Prim Add [%66 1:usize] : usize
+>   %67 = Prim Add wraps [%66 1:usize] : usize
 >   %68 = Store [*$4 .len] %67 : ()
 >   %69 = Break L6 - : never
 >   %70 = Block - : ()

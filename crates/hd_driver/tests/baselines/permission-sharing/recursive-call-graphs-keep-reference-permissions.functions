@@ -18,8 +18,8 @@ std/rt.alloc/allocation_pages#0
 std/rt.alloc/take#0
 rt:release_known
 rt:panic#0
-rt:panic#1
 rt:panic_with
+rt:panic#1
 rt:panic#2
 rt:entry_init
 rt:collect_poll

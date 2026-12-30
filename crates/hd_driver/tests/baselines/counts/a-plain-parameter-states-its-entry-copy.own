@@ -23,7 +23,7 @@ fn word(i: i32) -> string:
 >   %1 = Prim Conv [%0] : i64
 >   %2 = Call std/rt.bytes/signed_width[] (%1) : usize
 >   %3 = Coerce 4:usize [Identity -] : usize
->   %4 = Prim Add [%3 %2] : usize
+>   %4 = Prim Add wraps [%3 %2] : usize
 >   %5 = Call std/rt.memory/new_string[] (%4) : string
 >   %6 = Read borrow [%5] : string
 >   %7 = Store [$4] %6 : ()
@@ -38,7 +38,7 @@ fn word(i: i32) -> string:
 >   %16 = Store [$3] "held" : ()
 >   %17 = Read copy [$1] : usize
 >   %18 = Block - : ()
->   %19 = Prim Add [%17 0:usize] : usize
+>   %19 = Prim Add wraps [%17 0:usize] : usize
 >   %20 = Read borrow [$3] : string
 >   %21 = Call std/rt.memory/string_bytes[] (%20) : Ptr[u8]
 >   %22 = Read copy [%21 .address] : usize
@@ -301,14 +301,14 @@ pub fn main() -> void $ Console:
 >   %145 = Block - : ()
 >   %146 = Prim Not [0:usize] : usize
 >   %147 = Read copy [$12] : usize
->   %148 = Prim Sub [%146 %147] : usize
+>   %148 = Prim Sub wraps [%146 %147] : usize
 >   %149 = Prim Gt [1:usize %148] : bool
 >   %150 = Call std/rt.bytes/panic_with[] ("heap-exhausted", "collection capacity does not fit the address space") : never
 >   %151 = Block - : never
 >   %152 = If %149 [%151 -] : ()
 >   %153 = Read copy [$12] : usize
 >   %154 = Block - : ()
->   %155 = Prim Add [%153 1:usize] : usize
+>   %155 = Prim Add wraps [%153 1:usize] : usize
 >   %156 = Break L2 %155 : never
 >   %157 = Block - : usize
 >   %158 = Scope %157 [] : usize
@@ -336,7 +336,7 @@ pub fn main() -> void $ Console:
 >   %180 = Read copy [$8] : i32
 >   %181 = Store [ptr %179] 7:i32 : ()
 >   %182 = Read copy [$9] : usize
->   %183 = Prim Add [%182 1:usize] : usize
+>   %183 = Prim Add wraps [%182 1:usize] : usize
 >   %184 = Store [$4 .len] %183 : ()
 >   %185 = Break L5 - : never
 >   %186 = Block - : ()

@@ -113,7 +113,7 @@ fn run(xs: List[string], g: fn(fn() -> void) -> void) -> usize:
 >   %23 = Break L3 %22 : never
 >   %24 = Block - : usize
 >   %25 = Scope %24 [] : usize
->   %26 = Prim Add [%20 %25] : usize
+>   %26 = Prim Add wraps [%20 %25] : usize
 >   %27 = Store [$2] %26 : ()
 >   %28 = Release %27 Operation #3 : ()
 >   %29 = Block - : ()
@@ -140,7 +140,7 @@ fn run(xs: List[string], g: fn(fn() -> void) -> void) -> usize:
     later := keep(fn() -> void: n += 1)
 >   %55 = Retain %62 Entry captures #0 : ()
 >   %56 = Read copy [$2] : usize
->   %57 = Prim Add [%56 1:usize] : usize
+>   %57 = Prim Add wraps [%56 1:usize] : usize
 >   %58 = Store [$2] %57 : ()
 >   %59 = Release %58 Operation #3 : ()
 >   %60 = Drop [$2] : ()
@@ -160,7 +160,7 @@ fn run(xs: List[string], g: fn(fn() -> void) -> void) -> usize:
 >   %72 = Read borrow [$1] : fn(fn() -> ()) -> ()
 >   %73 = Retain %80 Entry captures #0 : ()
 >   %74 = Read copy [$2] : usize
->   %75 = Prim Add [%74 2:usize] : usize
+>   %75 = Prim Add wraps [%74 2:usize] : usize
 >   %76 = Store [$2] %75 : ()
 >   %77 = Release %76 Operation #3 : ()
 >   %78 = Drop [$2] : ()
