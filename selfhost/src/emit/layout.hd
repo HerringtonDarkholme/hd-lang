@@ -624,6 +624,15 @@ impl Cx:
         u := self.strip(t)
         self.pool.get(u)
 
+    ## The parameter list, result and suspension of function value type `t`.
+    pub fn function(&self, t: u32) -> Result[(u32, u32, bool), string]:
+        view := match self.pool.get(t):
+            .Closure(_, _, _, sig, _, _) => sig
+            _ => t
+        match self.stripped(view):
+            .Fn(params, result, _, suspends, _, _) => .Ok((params, result, suspends))
+            _ => .Err("a call of no function type")
+
     pub fn is_trait_value(&self, t: u32) -> bool:
         match self.pool.get(t):
             .TraitValue(_, _, _) => true

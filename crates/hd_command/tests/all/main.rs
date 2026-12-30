@@ -272,6 +272,52 @@ fn hd_stages_override_checks_version_and_runs_altered_stage() {
     );
 }
 
+#[test]
+fn hd_jobs_one_runs_a_ten_thousand_call_chain_in_check_fmt_and_repl() {
+    let scratch = hd_testkit::Scratch::new(env!("CARGO_TARGET_TMPDIR"), "ten-thousand-call-chain");
+    let chain = ".f()".repeat(10_000);
+    let source = format!(
+        "struct S:\n    v: i64\n\nimpl S:\n    fn f(self) -> S:\n        self\n\npub fn main() -> void:\n    s := S {{ v: 0 }}\n    let _ = s{chain}\n"
+    );
+    let file = scratch.join("chain.hd");
+    std::fs::write(&file, &source).expect("write chain.hd");
+    let cache = scratch.join("cache");
+
+    let run = |args: &[&str]| {
+        hd_cmd(&scratch, &cache)
+            .env("HD_JOBS", "1")
+            .args(args)
+            .output()
+            .expect("run hd")
+    };
+
+    let checked = run(&["check", "chain.hd"]);
+    assert!(
+        checked.status.success(),
+        "hd check failed: {}",
+        String::from_utf8_lossy(&checked.stderr)
+    );
+
+    let formatted = run(&["fmt", "chain.hd"]);
+    assert!(
+        formatted.status.success(),
+        "hd fmt failed: {}",
+        String::from_utf8_lossy(&formatted.stderr)
+    );
+
+    let session = scratch.join("session.in");
+    let script = format!(
+        "struct S:\n    v: i64\n\nimpl S:\n    fn f(self) -> S:\n        self\n\ns := S {{ v: 0 }}\nlet _ = s{chain}\n"
+    );
+    std::fs::write(&session, &script).expect("write session.in");
+    let repl = run(&["--repl", "session.in"]);
+    assert!(
+        repl.status.success(),
+        "hd --repl failed: {}",
+        String::from_utf8_lossy(&repl.stderr)
+    );
+}
+
 mod in_hd;
 #[cfg(feature = "native")]
 mod native_companion;

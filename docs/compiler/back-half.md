@@ -13,9 +13,9 @@ interfaces and does not reach around them:
 | --- | --- | --- |
 | TIR per body (docs/compiler/tir.md §4.13.11) | the checker (`selfhost/src/check`) through `hd_driver::tir` | the one typed IR: desugared, generic bodies with explicit coercions, dispatch, decision trees, cleanup scopes, suspension and hook points; read from the `check` entry |
 | the module's check result | the checker | init summary, fact records, diagnostics; whether the module has errors |
-| unit interfaces (docs/compiler/resolution.md §4.10) | `hd_driver::iface` | signatures, impl tables, templates and hidden items, default and fact expressions, per-item hashes |
+| unit interfaces (docs/compiler/resolution.md §4.10) | `selfhost/src/resolve/iface.hd` | signatures, impl tables, templates and hidden items, default and fact expressions, per-item hashes |
 | types and rows | `selfhost/src/types` | the intern pool of each stage |
-| stable paths | `hd_driver::paths` | one trie per run, with a stable hash for every `DefId` |
+| stable paths | `selfhost/src/types/intern.hd` | one trie per stage instance, with a stable hash for every `DefId` |
 | init order | an `order` job (`selfhost/src/check/together.hd`) | statement order per module cycle |
 | test plan | `hd_driver` | test programs and their statically registered cases |
 | cache | `hd_cache` | `CacheStore`, the key rules of crates/hd_cache/DESIGN.md §5.3, entry framing, eviction; the back half writes `link` and, in a dev build, `owned` for std bodies, package bodies and generic instances |
@@ -469,6 +469,14 @@ module, the distinct call targets, the instances' digests for their unit keys
 A worklist walk, as rustc's collector does:
 
 1. Push the roots with no type arguments.
+   A module's init that only gives its module's bindings their values is
+   no root (`pkg.mono.waiting`): the first instance that names a binding
+   of the module pushes it, as LLVM's `GlobalDCE` keeps an internal
+   global, and what its initializer names, only while something uses it.
+   An operation that may panic, a call, a loop, a `Drop` and a write of
+   another module's binding are effects, whose init is a root. So is the
+   entry's, and each init of a REPL session, whose later inputs may read
+   any binding.
 2. Pop an instance. Map its module's TIR (a section of its `check`
    entry). Scan the body (`pkg.mono.effects`): a pure pass over the `tags`
    column that returns the body's ordered requests. They are its calls,
@@ -710,7 +718,7 @@ growing type) has no finite instance set.
 - The diagnostic `instantiation-too-deep` points at the generic call that grows the type, and shows the first
   three and the last instance of the chain, with types printed in full.
   A derive instance's body is its template method's, so its call stands
-  in the template's module (`hd_driver::tir::SourceAt`), not the deriving one's.
+  in the template's module, not the deriving one's.
 - This is a build error, reported by `hd build`, `hd run` and `hd test`,
   with no boxed fallback. `hd check` does not report it, since it does
   not collect. Two checks report the same code earlier: a private row

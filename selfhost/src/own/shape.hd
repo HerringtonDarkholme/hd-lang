@@ -327,6 +327,9 @@ pub fn lent_values(b: &Body, cx: *dyn OwnCx, i: usize) -> List[u32]:
         if arg_of(op).is_some() && cx.counted_refs_only(b.ty[usize(op.value)]):
             if !takes_counts(b, cx, i, op, NONE):
                 lend_through(b, op.value, &mut out)
+    # A local function's default may refer to what its closure captured.
+    if tag == CALL_VALUE && !is_const(b.a[i]):
+        lend_through(b, b.a[i], &mut out)
     out
 
 ## The argument position of `op`, for an argument.
@@ -349,26 +352,13 @@ pub fn arg_count(b: &Body, i: usize) -> usize:
         .Some(footer) => footer - usize(b.b[i]) - 1
         .None => 0
 
-pub fn argument_lends_counts(b: &Body, cx: *dyn OwnCx, i: usize, op: &Use) -> bool:
-    let .Some(k) = arg_of(op) else:
-        return false
-    if b.tags[i] != CALL_VALUE:
-        return false
-    ty := b.value_ty(b.a[i]).unwrap_or(POISON)
-    cx.function_lends_counts(ty, usize(k), arg_count(b, i))
-
-## Whether use `op` of instruction `i` takes the value's counts, so that
-## nothing after `i` releases them (`own::takes_counts`).
+## Whether use `op` of instruction `i` takes the value and its counts, so that
+## nothing after `i` releases them (`own::takes_counts`). For a block's tail,
+## `owner` is the block's owner, `NONE` for a sub-body's root.
 pub fn takes_counts(b: &Body, cx: *dyn OwnCx, i: usize, op: &Use, owner: u32) -> bool:
-    moves_value(b, cx, i, op, owner) && !argument_lends_counts(b, cx, i, op)
-
-## Whether use `op` of instruction `i` moves the value to another owner.
-## For a block's tail, `owner` is the block's owner, `NONE` for a
-## sub-body's root.
-pub fn moves_value(b: &Body, cx: *dyn OwnCx, i: usize, op: &Use, owner: u32) -> bool:
     role_moves(b, cx, i, op.role, owner)
 
-# [`moves_value`] of a use whose role is `role`.
+# [`takes_counts`] of a use whose role is `role`.
 fn role_moves(b: &Body, cx: *dyn OwnCx, i: usize, role: Role, owner: u32) -> bool:
     match role:
         .Consume => !lending_coercion(b, cx, i)

@@ -230,10 +230,10 @@ rt:poll_check
 rt:cancel_enter
 rt:cancel_check
 rt:cancel_leave
-rt:panic#2
 rt:frame_ensure
 rt:cancel_child
 rt:frame#1
+rt:panic#2
 rt:str
 rt:retain_known
 rt:frame#2
@@ -400,6 +400,7 @@ std/rt.checked/skipped_test#0
 std/rt.checked/release_known#0
 std/rt.cycle/opaque#0
 std/rt.cycle/sweep#0
+std/rt.checked/hold_bytes#0
 std/rt.checked/unique_checks#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
@@ -417,6 +418,7 @@ app/main/main#1.poll
 app/main/main#1.cancel
 app/main/main#1.drop
 app/main/main#1
+std/rt.checked/poison#0
 std/rt.checked/counted#0
 std/rt.checked/release#0
 std/rt.checked/stale#0

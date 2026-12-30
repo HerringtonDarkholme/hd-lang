@@ -7,13 +7,15 @@
 # `with_given` allocates nothing; `use_label`'s `"!"` default is
 # static data with no count.
 fn collect(item: string, into: &mut List[string] = &mut []) -> usize:
+> app/main/collect.into
+>   release counted reference (overwritten)
     into.push(item)
     into.len()
 
 fn with_default(s: string) -> usize:
     collect(s)
 > app/main/with_default
->   release *mut List[string] (last use)
+>   (no span) release List[string]? (last use)
 
 fn with_given(s: string, out: &mut List[string]) -> usize:
     collect(s, out)
@@ -28,12 +30,14 @@ fn reference_default['a](
     source: &'a mut List[string],
     fresh: bool,
     into: &'a mut List[string] = &mut [],
+> app/main/reference_default.into
+>   release counted reference (overwritten)
 ) -> &'a mut List[string]:
     if fresh: into else: source
 
 fn returned_default(source: &mut List[string], fresh: bool) -> usize:
     into := reference_default(source, fresh)
 > app/main/returned_default
->   release *mut List[string] (last use)
+>   release List[string]? (last use)
     into.push("held")
     into.len()

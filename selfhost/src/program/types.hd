@@ -105,6 +105,8 @@ pub struct Types:
     answered: Answered
     # The frame of each type whose layout is answered, or `NONE`.
     laid: Dense[u32]
+    # Whether each answered type is or holds a non-generic closure by value.
+    closures: Dense[bool]
     copied: Dense[(Tri, u32)]
     refs: Dense[u8]
     modes: Dense[ParameterMode]
@@ -127,6 +129,7 @@ pub fn types_over(
         names,
         reads,
         laid: new_dense(),
+        closures: new_dense(),
         copied: new_dense(),
         refs: new_dense(),
         modes: new_dense(),
@@ -174,6 +177,11 @@ impl Types:
                     frame,
                     [for p in &parts => self.laid.get(p).copied().unwrap_or(NONE)],
                 )
+                let has_closure = self.captures(done).is_some()
+                for p in &parts:
+                    if self.closures.get(p).copied().unwrap_or(false):
+                        has_closure = true
+                self.closures.put(done, has_closure)
                 self.laid.put(done, last)
                 continue
             if self.laid.contains_key(&u):
@@ -192,6 +200,12 @@ impl Types:
     ## none.
     pub fn layout(&mut self, t: u32) -> (*Layout)?:
         self.lay(t).layout(t)
+
+    ## Whether `t` or a value it holds in place is a non-generic closure whose
+    ## link layout holds its captures.
+    pub fn holds_closure(&mut self, t: u32) -> bool:
+        _ := self.lay(t)
+        self.closures.get(&t).copied().unwrap_or(false)
 
     ## How many values one of `t` takes to move, and whether it is in
     ## memory; and whether it holds a value that is.
@@ -491,17 +505,18 @@ impl Types:
             return .Owned
         if self.copies(t) == .Yes || !open && self.lay(t).holds(t, THIN): .Lent else: .Owned
 
-    ## Whether the callee takes over the `Drop` of a function value's input.
+    ## Whether the callee takes over the `Drop` of a function value's input. The
+    ## type itself says whether it copies, and not what it strips to: a closure
+    ## strips to a tuple of its captures, whose shared cells would copy.
     pub fn input_transfers(&mut self, t: u32) -> bool:
         u := self.strip(t)
         match self.pool.get(u):
             .Ref(_, _, _) => false
-            _ => self.copies(u) != .Yes
+            _ => self.copies(t) != .Yes
 
-    ## Whether what a function value's input strips to holds a thin reference.
+    ## Whether such an input holds thin references whose counts stay the caller's.
     pub fn input_thin(&mut self, t: u32) -> bool:
-        u := self.strip(t)
-        self.lay(u).holds(u, THIN)
+        self.input_transfers(t) && self.input_mode(t) == .Lent
 
     ## Whether a cold call moves its argument in: it holds a `Drop` value by
     ## value, or may in an instance. A parameter bound by `Copy` holds none.
@@ -917,3 +932,29 @@ tests:
         assert(types.by_address(t) == .Yes && types.size(t)._0.in_memory)
         assert_equal(types.field_max(at(&p, LIST, [t]), 1), .Some(0))
         assert(types.work < 100)
+
+    it("tracks non-generic closures in value position, not through refs or fn values"):
+        let mut p = few()
+        let mut pool = p.pool
+        i := u32(I32)
+        sig := pool.intern_ty(&.Fn(EMPTY_LIST, VOID, EMPTY_ROW, false, FIXED, NO_DEPS))
+        held := pool.list(&[i])
+        closure := pool.intern_ty(&.Closure(3, 0, EMPTY_LIST, sig, held, false))
+        generic_closure := pool.intern_ty(&.Closure(3, 0, held, sig, held, false))
+        pair := pool.intern_ty(&.Adt(.Product(false), pool.list(&[i, closure])))
+        ref_to_closure := pool.reference(closure, false, false)
+        counted_ref := pool.reference(closure, false, true)
+        p.fields[10] = [closure]
+        p.bases[11] = closure
+        wrapped := at(&p, 10, [])
+        newtyped := at(&p, 11, [])
+        let mut types = over(&p)
+        assert(types.holds_closure(closure))
+        assert(types.holds_closure(pair))
+        assert(types.holds_closure(wrapped))
+        assert(types.holds_closure(newtyped))
+        assert(!types.holds_closure(generic_closure))
+        assert(!types.holds_closure(sig))
+        assert(!types.holds_closure(ref_to_closure))
+        assert(!types.holds_closure(counted_ref))
+        assert(!types.holds_closure(i))

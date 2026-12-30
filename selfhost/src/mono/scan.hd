@@ -30,7 +30,8 @@ use pkg.hash.stable.ZERO
 use pkg.mono.trace.{Tracer, asks_more, note_value, play, tracer}
 use pkg.mono.value.Known
 use pkg.mono.vtables.{note_dyn, note_slot_user, vtable}
-use pkg.tir.body.{Body, CHOICE_BUILTIN, CHOICE_IMPL, KIND_DERIVE_INSTANCE, is_const}
+use pkg.mono.waiting.only_stores
+use pkg.tir.body.{Body, CHOICE_BUILTIN, CHOICE_IMPL, KIND_DERIVE_INSTANCE, KIND_INIT, is_const}
 use pkg.tir.tag.{CALL_VALUE, CLOSURE, ITEM_REF, READ, STORE}
 use pkg.types.intern.NONE
 use pkg.types.pool.{EMPTY_LIST, POISON, VOID}
@@ -127,6 +128,11 @@ pub fn scan_instance(cx: &mut Cx, id: u32) -> Outcome[void]:
             ty := cx.subst(scan.item, scan.args, t)
             words := b.const_words.slice(usize(from), usize(from + count))
             constant(cx, &mut scan, Constant { binding, ty, several: true, words })?
+    for binding in rows.bindings(b, own):
+        scan.trace.names(binding)
+        cx.names(binding)?
+    if scan.trace.on && scan.sub == 0 && b.kind == KIND_INIT && only_stores(b, cx.env, cx.paths):
+        scan.trace.only_stores()
     derived := b.kind == KIND_DERIVE_INSTANCE
     match scan.trace.finish(cx.out.table.closed_depth[usize(id)], derived):
         .Some(trace) => cx.traces.push((id, trace))
@@ -483,7 +489,7 @@ fn default_call(cx: &mut Cx, s: &mut Scan, i: usize) -> Requested:
     if cx.asks:
         # What it gives is in the default's body, which who plays it reads.
         s.trace.default(u32(i), rec[0], args)
-        return .Ok(.Some(.Default(cx.target(rec[0], args, s.id)?, false, false)))
+        return .Ok(.Some(.Default(cx.target(rec[0], args, s.id)?, false)))
     .Ok(.Some(cx.omitted_target(rec[0], args, s.id)?))
 
 # A closure literal's code instance. One that a specialized instance

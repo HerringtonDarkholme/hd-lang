@@ -38,7 +38,6 @@ use pkg.mono.program.{
     Target,
     TargetKind,
     default_needs_bracket,
-    default_returns_new_object,
     scalar_constant,
 }
 use pkg.mono.rows.rowless
@@ -181,6 +180,9 @@ pub struct Cx:
     pub crossing_counts: (u64, u64) = (0, 0)
     pub crossing: CrossingItems? = .None
     pub steps: StepItems? = .None
+    ## The inits that only store values, by their module, until code that is
+    ## reached names a binding of it (`pkg.mono.waiting`).
+    pub waiting: Map[u32, List[u32]] = {}
     ## The dispatchers a body calls, generated after the work list drains,
     ## and the code instance each of their arms calls.
     pub crossing_run: u32? = .None
@@ -700,16 +702,14 @@ impl Cx:
     ## body's instance (§13.13).
     pub fn omitted_target(&mut self, def: u32, args: u32, parent: u32) -> Outcome[Target]:
         let bracket = false
-        let owned = false
         match self.env.body(def):
             .Some(body) =>
                 match scalar_constant(body):
                     .Some(bits) => return .Ok(.ConstDefault(bits))
                     .None => pass
                 bracket = default_needs_bracket(body)
-                owned = default_returns_new_object(body)
             .None => pass
-        .Ok(.Default(self.target(def, args, parent)?, bracket, owned))
+        .Ok(.Default(self.target(def, args, parent)?, bracket))
 
     ## Whether a reference's permission matters to `def`'s body: whether it
     ## or a generic callee can observe it. A permission affects identity
@@ -1188,6 +1188,14 @@ impl Cx:
         if c.several && self.tears_down:
             self.note_drop(c.ty, id)?
         self.out.constants.get_or_insert(id, []).push(c)
+        .Ok(())
+
+    ## Code that is reached names `binding`, so what gives it its value is too.
+    pub fn names(&mut self, binding: u32) -> Outcome[void]:
+        let .Some(inits) = self.waiting.remove(&self.paths.def_module(binding)) else:
+            return .Ok(())
+        for def in inits:
+            _ := self.push(def, .Body(0), EMPTY_LIST, NONE)?
         .Ok(())
 
     # A call of a method the compiler lowers per self type.

@@ -16,6 +16,7 @@ std/rt.alloc/move_table#0
 std/text/impl StringBuilder.room_unsigned#0
 std/rt.checked/audit#0
 std/rt.checked/skipped_test#0
+std/rt.checked/hold_bytes#0
 std/rt.checked/unique_checks#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
@@ -25,6 +26,7 @@ std/rt.alloc/init_table#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
+std/rt.checked/poison#0
 std/rt.checked/stale#0
 std/rt.checked/skipped_tests#0
 std/rt.alloc/alloc_large#0

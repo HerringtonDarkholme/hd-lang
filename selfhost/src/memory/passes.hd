@@ -1,4 +1,5 @@
-## What a function's convention settles, in the order that the passes need: what it
+## What a function's convention settles, in the order that the passes need: which
+## arguments its calls take decides what it holds after them, and what it
 ## owns decides which reads borrow, what ends and which captures move, so what each
 ## closure's environment is. Then what holds no count loses those that the body
 ## states. Those decide which locals' bytes stay as they are, and those which reads
@@ -12,6 +13,7 @@ use pkg.memory.built
 use pkg.memory.environments
 use pkg.memory.homes
 use pkg.memory.homes.{IN_HOME, holds_blocks}
+use pkg.memory.inputs
 use pkg.memory.lent
 use pkg.memory.lent.Links
 use pkg.memory.reads
@@ -26,6 +28,7 @@ pub fn run(
     functions: &List[Convention],
     links: &Links,
 ) -> Result[(Facts, bool), string]:
+    inputs.run(cx, b)?
     closures := borrows.run(cx, b, functions)?
     environments.run(cx, b, functions, closures)?
     lent.run(cx, b, links)
@@ -48,6 +51,8 @@ pub fn run(
 ## What is wrong with `b` after [`run`], `.None` for nothing.
 pub fn check(cx: &mut Cx, b: &Body, functions: &List[Convention], links: &Links) -> string?:
     let mut wrong = verify.check(cx, b)
+    if wrong.is_none():
+        wrong = inputs.check(cx, b)
     if wrong.is_none():
         wrong = environments.check(cx, b, functions)
     if wrong.is_none():

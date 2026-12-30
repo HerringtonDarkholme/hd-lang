@@ -12,6 +12,7 @@ pub use self.{
     modes,
     raw_cases,
     raw_owners,
+    results,
     rows,
     rows_cases,
     unowned,

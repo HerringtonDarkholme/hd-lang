@@ -80,6 +80,7 @@ use pkg.mono.scanning.{Scanning, scanning}
 use pkg.mono.scans.Scanned
 use pkg.program.sound.{fault, open_type}
 use pkg.program.instances.{Instances, instances}
+use pkg.program.omitted.{give_rooms, keep_outside}
 use pkg.program.owning.{Job, OwnTypes, own_types, owning}
 use pkg.tir.owned.verify.verify_owned
 use pkg.program.asker.Asker
@@ -1044,6 +1045,7 @@ impl Stage:
         let .Some(from) = start(&self.build, def, args) else:
             return .Ok(.None)
         let (mut body, hash, subs, written) = (from.body, from.hash, from.subs, from.written)
+        keep_outside(&self.build, def, &mut body)?
         if generic:
             chosen(&self.build, def, args, &mut body, from.walks)
         if from.rootless && root_places(&mut body).is_err():
@@ -1112,6 +1114,7 @@ impl Stage:
         hash := match &mut *inliner:
             .Some(inliner) => inliner.inline_calls(pool, b, args, before.hash)
             .None => before.hash
+        let hash = give_rooms(&self.build, b, hash)?
         folds.after_inline(pool, b, &before, hash)
 
     # The ownership passes over the bodies of one component
@@ -1528,7 +1531,7 @@ impl Stage:
         missing := build.take_declined()
         if !missing.is_empty():
             return flagged(DECLINED, missing)
-        started := match begun:
+        let mut started = match begun:
             .Ok(started) => started
             .Err(stop) =>
                 let mut out = writer()
@@ -1537,6 +1540,7 @@ impl Stage:
                 return out.bytes
         roots := &started.roots
         made := collect(build.pool, build.paths, env, env, roots, build.usize_bits)
+        open := roots.open_world
         unknown := build.take_declined()
         if !unknown.is_empty():
             return flagged(DECLINED, unknown)
@@ -1552,6 +1556,7 @@ impl Stage:
                 settled.find_loans(
                     fn(def: u32, args: u32) -> bool: lending.loan(def, args).is_some()
                 )
+                started.leave_out(&settled.unread)
                 program := box(settled)
                 linked := match links(build.pool, env, program, closed):
                     .Ok(found) => box(found)
@@ -1564,7 +1569,7 @@ impl Stage:
                         self.stopped(&Stopped { stop }, &mut out)
                         return out.bytes
                 asked_of := self.build.clone()
-                linking := Linking { open: roots.open_world, threads: program.threads }
+                linking := Linking { open, threads: program.threads }
                 loans := link_loans(
                     program,
                     linked,

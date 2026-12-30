@@ -36,10 +36,10 @@ pub(crate) fn stage_engine(jobs: usize, metered: bool) -> Result<NativeEngine, S
 }
 
 fn engine_of(config: EngineConfig) -> Result<NativeEngine, String> {
-    let engine = hd_engine::Engine::new(&crate::engine::engine_config(config));
+    let shared = crate::cache::ondemand(&config)?;
     Ok(NativeEngine {
         config,
-        engine: Arc::new(engine.map_err(|e| format!("{e:#}"))?),
+        engine: Arc::clone(&shared.engine),
         profile: RuntimeProfile::Default,
     })
 }
@@ -222,9 +222,11 @@ unsafe fn load_on(
             "incompatible native module: {e}; rebuild with `hd build --release`, or build `--format wasm` for a portable module"
         ));
     };
-    let package = engine.package(&native.metadata).map_err(|e| match e {
-        LoadError::NotHd(message) | LoadError::Engine(message) => message,
-    })?;
+    let package = engine
+        .package_for(&native.metadata, &module)
+        .map_err(|e| match e {
+            LoadError::NotHd(message) | LoadError::Engine(message) => message,
+        })?;
     let module = Module(
         Arc::new(module),
         crate::checked_report::Report::read(&native.metadata),

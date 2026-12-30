@@ -251,11 +251,11 @@ rt:frame_ensure#0
 rt:cancel_child
 rt:frame#1
 rt:panic#1
-rt:panic#2
 rt:new
 rt:frame_ensure#1
 rt:frame#2
 rt:frame#3
+rt:panic#2
 rt:str
 rt:frame_ensure#2
 rt:frame#4
@@ -446,6 +446,7 @@ std/rt.checked/skipped_test#0
 std/rt.checked/release_known#0
 std/rt.cycle/opaque#0
 std/rt.cycle/sweep#0
+std/rt.checked/hold_bytes#0
 std/rt.checked/unique_checks#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
@@ -460,6 +461,7 @@ std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
 std/rt.checked/retain_known#0
+std/rt.checked/poison#0
 std/rt.checked/counted#0
 std/rt.checked/release#0
 std/rt.checked/stale#0

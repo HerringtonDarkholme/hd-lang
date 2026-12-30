@@ -514,7 +514,7 @@
     call $retain
     local.get $t0
   )
-  (func $charge'1 (param $frame i32) (param $cents i64) (result i64 i32) (local $t4 i32) (local $t8 i32) (local $t5 i32) (local $t6 i64) (local $t7 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
+  (func $charge'1 (param $frame i32) (param $cents i64) (result i64 i32) (local $t4 i32) (local $t8 i32) (local $t5 i32) (local $t7 i64) (local $t6 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
     ;; 16 |     cents + 1
     global.get $stack
     global.get $stack_limit
@@ -590,40 +590,35 @@
             local.set $t5
             local.get $t1
             i32.load $heap offset=8
-            local.tee $t5
+            local.tee $t6
             call $retain_known
             i64.const 0
-            local.get $t5
+            local.get $t6
             call $"crossing_number[fn!((i64)) -> i64]"
-            local.set $t6
+            local.set $t7
             i32.const 0
-            local.set $t5
+            local.set $t6
             i32.const 24
             i32.const -2147450878
             call $rt:new/class-2
-            local.tee $t7
+            local.tee $t6
             i32.const 20
             i32.store $heap
-            local.get $t7
+            local.get $t6
             local.get $t1
             i32.load $heap offset=8
             i32.store $heap offset=4
-            local.get $t7
+            local.get $t6
             local.get $cents
             i64.store $heap offset=8
-            local.get $t7
             local.get $t6
+            local.get $t7
             i64.store $heap offset=16
             i32.const 0
             local.set $t5
             local.get $t1
             local.get $t5
             i32.store $heap offset=8
-            local.get $t7
-            local.set $t5
-            local.get $t1
-            local.get $t5
-            i32.store $heap offset=12
           end
     ;; 14 | @step
           block
@@ -639,29 +634,25 @@
                 br_if 1
               end
               i32.const 0
-              local.set $t7
+              local.set $t5
               local.get $t4
               i32.const 1
               i32.eq
               if
                 local.get $frame
                 i32.load $heap offset=16
-                local.set $t7
+                local.set $t5
               end
-              local.get $t7
+              local.get $t5
               i32.const 3408 ;; &"app.main.charge"
               i32.const 15
-              local.get $t1
-              i32.load $heap offset=12
+              local.get $t6
               i32.const 0
               call $"step_do[i64, {open row}]"
               local.set $t4
               local.set $cents
               i32.const 0
-              local.set $t5
-              local.get $t1
-              local.get $t5
-              i32.store $heap offset=12
+              local.set $t6
               local.get $t4
               if
                 local.get $t4
@@ -691,15 +682,15 @@
                   br 2
                 end
                 i32.const 1
-                local.set $t5
+                local.set $t6
                 br 5
               end
-              local.get $t7
+              local.get $t5
               if
                 local.get $frame
                 i32.const 0
                 i32.store $heap offset=16
-                local.get $t7
+                local.get $t5
                 call $rt:release_ref
               end
               i32.const 0
@@ -708,13 +699,13 @@
             end
             local.get $frame
             call $rt:cancel_child
-            local.tee $t5
+            local.tee $t6
             local.get $frame
             i32.load $heap offset=16
             local.set $t4
             if
               i32.const 1
-              local.set $t5
+              local.set $t6
               br 4
             end
             local.get $t4
@@ -825,7 +816,7 @@
     local.get $t4
     i32.store $heap offset=16
     local.get $frame
-    local.get $t5
+    local.get $t6
     i32.store $heap offset=8
     i64.const 0
     local.get $frame
@@ -2160,7 +2151,7 @@
     end
     local.get $t0
   )
-  (func $charge'1 (param $frame i32) (param $cents i64) (result i64 i32) (local $t4 i32) (local $t8 i32) (local $t5 i32) (local $t6 i64) (local $t7 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
+  (func $charge'1 (param $frame i32) (param $cents i64) (result i64 i32) (local $t4 i32) (local $t8 i32) (local $t7 i32) (local $t6 i64) (local $t5 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
     ;; 16 |     cents + 1
     global.get $stack
     global.get $stack_limit
@@ -2237,25 +2228,22 @@
             i32.const 24
             i32.const -2147450878
             call $rt:new/class-2
-            local.tee $t7
+            local.tee $t5
             i32.const 16
             i32.store $heap
-            local.get $t7
+            local.get $t5
             local.get $t1
             i32.load $heap offset=8
             i32.store $heap offset=4
-            local.get $t7
+            local.get $t5
             local.get $cents
             i64.store $heap offset=8
-            local.get $t7
+            local.get $t5
             local.get $t6
             i64.store $heap offset=16
             local.get $t1
             i32.const 0
             i32.store $heap offset=8
-            local.get $t1
-            local.get $t7
-            i32.store $heap offset=12
           end
     ;; 14 | @step
           block
@@ -2270,8 +2258,6 @@
                 i32.and
                 br_if 1
               end
-              i32.const 0
-              local.set $t7
               local.get $t4
               i32.const 1
               i32.eq
@@ -2283,15 +2269,11 @@
               local.get $t7
               i32.const 1552 ;; &"app.main.charge"
               i32.const 15
-              local.get $t1
-              i32.load $heap offset=12
+              local.get $t5
               i32.const 0
               call $"step_do[i64, {open row}]"
               local.set $t4
               local.set $cents
-              local.get $t1
-              i32.const 0
-              i32.store $heap offset=12
               local.get $t4
               if
                 local.get $t4

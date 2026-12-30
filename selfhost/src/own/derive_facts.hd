@@ -15,7 +15,7 @@ use pkg.own.frame_lends.{
 }
 use pkg.own.room_origins.{Origins, Parent, derefs, element_room_reads, reference_origins, resolve}
 use pkg.own.rooms.{Rooms, reach}
-use pkg.own.shape.{dyn_view, moves_value}
+use pkg.own.shape.{dyn_view, takes_counts}
 use pkg.tir.body.{
     Body,
     KIND_DERIVE_INSTANCE,
@@ -311,14 +311,12 @@ impl Scan:
         free := f.v[v].alias == NONE
         match op.role:
             .Dropped => false
-            .Arg(_) => moves_value(b, self.cx, i, op, NONE)
+            .Arg(_) => takes_counts(b, self.cx, i, op, NONE)
             .Tail =>
                 if free && self.joins[i] != NONE:
                     f.v[v].alias = self.joins[i]
                     return false
-                # A callee that borrows the counts still takes the unique
-                # parts, so the value is not read in place.
-                moves_value(b, self.cx, i, op, NONE)
+                takes_counts(b, self.cx, i, op, NONE)
             _ =>
                 if self.constructors[i] == op.value && free:
                     f.v[v].alias = word(i)

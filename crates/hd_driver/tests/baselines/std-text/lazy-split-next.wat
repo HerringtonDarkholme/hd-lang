@@ -2,11 +2,11 @@
 (module
   ;; @helper std/text/split_searcher: inlined or removed by this build
   (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "rt:bytes_mismatch" (func $rt:bytes_mismatch (param i32 i32 i32 i32) (result i32)))
+  (import "fixture" "bytes_mismatch" (func $bytes_mismatch (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "skipped_test" (func $skipped_test))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "rt:bytes_index" (func $rt:bytes_index (param i32 i32 i32 i32) (result i32)))
+  (import "fixture" "bytes_index" (func $bytes_index (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "search_from" (func $search_from (param i32 i32 i32 i32 i32 i64 i32 i32 i32) (result i32 i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
@@ -71,9 +71,9 @@
         local.get $t4
         local.get $t3
         i32.sub
-        i32.const 142 ;; &"\r"
+        i32.const 104 ;; &"\r"
         i32.const 1
-        call $rt:bytes_mismatch
+        call $bytes_mismatch
         i32.const 1
         i32.eq
         if
@@ -214,7 +214,7 @@
         i32.load $heap offset=40
         local.tee $t2
         local.get $t8
-        call $rt:bytes_index
+        call $bytes_index
         local.tee $t3
         local.get $t1
         i32.lt_u

@@ -103,8 +103,8 @@ rt:dec#1
 rt:panic#8
 rt:entry_poll
 rt:panic#9
-rt:alloc_class/4
 rt:alloc_class/3
+rt:alloc_class/4
 rt:host_cancel
 rt:free_class_loaded
 rt:memory_copy/0/0
@@ -208,9 +208,9 @@ rt:panic#10
 rt:entry_poll
 rt:panic#11
 rt:new/class-3
+rt:alloc_class/3
 rt:new/class-4
 rt:alloc_class/4
-rt:alloc_class/3
 rt:host_cancel
 rt:free_class_loaded
 rt:free_class

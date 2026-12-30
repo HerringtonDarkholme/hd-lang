@@ -99,12 +99,10 @@ pub enum Target:
     ## The crossing-number helper, with its first scalar argument resolved
     ## from the lifted code's full instance key.
     CrossingNumber(call: CallTarget, number: u64)
-    ## An omitted argument's default body (§13.13): its instance, whether
+    ## An omitted argument's default body (§13.13): its instance, and whether
     ## the body makes a call, so emission brackets it with the
-    ## forbidden-context counter (§12.3), and whether it returns a local
-    ## reference to a new object of its own (`ref.expr.allocate`), which
-    ## the caller releases after the call.
-    Default(call: CallTarget, bracket: bool, owned: bool)
+    ## forbidden-context counter (§12.3).
+    Default(call: CallTarget, bracket: bool)
     ## An omitted argument whose default body is one scalar constant.
     ConstDefault(bits: u64)
     ## A coercion to a trait value: its table.
@@ -126,7 +124,7 @@ impl Target:
         match self:
             .Call(call) => .Some(call)
             .CrossingNumber(call, _) => .Some(call)
-            .Default(call, _, _) => .Some(call)
+            .Default(call, _) => .Some(call)
             _ => .None
 
     ## The target with its call's lent arguments set.
@@ -134,7 +132,7 @@ impl Target:
         match self:
             .Call(call) => .Call(call.with_lends(lends))
             .CrossingNumber(call, number) => .CrossingNumber(call.with_lends(lends), number)
-            .Default(call, bracket, owned) => .Default(call.with_lends(lends), bracket, owned)
+            .Default(call, bracket) => .Default(call.with_lends(lends), bracket)
             _ => *self
 
     ## The code instance the target names.
@@ -142,7 +140,7 @@ impl Target:
         match self:
             .Call(call) => .Some(call.key)
             .CrossingNumber(call, _) => .Some(call.key)
-            .Default(call, _, _) => .Some(call.key)
+            .Default(call, _) => .Some(call.key)
             .Closure(key) => .Some(key)
             .KnownClosure(key) => .Some(key)
             _ => .None
@@ -221,8 +219,10 @@ pub struct Collected:
     pub played: Map[u32, *Link] = {}
     ## The types' digests that collection made.
     pub canons: Canons = canons()
-    ## The init bodies' instances, in initialization order.
+    ## The init bodies' instances, in initialization order, and the places among
+    ## the roots' of those that nothing needs, which have none.
     pub inits: List[Hash128] = []
+    pub unread: List[usize] = []
     ## The constants that an init's bindings start with, by its instance.
     pub constants: Map[u32, List[Constant]] = {}
     ## The extra roots' instances, in the caller's order.
@@ -665,26 +665,6 @@ pub fn scalar_constant(b: &Body) -> u64?:
     let (ty, bits) = b.const_of(b.b[root])?
     if ty == u32(STRING): .None else: .Some(bits)
 
-## Whether a default body's result is a reference to all of one of its own
-## locals: a new object that the reference takes.
-pub fn default_returns_new_object(b: &Body) -> bool:
-    let v = b.sub_root.get(0).unwrap_or(NONE)
-    while !is_const(v):
-        i := usize(v)
-        tag := b.tags[i]
-        if tag == BLOCK:
-            v = b.b[i]
-        else if tag == SCOPE || (tag == COERCE && b.row_adaptation(i).is_none()):
-            v = b.a[i]
-        else if tag == REF:
-            p := view(b, b.a[i])
-            return match p.local():
-                .Some(l) => p.whole() && b.local_flags[usize(l)] & L_PARAM == 0
-                .None => false
-        else:
-            return false
-    false
-
 ## Whether evaluating a default needs the runtime guard against `block_on`:
 ## a body that makes no call can never reach it (§12.3).
 pub fn default_needs_bracket(b: &Body) -> bool:
@@ -735,12 +715,7 @@ tests:
         for k in 1u32..3:
             _ := c.table.push(k, .Body(0), EMPTY_LIST, &[], &[], FRESH, NONE, at(k).key)
         c.calls = [
-            {
-                0: .Call(at(3)),
-                1: .Default(at(4), false, false),
-                2: .CrossingNumber(at(5), 0),
-                3: .Dyn,
-            },
+            { 0: .Call(at(3)), 1: .Default(at(4), false), 2: .CrossingNumber(at(5), 0), 3: .Dyn },
         ]
         let slots: List[CallTarget?] = [.Some(at(6)), .None]
         c.vtables = [
