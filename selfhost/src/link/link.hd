@@ -37,7 +37,8 @@ use pkg.link.origins
 use pkg.link.session
 use pkg.link.tiny
 use pkg.link.wide
-use pkg.link.write.{Linked, Options, write}
+use pkg.link.number.{Options, settle}
+use pkg.link.write.{Linked, write}
 use pkg.opt.builds.optimizes
 use pkg.wasm_opt.constant.VTable
 use pkg.wasm_opt.ends.{Calls, tidy_inlined}
@@ -154,7 +155,8 @@ pub fn link(input: Input) -> Result[Linked, string]:
         sections: replace(&mut input.made.sections, []),
     }
     let mut base = replace(&mut l.base, .None)
-    let mut linked = write(&mut l, &options, base.as_mut())?
+    settled := settle(&mut l, &options)?
+    let mut linked = write(&l, settled, &options, base.as_mut())
     linked.entries = replace(&mut l.m.entries, [])
     match (base, replace(&mut input.keeps, .None)):
         (.Some(base), .Some((keys, head))) if !base.module.is_empty() =>
