@@ -32,7 +32,8 @@ pub enum Arg:
     Const(value: i64)
     ## The code of a function of the module, or of an import's stub.
     Func(index: u32)
-    ## The code that the host calls functions of a type by.
+    ## The code by which the host calls a function that the outside knows, by its
+    ## number among those (`pkg.low.program`).
     Entry(index: u32)
     ## The code that makes a request of the engine.
     Request(index: u32)
@@ -88,16 +89,17 @@ pub struct Il:
     ## (`QBE_LABEL` in `vendor/qbe/qbe.h`), or 0 if nobody knows.
     pub weight: u32
 
-## An empty one for a module of so many functions and types.
-pub fn il(functions: usize, types: usize) -> Il:
+## An empty one for a module of so many functions, of which the outside knows
+## `known`.
+pub fn il(functions: usize, known: usize) -> Il:
     entries := u32(functions)
     Il {
         out: bytes_out(0),
         symbols: [],
-        known: List::filled(functions + types + REQUESTS.len(), 0),
+        known: List::filled(functions + known + REQUESTS.len(), 0),
         record: 0,
         entries,
-        requests: entries + u32(types),
+        requests: entries + u32(known),
         weight: 0,
     }
 

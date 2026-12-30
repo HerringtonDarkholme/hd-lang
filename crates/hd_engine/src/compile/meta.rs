@@ -1,13 +1,8 @@
-//! What the compiler and an instance read of a module besides its code.
+//! What the compiler and an instance read of a program besides its code.
 
 use std::ops::Range;
 
-use hd_base::HashMap;
-use wasmparser::{
-    CompositeInnerType, ConstExpr, DataKind, ElementItems, ElementKind, ExternalKind, Operator,
-    Parser, Payload, RefType, TypeRef,
-};
-
+use super::program::{self, Program, cut};
 use crate::types::{ExternType, FuncType, GlobalType, MemoryType, TableType, ValType};
 use crate::{Error, Result};
 
@@ -20,8 +15,6 @@ pub enum Step {
     F64(u64),
     V128(u128),
     Global(u32),
-    Func(u32),
-    Null,
     I32Add,
     I32Sub,
     I32Mul,
@@ -38,7 +31,8 @@ pub struct Import {
     pub ty: Extern,
 }
 
-/// An import's or an export's kind, with the type or the place of it.
+/// An import's or an export's kind, with the place of it. That of a function
+/// is in [`Meta::known`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Extern {
     Func(u32),
@@ -50,7 +44,8 @@ pub enum Extern {
 pub struct Element {
     /// The table and where in it, or none for a segment that waits.
     pub active: Option<(u32, Constant)>,
-    pub items: Vec<Option<u32>>,
+    /// A function for each, and the number that a call of it compares.
+    pub items: Vec<Option<(u32, u32)>>,
 }
 
 pub struct Data {
@@ -59,15 +54,16 @@ pub struct Data {
     pub bytes: Range<usize>,
 }
 
-/// A module without its code.
+/// A program without its code.
 #[derive(Default)]
 pub struct Meta {
-    pub types: Vec<FuncType>,
-    /// Precomputed canonical index for each entry in `types`.
-    canonical: Vec<u32>,
+    /// The functions that the outside knows, by number, with their types: the
+    /// imports, then those that the host calls.
+    pub known: Vec<(u32, FuncType)>,
+    /// How many functions there are.
+    pub functions: u32,
+    /// These have the imports first, as the functions do.
     pub imports: Vec<Import>,
-    /// The type of each function, the imports first; so are the others.
-    pub funcs: Vec<u32>,
     pub tables: Vec<TableType>,
     pub memories: Vec<MemoryType>,
     pub globals: Vec<GlobalType>,
@@ -80,6 +76,7 @@ pub struct Meta {
     pub exports: Vec<(String, Extern)>,
     pub elements: Vec<Element>,
     pub data: Vec<Data>,
+    /// The place in `known` of the function that runs first.
     pub start: Option<u32>,
 }
 
@@ -87,197 +84,202 @@ pub fn bad(error: impl std::fmt::Display) -> Error {
     Error::msg(format!("{error}"))
 }
 
-fn constant(expression: &ConstExpr<'_>) -> Result<Constant> {
-    let mut steps = Vec::new();
-    let mut reader = expression.get_operators_reader();
-    loop {
-        steps.push(match reader.read().map_err(bad)? {
-            Operator::I32Const { value } => Step::I32(value.cast_unsigned()),
-            Operator::I64Const { value } => Step::I64(value.cast_unsigned()),
-            Operator::F32Const { value } => Step::F32(value.bits()),
-            Operator::F64Const { value } => Step::F64(value.bits()),
-            Operator::V128Const { value } => Step::V128(value.i128().cast_unsigned()),
-            Operator::GlobalGet { global_index } => Step::Global(global_index),
-            Operator::RefFunc { function_index } => Step::Func(function_index),
-            Operator::RefNull { .. } => Step::Null,
-            Operator::I32Add => Step::I32Add,
-            Operator::I32Sub => Step::I32Sub,
-            Operator::I32Mul => Step::I32Mul,
-            Operator::I64Add => Step::I64Add,
-            Operator::I64Sub => Step::I64Sub,
-            Operator::I64Mul => Step::I64Mul,
-            Operator::End => return Ok(steps.into()),
-            other => return Err(bad(format!("a constant uses {other:?}"))),
-        });
-    }
-}
-
-fn value(ty: wasmparser::ValType) -> Result<ValType> {
+/// A value's type, by its number in Wasm.
+pub fn value(ty: u8) -> Result<ValType> {
     Ok(match ty {
-        wasmparser::ValType::I32 => ValType::I32,
-        wasmparser::ValType::I64 => ValType::I64,
-        wasmparser::ValType::F32 => ValType::F32,
-        wasmparser::ValType::F64 => ValType::F64,
-        wasmparser::ValType::V128 => ValType::V128,
-        wasmparser::ValType::Ref(_) => return Err(bad("a value is a reference")),
+        0x7F => ValType::I32,
+        0x7E => ValType::I64,
+        0x7D => ValType::F32,
+        0x7C => ValType::F64,
+        0x7B => ValType::V128,
+        _ => return Err(bad("a value is a reference")),
     })
 }
 
-fn memory(ty: &wasmparser::MemoryType) -> Result<MemoryType> {
-    if ty.page_size_log2.is_some_and(|log| log != 16) {
-        return Err(bad("a memory has pages of another size"));
+/// The steps of a value. The upper half of `head` is its operation.
+fn constant(head: u32, first: u32, second: u32, steps: &[[u32; 3]]) -> Result<Constant> {
+    let one = [[head >> 16, first, second]];
+    let steps = match head >> 16 {
+        STEPPED => part(steps, first, second)?,
+        _ => &one,
+    };
+    let mut out = Vec::with_capacity(steps.len());
+    let mut steps = steps.iter();
+    while let Some([op, a, b]) = steps.next().copied() {
+        let long = u64::from(a) | u64::from(b) << 32;
+        out.push(if op == 0xFD {
+            let [_, a, b] = *steps.next().ok_or_else(cut)?;
+            let high = u64::from(a) | u64::from(b) << 32;
+            Step::V128(u128::from(long) | u128::from(high) << 64)
+        } else {
+            step(op, a, long)?
+        });
     }
-    Ok(MemoryType::of(
-        ty.initial,
-        ty.maximum,
-        ty.memory64,
-        ty.shared,
-    ))
+    Ok(out.into())
 }
 
-fn table(ty: &wasmparser::TableType) -> Result<TableType> {
-    if ty.element_type != RefType::FUNCREF || ty.table64 || ty.shared {
-        return Err(bad("a table holds other than functions"));
-    }
-    Ok(TableType::of(ty.initial, ty.maximum))
+fn step(op: u32, a: u32, long: u64) -> Result<Step> {
+    Ok(match op {
+        0x41 => Step::I32(a),
+        0x42 => Step::I64(long),
+        0x43 => Step::F32(a),
+        0x44 => Step::F64(long),
+        0x23 => Step::Global(a),
+        0x6A => Step::I32Add,
+        0x6B => Step::I32Sub,
+        0x6C => Step::I32Mul,
+        0x7C => Step::I64Add,
+        0x7D => Step::I64Sub,
+        0x7E => Step::I64Mul,
+        other => return Err(bad(format!("a constant uses the instruction {other:#x}"))),
+    })
 }
 
-fn global(ty: wasmparser::GlobalType) -> Result<GlobalType> {
-    Ok(GlobalType::of(value(ty.content_type)?, ty.mutable))
+/// The flag of a global that changes.
+const CHANGES: u32 = 0x100;
+/// In place of an operation, for a value of other than one step.
+const STEPPED: u32 = 0;
+
+/// The flags of a table and a memory.
+const BOUNDED: u32 = 1;
+const SHARED: u32 = 2;
+const WIDE: u32 = 4;
+
+/// The least and the most of a table or a memory.
+fn limits([flags, least, high, most, most_high]: [u32; 5]) -> (u64, Option<u64>) {
+    let most = u64::from(most) | u64::from(most_high) << 32;
+    let least = u64::from(least) | u64::from(high) << 32;
+    (least, (flags & BOUNDED != 0).then_some(most))
+}
+
+fn memory(row: [u32; 5]) -> MemoryType {
+    let (least, most) = limits(row);
+    MemoryType::of(least, most, row[0] & WIDE != 0, row[0] & SHARED != 0)
+}
+
+fn table(row: [u32; 5]) -> Result<TableType> {
+    if row[0] & (SHARED | WIDE) != 0 {
+        return Err(bad("a table has 64-bit places or is shared"));
+    }
+    let (least, most) = limits(row);
+    Ok(TableType::of(least, most))
+}
+
+fn place(kind: u32, index: u32) -> Result<Extern> {
+    Ok(match kind {
+        0 => Extern::Func(index),
+        1 => Extern::Table(index),
+        2 => Extern::Memory(index),
+        3 => Extern::Global(index),
+        _ => return Err(cut()),
+    })
+}
+
+/// One of `all`, if the program has so many.
+fn part<T>(all: &[T], first: u32, count: u32) -> Result<&[T]> {
+    let all = all.get(first as usize..);
+    all.and_then(|all| all.get(..count as usize))
+        .ok_or_else(cut)
 }
 
 impl Meta {
-    /// Reads `wasm`, whose code a validator has seen.
-    pub fn read(wasm: &[u8]) -> Result<Meta> {
-        let mut m = Meta::default();
-        for payload in Parser::new(0).parse_all(wasm) {
-            match payload.map_err(bad)? {
-                Payload::TypeSection(section) => {
-                    for group in section {
-                        for ty in group.map_err(bad)?.into_types() {
-                            let CompositeInnerType::Func(ty) = ty.composite_type.inner else {
-                                return Err(bad("a type is not of a function"));
-                            };
-                            let of = |types: &[wasmparser::ValType]| {
-                                types.iter().map(|ty| value(*ty)).collect::<Result<_>>()
-                            };
-                            m.types
-                                .push(FuncType::of(of(ty.params())?, of(ty.results())?));
-                        }
-                    }
-                }
-                Payload::ImportSection(section) => {
-                    for import in section.into_imports() {
-                        let import = import.map_err(bad)?;
-                        m.import(&import)?;
-                    }
-                }
-                Payload::FunctionSection(section) => {
-                    for ty in section {
-                        m.funcs.push(ty.map_err(bad)?);
-                    }
-                }
-                Payload::TableSection(section) => {
-                    for item in section {
-                        m.tables.push(table(&item.map_err(bad)?.ty)?);
-                    }
-                }
-                Payload::MemorySection(section) => {
-                    for item in section {
-                        m.memories.push(memory(&item.map_err(bad)?)?);
-                    }
-                }
-                Payload::GlobalSection(section) => {
-                    for item in section {
-                        let item = item.map_err(bad)?;
-                        m.globals.push(global(item.ty)?);
-                        m.starts.push(constant(&item.init_expr)?);
-                    }
-                }
-                Payload::ExportSection(section) => {
-                    for item in section {
-                        let item = item.map_err(bad)?;
-                        let place = match item.kind {
-                            ExternalKind::Func => Extern::Func(item.index),
-                            ExternalKind::Table => Extern::Table(item.index),
-                            ExternalKind::Memory => Extern::Memory(item.index),
-                            ExternalKind::Global => Extern::Global(item.index),
-                            other => return Err(bad(format!("an export is a {other:?}"))),
-                        };
-                        m.exports.push((item.name.to_owned(), place));
-                    }
-                }
-                Payload::StartSection { func, .. } => m.start = Some(func),
-                Payload::ElementSection(section) => {
-                    for item in section {
-                        m.elements.push(element(item.map_err(bad)?)?);
-                    }
-                }
-                Payload::DataSection(section) => {
-                    for item in section {
-                        let item = item.map_err(bad)?;
-                        let end = usize::try_from(item.range.end).map_err(bad)?;
-                        m.data.push(Data {
-                            active: match &item.kind {
-                                DataKind::Passive => None,
-                                DataKind::Active {
-                                    memory_index,
-                                    offset_expr,
-                                } => Some((*memory_index, constant(offset_expr)?)),
-                            },
-                            bytes: end - item.data.len()..end,
-                        });
-                    }
-                }
-                Payload::TagSection(_) => return Err(bad("the module has exceptions")),
-                _ => {}
+    /// Reads all of `program` but its code.
+    ///
+    /// cost: one pass over the tables.
+    pub fn read(program: Program<'_>) -> Result<Meta> {
+        let mut m = Meta {
+            functions: program.functions()?,
+            ..Meta::default()
+        };
+        for [function, at, params, results] in program.rows(program::KNOWN)? {
+            let types = |at, count| {
+                let types = program.slice(program::TEXT, at, count)?;
+                types.iter().map(|ty| value(*ty)).collect::<Result<_>>()
+            };
+            let results = types(at.checked_add(params).ok_or_else(cut)?, results)?;
+            let ty = FuncType::of(types(at, params)?, results);
+            m.known.push((function, ty));
+        }
+        let mut imported = [0; 4];
+        for [module, module_size, name, name_size, kind] in program.rows(program::IMPORTS)? {
+            let count = imported.get_mut(kind as usize).ok_or_else(cut)?;
+            let ty = place(kind, *count)?;
+            *count += 1;
+            m.imports.push(Import {
+                module: program.text(module, module_size)?.to_owned(),
+                name: program.text(name, name_size)?.to_owned(),
+                ty,
+            });
+        }
+        [
+            m.imported_funcs,
+            m.imported_tables,
+            m.imported_memories,
+            m.imported_globals,
+        ] = imported;
+        let tables = program.rows(program::TABLES)?;
+        m.tables = tables.map(table).collect::<Result<_>>()?;
+        m.memories = program.rows(program::MEMORIES)?.map(memory).collect();
+        let steps = program.rows(program::STEPS)?.collect::<Vec<_>>();
+        for [head, first, second] in program.rows(program::GLOBALS)? {
+            let changes = head & CHANGES != 0;
+            let ty = value(head.to_le_bytes()[0])?;
+            m.globals.push(GlobalType::of(ty, changes));
+            if m.globals.len() > m.imported_globals as usize {
+                m.starts.push(constant(head, first, second, &steps)?);
             }
         }
-        let mut seen: HashMap<&FuncType, u32> = HashMap::default();
-        seen.reserve(m.types.len());
-        let mut canonical = Vec::with_capacity(m.types.len());
-        for (i, ty) in m.types.iter().enumerate() {
-            let idx = u32::try_from(i).unwrap_or(u32::MAX);
-            canonical.push(*seen.entry(ty).or_insert(idx));
+        for [name, size, kind, index] in program.rows(program::EXPORTS)? {
+            let name = program.text(name, size)?.to_owned();
+            let place = match place(kind, index)? {
+                Extern::Func(func) => Extern::Func(m.known(func)?),
+                place => place,
+            };
+            m.exports.push((name, place));
         }
-        m.canonical = canonical;
+        m.start = program.start()?.map(|start| m.known(start)).transpose()?;
+        let imported = (0..m.imported_funcs).zip(&m.known);
+        if imported.filter(|(own, (func, _))| own == func).count() != m.imported_funcs as usize {
+            return Err(cut());
+        }
+        let items = program.rows(program::ITEMS)?;
+        let items = items.map(|[func, number]| (func != u32::MAX).then_some((func, number)));
+        let items = items.collect::<Vec<_>>();
+        for [head, table, first, second, item, of] in program.rows(program::ELEMENTS)? {
+            m.elements.push(Element {
+                active: match head & 1 {
+                    0 => None,
+                    _ => Some((table, constant(head, first, second, &steps)?)),
+                },
+                items: part(&items, item, of)?.to_vec(),
+            });
+        }
+        let bytes = program.place(program::BYTES)?;
+        for [head, memory, first, second, at, size] in program.rows(program::DATA)? {
+            program.slice(program::BYTES, at, size)?;
+            let at = bytes.start + at as usize;
+            m.data.push(Data {
+                active: match head & 1 {
+                    0 => None,
+                    _ => Some((memory, constant(head, first, second, &steps)?)),
+                },
+                bytes: at..at + size as usize,
+            });
+        }
         Ok(m)
     }
 
-    fn import(&mut self, import: &wasmparser::Import<'_>) -> Result<()> {
-        let ty = match import.ty {
-            TypeRef::Func(ty) => {
-                self.imported_funcs += 1;
-                self.funcs.push(ty);
-                Extern::Func(self.imported_funcs - 1)
-            }
-            TypeRef::Table(ty) => {
-                self.imported_tables += 1;
-                self.tables.push(table(&ty)?);
-                Extern::Table(self.imported_tables - 1)
-            }
-            TypeRef::Memory(ty) => {
-                self.imported_memories += 1;
-                self.memories.push(memory(&ty)?);
-                Extern::Memory(self.imported_memories - 1)
-            }
-            TypeRef::Global(ty) => {
-                self.imported_globals += 1;
-                self.globals.push(global(ty)?);
-                Extern::Global(self.imported_globals - 1)
-            }
-            _ => return Err(bad(format!("it imports the tag `{}`", import.name))),
-        };
-        self.imports.push(Import {
-            module: import.module.to_owned(),
-            name: import.name.to_owned(),
-            ty,
-        });
-        Ok(())
+    /// The place of a function in `known`.
+    ///
+    /// cost: the logarithm of how many there are.
+    fn known(&self, func: u32) -> Result<u32> {
+        let found = self.known.binary_search_by_key(&func, |(own, _)| *own);
+        Ok(u32::try_from(found.map_err(|_| cut())?)?)
     }
 
-    pub fn signature(&self, func: u32) -> &FuncType {
-        &self.types[self.funcs[func as usize] as usize]
+    /// The type of the function at the place `known`.
+    pub fn signature(&self, known: u32) -> &FuncType {
+        &self.known[known as usize].1
     }
 
     pub fn extern_type(&self, place: Extern) -> ExternType {
@@ -288,34 +290,4 @@ impl Meta {
             Extern::Global(g) => ExternType::Global(self.globals[g as usize].clone()),
         }
     }
-
-    /// The first type equal to `ty`.
-    pub fn canonical(&self, ty: u32) -> u32 {
-        self.canonical.get(ty as usize).copied().unwrap_or(ty)
-    }
-}
-
-fn element(item: wasmparser::Element<'_>) -> Result<Element> {
-    let items = match item.items {
-        ElementItems::Functions(items) => items
-            .into_iter()
-            .map(|f| f.map(Some).map_err(bad))
-            .collect::<Result<_>>()?,
-        ElementItems::Expressions(_, items) => items
-            .into_iter()
-            .map(|e| match constant(&e.map_err(bad)?)?[..] {
-                [Step::Func(f)] => Ok(Some(f)),
-                [Step::Null] => Ok(None),
-                _ => Err(bad("a table's item is no function")),
-            })
-            .collect::<Result<_>>()?,
-    };
-    let active = match item.kind {
-        ElementKind::Active {
-            table_index,
-            offset_expr,
-        } => Some((table_index.unwrap_or(0), constant(&offset_expr)?)),
-        ElementKind::Passive | ElementKind::Declared => None,
-    };
-    Ok(Element { active, items })
 }

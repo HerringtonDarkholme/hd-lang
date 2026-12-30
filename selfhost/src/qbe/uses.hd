@@ -4,7 +4,7 @@
 ## One that a single call names is too, up to a size, and then has no code of
 ## its own. LLVM and Binaryen inline by the same two rules.
 ##
-## In a module with counts of a run (`pkg.qbe.wasm.Module.counts`), a call is
+## In a module with counts of a run (`pkg.qbe.module.Module.counts`), a call is
 ## replaced only if it ran often for what the body costs. For hd's own checker
 ## that is one call site in a hundred, and its code runs 12% faster than by
 ## size: any more copies cost more to fetch than their calls do.
@@ -14,7 +14,8 @@
 ##
 ## Cost: one pass over the code of the module, for each thread that compiles.
 use pkg.qbe.instruction.{next, starts}
-use pkg.qbe.wasm.{Bytes, Module}
+use pkg.qbe.module.Module
+use pkg.qbe.wasm.Bytes
 
 ## The most that a function may cost to be written in place of every call.
 pub let MOST: usize = 15
@@ -87,9 +88,8 @@ pub fn uses_of(module: &Module, r: &mut Bytes) -> Uses:
         started += ran
         let hot: u32 = if ran > 0.0: 1 else: 0
         site += 1
-        r.at = module.bodies[k]
-        size := r.index()
-        end := r.at + size
+        r.at = module.bodies[k].from
+        end := module.bodies[k].to
         for _ in 0..r.index():
             _ := r.index()
             _ := r.u8()

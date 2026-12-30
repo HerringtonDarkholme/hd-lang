@@ -97,7 +97,7 @@ pub(crate) struct TableData {
 
 /// What a table has of a function, as compiled code reads it.
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub(crate) struct Entry {
     pub code: u64,
     pub number: u32,
@@ -294,23 +294,19 @@ impl Core {
         unsafe { self.heaps[data.heap as usize].field(place).read() }
     }
 
-    pub fn entry_of(&self, instance: u32, func: Option<u32>) -> Entry {
-        match func {
-            None => Entry {
-                code: 0,
-                number: 0,
-                unused: 0,
-            },
-            Some(func) => Entry {
-                code: self.code_of(instance, func),
-                number: self.instances[instance as usize]
-                    .module
-                    .0
-                    .meta
-                    .signature(func)
-                    .number(),
-                unused: 0,
-            },
+    /// What a table has for a function that the outside knows.
+    pub fn entry_of_known(&self, instance: u32, known: u32) -> Entry {
+        let meta = &self.instances[instance as usize].module.0.meta;
+        let (func, ty) = &meta.known[known as usize];
+        self.entry_of(instance, *func, ty.number())
+    }
+
+    /// What a table has for a function whose type has `number`.
+    pub fn entry_of(&self, instance: u32, func: u32, number: u32) -> Entry {
+        Entry {
+            code: self.code_of(instance, func),
+            number,
+            unused: 0,
         }
     }
 }
