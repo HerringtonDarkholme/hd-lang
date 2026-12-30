@@ -90,7 +90,7 @@ from types and use sites. The ownership passes keep those marks
 - **Boundary ownership is planned once per instance.** The driver's type-indexed
   `ParameterMode` query supplies the declaration and function-value
   conventions, and the link sends the emitter what each call takes,
-  keeps and leaves quiet. From those and the body, `pkg.emit.boundary`
+  keeps and leaves quiet. From those and the body, `pkg.memory.borrows`
   plans once per instance which parameters and captures it borrows,
   keeps or takes, and `pkg.emit.short` which counted copies are read as
   loans.
@@ -716,7 +716,11 @@ deletes the place's `Drop`. The checker's own `move` marks stay:
    whole and releases what the move left, the moved part being zero. A part
    whose type no instance copies is live per field: its read moves at
    that part's last use, while other parts of the local are still read
-   (`ref.move.field`). A reference into the local keeps each field it may
+   (`ref.move.field`). Elaboration opens the whole `Drop` of a temporary
+   where that is the better code: when the moves and part drops before it
+   in its block left one counted part, it becomes `Drop` of that part with
+   the reason `R_LAST_PART`, which says that it ends the value
+   (`own::parts::last_parts`; rustc's open drop). A reference into the local keeps each field it may
    reach live until its last use. A field move from a cell empties that
    field; the cell's whole drop remains to release the others.
 4. **References at last access.** A `Ref` of a celled local `$l` at its
@@ -814,9 +818,24 @@ statement is that an LLVM backend could lower it as written.
   it makes from the body at hand. They keep instruction numbers and write
   their facts as TIR, as LLVM's link-time passes rewrite the merged module
   and not its files.
+- **Conventions** ([borrows.hd](../../selfhost/src/memory/borrows.hd), on
+  the link's copy). A stored body states a count on entry for each
+  parameter and each capture that it owns (`Retain root Entry local $l`),
+  and may ask whether its function has one to release (`ParamOwned`): how a
+  function is called is the link's to say. Where a parameter arrives with
+  its count, or the body only borrows it, the statement goes; a borrowed
+  one loses its drops too, and its reads are `borrow`s. A frame that no
+  point waits in ends what its body borrows (`Release root FrameDrop local
+  $l`). No `ParamOwned` is left, and a backend runs the entry statements
+  it finds. Swift's `OwnershipModelEliminator` lowers a function's
+  ownership to its final convention in the same way.
 - **Layout** is `pkg.emit.layout`, shared by the passes and every backend:
   scalar leaves with offsets, rustc's field order and enum tag or niche
   choice ([layout.hd](../../selfhost/src/emit/layout.hd)).
+- **Takes** (invariant 25, `owned::counted`): `Body::takes` lists each
+  value whose one use takes its count, with that use: an instruction, or
+  the block whose tail it is. A backend moves the count there, unless the
+  instance's layout counts nothing in it, and adds none at any other use.
 - **Tail calls** (`pkg.own.tail`, release only): `Body::tail_calls`
   lists the calls whose value the sub-body returns with nothing run
   after it and no argument into the frame; a backend lowers each as a

@@ -129,8 +129,8 @@ std/rt.alloc/take#0
 std/rt_tests.stage_case/main#2
 std/rt_tests.stage_case/main#0
 std/thread/scope#0 [u32, std.rt_tests.stage_case.main#closure1]
-rt:panic#0
 rt:release_known
+rt:panic#0
 rt:panic#1
 rt:panic#2
 rt:panic#3

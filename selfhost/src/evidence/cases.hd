@@ -19,6 +19,8 @@ pub struct Case:
     cx: Cx
     pub d: Draft
     pub rows: Rows
+    # The providers that each context takes the count of.
+    takes: List[(u32, u32)] = []
     pub one: u32
     pub two: u32
     ## A context type of both keys.
@@ -74,12 +76,15 @@ impl Case:
         for k in 0..pairs.len() / 2:
             if pairs[2 * k] != self.both:
                 self.count(tag.RELEASE, i, PART_OPERAND, u32(k))
+                self.takes.push((pairs[2 * k + 1], i))
         i
 
     ## The body after the pass, and what the verifier says of it after `harm`.
     pub fn done(self, harm: fn(&mut Body) -> void) -> (Body, string?):
         let mut cx = self.cx
         let mut b = self.d.body()
+        b.takes = self.takes
+        b.takes.sort()
         rows := self.rows.clone()
         run(&mut cx, &mut b, self.rows).unwrap()
         harm(&mut b)
@@ -358,6 +363,24 @@ tests:
         assert_equal(
             harmed(c, fn(b): b.extra[usize(b.b[last(b, tag.CONTEXT_MAKE)]) + 1] = 0),
             "%9 ends provider %0, which %3 took",
+        )
+
+    it("says which providers a context takes, and refuses another answer"):
+        fn hides() -> Case:
+            let mut c = case(0, false, false)
+            a := c.provider(c.one)
+            x := c.provider(c.one)
+            _ := c.context([c.one, a, c.one, x, c.two, c.provider(c.two)])
+            c
+        let (b, _) = hides().done(nothing)
+        assert_equal(&b.takes, &[(1, 3), (2, 3)])
+        assert_equal(
+            harmed(hides(), fn(b): b.takes = [(1, 3)]),
+            "%3 takes entry 1, and the body names another use",
+        )
+        assert_equal(
+            harmed(hides(), fn(b): b.takes = [(0, 3), (1, 3), (2, 3)]),
+            "%3 does not take provider %0, as the body says",
         )
 
     it("refuses what only a stored body has"):

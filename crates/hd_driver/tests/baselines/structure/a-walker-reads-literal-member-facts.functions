@@ -58,8 +58,8 @@ rt:panic#6
 rt:new/class-1
 rt:new/class-3
 rt:fmt_i64
-rt:panic#7
 rt:release_known
+rt:panic#7
 rt:entry_init
 rt:collect_poll
 rt:dec#0

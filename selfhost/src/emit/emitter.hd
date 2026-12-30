@@ -15,7 +15,7 @@ use std.mem.replace
 use std.ops.FnMut
 use pkg.emit.adapter
 use pkg.emit.arith.{OPERATOR, operate}
-use pkg.emit.boundary.{Census, census}
+use pkg.emit.census.{Census, census}
 use pkg.emit.cell
 use pkg.emit.cell.Slots
 use pkg.emit.chain.{Chains, chain, find_runs}
@@ -24,7 +24,7 @@ use pkg.emit.pack
 use pkg.emit.code.{Code, I32, I64, new_code}
 use pkg.emit.guard.Guards
 use pkg.emit.kernel
-use pkg.emit.count.{Counts, new_counts}
+use pkg.emit.type_counts.{Counts, new_counts}
 use pkg.emit.dense.{Dense, new_dense}
 use pkg.emit.decide
 use pkg.emit.decide.Ladders
@@ -45,12 +45,11 @@ use pkg.emit.susp_end.Made
 use pkg.emit.drive
 use pkg.emit.ordering
 use pkg.emit.own
-use pkg.emit.own.{Ended, Taken}
+use pkg.emit.own.Ended
 use pkg.emit.facts.{Facts, dead_from, facts, live_tail, statements}
 use pkg.emit.frame.reserve
 use pkg.emit.place
 use pkg.emit.place.Lazy
-use pkg.emit.payload.specialize
 use pkg.emit.share
 use pkg.emit.shim
 use pkg.emit.short
@@ -114,13 +113,13 @@ use pkg.tir.body.{
     is_const,
     no_frame_objects,
 }
+use pkg.tir.count.{boundary, drop_reason, starts}
 use pkg.tir.tag
 use pkg.tir.tag.{
     COERCIONS,
     INTRINSIC_OPS,
     I_CELL_FLAG,
     I_EMPTY,
-    I_PARAM_OWNED,
     I_STR_CONCAT,
     I_STR_EQ,
     I_STR_INDEX,
@@ -246,16 +245,13 @@ pub struct Em:
     pub counting: bool
     pub ret: List[u32]
     pub entered: List[(usize, usize)]
-    ## What the boundaries of the body's instances rest on (`boundary.hd`).
+    ## What the body's functions read of it first (`census.hd`).
     census_of: Map[u32, *Census]
     pub census: *Census
     ## The operands whose counts moved into the instruction that reads
     ## them, the values and locals that hold a loan and so no count, and
     ## the local references that own the object they name (`own.hd`).
     pub moved: Dense[bool]
-    ## The stores of an append whose access it checked for them, and whether
-    ## their place gave it the count to release (`text.appended`).
-    pub appended: Dense[bool]
     pub loans: Dense[bool]
     pub loan_locals: Dense[u32]
     ## Single-pass classification of frame-promoted values and single-store
@@ -272,16 +268,12 @@ pub struct Em:
     pub owned_locals: Dense[bool]
     ## The values that took their stated count before they were written.
     pub pre_retained: Dense[bool]
-    ## The parts taken from values, by block (`own.taken_in`).
-    pub taken: Map[u32, *Map[u32, List[Taken]]]
     ## The enums read in place (`place.Lazy`).
     pub lazies: Dense[Lazy]
     ## `Read [ptr %p]` instructions whose value is immediately dropped in place.
     pub pointed_drops: Dense[u32]
     ## The function's pointer loans (`loan.hd`).
     pub borrows: Borrows
-    ## The counts the function's boundary states (`own.boundary_counts`).
-    pub stated: Map[(u8, u32, u32, u32), u32]
     ## The state machine of a suspending body (`susp.hd`).
     pub susp: Susp
     guards: Guards
@@ -292,8 +284,6 @@ pub struct Em:
     pub deciding: List[u32]
     ## The comparisons that only decisions read (`ordering.queries`).
     pub orderings: Map[u32, u32]
-    ## The parameters this function borrows (`boundary.hd`).
-    pub borrowed: Dense[bool]
     ## Each inlined anchor's own anchor in the function with the one of the
     ## body it stands in, and each frame's position among the function's.
     frame_of: Dense[(u32, u32)]
@@ -331,6 +321,9 @@ pub struct Em:
     pub loans_of: Map[u32, *Shared]
     ## What the function keeps in memory (`indirect.hd`).
     pub homes: Homes
+    ## Whether the counts being written are of the starts of allocations, as
+    ## their statement says.
+    pub starts: bool
     counted_bodies: Map[u32, bool]
     settled: Map[u32, bool]
     ctl: List[(Ctl, usize?)]
@@ -555,7 +548,7 @@ pub fn new_em(link: Link) -> Em:
         vals: new_dense(),
         locals: new_dense(),
         facts_of: {},
-        facts: box(facts(&Body { item: 0, kind: 0 }, &[])),
+        facts: box(facts(&Body { item: 0, kind: 0 })),
         counts: new_counts(paths),
         key: Hash128 { lo: 0, hi: 0 },
         sub: 0,
@@ -572,7 +565,6 @@ pub fn new_em(link: Link) -> Em:
         census_of: {},
         census: box(Census::none()),
         moved: new_dense(),
-        appended: new_dense(),
         loans: new_dense(),
         loan_locals: new_dense(),
         frame_objects: no_frame_objects(),
@@ -582,11 +574,9 @@ pub fn new_em(link: Link) -> Em:
         owned_refs: new_dense(),
         owned_locals: new_dense(),
         pre_retained: new_dense(),
-        taken: {},
         lazies: new_dense(),
         pointed_drops: new_dense(),
         borrows: Borrows::none(),
-        stated: {},
         susp: Susp::none(),
         guards: Guards::none(),
         chains: Chains::none(),
@@ -594,7 +584,6 @@ pub fn new_em(link: Link) -> Em:
         texts: Texts::none(),
         deciding: [],
         orderings: {},
-        borrowed: new_dense(),
         frame_of: new_dense(),
         last_frame: (NONE, NONE, NONE),
         frame_index: {},
@@ -607,6 +596,7 @@ pub fn new_em(link: Link) -> Em:
         pinned: false,
         closures: {},
         body_at: 0,
+        starts: false,
         uses_of: {},
         short_uses: {},
         copy_reasons: {},
@@ -808,7 +798,6 @@ impl Em:
             || inst.name.starts_with("std/rt.")
         )
         self.vals.clear()
-        self.stated = own.boundary_counts(self)
         self.frame_of.clear()
         self.last_frame = (NONE, NONE, NONE)
         self.frame_index = {}
@@ -823,9 +812,7 @@ impl Em:
         self.deciding = []
         self.orderings = ordering.queries(self)
         self.counts.start_unit()
-        self.borrowed.clear()
         self.moved.clear()
-        self.appended.clear()
         self.loans.clear()
         self.loan_locals.clear()
         self.frame_objects = no_frame_objects()
@@ -835,7 +822,6 @@ impl Em:
         self.owned_refs.clear()
         self.owned_locals.clear()
         self.pre_retained.clear()
-        self.taken = {}
         self.lazies.clear()
         self.pointed_drops.clear()
         self.entered = []
@@ -890,14 +876,7 @@ impl Em:
         if framed:
             indirect.take_params(self, &arrivals)?
         if self.counting:
-            own.enter(
-                self,
-                &plocals,
-                if self.sub == 0: inst.lends else: 0,
-                inst.flags & SUSPENDS != 0,
-                suspending,
-                calls_cold,
-            )?
+            own.enter(self)?
             cell.box_params(self, root)?
         if self.sub == 0 && self.b.kind == KIND_INIT:
             constant.aggregates(self, &inst.aggregates)?
@@ -968,7 +947,6 @@ impl Em:
         match self.frame:
             .Some((base, size)) if base != NONE => reserve(&mut self.code, base, size)
             _ => pass
-        _ := specialize(&mut self.code)
         if worker:
             indirect.wrap(self, inst.key, ret)?
         .Ok(())
@@ -1241,15 +1219,11 @@ impl Em:
     pub fn constant(&self, r: u32) -> bool:
         self.no_thread_value(r).is_some()
 
-    ## The value of `r` known at link time: whether this function owns a
-    ## parameter, a drop flag that no slot keeps, or a build constant's guard.
+    ## The value of `r` known at link time: a drop flag that no slot
+    ## keeps, or a build constant's guard.
     fn known(&self, r: u32) -> bool?:
         if r == NONE || is_const(r):
             return .None
-        if self.b.tags[usize(r)] == tag.INTRINSIC && self.b.a[usize(r)] == I_PARAM_OWNED:
-            at := self.b.record_first(self.b.b[usize(r)])?
-            let (_, l) = self.b.const_of(at)?
-            return .Some(!self.borrowed.contains_key(&u32(l)))
         match self.b.cell_flag_place(usize(r)):
             .Some((_, word)) if cell.always_there(self, word) => return .Some(true)
             _ => pass
@@ -1589,6 +1563,7 @@ impl Em:
         # and each has values of its own to move.
         _ := self.moved.remove(&i)
         self.anchor_at(i)
+        self.starts = (t == tag.DROP || t == tag.RETAIN || t == tag.RELEASE) && starts(self.b, at)
         if self.code.f.names_counts:
             self.code.f.reason = own.reason_at(self, i)
         loan.access(self, i)?
@@ -1724,7 +1699,7 @@ impl Em:
         if t == tag.RETAIN:
             return own.retain(self, a)
         if t == tag.DROP:
-            return own.drop(self, i, a, w)
+            return own.drop(self, a, drop_reason(self.b, at))
         if t == tag.LOAN_BEGIN:
             return loan.begin(self, i, a, w)
         if t == tag.LOAN_CLOSE:
@@ -1795,7 +1770,6 @@ impl Em:
                 _ => return .Err("a function reference of no adapter")
             return self.store(i)
         if t == tag.INTRINSIC:
-            # Whether a parameter is owned is a constant where it is used.
             if a == I_TAG_MAP:
                 return tagmap.chosen(self, i)
             if a == I_EMPTY:
@@ -1807,7 +1781,7 @@ impl Em:
                 return text.concat(self, i, &self.b.record(w))
             if a == I_STR_EQ:
                 return text.equal(self, i, &self.b.record(w))
-            if a != I_PARAM_OWNED && a & ~IN_RANGE != I_CELL_FLAG:
+            if a & ~IN_RANGE != I_CELL_FLAG:
                 return .Err("Intrinsic ${INTRINSIC_OPS[usize(a & ~IN_RANGE)]}")
             return .Ok(())
         if t == tag.COERCE:

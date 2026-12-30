@@ -42,10 +42,10 @@ impl[T < Number & 'static] Wrap[T]:
 >   %3 = Drop [$0] : ()
 >   %4 = Box #1 #1 : ()
 >   %5 = Store [$1] %1 : ()
+>   %6 = Retain %16 Entry local $1 #0 : ()
 >   %21 = Drop [$1] : ()
 >   %22 = Block %20 : i32
         invoke(fn() -> i32: token.number())
->   %6 = Retain %16 Entry captures #0 : ()
 >   %7 = Ref local [$1] : &T
 >   %8 = LoanBegin %7 #0 : ()
 >   %9 = Call app/main/Number.number for T [] via Bound (%7) : i32
@@ -89,10 +89,10 @@ fn read[T < Number & 'static](seed: T) -> i32:
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = Box #1 #1 : ()
 >   %4 = Store [$1] %1 : ()
+>   %5 = Retain %15 Entry local $1 #0 : ()
 >   %20 = Drop [$1] : ()
 >   %21 = Block %19 : i32
     invoke(fn() -> i32: token.number())
->   %5 = Retain %15 Entry captures #0 : ()
 >   %6 = Ref local [$1] : &T
 >   %7 = LoanBegin %6 #0 : ()
 >   %8 = Call app/main/Number.number for T [] via Bound (%6) : i32
@@ -205,10 +205,10 @@ impl[T < Number & 'static] Wrap[T]:
 >   %3 = Drop [$0] : ()
 >   %4 = Box #1 #1 : ()
 >   %5 = Store [$1] %1 : ()
+>   %6 = Retain %16 Entry local $1 #0 : ()
 >   %21 = Drop [$1] : ()
 >   %22 = Block %20 : i32
         invoke(fn() -> i32: token.number())
->   %6 = Retain %16 Entry captures #0 : ()
 >   %7 = Ref local [$1] : &T
 >   %8 = LoanBegin %7 #0 : ()
 >   %9 = Call app/main/Number.number for T [] via Bound (%7) : i32
@@ -254,10 +254,10 @@ fn read[T < Number & 'static](seed: T) -> i32:
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = Box #1 #1 : ()
 >   %4 = Store [$1] %1 : ()
+>   %5 = Retain %15 Entry local $1 #0 : ()
 >   %20 = Drop [$1] : ()
 >   %21 = Block %19 : i32
     invoke(fn() -> i32: token.number())
->   %5 = Retain %15 Entry captures #0 : ()
 >   %6 = Ref local [$1] : &T
 >   %7 = LoanBegin %6 #0 : ()
 >   %8 = Call app/main/Number.number for T [] via Bound (%6) : i32

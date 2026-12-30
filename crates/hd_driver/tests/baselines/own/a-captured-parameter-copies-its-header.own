@@ -2,7 +2,6 @@
 app/main/later
   local $0 items: List[i64] [param read captured]
   %0 = Box #0 #1 : ()
-  %1 = Retain %9 Entry captures #0 : ()
   %2 = Ref local [$0] : &List[i64]
   %3 = LoanBegin %2 #0 : ()
   %4 = Call std/collections.list/impl[T] List[T].len[i64] (%2) : usize

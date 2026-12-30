@@ -73,7 +73,7 @@ fn by_value(s: string) -> usize:
 >   %17 = Coerce %15 [RefAsProvider -] : Tag
 >   %18 = LoanEnd [%15] : ()
 >   %37 = With [Tag %17] %36 : usize
->   %38 = Drop [%17] : ()
+>   %38 = Drop [%17] start : ()
 >   %39 = Block %37 : usize
         read_tag()
 >   %19 = ProviderGet Tag : Tag
@@ -131,7 +131,7 @@ fn nested(a: string, b: string) -> usize:
 >   %18 = Coerce %16 [RefAsProvider -] : Tag
 >   %19 = LoanEnd [%16] : ()
 >   %79 = With [Tag %18] %78 : usize
->   %80 = Drop [%18] : ()
+>   %80 = Drop [%18] start : ()
 >   %81 = Block %79 : usize
         outer := read_tag()
 >   %20 = ProviderGet Tag : Tag
@@ -173,7 +173,7 @@ fn nested(a: string, b: string) -> usize:
 >   %54 = Coerce %52 [RefAsProvider -] : Tag
 >   %55 = LoanEnd [%52] : ()
 >   %76 = With [Tag %54] %75 : usize
->   %77 = Drop [%54] : ()
+>   %77 = Drop [%54] start : ()
             outer + read_tag()
 >   %56 = Read copy [$2] : usize
 >   %57 = ProviderGet Tag : Tag
@@ -242,7 +242,7 @@ fn lexical(s: string) -> usize:
 >   %17 = Coerce %15 [RefAsProvider -] : Tag
 >   %18 = LoanEnd [%15] : ()
 >   %47 = With [Tag %17] %46 : usize
->   %48 = Drop [%17] : ()
+>   %48 = Drop [%17] start : ()
 >   %49 = Block %47 : usize
         tag := $.use(Tag)
 >   %19 = ProviderGet Tag : Tag
@@ -312,7 +312,7 @@ fn unrelated_provider(s: string) -> usize:
 >   %16 = Coerce %14 [RefAsProvider -] : Tag
 >   %17 = LoanEnd [%14] : ()
 >   %48 = With [Tag %16] %47 : usize
->   %49 = Drop [%16] : ()
+>   %49 = Drop [%16] start : ()
         read_tag() + f()
 >   %18 = ProviderGet Tag : Tag
 >   %19 = Coerce %18 [ProviderAsRef -] : &dyn Tag

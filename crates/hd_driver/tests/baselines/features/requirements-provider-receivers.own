@@ -260,7 +260,7 @@ pub fn run(n: i64) -> i64:
 >   %14 = Coerce %13 [RefAsProvider -] : Meter
 >   %15 = LoanEnd [%13] : ()
 >   %19 = With [Meter %14] %18 : ()
->   %20 = Drop [%14] : ()
+>   %20 = Drop [%14] start : ()
         count(n)
 >   %16 = Read copy [$0] : i64
 >   %17 = Call app/main/count[] (%16) : ()

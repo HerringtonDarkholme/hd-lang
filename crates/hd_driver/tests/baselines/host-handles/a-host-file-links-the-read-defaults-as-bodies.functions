@@ -604,10 +604,10 @@ rt:drive#0
 rt:drive#1
 rt:drive#2
 rt:drive#3
-rt:release_ref
-rt:panic#0
 rt:release_known
+rt:panic#0
 rt:frame_ensure#0
+rt:release_ref
 rt:cancel_child
 rt:frame#0
 rt:panic#1

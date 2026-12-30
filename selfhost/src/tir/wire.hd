@@ -660,9 +660,11 @@ fn write_columns(
     write_owned(b, e, w)
 
 # The ownership passes' columns. As stored they are left out when all are
-# empty, and each of the last six when it and the later ones are.
+# empty, and each of the last seven when it and the later ones are.
 fn write_owned(b: &Body, e: &mut Enc, w: &mut BytesOut) -> void:
-    tail := if e.form == .Plain || !b.pointers.words.is_empty():
+    tail := if e.form == .Plain || !b.takes.is_empty():
+        7
+    else if !b.pointers.words.is_empty():
         6
     else if !b.exit_empty.is_empty():
         5
@@ -716,6 +718,8 @@ fn write_owned(b: &Body, e: &mut Enc, w: &mut BytesOut) -> void:
         e.col(w, &types)
         defs := [for d in &b.pointers.defs => e.ids.def(*d)]
         e.col(w, &defs)
+    if tail >= 7:
+        e.pairs(w, &b.takes)
 
 # Whether instruction `i` is no coercion or its evidence has a wire form: a
 # row adapter's type list, which is remapped, the plain word of a closure's
@@ -1131,6 +1135,8 @@ fn read_owned(b: &mut Body, d: &mut Dec) -> void?:
         for row in &d.col(1)?:
             defs.push(d.ids.def_at(*row)?)
         b.pointers = Pointers { words, types, defs }
+    if !d.done():
+        b.takes = d.pairs()?
     .Some(())
 
 ## The hash of all that a stored body's bytes hold but its syntax nodes: a

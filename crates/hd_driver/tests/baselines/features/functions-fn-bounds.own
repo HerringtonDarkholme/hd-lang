@@ -154,10 +154,10 @@ fn fn_mut(xs: List[string]) -> usize:
 >   local $10 n: *mut usize [read assigned]
 >   %0 = Box #1 #0 : ()
 >   %1 = Store [$1] 0:usize : ()
+>   %2 = Retain %16 Entry local $1 #0 : ()
 >   %72 = Drop [$1] : ()
 >   %73 = Block %70 : usize
     each(xs, fn(x: string) -> void: n += x.len())
->   %2 = Retain %16 Entry captures #0 : ()
 >   %3 = Retain %16 Entry local $2 #0 : ()
 >   %4 = Read copy [$1] : usize
 >   %5 = Read borrow [$2] : string

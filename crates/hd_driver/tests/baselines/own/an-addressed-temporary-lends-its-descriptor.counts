@@ -34,7 +34,6 @@ fn optional(input: string, expected: string?) -> bool:
 fn replace(source: &mut Names) -> usize:
     source.second = "fresh"
 > app/main/replace
->   retain counted reference (conservative: source call)
 >   release counted reference (overwritten)
 >   release string (last use)
     churn := source.first + "!"
@@ -51,7 +50,6 @@ fn during_arguments(input: Names) -> usize $ Console:
 fn replace_pointer(source: *mut Names) -> usize:
     source.second = "fresh"
 > app/main/replace_pointer
->   retain counted reference (conservative: source call)
 >   release counted reference (overwritten)
 >   release string (last use)
 >   release *mut app.main.Names (last use)
@@ -116,7 +114,6 @@ fn optional(input: string, expected: string?) -> bool:
 fn replace(source: &mut Names) -> usize:
     source.second = "fresh"
 > app/main/replace
->   retain counted reference (conservative: source call)
 >   release counted reference (overwritten)
 >   release string (last use)
     churn := source.first + "!"
@@ -133,7 +130,6 @@ fn during_arguments(input: Names) -> usize $ Console:
 fn replace_pointer(source: *mut Names) -> usize:
     source.second = "fresh"
 > app/main/replace_pointer
->   retain counted reference (conservative: source call)
 >   release counted reference (overwritten)
 >   release string (last use)
 >   release *mut app.main.Names (last use)

@@ -536,7 +536,7 @@ pub fn main!() -> void $ Console:
 >   %304 = Scope %303 [] : ()
 >   %305 = Call std/console/println[string] (%217) : ()
 >   %306 = Retain %305 Operation operand 0 #0 : ()
->   %307 = Drop [%217] : ()
+>   %307 = Drop [%217] start : ()
 >   %315 = Return - #2 : never
 >   storage sub 0: $2 cell, $45 slot, $46 slot
 >   summary none

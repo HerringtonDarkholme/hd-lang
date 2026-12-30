@@ -14,12 +14,12 @@
 use pkg.emit.facts.{Facts, live_tail}
 use pkg.emit.layout.Cx
 use pkg.memory.homes.{IN_HOME, NAMES_ANOTHER}
-use pkg.memory.reads.Runs
+use pkg.memory.borrows.Convention
 use pkg.memory.ways
 use pkg.own.shape.is_loan_value
 use pkg.own.storage.IN_SLOT
 use pkg.tir.body.{Body, Built, Into, READ_IN_PLACE, STORED_IN, is_const}
-use pkg.tir.count.{PART_RESULT, operation_at}
+use pkg.tir.count.{AT_OPERATION, PART_RESULT}
 use pkg.tir.tag
 use pkg.tir.topo.view
 use pkg.types.intern.NONE
@@ -33,9 +33,14 @@ struct Pass['a]:
     fills: Map[(u32, u32), bool]
     placed: Map[u32, bool]
 
-## Adds the rows of `b`, whose facts are `f`, for each sub-body of `runs`. A read
+## Adds the rows of `b`, whose facts are `f`, for each of its `functions`. A read
 ## that fills a place copies its bytes there.
-pub fn run(cx: &mut Cx, b: &mut Body, f: &Facts, runs: &List[Runs?]) -> Result[void, string]:
+pub fn run(
+    cx: &mut Cx,
+    b: &mut Body,
+    f: &Facts,
+    functions: &List[Convention],
+) -> Result[void, string]:
     let mut fills: Map[(u32, u32), bool] = {}
     for (sub, l, kind) in &b.storage:
         lies := kind & STORED_IN
@@ -43,10 +48,8 @@ pub fn run(cx: &mut Cx, b: &mut Body, f: &Facts, runs: &List[Runs?]) -> Result[v
             if cx.is_block(b.local_ty[usize(l)]):
                 fills[(sub, l)] = true
     let mut p = Pass { cx, b, f, fills, placed: {} }
-    for sub in 0..runs.len():
-        match &runs[sub]:
-            .Some(how) => p.function(u32(sub), how.gives_there)?
-            .None => pass
+    for how in functions:
+        p.function(how.sub, how.gives_there)?
     .Ok(())
 
 fn is_inst(v: u32) -> bool:
@@ -99,13 +102,12 @@ impl['a] Pass['a]:
             return .None
         p := view(b, b.a[at])
         l := p.local()?
-        where := (self.f.blk[at], self.f.pos[at])
         fills := (
             p.whole()
             && self.fills.contains_key(&(sub, l))
             && self.f.declared[usize(l)] == i
             && !is_loan_value(b, b.b[at])
-            && operation_at(b, where, i, tag.RELEASE, PART_RESULT, 0).is_none()
+            && self.f.stated.reason(i, tag.RELEASE, AT_OPERATION, PART_RESULT, 0).is_none()
         )
         if fills: .Some(l) else: .None
 
@@ -271,15 +273,18 @@ tests:
         let mut d = draft()
         make(&mut d, &t)
         let mut b = d.body()
-        f := facts(&b, &[])
+        f := facts(&b)
         _ := homes.run(&mut cx, &mut b, &f, &{})
-        let how: List[Runs?] = [.Some(Runs { gives_there: there })]
+        how := [function(there)]
         run(&mut cx, &mut b, &f, &how).unwrap()
         assert_equal(check(&mut cx, &b), .None)
         assert_equal(filled(&mut cx, &b, &how), .None)
         found := b.built.clone()
         harm(&mut b)
         (found, filled(&mut cx, &b, &how))
+
+    fn function(gives_there: bool) -> Convention:
+        Convention { sub: 0, lends: 0, framed: false, by_type: true, gives_there }
 
     fn plain(make: fn(&mut Draft, &Types) -> void) -> List[(u32, Into)]:
         [for row in rows(false, make, fn(_b): pass)._0 =>
@@ -444,8 +449,8 @@ tests:
             v := literal(&mut d, tag.NEW_STRUCT, if n == 17: t.wide else: t.outer, parts)
             d.look(v)
             let mut b = d.body()
-            f := facts(&b, &[])
-            run(&mut cx, &mut b, &f, &[.Some(Runs {})]).unwrap()
+            f := facts(&b)
+            run(&mut cx, &mut b, &f, &[function(false)]).unwrap()
             row := b.built.iter().find(fn(r): r.value == v).unwrap()
             assert_equal(row.constant, known)
 

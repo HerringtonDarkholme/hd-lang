@@ -227,6 +227,7 @@ what the spec names as intrinsic or what only it can build.
 | the linker: units in, one module out | `selfhost/src/link` (§23.45) |
 | the optimizer, one step of the link | `selfhost/src/wasm_opt`: a pass `opt::x` below is its `x.hd` |
 | `selfhost/src/emit/layout.hd`, `layout::x` below | a type's linear layout: its values, size, alignment and field offsets (§23.3), its loads, stores and discriminant tests. `selfhost/src/layout/shown.hd` answers the driver's questions about one |
+| `selfhost/src/emit/type_counts.hd` | how a value of a type counts: nothing, one address, or a shim whose key is its shape's, with a test for the variants that count nothing. It names no Wasm, so that another backend shares it; `emit/count.hd` writes the Wasm of a count |
 | `selfhost/src/tables` | the tables of one program, as one job makes them for its link: vtables, the host's providers, boundary types and the packages' contracts (§23.8, §23.23) |
 | `selfhost/src/emit` | one instance's TIR body to one Wasm function, in hd (§23.44) |
 | `selfhost/src/link/{program,units,keys,batch}.hd` | one call links a program: which units the store has, which are emitted again, and in what parts (§23.41) |
@@ -867,7 +868,7 @@ there (`Of.Place`), whose parts may have some. A heap object's release glue
   (the place's count, and zeros left in what it read) or borrows (no
   count) as its mode says. A `Drop` releases a value or a local and
   zeroes it, so a later drop of it releases nothing. A value moves into
-  the one use that consumes it (`pkg.own.shape.consumers`, `Em::take`), which zeroes it once read (`Em::settle`). A `Store`
+  the one use that consumes it (`Body::takes`, `take` in `pkg.emit.own`), which zeroes it once read (`Em::settle`). A `Store`
   takes its new value (moved in, or counted) before it releases the old
   one.
 - **One exit.** A function that holds a counted value runs its body in a
@@ -881,8 +882,7 @@ there (`Of.Place`), whose parts may have some. A heap object's release glue
   saw: a list push and a map store move their value in, as a
   `Store` does (the passes count them as consumers); an `@intrinsic` call
   is lowered in place and lends every argument, so the passes pass them
-  lent (`passes` in selfhost/src/program/calls.hd); a lent argument a callee instance owns takes a
-  count (`push_args`); a parameter its caller lends takes one on entry
+  lent (`passes` in selfhost/src/program/calls.hd); a parameter its caller lends takes one on entry
   when the body owns it (its sub-body's exit set lists it), while one the
   borrow pass left unowned takes none, and an instance that receives it
   owned (a type parameter's) releases it by its stated exit `Release`
@@ -919,22 +919,20 @@ there (`Of.Place`), whose parts may have some. A heap object's release glue
     lent on the call (`CallTarget.lends` of `selfhost/src/mono/program.hd`)
     and the instance, as Swift SIL fixes `@owned` and `@guaranteed`
     on each apply operand before IRGen: emission reads only those.
-    The boundary rows take back what that costs where they can
-    (`selfhost/src/emit/boundary.hd`): a
+    The link takes back what that costs where it can, in its own copy of
+    the body (`selfhost/src/memory/borrows.hd`): a
     function parameter an instance receives borrowed, which the body never
     stores, addresses or captures, and whose every read of all of it lends
     or is an argument a direct callee borrows at this instance too, takes
     no count on entry and none at those reads (`hash_of(a)` for `a: &T`,
-    or `notify(c)` forwarding `c: C` at `C = &Channel`); the reads join
-    `Em::loans` and the exit set skips the parameter.
-  - *A whole `Drop` after part moves*: the move pass
-    keeps a base's drop whole when its type names a type parameter, or
-    when more than one counted field stays beside the moved part. Where
-    the instance lays the value out in its locals and the moves or part
-    drops before it in the same block took fields of one variant, the drop
-    releases the one counted field they left, or nothing; with more left,
-    it is one call of the whole value's glue, the taken parts being zero.
-    An open value's parts were read as copies, so its whole release runs.
+    or `notify(c)` forwarding `c: C` at `C = &Channel`): the reads become
+    `borrow` reads, and the parameter's drops go.
+  - *The last part of a value* (`R_LAST_PART`): elaboration opens the
+    `Drop` of a value whose other counted parts moves took before it in
+    its block into the drop of the one part left (docs/compiler/tir-v2.md,
+    "Partial moves"). That drop tests no variant on the way and ends the
+    value. A drop with more left is one call of the whole value's glue,
+    the taken parts being zero.
   - *A lent reference* (`REF_LENT`, `[*$p .f]` into what a lent
     parameter refers to) joins `Em::loans`: it takes no count where the
     referent is physical.
@@ -1438,7 +1436,7 @@ counted frames in memory 0 (`selfhost/src/emit/susp.hd`, `emit/rt/task.hd`).
   member counted on one side and local on the other
   (`Types.input_mode` of `pkg.program.types`). A noncopy aggregate
   still transfers its native ownership and other owned counts;
-  `pkg.emit.boundary` separates those from the borrowed count carrier. Other inputs keep type-selected ownership.
+  `pkg.memory.borrows` separates those from the borrowed count carrier. Other inputs keep type-selected ownership.
   A cold constructor or fresh entry acquires borrowed inputs'
   counts before keeping them; polling reuses those saved owners.
   A cold frame counts the object of each thin
@@ -1839,7 +1837,8 @@ in selfhost/src/program/calls.hd reads, and the counts of the code it generates.
   parameter is borrowed: the caller keeps the argument alive for the
   call, and neither side counts it. A borrowed parameter the body owns
   (its exit set lists it: the body writes it, or a cell holds it) is
-  retained on entry and owned from then on. Only the parameter's type
+  retained on entry and owned from then on, which the body's entry
+  statement says (`Retain root Entry local $p`). Only the parameter's type
   decides, so every caller and the callee agree without reading each
   other's bodies (§4.3's header rule). A caller reads the types from the
   callee instance's own parameter locals, which
@@ -2257,6 +2256,9 @@ references, and open values.
   header copies inherit their original cycle eligibility. The emitter uses
   this path for cells, nominal heap objects, closure environments,
   suspension and collection headers, and collection buffers.
+- **Known starts.** `pkg.own.starts` marks the counts of strings and trait
+  values that the body itself allocated. They take this path too, though
+  their type admits an interior address.
 - **Known leaves in shims.** A count shim marks each counted address
   whose type proves a payload start as known
   (`Address` of `pkg.layout.shims`), so the shims of struct

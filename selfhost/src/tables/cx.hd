@@ -4,8 +4,7 @@
 ##
 ## Cost: each type is laid out once, and each question is asked once.
 use std.collections.Set
-use pkg.emit.code.{Code, new_code}
-use pkg.emit.count.{Counts, new_counts}
+use pkg.emit.type_counts.{Counts, new_counts}
 use pkg.emit.signed.cold_transfers
 use pkg.emit.layout.{
     COUNTED,
@@ -100,7 +99,7 @@ pub struct Cx:
     lay: Layouts
     laid: Answered
     counts: Counts
-    code: Code
+    asks: List[ShimRequest]
     canons: Canons
     packages: Map[u32, *Package] = {}
     names: Map[u32, *Names] = {}
@@ -153,7 +152,7 @@ pub fn new_cx(build: &Build, env: *dyn ProgramEnv, out: Collected) -> Cx:
             Vectors { simd: build.known.types.vectors.simd, mask: build.known.types.vectors.mask },
         ),
         counts: new_counts(build.paths),
-        code: new_code("", [], [], wide),
+        asks: [],
         canons: canons(),
     }
 
@@ -240,13 +239,13 @@ impl Cx:
     ## How a value of `t` counts, whose shims the link then has.
     pub fn counted(&mut self, t: u32) -> Made[Counted]:
         _ := self.layouts(t)
-        match self.counts.glue(&mut self.lay, &mut self.code, t):
+        match self.counts.glue(&mut self.lay, &mut self.asks, t):
             .Ok(way) => .Ok(way)
             .Err(why) => .Err(.Bug(why))
 
     ## The count shims that the tables ask for.
     pub fn shims(&self) -> &List[ShimRequest]:
-        &self.code.unit.shims
+        &self.asks
 
     ## Whether a value of `t` is itself the data of a trait value made of it,
     ## as one address is; any other lies in an object.

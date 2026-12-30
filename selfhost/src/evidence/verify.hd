@@ -7,7 +7,7 @@
 use pkg.emit.layout.Cx
 use pkg.evidence.arguments.Rows
 use pkg.tir.body.{Body, has_footer, is_const, word}
-use pkg.tir.count.{PART_ROW, operation}
+use pkg.tir.count.{AT_OPERATION, PART_ROW, Stated, stated}
 use pkg.tir.nest.{Nest, nest}
 use pkg.tir.slots.{Operand, Use, operands}
 use pkg.tir.tag
@@ -18,6 +18,7 @@ use pkg.types.intern.NONE
 # and what ends it, a context that takes its count before a `Drop`.
 struct Read:
     topo: Topology
+    stated: Stated
     tree: Nest
     count: List[u32]
     ends: List[u32]
@@ -30,6 +31,7 @@ pub fn check(cx: &Cx, b: &Body, rows: &Rows) -> string?:
     tree := nest(b, &topo)
     let mut r = Read {
         topo,
+        stated: stated(b),
         tree,
         count: List::filled(b.len(), 0),
         ends: List::filled(b.len(), NONE),
@@ -69,6 +71,9 @@ pub fn check(cx: &Cx, b: &Body, rows: &Rows) -> string?:
                     return .Some("%$i ends provider %$v, which %$old took")
                 if !took:
                     r.ends[v] = word(i)
+    for (v, by) in &b.takes:
+        if b.tags[usize(by)] == tag.CONTEXT_MAKE && r.ends[usize(v)] != by:
+            return .Some("%$by does not take provider %$v, as the body says")
     for i in 0..b.len():
         at := of[usize(r.topo.sub[i])]
         if at == rows.functions.len() || r.tree.entry[i] == NONE:
@@ -142,8 +147,10 @@ fn one(cx: &Cx, b: &Body, r: &Read, rows: &Rows, at: usize, i: usize) -> string?
             let (v, key) = (list[3 * j], list[3 * j + 1])
             if b.value_ty(v) != .Some(key) || !reaches(b, r, v, i):
                 return .Some("entry $j of %$i is no provider of its key")
+            if (list[3 * j + 2] != 0) != (b.taker(v) == word(i)):
+                return .Some("%$i takes entry $j, and the body names another use")
             copies = copies || list[3 * j + 2] == 0
-        if copies && operation(b, &r.topo, word(i), tag.RETAIN, PART_ROW, 0).is_none():
+        if copies && r.stated.reason(word(i), tag.RETAIN, AT_OPERATION, PART_ROW, 0).is_none():
             return .Some("%$i copies a provider and states no count")
     .None
 
@@ -169,7 +176,7 @@ fn passed(cx: &Cx, b: &Body, r: &Read, rows: &Rows, wants: &Map[u32, usize], i: 
     for k in 0..to.keys.len():
         if b.value_ty(given[k]) != .Some(to.keys[k]) || !reaches(b, r, given[k], i):
             return .Some("%$i passes no provider for key $k of its callee's row")
-    ends := operation(b, &r.topo, word(i), tag.RELEASE, PART_ROW, 0).is_some()
+    ends := r.stated.reason(word(i), tag.RELEASE, AT_OPERATION, PART_ROW, 0).is_some()
     let .Some(row) = &to.row else:
         return if ends: .Some("%$i ends a context that it does not pass") else: .None
     v := given[to.keys.len()]

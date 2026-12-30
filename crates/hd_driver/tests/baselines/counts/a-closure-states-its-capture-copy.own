@@ -8,10 +8,10 @@ fn make() -> (fn() -> usize):
 >   local $0 count: usize [read assigned captured captured-assigned]
 >   %0 = Box #0 #1 : ()
 >   %1 = Store [$0] 0:usize : ()
+>   %2 = Retain %10 Entry local $0 #0 : ()
 >   %14 = Drop [$0] : ()
 >   %15 = Block %11 : fn() -> usize
     fn() -> usize:
->   %2 = Retain %10 Entry captures #0 : ()
 >   %9 = Drop [$0] : ()
 >   %10 = Block %7 : usize
 >   %11 = Closure #1 : fn() -> usize

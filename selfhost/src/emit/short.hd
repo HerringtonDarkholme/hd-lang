@@ -601,7 +601,7 @@ tests:
             _ := d.of(origin, [.Deref], READ_COPY, u32(I32))
             _ := d.drop_value(origin)
         em.b = box(d.body())
-        em.facts = box(facts(&*em.b, &[]))
+        em.facts = box(facts(&*em.b))
         em.link.sites.know_quiet(0, quiet)
         let mut calls: Map[u32, Target] = {}
         for o in &origins:

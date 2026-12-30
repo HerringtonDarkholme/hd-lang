@@ -8,7 +8,8 @@ use pkg.emit.facts.{Facts, facts, live_tail, part_use}
 use pkg.emit.layout.Cx
 use pkg.memory.built.makes
 use pkg.memory.homes.{GIVEN, IN_HOME, NAMES_ANOTHER, holds_blocks}
-use pkg.memory.reads.{Runs, effects}
+use pkg.memory.borrows.{Convention, by_sub}
+use pkg.memory.reads.effects
 use pkg.memory.ways.last_through
 use pkg.own.shape.is_borrow
 use pkg.own.storage.IN_SLOT
@@ -277,7 +278,7 @@ fn overlap(b: &Body, p: u32, q: u32) -> bool:
             return false
     true
 
-## What is wrong with the rows that say where the functions `runs` of `b` build
+## What is wrong with the rows that say where the `functions` of `b` build
 ## their values, `.None` for nothing. Each such value is written there on every
 ## way that reaches it: its row comes after that of what it is a part of, which
 ## takes it and nothing else does; each arm of a branch that is built in a place
@@ -286,11 +287,12 @@ fn overlap(b: &Body, p: u32, q: u32) -> bool:
 ## type that no register holds has a row, and only a literal is of known bytes.
 ##
 ## Cost: linear in the body and in the parts of what it builds.
-pub fn filled(cx: &mut Cx, b: &Body, runs: &List[Runs?]) -> string?:
+pub fn filled(cx: &mut Cx, b: &Body, functions: &List[Convention]) -> string?:
     if b.built.is_empty() && !holds_blocks(cx, b):
         return .None
-    f := facts(b, &[])
-    results := results_of(b, &f, runs)
+    f := facts(b)
+    of := by_sub(b, functions)
+    results := results_of(b, &f, functions)
     let mut rows: Map[u32, bool] = {}
     let mut locals: Map[u32, u32] = {}
     # What each arm of a branch and each scope's block gives all of.
@@ -331,7 +333,7 @@ pub fn filled(cx: &mut Cx, b: &Body, runs: &List[Runs?]) -> string?:
         if !rows.contains_key(way):
             return .Some("a way through %$of fills no place")
     for i in 0..b.len():
-        if f.blk[i] == NONE || runs[usize(f.sub[i])].is_none():
+        if f.blk[i] == NONE || of[usize(f.sub[i])].is_none():
             continue
         t := b.tags[i]
         if t == tag.READ || t == tag.REF || t == tag.STORE:
@@ -346,13 +348,14 @@ pub fn filled(cx: &mut Cx, b: &Body, runs: &List[Runs?]) -> string?:
             return .Some("%$i is built in no place")
     .None
 
-# The values that nothing else uses and that a function of `runs` gives as its
+# The values that nothing else uses and that a function of `functions` gives as its
 # result, in memory that its caller has for it.
-fn results_of(b: &Body, f: &Facts, runs: &List[Runs?]) -> Map[u32, bool]:
+fn results_of(b: &Body, f: &Facts, functions: &List[Convention]) -> Map[u32, bool]:
     let mut out: Map[u32, bool] = {}
-    for sub in 0..runs.len():
-        if !runs[sub].as_ref().is_some_and(fn(how): how.gives_there):
+    for how in functions:
+        if !how.gives_there:
             continue
+        sub := usize(how.sub)
         out[live_tail(b, b.sub_root[sub])] = true
         for i in &f.rows[sub]:
             if b.tags[usize(*i)] == tag.RETURN && b.b[usize(*i)] == NONE:

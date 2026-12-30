@@ -29,10 +29,9 @@ use std.mem.replace
 use pkg.emit.layout.Cx
 use pkg.emit.signed.Row
 use pkg.own.call_row.transfers
-use pkg.own.shape.{lends_arg, owned_value}
-use pkg.tir.body.{Body, READ_BORROW, READ_COPY, ROOT_VALUE, has_footer, is_const, word}
+use pkg.tir.body.{Body, READ_BORROW, READ_COPY, ROOT_VALUE, has_footer, word}
 use pkg.tir.count.{AT_OPERATION, PART_OPERAND, PART_ROW, read_info}
-use pkg.tir.slots.{for_blocks, operand_table}
+use pkg.tir.slots.for_blocks
 use pkg.tir.splice.push_record
 use pkg.tir.tag
 use pkg.tir.topo.Topology
@@ -109,8 +108,8 @@ struct Pass:
     gone: Map[u32, bool] = {}
     # The blocks whose list changes.
     changed: Map[u32, bool] = {}
-    # How many operands use each value, in a body that makes a context.
-    uses: List[u32]
+    # The values whose count another use takes from here on, or `NONE`.
+    taker: Map[u32, u32] = {}
 
 ## Writes what each call of `b` passes, for its functions and calls in `rows`.
 pub fn run(cx: &mut Cx, b: &mut Body, rows: Rows) -> Result[void, string]:
@@ -126,17 +125,15 @@ pub fn run(cx: &mut Cx, b: &mut Body, rows: Rows) -> Result[void, string]:
         calls,
         contexts: rows.contexts,
         context_ty: pool.intern_ty(&.Context(EMPTY_ROW)),
-        uses: [],
     }
     p.topo.build(&p.b)
-    if p.b.tags.contains(&tag.CONTEXT_NEW):
-        p.uses = used(&p.b)
     let mut taken: Map[u32, List[(u32, u32, u32)]] = {}
     for (scope, pair, call, drop) in &transfers(&p.b, &p.topo).rows:
         taken.get_or_insert(scope, []).push((pair, call, drop))
     for f in rows.functions:
         p.function(cx, f, &taken)?
     p.relist()
+    p.retake()
     *b = p.b
     .Ok(())
 
@@ -417,6 +414,7 @@ impl Pass:
         for j in 0..used.len():
             v := pairs[2 * j + 1]
             if !used[j] && !self.contexts.contains_key(&pairs[2 * j]) && self.gives(cx, v, i):
+                self.taker[v] = NONE
                 place := push_place(&mut self.b, v)
                 _ := self.put(i, self.new(i, tag.DROP, (place, NONE), VOID))?
         self.forget(i, tag.RELEASE, PART_OPERAND)?
@@ -436,16 +434,9 @@ impl Pass:
             words.push(if e.given: 1 else: 0)
         push_record(&mut self.b, &words)
 
-    # Whether operation `i` is the only use of value `v`, whose count it takes:
-    # ownership gave every other value a `Drop` (`pkg.emit.boundary.consumers`).
+    # Whether operation `i` takes the count of value `v`, which has one.
     fn gives(&self, cx: &mut Cx, v: u32, i: u32) -> bool:
-        if v == NONE || is_const(v) || usize(v) >= self.topo.blk.len():
-            return false
-        if self.topo.blk[usize(v)] != self.topo.blk[usize(i)]:
-            return false
-        if !owned_value(&self.b, usize(v)) || !cx.needs_drop(self.b.ty[usize(v)]):
-            return false
-        self.uses[usize(v)] == 1
+        self.b.taker(v) == i && cx.needs_drop(self.b.ty[usize(v)])
 
     # What call `i` passes.
     fn call(&mut self, i: u32) -> Result[void, string]:
@@ -539,6 +530,9 @@ impl Pass:
             return .Err("%$i makes a context and states no count")
         words := self.entries(&entries)
         made := self.new(i, tag.CONTEXT_MAKE, (base, words), self.context_ty)
+        for e in &entries:
+            if e.given:
+                self.taker[e.value] = made
         _ := self.put(i, made)?
         self.drop(retain)?
         if !entries.all(fn(e): e.given):
@@ -572,22 +566,17 @@ impl Pass:
                     out.push(*i)
             self.b.a[usize(*blk)] = push_record(&mut self.b, &out)
 
-# How many operands use each value of `b`, but one that a call only borrows and
-# one that ends it.
-fn used(b: &Body) -> List[u32]:
-    table := operand_table(b)
-    let mut out: List[u32] = List::filled(b.len(), 0)
-    for i in 0..b.len():
-        if b.tags[i] == tag.DEFAULT_CALL:
-            continue
-        for x in table.at(i):
-            u := &table.uses[x]
-            match u.role:
-                .Dropped => continue
-                .Arg(k) if lends_arg(b, i, k) => continue
-                _ => pass
-            out[usize(u.value)] += 1
-    out
+    # Writes the use that takes each value's count now. Cost: a sort of those
+    # rows when one changes.
+    fn retake(&mut self) -> void:
+        if self.taker.is_empty():
+            return
+        taker := &self.taker
+        self.b.takes.retain(fn(row): !taker.contains_key(&row._0))
+        for (v, by) in taker:
+            if *by != NONE:
+                self.b.takes.push((*v, *by))
+        self.b.takes.sort()
 
 # The place that is all of value `v`.
 fn push_place(b: &mut Body, v: u32) -> u32:

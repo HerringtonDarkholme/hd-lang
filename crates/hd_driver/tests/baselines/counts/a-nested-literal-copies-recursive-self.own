@@ -12,7 +12,7 @@ fn nested_sum(seed: i32, limit: i32) -> i32:
 >   local $3 sum: fn(i32) -> i32 [:= read assigned captured captured-assigned]
 >   local $5 sum: fn(i32) -> i32 [read assigned]
 >   local $6 n: i32 [read assigned]
->   %0 = Retain %28 Entry captures #0 : ()
+>   %0 = Retain %28 Entry local $3 #0 : ()
 >   %27 = Drop [$3] : ()
 >   %28 = Block %25 : i32
 >   %29 = Store [$3] - : ()

@@ -2,14 +2,15 @@
 # @dump: own
 # First writes to initialized parameters require shared capture storage.
 fn changed(mut value: usize) -> usize:
-    first := fn() -> usize: value
 > app/main/changed
 >   local $0 value: usize [param read assigned mutated captured]
 >     frame cell [$0]
 >   local $1 first: closure fn() -> usize [:= read assigned]
 >   local $2 second: closure fn() -> usize [:= read assigned]
+>   %1 = Retain %5 Entry local $0 #0 : ()
+>   %9 = Retain %13 Entry local $0 #0 : ()
+    first := fn() -> usize: value
 >   %0 = Box #0 #0 : ()
->   %1 = Retain %5 Entry captures #0 : ()
 >   %2 = Read copy [$0] : usize
 >   %3 = Drop [$0] : ()
 >   %4 = Drop [$0] : ()
@@ -20,7 +21,6 @@ fn changed(mut value: usize) -> usize:
 >   %29 = Drop [$0] : ()
 >   %30 = Block %28 : usize
     second := fn() -> usize: value
->   %9 = Retain %13 Entry captures #0 : ()
 >   %10 = Read copy [$0] : usize
 >   %11 = Drop [$0] : ()
 >   %12 = Drop [$0] : ()
@@ -65,13 +65,13 @@ fn closure_parameter() -> usize:
 >   local $1 change: closure fn(usize) -> usize [:= read assigned]
 >   local $2 read: closure fn() -> usize [:= read assigned]
 >   %0 = Box #0 #1 : ()
+>   %1 = Retain %5 Entry local $0 #0 : ()
 >   %16 = Drop [$0] : ()
 >   %17 = Block %14 : usize
 >   %18 = Closure #1 : closure fn(usize) -> usize
 >   %19 = Store [$1] %18 : ()
 >   %24 = Block %22 : usize
         read := fn() -> usize: value
->   %1 = Retain %5 Entry captures #0 : ()
 >   %2 = Read copy [$0] : usize
 >   %3 = Drop [$0] : ()
 >   %4 = Drop [$0] : ()

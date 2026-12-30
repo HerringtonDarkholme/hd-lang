@@ -94,7 +94,6 @@ fn behind_pointer(p: *mut Names, alias: *mut Names) -> usize:
 >   retain app.main.Names [first.0, second.0] (stored)
 >   release *mut app.main.Names (last use)
     alias.second = "fresh"
->   retain counted reference (conservative: source call)
 >   release counted reference (overwritten)
     churn := p.first + "!"
 >   release *mut app.main.Names (last use)
@@ -308,7 +307,6 @@ fn behind_pointer(p: *mut Names, alias: *mut Names) -> usize:
 >   retain app.main.Names [first.0, second.0] (stored)
 >   release *mut app.main.Names (last use)
     alias.second = "fresh"
->   retain counted reference (conservative: source call)
 >   release counted reference (overwritten)
     churn := p.first + "!"
 >   release *mut app.main.Names (last use)

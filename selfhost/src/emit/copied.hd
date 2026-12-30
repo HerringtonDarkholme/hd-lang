@@ -15,7 +15,7 @@
 ## Cost: a few passes over a body that has a copy, and a sort of the
 ## statements around each use of what a copy reads.
 use std.cmp.min
-use pkg.emit.boundary.lends_operand
+use pkg.emit.census.lends_operand
 use pkg.emit.layout.Cx
 use pkg.program.sites.Counts
 use pkg.emit.sym.Reason
@@ -23,6 +23,7 @@ use pkg.own.shape.{is_borrow, lends_arg, loan_read, owner_takes_tail}
 use pkg.own.values.{PLACE, classify}
 use pkg.tir.count.boundary
 use pkg.tir.body.{Body, READ_COPY, READ_MOVE, REF_MUT, S_BORROWED_RESULT, is_const, word}
+use pkg.tir.count.boundary
 use pkg.tir.facts.shares
 use pkg.tir.slots.{Operand, Use, operands, slots}
 use pkg.tir.tag

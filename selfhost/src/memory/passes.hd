@@ -1,0 +1,133 @@
+## What a function's convention settles, in the order that the passes need: what it
+## owns decides which reads borrow and what ends, those decide which locals'
+## bytes stay as they are, and those which reads copy nothing and where a value is
+## built. Cost: each pass once, linear in the body.
+use pkg.emit.facts.{Facts, facts}
+use pkg.emit.layout.Cx
+use pkg.memory.borrows
+use pkg.memory.borrows.Convention
+use pkg.memory.built
+use pkg.memory.homes
+use pkg.memory.homes.holds_blocks
+use pkg.memory.reads
+use pkg.memory.verify
+use pkg.tir.body.Body
+
+## Runs them on `b`, of which the link makes `functions`. Gives the body's facts,
+## and whether some type of it is one that no register holds.
+pub fn run(
+    cx: &mut Cx,
+    b: &mut Body,
+    functions: &List[Convention],
+) -> Result[(Facts, bool), string]:
+    borrows.run(cx, b, functions)?
+    let mut f = facts(b)
+    blocks := holds_blocks(cx, b)
+    let mut kept: Map[(u32, u32), bool] = {}
+    let mut still: Map[(u32, u32), bool] = {}
+    if blocks:
+        for (sub, l, _) in &b.storage:
+            kept[(sub, l)] = true
+        still = homes.run(cx, b, &f, &kept)
+        f.place(&b.storage)
+    reads.run(cx, b, &f, &still, kept, functions, blocks)?
+    if blocks:
+        built.run(cx, b, &f, functions)?
+        f.build(&b.built)
+    .Ok((f, blocks))
+
+## What is wrong with `b` after [`run`], `.None` for nothing.
+pub fn check(cx: &mut Cx, b: &Body, functions: &List[Convention]) -> string?:
+    let mut wrong = verify.check(cx, b)
+    if wrong.is_none():
+        wrong = borrows.check(cx, b, functions)
+    if wrong.is_none():
+        wrong = verify.filled(cx, b, functions)
+    wrong
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.emit.layout.{new_cx, new_env}
+    use pkg.own.draft.{Draft, draft}
+    use pkg.memory.homes.GIVEN
+    use pkg.tir.body.{READ_BORROW, READ_COPY, READ_IN_PLACE, word}
+    use pkg.tir.count.{AT_ENTRY, AT_VALUE, Info, PART_LOCAL, PART_RESULT}
+    use pkg.tir.tag.{DROP, LOAN_END, READ, RETAIN}
+    use pkg.types.pool.{EMPTY_LIST, STRING, VOID, new_pool}
+
+    # Seventeen strings, which no register holds and which count.
+    fn types() -> (Cx, u32):
+        let mut cx = new_cx(new_pool(), new_env(), false)
+        wide := cx.pool.intern_ty(&.Adt(.Declared(5), EMPTY_LIST))
+        cx.env.add(wide, wide, 0, [], [for _ in 0..17 => u32(STRING)])
+        (cx, wide)
+
+    # A function that looks at its parameter of type `ty`, does `more` and looks at
+    # what it read again: the parameter, the read and its end.
+    fn looks(ty: u32, more: fn(&mut Draft, u32) -> void) -> (Body, u32, u32, u32):
+        let mut d = draft()
+        l := d.param(ty)
+        info := Info { at: AT_ENTRY, part: PART_LOCAL, index: l, reason: 0 }
+        enters := d.b.emit(RETAIN, 0, info.write(&mut d.b.body), u32(VOID), 1)
+        read := d.copy(l, ty)
+        copied := Info { at: AT_VALUE, part: PART_RESULT, reason: 0 }
+        _ := d.b.emit(RETAIN, read, copied.write(&mut d.b.body), u32(VOID), 1)
+        d.look(read)
+        more(&mut d, l)
+        d.look(read)
+        d.drop_value(read)
+        end := word(d.b.body.len()) - 1
+        _ := d.drop_local(l)
+        let mut b = d.body()
+        b.exit_drops = [(0, l)]
+        b.a[usize(enters)] = b.sub_root[0]
+        (b, l, read, end)
+
+    fn lent(lends: u64, framed: bool) -> List[Convention]:
+        [Convention { sub: 0, lends, framed, by_type: !framed }]
+
+    it("a parameter in memory that its caller lends is read where it lies, and copied nowhere"):
+        let (mut cx, wide) = types()
+        let (mut b, l, read, end) = looks(wide, fn(d, _l): d.eat(d.make(u32(STRING))))
+        functions := lent(1, false)
+        let (f, blocks) = run(&mut cx, &mut b, &functions).unwrap()
+        assert(blocks)
+        assert_equal(check(&mut cx, &b, &functions), .None)
+        assert_equal(b.b[usize(read)], READ_BORROW | READ_IN_PLACE)
+        assert_equal(b.tags[usize(end)], LOAN_END)
+        assert_equal(&b.storage, &[(0, l, GIVEN)])
+        assert_equal(&f.storage[0], &[(l, GIVEN)])
+        # Neither it nor the read counts, and the function ends none.
+        assert(!b.record(b.a[usize(b.sub_root[0])]).any(fn(i): b.tags[usize(*i)] == RETAIN))
+        assert(b.exit_drops.is_empty())
+
+    it("one that it owns is read there too, with a count that ends"):
+        let (mut cx, wide) = types()
+        let (mut b, l, read, end) = looks(wide, fn(d, _l): d.eat(d.make(u32(STRING))))
+        functions := lent(0, false)
+        _ := run(&mut cx, &mut b, &functions).unwrap()
+        assert_equal(check(&mut cx, &b, &functions), .None)
+        assert_equal(b.b[usize(read)], READ_COPY | READ_IN_PLACE)
+        assert_equal(b.tags[usize(end)], DROP)
+        assert_equal(&b.exit_drops, &[(0, l)])
+
+    it("a read of one that changes copies it, and the verifier knows both rules"):
+        let (mut cx, wide) = types()
+        writes := fn(d: &mut Draft, l: u32) -> void:
+            d.put(l, [], d.make(d.b.body.local_ty[usize(l)]))
+        let (mut b, _, read, end) = looks(wide, writes)
+        functions := lent(1, false)
+        _ := run(&mut cx, &mut b, &functions).unwrap()
+        assert_equal(check(&mut cx, &b, &functions), .None)
+        assert_equal(b.b[usize(read)], READ_COPY)
+        assert_equal(b.tags[usize(end)], DROP)
+        b.b[usize(read)] |= READ_IN_PLACE
+        assert(check(&mut cx, &b, &functions).is_some())
+        # And a lent one that the function ends after all.
+        let (mut b, l, _, _) = looks(wide, fn(_d, _l): pass)
+        _ := run(&mut cx, &mut b, &functions).unwrap()
+        b.exit_drops.push((0, l))
+        assert_equal(
+            check(&mut cx, &b, &functions),
+            .Some("function 0 drops \$$l at its end and holds no count of it"),
+        )

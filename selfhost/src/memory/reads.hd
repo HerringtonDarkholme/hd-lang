@@ -14,6 +14,7 @@
 ## such types one visit of each block's statements.
 use pkg.emit.facts.Facts
 use pkg.emit.layout.Cx
+use pkg.memory.borrows.{Convention, by_sub}
 use pkg.memory.ways.{Through, last_through}
 use pkg.own.shape.is_borrow
 use pkg.tir.body.{
@@ -28,19 +29,13 @@ use pkg.tir.body.{
     ROOT_PTR,
     is_const,
 }
-use pkg.tir.count.{PART_RESULT, operation_at}
+use pkg.tir.count.{AT_OPERATION, PART_RESULT}
 use pkg.tir.tag
 use pkg.tir.topo.{step, view}
 use pkg.types.intern.NONE
 
 # A read of an enum by its tag, whose bytes stay where they lie.
 let BY_TAG: u32 = READ_IN_PLACE | READ_BY_TAG
-
-## What the link makes of a sub-body: whether it keeps a frame over a wait, and
-## whether it writes a result in memory where its caller says.
-pub struct Runs:
-    pub suspends: bool = false
-    pub gives_there: bool = false
 
 # Where a block's statements may write memory: for each place in it, the first
 # statement at or after it that may write a place some code outside the function
@@ -66,7 +61,7 @@ struct Pass['a]:
     # through.
     tagged: Map[u32, u32]
 
-## Marks the reads of `b`, whose facts are `f`, of each sub-body of `runs`.
+## Marks the reads of `b`, whose facts are `f`, of each of its `functions`.
 ## `still` are the locals whose bytes stay as they are once the value is whole,
 ## and `kept` those that a stored body gives memory; `blocks` says whether the
 ## body has a type that no register holds.
@@ -76,12 +71,13 @@ pub fn run(
     f: &Facts,
     still: &Map[(u32, u32), bool],
     kept: Map[(u32, u32), bool],
-    runs: &List[Runs?],
+    functions: &List[Convention],
     blocks: bool,
 ) -> Result[void, string]:
     let mut p = Pass { cx, b, f, still, kept, emptied: {}, drops: {}, orders: {}, tagged: {} }
     if blocks:
         p.ends()
+    of := by_sub(p.b, functions)
     for i in 0..u32(p.b.len()):
         at := usize(i)
         if p.b.tags[at] != tag.READ:
@@ -92,11 +88,11 @@ pub fn run(
             w := p.b.a[at]
             if w & BARE_LOCAL != 0 || !f.part_only[at] && p.b.extra[usize(w) + 1] != ROOT_PTR:
                 continue
-        let .Some(how) = &runs[usize(f.sub[at])] else:
+        let .Some(how) = of[usize(f.sub[at])] else:
             continue
-        if f.part_only[at] && !how.suspends && p.by_tag(i)?:
+        if f.part_only[at] && !how.framed && p.by_tag(i)?:
             p.b.b[at] |= BY_TAG
-        else if p.ends_there(i, &how) || blocks && p.stays(i, &how)?:
+        else if p.ends_there(i, how) || blocks && p.stays(i, how)?:
             p.b.b[at] |= READ_IN_PLACE
     .Ok(())
 
@@ -207,13 +203,13 @@ impl['a] Pass['a]:
 
     # Whether read `i` of what a pointer names has its `Drop` right after it,
     # which then ends the value where it lies.
-    fn ends_there(&mut self, i: u32, how: &Runs) -> bool:
+    fn ends_there(&mut self, i: u32, how: &Convention) -> bool:
         b := &*self.b
         at := usize(i)
         if b.a[at] & BARE_LOCAL != 0 || b.extra[usize(b.a[at]) + 1] != ROOT_PTR:
             return false
         blk := self.f.blk[at]
-        if how.suspends || blk == NONE || b.b[usize(blk)] == i || self.f.uses(b, i) != 1:
+        if how.framed || blk == NONE || b.b[usize(blk)] == i || self.f.uses(b, i) != 1:
             return false
         list := b.a[usize(blk)]
         next := usize(self.f.pos[at]) + 1
@@ -225,7 +221,7 @@ impl['a] Pass['a]:
 
     # Whether read `i` is of a type that no register holds, and its bytes stay
     # where they are while the value lasts.
-    fn stays(&mut self, i: u32, how: &Runs) -> Result[bool, string]:
+    fn stays(&mut self, i: u32, how: &Convention) -> Result[bool, string]:
         if !self.cx.is_block(self.b.ty[usize(i)]) || self.emptied.contains_key(&i):
             return .Ok(false)
         let .Some(p) = self.b.decode_place(self.b.a[usize(i)]) else:
@@ -249,11 +245,11 @@ impl['a] Pass['a]:
             _ => false
 
     # Whether nothing writes the bytes at `p` while value `i`, read there, lasts.
-    fn steady(&mut self, i: u32, p: &Place, how: &Runs) -> Result[bool, string]:
+    fn steady(&mut self, i: u32, p: &Place, how: &Convention) -> Result[bool, string]:
         # A count shim's body only counts.
         if self.b.phase == LOWERED:
             return .Ok(true)
-        parts := !how.suspends && !self.f.whole[usize(i)]
+        parts := !how.framed && !self.f.whole[usize(i)]
         if p.proj.contains(&Proj.Deref):
             if !parts:
                 return .Ok(false)
@@ -280,7 +276,7 @@ impl['a] Pass['a]:
     # Whether nothing reads `i`, read at `p`, or its one use comes before
     # anything that may write there, and itself is done with the bytes before it
     # writes any.
-    fn quiet(&mut self, i: u32, p: &Place, how: &Runs) -> bool:
+    fn quiet(&mut self, i: u32, p: &Place, how: &Convention) -> bool:
         f := self.f
         n := f.uses(self.b, i)
         ends := self.drops.get(&i).copied()
@@ -304,8 +300,10 @@ impl['a] Pass['a]:
         if t == tag.READ:
             return !self.cx.is_block(self.b.ty[usize(user)])
         if t == tag.STORE:
-            at := (blk, to)
-            return home || operation_at(self.b, at, user, tag.RELEASE, PART_RESULT, 0).is_none()
+            return (
+                home
+                || f.stated.reason(user, tag.RELEASE, AT_OPERATION, PART_RESULT, 0).is_none()
+            )
         if t == tag.RETURN:
             return how.gives_there
         home && (t == tag.CALL || t == tag.CALL_VALUE || t == tag.DEFAULT_CALL)
@@ -414,29 +412,34 @@ tests:
         }
         (cx, t)
 
+    # A function that keeps a frame over a wait or not, and that writes its
+    # result where its caller says or not.
+    fn runs(framed: bool, gives_there: bool) -> Convention:
+        Convention { sub: 0, lends: 0, framed, by_type: !framed, gives_there }
+
     # How the pass marks the read that `make` gives, in a function that is as
     # `how` says, and what the verifier says once the read is marked `then`.
-    fn marked(how: Runs, then: u32, make: fn(&mut Draft, &Types) -> u32) -> (u32, string?):
+    fn marked(how: Convention, then: u32, make: fn(&mut Draft, &Types) -> u32) -> (u32, string?):
         let (mut cx, t) = types()
         let mut d = draft()
         read := usize(make(&mut d, &t))
         let mut b = d.body()
-        f := facts(&b, &[])
+        f := facts(&b)
         blocks := homes.holds_blocks(&mut cx, &b)
         still := homes.run(&mut cx, &mut b, &f, &{})
-        run(&mut cx, &mut b, &f, &still, {}, &[.Some(how)], blocks).unwrap()
+        run(&mut cx, &mut b, &f, &still, {}, &[how], blocks).unwrap()
         assert_equal(check(&mut cx, &b), .None)
         found := b.b[read] & BY_TAG
         b.b[read] |= then
         (found, check(&mut cx, &b))
 
     fn copies(then: u32, why: string?, make: fn(&mut Draft, &Types) -> u32) -> void:
-        let (found, said) = marked(Runs {}, then, make)
+        let (found, said) = marked(runs(false, false), then, make)
         assert_equal(found, 0)
         assert_equal(said.map(fn(s): s.contains(why.unwrap_or(""))), why.map(fn(_s): true))
 
     fn lies(make: fn(&mut Draft, &Types) -> u32) -> void:
-        assert_equal(marked(Runs {}, 0, make), (READ_IN_PLACE, .None))
+        assert_equal(marked(runs(false, false), 0, make), (READ_IN_PLACE, .None))
 
     # A read of all that `r` refers to.
     fn named(d: &mut Draft, r: u32, ty: u32) -> u32:
@@ -521,7 +524,7 @@ tests:
             d.wait()
             d.look(d.of(v, [.Field(2)], READ_COPY, u32(I32)))
             v
-        assert_equal(marked(Runs { suspends: true }, 0, reads), (0, .None))
+        assert_equal(marked(runs(true, false), 0, reads), (0, .None))
 
     it("a store of what a reference names reads it there, before it writes"):
         lies(fn(d: &mut Draft, t: &Types) -> u32:
@@ -539,8 +542,8 @@ tests:
             v := d.copy(l, t.wide)
             _ := d.b.emit(tag.RETURN, v, 0, u32(VOID), 1)
             v
-        assert_equal(marked(Runs { gives_there: true }, 0, gives), (READ_IN_PLACE, .None))
-        assert_equal(marked(Runs {}, 0, gives), (0, .None))
+        assert_equal(marked(runs(false, true), 0, gives), (READ_IN_PLACE, .None))
+        assert_equal(marked(runs(false, false), 0, gives), (0, .None))
 
     it("a part taken from a value that is emptied is a copy"):
         takes := fn(d: &mut Draft, t: &Types) -> (u32, u32):
@@ -589,9 +592,9 @@ tests:
     it("an enum behind a reference that a match only takes parts of is read by its tag"):
         shared := fn(d: &mut Draft, t: &Types) -> u32: matched(d, t.see_maybe, t.maybe, READ_COPY)
         lent := fn(d: &mut Draft, t: &Types) -> u32: matched(d, t.write_maybe, t.maybe, READ_BORROW)
-        assert_equal(marked(Runs {}, 0, shared), (BY_TAG, .None))
-        assert_equal(marked(Runs {}, 0, lent), (BY_TAG, .None))
-        assert_equal(marked(Runs { suspends: true }, 0, shared), (0, .None))
+        assert_equal(marked(runs(false, false), 0, shared), (BY_TAG, .None))
+        assert_equal(marked(runs(false, false), 0, lent), (BY_TAG, .None))
+        assert_equal(marked(runs(true, false), 0, shared), (0, .None))
         copies(
             BY_TAG,
             .Some("may write what"),
@@ -611,4 +614,4 @@ tests:
             w := d.of(v, [.Variant(1), .Field(0)], READ_COPY, t.maybe)
             d.look(d.of(w, [.Variant(1), .Field(0)], READ_COPY, u32(I32)))
             w
-        assert_equal(marked(Runs {}, 0, inner), (BY_TAG, .None))
+        assert_equal(marked(runs(false, false), 0, inner), (BY_TAG, .None))

@@ -29,6 +29,7 @@ fn snapshot(xs: &mut List[string]) -> usize:
 >   local $6 size: usize [:= read assigned]
 >   local $8 index: usize [read]
 >   local $9 left: usize [read]
+>   %0 = Retain %78 Entry local $0 #0 : ()
 >   %1 = Retain %89 Entry local $0 #0 : ()
     apply:
 >   %80 = Store [$2] %79 : ()
@@ -42,7 +43,6 @@ fn snapshot(xs: &mut List[string]) -> usize:
 >   %88 = Drop [$0] : ()
 >   %89 = Block %85 : usize
         before := (*xs).clone()
->   %0 = Retain %78 Entry captures #0 : ()
 >   %2 = Ref local [*$0] : &List[string]
 >   %3 = LoanBegin %2 #0 : ()
 >   %4 = Read borrow [%2] : &List[string]

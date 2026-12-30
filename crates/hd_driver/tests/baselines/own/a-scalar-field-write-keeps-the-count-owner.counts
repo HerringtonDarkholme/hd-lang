@@ -80,7 +80,6 @@ fn counted_field(text: string) -> usize:
 >   release app.main.Record [text.0] (last use)
     view := &mut value
     view.text = "fresh"
->   retain counted reference (conservative: source call)
 >   release counted reference (overwritten)
     value.text.len()
 
@@ -88,7 +87,6 @@ fn counted_field(text: string) -> usize:
 fn replace(value: &mut Record) -> void:
     value.text = "replaced"
 > app/main/replace
->   retain counted reference (conservative: source call)
 >   release counted reference (overwritten)
 
 fn mutable_call(text: string) -> usize:
@@ -222,7 +220,6 @@ fn counted_field(text: string) -> usize:
 >   release app.main.Record [text.0] (last use)
     view := &mut value
     view.text = "fresh"
->   retain counted reference (conservative: source call)
 >   release counted reference (overwritten)
     value.text.len()
 
@@ -230,7 +227,6 @@ fn counted_field(text: string) -> usize:
 fn replace(value: &mut Record) -> void:
     value.text = "replaced"
 > app/main/replace
->   retain counted reference (conservative: source call)
 >   release counted reference (overwritten)
 
 fn mutable_call(text: string) -> usize:

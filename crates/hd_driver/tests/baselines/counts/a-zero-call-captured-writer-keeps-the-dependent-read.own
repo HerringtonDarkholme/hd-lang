@@ -148,10 +148,10 @@ fn element() -> string:
 >   %11 = Intrinsic Empty [] : ()
 >   %12 = Box #2 #1 : ()
 >   %13 = Store [$2] %10 : ()
+>   %14 = Retain %63 Entry local $2 #0 : ()
 >   %86 = Drop [$2] : ()
 >   %87 = Block %80 : string
     change := fn() -> void: ps[0] = box(P { name: "b" })
->   %14 = Retain %63 Entry captures #0 : ()
 >   %15 = NewStruct ["b"] : P
 >   %16 = Box #4 #1 : ()
 >   %17 = Store [$4] %15 : ()
@@ -248,10 +248,10 @@ fn field() -> string:
 >   %5 = NewStruct [%4] : Holder
 >   %6 = Box #1 #0 : ()
 >   %7 = Store [$1] %5 : ()
+>   %8 = Retain %18 Entry local $1 #0 : ()
 >   %35 = Drop [$1] : ()
 >   %36 = Block %30 : string
     change := fn() -> void: h.p = box(P { name: "f" })
->   %8 = Retain %18 Entry captures #0 : ()
 >   %9 = NewStruct ["f"] : P
 >   %10 = Box #3 #1 : ()
 >   %11 = Store [$3] %9 : ()

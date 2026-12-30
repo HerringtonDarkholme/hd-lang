@@ -444,6 +444,9 @@ pub struct Body:
     pub exits: List[(u32, u32)] = []
     pub exit_empty: List[(u32, u32)] = []
     pub pointers: Pointers = Pointers {}
+    ## The values whose count their one use takes, each with that use: an
+    ## instruction, or the block whose tail it is. In order of the values.
+    pub takes: List[(u32, u32)] = []
     ## In a link's own copy, where its functions build values in memory
     ## (`pkg.memory.built`), a function's rows together and each value's after
     ## those of what it is a part of.
@@ -844,6 +847,13 @@ impl Body:
             return []
         from := usize(start) + 1
         self.extra.slice(from, from + usize(len))
+
+    ## The one use that takes the count of value `v`, `NONE` for a value that ends
+    ## otherwise. Cost: a binary search.
+    pub fn taker(&self, v: u32) -> u32:
+        match self.takes.binary_search_by_key(&v, fn(row): row._0):
+            .Ok(k) => self.takes[k]._1
+            .Err(_) => NONE
 
     ## The mode of `Read` `i`.
     pub fn read_mode(&self, i: usize) -> u32:

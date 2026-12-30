@@ -18,6 +18,7 @@ use pkg.emit.emitter.Em
 use pkg.emit.facts.whole_local
 use pkg.emit.op
 use pkg.emit.op.mem
+use pkg.emit.own.place_taken
 use pkg.emit.place
 use pkg.emit.request.RETURNED_LOANS
 use pkg.emit.sym.{Helper, Reason, Sym}
@@ -38,6 +39,7 @@ use pkg.tir.body.{
     is_const,
 }
 use pkg.tir.body.LOAN_EXCL as EXCL
+use pkg.tir.count.STORE_CHECKS
 use pkg.tir.tag
 use pkg.types.intern.NONE
 
@@ -656,8 +658,18 @@ fn lend(em: &mut Em, i: u32) -> Lend?:
 ## on its place. A `Store` writes the place, a `Ref` lends it as its
 ## mutability says and a `Read` reads it.
 pub fn access(em: &mut Em, i: u32) -> Result[void, string]:
-    # An append checked its store before it took the string there.
-    if !em.borrows.on || em.appended.contains_key(&i):
+    if !em.borrows.on:
+        return .Ok(())
+    if em.b.tags[usize(i)] == tag.STORE && !is_const(em.b.b[usize(i)]):
+        # A concatenation that took the string there checked its store before.
+        match place_taken(em, em.b.b[usize(i)]):
+            .Some(how) if how & STORE_CHECKS == 0 => return .Ok(())
+            _ => pass
+    check_access(em, i)
+
+## The checks of the access that instruction `i` makes.
+pub fn check_access(em: &mut Em, i: u32) -> Result[void, string]:
+    if !em.borrows.on:
         return .Ok(())
     let whole: Crossing? = match em.borrows.lent.get(&i).copied():
         .Some((mutable, phased)) => lend_pointer(em, i, mutable, phased)?

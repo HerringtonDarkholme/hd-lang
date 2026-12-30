@@ -749,9 +749,9 @@ std/collections.list/impl[T] Drop for List[T].drop#0 [app.main.Row]
 std/collections.list/impl[T] Drop for List[T].drop#0 [std.meta.Facts]
 rt:dyn_slot#0
 rt:dyn_slot#1
-rt:release_ref
-rt:panic#0
 rt:release_known
+rt:panic#0
+rt:release_ref
 rt:panic#1
 rt:panic#2
 rt:panic#3

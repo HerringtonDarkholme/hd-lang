@@ -397,6 +397,7 @@ pub fn renumber(b: &mut Body, new_of: &List[u32]) -> Result[void, string]:
         b.sub_root[k] = moved(new_of, b.sub_root[k])
     # A renumbering keeps the instructions' order, so sorted rows stay so.
     b.forwarded_reads = pairs(new_of, &b.forwarded_reads)
+    b.takes = pairs(new_of, &b.takes)
     b.tail_calls = [for x in &b.tail_calls if moved(new_of, *x) != NONE => moved(new_of, *x)]
     b.cancel = [for (at, blk) in &b.cancel => (moved(new_of, at), moved(new_of, blk))]
     b.exit_tree = [for (sub, blk, up) in &b.exit_tree => (sub, moved(new_of, blk), up)]

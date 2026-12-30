@@ -41,6 +41,8 @@ pub struct TestCx:
     ## Callees that view their first argument's memory, and that write
     ## through it.
     pub views: List[u32] = []
+    ## The calls that return a fresh allocation.
+    pub allocates: List[u32] = []
     pub pokes: List[u32] = []
     ## The locals whose place ending in field 0 is a buffer's room pointer.
     pub rooms: List[u32] = []
@@ -204,7 +206,9 @@ impl OwnCx for TestCx:
         Writes { external: self.may_write(callee) }
 
     fn call_memory(&self, callee: &Callee) -> CallMemory:
-        if self.views.contains(&def_of(callee)): .Derive(0) else: .Nothing
+        if self.views.contains(&def_of(callee)):
+            return .Derive(0)
+        if self.allocates.contains(&def_of(callee)): .Allocate else: .Nothing
 
     fn local_ref_param(&self, item: u32, k: usize, n: usize) -> bool:
         self.ref_params
