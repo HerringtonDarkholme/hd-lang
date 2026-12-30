@@ -652,6 +652,7 @@ fn escape_step(
     cx: *dyn OwnCx,
     i: usize,
     live: u64,
+    dyn_param_mask: u64,
     val: &mut List[u64],
     loc: &mut List[u64],
     break_bits: &mut List[u64],
@@ -775,15 +776,18 @@ fn escape_step(
                 match arg_of(op):
                     .Some(k) =>
                         if borrowed_trait_receiver(b, cx, i, op.value, k):
+                            non_dyn := m & ~dyn_param_mask
+                            if non_dyn != 0:
+                                *escaped |= non_dyn
                             if keeps_res:
-                                res |= m
+                                res |= m & dyn_param_mask
                             continue
                         match &callee:
                             .Some(c) =>
                                 cm := cx.call_memory(&c)
                                 derives := (
                                     cm == .Derive(k)
-                                    || cm == .Address(k)
+                                    || cm == .Load(k)
                                     || (
                                         cx.plain_result(&c)
                                         && cx.raw_addresses(&c) == (if k < 32:
@@ -792,9 +796,11 @@ fn escape_step(
                                             0)
                                     )
                                 )
-                                if derives:
+                                if cm == .Address(k):
+                                    *escaped |= m
+                                else if derives:
                                     res |= m
-                                else if cx.call_reads_storage_only(&c) || cm == .Load(k):
+                                else if cx.call_reads_storage_only(&c):
                                     pass
                                 else if cx.keeps(&c, usize(k), n_args):
                                     *escaped |= m
@@ -863,6 +869,7 @@ pub fn parameter_escapes(b: &Body, cx: *dyn OwnCx, base_kept: u64) -> u64:
     n := b.len()
     locals_n := b.local_ty.len()
     let mut target_mask: u64 = 0
+    let mut dyn_param_mask: u64 = 0
     let mut loc: List[u64] = List::filled(locals_n, 0)
     for k in 0..list.len():
         if k >= 64:
@@ -875,6 +882,8 @@ pub fn parameter_escapes(b: &Body, cx: *dyn OwnCx, base_kept: u64) -> u64:
         if !cx.counted(ty) && !cx.holds(ty) && !raw_address(cx, ty):
             continue
         target_mask |= bit
+        if is_counted_dyn(cx, ty):
+            dyn_param_mask |= bit
         loc[l] = bit
     if target_mask == 0:
         return base_kept
@@ -909,6 +918,7 @@ pub fn parameter_escapes(b: &Body, cx: *dyn OwnCx, base_kept: u64) -> u64:
             cx,
             i,
             live,
+            dyn_param_mask,
             &mut val,
             &mut loc,
             &mut break_bits,
@@ -980,6 +990,7 @@ pub fn parameter_escapes(b: &Body, cx: *dyn OwnCx, base_kept: u64) -> u64:
             cx,
             i,
             live,
+            dyn_param_mask,
             &mut val,
             &mut loc,
             &mut break_bits,

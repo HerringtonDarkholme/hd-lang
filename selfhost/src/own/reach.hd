@@ -308,9 +308,13 @@ impl Reach:
                 held = self.of(v)
             .Const(_) => pass
             # The memory a pointer addresses lies in no local's storage, and
-            # holds what the locals the pointer points into hold.
+            # holds what the locals the pointer points into hold. Under
+            # `self.cells`, `addressed(v)` may already carry candidate origins
+            # held inside a non-candidate local (matching `PROJ_DEREF`), so
+            # preserve `addr` alongside `holdings(&addr)`.
             .Ptr(v) =>
-                held = self.holdings(&self.addressed(v))
+                addr := self.addressed(v)
+                held = if self.cells: addr.with(self.holdings(&addr)) else: self.holdings(&addr)
                 match self.at.addresses.owner_of(v):
                     .Some(l) => held = held.with(self.fact(F_HELD, usize(l)))
                     .None => pass
@@ -515,7 +519,10 @@ impl Reach:
             if !through:
                 return root
             match self.place(b, b.a[i]):
-                .Some(found) => return root.with(found._0)
+                .Some(found) =>
+                    if self.cells && address:
+                        return root.with(found._0).with(found._1)
+                    return root.with(found._0)
                 .None => return root
         if tag == COERCE:
             value := self.lives_on(b.a[i])
@@ -750,13 +757,10 @@ impl Reach:
             match b.callee(i):
                 .Some(c) =>
                     raw := k < 32 && (cx.raw_addresses(&c) >> k) & 1 != 0
-                    # `mem_ref_address(&*p)` never reads through `&T` or stores
-                    # it; when `Addresses` tracks the resulting pointer (e.g.
-                    # `std.mem.replace`), escapes are checked at the pointer's
-                    # uses. If the address leaves untracked, escape it here.
-                    if cx.call_memory(&c) == .Address(k):
-                        return if self.at.addresses.addr[i]: NOWHERE else: self.of(op.value)
-                    if raw:
+                    # Any call that takes a raw address (`mem_ref_address`) or
+                    # consumes a raw address keeps any candidate in that storage
+                    # or holder on the heap.
+                    if cx.call_memory(&c) == .Address(k) || raw:
                         return self.of(op.value)
                 .None => return self.of(op.value)
         match cx.reference_target(b.ty[v]):
