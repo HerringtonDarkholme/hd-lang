@@ -1368,7 +1368,7 @@ store, keeps its bytes and never decodes a column (`hd_driver::tir::body`).
   no run ID. Passing a body on writes the lists against the tables of
   the message, or of the entry, and copies the block. This is how a linker
   moves an object's code: it reads the symbol table and copies the section.
-- **Two forms.** A stage stores a body packed, each word in one, three or five
+- **Two forms.** A stage stores a body packed, each word in one, two, three or five
   bytes, and tells it plain: whole words, and the position of each ID word of
   `extra`, so the reader finds them without a walk of the records. A reader
   takes either form from either place. Three in five bytes of a plain block
