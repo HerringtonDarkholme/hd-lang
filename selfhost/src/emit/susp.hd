@@ -40,6 +40,7 @@ use pkg.emit.rt.frame.{
     mark,
 }
 use pkg.emit.sym.{Global, Helper, Reason, Sym}
+use pkg.tir.count.boundary
 use pkg.tir.body.Body
 use pkg.tir.exits.cancel_block
 use pkg.tir.tag
@@ -795,7 +796,7 @@ fn point(em: &mut Em, i: u32, a: u32, w: u32) -> Result[void, string]:
 
 ## `Release` `s` of a cancel block: of a value it gives up whole.
 fn release_stated(em: &mut Em, s: u32) -> Result[void, string]:
-    if own.is_boundary(&*(em.b), usize(s)):
+    if boundary(&*(em.b), usize(s)):
         return .Ok(())
     match own.reason_at(em, s):
         .Some(why) =>

@@ -8,11 +8,24 @@
 ## first, so the nesting of the source takes no native depth.
 use pkg.own.call_row.transfers
 use pkg.own.shape.lends_arg
-use pkg.tir.body.{BARE_LOCAL, Body, CONST_BIT, L_PARAM, L_SHORT, Proj, READ_MOVE, is_const}
+use pkg.tir.body.{
+    BARE_LOCAL,
+    Body,
+    Built,
+    CONST_BIT,
+    LOWERED,
+    L_PARAM,
+    L_SHORT,
+    Proj,
+    READ_MOVE,
+    is_const,
+}
+use pkg.tir.count.boundary
 use pkg.tir.slots.{Operand, slots}
 use pkg.tir.tag
 use pkg.tir.topo.{step, topology, view}
 use pkg.types.intern.NONE
+use pkg.types.pool.NEVER
 
 ## The bit of a `Box`'s word for a payload that starts empty.
 pub let BOX_EMPTY: u32 = 0x100
@@ -56,6 +69,8 @@ pub struct Facts:
     pub rows: List[List[u32]]
     pub made_by: List[u32]
     pub storage: List[List[(u32, u8)]]
+    ## Each sub-body's rows of [`Body.built`]: the first one, and how many.
+    pub built: List[(u32, u32)]
     ## The locals that each sub-body's exits release, ascending.
     pub exits: List[List[u32]]
     ## The body's own parameters, and the blocks and loops a label names.
@@ -86,6 +101,57 @@ impl Facts:
             ls.clear()
         for (s, l, kind) in rows:
             self.storage[usize(s)].push((l, kind))
+
+    ## Takes `rows`, a sub-body's together, for where values are built.
+    pub fn build(&mut self, rows: &List[Built]) -> void:
+        for k in 0..rows.len():
+            of := &mut self.built[usize(self.sub[usize(rows[k].value)])]
+            if of._1 == 0:
+                of._0 = u32(k)
+            of._1 += 1
+
+## The instructions of block `blk` that run where they stand: a nested block runs
+## at its owner, and a count that its target's operation or the function's
+## boundary makes is lowered there.
+pub fn statements(b: &Body, blk: u32) -> List[u32]:
+    # The releases of a lowered body, a count shim, are statements where they
+    # stand.
+    lowered := b.phase == LOWERED
+    list := b.a[usize(blk)]
+    n := b.record_len(list)
+    let mut out: List[u32] = List::with_capacity(n)
+    for k in 0..n:
+        i := b.record_at(list, k)
+        t := b.tags[usize(i)]
+        if t != tag.BLOCK && (lowered || t != tag.RELEASE) && !boundary(b, usize(i)):
+            out.push(i)
+    out
+
+## The position of the first of `items` of type `never` that code which reads
+## values follows: the block ends there.
+pub fn dead_from(b: &Body, items: &List[u32], tail: u32) -> usize?:
+    for k in 0..items.len():
+        i := items[k]
+        t := b.tags[usize(i)]
+        if t == tag.BREAK || t == tag.CONTINUE || t == tag.RETURN || t == tag.UNREACHABLE:
+            continue
+        if b.ty[usize(i)] != NEVER:
+            continue
+        let reads = tail != NONE && tail != i
+        for later in &items.slice(k + 1, items.len()):
+            u := b.tags[usize(*later)]
+            if u != tag.DROP && u != tag.LOAN_END && u != tag.RELEASE:
+                reads = true
+        return if reads: .Some(k) else: .None
+    .None
+
+## The value that block `blk` ends with.
+pub fn live_tail(b: &Body, blk: u32) -> u32:
+    items := statements(b, blk)
+    tail := b.b[usize(blk)]
+    match dead_from(b, &items, tail):
+        .Some(k) => items[k]
+        .None => tail
 
 ## How a use treats its value's count: it leaves it, or takes it; or, for a
 ## block's tail, the block's owner may; or a context takes provider
@@ -121,6 +187,7 @@ pub fn facts(b: &Body, owned: &List[(u32, u32)]) -> Facts:
         made_by: List::filled(b.sub_root.len(), NONE),
         exits: [for s in &b.sub_root => []],
         storage: [for s in &b.sub_root => []],
+        built: [for s in &b.sub_root => (0, 0)],
         params: own_params(b),
         labelled: {},
         breaks: {},

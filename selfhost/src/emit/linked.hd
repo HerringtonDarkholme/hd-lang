@@ -19,6 +19,7 @@ use pkg.emit.provider.signature
 use pkg.emit.request.{GIVES, HELD, Inst, Link, PROMOTE_ARGS, ROOT, SUSPENDS, WORKER}
 use pkg.emit.signed.DynCall
 use pkg.emit.susp.may_wait
+use pkg.memory.built
 use pkg.memory.by_value
 use pkg.memory.by_value.Takes
 use pkg.memory.flags
@@ -26,7 +27,7 @@ use pkg.memory.homes
 use pkg.memory.homes.holds_blocks
 use pkg.memory.reads
 use pkg.memory.reads.Runs
-use pkg.memory.verify.check
+use pkg.memory.verify.{check, filled}
 use pkg.tir.body.Body
 use pkg.tir.tag
 use pkg.tir.topo.{is_await, subs}
@@ -64,8 +65,11 @@ pub fn run(
         f.place(&b.storage)
     how := runs(link, b, &f, asks)?
     reads.run(&mut link.cx, b, &f, &still, kept, &how, blocks)?
+    if blocks:
+        built.run(&mut link.cx, b, &f, &how)?
+        f.build(&b.built)
     if link.verifies():
-        match check(&mut link.cx, b):
+        match check(&mut link.cx, b).or_else(fn(): filled(&mut link.cx, b, &how)):
             .Some(why) => return .Err("a pass of the link: $why")
             .None => pass
     .Ok((f, blocks))

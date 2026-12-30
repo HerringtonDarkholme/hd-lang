@@ -550,6 +550,7 @@ pub struct Body {
     pub exit_tree: Vec<[u32; 3]>, pub exits: Vec<(u32, u32)>, pub exit_empty: Vec<(u32, LocalId)>, // exit chains
     pub anchors: Vec<u32>,              // per pass-made instruction, the checker's instruction it came from
     pub inlined: Inlined,               // the inliner's provenance rows
+    pub built: Vec<Built>,              // in a link's copy, where its functions build values in memory
 }
 pub struct Inst(pub u32);
 pub struct Ref(pub u32);   // bit 31 clear: an Inst's value; set: a row in this body's consts

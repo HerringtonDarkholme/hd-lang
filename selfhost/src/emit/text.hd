@@ -9,6 +9,7 @@
 ##
 ## Cost: O(parts) a concatenation, O(1) an equality, and each `If` of a
 ## block is walked once for the chains.
+use pkg.emit.facts.statements
 use pkg.emit.chain
 use pkg.emit.chain.{Test, arms, own_test, plain, read_words}
 use pkg.emit.code.{EMPTY_STRING, HEAP, I32, I64}
@@ -25,6 +26,7 @@ use pkg.emit.susp
 use pkg.emit.sym.Helper
 use pkg.emit.value.{From, push_value}
 use pkg.own.places.{fixed_place, same_place}
+use pkg.tir.count.boundary
 use pkg.tir.body.{Body, PlaceRoot, Proj, READ_BORROW, READ_COPY, is_const}
 use pkg.tir.tag
 use pkg.types.intern.NONE
@@ -271,7 +273,7 @@ fn between(em: &mut Em, i: u32, store: u32, root: &PlaceRoot) -> Between:
     for k in em.facts.pos[usize(i)] + 1..em.facts.pos[usize(store)]:
         s := usize(b.extra[list + usize(k)])
         t := b.tags[s]
-        if own.is_boundary(&*b, s) || t == tag.LOAN_END:
+        if boundary(&*b, s) || t == tag.LOAN_END:
             continue
         if t == tag.LOAN_CLOSE:
             found = .Closes
@@ -594,7 +596,7 @@ pub fn test_chain(em: &mut Em, items: &List[u32], pos: usize) -> bool:
         if other != NONE:
             if !plain(em, other):
                 break
-            list = em.items(em.b.a[usize(other)])
+            list = statements(&*em.b, other)
             at = 0
         else if !plain(em, then) || !em.diverges(then):
             break

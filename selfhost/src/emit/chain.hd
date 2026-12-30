@@ -10,6 +10,7 @@
 ##
 ## Cost: each test is walked once, and a table is linear in its cases and
 ## its span, which the density bounds by 2.5 times the cases.
+use pkg.emit.facts.statements
 use pkg.emit.arith.num
 use pkg.emit.code.{I32, I64}
 use pkg.emit.emitter.Em
@@ -205,7 +206,7 @@ pub fn chain(em: &mut Em, i: u32) -> Chain?:
 fn link(em: &mut Em, head: &Test, e: u32, ty: u32) -> (u32, u64)?:
     if !plain(em, e) || em.ty_of(e) != ty:
         return .None
-    items := em.items(em.b.a[usize(e)])
+    items := statements(&*em.b, e)
     tail := em.b.b[usize(e)]
     j := items.last()?
     if tail != NONE && tail != j || em.homes.placed.contains_key(&j):

@@ -8,6 +8,7 @@
 ## ([`Ladder`]), and a switch asks its questions of the cases after it in
 ## O(1). A table is linear in its cases and its span, which is at most twice
 ## the cases or, for a niche, no larger than the compares.
+use pkg.emit.facts.statements
 use pkg.emit.chain.{Chain, plain}
 use pkg.emit.code.{I32, I64}
 use pkg.emit.discr
@@ -77,7 +78,7 @@ impl Ladders:
 pub fn sole(em: &Em, blk: u32) -> u32:
     if !plain(em, blk):
         return NONE
-    items := em.items(em.b.a[usize(blk)])
+    items := statements(&*em.b, blk)
     tail := em.b.b[usize(blk)]
     if items.len() != 1 || tail != NONE && tail != items[0]: NONE else: items[0]
 
@@ -527,7 +528,7 @@ struct Nested:
 fn same_of(em: &Em, blk: u32) -> Same:
     if plain(em, blk):
         tail := em.b.b[usize(blk)]
-        if tail != NONE && is_const(tail) && em.items(em.b.a[usize(blk)]).is_empty():
+        if tail != NONE && is_const(tail) && statements(&*em.b, blk).is_empty():
             match em.b.const_of(tail):
                 .Some((t, bits)) => return .Const(t, bits)
                 .None => pass
@@ -610,7 +611,7 @@ fn nested(
 ) -> Result[Nested?, string]:
     if !plain(em, blk):
         return .Ok(.None)
-    let mut reads = em.items(em.b.a[usize(blk)])
+    let mut reads = statements(&*em.b, blk)
     tail := em.b.b[usize(blk)]
     let .Some(s) = reads.pop() else:
         return .Ok(.None)

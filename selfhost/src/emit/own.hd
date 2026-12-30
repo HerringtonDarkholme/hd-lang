@@ -305,13 +305,6 @@ pub fn release_old(em: &mut Em, lies: &Lies, t: u32) -> Result[void, string]:
 pub fn store_releases(em: &Em, i: u32) -> bool:
     em.appended.get(&i).copied() != .Some(true) && operation(em, i, tag.RELEASE, PART_RESULT, 0)
 
-## Whether `i` is a count statement that its target's operation or the
-## function's boundary lowers (`hd_driver::tir::count::boundary`).
-pub fn is_boundary(b: &Body, i: usize) -> bool:
-    if b.tags[i] != tag.RETAIN && b.tags[i] != tag.RELEASE:
-        return false
-    b.at(usize(b.b[i]) + 1) != .Some(AT_VALUE)
-
 ## Whether the function's boundary states `t` of part `part` numbered `index`
 ## at `where`.
 pub fn states_part(em: &Em, t: u8, where: u32, part: u32, index: u32) -> bool:

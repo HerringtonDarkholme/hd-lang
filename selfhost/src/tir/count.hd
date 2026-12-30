@@ -84,9 +84,9 @@ pub fn has_info(b: &Body, i: usize, info: &Info) -> bool:
 ## Whether statement `i` runs nothing itself: its target's operation or
 ## boundary does.
 pub fn boundary(b: &Body, i: usize) -> bool:
-    match read_info(b, i):
-        .Some(c) => c.at != AT_VALUE
-        .None => false
+    if b.tags[i] != RETAIN && b.tags[i] != RELEASE:
+        return false
+    b.at(usize(b.b[i]) + 1) != .Some(AT_VALUE)
 
 impl Info:
     ## The record's words, onto `b.extra`: its position.

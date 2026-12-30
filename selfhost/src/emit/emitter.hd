@@ -47,7 +47,7 @@ use pkg.emit.drive
 use pkg.emit.ordering
 use pkg.emit.own
 use pkg.emit.own.{Ended, Taken}
-use pkg.emit.facts.{Facts, facts}
+use pkg.emit.facts.{Facts, dead_from, facts, live_tail, statements}
 use pkg.emit.frame.reserve
 use pkg.emit.place
 use pkg.emit.place.Lazy
@@ -906,17 +906,17 @@ impl Em:
             own.open_exit(self)
             own.bind_loans(self)?
             short.bind(self)
-        indirect.plan(self, self.live_tail(root))?
+        indirect.plan(self)?
         self.enter(root, NONE)
         self.run()?
         match self.homes.result:
             .Some((base, t)) =>
-                tail := self.live_tail(root)
+                tail := live_tail(&*self.b, root)
                 if tail != NONE && !self.diverges(tail):
                     indirect.give(self, tail, base, t, .Some(root))?
             .None => pass
         if gives:
-            tail := self.live_tail(root)
+            tail := live_tail(&*self.b, root)
             if tail == NONE || self.diverges(tail):
                 self.code.op(op.UNREACHABLE)
             else if self.counting:
@@ -1477,52 +1477,6 @@ impl Em:
     pub fn depth_of(&self, at: usize) -> u32:
         u32(self.ctl.len() - 1 - at)
 
-    ## The instructions of block list `list` that run where they stand: a
-    ## nested block runs at its owner, and a count that its target's
-    ## operation or the function's boundary makes is lowered there.
-    pub fn items(&self, list: u32) -> List[u32]:
-        # The releases of a lowered body, a count shim, are statements where
-        # they stand.
-        lowered := self.b.phase == LOWERED
-        n := self.b.record_len(list)
-        let mut out: List[u32] = List::with_capacity(n)
-        for k in 0..n:
-            i := self.b.record_at(list, k)
-            t := self.b.tags[usize(i)]
-            if (
-                t != tag.BLOCK
-                && (lowered || t != tag.RELEASE)
-                && !own.is_boundary(&*(self.b), usize(i))
-            ):
-                out.push(i)
-        out
-
-    ## The position of the first of `items` of type `never` that code which
-    ## reads values follows: the block ends there.
-    fn dead_from(&self, items: &List[u32], tail: u32) -> usize?:
-        for k in 0..items.len():
-            i := items[k]
-            t := self.b.tags[usize(i)]
-            if t == tag.BREAK || t == tag.CONTINUE || t == tag.RETURN || t == tag.UNREACHABLE:
-                continue
-            if !self.diverges(i):
-                continue
-            let reads = tail != NONE && tail != i
-            for later in &items.slice(k + 1, items.len()):
-                u := self.b.tags[usize(*later)]
-                if u != tag.DROP && u != tag.LOAN_END && u != tag.RELEASE:
-                    reads = true
-            return if reads: .Some(k) else: .None
-        .None
-
-    ## The value block `blk` ends with.
-    pub fn live_tail(&self, blk: u32) -> u32:
-        items := self.items(self.b.a[usize(blk)])
-        tail := self.b.b[usize(blk)]
-        match self.dead_from(&items, tail):
-            .Some(k) => items[k]
-            .None => tail
-
     pub fn run(&mut self) -> Result[void, string]:
         while true:
             let .Some(task) = self.work.pop() else:
@@ -1574,9 +1528,9 @@ impl Em:
         if labelled:
             self.code.block(op.BLOCK)
             self.open(.Brk(blk))
-        let mut items = self.items(self.b.a[usize(blk)])
+        let mut items = statements(&*self.b, blk)
         let mut tail = self.b.b[usize(blk)]
-        match self.dead_from(&items, tail):
+        match dead_from(&*self.b, &items, tail):
             .Some(k) =>
                 tail = items[k]
                 items.truncate(k + 1)

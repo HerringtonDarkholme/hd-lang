@@ -679,8 +679,14 @@ lowers their instructions.
   statement writes the bytes of a marked read before a use of it. A
   literal, a branch or a call whose value heads for a place writes it there
   (destination-passing style, as in GHC and MLIR), so a nest of literals
-  writes each byte once. A direct call takes the address its result goes to,
-  as `sret` does. Code is constant for each value, field and call.
+  writes each byte once: `memory/built.hd` gives each such value a row that
+  names the place, which is the function's result, a local, bytes of its
+  own or a part of another such value, and says whether all of a literal's
+  bytes are known. The emitter folds the parts' offsets and copies a known
+  literal from static data. The verifier checks that each way through a
+  branch or a scope fills the place. A direct call takes the address its
+  result goes to, as `sret` does. Code is constant for each value, field
+  and call.
 - **Structs and tuples** are their fields' values: a literal pushes them,
   a field read picks some, and a copy-update rebuilds the value from the
   source's values and the replacements. The checker writes a struct's

@@ -4,10 +4,11 @@
 ##
 ## Cost: linear in the body.
 use std.cmp.min
-use pkg.emit.facts.part_use
+use pkg.emit.facts.{Facts, facts, live_tail, part_use}
 use pkg.emit.layout.Cx
+use pkg.memory.built.makes
 use pkg.memory.homes.{GIVEN, IN_HOME, NAMES_ANOTHER, holds_blocks}
-use pkg.memory.reads.effects
+use pkg.memory.reads.{Runs, effects}
 use pkg.memory.ways.last_through
 use pkg.own.shape.is_borrow
 use pkg.own.storage.IN_SLOT
@@ -275,3 +276,121 @@ fn overlap(b: &Body, p: u32, q: u32) -> bool:
         if b.extra[p.from + k] != b.extra[q.from + k]:
             return false
     true
+
+## What is wrong with the rows that say where the functions `runs` of `b` build
+## their values, `.None` for nothing. Each such value is written there on every
+## way that reaches it: its row comes after that of what it is a part of, which
+## takes it and nothing else does; each arm of a branch that is built in a place
+## is too, and one `Break` leaves a scope that is. A local's memory is filled by
+## its declaration, before which nothing names it. Each literal and call of a
+## type that no register holds has a row, and only a literal is of known bytes.
+##
+## Cost: linear in the body and in the parts of what it builds.
+pub fn filled(cx: &mut Cx, b: &Body, runs: &List[Runs?]) -> string?:
+    if b.built.is_empty() && !holds_blocks(cx, b):
+        return .None
+    f := facts(b, &[])
+    results := results_of(b, &f, runs)
+    let mut rows: Map[u32, bool] = {}
+    let mut locals: Map[u32, u32] = {}
+    # What each arm of a branch and each scope's block gives all of.
+    let mut ways: Map[u32, u32] = {}
+    for row in &b.built:
+        v := row.value
+        let why: string? = match row.into:
+            .Room => .None
+            .Result =>
+                if results.contains_key(&v): .None else: .Some("the result, which it is not")
+            .Local(l) =>
+                locals[l] = f.declared[usize(l)]
+                if declares(b, &f, v, l): .None else: .Some("\$$l, which it does not declare")
+            .Part(of, k) =>
+                match rows.get(&of):
+                    .None => .Some("a part of %$of, which has no place yet")
+                    .Some(known) if (
+                        *known
+                        || ways.get(&v) != .Some(&of) && !holds(b, &f, of, k, v)
+                    ) =>
+                        .Some("part $k of %$of, which is another value")
+                    _ => .None
+        match why:
+            .Some(why) => return .Some("%$v is built in $why")
+            .None => pass
+        if rows.insert(v, row.constant).is_some():
+            return .Some("%$v is built in two places")
+        t := b.tags[usize(v)]
+        if row.constant && t != tag.NEW_STRUCT && t != tag.NEW_TUPLE && t != tag.NEW_VARIANT:
+            return .Some("%$v has known bytes and is no literal")
+        if t == tag.READ && b.b[usize(v)] & READ_IN_PLACE != 0:
+            return .Some("%$v is to copy what it reads in place")
+        if t == tag.SCOPE && f.breaks.get(&b.a[usize(v)]) != .Some(&1):
+            return .Some("more than one way leaves %$v")
+        for way in ways_through(b, v):
+            ways[way] = v
+    for (way, of) in &ways:
+        if !rows.contains_key(way):
+            return .Some("a way through %$of fills no place")
+    for i in 0..b.len():
+        if f.blk[i] == NONE || runs[usize(f.sub[i])].is_none():
+            continue
+        t := b.tags[i]
+        if t == tag.READ || t == tag.REF || t == tag.STORE:
+            l := view(b, b.a[i]).local().unwrap_or(NONE)
+            match locals.get(&l).copied():
+                .Some(by) if f.blk[usize(by)] == f.blk[i] && f.pos[i] < f.pos[usize(by)] =>
+                    return .Some("%$i names \$$l before %$by fills it")
+                _ => pass
+        if !makes(t) || rows.contains_key(&u32(i)) || !cx.is_block(b.ty[i]):
+            continue
+        if t != tag.NEW_STRUCT || cx.newtype(b.ty[i]).is_none():
+            return .Some("%$i is built in no place")
+    .None
+
+# The values that nothing else uses and that a function of `runs` gives as its
+# result, in memory that its caller has for it.
+fn results_of(b: &Body, f: &Facts, runs: &List[Runs?]) -> Map[u32, bool]:
+    let mut out: Map[u32, bool] = {}
+    for sub in 0..runs.len():
+        if !runs[sub].as_ref().is_some_and(fn(how): how.gives_there):
+            continue
+        out[live_tail(b, b.sub_root[sub])] = true
+        for i in &f.rows[sub]:
+            if b.tags[usize(*i)] == tag.RETURN && b.b[usize(*i)] == NONE:
+                out[b.a[usize(*i)]] = true
+    {for v in out.keys() if *v != NONE && f.uses(b, *v) <= 1 => *v: true}
+
+# Whether `v`, which nothing else uses, is the value that declares local `l`.
+fn declares(b: &Body, f: &Facts, v: u32, l: u32) -> bool:
+    by := f.declared[usize(l)]
+    (
+        by != NONE
+        && b.tags[usize(by)] == tag.STORE
+        && b.b[usize(by)] == v
+        && view(b, b.a[usize(by)]).whole()
+        && f.uses(b, v) == 1
+    )
+
+# Whether part `k` of value `of` is `v`, which nothing else uses.
+fn holds(b: &Body, f: &Facts, of: u32, k: u32, v: u32) -> bool:
+    t := b.tags[usize(of)]
+    if t == tag.NEW_STRUCT || t == tag.NEW_TUPLE || t == tag.NEW_VARIANT:
+        list := b.b[usize(of)]
+        n := b.record_len(list)
+        spread := t == tag.NEW_TUPLE && usize(k) == n && b.a[usize(of)] == v
+        return f.uses(b, v) == 1 && (spread || usize(k) < n && b.record_at(list, usize(k)) == v)
+    if t != tag.BLOCK || f.uses(b, v) != 1:
+        return false
+    live_tail(b, of) == v || b.wrapper_value(usize(f.owner[usize(of)])) == .Some(v)
+
+# The blocks one of which gives all of branch or scope `v`: the arms of a branch, and what
+# a scope runs.
+fn ways_through(b: &Body, v: u32) -> List[u32]:
+    t := b.tags[usize(v)]
+    if t == tag.SCOPE:
+        return [b.a[usize(v)]]
+    if t == tag.IF:
+        return b.record(b.b[usize(v)])
+    if t != tag.MATCH:
+        return []
+    arms := b.record(b.b[usize(v)])
+    arms.slice(1, arms.len())

@@ -418,6 +418,28 @@ pub struct Body:
     pub exits: List[(u32, u32)] = []
     pub exit_empty: List[(u32, u32)] = []
     pub pointers: Pointers = Pointers {}
+    ## In a link's own copy, where its functions build values in memory
+    ## (`pkg.memory.built`), a function's rows together and each value's after
+    ## those of what it is a part of.
+    pub built: List[Built] = []
+
+## Where a function builds value `value`, which one write fills. With `constant`,
+## all of its bytes are known before the program runs.
+@derive(Clone, Eq, Debug)
+pub struct Built:
+    pub value: u32
+    pub into: Into
+    pub constant: bool = false
+
+## A place that a value is built in: what the function's caller gave for its
+## result; a local's memory; bytes of its own in the frame; or part `k` of value
+## `of`, a field of a literal, or all of what a branch, a scope or a block gives.
+@derive(Clone, Eq, Debug)
+pub enum Into:
+    Result
+    Local(l: u32)
+    Room
+    Part(of: u32, k: u32)
 
 pub fn is_call(tag: u8) -> bool:
     tag == CALL || tag == AWAIT
