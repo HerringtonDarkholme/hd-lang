@@ -87,7 +87,11 @@ programs that are slower than on Wasmtime are the test of the code's speed.
 - `qbe/low.hd` writes QBE's input from it.
 - `emit/direct.hd` lowers an instance beside the Wasm emitter and puts the
   bytes in its unit. A function that the lowering refuses stays Wasm's, until
-  it refuses none.
+  it refuses none; one that waits is never refused.
+- `low/adapter.hd` writes the code of a function reference, and the function that
+  gives a caller through a function value the reference to a result in memory.
+  They have no body, so `direct.made` gives them a builder over their unit, and
+  `low/wasm.hd` writes the Wasm backend's of the same function.
 
 **In a unit and in a module** the function is an object file's: its bytes,
 which start with a byte that is no Wasm instruction, and after them one

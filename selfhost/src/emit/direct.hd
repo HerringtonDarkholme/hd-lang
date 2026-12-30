@@ -13,7 +13,7 @@ use pkg.emit.cell
 use pkg.emit.closure
 use pkg.emit.constant
 use pkg.emit.constant.Piece
-use pkg.emit.code.{ABSOLUTE, F32, F64, I32, I64, V128}
+use pkg.emit.code.{ABSOLUTE, F32, F64, I32, I64, V128, new_code}
 use pkg.emit.drive
 use pkg.emit.dyn_value
 use pkg.emit.emitter.Em
@@ -28,11 +28,13 @@ use pkg.emit.place
 use pkg.emit.provider
 use pkg.emit.request.{
     Aggregate,
+    CHECKED,
     COINDUCTIVE,
     HELD,
     HELD_ACTIVE,
     Inst,
     NATIVE,
+    OPTIMIZED,
     ORIGINS,
     READY,
     ROW_PARAMS,
@@ -52,6 +54,7 @@ use pkg.low.call.{Callee, Target}
 use pkg.low.held.{Frame, held}
 use pkg.low.lower.{Binding, Program, Shape, Start, Word, lower as to_low}
 use pkg.low.once.Once
+use pkg.low.runtime.{For, Rt, over}
 use pkg.low.stored.{small, stored}
 use pkg.low.suspend.Cold
 use pkg.low.wasm
@@ -98,13 +101,13 @@ struct Names['a]:
 
 ## The function that [`Em.function`] just wrote, from its body, or `.None` where
 ## that body has what is not lowered yet. One that waits has its own already
-## ([`waiting`]).
-pub fn lowered(em: &mut Em) -> Result[Direct?, string]:
+## ([`waiting`]). `symbol` is the one of a function that will be beside the unit's own.
+pub fn lowered(em: &mut Em, symbol: u32?) -> Result[Direct?, string]:
     if !direct(em) || em.susp.on:
         return .Ok(.None)
     s := shape(em)?
-    if !s.gives:
-        return .Ok(function(em, &s, .None).ok())
+    if !s.gives || symbol.is_some():
+        return .Ok(function(em, &s, symbol).ok())
     id := em.code.symbol(.Part(em.key, .Indirect))
     let .Some(at) = em.code.unit.defines.iter().position(fn(d): d._0 == id) else:
         return .Err("a function of no code")
@@ -149,8 +152,8 @@ pub fn frame(em: &mut Em) -> Result[Frame, string]:
     held(&mut names, &*b, &*facts, &s, key, ready)
 
 ## Writes the body of a waiting function for the machine, in place of the one that is
-## in `em.code.f`, and settles `frame`. Whether it did: not for a Wasm program, nor for
-## a body that has what is not lowered yet.
+## in `em.code.f`, and settles `frame`. Whether it did: not for a Wasm program. A body
+## that is not lowered is an error.
 pub fn machine(em: &mut Em, frame: &mut Frame) -> Result[bool, string]:
     if !direct(em):
         return .Ok(false)
@@ -164,11 +167,8 @@ pub fn machine(em: &mut Em, frame: &mut Frame) -> Result[bool, string]:
         s.frame = .Some(own.clone())
     em.code.unit.edits.push(.Frame(em.key, own.size))
     id := em.code.symbol(.Part(em.key, .Body))
-    match function(em, &s, .Some(id)):
-        .Err(_) =>
-            _ := em.code.unit.edits.pop()
-            return .Ok(false)
-        .Ok(made) => em.straight.push(made)
+    made := function(em, &s, .Some(id))?
+    em.straight.push(made)
     *frame = own
     f := &mut em.code.f
     if ready:
@@ -268,6 +268,25 @@ fn one_beside(
         .Lent => beside.cold(w, &mut names, true)?
         .Cold => beside.cold(w, &mut names, false)?
     written(names, name, f, symbol)
+
+## A function of no body: `f` has its name, its parameters and its results, and `write`
+## builds its code.
+pub fn made(em: &mut Em, f: Func, write: fn(&mut Rt) -> void) -> Result[Func, string]:
+    native := direct(em)
+    program := For {
+        memory64: em.link.cx.wasm64,
+        native,
+        in_place: native && em.link.on(OPTIMIZED) && !em.link.on(CHECKED),
+        retains: em.link.runtime.retain,
+    }
+    let mut code = replace(&mut em.code, new_code("", [], [], false))
+    name := f.name.clone()
+    code.f = f
+    let mut b = over(code, program)
+    write(&mut b)
+    let (f, names, code) = b.built()
+    em.code = code
+    written(Names { em, names, native }, name, f, .None)
 
 # The function `f` that asked for `names`: its Wasm, or one of no code, which
 # [`Direct.put`] gives that for the machine.

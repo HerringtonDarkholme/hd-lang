@@ -637,7 +637,7 @@ impl Em:
             .None =>
                 self.function(inst, false)?
                 if self.link.on(NATIVE):
-                    self.straight.extend(direct.lowered(self)?)
+                    self.straight.extend(direct.lowered(self, .None)?)
         done := replace(&mut self.code, new_code("", [], [], false))
         self.steps += u64(done.f.body.len())
         let mut unit = done.finish()
@@ -877,7 +877,8 @@ impl Em:
         match self.frame:
             .Some((base, size)) if base != NONE => reserve(&mut self.code, base, size)
             _ => pass
-        if gives_there:
+        # An adapter calls the worker.
+        if gives_there && !calls_cold:
             indirect.wrap(self, inst.key, ret)?
         .Ok(())
 
