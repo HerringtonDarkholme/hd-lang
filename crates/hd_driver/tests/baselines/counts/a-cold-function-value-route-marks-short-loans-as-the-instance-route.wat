@@ -1243,8 +1243,6 @@
     i32.and
     i32.eqz
     if
-      i32.const 0
-      local.set $t1
       local.get $t0
       i32.load $heap offset=24
       local.get $t0
@@ -1858,6 +1856,16 @@
     i32.store $heap offset=12
     i32.const 1
   )
+  (func $pause.drop (param $t0 i32)
+    ;; 37 |     step := fn!() -> void: pass
+    local.get $t0
+    i32.load $heap offset=16
+    local.tee $t0
+    if
+      local.get $t0
+      call $rt:release_ref
+    end
+  )
   (func $pause.cancel (param $t1 i32) (local $t0 i32)
     ;; 37 |     step := fn!() -> void: pass
     call $rt:cancel_enter
@@ -2308,6 +2316,35 @@
     i32.store $heap offset=12
     i32.const 1
     local.get $t2
+  )
+  (func $lookup_viewed.drop (param $t0 i32) (local $t1 i32) (local $t2 i32)
+    ;; 19 |     pause!()
+    local.get $t0
+    i32.load $heap offset=12
+    i32.const 64
+    i32.and
+    i32.eqz
+    if
+      local.get $t0
+      i32.load $heap offset=24
+      local.get $t0
+      i32.load $heap offset=28
+      local.set $t1
+      call $rt:release_known
+      i32.const 0
+      local.set $t2
+      local.get $t1
+      call $rt:release_known
+      i32.const 0
+      local.set $t1
+    end
+    local.get $t0
+    i32.load $heap offset=16
+    local.tee $t0
+    if
+      local.get $t0
+      call $rt:release_ref
+    end
   )
   (func $lookup_viewed.cancel (param $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 19 |     pause!()

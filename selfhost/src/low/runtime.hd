@@ -30,7 +30,7 @@ pub struct For:
     ## Counts are done in place, where [`Counts.in_place`] says it.
     pub in_place: bool = false
     ## Std's function that retains a reference.
-    pub retains: Hash128 = Hash128 { lo: 0, hi: 0 }
+    pub retains: Hash128
 
 pub struct Rt:
     Build

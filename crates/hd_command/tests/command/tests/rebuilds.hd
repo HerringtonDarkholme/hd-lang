@@ -6,6 +6,7 @@
 use pkg.checked.{Package, package}
 use pkg.wasm.{code, function_names}
 use pkg.{checkout, native, program}
+use std.collections.Map
 use std.fs.{FsRead, FsWrite, read_text}
 use std.host.Env
 use std.testing.TestRunner
@@ -201,6 +202,27 @@ it("gives a walk the code of each new fact", timeout=5minutes):
             assert_equal(apart.runs!(running.clone()), (said, 1), what)
             assert(edited == apart.builds!(building)._0, "$what: stale code")
             assert_equal(given.runs!(running), (said, 0), what)
+
+# The runtime's functions have another form for each engine, and a link takes
+# what it can from the last one of the program (`Job.key`, `pkg.link.program`).
+it("keeps the runtime's functions of one engine from the other", timeout=5minutes):
+    native()
+    given := rebuilt!([("main", "engines")])
+    text := given.at.read!("src/main.hd")
+    let mut last: Map[string, List[u8]] = {}
+    for (n, engine) in ["node", "native", "node", "native", "node"].into_iter().enumerate():
+        # The second and the third see the text that the one before saw.
+        word := ["amber", "amber", "amber", "coral", "coral"][n]
+        given.at.write!([("src/main.hd", text.replace("amber", word))])
+        for profile in [[], ["--release"]]:
+            running := [profile.clone()..., "--engine", engine]
+            what := "${running.join(" ")}, $word"
+            assert_equal(given.runs!(running.clone())._0, "$word\n5\n1: $word\n2: 12\n", what)
+            if engine == "node":
+                built := given.builds!([running..., "--format", "wasm"])._0
+                match last.insert("${profile.len()} $word", built.clone()):
+                    .Some(before) => assert(before == built, what)
+                    .None => pass
 
 it("links std's code into a program once"):
     sample := checkout!().join("crates/hd_command/tests/cases/samples/exit/main.hd")
