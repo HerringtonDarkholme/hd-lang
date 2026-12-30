@@ -15,8 +15,10 @@ pub use self.{
     scan,
     slot,
     start,
+    state,
     task,
     text,
+    waits,
     wake,
     write,
 }

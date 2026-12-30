@@ -12,6 +12,7 @@ use pkg.emit.op.mem
 use pkg.emit.rt.object.{new_helper, push_kind}
 use pkg.emit.layout.HEADER
 use pkg.emit.rt.program.Program
+use pkg.emit.rt.state
 use pkg.emit.rt.write.Asm
 use pkg.emit.sym.{Global, Helper, Sym}
 use pkg.emit.unit.{Ins, Unit}
@@ -215,16 +216,15 @@ fn unguard(f: &mut Code, before: u32) -> void:
 ## body's frame saves is not known here, so it takes part in cycle
 ## collection.
 pub fn frame(p: &Program, key: Hash128) -> Unit:
-    ptr := if p.memory64: I64 else: I32
-    let mut f = p.func("rt:frame", [], [ptr])
+    let mut b = p.build("rt:frame", [], [p.pointer()])
     size := p.frames.get(&key).copied().unwrap_or(F_SAVED)
     glue := Sym.Part(key, .Drop)
-    at := new_zeroed(&mut f, p, Zeroed { size, glue: .Some(glue), cyclic: true, fixed: true })
-    set_slot(&mut f, at, F_POLL, .Part(key, .Poll))
+    at := state.new_zeroed(&mut b, p, Zeroed { size, glue: .Some(glue), cyclic: true, fixed: true })
+    state.set_slot(&mut b, at, F_POLL, .Part(key, .Poll))
     let cancel: Sym = if p.ready.contains(&key): .Helper(.PendingCancel) else: .Part(key, .Cancel)
-    set_cancel(&mut f, p, at, cancel)
-    f.get(at)
-    f.finish()
+    state.set_cancel(&mut b, p, at, cancel)
+    b.give(&[at])
+    b.finish()
 
 ## `rt:frame_ensure(frame, base, counted, parked) -> (frame, counted)`: the
 ## frame, made if there is none, with the cold call's saved locals moved into
@@ -280,24 +280,21 @@ pub fn ensure(p: &Program, key: Hash128) -> Unit:
 ## once. A poll of an active frame or of a completed one panics; of a
 ## cancelled one that unwinds it continues the cleanup.
 pub fn poll_check(p: &Program) -> Unit:
-    ptr := if p.memory64: I64 else: I32
-    let mut f = p.func("rt:poll_check", [ptr], [I32])
-    refuse(&mut f, 0, false)
+    let mut b = p.build("rt:poll_check", [p.pointer()], [I32])
+    at := b.param(0)
+    state.refuse(&mut b, at, false)
     if !p.cancellable:
-        f.i32(0)
-        return f.finish()
-    has(&mut f.Code, 0, CANCELLED)
-    f.op(op.I32_EQZ)
-    f.then()
-    f.i32(0)
-    f.give()
-    f.end()
-    has(&mut f.Code, 0, UNWINDING)
-    f.then()
-    call_cancel(&mut f, 0)
-    f.end()
-    f.i32(1)
-    f.finish()
+        b.give(&[b.number(0)])
+        return b.finish()
+    live := b.is_zero(state.has(&mut b, at, CANCELLED))
+    cancelled := b.then(live)
+    b.give(&[b.number(0)])
+    b.place(cancelled)
+    ended := b.then(state.has(&mut b, at, UNWINDING))
+    state.call_cancel(&mut b, at)
+    b.place(ended)
+    b.give(&[b.number(1)])
+    b.finish()
 
 ## Panics when the frame in local `t` is active, or, for a poll, done.
 pub fn refuse(f: &mut Asm, t: u32, cancels: bool) -> void:
@@ -316,18 +313,13 @@ pub fn refuse(f: &mut Asm, t: u32, cancels: bool) -> void:
 ## abandoned under `abandon()`. A done frame, or a cancelled one that no
 ## longer unwinds, is left as it is.
 pub fn cancel_check(p: &Program) -> Unit:
-    ptr := if p.memory64: I64 else: I32
-    let mut f = p.func("rt:cancel_check", [ptr], [I32])
-    refuse(&mut f, 0, true)
-    leave_ended(&mut f, true)
-    f.get(0)
-    flags(&mut f.Code, 0)
-    f.with_i32(op.I32_OR, CANCELLED)
-    abandoned(&mut f)
-    f.op(op.I32_OR)
-    f.store32(F_FLAGS)
-    f.i32(1)
-    f.finish()
+    let mut b = p.build("rt:cancel_check", [p.pointer()], [I32])
+    at := b.param(0)
+    state.refuse(&mut b, at, true)
+    state.leave_ended(&mut b, true)
+    state.cancel(&mut b, at)
+    b.give(&[b.number(1)])
+    b.finish()
 
 ## Returns, with 0 when `answers`, from the cancel of a frame in local 0 that
 ## is done, or cancelled and no longer unwinding.
@@ -357,62 +349,42 @@ pub fn mark_cancelled(f: &mut Asm, wait: u32) -> void:
 ## [`cancel_leave`] closes it: the frame is abandoned when one of them was,
 ## and `AbSeen` holds what was seen before with the frame's own.
 pub fn cancel_enter(p: &Program) -> Unit:
-    let mut f = p.func("rt:cancel_enter", [], [I32])
-    f.global_get(.AbSeen)
-    f.assign(.AbSeen, 0)
-    f.finish()
+    let mut b = p.build("rt:cancel_enter", [], [I32])
+    seen := b.global(.AbSeen, .I32)
+    b.set_global(.AbSeen, b.number(0))
+    b.give(&[seen])
+    b.finish()
 
 pub fn cancel_leave(p: &Program) -> Unit:
-    ptr := if p.memory64: I64 else: I32
-    let mut f = p.func("rt:cancel_leave", [ptr, I32], [])
-    f.get(0)
-    flags(&mut f.Code, 0)
-    f.global_get(.AbSeen)
-    f.with_i32(op.I32_AND, ABANDONED)
-    f.op(op.I32_OR)
-    f.store32(F_FLAGS)
-    f.get(1)
-    has(&mut f.Code, 0, ABANDONED)
-    f.op(op.I32_OR)
-    f.global_set(.AbSeen)
-    f.finish()
+    let mut b = p.build("rt:cancel_leave", [p.pointer(), I32], [])
+    let (at, seen) = (b.param(0), b.param(1))
+    own := b.with(.And, b.global(.AbSeen, .I32), u64(ABANDONED))
+    all := b.pair(.Or, state.flags(&mut b, at), own)
+    state.set_flags(&mut b, at, all)
+    b.set_global(.AbSeen, b.pair(.Or, seen, b.with(.And, all, u64(ABANDONED))))
+    b.finish()
 
 ## `rt:cancel_child(frame) -> waits`: cancels the child the frame waits on,
 ## if any, in its bracket. A nonzero answer says the child still unwinds.
 pub fn cancel_child(p: &Program) -> Unit:
-    ptr := if p.memory64: I64 else: I32
-    let mut f = p.func("rt:cancel_child", [ptr], [I32])
-    seen := f.local(I32)
-    child := f.local(ptr)
-    wait := f.local(I32)
-    f.run(.CancelEnter)
-    f.set(seen)
-    f.get(0)
-    f.load_word(F_CHILD)
-    f.tee(child)
-    f.addr_nonzero()
-    f.then()
-    call_cancel(&mut f, child)
-    has(&mut f.Code, child, UNWINDING)
-    f.set(wait)
-    f.end()
-    f.get(0)
-    f.get(seen)
-    f.run(.CancelLeave)
-    f.get(wait)
-    f.finish()
+    let mut b = p.build("rt:cancel_child", [p.pointer()], [I32])
+    at := b.param(0)
+    seen := b.ask(.CancelEnter, &[], .I32)
+    child := b.load(b.reference(), at, F_CHILD)
+    waits := b.starts(b.number(0))
+    none := b.then(b.nonzero(child))
+    state.call_cancel(&mut b, child)
+    b.set(waits, state.has(&mut b, child, UNWINDING))
+    b.place(none)
+    b.run(.CancelLeave, &[at, seen])
+    b.give(&[b.get(waits)])
+    b.finish()
 
 ## `rt:drop_child(frame)`: the glue of a frame whose child is all it counts.
 pub fn child_drop(p: &Program) -> Unit:
-    ptr := if p.memory64: I64 else: I32
-    let mut f = p.func("rt:drop_child", [ptr], [])
-    child := f.local(ptr)
-    f.get(0)
-    f.load_word(F_CHILD)
-    f.tee(child)
-    f.addr_nonzero()
-    f.then()
-    f.get(child)
-    f.run(.ReleaseRef)
-    f.end()
-    f.finish()
+    let mut b = p.build("rt:drop_child", [p.pointer()], [])
+    child := b.load(b.reference(), b.param(0), F_CHILD)
+    none := b.then(b.nonzero(child))
+    b.run(.ReleaseRef, &[child])
+    b.place(none)
+    b.finish()

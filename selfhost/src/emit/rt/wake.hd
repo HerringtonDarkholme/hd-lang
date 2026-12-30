@@ -21,8 +21,8 @@ use pkg.emit.unit.Unit
 
 ## A registration, 16 bytes, at the slot its handle's low 20 bits name: the
 ## completed handle, the registered handle, and its waiters.
-let SLOT_BITS: u32 = 0xF_FFFF
-let WAKE_STRIDE: u32 = 16
+pub let SLOT_BITS: u32 = 0xF_FFFF
+pub let WAKE_STRIDE: u32 = 16
 let HANDLE: u32 = 4
 pub let WAKE_LIST: u32 = 8
 
@@ -53,7 +53,7 @@ fn row_bytes(p: &Program) -> u32:
 
 ## A blocking leaf has no resume state and no child, so its registration
 ## lies in those words: the next one, and whether it completed.
-fn blocking_next(p: &Program) -> u32:
+pub fn blocking_next(p: &Program) -> u32:
     if p.memory64: F_CHILD else: F_STATE
 
 pub fn blocking_ready(p: &Program) -> u32:
@@ -623,7 +623,7 @@ fn mark_blocking(f: &mut Asm, p: &Program, handle: u32) -> void:
 
 ## A wait cell, std's one-shot event: the edges of who waits, and an epoch
 ## each signal raises, so that a waiter tells a signal from before its poll.
-fn epoch(p: &Program) -> u32:
+pub fn epoch(p: &Program) -> u32:
     p.word()
 
 ## `rt:wait_cell() -> cell`: no waiters, epoch 0.
