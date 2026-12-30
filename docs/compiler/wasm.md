@@ -1187,7 +1187,8 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   rustc's elaboration gives a flag only to a moved path: elsewhere the value
   is whole or gone. Then the slot has no flag, or the root's alone where its
   `Box` or its declaration may leave it unfilled, and its release is that of
-  the value in place.
+  the value in place. The local's storage row says which flags there are
+  (`selfhost/src/memory/flags.hd`), once a link knows which rows stay.
 - **A reference at its local's last access**. `&x`, the
   address of cell local `x`'s cell with no field path, takes the local's
   count of the cell where move's rule 4 marks it (`Ref take`,

@@ -12,11 +12,8 @@
 ## a path is a walk down it, what lies under a path is a range, and the
 ## nodes met on the way are the slots above it.
 ##
-## Only a path that some body empties needs a flag, as only a moved path of
-## rustc's gets one. A frame slot that no closure shares is this function's
-## alone, so where no statement of it names a part, the value there is whole
-## or gone. Such a slot has no flags, or one where it may be left unfilled,
-## which each question of a part reads, and its release is the type's own,
+## The row says which of them a cell has: all, the root's alone, or none
+## (`pkg.memory.flags`). With none or the root's, its release is the type's own,
 ## where the value lies.
 ##
 ## Cost: a type's nodes are listed once a link, on an explicit stack. A
@@ -39,7 +36,16 @@ use pkg.emit.susp
 use pkg.emit.sym.{Counted, DataAddr, Helper, Sym, with_parts}
 use pkg.emit.unit.Address
 use pkg.hash.xxh3.xxh3_128
-use pkg.tir.body.{L_PARAM, L_UNREAD_SLOT, PlaceRoot, Proj, READ_MOVE}
+use pkg.tir.body.{
+    FLAG_PATHS,
+    FLAG_ROOT,
+    L_PARAM,
+    L_UNREAD_SLOT,
+    PlaceRoot,
+    Proj,
+    READ_MOVE,
+    STORED_IN,
+}
 use pkg.tir.tag
 use pkg.types.intern.NONE
 use pkg.types.wire.writer
@@ -168,37 +174,13 @@ pub fn slots_of(em: &mut Em, t: u32) -> Result[(*Slots)?, string]:
     em.cell_slots[t] = made
     .Ok(made)
 
-# Which flags follow a local's value in its cell: none, whether there is one
-# at all, or one for each path that owns something. A local that needs no cell
-# after all (`pkg.memory.by_value`) has none: its value is whole or gone, as its flag local
-# says.
-@derive(Eq)
-enum Kept:
-    Nothing
-    Root
-    Paths
-
-fn kept(em: &Em, l: u32) -> Kept:
-    if em.unread_slot(l) || !em.is_cell(l):
-        .Nothing
-    else if (
-        !em.slots.contains_key(&l)
-        || em.facts.split.contains_key(&l)
-        || em.facts.captured.contains_key(&l)
-    ):
-        .Paths
-    else if em.facts.unfilled.contains_key(&l):
-        .Root
-    else:
-        .Nothing
-
-## The flag slots after local `l`'s value.
+## The flag slots after local `l`'s value, as its storage row says. A local that
+## needs no memory has none: its value is whole or gone, as its flag local says.
 fn slots_after(em: &mut Em, l: u32) -> Result[(*Slots)?, string]:
-    how := kept(em, l)
-    if how == .Nothing:
+    let .Some(kept) = em.kept.get(&l).copied() else:
         return .Ok(.None)
     match slots_of(em, em.b.local_ty[usize(l)])?:
-        .Some(all) if how == .Root =>
+        .Some(all) if kept == FLAG_ROOT =>
             root := Node { step: .Deref, depth: 0, end: 1 }
             .Ok(.Some(box(Slots { base: all.base, nodes: [root] })))
         of => .Ok(of)
@@ -228,6 +210,7 @@ fn round(x: u32, align: u32) -> u32:
 ## stack.
 pub fn plan(em: &mut Em, framed: bool) -> Result[void, string]:
     em.cells = {}
+    em.kept = {}
     em.slots = {}
     em.static_cells = {}
     em.param_vals = {}
@@ -236,9 +219,12 @@ pub fn plan(em: &mut Em, framed: bool) -> Result[void, string]:
     let mut slots: List[u32] = []
     for (l, kind) in &em.facts.storage[usize(em.sub)]:
         em.cells[l] = em.facts.declared[usize(l)]
-        if u32(kind) == SLOT:
+        place := u32(kind & STORED_IN)
+        if kind & ~STORED_IN != 0:
+            em.kept[l] = kind & ~STORED_IN
+        if place == SLOT:
             slots.push(l)
-        else if u32(kind) == STATIC:
+        else if place == STATIC:
             em.static_cells[l] = true
     if slots.is_empty():
         return .Ok(())
@@ -469,7 +455,7 @@ fn release_slot(em: &mut Em, l: u32, c: u32) -> Result[void, string]:
     em.code.block(op.IF)
     owns := slots_of(em, t)?.is_some()
     match slots_after(em, l)?:
-        .Some(_) if kept(em, l) == .Paths =>
+        .Some(_) if em.kept.get(&l) == .Some(&FLAG_PATHS) =>
             match cell_glue(em, t, &m)?:
                 .Some(glue) =>
                     em.code.get(c)
@@ -631,7 +617,7 @@ pub fn always_there(em: &Em, word: u32) -> bool:
     let .Some(p) = em.b.decode_place(word) else:
         return false
     match p.root:
-        .Local(l) => p.proj.first() != .Some(Proj.Deref) && kept(em, l) == .Nothing
+        .Local(l) => p.proj.first() != .Some(Proj.Deref) && !em.kept.contains_key(&l)
         _ => false
 
 ## Pushes `CellFlag` of place word `word`: its node's slot, in the cell or the
@@ -654,7 +640,10 @@ pub fn push_flag(em: &mut Em, word: u32) -> Result[void, string]:
     let (.Some(node), _) = s.find(&path) else:
         return .Err("a cell flag of a node with no slot")
     # With one flag, a part is there when the value is.
-    at := if p.proj.first() != .Some(Proj.Deref) && kept(em, l) == .Root: 0 else: node
+    at := if p.proj.first() != .Some(Proj.Deref) && em.kept.get(&l) == .Some(&FLAG_ROOT):
+        0
+    else:
+        node
     em.code.get(c)
     em.code.put(mem(op.I32_LOAD, u64(s.offset(at)), 2, HEAP))
     .Ok(())

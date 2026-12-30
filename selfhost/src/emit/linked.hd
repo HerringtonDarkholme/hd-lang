@@ -17,6 +17,7 @@
 use pkg.emit.request.{HELD, Inst, Link, PROMOTE_ARGS, ROOT, SUSPENDS}
 use pkg.memory.by_value
 use pkg.memory.by_value.Takes
+use pkg.memory.flags
 use pkg.memory.verify.check
 use pkg.tir.body.Body
 use pkg.tir.tag
@@ -37,8 +38,9 @@ pub fn run(link: &mut Link, at: u32, b: &mut Body, asks: &List[Ask]) -> Result[v
         return .Err("two functions of one sub-body")
     let (calls, awaits) = (takes(link, b, asks), counting(b, asks))
     by_value.run(&mut link.cx, b, &calls, &awaits)?
+    flags.run(&mut link.cx, b)
     if link.verifies():
-        match check(&link.cx, b):
+        match check(&mut link.cx, b):
             .Some(why) => return .Err("a pass of the link: $why")
             .None => pass
     .Ok(())

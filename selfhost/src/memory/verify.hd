@@ -4,14 +4,17 @@
 ##
 ## Cost: linear in the body.
 use pkg.emit.layout.Cx
-use pkg.tir.body.Body
+use pkg.own.storage.IN_SLOT
+use pkg.tir.body.{Body, FLAG_PATHS, L_UNREAD_SLOT, STORED_IN}
 use pkg.tir.facts.{local_in_place, shares}
 use pkg.tir.tag
-use pkg.tir.topo.subs
+use pkg.tir.topo.{subs, view}
 
 ## What is wrong with `b`, `.None` for nothing.
-pub fn check(cx: &Cx, b: &Body) -> string?:
-    stored(cx, b)
+pub fn check(cx: &mut Cx, b: &Body) -> string?:
+    match stored(cx, b):
+        .None => flagged(cx, b)
+        found => found
 
 # A local whose storage a thin reference takes has a row that says where it
 # lives, in the sub-body of the reference. A closure's own copy of a capture
@@ -34,5 +37,38 @@ fn stored(cx: &Cx, b: &Body) -> string?:
         match (local_in_place(b, b.a[i]), cx.reference(b.ty[i])):
             (.Some(l), .Some((_, false))) if !rows.contains_key(&(sub[i], l)) =>
                 return .Some("%$i refers to \$$l, which has no memory")
+            _ => pass
+    .None
+
+# The flags after a value of a type with a `Drop` hook: every body that shares
+# the local reads the same ones, a cell has all, as what frees it knows its
+# type alone, and a statement of a part's flag has one to write.
+fn flagged(cx: &mut Cx, b: &Body) -> string?:
+    let mut kinds: Map[u32, u8] = {}
+    for (_, l, kind) in &b.storage:
+        # Nothing reads the flags of an unread slot, so it has none to write.
+        if b.local_flags[usize(l)] & L_UNREAD_SLOT != 0 && kind == IN_SLOT:
+            continue
+        t := b.local_ty[usize(l)]
+        if !cx.is_value(cx.strip(t)) || !cx.holds_drop(t):
+            if kind & ~STORED_IN != 0:
+                return .Some("\$$l has drop flags and no hook")
+            continue
+        flags := kind & ~STORED_IN
+        if kind & STORED_IN != IN_SLOT && flags != FLAG_PATHS:
+            return .Some("the cell of \$$l has not every drop flag")
+        if kinds.insert(l, flags).unwrap_or(flags) != flags:
+            return .Some("two bodies share \$$l with other drop flags")
+    if kinds.is_empty():
+        return .None
+    for i in 0..b.len():
+        if b.tags[i] != tag.FLAG_SET && b.tags[i] != tag.FLAG_CLEAR:
+            continue
+        p := view(b, b.a[i])
+        if p.whole() || p.has_deref(b):
+            continue
+        match p.local().and_then(fn(l): kinds.get(&l).copied()):
+            .Some(flags) if flags != FLAG_PATHS =>
+                return .Some("%$i names a part's flag that its slot does not have")
             _ => pass
     .None
