@@ -4,9 +4,10 @@
 ## functions beside it (`pkg.low.beside`) and both backends find them by this one
 ## layout, as the fields of rustc's coroutine types are found by theirs.
 ##
-## A value kept by address lies there itself, and so does a capture that the code names
-## in place, as its environment may go before the task ends. A local whose cell others share has the
-## reference to that. Any other has a place for each of its values.
+## A value kept by address lies there itself. A local whose cell others share has the
+## reference to that. Any other has a place for each of its values. A capture that the
+## code names in place has bytes too, as its environment may go before the task ends:
+## a reference names those, which nothing changes and which count nothing.
 ##
 ## Cost: O(parameters, captures and flags), and the references of the parameters.
 use pkg.emit.code.V128
@@ -53,8 +54,9 @@ pub struct Referents:
 pub struct Frame:
     pub key: Hash128 = Hash128 { lo: 0, hi: 0 }
     ## The places of the values of its parameters, captures and flags, but for those
-    ## kept by address, whose bytes `bytes` says.
+    ## kept by address.
     pub locals: List[(u32, List[u32])] = []
+    ## The bytes of those, and of the captures that a reference names in place.
     pub bytes: List[(u32, u32)] = []
     ## Where `locals` has each, and where the bytes of each lie.
     pub index: Map[u32, usize] = {}
@@ -82,7 +84,8 @@ impl Frame:
     pub fn of(&self, p: u32) -> List[u32]?:
         .Some(self.locals[self.index.get(&p).copied()?]._1.clone())
 
-    ## Where the bytes of parameter or capture `p` lie, if it is kept by address.
+    ## Where the bytes of parameter or capture `p` lie, if it is kept by address or
+    ## named in place.
     pub fn byte_place(&self, p: u32) -> u32?:
         self.lies.get(&p).copied()
 
@@ -169,7 +172,7 @@ pub fn held(
             f.bytes.push((*p, f.start))
             f.lies[*p] = f.start
             f.start = up(f.start.saturating_add(m.size), 8)
-        else:
+        if !m.is_block():
             f.put(*p, [for l in &m.leaves => f.place(size_of(l.val))])
     match cancel_block(b, b.sub_root[s]):
         .Some(blk) =>

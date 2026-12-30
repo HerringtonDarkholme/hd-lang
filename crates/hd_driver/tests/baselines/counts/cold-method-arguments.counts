@@ -58,7 +58,7 @@ pub fn dynamic!(reader: *dyn Measure, values: List[string]) -> usize $ Clock:
 >   release *app.main.Measure (by design)
 >   release *app.main.Measure (by design)
 > app/main/dynamic
->   release *app.main.Measure (by design)
+>   release *app.main.Measure (cancelled)
 >   release List[string] (cancelled)
 >   release counted reference (last use)
 >   release counted reference (last use)

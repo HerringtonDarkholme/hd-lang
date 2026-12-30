@@ -250,6 +250,10 @@ pub fn named(l: &Lower) -> List[u32]:
 ## `Capture`s that its root block starts with say: to `given` the values of each
 ## local, or the reference to those that lie in memory. A body that runs once
 ## takes the fields over, so nothing releases them there.
+##
+## A local that a reference names in place is found in its field, which nothing
+## changes: its variables have the count that it holds, and an end or a move clears
+## them alone. A function that waits has bytes of its own for it.
 pub fn enter(l: &mut Lower, env: u32, given: &mut List[(u32, List[u32])]) -> Result[void, string]:
     fields := l.b.environments[usize(l.sub)].clone()
     let (b, sub) = (l.b, l.sub)
@@ -269,10 +273,9 @@ pub fn enter(l: &mut Lower, env: u32, given: &mut List[(u32, List[u32])]) -> Res
             cell.shared(l, p, at)
             continue
         t := l.b.local_ty[usize(p)]
-        # A function that waits has bytes of its own for it.
-        if in_place.contains_key(&p) && !l.homes.contains_key(&p):
-            l.homes[p] = l.past(from, part.offset)
-        else if l.is_block(t)?:
+        if in_place.contains_key(&p) && !l.fields.contains_key(&p):
+            l.fields[p] = l.past(from, part.offset)
+        if l.is_block(t)?:
             there := l.past(from, part.offset)
             given.push((p, [l.referred(there)]))
         else:

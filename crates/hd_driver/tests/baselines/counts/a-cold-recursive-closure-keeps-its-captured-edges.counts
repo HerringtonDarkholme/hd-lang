@@ -11,11 +11,11 @@ fn make(value: string) -> fn!(usize) -> string:
 >   release fn!(usize) -> string (last use)
 > app/main/make
 >   release string (cancelled)
-> app/main/make
->   release string (cancelled)
 >   release fn!(usize) -> string (cancelled)
 >   release counted reference (last use)
 >   release counted reference (last use)
+> app/main/make
+>   release string (cancelled)
 > app/main/make
 >   retain counted reference (stored)
 >   retain counted reference (stored)
@@ -39,9 +39,9 @@ fn generic[T < 'static & Copy](value: T) -> fn!() -> T:
 >   retain string (stored)
 > app/main/generic
 >   release string (cancelled)
+>   release counted reference (last use)
 > app/main/generic
 >   release string (cancelled)
->   release counted reference (last use)
 > app/main/generic
 >   retain counted reference (stored)
 >   retain string (stored)

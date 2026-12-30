@@ -201,10 +201,6 @@ fn delayed_size!(value: Resource) -> usize $ Clock:
 > std/rt_tests.stage_case/delayed_size
 >   release counted reference (last use)
 > std/rt_tests.stage_case/delayed_size
->   release counted reference (cancelled)
->   release counted reference (last use)
->   release counted reference (last use)
-> std/rt_tests.stage_case/delayed_size
 >   retain counted reference (stored)
 > std/rt_tests.stage_case/delayed_size
 >   retain counted reference (stored)
@@ -230,7 +226,7 @@ fn prepared_native(literal: bool, seen: *mut i32) -> Suspend[usize] $ Clock:
 >   release counted reference (last use)
 >   release counted reference (last use)
 > std/rt_tests.stage_case/prepared_native
->   retain counted reference (stored)
+>   retain std.rt_tests.stage_case.Resource [seen] (stored)
 >   retain counted reference (stored)
 >   release fn!(std.rt_tests.stage_case.Resource) -> usize $ std.time.Clock (overwritten)
 > std/rt_tests.stage_case/prepared_native

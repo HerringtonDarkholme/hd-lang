@@ -208,7 +208,10 @@ pub fn body(l: &mut Lower, shape: &Shape, fr: &Frame) -> Result[Func, string]:
     for (p, off) in &fr.bytes:
         at := l.slot(b.local_ty[usize(p)])?
         bytes[at] = off
-        l.homes[p] = at
+        if fr.of(p).is_none():
+            l.homes[p] = at
+        else:
+            l.fields[p] = at
     l.open_homes(&[])?
     l.clear_locals()?
     closure.plan(l)?
@@ -236,6 +239,9 @@ pub fn body(l: &mut Lower, shape: &Shape, fr: &Frame) -> Result[Func, string]:
             .None =>
                 to := l.local(p)?
                 l.set_all(&to, vs)
+                match l.fields.get(&p).copied():
+                    .Some(at) => l.write(at, 0, t, vs)?
+                    .None => pass
     for k in 0..passed.len():
         l.set(l.machine.row[k], passed[k])
     if l.counting:
