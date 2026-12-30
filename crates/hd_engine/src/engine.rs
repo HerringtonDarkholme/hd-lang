@@ -59,6 +59,7 @@ impl Config {
                 epochs: false,
                 counts: false,
                 records: false,
+                linked: false,
                 threads: usize::MAX,
             },
             stack: 512 << 10,
@@ -87,6 +88,14 @@ impl Config {
     pub fn record(&mut self, dir: &Path) -> &mut Self {
         self.options.records = true;
         self.records = Some(dir.to_owned());
+        self
+    }
+
+    /// Takes modules that hd's own link wrote for this engine, whose functions
+    /// may be in hd's low-level IR, which is not checked. No other module may
+    /// go to such an engine.
+    pub fn linked(&mut self, on: bool) -> &mut Self {
+        self.options.linked = on;
         self
     }
 

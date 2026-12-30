@@ -315,7 +315,11 @@ impl Module {
         let store = store.map(|store| Units {
             store,
             engine: engine.compatibility(),
-            module: Sha256::digest(wasm).into(),
+            // A module that one engine takes, another may refuse.
+            module: Sha256::new_with_prefix([engine.0.config.options.linked.into()])
+                .chain_update(wasm)
+                .finalize()
+                .into(),
         });
         let (layout, code) = compile::compile(wasm, &meta, engine.0.config.options, store)?;
         Module::of_code(engine, rest, meta, layout, code)
