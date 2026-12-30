@@ -9,6 +9,7 @@
 use pkg.emit.code.HEAP
 use pkg.emit.count.count_address
 use pkg.emit.emitter.Em
+use pkg.emit.layout.Cx
 use pkg.emit.op
 use pkg.emit.op.mem
 use pkg.emit.own.{again, because, operation, operation_reason, take}
@@ -63,10 +64,14 @@ pub fn signature(em: &Em, t: u32) -> Result[(u32, bool), string]:
 
 ## The parameter list, result and suspension of function value type `t`.
 pub fn function(em: &Em, t: u32) -> Result[(u32, u32, bool), string]:
-    view := match em.link.cx.pool.get(t):
+    function_type(&em.link.cx, t)
+
+## [`function`], of no emitter.
+pub fn function_type(cx: &Cx, t: u32) -> Result[(u32, u32, bool), string]:
+    view := match cx.pool.get(t):
         .Closure(_, _, _, sig, _, _) => sig
         _ => t
-    match em.link.cx.stripped(view):
+    match cx.stripped(view):
         .Fn(params, result, _, suspends, _, _) => .Ok((params, result, suspends))
         _ => .Err("a call of no function type")
 

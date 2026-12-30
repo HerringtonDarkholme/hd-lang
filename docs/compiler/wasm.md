@@ -907,14 +907,14 @@ there (`Of.Place`), whose parts may have some. A heap object's release glue
     lent on the call (`CallTarget.lends` of `selfhost/src/mono/program.hd`)
     and the instance, as Swift SIL fixes `@owned` and `@guaranteed`
     on each apply operand before IRGen: emission reads only those.
-    The boundary rows take back what that costs where they can
-    (`selfhost/src/emit/boundary.hd`): a
+    The link takes back what that costs where it can, in its own copy of
+    the body (`selfhost/src/memory/borrows.hd`): a
     function parameter an instance receives borrowed, which the body never
     stores, addresses or captures, and whose every read of all of it lends
     or is an argument a direct callee borrows at this instance too, takes
     no count on entry and none at those reads (`hash_of(a)` for `a: &T`,
-    or `notify(c)` forwarding `c: C` at `C = &Channel`); the reads join
-    `Em::loans` and the exit set skips the parameter.
+    or `notify(c)` forwarding `c: C` at `C = &Channel`): the reads become
+    `borrow` reads, and the parameter's drops go.
   - *The last part of a value* (`R_LAST_PART`): elaboration opens the
     `Drop` of a value whose other counted parts moves took before it in
     its block into the drop of the one part left (docs/compiler/tir-v2.md,
@@ -1825,7 +1825,8 @@ in selfhost/src/program/calls.hd reads, and the counts of the code it generates.
   parameter is borrowed: the caller keeps the argument alive for the
   call, and neither side counts it. A borrowed parameter the body owns
   (its exit set lists it: the body writes it, or a cell holds it) is
-  retained on entry and owned from then on. Only the parameter's type
+  retained on entry and owned from then on, which the body's entry
+  statement says (`Retain root Entry local $p`). Only the parameter's type
   decides, so every caller and the callee agree without reading each
   other's bodies (§4.3's header rule). A caller reads the types from the
   callee instance's own parameter locals, which

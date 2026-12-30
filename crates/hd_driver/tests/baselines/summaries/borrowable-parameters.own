@@ -166,9 +166,9 @@ fn add(all: &mut List[Bag], b: Bag) -> void:
 fn later(b: Bag) -> fn() -> usize:
 > app/main/later
 >   local $0 b: Bag [param read captured]
+>   %0 = Retain %10 Entry local $0 #0 : ()
 >   %1 = Retain %14 Entry local $0 #0 : ()
     fn() -> usize: b.items.len()
->   %0 = Retain %10 Entry captures #0 : ()
 >   %2 = Read borrow [$0 .items] : *List[string]
 >   %3 = LoanBegin %2 #0 : ()
 >   %4 = Read copy [*%2 .len] : usize

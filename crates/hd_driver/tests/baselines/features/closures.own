@@ -45,9 +45,9 @@ fn capture_call(s: string) -> usize:
 fn escape(s: string) -> fn() -> usize:
 > app/main/escape
 >   local $0 s: string [param read captured]
+>   %0 = Retain %8 Entry local $0 #0 : ()
 >   %1 = Retain %12 Entry local $0 #0 : ()
     fn() -> usize: s.len()
->   %0 = Retain %8 Entry captures #0 : ()
 >   %2 = Read borrow [$0] : string
 >   %3 = Call std/core/bytes_len[] (%2) : usize
 >   %4 = Break L0 %3 : never

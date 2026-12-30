@@ -14,9 +14,9 @@ struct Point:
 fn bump(p: *mut Point) -> fn() -> void:
 > app/main/bump
 >   local $0 p: *mut Point [param read captured]
+>   %0 = Retain %6 Entry local $0 #0 : ()
 >   %1 = Retain %10 Entry local $0 #0 : ()
     fn() -> void: p.x = p.x + 1
->   %0 = Retain %6 Entry captures #0 : ()
 >   %2 = Read copy [*$0 .x] : i32
 >   %3 = Prim Add [%2 1:i32] : i32
 >   %4 = Store [*$0 .x] %3 : ()

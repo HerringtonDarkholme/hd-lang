@@ -207,10 +207,11 @@ fn twice[T < Display](t: T) -> i32:
 >   %162 = Block - : string
 >   %163 = Scope %162 [] : string
 >   %164 = Store [$2] %163 : ()
+>   %165 = Retain %176 Entry local $2 #0 : ()
+>   %194 = Retain %204 Entry local $2 #0 : ()
 >   %211 = Drop [$2] : ()
 >   %212 = Block %210 : i32
     g := fn(n: i32): n + i32(s.len())
->   %165 = Retain %176 Entry captures #0 : ()
 >   %166 = Read copy [$3] : i32
 >   %167 = Read borrow [$2] : string
 >   %168 = Call std/core/bytes_len[] (%167) : usize
@@ -240,7 +241,6 @@ fn twice[T < Display](t: T) -> i32:
 >   %191 = Block - : ()
 >   %192 = If %189 [%191 -] : ()
 >   %193 = FlagClear [$4] #27 : ()
->   %194 = Retain %204 Entry captures #0 : ()
 >   %195 = Read copy [$5] : i32
 >   %196 = Read borrow [$2] : string
 >   %197 = Call std/core/bytes_len[] (%196) : usize

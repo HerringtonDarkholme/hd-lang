@@ -8,8 +8,6 @@
 ## Cost: O(1) lookups a statement, plus the values it counts. A body's own
 ## facts (`facts.hd`) are one pass over it, shared by its instances.
 use std.mem.replace
-use pkg.emit.boundary
-use pkg.emit.boundary.Entry
 use pkg.emit.cell
 use pkg.emit.closure
 use pkg.emit.code.I32
@@ -34,6 +32,7 @@ use pkg.tir.body.{
     BARE_LOCAL,
     Body,
     LOWERED,
+    L_PARAM,
     Place,
     PlaceRoot,
     Proj,
@@ -43,6 +42,7 @@ use pkg.tir.body.{
     is_const,
 }
 use pkg.tir.count.{
+    AT_ENTRY,
     AT_OPERATION,
     AT_VALUE,
     PART_ARGUMENTS,
@@ -276,58 +276,30 @@ pub fn counted(em: &mut Em, t: u32) -> Result[Counted, string]:
 
 # Entry and exit.
 
-## Takes the count of each parameter in `plocals` as its entry says, and learns
-## what lends ([`boundary.plan`]).
-pub fn enter(
-    em: &mut Em,
-    plocals: &List[u32],
-    lends: u64,
-    suspends: bool,
-    suspending: bool,
-    cold: bool,
-) -> Result[void, string]:
-    rows := boundary.plan(em, plocals, lends, suspends, suspending, cold)?
-    let mut entries: Map[u32, (u8, Reason)] = {}
-    for (l, entry) in &rows.entry:
-        entries[l] = match entry:
-            .Lent =>
-                em.borrowed[l] = true
-                continue
-            .Retain(why) => (ALL, why.clone())
-            .Transfer(why) => (THIN, why.clone())
-    if em.sub != 0:
-        let mut lent: Map[u32, bool] = {}
-        for l in &rows.borrowed:
-            lent[*l] = true
-        let mut params: Map[u32, bool] = {}
-        for l in plocals:
-            params[*l] = true
-        closure.retain_captures(em, &lent, &params)?
+## Takes the counts that the body says its function takes on entry: of a
+## parameter, or of a copy or a shared cell that a closure's code holds.
+pub fn enter(em: &mut Em) -> Result[void, string]:
     b := em.b
-    let mut held = [for l in entries.keys() => *l]
-    held.sort()
-    for l in held:
-        let (portion, why) = entries[&l].clone()
+    for x in &em.census.lends[usize(em.sub)]:
+        em.loans[*x] = true
+    root := b.sub_root[usize(em.sub)]
+    for (l, why) in em.facts.stated.locals(root, tag.RETAIN, AT_ENTRY):
         let .Some(ls) = em.locals.get(&l).copied() else:
             continue
         t := b.local_ty[usize(l)]
-        was := because(em, why)
-        if portion == ALL:
-            count_locals(em, ls, t, true)?
+        param := b.local_flags[usize(l)] & L_PARAM != 0
+        was := because(em, from_word(why))
+        if param && em.sub != 0 && input_transfers(em, t):
+            # The native owner came with this argument: only the counts its
+            # caller lent are taken.
+            count_portion(em, &Lies.Locals(ls.clone()), t, THIN, true)?
+        else if !param && em.is_cell(l):
+            em.code.get(ls[0])
+            count.count_address(&mut em.code, em.link.runtime.retain, true, true)
         else:
-            enter_transfer(em, ls, t)?
+            count_locals(em, ls, t, true)?
         again(em, was)
     .Ok(())
-
-## The native owner came with this argument: only the counts its caller lent
-## are taken.
-fn enter_transfer(em: &mut Em, ls: &List[u32], t: u32) -> Result[void, string]:
-    if !em.link.cx.flag(t, INPUT_TRANSFER):
-        count_portion(em, &Lies.Locals(ls.clone()), t, ALL, true)
-    else if em.link.cx.flag(t, INPUT_THIN):
-        count_portion(em, &Lies.Locals(ls.clone()), t, THIN, true)
-    else:
-        .Ok(())
 
 ## A part of a function value's argument whose count stays with the caller:
 ## where its values start, or its bytes in an argument kept by address, its
@@ -617,7 +589,7 @@ pub fn drop(em: &mut Em, w: u32, reason: u32) -> Result[void, string]:
         # What a store overwrites in a cell is the value there.
         if reason == R_OVERWRITTEN && em.is_cell(l):
             return drop_part(em, &Place { root: .Local(l), proj: [] })
-        if em.borrowed.contains_key(&l) || indirect.release(em, l)?:
+        if indirect.release(em, l)?:
             return .Ok(())
         # Nothing reads the local after an exit's drop, and a store writes
         # it after an overwrite's.
@@ -694,7 +666,7 @@ fn drop_part(em: &mut Em, p: &Place) -> Result[void, string]:
                 base = .Some((cell.cell_of(em, l)?, 0))
             else:
                 # A borrowed local's value is its lender's.
-                if em.borrowed.contains_key(&l) || em.loan_locals.contains_key(&l):
+                if em.loan_locals.contains_key(&l):
                     return .Ok(())
                 base = em.homes.locals.get(&l).copied()
                 if base.is_none():
@@ -870,7 +842,7 @@ pub fn loan_end(em: &mut Em, w: u32) -> Result[void, string]:
     let (t, held) = match p.root:
         .Local(l) =>
             # A home's address stays: the next round's value goes there.
-            if em.borrowed.contains_key(&l) || em.homes.locals.contains_key(&l):
+            if em.homes.locals.contains_key(&l):
                 return .Ok(())
             (em.b.local_ty[usize(l)], em.locals.get(&l).copied())
         .Value(v) => (em.ty_of(v), em.held(v))

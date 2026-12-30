@@ -15,7 +15,7 @@
 ## Cost: a few passes over a body that has a copy, and a sort of the
 ## statements around each use of what a copy reads.
 use std.cmp.min
-use pkg.emit.boundary.lends_operand
+use pkg.emit.census.lends_operand
 use pkg.emit.layout.Cx
 use pkg.program.sites.Counts
 use pkg.emit.sym.Reason

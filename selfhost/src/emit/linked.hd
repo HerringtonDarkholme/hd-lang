@@ -14,14 +14,17 @@
 ## instruction, by which the request names calls and loans.
 ##
 ## Cost: each pass is linear in the body and in the calls asked of it.
-use pkg.emit.request.{HELD, Inst, Link, PROMOTE_ARGS, ROOT, SUSPENDS}
+use pkg.emit.provider.function_type
+use pkg.emit.request.{HELD, Inst, Link, PROMOTE_ARGS, READY, ROOT, SUSPENDS}
+use pkg.memory.borrows
+use pkg.memory.borrows.Convention
 use pkg.memory.by_value
 use pkg.memory.by_value.Takes
 use pkg.memory.flags
 use pkg.memory.verify.check
 use pkg.tir.body.Body
 use pkg.tir.tag
-use pkg.tir.topo.subs
+use pkg.tir.topo.{is_await, subs}
 use pkg.types.intern.NONE
 
 ## What the link asks of one function of a body.
@@ -39,8 +42,10 @@ pub fn run(link: &mut Link, at: u32, b: &mut Body, asks: &List[Ask]) -> Result[v
     let (calls, awaits) = (takes(link, b, asks), counting(b, asks))
     by_value.run(&mut link.cx, b, &calls, &awaits)?
     flags.run(&mut link.cx, b)
+    functions := conventions(link, b, asks)?
+    borrows.run(&mut link.cx, b, &functions)?
     if link.verifies():
-        match check(&mut link.cx, b):
+        match check(&mut link.cx, b).or_else(fn(): borrows.check(&mut link.cx, b, &functions)):
             .Some(why) => return .Err("a pass of the link: $why")
             .None => pass
     .Ok(())
@@ -69,6 +74,59 @@ fn takes(link: &Link, b: &Body, asks: &List[Ask]) -> List[Takes]:
                     out.push(Takes { call, args, promoted: false })
                 _ => pass
     out
+
+# How each of `asks` is called, as `pkg.emit.emitter` makes it: with a frame
+# or without, and its parameters lent or not.
+fn conventions(link: &mut Link, b: &Body, asks: &List[Ask]) -> Result[List[Convention], string]:
+    let mut out: List[Convention] = []
+    for ask in asks:
+        inst := ask.inst
+        if inst.sub != 0:
+            let made: usize? = .None
+            for i in 0..b.len():
+                if b.tags[i] == tag.CLOSURE && b.a[i] == inst.sub:
+                    made = .Some(i)
+                    break
+            let .Some(i) = made else:
+                return .Err("a closure's code of no closure")
+            let (_, _, suspends) = function_type(&link.cx, b.ty[i])?
+            out.push(Convention { sub: inst.sub, lends: 0, framed: suspends, by_type: !suspends })
+            continue
+        suspends := inst.flags & SUSPENDS != 0
+        # A root that never waits ends on its first poll: a plain function.
+        framed := (
+            suspends
+            && !ask.cold
+            && (inst.flags & (ROOT | HELD) != ROOT || waits(link, b, inst)?)
+        )
+        out.push(Convention { sub: 0, lends: inst.lends, framed, by_type: ask.cold || !suspends })
+    .Ok(out)
+
+# Whether some point of the body's own function may wait: one that calls no
+# body known to complete at once.
+fn waits(link: &mut Link, b: &Body, inst: &Inst) -> Result[bool, string]:
+    if !b.tags.any(fn(t): is_await(*t)):
+        return .Ok(false)
+    sub := subs(b)
+    for i in 0..b.len():
+        if sub[i] != 0 || !is_await(b.tags[i]):
+            continue
+        if b.tags[i] != tag.AWAIT:
+            return .Ok(true)
+        ready := match inst.calls.get_ref(&u32(i)):
+            .Some(.Dyn(_)) =>
+                match link.signed.as_mut():
+                    .Some(signed) =>
+                        signed.call(&mut link.cx, b, i).is_some_and(fn(to): to.ready)
+                    .None => false
+            .Some(.Call(c)) =>
+                match &c.kind:
+                    .Instance(at) => link.callees[usize(at)].flags & READY != 0
+                    _ => false
+            _ => false
+        if !ready:
+            return .Ok(true)
+    .Ok(false)
 
 ## The instruction that the request calls `i`: the one call of a function
 ## reference's body has no number there ([`Inst.calls`]).

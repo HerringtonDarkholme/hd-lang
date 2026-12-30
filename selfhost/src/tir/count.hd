@@ -42,6 +42,9 @@ pub let PART_DYNAMIC_RECEIVER: u32 = 10
 pub let R_LAST_USE: u32 = 2
 pub let R_OVERWRITTEN: u32 = 3
 pub let R_CANCELLED: u32 = 4
+## A count whose owner is another by design, as a frame's of what its body
+## borrows.
+pub let R_BY_DESIGN: u32 = 8
 pub let R_EXIT_DROP: u32 = 9
 ## A `Drop` of the one counted part that earlier takes in its block leave of
 ## a value. It ends the value, which holds the variants on the way.
@@ -173,6 +176,17 @@ impl Stated:
         if low < end && (self.rows[low]._1, self.rows[low]._2) == want:
             return .Some(self.rows[low]._3)
         .None
+
+    ## The locals that instruction `target` states a count of tag `tag` of at
+    ## `at`, in order, each with why. Cost: its own counts.
+    pub fn locals(&self, target: u32, tag: u8, at: u32) -> List[(u32, u32)]:
+        if self.from.is_empty():
+            return []
+        rows := self.rows.slice(
+            usize(self.from[usize(target)]),
+            usize(self.from[usize(target) + 1]),
+        )
+        [for (_, of, index, reason) in rows if of == what(tag, at, PART_LOCAL) => (index, reason)]
 
 ## The insertion point just after instruction `i`, as (block, position):
 ## past the count statements that follow it, which stay next to their

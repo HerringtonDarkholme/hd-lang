@@ -1215,20 +1215,17 @@ impl['a] Machine['a]:
         if info.part == PART_LOCAL && info.at == AT_ENTRY:
             if self.owned.contains(&info.index):
                 return .Ok(())
-            held := self.rooms[usize(self.locals[usize(info.index)])].held
+            l := info.index
+            if self.frames.is_empty():
+                held := self.rooms[usize(self.locals[usize(l)])].held
+                return self.retain(&held)
+            # What a closure keeps for its body, or a copy that it holds.
+            if self.kept.contains(&l):
+                return .Ok(())
+            held := match self.cells.get(&l).copied():
+                .Some(c) => Held.Object(c)
+                .None => self.rooms[usize(self.locals[usize(l)])].held
             return self.retain(&held)
-        if info.part == PART_CAPTURES && info.at == AT_ENTRY:
-            # A body that owns its captures copies each one it holds.
-            let .Some(o) = self.frames.last() else:
-                return self.fault("counts the captures of no closure")
-            for (l, _) in self.captured(self.objects[usize(o)].body):
-                if self.kept.contains(&l):
-                    continue
-                held := match self.cells.get(&l).copied():
-                    .Some(c) => Held.Object(c)
-                    .None => self.rooms[usize(self.locals[usize(l)])].held
-                self.retain(&held)?
-            return .Ok(())
         if info.part != PART_RESULT || info.at != AT_VALUE:
             return .Err(.Skip("a count of part ${info.part} at ${info.at}"))
         held := self.value(self.b.a[i])

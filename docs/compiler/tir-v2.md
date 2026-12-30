@@ -818,6 +818,17 @@ statement is that an LLVM backend could lower it as written.
   it makes from the body at hand. They keep instruction numbers and write
   their facts as TIR, as LLVM's link-time passes rewrite the merged module
   and not its files.
+- **Conventions** ([borrows.hd](../../selfhost/src/memory/borrows.hd), on
+  the link's copy). A stored body states a count on entry for each
+  parameter and each capture that it owns (`Retain root Entry local $l`),
+  and may ask whether its function has one to release (`ParamOwned`): how a
+  function is called is the link's to say. Where a parameter arrives with
+  its count, or the body only borrows it, the statement goes; a borrowed
+  one loses its drops too, and its reads are `borrow`s. A frame that no
+  point waits in ends what its body borrows (`Release root FrameDrop local
+  $l`). No `ParamOwned` is left, and a backend runs the entry statements
+  it finds. Swift's `OwnershipModelEliminator` lowers a function's
+  ownership to its final convention in the same way.
 - **Layout** is `pkg.emit.layout`, shared by the passes and every backend:
   scalar leaves with offsets, rustc's field order and enum tag or niche
   choice ([layout.hd](../../selfhost/src/emit/layout.hd)).

@@ -51,6 +51,7 @@ use pkg.tir.count.{
     PART_CAPTURES,
     PART_CHILD,
     PART_LOCAL,
+    PART_LOCAL,
     PART_REFERENT,
     PART_ROW,
 }
@@ -375,7 +376,7 @@ fn release_glue(em: &mut Em, made: &Made, f: &Frame) -> Result[Func, string]:
     let mut owned = f.owned.clone()
     owned.extend(f.flags.clone())
     for l in &owned:
-        if em.loan_locals.contains_key(l) || em.borrowed.contains_key(l):
+        if em.loan_locals.contains_key(l):
             continue
         match em.locals.get(l):
             .Some(ls) => places.push((*l, *ls))
@@ -416,12 +417,12 @@ fn release_glue(em: &mut Em, made: &Made, f: &Frame) -> Result[Func, string]:
     if made.ready:
         unless_exited(em)
     for l in &made.plocals:
-        if !em.borrowed.contains_key(l):
+        let .Some(why) = own.stated_reason(em, tag.RELEASE, AT_FRAME_DROP, PART_LOCAL, *l) else:
             continue
         ls := em.computed_local(*l)
         if [for x in &*ls if f.at(*x).is_none() => *x].is_empty():
             loaded := load_saved(em, f, ls)?
-            was := because(em, .ByDesign)
+            was := because(em, why)
             release_locals(em, &loaded, em.b.local_ty[usize(*l)])?
             again(em, was)
     if made.ready:

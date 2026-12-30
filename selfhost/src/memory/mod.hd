@@ -1,4 +1,4 @@
 ## Where a function keeps its values, once a link knows its calls: the passes
 ## that `pkg.emit.linked` runs on the link's own copy of a body. Each writes
 ## what it decides into the body, for whatever backend reads it next.
-pub use self.{by_value, flags, verify}
+pub use self.{borrows, by_value, flags, verify}

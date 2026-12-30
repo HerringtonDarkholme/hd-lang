@@ -10,16 +10,16 @@ fn generic(captured: string) -> (fn(i32) -> (string, i32), fn(string) -> (string
 > app/main/generic
 >   local $0 captured: string [param read captured]
 >   %0 = Retain %7 Entry local $0 #0 : ()
-    fn pair[T](value: T) -> (string, T):
->   %6 = Drop [$0] : ()
->   %7 = Block %5 : (fn(i32) -> (string, i32), fn(string) -> (string, string))
->   %8 = Retain %10 Entry captures #0 : ()
->   %9 = Drop [$0] : ()
->   %10 = Block - : ()
+>   %8 = Retain %10 Entry local $0 #0 : ()
 > app/main/generic#1
 >   local $0 captured: string [read captured]
 >   local $1 value: i32 [param read]
->   %0 = Retain %5 Entry captures #0 : ()
+>   %0 = Retain %5 Entry local $0 #0 : ()
+    fn pair[T](value: T) -> (string, T):
+>   %6 = Drop [$0] : ()
+>   %7 = Block %5 : (fn(i32) -> (string, i32), fn(string) -> (string, string))
+>   %9 = Drop [$0] : ()
+>   %10 = Block - : ()
 >   %5 = Block %4 : (string, i32)
 >   %6 = Closure #1 : fn(i32) -> (string, i32)
 >   %7 = Drop [%6] : ()
@@ -48,6 +48,7 @@ fn counter() -> (fn!() -> usize):
 >   local $0 count: usize [read assigned captured captured-assigned]
 >   %0 = Box #0 #1 : ()
 >   %1 = Store [$0] 0:usize : ()
+>   %6 = Retain %14 Entry local $0 #0 : ()
 >   %18 = Drop [$0] : ()
 >   %19 = Block %15 : fn!() -> usize
     fn!() -> usize:
@@ -55,7 +56,6 @@ fn counter() -> (fn!() -> usize):
 >   %3 = Retain %14 Materialize row #0 : ()
 >   %4 = Release %14 FrameDrop row #2 : ()
 >   %5 = Retain %14 Cold captures #0 : ()
->   %6 = Retain %14 Entry captures #0 : ()
 >   %13 = Drop [$0] : ()
 >   %14 = Block %11 : usize
 >   %15 = Closure #1 : fn!() -> usize
@@ -88,10 +88,10 @@ fn framed() -> usize:
 >   local $1 next: closure fn() -> usize [read assigned]
 >   %0 = Box #0 #0 : ()
 >   %1 = Store [$0] 0:usize : ()
+>   %2 = Retain %10 Entry local $0 #0 : ()
 >   %19 = Drop [$0] : ()
 >   %20 = Block %16 : usize
     let mut next = fn() -> usize:
->   %2 = Retain %10 Entry captures #0 : ()
 >   %9 = Drop [$0] : ()
 >   %10 = Block %7 : usize
 >   %11 = Closure #1 : closure fn() -> usize

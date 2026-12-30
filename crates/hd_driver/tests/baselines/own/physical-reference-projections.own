@@ -2,7 +2,7 @@
 app/main/impl Probes.captured_copy
   local $0 value: string [param read captured]
   local $1 borrowed: &string [:= read assigned]
-  %0 = Retain %14 Entry captures #0 : ()
+  %0 = Retain %14 Entry local $0 #0 : ()
   %1 = Retain %19 Entry local $0 #0 : ()
   %2 = Ref local [$0] : &string
   %3 = LoanBegin %2 #0 : ()

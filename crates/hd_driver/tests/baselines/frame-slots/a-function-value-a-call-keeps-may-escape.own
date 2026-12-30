@@ -81,6 +81,8 @@ fn run(xs: List[string], g: fn(fn() -> void) -> void) -> usize:
 >   local $9 x: string [read assigned]
 >   %0 = Box #2 #1 : ()
 >   %1 = Store [$2] 0:usize : ()
+>   %55 = Retain %62 Entry local $2 #0 : ()
+>   %73 = Retain %80 Entry local $2 #0 : ()
 >   %87 = Drop [$2] : ()
 >   %88 = Intrinsic ParamOwned [1:i32] : bool
 >   %89 = Drop [$1] : ()
@@ -138,7 +140,6 @@ fn run(xs: List[string], g: fn(fn() -> void) -> void) -> usize:
 >   %53 = Block - : ()
 >   %54 = Scope %53 [] : ()
     later := keep(fn() -> void: n += 1)
->   %55 = Retain %62 Entry captures #0 : ()
 >   %56 = Read copy [$2] : usize
 >   %57 = Prim Add [%56 1:usize] : usize
 >   %58 = Store [$2] %57 : ()
@@ -158,7 +159,6 @@ fn run(xs: List[string], g: fn(fn() -> void) -> void) -> usize:
 >   %71 = Drop [%68] : ()
     g(fn() -> void: n += 2)
 >   %72 = Read borrow [$1] : fn(fn() -> ()) -> ()
->   %73 = Retain %80 Entry captures #0 : ()
 >   %74 = Read copy [$2] : usize
 >   %75 = Prim Add [%74 2:usize] : usize
 >   %76 = Store [$2] %75 : ()

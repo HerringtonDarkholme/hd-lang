@@ -23,7 +23,7 @@ use pkg.emit.provider
 use pkg.emit.request.OPTIMIZED
 use pkg.emit.sym.{Counted, Helper, Reason, RowAdapter, RowEntry, Sym, with_parts}
 use pkg.tir.body.{S_FRAME_ENV, S_ONCE}
-use pkg.tir.count.{AT_ENTRY, PART_CAPTURES, PART_OPERAND}
+use pkg.tir.count.{PART_CAPTURES, PART_OPERAND}
 use pkg.tir.tag
 use pkg.hash.xxh3.Hash128
 use pkg.types.intern.NONE
@@ -148,11 +148,7 @@ pub fn make(em: &mut Em, i: u32) -> Result[void, string]:
     key := match em.calls.get(&i):
         .Some(.Closure(key)) => key
         _ => return .Err("a closure of no code")
-    let mut caps = captures(em, i)
-    for k in 0..caps.len():
-        # A lent parameter has no count to move.
-        if em.borrowed.contains_key(&caps[k].local):
-            caps[k].moved = false
+    caps := captures(em, i)
     match image(em, em.ty_of(i)):
         .Some(repr) => return value(em, i, key, repr, &caps)
         .None => pass
@@ -452,8 +448,6 @@ pub fn load_captures(em: &mut Em, ci: u32, env: u32) -> Result[void, string]:
             ls := em.local(l)?
             em.code.get(env)
             em.code.set(ls[0])
-            if env == 0:
-                em.borrowed[l] = true
         .None => pass
     caps := captures(em, ci)
     if caps.is_empty():
@@ -481,8 +475,6 @@ pub fn load_captures(em: &mut Em, ci: u32, env: u32) -> Result[void, string]:
             em.code.set(ls[n])
         if boxed:
             cell.param_cell(em, l, ls)?
-        if shared && env == 0:
-            em.borrowed[l] = true
     if env == 0 && runs_once(em):
         give_up(em, env)
     .Ok(())
@@ -581,35 +573,3 @@ pub fn call(em: &mut Em, i: u32, callee: u32) -> Result[void, string]:
     em.results(i, if suspends: em.ty_of(i) else: result)?
     own.arguments_ended(em, i, &args)
     provider.release(em, i, made)
-
-## Takes a count on each capture held by value or shared, for a body that
-## the entry statement of its root says owns them.
-pub fn retain_captures(
-    em: &mut Em,
-    lent: &Map[u32, bool],
-    params: &Map[u32, bool],
-) -> Result[void, string]:
-    let mut held = em.locals.numbers()
-    held.sort()
-    takes := em.b.sub_flags[usize(em.sub)] & S_ONCE != 0
-    let copies: Reason? = if takes:
-        .None
-    else:
-        own.stated_reason(em, tag.RETAIN, AT_ENTRY, PART_CAPTURES, 0)
-    for l in &held:
-        if params.contains_key(l):
-            continue
-        if em.borrowed.contains_key(l) || lent.contains_key(l):
-            em.borrowed[*l] = true
-            continue
-        let .Some(why) = &copies else:
-            continue
-        was := because(em, why.clone())
-        ls := em.locals[l]
-        if em.is_cell(*l):
-            em.code.get(ls[0])
-            count_address(&mut em.code, em.link.runtime.retain, true, true)
-        else:
-            count_locals(em, ls, em.b.local_ty[usize(*l)], true)?
-        again(em, was)
-    .Ok(())
