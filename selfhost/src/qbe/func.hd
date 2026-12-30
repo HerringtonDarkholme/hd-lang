@@ -295,6 +295,13 @@ impl Func:
         self.defs.push(.Other)
         u32(self.defs.len() - 1)
 
+    ## So many, and gives the first.
+    pub fn temporaries(&mut self, count: usize) -> u32:
+        first := u32(self.defs.len())
+        for _ in 0..count:
+            self.defs.push(.Other)
+        first
+
     pub fn new_label(&mut self) -> u32:
         self.labels += 1
         self.labels - 1

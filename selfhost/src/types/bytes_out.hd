@@ -214,6 +214,12 @@ impl BytesOut:
             rest >>= 7
         size
 
+    ## Takes the bytes from `at` on back.
+    pub fn cut(&mut self, at: usize) -> List[u8]:
+        out := byte_slice(&self.bytes, at, self.at)
+        self.at = at
+        out
+
     ## The bytes written.
     pub fn done(self) -> List[u8]:
         let mut out = self.bytes

@@ -80,8 +80,12 @@ pub struct Il:
     # and by such a number which of them it is, from 1 on, or 0 if none.
     symbols: List[u32]
     known: List[u32]
-    # Where the function's record starts.
+    # Where the function's record starts, and the code of its first block.
     record: usize
+    first: usize
+    # The temporaries that hold the addresses of its frame's bytes, and how many
+    # there are.
+    slots: List[(u32, u32)]
     # The symbols of the entries and the requests, after those of functions.
     entries: u32
     requests: u32
@@ -97,6 +101,8 @@ pub fn il(functions: usize, types: usize) -> Il:
         symbols: [],
         known: List::filled(functions + types + REQUESTS.len(), 0),
         record: 0,
+        first: 0,
+        slots: [],
         entries,
         requests: entries + u32(types),
         weight: 0,
@@ -168,13 +174,27 @@ impl Il:
         for k in 0..params.len():
             self.out.u32(class(params[k]) | (u32(k) << 4))
         self.label(0)
+        self.first = self.out.written()
 
     ## Ends the function, which has so many temporaries and blocks.
+    ##
+    ## Cost: the function's words move once if its frame has bytes.
     pub fn end(&mut self, temporaries: usize, blocks: u32) -> void:
+        if !self.slots.is_empty():
+            code := self.out.cut(self.first)
+            for (to, size) in replace(&mut self.slots, []):
+                by := if size <= 4: ops.ALLOC4 else if size <= 8: ops.ALLOC8 else: ops.ALLOC16
+                self.one(to, I64, by, .Const(i64(size)))
+            self.out.bytes(&code, 0, code.len())
         length := (self.out.written() - self.record) / 4
         self.out.set_u32(self.record + 4, u32(length))
         self.out.set_u32(self.record + 16, u32(temporaries))
         self.out.set_u32(self.record + 20, blocks)
+
+    ## `to` is the address of `size` bytes of the function's frame, the same ones
+    ## each time: QBE has them where the first block asks, wherever this is.
+    pub fn slot(&mut self, to: u32, size: u32) -> void:
+        self.slots.push((to, size))
 
     ## Says after a function's end where its body is in the module, which its
     ## symbols are, and which bodies are in it in place of calls, whose

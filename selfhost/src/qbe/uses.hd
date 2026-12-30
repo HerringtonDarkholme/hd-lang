@@ -13,6 +13,7 @@
 ## once, and its code would lie between code that runs.
 ##
 ## Cost: one pass over the code of the module, for each thread that compiles.
+use pkg.low.stored.weighed
 use pkg.qbe.instruction.{DIRECT, next, starts}
 use pkg.qbe.wasm.{Bytes, Module}
 
@@ -94,13 +95,13 @@ pub fn uses_of(module: &Module, r: &mut Bytes) -> Uses:
             _ := r.index()
             _ := r.u8()
         let sum: u32 = 1
-        # One that is not Wasm is in no other's place, and no other in its.
-        let direct = false
         while r.at < end:
             i := next(r)
             if i.number == DIRECT:
-                direct = true
-                sum = MOST_ONCE
+                own := direct(&mut uses, k, imported, r, i.from)
+                sum += own
+                hot = if ran > 0.0: own + 1 else: 0
+                break
             own := cost(i.number, r.at - i.from)
             sum += own
             if ran > 0.0:
@@ -113,12 +114,7 @@ pub fn uses_of(module: &Module, r: &mut Bytes) -> Uses:
             if (i.number == 0x10 || i.number == 0x12) && usize(i.a) >= imported:
                 callee := usize(i.a) - imported
                 known := uses[callee].caller
-                uses[callee].caller = if (
-                    known == NOBODY
-                    && !direct
-                    && !is_last(r)
-                    && (!counted || ran > 0.0)
-                ):
+                uses[callee].caller = if known == NOBODY && !is_last(r) && (!counted || ran > 0.0):
                     u32(k)
                 else:
                     MORE
@@ -141,6 +137,32 @@ pub fn uses_of(module: &Module, r: &mut Bytes) -> Uses:
             uses[k].moved = true
             uses[to].with += of.with
     Uses { uses, started, sites: site }
+
+# Notes what the function `k`, whose stored form is at `from`, calls by the
+# names at `r`'s place, up to the function's end, and gives its cost.
+fn direct(uses: &mut List[Use], k: usize, imported: usize, r: &mut Bytes, from: usize) -> u32:
+    after := r.at
+    r.at = from
+    _ := r.number()
+    let (sum, calls) = weighed(&r.bytes, r.at)
+    r.at = after
+    let mut names: List[u32] = []
+    while true:
+        i := next(r)
+        match i.number:
+            0x0B => break
+            # The sum of the two names before it is one.
+            0x6A => _ := names.pop()
+            0x10 if usize(i.a) >= imported => names.push(u32(i.a) - u32(imported))
+            _ => names.push(NOBODY)
+    let mut caller = List::filled(names.len(), MORE)
+    for name in calls:
+        caller[usize(name)] = u32(k)
+    for (name, callee) in names.iter().enumerate():
+        if *callee != NOBODY:
+            of := &mut uses[usize(*callee)]
+            of.caller = if of.caller == NOBODY: caller[name] else: MORE
+    sum
 
 impl Uses:
     ## Which of the module's counts is the function's first.

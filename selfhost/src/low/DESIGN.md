@@ -90,8 +90,9 @@ programs that are slower than on Wasmtime are the test of the code's speed.
 which start with a byte that is no Wasm instruction, and after them one
 instruction for each thing it names (a call, a static address, a variable of the
 instance's). The link patches those as it does a packed Wasm function's, and
-adds no code to it. `qbe/code.hd` reads both, and a call's place in a trace is
-that of its name.
+adds no code to it. `qbe/code.hd` reads both and puts a small body of either
+kind in place of its calls (`qbe/uses.hd`). A call's place in a trace is that of
+its name.
 
 **A call's ABI** is the Wasm emitter's worker: one value a leaf, a reference for
 a value in memory, which the caller keeps unchanged, and the last parameter for
@@ -104,4 +105,4 @@ the program's stack, with its check, where a reference does.
 
 Counts and drops, closures and trait values, providers, inits, suspension,
 `Box`, `DefaultCall`, float remainder and power, and some of the runtime's
-intrinsics (`mem_grow`). Inlining at the engine takes Wasm functions only.
+intrinsics (`mem_grow`).

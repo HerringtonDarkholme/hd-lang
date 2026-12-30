@@ -293,6 +293,73 @@ pub fn restored(bytes: &List[u8], at: usize) -> Func:
                 break
     f
 
+# What an instruction costs in place of a call, as `pkg.qbe.uses` counts it for
+# Wasm's: nothing for one that only names a value or a block.
+fn cost(op: Op) -> u32:
+    match op:
+        .Param => 0
+        .Const => 0
+        .Named => 0
+        .Get => 0
+        .Set => 0
+        .Heap => 0
+        # An access adds what it is given.
+        .WidenU => 0
+        .Offset => 0
+        .Result => 0
+        .Jump => 0
+        .Return => 0
+        .Stop => 0
+        .Call => 3
+        .CallValue => 3
+        .Copy => 2
+        .Move => 3
+        .Fill => 3
+        # The program's stack may move.
+        .Slot => 2
+        _ => 1
+
+## What the function that [`stored`] wrote at `at` of `bytes` costs in place of
+## a call, and the names of the functions that it calls and goes on after.
+##
+## Cost: one pass over the bytes, which makes no function of them.
+pub fn weighed(bytes: &List[u8], at: usize) -> (u32, List[u32]):
+    let mut r = From { bytes, at }
+    for _ in 0..3:
+        types := usize(r.small())
+        r.at += types
+    let sum: u32 = 0
+    let mut calls: List[u32] = []
+    let called: u32? = .None
+    for _ in 0..r.small():
+        while true:
+            op := OPS[usize(r.u8())]
+            second := r.u8()
+            match called:
+                .Some(name) if op != .Stop => calls.push(name)
+                _ => pass
+            called = .None
+            sum += cost(op)
+            few := second >> COUNT
+            for _ in 0..(if few == MANY: r.small() else: u64(few)):
+                _ := r.small()
+            imm := if second & IMM != 0: r.small() else: 0
+            if second & MORE != 0:
+                r.at += 2
+            match op:
+                .Call => called = .Some(u32(imm))
+                .Jump =>
+                    _ := r.small()
+                    break
+                .Branch =>
+                    _ := r.small()
+                    _ := r.small()
+                    break
+                .Return => break
+                .Stop => break
+                _ => pass
+    (sum, calls)
+
 tests:
     use std.testing.assert_equal
 
@@ -329,3 +396,13 @@ tests:
         assert_equal(&g.imm, &f.imm)
         assert_equal((&g.size, &g.known), (&f.size, &f.known))
         assert_equal((&g.blocks, &g.next), (&f.blocks, &f.next))
+        # The call and the branch, and the load.
+        assert_equal(weighed(&bytes, 2), (5, [300]))
+
+    it("a call that a function does not go on after is none that its body replaces"):
+        let mut f = Func {}
+        _ := f.block()
+        _ := f.add(.Call, .None, &[], imm=7)
+        _ := f.add(.Call, .None, &[], imm=8)
+        _ := f.add(.Stop, .None, &[])
+        assert_equal(weighed(&stored(&f), 0), (6, [7]))
