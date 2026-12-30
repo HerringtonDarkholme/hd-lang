@@ -30,7 +30,6 @@ use pkg.layout.shims.IN_PLACE
 use pkg.tir.body.{
     BARE_LOCAL,
     Body,
-    ENV_FRAME,
     LOWERED,
     L_PARAM,
     Place,
@@ -39,14 +38,11 @@ use pkg.tir.body.{
     READ_BORROW,
     READ_COPY,
     READ_MOVE,
-    REF_FRAME,
-    S_FRAME_ENV,
     is_const,
 }
 use pkg.tir.count.{
     AT_ENTRY,
     AT_OPERATION,
-    AT_VALUE,
     PART_ARGUMENTS,
     PART_OPERAND,
     PART_PLACE,
@@ -203,7 +199,7 @@ pub fn take(em: &mut Em, r: u32, user: u32) -> bool:
 ## One count more on value `r`, for a place that keeps a copy. A constant is
 ## static data, which has no count.
 pub fn retain_copy(em: &mut Em, r: u32) -> Result[void, string]:
-    if r == NONE || is_const(r) || frame_value(em, r):
+    if r == NONE || is_const(r):
         return .Ok(())
     if !em.tracked(em.ty_of(r)):
         return .Ok(())
@@ -238,10 +234,6 @@ pub fn operation(em: &Em, target: u32, t: u8, part: u32, index: u32) -> bool:
 ## Why it states that count.
 pub fn operation_reason(em: &Em, target: u32, t: u8, part: u32, index: u32) -> Reason?:
     em.facts.stated.reason(target, t, AT_OPERATION, part, index).map(from_word)
-
-## Whether a `Retain` at the definition of value `v` says it holds a count.
-pub fn result_retained(em: &Em, v: u32) -> bool:
-    em.facts.stated.reason(v, tag.RETAIN, AT_VALUE, PART_RESULT, 0).is_some()
 
 ## One count less on the `t` value that `Store` `i` overwrites.
 pub fn release_old(em: &mut Em, i: u32, lies: &Lies, t: u32) -> Result[void, string]:
@@ -322,20 +314,7 @@ pub struct Ended:
     pub flag: u32
     lent: List[Lent]
 
-## Whether value `v` is an uncounted frame-promoted object, by O(1) lookup in
-## [`Body.frame_objects`].
-pub fn frame_value(em: &Em, v: u32) -> bool:
-    if v == NONE || is_const(v):
-        return false
-    em.frame_objects.values.get(usize(v)).unwrap_or(false)
-
-## Whether local `l` is an unaddressed single-store root local holding an
-## uncounted frame-promoted object, by O(1) lookup in [`Body.frame_objects`].
-pub fn frame_local(em: &Em, l: u32) -> bool:
-    em.frame_objects.locals.get(usize(l)).unwrap_or(false)
-
-## The single-pass [`Body.frame_objects`] classification for sub-body 0, and the
-## arguments that a call through a value ends.
+## Finds the arguments that a call through a value ends.
 pub fn classify(em: &mut Em) -> Result[void, string]:
     b := em.b
     rows := em.facts.rows[usize(em.sub)].clone()
@@ -344,28 +323,7 @@ pub fn classify(em: &mut Em) -> Result[void, string]:
         i := usize(*row)
         if b.tags[i] == tag.CALL_VALUE && operation(em, *row, tag.RELEASE, PART_ARGUMENTS, 0):
             end_arguments(em, b.a[i], &b.call_args(i))?
-    if em.sub == 0:
-        let mut in_root: List[bool] = List::filled(b.len(), false)
-        for row in &rows:
-            in_root[usize(*row)] = true
-        fo := b.frame_objects(
-            &in_root,
-            fn(i: usize) -> bool: in_frame(&*b, i) || (b.tags[i] == tag.REF && b.b[i] & REF_FRAME != 0) || b.dyn_in_frame(i),
-            fn(_i: usize) -> bool: false,
-            fn(i: usize) -> bool:
-                match em.link.cx.pool.get(em.ty_of(u32(i))):
-                    .TraitValue(_, _, _) => true
-                    _ => false
-        )
-        em.frame_objects = fo
     .Ok(())
-
-# Whether value `i` is a closure, or an object of one's image, that lies in the
-# frame and holds no count.
-fn in_frame(b: &Body, i: usize) -> bool:
-    if b.tags[i] == tag.ENV_NEW:
-        return b.sub_flags[usize(b.a[i])] & S_FRAME_ENV != 0
-    b.tags[i] == tag.ENV_OF && b.b[i] == ENV_FRAME
 
 ## Gives each of `args` that a call of function value `callee` ends a flag.
 fn end_arguments(em: &mut Em, callee: u32, args: &List[u32]) -> Result[void, string]:
@@ -571,8 +529,6 @@ fn unbranch(f: &mut Func, from: usize) -> void:
 
 ## `Retain [%v]` right after `v`: a lent value takes no count.
 pub fn retain(em: &mut Em, v: u32) -> Result[void, string]:
-    if em.pre_retained.contains_key(&v) || frame_value(em, v):
-        return .Ok(())
     ls := em.computed(v)
     count_locals(em, ls, em.ty_of(v), true)
 
@@ -654,9 +610,6 @@ pub fn drop(em: &mut Em, w: u32, reason: u32) -> Result[void, string]:
             leaves := place.memory(em, t)?.leaves.clone()
             return count_value(em, &Lies.Mem(at, 0, leaves), t, false)
         .None => pass
-    # What a closure, box or trait coercion keeps in the frame counts nothing.
-    if frame_value(em, v):
-        return .Ok(())
     release_value(em, v)
 
 ## `Drop` of the part of value `v` at `proj`, the last it holds: it holds the
@@ -809,8 +762,6 @@ pub fn release_local(em: &mut Em, l: u32, ls: &List[u32], t: u32) -> Result[void
         em.code.get(ls[0])
         count.count_address(&mut em.code, em.link.runtime.retain, true, false)
         em.code.op(op.END)
-        return .Ok(())
-    if frame_local(em, l):
         return .Ok(())
     if em.is_cell(l): cell.release_cell(em, l, ls[0]) else: count_locals(em, ls, t, false)
 
