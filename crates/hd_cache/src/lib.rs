@@ -21,7 +21,7 @@ pub use store::{
 /// toolchain key, so a layout change misses instead of misreading. It is the
 /// number in `selfhost/src/cache/keys.hd`, which a published crate does not have
 /// (`the_layout_has_one_number`).
-pub const LAYOUT_VERSION: u16 = 74;
+pub const LAYOUT_VERSION: u16 = 75;
 
 /// `toolchain_key`: the compiler, the target, the entry layout, the hash
 /// function and any option that changes what a stage writes.

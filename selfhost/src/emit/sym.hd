@@ -819,10 +819,6 @@ pub enum Helper:
     ReleaseKnown
     CtxFind
     CtxNew
-    MapSeed
-    StrAppend
-    FmtInt(signed: bool)
-    StrEq
     BytesIndex
     BytesIndexPair
     BytesMismatch
@@ -1021,12 +1017,6 @@ impl Coded for Helper:
             .ReleaseKnown => o.w.u8(37)
             .CtxFind => o.w.u8(45)
             .CtxNew => o.w.u8(46)
-            .MapSeed => o.w.u8(52)
-            .StrAppend => o.w.u8(74)
-            .FmtInt(signed) =>
-                o.w.u8(75)
-                signed.put(o)
-            .StrEq => o.w.u8(76)
             .BytesIndex => o.w.u8(78)
             .BytesIndexPair => o.w.u8(79)
             .BytesMismatch => o.w.u8(80)
@@ -1119,10 +1109,6 @@ impl Coded for Helper:
             37 => .Some(.ReleaseKnown)
             45 => .Some(.CtxFind)
             46 => .Some(.CtxNew)
-            52 => .Some(.MapSeed)
-            74 => .Some(.StrAppend)
-            75 => .Some(.FmtInt(read(i)?))
-            76 => .Some(.StrEq)
             78 => .Some(.BytesIndex)
             79 => .Some(.BytesIndexPair)
             80 => .Some(.BytesMismatch)
@@ -1630,9 +1616,6 @@ pub enum Global:
     Forbid
     HeapTop
     HeapEnd
-    HashSeed
-    HashSeedReady
-    MapSeedCounter
     Aband
     AbSeen
     Rewake
@@ -1669,9 +1652,6 @@ impl Coded for Global:
             .Forbid => o.w.u8(0)
             .HeapTop => o.w.u8(1)
             .HeapEnd => o.w.u8(2)
-            .HashSeed => o.w.u8(3)
-            .HashSeedReady => o.w.u8(4)
-            .MapSeedCounter => o.w.u8(5)
             .Aband => o.w.u8(6)
             .AbSeen => o.w.u8(7)
             .Rewake => o.w.u8(8)
@@ -1713,9 +1693,6 @@ impl Coded for Global:
             0 => .Some(.Forbid)
             1 => .Some(.HeapTop)
             2 => .Some(.HeapEnd)
-            3 => .Some(.HashSeed)
-            4 => .Some(.HashSeedReady)
-            5 => .Some(.MapSeedCounter)
             6 => .Some(.Aband)
             7 => .Some(.AbSeen)
             8 => .Some(.Rewake)

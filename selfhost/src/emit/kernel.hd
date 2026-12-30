@@ -187,7 +187,6 @@ let SIMPLE: Map[string, (List[(usize, usize)], Helper?)] = {
     # address.
     "mem_string_bytes": ([(0, 0)], .None),
     "mem_ref_address": ([(0, 0)], .None),
-    "map_hash_seed": ([], .Some(Helper.MapSeed)),
     "path_is_windows": ([], .Some(Helper.PathIsWindows)),
     "bytes_index": ([(0, 0), (0, 1), (1, 0), (2, 0)], .Some(Helper.BytesIndex)),
     "bytes_index_pair": (
@@ -235,13 +234,16 @@ fn text_intrinsic(em: &mut Em, i: u32, key: string, args: &List[u32]) -> Result[
         return text.slice(em, i, args, !em.b.call_check_cleared(usize(i)))
     if key == "char_from_scalar":
         return text.char_from_scalar(em, i, args[0])
+    if key == "map_hash_seed":
+        em.code.call(host("hash_seed", [], [I64]))
+        return em.store(i)
     if key == "format_int":
         n := num(em, em.ty_of(args[0]))
         em.push(args[0])?
         if !n.wide():
             extend(em, n.signed)
         em.push(args[1])?
-        em.code.helper(.FmtInt(n.signed))
+        em.code.call(.Inst(if n.signed: em.link.runtime.fmt_i64 else: em.link.runtime.fmt_u64))
         return em.store(i)
     if key == "bytes_index_set":
         em.comp(args[0], 0)?

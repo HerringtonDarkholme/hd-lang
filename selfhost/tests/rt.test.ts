@@ -219,58 +219,6 @@ each("a spilled value's hook runs in a frame", ALL, (kind) => {
   );
 });
 
-each("append grows in place, or moves to twice the room", ALL, (kind) => {
-  const world = new World(kind);
-  let body = world.text("ab");
-  const first = body[0];
-  const right = world.text("cdefg");
-  body = world.wasm.append(...body, ...right);
-  assert.equal(body[0], first);
-  assert.equal(world.read(body), "abcdefg");
-  // Another owner: the bytes move and the first keeps its own.
-  world.retain(Number(body[0]));
-  const old = body;
-  body = world.wasm.append(...body, ...right);
-  assert.notEqual(body[0], old[0]);
-  assert.equal(world.read(body), "abcdefgcdefg");
-  assert.equal(world.read(old), "abcdefg");
-  assert.equal(world.count(Number(old[0])), 1);
-  // The new buffer says where its bytes end, so an append in place moves that.
-  const end = (): number => world.load(world.blockOf(Number(body[0])) + HEADER);
-  assert.equal(end(), Number(body[0]) + 12);
-  const [grown] = body;
-  body = world.wasm.append(...body, world.ptr(Number(right[0]) + 3), world.ptr(2));
-  assert.equal(body[0], grown);
-  assert.equal(world.read(body), "abcdefgcdefgfg");
-  assert.equal(end(), Number(body[0]) + 14);
-  assert.deepEqual(world.wasm.append(...body, world.ptr(16), world.ptr(0)), body);
-  // A static left side is copied; one past its room moves.
-  const fixed = [world.put(64, encoder.encode("st")), world.ptr(2)];
-  const joined = world.wasm.append(...fixed, ...right);
-  assert.equal(world.read(joined), "stcdefg");
-  const long = world.text("z".repeat(500));
-  body = world.wasm.append(...body, ...long);
-  assert.equal(world.read(body), "abcdefgcdefgfg" + "z".repeat(500));
-  for (const one of [body, old, right, joined, long]) {
-    world.drop(one);
-  }
-  world.done();
-});
-
-each("digits", ALL, (kind) => {
-  const world = new World(kind);
-  const show = (name: string, value: bigint): string => {
-    const [offset, count] = world.wasm[name](value, world.ptr(64));
-    return world.read([64 + Number(offset), count]);
-  };
-  for (const num of [0n, 7n, -7n, 10n, 1234567890123n, 2n ** 63n - 1n, -(2n ** 63n)]) {
-    assert.equal(show("fmt_i64", num), String(num));
-  }
-  for (const num of [0n, 99n, 2n ** 64n - 1n]) {
-    assert.equal(show("fmt_u64", BigInt.asIntN(64, num)), String(num));
-  }
-});
-
 each("texts cross in a buffer that grows", ALL, (kind) => {
   const world = new World(kind, {
     count: (count: number) => count,
@@ -327,17 +275,6 @@ each("a panic reports and traps", ALL, (kind) => {
     ),
     "category\n",
   );
-});
-
-each("equality", ALL, (kind) => {
-  const world = new World(kind);
-  const lhs = world.text("a string of twenty by");
-  const rhs = world.text("a string of twenty by");
-  const third = world.text("a string of twenty bx");
-  assert.equal(world.wasm.str_eq(...lhs, ...rhs), 1);
-  assert.equal(world.wasm.str_eq(...lhs, ...lhs), 1);
-  assert.equal(world.wasm.str_eq(...lhs, ...third), 0);
-  assert.equal(world.wasm.str_eq(...lhs, lhs[0], world.ptr(3)), 0);
 });
 
 /** A repeatable stream of numbers below `count` (xorshift32). */
@@ -704,9 +641,6 @@ each("small entries", ALL, (kind) => {
   assert.equal(world.wasm.path_is_windows(), 1);
   assert.equal(world.wasm.path_is_windows(), 1);
   assert.deepEqual(world.log, ["dialect"]);
-  const seeds = new Set(Array.from({ length: 100 }, () => world.wasm.map_seed()));
-  assert.equal(seeds.size, 100);
-  assert.deepEqual([...seeds][0], new World(kind).wasm.map_seed());
   world.trap(() => world.wasm.dyn_trap(world.ptr(0)));
 });
 

@@ -125,7 +125,7 @@ pub use std.rt.hint.{InlineHint, inline, Cold, cold}
 # `wait` name the modules; the functions above keep those names for every
 # other `use std.rt.{...}`. The browser build drops the checked runtime's
 # files, and with them the line that names them (crates/hd_driver/build.rs).
-pub use std.rt.{alloc, bytes, cycle, hash, memory, thread, wait}
+pub use std.rt.{alloc, bytes, cycle, hash, memory, text, thread, wait}
 pub use std.rt.{checked, checked_report} # not in the browser build
 
 ## The standard library's final-release hook. Release glue calls `drop` before releasing the value's fields.
@@ -143,9 +143,7 @@ pub trait Drop:
 # The private seed bridge shared by Map and Map. The bucket algorithms
 # live in std.rt.hash; this runtime leaf exposes no seed sequence to user code.
 # See std-hash.map.seed-new and std-hash.map.seed-replay.
-@intrinsic("map_hash_seed")
-pub fn map_hash_seed() -> u64:
-    panic("intrinsic")
+pub use std.rt.text.{map_seed as map_hash_seed}
 
 # The `Send` crossing's walk; std.rt.crossing holds its leaves.
 ## Makes each counted buffer `value` holds its own: one that another holder counts is copied, and the buffers in it in turn. The compiler supplies each instance's body, which calls the functions below on each part that may hold one.

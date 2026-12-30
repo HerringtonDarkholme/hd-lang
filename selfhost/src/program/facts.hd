@@ -518,6 +518,8 @@ pub fn known_names(pool: &mut Pool, paths: &mut Paths, usize_bits: u32) -> Known
             room_calls(paths, "rt.memory", "room", "alloc", "allocate"),
             room_calls(paths, "rt.memory", "free_room", "free_sized", "free_sized"),
             room_calls(paths, "rt.cycle", "collect", "free_block", "free_acyclic"),
+            room_calls(paths, "rt.text", "str_append", "observe_unique", "observe_unique"),
+            room_calls(paths, "rt.text", "str_append", "release_text", "release_text"),
         ],
         result: std.result,
         types: Names {
