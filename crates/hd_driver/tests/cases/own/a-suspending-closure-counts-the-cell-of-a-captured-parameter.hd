@@ -1,0 +1,32 @@
+# @dump: stdout
+# @build: native dev | native release
+# A suspending closure captures a parameter of the function around it, whose
+# type has a cleanup of its own and so is never counted. What the closure's code
+# counts on entry is the shared cell that holds the parameter, not its value.
+use std.process.Command
+use std.meta.inline
+use std.time.{Clock, Duration, ms, sleep}
+use std.task.{TimedOut, apply, timeout}
+
+@error
+enum Stopped:
+    Late(@from error: TimedOut)
+    Failed(error: string)
+
+@inline(.Never)
+fn made(n: i64) -> Command:
+    Command { program: "x${n}" }
+
+@inline(.Never)
+fn give!(c: &Command) -> Result[i64, string] $ Clock:
+    sleep!(ms(1))
+    .Ok(i64(c.program.len()))
+
+fn bounded!(command: Command, seconds: u64) -> Result[i64, Stopped] $ Clock:
+    apply!(timeout(Duration::seconds(i64(seconds)))):
+        give!(&command).map_err(fn(e): Stopped.Failed(e))
+
+pub fn main!() -> void $ Console + Clock:
+    match bounded!(made(4), 5):
+        .Ok(v) => println("$v")
+        .Err(e) => println("$e")

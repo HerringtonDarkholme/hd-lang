@@ -19,8 +19,8 @@ pub let AT_CACHE_WRITE: u32 = 6
 pub let AT_MATERIALIZE: u32 = 7
 pub let AT_FRAME_DROP: u32 = 8
 
-## What a count statement counts (`Part`): of these, a local, an operand
-## a referent and a place carry an index, and the others 0.
+## What a count statement counts (`Part`): of these, a local, an operand, a
+## referent, a place and a local's references carry an index, and the others 0.
 pub let PART_RESULT: u32 = 0
 pub let PART_LOCAL: u32 = 1
 ## Provider data an ABI row or a constructed context's row keeps.
@@ -40,6 +40,9 @@ pub let PART_DYNAMIC_RECEIVER: u32 = 10
 ## The count that a place holds and that the concatenation stored there takes
 ## (`pkg.own.appends`). Its index is how.
 pub let PART_PLACE: u32 = 11
+## In a link's own copy, the counted references that a parameter holds by value,
+## which a function value is only lent (`pkg.memory.inputs`). Its index is the local.
+pub let PART_REFERENCES: u32 = 12
 ## The place keeps the bits, which the store writes over.
 pub let PLACE_LEFT: u32 = 0
 ## The place is empty after.
@@ -64,6 +67,9 @@ pub let R_EXIT_DROP: u32 = 9
 ## A `Drop` of the one counted part that earlier takes in its block leave of
 ## a value. It ends the value, which holds the variants on the way.
 pub let R_LAST_PART: u32 = 10
+## A `Drop`, in a link's own copy, of no more than the counted references that a
+## value or a part of it holds by value (`pkg.memory.inputs`). It ends nothing else.
+pub let R_REFERENCES: u32 = 11
 ## A bit beside the reason of a `Drop` or a count statement: each address that
 ## it counts is the start of its allocation, or of the empty string
 ## (`pkg.own.starts`). A count of another string's or trait value's address
@@ -93,9 +99,9 @@ pub fn read_info(b: &Body, i: usize) -> Info?:
     part := b.extra[r + 2]
     index := b.extra[r + 3]
     reason := b.extra[r + 4] & ~STARTS
-    if at > AT_FRAME_DROP || part > PART_PLACE || reason >= 9:
+    if at > AT_FRAME_DROP || part > PART_REFERENCES || reason >= 9:
         return .None
-    known := if part == PART_LOCAL || part == PART_REFERENT:
+    known := if part == PART_LOCAL || part == PART_REFERENT || part == PART_REFERENCES:
         usize(index) < b.local_ty.len()
     else if part == PART_PLACE:
         index & ~STORE_CHECKS <= PLACE_TESTED && tag == RELEASE
@@ -250,14 +256,14 @@ impl Stated:
 
     ## The locals that instruction `target` states a count of tag `tag` of at
     ## `at`, in order, each with why. Cost: its own counts.
-    pub fn locals(&self, target: u32, tag: u8, at: u32) -> List[(u32, u32)]:
+    pub fn locals(&self, target: u32, tag: u8, at: u32, part: u32) -> List[(u32, u32)]:
         if self.from.is_empty():
             return []
         rows := self.rows.slice(
             usize(self.from[usize(target)]),
             usize(self.from[usize(target) + 1]),
         )
-        [for (_, of, index, reason) in rows if of == what(tag, at, PART_LOCAL) => (
+        [for (_, of, index, reason) in rows if of == what(tag, at, part) => (
             index,
             reason & ~STARTS,
         )]
